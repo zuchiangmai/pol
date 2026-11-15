@@ -1,0 +1,90 @@
+// A did:zu directory held in memory, answering the endpoints of did:plc that
+// pol uses: POST /<did>, GET /<did>, GET /<did>/log/audit. It checks what the
+// real directory checks for the plain cases: a genesis makes its DID and is
+// signed by one of its own rotation keys; an update follows the latest valid
+// operation and is signed by a rotation key of it. Recovery (forks within the
+// 72-hour window) is not supported: an operation that does not follow the
+// latest is refused.
+
+import {
+  type AuditEntry,
+  didOfGenesis,
+  encode,
+  MAX_OPERATION_BYTES,
+  normalizeOperation,
+  operationCid,
+  type PlcOperation,
+  renderDocument,
+  type ValueMap,
+  verifyOperation,
+} from "@pol/zu";
+
+const CORS = { "access-control-allow-origin": "*" };
+
+function json(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json", ...CORS } });
+}
+
+export class MemoryDirectory {
+  private readonly logs = new Map<string, AuditEntry[]>();
+  private readonly now: () => number;
+
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  log(did: string): AuditEntry[] {
+    return [...(this.logs.get(did) ?? [])];
+  }
+
+  /** Accepts a signed operation, or says why not. */
+  submit(did: string, op: ValueMap): string | undefined {
+    if (encode(op).length > MAX_OPERATION_BYTES) return "operation too large";
+    const log = this.logs.get(did) ?? [];
+    if (log.length === 0) {
+      if (op.prev !== null) return "the first operation must be a genesis";
+      if (didOfGenesis(op) !== did) return "the genesis does not make this DID";
+      const own = normalizeOperation(op);
+      if (own.type !== "plc_operation" || !verifyOperation(op, own.rotationKeys))
+        return "the genesis is not signed by one of its rotation keys";
+    } else {
+      const latest = log[log.length - 1] as AuditEntry;
+      if (op.prev !== latest.cid) return "the operation does not follow the latest one (recovery is not supported here)";
+      const prev = normalizeOperation(latest.operation as ValueMap);
+      if (prev.type !== "plc_operation") return "the DID is deactivated";
+      if (!verifyOperation(op, (prev as PlcOperation).rotationKeys)) return "not signed by a rotation key of the latest operation";
+    }
+    log.push({ did, operation: op, cid: operationCid(op), nullified: false, createdAt: new Date(this.now()).toISOString() });
+    this.logs.set(did, log);
+    return undefined;
+  }
+
+  /** The directory's endpoints as a fetch-style handler. */
+  readonly handler = async (req: Request): Promise<Response> => {
+    const path = new URL(req.url).pathname.split("/").filter(Boolean);
+    const did = path[0];
+    if (!did?.startsWith("did:zu:")) return json({ message: "not found" }, 404);
+    if (req.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: { ...CORS, "access-control-allow-headers": "content-type" } });
+    if (req.method === "POST" && path.length === 1) {
+      let op: unknown;
+      try {
+        op = await req.json();
+      } catch {
+        return json({ message: "not JSON" }, 400);
+      }
+      if (typeof op !== "object" || op === null || Array.isArray(op)) return json({ message: "an operation is an object" }, 400);
+      const why = this.submit(did, op as ValueMap);
+      return why ? json({ message: why }, 400) : json({});
+    }
+    const log = this.logs.get(did);
+    if (!log) return json({ message: `DID not registered: ${did}` }, 404);
+    if (req.method === "GET" && path.length === 3 && path[1] === "log" && path[2] === "audit") return json(log);
+    if (req.method === "GET" && path.length === 1) {
+      const latest = (log[log.length - 1] as AuditEntry).operation as ValueMap;
+      if (latest.type !== "plc_operation") return json({ message: `DID not available: ${did}` }, 410);
+      return json(renderDocument(did, latest as PlcOperation));
+    }
+    return json({ message: "not found" }, 404);
+  };
+}

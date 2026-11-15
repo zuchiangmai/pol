@@ -3,10 +3,10 @@
 // (specs/did-zu.md, specs/record.md "Keys and the DID Document"), and a
 // resolver that fetches both. Uses only fetch, so it runs in the browser and on the host.
 
-import { sha256 } from "@noble/hashes/sha2.js";
-import { base32Encode } from "./base.ts";
 import { fromMultikey } from "./ed25519.ts";
 import { isAcceptedDid, isDid, isHandle, normalizeHandle } from "./path.ts";
+import { checkLog } from "./plc.ts";
+import { ZU_FRAGMENT } from "./zukey.ts";
 
 // ------------------------------------------------------------ documents
 
@@ -17,13 +17,6 @@ export interface Identity {
   keys: string[];
   /** Claimed handles, the first being the primary one. Claimed is not confirmed (specs/map.md). */
   handles: string[];
-}
-
-const ZU_FRAGMENT = /^zu(-[a-z2-7]{8})?$/;
-
-/** The fragment for a Zu signing key: "zu-" and the first 8 characters of base32(sha256(public key)). */
-export function zuFragment(publicKey: Uint8Array): string {
-  return `zu-${base32Encode(sha256(publicKey)).slice(0, 8)}`;
 }
 
 /** The fragment of a verificationMethod id, relative ("#zu") or qualified ("did:…#zu"), for this DID only. */
@@ -119,8 +112,8 @@ function opHandles(op: Record<string, unknown>): string[] {
  * Walks the operations the directory counts as valid (not nullified), in the
  * order it recorded them, and notes when each Zu signing key left the document.
  *
- * The directory is trusted here for which operations are valid and when they
- * were recorded; checking the rotation-key signatures of the log is not done yet.
+ * Which operations are valid, and when they were recorded, is the directory's
+ * word; checkLog in plc.ts checks the signatures and links of the log first.
  */
 export function keyHistory(did: string, log: readonly AuditEntry[]): KeyHistory {
   const valid = log.filter((e) => e.did === did && !e.nullified);
@@ -178,6 +171,8 @@ export interface ResolverOptions {
   refreshMs?: number;
   /** Accept did:web:localhost over plain HTTP, for tests and development. */
   dev?: boolean;
+  /** Check the signatures and links of a did:zu audit log instead of trusting the directory. Default true. */
+  checkLogs?: boolean;
   now?: () => number;
 }
 
@@ -192,6 +187,7 @@ export class DidResolver {
   private readonly ttl: number;
   private readonly refresh: number;
   private readonly dev: boolean;
+  private readonly checkLogs: boolean;
   private readonly now: () => number;
   private readonly cache = new Map<string, Cached>();
 
@@ -201,6 +197,7 @@ export class DidResolver {
     this.ttl = options.ttlMs ?? 5 * 60_000;
     this.refresh = options.refreshMs ?? 10_000;
     this.dev = options.dev ?? false;
+    this.checkLogs = options.checkLogs ?? true;
     this.now = options.now ?? Date.now;
   }
 
@@ -238,6 +235,10 @@ export class DidResolver {
     if (did.startsWith("did:zu:")) {
       const log = await this.json(`${this.directory}/${did}/log/audit`, did);
       if (!Array.isArray(log)) throw new ResolveError("unavailable", "the audit log is not a list");
+      if (this.checkLogs) {
+        const check = checkLog(did, log as AuditEntry[]);
+        if (!check.ok) throw new ResolveError("unavailable", `the directory's log of ${did} does not check: ${check.why}`);
+      }
       return keyHistory(did, log as AuditEntry[]);
     }
     const host = decodeURIComponent(did.slice("did:web:".length));

@@ -5,13 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   bodyCid,
+  createGenesis,
   DidResolver,
   decode,
   encode,
   fromHex,
   type Header,
+  operationCid,
   type RecordInput,
+  randomRotationSecret,
   recordCid,
+  rotationKey,
   type Signer,
   secretKeySigner,
   signRecord,
@@ -259,47 +263,37 @@ describe("over HTTP", () => {
 });
 
 describe("with DIDs resolved from the directory", () => {
-  const audit = (pub: string) => [
-    {
-      did: ALICE,
-      cid: "bafyop1",
-      nullified: false,
-      createdAt: "2026-11-01T00:00:00.000Z",
-      operation: {
-        type: "plc_operation",
-        rotationKeys: [],
-        verificationMethods: { zu: `did:key:${pub}` },
-        alsoKnownAs: [],
-        services: {},
-        prev: null,
-        sig: "",
-      },
-    },
-  ];
+  /** A real did:zu: a genesis signed with a P-256 rotation key, holding Alice's Zu signing key. */
+  async function registered() {
+    const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [alice.pub] });
+    const log = [{ did, operation: op, cid: operationCid(op), nullified: false, createdAt: "2026-11-01T00:00:00.000Z" }];
+    return { did, log };
+  }
 
-  function directory(answer: unknown | Error) {
+  function directory(did: string, answer: unknown | Error) {
     return (async (input: RequestInfo | URL) => {
       if (answer instanceof Error) throw answer;
-      const url = String(input);
-      if (url === `https://plc.zuzalu.ink/${ALICE}/log/audit`) return new Response(JSON.stringify(answer), { status: 200 });
+      if (String(input) === `https://plc.zuzalu.ink/${did}/log/audit`) return new Response(JSON.stringify(answer), { status: 200 });
       return new Response('{"message":"DID not registered"}', { status: 404 });
     }) as typeof fetch;
   }
 
   test("a record signed with a key in the DID's log is ok; another key is bad", async () => {
-    opts.keys = new DidResolver({ fetch: directory(audit(alice.pub)) });
-    const ok = await make(alice, { by: ALICE, type: "ev/event", key: "k1", at: T }, { n: 1 });
-    const other = await make(stranger, { by: ALICE, type: "ev/event", key: "k2", at: T }, { n: 2 });
+    const { did, log } = await registered();
+    opts.keys = new DidResolver({ fetch: directory(did, log) });
+    const ok = await make(alice, { by: did, type: "ev/event", key: "k1", at: T }, { n: 1 });
+    const other = await make(stranger, { by: did, type: "ev/event", key: "k2", at: T }, { n: 2 });
     expect(await send([ok, other])).toEqual({ [ok.id]: "ok", [other.id]: "bad" });
   });
 
   test("a DID the directory does not know is bad; a directory that cannot be reached is busy", async () => {
-    opts.keys = new DidResolver({ fetch: directory(audit(alice.pub)) });
+    const { did, log } = await registered();
+    opts.keys = new DidResolver({ fetch: directory(did, log) });
     const unknown = await make(bob, { by: BOB, type: "ev/event", key: "k1", at: T }, { n: 1 });
     expect(await send([unknown])).toEqual({ [unknown.id]: "bad" });
 
-    opts.keys = new DidResolver({ fetch: directory(new Error("offline")) });
-    const later = await make(alice, { by: ALICE, type: "ev/event", key: "k1", at: T }, { n: 1 });
+    opts.keys = new DidResolver({ fetch: directory(did, new Error("offline")) });
+    const later = await make(alice, { by: did, type: "ev/event", key: "k1", at: T }, { n: 1 });
     expect(await send([later])).toEqual({ [later.id]: "busy" });
     expect(storage.dids()).toEqual([]);
   });

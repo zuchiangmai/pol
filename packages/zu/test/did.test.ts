@@ -59,7 +59,8 @@ function network(routes: Record<string, unknown | number | Error>) {
 describe("DidResolver", () => {
   test("did:zu: reads the audit log from the directory, and caches it", async () => {
     const net = network({ [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: replaced.log });
-    const r = new DidResolver({ fetch: net.fetch });
+    // vectors/did.json's logs are unsigned samples of the log's shape, so their signatures are not checked here
+    const r = new DidResolver({ fetch: net.fetch, checkLogs: false });
     expect(await r.isKeyOf(ALICE, T2, 0)).toBe(true);
     expect(await r.isKeyOf(ALICE, T1, 1794268800000)).toBe(true);
     expect((await r.identity(ALICE)).handles).toEqual(["alice.4seas.example"]);
@@ -70,7 +71,7 @@ describe("DidResolver", () => {
     let now = 0;
     const routes: Record<string, unknown> = { [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: [replaced.log[0]] };
     const net = network(routes);
-    const r = new DidResolver({ fetch: net.fetch, now: () => now, refreshMs: 10_000 });
+    const r = new DidResolver({ fetch: net.fetch, now: () => now, refreshMs: 10_000, checkLogs: false });
     expect(await r.isKeyOf(ALICE, T2, 0)).toBe(false); // not added yet
     routes[`https://plc.zuzalu.ink/${ALICE}/log/audit`] = replaced.log; // a new device's key is added
     now = 5_000;
@@ -78,6 +79,14 @@ describe("DidResolver", () => {
     now = 10_000;
     expect(await r.isKeyOf(ALICE, T2, 0)).toBe(true);
     expect(net.calls).toHaveLength(2);
+  });
+
+  test("by default, a log whose signatures do not check is not used", async () => {
+    const net = network({ [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: replaced.log });
+    await expect(new DidResolver({ fetch: net.fetch }).identity(ALICE)).rejects.toMatchObject({
+      failure: "unavailable",
+      message: /does not check/,
+    });
   });
 
   test("did:web: the current document only", async () => {

@@ -9,5 +9,7 @@ export * from "./drisl.ts";
 export * from "./ed25519.ts";
 export * from "./json.ts";
 export * from "./path.ts";
+export * from "./plc.ts";
 export * from "./record.ts";
 export * from "./signed.ts";
+export * from "./zukey.ts";
