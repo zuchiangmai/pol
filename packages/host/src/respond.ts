@@ -3,9 +3,10 @@
 
 import { encode, type ValueMap } from "@pol/zu";
 import type { HostOptions } from "./deliver.ts";
+import type { DiffOptions } from "./diff.ts";
 import type { QueryOptions } from "./query.ts";
 
-export interface HandlerOptions extends HostOptions, QueryOptions {
+export interface HandlerOptions extends HostOptions, QueryOptions, DiffOptions {
   /** The largest request body accepted, in bytes. Default 8 MiB. */
   maxRequestBytes?: number;
 }

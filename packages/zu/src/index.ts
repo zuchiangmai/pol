@@ -8,6 +8,7 @@ export * from "./did.ts";
 export * from "./drisl.ts";
 export * from "./ed25519.ts";
 export * from "./json.ts";
+export * from "./negentropy.ts";
 export * from "./path.ts";
 export * from "./plc.ts";
 export * from "./record.ts";
