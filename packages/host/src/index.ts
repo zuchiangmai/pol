@@ -5,6 +5,7 @@
 export * from "./auth.ts";
 export * from "./blobs.ts";
 export * from "./deliver.ts";
+export * from "./diff.ts";
 export * from "./endpoints.ts";
 export * from "./handles.ts";
 export * from "./http.ts";

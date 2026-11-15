@@ -122,6 +122,28 @@ export class PersonStore {
 
   /** The records matching a filter (not `by`, which is this store), most recent first. */
   select(filter: Filter): Held[] {
+    const { where, args } = this.where(filter);
+    const sql = `select cid, header from records${where.length ? ` where ${where.join(" and ")}` : ""} order by at desc, cid desc`;
+    return this.db
+      .prepare(sql)
+      .all(...args)
+      .map((row) => this.held(row));
+  }
+
+  /**
+   * The `at` and the CID's SHA-256 hash of every record matching a filter (not `by`), replaced and
+   * removed ones included: the items of a comparison (specs/sync.md "The Set", "The Items"). Headers
+   * are not decoded. A record whose `at` is negative cannot be a Negentropy item and is left out.
+   */
+  items(filter: Filter): { timestamp: bigint; id: Uint8Array }[] {
+    const { where, args } = this.where(filter);
+    where.push("at >= 0");
+    const stmt = this.db.prepare(`select at, cid from records where ${where.join(" and ")}`);
+    stmt.setReadBigInts(true); // `at` may be beyond 2^53
+    return stmt.all(...args).map((row) => ({ timestamp: row.at as bigint, id: (row.cid as Uint8Array).subarray(4) }));
+  }
+
+  private where(filter: Filter): { where: string[]; args: SQLInputValue[] } {
     const where: string[] = [];
     const args: SQLInputValue[] = [];
     if (filter.to !== undefined) {
@@ -148,11 +170,7 @@ export class PersonStore {
       where.push("at < ?");
       args.push(BigInt(filter.until));
     }
-    const sql = `select cid, header from records${where.length ? ` where ${where.join(" and ")}` : ""} order by at desc, cid desc`;
-    return this.db
-      .prepare(sql)
-      .all(...args)
-      .map((row) => this.held(row));
+    return { where, args };
   }
 
   hasBody(bodyCid: Cid): boolean {

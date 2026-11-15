@@ -15,6 +15,7 @@ import {
   createGenesis,
   DidResolver,
   decode,
+  diffWithHost,
   encode,
   type Header,
   nextAt,
@@ -23,6 +24,7 @@ import {
   randomSecretKey,
   readDidDocument,
   recordCid,
+  recordCidOfId,
   rotationKey,
   secretKeySigner,
   signRecord,
@@ -116,6 +118,11 @@ test("make a DID, sign on one device, read and check on another, add a device", 
   const intruder = secretKeySigner(randomSecretKey());
   const forged = await signRecord({ by: did, type: "ev/note", key: randomKey(), at: Date.now(), body: bodyCid(note) }, intruder);
   expect(await deliver(forged, note)).toEqual({ [recordCid(forged).toString()]: "bad" });
+
+  // Device B holds nothing yet; comparing with the host (zu-diff) names exactly the two records it lacks.
+  const { need, have } = await diffWithHost(host.replace("zu-recs", "zu-diff"), { by: did }, []);
+  expect(have).toEqual([]);
+  expect(need.map((id) => recordCidOfId(id).toString()).sort()).toEqual([recordCid(event).toString(), recordCid(fromC).toString()].sort());
 
   const all = decode(new Uint8Array(await (await fetch(`${host}?by=${did}&type=ev/*`)).arrayBuffer())) as { recs: Header[] };
   expect(all.recs.map((h) => recordCid(h).toString()).sort()).toEqual([recordCid(event).toString(), recordCid(fromC).toString()].sort());
