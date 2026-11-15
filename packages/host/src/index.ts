@@ -10,6 +10,7 @@ export * from "./live.ts";
 export * from "./person.ts";
 export * from "./query.ts";
 export * from "./recs.ts";
+export * from "./relay.ts";
 export * from "./respond.ts";
 export * from "./storage.ts";
 export * from "./svc.ts";

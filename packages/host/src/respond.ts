@@ -6,6 +6,7 @@ import { encode, type ValueMap } from "@pol/zu";
 import type { HostOptions } from "./deliver.ts";
 import type { HandleTable } from "./handles.ts";
 import type { QueryOptions } from "./query.ts";
+import type { Relay } from "./relay.ts";
 import type { Services } from "./svc.ts";
 
 export interface HandlerOptions extends HostOptions, QueryOptions {
@@ -21,6 +22,10 @@ export interface HandlerOptions extends HostOptions, QueryOptions {
   origins?: readonly string[];
   /** The services this host has loaded, for each city (specs/svc.md). */
   services?: Services;
+  /** The login relay; without it, zu-relay answers 404. */
+  relay?: Relay;
+  /** The https URL of the login page this host names at zu-login. */
+  loginPage?: string;
 }
 
 /** One endpoint under /.well-known/. */

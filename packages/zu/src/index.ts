@@ -11,6 +11,7 @@ export * from "./ed25519.ts";
 export * from "./handle.ts";
 export * from "./json.ts";
 export * from "./live.ts";
+export * from "./login.ts";
 export * from "./path.ts";
 export * from "./plc.ts";
 export * from "./record.ts";
