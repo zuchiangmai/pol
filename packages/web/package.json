@@ -1,0 +1,9 @@
+{
+  "name": "@pol/web",
+  "private": true,
+  "type": "module",
+  "description": "The pages a person uses in the browser: making an identity, keeping its keys, writing records, and logging in elsewhere.",
+  "dependencies": {
+    "@pol/zu": "*"
+  }
+}

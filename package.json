@@ -12,12 +12,17 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
-    "verify": "npm run check && npm run typecheck && npm test"
+    "verify": "npm run check && npm run typecheck && npm test",
+    "dev": "node scripts/dev.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
     "@types/node": "22.20.5",
     "typescript": "7.0.2",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "vite": "8.3.5"
+  },
+  "overrides": {
+    "vite": "8.3.5"
   }
 }
