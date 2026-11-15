@@ -4,78 +4,42 @@
 
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { Readable } from "node:stream";
-import { DecodeError, decode, encode, type ValueMap } from "@pol/zu";
-import { BadRequest, deliver, type HostOptions } from "./deliver.ts";
-import { parseQuery, type QueryOptions, query } from "./query.ts";
+import { DecodeError } from "@pol/zu";
+import { BadRequest } from "./deliver.ts";
+import { endpoints } from "./endpoints.ts";
+import { CORS, type Endpoint, type HandlerOptions, problem, TooLarge } from "./respond.ts";
 
-export interface HandlerOptions extends HostOptions, QueryOptions {
-  /** The largest request body accepted, in bytes. Default 8 MiB. */
-  maxRequestBytes?: number;
-}
+export type { HandlerOptions } from "./respond.ts";
 
-/** DRISL is CBOR; the specifications name no media type of their own. */
-const CBOR = "application/cbor";
+const WELL_KNOWN = "/.well-known/";
 
-const CORS = { "access-control-allow-origin": "*" };
-
-function drisl(value: ValueMap, status = 200): Response {
-  // slice(): a copy on a plain ArrayBuffer, which is what a Response body takes
-  return new Response(encode(value).slice(), { status, headers: { "content-type": CBOR, ...CORS } });
-}
-
-function problem(status: number, message: string): Response {
-  return new Response(`${message}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
-}
-
-class TooLarge extends Error {}
-
-async function readLimited(req: Request, max: number): Promise<Uint8Array> {
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > max) throw new TooLarge();
-  if (!req.body) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = req.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel();
-      throw new TooLarge();
+function find(list: readonly Endpoint[], name: string): { endpoint: Endpoint; rest: string } | undefined {
+  for (const endpoint of list) {
+    if (endpoint.path.endsWith("/") ? name.startsWith(endpoint.path) : name === endpoint.path) {
+      return { endpoint, rest: endpoint.path.endsWith("/") ? name.slice(endpoint.path.length) : "" };
     }
-    chunks.push(value);
   }
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.length;
-  }
-  return out;
+  return undefined;
 }
 
-export function createHandler(opts: HandlerOptions): (req: Request) => Promise<Response> {
-  const maxRequest = opts.maxRequestBytes ?? 8 * 1024 * 1024;
+export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = endpoints): (req: Request) => Promise<Response> {
   return async (req) => {
     const url = new URL(req.url);
-    if (url.pathname !== "/.well-known/zu-recs") return problem(404, "not found");
+    const hit = url.pathname.startsWith(WELL_KNOWN) ? find(list, url.pathname.slice(WELL_KNOWN.length)) : undefined;
+    if (!hit) return problem(404, "not found");
+    if (req.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...CORS,
+          "access-control-allow-methods": hit.endpoint.methods.join(", "),
+          "access-control-allow-headers": "content-type, authorization",
+        },
+      });
+    }
+    if (!hit.endpoint.methods.includes(req.method)) return problem(405, "method not allowed");
     try {
-      if (req.method === "OPTIONS") {
-        return new Response(null, {
-          status: 204,
-          headers: { ...CORS, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" },
-        });
-      }
-      if (req.method === "GET") {
-        return drisl(query(opts.storage, parseQuery(url.searchParams), opts));
-      }
-      if (req.method === "POST") {
-        const bytes = await readLimited(req, maxRequest);
-        const stat = await deliver(opts, decode(bytes));
-        return drisl({ stat });
-      }
-      return problem(405, "method not allowed");
+      return await hit.endpoint.handle(req, hit.rest, opts);
     } catch (err) {
       if (err instanceof TooLarge) return problem(413, "request too large");
       if (err instanceof BadRequest || err instanceof DecodeError) return problem(400, err.message);
