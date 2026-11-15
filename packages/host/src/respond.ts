@@ -8,6 +8,8 @@ import type { QueryOptions } from "./query.ts";
 export interface HandlerOptions extends HostOptions, QueryOptions {
   /** The largest request body accepted, in bytes. Default 8 MiB. */
   maxRequestBytes?: number;
+  /** How often zu-live sends a comment while it has no event. Default 15 seconds. */
+  liveHeartbeatMs?: number;
 }
 
 /** One endpoint under /.well-known/. */

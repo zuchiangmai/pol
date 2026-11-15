@@ -68,7 +68,14 @@ export function listen(handler: (req: Request) => Promise<Response>, port: numbe
     try {
       const response = await handler(toRequest(msg, `http://${msg.headers.host ?? `${host}:${port}`}`));
       res.writeHead(response.status, Object.fromEntries(response.headers));
-      res.end(Buffer.from(await response.arrayBuffer()));
+      if (!response.body) {
+        res.end();
+        return;
+      }
+      // Streamed, so that an answer that does not end (zu-live) reaches the client as it is written.
+      const body = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream<Uint8Array>);
+      res.on("close", () => body.destroy());
+      body.pipe(res);
     } catch (err) {
       res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
       res.end("internal error\n");

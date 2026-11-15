@@ -1,6 +1,7 @@
 // Records delivered to the host: POST /.well-known/zu-recs (specs/record.md "Delivering").
 
 import { bodyMatches, Cid, DRISL, encode, followedBy, type Header, ResolveError, type Value, type ValueMap, verifyRecord } from "@pol/zu";
+import type { LiveBus } from "./live.ts";
 import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
@@ -23,6 +24,8 @@ export interface HostOptions {
   maxBodyBytes?: number;
   /** Accept did:web:localhost, for tests and development. */
   dev?: boolean;
+  /** Where new records are announced for zu-live; none, no announcements. */
+  live?: LiveBus;
 }
 
 export class BadRequest extends Error {
@@ -108,6 +111,7 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
     }
     const store = storage.person(h.by);
     const isNew = store.put(cid, bytes, h);
+    if (isNew) opts.live?.publish(cid, h);
 
     if (h.body === null) {
       applyRemoval(store, h, storage);
