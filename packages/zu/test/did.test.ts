@@ -1,0 +1,125 @@
+import { describe, expect, test } from "vitest";
+import { type AuditEntry, DidResolver, fromHex, keyHistory, ResolveError, readDidDocument, wasKeyAt, zuFragment } from "../src/index.ts";
+import { vector } from "./vectors.ts";
+
+const v = vector("did.json");
+
+describe("vectors/did.json: fragments", () => {
+  for (const c of v.fragment) {
+    test(c.fragment, () => expect(zuFragment(fromHex(c.public_key_hex))).toBe(c.fragment));
+  }
+});
+
+describe("vectors/did.json: reading DID documents", () => {
+  for (const c of v.documents.valid) {
+    test(c.name, () => {
+      expect(readDidDocument(c.document, c.did)).toEqual({ did: c.did, keys: c.keys, handles: c.handles });
+    });
+  }
+  for (const c of v.documents.invalid) {
+    test(c.name, () => expect(() => readDidDocument(c.document, c.did)).toThrow());
+  }
+});
+
+describe("vectors/did.json: which keys count, and when", () => {
+  for (const c of v.history) {
+    test(c.name, () => {
+      const did = c.log[0].did as string;
+      const h = keyHistory(did, c.log as AuditEntry[]);
+      expect(h.identity.keys).toEqual(c.keys);
+      expect(h.identity.handles).toEqual(c.handles);
+      expect(h.active).toBe(c.active);
+      for (const k of c.checks) expect(wasKeyAt(h, k.pub, k.at), k.why).toBe(k.is_key);
+    });
+  }
+});
+
+// ------------------------------------------------------------ the resolver
+
+const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+const replaced = v.history[0];
+const T1 = "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw";
+const T2 = "z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT";
+
+/** A fake network: answers by URL, counts requests. */
+function network(routes: Record<string, unknown | number | Error>) {
+  const calls: string[] = [];
+  const fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    const r = routes[url];
+    if (r instanceof Error) throw r;
+    if (typeof r === "number") return new Response("{}", { status: r });
+    if (r === undefined) return new Response('{"message":"not found"}', { status: 404 });
+    return new Response(JSON.stringify(r), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof globalThis.fetch;
+  return { fetch, calls };
+}
+
+describe("DidResolver", () => {
+  test("did:zu: reads the audit log from the directory, and caches it", async () => {
+    const net = network({ [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: replaced.log });
+    const r = new DidResolver({ fetch: net.fetch });
+    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(true);
+    expect(await r.isKeyOf(ALICE, T1, 1794268800000)).toBe(true);
+    expect((await r.identity(ALICE)).handles).toEqual(["alice.4seas.example"]);
+    expect(net.calls).toHaveLength(1);
+  });
+
+  test("an unknown key is looked up afresh once the cached answer is old enough", async () => {
+    let now = 0;
+    const routes: Record<string, unknown> = { [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: [replaced.log[0]] };
+    const net = network(routes);
+    const r = new DidResolver({ fetch: net.fetch, now: () => now, refreshMs: 10_000 });
+    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(false); // not added yet
+    routes[`https://plc.zuzalu.ink/${ALICE}/log/audit`] = replaced.log; // a new device's key is added
+    now = 5_000;
+    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(false); // too soon to ask again
+    now = 10_000;
+    expect(await r.isKeyOf(ALICE, T2, 0)).toBe(true);
+    expect(net.calls).toHaveLength(2);
+  });
+
+  test("did:web: the current document only", async () => {
+    const did = "did:web:user.example.com";
+    const doc = { id: did, verificationMethod: [{ id: "#zu", type: "Multikey", controller: did, publicKeyMultibase: T1 }] };
+    const net = network({ "https://user.example.com/.well-known/did.json": doc });
+    const r = new DidResolver({ fetch: net.fetch });
+    expect(await r.isKeyOf(did, T1, 0)).toBe(true);
+    expect(await r.isKeyOf(did, T2, 0)).toBe(false);
+  });
+
+  test("did:web:localhost over plain HTTP only in development", async () => {
+    const did = "did:web:localhost%3A8080";
+    const doc = { id: did, verificationMethod: [{ id: "#zu", type: "Multikey", controller: did, publicKeyMultibase: T1 }] };
+    const net = network({ "http://localhost:8080/.well-known/did.json": doc });
+    await expect(new DidResolver({ fetch: net.fetch }).identity(did)).rejects.toMatchObject({ failure: "method" });
+    expect((await new DidResolver({ fetch: net.fetch, dev: true }).identity(did)).keys).toEqual([T1]);
+  });
+
+  test("tells apart bad syntax, a method Zu does not accept, a DID that does not exist, and a failure to resolve", async () => {
+    const net = network({ [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: new Error("offline") });
+    const r = new DidResolver({ fetch: net.fetch });
+    const failure = (did: string) =>
+      r.identity(did).then(
+        () => "resolved",
+        (e: unknown) => (e instanceof ResolveError ? e.failure : "other"),
+      );
+    expect(await failure("DID:zu:x")).toBe("syntax");
+    expect(await failure("did:plc:ewvi7nxzyoun6zhxrhs64oiz")).toBe("method");
+    expect(await failure("did:zu:q4cm5j2xk7hvn3oaz6t2wplb")).toBe("not-found");
+    expect(await failure(ALICE)).toBe("unavailable");
+  });
+
+  test("a document that is not of the DID asked for is not used", async () => {
+    const did = "did:web:user.example.com";
+    const net = network({ "https://user.example.com/.well-known/did.json": { id: "did:web:other.example.com" } });
+    await expect(new DidResolver({ fetch: net.fetch }).identity(did)).rejects.toMatchObject({ failure: "unavailable" });
+  });
+
+  test("wasKeyAt on its own", () => {
+    const h = { identity: { did: ALICE, keys: [T2], handles: [] }, removedAt: new Map([[T1, 100]]) };
+    expect(wasKeyAt(h, T1, 100n)).toBe(true);
+    expect(wasKeyAt(h, T1, 101)).toBe(false);
+  });
+});

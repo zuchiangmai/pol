@@ -4,6 +4,7 @@
 export * from "./base.ts";
 export * from "./bytes.ts";
 export * from "./cid.ts";
+export * from "./did.ts";
 export * from "./drisl.ts";
 export * from "./ed25519.ts";
 export * from "./json.ts";

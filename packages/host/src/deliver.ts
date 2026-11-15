@@ -1,6 +1,6 @@
 // Records delivered to the host: POST /.well-known/zu-recs (specs/record.md "Delivering").
 
-import { bodyMatches, Cid, DRISL, encode, followedBy, type Header, type Value, type ValueMap, verifyRecord } from "@pol/zu";
+import { bodyMatches, Cid, DRISL, encode, followedBy, type Header, ResolveError, type Value, type ValueMap, verifyRecord } from "@pol/zu";
 import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
@@ -84,11 +84,19 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       stat[id] = "big";
       continue;
     }
-    const verdict = await verifyRecord(rec, {
-      isKeyOf: (by, pub, at) => opts.keys.isKeyOf(by, pub, at),
-      atOf: storage.atOf,
-      ...(opts.dev ? { dev: true } : {}),
-    });
+    let verdict: Awaited<ReturnType<typeof verifyRecord>>;
+    try {
+      verdict = await verifyRecord(rec, {
+        isKeyOf: (by, pub, at) => opts.keys.isKeyOf(by, pub, at),
+        atOf: storage.atOf,
+        ...(opts.dev ? { dev: true } : {}),
+      });
+    } catch (err) {
+      if (!(err instanceof ResolveError)) throw err;
+      // The DID's keys could not be read now: deliver again later. A DID that does not exist has no keys.
+      stat[id] = err.failure === "unavailable" ? "busy" : "bad";
+      continue;
+    }
     if (!verdict.ok) {
       stat[id] = "bad";
       continue;

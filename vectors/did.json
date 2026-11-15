@@ -1,0 +1,347 @@
+{
+  "about": "What Zu reads from a DID document (specs/did.md), and which Zu signing keys count for a record signed at a given time (specs/record.md, Keys and the DID Document). Written by hand; key strings and fragments computed with Python's hashlib. Audit-log entries have the shape of the did:plc directory's /log/audit; their signatures are not part of these cases.",
+  "fragment": [
+    {
+      "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "fragment": "zu-eh7ddx5b"
+    },
+    {
+      "public_key_hex": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+      "fragment": "zu-hh3rhufg"
+    }
+  ],
+  "documents": {
+    "valid": [
+      {
+        "name": "Zu signing keys under #zu and #zu-<8>, relative and qualified ids; handles from zu:// entries only",
+        "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "document": {
+          "@context": [
+            "https://www.w3.org/ns/did/v1",
+            "https://w3id.org/security/multikey/v1"
+          ],
+          "id": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "alsoKnownAs": [
+            "at://alice.bsky.social",
+            "zu://Alice.4Seas.example",
+            "zu://alice.4seas.example/ev/event",
+            "zu://bob.4seas.example",
+            "zu://alice.4seas.example"
+          ],
+          "verificationMethod": [
+            {
+              "id": "#zu",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+            },
+            {
+              "id": "did:zu:ewvi7nxzyoun6zhxrhs64oiz#zu-hh3rhufg",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT"
+            },
+            {
+              "id": "#atproto",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            {
+              "id": "#zu",
+              "type": "Multikey",
+              "controller": "did:zu:q4cm5j2xk7hvn3oaz6t2wplb",
+              "publicKeyMultibase": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            {
+              "id": "#zu",
+              "type": "Ed25519VerificationKey2020",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            {
+              "id": "#a#zu",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            {
+              "id": "#zu-ABCDEFGH",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            {
+              "id": "#zu-short",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            {
+              "id": "did:zu:q4cm5j2xk7hvn3oaz6t2wplb#zu",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            {
+              "id": "#zu-3lahhyas",
+              "type": "Multikey",
+              "controller": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+              "publicKeyMultibase": "zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            }
+          ]
+        },
+        "keys": [
+          "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+          "z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT"
+        ],
+        "handles": [
+          "alice.4seas.example",
+          "bob.4seas.example"
+        ]
+      }
+    ],
+    "invalid": [
+      {
+        "name": "the document is of another DID",
+        "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "document": {
+          "id": "did:zu:q4cm5j2xk7hvn3oaz6t2wplb",
+          "verificationMethod": []
+        }
+      }
+    ]
+  },
+  "history": [
+    {
+      "name": "a key replaced on 11-10; an operation the directory nullified does not count",
+      "log": [
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_operation",
+            "rotationKeys": [
+              "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            ],
+            "verificationMethods": {
+              "zu": "did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+            },
+            "alsoKnownAs": [
+              "zu://alice.4seas.example"
+            ],
+            "services": {},
+            "prev": null,
+            "sig": "not-checked"
+          },
+          "cid": "bafyop1",
+          "nullified": false,
+          "createdAt": "2026-11-01T00:00:00.000Z"
+        },
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_operation",
+            "rotationKeys": [
+              "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            ],
+            "verificationMethods": {
+              "zu": "did:key:z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME"
+            },
+            "alsoKnownAs": [
+              "zu://alice.4seas.example"
+            ],
+            "services": {},
+            "prev": "bafyop1",
+            "sig": "not-checked"
+          },
+          "cid": "bafyop2",
+          "nullified": true,
+          "createdAt": "2026-11-05T00:00:00.000Z"
+        },
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_operation",
+            "rotationKeys": [
+              "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            ],
+            "verificationMethods": {
+              "zu-hh3rhufg": "did:key:z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT"
+            },
+            "alsoKnownAs": [
+              "zu://alice.4seas.example"
+            ],
+            "services": {},
+            "prev": "bafyop1",
+            "sig": "not-checked"
+          },
+          "cid": "bafyop3",
+          "nullified": false,
+          "createdAt": "2026-11-10T00:00:00.000Z"
+        }
+      ],
+      "keys": [
+        "z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT"
+      ],
+      "handles": [
+        "alice.4seas.example"
+      ],
+      "active": true,
+      "checks": [
+        {
+          "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+          "at": 1794268800000,
+          "is_key": true,
+          "why": "signed no later than the removal"
+        },
+        {
+          "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+          "at": 1794268800001,
+          "is_key": false,
+          "why": "signed after the removal"
+        },
+        {
+          "pub": "z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT",
+          "at": 0,
+          "is_key": true,
+          "why": "a current key counts whatever the time"
+        },
+        {
+          "pub": "z6MkwSD8dBdqcXQzKJZQFPy2hh2izzxskndKCjdmC2dBpfME",
+          "at": 1793491200000,
+          "is_key": false,
+          "why": "only a nullified operation ever listed it"
+        }
+      ]
+    },
+    {
+      "name": "a tombstone removes every key at its time",
+      "log": [
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_operation",
+            "rotationKeys": [
+              "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            ],
+            "verificationMethods": {
+              "zu": "did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+            },
+            "alsoKnownAs": [
+              "zu://alice.4seas.example"
+            ],
+            "services": {},
+            "prev": null,
+            "sig": "not-checked"
+          },
+          "cid": "bafyop1",
+          "nullified": false,
+          "createdAt": "2026-11-01T00:00:00.000Z"
+        },
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_tombstone",
+            "prev": "bafyop1",
+            "sig": "not-checked"
+          },
+          "cid": "bafyop9",
+          "nullified": false,
+          "createdAt": "2026-11-12T00:00:00.000Z"
+        }
+      ],
+      "keys": [],
+      "handles": [],
+      "active": false,
+      "checks": [
+        {
+          "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+          "at": 1794441600000,
+          "is_key": true,
+          "why": "signed before the DID was deactivated"
+        },
+        {
+          "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+          "at": 1794441600001,
+          "is_key": false,
+          "why": "signed after"
+        }
+      ]
+    },
+    {
+      "name": "a key removed and added again is current",
+      "log": [
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_operation",
+            "rotationKeys": [
+              "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            ],
+            "verificationMethods": {
+              "zu": "did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+            },
+            "alsoKnownAs": [
+              "zu://alice.4seas.example"
+            ],
+            "services": {},
+            "prev": null,
+            "sig": "not-checked"
+          },
+          "cid": "bafyop1",
+          "nullified": false,
+          "createdAt": "2026-11-01T00:00:00.000Z"
+        },
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_operation",
+            "rotationKeys": [
+              "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            ],
+            "verificationMethods": {},
+            "alsoKnownAs": [],
+            "services": {},
+            "prev": "bafyop1",
+            "sig": "not-checked"
+          },
+          "cid": "bafyop2",
+          "nullified": false,
+          "createdAt": "2026-11-02T00:00:00.000Z"
+        },
+        {
+          "did": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+          "operation": {
+            "type": "plc_operation",
+            "rotationKeys": [
+              "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+            ],
+            "verificationMethods": {
+              "zu": "did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+            },
+            "alsoKnownAs": [],
+            "services": {},
+            "prev": "bafyop2",
+            "sig": "not-checked"
+          },
+          "cid": "bafyop3",
+          "nullified": false,
+          "createdAt": "2026-11-03T00:00:00.000Z"
+        }
+      ],
+      "keys": [
+        "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+      ],
+      "handles": [],
+      "active": true,
+      "checks": [
+        {
+          "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+          "at": 1795132800000,
+          "is_key": true,
+          "why": "current again"
+        }
+      ]
+    }
+  ]
+}
