@@ -1,0 +1,343 @@
+{
+  "about": "Service descriptions (specs/svc.md). The valid case is the example of svc.md, copied unchanged; the others follow from its rules.",
+  "valid": [
+    {
+      "name": "the stt example of svc.md",
+      "description": {
+        "$type": "svc",
+        "v": 1,
+        "name": "stt",
+        "doc": "Turns a recording of speech into text.",
+        "calls": {
+          "start": {
+            "doc": "Starts work on one recording.",
+            "args": {
+              "type": "map",
+              "req": [
+                "ref"
+              ],
+              "fields": {
+                "ref": {
+                  "type": "link",
+                  "doc": "The CID of the recording, a blob the host holds."
+                },
+                "lang": {
+                  "type": "string",
+                  "doc": "The language spoken."
+                }
+              }
+            },
+            "ret": {
+              "type": "map",
+              "req": [
+                "job"
+              ],
+              "fields": {
+                "job": {
+                  "type": "string",
+                  "doc": "Stands for this piece of work in later calls."
+                }
+              }
+            },
+            "errs": {
+              "gone": "The host does not hold the recording."
+            }
+          },
+          "get": {
+            "doc": "Asks how far a piece of work has come.",
+            "args": {
+              "type": "map",
+              "req": [
+                "job"
+              ],
+              "fields": {
+                "job": {
+                  "type": "string"
+                }
+              }
+            },
+            "ret": {
+              "type": "map",
+              "req": [
+                "done"
+              ],
+              "fields": {
+                "done": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string",
+                  "doc": "The text, once the work is done."
+                }
+              }
+            },
+            "errs": {
+              "gone": "The host knows no such piece of work."
+            }
+          }
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "$type is not svc",
+      "description": {
+        "$type": "service",
+        "v": 1,
+        "name": "stt",
+        "doc": "Turns a recording of speech into text.",
+        "calls": {
+          "start": {
+            "doc": "Starts work on one recording.",
+            "args": {
+              "type": "map",
+              "req": [
+                "ref"
+              ],
+              "fields": {
+                "ref": {
+                  "type": "link",
+                  "doc": "The CID of the recording, a blob the host holds."
+                },
+                "lang": {
+                  "type": "string",
+                  "doc": "The language spoken."
+                }
+              }
+            },
+            "ret": {
+              "type": "map",
+              "req": [
+                "job"
+              ],
+              "fields": {
+                "job": {
+                  "type": "string",
+                  "doc": "Stands for this piece of work in later calls."
+                }
+              }
+            },
+            "errs": {
+              "gone": "The host does not hold the recording."
+            }
+          },
+          "get": {
+            "doc": "Asks how far a piece of work has come.",
+            "args": {
+              "type": "map",
+              "req": [
+                "job"
+              ],
+              "fields": {
+                "job": {
+                  "type": "string"
+                }
+              }
+            },
+            "ret": {
+              "type": "map",
+              "req": [
+                "done"
+              ],
+              "fields": {
+                "done": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string",
+                  "doc": "The text, once the work is done."
+                }
+              }
+            },
+            "errs": {
+              "gone": "The host knows no such piece of work."
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "no calls",
+      "description": {
+        "$type": "svc",
+        "v": 1,
+        "name": "stt",
+        "doc": "Turns a recording of speech into text.",
+        "calls": {}
+      }
+    },
+    {
+      "name": "a service name with an uppercase letter",
+      "description": {
+        "$type": "svc",
+        "v": 1,
+        "name": "STT",
+        "doc": "Turns a recording of speech into text.",
+        "calls": {
+          "start": {
+            "doc": "Starts work on one recording.",
+            "args": {
+              "type": "map",
+              "req": [
+                "ref"
+              ],
+              "fields": {
+                "ref": {
+                  "type": "link",
+                  "doc": "The CID of the recording, a blob the host holds."
+                },
+                "lang": {
+                  "type": "string",
+                  "doc": "The language spoken."
+                }
+              }
+            },
+            "ret": {
+              "type": "map",
+              "req": [
+                "job"
+              ],
+              "fields": {
+                "job": {
+                  "type": "string",
+                  "doc": "Stands for this piece of work in later calls."
+                }
+              }
+            },
+            "errs": {
+              "gone": "The host does not hold the recording."
+            }
+          },
+          "get": {
+            "doc": "Asks how far a piece of work has come.",
+            "args": {
+              "type": "map",
+              "req": [
+                "job"
+              ],
+              "fields": {
+                "job": {
+                  "type": "string"
+                }
+              }
+            },
+            "ret": {
+              "type": "map",
+              "req": [
+                "done"
+              ],
+              "fields": {
+                "done": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string",
+                  "doc": "The text, once the work is done."
+                }
+              }
+            },
+            "errs": {
+              "gone": "The host knows no such piece of work."
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a field type that is not one",
+      "description": {
+        "$type": "svc",
+        "v": 1,
+        "name": "stt",
+        "doc": "Turns a recording of speech into text.",
+        "calls": {
+          "start": {
+            "args": {
+              "type": "float"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "args not of type map",
+      "description": {
+        "$type": "svc",
+        "v": 1,
+        "name": "stt",
+        "doc": "Turns a recording of speech into text.",
+        "calls": {
+          "start": {
+            "args": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an err word with a space",
+      "description": {
+        "$type": "svc",
+        "v": 1,
+        "name": "stt",
+        "doc": "Turns a recording of speech into text.",
+        "calls": {
+          "start": {
+            "errs": {
+              "not here": "…"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "call": "start",
+      "input": {
+        "ref": {
+          "$link": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq"
+        },
+        "lang": "zh"
+      },
+      "ok": true
+    },
+    {
+      "call": "start",
+      "input": {
+        "ref": {
+          "$link": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq"
+        },
+        "extra": 1
+      },
+      "ok": true,
+      "why": "a field not described is ignored"
+    },
+    {
+      "call": "start",
+      "input": {
+        "lang": "zh"
+      },
+      "ok": false,
+      "why": "ref is required"
+    },
+    {
+      "call": "start",
+      "input": {
+        "ref": "bafkrei…"
+      },
+      "ok": false,
+      "why": "ref is a link, not a string"
+    },
+    {
+      "call": "get",
+      "input": {
+        "job": 7
+      },
+      "ok": false,
+      "why": "job is a string"
+    }
+  ]
+}

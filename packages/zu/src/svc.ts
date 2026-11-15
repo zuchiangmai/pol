@@ -1,0 +1,326 @@
+// Services (specs/svc.md): what a host does for applications besides keeping
+// records. Descriptions and their field descriptions, checking an input or an
+// output against them, the bounds within which a description may change,
+// turning a description into JSON Schema for AI (zumind 0095), and calling a
+// host's services with fetch.
+
+import { Cid, DRISL } from "./cid.ts";
+import { decode, encode, type Value, type ValueMap } from "./drisl.ts";
+
+export type FieldType = "boolean" | "integer" | "string" | "bytes" | "link" | "blob" | "list" | "map" | "any";
+
+export interface FieldDescription extends ValueMap {
+  type: FieldType;
+}
+
+export interface CallDescription extends ValueMap {}
+
+export interface Description extends ValueMap {
+  $type: "svc";
+  v: 1;
+  name: string;
+  calls: { [call: string]: CallDescription };
+}
+
+const NAME = /^[a-z][a-z0-9-]{0,31}$/;
+const CALL = /^[a-z0-9-]{1,32}$/;
+const TYPES: readonly FieldType[] = ["boolean", "integer", "string", "bytes", "link", "blob", "list", "map", "any"];
+
+export function isServiceName(name: string): boolean {
+  return NAME.test(name);
+}
+
+export function isCallName(name: string): boolean {
+  return CALL.test(name);
+}
+
+function isMap(v: Value | undefined): v is ValueMap {
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof Cid);
+}
+
+/** Why a field description is not one, or undefined. */
+function fieldProblem(f: Value | undefined, at: string): string | undefined {
+  if (!isMap(f)) return `${at} is not a map`;
+  if (typeof f.type !== "string" || !TYPES.includes(f.type as FieldType)) return `${at}.type is not a type`;
+  if (f.doc !== undefined && typeof f.doc !== "string") return `${at}.doc is not a string`;
+  if (f.type === "list" && f.items !== undefined) return fieldProblem(f.items, `${at}.items`);
+  if (f.type === "map") {
+    if (f.fields !== undefined) {
+      if (!isMap(f.fields)) return `${at}.fields is not a map`;
+      for (const [name, sub] of Object.entries(f.fields)) {
+        const p = fieldProblem(sub, `${at}.fields.${name}`);
+        if (p) return p;
+      }
+    }
+    if (f.req !== undefined && (!Array.isArray(f.req) || !f.req.every((r) => typeof r === "string")))
+      return `${at}.req is not a list of names`;
+  }
+  return undefined;
+}
+
+/** Why `value` is not a description, or undefined when it is one. */
+export function descriptionProblem(value: Value): string | undefined {
+  if (!isMap(value)) return "not a map";
+  if (value.$type !== "svc") return "$type is not svc";
+  if (value.v !== 1) return "v is not 1";
+  if (typeof value.name !== "string" || !isServiceName(value.name)) return "name is not a service name";
+  if (value.doc !== undefined && typeof value.doc !== "string") return "doc is not a string";
+  if (!isMap(value.calls) || Object.keys(value.calls).length === 0) return "calls is not a map with at least one entry";
+  for (const [call, d] of Object.entries(value.calls)) {
+    if (!isCallName(call)) return `${call} is not a call name`;
+    if (!isMap(d)) return `calls.${call} is not a map`;
+    for (const side of ["args", "ret"] as const) {
+      if (d[side] === undefined) continue;
+      const p = fieldProblem(d[side], `calls.${call}.${side}`);
+      if (p) return p;
+      if ((d[side] as ValueMap).type !== "map") return `calls.${call}.${side} is not of type map`;
+    }
+    if (d.errs !== undefined) {
+      if (!isMap(d.errs)) return `calls.${call}.errs is not a map`;
+      for (const [word, text] of Object.entries(d.errs)) {
+        if (!isCallName(word) || typeof text !== "string") return `calls.${call}.errs.${word} is not a word with a sentence`;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The CID a host states for the description it follows. */
+export function descriptionCid(d: Description): Cid {
+  return Cid.of(DRISL, encode(d));
+}
+
+function isBlobRef(v: Value): boolean {
+  return (
+    isMap(v) &&
+    v.$type === "blob" &&
+    v.ref instanceof Cid &&
+    typeof v.mime === "string" &&
+    v.mime.length > 0 &&
+    (typeof v.size === "bigint" || (typeof v.size === "number" && Number.isSafeInteger(v.size) && v.size >= 0))
+  );
+}
+
+/** Why `value` does not follow the field description, or undefined. Fields not described are ignored, as svc.md says. */
+export function valueProblem(f: FieldDescription, value: Value, at = "input"): string | undefined {
+  switch (f.type) {
+    case "any":
+      return undefined;
+    case "boolean":
+      return typeof value === "boolean" ? undefined : `${at} is not a boolean`;
+    case "integer":
+      return typeof value === "bigint" || (typeof value === "number" && Number.isSafeInteger(value))
+        ? undefined
+        : `${at} is not an integer`;
+    case "string":
+      return typeof value === "string" ? undefined : `${at} is not a string`;
+    case "bytes":
+      return value instanceof Uint8Array ? undefined : `${at} is not bytes`;
+    case "link":
+      return value instanceof Cid ? undefined : `${at} is not a link`;
+    case "blob":
+      return isBlobRef(value) ? undefined : `${at} is not a blob reference`;
+    case "list": {
+      if (!Array.isArray(value)) return `${at} is not a list`;
+      if (f.items === undefined) return undefined;
+      for (let i = 0; i < value.length; i++) {
+        const p = valueProblem(f.items as FieldDescription, value[i] as Value, `${at}[${i}]`);
+        if (p) return p;
+      }
+      return undefined;
+    }
+    case "map": {
+      if (!isMap(value)) return `${at} is not a map`;
+      for (const name of (f.req as string[] | undefined) ?? []) if (!(name in value)) return `${at}.${name} is missing`;
+      const fields = (f.fields as { [k: string]: FieldDescription } | undefined) ?? {};
+      for (const [name, sub] of Object.entries(fields)) {
+        if (!(name in value)) continue;
+        const p = valueProblem(sub, value[name] as Value, `${at}.${name}`);
+        if (p) return p;
+      }
+      return undefined;
+    }
+  }
+}
+
+const EMPTY_MAP: FieldDescription = { type: "map" };
+
+/** The input a call takes: its `args`, or an empty map. */
+export function argsOf(d: Description, call: string): FieldDescription {
+  return ((d.calls[call] as CallDescription | undefined)?.args as FieldDescription | undefined) ?? EMPTY_MAP;
+}
+
+/** The output a call gives back: its `ret`, or an empty map. */
+export function retOf(d: Description, call: string): FieldDescription {
+  return ((d.calls[call] as CallDescription | undefined)?.ret as FieldDescription | undefined) ?? EMPTY_MAP;
+}
+
+// ------------------------------------------------------- changing a description
+
+/** Why `next` is not a change of `prev` within the bounds of svc.md "Changing a Description", or undefined. */
+export function changeProblem(prev: Description, next: Description): string | undefined {
+  if (prev.name !== next.name) return "the name differs: a new name is a new service";
+  const field = (a: FieldDescription, b: FieldDescription | undefined, at: string): string | undefined => {
+    if (!b) return `${at} was removed`;
+    if (a.type !== b.type) return `${at} changed its type`;
+    const reqA = [...((a.req as string[] | undefined) ?? [])].sort().join();
+    const reqB = [...((b.req as string[] | undefined) ?? [])].sort().join();
+    if (reqA !== reqB) return `${at}.req changed`;
+    const fa = (a.fields as { [k: string]: FieldDescription } | undefined) ?? {};
+    const fb = (b.fields as { [k: string]: FieldDescription } | undefined) ?? {};
+    for (const [n, sub] of Object.entries(fa)) {
+      const p = field(sub, fb[n], `${at}.${n}`);
+      if (p) return p;
+    }
+    if (a.items !== undefined) return field(a.items as FieldDescription, b.items as FieldDescription | undefined, `${at}.items`);
+    return undefined;
+  };
+  for (const [call, a] of Object.entries(prev.calls)) {
+    const b = next.calls[call];
+    if (!b) return `call ${call} was removed`;
+    for (const side of ["args", "ret"] as const) {
+      const p = field(
+        (a[side] as FieldDescription | undefined) ?? EMPTY_MAP,
+        (b[side] as FieldDescription | undefined) ?? EMPTY_MAP,
+        `${call}.${side}`,
+      );
+      if (p) return p;
+    }
+    for (const word of Object.keys((a.errs as ValueMap | undefined) ?? {})) {
+      if (!(word in ((b.errs as ValueMap | undefined) ?? {}))) return `${call}.errs.${word} was removed`;
+    }
+  }
+  return undefined;
+}
+
+// ------------------------------------------------------------ JSON Schema
+
+/** A field description as JSON Schema (zumind 0095): same expressiveness, `doc` as description. */
+export function toJsonSchema(f: FieldDescription): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  switch (f.type) {
+    case "boolean":
+    case "integer":
+    case "string":
+      out.type = f.type;
+      break;
+    case "bytes":
+      Object.assign(out, { type: "object", properties: { $bytes: { type: "string" } }, required: ["$bytes"], additionalProperties: false });
+      break;
+    case "link":
+      Object.assign(out, { type: "object", properties: { $link: { type: "string" } }, required: ["$link"], additionalProperties: false });
+      break;
+    case "blob":
+      Object.assign(out, {
+        type: "object",
+        properties: {
+          $type: { const: "blob" },
+          ref: { type: "object", properties: { $link: { type: "string" } }, required: ["$link"] },
+          mime: { type: "string", minLength: 1 },
+          size: { type: "integer", minimum: 0 },
+        },
+        required: ["$type", "ref", "mime", "size"],
+      });
+      break;
+    case "list":
+      out.type = "array";
+      if (f.items !== undefined) out.items = toJsonSchema(f.items as FieldDescription);
+      break;
+    case "map": {
+      out.type = "object";
+      const fields = (f.fields as { [k: string]: FieldDescription } | undefined) ?? {};
+      out.properties = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, toJsonSchema(v)]));
+      if (f.req !== undefined) out.required = f.req;
+      break;
+    }
+    case "any":
+      break;
+  }
+  if (typeof f.doc === "string") out.description = f.doc;
+  return out;
+}
+
+// ----------------------------------------------------------------- calling
+
+/** The words every call may fail with, and their statuses (svc.md "A Call"). */
+export const COMMON_ERRORS = { bad: 400, deny: 403, none: 404, big: 413, full: 429, busy: 503 } as const;
+
+export class SvcError extends Error {
+  override name = "SvcError";
+  readonly err: string;
+  readonly status: number;
+  constructor(err: string, status: number, text?: string) {
+    super(text ?? err);
+    this.err = err;
+    this.status = status;
+  }
+}
+
+export interface CallOptions {
+  /** The city, for a host that runs several. */
+  to?: string;
+  /** An Authorization header value, from authorize() in auth.ts. */
+  authorization?: string;
+  fetch?: typeof fetch;
+}
+
+function svcUrl(host: string, path: string, to?: string): string {
+  const url = `${host.replace(/\/$/, "")}/.well-known/${path}`;
+  return to === undefined ? url : `${url}?to=${encodeURIComponent(to)}`;
+}
+
+async function answer(res: Response): Promise<ValueMap> {
+  const body = new Uint8Array(await res.arrayBuffer());
+  let value: Value;
+  try {
+    value = decode(body);
+  } catch {
+    throw new SvcError(res.ok ? "bad" : "deny", res.status, new TextDecoder().decode(body).trim());
+  }
+  if (!isMap(value)) throw new SvcError("bad", res.status, "the answer is not a map");
+  if (res.ok) return value;
+  // "Software treats a word it does not know as deny": the word is kept as sent; callers compare.
+  throw new SvcError(
+    typeof value.err === "string" ? value.err : "deny",
+    res.status,
+    typeof value.text === "string" ? value.text : undefined,
+  );
+}
+
+/** GET zu-svc: the services the asker may call, with the CID of each description. */
+export async function listServices(
+  host: string,
+  options: CallOptions = {},
+): Promise<{ svcs: Record<string, Cid>; blocks: Record<string, ValueMap> }> {
+  const f = options.fetch ?? fetch;
+  const res = await f(
+    svcUrl(host, "zu-svc", options.to),
+    options.authorization ? { headers: { authorization: options.authorization } } : {},
+  );
+  const a = await answer(res);
+  const svcs: Record<string, Cid> = {};
+  for (const [name, entry] of Object.entries(isMap(a.svcs) ? a.svcs : {}))
+    if (isMap(entry) && entry.spec instanceof Cid) svcs[name] = entry.spec;
+  const blocks: Record<string, ValueMap> = {};
+  for (const [id, block] of Object.entries(isMap(a.blocks) ? a.blocks : {})) {
+    // a description sent along is used only if it is the one its CID names
+    if (isMap(block) && Cid.parse(id).matches(encode(block))) blocks[id] = block;
+  }
+  return { svcs, blocks };
+}
+
+/** POST zu-svc/<service>/<call>: the output, or an SvcError with the word the host gave. */
+export async function callService(
+  host: string,
+  service: string,
+  call: string,
+  input: ValueMap,
+  options: CallOptions = {},
+): Promise<ValueMap> {
+  if (!isServiceName(service) || !isCallName(call)) throw new SvcError("bad", 0, "not a service and call name");
+  const f = options.fetch ?? fetch;
+  const headers: Record<string, string> = { "content-type": "application/cbor" };
+  if (options.authorization) headers.authorization = options.authorization;
+  const res = await f(svcUrl(host, `zu-svc/${service}/${call}`, options.to), { method: "POST", headers, body: encode(input).slice() });
+  return answer(res);
+}

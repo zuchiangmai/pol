@@ -1,0 +1,114 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { authorize, callService, type Description, fromHex, fromJson, listServices, SvcError, secretKeySigner } from "@pol/zu";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { vector } from "../../zu/test/vectors.ts";
+import { createHandler, listen, type Provider, Services, Storage, SvcFailure, staticKeys } from "../src/index.ts";
+
+const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
+const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
+const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+const BOB = "did:zu:bobbobbobbobbobbobbobbob";
+const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+const OTHER_CITY = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const stt = fromJson(vector("svc.json").valid[0].description) as Description;
+
+/** The stt example, done in memory: a job per start, done on the second get. */
+function sttProvider(allows?: (asker: string | undefined) => boolean): Provider {
+  const jobs = new Map<string, number>();
+  return {
+    description: stt,
+    ...(allows ? { allows } : {}),
+    async call(call, input) {
+      if (call === "start") {
+        const job = `j${jobs.size + 1}`;
+        jobs.set(job, 0);
+        return { job };
+      }
+      const n = jobs.get(input.job as string);
+      if (n === undefined) throw new SvcFailure("gone");
+      jobs.set(input.job as string, n + 1);
+      return n >= 1 ? { done: true, text: "大家好" } : { done: false };
+    },
+  };
+}
+
+let root: string;
+let storage: Storage;
+let server: Server;
+let host: string;
+let services: Services;
+
+async function start() {
+  server = await listen(
+    createHandler({ storage, keys: staticKeys({ [ALICE]: [alice.pub], [BOB]: [bob.pub] }), services, maxRequestBytes: 1024 }),
+    0,
+  );
+  host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "pol-svc-"));
+  storage = new Storage(root);
+  services = new Services();
+});
+
+afterEach(async () => {
+  await new Promise<void>((r) => server.close(() => r()));
+  storage.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const ref = { $link: "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq" };
+
+test("list what is loaded, with descriptions that check against their CIDs, then call", async () => {
+  services.load(CITY, sttProvider());
+  await start();
+  const { svcs, blocks } = await listServices(host);
+  expect(Object.keys(svcs)).toEqual(["stt"]);
+  expect(blocks[svcs.stt?.toString() as string]).toEqual(stt);
+  const { job } = await callService(host, "stt", "start", fromJson({ ref, lang: "zh" }) as never);
+  expect(await callService(host, "stt", "get", { job: job as string })).toEqual({ done: false });
+  expect(await callService(host, "stt", "get", { job: job as string })).toEqual({ done: true, text: "大家好" });
+});
+
+test("failures carry svc.md's words and statuses", async () => {
+  services.load(CITY, sttProvider());
+  await start();
+  const fails = (p: Promise<unknown>) =>
+    p.then(
+      () => "ok",
+      (e: unknown) => (e instanceof SvcError ? `${e.err} ${e.status}` : String(e)),
+    );
+  expect(await fails(callService(host, "stt", "start", { lang: "zh" }))).toBe("bad 400");
+  expect(await fails(callService(host, "stt", "get", { job: "nope" }))).toBe("gone 400");
+  expect(await fails(callService(host, "stt", "cancel", {}))).toBe("none 404");
+  expect(await fails(callService(host, "tts", "start", {}))).toBe("none 404");
+  expect(await fails(callService(host, "stt", "start", { ref: fromJson(ref) as never, pad: "x".repeat(2000) }))).toBe("big 413");
+});
+
+test("a service only some may call: 401 without a statement, deny for others, and listed only for them", async () => {
+  services.load(
+    CITY,
+    sttProvider((asker) => asker === ALICE),
+  );
+  await start();
+  const input = fromJson({ ref }) as never;
+  await expect(callService(host, "stt", "start", input)).rejects.toMatchObject({ status: 401 });
+  const asBob = await authorize(BOB, host, bob);
+  await expect(callService(host, "stt", "start", input, { authorization: asBob })).rejects.toMatchObject({ err: "deny", status: 403 });
+  expect(await callService(host, "stt", "start", input, { authorization: await authorize(ALICE, host, alice) })).toHaveProperty("job");
+  expect(Object.keys((await listServices(host)).svcs)).toEqual([]);
+  expect(Object.keys((await listServices(host, { authorization: await authorize(ALICE, host, alice) })).svcs)).toEqual(["stt"]);
+});
+
+test("a host with several cities needs to", async () => {
+  services.load(CITY, sttProvider());
+  services.load(OTHER_CITY, sttProvider());
+  await start();
+  await expect(listServices(host)).rejects.toMatchObject({ status: 400 });
+  expect(Object.keys((await listServices(host, { to: OTHER_CITY })).svcs)).toEqual(["stt"]);
+});

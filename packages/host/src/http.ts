@@ -4,7 +4,8 @@
 
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { Readable } from "node:stream";
-import { DecodeError } from "@pol/zu";
+import { DecodeError, NonceStore } from "@pol/zu";
+import { Unauthorized, unauthorized } from "./auth.ts";
 import { BadRequest } from "./deliver.ts";
 import { endpoints } from "./endpoints.ts";
 import { CORS, type Endpoint, type HandlerOptions, problem, TooLarge } from "./respond.ts";
@@ -22,7 +23,9 @@ function find(list: readonly Endpoint[], name: string): { endpoint: Endpoint; re
   return undefined;
 }
 
-export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = endpoints): (req: Request) => Promise<Response> {
+export function createHandler(options: HandlerOptions, list: readonly Endpoint[] = endpoints): (req: Request) => Promise<Response> {
+  // one nonce store for the whole host, so a statement cannot be used twice across endpoints
+  const opts: HandlerOptions = { ...options, nonces: options.nonces ?? new NonceStore() };
   return async (req) => {
     const url = new URL(req.url);
     const hit = url.pathname.startsWith(WELL_KNOWN) ? find(list, url.pathname.slice(WELL_KNOWN.length)) : undefined;
@@ -42,6 +45,7 @@ export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = 
       return await hit.endpoint.handle(req, hit.rest, opts);
     } catch (err) {
       if (err instanceof TooLarge) return problem(413, "request too large");
+      if (err instanceof Unauthorized) return unauthorized(err);
       if (err instanceof BadRequest || err instanceof DecodeError) return problem(400, err.message);
       throw err;
     }

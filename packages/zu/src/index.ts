@@ -15,4 +15,5 @@ export * from "./path.ts";
 export * from "./plc.ts";
 export * from "./record.ts";
 export * from "./signed.ts";
+export * from "./svc.ts";
 export * from "./zukey.ts";

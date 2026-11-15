@@ -6,6 +6,7 @@ import { encode, type ValueMap } from "@pol/zu";
 import type { HostOptions } from "./deliver.ts";
 import type { HandleTable } from "./handles.ts";
 import type { QueryOptions } from "./query.ts";
+import type { Services } from "./svc.ts";
 
 export interface HandlerOptions extends HostOptions, QueryOptions {
   /** The largest request body accepted, in bytes. Default 8 MiB. */
@@ -18,6 +19,8 @@ export interface HandlerOptions extends HostOptions, QueryOptions {
   nonces?: NonceStore;
   /** Other origins this host answers under, for the `aud` of statements. */
   origins?: readonly string[];
+  /** The services this host has loaded, for each city (specs/svc.md). */
+  services?: Services;
 }
 
 /** One endpoint under /.well-known/. */

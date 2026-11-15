@@ -12,6 +12,7 @@ export * from "./query.ts";
 export * from "./recs.ts";
 export * from "./respond.ts";
 export * from "./storage.ts";
+export * from "./svc.ts";
 
 import type { KeyResolver } from "./deliver.ts";
 
