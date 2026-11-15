@@ -3,6 +3,7 @@
 
 export * from "./auth.ts";
 export * from "./base.ts";
+export * from "./blob.ts";
 export * from "./bytes.ts";
 export * from "./cid.ts";
 export * from "./did.ts";

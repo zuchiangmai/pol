@@ -23,9 +23,10 @@ function find(list: readonly Endpoint[], name: string): { endpoint: Endpoint; re
   return undefined;
 }
 
-export function createHandler(options: HandlerOptions, list: readonly Endpoint[] = endpoints): (req: Request) => Promise<Response> {
-  // one nonce store for the whole host, so a statement cannot be used twice across endpoints
-  const opts: HandlerOptions = { ...options, nonces: options.nonces ?? new NonceStore() };
+export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = endpoints): (req: Request) => Promise<Response> {
+  // One nonce store for the whole host, so a statement cannot be used twice across endpoints.
+  // Set on the options themselves, not a copy: the host reads its options on every request.
+  opts.nonces ??= new NonceStore();
   return async (req) => {
     const url = new URL(req.url);
     const hit = url.pathname.startsWith(WELL_KNOWN) ? find(list, url.pathname.slice(WELL_KNOWN.length)) : undefined;
@@ -66,11 +67,28 @@ function toRequest(msg: IncomingMessage, origin: string): Request {
   } as RequestInit);
 }
 
+/** How long to keep discarding a request body that was answered before it ended. */
+const DISCARD_MS = 5_000;
+
+/**
+ * The handler answered before the request body ended, as when an upload is
+ * refused. Discard the rest, as node:http does with a body nobody reads, so
+ * that the client gets the answer instead of a reset connection and the
+ * connection stays in step; give up after a few seconds.
+ */
+function discardRest(msg: IncomingMessage): void {
+  msg.removeAllListeners("data");
+  msg.resume();
+  const timer = setTimeout(() => msg.destroy(), DISCARD_MS).unref();
+  msg.once("end", () => clearTimeout(timer));
+}
+
 /** Serves a handler with node:http. Port 0 picks a free port. */
 export function listen(handler: (req: Request) => Promise<Response>, port: number, host = "127.0.0.1"): Promise<Server> {
   const server = createServer(async (msg, res) => {
     try {
       const response = await handler(toRequest(msg, `http://${msg.headers.host ?? `${host}:${port}`}`));
+      if (!msg.complete) discardRest(msg);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       if (!response.body) {
         res.end();

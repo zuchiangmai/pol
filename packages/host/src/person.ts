@@ -5,13 +5,15 @@
 //
 // The host keeps every header it accepted (specs/record.md), the bodies it
 // holds, and marks the bodies it discarded after a removal so it does not take
-// them again. Bodies may be ciphertext; the host stores bytes either way.
+// them again. Bodies may be ciphertext; the host stores bytes either way. For
+// each held body it notes the blobs the body refers to (specs/blob.md); the
+// blobs themselves are files under <root>/blobs (blobs.ts).
 
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { Cid, decodeHeader, type Header, type Held } from "@pol/zu";
+import { type BlobRef, Cid, DecodeError, decode, decodeHeader, findBlobRefs, type Header, type Held } from "@pol/zu";
 
 /** `actors/<first two hex digits of sha256(did)>/<did>`, the layout of the atproto PDS. */
 export function personDir(root: string, did: string): string {
@@ -37,6 +39,15 @@ const SCHEMA = `
     cid   blob primary key,
     bytes blob not null
   ) strict;
+  -- The blob references in each held body (specs/blob.md), found once when the
+  -- body is stored, and gone with the body.
+  create table if not exists blob_refs (
+    body_cid blob not null references bodies(cid) on delete cascade,
+    blob_cid blob not null,
+    size     integer not null,  -- the largest size the body states for it
+    primary key (body_cid, blob_cid)
+  ) strict;
+  create index if not exists blob_refs_blob on blob_refs(blob_cid);
 `;
 
 export interface Filter {
@@ -47,6 +58,16 @@ export interface Filter {
   key?: string;
   since?: number | bigint;
   until?: number | bigint;
+}
+
+/** The blob references in a stored body. A body that is not DRISL (ciphertext, say) has none the host can read. */
+function blobRefsOf(bytes: Uint8Array): BlobRef[] {
+  try {
+    return findBlobRefs(decode(bytes));
+  } catch (err) {
+    if (err instanceof DecodeError) return [];
+    throw err;
+  }
 }
 
 export class PersonStore {
@@ -144,7 +165,58 @@ export class PersonStore {
   }
 
   putBody(bodyCid: Cid, bytes: Uint8Array): void {
-    this.db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
+    const sizes = new Map<string, { cid: Cid; size: bigint }>();
+    for (const ref of blobRefsOf(bytes)) {
+      const id = ref.ref.toString();
+      const size = BigInt(ref.size);
+      if ((sizes.get(id)?.size ?? -1n) < size) sizes.set(id, { cid: ref.ref, size });
+    }
+    const index = this.db.prepare("insert into blob_refs (body_cid, blob_cid, size) values (?, ?, ?) on conflict do nothing");
+    this.db.exec("begin");
+    try {
+      const res = this.db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
+      if (Number(res.changes) > 0) for (const { cid, size } of sizes.values()) index.run(bodyCid.bytes, cid.bytes, size);
+      this.db.exec("commit");
+    } catch (err) {
+      this.db.exec("rollback");
+      throw err;
+    }
+  }
+
+  /** The records whose body is held and refers to this blob, with the size the body states for it. */
+  referring(blob: Cid): { cid: Cid; type: string; key: string; size: bigint }[] {
+    const query = this.db.prepare(
+      `select r.cid, r.type, r.key, b.size from records r join blob_refs b on b.body_cid = r.body_cid
+       where b.blob_cid = ? and r.body_gone = 0`,
+    );
+    query.setReadBigInts(true); // a stated size may be beyond 2^53
+    return query.all(blob.bytes).map((row) => ({
+      cid: Cid.fromBytes(row.cid as Uint8Array),
+      type: row.type as string,
+      key: row.key as string,
+      size: row.size as bigint,
+    }));
+  }
+
+  /** The blobs the held bodies of these records refer to. */
+  blobsOf(records: Cid[]): Cid[] {
+    const query = this.db.prepare("select b.blob_cid from records r join blob_refs b on b.body_cid = r.body_cid where r.cid = ?");
+    const out = new Map<string, Cid>();
+    for (const record of records) {
+      for (const row of query.all(record.bytes)) {
+        const cid = Cid.fromBytes(row.blob_cid as Uint8Array);
+        out.set(cid.toString(), cid);
+      }
+    }
+    return [...out.values()];
+  }
+
+  /** Every blob a held body of this person refers to, whether or not the host holds the blob. */
+  referredBlobs(): Cid[] {
+    return this.db
+      .prepare("select distinct blob_cid from blob_refs")
+      .all()
+      .map((row) => Cid.fromBytes(row.blob_cid as Uint8Array));
   }
 
   /** Whether a record held here refers to this body, and the body is neither held nor discarded. */
