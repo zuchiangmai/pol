@@ -165,3 +165,39 @@ describe("making a did:zu", () => {
     expect(verifyOperation({ ...op, sig: `${op.sig}=` }, [rot.didKey])).toBe(false);
   });
 });
+
+describe("recovery: nullified operations", () => {
+  const signing = toMultikey(publicKeyOf(randomSecretKey()));
+  async function forked(recoveryKeyIndex: 0 | 1, hours: number) {
+    const recoveryKey = rotationKey("p256", randomRotationSecret("p256"));
+    const everyday = rotationKey("p256", randomRotationSecret("p256"));
+    const { did, op } = await createGenesis({ rotation: recoveryKey, otherRotationKeys: [everyday.didKey], zuKeys: [signing] });
+    // the everyday key (index 1) is stolen and used to change the keys
+    const theft = await updateOperation(op, { rotationKeys: [everyday.didKey], zuKeys: [] }, everyday);
+    // a key forks from the genesis, undoing the theft
+    const recovery = await updateOperation(op, { zuKeys: [signing] }, recoveryKeyIndex === 0 ? recoveryKey : everyday);
+    const t0 = Date.parse("2026-11-01T00:00:00.000Z");
+    const at = (ms: number) => new Date(ms).toISOString();
+    const log: AuditEntry[] = [
+      { did, operation: op, cid: operationCid(op), nullified: false, createdAt: at(t0) },
+      { did, operation: theft, cid: operationCid(theft), nullified: true, createdAt: at(t0 + 3_600_000) },
+      { did, operation: recovery, cid: operationCid(recovery), nullified: false, createdAt: at(t0 + 3_600_000 + hours * 3_600_000) },
+    ];
+    return { did, log };
+  }
+
+  test("a key of higher authority undoes an operation within 72 hours", async () => {
+    const { did, log } = await forked(0, 71);
+    expect(checkLog(did, log)).toEqual({ ok: true });
+  });
+
+  test("not after 72 hours", async () => {
+    const { did, log } = await forked(0, 73);
+    expect(checkLog(did, log)).toMatchObject({ ok: false, why: /72-hour/ });
+  });
+
+  test("not by a key of the same or lower authority", async () => {
+    const { did, log } = await forked(1, 1);
+    expect(checkLog(did, log)).toMatchObject({ ok: false, why: /higher authority/ });
+  });
+});

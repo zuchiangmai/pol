@@ -126,11 +126,16 @@ export function didOfGenesis(op: ValueMap, method: "zu" | "plc" = "zu"): string 
 
 /** Whether `op.sig` is a valid signature over the operation by one of `rotationKeys`. */
 export function verifyOperation(op: ValueMap, rotationKeys: readonly string[]): boolean {
-  if (typeof op.sig !== "string") return false;
+  return signerIndex(op, rotationKeys) >= 0;
+}
+
+/** Which of `rotationKeys` signed the operation: its index, the lower the more authority; -1 for none. */
+export function signerIndex(op: ValueMap, rotationKeys: readonly string[]): number {
+  if (typeof op.sig !== "string") return -1;
   const sig = fromBase64url(op.sig);
-  if (sig?.length !== 64) return false;
+  if (sig?.length !== 64) return -1;
   const bytes = unsignedBytes(op);
-  for (const didKey of rotationKeys) {
+  for (const [index, didKey] of rotationKeys.entries()) {
     let key: { curve: Curve; publicKey: Uint8Array };
     try {
       key = parseDidKey(didKey);
@@ -139,12 +144,12 @@ export function verifyOperation(op: ValueMap, rotationKeys: readonly string[]): 
     }
     if (key.curve === "ed25519") continue; // rotation keys are P-256 or secp256k1
     try {
-      if (ECDSA[key.curve].verify(sig, bytes, key.publicKey, { prehash: true, lowS: true, format: "compact" })) return true;
+      if (ECDSA[key.curve].verify(sig, bytes, key.publicKey, { prehash: true, lowS: true, format: "compact" })) return index;
     } catch {
       // a malformed key or signature is not a match
     }
   }
-  return false;
+  return -1;
 }
 
 /**
@@ -262,8 +267,12 @@ export type LogCheck = { ok: true } | { ok: false; why: string };
  * it, and every operation is signed by a rotation key of the operation it
  * follows (the genesis by one of its own).
  *
- * Not checked yet: whether nullified operations were nullified within the
- * 72-hour recovery window by a key of higher authority.
+ * Nullified operations are checked against the recovery rule of did-zu.md
+ * "Key Rotation & Account Recovery": each run of nullified operations was
+ * forked away from by a valid operation that points at the same operation,
+ * is signed by a rotation key of higher authority (a lower index in that
+ * operation's rotationKeys) than the first nullified one, and was recorded
+ * within 72 hours of it.
  */
 export function checkLog(did: string, log: readonly AuditEntry[]): LogCheck {
   const method = did.startsWith("did:plc:") ? "plc" : "zu";
@@ -301,5 +310,32 @@ export function checkLog(did: string, log: readonly AuditEntry[]): LogCheck {
       return { ok: false, why: `${entry.cid} does not follow the valid operation before it` };
     }
   }
+
+  const keysOf = (cid: unknown): string[] => {
+    const op = typeof cid === "string" ? byCid.get(cid) : undefined;
+    const n = op ? normalizeOperation(op) : undefined;
+    return n && n.type === "plc_operation" ? n.rotationKeys : [];
+  };
+  const validCids = new Set(valid.map((e) => e.cid));
+  for (const e of entries) {
+    if (!e.nullified) continue;
+    const fork = (e.operation as ValueMap).prev;
+    // only the first nullified operation after a fork point needs a recovery; later ones fall with it
+    if (typeof fork !== "string" || !validCids.has(fork)) continue;
+    const recovery = valid.find((r) => (r.operation as ValueMap).prev === fork && r.cid !== e.cid);
+    if (!recovery) return { ok: false, why: `${e.cid} is nullified, but no valid operation forks from ${fork}` };
+    const keys = keysOf(fork);
+    const nullifiedBy = signerIndex(e.operation as ValueMap, keys);
+    const recoveredBy = signerIndex(recovery.operation as ValueMap, keys);
+    if (!(recoveredBy >= 0 && recoveredBy < nullifiedBy)) {
+      return { ok: false, why: `${e.cid} is nullified by ${recovery.cid}, whose key has no higher authority` };
+    }
+    if (Date.parse(recovery.createdAt) - Date.parse(e.createdAt) > RECOVERY_WINDOW_MS) {
+      return { ok: false, why: `${e.cid} is nullified by ${recovery.cid} after the 72-hour window` };
+    }
+  }
   return { ok: true };
 }
+
+/** The window in which a key of higher authority can undo an operation (did-zu.md "Recovery Window"). */
+export const RECOVERY_WINDOW_MS = 72 * 60 * 60 * 1000;
