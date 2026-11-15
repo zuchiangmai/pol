@@ -1,8 +1,10 @@
 // What every endpoint of the host shares: answers in DRISL, plain-text
 // problems, CORS open, and reading a request body within a limit.
 
+import type { NonceStore } from "@pol/zu";
 import { encode, type ValueMap } from "@pol/zu";
 import type { HostOptions } from "./deliver.ts";
+import type { HandleTable } from "./handles.ts";
 import type { QueryOptions } from "./query.ts";
 
 export interface HandlerOptions extends HostOptions, QueryOptions {
@@ -10,6 +12,12 @@ export interface HandlerOptions extends HostOptions, QueryOptions {
   maxRequestBytes?: number;
   /** How often zu-live sends a comment while it has no event. Default 15 seconds. */
   liveHeartbeatMs?: number;
+  /** The handles this host confirms at /.well-known/zu-did. */
+  handles?: HandleTable;
+  /** Nonces of accepted authentication statements. One store for the whole host. */
+  nonces?: NonceStore;
+  /** Other origins this host answers under, for the `aud` of statements. */
+  origins?: readonly string[];
 }
 
 /** One endpoint under /.well-known/. */

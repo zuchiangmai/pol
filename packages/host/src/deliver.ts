@@ -11,6 +11,8 @@ export type Stat = "ok" | "want" | "bad" | "big" | "full" | "deny" | "busy";
 export interface KeyResolver {
   /** Whether `pub` is a Zu signing key of `by` for a record signed at `at`. */
   isKeyOf(by: string, pub: string, at: number | bigint): boolean | Promise<boolean>;
+  /** Whether `pub` is a Zu signing key in the current DID document of `by`, for authentication statements. */
+  isCurrentKey(by: string, pub: string): boolean | Promise<boolean>;
 }
 
 export interface HostOptions {

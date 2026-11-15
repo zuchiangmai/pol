@@ -9,7 +9,7 @@
 import { p256 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { base32Encode, base58Decode, base58Encode } from "./base.ts";
+import { base32Encode, base58Decode, base58Encode, base64urlDecode, base64urlEncode } from "./base.ts";
 import { concat, equalBytes } from "./bytes.ts";
 import { Cid, DRISL } from "./cid.ts";
 import type { AuditEntry } from "./did.ts";
@@ -95,18 +95,13 @@ export type Operation = PlcOperation | PlcTombstone | ValueMap;
 /** The largest operation the directory accepts, encoded. */
 export const MAX_OPERATION_BYTES = 7500;
 
-function base64url(bytes: Uint8Array): string {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
 /** Strict: no padding, URL-safe alphabet, unused bits zero (specs/did-zu.md). */
 function fromBase64url(text: string): Uint8Array | undefined {
-  if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return undefined;
-  const std = text.replaceAll("-", "+").replaceAll("_", "/");
-  const bytes = Uint8Array.from(atob(std + "=".repeat((4 - (std.length % 4)) % 4)), (c) => c.charCodeAt(0));
-  return base64url(bytes) === text ? bytes : undefined;
+  try {
+    return base64urlDecode(text);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The bytes a rotation key signs: the operation in DAG-CBOR without its `sig` field. */
@@ -116,7 +111,7 @@ export function unsignedBytes(op: ValueMap): Uint8Array {
 }
 
 export async function signOperation<T extends ValueMap>(unsigned: T, key: RotationKey): Promise<T & { sig: string }> {
-  return { ...unsigned, sig: base64url(await key.sign(unsignedBytes(unsigned))) };
+  return { ...unsigned, sig: base64urlEncode(await key.sign(unsignedBytes(unsigned))) };
 }
 
 /** The CID of an operation, as `prev` refers to it. */

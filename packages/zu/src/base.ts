@@ -117,3 +117,14 @@ export function base64Decode(text: string): Uint8Array {
   if (buffer !== 0) throw new Error("non-canonical base64");
   return Uint8Array.from(out);
 }
+
+/** base64url without padding (RFC 4648 section 5), as statements and did:zu signatures are sent. */
+export function base64urlEncode(bytes: Uint8Array): string {
+  return base64Encode(bytes).replaceAll("+", "-").replaceAll("/", "_");
+}
+
+/** Strict: the URL-safe alphabet only, no padding, unused bits zero. */
+export function base64urlDecode(text: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new Error("not unpadded base64url");
+  return base64Decode(text.replaceAll("-", "+").replaceAll("_", "/"));
+}

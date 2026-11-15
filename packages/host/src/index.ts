@@ -1,8 +1,10 @@
 // @pol/host: the host of a city. It keeps each person's records in their own
 // SQLite file (zumind 0098) and answers the endpoints of the Zu specifications.
 
+export * from "./auth.ts";
 export * from "./deliver.ts";
 export * from "./endpoints.ts";
+export * from "./handles.ts";
 export * from "./http.ts";
 export * from "./live.ts";
 export * from "./person.ts";
@@ -15,5 +17,6 @@ import type { KeyResolver } from "./deliver.ts";
 
 /** A key resolver from a fixed table of DIDs and their Zu signing keys, for tests and development. */
 export function staticKeys(table: Record<string, string[]>): KeyResolver {
-  return { isKeyOf: (by, pub) => (table[by] ?? []).includes(pub) };
+  const has = (by: string, pub: string) => (table[by] ?? []).includes(pub);
+  return { isKeyOf: has, isCurrentKey: has };
 }

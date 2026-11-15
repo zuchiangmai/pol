@@ -1,12 +1,14 @@
 // @pol/zu: the Zu protocol core, one copy shared by the browser and the host.
 // Each module follows one specification of https://github.com/zuchiangmai/zu.
 
+export * from "./auth.ts";
 export * from "./base.ts";
 export * from "./bytes.ts";
 export * from "./cid.ts";
 export * from "./did.ts";
 export * from "./drisl.ts";
 export * from "./ed25519.ts";
+export * from "./handle.ts";
 export * from "./json.ts";
 export * from "./live.ts";
 export * from "./path.ts";

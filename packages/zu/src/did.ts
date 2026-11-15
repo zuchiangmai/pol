@@ -217,6 +217,17 @@ export class DidResolver {
     return false;
   }
 
+  /** Whether `pub` is a Zu signing key in the current DID document of `did` (specs/auth.md: removed keys do not authenticate). */
+  async isCurrentKey(did: string, pub: string): Promise<boolean> {
+    let cached = await this.cached(did, false);
+    if (cached.history.identity.keys.includes(pub)) return true;
+    if (this.now() - cached.fetchedAt >= this.refresh) {
+      cached = await this.cached(did, true);
+      return cached.history.identity.keys.includes(pub);
+    }
+    return false;
+  }
+
   async history(did: string): Promise<KeyHistory> {
     return (await this.cached(did, false)).history;
   }
