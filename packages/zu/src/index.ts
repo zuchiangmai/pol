@@ -2,6 +2,7 @@
 // Each module follows one specification of https://github.com/zuchiangmai/zu.
 
 export * from "./base.ts";
+export * from "./blob.ts";
 export * from "./bytes.ts";
 export * from "./cid.ts";
 export * from "./did.ts";

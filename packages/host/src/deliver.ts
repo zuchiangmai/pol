@@ -1,6 +1,7 @@
 // Records delivered to the host: POST /.well-known/zu-recs (specs/record.md "Delivering").
 
 import { bodyMatches, Cid, DRISL, encode, followedBy, type Header, ResolveError, type Value, type ValueMap, verifyRecord } from "@pol/zu";
+import { discardBodiesAndBlobs } from "./blobs.ts";
 import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
@@ -21,6 +22,10 @@ export interface HostOptions {
   maxHeaderBytes?: number;
   /** Default 1 MiB. */
   maxBodyBytes?: number;
+  /** The largest single blob, in bytes (specs/blob.md, "Limits"). Default 100 MiB. */
+  maxBlobBytes?: number;
+  /** The most the blobs of one individual may add up to, in bytes. Default 5 GiB. */
+  maxBlobTotalBytes?: number;
   /** Accept did:web:localhost, for tests and development. */
   dev?: boolean;
 }
@@ -61,11 +66,12 @@ function removedAfter(store: PersonStore, cid: Cid, h: Header, storage: Storage)
   return store.atPath(h.type, h.key).some((r) => r.header.body === null && followedBy(r.header, storage.lookup).has(id));
 }
 
-/** Applies a removal: discards the bodies of the records at its path that it follows. */
+/** Applies a removal: discards the bodies of the records at its path that it follows, and their files. */
 function applyRemoval(store: PersonStore, removal: Header, storage: Storage): void {
   const followed = followedBy(removal, storage.lookup);
   const atPath = store.atPath(removal.type, removal.key).filter((r) => followed.has(r.cid.toString()));
-  store.discardBodies(atPath.map((r) => r.cid));
+  const records = atPath.map((r) => r.cid);
+  discardBodiesAndBlobs(storage, store, records);
 }
 
 export async function deliver(opts: HostOptions, request: Value): Promise<Record<string, Stat>> {
@@ -115,7 +121,7 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
       continue;
     }
     // A record that arrives after a removal that follows it: its body is not kept.
-    if (isNew && removedAfter(store, cid, h, storage)) store.discardBodies([cid]);
+    if (isNew && removedAfter(store, cid, h, storage)) discardBodiesAndBlobs(storage, store, [cid]);
     if (store.hasBody(h.body) || store.isGone(cid)) {
       stat[id] = "ok";
       continue;

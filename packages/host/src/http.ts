@@ -62,11 +62,28 @@ function toRequest(msg: IncomingMessage, origin: string): Request {
   } as RequestInit);
 }
 
+/** How long to keep discarding a request body that was answered before it ended. */
+const DISCARD_MS = 5_000;
+
+/**
+ * The handler answered before the request body ended, as when an upload is
+ * refused. Discard the rest, as node:http does with a body nobody reads, so
+ * that the client gets the answer instead of a reset connection and the
+ * connection stays in step; give up after a few seconds.
+ */
+function discardRest(msg: IncomingMessage): void {
+  msg.removeAllListeners("data");
+  msg.resume();
+  const timer = setTimeout(() => msg.destroy(), DISCARD_MS).unref();
+  msg.once("end", () => clearTimeout(timer));
+}
+
 /** Serves a handler with node:http. Port 0 picks a free port. */
 export function listen(handler: (req: Request) => Promise<Response>, port: number, host = "127.0.0.1"): Promise<Server> {
   const server = createServer(async (msg, res) => {
     try {
       const response = await handler(toRequest(msg, `http://${msg.headers.host ?? `${host}:${port}`}`));
+      if (!msg.complete) discardRest(msg);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } catch (err) {
