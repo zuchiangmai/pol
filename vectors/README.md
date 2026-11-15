@@ -1,0 +1,31 @@
+# Test vectors
+
+Language-neutral test data for the Zu specifications (https://github.com/zuchiangmai/zu). Any implementation can load these files; `packages/zu` is checked against all of them.
+
+| File | Covers | Written by |
+|---|---|---|
+| `cid.json` | DASL CIDs, valid and invalid strings | `scripts/vectors/independent.py`, which shares no code with `packages/zu` |
+| `multikey.json` | Ed25519 public keys as multikey strings | the same Python script |
+| `ed25519.json` | signing, and verifying under the strict rules of `specs/cryptography.md` | `scripts/vectors/ed25519.mjs`, with OpenSSL (`node:crypto`) only |
+| `drisl.json` | DRISL as Zu narrows it: no floats, signed 64-bit integers, key order | by hand, from RFC 8949 |
+| `path.json` | `zu://` URIs, types, keys, DIDs, handles | by hand, from the examples in the specifications |
+| `record.json` | signed records, the reasons a record is invalid, which record a path refers to | `scripts/vectors/record.ts`, with `packages/zu` |
+
+`record.json` is the only file written by the implementation it tests. Every piece a record is made of is pinned by the files above, which were not.
+
+## From elsewhere
+
+`upstream/` holds files copied unchanged from other projects, at a fixed commit:
+
+- `upstream/dasl-testing/`: CBOR fixtures of [hyphacoop/dasl-testing](https://github.com/hyphacoop/dasl-testing) at `a747efb6`, MIT licence (`LICENSE` there). Zu takes the cases tagged `basic`, `dag-cbor`, `dasl-cid` or `rfc8949`, and rejects three kinds of valid DRISL that Zu does not allow: floats, integers beyond signed 64 bits, and CIDs not made with SHA-256.
+- `upstream/ed25519-speccheck/`: `cases.json` of [novifinancial/ed25519-speccheck](https://github.com/novifinancial/ed25519-speccheck) at `65519336`, Apache-2.0 (`LICENSE` there). Under Zu's rules only case 3 is valid, the same result as Dalek's strict verification and libsodium in that project's `results.md`.
+
+## Regenerating
+
+```
+python3 -I scripts/vectors/independent.py
+node scripts/vectors/ed25519.mjs
+node scripts/vectors/record.ts
+```
+
+Ed25519 signatures are deterministic, so regenerating gives the same files. A change to a vector is a change to what the protocol accepts; review it as one.

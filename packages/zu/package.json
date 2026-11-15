@@ -1,0 +1,13 @@
+{
+  "name": "@pol/zu",
+  "private": true,
+  "type": "module",
+  "description": "The Zu protocol core shared by the browser and the host: DRISL, CIDs, Ed25519, records, paths.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  }
+}

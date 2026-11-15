@@ -1,0 +1,159 @@
+{
+  "about": "Syntax of zu:// URIs, types and keys (specs/path.md), DIDs (specs/did.md) and handles (specs/map.md). The cases are the examples of those specifications, except: the last uri.invalid case, the type cases beyond ev/event, and did.not_accepted_by_zu_rules, which follow from their rules.",
+  "uri": {
+    "valid": [
+      {
+        "uri": "zu://did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "authority": "did:zu:ewvi7nxzyoun6zhxrhs64oiz"
+      },
+      {
+        "uri": "zu://did:zu:ewvi7nxzyoun6zhxrhs64oiz/ev/event",
+        "authority": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/event"
+      },
+      {
+        "uri": "zu://did:zu:ewvi7nxzyoun6zhxrhs64oiz/ev/event/kx7q2m5v4tbn3hpw",
+        "authority": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/event",
+        "key": "kx7q2m5v4tbn3hpw"
+      },
+      {
+        "uri": "zu://did:web:pol.4seas.example/forum/post/3jui7kd54zh2y",
+        "authority": "did:web:pol.4seas.example",
+        "type": "forum/post",
+        "key": "3jui7kd54zh2y"
+      },
+      {
+        "uri": "zu://alice.4seas.example/ev/event/kx7q2m5v4tbn3hpw",
+        "authority": "alice.4seas.example",
+        "type": "ev/event",
+        "key": "kx7q2m5v4tbn3hpw"
+      }
+    ],
+    "invalid": [
+      {
+        "uri": "zu://alice.4seas.example/",
+        "why": "trailing slash"
+      },
+      {
+        "uri": "zu://user:pass@alice.4seas.example",
+        "why": "userinfo not supported"
+      },
+      {
+        "uri": "zu://alice.4seas.example:3000",
+        "why": "not a valid DID or handle"
+      },
+      {
+        "uri": "zu://did:zu:ewvi7nxzyoun6zhxrhs64oiz/event",
+        "why": "a type has two segments"
+      },
+      {
+        "uri": "zu://did:zu:ewvi7nxzyoun6zhxrhs64oiz/Ev/event/kx7q2m5v4tbn3hpw",
+        "why": "type is not lowercase"
+      },
+      {
+        "uri": "zu://did:zu:ewvi7nxzyoun6zhxrhs64oiz/ev/event/kx7q2m5v4tbn3hpw?x=1",
+        "why": "query not supported"
+      },
+      {
+        "uri": "zu://@alice.4seas.example",
+        "why": "a lone @ before a handle"
+      }
+    ]
+  },
+  "key": {
+    "valid": [
+      "3jui7kd54zh2y",
+      "self",
+      "example.com",
+      "~1.2-3_",
+      "dHJ1ZQ",
+      "pre:fix",
+      "_"
+    ],
+    "invalid": [
+      "alpha/beta",
+      ".",
+      "..",
+      "#extra",
+      "@handle",
+      "any space",
+      "any+space",
+      "number[3]",
+      "number(3)",
+      "\"quote\"",
+      "dHJ1ZQ=="
+    ]
+  },
+  "type": {
+    "valid": [
+      "ev/event",
+      "forum/post",
+      "a/1",
+      "ev/a-b-2"
+    ],
+    "invalid": [
+      "event",
+      "Ev/event",
+      "1ev/event",
+      "ev/",
+      "ev/event/x",
+      "ev/*"
+    ]
+  },
+  "did": {
+    "accepted": [
+      "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+      "did:web:user.example.com"
+    ],
+    "syntax_only": [
+      "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+      "did:method:val:two",
+      "did:m:v",
+      "did:method::::val",
+      "did:method:-:_:.",
+      "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+    ],
+    "invalid": [
+      "did:METHOD:val",
+      "did:m123:val",
+      "DID:method:val",
+      "did:method:",
+      "did:method:val/two",
+      "did:method:val?two",
+      "did:method:val#two"
+    ],
+    "not_accepted_by_zu_rules": [
+      "did:zu:EWVI7NXZYOUN6ZHXRHS64OIZ",
+      "did:zu:ewvi7nxzyoun6zhxrhs64oi",
+      "did:web:localhost",
+      "did:web:User.Example.com",
+      "did:web:example.com:path"
+    ]
+  },
+  "handle": {
+    "valid": [
+      "alice.4seas.example",
+      "jay.bsky.social",
+      "8.cn",
+      "name.t--t",
+      "XX.LCS.MIT.EDU",
+      "a.co",
+      "xn--notarealidn.com",
+      "xn--fiqa61au8b7zsevnm8ak20mc4a87e.xn--fiqs8s",
+      "xn--ls8h.test",
+      "example.t"
+    ],
+    "invalid": [
+      "jo@hn.test",
+      "💩.test",
+      "john..test",
+      "xn--bcher-.tld",
+      "john.0",
+      "cn.8",
+      "www.masełkowski.pl.com",
+      "org",
+      "name.org."
+    ]
+  }
+}

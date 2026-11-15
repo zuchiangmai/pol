@@ -1,0 +1,67 @@
+{
+  "about": "DASL CIDs (specs/data-model.md, Link and CID Formats). Written by scripts/vectors/independent.py.",
+  "valid": [
+    {
+      "name": "raw CID of the bytes 'hello'",
+      "string": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq",
+      "hex": "015512202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "codec": "raw",
+      "data_hex": "68656c6c6f"
+    },
+    {
+      "name": "DRISL CID of an empty map",
+      "string": "bafyreigbtj4x7ip5legnfznufuopl4sg4knzc2cof6duas4b3q2fy6swua",
+      "hex": "01711220c19a797fa1fd590cd2e5b42d1cf5f246e29b91684e2f87404b81dc345c7a56a0",
+      "codec": "drisl",
+      "data_hex": "a0"
+    },
+    {
+      "name": "example from specs/data-model.md",
+      "string": "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a",
+      "hex": "0171122065062a5a5a00fc16d73c6944237ccbc15b1c4a7234489336891d091741a239d0",
+      "codec": "drisl"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "uppercase base32",
+      "string": "BAFKREIBM6JG3UX5QUMHCN2B3FLC3TYU6DMLB4XA7U5BF44YEGNRJHC4YEQ"
+    },
+    {
+      "name": "no b prefix",
+      "string": "afkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq"
+    },
+    {
+      "name": "base32 with padding",
+      "string": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq======"
+    },
+    {
+      "name": "CIDv0 (base58 multihash)",
+      "string": "QmdfTbBqBPQ7VNxZEYEj14VmRuZBkqFbiwReogJgS1zR1n"
+    },
+    {
+      "name": "codec dag-pb 0x70",
+      "string": "bafybeibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq"
+    },
+    {
+      "name": "hash sha-1",
+      "string": "bafkrcffk6tdb3xgf5crnvpw6b45uqlgzv2uugti"
+    },
+    {
+      "name": "digest one byte short",
+      "string": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4y"
+    },
+    {
+      "name": "one byte too many",
+      "string": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeqaa"
+    },
+    {
+      "name": "version 0",
+      "string": "babkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq"
+    },
+    {
+      "name": "non-zero unused bits in the last character",
+      "string": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yer"
+    }
+  ]
+}

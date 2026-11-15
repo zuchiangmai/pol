@@ -1,0 +1,496 @@
+{
+  "about": "Signed records (specs/record.md). Written by scripts/vectors/record.ts with packages/zu. The Zu signing keys of each DID are under keys; a record signed with any other key is not the DID's. For the at rule, the records held are the valid ones.",
+  "keys": {
+    "did:zu:ewvi7nxzyoun6zhxrhs64oiz": [
+      "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+    ]
+  },
+  "bodies": [
+    {
+      "cid": "bafyreihhyxbn233cke6kxcpekinueeh4ujalxeunaezrkywwkxyw7v25le",
+      "hex": "a2657469746c6569e8afbbe4b9a6e4bc9a667374617274731b000001a1d75a9400",
+      "json": {
+        "title": "读书会",
+        "starts": 1794614400000
+      }
+    },
+    {
+      "cid": "bafyreiem2nuzcpi3bfsv4z6jrqtcql25toihnc7rhcibb4mmpnz52bbzzy",
+      "hex": "a2657469746c6575e8afbbe4b9a6e4bc9aefbc88e694b9e69c9fefbc89667374617274731b000001a1dc80f000",
+      "json": {
+        "title": "读书会（改期）",
+        "starts": 1794700800000
+      }
+    }
+  ],
+  "valid": [
+    {
+      "name": "a first record for a city",
+      "cid": "bafyreiapwfcsbri3ayid6i6x3ey7lkaif5gvfa5xwmishdgnq62zaqx7oy",
+      "hex": "ab6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a62746f781f6469643a7a753a7134636d356a32786b3768766e336f617a36743277706c62636b6579706b783771326d35763474626e336870776370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d737763736967584052e86142243b3a2cb80cfcc05493859ff988b48994e3947497a989e25fa918ea9f23d1e524493023fc57a78a71780297c0f3534a720711898daecb2c38d2740b64626f6479d82a58250001711220e7c5c2dd6f62513cab89e4521b4210fca240bb928d01331562d655f16fd75d5964707265768064747970656865762f6576656e74652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/event",
+        "key": "kx7q2m5v4tbn3hpw",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreihhyxbn233cke6kxcpekinueeh4ujalxeunaezrkywwkxyw7v25le"
+        },
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "to": "did:zu:q4cm5j2xk7hvn3oaz6t2wplb",
+        "sig": {
+          "$bytes": "UuhhQiQ7Oiy4DPzAVJOFn/mItImU45R0l6mJ4l+pGOqfI9HlJEkwI/xXp4pxeAKXwPNTSnIHEYmNrsssONJ0Cw"
+        }
+      }
+    },
+    {
+      "name": "an update that follows it",
+      "cid": "bafyreihv6pnmgir4sihun22hvtbsscwc2adrnehzdcivk7zsje7vqjl4cu",
+      "hex": "ab6176016261741b000001a1d2343801626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a62746f781f6469643a7a753a7134636d356a32786b3768766e336f617a36743277706c62636b6579706b783771326d35763474626e336870776370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d73776373696758409cb4139ae5a1a180d040684cef6e99175bf6086672e5cf4bcc5c18c8d2059e98e3ceb1056a4e239e46ce7cb7c54c77fe7d74be4cc148c3dafa4a33a3e5657d0764626f6479d82a582500017112208cd369913d1b09655e67c98c26282f5d9b90768bf1389010f18c7b73dd0439ce647072657681d82a582500017112200fb14520c51b06103f23d7d931f5a8082f4d5283b7b311238ccd87b59042ff7664747970656865762f6576656e74652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/event",
+        "key": "kx7q2m5v4tbn3hpw",
+        "at": 1794528000001,
+        "prev": [
+          {
+            "$link": "bafyreiapwfcsbri3ayid6i6x3ey7lkaif5gvfa5xwmishdgnq62zaqx7oy"
+          }
+        ],
+        "body": {
+          "$link": "bafyreiem2nuzcpi3bfsv4z6jrqtcql25toihnc7rhcibb4mmpnz52bbzzy"
+        },
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "to": "did:zu:q4cm5j2xk7hvn3oaz6t2wplb",
+        "sig": {
+          "$bytes": "nLQTmuWhoYDQQGhM726ZF1v2CGZy5c9LzFwYyNIFnpjjzrEFak4jnkbOfLfFTHf+fXS+TMFIw9r6SjOj5WV9Bw"
+        }
+      }
+    },
+    {
+      "name": "a removal that follows the update",
+      "cid": "bafyreiegptezdeusvge5dzyysmt5toocvnuqhax67ckfvzkr5aocnq4aaa",
+      "hex": "ab6176016261741b000001a1d2343802626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a62746f781f6469643a7a753a7134636d356a32786b3768766e336f617a36743277706c62636b6579706b783771326d35763474626e336870776370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840aef75d86f7a2f4e6178e0d1a8aa707a04d30307eb2f99aec3ccc7d25e6b9eb97e5157b3f2de4636422e17ffa1dbb9d5e5257f8971e17c426b5f0e82f76537a0964626f6479f6647072657681d82a58250001711220f5f3dac3223c920f46eb47acc3290ac2d0071690f91891557f32493f58257c1564747970656865762f6576656e74652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/event",
+        "key": "kx7q2m5v4tbn3hpw",
+        "at": 1794528000002,
+        "prev": [
+          {
+            "$link": "bafyreihv6pnmgir4sihun22hvtbsscwc2adrnehzdcivk7zsje7vqjl4cu"
+          }
+        ],
+        "body": null,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "to": "did:zu:q4cm5j2xk7hvn3oaz6t2wplb",
+        "sig": {
+          "$bytes": "rvddhvei9OYXjg0aiqcHoE0wMH6y+ZrsPMx9Jea565flFXs/LeRjZCLhf/odu51eUlf4lx4XxCa18OgvdlN6CQ"
+        }
+      }
+    },
+    {
+      "name": "a record meant for no city",
+      "cid": "bafyreieorionke27fne5tslv7vybo5n7arj6hsnzw5xihwknozyvocacye",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b65796473656c666370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840ac94f1cb55827f4c83a81f58f882e383be2031fa1991ead0f6cb691e5162147f7e59133c628557a7ad6a5c9176e3ecafbe253c4aa0d8efcec9f49a7b03a0170464626f6479d82a58250001711220083e7bda1a535d0d3496b641dfd7db4047a1c2c2894c75b586be787bf4c5960664707265768064747970656a69642f70726f66696c65652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "id/profile",
+        "key": "self",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreiaihz55ugstlugtjfvwihp5pw2ai6q4fqujjr23lbv6pb57jrmway"
+        },
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "sig": {
+          "$bytes": "rJTxy1WCf0yDqB9Y+ILjg74gMfoZkerQ9stpHlFiFH9+WRM8YoVXp61qXJF24+yvviU8SqDY787J9Jp7A6AXBA"
+        }
+      }
+    },
+    {
+      "name": "a header field this version does not define is kept and signed",
+      "cid": "bafyreihxmktnqe76uwwauhenrug4xk2ujdyne4c2qztfsyowduc37o62x4",
+      "hex": "ab6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840693315cbffe841ed43d7e83b9f7dd6a5e8fb65929d30494d29b28cd2427db5ab8fea36121d3de4f2fe00e1f23f2ff55d38802cc877bf568e54a805801e797b0064626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f7364707265768064747970656765762f6e6f7465652474797065667265636f726467782d6c61746572782461206669656c6420746869732076657273696f6e20646f6573206e6f7420646566696e65",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "x-later": "a field this version does not define",
+        "sig": {
+          "$bytes": "aTMVy//oQe1D1+g7n33Wpej7ZZKdMElNKbKM0kJ9tauP6jYSHT3k8v4A4fI/L/VdOIAsyHe/Vo5UqAWAHnl7AA"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "$type is auth",
+      "cid": "bafyreiatkcva2kqdeh7zgbd3rtqj6gn7uhhsskzimupmt6mloihkyauxe4",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d73776373696758405a1e4fd3102a52cd896d20f877f6786d8ebc0943c963062e63e55c9ca64e19001a5b301f9bafcadca23388d63adb14fcb83066973c418d1884eb2add16d1140464626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f7364707265768064747970656765762f6e6f74656524747970656461757468",
+      "json": {
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "$type": "auth",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "sig": {
+          "$bytes": "Wh5P0xAqUs2JbSD4d/Z4bY68CUPJYwYuY+VcnKZOGQAaWzAfm6/K3KIziNY62xT8uDBmlzxBjRiE6yrdFtEUBA"
+        }
+      },
+      "invalid": "shape"
+    },
+    {
+      "name": "v is 2",
+      "cid": "bafyreicgugckqzylsdueh4qzy4d5zlk6lv75razshyoeh7ohr3yeecvyca",
+      "hex": "aa6176026261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840cfa07261de6769c386531c02155b1836849983c42ea45bda6bd136f07799f159d363f7b19d54fb515e34b7b684ecb532abb55bc8d03f0711ccd198e4528c3f0b64626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f7364707265768064747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "$type": "record",
+        "v": 2,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "sig": {
+          "$bytes": "z6ByYd5nacOGUxwCFVsYNoSZg8QupFvaa9E28HeZ8VnTY/exnVT7UV40t7aE7LUyq7VbyNA/BxHM0ZjkUow/Cw"
+        }
+      },
+      "invalid": "shape"
+    },
+    {
+      "name": "body is a string",
+      "cid": "bafyreicjosjv4lw645lfdjh7e4mqrnhrev4byzd375qzai5veg5ml6araa",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d737763736967584030da956058aa142cf29f0125ae882e1d8ea689b6ea27f46b3becd620e4efeef75a8d757d14bb45964653b2f788f0a6d59bbbb97f4e61906be1f4a9f3a571580a64626f6479646261667964707265768064747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [],
+        "body": "bafy",
+        "sig": {
+          "$bytes": "MNqVYFiqFCzynwElroguHY6mibbqJ/RrO+zWIOTv7vdajXV9FLtFlkZTsveI8KbVm7u5f05hkGvh9KnzpXFYCg"
+        }
+      },
+      "invalid": "shape"
+    },
+    {
+      "name": "by is a did:plc",
+      "cid": "bafyreiajmxzzbbxjoqzfallsqmhuliq3lt4yeoiakyfe5t3iqiqytocdlu",
+      "hex": "aa6176016261741b000001a1d234380062627978206469643a706c633a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840ad904f87639d6e119efc59b78f5c368869f04fc949f406f04b3ed2d580699031cda4fb7550be20cbb333df20eb4bf59501b7462502b6786f55a511d67e879d0364626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f7364707265768064747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "by": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "sig": {
+          "$bytes": "rZBPh2OdbhGe/Fm3j1w2iGnwT8lJ9AbwSz7S1YBpkDHNpPt1UL4gy7Mz3yDrS/WVAbdGJQK2eG9VpRHWfoedAw"
+        }
+      },
+      "invalid": "did"
+    },
+    {
+      "name": "type is not lowercase",
+      "cid": "bafyreih2mdoc3j3r7zh36g6vzbb6uoedbw2jnneh7dxj2qghh7h7hhjjui",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840c2df859fafb5937e46c14e3ac89655c3131d3ec73930d9a4be57367285f3586ffc7884d937e505bdc37aa9bdb64911fc4ba03ea5d1456dd1dc11ea19f7344e0b64626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f7364707265768064747970656745762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "Ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "sig": {
+          "$bytes": "wt+Fn6+1k35GwU46yJZVwxMdPsc5MNmkvlc2coXzWG/8eITZN+UFvcN6qb22SRH8S6A+pdFFbdHcEeoZ9zROCw"
+        }
+      },
+      "invalid": "path"
+    },
+    {
+      "name": "key is ..",
+      "cid": "bafyreif324xacd73crlvjl66wrxkudyvd2dtwzlxcezj6zhbahbbfwaflu",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579622e2e6370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d737763736967584021f7c52fdde69c08e0d2fb52cae4c9ac0271fbae7b2b58b0208771b5bb7dd7bb24906199aa8080845bde5972335809242a6b0851e0e417f6c2172291c014bf0164626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f7364707265768064747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "..",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "sig": {
+          "$bytes": "IffFL93mnAjg0vtSyuTJrAJx+657K1iwIIdxtbt917skkGGZqoCAhFveWXIzWAkkKmsIUeDkF/bCFyKRwBS/AQ"
+        }
+      },
+      "invalid": "path"
+    },
+    {
+      "name": "prev is not sorted",
+      "cid": "bafyreig5v77bhcre5t5zaqqcdrx2jeuymndjsbascmm66hfr3ysyll7mda",
+      "hex": "aa6176016261741b000001a1d2343805626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d73776373696758406881c9157438a5034c171be1a748fba3b9c37f51ffc2c5e0b791b33d7cd3a48013484d3c24cc258fed6793370dc9b754a6b001388ab601f84e7c3b2a2374520664626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f73647072657682d82a582500017112208e8a1cd5135f2b49d9c975fd701775bf0453e3c9b9b76e83d94d7671570802c1d82a582500017112200fb14520c51b06103f23d7d931f5a8082f4d5283b7b311238ccd87b59042ff7664747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000005,
+        "prev": [
+          {
+            "$link": "bafyreieorionke27fne5tslv7vybo5n7arj6hsnzw5xihwknozyvocacye"
+          },
+          {
+            "$link": "bafyreiapwfcsbri3ayid6i6x3ey7lkaif5gvfa5xwmishdgnq62zaqx7oy"
+          }
+        ],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "sig": {
+          "$bytes": "aIHJFXQ4pQNMFxvhp0j7o7nDf1H/wsXgt5GzPXzTpIATSE08JMwlj+1nkzcNybdUprABOIq2AfhOfDsqI3RSBg"
+        }
+      },
+      "invalid": "prev"
+    },
+    {
+      "name": "prev lists one record twice",
+      "cid": "bafyreifwuzh2fzuiy6iemq77jl5r6t7yfhhzn6tgx6u3jumbdfs72vddz4",
+      "hex": "aa6176016261741b000001a1d2343805626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840c83457cbd91a97f7542dafb0066a5f676bac58eae40e71b187c12416764dd00b7a4c6956aa81a5e638a21258abe00124b1c445f29773c84971e7a0d0e0f7f00164626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f73647072657682d82a582500017112200fb14520c51b06103f23d7d931f5a8082f4d5283b7b311238ccd87b59042ff76d82a582500017112200fb14520c51b06103f23d7d931f5a8082f4d5283b7b311238ccd87b59042ff7664747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000005,
+        "prev": [
+          {
+            "$link": "bafyreiapwfcsbri3ayid6i6x3ey7lkaif5gvfa5xwmishdgnq62zaqx7oy"
+          },
+          {
+            "$link": "bafyreiapwfcsbri3ayid6i6x3ey7lkaif5gvfa5xwmishdgnq62zaqx7oy"
+          }
+        ],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "sig": {
+          "$bytes": "yDRXy9kal/dULa+wBmpfZ2usWOrkDnGxh8EkFnZN0At6TGlWqoGl5jiiElir4AEkscRF8pdzyElx56DQ4PfwAQ"
+        }
+      },
+      "invalid": "prev"
+    },
+    {
+      "name": "a bit of the signature flipped",
+      "cid": "bafyreic6nhk7x3nt53hy3wd4ifuv5kicxl6kglefz5nudbvaegq7xkyoja",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b65796473656c666370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840ad94f1cb55827f4c83a81f58f882e383be2031fa1991ead0f6cb691e5162147f7e59133c628557a7ad6a5c9176e3ecafbe253c4aa0d8efcec9f49a7b03a0170464626f6479d82a58250001711220083e7bda1a535d0d3496b641dfd7db4047a1c2c2894c75b586be787bf4c5960664707265768064747970656a69642f70726f66696c65652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "id/profile",
+        "key": "self",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreiaihz55ugstlugtjfvwihp5pw2ai6q4fqujjr23lbv6pb57jrmway"
+        },
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "sig": {
+          "$bytes": "rZTxy1WCf0yDqB9Y+ILjg74gMfoZkerQ9stpHlFiFH9+WRM8YoVXp61qXJF24+yvviU8SqDY787J9Jp7A6AXBA"
+        }
+      },
+      "invalid": "sig"
+    },
+    {
+      "name": "signed by a key that is not one of the DID's",
+      "cid": "bafyreiga4pzeakjtgrlreq6gxiw52f4y5gnrx2v7jbtrddb4tdlh4bausu",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b69614d626858484e4134654a5643436a3864627a4b7a546759444b663663724b674856486964314631574354637369675840b4c07ef0154d74993ad22ea4da8e51fc39f91f287ae863744542ac352e929f30955537159a296cf658e170602aa2c52c0f534dea085f084b2db610a0881ce10b64626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f7364707265768064747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MkiaMbhXHNA4eJVCCj8dbzKzTgYDKf6crKgHVHid1F1WCT",
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "sig": {
+          "$bytes": "tMB+8BVNdJk60i6k2o5R/Dn5Hyh66GN0RUKsNS6SnzCVVTcVmils9ljhcGAqosUsD1NN6ghfCEstthCgiBzhCw"
+        }
+      },
+      "invalid": "pub"
+    },
+    {
+      "name": "at is not after the record it follows",
+      "cid": "bafyreichnlyb5ml7efvvv254ay72f4l4kxciktifr5eozwrggq5ajz4ali",
+      "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b6579646e3262346370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840a39d9d1c5cb9faa29ebe31246a025836be24a05ddcaf7f6c61aa96a970dd35e1d3a6cdd2f700fb57205863d85188303bfe9f7bb0be017e0b67680dc7bc27bc0264626f6479d82a5825000171122092e9e9e24aa463ef48583d646afe582763acddfe8bbec9d71a2bb0e8424b0f73647072657681d82a582500017112200fb14520c51b06103f23d7d931f5a8082f4d5283b7b311238ccd87b59042ff7664747970656765762f6e6f7465652474797065667265636f7264",
+      "json": {
+        "$type": "record",
+        "v": 1,
+        "pub": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+        "type": "ev/note",
+        "key": "n2b4",
+        "at": 1794528000000,
+        "prev": [
+          {
+            "$link": "bafyreiapwfcsbri3ayid6i6x3ey7lkaif5gvfa5xwmishdgnq62zaqx7oy"
+          }
+        ],
+        "body": {
+          "$link": "bafyreies5hu6esvempxuqwb5mrvp4wbhmown37ulx3e5ogrlwdueesypom"
+        },
+        "sig": {
+          "$bytes": "o52dHFy5+qKevjEkagJYNr4koF3cr39sYaqWqXDdNeHTps3S9wD7VyBYY9hRiDA7/p97sL4BfgtnaA3HvCe8Ag"
+        }
+      },
+      "invalid": "at"
+    }
+  ],
+  "resolve": {
+    "records": {
+      "A": {
+        "cid": "bafyreidbgf3sahqbybipa4b5q32skhsvqcf37fpbmz55zcjmgc4lq3mbny",
+        "hex": "aa6176016261741b000001a1d2343800626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b65796270316370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d737763736967584045aea59bae8f82c06d2dc3c765168c42fbd6ef344a20cd039e2e8d2f4488c03d54c82cd8a16992fdbf41d893582a1813bd053f2f0d8c4fb240883a999fbc2b0064626f6479d82a58250001711220c5863e9e3c7a63476909538093d54c0038e897da2dba68f486443a51b61a33bf64707265768064747970656765762f706c616e652474797065667265636f7264"
+      },
+      "B": {
+        "cid": "bafyreifkbvdlpgxwzhxf5ubcmdqha4xb53oycss3k3vdesbmhshdp3uef4",
+        "hex": "aa6176016261741b000001a1d2343803626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b65796270316370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d73776373696758406650a2f37cf7b96880299a0919a6644936c14db05b79e674afc17b374a8095fb60f70b1fa399d73caf96abe5d973bbcfaf376ec54e9a56ca6284443133503a0364626f6479d82a582500017112207fc2bf00f02b6c2509aaf3480ad21c36e76bccab83b1e4d28fb59c624a56d776647072657681d82a58250001711220613177201e01c050f0703d86f5251e55808bbf95e1667bdc892c30b8b86d816e64747970656765762f706c616e652474797065667265636f7264"
+      },
+      "C": {
+        "cid": "bafyreibnaymcuz2or7q4pykfdub4ekdl7xnbthqwitok6def76vsjiaake",
+        "hex": "aa6176016261741b000001a1d2343802626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b65796270316370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840de5df866dd1c578c574be9b8c40d136b9bfa39d8ae8bfc6fcee5925aac8e0e655a0e62880a5cb5a5ec0d76dcf9bb216094aedf65653b2172dae934ccb495760b64626f6479d82a582500017112209f3428e12c9cc58601198c4fb23b5b9c13b46103ac94e72e66104731b2448ae9647072657681d82a58250001711220613177201e01c050f0703d86f5251e55808bbf95e1667bdc892c30b8b86d816e64747970656765762f706c616e652474797065667265636f7264"
+      },
+      "D": {
+        "cid": "bafyreif2xtwbav4kxnl5ul5hlzpf2gduxlu6hdmpf6ijnqgt4xp4vjjyqa",
+        "hex": "aa6176016261741b000001a1d2343804626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b65796270316370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d737763736967584058a12a088540d0aa43cf36b3f27c52aea8f58c70e2ace538715153822e314a108e4dd63e52096d6b895a7ab1919d896a9398f7cf28a2986eb53761538203d10064626f6479d82a58250001711220b000d284da844211ba64c760e17e53f90b86a160b84d4cf001667f04adea2c28647072657682d82a582500017112202d06182a674e8fe1c7e1451d03c2286bfdda199e1644dcaf0c85ffab24a00051d82a58250001711220aa0d46b79af6c9ee5ed02260e07072e1eedd814a5b56ea32482c3c8e37ee842f64747970656765762f706c616e652474797065667265636f7264"
+      },
+      "E": {
+        "cid": "bafyreic74d2btzxbs4wjdaocuelqpbebd3r5sxaeprqj4pumdta32y4jtm",
+        "hex": "aa6176016261741b000001a1d2343805626279781f6469643a7a753a65777669376e787a796f756e367a687872687336346f697a636b65796270316370756278307a364d6b74777570646d4c58565671547a43773469343672347547796f734758526e5233586a4e345a71376f4d4d7377637369675840a9f82f00cccded313c6353a0471cc344bdd50cb7513c4fa6aee6b11adb411cce38369a1f99d8e05c21e04feba71a17fb0d09f60f670baf8f7f0b3aaef5b5a30564626f6479f6647072657681d82a58250001711220babcec10578abb57da2fa75e5e5d1874bae9e38d8f2f9096c0d3e5dfcaa5388064747970656765762f706c616e652474797065667265636f7264"
+      }
+    },
+    "path": {
+      "by": "did:zu:ewvi7nxzyoun6zhxrhs64oiz",
+      "type": "ev/plan",
+      "key": "p1"
+    },
+    "cases": [
+      {
+        "name": "one record",
+        "held": [
+          "A"
+        ],
+        "current": [
+          "A"
+        ],
+        "refers_to": "A"
+      },
+      {
+        "name": "two concurrent records: the greater at wins, both stay current",
+        "held": [
+          "A",
+          "B",
+          "C"
+        ],
+        "current": [
+          "B",
+          "C"
+        ],
+        "refers_to": "B"
+      },
+      {
+        "name": "a record that follows both concurrent ones replaces them",
+        "held": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "current": [
+          "D"
+        ],
+        "refers_to": "D"
+      },
+      {
+        "name": "a removal: the path refers to no record",
+        "held": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+        ],
+        "current": [
+          "E"
+        ],
+        "refers_to": null
+      },
+      {
+        "name": "D held without B and C: A is not known to be replaced",
+        "held": [
+          "A",
+          "D"
+        ],
+        "current": [
+          "D",
+          "A"
+        ],
+        "refers_to": "D"
+      }
+    ]
+  }
+}

@@ -1,0 +1,169 @@
+{
+  "about": "DRISL as Zu narrows it (specs/data-model.md): cases beyond vectors/upstream/dasl-testing. Bytes are worked out by hand from RFC 8949. A value is in the JSON form of the data model; value_bigint holds an integer beyond 2^53 as a decimal string.",
+  "valid": [
+    {
+      "name": "map keys ordered shorter first, then by bytes",
+      "hex": "a3616101616382f5f662626202",
+      "value": {
+        "a": 1,
+        "bb": 2,
+        "c": [
+          true,
+          null
+        ]
+      }
+    },
+    {
+      "name": "a key of 24 bytes takes a one-byte length and sorts after a short key",
+      "hex": "a2617a00781861616161616161616161616161616161616161616161616100",
+      "value": {
+        "z": 0,
+        "aaaaaaaaaaaaaaaaaaaaaaaa": 0
+      }
+    },
+    {
+      "name": "largest integer, 2^63-1",
+      "hex": "1b7fffffffffffffff",
+      "value_bigint": "9223372036854775807"
+    },
+    {
+      "name": "smallest integer, -2^63",
+      "hex": "3b7fffffffffffffff",
+      "value_bigint": "-9223372036854775808"
+    },
+    {
+      "name": "-1",
+      "hex": "20",
+      "value": -1
+    },
+    {
+      "name": "-24 still fits the head",
+      "hex": "37",
+      "value": -24
+    },
+    {
+      "name": "-25 takes one more byte",
+      "hex": "3818",
+      "value": -25
+    },
+    {
+      "name": "a field named __proto__ is an ordinary field",
+      "hex": "a1695f5f70726f746f5f5f01",
+      "value": {
+        "__proto__": 1
+      }
+    },
+    {
+      "name": "a leading byte order mark stays in the string",
+      "hex": "63efbbbf",
+      "value": "﻿"
+    },
+    {
+      "name": "bytes",
+      "hex": "43010203",
+      "value": {
+        "$bytes": "AQID"
+      }
+    },
+    {
+      "name": "link to a raw CID",
+      "hex": "d82a582500015512202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "value": {
+        "$link": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "2^63 is outside signed 64 bits",
+      "hex": "1b8000000000000000"
+    },
+    {
+      "name": "-2^63-1 is outside signed 64 bits",
+      "hex": "3b8000000000000000"
+    },
+    {
+      "name": "half-precision float",
+      "hex": "f93c00"
+    },
+    {
+      "name": "single-precision float",
+      "hex": "fa3f800000"
+    },
+    {
+      "name": "double-precision float; floats are not allowed in Zu",
+      "hex": "fb3ff0000000000000"
+    },
+    {
+      "name": "keys ordered by bytes but not shorter first",
+      "hex": "a262626200616300"
+    },
+    {
+      "name": "tag 42 holding a text string",
+      "hex": "d82a63616263"
+    },
+    {
+      "name": "UTF-8 encoding of a surrogate",
+      "hex": "63eda080"
+    },
+    {
+      "name": "byte string longer than the input",
+      "hex": "45010203"
+    },
+    {
+      "name": "array that claims more items than bytes left",
+      "hex": "9b00000000ffffffff00"
+    }
+  ],
+  "json": {
+    "valid": [
+      {
+        "name": "bytes without padding",
+        "json": {
+          "$bytes": "AQI"
+        },
+        "hex": "420102"
+      },
+      {
+        "name": "bytes with padding",
+        "json": {
+          "$bytes": "AQI="
+        },
+        "hex": "420102"
+      }
+    ],
+    "invalid": [
+      {
+        "name": "$link with another field",
+        "json": {
+          "$link": "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq",
+          "x": 1
+        }
+      },
+      {
+        "name": "$bytes whose value is not a string",
+        "json": {
+          "$bytes": true
+        }
+      },
+      {
+        "name": "URL-safe base64",
+        "json": {
+          "$bytes": "-_8"
+        }
+      },
+      {
+        "name": "base64 with unused bits set",
+        "json": {
+          "$bytes": "AQJ"
+        }
+      },
+      {
+        "name": "a float",
+        "json": {
+          "n": 1.5
+        }
+      }
+    ]
+  }
+}

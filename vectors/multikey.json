@@ -1,0 +1,33 @@
+{
+  "about": "Ed25519 public keys as multikey strings (specs/cryptography.md, Public Key Encoding). Written by scripts/vectors/independent.py.",
+  "valid": [
+    {
+      "name": "example from specs/cryptography.md",
+      "multikey": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "public_key_hex": "2e6fcce36701dc791488e0d0b1745cc1e33a4c1c9fcc41c63bd343dbbe0970e6"
+    },
+    {
+      "name": "RFC 8032 TEST 1 public key",
+      "multikey": "z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+      "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no z prefix",
+      "multikey": "6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+    },
+    {
+      "name": "secp256k1 key (did:key example in specs/did.md)",
+      "multikey": "zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N"
+    },
+    {
+      "name": "key one byte short",
+      "multikey": "z2DQVgKH8NoRsx74URviG72JDfT7jQo5xacBP7XJx7mmBnw"
+    },
+    {
+      "name": "base58 alphabet excludes 0",
+      "multikey": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2do0"
+    }
+  ]
+}
