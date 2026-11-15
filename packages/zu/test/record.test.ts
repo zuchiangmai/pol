@@ -105,7 +105,8 @@ describe("vectors/record.json: which record a path refers to", () => {
         const r = records[name] as { cid: string; hex: string };
         held.set(r.cid, { cid: Cid.parse(r.cid), header: header(r.hex) });
       }
-      const state = resolvePath(held, by, type, key);
+      const atPath = [...held.values()].filter((r) => r.header.by === by && r.header.type === type && r.header.key === key);
+      const state = resolvePath(atPath, (id) => held.get(id)?.header);
       const nameOf = (h: Held) => Object.keys(records).find((n) => records[n]?.cid === h.cid.toString());
       expect(state.current.map(nameOf)).toEqual(c.current);
       expect(state.refersTo ? nameOf(state.refersTo) : null).toBe(c.refers_to);

@@ -1,0 +1,12 @@
+{
+  "name": "@pol/host",
+  "private": true,
+  "type": "module",
+  "description": "The host of a city: keeps records, bodies and files, and answers for them over the endpoints of the Zu specifications.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/zu": "*"
+  }
+}

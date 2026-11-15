@@ -1,0 +1,186 @@
+// One person's store: a folder named after the DID, holding one SQLite file
+// (zumind 0098: "每人一个sqlite"). The path's first segment is the folder; its
+// type and key are columns, because one path holds a history, and queries and
+// comparisons read records in the order of `at`.
+//
+// The host keeps every header it accepted (specs/record.md), the bodies it
+// holds, and marks the bodies it discarded after a removal so it does not take
+// them again. Bodies may be ciphertext; the host stores bytes either way.
+
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { Cid, decodeHeader, type Header, type Held } from "@pol/zu";
+
+/** `actors/<first two hex digits of sha256(did)>/<did>`, the layout of the atproto PDS. */
+export function personDir(root: string, did: string): string {
+  const prefix = createHash("sha256").update(did).digest("hex").slice(0, 2);
+  return join(root, "actors", prefix, did);
+}
+
+const SCHEMA = `
+  create table if not exists records (
+    cid       blob primary key,  -- CID of the header, 36 bytes
+    type      text not null,
+    key       text not null,
+    to_did    text,              -- the header's "to"
+    at        integer not null,  -- the header's "at"; SQLite integers are signed 64-bit, as in Zu
+    header    blob not null,     -- the DRISL bytes that were signed and hashed
+    body_cid  blob,              -- null for a removal
+    body_gone integer not null default 0  -- body discarded because a removal follows this record
+  ) strict;
+  create index if not exists records_path on records(type, key);
+  create index if not exists records_recent on records(at desc, cid desc);
+  create index if not exists records_body on records(body_cid);
+  create table if not exists bodies (
+    cid   blob primary key,
+    bytes blob not null
+  ) strict;
+`;
+
+export interface Filter {
+  by?: string;
+  to?: string;
+  /** A type, or a class with a star such as `ev/*`. */
+  type?: string;
+  key?: string;
+  since?: number | bigint;
+  until?: number | bigint;
+}
+
+export class PersonStore {
+  readonly did: string;
+  private readonly db: DatabaseSync;
+
+  constructor(root: string, did: string) {
+    this.did = did;
+    const dir = personDir(root, did);
+    mkdirSync(dir, { recursive: true });
+    this.db = new DatabaseSync(join(dir, "store.sqlite"));
+    this.db.exec("pragma journal_mode = wal; pragma foreign_keys = on;");
+    this.db.exec(SCHEMA);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private header(bytes: Uint8Array): Header {
+    const h = decodeHeader(bytes);
+    if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
+    return h;
+  }
+
+  private held(row: Record<string, unknown>): Held {
+    return { cid: Cid.fromBytes(row.cid as Uint8Array), header: this.header(row.header as Uint8Array) };
+  }
+
+  get(cid: Cid): Header | undefined {
+    const row = this.db.prepare("select header from records where cid = ?").get(cid.bytes);
+    return row ? this.header(row.header as Uint8Array) : undefined;
+  }
+
+  /** Stores a header that has been verified. Returns false when it was held already. */
+  put(cid: Cid, bytes: Uint8Array, h: Header): boolean {
+    const res = this.db
+      .prepare(
+        "insert into records (cid, type, key, to_did, at, header, body_cid) values (?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing",
+      )
+      .run(cid.bytes, h.type, h.key, h.to ?? null, BigInt(h.at), bytes, h.body?.bytes ?? null);
+    return Number(res.changes) > 0;
+  }
+
+  /** Every record held at one path of this person. */
+  atPath(type: string, key: string): Held[] {
+    return this.db
+      .prepare("select cid, header from records where type = ? and key = ?")
+      .all(type, key)
+      .map((row) => this.held(row));
+  }
+
+  /** The records matching a filter (not `by`, which is this store), most recent first. */
+  select(filter: Filter): Held[] {
+    const where: string[] = [];
+    const args: SQLInputValue[] = [];
+    if (filter.to !== undefined) {
+      where.push("to_did = ?");
+      args.push(filter.to);
+    }
+    if (filter.type?.endsWith("/*")) {
+      const cls = filter.type.slice(0, -1); // "ev/"
+      where.push("substr(type, 1, ?) = ?");
+      args.push(cls.length, cls);
+    } else if (filter.type !== undefined) {
+      where.push("type = ?");
+      args.push(filter.type);
+    }
+    if (filter.key !== undefined) {
+      where.push("key = ?");
+      args.push(filter.key);
+    }
+    if (filter.since !== undefined) {
+      where.push("at >= ?");
+      args.push(BigInt(filter.since));
+    }
+    if (filter.until !== undefined) {
+      where.push("at < ?");
+      args.push(BigInt(filter.until));
+    }
+    const sql = `select cid, header from records${where.length ? ` where ${where.join(" and ")}` : ""} order by at desc, cid desc`;
+    return this.db
+      .prepare(sql)
+      .all(...args)
+      .map((row) => this.held(row));
+  }
+
+  hasBody(bodyCid: Cid): boolean {
+    return this.db.prepare("select 1 from bodies where cid = ?").get(bodyCid.bytes) !== undefined;
+  }
+
+  getBody(bodyCid: Cid): Uint8Array | undefined {
+    const row = this.db.prepare("select bytes from bodies where cid = ?").get(bodyCid.bytes);
+    return row ? (row.bytes as Uint8Array) : undefined;
+  }
+
+  putBody(bodyCid: Cid, bytes: Uint8Array): void {
+    this.db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
+  }
+
+  /** Whether a record held here refers to this body, and the body is neither held nor discarded. */
+  wants(bodyCid: Cid): boolean {
+    const row = this.db.prepare("select 1 from records where body_cid = ? and body_gone = 0").get(bodyCid.bytes);
+    return row !== undefined && !this.hasBody(bodyCid);
+  }
+
+  isGone(cid: Cid): boolean {
+    const row = this.db.prepare("select body_gone from records where cid = ?").get(cid.bytes);
+    return row !== undefined && Number(row.body_gone) === 1;
+  }
+
+  /**
+   * After a removal: mark the bodies of these records as discarded, and delete
+   * each body that no record still keeping its body refers to (specs/record.md
+   * "Updating and Removing").
+   */
+  discardBodies(cids: Cid[]): void {
+    const mark = this.db.prepare("update records set body_gone = 1 where cid = ? and body_cid is not null");
+    const bodyOf = this.db.prepare("select body_cid from records where cid = ?");
+    const drop = this.db.prepare(
+      "delete from bodies where cid = ? and not exists (select 1 from records where body_cid = ? and body_gone = 0)",
+    );
+    this.db.exec("begin");
+    try {
+      for (const cid of cids) {
+        mark.run(cid.bytes);
+        const row = bodyOf.get(cid.bytes);
+        const body = row?.body_cid as Uint8Array | null | undefined;
+        if (body) drop.run(body, body);
+      }
+      this.db.exec("commit");
+    } catch (err) {
+      this.db.exec("rollback");
+      throw err;
+    }
+  }
+}

@@ -1,0 +1,140 @@
+// Records delivered to the host: POST /.well-known/zu-recs (specs/record.md "Delivering").
+
+import { bodyMatches, Cid, DRISL, encode, followedBy, type Header, type Value, type ValueMap, verifyRecord } from "@pol/zu";
+import type { PersonStore } from "./person.ts";
+import type { Storage } from "./storage.ts";
+
+/** What the host did with each record: ok, want, bad, big, full, deny, busy. */
+export type Stat = "ok" | "want" | "bad" | "big" | "full" | "deny" | "busy";
+
+export interface KeyResolver {
+  /** Whether `pub` is a Zu signing key of `by` for a record signed at `at`. */
+  isKeyOf(by: string, pub: string, at: number | bigint): boolean | Promise<boolean>;
+}
+
+export interface HostOptions {
+  storage: Storage;
+  keys: KeyResolver;
+  /** Which valid records this host accepts; "the host's own matter". Default: all. */
+  accepts?: (header: Header) => boolean;
+  /** Default 16 KiB. */
+  maxHeaderBytes?: number;
+  /** Default 1 MiB. */
+  maxBodyBytes?: number;
+  /** Accept did:web:localhost, for tests and development. */
+  dev?: boolean;
+}
+
+export class BadRequest extends Error {
+  override name = "BadRequest";
+}
+
+function isMap(v: Value | undefined): v is ValueMap {
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof Cid);
+}
+
+/** The request body: `recs`, a list of headers, and `blocks`, bodies under the string form of their CID. */
+export function readDelivery(value: Value): { recs: Value[]; blocks: Map<string, Uint8Array> } {
+  if (!isMap(value) || !Array.isArray(value.recs)) throw new BadRequest("a delivery is a map with a list `recs`");
+  const blocks = new Map<string, Uint8Array>();
+  if (value.blocks !== undefined) {
+    if (!isMap(value.blocks)) throw new BadRequest("`blocks` is a map");
+    for (const [id, body] of Object.entries(value.blocks)) {
+      if (!isMap(body)) continue; // a body is a map
+      // Decoding was strict, so encoding again gives the exact bytes that were sent.
+      const bytes = encode(body);
+      let cid: Cid;
+      try {
+        cid = Cid.parse(id);
+      } catch {
+        continue; // a key that is no CID names no body; ignore it
+      }
+      if (cid.codec === DRISL && cid.matches(bytes)) blocks.set(id, bytes);
+    }
+  }
+  return { recs: value.recs, blocks };
+}
+
+/** Whether a removal held at this record's path follows it, so its body is not to be kept. */
+function removedAfter(store: PersonStore, cid: Cid, h: Header, storage: Storage): boolean {
+  const id = cid.toString();
+  return store.atPath(h.type, h.key).some((r) => r.header.body === null && followedBy(r.header, storage.lookup).has(id));
+}
+
+/** Applies a removal: discards the bodies of the records at its path that it follows. */
+function applyRemoval(store: PersonStore, removal: Header, storage: Storage): void {
+  const followed = followedBy(removal, storage.lookup);
+  const atPath = store.atPath(removal.type, removal.key).filter((r) => followed.has(r.cid.toString()));
+  store.discardBodies(atPath.map((r) => r.cid));
+}
+
+export async function deliver(opts: HostOptions, request: Value): Promise<Record<string, Stat>> {
+  const { storage } = opts;
+  const maxHeader = opts.maxHeaderBytes ?? 16 * 1024;
+  const maxBody = opts.maxBodyBytes ?? 1024 * 1024;
+  const { recs, blocks } = readDelivery(request);
+  const stat: Record<string, Stat> = {};
+  const used = new Set<string>();
+
+  for (const rec of recs) {
+    const bytes = encode(rec);
+    const cid = Cid.of(DRISL, bytes);
+    const id = cid.toString();
+    if (bytes.length > maxHeader) {
+      stat[id] = "big";
+      continue;
+    }
+    const verdict = await verifyRecord(rec, {
+      isKeyOf: (by, pub, at) => opts.keys.isKeyOf(by, pub, at),
+      atOf: storage.atOf,
+      ...(opts.dev ? { dev: true } : {}),
+    });
+    if (!verdict.ok) {
+      stat[id] = "bad";
+      continue;
+    }
+    const h = rec as Header;
+    if (opts.accepts && !opts.accepts(h)) {
+      stat[id] = "deny";
+      continue;
+    }
+    const store = storage.person(h.by);
+    const isNew = store.put(cid, bytes, h);
+
+    if (h.body === null) {
+      applyRemoval(store, h, storage);
+      stat[id] = "ok";
+      continue;
+    }
+    // A record that arrives after a removal that follows it: its body is not kept.
+    if (isNew && removedAfter(store, cid, h, storage)) store.discardBodies([cid]);
+    if (store.hasBody(h.body) || store.isGone(cid)) {
+      stat[id] = "ok";
+      continue;
+    }
+    const body = blocks.get(h.body.toString());
+    if (!body) {
+      stat[id] = "want";
+      continue;
+    }
+    used.add(h.body.toString());
+    if (body.length > maxBody) {
+      stat[id] = "big";
+      continue;
+    }
+    if (!bodyMatches(h, body)) {
+      stat[id] = "want"; // the block is not a map; the host still wants the body
+      continue;
+    }
+    store.putBody(h.body, body);
+    stat[id] = "ok";
+  }
+
+  // Bodies sent for headers delivered earlier.
+  for (const [bodyId, bytes] of blocks) {
+    if (used.has(bodyId) || bytes.length > maxBody) continue;
+    const bodyCid = Cid.parse(bodyId);
+    for (const store of storage.stores()) if (store.wants(bodyCid)) store.putBody(bodyCid, bytes);
+  }
+  return stat;
+}

@@ -208,33 +208,38 @@ export interface PathState {
   refersTo: Held | null;
 }
 
-/**
- * specs/record.md "Which Record a Path Refers To", over the valid records one
- * holds. `held` maps the string form of a CID to every held record, of any path,
- * so that "follows" can go through records at other paths.
- */
-export function resolvePath(held: ReadonlyMap<string, Held>, by: string, type: string, key: string): PathState {
-  const atPath = [...held.values()].filter((r) => r.header.by === by && r.header.type === type && r.header.key === key);
-  const replaced = new Set<string>();
-  for (const later of atPath) {
-    // everything `later` follows, through prev, among the records held
-    const seen = new Set<string>();
-    const stack = [...later.header.prev];
-    while (stack.length > 0) {
-      const id = (stack.pop() as Cid).toString();
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const rec = held.get(id);
-      if (rec) stack.push(...rec.header.prev);
-    }
-    for (const id of seen) replaced.add(id);
+/** The header of a held record, of any path and any individual, by the string form of its CID. */
+export type Lookup = (cid: string) => Header | undefined;
+
+/** The CIDs (as strings) of every record `from` follows, through `prev`, as far as `lookup` knows the records. */
+export function followedBy(from: Header, lookup: Lookup): Set<string> {
+  const seen = new Set<string>();
+  const stack = [...from.prev];
+  while (stack.length > 0) {
+    const id = (stack.pop() as Cid).toString();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const rec = lookup(id);
+    if (rec) stack.push(...rec.prev);
   }
-  const current = atPath
-    .filter((r) => !replaced.has(r.cid.toString()))
-    .sort((a, b) => {
-      const byAt = BigInt(b.header.at) - BigInt(a.header.at);
-      return byAt !== 0n ? (byAt > 0n ? 1 : -1) : b.cid.compare(a.cid);
-    });
+  return seen;
+}
+
+/** Most recent first: greater `at`, then greater CID. The order of query answers and of choosing between concurrent records. */
+export function compareRecent(a: Held, b: Held): number {
+  const byAt = BigInt(b.header.at) - BigInt(a.header.at);
+  return byAt !== 0n ? (byAt > 0n ? 1 : -1) : b.cid.compare(a.cid);
+}
+
+/**
+ * specs/record.md "Which Record a Path Refers To". `atPath` is every valid
+ * record held at one path; `lookup` finds held records of any path, so that
+ * "follows" can go through records at other paths.
+ */
+export function resolvePath(atPath: readonly Held[], lookup: Lookup): PathState {
+  const replaced = new Set<string>();
+  for (const later of atPath) for (const id of followedBy(later.header, lookup)) replaced.add(id);
+  const current = atPath.filter((r) => !replaced.has(r.cid.toString())).sort(compareRecent);
   const top = current[0];
   return { current, refersTo: top && top.header.body !== null ? top : null };
 }
