@@ -18,6 +18,7 @@ export * from "./relay.ts";
 export * from "./respond.ts";
 export * from "./storage.ts";
 export * from "./svc.ts";
+export * from "./tree.ts";
 export * from "./upload.ts";
 
 import type { KeyResolver } from "./deliver.ts";

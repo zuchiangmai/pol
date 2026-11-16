@@ -17,3 +17,4 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，做完以�
 | 协议的规定：记录、地址、同步、身份、登录 | `~/hisrad/repos/zu` 的 `specs/` |
 | 一件事定过没有、负责人的原话（Zu 和 pol 的决定都在这里，pol 的「影响」写 `pol`） | `~/zumind/决策/README.md` |
 | 别家做法的调研笔记（讲 V0.2 现状的段落跳过） | `~/hisrad/repos/sibian-os/research_notes/` |
+| Cordis：插件怎么装卸，主机和设备两棵树 | `vendor/cordis/README.md`；用法看 `packages/host/src/tree.ts`、`packages/device/src/host-link.ts` |

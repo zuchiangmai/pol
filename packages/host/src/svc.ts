@@ -50,15 +50,22 @@ export interface Provider {
 export class Services {
   private readonly cities = new Map<string, Map<string, Provider>>();
 
-  load(city: string, provider: Provider): void {
+  /** Loads a provider for a city, one per service name. The function it returns unloads it again. */
+  load(city: string, provider: Provider): () => void {
     const problem = descriptionProblem(provider.description);
     if (problem) throw new Error(`not a service description: ${problem}`);
+    const name = provider.description.name;
     let m = this.cities.get(city);
     if (!m) {
       m = new Map();
       this.cities.set(city, m);
     }
-    m.set(provider.description.name, provider);
+    if (m.has(name)) throw new Error(`service ${name} is already loaded for ${city}`);
+    m.set(name, provider);
+    // The city stays known after its last service is unloaded, so that `to` still names it.
+    return () => {
+      if (m.get(name) === provider) m.delete(name);
+    };
   }
 
   /** The city a request is for: `to`, or the only city when there is one. */
