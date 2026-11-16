@@ -1,0 +1,149 @@
+// The device's service table (zumind 0122, 0128). A service is known by its
+// name, and any number of sources can offer it: the city's host, a provider
+// on this device such as a local model, or an installed app. The person
+// chooses one source per name; the table provides `svc.<name>` from that
+// source, so a plugin that injects `svc.llm` neither knows nor cares where the
+// work is done. Choosing another source restarts the plugins that use the
+// service; withdrawing its last source stops them.
+//
+// `choose` is for plugins shipped with pol (0104, 0128). Plugins from the
+// workshop see the `svc.<name>` services, never this table.
+
+import type { Cid, Description, ValueMap } from "@pol/zu";
+import { type Context, type Fiber, Service } from "cordis";
+
+declare module "cordis" {
+  interface Context {
+    services: ServiceTable;
+  }
+}
+
+/** What a plugin that injects `svc.<name>` gets. */
+export interface SvcBridge {
+  readonly name: string;
+  /** The CID of the description this source follows. */
+  readonly spec: Cid;
+  /** The description, when the source has it. */
+  readonly description: Description | undefined;
+  call(call: string, input: ValueMap): Promise<ValueMap>;
+}
+
+export type SourceKind = "city" | "local" | "app";
+
+export interface Source {
+  /** Unique among the sources of one service: "city", or the plugin that offers it. */
+  id: string;
+  kind: SourceKind;
+  /** For people, such as 清迈城 or 本机 · Ollama. */
+  label: string;
+  bridge: SvcBridge;
+}
+
+export interface ServiceStatus {
+  name: string;
+  sources: { id: string; kind: SourceKind; label: string }[];
+  /** The source the person chose, if any. */
+  chosen: string | undefined;
+  /** The source that provides `svc.<name>` now; undefined when the service is not available. */
+  active: string | undefined;
+}
+
+/**
+ * Which source should provide a service, given the sources offering it now and
+ * the person's choice. Without a choice the city's source is used (0122); when
+ * the city has none and exactly one source offers it, that one.
+ */
+export function pick(sources: readonly Source[], chosen: string | undefined): string | undefined {
+  if (chosen !== undefined) {
+    if (sources.some((s) => s.id === chosen)) return chosen;
+    // TODO(human): the person chose a source that does not offer this service
+    // now (a local model that is switched off, an app that was uninstalled).
+    // Falling through uses the defaults below; returning undefined stops the
+    // plugins that need the service and shows an error (0127).
+  }
+  const city = sources.find((s) => s.kind === "city");
+  if (city) return city.id;
+  return sources.length === 1 ? sources[0]?.id : undefined;
+}
+
+export class ServiceTable extends Service {
+  /** The context this service was made in. `svc.<name>` belongs to it, not to whoever offers a source. */
+  private readonly home: Context;
+  private readonly offers = new Map<string, Source[]>();
+  private readonly choices = new Map<string, string>();
+  private readonly active = new Map<string, { id: string; fiber: Fiber }>();
+  /** Changes run one after another: a new `svc.<name>` is provided only after the old one is gone. */
+  private pending: Promise<void> = Promise.resolve();
+
+  constructor(ctx: Context) {
+    super(ctx, "services");
+    this.home = ctx;
+  }
+
+  /** Offers a source for a service for as long as the calling plugin stays loaded. */
+  offer(name: string, source: Source) {
+    return this.ctx.effect(() => {
+      const list = this.offers.get(name) ?? [];
+      if (list.some((s) => s.id === source.id)) throw new Error(`source ${source.id} already offers ${name}`);
+      this.offers.set(name, [...list, source]);
+      this.schedule(name);
+      return () => {
+        const rest = (this.offers.get(name) ?? []).filter((s) => s !== source);
+        if (rest.length > 0) this.offers.set(name, rest);
+        else this.offers.delete(name);
+        this.schedule(name);
+      };
+    }, `services.offer(${name})`);
+  }
+
+  /** Sets the person's choice of source for a service; undefined clears it. */
+  choose(name: string, id: string | undefined): void {
+    if (id === undefined) this.choices.delete(name);
+    else this.choices.set(name, id);
+    this.schedule(name);
+  }
+
+  /** Every service that has a source or a choice, and where it stands. */
+  list(): ServiceStatus[] {
+    const names = new Set([...this.offers.keys(), ...this.choices.keys()]);
+    return [...names].sort().map((name) => ({
+      name,
+      sources: (this.offers.get(name) ?? []).map(({ id, kind, label }) => ({ id, kind, label })),
+      chosen: this.choices.get(name),
+      active: this.active.get(name)?.id,
+    }));
+  }
+
+  /** Resolves once every change made so far has taken effect. */
+  settled(): Promise<void> {
+    return this.pending;
+  }
+
+  private schedule(name: string): void {
+    this.pending = this.pending.then(
+      () => this.apply(name),
+      () => this.apply(name),
+    );
+  }
+
+  private async apply(name: string): Promise<void> {
+    const sources = this.offers.get(name) ?? [];
+    const id = pick(sources, this.choices.get(name));
+    const now = this.active.get(name);
+    if (now && now.id === id && sources.some((s) => s.id === id)) return;
+    if (now) {
+      this.active.delete(name);
+      await now.fiber.dispose();
+    }
+    const source = sources.find((s) => s.id === id);
+    if (!source) return;
+    const fiber = this.home.plugin({
+      name: `svc.${name}`,
+      apply: (ctx: Context) => {
+        ctx.provide(`svc.${name}`, source.bridge);
+      },
+    });
+    this.active.set(name, { id: source.id, fiber });
+    await fiber;
+  }
+}

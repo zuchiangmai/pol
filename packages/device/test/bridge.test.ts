@@ -9,7 +9,7 @@ import { createHandler, type Provider, Services, Storage, SvcRegistry, staticKey
 import type { Description } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { HostLink, type SvcBridge } from "../src/index.ts";
+import { HostLink, ServiceTable, type SvcBridge } from "../src/index.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 
@@ -47,6 +47,7 @@ beforeEach(async () => {
   await host.plugin(SvcRegistry, { services });
 
   device = new Context();
+  await device.plugin(ServiceTable);
   await device.plugin(HostLink, { origin: "http://host.test", city: CITY, fetch: fetchHost });
 });
 
