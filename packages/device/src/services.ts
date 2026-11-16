@@ -50,17 +50,14 @@ export interface ServiceStatus {
 
 /**
  * Which source should provide a service, given the sources offering it now and
- * the person's choice. Without a choice the city's source is used (0122); when
- * the city has none and exactly one source offers it, that one.
+ * the person's choice. A choice holds: when the chosen source is not offering
+ * the service, nothing provides it, the plugins that need it stop and report the
+ * error (0127), and they start again when that source comes back. Without a
+ * choice the city's source is used (0122); when the city has none and exactly
+ * one source offers it, that one.
  */
 export function pick(sources: readonly Source[], chosen: string | undefined): string | undefined {
-  if (chosen !== undefined) {
-    if (sources.some((s) => s.id === chosen)) return chosen;
-    // TODO(human): the person chose a source that does not offer this service
-    // now (a local model that is switched off, an app that was uninstalled).
-    // Falling through uses the defaults below; returning undefined stops the
-    // plugins that need the service and shows an error (0127).
-  }
+  if (chosen !== undefined) return sources.some((s) => s.id === chosen) ? chosen : undefined;
   const city = sources.find((s) => s.kind === "city");
   if (city) return city.id;
   return sources.length === 1 ? sources[0]?.id : undefined;

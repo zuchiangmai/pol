@@ -98,6 +98,24 @@ test("with two sources and none from the city, the service stops until the perso
   await vi.waitFor(() => expect(log).toEqual(["up: ollama", "down", "up: notes-app"]));
 });
 
+test("a chosen source that goes away is not replaced; the service starts again when it comes back", async () => {
+  await offer(source("city", "city"));
+  const local = offer(source("ollama", "local"));
+  await local;
+  device.services.choose("llm", "ollama");
+  await device.services.settled();
+  await vi.waitFor(() => expect(log).toEqual(["up: city", "down", "up: ollama"]));
+
+  await local.dispose();
+  await device.services.settled();
+  await vi.waitFor(() => expect(log).toEqual(["up: city", "down", "up: ollama", "down"]));
+  expect(device.services.list()[0]).toMatchObject({ chosen: "ollama", active: undefined });
+
+  await offer(source("ollama", "local"));
+  await device.services.settled();
+  await vi.waitFor(() => expect(log).toEqual(["up: city", "down", "up: ollama", "down", "up: ollama"]));
+});
+
 test("withdrawing the last source stops the plugins that use the service", async () => {
   const city = offer(source("city", "city"));
   await city;
