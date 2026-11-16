@@ -1,0 +1,170 @@
+import { defineProperty } from './cosmokit.js';
+import { Context } from './context.js';
+import { resolveConfig } from './fiber.js';
+import { DisposableList, symbols } from './utils.js';
+export function isBailed(value) {
+    return value !== null && value !== false && value !== undefined;
+}
+export class EventsService {
+    ctx;
+    _hooks = Object.create(null);
+    constructor(ctx) {
+        this.ctx = ctx;
+        defineProperty(this, symbols.tracker, {
+            property: 'ctx',
+            noShadow: true,
+        });
+        this.on('internal/listener', function (name, listener, options) {
+            if (name === 'internal/update' && !options.global) {
+                const hooks = this.fiber._hooks['internal/update'] ??= new DisposableList();
+                const method = options.prepend ? 'unshift' : 'push';
+                return this.fiber.effect(() => {
+                    let removed = false;
+                    const dispose = hooks[method](function (config, next) {
+                        return removed ? next() : listener.call(this, config, next);
+                    });
+                    return () => {
+                        removed = true;
+                        return dispose();
+                    };
+                }, 'ctx.on("internal/update")');
+            }
+        });
+        this.on('internal/update', function (config, next) {
+            const cbs = [...this._hooks['internal/update'] || []];
+            const _next = () => {
+                const cb = cbs.shift() ?? next;
+                return cb.call(this, config, _next);
+            };
+            return _next();
+        }, { global: true, prepend: true });
+        this.on('internal/config', (fiber, next) => {
+            return resolveConfig(fiber.runtime, next());
+        });
+    }
+    _resolve(type, args) {
+        const thisArg = typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null;
+        const name = args.shift();
+        if ((typeof name !== 'string' || !name.startsWith('internal/')) && this._hooks['internal/dispatch']?.length) {
+            this.emit('internal/dispatch', type, name, args, thisArg);
+        }
+        const filter = thisArg?.[Context.filter];
+        const hooks = (this._hooks[name] || [])
+            .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx));
+        return [thisArg, hooks, name];
+    }
+    /** @deprecated */
+    dispatch(type, args) {
+        const [thisArg, hooks] = this._resolve(type, args);
+        return hooks.map(hook => (...args) => {
+            if (hook.removed) {
+                if (type === 'waterfall')
+                    return args.at(-1)();
+                return;
+            }
+            return Reflect.apply(hook.callback, thisArg, args);
+        });
+    }
+    async parallel(...args) {
+        const [thisArg, hooks, name] = this._resolve('parallel', args);
+        const results = await Promise.allSettled(hooks.map(async (hook) => {
+            if (!hook.removed)
+                return Reflect.apply(hook.callback, thisArg, args);
+        }));
+        const errors = results.filter((result) => result.status === 'rejected');
+        if (!errors.length)
+            return;
+        const label = typeof name === 'symbol' ? String(name) : `"${name}"`;
+        throw new AggregateError(errors.map(error => error.reason), `one or more listeners of event ${label} failed`);
+    }
+    emit(...args) {
+        const [thisArg, hooks] = this._resolve('emit', args);
+        for (const hook of hooks) {
+            if (!hook.removed)
+                Reflect.apply(hook.callback, thisArg, args);
+        }
+    }
+    async serial(...args) {
+        const [thisArg, hooks] = this._resolve('serial', args);
+        for (const hook of hooks) {
+            if (hook.removed)
+                continue;
+            const result = await Reflect.apply(hook.callback, thisArg, args);
+            if (isBailed(result))
+                return result;
+        }
+    }
+    bail(...args) {
+        const [thisArg, hooks] = this._resolve('bail', args);
+        for (const hook of hooks) {
+            if (hook.removed)
+                continue;
+            const result = Reflect.apply(hook.callback, thisArg, args);
+            if (isBailed(result))
+                return result;
+        }
+    }
+    waterfall(...args) {
+        const [thisArg, hooks] = this._resolve('waterfall', args);
+        const inner = args.pop();
+        let index = 0;
+        const dispatch = () => {
+            while (hooks[index]?.removed)
+                index++;
+            const hook = hooks[index++];
+            if (!hook)
+                return inner();
+            let called = false;
+            const next = () => {
+                if (called)
+                    throw new Error('next() called multiple times');
+                called = true;
+                return dispatch();
+            };
+            return Reflect.apply(hook.callback, thisArg, [...args, next]);
+        };
+        return dispatch();
+    }
+    register(label, name, callback, options) {
+        const method = options.prepend ? 'unshift' : 'push';
+        return this.ctx.fiber.effect(() => {
+            const hooks = this._hooks[name] ??= [];
+            const hook = { ctx: this.ctx, callback, ...options };
+            hooks[method](hook);
+            return () => this.unregister(name, hook);
+        }, label);
+    }
+    unregister(name, hook) {
+        hook.removed = true;
+        const hooks = this._hooks[name];
+        if (!hooks)
+            return;
+        const index = hooks.indexOf(hook);
+        if (index >= 0) {
+            hooks.splice(index, 1);
+            if (!hooks.length)
+                delete this._hooks[name];
+            return true;
+        }
+    }
+    on(name, listener, options) {
+        if (typeof options !== 'object') {
+            options = { prepend: options };
+        }
+        // handle special events
+        this.ctx.fiber.assertActive();
+        listener = this.ctx.reflect.bind(listener);
+        const result = this.bail(this.ctx, 'internal/listener', name, listener, options);
+        if (result)
+            return result;
+        const label = `ctx.on(${typeof name === 'string' ? JSON.stringify(name) : name.toString()})`;
+        return this.register(label, name, listener, options);
+    }
+    once(name, listener, options) {
+        const dispose = this.on(name, function (...args) {
+            dispose();
+            return listener.apply(this, args);
+        }, options);
+        return dispose;
+    }
+}

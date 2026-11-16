@@ -1,0 +1,16 @@
+{
+  "name": "@pol/device",
+  "private": true,
+  "type": "module",
+  "description": "The device kernel: a Cordis tree in the browser. The services a city's host has loaded become services on the device that plugins inject.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/zu": "*",
+    "cordis": "*"
+  },
+  "devDependencies": {
+    "@pol/host": "*"
+  }
+}

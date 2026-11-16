@@ -1,0 +1,18 @@
+{
+  "name": "cordis",
+  "version": "4.0.0-rc.13",
+  "private": true,
+  "description": "Upstream Cordis core at cordiverse/cordis v4.0.0-rc.13, kept in pol (zumind 0109). See README.md.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}
