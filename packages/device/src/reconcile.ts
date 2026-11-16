@@ -17,14 +17,11 @@ export function reconcile(bridged: ReadonlyMap<string, Cid>, listed: Readonly<Re
   const add: string[] = [];
   const drop: string[] = [];
   for (const name of bridged.keys()) if (!(name in listed)) drop.push(name);
-  for (const [name, spec] of Object.entries(listed)) {
-    const was = bridged.get(name);
-    if (was === undefined) add.push(name);
-    else if (!was.equals(spec)) {
-      // TODO(human): the host still lists this service, but now follows another
-      // description (a new CID under the same name). Decide what the device does:
-      // put `name` in drop and add to restart the bridge, or leave it as it is.
-    }
-  }
+  // A service the host still lists under another description (a new CID) is
+  // left as it is: under one name a description only changes in ways that keep
+  // older callers working (svc.md "Changing a Description"), so the plugins
+  // using it keep running, and see the new description when the bridge is made
+  // again. The owner chose this over restarting the bridge (2026-11-16).
+  for (const name of Object.keys(listed)) if (!bridged.has(name)) add.push(name);
   return { add, drop };
 }
