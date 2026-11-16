@@ -1,13 +1,14 @@
 // The device's link to its city's host: the one bridge between the host's
-// Cordis tree and the device's. Each service the host lists at zu-svc becomes
-// a device service named `svc.<name>`, provided by a fiber of its own. A
-// plugin that injects `svc.stt` starts when the city has loaded stt and stops
-// when the city unloads it (the design follows DeepSeek Harness, whose host
-// services marked @Remote become `remote.<ns>` services in the browser).
+// Cordis tree and the device's. Each service the host lists at zu-svc is
+// offered to the device's service table as a source of kind "city"; the table
+// decides whether it provides `svc.<name>` (zumind 0122, 0128). The design
+// follows DeepSeek Harness, whose host services marked @Remote become
+// `remote.<ns>` services in the browser.
 
-import { type Cid, callService, type Description, listServices, type ValueMap } from "@pol/zu";
+import { type Cid, callService, type Description, listServices } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import { reconcile } from "./reconcile.ts";
+import type { SvcBridge } from "./services.ts";
 
 declare module "cordis" {
   interface Context {
@@ -20,25 +21,19 @@ export interface HostLinkConfig {
   origin: string;
   /** The city's DID, for a host that runs several cities. */
   city?: string;
+  /** The city's name for people, such as 清迈城; defaults to the host name. */
+  label?: string;
   /** For tests and for hosts reached another way; defaults to the global fetch. */
   fetch?: typeof fetch;
 }
 
-/** A service the city's host has loaded, as plugins on the device see it. */
-export interface SvcBridge {
-  readonly name: string;
-  /** The CID of the description the host follows for this service. */
-  readonly spec: Cid;
-  /** The description, when the host sent it along. */
-  readonly description: Description | undefined;
-  call(call: string, input: ValueMap): Promise<ValueMap>;
-}
-
 export class HostLink extends Service {
+  static inject = ["services"];
+
   private readonly config: HostLinkConfig;
-  /** The context this service was made in. Bridges belong to it, not to whoever calls refresh(). */
+  /** The context this service was made in. Offers belong to it, not to whoever calls refresh(). */
   private readonly home: Context;
-  private readonly bridges = new Map<string, { spec: Cid; fiber: Fiber }>();
+  private readonly offered = new Map<string, { spec: Cid; fiber: Fiber }>();
 
   constructor(ctx: Context, config: HostLinkConfig) {
     super(ctx, "host");
@@ -46,31 +41,35 @@ export class HostLink extends Service {
     this.config = config;
   }
 
-  /** Reads zu-svc again and brings the `svc.<name>` services on the device in line with it. */
+  /**
+   * Reads zu-svc again and brings the city's offers in the service table in
+   * line with it. Called when the device starts, when the services page is
+   * opened, and when a call fails with `none`.
+   */
   async refresh(): Promise<void> {
     const { origin, city, fetch: f } = this.config;
     const listed = await listServices(origin, { ...(city ? { to: city } : {}), ...(f ? { fetch: f } : {}) });
-    const bridged = new Map([...this.bridges].map(([name, b]) => [name, b.spec]));
-    const plan = reconcile(bridged, listed.svcs);
+    const known = new Map([...this.offered].map(([name, o]) => [name, o.spec]));
+    const plan = reconcile(known, listed.svcs);
     for (const name of plan.drop) {
-      const b = this.bridges.get(name);
-      this.bridges.delete(name);
-      await b?.fiber.dispose();
+      const o = this.offered.get(name);
+      this.offered.delete(name);
+      await o?.fiber.dispose();
     }
     for (const name of plan.add) {
       const spec = listed.svcs[name];
       if (!spec) continue;
-      this.bridges.set(name, { spec, fiber: this.bridge(name, spec, listed.blocks[spec.toString()] as Description | undefined) });
+      this.offered.set(name, { spec, fiber: this.offer(name, spec, listed.blocks[spec.toString()] as Description | undefined) });
     }
   }
 
-  /** The services bridged now, by name. */
+  /** The services the city offers now, by name. */
   get names(): string[] {
-    return [...this.bridges.keys()];
+    return [...this.offered.keys()];
   }
 
-  private bridge(name: string, spec: Cid, description: Description | undefined): Fiber {
-    const { origin, city, fetch: f } = this.config;
+  private offer(name: string, spec: Cid, description: Description | undefined): Fiber {
+    const { origin, city, label, fetch: f } = this.config;
     const bridge: SvcBridge = {
       name,
       spec,
@@ -78,9 +77,10 @@ export class HostLink extends Service {
       call: (call, input) => callService(origin, name, call, input, { ...(city ? { to: city } : {}), ...(f ? { fetch: f } : {}) }),
     };
     return this.home.plugin({
-      name: `svc.${name}`,
+      name: `city.${name}`,
+      inject: ["services"],
       apply: (ctx: Context) => {
-        ctx.provide(`svc.${name}`, bridge);
+        ctx.services.offer(name, { id: "city", kind: "city", label: label ?? new URL(origin).host, bridge });
       },
     });
   }
