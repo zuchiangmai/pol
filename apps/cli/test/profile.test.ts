@@ -43,7 +43,8 @@ async function testLayer(): Promise<{ layer: Layer; host: string; directory: str
       patches: [
         { op: "config", id: "log", config: { level: 0 } },
         { op: "config", id: "devdir", config: { port: dirPort, hostname: "127.0.0.1" } },
-        { op: "config", id: "host", config: { port: hostPort, hostname: "127.0.0.1", data: dir, directory, dev: true } },
+        { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "host", config: { data: dir, directory, dev: true } },
       ],
     },
   };
@@ -62,10 +63,23 @@ test("the dev profile starts a host and a directory, and unloading closes both",
 
 test("a required row that cannot activate stops the start, and says why", async () => {
   const { layer } = await testLayer();
-  const broken: Layer = { source: "broken", patches: [{ op: "config", id: "host", config: { port: "not a port" } }] };
+  const broken: Layer = { source: "broken", patches: [{ op: "config", id: "http", config: { port: "not a port" } }] };
   const failed = await boot(profiles.dev, [layer, broken]).catch((err: unknown) => err);
   expect(failed).toBeInstanceOf(BootError);
-  expect((failed as BootError).failures).toMatchObject([{ id: "host", required: true }]);
+  const failures = (failed as BootError).failures;
+  expect(failures.find((f) => f.id === "http")).toMatchObject({ required: true, reason: expect.stringMatching(/port/) });
+  expect(failures.find((f) => f.id === "host")).toMatchObject({ required: true, reason: "waiting for http" });
+});
+
+test("turning the host row off takes its endpoints off ctx.http; the server stays", async () => {
+  const { layer, host } = await testLayer();
+  app = await boot(profiles.dev, [layer]);
+  const http = app.ctx.get("http");
+  expect(http?.paths()).toContain("zu-svc");
+
+  await app.loader.update("host", { disabled: true });
+  expect(http?.paths()).toEqual([]);
+  expect((await fetch(`${host}/.well-known/zu-svc`)).status).toBe(404);
 });
 
 test("a required row that is turned off does not stop the start", async () => {

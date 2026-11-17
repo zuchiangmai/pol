@@ -16,7 +16,7 @@ export type TreeKind = "host" | "device";
  * enabled and does not activate does.
  */
 export const REQUIRED = {
-  host: ["svc", "host"],
+  host: ["svc", "http", "host"],
   // The device kernel boots in migration step 4.
   device: [],
 } as const satisfies Record<TreeKind, readonly string[]>;
@@ -87,13 +87,14 @@ export async function audit(loader: PolLoader, required: readonly string[]): Pro
 }
 
 async function reasonOf(entry: Entry, loader: PolLoader): Promise<string> {
-  if (entry.innerFiber) {
-    const error: unknown = await entry.innerFiber.await().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    return error instanceof Error ? error.message : "not active";
-  }
-  const missing = Object.keys(entry.inject).filter((name) => loader.ctx.get(name) === undefined);
-  return missing.length > 0 ? `waiting for ${missing.join(", ")}` : "did not load; see the log";
+  const error: unknown = await entry.innerFiber?.await().then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  if (error instanceof Error) return error.message;
+  // What the row declares, and what its plugin declares in its own `inject`.
+  const declared = new Set([...Object.keys(entry.inject), ...Object.keys(entry.innerFiber?.inject ?? {})]);
+  const missing = [...declared].filter((name) => loader.ctx.get(name) === undefined);
+  if (missing.length > 0) return `waiting for ${missing.join(", ")}`;
+  return entry.innerFiber ? "not active" : "did not load; see the log";
 }

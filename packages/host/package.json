@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./registry": "./src/plugins/registry.ts",
-    "./server": "./src/plugins/server.ts"
+    "./server": "./src/plugins/server.ts",
+    "./http": "./src/plugins/http.ts"
   },
   "dependencies": {
     "@pol/zu": "*",

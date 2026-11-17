@@ -12,8 +12,6 @@ export const bundle = {
       op: "config",
       id: "host",
       config: {
-        port: 4100,
-        hostname: "127.0.0.1",
         data: ".dev-data",
         directory: "http://127.0.0.1:4101",
         loginPage: "http://localhost:4102/#/login",
