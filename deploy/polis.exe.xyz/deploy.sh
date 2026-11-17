@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Puts the committed HEAD of pol on https://polis.exe.xyz. Run from anywhere
-# in the repository. Each release gets its own directory; /srv/pol points to
+# Puts the committed HEAD of pol on https://polis.exe.xyz. Run from anywhere;
+# it finds the repository from where it lives. Each release gets its own directory; /srv/pol points to
 # the current one, and /srv/pol-data stays across releases.
 set -euo pipefail
 
@@ -8,7 +8,7 @@ HOST=polis.exe.xyz
 SITE=https://polis.exe.xyz
 NODE_VERSION=v22.23.4
 
-root=$(git rev-parse --show-toplevel)
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$root"
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "deploy: commit or stash the changes first; only HEAD is shipped" >&2
