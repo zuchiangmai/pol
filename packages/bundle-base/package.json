@@ -1,0 +1,12 @@
+{
+  "name": "@pol/bundle-base",
+  "private": true,
+  "type": "module",
+  "description": "The pol-base bundle: rows both trees have.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*"
+  }
+}

@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHandler, type Provider, Services, Storage, SvcRegistry, staticKeys } from "@pol/host";
+import { createHandler, type Provider, type Services, Storage, SvcRegistry, staticKeys } from "@pol/host";
 import type { Description } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -39,12 +39,11 @@ let device: Context;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-device-"));
-  services = new Services();
+  host = new Context();
+  await host.plugin(SvcRegistry);
+  services = host.svc.services;
   const handler = createHandler({ storage: new Storage(dir), keys: staticKeys({}), services });
   const fetchHost: typeof fetch = async (input, init) => handler(new Request(input, init));
-
-  host = new Context();
-  await host.plugin(SvcRegistry, { services });
 
   device = new Context();
   await device.plugin(ServiceTable);

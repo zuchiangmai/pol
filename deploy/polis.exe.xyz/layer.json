@@ -1,0 +1,18 @@
+{
+  "source": "polis.exe.xyz",
+  "patches": [
+    {
+      "op": "config",
+      "id": "host",
+      "config": {
+        "port": 4100,
+        "hostname": "127.0.0.1",
+        "data": "/srv/pol-data",
+        "directory": "http://127.0.0.1:4101",
+        "loginPage": "https://polis.exe.xyz/#/login",
+        "origins": ["https://polis.exe.xyz"],
+        "dev": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+// Starting a tree from a profile (ARCHITECTURE.md "应用启动"): compose the
+// layers, hand the rows to the loader, wait until it settles, then check the
+// required rows. Only a profile starts pol; there is no other entry point.
+
+import type { Entry } from "@cordisjs/loader";
+import { Context, type FiberState } from "cordis";
+import { PolLoader } from "./loader.ts";
+import { type Composition, compose, type Layer } from "./rows.ts";
+
+export type TreeKind = "host" | "device";
+
+/**
+ * The rows that make a usable tree. Fixed here, not in a profile: the software
+ * decides what its frame is, not a layer of configuration (dsh app-boot). A
+ * listed row that is missing or disabled does not stop the start; one that is
+ * enabled and does not activate does.
+ */
+export const REQUIRED = {
+  host: ["svc", "host"],
+  // The device kernel boots in migration step 4.
+  device: [],
+} as const satisfies Record<TreeKind, readonly string[]>;
+
+export interface Profile {
+  readonly name: string;
+  readonly kind: TreeKind;
+  readonly layers: readonly Layer[];
+}
+
+export interface App {
+  readonly ctx: Context;
+  readonly loader: PolLoader;
+  readonly composition: Composition;
+  dispose(): Promise<void>;
+}
+
+/** One row that did not activate, and why. */
+export interface Failure {
+  readonly id: string;
+  readonly required: boolean;
+  readonly reason: string;
+}
+
+export class BootError extends Error {
+  override name = "BootError";
+  readonly failures: readonly Failure[];
+  constructor(failures: readonly Failure[]) {
+    super(`${failures.length} required row(s) did not activate:\n${failures.map((f) => `  ${f.id}: ${f.reason}`).join("\n")}`);
+    this.failures = failures;
+  }
+}
+
+// FiberState is a const enum in vendor/cordis; its values cannot be read here.
+const ACTIVE = 2 as FiberState.ACTIVE;
+
+/** Starts the tree a profile describes, with any overlays on top (a city's patch, `--patch` files). */
+export async function boot(profile: Profile, overlays: readonly Layer[] = []): Promise<App> {
+  const composition = compose([...profile.layers, ...overlays]);
+  const ctx = new Context();
+  await ctx.plugin(PolLoader);
+  const loader = ctx.get("loader");
+  if (!(loader instanceof PolLoader)) throw new Error("the loader did not start");
+  for (const warning of composition.warnings) ctx.logger("boot").warn(warning);
+
+  await loader.root.update(structuredClone(composition.rows));
+  await loader.await();
+
+  const failures = await audit(loader, REQUIRED[profile.kind]);
+  for (const failure of failures.filter((f) => !f.required)) ctx.logger("boot").warn(`${failure.id}: ${failure.reason}`);
+  const fatal = failures.filter((f) => f.required);
+  if (fatal.length > 0) {
+    await ctx.fiber.dispose();
+    throw new BootError(fatal);
+  }
+  return { ctx, loader, composition, dispose: async () => void (await ctx.fiber.dispose()) };
+}
+
+/** Every enabled row that is not active, required or not. */
+export async function audit(loader: PolLoader, required: readonly string[]): Promise<Failure[]> {
+  const failures: Failure[] = [];
+  for (const entry of loader.entries()) {
+    if (entry.options.group || entry.options.disabled) continue;
+    if (entry.innerFiber?.state === ACTIVE) continue;
+    failures.push({ id: entry.options.id, required: required.includes(entry.options.id), reason: await reasonOf(entry, loader) });
+  }
+  return failures;
+}
+
+async function reasonOf(entry: Entry, loader: PolLoader): Promise<string> {
+  if (entry.innerFiber) {
+    const error: unknown = await entry.innerFiber.await().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    return error instanceof Error ? error.message : "not active";
+  }
+  const missing = Object.keys(entry.inject).filter((name) => loader.ctx.get(name) === undefined);
+  return missing.length > 0 ? `waiting for ${missing.join(", ")}` : "did not load; see the log";
+}

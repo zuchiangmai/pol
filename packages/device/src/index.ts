@@ -1,6 +1,8 @@
-// @pol/device: the device kernel, a Cordis tree in the browser (zumind 0104, 0109, 0128).
+// @pol/device: the device kernel, a Cordis tree in the browser (zumind 0109, 0128, 0131, 0132).
 
 export * from "./env.ts";
+export * from "./grant.ts";
 export * from "./host-link.ts";
+export * from "./keys.ts";
 export * from "./reconcile.ts";
 export * from "./services.ts";
