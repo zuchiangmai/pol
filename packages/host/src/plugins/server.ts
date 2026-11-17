@@ -29,6 +29,8 @@ export interface Config {
   readonly directory: string;
   /** The https URL of the login page this host names at zu-login. */
   readonly loginPage: string | undefined;
+  /** Other origins this host answers under, for the `aud` of statements; behind a proxy, the public one. */
+  readonly origins: readonly string[];
   /** Development: did:web:localhost, .localhost handles, no key cache. */
   readonly dev: boolean;
 }
@@ -39,6 +41,7 @@ export const Config = fields<Config>({
   data: field.string(".pol-data"),
   directory: field.string("https://plc.zuzalu.ink"),
   loginPage: field.optional(field.string()),
+  origins: field.strings([]),
   dev: field.boolean(false),
 });
 
@@ -58,6 +61,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       live: new LiveBus(),
       relay: new Relay(),
       services: ctx.svc.services,
+      origins: config.origins,
       dev: config.dev,
       ...(config.loginPage === undefined ? {} : { loginPage: config.loginPage }),
     },

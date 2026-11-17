@@ -36,6 +36,7 @@ packages/      插件包，@pol/<名>
   boot/            启动器；工坊、服务、城的服务也归这一组
   bundle-*/        组合包
   devdir/          开发用的 did:zu 目录
+deploy/        各台机器的上线文件（deploy/<机器>/README.md）
 docs/          文档
 scripts/       检查脚本与生成器
 ```
