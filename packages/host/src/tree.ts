@@ -4,7 +4,7 @@
 // service out of zu-svc with nothing else to clean up (0079, 0080).
 
 import { type Context, Service } from "cordis";
-import type { Provider, Services } from "./svc.ts";
+import { type Provider, Services } from "./svc.ts";
 
 declare module "cordis" {
   interface Context {
@@ -12,17 +12,12 @@ declare module "cordis" {
   }
 }
 
-export interface SvcRegistryConfig {
-  /** The table the HTTP endpoints read; the same object as HandlerOptions.services. */
-  services: Services;
-}
-
 export class SvcRegistry extends Service {
-  readonly services: Services;
+  /** The table the HTTP endpoints read (HandlerOptions.services). The registry owns it. */
+  readonly services = new Services();
 
-  constructor(ctx: Context, config: SvcRegistryConfig) {
+  constructor(ctx: Context) {
     super(ctx, "svc");
-    this.services = config.services;
   }
 
   /** Loads a provider for a city for as long as the calling plugin stays loaded. */

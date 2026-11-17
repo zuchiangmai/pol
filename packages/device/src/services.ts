@@ -6,8 +6,9 @@
 // work is done. Choosing another source restarts the plugins that use the
 // service; withdrawing its last source stops them.
 //
-// `choose` is for plugins shipped with pol (0104, 0128). Plugins from the
-// workshop see the `svc.<name>` services, never this table.
+// `choose` is for the settings plugin "services" (0128). Any plugin reaches
+// this table only by naming `services` in its `inject`, which the person sees
+// before installing it; there is one circle of plugins (0131).
 
 import type { Cid, Description, ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";

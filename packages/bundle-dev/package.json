@@ -1,0 +1,14 @@
+{
+  "name": "@pol/bundle-dev",
+  "private": true,
+  "type": "module",
+  "description": "The pol-dev bundle: the development directory, and the host set up for development.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/devdir": "*",
+    "@pol/host": "*"
+  }
+}

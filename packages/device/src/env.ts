@@ -4,9 +4,10 @@
 // kernel puts the value in on the way out, only to a host the variable allows
 // and only for a plugin it was granted to.
 //
-// import, set, allow, grant and delete are for plugins shipped with pol
-// (0104, 0128). Kept in memory for now; where and how the values are kept
-// encrypted is open (0121).
+// import, set, allow, grant and delete are for the settings plugin
+// "services" (0128). Any plugin reaches them only by naming `env` in its
+// `inject`; there is one circle of plugins (0131). Kept in memory for now;
+// where and how the values are kept encrypted is open (0121).
 
 import { type Context, Service } from "cordis";
 

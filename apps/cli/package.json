@@ -1,0 +1,15 @@
+{
+  "name": "@pol/cli",
+  "private": true,
+  "type": "module",
+  "description": "The pol command and the profiles shipped with it. Only a profile starts pol.",
+  "exports": {
+    ".": "./src/profiles.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/bundle-base": "*",
+    "@pol/bundle-dev": "*",
+    "@pol/bundle-host": "*"
+  }
+}
