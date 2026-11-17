@@ -49,6 +49,8 @@ sudo ln -sfn "$RELEASE" /srv/pol
 
 sudo cp deploy/polis.exe.xyz/nginx.conf /etc/nginx/sites-available/pol
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
+# The image's own welcome site also listens on 8000.
+sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t
 sudo systemctl enable --now nginx
 sudo systemctl reload nginx
