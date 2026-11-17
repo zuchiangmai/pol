@@ -1,5 +1,5 @@
 {
-  "source": "pol.exe.xyz",
+  "source": "polis.exe.xyz",
   "patches": [
     {
       "op": "config",
@@ -9,8 +9,8 @@
         "hostname": "127.0.0.1",
         "data": "/srv/pol-data",
         "directory": "http://127.0.0.1:4101",
-        "loginPage": "https://pol.exe.xyz/#/login",
-        "origins": ["https://pol.exe.xyz"],
+        "loginPage": "https://polis.exe.xyz/#/login",
+        "origins": ["https://polis.exe.xyz"],
         "dev": false
       }
     }

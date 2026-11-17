@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Puts the committed HEAD of pol on https://pol.exe.xyz. Run from anywhere
+# Puts the committed HEAD of pol on https://polis.exe.xyz. Run from anywhere
 # in the repository. Each release gets its own directory; /srv/pol points to
 # the current one, and /srv/pol-data stays across releases.
 set -euo pipefail
 
-HOST=pol.exe.xyz
-SITE=https://pol.exe.xyz
+HOST=polis.exe.xyz
+SITE=https://polis.exe.xyz
 NODE_VERSION=v22.23.4
 
 root=$(git rev-parse --show-toplevel)
@@ -47,13 +47,13 @@ cd "$RELEASE"
 npm ci --omit=dev --no-audit --no-fund
 sudo ln -sfn "$RELEASE" /srv/pol
 
-sudo cp deploy/pol.exe.xyz/nginx.conf /etc/nginx/sites-available/pol
+sudo cp deploy/polis.exe.xyz/nginx.conf /etc/nginx/sites-available/pol
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
 sudo nginx -t
 sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 
-sudo cp deploy/pol.exe.xyz/pol.service /etc/systemd/system/pol.service
+sudo cp deploy/polis.exe.xyz/pol.service /etc/systemd/system/pol.service
 sudo systemctl daemon-reload
 sudo systemctl enable pol
 sudo systemctl restart pol

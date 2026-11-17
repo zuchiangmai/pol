@@ -1,12 +1,12 @@
 [Unit]
-Description=pol host for the preview at https://pol.exe.xyz
+Description=pol host for the preview at https://polis.exe.xyz
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=exedev
 WorkingDirectory=/srv/pol
-ExecStart=/usr/bin/env node apps/cli/src/main.ts --profile dev --patch deploy/pol.exe.xyz/layer.json
+ExecStart=/usr/bin/env node apps/cli/src/main.ts --profile dev --patch deploy/polis.exe.xyz/layer.json
 Restart=always
 RestartSec=2
 
