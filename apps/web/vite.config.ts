@@ -1,11 +1,43 @@
-import { defineConfig } from "vite";
+import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { defineConfig, type Plugin } from "vite";
 
 // In development the host runs on its own port; the page's /.well-known/ is
 // passed to it, so that the page and its host share one origin, as they do
 // when the host serves the page.
 const host = process.env.POL_HOST ?? "http://127.0.0.1:4100";
 
+/**
+ * Writes precache.json into the build: every file of the release, for the
+ * page's service worker (public/sw.js) to keep, so that the page opens with
+ * no network. The page itself is "/", which the worker keeps by that name.
+ */
+function precacheList(): Plugin {
+  let out = "";
+  return {
+    name: "pol-precache",
+    apply: "build",
+    configResolved(config) {
+      out = resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const files: string[] = [];
+      const walk = (dir: string): void => {
+        for (const name of readdirSync(dir)) {
+          const path = join(dir, name);
+          if (statSync(path).isDirectory()) walk(path);
+          else files.push(`/${relative(out, path).split(sep).join("/")}`);
+        }
+      };
+      walk(out);
+      const skipped = new Set(["/sw.js", "/precache.json", "/index.html"]);
+      writeFileSync(join(out, "precache.json"), JSON.stringify(files.filter((file) => !skipped.has(file)).sort()));
+    },
+  };
+}
+
 export default defineConfig({
   root: import.meta.dirname,
   server: { proxy: { "/.well-known": { target: host, changeOrigin: false } } },
+  plugins: [precacheList()],
 });

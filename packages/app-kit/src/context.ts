@@ -6,7 +6,7 @@ import type { CityService, ClockService, DataService, RandomService, RecordClien
 
 export interface AppServices {
   readonly slots: Pick<SlotService, "register" | "refresh">;
-  readonly store: Pick<RecordClient, "query" | "write" | "remove" | "verify">;
+  readonly store: Pick<RecordClient, "query" | "write" | "remove" | "verify" | "watch">;
   readonly city: Pick<CityService, "now" | "refresh">;
   readonly clock: Pick<ClockService, "now" | "zone">;
   readonly data: Pick<DataService, "read" | "write">;

@@ -56,15 +56,20 @@ export default class GardenClient extends Service implements AppFacing {
 
   /** The DID that holds a name in this city; undefined when no one does. */
   async find(name: string): Promise<string | undefined> {
-    const res = await fetch(new URL(`/.well-known/pol-garden/name/${encodeURIComponent(name.toLowerCase())}`, this.config.origin));
+    const res = await this.ask(`/.well-known/pol-garden/name/${encodeURIComponent(name.toLowerCase())}`);
     if (res.status === 404) return undefined;
     if (!res.ok) throw new Error(`the host answered ${res.status} for the name ${name}`);
     return (await res.text()).trim();
   }
 
+  /** Through the device's link when it has one, so that a host that cannot be reached is said in the person's words. */
+  private ask(path: string): Promise<Response> {
+    return (this.ctx.get("link")?.fetch ?? fetch)(new URL(path, this.config.origin));
+  }
+
   /** A person's space on this city's host: their name, what they keep, their quota. */
   async of(did: string): Promise<Space> {
-    const res = await fetch(new URL(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`, this.config.origin));
+    const res = await this.ask(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`);
     if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${did}`);
     return (await res.json()) as Space;
   }

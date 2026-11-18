@@ -151,6 +151,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         keep(me, input, undefined);
       },
       verify: async () => true,
+      watch: () => () => {},
     },
     city: { now: view, refresh: async () => view() },
     clock: { now: () => now, zone: () => options.zone ?? 0 },

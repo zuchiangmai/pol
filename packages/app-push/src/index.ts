@@ -171,10 +171,18 @@ export function apply(ctx: Context, config: Config): void {
     ctx.projections.define("current", { query: { to: city, type: "app/*" }, fold: (records) => records });
     ctx.projections.define("history", { query: { to: city, type: LISTING_TYPE, all: true }, fold: (records) => records });
   }
-  // A record this device wrote to the city (an app, or joining it) is read at the next draw.
-  ctx.on("store/written", (header) => {
-    if (header.to === city) loadedAt = 0;
+  // A record of the city that changes on this device (written here, or arrived from the city's host) is
+  // read at the next draw, and the page is drawn a moment after the last of them.
+  let due: ReturnType<typeof setTimeout> | undefined;
+  ctx.on("store/changed", (header) => {
+    if (header.to !== city) return;
+    loadedAt = 0;
+    due ??= setTimeout(() => {
+      due = undefined;
+      redraw();
+    }, 150);
   });
+  ctx.effect(() => () => clearTimeout(due), "push follow");
 
   async function load(): Promise<void> {
     if (!city) return;

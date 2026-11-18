@@ -111,7 +111,8 @@ export function apply(ctx: Ctx): void {
 
   const takeName = (page: Page<State>): void =>
     page.run(async () => {
-      await Names.put(ctx.store, { key: page.state.wanted, to: ctx.city.now().did, body: {} });
+      // The first resident to ask gets the name, and the city's host decides who was first: this record needs its word.
+      await Names.put(ctx.store, { key: page.state.wanted, to: ctx.city.now().did, body: {}, confirmed: true });
       page.set({ wanted: "" });
       await load(page);
     });

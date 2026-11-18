@@ -38,15 +38,12 @@ export const bundle = {
         config: [{ id: "data-health", name: "@pol/device/data", config: { space: "health" } }],
       },
     },
+    // The one way out to the city's host; the page gives it its own origin.
+    { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: "http://127.0.0.1:4100" } } },
     { op: "insert", row: { id: "host", name: "@pol/device/host-link", config: { origin: "http://127.0.0.1:4100" } } },
-    {
-      op: "insert",
-      row: {
-        id: "store",
-        name: "@pol/device/store",
-        config: { origin: "http://127.0.0.1:4100", directory: "https://plc.zuzalu.ink", dev: false },
-      },
-    },
+    // Local first: the store answers from this device; sync keeps it in line with the host.
+    { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
+    { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },

@@ -1,0 +1,141 @@
+// The device's one way out (ARCHITECTURE.md "内核": device-link): what a
+// failure means for what happens next, who is taken to have said it, trying
+// again within a time limit, and knowing whether the host answers now.
+
+import { encode } from "@pol/zu";
+import { Context } from "cordis";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { type LinkError, LinkService, type LinkState, stepOf, wordOfStatus } from "../src/index.ts";
+
+const CONFIG = {
+  origin: "http://host.test",
+  deadlineMs: 200,
+  downAfterMs: 30,
+  retryBaseMs: 5,
+  retryMaxMs: 20,
+  probe: "/.well-known/zu-svc",
+};
+
+let device: Context;
+/** What the host answers next, oldest first; the last one is answered again and again. */
+let answers: (() => Response | Promise<Response>)[];
+/** What the host answers the link's own probe. */
+let probe: () => Response | Promise<Response>;
+let asked: string[];
+let states: LinkState[];
+
+const text = (status: number, body: string) => () =>
+  new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+const lost = () => Promise.reject(new TypeError("fetch failed"));
+const failure = (work: Promise<unknown>): Promise<LinkError> =>
+  work.then(
+    () => {
+      throw new Error("the request succeeded");
+    },
+    (err: LinkError) => err,
+  );
+
+beforeEach(async () => {
+  answers = [text(200, "ok")];
+  probe = text(200, "ok");
+  asked = [];
+  states = [];
+  device = new Context();
+  device.on("link/fetch", (request) => {
+    const path = new URL(request.url).pathname;
+    asked.push(`${request.method} ${path}`);
+    if (path === CONFIG.probe) return Promise.resolve(probe());
+    const next = answers.length > 1 ? answers.shift() : answers[0];
+    return Promise.resolve((next as () => Response | Promise<Response>)());
+  });
+  device.on("link/state", (state) => void states.push(state));
+  await device.plugin(LinkService, CONFIG);
+});
+
+afterEach(async () => {
+  await device.fiber.dispose();
+});
+
+test("each word has one next step, and a word that is not known is refused like deny", () => {
+  expect(["busy", "offline", "timeout"].map(stepOf)).toEqual(["wait", "wait", "wait"]);
+  expect(stepOf("stale")).toBe("again");
+  expect(["full", "big", "auth"].map(stepOf)).toEqual(["you", "you", "you"]);
+  expect(["deny", "bad", "none", "a-new-word"].map(stepOf)).toEqual(["no", "no", "no", "no"]);
+  expect(stepOf("broken")).toBe("bug");
+});
+
+test("an answer without a word is read by its status; on an endpoint every host has, not found means not yet", () => {
+  expect([500, 502, 503, 504, 429].map((s) => wordOfStatus(s))).toEqual(["busy", "busy", "busy", "busy", "busy"]);
+  expect(wordOfStatus(0)).toBe("offline");
+  expect(wordOfStatus(404)).toBe("none");
+  expect(wordOfStatus(404, true)).toBe("busy");
+  expect([400, 401, 403, 413].map((s) => wordOfStatus(s))).toEqual(["bad", "auth", "deny", "big"]);
+});
+
+test("the host's own word is in the body; a proxy's plain text is read by its status, whatever it says", async () => {
+  answers = [() => new Response(encode({ err: "full", text: "the allowance is used up" }).slice(), { status: 429 })];
+  const full = await failure(device.link.request("/.well-known/zu-svc/a/b", { method: "POST" }));
+  expect(full).toMatchObject({ word: "full", step: "you", status: 429 });
+  expect(full.message).toBe("你在本城的空间用完了。");
+  expect(full.detail).toContain("the allowance is used up");
+
+  // What the platform's proxy answered while the preview was being deployed (2026-11-18).
+  answers = [text(500, "Internal server error\n")];
+  const proxy = await failure(device.link.request("/.well-known/zu-recs", { method: "POST" }));
+  expect(proxy).toMatchObject({ word: "busy", step: "wait", status: 500 });
+  expect(proxy.detail).toContain("Internal server error");
+});
+
+test("a request that may be repeated is tried again while the failure is of the waiting kind, and nobody sees the gap", async () => {
+  answers = [text(503, "starting"), lost, text(200, "there")];
+  const res = await device.link.request("/.well-known/zu-recs?type=a/b");
+  expect(await res.text()).toBe("there");
+  expect(asked.filter((a) => a === "GET /.well-known/zu-recs")).toHaveLength(3);
+  expect(device.link.state).toBe("up");
+});
+
+test("a request that changes something is sent once unless the caller says it may be repeated", async () => {
+  answers = [text(503, "starting"), text(200, "there")];
+  expect(await failure(device.link.request("/.well-known/zu-svc/a/b", { method: "POST" }))).toMatchObject({ word: "busy" });
+  answers = [text(503, "starting"), text(200, "there")];
+  expect((await device.link.request("/.well-known/zu-recs", { method: "POST" }, { retry: true })).status).toBe(200);
+});
+
+test("a failure that waiting will not mend is not tried again", async () => {
+  answers = [text(400, "by is not a DID")];
+  expect(await failure(device.link.request("/.well-known/zu-recs?by=x"))).toMatchObject({ word: "bad", step: "no" });
+  expect(asked).toHaveLength(1);
+});
+
+test("a host that does not answer in time is a timeout, of the waiting kind", async () => {
+  answers = [() => new Promise<Response>(() => {})];
+  const late = await failure(device.link.request("/.well-known/zu-recs?type=a/b", {}, { deadlineMs: 30, retry: false }));
+  expect(late).toMatchObject({ word: "timeout", step: "wait", status: 0 });
+});
+
+test("after failing for long enough the link is down: requests fail at once, one probe keeps asking, and the link comes back by itself", async () => {
+  answers = [lost];
+  probe = lost;
+  await failure(device.link.request("/.well-known/zu-recs?type=a/b", {}, { deadlineMs: 20 }));
+  expect(states[0]).toBe("retrying");
+  await vi.waitFor(() => expect(device.link.state).toBe("down"));
+
+  const before = asked.length;
+  const refused = await failure(device.link.request("/.well-known/zu-recs?type=a/b"));
+  expect(refused).toMatchObject({ word: "offline", step: "wait" });
+  // Only the probe has asked since; the request itself did not reach the network.
+  expect(asked.slice(before).every((a) => a === "GET /.well-known/zu-svc")).toBe(true);
+
+  answers = [text(404, "not found")];
+  probe = text(404, "not found"); // any answer in earnest is a host that is there
+  await vi.waitFor(() => expect(device.link.state).toBe("up"));
+  expect(states).toEqual(["retrying", "down", "up"]);
+  expect((await failure(device.link.request("/.well-known/zu-recs?by=x"))).word).toBe("none");
+});
+
+test("`fetch` through the link gives the answer as it is and still tells the link what happened", async () => {
+  answers = [text(503, "starting")];
+  expect((await device.link.fetch("http://host.test/.well-known/zu-diff", { method: "POST" })).status).toBe(503);
+  expect(states).toEqual(["retrying"]);
+  await vi.waitFor(() => expect(device.link.state).toBe("up"));
+});

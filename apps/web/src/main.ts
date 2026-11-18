@@ -9,22 +9,16 @@
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
-import { deviceModules, readCity, redrawInto, renderView, v } from "@pol/device";
+import { deviceModules, type RecordClient, readCity, redrawInto, renderView, v } from "@pol/device";
 import {
   authorize,
-  bodyCid,
-  bodyMatches,
   confirmHandle,
   createGenesis,
   DidResolver,
-  decode,
-  encode,
-  type Header,
   keyBelongs,
   keyMessage,
   loginRequest,
   newLoginCode,
-  nextAt,
   postSealed,
   publicKeyOf,
   READY,
@@ -34,23 +28,21 @@ import {
   readKeyMessage,
   readLoginCode,
   readLoginRequest,
-  recordCid,
   rotationKey,
   sealKey,
   secretKeySigner,
-  signRecord,
   submitOperation,
   toMultikey,
   unsealKey,
-  type ValueMap,
-  verifyRecord,
   waitForSealed,
 } from "@pol/zu";
+import type { Context } from "cordis";
 import { ART, ART_COLORS, type ArtName } from "./art.ts";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { keepsInShell, legacyPath, pageFor } from "./routes.ts";
+import { mountStatus } from "./status.ts";
 import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
 // How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
@@ -59,11 +51,35 @@ const progress = (value: number | "failed"): void => {
 };
 progress(0.1);
 hardenPage();
-// The city this host runs and what its operator calls it (pol-city), or the
-// city the page was built for.
-const running = await fetch("/.well-known/pol-city")
-  .then((r) => (r.ok ? (r.json() as Promise<{ did?: unknown; name?: unknown }>) : undefined))
-  .catch(() => undefined);
+// The page's files are kept by its service worker (public/sw.js), so it opens with no network.
+if (!DEV && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+// The city this host runs and what its operator calls it (pol-city). With no network, or a host that
+// does not answer in time, it is the city this device saw last; before the first time, the city the
+// page was built for.
+type Running = { did?: unknown; name?: unknown };
+const CITY_KEPT = "pol.city";
+const asked = await Promise.race([
+  fetch("/.well-known/pol-city")
+    .then((r) => (r.ok ? (r.json() as Promise<Running>) : undefined))
+    .catch(() => undefined),
+  new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
+]);
+const lastSeen = (): Running | undefined => {
+  try {
+    const text = localStorage.getItem(CITY_KEPT);
+    return text ? (JSON.parse(text) as Running) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+if (typeof asked?.did === "string") {
+  try {
+    localStorage.setItem(CITY_KEPT, JSON.stringify({ did: asked.did, name: asked.name }));
+  } catch {
+    // no storage: the city is asked for again next time
+  }
+}
+const running = typeof asked?.did === "string" ? asked : lastSeen();
 const city = typeof running?.did === "string" ? running.did : CITY;
 const cityLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
 progress(0.3);
@@ -74,7 +90,8 @@ const device = await boot(
       source: "page",
       patches: [
         { op: "config", id: "host", config: { origin: HOST, city } },
-        { op: "config", id: "store", config: { origin: HOST, directory: DIRECTORY, dev: DEV } },
+        { op: "config", id: "link", config: { origin: HOST } },
+        { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
         { op: "config", id: "garden", config: { origin: HOST, city, label: cityLabel } },
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json" } },
@@ -102,6 +119,16 @@ const device = await boot(
 });
 progress(0.7);
 document.body.insertAdjacentHTML("afterbegin", SPRITE);
+mountStatus(device.ctx);
+// 日志 is the shell's own page; it writes one type of record, through a plugin of its own that is granted that type.
+let noteStore: RecordClient | undefined;
+await device.ctx.intercept("keys", { types: [NOTE_TYPE] }).plugin({
+  name: "shell.notes",
+  inject: ["store"],
+  apply(ctx: Context) {
+    noteStore = ctx.store;
+  },
+});
 // The person on this device, for the kernel's keys service, whatever page opens first.
 const unlocked = await load();
 if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
@@ -429,59 +456,45 @@ async function me(token: number): Promise<void> {
 // lockdown() (SES) tames Date's toLocaleString to plain toString; Intl still formats by locale.
 const noteTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 
-/** 日志: notes this identity signs and sends to the city, read back and checked here. */
+/** 日志: notes this identity signs. They are kept on this device first and reach the city when it can be reached. */
 async function notes(token: number): Promise<void> {
   const held = await load();
-  if (!held) return go("/");
-  const signer = secretKeySigner(held.secret);
+  if (!held || !noteStore) return go("/");
+  const store: RecordClient = noteStore;
+  const did = held.did;
   const list = h("ul", { class: "records" });
   const status = h("p", { class: "muted" });
   const text = h("textarea", { rows: 3, placeholder: "写点什么" });
-  let last: number | undefined;
 
   async function refresh(): Promise<void> {
-    const res = await fetch(`${HOST}/.well-known/zu-recs?by=${encodeURIComponent(held?.did ?? "")}&type=${NOTE_TYPE}`);
-    const answer = decode(new Uint8Array(await res.arrayBuffer())) as { recs: Header[]; blocks?: Record<string, ValueMap> };
-    const items: HTMLElement[] = [];
-    for (const r of answer.recs) {
-      // believe nothing the host says: check the signature, the key against the directory, the body against its CID
-      const verdict = await verifyRecord(r, { isKeyOf: (by, pub, at) => resolver.isKeyOf(by, pub, at), dev: DEV });
-      const body = r.body ? answer.blocks?.[r.body.toString()] : undefined;
-      const good = verdict.ok && body !== undefined && bodyMatches(r, encode(body));
-      last = last === undefined || Number(r.at) > last ? Number(r.at) : last;
-      items.push(
+    // Every record the store gives out was checked when it arrived: the signature, the key against the directory, the body against its CID.
+    const records = await store.query({ by: did, type: NOTE_TYPE });
+    list.replaceChildren(
+      ...records.map((r) =>
         h(
           "li",
           {},
-          h("div", {}, typeof body?.text === "string" ? body.text : "（没有正文）"),
+          h("div", {}, typeof r.body?.text === "string" ? r.body.text : "（没有正文）"),
           h(
             "div",
-            { class: good ? "muted ok" : "bad" },
-            `${noteTime.format(new Date(Number(r.at)))} · ${good ? "已核验" : "核验没有通过"}`,
+            { class: r.pending ? "muted" : "muted ok" },
+            `${noteTime.format(new Date(Number(r.header.at)))} · ${r.pending ? "存在这台设备上，连上后送到这座城" : "已送到这座城"}`,
           ),
         ),
-      );
-    }
-    list.replaceChildren(...items);
+      ),
+    );
   }
 
   async function send(): Promise<void> {
     const content = text.value.trim();
-    if (!content || !held) return;
-    const body = { text: content };
-    const header = await signRecord(
-      { by: held.did, to: city, type: NOTE_TYPE, key: randomKey(), at: nextAt(Date.now(), [], last), body: bodyCid(body) },
-      signer,
-    );
-    const res = await fetch(`${HOST}/.well-known/zu-recs`, {
-      method: "POST",
-      headers: { "content-type": "application/cbor" },
-      body: encode({ recs: [header], blocks: { [bodyCid(body).toString()]: body } }).slice(),
-    });
-    const { stat } = decode(new Uint8Array(await res.arrayBuffer())) as { stat: Record<string, string> };
-    const word = stat[recordCid(header).toString()];
-    status.textContent = word === "ok" ? "已送到这座城" : `城没有收下：${word}`;
-    if (word === "ok") text.value = "";
+    if (!content) return;
+    try {
+      await store.write({ type: NOTE_TYPE, key: randomKey(), to: city, body: { text: content } });
+      text.value = "";
+      status.textContent = "";
+    } catch (err) {
+      status.textContent = err instanceof Error ? err.message : String(err);
+    }
     await refresh();
   }
 
@@ -499,10 +512,8 @@ async function notes(token: number): Promise<void> {
     ),
   );
   await refresh();
-  // zu-live: an event says a record arrived; read again (specs/sync.md "New Records")
-  const live = new EventSource(`${HOST}/.well-known/zu-live?by=${encodeURIComponent(held.did)}&type=${NOTE_TYPE}`);
-  live.onmessage = () => void refresh();
-  leave = () => live.close();
+  // A note that arrives from another device of this person, or one that has just been delivered, shows by itself.
+  leave = store.watch({ by: did, type: NOTE_TYPE }, () => void refresh());
 }
 
 async function create(token: number): Promise<void> {

@@ -1,0 +1,101 @@
+// The page's service worker: with it, the page opens when there is no
+// network. It keeps the page and its files; it never touches what the page
+// asks of the city's host (/.well-known/) or of the directory. Those are the
+// kernel's to send, and the kernel knows what to do when they fail
+// (packages/device link.ts, sync.ts).
+//
+// Three rules:
+//   the page itself   from the network when it answers within three seconds, so a
+//                     new release is seen at once; otherwise the page that was kept
+//   a file            the kept copy at once; names with a hash in them never
+//                     change, the others are fetched again behind the answer
+//   everything else   left to the browser
+//
+// The build writes /precache.json, the list of every file of the release.
+// They are all kept when the worker is installed and again when a new page is
+// seen, so that a part of the page nobody has opened yet is there too; files
+// no release lists any more are dropped.
+
+const KEPT = "pol-page-v1";
+// A file is looked up by its address alone. A server may mark its answers "Vary: Origin"; the page's own
+// scripts are asked for with an Origin and the worker's copies without, and they are the same files.
+const ANY = { ignoreVary: true };
+const NOT_OURS = ["/.well-known/", "/directory/"];
+const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
+
+async function keepRelease() {
+  const cache = await caches.open(KEPT);
+  const listed = await fetch("/precache.json", { cache: "no-store" }).then(
+    (res) => (res.ok ? res.json() : []),
+    () => [],
+  );
+  const files = Array.isArray(listed) ? listed.filter((path) => typeof path === "string") : [];
+  await cache.add(new Request("/", { cache: "reload" })).catch(() => undefined);
+  const held = new Set((await cache.keys()).map((request) => request.url));
+  const here = (path) => new URL(path, self.location.origin).href;
+  await Promise.allSettled(files.filter((path) => !held.has(here(path))).map((path) => cache.add(new Request(path, { cache: "reload" }))));
+  if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
+  const wanted = new Set(["/", ...files].map(here));
+  for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(keepRelease().then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+function within(ms, work) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("too slow")), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+async function page(event) {
+  const cache = await caches.open(KEPT);
+  try {
+    const res = await within(3000, fetch(event.request));
+    if (res.ok) {
+      await cache.put("/", res.clone());
+      // A page that may be of a new release: its files are kept behind this answer.
+      event.waitUntil(keepRelease());
+    }
+    return res;
+  } catch {
+    return (await cache.match("/", ANY)) ?? Response.error();
+  }
+}
+
+async function file(event) {
+  const cache = await caches.open(KEPT);
+  const kept = await cache.match(event.request, ANY);
+  if (kept && HASHED.test(new URL(event.request.url).pathname)) return kept;
+  const fresh = fetch(event.request).then((res) => {
+    if (res.ok) event.waitUntil(cache.put(event.request, res.clone()));
+    return res;
+  });
+  if (!kept) return fresh;
+  event.waitUntil(fresh.catch(() => undefined));
+  return kept;
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
+  if (url.pathname === "/sw.js" || url.pathname === "/precache.json") return;
+  event.respondWith(request.mode === "navigate" ? page(event) : file(event));
+});

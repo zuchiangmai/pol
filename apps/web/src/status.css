@@ -1,0 +1,145 @@
+/* The pill that says how the page stands with the city's host, and the sheet behind it (status.ts).
+   It sits at the foot of the page, out of the way of every page's own content. */
+.sync-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: calc(100% - 32px);
+  padding: 9px 16px 9px 30px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  font: 500 var(--ui-text-sm) / 1.3 var(--ui-font);
+  box-shadow: 0 6px 22px rgb(8 16 28 / 14%);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.has-sync-pill {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+.sync-pill[hidden],
+.sync-sheet[hidden] {
+  display: none;
+}
+.sync-pill::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--ui-muted);
+}
+.sync-pill[data-tone="busy"]::before {
+  background: var(--ui-accent);
+  animation: sync-beat 1.2s ease-in-out infinite;
+}
+.sync-pill[data-tone="warn"]::before {
+  background: var(--ui-clay);
+}
+.sync-pill[data-tone="good"]::before {
+  background: var(--ui-ok);
+}
+.sync-pill:focus-visible,
+.sync-sheet button:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+@keyframes sync-beat {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-pill[data-tone="busy"]::before {
+    animation: none;
+  }
+}
+
+.sync-sheet {
+  position: fixed;
+  left: 50%;
+  bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(420px, calc(100% - 32px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: var(--ui-space-4);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  font: 400 var(--ui-text-sm) / var(--ui-leading) var(--ui-font);
+  box-shadow: 0 12px 40px rgb(8 16 28 / 20%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+.sync-sheet p,
+.sync-sheet h3 {
+  margin: 0;
+}
+.sync-sheet h3 {
+  font-size: var(--ui-text-sm);
+  color: var(--ui-muted);
+  font-weight: 500;
+}
+.sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  font-size: var(--ui-text-md);
+}
+.sync-close {
+  border: 0;
+  background: none;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+  padding: 4px;
+}
+.sync-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+.sync-muted {
+  color: var(--ui-muted);
+}
+.sync-refused {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+.sync-refused li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line);
+}
+.sync-type {
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-text-xs);
+}
+.sync-why {
+  color: var(--ui-clay);
+}
+.sync-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}

@@ -50,8 +50,8 @@ export class HostLink extends Service {
    * opened, and when a call fails with `none`.
    */
   async refresh(): Promise<void> {
-    const { origin, city, fetch: f } = this.config;
-    const listed = await listServices(origin, { ...(city ? { to: city } : {}), ...(f ? { fetch: f } : {}) });
+    const { origin, city } = this.config;
+    const listed = await listServices(origin, { ...(city ? { to: city } : {}), ...this.via() });
     const known = new Map([...this.offered].map(([name, o]) => [name, o.spec]));
     const plan = reconcile(known, listed.svcs);
     for (const name of plan.drop) {
@@ -71,13 +71,19 @@ export class HostLink extends Service {
     return [...this.offered.keys()];
   }
 
+  /** How requests leave: the test's own way, or through ctx.link when the device has one, so the link learns from them. */
+  private via(): { fetch?: typeof fetch } {
+    const f = this.config.fetch ?? this.home.get("link")?.fetch;
+    return f ? { fetch: f } : {};
+  }
+
   private offer(name: string, spec: Cid, description: Description | undefined): Fiber {
-    const { origin, city, label, fetch: f } = this.config;
+    const { origin, city, label } = this.config;
     const bridge: SvcBridge = {
       name,
       spec,
       description,
-      call: (call, input) => callService(origin, name, call, input, { ...(city ? { to: city } : {}), ...(f ? { fetch: f } : {}) }),
+      call: (call, input) => callService(origin, name, call, input, { ...(city ? { to: city } : {}), ...this.via() }),
     };
     return this.home.plugin({
       name: `city.${name}`,
