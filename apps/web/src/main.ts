@@ -9,7 +9,7 @@
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
-import { deviceModules, type RecordClient, readCity, redrawInto, renderView, v } from "@pol/device";
+import { deviceModules, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
 import {
   authorize,
   confirmHandle,
@@ -53,9 +53,10 @@ progress(0.1);
 hardenPage();
 // The page's files are kept by its service worker (public/sw.js), so it opens with no network.
 if (!DEV && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
-// The city this host runs and what its operator calls it (pol-city). With no network, or a host that
-// does not answer in time, it is the city this device saw last; before the first time, the city the
-// page was built for.
+// The city this host runs and what it is called (pol-city). With no network, or a host that does
+// not answer in time, it is the city this device saw last; before the first time, the city the page
+// was built for. The host's word for the name is only what the page starts with: once the device is
+// up, the name is read from the city's own signed record and checked (confirmCityName).
 type Running = { did?: unknown; name?: unknown };
 const CITY_KEPT = "pol.city";
 const asked = await Promise.race([
@@ -82,6 +83,8 @@ if (typeof asked?.did === "string") {
 const running = typeof asked?.did === "string" ? asked : lastSeen();
 const city = typeof running?.did === "string" ? running.did : CITY;
 const cityLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
+/** The name the shell shows: the host's word at first, the city's signed name once it is checked. */
+let cityShown = cityLabel;
 progress(0.3);
 const device = await boot(
   profiles.device,
@@ -255,7 +258,7 @@ function top(did: string | undefined): HTMLElement {
       "button",
       { class: "city-btn", title: "护照与签证", onclick: () => go("/passport") },
       h("i", { class: "city-sig" }, sigilOf(city, 28)),
-      h("span", {}, cityLabel),
+      h("span", {}, cityShown),
       visiting,
       h("i", { class: "chev" }, sprite("i-down")),
     ),
@@ -790,7 +793,7 @@ async function personPage(token: number): Promise<void> {
   };
   redrawSlot = draw;
   draw();
-  show(token, h("p", {}, h("a", { href: "/", className: "back" }, cityLabel)), box);
+  show(token, h("p", {}, h("a", { href: "/", className: "back" }, cityShown)), box);
 }
 
 const workshop = slotPage("workshop.page", (box) => [back(), box], true);
@@ -853,7 +856,7 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
   const old = legacyPath(location.hash);
   if (old !== undefined) history.replaceState(null, "", old);
   const page = pageFor(location.pathname, routes, prefixed, routes["/"] as Route<Draw>);
-  const title = documentTitle(page.title(location.pathname), cityLabel);
+  const title = documentTitle(page.title(location.pathname), cityShown);
   document.title = title;
   await page.draw(token);
   if (token !== current) return;
@@ -888,3 +891,22 @@ document.addEventListener(
   true,
 );
 void route({ moved: false, y: 0 });
+
+/**
+ * The city's name as the city signed it (pol/city), checked on this device. Where it is not what
+ * the host said, the signed name is what the shell shows from now on, and what this device keeps.
+ */
+async function confirmCityName(): Promise<void> {
+  const store = device.ctx.get("store");
+  if (!store) return;
+  const signed = await readCityName(store, city);
+  if (signed === undefined || signed === cityShown) return;
+  cityShown = signed;
+  try {
+    localStorage.setItem(CITY_KEPT, JSON.stringify({ did: city, name: signed }));
+  } catch {
+    // no storage: read again next time
+  }
+  await route({ moved: false, y: window.scrollY });
+}
+void confirmCityName().catch((err: unknown) => device.ctx.logger("city").warn(err));

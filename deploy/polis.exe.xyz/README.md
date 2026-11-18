@@ -35,4 +35,4 @@ deploy/polis.exe.xyz/deploy.sh
 
 - 目录的每条操作记在 `/srv/pol-data/directory.jsonl`，服务重启时照原样核对后收回，身份不会丢。正式目录（plc.zuzalu.ink）不用在这里。
 - `layer.json` 关了主机的 dev：不收 did:web:localhost，也没有 .localhost 句柄。
-- 主机运营一座城（`cities`）：钥匙在 `/srv/pol-data/city.json`，第一次启动时生成，跨版本保留。准入是 `open`：申请加入就准入，只为预览，正式的城不这样开。城名 `zutest` 和城任命的第一位协调者写在 `layer.json` 的 `name`、`appoint` 里（zumind 0141）；`appoint` 只任命，从名单里拿掉不会卸任。
+- 主机运营一座城（`cities`）：钥匙在 `/srv/pol-data/city.json`，第一次启动时生成，跨版本保留。准入是 `open`：申请加入就准入，只为预览，正式的城不这样开。城名 `zutest` 和城任命的第一位协调者写在 `layer.json` 的 `name`、`appoint` 里（zumind 0141）；`appoint` 只任命，从名单里拿掉不会卸任。`name` 改了，主机重启时城就签一条改名的记录（`pol/city`）；从配置里拿掉 `name`，已签的名字照旧。

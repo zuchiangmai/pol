@@ -10,9 +10,15 @@
 // admission to coordinators. The operator's config also says what the city is
 // called (`name`) and whom the city makes coordinator (`appoint`, zumind
 // 0141): the city signs for each of them once, admitting the join of one who
-// waits, which is how a city gets its first coordinator. pol-city (pol's own
-// endpoint, zumind 0110) says which city this host runs and its name, so a
-// page on any hostname finds it.
+// waits, which is how a city gets its first coordinator.
+//
+// The name is a record too: when the config's `name` is not what the city
+// last signed, the city signs a pol/city record (key "card", body { name })
+// to itself. So a naming or a renaming is in the city's own log, with its
+// time, and goes wherever the city's records go; the config is only how the
+// operator asks for it. pol-city (pol's own endpoint, zumind 0110) says which
+// city this host runs and the name the city last signed, so a page on any
+// hostname finds it.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -67,13 +73,17 @@ export interface CitiesConfig {
   readonly endpoint: string | undefined;
   /** "open": the city admits every join at once; "manual": coordinators admit. */
   readonly admit: string;
-  /** What the city is called, as its operator writes it; pol-city says it. Empty: not named. */
+  /** What the operator calls the city. When it differs from the name the city last signed, the city signs it. Empty: leave the name as it is. */
   readonly name: string;
   /** People the city makes coordinator, once each (specs/city.md rule 2): how a city gets its first one. */
   readonly appoint: readonly string[];
 }
 
-/** What pol-city answers: the city this host runs and what its operator calls it. */
+/** The city's own record of what it is called (pol's type, zumind 0110): by the city, to the city, key "card". */
+export const CITY_CARD_TYPE = "pol/city";
+export const CITY_CARD_KEY = "card";
+
+/** What pol-city answers: the city this host runs and the name the city last signed ("" when it has signed none). */
 export interface CityCard {
   readonly did: string;
   readonly name: string;
@@ -147,12 +157,11 @@ export default class CitiesService extends Service {
     };
     const http = this.ctx.get("http");
     if (http) {
-      const card: CityCard = { did: keys.did, name: this.config.name };
       yield http.mount({
         path: "pol-city",
         methods: ["GET"],
         handle: async () =>
-          new Response(JSON.stringify(card), {
+          new Response(JSON.stringify({ did: keys.did, name: this.cityName() ?? "" } satisfies CityCard), {
             status: 200,
             headers: { "content-type": "application/json", ...CORS },
           }),
@@ -162,12 +171,62 @@ export default class CitiesService extends Service {
     yield () => {
       this.closed = true;
     };
+    if (this.config.name !== "") void this.queue(() => this.nameAtStart());
     if (this.config.appoint.length > 0) void this.queue(() => this.appointAtStart());
+  }
+
+  /** What the city this host operates is called: the name in the pol/city record its path refers to now. */
+  cityName(): string | undefined {
+    const city = this.operated?.did;
+    const store = city === undefined ? undefined : this.storage.existing(city);
+    if (!store) return undefined;
+    const { refersTo } = resolvePath(store.atPath(CITY_CARD_TYPE, CITY_CARD_KEY), this.storage.lookup);
+    const body = refersTo && bodyOf(store, refersTo.header);
+    return typeof body?.name === "string" ? body.name : undefined;
+  }
+
+  /**
+   * The operator's name for the city, signed by the city when it is not the
+   * name the city last signed: the record is the naming, or the renaming.
+   * True when the city's keys could not be checked just now.
+   */
+  private async rename(): Promise<boolean> {
+    const operated = this.operated;
+    const did = this.ctx.get("did");
+    const name = this.config.name;
+    if (!operated || name === "" || this.cityName() === name) return false;
+    if (!did) return true;
+    const body: ValueMap = { name };
+    const signed = await signRecord(
+      { by: operated.did, to: operated.did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY, at: Date.now(), body: bodyCid(body) },
+      operated.signer,
+    );
+    const stat = await deliver(
+      { storage: this.storage, keys: did.resolver, live: this.ctx.records.live, check: (h, c) => this.check(h, c, Date.now()) },
+      { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
+    );
+    const word = stat[recordCid(signed).toString()] ?? "bad";
+    if (word === "ok") this.ctx.logger("cities").info("the city is called %s", name);
+    else if (word !== "busy") this.ctx.logger("cities").warn("the city's name was not kept: %s", word);
+    return word === "busy";
+  }
+
+  /** At the start the directory may be starting too, as in the dev profile: try for a few seconds. */
+  private async nameAtStart(): Promise<void> {
+    for (let attempt = 0; attempt < 50 && !this.closed; attempt++) {
+      if (!(await this.rename())) return;
+      await new Promise((r) => setTimeout(r, 200));
+    }
   }
 
   /** The city this host operates, if any. */
   city(): string | undefined {
     return this.operated?.did;
+  }
+
+  /** Done when everything the city had to sign so far is signed or has failed. */
+  settled(): Promise<void> {
+    return this.work;
   }
 
   /** Runs after everything the city was already signing; a failure is logged and the next task still runs. */
