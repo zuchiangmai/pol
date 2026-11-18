@@ -11,6 +11,22 @@ export interface AppServices {
   readonly clock: Pick<ClockService, "now" | "zone">;
   readonly data: Pick<DataService, "read" | "write">;
   readonly random: Pick<RandomService, "bytes">;
+  /** A resident's space on the city's host (packages/garden): who holds a name, what a person keeps. */
+  readonly garden: {
+    find(name: string): Promise<string | undefined>;
+    of(did: string): Promise<Space>;
+    mine(): Promise<Space | undefined>;
+  };
+}
+
+/** A person's space, as the city's host answers for it. */
+export interface Space {
+  readonly did: string;
+  readonly name: string | null;
+  /** Bytes of records kept. */
+  readonly used: number;
+  readonly quota: number;
+  readonly resident: boolean;
 }
 
 /** The ctx an app's `apply` is called with, when it injects the services in `K`. */

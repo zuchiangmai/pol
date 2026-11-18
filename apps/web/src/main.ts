@@ -75,6 +75,7 @@ const device = await boot(
         { op: "config", id: "host", config: { origin: HOST, city } },
         { op: "config", id: "store", config: { origin: HOST, directory: DIRECTORY, dev: DEV } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
+        { op: "config", id: "garden", config: { origin: HOST, city, label: cityLabel } },
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json" } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
@@ -88,6 +89,7 @@ const device = await boot(
       "@pol/app-workshop": () => import("@pol/app-workshop"),
       "@pol/app-push": () => import("@pol/app-push"),
       "@pol/app-passport": () => import("@pol/app-passport"),
+      "@pol/garden/device": () => import("@pol/garden/device"),
     },
   },
 ).catch((err: unknown) => {
@@ -752,6 +754,25 @@ async function appPage(token: number): Promise<void> {
   show(token, back(), box);
 }
 
+/** A resident's page, /@name or /@name/<page>: what garden draws for that name. Read by anyone, signed in or not. */
+async function personPage(token: number): Promise<void> {
+  const [name = "", slug = ""] = location.pathname.slice(2).split("/").map(decodeURIComponent);
+  app.className = "wide";
+  const box = h("div", { class: "kit" });
+  const report = (err: unknown): void => device.ctx.logger("person.page").warn(err);
+  const draw = (): void => {
+    if (token !== current) return;
+    const drawn = device.ctx.get("slots")?.draw("person.page", { name: name.toLowerCase(), slug }) ?? [];
+    redrawInto(
+      box,
+      drawn.map((d) => renderView(d.view, document, report, draw)),
+    );
+  };
+  redrawSlot = draw;
+  draw();
+  show(token, h("p", {}, h("a", { href: "/", className: "back" }, "本城")), box);
+}
+
 const workshop = slotPage("workshop.page", (box) => [back(), box], true);
 const push = slotPage("push.page", (box) => [back(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
@@ -780,6 +801,8 @@ async function route(): Promise<void> {
   current += 1;
   redrawSlot = undefined;
   app.className = "";
+  // A person's page is an address of its own, not a place inside the desktop.
+  if (location.pathname.startsWith("/@") && location.hash === "") return personPage(current);
   const page = routes[location.hash] ?? prefixed.find(([prefix]) => location.hash.startsWith(prefix))?.[1] ?? home;
   await page(current);
 }

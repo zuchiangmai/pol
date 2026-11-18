@@ -17,7 +17,7 @@ test("a person writes their card and a page, rewrites the page at its address, a
   const device = start(garden, { me: "did:zu:ada" });
   await device.open();
   expect(await device.text()).toContain("还没有名片。");
-  expect(await device.text()).toContain("需要本城提供「网站托管」服务。");
+  expect(await device.text()).toContain("名字与空间");
 
   await device.click("编辑名片");
   await device.fill("名字", "阿达的园地");
@@ -98,4 +98,15 @@ test("a link that is not http(s) is not drawn as a link", async () => {
   const view = await device.open("u/did:zu:ada");
   expect(hrefs(view)).toEqual(["https://example.org/"]);
   expect(await device.text()).toContain("脚本");
+});
+
+test("a resident takes a name and sees their address and how much of their space is used", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  await device.open();
+  await device.fill("名字", "Ada");
+  await device.click("取名");
+  expect(device.records("garden/name").map((r) => r.header.key)).toEqual(["ada"]);
+  const text = await device.text();
+  expect(text).toContain("/@ada");
+  expect(text).toContain("12 KB / 200.0 MB");
 });

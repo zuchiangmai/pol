@@ -1,0 +1,26 @@
+{
+  "name": "@pol/garden",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "garden: each resident's own space in a city. On the host it gives out names (/@name), counts what each person keeps and holds them to a quota; on the device it finds a person by name and draws their page.",
+  "pol": {
+    "title": "园地",
+    "role": "boot",
+    "slots": [
+      "person.page"
+    ]
+  },
+  "exports": {
+    "./host": "./src/host.ts",
+    "./device": "./src/device.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "@pol/device": "*",
+    "@pol/host": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

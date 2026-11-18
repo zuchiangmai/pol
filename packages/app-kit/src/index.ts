@@ -4,6 +4,7 @@
 export * from "./context.ts";
 export * from "./kinds/archive.ts";
 export * from "./kinds/events.ts";
+export * from "./kinds/site.ts";
 export * from "./local.ts";
 export * from "./page.ts";
 export * from "./record.ts";

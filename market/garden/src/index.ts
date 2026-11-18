@@ -2,6 +2,8 @@
 //
 //   site/card   by its owner; key "card": a name, a bio, a few links
 //   site/page   by its owner; key: the page's slug (a-z, 0-9, "-")
+//   garden/name by a resident; key: the name they take. The city's host decides
+//               who holds a name; with one, the site is at /@name.
 //
 // There is no office here: a site is whatever its owner signed, so a card or
 // a page is read only under the DID that signed it. Writing a page again at
@@ -11,34 +13,30 @@
 import {
   type AppContext,
   ago,
+  type Card,
+  Cards,
   definePage,
   type Grants,
-  type Infer,
   type Item,
+  Names,
   PAGE_SERVICES,
   type Page,
-  record,
-  s,
+  Pages,
+  SITE_NAME,
+  type SitePage,
+  type Space,
   safeUrl,
   ui,
   v,
 } from "@pol/app-kit";
 
 export const name = "garden";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["site/card", "site/page"] } };
-
-const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
-const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array(LinkBody, 8) });
-const PageBody = s.object({ title: s.text(120), text: s.string(20_000), order: s.optional(s.int()) });
-export type Card = Infer<typeof CardBody>;
-export type SitePage = Infer<typeof PageBody>;
-export const Cards = record("site/card", CardBody);
-export const Pages = record("site/page", PageBody);
+export const inject = [...PAGE_SERVICES, "garden"] as const;
+export const grants: Grants = { keys: { types: ["site/card", "site/page", "garden/name"] } };
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden">;
 
 interface CardDraft {
   name: string;
@@ -57,6 +55,10 @@ interface PageDraft {
 interface State {
   cards: Item<Card>[];
   pages: Item<SitePage>[];
+  /** The person's space on the city's host: their name, what they keep. Undefined until read, or when the host has no garden. */
+  space: Space | undefined;
+  /** The name being typed. */
+  wanted: string;
   /** Undefined until the person types in the card's form. */
   card: CardDraft | undefined;
   draft: PageDraft;
@@ -100,7 +102,44 @@ export function apply(ctx: Ctx): void {
       Cards.list(ctx.store, { to: city.did, key: "card" }),
       Pages.list(ctx.store, { to: city.did }),
     ]);
-    page.set({ cards, pages: pages.filter((p) => SLUG.test(p.key)) });
+    // The host may run without garden: the site is still written, only the name and the count are missing.
+    const space = await ctx.garden.mine().catch(() => undefined);
+    page.set({ cards, pages: pages.filter((p) => SLUG.test(p.key)), space });
+  };
+
+  const megabytes = (bytes: number): string => (bytes < 100_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
+
+  const takeName = (page: Page<State>): void =>
+    page.run(async () => {
+      await Names.put(ctx.store, { key: page.state.wanted, to: ctx.city.now().did, body: {} });
+      page.set({ wanted: "" });
+      await load(page);
+    });
+
+  /** The person's name in the city and how much of their space is used; the form to take a name when they have none. */
+  const spaceView = (page: Page<State>): ui.View => {
+    const { space, wanted } = page.state;
+    if (!space) return null;
+    return ui.section(
+      "名字与空间",
+      space.name === null
+        ? ui.form(
+            ui.field(
+              "名字",
+              ui.input(wanted, (text) => page.set({ wanted: text.trim().toLowerCase() }), { placeholder: "2 到 32 位：小写字母、数字、-" }),
+              space.resident ? "取了名字，园地就在 /@名字。先到先得，一人一个。" : "居民才能取名字。",
+            ),
+            ui.actions(
+              ui.button("取名", () => takeName(page), {
+                tone: "accent",
+                disabled: page.busy || !space.resident || !SITE_NAME.test(wanted),
+              }),
+            ),
+          )
+        : ui.facts(["地址", v("a", { href: `/@${space.name}` }, `/@${space.name}`)]),
+      ui.facts(["已用", `${megabytes(space.used)} / ${megabytes(space.quota)}`]),
+      ui.meter(space.quota > 0 ? space.used / space.quota : 0, space.used > space.quota ? "bad" : "accent"),
+    );
   };
 
   const cardView = (card: Item<Card>): ui.View =>
@@ -140,8 +179,8 @@ export function apply(ctx: Ctx): void {
         "名片",
         mine.card ? cardView(mine.card) : ui.empty(page.busy ? "正在读取…" : "还没有名片。"),
         ui.actions(ui.button("编辑名片", () => page.go("card"))),
-        ui.needs("网站托管"),
       ),
+      spaceView(page),
       ui.section("页面", mine.pages.length === 0 ? ui.empty("还没有页面。") : pageRows(page, mine.pages, (p) => `edit/${p.key}`)),
       ui.section(
         "邻居",
@@ -286,7 +325,7 @@ export function apply(ctx: Ctx): void {
   };
 
   definePage<State>(ctx, {
-    state: { cards: [], pages: [], card: undefined, draft: { ...NO_DRAFT } },
+    state: { cards: [], pages: [], space: undefined, wanted: "", card: undefined, draft: { ...NO_DRAFT } },
     load,
     render: (page) => {
       const [a, b, c] = page.path;

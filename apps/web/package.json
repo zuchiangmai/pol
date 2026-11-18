@@ -1,6 +1,6 @@
 {
   "name": "@pol/web",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "description": "The pages a person uses in the browser: making an identity, keeping its keys, writing records, and logging in elsewhere.",
@@ -13,6 +13,7 @@
     "@pol/cli": "*",
     "@pol/device": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "@pol/garden": "*"
   }
 }

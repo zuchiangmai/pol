@@ -1,0 +1,134 @@
+// garden on the device: `ctx.garden`, and a person's page at /@name.
+//
+// The service asks the city's host (packages/garden host.ts) who holds a name
+// and what a person keeps there; an app may ask too (appSurface), so 园地 can
+// show the person their own name and space without a network of its own.
+// The page is what the shell draws for /@name (the person.page slot): the
+// card and pages that person signed, read and checked like any records. It
+// needs no identity on this device: anyone with the address can read it.
+
+import { type Card, type Item, readSite, type Site, type SitePage, ui } from "@pol/app-kit";
+import { field, fields } from "@pol/boot/config";
+import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { View } from "@pol/device";
+import { type Context, Service } from "cordis";
+import pkg from "../package.json" with { type: "json" };
+import type { Space } from "./host.ts";
+
+export type { Space };
+
+declare module "cordis" {
+  interface Context {
+    garden: GardenClient;
+  }
+}
+
+export interface GardenConfig {
+  /** The origin of the city's host. */
+  readonly origin: string;
+  /** The city whose residents' pages are drawn. */
+  readonly city: string;
+  readonly label: string;
+}
+
+interface Found {
+  did: string | undefined;
+  site: Site | undefined;
+  error: string | undefined;
+  loading: boolean;
+}
+
+export default class GardenClient extends Service implements AppFacing {
+  static readonly inject = ["slots", "store"];
+  static readonly about = { title: "园地", summary: "每位居民在城里的空间：名字、个人页、用量", version: pkg.version };
+
+  static readonly Config = fields<GardenConfig>({ origin: field.string(""), city: field.string(""), label: field.string("本城") });
+
+  readonly [appSurface] = ["find", "of", "mine"];
+  private readonly config: GardenConfig;
+  private readonly found = new Map<string, Found>();
+
+  constructor(ctx: Context, config: GardenConfig) {
+    super(ctx, "garden");
+    this.config = config;
+    ctx.slots.register("person.page", (props) => this.page(String(props.name ?? ""), typeof props.slug === "string" ? props.slug : ""));
+  }
+
+  /** The DID that holds a name in this city; undefined when no one does. */
+  async find(name: string): Promise<string | undefined> {
+    const res = await fetch(new URL(`/.well-known/pol-garden/name/${encodeURIComponent(name.toLowerCase())}`, this.config.origin));
+    if (res.status === 404) return undefined;
+    if (!res.ok) throw new Error(`the host answered ${res.status} for the name ${name}`);
+    return (await res.text()).trim();
+  }
+
+  /** A person's space on this city's host: their name, what they keep, their quota. */
+  async of(did: string): Promise<Space> {
+    const res = await fetch(new URL(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`, this.config.origin));
+    if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${did}`);
+    return (await res.json()) as Space;
+  }
+
+  /** The space of the person on this device; undefined while no identity is unlocked. */
+  async mine(): Promise<Space | undefined> {
+    const did = this.ctx.get("keys")?.did();
+    return did === undefined ? undefined : this.of(did);
+  }
+
+  // ---- the page at /@name ----
+
+  private load(name: string): Found {
+    const held = this.found.get(name);
+    if (held) return held;
+    const entry: Found = { did: undefined, site: undefined, error: undefined, loading: true };
+    this.found.set(name, entry);
+    const slots = this.ctx.slots;
+    void (async () => {
+      try {
+        entry.did = await this.find(name);
+        if (entry.did !== undefined) entry.site = await readSite(this.ctx.store, this.config.city, entry.did);
+      } catch (err) {
+        entry.error = err instanceof Error ? err.message : String(err);
+      } finally {
+        entry.loading = false;
+        slots.refresh();
+      }
+    })();
+    return entry;
+  }
+
+  private page(name: string, slug: string): View {
+    const entry = this.load(name);
+    const title = `@${name}`;
+    if (entry.loading) return ui.page({ title }, ui.empty("正在读取…"));
+    if (entry.error !== undefined) return ui.page({ title }, ui.note(entry.error, "bad"));
+    if (entry.did === undefined) return ui.page({ title }, ui.empty(`${this.config.label}没有人叫这个名字。`));
+    const { card, pages } = entry.site ?? { card: undefined, pages: [] };
+    const open = pages.find((p) => p.key === slug);
+    if (open) return this.onePage(name, card, open);
+    return ui.page(
+      { title: card?.body.name ?? title, sub: `${title} · ${this.config.label}` },
+      ui.card({
+        meta: ui.who(entry.did),
+        body: [
+          card?.body.bio ? ui.prose(card.body.bio) : null,
+          card && card.body.links.length > 0 ? ui.list(...card.body.links.map((l) => ui.row({ title: ui.link(l.label, l.url) }))) : null,
+          !card && pages.length === 0 ? "还没有写什么。" : null,
+        ],
+      }),
+      pages.length > 0 &&
+        ui.section(
+          "页面",
+          ui.list(...pages.map((p) => ui.row({ title: ui.v("a", { href: `/@${name}/${p.key}` }, p.body.title), sub: p.key }))),
+        ),
+    );
+  }
+
+  private onePage(name: string, card: Item<Card> | undefined, page: Item<SitePage>): View {
+    return ui.page(
+      { title: page.body.title, sub: `${card?.body.name ?? `@${name}`}` },
+      ui.prose(page.body.text),
+      ui.v("p", {}, ui.v("a", { href: `/@${name}` }, `回到 @${name}`)),
+    );
+  }
+}

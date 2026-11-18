@@ -24,7 +24,7 @@ export const bundle = {
       row: {
         id: "slots",
         name: "@pol/device/slots",
-        config: { open: ["settings.pages", "workshop.page", "push.page", "passport.page", "home.apps", "app.page"] },
+        config: { open: ["settings.pages", "workshop.page", "push.page", "passport.page", "home.apps", "app.page", "person.page"] },
       },
     },
     { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal" } } },
@@ -51,6 +51,11 @@ export const bundle = {
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
     { op: "insert", row: { id: "random", name: "@pol/device/random" } },
+    // Each resident's space on the city's host, and the page at /@name (packages/garden).
+    {
+      op: "insert",
+      row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "本城" } },
+    },
     { op: "insert", row: { id: "apps", name: "@pol/device/apps", config: { key: "pol.apps" } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
     {
