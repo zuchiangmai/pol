@@ -1,0 +1,21 @@
+{
+  "name": "@pol-market/events",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "活动: the city's calendar. Residents host events, sign up and are checked in by the host.",
+  "pol": {
+    "name": "events",
+    "title": "活动",
+    "summary": "新建活动、报名、签到",
+    "category": "活动",
+    "icon": "a-cal",
+    "color": "rose"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*"
+  }
+}

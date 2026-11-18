@@ -151,6 +151,14 @@ export const facts = (...pairs: (readonly [string, View] | false | undefined)[])
 export const dateBlock = (month: number, dayOfMonth: number): View =>
   v("div", { class: "k-date" }, v("small", {}, `${month}月`), v("b", {}, dayOfMonth));
 
+/** A QR code of `value`, at a size a phone reads across a table. */
+export const qr = (value: string): View => v("div", { class: "k-qr" }, v("qr", { value }));
+
+/** A link out of the app; nothing when the address is not http(s). */
+export function link(label: string, url: string | undefined): View {
+  return url !== undefined && /^https?:\/\//.test(url) ? v("a", { class: "k-link", href: url }, label) : label;
+}
+
 /** A person: the kernel's mark of their DID, and a name or the DID's end. */
 export function who(did: string, name?: string): View {
   return v("span", { class: "k-who" }, v("sigil", { value: did, size: 20 }), v("span", {}, name ?? short(did)));

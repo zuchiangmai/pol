@@ -77,15 +77,9 @@ export function calendar(
       const id = ref(event.by, event.key);
       // The newest review by someone in office decides; a host in office needs none.
       const review = reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
-      const standing: Standing = event.body.cancelled
-        ? "cancelled"
-        : review
-          ? review.body.ok
-            ? "on"
-            : "declined"
-          : mayReview.has(event.by)
-            ? "on"
-            : "pending";
+      const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : mayReview.has(event.by) ? "on" : "pending";
+      // Cancelling takes an event off the calendar; it does not put one there that was never on it.
+      const standing: Standing = reviewed === "on" && event.body.cancelled ? "cancelled" : reviewed;
       return {
         ref: id,
         host: event.by,

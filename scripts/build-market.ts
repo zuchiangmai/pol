@@ -6,7 +6,7 @@
 //
 //   npm run build:market
 
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "vite";
 
@@ -58,6 +58,9 @@ export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
 if (import.meta.main) {
   const out = join(ROOT, "dist");
   await mkdir(out, { recursive: true });
+  // The page serves the same files at /market/, for 出品 to publish from (apps/web/public is the page's static root).
+  const served = join(ROOT, "..", "apps", "web", "public", "market");
+  await rm(served, { recursive: true, force: true });
   const built = await buildAll();
   for (const app of built) await writeFile(join(out, `${app.name}.js`), app.code);
   await writeFile(
@@ -68,5 +71,6 @@ if (import.meta.main) {
       2,
     )}\n`,
   );
+  await cp(out, served, { recursive: true });
   for (const app of built) console.log(`${app.name} ${app.version}  ${(app.code.length / 1024).toFixed(1)} KB`);
 }

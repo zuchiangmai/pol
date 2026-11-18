@@ -49,9 +49,27 @@ export interface Config {
   readonly label: string;
   /** How long, in milliseconds, what was read from the city is drawn before it is read again. */
   readonly refresh: number;
+  /** Where the page serves the apps that came with pol (market/dist): the address of its index.json; empty when it serves none. */
+  readonly catalog: string;
 }
 
-export const Config = fields<Config>({ city: field.string(""), label: field.string("本城"), refresh: field.integer(0, 3_600_000, 10_000) });
+/** One app that came with pol, as the catalogue lists it; its code is beside the index, at <name>.js. */
+interface Shipped {
+  readonly name: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly version: string;
+  readonly category: string;
+  readonly icon: string;
+  readonly color: string;
+}
+
+export const Config = fields<Config>({
+  city: field.string(""),
+  label: field.string("本城"),
+  refresh: field.integer(0, 3_600_000, 10_000),
+  catalog: field.string(""),
+});
 
 /** The longest summary the workshop's card shows whole. */
 const SUMMARY_MAX = 40;
@@ -124,6 +142,10 @@ export function apply(ctx: Context, config: Config): void {
   let loading = false;
   let loadedAt = 0;
   let error: string | undefined;
+  let shipped: Shipped[] = [];
+  let shippedError: string | undefined;
+  /** The app being published from the catalogue now, or "*" for all of them. */
+  let shipping: string | undefined;
 
   // A read or a signature may finish after the plugin is unloaded: then there is nothing to draw.
   let live = true;
@@ -169,6 +191,7 @@ export function apply(ctx: Context, config: Config): void {
       const did = me();
       mine = did ? publishedBy(did, history, marketOf(city, current, read.state)) : [];
       error = undefined;
+      if (config.catalog && shipped.length === 0) shipped = await readCatalog().catch(() => []);
     } catch (err) {
       error = message(err);
     } finally {
@@ -255,6 +278,39 @@ export function apply(ctx: Context, config: Config): void {
     await load();
   }
 
+  // ---- the apps that came with pol: the same publish, with the code read from the page's own catalogue ----
+
+  async function readCatalog(): Promise<Shipped[]> {
+    const res = await fetch(config.catalog);
+    if (!res.ok) return [];
+    const list: unknown = await res.json();
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (x): x is Shipped =>
+        x !== null &&
+        typeof x === "object" &&
+        ["name", "title", "summary", "version", "category", "icon", "color"].every((k) => typeof x[k] === "string"),
+    );
+  }
+
+  /** Whether this person's workshop has this version of a shipped app: not yet, an older one, or this one. */
+  function shippedState(entry: Shipped): "new" | "update" | "same" | "blocked" {
+    const did = me();
+    const existing = did ? app(appId(did, entry.name)) : undefined;
+    if (!existing) return "new";
+    if (existing.status !== "published") return "blocked";
+    return existing.versions.some((x) => x.version === entry.version) ? "same" : "update";
+  }
+
+  async function publishShipped(entry: Shipped): Promise<void> {
+    const state = shippedState(entry);
+    if (state === "same" || state === "blocked") return;
+    const res = await fetch(new URL(`${entry.name}.js`, new URL(config.catalog, globalThis.location?.href)));
+    if (!res.ok) throw new PushError(`the page has no code for ${entry.name}`);
+    const code = await res.text();
+    await publish({ ...entry, notes: "", code, manifest: manifestOf(code) }, state === "new");
+  }
+
   /** Withdraws an app from the workshop, or puts it back: devices that have it keep it either way. */
   async function withdraw(id: string, ok: boolean): Promise<void> {
     const did = me();
@@ -324,7 +380,8 @@ export function apply(ctx: Context, config: Config): void {
       ),
     );
     if (!resident && town) return [head, empty(`只有${config.label}居民可以发布`, false)];
-    if (mine.length === 0) return [head, err(error), loading || !town ? v("p", { class: "empty" }, "…") : empty("你还没有发布应用", true)];
+    if (mine.length === 0)
+      return [head, err(error), loading || !town ? v("p", { class: "empty" }, "…") : empty("你还没有发布应用", true), shippedList()];
     return [
       head,
       err(error),
@@ -356,6 +413,67 @@ export function apply(ctx: Context, config: Config): void {
             v("span", { class: "when" }, ago(a.latest.at)),
             tag(a.status),
             v("span", { class: "go" }, icon("i-right")),
+          ),
+        ),
+      ),
+      shippedList(),
+    ];
+  }
+
+  /** The apps that came with pol and are not in this person's workshop at this version, each with its way in. */
+  function shippedList(): View {
+    const waiting = shipped.filter((entry) => ["new", "update"].includes(shippedState(entry)));
+    if (!isResident() || waiting.length === 0) return null;
+    const run = (name: string, work: () => Promise<void>): void => {
+      shipping = name;
+      shippedError = undefined;
+      void act(work, (text) => {
+        shippedError = text;
+      }).then(() => {
+        shipping = undefined;
+        redraw();
+      });
+    };
+    return [
+      v(
+        "div",
+        { class: "bar sub" },
+        v("div", { class: "apptitle" }, "随 pol 来的应用"),
+        v(
+          "div",
+          { class: "acts" },
+          v(
+            "button",
+            {
+              class: "btn",
+              disabled: shipping !== undefined,
+              onClick: () =>
+                run("*", async () => {
+                  for (const entry of waiting) await publishShipped(entry);
+                }),
+            },
+            `全部发布（${waiting.length}）`,
+          ),
+        ),
+      ),
+      err(shippedError),
+      v(
+        "div",
+        { class: "list" },
+        waiting.map((entry) =>
+          v(
+            "div",
+            { class: "li" },
+            appIcon(entry, "sm"),
+            v("div", {}, v("b", {}, entry.title), v("div", { class: "sn" }, entry.summary)),
+            v("span", { class: "ver" }, entry.version),
+            v("span", { class: "when" }, entry.name),
+            v("span", { class: "tag off" }, shippedState(entry) === "update" ? "有新版本" : "未发布"),
+            v(
+              "button",
+              { class: "btn", disabled: shipping !== undefined, onClick: () => run(entry.name, () => publishShipped(entry)) },
+              shipping === entry.name ? "…" : shippedState(entry) === "update" ? "更新" : "发布",
+            ),
           ),
         ),
       ),

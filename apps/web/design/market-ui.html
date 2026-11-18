@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pol 工坊应用</title>
+    <link rel="stylesheet" href="/src/tokens.css" />
+    <link rel="stylesheet" href="/src/kit.css" />
+    <style>
+      /* 样稿页：market/ 下每个应用的真页面，跑在测试设备上，带样例记录，可以点。只在开发时看（npm run dev -w @pol/web，/design/market-ui.html）。 */
+      body {
+        margin: 0;
+        background: var(--ui-bg);
+        color: var(--ui-ink);
+        font: var(--ui-text-md) / var(--ui-leading) var(--ui-font);
+      }
+      header.top {
+        padding: 40px 32px 8px;
+      }
+      header.top h1 {
+        margin: 0;
+        font-size: 28px;
+      }
+      header.top p {
+        margin: 4px 0 0;
+        color: var(--ui-muted);
+      }
+      header.top nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 16px;
+      }
+      header.top nav a {
+        padding: 4px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--ui-line);
+        background: var(--ui-raised);
+        color: inherit;
+        text-decoration: none;
+        font-size: 14px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+        gap: 32px;
+        padding: 24px 32px 80px;
+        align-items: start;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      figcaption b {
+        font-size: 18px;
+      }
+      figcaption span {
+        color: var(--ui-muted);
+        font-size: 13px;
+      }
+      figcaption code {
+        margin-left: auto;
+        color: var(--ui-muted);
+        font: 12px var(--ui-font-mono);
+      }
+      .frame {
+        border: 1px solid var(--ui-line);
+        border-radius: 20px;
+        background: var(--ui-bg);
+        box-shadow: var(--ui-shadow-2);
+        padding: 20px;
+        min-height: 320px;
+        max-height: 720px;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>pol 工坊应用</h1>
+      <p>每一格是一个应用的真页面，带样例记录，可以点。本人是协调者兼策展人。</p>
+      <nav id="nav"></nav>
+    </header>
+    <main id="apps"></main>
+    <script type="module" src="./market-ui.ts"></script>
+  </body>
+</html>

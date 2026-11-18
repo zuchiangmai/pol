@@ -28,6 +28,8 @@ export interface TestDevice {
   readonly ctx: AppContext;
   /** Signs in as someone else, as if another person opened the page. */
   as(did: string, roles?: readonly Role[], resident?: boolean): void;
+  /** Says who else holds an office in the city, besides the person signed in. */
+  office(role: Role, dids: readonly string[]): void;
   /** Moves the clock forward. */
   tick(ms: number): void;
   /** Every record written so far that is still at its path, oldest first. */
@@ -42,6 +44,8 @@ export interface TestDevice {
   click(label: string): Promise<void>;
   /** Types into the field labelled, or with the placeholder, `label`. */
   fill(label: string, value: string): Promise<void>;
+  /** Sets the checkbox labelled `label`. */
+  toggle(label: string, checked: boolean): Promise<void>;
   /** Where the app last moved to with `go`. */
   path(): string;
   /** What the app wrote with ctx.data, by type and key. */
@@ -71,6 +75,8 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const paths = new Map<string, Kept[]>();
   let component: SlotComponent | undefined;
   const types = new Set(app.grants?.keys?.types ?? []);
+  const others: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
+  const holding = (role: Role): string[] => [...new Set([...others[role], ...(roles.includes(role) ? [me] : [])])];
 
   const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined): void => {
     serial += 1;
@@ -105,11 +111,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     resident,
     roles,
     residents: options.residents ?? [me],
-    holders: {
-      coordinator: roles.includes("coordinator") ? [me] : [],
-      curator: roles.includes("curator") ? [me] : [],
-      inviter: roles.includes("inviter") ? [me] : [],
-    },
+    holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
     loaded: true,
   });
 
@@ -137,6 +139,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     },
     city: { now: view, refresh: async () => view() },
     clock: { now: () => now, zone: () => options.zone ?? 0 },
+    random: { bytes: (count: number) => crypto.getRandomValues(new Uint8Array(count)) },
     data: {
       read: async (type: string) =>
         [...kept]
@@ -179,6 +182,9 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       roles = r;
       resident = isResident;
     },
+    office(role, dids) {
+      others[role] = dids;
+    },
     tick: (ms) => {
       now += ms;
     },
@@ -197,10 +203,10 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     async click(label) {
       await settle();
       const candidates = elements(draw()).filter(
-        (e) => e.props.onClick && !e.props.disabled && squeeze(textOf(e) || (e.props.title ?? "")).includes(label),
+        (e) => e.props.onClick && !e.props.disabled && (squeeze(textOf(e)) || (e.props.title ?? "")).includes(label),
       );
       // The innermost thing that says it: a button inside a card, not the card.
-      const exact = candidates.filter((e) => squeeze(textOf(e) || (e.props.title ?? "")) === label);
+      const exact = candidates.filter((e) => (squeeze(textOf(e)) || (e.props.title ?? "")) === label);
       const target = (exact.length > 0 ? exact : candidates).at(-1);
       if (!target) throw new Error(`nothing to press says "${label}" in: ${squeeze(textOf(draw()))}`);
       target.props.onClick?.();
@@ -217,6 +223,16 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       const target = direct ?? inField;
       if (!target) throw new Error(`no field says "${label}" in: ${squeeze(textOf(draw()))}`);
       target.props.onInput?.(value);
+      await settle();
+    },
+    async toggle(label, checked) {
+      await settle();
+      const target = elements(draw())
+        .filter((e) => e.tag === "label" && squeeze(textOf(e)).includes(label))
+        .flatMap(elements)
+        .find((e) => e.props.onToggle);
+      if (!target) throw new Error(`no checkbox says "${label}" in: ${squeeze(textOf(draw()))}`);
+      target.props.onToggle?.(checked);
       await settle();
     },
     path: () => where,

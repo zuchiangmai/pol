@@ -2,7 +2,7 @@
 // the members each service lists in its appSurface. Types only; the services
 // themselves are the kernel's (packages/device).
 
-import type { CityService, ClockService, DataService, RecordClient, SlotService } from "@pol/device";
+import type { CityService, ClockService, DataService, RandomService, RecordClient, SlotService } from "@pol/device";
 
 export interface AppServices {
   readonly slots: Pick<SlotService, "register" | "refresh">;
@@ -10,6 +10,7 @@ export interface AppServices {
   readonly city: Pick<CityService, "now" | "refresh">;
   readonly clock: Pick<ClockService, "now" | "zone">;
   readonly data: Pick<DataService, "read" | "write">;
+  readonly random: Pick<RandomService, "bytes">;
 }
 
 /** The ctx an app's `apply` is called with, when it injects the services in `K`. */

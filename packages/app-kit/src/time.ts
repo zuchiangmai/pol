@@ -27,6 +27,12 @@ function parts(at: number, zone: number): Parts {
   };
 }
 
+/** The month and the day of the month, for a date block. */
+export function monthDay(at: number, zone: number): { month: number; day: number } {
+  const p = parts(at, zone);
+  return { month: p.mo, day: p.d };
+}
+
 /** 11月18日 周三 */
 export function day(at: number, zone: number): string {
   const p = parts(at, zone);

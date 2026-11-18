@@ -76,7 +76,7 @@ const device = await boot(
         { op: "config", id: "store", config: { origin: HOST, directory: DIRECTORY, dev: DEV } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
         { op: "config", id: "app-workshop", config: { city, label: cityLabel } },
-        { op: "config", id: "app-push", config: { city, label: cityLabel } },
+        { op: "config", id: "app-push", config: { city, label: cityLabel, catalog: "/market/index.json" } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
       ],
     },

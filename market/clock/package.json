@@ -1,0 +1,21 @@
+{
+  "name": "@pol-market/clock",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "水钟: counts each time the app's page is opened, kept on this device only.",
+  "pol": {
+    "name": "clock",
+    "title": "水钟",
+    "summary": "记录每次打开，只存在本机",
+    "category": "工具",
+    "icon": "a-cal",
+    "color": "teal"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*"
+  }
+}

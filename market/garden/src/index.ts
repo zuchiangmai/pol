@@ -1,0 +1,301 @@
+// 园地: a person's own site, made of their signed records written to the city.
+//
+//   site/card   by its owner; key "card": a name, a bio, a few links
+//   site/page   by its owner; key: the page's slug (a-z, 0-9, "-")
+//
+// There is no office here: a site is whatever its owner signed, so a card or
+// a page is read only under the DID that signed it. Writing a page again at
+// its slug replaces it; removing the record takes it down. Links are drawn
+// only when they are http(s) addresses.
+
+import {
+  type AppContext,
+  ago,
+  definePage,
+  type Grants,
+  type Infer,
+  type Item,
+  PAGE_SERVICES,
+  type Page,
+  record,
+  s,
+  safeUrl,
+  ui,
+  v,
+} from "@pol/app-kit";
+
+export const name = "garden";
+export const inject = PAGE_SERVICES;
+export const grants: Grants = { keys: { types: ["site/card", "site/page"] } };
+
+const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
+const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array(LinkBody, 8) });
+const PageBody = s.object({ title: s.text(120), text: s.string(20_000), order: s.optional(s.int()) });
+export type Card = Infer<typeof CardBody>;
+export type SitePage = Infer<typeof PageBody>;
+export const Cards = record("site/card", CardBody);
+export const Pages = record("site/page", PageBody);
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+
+interface CardDraft {
+  name: string;
+  bio: string;
+  links: string;
+}
+
+interface PageDraft {
+  /** The path of the form this draft was typed into. */
+  at: string;
+  title: string;
+  slug: string;
+  text: string;
+}
+
+interface State {
+  cards: Item<Card>[];
+  pages: Item<SitePage>[];
+  /** Undefined until the person types in the card's form. */
+  card: CardDraft | undefined;
+  draft: PageDraft;
+}
+
+interface Site {
+  readonly card: Item<Card> | undefined;
+  readonly pages: Item<SitePage>[];
+}
+
+const NO_DRAFT: PageDraft = { at: "", title: "", slug: "", text: "" };
+const LAST = Number.MAX_SAFE_INTEGER;
+
+/** What `did` signed: their card and their pages, in the order they gave, then newest first. */
+const siteOf = (state: State, did: string): Site => ({
+  card: state.cards.find((c) => c.by === did),
+  pages: state.pages.filter((p) => p.by === did).sort((a, b) => (a.body.order ?? LAST) - (b.body.order ?? LAST) || b.at - a.at),
+});
+
+/** Lines of "label url" as links; `bad` when a line is not that, or there are more than eight. */
+function parseLinks(text: string): { links: Card["links"]; bad: boolean } {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const links: { label: string; url: string }[] = [];
+  for (const line of lines) {
+    const cut = line.search(/\s\S+$/);
+    const url = cut > 0 ? safeUrl(line.slice(cut)) : undefined;
+    const label = cut > 0 ? line.slice(0, cut).trim() : "";
+    if (url === undefined || label.length > 40) return { links, bad: true };
+    links.push({ label, url });
+  }
+  return { links, bad: links.length > 8 };
+}
+
+export function apply(ctx: Ctx): void {
+  const load = async (page: Page<State>): Promise<void> => {
+    const city = await ctx.city.refresh();
+    const [cards, pages] = await Promise.all([
+      Cards.list(ctx.store, { to: city.did, key: "card" }),
+      Pages.list(ctx.store, { to: city.did }),
+    ]);
+    page.set({ cards, pages: pages.filter((p) => SLUG.test(p.key)) });
+  };
+
+  const cardView = (card: Item<Card>): ui.View =>
+    ui.card({
+      title: card.body.name,
+      body: card.body.bio !== "" && ui.prose(card.body.bio),
+      foot:
+        card.body.links.length > 0 &&
+        card.body.links.map((link) => {
+          const href = safeUrl(link.url);
+          return href === undefined ? v("span", {}, link.label) : v("a", { href }, link.label);
+        }),
+    });
+
+  const pageRows = (page: Page<State>, pages: Item<SitePage>[], to: (p: Item<SitePage>) => string): ui.View =>
+    ui.list(
+      ...pages.map((p) =>
+        ui.row({ title: p.body.title, sub: ago(p.at, ctx.clock.now(), ctx.clock.zone()), onClick: () => page.go(to(p)) }),
+      ),
+    );
+
+  const home = (page: Page<State>): ui.View => {
+    const city = ctx.city.now();
+    const me = city.me ?? "";
+    const mine = siteOf(page.state, me);
+    const neighbours = city.residents
+      .filter((did) => did !== me)
+      .map((did) => ({ did, site: siteOf(page.state, did) }))
+      .filter(({ site }) => site.card !== undefined || site.pages.length > 0);
+    return ui.page(
+      {
+        title: "园地",
+        sub: city.label,
+        actions: ui.button("写一页", () => page.go("new"), { tone: "accent", icon: "i-plus" }),
+      },
+      ui.section(
+        "名片",
+        mine.card ? cardView(mine.card) : ui.empty(page.busy ? "正在读取…" : "还没有名片。"),
+        ui.actions(ui.button("编辑名片", () => page.go("card"))),
+        ui.needs("网站托管"),
+      ),
+      ui.section("页面", mine.pages.length === 0 ? ui.empty("还没有页面。") : pageRows(page, mine.pages, (p) => `edit/${p.key}`)),
+      ui.section(
+        "邻居",
+        neighbours.length === 0
+          ? ui.empty("邻居还没有园地。")
+          : ui.list(
+              ...neighbours.map(({ did, site }) =>
+                ui.row({
+                  title: ui.who(did, site.card?.body.name),
+                  sub: `${site.pages.length} 页`,
+                  onClick: () => page.go(`u/${did}`),
+                }),
+              ),
+            ),
+      ),
+    );
+  };
+
+  const cardForm = (page: Page<State>): ui.View => {
+    const old = siteOf(page.state, ctx.city.now().me ?? "").card;
+    const draft: CardDraft = page.state.card ?? {
+      name: old?.body.name ?? "",
+      bio: old?.body.bio ?? "",
+      links: (old?.body.links ?? []).map((l) => `${l.label} ${l.url}`).join("\n"),
+    };
+    const edit = (patch: Partial<CardDraft>): void => page.set({ card: { ...draft, ...patch } });
+    const { links, bad } = parseLinks(draft.links);
+    const fits = draft.name.trim() !== "" && draft.name.trim().length <= 40 && draft.bio.trim().length <= 400 && !bad;
+    const save = (): void =>
+      page.run(async () => {
+        await Cards.put(ctx.store, {
+          key: "card",
+          to: ctx.city.now().did,
+          body: { name: draft.name.trim(), bio: draft.bio.trim(), links },
+        });
+        page.set({ card: undefined });
+        page.go("");
+        await load(page);
+      });
+    return ui.page(
+      { title: "名片", back: () => page.go("") },
+      ui.form(
+        ui.field(
+          "名字",
+          ui.input(draft.name, (x) => edit({ name: x })),
+        ),
+        ui.field(
+          "简介",
+          ui.textarea(draft.bio, (bio) => edit({ bio })),
+        ),
+        ui.field(
+          "链接",
+          ui.textarea(draft.links, (x) => edit({ links: x }), "博客 https://example.org"),
+          bad ? "每行写「名称 地址」，地址以 http 开头，最多 8 行。" : "每行一条：名称 地址",
+        ),
+        ui.actions(ui.button("保存", save, { tone: "accent", disabled: page.busy || !fits })),
+      ),
+    );
+  };
+
+  const pageForm = (page: Page<State>, slug: string | undefined): ui.View => {
+    const at = slug === undefined ? "new" : `edit/${slug}`;
+    const mine = siteOf(page.state, ctx.city.now().me ?? "").pages;
+    const old = mine.find((p) => p.key === slug);
+    if (slug !== undefined && !old)
+      return ui.page({ title: "页面", back: () => page.go("") }, ui.empty(page.busy ? "正在读取…" : "没有这一页。"));
+    const draft: PageDraft =
+      page.state.draft.at === at ? page.state.draft : { at, title: old?.body.title ?? "", slug: slug ?? "", text: old?.body.text ?? "" };
+    const edit = (patch: Partial<PageDraft>): void => page.set({ draft: { ...draft, ...patch } });
+    const taken = !old && mine.some((p) => p.key === draft.slug);
+    const fits =
+      draft.title.trim() !== "" && draft.title.trim().length <= 120 && SLUG.test(draft.slug) && !taken && draft.text.length <= 20_000;
+    const done = async (): Promise<void> => {
+      page.set({ draft: { ...NO_DRAFT } });
+      page.go("");
+      await load(page);
+    };
+    const publish = (): void =>
+      page.run(async () => {
+        const order = old?.body.order;
+        await Pages.put(ctx.store, {
+          key: draft.slug,
+          to: ctx.city.now().did,
+          body: { title: draft.title.trim(), text: draft.text, ...(order === undefined ? {} : { order }) },
+        });
+        await done();
+      });
+    const takeDown = (): void =>
+      page.run(async () => {
+        await Pages.remove(ctx.store, { key: draft.slug, to: ctx.city.now().did });
+        await done();
+      });
+    return ui.page(
+      { title: old ? "改一页" : "写一页", back: () => page.go("") },
+      ui.form(
+        ui.field(
+          "标题",
+          ui.input(draft.title, (title) => edit({ title })),
+        ),
+        old
+          ? ui.field("地址", v("code", {}, draft.slug))
+          : ui.field(
+              "地址",
+              ui.input(draft.slug, (x) => edit({ slug: x.trim() }), { placeholder: "about" }),
+              taken ? "这个地址已有一页。" : "小写字母、数字和 -，发布后不能改。",
+            ),
+        ui.field(
+          "正文",
+          ui.textarea(draft.text, (text) => edit({ text })),
+        ),
+        ui.section("图片", ui.needs("文件"), ui.actions(ui.button("加图片", () => {}, { disabled: true }))),
+        ui.actions(
+          old && ui.button("撤下", takeDown, { tone: "ghost", disabled: page.busy }),
+          ui.button("发布", publish, { tone: "accent", disabled: page.busy || !fits }),
+        ),
+      ),
+    );
+  };
+
+  const site = (page: Page<State>, did: string): ui.View => {
+    const { card, pages } = siteOf(page.state, did);
+    return ui.page(
+      { title: card?.body.name ?? ui.short(did), sub: "园地", back: () => page.go("") },
+      card && cardView(card),
+      pages.length === 0
+        ? ui.empty(page.busy ? "正在读取…" : "这里还没有页面。")
+        : ui.section(
+            "页面",
+            pageRows(page, pages, (p) => `u/${did}/${p.key}`),
+          ),
+    );
+  };
+
+  const read = (page: Page<State>, did: string, slug: string): ui.View => {
+    const found = siteOf(page.state, did).pages.find((p) => p.key === slug);
+    const back = (): void => page.go(`u/${did}`);
+    if (!found) return ui.page({ title: "页面", back }, ui.empty(page.busy ? "正在读取…" : "没有这一页。"));
+    return ui.page(
+      { title: found.body.title, sub: ago(found.at, ctx.clock.now(), ctx.clock.zone()), back },
+      found.body.text.trim() === "" ? ui.empty("这一页还没有正文。") : ui.prose(found.body.text),
+    );
+  };
+
+  definePage<State>(ctx, {
+    state: { cards: [], pages: [], card: undefined, draft: { ...NO_DRAFT } },
+    load,
+    render: (page) => {
+      const [a, b, c] = page.path;
+      if (a === "card") return cardForm(page);
+      if (a === "new") return pageForm(page, undefined);
+      if (a === "edit" && b) return pageForm(page, b);
+      if (a === "u" && b && c) return read(page, b, c);
+      if (a === "u" && b) return site(page, b);
+      return home(page);
+    },
+  });
+}

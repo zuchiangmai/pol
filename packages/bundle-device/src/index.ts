@@ -50,6 +50,7 @@ export const bundle = {
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
+    { op: "insert", row: { id: "random", name: "@pol/device/random" } },
     { op: "insert", row: { id: "apps", name: "@pol/device/apps", config: { key: "pol.apps" } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
     {

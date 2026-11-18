@@ -359,6 +359,35 @@
   flex: none;
 }
 
+.k-qr {
+  width: min(240px, 100%);
+  margin: 0 auto;
+  padding: var(--ui-space-3);
+  background: #fff;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+}
+.k-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* A QR code an app drew bare keeps a readable size too. */
+.kit :is(.k-sec, .k-page, .k-card, .k-form) > svg[role="img"] {
+  display: block;
+  width: min(240px, 100%);
+  height: auto;
+  margin: 0 auto;
+}
+.kit a {
+  color: var(--ui-accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.kit a:hover {
+  text-decoration: underline;
+}
+
 .k-btn {
   display: inline-flex;
   align-items: center;
