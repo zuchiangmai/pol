@@ -1,0 +1,144 @@
+// The record store by itself, with no host and no sync (ARCHITECTURE.md
+// "内核": device-store): it answers from what the device holds, by the rules
+// of specs/record.md for which record a path refers to, and it keeps only
+// records that check.
+
+import { recordCid } from "@pol/zu";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { ALICE, alice, BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
+
+const NOTE = "pol/note";
+let r: Rig;
+
+beforeEach(async () => {
+  r = await rig({ storeOnly: true });
+});
+
+afterEach(async () => {
+  await r.stop();
+});
+
+const write = (key: string, text: string, at: number) =>
+  r.granted([NOTE], (store) => store.write({ type: NOTE, key, body: { text }, at, to: CITY }));
+
+test("a path answers with the record it refers to now; `all` gives every version; a removal answers nothing", async () => {
+  await write("a", "first", T);
+  await write("a", "second", T + 1);
+  await write("b", "other", T + 2);
+  const store = r.device.store;
+  expect((await store.query({ type: NOTE })).map((h) => h.body?.text)).toEqual(["other", "second"]);
+  expect((await store.query({ type: NOTE, key: "a", all: true })).map((h) => h.body?.text)).toEqual(["second", "first"]);
+  expect((await store.query({ by: ALICE, type: "pol/*" })).length).toBe(2);
+  expect(await store.query({ by: BOB, type: NOTE })).toEqual([]);
+
+  await r.granted([NOTE], (s) => s.remove({ type: NOTE, key: "a", to: CITY, at: T + 3 }));
+  expect((await store.query({ type: NOTE })).map((h) => h.body?.text)).toEqual(["other"]);
+  expect(await store.query({ type: NOTE, key: "a", all: true })).toHaveLength(3);
+});
+
+test("with no sync the record is kept on the device and waits; a query never needs a network", async () => {
+  await write("a", "first", T);
+  expect(r.calls).toEqual([]);
+  expect(r.device.store.pending().map((e) => e.header.key)).toEqual(["a"]);
+  expect((await r.device.store.query({ type: NOTE }))[0]?.pending).toBe(true);
+});
+
+test("watching a query is told of what changes it, and of nothing else, until it stops", async () => {
+  const seen: string[] = [];
+  const stop = r.device.store.watch({ type: NOTE, key: "a" }, () => void seen.push("a"));
+  await write("b", "not watched", T);
+  expect(seen).toEqual([]);
+  await write("a", "watched", T + 1);
+  expect(seen).toEqual(["a"]);
+  stop();
+  await write("a", "after", T + 2);
+  expect(seen).toEqual(["a"]);
+});
+
+test("a record from elsewhere is kept only if it checks; its body only if it is the one the header names", async () => {
+  const store = r.device.store;
+  const good = await make(bob, { by: BOB, type: NOTE, key: "x", at: T }, { text: "bob's" });
+  expect(await store.accept(good.header, { text: "not the body" })).toBe("kept");
+  expect((await store.query({ by: BOB, type: NOTE }))[0]?.body).toBeUndefined();
+  expect(await store.accept(good.header, { text: "bob's" })).toBe("held");
+  expect((await store.query({ by: BOB, type: NOTE }))[0]?.body).toEqual({ text: "bob's" });
+
+  // Signed by Bob's key in Alice's name: the signature is good, the key is not hers.
+  const forged = await make(bob, { by: ALICE, type: NOTE, key: "y", at: T }, { text: "not alice's" });
+  expect(await store.accept(forged.header, { text: "not alice's" })).toBe("bad");
+  expect(store.has(recordCid(forged.header).toString())).toBe(false);
+  expect(store.rejected).toBe(1);
+  expect(await store.verify(good.header)).toBe(true);
+  expect(await store.verify(forged.header)).toBe(false);
+});
+
+test("an update lists what it replaces in `prev` and comes after it, whatever the clock says; a removal lists what it removes", async () => {
+  const first = await write("a", "first", T);
+  // The same instant on the clock: the second record still comes after the first, and follows it.
+  const second = await write("a", "second", T);
+  expect(second.prev.map(String)).toEqual([recordCid(first).toString()]);
+  expect(Number(second.at)).toBe(T + 1);
+  expect((await r.device.store.query({ type: NOTE, key: "a" })).map((h) => h.body?.text)).toEqual(["second"]);
+
+  // A record at another path, signed by the same key, comes after everything that key signed before.
+  const other = await write("b", "other", T - 1000);
+  expect(Number(other.at)).toBe(T + 2);
+  expect(other.prev).toEqual([]);
+
+  const removal = await r.granted([NOTE], (s) => s.remove({ type: NOTE, key: "a", to: CITY, at: T }));
+  expect(removal.prev.map(String)).toEqual([recordCid(second).toString()]);
+  expect(Number(removal.at)).toBe(T + 3);
+  expect(await r.device.store.query({ type: NOTE, key: "a" })).toEqual([]);
+});
+
+test("two records written at one path without knowing each other are both listed by the next one", async () => {
+  const store = r.device.store;
+  const here = await make(bob, { by: BOB, type: NOTE, key: "x", at: T }, { text: "on one device" });
+  const there = await make(bob, { by: BOB, type: NOTE, key: "x", at: T + 1 }, { text: "on another" });
+  await store.accept(here.header, here.body as { text: string });
+  await store.accept(there.header, there.body as { text: string });
+  // Concurrent: the path refers to the one with the greater `at`.
+  expect((await store.query({ by: BOB, type: NOTE })).map((h) => h.body?.text)).toEqual(["on another"]);
+
+  // Alice's device knows both of her own concurrent records and lists both when she writes again.
+  const one = await make(alice, { by: ALICE, type: NOTE, key: "x", at: T }, { text: "one" });
+  const two = await make(alice, { by: ALICE, type: NOTE, key: "x", at: T + 1 }, { text: "two" });
+  await store.accept(one.header, one.body as { text: string });
+  await store.accept(two.header, two.body as { text: string });
+  const next = await r.granted([NOTE], (s) => s.write({ type: NOTE, key: "x", body: { text: "three" }, at: T }));
+  expect(next.prev.map(String).sort()).toEqual([one.id, two.id].sort());
+  expect(Number(next.at)).toBe(T + 2);
+});
+
+test("a record from more than five minutes ahead is kept and compared, but answers nothing until its time has come", async () => {
+  const store = r.device.store;
+  const now = Date.now();
+  await store.accept((await make(bob, { by: BOB, type: NOTE, key: "x", at: now - 1000 }, { text: "now" })).header, { text: "now" });
+  const early = await make(bob, { by: BOB, type: NOTE, key: "x", at: now + 10 * 60 * 1000 }, { text: "from the future" });
+  expect(await store.accept(early.header, { text: "from the future" })).toBe("kept");
+  expect((await store.query({ by: BOB, type: NOTE })).map((h) => h.body?.text)).toEqual(["now"]);
+  expect(await store.query({ by: BOB, type: NOTE, all: true })).toHaveLength(1);
+  // It is held, so it is part of the set this device compares with a host.
+  expect(store.items({ by: BOB, type: NOTE })).toHaveLength(2);
+});
+
+test("a body that arrives after the removal that follows its record is not kept", async () => {
+  const store = r.device.store;
+  const post = await make(bob, { by: BOB, type: NOTE, key: "x", at: T }, { text: "taken back" });
+  const removal = await make(bob, { by: BOB, type: NOTE, key: "x", at: T + 1, prev: [recordCid(post.header)] }, null);
+  expect(await store.accept(removal.header)).toBe("kept");
+  expect(await store.accept(post.header, { text: "taken back" })).toBe("kept");
+  expect(await store.hasBody(post.id)).toBe(false);
+  await store.keepBody(post.header, { text: "taken back" });
+  expect(await store.hasBody(post.id)).toBe(false);
+  expect(await store.query({ by: BOB, type: NOTE })).toEqual([]);
+});
+
+test("what was held is read back by a store opened on the same database", async () => {
+  await write("a", "kept", T);
+  const again = await r.reopen();
+  const [held] = await again.store.query({ type: NOTE });
+  expect(held?.body?.text).toBe("kept");
+  expect(held?.header.pub).toBe(alice.pub);
+  expect(held?.pending).toBe(true);
+});

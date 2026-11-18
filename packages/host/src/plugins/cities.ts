@@ -233,7 +233,13 @@ export default class CitiesService extends Service {
         operated.signer,
       );
       const stat = await deliver(
-        { storage: this.storage, keys: did.resolver, check: (h, c) => this.check(h, c, Date.now()) },
+        {
+          storage: this.storage,
+          keys: did.resolver,
+          // The city's own record is announced like anyone's, so that a device waiting for it hears of it (zu-live).
+          live: this.ctx.records.live,
+          check: (h, c) => this.check(h, c, Date.now()),
+        },
         { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
       );
       const word = stat[recordCid(signed).toString()] ?? "bad";

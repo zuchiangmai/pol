@@ -3,7 +3,7 @@
 // what the page is showing (a draft, a filter); what lasts is in records.
 
 import type { View } from "@pol/device";
-import type { AppContext } from "./context.ts";
+import type { AppContext, AppServices } from "./context.ts";
 import { note } from "./ui.ts";
 
 export interface Page<S> {
@@ -24,7 +24,12 @@ export interface Page<S> {
 
 export interface PageOptions<S extends object> {
   readonly state: S;
-  /** Reads what the page shows; called when the page is first drawn and on `reload`. */
+  /**
+   * Reads what the page shows; called when the page is first drawn, on
+   * `reload`, and again by itself when records on the device change (one
+   * arrives from the city, or is written here), so the page stays current
+   * without anyone asking.
+   */
   readonly load?: (page: Page<S>) => Promise<void>;
   readonly render: (page: Page<S>) => View;
 }
@@ -64,6 +69,31 @@ export function definePage<S extends object>(ctx: AppContext<"slots">, options: 
       if (load) page.run(() => load(page));
     },
   };
+  // Records change behind the page: read again, quietly (no "busy", and what was said of a failure stays),
+  // a moment after the last change, since records often arrive in a run.
+  const store = (ctx as Partial<Pick<AppServices, "store">>).store;
+  const { load } = options;
+  if (store?.watch && load) {
+    let due: ReturnType<typeof setTimeout> | undefined;
+    const again = (): void => {
+      due = undefined;
+      if (!loaded || pending > 0) return;
+      void load(page).then(
+        () => ctx.slots.refresh(),
+        () => undefined,
+      );
+    };
+    const stop = store.watch({}, () => {
+      due ??= setTimeout(again, 200);
+    });
+    ctx.effect(
+      () => () => {
+        stop();
+        if (due !== undefined) clearTimeout(due);
+      },
+      "page.watch",
+    );
+  }
   ctx.slots.register("app.page", (props) => {
     path = typeof props.path === "string" && props.path !== "" ? props.path.split("/") : [];
     if (typeof props.go === "function") go = props.go as (path: string) => void;

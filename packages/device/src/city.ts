@@ -1,6 +1,6 @@
 // A city's state as this device works it out (specs/city.md "Working Out the
-// State"): its governance chain and invitations, read from its host and
-// checked here, folded by the same rules the host uses.
+// State"): its governance chain and invitations, from the records this device
+// holds (checked when they arrived), folded by the same rules the host uses.
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
@@ -89,6 +89,11 @@ export class CityService extends Service implements AppFacing {
   constructor(ctx: Context, config: CityConfig) {
     super(ctx, "city");
     this.config = config;
+    // A governance record or an invitation that arrives (or is written here) changes who holds what.
+    ctx.on("store/changed", (header) => {
+      if (this.state === undefined || header.to !== this.config.city) return;
+      if (header.type === ROLE_TYPE || header.type === INVITE_TYPE) void this.fold().catch(() => undefined);
+    });
   }
 
   /** The city as last read. */
@@ -113,10 +118,17 @@ export class CityService extends Service implements AppFacing {
     };
   }
 
-  /** Reads the city's chain from its host again. */
+  /** Brings the city's chain in line with its host, when the host can be reached, and works out the state again. */
   async refresh(): Promise<CityView> {
+    if (this.config.city !== "") {
+      await this.ctx.get("sync")?.now({ to: this.config.city, type: "city/*" });
+      await this.fold();
+    }
+    return this.now();
+  }
+
+  private async fold(): Promise<void> {
     const store = this.ctx.get("store");
     if (store && this.config.city !== "") this.state = (await readCity(store, this.config.city)).state;
-    return this.now();
   }
 }

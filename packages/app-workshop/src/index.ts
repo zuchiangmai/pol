@@ -100,10 +100,18 @@ export function apply(ctx: Context, config: Config): void {
   const projection = (city: string): string => `listings:${city}`;
   const defined = new Set<string>();
   let loadedAt = 0;
-  // What 出品 (or anything on this device) writes to a city's app/* records shows at the next draw.
-  ctx.on("store/written", (header) => {
-    if (header.type.startsWith("app/") && header.to === s.city) loadedAt = 0;
+  // A city's app/* and city/* records that change on this device (出品 wrote one, or one arrived from the
+  // city's host) are read at the next draw, and the page is drawn a moment after the last of them.
+  let due: ReturnType<typeof setTimeout> | undefined;
+  ctx.on("store/changed", (header) => {
+    if (header.to !== s.city || !(header.type.startsWith("app/") || header.type.startsWith("city/"))) return;
+    loadedAt = 0;
+    due ??= setTimeout(() => {
+      due = undefined;
+      redraw();
+    }, 150);
   });
+  ctx.effect(() => () => clearTimeout(due), "workshop follow");
   // 出品 links to an app's page here as /workshop/app/<id>; each link is followed once.
   let linked: string | undefined;
   const followLink = (): void => {

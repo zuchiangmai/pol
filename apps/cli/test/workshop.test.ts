@@ -119,7 +119,8 @@ beforeEach(async () => {
       { op: "config", id: "log", config: { level: 0 } },
       { op: "disabled", id: "host", disabled: true },
       { op: "disabled", id: "confirm", disabled: true },
-      { op: "config", id: "store", config: { origin, directory, dev: true } },
+      { op: "config", id: "link", config: { origin } },
+      { op: "config", id: "store", config: { directory, dev: true } },
     ],
   });
   device = await boot(profiles.device, [deviceLayer()], { modules: deviceModules });

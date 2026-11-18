@@ -24,10 +24,16 @@ export interface RecordType<T> {
   parse(held: HeldRecord): Item<T> | undefined;
   /** What each path refers to now, newest first. */
   list(store: AppServices["store"], query?: Omit<RecordQuery, "type">): Promise<Item<T>[]>;
-  /** Writes the record at `key`; writing there again replaces it. */
+  /**
+   * Writes the record at `key`; writing there again replaces it. With no
+   * network the record is kept on the device and reaches the city later;
+   * `confirmed` is for a record that only counts once the city's host has
+   * kept it (a name the first to ask gets): then the write waits for the host
+   * and fails when it cannot be reached.
+   */
   put(
     store: AppServices["store"],
-    input: { readonly key: string; readonly body: T; readonly to?: string; readonly at?: number },
+    input: { readonly key: string; readonly body: T; readonly to?: string; readonly at?: number; readonly confirmed?: boolean },
   ): Promise<void>;
   /** Removes the person's own record at `key`. */
   remove(store: AppServices["store"], input: { readonly key: string; readonly to?: string }): Promise<void>;
@@ -57,6 +63,7 @@ export function record<T>(type: string, schema: Schema<T>): RecordType<T> {
         body: input.body as unknown as ValueMap,
         ...(input.to === undefined ? {} : { to: input.to }),
         ...(input.at === undefined ? {} : { at: input.at }),
+        ...(input.confirmed === undefined ? {} : { confirmed: input.confirmed }),
       });
     },
     async remove(store, input) {

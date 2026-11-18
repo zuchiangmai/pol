@@ -118,7 +118,8 @@ async function start(garden: Record<string, number> = {}): Promise<void> {
       { op: "disabled", id: "app-passport", disabled: true },
       { op: "disabled", id: "app-workshop", disabled: true },
       { op: "disabled", id: "app-services", disabled: true },
-      { op: "config", id: "store", config: { origin, directory, dev: true } },
+      { op: "config", id: "link", config: { origin } },
+      { op: "config", id: "store", config: { directory, dev: true } },
       { op: "config", id: "city", config: { city, label: "本城" } },
       { op: "config", id: "garden", config: { origin, city, label: "本城" } },
     ],
@@ -174,11 +175,11 @@ test("a resident takes a name; the host answers for it, refuses it to anyone els
   // The same name from another resident is refused where the record is kept, and the name stays hers.
   const bob = await person();
   await signIn(bob);
-  await expect(take("ada")).rejects.toThrow(/deny/);
+  await expect(take("ada")).rejects.toMatchObject({ word: "deny" });
   expect(await garden?.find("ada")).toBe(ada.did);
   // A name that is not one, and a reserved one.
   await expect(take("A")).rejects.toThrow();
-  await expect(take("admin")).rejects.toThrow(/bad/);
+  await expect(take("admin")).rejects.toMatchObject({ word: "bad" });
   // He takes one, then another: the first is let go.
   await take("bob");
   await take("bobby");
@@ -191,7 +192,7 @@ test("a resident takes a name; the host answers for it, refuses it to anyone els
   // Someone who is not a resident takes no name, and keeps records within the smaller quota.
   const guest = await person();
   await signIn(guest, false);
-  await expect(take("guest")).rejects.toThrow(/deny/);
+  await expect(take("guest")).rejects.toMatchObject({ word: "deny" });
   await granted(NAME, (s) => s.write({ type: "site/page", key: "a", to: city, body: { title: "a", text: "b" } }));
   expect(await garden?.mine()).toMatchObject({ resident: false, quota: 10_000_000 });
   // Once admitted they take a name.
@@ -205,9 +206,11 @@ test("a person over their quota has their next record refused, and can still rem
   const ada = await person();
   // Admitted with room to spare as a guest; as a resident she is over the 1-byte quota at once.
   await signIn(ada);
-  await expect(granted(NAME, (s) => s.write({ type: "site/page", key: "a", to: city, body: { title: "a", text: "b" } }))).rejects.toThrow(
-    /full/,
-  );
+  await expect(
+    granted(NAME, (s) => s.write({ type: "site/page", key: "a", to: city, body: { title: "a", text: "b" } })),
+  ).rejects.toMatchObject({
+    word: "full",
+  });
   expect((await device.ctx.get("garden")?.mine())?.quota).toBe(1);
   await granted([ROLE_TYPE, ...NAME], (s) => s.remove({ type: "site/page", key: "a", to: city }));
 });

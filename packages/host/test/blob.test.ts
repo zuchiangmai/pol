@@ -270,13 +270,30 @@ describe("over HTTP", () => {
     expect((await head.arrayBuffer()).byteLength).toBe(0);
   });
 
-  test("RASL: 404 for what the host does not hold or does not serve, 400 for what is not a CID, 405 for PUT", async () => {
+  test("RASL: 404 for what the host does not hold, 400 for what is not a CID, 405 for PUT", async () => {
     const p = await post("p1");
+    expect((await fetch(`${base}/.well-known/rasl/${bodyCid(p.body as ValueMap)}`)).status).toBe(404); // a body no held record names
     await send([p]);
     expect((await fetch(`${base}/.well-known/rasl/${photoRef.ref}`)).status).toBe(404); // not uploaded yet
-    expect((await fetch(`${base}/.well-known/rasl/${bodyCid(p.body as ValueMap)}`)).status).toBe(404); // a DRISL block
     expect((await fetch(`${base}/.well-known/rasl/nope`)).status).toBe(400);
     expect((await fetch(`${base}/.well-known/rasl/${photoRef.ref}`, { method: "PUT", body: photo.slice() })).status).toBe(405);
+  });
+
+  test("RASL gives a held record's header by the record's CID and its body by the body's, as bytes that hash to the CID", async () => {
+    const p = await post("p1");
+    await send([p]);
+    const body = bodyCid(p.body as ValueMap);
+    const gotBody = await fetch(`${base}/.well-known/rasl/${body}`);
+    expect(gotBody.status).toBe(200);
+    expect(gotBody.headers.get("content-type")).toBe("application/octet-stream");
+    expect(body.matches(new Uint8Array(await gotBody.arrayBuffer()))).toBe(true);
+    const record = recordCid(p.header);
+    const gotHeader = await fetch(`${base}/.well-known/rasl/${record}`);
+    expect(gotHeader.status).toBe(200);
+    expect(record.matches(new Uint8Array(await gotHeader.arrayBuffer()))).toBe(true);
+    const head = await fetch(`${base}/.well-known/rasl/${record}`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
   });
 
   test("a removed record's file is no longer served", async () => {

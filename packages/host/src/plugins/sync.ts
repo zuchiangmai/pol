@@ -7,11 +7,9 @@ import { diff } from "../diff.ts";
 import { live } from "../live.ts";
 import { mountEndpoints } from "./http.ts";
 
-declare module "cordis" {
-  interface Context {
-    sync: SyncService;
-  }
-}
+// No `ctx.sync` is declared for the host's tree: the service has no members, nothing on the host asks for
+// it, and the name is the device's too (packages/device sync.ts), whose service does have members. The two
+// trees never meet in one process; one declaration keeps the types of both honest.
 
 export default class SyncService extends Service {
   static readonly inject = ["http", "records"];

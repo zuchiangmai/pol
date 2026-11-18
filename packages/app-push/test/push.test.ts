@@ -145,7 +145,8 @@ beforeEach(async () => {
       { op: "disabled", id: "host", disabled: true },
       { op: "disabled", id: "confirm", disabled: true },
       ...(asking ? [{ op: "config" as const, id: "keys", config: { sensitive: ["cap/grant", "app/listing", "app/withdrawal"] } }] : []),
-      { op: "config", id: "store", config: { origin, directory, dev: true } },
+      { op: "config", id: "link", config: { origin } },
+      { op: "config", id: "store", config: { directory, dev: true } },
       {
         op: "config",
         id: "app-push",

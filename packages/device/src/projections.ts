@@ -1,7 +1,7 @@
 // Projections (ARCHITECTURE.md "记录"; zumind 0024): a view is records folded
 // into a value. `ctx.projections` keeps each projection's last value and
-// folds again when a record of its kind is written from this device, or when
-// asked to.
+// folds again when a record of its kind changes on this device (written here,
+// or arrived from the host), or when asked to.
 
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
@@ -38,7 +38,7 @@ export class ProjectionService extends Service implements AppFacing {
 
   constructor(ctx: Context) {
     super(ctx, "projections");
-    ctx.on("store/written", (header) => {
+    ctx.on("store/changed", (header) => {
       for (const entry of this.entries.values()) {
         if (covers(entry.projection.query, header.type, header.to)) entry.value = undefined;
       }
