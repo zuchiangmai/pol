@@ -49,7 +49,9 @@
         "keyFile": "/srv/pol-data/city.json",
         "create": true,
         "endpoint": "https://polis.exe.xyz",
-        "admit": "open"
+        "admit": "open",
+        "name": "polis",
+        "appoint": ["did:zu:i5hilfxbny3dllvofikb7v44"]
       }
     }
   ]
