@@ -7,6 +7,7 @@
 // dialog, and the workshop has no way to publish.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer as createHttp, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,6 +49,7 @@ let device: App;
 let city: string;
 let me: { did: string; signer: ReturnType<typeof secretKeySigner> };
 let directory: string;
+let catalog: Server;
 
 /** The person's dialog, in a test: it keeps what it was asked and answers `answer`. */
 class Dialog extends Service implements Confirmer {
@@ -109,7 +111,13 @@ async function becomeResident(): Promise<void> {
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-push-"));
-  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  const [hostPort, dirPort, catalogPort] = [await freePort(), await freePort(), await freePort()];
+  // The page's own catalogue of the apps that came with pol: an index, and each app's code beside it.
+  catalog = createHttp((req, res) => {
+    if (req.url === "/index.json") res.end(JSON.stringify([SHIPPED]));
+    else if (req.url === "/almanac.js") res.end(ALMANAC);
+    else res.writeHead(404).end();
+  }).listen(catalogPort, "127.0.0.1");
   const origin = `http://127.0.0.1:${hostPort}`;
   directory = `http://127.0.0.1:${dirPort}`;
   host = await boot(profiles.dev, [
@@ -133,7 +141,11 @@ beforeEach(async () => {
       { op: "disabled", id: "host", disabled: true },
       { op: "disabled", id: "confirm", disabled: true },
       { op: "config", id: "store", config: { origin, directory, dev: true } },
-      { op: "config", id: "app-push", config: { city, label: "本城", refresh: 100 } },
+      {
+        op: "config",
+        id: "app-push",
+        config: { city, label: "本城", refresh: 100, catalog: `http://127.0.0.1:${catalogPort}/index.json` },
+      },
       { op: "config", id: "app-workshop", config: { city, label: "本城" } },
     ],
   };
@@ -154,6 +166,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await device.dispose();
   await host.dispose();
+  catalog.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -229,6 +242,9 @@ async function publishMinutes(): Promise<void> {
   click(draw("push.page"), "发布");
   await shows("push.page", "在工坊查看");
 }
+
+const ALMANAC = bundle(["slots", "store"], { keys: { types: ["almanac/day"] } });
+const SHIPPED = { name: "almanac", title: "历书", summary: "每天一条", version: "0.1.0", category: "工具", icon: "a-cal", color: "teal" };
 
 // ---- the tests ----
 
@@ -435,4 +451,17 @@ test("unloading 出品's row takes its page away", async () => {
   device.loader.remove("app-push");
   await device.loader.await();
   expect(device.ctx.get("slots")?.draw("push.page")).toEqual([]);
+});
+
+test("an app that came with pol is published from the page's catalogue with one press, through the same dialog", async () => {
+  await becomeResident();
+  const page = await shows("push.page", "随 pol 来的应用");
+  expect(text(page)).toContain("历书");
+  click(page, "发布");
+  await shows("push.page", "已发布");
+  expect(Dialog.asked.map((r) => r.record.type)).toContain("app/listing");
+  const listed = marketOf(city, await store().query({ to: city, type: "app/*" }), (await readCity(store(), city)).state).listings;
+  expect(listed.map((l: Listing) => [l.name, l.version, l.grants])).toEqual([["almanac", "0.1.0", { keys: { types: ["almanac/day"] } }]]);
+  // Published at this version: it is no longer offered.
+  await vi.waitFor(() => expect(text(draw("push.page"))).not.toContain("随 pol 来的应用"));
 });

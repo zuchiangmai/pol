@@ -84,6 +84,17 @@ export class SlotService extends Service implements AppFacing {
     });
   }
 
+  /** Kernel only: what one plugin put into the slot, drawn with these props; undefined when it put nothing there. */
+  drawOne(slot: string, plugin: string, props: Readonly<Record<string, unknown>> = {}): View | undefined {
+    const entry = (this.entries.get(slot) ?? []).find((e) => e.plugin === plugin);
+    if (!entry) return undefined;
+    try {
+      return entry.component(props);
+    } catch (err) {
+      return `${plugin}: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
   /** Kernel only: called when a registration comes or goes, for as long as the calling plugin stays loaded. */
   watch(listener: () => void): () => void {
     return this.ctx.effect(() => {

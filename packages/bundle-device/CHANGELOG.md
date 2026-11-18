@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.1 — 2026-11-18
+
+- 设备 profile 新增 `city`、`clock`、`random` 三行，插槽多开一个 `app.page`。
+
 ## 0.2.0 — 2026-11-18
 
 - 加「出品」一行（@pol/app-push，签 app/listing、app/withdrawal），开放 push.page 插槽。

@@ -1,0 +1,240 @@
+// A device made of plain objects, for an app's tests: records kept in
+// memory, a city and a clock the test sets, and the app's page drawn and
+// used as a person would use it (by what a button or a field says). It checks
+// the app's own behaviour; the compartment and the grants are the kernel's
+// and are tested there (packages/boot, packages/device).
+
+import type { CityView, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
+import type { Role, ValueMap } from "@pol/zu";
+import type { AppContext, Grants } from "./context.ts";
+
+export interface TestOptions {
+  readonly me?: string;
+  readonly city?: string;
+  readonly roles?: readonly Role[];
+  readonly resident?: boolean;
+  readonly residents?: readonly string[];
+  readonly now?: number;
+  /** Minutes ahead of UTC; 0 unless a test is about zones. */
+  readonly zone?: number;
+}
+
+interface Kept {
+  readonly held: HeldRecord;
+  readonly removed: boolean;
+}
+
+export interface TestDevice {
+  readonly ctx: AppContext;
+  /** Signs in as someone else, as if another person opened the page. */
+  as(did: string, roles?: readonly Role[], resident?: boolean): void;
+  /** Says who else holds an office in the city, besides the person signed in. */
+  office(role: Role, dids: readonly string[]): void;
+  /** Moves the clock forward. */
+  tick(ms: number): void;
+  /** Every record written so far that is still at its path, oldest first. */
+  records(type?: string): HeldRecord[];
+  /** Puts a record there as `by` wrote it, without the app. */
+  seed(by: string, input: WriteInput): void;
+  /** Draws the app's page at `path` (kept for later draws) and waits for its reading to end. */
+  open(path?: string): Promise<View>;
+  /** The text of the page as now drawn. */
+  text(): Promise<string>;
+  /** Presses the thing whose text is, or contains, `label`. */
+  click(label: string): Promise<void>;
+  /** Types into the field labelled, or with the placeholder, `label`. */
+  fill(label: string, value: string): Promise<void>;
+  /** Sets the checkbox labelled `label`. */
+  toggle(label: string, checked: boolean): Promise<void>;
+  /** Where the app last moved to with `go`. */
+  path(): string;
+  /** What the app wrote with ctx.data, by type and key. */
+  readonly kept: Map<string, ValueMap>;
+}
+
+export interface AppModule {
+  readonly inject?: readonly string[];
+  readonly grants?: Grants;
+  apply(ctx: never): void;
+}
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+};
+
+/** Starts an app on a test device. */
+export function start(app: AppModule, options: TestOptions = {}): TestDevice {
+  let me = options.me ?? "did:zu:me";
+  let roles: readonly Role[] = options.roles ?? [];
+  let resident = options.resident ?? true;
+  let now = options.now ?? Date.UTC(2026, 10, 18, 12, 0);
+  let where = "";
+  let serial = 0;
+  const city = options.city ?? "did:zu:city";
+  const kept = new Map<string, ValueMap>();
+  const paths = new Map<string, Kept[]>();
+  let component: SlotComponent | undefined;
+  const types = new Set(app.grants?.keys?.types ?? []);
+  const others: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
+  const holding = (role: Role): string[] => [...new Set([...others[role], ...(roles.includes(role) ? [me] : [])])];
+
+  const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined): void => {
+    serial += 1;
+    const cid = `cid-${serial}`;
+    const header = { by, type: input.type, key: input.key, at: input.at ?? now, ...(input.to === undefined ? {} : { to: input.to }) };
+    const held = { cid: { toString: () => cid }, header, body } as unknown as HeldRecord;
+    const path = `${by}\u0000${input.type}\u0000${input.key}`;
+    paths.set(path, [...(paths.get(path) ?? []), { held, removed: body === undefined }]);
+  };
+  const matches = (held: HeldRecord, q: RecordQuery): boolean => {
+    const { header } = held;
+    const typeOk = q.type === undefined || (q.type.endsWith("/*") ? header.type.startsWith(q.type.slice(0, -1)) : header.type === q.type);
+    return (
+      typeOk &&
+      (q.by === undefined || header.by === q.by) &&
+      (q.to === undefined || header.to === q.to) &&
+      (q.key === undefined || header.key === q.key)
+    );
+  };
+  const current = (): HeldRecord[] =>
+    [...paths.values()]
+      .map((versions) => versions.at(-1) as Kept)
+      .filter((k) => !k.removed)
+      .map((k) => k.held);
+  const mayWrite = (type: string): void => {
+    if (!types.has(type)) throw new Error(`the app may not sign ${type}: it is not in its grants`);
+  };
+  const view = (): CityView => ({
+    did: city,
+    label: "本城",
+    me,
+    resident,
+    roles,
+    residents: options.residents ?? [me],
+    holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
+    loaded: true,
+  });
+
+  const ctx = {
+    effect: (fn: () => () => void) => fn(),
+    slots: {
+      register: (slot: string, c: SlotComponent) => {
+        if (slot === "app.page") component = c;
+        return () => {};
+      },
+      refresh: () => {},
+    },
+    store: {
+      query: async (q: RecordQuery) =>
+        (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q)),
+      write: async (input: WriteInput) => {
+        mayWrite(input.type);
+        keep(me, input, input.body);
+      },
+      remove: async (input: Pick<WriteInput, "type" | "key" | "to" | "at">) => {
+        mayWrite(input.type);
+        keep(me, input, undefined);
+      },
+      verify: async () => true,
+    },
+    city: { now: view, refresh: async () => view() },
+    clock: { now: () => now, zone: () => options.zone ?? 0 },
+    random: { bytes: (count: number) => crypto.getRandomValues(new Uint8Array(count)) },
+    data: {
+      read: async (type: string) =>
+        [...kept]
+          .filter(([path]) => path.startsWith(`${type}\u0000`))
+          .map(([path, value]) => ({ key: path.slice(type.length + 1), value })),
+      write: async (type: string, key: string, value: ValueMap) => void kept.set(`${type}\u0000${key}`, value),
+    },
+  } as unknown as AppContext;
+  (app.apply as (ctx: AppContext) => void)(ctx);
+
+  const draw = (): View => {
+    if (!component) throw new Error("the app put nothing into app.page");
+    return component({
+      path: where,
+      go: (to: string) => {
+        where = to;
+      },
+    });
+  };
+  const elements = (root: View): ViewElement[] => {
+    if (root === null || root === undefined || typeof root !== "object") return [];
+    if (Array.isArray(root)) return root.flatMap(elements);
+    const element = root as ViewElement;
+    return [element, ...element.children.flatMap(elements)];
+  };
+  const textOf = (root: View): string => {
+    if (typeof root === "string" || typeof root === "number") return String(root);
+    if (root === null || root === undefined || typeof root !== "object") return "";
+    if (Array.isArray(root)) return root.map(textOf).join(" ");
+    const element = root as ViewElement;
+    return [element.props.value ?? "", ...element.children.map(textOf)].join(" ");
+  };
+  const squeeze = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+  return {
+    ctx,
+    kept,
+    as(did, r = [], isResident = true) {
+      me = did;
+      roles = r;
+      resident = isResident;
+    },
+    office(role, dids) {
+      others[role] = dids;
+    },
+    tick: (ms) => {
+      now += ms;
+    },
+    records: (type) => current().filter((held) => type === undefined || held.header.type === type),
+    seed: (by, input) => keep(by, input, input.body),
+    async open(path) {
+      if (path !== undefined) where = path;
+      draw();
+      await settle();
+      return draw();
+    },
+    async text() {
+      await settle();
+      return squeeze(textOf(draw()));
+    },
+    async click(label) {
+      await settle();
+      const candidates = elements(draw()).filter(
+        (e) => e.props.onClick && !e.props.disabled && (squeeze(textOf(e)) || (e.props.title ?? "")).includes(label),
+      );
+      // The innermost thing that says it: a button inside a card, not the card.
+      const exact = candidates.filter((e) => (squeeze(textOf(e)) || (e.props.title ?? "")) === label);
+      const target = (exact.length > 0 ? exact : candidates).at(-1);
+      if (!target) throw new Error(`nothing to press says "${label}" in: ${squeeze(textOf(draw()))}`);
+      target.props.onClick?.();
+      await settle();
+    },
+    async fill(label, value) {
+      await settle();
+      const all = elements(draw());
+      const direct = all.find((e) => e.props.onInput && e.props.placeholder === label);
+      const inField = all
+        .filter((e) => e.tag === "label" && squeeze(textOf(e)).startsWith(label))
+        .flatMap(elements)
+        .find((e) => e.props.onInput);
+      const target = direct ?? inField;
+      if (!target) throw new Error(`no field says "${label}" in: ${squeeze(textOf(draw()))}`);
+      target.props.onInput?.(value);
+      await settle();
+    },
+    async toggle(label, checked) {
+      await settle();
+      const target = elements(draw())
+        .filter((e) => e.tag === "label" && squeeze(textOf(e)).includes(label))
+        .flatMap(elements)
+        .find((e) => e.props.onToggle);
+      if (!target) throw new Error(`no checkbox says "${label}" in: ${squeeze(textOf(draw()))}`);
+      target.props.onToggle?.(checked);
+      await settle();
+    },
+    path: () => where,
+  };
+}

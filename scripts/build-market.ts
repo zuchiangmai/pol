@@ -1,0 +1,76 @@
+// Builds the workshop apps under market/ into the form 出品 takes and a
+// compartment evaluates: script text that is `(require) => exports`. Each
+// app's own code and the kit are bundled into it; it imports nothing else.
+// Writes market/dist/<name>.js and market/dist/index.json (what each app is
+// called and looks like, from its package.json).
+//
+//   npm run build:market
+
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { build } from "vite";
+
+export interface Built {
+  readonly name: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly version: string;
+  readonly category: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly code: string;
+}
+
+const ROOT = join(import.meta.dirname, "..", "market");
+
+/** Bundles one app's src/index.ts and wraps it as a factory. */
+export async function buildApp(dir: string): Promise<Built> {
+  const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { version: string; pol: Record<string, string> };
+  const result = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      minify: false,
+      target: "es2023",
+      lib: { entry: join(dir, "src", "index.ts"), formats: ["cjs"], fileName: "app" },
+    },
+  });
+  const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+  const chunk = outputs.find((o) => o.type === "chunk");
+  if (!chunk || outputs.length !== 1) throw new Error(`${dir}: expected one chunk`);
+  const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${chunk.code}\nreturn module.exports;\n}`;
+  const { name = "", title = "", summary = "", category = "工具", icon = "a-sheet", color = "blue" } = pkg.pol;
+  return { name, title, summary, version: pkg.version, category, icon, color, code };
+}
+
+/** Every app under market/, in the order of their folder names. */
+export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
+  const entries = await readdir(ROOT, { withFileTypes: true });
+  const dirs = entries
+    .filter((e) => e.isDirectory() && e.name !== "dist" && e.name !== "node_modules" && (only.length === 0 || only.includes(e.name)))
+    .map((e) => join(ROOT, e.name));
+  const built: Built[] = [];
+  for (const dir of dirs.sort()) built.push(await buildApp(dir));
+  return built;
+}
+
+if (import.meta.main) {
+  const out = join(ROOT, "dist");
+  await mkdir(out, { recursive: true });
+  // The page serves the same files at /market/, for 出品 to publish from (apps/web/public is the page's static root).
+  const served = join(ROOT, "..", "apps", "web", "public", "market");
+  await rm(served, { recursive: true, force: true });
+  const built = await buildAll();
+  for (const app of built) await writeFile(join(out, `${app.name}.js`), app.code);
+  await writeFile(
+    join(out, "index.json"),
+    `${JSON.stringify(
+      built.map(({ code, ...rest }) => ({ ...rest, bytes: code.length })),
+      null,
+      2,
+    )}\n`,
+  );
+  await cp(out, served, { recursive: true });
+  for (const app of built) console.log(`${app.name} ${app.version}  ${(app.code.length / 1024).toFixed(1)} KB`);
+}

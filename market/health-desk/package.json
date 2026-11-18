@@ -1,0 +1,21 @@
+{
+  "name": "@pol-market/health-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "健康服务台: a lab's staff take in customers by their identity code and keep visit notes on this device.",
+  "pol": {
+    "name": "health-desk",
+    "title": "健康服务台",
+    "summary": "检测室服务人员的受理与录入",
+    "category": "工具",
+    "icon": "a-caption",
+    "color": "clay"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*"
+  }
+}

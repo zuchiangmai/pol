@@ -2,6 +2,7 @@
 
 export * from "./apps.ts";
 export * from "./city.ts";
+export * from "./clock.ts";
 export * from "./confirm.ts";
 export * from "./data.ts";
 export * from "./env.ts";
@@ -11,6 +12,7 @@ export * from "./keys.ts";
 export * from "./market.ts";
 export * from "./modules.ts";
 export * from "./projections.ts";
+export * from "./random.ts";
 export * from "./reconcile.ts";
 export * from "./records.ts";
 export * from "./services.ts";

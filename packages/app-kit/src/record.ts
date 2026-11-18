@@ -1,0 +1,73 @@
+// A record type as an app uses it: its name, its schema, and reading and
+// writing through ctx.store. What comes back is what was signed, typed by the
+// schema; a record whose body does not fit is left out.
+
+import type { HeldRecord, RecordQuery } from "@pol/device";
+import type { ValueMap } from "@pol/zu";
+import type { AppServices } from "./context.ts";
+import type { Schema } from "./schema.ts";
+
+/** One record, read and checked. */
+export interface Item<T> {
+  /** The record's CID as text: one version of what is at its path. */
+  readonly cid: string;
+  readonly by: string;
+  readonly key: string;
+  readonly at: number;
+  readonly to: string | undefined;
+  readonly body: T;
+}
+
+export interface RecordType<T> {
+  readonly type: string;
+  /** The record as an item; undefined when it is of another type or its body does not fit. */
+  parse(held: HeldRecord): Item<T> | undefined;
+  /** What each path refers to now, newest first. */
+  list(store: AppServices["store"], query?: Omit<RecordQuery, "type">): Promise<Item<T>[]>;
+  /** Writes the record at `key`; writing there again replaces it. */
+  put(
+    store: AppServices["store"],
+    input: { readonly key: string; readonly body: T; readonly to?: string; readonly at?: number },
+  ): Promise<void>;
+  /** Removes the person's own record at `key`. */
+  remove(store: AppServices["store"], input: { readonly key: string; readonly to?: string }): Promise<void>;
+}
+
+export function record<T>(type: string, schema: Schema<T>): RecordType<T> {
+  const parse = (held: HeldRecord): Item<T> | undefined => {
+    const { header, body } = held;
+    if (header.type !== type || !schema.is(body)) return undefined;
+    return { cid: held.cid.toString(), by: header.by, key: header.key, at: Number(header.at), to: header.to, body };
+  };
+  return {
+    type,
+    parse,
+    async list(store, query = {}) {
+      const held = await store.query({ ...query, type });
+      return held
+        .map(parse)
+        .filter((item): item is Item<T> => item !== undefined)
+        .sort((a, b) => b.at - a.at);
+    },
+    async put(store, input) {
+      if (!schema.is(input.body)) throw new Error(`not a ${type} body`);
+      await store.write({
+        type,
+        key: input.key,
+        body: input.body as unknown as ValueMap,
+        ...(input.to === undefined ? {} : { to: input.to }),
+        ...(input.at === undefined ? {} : { at: input.at }),
+      });
+    },
+    async remove(store, input) {
+      await store.remove({ type, key: input.key, ...(input.to === undefined ? {} : { to: input.to }) });
+    },
+  };
+}
+
+/** A key for a new record: the time, then a few characters the caller's clock cannot repeat within a millisecond. */
+export function newKey(now: number, salt: string): string {
+  let h = 0;
+  for (const ch of salt) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `${now.toString(36)}-${h.toString(36).slice(0, 4)}`;
+}

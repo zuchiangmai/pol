@@ -1,0 +1,21 @@
+{
+  "name": "@pol-market/sola",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Social Layer: which approved events the city sends to its Social Layer group. Sending itself waits on the city.",
+  "pol": {
+    "name": "sola",
+    "title": "Social Layer",
+    "summary": "把通过的活动发到 Social Layer",
+    "category": "活动",
+    "icon": "a-branch",
+    "color": "ink"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*"
+  }
+}

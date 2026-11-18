@@ -1,0 +1,21 @@
+{
+  "name": "@pol-market/live",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "现场: thoughts written during an event, leaned on by the room, hidden by its host or a reviewer.",
+  "pol": {
+    "name": "live",
+    "title": "现场",
+    "summary": "活动中写想法、点赞，看全场的观点",
+    "category": "活动",
+    "icon": "a-quote",
+    "color": "ink"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*"
+  }
+}

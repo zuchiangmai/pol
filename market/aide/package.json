@@ -1,0 +1,21 @@
+{
+  "name": "@pol-market/aide",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "助手: a conversation that answers asks about the city's events from the calendar. Signs nothing.",
+  "pol": {
+    "name": "aide",
+    "title": "助手",
+    "summary": "说一句话，查活动",
+    "category": "AI",
+    "icon": "a-quote",
+    "color": "clay"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*"
+  }
+}

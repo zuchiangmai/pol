@@ -361,3 +361,8 @@
     position: static;
   }
 }
+
+/* The apps that came with pol, under the person's own list. */
+.push .bar.sub {
+  margin-top: 40px;
+}

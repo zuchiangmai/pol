@@ -1,0 +1,489 @@
+/* What workshop apps draw (packages/app-kit ui.ts), on an app's own page (#/app/<id>).
+   An app brings no styles: these classes are its whole vocabulary. Colors, sizes and
+   spacing come from tokens.css only. */
+.kit {
+  font: var(--ui-text-md) / var(--ui-leading) var(--ui-font);
+  color: var(--ui-ink);
+  max-width: 760px;
+  margin: 0 auto;
+}
+.kit :where(button, input, textarea, select) {
+  font: inherit;
+  color: inherit;
+}
+.kit :where(h2, h3, h4, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+
+.k-page {
+  display: grid;
+  gap: var(--ui-space-6);
+  padding-bottom: var(--ui-space-8);
+}
+.k-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-height: var(--ui-control-h);
+}
+.k-head .k-title {
+  flex: 1;
+  min-width: 0;
+}
+.k-head h2 {
+  font-size: var(--ui-text-2xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.k-head .k-title p {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  margin-top: 2px;
+}
+.k-back {
+  width: var(--ui-control-h);
+  height: var(--ui-control-h);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-soft);
+  cursor: pointer;
+}
+.k-back svg,
+.k-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.k-acts,
+.k-actions {
+  display: flex;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+.k-actions {
+  justify-content: flex-end;
+}
+
+.k-sec {
+  display: grid;
+  gap: var(--ui-space-3);
+}
+.k-sec > h3 {
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.k-tabs,
+.k-choice {
+  display: flex;
+  gap: var(--ui-space-1);
+  flex-wrap: wrap;
+}
+.k-tabs {
+  border-bottom: 1px solid var(--ui-line);
+}
+.k-tabs button {
+  border: 0;
+  background: none;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  color: var(--ui-muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+.k-tabs button.on {
+  color: var(--ui-ink);
+  font-weight: 600;
+  border-bottom-color: var(--ui-ink);
+}
+.k-choice button {
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  border-radius: var(--ui-radius-full);
+  padding: 6px var(--ui-space-3);
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+}
+.k-choice button.on {
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  color: var(--ui-bg);
+}
+
+.k-list {
+  list-style: none;
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  overflow: hidden;
+}
+.k-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  min-height: 56px;
+}
+.k-row + .k-row {
+  border-top: 1px solid var(--ui-line);
+}
+.k-row.tap,
+.k-card.tap {
+  cursor: pointer;
+}
+.k-row.tap:hover {
+  background: var(--ui-hover);
+}
+.k-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.k-main b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k-main small,
+.k-meta {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+.k-lead,
+.k-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+.k-lead svg {
+  width: 22px;
+  height: 22px;
+  color: var(--ui-muted);
+}
+
+.k-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--ui-space-3);
+}
+.k-card {
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  padding: var(--ui-space-4);
+  display: grid;
+  gap: var(--ui-space-2);
+  align-content: start;
+}
+.k-card.tap:hover {
+  border-color: color-mix(in srgb, var(--ui-ink) 28%, transparent);
+}
+.k-card h4 {
+  font-size: var(--ui-text-lg);
+  font-weight: 650;
+  line-height: 1.3;
+}
+.k-card footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+.k-prose {
+  display: grid;
+  gap: var(--ui-space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.k-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-8) var(--ui-space-4);
+  border: 1px dashed var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  color: var(--ui-muted);
+  text-align: center;
+}
+
+.k-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.k-chip.accent {
+  color: var(--ui-soft-ink);
+}
+.k-chip.ok {
+  color: var(--ui-ok);
+  background: color-mix(in srgb, var(--ui-ok) 12%, transparent);
+}
+.k-chip.warn {
+  color: var(--ui-clay);
+  background: color-mix(in srgb, var(--ui-clay) 14%, transparent);
+}
+.k-chip.bad {
+  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+}
+
+.k-note {
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+.k-note.ok {
+  color: var(--ui-ok);
+  background: color-mix(in srgb, var(--ui-ok) 10%, transparent);
+}
+.k-note.warn {
+  color: var(--ui-clay);
+  background: color-mix(in srgb, var(--ui-clay) 12%, transparent);
+}
+.k-note.bad {
+  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 10%, transparent);
+  margin-bottom: var(--ui-space-4);
+}
+
+.k-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--ui-space-3);
+}
+.k-stat {
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  padding: var(--ui-space-4);
+  display: grid;
+  gap: 2px;
+}
+.k-stat b {
+  font-size: var(--ui-text-2xl);
+  font-weight: 650;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.k-stat small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.k-meter {
+  height: 6px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-soft);
+  overflow: hidden;
+  min-width: 80px;
+}
+.k-meter i {
+  display: block;
+  height: 100%;
+  width: calc(var(--p) * 100%);
+  background: var(--ui-accent);
+  border-radius: inherit;
+}
+.k-meter.ok i {
+  background: var(--ui-ok);
+}
+.k-meter.warn i {
+  background: var(--ui-clay);
+}
+.k-meter.bad i {
+  background: var(--ui-danger);
+}
+
+.k-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--ui-space-2) var(--ui-space-4);
+}
+.k-facts dt {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+.k-facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.k-date {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-soft);
+  display: grid;
+  place-content: center;
+  text-align: center;
+  line-height: 1.1;
+}
+.k-date small {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+}
+.k-date b {
+  font-size: var(--ui-text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.k-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ui-text-sm);
+  vertical-align: middle;
+}
+.k-who svg {
+  border-radius: 5px;
+  flex: none;
+}
+
+.k-qr {
+  width: min(240px, 100%);
+  margin: 0 auto;
+  padding: var(--ui-space-3);
+  background: #fff;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+}
+.k-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* A QR code an app drew bare keeps a readable size too. */
+.kit :is(.k-sec, .k-page, .k-card, .k-form) > svg[role="img"] {
+  display: block;
+  width: min(240px, 100%);
+  height: auto;
+  margin: 0 auto;
+}
+.kit a {
+  color: var(--ui-accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.kit a:hover {
+  text-decoration: underline;
+}
+
+.k-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--ui-control-h);
+  padding: 0 var(--ui-space-4);
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.k-btn.sm {
+  height: 32px;
+  padding: 0 var(--ui-space-3);
+  font-size: var(--ui-text-sm);
+  border-radius: var(--ui-radius-sm);
+}
+.k-btn.accent {
+  background: var(--ui-ink);
+  border-color: var(--ui-ink);
+  color: var(--ui-bg);
+}
+.k-btn.ghost {
+  border-color: transparent;
+  background: none;
+  color: var(--ui-muted);
+}
+.k-btn.bad {
+  color: var(--ui-danger);
+}
+.k-btn:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+.k-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.kit :is(.k-btn, .k-back, .k-input, .k-tabs button, .k-choice button):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.k-form {
+  display: grid;
+  gap: var(--ui-space-4);
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  padding: var(--ui-space-5);
+}
+.k-field {
+  display: grid;
+  gap: 6px;
+}
+.k-field > span {
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+.k-field > small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+.k-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--ui-control-h);
+  padding: 10px var(--ui-space-3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg);
+}
+textarea.k-input {
+  min-height: 112px;
+  resize: vertical;
+  line-height: var(--ui-leading);
+}
+.k-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-height: var(--ui-control-h);
+  cursor: pointer;
+}
+.k-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ui-ink);
+}
+@media (max-width: 560px) {
+  .k-head h2 {
+    font-size: var(--ui-text-xl);
+  }
+  .k-form {
+    padding: var(--ui-space-4);
+  }
+}
