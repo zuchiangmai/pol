@@ -80,7 +80,12 @@ test("a coordinator admits a join, appoints and dismisses a curator, and alone m
   expect(bodies(device, ROLE_TYPE, ADA).at(-1)?.body).toEqual({ who: BOB, kind: "curator", ok: false });
   expect(await device.text()).toContain("任命策展人");
 
-  // One coordinator in office: her vote alone passes (1 of 1).
+  // One coordinator in office: her vote alone passes (1 of 1). The first press signs nothing: the page says what follows.
+  const before = bodies(device, ROLE_TYPE, ADA).length;
+  await device.click("提议任命协调者");
+  expect(bodies(device, ROLE_TYPE, ADA).length).toBe(before);
+  expect(await device.text()).toContain("提议任命协调者？");
+  expect(await device.text()).toContain("为协调者。签名后立即生效。");
   await device.click("提议任命协调者");
   expect(bodies(device, ROLE_TYPE, ADA).at(-1)?.body).toEqual({ who: BOB, kind: "coordinator", ok: true });
   await device.open("");
@@ -95,6 +100,8 @@ test("with two coordinators a proposal waits for the second vote, and closes aft
   chain.resident(CY);
   await device.open(`p/${CY}`);
   await device.click("提议任命协调者");
+  expect(await device.text()).toContain("需要 2 票，签名后是第 1 票。");
+  await device.click("提议任命协调者");
   await device.open("");
   let text = await device.text();
   expect(text).toContain("1 / 2 票");
@@ -106,6 +113,8 @@ test("with two coordinators a proposal waits for the second vote, and closes aft
   device.tick(60_000);
   await device.open("");
   await device.click("赞成");
+  expect(await device.text()).toContain("签名后立即生效。");
+  await device.click("赞成");
   expect(bodies(device, ROLE_TYPE, BOB).at(-1)?.body).toEqual({ who: CY, kind: "coordinator", ok: true });
   text = await device.text();
   expect(text).toContain("3 居民 3 协调者");
@@ -113,6 +122,7 @@ test("with two coordinators a proposal waits for the second vote, and closes aft
 
   // A proposal to dismiss, left alone for 15 days, is no longer listed.
   await device.open(`p/${ADA}`);
+  await device.click("提议免去协调者");
   await device.click("提议免去协调者");
   await device.open("");
   expect(await device.text()).toContain("1 / 2 票");
@@ -198,8 +208,37 @@ test("a person gives up an office and leaves on their own", async () => {
   expect(bodies(device, ROLE_TYPE, BOB).at(-1)?.body).toEqual({ who: BOB, kind: "curator", ok: false });
   expect(await device.text()).not.toContain("辞去");
   device.tick(1000);
+  // Leaving weighs more: the first press asks on the page, and 取消 leaves everything as it was.
+  const signed = bodies(device, ROLE_TYPE, BOB).length;
+  await device.click("离开本城");
+  expect(await device.text()).toContain("离开后不再是居民，职务同时结束。");
+  await device.click("取消");
+  expect(bodies(device, ROLE_TYPE, BOB).length).toBe(signed);
+  expect(await device.text()).not.toContain("离开本城？");
+  await device.click("离开本城");
   await device.click("离开本城");
   expect(bodies(device, ROLE_TYPE, BOB).at(-1)?.body).toEqual({ who: BOB, kind: "resident", ok: false });
   await device.open("");
   expect(await device.text()).toContain("1 居民 1 协调者 0 策展人");
+});
+
+test("the city's only coordinator is told what giving the office up leaves behind, and a step asked on one page is dropped on leaving it", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  await device.open(`p/${ADA}`);
+  await device.click("辞去协调者");
+  const text = await device.text();
+  expect(text).toContain("辞去协调者？");
+  expect(text).toContain("辞去后不再准入和任免。本城将没有协调者。");
+  // While the page asks, nothing else on it can be pressed.
+  await expect(device.click("离开本城")).rejects.toThrow();
+
+  await device.open("");
+  await device.open(`p/${ADA}`);
+  expect(await device.text()).not.toContain("辞去协调者？");
+  expect(bodies(device, ROLE_TYPE, ADA).filter((r) => (r.body as { kind?: string }).kind === "coordinator" && r.header.by === ADA)).toEqual(
+    [],
+  );
 });

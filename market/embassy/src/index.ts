@@ -11,6 +11,11 @@
 // itself (src/town.ts): a control is drawn only when the folded state says
 // the record would take effect, and a record the rules give no effect to
 // changes nothing that is shown.
+//
+// Signing asks nothing in a dialog (zumind 0142). The steps that weigh the
+// most (leaving, giving up the coordinator's office, a vote about a
+// coordinator) take a second press on the page itself, under a line that says
+// what follows.
 
 import { type AppContext, ago, definePage, type Grants, newKey, PAGE_SERVICES, type Page, ui } from "@pol/app-kit";
 import { INVITE_TYPE, type Proposal, ROLE_TYPE, type Role, sha256, toHex, utf8 } from "@pol/zu";
@@ -43,6 +48,8 @@ interface State {
   town: Town | undefined;
   /** The code of the invitation just made: `<its CID>.<its secret in hex>`, as 护照 takes it. Kept nowhere else. */
   made: string | undefined;
+  /** A weighty step waiting for its second press, on the page it was asked on. */
+  asking: { path: string; label: string; note: string; act: Act; tone: "accent" | "bad" } | undefined;
 }
 
 const OFFICE: Record<Role, string> = { coordinator: "协调者", curator: "策展人", inviter: "邀请人" };
@@ -83,11 +90,62 @@ export function apply(ctx: Ctx): void {
       await load(page);
     });
 
-  /** A button for `act`, drawn only when the rules give the record effect. */
-  const doing = (page: Page<State>, town: Town, label: string, act: Act, options: ui.ButtonOptions = {}): ui.View => {
+  const here = (page: Page<State>): string => page.path.join("/");
+  const asking = (page: Page<State>): State["asking"] => (page.state.asking?.path === here(page) ? page.state.asking : undefined);
+  /**
+   * A button for `act`, drawn only when the rules give the record effect.
+   * With `weighs`, a line saying what follows, the first press signs nothing:
+   * the page asks under that line, and the second press signs.
+   */
+  const doing = (
+    page: Page<State>,
+    town: Town,
+    label: string,
+    act: Act,
+    options: ui.ButtonOptions & { readonly weighs?: string } = {},
+  ): ui.View => {
     const { me } = ctx.city.now();
     if (me === undefined || !act(town, me, ctx.clock.now())) return null;
-    return ui.button(label, () => sign(page, act), { ...options, disabled: page.busy });
+    const { weighs, ...button } = options;
+    const press =
+      weighs === undefined
+        ? () => sign(page, act)
+        : () => page.set({ asking: { path: here(page), label, note: weighs, act, tone: button.tone === "bad" ? "bad" : "accent" } });
+    return ui.button(label, press, { ...button, disabled: page.busy || asking(page) !== undefined });
+  };
+
+  /** The second press of a weighty step, drawn on the page in place of a dialog over it. */
+  const asked = (page: Page<State>): ui.View => {
+    const step = asking(page);
+    if (!step) return null;
+    const drop = (): void => page.set({ asking: undefined });
+    const yes = (): void => {
+      drop();
+      sign(page, step.act);
+    };
+    return ui.section(
+      `${step.label}？`,
+      ui.note(step.note, step.tone === "bad" ? "warn" : "plain"),
+      ui.actions(ui.button(step.label, yes, { tone: step.tone, disabled: page.busy }), ui.button("取消", drop, { tone: "ghost" })),
+    );
+  };
+
+  /** Whether `me` is the city's only coordinator. */
+  const alone = (town: Town, me: string): boolean => {
+    const coordinators = holders(town, "coordinator");
+    return coordinators.length === 1 && coordinators[0] === me;
+  };
+  const stranded = (town: Town): string => {
+    const { me } = ctx.city.now();
+    return me !== undefined && alone(town, me) ? "本城将没有协调者。" : "";
+  };
+  /** What follows from a vote about a coordinator: whom it is about, and whether this signature settles it. */
+  const voteNote = (town: Town, who: string, ok: boolean): string => {
+    const open = openProposals(town, ctx.clock.now()).find((p) => p.who === who && p.ok === ok);
+    const need = open ? needed(open) : Math.floor(holders(town, "coordinator").length / 2) + 1;
+    const mine = (open?.votes.size ?? 0) + 1;
+    const about = ok ? `任命 ${ui.short(who)} 为协调者。` : `免去 ${ui.short(who)} 的协调者。`;
+    return `${about}${mine >= need ? "签名后立即生效。" : `需要 ${need} 票，签名后是第 ${mine} 票。`}`;
   };
 
   const chips = (town: Town, did: string): ui.View =>
@@ -97,7 +155,7 @@ export function apply(ctx: Ctx): void {
     ui.row({
       title: [ui.who(p.who), p.ok ? " 任协调者" : " 免去协调者"],
       sub: `${p.votes.size} / ${needed(p)} 票 · 赞成：${[...p.votes].map(ui.short).join("、")} · ${ago(p.at, ctx.clock.now(), ctx.clock.zone())}`,
-      end: doing(page, town, "赞成", vote(p.who, p.ok), { tone: "accent", small: true }),
+      end: doing(page, town, "赞成", vote(p.who, p.ok), { tone: "accent", small: true, weighs: voteNote(town, p.who, p.ok) }),
     });
 
   const overview = (page: Page<State>, town: Town): ui.View => {
@@ -118,6 +176,7 @@ export function apply(ctx: Ctx): void {
         ],
       },
       ui.stats(ui.stat(residents.length, "居民"), ...ROLES.map((role) => ui.stat(holders(town, role).length, OFFICE[role]))),
+      asked(page),
       joins.length > 0 &&
         ui.section(
           "等待准入",
@@ -148,8 +207,16 @@ export function apply(ctx: Ctx): void {
     const buttons =
       did === ctx.city.now().me
         ? [
-            ...held.map((role) => doing(page, town, `辞去${OFFICE[role]}`, resign(role))),
-            doing(page, town, "离开本城", leave, { tone: "bad" }),
+            ...held.map((role) =>
+              doing(
+                page,
+                town,
+                `辞去${OFFICE[role]}`,
+                resign(role),
+                role === "coordinator" ? { weighs: `辞去后不再准入和任免。${stranded(town)}` } : {},
+              ),
+            ),
+            doing(page, town, "离开本城", leave, { tone: "bad", weighs: `离开后不再是居民，职务同时结束。${stranded(town)}` }),
           ]
         : [
             doing(page, town, "准入", admit(did), { tone: "accent" }),
@@ -158,14 +225,16 @@ export function apply(ctx: Ctx): void {
               doing(page, town, `免去${OFFICE[kind]}`, appoint(did, kind, false)),
             ]),
             ...[true, false].map((ok) =>
-              doing(page, town, open.some((p) => p.ok === ok) ? "赞成" : ok ? "提议任命协调者" : "提议免去协调者", vote(did, ok)),
+              doing(page, town, open.some((p) => p.ok === ok) ? "赞成" : ok ? "提议任命协调者" : "提议免去协调者", vote(did, ok), {
+                weighs: voteNote(town, did, ok),
+              }),
             ),
           ];
     return ui.page(
       { title: resident ? "居民" : "不是居民", sub: did, back: () => page.go("") },
       ui.facts(["人", ui.who(did)], ["职务", held.length > 0 ? chips(town, did) : "无"]),
       open.length > 0 && ui.section("提议", ui.list(...open.map((p) => proposalRow(page, town, p)))),
-      buttons.some((b) => b !== null) && ui.actions(...buttons),
+      asking(page) ? asked(page) : buttons.some((b) => b !== null) && ui.actions(...buttons),
     );
   };
 
@@ -234,9 +303,11 @@ export function apply(ctx: Ctx): void {
   };
 
   definePage<State>(ctx, {
-    state: { town: undefined, made: undefined },
+    state: { town: undefined, made: undefined, asking: undefined },
     load,
     render: (page) => {
+      // A step asked on another page stops waiting once the person has been elsewhere, however they got there.
+      if (page.state.asking && page.state.asking.path !== here(page)) page.set({ asking: undefined });
       const { town } = page.state;
       if (!town) return ui.page({ title: "大使馆" }, ui.empty(page.busy ? "正在读取…" : "没有读到城的记录。"));
       if (page.path[0] === "p" && page.path.length > 1) return person(page, town, page.path.slice(1).join("/"));

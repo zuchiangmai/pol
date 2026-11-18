@@ -219,7 +219,7 @@ Zu 记录是唯一的真相。
 - 组件拿不到 `ctx`，只拿 props。
 - 应用之间不互相引用代码：行为走服务，界面走插槽，数据走记录。
 - 别人发布的插件照同样的规矩登记组件（0131）。
-- 设备页面是单页应用，地址是路径（`/push`、`/workshop/app/<ID>`、`/app/<ID>/…`、`/@名字`），用 History API 换页，不重新加载、不重新启动设备的树；主机对所有路径回 `index.html`，`/.well-known/`、`/directory/` 留给主机和目录。应用画的同源链接由外壳接住换页。旧的 `#/…` 地址转成同名路径（`apps/web/src/routes.ts`）。
+- 设备页面是单页应用，地址是路径（`/push`、`/workshop/app/<ID>`、`/app/<ID>/…`、`/@名字`），用 History API 换页，不重新加载、不重新启动设备的树；主机对所有路径回 `index.html`，`/.well-known/`、`/directory/` 留给主机和目录。应用画的同源链接由外壳接住换页。旧的 `#/…` 地址转成同名路径（`apps/web/src/routes.ts`）。换页时标签页标题换成「页面名 · 城名」，焦点移到页面，读屏软件念出页面名；后退回到原来的滚动位置。
 
 ## 新行为的归属位置
 
@@ -253,7 +253,7 @@ Zu 记录是唯一的真相。
 | 主机的服务注册表 | 已有（`packages/host` 的 `SvcRegistry`） |
 | 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`，V1–V3；`packages/boot`；`packages/bundle-*`；`apps/cli`）；主机、设备两个 profile 都经它启动 |
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
-| 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；`cap/grant`、`city/role`、`app/listing`、`app/withdrawal` 每次要本人确认（pol 默认，0110）；确认框的标题和条目按记录种类登记（`ctx.keys.describe`，只有启动组的插件能登记，0137），从正在签的记录和内容读出，调用方不能给；没登记的种类显示内核的固定句；底下仍写明是哪个插件、哪种记录 |
+| 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；`cap/grant`、`app/listing`、`app/withdrawal` 每次要本人确认（pol 默认，0110）；`city/role` 不弹确认框，后果重的几步由应用在页面里多问一次（0142）；确认框的标题和条目按记录种类登记（`ctx.keys.describe`，只有启动组的插件能登记，0137），从正在签的记录和内容读出，调用方不能给；没登记的种类显示内核的固定句；底下仍写明是哪个插件、哪种记录 |
 | 主机按插件拆开、`ctx.http` | 已有（第 3 步）：`http`、`did`、`auth`、`records`、`sync`、`blobs`、`cities`、`svc` 各是一行，各自把接口挂到 `ctx.http`；城的治理链在 `records/check` 能力事件上判。`cities` 行的配置里，`name` 是城的名字（`pol-city` 回 `{ did, name }`，页面照它显示），`appoint` 是城要任命为协调者的人，每人一次（0141） |
 | 设备启动、`ctx.data`、`ctx.apps`、投影 | 设备启动已有：页面先 `hardenPage()`，再用模块表起 `device` profile；`ctx.data`（按空间加密，健康组 `isolate`）、`ctx.slots` 与安全渲染器、`ctx.confirm`（顶层对话框）已有。`ctx.apps`（名册）和投影未做：要等工坊 |
 | 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |

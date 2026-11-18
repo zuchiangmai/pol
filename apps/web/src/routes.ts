@@ -2,7 +2,8 @@
 // with the History API: the shell draws each one without loading the page
 // again, and the host answers every path with index.html (nginx try_files,
 // Vite's own fallback in development). What is here decides, without a DOM,
-// which page an address is and which links the shell keeps to itself.
+// which page an address is, what the page is called, and which links the
+// shell keeps to itself.
 
 /** Paths that belong to the host and the directory, never to a page. */
 const SERVED = ["/.well-known/", "/directory/"] as const;
@@ -34,4 +35,21 @@ export function pageFor<P>(path: string, exact: Readonly<Record<string, P>>, pre
   const trimmed = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
   if (Object.hasOwn(exact, trimmed)) return exact[trimmed] as P;
   return prefixed.find(([prefix]) => path.startsWith(prefix))?.[1] ?? fallback;
+}
+
+/** A page of the shell: how it is drawn, and its name for the tab and for screen readers (undefined: the city's own name). */
+export interface Route<D> {
+  readonly draw: D;
+  readonly title: (path: string) => string | undefined;
+}
+
+/** The tab's title: the page's name and the city's, or the city's alone on the desktop. */
+export function documentTitle(page: string | undefined, city: string): string {
+  return page === undefined || page === "" || page === city ? city : `${page} · ${city}`;
+}
+
+/** Where a page was scrolled to, kept in its history entry so going back returns there. */
+export function scrollOf(state: unknown): number {
+  const y = (state as { y?: unknown } | null)?.y;
+  return typeof y === "number" && Number.isFinite(y) && y > 0 ? y : 0;
 }

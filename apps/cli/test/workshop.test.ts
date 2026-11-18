@@ -52,12 +52,16 @@ function freePort(): Promise<number> {
   });
 }
 
+/** The record types the dialog was asked about, in order. */
+let asked: string[] = [];
+
 /** Says yes to every sensitive signature: the person's dialog, in a test. */
 class Yes extends Service implements Confirmer {
   constructor(ctx: Context) {
     super(ctx, "confirm");
   }
-  async confirm(): Promise<boolean> {
+  async confirm(request: Parameters<Confirmer["confirm"]>[0]): Promise<boolean> {
+    asked.push(request.record.type);
     return true;
   }
 }
@@ -90,6 +94,7 @@ async function listings(): Promise<readonly Listing[]> {
 }
 
 beforeEach(async () => {
+  asked = [];
   dir = mkdtempSync(join(tmpdir(), "pol-workshop-"));
   const [hostPort, dirPort] = [await freePort(), await freePort()];
   const origin = `http://127.0.0.1:${hostPort}`;
@@ -158,6 +163,13 @@ async function publish(name: string, version: string, code: string): Promise<Hea
     }),
   );
 }
+
+test("joining a city asks nothing in a dialog; publishing an app still does", async () => {
+  // The join in beforeEach was a city/role signature (zumind 0142).
+  expect(asked).toEqual([]);
+  await publish("hello", "1", hello("hello"));
+  expect(asked).toEqual([LISTING_TYPE]);
+});
 
 test("a resident lists an app; the device installs it, runs it in a compartment, follows its next version, and uninstalls it", async () => {
   const me = device.ctx.get("keys")?.did() as string;

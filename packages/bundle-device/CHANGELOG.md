@@ -2,9 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
-## 0.2.3 — 2026-11-18
+## 0.2.4 — 2026-11-18
 
 - 新增行 `link`（`@pol/device/link`）和 `sync`（`@pol/device/sync`）；`store` 行的配置去掉 `origin`，主机的地址写在 `link` 行。
+
+## 0.2.3 — 2026-11-18
+
+- 签 `city/role`（申请入城、准入、任免、离开）不再弹确认框（zumind 0142）。每次要本人点头的只剩 `cap/grant`、`app/listing`、`app/withdrawal`。
 
 ## 0.2.2 — 2026-11-18
 
