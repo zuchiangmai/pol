@@ -102,6 +102,12 @@ export class PersonStore {
     return row ? this.header(row.header as Uint8Array) : undefined;
   }
 
+  /** The bytes of a held header, as they were signed and hashed. */
+  headerBytes(cid: Cid): Uint8Array | undefined {
+    const row = this.db.prepare("select header from records where cid = ?").get(cid.bytes);
+    return row ? (row.header as Uint8Array) : undefined;
+  }
+
   /** Stores a header that has been verified. Returns false when it was held already. */
   put(cid: Cid, bytes: Uint8Array, h: Header): boolean {
     const res = this.db

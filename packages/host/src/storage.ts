@@ -77,6 +77,15 @@ export class Storage {
     return undefined;
   }
 
+  /** The bytes of a held DRISL block by its CID: a record's header as it was signed, or a body some record still keeps. */
+  block(cid: Cid): Uint8Array | undefined {
+    for (const store of this.stores()) {
+      const bytes = store.headerBytes(cid) ?? store.getBody(cid);
+      if (bytes) return bytes;
+    }
+    return undefined;
+  }
+
   close(): void {
     for (const store of this.open.values()) store.close();
     this.open.clear();

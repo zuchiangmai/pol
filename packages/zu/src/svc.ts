@@ -245,6 +245,13 @@ export function toJsonSchema(f: FieldDescription): Record<string, unknown> {
 /** The words every call may fail with, and their statuses (svc.md "A Call"). */
 export const COMMON_ERRORS = { bad: 400, deny: 403, none: 404, big: 413, full: 429, busy: 503 } as const;
 
+/** The word for a failure that carries none of its own, from its status: the table above read the other way. */
+function wordOfStatus(status: number): string {
+  if (status >= 500) return "busy";
+  for (const [word, code] of Object.entries(COMMON_ERRORS)) if (code === status) return word;
+  return "deny";
+}
+
 export class SvcError extends Error {
   override name = "SvcError";
   readonly err: string;
@@ -275,7 +282,9 @@ async function answer(res: Response): Promise<ValueMap> {
   try {
     value = decode(body);
   } catch {
-    throw new SvcError(res.ok ? "bad" : "deny", res.status, new TextDecoder().decode(body).trim());
+    // An answer that is not DRISL is not the service speaking: a proxy in front of the host, or a host in
+    // trouble. Its status says what it means; "deny" is for a word that is not known, not for no word at all.
+    throw new SvcError(res.ok ? "bad" : wordOfStatus(res.status), res.status, new TextDecoder().decode(body).trim());
   }
   if (!isMap(value)) throw new SvcError("bad", res.status, "the answer is not a map");
   if (res.ok) return value;
