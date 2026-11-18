@@ -11,6 +11,7 @@ export * from "./did.ts";
 export * from "./drisl.ts";
 export * from "./ed25519.ts";
 export * from "./handle.ts";
+export * from "./hash.ts";
 export * from "./json.ts";
 export * from "./live.ts";
 export * from "./login.ts";

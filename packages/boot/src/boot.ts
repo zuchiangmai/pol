@@ -17,7 +17,7 @@ export type TreeKind = "host" | "device";
  */
 export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
-  device: ["keys", "services", "env", "confirm", "slots", "data"],
+  device: ["keys", "services", "env", "confirm", "slots", "data", "store", "projections", "apps"],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
 export interface Profile {

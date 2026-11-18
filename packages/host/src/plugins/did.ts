@@ -34,6 +34,7 @@ export default class DidService extends Service {
 
   readonly resolver: DidResolver;
   readonly handles: HandleTable;
+  readonly directory: string;
   readonly dev: boolean;
 
   constructor(ctx: Context, config: DidConfig) {
@@ -41,6 +42,7 @@ export default class DidService extends Service {
     const root = resolve(config.data);
     mkdirSync(root, { recursive: true });
     this.dev = config.dev;
+    this.directory = config.directory;
     this.resolver = new DidResolver({ directory: config.directory, refreshMs: config.dev ? 0 : 10_000, dev: config.dev });
     const handles = new HandleTable(root);
     this.handles = handles;

@@ -49,3 +49,34 @@ test("an unlisted tag, an unlisted property, or a link that is not http(s) fails
   expect(() => draw(v("a", { href: "javascript:alert(1)" }, "x"))).toThrow(/http\(s\) only/);
   expect(draw(v("a", { href: "https://zuzalu.ink/" }, "x")).innerHTML).toContain('href="https://zuzalu.ink/"');
 });
+
+test("vars sets CSS variables to numbers; not other properties, not strings", () => {
+  const box = draw(v("article", { class: "pp-visa", vars: { "--h": 212 } }));
+  expect((box.firstChild as HTMLElement).style.getPropertyValue("--h")).toBe("212");
+  expect(() => draw(v("div", { vars: { position: 1 } }))).toThrow(/not a CSS variable name/);
+  expect(() => draw(v("div", { vars: { "--bg": "url(https://x/)" as never } }))).toThrow(/takes a number/);
+  expect(() => draw(v("div", { vars: { "--h": Number.NaN } }))).toThrow(/takes a number/);
+});
+
+test("a click goes to the innermost handler only; something clickable that is not a button is reached by keyboard", () => {
+  const card = vi.fn();
+  const install = vi.fn();
+  const box = draw(v("article", { class: "card", onClick: card }, v("button", { onClick: install }, "安装")));
+  (box.querySelector("button") as HTMLButtonElement).click();
+  expect(install).toHaveBeenCalledTimes(1);
+  expect(card).not.toHaveBeenCalled();
+
+  const article = box.querySelector("article") as HTMLElement;
+  expect([article.getAttribute("role"), article.tabIndex]).toEqual(["button", 0]);
+  article.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(card).toHaveBeenCalledTimes(1);
+  expect(box.querySelector("button")?.hasAttribute("role")).toBe(false);
+});
+
+test("a sigil is the same for the same identity and differs for another", () => {
+  const a = draw(v("sigil", { value: "did:zu:aaaa", size: 56 })).innerHTML;
+  expect(draw(v("sigil", { value: "did:zu:aaaa", size: 56 })).innerHTML).toBe(a);
+  expect(draw(v("sigil", { value: "did:zu:bbbb", size: 56 })).innerHTML).not.toBe(a);
+  expect(a).toContain('width="56"');
+  expect(() => draw(v("div", { size: 3 }))).toThrow(/takes no size/);
+});

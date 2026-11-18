@@ -3,7 +3,8 @@
 // indexedDB, document, crypto or postMessage, and SES leaves it no clock.
 // What the plugin can do comes through its ctx. Call `lockdown()` first.
 
-import type {} from "ses";
+// Importing ses gives Compartment; harden comes with lockdown(). Neither locks anything down by itself.
+import "ses";
 import { guarded, SandboxError } from "./facade.ts";
 
 /** A plugin bundle is script text that evaluates to this factory (as dsh's client modules are). */
@@ -18,14 +19,17 @@ export interface CompartmentOptions {
 
 /** Evaluates one plugin package in its own compartment and returns it wrapped by the facade. */
 export function loadInCompartment(name: string, source: string, options: CompartmentOptions = {}): ReturnType<typeof guarded> {
-  const shared = harden({ ...options.shared });
+  // SES gives harden() with lockdown(); without lockdown nothing is a boundary
+  // anyway (tests), and the device page always locks down first (hardenPage).
+  const freeze: <T>(value: T) => T = typeof globalThis.harden === "function" ? globalThis.harden : (value) => value;
+  const shared = freeze({ ...options.shared });
   const print = options.print ?? console.log;
   const compartment = new Compartment({ __options__: true });
   // One copy of each shared constructor serves every compartment, so each is
   // hardened: otherwise one plugin could change TextEncoder.prototype under the rest.
   Object.assign(
     compartment.globalThis,
-    harden({
+    freeze({
       console: {
         log: (...args: unknown[]) => print(`[${name}] ${args.map(String).join(" ")}`),
         error: (...args: unknown[]) => print(`[${name}] error: ${args.map(String).join(" ")}`),

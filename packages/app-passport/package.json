@@ -1,0 +1,22 @@
+{
+  "name": "@pol/app-passport",
+  "private": true,
+  "type": "module",
+  "description": "护照: the person's identity, the cities they live in or visit, joining a city, and a code that shows who they are. The design is V0.2's passport booklet (apps/web/src/passport.css).",
+  "pol": {
+    "title": "护照",
+    "role": "boot",
+    "slots": [
+      "passport.page"
+    ]
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/device": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

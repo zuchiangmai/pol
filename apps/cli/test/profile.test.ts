@@ -46,6 +46,11 @@ async function testLayer(): Promise<{ layer: Layer; host: string; directory: str
         { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
         { op: "config", id: "did", config: { data: dir, directory, dev: true } },
         { op: "config", id: "records", config: { data: dir } },
+        {
+          op: "config",
+          id: "cities",
+          config: { keyFile: join(dir, "city.json"), create: true, endpoint: `http://127.0.0.1:${hostPort}`, admit: "open" },
+        },
       ],
     },
   };
@@ -78,6 +83,7 @@ test("turning a service row off takes its endpoints, and those of the rows that 
   const http = app.ctx.get("http");
   expect(http?.paths()).toEqual([
     "dev-handle",
+    "pol-city",
     "rasl/",
     "zu-blob/",
     "zu-did",

@@ -4,7 +4,9 @@
   "type": "module",
   "description": "The pages a person uses in the browser: making an identity, keeping its keys, writing records, and logging in elsewhere.",
   "dependencies": {
+    "@pol/app-passport": "*",
     "@pol/app-services": "*",
+    "@pol/app-workshop": "*",
     "@pol/boot": "*",
     "@pol/cli": "*",
     "@pol/device": "*",

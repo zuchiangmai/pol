@@ -1,0 +1,767 @@
+// 工坊 (zumind 0123–0127): a city's apps, listed by its residents, installed
+// onto this device. It follows the approved design (apps/web/design/
+// kiln-ui.html): browse, one page per app, the install card, 已装, the city
+// switcher. It belongs to the boot group, so it runs with its real ctx (0132);
+// it draws through the workshop.page slot like any app. It does not configure
+// services (0126); problems show where they happen (0127).
+
+import { field, fields } from "@pol/boot/config";
+import {
+  type AppStatus,
+  CATEGORIES,
+  type City,
+  DEFAULT_TYPE,
+  LISTING_TYPE,
+  type Listing,
+  listingBody,
+  type Market,
+  marketOf,
+  readCity,
+  TAKEDOWN_TYPE,
+  type View,
+  v,
+} from "@pol/device";
+import { hasRole } from "@pol/zu";
+import type { Context } from "cordis";
+
+export const name = "app-workshop";
+export const inject = ["slots", "store", "projections", "apps", "services"];
+
+export interface Config {
+  /** The city this device lives in. */
+  readonly city: string;
+  /** Its name, as people say it. */
+  readonly label: string;
+}
+
+export const Config = fields<Config>({ city: field.string(""), label: field.string("本城") });
+
+interface Form {
+  name: string;
+  title: string;
+  summary: string;
+  version: string;
+  category: string;
+  code: string;
+  grants: string;
+  error: string | undefined;
+}
+
+interface State {
+  city: string;
+  known: string[];
+  tab: "browse" | "installed";
+  search: string;
+  chip: string;
+  selected: string | undefined;
+  installing: boolean;
+  admin: boolean;
+  switching: boolean;
+  address: string;
+  form: Form | undefined;
+  market: Market | undefined;
+  town: City | undefined;
+  loading: boolean;
+  error: string | undefined;
+}
+
+const emptyForm = (): Form => ({
+  name: "",
+  title: "",
+  summary: "",
+  version: "0.1.0",
+  category: "工具",
+  code: "",
+  grants: "{}",
+  error: undefined,
+});
+
+export function apply(ctx: Context, config: Config): void {
+  const home = config.city;
+  const s: State = {
+    city: home,
+    known: home ? [home] : [],
+    tab: "browse",
+    search: "",
+    chip: "全部",
+    selected: undefined,
+    installing: false,
+    admin: false,
+    switching: false,
+    address: "",
+    form: undefined,
+    market: undefined,
+    town: undefined,
+    loading: false,
+    error: undefined,
+  };
+  const me = (): string | undefined => ctx.get("keys")?.did();
+  const label = (city: string): string => (city === home ? config.label : short(city));
+  const projection = (city: string): string => `listings:${city}`;
+  const defined = new Set<string>();
+  let loadedAt = 0;
+
+  const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+  async function load(): Promise<void> {
+    const city = s.city;
+    if (!city) return;
+    s.loading = true;
+    s.error = undefined;
+    ctx.slots.refresh();
+    try {
+      if (!defined.has(city)) {
+        ctx.projections.define(projection(city), { query: { to: city, type: "app/*" }, fold: (records) => records });
+        defined.add(city);
+      }
+      const [records, town] = await Promise.all([
+        ctx.projections.value<Parameters<typeof marketOf>[1]>(projection(city)),
+        readCity(ctx.store, city),
+      ]);
+      if (city !== s.city) return;
+      s.town = town;
+      s.market = marketOf(city, records, town.state);
+      await ctx.apps.follow(s.market.listings);
+      // The design's rule: what the city takes down stops on every device that has it, and says why.
+      if (city === home) {
+        for (const app of ctx.apps.list()) {
+          if (app.city === home && app.enabled && s.market.takenDown.has(app.id)) await ctx.apps.setEnabled(app.id, false);
+        }
+      }
+      if (city === home) await ctx.apps.applyDefaults(home, s.market.listings, s.market.defaults);
+    } catch (err) {
+      s.error = message(err);
+    } finally {
+      s.loading = false;
+      loadedAt = Date.now();
+      ctx.slots.refresh();
+    }
+  }
+
+  async function act(fn: () => Promise<unknown>, onError: (text: string) => void): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      onError(message(err));
+    }
+    ctx.slots.refresh();
+  }
+
+  const listing = (id: string | undefined): Listing | undefined => s.market?.listings.find((l) => l.id === id);
+  const isCoordinator = (): boolean => {
+    const did = me();
+    return did !== undefined && s.town !== undefined && hasRole(s.town.state, did, "coordinator");
+  };
+  const isResident = (): boolean => {
+    const did = me();
+    return did !== undefined && (s.town?.state.residents.has(did) ?? false);
+  };
+
+  async function sign(type: string, id: string, ok: boolean): Promise<void> {
+    await ctx.store.write({ type, key: id, to: s.city, body: { app: id, ok } });
+    ctx.projections.refresh(projection(s.city));
+    await load();
+  }
+
+  // ---- views ----
+
+  const icon = (n: string, cls?: string): View => v("icon", { name: n, ...(cls ? { class: cls } : {}) });
+  const appIcon = (l: { icon: string; color: string }, size = ""): View =>
+    v("span", { class: `ic ${size} ${l.color}`.trim() }, icon(l.icon));
+  const err = (text: string | undefined): View => text && v("div", { class: "err" }, icon("i-alert"), text);
+
+  function bar(): View {
+    return v(
+      "div",
+      { class: "bar" },
+      v("div", { class: "apptitle" }, "工坊"),
+      v(
+        "div",
+        { class: "acts" },
+        v(
+          "button",
+          {
+            class: "btn",
+            onClick: () => {
+              s.switching = !s.switching;
+            },
+          },
+          v("span", { class: "crest" }),
+          label(s.city),
+          icon("i-down"),
+        ),
+        isResident() &&
+          v(
+            "button",
+            {
+              class: "btn accent",
+              onClick: () => {
+                s.form = s.form ? undefined : emptyForm();
+              },
+            },
+            icon("i-plus"),
+            "上架",
+          ),
+      ),
+    );
+  }
+
+  function switcher(): View {
+    if (!s.switching) return null;
+    return v(
+      "div",
+      { class: "pop" },
+      v("div", { class: "h" }, "工坊"),
+      s.known.map((city) =>
+        v(
+          "div",
+          {
+            class: city === s.city ? "o on" : "o",
+            onClick: () => {
+              s.city = city;
+              s.switching = false;
+              s.selected = undefined;
+              void load();
+            },
+          },
+          v("span", { class: "crest" }),
+          label(city),
+          city === home && v("span", { class: "end" }, "所在的城"),
+          city === s.city && icon("i-check", "chk"),
+        ),
+      ),
+      v("hr", {}),
+      v("div", { class: "field" }, v("input", { placeholder: "输入城的地址", value: s.address, onInput: (t) => (s.address = t.trim()) })),
+      v(
+        "button",
+        {
+          class: "btn",
+          onClick: () => {
+            if (!/^did:(zu|web):/.test(s.address)) return;
+            if (!s.known.includes(s.address)) s.known.push(s.address);
+            s.city = s.address;
+            s.address = "";
+            s.switching = false;
+            s.selected = undefined;
+            void load();
+          },
+        },
+        "前往",
+      ),
+    );
+  }
+
+  function visiting(): View {
+    if (s.city === home || !home) return null;
+    return v(
+      "div",
+      { class: "visiting" },
+      v("span", {}, `正在浏览${label(s.city)}的工坊`),
+      v(
+        "button",
+        {
+          class: "btn ghost",
+          onClick: () => {
+            s.city = home;
+            s.selected = undefined;
+            void load();
+          },
+        },
+        `返回${config.label}`,
+      ),
+    );
+  }
+
+  function toolbar(): View {
+    const installed = ctx.apps.list().length;
+    return v(
+      "div",
+      { class: "toolbar" },
+      v(
+        "div",
+        { class: "seg" },
+        v(
+          "span",
+          {
+            class: s.tab === "browse" ? "on" : "",
+            onClick: () => {
+              s.tab = "browse";
+            },
+          },
+          "浏览",
+        ),
+        v(
+          "span",
+          {
+            class: s.tab === "installed" ? "on" : "",
+            onClick: () => {
+              s.tab = "installed";
+            },
+          },
+          "已装 ",
+          v("span", { class: "num" }, installed),
+        ),
+      ),
+      s.tab === "browse" &&
+        v(
+          "label",
+          { class: "search" },
+          icon("i-search"),
+          v("input", { placeholder: "搜索应用或制作者", value: s.search, onInput: (t) => (s.search = t) }),
+        ),
+    );
+  }
+
+  function card(l: Listing): View {
+    const installed = ctx.apps.installed(l.id);
+    const services = missingServices(l);
+    return v(
+      "article",
+      {
+        class: "card",
+        onClick: () => {
+          s.selected = l.id;
+          s.installing = false;
+        },
+      },
+      appIcon(l),
+      v("h4", {}, l.title),
+      v("span", { class: "by" }, `${short(l.publisher)} · ${ago(l.at)}`),
+      v("p", {}, l.summary),
+      v(
+        "div",
+        { class: "foot" },
+        s.market?.defaults.has(l.id)
+          ? v("span", { class: "mark default" }, "本城默认")
+          : services.length > 0
+            ? v("span", { class: "mark block" }, icon("i-alert"), `本城未加载${services.join("、")}`)
+            : v("span", {}),
+        installed
+          ? v("button", { class: "btn ghost" }, icon("i-check"), "已安装")
+          : services.length > 0
+            ? v("button", { class: "btn", disabled: true }, "无法安装")
+            : v(
+                "button",
+                {
+                  class: "btn accent",
+                  onClick: () => {
+                    s.selected = l.id;
+                    s.installing = true;
+                  },
+                },
+                "安装",
+              ),
+      ),
+    );
+  }
+
+  function browse(): View {
+    const all = s.market?.listings ?? [];
+    const q = s.search.trim().toLowerCase();
+    const shown = all.filter(
+      (l) => (s.chip === "全部" || l.category === s.chip) && (!q || `${l.title} ${l.summary} ${l.publisher}`.toLowerCase().includes(q)),
+    );
+    return [
+      v(
+        "div",
+        { class: "chips" },
+        ["全部", ...CATEGORIES].map((c) =>
+          v(
+            "span",
+            {
+              class: c === s.chip ? "chip on" : "chip",
+              onClick: () => {
+                s.chip = c;
+              },
+            },
+            c,
+          ),
+        ),
+      ),
+      shown.length === 0 ? v("p", { class: "empty" }, s.loading ? "…" : "没有应用。") : v("div", { class: "grid" }, shown.map(card)),
+    ];
+  }
+
+  function installedView(): View {
+    const apps = ctx.apps.list();
+    const row = (a: AppStatus): View => {
+      const down = a.city === home && s.market?.takenDown.has(a.id);
+      const problem = a.error ?? (down ? "已被本城下架" : undefined);
+      return v(
+        "div",
+        { class: "item" },
+        appIcon(a, "sm"),
+        v(
+          "div",
+          {
+            onClick: () => {
+              s.tab = "browse";
+              s.selected = a.id;
+            },
+          },
+          v("b", {}, a.title),
+          problem ? err(problem) : v("div", { class: "sub" }, `${a.version} · ${label(a.city)}工坊`),
+        ),
+        down
+          ? v("span", { class: "switch off locked", title: "本城下架了这个应用" })
+          : v("span", {
+              class: a.enabled ? "switch" : "switch off",
+              title: a.enabled ? "停用" : "启用",
+              onClick: () =>
+                act(
+                  () => ctx.apps.setEnabled(a.id, !a.enabled),
+                  (t) => (s.error = t),
+                ),
+            }),
+      );
+    };
+    const byDefault = apps.filter((a) => a.byDefault);
+    const own = apps.filter((a) => !a.byDefault);
+    return v(
+      "div",
+      { class: "groups" },
+      byDefault.length > 0 && v("div", { class: "group" }, v("h5", {}, "本城默认"), byDefault.map(row)),
+      v("div", { class: "group" }, v("h5", {}, "自行安装"), own.length > 0 ? own.map(row) : v("p", { class: "empty" }, "还没有。")),
+    );
+  }
+
+  function grantsRows(l: Listing): View {
+    const rows: View[] = [];
+    const g = l.grants as { keys?: { types?: string[] }; data?: { read?: string[]; write?: string[] }; env?: { names?: string[] } };
+    for (const type of g.keys?.types ?? []) rows.push(row("i-key", "签", type, "以你的身份"));
+    for (const type of g.data?.read ?? []) rows.push(row("i-sheet", "读", type, "本机数据"));
+    for (const type of g.data?.write ?? []) rows.push(row("i-sheet", "写", type, "本机数据"));
+    const active = new Set(
+      ctx.services
+        .list()
+        .filter((x) => x.active !== undefined)
+        .map((x) => x.name),
+    );
+    for (const svc of l.services)
+      rows.push(
+        v(
+          "div",
+          { class: "r" },
+          v("span", { class: "ico" }, icon("i-spark")),
+          v("span", { class: "what" }, "服务", v("code", {}, svc)),
+          v("span", { class: active.has(svc) ? "who ok" : "who" }, active.has(svc) ? "可用" : "不可用"),
+        ),
+      );
+    return rows.length > 0 ? v("div", { class: "rows" }, rows) : null;
+  }
+
+  function row(ico: string, verb: string, what: string, who: string): View {
+    return v(
+      "div",
+      { class: ico === "i-key" ? "r key" : "r" },
+      v("span", { class: "ico" }, icon(ico === "i-sheet" ? "a-sheet" : ico)),
+      v("span", { class: "what" }, verb, v("code", {}, what)),
+      v("span", { class: "who" }, who),
+    );
+  }
+
+  function appPage(l: Listing): View {
+    const installed = ctx.apps.installed(l.id);
+    const versions = s.market?.listings.filter((x) => x.id === l.id) ?? [l];
+    const coordinator = isCoordinator();
+    const down = s.market?.takenDown.has(l.id) ?? false;
+    const byDefault = s.market?.defaults.has(l.id) ?? false;
+    return v(
+      "div",
+      { class: "app" },
+      v(
+        "div",
+        {
+          class: "crumb",
+          onClick: () => {
+            s.selected = undefined;
+            s.installing = false;
+            s.admin = false;
+          },
+        },
+        icon("i-left"),
+        "工坊",
+      ),
+      v(
+        "div",
+        { class: "hero" },
+        appIcon(l, "xl"),
+        v("div", { class: "name" }, v("h3", {}, l.title), v("div", { class: "tagline" }, l.summary)),
+        v(
+          "div",
+          { class: "acts" },
+          coordinator &&
+            v(
+              "button",
+              {
+                class: "btn ghost",
+                onClick: () => {
+                  s.admin = !s.admin;
+                },
+              },
+              icon("i-more"),
+            ),
+          installed
+            ? v(
+                "button",
+                {
+                  class: "btn ghost lg",
+                  onClick: () =>
+                    act(
+                      () => ctx.apps.uninstall(l.id),
+                      (t) => (s.error = t),
+                    ),
+                },
+                "卸载",
+              )
+            : v(
+                "button",
+                {
+                  class: "btn accent lg",
+                  disabled: missingServices(l).length > 0,
+                  onClick: () => {
+                    s.installing = true;
+                  },
+                },
+                "安装",
+              ),
+        ),
+      ),
+      s.admin &&
+        coordinator &&
+        v(
+          "div",
+          { class: "pop" },
+          v(
+            "div",
+            {
+              class: "o",
+              onClick: () =>
+                act(
+                  () => sign(TAKEDOWN_TYPE, l.id, !down),
+                  (t) => (s.error = t),
+                ),
+            },
+            down ? "恢复上架" : "下架",
+          ),
+          v(
+            "div",
+            {
+              class: "o",
+              onClick: () =>
+                act(
+                  () => sign(DEFAULT_TYPE, l.id, !byDefault),
+                  (t) => (s.error = t),
+                ),
+            },
+            byDefault ? "取消默认安装" : "设为默认安装",
+          ),
+        ),
+      s.installing && !installed && confirmCard(l),
+      err(s.error),
+      v(
+        "div",
+        { class: "facts" },
+        fact("制作者", short(l.publisher)),
+        fact("版本", l.version),
+        fact("更新", ago(l.at)),
+        fact("来源", `${label(s.city)}工坊`),
+        fact("ID", `${l.id.slice(0, 4)}…${l.id.slice(-4)}`, true),
+      ),
+      v(
+        "div",
+        { class: "cols" },
+        v(
+          "div",
+          { class: "main" },
+          v("div", {}, v("h5", {}, "介绍"), v("div", { class: "prose" }, v("p", {}, l.summary))),
+          v(
+            "div",
+            {},
+            v("h5", {}, "更新记录"),
+            v(
+              "div",
+              { class: "versions" },
+              versions.map((x) => v("div", { class: "ver" }, v("b", {}, x.version), v("span", {}, ""), v("span", {}, ago(x.at)))),
+            ),
+          ),
+        ),
+        v(
+          "div",
+          { class: "side" },
+          v("div", {}, v("h5", {}, "服务"), grantsRows(l) ?? v("p", { class: "empty" }, "不用服务。")),
+          v(
+            "div",
+            {},
+            v("h5", {}, "制作者"),
+            v(
+              "div",
+              { class: "maker" },
+              v("span", { class: "avatar" }, v("sigil", { value: l.publisher, size: 40 })),
+              v("div", {}, v("b", {}, short(l.publisher)), v("div", {}, v("span", { class: "ok" }, `${label(s.city)}居民`))),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  function confirmCard(l: Listing): View {
+    return v(
+      "div",
+      { class: "confirm" },
+      v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, `安装${l.title}`)),
+      grantsRows(l) ?? v("p", { class: "empty" }, "不用服务，也不以你的身份签名。"),
+      v(
+        "div",
+        { class: "foot" },
+        v(
+          "button",
+          {
+            class: "btn ghost",
+            onClick: () => {
+              s.installing = false;
+            },
+          },
+          "取消",
+        ),
+        v(
+          "button",
+          {
+            class: "btn accent",
+            onClick: () =>
+              act(
+                async () => {
+                  await ctx.apps.install(l, s.city, l.grants);
+                  s.installing = false;
+                  s.error = ctx.apps.installed(l.id)?.error;
+                },
+                (t) => (s.error = t),
+              ),
+          },
+          "安装",
+        ),
+      ),
+    );
+  }
+
+  function fact(k: string, value: string, mono = false): View {
+    return v("div", { class: "fact" }, v("span", { class: "k" }, k), v("span", { class: mono ? "v mono" : "v" }, value));
+  }
+
+  function publishForm(f: Form): View {
+    const input = (key: keyof Omit<Form, "error">, placeholder: string): View =>
+      v("div", { class: "field" }, v("input", { placeholder, value: f[key], onInput: (t) => (f[key] = t) }));
+    return v(
+      "div",
+      { class: "confirm" },
+      v("div", { class: "head" }, v("h4", {}, "上架")),
+      input("name", "短名，例如 minutes"),
+      input("title", "名称"),
+      input("summary", "简介"),
+      input("version", "版本"),
+      v(
+        "div",
+        { class: "chips" },
+        CATEGORIES.map((c) =>
+          v(
+            "span",
+            {
+              class: c === f.category ? "chip on" : "chip",
+              onClick: () => {
+                f.category = c;
+              },
+            },
+            c,
+          ),
+        ),
+      ),
+      v("textarea", { class: "code", placeholder: "代码", value: f.code, onInput: (t) => (f.code = t) }),
+      v("textarea", { class: "code", placeholder: "授权", value: f.grants, onInput: (t) => (f.grants = t) }),
+      err(f.error),
+      v(
+        "div",
+        { class: "foot" },
+        v(
+          "button",
+          {
+            class: "btn ghost",
+            onClick: () => {
+              s.form = undefined;
+            },
+          },
+          "取消",
+        ),
+        v(
+          "button",
+          {
+            class: "btn accent",
+            onClick: () =>
+              act(
+                async () => {
+                  const grants = JSON.parse(f.grants || "{}") as Record<string, unknown>;
+                  const body = listingBody({
+                    name: f.name,
+                    title: f.title,
+                    summary: f.summary,
+                    version: f.version,
+                    code: f.code,
+                    grants,
+                    category: f.category,
+                  });
+                  await ctx.store.write({ type: LISTING_TYPE, key: f.name, to: s.city, body });
+                  s.form = undefined;
+                  ctx.projections.refresh(projection(s.city));
+                  await load();
+                },
+                (t) => (f.error = t),
+              ),
+          },
+          "上架",
+        ),
+      ),
+    );
+  }
+
+  function missingServices(l: Listing): string[] {
+    const active = new Set(
+      ctx.services
+        .list()
+        .filter((x) => x.active !== undefined)
+        .map((x) => x.name),
+    );
+    return l.services.filter((svc) => !active.has(svc));
+  }
+
+  ctx.slots.register("workshop.page", (): View => {
+    if (!s.city) return v("p", { class: "empty" }, "这台设备还不属于哪座城。");
+    if (!s.loading && Date.now() - loadedAt > 10_000) void load();
+    const selected = listing(s.selected);
+    if (selected) return appPage(selected);
+    return v(
+      "div",
+      { class: "app" },
+      bar(),
+      switcher(),
+      visiting(),
+      s.form && publishForm(s.form),
+      toolbar(),
+      err(s.error),
+      s.tab === "browse" ? browse() : installedView(),
+    );
+  });
+}
+
+function short(did: string): string {
+  return did.length > 20 ? `${did.slice(0, 12)}…${did.slice(-4)}` : did;
+}
+
+function ago(at: number): string {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (s < 60) return "刚刚";
+  if (s < 3600) return `${Math.round(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.round(s / 3600)} 小时前`;
+  if (s < 7 * 86400) return `${Math.round(s / 86400)} 天前`;
+  if (s < 30 * 86400) return `${Math.round(s / (7 * 86400))} 周前`;
+  return `${Math.round(s / (30 * 86400))} 个月前`;
+}

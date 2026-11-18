@@ -8,9 +8,10 @@
     "./keys": "./src/keys.ts"
   },
   "dependencies": {
+    "@pol/boot": "*",
     "@pol/zu": "*",
     "cordis": "*",
-    "@pol/boot": "*"
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@pol/host": "*"

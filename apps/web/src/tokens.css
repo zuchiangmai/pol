@@ -1,0 +1,95 @@
+/* 设计变量：全城邦一份（ADR 0007 第 3 步）。共享组件（src/ui/）的外观只用这里的变量，不写死颜色。
+   颜色照 src/style.css 的城邦底色收出来（大理石的底、墨蓝的字、爱琴海的蓝、陶土）；字号、间距、圆角、阴影从各应用的 CSS 里常用的几档收出来。
+   亮暗两套，切换的规矩和 style.css 一样：跟系统走，:root[data-theme] 写了 light、dark 就照写的。 */
+:root {
+  --ui-bg: #f7f6f2;
+  --ui-raised: #ffffff;
+  --ui-ink: #14202b;
+  --ui-muted: #5f6b75;
+  --ui-line: #e3e1da;
+  --ui-soft: #eceff2;
+  --ui-soft-ink: #1f5f8b;
+  --ui-accent: #2e6fa6;
+  --ui-on-accent: #ffffff;
+  --ui-clay: #c8643c;
+  --ui-danger: #b3402e;
+  --ui-on-danger: #ffffff;
+  --ui-ok: #3e7b3b;
+  --ui-hover: color-mix(in srgb, var(--ui-ink) 6%, transparent);
+  --ui-overlay: rgb(8 16 28 / 38%);
+  --ui-focus: var(--ui-accent);
+
+  --ui-font: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --ui-font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --ui-text-xs: 12px;
+  --ui-text-sm: 14px;
+  --ui-text-md: 16px;
+  --ui-text-lg: 18px;
+  --ui-text-xl: 22px;
+  --ui-text-2xl: 28px;
+  --ui-leading: 1.55;
+
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 20px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+
+  --ui-radius-sm: 8px;
+  --ui-radius-md: 10px;
+  --ui-radius-lg: 12px;
+  --ui-radius-xl: 24px;
+  --ui-radius-full: 999px;
+
+  --ui-shadow-1: 0 1px 2px rgb(8 16 28 / 8%);
+  --ui-shadow-2: 0 8px 28px rgb(8 16 28 / 16%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  --ui-shadow-3: 0 24px 64px rgb(8 16 28 / 24%);
+
+  --ui-control-h: 44px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ui-bg: #0c1117;
+    --ui-raised: #15202b;
+    --ui-ink: #e6edf3;
+    --ui-muted: #93a1ae;
+    --ui-line: #1e2833;
+    --ui-soft: #15202b;
+    --ui-soft-ink: #8fc1ea;
+    --ui-accent: #5fa3db;
+    --ui-on-accent: #0c1117;
+    --ui-clay: #e08a5e;
+    --ui-danger: #f08a78;
+    --ui-on-danger: #0c1117;
+    --ui-ok: #8cc98a;
+    --ui-hover: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+    --ui-overlay: rgb(0 0 0 / 56%);
+    --ui-focus: var(--ui-accent);
+    --ui-shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+    --ui-shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 10%, transparent);
+    --ui-shadow-3: 0 24px 64px rgb(0 0 0 / 60%);
+  }
+}
+:root[data-theme="dark"] {
+  --ui-bg: #0c1117;
+  --ui-raised: #15202b;
+  --ui-ink: #e6edf3;
+  --ui-muted: #93a1ae;
+  --ui-line: #1e2833;
+  --ui-soft: #15202b;
+  --ui-soft-ink: #8fc1ea;
+  --ui-accent: #5fa3db;
+  --ui-on-accent: #0c1117;
+  --ui-clay: #e08a5e;
+  --ui-danger: #f08a78;
+  --ui-on-danger: #0c1117;
+  --ui-ok: #8cc98a;
+  --ui-hover: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  --ui-overlay: rgb(0 0 0 / 56%);
+  --ui-focus: var(--ui-accent);
+  --ui-shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+  --ui-shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  --ui-shadow-3: 0 24px 64px rgb(0 0 0 / 60%);
+}

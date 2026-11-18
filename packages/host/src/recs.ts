@@ -8,7 +8,7 @@ import { drisl, type Endpoint, type HandlerOptions, problem, readLimited } from 
 export const recs: Endpoint<
   Pick<
     HandlerOptions,
-    "storage" | "keys" | "live" | "dev" | "accepts" | "check" | "maxHeaderBytes" | "maxBodyBytes" | "maxRequestBytes" | "maxN"
+    "storage" | "keys" | "live" | "dev" | "accepts" | "check" | "kept" | "maxHeaderBytes" | "maxBodyBytes" | "maxRequestBytes" | "maxN"
   >
 > = {
   path: "zu-recs",

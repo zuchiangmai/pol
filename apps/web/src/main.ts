@@ -9,7 +9,7 @@
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
-import { deviceModules, renderView } from "@pol/device";
+import { deviceModules, redrawInto, renderView } from "@pol/device";
 import {
   authorize,
   bodyCid,
@@ -47,16 +47,44 @@ import {
   waitForSealed,
 } from "@pol/zu";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
+import { SPRITE } from "./icons.ts";
 import { forget, load, save } from "./keys.ts";
+import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
 hardenPage();
+// The city this host runs (pol-city), or the one the page was built for.
+const city =
+  (await fetch("/.well-known/pol-city").then(
+    (r) => (r.ok ? r.text() : undefined),
+    () => undefined,
+  )) ?? CITY;
+const cityLabel = "本城";
 const device = await boot(
   profiles.device,
-  [{ source: "page", patches: [{ op: "config", id: "host", config: { origin: HOST, city: CITY } }] }],
+  [
+    {
+      source: "page",
+      patches: [
+        { op: "config", id: "host", config: { origin: HOST, city } },
+        { op: "config", id: "store", config: { origin: HOST, directory: DIRECTORY, dev: DEV } },
+        { op: "config", id: "app-workshop", config: { city, label: cityLabel } },
+        { op: "config", id: "app-passport", config: { city, label: cityLabel } },
+      ],
+    },
+  ],
   {
-    modules: { ...deviceModules, "@pol/app-services": () => import("@pol/app-services") },
+    modules: {
+      ...deviceModules,
+      "@pol/app-services": () => import("@pol/app-services"),
+      "@pol/app-workshop": () => import("@pol/app-workshop"),
+      "@pol/app-passport": () => import("@pol/app-passport"),
+    },
   },
 );
+document.body.insertAdjacentHTML("afterbegin", SPRITE);
+// The person on this device, for the kernel's keys service, whatever page opens first.
+const unlocked = await load();
+if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
 
 const app = document.getElementById("app") as HTMLElement;
 const resolver = new DidResolver({ directory: DIRECTORY, dev: DEV, refreshMs: 0 });
@@ -102,17 +130,43 @@ async function home(token: number): Promise<void> {
   const held = await load();
   if (held) device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
   if (!held) {
+    // An identity V0.2 left on this origin is upgraded to Zu (upgrade.ts).
+    const old = await findOld().catch(() => undefined);
+    const status = h("p", { class: "muted" });
     show(
       token,
       h("h1", {}, "pol"),
-      h("p", { class: "muted" }, "这台设备上还没有身份。"),
+      old
+        ? h("p", {}, `这台设备上有旧版的身份「${old.name ?? old.id.slice(0, 8)}」。`)
+        : h("p", { class: "muted" }, "这台设备上还没有身份。"),
       h(
         "div",
         { class: "row" },
-        h("button", { onclick: () => go("#/new") }, "新建身份"),
+        old &&
+          h(
+            "button",
+            {
+              onclick: async () => {
+                status.textContent = "正在升级…";
+                try {
+                  const upgraded = await upgrade(old, DIRECTORY);
+                  await save(upgraded);
+                  markUpgraded(old, upgraded.did);
+                  await route();
+                } catch (err) {
+                  status.textContent = `没有升级成功：${err instanceof Error ? err.message : String(err)}`;
+                }
+              },
+            },
+            "升级到新版",
+          ),
+        h("button", { class: old ? "quiet" : "", onclick: () => go("#/new") }, "新建身份"),
         h("button", { class: "quiet", onclick: () => go("#/receive") }, "用已有的身份登录"),
+        h("button", { class: "quiet", onclick: () => go("#/passport") }, "护照"),
+        h("button", { class: "quiet", onclick: () => go("#/workshop") }, "工坊"),
         h("button", { class: "quiet", onclick: () => go("#/settings") }, "设置"),
       ),
+      status,
     );
     return;
   }
@@ -150,7 +204,7 @@ async function home(token: number): Promise<void> {
           h(
             "div",
             { class: good ? "muted ok" : "bad" },
-            `${new Date(Number(r.at)).toLocaleString()} · ${good ? "已核验" : "核验没有通过"}`,
+            `${new Date(Number(r.at)).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })} · ${good ? "已核验" : "核验没有通过"}`,
           ),
         ),
       );
@@ -183,7 +237,7 @@ async function home(token: number): Promise<void> {
     rotation &&
     h(
       "div",
-      { class: "card" },
+      { class: "box" },
       h("strong", {}, "保存恢复密钥"),
       h("p", { class: "muted" }, "换设备或丢了钥匙时要用它。存进密码管理器。"),
       h(
@@ -218,6 +272,11 @@ async function home(token: number): Promise<void> {
     );
 
   let confirmLeave = false;
+  const installed =
+    device.ctx
+      .get("apps")
+      ?.list()
+      .filter((a) => a.enabled).length ?? 0;
   show(
     token,
     h("h1", {}, "pol"),
@@ -230,9 +289,13 @@ async function home(token: number): Promise<void> {
     status,
     h("h2", {}, "我写的"),
     list,
+    installed > 0 && h("h2", {}, "应用"),
+    slotBox("home.apps", token),
     h(
       "div",
       { class: "row" },
+      h("button", { class: "quiet", onclick: () => go("#/passport") }, "护照"),
+      h("button", { class: "quiet", onclick: () => go("#/workshop") }, "工坊"),
       h("button", { class: "quiet", onclick: () => go("#/give") }, "交给另一台设备"),
       h("button", { class: "quiet", onclick: () => go("#/settings") }, "设置"),
       h(
@@ -431,21 +494,60 @@ async function loginPage(token: number): Promise<void> {
   opener.postMessage(READY, "*");
 }
 
-/** What the apps put in settings.pages, drawn by the kernel's renderer and drawn again after each click. */
-async function settings(token: number): Promise<void> {
+/** The slot on the page shown now, drawn again after each click and whenever an app asks. */
+let redrawSlot: (() => void) | undefined;
+device.ctx.get("slots")?.watch(() => redrawSlot?.());
+
+/** A box that holds what apps draw into `slot`, for the page with this token. */
+function slotBox(slot: string, token: number): HTMLElement {
   const box = h("div", {});
-  const report = (err: unknown): void => device.ctx.logger("settings").warn(err);
+  const report = (err: unknown): void => device.ctx.logger(slot).warn(err);
   const draw = (): void => {
-    const drawn = device.ctx.get("slots")?.draw("settings.pages") ?? [];
-    box.replaceChildren(...drawn.map((d) => renderView(d.view, document, report, redraw)));
+    if (token !== current) return;
+    const drawn = device.ctx.get("slots")?.draw(slot) ?? [];
+    redrawInto(
+      box,
+      drawn.map((d) => renderView(d.view, document, report, redraw)),
+    );
   };
   const redraw = (): void => {
     draw();
     void device.ctx.get("services")?.settled().then(draw);
   };
+  redrawSlot = draw;
   draw();
-  show(token, h("h1", {}, "设置"), h("p", {}, h("a", { href: "#/" }, "← 返回")), box);
+  return box;
 }
+
+function slotPage(slot: string, frame: (box: HTMLElement) => Child[], wide: boolean): (token: number) => Promise<void> {
+  return async (token) => {
+    app.className = wide ? "wide" : "";
+    show(token, ...frame(slotBox(slot, token)));
+  };
+}
+
+/** The way back to the home page, drawn as the design's crumb. */
+const back = (): HTMLElement => {
+  const link = h("a", { href: "#/", className: "back" }, "返回");
+  link.insertAdjacentHTML("afterbegin", '<svg aria-hidden="true"><use href="#i-left"/></svg>');
+  return h("p", {}, link);
+};
+const settings = slotPage(
+  "settings.pages",
+  (box) => [
+    back(),
+    h(
+      "div",
+      { class: "settings" },
+      h("nav", { class: "snav" }, h("span", { class: "on" }, "服务"), h("a", { href: "#/workshop" }, "应用")),
+      h("div", { class: "smain" }, box),
+    ),
+  ],
+  true,
+);
+const workshop = slotPage("workshop.page", (box) => [back(), box], true);
+// The passport fills the window, as in V0.2, and has its own way home in its bar.
+const passport = slotPage("passport.page", (box) => [box], false);
 
 const routes: Record<string, (token: number) => Promise<void>> = {
   "": home,
@@ -455,9 +557,13 @@ const routes: Record<string, (token: number) => Promise<void>> = {
   "#/give": give,
   "#/login": loginPage,
   "#/settings": settings,
+  "#/workshop": workshop,
+  "#/passport": passport,
 };
 async function route(): Promise<void> {
   current += 1;
+  redrawSlot = undefined;
+  app.className = "";
   await (routes[location.hash] ?? home)(current);
 }
 window.addEventListener("hashchange", () => void route());

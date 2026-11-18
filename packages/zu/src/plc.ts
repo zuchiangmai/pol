@@ -182,6 +182,8 @@ export interface GenesisInput {
   zuKeys: string[];
   /** Handles the DID claims, such as alice.4seas.example. */
   handles?: string[];
+  /** Service entries, such as a city's `pol` entry (specs/city.md). */
+  services?: PlcOperation["services"];
 }
 
 function zuMethods(zuKeys: readonly string[]): { [name: string]: string } {
@@ -197,7 +199,7 @@ export async function createGenesis(input: GenesisInput): Promise<{ did: string;
     rotationKeys: [input.rotation.didKey, ...(input.otherRotationKeys ?? [])],
     verificationMethods: zuMethods(input.zuKeys),
     alsoKnownAs: (input.handles ?? []).map((h) => `zu://${h}`),
-    services: {},
+    services: input.services ?? {},
     prev: null,
   };
   const op = (await signOperation(unsigned, input.rotation)) as PlcOperation;
