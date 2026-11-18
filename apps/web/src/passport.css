@@ -1,0 +1,1440 @@
+/* 护照的样子：一本藏青封皮的小册子，里面是米色的纸页，纸上有一层很淡的防伪细纹。
+   手机上一次一页，左右滑着翻（scroll-snap），下一页的边露出一点；宽的时候（@container app ≥ 720px）摊开，一次两页，中间一道书脊。 */
+.pp {
+  --pp-cover: #1d3b6a;
+  --pp-on: #d6e2f2;
+  --pp-paper: #f4efe3;
+  --pp-ink: #1c2530;
+  --pp-soft: #6a6557;
+  --pp-line: rgba(29, 59, 106, 0.14);
+  --pp-guilloche: rgba(29, 59, 106, 0.05);
+  height: 100%;
+  min-height: 480px;
+  display: flex;
+  flex-direction: column;
+  background: var(--pp-cover);
+  color: var(--pp-on);
+  position: relative;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pp {
+    --pp-cover: #0b1628;
+    --pp-paper: #19212e;
+    --pp-ink: #e6edf3;
+    --pp-soft: #9aa6b2;
+    --pp-line: rgba(214, 226, 242, 0.12);
+    --pp-guilloche: rgba(214, 226, 242, 0.035);
+  }
+}
+:root[data-theme="dark"] .pp {
+  --pp-cover: #0b1628;
+  --pp-paper: #19212e;
+  --pp-ink: #e6edf3;
+  --pp-soft: #9aa6b2;
+  --pp-line: rgba(214, 226, 242, 0.12);
+  --pp-guilloche: rgba(214, 226, 242, 0.035);
+}
+
+.pp-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 8px;
+  flex: none;
+}
+.pp-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5em;
+  text-align: center;
+  text-indent: 0.5em;
+  opacity: 0.85;
+}
+.pp-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.pp-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.pp-desk {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  position: relative;
+}
+.pp-book {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  padding: 8px 24px 12px;
+  scroll-padding: 0 24px;
+  scrollbar-width: none;
+  outline: none;
+}
+.pp-book::-webkit-scrollbar {
+  display: none;
+}
+.pp-flip {
+  display: none;
+}
+
+/* 一页纸 */
+.pp-page {
+  flex: 0 0 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  position: relative;
+  overflow: auto;
+  border-radius: 14px;
+  padding: 22px 22px 26px;
+  background-color: var(--pp-paper);
+  color: var(--pp-ink);
+  background-image:
+    repeating-radial-gradient(circle at 110% -10%, transparent 0 13px, var(--pp-guilloche) 13px 14px),
+    repeating-radial-gradient(circle at -10% 110%, transparent 0 17px, var(--pp-guilloche) 17px 18px);
+  display: flex;
+  flex-direction: column;
+}
+.pp-kicker {
+  margin: 0 0 18px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  color: var(--pp-soft);
+}
+.pp-here {
+  margin-left: 6px;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  color: var(--pp-ink);
+  opacity: 0.7;
+}
+
+/* 第一页：持照人 */
+.pp-holder {
+  align-items: center;
+  text-align: center;
+}
+.pp-photo {
+  margin: 6px 0 18px;
+  padding: 8px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--pp-paper) 60%, #ffffff);
+  box-shadow: 0 0 0 1px var(--pp-line);
+}
+.pp-photo .sigil {
+  display: block;
+  border-radius: 16px;
+}
+.pp-name {
+  margin: 0 0 6px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.pp-name.none {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--pp-soft);
+  text-decoration: none;
+  border-bottom: 1px dashed currentColor;
+}
+.pp-id {
+  color: var(--pp-soft);
+}
+/* 短名那一行是身份放进来的（排法在 identity.css），这里只定位置和颜色 */
+.pp-at {
+  align-self: stretch;
+  margin: 0 0 8px;
+  --muted: var(--pp-soft);
+}
+.pp-at .id-handle {
+  margin: 4px 0 0;
+  text-align: left;
+}
+.pp-at .id-handle-to {
+  justify-content: center;
+}
+.pp-facts {
+  display: flex;
+  gap: 36px;
+  margin: 22px 0 0;
+}
+.pp-facts dt {
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--pp-soft);
+}
+.pp-facts dd {
+  margin: 2px 0 0;
+  font-size: 30px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pp-holder .pp-btn.pp-show {
+  align-self: center;
+  flex: none;
+  margin-top: 26px;
+  padding: 0 32px;
+}
+.pp-mrz {
+  margin-top: auto;
+  padding-top: 24px;
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  font:
+    11px / 1.3 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  letter-spacing: 0.08em;
+  color: var(--pp-soft);
+  opacity: 0.7;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+}
+
+/* 签证页：底色跟这座城的指纹走一点点 */
+.pp-visa {
+  background-color: color-mix(in srgb, var(--pp-paper) 90%, hsl(var(--h) 55% 60%));
+}
+.pp-city {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.pp-city .sigil {
+  border-radius: 16px;
+  flex: none;
+}
+.pp-city h2 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.pp-city p {
+  margin: 4px 0 0;
+  color: var(--pp-soft);
+  font-size: 14px;
+}
+/* 签证页的页眉要给下面的章让地方：城徽小一号，名字小一号 */
+.pp-visa:not(.pp-stay) .pp-city {
+  gap: 12px;
+}
+.pp-visa:not(.pp-stay) .pp-city h2 {
+  font-size: 22px;
+}
+.pp-visa:not(.pp-stay) .pp-city p {
+  font-size: 13px;
+}
+.pp-kicker {
+  display: flex;
+  align-items: baseline;
+}
+.pp-pn {
+  margin-left: auto;
+  padding-left: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+}
+.pp-about {
+  margin: 18px 0 0;
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.pp-faces {
+  display: flex;
+}
+.pp-faces .sigil {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--pp-paper);
+}
+.pp-faces .sigil + .sigil {
+  margin-left: -8px;
+}
+/* 盖在页上的一方印：居民、我建的、在等准入、参观 */
+.pp-seal {
+  position: absolute;
+  right: 18px;
+  top: 58px;
+  padding: 6px 12px;
+  border: 3px double hsl(var(--h) 50% 40%);
+  border-radius: 10px;
+  color: hsl(var(--h) 50% 38%);
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.2em;
+  transform: rotate(-9deg);
+  opacity: 0.78;
+  pointer-events: none;
+}
+.pp-visa.wait .pp-seal,
+.pp-visa.visit .pp-seal {
+  border-style: dashed;
+  border-width: 2px;
+  opacity: 0.6;
+}
+/* 刚领到签证：章落下一次，一次到位就停 */
+.pp-visa.fresh .pp-seal {
+  animation: pp-stamp 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) 0.35s backwards;
+}
+@keyframes pp-stamp {
+  from {
+    transform: rotate(-9deg) translateY(-6px);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(-9deg);
+    opacity: 0.78;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-visa.fresh .pp-seal {
+    animation: none;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pp-seal {
+    color: hsl(var(--h) 60% 74%);
+    border-color: hsl(var(--h) 50% 62%);
+  }
+}
+:root[data-theme="dark"] .pp-seal {
+  color: hsl(var(--h) 60% 74%);
+  border-color: hsl(var(--h) 50% 62%);
+}
+.pp-acts {
+  margin-top: auto;
+  padding-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+/* 「⋯」：不常用的几样收在里面 */
+.pp-btn.pp-more-b {
+  width: 46px;
+  padding: 0;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.pp-more-b svg {
+  width: 20px;
+  height: 20px;
+}
+.pp-btn {
+  height: 46px;
+  padding: 0 18px;
+  border-radius: 14px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--pp-ink) 8%, transparent);
+  color: var(--pp-ink);
+}
+.pp-btn.primary {
+  background: var(--pp-cover);
+  color: var(--pp-on);
+  flex: 1 1 auto;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pp-btn.primary {
+    background: var(--pp-on);
+    color: var(--pp-cover);
+  }
+}
+:root[data-theme="dark"] .pp-btn.primary {
+  background: var(--pp-on);
+  color: var(--pp-cover);
+}
+.pp-to {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--pp-soft);
+}
+.pp-off {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  font-size: 12px;
+  color: var(--pp-soft);
+}
+.pp-empty {
+  margin: auto 0 16px;
+  color: var(--pp-soft);
+  text-align: center;
+}
+.pp-blank .pp-btn {
+  align-self: center;
+  flex: none;
+  padding: 0 28px;
+}
+.pp-blank .pp-btn + .pp-btn {
+  margin-top: 10px;
+}
+
+/* 一页签证是一张能翻的卡：正面是签证，背面是这座城的邮册（地址 /passport/<城>/medals 就是翻过来的）。
+   两面各是一整张纸，叠在一起转；背过去的那一面不接点击 */
+.pp-page.pp-turn {
+  background: none;
+  padding: 0;
+  overflow: visible;
+  perspective: 1800px;
+}
+.pp-card {
+  position: relative;
+  flex: 1;
+  border-radius: inherit;
+  box-shadow: inherit;
+  transform-style: preserve-3d;
+  transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.pp-turn.turned .pp-card {
+  transform: rotateY(180deg);
+}
+.pp-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 22px 22px 26px;
+  border-radius: inherit;
+  box-shadow: inherit;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background-color: color-mix(in srgb, var(--pp-paper) 90%, hsl(var(--h) 55% 60%));
+  background-image:
+    repeating-radial-gradient(circle at 110% -10%, transparent 0 13px, var(--pp-guilloche) 13px 14px),
+    repeating-radial-gradient(circle at -10% 110%, transparent 0 17px, var(--pp-guilloche) 17px 18px);
+}
+.pp-back {
+  transform: rotateY(180deg);
+}
+.pp-turn.turned .pp-front,
+.pp-turn:not(.turned) .pp-back {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-card {
+    transition: none;
+  }
+}
+
+/* 正面那一行：我在这座城领到的纪念章，小小的几张邮票叠着，一共几枚；点它（或者纸面）就翻过去。一枚都没有也在，翻过去是一句「暂无纪念章」 */
+.pp-medals {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  color: var(--pp-soft);
+  font-size: 14px;
+  text-align: left;
+}
+.pp-medals b {
+  color: var(--pp-ink);
+  font-size: 16px;
+}
+.pp-mini {
+  display: flex;
+}
+.pp-mini > span {
+  width: 30px;
+  height: 36px;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #fffdf7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transform: rotate(-4deg);
+}
+.pp-mini > span:nth-child(even) {
+  transform: rotate(5deg);
+}
+.pp-mini > span + span {
+  margin-left: -8px;
+}
+.pp-mini img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* 徽章没有纸：物件本身，顺着轮廓一道影子 */
+.pp-mini > span.bd {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.pp-mini > span.bd img {
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
+}
+.pp .badge-cap {
+  color: var(--pp-soft);
+}
+.pp-mini .sigil {
+  width: 22px;
+  height: 22px;
+}
+
+/* 背面：这座城的邮册。城、领了几枚；下面一格一枚，按时间编号 */
+.pp-album-head {
+  gap: 12px;
+}
+.pp-album-head .sigil {
+  border-radius: 12px;
+}
+.pp-album-head h2 {
+  font-size: 22px;
+}
+.pp-count {
+  margin: 0 0 0 auto;
+  color: var(--pp-soft);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.pp-count b {
+  font-size: 24px;
+  color: var(--pp-ink);
+  font-variant-numeric: tabular-nums;
+}
+.pp-back-to {
+  align-self: center;
+  margin-top: auto;
+  padding: 22px 12px 0;
+  font-size: 13px;
+  color: var(--pp-soft);
+}
+/* 翻到背面时新章等纸转过来再落下 */
+.pp-turn .pp-back .pp-slot.drop .pp-st {
+  animation-delay: 0.55s;
+}
+.pp-turn .pp-back .pp-slot.drop .postmark {
+  animation-delay: 1.3s;
+}
+
+/* 一页上的章：手机上两列（票缩到 0.74），摊开的时候三列原大。票下面一行这一场、一行日子 */
+.pp-sheet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 8px;
+  margin-top: 18px;
+  align-content: start;
+  justify-items: center;
+}
+.pp-sheet :is(.stamp-at, .badge-at) {
+  zoom: 0.74;
+}
+.pp-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  text-decoration: none;
+  text-align: center;
+}
+.pp-slot > b {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-slot-d {
+  margin-top: -4px;
+  font-size: 12px;
+  color: var(--pp-soft);
+  font-variant-numeric: tabular-nums;
+}
+.pp-st {
+  position: relative;
+  display: block;
+  line-height: 0;
+}
+/* 新章：翻到这一页以前先不露；翻到了落下一次（不超过 6px），邮戳随后盖上，停稳就不动；「新」翻离这一页就去掉。
+   填充只用 backwards（等的那一会儿是起点的样子），跑完就不留在 document.getAnimations() 里 */
+.pp-new {
+  position: absolute;
+  z-index: 1;
+  left: -6px;
+  top: -7px;
+  padding: 3px 5px 4px;
+  border-radius: 4px;
+  background: #b3362a;
+  color: #fff7f2;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  transform: rotate(-6deg);
+}
+.pp-slot.wait .pp-st {
+  opacity: 0;
+}
+.pp-slot.drop .pp-st {
+  animation: pp-drop 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+.pp-slot.drop .postmark {
+  animation: pp-ink 0.4s ease-out 0.75s backwards;
+}
+@keyframes pp-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes pp-ink {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-slot.drop .pp-st,
+  .pp-slot.drop .postmark {
+    animation: none;
+  }
+}
+
+.pp-dots {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  padding: 4px 0 calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.pp-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+.pp-dots i.on {
+  opacity: 0.95;
+  transform: scale(1.15);
+}
+
+/* 宽的时候摊开：一次两页，左页右页中间一道书脊 */
+@container app (min-width: 720px) {
+  .pp-desk {
+    align-items: center;
+    padding: 0 12px;
+  }
+  .pp-book {
+    flex: 0 1 980px;
+    margin: 0 auto;
+    gap: 0;
+    padding: 16px 0 20px;
+    scroll-padding: 0;
+    height: min(100%, 720px);
+  }
+  .pp-page {
+    flex-basis: 50%;
+    scroll-snap-align: none;
+    scroll-snap-stop: normal;
+    border-radius: 0;
+    padding: 34px 36px;
+  }
+  .pp-page:nth-child(odd) {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    border-radius: 18px 0 0 18px;
+    box-shadow: inset -18px 0 22px -18px rgba(0, 0, 0, 0.28);
+  }
+  .pp-page:nth-child(even) {
+    border-radius: 0 18px 18px 0;
+    box-shadow: inset 18px 0 22px -18px rgba(0, 0, 0, 0.22);
+  }
+  .pp-page:last-child:nth-child(odd) {
+    border-radius: 18px;
+  }
+  .pp-flip {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border-radius: 50%;
+    color: var(--pp-on);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+  .pp-flip svg {
+    width: 22px;
+    height: 22px;
+  }
+  .pp-page.pp-turn {
+    padding: 0;
+  }
+  .pp-turn .pp-face {
+    padding: 34px 36px;
+  }
+  .pp-sheet {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px 6px;
+  }
+  .pp-sheet :is(.stamp-at, .badge-at) {
+    zoom: 1;
+  }
+  .pp-city h2 {
+    font-size: 30px;
+  }
+}
+
+/* 我的码：弹出的纸上一块藏青，护照的颜色。纸在浮层里（不在 .pp 里面），颜色直接写 */
+.pp-code {
+  --pc: #1d3b6a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 16px 10px;
+  border-radius: 22px;
+  background: var(--pc);
+  color: #d6e2f2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pp-code {
+    --pc: #0b1628;
+  }
+}
+:root[data-theme="dark"] .pp-code {
+  --pc: #0b1628;
+}
+.pp-code-t {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  opacity: 0.85;
+}
+.pp-code-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pp-code-who .sigil {
+  border-radius: 16px;
+  box-shadow: 0 0 0 3px rgba(214, 226, 242, 0.25);
+}
+.pp-code-who b {
+  font-size: 22px;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.pp-code-city {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px 3px 4px;
+  border-radius: 999px;
+  background: rgba(214, 226, 242, 0.14);
+  font-size: 13px;
+  font-weight: 600;
+}
+.pp-code-city :is(.sigil, img, svg) {
+  border-radius: 50%;
+  flex: none;
+}
+.pp-code-qr {
+  width: min(280px, 72vw, 42vh);
+  aspect-ratio: 1;
+  margin-top: 8px;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 22px;
+  background: #ffffff;
+  display: grid;
+  place-items: center;
+}
+.pp-code-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pp-code-bar {
+  width: min(280px, 72vw, 42vh);
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(214, 226, 242, 0.2);
+  overflow: hidden;
+}
+.pp-code-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: #d6e2f2;
+  animation: pp-bar 30s linear forwards;
+}
+@keyframes pp-bar {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-code-bar i {
+    animation: none;
+    width: 100%;
+  }
+}
+.pp-code-acts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: min(280px, 72vw);
+  margin-top: 12px;
+}
+.pp-code-scan {
+  align-self: stretch;
+  height: 50px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #1d3b6a;
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.pp-code-scan svg {
+  width: 21px;
+  height: 21px;
+}
+.pp-code-acts .link {
+  height: 44px;
+  color: #d6e2f2;
+  font-weight: 600;
+}
+
+/* ---------- 叠在小册子上面的三页：相遇、一枚章、申请 ---------- */
+.pp-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--pp-cover);
+  color: var(--pp-on);
+}
+.pp-icon-gap {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+.pp-layer .chip {
+  margin: 0;
+}
+.chip.pp-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #3e7b3b;
+  border-color: #3e7b3b;
+  color: #ffffff;
+  font-weight: 700;
+}
+.chip.pp-ok svg {
+  width: 14px;
+  height: 14px;
+}
+.chip.pp-warn {
+  color: #f3c6a2;
+  border-color: currentColor;
+}
+.chip.pp-friend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 9px;
+  background: #1f6f6b;
+  border-color: #1f6f6b;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.chip.pp-friend svg {
+  width: 16px;
+  height: 16px;
+}
+/* 相遇：上半是这个人（藏青的封皮上），下半一张米色的纸 */
+.pp-met-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 24px 30px;
+  text-align: center;
+  flex: none;
+}
+.pp-met-photo {
+  display: block;
+  padding: 8px;
+  border-radius: 30px;
+  background: rgba(244, 239, 227, 0.12);
+}
+.pp-met-photo > .sigil {
+  display: block;
+  border-radius: 22px;
+}
+.pp-met-who h2 {
+  margin: 8px 0 0;
+  font-size: 28px;
+  line-height: 1.2;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+.pp-met-who p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.pp-met-who .mono {
+  font-size: 13px;
+  opacity: 0.72;
+}
+.pp-met-paper {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  background: var(--pp-paper);
+  color: var(--pp-ink);
+}
+.pp-met-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pp-met-city {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pp-ink) 8%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+}
+.pp-met-city :is(.sigil, img, svg) {
+  border-radius: 50%;
+  flex: none;
+}
+.pp-met-where {
+  margin: 0;
+  font-size: 14px;
+  color: var(--pp-soft);
+}
+.pp-met-acts {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pp-met-acts .dom-view:empty {
+  display: none;
+}
+/* 主动作那一块排最前（放进来的应用各画各的，护照只管次序）。插槽和 dom-view 的外壳都是 display: contents，排的是各块自己的根 */
+.pp-met-acts .dom-view > * {
+  order: 1;
+}
+.pp-met-acts .dom-view > .lead {
+  order: 0;
+}
+.pp-met-links {
+  display: flex;
+  justify-content: center;
+}
+.pp-met-links .link {
+  height: 44px;
+  color: var(--pp-ink);
+  font-weight: 600;
+}
+.pp-tally {
+  position: relative;
+  display: block;
+  width: var(--s);
+  height: var(--s);
+}
+.pp-tally > span {
+  position: absolute;
+  inset: 0;
+}
+.pp-tally .sigil {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 22%;
+}
+.pp-tally .l {
+  clip-path: polygon(0 0, 50% 0, 42% 25%, 50% 50%, 42% 75%, 50% 100%, 0 100%);
+}
+.pp-tally .r {
+  clip-path: polygon(50% 0, 100% 0, 100% 100%, 50% 100%, 42% 75%, 50% 50%, 42% 25%);
+}
+/* 一枚章：邮票放大一些 */
+.pp-layer > .pp-page {
+  flex: 1 0 auto;
+  margin: 8px 24px calc(18px + env(safe-area-inset-bottom, 0px));
+  scroll-snap-align: none;
+}
+.pp-one {
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.pp-one .pp-kicker {
+  align-self: flex-start;
+  margin-bottom: 4px;
+}
+.pp-one-stamp {
+  margin: 6px 0 52px;
+  transform: scale(1.32);
+  transform-origin: top center;
+}
+.pp-one h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+.pp-one-meta {
+  margin: 0;
+  font-size: 14px;
+  color: var(--pp-soft);
+}
+.pp-one-slot {
+  align-self: stretch;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--pp-line);
+  text-align: start;
+}
+.pp-one-slot:not(:has(.dom-view > *)) {
+  display: none;
+}
+/* 签到、签收两行，底下一行两条签名都验过 */
+.pp-one-facts {
+  align-self: stretch;
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pp-ink) 5%, transparent);
+  text-align: start;
+  font-size: 14px;
+}
+.pp-one-facts div {
+  display: flex;
+  gap: 14px;
+}
+.pp-one-facts dt {
+  min-width: 3em;
+  color: var(--pp-soft);
+}
+.pp-one-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pp-one-ok {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: hsl(150 40% 30%);
+}
+.pp-one-ok svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pp-one-ok {
+    color: hsl(150 40% 68%);
+  }
+}
+:root[data-theme="dark"] .pp-one-ok {
+  color: hsl(150 40% 68%);
+}
+.pp-one-acts {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.pp-one-acts .pp-btn {
+  padding: 0 22px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+/* 同一叠的上一枚、下一枚 */
+.pp-one-nav {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--pp-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pp-one-nav .pp-icon {
+  color: var(--pp-ink);
+}
+.pp-one-nav .pp-icon:disabled {
+  opacity: 0.25;
+}
+.pp-one {
+  touch-action: pan-y;
+}
+/* 申请表：纸从底下升起来，上面一层暗的 */
+.pp-apl {
+  background: none;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.pp-apl-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 16, 28, 0.5);
+}
+.pp-apl-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 88%;
+  overflow: auto;
+  padding: 10px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+.pp-apl-grip {
+  align-self: center;
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.pp-apply-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pp-apply-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+.pp-apply-head :is(.sigil, img, svg) {
+  border-radius: 11px;
+  flex: none;
+}
+.pp-apl-go {
+  flex: none;
+  height: 54px;
+}
+.pp-apl .pp-to {
+  margin: -6px 0 0;
+  text-align: center;
+  color: var(--muted);
+}
+@container app (min-width: 720px) {
+  .pp-met-who,
+  .pp-met-paper {
+    width: min(560px, 100%);
+    margin-inline: auto;
+    box-sizing: border-box;
+  }
+  .pp-met-paper {
+    flex: none;
+    border-radius: 24px;
+    margin-bottom: 28px;
+  }
+  .pp-layer > .pp-page {
+    width: min(560px, 100%);
+    margin: 8px auto 28px;
+    box-sizing: border-box;
+    flex: none;
+    min-height: 560px;
+  }
+  .pp-apl {
+    justify-content: center;
+    align-items: center;
+  }
+  .pp-apl-sheet {
+    width: min(480px, 92%);
+    border-radius: 24px;
+  }
+}
+
+/* 邀请链接的那张纸：城的印纹、名字、谁请的；然后是起名字和「入城」 */
+.pp-inv {
+  display: grid;
+  gap: 12px;
+}
+.pp-inv > .meta {
+  margin: 0;
+}
+.pp-inv-bad {
+  font-size: 17px;
+  margin: 8px 0 4px;
+}
+.pp-inv-ok {
+  margin: 0;
+  color: var(--ok, var(--muted));
+  font-weight: 600;
+}
+
+/* 邀请链接铺满整屏：城的封面在上，下面一步一步（起名字、存账号、入城） */
+.sheet-wrap:has(.pp-inv) {
+  align-items: stretch;
+  padding: 0;
+}
+.sheet:has(.pp-inv) {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  height: 100dvh;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.sheet:has(.pp-inv)::before {
+  display: none;
+}
+.pp-inv {
+  width: min(440px, 100%);
+  margin: 0 auto;
+}
+.pp-inv-hero {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pp-inv-hero h2 {
+  font-size: 30px;
+  margin: 10px 0 0;
+}
+.pp-inv-hero .meta {
+  margin: 0;
+}
+.pp-inv-about {
+  color: var(--ink);
+  opacity: 0.8;
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 6px 0 0;
+  text-align: center;
+}
+.pp-inv-faces {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+.pp-step {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin: 14px 0 6px;
+}
+/* 填写名字那一屏：城的印纹和城名缩成一行，知道这是在为哪座城填 */
+.pp-inv .btn.big {
+  width: 100%;
+  height: 50px;
+  font-size: 17px;
+  margin-top: 12px;
+}
+.pp-inv-login {
+  display: block;
+  margin: 14px auto 0;
+}
+/* 第一次进城 */
+.pp-welcome {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.pp-welcome h2 {
+  margin: 10px 0 0;
+}
+.pp-next {
+  width: 100%;
+  text-align: left;
+  margin: 12px 0;
+}
+.pp-next li {
+  align-items: center;
+}
+/* 邀请页右上角换语言：来的人不一定读中文 */
+.pp-inv-lang {
+  display: flex;
+  justify-content: flex-end;
+  margin: -8px 0 4px;
+}
+
+/* 申请表里的几格（申请那一层 .pp-apl 里）：协调者写的申请说明、几格可以不写的 */
+.pp-apply-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--soft-ink, var(--ink));
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pp-lab {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pp-lab textarea {
+  font-family: inherit;
+  resize: vertical;
+}
+.pp-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+/* 没准入：协调者写的为什么 */
+.pp-why {
+  font-style: italic;
+}
+
+/* 驻留凭证：往期的颜色淡一点，章还在 */
+.pp-stay.past {
+  filter: saturate(0.55);
+}
+.pp-stay .pp-about {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 申请表：这座城开着的几期，一期一张卡 */
+.pp-progs {
+  display: grid;
+  gap: 10px;
+}
+.pp-prog {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  text-align: left;
+}
+.pp-prog b {
+  font-size: 17px;
+}
+.pp-prog span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.pp-need {
+  color: var(--danger, #b3261e);
+  font-style: normal;
+}
+/* 申请那一层里：「驻留计划」「只申请入城」两个小标题，一期的申请表头上写着是哪座城的 */
+.pp-apl .pp-step {
+  margin: 4px 0 -6px;
+}
+.pp-apply-head .pp-step {
+  margin: 0 0 2px;
+}
+.pp-apl .pp-empty {
+  margin: 4px 0;
+}
+
+/* 游客的持照人页：还没有持照人，只有两条路，一样大 */
+.pp-guest {
+  justify-content: center;
+}
+.pp-fork {
+  display: grid;
+  gap: 12px;
+  width: min(280px, 100%);
+  margin-top: 22px;
+}
+.pp-fork .pp-btn {
+  width: 100%;
+}
+
+/* 「⋯」弹出的那张纸：一行一样 */
+.pp-more {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+.pp-more-i {
+  padding: 14px 2px;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  font-size: 16px;
+  color: inherit;
+  background: none;
+}
+.pp-more-i:last-child {
+  border-bottom: 0;
+}

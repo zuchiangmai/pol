@@ -1,7 +1,21 @@
 {
   "root": true,
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["**", "!**/node_modules", "!vectors", "!**/*.md", "!.worktrees", "!vendor", "!**/dist"] },
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!vectors",
+      "!**/*.md",
+      "!.worktrees",
+      "!vendor",
+      "!**/dist",
+      "!apps/web/design",
+      "!apps/web/src/kiln.css",
+      "!apps/web/src/passport.css",
+      "!apps/web/src/tokens.css"
+    ]
+  },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 140 },
   "linter": {
     "rules": {

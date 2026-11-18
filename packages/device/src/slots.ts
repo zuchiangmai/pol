@@ -35,7 +35,7 @@ export interface SlotConfig {
 export class SlotService extends Service implements AppFacing {
   static readonly Config = fields<SlotConfig>({ open: field.strings([]) });
 
-  readonly [appSurface] = ["register"];
+  readonly [appSurface] = ["register", "refresh"];
   private readonly opened = new Set<string>();
   private readonly entries = new Map<string, { plugin: string; component: SlotComponent }[]>();
   private readonly listeners = new Set<() => void>();
@@ -87,6 +87,11 @@ export class SlotService extends Service implements AppFacing {
       this.listeners.add(listener);
       return () => this.listeners.delete(listener);
     }, "slots.watch");
+  }
+
+  /** Asks the shell to draw again, for an app whose data has just come. */
+  refresh(): void {
+    this.notify();
   }
 
   private notify(): void {

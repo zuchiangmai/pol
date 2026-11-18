@@ -7,9 +7,19 @@ import type { Layer } from "@pol/boot";
 export const bundle = {
   source: "pol-dev",
   patches: [
-    { op: "insert", row: { id: "devdir", name: "@pol/devdir/server", config: { port: 4101, hostname: "127.0.0.1" } } },
+    // Kept in a file, so the dev city's DID is still there after a restart.
+    {
+      op: "insert",
+      row: { id: "devdir", name: "@pol/devdir/server", config: { port: 4101, hostname: "127.0.0.1", file: ".dev-data/directory.jsonl" } },
+    },
     { op: "config", id: "did", config: { data: ".dev-data", directory: "http://127.0.0.1:4101", dev: true } },
     { op: "config", id: "records", config: { data: ".dev-data" } },
     { op: "config", id: "auth", config: { loginPage: "http://localhost:4102/#/login" } },
+    // A city of its own for development: made on first start, every join admitted.
+    {
+      op: "config",
+      id: "cities",
+      config: { keyFile: ".dev-data/city.json", create: true, endpoint: "http://localhost:4102", admit: "open" },
+    },
   ],
 } as const satisfies Layer;

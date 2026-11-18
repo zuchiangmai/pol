@@ -20,6 +20,8 @@ declare module "cordis" {
   interface Events {
     /** A capability event (ARCHITECTURE.md "事件"): asked just before a verified record is kept; a word refuses it. */
     "records/check"(header: Header, cid: Cid): Stat | undefined;
+    /** A record event: a record was kept for the first time, its body with it when it came. */
+    "records/kept"(header: Header, cid: Cid): void;
   }
 }
 
@@ -48,6 +50,7 @@ export default class RecordsService extends Service {
       live: this.live,
       dev: ctx.did.dev,
       check: (header, cid) => ctx.bail("records/check", header, cid),
+      kept: (header, cid) => ctx.emit("records/kept", header, cid),
     });
     ctx.logger("records").info("data in %s", root);
   }

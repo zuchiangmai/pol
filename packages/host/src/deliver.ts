@@ -38,6 +38,8 @@ export interface HostOptions {
    * else is kept in between: a word refuses the record, undefined keeps it.
    */
   check?: (header: Header, cid: Cid) => Stat | undefined;
+  /** Told of each record kept for the first time, once its body is kept too or found missing. */
+  kept?: (header: Header, cid: Cid) => void;
 }
 
 export class BadRequest extends Error {
@@ -91,6 +93,7 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
   const { recs, blocks } = readDelivery(request);
   const stat: Record<string, Stat> = {};
   const used = new Set<string>();
+  const fresh: [Header, Cid][] = [];
 
   for (const rec of recs) {
     const bytes = encode(rec);
@@ -129,7 +132,10 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
     }
     const store = storage.person(h.by);
     const isNew = store.put(cid, bytes, h);
-    if (isNew) opts.live?.publish(cid, h);
+    if (isNew) {
+      opts.live?.publish(cid, h);
+      fresh.push([h, cid]);
+    }
 
     if (h.body === null) {
       applyRemoval(store, h, storage);
@@ -166,5 +172,6 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
     const bodyCid = Cid.parse(bodyId);
     for (const store of storage.stores()) if (store.wants(bodyCid)) store.putBody(bodyCid, bytes);
   }
+  for (const [header, cid] of fresh) opts.kept?.(header, cid);
   return stat;
 }

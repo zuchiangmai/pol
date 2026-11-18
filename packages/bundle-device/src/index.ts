@@ -15,7 +15,10 @@ export const bundle = {
     { op: "insert", row: { id: "confirm", name: "@pol/device/confirm" } },
     { op: "insert", row: { id: "services", name: "@pol/device/services" } },
     { op: "insert", row: { id: "env", name: "@pol/device/env" } },
-    { op: "insert", row: { id: "slots", name: "@pol/device/slots", config: { open: ["settings.pages"] } } },
+    {
+      op: "insert",
+      row: { id: "slots", name: "@pol/device/slots", config: { open: ["settings.pages", "workshop.page", "passport.page", "home.apps"] } },
+    },
     { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal" } } },
     {
       op: "insert",
@@ -28,6 +31,34 @@ export const bundle = {
       },
     },
     { op: "insert", row: { id: "host", name: "@pol/device/host-link", config: { origin: "http://127.0.0.1:4100" } } },
+    {
+      op: "insert",
+      row: {
+        id: "store",
+        name: "@pol/device/store",
+        config: { origin: "http://127.0.0.1:4100", directory: "https://plc.zuzalu.ink", dev: false },
+      },
+    },
+    { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
+    { op: "insert", row: { id: "apps", name: "@pol/device/apps", config: { key: "pol.apps" } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
+    {
+      op: "insert",
+      row: {
+        id: "app-workshop",
+        name: "@pol/app-workshop",
+        config: { city: "", label: "本城" },
+        intercept: { keys: { types: ["app/listing", "app/takedown", "app/default"] } },
+      },
+    },
+    {
+      op: "insert",
+      row: {
+        id: "app-passport",
+        name: "@pol/app-passport",
+        config: { city: "", label: "本城" },
+        intercept: { keys: { types: ["city/role", "pol/passport"] } },
+      },
+    },
   ],
 } as const satisfies Layer;
