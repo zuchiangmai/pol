@@ -2,12 +2,13 @@
 // (zumind 0132) and the boot-group apps. The page adds a layer with its own
 // origin for the host row.
 //
-// Sensitive record types, signed only with the person's yes each time (pol's
-// default, zumind 0110): passes (cap/grant), and publishing or withdrawing an
-// app (app/listing, app/withdrawal; zumind 0135). A city's governance records
-// (city/role) are signed without a dialog (zumind 0142): joining is every
-// newcomer's first step, and an app that signs them was granted the type
-// when it was installed.
+// Sensitive record types, signed only with the person's yes each time in the
+// kernel's dialog: passes (cap/grant) alone. Signing asks as little as it can
+// (zumind 0142): a city's governance records (city/role) and publishing or
+// withdrawing an app (app/listing, app/withdrawal) are signed without a
+// dialog. The person agreed when they installed the app that signs them, and
+// again with the button they pressed. The list is this row's config, so a
+// layer can put a type back; 出品 keeps what the dialog says of its two types.
 
 import type { Layer } from "@pol/boot";
 
@@ -16,7 +17,7 @@ export const bundle = {
   patches: [
     {
       op: "insert",
-      row: { id: "keys", name: "@pol/device/keys", config: { sensitive: ["cap/grant", "app/listing", "app/withdrawal"] } },
+      row: { id: "keys", name: "@pol/device/keys", config: { sensitive: ["cap/grant"] } },
     },
     { op: "insert", row: { id: "confirm", name: "@pol/device/confirm" } },
     { op: "insert", row: { id: "services", name: "@pol/device/services" } },

@@ -3,8 +3,9 @@
 // loaded through the loader. A resident picks a code file, publishes it, and
 // the workshop shows it at once; a new version lists what it adds; withdrawing
 // takes it out of the workshop while devices that have it keep it; the city's
-// takedown stops new versions. Every signature goes through the person's
-// dialog, and the workshop has no way to publish.
+// takedown stops new versions. No signature asks in a dialog (zumind 0142),
+// and the workshop has no way to publish. With the two types listed as
+// sensitive again, the dialog says what 出品 describes.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttp, type Server } from "node:http";
@@ -37,7 +38,7 @@ import {
   submitOperation,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 const deviceVersion = (JSON.parse(readFileSync(new URL("../../device/package.json", import.meta.url), "utf8")) as { version: string })
   .version;
@@ -50,6 +51,9 @@ let city: string;
 let me: { did: string; signer: ReturnType<typeof secretKeySigner> };
 let directory: string;
 let catalog: Server;
+
+/** Whether the device's layer lists 出品's two record types as sensitive again, so the dialog asks. */
+let asking = false;
 
 /** The person's dialog, in a test: it keeps what it was asked and answers `answer`. */
 class Dialog extends Service implements Confirmer {
@@ -140,6 +144,7 @@ beforeEach(async () => {
       { op: "config", id: "log", config: { level: 0 } },
       { op: "disabled", id: "host", disabled: true },
       { op: "disabled", id: "confirm", disabled: true },
+      ...(asking ? [{ op: "config" as const, id: "keys", config: { sensitive: ["cap/grant", "app/listing", "app/withdrawal"] } }] : []),
       { op: "config", id: "link", config: { origin } },
       { op: "config", id: "store", config: { directory, dev: true } },
       {
@@ -319,16 +324,12 @@ test("code that is not a pol app says so, and nothing can be published", async (
   expect(button(draw("push.page"), "发布")?.props.disabled).toBe(true);
 });
 
-test("publishing asks the person in the kernel's dialog, and the workshop shows the app at once", async () => {
+test("publishing asks nothing in a dialog, and the workshop shows the app at once", async () => {
   await becomeResident();
   // The workshop has been drawn before: what 出品 writes still shows at its next draw.
   await shows("workshop.page", "历书");
   await publishMinutes();
-
-  const asked = Dialog.asked.filter((x) => x.plugin === "app-push");
-  expect(asked).toHaveLength(1);
-  expect(asked[0]).toMatchObject({ plugin: "app-push", record: { type: "app/listing", key: "minutes" } });
-  expect(asked[0]?.prompt).toMatchObject({ title: "发布会议纪要", yes: "签名并发布" });
+  expect(Dialog.asked).toEqual([]);
 
   const workshop = await shows("workshop.page", "会议纪要");
   expect(text(workshop)).toContain("录音转写");
@@ -340,17 +341,6 @@ test("publishing asks the person in the kernel's dialog, and the workshop shows 
   const list = text(await shows("push.page", "已发布"));
   expect(list).toContain("minutes");
   expect(list).toContain("1.2.0");
-});
-
-test("when the person says no, nothing is written", async () => {
-  await becomeResident();
-  Dialog.answer = false;
-  click(await shows("push.page", "你还没有发布应用"), "新应用");
-  pick(draw("push.page"), "minutes-1.2.0.js", MINUTES);
-  type(draw("push.page"), "名称", "会议纪要");
-  click(draw("push.page"), "发布");
-  await shows("push.page", "did not confirm app/listing");
-  expect(await store().query({ to: city, type: "app/listing" })).toEqual([]);
 });
 
 test("a short name already used is refused, pointing to 发新版本", async () => {
@@ -403,7 +393,7 @@ test("withdrawing takes the app out of the workshop; devices that have it keep i
   click(draw("push.page"), "更多");
   click(draw("push.page"), "撤下");
   await shows("push.page", "已撤下");
-  expect(Dialog.asked.at(-1)).toMatchObject({ record: { type: "app/withdrawal" }, prompt: { yes: "签名并撤下" } });
+  expect(Dialog.asked).toEqual([]);
   expect(button(draw("push.page"), "发新版本")).toBeUndefined();
   expect((await market()).listings).toEqual([]);
   expect((await market()).withdrawn.has(id)).toBe(true);
@@ -455,13 +445,13 @@ test("unloading 出品's row takes its page away", async () => {
   expect(device.ctx.get("slots")?.draw("push.page")).toEqual([]);
 });
 
-test("an app that came with pol is published from the page's catalogue with one press, through the same dialog", async () => {
+test("an app that came with pol is published from the page's catalogue with one press", async () => {
   await becomeResident();
   const page = await shows("push.page", "随 pol 来的应用");
   expect(text(page)).toContain("历书");
   click(page, "发布");
   await shows("push.page", "已发布");
-  expect(Dialog.asked.map((r) => r.record.type)).toContain("app/listing");
+  expect(Dialog.asked).toEqual([]);
   const listed = marketOf(city, await store().query({ to: city, type: "app/*" }), (await readCity(store(), city)).state).listings;
   expect(listed.map((l: Listing) => [l.name, l.version, l.grants])).toEqual([["almanac", "0.1.0", { keys: { types: ["almanac/day"] } }]]);
   // Published at this version: it is no longer offered.
@@ -484,4 +474,42 @@ test("the workshop shows the apps that came with pol without anyone publishing t
   );
   expect(device.ctx.get("apps")?.installed(id)?.grants).toEqual({ keys: { types: ["almanac/day"] } });
   expect(device.ctx.get("apps")?.installed(id)?.error).toBeUndefined();
+});
+
+describe("on a device whose layer lists 出品's two record types as sensitive again", () => {
+  beforeAll(() => {
+    asking = true;
+  });
+  afterAll(() => {
+    asking = false;
+  });
+
+  test("publishing asks in the kernel's dialog, with what 出品 says of the record being signed", async () => {
+    await becomeResident();
+    await publishMinutes();
+    const asked = Dialog.asked.filter((x) => x.plugin === "app-push");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ plugin: "app-push", record: { type: "app/listing", key: "minutes" } });
+    expect(asked[0]?.prompt).toMatchObject({ title: "发布会议纪要", yes: "签名并发布" });
+  });
+
+  test("when the person says no, nothing is written", async () => {
+    await becomeResident();
+    Dialog.answer = false;
+    click(await shows("push.page", "你还没有发布应用"), "新应用");
+    pick(draw("push.page"), "minutes-1.2.0.js", MINUTES);
+    type(draw("push.page"), "名称", "会议纪要");
+    click(draw("push.page"), "发布");
+    await shows("push.page", "did not confirm app/listing");
+    expect(await store().query({ to: city, type: "app/listing" })).toEqual([]);
+  });
+
+  test("withdrawing asks too, saying what it does", async () => {
+    await becomeResident();
+    await publishMinutes();
+    click(draw("push.page"), "更多");
+    click(draw("push.page"), "撤下");
+    await shows("push.page", "已撤下");
+    expect(Dialog.asked.at(-1)).toMatchObject({ record: { type: "app/withdrawal" }, prompt: { yes: "签名并撤下" } });
+  });
 });
