@@ -26,6 +26,22 @@ export interface City {
   readonly state: CityState;
 }
 
+/** The city's own record of what it is called (pol's type, zumind 0110; the host signs it as the city, packages/host cities.ts). */
+export const CITY_CARD_TYPE = "pol/city";
+export const CITY_CARD_KEY = "card";
+
+/**
+ * What a city calls itself: the name in the pol/city record the city signed,
+ * read from its host and checked here like any record. Undefined when the
+ * city has signed none, or none that checks.
+ */
+export async function readCityName(store: RecordClient, did: string): Promise<string | undefined> {
+  const records = await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
+  const card = records.find((r) => r.header.by === did && r.header.key === CITY_CARD_KEY);
+  const name = card?.body?.name;
+  return typeof name === "string" && name !== "" ? name : undefined;
+}
+
 export async function readCity(store: RecordClient, did: string): Promise<City> {
   const [roles, invites] = await Promise.all([
     store.query({ to: did, type: ROLE_TYPE, all: true }),

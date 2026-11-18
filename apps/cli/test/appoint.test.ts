@@ -2,14 +2,16 @@
 // the dev profile. The operator lists a person in the city's config; when
 // that person asks to join, the city admits them and makes them coordinator,
 // also under manual admission, where nobody else could. The city signs for a
-// person once: a role given up afterwards stays given up. pol-city says the
-// city's name as the operator wrote it.
+// person once: a role given up afterwards stays given up. The operator's
+// name for the city is signed by the city too: naming and renaming are
+// records in the city's log, which a device reads and checks.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot } from "@pol/boot";
+import { deviceModules, type RecordClient, readCityName } from "@pol/device";
 import {
   bodyCid,
   type Cid,
@@ -174,10 +176,85 @@ test("someone already living in the city is made coordinator when the host start
   expect(cityAppointments(ana)).toBe(1);
 });
 
-test("pol-city says which city the host runs and what its operator calls it", async () => {
+/** The city's name records as the host holds them, oldest first: every naming, each signed by the city. */
+async function namings(): Promise<{ by: string; name: unknown; at: number }[]> {
+  const res = await fetch(`${origin}/.well-known/zu-recs?by=${encodeURIComponent(city)}&type=pol/city&all`);
+  const { recs, blocks = {} } = decode(new Uint8Array(await res.arrayBuffer())) as { recs: Header[]; blocks?: Record<string, ValueMap> };
+  return recs
+    .map((h) => ({ by: h.by, name: h.body === null ? undefined : blocks[h.body.toString()]?.name, at: Number(h.at) }))
+    .sort((a, b) => a.at - b.at);
+}
+
+/** The name as a device reads it: a device booted from its profile, which checks the city's signature itself. */
+async function nameOnDevice(): Promise<string | undefined> {
+  const device = await boot(
+    profiles.device,
+    [
+      {
+        source: "test",
+        patches: [
+          { op: "config", id: "log", config: { level: 0 } },
+          { op: "disabled", id: "host", disabled: true },
+          { op: "config", id: "link", config: { origin } },
+          { op: "config", id: "store", config: { directory, dev: true, keep: "memory" } },
+        ],
+      },
+    ],
+    { modules: deviceModules },
+  );
+  try {
+    return await readCityName(device.ctx.get("store") as RecordClient, city);
+  } finally {
+    await device.dispose();
+  }
+}
+
+const polCity = async (): Promise<unknown> => (await fetch(`${origin}/.well-known/pol-city`)).json();
+
+test("the operator's name for the city is signed by the city: a record a device reads and checks, and pol-city says the same", async () => {
   await setUp();
   await start({ name: "polis" });
-  const res = await fetch(`${origin}/.well-known/pol-city`);
-  expect(res.headers.get("content-type")).toBe("application/json");
-  expect(await res.json()).toEqual({ did: city, name: "polis" });
+  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "polis" }));
+  expect(await namings()).toMatchObject([{ by: city, name: "polis" }]);
+  expect(await nameOnDevice()).toBe("polis");
+});
+
+test("a renaming in the config is a second record in the city's log; the first stays in its history", async () => {
+  await setUp();
+  await start({ name: "polis" });
+  await vi.waitFor(async () => expect(await nameOnDevice()).toBe("polis"));
+  await host?.dispose();
+
+  await start({ name: "zutest" });
+  await vi.waitFor(async () => expect(await nameOnDevice()).toBe("zutest"));
+  expect((await namings()).map((r) => [r.by, r.name])).toEqual([
+    [city, "polis"],
+    [city, "zutest"],
+  ]);
+  expect(await polCity()).toEqual({ did: city, name: "zutest" });
+});
+
+test("starting again with the same name signs nothing; with no name in the config, the signed name stands", async () => {
+  await setUp();
+  await start({ name: "polis" });
+  await vi.waitFor(async () => expect(await nameOnDevice()).toBe("polis"));
+  await host?.dispose();
+
+  await start({ name: "polis" });
+  await host?.ctx.get("cities")?.settled();
+  expect(await namings()).toHaveLength(1);
+  await host?.dispose();
+
+  // The name is in the records now, not in the config: a host that is told nothing still knows it.
+  await start({});
+  expect(await polCity()).toEqual({ did: city, name: "polis" });
+  expect(await namings()).toHaveLength(1);
+});
+
+test("a city no one named has no name record, and pol-city says so", async () => {
+  await setUp();
+  await start({});
+  expect(await polCity()).toEqual({ did: city, name: "" });
+  expect(await namings()).toEqual([]);
+  expect(await nameOnDevice()).toBeUndefined();
 });
