@@ -41,6 +41,16 @@
       "config": {
         "loginPage": "https://polis.exe.xyz/#/login"
       }
+    },
+    {
+      "op": "config",
+      "id": "cities",
+      "config": {
+        "keyFile": "/srv/pol-data/city.json",
+        "create": true,
+        "endpoint": "https://polis.exe.xyz",
+        "admit": "open"
+      }
     }
   ]
 }
