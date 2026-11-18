@@ -69,30 +69,35 @@ export function definePage<S extends object>(ctx: AppContext<"slots">, options: 
       if (load) page.run(() => load(page));
     },
   };
-  // Records change behind the page: read again, quietly (no "busy", and what was said of a failure stays),
-  // a moment after the last change, since records often arrive in a run.
+  // Records change behind the page: read again, quietly (no "busy", and what was said of a failure stays).
+  // Records often arrive in a run: while one reading goes on, the changes that come are answered by one more
+  // reading after it. No timer does this: an app's compartment has none.
   const store = (ctx as Partial<Pick<AppServices, "store">>).store;
   const { load } = options;
   if (store?.watch && load) {
-    let due: ReturnType<typeof setTimeout> | undefined;
+    let reading = false;
+    let stale = false;
     const again = (): void => {
-      due = undefined;
       if (!loaded || pending > 0) return;
-      void load(page).then(
-        () => ctx.slots.refresh(),
-        () => undefined,
-      );
+      if (reading) {
+        stale = true;
+        return;
+      }
+      reading = true;
+      void load(page)
+        .then(
+          () => ctx.slots.refresh(),
+          () => undefined,
+        )
+        .then(() => {
+          reading = false;
+          if (!stale) return;
+          stale = false;
+          again();
+        });
     };
-    const stop = store.watch({}, () => {
-      due ??= setTimeout(again, 200);
-    });
-    ctx.effect(
-      () => () => {
-        stop();
-        if (due !== undefined) clearTimeout(due);
-      },
-      "page.watch",
-    );
+    const stop = store.watch({}, again);
+    ctx.effect(() => stop, "page.watch");
   }
   ctx.slots.register("app.page", (props) => {
     path = typeof props.path === "string" && props.path !== "" ? props.path.split("/") : [];
