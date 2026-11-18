@@ -38,6 +38,10 @@ import {
 import { type Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+const deviceVersion = (JSON.parse(readFileSync(new URL("../../device/package.json", import.meta.url), "utf8")) as { version: string })
+  .version;
+const pushVersion = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
 let dir: string;
 let host: App;
 let device: App;
@@ -265,16 +269,28 @@ test("the workshop's 已装 also lists what came with pol, with what each may si
   const items = elements(page)
     .filter((e) => e.props.class === "item")
     .map(text);
-  expect(items).toContain("device/keys运行中");
-  expect(items).toContain("app-push签 app/listing、app/withdrawal");
-  expect(items).toContain("app-workshop签 app/takedown、app/default");
+  // Each line carries the plugin's own name, its package's version and its row.
+  expect(items).toContain(`签名${deviceVersion} · keys`);
+  expect(items).toContain(`出品${pushVersion} · app-push`);
+  expect(items).toContain(`数据${deviceVersion} · data`);
+  expect(items).toContain(`数据${deviceVersion} · data-health`);
   // Nothing on these lines switches or removes them.
-  expect(
-    elements(page)
-      .filter((e) => e.props.class === "item")
-      .flatMap((e) => elements(e))
-      .some((e) => e.props.onClick),
-  ).toBe(false);
+  expect(elements(page).some((e) => typeof e.props.class === "string" && e.props.class.startsWith("switch"))).toBe(false);
+
+  // A line opens the plugin's page: what it is, what it uses, and what it may sign.
+  click(page, `出品${pushVersion} · app-push`);
+  const opened = draw("workshop.page");
+  expect(text(opened)).toContain("发布自己的应用、发新版本、撤下");
+  const rows = elements(opened)
+    .filter((e) => typeof e.props.class === "string" && e.props.class.startsWith("r"))
+    .map(text);
+  expect(rows).toContain(`版本${pushVersion}随 pol 发布`);
+  expect(rows).toContain("包@pol/app-pushapp-push");
+  expect(rows).toContain("用到keys");
+  expect(rows).toContain("签app/listing以你的身份");
+  expect(button(opened, "打开")).toBeDefined();
+  click(opened, "已装");
+  expect(text(draw("workshop.page"))).toContain("随 pol 发布");
 });
 
 test("code that is not a pol app says so, and nothing can be published", async () => {

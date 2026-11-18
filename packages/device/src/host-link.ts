@@ -9,6 +9,7 @@ import { type Cid, callService, type Description, listServices } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import { reconcile } from "./reconcile.ts";
 import type { SvcBridge } from "./services.ts";
+import { VERSION } from "./version.ts";
 
 declare module "cordis" {
   interface Context {
@@ -28,6 +29,8 @@ export interface HostLinkConfig {
 }
 
 export class HostLink extends Service {
+  static readonly about = { title: "主机连接", summary: "把城的主机提供的服务接到本机", version: VERSION };
+
   static inject = ["services"];
 
   private readonly config: HostLinkConfig;

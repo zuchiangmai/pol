@@ -11,6 +11,7 @@ import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { decode, encode, utf8, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
+import { VERSION } from "./version.ts";
 
 declare module "cordis" {
   interface Context {
@@ -36,6 +37,8 @@ export class DataError extends Error {
 }
 
 export class DataService extends Service implements AppFacing {
+  static readonly about = { title: "数据", summary: "应用存在本机的数据，按空间加密", version: VERSION };
+
   static readonly Config = fields<DataConfig>({ space: field.string("personal") });
 
   readonly [appSurface] = ["read", "write"];

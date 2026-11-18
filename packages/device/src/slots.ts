@@ -7,6 +7,7 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
+import { VERSION } from "./version.ts";
 import type { View } from "./view.ts";
 
 declare module "cordis" {
@@ -33,6 +34,8 @@ export interface SlotConfig {
 }
 
 export class SlotService extends Service implements AppFacing {
+  static readonly about = { title: "插槽", summary: "应用把界面放进页面的位置", version: VERSION };
+
   static readonly Config = fields<SlotConfig>({ open: field.strings([]) });
 
   readonly [appSurface] = ["register", "refresh"];

@@ -12,6 +12,7 @@
 
 import type { Cid, Description, ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
+import { VERSION } from "./version.ts";
 
 declare module "cordis" {
   interface Context {
@@ -65,6 +66,8 @@ export function pick(sources: readonly Source[], chosen: string | undefined): st
 }
 
 export class ServiceTable extends Service {
+  static readonly about = { title: "服务表", summary: "每种服务用哪个来源", version: VERSION };
+
   /** The context this service was made in. `svc.<name>` belongs to it, not to whoever offers a source. */
   private readonly home: Context;
   private readonly offers = new Map<string, Source[]>();

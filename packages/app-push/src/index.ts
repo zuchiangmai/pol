@@ -36,8 +36,10 @@ import {
   withdrawalBody,
 } from "@pol/device";
 import type { Context } from "cordis";
+import pkg from "../package.json" with { type: "json" };
 
 export const name = "app-push";
+export const about = { title: "出品", summary: "发布自己的应用、发新版本、撤下", version: pkg.version, home: "#/push" };
 export const inject = ["slots", "store", "projections", "services", "keys"];
 
 export interface Config {

@@ -10,6 +10,7 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { bodyCid, bodyMatches, type Cid, DidResolver, decode, encode, type Header, recordCid, type ValueMap, verifyRecord } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { VERSION } from "./version.ts";
 
 declare module "cordis" {
   interface Context {
@@ -70,6 +71,8 @@ export class RecordError extends Error {
 const MAX_PAGES = 50;
 
 export class RecordClient extends Service implements AppFacing {
+  static readonly about = { title: "记录", summary: "读写城里的记录，逐条核对签名", version: VERSION };
+
   static readonly Config = fields<RecordsConfig>({
     origin: field.string(),
     directory: field.string("https://plc.zuzalu.ink"),

@@ -26,6 +26,7 @@ import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { bodyCid, type Header, type RecordInput, type Signer, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
+import { VERSION } from "./version.ts";
 
 declare module "cordis" {
   interface Context {
@@ -86,6 +87,8 @@ export class KeyError extends Error {
 }
 
 export class KeyService extends Service implements AppFacing {
+  static readonly about = { title: "签名", summary: "保管本人的密钥，签每一条记录", version: VERSION };
+
   static readonly Config = fields<KeyServiceConfig>({ sensitive: field.strings([]) });
 
   readonly [appSurface] = ["sign"];
