@@ -3,21 +3,29 @@
 // origin for the host row.
 //
 // Sensitive record types, signed only with the person's yes each time (pol's
-// default, zumind 0110): passes (cap/grant) and a city's governance records
-// (city/role).
+// default, zumind 0110): passes (cap/grant), a city's governance records
+// (city/role), and publishing or withdrawing an app (app/listing,
+// app/withdrawal; zumind 0135).
 
 import type { Layer } from "@pol/boot";
 
 export const bundle = {
   source: "pol-device",
   patches: [
-    { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: ["cap/grant", "city/role"] } } },
+    {
+      op: "insert",
+      row: { id: "keys", name: "@pol/device/keys", config: { sensitive: ["cap/grant", "city/role", "app/listing", "app/withdrawal"] } },
+    },
     { op: "insert", row: { id: "confirm", name: "@pol/device/confirm" } },
     { op: "insert", row: { id: "services", name: "@pol/device/services" } },
     { op: "insert", row: { id: "env", name: "@pol/device/env" } },
     {
       op: "insert",
-      row: { id: "slots", name: "@pol/device/slots", config: { open: ["settings.pages", "workshop.page", "passport.page", "home.apps"] } },
+      row: {
+        id: "slots",
+        name: "@pol/device/slots",
+        config: { open: ["settings.pages", "workshop.page", "push.page", "passport.page", "home.apps"] },
+      },
     },
     { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal" } } },
     {
@@ -48,7 +56,16 @@ export const bundle = {
         id: "app-workshop",
         name: "@pol/app-workshop",
         config: { city: "", label: "本城" },
-        intercept: { keys: { types: ["app/listing", "app/takedown", "app/default"] } },
+        intercept: { keys: { types: ["app/takedown", "app/default"] } },
+      },
+    },
+    {
+      op: "insert",
+      row: {
+        id: "app-push",
+        name: "@pol/app-push",
+        config: { city: "", label: "本城" },
+        intercept: { keys: { types: ["app/listing", "app/withdrawal"] } },
       },
     },
     {

@@ -1,7 +1,8 @@
-// 工坊 (zumind 0123–0127): a city's apps, listed by its residents, installed
-// onto this device. It follows the approved design (apps/web/design/
-// kiln-ui.html): browse, one page per app, the install card, 已装, the city
-// switcher. It belongs to the boot group, so it runs with its real ctx (0132);
+// 工坊 (zumind 0123–0127, 0133): a city's apps, published by its residents
+// through 出品 (@pol/app-push), installed onto this device. It reads app/*
+// records and publishes nothing itself. It follows the approved design
+// (apps/web/design/kiln-ui.html): browse, one page per app, the install card,
+// 已装, the city switcher, and a coordinator's takedown and default install. It belongs to the boot group, so it runs with its real ctx (0132);
 // it draws through the workshop.page slot like any app. It does not configure
 // services (0126); problems show where they happen (0127).
 
@@ -11,9 +12,7 @@ import {
   CATEGORIES,
   type City,
   DEFAULT_TYPE,
-  LISTING_TYPE,
   type Listing,
-  listingBody,
   type Market,
   marketOf,
   readCity,
@@ -36,17 +35,6 @@ export interface Config {
 
 export const Config = fields<Config>({ city: field.string(""), label: field.string("本城") });
 
-interface Form {
-  name: string;
-  title: string;
-  summary: string;
-  version: string;
-  category: string;
-  code: string;
-  grants: string;
-  error: string | undefined;
-}
-
 interface State {
   city: string;
   known: string[];
@@ -58,23 +46,11 @@ interface State {
   admin: boolean;
   switching: boolean;
   address: string;
-  form: Form | undefined;
   market: Market | undefined;
   town: City | undefined;
   loading: boolean;
   error: string | undefined;
 }
-
-const emptyForm = (): Form => ({
-  name: "",
-  title: "",
-  summary: "",
-  version: "0.1.0",
-  category: "工具",
-  code: "",
-  grants: "{}",
-  error: undefined,
-});
 
 export function apply(ctx: Context, config: Config): void {
   const home = config.city;
@@ -89,17 +65,43 @@ export function apply(ctx: Context, config: Config): void {
     admin: false,
     switching: false,
     address: "",
-    form: undefined,
     market: undefined,
     town: undefined,
     loading: false,
     error: undefined,
+  };
+  // A read or a signature may finish after the plugin is unloaded: then there is nothing to draw.
+  let live = true;
+  ctx.effect(
+    () => () => {
+      live = false;
+    },
+    "workshop redraw",
+  );
+  const redraw = (): void => {
+    if (live) ctx.slots.refresh();
   };
   const me = (): string | undefined => ctx.get("keys")?.did();
   const label = (city: string): string => (city === home ? config.label : short(city));
   const projection = (city: string): string => `listings:${city}`;
   const defined = new Set<string>();
   let loadedAt = 0;
+  // What 出品 (or anything on this device) writes to a city's app/* records shows at the next draw.
+  ctx.on("store/written", (header) => {
+    if (header.type.startsWith("app/") && header.to === s.city) loadedAt = 0;
+  });
+  // 出品 links to an app's page here as #/workshop/app/<id>; each link is followed once.
+  let linked: string | undefined;
+  const followLink = (): void => {
+    const id = /^#\/workshop\/app\/([a-z2-7]{26})$/.exec(globalThis.location?.hash ?? "")?.[1];
+    if (id !== linked) {
+      linked = id;
+      if (id) {
+        s.selected = id;
+        s.installing = false;
+      }
+    }
+  };
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -108,7 +110,7 @@ export function apply(ctx: Context, config: Config): void {
     if (!city) return;
     s.loading = true;
     s.error = undefined;
-    ctx.slots.refresh();
+    redraw();
     try {
       if (!defined.has(city)) {
         ctx.projections.define(projection(city), { query: { to: city, type: "app/*" }, fold: (records) => records });
@@ -134,7 +136,7 @@ export function apply(ctx: Context, config: Config): void {
     } finally {
       s.loading = false;
       loadedAt = Date.now();
-      ctx.slots.refresh();
+      redraw();
     }
   }
 
@@ -144,17 +146,13 @@ export function apply(ctx: Context, config: Config): void {
     } catch (err) {
       onError(message(err));
     }
-    ctx.slots.refresh();
+    redraw();
   }
 
   const listing = (id: string | undefined): Listing | undefined => s.market?.listings.find((l) => l.id === id);
   const isCoordinator = (): boolean => {
     const did = me();
     return did !== undefined && s.town !== undefined && hasRole(s.town.state, did, "coordinator");
-  };
-  const isResident = (): boolean => {
-    const did = me();
-    return did !== undefined && (s.town?.state.residents.has(did) ?? false);
   };
 
   async function sign(type: string, id: string, ok: boolean): Promise<void> {
@@ -190,18 +188,6 @@ export function apply(ctx: Context, config: Config): void {
           label(s.city),
           icon("i-down"),
         ),
-        isResident() &&
-          v(
-            "button",
-            {
-              class: "btn accent",
-              onClick: () => {
-                s.form = s.form ? undefined : emptyForm();
-              },
-            },
-            icon("i-plus"),
-            "上架",
-          ),
       ),
     );
   }
@@ -649,80 +635,6 @@ export function apply(ctx: Context, config: Config): void {
     return v("div", { class: "fact" }, v("span", { class: "k" }, k), v("span", { class: mono ? "v mono" : "v" }, value));
   }
 
-  function publishForm(f: Form): View {
-    const input = (key: keyof Omit<Form, "error">, placeholder: string): View =>
-      v("div", { class: "field" }, v("input", { placeholder, value: f[key], onInput: (t) => (f[key] = t) }));
-    return v(
-      "div",
-      { class: "confirm" },
-      v("div", { class: "head" }, v("h4", {}, "上架")),
-      input("name", "短名，例如 minutes"),
-      input("title", "名称"),
-      input("summary", "简介"),
-      input("version", "版本"),
-      v(
-        "div",
-        { class: "chips" },
-        CATEGORIES.map((c) =>
-          v(
-            "span",
-            {
-              class: c === f.category ? "chip on" : "chip",
-              onClick: () => {
-                f.category = c;
-              },
-            },
-            c,
-          ),
-        ),
-      ),
-      v("textarea", { class: "code", placeholder: "代码", value: f.code, onInput: (t) => (f.code = t) }),
-      v("textarea", { class: "code", placeholder: "授权", value: f.grants, onInput: (t) => (f.grants = t) }),
-      err(f.error),
-      v(
-        "div",
-        { class: "foot" },
-        v(
-          "button",
-          {
-            class: "btn ghost",
-            onClick: () => {
-              s.form = undefined;
-            },
-          },
-          "取消",
-        ),
-        v(
-          "button",
-          {
-            class: "btn accent",
-            onClick: () =>
-              act(
-                async () => {
-                  const grants = JSON.parse(f.grants || "{}") as Record<string, unknown>;
-                  const body = listingBody({
-                    name: f.name,
-                    title: f.title,
-                    summary: f.summary,
-                    version: f.version,
-                    code: f.code,
-                    grants,
-                    category: f.category,
-                  });
-                  await ctx.store.write({ type: LISTING_TYPE, key: f.name, to: s.city, body });
-                  s.form = undefined;
-                  ctx.projections.refresh(projection(s.city));
-                  await load();
-                },
-                (t) => (f.error = t),
-              ),
-          },
-          "上架",
-        ),
-      ),
-    );
-  }
-
   function missingServices(l: Listing): string[] {
     const active = new Set(
       ctx.services
@@ -736,6 +648,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.slots.register("workshop.page", (): View => {
     if (!s.city) return v("p", { class: "empty" }, "这台设备还不属于哪座城。");
     if (!s.loading && Date.now() - loadedAt > 10_000) void load();
+    followLink();
     const selected = listing(s.selected);
     if (selected) return appPage(selected);
     return v(
@@ -744,7 +657,6 @@ export function apply(ctx: Context, config: Config): void {
       bar(),
       switcher(),
       visiting(),
-      s.form && publishForm(s.form),
       toolbar(),
       err(s.error),
       s.tab === "browse" ? browse() : installedView(),

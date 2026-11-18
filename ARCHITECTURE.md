@@ -22,6 +22,17 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 - 城的 patch 由核心插件「城的服务」写，存在主机自己的配置里（0119、0129）。
 - 本人的 patch 由核心插件「服务」写，存在本机（0128、0129）。
+
+核心插件随 pol 发布，和启动器同在 boot 组，有四个：
+
+| 插件 | 包 | 做什么 |
+|---|---|---|
+| 工坊 | `app-workshop` | 浏览、应用页、安装、已装、切换城；协调者的下架与默认安装（0123）。读 `app/*`，不发布（0133） |
+| 出品 | `app-push` | 本城居民发布应用、发新版本、撤下（0124、0133、0135）。写 `app/listing`、`app/withdrawal`；服务和记录种类从代码读出 |
+| 服务 | `app-services` | 本人的 patch：服务表与变量库（0128、0129） |
+| 城的服务 | （主机一面） | 城的 patch（0119、0129） |
+
+工坊和出品不互相引用代码，只经 `app/*` 记录相连：出品写，工坊读。
 - 开关只改本层里同 id 的最后一条；下层已经是同一个值时，删掉这一条。
 - 配置是 JSON 对象，装载器不求值表达式（`vendor/cordis-loader` 的 V2）。dsh 的 patch 是 YAML，可以写 `!!js`；照不照 dsh 改，待负责人定（0131 未决问题）。
 
@@ -127,7 +138,8 @@ Zu 记录是唯一的真相。
 | 加一种持久状态 | 加一种记录种类，再加一个投影 |
 | 往别的应用的页面里放东西 | 登记插槽 |
 | 装一个别人发布的插件 | 工坊把它的组合包加进本人的 profile |
-| 管插件和配置的应用（工坊、服务、城的服务） | 和启动器同在 boot 组 |
+| 管插件和配置的应用（工坊、出品、服务、城的服务） | 和启动器同在 boot 组 |
+| 发布、更新、撤下一个应用 | 出品写 `app/listing`、`app/withdrawal`；工坊只读 |
 | 加一项设置 | 插件自带设置卡；值写回自己那一行的 config |
 | 加流的一步 | 一步就是一个服务调用 |
 | 城的开关和上限 | 写进城的 patch |
@@ -143,10 +155,11 @@ Zu 记录是唯一的真相。
 | 主机的服务注册表 | 已有（`packages/host` 的 `SvcRegistry`） |
 | 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`，V1–V3；`packages/boot`；`packages/bundle-*`；`apps/cli`）；主机、设备两个 profile 都经它启动 |
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
-| 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；`cap/grant`、`city/role` 每次要本人确认（pol 默认，0110） |
+| 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；`cap/grant`、`city/role`、`app/listing`、`app/withdrawal` 每次要本人确认（pol 默认，0110）；确认框照插件给的标题和条目画，底下仍写明是哪个插件、哪种记录 |
 | 主机按插件拆开、`ctx.http` | 已有（第 3 步）：`http`、`did`、`auth`、`records`、`sync`、`blobs`、`cities`、`svc` 各是一行，各自把接口挂到 `ctx.http`；城的治理链在 `records/check` 能力事件上判 |
 | 设备启动、`ctx.data`、`ctx.apps`、投影 | 设备启动已有：页面先 `hardenPage()`，再用模块表起 `device` profile；`ctx.data`（按空间加密，健康组 `isolate`）、`ctx.slots` 与安全渲染器、`ctx.confirm`（顶层对话框）已有。`ctx.apps`（名册）和投影未做：要等工坊 |
 | 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |
+| 工坊与出品 | 已有：工坊（`packages/app-workshop`，`workshop.page`）只读；出品（`packages/app-push`，`push.page`，桌面上的图标）发布、发新版本、撤下 |
 | 检查脚本 | 已有：`scripts/check-entrypoints.ts`（只经 profile 启动），接进 `npm run verify` |
 | 目录照 dsh：`apps/` 只放载体 | 已有：`apps/cli`、`apps/web` |
 | 包按组分目录 | 包数超过 12 个时再做（第 7 步） |

@@ -1,0 +1,472 @@
+<title>pol 出品</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* 版式：和工坊界面同一套样稿通栏，只留标题。一张关系图打头，后面按居民的路径排：我的应用、新应用、确认、应用页、发新版本、状态、待定。
+   颜色照城邦设计变量：大理石底、墨蓝字、爱琴海蓝、陶土。 */
+:root{
+  --bg:#f7f6f2; --raised:#ffffff; --ink:#14202b; --muted:#5f6b75; --line:#e3e1da;
+  --soft:#eceff2; --soft-ink:#1f5f8b; --accent:#2e6fa6; --on-accent:#ffffff;
+  --clay:#c8643c; --danger:#b3402e; --ok:#3e7b3b;
+  --ok-bg:#e6f0e4; --bad-bg:#f8e4e0; --gray-bg:#ecebe6; --app-bg:#f8e9e1; --city-bg:#e8f0f7;
+  --shadow-1:0 1px 2px rgb(8 16 28 / 8%);
+  --shadow-2:0 8px 28px rgb(8 16 28 / 12%), 0 0 0 1px rgb(20 32 43 / 6%);
+  --shadow-3:0 28px 70px rgb(8 16 28 / 18%), 0 0 0 1px rgb(20 32 43 / 6%);
+  --ui:system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  --serif:"Noto Serif SC","Songti SC","STSong",serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c1117; --raised:#15202b; --ink:#e6edf3; --muted:#93a1ae; --line:#1e2833;
+    --soft:#182634; --soft-ink:#8fc1ea; --accent:#5fa3db; --on-accent:#0c1117;
+    --clay:#e08a5e; --danger:#f08a78; --ok:#8cc98a;
+    --ok-bg:#18301a; --bad-bg:#371b17; --gray-bg:#1c252f; --app-bg:#2e1d16; --city-bg:#13283a;
+    --shadow-1:0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-2:0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px rgb(230 237 243 / 8%);
+    --shadow-3:0 28px 70px rgb(0 0 0 / 60%), 0 0 0 1px rgb(230 237 243 / 8%);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0c1117; --raised:#15202b; --ink:#e6edf3; --muted:#93a1ae; --line:#1e2833;
+  --soft:#182634; --soft-ink:#8fc1ea; --accent:#5fa3db; --on-accent:#0c1117;
+  --clay:#e08a5e; --danger:#f08a78; --ok:#8cc98a;
+  --ok-bg:#18301a; --bad-bg:#371b17; --gray-bg:#1c252f; --app-bg:#2e1d16; --city-bg:#13283a;
+  --shadow-1:0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-2:0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px rgb(230 237 243 / 8%);
+  --shadow-3:0 28px 70px rgb(0 0 0 / 60%), 0 0 0 1px rgb(230 237 243 / 8%);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.page{max-width:1080px;margin:0 auto;padding-block:56px 112px;display:flex;flex-direction:column;gap:72px}
+p{margin:0} h1,h2,h3,h4,h5{margin:0;text-wrap:balance}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block}
+.top h1{font-family:var(--serif);font-size:2.6rem;letter-spacing:.04em;line-height:1.15}
+.top .meta{margin-top:8px;font-size:.84rem;color:var(--muted)}
+.part{display:flex;flex-direction:column;gap:18px}
+.part > h2{font-family:var(--serif);font-size:1.35rem;letter-spacing:.03em}
+
+/* 关系图 */
+.fig{background:var(--raised);border-radius:16px;box-shadow:var(--shadow-2);padding:22px;overflow-x:auto}
+.fig svg{width:100%;height:auto;min-width:720px}
+.fig text{font-family:var(--ui)}
+.f-lbl{fill:var(--ink);font-size:15px;font-weight:600}
+.f-sub{fill:var(--muted);font-size:12.5px}
+.f-mono{font-family:var(--mono);font-size:12.5px;fill:var(--ink)}
+.f-app{fill:var(--app-bg);stroke:var(--clay)}
+.f-rec{fill:var(--ok-bg);stroke:var(--ok)}
+.f-city{fill:var(--city-bg);stroke:var(--accent)}
+.f-arr{fill:none;stroke:var(--muted);stroke-width:1.4}
+.f-head{fill:var(--muted)}
+
+/* 窗口 */
+.win{background:var(--raised);border-radius:16px;box-shadow:var(--shadow-3);overflow:hidden}
+.chrome{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--line)}
+.chrome i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+.chrome .addr{margin:0 auto;font-size:.76rem;color:var(--muted);background:var(--bg);border-radius:6px;padding:2px 14px}
+.app{padding:24px 26px 30px;display:flex;flex-direction:column;gap:20px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.apptitle{font-family:var(--serif);font-size:1.6rem;font-weight:700;letter-spacing:.06em}
+.acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--raised);font-size:.86rem;white-space:nowrap}
+.btn svg{width:15px;height:15px}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.sm{height:30px;padding:0 12px;font-size:.8rem}
+.btn[disabled]{color:var(--muted);background:var(--bg);border-color:var(--line);cursor:default;font-weight:400}
+.crest{width:9px;height:9px;border-radius:50%;background:var(--clay);flex:none;display:inline-block}
+.where{display:inline-flex;align-items:center;gap:8px;font-size:.84rem;color:var(--muted)}
+
+/* 应用图标 */
+.ic{width:56px;height:56px;border-radius:14px;display:grid;place-items:center;flex:none;color:#fff;box-shadow:inset 0 0 0 1px rgb(255 255 255 / 12%)}
+.ic svg{width:52%;height:52%}
+.ic.sm{width:40px;height:40px;border-radius:10px}
+.ic.xl{width:96px;height:96px;border-radius:24px}
+.ic.blue{background:#2e6fa6}.ic.ink{background:#24313d}.ic.green{background:#3e7b3b}
+.ic.violet{background:#5b4a9b}.ic.clay{background:#c8643c}.ic.teal{background:#1d7a78}.ic.rose{background:#a8475f}
+
+/* 状态标记 */
+.tag{font-size:.74rem;font-weight:600;padding:2px 9px;border-radius:6px;white-space:nowrap;justify-self:start}
+.tag.on{background:var(--ok-bg);color:var(--ok)}
+.tag.down{background:var(--bad-bg);color:var(--danger)}
+.tag.off{background:var(--gray-bg);color:var(--muted)}
+.err{display:flex;align-items:center;gap:5px;font-size:.8rem;color:var(--danger)}
+.err svg{width:13px;height:13px;flex:none}
+.ok{color:var(--ok)} .bad{color:var(--danger)}
+
+/* 我的应用 */
+.list{display:flex;flex-direction:column;overflow-x:auto}
+.li{display:grid;grid-template-columns:40px minmax(150px,1.4fr) 72px minmax(96px,.8fr) minmax(110px,auto) 28px;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line);font-size:.88rem;min-width:600px}
+.li:last-child{border-bottom:1px solid var(--line)}
+.li.head{border-top:none;padding:0 0 6px;font-size:.72rem;color:var(--muted)}
+.li b{font-weight:600;font-size:.94rem}
+.li .sn{font-family:var(--mono);font-size:.74rem;color:var(--muted)}
+.li .ver{font-family:var(--mono);font-size:.8rem;font-variant-numeric:tabular-nums}
+.li .when{color:var(--muted);font-size:.8rem;white-space:nowrap}
+.li .go{color:var(--muted)} .li .go svg{width:15px;height:15px}
+
+/* 表单 */
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:40px;align-items:start}
+@media (max-width:860px){.cols{grid-template-columns:1fr}}
+.form{display:flex;flex-direction:column;gap:20px;min-width:0}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld > label,.cap{font-size:.74rem;letter-spacing:.14em;color:var(--muted);font-weight:500}
+.input{min-height:38px;border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-size:.9rem;background:var(--raised);display:flex;align-items:center;gap:8px}
+.input.mono{font-family:var(--mono);font-size:.84rem}
+.input.area{align-items:flex-start;min-height:64px}
+.input .end{margin-left:auto;font-family:var(--ui);font-size:.76rem;color:var(--muted);white-space:nowrap}
+.hint{font-size:.76rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 12px}
+.hint code{font-family:var(--mono);font-size:.74rem}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px}
+.picker{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sw{width:26px;height:26px;border-radius:50%;flex:none}
+.sw.sel{box-shadow:0 0 0 2px var(--raised), 0 0 0 4px var(--ink)}
+.gl{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted)}
+.gl svg{width:17px;height:17px}
+.gl.sel{border-color:var(--ink);color:var(--ink);background:var(--bg)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:.8rem;padding:3px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.chip.on{border-color:var(--ink);color:var(--ink)}
+.file{display:grid;grid-template-columns:34px 1fr auto;gap:12px;align-items:center;border:1px dashed var(--line);border-radius:12px;padding:12px 14px}
+.file .fi{width:34px;height:34px;border-radius:9px;background:var(--bg);display:grid;place-items:center;color:var(--muted)}
+.file .fi svg{width:17px;height:17px}
+.file b{font-family:var(--mono);font-weight:400;font-size:.84rem}
+.file .sub{font-size:.76rem;color:var(--muted);font-family:var(--mono)}
+.rows{display:flex;flex-direction:column}
+.r{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.r:last-child{border-bottom:1px solid var(--line)}
+.r .ico{width:28px;height:28px;border-radius:8px;background:var(--bg);display:grid;place-items:center}
+.r .ico svg{width:15px;height:15px}
+.r .what{font-size:.88rem}
+.r .what code{font-family:var(--mono);font-size:.72rem;color:var(--muted);margin-left:6px}
+.r .who{font-size:.8rem;color:var(--muted);white-space:nowrap}
+.formfoot{display:flex;justify-content:flex-end;gap:10px;padding-top:4px}
+
+/* 预览卡（工坊里的样子） */
+.side{display:flex;flex-direction:column;gap:10px;position:sticky;top:16px}
+.card{display:grid;grid-template-columns:56px 1fr;grid-template-rows:auto 1fr auto;column-gap:14px;row-gap:6px;padding:16px;border-radius:14px;border:1px solid var(--line);background:var(--raised)}
+.card .ic{grid-row:span 2}
+.card h4{font-size:1rem;font-weight:650;align-self:end}
+.card .by{font-size:.78rem;color:var(--muted)}
+.card p{grid-column:1 / -1;font-size:.85rem;color:var(--muted);margin-top:6px}
+.card .foot{grid-column:1 / -1;display:flex;justify-content:flex-end;margin-top:8px}
+
+/* 确认框 */
+.dialogs{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px;align-items:start}
+.confirm{width:min(380px,100%);background:var(--raised);border-radius:16px;box-shadow:var(--shadow-3);padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.confirm .head{display:flex;gap:12px;align-items:center}
+.confirm h4{font-size:1rem}
+.confirm .head div{font-size:.8rem;color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:.86rem;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0}
+.kv span:nth-child(odd){color:var(--muted);font-size:.8rem}
+.kv .m{font-family:var(--mono);font-size:.8rem}
+.confirm .foot{display:flex;justify-content:flex-end;gap:10px}
+
+/* 应用页 */
+.crumb{font-size:.82rem;color:var(--muted);display:flex;gap:6px;align-items:center}
+.crumb svg{width:14px;height:14px}
+.hero{display:flex;flex-wrap:wrap;gap:22px;align-items:center}
+.hero .name{flex:1 1 260px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.hero h3{font-family:var(--serif);font-size:2rem;letter-spacing:.03em;line-height:1.2}
+.facts{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.fact{flex:1 1 120px;padding:12px 16px;display:flex;flex-direction:column;gap:2px;border-left:1px solid var(--line)}
+.fact:first-child{border-left:none;padding-left:0}
+.fact .k{font-size:.72rem;color:var(--muted)}
+.fact .v{font-size:.92rem;font-weight:600;white-space:nowrap}
+.fact .v.mono{font-family:var(--mono);font-weight:400;font-size:.82rem}
+.versions{display:flex;flex-direction:column;overflow-x:auto}
+.ver{display:grid;grid-template-columns:72px 1fr auto auto;gap:14px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:.86rem;min-width:480px}
+.ver:last-child{border-bottom:1px solid var(--line)}
+.ver b{font-family:var(--mono);font-weight:400;font-size:.8rem}
+.ver .cid{font-family:var(--mono);font-size:.74rem;color:var(--muted)}
+.ver .when{color:var(--muted);font-size:.78rem;white-space:nowrap}
+
+/* 状态 */
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.state{background:var(--raised);border-radius:14px;box-shadow:var(--shadow-2);padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.state .cap{letter-spacing:.14em}
+.empty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:8px 0}
+.empty b{font-size:.98rem}
+.srow{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:center}
+.srow b{font-size:.94rem}
+
+/* 待定 */
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 48px;border-top:1px solid var(--line)}
+.choice{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--line);font-size:.92rem}
+.choice span:first-child{color:var(--muted)}
+.choice span:last-child{font-weight:600;text-align:right}
+@media (max-width:640px){.top h1{font-size:2.1rem}.app{padding:18px 16px 22px}.side{position:static}}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="a-wave" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="a-branch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6M18 10.2c0 4-6 3-11 7"/></g></symbol>
+  <symbol id="a-book" viewBox="0 0 24 24"><path d="M4 5c3-1.5 6-1.5 8 .5c2-2 5-2 8-.5v14c-3-1.5-6-1.5-8 .5c-2-2-5-2-8-.5zM12 5.5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="a-caption" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 13h4M13 13h4M7 16h7"/></g></symbol>
+  <symbol id="a-sheet" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h4"/></g></symbol>
+  <symbol id="a-pin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></g></symbol>
+  <symbol id="a-quote" viewBox="0 0 24 24"><path d="M5 17c2-1 3-3 3-6H5V6h5v5c0 4-2 7-5 8M14 17c2-1 3-3 3-6h-3V6h5v5c0 4-2 7-5 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="a-vote" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V5h8v5M10 7h4"/></g></symbol>
+  <symbol id="a-cal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></g></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></g></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></g></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2.2 6.3L20 12l-5.8 2.7L12 21l-2.2-6.3L4 12l5.8-2.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.5"/></g></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g></symbol>
+</svg>
+
+<div class="page">
+
+<header class="top">
+  <h1>出品</h1>
+  <p class="meta">push · pol V0.3 · 界面设计 · 2026-11-18 · zumind 0124、0133、0135</p>
+</header>
+
+<section class="part">
+  <h2>和工坊的关系</h2>
+  <div class="fig">
+  <svg viewBox="0 0 1000 150" role="img" aria-label="出品写发布记录，工坊读发布记录">
+    <defs><marker id="fm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="f-head"/></marker></defs>
+    <rect x="20" y="30" width="250" height="90" rx="14" class="f-app"/>
+    <text x="145" y="68" text-anchor="middle" class="f-lbl">出品</text>
+    <text x="145" y="92" text-anchor="middle" class="f-sub">push · 居民 · 写</text>
+    <line x1="272" y1="75" x2="368" y2="75" class="f-arr" marker-end="url(#fm)"/>
+    <text x="320" y="64" text-anchor="middle" class="f-sub">签名</text>
+    <rect x="370" y="30" width="260" height="90" rx="14" class="f-rec"/>
+    <text x="500" y="68" text-anchor="middle" class="f-lbl">发布记录</text>
+    <text x="500" y="92" text-anchor="middle" class="f-mono">app/listing</text>
+    <line x1="728" y1="75" x2="632" y2="75" class="f-arr" marker-end="url(#fm)"/>
+    <text x="680" y="64" text-anchor="middle" class="f-sub">读</text>
+    <rect x="730" y="30" width="250" height="90" rx="14" class="f-city"/>
+    <text x="855" y="68" text-anchor="middle" class="f-lbl">工坊</text>
+    <text x="855" y="92" text-anchor="middle" class="f-sub">所有人 · 只读</text>
+  </svg>
+  </div>
+</section>
+
+<section class="part">
+  <h2>我的应用</h2>
+  <div class="win">
+    <div class="chrome"><i></i><i></i><i></i><span class="addr">清迈城 · 出品</span></div>
+    <div class="app">
+      <div class="bar">
+        <div class="apptitle">出品</div>
+        <div class="acts">
+          <span class="where"><span class="crest"></span>清迈城</span>
+          <button class="btn accent"><svg><use href="#i-plus"/></svg>新应用</button>
+        </div>
+      </div>
+      <div class="list">
+        <div class="li head"><span></span><span>应用</span><span>版本</span><span>更新</span><span>状态</span><span></span></div>
+        <div class="li"><span class="ic sm blue"><svg><use href="#a-wave"/></svg></span><div><b>会议纪要</b><div class="sn">minutes</div></div><span class="ver">1.2.0</span><span class="when">3 天前</span><span class="tag on">已发布</span><span class="go"><svg><use href="#i-right"/></svg></span></div>
+        <div class="li"><span class="ic sm teal"><svg><use href="#a-pin"/></svg></span><div><b>场地预约</b><div class="sn">rooms</div></div><span class="ver">0.3.1</span><span class="when">1 个月前</span><span class="tag on">已发布</span><span class="go"><svg><use href="#i-right"/></svg></span></div>
+        <div class="li"><span class="ic sm rose"><svg><use href="#a-vote"/></svg></span><div><b>旧版投票</b><div class="sn">poll</div></div><span class="ver">0.9.0</span><span class="when">4 个月前</span><span class="tag down">已被本城下架</span><span class="go"><svg><use href="#i-right"/></svg></span></div>
+        <div class="li"><span class="ic sm clay"><svg><use href="#a-cal"/></svg></span><div><b>值日表</b><div class="sn">duty</div></div><span class="ver">0.1.0</span><span class="when">5 个月前</span><span class="tag off">已撤下</span><span class="go"><svg><use href="#i-right"/></svg></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>新应用</h2>
+  <div class="win">
+    <div class="chrome"><i></i><i></i><i></i><span class="addr">清迈城 · 出品 · 新应用</span></div>
+    <div class="app">
+      <div class="crumb"><svg><use href="#i-left"/></svg>出品</div>
+      <div class="cols">
+        <div class="form">
+          <div class="fld">
+            <label>代码</label>
+            <div class="file">
+              <span class="fi"><svg><use href="#i-file"/></svg></span>
+              <div><b>minutes-1.2.0.js</b><div class="sub">48 KB · bafkrei…q7xm</div></div>
+              <button class="btn sm">更换</button>
+            </div>
+          </div>
+          <div class="two">
+            <div class="fld"><label>名称</label><div class="input">会议纪要</div></div>
+            <div class="fld"><label>短名</label><div class="input mono">minutes<span class="end ok">可用</span></div>
+              <div class="hint"><span>发布后不可更改</span><span>ID <code>b6q2…k7mz</code></span></div></div>
+          </div>
+          <div class="fld"><label>简介</label><div class="input">录音转写，整理要点与待办。<span class="end">13 / 40</span></div></div>
+          <div class="two">
+            <div class="fld"><label>分类</label>
+              <div class="chips"><span class="chip">活动</span><span class="chip on">记录</span><span class="chip">AI</span><span class="chip">空间</span><span class="chip">工具</span></div></div>
+            <div class="fld"><label>版本</label><div class="input mono">1.2.0</div></div>
+          </div>
+          <div class="fld"><label>图标</label>
+            <div class="picker">
+              <span class="sw sel" style="background:#2e6fa6"></span><span class="sw" style="background:#24313d"></span><span class="sw" style="background:#3e7b3b"></span><span class="sw" style="background:#5b4a9b"></span><span class="sw" style="background:#c8643c"></span><span class="sw" style="background:#1d7a78"></span><span class="sw" style="background:#a8475f"></span>
+            </div>
+            <div class="picker">
+              <span class="gl sel"><svg><use href="#a-wave"/></svg></span><span class="gl"><svg><use href="#a-branch"/></svg></span><span class="gl"><svg><use href="#a-book"/></svg></span><span class="gl"><svg><use href="#a-caption"/></svg></span><span class="gl"><svg><use href="#a-sheet"/></svg></span><span class="gl"><svg><use href="#a-pin"/></svg></span><span class="gl"><svg><use href="#a-quote"/></svg></span><span class="gl"><svg><use href="#a-vote"/></svg></span><span class="gl"><svg><use href="#a-cal"/></svg></span>
+            </div>
+          </div>
+          <div class="fld"><label>服务 · 从代码读出</label>
+            <div class="rows">
+              <div class="r"><span class="ico"><svg><use href="#i-mic"/></svg></span><span class="what">转写<code>stt</code></span><span class="who ok">本城可用</span></div>
+              <div class="r"><span class="ico"><svg><use href="#i-spark"/></svg></span><span class="what">AI<code>llm</code></span><span class="who ok">本城可用</span></div>
+            </div>
+          </div>
+          <div class="fld"><label>数据 · 从代码读出</label>
+            <div class="rows">
+              <div class="r"><span class="ico"><svg><use href="#a-cal"/></svg></span><span class="what">活动<code>events/event</code></span><span class="who">读</span></div>
+              <div class="r"><span class="ico"><svg><use href="#a-sheet"/></svg></span><span class="what">纪要<code>minutes/note</code></span><span class="who">读、写</span></div>
+            </div>
+          </div>
+          <div class="formfoot"><button class="btn ghost">取消</button><button class="btn accent"><svg><use href="#i-up"/></svg>发布</button></div>
+        </div>
+        <div class="side">
+          <span class="cap">工坊里的样子</span>
+          <article class="card"><span class="ic blue"><svg><use href="#a-wave"/></svg></span><h4>会议纪要</h4><span class="by">@lan · 刚刚</span><p>录音转写，整理要点与待办。</p><div class="foot"><span class="btn accent sm">安装</span></div></article>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>确认</h2>
+  <div class="dialogs">
+    <div class="confirm">
+      <div class="head"><span class="ic sm blue"><svg><use href="#a-wave"/></svg></span><div><h4>发布会议纪要</h4><div>清迈城工坊</div></div></div>
+      <div class="kv">
+        <span>签名</span><span>@lan</span>
+        <span>版本</span><span class="m">1.2.0</span>
+        <span>代码</span><span class="m">bafkrei…q7xm</span>
+        <span>可见</span><span>清迈城工坊，立即</span>
+      </div>
+      <div class="foot"><button class="btn ghost">取消</button><button class="btn accent">签名并发布</button></div>
+    </div>
+    <div class="confirm">
+      <div class="head"><span class="ic sm blue"><svg><use href="#a-wave"/></svg></span><div><h4>撤下会议纪要</h4><div>清迈城工坊</div></div></div>
+      <div class="kv">
+        <span>签名</span><span>@lan</span>
+        <span>工坊</span><span>不再显示</span>
+        <span>已安装者</span><span>照常使用，不再更新</span>
+      </div>
+      <div class="foot"><button class="btn ghost">取消</button><button class="btn accent">签名并撤下</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>应用页</h2>
+  <div class="win">
+    <div class="chrome"><i></i><i></i><i></i><span class="addr">清迈城 · 出品 · 会议纪要</span></div>
+    <div class="app" style="gap:26px">
+      <div class="crumb"><svg><use href="#i-left"/></svg>出品</div>
+      <div class="hero">
+        <span class="ic xl blue"><svg><use href="#a-wave"/></svg></span>
+        <div class="name">
+          <h3>会议纪要</h3>
+          <span class="tag on">已发布</span>
+        </div>
+        <div class="acts"><button class="btn ghost"><svg><use href="#i-more"/></svg></button><button class="btn">在工坊查看</button><button class="btn accent"><svg><use href="#i-up"/></svg>发新版本</button></div>
+      </div>
+      <div class="facts">
+        <div class="fact"><span class="k">短名</span><span class="v mono">minutes</span></div>
+        <div class="fact"><span class="k">当前版本</span><span class="v">1.2.0</span></div>
+        <div class="fact"><span class="k">首次发布</span><span class="v">1 个月前</span></div>
+        <div class="fact"><span class="k">工坊</span><span class="v">清迈城</span></div>
+        <div class="fact"><span class="k">ID</span><span class="v mono">b6q2…k7mz</span></div>
+      </div>
+      <div class="fld">
+        <span class="cap">版本</span>
+        <div class="versions">
+          <div class="ver"><b>1.2.0</b><span>待办可指派给到场的人</span><span class="cid">bafkrei…q7xm</span><span class="when">3 天前 · 当前</span></div>
+          <div class="ver"><b>1.1.0</b><span>支持本机 AI</span><span class="cid">bafkrei…m2ac</span><span class="when">2 周前</span></div>
+          <div class="ver"><b>1.0.0</b><span>首个版本</span><span class="cid">bafkrei…t9fd</span><span class="when">1 个月前</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>发新版本</h2>
+  <div class="win">
+    <div class="chrome"><i></i><i></i><i></i><span class="addr">清迈城 · 出品 · 会议纪要 · 新版本</span></div>
+    <div class="app">
+      <div class="crumb"><svg><use href="#i-left"/></svg>会议纪要</div>
+      <div class="form" style="max-width:640px">
+        <div class="fld">
+          <label>代码</label>
+          <div class="file">
+            <span class="fi"><svg><use href="#i-file"/></svg></span>
+            <div><b>minutes-1.3.0.js</b><div class="sub">52 KB · bafkrei…h4wd</div></div>
+            <button class="btn sm">更换</button>
+          </div>
+        </div>
+        <div class="two">
+          <div class="fld"><label>版本</label><div class="input mono">1.3.0<span class="end">上一版 1.2.0</span></div></div>
+          <div class="fld"><label>更新说明</label><div class="input">纪要可配图</div></div>
+        </div>
+        <div class="fld"><label>和上一版的差别</label>
+          <div class="rows">
+            <div class="r"><span class="ico"><svg><use href="#a-sheet"/></svg></span><span class="what">新增服务 画图<code>image</code></span><span class="who bad">本城未加载</span></div>
+            <div class="r"><span class="ico"><svg><use href="#a-wave"/></svg></span><span class="what">新增读取 录音<code>recording/file</code></span><span class="who">读</span></div>
+          </div>
+        </div>
+        <div class="formfoot"><button class="btn ghost">取消</button><button class="btn accent"><svg><use href="#i-up"/></svg>发布 1.3.0</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>状态</h2>
+  <div class="states">
+    <div class="state">
+      <span class="cap">还没有应用</span>
+      <div class="empty"><b>你还没有发布应用</b><button class="btn accent"><svg><use href="#i-plus"/></svg>新应用</button></div>
+    </div>
+    <div class="state">
+      <span class="cap">不是本城居民</span>
+      <div class="empty"><b>只有清迈城居民可以发布</b><button class="btn" disabled><svg><use href="#i-plus"/></svg>新应用</button></div>
+    </div>
+    <div class="state">
+      <span class="cap">被本城下架</span>
+      <div class="srow"><span class="ic sm rose"><svg><use href="#a-vote"/></svg></span><div><b>旧版投票</b><div class="err"><svg><use href="#i-alert"/></svg>已被本城下架，不能发新版本</div></div></div>
+    </div>
+    <div class="state">
+      <span class="cap">短名已被自己用过</span>
+      <div class="fld"><div class="input mono">minutes<span class="end bad">你已有同名应用</span></div><div class="err"><svg><use href="#i-alert"/></svg>改用「发新版本」</div></div>
+    </div>
+    <div class="state">
+      <span class="cap">代码读不出</span>
+      <div class="file"><span class="fi"><svg><use href="#i-file"/></svg></span><div><b>notes.zip</b><div class="err"><svg><use href="#i-alert"/></svg>不是 pol 应用的代码包</div></div><button class="btn sm">更换</button></div>
+    </div>
+    <div class="state">
+      <span class="cap">所需服务本城未加载</span>
+      <div class="rows"><div class="r"><span class="ico"><svg><use href="#a-sheet"/></svg></span><span class="what">画图<code>image</code></span><span class="who bad">本城未加载</span></div></div>
+      <span class="err"><svg><use href="#i-alert"/></svg>可以发布，安装者使用时报错</span>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>已定 · zumind 0135</h2>
+  <div class="choices">
+    <div class="choice"><span>入口</span><span>桌面上的一个应用</span></div>
+    <div class="choice"><span>是否核心插件</span><span>是，随 pol 发布</span></div>
+    <div class="choice"><span>发新版本</span><span>归这个插件</span></div>
+    <div class="choice"><span>制作者撤下</span><span>可以，已安装者照常使用</span></div>
+    <div class="choice"><span>服务与数据</span><span>从代码读出，不手填</span></div>
+    <div class="choice"><span>短名</span><span>发布后不可更改</span></div>
+    <div class="choice"><span>协调者的下架与默认安装</span><span>留在工坊的应用页</span></div>
+  </div>
+</section>
+
+</div>

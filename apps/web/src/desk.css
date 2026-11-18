@@ -14,7 +14,13 @@
 .welcome,
 .save-remind,
 .v2page {
-  font: 400 16px/1.55 system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font:
+    400 16px / 1.55 system-ui,
+    -apple-system,
+    "PingFang SC",
+    "Noto Sans SC",
+    "Microsoft YaHei",
+    sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 /* :where() keeps this reset at an element's weight, so the rules below (.sq.dark, .tile …) win over it. */
@@ -61,6 +67,7 @@
 /* ---- the desktop ---- */
 #desk {
   min-height: 100vh;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
   min-height: 100svh;
   background: var(--bg);
   color: var(--ink);
@@ -334,6 +341,7 @@ body:has(.save-remind) #desk .grid {
 /* ---- a page the desktop opens: V0.2's bar (back, the app's picture, its name), then the page ---- */
 .v2page {
   min-height: 100vh;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
   min-height: 100svh;
   display: flex;
   flex-direction: column;

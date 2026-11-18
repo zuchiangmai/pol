@@ -43,3 +43,23 @@ test("a sensitive signature waits for the dialog, and pressing 不签 refuses it
   expect(await signing).toMatchObject({ name: "KeyError", message: "the person did not confirm zu.pass for passes" });
   await root.fiber.dispose();
 });
+
+test("a plugin's prompt is drawn as text, with who asks and the record type kept beneath", async () => {
+  const root = new Context();
+  await root.plugin(ConfirmService);
+  const asking = root.get("confirm")?.confirm({
+    plugin: "app-push",
+    record: pass,
+    prompt: { title: "发布<b>会议纪要</b>", rows: [["版本", "1.2.0"]], yes: "签名并发布" },
+  });
+  const dialog = document.querySelector("dialog.pol-confirm") as HTMLDialogElement;
+  expect(dialog.querySelector("h4")?.textContent).toBe("发布<b>会议纪要</b>");
+  expect(dialog.querySelector("b")).toBeNull();
+  expect([...dialog.querySelectorAll("dt, dd")].map((x) => x.textContent)).toEqual(["版本", "1.2.0"]);
+  expect(dialog.querySelector("small")?.textContent).toBe("app-push · zu.pass");
+  const [no, yes] = dialog.querySelectorAll("button");
+  expect([no?.textContent, yes?.textContent]).toEqual(["取消", "签名并发布"]);
+  (no as HTMLButtonElement).click();
+  expect(await asking).toBe(false);
+  await root.fiber.dispose();
+});

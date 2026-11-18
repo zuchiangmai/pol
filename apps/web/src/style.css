@@ -119,6 +119,31 @@ dialog.pol-confirm p {
   margin: 0 0 18px;
   line-height: 1.6;
 }
+dialog.pol-confirm h4 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+dialog.pol-confirm dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+dialog.pol-confirm dt {
+  color: var(--ui-muted);
+}
+dialog.pol-confirm dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+dialog.pol-confirm small {
+  display: block;
+  margin: 0 0 18px;
+  color: var(--ui-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
 dialog.pol-confirm .foot {
   display: flex;
   justify-content: flex-end;

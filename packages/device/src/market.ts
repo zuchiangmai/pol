@@ -1,20 +1,25 @@
-// The workshop's records (zumind 0123–0127; the record types are pol's own,
-// 0110). A resident lists an app with an app/listing record written to the
-// city, at the path of the app's short name; listing again at that path is a
-// new version, and devices follow it (0108). A coordinator in office, or the
-// city, takes an app down with app/takedown and sets a default install with
-// app/default, each at the path of the app's ID, `ok: false` to undo. Only
-// listings by residents show (0124); there is no review and no featured list
-// (0123).
+// The workshop's records (zumind 0123–0127, 0133, 0135; the record types are
+// pol's own, 0110). A resident publishes an app with an app/listing record
+// written to the city, at the path of the app's short name; publishing again
+// at that path is a new version, and devices follow it (0108). Its publisher
+// withdraws it with app/withdrawal at the same path, `ok: false` to put it
+// back; devices that have it keep it and stop following it. A coordinator in
+// office, or the city, takes an app down with app/takedown and sets a default
+// install with app/default, each at the path of the app's ID, `ok: false` to
+// undo. Only listings by residents show (0124); there is no review and no
+// featured list (0123).
 
-import { base32Encode, type CityState, hasRole, sha256, utf8, type ValueMap } from "@pol/zu";
+import { evaluateBundle } from "@pol/boot/sandbox";
+import { base32Encode, Cid, type CityState, hasRole, RAW, sha256, utf8, type ValueMap } from "@pol/zu";
 import type { HeldRecord } from "./records.ts";
 
 export const LISTING_TYPE = "app/listing";
+export const WITHDRAWAL_TYPE = "app/withdrawal";
 export const TAKEDOWN_TYPE = "app/takedown";
 export const DEFAULT_TYPE = "app/default";
 
-const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+/** An app's short name: its path, and half of its ID; it does not change once published (0135). */
+export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** A plugin's ID: the hash of its publisher's DID and its short name (zumind 0107), base32, 26 characters. */
 export function appId(publisher: string, name: string): string {
@@ -30,6 +35,8 @@ export interface Listing {
   readonly title: string;
   readonly summary: string;
   readonly version: string;
+  /** What changed in this version; empty when the publisher said nothing. */
+  readonly notes: string;
   /** The bundle: script text that evaluates to (require) => exports. */
   readonly code: string;
   /** What the app asks for, by service: its row's intercept once the person agrees. */
@@ -50,10 +57,11 @@ export const APP_ICONS = ["a-wave", "a-branch", "a-book", "a-caption", "a-sheet"
 
 /** The body a listing is written with. */
 export function listingBody(
-  input: Omit<Listing, "id" | "cid" | "publisher" | "at" | "services" | "category" | "icon" | "color"> &
-    Partial<Pick<Listing, "services" | "category" | "icon" | "color">>,
+  input: Omit<Listing, "id" | "cid" | "publisher" | "at" | "services" | "category" | "icon" | "color" | "notes"> &
+    Partial<Pick<Listing, "services" | "category" | "icon" | "color" | "notes">>,
 ): ValueMap {
   return {
+    ...(input.notes ? { notes: input.notes } : {}),
     name: input.name,
     title: input.title,
     summary: input.summary,
@@ -85,6 +93,7 @@ export function parseListing(held: HeldRecord): Listing | undefined {
     title,
     summary,
     version,
+    notes: typeof body.notes === "string" ? body.notes : "",
     code,
     grants: grants as Record<string, unknown>,
     services,
@@ -96,10 +105,12 @@ export function parseListing(held: HeldRecord): Listing | undefined {
 }
 
 export interface Market {
-  /** What the city's workshop shows: listed by residents, not taken down. */
+  /** What the city's workshop shows: listed by residents, not taken down, not withdrawn. */
   readonly listings: readonly Listing[];
   readonly defaults: ReadonlySet<string>;
   readonly takenDown: ReadonlySet<string>;
+  /** Apps their publishers withdrew. */
+  readonly withdrawn: ReadonlySet<string>;
 }
 
 /** Folds a city's app/* records, as they stand now, with its state. */
@@ -116,12 +127,151 @@ export function marketOf(city: string, records: readonly HeldRecord[], state: Ci
   };
   const takenDown = switched(TAKEDOWN_TYPE);
   const defaults = switched(DEFAULT_TYPE);
+  const withdrawn = withdrawnOf(city, records);
   const listings: Listing[] = [];
   for (const held of records) {
     if (held.header.to !== city || !state.residents.has(held.header.by)) continue;
     const listing = parseListing(held);
-    if (listing && !takenDown.has(listing.id)) listings.push(listing);
+    if (listing && !takenDown.has(listing.id) && !withdrawn.has(listing.id)) listings.push(listing);
   }
   listings.sort((a, b) => b.at - a.at);
-  return { listings, defaults, takenDown };
+  return { listings, defaults, takenDown, withdrawn };
+}
+
+/** The apps withdrawn by their publishers: per path, the latest app/withdrawal says. */
+export function withdrawnOf(city: string, records: readonly HeldRecord[]): Set<string> {
+  const latest = new Map<string, { at: number; ok: boolean }>();
+  for (const { header, body } of records) {
+    if (header.type !== WITHDRAWAL_TYPE || header.to !== city || !body || typeof body.ok !== "boolean") continue;
+    const id = appId(header.by, header.key);
+    if (body.app !== id) continue;
+    const at = Number(header.at);
+    if ((latest.get(id)?.at ?? -1) < at) latest.set(id, { at, ok: body.ok });
+  }
+  return new Set([...latest].filter(([, x]) => x.ok).map(([id]) => id));
+}
+
+/** The body an app/withdrawal is written with; `ok: false` puts the app back. */
+export function withdrawalBody(publisher: string, name: string, ok: boolean): ValueMap {
+  return { app: appId(publisher, name), ok };
+}
+
+export type PublishedStatus = "published" | "takenDown" | "withdrawn";
+
+/** One app as its publisher sees it: every version, newest first, and where it stands. */
+export interface PublishedApp {
+  readonly id: string;
+  readonly name: string;
+  readonly latest: Listing;
+  readonly versions: readonly Listing[];
+  /** When its first version was published. */
+  readonly first: number;
+  readonly status: PublishedStatus;
+}
+
+/**
+ * Folds one publisher's app/listing history in a city (a query with `all`)
+ * into their apps, newest first; `market` is the city's workshop as it
+ * stands, for what was taken down or withdrawn.
+ */
+export function publishedBy(
+  publisher: string,
+  history: readonly HeldRecord[],
+  market: Pick<Market, "takenDown" | "withdrawn">,
+): PublishedApp[] {
+  const byName = new Map<string, Listing[]>();
+  for (const held of history) {
+    const listing = parseListing(held);
+    if (!listing || listing.publisher !== publisher) continue;
+    byName.set(listing.name, [...(byName.get(listing.name) ?? []), listing]);
+  }
+  const apps: PublishedApp[] = [];
+  for (const [name, list] of byName) {
+    const versions = [...list].sort((a, b) => b.at - a.at);
+    const latest = versions[0] as Listing;
+    const status: PublishedStatus = market.takenDown.has(latest.id)
+      ? "takenDown"
+      : market.withdrawn.has(latest.id)
+        ? "withdrawn"
+        : "published";
+    apps.push({ id: latest.id, name, latest, versions, first: (versions.at(-1) as Listing).at, status });
+  }
+  return apps.sort((a, b) => b.latest.at - a.latest.at);
+}
+
+/** The CID of a bundle's code, as raw bytes. */
+export function codeCid(code: string): string {
+  return Cid.of(RAW, utf8(code)).toString();
+}
+
+/**
+ * What an app's code says it needs, read from the bundle itself, not typed in
+ * (0135): the city services it injects (`svc.<name>` in `inject`), and the
+ * grants it asks for, exported as `grants` in the shape of a row's intercept
+ * (`keys.types`, `data.read`, `data.write`).
+ */
+export interface Manifest {
+  readonly services: readonly string[];
+  readonly grants: Readonly<Record<string, unknown>>;
+}
+
+export class ManifestError extends Error {
+  override name = "ManifestError";
+}
+
+/** Evaluates a bundle in its own compartment and reads its manifest; throws ManifestError when it is not a plugin. */
+export function manifestOf(code: string): Manifest {
+  let exports: unknown;
+  try {
+    exports = evaluateBundle("manifest", code, { shared: { "@pol/view": {} }, print: () => {} });
+  } catch (err) {
+    throw new ManifestError(err instanceof Error ? err.message : String(err));
+  }
+  // A plugin is a function, or an object with apply (as the compartment's facade takes them).
+  const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown } | null;
+  const isPlugin = typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function");
+  if (!isPlugin || plugin === null) throw new ManifestError("the bundle does not export a plugin");
+  const grants = plugin.grants ?? {};
+  if (grants === null || typeof grants !== "object" || Array.isArray(grants)) throw new ManifestError("grants is not an object");
+  // A plain copy: what the compartment made stays there.
+  return { services: servicesOf(plugin.inject), grants: JSON.parse(JSON.stringify(grants)) as Record<string, unknown> };
+}
+
+/** The city services in an `inject`: its array, or its keys, or its required and optional lists. */
+function servicesOf(inject: unknown): string[] {
+  const names: unknown[] = Array.isArray(inject)
+    ? inject
+    : inject !== null && typeof inject === "object"
+      ? "required" in inject || "optional" in inject
+        ? [...asArray((inject as { required?: unknown }).required), ...asArray((inject as { optional?: unknown }).optional)]
+        : Object.keys(inject)
+      : [];
+  const out = new Set<string>();
+  for (const name of names) if (typeof name === "string" && name.startsWith("svc.")) out.add(name.slice(4));
+  return [...out];
+}
+
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+export interface RecordAccess {
+  readonly type: string;
+  readonly read: boolean;
+  readonly write: boolean;
+  /** Signs records of this type as the person. */
+  readonly sign: boolean;
+}
+
+/** The record types a grant reads, writes or signs, one entry per type. */
+export function recordAccess(grants: Readonly<Record<string, unknown>>): RecordAccess[] {
+  const g = grants as { keys?: { types?: unknown }; data?: { read?: unknown; write?: unknown } };
+  const strings = (value: unknown): string[] => asArray(value).filter((x): x is string => typeof x === "string");
+  const read = strings(g.data?.read);
+  const write = strings(g.data?.write);
+  const sign = strings(g.keys?.types);
+  return [...new Set([...read, ...write, ...sign])].map((type) => ({
+    type,
+    read: read.includes(type),
+    write: write.includes(type),
+    sign: sign.includes(type),
+  }));
 }

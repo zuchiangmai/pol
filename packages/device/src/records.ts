@@ -8,6 +8,7 @@ import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { bodyCid, bodyMatches, type Cid, DidResolver, decode, encode, type Header, recordCid, type ValueMap, verifyRecord } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import type { Prompt } from "./keys.ts";
 
 declare module "cordis" {
   interface Context {
@@ -52,6 +53,8 @@ export interface WriteInput {
   readonly prev?: readonly Cid[];
   /** Defaults to now. A city's governance records need the host's clock (specs/city.md). */
   readonly at?: number;
+  /** What the person's dialog shows, when the type is one that asks them (KeyService). */
+  readonly prompt?: Prompt;
 }
 
 export class RecordError extends Error {
@@ -121,15 +124,18 @@ export class RecordClient extends Service implements AppFacing {
     const keys = this.ctx.get("keys");
     const by = keys?.did();
     if (!keys || by === undefined) throw new RecordError("deny", "no identity is unlocked on this device");
-    const header = await keys.sign({
-      by,
-      type: input.type,
-      key: input.key,
-      at: input.at ?? Date.now(),
-      body: bodyCid(input.body),
-      ...(input.to === undefined ? {} : { to: input.to }),
-      ...(input.prev === undefined ? {} : { prev: [...input.prev] }),
-    });
+    const header = await keys.sign(
+      {
+        by,
+        type: input.type,
+        key: input.key,
+        at: input.at ?? Date.now(),
+        body: bodyCid(input.body),
+        ...(input.to === undefined ? {} : { to: input.to }),
+        ...(input.prev === undefined ? {} : { prev: [...input.prev] }),
+      },
+      input.prompt,
+    );
     const res = await fetch(new URL("/.well-known/zu-recs", this.origin), {
       method: "POST",
       headers: { "content-type": "application/cbor" },

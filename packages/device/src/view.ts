@@ -63,12 +63,16 @@ export interface ViewProps {
   /** For `qr`, the text it encodes; for inputs, what is in the field. */
   readonly value?: string;
   readonly placeholder?: string;
-  readonly type?: "text" | "number" | "checkbox" | "password" | "search";
+  readonly type?: "text" | "number" | "checkbox" | "password" | "search" | "file";
+  /** For `accept` on a file input: the file types it offers, such as ".js". */
+  readonly accept?: string;
   readonly checked?: boolean;
   readonly disabled?: boolean;
   readonly onClick?: () => void;
   readonly onInput?: (value: string) => void;
   readonly onToggle?: (checked: boolean) => void;
+  /** For a file input: the file the person picked, read by the kernel as text. The app gets no File, only this. */
+  readonly onFile?: (file: PickedFile) => void;
   /**
    * CSS custom properties for the page's own styles to read, such as a
    * visa's hue `{ "--h": 212 }`. Numbers only: no `url()`, no strings, and no
@@ -86,6 +90,13 @@ export interface ViewProps {
    * elsewhere, or when the width shows another number of pages at once.
    */
   readonly pager?: Pager;
+}
+
+export interface PickedFile {
+  readonly name: string;
+  /** Its size in bytes. */
+  readonly size: number;
+  readonly text: string;
 }
 
 export interface Pager {
@@ -168,6 +179,10 @@ export function renderView(view: View, doc: Document, report: (err: unknown) => 
         if (element.tag !== "input") throw new RenderError(`<${element.tag}> takes no type`);
         node.setAttribute("type", String(value));
         break;
+      case "accept":
+        if (element.props.type !== "file") throw new RenderError(`<${element.tag}> takes no accept`);
+        node.setAttribute("accept", String(value));
+        break;
       case "checked":
         (node as HTMLInputElement).checked = Boolean(value);
         break;
@@ -204,6 +219,21 @@ export function renderView(view: View, doc: Document, report: (err: unknown) => 
       case "onToggle": {
         const onToggle = guard(value as (checked: boolean) => void);
         node.addEventListener("change", () => onToggle((node as HTMLInputElement).checked));
+        break;
+      }
+      case "onFile": {
+        if (element.props.type !== "file") throw new RenderError(`<${element.tag}> takes no onFile`);
+        const onFile = guard(value as (file: PickedFile) => void);
+        node.addEventListener("change", () => {
+          const file = (node as HTMLInputElement).files?.[0];
+          if (!file) return;
+          void file.text().then(
+            (text) => onFile({ name: file.name, size: file.size, text }),
+            (err: unknown) => report(err),
+          );
+          // The same file picked again is a change too.
+          (node as HTMLInputElement).value = "";
+        });
         break;
       }
       case "size":

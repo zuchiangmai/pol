@@ -80,3 +80,16 @@ test("a sigil is the same for the same identity and differs for another", () => 
   expect(a).toContain('width="56"');
   expect(() => draw(v("div", { size: 3 }))).toThrow(/takes no size/);
 });
+
+test("a file input hands the app the picked file's name, size and text, never the File", async () => {
+  const picked = vi.fn();
+  const box = draw(v("input", { type: "file", accept: ".js", onFile: picked }));
+  const input = box.querySelector("input") as HTMLInputElement;
+  expect(input.getAttribute("accept")).toBe(".js");
+  const file = new File(["(require) => ({ apply() {} })"], "hello-1.0.0.js", { type: "text/javascript" });
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  input.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(picked).toHaveBeenCalledWith({ name: "hello-1.0.0.js", size: 29, text: "(require) => ({ apply() {} })" }));
+  expect(() => draw(v("input", { onFile: picked }))).toThrow(RenderError);
+  expect(() => draw(v("input", { type: "text", accept: ".js" }))).toThrow(RenderError);
+});

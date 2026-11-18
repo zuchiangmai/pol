@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.0 — 2026-11-18
+
+- 加「出品」一行（@pol/app-push，签 app/listing、app/withdrawal），开放 push.page 插槽。
+- 工坊一行不再能签 app/listing。
+- app/listing、app/withdrawal 进 sensitive：每次要本人确认。
+
 ## 0.1.0 — 2026-11-18
 
 - 第一个独立版本。设备内核的行、健康组、引导组应用（服务、工坊、护照）。

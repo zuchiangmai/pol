@@ -1,0 +1,26 @@
+{
+  "name": "@pol/app-push",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "出品 (push): a resident publishes their apps to the city's workshop, releases new versions and withdraws them (zumind 0133, 0135). The design is apps/web/design/push-ui.html.",
+  "pol": {
+    "title": "出品",
+    "role": "boot",
+    "slots": [
+      "push.page"
+    ]
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/device": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  },
+  "devDependencies": {
+    "@pol/cli": "*"
+  }
+}
