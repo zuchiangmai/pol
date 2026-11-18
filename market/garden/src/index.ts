@@ -134,6 +134,7 @@ export function apply(ctx: Ctx): void {
               ui.button("取名", () => takeName(page), {
                 tone: "accent",
                 disabled: page.busy || !space.resident || !SITE_NAME.test(wanted),
+                net: true,
               }),
             ),
           )

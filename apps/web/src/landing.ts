@@ -1034,7 +1034,7 @@ const COLORS = new Map([
   ["clock", "#1E4E5C"],
   /* pol 的地址：/workshop 是工坊，/push 是出品，/settings 是市政厅（设置），/notes 是日志，/me 是身份；旧的 #/… 也认 */
   ["workshop", "#C8643C"],
-  ["push", "#F3E3D3"],
+  ["push", "#C8643C"],
   ["settings", "#2A3B33"],
   ["notes", "#DCE3E8"],
   ["me", "#12263A"],

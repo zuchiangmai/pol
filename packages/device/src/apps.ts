@@ -189,11 +189,20 @@ export class AppsService extends Service {
     this.write();
   }
 
-  /** Follows the publisher (0108): an installed app whose listing changed takes the new version, with its grants as they were. */
+  /**
+   * Follows the publisher (0108): an installed app whose listing changed takes the new version, with its grants as
+   * they were. One whose code is the same and whose name, version or picture changed takes those, and goes on running.
+   */
   async follow(listings: readonly Listing[]): Promise<void> {
     for (const listing of listings) {
       const app = this.installed(listing.id);
-      if (app && app.listing !== listing.cid) await this.install(listing, app.city, app.grants, app.byDefault);
+      if (!app) continue;
+      if (app.listing !== listing.cid) await this.install(listing, app.city, app.grants, app.byDefault);
+      else if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
+        const { title, version, icon, color } = listing;
+        this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, title, version, icon, color } : a));
+        this.write();
+      }
     }
   }
 

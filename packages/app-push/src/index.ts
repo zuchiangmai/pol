@@ -10,12 +10,14 @@
 
 import { field, fields } from "@pol/boot/config";
 import {
+  APP_ART,
   APP_ICONS,
   appId,
   CATEGORIES,
   type City,
   COLORS,
   codeCid,
+  isPicture,
   LISTING_TYPE,
   type Listing,
   listingBody,
@@ -365,8 +367,9 @@ export function apply(ctx: Context, config: Config): void {
   // ---- views ----
 
   const icon = (n: string, cls?: string): View => v("icon", { name: n, ...(cls ? { class: cls } : {}) });
+  // A picture stands on its own ground (the page's art); an icon on the listing's color.
   const appIcon = (l: { icon: string; color: string }, size = ""): View =>
-    v("span", { class: `ic ${size} ${l.color}`.trim() }, icon(l.icon));
+    v("span", { class: `ic ${size} ${isPicture(l.icon) ? `pic ${l.icon}` : l.color}`.replace(/ +/g, " ").trim() }, icon(l.icon));
   const err = (text: string | undefined): View => text && v("div", { class: "err" }, icon("i-alert"), text);
   const tag = (status: PublishedStatus): View => v("span", { class: STATUS[status].cls }, STATUS[status].text);
   const crumb = (text: string, back: () => void): View => v("div", { class: "crumb", onClick: back }, icon("i-left"), text);
@@ -676,6 +679,23 @@ export function apply(ctx: Context, config: Config): void {
                 "span",
                 {
                   class: g === d.icon ? "gl sel" : "gl",
+                  onClick: () => {
+                    d.icon = g;
+                  },
+                },
+                icon(g),
+              ),
+            ),
+          ),
+          // The city's pictures: each comes with its own ground, so the color above is not used with one.
+          v(
+            "div",
+            { class: "picker" },
+            APP_ART.map((g) =>
+              v(
+                "span",
+                {
+                  class: g === d.icon ? `gl pic ${g} sel` : `gl pic ${g}`,
                   onClick: () => {
                     d.icon = g;
                   },

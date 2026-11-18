@@ -269,7 +269,8 @@ export function apply(ctx: Context, config: Config): void {
                   v(
                     "button",
                     {
-                      class: "pp-btn primary",
+                      // The city's host answers a join: with no way to the city the button says so (the shell's `net`).
+                      class: "pp-btn primary net",
                       onClick: act(
                         async () => {
                           await join(city);

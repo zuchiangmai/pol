@@ -41,6 +41,23 @@ test("a set is read from the host once, in pages, and then answered from the dev
   expect(count("GET zu-recs")).toBe(2);
 });
 
+test("while a set is read for the first time the status says how far the device is; with no network it says nothing", async () => {
+  r = await rig();
+  await r.hostGets(await make(bob, { by: BOB, to: CITY, type: POST, key: "a", at: T }, { text: "one" }));
+  const seen: ReturnType<typeof r.device.sync.status>["first"][] = [];
+  r.device.on("sync/status", () => void seen.push(r.device.sync.status().first));
+  expect(await texts()).toEqual(["one"]);
+  // While the set was being read, it was one of the sets not here yet.
+  expect(seen.some((first) => first !== undefined && first.done < first.of)).toBe(true);
+  expect(r.device.sync.status().first).toBeUndefined();
+
+  r.online(false);
+  await down();
+  // A set asked for with no network is not being read: there is nothing to count.
+  await r.device.store.query({ type: "ev/other", to: CITY });
+  expect(r.device.sync.status().first).toBeUndefined();
+});
+
 test("a record written with no network is kept here, shown as pending, and delivered when the host is back", async () => {
   r = await rig({ offline: true });
   // Nothing was ever read from the host: the query answers from the device, and does not fail.

@@ -14,6 +14,7 @@ import {
   type City,
   codeCid,
   DEFAULT_TYPE,
+  isPicture,
   type Listing,
   type Market,
   manifestOf,
@@ -227,8 +228,9 @@ export function apply(ctx: Context, config: Config): void {
   // ---- views ----
 
   const icon = (n: string, cls?: string): View => v("icon", { name: n, ...(cls ? { class: cls } : {}) });
+  // A picture stands on its own ground (the page's art); an icon on the listing's color.
   const appIcon = (l: { icon: string; color: string }, size = ""): View =>
-    v("span", { class: `ic ${size} ${l.color}`.trim() }, icon(l.icon));
+    v("span", { class: `ic ${size} ${isPicture(l.icon) ? `pic ${l.icon}` : l.color}`.replace(/ +/g, " ").trim() }, icon(l.icon));
   const err = (text: string | undefined): View => text && v("div", { class: "err" }, icon("i-alert"), text);
 
   function bar(): View {

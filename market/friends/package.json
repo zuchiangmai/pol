@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/friends",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "友人: people met in person. Two people are friends once each has signed a link/know naming the other.",
@@ -9,7 +9,7 @@
     "title": "友人",
     "summary": "当面认识的人，双方确认后互为友人",
     "category": "空间",
-    "icon": "a-branch",
+    "icon": "p-symbolon",
     "color": "teal"
   },
   "exports": {

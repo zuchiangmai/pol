@@ -263,10 +263,13 @@ export function renderView(view: View, doc: Document, report: (err: unknown) => 
 const VAR_NAME = /^--[a-z][a-z0-9-]*$/;
 /** Tags the browser already lets the keyboard reach and press. */
 const NATIVE: ReadonlySet<string> = new Set(["button", "a", "input", "textarea", "label", "select"]);
-const ICON_NAME = /^[ai]-[a-z]+$/;
+const ICON_NAME = /^[aip]-[a-z]+$/;
 const SVG = "http://www.w3.org/2000/svg";
 
-/** An icon from the page's own sprite: `<use>` can only point inside the page, and only to a name of this form. */
+/**
+ * An icon (a-, i-) or a picture (p-) from the page's own sprite: `<use>` can only point inside the page, and only
+ * to a name of this form.
+ */
 function drawIcon(element: ViewElement, doc: Document): Node {
   const { name, class: className, ...rest } = element.props;
   if (Object.keys(rest).length > 0) throw new RenderError(`<icon> takes only name and class`);

@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/tape",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "录制: takes of the city's events. The recorder marks moments and puts a finished take into the archive.",
@@ -9,7 +9,7 @@
     "title": "录制",
     "summary": "录制活动，标记重点",
     "category": "记录",
-    "icon": "a-wave",
+    "icon": "p-tablet",
     "color": "rose"
   },
   "exports": {

@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "健康: the person's own health readings, kept on this device only.",
@@ -9,7 +9,7 @@
     "title": "健康",
     "summary": "个人健康数据，加密存在本机",
     "category": "记录",
-    "icon": "a-sheet",
+    "icon": "p-asklepios",
     "color": "teal"
   },
   "exports": {

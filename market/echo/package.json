@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/echo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "回声: sign-ups, attendance and archive items per event, for coordinators. Signs nothing.",
@@ -9,7 +9,7 @@
     "title": "回声",
     "summary": "活动的报名、到场与素材统计",
     "category": "活动",
-    "icon": "a-wave",
+    "icon": "p-echo",
     "color": "ink"
   },
   "exports": {

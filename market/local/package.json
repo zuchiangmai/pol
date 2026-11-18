@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/local",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "在地传输: files and text between nearby devices. Screens only, until apps are given a device-to-device link.",
@@ -9,7 +9,7 @@
     "title": "在地传输",
     "summary": "向附近的设备发送文件和文字",
     "category": "工具",
-    "icon": "a-wave",
+    "icon": "p-lampas",
     "color": "blue"
   },
   "exports": {
