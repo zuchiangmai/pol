@@ -1129,3 +1129,13 @@ textarea.code {
   width: 14px;
   height: 14px;
 }
+
+/* An app whose icon is one of the city's pictures (art.ts): the picture on its own ground, filling more of the square. */
+.ic.pic {
+  background: var(--c);
+  box-shadow: none;
+}
+.ic.pic svg {
+  width: 86%;
+  height: 86%;
+}

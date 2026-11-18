@@ -45,7 +45,7 @@ export interface Listing {
   readonly services: readonly string[];
   /** One of the workshop's categories: 活动, 记录, AI, 空间, 工具. */
   readonly category: string;
-  /** One of the page's app icons (a-*), and one of its colors. */
+  /** One of the page's app icons (a-*) with one of its colors, or one of its pictures (p-*), which has its own. */
   readonly icon: string;
   readonly color: string;
   readonly at: number;
@@ -54,6 +54,35 @@ export interface Listing {
 export const CATEGORIES = ["活动", "记录", "AI", "空间", "工具"] as const;
 export const COLORS = ["blue", "ink", "green", "violet", "clay", "teal", "rose"] as const;
 export const APP_ICONS = ["a-wave", "a-branch", "a-book", "a-caption", "a-sheet", "a-pin", "a-quote", "a-vote", "a-cal"] as const;
+/** The page's pictures an app can take for its tile: V0.2's, each with the ground and ink it had there. */
+export const APP_ART = [
+  "p-heroes",
+  "p-logographos",
+  "p-seal",
+  "p-passport",
+  "p-acropolis",
+  "p-pinakotheke",
+  "p-layers",
+  "p-symbolon",
+  "p-shelves",
+  "p-stoa",
+  "p-stele",
+  "p-theatre",
+  "p-echo",
+  "p-garden",
+  "p-bema",
+  "p-tablet",
+  "p-salpinx",
+  "p-lampas",
+  "p-clepsydra",
+  "p-asklepios",
+  "p-deskstaff",
+  "p-kline",
+  "p-orchestra",
+  "p-tholos",
+] as const;
+/** Whether an icon's name is a picture's: it is drawn on its own ground, and the listing's color is not used. */
+export const isPicture = (icon: string): boolean => icon.startsWith("p-");
 
 /** The body a listing is written with. */
 export function listingBody(
@@ -98,7 +127,7 @@ export function parseListing(held: HeldRecord): Listing | undefined {
     grants: grants as Record<string, unknown>,
     services,
     category: pick(body.category, CATEGORIES, "工具"),
-    icon: pick(body.icon, APP_ICONS, "a-sheet"),
+    icon: pick(body.icon, [...APP_ICONS, ...APP_ART], "a-sheet"),
     color: pick(body.color, COLORS, "blue"),
     at: Number(header.at),
   };

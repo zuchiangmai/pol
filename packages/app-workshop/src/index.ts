@@ -14,6 +14,7 @@ import {
   type City,
   codeCid,
   DEFAULT_TYPE,
+  isPicture,
   type Listing,
   type Market,
   manifestOf,
@@ -39,9 +40,16 @@ export interface Config {
   readonly label: string;
   /** Where the page serves the apps that came with pol (market/dist): the address of its index.json; empty when it serves none. */
   readonly catalog: string;
+  /** How long after the device is up the market is first read, so that installed apps follow their publishers; 0 reads it only when the page is opened. */
+  readonly followAfterMs: number;
 }
 
-export const Config = fields<Config>({ city: field.string(""), label: field.string("本城"), catalog: field.string("") });
+export const Config = fields<Config>({
+  city: field.string(""),
+  label: field.string("本城"),
+  catalog: field.string(""),
+  followAfterMs: field.integer(0, 600_000, 0),
+});
 
 /** Who the apps that came with pol are by: no one published them to the city, the page itself serves their code. */
 export const POL = "pol";
@@ -183,7 +191,8 @@ export function apply(ctx: Context, config: Config): void {
       s.town = town;
       const market = marketOf(city, records, town.state);
       // The apps that came with pol stand in the home city's workshop beside what residents published; the city can take one down as any other.
-      if (city === home && shipped === undefined) shipped = await readShipped().catch(() => []);
+      // A catalogue that could not be read is read again at the next load, not taken for an empty one.
+      if (city === home && shipped === undefined) shipped = await readShipped().catch(() => undefined);
       const own = city === home ? (shipped ?? []).filter((l) => !market.takenDown.has(l.id)) : [];
       s.market = { ...market, listings: [...own, ...market.listings] };
       await ctx.apps.follow(s.market.listings);
@@ -227,8 +236,9 @@ export function apply(ctx: Context, config: Config): void {
   // ---- views ----
 
   const icon = (n: string, cls?: string): View => v("icon", { name: n, ...(cls ? { class: cls } : {}) });
+  // A picture stands on its own ground (the page's art); an icon on the listing's color.
   const appIcon = (l: { icon: string; color: string }, size = ""): View =>
-    v("span", { class: `ic ${size} ${l.color}`.trim() }, icon(l.icon));
+    v("span", { class: `ic ${size} ${isPicture(l.icon) ? `pic ${l.icon}` : l.color}`.replace(/ +/g, " ").trim() }, icon(l.icon));
   const err = (text: string | undefined): View => text && v("div", { class: "err" }, icon("i-alert"), text);
 
   function bar(): View {
@@ -782,6 +792,14 @@ export function apply(ctx: Context, config: Config): void {
         .map((x) => x.name),
     );
     return l.services.filter((svc) => !active.has(svc));
+  }
+
+  // The apps on this device follow their publishers from the start, not only once the workshop's page is opened:
+  // a moment after the device is up the market is read once, in the background. With no way to the city this reads
+  // what the device holds, and the next load tries again.
+  if (config.followAfterMs > 0) {
+    const first = setTimeout(() => void load(), config.followAfterMs);
+    ctx.effect(() => () => clearTimeout(first), "workshop first follow");
   }
 
   ctx.slots.register("workshop.page", (): View => {

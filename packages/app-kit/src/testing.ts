@@ -17,6 +17,8 @@ export interface TestOptions {
   readonly now?: number;
   /** Minutes ahead of UTC; 0 unless a test is about zones. */
   readonly zone?: number;
+  /** The device starts with no way to the city: what the app writes is kept here and waits (see `online`). */
+  readonly offline?: boolean;
 }
 
 interface Kept {
@@ -32,6 +34,11 @@ export interface TestDevice {
   office(role: Role, dids: readonly string[]): void;
   /** Moves the clock forward. */
   tick(ms: number): void;
+  /**
+   * Takes away, or gives back, the way to the city. Away: a record the app writes is kept and is `pending`, and a
+   * `confirmed` write fails. Back: what waited is delivered.
+   */
+  online(up: boolean): void;
   /** Every record written so far that is still at its path, oldest first. */
   records(type?: string): HeldRecord[];
   /** Puts a record there as `by` wrote it, without the app. */
@@ -72,6 +79,9 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   let now = options.now ?? Date.UTC(2026, 10, 18, 12, 0);
   let where = "";
   let serial = 0;
+  let away = options.offline ?? false;
+  /** What the app asked to hear of: called when what waited is delivered, as the kernel's store does. */
+  const watchers = new Set<() => void>();
   const city = options.city ?? "did:zu:city";
   const kept = new Map<string, ValueMap>();
   const paths = new Map<string, Kept[]>();
@@ -90,11 +100,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const others: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
   const holding = (role: Role): string[] => [...new Set([...others[role], ...(roles.includes(role) ? [me] : [])])];
 
-  const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined): void => {
+  const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined, waits = false): void => {
     serial += 1;
     const cid = `cid-${serial}`;
     const header = { by, type: input.type, key: input.key, at: input.at ?? now, ...(input.to === undefined ? {} : { to: input.to }) };
-    const held = { cid: { toString: () => cid }, header, body } as unknown as HeldRecord;
+    const held = { cid: { toString: () => cid }, header, body, ...(waits ? { pending: true } : {}) } as unknown as HeldRecord;
     const path = `${by}\u0000${input.type}\u0000${input.key}`;
     paths.set(path, [...(paths.get(path) ?? []), { held, removed: body === undefined }]);
   };
@@ -145,20 +155,25 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q)),
       write: async (input: WriteInput) => {
         mayWrite(input.type);
+        // A record that only counts with the host's word is not kept to wait: the kernel fails it, in these words.
+        if (away && input.confirmed) throw new Error("现在连不上本城，这一步要联网才能做");
         if (input.type === "garden/name") {
           const held = names.get(input.key);
           if (held !== undefined && held !== me) throw new Error("the host did not keep the garden/name record: deny");
           for (const [n, holder] of names) if (holder === me) names.delete(n);
           names.set(input.key, me);
         }
-        keep(me, input, input.body);
+        keep(me, input, input.body, away);
       },
       remove: async (input: Pick<WriteInput, "type" | "key" | "to" | "at">) => {
         mayWrite(input.type);
-        keep(me, input, undefined);
+        keep(me, input, undefined, away);
       },
       verify: async () => true,
-      watch: () => () => {},
+      watch: (_q: RecordQuery, heard: () => void) => {
+        watchers.add(heard);
+        return () => void watchers.delete(heard);
+      },
     },
     city: { now: view, refresh: async () => view() },
     clock: { now: () => now, zone: () => options.zone ?? 0 },
@@ -215,6 +230,17 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     },
     tick: (ms) => {
       now += ms;
+    },
+    online(up) {
+      away = !up;
+      if (!up) return;
+      for (const [path, versions] of paths) {
+        paths.set(
+          path,
+          versions.map(({ held, removed }) => ({ held: { cid: held.cid, header: held.header, body: held.body } as HeldRecord, removed })),
+        );
+      }
+      for (const heard of watchers) heard();
     },
     records: (type) => current().filter((held) => type === undefined || held.header.type === type),
     seed: (by, input) => keep(by, input, input.body),

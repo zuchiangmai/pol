@@ -366,3 +366,22 @@
 .push .bar.sub {
   margin-top: 40px;
 }
+
+/* The city's pictures in the icon picker: each on its own ground. */
+.push .gl.pic {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  border: 0;
+  background: var(--c);
+}
+.push .gl.pic svg {
+  width: 36px;
+  height: 36px;
+}
+.push .gl.pic.sel {
+  background: var(--c);
+  box-shadow:
+    0 0 0 2px var(--raised),
+    0 0 0 4px var(--ink);
+}

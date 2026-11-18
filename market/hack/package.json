@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/hack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "黑客松: an event's project submissions, judges' scores and the published ranking.",
@@ -9,7 +9,7 @@
     "title": "黑客松",
     "summary": "活动的项目提交、评委评分与名次",
     "category": "活动",
-    "icon": "a-branch",
+    "icon": "p-stoa",
     "color": "teal"
   },
   "exports": {
