@@ -70,6 +70,12 @@ export interface SyncConfig {
   readonly fetchLimit: number;
   /** Listen to the host's stream of new records. */
   readonly live: boolean;
+  /**
+   * How long a stream may be silent before it is taken for dead and opened
+   * again. A host writes a line "every 15 seconds or so" while it has nothing
+   * to say (specs/sync.md "New Records").
+   */
+  readonly liveQuietMs: number;
 }
 
 /** A set of records, named as a query names it (specs/sync.md "The Set"). */
@@ -109,11 +115,17 @@ interface Run {
   running: Promise<void> | undefined;
   /** Something arrived while it ran: run once more. */
   again: boolean;
+  /** The host declined this set ("answers with status 400"): it is not asked for again while the page lives. */
+  declined: boolean;
 }
 
 interface Stream {
   readonly ctrl: AbortController;
   open: boolean;
+  /** When the host last wrote anything to it, an event or its idle line. */
+  heardAt: number;
+  /** It went silent and was closed here, to be opened again. */
+  quiet: boolean;
 }
 
 const MAX_PAGES = 1000;
@@ -171,6 +183,7 @@ export class SyncService extends Service {
     page: field.integer(1, 10_000, 100),
     fetchLimit: field.integer(0, 100_000, 64),
     live: field.boolean(true),
+    liveQuietMs: field.integer(100, 3_600_000, 45_000),
   });
 
   private readonly config: SyncConfig;
@@ -181,6 +194,8 @@ export class SyncService extends Service {
   private readonly s = {
     runs: new Map<string, Run>(),
     streams: new Map<string, Stream>(),
+    /** Filters the host declined to watch: their sets are compared on a timer instead. */
+    unwatched: new Set<string>(),
     /** Writes waiting for the host's first word on their record. */
     waiting: new Map<string, (word: string) => void>(),
     draining: false,
@@ -209,7 +224,7 @@ export class SyncService extends Service {
       void ctx.store.ready().then(() => {
         for (const set of ctx.store.sets()) {
           const { id, syncedAt, ...rest } = set;
-          this.s.runs.set(id, { id, set: rest, syncedAt, running: undefined, again: false });
+          this.s.runs.set(id, { id, set: rest, syncedAt, running: undefined, again: false, declined: false });
         }
         this.kick();
       });
@@ -240,6 +255,7 @@ export class SyncService extends Service {
       return;
     }
     const run = this.s.runs.get(idOf(set)) ?? this.add(set);
+    if (run.declined) return;
     const limit = this.home.link.state === "up" ? this.config.firstReadMs : Math.min(this.config.firstReadMs, 1_500);
     await Promise.race([this.run(run), sleep(limit)]);
   }
@@ -311,7 +327,7 @@ export class SyncService extends Service {
   // -------------------------------------------------------------- inside
 
   private add(set: SyncSet): Run {
-    const run: Run = { id: idOf(set), set, syncedAt: undefined, running: undefined, again: false };
+    const run: Run = { id: idOf(set), set, syncedAt: undefined, running: undefined, again: false, declined: false };
     this.s.runs.set(run.id, run);
     // A stream for the new set is opened at once, so that nothing written to it from now on is missed.
     if (this.home.link.state !== "down") this.watch();
@@ -326,8 +342,17 @@ export class SyncService extends Service {
   private kick(): void {
     if (this.s.stopped || this.home.link.state !== "up") return;
     this.drain();
+    // A stream the host has not written to for long enough is dead, though nothing closed it: open it again.
+    for (const stream of this.s.streams.values()) {
+      if (stream.open && Date.now() - stream.heardAt > this.config.liveQuietMs) {
+        stream.quiet = true;
+        stream.ctrl.abort();
+      }
+    }
     this.watch();
-    for (const run of this.s.runs.values()) if (run.syncedAt === undefined || this.stale(run)) void this.run(run);
+    for (const run of this.s.runs.values()) {
+      if (!run.declined && (run.syncedAt === undefined || this.stale(run))) void this.run(run);
+    }
   }
 
   private stale(run: Run): boolean {
@@ -364,6 +389,9 @@ export class SyncService extends Service {
   private report(run: Run, err: unknown): void {
     // The host cannot be reached, or cannot say now: the set is tried again when the link is up.
     if (err instanceof LinkError && err.step === "wait") return;
+    // "A host that declines to compare a set, or cannot parse a request, answers with status 400", as it may
+    // decline a query: the set is answered from what the device holds and the host is not asked again.
+    if (err instanceof LinkError && err.step === "no") run.declined = true;
     const detail = err instanceof LinkError ? err.detail : err instanceof Error ? err.message : String(err);
     this.home.logger("sync").warn("the set %s was not brought in line: %s", run.id, detail);
   }
@@ -423,45 +451,48 @@ export class SyncService extends Service {
     if (!whole) throw new LinkError("busy", 0, "some records could not be checked now");
   }
 
-  /** Fetches one record by its CID (specs/retrieval.md), and its body when the host still holds it. */
-  private async fetch(cid: Cid): Promise<boolean | "none"> {
-    const link = this.home.link;
-    let bytes: Uint8Array;
+  /**
+   * One block by its CID (specs/retrieval.md). "The request ... carries no
+   * cookies or credentials of any kind", and "software must compute the CID of
+   * the content it received": bytes that do not hash to the CID are discarded.
+   * Undefined when the host does not give it.
+   */
+  private async rasl(cid: Cid): Promise<Uint8Array | undefined> {
+    let res: Response;
     try {
-      bytes = new Uint8Array(await (await link.request(`/.well-known/rasl/${cid}`, {}, { retry: false })).arrayBuffer());
+      res = await this.home.link.request(`/.well-known/rasl/${cid}`, { credentials: "omit" }, { retry: false });
     } catch (err) {
-      if (err instanceof LinkError && err.word === "none") return "none";
+      if (err instanceof LinkError && err.word === "none") return undefined;
       throw err;
     }
-    // "Software must compute the CID of the content it received."
-    if (!cid.matches(bytes)) return true;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return cid.matches(bytes) ? bytes : undefined;
+  }
+
+  /** The body a header names, by its CID; undefined when the host no longer holds it (a body discarded after a removal). */
+  private async body(header: Header): Promise<ValueMap | undefined> {
+    if (header.body === null) return undefined;
+    const bytes = await this.rasl(header.body);
+    if (!bytes) return undefined;
+    try {
+      const value = decode(bytes);
+      return isMap(value) ? value : undefined;
+    } catch {
+      return undefined; // not DRISL: the header is kept without it
+    }
+  }
+
+  /** Fetches one record by its CID and keeps it; its body is fetched the same way. "none" when the host does not give it. */
+  private async fetch(cid: Cid): Promise<boolean | "none"> {
+    const bytes = await this.rasl(cid);
+    if (!bytes) return "none";
     let value: Value;
     try {
       value = decode(bytes);
     } catch {
       return true;
     }
-    const header = asHeader(value);
-    if (typeof header === "string") return true;
-    const blocks: ValueMap = {};
-    if (header.body !== null) {
-      const body = await link.request(`/.well-known/rasl/${header.body}`, {}, { retry: false }).then(
-        async (res) => new Uint8Array(await res.arrayBuffer()),
-        (err: unknown) => {
-          // A body the host discarded after a removal: the header is kept without it.
-          if (err instanceof LinkError && err.word === "none") return undefined;
-          throw err;
-        },
-      );
-      if (body && header.body.matches(body)) {
-        try {
-          blocks[header.body.toString()] = decode(body);
-        } catch {
-          // not DRISL: the header is kept without it
-        }
-      }
-    }
-    return this.take(header, blocks);
+    return this.take(value, {});
   }
 
   /** Checks one record from the host and keeps it. False when it could not be checked now and has to be asked for again. */
@@ -470,7 +501,15 @@ export class SyncService extends Service {
     if (typeof header === "string") return true;
     const block = header.body === null ? undefined : blocks[header.body.toString()];
     try {
-      await this.home.store.accept(header, isMap(block) ? block : undefined);
+      const store = this.home.store;
+      await store.accept(header, isMap(block) ? block : undefined);
+      // "Software that receives none fetches the bodies by CID" (specs/query.md). Not for a record a held
+      // removal follows: its body is discarded everywhere.
+      const id = recordCid(header).toString();
+      if (header.body !== null && !isMap(block) && !store.isRemoved(id) && !(await store.hasBody(id))) {
+        const body = await this.body(header);
+        if (body) await store.keepBody(header, body);
+      }
       return true;
     } catch (err) {
       if (err instanceof ResolveError && err.failure === "unavailable") return false;
@@ -497,24 +536,33 @@ export class SyncService extends Service {
     for (const run of this.s.runs.values()) {
       const filter = this.streamOf(run.set);
       const id = idOf(filter);
-      if (!this.s.streams.has(id)) this.listen(id, filter);
+      if (!this.s.streams.has(id) && !this.s.unwatched.has(id)) this.listen(id, filter);
     }
   }
 
   private listen(id: string, filter: SyncSet): void {
     const link = this.home.link;
-    const stream: Stream = { ctrl: new AbortController(), open: false };
+    const stream: Stream = { ctrl: new AbortController(), open: false, heardAt: Date.now(), quiet: false };
     this.s.streams.set(id, stream);
     const started = Date.now();
     // The stream is open once its answer starts: "Software compares the sets it has a use for when it opens the stream."
     const opening: typeof fetch = async (input, init) => {
       const res = await link.fetch(input, init);
-      if (res.ok) {
-        stream.open = true;
-        this.home.emit("sync/status");
-        for (const run of this.s.runs.values()) if (covers(filter, run.set)) this.rerun(run);
-      }
-      return res;
+      // "A host that declines to watch a filter answers with status 400."
+      if (res.status === 400) this.s.unwatched.add(id);
+      if (!res.ok || !res.body) return res;
+      stream.open = true;
+      stream.heardAt = Date.now();
+      this.home.emit("sync/status");
+      for (const run of this.s.runs.values()) if (covers(filter, run.set)) this.rerun(run);
+      // Every chunk the host writes, its idle line included, says the stream is alive.
+      const heard = new TransformStream<Uint8Array, Uint8Array>({
+        transform: (chunk, controller) => {
+          stream.heardAt = Date.now();
+          controller.enqueue(chunk);
+        },
+      });
+      return new Response(res.body.pipeThrough(heard), { status: res.status, headers: res.headers });
     };
     void (async () => {
       try {
@@ -525,9 +573,9 @@ export class SyncService extends Service {
       const was = stream.open;
       stream.open = false;
       this.s.streams.delete(id);
-      if (this.s.stopped || stream.ctrl.signal.aborted) return;
+      if (this.s.stopped || (stream.ctrl.signal.aborted && !stream.quiet)) return;
       // A stream that lasted is opened again at once; one that keeps ending is opened further and further apart.
-      this.s.liveFailures = was && Date.now() - started > 30_000 ? 0 : this.s.liveFailures + 1;
+      this.s.liveFailures = was && !stream.quiet && Date.now() - started > 30_000 ? 0 : this.s.liveFailures + 1;
       this.s.liveAfter = Date.now() + Math.min(30_000, 500 * 2 ** Math.min(this.s.liveFailures, 6));
       // An open stream that ended says the host may be gone; one that never opened was counted by the link already.
       if (was) link.lost();

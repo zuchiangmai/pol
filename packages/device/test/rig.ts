@@ -40,7 +40,16 @@ export const LINK = {
   retryMaxMs: 20,
   probe: "/.well-known/zu-svc",
 };
-export const SYNC = { firstReadMs: 400, settleMs: 200, staleMs: 60_000, tickMs: 20, page: 2, fetchLimit: 64, live: true };
+export const SYNC = {
+  firstReadMs: 400,
+  settleMs: 200,
+  staleMs: 60_000,
+  tickMs: 20,
+  page: 2,
+  fetchLimit: 64,
+  live: true,
+  liveQuietMs: 2_000,
+};
 export const STORE = { directory: "http://directory.test", dev: false, keep: "memory", name: "test" };
 
 export interface Made {
@@ -76,6 +85,12 @@ export interface Rig {
 export interface RigOptions {
   /** Which records the host accepts; all, by default. */
   readonly accepts?: (header: Header) => boolean;
+  /** The host's word for a record just before it is kept; undefined keeps it. */
+  readonly check?: NonNullable<HandlerOptions["check"]>;
+  /** The host's clock is this far ahead of the device's; its answers say so in their Date. */
+  readonly aheadMs?: number;
+  /** The host sends no bodies along with the answers to queries. */
+  readonly noBlocks?: boolean;
   /** Start with the network cut. */
   readonly offline?: boolean;
   /** No sync service: the store alone. */
@@ -92,6 +107,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     live: new LiveBus(),
     liveHeartbeatMs: 50,
     ...(options.accepts ? { accepts: options.accepts } : {}),
+    ...(options.check ? { check: options.check } : {}),
   };
   const handler = createHandler(opts);
   const calls: string[] = [];
@@ -136,12 +152,28 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     return new Response(body, { status: res.status, headers: res.headers });
   };
 
+  // What a test asks of the host's answers: a clock that is ahead, or queries answered without bodies.
+  const dressed =
+    (request: Request) =>
+    async (res: Response): Promise<Response> => {
+      let out = res;
+      if (options.noBlocks && request.method === "GET" && new URL(request.url).pathname.endsWith("/zu-recs") && res.ok) {
+        const answer = decode(new Uint8Array(await res.arrayBuffer())) as ValueMap;
+        delete answer.blocks;
+        out = new Response(encode(answer).slice(), { status: res.status, headers: res.headers });
+      }
+      if (options.aheadMs === undefined) return out;
+      const headers = new Headers(out.headers);
+      headers.set("date", new Date(Date.now() + options.aheadMs).toUTCString());
+      return new Response(out.body, { status: out.status, headers });
+    };
+
   const start = async (): Promise<Context> => {
     const device = new Context();
     device.on("link/fetch", (request) => {
       if (!up) return Promise.reject(new TypeError("fetch failed"));
       calls.push(`${request.method} ${new URL(request.url).pathname.replace("/.well-known/", "").split("/")[0]}`);
-      return handler(request).then(breakable);
+      return handler(request).then(breakable).then(dressed(request));
     });
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     device.on("store/db", () => db);

@@ -31,12 +31,15 @@ import {
   encode,
   followedBy,
   type Header,
+  isHeldBack,
   type Lookup,
   type NegentropyItem,
+  nextAt,
   ROLE_TYPE,
   recordCid,
   recordItem,
   resolvePath,
+  sortPrev,
   type ValueMap,
   verifyRecord,
 } from "@pol/zu";
@@ -148,6 +151,14 @@ const pathOf = (h: Header): string => `${h.by}\u0000${h.type}\u0000${h.key}`;
 
 const answers = (e: Entry): boolean => !e.delivery?.startsWith("refused:");
 
+/**
+ * Whether a held record is acted on now. "A record whose `at` is more than 5
+ * minutes ahead of the receiving software's own clock is held back. Software
+ * stores it and may pass it on, but does not act on it until its own clock has
+ * reached that time" (specs/record.md "Time").
+ */
+const acts = (e: Entry): boolean => answers(e) && !isHeldBack(e.header.at, Date.now());
+
 export class RecordClient extends Service implements AppFacing {
   static readonly about = { title: "记录", summary: "本机的记录库：先读写本机，逐条核对签名", version: VERSION };
 
@@ -219,39 +230,14 @@ export class RecordClient extends Service implements AppFacing {
    * refuses it at once, with the host's word.
    */
   async write(input: WriteInput): Promise<Header> {
-    // `this.ctx` is the caller's context: its keys service checks the caller's own grant.
-    const keys = this.ctx.get("keys");
-    const by = keys?.did();
-    if (!keys || by === undefined) throw new RecordError("auth", "no identity is unlocked on this device", "这台设备上还没有打开身份。");
-    const header = await keys.sign(
-      {
-        by,
-        type: input.type,
-        key: input.key,
-        at: input.at ?? Date.now(),
-        body: bodyCid(input.body),
-        ...(input.to === undefined ? {} : { to: input.to }),
-        ...(input.prev === undefined ? {} : { prev: [...input.prev] }),
-      },
-      input.body,
-    );
+    const header = await this.sign(input, input.body);
     await this.commit(header, input.body, input.confirmed === true);
     return header;
   }
 
   /** Removes the person's own record at a path: signs a header with no body (specs/record.md), as the calling app. */
   async remove(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "confirmed">): Promise<Header> {
-    const keys = this.ctx.get("keys");
-    const by = keys?.did();
-    if (!keys || by === undefined) throw new RecordError("auth", "no identity is unlocked on this device", "这台设备上还没有打开身份。");
-    const header = await keys.sign({
-      by,
-      type: input.type,
-      key: input.key,
-      at: input.at ?? Date.now(),
-      body: null,
-      ...(input.to === undefined ? {} : { to: input.to }),
-    });
+    const header = await this.sign(input, undefined);
     await this.commit(header, undefined, input.confirmed === true);
     return header;
   }
@@ -329,6 +315,7 @@ export class RecordClient extends Service implements AppFacing {
     if (header.body === null) return;
     const id = header.body.toString();
     if (this.m.bodies.has(id) || !bodyMatches(header, encode(body))) return;
+    if (this.removed(header, recordCid(header).toString())) return;
     if ((await this.db.body(id)) !== undefined) return;
     this.m.bodies.set(id, body);
     await this.db.putBody(id, encode(body));
@@ -347,6 +334,18 @@ export class RecordClient extends Service implements AppFacing {
     const body = decode(bytes) as ValueMap;
     this.m.bodies.set(id, body);
     return body;
+  }
+
+  /** Whether the body a held record names is held here; true for a record that names none. */
+  async hasBody(id: string): Promise<boolean> {
+    const e = this.m.held.get(id);
+    return e === undefined || e.header.body === null || (await this.bodyOf(e)) !== undefined;
+  }
+
+  /** Whether a held removal follows this held record, so that its body is gone for good. */
+  isRemoved(id: string): boolean {
+    const e = this.m.held.get(id);
+    return e !== undefined && this.removed(e.header, id);
   }
 
   /** The records of a set as items of a comparison (specs/sync.md "The Items"), replaced and removed ones included. */
@@ -451,6 +450,57 @@ export class RecordClient extends Service implements AppFacing {
     if (header) this.changed(header);
   }
 
+  /**
+   * Signs a record for the calling app as specs/record.md asks of a signer.
+   *
+   * `prev` (Updating and Removing): "Its `prev` contains the CID of every
+   * record of that path that is current, as far as the signer knows", besides
+   * what the caller lists. So a new record at a path replaces what was there
+   * whatever the clocks say, and a removal follows what it removes, which is
+   * what makes a host discard those bodies.
+   *
+   * `at` (Time): not lower than the clock, greater than the `at` of every
+   * record in `prev`, and greater than the `at` of every record signed before
+   * with the same key. For a city's governance record the clock is "the later
+   * of its own clock and the host's" (specs/city.md "The Chain").
+   */
+  private async sign(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "prev">, body: ValueMap | undefined): Promise<Header> {
+    await this.opened;
+    // `this.ctx` is the caller's context: its keys service checks the caller's own grant.
+    const keys = this.ctx.get("keys");
+    const by = keys?.did();
+    if (!keys || by === undefined) throw new RecordError("auth", "no identity is unlocked on this device", "这台设备上还没有打开身份。");
+    const atPath = (this.m.paths.get(`${by}\u0000${input.type}\u0000${input.key}`) ?? []).filter(acts);
+    const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, this.lookup).current.map((r) => r.cid)]);
+    const prevAts = prev.map((cid) => this.lookup(cid.toString())?.at).filter((at) => at !== undefined);
+    const pub = keys.pub();
+    let last: number | bigint | undefined;
+    for (const e of this.m.held.values()) {
+      if (e.header.pub === pub && (last === undefined || BigInt(e.header.at) > BigInt(last))) last = e.header.at;
+    }
+    const hostNow = input.type === ROLE_TYPE ? this.ctx.get("link")?.hostNow() : undefined;
+    const clock = Math.max(Date.now(), hostNow ?? 0);
+    return keys.sign(
+      {
+        by,
+        type: input.type,
+        key: input.key,
+        at: nextAt(input.at ?? clock, prevAts, last),
+        body: body === undefined ? null : bodyCid(body),
+        ...(input.to === undefined ? {} : { to: input.to }),
+        ...(prev.length === 0 ? {} : { prev }),
+      },
+      body,
+    );
+  }
+
+  /** Whether a removal held at this record's path follows it: then its body is not kept, however it arrives. */
+  private removed(header: Header, id: string): boolean {
+    return (this.m.paths.get(pathOf(header)) ?? []).some(
+      (e) => e.header.body === null && answers(e) && followedBy(e.header, this.lookup).has(id),
+    );
+  }
+
   private check(header: Header): ReturnType<typeof verifyRecord> {
     return verifyRecord(header, {
       isKeyOf: (by, pub, at) => this.home.bail("store/is-key", by, pub, at) ?? this.resolver.isKeyOf(by, pub, at),
@@ -463,7 +513,8 @@ export class RecordClient extends Service implements AppFacing {
   private async keep(header: Header, body: ValueMap | undefined, delivery: string | undefined): Promise<Entry> {
     const cid = recordCid(header);
     const entry: Entry = { cid, id: cid.toString(), header, delivery, queued: delivery === "pending" ? this.stamp() : undefined };
-    if (body !== undefined && header.body !== null && bodyMatches(header, encode(body))) {
+    // "Because the removing record is kept, a host that is handed one of those bodies again does not keep it."
+    if (body !== undefined && header.body !== null && bodyMatches(header, encode(body)) && !this.removed(header, entry.id)) {
       this.m.bodies.set(header.body.toString(), body);
       await this.db.putBody(header.body.toString(), encode(body));
     }
@@ -488,6 +539,11 @@ export class RecordClient extends Service implements AppFacing {
     const word = await sync.send(entry.id, confirmed || header.type === ROLE_TYPE);
     if (word === "ok" || word === "pending") return;
     await this.discard(entry.id);
+    // `stale`: "software fetches the latest and signs again". The fetching is done here, so that whoever
+    // signs again (the app, by the rules of its record type) reads the chain as the host has it now.
+    if (word === "stale") {
+      await sync.now(header.to === undefined ? { by: header.by, type: header.type } : { to: header.to, type: header.type });
+    }
     if (word === "offline") {
       throw new RecordError(
         word,
@@ -501,17 +557,17 @@ export class RecordClient extends Service implements AppFacing {
   private local(q: RecordQuery): Entry[] {
     const found: Entry[] = [];
     if (q.all) {
-      for (const e of this.m.held.values()) if (answers(e) && matches(q, e.header)) found.push(e);
+      for (const e of this.m.held.values()) if (acts(e) && matches(q, e.header)) found.push(e);
       return found.sort(compareRecent);
     }
     // Without `all`: for each path, only the record the path refers to, and the filter applies to it (specs/query.md).
     const seen = new Set<string>();
     for (const e of this.m.held.values()) {
-      if (!answers(e) || !matches(q, e.header)) continue;
+      if (!acts(e) || !matches(q, e.header)) continue;
       const path = pathOf(e.header);
       if (seen.has(path)) continue;
       seen.add(path);
-      const { refersTo } = resolvePath((this.m.paths.get(path) ?? []).filter(answers), this.lookup);
+      const { refersTo } = resolvePath((this.m.paths.get(path) ?? []).filter(acts), this.lookup);
       const top = refersTo && this.m.held.get(refersTo.cid.toString());
       if (top && matches(q, top.header)) found.push(top);
     }

@@ -171,6 +171,8 @@ export class LinkService extends Service {
     probing: boolean;
     stopped: boolean;
     naps: Set<Nap>;
+    /** The host's clock minus this device's, from the Date of the host's latest answer; undefined before one. */
+    ahead: number | undefined;
   };
 
   constructor(ctx: Context, config: LinkConfig) {
@@ -178,7 +180,14 @@ export class LinkService extends Service {
     this.home = ctx;
     this.config = config;
     this.origin = config.origin.replace(/\/$/, "");
-    this.s = { state: browserOffline() ? "down" : "up", failedSince: undefined, probing: false, stopped: false, naps: new Set() };
+    this.s = {
+      state: browserOffline() ? "down" : "up",
+      failedSince: undefined,
+      probing: false,
+      stopped: false,
+      naps: new Set(),
+      ahead: undefined,
+    };
     ctx.effect(() => {
       const offline = (): void => this.fail(true);
       const online = (): void => this.wake();
@@ -237,6 +246,14 @@ export class LinkService extends Service {
     }
   }
 
+  /**
+   * The host's clock now, "as read from the Date header of the host's latest
+   * answer" (specs/city.md "The Chain"); undefined before any answer carried one.
+   */
+  hostNow(): number | undefined {
+    return this.s.ahead === undefined ? undefined : Date.now() + this.s.ahead;
+  }
+
   /** Kernel only: something that should have stayed open ended (a stream). The link checks whether the host is there. */
   lost(): void {
     this.fail(false);
@@ -267,6 +284,8 @@ export class LinkService extends Service {
       // An answer below 500 is someone answering in earnest. 5xx is a host or a proxy in trouble.
       if (res.status < 500) this.reached();
       else this.fail(false);
+      const date = Date.parse(res.headers.get("date") ?? "");
+      if (!Number.isNaN(date)) this.s.ahead = date - Date.now();
       return res;
     } catch (err) {
       // The caller stopped it: that says nothing about the link.

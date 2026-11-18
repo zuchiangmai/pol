@@ -133,6 +133,15 @@ test("after failing for long enough the link is down: requests fail at once, one
   expect((await failure(device.link.request("/.well-known/zu-recs?by=x"))).word).toBe("none");
 });
 
+test("the host's clock is read from the Date of its latest answer", async () => {
+  expect(device.link.hostNow()).toBeUndefined();
+  const ahead = new Date(Date.now() + 3_600_000).toUTCString();
+  answers = [() => new Response("ok", { status: 200, headers: { date: ahead } })];
+  await device.link.request("/.well-known/zu-recs?type=a/b");
+  const said = device.link.hostNow() as number;
+  expect(Math.abs(said - (Date.now() + 3_600_000))).toBeLessThan(2_000);
+});
+
 test("`fetch` through the link gives the answer as it is and still tells the link what happened", async () => {
   answers = [text(503, "starting")];
   expect((await device.link.fetch("http://host.test/.well-known/zu-diff", { method: "POST" })).status).toBe(503);

@@ -177,6 +177,69 @@ test("when the page is opened again with no network, what the device held is the
   expect(r.storage.existing(ALICE)?.atPath(POST, "mine")).toHaveLength(1);
 });
 
+test("a removal follows the record it removes, so the host discards that record's body", async () => {
+  r = await rig();
+  expect(await texts()).toEqual([]);
+  const post = await r.granted([POST], (store) => store.write({ type: POST, key: "k", to: CITY, body: { text: "to take back" } }));
+  await vi.waitFor(() => expect(r.device.sync.status().pending).toBe(0));
+  const body = post.body as NonNullable<typeof post.body>;
+  expect(r.storage.existing(ALICE)?.hasBody(body)).toBe(true);
+
+  await r.granted([POST], (store) => store.remove({ type: POST, key: "k", to: CITY }));
+  await vi.waitFor(() => expect(r.device.sync.status().pending).toBe(0));
+  expect(r.storage.existing(ALICE)?.hasBody(body)).toBe(false);
+  expect(await texts()).toEqual([]);
+});
+
+test("when the host answers `stale`, the device reads the set again before the write fails, so signing again starts from what the host holds", async () => {
+  let once = true;
+  r = await rig({
+    // No stream and no timer: the device learns of nothing by itself in this test.
+    sync: { live: false, staleMs: 3_600_000 },
+    check: (header) => {
+      if (header.key !== "late" || !once) return undefined;
+      once = false;
+      return "stale";
+    },
+  });
+  expect(await texts()).toEqual([]);
+  await r.hostGets(await make(bob, { by: BOB, to: CITY, type: POST, key: "first", at: T }, { text: "got there first" }));
+  expect(await texts()).toEqual([]);
+
+  const write = () => r.granted([POST], (store) => store.write({ type: POST, key: "late", to: CITY, body: { text: "late" } }));
+  await expect(write()).rejects.toMatchObject({ word: "stale", step: "again" });
+  expect(await texts()).toEqual(["got there first"]);
+  await write();
+  expect((await texts()).sort()).toEqual(["got there first", "late"]);
+});
+
+test("a host that sends no bodies along with its answers: the bodies are fetched by their CIDs", async () => {
+  r = await rig({ noBlocks: true });
+  await r.hostGets(
+    await make(bob, { by: BOB, to: CITY, type: POST, key: "a", at: T }, { text: "one" }),
+    await make(bob, { by: BOB, to: CITY, type: POST, key: "b", at: T + 1 }, { text: "two" }),
+  );
+  expect(await texts()).toEqual(["two", "one"]);
+  expect(count("GET rasl")).toBe(2);
+});
+
+test("a city's governance record is signed at the later of the device's clock and the host's", async () => {
+  r = await rig({ aheadMs: 40_000 });
+  expect(await r.device.store.query({ type: ROLE_TYPE, to: CITY })).toEqual([]);
+  const before = Date.now();
+  // A record of another type is signed by the device's own clock.
+  const note = await r.granted([POST], (store) => store.write({ type: POST, key: "k", to: CITY, body: { text: "hi" } }));
+  expect(Number(note.at)).toBeLessThan(before + 30_000);
+  const header = await r.granted([ROLE_TYPE], (store) =>
+    store.write({ type: ROLE_TYPE, key: "join", to: CITY, body: { who: ALICE, kind: "resident", ok: true } }),
+  );
+  // The Date of an answer is in whole seconds.
+  expect(Number(header.at)).toBeGreaterThanOrEqual(before + 40_000 - 1_000);
+  // What the same key signs next comes after it (specs/record.md "Time"), wherever the device's clock stands.
+  const next = await r.granted([POST], (store) => store.write({ type: POST, key: "k2", to: CITY, body: { text: "after" } }));
+  expect(Number(next.at)).toBe(Number(header.at) + 1);
+});
+
 test("the person's own record is signed by the device, with its key", async () => {
   r = await rig();
   const header = await r.granted([POST], (store) => store.write({ type: POST, key: "k", to: CITY, body: { text: "hi" }, at: T }));

@@ -114,6 +114,11 @@ export class KeyService extends Service implements AppFacing {
     return this.identity?.did;
   }
 
+  /** Kernel only: the public key that signs here, so the store can tell which records this key signed before. */
+  pub(): string | undefined {
+    return this.identity?.signer.pub;
+  }
+
   /**
    * Kernel only: how a record type reads in the dialog, for as long as the
    * calling plugin stays loaded. A type has one form; a second is refused.
