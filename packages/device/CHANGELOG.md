@@ -2,6 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.0 — 2026-11-18
+
+- 确认框的文字按记录种类登记（zumind 0137）：`keys.describe(种类, 读法)`，只有启动组的插件能登记；确认框从正在签的记录和内容读出标题和条目。
+- `keys.sign(记录, 内容)`：给了内容就核对它是记录指向的那一份。
+- 不兼容：`store.write` 和 `keys.sign` 不再收 prompt。
+- apps：`shipped()` 列出随 pol 发布的行（内核服务和启动组的应用），给工坊「已装」用。
+
 ## 0.2.0 — 2026-11-18
 
 - market：app/withdrawal（撤下，ok: false 放回）、withdrawnOf、withdrawalBody；Market 多了 withdrawn。

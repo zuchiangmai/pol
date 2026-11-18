@@ -6,6 +6,7 @@
 // publisher's newer listing (0108). What goes wrong with an app is kept
 // against it, to show where it happens (0127). The roster stays on this
 // device (0121): in localStorage where there is one, in memory otherwise.
+// It also lists the rows that came with pol, for the workshop's 已装.
 
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -44,6 +45,16 @@ export interface Installed {
 export interface AppStatus extends Installed {
   /** What went wrong when it last loaded; undefined when it runs. */
   readonly error: string | undefined;
+}
+
+/** A row of this device's tree that is no installed app: it came with pol. */
+export interface Shipped {
+  readonly id: string;
+  /** The package the row names. */
+  readonly name: string;
+  /** What the row's intercept grants it. */
+  readonly grants: Readonly<Record<string, unknown>>;
+  readonly running: boolean;
 }
 
 interface Roster {
@@ -96,6 +107,18 @@ export class AppsService extends Service {
 
   list(): AppStatus[] {
     return this.roster.apps.map((app) => ({ ...app, error: this.errors.get(app.id) }));
+  }
+
+  /** The rows that came with pol, kernel services and boot-group apps, in the tree's order: to read, not to change. */
+  shipped(): Shipped[] {
+    return Object.values(this.loader?.store ?? {})
+      .filter((entry) => !entry.options.group && !entry.options.name.startsWith(PREFIX))
+      .map((entry) => ({
+        id: entry.options.id,
+        name: entry.options.name,
+        grants: { ...(entry.options.intercept ?? {}) },
+        running: entry.innerFiber !== undefined,
+      }));
   }
 
   installed(id: string): AppStatus | undefined {

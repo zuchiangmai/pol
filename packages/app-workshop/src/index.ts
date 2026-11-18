@@ -16,6 +16,7 @@ import {
   type Market,
   marketOf,
   readCity,
+  type Shipped,
   TAKEDOWN_TYPE,
   type View,
   v,
@@ -401,13 +402,26 @@ export function apply(ctx: Context, config: Config): void {
             }),
       );
     };
+    // What came with pol: kernel services and boot-group apps. Shown, not switched or removed.
+    const shippedRow = (p: Shipped): View => {
+      const types = (p.grants as { keys?: { types?: readonly string[] } }).keys?.types ?? [];
+      const sub = types.length > 0 ? `签 ${types.join("、")}` : "运行中";
+      return v(
+        "div",
+        { class: "item" },
+        appIcon({ icon: types.length > 0 ? "i-key" : "a-sheet", color: "blue" }, "sm"),
+        v("div", {}, v("b", {}, p.name.replace(/^@pol\//, "")), p.running ? v("div", { class: "sub" }, sub) : err("没有运行")),
+      );
+    };
     const byDefault = apps.filter((a) => a.byDefault);
     const own = apps.filter((a) => !a.byDefault);
+    const shipped = ctx.apps.shipped();
     return v(
       "div",
       { class: "groups" },
       byDefault.length > 0 && v("div", { class: "group" }, v("h5", {}, "本城默认"), byDefault.map(row)),
       v("div", { class: "group" }, v("h5", {}, "自行安装"), own.length > 0 ? own.map(row) : v("p", { class: "empty" }, "还没有。")),
+      shipped.length > 0 && v("div", { class: "group" }, v("h5", {}, "随 pol 发布"), shipped.map(shippedRow)),
     );
   }
 
