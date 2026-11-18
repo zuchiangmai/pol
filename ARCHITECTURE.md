@@ -2,6 +2,15 @@
 
 改动 `packages/` 下的任何内容之前，先读本文。本文照 DeepSeek Harness 的架构写（zumind 0130、0131），依据是 deepseek-ai/deepseek-harness 标签 `dsh-v0.2.2-rc.3` 的 `docs/architecture.zh.md` 和 `AGENTS.md`。Cordis 的用法见 `vendor/cordis/README.md`。
 
+## 本地优先
+
+数据权威在本人的设备上；城的主机是同步服务器，帮人保存和转交记录（zumind 0143，负责人 2026-11-13 的方向）。
+
+- 设备读写本机的记录库（`store`）。和主机连上以后，`sync` 用基于范围的集合协调比出差别、补齐（specs/sync.md，zumind 0065）；记录落进本机以后，投影重算，界面跟着更新。
+- 设备的必需行激活时不等网络：主机和目录不回答，设备照样启动（`apps/cli/test/offline.test.ts`）。
+- 页面本身由 service worker 存在本机（`apps/web/public/sw.js`），断网也能打开。
+- 每份设计都要回答「断网时能不能用」：能打开、能看到上次的内容、能写新记录，联网后自动对齐。做不到的（例如城的治理记录要主机排序）写明原因。
+
 ## Cordis
 
 Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类型化事件和可撤销的副作用。主机和设备各是一棵 Cordis 树。产品的每一部分都是插件，内核也是插件，因此每一部分都可以从配置替换。
