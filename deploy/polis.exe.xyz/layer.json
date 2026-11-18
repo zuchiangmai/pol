@@ -50,7 +50,7 @@
         "create": true,
         "endpoint": "https://polis.exe.xyz",
         "admit": "open",
-        "name": "polis",
+        "name": "zutest",
         "appoint": ["did:zu:i5hilfxbny3dllvofikb7v44"]
       }
     }
