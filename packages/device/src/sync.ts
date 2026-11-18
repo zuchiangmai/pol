@@ -103,6 +103,11 @@ export interface SyncStatus {
   readonly syncing: boolean;
   /** When this device and the host last agreed on every set; undefined before the first time. */
   readonly syncedAt: number | undefined;
+  /**
+   * While a set is being read for the first time (a new device, a page opened for the first time): how many of the
+   * sets asked for are here, of how many. Undefined when nothing is being read for the first time.
+   */
+  readonly first: { readonly done: number; readonly of: number } | undefined;
   /** Records written here that the host has not kept yet. */
   readonly pending: number;
   readonly refused: readonly RefusedRecord[];
@@ -284,7 +289,13 @@ export class SyncService extends Service {
   status(): SyncStatus {
     const runs = [...this.s.runs.values()];
     const store = this.home.store;
+    const asked = runs.filter((run) => !run.declined);
+    const unread = asked.filter((run) => run.syncedAt === undefined);
     return {
+      first:
+        this.home.link.state !== "down" && unread.some((run) => run.running !== undefined)
+          ? { done: asked.length - unread.length, of: asked.length }
+          : undefined,
       link: this.home.link.state,
       live: [...this.s.streams.values()].some((stream) => stream.open),
       syncing: runs.some((run) => run.running !== undefined),

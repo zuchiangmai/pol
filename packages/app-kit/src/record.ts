@@ -16,6 +16,8 @@ export interface Item<T> {
   readonly at: number;
   readonly to: string | undefined;
   readonly body: T;
+  /** True for a record written on this device that the city's host has not kept yet (see `ui.unsent`). */
+  readonly pending: boolean;
 }
 
 export interface RecordType<T> {
@@ -43,7 +45,15 @@ export function record<T>(type: string, schema: Schema<T>): RecordType<T> {
   const parse = (held: HeldRecord): Item<T> | undefined => {
     const { header, body } = held;
     if (header.type !== type || !schema.is(body)) return undefined;
-    return { cid: held.cid.toString(), by: header.by, key: header.key, at: Number(header.at), to: header.to, body };
+    return {
+      cid: held.cid.toString(),
+      by: header.by,
+      key: header.key,
+      at: Number(header.at),
+      to: header.to,
+      body,
+      pending: held.pending === true,
+    };
   };
   return {
     type,

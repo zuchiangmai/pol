@@ -3,7 +3,7 @@
    last tile 「添加应用」 — the welcome for someone with no identity yet, the reminder to save the
    recovery key, and V0.2's page bar for the pages the desktop opens. V0.2's class names (.grid,
    .tile, .bar, .btn) are also the workshop design's, so every rule here sits under the desktop's
-   own containers (#desk, .welcome, .save-remind, .v2page). */
+   own containers (#desk, .welcome, .save-remind, .v2page, .v2bar). */
 
 :root {
   --gap: clamp(12px, 1.3vw, 24px);
@@ -13,7 +13,8 @@
 #desk,
 .welcome,
 .save-remind,
-.v2page {
+.v2page,
+.v2bar {
   font:
     400 16px / 1.55 system-ui,
     -apple-system,
@@ -24,7 +25,7 @@
   -webkit-font-smoothing: antialiased;
 }
 /* :where() keeps this reset at an element's weight, so the rules below (.sq.dark, .tile …) win over it. */
-:where(#desk, .welcome, .save-remind, .v2page) button {
+:where(#desk, .welcome, .save-remind, .v2page, .v2bar) button {
   font: inherit;
   color: inherit;
   border: 0;
@@ -73,23 +74,27 @@
   color: var(--ink);
 }
 #desk .top {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  display: flex;
   align-items: center;
   gap: 8px;
   width: min(1160px, 100% - 32px);
   margin: 0 auto;
   padding-top: calc(28px + env(safe-area-inset-top, 0px));
 }
+/* The room at the left that keeps the city in the middle, as wide as the person's mark at the right. When the
+   city's name and the words beside it need the room, this is given up first. */
+#desk .top::before {
+  content: "";
+  flex: 0 1000 44px;
+}
 #desk .top .city-btn {
-  grid-column: 2;
-  justify-self: center;
-  max-width: 100%;
+  flex: 0 1 auto;
+  margin-inline: auto;
 }
 #desk .top .me-slot {
-  grid-column: 3;
   display: flex;
   flex: none;
+  width: 44px;
 }
 #desk .city-btn {
   height: 44px;
@@ -126,8 +131,7 @@
   display: block;
 }
 #desk .city-btn .city-visit {
-  flex: 0 3 auto;
-  min-width: 0;
+  flex: none;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
@@ -348,20 +352,29 @@ body:has(.save-remind) #desk .grid {
   background: var(--bg);
   color: var(--ink);
 }
-.v2page .bar {
+/* The bar is also at the top of the pages apps fill (工坊, 出品, 设置, an installed app's page), inside their column. */
+.v2bar {
   display: flex;
   justify-content: flex-start;
   align-items: center;
   gap: 12px;
   padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px;
   flex: none;
+  color: var(--ink);
 }
-.v2page .bar h1 {
+#app > .v2bar {
+  padding: env(safe-area-inset-top, 0px) 0 16px;
+}
+.v2bar h1 {
   margin: 0;
+  min-width: 0;
   font-size: 18px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.v2page .sq {
+.v2bar .sq {
   width: 40px;
   height: 40px;
   border-radius: 10px;
@@ -369,27 +382,34 @@ body:has(.save-remind) #desk .grid {
   place-items: center;
   flex: none;
 }
-.v2page .sq svg {
+.v2bar .sq svg {
   width: 22px;
   height: 22px;
 }
-.v2page .sq.dark {
+.v2bar .sq.dark {
   background: var(--ink);
   color: var(--bg);
 }
-.v2page .bar .dot {
+.v2bar .dot {
   width: 40px;
   height: 40px;
   border-radius: 10px;
   background: var(--c);
+  color: var(--l);
   position: relative;
   flex: none;
 }
-.v2page .bar .dot svg {
+.v2bar .dot svg {
   position: absolute;
   inset: 3px;
   width: 34px;
   height: 34px;
+}
+/* An app with a plain icon: the icon is smaller on its ground than a picture is. */
+.v2bar .dot.app svg {
+  inset: 9px;
+  width: 22px;
+  height: 22px;
 }
 .v2page .body {
   width: min(720px, 100% - 32px);

@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/archive",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "档案馆: the city's archive. Residents add links and notes and comment; curators and coordinators hide.",
@@ -9,7 +9,7 @@
     "title": "档案馆",
     "summary": "收集、整理素材，城的公共记忆",
     "category": "记录",
-    "icon": "a-book",
+    "icon": "p-shelves",
     "color": "clay"
   },
   "exports": {

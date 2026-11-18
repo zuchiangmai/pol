@@ -104,7 +104,7 @@ export function apply(ctx: Ctx): void {
         : ui.grid(
             ...page.state.notices.map((n) =>
               ui.card({
-                meta: [n.body.pinned && ui.chip("置顶", "accent"), " ", ago(n.at, now, zone)],
+                meta: [n.body.pinned && ui.chip("置顶", "accent"), " ", ago(n.at, now, zone), " ", ui.unsent(n)],
                 title: n.body.title,
                 body: n.body.text !== "" && ui.prose(n.body.text),
                 foot: [ui.who(n.by), n.by === city.me && ui.button("撤下", () => takeDown(page, n), { tone: "ghost", small: true })],

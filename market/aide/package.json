@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/aide",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "助手: a conversation that answers asks about the city's events from the calendar. Signs nothing.",
@@ -9,7 +9,7 @@
     "title": "助手",
     "summary": "说一句话，查活动",
     "category": "AI",
-    "icon": "a-quote",
+    "icon": "p-logographos",
     "color": "clay"
   },
   "exports": {

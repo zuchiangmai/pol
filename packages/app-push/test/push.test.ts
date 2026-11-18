@@ -19,8 +19,10 @@ import {
   type Confirmer,
   type ConfirmRequest,
   deviceModules,
+  LISTING_TYPE,
   type Listing,
   marketOf,
+  parseListing,
   type RecordClient,
   readCity,
   TAKEDOWN_TYPE,
@@ -381,6 +383,24 @@ test("a new version lists what it adds; a device that has the app follows it", a
 
   await device.ctx.get("apps")?.follow(await listings());
   expect(device.ctx.get("apps")?.installed(id)?.version).toBe("1.3.0");
+
+  // The same code under a new picture and name: the device shows those, and the app is the one that was running.
+  const [now] = await listings();
+  await device.ctx.get("apps")?.follow([{ ...(now as Listing), icon: "p-heroes", title: "纪要" }]);
+  expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ icon: "p-heroes", title: "纪要", version: "1.3.0", error: undefined });
+});
+
+test("a listing's icon is one of the page's icons or one of its pictures; anything else is the plain sheet", () => {
+  const listing = (icon: string): string | undefined =>
+    parseListing({
+      cid: { toString: () => "c" },
+      header: { type: LISTING_TYPE, key: "a", by: "did:zu:x", at: 1n },
+      body: { name: "a", title: "A", summary: "", version: "1", code: "", grants: {}, icon },
+    } as unknown as Parameters<typeof parseListing>[0])?.icon;
+  expect(listing("a-quote")).toBe("a-quote");
+  expect(listing("p-heroes")).toBe("p-heroes");
+  expect(listing("p-nothing")).toBe("a-sheet");
+  expect(listing('p-heroes"/><script>')).toBe("a-sheet");
 });
 
 test("withdrawing takes the app out of the workshop; devices that have it keep it and stop following; putting it back shows it again", async () => {

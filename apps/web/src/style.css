@@ -367,3 +367,11 @@ a.back svg {
 .hero + .confirm {
   margin-left: auto;
 }
+
+/* Under a record in a list: its time, and at the end a word when it waits or was not kept (city.css). */
+ul.records li .meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}

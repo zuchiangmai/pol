@@ -12,7 +12,7 @@ market/<短名>/
   test/<短名>.test.ts
 ```
 
-- `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一。
+- `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/device/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
 - `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（slots、store、city、clock）；要本机数据再加 `"data"`。
 - `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。
 
@@ -47,8 +47,9 @@ market/<短名>/
 应用不用为没有网络写任何代码，但要知道三件事：
 
 - `ctx.store` 读的是这台设备存着的记录，写的也先落在这台设备。连不上本城时照常读写，连上后内核自己送出、自己取回别人写的。
-- 读到的记录带 `pending` 的，是写在本机、本城还没收下的。要让人知道，就标出来。
-- 只有本城的主机收下才算数的记录（先到先得的名字这一类），`put` 时带 `confirmed: true`：这一步等主机的回答，连不上时直接失败，页面上会显示内核给的那句话。
+- 读到的记录带 `pending` 的，是写在本机、本城还没收下的。列出自己写的记录时，在那一条的时间旁边放 `ui.unsent(item)`：离线时它写「未送出」，在线时写「送出中」，送到了什么都不写。
+- 只有本城的主机收下才算数的记录（先到先得的名字这一类），`put` 时带 `confirmed: true`：这一步等主机的回答，连不上时直接失败，页面上会显示内核给的那句话。做这一步的按钮写 `ui.button(..., { net: true })`：离线时按钮写「… · 要联网」，按不动。
+- 离线、正在送出、内容截至几点，由外壳在城名旁边和顶栏下面说。应用不要自己再写一遍。
 
 页面不用自己刷新：记录在本机变了，`definePage` 会再调一次 `load`。
 

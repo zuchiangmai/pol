@@ -9,7 +9,7 @@
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
-import { deviceModules, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
+import { deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
 import {
   authorize,
   confirmHandle,
@@ -37,12 +37,12 @@ import {
   waitForSealed,
 } from "@pol/zu";
 import type { Context } from "cordis";
-import { ART, ART_COLORS, type ArtName } from "./art.ts";
+import { ART_SPRITE, ART_STYLE, type ArtName } from "./art.ts";
+import { clockOf, mountCityStatus } from "./city-status.ts";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
-import { mountStatus } from "./status.ts";
 import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
 // How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
@@ -122,7 +122,11 @@ const device = await boot(
 });
 progress(0.7);
 document.body.insertAdjacentHTML("afterbegin", SPRITE);
-mountStatus(device.ctx);
+// V0.2's pictures join the sprite, and each picture's class gets its tile's colours (art.ts).
+document.body.insertAdjacentHTML("afterbegin", ART_SPRITE);
+document.head.append(Object.assign(document.createElement("style"), { textContent: ART_STYLE }));
+// How the page stands with the city's host is said beside the city's mark (city-status.ts).
+const cityStatus = mountCityStatus(device.ctx, { name: () => cityShown, sigil: (size) => sigilOf(city, size) });
 // 日志 is the shell's own page; it writes one type of record, through a plugin of its own that is granted that type.
 let noteStore: RecordClient | undefined;
 await device.ctx.intercept("keys", { types: [NOTE_TYPE] }).plugin({
@@ -200,13 +204,11 @@ const sprite = (name: string): Element => svgOf(`<svg aria-hidden="true"><use hr
 /** The kernel's mark of an identity or a city, as the renderer draws it. */
 const sigilOf = (value: string, size: number): Node => renderView(v("sigil", { value, size }), document);
 
-function tile(name: string, art: ArtName, path: string): HTMLElement {
-  const button = h("button", { class: "tile", onclick: () => go(path) }, svgOf(ART[art]), h("span", {}, name));
-  button.style.setProperty("--c", ART_COLORS[art].c);
-  button.style.setProperty("--l", ART_COLORS[art].l);
-  return button;
+/** A tile as V0.2 drew it: the app's picture on the ground it had there. `ground` names another ground for the same picture. */
+function tile(name: string, art: ArtName, path: string, ground = ""): HTMLElement {
+  return h("button", { class: `tile p-${art} ${ground}`.trim(), onclick: () => go(path) }, sprite(`p-${art}`), h("span", {}, name));
 }
-/** The seven colors a listing picks from (market.ts COLORS), as a tile's ground and ink. */
+/** The seven colors a listing with a plain icon picks from (market.ts COLORS), as a tile's ground and ink. */
 const APP_COLORS: Record<string, { c: string; l: string }> = {
   blue: { c: "#2e6fa6", l: "#eaf3fb" },
   ink: { c: "#14202b", l: "#dce3ea" },
@@ -222,19 +224,22 @@ function appTiles(): HTMLElement[] {
   return apps
     .filter((a) => a.enabled && !a.error)
     .map((a) => {
-      const button = h(
-        "button",
-        { class: "tile app", onclick: () => go(`/app/${a.id}`) },
-        sprite(ICON_NAME.test(a.icon) ? a.icon : "a-sheet"),
-        h("span", {}, a.title),
-      );
-      const color = APP_COLORS[a.color] ?? APP_COLORS.blue;
-      button.style.setProperty("--c", color?.c ?? "");
-      button.style.setProperty("--l", color?.l ?? "");
+      const button = h("button", { class: `tile ${markClass(a)}`, onclick: () => go(`/app/${a.id}`) }, markOf(a), h("span", {}, a.title));
+      colorInto(button, a);
       return button;
     });
 }
-const ICON_NAME = /^[ai]-[a-z]+$/;
+const ICON_NAME = /^[aip]-[a-z]+$/;
+type Marked = { readonly icon: string; readonly color: string };
+/** An app's mark: one of the city's pictures, which has its own ground, or a plain icon on one of the seven colors. */
+const markOf = (a: Marked): Element => sprite(ICON_NAME.test(a.icon) ? a.icon : "a-sheet");
+const markClass = (a: Marked): string => (isPicture(a.icon) && ICON_NAME.test(a.icon) ? a.icon : "app");
+function colorInto(el: HTMLElement, a: Marked): void {
+  if (isPicture(a.icon)) return;
+  const color = APP_COLORS[a.color] ?? APP_COLORS.blue;
+  el.style.setProperty("--c", color?.c ?? "");
+  el.style.setProperty("--l", color?.l ?? "");
+}
 const addTile = (): HTMLElement =>
   h("button", { class: "tile add", title: "在工坊里装应用", onclick: () => go("/workshop") }, sprite("i-plus"), h("span", {}, "添加应用"));
 
@@ -256,10 +261,11 @@ function top(did: string | undefined): HTMLElement {
     { class: "top" },
     h(
       "button",
-      { class: "city-btn", title: "护照与签证", onclick: () => go("/passport") },
+      { class: "city-btn", title: "本城", onclick: () => cityStatus.open() },
       h("i", { class: "city-sig" }, sigilOf(city, 28)),
       h("span", {}, cityShown),
       visiting,
+      cityStatus.word(),
       h("i", { class: "chev" }, sprite("i-down")),
     ),
     h("div", { class: "me-slot" }, did && h("button", { class: "me-btn", title: "身份", onclick: () => go("/me") }, sigilOf(did, 44))),
@@ -312,22 +318,33 @@ function saveRemind(held: Held): HTMLElement | undefined {
   );
 }
 
-/** A page the desktop opens, under V0.2's bar: back to the desktop, the app's picture, its name. */
-function v2page(title: string, art: ArtName, ...children: Child[]): HTMLElement {
-  const dot = h("span", { class: "dot" }, svgOf(ART[art]));
-  dot.style.setProperty("--c", ART_COLORS[art].c);
+/** The small square with a picture in a page's bar. */
+const dotOf = (art: ArtName, ground = ""): HTMLElement => h("span", { class: `dot p-${art} ${ground}`.trim() }, sprite(`p-${art}`));
+/**
+ * V0.2's bar at the top of a page: back to the desktop, the app's picture, its name. At its end, the city's mark,
+ * with a word beside it when there is something to know about the way to the city; pressing it opens the city's sheet.
+ * `named: false` is for a page that says its own name under the bar (工坊, 出品, 设置, an app's page): the picture
+ * stands for the name there, so the name is not said twice.
+ */
+function bar(title: string, dot: HTMLElement, named = true): HTMLElement {
+  if (!named) dot.title = title;
   return h(
     "div",
-    { class: "v2page" },
+    { class: "v2bar" },
+    h("button", { class: "sq dark", title: "返回桌面", onclick: () => go("/") }, sprite("i-left")),
+    dot,
+    named && h("h1", {}, title),
     h(
-      "div",
-      { class: "bar" },
-      h("button", { class: "sq dark", title: "返回桌面", onclick: () => go("/") }, sprite("i-left")),
-      dot,
-      h("h1", {}, title),
+      "button",
+      { class: "city-mark", title: cityShown, onclick: () => cityStatus.open() },
+      h("i", {}, sigilOf(city, 24)),
+      cityStatus.word(),
     ),
-    h("div", { class: "body" }, ...children),
   );
+}
+/** A page the desktop opens, under V0.2's bar. */
+function v2page(title: string, art: ArtName, ...children: Child[]): HTMLElement {
+  return h("div", { class: "v2page" }, bar(title, dotOf(art)), h("div", { class: "body" }, cityStatus.line(), ...children));
 }
 
 async function home(token: number): Promise<void> {
@@ -346,7 +363,7 @@ async function home(token: number): Promise<void> {
         tile("护照", "passport", "/passport"),
         tile("日志", "stele", "/notes"),
         tile("设置", "tholos", "/settings"),
-        tile("出品", "push", "/push"),
+        tile("出品", "stoa", "/push", "kiln"),
         ...appTiles(),
         addTile(),
       ),
@@ -390,7 +407,7 @@ async function welcome(token: number): Promise<void> {
       h(
         "div",
         { class: "inner" },
-        h("div", { class: "mark" }, svgOf(ART.seal)),
+        h("div", { class: "mark" }, sprite("p-seal")),
         h("h2", {}, old ? "升级你的身份" : "欢迎来到本城"),
         h(
           "p",
@@ -460,8 +477,9 @@ async function me(token: number): Promise<void> {
   );
 }
 
-// lockdown() (SES) tames Date's toLocaleString to plain toString; Intl still formats by locale.
-const noteTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+/** The word on a record written here that the city has not kept yet: 未送出 with no way to the city, 送出中 with one (city.css). */
+const unsent = (): HTMLElement =>
+  h("span", { class: "unsent" }, h("span", { class: "off" }, "未送出"), h("span", { class: "on" }, "送出中"));
 
 /** 日志: notes this identity signs. They are kept on this device first and reach the city when it can be reached. */
 async function notes(token: number): Promise<void> {
@@ -475,17 +493,29 @@ async function notes(token: number): Promise<void> {
 
   async function refresh(): Promise<void> {
     // Every record the store gives out was checked when it arrived: the signature, the key against the directory, the body against its CID.
-    const records = await store.query({ by: did, type: NOTE_TYPE });
+    const kept = await store.query({ by: did, type: NOTE_TYPE });
+    // A note the city would not keep is still on this device: it stays in the list, and says so.
+    const unkept = await Promise.all(
+      store
+        .refused()
+        .filter(({ entry }) => entry.header.type === NOTE_TYPE && entry.header.by === did)
+        .map(async ({ entry }) => ({ header: entry.header, body: await store.bodyOf(entry), unkept: true as const })),
+    );
+    const records = [...kept.map((r) => ({ header: r.header, body: r.body, pending: r.pending, unkept: false as const })), ...unkept].sort(
+      (a, b) => Number(b.header.at) - Number(a.header.at),
+    );
     list.replaceChildren(
       ...records.map((r) =>
         h(
           "li",
           {},
           h("div", {}, typeof r.body?.text === "string" ? r.body.text : "（没有正文）"),
+          // A note the city has says nothing more than its time; one that waits or was not kept says which, in a word.
           h(
             "div",
-            { class: r.pending ? "muted" : "muted ok" },
-            `${noteTime.format(new Date(Number(r.header.at)))} · ${r.pending ? "存在这台设备上，连上后送到这座城" : "已送到这座城"}`,
+            { class: "muted meta" },
+            h("span", {}, clockOf(Number(r.header.at), Date.now())),
+            r.unkept ? h("span", { class: "unkept" }, "没收下") : r.pending && unsent(),
           ),
         ),
       ),
@@ -732,16 +762,11 @@ function slotPage(slot: string, frame: (box: HTMLElement) => Child[], wide: bool
   };
 }
 
-/** The way back to the home page, drawn as the design's crumb. */
-const back = (): HTMLElement => {
-  const link = h("a", { href: "/", className: "back" }, "返回");
-  link.insertAdjacentHTML("afterbegin", '<svg aria-hidden="true"><use href="#i-left"/></svg>');
-  return h("p", {}, link);
-};
 const settings = slotPage(
   "settings.pages",
   (box) => [
-    back(),
+    bar("设置", dotOf("tholos")),
+    cityStatus.line(),
     h(
       "div",
       { class: "settings" },
@@ -774,7 +799,14 @@ async function appPage(token: number): Promise<void> {
   };
   redrawSlot = draw;
   draw();
-  show(token, back(), box);
+  // The bar's picture is the app's own mark, as on its tile.
+  const dot = h(
+    "span",
+    { class: `dot ${installed ? markClass(installed) : "app"}` },
+    markOf(installed ?? { icon: "a-sheet", color: "blue" }),
+  );
+  if (installed) colorInto(dot, installed);
+  show(token, bar(installed?.title ?? "应用", dot, false), cityStatus.line(), box);
 }
 
 /** A resident's page, /@name or /@name/<page>: what garden draws for that name. Read by anyone, signed in or not. */
@@ -796,8 +828,9 @@ async function personPage(token: number): Promise<void> {
   show(token, h("p", {}, h("a", { href: "/", className: "back" }, cityShown)), box);
 }
 
-const workshop = slotPage("workshop.page", (box) => [back(), box], true);
-const push = slotPage("push.page", (box) => [back(), box], true);
+// 工坊 and 出品 are the two halves of V0.2's 工坊: both stand under its picture, on its ground.
+const workshop = slotPage("workshop.page", (box) => [bar("工坊", dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
+const push = slotPage("push.page", (box) => [bar("出品", dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
 const passport = slotPage("passport.page", (box) => [box], false);
 
