@@ -57,6 +57,11 @@ let catalog: Server;
 /** Whether the device's layer lists 出品's two record types as sensitive again, so the dialog asks. */
 let asking = false;
 
+/** How long after the device is up its workshop first reads the market by itself; 0, as the plugin's default is, for never. */
+let followAfterMs = 0;
+/** How many times the page's catalogue was asked for since the device was booted. */
+let catalogReads = 0;
+
 /** The person's dialog, in a test: it keeps what it was asked and answers `answer`. */
 class Dialog extends Service implements Confirmer {
   static answer = true;
@@ -120,8 +125,10 @@ beforeEach(async () => {
   const [hostPort, dirPort, catalogPort] = [await freePort(), await freePort(), await freePort()];
   // The page's own catalogue of the apps that came with pol: an index, and each app's code beside it.
   catalog = createHttp((req, res) => {
-    if (req.url === "/index.json") res.end(JSON.stringify([SHIPPED]));
-    else if (req.url === "/almanac.js") res.end(ALMANAC);
+    if (req.url === "/index.json") {
+      catalogReads += 1;
+      res.end(JSON.stringify([SHIPPED]));
+    } else if (req.url === "/almanac.js") res.end(ALMANAC);
     else res.writeHead(404).end();
   }).listen(catalogPort, "127.0.0.1");
   const origin = `http://127.0.0.1:${hostPort}`;
@@ -154,7 +161,11 @@ beforeEach(async () => {
         id: "app-push",
         config: { city, label: "本城", refresh: 100, catalog: `http://127.0.0.1:${catalogPort}/index.json` },
       },
-      { op: "config", id: "app-workshop", config: { city, label: "本城", catalog: `http://127.0.0.1:${catalogPort}/index.json` } },
+      {
+        op: "config",
+        id: "app-workshop",
+        config: { city, label: "本城", catalog: `http://127.0.0.1:${catalogPort}/index.json`, followAfterMs },
+      },
     ],
   };
   device = await boot(profiles.device, [layer], {
@@ -164,6 +175,7 @@ beforeEach(async () => {
       "@pol/app-workshop": () => import("@pol/app-workshop"),
     },
   });
+  catalogReads = 0;
   Dialog.answer = true;
   Dialog.asked = [];
   await device.ctx.plugin(Dialog);
@@ -384,9 +396,14 @@ test("a new version lists what it adds; a device that has the app follows it", a
   await device.ctx.get("apps")?.follow(await listings());
   expect(device.ctx.get("apps")?.installed(id)?.version).toBe("1.3.0");
 
-  // The same code under a new picture and name: the device shows those, and the app is the one that was running.
+  // The same code under a new picture and name: the device shows those, the app is the one that was running, and the shell hears of it.
   const [now] = await listings();
+  let heard = 0;
+  device.ctx.on("apps/changed", () => {
+    heard += 1;
+  });
   await device.ctx.get("apps")?.follow([{ ...(now as Listing), icon: "p-heroes", title: "纪要" }]);
+  expect(heard).toBe(1);
   expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ icon: "p-heroes", title: "纪要", version: "1.3.0", error: undefined });
 });
 
@@ -494,6 +511,27 @@ test("the workshop shows the apps that came with pol without anyone publishing t
   );
   expect(device.ctx.get("apps")?.installed(id)?.grants).toEqual({ keys: { types: ["almanac/day"] } });
   expect(device.ctx.get("apps")?.installed(id)?.error).toBeUndefined();
+});
+
+test("a device that opens no page of the workshop does not read the market by itself", async () => {
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(catalogReads).toBe(0);
+});
+
+describe("on a device whose page has the workshop follow from the start", () => {
+  beforeAll(() => {
+    followAfterMs = 50;
+  });
+  afterAll(() => {
+    followAfterMs = 0;
+  });
+
+  test("the market is read a moment after the device is up, with no page of the workshop opened", async () => {
+    await becomeResident();
+    const deadline = Date.now() + 5_000;
+    while (catalogReads === 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(catalogReads).toBeGreaterThan(0);
+  });
 });
 
 describe("on a device whose layer lists 出品's two record types as sensitive again", () => {

@@ -20,6 +20,10 @@ declare module "cordis" {
   interface Context {
     apps: AppsService;
   }
+  interface Events {
+    /** A running event: the list of installed apps changed, or what one of them is called or drawn with. */
+    "apps/changed"(): void;
+  }
 }
 
 export interface Installed {
@@ -96,9 +100,12 @@ export class AppsService extends Service {
   private roster: Roster = { apps: [], removed: [] };
   private readonly errors = new Map<string, string>();
   private loader: PolLoader | undefined;
+  /** The context this service was made in: its events belong to it, not to a caller. */
+  private readonly home: Context;
 
   constructor(ctx: Context, config: AppsConfig) {
     super(ctx, "apps");
+    this.home = ctx;
     this.key = config.key;
   }
 
@@ -274,6 +281,7 @@ export class AppsService extends Service {
 
   private write(): void {
     storage()?.setItem(this.key, JSON.stringify(this.roster));
+    this.home.emit("apps/changed");
   }
 }
 
