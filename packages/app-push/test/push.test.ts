@@ -258,6 +258,25 @@ test("a resident picks a code file; what it needs is read from it, and its works
   ).toContain("会议纪要");
 });
 
+test("the workshop's 已装 also lists what came with pol, with what each may sign", async () => {
+  click(await shows("workshop.page", "没有应用"), "已装 0");
+  const page = draw("workshop.page");
+  expect(text(page)).toContain("随 pol 发布");
+  const items = elements(page)
+    .filter((e) => e.props.class === "item")
+    .map(text);
+  expect(items).toContain("device/keys运行中");
+  expect(items).toContain("app-push签 app/listing、app/withdrawal");
+  expect(items).toContain("app-workshop签 app/takedown、app/default");
+  // Nothing on these lines switches or removes them.
+  expect(
+    elements(page)
+      .filter((e) => e.props.class === "item")
+      .flatMap((e) => elements(e))
+      .some((e) => e.props.onClick),
+  ).toBe(false);
+});
+
 test("code that is not a pol app says so, and nothing can be published", async () => {
   await becomeResident();
   click(await shows("push.page", "你还没有发布应用"), "新应用");
