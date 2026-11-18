@@ -1,0 +1,27 @@
+{
+  "name": "@pol/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The device's React layer, after DeepSeek Harness: its slot registry, its React renderer and its store, and the views that came with pol.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-client-store": "0.1.7-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.1.7-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.1.7-rc.1",
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "cordis": "*",
+    "immer": "10.1.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "zustand": "4.4.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@pol/device": "*"
+  }
+}

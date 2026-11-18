@@ -50,6 +50,8 @@ export interface TestDevice {
   path(): string;
   /** What the app wrote with ctx.data, by type and key. */
   readonly kept: Map<string, ValueMap>;
+  /** What the app handed to a view that came with pol (ctx.slots.show), if it did. */
+  shown(): { readonly view: string; readonly api: object } | undefined;
 }
 
 export interface AppModule {
@@ -74,6 +76,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const kept = new Map<string, ValueMap>();
   const paths = new Map<string, Kept[]>();
   let component: SlotComponent | undefined;
+  let shown: { readonly view: string; readonly api: object } | undefined;
   const types = new Set(app.grants?.keys?.types ?? []);
   // The host's garden, as far as an app sees it: the first resident to sign garden/name at a key holds that name.
   const names = new Map<string, string>();
@@ -132,6 +135,10 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         return () => {};
       },
       refresh: () => {},
+      show: (view: string, api: object) => {
+        shown = { view, api };
+        return () => {};
+      },
     },
     store: {
       query: async (q: RecordQuery) =>
@@ -257,5 +264,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       await settle();
     },
     path: () => where,
+    shown: () => shown,
   };
 }

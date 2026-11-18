@@ -79,3 +79,47 @@ test("a component that throws draws what it threw", async () => {
   );
   expect(root.slots.draw("settings.pages")).toEqual([{ plugin: "broken", view: "broken: no data" }]);
 });
+
+test("an app hands a view what it reads and does; the kernel sees it; it ends with the app", async () => {
+  let changes = 0;
+  root.slots.watch(() => changes++);
+  const api = { notices: () => ["one"] };
+  const app = root.plugin(
+    guarded(
+      {
+        inject: ["slots"],
+        apply: (ctx: Context) => void ctx.slots.show("bulletin", api),
+      },
+      "bulletin",
+    ),
+  );
+  await app;
+  expect(root.slots.shown()).toEqual([{ plugin: "bulletin", view: "bulletin", api }]);
+  await app.dispose();
+  expect(root.slots.shown()).toEqual([]);
+  expect(changes).toBe(2);
+});
+
+test("an app shows one view, and cannot see what others showed", async () => {
+  const errors: unknown[] = [];
+  await root.plugin(
+    guarded(
+      {
+        inject: ["slots"],
+        apply(ctx: Context) {
+          ctx.slots.show("a", {});
+          for (const act of [() => ctx.slots.show("b", {}), () => ctx.slots.shown()]) {
+            try {
+              act();
+            } catch (err) {
+              errors.push(err);
+            }
+          }
+        },
+      },
+      "twice",
+    ),
+  );
+  expect(errors.map((e) => (e as Error).name)).toEqual(["SlotError", "SandboxError"]);
+  expect(root.slots.shown().map((s) => s.view)).toEqual(["a"]);
+});

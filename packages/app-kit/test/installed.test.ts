@@ -167,7 +167,8 @@ test("an installed app draws its own page from the city and the records, in its 
   draw();
   await vi.waitFor(() => expect(draw()).toContain("1 位居民"));
   expect(draw()).toContain("布告栏");
-  expect(draw()).toContain("还没有告示。");
+  // The city may be read before the page's own reading ends (the app's board reads it too): wait for the page.
+  await vi.waitFor(() => expect(draw()).toContain("还没有告示。"));
   expect(draw()).not.toContain("写告示");
 
   await granted(["notice/post"], (s) => s.remove({ type: "notice/post", key: "n1", to: city }));

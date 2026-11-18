@@ -1,0 +1,62 @@
+/* 布告栏的样子：顶上一条深绿（图标的底色），下面一块板，告示是一张张纸莎草色的纸，钉在板上。
+   纸和板跟着城的深浅主题走；宽的时候（@container app ≥ 720px）三个数和今天的活动并排，告示两列。 */
+.bb-frame { --board: #2E4A3A; --paper: #EFE3C4; --paper-ink: #2B2418; --pin: #C8643C; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bb-frame { --paper: #2A3A30; --paper-ink: #EFE3C4; --pin: #E08A5E; } }
+:root[data-theme="dark"] .bb-frame { --paper: #2A3A30; --paper-ink: #EFE3C4; --pin: #E08A5E; }
+
+.bb { min-height: 100%; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
+.bb-top { display: flex; align-items: center; gap: 10px; padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; background: var(--board); color: #EFE3C4; }
+.bb-top .home { background: color-mix(in srgb, #EFE3C4 16%, transparent); color: #EFE3C4; }
+.bb-top h1 { margin: 0; font-size: 22px; font-weight: 700; }
+.bb-city { margin-inline-start: auto; font-size: 14px; font-weight: 600; opacity: .85; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.bb-main { width: 100%; max-width: 980px; margin: 0 auto; padding: 16px 16px 40px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
+.bb-head { display: grid; gap: 12px; }
+.bb-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bb-stat { background: var(--soft); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.bb-stat b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.bb-stat span { font-size: 13px; color: var(--muted); }
+.bb-today { background: var(--soft); border-radius: 14px; padding: 12px 14px; }
+.bb-today h2 { margin: 0 0 8px; font-size: 16px; display: flex; align-items: baseline; gap: 8px; }
+.bb-today h2 span { font-size: 13px; font-weight: 500; color: var(--muted); }
+.bb-evs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.bb-evs a { display: flex; gap: 10px; align-items: baseline; color: inherit; text-decoration: none; padding: 4px 0; }
+.bb-evs a:hover span { text-decoration: underline; }
+.bb-evs time { flex: none; min-width: 4.5em; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+.bb-evs span { min-width: 0; overflow-wrap: anywhere; }
+.bb-quiet { margin: 0; color: var(--muted); font-size: 14px; }
+
+.bb-compose { display: grid; gap: 8px; }
+.bb-compose textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
+.bb-send { display: flex; align-items: center; gap: 12px; }
+.bb-send span { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.bb-post { flex: none; padding: 9px 18px; border-radius: 10px; background: var(--board); color: #EFE3C4; font-weight: 600; }
+.bb-post:disabled { opacity: .45; }
+
+.bb-notes { display: grid; gap: 12px; padding: 14px; border-radius: 16px; background: var(--board); }
+.bb-note { position: relative; background: var(--paper); color: var(--paper-ink); border-radius: 4px; padding: 18px 14px 10px; box-shadow: 0 2px 0 rgba(0, 0, 0, .18); }
+.bb-note::before { content: ""; position: absolute; top: 7px; left: calc(50% - 4.5px); width: 9px; height: 9px; border-radius: 50%; background: var(--pin); }
+.bb-note p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.bb-note footer { display: flex; align-items: center; gap: 8px; font-size: 13px; opacity: .75; }
+.bb-note footer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-off { margin-inline-start: auto; padding: 4px 10px; border-radius: 8px; color: var(--danger); font-weight: 600; }
+.bb-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--paper-ink) 20%, transparent); font-size: 14px; }
+.bb-ask .bb-off { margin-inline-start: auto; }
+.bb-ask button:last-child { padding: 4px 10px; border-radius: 8px; }
+.bb-notes .bb-empty { color: #EFE3C4; opacity: .8; }
+.bb-empty { margin: 8px 0; text-align: center; color: var(--muted); }
+
+@container app (min-width: 720px) {
+  .bb-head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .bb-notes { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .bb-notes .bb-empty { grid-column: 1 / -1; }
+}
+
+/* 驻留计划：和「今日活动」同一种底，一期一行 */
+.bb-public { display: grid; gap: 8px; background: var(--soft); border-radius: 14px; padding: 12px 14px; }
+.bb-public h2 { margin: 0; font-size: 16px; }
+.bb-prog { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.bb-public h2 + .bb-prog { border-top: 0; padding-top: 2px; }
+.bb-prog b { font-weight: 600; overflow-wrap: anywhere; }
+.bb-prog span { font-size: 13px; color: var(--muted); }
+.bb-prog:hover b { text-decoration: underline; }

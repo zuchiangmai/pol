@@ -28,6 +28,16 @@ export interface Drawn {
   readonly view: View;
 }
 
+/**
+ * What an app hands to a view that came with pol (packages/ui): the view's
+ * name, and what it reads and does. The view draws; the app keeps the records.
+ */
+export interface Shown {
+  readonly plugin: string;
+  readonly view: string;
+  readonly api: object;
+}
+
 export interface SlotConfig {
   /** The slots the shell draws, open from the start. */
   readonly open: readonly string[];
@@ -38,9 +48,10 @@ export class SlotService extends Service implements AppFacing {
 
   static readonly Config = fields<SlotConfig>({ open: field.strings([]) });
 
-  readonly [appSurface] = ["register", "refresh"];
+  readonly [appSurface] = ["register", "refresh", "show"];
   private readonly opened = new Set<string>();
   private readonly entries = new Map<string, { plugin: string; component: SlotComponent }[]>();
+  private readonly views = new Map<string, Shown>();
   private readonly listeners = new Set<() => void>();
 
   constructor(ctx: Context, config: SlotConfig = { open: [] }) {
@@ -71,6 +82,29 @@ export class SlotService extends Service implements AppFacing {
         this.notify();
       };
     }, `slots.register(${slot})`);
+  }
+
+  /**
+   * Hands a view that came with pol what it reads and does, for as long as
+   * the calling plugin stays loaded. An app has one such view; where no page
+   * draws views, the app's own app.page is drawn as before.
+   */
+  show(view: string, api: object): () => void {
+    const plugin = this.ctx.fiber.name;
+    return this.ctx.effect(() => {
+      if (this.views.has(plugin)) throw new SlotError(`${plugin} shows a view already`);
+      this.views.set(plugin, { plugin, view, api });
+      this.notify();
+      return () => {
+        this.views.delete(plugin);
+        this.notify();
+      };
+    }, `slots.show(${view})`);
+  }
+
+  /** Kernel only: what each plugin handed to a view, in the order they came. */
+  shown(): readonly Shown[] {
+    return [...this.views.values()];
   }
 
   /** Kernel only: what the slot holds now, drawn with these props. A component that throws draws what it threw. */

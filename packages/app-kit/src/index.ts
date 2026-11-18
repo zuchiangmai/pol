@@ -12,3 +12,4 @@ export * from "./schema.ts";
 export * from "./time.ts";
 export * as ui from "./ui.ts";
 export { v } from "./ui.ts";
+export * from "./views/bulletin.ts";

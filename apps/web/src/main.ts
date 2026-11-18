@@ -1,6 +1,8 @@
 // The person's pages: make an identity, keep its keys, write and read
-// records, and log in elsewhere (specs/login.md). Plain DOM for now; the
-// choice of a UI framework is still open.
+// records, and log in elsewhere (specs/login.md). These pages are plain DOM.
+// An app whose view came with pol is drawn by the React layer instead
+// (packages/ui, after DeepSeek Harness; zumind 0144): the shell only puts
+// that layer's box on the page. The shell's own pages move there one at a time.
 //
 // The page locks itself down first (zumind 0132), then starts the device
 // kernel from the shipped device profile, with a layer for this page's own
@@ -100,6 +102,8 @@ const device = await boot(
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json" } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
+        // The React layer. It is this page's row for now: the device profile's other users draw no page.
+        { op: "insert", row: { id: "ui", name: "@pol/ui" } },
       ],
     },
   ],
@@ -111,6 +115,7 @@ const device = await boot(
       "@pol/app-push": () => import("@pol/app-push"),
       "@pol/app-passport": () => import("@pol/app-passport"),
       "@pol/garden/device": () => import("@pol/garden/device"),
+      "@pol/ui": async () => (await import("@pol/ui")).UiService,
     },
   },
 ).catch((err: unknown) => {
@@ -766,6 +771,14 @@ async function appPage(token: number): Promise<void> {
     path: rest.map(decodeURIComponent).join("/"),
     go: (path: string): void => go(`/app/${id}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
   };
+  // An app whose view came with pol: the React layer draws it, with its own bar and its own way back.
+  const ui = device.ctx.get("ui");
+  const surface = installed ? ui?.surface(installed.name, { ...props, to: go, home: () => go("/") }) : undefined;
+  if (surface) {
+    leave = () => ui?.leave();
+    show(token, surface);
+    return;
+  }
   const draw = (): void => {
     if (token !== current) return;
     const view = installed ? device.ctx.get("slots")?.drawOne("app.page", installed.name, props) : undefined;
@@ -855,6 +868,9 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
   // An address from before the paths (#/push) is the same page at its path (/push).
   const old = legacyPath(location.hash);
   if (old !== undefined) history.replaceState(null, "", old);
+  // A V0.2 address that one of its views links to (/events/…) is the installed app of that name.
+  const moved02 = device.ctx.get("ui")?.oldPath(location.pathname);
+  if (moved02 !== undefined) history.replaceState(null, "", moved02);
   const page = pageFor(location.pathname, routes, prefixed, routes["/"] as Route<Draw>);
   const title = documentTitle(page.title(location.pathname), cityShown);
   document.title = title;
