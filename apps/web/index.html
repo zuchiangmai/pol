@@ -2,15 +2,44 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>pol</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>城</title>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="城" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- In dark mode the browser's own ground, forms and scrollbars are dark before the styles arrive: no white flash. -->
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0C1117" media="(prefers-color-scheme: dark)" />
+    <style>
+      /* The loading page (src/landing.ts, V0.2's): before any script, a sky and a sea, not a white page. */
+      #landing { position: fixed; inset: 0; z-index: 40; overflow: hidden; transition: opacity .35s;
+        background: linear-gradient(#BCD6EA, #E3EDF2 30%, #F6F3EC 47%, #A9CBE0 47.2%, #A9CBE0); }
+      @media (prefers-color-scheme: dark) {
+        #landing { background: linear-gradient(#04070D, #0A1523 30%, #16263A 47%, #0E1E31 47.2%, #0E1E31); }
+      }
+      #landing.gone, #landing.landing-finale { pointer-events: none; }
+      #landing.gone { opacity: 0; }
+      #landing canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #landing p { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; }
+      .landing-line { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); font-size: 14px; letter-spacing: .12em; color: var(--landing-line, #14202B); opacity: .72; }
+      @media (prefers-color-scheme: dark) { .landing-line { color: #E6EDF3; } }
+    </style>
     <link rel="stylesheet" href="/src/tokens.css" />
     <link rel="stylesheet" href="/src/kiln.css" />
     <link rel="stylesheet" href="/src/passport.css" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/desk.css" />
   </head>
   <body>
     <main id="app"></main>
+    <!-- Over the page while pol starts: a person with a bamboo-copter comes down onto the city as the start goes on,
+         lands when the first page is drawn (data-pol-ready on <html>), and fades; it gets out of the way if pol fails. -->
+    <div id="landing" role="status" aria-label="正在打开">
+      <canvas aria-hidden="true"></canvas>
+      <p class="landing-line"></p>
+    </div>
+    <script type="module" src="/src/landing.ts"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
