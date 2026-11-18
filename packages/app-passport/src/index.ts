@@ -23,8 +23,10 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
+import pkg from "../package.json" with { type: "json" };
 
 export const name = "app-passport";
+export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "#/passport" };
 export const inject = ["slots", "store", "keys"];
 
 export const PASSPORT_TYPE = "pol/passport";

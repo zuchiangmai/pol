@@ -13,6 +13,7 @@ import { field, fields } from "@pol/boot/config";
 import { loadInCompartment } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
 import type { Listing } from "./market.ts";
+import { VERSION } from "./version.ts";
 import { v } from "./view.ts";
 
 declare module "cordis" {
@@ -52,6 +53,15 @@ export interface Shipped {
   readonly id: string;
   /** The package the row names. */
   readonly name: string;
+  /** Its name as people say it; the package's name when the plugin gave none. */
+  readonly title: string;
+  readonly summary: string;
+  /** Its package's version; empty when the plugin gave none. */
+  readonly version: string;
+  /** Where its page is, when it has one. */
+  readonly home: string | undefined;
+  /** The services it injects. */
+  readonly uses: readonly string[];
   /** What the row's intercept grants it. */
   readonly grants: Readonly<Record<string, unknown>>;
   readonly running: boolean;
@@ -78,6 +88,8 @@ const PREFIX = "@app/";
 const SHARED = { "@pol/view": { v } };
 
 export class AppsService extends Service {
+  static readonly about = { title: "应用名册", summary: "本机装了哪些应用", version: VERSION };
+
   static readonly Config = fields<AppsConfig>({ key: field.string("pol.apps") });
 
   private readonly key: string;
@@ -113,12 +125,20 @@ export class AppsService extends Service {
   shipped(): Shipped[] {
     return Object.values(this.loader?.store ?? {})
       .filter((entry) => !entry.options.group && !entry.options.name.startsWith(PREFIX))
-      .map((entry) => ({
-        id: entry.options.id,
-        name: entry.options.name,
-        grants: { ...(entry.options.intercept ?? {}) },
-        running: entry.innerFiber !== undefined,
-      }));
+      .map((entry) => {
+        const said = this.loader?.describe(entry.options.name);
+        return {
+          id: entry.options.id,
+          name: entry.options.name,
+          title: said?.about?.title ?? entry.options.name.replace(/^@pol\//, ""),
+          summary: said?.about?.summary ?? "",
+          version: said?.about?.version ?? "",
+          home: said?.about?.home,
+          uses: said?.inject ?? [],
+          grants: { ...(entry.options.intercept ?? {}) },
+          running: entry.innerFiber !== undefined,
+        };
+      });
   }
 
   installed(id: string): AppStatus | undefined {

@@ -18,12 +18,45 @@ export interface PolLoaderConfig {
   readonly modules?: ModuleTable;
 }
 
+/**
+ * What a plugin that comes with pol says about itself: a module exports
+ * `about`, a service class has it as a static field. The workshop's 已装 shows it.
+ */
+export interface About {
+  /** Its name, as people say it. */
+  readonly title: string;
+  /** What it does, in one line. */
+  readonly summary: string;
+  /** Its package's version. */
+  readonly version: string;
+  /** Where its page is, when it has one. */
+  readonly home?: string;
+}
+
+/** What a loaded module says of itself, and the services it injects. */
+export interface Described {
+  readonly about: About | undefined;
+  readonly inject: readonly string[];
+}
+
+function describe(value: unknown): Described {
+  const from = (value ?? {}) as { about?: Partial<About>; inject?: unknown };
+  const a = from.about;
+  const about =
+    a && typeof a.title === "string" && typeof a.summary === "string" && typeof a.version === "string"
+      ? { title: a.title, summary: a.summary, version: a.version, ...(typeof a.home === "string" ? { home: a.home } : {}) }
+      : undefined;
+  const inject = Array.isArray(from.inject) ? from.inject.filter((x): x is string => typeof x === "string") : [];
+  return { about, inject };
+}
+
 /** Modules a kernel service supplies under a prefix, such as installed apps under "@app/". */
 export type ModuleProvider = (rest: string) => Promise<unknown>;
 
 export class PolLoader extends Loader {
   private readonly modules: ModuleTable | undefined;
   private readonly providers = new Map<string, ModuleProvider>();
+  private readonly described = new Map<string, Described>();
 
   constructor(ctx: Context, config: PolLoaderConfig = {}) {
     super(ctx, {});
@@ -37,12 +70,23 @@ export class PolLoader extends Loader {
     return () => this.providers.delete(prefix);
   }
 
+  /** What the module a row names says about itself; nothing before it was imported, or for a provider's modules. */
+  describe(name: string): Described | undefined {
+    return this.described.get(name);
+  }
+
   override async import(name: string): Promise<unknown> {
     if (name === "group") return Group;
     if (!PACKAGE_NAME.test(name)) throw new ConfigError(`a row names a package, not ${JSON.stringify(name)}`);
     for (const [prefix, provider] of this.providers) {
       if (name.startsWith(prefix)) return await provider(name.slice(prefix.length));
     }
+    const value = await this.load(name);
+    this.described.set(name, describe(value));
+    return value;
+  }
+
+  private async load(name: string): Promise<unknown> {
     if (this.modules) {
       const load = this.modules[name];
       if (!load) throw new ConfigError(`${name} is not in this tree's module table`);

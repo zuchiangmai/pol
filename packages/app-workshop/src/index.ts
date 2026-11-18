@@ -23,8 +23,10 @@ import {
 } from "@pol/device";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
+import pkg from "../package.json" with { type: "json" };
 
 export const name = "app-workshop";
+export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "#/workshop" };
 export const inject = ["slots", "store", "projections", "apps", "services"];
 
 export interface Config {
@@ -43,6 +45,8 @@ interface State {
   search: string;
   chip: string;
   selected: string | undefined;
+  /** The row of what came with pol whose page is open. */
+  shipped: string | undefined;
   installing: boolean;
   admin: boolean;
   switching: boolean;
@@ -62,6 +66,7 @@ export function apply(ctx: Context, config: Config): void {
     search: "",
     chip: "全部",
     selected: undefined,
+    shipped: undefined,
     installing: false,
     admin: false,
     switching: false,
@@ -403,16 +408,22 @@ export function apply(ctx: Context, config: Config): void {
       );
     };
     // What came with pol: kernel services and boot-group apps. Shown, not switched or removed.
-    const shippedRow = (p: Shipped): View => {
-      const types = (p.grants as { keys?: { types?: readonly string[] } }).keys?.types ?? [];
-      const sub = types.length > 0 ? `签 ${types.join("、")}` : "运行中";
-      return v(
+    const shippedRow = (p: Shipped): View =>
+      v(
         "div",
         { class: "item" },
-        appIcon({ icon: types.length > 0 ? "i-key" : "a-sheet", color: "blue" }, "sm"),
-        v("div", {}, v("b", {}, p.name.replace(/^@pol\//, "")), p.running ? v("div", { class: "sub" }, sub) : err("没有运行")),
+        appIcon({ icon: "keys" in p.grants ? "i-key" : "a-sheet", color: "blue" }, "sm"),
+        v(
+          "div",
+          {
+            onClick: () => {
+              s.shipped = p.id;
+            },
+          },
+          v("b", {}, p.title),
+          p.running ? v("div", { class: "sub" }, [p.version, p.id].filter(Boolean).join(" · ")) : err("没有运行"),
+        ),
       );
-    };
     const byDefault = apps.filter((a) => a.byDefault);
     const own = apps.filter((a) => !a.byDefault);
     const shipped = ctx.apps.shipped();
@@ -457,6 +468,58 @@ export function apply(ctx: Context, config: Config): void {
       v("span", { class: "ico" }, icon(ico === "i-sheet" ? "a-sheet" : ico)),
       v("span", { class: "what" }, verb, v("code", {}, what)),
       v("span", { class: "who" }, who),
+    );
+  }
+
+  /** The page of one plugin that came with pol: what it is, what it uses and may sign. To read only. */
+  function shippedPage(p: Shipped): View {
+    const types = (p.grants as { keys?: { types?: readonly string[] } }).keys?.types ?? [];
+    const home = p.home;
+    return v(
+      "div",
+      { class: "app" },
+      v(
+        "div",
+        {
+          class: "crumb",
+          onClick: () => {
+            s.shipped = undefined;
+          },
+        },
+        icon("i-left"),
+        "已装",
+      ),
+      v(
+        "div",
+        { class: "hero" },
+        appIcon({ icon: types.length > 0 ? "i-key" : "a-sheet", color: "blue" }, "xl"),
+        v("div", { class: "name" }, v("h3", {}, p.title), v("div", { class: "tagline" }, p.summary)),
+        v(
+          "div",
+          { class: "acts" },
+          home !== undefined &&
+            v(
+              "button",
+              {
+                class: "btn accent",
+                onClick: () => {
+                  s.shipped = undefined;
+                  if (globalThis.location) globalThis.location.hash = home;
+                },
+              },
+              "打开",
+            ),
+        ),
+      ),
+      v(
+        "div",
+        { class: "rows" },
+        row("a-sheet", "版本", p.version, "随 pol 发布"),
+        row("a-sheet", "包", p.name, p.id),
+        row("a-sheet", "状态", p.running ? "运行中" : "没有运行", ""),
+        p.uses.map((svc) => row("i-spark", "用到", svc, "")),
+        types.map((type) => row("i-key", "签", type, "以你的身份")),
+      ),
     );
   }
 
@@ -665,6 +728,8 @@ export function apply(ctx: Context, config: Config): void {
     followLink();
     const selected = listing(s.selected);
     if (selected) return appPage(selected);
+    const shipped = ctx.apps.shipped().find((p) => p.id === s.shipped);
+    if (shipped) return shippedPage(shipped);
     return v(
       "div",
       { class: "app" },

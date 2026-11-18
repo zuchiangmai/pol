@@ -1,6 +1,6 @@
 {
   "name": "@pol/device",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "The device kernel: a Cordis tree in the browser. The services a city's host has loaded become services on the device that plugins inject.",

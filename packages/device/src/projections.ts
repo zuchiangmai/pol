@@ -6,6 +6,7 @@
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
 import type { HeldRecord, RecordQuery } from "./records.ts";
+import { VERSION } from "./version.ts";
 
 declare module "cordis" {
   interface Context {
@@ -28,6 +29,8 @@ interface Entry {
 }
 
 export class ProjectionService extends Service implements AppFacing {
+  static readonly about = { title: "投影", summary: "把记录折成应用要的视图", version: VERSION };
+
   static readonly inject = ["store"];
 
   readonly [appSurface] = ["define", "value", "refresh"];

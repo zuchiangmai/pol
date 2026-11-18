@@ -5,6 +5,7 @@
 
 import { type Context, Service } from "cordis";
 import type { Confirmer, ConfirmRequest } from "./keys.ts";
+import { VERSION } from "./version.ts";
 
 declare module "cordis" {
   interface Context {
@@ -13,6 +14,8 @@ declare module "cordis" {
 }
 
 export class ConfirmService extends Service implements Confirmer {
+  static readonly about = { title: "确认框", summary: "签名之前问本人", version: VERSION };
+
   constructor(ctx: Context) {
     super(ctx, "confirm");
   }
