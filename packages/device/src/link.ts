@@ -173,6 +173,8 @@ export class LinkService extends Service {
     naps: Set<Nap>;
     /** The host's clock minus this device's, from the Date of the host's latest answer; undefined before one. */
     ahead: number | undefined;
+    /** Runs out when requests have failed for `downAfterMs`: then the link is down, whether or not anyone asked meanwhile. */
+    patience: ReturnType<typeof setTimeout> | undefined;
   };
 
   constructor(ctx: Context, config: LinkConfig) {
@@ -187,6 +189,7 @@ export class LinkService extends Service {
       stopped: false,
       naps: new Set(),
       ahead: undefined,
+      patience: undefined,
     };
     ctx.effect(() => {
       const offline = (): void => this.fail(true);
@@ -197,6 +200,7 @@ export class LinkService extends Service {
       if (this.s.state !== "up") this.probe();
       return () => {
         this.s.stopped = true;
+        clearTimeout(this.s.patience);
         this.wake();
         target.removeEventListener?.("offline", offline);
         target.removeEventListener?.("online", online);
@@ -300,6 +304,8 @@ export class LinkService extends Service {
 
   private reached(): void {
     this.s.failedSince = undefined;
+    clearTimeout(this.s.patience);
+    this.s.patience = undefined;
     this.set("up");
   }
 
@@ -309,6 +315,17 @@ export class LinkService extends Service {
     this.s.failedSince ??= now;
     const long = certain || now - this.s.failedSince >= this.config.downAfterMs;
     this.set(long || this.s.state === "down" ? "down" : "retrying");
+    // The link says it is down once the time is up, not at the next failure after it: the probe asks
+    // further and further apart, and the person should not read "on its way" for longer than `downAfterMs`.
+    if (this.s.state === "retrying" && this.s.patience === undefined) {
+      this.s.patience = setTimeout(
+        () => {
+          this.s.patience = undefined;
+          if (!this.s.stopped && this.s.failedSince !== undefined) this.set("down");
+        },
+        Math.max(0, this.s.failedSince + this.config.downAfterMs - now),
+      );
+    }
     this.probe();
   }
 

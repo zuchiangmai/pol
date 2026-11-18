@@ -133,6 +133,17 @@ test("after failing for long enough the link is down: requests fail at once, one
   expect((await failure(device.link.request("/.well-known/zu-recs?by=x"))).word).toBe("none");
 });
 
+test("the link says it is down when the time is up, even while its probe is waiting to ask again", async () => {
+  answers = [lost];
+  // A probe that never comes back: no later failure will say so.
+  probe = () => new Promise<Response>(() => {});
+  const started = Date.now();
+  await failure(device.link.request("/.well-known/zu-recs?type=a/b", {}, { deadlineMs: 5, retry: false }));
+  expect(device.link.state).toBe("retrying");
+  await vi.waitFor(() => expect(device.link.state).toBe("down"));
+  expect(Date.now() - started).toBeLessThan(CONFIG.downAfterMs + 150);
+});
+
 test("the host's clock is read from the Date of its latest answer", async () => {
   expect(device.link.hostNow()).toBeUndefined();
   const ahead = new Date(Date.now() + 3_600_000).toUTCString();
