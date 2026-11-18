@@ -17,12 +17,14 @@ import {
   s,
   ui,
 } from "@pol/app-kit";
+import { boardOf } from "./board.ts";
 
 export const name = "bulletin";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["notice/post"] } };
 
-const NoticeBody = s.object({ title: s.text(80), text: s.string(4000), pinned: s.optional(s.boolean()) });
+// V0.2's board, the view that came with pol, writes a notice as its text alone; the page below also gives it a title.
+const NoticeBody = s.object({ title: s.optional(s.text(80)), text: s.string(4000), pinned: s.optional(s.boolean()) });
 export type Notice = Infer<typeof NoticeBody>;
 export const Notices = record("notice/post", NoticeBody);
 
@@ -36,6 +38,9 @@ interface State {
 const EMPTY_DRAFT: State["draft"] = { title: "", text: "", pinned: false };
 
 export function apply(ctx: Ctx): void {
+  // Where the page draws views (packages/ui), 布告栏 is V0.2's board; elsewhere it is the page below.
+  ctx.slots.show("bulletin", boardOf(ctx, Notices));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const all = await Notices.list(ctx.store, { to: city.did });
@@ -105,7 +110,7 @@ export function apply(ctx: Ctx): void {
             ...page.state.notices.map((n) =>
               ui.card({
                 meta: [n.body.pinned && ui.chip("置顶", "accent"), " ", ago(n.at, now, zone), " ", ui.unsent(n)],
-                title: n.body.title,
+                title: n.body.title ?? "告示",
                 body: n.body.text !== "" && ui.prose(n.body.text),
                 foot: [ui.who(n.by), n.by === city.me && ui.button("撤下", () => takeDown(page, n), { tone: "ghost", small: true })],
               }),

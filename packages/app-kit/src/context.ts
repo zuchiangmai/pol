@@ -5,7 +5,7 @@
 import type { CityService, ClockService, DataService, RandomService, RecordClient, SlotService } from "@pol/device";
 
 export interface AppServices {
-  readonly slots: Pick<SlotService, "register" | "refresh">;
+  readonly slots: Pick<SlotService, "register" | "refresh" | "show">;
   readonly store: Pick<RecordClient, "query" | "write" | "remove" | "verify" | "watch">;
   readonly city: Pick<CityService, "now" | "refresh">;
   readonly clock: Pick<ClockService, "now" | "zone">;

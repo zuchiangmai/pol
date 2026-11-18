@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+//
+// The React layer as the device runs it: dsh's registry and renderer on
+// pol's Cordis, an app's board drawn by the view that came with pol, the
+// view following the app, and all of it gone when the app unloads.
+
+import type { BoardNotice, BulletinBoard } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import { SlotService } from "@pol/device";
+import { Context } from "cordis";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { type Place, UiService } from "../src/index.ts";
+
+let root: Context;
+
+beforeEach(async () => {
+  root = new Context();
+  await root.plugin(SlotService);
+  await root.plugin(UiService);
+});
+
+afterEach(async () => {
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+});
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+};
+
+/** A board as 布告栏 would hand it over, kept in memory. */
+function board(coordinator: boolean) {
+  const listeners = new Set<() => void>();
+  let notices: BoardNotice[] = [
+    { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
+  ];
+  const say = (): void => {
+    for (const listener of listeners) listener();
+  };
+  const api: BulletinBoard = {
+    me: "did:zu:me",
+    city: () => ({ id: "did:zu:city", name: "测试城" }),
+    can: () => coordinator,
+    programs: () => [],
+    load: () => {},
+    count: () => 12,
+    notices: () => notices,
+    today: () => ({ from: Date.UTC(2026, 10, 18), to: Date.UTC(2026, 10, 19), events: [], joined: 1, posted: notices.length }),
+    watch(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    async post(text) {
+      notices = [
+        { id: `a~${notices.length + 1}`, by: "did:zu:me", at: Date.UTC(2026, 10, 18, 5), body: { text }, pending: true },
+        ...notices,
+      ];
+      say();
+      return true;
+    },
+    async takeDown(notice) {
+      notices = notices.filter((n) => n.id !== notice.id);
+      say();
+      return true;
+    },
+  };
+  return api;
+}
+
+function place(): Place & { readonly went: string[] } {
+  const went: string[] = [];
+  return { path: "", went, go: (path) => went.push(`go:${path}`), to: (path) => went.push(`to:${path}`), home: () => went.push("home") };
+}
+
+const show = (api: BulletinBoard, name = "bulletin") =>
+  root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("bulletin", api) }, name));
+
+test("an app's board is drawn by the view that came with pol, and goes when the app unloads", async () => {
+  const app = show(board(false));
+  await app;
+  expect(root.ui.has("bulletin")).toBe(true);
+  const at = place();
+  const box = root.ui.surface("bulletin", at) as HTMLElement;
+  document.body.append(box);
+  await settle();
+  // V0.2's board: the app's name, the city, the three counts, the notice on its sheet, its signer by the end of their DID.
+  expect(box.querySelector(".bb-top h1")?.textContent).toBe("bulletin");
+  expect(box.querySelector(".bb-city")?.textContent).toBe("测试城");
+  expect([...box.querySelectorAll(".bb-stat b")].map((b) => b.textContent)).toEqual(["12", "1", "1"]);
+  expect(box.querySelector(".bb-note p")?.textContent).toBe("周五停水");
+  expect(box.querySelector(".bb-note footer span")?.textContent).toContain("…klmnop");
+  // Someone who holds no office gets no box to write in and no 撤回.
+  expect(box.querySelector(".bb-compose")).toBeNull();
+  expect(box.querySelector(".bb-off")).toBeNull();
+
+  (box.querySelector("[data-home]") as HTMLElement).click();
+  expect(at.went).toEqual(["home"]);
+
+  await app.dispose();
+  await settle();
+  expect(root.ui.has("bulletin")).toBe(false);
+  expect(box.querySelector(".bb")).toBeNull();
+});
+
+test("a coordinator posts and takes down through the view; the view follows the app", async () => {
+  const api = board(true);
+  await show(api);
+  const box = root.ui.surface("bulletin", place()) as HTMLElement;
+  document.body.append(box);
+  await settle();
+  expect(box.querySelector(".bb-compose")).not.toBeNull();
+
+  // The app's records change behind the view: the view draws again without being asked.
+  await api.post("明天集市照常");
+  await settle();
+  expect([...box.querySelectorAll(".bb-note p")].map((p) => p.textContent)).toEqual(["明天集市照常", "周五停水"]);
+  // Written here and not yet kept by the city: the sheet says so, in pol's words; the one the city has says nothing.
+  expect([...box.querySelectorAll(".bb-note")].map((note) => note.querySelector(".unsent")?.textContent ?? "")).toEqual([
+    "未送出送出中",
+    "",
+  ]);
+
+  // 撤回 asks once more on the sheet before it is done.
+  (box.querySelector(".bb-note .bb-off") as HTMLElement).click();
+  await settle();
+  expect(box.querySelector(".bb-ask")?.textContent).toContain("撤回这条告示？");
+  (box.querySelector(".bb-ask [data-yes]") as HTMLElement).click();
+  await settle();
+  expect([...box.querySelectorAll(".bb-note p")].map((p) => p.textContent)).toEqual(["周五停水"]);
+});
+
+test("an app whose view did not come with pol has no place here, and the box is one", async () => {
+  await root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("unknown-view", {}) }, "other"));
+  expect(root.ui.has("other")).toBe(false);
+  expect(root.ui.surface("other", place())).toBeUndefined();
+  await show(board(false));
+  expect(root.ui.surface("bulletin", place())).toBe(root.ui.surface("bulletin", place()));
+});

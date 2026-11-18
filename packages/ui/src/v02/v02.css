@@ -1,0 +1,56 @@
+/* What V0.2's views stand on (sibian-os src/style.css), held inside .v02, the
+   box the views are drawn in: the city's colours under the names the views
+   use, the bare buttons, an app's frame and its way back, and the line said at
+   the foot of the page.
+
+   The page around the box has rules of its own for plain elements (main, h1,
+   p, button, textarea). Inside the box those are put back to what V0.2 had,
+   under :where(), which weighs nothing: every rule of a view wins over them,
+   as it did in V0.2. */
+.v02 {
+  --bg: #F7F6F2; --ink: #14202B; --muted: #5F6B75; --line: #E3E1DA; --soft: #ECEFF2; --soft-ink: #1F5F8B;
+  --accent: #2E6FA6; --clay: #C8643C; --danger: #B3402E; --ok: #3E7B3B;
+  --on-accent: #FFFFFF;
+  position: fixed; inset: 0; z-index: 5; background: var(--bg); color: var(--ink);
+  font: 400 16px/1.55 system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v02 {
+    --bg: #0C1117; --ink: #E6EDF3; --muted: #93A1AE; --line: #1E2833; --soft: #15202B; --soft-ink: #8FC1EA;
+    --accent: #5FA3DB; --clay: #E08A5E; --danger: #F08A78; --ok: #8CC98A;
+    --on-accent: #0C1117;
+  }
+}
+:root[data-theme="dark"] .v02 {
+  --bg: #0C1117; --ink: #E6EDF3; --muted: #93A1AE; --line: #1E2833; --soft: #15202B; --soft-ink: #8FC1EA;
+  --accent: #5FA3DB; --clay: #E08A5E; --danger: #F08A78; --ok: #8CC98A;
+  --on-accent: #0C1117;
+}
+
+/* V0.2's own base. */
+:where(.v02) * { box-sizing: border-box; }
+:where(.v02) [hidden] { display: none !important; }
+:where(.v02) :is(button, input, textarea, select) { font: inherit; color: inherit; }
+:where(.v02) button { border: 0; padding: 0; cursor: pointer; background: none; border-radius: 0; -webkit-tap-highlight-color: transparent; }
+:where(.v02) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The page's rules for plain elements, put back to the browser's own, which V0.2's views count on. */
+:where(.v02) main { max-width: none; margin: 0; padding: 0; }
+:where(.v02) h1 { font-size: 2em; margin: 0.67em 0; text-wrap: wrap; }
+:where(.v02) h2 { font-size: 1.5em; margin: 0.83em 0; text-wrap: wrap; }
+:where(.v02) p { margin: 1em 0; line-height: inherit; }
+:where(.v02) :is(input, textarea) { width: auto; padding: revert; border: revert; border-radius: revert; background: revert; }
+:where(.v02) button:disabled { opacity: 1; cursor: pointer; }
+:where(.v02) svg { color: inherit; }
+/* The page gives a button with no class its own look; a view's plain button is V0.2's bare one.
+   This weighs as much as a view's rule for a plain button, so it must come before the views' styles. */
+.v02 button:not([class]) { border: 0; padding: 0; border-radius: 0; background: none; color: inherit; }
+
+:where(.v02) .frame { position: absolute; inset: 0; overflow: auto; container: app / inline-size; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+:where(.v02) .home { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--ink); color: var(--bg); }
+:where(.v02) .home svg { width: 22px; height: 22px; }
+:where(.v02) .home.ghost { background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
+
+.v02 #toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); z-index: 40; background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 14px; opacity: 0; pointer-events: none; transition: all .25s; max-width: calc(100% - 32px); }
+.v02 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+.v02 #toast.bad { background: var(--danger); color: #FFFFFF; }

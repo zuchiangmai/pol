@@ -15,7 +15,8 @@
       "!apps/web/design",
       "!apps/web/src/kiln.css",
       "!apps/web/src/passport.css",
-      "!apps/web/src/tokens.css"
+      "!apps/web/src/tokens.css",
+      "!packages/ui/src/**/*.css"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 140 },

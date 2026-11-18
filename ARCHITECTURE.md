@@ -247,6 +247,41 @@ Zu 记录是唯一的真相。
 - 图不由应用画：页面的 sprite 里有线条图标（`apps/web/src/icons.ts`，名字以 `a-`、`i-` 开头）和 V0.2 的 24 张图（`art.ts`，以 `p-` 开头），视图只能用 `icon` 标签按名字取。应用清单的 `icon` 写 `p-…` 时，桌面磁贴、工坊、应用页的顶栏都用这张图和它在 V0.2 的底色、字色；写 `a-…` 时用七种颜色之一。出品和工坊是 V0.2「工坊」的两半，用它那一块（柱廊，陶土色）。
 - 设备页面是单页应用，地址是路径（`/push`、`/workshop/app/<ID>`、`/app/<ID>/…`、`/@名字`），用 History API 换页，不重新加载、不重新启动设备的树；主机对所有路径回 `index.html`，`/.well-known/`、`/directory/` 留给主机和目录。应用画的同源链接由外壳接住换页。旧的 `#/…` 地址转成同名路径（`apps/web/src/routes.ts`）。换页时标签页标题换成「页面名 · 城名」，焦点移到页面，读屏软件念出页面名；后退回到原来的滚动位置。
 
+### React 层
+
+设备的界面照 DeepSeek Harness 画（zumind 0144）：`packages/ui`，服务 `ctx.ui`。不自己写的三样直接用 dsh 的包，版本钉死（0.1.7-rc.1，V0.2 线上跑的那一版）：
+
+| dsh 的包 | 是什么 |
+|---|---|
+| `@deepseek-ai/dsh-client-ui-slots` | 插槽注册表，不依赖 React 的纯核心。声明即认领；条目卸了，它声明的子插槽和放进来的东西一起撤 |
+| `@deepseek-ai/dsh-client-ui-renderer` | 把插槽接到 React 上。全程序只有这一处把 `ctx` 和 React 连起来 |
+| `@deepseek-ai/dsh-client-store` | 放在 React 之外的状态存储（Zustand 加 Immer），只给「取快照」和「订阅」 |
+
+它们要的 Cordis 给的是 pol 自己收的那一份（`packages/ui/src/dsh.ts`）。dsh 的基础部件和停靠布局还没有接。
+
+规矩照 dsh：
+
+- 组件是普通的 React 组件，只拿 props，不自己接订阅。
+- 数据从内核来，是一个「源」：只有取快照、订阅两个函数。登记时写在 `inject().hooks` 里，渲染器把它变成组件的钩子。
+- 状态存储只放界面自己的状态（在哪一页、写了一半的字）。记录不放进去：记录在本机记录库里。
+- 根（`root`）声明子插槽：`city.app`（按应用分派）、`city.overlay`（叠在上面的一列）。
+
+一页一页换。dsh 的插槽注册表也叫 `slots`，和 pol 原来的重名，所以它活在自己的上下文里（`ctx.isolate("slots")`）；pol 原来的插槽、手写的页面和重画的应用界面照旧，逐个搬过来。这一层的行现在由页面自己加（`apps/web/src/main.ts`），还没有进设备的组合包。
+
+**随 pol 来的视图。** 一个应用仍然分两半：逻辑在隔间里（0132 不变），视图是受信的代码，随 pol 发布，在页面里用 React 画。
+
+| 半 | 在哪 | 做什么 |
+|---|---|---|
+| 逻辑 | `market/<短名>/` | 读写记录，把视图要读的、要做的拼成一个 `api`，用 `ctx.slots.show(视图名, api)` 交出来。读的函数当场回答，从已经读好的内存里取；`watch` 说什么时候变了 |
+| 约定 | `packages/app-kit/src/views/` | `api` 的类型。两半只靠它 |
+| 视图 | `packages/ui/src/views/` | V0.2 的视图，原样搬来。拿不到 `ctx`，只拿 `api` 和外壳给的几样（`src/v02/os.ts`：名字、换页、说一句话） |
+
+V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 `.v02` 这个盒子里，页面别处的样式进不来）、`useTick`、日期的写法、返回键。pol 只加一处：还没送到本城的记录，在它自己上面写「未送出」或「送出中」（`unsent.tsx`）。
+
+别人发布的应用不变：交数据树，由 `view.ts` 画。页面不画视图的地方（测试设备），应用自己的 `app.page` 照旧。
+
+现在搬过来的视图：布告栏。
+
 ## 新行为的归属位置
 
 | 目标 | 机制 |
@@ -254,6 +289,8 @@ Zu 记录是唯一的真相。
 | 加一个应用 | 新建 `market/<短名>/`，清单写在 `package.json` 的 `pol` 字段，照 market/README.md 写。设备一面必有，主机一面可空，是一种服务的提供者。 |
 | 加一种服务的提供者 | 主机上 `ctx.svc.provide`；设备上 `ctx.services.offer` |
 | 加一种持久状态 | 加一种记录种类，再加一个投影 |
+| 把一个应用的 V0.2 视图搬过来 | 约定写在 `app-kit/src/views/`；逻辑在应用里 `ctx.slots.show`；视图放进 `packages/ui/src/views/` 并登记在它的 `index.ts` |
+| 画外壳或核心插件的一页 | React 组件，登记进 dsh 的插槽，数据走源（`packages/ui`）。不再手写 DOM |
 | 往别的应用的页面里放东西 | 登记插槽 |
 | 装一个别人发布的插件 | 工坊把它的组合包加进本人的 profile |
 | 管插件和配置的应用（工坊、出品、服务、城的服务） | 和启动器同在 boot 组 |
@@ -272,6 +309,7 @@ Zu 记录是唯一的真相。
 
 | 部分 | 状态 |
 |---|---|
+| React 层（`packages/ui`，zumind 0144） | 已有：dsh 的插槽注册表、渲染器、存储接在 pol 的 Cordis 上；`lockdown()` 之后 React 19 能跑，开发版和构建版都在浏览器里试过。搬过来的视图只有布告栏。外壳的页面、核心插件、其余 19 个应用还是原来的写法；多语言、dsh 的基础部件和停靠布局没有接；这一层的行还没进组合包 |
 | 工坊应用（`market/`、`packages/app-kit`） | 已有：应用自己的页面（`app.page`）和桌面图标、`ctx.city`、`ctx.clock`、`ctx.random`、`ctx.store.remove`、工具包、打包与隔间检查（`npm run check:market`）、工坊直接列出随 pol 来的应用。20 个应用各 0.1.0，只做了靠记录的功能；在等的能力见「能力的先后顺序」 |
 | `vendor/cordis`（核心） | 已有 |
 | 设备的服务表、变量库、连主机 | 已有（`packages/device`） |
