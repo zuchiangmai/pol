@@ -97,7 +97,8 @@ const device = await boot(
         { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
         { op: "config", id: "garden", config: { origin: HOST, city, label: cityLabel } },
-        { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json" } },
+        // The market is read once a moment after the start, so the apps on this device take their publishers' new versions and pictures.
+        { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
       ],
@@ -924,6 +925,10 @@ document.addEventListener(
   true,
 );
 void route({ moved: false, y: 0 });
+// The desktop's tiles are the installed apps: when one is installed, removed, or takes a new name or picture, the desktop is drawn again.
+device.ctx.on("apps/changed", () => {
+  if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
+});
 
 /**
  * The city's name as the city signed it (pol/city), checked on this device. Where it is not what
