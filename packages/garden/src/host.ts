@@ -8,14 +8,12 @@
 // (specs/map.md); with `domain` set, the name is also issued as the handle
 // <name>.<domain>.
 //
-// Space. The city keeps data for its residents only. From someone who is
-// not a resident the host takes one thing, the record that asks to join
-// (city/role, to this city; the city's own rules judge it); anything else is
-// refused with "deny". Each resident's records are in their own folder
-// (zumind 0098). What a resident keeps is counted there, and a record from
-// one over their quota is refused with "full". A removal is always taken:
-// it is how space comes back, and how someone who left takes theirs down. Files (blobs/) are kept once per CID for the whole host and are
-// not counted yet.
+// Space. Each person's records are in their own folder (zumind 0098). What a
+// person keeps is counted there, and a record from someone over their quota
+// is refused with "full". A resident has `quota`; everyone else, someone new
+// or someone who left, has the smaller `guestQuota` (zumind 0140). A removal
+// is always taken: it is how space comes back. Files (blobs/) are kept once
+// per CID for the whole host and are not counted yet.
 //
 //   GET /.well-known/pol-garden/name/<name>   the DID that holds the name
 //   GET /.well-known/pol-garden/of/<did>      { name, used, quota, resident }
@@ -25,7 +23,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { field, fields } from "@pol/boot/config";
 import { CORS, personDir, problem } from "@pol/host";
-import { isDid, ROLE_TYPE } from "@pol/zu";
+import { isDid } from "@pol/zu";
 import type { Context } from "cordis";
 
 export const name = "garden";
@@ -40,12 +38,15 @@ const RESERVED: ReadonlySet<string> = new Set(["admin", "city", "pol", "polis", 
 export interface Config {
   /** Bytes of records a resident may keep on this host. */
   readonly quota: number;
+  /** Bytes of records someone who is not a resident may keep on this host. */
+  readonly guestQuota: number;
   /** The host's own domain; with it a name is also the handle <name>.<domain>. Empty: names only. */
   readonly domain: string;
 }
 
 export const Config = fields<Config>({
   quota: field.integer(0, 1_000_000_000_000, 200_000_000),
+  guestQuota: field.integer(0, 1_000_000_000_000, 10_000_000),
   domain: field.string(""),
 });
 
@@ -97,16 +98,14 @@ export function apply(ctx: Context, config: Config): void {
     return c !== undefined && ctx.cities.state(c).residents.has(did);
   };
   const used = (did: string): number => sizeOf(personDir(root, did));
-  const quotaOf = (did: string): number => (resident(did) ? config.quota : 0);
+  const quotaOf = (did: string): number => (resident(did) ? config.quota : config.guestQuota);
 
   // Decided here, in the step that keeps the record: what the page shows is not what holds.
   ctx.on("records/check", (header) => {
     if (header.body === null) return undefined;
     // The city's own records are the host's to keep, whatever their size.
     if (header.by === city()) return undefined;
-    // Not a resident: only the asking to join is kept.
-    if (!resident(header.by)) return header.type === ROLE_TYPE && header.to === city() ? undefined : "deny";
-    if (used(header.by) > config.quota) return "full";
+    if (used(header.by) > quotaOf(header.by)) return "full";
     if (header.type !== NAME_TYPE) return undefined;
     if (header.to !== city()) return "deny";
     if (!NAME.test(header.key) || RESERVED.has(header.key)) return "bad";
