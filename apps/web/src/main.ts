@@ -74,6 +74,7 @@ const device = await boot(
       patches: [
         { op: "config", id: "host", config: { origin: HOST, city } },
         { op: "config", id: "store", config: { origin: HOST, directory: DIRECTORY, dev: DEV } },
+        { op: "config", id: "city", config: { city, label: cityLabel } },
         { op: "config", id: "app-workshop", config: { city, label: cityLabel } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
@@ -164,6 +165,35 @@ function tile(name: string, art: ArtName, hash: string): HTMLElement {
   button.style.setProperty("--l", ART_COLORS[art].l);
   return button;
 }
+/** The seven colors a listing picks from (market.ts COLORS), as a tile's ground and ink. */
+const APP_COLORS: Record<string, { c: string; l: string }> = {
+  blue: { c: "#2e6fa6", l: "#eaf3fb" },
+  ink: { c: "#14202b", l: "#dce3ea" },
+  green: { c: "#3e7b3b", l: "#e4eccb" },
+  violet: { c: "#4a3a7a", l: "#e4def5" },
+  clay: { c: "#c8643c", l: "#fbe3d2" },
+  teal: { c: "#1f6f6b", l: "#d2efea" },
+  rose: { c: "#4e1f2b", l: "#f4d9df" },
+};
+/** The tiles of the apps installed from the workshop and running; each opens the app's own page. */
+function appTiles(): HTMLElement[] {
+  const apps = device.ctx.get("apps")?.list() ?? [];
+  return apps
+    .filter((a) => a.enabled && !a.error)
+    .map((a) => {
+      const button = h(
+        "button",
+        { class: "tile app", onclick: () => go(`#/app/${a.id}`) },
+        sprite(ICON_NAME.test(a.icon) ? a.icon : "a-sheet"),
+        h("span", {}, a.title),
+      );
+      const color = APP_COLORS[a.color] ?? APP_COLORS.blue;
+      button.style.setProperty("--c", color?.c ?? "");
+      button.style.setProperty("--l", color?.l ?? "");
+      return button;
+    });
+}
+const ICON_NAME = /^[ai]-[a-z]+$/;
 const addTile = (): HTMLElement =>
   h("button", { class: "tile add", title: "在工坊里装应用", onclick: () => go("#/workshop") }, sprite("i-plus"), h("span", {}, "添加应用"));
 
@@ -276,6 +306,7 @@ async function home(token: number): Promise<void> {
         tile("日志", "stele", "#/notes"),
         tile("设置", "tholos", "#/settings"),
         tile("出品", "push", "#/push"),
+        ...appTiles(),
         addTile(),
       ),
       h("section", { class: "widgets" }, slotBox("home.apps", token)),
@@ -695,6 +726,32 @@ const settings = slotPage(
   ],
   true,
 );
+/**
+ * An installed app's own page, #/app/<id>/<path>: the shell's bar (the way
+ * back, the app's name) over what that one app put into app.page. The app is
+ * given where it is (`path`) and a way to move within itself (`go`).
+ */
+async function appPage(token: number): Promise<void> {
+  const [id = "", ...rest] = location.hash.slice("#/app/".length).split("/");
+  const installed = device.ctx.get("apps")?.installed(id);
+  app.className = "wide";
+  const box = h("div", { class: "kit" });
+  const report = (err: unknown): void => device.ctx.logger("app.page").warn(err);
+  const props = {
+    path: rest.map(decodeURIComponent).join("/"),
+    go: (path: string): void => go(`#/app/${id}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
+  };
+  const draw = (): void => {
+    if (token !== current) return;
+    const view = installed ? device.ctx.get("slots")?.drawOne("app.page", installed.name, props) : undefined;
+    const shown = view === undefined ? (installed?.error ?? (installed ? "这个应用没有页面。" : "没有装这个应用。")) : view;
+    redrawInto(box, [renderView(shown, document, report, draw)]);
+  };
+  redrawSlot = draw;
+  draw();
+  show(token, back(), box);
+}
+
 const workshop = slotPage("workshop.page", (box) => [back(), box], true);
 const push = slotPage("push.page", (box) => [back(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
@@ -715,7 +772,10 @@ const routes: Record<string, (token: number) => Promise<void>> = {
   "#/push": push,
 };
 /** Routes under a page's own address, such as an app's page in the workshop (#/workshop/app/<id>). */
-const prefixed: readonly (readonly [string, (token: number) => Promise<void>])[] = [["#/workshop/", workshop]];
+const prefixed: readonly (readonly [string, (token: number) => Promise<void>])[] = [
+  ["#/workshop/", workshop],
+  ["#/app/", appPage],
+];
 async function route(): Promise<void> {
   current += 1;
   redrawSlot = undefined;

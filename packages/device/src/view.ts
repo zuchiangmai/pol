@@ -50,6 +50,8 @@ export const TAGS = [
   "dt",
   "dd",
   "sigil",
+  "select",
+  "option",
 ] as const;
 
 export type Tag = (typeof TAGS)[number];
@@ -63,7 +65,7 @@ export interface ViewProps {
   /** For `qr`, the text it encodes; for inputs, what is in the field. */
   readonly value?: string;
   readonly placeholder?: string;
-  readonly type?: "text" | "number" | "checkbox" | "password" | "search" | "file";
+  readonly type?: "text" | "number" | "checkbox" | "password" | "search" | "file" | "date" | "time" | "datetime-local";
   /** For `accept` on a file input: the file types it offers, such as ".js". */
   readonly accept?: string;
   readonly checked?: boolean;
@@ -253,12 +255,14 @@ export function renderView(view: View, doc: Document, report: (err: unknown) => 
     }
   }
   for (const child of element.children) node.append(renderView(child, doc, report, after));
+  // A select shows the option its value names, and the options are only there now.
+  if (element.tag === "select" && element.props.value !== undefined) (node as HTMLSelectElement).value = String(element.props.value);
   return node;
 }
 
 const VAR_NAME = /^--[a-z][a-z0-9-]*$/;
 /** Tags the browser already lets the keyboard reach and press. */
-const NATIVE: ReadonlySet<string> = new Set(["button", "a", "input", "textarea", "label"]);
+const NATIVE: ReadonlySet<string> = new Set(["button", "a", "input", "textarea", "label", "select"]);
 const ICON_NAME = /^[ai]-[a-z]+$/;
 const SVG = "http://www.w3.org/2000/svg";
 

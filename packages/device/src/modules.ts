@@ -15,5 +15,7 @@ export const deviceModules = {
   "@pol/device/data": async () => (await import("./data.ts")).DataService,
   "@pol/device/store": async () => (await import("./records.ts")).RecordClient,
   "@pol/device/projections": async () => (await import("./projections.ts")).ProjectionService,
+  "@pol/device/city": async () => (await import("./city.ts")).CityService,
+  "@pol/device/clock": async () => (await import("./clock.ts")).ClockService,
   "@pol/device/apps": async () => (await import("./apps.ts")).AppsService,
 } as const satisfies ModuleTable;

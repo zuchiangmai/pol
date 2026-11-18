@@ -17,5 +17,14 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "packages/*/test", "scripts", "vitest.config.ts"]
+  "include": [
+    "apps/*/src",
+    "apps/*/test",
+    "packages/*/src",
+    "packages/*/test",
+    "market/*/src",
+    "market/*/test",
+    "scripts",
+    "vitest.config.ts"
+  ]
 }

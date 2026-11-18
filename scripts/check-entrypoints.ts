@@ -36,7 +36,12 @@ for (const dir of workspaces()) {
   }
 }
 
-const ALLOWED_NODE_FILES = new Set(["apps/cli/src/main.ts", "scripts/check-entrypoints.ts"]);
+const ALLOWED_NODE_FILES = new Set([
+  "apps/cli/src/main.ts",
+  "scripts/check-entrypoints.ts",
+  "scripts/build-market.ts",
+  "scripts/check-market.ts",
+]);
 const scripts = (json(join(root, "package.json")).scripts ?? {}) as Record<string, string>;
 for (const [name, command] of Object.entries(scripts)) {
   for (const match of command.matchAll(/\bnode\s+(?:--\S+\s+)*(\S+\.[cm]?[jt]s)\b/g)) {

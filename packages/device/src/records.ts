@@ -79,7 +79,7 @@ export class RecordClient extends Service implements AppFacing {
     dev: field.boolean(false),
   });
 
-  readonly [appSurface] = ["query", "write", "verify"];
+  readonly [appSurface] = ["query", "write", "remove", "verify"];
   private readonly origin: string;
   private readonly dev: boolean;
   private readonly resolver: DidResolver;
@@ -138,16 +138,38 @@ export class RecordClient extends Service implements AppFacing {
       },
       input.body,
     );
+    await this.deliver(header, { [bodyCid(input.body).toString()]: input.body });
+    return header;
+  }
+
+  /** Hands a signed record and its body to the host; throws the host's word when it does not keep it. */
+  private async deliver(header: Header, blocks: Record<string, ValueMap>): Promise<void> {
     const res = await fetch(new URL("/.well-known/zu-recs", this.origin), {
       method: "POST",
       headers: { "content-type": "application/cbor" },
-      body: encode({ recs: [header], blocks: { [bodyCid(input.body).toString()]: input.body } }).slice(),
+      body: encode({ recs: [header], blocks }).slice(),
     });
     if (!res.ok) throw new RecordError("busy", `the host answered ${res.status}`);
     const { stat } = decode(new Uint8Array(await res.arrayBuffer())) as { stat: Record<string, string> };
     const word = stat[recordCid(header).toString()] ?? "bad";
-    if (word !== "ok") throw new RecordError(word, `the host did not keep the ${input.type} record: ${word}`);
+    if (word !== "ok") throw new RecordError(word, `the host did not keep the ${header.type} record: ${word}`);
     this.ctx.emit("store/written", header);
+  }
+
+  /** Removes the person's own record at a path: signs a header with no body (specs/record.md), as the calling app. */
+  async remove(input: Pick<WriteInput, "type" | "key" | "to" | "at">): Promise<Header> {
+    const keys = this.ctx.get("keys");
+    const by = keys?.did();
+    if (!keys || by === undefined) throw new RecordError("deny", "no identity is unlocked on this device");
+    const header = await keys.sign({
+      by,
+      type: input.type,
+      key: input.key,
+      at: input.at ?? Date.now(),
+      body: null,
+      ...(input.to === undefined ? {} : { to: input.to }),
+    });
+    await this.deliver(header, {});
     return header;
   }
 

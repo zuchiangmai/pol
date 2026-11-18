@@ -2,6 +2,8 @@
 // State"): its governance chain and invitations, read from its host and
 // checked here, folded by the same rules the host uses.
 
+import { field, fields } from "@pol/boot/config";
+import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import {
   type CityState,
   cityState,
@@ -12,8 +14,11 @@ import {
   parseInviteBody,
   parseRoleBody,
   ROLE_TYPE,
+  type Role,
 } from "@pol/zu";
+import { type Context, Service } from "cordis";
 import type { RecordClient } from "./records.ts";
+import { VERSION } from "./version.ts";
 
 export interface City {
   readonly did: string;
@@ -34,4 +39,84 @@ export async function readCity(store: RecordClient, did: string): Promise<City> 
   }
   const { chain } = orderChain(records);
   return { did, chain, state: cityState(did, chain, invitations) };
+}
+
+// ------------------------------------------------------------------ ctx.city
+
+declare module "cordis" {
+  interface Context {
+    city: CityService;
+  }
+}
+
+export interface CityConfig {
+  /** The DID of the city this page is in; empty when it is in none. */
+  readonly city: string;
+  readonly label: string;
+}
+
+/** What an app may know of where it runs: the city, the person, and who holds which office. Plain data. */
+export interface CityView {
+  readonly did: string;
+  readonly label: string;
+  /** The person on this device; undefined while no identity is unlocked. */
+  readonly me: string | undefined;
+  readonly resident: boolean;
+  /** The offices the person holds in this city. */
+  readonly roles: readonly Role[];
+  readonly residents: readonly string[];
+  readonly holders: Readonly<Record<Role, readonly string[]>>;
+  /** False until the city's chain has been read once. */
+  readonly loaded: boolean;
+}
+
+const NO_HOLDERS: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
+
+/**
+ * The one window onto the city for apps (`ctx.city`): an app does not fold
+ * the governance chain itself, it asks here, and gets the answer the kernel
+ * worked out by the rules of specs/city.md.
+ */
+export class CityService extends Service implements AppFacing {
+  static readonly about = { title: "城", summary: "告诉应用现在在哪座城、本人是什么角色", version: VERSION };
+
+  static readonly Config = fields<CityConfig>({ city: field.string(""), label: field.string("本城") });
+
+  readonly [appSurface] = ["now", "refresh"];
+  private readonly config: CityConfig;
+  private state: CityState | undefined;
+
+  constructor(ctx: Context, config: CityConfig) {
+    super(ctx, "city");
+    this.config = config;
+  }
+
+  /** The city as last read. */
+  now(): CityView {
+    const me = this.ctx.get("keys")?.did();
+    const state = this.state;
+    const holders = { ...NO_HOLDERS };
+    if (state) {
+      for (const role of Object.keys(NO_HOLDERS) as Role[]) {
+        holders[role] = [...state.roles].filter(([, held]) => held.has(role)).map(([did]) => did);
+      }
+    }
+    return {
+      did: this.config.city,
+      label: this.config.label,
+      me,
+      resident: me !== undefined && (state?.residents.has(me) ?? false),
+      roles: me === undefined ? [] : [...(state?.roles.get(me) ?? [])],
+      residents: [...(state?.residents ?? [])],
+      holders,
+      loaded: state !== undefined,
+    };
+  }
+
+  /** Reads the city's chain from its host again. */
+  async refresh(): Promise<CityView> {
+    const store = this.ctx.get("store");
+    if (store && this.config.city !== "") this.state = (await readCity(store, this.config.city)).state;
+    return this.now();
+  }
 }

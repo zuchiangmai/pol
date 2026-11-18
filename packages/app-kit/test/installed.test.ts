@@ -1,0 +1,177 @@
+// One workshop app end to end: built as 出品 takes it, installed on a device
+// booted from the shipped profile, run in its compartment behind the facade,
+// against a real host operating an open city. It draws its own page from the
+// city the kernel worked out, reads records through ctx.store, and the
+// kernel's `remove` takes a record off its path on the host.
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type App, boot, type Layer } from "@pol/boot";
+import { profiles } from "@pol/cli";
+import {
+  appId,
+  codeCid,
+  deviceModules,
+  type Listing,
+  manifestOf,
+  type RecordClient,
+  readCity,
+  type View,
+  type ViewElement,
+} from "@pol/device";
+import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
+import { type Context, Service } from "cordis";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { buildApp } from "../../../scripts/build-market.ts";
+
+let dir: string;
+let host: App;
+let device: App;
+let city: string;
+let me: { did: string; signer: ReturnType<typeof secretKeySigner> };
+
+/** The person's dialog, in a test: it says yes. */
+class Dialog extends Service {
+  constructor(ctx: Context) {
+    super(ctx, "confirm");
+  }
+  async confirm(): Promise<boolean> {
+    return true;
+  }
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+/** Runs `fn` as a kernel-side plugin whose row grants it these record types. */
+async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
+  let out!: Promise<T>;
+  await device.ctx.intercept("keys", { types }).plugin({
+    name: "tester",
+    inject: ["store"],
+    apply(ctx: Context) {
+      out = fn(ctx.store);
+    },
+  });
+  return out;
+}
+
+const store = (): RecordClient => device.ctx.get("store") as RecordClient;
+
+function text(view: View): string {
+  if (Array.isArray(view)) return (view as readonly View[]).map(text).join(" ");
+  if (typeof view === "string" || typeof view === "number") return String(view);
+  if (view !== null && typeof view === "object") return text((view as ViewElement).children as View);
+  return "";
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-market-"));
+  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  const origin = `http://127.0.0.1:${hostPort}`;
+  const directory = `http://127.0.0.1:${dirPort}`;
+  host = await boot(profiles.dev, [
+    {
+      source: "test",
+      patches: [
+        { op: "config", id: "log", config: { level: 0 } },
+        { op: "config", id: "devdir", config: { port: dirPort, hostname: "127.0.0.1" } },
+        { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "did", config: { data: dir, directory, dev: true } },
+        { op: "config", id: "records", config: { data: dir } },
+        { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, admit: "open" } },
+      ],
+    },
+  ]);
+  city = host.ctx.get("cities")?.city() as string;
+  const layer: Layer = {
+    source: "test",
+    patches: [
+      { op: "config", id: "log", config: { level: 0 } },
+      { op: "disabled", id: "host", disabled: true },
+      { op: "disabled", id: "confirm", disabled: true },
+      { op: "disabled", id: "app-push", disabled: true },
+      { op: "disabled", id: "app-passport", disabled: true },
+      { op: "config", id: "store", config: { origin, directory, dev: true } },
+      { op: "config", id: "city", config: { city, label: "本城" } },
+      { op: "config", id: "app-workshop", config: { city, label: "本城" } },
+    ],
+  };
+  device = await boot(profiles.device, [layer], {
+    modules: { ...deviceModules, "@pol/app-workshop": () => import("@pol/app-workshop") },
+  });
+  await device.ctx.plugin(Dialog);
+  const signer = secretKeySigner(randomSecretKey());
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
+  await submitOperation(directory, did, op);
+  me = { did, signer };
+  device.ctx.get("keys")?.load(me);
+  await granted([ROLE_TYPE], async (s) => {
+    const latest = (await readCity(s, city)).chain.at(-1)?.cid;
+    return s.write({
+      type: ROLE_TYPE,
+      key: "join",
+      to: city,
+      body: { who: me.did, kind: "resident", ok: true },
+      prev: latest ? [latest] : [],
+    });
+  });
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(me.did)).toBe(true));
+});
+
+afterEach(async () => {
+  await device.dispose();
+  await host.dispose();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("an installed app draws its own page from the city and the records, in its compartment", async () => {
+  const built = await buildApp(join(import.meta.dirname, "..", "..", "..", "market", "bulletin"));
+  const manifest = manifestOf(built.code);
+  expect(manifest.grants).toEqual({ keys: { types: ["notice/post"] } });
+  const listing: Listing = {
+    id: appId(me.did, built.name),
+    cid: codeCid(built.code),
+    publisher: me.did,
+    name: built.name,
+    title: built.title,
+    summary: built.summary,
+    version: built.version,
+    notes: "",
+    code: built.code,
+    grants: manifest.grants,
+    services: [],
+    category: built.category,
+    icon: built.icon,
+    color: built.color,
+    at: Date.now(),
+  };
+  const apps = device.ctx.get("apps");
+  await apps?.install(listing, city, listing.grants);
+  expect(apps?.installed(listing.id)?.error).toBeUndefined();
+
+  // A notice signed by a resident who holds no office: on the host, and not on the board.
+  await granted(["notice/post"], (s) => s.write({ type: "notice/post", key: "n1", to: city, body: { title: "不是协调者写的", text: "" } }));
+
+  const slots = device.ctx.get("slots");
+  const draw = (): string => text(slots?.drawOne("app.page", built.name, { path: "", go: () => {} }));
+  draw();
+  await vi.waitFor(() => expect(draw()).toContain("1 位居民"));
+  expect(draw()).toContain("布告栏");
+  expect(draw()).toContain("还没有告示。");
+  expect(draw()).not.toContain("写告示");
+
+  await granted(["notice/post"], (s) => s.remove({ type: "notice/post", key: "n1", to: city }));
+  expect(await store().query({ to: city, type: "notice/post" })).toHaveLength(0);
+
+  await apps?.uninstall(listing.id);
+  expect(slots?.drawOne("app.page", built.name)).toBeUndefined();
+});
