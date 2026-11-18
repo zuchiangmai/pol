@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDid, isHandle, normalizeHandle } from "@pol/zu";
-import { CORS, type Endpoint, problem } from "./respond.ts";
+import { CORS, type Endpoint, type HandlerOptions, problem } from "./respond.ts";
 
 export class HandleTable {
   private readonly db: DatabaseSync;
@@ -41,7 +41,7 @@ export class HandleTable {
   }
 }
 
-export const zuDid: Endpoint = {
+export const zuDid: Endpoint<Pick<HandlerOptions, "handles">> = {
   path: "zu-did",
   methods: ["GET"],
   async handle(req, _rest, opts) {

@@ -4,7 +4,7 @@
 
 import { Cid, RAW } from "@pol/zu";
 import { putBlob } from "./blobs.ts";
-import { CORS, type Endpoint, problem } from "./respond.ts";
+import { CORS, type Endpoint, type HandlerOptions, problem } from "./respond.ts";
 
 /** The CID in the path, if it is one with the raw codec, which every blob has (specs/data-model.md). */
 export function rawCid(text: string): Cid | undefined {
@@ -16,7 +16,7 @@ export function rawCid(text: string): Cid | undefined {
   }
 }
 
-export const upload: Endpoint = {
+export const upload: Endpoint<Pick<HandlerOptions, "storage" | "keys" | "maxBlobBytes" | "maxBlobTotalBytes">> = {
   path: "zu-blob/",
   methods: ["PUT"],
   async handle(req, rest, opts) {

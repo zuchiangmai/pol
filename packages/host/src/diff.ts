@@ -7,7 +7,7 @@ import { Negentropy, NegentropyError, type NegentropyItem, NegentropyStorage } f
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import { parseQuery } from "./query.ts";
-import { CORS, type Endpoint, readLimited } from "./respond.ts";
+import { CORS, type Endpoint, type HandlerOptions, readLimited } from "./respond.ts";
 import type { Storage } from "./storage.ts";
 
 export interface DiffOptions {
@@ -46,7 +46,7 @@ export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
   return NegentropyStorage.of(items);
 }
 
-export const diff: Endpoint = {
+export const diff: Endpoint<Pick<HandlerOptions, "storage" | "maxRequestBytes" | "diffFrameSizeLimit">> = {
   path: "zu-diff",
   methods: ["POST"],
   async handle(req, _rest, opts) {

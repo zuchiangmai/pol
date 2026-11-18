@@ -3,7 +3,7 @@
 // sealed message each, at most 64 KiB, forgotten 5 minutes after the first request.
 
 import { isRoom } from "@pol/zu";
-import { CORS, type Endpoint, problem, readLimited } from "./respond.ts";
+import { CORS, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
 
 const ROOM_MS = 5 * 60_000;
 const MAX_MESSAGE = 64 * 1024;
@@ -49,7 +49,7 @@ export class Relay {
   }
 }
 
-export const relay: Endpoint = {
+export const relay: Endpoint<Pick<HandlerOptions, "relay">> = {
   path: "zu-relay/",
   methods: ["GET", "POST"],
   async handle(req, rest, opts) {
@@ -71,7 +71,7 @@ export const relay: Endpoint = {
   },
 };
 
-export const zuLogin: Endpoint = {
+export const zuLogin: Endpoint<Pick<HandlerOptions, "loginPage">> = {
   path: "zu-login",
   methods: ["GET"],
   async handle(_req, _rest, opts) {

@@ -3,9 +3,14 @@
 import { decode } from "@pol/zu";
 import { deliver } from "./deliver.ts";
 import { parseQuery, query } from "./query.ts";
-import { drisl, type Endpoint, problem, readLimited } from "./respond.ts";
+import { drisl, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
 
-export const recs: Endpoint = {
+export const recs: Endpoint<
+  Pick<
+    HandlerOptions,
+    "storage" | "keys" | "live" | "dev" | "accepts" | "check" | "maxHeaderBytes" | "maxBodyBytes" | "maxRequestBytes" | "maxN"
+  >
+> = {
   path: "zu-recs",
   methods: ["GET", "POST"],
   async handle(req, _rest, opts) {

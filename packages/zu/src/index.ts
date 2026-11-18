@@ -6,6 +6,7 @@ export * from "./base.ts";
 export * from "./blob.ts";
 export * from "./bytes.ts";
 export * from "./cid.ts";
+export * from "./city.ts";
 export * from "./did.ts";
 export * from "./drisl.ts";
 export * from "./ed25519.ts";

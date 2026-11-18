@@ -144,7 +144,7 @@ Zu 记录是唯一的真相。
 | 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`、`packages/boot`、`packages/bundle-*`、`apps/cli`）；主机暂时是一行 `host` |
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面还没调用 `hardenPage()`（第 4 步） |
 | 签名服务与按行授权（0132） | 已有（`packages/device` 的 `KeyService`、`grantOf`）；确认框、健康组未做 |
-| 主机按插件拆开、`ctx.http` | 未做（第 3 步）；接口还挂在 `endpoints.ts` 的列表上 |
+| 主机按插件拆开、`ctx.http` | 已有（第 3 步）：`http`、`did`、`auth`、`records`、`sync`、`blobs`、`cities`、`svc` 各是一行，各自把接口挂到 `ctx.http`；城的治理链在 `records/check` 能力事件上判 |
 | 设备启动、`ctx.data`、`ctx.apps`、投影 | 未做（第 4 步） |
 | 第一个应用 | 未做（第 5 步） |
 | 检查脚本 | 未做（第 6 步） |

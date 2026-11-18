@@ -43,7 +43,9 @@ async function testLayer(): Promise<{ layer: Layer; host: string; directory: str
       patches: [
         { op: "config", id: "log", config: { level: 0 } },
         { op: "config", id: "devdir", config: { port: dirPort, hostname: "127.0.0.1" } },
-        { op: "config", id: "host", config: { port: hostPort, hostname: "127.0.0.1", data: dir, directory, dev: true } },
+        { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "did", config: { data: dir, directory, dev: true } },
+        { op: "config", id: "records", config: { data: dir } },
       ],
     },
   };
@@ -62,14 +64,41 @@ test("the dev profile starts a host and a directory, and unloading closes both",
 
 test("a required row that cannot activate stops the start, and says why", async () => {
   const { layer } = await testLayer();
-  const broken: Layer = { source: "broken", patches: [{ op: "config", id: "host", config: { port: "not a port" } }] };
+  const broken: Layer = { source: "broken", patches: [{ op: "config", id: "http", config: { port: "not a port" } }] };
   const failed = await boot(profiles.dev, [layer, broken]).catch((err: unknown) => err);
   expect(failed).toBeInstanceOf(BootError);
-  expect((failed as BootError).failures).toMatchObject([{ id: "host", required: true }]);
+  const failures = (failed as BootError).failures;
+  expect(failures.find((f) => f.id === "http")).toMatchObject({ required: true, reason: expect.stringMatching(/port/) });
+  expect(failures.find((f) => f.id === "did")).toMatchObject({ required: true, reason: "waiting for http" });
+});
+
+test("turning a service row off takes its endpoints, and those of the rows that need it, off ctx.http", async () => {
+  const { layer, host } = await testLayer();
+  app = await boot(profiles.dev, [layer]);
+  const http = app.ctx.get("http");
+  expect(http?.paths()).toEqual([
+    "dev-handle",
+    "rasl/",
+    "zu-blob/",
+    "zu-did",
+    "zu-diff",
+    "zu-live",
+    "zu-login",
+    "zu-recs",
+    "zu-relay/",
+    "zu-svc",
+    "zu-svc/",
+  ]);
+
+  await app.loader.update("records", { disabled: true });
+  await app.loader.await();
+  expect(http?.paths()).toEqual(["dev-handle", "zu-did", "zu-login", "zu-relay/", "zu-svc", "zu-svc/"]);
+  expect((await fetch(`${host}/.well-known/zu-recs?by=did:zu:aaaaaaaaaaaaaaaaaaaaaaaa`)).status).toBe(404);
+  expect((await fetch(`${host}/.well-known/zu-svc`)).status).toBe(200);
 });
 
 test("a required row that is turned off does not stop the start", async () => {
   const { layer } = await testLayer();
-  app = await boot(profiles.dev, [layer, { source: "off", patches: [{ op: "disabled", id: "host", disabled: true }] }]);
-  expect(app.loader.store.host?.innerFiber).toBeUndefined();
+  app = await boot(profiles.dev, [layer, { source: "off", patches: [{ op: "disabled", id: "blobs", disabled: true }] }]);
+  expect(app.loader.store.blobs?.innerFiber).toBeUndefined();
 });

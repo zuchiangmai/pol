@@ -5,8 +5,14 @@
   "description": "The host of a city: keeps records, bodies and files, and answers for them over the endpoints of the Zu specifications.",
   "exports": {
     ".": "./src/index.ts",
+    "./auth": "./src/plugins/auth.ts",
+    "./blobs": "./src/plugins/blobs.ts",
+    "./cities": "./src/plugins/cities.ts",
+    "./did": "./src/plugins/did.ts",
+    "./http": "./src/plugins/http.ts",
+    "./records": "./src/plugins/records.ts",
     "./registry": "./src/plugins/registry.ts",
-    "./server": "./src/plugins/server.ts"
+    "./sync": "./src/plugins/sync.ts"
   },
   "dependencies": {
     "@pol/zu": "*",

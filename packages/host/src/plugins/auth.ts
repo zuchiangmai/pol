@@ -1,0 +1,63 @@
+// host-auth (ARCHITECTURE.md "内核"): checking the statements requests carry,
+// and the login relay, `ctx.auth`. Mounts zu-relay/ and zu-login; in
+// development also dev-handle. One nonce store for the whole host, so a
+// statement cannot be used twice across endpoints.
+
+import { field, fields } from "@pol/boot/config";
+import { NonceStore } from "@pol/zu";
+import { type Context, Service } from "cordis";
+import { requireDid } from "../auth.ts";
+import type { HandleTable } from "../handles.ts";
+import { Relay, relay, zuLogin } from "../relay.ts";
+import { type Endpoint, type HandlerOptions, problem } from "../respond.ts";
+import type DidService from "./did.ts";
+import { mountEndpoints } from "./http.ts";
+
+declare module "cordis" {
+  interface Context {
+    auth: AuthService;
+  }
+}
+
+export interface AuthConfig {
+  /** The https URL of the login page this host names at zu-login. */
+  readonly loginPage: string | undefined;
+}
+
+/** What an endpoint needs to check a statement. */
+export type StatementOptions = Pick<HandlerOptions, "keys" | "nonces" | "origins" | "dev">;
+
+export default class AuthService extends Service {
+  static readonly inject = ["http", "did"];
+  static readonly Config = fields<AuthConfig>({ loginPage: field.optional(field.string()) });
+
+  readonly nonces = new NonceStore();
+  readonly statements: StatementOptions;
+
+  constructor(ctx: Context, config: AuthConfig) {
+    super(ctx, "auth");
+    const did = ctx.did;
+    this.statements = { keys: did.resolver, nonces: this.nonces, origins: ctx.http.origins, dev: did.dev };
+    mountEndpoints<Pick<HandlerOptions, "relay" | "loginPage">>(ctx, [relay, zuLogin], {
+      relay: new Relay(),
+      ...(config.loginPage === undefined ? {} : { loginPage: config.loginPage }),
+    });
+    if (did.dev) mountEndpoints(ctx, [devHandle(did, this.nonces)], {});
+  }
+}
+
+/** Development only: a DID takes a .localhost handle on its own word. A city's rule decides this for real. */
+function devHandle(did: DidService, nonces: NonceStore): Endpoint<object> {
+  const handles: HandleTable = did.handles;
+  return {
+    path: "dev-handle",
+    methods: ["POST"],
+    async handle(req) {
+      const by = await requireDid(req, { isCurrentKey: (who, pub) => did.resolver.isCurrentKey(who, pub), nonces, dev: true });
+      const handle = (await req.text()).trim().toLowerCase();
+      if (!handle.endsWith(".localhost")) return problem(400, "development handles end with .localhost");
+      handles.set(handle, by);
+      return new Response(null, { status: 204 });
+    },
+  };
+}

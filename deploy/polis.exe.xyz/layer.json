@@ -3,15 +3,34 @@
   "patches": [
     {
       "op": "config",
-      "id": "host",
+      "id": "http",
       "config": {
         "port": 4100,
         "hostname": "127.0.0.1",
+        "origins": ["https://polis.exe.xyz"]
+      }
+    },
+    {
+      "op": "config",
+      "id": "did",
+      "config": {
         "data": "/srv/pol-data",
         "directory": "http://127.0.0.1:4101",
-        "loginPage": "https://polis.exe.xyz/#/login",
-        "origins": ["https://polis.exe.xyz"],
         "dev": false
+      }
+    },
+    {
+      "op": "config",
+      "id": "records",
+      "config": {
+        "data": "/srv/pol-data"
+      }
+    },
+    {
+      "op": "config",
+      "id": "auth",
+      "config": {
+        "loginPage": "https://polis.exe.xyz/#/login"
       }
     }
   ]

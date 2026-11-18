@@ -12,9 +12,10 @@ import { CORS, type Endpoint, type HandlerOptions, problem, TooLarge } from "./r
 
 export type { HandlerOptions } from "./respond.ts";
 
-const WELL_KNOWN = "/.well-known/";
+export const WELL_KNOWN = "/.well-known/";
 
-function find(list: readonly Endpoint[], name: string): { endpoint: Endpoint; rest: string } | undefined {
+/** The endpoint for a name under /.well-known/, and what follows a prefix path. */
+export function findEndpoint<E extends Pick<Endpoint, "path">>(list: Iterable<E>, name: string): { endpoint: E; rest: string } | undefined {
   for (const endpoint of list) {
     if (endpoint.path.endsWith("/") ? name.startsWith(endpoint.path) : name === endpoint.path) {
       return { endpoint, rest: endpoint.path.endsWith("/") ? name.slice(endpoint.path.length) : "" };
@@ -29,28 +30,40 @@ export function createHandler(opts: HandlerOptions, list: readonly Endpoint[] = 
   opts.nonces ??= new NonceStore();
   return async (req) => {
     const url = new URL(req.url);
-    const hit = url.pathname.startsWith(WELL_KNOWN) ? find(list, url.pathname.slice(WELL_KNOWN.length)) : undefined;
+    const hit = url.pathname.startsWith(WELL_KNOWN) ? findEndpoint(list, url.pathname.slice(WELL_KNOWN.length)) : undefined;
     if (!hit) return problem(404, "not found");
-    if (req.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          ...CORS,
-          "access-control-allow-methods": hit.endpoint.methods.join(", "),
-          "access-control-allow-headers": "content-type, authorization",
-        },
-      });
-    }
-    if (!hit.endpoint.methods.includes(req.method)) return problem(405, "method not allowed");
+    const early = preflight(req, hit.endpoint.methods);
+    if (early) return early;
     try {
       return await hit.endpoint.handle(req, hit.rest, opts);
     } catch (err) {
-      if (err instanceof TooLarge) return problem(413, "request too large");
-      if (err instanceof Unauthorized) return unauthorized(err);
-      if (err instanceof BadRequest || err instanceof DecodeError) return problem(400, err.message);
-      throw err;
+      return answerError(err);
     }
   };
+}
+
+/** The answer to OPTIONS and to a method the endpoint does not take; undefined when the request goes on. */
+export function preflight(req: Request, methods: readonly string[]): Response | undefined {
+  if (req.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...CORS,
+        "access-control-allow-methods": methods.join(", "),
+        "access-control-allow-headers": "content-type, authorization",
+      },
+    });
+  }
+  if (!methods.includes(req.method)) return problem(405, "method not allowed");
+  return undefined;
+}
+
+/** The answer for an error an endpoint threw; an error it does not know is thrown again. */
+export function answerError(err: unknown): Response {
+  if (err instanceof TooLarge) return problem(413, "request too large");
+  if (err instanceof Unauthorized) return unauthorized(err);
+  if (err instanceof BadRequest || err instanceof DecodeError) return problem(400, err.message);
+  throw err;
 }
 
 function toRequest(msg: IncomingMessage, origin: string): Request {

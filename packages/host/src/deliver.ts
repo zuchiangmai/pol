@@ -7,7 +7,7 @@ import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
 
 /** What the host did with each record: ok, want, bad, big, full, deny, busy. */
-export type Stat = "ok" | "want" | "bad" | "big" | "full" | "deny" | "busy";
+export type Stat = "ok" | "want" | "bad" | "big" | "full" | "deny" | "busy" | "stale";
 
 export interface KeyResolver {
   /** Whether `pub` is a Zu signing key of `by` for a record signed at `at`. */
@@ -33,6 +33,11 @@ export interface HostOptions {
   dev?: boolean;
   /** Where new records are announced for zu-live; none, no announcements. */
   live?: LiveBus;
+  /**
+   * Asked just before a verified record is kept, in the same step, so nothing
+   * else is kept in between: a word refuses the record, undefined keeps it.
+   */
+  check?: (header: Header, cid: Cid) => Stat | undefined;
 }
 
 export class BadRequest extends Error {
@@ -115,6 +120,11 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
     const h = rec as Header;
     if (opts.accepts && !opts.accepts(h)) {
       stat[id] = "deny";
+      continue;
+    }
+    const refused = opts.check?.(h, cid);
+    if (refused !== undefined) {
+      stat[id] = refused;
       continue;
     }
     const store = storage.person(h.by);
