@@ -50,6 +50,7 @@ import { ART, ART_COLORS, type ArtName } from "./art.ts";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { forget, type Held, load, save } from "./keys.ts";
+import { keepsInShell, legacyPath, pageFor } from "./routes.ts";
 import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
 // How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
@@ -134,9 +135,13 @@ function show(token: number, ...children: Child[]): void {
   document.documentElement.dataset.polReady = "1";
 }
 
-function go(hash: string): void {
-  location.hash = hash;
+/** Moves to a page of the shell: a new history entry, drawn without loading the page again (routes.ts). */
+function go(path: string): void {
+  if (path !== location.pathname + location.search) history.pushState(null, "", path);
+  void route();
 }
+/** What the page being left still holds open, such as a zu-live stream; closed on the next route. */
+let leave: (() => void) | undefined;
 
 /** In development, handles under .localhost are served by the page's own server, on its port. */
 function handleOrigin(handle: string): string {
@@ -161,8 +166,8 @@ const sprite = (name: string): Element => svgOf(`<svg aria-hidden="true"><use hr
 /** The kernel's mark of an identity or a city, as the renderer draws it. */
 const sigilOf = (value: string, size: number): Node => renderView(v("sigil", { value, size }), document);
 
-function tile(name: string, art: ArtName, hash: string): HTMLElement {
-  const button = h("button", { class: "tile", onclick: () => go(hash) }, svgOf(ART[art]), h("span", {}, name));
+function tile(name: string, art: ArtName, path: string): HTMLElement {
+  const button = h("button", { class: "tile", onclick: () => go(path) }, svgOf(ART[art]), h("span", {}, name));
   button.style.setProperty("--c", ART_COLORS[art].c);
   button.style.setProperty("--l", ART_COLORS[art].l);
   return button;
@@ -185,7 +190,7 @@ function appTiles(): HTMLElement[] {
     .map((a) => {
       const button = h(
         "button",
-        { class: "tile app", onclick: () => go(`#/app/${a.id}`) },
+        { class: "tile app", onclick: () => go(`/app/${a.id}`) },
         sprite(ICON_NAME.test(a.icon) ? a.icon : "a-sheet"),
         h("span", {}, a.title),
       );
@@ -197,7 +202,7 @@ function appTiles(): HTMLElement[] {
 }
 const ICON_NAME = /^[ai]-[a-z]+$/;
 const addTile = (): HTMLElement =>
-  h("button", { class: "tile add", title: "在工坊里装应用", onclick: () => go("#/workshop") }, sprite("i-plus"), h("span", {}, "添加应用"));
+  h("button", { class: "tile add", title: "在工坊里装应用", onclick: () => go("/workshop") }, sprite("i-plus"), h("span", {}, "添加应用"));
 
 /** The desktop's top: the city in the middle (its visa is in the passport), the person on the right. */
 function top(did: string | undefined): HTMLElement {
@@ -217,13 +222,13 @@ function top(did: string | undefined): HTMLElement {
     { class: "top" },
     h(
       "button",
-      { class: "city-btn", title: "护照与签证", onclick: () => go("#/passport") },
+      { class: "city-btn", title: "护照与签证", onclick: () => go("/passport") },
       h("i", { class: "city-sig" }, sigilOf(city, 28)),
       h("span", {}, cityLabel),
       visiting,
       h("i", { class: "chev" }, sprite("i-down")),
     ),
-    h("div", { class: "me-slot" }, did && h("button", { class: "me-btn", title: "身份", onclick: () => go("#/me") }, sigilOf(did, 44))),
+    h("div", { class: "me-slot" }, did && h("button", { class: "me-btn", title: "身份", onclick: () => go("/me") }, sigilOf(did, 44))),
   );
 }
 
@@ -283,7 +288,7 @@ function v2page(title: string, art: ArtName, ...children: Child[]): HTMLElement 
     h(
       "div",
       { class: "bar" },
-      h("button", { class: "sq dark", title: "返回桌面", onclick: () => go("#/") }, sprite("i-left")),
+      h("button", { class: "sq dark", title: "返回桌面", onclick: () => go("/") }, sprite("i-left")),
       dot,
       h("h1", {}, title),
     ),
@@ -304,10 +309,10 @@ async function home(token: number): Promise<void> {
       h(
         "div",
         { class: "grid" },
-        tile("护照", "passport", "#/passport"),
-        tile("日志", "stele", "#/notes"),
-        tile("设置", "tholos", "#/settings"),
-        tile("出品", "push", "#/push"),
+        tile("护照", "passport", "/passport"),
+        tile("日志", "stele", "/notes"),
+        tile("设置", "tholos", "/settings"),
+        tile("出品", "push", "/push"),
         ...appTiles(),
         addTile(),
       ),
@@ -344,7 +349,7 @@ async function welcome(token: number): Promise<void> {
     );
   show(
     token,
-    h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "#/passport"), addTile())),
+    h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "/passport"), addTile())),
     h(
       "div",
       { class: "welcome" },
@@ -364,8 +369,8 @@ async function welcome(token: number): Promise<void> {
           "div",
           { class: "acts" },
           upgradeButton,
-          h("button", { class: old ? "btn" : "btn primary", onclick: () => go("#/new") }, "新建身份"),
-          h("button", { class: "btn", onclick: () => go("#/receive") }, "用已有的身份登录"),
+          h("button", { class: old ? "btn" : "btn primary", onclick: () => go("/new") }, "新建身份"),
+          h("button", { class: "btn", onclick: () => go("/receive") }, "用已有的身份登录"),
         ),
         status,
       ),
@@ -376,7 +381,7 @@ async function welcome(token: number): Promise<void> {
 /** 身份: who this is, the handles that name it, the recovery key, and giving it to or taking it off a device. */
 async function me(token: number): Promise<void> {
   const held = await load();
-  if (!held) return go("#/");
+  if (!held) return go("/");
   const identity = await resolver.identity(held.did).catch(() => undefined);
   const handles = h("p", { class: "muted" }, identity?.handles.length ? "" : "没有句柄");
   for (const handle of identity?.handles ?? []) {
@@ -398,7 +403,7 @@ async function me(token: number): Promise<void> {
       h(
         "div",
         { class: "acts" },
-        h("button", { class: "btn", onclick: () => go("#/give") }, "交给另一台设备"),
+        h("button", { class: "btn", onclick: () => go("/give") }, "交给另一台设备"),
         h(
           "button",
           {
@@ -410,7 +415,7 @@ async function me(token: number): Promise<void> {
                 return;
               }
               await forget();
-              go("#/");
+              go("/");
             },
           },
           "退出",
@@ -427,7 +432,7 @@ const noteTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeSty
 /** 日志: notes this identity signs and sends to the city, read back and checked here. */
 async function notes(token: number): Promise<void> {
   const held = await load();
-  if (!held) return go("#/");
+  if (!held) return go("/");
   const signer = secretKeySigner(held.secret);
   const list = h("ul", { class: "records" });
   const status = h("p", { class: "muted" });
@@ -497,7 +502,7 @@ async function notes(token: number): Promise<void> {
   // zu-live: an event says a record arrived; read again (specs/sync.md "New Records")
   const live = new EventSource(`${HOST}/.well-known/zu-live?by=${encodeURIComponent(held.did)}&type=${NOTE_TYPE}`);
   live.onmessage = () => void refresh();
-  window.addEventListener("hashchange", () => live.close(), { once: true });
+  leave = () => live.close();
 }
 
 async function create(token: number): Promise<void> {
@@ -523,7 +528,7 @@ async function create(token: number): Promise<void> {
         await fetch(url, { method: "POST", body: name, headers: { authorization: await authorize(did, url, secretKeySigner(secret)) } });
       }
       await save({ did, secret, rotation: { curve: "p256", secret: rotationSecret } });
-      go("#/");
+      go("/");
     } catch (err) {
       status.textContent = `没有建成：${(err as Error).message}`;
       button.disabled = false;
@@ -540,7 +545,7 @@ async function receiveKey(bytes: Uint8Array, status: HTMLElement): Promise<void>
     return;
   }
   await save({ did: msg.did, secret: msg.key });
-  go("#/");
+  go("/");
 }
 
 async function receive(token: number): Promise<void> {
@@ -607,7 +612,7 @@ async function receive(token: number): Promise<void> {
 
 async function give(token: number): Promise<void> {
   const held = await load();
-  if (!held) return go("#/");
+  if (!held) return go("/");
   const code = h("textarea", { rows: 3, placeholder: "另一台设备上显示的代码" });
   const status = h("p", { class: "muted" });
   const button = h("button", { class: "btn primary" }, "下一步");
@@ -711,7 +716,7 @@ function slotPage(slot: string, frame: (box: HTMLElement) => Child[], wide: bool
 
 /** The way back to the home page, drawn as the design's crumb. */
 const back = (): HTMLElement => {
-  const link = h("a", { href: "#/", className: "back" }, "返回");
+  const link = h("a", { href: "/", className: "back" }, "返回");
   link.insertAdjacentHTML("afterbegin", '<svg aria-hidden="true"><use href="#i-left"/></svg>');
   return h("p", {}, link);
 };
@@ -722,26 +727,26 @@ const settings = slotPage(
     h(
       "div",
       { class: "settings" },
-      h("nav", { class: "snav" }, h("span", { class: "on" }, "服务"), h("a", { href: "#/workshop" }, "应用")),
+      h("nav", { class: "snav" }, h("span", { class: "on" }, "服务"), h("a", { href: "/workshop" }, "应用")),
       h("div", { class: "smain" }, box),
     ),
   ],
   true,
 );
 /**
- * An installed app's own page, #/app/<id>/<path>: the shell's bar (the way
+ * An installed app's own page, /app/<id>/<path>: the shell's bar (the way
  * back, the app's name) over what that one app put into app.page. The app is
  * given where it is (`path`) and a way to move within itself (`go`).
  */
 async function appPage(token: number): Promise<void> {
-  const [id = "", ...rest] = location.hash.slice("#/app/".length).split("/");
+  const [id = "", ...rest] = location.pathname.slice("/app/".length).split("/");
   const installed = device.ctx.get("apps")?.installed(id);
   app.className = "wide";
   const box = h("div", { class: "kit" });
   const report = (err: unknown): void => device.ctx.logger("app.page").warn(err);
   const props = {
     path: rest.map(decodeURIComponent).join("/"),
-    go: (path: string): void => go(`#/app/${id}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
+    go: (path: string): void => go(`/app/${id}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
   };
   const draw = (): void => {
     if (token !== current) return;
@@ -779,32 +784,53 @@ const push = slotPage("push.page", (box) => [back(), box], true);
 const passport = slotPage("passport.page", (box) => [box], false);
 
 const routes: Record<string, (token: number) => Promise<void>> = {
-  "": home,
-  "#/": home,
-  "#/me": me,
-  "#/notes": notes,
-  "#/new": create,
-  "#/receive": receive,
-  "#/give": give,
-  "#/login": loginPage,
-  "#/settings": settings,
-  "#/workshop": workshop,
-  "#/passport": passport,
-  "#/push": push,
+  "/": home,
+  "/me": me,
+  "/notes": notes,
+  "/new": create,
+  "/receive": receive,
+  "/give": give,
+  "/login": loginPage,
+  "/settings": settings,
+  "/workshop": workshop,
+  "/passport": passport,
+  "/push": push,
 };
-/** Routes under a page's own address, such as an app's page in the workshop (#/workshop/app/<id>). */
+/** Routes under a page's own address: an app's page in the workshop, an installed app's own page, a resident's page. */
 const prefixed: readonly (readonly [string, (token: number) => Promise<void>])[] = [
-  ["#/workshop/", workshop],
-  ["#/app/", appPage],
+  ["/workshop/", workshop],
+  ["/app/", appPage],
+  ["/@", personPage],
 ];
 async function route(): Promise<void> {
   current += 1;
   redrawSlot = undefined;
   app.className = "";
-  // A person's page is an address of its own, not a place inside the desktop.
-  if (location.pathname.startsWith("/@") && location.hash === "") return personPage(current);
-  const page = routes[location.hash] ?? prefixed.find(([prefix]) => location.hash.startsWith(prefix))?.[1] ?? home;
-  await page(current);
+  leave?.();
+  leave = undefined;
+  // An address from before the paths (#/push) is the same page at its path (/push).
+  const old = legacyPath(location.hash);
+  if (old !== undefined) history.replaceState(null, "", old);
+  await pageFor(location.pathname, routes, prefixed, home)(current);
 }
-window.addEventListener("hashchange", () => void route());
+window.addEventListener("popstate", () => void route());
+// A link to a page of the shell, in the shell or in what an app draws, moves without loading the page again.
+document.addEventListener(
+  "click",
+  (event) => {
+    const link = (event.target as Element | null)?.closest?.("a[href]");
+    if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented) return;
+    const click = {
+      button: event.button,
+      modified: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+      target: link.target,
+      download: link.hasAttribute("download"),
+    };
+    const href = new URL(link.href);
+    if (!keepsInShell(href, new URL(location.href), click)) return;
+    event.preventDefault();
+    go(href.pathname + href.search);
+  },
+  true,
+);
 void route();

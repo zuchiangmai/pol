@@ -101,6 +101,12 @@ main.wide {
 }
 
 /* The kernel's confirm dialog (packages/device/src/confirm.ts), as the design's .confirm card. */
+/* A link drawn as a button (an app's 打开, 出品's 在工坊查看): no underline, the button's own colours. */
+a.btn {
+  text-decoration: none;
+  color: inherit;
+}
+
 dialog.pol-confirm {
   width: min(360px, 92vw);
   border: 0;

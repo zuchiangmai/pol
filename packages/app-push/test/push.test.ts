@@ -304,7 +304,8 @@ test("the workshop's 已装 also lists what came with pol, with what each may si
   expect(rows).toContain("包@pol/app-pushapp-push");
   expect(rows).toContain("用到keys");
   expect(rows).toContain("签app/listing以你的身份");
-  expect(button(opened, "打开")).toBeDefined();
+  // 打开 is a link to the plugin's own page, which the shell draws without loading the page again.
+  expect(elements(opened).find((e) => e.tag === "a" && text(e) === "打开")?.props.href).toBe("/push");
   click(opened, "已装");
   expect(text(draw("workshop.page"))).toContain("随 pol 发布");
 });
