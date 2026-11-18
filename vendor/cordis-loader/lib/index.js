@@ -13,8 +13,9 @@ export * from './config/tree.js';
 export * from './config/utils.js';
 export class Loader extends EntryTree {
     config;
-    envData = process.env.CORDIS_SHARED
-        ? JSON.parse(process.env.CORDIS_SHARED)
+    // pol change V3: no `process` in the browser.
+    envData = globalThis.process?.env?.CORDIS_SHARED
+        ? JSON.parse(globalThis.process.env.CORDIS_SHARED)
         : { startTime: Date.now() };
     name = 'loader';
     internal = getInternalLoader();

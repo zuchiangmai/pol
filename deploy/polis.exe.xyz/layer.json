@@ -3,6 +3,15 @@
   "patches": [
     {
       "op": "config",
+      "id": "devdir",
+      "config": {
+        "port": 4101,
+        "hostname": "127.0.0.1",
+        "file": "/srv/pol-data/directory.jsonl"
+      }
+    },
+    {
+      "op": "config",
       "id": "http",
       "config": {
         "port": 4100,

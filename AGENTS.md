@@ -33,15 +33,16 @@ packages/      插件包，@pol/<名>
   zu/              Zu 协议核心，主机和设备共用，无 ctx 键
   host/            主机内核
   device/          设备内核
-  boot/            启动器；工坊、服务、城的服务也归这一组
-  bundle-*/        组合包
+  boot/            启动器、装载器、隔间与门面
+  app-services/    「服务」：设备的服务表与变量库的设置页（boot 组）
+  bundle-*/        组合包：base、host、dev、device
   devdir/          开发用的 did:zu 目录
 deploy/        各台机器的上线文件（deploy/<机器>/README.md）
 docs/          文档
 scripts/       检查脚本与生成器
 ```
 
-`apps/` 还没建，设备的页面还在 `packages/web`（ARCHITECTURE.md「现状」第 7 步）。包数超过 12 个时，改成 `packages/<组>/<包>/`。
+包数超过 12 个时，改成 `packages/<组>/<包>/`（现在 10 个）。
 
 ## 命令
 
@@ -50,6 +51,7 @@ npm run verify          # 格式、类型、全部测试
 npm test                # 全部测试
 npm run typecheck
 npm run check           # Biome
+npm run check:entrypoints  # 只经 profile 启动：拦住别的启动入口
 npm run build -w cordis # 改了 vendor/cordis 的源码以后重编
 npm run build -w @cordisjs/loader
 npm run dev                    # 开发：目录、主机（= npm run pol -- --profile dev）

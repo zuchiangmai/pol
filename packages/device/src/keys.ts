@@ -20,10 +20,14 @@ declare module "cordis" {
 }
 
 export interface KeyServiceConfig {
-  /** The person's DID; every record signed here is theirs. */
-  readonly did: string;
   /** Record types that need the person's confirmation each time. */
   readonly sensitive: readonly string[];
+}
+
+/** The person on this device: their DID and the signer of their key. */
+export interface Identity {
+  readonly did: string;
+  readonly signer: Signer;
 }
 
 /** The kernel's dialog: asks the person, shown above everything plugins draw. */
@@ -44,13 +48,13 @@ export class KeyError extends Error {
 }
 
 export class KeyService extends Service implements AppFacing {
-  static readonly Config = fields<KeyServiceConfig>({ did: field.string(), sensitive: field.strings([]) });
+  static readonly Config = fields<KeyServiceConfig>({ sensitive: field.strings([]) });
 
   readonly [appSurface] = ["sign"];
   // Ordinary fields, not #private: Cordis calls a service method on an object
   // derived from the instance, for the caller, and #private fields do not carry over.
   private readonly config: KeyServiceConfig;
-  private signer: Signer | undefined;
+  private identity: Identity | undefined;
   private readonly log: SignedEntry[] = [];
 
   constructor(ctx: Context, config: KeyServiceConfig) {
@@ -58,9 +62,14 @@ export class KeyService extends Service implements AppFacing {
     this.config = config;
   }
 
-  /** Kernel only: the person's signer, once unlocked. */
-  load(signer: Signer): void {
-    this.signer = signer;
+  /** Kernel only: the person and their signer, once the identity is unlocked. */
+  load(identity: Identity): void {
+    this.identity = identity;
+  }
+
+  /** Kernel only: the DID of the person on this device, once loaded. */
+  did(): string | undefined {
+    return this.identity?.did;
   }
 
   /** Signs a record for the calling plugin, if the person allowed it. */
@@ -69,15 +78,15 @@ export class KeyService extends Service implements AppFacing {
     const plugin = this.ctx.fiber.name;
     const types = grantedList(grantOf(this.ctx, "keys"), "types");
     if (!types.includes(input.type)) throw new KeyError(`${plugin} may not sign ${input.type}`);
-    if (input.by !== this.config.did) throw new KeyError(`${plugin} asked to sign as ${input.by}`);
-    const signer = this.signer;
-    if (!signer) throw new KeyError("the keys are locked");
+    const identity = this.identity;
+    if (!identity) throw new KeyError("the keys are locked");
+    if (input.by !== identity.did) throw new KeyError(`${plugin} asked to sign as ${input.by}`);
     if (this.config.sensitive.includes(input.type)) {
       const confirmer = this.ctx.get("confirm") as Confirmer | undefined;
       const yes = (await confirmer?.confirm({ plugin, record: input })) ?? false;
       if (!yes) throw new KeyError(`the person did not confirm ${input.type} for ${plugin}`);
     }
-    const header = await signRecord(input, signer);
+    const header = await signRecord(input, identity.signer);
     this.log.push({ plugin, type: input.type, key: input.key, at: Date.now() });
     return header;
   }

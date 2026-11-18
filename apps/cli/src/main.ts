@@ -31,6 +31,10 @@ async function main(): Promise<number> {
     return 2;
   }
   const profile = profiles[values.profile];
+  if (profile.kind === "device") {
+    console.error("pol: the device profile starts in the device page (apps/web), not here");
+    return 2;
+  }
   const overlays = (values.patch ?? []).map(readLayer);
   if (values.dump) {
     console.log(dump(compose([...profile.layers, ...overlays])));

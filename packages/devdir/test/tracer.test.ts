@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHandler, listen, Storage } from "@pol/host";
 import {
+  type AuditEntry,
   bodyCid,
   bodyMatches,
   createGenesis,
@@ -135,4 +136,20 @@ test("the directory refuses a genesis that does not make the DID it is sent to, 
   await submitOperation(directory, did, op);
   const thief = rotationKey("k256", randomRotationSecret("k256"));
   await expect(submitOperation(directory, did, await updateOperation(op, { zuKeys: [] }, thief))).rejects.toThrow(/rotation key/);
+});
+
+test("an operation the directory takes can be kept and taken back, with its time", async () => {
+  const kept: AuditEntry[] = [];
+  const first = new MemoryDirectory(
+    () => Date.parse("2026-11-01T00:00:00Z"),
+    (entry) => kept.push(JSON.parse(JSON.stringify(entry)) as AuditEntry),
+  );
+  const rotation = rotationKey("k256", randomRotationSecret("k256"));
+  const { did, op } = await createGenesis({ rotation, zuKeys: [secretKeySigner(randomSecretKey()).pub] });
+  expect(first.submit(did, op as unknown as ValueMap)).toBeUndefined();
+
+  const second = new MemoryDirectory();
+  expect(kept.map((entry) => second.replay(entry))).toEqual([undefined]);
+  expect(second.log(did)).toEqual(first.log(did));
+  expect(second.replay({ ...(kept[0] as AuditEntry), did: "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa" })).toMatch(/does not make this DID/);
 });

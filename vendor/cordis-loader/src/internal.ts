@@ -1,4 +1,5 @@
-import { createRequire } from 'node:module'
+import type * as NodeModule from 'node:module'
+import { builtin } from './builtin.ts'
 
 /** Node's internal ESM loader, of which the loader only imports modules. */
 export interface InternalLoader {
@@ -11,7 +12,10 @@ export interface InternalLoader {
  * @returns the loader, or `undefined` when it is unreachable.
  */
 export function getInternalLoader(): InternalLoader | undefined {
-  const require = createRequire(import.meta.url)
+  // pol change V3: node:module at run time; none in the browser.
+  const nodeModule = builtin<typeof NodeModule>('node:module')
+  if (!nodeModule) return
+  const require = nodeModule.createRequire(import.meta.url)
   const id = 'internal/modules/esm/loader'
   let internal: any
   if (process.execArgv.includes('--expose-internals')) {

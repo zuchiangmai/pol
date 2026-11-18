@@ -14,16 +14,18 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
-    "verify": "npm run check && npm run typecheck && npm test",
+    "verify": "npm run check && npm run typecheck && npm run check:entrypoints && npm test",
     "pol": "node apps/cli/src/main.ts",
-    "dev": "node apps/cli/src/main.ts --profile dev"
+    "dev": "node apps/cli/src/main.ts --profile dev",
+    "check:entrypoints": "node scripts/check-entrypoints.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
     "@types/node": "22.20.5",
+    "happy-dom": "21.0.4",
     "typescript": "7.0.2",
-    "vitest": "4.1.12",
-    "vite": "8.3.5"
+    "vite": "8.3.5",
+    "vitest": "4.1.12"
   },
   "overrides": {
     "vite": "8.3.5"

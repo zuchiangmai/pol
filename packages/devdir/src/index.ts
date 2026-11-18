@@ -28,9 +28,12 @@ function json(value: unknown, status = 200): Response {
 export class MemoryDirectory {
   private readonly logs = new Map<string, AuditEntry[]>();
   private readonly now: () => number;
+  private readonly onAccept: ((entry: AuditEntry) => void) | undefined;
 
-  constructor(now: () => number = Date.now) {
+  /** `onAccept` sees each operation the directory takes, for keeping the log elsewhere. */
+  constructor(now: () => number = Date.now, onAccept?: (entry: AuditEntry) => void) {
     this.now = now;
+    this.onAccept = onAccept;
   }
 
   log(did: string): AuditEntry[] {
@@ -39,6 +42,34 @@ export class MemoryDirectory {
 
   /** Accepts a signed operation, or says why not. */
   submit(did: string, op: ValueMap): string | undefined {
+    const problem = this.check(did, op);
+    if (problem !== undefined) return problem;
+    const entry: AuditEntry = {
+      did,
+      operation: op,
+      cid: operationCid(op),
+      nullified: false,
+      createdAt: new Date(this.now()).toISOString(),
+    };
+    this.append(entry);
+    this.onAccept?.(entry);
+    return undefined;
+  }
+
+  /** Takes back an entry kept earlier, checked as when it was first sent; keeps its time. */
+  replay(entry: AuditEntry): string | undefined {
+    const problem = this.check(entry.did, entry.operation as ValueMap);
+    if (problem === undefined) this.append(entry);
+    return problem;
+  }
+
+  private append(entry: AuditEntry): void {
+    const log = this.logs.get(entry.did) ?? [];
+    log.push(entry);
+    this.logs.set(entry.did, log);
+  }
+
+  private check(did: string, op: ValueMap): string | undefined {
     if (encode(op).length > MAX_OPERATION_BYTES) return "operation too large";
     const log = this.logs.get(did) ?? [];
     if (log.length === 0) {
@@ -54,8 +85,6 @@ export class MemoryDirectory {
       if (prev.type !== "plc_operation") return "the DID is deactivated";
       if (!verifyOperation(op, (prev as PlcOperation).rotationKeys)) return "not signed by a rotation key of the latest operation";
     }
-    log.push({ did, operation: op, cid: operationCid(op), nullified: false, createdAt: new Date(this.now()).toISOString() });
-    this.logs.set(did, log);
     return undefined;
   }
 

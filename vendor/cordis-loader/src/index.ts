@@ -48,8 +48,9 @@ export namespace Loader {
 export class Loader extends EntryTree {
   declare [Service.metadata]: Loader.Intercept
 
-  public envData = process.env.CORDIS_SHARED
-    ? JSON.parse(process.env.CORDIS_SHARED)
+  // pol change V3: no `process` in the browser.
+  public envData = globalThis.process?.env?.CORDIS_SHARED
+    ? JSON.parse(globalThis.process.env.CORDIS_SHARED)
     : { startTime: Date.now() }
 
   public name = 'loader'

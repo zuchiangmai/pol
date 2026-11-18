@@ -14,11 +14,11 @@ deploy/polis.exe.xyz/deploy.sh
 
 | 路径 | 由谁答 |
 |---|---|
-| `/` | nginx 送设备页面（`packages/web` 构建出的 `site/`） |
+| `/` | nginx 送设备页面（`apps/web` 构建出的 `site/`） |
 | `/.well-known/` | 主机：`pol --profile dev --patch deploy/polis.exe.xyz/layer.json`，systemd 单元 `pol` |
 | `/directory/` | dev profile 里的内存目录 |
 
 ## 限制
 
-- 目录在内存里，`pol` 服务重启就清空。之前建的身份在目录里查不到了，主机上的记录还在，但验不过。正式目录（plc.zuzalu.ink）不用在这里。
+- 目录的每条操作记在 `/srv/pol-data/directory.jsonl`，服务重启时照原样核对后收回，身份不会丢。正式目录（plc.zuzalu.ink）不用在这里。
 - `layer.json` 关了主机的 dev：不收 did:web:localhost，也没有 .localhost 句柄。

@@ -1,7 +1,15 @@
 // The person's pages: make an identity, keep its keys, write and read
 // records, and log in elsewhere (specs/login.md). Plain DOM for now; the
 // choice of a UI framework is still open.
+//
+// The page locks itself down first (zumind 0132), then starts the device
+// kernel from the shipped device profile, with a layer for this page's own
+// origin. Apps draw through slots; the settings page shows settings.pages.
 
+import { boot } from "@pol/boot";
+import { hardenPage } from "@pol/boot/sandbox/page";
+import { profiles } from "@pol/cli";
+import { deviceModules, renderView } from "@pol/device";
 import {
   authorize,
   bodyCid,
@@ -40,6 +48,15 @@ import {
 } from "@pol/zu";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { forget, load, save } from "./keys.ts";
+
+hardenPage();
+const device = await boot(
+  profiles.device,
+  [{ source: "page", patches: [{ op: "config", id: "host", config: { origin: HOST, city: CITY } }] }],
+  {
+    modules: { ...deviceModules, "@pol/app-services": () => import("@pol/app-services") },
+  },
+);
 
 const app = document.getElementById("app") as HTMLElement;
 const resolver = new DidResolver({ directory: DIRECTORY, dev: DEV, refreshMs: 0 });
@@ -83,6 +100,7 @@ const handleFetch: typeof fetch = (input, init) => {
 
 async function home(token: number): Promise<void> {
   const held = await load();
+  if (held) device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
   if (!held) {
     show(
       token,
@@ -93,6 +111,7 @@ async function home(token: number): Promise<void> {
         { class: "row" },
         h("button", { onclick: () => go("#/new") }, "新建身份"),
         h("button", { class: "quiet", onclick: () => go("#/receive") }, "用已有的身份登录"),
+        h("button", { class: "quiet", onclick: () => go("#/settings") }, "设置"),
       ),
     );
     return;
@@ -215,6 +234,7 @@ async function home(token: number): Promise<void> {
       "div",
       { class: "row" },
       h("button", { class: "quiet", onclick: () => go("#/give") }, "交给另一台设备"),
+      h("button", { class: "quiet", onclick: () => go("#/settings") }, "设置"),
       h(
         "button",
         {
@@ -411,6 +431,22 @@ async function loginPage(token: number): Promise<void> {
   opener.postMessage(READY, "*");
 }
 
+/** What the apps put in settings.pages, drawn by the kernel's renderer and drawn again after each click. */
+async function settings(token: number): Promise<void> {
+  const box = h("div", {});
+  const report = (err: unknown): void => device.ctx.logger("settings").warn(err);
+  const draw = (): void => {
+    const drawn = device.ctx.get("slots")?.draw("settings.pages") ?? [];
+    box.replaceChildren(...drawn.map((d) => renderView(d.view, document, report, redraw)));
+  };
+  const redraw = (): void => {
+    draw();
+    void device.ctx.get("services")?.settled().then(draw);
+  };
+  draw();
+  show(token, h("h1", {}, "设置"), h("p", {}, h("a", { href: "#/" }, "← 返回")), box);
+}
+
 const routes: Record<string, (token: number) => Promise<void>> = {
   "": home,
   "#/": home,
@@ -418,6 +454,7 @@ const routes: Record<string, (token: number) => Promise<void>> = {
   "#/receive": receive,
   "#/give": give,
   "#/login": loginPage,
+  "#/settings": settings,
 };
 async function route(): Promise<void> {
   current += 1;

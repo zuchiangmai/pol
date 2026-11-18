@@ -10,6 +10,7 @@
     "@pol/boot": "*",
     "@pol/bundle-base": "*",
     "@pol/bundle-dev": "*",
+    "@pol/bundle-device": "*",
     "@pol/bundle-host": "*"
   }
 }

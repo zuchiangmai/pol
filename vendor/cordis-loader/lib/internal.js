@@ -1,11 +1,15 @@
-import { createRequire } from 'node:module';
+import { builtin } from './builtin.js';
 /**
  * Get Node's internal ESM loader, through `--expose-internals` or
  * `node-addon-require-builtin`.
  * @returns the loader, or `undefined` when it is unreachable.
  */
 export function getInternalLoader() {
-    const require = createRequire(import.meta.url);
+    // pol change V3: node:module at run time; none in the browser.
+    const nodeModule = builtin('node:module');
+    if (!nodeModule)
+        return;
+    const require = nodeModule.createRequire(import.meta.url);
     const id = 'internal/modules/esm/loader';
     let internal;
     if (process.execArgv.includes('--expose-internals')) {

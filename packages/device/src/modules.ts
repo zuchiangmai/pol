@@ -1,0 +1,16 @@
+// The device kernel's modules by row name (packages/bundle-device), for the
+// loader's module table: the browser has no Node resolution (packages/boot
+// loader.ts). Each entry loads lazily, so the page fetches only what it runs.
+
+import type { ModuleTable } from "@pol/boot";
+
+export const deviceModules = {
+  "@pol/boot/log": () => import("@pol/boot/log"),
+  "@pol/device/keys": async () => (await import("./keys.ts")).KeyService,
+  "@pol/device/services": async () => (await import("./services.ts")).ServiceTable,
+  "@pol/device/env": async () => (await import("./env.ts")).VariableStore,
+  "@pol/device/host-link": async () => (await import("./host-link.ts")).HostLink,
+  "@pol/device/confirm": async () => (await import("./confirm.ts")).ConfirmService,
+  "@pol/device/slots": async () => (await import("./slots.ts")).SlotService,
+  "@pol/device/data": async () => (await import("./data.ts")).DataService,
+} as const satisfies ModuleTable;

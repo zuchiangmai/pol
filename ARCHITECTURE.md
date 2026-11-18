@@ -141,12 +141,12 @@ Zu 记录是唯一的真相。
 | `vendor/cordis`（核心） | 已有 |
 | 设备的服务表、变量库、连主机 | 已有（`packages/device`） |
 | 主机的服务注册表 | 已有（`packages/host` 的 `SvcRegistry`） |
-| 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`、`packages/boot`、`packages/bundle-*`、`apps/cli`）；主机暂时是一行 `host` |
-| 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面还没调用 `hardenPage()`（第 4 步） |
-| 签名服务与按行授权（0132） | 已有（`packages/device` 的 `KeyService`、`grantOf`）；确认框、健康组未做 |
+| 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`，V1–V3；`packages/boot`；`packages/bundle-*`；`apps/cli`）；主机、设备两个 profile 都经它启动 |
+| 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
+| 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；`cap/grant`、`city/role` 每次要本人确认（pol 默认，0110） |
 | 主机按插件拆开、`ctx.http` | 已有（第 3 步）：`http`、`did`、`auth`、`records`、`sync`、`blobs`、`cities`、`svc` 各是一行，各自把接口挂到 `ctx.http`；城的治理链在 `records/check` 能力事件上判 |
-| 设备启动、`ctx.data`、`ctx.apps`、投影 | 未做（第 4 步） |
-| 第一个应用 | 未做（第 5 步） |
-| 检查脚本 | 未做（第 6 步） |
-| 目录照 dsh：`apps/` 只放载体，`packages/web` 搬到 `apps/web` | 未做（第 7 步） |
+| 设备启动、`ctx.data`、`ctx.apps`、投影 | 设备启动已有：页面先 `hardenPage()`，再用模块表起 `device` profile；`ctx.data`（按空间加密，健康组 `isolate`）、`ctx.slots` 与安全渲染器、`ctx.confirm`（顶层对话框）已有。`ctx.apps`（名册）和投影未做：要等工坊 |
+| 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |
+| 检查脚本 | 已有：`scripts/check-entrypoints.ts`（只经 profile 启动），接进 `npm run verify` |
+| 目录照 dsh：`apps/` 只放载体 | 已有：`apps/cli`、`apps/web` |
 | 包按组分目录 | 包数超过 12 个时再做（第 7 步） |

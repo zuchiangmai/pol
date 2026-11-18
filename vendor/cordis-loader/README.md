@@ -17,14 +17,16 @@ pol 的装载器：把配置行变成插件树。按 zumind 0130 收进仓库，
 - **V1**：上游依赖 `cosmokit` 包，这里不装。`src/cosmokit.ts` 是 cosmokit 1.8.1 里装载器用到的函数（`isNullable`、`isNonNullable`、`defineProperty`、`valueMap`、`deepEqual`）和两个类型，照它发布的 `lib/` 摘出。`src/` 下其余文件只把 import 改指本地文件。
 - **V2**：配置不跑代码。`src/config/utils.ts` 去掉了模块加载时的 `new Function` 包装和表达式的栈追踪；`evaluate()` 一律抛错，`isJsExpr()` 一律返回 `false`。所以 `{ __jsExpr }` 只是普通数据，`disabled` 只收布尔值。pol 的配置有些层来自别人（ARCHITECTURE.md「组合包与 profile」）。
 
+- **V3**：装载器加载时不引入 Node 的模块，浏览器里也能跑。`src/builtin.ts` 经 `process.getBuiltinModule` 在运行时取 `node:module`、`node:url`；`index.ts` 读 `process` 前先看它在不在；`resolve.ts` 只在 Node 的那条路上用 `import()` 动态加载。
+
 ## pol 怎么用
 
 pol 不用上游的文件读写和模块解析。`@pol/boot` 的 `PolLoader` 继承 `Loader`，改写两处：
 
-- `import(name)`：只从组合包给的模块表里取，表里没有就报错；
+- `import(name)`：主机照 Node 的方式按包名找；设备照页面给的模块表找，表里没有就报错；
 - `commit()`：配置只在内存里，不写回文件。
 
-`src/internal.ts`、`src/resolve.ts` 和 `EntryTree.import()` 用到 Node 的模块，浏览器里跑不了。设备启动（迁移第 4 步）再处理。
+浏览器里不能按包名找模块：设备页面给 `PolLoader` 一张模块表（V3 之后装载器本身能在浏览器里加载）。
 
 ## 编译
 
@@ -36,4 +38,4 @@ npm run build -w @cordisjs/loader
 
 ## 升级
 
-换一个上游提交：把 `packages/loader/src` 拷进 `src/`，重做 V1、V2，重编，跑 `npm run verify`，改上面的「来源」表。
+换一个上游提交：把 `packages/loader/src` 拷进 `src/`，重做 V1、V2、V3，重编，跑 `npm run verify`，改上面的「来源」表。
