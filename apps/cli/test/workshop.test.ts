@@ -163,11 +163,11 @@ async function publish(name: string, version: string, code: string): Promise<Hea
   );
 }
 
-test("joining a city asks nothing in a dialog; publishing an app still does", async () => {
+test("joining a city and publishing an app ask nothing in a dialog", async () => {
   // The join in beforeEach was a city/role signature (zumind 0142).
   expect(asked).toEqual([]);
   await publish("hello", "1", hello("hello"));
-  expect(asked).toEqual([LISTING_TYPE]);
+  expect(asked).toEqual([]);
 });
 
 test("a resident lists an app; the device installs it, runs it in a compartment, follows its next version, and uninstalls it", async () => {
