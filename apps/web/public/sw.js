@@ -4,9 +4,12 @@
 // kernel's to send, and the kernel knows what to do when they fail
 // (packages/device link.ts, sync.ts).
 //
-// Three rules:
+// Four rules:
 //   the page itself   from the network when it answers within three seconds, so a
 //                     new release is seen at once; otherwise the page that was kept
+//   the apps (/market/)  the same: the list of apps and their code are what a
+//                     release offers, and a device follows them, so a kept copy
+//                     is only for when the network does not answer
 //   a file            the kept copy at once; names with a hash in them never
 //                     change, the others are fetched again behind the answer
 //   everything else   left to the browser
@@ -22,6 +25,7 @@ const KEPT = "pol-page-v1";
 const ANY = { ignoreVary: true };
 const NOT_OURS = ["/.well-known/", "/directory/"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
+const FRESH = ["/market/"];
 
 async function keepRelease() {
   const cache = await caches.open(KEPT);
@@ -78,6 +82,21 @@ async function page(event) {
   }
 }
 
+async function fresh(event) {
+  const cache = await caches.open(KEPT);
+  try {
+    const res = await within(3000, fetch(event.request));
+    if (res.ok) {
+      event.waitUntil(cache.put(event.request, res.clone()));
+      return res;
+    }
+    // The server answered, and not with the file: the kept copy if there is one, else what the server said.
+    return (await cache.match(event.request, ANY)) ?? res;
+  } catch {
+    return (await cache.match(event.request, ANY)) ?? Response.error();
+  }
+}
+
 async function file(event) {
   const cache = await caches.open(KEPT);
   const kept = await cache.match(event.request, ANY);
@@ -97,5 +116,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
   if (url.pathname === "/sw.js" || url.pathname === "/precache.json") return;
-  event.respondWith(request.mode === "navigate" ? page(event) : file(event));
+  if (request.mode === "navigate") event.respondWith(page(event));
+  else if (FRESH.some((prefix) => url.pathname.startsWith(prefix))) event.respondWith(fresh(event));
+  else event.respondWith(file(event));
 });
