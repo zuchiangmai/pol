@@ -1,10 +1,10 @@
 import { composeError, Context } from 'cordis'
 import { Dict, isNonNullable } from '../cosmokit.ts'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import type * as NodeUrl from 'node:url'
+import { builtin } from '../builtin.ts'
 import { Entry, EntryOptions } from './entry.ts'
 import { EntryGroup } from './group.ts'
 import { EntryValidationError, SourceLocation, validateOptions } from './utils.ts'
-import { createResolve } from '../resolve.ts'
 
 // A Windows drive-letter path, e.g. `C:\app\component.js` or `C:/app/component.js`.
 const driveLetter = /^[A-Za-z]:[\\/]/
@@ -21,7 +21,9 @@ function parseNotFound(error: any) {
 
 function toPath(url: string) {
   try {
-    return url.startsWith('file:') ? fileURLToPath(url) : url
+    // pol change V3: node:url at run time.
+    const nodeUrl = builtin<typeof NodeUrl>('node:url')
+    return url.startsWith('file:') && nodeUrl ? nodeUrl.fileURLToPath(url) : url
   } catch {
     return url
   }
@@ -197,8 +199,10 @@ export abstract class EntryTree {
 
   import(name: string, getOuterStack?: () => string[]) {
     // On Windows, a drive-letter path is converted with `pathToFileURL`.
-    if (process.platform === 'win32' && driveLetter.test(name)) {
-      name = pathToFileURL(name).href
+    // pol change V3: no `process` or node:url in the browser.
+    const nodeUrl = builtin<typeof NodeUrl>('node:url')
+    if (globalThis.process?.platform === 'win32' && nodeUrl && driveLetter.test(name)) {
+      name = nodeUrl.pathToFileURL(name).href
     }
     // to tell `name` apart from a module it imports
     let parent: string | undefined
@@ -220,6 +224,8 @@ export abstract class EntryTree {
         // own dependencies. A helper inside the config file's project supplies
         // that project as the anchor; the plain import applies when no project
         // can be located.
+        // pol change V3: resolve.ts imports Node modules; only this Node path loads it.
+        const { createResolve } = await import('../resolve.ts')
         const resolve = await createResolve(this.ctx.baseUrl)
         let url = name
         if (resolve) {

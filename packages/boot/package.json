@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
     "./log": "./src/log.ts",
-    "./sandbox": "./src/sandbox/index.ts"
+    "./sandbox": "./src/sandbox/index.ts",
+    "./sandbox/page": "./src/sandbox/page.ts"
   },
   "dependencies": {
     "@cordisjs/loader": "*",

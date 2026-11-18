@@ -1,0 +1,20 @@
+{
+  "name": "@pol/app-services",
+  "private": true,
+  "type": "module",
+  "description": "「服务」: the device's settings page for its service table and variable store (zumind 0128, 0129).",
+  "pol": {
+    "title": "服务",
+    "role": "boot",
+    "slots": [
+      "settings.pages"
+    ]
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/device": "*",
+    "cordis": "*"
+  }
+}

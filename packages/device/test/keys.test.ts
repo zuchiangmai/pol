@@ -19,8 +19,8 @@ let device: Context;
 
 beforeEach(async () => {
   device = new Context();
-  await device.plugin(KeyService, { did: DID, sensitive: ["zu.pass"] });
-  device.keys.load(signer);
+  await device.plugin(KeyService, { sensitive: ["zu.pass"] });
+  device.keys.load({ did: DID, signer });
 });
 
 afterEach(async () => {
@@ -84,6 +84,6 @@ test("a sensitive type needs the person's yes; with no dialog at all, the answer
 });
 
 test("an app cannot load another signer or read the log", async () => {
-  expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.load(signer))).toBeInstanceOf(SandboxError);
+  expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.load({ did: DID, signer }))).toBeInstanceOf(SandboxError);
   expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.signed())).toBeInstanceOf(SandboxError);
 });

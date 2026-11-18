@@ -18,12 +18,12 @@ sha=$(git rev-parse --short HEAD)
 release=/srv/pol-releases/$sha
 
 echo "== the page, built for $SITE"
-VITE_DIRECTORY="$SITE/directory" npx vite build packages/web --outDir dist --emptyOutDir
+VITE_DIRECTORY="$SITE/directory" npx vite build apps/web --outDir dist --emptyOutDir
 
 echo "== release $sha"
 ssh "$HOST" "sudo mkdir -p /srv/pol-releases /srv/pol-data && sudo chown exedev:exedev /srv/pol-releases /srv/pol-data && rm -rf $release && mkdir -p $release"
 git archive --format=tar HEAD | ssh "$HOST" "tar -x -C $release"
-rsync -az --delete packages/web/dist/ "$HOST:$release/site/"
+rsync -az --delete apps/web/dist/ "$HOST:$release/site/"
 
 ssh "$HOST" NODE_VERSION="$NODE_VERSION" RELEASE="$release" bash -s <<'REMOTE'
 set -euo pipefail

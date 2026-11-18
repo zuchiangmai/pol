@@ -1,0 +1,33 @@
+// pol-device: the device kernel (ARCHITECTURE.md "内核"), the health group
+// (zumind 0132) and the boot-group apps. The page adds a layer with its own
+// origin for the host row.
+//
+// Sensitive record types, signed only with the person's yes each time (pol's
+// default, zumind 0110): passes (cap/grant) and a city's governance records
+// (city/role).
+
+import type { Layer } from "@pol/boot";
+
+export const bundle = {
+  source: "pol-device",
+  patches: [
+    { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: ["cap/grant", "city/role"] } } },
+    { op: "insert", row: { id: "confirm", name: "@pol/device/confirm" } },
+    { op: "insert", row: { id: "services", name: "@pol/device/services" } },
+    { op: "insert", row: { id: "env", name: "@pol/device/env" } },
+    { op: "insert", row: { id: "slots", name: "@pol/device/slots", config: { open: ["settings.pages"] } } },
+    { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal" } } },
+    {
+      op: "insert",
+      row: {
+        id: "health",
+        name: "group",
+        group: true,
+        isolate: { data: "health" },
+        config: [{ id: "data-health", name: "@pol/device/data", config: { space: "health" } }],
+      },
+    },
+    { op: "insert", row: { id: "host", name: "@pol/device/host-link", config: { origin: "http://127.0.0.1:4100" } } },
+    { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
+  ],
+} as const satisfies Layer;

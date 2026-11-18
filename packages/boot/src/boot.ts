@@ -4,7 +4,7 @@
 
 import type { Entry } from "@cordisjs/loader";
 import { Context, type FiberState } from "cordis";
-import { PolLoader } from "./loader.ts";
+import { type ModuleTable, PolLoader } from "./loader.ts";
 import { type Composition, compose, type Layer } from "./rows.ts";
 
 export type TreeKind = "host" | "device";
@@ -17,8 +17,7 @@ export type TreeKind = "host" | "device";
  */
 export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
-  // The device kernel boots in migration step 4.
-  device: [],
+  device: ["keys", "services", "env", "confirm", "slots", "data"],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
 export interface Profile {
@@ -53,11 +52,16 @@ export class BootError extends Error {
 // FiberState is a const enum in vendor/cordis; its values cannot be read here.
 const ACTIVE = 2 as FiberState.ACTIVE;
 
+export interface BootOptions {
+  /** For a tree without Node's module resolution, such as the device page. */
+  readonly modules?: ModuleTable;
+}
+
 /** Starts the tree a profile describes, with any overlays on top (a city's patch, `--patch` files). */
-export async function boot(profile: Profile, overlays: readonly Layer[] = []): Promise<App> {
+export async function boot(profile: Profile, overlays: readonly Layer[] = [], options: BootOptions = {}): Promise<App> {
   const composition = compose([...profile.layers, ...overlays]);
   const ctx = new Context();
-  await ctx.plugin(PolLoader);
+  await ctx.plugin(PolLoader, options.modules ? { modules: options.modules } : {});
   const loader = ctx.get("loader");
   if (!(loader instanceof PolLoader)) throw new Error("the loader did not start");
   for (const warning of composition.warnings) ctx.logger("boot").warn(warning);
