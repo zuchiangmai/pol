@@ -50,7 +50,7 @@ import { ART, ART_COLORS, type ArtName } from "./art.ts";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { forget, type Held, load, save } from "./keys.ts";
-import { keepsInShell, legacyPath, pageFor } from "./routes.ts";
+import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
 import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
 // How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
@@ -137,8 +137,12 @@ function show(token: number, ...children: Child[]): void {
 
 /** Moves to a page of the shell: a new history entry, drawn without loading the page again (routes.ts). */
 function go(path: string): void {
-  if (path !== location.pathname + location.search) history.pushState(null, "", path);
-  void route();
+  if (path !== location.pathname + location.search) {
+    // The page being left keeps where it was scrolled to, for going back to it.
+    history.replaceState({ y: window.scrollY }, "");
+    history.pushState(null, "", path);
+  }
+  void route({ moved: true, y: 0 });
 }
 /** What the page being left still holds open, such as a zu-live stream; closed on the next route. */
 let leave: (() => void) | undefined;
@@ -269,7 +273,7 @@ function saveRemind(held: Held): HTMLElement | undefined {
           onclick: async () => {
             const { rotation: _r, ...rest } = held;
             await save(rest);
-            await route();
+            await route({ moved: false, y: window.scrollY });
           },
         },
         "我已保存",
@@ -339,7 +343,7 @@ async function welcome(token: number): Promise<void> {
             const upgraded = await upgrade(old, DIRECTORY);
             await save(upgraded);
             markUpgraded(old, upgraded.did);
-            await route();
+            await route({ moved: false, y: window.scrollY });
           } catch (err) {
             status.textContent = `没有升级成功：${err instanceof Error ? err.message : String(err)}`;
           }
@@ -783,27 +787,53 @@ const push = slotPage("push.page", (box) => [back(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
 const passport = slotPage("passport.page", (box) => [box], false);
 
-const routes: Record<string, (token: number) => Promise<void>> = {
-  "/": home,
-  "/me": me,
-  "/notes": notes,
-  "/new": create,
-  "/receive": receive,
-  "/give": give,
-  "/login": loginPage,
-  "/settings": settings,
-  "/workshop": workshop,
-  "/passport": passport,
-  "/push": push,
+type Draw = (token: number) => Promise<void>;
+const named =
+  (title: string): Route<Draw>["title"] =>
+  () =>
+    title;
+const routes: Record<string, Route<Draw>> = {
+  "/": { draw: home, title: () => undefined },
+  "/me": { draw: me, title: named("身份") },
+  "/notes": { draw: notes, title: named("日志") },
+  "/new": { draw: create, title: named("新建身份") },
+  "/receive": { draw: receive, title: named("登录") },
+  "/give": { draw: give, title: named("交给另一台设备") },
+  "/login": { draw: loginPage, title: named("登录") },
+  "/settings": { draw: settings, title: named("设置") },
+  "/workshop": { draw: workshop, title: named("工坊") },
+  "/passport": { draw: passport, title: named("护照") },
+  "/push": { draw: push, title: named("出品") },
 };
 /** Routes under a page's own address: an app's page in the workshop, an installed app's own page, a resident's page. */
-const prefixed: readonly (readonly [string, (token: number) => Promise<void>])[] = [
-  ["/workshop/", workshop],
-  ["/app/", appPage],
-  ["/@", personPage],
+const prefixed: readonly (readonly [string, Route<Draw>])[] = [
+  ["/workshop/", routes["/workshop"] as Route<Draw>],
+  [
+    "/app/",
+    {
+      draw: appPage,
+      title: (path) => device.ctx.get("apps")?.installed(path.slice("/app/".length).split("/")[0] ?? "")?.title ?? "应用",
+    },
+  ],
+  ["/@", { draw: personPage, title: (path) => `@${decodeURIComponent(path.slice(2).split("/")[0] ?? "")}` }],
 ];
-async function route(): Promise<void> {
+
+// Screen readers hear the new page's name (as Gatsby's route announcer does), and focus starts at
+// the page, not on the link that was pressed, which a new page has replaced.
+const announcer = h("p", { className: "visually-hidden", id: "route-announcer" });
+announcer.setAttribute("aria-live", "polite");
+announcer.setAttribute("aria-atomic", "true");
+document.body.append(announcer);
+app.tabIndex = -1;
+history.scrollRestoration = "manual";
+
+/**
+ * Draws the page at the address. `moved`: the person moved here from another page of the shell,
+ * so focus goes to the page and its name is said; `y`: where to scroll once it is drawn.
+ */
+async function route({ moved, y }: { moved: boolean; y: number }): Promise<void> {
   current += 1;
+  const token = current;
   redrawSlot = undefined;
   app.className = "";
   leave?.();
@@ -811,9 +841,22 @@ async function route(): Promise<void> {
   // An address from before the paths (#/push) is the same page at its path (/push).
   const old = legacyPath(location.hash);
   if (old !== undefined) history.replaceState(null, "", old);
-  await pageFor(location.pathname, routes, prefixed, home)(current);
+  const page = pageFor(location.pathname, routes, prefixed, routes["/"] as Route<Draw>);
+  const title = documentTitle(page.title(location.pathname), cityLabel);
+  document.title = title;
+  await page.draw(token);
+  if (token !== current) return;
+  window.scrollTo(0, y);
+  if (!moved) return;
+  app.focus({ preventScroll: true });
+  // Cleared first and set a moment later, so the same name twice in a row is said again
+  // (a timer, not an animation frame: frames do not run in a tab in the background).
+  announcer.textContent = "";
+  setTimeout(() => {
+    if (token === current) announcer.textContent = title;
+  }, 100);
 }
-window.addEventListener("popstate", () => void route());
+window.addEventListener("popstate", (event) => void route({ moved: true, y: scrollOf(event.state) }));
 // A link to a page of the shell, in the shell or in what an app draws, moves without loading the page again.
 document.addEventListener(
   "click",
@@ -833,4 +876,4 @@ document.addEventListener(
   },
   true,
 );
-void route();
+void route({ moved: false, y: 0 });

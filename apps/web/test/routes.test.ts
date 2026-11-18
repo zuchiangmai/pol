@@ -2,7 +2,7 @@
 // keeps to itself, and what an old #/ address becomes.
 
 import { expect, test } from "vitest";
-import { keepsInShell, legacyPath, pageFor } from "../src/routes.ts";
+import { documentTitle, keepsInShell, legacyPath, pageFor, scrollOf } from "../src/routes.ts";
 
 const here = new URL("https://polis.exe.xyz/push");
 const plain = { button: 0, modified: false, target: "", download: false };
@@ -50,4 +50,19 @@ test("the host's and the directory's paths, other origins, new windows and modif
   expect(keepsInShell(at("/push"), here, { ...plain, modified: true })).toBe(false);
   expect(keepsInShell(at("/push"), here, { ...plain, button: 1 })).toBe(false);
   expect(keepsInShell(at("/push"), here, { ...plain, download: true })).toBe(false);
+});
+
+test("the tab says the page and the city; the desktop, the city alone", () => {
+  expect(documentTitle("出品", "zutest")).toBe("出品 · zutest");
+  expect(documentTitle(undefined, "zutest")).toBe("zutest");
+  expect(documentTitle("", "zutest")).toBe("zutest");
+  expect(documentTitle("zutest", "zutest")).toBe("zutest");
+});
+
+test("going back returns to where the page was scrolled; anything else starts at the top", () => {
+  expect(scrollOf({ y: 640 })).toBe(640);
+  expect(scrollOf(null)).toBe(0);
+  expect(scrollOf({ y: -5 })).toBe(0);
+  expect(scrollOf({ y: "640" })).toBe(0);
+  expect(scrollOf({ y: Number.NaN })).toBe(0);
 });
