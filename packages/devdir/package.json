@@ -1,5 +1,6 @@
 {
   "name": "@pol/devdir",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "A did:zu directory in memory, for tests and development. Never the real one: https://plc.zuzalu.ink.",
