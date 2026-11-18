@@ -23,7 +23,6 @@ import {
   manifestOf,
   marketOf,
   type PickedFile,
-  type Prompt,
   type PublishedApp,
   type PublishedStatus,
   publishedBy,
@@ -39,7 +38,7 @@ import {
 import type { Context } from "cordis";
 
 export const name = "app-push";
-export const inject = ["slots", "store", "projections", "services"];
+export const inject = ["slots", "store", "projections", "services", "keys"];
 
 export interface Config {
   /** The city this device lives in. */
@@ -177,6 +176,47 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
+  // What the person's dialog says of the two record types 出品 owns (zumind
+  // 0137): read from the record and body being signed, whoever asks.
+  const word = (body: Readonly<Record<string, unknown>> | undefined, field: string): string => {
+    const value = body?.[field];
+    if (typeof value !== "string") throw new PushError(`the record has no ${field}`);
+    return value;
+  };
+  ctx.keys.describe(LISTING_TYPE, (record, body) => ({
+    title: `发布${word(body, "title")}`,
+    rows: [
+      ["签名", short(record.by)],
+      ["版本", word(body, "version")],
+      ["代码", shortCid(codeCid(word(body, "code")))],
+      ["可见", `${config.label}工坊，立即`],
+    ],
+    yes: "签名并发布",
+  }));
+  ctx.keys.describe(WITHDRAWAL_TYPE, (record, body) => {
+    const latest = app(word(body, "app"))?.latest;
+    if (!latest) throw new PushError(`no app ${word(body, "app")} of yours is in ${city}`);
+    return body?.ok === false
+      ? {
+          title: `重新发布${latest.title}`,
+          rows: [
+            ["签名", short(record.by)],
+            ["版本", latest.version],
+            ["可见", `${config.label}工坊，立即`],
+          ],
+          yes: "签名并发布",
+        }
+      : {
+          title: `撤下${latest.title}`,
+          rows: [
+            ["签名", short(record.by)],
+            ["工坊", "不再显示"],
+            ["已安装者", "照常使用，不再更新"],
+          ],
+          yes: "签名并撤下",
+        };
+  });
+
   // ---- the operations: each decides here, whatever the page shows ----
 
   /** Publishes the first version of an app, or a new version of one this person published. */
@@ -196,16 +236,6 @@ export function apply(ctx: Context, config: Config): void {
       if (existing.status === "withdrawn") throw new PushError(`${release.name} is withdrawn`);
       if (existing.versions.some((x) => x.version === release.version)) throw new PushError(`${release.version} is published already`);
     }
-    const prompt: Prompt = {
-      title: `发布${release.title}`,
-      rows: [
-        ["签名", short(did)],
-        ["版本", release.version],
-        ["代码", shortCid(codeCid(release.code))],
-        ["可见", `${config.label}工坊，立即`],
-      ],
-      yes: "签名并发布",
-    };
     const body = listingBody({
       name: release.name,
       title: release.title.trim(),
@@ -219,7 +249,7 @@ export function apply(ctx: Context, config: Config): void {
       icon: release.icon,
       color: release.color,
     });
-    await ctx.store.write({ type: LISTING_TYPE, key: release.name, to: city, body, prompt });
+    await ctx.store.write({ type: LISTING_TYPE, key: release.name, to: city, body });
     await load();
   }
 
@@ -232,26 +262,7 @@ export function apply(ctx: Context, config: Config): void {
     if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
     if (target.status === "takenDown") throw new PushError(`${city} took ${target.name} down`);
     if ((target.status === "withdrawn") === ok) return;
-    const prompt: Prompt = ok
-      ? {
-          title: `撤下${target.latest.title}`,
-          rows: [
-            ["签名", short(did)],
-            ["工坊", "不再显示"],
-            ["已安装者", "照常使用，不再更新"],
-          ],
-          yes: "签名并撤下",
-        }
-      : {
-          title: `重新发布${target.latest.title}`,
-          rows: [
-            ["签名", short(did)],
-            ["版本", target.latest.version],
-            ["可见", `${config.label}工坊，立即`],
-          ],
-          yes: "签名并发布",
-        };
-    await ctx.store.write({ type: WITHDRAWAL_TYPE, key: target.name, to: city, body: withdrawalBody(did, target.name, ok), prompt });
+    await ctx.store.write({ type: WITHDRAWAL_TYPE, key: target.name, to: city, body: withdrawalBody(did, target.name, ok) });
     await load();
   }
 

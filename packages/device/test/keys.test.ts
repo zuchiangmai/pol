@@ -1,12 +1,14 @@
 // The signing service: each signature is decided per calling plugin, from the
 // grant on its row (intercept.keys.types), and sensitive types need the
-// person's yes. Plugins reach it only through the app facade.
+// person's yes. What the dialog says belongs to the record type: its form
+// reads the record and body being signed. Plugins reach the service only
+// through the app facade.
 
 import { guarded, SandboxError } from "@pol/boot/sandbox";
 import { bodyCid, checkSignature, fromHex, type RecordInput, secretKeySigner } from "@pol/zu";
 import { Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type Confirmer, KeyError, KeyService } from "../src/index.ts";
+import { type Confirmer, type ConfirmRequest, KeyError, KeyService } from "../src/index.ts";
 
 const DID = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const signer = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
@@ -83,7 +85,87 @@ test("a sensitive type needs the person's yes; with no dialog at all, the answer
   expect(asked).toEqual(["passes zu.pass"]);
 });
 
-test("an app cannot load another signer or read the log", async () => {
+/** The person's dialog, in a test: it keeps what it was asked and says yes. */
+function dialog(asked: ConfirmRequest[]): new (ctx: Context) => Service {
+  return class Dialog extends Service implements Confirmer {
+    constructor(ctx: Context) {
+      super(ctx, "confirm");
+    }
+    async confirm(request: ConfirmRequest): Promise<boolean> {
+      asked.push(request);
+      return true;
+    }
+  };
+}
+
+function pass(body: { to: string }): RecordInput {
+  return { by: DID, type: "zu.pass", key: "p1", at: 1794528000000, body: bodyCid(body) };
+}
+
+test("the dialog's words come from the type's form and the body being signed, whoever asks", async () => {
+  const asked: ConfirmRequest[] = [];
+  await device.plugin(dialog(asked));
+  const owner = await device.plugin({
+    name: "passes",
+    inject: ["keys"],
+    apply(ctx: Context) {
+      ctx.keys.describe("zu.pass", (record, body) => ({
+        title: `发通行证给${String(body?.to)}`,
+        rows: [["路径", record.key]],
+        yes: "签名并发出",
+      }));
+    },
+  });
+
+  const body = { to: "alice" };
+  expect(await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass(body), body))).toMatchObject({ type: "zu.pass" });
+  expect(asked).toMatchObject([{ plugin: "other", prompt: { title: "发通行证给alice", rows: [["路径", "p1"]], yes: "签名并发出" } }]);
+
+  // Once the owner is unloaded the type has no form, and the kernel's own sentence is shown.
+  await owner.dispose();
+  await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass(body), body));
+  expect(asked[1]?.prompt).toBeUndefined();
+});
+
+test("a body that is not the one the record names is refused before anyone is asked", async () => {
+  const asked: ConfirmRequest[] = [];
+  await device.plugin(dialog(asked));
+  const out = await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass({ to: "mallory" }), { to: "alice" }));
+  expect(out).toMatchObject({ name: "KeyError", message: "other gave a body that is not the one its zu.pass record names" });
+  expect(asked).toEqual([]);
+  expect(device.keys.signed()).toEqual([]);
+});
+
+test("a type has one form, and a form that cannot read the record refuses the signature", async () => {
+  const asked: ConfirmRequest[] = [];
+  await device.plugin(dialog(asked));
+  const form = (_record: RecordInput, body: { to?: unknown } | undefined) => {
+    if (typeof body?.to !== "string") throw new Error("no one to give it to");
+    return { title: body.to, rows: [], yes: "签" };
+  };
+  let second: unknown;
+  await device.plugin({
+    name: "passes",
+    inject: ["keys"],
+    apply(ctx: Context) {
+      ctx.keys.describe("zu.pass", form);
+      try {
+        ctx.keys.describe("zu.pass", form);
+      } catch (err) {
+        second = err;
+      }
+    },
+  });
+  expect(second).toMatchObject({ name: "KeyError", message: "passes describes zu.pass, which passes describes already" });
+
+  const out = await asApp("other", ["zu.pass"], (ctx) => ctx.keys.sign(pass({ to: "alice" })));
+  expect(out).toMatchObject({ name: "KeyError", message: "passes could not say what this zu.pass record is: no one to give it to" });
+  expect(asked).toEqual([]);
+});
+
+test("an app cannot load another signer, read the log, or say how a type reads", async () => {
+  const mine = () => ({ title: "保存笔记", rows: [], yes: "好" });
+  expect(await asApp("minutes", ["zu.pass"], async (ctx) => ctx.keys.describe("zu.pass", mine))).toBeInstanceOf(SandboxError);
   expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.load({ did: DID, signer }))).toBeInstanceOf(SandboxError);
   expect(await asApp("minutes", ["app.minutes.note"], async (ctx) => ctx.keys.signed())).toBeInstanceOf(SandboxError);
 });
