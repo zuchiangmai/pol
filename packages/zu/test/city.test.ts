@@ -1,0 +1,212 @@
+// Working out a city's state from its chain (specs/city.md "Rules").
+
+import { sha256 } from "@noble/hashes/sha2.js";
+import { describe, expect, test } from "vitest";
+import type { Cid } from "../src/cid.ts";
+import {
+  bodyCid,
+  type CityState,
+  cityState,
+  type GovernanceRecord,
+  hasRole,
+  INVITE_TYPE,
+  type Invitation,
+  orderChain,
+  PROPOSAL_MS,
+  parseRoleBody,
+  ROLE_TYPE,
+  type RoleBody,
+  randomSecretKey,
+  recordCid,
+  secretKeySigner,
+  signRecord,
+} from "../src/index.ts";
+
+const CITY = "did:zu:cccccccccccccccccccccccc";
+const [ana, ben, cai, dan] = [
+  "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa",
+  "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb",
+  "did:zu:dddddddddddddddddddddddd",
+  "did:zu:eeeeeeeeeeeeeeeeeeeeeeee",
+] as const;
+const signer = secretKeySigner(randomSecretKey());
+const T0 = 1794528000000;
+
+/** Builds a chain one record at a time; each lists the last, plus any records it acts on. */
+function chainBuilder() {
+  const chain: GovernanceRecord[] = [];
+  let n = 0;
+  return {
+    chain,
+    async add(by: string, body: RoleBody, acts: readonly Cid[] = [], at = T0 + n * 1000): Promise<Cid> {
+      const last = chain.at(-1)?.cid;
+      const header = await signRecord(
+        { by, to: CITY, type: ROLE_TYPE, key: `k${n++}`, at, prev: [...(last ? [last] : []), ...acts], body: bodyCid({ ...body }) },
+        signer,
+      );
+      const cid = recordCid(header);
+      chain.push({ cid, header, body });
+      return cid;
+    },
+  };
+}
+
+async function invitation(by: string, secret: Uint8Array): Promise<Invitation> {
+  const hash = sha256(secret);
+  const header = await signRecord({ by, to: CITY, type: INVITE_TYPE, key: "inv", at: T0, body: bodyCid({ hash }) }, signer);
+  return { cid: recordCid(header), header, hash };
+}
+
+/** A city with Ana as a resident and coordinator. */
+async function withCoordinator() {
+  const c = chainBuilder();
+  const join = await c.add(ana, { who: ana, kind: "resident", ok: true });
+  await c.add(CITY, { who: ana, kind: "resident", ok: true }, [join]);
+  await c.add(CITY, { who: ana, kind: "coordinator", ok: true });
+  return c;
+}
+
+const state = (chain: readonly GovernanceRecord[], invitations: readonly Invitation[] = []): CityState =>
+  cityState(CITY, chain, invitations);
+
+describe("residents", () => {
+  test("a join and an admission that lists it make a resident; only a resident holds a role", async () => {
+    const c = chainBuilder();
+    await c.add(CITY, { who: ben, kind: "curator", ok: true });
+    const join = await c.add(ben, { who: ben, kind: "resident", ok: true });
+    expect(state(c.chain).residents.has(ben)).toBe(false);
+    await c.add(CITY, { who: ben, kind: "resident", ok: true }, [join]);
+    await c.add(CITY, { who: ben, kind: "inviter", ok: true });
+    const s = state(c.chain);
+    expect(s.residents.has(ben)).toBe(true);
+    expect(hasRole(s, ben, "curator")).toBe(false);
+    expect(hasRole(s, ben, "inviter")).toBe(true);
+  });
+
+  test("a coordinator in office admits; anyone else does not", async () => {
+    const c = await withCoordinator();
+    const join = await c.add(ben, { who: ben, kind: "resident", ok: true });
+    await c.add(cai, { who: ben, kind: "resident", ok: true }, [join]);
+    expect(state(c.chain).residents.has(ben)).toBe(false);
+    await c.add(ana, { who: ben, kind: "resident", ok: true }, [join]);
+    expect(state(c.chain).residents.has(ben)).toBe(true);
+  });
+
+  test("an invitation admits the first join that lists it and carries its secret", async () => {
+    const c = await withCoordinator();
+    const secret = new Uint8Array(16).fill(7);
+    const inv = await invitation(ana, secret);
+    await c.add(ben, { who: ben, kind: "resident", ok: true, code: secret }, [inv.cid]);
+    await c.add(cai, { who: cai, kind: "resident", ok: true, code: secret }, [inv.cid]);
+    const s = state(c.chain, [inv]);
+    expect(s.residents.has(ben)).toBe(true);
+    expect(s.residents.has(cai)).toBe(false);
+  });
+
+  test("an invitation from someone who is not an inviter or coordinator admits no one", async () => {
+    const c = await withCoordinator();
+    const secret = new Uint8Array(16).fill(9);
+    const inv = await invitation(dan, secret);
+    await c.add(ben, { who: ben, kind: "resident", ok: true, code: secret }, [inv.cid]);
+    expect(state(c.chain, [inv]).residents.has(ben)).toBe(false);
+  });
+
+  test("leaving ends residence and every role at once", async () => {
+    const c = await withCoordinator();
+    await c.add(ana, { who: ana, kind: "resident", ok: false });
+    const s = state(c.chain);
+    expect(s.residents.has(ana)).toBe(false);
+    expect(hasRole(s, ana, "coordinator")).toBe(false);
+  });
+});
+
+describe("roles", () => {
+  test("a coordinator appoints and dismisses curators at once; a curator gives the role up", async () => {
+    const c = await withCoordinator();
+    const join = await c.add(ben, { who: ben, kind: "resident", ok: true });
+    await c.add(ana, { who: ben, kind: "resident", ok: true }, [join]);
+    await c.add(ana, { who: ben, kind: "curator", ok: true });
+    expect(hasRole(state(c.chain), ben, "curator")).toBe(true);
+    await c.add(ben, { who: ben, kind: "curator", ok: false });
+    expect(hasRole(state(c.chain), ben, "curator")).toBe(false);
+  });
+
+  test("coordinators vote: 2 of 3 appoint, counted from those in office when the proposal opened", async () => {
+    const c = await withCoordinator();
+    for (const who of [ben, cai, dan]) {
+      const join = await c.add(who, { who, kind: "resident", ok: true });
+      await c.add(ana, { who, kind: "resident", ok: true }, [join]);
+    }
+    await c.add(CITY, { who: ben, kind: "coordinator", ok: true });
+    await c.add(CITY, { who: cai, kind: "coordinator", ok: true });
+    await c.add(ana, { who: dan, kind: "coordinator", ok: true });
+    expect(state(c.chain).proposals).toMatchObject([{ who: dan, ok: true, n: 3 }]);
+    expect(hasRole(state(c.chain), dan, "coordinator")).toBe(false);
+    await c.add(ana, { who: dan, kind: "coordinator", ok: true });
+    expect(hasRole(state(c.chain), dan, "coordinator")).toBe(false);
+    await c.add(ben, { who: dan, kind: "coordinator", ok: true });
+    const s = state(c.chain);
+    expect(hasRole(s, dan, "coordinator")).toBe(true);
+    expect(s.proposals).toEqual([]);
+  });
+
+  test("a vote more than 14 days after the proposal does not count for it; it opens a new one", async () => {
+    const c = await withCoordinator();
+    for (const who of [ben, cai]) {
+      const join = await c.add(who, { who, kind: "resident", ok: true });
+      await c.add(ana, { who, kind: "resident", ok: true }, [join]);
+    }
+    await c.add(CITY, { who: ben, kind: "coordinator", ok: true });
+    await c.add(ana, { who: cai, kind: "coordinator", ok: true }, [], T0 + 100_000);
+    await c.add(ben, { who: cai, kind: "coordinator", ok: true }, [], T0 + 100_000 + PROPOSAL_MS + 1);
+    const s = state(c.chain);
+    expect(hasRole(s, cai, "coordinator")).toBe(false);
+    expect(s.proposals).toMatchObject([{ who: cai, votes: new Set([ben]) }]);
+  });
+});
+
+describe("the chain", () => {
+  test("records in any order go back into the chain; two that follow the same record are a fork", async () => {
+    const c = await withCoordinator();
+    const shuffled = [...c.chain].reverse();
+    expect(orderChain(shuffled).chain.map((r) => r.cid.toString())).toEqual(c.chain.map((r) => r.cid.toString()));
+
+    const last = c.chain.at(-1) as GovernanceRecord;
+    const twin = await signRecord(
+      {
+        by: ben,
+        to: CITY,
+        type: ROLE_TYPE,
+        key: "twin",
+        at: T0 + 99_000,
+        prev: [last.cid],
+        body: bodyCid({ who: ben, kind: "resident", ok: true }),
+      },
+      signer,
+    );
+    const extra = await signRecord(
+      {
+        by: cai,
+        to: CITY,
+        type: ROLE_TYPE,
+        key: "extra",
+        at: T0 + 98_000,
+        prev: [last.cid],
+        body: bodyCid({ who: cai, kind: "resident", ok: true }),
+      },
+      signer,
+    );
+    const { chain, forks } = orderChain([
+      ...c.chain,
+      { cid: recordCid(twin), header: twin, body: undefined },
+      { cid: recordCid(extra), header: extra, body: undefined },
+    ]);
+    expect(chain.at(-1)?.cid.toString()).toBe(recordCid(extra).toString());
+    expect(forks.map((r) => r.cid.toString())).toEqual([recordCid(twin).toString()]);
+  });
+
+  test("an unknown kind is ignored", () => {
+    expect(parseRoleBody({ who: ana, kind: "mayor", ok: true })).toBeUndefined();
+    expect(parseRoleBody({ who: ana, kind: "curator", ok: true })).toEqual({ who: ana, kind: "curator", ok: true });
+  });
+});

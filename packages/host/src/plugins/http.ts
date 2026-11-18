@@ -5,7 +5,7 @@
 import { field, fields } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
 import { answerError, findEndpoint, listen, preflight, WELL_KNOWN } from "../http.ts";
-import { problem } from "../respond.ts";
+import { type Endpoint, problem } from "../respond.ts";
 
 declare module "cordis" {
   interface Context {
@@ -27,6 +27,13 @@ export interface HttpConfig {
   readonly hostname: string;
   /** Other origins this host answers under, for the `aud` of statements; behind a proxy, the public one. */
   readonly origins: readonly string[];
+}
+
+/** Mounts Zu endpoints with the options they read, for as long as `ctx`'s plugin stays loaded. */
+export function mountEndpoints<O extends object>(ctx: Context, list: readonly Endpoint<O>[], opts: O): void {
+  for (const endpoint of list) {
+    ctx.http.mount({ path: endpoint.path, methods: endpoint.methods, handle: (req, rest) => endpoint.handle(req, rest, opts) });
+  }
 }
 
 export class HttpError extends Error {

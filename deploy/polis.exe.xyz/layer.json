@@ -12,12 +12,25 @@
     },
     {
       "op": "config",
-      "id": "host",
+      "id": "did",
       "config": {
         "data": "/srv/pol-data",
         "directory": "http://127.0.0.1:4101",
-        "loginPage": "https://polis.exe.xyz/#/login",
         "dev": false
+      }
+    },
+    {
+      "op": "config",
+      "id": "records",
+      "config": {
+        "data": "/srv/pol-data"
+      }
+    },
+    {
+      "op": "config",
+      "id": "auth",
+      "config": {
+        "loginPage": "https://polis.exe.xyz/#/login"
       }
     }
   ]

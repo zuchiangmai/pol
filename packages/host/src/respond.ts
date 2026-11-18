@@ -29,13 +29,13 @@ export interface HandlerOptions extends HostOptions, QueryOptions, DiffOptions {
   loginPage?: string;
 }
 
-/** One endpoint under /.well-known/. */
-export interface Endpoint {
+/** One endpoint under /.well-known/, typed by the options it reads. */
+export interface Endpoint<O extends object = HandlerOptions> {
   /** The name after /.well-known/, such as "zu-recs"; with a trailing "/" it is a prefix, such as "zu-blob/". */
   path: string;
   methods: readonly string[];
   /** `rest` is what follows a prefix path, such as the CID in zu-blob/<cid>; empty otherwise. */
-  handle(req: Request, rest: string, opts: HandlerOptions): Promise<Response>;
+  handle(req: Request, rest: string, opts: O): Promise<Response>;
 }
 
 /** DRISL is CBOR; the specifications name no media type of their own. */

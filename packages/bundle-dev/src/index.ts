@@ -8,15 +8,8 @@ export const bundle = {
   source: "pol-dev",
   patches: [
     { op: "insert", row: { id: "devdir", name: "@pol/devdir/server", config: { port: 4101, hostname: "127.0.0.1" } } },
-    {
-      op: "config",
-      id: "host",
-      config: {
-        data: ".dev-data",
-        directory: "http://127.0.0.1:4101",
-        loginPage: "http://localhost:4102/#/login",
-        dev: true,
-      },
-    },
+    { op: "config", id: "did", config: { data: ".dev-data", directory: "http://127.0.0.1:4101", dev: true } },
+    { op: "config", id: "records", config: { data: ".dev-data" } },
+    { op: "config", id: "auth", config: { loginPage: "http://localhost:4102/#/login" } },
   ],
 } as const satisfies Layer;

@@ -16,7 +16,7 @@ export type TreeKind = "host" | "device";
  * enabled and does not activate does.
  */
 export const REQUIRED = {
-  host: ["svc", "http", "host"],
+  host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
   // The device kernel boots in migration step 4.
   device: [],
 } as const satisfies Record<TreeKind, readonly string[]>;

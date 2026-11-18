@@ -87,7 +87,7 @@ export class Services {
   }
 }
 
-function authOf(opts: HandlerOptions): AuthOptions {
+function authOf(opts: Pick<HandlerOptions, "keys" | "nonces" | "origins" | "dev">): AuthOptions {
   return {
     isCurrentKey: (by, pub) => opts.keys.isCurrentKey(by, pub),
     nonces: opts.nonces ?? new NonceStore(),
@@ -101,7 +101,7 @@ function failure(word: string, status: number, text?: string): Response {
   return res;
 }
 
-export const svcList: Endpoint = {
+export const svcList: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | "origins" | "services">> = {
   path: "zu-svc",
   methods: ["GET"],
   async handle(req, _rest, opts) {
@@ -124,7 +124,7 @@ export const svcList: Endpoint = {
   },
 };
 
-export const svcCall: Endpoint = {
+export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | "origins" | "services" | "maxRequestBytes">> = {
   path: "zu-svc/",
   methods: ["POST"],
   async handle(req, rest, opts) {

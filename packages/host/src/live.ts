@@ -4,7 +4,7 @@
 
 import { type Cid, type Header, isDid, isType } from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
-import { CORS, type Endpoint } from "./respond.ts";
+import { CORS, type Endpoint, type HandlerOptions } from "./respond.ts";
 
 export interface LiveFilter {
   by?: string;
@@ -73,7 +73,7 @@ export function parseLiveFilter(params: URLSearchParams): LiveFilter {
   return f;
 }
 
-export const live: Endpoint = {
+export const live: Endpoint<Pick<HandlerOptions, "live" | "liveHeartbeatMs">> = {
   path: "zu-live",
   methods: ["GET"],
   async handle(req, _rest, opts) {

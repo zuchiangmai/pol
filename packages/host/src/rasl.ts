@@ -8,7 +8,7 @@
 import { Readable } from "node:stream";
 import { Cid, RAW } from "@pol/zu";
 import { openBlob } from "./blobs.ts";
-import { CORS, type Endpoint, problem } from "./respond.ts";
+import { CORS, type Endpoint, type HandlerOptions, problem } from "./respond.ts";
 
 /**
  * The bytes are whatever someone uploaded, so they must never be read as a page
@@ -24,7 +24,7 @@ export const SAFE_HEADERS = {
   "x-content-type-options": "nosniff",
 } as const;
 
-export const rasl: Endpoint = {
+export const rasl: Endpoint<Pick<HandlerOptions, "storage">> = {
   path: "rasl/",
   methods: ["GET", "HEAD"],
   async handle(req, rest, opts) {

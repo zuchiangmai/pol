@@ -1,15 +1,21 @@
-// pol-host: the host kernel. During migration step 3 most of the host is still the one row `host`.
+// pol-host: the host kernel (ARCHITECTURE.md "内核"). Every service is a row,
+// and each mounts its own endpoints on the http row.
 
 import type { Layer } from "@pol/boot";
 
 export const bundle = {
   source: "pol-host",
   patches: [
-    { op: "insert", row: { id: "svc", name: "@pol/host/registry" } },
     { op: "insert", row: { id: "http", name: "@pol/host/http", config: { port: 4100, hostname: "127.0.0.1", origins: [] } } },
     {
       op: "insert",
-      row: { id: "host", name: "@pol/host/server", config: { data: ".pol-data", directory: "https://plc.zuzalu.ink", dev: false } },
+      row: { id: "did", name: "@pol/host/did", config: { data: ".pol-data", directory: "https://plc.zuzalu.ink", dev: false } },
     },
+    { op: "insert", row: { id: "auth", name: "@pol/host/auth", config: {} } },
+    { op: "insert", row: { id: "records", name: "@pol/host/records", config: { data: ".pol-data" } } },
+    { op: "insert", row: { id: "sync", name: "@pol/host/sync" } },
+    { op: "insert", row: { id: "blobs", name: "@pol/host/blobs" } },
+    { op: "insert", row: { id: "cities", name: "@pol/host/cities" } },
+    { op: "insert", row: { id: "svc", name: "@pol/host/registry" } },
   ],
 } as const satisfies Layer;
