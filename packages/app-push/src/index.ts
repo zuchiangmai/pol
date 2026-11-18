@@ -39,7 +39,7 @@ import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 
 export const name = "app-push";
-export const about = { title: "出品", summary: "发布自己的应用、发新版本、撤下", version: pkg.version, home: "#/push" };
+export const about = { title: "出品", summary: "发布自己的应用、发新版本、撤下", version: pkg.version, home: "/push" };
 export const inject = ["slots", "store", "projections", "services", "keys"];
 
 export interface Config {
@@ -751,7 +751,7 @@ export function apply(ctx: Context, config: Config): void {
           { class: "acts" },
           a.status !== "takenDown" &&
             v("button", { class: "btn ghost", title: "更多", onClick: () => set({ more: !more }) }, icon("i-more")),
-          a.status === "published" && v("a", { class: "btn", href: `#/workshop/app/${a.id}` }, "在工坊查看"),
+          a.status === "published" && v("a", { class: "btn", href: `/workshop/app/${a.id}` }, "在工坊查看"),
           a.status === "published" &&
             v(
               "button",

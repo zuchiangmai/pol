@@ -39,7 +39,7 @@
       "op": "config",
       "id": "auth",
       "config": {
-        "loginPage": "https://polis.exe.xyz/#/login"
+        "loginPage": "https://polis.exe.xyz/login"
       }
     },
     {

@@ -29,7 +29,7 @@ import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 
 export const name = "app-workshop";
-export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "#/workshop" };
+export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "/workshop" };
 export const inject = ["slots", "store", "projections", "apps", "services"];
 
 export interface Config {
@@ -104,10 +104,10 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on("store/written", (header) => {
     if (header.type.startsWith("app/") && header.to === s.city) loadedAt = 0;
   });
-  // 出品 links to an app's page here as #/workshop/app/<id>; each link is followed once.
+  // 出品 links to an app's page here as /workshop/app/<id>; each link is followed once.
   let linked: string | undefined;
   const followLink = (): void => {
-    const id = /^#\/workshop\/app\/([a-z2-7]{26})$/.exec(globalThis.location?.hash ?? "")?.[1];
+    const id = /^\/workshop\/app\/([a-z2-7]{26})$/.exec(globalThis.location?.pathname ?? "")?.[1];
     if (id !== linked) {
       linked = id;
       if (id) {
@@ -548,12 +548,12 @@ export function apply(ctx: Context, config: Config): void {
           { class: "acts" },
           home !== undefined &&
             v(
-              "button",
+              "a",
               {
                 class: "btn accent",
+                href: home,
                 onClick: () => {
                   s.shipped = undefined;
-                  if (globalThis.location) globalThis.location.hash = home;
                 },
               },
               "打开",

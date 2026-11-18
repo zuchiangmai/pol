@@ -14,7 +14,7 @@ export const bundle = {
     },
     { op: "config", id: "did", config: { data: ".dev-data", directory: "http://127.0.0.1:4101", dev: true } },
     { op: "config", id: "records", config: { data: ".dev-data" } },
-    { op: "config", id: "auth", config: { loginPage: "http://localhost:4102/#/login" } },
+    { op: "config", id: "auth", config: { loginPage: "http://localhost:4102/login" } },
     // A city of its own for development: made on first start, every join admitted.
     {
       op: "config",

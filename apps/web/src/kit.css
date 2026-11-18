@@ -1,4 +1,4 @@
-/* What workshop apps draw (packages/app-kit ui.ts), on an app's own page (#/app/<id>).
+/* What workshop apps draw (packages/app-kit ui.ts), on an app's own page (/app/<id>).
    An app brings no styles: these classes are its whole vocabulary. Colors, sizes and
    spacing come from tokens.css only. */
 .kit {

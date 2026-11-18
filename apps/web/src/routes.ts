@@ -1,0 +1,37 @@
+// The page's addresses are paths (/push, /workshop/app/<id>, /@name), kept
+// with the History API: the shell draws each one without loading the page
+// again, and the host answers every path with index.html (nginx try_files,
+// Vite's own fallback in development). What is here decides, without a DOM,
+// which page an address is and which links the shell keeps to itself.
+
+/** Paths that belong to the host and the directory, never to a page. */
+const SERVED = ["/.well-known/", "/directory/"] as const;
+
+/** The path an old #/ address stands for (#/push is /push); undefined when the hash is not one. */
+export function legacyPath(hash: string): string | undefined {
+  return hash.startsWith("#/") ? hash.slice(1) : undefined;
+}
+
+/**
+ * Whether a click on a link to `href` stays in the shell: the same origin, a
+ * path the shell draws, opened in this window with no modifier key. Anything
+ * else is left to the browser.
+ */
+export function keepsInShell(
+  href: URL,
+  here: URL,
+  click: { button: number; modified: boolean; target: string; download: boolean },
+): boolean {
+  if (click.button !== 0 || click.modified || click.download) return false;
+  if (click.target !== "" && click.target !== "_self") return false;
+  if (href.origin !== here.origin) return false;
+  return !SERVED.some((prefix) => href.pathname.startsWith(prefix));
+}
+
+/** Which page draws a path: an exact route, else the first prefix it starts with, else the desktop. */
+export function pageFor<P>(path: string, exact: Readonly<Record<string, P>>, prefixed: readonly (readonly [string, P])[], fallback: P): P {
+  if (Object.hasOwn(exact, path)) return exact[path] as P;
+  const trimmed = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  if (Object.hasOwn(exact, trimmed)) return exact[trimmed] as P;
+  return prefixed.find(([prefix]) => path.startsWith(prefix))?.[1] ?? fallback;
+}

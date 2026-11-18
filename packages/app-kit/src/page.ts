@@ -1,4 +1,4 @@
-// An app's own page (the shell's app.page slot, #/app/<id>/<path>): its
+// An app's own page (the shell's app.page slot, /app/<id>/<path>): its
 // state, where in itself it is, and work that reads or writes. The state is
 // what the page is showing (a draft, a filter); what lasts is in records.
 

@@ -26,7 +26,7 @@ import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 
 export const name = "app-passport";
-export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "#/passport" };
+export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "/passport" };
 export const inject = ["slots", "store", "keys"];
 
 export const PASSPORT_TYPE = "pol/passport";
@@ -366,7 +366,7 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "header",
           { class: "pp-bar" },
-          v("a", { class: "home ghost", href: "#/", title: "返回首页" }, v("icon", { name: "i-left" })),
+          v("a", { class: "home ghost", href: "/", title: "返回首页" }, v("icon", { name: "i-left" })),
           v("span", { class: "pp-title" }, "护照"),
           v("span", { class: "pp-icon" }),
         ),
@@ -407,8 +407,8 @@ export function apply(ctx: Context, config: Config): void {
                   v(
                     "div",
                     { class: "pp-fork" },
-                    v("a", { class: "pp-btn", href: "#/new" }, "新建身份"),
-                    v("a", { class: "pp-btn", href: "#/receive" }, "登录已有账号"),
+                    v("a", { class: "pp-btn", href: "/new" }, "新建身份"),
+                    v("a", { class: "pp-btn", href: "/receive" }, "登录已有账号"),
                   ),
                 ),
           ),
