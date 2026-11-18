@@ -1,0 +1,399 @@
+/* The home page as V0.2 drew it (sibian-os src/style.css, save-remind.css): the desktop — the
+   city at the top, the person on the right, a grid of app tiles in each app's own colours, the
+   last tile 「添加应用」 — the welcome for someone with no identity yet, the reminder to save the
+   recovery key, and V0.2's page bar for the pages the desktop opens. V0.2's class names (.grid,
+   .tile, .bar, .btn) are also the workshop design's, so every rule here sits under the desktop's
+   own containers (#desk, .welcome, .save-remind, .v2page). */
+
+:root {
+  --gap: clamp(12px, 1.3vw, 24px);
+  --r: clamp(24px, 2.2vw, 36px);
+}
+
+#desk,
+.welcome,
+.save-remind,
+.v2page {
+  font: 400 16px/1.55 system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+/* :where() keeps this reset at an element's weight, so the rules below (.sq.dark, .tile …) win over it. */
+:where(#desk, .welcome, .save-remind, .v2page) button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: none;
+  -webkit-tap-highlight-color: transparent;
+}
+:is(#desk, .welcome, .save-remind, .v2page) .btn {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--soft-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+:is(#desk, .welcome, .save-remind, .v2page) .btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+:is(#desk, .welcome, .save-remind, .v2page) .btn.danger {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid currentColor;
+}
+:is(#desk, .welcome, .save-remind, .v2page) .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The page under the desktop fills the window; the shell's narrow column is for its other pages. */
+#app:has(> #desk),
+#app:has(> .v2page) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ---- the desktop ---- */
+#desk {
+  min-height: 100vh;
+  min-height: 100svh;
+  background: var(--bg);
+  color: var(--ink);
+}
+#desk .top {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  width: min(1160px, 100% - 32px);
+  margin: 0 auto;
+  padding-top: calc(28px + env(safe-area-inset-top, 0px));
+}
+#desk .top .city-btn {
+  grid-column: 2;
+  justify-self: center;
+  max-width: 100%;
+}
+#desk .top .me-slot {
+  grid-column: 3;
+  display: flex;
+  flex: none;
+}
+#desk .city-btn {
+  height: 44px;
+  min-width: 0;
+  padding: 0 8px 0 6px;
+  border-radius: 12px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: background 0.15s;
+}
+#desk .city-btn:hover {
+  background: var(--soft);
+}
+#desk .city-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#desk .city-btn .city-sig svg {
+  display: block;
+  border-radius: 8px;
+}
+#desk .city-btn .chev {
+  color: var(--muted);
+}
+#desk .city-btn .chev svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+#desk .city-btn .city-visit {
+  flex: 0 3 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+#desk .city-btn .city-visit[hidden] {
+  display: none;
+}
+#desk .me-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+#desk .me-btn .sigil {
+  display: block;
+  width: 44px;
+  height: 44px;
+}
+#desk .grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--gap);
+  width: min(1160px, 100% - 32px);
+  margin: clamp(24px, 4vw, 48px) auto 96px;
+}
+@media (max-width: 760px) {
+  #desk .grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 420px) {
+  #desk .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+#desk .tile {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: var(--r);
+  background: var(--c);
+  color: var(--l);
+  text-align: left;
+  transition:
+    transform 0.15s,
+    opacity 0.2s;
+  -webkit-touch-callout: none;
+  user-select: none;
+  container-type: inline-size;
+}
+#desk .tile:hover {
+  transform: scale(1.015);
+}
+#desk .tile:active {
+  transform: scale(0.985);
+}
+#desk .tile svg {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: 60%;
+  height: 60%;
+  transform: translate(-50%, -50%);
+}
+#desk .tile span {
+  position: absolute;
+  left: 12%;
+  bottom: 12%;
+  font-size: clamp(15px, 1.35vw, 18px);
+  font-weight: 600;
+}
+#desk .tile.add {
+  background: none;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+#desk .tile.add:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+#desk .tile.add svg {
+  width: 26%;
+  height: 26%;
+}
+/* What installed apps draw on the home page (the home.apps slot), under the tiles. */
+#desk .widgets {
+  width: min(1160px, 100% - 32px);
+  margin: -64px auto 96px;
+  display: grid;
+  gap: 12px;
+}
+#desk .widgets:empty,
+#desk .widgets > div:empty {
+  display: none;
+}
+
+/* ---- someone with no identity on this device ---- */
+.welcome {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  overflow: auto;
+  color: var(--ink);
+}
+html[data-landing-night="true"] .welcome {
+  --bg: #0c1117;
+  --ink: #e6edf3;
+  --muted: #93a1ae;
+  --soft: #15202b;
+  --soft-ink: #8fc1ea;
+  --accent: #5fa3db;
+  background: rgba(8, 13, 20, 0.58);
+}
+.welcome .inner {
+  max-width: 440px;
+  text-align: center;
+}
+.welcome .mark {
+  width: 112px;
+  height: 112px;
+  border-radius: 32px;
+  background: #12263a;
+  position: relative;
+  margin: 0 auto 28px;
+}
+.welcome .mark svg {
+  position: absolute;
+  inset: 14px;
+  width: calc(100% - 28px);
+  height: calc(100% - 28px);
+}
+.welcome h2 {
+  margin: 0 0 8px;
+  font-size: 26px;
+}
+.welcome .w-l {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.welcome .acts {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+/* ---- the reminder to save the recovery key: at the bottom, centred ---- */
+.save-remind {
+  position: fixed;
+  z-index: 4;
+  inset-block-end: calc(16px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 32px));
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.save-remind b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.save-remind p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.save-remind .key {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  word-break: break-all;
+  user-select: all;
+  color: var(--ink);
+}
+.save-remind-acts {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 10px;
+  margin-block-start: 2px;
+}
+.save-remind-acts .btn {
+  width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+}
+body:has(.save-remind) #desk .grid {
+  margin-block-end: 220px;
+}
+
+/* ---- a page the desktop opens: V0.2's bar (back, the app's picture, its name), then the page ---- */
+.v2page {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+}
+.v2page .bar {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px;
+  flex: none;
+}
+.v2page .bar h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.v2page .sq {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.v2page .sq svg {
+  width: 22px;
+  height: 22px;
+}
+.v2page .sq.dark {
+  background: var(--ink);
+  color: var(--bg);
+}
+.v2page .bar .dot {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--c);
+  position: relative;
+  flex: none;
+}
+.v2page .bar .dot svg {
+  position: absolute;
+  inset: 3px;
+  width: 34px;
+  height: 34px;
+}
+.v2page .body {
+  width: min(720px, 100% - 32px);
+  margin: 8px auto 64px;
+}
+.v2page .body h2 {
+  font-size: 15px;
+  margin: 28px 0 10px;
+}
+.v2page .body .acts {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}

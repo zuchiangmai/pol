@@ -9,7 +9,7 @@
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
-import { deviceModules, redrawInto, renderView } from "@pol/device";
+import { deviceModules, readCity, redrawInto, renderView, v } from "@pol/device";
 import {
   authorize,
   bodyCid,
@@ -46,11 +46,17 @@ import {
   verifyRecord,
   waitForSealed,
 } from "@pol/zu";
+import { ART, ART_COLORS, type ArtName } from "./art.ts";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
-import { forget, load, save } from "./keys.ts";
+import { forget, type Held, load, save } from "./keys.ts";
 import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
+// How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
+const progress = (value: number | "failed"): void => {
+  document.documentElement.dataset.polBoot = String(value);
+};
+progress(0.1);
 hardenPage();
 // The city this host runs (pol-city), or the one the page was built for.
 const city =
@@ -59,6 +65,7 @@ const city =
     () => undefined,
   )) ?? CITY;
 const cityLabel = "本城";
+progress(0.3);
 const device = await boot(
   profiles.device,
   [
@@ -80,11 +87,19 @@ const device = await boot(
       "@pol/app-passport": () => import("@pol/app-passport"),
     },
   },
-);
+).catch((err: unknown) => {
+  // The loading page gets out of the way, and the page says what happened.
+  progress("failed");
+  const main = document.getElementById("app");
+  if (main) main.textContent = `pol 没有启动起来：${err instanceof Error ? err.message : String(err)}`;
+  throw err;
+});
+progress(0.7);
 document.body.insertAdjacentHTML("afterbegin", SPRITE);
 // The person on this device, for the kernel's keys service, whatever page opens first.
 const unlocked = await load();
 if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
+progress(0.9);
 
 const app = document.getElementById("app") as HTMLElement;
 const resolver = new DidResolver({ directory: DIRECTORY, dev: DEV, refreshMs: 0 });
@@ -109,6 +124,9 @@ let current = 0;
 function show(token: number, ...children: Child[]): void {
   if (token !== current) return;
   app.replaceChildren(...children.filter((c): c is Node | string => Boolean(c)));
+  // A page is drawn: the loading page lands and fades.
+  progress(1);
+  document.documentElement.dataset.polReady = "1";
 }
 
 function go(hash: string): void {
@@ -126,51 +144,203 @@ const handleFetch: typeof fetch = (input, init) => {
 
 // ------------------------------------------------------------------ pages
 
+// ------------------------------------------------------------------ the desktop (V0.2's home; desk.css)
+
+/** Markup the page itself holds (art.ts, the icon sprite) as a node; never anything a record or an app gave. */
+function svgOf(markup: string): Element {
+  const box = document.createElement("i");
+  box.innerHTML = markup;
+  return box.firstElementChild as Element;
+}
+const sprite = (name: string): Element => svgOf(`<svg aria-hidden="true"><use href="#${name}"/></svg>`);
+/** The kernel's mark of an identity or a city, as the renderer draws it. */
+const sigilOf = (value: string, size: number): Node => renderView(v("sigil", { value, size }), document);
+
+function tile(name: string, art: ArtName, hash: string): HTMLElement {
+  const button = h("button", { class: "tile", onclick: () => go(hash) }, svgOf(ART[art]), h("span", {}, name));
+  button.style.setProperty("--c", ART_COLORS[art].c);
+  button.style.setProperty("--l", ART_COLORS[art].l);
+  return button;
+}
+const addTile = (): HTMLElement =>
+  h("button", { class: "tile add", title: "在工坊里装应用", onclick: () => go("#/workshop") }, sprite("i-plus"), h("span", {}, "添加应用"));
+
+/** The desktop's top: the city in the middle (its visa is in the passport), the person on the right. */
+function top(did: string | undefined): HTMLElement {
+  const visiting = h("span", { class: "city-visit" }, "参观");
+  visiting.hidden = true;
+  const store = device.ctx.get("store");
+  if (did && store) {
+    void readCity(store, city).then(
+      (town) => {
+        visiting.hidden = town.state.residents.has(did);
+      },
+      () => {},
+    );
+  }
+  return h(
+    "header",
+    { class: "top" },
+    h(
+      "button",
+      { class: "city-btn", title: "护照与签证", onclick: () => go("#/passport") },
+      h("i", { class: "city-sig" }, sigilOf(city, 28)),
+      h("span", {}, cityLabel),
+      visiting,
+      h("i", { class: "chev" }, sprite("i-down")),
+    ),
+    h("div", { class: "me-slot" }, did && h("button", { class: "me-btn", title: "身份", onclick: () => go("#/me") }, sigilOf(did, 44))),
+  );
+}
+
+/** V0.2's card at the bottom of the desktop until the recovery key is saved. */
+function saveRemind(held: Held): HTMLElement | undefined {
+  const rotation = held.rotation;
+  if (!rotation) return undefined;
+  const key = h("p", { class: "key" });
+  key.hidden = true;
+  return h(
+    "div",
+    { class: "save-remind" },
+    h("b", {}, "保存恢复密钥"),
+    h("p", {}, "换设备或丢了钥匙时要用它。存进密码管理器。"),
+    key,
+    h(
+      "div",
+      { class: "save-remind-acts" },
+      h(
+        "button",
+        {
+          class: "btn",
+          onclick: () => {
+            const secret = btoa(String.fromCharCode(...rotation.secret))
+              .replaceAll("+", "-")
+              .replaceAll("/", "_")
+              .replace(/=+$/, "");
+            key.textContent = `${rotation.curve}:${secret}`;
+            key.hidden = false;
+          },
+        },
+        "显示",
+      ),
+      h(
+        "button",
+        {
+          class: "btn primary",
+          onclick: async () => {
+            const { rotation: _r, ...rest } = held;
+            await save(rest);
+            await route();
+          },
+        },
+        "我已保存",
+      ),
+    ),
+  );
+}
+
+/** A page the desktop opens, under V0.2's bar: back to the desktop, the app's picture, its name. */
+function v2page(title: string, art: ArtName, ...children: Child[]): HTMLElement {
+  const dot = h("span", { class: "dot" }, svgOf(ART[art]));
+  dot.style.setProperty("--c", ART_COLORS[art].c);
+  return h(
+    "div",
+    { class: "v2page" },
+    h(
+      "div",
+      { class: "bar" },
+      h("button", { class: "sq dark", title: "返回桌面", onclick: () => go("#/") }, sprite("i-left")),
+      dot,
+      h("h1", {}, title),
+    ),
+    h("div", { class: "body" }, ...children),
+  );
+}
+
 async function home(token: number): Promise<void> {
   const held = await load();
-  if (held) device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
-  if (!held) {
-    // An identity V0.2 left on this origin is upgraded to Zu (upgrade.ts).
-    const old = await findOld().catch(() => undefined);
-    const status = h("p", { class: "muted" });
-    show(
-      token,
-      h("h1", {}, "pol"),
-      old
-        ? h("p", {}, `这台设备上有旧版的身份「${old.name ?? old.id.slice(0, 8)}」。`)
-        : h("p", { class: "muted" }, "这台设备上还没有身份。"),
+  if (!held) return welcome(token);
+  device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
+  show(
+    token,
+    h(
+      "div",
+      { id: "desk" },
+      top(held.did),
       h(
         "div",
-        { class: "row" },
-        old &&
-          h(
-            "button",
-            {
-              onclick: async () => {
-                status.textContent = "正在升级…";
-                try {
-                  const upgraded = await upgrade(old, DIRECTORY);
-                  await save(upgraded);
-                  markUpgraded(old, upgraded.did);
-                  await route();
-                } catch (err) {
-                  status.textContent = `没有升级成功：${err instanceof Error ? err.message : String(err)}`;
-                }
-              },
-            },
-            "升级到新版",
-          ),
-        h("button", { class: old ? "quiet" : "", onclick: () => go("#/new") }, "新建身份"),
-        h("button", { class: "quiet", onclick: () => go("#/receive") }, "用已有的身份登录"),
-        h("button", { class: "quiet", onclick: () => go("#/passport") }, "护照"),
-        h("button", { class: "quiet", onclick: () => go("#/workshop") }, "工坊"),
-        h("button", { class: "quiet", onclick: () => go("#/settings") }, "设置"),
+        { class: "grid" },
+        tile("护照", "passport", "#/passport"),
+        tile("日志", "stele", "#/notes"),
+        tile("设置", "tholos", "#/settings"),
+        addTile(),
       ),
-      status,
+      h("section", { class: "widgets" }, slotBox("home.apps", token)),
+    ),
+    saveRemind(held),
+  );
+}
+
+/** No identity on this device: the desktop under V0.2's welcome, with the ways in. */
+async function welcome(token: number): Promise<void> {
+  // An identity V0.2 left on this origin is upgraded to Zu (upgrade.ts).
+  const old = await findOld().catch(() => undefined);
+  const status = h("p", { class: "w-l" });
+  const upgradeButton =
+    old &&
+    h(
+      "button",
+      {
+        class: "btn primary",
+        onclick: async () => {
+          status.textContent = "正在升级…";
+          try {
+            const upgraded = await upgrade(old, DIRECTORY);
+            await save(upgraded);
+            markUpgraded(old, upgraded.did);
+            await route();
+          } catch (err) {
+            status.textContent = `没有升级成功：${err instanceof Error ? err.message : String(err)}`;
+          }
+        },
+      },
+      "升级到新版",
     );
-    return;
-  }
-  const signer = secretKeySigner(held.secret);
+  show(
+    token,
+    h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "#/passport"), addTile())),
+    h(
+      "div",
+      { class: "welcome" },
+      h(
+        "div",
+        { class: "inner" },
+        h("div", { class: "mark" }, svgOf(ART.seal)),
+        h("h2", {}, old ? "升级你的身份" : "欢迎来到本城"),
+        h(
+          "p",
+          { class: "w-l" },
+          old
+            ? `这台设备上有旧版的身份「${old.name ?? old.id.slice(0, 8)}」。升级后换成新版的身份，签名用的钥匙不变。`
+            : "这台设备上还没有身份。新建一个，或者从另一台设备登录。",
+        ),
+        h(
+          "div",
+          { class: "acts" },
+          upgradeButton,
+          h("button", { class: old ? "btn" : "btn primary", onclick: () => go("#/new") }, "新建身份"),
+          h("button", { class: "btn", onclick: () => go("#/receive") }, "用已有的身份登录"),
+        ),
+        status,
+      ),
+    ),
+  );
+}
+
+/** 身份: who this is, the handles that name it, the recovery key, and giving it to or taking it off a device. */
+async function me(token: number): Promise<void> {
+  const held = await load();
+  if (!held) return go("#/");
   const identity = await resolver.identity(held.did).catch(() => undefined);
   const handles = h("p", { class: "muted" }, identity?.handles.length ? "" : "没有句柄");
   for (const handle of identity?.handles ?? []) {
@@ -180,7 +350,49 @@ async function home(token: number): Promise<void> {
       line.textContent = `${handle} ${ok ? "✓" : "（未核实）"}`;
     });
   }
+  let confirmLeave = false;
+  show(
+    token,
+    v2page(
+      "身份",
+      "seal",
+      sigilOf(held.did, 96),
+      h("p", { class: "mono" }, held.did),
+      handles,
+      h(
+        "div",
+        { class: "acts" },
+        h("button", { class: "btn", onclick: () => go("#/give") }, "交给另一台设备"),
+        h(
+          "button",
+          {
+            class: "btn danger",
+            onclick: async (e: MouseEvent) => {
+              if (!confirmLeave) {
+                confirmLeave = true;
+                (e.currentTarget as HTMLElement).textContent = "再点一次：这台设备将不再有这个身份";
+                return;
+              }
+              await forget();
+              go("#/");
+            },
+          },
+          "退出",
+        ),
+      ),
+    ),
+    saveRemind(held),
+  );
+}
 
+// lockdown() (SES) tames Date's toLocaleString to plain toString; Intl still formats by locale.
+const noteTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+
+/** 日志: notes this identity signs and sends to the city, read back and checked here. */
+async function notes(token: number): Promise<void> {
+  const held = await load();
+  if (!held) return go("#/");
+  const signer = secretKeySigner(held.secret);
   const list = h("ul", { class: "records" });
   const status = h("p", { class: "muted" });
   const text = h("textarea", { rows: 3, placeholder: "写点什么" });
@@ -204,7 +416,7 @@ async function home(token: number): Promise<void> {
           h(
             "div",
             { class: good ? "muted ok" : "bad" },
-            `${new Date(Number(r.at)).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })} · ${good ? "已核验" : "核验没有通过"}`,
+            `${noteTime.format(new Date(Number(r.at)))} · ${good ? "已核验" : "核验没有通过"}`,
           ),
         ),
       );
@@ -217,7 +429,7 @@ async function home(token: number): Promise<void> {
     if (!content || !held) return;
     const body = { text: content };
     const header = await signRecord(
-      { by: held.did, to: CITY, type: NOTE_TYPE, key: randomKey(), at: nextAt(Date.now(), [], last), body: bodyCid(body) },
+      { by: held.did, to: city, type: NOTE_TYPE, key: randomKey(), at: nextAt(Date.now(), [], last), body: bodyCid(body) },
       signer,
     );
     const res = await fetch(`${HOST}/.well-known/zu-recs`, {
@@ -232,88 +444,17 @@ async function home(token: number): Promise<void> {
     await refresh();
   }
 
-  const rotation = held.rotation;
-  const reminder =
-    rotation &&
-    h(
-      "div",
-      { class: "box" },
-      h("strong", {}, "保存恢复密钥"),
-      h("p", { class: "muted" }, "换设备或丢了钥匙时要用它。存进密码管理器。"),
-      h(
-        "div",
-        { class: "row" },
-        h(
-          "button",
-          {
-            class: "quiet",
-            onclick: (e: MouseEvent) => {
-              const secret = btoa(String.fromCharCode(...rotation.secret))
-                .replaceAll("+", "-")
-                .replaceAll("/", "_")
-                .replace(/=+$/, "");
-              (e.target as HTMLElement).replaceWith(h("div", { class: "mono" }, `${rotation.curve}:${secret}`));
-            },
-          },
-          "显示",
-        ),
-        h(
-          "button",
-          {
-            onclick: async () => {
-              const { rotation: _r, ...rest } = held;
-              await save(rest);
-              await route();
-            },
-          },
-          "我已保存",
-        ),
-      ),
-    );
-
-  let confirmLeave = false;
-  const installed =
-    device.ctx
-      .get("apps")
-      ?.list()
-      .filter((a) => a.enabled).length ?? 0;
   show(
     token,
-    h("h1", {}, "pol"),
-    h("p", { class: "mono" }, held.did),
-    handles,
-    reminder,
-    h("h2", {}, "写一条"),
-    text,
-    h("div", { class: "row" }, h("button", { onclick: send }, "送出")),
-    status,
-    h("h2", {}, "我写的"),
-    list,
-    installed > 0 && h("h2", {}, "应用"),
-    slotBox("home.apps", token),
-    h(
-      "div",
-      { class: "row" },
-      h("button", { class: "quiet", onclick: () => go("#/passport") }, "护照"),
-      h("button", { class: "quiet", onclick: () => go("#/workshop") }, "工坊"),
-      h("button", { class: "quiet", onclick: () => go("#/give") }, "交给另一台设备"),
-      h("button", { class: "quiet", onclick: () => go("#/settings") }, "设置"),
-      h(
-        "button",
-        {
-          class: "quiet",
-          onclick: async (e: MouseEvent) => {
-            if (!confirmLeave) {
-              confirmLeave = true;
-              (e.target as HTMLElement).textContent = "再点一次：这台设备将不再有这个身份";
-              return;
-            }
-            await forget();
-            await route();
-          },
-        },
-        "退出",
-      ),
+    v2page(
+      "日志",
+      "stele",
+      h("h2", {}, "写一条"),
+      text,
+      h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: send }, "送出")),
+      status,
+      h("h2", {}, "我写的"),
+      list,
     ),
   );
   await refresh();
@@ -326,7 +467,7 @@ async function home(token: number): Promise<void> {
 async function create(token: number): Promise<void> {
   const handle = h("input", { placeholder: DEV ? "句柄，可不填，例如 alice.localhost" : "句柄，可不填" });
   const status = h("p", { class: "muted" });
-  const button = h("button", {}, "新建");
+  const button = h("button", { class: "btn primary" }, "新建");
   button.onclick = async () => {
     button.disabled = true;
     status.textContent = "正在建立…";
@@ -352,7 +493,7 @@ async function create(token: number): Promise<void> {
       button.disabled = false;
     }
   };
-  show(token, h("h1", {}, "新建身份"), handle, h("div", { class: "row" }, button), status);
+  show(token, v2page("新建身份", "seal", handle, h("div", { class: "row" }, button), status));
 }
 
 /** Keeps a key that arrived, after the checks of login.md "Receiving the Key". */
@@ -369,7 +510,7 @@ async function receiveKey(bytes: Uint8Array, status: HTMLElement): Promise<void>
 async function receive(token: number): Promise<void> {
   const status = h("p", { class: "muted" });
   const handle = h("input", { placeholder: DEV ? "句柄，例如 alice.localhost" : "句柄" });
-  const sameDevice = h("button", {}, "打开登录页");
+  const sameDevice = h("button", { class: "btn primary" }, "打开登录页");
   sameDevice.onclick = async () => {
     const name = handle.value.trim().toLowerCase();
     const res = await fetch(`${handleOrigin(name)}/.well-known/zu-login`).catch(() => undefined);
@@ -395,7 +536,7 @@ async function receive(token: number): Promise<void> {
     window.addEventListener("message", onMessage);
   };
 
-  const otherDevice = h("button", { class: "quiet" }, "显示代码");
+  const otherDevice = h("button", { class: "btn" }, "显示代码");
   otherDevice.onclick = async () => {
     const code = await newLoginCode(HOST);
     otherDevice.replaceWith(h("p", { class: "mono" }, code.url));
@@ -415,13 +556,16 @@ async function receive(token: number): Promise<void> {
 
   show(
     token,
-    h("h1", {}, "用已有的身份登录"),
-    h("h2", {}, "这台设备上的另一个网站"),
-    handle,
-    h("div", { class: "row" }, sameDevice),
-    h("h2", {}, "另一台设备"),
-    h("div", { class: "row" }, otherDevice),
-    status,
+    v2page(
+      "用已有的身份登录",
+      "seal",
+      h("h2", {}, "这台设备上的另一个网站"),
+      handle,
+      h("div", { class: "row" }, sameDevice),
+      h("h2", {}, "另一台设备"),
+      h("div", { class: "row" }, otherDevice),
+      status,
+    ),
   );
 }
 
@@ -430,7 +574,7 @@ async function give(token: number): Promise<void> {
   if (!held) return go("#/");
   const code = h("textarea", { rows: 3, placeholder: "另一台设备上显示的代码" });
   const status = h("p", { class: "muted" });
-  const button = h("button", {}, "下一步");
+  const button = h("button", { class: "btn primary" }, "下一步");
   button.onclick = async () => {
     let origin: string;
     try {
@@ -455,42 +599,45 @@ async function give(token: number): Promise<void> {
       button.remove();
     };
   };
-  show(token, h("h1", {}, "交给另一台设备"), code, h("div", { class: "row" }, button), status);
+  show(token, v2page("交给另一台设备", "seal", code, h("div", { class: "row" }, button), status));
 }
 
 /** The login page, opened by a receiving page of another origin on this device (login.md "On the Same Device"). */
 async function loginPage(token: number): Promise<void> {
   const opener = window.opener as Window | null;
   const held = await load();
-  if (!opener) return show(token, h("h1", {}, "登录"), h("p", { class: "muted" }, "这一页由要登录的网站打开。"));
-  if (!held) return show(token, h("h1", {}, "登录"), h("p", { class: "muted" }, "这台设备上的这个网站没有身份。"));
+  if (!opener) return show(token, v2page("登录", "seal", h("p", { class: "muted" }, "这一页由要登录的网站打开。")));
+  if (!held) return show(token, v2page("登录", "seal", h("p", { class: "muted" }, "这台设备上的这个网站没有身份。")));
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.source !== opener || !(e.data instanceof Uint8Array) || !readLoginRequest(e.data)) return;
     // the receiving origin is the one the browser reports, never one taken from a message
     const origin = e.origin;
     show(
       token,
-      h("h1", {}, "登录"),
-      h("p", {}, `把这个身份交给 ${origin}？`),
-      h("p", { class: "mono" }, held.did),
-      h(
-        "div",
-        { class: "row" },
+      v2page(
+        "登录",
+        "seal",
+        h("p", {}, `把这个身份交给 ${origin}？`),
+        h("p", { class: "mono" }, held.did),
         h(
-          "button",
-          {
-            onclick: () => {
-              opener.postMessage(keyMessage(held.did, held.secret), origin);
-              window.close();
+          "div",
+          { class: "row" },
+          h(
+            "button",
+            {
+              onclick: () => {
+                opener.postMessage(keyMessage(held.did, held.secret), origin);
+                window.close();
+              },
             },
-          },
-          "交出",
+            "交出",
+          ),
+          h("button", { class: "btn", onclick: () => window.close() }, "不交"),
         ),
-        h("button", { class: "quiet", onclick: () => window.close() }, "不交"),
       ),
     );
   });
-  show(token, h("h1", {}, "登录"), h("p", { class: "muted" }, "等待请求…"));
+  show(token, v2page("登录", "seal", h("p", { class: "muted" }, "等待请求…")));
   opener.postMessage(READY, "*");
 }
 
@@ -552,6 +699,8 @@ const passport = slotPage("passport.page", (box) => [box], false);
 const routes: Record<string, (token: number) => Promise<void>> = {
   "": home,
   "#/": home,
+  "#/me": me,
+  "#/notes": notes,
   "#/new": create,
   "#/receive": receive,
   "#/give": give,
