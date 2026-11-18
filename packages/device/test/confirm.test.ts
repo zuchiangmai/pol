@@ -44,7 +44,7 @@ test("a sensitive signature waits for the dialog, and pressing 不签 refuses it
   await root.fiber.dispose();
 });
 
-test("a plugin's prompt is drawn as text, with who asks and the record type kept beneath", async () => {
+test("a form's words are drawn as text, with who asks and the record type kept beneath", async () => {
   const root = new Context();
   await root.plugin(ConfirmService);
   const asking = root.get("confirm")?.confirm({

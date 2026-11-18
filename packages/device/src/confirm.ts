@@ -42,7 +42,8 @@ export class ConfirmService extends Service implements Confirmer {
       foot.className = "foot";
       foot.append(no, yes);
       if (prompt) {
-        // Text only (textContent): what a plugin says becomes no markup.
+        // The words of the record type's form (KeyService.describe). Text only
+        // (textContent): what a form says becomes no markup.
         const head = doc.createElement("h4");
         head.textContent = prompt.title;
         const list = doc.createElement("dl");
@@ -53,7 +54,7 @@ export class ConfirmService extends Service implements Confirmer {
           dd.textContent = value;
           list.append(dt, dd);
         }
-        // Who asks, and for what, stays on the dialog whatever the plugin says.
+        // Who asks, and for what, stays on the dialog whatever the form says.
         const who = doc.createElement("small");
         who.textContent = `${request.plugin} · ${request.record.type}`;
         dialog.append(head, list, who, foot);

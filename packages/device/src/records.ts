@@ -3,12 +3,13 @@
 // city's host (zu-recs) and check every record and body here: the host's word
 // does not count (specs/query.md). Writes are signed through ctx.keys as the
 // calling app, so the app's own grant decides (zumind 0132), then delivered.
+// The body goes with the record to ctx.keys, which shows the person what it
+// says when the type is one that asks them (zumind 0137).
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { bodyCid, bodyMatches, type Cid, DidResolver, decode, encode, type Header, recordCid, type ValueMap, verifyRecord } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import type { Prompt } from "./keys.ts";
 
 declare module "cordis" {
   interface Context {
@@ -53,8 +54,6 @@ export interface WriteInput {
   readonly prev?: readonly Cid[];
   /** Defaults to now. A city's governance records need the host's clock (specs/city.md). */
   readonly at?: number;
-  /** What the person's dialog shows, when the type is one that asks them (KeyService). */
-  readonly prompt?: Prompt;
 }
 
 export class RecordError extends Error {
@@ -134,7 +133,7 @@ export class RecordClient extends Service implements AppFacing {
         ...(input.to === undefined ? {} : { to: input.to }),
         ...(input.prev === undefined ? {} : { prev: [...input.prev] }),
       },
-      input.prompt,
+      input.body,
     );
     const res = await fetch(new URL("/.well-known/zu-recs", this.origin), {
       method: "POST",

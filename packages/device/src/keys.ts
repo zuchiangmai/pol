@@ -1,15 +1,29 @@
-// The device's signing service (zumind 0019, 0121, 0132). It holds the
-// person's signer and never hands it out. Each signature is decided here, in
-// the operation that makes it:
+// The device's signing service (zumind 0019, 0121, 0132, 0137): the one place
+// a signature is made. It holds the person's signer and never hands it out.
+//
+// What comes in:
+//   - the person and their signer, from the kernel (`load`);
+//   - how a record type reads in the dialog, from the kernel-side plugin that
+//     owns the type (`describe`);
+//   - a record to sign, and its body, from any plugin (`sign`);
+//   - the person's yes or no, through the optional `confirm` service.
+// What goes out:
+//   - the signed header, or a KeyError saying why not;
+//   - the log of what was signed (`signed`).
+//
+// Each signature is decided here, in the operation that makes it:
 //   - the record is the person's;
 //   - its type is one the person granted the calling plugin (`intercept.keys.types`);
-//   - a sensitive type also needs the person's yes in the kernel's own dialog,
-//     through the optional `confirm` service; without that service, no.
-// Apps see only `sign` (appSurface). `load` and `signed` are for the kernel.
+//   - a body, when given, is the one the record names;
+//   - a sensitive type also needs the person's yes in the kernel's own dialog;
+//     without that service, no.
+// The dialog's words belong to the record type, not to whoever asks: they come
+// from the type's form and from the record and body being signed. A type with
+// no form gets the kernel's own sentence. Apps see only `sign` (appSurface).
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
-import { type Header, type RecordInput, type Signer, signRecord } from "@pol/zu";
+import { bodyCid, type Header, type RecordInput, type Signer, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
 
@@ -31,15 +45,22 @@ export interface Identity {
 }
 
 /**
- * What the dialog shows for one signature, in the calling plugin's words: a
- * heading, label and value rows, and the word on the yes button. Without it
- * the dialog says which plugin asks for which record type.
+ * What the dialog shows for one signature: a heading, label and value rows,
+ * and the word on the yes button. Without it the dialog says which plugin asks
+ * for which record type.
  */
 export interface Prompt {
   readonly title: string;
   readonly rows: readonly (readonly [label: string, value: string])[];
   readonly yes: string;
 }
+
+/**
+ * How one record type reads in the dialog, written once by the plugin that
+ * owns the type. It is given the record about to be signed and its body, so
+ * what the person reads is what they sign. It throws when it cannot say.
+ */
+export type Form = (record: RecordInput, body: ValueMap | undefined) => Prompt;
 
 export interface ConfirmRequest {
   readonly plugin: string;
@@ -72,6 +93,7 @@ export class KeyService extends Service implements AppFacing {
   // derived from the instance, for the caller, and #private fields do not carry over.
   private readonly config: KeyServiceConfig;
   private identity: Identity | undefined;
+  private readonly forms = new Map<string, { readonly plugin: string; readonly form: Form }>();
   private readonly log: SignedEntry[] = [];
 
   constructor(ctx: Context, config: KeyServiceConfig) {
@@ -89,8 +111,22 @@ export class KeyService extends Service implements AppFacing {
     return this.identity?.did;
   }
 
-  /** Signs a record for the calling plugin, if the person allowed it; `prompt` is what the dialog shows for a sensitive type. */
-  async sign(input: RecordInput, prompt?: Prompt): Promise<Header> {
+  /**
+   * Kernel only: how a record type reads in the dialog, for as long as the
+   * calling plugin stays loaded. A type has one form; a second is refused.
+   */
+  describe(type: string, form: Form): () => void {
+    const plugin = this.ctx.fiber.name;
+    return this.ctx.effect(() => {
+      const held = this.forms.get(type);
+      if (held) throw new KeyError(`${plugin} describes ${type}, which ${held.plugin} describes already`);
+      this.forms.set(type, { plugin, form });
+      return () => this.forms.delete(type);
+    }, `keys.describe(${type})`);
+  }
+
+  /** Signs a record for the calling plugin, if the person allowed it; `body` is what a sensitive type's form reads. */
+  async sign(input: RecordInput, body?: ValueMap): Promise<Header> {
     // `this.ctx` is the caller's context, so the check is per plugin.
     const plugin = this.ctx.fiber.name;
     const types = grantedList(grantOf(this.ctx, "keys"), "types");
@@ -98,7 +134,11 @@ export class KeyService extends Service implements AppFacing {
     const identity = this.identity;
     if (!identity) throw new KeyError("the keys are locked");
     if (input.by !== identity.did) throw new KeyError(`${plugin} asked to sign as ${input.by}`);
+    if (body !== undefined && bodyCid(body).toString() !== input.body?.toString()) {
+      throw new KeyError(`${plugin} gave a body that is not the one its ${input.type} record names`);
+    }
     if (this.config.sensitive.includes(input.type)) {
+      const prompt = this.read(input, body);
       const confirmer = this.ctx.get("confirm") as Confirmer | undefined;
       const yes = (await confirmer?.confirm({ plugin, record: input, ...(prompt ? { prompt } : {}) })) ?? false;
       if (!yes) throw new KeyError(`the person did not confirm ${input.type} for ${plugin}`);
@@ -106,6 +146,19 @@ export class KeyService extends Service implements AppFacing {
     const header = await signRecord(input, identity.signer);
     this.log.push({ plugin, type: input.type, key: input.key, at: Date.now() });
     return header;
+  }
+
+  /** What the type's form says of this record; nothing when the type has no form. */
+  private read(input: RecordInput, body: ValueMap | undefined): Prompt | undefined {
+    const held = this.forms.get(input.type);
+    if (!held) return undefined;
+    try {
+      return held.form(input, body);
+    } catch (err) {
+      throw new KeyError(
+        `${held.plugin} could not say what this ${input.type} record is: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   /** Kernel only: what was signed, oldest first. */
