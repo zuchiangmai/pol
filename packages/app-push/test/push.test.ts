@@ -146,7 +146,7 @@ beforeEach(async () => {
         id: "app-push",
         config: { city, label: "本城", refresh: 100, catalog: `http://127.0.0.1:${catalogPort}/index.json` },
       },
-      { op: "config", id: "app-workshop", config: { city, label: "本城" } },
+      { op: "config", id: "app-workshop", config: { city, label: "本城", catalog: `http://127.0.0.1:${catalogPort}/index.json` } },
     ],
   };
   device = await boot(profiles.device, [layer], {
@@ -279,7 +279,7 @@ test("a resident picks a code file; what it needs is read from it, and its works
 });
 
 test("the workshop's 已装 also lists what came with pol, with what each may sign", async () => {
-  click(await shows("workshop.page", "没有应用"), "已装 0");
+  click(await shows("workshop.page", "历书"), "已装 0");
   const page = draw("workshop.page");
   expect(text(page)).toContain("随 pol 发布");
   const items = elements(page)
@@ -320,7 +320,7 @@ test("code that is not a pol app says so, and nothing can be published", async (
 test("publishing asks the person in the kernel's dialog, and the workshop shows the app at once", async () => {
   await becomeResident();
   // The workshop has been drawn before: what 出品 writes still shows at its next draw.
-  await shows("workshop.page", "没有应用");
+  await shows("workshop.page", "历书");
   await publishMinutes();
 
   const asked = Dialog.asked.filter((x) => x.plugin === "app-push");
@@ -464,4 +464,22 @@ test("an app that came with pol is published from the page's catalogue with one 
   expect(listed.map((l: Listing) => [l.name, l.version, l.grants])).toEqual([["almanac", "0.1.0", { keys: { types: ["almanac/day"] } }]]);
   // Published at this version: it is no longer offered.
   await vi.waitFor(() => expect(text(draw("push.page"))).not.toContain("随 pol 来的应用"));
+});
+
+test("the workshop shows the apps that came with pol without anyone publishing them, and installs one with what it asks for", async () => {
+  const page = await shows("workshop.page", "历书");
+  expect(text(page)).toContain("随 pol · 0.1.0");
+  expect(Dialog.asked).toHaveLength(0);
+  click(page, "安装");
+  // The card's button opens what the app asks for; the last 安装 on the page is the one that agrees.
+  const agree = elements(draw("workshop.page"))
+    .filter((e) => e.tag === "button" && text(e) === "安装")
+    .at(-1);
+  agree?.props.onClick?.();
+  const id = appId("pol", "almanac");
+  await vi.waitFor(() =>
+    expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "0.1.0", enabled: true, publisher: "pol" }),
+  );
+  expect(device.ctx.get("apps")?.installed(id)?.grants).toEqual({ keys: { types: ["almanac/day"] } });
+  expect(device.ctx.get("apps")?.installed(id)?.error).toBeUndefined();
 });

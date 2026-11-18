@@ -38,7 +38,7 @@ packages/      插件包，@pol/<名>
   app-services/    「服务」：设备的服务表与变量库的设置页（boot 组）
   bundle-*/        组合包：base、host、dev、device
   app-kit/         工坊应用的写法：类型、记录 schema、界面部件、测试设备
-market/        工坊里的应用的源码，@pol-market/<短名>；不随 pol 启动，经出品发布（market/README.md）
+market/        工坊里的应用的源码，@pol-market/<短名>；不随 pol 启动，工坊里直接能装（market/README.md）
   devdir/          开发用的 did:zu 目录
 deploy/        各台机器的上线文件（deploy/<机器>/README.md）
 docs/          文档

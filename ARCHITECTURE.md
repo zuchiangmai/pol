@@ -101,7 +101,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 ## 工坊应用
 
-工坊里的应用的源码在 `market/<短名>/`，写法见 [market/README.md](market/README.md)。它们不随 pol 启动：`npm run build:market` 把每个应用连同工具包（`packages/app-kit`）打成一段脚本，页面在 `/market/` 提供这些脚本，「出品」的「随 pol 来的应用」一栏把它们签成 `app/listing` 发到城的工坊，本人装了才运行。
+工坊里的应用的源码在 `market/<短名>/`，写法见 [market/README.md](market/README.md)。它们不随 pol 启动：`npm run build:market` 把每个应用连同工具包（`packages/app-kit`）打成一段脚本，页面在 `/market/` 提供这些脚本，工坊把它们和居民发布的应用列在一起（制作者写「随 pol」），本人装了才运行。没有人替它们签发布记录：代码和 pol 自己的代码来自同一个页面。城可以按应用 ID 下架其中一个。
 
 一个应用最多三部分，各自发布：
 
@@ -194,7 +194,7 @@ Zu 记录是唯一的真相。
 
 | 部分 | 状态 |
 |---|---|
-| 工坊应用（`market/`、`packages/app-kit`） | 已有：应用自己的页面（`app.page`）和桌面图标、`ctx.city`、`ctx.clock`、`ctx.random`、`ctx.store.remove`、工具包、打包与隔间检查（`npm run check:market`）、出品的「随 pol 来的应用」。20 个应用各 0.1.0，只做了靠记录的功能；在等的能力见「能力的先后顺序」 |
+| 工坊应用（`market/`、`packages/app-kit`） | 已有：应用自己的页面（`app.page`）和桌面图标、`ctx.city`、`ctx.clock`、`ctx.random`、`ctx.store.remove`、工具包、打包与隔间检查（`npm run check:market`）、工坊直接列出随 pol 来的应用。20 个应用各 0.1.0，只做了靠记录的功能；在等的能力见「能力的先后顺序」 |
 | `vendor/cordis`（核心） | 已有 |
 | 设备的服务表、变量库、连主机 | 已有（`packages/device`） |
 | 主机的服务注册表 | 已有（`packages/host` 的 `SvcRegistry`） |

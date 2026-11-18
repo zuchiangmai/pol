@@ -9,11 +9,14 @@
 import { field, fields } from "@pol/boot/config";
 import {
   type AppStatus,
+  appId,
   CATEGORIES,
   type City,
+  codeCid,
   DEFAULT_TYPE,
   type Listing,
   type Market,
+  manifestOf,
   marketOf,
   readCity,
   type Shipped,
@@ -34,9 +37,14 @@ export interface Config {
   readonly city: string;
   /** Its name, as people say it. */
   readonly label: string;
+  /** Where the page serves the apps that came with pol (market/dist): the address of its index.json; empty when it serves none. */
+  readonly catalog: string;
 }
 
-export const Config = fields<Config>({ city: field.string(""), label: field.string("本城") });
+export const Config = fields<Config>({ city: field.string(""), label: field.string("本城"), catalog: field.string("") });
+
+/** Who the apps that came with pol are by: no one published them to the city, the page itself serves their code. */
+export const POL = "pol";
 
 interface State {
   city: string;
@@ -111,6 +119,43 @@ export function apply(ctx: Context, config: Config): void {
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+  let shipped: Listing[] | undefined;
+  /** Reads the page's catalogue and each app's code, and reads each manifest from the code itself, as 出品 does (0135). */
+  async function readShipped(): Promise<Listing[]> {
+    if (!config.catalog) return [];
+    const index = new URL(config.catalog, globalThis.location?.href);
+    const res = await fetch(index);
+    const entries: unknown = res.ok ? await res.json() : [];
+    if (!Array.isArray(entries)) return [];
+    const read = async (entry: Record<string, unknown>): Promise<Listing | undefined> => {
+      const { name, title, summary, version, category, icon, color } = entry;
+      if (![name, title, summary, version, category, icon, color].every((x) => typeof x === "string")) return undefined;
+      const got = await fetch(new URL(`${name as string}.js`, index));
+      if (!got.ok) return undefined;
+      const code = await got.text();
+      const manifest = manifestOf(code);
+      return {
+        id: appId(POL, name as string),
+        cid: codeCid(code),
+        publisher: POL,
+        name: name as string,
+        title: title as string,
+        summary: summary as string,
+        version: version as string,
+        notes: "",
+        code,
+        grants: manifest.grants,
+        services: manifest.services,
+        category: category as string,
+        icon: icon as string,
+        color: color as string,
+        at: 0,
+      };
+    };
+    const all = await Promise.all(entries.map((entry) => read(entry as Record<string, unknown>).catch(() => undefined)));
+    return all.filter((l): l is Listing => l !== undefined);
+  }
+
   async function load(): Promise<void> {
     const city = s.city;
     if (!city) return;
@@ -128,7 +173,11 @@ export function apply(ctx: Context, config: Config): void {
       ]);
       if (city !== s.city) return;
       s.town = town;
-      s.market = marketOf(city, records, town.state);
+      const market = marketOf(city, records, town.state);
+      // The apps that came with pol stand in the home city's workshop beside what residents published; the city can take one down as any other.
+      if (city === home && shipped === undefined) shipped = await readShipped().catch(() => []);
+      const own = city === home ? (shipped ?? []).filter((l) => !market.takenDown.has(l.id)) : [];
+      s.market = { ...market, listings: [...own, ...market.listings] };
       await ctx.apps.follow(s.market.listings);
       // The design's rule: what the city takes down stops on every device that has it, and says why.
       if (city === home) {
@@ -318,7 +367,7 @@ export function apply(ctx: Context, config: Config): void {
       },
       appIcon(l),
       v("h4", {}, l.title),
-      v("span", { class: "by" }, `${short(l.publisher)} · ${ago(l.at)}`),
+      v("span", { class: "by" }, l.publisher === POL ? `随 pol · ${l.version}` : `${short(l.publisher)} · ${ago(l.at)}`),
       v("p", {}, l.summary),
       v(
         "div",
@@ -661,7 +710,12 @@ export function apply(ctx: Context, config: Config): void {
               "div",
               { class: "maker" },
               v("span", { class: "avatar" }, v("sigil", { value: l.publisher, size: 40 })),
-              v("div", {}, v("b", {}, short(l.publisher)), v("div", {}, v("span", { class: "ok" }, `${label(s.city)}居民`))),
+              v(
+                "div",
+                {},
+                v("b", {}, short(l.publisher)),
+                v("div", {}, v("span", { class: "ok" }, l.publisher === POL ? "随 pol 发布" : `${label(s.city)}居民`)),
+              ),
             ),
           ),
         ),
