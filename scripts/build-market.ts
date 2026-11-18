@@ -45,9 +45,11 @@ export async function buildApp(dir: string): Promise<Built> {
 }
 
 /** Every app under market/, in the order of their folder names. */
-export async function buildAll(): Promise<Built[]> {
+export async function buildAll(only: readonly string[] = []): Promise<Built[]> {
   const entries = await readdir(ROOT, { withFileTypes: true });
-  const dirs = entries.filter((e) => e.isDirectory() && e.name !== "dist" && e.name !== "node_modules").map((e) => join(ROOT, e.name));
+  const dirs = entries
+    .filter((e) => e.isDirectory() && e.name !== "dist" && e.name !== "node_modules" && (only.length === 0 || only.includes(e.name)))
+    .map((e) => join(ROOT, e.name));
   const built: Built[] = [];
   for (const dir of dirs.sort()) built.push(await buildApp(dir));
   return built;

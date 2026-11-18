@@ -138,7 +138,10 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     city: { now: view, refresh: async () => view() },
     clock: { now: () => now, zone: () => options.zone ?? 0 },
     data: {
-      read: async (type: string, key: string) => kept.get(`${type}\u0000${key}`),
+      read: async (type: string) =>
+        [...kept]
+          .filter(([path]) => path.startsWith(`${type}\u0000`))
+          .map(([path, value]) => ({ key: path.slice(type.length + 1), value })),
       write: async (type: string, key: string, value: ValueMap) => void kept.set(`${type}\u0000${key}`, value),
     },
   } as unknown as AppContext;

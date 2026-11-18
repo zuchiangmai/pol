@@ -2,6 +2,9 @@
 // runs in its own compartment and sees only the services it injects).
 
 export * from "./context.ts";
+export * from "./kinds/archive.ts";
+export * from "./kinds/events.ts";
+export * from "./local.ts";
 export * from "./page.ts";
 export * from "./record.ts";
 export * from "./schema.ts";

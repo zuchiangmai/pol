@@ -1,0 +1,53 @@
+# market：工坊里的应用
+
+这里每个文件夹是一个工坊应用的源码。应用不随 pol 启动：打包成一段脚本，经「出品」发布到城的工坊，本人装了才运行，运行在自己的隔间里（zumind 0132）。
+
+## 一个应用的样子
+
+```
+market/<短名>/
+  package.json     name: @pol-market/<短名>，version 从 0.1.0 起；pol 字段：name（短名）、title、summary（不超过 40 字）、category、icon、color
+  CHANGELOG.md
+  src/index.ts     导出 name、inject、grants、apply(ctx)
+  test/<短名>.test.ts
+```
+
+- `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一。
+- `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（slots、store、city、clock）；要本机数据再加 `"data"`。
+- `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。
+
+照 `market/bulletin` 写。工具在 `packages/app-kit/src/`，先读完再动手：
+
+| 文件 | 给什么 |
+|---|---|
+| `context.ts` | `AppContext`：隔间里看得到的服务和它们的方法 |
+| `schema.ts`、`record.ts` | 每种记录一份 schema：`record(种类, s.object({...}))`，给出类型，也检查读到的记录；`list`、`put`、`remove` |
+| `local.ts` | 只留在本机的数据：`local(种类, schema)`，经 `ctx.data`，加密、不外传 |
+| `page.ts` | `definePage`：页面的状态、路径（`page.path`、`page.go`）、读写（`page.run`、`page.reload`） |
+| `ui.ts` | 全部界面部件。应用不带样式，只能用这些部件 |
+| `time.ts` | 时间的显示。隔间里没有时钟：`ctx.clock.now()`、`ctx.clock.zone()` |
+| `kinds/events.ts`、`kinds/archive.ts` | 几个应用共用的记录种类：活动、报名、签到、审核；档案 |
+| `testing.ts` | 测试用的假设备：`start(app, {...})`，按按钮上的字点、按标签填 |
+
+## 规矩
+
+1. **隔间里没有** `fetch`、`document`、`crypto`、`Date.now()`、`Math.random()`。时间问 `ctx.clock`；新记录的键用 `newKey(now, 一段文字)`。
+2. **界面只用 `ui.ts` 的部件**和它导出的 `v`。标签只有 `packages/device/src/view.ts` 的 `TAGS` 那些，没有图片。`class` 只写 `k-` 开头、`apps/web/src/kit.css` 里有的。缺部件就报告，不自己造样式。
+3. **持久的状态都是记录**。页面上的状态只放草稿、筛选这类。只属于本人、不该公开的（健康、睡眠明细、备注名）用 `local`，不签成记录。
+4. **职权在读的地方判**。谁都能签任何种类的记录，所以只显示在任的人签的：协调者、策展人从 `ctx.city.now().holders` 取，主办是活动记录的签名人。按钮藏起来不算拦住，读的时候要过滤。
+5. **应用之间不互相引用代码**。要读别的应用的记录，用 `kinds/` 里共用的定义；那里没有的种类归签它的那个应用自己定义。
+6. **一条记录写给城**：`to: ctx.city.now().did`。同一个键再写一次是替换；`remove` 是撤掉。一人对一件事只有一条的（报名、点赞、评分），键用那件事的 `ref`。
+7. **城还没提供的能力**（文件与图片、AI、转写、录音、设备直连、网站托管、外部平台）：界面照画，那一处用 `ui.needs("服务名")` 写明在等什么，按钮不可点。不要假装做了。
+8. **文字**：中文，短，不解释。按钮是动词（发布、报名、撤下）。空状态一句话。不写口号，不写「轻松」「一键」这类词。
+9. **TypeScript**：`strict`，只用可擦除的语法（不用 `enum`、`namespace`、构造函数参数属性），只引类型时写 `import type`，import 带 `.ts` 后缀。不用 `any`。代码里的注释写英文，只写这一处的事实。文件开头用几行英文注释说明这个应用是什么、有哪些记录种类、职权怎么判。
+10. **测试**：经 `start()` 像人一样用页面（点、填），断言写出的记录和页面上的字。至少覆盖：主要流程一遍；一条没有职权的人签的记录不被显示。
+
+## 命令
+
+```sh
+npx vitest run market/<短名>/             # 只跑这个应用的测试
+node scripts/check-market.ts <短名>        # 打包，在真的 SES 隔间里求值，画出第一页
+npx biome check --write market/<短名>
+npx tsc -p tsconfig.json                   # 全仓库；只管自己文件夹里的错
+npm run build:market                       # 全部打包到 market/dist/
+```

@@ -9,7 +9,8 @@ import { manifestOf } from "@pol/device";
 import { type AppModule, start } from "../packages/app-kit/src/testing.ts";
 import { buildAll } from "./build-market.ts";
 
-const built = await buildAll();
+// With names, only those apps: `node scripts/check-market.ts bulletin`.
+const built = await buildAll(process.argv.slice(2));
 lockdown({ errorTaming: "unsafe", consoleTaming: "unsafe" });
 
 let failed = 0;

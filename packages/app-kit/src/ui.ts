@@ -128,6 +128,9 @@ export const chip = (text: View, tone: Tone = "plain"): View => v("span", { clas
 /** A line that says how something went. */
 export const note = (text: string, tone: Tone = "plain"): View => v("p", { class: cls("k-note", tone !== "plain" && tone) }, text);
 
+/** Said in place of a feature the city has not provided yet: which service it waits for. */
+export const needs = (service: string): View => v("p", { class: "k-note warn" }, `需要本城提供「${service}」服务。`);
+
 /** A number and what it counts. */
 export const stat = (value: View, label: string): View => v("div", { class: "k-stat" }, v("b", {}, value), v("small", {}, label));
 export const stats = (...items: View[]): View => v("div", { class: "k-stats" }, ...items);
