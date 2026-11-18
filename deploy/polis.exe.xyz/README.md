@@ -10,6 +10,19 @@ deploy/polis.exe.xyz/deploy.sh
 
 只送已提交的 HEAD。每次上线放进 `/srv/pol-releases/<提交>`，`/srv/pol` 指向当前这一份；`/srv/pol-data` 跨版本保留。
 
+新一份的 `site/assets/` 里另外放上一份自己构建的文件（照它的 `precache.json`，只往回一份）：上线前打开的页面还会要它那一版的脚本。
+
+## 文件怎么送
+
+| 路径 | 缺了 | 缓存 |
+|---|---|---|
+| `/assets/` | 404，不回首页 | 一年，`immutable`（文件名带哈希） |
+| `/market/` | 404 | 每次问 |
+| `/sw.js`、`/precache.json` | | 每次问 |
+| 其余（首页、`/@名字` 这类页面） | 回首页 | 每次问 |
+
+脚本、样式、JSON 用 gzip 压。
+
 ## 机器上是什么
 
 | 路径 | 由谁答 |

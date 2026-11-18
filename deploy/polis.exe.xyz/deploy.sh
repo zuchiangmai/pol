@@ -46,6 +46,19 @@ command -v nginx >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND
 
 cd "$RELEASE"
 npm ci --omit=dev --no-audit --no-fund
+# A page opened before this release still asks for the scripts of its own
+# build. Keep the previous release's own files (its precache.json) next to the
+# new ones, so that page can finish starting; one release back, no further.
+if [ -f /srv/pol/site/precache.json ] && [ "$(readlink -f /srv/pol)" != "$RELEASE" ]; then
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const [from, to] = process.argv.slice(1);
+    for (const file of JSON.parse(fs.readFileSync(path.join(from, "precache.json"), "utf8"))) {
+      if (!file.startsWith("/assets/")) continue;
+      const src = path.join(from, file), dst = path.join(to, file);
+      if (fs.existsSync(src) && !fs.existsSync(dst)) fs.copyFileSync(src, dst);
+    }' /srv/pol/site "$RELEASE/site"
+fi
 sudo ln -sfn "$RELEASE" /srv/pol
 
 sudo cp deploy/polis.exe.xyz/nginx.conf /etc/nginx/sites-available/pol
