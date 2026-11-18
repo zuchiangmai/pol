@@ -59,13 +59,13 @@ const progress = (value: number | "failed"): void => {
 };
 progress(0.1);
 hardenPage();
-// The city this host runs (pol-city), or the one the page was built for.
-const city =
-  (await fetch("/.well-known/pol-city").then(
-    (r) => (r.ok ? r.text() : undefined),
-    () => undefined,
-  )) ?? CITY;
-const cityLabel = "本城";
+// The city this host runs and what its operator calls it (pol-city), or the
+// city the page was built for.
+const running = await fetch("/.well-known/pol-city")
+  .then((r) => (r.ok ? (r.json() as Promise<{ did?: unknown; name?: unknown }>) : undefined))
+  .catch(() => undefined);
+const city = typeof running?.did === "string" ? running.did : CITY;
+const cityLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
 progress(0.3);
 const device = await boot(
   profiles.device,
@@ -775,7 +775,7 @@ async function personPage(token: number): Promise<void> {
   };
   redrawSlot = draw;
   draw();
-  show(token, h("p", {}, h("a", { href: "/", className: "back" }, "本城")), box);
+  show(token, h("p", {}, h("a", { href: "/", className: "back" }, cityLabel)), box);
 }
 
 const workshop = slotPage("workshop.page", (box) => [back(), box], true);

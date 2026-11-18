@@ -7,8 +7,12 @@
 // "the host that runs it" holds the city's keys). In development and the
 // preview it can make the city's DID, with the `pol` city entry. Under the
 // "open" policy the city admits every join at once (rule 2); "manual" leaves
-// admission to coordinators. pol-city (pol's own endpoint, zumind 0110) says
-// which city this host runs, so a page on any hostname finds it.
+// admission to coordinators. The operator's config also says what the city is
+// called (`name`) and whom the city makes coordinator (`appoint`, zumind
+// 0141): the city signs for each of them once, admitting the join of one who
+// waits, which is how a city gets its first coordinator. pol-city (pol's own
+// endpoint, zumind 0110) says which city this host runs and its name, so a
+// page on any hostname finds it.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -63,6 +67,16 @@ export interface CitiesConfig {
   readonly endpoint: string | undefined;
   /** "open": the city admits every join at once; "manual": coordinators admit. */
   readonly admit: string;
+  /** What the city is called, as its operator writes it; pol-city says it. Empty: not named. */
+  readonly name: string;
+  /** People the city makes coordinator, once each (specs/city.md rule 2): how a city gets its first one. */
+  readonly appoint: readonly string[];
+}
+
+/** What pol-city answers: the city this host runs and what its operator calls it. */
+export interface CityCard {
+  readonly did: string;
+  readonly name: string;
 }
 
 interface CityKeys {
@@ -82,11 +96,16 @@ export default class CitiesService extends Service {
     create: field.boolean(false),
     endpoint: field.optional(field.string()),
     admit: field.string("manual"),
+    name: field.string(""),
+    appoint: field.strings([]),
   });
 
   private readonly storage: Storage;
   private readonly config: CitiesConfig;
   private operated: { did: string; signer: Signer } | undefined;
+  /** What the city signs goes one after another: each record follows the chain's latest. */
+  private work: Promise<void> = Promise.resolve();
+  private closed = false;
 
   constructor(
     ctx: Context,
@@ -95,6 +114,8 @@ export default class CitiesService extends Service {
       create: false,
       endpoint: undefined,
       admit: "manual",
+      name: "",
+      appoint: [],
     },
   ) {
     super(ctx, "cities");
@@ -103,7 +124,17 @@ export default class CitiesService extends Service {
     this.config = config;
     ctx.on("records/check", (header, cid) => this.check(header, cid, Date.now()));
     ctx.on("records/kept", (header, cid) => {
-      if (this.config.admit === "open") setTimeout(() => void this.admit(header, cid), 0);
+      const city = this.operated?.did;
+      if (header.type !== ROLE_TYPE || header.to !== city || header.by === city) return;
+      // Once the delivery that brought the record has returned.
+      setTimeout(
+        () =>
+          void this.queue(async () => {
+            if (this.config.admit === "open") await this.admit(header, cid);
+            await this.appoint();
+          }),
+        0,
+      );
     });
   }
 
@@ -116,23 +147,39 @@ export default class CitiesService extends Service {
     };
     const http = this.ctx.get("http");
     if (http) {
-      const did = keys.did;
+      const card: CityCard = { did: keys.did, name: this.config.name };
       yield http.mount({
         path: "pol-city",
         methods: ["GET"],
         handle: async () =>
-          new Response(did, {
+          new Response(JSON.stringify(card), {
             status: 200,
-            headers: { "content-type": "text/plain", ...CORS },
+            headers: { "content-type": "application/json", ...CORS },
           }),
       });
     }
     this.ctx.logger("cities").info("operating %s (admission: %s)", keys.did, this.config.admit);
+    yield () => {
+      this.closed = true;
+    };
+    if (this.config.appoint.length > 0) void this.queue(() => this.appointAtStart());
   }
 
   /** The city this host operates, if any. */
   city(): string | undefined {
     return this.operated?.did;
+  }
+
+  /** Runs after everything the city was already signing; a failure is logged and the next task still runs. */
+  private queue(task: () => Promise<unknown>): Promise<void> {
+    this.work = this.work
+      .then(async () => {
+        if (!this.closed) await task();
+      })
+      .catch((err: unknown) =>
+        this.ctx.logger("cities").warn("the city could not sign: %s", err instanceof Error ? err.message : String(err)),
+      );
+    return this.work;
   }
 
   private async keys(file: string): Promise<CityKeys> {
@@ -169,45 +216,89 @@ export default class CitiesService extends Service {
     return keys;
   }
 
-  /** Under the open policy: the city admits a join it has just kept (rule 2), after the chain's latest record. */
+  /**
+   * Signs a governance record as the city (rule 2), after the chain's latest
+   * record and the records it acts on, and keeps it. Answers the host's word
+   * for it; "busy" when the city's own keys could not be read just now.
+   */
+  private async sign(body: ValueMap, key: string, acts: readonly Cid[] = []): Promise<Stat> {
+    const operated = this.operated;
+    const did = this.ctx.get("did");
+    if (!operated || !did) return "busy";
+    for (let attempt = 0; ; attempt++) {
+      const latest = this.chain(operated.did).chain.at(-1)?.cid;
+      const prev = latest ? [latest, ...acts.filter((c) => !c.equals(latest))] : [...acts];
+      const signed = await signRecord(
+        { by: operated.did, to: operated.did, type: ROLE_TYPE, key, at: Date.now(), prev, body: bodyCid(body) },
+        operated.signer,
+      );
+      const stat = await deliver(
+        { storage: this.storage, keys: did.resolver, check: (h, c) => this.check(h, c, Date.now()) },
+        { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
+      );
+      const word = stat[recordCid(signed).toString()] ?? "bad";
+      // Someone's record reached the chain in between (specs/city.md "The Chain", step 3): sign again, after it.
+      if (word !== "stale" || attempt >= 3) return word;
+    }
+  }
+
+  /** Under the open policy: the city admits a join it has just kept (rule 2). */
   private async admit(header: Header, cid: Cid): Promise<void> {
     const operated = this.operated;
-    if (!operated || header.type !== ROLE_TYPE || header.to !== operated.did || header.by === operated.did) return;
+    if (!operated) return;
     const store = this.storage.existing(header.by);
     const body = store && bodyOf(store, header);
     const role = body && parseRoleBody(body);
     if (role?.kind !== "resident" || !role.ok || role.who !== header.by) return;
     if (this.state(operated.did).residents.has(role.who)) return;
-    const latest = this.chain(operated.did).chain.at(-1);
-    const admission = { who: role.who, kind: "resident", ok: true };
-    const prev = latest && !latest.cid.equals(cid) ? [latest.cid, cid] : [cid];
-    const signed = await signRecord(
-      {
-        by: operated.did,
-        to: operated.did,
-        type: ROLE_TYPE,
-        key: `admit-${recordCid(header).toString().slice(-16)}`,
-        at: Date.now(),
-        prev,
-        body: bodyCid(admission),
-      },
-      operated.signer,
-    );
-    const did = this.ctx.get("did");
-    if (!did) return;
-    const stat = await deliver(
-      {
-        storage: this.storage,
-        keys: did.resolver,
-        check: (h, c) => this.check(h, c, Date.now()),
-      },
-      {
-        recs: [signed],
-        blocks: { [bodyCid(admission).toString()]: admission },
-      },
-    );
-    const word = stat[recordCid(signed).toString()];
+    const word = await this.sign({ who: role.who, kind: "resident", ok: true }, `admit-${cid.toString().slice(-16)}`, [cid]);
     if (word !== "ok") this.ctx.logger("cities").warn("the admission of %s was not kept: %s", role.who, word);
+  }
+
+  /**
+   * The people the operator listed (config `appoint`, zumind 0141): the city
+   * admits the one whose join waits, then makes them coordinator (rule 2).
+   * Once each: where the chain already holds the city's appointment of a
+   * person, what came after stands, be it their giving the role up or the
+   * coordinators' vote. True when a signature could not be checked just now.
+   */
+  private async appoint(): Promise<boolean> {
+    const operated = this.operated;
+    if (!operated) return false;
+    const log = this.ctx.logger("cities");
+    let busy = false;
+    for (const who of this.config.appoint) {
+      const { chain } = this.chain(operated.did);
+      const appointed = (r: GovernanceRecord): boolean =>
+        r.header.by === operated.did && r.body?.who === who && r.body.kind === "coordinator" && r.body.ok;
+      if (chain.some(appointed)) continue;
+      if (!cityState(operated.did, chain, this.invitations(operated.did)).residents.has(who)) {
+        // Their latest join, unless they have left since. Without one, they have not asked to join yet.
+        let join: GovernanceRecord | undefined;
+        for (const r of chain)
+          if (r.header.by === who && r.body?.who === who && r.body.kind === "resident") join = r.body.ok ? r : undefined;
+        if (!join) continue;
+        const word = await this.sign({ who, kind: "resident", ok: true }, `admit-${join.cid.toString().slice(-16)}`, [join.cid]);
+        if (word !== "ok") {
+          log.warn("the admission of %s was not kept: %s", who, word);
+          busy ||= word === "busy";
+          continue;
+        }
+      }
+      const word = await this.sign({ who, kind: "coordinator", ok: true }, `appoint-${who.replace(/[^A-Za-z0-9._:~-]/g, "-")}`);
+      if (word === "ok") log.info("the city made %s coordinator", who);
+      else log.warn("the appointment of %s was not kept: %s", who, word);
+      busy ||= word === "busy";
+    }
+    return busy;
+  }
+
+  /** At the start the directory may be starting too, as in the dev profile: try for a few seconds. */
+  private async appointAtStart(): Promise<void> {
+    for (let attempt = 0; attempt < 50 && !this.closed; attempt++) {
+      if (!(await this.appoint())) return;
+      await new Promise((r) => setTimeout(r, 200));
+    }
   }
 
   /** The host's decision on a record about to be kept (specs/city.md "The Chain"); undefined keeps it. */
