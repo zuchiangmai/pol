@@ -75,6 +75,7 @@ const device = await boot(
         { op: "config", id: "host", config: { origin: HOST, city } },
         { op: "config", id: "store", config: { origin: HOST, directory: DIRECTORY, dev: DEV } },
         { op: "config", id: "app-workshop", config: { city, label: cityLabel } },
+        { op: "config", id: "app-push", config: { city, label: cityLabel } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
       ],
     },
@@ -84,6 +85,7 @@ const device = await boot(
       ...deviceModules,
       "@pol/app-services": () => import("@pol/app-services"),
       "@pol/app-workshop": () => import("@pol/app-workshop"),
+      "@pol/app-push": () => import("@pol/app-push"),
       "@pol/app-passport": () => import("@pol/app-passport"),
     },
   },
@@ -273,6 +275,7 @@ async function home(token: number): Promise<void> {
         tile("护照", "passport", "#/passport"),
         tile("日志", "stele", "#/notes"),
         tile("设置", "tholos", "#/settings"),
+        tile("出品", "push", "#/push"),
         addTile(),
       ),
       h("section", { class: "widgets" }, slotBox("home.apps", token)),
@@ -693,6 +696,7 @@ const settings = slotPage(
   true,
 );
 const workshop = slotPage("workshop.page", (box) => [back(), box], true);
+const push = slotPage("push.page", (box) => [back(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
 const passport = slotPage("passport.page", (box) => [box], false);
 
@@ -708,12 +712,16 @@ const routes: Record<string, (token: number) => Promise<void>> = {
   "#/settings": settings,
   "#/workshop": workshop,
   "#/passport": passport,
+  "#/push": push,
 };
+/** Routes under a page's own address, such as an app's page in the workshop (#/workshop/app/<id>). */
+const prefixed: readonly (readonly [string, (token: number) => Promise<void>])[] = [["#/workshop/", workshop]];
 async function route(): Promise<void> {
   current += 1;
   redrawSlot = undefined;
   app.className = "";
-  await (routes[location.hash] ?? home)(current);
+  const page = routes[location.hash] ?? prefixed.find(([prefix]) => location.hash.startsWith(prefix))?.[1] ?? home;
+  await page(current);
 }
 window.addEventListener("hashchange", () => void route());
 void route();

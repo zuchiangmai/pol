@@ -19,6 +19,11 @@ export interface CompartmentOptions {
 
 /** Evaluates one plugin package in its own compartment and returns it wrapped by the facade. */
 export function loadInCompartment(name: string, source: string, options: CompartmentOptions = {}): ReturnType<typeof guarded> {
+  return guarded(evaluateBundle(name, source, options), name);
+}
+
+/** Evaluates one plugin package in its own compartment and returns what it exports, unwrapped from `default`. */
+export function evaluateBundle(name: string, source: string, options: CompartmentOptions = {}): unknown {
   // SES gives harden() with lockdown(); without lockdown nothing is a boundary
   // anyway (tests), and the device page always locks down first (hardenPage).
   const freeze: <T>(value: T) => T = typeof globalThis.harden === "function" ? globalThis.harden : (value) => value;
@@ -45,7 +50,7 @@ export function loadInCompartment(name: string, source: string, options: Compart
     if (Object.hasOwn(shared, specifier)) return shared[specifier];
     throw new SandboxError(`${name} may not import ${specifier}`);
   });
-  return guarded(unwrap(exports), name);
+  return unwrap(exports);
 }
 
 function unwrap(exports: unknown): unknown {

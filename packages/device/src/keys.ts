@@ -30,9 +30,26 @@ export interface Identity {
   readonly signer: Signer;
 }
 
+/**
+ * What the dialog shows for one signature, in the calling plugin's words: a
+ * heading, label and value rows, and the word on the yes button. Without it
+ * the dialog says which plugin asks for which record type.
+ */
+export interface Prompt {
+  readonly title: string;
+  readonly rows: readonly (readonly [label: string, value: string])[];
+  readonly yes: string;
+}
+
+export interface ConfirmRequest {
+  readonly plugin: string;
+  readonly record: RecordInput;
+  readonly prompt?: Prompt;
+}
+
 /** The kernel's dialog: asks the person, shown above everything plugins draw. */
 export interface Confirmer {
-  confirm(request: { readonly plugin: string; readonly record: RecordInput }): Promise<boolean>;
+  confirm(request: ConfirmRequest): Promise<boolean>;
 }
 
 /** One signature, as the settings page lists it. */
@@ -72,8 +89,8 @@ export class KeyService extends Service implements AppFacing {
     return this.identity?.did;
   }
 
-  /** Signs a record for the calling plugin, if the person allowed it. */
-  async sign(input: RecordInput): Promise<Header> {
+  /** Signs a record for the calling plugin, if the person allowed it; `prompt` is what the dialog shows for a sensitive type. */
+  async sign(input: RecordInput, prompt?: Prompt): Promise<Header> {
     // `this.ctx` is the caller's context, so the check is per plugin.
     const plugin = this.ctx.fiber.name;
     const types = grantedList(grantOf(this.ctx, "keys"), "types");
@@ -83,7 +100,7 @@ export class KeyService extends Service implements AppFacing {
     if (input.by !== identity.did) throw new KeyError(`${plugin} asked to sign as ${input.by}`);
     if (this.config.sensitive.includes(input.type)) {
       const confirmer = this.ctx.get("confirm") as Confirmer | undefined;
-      const yes = (await confirmer?.confirm({ plugin, record: input })) ?? false;
+      const yes = (await confirmer?.confirm({ plugin, record: input, ...(prompt ? { prompt } : {}) })) ?? false;
       if (!yes) throw new KeyError(`the person did not confirm ${input.type} for ${plugin}`);
     }
     const header = await signRecord(input, identity.signer);

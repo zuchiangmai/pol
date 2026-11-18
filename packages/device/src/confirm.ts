@@ -3,9 +3,8 @@
 // it (it lists no appSurface) and no app has a document to click it with.
 // Without a document there is no one to ask, and the answer is no.
 
-import type { RecordInput } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import type { Confirmer } from "./keys.ts";
+import type { Confirmer, ConfirmRequest } from "./keys.ts";
 
 declare module "cordis" {
   interface Context {
@@ -18,20 +17,19 @@ export class ConfirmService extends Service implements Confirmer {
     super(ctx, "confirm");
   }
 
-  confirm(request: { readonly plugin: string; readonly record: RecordInput }): Promise<boolean> {
+  confirm(request: ConfirmRequest): Promise<boolean> {
     const doc = globalThis.document;
     if (!doc) return Promise.resolve(false);
     return new Promise((resolve) => {
       const dialog = doc.createElement("dialog");
       dialog.className = "pol-confirm";
-      const text = doc.createElement("p");
-      text.textContent = `「${request.plugin}」要以你的身份签一条 ${request.record.type} 记录。`;
+      const { prompt } = request;
       const yes = doc.createElement("button");
       yes.className = "btn accent";
-      yes.textContent = "签";
+      yes.textContent = prompt?.yes ?? "签";
       const no = doc.createElement("button");
       no.className = "btn ghost";
-      no.textContent = "不签";
+      no.textContent = prompt ? "取消" : "不签";
       const finish = (answer: boolean): void => {
         dialog.close();
         dialog.remove();
@@ -43,7 +41,27 @@ export class ConfirmService extends Service implements Confirmer {
       const foot = doc.createElement("div");
       foot.className = "foot";
       foot.append(no, yes);
-      dialog.append(text, foot);
+      if (prompt) {
+        // Text only (textContent): what a plugin says becomes no markup.
+        const head = doc.createElement("h4");
+        head.textContent = prompt.title;
+        const list = doc.createElement("dl");
+        for (const [label, value] of prompt.rows) {
+          const dt = doc.createElement("dt");
+          dt.textContent = label;
+          const dd = doc.createElement("dd");
+          dd.textContent = value;
+          list.append(dt, dd);
+        }
+        // Who asks, and for what, stays on the dialog whatever the plugin says.
+        const who = doc.createElement("small");
+        who.textContent = `${request.plugin} · ${request.record.type}`;
+        dialog.append(head, list, who, foot);
+      } else {
+        const text = doc.createElement("p");
+        text.textContent = `「${request.plugin}」要以你的身份签一条 ${request.record.type} 记录。`;
+        dialog.append(text, foot);
+      }
       doc.body.append(dialog);
       dialog.showModal();
     });

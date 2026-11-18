@@ -74,6 +74,15 @@ export const ART = {
       `<ellipse cx="58.5" cy="29.5" rx="7" ry="5" transform="rotate(-24 58.5 29.5)" fill="${BRONZE_DARK}"/>` +
       `<ellipse cx="58" cy="29" rx="4.2" ry="2.8" transform="rotate(-24 58 29)" fill="${BRONZE}"/>`,
   ),
+  // 出品: a clay amphora, with the arrow of something sent out. Drawn for pol; V0.2 had no such app.
+  push: svg(
+    `<ellipse cx="48" cy="84" rx="22" ry="3.5" fill="${CLAY_DARK}" opacity=".35"/>` +
+      `<path d="M40 22h16v6c0 3 9 7 11 17 2 12-5 26-11 32H40c-6-6-13-20-11-32 2-10 11-14 11-17z" fill="${CLAY}"/>` +
+      `<path d="M56 28c0 3 9 7 11 17 2 12-5 26-11 32h-6c5-7 10-20 9-31-1-9-6-14-6-18z" fill="${CLAY_DARK}" opacity=".5"/>` +
+      `<rect x="37" y="18" width="22" height="5" rx="2" fill="${CLAY_LIGHT}"/>` +
+      `<path d="M30 46h36" stroke="${PAPYRUS}" stroke-width="2.4"/><path d="M33 64h30" stroke="${PAPYRUS}" stroke-width="2.4"/>` +
+      `<path d="M48 60V44M41.5 50.5L48 44l6.5 6.5" fill="none" stroke="${PAPYRUS}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+  ),
 } as const;
 
 export type ArtName = keyof typeof ART;
@@ -85,4 +94,5 @@ export const ART_COLORS: Readonly<Record<ArtName, { readonly c: string; readonly
   stele: { c: "#DCE3E8", l: "#2E3E4E" },
   tholos: { c: "#2A3B33", l: "#CFE0D2" },
   seal: { c: "#12263A", l: "#C9D8E6" },
+  push: { c: "#F3E3D3", l: "#9E4526" },
 };

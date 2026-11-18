@@ -1032,8 +1032,9 @@ const COLORS = new Map([
   ["live", "#23201C"],
   ["tape", "#2B1416"],
   ["clock", "#1E4E5C"],
-  /* pol 的地址：#/workshop 是工坊，#/settings 是市政厅（设置），#/notes 是日志，#/me 是身份 */
+  /* pol 的地址：#/workshop 是工坊，#/push 是出品，#/settings 是市政厅（设置），#/notes 是日志，#/me 是身份 */
   ["workshop", "#C8643C"],
+  ["push", "#F3E3D3"],
   ["settings", "#2A3B33"],
   ["notes", "#DCE3E8"],
   ["me", "#12263A"],
