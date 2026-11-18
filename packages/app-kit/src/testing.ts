@@ -6,7 +6,7 @@
 
 import type { CityView, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
 import type { Role, ValueMap } from "@pol/zu";
-import type { AppContext, Grants } from "./context.ts";
+import type { AppContext, Grants, Space } from "./context.ts";
 
 export interface TestOptions {
   readonly me?: string;
@@ -75,6 +75,15 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const paths = new Map<string, Kept[]>();
   let component: SlotComponent | undefined;
   const types = new Set(app.grants?.keys?.types ?? []);
+  // The host's garden, as far as an app sees it: the first resident to sign garden/name at a key holds that name.
+  const names = new Map<string, string>();
+  const spaceOf = (did: string): Space => ({
+    did,
+    name: [...names].find(([, holder]) => holder === did)?.[0] ?? null,
+    used: 12_000,
+    quota: 200_000_000,
+    resident: did === me ? resident : (options.residents ?? []).includes(did),
+  });
   const others: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
   const holding = (role: Role): string[] => [...new Set([...others[role], ...(roles.includes(role) ? [me] : [])])];
 
@@ -129,6 +138,12 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q)),
       write: async (input: WriteInput) => {
         mayWrite(input.type);
+        if (input.type === "garden/name") {
+          const held = names.get(input.key);
+          if (held !== undefined && held !== me) throw new Error("the host did not keep the garden/name record: deny");
+          for (const [n, holder] of names) if (holder === me) names.delete(n);
+          names.set(input.key, me);
+        }
         keep(me, input, input.body);
       },
       remove: async (input: Pick<WriteInput, "type" | "key" | "to" | "at">) => {
@@ -139,6 +154,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     },
     city: { now: view, refresh: async () => view() },
     clock: { now: () => now, zone: () => options.zone ?? 0 },
+    garden: {
+      find: async (name: string) => names.get(name),
+      of: async (did: string) => spaceOf(did),
+      mine: async () => spaceOf(me),
+    },
     random: { bytes: (count: number) => crypto.getRandomValues(new Uint8Array(count)) },
     data: {
       read: async (type: string) =>

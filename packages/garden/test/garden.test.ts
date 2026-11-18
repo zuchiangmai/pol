@@ -1,0 +1,207 @@
+// garden end to end: a host from the dev profile operating an open city, and
+// a device from the shipped profile. A resident takes a name with a signed
+// record and the host answers for it; the same name from someone else, or a
+// name from someone who is not a resident, is refused where the record is
+// kept; the page at /@name draws what that person signed; and a person over
+// their quota has their next record refused.
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type App, boot, type Layer } from "@pol/boot";
+import { profiles } from "@pol/cli";
+import { deviceModules, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
+import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
+import { type Context, Service } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+
+let dir: string;
+let host: App;
+let device: App;
+let city: string;
+let origin: string;
+let directory: string;
+
+type Person = { did: string; signer: ReturnType<typeof secretKeySigner> };
+
+class Dialog extends Service {
+  constructor(ctx: Context) {
+    super(ctx, "confirm");
+  }
+  async confirm(): Promise<boolean> {
+    return true;
+  }
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+async function granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T> {
+  let out!: Promise<T>;
+  await device.ctx.intercept("keys", { types }).plugin({
+    name: "tester",
+    inject: ["store"],
+    apply(ctx: Context) {
+      out = fn(ctx.store);
+    },
+  });
+  return out;
+}
+
+const store = (): RecordClient => device.ctx.get("store") as RecordClient;
+
+async function person(): Promise<Person> {
+  const signer = secretKeySigner(randomSecretKey());
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
+  await submitOperation(directory, did, op);
+  return { did, signer };
+}
+
+/** Signs in as `who`; with `join`, they ask to join the open city and are admitted. */
+async function signIn(who: Person, join = true): Promise<void> {
+  device.ctx.get("keys")?.load(who);
+  if (!join) return;
+  await granted([ROLE_TYPE], async (s) => {
+    const latest = (await readCity(s, city)).chain.at(-1)?.cid;
+    return s.write({
+      type: ROLE_TYPE,
+      key: "join",
+      to: city,
+      body: { who: who.did, kind: "resident", ok: true },
+      prev: latest ? [latest] : [],
+    });
+  });
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(who.did)).toBe(true));
+}
+
+function text(view: View): string {
+  if (Array.isArray(view)) return (view as readonly View[]).map(text).join(" ");
+  if (typeof view === "string" || typeof view === "number") return String(view);
+  if (view !== null && typeof view === "object") return text((view as ViewElement).children as View);
+  return "";
+}
+
+async function start(garden: Record<string, number> = {}): Promise<void> {
+  dir = mkdtempSync(join(tmpdir(), "pol-garden-"));
+  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  origin = `http://127.0.0.1:${hostPort}`;
+  directory = `http://127.0.0.1:${dirPort}`;
+  host = await boot(profiles.dev, [
+    {
+      source: "test",
+      patches: [
+        { op: "config", id: "log", config: { level: 0 } },
+        { op: "config", id: "devdir", config: { port: dirPort, hostname: "127.0.0.1" } },
+        { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "did", config: { data: dir, directory, dev: true } },
+        { op: "config", id: "records", config: { data: dir } },
+        { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, admit: "open" } },
+        { op: "config", id: "garden", config: garden },
+      ],
+    },
+  ]);
+  city = host.ctx.get("cities")?.city() as string;
+  const layer: Layer = {
+    source: "test",
+    patches: [
+      { op: "config", id: "log", config: { level: 0 } },
+      { op: "disabled", id: "host", disabled: true },
+      { op: "disabled", id: "confirm", disabled: true },
+      { op: "disabled", id: "app-push", disabled: true },
+      { op: "disabled", id: "app-passport", disabled: true },
+      { op: "disabled", id: "app-workshop", disabled: true },
+      { op: "disabled", id: "app-services", disabled: true },
+      { op: "config", id: "store", config: { origin, directory, dev: true } },
+      { op: "config", id: "city", config: { city, label: "本城" } },
+      { op: "config", id: "garden", config: { origin, city, label: "本城" } },
+    ],
+  };
+  device = await boot(profiles.device, [layer], {
+    modules: { ...deviceModules, "@pol/garden/device": () => import("../src/device.ts") },
+  });
+  await device.ctx.plugin(Dialog);
+}
+
+afterEach(async () => {
+  await device.dispose();
+  await host.dispose();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const NAME = ["garden/name", "site/card", "site/page"] as const;
+const take = (name: string): Promise<unknown> => granted(NAME, (s) => s.write({ type: "garden/name", key: name, to: city, body: {} }));
+
+test("a resident takes a name; the host answers for it, refuses it to anyone else, and the page at /@name draws what they signed", async () => {
+  await start();
+  const ada = await person();
+  await signIn(ada);
+  await take("ada");
+  const garden = device.ctx.get("garden");
+  expect(await garden?.find("ada")).toBe(ada.did);
+  expect(await garden?.find("ADA")).toBe(ada.did);
+  expect(await garden?.find("nobody")).toBeUndefined();
+  const space = await garden?.mine();
+  expect(space).toMatchObject({ did: ada.did, name: "ada", resident: true, quota: 200_000_000 });
+  expect(space?.used).toBeGreaterThan(0);
+
+  await granted(NAME, async (s) => {
+    await s.write({
+      type: "site/card",
+      key: "card",
+      to: city,
+      body: { name: "阿达", bio: "种番茄。", links: [{ label: "菜谱", url: "https://example.org/r" }] },
+    });
+    await s.write({ type: "site/page", key: "tomato", to: city, body: { title: "番茄日记", text: "第一周，发芽了。" } });
+  });
+  const slots = device.ctx.get("slots");
+  const draw = (slug = ""): string => text(slots?.draw("person.page", { name: "ada", slug }).map((d) => d.view) ?? []);
+  draw();
+  await vi.waitFor(() => expect(draw()).toContain("阿达"));
+  expect(draw()).toContain("种番茄。");
+  expect(draw()).toContain("番茄日记");
+  expect(draw("tomato")).toContain("第一周，发芽了。");
+  const nobody = (): string => text(slots?.draw("person.page", { name: "nobody", slug: "" }).map((d) => d.view) ?? []);
+  nobody();
+  await vi.waitFor(() => expect(nobody()).toContain("本城没有人叫这个名字。"));
+
+  // The same name from another resident is refused where the record is kept, and the name stays hers.
+  const bob = await person();
+  await signIn(bob);
+  await expect(take("ada")).rejects.toThrow(/deny/);
+  expect(await garden?.find("ada")).toBe(ada.did);
+  // A name that is not one, and a reserved one.
+  await expect(take("A")).rejects.toThrow();
+  await expect(take("admin")).rejects.toThrow(/bad/);
+  // He takes one, then another: the first is let go.
+  await take("bob");
+  await take("bobby");
+  expect(await garden?.find("bob")).toBeUndefined();
+  expect(await garden?.find("bobby")).toBe(bob.did);
+  // Removing the record gives the name back.
+  await granted(NAME, (s) => s.remove({ type: "garden/name", key: "bobby", to: city }));
+  expect(await garden?.find("bobby")).toBeUndefined();
+
+  // Someone who is not a resident takes no name.
+  const guest = await person();
+  await signIn(guest, false);
+  await expect(take("guest")).rejects.toThrow(/deny/);
+});
+
+test("a person over their quota has their next record refused, and can still remove", async () => {
+  await start({ quota: 1, guestQuota: 1_000_000 });
+  const ada = await person();
+  // Admitted with room to spare as a guest; as a resident she is over the 1-byte quota at once.
+  await signIn(ada);
+  await expect(granted(NAME, (s) => s.write({ type: "site/page", key: "a", to: city, body: { title: "a", text: "b" } }))).rejects.toThrow(
+    /full/,
+  );
+  expect((await device.ctx.get("garden")?.mine())?.quota).toBe(1);
+  await granted([ROLE_TYPE, ...NAME], (s) => s.remove({ type: "site/page", key: "a", to: city }));
+});

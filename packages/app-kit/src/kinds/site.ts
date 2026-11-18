@@ -1,0 +1,47 @@
+// The record types of a person's own site, shared by 园地 (which writes them)
+// and garden (which draws them at /@name).
+//
+//   site/card    by its owner, to the city; key "card": a name, a bio, a few links
+//   site/page    by its owner, to the city; key: the page's slug (a-z, 0-9, "-")
+//   garden/name  by a resident, to the city; key: the name they take, body {}.
+//                The host decides who holds a name (packages/garden host.ts).
+//
+// A site is whatever its owner signed: a card or a page is read only under
+// the DID that signed it.
+
+import type { AppServices } from "../context.ts";
+import { type Item, record } from "../record.ts";
+import { type Infer, s } from "../schema.ts";
+
+const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
+const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array(LinkBody, 8) });
+const PageBody = s.object({ title: s.text(120), text: s.string(20_000), order: s.optional(s.int()) });
+export type Card = Infer<typeof CardBody>;
+export type SitePage = Infer<typeof PageBody>;
+
+export const Cards = record("site/card", CardBody);
+export const Pages = record("site/page", PageBody);
+export const Names = record("garden/name", s.object({}));
+
+/** A name as the host takes it: 2 to 32 of a-z, 0-9 and "-", not at either end. */
+export const SITE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
+
+export interface Site {
+  readonly card: Item<Card> | undefined;
+  /** In the order their owner gave, then newest first. */
+  readonly pages: Item<SitePage>[];
+}
+
+const LAST = Number.MAX_SAFE_INTEGER;
+
+/** What one person signed for their site in a city. */
+export async function readSite(store: AppServices["store"], city: string, did: string): Promise<Site> {
+  const [cards, pages] = await Promise.all([
+    Cards.list(store, { to: city, by: did, key: "card" }),
+    Pages.list(store, { to: city, by: did }),
+  ]);
+  return {
+    card: cards.find((c) => c.by === did),
+    pages: pages.filter((p) => p.by === did).sort((a, b) => (a.body.order ?? LAST) - (b.body.order ?? LAST) || b.at - a.at),
+  };
+}

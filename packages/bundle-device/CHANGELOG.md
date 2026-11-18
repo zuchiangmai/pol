@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.2 — 2026-11-18
+
+- 设备 profile 新增 `garden` 一行（`@pol/garden/device`），插槽多开一个 `person.page`。
+
 ## 0.2.1 — 2026-11-18
 
 - 设备 profile 新增 `city`、`clock`、`random` 三行，插槽多开一个 `app.page`。

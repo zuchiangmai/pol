@@ -21,5 +21,7 @@ export const bundle = {
       id: "cities",
       config: { keyFile: ".dev-data/city.json", create: true, endpoint: "http://localhost:4102", admit: "open" },
     },
+    // Each resident's space: names (/@name), what each person keeps, a quota (packages/garden).
+    { op: "insert", row: { id: "garden", name: "@pol/garden/host", config: {} } },
   ],
 } as const satisfies Layer;
