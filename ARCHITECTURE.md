@@ -146,7 +146,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 | 面 | 行 | 做什么 |
 |---|---|---|
-| 主机 | `@pol/garden/host` | 居民签一条 `garden/name`（键是名字）取名，主机在 `records/check` 里判：名字合法、签的人是居民、没被别人占；一人一个，撤掉记录就放回。数每个人存了多少记录，超了额度的记录回「full」，撤回照收。接口 `/.well-known/pol-garden/name/<名字>`、`…/of/<DID>` |
+| 主机 | `@pol/garden/host` | 居民签一条 `garden/name`（键是名字）取名，主机在 `records/check` 里判：名字合法、签的人是居民、没被别人占；一人一个，撤掉记录就放回。城只替居民存数据：非居民只收入城申请（写给本城的 `city/role`），别的回「deny」。数每个居民存了多少记录，超了额度的回「full」。撤回照收。接口 `/.well-known/pol-garden/name/<名字>`、`…/of/<DID>` |
 | 设备 | `@pol/garden/device`（boot 组） | `ctx.garden`：按名字找人、看一个人的空间，应用可调。往 `person.page` 画个人页：这个人签的名片和页面 |
 | 应用 | `market/garden`（园地） | 写名片和页面，取名字，看地址和用量 |
 
