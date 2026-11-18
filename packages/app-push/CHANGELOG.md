@@ -2,13 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.2.1 — 2026-11-18
+## 0.1.2 — 2026-11-18
 
 - 有了 `about`（名字、一句说明、版本、页面地址）。
 
-## 0.2.0 — 2026-11-18
+## 0.1.1 — 2026-11-18
 
-- 登记 app/listing 和 app/withdrawal 的确认文字（zumind 0137），不再随写记录带 prompt。要 @pol/device 0.3.0。
+- 登记 app/listing 和 app/withdrawal 的确认文字（zumind 0137），不再随写记录带 prompt。要 @pol/device 0.2.1。
 
 ## 0.1.0 — 2026-11-18
 
