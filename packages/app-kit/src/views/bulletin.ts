@@ -14,6 +14,8 @@ export interface BoardNotice {
   readonly by: string;
   readonly at: number;
   readonly body: { readonly text: string };
+  /** True for a notice written on this device that the city's host has not kept yet. */
+  readonly pending: boolean;
 }
 
 export interface BoardEvent {

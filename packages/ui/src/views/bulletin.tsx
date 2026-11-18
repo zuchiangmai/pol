@@ -3,7 +3,8 @@
 // residency programmes, and below them the coordinators' notices, one sheet
 // each, newest first. A coordinator also has a box to write in and a 撤回 on
 // each sheet, asked once more before it is done. The app (market/bulletin)
-// keeps the records and the actions; this only draws.
+// keeps the records and the actions; this only draws. One thing is pol's: a
+// notice the city has not kept yet says so on its sheet (v02/unsent.tsx).
 
 import { type BoardCity, type BoardNotice, type BoardProgram, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
@@ -11,6 +12,7 @@ import { CHEVRON } from "../v02/frame.ts";
 import { domain, fmt } from "../v02/i18n.ts";
 import { Raw, useTick } from "../v02/live.tsx";
 import type { ViewOs } from "../v02/os.ts";
+import { Unsent } from "../v02/unsent.tsx";
 import "./bulletin.css";
 
 const t = domain("bulletin");
@@ -174,6 +176,7 @@ function Note({ os, api, r, can }: Given & { readonly r: BoardNotice; readonly c
         <span>
           {os.name(r.by)} · {fmt.stamp(r.at)}
         </span>
+        <Unsent pending={r.pending} />
         {can && !asking ? (
           <button type="button" className="bb-off" onClick={() => setAsking(true)}>
             {t("撤回")}

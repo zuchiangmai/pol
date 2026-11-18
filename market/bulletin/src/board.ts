@@ -83,7 +83,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoar
       const notices = shown.map((n): BoardNotice => {
         const id = `${n.by}~${n.key}`;
         keys.set(id, n.key);
-        return { id, by: n.by, at: n.at, body: { text: textOf(n.body) } };
+        return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
       });
       // Today's events: those that start today, and those that started before and have not ended.
       const events = calendar

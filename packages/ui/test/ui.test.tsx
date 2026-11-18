@@ -31,7 +31,9 @@ const settle = async (): Promise<void> => {
 /** A board as 布告栏 would hand it over, kept in memory. */
 function board(coordinator: boolean) {
   const listeners = new Set<() => void>();
-  let notices: BoardNotice[] = [{ id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" } }];
+  let notices: BoardNotice[] = [
+    { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
+  ];
   const say = (): void => {
     for (const listener of listeners) listener();
   };
@@ -49,7 +51,10 @@ function board(coordinator: boolean) {
       return () => void listeners.delete(listener);
     },
     async post(text) {
-      notices = [{ id: `a~${notices.length + 1}`, by: "did:zu:me", at: Date.UTC(2026, 10, 18, 5), body: { text } }, ...notices];
+      notices = [
+        { id: `a~${notices.length + 1}`, by: "did:zu:me", at: Date.UTC(2026, 10, 18, 5), body: { text }, pending: true },
+        ...notices,
+      ];
       say();
       return true;
     },
@@ -109,6 +114,11 @@ test("a coordinator posts and takes down through the view; the view follows the 
   await api.post("明天集市照常");
   await settle();
   expect([...box.querySelectorAll(".bb-note p")].map((p) => p.textContent)).toEqual(["明天集市照常", "周五停水"]);
+  // Written here and not yet kept by the city: the sheet says so, in pol's words; the one the city has says nothing.
+  expect([...box.querySelectorAll(".bb-note")].map((note) => note.querySelector(".unsent")?.textContent ?? "")).toEqual([
+    "未送出送出中",
+    "",
+  ]);
 
   // 撤回 asks once more on the sheet before it is done.
   (box.querySelector(".bb-note .bb-off") as HTMLElement).click();

@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.5 — 2026-11-19
+
+- `views/bulletin.ts`：布告栏交给视图的那一份（`BulletinBoard`）的类型。视图是随 pol 来的 V0.2 的那一块板（`packages/ui`），应用和视图只靠这一份约定。
+- 应用能看到 `ctx.slots.show`；测试设备记下应用交出了什么（`device.shown()`）。
+
 ## 0.1.4 — 2026-11-19
 
 - 修：`definePage` 在记录变了以后重读页面时用了 `setTimeout`，应用的隔间里没有它，所以装着的应用不会自己重读（控制台有一条 `setTimeout is not a function`）。改成不用定时器：一次重读进行中又来了变化，读完再读一次。
