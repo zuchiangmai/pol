@@ -202,7 +202,9 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   // What the person's dialog says of the two record types 出品 owns (zumind
-  // 0137): read from the record and body being signed, whoever asks.
+  // 0137): read from the record and body being signed, whoever asks. The
+  // shipped device does not ask for these (zumind 0142); this is for a device
+  // whose layer lists them as sensitive again.
   const word = (body: Readonly<Record<string, unknown>> | undefined, field: string): string => {
     const value = body?.[field];
     if (typeof value !== "string") throw new PushError(`the record has no ${field}`);
