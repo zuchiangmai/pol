@@ -64,7 +64,8 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
         <p className="h-help">{t("你的健康数据完全保存在这台设备上")}</p>
         <p className="h-help">{t("结果加密后在服务器暂存 7 天，只有你能解密。打开健康应用时自动收取")}</p>
       </section>
-      <p className="h-note">{t("换手机后身份码会变。如需补发旧手机上未领取的结果，请先把 ZU 身份转到新手机")}</p>
+      {/* pol: the code's UID comes from the person's identity (pol-keys.ts uidOf), so results reach a new phone once it is signed in as the same person: 连接新设备, from the avatar */}
+      <p className="h-note">{t("换手机后身份码会变。如需补发旧手机上未领取的结果，请先在旧手机上点右上角的头像，再点「连接新设备」，让新手机登录你的身份")}</p>
     </div>
   );
 }

@@ -229,7 +229,7 @@ export function More({
           <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={scan} />
         </li>
       </ul>
-      <p className="h-note">{t("Health Connect、食品二维码暂未开放")}</p>
+      {/* pol: sources that are not offered yet are not named here; each gets its row when it can be used */}
 
       <h3 className="h-sect" id="h-more-out">
         {t("备份与导出")}

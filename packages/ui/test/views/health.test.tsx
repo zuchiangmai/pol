@@ -167,6 +167,20 @@ test("记录 and 更多 are tab pages: no back button at the top, the tab bar is
   expect(went).toContain("health/privacy");
 });
 
+test("更多 names no source that is not offered; 身份码 says how to move to a new phone in the person's words", async () => {
+  const { deps } = await openDeps();
+  const more = mount(<HealthApp os={deps.os} sub="more" deps={deps} />);
+  await settle(5);
+  expect(more.textContent).toContain("数据来源");
+  expect(more.textContent).not.toContain("Health Connect");
+  expect(more.textContent).not.toContain("暂未开放");
+
+  const id = mount(<HealthApp os={deps.os} sub="id" deps={deps} />);
+  await settle(8);
+  expect(id.textContent).toContain("「连接新设备」，让新手机登录你的身份");
+  expect(id.textContent).not.toContain("ZU");
+});
+
 test("logging a weight names the measure only and offers the units a scale reads: kg and lb", async () => {
   const { deps } = await openDeps();
   const page = mount(<HealthApp os={deps.os} sub="add" deps={deps} />);
