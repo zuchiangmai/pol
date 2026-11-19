@@ -393,7 +393,10 @@ test("a new version lists what it adds; a device that has the app follows it", a
   expect(app).toContain("纪要可配图");
   expect(app).toContain("1.2.0");
 
+  // 1.3.0 asks for more than the person agreed to: 1.2.0 runs until they agree in the workshop (zumind 0108).
   await device.ctx.get("apps")?.follow(await listings());
+  expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.2.0", waiting: { version: "1.3.0" } });
+  await device.ctx.get("apps")?.update(id);
   expect(device.ctx.get("apps")?.installed(id)?.version).toBe("1.3.0");
 
   // The same code under a new picture and name: the device shows those, the app is the one that was running, and the shell hears of it.

@@ -4,6 +4,7 @@ export * from "./apps.ts";
 export * from "./city.ts";
 export * from "./clock.ts";
 export * from "./confirm.ts";
+export * from "./covers.ts";
 export * from "./data.ts";
 export * from "./env.ts";
 export * from "./file-db.ts";
