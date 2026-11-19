@@ -8,7 +8,7 @@
 //
 // A sentence V0.2 had is written as V0.2 wrote it, in V0.2's domain, so its
 // translations apply; pol's own sentences live in domains named "pol-…"
-// (scripts/check-words.ts holds both to that). The words arrive after the
+// (apps/web/test/words-catalog.test.ts holds both to that). The words arrive after the
 // page starts (the React layer loads the packs) and change when the person
 // picks another language: `onWords` says when, so the page is drawn again.
 
