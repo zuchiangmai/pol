@@ -1,0 +1,26 @@
+/* Social Layer 的自动收入（auto.js、auto.jsx）：订阅的组那一行、月历上自动收入的那几天、开启的纸。颜色用策展的 cu- 那一套 */
+.cu-rows > li.sl-follow { flex-direction: column; align-items: stretch; gap: 8px; }
+.sl-frow { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; }
+.sl-frow .grow { flex: 1; min-width: 0; }
+.sl-small { font-size: 13px; }
+.cu-tag.soft { background: var(--cu-soft); color: var(--cu); }
+
+/* 月历：自动收入从起始日期起的那几天铺一层淡色 */
+.sl-cal-d.auto:not(.on) { background: color-mix(in srgb, var(--cu) 7%, transparent); }
+.sl-cal-d.auto:not(.on):hover { background: var(--cu-soft); }
+.sl-legend u.auto { width: 14px; height: 10px; border-radius: 3px; background: color-mix(in srgb, var(--cu) 14%, transparent); }
+
+/* 开启的纸 */
+.sl-af { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.sl-seg { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 12px; background: var(--soft); }
+.sl-seg button { height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.sl-seg button.on { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(8, 16, 28, .12); }
+.sl-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 30vh; overflow: auto; }
+.sl-chip { height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--soft); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.sl-chip[aria-pressed="true"] { background: #4A3A7A; color: #FFFFFF; }
+.sl-arow { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 0; border-block: 1px solid var(--line); }
+.sl-an { margin: 12px 0 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sl-an:empty { display: none; }
+@media (pointer: coarse) { .sl-seg button, .sl-chip { height: 40px; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sl-chip[aria-pressed="true"] { background: #B7A6E8; color: #0C1117; } }
+:root[data-theme="dark"] .sl-chip[aria-pressed="true"] { background: #B7A6E8; color: #0C1117; }
