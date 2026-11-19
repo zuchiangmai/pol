@@ -3,7 +3,7 @@
 // properties, and links to http(s) only, become DOM.
 
 import { expect, test, vi } from "vitest";
-import { RenderError, renderView, type View, v } from "../src/index.ts";
+import { RenderError, redrawInto, renderView, type View, v } from "../src/index.ts";
 
 function draw(view: View): HTMLElement {
   const box = document.createElement("div");
@@ -79,6 +79,40 @@ test("a sigil is the same for the same identity and differs for another", () => 
   expect(draw(v("sigil", { value: "did:zu:bbbb", size: 56 })).innerHTML).not.toBe(a);
   expect(a).toContain('width="56"');
   expect(() => draw(v("div", { size: 3 }))).toThrow(/takes no size/);
+});
+
+test("typing hands the app the text, not while an input method is composing; a redraw keeps the field and its caret", () => {
+  const typed = vi.fn();
+  const box = document.createElement("div");
+  document.body.append(box);
+  const page = (value: string): Node[] => [
+    renderView(v("div", {}, v("input", { value, onInput: typed }), v("span", {}, `${value.length}`)), document),
+  ];
+  redrawInto(box, page(""));
+  const field = box.querySelector("input") as HTMLInputElement;
+  field.focus();
+  field.value = "ab";
+  field.dispatchEvent(new InputEvent("input", { isComposing: false }));
+  expect(typed).toHaveBeenLastCalledWith("ab");
+
+  // Pinyin on its way to 你: the app hears nothing until the composition ends, and then the text.
+  typed.mockClear();
+  field.value = "abni";
+  field.dispatchEvent(new InputEvent("input", { isComposing: true }));
+  expect(typed).not.toHaveBeenCalled();
+  field.value = "ab你";
+  field.dispatchEvent(new CompositionEvent("compositionend", { data: "你" }));
+  expect(typed).toHaveBeenLastCalledWith("ab你");
+
+  // The app draws again with what it heard: the new field has the focus, the caret where it was, and what follows is new.
+  field.setSelectionRange(1, 1);
+  redrawInto(box, page("ab你"));
+  const again = box.querySelector("input") as HTMLInputElement;
+  expect(again).not.toBe(field);
+  expect(document.activeElement).toBe(again);
+  expect([again.selectionStart, again.selectionEnd]).toEqual([1, 1]);
+  expect(box.querySelector("span")?.textContent).toBe("3");
+  box.remove();
 });
 
 test("a file input hands the app the picked file's name, size and text, never the File", async () => {

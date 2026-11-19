@@ -145,7 +145,8 @@ export function renderView(view: View, doc: Document, report: (err: unknown) => 
   if (element.tag === "qr") return drawQr(element, doc);
   if (element.tag === "sigil") return drawSigil(element, doc);
   const node = doc.createElement(element.tag);
-  // `then` runs once the callback is done; typing does not draw again, or the caret would be lost.
+  // `then` runs once the callback is done. Typing does not draw again by itself, so a field is not replaced under
+  // every keystroke; an app whose page follows the text asks to be drawn (slots.refresh), and redrawInto keeps the caret.
   const guard =
     <A extends unknown[]>(fn: (...args: A) => unknown, then: () => void = after) =>
     (...args: A): void => {
@@ -214,8 +215,14 @@ export function renderView(view: View, doc: Document, report: (err: unknown) => 
         break;
       }
       case "onInput": {
+        // While an input method composes (pinyin, kana), the text in the field is not yet what the person means,
+        // and a redraw then would end the composition: the app hears the text once it is composed.
         const onInput = guard(value as (text: string) => void, () => {});
-        node.addEventListener("input", () => onInput((node as HTMLInputElement).value));
+        const send = (): void => onInput((node as HTMLInputElement).value);
+        node.addEventListener("input", (event) => {
+          if (!(event as InputEvent).isComposing) send();
+        });
+        node.addEventListener("compositionend", send);
         break;
       }
       case "onToggle": {

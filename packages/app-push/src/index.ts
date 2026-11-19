@@ -1,5 +1,6 @@
 // 出品 (push; zumind 0133, 0135): where a resident publishes their apps to the
-// city's workshop, releases new versions and withdraws them. It writes
+// city's workshop, releases new versions, changes an app's name, summary,
+// category and icon, and withdraws them. It writes
 // app/listing and app/withdrawal records; the workshop reads them and
 // publishes nothing itself, and neither package imports the other. What an
 // app needs, services and record types, is read from its code (0135), not
@@ -17,7 +18,6 @@ import {
   CATEGORIES,
   type City,
   COLORS,
-  codeCid,
   isPicture,
   LISTING_TYPE,
   type Listing,
@@ -39,6 +39,7 @@ import {
   WITHDRAWAL_TYPE,
   withdrawalBody,
 } from "@pol/device";
+import { describe } from "@pol/ui/perm";
 import { domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
@@ -93,42 +94,50 @@ const tOs = domain("os");
 const tHealth = domain("health");
 const tEcho = domain("echo");
 const tPodcast = domain("podcast");
+// The workshop's words for the same rows (服务, 以你的身份, 本机数据), so the two pages say them alike.
+const tWorkshop = domain("pol-workshop");
+const tServices = domain("pol-services");
 /** V0.2's 无 for an empty fact. */
 const NONE = { $ctx: "事实的一项：没有担任任何角色" } as const;
+const CATEGORY = { $ctx: "应用的分类" } as const;
 
-/** The longest summary the workshop's card shows whole. */
+/** The longest summary the workshop's card shows whole: the form holds a summary to it; the record has no limit. */
 const SUMMARY_MAX = 40;
 
 export class PushError extends Error {
   override name = "PushError";
 }
 
-/** A code file as read: its text, and what its manifest says or why it could not be read. */
+/** An app file as read: its text, and what its manifest says or why it could not be read. */
 interface Code {
   readonly file: string;
   readonly size: number;
   readonly text: string;
-  readonly cid: string;
   readonly manifest: Manifest | undefined;
   readonly error: string | undefined;
 }
 
-interface NewDraft {
-  code: Code | undefined;
+/** The parts of a listing the person writes, as the form holds them. */
+interface Details {
   title: string;
-  name: string;
   summary: string;
   category: string;
   version: string;
   color: string;
   icon: string;
+}
+
+interface NewDraft extends Details {
+  code: Code | undefined;
+  name: string;
   error: string | undefined;
 }
 
-interface VersionDraft {
+/** A change to a published app: its details, a new version, or both. */
+interface EditDraft extends Details {
   readonly app: string;
+  /** A new file the person picked; undefined keeps the code of the current version. */
   code: Code | undefined;
-  version: string;
   notes: string;
   error: string | undefined;
 }
@@ -137,7 +146,7 @@ type Screen =
   | { readonly kind: "list" }
   | { readonly kind: "new"; readonly draft: NewDraft }
   | { readonly kind: "app"; readonly id: string; more: boolean; error: string | undefined }
-  | { readonly kind: "version"; readonly draft: VersionDraft };
+  | { readonly kind: "edit"; readonly draft: EditDraft };
 
 /** What a publish writes: one version of one app. */
 export interface Release {
@@ -175,6 +184,8 @@ export function apply(ctx: Context, config: Config): void {
   let shippedError: string | undefined;
   /** The app being published from the catalogue now, or "*" for all of them. */
   let shipping: string | undefined;
+  /** The name on the person's own card in the city (site/card, key "card"), as the workshop says who published; empty while they have none. */
+  let myName = "";
 
   // A read or a signature may finish after the plugin is unloaded: then there is nothing to draw.
   let live = true;
@@ -187,6 +198,17 @@ export function apply(ctx: Context, config: Config): void {
   const redraw = (): void => {
     if (live) ctx.slots.refresh();
   };
+  // What follows from the text in a field (a count, whether a name is free, the publish button, the preview) is
+  // drawn as the person types: the renderer draws again only after a click, so the page asks. A moment later,
+  // not inside the keystroke: the field is replaced by the redraw, and the browser finishes the keystroke first.
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  const typed = (): void => {
+    typing ??= setTimeout(() => {
+      typing = undefined;
+      redraw();
+    }, 0);
+  };
+  ctx.effect(() => () => clearTimeout(typing), "push typing");
   const me = (): string | undefined => ctx.get("keys")?.did();
   const isResident = (): boolean => {
     const did = me();
@@ -196,6 +218,8 @@ export function apply(ctx: Context, config: Config): void {
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
   // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
   const here = (): string => (config.label === "本城" ? tPol("本城") : config.label);
+  // Who signs, in the dialog: the person by the name on their card; the short form of the DID while they have none.
+  const signer = (did: string): string => (did === me() && myName) || short(did);
 
   // The city's app/* records as they stand, and the history of its listings, for the versions.
   if (city) {
@@ -229,6 +253,7 @@ export function apply(ctx: Context, config: Config): void {
       town = read;
       const did = me();
       mine = did ? publishedBy(did, history, marketOf(city, current, read.state)) : [];
+      myName = did ? await nameOn(did) : "";
       error = undefined;
       if (config.catalog && shipped.length === 0) shipped = await readCatalog().catch(() => []);
     } catch (err) {
@@ -238,6 +263,16 @@ export function apply(ctx: Context, config: Config): void {
       loadedAt = Date.now();
       redraw();
     }
+  }
+
+  /**
+   * The name on a person's own card in the city (site/card, key "card", as 园地 writes it); empty while they
+   * have none. The card a city keeps from someone's V0.2 identity is not read here.
+   */
+  async function nameOn(did: string): Promise<string> {
+    const cards = await ctx.store.query({ to: city, by: did, type: "site/card", key: "card" });
+    const name = cards.find((c) => c.header.by === did)?.body?.name;
+    return typeof name === "string" ? name.trim() : "";
   }
 
   // What the person's dialog says of the two record types 出品 owns (zumind
@@ -252,9 +287,9 @@ export function apply(ctx: Context, config: Config): void {
   ctx.keys.describe(LISTING_TYPE, (record, body) => ({
     title: tPol("发布{title}", { title: word(body, "title") }),
     rows: [
-      [tEmbassy("签名"), short(record.by)],
+      [tEmbassy("签名"), signer(record.by)],
       [tKiln("版本"), word(body, "version")],
-      [tGarden("代码", { $ctx: "块的种类" }), shortCid(codeCid(word(body, "code")))],
+      [tPol("应用文件"), fmt.bytes(bytesOf(word(body, "code")))],
       [tPol("可见"), tPol("{city}工坊，立即", { city: here() })],
     ],
     yes: tPol("签名并发布"),
@@ -266,7 +301,7 @@ export function apply(ctx: Context, config: Config): void {
       ? {
           title: tPol("重新发布{title}", { title: latest.title }),
           rows: [
-            [tEmbassy("签名"), short(record.by)],
+            [tEmbassy("签名"), signer(record.by)],
             [tKiln("版本"), latest.version],
             [tPol("可见"), tPol("{city}工坊，立即", { city: here() })],
           ],
@@ -275,7 +310,7 @@ export function apply(ctx: Context, config: Config): void {
       : {
           title: tPol("撤下{title}", { title: latest.title }),
           rows: [
-            [tEmbassy("签名"), short(record.by)],
+            [tEmbassy("签名"), signer(record.by)],
             [tKiln("工坊"), tPol("不再显示")],
             [tPol("已安装者"), tPol("照常使用，不再更新")],
           ],
@@ -285,7 +320,11 @@ export function apply(ctx: Context, config: Config): void {
 
   // ---- the operations: each decides here, whatever the page shows ----
 
-  /** Publishes the first version of an app, or a new version of one this person published. */
+  /**
+   * Publishes the first version of an app, or a new version of one this person published. A listing always carries
+   * code (market.ts): written again with the current version's code and number, it changes only the app's details
+   * (name, summary, category, icon), and devices that have the app show them (apps.follow).
+   */
   async function publish(release: Release, first: boolean): Promise<void> {
     const did = me();
     if (!did) throw new PushError("no identity is unlocked on this device");
@@ -302,7 +341,9 @@ export function apply(ctx: Context, config: Config): void {
       if (!existing) throw new PushError(`${release.name} is not published`);
       if (existing.status === "takenDown") throw new PushError(`${city} took ${release.name} down`);
       if (existing.status === "withdrawn") throw new PushError(`${release.name} is withdrawn`);
-      if (existing.versions.some((x) => x.version === release.version)) throw new PushError(`${release.version} is published already`);
+      const details = release.version.trim() === existing.latest.version && release.code === existing.latest.code;
+      if (!details && existing.versions.some((x) => x.version === release.version.trim()))
+        throw new PushError(`${release.version} is published already`);
     }
     const body = listingBody({
       name: release.name,
@@ -378,14 +419,14 @@ export function apply(ctx: Context, config: Config): void {
     redraw();
   }
 
-  // ---- reading a code file ----
+  // ---- reading an app file ----
 
   function readCode(file: PickedFile): Code {
-    const base = { file: file.name, size: file.size, text: file.text, cid: codeCid(file.text) };
+    const base = { file: file.name, size: file.size, text: file.text };
     try {
       return { ...base, manifest: manifestOf(file.text), error: undefined };
     } catch {
-      return { ...base, manifest: undefined, error: tPol("不是 pol 应用的代码包") };
+      return { ...base, manifest: undefined, error: tPol("这不是 pol 应用文件。请选择打包好的应用文件（.js）。") };
     }
   }
 
@@ -409,7 +450,36 @@ export function apply(ctx: Context, config: Config): void {
   const toList = (): void => {
     screen = { kind: "list" };
   };
-  const labeled = (label: string, ...children: View[]): View => v("div", { class: "fld" }, v("label", {}, label), ...children);
+  const caption = (text: string): View => v("span", { class: "cap" }, text);
+  /**
+   * One input under its caption: the two in one label, so the caption names the input. What goes under it stands
+   * outside the label, in a plain div, since push.css's `.fld > label` would draw a label there as a caption.
+   */
+  const field = (label: string, box: View, under?: View): View => {
+    const named = v("label", { class: "fld" }, caption(label), box);
+    return under === undefined ? named : v("div", { class: "fld" }, v("div", {}, named), under);
+  };
+  /** A set of choices, or rows to read, under a caption: no one input for the caption to name. */
+  const group = (label: string, ...children: View[]): View => v("div", { class: "fld" }, caption(label), ...children);
+  /** Where an installed app's pages are: /<short name>/… on the city's page (apps/web shell/addresses.ts). */
+  const addressOf = (name: string): string => `${globalThis.location?.host ?? ""}/${name}`;
+  // The workshop's categories are kept as written (market.ts CATEGORIES) and said in the person's words.
+  const categoryWord = (c: string): string => {
+    switch (c) {
+      case "活动":
+        return tPol("活动", CATEGORY);
+      case "记录":
+        return tPol("记录", CATEGORY);
+      case "AI":
+        return tPol("AI", CATEGORY);
+      case "空间":
+        return tPol("空间", CATEGORY);
+      case "工具":
+        return tPol("工具", CATEGORY);
+      default:
+        return c;
+    }
+  };
 
   function list(): View {
     const resident = isResident();
@@ -553,52 +623,100 @@ export function apply(ctx: Context, config: Config): void {
     };
   }
 
-  /** The code file box: pick one, or the one picked, with what went wrong reading it. */
-  function codeBox(code: Code | undefined, onPick: (code: Code) => void): View {
+  /**
+   * The app file box: pick one, or the one picked, with what went wrong reading it. `current` is what it says
+   * before a file is picked, for a published app whose current code is kept unless another file is picked.
+   */
+  function codeBox(code: Code | undefined, onPick: (code: Code) => void, current?: { version: string; size: number }): View {
     const input = v("input", { type: "file", accept: ".js,.mjs,.cjs,text/javascript", onFile: (file) => onPick(readCode(file)) });
+    const shown = code
+      ? v("div", {}, v("b", {}, code.file), code.error ? err(code.error) : v("div", { class: "sub" }, fmt.bytes(code.size)))
+      : current
+        ? v(
+            "div",
+            {},
+            v("b", {}, tPol("当前版本的应用文件")),
+            v("div", { class: "sub" }, `${current.version} · ${fmt.bytes(current.size)}`),
+          )
+        : v("div", {}, v("b", {}, tPol("选择应用文件")));
     return v(
       "label",
       { class: "file" },
       v("span", { class: "fi" }, icon("i-file")),
-      code
-        ? v(
-            "div",
-            {},
-            v("b", {}, code.file),
-            code.error ? err(code.error) : v("div", { class: "sub" }, `${fmt.bytes(code.size)} · ${shortCid(code.cid)}`),
-          )
-        : v("div", {}, v("b", {}, tKiln("选择代码文件"))),
-      v("span", { class: "btn sm" }, code ? tHealth("更换") : tEcho("选择")),
+      shown,
+      v("span", { class: "btn sm" }, code || current ? tHealth("更换") : tEcho("选择")),
       input,
     );
   }
 
-  function serviceRows(services: readonly string[], prefix = ""): View[] {
+  /** A city service as people call it, as the workshop says it (the two share no code). */
+  function serviceTitle(svc: string): string {
+    switch (svc) {
+      case "ai":
+        return "AI";
+      case "stt":
+        return tServices("语音转写");
+      case "link":
+        return tServices("链接预览");
+      case "geo":
+        return tServices("地点");
+      case "feed":
+        return tServices("播客订阅");
+      case "sola":
+        return "Social Layer";
+      default:
+        return svc;
+    }
+  }
+
+  function serviceRows(services: readonly string[], added = false): View[] {
     const active = activeServices();
     return services.map((svc) =>
       v(
         "div",
         { class: "r" },
         v("span", { class: "ico" }, icon("i-spark")),
-        v("span", { class: "what" }, prefix, v("code", {}, svc)),
+        v("span", { class: "what" }, added ? [tPol("新增服务"), " "] : null, serviceTitle(svc)),
         active.has(svc) ? v("span", { class: "who ok" }, tPol("本城可用")) : v("span", { class: "who bad" }, tPol("本城未加载")),
       ),
     );
   }
 
-  const accessWord = (a: RecordAccess): string =>
-    fmt.list([a.read && tPol("读"), a.write && tPol("写"), a.sign && tPol("签")].filter((w): w is string => typeof w === "string"));
-
-  function recordRows(access: readonly RecordAccess[], prefix: (a: RecordAccess) => string = () => ""): View[] {
-    return access.map((a) =>
-      v(
-        "div",
-        { class: a.sign ? "r key" : "r" },
-        v("span", { class: "ico" }, icon(a.sign ? "i-key" : "a-sheet")),
-        v("span", { class: "what" }, prefix(a), v("code", {}, a.type)),
-        v("span", { class: "who" }, accessWord(a)),
-      ),
-    );
+  /**
+   * What an app does with records, as V0.2 said it (lib/perm.js, as the workshop says it): one row per sentence,
+   * the record types it covers after it, small. Signing as the person comes first, the sensitive kinds marked;
+   * reading and writing are of the data on this device. `added`: the rows say what a new version adds.
+   */
+  function recordRows(access: readonly RecordAccess[], added = false): View[] {
+    type Mode = "sign" | "read" | "write";
+    const lines = new Map<string, { mode: Mode; text: string; hot: boolean; types: string[] }>();
+    const put = (mode: Mode, type: string): void => {
+      const said = describe(type, mode === "read" ? "read" : "write");
+      const key = `${mode}\u0000${said.text}`;
+      const had = lines.get(key);
+      lines.set(key, {
+        mode,
+        text: said.text,
+        hot: (had?.hot ?? false) || (mode === "sign" && said.hot),
+        types: [...(had?.types ?? []), type],
+      });
+    };
+    for (const mode of ["sign", "read", "write"] as const) for (const a of access) if (a[mode]) put(mode, a.type);
+    const who = (x: { mode: Mode; hot: boolean }): string => {
+      if (added) return x.mode === "sign" ? tPol("新增签名") : x.mode === "write" ? tPol("新增写入") : tPol("新增读取");
+      return x.mode === "sign" ? (x.hot ? tKiln("敏感") : tWorkshop("以你的身份")) : tWorkshop("本机数据");
+    };
+    return [...lines.values()]
+      .sort((a, b) => Number(b.hot) - Number(a.hot))
+      .map((x) =>
+        v(
+          "div",
+          { class: x.mode === "sign" ? "r key" : "r" },
+          v("span", { class: "ico" }, icon(x.mode === "sign" ? "i-key" : "a-sheet")),
+          v("span", { class: "what" }, x.text, " ", v("code", {}, x.types.join(" "))),
+          v("span", { class: x.hot ? "who hot" : "who" }, who(x)),
+        ),
+      );
   }
 
   /** Services the city has not loaded: publishing goes ahead (0127), and the page says so. */
@@ -606,6 +724,124 @@ export function apply(ctx: Context, config: Config): void {
     const active = activeServices();
     return services.some((svc) => !active.has(svc)) && err(tPol("可以发布，安装者使用时报错"));
   }
+
+  /** What an app needs, read from its file (0135): the city services, and what it does with records. */
+  function needs(m: Manifest): View {
+    const access = recordAccess(m.grants);
+    return [
+      group(
+        tWorkshop("服务"),
+        m.services.length > 0 ? v("div", { class: "rows" }, serviceRows(m.services)) : v("p", { class: "none" }, tEmbassy("无", NONE)),
+        missingNote(m.services),
+      ),
+      group(
+        tKiln("权限"),
+        access.length > 0 ? v("div", { class: "rows" }, recordRows(access)) : v("p", { class: "none" }, tEmbassy("无", NONE)),
+      ),
+    ];
+  }
+
+  const length = (text: string): number => [...text].length;
+
+  /** A text input in a box, bound to one of the draft's fields; what follows from the text is drawn as it changes. */
+  function input<K extends string>(d: Record<K, string>, key: K, mono = false, end: View = null, before: View = null): View {
+    return v(
+      "div",
+      { class: mono ? "input mono" : "input" },
+      before,
+      v("input", {
+        value: d[key],
+        onInput: (t) => {
+          d[key] = t;
+          typed();
+        },
+      }),
+      end,
+    );
+  }
+
+  /** The summary, with its count: over the limit the count turns red, and the text is kept as typed. */
+  function summaryField(d: Details): View {
+    const n = length(d.summary);
+    return field(
+      tKiln("简介"),
+      input(
+        d,
+        "summary",
+        false,
+        v("span", { class: n > SUMMARY_MAX ? "end bad" : "end" }, `${fmt.number(n)} / ${fmt.number(SUMMARY_MAX)}`),
+      ),
+    );
+  }
+
+  /** 分类 and 图标: what the workshop's card and the person's desktop show of the app. */
+  function looks(d: Details): [category: View, icon: View] {
+    const choose = (patch: Partial<Details>) => (): void => {
+      Object.assign(d, patch);
+    };
+    return [
+      group(
+        tPodcast("分类"),
+        v(
+          "div",
+          { class: "chips" },
+          CATEGORIES.map((c) =>
+            v("span", { class: c === d.category ? "chip on" : "chip", onClick: choose({ category: c }) }, categoryWord(c)),
+          ),
+        ),
+      ),
+      group(
+        tPol("图标"),
+        v(
+          "div",
+          { class: "picker" },
+          COLORS.map((c) => v("span", { class: c === d.color ? `sw ${c} sel` : `sw ${c}`, title: c, onClick: choose({ color: c }) })),
+        ),
+        v(
+          "div",
+          { class: "picker" },
+          APP_ICONS.map((g) => v("span", { class: g === d.icon ? "gl sel" : "gl", onClick: choose({ icon: g }) }, icon(g))),
+        ),
+        // The city's pictures: each comes with its own ground, so the color above is not used with one.
+        v(
+          "div",
+          { class: "picker" },
+          APP_ART.map((g) => v("span", { class: g === d.icon ? `gl pic ${g} sel` : `gl pic ${g}`, onClick: choose({ icon: g }) }, icon(g))),
+        ),
+      ),
+    ];
+  }
+
+  /** The app's card as the workshop will show it: who published it, by the name on their card, and nothing else. */
+  function preview(d: Details): View {
+    const when = fmt.ago(Date.now());
+    return v(
+      "div",
+      { class: "side" },
+      v("span", { class: "cap" }, tPol("工坊里的样子")),
+      v(
+        "article",
+        { class: "card" },
+        appIcon(d),
+        v("h4", {}, d.title || tKiln("名称")),
+        v("span", { class: "by" }, myName ? `${myName} · ${when}` : when),
+        v("p", {}, d.summary || tKiln("简介")),
+      ),
+    );
+  }
+
+  /**
+   * A form's page: the fields beside the card it will make, then what went wrong and the buttons, so the card comes
+   * before the publish button in reading order, and in one column too.
+   */
+  const formPage = (back: View, form: View, card: View, problem: string | undefined, ...buttons: View[]): View => [
+    back,
+    v("div", { class: "cols" }, form, card),
+    err(problem),
+    v("div", { class: "formfoot" }, buttons),
+  ];
+
+  const versionIn = (file: string): string | undefined => /-(\d+\.\d+\.\d+[0-9a-z.-]*)\.[cm]?js$/.exec(file)?.[1];
 
   function newPage(d: NewDraft): View {
     const did = me() ?? "";
@@ -617,190 +853,105 @@ export function apply(ctx: Context, config: Config): void {
       if (guess?.[2]) d.version = guess[2];
     };
     const ready = d.code?.manifest;
-    const valid = SHORT_NAME.test(d.name) && !RESERVED_NAMES.has(d.name);
-    const taken = valid && app(appId(did, d.name)) !== undefined;
+    const [category, icons] = looks(d);
+    const formed = SHORT_NAME.test(d.name);
+    const reserved = formed && RESERVED_NAMES.has(d.name);
+    const mineAlready = formed && !reserved ? app(appId(did, d.name)) : undefined;
+    const over = length(d.summary) > SUMMARY_MAX;
+    // Whether the name can be the app's address, and why not.
     const nameEnd = !d.name
       ? null
-      : !valid
+      : !formed
         ? v("span", { class: "end bad" }, tIdentity("不可用"))
-        : taken
-          ? v("span", { class: "end bad" }, tPol("你已有同名应用"))
-          : v("span", { class: "end ok" }, tIdentity("可用"));
-    const text = (key: "title" | "name" | "summary" | "version", placeholder: string, mono = false, end: View = null): View =>
-      v(
-        "div",
-        { class: mono ? "input mono" : "input" },
-        v("input", { placeholder, value: d[key], onInput: (t) => (d[key] = key === "summary" ? t.slice(0, SUMMARY_MAX) : t) }),
-        end,
-      );
+        : reserved
+          ? v("span", { class: "end bad" }, tPol("系统保留"))
+          : mineAlready
+            ? v("span", { class: "end bad" }, tPol("你已有同名应用"))
+            : v("span", { class: "end ok" }, tIdentity("可用"));
+    const nameUnder = mineAlready
+      ? v(
+          "div",
+          { class: "hint" },
+          v(
+            "button",
+            {
+              class: "btn sm",
+              onClick: () => {
+                screen = editScreen(mineAlready, true, d.code);
+              },
+            },
+            tPol("发新版本"),
+          ),
+        )
+      : v("div", { class: "hint" }, d.name && !formed ? tPol("只能用小写字母、数字和连字符，以字母开头") : tPol("发布后不可更改"));
     const form = v(
       "div",
       { class: "form" },
-      labeled(tGarden("代码", { $ctx: "块的种类" }), codeBox(d.code, pick)),
+      group(tPol("应用文件"), codeBox(d.code, pick)),
       ready && [
         v(
           "div",
           { class: "two" },
-          labeled(tKiln("名称"), text("title", "")),
-          labeled(
-            tIdentity("短名"),
-            text("name", "", true, nameEnd),
-            taken
-              ? v(
-                  "div",
-                  {
-                    class: "err",
-                    onClick: () => {
-                      screen = newVersion(appId(did, d.name));
-                    },
-                  },
-                  icon("i-alert"),
-                  tPol("改用「发新版本」"),
-                )
-              : v(
-                  "div",
-                  { class: "hint" },
-                  v("span", {}, tPol("发布后不可更改")),
-                  valid && v("span", {}, "ID ", v("code", {}, shortId(appId(did, d.name)))),
-                ),
-          ),
+          field(tKiln("名称"), input(d, "title")),
+          // The short name is the app's address: the box shows the address it makes.
+          field(tGarden("网址"), input(d, "name", true, nameEnd, v("span", { class: "end" }, addressOf(""))), nameUnder),
         ),
-        labeled(
-          tKiln("简介"),
-          text("summary", "", false, v("span", { class: "end" }, `${fmt.number(d.summary.length)} / ${fmt.number(SUMMARY_MAX)}`)),
-        ),
-        v(
-          "div",
-          { class: "two" },
-          labeled(
-            tPodcast("分类"),
-            v(
-              "div",
-              { class: "chips" },
-              CATEGORIES.map((c) =>
-                v(
-                  "span",
-                  {
-                    class: c === d.category ? "chip on" : "chip",
-                    onClick: () => {
-                      d.category = c;
-                    },
-                  },
-                  c,
-                ),
-              ),
-            ),
-          ),
-          labeled(tKiln("版本"), text("version", "", true)),
-        ),
-        labeled(
-          tPol("图标"),
-          v(
-            "div",
-            { class: "picker" },
-            COLORS.map((c) =>
-              v("span", {
-                class: c === d.color ? `sw ${c} sel` : `sw ${c}`,
-                title: c,
-                onClick: () => {
-                  d.color = c;
-                },
-              }),
-            ),
-          ),
-          v(
-            "div",
-            { class: "picker" },
-            APP_ICONS.map((g) =>
-              v(
-                "span",
-                {
-                  class: g === d.icon ? "gl sel" : "gl",
-                  onClick: () => {
-                    d.icon = g;
-                  },
-                },
-                icon(g),
-              ),
-            ),
-          ),
-          // The city's pictures: each comes with its own ground, so the color above is not used with one.
-          v(
-            "div",
-            { class: "picker" },
-            APP_ART.map((g) =>
-              v(
-                "span",
-                {
-                  class: g === d.icon ? `gl pic ${g} sel` : `gl pic ${g}`,
-                  onClick: () => {
-                    d.icon = g;
-                  },
-                },
-                icon(g),
-              ),
-            ),
-          ),
-        ),
-        labeled(
-          tPol("服务 · 从代码读出"),
-          ready.services.length > 0
-            ? v("div", { class: "rows" }, serviceRows(ready.services))
-            : v("p", { class: "none" }, tEmbassy("无", NONE)),
-          missingNote(ready.services),
-        ),
-        labeled(
-          tPol("数据 · 从代码读出"),
-          recordAccess(ready.grants).length > 0
-            ? v("div", { class: "rows" }, recordRows(recordAccess(ready.grants)))
-            : v("p", { class: "none" }, tEmbassy("无", NONE)),
-        ),
+        summaryField(d),
+        v("div", { class: "two" }, category, field(tKiln("版本"), input(d, "version", true))),
+        icons,
+        needs(ready),
       ],
-      err(d.error),
+    );
+    return formPage(
+      crumb(tPol("出品"), toList),
+      form,
+      preview(d),
+      d.error,
+      v("button", { class: "btn ghost", onClick: toList }, tKernel("取消")),
       v(
-        "div",
-        { class: "formfoot" },
-        v("button", { class: "btn ghost", onClick: toList }, tKernel("取消")),
-        v(
-          "button",
-          {
-            class: "btn accent",
-            disabled: !ready || !valid || taken || !d.title.trim() || !d.version.trim(),
-            onClick: () =>
-              act(
-                async () => {
-                  const code = d.code;
-                  if (!code?.manifest) throw new PushError("no code is read");
-                  await publish({ ...d, notes: "", code: code.text, manifest: code.manifest }, true);
-                  screen = { kind: "app", id: appId(did, d.name), more: false, error: undefined };
-                },
-                (t) => (d.error = t),
-              ),
-          },
-          icon("i-up"),
-          tKiln("发布"),
-        ),
+        "button",
+        {
+          class: "btn accent",
+          disabled: !ready || !formed || reserved || mineAlready !== undefined || over || !d.title.trim() || !d.version.trim(),
+          onClick: () =>
+            act(
+              async () => {
+                const code = d.code;
+                if (!code?.manifest) throw new PushError("no code is read");
+                if (length(d.summary) > SUMMARY_MAX) throw new PushError(`a summary is at most ${SUMMARY_MAX} characters`);
+                await publish({ ...d, notes: "", code: code.text, manifest: code.manifest }, true);
+                screen = { kind: "app", id: appId(did, d.name), more: false, error: undefined };
+              },
+              (t) => (d.error = t),
+            ),
+        },
+        icon("i-up"),
+        tKiln("发布"),
       ),
     );
-    const preview = v(
-      "div",
-      { class: "side" },
-      v("span", { class: "cap" }, tPol("工坊里的样子")),
-      v(
-        "article",
-        { class: "card" },
-        appIcon(d),
-        v("h4", {}, d.title || tKiln("名称")),
-        v("span", { class: "by" }, `${short(did)} · ${fmt.ago(Date.now())}`),
-        v("p", {}, d.summary || tKiln("简介")),
-        v("div", { class: "foot" }, v("span", { class: "btn accent sm" }, tKernel("安装"))),
-      ),
-    );
-    return [crumb(tPol("出品"), toList), v("div", { class: "cols" }, form, preview)];
   }
 
-  function newVersion(id: string): Screen {
-    return { kind: "version", draft: { app: id, code: undefined, version: "", notes: "", error: undefined } };
+  /**
+   * The form for a published app, filled in with what its current version says. `next`: for a new version, whose
+   * number is to be written (or read from the file's name); otherwise the current number, to change the details only.
+   */
+  function editScreen(a: PublishedApp, next: boolean, code?: Code): Screen {
+    const l = a.latest;
+    return {
+      kind: "edit",
+      draft: {
+        app: a.id,
+        code,
+        title: l.title,
+        summary: l.summary,
+        category: l.category,
+        color: l.color,
+        icon: l.icon,
+        version: next ? (code && versionIn(code.file)) || "" : l.version,
+        notes: "",
+        error: undefined,
+      },
+    };
   }
 
   function appPage(a: PublishedApp, more: boolean, problem: string | undefined): View {
@@ -808,6 +959,8 @@ export function apply(ctx: Context, config: Config): void {
     const set = (patch: { more?: boolean; error?: string | undefined }): void => {
       if (screen.kind === "app") Object.assign(screen, patch);
     };
+    // A change of details is written as the same version again: each version is listed once, as it last stood.
+    const versions = a.versions.filter((x, i, all) => all.findIndex((y) => y.version === x.version) === i);
     return [
       crumb(tPol("出品"), toList),
       v(
@@ -825,9 +978,20 @@ export function apply(ctx: Context, config: Config): void {
             v(
               "button",
               {
+                class: "btn",
+                onClick: () => {
+                  screen = editScreen(a, false);
+                },
+              },
+              tPodcast("编辑"),
+            ),
+          a.status === "published" &&
+            v(
+              "button",
+              {
                 class: "btn accent",
                 onClick: () => {
-                  screen = newVersion(a.id);
+                  screen = editScreen(a, true);
                 },
               },
               icon("i-up"),
@@ -860,11 +1024,10 @@ export function apply(ctx: Context, config: Config): void {
       v(
         "div",
         { class: "facts" },
-        fact(tIdentity("短名"), a.name, true),
+        fact(tGarden("网址"), addressOf(a.name), true),
         fact(tOs("当前版本"), l.version),
         fact(tPol("首次发布"), fmt.ago(a.first)),
         fact(tKiln("工坊"), here()),
-        fact("ID", shortId(a.id), true),
       ),
       v(
         "div",
@@ -873,13 +1036,12 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "div",
           { class: "versions" },
-          a.versions.map((x, i) =>
+          versions.map((x, i) =>
             v(
               "div",
               { class: "ver" },
               v("b", {}, x.version),
               v("span", {}, x.notes),
-              v("span", { class: "cid" }, shortCid(codeCid(x.code))),
               v("span", { class: "when" }, i === 0 ? tPol("{ago} · 当前", { ago: fmt.ago(x.at) }) : fmt.ago(x.at)),
             ),
           ),
@@ -888,90 +1050,86 @@ export function apply(ctx: Context, config: Config): void {
     ];
   }
 
-  function versionPage(d: VersionDraft, a: PublishedApp): View {
+  /**
+   * A published app's details, a new version of it, or both. The current version's code is kept until another file
+   * is picked: the details alone are written at the current version, and a new number makes a new version.
+   */
+  function editPage(d: EditDraft, a: PublishedApp): View {
     const l = a.latest;
-    const ready = d.code?.manifest;
+    const back = (): void => {
+      screen = { kind: "app", id: a.id, more: false, error: undefined };
+    };
     const pick = (code: Code): void => {
       d.code = code;
       d.error = undefined;
-      const guess = /-(\d+\.\d+\.\d+[0-9a-z.-]*)\.[cm]?js$/.exec(code.file)?.[1];
+      const guess = versionIn(code.file);
       if (guess) d.version = guess;
     };
-    const repeated = a.versions.some((x) => x.version === d.version.trim());
-    const diff = ready ? differences(l, ready) : undefined;
-    return [
-      crumb(l.title, () => {
-        screen = { kind: "app", id: a.id, more: false, error: undefined };
-      }),
+    const version = d.version.trim();
+    const code = d.code?.text ?? l.code;
+    const manifest: Manifest | undefined = d.code ? d.code.manifest : { services: l.services, grants: l.grants };
+    // The same code at the current number changes the details only; anything else is a new version.
+    const details = code === l.code && version === l.version;
+    const repeated = !details && a.versions.some((x) => x.version === version);
+    const changed = (["title", "summary", "category", "color", "icon"] as const).some((k) => d[k] !== l[k]);
+    const over = length(d.summary) > SUMMARY_MAX;
+    const diff = d.code?.manifest ? differences(l, d.code.manifest) : undefined;
+    const versionEnd = details
+      ? v("span", { class: "end" }, tOs("当前版本"))
+      : repeated
+        ? v("span", { class: "end bad" }, tPol("已发布过"))
+        : v("span", { class: "end" }, tPol("上一版 {version}", { version: l.version }));
+    const form = v(
+      "div",
+      { class: "form" },
+      group(tPol("应用文件"), codeBox(d.code, pick, { version: l.version, size: bytesOf(l.code) })),
       v(
         "div",
-        { class: "form narrow" },
-        labeled(tGarden("代码", { $ctx: "块的种类" }), codeBox(d.code, pick)),
-        v(
-          "div",
-          { class: "two" },
-          labeled(
-            tKiln("版本"),
-            v(
-              "div",
-              { class: "input mono" },
-              v("input", { value: d.version, onInput: (t) => (d.version = t) }),
-              repeated
-                ? v("span", { class: "end bad" }, tPol("已发布过"))
-                : v("span", { class: "end" }, tPol("上一版 {version}", { version: l.version })),
-            ),
-          ),
-          labeled(tKiln("更新说明"), v("div", { class: "input" }, v("input", { value: d.notes, onInput: (t) => (d.notes = t) }))),
-        ),
-        diff &&
-          labeled(
-            tPol("和上一版的差别"),
-            diff.services.length + diff.records.length > 0
-              ? v(
-                  "div",
-                  { class: "rows" },
-                  serviceRows(diff.services, tPol("新增服务")),
-                  recordRows(diff.records, (x) => (x.sign ? tPol("新增签名") : x.write ? tPol("新增写入") : tPol("新增读取"))),
-                )
-              : v("p", { class: "none" }, tEmbassy("无", NONE)),
-            missingNote(diff.services),
-          ),
-        err(d.error),
-        v(
-          "div",
-          { class: "formfoot" },
-          v(
-            "button",
-            {
-              class: "btn ghost",
-              onClick: () => {
-                screen = { kind: "app", id: a.id, more: false, error: undefined };
-              },
-            },
-            tKernel("取消"),
-          ),
-          v(
-            "button",
-            {
-              class: "btn accent",
-              disabled: !ready || !d.version.trim() || repeated,
-              onClick: () =>
-                act(
-                  async () => {
-                    const code = d.code;
-                    if (!code?.manifest) throw new PushError("no code is read");
-                    await publish({ ...l, version: d.version, notes: d.notes, code: code.text, manifest: code.manifest }, false);
-                    screen = { kind: "app", id: a.id, more: false, error: undefined };
-                  },
-                  (t) => (d.error = t),
-                ),
-            },
-            icon("i-up"),
-            d.version.trim() ? tPol("发布 {version}", { version: d.version.trim() }) : tKiln("发布"),
-          ),
-        ),
+        { class: "two" },
+        field(tKiln("版本"), input(d, "version", true, versionEnd)),
+        !details && field(tKiln("更新说明"), input(d, "notes")),
       ),
-    ];
+      diff &&
+        group(
+          tPol("和上一版的差别"),
+          diff.services.length + diff.records.length > 0
+            ? v("div", { class: "rows" }, serviceRows(diff.services, true), recordRows(diff.records, true))
+            : v("p", { class: "none" }, tEmbassy("无", NONE)),
+          missingNote(diff.services),
+        ),
+      field(tKiln("名称"), input(d, "title")),
+      summaryField(d),
+      looks(d),
+    );
+    return formPage(
+      crumb(l.title, back),
+      form,
+      preview(d),
+      d.error,
+      v("button", { class: "btn ghost", onClick: back }, tKernel("取消")),
+      v(
+        "button",
+        {
+          class: "btn accent",
+          disabled: !manifest || !version || repeated || over || !d.title.trim() || (details && !changed),
+          onClick: () =>
+            act(
+              async () => {
+                if (!manifest) throw new PushError("no code is read");
+                if (length(d.summary) > SUMMARY_MAX) throw new PushError(`a summary is at most ${SUMMARY_MAX} characters`);
+                const { title, summary, category, color, icon } = d;
+                // The details alone keep what the version said of itself.
+                const notes = details ? l.notes : d.notes;
+                await publish({ ...l, title, summary, category, color, icon, version, notes, code, manifest }, false);
+                back();
+              },
+              (t) => (d.error = t),
+            ),
+        },
+        details ? null : icon("i-up"),
+        details ? tOs("保存") : version ? tPol("发布 {version}", { version }) : tKiln("发布"),
+      ),
+    );
   }
 
   function fact(k: string, value: string, mono = false): View {
@@ -986,9 +1144,9 @@ export function apply(ctx: Context, config: Config): void {
     else if (screen.kind === "app") {
       const a = app(screen.id);
       body = a ? appPage(a, screen.more, screen.error) : list();
-    } else if (screen.kind === "version") {
+    } else if (screen.kind === "edit") {
       const a = app(screen.draft.app);
-      body = a?.status === "published" ? versionPage(screen.draft, a) : a ? appPage(a, false, undefined) : list();
+      body = a?.status === "published" ? editPage(screen.draft, a) : a ? appPage(a, false, undefined) : list();
     } else body = list();
     return v("div", { class: "app push" }, body);
   });
@@ -1011,10 +1169,7 @@ function short(did: string): string {
   return did.length > 20 ? `${did.slice(0, 12)}…${did.slice(-4)}` : did;
 }
 
-function shortId(id: string): string {
-  return `${id.slice(0, 4)}…${id.slice(-4)}`;
-}
-
-function shortCid(cid: string): string {
-  return `${cid.slice(0, 7)}…${cid.slice(-4)}`;
+/** The size of an app's code as a file: its UTF-8 bytes. */
+function bytesOf(code: string): number {
+  return new TextEncoder().encode(code).length;
 }

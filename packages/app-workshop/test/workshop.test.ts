@@ -578,6 +578,23 @@ test("已装 counts and groups the rows its list shows: not the apps for the cit
   expect(text(withClass(installed, "group", "自行安装"))).toContain("助手");
 });
 
+test("a card names its publisher as their card does, or no one: never a piece of their DID", async () => {
+  await publish("cast", "播客", "1.0.0", bundle(["slots"], {}), {});
+  const byline = (): string =>
+    text(withClass(draw(), "card", "播客")?.children.find((c) => (c as ViewElement)?.props?.class === "by") ?? null);
+  await shows("播客");
+  // No card yet: when it was published, and nothing of who.
+  expect(byline()).not.toContain("did:");
+  expect(byline()).not.toContain("·");
+  await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿明", bio: "", links: [] } }));
+  // The name is read once a page asks, and the card is drawn with it from then on.
+  await vi.waitFor(() => expect(byline()).toMatch(/^阿明 · /), { timeout: 4000 });
+  // The search finds the app by the publisher's name.
+  const search = elements(draw()).find((e) => e.tag === "input" && e.props.onInput);
+  search?.props.onInput?.("阿明");
+  expect(text(draw())).toContain("播客");
+});
+
 test("an app's page says its services and its author in people's words: 播客订阅 for feed, the author's name from their card", async () => {
   await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿明", bio: "", links: [] } }));
   await publish("cast", "播客", "1.0.0", bundle({ required: ["slots"], optional: ["svc.feed"] }, {}), {}, ["feed"]);
