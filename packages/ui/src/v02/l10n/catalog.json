@@ -16155,6 +16155,22 @@
   }
  },
  "health": {
+  "0j8620owc2x": {
+   "s": "更多",
+   "f": [
+    "src/apps/health/app.tsx",
+    "src/apps/health/more.tsx",
+    "src/apps/health/parts.tsx"
+   ]
+  },
+  "00vzq7l8wd4": {
+   "s": "记录",
+   "f": [
+    "src/apps/health/app.tsx",
+    "src/apps/health/manual.tsx",
+    "src/apps/health/parts.tsx"
+   ]
+  },
   "1x9rjoba43d": {
    "s": "Apple 健康",
    "f": [
@@ -16169,8 +16185,6 @@
     "src/apps/health/home.tsx",
     "src/apps/health/more.tsx",
     "src/apps/health/personal.tsx",
-    "src/apps/health/seca-self.tsx",
-    "src/apps/health/self.tsx",
     "src/apps/health/whoop.tsx"
    ]
   },
@@ -16223,6 +16237,14 @@
    "s": "新增 {n, number} 条",
    "f": [
     "src/apps/health/apple-import.tsx"
+   ]
+  },
+  "287vkzy6wfj": {
+   "s": "本机数据库打开后才能使用",
+   "f": [
+    "src/apps/health/apple-import.tsx",
+    "src/apps/health/more.tsx",
+    "src/apps/health/whoop.tsx"
    ]
   },
   "24ycl0aemxl": {
@@ -16440,7 +16462,8 @@
   "0mpw2lzli56": {
    "s": "无法读取数据",
    "f": [
-    "src/apps/health/home.tsx"
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx"
    ]
   },
   "18brgzkgyax": {
@@ -16471,6 +16494,17 @@
     "src/apps/health/share.tsx"
    ]
   },
+  "01tcse9gvc1": {
+   "s": "正在打开…",
+   "f": [
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx",
+    "src/apps/health/seca-self.tsx",
+    "src/apps/health/seca.tsx",
+    "src/apps/health/share.tsx",
+    "src/apps/health/view.tsx"
+   ]
+  },
   "1z1pkzfp308": {
    "s": "正在解密数据",
    "f": [
@@ -16479,6 +16513,12 @@
   },
   "2e0a2xoti19": {
    "s": "此浏览器无法使用本机存储",
+   "f": [
+    "src/apps/health/home.tsx"
+   ]
+  },
+  "1c0i24v4fg0": {
+   "s": "比平时慢，可以刷新页面再试",
    "f": [
     "src/apps/health/home.tsx"
    ]
@@ -16525,7 +16565,8 @@
   "02nkgl5erac": {
    "s": "请重试，仍失败时请刷新页面",
    "f": [
-    "src/apps/health/home.tsx"
+    "src/apps/health/home.tsx",
+    "src/apps/health/review.tsx"
    ]
   },
   "0tf2a21daur": {
@@ -16547,6 +16588,7 @@
    "f": [
     "src/apps/health/home.tsx",
     "src/apps/health/identity.tsx",
+    "src/apps/health/review.tsx",
     "src/apps/health/self.tsx",
     "src/apps/health/view.tsx"
    ]
@@ -16596,7 +16638,8 @@
   "11b7hv9q1xl": {
    "s": "数据存放",
    "f": [
-    "src/apps/health/identity.tsx"
+    "src/apps/health/identity.tsx",
+    "src/apps/health/privacy.tsx"
    ]
   },
   "05sshwdy9ty": {
@@ -16706,6 +16749,12 @@
     "src/apps/health/review.tsx"
    ]
   },
+  "1o47med06xa": {
+   "s": "已保存",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
   "1gilmjrk3gp": {
    "s": "或手动填写",
    "f": [
@@ -16754,13 +16803,6 @@
     "src/apps/health/manual.tsx"
    ]
   },
-  "00vzq7l8wd4": {
-   "s": "记录",
-   "f": [
-    "src/apps/health/manual.tsx",
-    "src/apps/health/parts.tsx"
-   ]
-  },
   "0ootyszx8s8": {
    "s": "请先填写数值",
    "f": [
@@ -16775,6 +16817,12 @@
   },
   "0rpgwqds3n0": {
    "s": "请先选择指标",
+   "f": [
+    "src/apps/health/manual.tsx"
+   ]
+  },
+  "1r6g028fyep": {
+   "s": "请填写数字",
    "f": [
     "src/apps/health/manual.tsx"
    ]
@@ -16954,13 +17002,6 @@
     "src/apps/health/more.tsx"
    ]
   },
-  "0j8620owc2x": {
-   "s": "更多",
-   "f": [
-    "src/apps/health/more.tsx",
-    "src/apps/health/parts.tsx"
-   ]
-  },
   "06s742xyqi7": {
    "s": "有 {n, number} 个指标和本机的单位不同，这些数据未导入",
    "f": [
@@ -16999,6 +17040,13 @@
    "s": "选择备份文件",
    "f": [
     "src/apps/health/more.tsx"
+   ]
+  },
+  "1hvn6dg92uy": {
+   "s": "隐私说明",
+   "f": [
+    "src/apps/health/more.tsx",
+    "src/apps/health/privacy.tsx"
    ]
   },
   "1upthh6sr1z": {
@@ -18167,6 +18215,73 @@
     "src/apps/health/personal.tsx"
    ]
   },
+  "02k951driic": {
+   "s": "你记录和导入的健康数据加密保存在这个浏览器里，只在这台设备上，不会上传到云端。",
+   "prev": [
+    "1v9p3a8ichy"
+   ],
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "27w1wmo0s9p": {
+   "s": "健康应用非常重视你的隐私。",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "00r943a2sz7": {
+   "s": "化验单识别完全在本机完成，照片不会上传。首次使用需下载识别模型。",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "26s0fboej9d": {
+   "s": "后续会推出 macOS、Windows、Android 和 iOS 版。",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "06kj93caqd7": {
+   "s": "后续版本",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "09kk0bxilzs": {
+   "s": "检测室的结果加密传送（部分 PDF 文件虽然未加密，但也通过随机的文件名让外部用户无法获取），只有你的设备能打开。检测室会记录你使用过的设备和日期，供服务人员查看。",
+   "prev": [
+    "0sbb880wbqp",
+    "1mihxml22wu"
+   ],
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "1fpj8ma5no5": {
+   "s": "清除浏览器数据、换设备或换浏览器后，数据会丢失。请定期在「备份与换设备」里导出备份。",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "1i1a1vbnwgg": {
+   "s": "这些版本会提供 MCP 服务：AI 助手只能在你审核并允许的权限内读取健康数据。",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "1zezaqk1yta": {
+   "s": "连接 WHOOP 后，同步的数据经服务器转发，不会保存。",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
+  "0igig0magml": {
+   "s": "隐私保护",
+   "f": [
+    "src/apps/health/privacy.tsx"
+   ]
+  },
   "0eu30nxv7zq": {
    "s": "从服务台取回密文",
    "f": [
@@ -18463,15 +18578,6 @@
     "src/apps/health/review.tsx"
    ]
   },
-  "2a07g3pjvs6": {
-   "s": "5 分钟内未等到新的测量",
-   "prev": [
-    "0p1njuvkuxd"
-   ],
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
   "1j0a8y2xxuq": {
    "s": "上一位可能仍在测量，请确认设备上无人后再开始",
    "f": [
@@ -18530,13 +18636,10 @@
     "src/apps/health/seca-self.tsx"
    ]
   },
-  "01tcse9gvc1": {
-   "s": "正在打开…",
+  "1ov5yy17rng": {
+   "s": "正在开始…",
    "f": [
-    "src/apps/health/seca-self.tsx",
-    "src/apps/health/seca.tsx",
-    "src/apps/health/share.tsx",
-    "src/apps/health/view.tsx"
+    "src/apps/health/seca-self.tsx"
    ]
   },
   "1yrh78rg4w7": {
@@ -18547,6 +18650,16 @@
   },
   "0evm9xce5uc": {
    "s": "正在等待结果，已等 {n, number} 分钟（最多 10 分钟）",
+   "f": [
+    "src/apps/health/seca-self.tsx"
+   ]
+  },
+  "0r6rhd1rrbq": {
+   "s": "没有等到新的测量",
+   "prev": [
+    "2a07g3pjvs6",
+    "0p1njuvkuxd"
+   ],
    "f": [
     "src/apps/health/seca-self.tsx"
    ]
@@ -18617,6 +18730,12 @@
     "src/apps/health/seca.tsx"
    ]
   },
+  "0kx9a1lqsgj": {
+   "s": "{n, number} 次测量的走势",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
   "2gkn8vukigp": {
    "s": "PDF 报告",
    "f": [
@@ -18635,8 +18754,11 @@
     "src/apps/health/seca.tsx"
    ]
   },
-  "0jlne4u5b0n": {
-   "s": "与上次相比",
+  "297rpjoy8kj": {
+   "s": "与上次相比 {d}",
+   "prev": [
+    "0jlne4u5b0n"
+   ],
    "f": [
     "src/apps/health/seca.tsx"
    ]
@@ -18793,6 +18915,12 @@
   },
   "0l71n38ktub": {
    "s": "暂无身体成分数据",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "12ilft03cui": {
+   "s": "本次",
    "f": [
     "src/apps/health/seca.tsx"
    ]
@@ -18979,6 +19107,12 @@
   },
   "0dpdp3nlvff": {
    "s": "躯干",
+   "f": [
+    "src/apps/health/seca.tsx"
+   ]
+  },
+  "0o36gch9j2b": {
+   "s": "较上次",
    "f": [
     "src/apps/health/seca.tsx"
    ]
@@ -19187,6 +19321,12 @@
     "src/apps/health/share.tsx"
    ]
   },
+  "0lru4vbewze": {
+   "s": "已下载",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
   "11ukyi2c007": {
    "s": "常规化验",
    "f": [
@@ -19291,6 +19431,12 @@
   },
   "0ao3gwcrrmx": {
    "s": "这段时间内暂无数据",
+   "f": [
+    "src/apps/health/share.tsx"
+   ]
+  },
+  "0p83yxk5zij": {
+   "s": "选好性别和出生年月才能导出",
    "f": [
     "src/apps/health/share.tsx"
    ]

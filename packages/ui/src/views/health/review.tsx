@@ -1,17 +1,17 @@
 /* 待确认：检测结果里不认得的指标或单位整份先到这里（协议 2.3 第 4 步），用户逐行对上指标、选单位或略过，确认后才写入、才可见。
    丢弃是擦除，同一份以后不再收（id 留墓碑），要先弹确认。 */
 import { CircleCheck } from "lucide-react";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { domain, fmt } from "../../v02/lib/i18n.js";
-import { AlertDialog } from "../../v02/ui/alert-dialog";
 import { Button } from "../../v02/ui/button";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
+import { Notice } from "./home.tsx";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
-import { MetricPicker, TopBar, UnitChoice } from "./parts.tsx";
+import { Confirm, MetricPicker, TopBar, UnitChoice } from "./parts.tsx";
 import { duplicateLines, initLines, type LineState, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 import { OcrCard } from "./review-ocr.tsx";
 
@@ -113,7 +113,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
         <Button variant="primary" disabled={!ready || busy} onClick={() => void confirm()}>
           {t("确认")}
         </Button>
-        <AlertDialog
+        <Confirm
           trigger={<Button variant="danger">{t("丢弃")}</Button>}
           title={t("丢弃此结果？")}
           description={t("丢弃后无法恢复", { $key: true })}
@@ -130,6 +130,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
 export function Review({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
   const [items, setItems] = useState<ReviewItem[] | null>(null);
   const [known, setKnown] = useState<Map<string, MetricHit>>(new Map());
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     const list = (await deps.db.rpc.reviews()).filter((i) => isResult(i.candidates) || isOcr(i.candidates));
     const codes = list.flatMap((i) =>
@@ -138,18 +139,48 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
         : (i.candidates as ResultCandidates).lines.map((l) => l.code),
     );
     const hits = codes.length ? await deps.db.rpc.metricsByCode({ codes }) : [];
-    setKnown(new Map(hits.map((m) => [m.code, m])));
-    setItems(list);
+    return { list, hits };
   }, [deps]);
   /* 库还没开好就 rpc 会被拒、结果悄悄丢掉（直接打开 /health/review 时会这样）：等就绪再取 */
   const ready = useSyncExternalStore(deps.db.subscribe, deps.db.status).state === "ready";
+  /* 读不出来要说，不能空白一片 */
+  /* 只认最后一次读的结果（连按重试时早发的晚回来不算），离开页面后也不再动 */
+  const seq = useRef(0);
+  useEffect(
+    () => () => {
+      seq.current = -1;
+    },
+    [],
+  );
+  const reload = useCallback(() => {
+    const n = ++seq.current;
+    setFailed(false);
+    load().then(
+      ({ list, hits }) => {
+        if (n !== seq.current) return;
+        setKnown(new Map(hits.map((m) => [m.code, m])));
+        setItems(list);
+      },
+      () => {
+        /* 读不出来：旧的列表不再摆着（刚处理的那张还在上面，再点只会出错） */
+        if (n !== seq.current) return;
+        setFailed(true);
+        setItems(null);
+      },
+    );
+  }, [load]);
   useEffect(() => {
-    if (ready) load().catch(() => {});
-  }, [load, ready]);
+    if (ready) reload();
+  }, [reload, ready]);
 
   return (
     <div className="h-page h-review">
       <TopBar title={t("待确认")} back="page" onBack={back} />
+      {failed ? (
+        <Notice title={t("无法读取数据")} body={t("请重试，仍失败时请刷新页面")} action={<Button onClick={reload}>{t("重试")}</Button>} />
+      ) : items === null ? (
+        <p className="h-note">{t("正在打开…")}</p>
+      ) : null}
       {items?.length ? <p className="h-help">{t("确认后才会显示在看板上")}</p> : null}
       {items && !items.length ? (
         <div className="h-hold">
@@ -168,7 +199,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
             known={known}
             done={() => {
               changed();
-              load().catch(() => {});
+              reload();
             }}
           />
         ) : (
@@ -179,7 +210,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
             known={known}
             done={() => {
               changed();
-              load().catch(() => {});
+              reload();
             }}
           />
         ),

@@ -1,7 +1,8 @@
 /* seca mBCA Pro 身体成分报告：仿 seca 网页 Measurement 的 Single 视图，21 张图同一顺序。
-   默认看最新一次；右上角「历史」列出全部测量，点一次看那一次。每张卡有和上一次比的变化，测过两次以上时画走势。
+   默认看最新一次；右上角「历史」列出全部测量，点一次看那一次。每张卡在数值旁边写和上一次比的变化（箭头和差值，不分好坏），
+   测满 3 次才在卡片底部画走势（每次一个点，本次实心，下面写起止日期）：两次只是一段直线，看着像画坏了的分隔线。
    只有数值：seca 网页上的参考区间、评级、年龄百分位不在导出的数据里，这里不画。 */
-import { Check, ChevronRight, History } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
@@ -19,9 +20,10 @@ import {
   type Segment,
   SSMM,
   SSMM_BI,
-  seriesOf,
-  sparkPoints,
+  TREND_MIN,
   textOf,
+  trendOf,
+  trendXY,
   WEIGHT_LEVELS,
   zPos,
 } from "./seca-model.ts";
@@ -30,6 +32,7 @@ const t = domain("health");
 
 const n = (v: number, digits: number) => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
+const day = (ms: number) => fmt.date(ms);
 
 const U = { kg: "kg", kgm2: "kg/m²", pct: "%", l: "L", ohm: "Ω", deg: "°", cm: "cm", kcal: "kcal/d", pts: "" } as const;
 
@@ -69,25 +72,64 @@ interface Ctx {
   i: number;
 }
 
-function Delta({ ctx, code, digits, scale = 1 }: { ctx: Ctx; code: string; digits: number; scale?: number }) {
+/** 和上一次比：箭头加差值的绝对值，不涂好坏的颜色（体脂降是好事，肌肉降不是）。label 为假时只有箭头和数（人形图里的五段） */
+function Delta({
+  ctx,
+  code,
+  digits,
+  scale = 1,
+  unit,
+  label = true,
+}: {
+  ctx: Ctx;
+  code: string;
+  digits: number;
+  scale?: number;
+  unit?: string;
+  label?: boolean;
+}) {
   const raw = deltaOf(ctx.scans, ctx.i, code);
   /* 按显示的位数四舍五入后是 0 的不显示（没变就不写「0.0」） */
   const d = raw === null ? null : Number((raw * scale).toFixed(digits));
   if (d === null || d === 0) return null;
+  const signed = fmt.number(d, { signDisplay: "exceptZero", minimumFractionDigits: digits, maximumFractionDigits: digits });
   return (
-    <small className="h-sec-d" title={t("与上次相比")}>
-      {fmt.number(d, { signDisplay: "exceptZero", minimumFractionDigits: digits, maximumFractionDigits: digits })}
-    </small>
+    <span className="h-sec-d" data-dir={d > 0 ? "up" : "down"} role="img" aria-label={t("与上次相比 {d}", { d: unit ? `${signed} ${unit}` : signed })}>
+      {label ? <span className="h-sec-dl">{t("较上次")}</span> : null}
+      {d > 0 ? <ArrowUp /> : <ArrowDown />}
+      {n(Math.abs(d), digits)}
+    </span>
   );
 }
 
-function Spark({ ctx, code }: { ctx: Ctx; code: string }) {
-  const pts = sparkPoints(seriesOf(ctx.scans, ctx.i, code), 120, 28);
-  if (!pts) return null;
+/** 走势：测满 TREND_MIN 次才画。线和底色用 SVG 拉伸铺满，点用 HTML 放，拉伸了也是圆的 */
+function Trend({ ctx, code }: { ctx: Ctx; code: string }) {
+  const pts = trendOf(ctx.scans, ctx.i, code);
+  if (pts.length < TREND_MIN) return null;
+  const xy = trendXY(pts.map((p) => p.v));
+  const line = xy.map((p) => `${p.x},${p.y}`).join(" ");
+  const last = xy.length - 1;
   return (
-    <svg className="h-sec-spark" viewBox="0 0 120 28" aria-hidden="true" preserveAspectRatio="none">
-      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
+    <figure className="h-sec-trend" aria-label={t("{n, number} 次测量的走势", { n: pts.length })}>
+      <div className="h-sec-plot">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <polygon points={`${xy[0].x},100 ${line} ${xy[last].x},100`} className="h-sec-area" />
+          <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        </svg>
+        {xy.map((p, k) => (
+          <span
+            key={pts[k].at}
+            className="h-sec-dot"
+            data-now={k === last ? "" : undefined}
+            style={{ insetInlineStart: `${p.x}%`, insetBlockStart: `${p.y}%` }}
+          />
+        ))}
+      </div>
+      <figcaption>
+        <small>{day(pts[0].at)}</small>
+        <small>{t("本次")}</small>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -136,11 +178,13 @@ function Card({
       </header>
       {main ? (
         v !== null ? (
-          <p className="h-sec-v">
-            <b>{n(v * (main.scale ?? 1), main.digits)}</b>
-            {main.unit ? <small> {main.unit}</small> : null}
-            <Delta ctx={ctx} code={main.code} digits={main.digits} scale={main.scale ?? 1} />
-          </p>
+          <div className="h-sec-vrow">
+            <p className="h-sec-v">
+              <b>{n(v * (main.scale ?? 1), main.digits)}</b>
+              {main.unit ? <small> {main.unit}</small> : null}
+            </p>
+            <Delta ctx={ctx} code={main.code} digits={main.digits} scale={main.scale ?? 1} unit={main.unit} />
+          </div>
         ) : (
           <p className="h-note">{missing ?? t("无数据")}</p>
         )
@@ -163,7 +207,7 @@ function Card({
           })}
         </dl>
       ) : null}
-      {main && v !== null ? <Spark ctx={ctx} code={main.code} /> : null}
+      {main && v !== null ? <Trend ctx={ctx} code={main.code} /> : null}
     </section>
   );
 }
@@ -196,7 +240,7 @@ function Segments({ ctx, codes }: { ctx: Ctx; codes: Record<Segment, string> }) 
           {v === null ? "–" : n(v, 2)}
           {v === null ? null : <small> kg</small>}
         </b>
-        <Delta ctx={ctx} code={codes[seg]} digits={2} />
+        <Delta ctx={ctx} code={codes[seg]} digits={2} unit="kg" label={false} />
       </div>
     );
   };

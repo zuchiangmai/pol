@@ -4,14 +4,13 @@
    点「导出」时同步生成文件、马上分享），不能就下载。 */
 import { useEffect, useMemo, useState } from "react";
 import { domain } from "../../v02/lib/i18n.js";
-import { AlertDialog } from "../../v02/ui/alert-dialog";
 import { Button } from "../../v02/ui/button";
 import { Input } from "../../v02/ui/input";
 import type { Deps } from "./deps.ts";
 import { buildCsv, type CsvLabels, type ExportRow } from "./export-csv.ts";
 import { GROUPS, type GroupKey, groupOf, isSensitive } from "./export-groups.ts";
 import { metricName, resultText } from "./names.ts";
-import { TopBar } from "./parts.tsx";
+import { Confirm, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 const DAY = 86_400_000;
@@ -147,7 +146,10 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     const csv = buildCsv(rows, { dateOnly, labels: labels(), ...(basic ? { basic: { sex, birth } } : {}) });
     const name = csvName(deps.now());
     void deps.shareFile(new File([csv], name, { type: "text/csv" })).then((r) => {
-      if (r === "unsupported" || r === "failed") deps.save(name, new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      if (r === "unsupported" || r === "failed") {
+        deps.save(name, new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        deps.os.toast(t("已下载"));
+      }
     });
   };
 
@@ -220,7 +222,9 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
             <input type="checkbox" checked={dateOnly} onChange={() => setDateOnly(!dateOnly)} />
             <span>{t("只保留日期，不带具体时刻")}</span>
           </label>
-          <AlertDialog
+          {/* 导出键灰着要说为什么 */}
+          {rows.length > 0 && !basicReady ? <p className="h-m">{t("选好性别和出生年月才能导出")}</p> : null}
+          <Confirm
             trigger={
               <Button variant="primary" disabled={!ready}>
                 {t("导出 {n, number} 条", { n: rows.length })}

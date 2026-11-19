@@ -11,20 +11,23 @@
      health/share      给外部分析（导出 CSV）     share.tsx
      health/profile    我的档案（性别、出生年月、身高、体重）  personal.tsx
      health/licenses   开源许可（不用开库）       licenses.tsx
+     health/privacy    隐私说明（不用开库）       privacy.tsx
    打开时开库（worker）；库开好时同步一次 WHOOP（连接过、离上次超过 1 小时才真的去拉）；收件轮询只在页面开着时：打开、切回前台、每 5 分钟；出示身份码或扫自助码后 1 小时内每 30 秒（poll.ts）。
    收到的结果自动入库，过程显示进度面板；没有检测室公钥清单时（未配置）不轮询、不显示进度。 */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { domain } from "../../v02/lib/i18n.js";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps, ViewOs } from "./deps.ts";
-import { BusyPage, Home } from "./home.tsx";
+import { DbNotice, DbPage, Home } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
 import { Manual } from "./manual.tsx";
 import { dbView } from "./model.ts";
 import { More } from "./more.tsx";
-import { SideNav, Tabs } from "./parts.tsx";
+import { SheetHost, SideNav, Tabs } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
+import { Privacy } from "./privacy.tsx";
 import { Progress, progressOf } from "./progress.tsx";
 import { Review } from "./review.tsx";
 import { SecaReport } from "./seca.tsx";
@@ -32,13 +35,27 @@ import { SecaSelf } from "./seca-self.tsx";
 import { SelfService } from "./self.tsx";
 import { deviceOf, secaDeviceOf } from "./self-flow.ts";
 import { Share } from "./share.tsx";
-import { WhoopReturn } from "./whoop.tsx";
+import { abandonedText, WhoopReturn } from "./whoop.tsx";
+
+const t = domain("health");
+
+/** 底部导航的三页和各自的地址 */
+type Tab = "home" | "add" | "more";
+const TAB_PATH: Record<Tab, string> = { home: "health", add: "health/add", more: "health/more" };
 
 export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: Deps }) {
   const status = useSyncExternalStore(deps.db.subscribe, deps.db.status);
-  const view = dbView(status);
+  /* 被占着、打不开时会自动或手动再试，试的那一下状态是 opening：页面照样按上次的失败显示，
+     不然「更多」顶上的说明一闪一闪、下面的行跟着上下跳，点错行 */
+  const raw = dbView(status);
+  const lastFail = useRef<"busy" | "nostore" | "broken" | null>(null);
+  if (raw === "ready") lastFail.current = null;
+  else if (raw !== "opening") lastFail.current = raw;
+  const view = raw === "opening" && lastFail.current ? lastFail.current : raw;
   const ready = view === "ready";
   const [version, setVersion] = useState(0);
+  /* 应用根：弹出的纸都挂在这里（parts.tsx 的 SheetHost） */
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [rows, setRows] = useState<LatestRow[] | null>(null);
   /* 库开好了但读数据失败：首页说出来、给重试，不然一直停在等待页上 */
   const [readFailed, setReadFailed] = useState(false);
@@ -48,7 +65,13 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
   const poller = useRef<Poller | null>(null);
+  /* 点了「重试」：按钮写「正在打开…」、灰着，直到这次打开有结果（每 3 秒的自动重试不算，免得字一闪一闪） */
+  const [trying, setTrying] = useState(false);
   const retry = useCallback(() => void deps.db.open(), [deps]);
+  const retryNow = useCallback(() => {
+    setTrying(true);
+    void deps.db.open().finally(() => setTrying(false));
+  }, [deps]);
   /* 出示身份码时轮询还没起来（库在开）：记着，起来时就加速 */
   const wantBoost = useRef(false);
   const inbox = useSyncExternalStore(deps.inbox.subscribe, deps.inbox.state);
@@ -90,12 +113,12 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
 
   /* 被另一个标签页占着时每 3 秒自动再试一次（页面看得见时），别的标签页一关就能用 */
   useEffect(() => {
-    if (view !== "busy") return;
+    if (raw !== "busy") return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "hidden") retry();
     }, 3000);
     return () => clearInterval(timer);
-  }, [view, retry]);
+  }, [raw, retry]);
 
   /* 收件轮询：只在页面开着、库开好、配置了检测室公钥时 */
   useEffect(() => {
@@ -132,6 +155,16 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
 
   const go = useCallback((path: string) => os.go(path), [os]);
   const home = useCallback(() => os.go("health"), [os]);
+  /* 点进去的页（待确认、身份码、身体成分、自助检测……）左上的返回：回到点进来的那个底部导航页，直接打开的回看板 */
+  const tab = useRef<Tab>("home");
+  const up = useCallback(() => os.go(TAB_PATH[tab.current]), [os]);
+  const toMore = useCallback(() => os.go("health/more"), [os]);
+  /* WHOOP 授权跳回来那一页遇到库被占着、按了返回：这次带回来的授权用不上了，说一声 */
+  const leaveWhoop = useCallback(() => {
+    const msg = abandonedText(deps.takeQuery());
+    if (msg) os.toast(msg.text, msg.bad);
+    os.go("health/more");
+  }, [deps, os]);
   const nameOf = useCallback((id: string) => id.slice(0, 8), []);
   const device = deviceOf(sub);
   const secaDevice = secaDeviceOf(sub);
@@ -168,10 +201,10 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
     };
   }, [ready, onWhoopPage, deps, refresh]);
   const whoopDone = useCallback(
-    (msg: { bad: boolean; text: string } | null) => {
+    (msg: { bad: boolean; text: string } | null, here: boolean) => {
       if (msg) os.toast(msg.text, msg.bad);
       refresh();
-      os.go("health/more");
+      if (here) os.go("health/more");
     },
     [os, refresh],
   );
@@ -179,24 +212,39 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   const first = status.state === "ready" && status.first && tip;
 
   let page: React.ReactNode;
-  let at: "home" | "add" | "more" | null = null;
+  let at: Tab | null = null;
   const needsDb = sub === "add" || sub === "review" || sub === "more" || sub === "seca" || sub === "whoop" || sub === "share" || sub === "profile";
-  if (needsDb && view === "busy") page = <BusyPage onRetry={retry} back={home} />;
-  else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} />;
-  else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={home} />;
-  else if (sub === "licenses") page = <Licenses back={() => os.go("health/more")} />;
-  else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={home} />;
-  else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={home} />;
+  if (needsDb && (view === "busy" || view === "nostore" || view === "broken")) {
+    /* 记录、更多照样是底部导航的一页：不放返回，导航在 */
+    if (sub === "add" || sub === "more") at = sub;
+    /* 更多：页照样摆出来，说明放在最上面（开源许可、检测室不用库）；记录没有返回：标题写这一页的名字，看得出在哪 */
+    if (sub === "more")
+      page = <More deps={deps} changed={refresh} stamp={version} dbReady={false} notice={<DbNotice view={view} onRetry={retryNow} trying={trying} />} />;
+    else
+      page = (
+        <DbPage
+          view={view}
+          onRetry={retryNow}
+          trying={trying}
+          {...(at ? { title: at === "add" ? t("记录") : t("更多") } : { back: onWhoopPage ? leaveWhoop : up })}
+        />
+      );
+  } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
+  else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
+  else if (sub === "licenses") page = <Licenses back={toMore} />;
+  else if (sub === "privacy") page = <Privacy back={toMore} />;
+  else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
+  else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} />;
   else if (sub === "add") {
     at = "add";
-    page = <Manual deps={deps} back={home} saved={() => (refresh(), home())} changed={refresh} />;
-  } else if (sub === "share") page = <Share deps={deps} ready={ready} back={() => os.go("health/more")} />;
-  else if (sub === "profile") page = <ProfilePage deps={deps} back={() => os.go("health/more")} changed={refresh} />;
-  else if (sub === "review") page = <Review deps={deps} back={home} changed={refresh} />;
-  else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={home} pdfFor={deps.seca.pdfFor} />;
+    page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} />;
+  } else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
+  else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
+  else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
+  else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
   else if (sub === "more") {
     at = "more";
-    page = <More deps={deps} back={home} changed={refresh} />;
+    page = <More deps={deps} changed={refresh} stamp={version} />;
   } else {
     at = "home";
     page = (
@@ -210,7 +258,8 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
         first={first}
         onDismissFirst={() => setTip(false)}
         onDismissFresh={() => setFresh(0)}
-        onRetry={retry}
+        onRetry={retryNow}
+        trying={trying}
         readFailed={readFailed}
         onReload={refresh}
         go={go}
@@ -219,15 +268,22 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
     );
   }
 
+  /* 记下最近在哪个底部导航页（提交以后再记：丢掉的那次渲染不算） */
+  useEffect(() => {
+    if (at) tab.current = at;
+  });
   const shown = deps.receiving && ready ? progressOf(inbox) : null;
   return (
-    <div className="frame health" data-db={view}>
-      <div className="h-shell">
-        <SideNav at={at} go={go} />
-        <div className="h-body">{page}</div>
-      </div>
-      {at && ready ? <Tabs at={at} go={go} /> : null}
-      {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
+    <div className="frame health" data-db={view} ref={setRoot}>
+      <SheetHost.Provider value={root}>
+        <div className="h-shell">
+          <SideNav at={at} go={go} />
+          <div className="h-body">{page}</div>
+        </div>
+        {/* 看板等库开好再放导航（开不了时那一页只说原因）；记录、更多没有返回，导航一直在，才走得出去 */}
+        {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
+        {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
+      </SheetHost.Provider>
     </div>
   );
 }

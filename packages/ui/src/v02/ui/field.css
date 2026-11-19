@@ -1,5 +1,5 @@
 /* 输入框、多行输入共用：标签在上，框，出错时框和下面那行字是危险色。data-preview 只给组件目录摆样子 */
-.ui-field { display: flex; flex-direction: column; gap: var(--ui-space-2); font-family: var(--ui-font); color: var(--ui-ink); }
+.ui-field { display: flex; flex-direction: column; min-width: 0; gap: var(--ui-space-2); font-family: var(--ui-font); color: var(--ui-ink); }
 .ui-field-label { font-size: var(--ui-text-sm); font-weight: 600; }
 .ui-field-box {
   box-sizing: border-box; width: 100%; min-height: var(--ui-control-h); padding: 10px 14px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-lg);
@@ -13,3 +13,7 @@ textarea.ui-field-box { resize: vertical; min-height: 96px; }
 .ui-field-box[aria-invalid="true"] { border-color: var(--ui-danger); }
 .ui-field-box[aria-invalid="true"]:focus-visible, .ui-field-box[aria-invalid="true"][data-preview="focus"] { outline-color: var(--ui-danger); }
 .ui-field-error { margin: 0; font-size: var(--ui-text-sm); color: var(--ui-danger); }
+/* 日期、钟点类输入框：iOS Safari 按原生控件的固有宽度排，不认 width: 100%，在窄屏上会撑出框外；值还会居中。
+   去掉原生外观、允许缩到 0，宽度就跟别的框一样；值靠左 */
+.ui-field-box:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]) { display: block; min-width: 0; -webkit-appearance: none; appearance: none; }
+.ui-field-box::-webkit-date-and-time-value { text-align: start; }

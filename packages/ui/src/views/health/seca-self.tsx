@@ -4,11 +4,10 @@
    → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。 */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { domain } from "../../v02/lib/i18n.js";
-import { AlertDialog } from "../../v02/ui/alert-dialog";
 import { Button } from "../../v02/ui/button";
 import type { Deps } from "./deps.ts";
 import { failText } from "./identity.tsx";
-import { TopBar } from "./parts.tsx";
+import { Confirm, TopBar } from "./parts.tsx";
 import { ethnicityLabel } from "./personal.tsx";
 import { isComplete } from "./profile.ts";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
@@ -108,6 +107,25 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
     await register(p);
   }, [deps, year, month, gender, eth, register, known]);
 
+  /* 连按两下只算一次：start 两次会把第一次顶掉，register 两次会在服务器上建两个病人。
+     等着的时候按钮灰着、写「正在开始…」，看得出来在等（ref 挡同一刻的连按，state 管样子） */
+  const working = useRef(false);
+  const [pending, setPending] = useState(false);
+  const once = useCallback(
+    <A extends unknown[]>(f: (...a: A) => Promise<void>) =>
+      async (...a: A) => {
+        if (working.current) return;
+        working.current = true;
+        setPending(true);
+        try {
+          await f(...a);
+        } finally {
+          working.current = false;
+          if (alive.current) setPending(false);
+        }
+      },
+    [],
+  );
   const go = useCallback(async () => {
     const r = await deps.seca.start(device);
     if (!alive.current) return;
@@ -119,7 +137,7 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
     const w = await deps.seca.shouldWarn();
     if (!alive.current) return;
     if (w.warn) setSt({ s: "confirm", queue: w.queue });
-    else void go();
+    else await go();
   }, [deps, go]);
 
   const cancel = useCallback(async () => {
@@ -133,16 +151,7 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
 
   return (
     <div className="h-page h-self">
-      <TopBar
-        title={t("身体成分检测")}
-        back="page"
-        onBack={back}
-        right={
-          <Button variant="ghost" onClick={back}>
-            {t("关闭")}
-          </Button>
-        }
-      />
+      <TopBar title={t("身体成分检测")} back="page" onBack={back} />
       <p className="h-dev">seca mBCA Pro</p>
       {st.s === "loading" ? <p className="h-note">{t("正在打开…")}</p> : null}
       {st.s === "registering" ? (
@@ -201,14 +210,14 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
             ))}
           </fieldset>
           {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
-          <Button variant="primary" disabled={!ready} onClick={() => void save()}>
+          <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)()}>
             {t("保存")}
           </Button>
         </section>
       ) : null}
       {st.s === "ready" || st.s === "confirm" ? (
         <>
-          {st.s === "ready" && st.note === "timeout" ? <p className="h-notice-t">{t("5 分钟内未等到新的测量")}</p> : null}
+          {st.s === "ready" && st.note === "timeout" ? <p className="h-notice-t">{t("没有等到新的测量")}</p> : null}
           {st.s === "ready" && st.note === "replaced" ? <p className="h-notice-t">{t("你在别处重新开始了检测，这次等待已结束")}</p> : null}
           {st.s === "ready" && (st.note === "failed" || st.note === "error") ? <p className="h-notice-t">{t("未能取到这次的结果")}</p> : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
@@ -220,12 +229,12 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
               <li>{t("测量完成后，结果会自动显示在这里")}</li>
             </ol>
           </section>
-          <Button variant="primary" onClick={() => void begin()}>
-            {t("开始检测")}
+          <Button variant="primary" disabled={pending} onClick={() => void once(begin)()}>
+            {pending ? t("正在开始…") : t("开始检测")}
           </Button>
         </>
       ) : null}
-      <AlertDialog
+      <Confirm
         open={st.s === "confirm"}
         onOpenChange={(o) => !o && st.s === "confirm" && setSt({ s: "ready" })}
         title={t("开始检测？")}
@@ -236,7 +245,7 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
         }
         cancelLabel={t("取消")}
         actionLabel={t("继续")}
-        onAction={() => void go()}
+        onAction={() => void once(go)()}
       />
       {st.s === "waiting" ? (
         <div className="h-notice">

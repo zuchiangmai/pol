@@ -112,7 +112,7 @@ export function CustomerScreen({ c, qr, who }: { c: Ctx; qr: string; who: import
 }
 
 /** 补发：限制写在前面，免得答应顾客做不到的事。掃新身份碼確認是本人。 */
-export function ReissueScreen({ c, uid }: { c: Ctx; uid: string }) {
+export function ReissueScreen({ c, qr, uid }: { c: Ctx; qr: string; uid: string }) {
   const scanNew = () =>
     scanOnce(c.os, t("扫新的身份码"), t("请顾客在新设备上打开身份码"), async (code) => {
       const id = decodeIdentity(code);
@@ -128,7 +128,8 @@ export function ReissueScreen({ c, uid }: { c: Ctx; uid: string }) {
     });
   return (
     <>
-      <Header title={t("补发")} back={c.home} />
+      {/* 从顾客页点进来：返回回到这位顾客（和手动提交一样） */}
+      <Header title={t("补发")} back={() => void c.customer(qr)} />
       <div className="dk-pad">
         <div className="dk-card">
           <b>{t("顾客换了手机")}</b>
@@ -183,7 +184,7 @@ export function CheckInScreen({ c, qr, uid, room }: { c: Ctx; qr: string; uid: s
   };
   return (
     <>
-      <Header title={t("睡眠屋入住")} back={c.home} />
+      <Header title={t("睡眠屋入住")} back={() => void c.customer(qr)} />
       <div className="dk-pad">
         <p className="dk-who">{c.label(uid)}</p>
         <div className="dk-field">

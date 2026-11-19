@@ -18,13 +18,15 @@ export type AlertDialogProps = {
   actionLabel: string;
   danger?: boolean;
   onAction: () => void;
+  /* 挂在哪个元素里（默认 pol 的浮层盒子）：挂进应用自己的那一格，就跟着那一格的配色和层级（和 Sheet 一样） */
+  container?: HTMLElement | null;
 };
 
-export function AlertDialog({ trigger, open, onOpenChange, title, description, cancelLabel, actionLabel, danger, onAction }: AlertDialogProps) {
+export function AlertDialog({ trigger, open, onOpenChange, title, description, cancelLabel, actionLabel, danger, onAction, container }: AlertDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <Dialog.Trigger asChild>{trigger}</Dialog.Trigger> : null}
-      <Dialog.Portal container={scopeHost()}>
+      <Dialog.Portal container={container ?? scopeHost()}>
         <Dialog.Overlay className="ui-alert-overlay" />
         <Dialog.Content className="ui-alert" {...(description ? {} : { "aria-describedby": undefined })}>
           <Dialog.Title className="ui-alert-title">{title}</Dialog.Title>

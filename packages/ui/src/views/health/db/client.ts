@@ -53,6 +53,20 @@ export function createDbClient(deps: DbDeps): DbClient {
   let opening: Promise<DbStatus> | null = null;
   /* close() 之后，还在等钥匙或等 worker 的那一次开库作废：不能再起一个 worker 去抢锁 */
   let gen = 0;
+  /* 取库钥匙只取一次、大家共用：第一次用时钥匙还没有，开、关、再开两次一起取会各生成一把，
+     后写的那把盖掉前一把，用前一把开的库就再也打不开了。取失败才放开，下次重取（close 不放开） */
+  let keyP: { uid: string; p: Promise<string> } | null = null;
+  const dbKey = (uid: string) => {
+    /* 记着是谁的钥匙：换了身份就重取，不拿上一个人的钥匙去开这个人的库 */
+    if (keyP?.uid !== uid) {
+      const p = getDbKey(os).catch((e) => {
+        if (keyP?.p === p) keyP = null;
+        throw e;
+      });
+      keyP = { uid, p };
+    }
+    return keyP.p;
+  };
   const subs = new Set<(s: DbStatus) => void>();
   const progressSubs = new Set<(p: { op: string; done: number; total: number }) => void>();
   const set = (s: DbStatus) => {
@@ -78,16 +92,20 @@ export function createDbClient(deps: DbDeps): DbClient {
 
   const doOpen = async (): Promise<DbStatus> => {
     const mine = gen;
+    /* 这一次开谁的库只认一次：取钥匙和交给 worker 用的是同一个身份 */
+    const uid = os.me().id;
     set({ state: "opening" });
     let hexkey: string;
     try {
-      hexkey = await getDbKey(os);
+      hexkey = await dbKey(uid);
     } catch {
-      if (mine !== gen) return status;
+      if (mine !== gen) return { state: "idle" };
       set({ state: "fail", code: "key" });
+      /* 放开：下一次「重试」真的再取一次钥匙，不是原样交回这次的失败 */
+      opening = null;
       return status;
     }
-    if (mine !== gen) return status;
+    if (mine !== gen) return { state: "idle" };
     let w: WorkerLike;
     try {
       w = (deps.spawn ?? realWorker)();
@@ -100,7 +118,8 @@ export function createDbClient(deps: DbDeps): DbClient {
     worker = w;
     return new Promise<DbStatus>((resolve) => {
       const end = (s: DbStatus) => {
-        if (mine !== gen) return resolve(status);
+        /* close() 过了：这一次作废，告诉等着的人库没开着（不是新一次的 opening） */
+        if (mine !== gen) return resolve({ state: "idle" });
         set(s);
         if (s.state === "fail") {
           w.terminate();
@@ -119,7 +138,11 @@ export function createDbClient(deps: DbDeps): DbClient {
           return;
         }
         if (data.evt === "fail") return end({ state: "fail", code: data.code });
-        end({ state: "ready", first: await first() });
+        const isFirst = await first();
+        /* 等的这一下 worker 崩了（onerror 已经记成 crash、收了尾），或者已经换了新的一次在开：不能再把它改回 ready。
+           close() 了的（gen 变了）照样交给 end：它会把这次开库了结掉，等着的人不会一直等 */
+        if (mine === gen && (status.state !== "opening" || worker !== w)) return;
+        end({ state: "ready", first: isFirst });
       };
       w.onerror = () => {
         if (status.state === "opening") end({ state: "fail", code: "crash" });
@@ -128,7 +151,7 @@ export function createDbClient(deps: DbDeps): DbClient {
           caller.failAll("crash");
         }
       };
-      w.postMessage({ init: { uid: os.me().id, hexkey } });
+      w.postMessage({ init: { uid, hexkey } });
     });
   };
 

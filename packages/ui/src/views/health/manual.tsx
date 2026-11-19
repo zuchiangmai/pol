@@ -28,16 +28,24 @@ const why = (w: string): string => {
   }
 };
 
-export function Manual({ deps, back, saved, changed }: { deps: Deps; back: () => void; saved: () => void; changed: () => void }) {
+export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void; changed: () => void }) {
   const [metric, setMetric] = useState<MetricHit | null>(null);
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<string | null>(null);
   const [when, setWhen] = useState(() => localInput(deps.now()));
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
   const chk = checkManual({ metric, value, unit, when, now: deps.now() });
 
   const pick = (m: MetricHit) => {
     setMetric(m);
+    setValue("");
+    setUnit(null);
+  };
+  /* 选好指标是页里的一步：左上的返回、「更换」都退回到搜指标，不离开记录 */
+  const unpick = () => {
+    setMetric(null);
+    setValue("");
     setUnit(null);
   };
   const save = async () => {
@@ -51,6 +59,7 @@ export function Manual({ deps, back, saved, changed }: { deps: Deps; back: () =>
         setBusy(false);
         return;
       }
+      deps.os.toast(t("已保存"));
       saved();
     } catch {
       deps.os.toast(t("保存失败"), true);
@@ -60,11 +69,11 @@ export function Manual({ deps, back, saved, changed }: { deps: Deps; back: () =>
 
   return (
     <div className="h-page h-form">
-      <TopBar title={t("记录")} back="page" onBack={back} />
+      {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} /> : <TopBar title={t("记录")} />}
       {metric ? null : (
         <>
-          <ReportImport deps={deps} changed={changed} />
-          <p className="h-or">{t("或手动填写")}</p>
+          <ReportImport deps={deps} changed={changed} onBusy={setReading} />
+          {reading ? null : <p className="h-or">{t("或手动填写")}</p>}
         </>
       )}
       {metric ? (
@@ -73,11 +82,11 @@ export function Manual({ deps, back, saved, changed }: { deps: Deps; back: () =>
             <div className="h-n">{metricName(metric.code, metric.name)}</div>
             <div className="h-m">{metric.code}</div>
           </div>
-          <Button variant="ghost" onClick={() => setMetric(null)}>
+          <Button variant="ghost" onClick={unpick}>
             {t("更换")}
           </Button>
         </div>
-      ) : (
+      ) : reading ? null : (
         <MetricPicker db={deps.db} manual onPick={pick} label={t("指标")} />
       )}
       {metric ? (
@@ -93,8 +102,8 @@ export function Manual({ deps, back, saved, changed }: { deps: Deps; back: () =>
           <Input label={t("时间")} type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
         </>
       ) : null}
-      {/* 数值还空着不提示（保存本来就是灰的）；单位没选、时间不对这些看不出来的才说 */}
-      {!chk.ok && metric && chk.why !== "value" ? <p className="h-warn">{why(chk.why)}</p> : null}
+      {/* 数值还空着不提示（保存本来就是灰的）；填了但不是数、单位没选、时间不对这些看不出来的才说 */}
+      {!chk.ok && metric && (chk.why !== "value" || value.trim()) ? <p className="h-warn">{chk.why === "value" ? t("请填写数字") : why(chk.why)}</p> : null}
       {/* 还没选指标时不放「保存」：一个灰着的大按钮只会让人以为哪里没填 */}
       {metric ? (
         <Button variant="primary" className="h-block" disabled={!chk.ok || busy} onClick={() => void save()}>

@@ -2,13 +2,13 @@
    - 性别、出生年月存在本机（profile.ts）；种族只在 seca 自助检测页问，不放这里（用户 2026-11-18）；
    - 身高、体重不单独存：显示库里最新的一条（仪器测的、手动记的都算，新测的自然盖过旧的）；在这里改就是手动记一条新的。 */
 import { ChevronRight, UserRound } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import { Input } from "../../v02/ui/input";
 import { Sheet } from "../../v02/ui/sheet";
 import type { Deps } from "./deps.ts";
-import { RowButton, TopBar } from "./parts.tsx";
+import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
 import type { Ethnicity } from "./seca-self-flow.ts";
 
@@ -102,7 +102,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   const [err, setErr] = useState<string | undefined>();
   const thisYear = new Date(deps.now()).getFullYear();
   /* 纸挂在健康这一格里：健康的样式（按钮排两列、下拉框）只在 .health 里有效 */
-  const root = useRef<HTMLDivElement>(null);
+  const host = useSheetHost();
 
   const edit = (k: Field) => {
     setErr(undefined);
@@ -130,7 +130,9 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
     if (!num.trim() || !Number.isFinite(v) || v < min || v > max) return setErr(t("保存失败，请检查填写的内容"));
     const now = deps.now();
     try {
-      await deps.db.rpc.enterManual({ entries: [{ metric, value: v, unit, at: { ms: now, tz_min: -new Date(now).getTimezoneOffset() } }] });
+      const r = await deps.db.rpc.enterManual({ entries: [{ metric, value: v, unit, at: { ms: now, tz_min: -new Date(now).getTimezoneOffset() } }] });
+      /* 库拒收了：没存进去，不能当成存好了关掉（和记录页一样） */
+      if (Object.keys(r.rejected).length) return setErr(t("保存失败，请检查填写的内容"));
       /* 首页的最近值也跟着更新 */
       changed();
       await done();
@@ -160,7 +162,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   const title = open === "sex" ? t("性别") : open === "birth" ? t("出生年月") : open === "height" ? t("身高") : t("体重");
 
   return (
-    <div className="h-page" ref={root}>
+    <div className="h-page">
       <TopBar title={t("个人档案")} back="page" onBack={back} />
       <h3 className="h-group-t" id="h-profile-basic">
         {t("基本信息")}
@@ -183,7 +185,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
         onOpenChange={(o) => !o && setOpen(null)}
         title={title}
         closeLabel={t("关闭")}
-        container={root.current}
+        container={host}
         error={err}
         actions={
           open === "sex" ? null : (

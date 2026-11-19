@@ -35,16 +35,7 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
   const expired = st.s === "ok" && left < 0;
   return (
     <div className="h-page h-self">
-      <TopBar
-        title={t("自助检测")}
-        back="page"
-        onBack={back}
-        right={
-          <Button variant="ghost" onClick={back}>
-            {t("关闭")}
-          </Button>
-        }
-      />
+      <TopBar title={t("自助检测")} back="page" onBack={back} />
       <p className="h-dev">{device}</p>
       {st.s === "working" ? <p className="h-note">{t("正在获取短码…")}</p> : null}
       {st.s === "fail" && st.code === "gone" ? (

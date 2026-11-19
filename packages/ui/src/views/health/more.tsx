@@ -1,8 +1,8 @@
 /* 更多：一组一组的行，每行一个入口，右边是当前状态；细节和表单收在点开的纸里（用户 2026-11-18：WHOOP 只要一行）。
    个人资料；「数据来源」（WHOOP、Apple 健康、化验单拍照→「记录」页、检测室扫码）；「备份与导出」（备份、CSV）。
    文字照实说明哪个加密、哪个是明文（需求 7）。 */
-import { DatabaseBackup, FileSpreadsheet, QrCode, Scale, ScanText } from "lucide-react";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { DatabaseBackup, FileSpreadsheet, QrCode, Scale, ScanText, ShieldCheck } from "lucide-react";
+import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import { Input } from "../../v02/ui/input";
@@ -10,7 +10,7 @@ import { Sheet } from "../../v02/ui/sheet";
 import { AppleRow } from "./apple-import.tsx";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
-import { RowButton, TopBar } from "./parts.tsx";
+import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
 import { deviceFromScan } from "./self-flow.ts";
 import { WhoopRow } from "./whoop.tsx";
@@ -30,7 +30,8 @@ const backupFail = (code: string): string => {
 
 type Form = null | "export" | "import";
 /** 「备份与换设备」一行和它的纸：导出（设密码）、导入（选文件、输密码） */
-function BackupRow({ deps, changed, host }: { deps: Deps; changed: () => void; host: HTMLElement | null }) {
+function BackupRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () => void; dbReady?: boolean }) {
+  const host = useSheetHost();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Form>(null);
   const [pw, setPw] = useState("");
@@ -85,7 +86,9 @@ function BackupRow({ deps, changed, host }: { deps: Deps; changed: () => void; h
     setPw("");
     setMsg(null);
   };
+  /* 导出、导入进行中不让关：关了结果就没处说了 */
   const shut = (o: boolean) => {
+    if (!o && busy) return;
     setOpen(o);
     if (!o) {
       close();
@@ -99,13 +102,15 @@ function BackupRow({ deps, changed, host }: { deps: Deps; changed: () => void; h
       <Sheet
         open={open}
         onOpenChange={shut}
+        dismissOutside={!busy}
+        closable={!busy}
         title={t("备份与换设备")}
         closeLabel={t("关闭")}
         container={host}
         actions={
           form === "export" ? (
             <>
-              <Button variant="primary" disabled={!!problem || busy} onClick={() => void doExport()}>
+              <Button variant="primary" disabled={!!problem || busy || !dbReady} onClick={() => void doExport()}>
                 {t("导出")}
               </Button>
               <Button variant="ghost" onClick={close}>
@@ -114,7 +119,7 @@ function BackupRow({ deps, changed, host }: { deps: Deps; changed: () => void; h
             </>
           ) : form === "import" && file ? (
             <>
-              <Button variant="primary" disabled={!pw || busy} onClick={() => void doImport()}>
+              <Button variant="primary" disabled={!pw || busy || !dbReady} onClick={() => void doImport()}>
                 {t("导入")}
               </Button>
               <Button variant="ghost" onClick={close}>
@@ -123,15 +128,18 @@ function BackupRow({ deps, changed, host }: { deps: Deps; changed: () => void; h
             </>
           ) : (
             <>
-              <Button variant="primary" onClick={() => setForm("export")}>
+              <Button variant="primary" disabled={!dbReady} onClick={() => setForm("export")}>
                 {t("导出备份")}
               </Button>
-              <Button onClick={() => pick.current?.click()}>{t("导入备份")}</Button>
+              <Button disabled={!dbReady} onClick={() => pick.current?.click()}>
+                {t("导入备份")}
+              </Button>
             </>
           )
         }
       >
         <p className="h-help">{t("用于设备间的数据转移（导入时会自动与已有数据合并）", { $key: true })}</p>
+        {dbReady ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
         <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("选择备份文件")} />
         {form === "export" ? (
           <div className="h-form-in">
@@ -157,10 +165,23 @@ function BackupRow({ deps, changed, host }: { deps: Deps; changed: () => void; h
   );
 }
 
-export function More({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
+/** notice：库开不了时放在最上面的说明。页照样摆出来：隐私说明、开源许可、检测室这些不用库的还能用 */
+/** dbReady：库开着没有（默认开着）。没开时要用库的行（WHOOP 同步、Apple 导入、备份）点不了，纸上说为什么 */
+export function More({
+  deps,
+  changed,
+  stamp,
+  notice,
+  dbReady = true,
+}: {
+  deps: Deps;
+  changed: () => void;
+  stamp?: number;
+  notice?: ReactNode;
+  dbReady?: boolean;
+}) {
   const [past, setPast] = useState(0);
   /* 纸挂在健康这一格里：健康的样式只在 .health 里有效 */
-  const [host, setHost] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -181,8 +202,9 @@ export function More({ deps, back, changed }: { deps: Deps; back: () => void; ch
     });
 
   return (
-    <div className="h-page h-more" ref={setHost}>
-      <TopBar title={t("更多")} back="page" onBack={back} />
+    <div className="h-page h-more">
+      <TopBar title={t("更多")} />
+      {notice}
 
       <ul className="h-rows" aria-label={t("个人资料")}>
         <li>
@@ -195,10 +217,10 @@ export function More({ deps, back, changed }: { deps: Deps; back: () => void; ch
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-src">
         <li>
-          <WhoopRow deps={deps} changed={changed} host={host} />
+          <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
         </li>
         <li>
-          <AppleRow deps={deps} changed={changed} host={host} />
+          <AppleRow deps={deps} changed={changed} dbReady={dbReady} />
         </li>
         <li>
           <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.os.go("health/add")} />
@@ -214,7 +236,7 @@ export function More({ deps, back, changed }: { deps: Deps; back: () => void; ch
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-out">
         <li>
-          <BackupRow deps={deps} changed={changed} host={host} />
+          <BackupRow deps={deps} changed={changed} dbReady={dbReady} />
         </li>
         <li>
           <RowButton icon={<FileSpreadsheet />} label={t("导出表格")} value="CSV" onClick={() => deps.os.go("health/share")} />
@@ -225,6 +247,9 @@ export function More({ deps, back, changed }: { deps: Deps; back: () => void; ch
         {t("关于")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-about">
+        <li>
+          <RowButton icon={<ShieldCheck />} label={t("隐私说明")} onClick={() => deps.os.go("health/privacy")} />
+        </li>
         <li>
           <RowButton icon={<Scale />} label={t("开源许可")} onClick={() => deps.os.go("health/licenses")} />
         </li>
