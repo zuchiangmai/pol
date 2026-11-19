@@ -123,8 +123,12 @@ export interface AideApi {
   /** The abilities other apps offer in the city `city`. pol has none to offer yet: empty. */
   abilities(query: { readonly city: string }): readonly AideAbility[];
 
-  /** Whether the city runs its model (V0.2's ai.policy); whether it lets this person use it, the host says when asked. */
-  policy(): Promise<{ readonly on: boolean }>;
+  /**
+   * Whether the city runs its model (V0.2's ai.policy); whether it lets this person use it, the host says when asked.
+   * `runs`: whether the city's host runs the AI service at all, so that a coordinator can set its key in 大使馆 (off
+   * with `runs`: the key is missing).
+   */
+  policy(): Promise<{ readonly on: boolean; readonly runs?: boolean }>;
   /**
    * One round with the city's model: the messages so far and the tools in, the model's next message out. The app
    * adds V0.2's rules as the system message. Rejects with the service's failure, or 本城尚未启用助手 without it.

@@ -4,7 +4,7 @@
 // pol's Cordis, an app's board drawn by the view that came with pol, the
 // view following the app, and all of it gone when the app unloads.
 
-import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
+import type { BoardDay, BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
 import { SlotService } from "@pol/device";
 import { Context } from "cordis";
@@ -41,6 +41,7 @@ function board(
   first: BoardNotice[] = [
     { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
   ],
+  day: Partial<BoardDay> = {},
 ) {
   const listeners = new Set<() => void>();
   let notices: BoardNotice[] = first;
@@ -55,7 +56,7 @@ function board(
     load: () => {},
     count: () => 12,
     notices: () => notices,
-    today: () => ({ from: Date.UTC(2026, 10, 18), to: Date.UTC(2026, 10, 19), events: [], joined: 1, posted: notices.length }),
+    today: () => ({ from: Date.UTC(2026, 10, 18), to: Date.UTC(2026, 10, 19), events: [], joined: 1, posted: notices.length, ...day }),
     watch(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -147,6 +148,39 @@ test("a day with no notice yet has no 今日告示 count over 暂无告示: the 
   expect([...box.querySelectorAll(".bb-stat span")].map((s) => s.textContent)).toEqual(["居民", "今日入城"]);
   expect(box.querySelector(".bb-notes")?.textContent).toBe("暂无告示");
   expect(box.textContent).not.toContain("今日告示");
+});
+
+test("a day nobody joined on has no 今日入城 count: a 0 there says nothing", async () => {
+  await show(board(false, [], { joined: 0 }));
+  const box = root.ui.surface("bulletin", place()) as HTMLElement;
+  document.body.append(box);
+  await drawn(box, ".bb-stats");
+  expect([...box.querySelectorAll(".bb-stat span")].map((s) => s.textContent)).toEqual(["居民"]);
+});
+
+test("今日活动 writes each event's time in its own zone, as 活动 does, with the zone only when the device's differs", async () => {
+  const from = Date.UTC(2026, 10, 18);
+  // 04:00 UTC is 18:00 in Kiritimati, 14 hours ahead of UTC.
+  const start = from + 4 * 3_600_000;
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const events = [
+    { id: "a~far", start, title: "远方", tz: "Pacific/Kiritimati" },
+    { id: "a~home", start, title: "本地", tz: here },
+    { id: "a~none", start, title: "无时区" },
+    { id: "a~odd", start, title: "怪时区", tz: "Mars/Olympus" },
+    { id: "a~on", start: from - 3_600_000, title: "通宵", tz: "Pacific/Kiritimati" },
+  ];
+  await show(board(false, [], { from, to: from + 86_400_000, events }));
+  const box = root.ui.surface("bulletin", place()) as HTMLElement;
+  document.body.append(box);
+  await drawn(box, ".bb-evs");
+  const times = [...box.querySelectorAll(".bb-evs time")].map((x) => x.textContent ?? "");
+  expect(times[0]).toBe("18:00 (GMT+14:00)");
+  // The device's own zone, no zone, a zone no one knows: the device's time, with no zone written.
+  const local = new Date(start);
+  const hm = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
+  expect(times.slice(1, 4)).toEqual([hm, hm, hm]);
+  expect(times[4]).toBe("进行中");
 });
 
 test("an app whose view did not come with pol has no place here, and the box is one", async () => {

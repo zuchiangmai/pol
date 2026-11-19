@@ -24,6 +24,8 @@ export interface BoardEvent {
   readonly id: string;
   readonly start: number;
   readonly title: string;
+  /** The IANA zone the event's times are written in; none or empty: the viewer's. */
+  readonly tz?: string;
 }
 
 /** The viewer's day: [from, to), the events on it, and what happened in the city during it. */

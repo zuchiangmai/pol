@@ -4,7 +4,19 @@
 // (kept in memory here): they draw, say where an event stands on Social
 // Layer, and their buttons reach the api.
 
-import type { SolaApi, SolaBind, SolaEvent, SolaPicks, SolaRule, SolaStatus } from "@pol/app-kit/views/sola";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  NOT_IN_OFFICE,
+  type SolaApi,
+  type SolaBind,
+  type SolaBoard,
+  type SolaBoardRead,
+  type SolaEvent,
+  type SolaPicks,
+  type SolaRule,
+  type SolaStatus,
+} from "@pol/app-kit/views/sola";
 import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -182,6 +194,8 @@ async function draw(name: string, props: Record<string, unknown>): Promise<void>
 test("each part is named and goes into the place V0.2 filled", async () => {
   const { views } = await import("../../src/views/sola/index.ts");
   expect(Object.fromEntries(Object.entries(views).map(([name, v]) => [name, v.slot]))).toEqual({
+    // The app's own page, pol's: no place in another app's view.
+    sola: undefined,
     "sola.out": "events.out",
     "sola.new": "events.new",
     "sola.review": "curate.review",
@@ -281,4 +295,113 @@ test("a send that failed says why, and 立即重试 asks the app to send it agai
   await act(async () => again.click());
   await settle();
   expect(calls).toContainEqual(["retry", e.id, false]);
+});
+
+/** A board as market/sola hands its own page, in memory; `calls` lists what was asked of it. */
+function boardOf(read: SolaBoardRead | null, may = true) {
+  const calls: unknown[][] = [];
+  const listeners = new Set<() => void>();
+  let now = read;
+  const board: SolaBoard = {
+    may: () => may,
+    served: () => false,
+    read: () => now,
+    load: () => {},
+    watch(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    async save(group, on) {
+      calls.push(["save", group, on]);
+      if (group === "theirs") throw new Error(NOT_IN_OFFICE);
+      if (now) now = { ...now, group, on };
+      for (const listener of listeners) listener();
+    },
+    async pick(id, send) {
+      calls.push(["pick", id, send]);
+      if (now) now = { ...now, events: now.events.map((e) => (e.id === id ? { ...e, send } : e)) };
+      for (const listener of listeners) listener();
+    },
+  };
+  return { board, calls };
+}
+
+async function drawPage(board: SolaBoard): Promise<void> {
+  const { views } = await import("../../src/views/sola/index.ts");
+  const Page = (await views.sola?.load()) as unknown as FunctionComponent<Record<string, unknown>>;
+  root = createRoot(box);
+  await act(async () => root?.render(createElement(Page, { os: osOf(), api: board, sub: "", renderSlot: () => null })));
+  await settle();
+}
+
+const texts = (selector: string): string[] => [...box.querySelectorAll(selector)].map((x) => x.textContent ?? "");
+
+test("the app's own page: the group and its switch, the coming events with their times in their own zones, each sent by its switch alone", async () => {
+  // Two days ahead at 04:00 UTC: 18:00 in Kiritimati, 14 hours ahead of UTC.
+  const day = new Date(NOW + 2 * 86_400_000);
+  const start = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 4);
+  const long = "一场名字很长很长的活动，在三百九十像素宽的手机上也要完整地折行显示出来，不能被省略号截断";
+  const { board, calls } = boardOf({
+    group: "our-city",
+    on: true,
+    events: [
+      { id: `${ME}~far`, title: long, start, tz: "Pacific/Kiritimati", send: true },
+      { id: `${ME}~home`, title: "夜谈", start, tz: "", send: false },
+    ],
+  });
+  await drawPage(board);
+  expect(box.querySelector(".sl-top h1")?.textContent).toBe("Social Layer");
+  expect(box.querySelector(".sl-city")?.textContent).toBe("本城");
+  expect((box.querySelector(".sl-field input") as HTMLInputElement).value).toBe("our-city");
+  expect((box.querySelector(".sl-line input") as HTMLInputElement).checked).toBe(true);
+  expect(box.querySelector(".sl-events h2")?.textContent).toBe("即将举行 2 场");
+  expect(texts(".sl-ev-t b")).toEqual([long, "夜谈"]);
+  const times = texts(".sl-ev-t span");
+  expect(times[0]).toMatch(/ 18:00 \(GMT\+14:00\)$/);
+  expect(times[1]).not.toContain("GMT");
+  // Whether a row is sent is said once: its switch, with no 不发送 or 等待发送 tag beside it.
+  expect([...box.querySelectorAll<HTMLInputElement>(".sl-ev input")].map((x) => x.checked)).toEqual([true, false]);
+  expect(box.querySelector(".sl-events")?.textContent).not.toContain("不发送");
+  expect(box.querySelector(".chip")).toBeNull();
+  // The city does not run its Social Layer service: V0.2's line says so.
+  expect(box.querySelector(".sl-events .sl-quiet")?.textContent).toBe("此服务器未启用 Social Layer 发件箱");
+
+  await act(async () => (box.querySelectorAll<HTMLInputElement>(".sl-ev input")[1] as HTMLInputElement).click());
+  await settle();
+  expect(calls).toContainEqual(["pick", `${ME}~home`, true]);
+  expect([...box.querySelectorAll<HTMLInputElement>(".sl-ev input")].map((x) => x.checked)).toEqual([true, true]);
+});
+
+test("the page saves the group, and says a refusal in the person's words; someone out of office reads one line", async () => {
+  const { board, calls } = boardOf({ group: "", on: false, events: [] });
+  await drawPage(board);
+  expect(box.querySelector(".sl-events")?.textContent).toBe("此服务器未启用 Social Layer 发件箱暂无待发送的活动");
+  const input = box.querySelector(".sl-field input") as HTMLInputElement;
+  const type = async (value: string): Promise<void> => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  await type("our-city");
+  await act(async () => (box.querySelector(".sl-line input") as HTMLInputElement).click());
+  await act(async () => box.querySelector(".sl-bind")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await settle();
+  expect(calls).toContainEqual(["save", "our-city", true]);
+  expect(box.querySelector(".sl-ok")?.textContent).toBe("已保存");
+  await type("theirs");
+  await act(async () => box.querySelector(".sl-bind")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await settle();
+  expect(box.querySelector(".sl-bind .say.bad")?.textContent).toBe("仅协调者和策展人可设置发送");
+  act(() => root?.unmount());
+
+  await drawPage(boardOf(null, false).board);
+  expect(box.querySelector(".sl-main")?.textContent).toBe("仅协调者和策展人可设置发送");
+  expect(box.querySelector("form")).toBeNull();
+});
+
+test("the page's words wrap: no style cuts an event's title with an ellipsis", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../src/views/sola/sola.css"), "utf8");
+  const page = css.slice(css.indexOf("Social Layer's own page"));
+  expect(page).not.toMatch(/text-overflow:\s*ellipsis|line-clamp|nowrap/);
 });

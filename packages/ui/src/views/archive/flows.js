@@ -182,7 +182,8 @@ export function pageApi(os, api) {
   /* ---------- 设计助手：开没开按频道所在的城问（应用记着答案） ---------- */
   const cityFor = (w, chanId) => { const c = w.chans.get(chanId)?.city; if (c) return c; const h = api.here(); return h?.member ? h.id : ""; };
   const aiOn = (w, chanId) => !!api.aiPolicy(w, chanId)?.on;
-  const aiOff = (w, chanId) => { const p = api.aiPolicy(w, chanId); return p && !p.on ? cityOff(os, cityFor(w, chanId), "design") : null; };
+  /* pol: off is the host running no AI service for this device (market/archive services.ts policy): no key to set in 大使馆, so no 前往配置 */
+  const aiOff = (w, chanId) => { const p = api.aiPolicy(w, chanId); return p && !p.on ? cityOff(os, cityFor(w, chanId), "design", false) : null; };
   /* AI 整理（tidy.ts）：交给应用的设计助手；签不进记录的 arc/ask 是 V0.2 的，pol 的页面不签（os.detach 没有），整理就不交 */
   const tidyRun = (chanId, items, texts, ok) => {
     const w = world(), polis = cityFor(w, chanId || "");

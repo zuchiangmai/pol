@@ -91,21 +91,21 @@ function app(over: Partial<AideApi> = {}) {
   };
 }
 
-const shell = (waiting: number[] = []): ViewOs =>
+const shell = (waiting: number[] = [], manage = false): ViewOs =>
   standInOs({
     me: () => ({ id: ME, name: "" }),
     title: () => "助手",
     waiting: (n) => void waiting.push(n),
-    city: { now: () => CITY, get: () => CITY, can: () => false },
+    city: { now: () => CITY, get: () => CITY, can: () => manage },
   });
 
-async function draw(api: AideApi, waiting: number[] = []): Promise<HTMLElement> {
+async function draw(api: AideApi, waiting: number[] = [], manage = false): Promise<HTMLElement> {
   const View = await (VIEWS.get("aide") as NonNullable<ReturnType<typeof VIEWS.get>>).load();
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  act(() => root.render(<View os={shell(waiting)} api={api as never} sub="" renderSlot={() => null} />));
+  act(() => root.render(<View os={shell(waiting, manage)} api={api as never} sub="" renderSlot={() => null} />));
   return box;
 }
 
@@ -133,6 +133,38 @@ test("the city's model not there: V0.2's words, 本城尚未启用助手, in pla
   await shown(box, "本城尚未启用助手");
   expect((box.querySelector(".aide-comp") as HTMLElement).hidden).toBe(true);
   expect(box.querySelector(".aide-sugs")?.children).toHaveLength(0);
+});
+
+test("a coordinator is sent to 大使馆's keys only where the city's host runs the AI service", async () => {
+  // The host runs none: there is no key to set, so the coordinator reads what a resident reads.
+  const none = await draw(app({ policy: async () => ({ on: false, runs: false }) }).api, [], true);
+  await shown(none, "本城尚未启用助手");
+  expect(none.querySelector(".aide-off a, .aide-off [data-path]")).toBeNull();
+  expect(none.textContent).not.toContain("DeepSeek");
+  // The host runs it with no key yet: the coordinator is told so and given the way there.
+  const keyless = await draw(app({ policy: async () => ({ on: false, runs: true }) }).api, [], true);
+  await shown(keyless, "本城未配置 DeepSeek 密钥");
+  expect(keyless.querySelector(".aide-off [data-path]")?.getAttribute("data-path")).toBe(`embassy/${CITY.id}/foundations/keys`);
+});
+
+test("a conversation kept over days heads each day by its day: 今天, 昨天, or the date", async () => {
+  const DAY = 86_400_000;
+  const { api, threads } = app();
+  const md = (at: number) => new Intl.DateTimeFormat("zh-Hans", { month: "short", day: "numeric", weekday: "short" }).format(at);
+  // A day opened yesterday, one three days ago, and one kept by the version before, which wrote its heading's words.
+  threads.set(CITY.id, {
+    day: `yesterday|${CITY.id}`,
+    msgs: [
+      { k: "m1", v: 0, kind: "day", text: "今天 · 11月17日周二" },
+      { k: "m2", v: 0, kind: "day", at: Date.now() - 3 * DAY },
+      { k: "m3", v: 0, kind: "day", at: Date.now() - DAY },
+    ],
+    hist: [],
+  });
+  const box = await draw(api);
+  await vi.waitFor(() => expect(box.querySelectorAll(".aide-daysep")).toHaveLength(4));
+  const heads = [...box.querySelectorAll(".aide-daysep")].map((x) => x.textContent);
+  expect(heads).toEqual(["11月17日周二", md(Date.now() - 3 * DAY), `昨天 · ${md(Date.now() - DAY)}`, `今天 · ${md(Date.now())}`]);
 });
 
 test("完成 on a reminder reaches the app, and the 待办 sheet lists what is left", async () => {

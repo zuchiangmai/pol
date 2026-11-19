@@ -4,8 +4,9 @@
 // each, newest first. A coordinator also has a box to write in and a 撤回 on
 // each sheet, asked once more before it is done. The app (market/bulletin)
 // keeps the records and the actions; this only draws. One thing is pol's: a
-// notice the city has not kept yet says so on its sheet (v02/unsent.tsx). And a day with no notice yet has no
-// 今日告示 count: a 0 there over 暂无告示, or over older notices, says nothing.
+// notice the city has not kept yet says so on its sheet (v02/unsent.tsx). A day with no notice yet has no
+// 今日告示 count, and one nobody joined on has no 今日入城: a 0 there says nothing. And an event's time is in its
+// own zone, followed by the zone when the device's differs, as 活动 writes it (lib/ev.ts).
 
 import { type BoardCity, type BoardNotice, type BoardProgram, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit/views/bulletin";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
@@ -15,6 +16,7 @@ import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Raw, useTick } from "../../v02/lib/live.jsx";
 import { Unsent } from "../../v02/unsent.tsx";
 import "./bulletin.css";
+import { startsAt } from "./lib/ev.ts";
 
 const t = domain("bulletin");
 
@@ -61,7 +63,7 @@ function Board({ os, api, c }: Given & { readonly c: BoardCity }): ReactNode {
       <section className="bb-head">
         <div className="bb-stats">
           <Stat n={api.count(c)} label={t("居民")} />
-          <Stat n={day.joined} label={t("今日入城")} />
+          {day.joined ? <Stat n={day.joined} label={t("今日入城")} /> : null}
           {day.posted ? <Stat n={day.posted} label={t("今日告示")} /> : null}
         </div>
         <div className="bb-today">
@@ -74,7 +76,7 @@ function Board({ os, api, c }: Given & { readonly c: BoardCity }): ReactNode {
               {day.events.map((e) => (
                 <li key={e.id}>
                   <a href={`/events/${e.id}`}>
-                    <time>{e.start < day.from ? t("进行中") : fmt.time(e.start)}</time>
+                    <time>{e.start < day.from ? t("进行中") : startsAt(e.start, e.tz)}</time>
                     <span dir="auto">{e.title || t("未命名活动")}</span>
                   </a>
                 </li>

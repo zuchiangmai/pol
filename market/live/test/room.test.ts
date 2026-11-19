@@ -5,7 +5,7 @@
 import { ref } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
 import type { LiveEvent, LiveRoom } from "@pol/app-kit/views/live";
-import { openSays } from "@pol/app-kit/views/live";
+import { openSays, REFUSED } from "@pol/app-kit/views/live";
 import { expect, test } from "vitest";
 import * as live from "../src/index.ts";
 
@@ -82,8 +82,9 @@ test("the room answers at once, from what it read: the event, residents' thought
 test("a resident writes under their name and likes; an unnamed thought waits for aliases", async () => {
   const { device, api } = room(GUEST, []);
   const e = await read(api);
+  expect(api.canSay()).toBe(true);
 
-  await expect(api.say(e, "匿名一句", false)).rejects.toThrow("化名");
+  await expect(api.say(e, "匿名一句", false)).rejects.toThrow(REFUSED.alias);
   expect(device.records("live/say")).toHaveLength(0);
 
   await api.say(e, "  后半场留给提问  ", true);
@@ -108,9 +109,10 @@ test("a resident writes under their name and likes; an unnamed thought waits for
   await api.like(e, theirs, false);
   expect(device.records("live/lean")).toHaveLength(0);
 
-  // Not a resident: nothing to write here.
+  // Not a resident: nothing to write here, and the view is told so before anything is written.
   device.as("did:zu:visitor", [], false);
-  await expect(api.say(e, "我也说一句", true)).rejects.toThrow("本城居民才能发表。");
+  expect(api.canSay()).toBe(false);
+  await expect(api.say(e, "我也说一句", true)).rejects.toThrow(REFUSED.resident);
 });
 
 test("a host hides, restores and seeds; no one else can; another host's hide stays until they take it back", async () => {
@@ -135,14 +137,14 @@ test("a host hides, restores and seeds; no one else can; another host's hide sta
   await arrive(device);
   [x] = [...api.stateOf(await read(api)).says.values()];
   if (!x) return;
-  await expect(api.restore(e, x)).rejects.toThrow("另一位主办");
+  await expect(api.restore(e, x)).rejects.toThrow(REFUSED.mine);
   expect(device.records("live/hide").map((r) => r.header.by)).toEqual(["did:zu:curator"]);
 
   await api.seed(e, "会前先想想");
   expect(device.records("live/say").some((r) => r.header.by === HOST)).toBe(true);
 
   device.as(GUEST, []);
-  await expect(api.hide(e, id)).rejects.toThrow("只有主办");
+  await expect(api.hide(e, id)).rejects.toThrow(REFUSED.host);
 });
 
 test("a host puts thoughts into the archive under the event; without the city's AI the room's views are off", async () => {

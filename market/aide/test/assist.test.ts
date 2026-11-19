@@ -125,7 +125,7 @@ test("without the city's AI the model is off; other apps' abilities say what the
   const api = apiOn(device);
   await settle();
   expect(api.abilities({ city: CITY })).toEqual([]);
-  expect(await api.policy()).toEqual({ on: false });
+  expect(await api.policy()).toEqual({ on: false, runs: false });
   await expect(
     api.ask({ polis: CITY, now: "", screen: "", lang: "zh-Hans", messages: [{ role: "user", content: "嗨" }], tools: [] }),
   ).rejects.toThrow(NO_AI);
@@ -136,6 +136,21 @@ test("without the city's AI the model is off; other apps' abilities say what the
   await api.setReminders([{ id: "a", at: NOW + HOUR, text: "喝水" }]);
   expect(api.reminders()).toHaveLength(1);
   expect(aide.grants).toEqual({ data: { read: ["aide/reminders", "aide/thread"], write: ["aide/reminders", "aide/thread"] } });
+});
+
+test("a coordinator's host that runs the AI with no key yet: off, with a key to set; a resident is not asked", async () => {
+  const calls: string[] = [];
+  const ai = async (call: string) => {
+    calls.push(call);
+    return { key: "missing", provider: "deepseek" };
+  };
+  const coordinator = apiOn(start(aide, { me: "did:zu:ada", roles: ["coordinator"], now: NOW, services: { ai } }));
+  expect(await coordinator.policy()).toEqual({ on: false, runs: true });
+  expect(calls).toEqual(["state"]);
+  // A resident is not shown a service with no key (svc-kit.ts); one that is shown runs, as far as this device can tell.
+  const resident = apiOn(start(aide, { me: "did:zu:bob", now: NOW, services: { ai } }));
+  expect(await resident.policy()).toEqual({ on: true, runs: true });
+  expect(calls).toEqual(["state"]);
 });
 
 const TOOL = {
@@ -150,7 +165,8 @@ test("one round with the city's model: V0.2's rules as the system message, the c
     roles: ["coordinator"],
     now: NOW,
     services: {
-      ai: async (_call, input) => {
+      ai: async (call, input) => {
+        if (call === "state") return { key: "ok", provider: "deepseek" };
         asked.push(input);
         return {
           text: "",
@@ -163,7 +179,7 @@ test("one round with the city's model: V0.2's rules as the system message, the c
     },
   });
   const api = apiOn(device);
-  expect(await api.policy()).toEqual({ on: true });
+  expect(await api.policy()).toEqual({ on: true, runs: true });
   const answer = await api.ask({
     polis: CITY,
     now: "2026-11-18 20:00 周三",
@@ -188,7 +204,8 @@ test("one round with the city's model: V0.2's rules as the system message, the c
     content: "",
     tool_calls: [{ id: "c1", type: "function", function: { name: "get_my_todo", arguments: "{}" } }],
   });
-  expect(device.calls.map((c) => `${c.service}/${c.call}`)).toEqual(["ai/chat"]);
+  // A coordinator's policy asks whether the key is there; the round itself is one chat.
+  expect(device.calls.map((c) => `${c.service}/${c.call}`)).toEqual(["ai/state", "ai/chat"]);
   const input = asked[0] as { messages: { role: string; content: string }[]; tools: unknown[]; max: number; think: boolean };
   const [sys, ...rest] = input.messages;
   expect(sys?.role).toBe("system");

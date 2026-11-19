@@ -168,8 +168,22 @@ export function assistOf(ctx: Ctx): AideApi {
       return () => void listeners.delete(listener);
     },
     abilities: () => [],
-    // Whether the city runs its AI; whether it lets this person use it is the host's to say when asked.
-    policy: async () => ({ on: ctx["svc.ai"] !== undefined }),
+    // Whether the city runs its AI; whether it lets this person use it is the host's to say when asked. A coordinator
+    // is shown the service while its key is missing (packages/host svc-kit.ts), and its `state` call says so: off,
+    // with a key to set in 大使馆. Without the service the host runs none: there is nothing to set.
+    async policy() {
+      const ai = ctx["svc.ai"];
+      if (!ai) return { on: false, runs: false };
+      const city = ctx.city.now();
+      if (city.me !== undefined && city.holders.coordinator.includes(city.me)) {
+        try {
+          if ((await ai.call("state", {})).key === "missing") return { on: false, runs: true };
+        } catch {
+          // A host that cannot be asked now: the model is asked when the person asks, and says why it cannot answer.
+        }
+      }
+      return { on: true, runs: true };
+    },
     async ask(request) {
       const ai = ctx["svc.ai"];
       if (!ai) throw new Error(NO_AI);

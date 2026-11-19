@@ -4,12 +4,13 @@
 // given a room as the app would hand it over, kept in memory. It draws the running events, an
 // event's thoughts, and the whole room; writing and liking reach the room.
 
-import type { LiveEvent, LiveRoom, LiveState, Thought } from "@pol/app-kit/views/live";
+import { type LiveEvent, type LiveRoom, type LiveState, REFUSED, type Thought } from "@pol/app-kit/views/live";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ViewOs } from "../../src/os.ts";
 import { shortName } from "../../src/os.ts";
+import { said } from "../../src/views/live/lib/said.js";
 
 // The words are V0.2's language packs; these tests read the source words (see ui.test.tsx).
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -23,7 +24,7 @@ afterEach(() => {
 });
 
 /** The shell's side, as far as this view asks it: names, the city, moving, and word of changes. */
-function osFor(went: string[]): ViewOs {
+function osFor(went: string[], manage = false): ViewOs {
   const city = { id: "did:zu:city", name: "本城", members: new Set([ME]) };
   return {
     app: "live",
@@ -44,19 +45,19 @@ function osFor(went: string[]): ViewOs {
       ready: () => true,
       on: () => () => {},
       get: () => city,
-      can: () => false,
+      can: () => manage,
     },
     circle: { on: () => () => {} },
   } as unknown as ViewOs;
 }
 
 /** Draws 现场's page at `sub` into a box on the page, as the shell would. */
-async function draw(api: LiveRoom, sub = "", went: string[] = []): Promise<HTMLElement> {
+async function draw(api: LiveRoom, sub = "", went: string[] = [], manage = false): Promise<HTMLElement> {
   const { LivePage } = await import("../../src/views/live/page.jsx");
   const box = document.createElement("div");
   document.body.append(box);
   mounted = createRoot(box);
-  mounted.render(createElement(LivePage, { os: osFor(went), api, sub, renderSlot: () => null }));
+  mounted.render(createElement(LivePage, { os: osFor(went, manage), api, sub, renderSlot: () => null }));
   return box;
 }
 
@@ -76,7 +77,7 @@ const HOST = "did:zu:host";
 const EVENT = `${HOST}~talk`;
 
 /** A room as 现场 would hand it over, kept in memory. */
-function room(me = ME) {
+function room(me = ME, resident = true, over: Partial<LiveRoom> = {}) {
   const now = Date.now();
   const event: LiveEvent = {
     id: EVENT,
@@ -119,6 +120,7 @@ function room(me = ME) {
       return () => void listeners.delete(listener);
     },
     mine: (_e, id) => id === me,
+    canSay: () => resident,
     myAlias: () => me,
     online: () => false,
     placed: (_e, s) => {
@@ -129,7 +131,8 @@ function room(me = ME) {
     },
     async say(e, text, named) {
       calls.push(["say", e.id, text, named]);
-      if (!named) throw new Error("匿名发布要用这一场的化名，pol 还没有化名；请选「署名」发布");
+      if (!resident) throw new Error(REFUSED.resident);
+      if (!named) throw new Error(REFUSED.alias);
       put({ id: `${me}~${thoughts.size}`, by: me, at: Date.now(), text, likes: new Set(), pending: true });
       say();
     },
@@ -162,6 +165,7 @@ function room(me = ME) {
       throw new Error("the city's speech-to-text service is not carried yet");
     },
   };
+  Object.assign(api, over);
   return { api, calls };
 }
 
@@ -188,11 +192,11 @@ test("an event's page shows its thoughts; writing one and liking another reach t
   expect(calls).toContainEqual(["like", EVENT, "did:zu:other~a", true]);
   expect(box.querySelector(".lv-slip .lv-like.on")?.textContent).toBe("2");
 
-  // Write one: under the person's name unless they choose otherwise. It goes to the top, marked as the person's and as
-  // not yet kept by the city.
+  // Write one: under the person's name, with no 匿名 to choose until pol has an alias per event. It goes to the top,
+  // marked as the person's and as not yet kept by the city.
   type(box.querySelector(".lv-tx") as HTMLTextAreaElement, "后半场留给提问");
-  const named = [...box.querySelectorAll(".lv-seg button")].find((b) => b.textContent === "署名") as HTMLElement;
-  expect(named.getAttribute("aria-pressed")).toBe("true");
+  expect(box.querySelector(".lv-seg")).toBeNull();
+  expect(box.querySelector(".lv-dock")?.textContent).not.toContain("匿名");
   box.querySelector(".lv-dock")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await settle();
   expect(calls).toContainEqual(["say", EVENT, "后半场留给提问", true]);
@@ -212,21 +216,37 @@ test("the whole room: the seats, and a line saying the city has no summary of th
   expect(box.querySelector(".lv-p2 .lv-empty")?.textContent).toBe("暂无观点");
 });
 
-test("the link to the whole room is V0.2's address, for the shell to follow; 匿名 stays and says why it cannot be used yet", async () => {
-  const went: string[] = [];
-  const { api, calls } = room();
-  const box = await draw(api, EVENT, went);
+test("the link to the whole room is V0.2's address, for the shell to follow; a visitor gets no slip to write on", async () => {
+  const { api } = room(ME, false);
+  const box = await draw(api, EVENT);
   await drawn(box, ".lv-all");
   expect(box.querySelector(".lv-all")?.getAttribute("href")).toBe(`/live/${EVENT}/all`);
-  type(box.querySelector(".lv-tx") as HTMLTextAreaElement, "不想署名");
-  ([...box.querySelectorAll(".lv-seg button")].find((b) => b.textContent === "匿名") as HTMLElement).click();
-  await settle();
-  box.querySelector(".lv-dock")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  await settle();
-  expect(calls).toContainEqual(["say", EVENT, "不想署名", false]);
-  expect(went).toContain("toast:匿名发布要用这一场的化名，pol 还没有化名；请选「署名」发布");
-  // What was written stays, to send under the person's name.
-  expect((box.querySelector(".lv-tx") as HTMLTextAreaElement).value).toBe("不想署名");
+  // Not a resident: the thoughts and the likes are there, the box to write in and 发布 are not.
+  expect(box.querySelector(".lv-slip")).not.toBeNull();
+  expect(box.querySelector(".lv-dock")).toBeNull();
+  expect(box.querySelector(".lv-tx")).toBeNull();
+  expect(box.textContent).not.toContain("发布");
+});
+
+test("what the room rejects with is said in the person's words", () => {
+  expect(said(new Error(REFUSED.resident))).toBe("仅本城居民可发表想法");
+  expect(said(new Error(REFUSED.host))).toBe("仅主办可执行此操作");
+  expect(said(new Error(REFUSED.mine))).toBe("此条由另一位主办隐藏，仅隐藏者可恢复");
+  expect(said(new Error(REFUSED.alias))).toBe("暂不支持匿名发表");
+  expect(said(new Error("something else"))).toBe("something else");
+});
+
+test("the whole room's 尚未启用观点归纳 sends a coordinator to 大使馆 only where the host runs the AI service", async () => {
+  // No AI service on this device: the host runs none, so there is no key to set, and no 前往配置.
+  const none = await draw(room().api, `${EVENT}/all`, [], true);
+  await drawn(none, ".lv-off");
+  expect(none.querySelector(".lv-off")?.textContent).toBe("本城尚未启用观点归纳");
+  expect(none.querySelector(".lv-off a")).toBeNull();
+  mounted?.unmount();
+  // The host runs it and it says off: the way to the city's keys.
+  const off = await draw(room(ME, true, { aiOn: () => true, viewState: () => "off" }).api, `${EVENT}/all`, [], true);
+  await drawn(off, ".lv-off a");
+  expect(off.querySelector(".lv-off a")?.getAttribute("href")).toBe("/embassy/did:zu:city/foundations/keys");
 });
 
 test("where the city summarises the room, the whole room draws the views and asks the app for the summary", async () => {

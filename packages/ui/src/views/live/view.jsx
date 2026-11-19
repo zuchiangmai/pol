@@ -12,6 +12,7 @@ import { agreed, seatOrder, thoughtsOf, UNDECIDED } from "./lib/live-views.ts";
 import { seatsSvg, miniHtml, slotClass } from "./seats.ts";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { Unsent } from "../../v02/unsent.tsx";
+import { said } from "./lib/said.js";
 import "./live.css";
 
 const t = domain("live");
@@ -35,7 +36,7 @@ export function LiveView({ os, sub, api }) {
   const s = useMemo(() => (e ? api.stateOf(e) : null), [tick, e]);
   /* 哪一页开着都盯着这一场的观点（index.js 的 watch） */
   useEffect(() => (e ? api.watch(e.id) : undefined), [e?.id]);
-  const run = (fn) => async () => { try { await fn(); } catch (x) { os.toast(x.message, true); } };
+  const run = (fn) => async () => { try { await fn(); } catch (x) { os.toast(said(x), true); } };
   let body;
   if (!id) body = <Picker {...{ os, api, w }} />;
   else if (!e) body = (
@@ -119,16 +120,15 @@ function Slip({ os, api, e, a, run, alias, mod }) {
     </li>);
 }
 
-/* 写一条：一张空白的纸条。窄的时候贴在底边，只有一行，点进去向上展开（匿名 / 署名、发布）；宽的时候一直展开，在最上面 */
+/* 写一条：一张空白的纸条。窄的时候贴在底边，只有一行，点进去向上展开（发布）；宽的时候一直展开，在最上面。
+   pol: every thought is under the writer's name. V0.2's 匿名 / 署名 choice is left out until pol has an alias per event */
 function Compose({ os, api, e }) {
-  /* pol: 署名 first. 匿名 needs an alias for the event, which pol does not have yet; it stays, and says so when pressed */
-  const [text, setText] = useState(""), [named, setNamed] = useState(true), [focus, setFocus] = useState(false), [busy, setBusy] = useState(false);
+  const [text, setText] = useState(""), [focus, setFocus] = useState(false), [busy, setBusy] = useState(false);
   const send = async (ev) => {
     ev.preventDefault();
     if (!text.trim() || busy) return;
     setBusy(true);
-    /* 发出去以后回到署名（V0.2 回到匿名；pol 还没有化名，见上） */
-    try { await api.say(e, text, named); setText(""); setNamed(true); } catch (x) { os.toast(x.message, true); }
+    try { await api.say(e, text, true); setText(""); } catch (x) { os.toast(said(x), true); }
     setBusy(false);
   };
   /* 点这几个键时字还留在输入框里：不让输入框失去焦点（不然窄的时候纸条先收起来，这一下就点空了） */
@@ -139,10 +139,6 @@ function Compose({ os, api, e }) {
         <textarea className="lv-tx" dir="auto" rows={1} value={text} maxLength={SAY_MAX} placeholder={t("添加想法")} aria-label={t("添加想法")}
           onChange={(ev) => setText(ev.target.value)} />
         <div className="lv-line">
-          <span className="lv-seg" role="group" aria-label={t("署名方式")}>
-            <button type="button" className={named ? "" : "on"} aria-pressed={!named} onMouseDown={keep} onClick={() => setNamed(false)}>{t("匿名")}</button>
-            <button type="button" className={named ? "on" : ""} aria-pressed={named} onMouseDown={keep} onClick={() => setNamed(true)}>{t("署名")}</button>
-          </span>
           {text.length >= SAY_MAX - 40 ? <span className="lv-r">{text.length}/{SAY_MAX}</span> : null}
         </div>
         <button type="submit" className="lv-btn solid lv-go" disabled={busy} onMouseDown={keep}>{t("发布")}</button>
@@ -164,7 +160,8 @@ function Write({ os, api, e, s, open, placed, view, run }) {
         <a className="lv-btn lv-all" href={"/live/" + e.id + "/all"}>{view ? <Mini placed={placed} /> : null}{t("全场")}<ChevronRight size={18} aria-hidden="true" /></a>
       </header>
       <h1 className="lv-ev" dir="auto">{e.title || t("未命名")}</h1>
-      {over(e) ? null : <Compose {...{ os, api, e }} />}
+      {/* pol: only those who may write here get the slip to write on (residents: api.canSay) */}
+      {over(e) || !api.canSay() ? null : <Compose {...{ os, api, e }} />}
       <main className="lv-main">
         {list.length ? <ul className="lv-feed">{list.map((a) => <Slip key={a.id} {...{ os, api, e, a, run, alias, mod }} />)}</ul> : <p className="lv-empty">{t("暂无想法")}</p>}
         {hidden.length ? <section className="lv-hid">

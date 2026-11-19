@@ -65,7 +65,7 @@ const fmtText = (s) => {
 /* pol: draws the aide into `el`; what it returns takes it down */
 export function mountAide(el, os, api) {
   const me = os.me().id;
-  let cityId = "", on = null, root = null, restored = "";
+  let cityId = "", on = null, runs = false, root = null, restored = "";
   let reminders = [...api.reminders()];
 
   /* 对话：画在屏幕上的（msgs），交给模型的（hist），本人在卡片上点过的（acts），办着时又说的（queue） */
@@ -83,6 +83,14 @@ export function mountAide(el, os, api) {
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (e) { return "UTC"; } };
   const w = (ts) => wall(ts, tz());
   const whenOf = (ts) => dayLabel(w(ts)) + " " + clock(w(ts));
+  /* pol: a day's heading says its day against today as it is drawn (今天, 昨天, or the date): a kept conversation spans
+     days, so the words are not fixed when the day opens. One kept before carries its words, 今天 · <date>: the date */
+  const dayHead = (m) => {
+    if (typeof m.at !== "number") { const i = (m.text || "").indexOf(" · "); return i < 0 ? m.text || "" : m.text.slice(i + 3); }
+    const d = w(m.at), today = w(Date.now()), label = dayLabel(d);
+    const gap = Math.round((Date.UTC(today.y, today.mo - 1, today.d) - Date.UTC(d.y, d.mo - 1, d.d)) / DAY);
+    return gap === 0 ? t("今天") + " · " + label : gap === 1 ? t("昨天") + " · " + label : label;
+  };
   const status = (e) => (e.state === "cancelled" ? "cancelled" : over(e) ? "ended" : phase(e) === "live" ? "live" : e.going.has(me) ? "joined" : "open");
 
   /* 待办：各应用交来、要本人处理的事。提醒、今明两天报了名的活动、主办的活动待签收、协调者的入城申请、能审的人待审核的活动 */
@@ -236,7 +244,7 @@ export function mountAide(el, os, api) {
   const rowHTML = (r) => `<div class="aide-row">${tile(r.app)}<div class="aide-tx"><span class="aide-tt">${esc(r.title)}</span><span class="aide-mm">${esc(r.meta)}</span></div>${
     r.act.go ? btnGo(r.act.go, r.act.path) : r.act.do ? `<button type="button" class="btn aide-sm" data-a="${r.act.a}" data-id="${esc(r.act.arg)}">${esc(r.act.do)}</button>` : mark(r.act.mark)}</div>`;
   function msgHTML(m) {
-    if (m.kind === "day") return `<div class="aide-daysep">${esc(m.text)}</div>`;
+    if (m.kind === "day") return `<div class="aide-daysep">${esc(dayHead(m))}</div>`;
     if (m.kind === "me") return `<div class="aide-me">${esc(m.text)}</div>`;
     if (m.kind === "ai") return `<div class="aide-ai">${m.html}</div>`;
     if (m.kind === "note") return `<div class="aide-note">${esc(m.text)}</div>`;
@@ -290,7 +298,8 @@ export function mountAide(el, os, api) {
     const c = os.city.now();
     if (!c) return `<span>${t("请先加入一座城")}</span>`;
     if (!c.member) return `<span>${t("仅本城居民可用")}</span>${btnGo(t("申请入城"), "passport")}`;
-    if (on === false) return os.city.can("manage", me, c.id) ? `<span>${t("本城未配置 DeepSeek 密钥")}</span>${btnGo(t("配置"), "embassy/" + c.id + "/foundations/keys")}` : `<span>${t("本城尚未启用助手")}</span>`;
+    /* pol: the way to 大使馆's keys only where the city's host runs the AI service (policy's runs); otherwise there is no key to set there */
+    if (on === false) return runs && os.city.can("manage", me, c.id) ? `<span>${t("本城未配置 DeepSeek 密钥")}</span>${btnGo(t("配置"), "embassy/" + c.id + "/foundations/keys")}` : `<span>${t("本城尚未启用助手")}</span>`;
     return "";
   }
   function paintDock() {
@@ -344,7 +353,7 @@ export function mountAide(el, os, api) {
     const key = new Date().toDateString() + "|" + (os.city.now()?.id || "");
     if (S.day === key) return;
     S.day = key;
-    S.msgs.push(msg("day", { text: t("今天") + " · " + dayLabel(w(Date.now())) }));
+    S.msgs.push(msg("day", { at: Date.now() }));
     const rows = todo().slice(0, 3);
     if (rows.length) S.msgs.push(msg("rows", { rows }));
     S.sugs = [t("这周的活动"), t("报名过的活动"), t("设一个提醒")];
@@ -474,7 +483,8 @@ export function mountAide(el, os, api) {
   const check = async () => {
     const c = os.city.now();
     on = null;
-    if (c?.member) { try { on = !!(await api.policy()).on; } catch (e) { on = false; } }
+    runs = false;
+    if (c?.member) { try { const p = await api.policy(); on = !!p.on; runs = !!p.runs; } catch (e) { on = false; } }
     paintDock();
   };
   const follow = () => {

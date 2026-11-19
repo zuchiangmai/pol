@@ -16,7 +16,7 @@ const settle = async (): Promise<void> => {
 };
 
 const layerOn = async (device: Device): Promise<SolaApi> => {
-  const shown = device.shown();
+  const shown = device.allShown().find((x) => x.view === "sola.today");
   expect(shown?.view).toBe("sola.today");
   const api = shown?.api as SolaApi;
   api.refresh();

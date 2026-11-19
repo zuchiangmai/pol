@@ -31,8 +31,10 @@ afterEach(() => {
 });
 
 /** The shell's side, as far as this view asks: the app's name, the city it is in, a line at the foot of the page. */
-function shell(): ViewOs {
+function shell(coordinator = false): ViewOs {
   const quiet = (): (() => void) => () => {};
+  // A coordinator here lives in the city and manages it; otherwise no city is read.
+  const here = coordinator ? { id: CITY, name: "本城", members: new Set(["did:zu:me"]) } : null;
   const city = {
     now: () => null,
     list: () => [],
@@ -40,9 +42,9 @@ function shell(): ViewOs {
     ready: () => true,
     watch: quiet,
     on: quiet,
-    get: () => null,
+    get: () => here as never,
     role: () => "",
-    can: () => false,
+    can: () => coordinator,
     members: () => [],
     count: () => 0,
     seats: () => [],
@@ -75,7 +77,7 @@ function shell(): ViewOs {
 }
 
 /** Draws the app's page at `sub`, as the shell would, and gives the box it is drawn in. */
-async function mount(api: TapeApi, sub = ""): Promise<HTMLElement> {
+async function mount(api: TapeApi, sub = "", coordinator = false): Promise<HTMLElement> {
   const entry = views.tape;
   if (entry === undefined) throw new Error("no tape view");
   const View = await entry.load();
@@ -83,7 +85,7 @@ async function mount(api: TapeApi, sub = ""): Promise<HTMLElement> {
   document.body.append(box);
   const made = createRoot(box);
   root = made;
-  await act(async () => made.render(createElement(View, { os: shell(), api: api as never, sub, renderSlot: () => null })));
+  await act(async () => made.render(createElement(View, { os: shell(coordinator), api: api as never, sub, renderSlot: () => null })));
   return box;
 }
 
@@ -216,6 +218,13 @@ test("the recorder draws the event to record, the red key and the takes already 
   (box.querySelector(".tp-ev") as HTMLElement).click();
   await settle();
   expect(box.querySelector(".tp-ev-t b")?.textContent).toBe("闭幕");
+});
+
+test("where the city does not transcribe, a coordinator reads the line alone: the host runs no service to set a key for", async () => {
+  const box = await mount(deck().api, "", true);
+  await drawn(box, ".tp-off");
+  expect(box.querySelector(".tp-off")?.textContent).toBe("本城尚未启用转写");
+  expect(box.querySelector(".tp-off a")).toBeNull();
 });
 
 test("coming from an event, the recorder starts on that event", async () => {
