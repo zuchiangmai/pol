@@ -451,9 +451,10 @@ export const fmt = {
   /* 带单位的数，中文里数和单位之间空一格（676 毫秒） */
   number: (n, opts) => { const loc = locale(), s = intl("NumberFormat", loc, opts).format(n); return opts?.style === "unit" ? spaced(loc, s) : s; },
   list: (items, type = "conjunction") => intl("ListFormat", locale(), { type }).format(items.map(String)),
-  /* 文件多大：不到 1 MB 写 KB，再大写 MB（一位小数） */
-  bytes: (n) => (n >= 1048576 ? fmt.number(n / 1048576, { style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: 1 })
-    : fmt.number(Math.max(1, Math.ceil(n / 1024)), { style: "unit", unit: "kilobyte", unitDisplay: "short" })),
+  /* 文件多大：不到 1 MB 写 kB，再大写 MB（一位小数）。按 1000 进位：Intl 的 megabyte、kilobyte 就是 1000 进位的单位，
+     按 1024 算却写 MB，200_000_000 字节会显示成 190.7 MB（pol 改） */
+  bytes: (n) => (n >= 1e6 ? fmt.number(n / 1e6, { style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: 1 })
+    : fmt.number(Math.max(1, Math.ceil(n / 1000)), { style: "unit", unit: "kilobyte", unitDisplay: "short" })),
   /* 多久以前：刚刚、3 分钟前、2 小时前、昨天…… */
   ago(t, now = Date.now()) {
     const s = Math.round((t - now) / 1000), a = Math.abs(s), loc = locale();

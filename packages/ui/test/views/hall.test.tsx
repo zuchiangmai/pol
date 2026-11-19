@@ -67,7 +67,7 @@ function fakeApi(cities: HallCity[] = KEPT): HallApi & { readonly calls: string[
     },
     me: () => "did:zu:me",
     city: () => "zutest",
-    space: async () => ({ used: 2 * 1048576, quota: 10 * 1048576 }),
+    space: async () => ({ used: 88_000, quota: 200_000_000 }),
     signed: (n) =>
       [
         { type: "ev/join", at: T },
@@ -204,8 +204,11 @@ test("下载待译文本 gives every source sentence; 上传语言包 says why i
 
 test("数据 shows the space the city gives, whether everything reached it, and the newest signed records", async () => {
   const box = await draw(fakeApi(), "data");
-  expect(box.querySelector(".hl-space")?.textContent).toContain("已用，共");
-  expect(box.textContent).toContain("zutest 为每位居民提供");
+  // Counted in 1000s, as the units MB and kB are: a 200_000_000-byte quota is 200 MB, not 190.7.
+  const space = box.querySelector(".hl-space p");
+  expect(space?.textContent?.replace(/\s+/g, " ")).toMatch(/^已用 88 ?kB，共 200 ?MB$/);
+  expect(space?.querySelector("b")?.textContent).toMatch(/^88 ?kB$/);
+  expect(box.textContent).toMatch(/zutest 为每位居民提供 200 ?MB。/);
   const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
   expect(rows.slice(0, 4)).toEqual(["记录12 条 ›", "同步1 条未发送 · 1 个文件未发送 · 2 条被拒绝", "从城的服务器找回找回 ›", "防止浏览器清除"]);
   expect(box.querySelector('.hl-rows a[href="/settings/log"]')).not.toBeNull();

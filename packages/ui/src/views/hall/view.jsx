@@ -152,6 +152,13 @@ function Data({ os, api, tick }) {
     } catch (e) { os.toast(e.message, true); }
     again();
   };
+  /* pol: the whole line goes to translation, so each language orders it its own way; the amount used stays bold,
+     found in the translated line and wrapped there */
+  const spaceLine = (used, quota) => {
+    const line = t("已用 {used}，共 {quota}", { used, quota }), at = line.indexOf(used);
+    if (at < 0) return <span className="meta">{line}</span>;
+    return <><span className="meta">{line.slice(0, at)}</span><b>{used}</b><span className="meta">{line.slice(at + used.length)}</span></>;
+  };
   const share = space && space.quota > 0 ? Math.min(100, (space.used / space.quota) * 100) : 0;
   const waiting = [
     d.pending ? t("{n} 条未发送", { n: d.pending }) : "",
@@ -169,7 +176,7 @@ function Data({ os, api, tick }) {
     <>
       {space ? <>
         <div className="hl-space">
-          <p><b>{fmt.bytes(space.used)}</b> <span className="meta">{t("已用，共 {quota}", { quota: fmt.bytes(space.quota) })}</span></p>
+          <p>{spaceLine(fmt.bytes(space.used), fmt.bytes(space.quota))}</p>
           <span className="hl-meter" role="img" aria-label={Math.round(share) + "%"}><i style={{ width: share + "%" }} /></span>
         </div>
         <p className="hl-foot">{t("{city} 为每位居民提供 {quota}。", { city, quota: fmt.bytes(space.quota) })}</p>

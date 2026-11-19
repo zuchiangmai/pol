@@ -569,8 +569,8 @@
    "en": "Keep When the Browser Clears Space"
   },
   {
-   "s": "已用，共 {quota}",
-   "en": "used of {quota}"
+   "s": "已用 {used}，共 {quota}",
+   "en": "{used} used of {quota}"
   },
   {
    "s": "{city} 为每位居民提供 {quota}。",

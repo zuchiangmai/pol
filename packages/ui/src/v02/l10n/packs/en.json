@@ -2839,7 +2839,6 @@
   "07h610aewe3": "{n} refused",
   "0qypfxhf2sp": "Sync",
   "1h2fnypf9he": "Keep When the Browser Clears Space",
-  "0caca80mors": "used of {quota}",
   "2fa61scr06b": "{city} gives each resident {quota}.",
   "1p2bdx0b5g7": "Recently Signed",
   "117x4ami8k5": "All Signed Records…",
@@ -2857,7 +2856,8 @@
   "0dcdex7g6w5": "On this device",
   "0v46uhqj2zy": "Leave this city…",
   "12kf68bomr8": "Press again to leave {name}",
-  "1yaqo5ev8ka": "Press again to leave {name}; the city will have no coordinator"
+  "1yaqo5ev8ka": "Press again to leave {name}; the city will have no coordinator",
+  "00d967934jg": "{used} used of {quota}"
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",

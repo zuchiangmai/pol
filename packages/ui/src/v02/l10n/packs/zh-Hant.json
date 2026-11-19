@@ -2503,7 +2503,6 @@
   "07h610aewe3": "{n} 條沒收下",
   "0qypfxhf2sp": "同步",
   "1h2fnypf9he": "防止瀏覽器清除",
-  "0caca80mors": "已用，共 {quota}",
   "2fa61scr06b": "{city} 為每位居民提供 {quota}。",
   "1p2bdx0b5g7": "最近簽過的",
   "117x4ami8k5": "全部簽名記錄…",
@@ -2521,7 +2520,8 @@
   "0dcdex7g6w5": "本機數據",
   "0v46uhqj2zy": "離開這座城…",
   "12kf68bomr8": "再點一次：離開{name}",
-  "1yaqo5ev8ka": "再點一次：離開{name}，這座城將沒有協調者"
+  "1yaqo5ev8ka": "再點一次：離開{name}，這座城將沒有協調者",
+  "00d967934jg": "已用 {used}，共 {quota}"
  },
  "health": {
   "0j8620owc2x": "更多",
