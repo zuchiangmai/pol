@@ -265,6 +265,88 @@
   {
    "s": "仅开设此邀请的人可撤回",
    "en": "Only the person who created this invitation can withdraw it"
+  },
+  {
+   "s": "供一人入城，用过或撤回前有效",
+   "en": "Admits one person; valid until used or withdrawn"
+  },
+  {
+   "s": "已使用",
+   "ctx": "邀请链接的状态：有人凭它入城了",
+   "en": "Used"
+  },
+  {
+   "s": "尚未使用",
+   "ctx": "邀请链接的状态：还没有人凭它入城",
+   "en": "Not used yet"
+  },
+  {
+   "s": "已使用或撤回 {n} 个",
+   "en": "{n} used or withdrawn"
+  },
+  {
+   "s": "{date} 创建",
+   "en": "Created {date}"
+  },
+  {
+   "s": "创建邀请链接",
+   "en": "Created an invitation link"
+  },
+  {
+   "s": "今天入城",
+   "en": "Joined today"
+  },
+  {
+   "s": "待审核",
+   "ctx": "入城申请：等协调者审核的",
+   "en": "To review"
+  },
+  {
+   "s": "逐个审核",
+   "ctx": "按钮：去逐个审核入城申请",
+   "en": "Review one by one"
+  },
+  {
+   "s": "逐个审核",
+   "ctx": "标题：一次看一份入城申请",
+   "en": "Review one by one"
+  },
+  {
+   "s": "修改城的名称",
+   "en": "Changed the city’s name"
+  },
+  {
+   "s": "修改城的简介",
+   "en": "Changed the city’s description"
+  },
+  {
+   "s": "修改城的名称和简介",
+   "en": "Changed the city’s name and description"
+  },
+  {
+   "s": "驳回「{title}」",
+   "en": "Rejected “{title}”"
+  },
+  {
+   "s": "在本城下架一个应用",
+   "en": "Took an app down in this city"
+  },
+  {
+   "s": "在本城恢复上架一个应用",
+   "en": "Put an app back in this city"
+  },
+  {
+   "s": "将一个应用设为本城的默认安装",
+   "en": "Made an app a default install in this city"
+  },
+  {
+   "s": "取消一个应用的默认安装",
+   "en": "Stopped installing an app by default"
+  },
+  {
+   "s": "应用",
+   "ctx": "城志的类别：本城的默认安装、下架",
+   "en": "Apps"
   }
  ],
  "health": [
