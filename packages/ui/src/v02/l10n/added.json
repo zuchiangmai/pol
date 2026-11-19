@@ -188,6 +188,10 @@
    "s": "在这台设备上记录体重、血压、血糖、心率等健康数据：手动录入，导入 Apple 健康，或给化验单拍照识别（识别在本机完成）。数据加密保存在本机，不存云端；可设密码备份，也能导出表格。",
    "ctx": "manifest.about",
    "en": "Keep your weight, blood pressure, glucose, heart rate and other readings on this device: enter them by hand, import from Apple Health, or photograph a lab report to read it (done on the device). Data is encrypted and stored on this device, not in the cloud; back it up with a password or export it as a spreadsheet."
+  },
+  {
+   "s": "换手机后身份码会变。如需补发旧手机上未领取的结果，请先在旧手机上点右上角的头像，再点「连接新设备」，让新手机登录你的身份",
+   "en": "Your ID code changes when you switch phones. To get results your old phone hasn’t collected, first tap your avatar at the top right on the old phone, then tap Connect a new device, and sign the new phone in as you."
   }
  ],
  "hall": [
@@ -352,6 +356,36 @@
    "s": "本城未开启播客订阅",
    "ctx": "城没有运行订阅服务（feed）：节目没有订阅地址",
    "en": "This city has not turned on podcast subscriptions"
+  }
+ ],
+ "clock": [
+  {
+   "s": "打开用时",
+   "en": "Time to open"
+  },
+  {
+   "s": "从网络加载",
+   "en": "Loaded from the network"
+  },
+  {
+   "s": "从本机加载",
+   "en": "Loaded from this device"
+  },
+  {
+   "s": "通常 {time}",
+   "en": "Usually {time}"
+  },
+  {
+   "s": "延迟",
+   "en": "Latency"
+  },
+  {
+   "s": "下载速度",
+   "en": "Download speed"
+  },
+  {
+   "s": "详细",
+   "en": "Details"
   }
  ]
 }

@@ -435,7 +435,14 @@
   "1g25kq5a98x": "Landing",
   "1a8ubsk5qzn": "No records yet",
   "2a3hlzjhpyc": "Couldn’t measure: {why}",
-  "1bm3q4eoqme": "First byte"
+  "1bm3q4eoqme": "First byte",
+  "1pmz1l14ulq": "Time to open",
+  "1xoz0bti82y": "Loaded from the network",
+  "13qj9z67fq2": "Loaded from this device",
+  "06i692xeu35": "Usually {time}",
+  "01lj1692jlb": "Latency",
+  "0v61dl3izst": "Download speed",
+  "1v9x696avex": "Details"
  },
  "curate": {
   "0ifdg7db02o": "{n, plural, one {# event} other {# events}} awaiting review",
@@ -3372,7 +3379,8 @@
   "1ienvyv7j2e": "About",
   "0xqupmiyh3q": "Keep your weight, blood pressure, glucose, heart rate and other readings on this device: enter them by hand, import from Apple Health, or photograph a lab report to read it (done on the device). Data is encrypted and stored on this device, not in the cloud; back it up with a password or export it as a spreadsheet.",
   "00tv2e3zok1": "The database on this device may be damaged",
-  "078m99k8o8m": "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device."
+  "078m99k8o8m": "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device.",
+  "15idc8nl3fg": "Your ID code changes when you switch phones. To get results your old phone hasn’t collected, first tap your avatar at the top right on the old phone, then tap Connect a new device, and sign the new phone in as you."
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
