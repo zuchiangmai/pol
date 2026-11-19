@@ -4,6 +4,10 @@
 // none falls back to the desktop in silence.
 
 import { appId } from "@pol/device";
+import { domain } from "@pol/ui/words";
+
+const tShell = domain("pol-shell");
+const tOs = domain("os");
 
 /** What the shell lends these pages (main.ts). */
 export interface Kit {
@@ -40,9 +44,9 @@ export function missing(kit: Kit, path: string): (token: number) => Promise<void
     kit.show(
       token,
       kit.page(
-        "找不到这一页",
-        line(`这里没有「${path}」这一页。`),
-        button("回到桌面", () => kit.go("/")),
+        tShell("找不到这一页"),
+        line(tShell("这里没有「{path}」这一页。", { path })),
+        button(tOs("返回桌面"), () => kit.go("/")),
       ),
     );
   };
@@ -54,10 +58,12 @@ export function gone(kit: Kit): (token: number) => Promise<void> {
     kit.show(
       token,
       kit.page(
-        "旧版的地址",
-        line("这个地址是城邦旧版（V0.2）的。旧版的邀请链接、城的地址、证明页这类链接，里面带的东西新版读不了。", ""),
-        line("你在旧版里的身份和记录还在你自己的设备上：用原来那台设备打开首页，按提示升级就能接着用。邀请请向邀请你的人重新要一条。"),
-        button("回到桌面", () => kit.go("/")),
+        tShell("旧版的地址"),
+        line(tShell("这个地址是城邦旧版（V0.2）的。旧版的邀请链接、城的地址、证明页这类链接，里面带的东西新版读不了。"), ""),
+        line(
+          tShell("你在旧版里的身份和记录还在你自己的设备上：用原来那台设备打开首页，按提示升级就能接着用。邀请请向邀请你的人重新要一条。"),
+        ),
+        button(tOs("返回桌面"), () => kit.go("/")),
       ),
     );
   };
@@ -72,7 +78,7 @@ export function gone(kit: Kit): (token: number) => Promise<void> {
  */
 export function appComing(kit: Kit, name: string, title: string, waitMs = APP_WAIT_MS): (token: number) => Promise<void> {
   return async (token) => {
-    const body = kit.page(title, line("正在打开…"));
+    const body = kit.page(title, line(tOs("正在打开…")));
     const stopApps = kit.onApps(() => {
       if (kit.has(name)) kit.again();
     });
@@ -81,8 +87,8 @@ export function appComing(kit: Kit, name: string, title: string, waitMs = APP_WA
         token,
         kit.page(
           title,
-          line("未安装此应用"),
-          button("前往工坊", () => kit.go(`/workshop/app/${appId("pol", name)}`)),
+          line(tOs("未安装此应用")),
+          button(tOs("前往工坊"), () => kit.go(`/workshop/app/${appId("pol", name)}`)),
         ),
       );
     }, waitMs);

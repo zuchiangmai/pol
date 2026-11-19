@@ -5,10 +5,17 @@
 // the key over, the new device before it takes the key. A different number on
 // the new device means someone else's identity arrived: it is not taken.
 
+import { domain } from "@pol/ui/words";
 import { keyMessage, type LoginCode, readKeyMessage, readLoginCode, sealKey, unsealKey } from "@pol/zu";
 import { h, messageOf } from "./dom.ts";
 import { checkNumber, epkOf, spaced } from "./link-check.ts";
 import "./identity.css";
+
+const tId = domain("pol-identity");
+const tKernel = domain("kernel");
+const tHealth = domain("health");
+const tIdentity = domain("identity");
+const tOs = domain("os");
 
 /** V0.2's QR code and viewfinder (packages/ui/src/v02/lib/ui.js), passed in so tests need no camera. */
 export interface Kit {
@@ -25,9 +32,9 @@ export interface Panel {
 async function copy(text: string, say: HTMLElement): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    say.textContent = "已复制";
+    say.textContent = tKernel("已复制");
   } catch {
-    say.textContent = "无法复制，请手动选中复制";
+    say.textContent = tHealth("复制失败，请手动复制");
   }
 }
 
@@ -56,16 +63,20 @@ export function receivePanel(env: ReceiveEnv): Panel {
     const text = h("p", { class: "mono" }, code.url);
     const copied = h("p", { class: "muted" });
     box.replaceChildren(
-      h("h2", {}, "用已登录的设备扫描此码"),
+      h("h2", {}, tKernel("用已登录的设备扫描此码")),
       qrBox,
       h(
         "ol",
         {},
-        h("li", {}, "在已登录的设备上打开「身份」"),
-        h("li", {}, "点「交给另一台设备」，扫这个码；没有相机的，复制下面这段码粘过去"),
+        h("li", {}, tId("在已登录的设备上打开「身份」")),
+        h("li", {}, tId("点「交给另一台设备」，扫这个码；没有相机的，复制下面这段码粘过去")),
       ),
       text,
-      h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: () => void copy(code.url, copied) }, "复制码")),
+      h(
+        "div",
+        { class: "row" },
+        h("button", { class: "btn", type: "button", onclick: () => void copy(code.url, copied) }, tKernel("复制码")),
+      ),
       copied,
     );
     void env
@@ -83,8 +94,8 @@ export function receivePanel(env: ReceiveEnv): Panel {
     if (mine.signal.aborted) return;
     if (!sealed) {
       box.replaceChildren(
-        h("h2", {}, "此码已失效"),
-        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, "重新生成")),
+        h("h2", {}, tKernel("此码已失效")),
+        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, tKernel("重新生成"))),
       );
       return;
     }
@@ -93,27 +104,27 @@ export function receivePanel(env: ReceiveEnv): Panel {
     const msg = opened && readKeyMessage(opened);
     if (!opened || !epk || !msg) {
       box.replaceChildren(
-        h("h2", {}, "解密失败，请重试"),
-        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, "重新生成")),
+        h("h2", {}, tKernel("解密失败，请重试")),
+        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, tKernel("重新生成"))),
       );
       return;
     }
     const number = spaced(checkNumber(code.publicKey, epk));
-    const yes = h("button", { class: "btn primary" }, "一致，登录");
-    const no = h("button", { class: "btn" }, "不一致");
+    const yes = h("button", { class: "btn primary" }, tId("一致，登录"));
+    const no = h("button", { class: "btn" }, tKernel("不一致"));
     box.replaceChildren(
-      h("h2", {}, "已登录设备上的数字是否一致？"),
+      h("h2", {}, tKernel("请核对两台设备上的数字是否一致")),
       h("p", { class: "id-code" }, number),
-      h("p", { class: "muted" }, "将以这个身份登录："),
+      h("p", { class: "muted" }, tId("将以这个身份登录：")),
       h("p", { class: "mono" }, msg.did),
       h("div", { class: "row" }, no, yes),
     );
     no.onclick = () => {
       opened.fill(0);
       box.replaceChildren(
-        h("h2", {}, "数字不一致，已取消移交"),
-        h("p", { class: "muted" }, "收到的身份没有用。可能有人拍下了这个码抢先连上；请重新生成一个码，在身边扫。"),
-        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, "重新生成")),
+        h("h2", {}, tKernel("数字不一致，已取消移交")),
+        h("p", { class: "muted" }, tId("收到的身份没有用。可能有人拍下了这个码抢先连上；请重新生成一个码，在身边扫。")),
+        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, tKernel("重新生成"))),
       );
     };
     yes.onclick = async () => {
@@ -127,7 +138,7 @@ export function receivePanel(env: ReceiveEnv): Panel {
     };
   };
 
-  box.append(h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void start() }, "显示码")));
+  box.append(h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void start() }, tId("显示码"))));
   return { el: h("div", {}, box, status), stop: () => ctrl.abort() };
 }
 
@@ -143,11 +154,11 @@ export function givePanel(env: GiveEnv): Panel {
   let closeCamera: (() => void) | undefined;
   let taken = false;
   const cam = h("div", { class: "id-cam" });
-  const paste = h("textarea", { rows: 3, placeholder: "粘贴码" });
+  const paste = h("textarea", { rows: 3, placeholder: tOs("粘贴码") });
   const status = h("p", { class: "muted id-status" });
   status.setAttribute("aria-live", "polite");
-  const next = h("button", { class: "btn primary" }, "下一步");
-  const box = h("div", { class: "id-link" }, h("h2", {}, "扫描新设备上的码"), cam, paste, h("div", { class: "row" }, next));
+  const next = h("button", { class: "btn primary" }, tKernel("下一步"));
+  const box = h("div", { class: "id-link" }, h("h2", {}, tIdentity("扫描新设备上的码")), cam, paste, h("div", { class: "row" }, next));
 
   const take = async (code: string): Promise<void> => {
     if (taken) return;
@@ -155,7 +166,7 @@ export function givePanel(env: GiveEnv): Panel {
     try {
       origin = readLoginCode(code).origin;
     } catch {
-      status.textContent = "此码无效";
+      status.textContent = tKernel("此码无效");
       return;
     }
     taken = true;
@@ -166,28 +177,33 @@ export function givePanel(env: GiveEnv): Panel {
     const epk = epkOf(sealed);
     if (!epk) throw new Error("sealing gave no public key");
     const number = spaced(checkNumber(codeKey, epk));
-    const give = h("button", { class: "btn primary" }, "交出");
-    const cancel = h("button", { class: "btn" }, "取消");
+    const give = h("button", { class: "btn primary" }, tId("交出"));
+    const cancel = h("button", { class: "btn" }, tKernel("取消"));
     box.replaceChildren(
-      h("h2", {}, `把这个身份交给 ${origin}？`),
-      h("p", { class: "muted" }, "交出后，新设备上会显示下面的数字。一致，才在新设备上点「一致，登录」；不一致就点「不一致」。"),
+      h("h2", {}, tId("把这个身份交给 {origin}？", { origin })),
+      h("p", { class: "muted" }, tId("交出后，新设备上会显示下面的数字。一致，才在新设备上点「一致，登录」；不一致就点「不一致」。")),
       h("p", { class: "id-code" }, number),
-      h("p", { class: "muted" }, "移交后，该设备可以你的身份签名。"),
+      h("p", { class: "muted" }, tKernel("移交后，该设备可以你的身份签名")),
       h("div", { class: "row" }, cancel, give),
     );
     cancel.onclick = () => {
       sealed.fill(0);
-      box.replaceChildren(h("h2", {}, "已取消，没有交出"));
+      box.replaceChildren(h("h2", {}, tId("已取消，没有交出")));
     };
     give.onclick = async () => {
       give.disabled = true;
       cancel.disabled = true;
       try {
         await env.post(roomUrl, sealed);
-        box.replaceChildren(h("h2", {}, "已交出"), h("p", {}, "请核对新设备上的数字是否一致："), h("p", { class: "id-code" }, number));
+        box.replaceChildren(
+          h("h2", {}, tId("已交出")),
+          h("p", {}, tKernel("请核对两台设备上的数字是否一致")),
+          h("p", { class: "id-code" }, number),
+        );
       } catch (err) {
         const why = messageOf(err);
-        status.textContent = /409|used already/.test(why) ? "这个码已经用过了，请在新设备上重新生成" : `移交失败：${why}`;
+        status.textContent = /409|used already/.test(why) ? tId("这个码已经用过了，请在新设备上重新生成") : tId("移交失败：{why}", { why });
+
         give.disabled = false;
         cancel.disabled = false;
       }
