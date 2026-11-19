@@ -3,7 +3,7 @@
 // filled back before the device drops its copy, and signing out. Keys held in
 // memory here stand for IndexedDB. Made-up keys only.
 
-import { publicKeyOf, randomRotationSecret, randomSecretKey, toMultikey } from "@pol/zu";
+import { base64Encode, base64urlEncode, publicKeyOf, randomRotationSecret, randomSecretKey, toHex, toMultikey } from "@pol/zu";
 import { expect, test } from "vitest";
 import { recoveryText, TAIL } from "../src/identity/recovery.ts";
 import { identityApi } from "../src/identity/settings-api.ts";
@@ -41,7 +41,11 @@ test("the view is told the identity number, the name and the public key, never t
   api.watch(() => heard++);
   await api.refresh();
   expect(api.me()).toEqual({ did: "did:zu:abc", name: "试用居民", publicKey: toMultikey(publicKeyOf(start.secret)) });
-  expect(JSON.stringify(api.me())).not.toContain(String(start.secret[0]));
+  // The signing key in none of its usual spellings (its first byte alone, as the test once checked, is a number that
+  // the public key's text often holds by chance).
+  const told = JSON.stringify(api.me());
+  for (const spelled of [toHex(start.secret), base64Encode(start.secret), base64urlEncode(start.secret)])
+    expect(told).not.toContain(spelled);
   expect(heard).toBeGreaterThanOrEqual(2);
 });
 
