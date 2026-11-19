@@ -17,13 +17,14 @@ type Catalog = Record<string, Record<string, { s: string; ctx?: string }>>;
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Catalog;
 const english = JSON.parse(readFileSync(join(l10n, "packs/en.json"), "utf8")) as Record<string, Record<string, string>>;
 
-/** Where the shell and the plugins that came with pol say things (packages/app-workshop is not done yet). */
+/** Where the shell and the plugins that came with pol say things. */
 const SOURCES = [
   "apps/web/src",
   "packages/app-passport/src",
   "packages/app-push/src",
   "packages/app-services/src",
   "packages/app-hall/src",
+  "packages/app-workshop/src",
 ];
 
 function files(dir: string): string[] {
