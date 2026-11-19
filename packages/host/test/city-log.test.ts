@@ -427,6 +427,28 @@ describe("pol-log", () => {
     expect(((await get(`to=${CITY}&after=${head}`)).body as ValueMap).recs).toEqual([]);
   });
 
+  test("beside each record, its number and when the host received it; unknown for records filled from the catalog", async () => {
+    let log = storage.openCityLog(CITY, PUBLIC);
+    const before = Date.now();
+    await write(person(0), "ev/event", "a", T, { a: 1 });
+    await write(person(1), "ev/join", "j", T + 1, { j: 1 });
+    const after = Date.now();
+    const page = (await get(`to=${CITY}`)).body as ValueMap;
+    expect(page.seqs).toEqual(all(log).map((r) => String(r.seq)));
+    const got = page.got as unknown as number[];
+    expect(got).toHaveLength(2);
+    for (const t of got) expect(t >= before && t <= after).toBe(true);
+
+    // Filled again from the catalog: when the host received them is not known.
+    storage.closeCityLog(CITY);
+    log = storage.openCityLog(CITY, ["ev", "live"]);
+    expect(log.opened).toBe("filled");
+    expect(((await get(`to=${CITY}`)).body as ValueMap).got).toEqual([null, null]);
+    await write(person(2), "live/idea", "i", T + 2, { i: 1 });
+    const last = all(log).at(-1);
+    expect(typeof last?.got).toBe("number");
+  });
+
   test("of one type or one class", async () => {
     storage.openCityLog(CITY, PUBLIC);
     await town();
@@ -468,7 +490,7 @@ describe("pol-log", () => {
       expect(cors).toBe("*");
     }
     const empty = (await get(`to=${CITY}&n=5000`)).body as ValueMap;
-    expect(empty).toEqual({ recs: [], blocks: {}, head: "0", classes: ["ev", "live", "pol"] });
+    expect(empty).toEqual({ recs: [], blocks: {}, seqs: [], got: [], head: "0", classes: ["ev", "live", "pol"] });
   });
 
   test("an answer stops early past its size, with next", async () => {

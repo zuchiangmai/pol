@@ -5,7 +5,8 @@
 //
 // Three kinds of things are kept: record headers, as the bytes that were
 // signed, each with how its delivery stands; bodies, by their CID; and the
-// sets this device has read from its host in full (sync.ts).
+// sets this device has read from its host in full (sync.ts); beside them,
+// one row for each city's log this device follows: how far it has read it.
 
 /** A record header as kept. `cid` is its key. */
 export interface StoredRecord {
@@ -29,7 +30,31 @@ export interface StoredSet {
   readonly type?: string;
   /** When this device and the host last agreed on it, in milliseconds. */
   readonly syncedAt: number;
+  /** The city's log keeps this set in line (sync.ts): it is in line as far as that log's row says. */
+  readonly logged?: boolean;
+  /** With `logged`: when the set was last read in full or compared with the host's. */
+  readonly comparedAt?: number;
+  /**
+   * Only in the row of a city's log (`logRowId`, `to` the city; sync.ts): the
+   * highest number of the log this device has taken, written as pol-log
+   * writes it. `syncedAt` is when a reading last reached the log's end.
+   */
+  readonly seq?: string;
+  /**
+   * Only in that row: "growing", every record of the log from its start up
+   * to `seq` is here; "whole", that, and a reading has reached the log's end.
+   */
+  readonly copy?: "growing" | "whole";
+  /** Only in that row: the city's public classes the copy was made for. */
+  readonly classes?: readonly string[];
 }
+
+const LOG_ROW = "log|";
+
+/** The id of the row that says how far this device has read a city's log. A set's id never starts so. */
+export const logRowId = (city: string): string => `${LOG_ROW}${city}`;
+
+export const isLogRow = (id: string): boolean => id.startsWith(LOG_ROW);
 
 export interface RecordDb {
   /** Every header and every set. Bodies are read one by one, when a query gives them out. */

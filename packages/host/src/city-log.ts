@@ -47,7 +47,8 @@ const SCHEMA = `
     body_cid  blob,              -- null for a removal
     header    blob not null,     -- the DRISL bytes that were signed
     body      blob,              -- the body's DRISL bytes: null until it arrives, for a removal, and once discarded
-    body_gone integer not null default 0  -- the body was discarded because a removal follows this record
+    body_gone integer not null default 0, -- the body was discarded because a removal follows this record
+    got       integer            -- when the host received it, in ms; null when not known (filled or repaired from the catalog)
   ) strict;
   create unique index if not exists log_cid on log(cid);
   create index if not exists log_cls on log(cls, at, cid);
@@ -93,6 +94,8 @@ export interface LogRow {
   bodyCid: Uint8Array | null;
   header: Uint8Array;
   body: Uint8Array | null;
+  /** When the host received it, in ms: null for a row filled or repaired from the catalog, where that is not known. */
+  got: number | null;
 }
 
 /** How a log came to be whole when it was opened. */
@@ -104,7 +107,7 @@ export type LogOpening =
   /** Closed cleanly: only what came while it was closed was added. */
   | "kept";
 
-const COLUMNS = "seq, cid, by_did, type, key, at, body_cid, header, body";
+const COLUMNS = "seq, cid, by_did, type, key, at, body_cid, header, body, got";
 
 function rowOf(r: Record<string, unknown>): LogRow {
   return {
@@ -117,6 +120,7 @@ function rowOf(r: Record<string, unknown>): LogRow {
     bodyCid: (r.body_cid as Uint8Array | null) ?? null,
     header: r.header as Uint8Array,
     body: (r.body as Uint8Array | null) ?? null,
+    got: r.got === null || r.got === undefined ? null : Number(r.got),
   };
 }
 
@@ -146,6 +150,14 @@ export class CityLog {
     this.db = new DatabaseSync(path);
     this.db.exec("pragma journal_mode = wal;");
     this.db.exec(SCHEMA);
+    // A log made before `got` existed: the column is added, its rows' times unknown.
+    if (
+      !this.db
+        .prepare("pragma table_info(log)")
+        .all()
+        .some((c) => c.name === "got")
+    )
+      this.db.exec("alter table log add column got integer");
     const meta = (k: string): string | undefined => {
       const row = this.db.prepare("select v from meta where k = ?").get(k);
       return row ? String(row.v) : undefined;
@@ -225,6 +237,7 @@ export class CityLog {
     at: bigint,
     bodyCid: Uint8Array | null,
     header: Uint8Array,
+    got: number | null = null,
   ): boolean {
     let body: Uint8Array | null = null;
     let gone = 0;
@@ -234,9 +247,9 @@ export class CityLog {
       else body = store?.getBody(Cid.fromBytes(bodyCid)) ?? null;
     }
     const res = this.stmt(
-      `insert into log (cid, by_did, type, cls, key, at, body_cid, header, body, body_gone)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing`,
-    ).run(cid, by, type, classOf(type), key, at, bodyCid, header, body, gone);
+      `insert into log (cid, by_did, type, cls, key, at, body_cid, header, body, body_gone, got)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing`,
+    ).run(cid, by, type, classOf(type), key, at, bodyCid, header, body, gone, got);
     return Number(res.changes) > 0;
   }
 
@@ -269,7 +282,7 @@ export class CityLog {
       this.noteAway(h.by, h.type, h.key);
       return;
     }
-    this.append(cid.bytes, h.by, h.type, h.key, BigInt(h.at), h.body?.bytes ?? null, bytes);
+    this.append(cid.bytes, h.by, h.type, h.key, BigInt(h.at), h.body?.bytes ?? null, bytes, Date.now());
     if (store.hasAwayFrom(h.type, h.key, this.did)) this.setApart(h.by, h.type, h.key);
   }
 
