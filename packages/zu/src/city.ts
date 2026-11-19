@@ -56,6 +56,25 @@ export interface Invitation {
   readonly hash: Uint8Array;
 }
 
+/** What ordering a governance record into the chain reads of it; a GovernanceRecord has it. */
+export interface ChainRecord {
+  readonly cid: Cid;
+  readonly header: Pick<Header, "at" | "prev">;
+}
+
+/** What applying a governance record reads of it; a GovernanceRecord has it. */
+export interface GovernanceStep extends ChainRecord {
+  readonly header: Pick<Header, "by" | "to" | "at" | "prev">;
+  readonly body: RoleBody | undefined;
+}
+
+/** What admitting a join with an invitation reads of the invitation; an Invitation has it. */
+export interface InvitationStep {
+  readonly cid: Cid;
+  readonly header: Pick<Header, "by" | "to">;
+  readonly hash: Uint8Array;
+}
+
 /**
  * Orders a city's governance records into its chain. Each record lists the
  * one before it in `prev`, besides records it acts on (a join it admits, a
@@ -64,12 +83,12 @@ export interface Invitation {
  * host erred; the chain takes the earlier `at`, then the lower CID, and the
  * others are reported in `forks`.
  */
-export function orderChain(records: readonly GovernanceRecord[]): { chain: GovernanceRecord[]; forks: GovernanceRecord[] } {
+export function orderChain<R extends ChainRecord>(records: readonly R[]): { chain: R[]; forks: R[] } {
   const ids = new Set(records.map((r) => r.cid.toString()));
   const before = new Map(records.map((r) => [r.cid.toString(), r.header.prev.map(String).filter((id) => ids.has(id))] as const));
   const placed = new Set<string>();
-  const chain: GovernanceRecord[] = [];
-  const forks: GovernanceRecord[] = [];
+  const chain: R[] = [];
+  const forks: R[] = [];
   let last: string | undefined;
   for (;;) {
     const next = records.filter((r) => {
@@ -81,7 +100,7 @@ export function orderChain(records: readonly GovernanceRecord[]): { chain: Gover
     });
     if (next.length === 0) break;
     next.sort((a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid));
-    const [chosen, ...rest] = next as [GovernanceRecord, ...GovernanceRecord[]];
+    const [chosen, ...rest] = next as [R, ...R[]];
     forks.push(...rest);
     for (const r of rest) placed.add(r.cid.toString());
     chain.push(chosen);
@@ -89,6 +108,25 @@ export function orderChain(records: readonly GovernanceRecord[]): { chain: Gover
     placed.add(last);
   }
   return { chain, forks };
+}
+
+/**
+ * Whether `record` is the next record of a chain whose records are `placed`
+ * (forks included) and whose last record is `last`: the governance records it
+ * lists in `prev` (those in `known`) are all placed, and it lists the last.
+ * When every other known record is placed and none of them lists it, this is
+ * where orderChain would put it, so a chain grows one record at a time
+ * without being ordered again.
+ */
+export function extendsChain(
+  record: ChainRecord,
+  known: ReadonlySet<string>,
+  placed: ReadonlySet<string>,
+  last: string | undefined,
+): boolean {
+  const prev = record.header.prev.map(String).filter((id) => known.has(id));
+  if (!prev.every((id) => placed.has(id))) return false;
+  return last === undefined ? prev.length === 0 : prev.includes(last);
 }
 
 export interface Proposal {
@@ -116,33 +154,42 @@ export function hasRole(state: CityState, did: string, role: Role): boolean {
 type MutableProposal = Omit<Proposal, "votes"> & { votes: Set<string> };
 
 /**
- * Applies the six rules of specs/city.md, from the first record of the chain
- * to the last. `invitations` are the city/invite records current now; an
- * invitation counts once, for the first join that carries its secret.
+ * A city's state worked out one governance record at a time, by the six rules
+ * of specs/city.md, in chain order. After each record it holds the state the
+ * records so far produce, which is what judges the next one (rule 1); cityState
+ * runs it over a whole chain. The sets it reads out change as records are applied.
  */
-export function cityState(city: string, chain: readonly GovernanceRecord[], invitations: readonly Invitation[] = []): CityState {
-  const residents = new Set<string>();
-  const roles = new Map<string, Set<Role>>();
-  const proposals = new Map<string, MutableProposal>();
-  const joins = new Map<string, string>(); // join CID → who
-  const used = new Set<string>(); // invitations already used
+export class CityFold {
+  readonly residents = new Set<string>();
+  readonly roles = new Map<string, Set<Role>>();
+  private readonly proposals = new Map<string, MutableProposal>();
+  /** Join CID → who. */
+  private readonly joins = new Map<string, string>();
+  /** Invitations already used. */
+  private readonly used = new Set<string>();
+  readonly city: string;
 
-  const holds = (did: string, role: Role): boolean => roles.get(did)?.has(role) ?? false;
-  const grant = (did: string, role: Role): void => {
-    if (!residents.has(did)) return; // only a resident holds a role
-    const held = roles.get(did) ?? new Set<Role>();
-    held.add(role);
-    roles.set(did, held);
-  };
-  const revoke = (did: string, role: Role): void => {
-    roles.get(did)?.delete(role);
-  };
-  const listsJoinOf = (prev: ReadonlySet<string>, who: string): boolean => [...prev].some((id) => joins.get(id) === who);
-  const coordinators = (): number => [...roles.values()].filter((held) => held.has("coordinator")).length;
+  constructor(city: string) {
+    this.city = city;
+  }
 
-  for (const record of chain) {
+  holds(did: string, role: Role): boolean {
+    return this.roles.get(did)?.has(role) ?? false;
+  }
+
+  state(): CityState {
+    return { residents: this.residents, roles: this.roles, proposals: [...this.proposals.values()] };
+  }
+
+  /**
+   * Applies the next record of the chain. `invitations` are the city/invite
+   * records current now; an invitation counts once, for the first join that
+   * carries its secret.
+   */
+  apply(record: GovernanceStep, invitations: readonly InvitationStep[] = []): void {
     const { header, body } = record;
-    if (!body || header.to !== city) continue;
+    const city = this.city;
+    if (!body || header.to !== city) return;
     const by = header.by;
     const prev = new Set(header.prev.map(String));
     const at = Number(header.at);
@@ -150,77 +197,106 @@ export function cityState(city: string, chain: readonly GovernanceRecord[], invi
     // Rule 2: the city acts at once.
     if (by === city) {
       if (body.kind === "resident") {
-        if (body.ok && listsJoinOf(prev, body.who)) residents.add(body.who);
-      } else if (body.ok) grant(body.who, body.kind);
-      else revoke(body.who, body.kind);
-      continue;
+        if (body.ok && this.listsJoinOf(prev, body.who)) this.residents.add(body.who);
+      } else if (body.ok) this.grant(body.who, body.kind);
+      else this.revoke(body.who, body.kind);
+      return;
     }
 
     // Rule 3: residents join with an admission, and leave on their own.
     if (body.kind === "resident") {
       if (by === body.who && body.ok) {
-        joins.set(record.cid.toString(), by);
-        const invitation = body.code && invitationFor(body.code, prev, invitations, used, city, holds);
+        this.joins.set(record.cid.toString(), by);
+        const invitation = body.code && invitationFor(body.code, prev, invitations, this.used, city, (d, r) => this.holds(d, r));
         if (invitation) {
-          used.add(invitation.cid.toString());
-          residents.add(by);
+          this.used.add(invitation.cid.toString());
+          this.residents.add(by);
         }
       } else if (by === body.who) {
-        residents.delete(by);
-        roles.delete(by);
-      } else if (body.ok && holds(by, "coordinator") && listsJoinOf(prev, body.who)) {
-        residents.add(body.who);
+        this.residents.delete(by);
+        this.roles.delete(by);
+      } else if (body.ok && this.holds(by, "coordinator") && this.listsJoinOf(prev, body.who)) {
+        this.residents.add(body.who);
       }
-      continue;
+      return;
     }
 
     // Rule 6: anyone gives up a role they hold.
     if (by === body.who) {
-      if (!body.ok) revoke(by, body.kind);
-      continue;
+      if (!body.ok) this.revoke(by, body.kind);
+      return;
     }
-    if (!holds(by, "coordinator")) continue;
+    if (!this.holds(by, "coordinator")) return;
 
     // Rule 4: a coordinator appoints and dismisses curators and inviters at once.
     if (body.kind !== "coordinator") {
-      if (body.ok) grant(body.who, body.kind);
-      else revoke(body.who, body.kind);
-      continue;
+      if (body.ok) this.grant(body.who, body.kind);
+      else this.revoke(body.who, body.kind);
+      return;
     }
 
     // Rule 5: coordinators vote on another coordinator; n / 2 + 1 of those in office when it opened.
     const key = `${body.who}\u0000${body.ok}`;
-    let proposal = proposals.get(key);
+    let proposal = this.proposals.get(key);
     if (proposal && at > proposal.at + PROPOSAL_MS) {
-      proposals.delete(key);
+      this.proposals.delete(key);
       proposal = undefined;
     }
     if (!proposal) {
-      proposal = { cid: record.cid, who: body.who, ok: body.ok, at, n: coordinators(), votes: new Set([by]) };
-      proposals.set(key, proposal);
+      proposal = { cid: record.cid, who: body.who, ok: body.ok, at, n: this.coordinators(), votes: new Set([by]) };
+      this.proposals.set(key, proposal);
     } else if (!proposal.votes.has(by)) {
       proposal.votes.add(by);
     } else {
-      continue;
+      return;
     }
     if (proposal.votes.size >= Math.floor(proposal.n / 2) + 1) {
-      if (body.ok) grant(body.who, "coordinator");
-      else revoke(body.who, "coordinator");
-      proposals.delete(key);
+      if (body.ok) this.grant(body.who, "coordinator");
+      else this.revoke(body.who, "coordinator");
+      this.proposals.delete(key);
     }
   }
-  return { residents, roles, proposals: [...proposals.values()] };
+
+  private grant(did: string, role: Role): void {
+    if (!this.residents.has(did)) return; // only a resident holds a role
+    const held = this.roles.get(did) ?? new Set<Role>();
+    held.add(role);
+    this.roles.set(did, held);
+  }
+
+  private revoke(did: string, role: Role): void {
+    this.roles.get(did)?.delete(role);
+  }
+
+  private listsJoinOf(prev: ReadonlySet<string>, who: string): boolean {
+    return [...prev].some((id) => this.joins.get(id) === who);
+  }
+
+  private coordinators(): number {
+    return [...this.roles.values()].filter((held) => held.has("coordinator")).length;
+  }
+}
+
+/**
+ * Applies the six rules of specs/city.md, from the first record of the chain
+ * to the last. `invitations` are the city/invite records current now; an
+ * invitation counts once, for the first join that carries its secret.
+ */
+export function cityState(city: string, chain: readonly GovernanceStep[], invitations: readonly InvitationStep[] = []): CityState {
+  const fold = new CityFold(city);
+  for (const record of chain) fold.apply(record, invitations);
+  return fold.state();
 }
 
 /** The unused invitation a join lists in `prev` and carries the secret of, opened by an inviter or coordinator in office. */
 function invitationFor(
   code: Uint8Array,
   prev: ReadonlySet<string>,
-  invitations: readonly Invitation[],
+  invitations: readonly InvitationStep[],
   used: ReadonlySet<string>,
   city: string,
   holds: (did: string, role: Role) => boolean,
-): Invitation | undefined {
+): InvitationStep | undefined {
   const hash = sha256(code);
   return invitations.find((inv) => {
     const id = inv.cid.toString();

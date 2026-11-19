@@ -40,6 +40,7 @@ packages/      插件包，@pol/<名>
   app-services/    「服务」：设备的服务表与变量库的设置页（boot 组）
   bundle-*/        组合包：base、host、dev、device
   garden/          居民在城里的空间：主机面管名字和额度，设备面画 /@名字 的个人页
+  pub/             公共数据的整理：沿城的公共日志跑 app-kit 的方法，整理出事实（缓存，不进日志）
   app-kit/         工坊应用的写法：类型、记录 schema、界面部件、测试设备
   ui/              设备的 React 层：dsh 的插槽注册表、渲染器、存储，和随 pol 来的视图（V0.2 的）
 market/        工坊里的应用的源码，@pol-market/<短名>；不随 pol 启动，工坊里直接能装（market/README.md）
