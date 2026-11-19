@@ -8,7 +8,8 @@
 // its own, small parts in the places 活动, 策展 and 大使馆 leave for it, all
 // handed one api (layer.ts). Elsewhere it is the page below. Sending goes
 // through the city's Social Layer service (svc.sola), which the app can do
-// without; the automatic intake has no job on the host and stays off.
+// without. The automatic intake is a grant (sola/auto) a reviewer signs for
+// the city's host, which takes the group's events in as the city.
 
 import {
   type AppContext,

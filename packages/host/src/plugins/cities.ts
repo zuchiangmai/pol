@@ -36,6 +36,7 @@ import {
   type Header,
   INVITE_TYPE,
   type Invitation,
+  nextAt,
   orderChain,
   parseInviteBody,
   parseRoleBody,
@@ -48,6 +49,7 @@ import {
   type Signer,
   secretKeySigner,
   signRecord,
+  sortPrev,
   submitOperation,
   toHex,
   type ValueMap,
@@ -222,6 +224,45 @@ export default class CitiesService extends Service {
   /** The city this host operates, if any. */
   city(): string | undefined {
     return this.operated?.did;
+  }
+
+  /**
+   * Signs a record as the city, to the city, at `key`, replacing what the city
+   * holds there (specs/record.md: `prev` lists it, `at` comes after it), and
+   * keeps it. For what coordinators or curators handed to the city's host,
+   * such as the automatic intake (sola-intake.ts); never a governance record,
+   * which goes through the chain. Answers the host's word for it.
+   */
+  async put(type: string, key: string, body: ValueMap): Promise<Stat> {
+    const operated = this.operated;
+    const did = this.ctx.get("did");
+    if (type === ROLE_TYPE || type === INVITE_TYPE) throw new CityError(`${type} records are signed through the chain`);
+    if (!operated || !did || this.closed) return "busy";
+    const held = this.storage.existing(operated.did)?.atPath(type, key) ?? [];
+    const { current } = resolvePath(held, this.storage.lookup);
+    const prev = sortPrev(current.map((r) => r.cid));
+    const last = held.reduce((m, r) => Math.max(m, Number(r.header.at)), Number.NEGATIVE_INFINITY);
+    const signed = await signRecord(
+      {
+        by: operated.did,
+        to: operated.did,
+        type,
+        key,
+        at: nextAt(
+          Date.now(),
+          current.map((r) => r.header.at),
+          Number.isFinite(last) ? last : undefined,
+        ),
+        ...(prev.length === 0 ? {} : { prev }),
+        body: bodyCid(body),
+      },
+      operated.signer,
+    );
+    const stat = await deliver(
+      { storage: this.storage, keys: did.resolver, live: this.ctx.records.live, check: (h, c) => this.check(h, c, Date.now()) },
+      { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
+    );
+    return stat[recordCid(signed).toString()] ?? "bad";
   }
 
   /** Done when everything the city had to sign so far is signed or has failed. */

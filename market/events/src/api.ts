@@ -38,6 +38,7 @@ import {
   Hidden,
   HostLists,
   hostAt,
+  IntakeGrants,
   isStandIn,
   Joins,
   newKey,
@@ -291,7 +292,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     try {
       const city = await ctx.city.refresh();
       const q = { to: city.did };
-      const [events, edits, hosts, joins, decisions, seen, reviews, trash, v02] = await Promise.all([
+      const [events, edits, hosts, joins, decisions, seen, reviews, trash, v02, grants] = await Promise.all([
         Events.list(ctx.store, q),
         Edits.list(ctx.store, q),
         HostLists.list(ctx.store, q),
@@ -301,6 +302,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
         Reviews.list(ctx.store, q),
         Trash.list(ctx.store, q),
         readV02(ctx.store, city.did),
+        IntakeGrants.list(ctx.store, q),
         loadMarks(),
       ]);
       // With what the city keeps from V0.2 for the hosts and guests who have not signed it again (kinds/v02.ts).
@@ -315,6 +317,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
         trash,
         links: v02.links,
         listedBefore: (event) => v02.listedBefore(event),
+        grants,
       });
       for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
     } finally {

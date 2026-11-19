@@ -26,6 +26,7 @@ import {
   Hidden,
   HostLists,
   hostsOf,
+  IntakeGrants,
   type Item,
   Joins,
   local,
@@ -167,7 +168,7 @@ export function echoOf(ctx: Ctx): EchoApi {
       const coordinators = new Set(view.holders.coordinator);
       // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts).
       const v02 = await readV02(ctx.store, to);
-      const [realEvents, realJoins, seen, reviews, edits, realHosts, archive, files, cats, plans, prefs, kept] = await Promise.all([
+      const [realEvents, realJoins, seen, reviews, edits, realHosts, archive, files, cats, plans, prefs, kept, grants] = await Promise.all([
         Events.list(ctx.store, { to }),
         Joins.list(ctx.store, { to }),
         Seen.list(ctx.store, { to }),
@@ -180,6 +181,7 @@ export function echoOf(ctx: Ctx): EchoApi {
         Plans.list(ctx.store, { to }),
         Prefs.list(ctx.data),
         Notes.list(ctx.data),
+        IntakeGrants.list(ctx.store, { to }),
       ]);
       const pref0 = prefs.find((p) => p.key === to)?.value;
       if (pref0) pref = pref0;
@@ -195,6 +197,7 @@ export function echoOf(ctx: Ctx): EchoApi {
         hosts,
         links: v02.links,
         listedBefore: (event) => v02.listedBefore(event),
+        grants,
       });
       const on = all.filter((h) => h.standing === "on" && h.body.start <= now).sort((a, b) => b.body.start - a.body.start);
       // Each event's channel in the archive: the items that belong to it.

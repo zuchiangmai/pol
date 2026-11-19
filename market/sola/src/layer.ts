@@ -8,8 +8,13 @@
 // optional: when the city does not run it, `served()` is false and those
 // methods reject with SERVICE_MISSING (V0.2's words).
 //
+// Taking a followed group's events in automatically (V0.2's solaauto.py) is
+// the city host's job (packages/host sola-intake.ts): a reviewer hands it the
+// group by signing sola/auto with the city's DID as `key` (autoOn), and the
+// host signs the events as the city and how each round went (sola/host).
+//
 // Sending (V0.2's outbox, which ran on its server) has no job on pol's host:
-// the host's service signs nothing. So the device of a curator or coordinator
+// the host's service signs nothing for it. So the device of a curator or coordinator
 // sends, and signs its own sola/sent saying what it sent and where the event
 // now is on Social Layer. Automatically, only the device of the one who last
 // acted on the event in office (the deciding review, or the city's pick; the
@@ -69,8 +74,6 @@ const SRC_HOSTS_MAX = 8;
 /** Only to one of its coordinators or curators: what the app says when someone else tries. */
 const REVIEWERS_ONLY = "只有协调者和策展人能做这一步";
 const COORDINATORS_ONLY = "仅协调者可连接 Social Layer";
-/** What autoOn says: the host signs nothing on its own, so it cannot take events in by itself. */
-export const NO_AUTO = "the city's host has no automatic intake: it signs nothing on its own; take events in by hand";
 
 export const placeKey = (place: string): string =>
   String(place || "")
@@ -342,7 +345,7 @@ export function layerOf(ctx: Ctx): SolaApi {
         ]);
       // The calendar every app reads. The events a curator or coordinator took off every app are not in the views'
       // world, but are kept aside, to be taken off Social Layer too.
-      const calendar = fold(city, held, joins, seen, reviewsSigned, { edits, hosts: hostLists, trash, keepBinned: true });
+      const calendar = fold(city, held, joins, seen, reviewsSigned, { edits, hosts: hostLists, trash, keepBinned: true, grants: autos });
       const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
       const world = new Map<string, SolaEvent>();
       const binned: SolaEvent[] = [];
@@ -417,7 +420,7 @@ export function layerOf(ctx: Ctx): SolaApi {
         if (a.body.on && a.body.from === FROM && a.body.who !== "") links.set(id, a.body.who);
 
       const host = hosts[0];
-      // Where each event stands: the newest word of the city's host (none signs yet) or of a curator or coordinator.
+      // Where each event stands: the newest word of the city's host or of a curator or coordinator.
       const standing = new Map<string, SolaSent & { readonly mark?: string }>();
       for (const x of sent) if ((x.by === to || reviewers.has(x.by)) && !standing.has(x.key)) standing.set(x.key, { ...x.body });
       const events: Record<string, SolaSent> = {};
@@ -601,6 +604,7 @@ export function layerOf(ctx: Ctx): SolaApi {
   const putAuto = async (c: SolaCity, f: SolaFollow, on: false): Promise<void> => {
     await Autos.put(ctx.store, { key: f.group.id, to: c.id, body: { name: f.group.name, nickname: f.group.nickname, on } });
   };
+  const tagOk = (t: string): boolean => t.length >= 1 && t.length <= 60 && !/\p{Cc}/u.test(t);
 
   const api: SolaApi = {
     get me() {
@@ -646,7 +650,7 @@ export function layerOf(ctx: Ctx): SolaApi {
     status: (cid) => (here(cid) ? (read?.status ?? null) : null),
     autoCovers(cid, e) {
       const g = e.src?.gid ? autos(cid).get(e.src.gid) : undefined;
-      return !!g?.auto && reviews(cid, g.by);
+      return !!g?.auto && g.auto.key === cid && reviews(cid, g.by);
     },
     isHost,
     placeKey,
@@ -817,9 +821,24 @@ export function layerOf(ctx: Ctx): SolaApi {
         .map((x) => remoteOf(x as Record<string, unknown>, group))
         .filter((x): x is SolaRemote => x !== undefined && here(c.id));
     },
-    async autoOn(c) {
+    async autoOn(c, f, settings) {
       mustReview(c);
-      throw new Error(NO_AUTO);
+      if (!DAY.test(settings.since)) throw new Error("the start day is YYYY-MM-DD");
+      // The taker is the city itself: its host signs what it takes in with the city's key (V0.2 wrote its server key's id).
+      await Autos.put(ctx.store, {
+        key: f.group.id,
+        to: c.id,
+        body: {
+          name: f.group.name,
+          nickname: f.group.nickname,
+          on: true,
+          key: c.id,
+          since: settings.since,
+          weekly: settings.weekly,
+          tags: [...new Set(settings.tags.filter(tagOk))].slice(0, 8),
+        },
+      });
+      await load();
     },
   };
   return api;

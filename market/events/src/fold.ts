@@ -23,7 +23,9 @@ import {
   ref,
   reviewersOf,
   type SeenBody,
+  sameSource,
   type TrashBody,
+  takenInNow,
   type V02Links,
 } from "@pol/app-kit";
 import type { Ev, EvAgendaPart, EvCheck, EvReview, EvSource, EvSrcHost, EvState, Person, PersonLog } from "@pol/app-kit/views/events";
@@ -44,6 +46,8 @@ export interface Records {
   readonly links?: V02Links;
   /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore). */
   readonly listedBefore?: (event: Item<EventBody>) => boolean;
+  /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
+  readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
 }
 
 export interface Folded {
@@ -128,6 +132,15 @@ export function fold(city: CityView, r: Records): Folded {
   const bodies = new Map<string, EventBody>();
   const binned = binnedOf(r.trash ?? [], reviewers);
   const who = (did: string): string => r.links?.did(did) ?? did;
+  // What the city itself took in from elsewhere (the Social Layer intake) and stands by now: under a grant that
+  // holds, or taken off here by a reviewer since (kinds/events.ts `calendar` has the same rule).
+  const cityTook = r.events.filter(
+    (e) =>
+      e.archived !== true &&
+      e.by === city.did &&
+      e.body.src !== undefined &&
+      (takenInNow(city, e, r.grants ?? []) || binned.has(ref(e.by, e.key))),
+  );
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
@@ -135,6 +148,8 @@ export function fold(city: CityView, r: Records): Folded {
     // edit, review or take off.
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
+    // V0.2 took it in from elsewhere and the city has now taken the same one in itself: the city's record is the event.
+    if (archived && cityTook.some((own) => sameSource(own.body.src, event.body.src))) continue;
     const turns = hostsOf(event, r.hosts, reviewers);
     turnsOf.set(id, turns);
     records.set(id, event);
@@ -158,6 +173,8 @@ export function fold(city: CityView, r: Records): Folded {
     let reviewBy = "";
     let reviewAt = 0;
     let everListed = true;
+    // On without a review: a reviewer's own event, one V0.2 had listed, one the city took in under a grant that holds.
+    const needsNone = reviewers.has(event.by) || r.listedBefore?.(event) === true || takenInNow(city, event, r.grants ?? []);
     if (archived) review = "ok";
     else if (scope !== "link") {
       const said = r.reviews.filter((x) => x.key === id && reviewers.has(x.by)).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1));
@@ -168,8 +185,8 @@ export function fold(city: CityView, r: Records): Folded {
         reviewRec = last.cid;
         reviewBy = last.by;
         reviewAt = last.at;
-      } else review = reviewers.has(event.by) || r.listedBefore?.(event) === true ? "ok" : "wait";
-      everListed = reviewers.has(event.by) || said.some((x) => x.body.ok) || r.listedBefore?.(event) === true;
+      } else review = needsNone ? "ok" : "wait";
+      everListed = needsNone || said.some((x) => x.body.ok);
     }
 
     // The list: each person's sign-up, a host putting them on it, a host's word on them, in time order.

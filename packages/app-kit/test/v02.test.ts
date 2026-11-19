@@ -145,3 +145,30 @@ test("any card of their own takes the place of the archived card, with or withou
   const real = await Cards.list(store, { to: CITY, key: "card" });
   expect(v02.with(Cards, real).map((c) => [c.by, c.body.name])).toEqual([[X, "新阿"]]);
 });
+
+test("an event V0.2 took in from elsewhere gives way to the city's own record of the same source, while the city stands by it", async () => {
+  const CURATOR = "did:zu:curator";
+  const town: CityView = { ...city, holders: { coordinator: [], curator: [CURATOR], inviter: [] } };
+  const src = { from: "Social Layer", id: "77", gid: "g1", url: "https://sola.day/event/detail/77" };
+  const kept = entry("ev/event", "sl-77", A, event("收进来的", { src }), { id: "e7", listed: true });
+  const own: Row = { type: "ev/event", by: CITY, key: "sola-77", body: event("收进来的，那边改过", { src }) };
+  const other: Row = { type: "ev/event", by: CITY, key: "sola-78", body: event("另一场", { src: { ...src, id: "78" } }) };
+  const grant = (on: boolean): Row => ({ type: "sola/auto", by: CURATOR, key: "g1", body: { on, key: CITY }, at: 2000 });
+  const shown = async (rows: readonly Row[]) =>
+    (await readCalendar(storeOf(rows), town))
+      .map((e) => [e.key, e.standing, e.archived])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+  // No intake yet: what V0.2 left is what the calendar shows.
+  expect(await shown([kept])).toEqual([["sl-77", "on", true]]);
+  // The city took the same event in under a grant that holds: its own record is the event, shown once.
+  expect(await shown([kept, own, other, grant(true)])).toEqual([
+    ["sola-77", "on", undefined],
+    ["sola-78", "on", undefined],
+  ]);
+  // The grant is off: the city's records are not listed, and the one kept from V0.2 shows again as V0.2 left it.
+  expect((await shown([kept, own, grant(false)])).filter(([, standing]) => standing === "on")).toEqual([["sl-77", "on", true]]);
+  // A reviewer took the city's record off here: the event is gone, the one kept from V0.2 does not bring it back.
+  const off: Row = { type: "ev/trash", by: CURATOR, key: `${CITY}~sola-77`, body: { on: true } };
+  expect(await shown([kept, own, grant(true), off])).toEqual([]);
+});

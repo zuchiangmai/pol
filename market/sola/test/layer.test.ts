@@ -6,7 +6,6 @@ import { start } from "@pol/app-kit/testing";
 import { SERVICE_MISSING, type SolaApi, type SolaRemote } from "@pol/app-kit/views/sola";
 import { expect, test } from "vitest";
 import * as sola from "../src/index.ts";
-import { NO_AUTO } from "../src/layer.ts";
 
 const CITY = "did:zu:city";
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
@@ -207,13 +206,66 @@ test("where the city does not run its Social Layer service, what needs it says s
   await expect(api.logout(city)).rejects.toThrow(SERVICE_MISSING);
   await expect(api.retry(e)).rejects.toThrow(SERVICE_MISSING);
   await expect(api.pull(city, "77")).rejects.toThrow(SERVICE_MISSING);
-  // The host signs nothing on its own: no automatic intake, with the service or without.
-  await expect(api.autoOn(city, f, { since: "2026-11-18", tags: [], weekly: true })).rejects.toThrow(NO_AUTO);
-  expect(device.records("sola/auto")).toEqual([]);
   expect(api.served()).toBe(false);
   expect(api.status(CITY)).toBeNull();
+
+  // The automatic intake is a grant to the city's host, a record: it needs no service on this device.
+  await api.autoOn(city, f, { since: "2026-11-18", tags: ["ai", "ai", "\u0001"], weekly: false });
+  expect(device.records("sola/auto").map((r) => r.body)).toEqual([
+    { name: "b", nickname: "B", on: true, key: CITY, since: "2026-11-18", weekly: false, tags: ["ai"] },
+  ]);
+  expect(api.autos(CITY).get("77")?.auto).toEqual({ key: CITY, since: "2026-11-18", weekly: false });
+  await expect(api.autoOn(city, f, { since: "18 Nov", tags: [], weekly: true })).rejects.toThrow("YYYY-MM-DD");
 
   // Turning the intake off is a record, and works.
   await api.autoOff(city, f);
   expect(device.records("sola/auto").map((r) => r.body)).toEqual([{ name: "b", nickname: "B", on: false }]);
+});
+
+test("what the city took in under a grant that holds is on the calendar; without one it waits", async () => {
+  const device = start(sola, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
+  const taken = (sid: string, gid: string) => ({
+    type: "ev/event",
+    key: `sola-${sid}`,
+    to: CITY,
+    body: {
+      title: `Taken ${sid}`,
+      start: NOW + 86_400_000,
+      end: NOW + 90_000_000,
+      place: "Main Hall",
+      about: "",
+      src: { from: "Social Layer", id: sid, gid },
+    },
+  });
+  device.seed(CITY, taken("1", "77"));
+  device.seed(CITY, taken("2", "88"));
+  device.seed("did:zu:ada", { type: "sola/follow", key: "77", to: CITY, at: NOW - 2, body: { on: true } });
+  device.seed("did:zu:ada", {
+    type: "sola/auto",
+    key: "77",
+    to: CITY,
+    at: NOW - 1,
+    body: { on: true, key: CITY, since: "2026-11-01", weekly: true },
+  });
+  // A grant for 88 names another taker, and one by someone out of office counts for nothing.
+  device.seed("did:zu:ada", {
+    type: "sola/auto",
+    key: "88",
+    to: CITY,
+    at: NOW - 1,
+    body: { on: true, key: "did:zu:other", since: "2026-11-01" },
+  });
+  device.seed("did:zu:mallory", { type: "sola/auto", key: "88", to: CITY, at: NOW, body: { on: true, key: CITY, since: "2026-11-01" } });
+  const api = await layerOn(device);
+  const one = api.world().get(`${CITY}~sola-1`);
+  const two = api.world().get(`${CITY}~sola-2`);
+  expect(one?.review).toBe("ok");
+  expect(two?.review).toBe("");
+  if (!one || !two) throw new Error("not read");
+  expect(api.autoCovers(CITY, one)).toBe(true);
+  expect(api.autoCovers(CITY, two)).toBe(false);
+
+  // Turned off: what it took in leaves the calendar.
+  await api.autoOff({ id: CITY }, { group: { id: "77", name: "", nickname: "B" }, on: true, tags: [], rec: "", at: 0 });
+  expect(api.world().get(`${CITY}~sola-1`)?.review).toBe("");
 });

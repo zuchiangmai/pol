@@ -18,6 +18,7 @@ import {
   Events,
   fileCid,
   HostLists,
+  IntakeGrants,
   type Item,
   Joins,
   type PAGE_SERVICES,
@@ -104,7 +105,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
       const view = await ctx.city.refresh();
       const to = view.did;
       const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
-      const [real, realJoins, seen, reviews, reviewLog, edits, realHosts, trash, trashLog, places, v02] = await Promise.all([
+      const [real, realJoins, seen, reviews, reviewLog, edits, realHosts, trash, trashLog, places, v02, grants] = await Promise.all([
         Events.list(ctx.store, { to }),
         Joins.list(ctx.store, { to }),
         Seen.list(ctx.store, { to }),
@@ -116,6 +117,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
         history(ctx, Trash, to),
         Places.list(ctx.store, { to, key: "list" }),
         readV02(ctx.store, to),
+        IntakeGrants.list(ctx.store, { to }),
       ]);
       // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts): as V0.2 left it.
       const events = v02.with(Events, real);
@@ -147,6 +149,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
           keepBinned: true,
           links: v02.links,
           listedBefore: (event) => v02.listedBefore(event),
+          grants,
         }).map((h) => [h.ref, h]),
       );
       const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
