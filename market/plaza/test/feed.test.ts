@@ -198,3 +198,46 @@ test("the archive's pictures and documents are on the wall by their CIDs, less w
     ["link", "报道", "bafkreicard", "image/png", 1200, 630, 0, "例报"],
   ]);
 });
+
+test("录制's note for a take is a recording with the take's length, not a note of the recorder's words; a link carries its address", async () => {
+  const device = start(plaza, { me: "did:zu:res", residents: ["did:zu:host", "did:zu:res"], now: NOW });
+  device.office("curator", ["did:zu:host"]);
+  device.seed("did:zu:host", event("夜谈", NOW - DAY));
+  const ev = "did:zu:host~夜谈";
+  device.seed("did:zu:res", {
+    type: "tape/take",
+    key: "t1",
+    to: CITY,
+    body: { event: ev, title: "夜谈", start: NOW - DAY, end: NOW - DAY + HOUR },
+  });
+  // Two files of the take: it runs to the end of the second, six minutes.
+  for (const [n, t0] of [
+    [0, 0],
+    [1, 300_000],
+  ] as const)
+    device.seed("did:zu:res", {
+      type: "tape/part",
+      key: `t1-p${n}`,
+      to: CITY,
+      body: { take: "did:zu:res~t1", n, file: `f${n}`, size: 1, t0, dur: n === 0 ? 300_000 : 60_000, mime: "audio/webm", lv: "" },
+    });
+  device.seed(
+    "did:zu:res",
+    item("tape-t1", NOW - DAY + HOUR, { kind: "note", title: "录音 · 夜谈", text: "11月17日 12:00 · 时长 06:00", event: ev }),
+  );
+  // A note at a tape- key with no take behind it stays a note.
+  device.seed("did:zu:res", item("tape-gone", NOW - DAY + HOUR, { kind: "note", title: "录音 · 别的", text: "时长 01:00", event: ev }));
+  device.seed(
+    "did:zu:res",
+    item("l1", NOW - DAY + HOUR, { kind: "link", title: "walkthrough", url: "https://example.org/walk", event: ev }),
+  );
+  const api = apiOn(device);
+  api.open();
+  await settle();
+  const [band] = api.view().bands;
+  expect(band?.mats.map((m) => [m.id, m.kind, m.dur, m.body, m.url])).toEqual([
+    ["did:zu:res~tape-t1", "audio", 360_000, "", ""],
+    ["did:zu:res~l1", "link", 0, "", "https://example.org/walk"],
+    ["did:zu:res~tape-gone", "text", 0, "时长 01:00", ""],
+  ]);
+});

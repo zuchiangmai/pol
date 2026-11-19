@@ -3,10 +3,14 @@
 // 广场's view, V0.2's wall, drawn from what the app hands it: the bar, what
 // is coming, one band per presented event with its material, and the sheet
 // for choosing. Links are V0.2's addresses, for the shell to follow; pictures
-// come through os.file; choosing goes to the app's api. The view is drawn as the shell draws it, with `os` and
-// `api`; the shell itself is ui.test.tsx's.
+// come through os.file; choosing goes to the app's api. A link with no
+// picture is a line of title and host; a recording is a recording; times are
+// in the event's zone; nothing is cut with an ellipsis. The view is drawn as
+// the shell draws it, with `os` and `api`; the shell itself is ui.test.tsx's.
 
-import type { Band, PlazaApi, PlazaState } from "@pol/app-kit/views/plaza";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Band, PlazaApi, PlazaState, Soon } from "@pol/app-kit/views/plaza";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -77,7 +81,7 @@ async function draw(os: ViewOs, api: PlazaApi, sub = ""): Promise<void> {
 }
 
 const START = Date.UTC(2026, 10, 15, 10);
-const band = (id: string, title: string, start: number, kinds: ("link" | "text" | "image")[]): Band => ({
+const band = (id: string, title: string, start: number, kinds: ("link" | "text" | "image" | "audio")[]): Band => ({
   id,
   title,
   start,
@@ -89,15 +93,16 @@ const band = (id: string, title: string, start: number, kinds: ("link" | "text" 
   mats: kinds.map((kind, i) => ({
     id: `did:zu:res~${id}-${i}`,
     kind,
-    title: kind === "link" ? "星图" : kind === "image" ? "合影" : "读书笔记",
+    title: kind === "link" ? "星图" : kind === "image" ? "合影" : kind === "audio" ? "录音 · 观星夜" : "读书笔记",
     body: kind === "text" ? "第三章讲公地。" : "",
     pic: kind === "image" ? "bafkreiphoto" : "",
     picType: kind === "image" ? "image/jpeg" : "",
     w: kind === "image" ? 800 : 0,
     h: kind === "image" ? 600 : 0,
-    dur: 0,
+    dur: kind === "audio" ? 360_000 : 0,
     pages: 0,
     site: "",
+    url: kind === "link" ? "https://www.example.org/sky" : "",
     n: 1,
     done: false,
     at: start,
@@ -166,13 +171,17 @@ test("the wall is drawn from what the app hands it, its links V0.2's addresses",
   expect($(".pz-soon-card b").textContent).toBe("下周的");
   expect(texts(".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜", "读书会"]);
   expect($(".pz-sub").textContent).toBe("屋顶 · 2 件素材");
-  expect([...box.querySelectorAll(".pz-tile")].map((a) => a.getAttribute("aria-label"))).toEqual(["星图", "读书笔记", "读书笔记"]);
+  expect([...box.querySelectorAll(".pz-tile")].map((a) => a.getAttribute("aria-label"))).toEqual(["读书笔记", "读书笔记"]);
   expect($(".pz-note .pz-q.pz-dim").textContent).toBe("第三章讲公地。");
+  // A link with no card picture is a line under the tiles: its title and host, no empty picture.
+  expect(texts(".pz-lk b")).toEqual(["星图"]);
+  expect(texts(".pz-lk span")).toEqual(["example.org"]);
+  expect($(".pz-lk").getAttribute("href")).toBe("/archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-0");
   // Someone without the office does not choose.
   expect(box.querySelector(".pz-curate")).toBeNull();
 
   // A tile opens that piece in the archive; a band's key and a coming event open the event; 档案馆 opens the archive.
-  expect($(".pz-tile").getAttribute("href")).toBe("/archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-0");
+  expect($(".pz-tile").getAttribute("href")).toBe("/archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-1");
   expect($(".pz-head .pz-btn").getAttribute("href")).toBe("/events/did:zu:host~stars");
   expect($(".pz-soon-card").getAttribute("href")).toBe("/events/did:zu:host~next");
   expect(texts(".pz-also .pz-btn")).toEqual(["档案馆"]);
@@ -212,4 +221,37 @@ test("a curator opens the sheet, and choosing goes to the app; the wall follows"
   expect($(".pz-curate span").textContent).toBe("已呈现 1 场");
   expect(texts(".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜"]);
   expect($(".pz-cands li:last-child button").textContent).toBe("呈现");
+});
+
+test("a recording is drawn as one: 录音, a play mark and its length, not the recorder's words", async () => {
+  const { api } = wall(false);
+  const state = api.view();
+  const taped = band("did:zu:host~taped", "观星夜", START + 3 * 86_400_000, ["audio"]);
+  Object.assign(state, { bands: [taped], marks: new Map([[taped.id, true]]) });
+  await draw(osFor(), api);
+  expect($(".pz-audio .pz-lab").textContent).toBe("录音");
+  expect($(".pz-audio .pz-dur").textContent).toBe("6:00");
+  expect($(".pz-audio").textContent).not.toContain("时长");
+});
+
+test("接下来 writes an event's time in its own zone, with the zone only when the device's differs", async () => {
+  const { api } = wall(false);
+  const state = api.view();
+  // Two days ahead at 04:00 UTC: 18:00 in Kiritimati, 14 hours ahead of UTC.
+  const day = new Date(Date.now() + 2 * 86_400_000);
+  const start = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 4);
+  const soon = (id: string, tz: string): Soon => ({ id, title: id, start, tz, place: "", phase: "upcoming", href: `/events/${id}` });
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  Object.assign(state, { soon: [soon("far", "Pacific/Kiritimati"), soon("home", here), soon("none", ""), soon("odd", "Mars/Olympus")] });
+  await draw(osFor(), api);
+  const times = texts(".pz-soon-card time");
+  expect(times[0]).toMatch(/ 18:00 \(GMT\+14:00\)$/);
+  // The device's own zone, no zone named, a zone no one knows: the device's time, with no zone written.
+  for (const t of times.slice(1)) expect(t).not.toContain("GMT");
+});
+
+test("the wall's words wrap: no style cuts them with an ellipsis or a line clamp", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../src/views/plaza/plaza.css"), "utf8");
+  expect(css).not.toMatch(/text-overflow:\s*ellipsis/);
+  expect(css).not.toMatch(/line-clamp/);
 });

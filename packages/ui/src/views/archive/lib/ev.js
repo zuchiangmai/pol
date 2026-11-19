@@ -11,14 +11,16 @@ const validTz = (tz) => {
   }
   return ok;
 };
+/* Whether a zone is named and Intl knows it: an event's zone is what its host wrote */
+export const zoneOk = (tz) => !!tz && validTz(tz);
 const fmts = new Map();
 const fmt = (tz) => {
   if (!fmts.has(tz)) fmts.set(tz, new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }));
   return fmts.get(tz);
 };
-/* 某个时刻在某个时区的墙上时间 */
+/* 某个时刻在某个时区的墙上时间. A zone Intl does not know is the device's */
 export function wall(ts, tz) {
-  const p = Object.fromEntries(fmt(tz).formatToParts(ts).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(fmt(zoneOk(tz) ? tz : undefined).formatToParts(ts).map((x) => [x.type, x.value]));
   const y = +p.year, mo = +p.month, d = +p.day, h = +p.hour % 24, mi = +p.minute;
   return { y, mo, d, h, mi, wd: new Date(Date.UTC(y, mo - 1, d)).getUTCDay(), key: `${p.year}-${p.month}-${p.day}` };
 }

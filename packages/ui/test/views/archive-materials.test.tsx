@@ -2,7 +2,8 @@
 //
 // 档案馆's block on an event's page (archive.materials, the place
 // events.materials), loaded as the shell loads it: the event's open, public
-// materials as thumbnails with 全部 n; 添加素材 alone for someone who may add
+// materials as thumbnails with 全部 n, its links as lines of title and host;
+// 添加素材 alone for someone who may add
 // to an event with none; nothing for anyone else, or for an event the
 // archive does not know. A change the api announces draws it again.
 
@@ -133,9 +134,14 @@ test("an event with materials: up to six thumbnails, hidden and private ones lef
   expect(thumbs[0]?.getAttribute("href")).toBe(`/archive/c/${CHAN}/b/${"1".repeat(64)}`);
   expect(thumbs[0]?.textContent).toBe("正文1");
 
-  await act(async () => change([block("a".repeat(64), "link", { url: "https://example.org/talk" })]));
+  // A link is a line, its title and host, not a square thumbnail.
+  await act(async () => change([block("a".repeat(64), "link", { url: "https://www.example.org/talk" })]));
   await vi.waitFor(() => expect(box.querySelector(".arm-h a")?.textContent).toBe("全部 1"));
-  expect(box.querySelectorAll(".arm-t.txt")).toHaveLength(1);
+  expect(box.querySelector(".arm-g")).toBeNull();
+  const line = box.querySelector(".arm-lks .arm-lk");
+  expect(line?.getAttribute("href")).toBe(`/archive/c/${CHAN}/b/${"a".repeat(64)}`);
+  expect(line?.querySelector("b")?.textContent).toBe("标题a");
+  expect(line?.querySelector("span")?.textContent).toBe("example.org");
 });
 
 test("an event with none: 添加素材 for someone who may add, nothing for anyone else or an unknown event", async () => {

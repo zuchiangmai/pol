@@ -7,7 +7,8 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { bindSay, sigil, cityMark } from "../../v02/lib/ui.js";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { useTick, Editable, Raw } from "../../v02/lib/live.jsx";
-import { wall, weekday, clock as hourOf } from "./lib/ev.js";
+import { wall, weekday, clock as hourOf, zoneOk } from "./lib/ev.js";
+import { zoneSuffix } from "../../v02/ui/zone-picker";
 import { hostOf, linkParts } from "./lib/arc.js";
 import { bars, clock, locate, speaker, trLines, langFor } from "./lib/tape.js";
 import { paragraphs, gapOf } from "./lib/flip.js";
@@ -251,9 +252,9 @@ function Channel({ os, api, w, id, run, setPicking }) {
   const hidden = blocks.filter((b) => b.state === "hide").length;
   const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
   const title = mine ? <Editable as="span" className="ar-title-in" data-edit="title" value={c.title} onSave={save("title")} ph={t("专题名称")} max={80} /> : c.title || t("未命名");
-  /* 活动：周几、时刻（活动所在地的）、地点 */
+  /* 活动：周几、时刻（活动所在地的）、地点. The time is in the event's zone, followed by (GMT…) when the device's differs, as 活动 writes it */
   const at = e ? wall(e.start, e.tz) : null;
-  const meta = <Meta items={e ? [weekday(at.wd) + " " + hourOf(at), e.place || null, hidden ? <span className="ar-hid-n">{t("已隐藏 {n}", { n: hidden })}</span> : null]
+  const meta = <Meta items={e ? [weekday(at.wd) + " " + hourOf(at) + (zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""), e.place || null, hidden ? <span className="ar-hid-n">{t("已隐藏 {n}", { n: hidden })}</span> : null]
     : [t("专题"), who, <a href={"/archive/u/" + c.by}>{os.name(c.by)}</a>, mine && api.localOnly(c.id) ? <span className="chip sm">{t("仅存于本机")}</span> : null,
       hidden ? <span className="ar-hid-n">{t("已隐藏 {n}", { n: hidden })}</span> : null]} />;
   const about = e ? null : mine ? <Editable as="p" className="ar-about" data-edit="about" value={c.about} onSave={save("about")} ph={t("专题简介")} max={400} multi />

@@ -1,7 +1,8 @@
 // The few time helpers 广场's view takes from V0.2's events library (sibian-os
 // src/lib/ev.js): an instant's wall time in a zone, and how a day and a
 // time of day are written in the person's language. As they were, but for
-// one thing: pol's events carry no zone, and an empty zone is the device's.
+// one thing: an event with no zone, or one Intl does not know, is drawn in
+// the device's.
 
 import { locale } from "../../../v02/lib/i18n.js";
 
@@ -23,6 +24,24 @@ const deviceZone = (): string => {
   }
 };
 
+const known = new Map<string, boolean>();
+/** Whether a zone is named and Intl knows it: an event's zone is what its host wrote. */
+export function zoneOk(tz: string): boolean {
+  if (!tz) return false;
+  let ok = known.get(tz);
+  if (ok === undefined) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: tz });
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    if (known.size >= 512) known.clear();
+    known.set(tz, ok);
+  }
+  return ok;
+}
+
 const fmts = new Map<string, Intl.DateTimeFormat>();
 const fmtOf = (tz: string): Intl.DateTimeFormat => {
   let f = fmts.get(tz);
@@ -41,10 +60,10 @@ const fmtOf = (tz: string): Intl.DateTimeFormat => {
   return f;
 };
 
-/** An instant's wall time in a zone; no zone is the device's. */
+/** An instant's wall time in a zone; no zone, or one Intl does not know, is the device's. */
 export function wall(ts: number, tz: string): Wall {
   const p = Object.fromEntries(
-    fmtOf(tz || deviceZone())
+    fmtOf(zoneOk(tz) ? tz : deviceZone())
       .formatToParts(ts)
       .map((x) => [x.type, x.value]),
   );

@@ -29,6 +29,8 @@ export interface Material {
   pages: number;
   /** For a link: the site's name, when known. */
   site: string;
+  /** For a link: its address (a link with no card picture is drawn as its title and host). Empty otherwise. */
+  url: string;
   /** For a link: how many identical links were folded into this one. */
   n: number;
   /** For a question: whether it was answered. */

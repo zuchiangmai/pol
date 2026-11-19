@@ -2,7 +2,7 @@
    字由这里起一稿（活动频道就用这一场的名字、时间、地点），也可以交给服务器上的 DeepSeek 再排一次；画面不靠模型画。
    起稿、洗大模型给的结果、断行是纯函数（test/arc.test.mjs 测）；drawPoster 在浏览器的 canvas 上画。 */
 import { THEMES as GARDEN } from "./garden-themes.js";
-import { wall, clock } from "./ev.js";
+import { wall, clock, zoneOk } from "./ev.js";
 import { domain, fmt } from "../../../v02/lib/i18n.js";
 
 const t = domain("os");
@@ -38,7 +38,7 @@ export function draftPoster(w, chanId, ids, { cityName = "", hostName = "" } = {
   const c = w.chans.get(chanId), picked = ids.map((id) => w.blocks.get(id)).filter(Boolean);
   const photo = picked.find((b) => b.kind === "image" && b.pic)?.id || "";
   if (c?.kind === "event") {
-    const e = c.ev, w0 = wall(e.start, e.tz), wd = fmt.dateTime(e.start, { weekday: "short", timeZone: e.tz });
+    const e = c.ev, w0 = wall(e.start, e.tz), wd = fmt.dateTime(e.start, { weekday: "short", timeZone: zoneOk(e.tz) ? e.tz : undefined });
     const [head, rest] = splitTitle(e.title);
     return { theme: "poster", kicker: rest ? head : cityName, title: rest || head || t("未命名", { $ctx: "标题没写时" }),
       lines: [`${w0.mo}.${w0.d} ${wd} ${clock(w0)}`, e.place].filter(Boolean), foot: cityName || hostName, photo };

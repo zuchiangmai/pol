@@ -239,3 +239,16 @@ test("comments and edits: from those who may, and an author's own title and text
   await read(api);
   await expect(api.edit("b", id, "body", "改别人的")).rejects.toThrow("仅作者可修改");
 });
+
+test("an event's dates are drawn in its own zone, as 活动 draws them; in the person's when its host named none", async () => {
+  const device = start(archive, { me: ADA, residents, now, zone: 8 * 60 });
+  device.office("coordinator", [COORD]);
+  device.seed(HOST, { type: "ev/event", key: "e1", to: CITY, at: now - 100_000_000, body: { ...event, tz: "Asia/Bangkok" } });
+  device.seed(HOST, { type: "ev/event", key: "e2", to: CITY, at: now - 100_000_000, body: { ...event, title: "无时区" } });
+  for (const key of ["e1", "e2"])
+    device.seed(COORD, { type: "ev/review", key: `${HOST}~${key}`, to: CITY, at: now - 99_000_000, body: { ok: true } });
+  const w = await read(device.shown()?.api as ArchiveApi);
+  expect(w.chans.get(EVENT)?.ev?.tz).toBe("Asia/Bangkok");
+  // The person's zone, eight hours ahead of UTC.
+  expect(w.chans.get(idOf(`${HOST}~e2`))?.ev?.tz).toBe("Etc/GMT-8");
+});

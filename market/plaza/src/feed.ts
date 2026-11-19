@@ -10,7 +10,9 @@
 //
 // Material is the archive's links and notes (arc/item) and its pictures and
 // documents (arc/file); a picture is named by its CID for the view to show
-// through os.file.
+// through os.file. The note 录制 writes for a finished take (arc/item at
+// tape-<take key>) is a recording, with the take's length, as 档案馆 plays it:
+// its text is the recorder's words, not the viewer's.
 
 import {
   type AppContext,
@@ -22,11 +24,15 @@ import {
   type Item,
   Marks,
   type PAGE_SERVICES,
+  type Part,
+  Parts,
   type RecordType,
   readArchive,
   readCalendar,
   readV02,
   ref,
+  type Take,
+  Takes,
 } from "@pol/app-kit";
 import type { Band, Material, PlazaApi, PlazaState, Soon } from "@pol/app-kit/views/plaza";
 import type { CityView } from "@pol/device";
@@ -86,8 +92,56 @@ export async function readFiles(store: Ctx["store"], city: CityView): Promise<It
 
 const num = (v: number | undefined): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
-/** One event's material as the wall draws it: by kind, then newest first; identical links folded into one. */
-export function materialsOf(items: readonly Item<ArchiveItem>[], files: readonly Item<FileMaterial>[] = []): Material[] {
+/**
+ * How long each of 录制's takes runs, by the take's ref, as 档案馆 reads it (market/archive fold.ts tapesOf): to the
+ * end of its recorder's last file (the first of each number), else from its start to its end. `here` is where a ref
+ * is now, `who` the DID a signer writes as now (kinds/v02.ts).
+ */
+export function takeLengths(
+  takes: readonly Take[],
+  parts: readonly Part[],
+  here: (ref: string) => string = (x) => x,
+  who: (did: string) => string = (x) => x,
+): Map<string, number> {
+  const ends = new Map<string, number>();
+  const seen = new Set<string>();
+  const recorder = new Map(takes.map((t) => [ref(t.by, t.key), who(t.by)]));
+  for (const p of [...parts].sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : 1))) {
+    const take = here(p.body.take);
+    if (recorder.get(take) !== who(p.by) || seen.has(`${take} ${p.body.n}`)) continue;
+    seen.add(`${take} ${p.body.n}`);
+    ends.set(take, Math.max(ends.get(take) ?? 0, p.body.t0 + p.body.dur));
+  }
+  const out = new Map<string, number>();
+  for (const t of takes) {
+    const id = ref(t.by, t.key);
+    const end = ends.get(id) ?? 0;
+    out.set(id, end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start));
+  }
+  return out;
+}
+
+/** The recordings among the archive's notes: each note 录制 wrote for a take that is read, by the note's ref, with the take's length. */
+export function recordingsOf(
+  items: readonly Item<ArchiveItem>[],
+  lengths: ReadonlyMap<string, number>,
+  here: (ref: string) => string = (x) => x,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const item of items) {
+    if (item.body.kind === "link" || !item.key.startsWith("tape-")) continue;
+    const length = lengths.get(here(ref(item.by, item.key.slice(5))));
+    if (length !== undefined) out.set(ref(item.by, item.key), length);
+  }
+  return out;
+}
+
+/** One event's material as the wall draws it: by kind, then newest first; identical links folded into one; 录制's notes as recordings. */
+export function materialsOf(
+  items: readonly Item<ArchiveItem>[],
+  files: readonly Item<FileMaterial>[] = [],
+  recordings: ReadonlyMap<string, number> = new Map(),
+): Material[] {
   const out: Material[] = [];
   const links = new Map<string, Material>();
   for (const f of files) {
@@ -105,17 +159,20 @@ export function materialsOf(items: readonly Item<ArchiveItem>[], files: readonly
       dur: 0,
       pages: num(f.body.pages),
       site: "",
+      url: "",
       n: 1,
       done: false,
       at: f.at,
     });
   }
   for (const item of items) {
-    const kind = item.body.kind === "link" ? "link" : "text";
+    const id = ref(item.by, item.key);
+    const length = item.body.kind === "link" ? undefined : recordings.get(id);
+    const kind = item.body.kind === "link" ? "link" : length !== undefined ? "audio" : "text";
     const title = item.body.title;
     const pic = kind === "link" ? item.body.pic : undefined;
     const m: Material = {
-      id: ref(item.by, item.key),
+      id,
       kind,
       title,
       body: kind === "text" ? snip(item.body.text || title, BODY_MAX) : "",
@@ -123,9 +180,10 @@ export function materialsOf(items: readonly Item<ArchiveItem>[], files: readonly
       picType: pic?.type ?? "",
       w: num(pic?.w),
       h: num(pic?.h),
-      dur: 0,
+      dur: length ?? 0,
       pages: 0,
       site: kind === "link" ? (item.body.site ?? "") : "",
+      url: kind === "link" ? (item.body.url ?? "") : "",
       n: 1,
       done: false,
       at: item.at,
@@ -151,6 +209,7 @@ export function bandsOf(
   archive: readonly Item<ArchiveItem>[],
   now: number,
   files: readonly Item<FileMaterial>[] = [],
+  recordings: ReadonlyMap<string, number> = new Map(),
 ): Band[] {
   const byEvent = new Map<string, Item<ArchiveItem>[]>();
   for (const item of archive) {
@@ -165,7 +224,7 @@ export function bandsOf(
   const out: Band[] = [];
   for (const e of calendar) {
     if (e.standing !== "on") continue;
-    const mats = materialsOf(byEvent.get(e.ref) ?? [], filesOf.get(e.ref) ?? []);
+    const mats = materialsOf(byEvent.get(e.ref) ?? [], filesOf.get(e.ref) ?? [], recordings);
     if (mats.length === 0) continue;
     out.push({
       id: e.ref,
@@ -210,6 +269,8 @@ interface Read {
   readonly calendar: readonly Happening[];
   readonly archive: readonly Item<ArchiveItem>[];
   readonly files: readonly Item<FileMaterial>[];
+  /** 录制's notes among the archive's, with their takes' lengths (recordingsOf). */
+  readonly recordings: ReadonlyMap<string, number>;
   /** The refs shown by someone in office, with who showed each. */
   readonly shown: ReadonlyMap<string, ReadonlySet<string>>;
   readonly offices: ReadonlySet<string>;
@@ -240,19 +301,32 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaApi {
       const city = await ctx.city.refresh();
       // What the city keeps from V0.2 is read once, for the calendar and the archive both (kinds/v02.ts).
       const v02 = await readV02(ctx.store, city.did);
-      const [calendar, archive, files, shows] = await Promise.all([
+      const [calendar, archive, files, shows, takes, parts] = await Promise.all([
         readCalendar(ctx.store, city, v02),
         readArchive(ctx.store, city, v02),
         readFiles(ctx.store, city),
         Shows.list(ctx.store, { to: city.did }),
+        Takes.list(ctx.store, { to: city.did }),
+        Parts.list(ctx.store, { to: city.did }),
       ]);
+      const here = (x: string): string => v02.here(x);
+      const lengths = takeLengths(v02.with(Takes, takes), v02.with(Parts, parts), here, (did) => v02.links.did(did));
+      const recordings = recordingsOf(archive, lengths, here);
       const offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
       const shown = new Map<string, Set<string>>();
       for (const show of shows) {
         if (!offices.has(show.by)) continue;
         shown.set(show.key, new Set([...(shown.get(show.key) ?? []), show.by]));
       }
-      read = { city: { id: city.did, name: city.label, count: city.residents.length }, calendar, archive, files, shown, offices };
+      read = {
+        city: { id: city.did, name: city.label, count: city.residents.length },
+        calendar,
+        archive,
+        files,
+        recordings,
+        shown,
+        offices,
+      };
     } finally {
       reading = false;
     }
@@ -279,7 +353,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaApi {
     const now = ctx.clock.now();
     const minute = Math.floor(now / 60_000);
     if (state?.read === read && state.minute === minute && state.me === me()) return state.value;
-    const bands = bandsOf(read.calendar, read.archive, now, read.files);
+    const bands = bandsOf(read.calendar, read.archive, now, read.files, read.recordings);
     const value: PlazaState = {
       city: read.city,
       soon: soonOf(read.calendar, now),
