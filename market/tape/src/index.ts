@@ -1,41 +1,34 @@
-// 录制: takes of the city's events. Record types, all written to the city:
-//   tape/take  by the recorder; key newKey; body { event: <event ref>, title, start, end? }.
-//   tape/mark  by the recorder; key newKey; body { take: <take ref>, at: ms from the start, text }.
-//   arc/item   a finished take put into the archive as a note; key: tape-<take key>.
-// Standing is judged where records are read: a take counts only from a
-// resident, and a mark only from the recorder of its take.
+// 录制: takes of the city's events. The record types are in records.ts.
+// Where the page draws views (packages/ui), 录制 is V0.2's recorder, handed
+// what deck.ts reads; elsewhere it is the page below.
 
 import {
   type AppContext,
   definePage,
   type Grants,
   type Happening,
-  type Infer,
-  type Item,
   Materials,
   moment,
   newKey,
   PAGE_SERVICES,
   type Page,
   readCalendar,
-  record,
   ref,
-  s,
   ui,
 } from "@pol/app-kit";
+import { deckOf, SETTING } from "./deck.ts";
+import { archiveKey, type Mark, Marks, mmss, type Take, Takes } from "./records.ts";
+
+export { Marks, Parts, Takes, Texts } from "./records.ts";
 
 export const name = "tape";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["tape/take", "tape/mark", "arc/item"] } };
+export const inject = [...PAGE_SERVICES, "data"] as const;
+export const grants: Grants = {
+  keys: { types: ["tape/take", "tape/mark", "tape/part", "tape/text", "arc/item"] },
+  data: { read: [SETTING], write: [SETTING] },
+};
 
-const TakeBody = s.object({ event: s.string(600), title: s.text(80), start: s.int(), end: s.optional(s.int()) });
-const MarkBody = s.object({ take: s.string(600), at: s.int(), text: s.text(400) });
-export const Takes = record("tape/take", TakeBody);
-export const Marks = record("tape/mark", MarkBody);
-type Take = Item<Infer<typeof TakeBody>>;
-type Mark = Item<Infer<typeof MarkBody>>;
-
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof inject)[number]>;
 
 interface State {
   takes: Take[];
@@ -48,15 +41,10 @@ interface State {
 }
 
 const takeRef = (take: Take): string => ref(take.by, take.key);
-const archiveKey = (take: Take): string => `tape-${take.key}`;
-
-/** A length of time as mm:ss; the minutes run past 59. */
-const mmss = (ms: number): string => {
-  const sec = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
-};
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("tape", deckOf(ctx));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const to = city.did;
@@ -109,14 +97,14 @@ export function apply(ctx: Ctx): void {
   const toArchive = (page: Page<State>, take: Take, marks: readonly Mark[]): void =>
     act(page, (to) =>
       Materials.put(ctx.store, {
-        key: archiveKey(take),
+        key: archiveKey(take.key),
         to,
         body: {
           kind: "note",
           title: take.body.title,
           text: [
             `${moment(take.body.start, ctx.clock.zone())} · 时长 ${mmss(length(take))}`,
-            ...marks.map((m) => `${mmss(m.body.at)} ${m.body.text}`),
+            ...marks.map((m) => `${mmss(m.body.at)} ${m.body.text ?? "重点"}`),
           ].join("\n\n"),
           event: take.body.event,
           tags: ["录制"],
@@ -156,7 +144,7 @@ export function apply(ctx: Ctx): void {
     const mine = take.by === ctx.city.now().me;
     const running = take.body.end === undefined;
     const marks = page.state.marks.filter((m) => m.body.take === id);
-    const archived = page.state.archived.has(archiveKey(take));
+    const archived = page.state.archived.has(archiveKey(take.key));
     return ui.page(
       {
         title: take.body.title,
@@ -187,7 +175,7 @@ export function apply(ctx: Ctx): void {
           ),
         marks.length === 0
           ? ui.empty("还没有标记。")
-          : ui.list(...marks.map((m) => ui.row({ lead: ui.chip(mmss(m.body.at)), title: m.body.text }))),
+          : ui.list(...marks.map((m) => ui.row({ lead: ui.chip(mmss(m.body.at)), title: m.body.text ?? "重点" }))),
       ),
       ui.section("转写", ui.needs("转写")),
       mine &&
