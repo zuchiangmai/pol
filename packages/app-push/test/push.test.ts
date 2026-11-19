@@ -529,18 +529,15 @@ test("the workshop shows the apps that came with pol without anyone publishing t
   expect(text(page)).not.toContain("0.1.0");
   expect(text(page)).not.toContain("随 pol");
   expect(Dialog.asked).toHaveLength(0);
+  // The card's button installs it at once, with what it asks for: nothing more to agree to, no dialog (zumind 0150).
   click(page, "安装");
-  // The card's button opens what the app asks for; its 安装, the only one on the page then, is the one that agrees.
-  const installs = elements(draw("workshop.page")).filter((e) => e.tag === "button" && text(e) === "安装");
-  expect(installs).toHaveLength(1);
-  const agree = installs[0];
-  agree?.props.onClick?.();
   const id = appId("pol", "almanac");
   await vi.waitFor(() =>
     expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "0.1.0", enabled: true, publisher: "pol" }),
   );
   expect(device.ctx.get("apps")?.installed(id)?.grants).toEqual({ keys: { types: ["almanac/day"] } });
   expect(device.ctx.get("apps")?.installed(id)?.error).toBeUndefined();
+  expect(Dialog.asked).toHaveLength(0);
 });
 
 test("a device that opens no page of the workshop does not read the market by itself", async () => {

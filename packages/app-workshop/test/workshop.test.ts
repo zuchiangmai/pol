@@ -220,7 +220,7 @@ function click(view: View, label: string, last = false): void {
 
 const button = (view: View, label: string): ViewElement | undefined => elements(view).find((e) => e.tag === "button" && text(e) === label);
 
-/** The rows of the card on the page: install, or update. */
+/** The rows of the card on the page that asks to agree to a newer version. */
 const rows = (view: View): string[] =>
   elements(elements(view).find((e) => e.props.class === "confirm") as View)
     .filter((e) => typeof e.props.class === "string" && /^r( |$)/.test(e.props.class))
@@ -245,9 +245,9 @@ async function publish(name: string, title: string, version: string, code: strin
 test("a newer version that asks for more waits; the workshop says what more, and agreeing updates it", async () => {
   await publish("aide", "助手", "0.1.1", bundle(["slots"], {}), {});
   click(await shows("助手"), "安装");
-  click(draw(), "安装", true);
   const id = appId(me, "aide");
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "0.1.1", error: undefined }));
+  withClass(draw(), "card", "助手")?.props.onClick?.();
 
   // One version: the page says it once, in its facts, with no 历史版本.
   expect(text(draw())).not.toContain("历史版本");
@@ -286,14 +286,12 @@ test("a service the app can do without does not stop it being installed where th
   expect(card("会议纪要")).toContain("无法安装");
   expect(card("笔记")).not.toContain("本城未加载");
 
-  click(cards.find((c) => text(c).includes("笔记")) as View, "安装");
+  // The app's page says which service it can do without, and its 安装 installs it with nothing more to agree to.
+  (cards.find((c) => text(c).includes("笔记")) as ViewElement).props.onClick?.();
   const page = draw();
-  expect(rows(page)).toContain("可选服务 llm不可用");
-  // With the card closed, the page's own 安装 is not held back by the service the app can do without.
-  click(page, "取消");
-  expect(button(draw(), "安装")?.props.disabled).toBe(false);
-  click(draw(), "安装");
-  click(draw(), "安装", true);
+  expect(allRows(page)).toContain("可选服务 llm不可用");
+  expect(button(page, "安装")?.props.disabled).toBe(false);
+  click(page, "安装");
   const id = appId(me, "notes");
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.0.0", error: undefined }));
   // Installed, the app's page offers to open it, at the address the desktop's tile leads to.
@@ -323,25 +321,16 @@ test("each page of the workshop has an address of its own, and its way back retu
   click(page, "工坊");
   expect(shell.went.at(-1)).toBe("back");
   expect(shell.path).toBe("");
-  // The card's own button opens the page with the install card, whose 安装 is then the only one on the screen.
+  // The card's own button installs the app where it is (0150): the list stays, and no card asks to agree first.
+  const moves = shell.went.length;
   click(shell.draw(), "安装");
-  expect(shell.went.at(-1)).toBe(`go:app/${id}`);
-  expect(button(shell.draw(), "取消")).toBeDefined();
-  const installs = (view: View): ViewElement[] => elements(view).filter((e) => e.tag === "button" && text(e) === "安装");
-  expect(installs(shell.draw())).toHaveLength(1);
-  expect(installs(withClass(shell.draw(), "confirm") ?? null)).toHaveLength(1);
-  // Cancelled, the page's own 安装 is back, and opens the card again.
-  click(shell.draw(), "取消");
+  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toBeDefined());
+  expect(shell.went.length).toBe(moves);
+  expect(shell.path).toBe("");
   expect(withClass(shell.draw(), "confirm")).toBeUndefined();
-  expect(installs(shell.draw())).toHaveLength(1);
-  click(shell.draw(), "安装");
-  expect(installs(withClass(shell.draw(), "confirm") ?? null)).toHaveLength(1);
-  expect(installs(shell.draw())).toHaveLength(1);
+  expect(text(withClass(shell.draw(), "card", "助手"))).toContain("已安装");
 
   // 已装 is an address too; a row there opens the app's page, whose way back returns to 已装.
-  click(shell.draw(), "安装", true);
-  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toBeDefined());
-  click(shell.draw(), "工坊");
   click(shell.draw(), "已装 1");
   expect(shell.went.at(-1)).toBe("go:installed");
   const installed = shell.draw();
