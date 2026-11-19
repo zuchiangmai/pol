@@ -42,6 +42,8 @@ export function definePage<S extends object>(ctx: AppContext<"slots">, options: 
   let pending = 0;
   let failed: string | undefined;
   let loaded = false;
+  // A reading may end after the app has been unloaded: its services are gone then, and there is nothing to draw again.
+  const redraw = (): void => (ctx as Partial<Pick<AppServices, "slots">>).slots?.refresh();
   const page: Page<S> = {
     state,
     get path() {
@@ -61,7 +63,7 @@ export function definePage<S extends object>(ctx: AppContext<"slots">, options: 
         })
         .then(() => {
           pending -= 1;
-          ctx.slots.refresh();
+          redraw();
         });
     },
     reload() {
@@ -86,7 +88,7 @@ export function definePage<S extends object>(ctx: AppContext<"slots">, options: 
       reading = true;
       void load(page)
         .then(
-          () => ctx.slots.refresh(),
+          () => redraw(),
           () => undefined,
         )
         .then(() => {

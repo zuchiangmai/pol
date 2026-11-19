@@ -1,8 +1,11 @@
-// 健康服务台: for a lab's staff. A customer shows their identity code (their
-// DID); the staff take them in, which keeps a desk/visit item (who, when, a
-// note) on this device only, through ctx.data. The app signs no record, so
-// there is no office to judge. Sending a result to the customer waits on the
-// city's lab service; scanning the code with a camera waits on the device.
+// 健康服务台: for a lab's staff. Where the page draws views (packages/ui), the
+// desk is V0.2's, handed what desk.ts reads and does: who is staff (the
+// city's coordinators, and those a coordinator lets in), the test room's
+// places and sessions as records, a submission sealed in the page and handed
+// to the person as a record addressed to them. Elsewhere it is the page below:
+// a customer shows their identity code (their DID); the staff take them in,
+// which keeps a desk/visit item (who, when, a note) on this device only,
+// through ctx.data. That page signs no record.
 
 import {
   type AppContext,
@@ -18,10 +21,14 @@ import {
   ui,
   v,
 } from "@pol/app-kit";
+import { deskOf, Notes, Recent, Results, Sessions, StaffGrants, Stops } from "./desk.ts";
 
 export const name = "health-desk";
 export const inject = [...PAGE_SERVICES, "data"] as const;
-export const grants: Grants = { data: { read: ["desk/visit"], write: ["desk/visit"] } };
+export const grants: Grants = {
+  keys: { types: [StaffGrants.type, Sessions.type, Stops.type, Results.type] },
+  data: { read: ["desk/visit", Notes.type, Recent.type], write: ["desk/visit", Notes.type, Recent.type] },
+};
 
 const VisitValue = s.object({ who: s.text(500), at: s.int(), note: s.optional(s.string(2000)) });
 export type Visit = Infer<typeof VisitValue>;
@@ -39,6 +46,8 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("health-desk", deskOf(ctx));
+
   const load = async (page: Page<State>): Promise<void> => {
     const kept = await Visits.list(ctx.data);
     page.set({ visits: kept.filter((x) => x.value.who.startsWith("did:")).sort((a, b) => b.value.at - a.value.at) });
