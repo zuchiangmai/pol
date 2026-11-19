@@ -4,7 +4,7 @@
 // city the kernel worked out, reads records through ctx.store, and the
 // kernel's `remove` takes a record off its path on the host.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -107,7 +107,12 @@ beforeEach(async () => {
     ],
   };
   device = await boot(profiles.device, [layer], {
-    modules: { ...deviceModules, "@pol/app-workshop": () => import("@pol/app-workshop") },
+    modules: {
+      ...deviceModules,
+      "@pol/app-workshop": () => import("@pol/app-workshop"),
+      "@pol/app-services": () => import("@pol/app-services"),
+      "@pol/garden/device": () => import("@pol/garden/device"),
+    },
   });
   await device.ctx.plugin(Dialog);
   const signer = secretKeySigner(randomSecretKey());
@@ -176,4 +181,48 @@ test("an installed app draws its own page from the city and the records, in its 
 
   await apps?.uninstall(listing.id);
   expect(slots?.drawOne("app.page", built.name)).toBeUndefined();
+});
+
+// Every workshop app, as a device runs it: in its compartment, behind the facade, with only the grants its
+// manifest asks for. What an app's own tests cannot see shows here: a service it uses and does not inject, a type
+// it signs or keeps and did not ask for, something a compartment does not have.
+const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
+const APPS = readdirSync(MARKET).filter((name) => {
+  try {
+    return statSync(join(MARKET, name, "package.json")).isFile();
+  } catch {
+    return false;
+  }
+});
+
+test.each(APPS)("%s comes up in its compartment with the grants it asks for, and shows its page", async (name) => {
+  const built = await buildApp(join(MARKET, name));
+  const manifest = manifestOf(built.code);
+  const listing: Listing = {
+    id: appId(me.did, built.name),
+    cid: codeCid(built.code),
+    publisher: me.did,
+    name: built.name,
+    title: built.title,
+    summary: built.summary,
+    version: built.version,
+    notes: "",
+    code: built.code,
+    grants: manifest.grants,
+    services: [],
+    category: built.category,
+    icon: built.icon,
+    color: built.color,
+    at: Date.now(),
+  };
+  const apps = device.ctx.get("apps");
+  await apps?.install(listing, city, listing.grants);
+  expect(apps?.installed(listing.id)?.error).toBeUndefined();
+  const slots = device.ctx.get("slots");
+  // The app's first reading runs after it came up: let it finish, so that what it is refused shows.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(apps?.installed(listing.id)?.error).toBeUndefined();
+  const shown = slots?.shown().filter((s) => s.plugin === built.name) ?? [];
+  const page = slots?.drawOne("app.page", built.name, { path: "", go: () => {} });
+  expect(shown.length > 0 || page !== undefined).toBe(true);
 });
