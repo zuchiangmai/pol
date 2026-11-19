@@ -3,11 +3,13 @@
    再把这一条连同开启的人能审这座城的凭证交给服务器（它发到这一场、公告栏时带上），服务器马上收一轮。
    停止：再签一条 { group, on: false } 的 polis/sola，订着照旧，以前收的都留着。
    签名、发出去、问服务器的几样由 index.js 交进来（autoParts），这里不另起一套 */
-import { esc } from "../../lib/ui.js";
-import { events as eventsOf, wall, localTz, mdLabel } from "../../lib/ev.js";
-import { API, FROM, upcoming, between, dayOf } from "../../lib/sola.js";
-import { GRANT, grants, wanted } from "../../lib/solaauto.js";
-import { domain } from "../../lib/i18n.js";
+/* pol: the sheets are V0.2's as they were. What they read and sign is the app's `api` (market/sola): the grants
+   (api.autos), turning the intake on (api.autoOn, which waits for the city's Social Layer service) and off (api.autoOff). */
+import { esc } from "../../v02/lib/ui.js";
+import { wall, localTz, mdLabel } from "./lib/ev.js";
+import { API, FROM, upcoming, between, dayOf } from "./lib/sola.js";
+import { wanted } from "./lib/solaauto.js";
+import { domain } from "../../v02/lib/i18n.js";
 
 const t = domain("sola");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -24,31 +26,12 @@ async function tagsOf(gid) {
   } catch (e) { return []; }
 }
 
-export function autoParts({ os, sign, ask, need, card, rec, uniq, spread, changed, cityMap, skips }) {
-  const all = () => eventsOf(os.query, { cities: cityMap(), trashed: true });
+export function autoParts({ os, api }) {
   /* 这座城每个组最新的那一条授权（开着的 auto 不是 null）：组的编号 → Grant */
-  const autos = (cid) => { const c = cityMap().get(cid); return new Map(c ? [...grants(c)].map(([gid, list]) => [gid, list[list.length - 1]]) : []); };
+  const autos = (cid) => api.autos(cid);
+  const skips = (cid) => api.skips(cid);
   /* 这座城收进来的（删了的也算）：那边的编号 → 这边的一场 */
-  const takenOf = (cid) => new Map([...all().values()].filter((e) => e.polis === cid && e.src?.from === FROM).map((e) => [e.src.id, e]));
-
-  /* 新的一条授权指着这个组上一条（links 的最后一项）：签的时刻不早于它（kernel/facts-core.js 的 append），
-     开启的人那台设备的钟快一些，别的设备随后签的「关掉」也排在它后面 */
-  const prev = (c, f) => { const g = autos(c.id).get(f.group.id); return g ? [g.id] : []; };
-  async function autoOn(c, f, { since, tags, weekly }) {
-    const j = await need().agent(await ask({ polis: c.id }));
-    const body = { group: f.group, on: true, key: j.id, since, weekly, tags, ...(j.host ? { host: j.host } : {}) };
-    const x = await os.append(GRANT, body, [c.id, j.id, ...prev(c, f)]);
-    const recs = uniq([...card(c.id, "review"), rec(x.id)]);
-    await spread(c.id, null, recs);
-    changed();
-    await need().auto(await ask({ polis: c.id, gid: f.group.id, proof: recs }));
-  }
-  const autoOff = (c, f) => sign(GRANT, { group: f.group, on: false }, [c.id, ...prev(c, f)], c.id, null, "review");
-  /* 取消订阅：开着（或者开启的人卸任了、还留着）的授权先关掉，不留一条看不见的授权 */
-  async function unfollow(c, f) {
-    if (autos(c.id).get(f.group.id)?.auto) await autoOff(c, f);
-    await sign("sola/follow", { group: f.group, on: false }, [c.id], c.id, null, "review");
-  }
+  const takenOf = (cid) => new Map([...api.world().values()].filter((e) => e.polis === cid && e.src?.from === FROM).map((e) => [e.src.id, e]));
 
   /* 开启（也是改设置、卸任以后重新开启）：起始日期默认今天，范围全部或几个标签，每周重复的收不收；底下写现在符合几场 */
   const autoSheet = (c, f) => os.sheet(`<h2 class="sl-sheet-t">${esc(t("自动收入 · {group}", { group: f.group.nickname }))}</h2>
@@ -114,7 +97,7 @@ export function autoParts({ os, sign, ask, need, card, rec, uniq, spread, change
       if (!DAY.test(since)) return err(t("请先填写起始日期"));
       if (st.scope === "tags" && !tags.length) return err(t("请先选择标签"));
       yes.disabled = true;
-      try { await autoOn(c, f, { since, tags, weekly: st.weekly }); close(); } catch (x) { yes.disabled = false; err(x.message); }
+      try { await api.autoOn(c, f, { since, tags, weekly: st.weekly }); close(); } catch (x) { yes.disabled = false; err(x.message); }
     };
   });
 
@@ -126,14 +109,9 @@ export function autoParts({ os, sign, ask, need, card, rec, uniq, spread, change
     const yes = box.querySelector("[data-yes]");
     yes.onclick = async () => {
       yes.disabled = true;
-      try { await autoOff(c, f); close(); } catch (x) { yes.disabled = false; box.querySelector("[data-err]").textContent = x.message; }
+      try { await api.autoOff(c, f); close(); } catch (x) { yes.disabled = false; box.querySelector("[data-err]").textContent = x.message; }
     };
   });
 
-  /* 删了的那一场放回来（和策展的「恢复」一样签 polis/trash { on: false }） */
-  const restore = (c, e) => sign("polis/trash", { on: false }, [c.id, e.id], c.id, e, "review");
-  /* 收进来以后删了的：那边的编号 → 这边的一场 */
-  const binned = (cid) => new Map([...takenOf(cid)].filter(([, e]) => e.trash));
-
-  return { autos, autoOn, autoOff, unfollow, autoSheet, stopSheet, restore, binned };
+  return { autoSheet, stopSheet };
 }

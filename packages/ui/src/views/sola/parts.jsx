@@ -1,12 +1,12 @@
 /* Social Layer 插件放进别人页面的那几格（React）。index.js 管记录和动作，这里只管画；第一次画的时候才取这个文件。
    样式：放进活动页的用活动的 ev- 那一套，放进策展、大使馆的用策展的 cu- 那一套，看起来是宿主自己的；插件自己的一点在 sola.css。 */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useTick, Raw } from "../../lib/live.jsx";
-import { over, placeKey, wall, wallFmt, dayLabel, mdLabel, clock, weekday, weekStart, localTz } from "../../lib/ev.js";
-import { KINDS, FROM, upcoming, between, dayOf, monthCells, shiftMonth, pullState, seriesRest, event as slEvent, drift } from "../../lib/sola.js";
-import { domain, fmt } from "../../lib/i18n.js";
-import { ours } from "../../lib/address.js";
-import { sigil } from "../../lib/ui.js";
+import { useTick, Raw } from "../../v02/lib/live.jsx";
+import { over, placeKey, wall, wallFmt, dayLabel, mdLabel, clock, weekday, weekStart, localTz } from "./lib/ev.js";
+import { KINDS, FROM, upcoming, between, dayOf, monthCells, shiftMonth, pullState, seriesRest, event as slEvent, drift } from "./lib/sola.js";
+import { domain, fmt } from "../../v02/lib/i18n.js";
+import { ours } from "../../v02/lib/address.js";
+import { sigil } from "../../v02/lib/ui.js";
 import { FollowRow, autoState } from "./auto.jsx";
 
 const t = domain("sola");

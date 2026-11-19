@@ -1,8 +1,8 @@
 /* 策展 Social Layer 一区「收入」页上订阅的组那一行（设计见 SOCIAL-LAYER.md「自动收入」）：组名、接下来几场或自动收入到哪了、
    自动收入的开关、一个状态小标记（几点已同步、无法连接、已停止、在别的服务器上运行），和设置、取消订阅。
    开关、设置打开 auto.js 的两张纸；能审的人才点得了 */
-import { wall, clock, localTz } from "../../lib/ev.js";
-import { domain } from "../../lib/i18n.js";
+import { wall, clock, localTz } from "./lib/ev.js";
+import { domain } from "../../v02/lib/i18n.js";
 import { sinceLabel } from "./auto.js";
 
 const t = domain("sola");
