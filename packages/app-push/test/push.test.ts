@@ -279,29 +279,108 @@ test("someone who is not a resident sees why, and cannot start a new app", async
   expect(button(page, "新应用")?.props.disabled).toBe(true);
 });
 
-test("a resident picks a code file; what it needs is read from it, and its workshop card is drawn as they type", async () => {
+test("a resident picks an app file; what it needs is read from it and said in people's words, and its workshop card is drawn as they type", async () => {
   await becomeResident();
   click(await shows("push.page", "你还没有发布应用"), "新应用");
   // Before a file, only the file box.
-  expect(text(draw("push.page"))).not.toContain("短名");
+  expect(text(draw("push.page"))).toContain("选择应用文件");
+  expect(text(draw("push.page"))).not.toContain("网址");
   pick(draw("push.page"), "minutes-1.2.0.js", MINUTES);
+  expect(button(draw("push.page"), "发布")?.props.disabled).toBe(true);
   type(draw("push.page"), "名称", "会议纪要");
+  expect(button(draw("push.page"), "发布")?.props.disabled).toBe(false);
   const page = text(draw("push.page"));
-  // The short name and version come from the file's name; the ID is worked out from the short name.
-  expect(page).toContain("可用");
-  expect(page).toContain(appId(me.did, "minutes").slice(0, 4));
-  expect(page).toContain("llm");
-  expect(page).toContain("本城未加载");
+  // The short name and version come from the file's name; the short name is the app's address, said as one.
+  expect(page).toContain("网址/可用");
+  expect(page).toContain("发布后不可更改");
+  // What the app needs: services by their names, records as V0.2 said them, the types small after; no ID, no CID.
+  expect(page).toContain("llm本城未加载");
   expect(page).toContain("可以发布，安装者使用时报错");
-  expect(page).toContain("events/event");
-  expect(page).toContain("minutes/note");
-  expect(page).toContain("读和写");
+  expect(page).toContain("读取应用自身的记录 events/event minutes/note本机数据");
+  expect(page).toContain("写入应用自身的记录 minutes/note本机数据");
+  for (const word of ["读和写", "代码", "短名", "从代码读出", appId(me.did, "minutes").slice(0, 4), "bafkrei"])
+    expect(page).not.toContain(word);
   expect(page).toContain("工坊里的样子");
   expect(
     elements(draw("push.page"))
       .filter((e) => e.tag === "h4")
       .map(text),
   ).toContain("会议纪要");
+});
+
+test("the new-app form follows typing: the page asks to be drawn, and the count, the name and the publish button keep up", async () => {
+  await becomeResident();
+  click(await shows("push.page", "你还没有发布应用"), "新应用");
+  pick(draw("push.page"), "a.js", MINUTES);
+  const page = draw("push.page");
+  // Once what the page read has been drawn, nothing asks for a draw until the person types.
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  await pause(400);
+  let drawn = 0;
+  const unwatch = device.ctx.get("slots")?.watch(() => {
+    drawn += 1;
+  });
+  await pause(30);
+  expect(drawn).toBe(0);
+  type(page, "简介", "录音转写");
+  await pause(30);
+  unwatch?.();
+  expect(drawn).toBeGreaterThan(0);
+  expect(text(draw("push.page"))).toContain("4 / 40");
+  // A name that cannot be an address says why; one that can says so.
+  expect(text(draw("push.page"))).toContain("网址/");
+  type(draw("push.page"), "网址", "Minutes");
+  expect(text(draw("push.page"))).toContain("不可用");
+  expect(text(draw("push.page"))).toContain("只能用小写字母、数字和连字符，以字母开头");
+  type(draw("push.page"), "网址", "minutes");
+  type(draw("push.page"), "名称", "会议纪要");
+  expect(text(draw("push.page"))).toContain("可用");
+  expect(button(draw("push.page"), "发布")?.props.disabled).toBe(false);
+});
+
+test("a summary over the limit is kept as typed: its count turns red and it cannot be published", async () => {
+  await becomeResident();
+  click(await shows("push.page", "你还没有发布应用"), "新应用");
+  pick(draw("push.page"), "minutes-1.2.0.js", MINUTES);
+  type(draw("push.page"), "名称", "会议纪要");
+  const long = "录".repeat(41);
+  type(draw("push.page"), "简介", long);
+  const page = draw("push.page");
+  expect(elements(page).find((e) => e.tag === "input" && e.props.value === long)).toBeDefined();
+  expect(elements(page).find((e) => e.tag === "span" && text(e) === "41 / 40")?.props.class).toBe("end bad");
+  expect(button(page, "发布")?.props.disabled).toBe(true);
+  type(draw("push.page"), "简介", long.slice(1));
+  expect(button(draw("push.page"), "发布")?.props.disabled).toBe(false);
+});
+
+test("each input is named by its caption, and the workshop card comes before the publish button and has no button of its own", async () => {
+  await becomeResident();
+  click(await shows("push.page", "你还没有发布应用"), "新应用");
+  pick(draw("push.page"), "minutes-1.2.0.js", MINUTES);
+  const all = elements(draw("push.page"));
+  // A text input sits in a label whose first child is its caption.
+  const labels = all.filter(
+    (e) => e.tag === "label" && elements(e.children as View).some((x) => x.tag === "input" && x.props.type !== "file"),
+  );
+  expect(labels.map((e) => text(e.children[0] as View))).toEqual(["名称", "网址", "简介", "版本"]);
+  // The file input is in the label that shows what it picks.
+  expect(
+    all.find((e) => e.tag === "label" && e.props.class === "file")?.children.some((c) => (c as ViewElement)?.props?.type === "file"),
+  ).toBe(true);
+  // Reading order: the card, then the publish button; the card is to look at, with nothing to press.
+  const card = all.findIndex((e) => e.tag === "article");
+  const publishAt = all.findIndex((e) => e.tag === "button" && text(e) === "发布");
+  expect(card).toBeGreaterThan(-1);
+  expect(card).toBeLessThan(publishAt);
+  expect(text(all[card] ?? null)).not.toContain("安装");
+  expect(elements(all[card]?.children as View).some((e) => e.tag === "button" || e.props.onClick)).toBe(false);
+  // The categories are said through the page's words; the one picked is kept as written.
+  expect(
+    all
+      .filter((e) => e.props.class === "chip" || e.props.class === "chip on")
+      .map(text)
+      .join(" "),
+  ).toBe("活动 记录 AI 空间 工具");
 });
 
 test("the workshop's 已装 also lists what came with pol, with what each may sign", async () => {
@@ -346,7 +425,8 @@ test("code that is not a pol app says so, and nothing can be published", async (
   await becomeResident();
   click(await shows("push.page", "你还没有发布应用"), "新应用");
   pick(draw("push.page"), "notes.zip", "PK\u0003\u0004 not a bundle");
-  expect(text(draw("push.page"))).toContain("不是 pol 应用的代码包");
+  // It says what to choose instead.
+  expect(text(draw("push.page"))).toContain("这不是 pol 应用文件。请选择打包好的应用文件（.js）。");
   expect(button(draw("push.page"), "发布")?.props.disabled).toBe(true);
 });
 
@@ -378,8 +458,13 @@ test("a short name already used is refused, pointing to 发新版本", async () 
   type(draw("push.page"), "名称", "会议纪要");
   expect(text(draw("push.page"))).toContain("你已有同名应用");
   expect(button(draw("push.page"), "发布")?.props.disabled).toBe(true);
-  click(draw("push.page"), "改用「发新版本」");
-  expect(text(draw("push.page"))).toContain("上一版 1.2.0");
+  // The way on is a button, not an error line; the file picked comes along, and its version with it.
+  expect(button(draw("push.page"), "发新版本")?.props.class).toBe("btn sm");
+  click(draw("push.page"), "发新版本");
+  const next = text(draw("push.page"));
+  expect(next).toContain("minutes-2.0.0.js");
+  expect(next).toContain("上一版 1.2.0");
+  expect(button(draw("push.page"), "发布 2.0.0")?.props.disabled).toBe(false);
 });
 
 test("a short name that is one of the page's own addresses is refused, by publishing as well as by the form", async () => {
@@ -387,7 +472,8 @@ test("a short name that is one of the page's own addresses is refused, by publis
   click(await shows("push.page", "你还没有发布应用"), "新应用");
   pick(draw("push.page"), "settings-1.0.0.js", MINUTES);
   type(draw("push.page"), "名称", "设置");
-  expect(text(draw("push.page"))).toContain("不可用");
+  // It says why: the name is the system's own.
+  expect(text(draw("push.page"))).toContain("网址/系统保留");
   expect(button(draw("push.page"), "发布")?.props.disabled).toBe(true);
   // Pressed all the same, publishing itself refuses, and nothing is written.
   click(draw("push.page"), "发布");
@@ -407,12 +493,15 @@ test("a new version lists what it adds; a device that has the app follows it", a
   const next = bundle(["slots", "svc.llm", "svc.image"], {
     data: { read: ["events/event", "minutes/note", "recording/file"], write: ["minutes/note"] },
   });
+  // The form starts with what the app's listing says, and the current code until another file is picked.
+  expect(elements(draw("push.page")).find((e) => e.tag === "input" && e.props.value === "会议纪要")).toBeDefined();
+  expect(text(draw("push.page"))).toContain("当前版本的应用文件1.2.0");
   pick(draw("push.page"), "minutes-1.3.0.js", next);
   type(draw("push.page"), "更新说明", "纪要可配图");
   const page = text(draw("push.page"));
-  expect(page).toContain("新增服务image");
-  expect(page).toContain("新增读取recording/file");
-  expect(page).not.toContain("新增服务llm");
+  expect(page).toContain("新增服务 image本城未加载");
+  expect(page).toContain("读取应用自身的记录 recording/file新增读取");
+  expect(page).not.toContain("新增服务 llm");
   click(draw("push.page"), "发布 1.3.0");
   const app = text(await shows("push.page", "纪要可配图"));
   expect(app).toContain("纪要可配图");
@@ -433,6 +522,50 @@ test("a new version lists what it adds; a device that has the app follows it", a
   await device.ctx.get("apps")?.follow([{ ...(now as Listing), icon: "p-heroes", title: "纪要" }]);
   expect(heard).toBe(1);
   expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ icon: "p-heroes", title: "纪要", version: "1.3.0", error: undefined });
+});
+
+test("an app's name and category change without a new file: the version stays, listed once, and a device that has it shows the change", async () => {
+  await becomeResident();
+  await publishMinutes();
+  const id = appId(me.did, "minutes");
+  const listings = async (): Promise<readonly Listing[]> =>
+    marketOf(city, await store().query({ to: city, type: "app/*" }), (await readCity(store(), city)).state).listings;
+  const [before] = await listings();
+  // Installed with what it asks for, so a new listing of it is taken without asking again.
+  await device.ctx.get("apps")?.install(before as Listing, city, (before as Listing).grants);
+
+  click(draw("push.page"), "编辑");
+  // Nothing changed yet: nothing to save, and no version to describe.
+  expect(button(draw("push.page"), "保存")?.props.disabled).toBe(true);
+  expect(text(draw("push.page"))).not.toContain("更新说明");
+  expect(text(draw("push.page"))).toContain("当前版本的应用文件");
+  type(draw("push.page"), "名称", "纪要");
+  click(draw("push.page"), "活动");
+  click(draw("push.page"), "保存");
+  await vi.waitFor(async () => expect((await listings())[0]?.title).toBe("纪要"));
+  expect((await listings())[0]).toMatchObject({ category: "活动", version: "1.2.0", code: before?.code, summary: before?.summary });
+
+  await shows("push.page", "在工坊查看");
+  expect(elements(draw("push.page")).filter((e) => e.props.class === "ver")).toHaveLength(1);
+  await device.ctx.get("apps")?.follow(await listings());
+  expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ title: "纪要", version: "1.2.0" });
+});
+
+test("a new version keeps the current code unless another file is picked", async () => {
+  await becomeResident();
+  await publishMinutes();
+  click(draw("push.page"), "发新版本");
+  expect(button(draw("push.page"), "发布")?.props.disabled).toBe(true);
+  type(draw("push.page"), "版本", "1.2.0");
+  expect(text(draw("push.page"))).toContain("当前版本");
+  type(draw("push.page"), "版本", "1.2.1");
+  type(draw("push.page"), "更新说明", "改了简介");
+  type(draw("push.page"), "简介", "录音转写，整理要点。");
+  click(draw("push.page"), "发布 1.2.1");
+  const app = text(await shows("push.page", "改了简介"));
+  expect(app).toContain("1.2.1");
+  const [now] = marketOf(city, await store().query({ to: city, type: "app/*" }), (await readCity(store(), city)).state).listings;
+  expect(now).toMatchObject({ version: "1.2.1", summary: "录音转写，整理要点。", code: MINUTES, notes: "改了简介" });
 });
 
 test("a listing's icon is one of the page's icons or one of its pictures; anything else is the plain sheet", () => {
