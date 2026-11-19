@@ -2783,7 +2783,8 @@
   "1yprzcofej2": "Ohne Einheit",
   "20u0jh74cwy": "Für einige davon gibt es an diesem Tag bereits einen Wert",
   "1jserpg3dm0": "Die gedruckte Einheit ist {unit} und weicht von der Einheit dieser Messgröße ab. Vor der Auswahl mit dem Original vergleichen",
-  "0q7ez82n5i0": "Der ID-Code ändert sich beim Handywechsel. Damit das Personal noch nicht abgeholte Ergebnisse vom alten Handy erneut ausstellen kann, muss zuerst deine ZU-Identität auf das neue Handy übertragen werden"
+  "0q7ez82n5i0": "Der ID-Code ändert sich beim Handywechsel. Damit das Personal noch nicht abgeholte Ergebnisse vom alten Handy erneut ausstellen kann, muss zuerst deine ZU-Identität auf das neue Handy übertragen werden",
+  "0xqupmiyh3q": "Erfasse Gewicht, Blutdruck, Blutzucker, Puls und weitere Gesundheitsdaten auf diesem Gerät: von Hand eintragen, aus Apple Health importieren oder einen Laborbefund fotografieren und auslesen (die Erkennung läuft auf dem Gerät). Die Daten werden verschlüsselt auf diesem Gerät gespeichert, nicht in der Cloud; Backups mit Passwort und der Export als Tabelle sind möglich."
  },
  "health-desk": {
   "1p39z4q6400": "Eingecheckt · {name}",
