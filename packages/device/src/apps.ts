@@ -254,35 +254,37 @@ export class AppsService extends Service {
    * agreed to covers what it asks for (record types, data, files, city services), keeping what was agreed to; a city
    * default takes it with what it asks for, as it was installed. Otherwise the installed version goes on running and
    * the new one waits, its status saying what more it asks for; nothing is asked here (0142). One whose code is the
-   * same and whose name, version or picture changed takes those, and goes on running.
+   * same and whose name, version or picture changed takes those, and goes on running. Whom it is for and whether it
+   * has a tile are taken from the newest listing in every case, a version that waits included: they are the
+   * publisher's word about the app, not about one version, and an app installed before listings said them takes them here.
    */
   async follow(listings: readonly Listing[]): Promise<void> {
     for (const listing of listings) {
-      const app = this.roster.apps.find((a) => a.id === listing.id);
-      if (!app) continue;
+      if (!this.roster.apps.some((a) => a.id === listing.id)) continue;
+      this.takeAudience(listing);
+      const app = this.roster.apps.find((a) => a.id === listing.id) as Installed;
       if (app.listing !== listing.cid) {
         await this.next(app, listing);
         continue;
       }
       // The publisher went back to the version installed: nothing waits any more.
       if (this.waiting.delete(app.id)) this.home.emit("apps/changed");
-      // Whom it is for and whether it has a tile come along too: an app installed before listings said them takes them here.
-      const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean }): string =>
-        `${(x.for ?? []).join(" ")}|${x.desk !== false}`;
-      if (
-        app.title !== listing.title ||
-        app.version !== listing.version ||
-        app.icon !== listing.icon ||
-        app.color !== listing.color ||
-        said(app) !== said(listing)
-      ) {
-        const { title, version, icon, color, desk } = listing;
-        this.roster.apps = this.roster.apps.map((a) =>
-          a.id === app.id ? { ...a, title, version, icon, color, for: listing.for, desk } : a,
-        );
+      if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
+        const { title, version, icon, color } = listing;
+        this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, title, version, icon, color } : a));
         this.write();
       }
     }
+  }
+
+  /** An installed app takes whom its newest listing says it is for, and whether it has a tile, when they differ. */
+  private takeAudience(listing: Listing): void {
+    const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean }): string =>
+      `${(x.for ?? []).join(" ")}|${x.desk !== false}`;
+    const app = this.roster.apps.find((a) => a.id === listing.id);
+    if (!app || said(app) === said(listing)) return;
+    this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, for: listing.for, desk: listing.desk } : a));
+    this.write();
   }
 
   /** One installed app and its publisher's newer listing. */
