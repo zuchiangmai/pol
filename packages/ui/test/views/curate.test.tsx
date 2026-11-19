@@ -151,6 +151,7 @@ function shell() {
     name: (did: string) => did.slice(-6),
     who: (did: string) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "策展",
     toast: (text: string) => void said.push(text),
     go: (path: string) => void went.push(path),
