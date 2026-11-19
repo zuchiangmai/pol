@@ -852,12 +852,24 @@ const workshop = slotPage("workshop.page", (box) => [bar("工坊", dotOf("stoa",
 const push = slotPage("push.page", (box) => [bar("出品", dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
 // At /passport/join/<city>#<code> and /passport/visit/<city> it is given the invitation or the city (shell/addresses.ts).
-const passport = slotPage(
+const passportPage = slotPage(
   "passport.page",
   (box) => [box],
   false,
   () => ({ ...passportAt(location) }),
 );
+// An invitation in the address is handed to the passport once (it holds it and turns to that city's page;
+// it signs nothing by itself). The address then is the passport's own, so going back does not hand it over again.
+const passport = async (token: number): Promise<void> => {
+  if (passportAt(location).invite) {
+    await device.ctx
+      .get("passport")
+      ?.joinWith(`${location.pathname}${location.hash}`)
+      .catch((err: unknown) => device.ctx.logger("passport").warn(err));
+    history.replaceState(history.state, "", "/passport");
+  }
+  await passportPage(token);
+};
 
 type Draw = (token: number) => Promise<void>;
 const named =

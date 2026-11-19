@@ -45,9 +45,6 @@ async function tidy(ctx, note) {
 | `blocked`、`unreachable`（link） | 地址不在公网上；页面取不到 |
 | `refused`（sola） | Social Layer 没收，`text` 是它的话 |
 
-## 现在还调不到的地方
+## 应用怎么调
 
-- 设备上 `svc.<名>` 的桥（`packages/device/src/host-link.ts`）没有列 `appSurface`，隔间里的应用一碰 `call` 就被门面拦下。
-- 设备经 `ctx.link` 发的调用不带认证声明（specs/auth.md）。只给居民的服务（`ai`、`stt`、`link`、`sola` 的大部分）对不带声明的调用回 401；`geo` 和 `feed` 谁都能调。
-
-这两处在设备内核里补，应用的写法不变。
+隔间里的应用在 `inject` 里写服务的名字（`"svc.ai"`；可有可无的写进 `optional`），拿到的 `ctx["svc.ai"]` 只有 `call`。只给居民的服务，设备内核替本人给每一次调用签一份声明（specs/auth.md），应用看不到它，也不弹窗。写法和例子在 `packages/ui/README.md`「城的服务」。
