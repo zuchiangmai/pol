@@ -30,8 +30,8 @@ import {
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { continueAs, type UpgradeService } from "../src/device.ts";
 import type { Report } from "../src/host.ts";
-import { ARCHIVE_TYPE, FROM_TYPE, fromBody, readArchive, successorStatement } from "../src/records.ts";
-import { copyKeep, type KeyringRole, keyrings, lines, oldIdentityOf, people, roster, signerOf, v02City } from "./v02city.ts";
+import { ARCHIVE_TYPE, AS_TYPE, FROM_TYPE, fromBody, readArchive, successorStatement } from "../src/records.ts";
+import { copyKeep, ids, type KeyringRole, keyrings, lines, oldIdentityOf, people, roster, signerOf, v02City } from "./v02city.ts";
 
 let dir: string;
 let host: App | undefined;
@@ -155,6 +155,20 @@ test("every record V0.2 kept verifies; the did:webvh people's version 3 records 
   }
   expect(webvh.length).toBe(13);
   expect(new Set(webvh)).toEqual(new Set([people["webvh-a"], people["webvh-b"]]));
+});
+
+test("the city's reading lists the events V0.2's own calendar showed, and sets V0.2's default apps that pol ships", async () => {
+  const first = await report();
+  expect(first.as).toMatchObject({ failed: 0, listedKnown: true, listed: (roster().listed as string[]).length });
+  const store = host?.ctx.get("records")?.storage.existing(cityDid());
+  const events = (store?.select({ type: AS_TYPE }) ?? [])
+    .map(({ header }) => decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap)
+    .filter((b) => b.type === "ev/event");
+  const listed = events.filter((b) => b.listed === true).map((b) => (b.from as string[])[0]);
+  expect(listed.sort()).toEqual([...(roster().listed as string[])].sort());
+  // The event still waiting for a reviewer in V0.2 is in the reading, not on the calendar.
+  expect(events.find((b) => (b.from as string[])[0] === ids["event-waiting"])?.listed).toBe(false);
+  expect(first.defaults).toEqual(["archive", "curate", "embassy", "events", "live", "plaza"]);
 });
 
 test("people on did:webvh are linked from V0.2's logs and admitted; a device on a rotated key is refused, and says why", async () => {

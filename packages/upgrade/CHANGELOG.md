@@ -2,6 +2,15 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.4 — 2026-11-19
+
+- 升级完的第二天城看起来和 V0.2 一样：封存以后，城把整份封存当每个 V0.2 身份都升级了那样转一遍，每一条签一条 `v02/as`（城对封存的读法：作者会签的类型、键、正文，人一律写替身 `did:v02:<V0.2 身份号>`，活动带 `listed`）。应用只读着显示，作者自己签了就让位。以前作者没升级以前城里什么都看不到，Social Layer 自动收入的那几百场活动永远看不到。重跑不签，正文变了在同一个键上换；报告里有 `as`。
+- 名册快照多了 `listed`（V0.2 自己的 `events()`、`inCity()` 算的日历上的活动）和 `defaults`（V0.2 自带的应用和城设的默认安装）。没有 `listed` 的旧快照，活动一律不上日历，日志和报告写明。
+- V0.2 的默认应用（活动、档案馆、广场、现场、策展、大使馆，加上城设的、pol 带着的）由城签 `app/default`；那个路径上已经有人签过的不签。什么都没装的人经工坊的 `applyDefaults` 装上。报告里有 `defaults`、`defaultsSkipped`、`defaultsNone`。
+- 从别的平台收进来的活动带上 `src`、`srcHosts`、`image` 和 `stateFrom`（V0.3 的 `kinds/events.ts` 有位置了），不再记进 `v02.cut`；替居民录的 `host` 照旧不带。
+- `ev/hosts`（主办名单）、`ev/ok`（报名通过、不通过）转成 V0.3 的同名种类，作者重签。
+- 报告的 `cityNotCarried` 写出 V0.2 的城说过、V0.3 没处放的（介绍、标志、自己的服务器、门口）。README「只封存」补上邀请和图片、录音、文件。
+
 ## 0.1.3 — 2026-11-19
 
 - 城里能审的人在 V0.2 删掉的活动（`polis/trash`）不再在 V0.3 里冒出来：V0.2 哪里都不显示它们，以前转换只看作者自己的 `removed`，作者升级以后会重签。名册快照多了 `trashed`（`scripts/export-roster.mjs` 用 V0.2 自己的 `ev.js` `events()` 算），主机的 `/.well-known/pol-upgrade/items` 一起交出；快照里没有时，最新一条 `polis/trash` 说删了的就不搬，不管谁签的。指着这些活动的报名、审核也不搬。设备的 `itemsFromHost` 换成 `verdictsFromHost`。

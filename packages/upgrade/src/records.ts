@@ -7,12 +7,18 @@
 //   v02/from     by a person's did:zu, to the city; key: their V0.2 identity
 //                number. The person's two-way link: their old key's statement
 //                naming the new DID, inside a record the new DID signs.
+//   v02/as       by the city, to the city; key: asKey(author, type, key). The
+//                city's reading of one V0.2 record in V0.3's shape: the record
+//                its author would sign on upgrading, with people named by
+//                stand-ins (did:v02:<V0.2 id>), for apps to show read-only
+//                until the author signs their own.
 //
 // Each comes with the function that reads it back and says what holds, so a
 // view can tell an archived record (the city's word) from one its author
 // signed again (the author's word).
 
-import { Cid, fromUtf8, type Header, RAW, type Signer, utf8, type ValueMap } from "@pol/zu";
+import { base32Encode, Cid, fromUtf8, type Header, RAW, type Signer, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
+import type { Conversion } from "./convert.ts";
 import type { Corpus, Kept } from "./corpus.ts";
 import { type Entry, identityOf, isId, read, type Signed, signV2 } from "./v02.ts";
 import { type Candidate, type DidRefusal, didKey, LOG_MAX, mergeWitness } from "./webvh.ts";
@@ -20,6 +26,7 @@ import { type Candidate, type DidRefusal, didKey, LOG_MAX, mergeWitness } from "
 export const ARCHIVE_TYPE = "v02/record";
 export const ROSTER_TYPE = "v02/roster";
 export const FROM_TYPE = "v02/from";
+export const AS_TYPE = "v02/as";
 /** The V0.2 type of the statement an old key signs, naming the new DID. */
 export const SUCCESSOR = "id/successor";
 /** Above this many bytes, the original text goes to a blob rather than into the body (a body is at most 1 MiB). */
@@ -158,6 +165,18 @@ export interface Roster {
    * V0.2 id. Undefined for a snapshot made without it.
    */
   readonly trashed?: ReadonlySet<string>;
+  /**
+   * The city's events V0.2's calendar showed at the cut-over (ev.js `events`
+   * and `inCity`: public, not cancelled), by V0.2 id. Undefined for a
+   * snapshot made without it.
+   */
+  readonly listed?: ReadonlySet<string>;
+  /**
+   * The apps V0.2 installed without a record, by V0.2 app id: `builtin`, its
+   * own default apps (catalog.js DEFAULTS), and `city`, the city's default
+   * installs (polis.js c.defaults). Undefined for a snapshot made without it.
+   */
+  readonly defaults?: { readonly builtin: readonly string[]; readonly city: readonly string[] };
 }
 
 const STATES = ["open", "hide", "drop"] as const;
@@ -166,6 +185,23 @@ const STATES = ["open", "hide", "drop"] as const;
 export function parseTrashed(value: unknown): Set<string> {
   if (!Array.isArray(value) || !value.every(isId)) throw new Error("not a V0.2 roster: trashed is not a list of V0.2 ids");
   return new Set(value as string[]);
+}
+
+/** V0.2's app ids: a built-in app's name, or a workshop app's x and 12 hex digits (src/lib/polis.js BUILTIN_ID, APP_ID). */
+const V02_APP = /^(?:[a-z][a-z0-9-]{1,31}|x[0-9a-f]{12})$/;
+
+/** Reads the `listed` of a roster snapshot; throws on anything but a list of V0.2 ids. */
+export function parseListed(value: unknown): Set<string> {
+  if (!Array.isArray(value) || !value.every(isId)) throw new Error("not a V0.2 roster: listed is not a list of V0.2 ids");
+  return new Set(value as string[]);
+}
+
+/** Reads the `defaults` of a roster snapshot; throws on anything but { builtin, city }, each a list of V0.2 app ids. */
+export function parseDefaults(value: unknown): { builtin: string[]; city: string[] } {
+  const v = (value ?? {}) as Record<string, unknown>;
+  const ids = (x: unknown): x is string[] => Array.isArray(x) && x.every((a) => typeof a === "string" && V02_APP.test(a));
+  if (!ids(v.builtin) || !ids(v.city)) throw new Error("not a V0.2 roster: defaults is not { builtin, city } of V0.2 app ids");
+  return { builtin: [...v.builtin], city: [...v.city] };
 }
 
 /** Reads the `items` of a roster snapshot; throws on anything but a list of { id, state, private }. */
@@ -207,6 +243,8 @@ export function parseRoster(value: unknown): Roster {
     members: [...members.keys()].sort().map((id) => ({ id, roles: ROLES.filter((r) => members.get(id)?.has(r)) })),
     ...(v.items === undefined ? {} : { items: parseItems(v.items) }),
     ...(v.trashed === undefined ? {} : { trashed: parseTrashed(v.trashed) }),
+    ...(v.listed === undefined ? {} : { listed: parseListed(v.listed) }),
+    ...(v.defaults === undefined ? {} : { defaults: parseDefaults(v.defaults) }),
   };
 }
 
@@ -221,6 +259,75 @@ export function readRoster(body: ValueMap): Roster | undefined {
   } catch {
     return undefined;
   }
+}
+
+// --------------------------------------------------- the city's reading
+
+/** How a person is named in a v02/as entry: their V0.2 id, whether or not they have upgraded, so entries do not change. */
+export const standIn = (oldId: string): string => `did:v02:${oldId}`;
+
+/** The key of a v02/as entry: one per author, V0.3 type and V0.3 key. Readers do not parse it. */
+export const asKey = (author: string, type: string, key: string): string => toHex(sha256(utf8(`${author}\n${type}\n${key}`)));
+
+/**
+ * The body of a v02/as entry for a conversion made with stand-ins: the V0.3
+ * type and key its author would sign, the V0.2 author and time, that body,
+ * the V0.2 records it comes from, and for an event whether V0.2's calendar
+ * showed it (`listed`; undefined when that is not known: then false).
+ */
+export function asBody(c: Conversion, listed?: ReadonlySet<string>): ValueMap {
+  const v02 = c.body.v02 as ValueMap | undefined;
+  const body: ValueMap = {
+    type: c.type,
+    key: c.key,
+    author: c.author,
+    at: typeof v02?.at === "number" ? v02.at : 0,
+    body: c.body,
+    from: [...c.from],
+  };
+  if (c.type === "ev/event") body.listed = listed?.has(c.from[0] as string) ?? false;
+  return body;
+}
+
+// ---------------------------------------------------------- default apps
+
+/** V0.2's apps that came over with pol (market/<name>, the same names), by V0.2 id. */
+export const POL_APPS: readonly string[] = [
+  "aide",
+  "archive",
+  "bulletin",
+  "clock",
+  "curate",
+  "echo",
+  "embassy",
+  "events",
+  "friends",
+  "garden",
+  "hack",
+  "health",
+  "health-desk",
+  "live",
+  "local",
+  "plaza",
+  "podcast",
+  "sleep",
+  "sola",
+  "tape",
+];
+
+/** The publisher of the apps that come with pol (packages/app-workshop POL). */
+export const POL = "pol";
+
+/** An app's ID as the workshop computes it (packages/device market.ts appId; a test holds the two together). */
+export const appIdOf = (publisher: string, name: string): string => base32Encode(sha256(utf8(`${publisher}\u0000${name}`))).slice(0, 26);
+
+/** V0.2's default apps that pol ships, in order: its own defaults, then the city's; and those with no V0.3 app. */
+export function defaultApps(defaults: { readonly builtin: readonly string[]; readonly city: readonly string[] }): {
+  names: string[];
+  none: string[];
+} {
+  const all = [...new Set([...defaults.builtin, ...defaults.city])];
+  return { names: all.filter((a) => POL_APPS.includes(a)), none: all.filter((a) => !POL_APPS.includes(a)) };
 }
 
 // ------------------------------------------------------- the two-way link

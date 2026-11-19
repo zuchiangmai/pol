@@ -15,6 +15,17 @@
 //                   V0.2's `markable` allows count) and whether it is private
 //   trashed         src/lib/ev.js events(): the city's events deleted with
 //                   polis/trash, which V0.2 shows nowhere
+//   listed          src/lib/ev.js events() and inCity(): the events V0.2's
+//                   calendar (src/apps/events home.tsx, `ofCity` for a
+//                   visitor) shows in this city now: inCity, public, not
+//                   cancelled; trashed and removed ones are not in events()
+//   defaults        the apps V0.2 installs without a record: `builtin`, its
+//                   built-in apps whose manifest does not say default: false
+//                   (src/apps/catalog.js DEFAULTS, over the same manifests),
+//                   and `city`, the city's own default installs (polis.js
+//                   c.defaults: polis/default by a coordinator, and the
+//                   featured app), an old id read as the app's id now
+//                   (a manifest's `was`, as src/system/apps-core.js reads it)
 // Without --city, the data must hold exactly one city.
 //
 // The output is the file the host's `upgrade` row reads as `roster`.
@@ -41,7 +52,28 @@ if (out.startsWith(`${keep}/`)) {
 const { Facts } = await import(join(src, "kernel", "facts-core.js"));
 const { cities, stewardsOf } = await import(join(src, "lib", "polis.js"));
 const { archive } = await import(join(src, "lib", "arc.js"));
-const { events } = await import(join(src, "lib", "ev.js"));
+const { events, inCity } = await import(join(src, "lib", "ev.js"));
+
+// V0.2's built-in apps and services, from their manifests: the same files src/apps/catalog.js collects.
+const manifests = [];
+for (const dir of ["apps", "services"]) {
+  for (const name of readdirSync(join(src, dir)).sort()) {
+    const file = join(src, dir, name, "manifest.js");
+    try {
+      if (!statSync(file).isFile()) continue;
+    } catch {
+      continue;
+    }
+    manifests.push((await import(file)).default);
+  }
+}
+// src/apps/catalog.js: DEFAULTS are the built-in ids whose manifest does not say default: false.
+const builtin = manifests
+  .filter((m) => m.default !== false)
+  .map((m) => m.id)
+  .sort();
+// src/system/apps-core.js idOf: an id an app had before (`was`) counts as its id now.
+const renamed = new Map(manifests.filter((m) => m.was).map((m) => [m.was, m.id]));
 
 // Every line of the tag files, each record once (the same record is kept under several tags).
 const recs = [];
@@ -93,6 +125,14 @@ const trashed = [...events(query, { cities: all, trashed: true }).values()]
   .filter((e) => e.trash && e.polis === id)
   .map((e) => e.id)
   .sort();
+// What V0.2's calendar shows in this city now (src/apps/events: home.tsx lists `ofCity(e, c)` and not cancelled;
+// index.js ofCity is inCity and, for someone who does not live there, scope public). events() leaves out the
+// trashed and removed ones itself.
+const listed = [...events(query, { cities: all }).values()]
+  .filter((e) => inCity(e, c) && e.scope === "public" && e.state !== "cancelled")
+  .map((e) => e.id)
+  .sort();
+const cityDefaults = [...new Set(c.defaults.map((app) => renamed.get(app) ?? app))];
 const roster = {
   type: "sibian-os/roster",
   v: 1,
@@ -103,6 +143,8 @@ const roster = {
     .map((b) => ({ id: b.id, state: b.state, private: b.private === true }))
     .sort((a, b) => (a.id < b.id ? -1 : 1)),
   trashed,
+  listed,
+  defaults: { builtin, city: cityDefaults },
 };
 writeFileSync(out, `${JSON.stringify(roster, null, 2)}\n`);
 const states = {};
@@ -123,6 +165,8 @@ console.log(
     states,
     private: roster.items.filter((i) => i.private).length,
     trashed: trashed.length,
+    listed: listed.length,
+    defaults: roster.defaults,
     out,
   }),
 );
