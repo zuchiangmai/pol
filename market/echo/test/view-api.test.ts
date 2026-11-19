@@ -68,6 +68,12 @@ async function opened(roles: ("coordinator" | "curator")[] = ["coordinator"]) {
   return { device, api };
 }
 
+test("the same api draws the echo page and its block on an event's page", async () => {
+  const { device, api } = await opened();
+  expect(device.allShown().map((s) => s.view)).toEqual(["echo.event", "echo"]);
+  expect(device.allShown()[0]?.api).toBe(api);
+});
+
 test("the city's started events, each with its first row by V0.2's definitions", async () => {
   const { api } = await opened();
   const city = api.here();

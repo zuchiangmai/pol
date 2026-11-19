@@ -47,8 +47,11 @@ export const rate = (event: Happening): number | undefined =>
 const percent = (share: number | undefined): string => (share === undefined ? "—" : `${Math.round(share * 100)}%`);
 
 export function apply(ctx: Ctx): void {
-  // Where the page draws views (packages/ui), 回声 is V0.2's echo; elsewhere it is the page below.
-  ctx.slots.show("echo", echoOf(ctx));
+  // Where the page draws views (packages/ui), 回声 is V0.2's echo; elsewhere it is the page below. The same api
+  // draws its block on an event's page (echo.event, the place events.echo).
+  const api = echoOf(ctx);
+  ctx.slots.show("echo.event", api);
+  ctx.slots.show("echo", api);
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
