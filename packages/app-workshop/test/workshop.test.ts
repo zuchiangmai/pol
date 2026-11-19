@@ -4,9 +4,11 @@
 // for more than the person agreed to keeps running the version installed; the
 // workshop says what more it asks for, in 已装 and on the app's page, and the
 // one button there updates it. A service an app can do without does not stop
-// it being installed in a city that has not loaded it.
+// it being installed in a city that has not loaded it. Each page has an
+// address of its own, given by the shell, which here is FakeShell.
 
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +30,9 @@ let host: App;
 let device: App;
 let city: string;
 let me: string;
+/** The page's catalogue of the apps that came with pol (market/dist), as the page serves it: empty unless a test fills it. */
+let catalog: Server;
+let served: Record<string, string>[] = [];
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -55,7 +60,15 @@ const store = (): RecordClient => device.ctx.get("store") as RecordClient;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-workshop-"));
-  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  const [hostPort, dirPort, catalogPort] = [await freePort(), await freePort(), await freePort()];
+  served = [];
+  catalog = createHttpServer((req, res) => {
+    const name = /^\/market\/([a-z-]+)\.js$/.exec(req.url ?? "")?.[1];
+    if (req.url === "/market/index.json") res.end(JSON.stringify(served));
+    else if (name && served.some((entry) => entry.name === name)) res.end(bundle(["slots"], {}));
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => catalog.listen(catalogPort, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${hostPort}`;
   const directory = `http://127.0.0.1:${dirPort}`;
   host = await boot(profiles.dev, [
@@ -82,7 +95,12 @@ beforeEach(async () => {
       { op: "disabled", id: "app-passport", disabled: true },
       { op: "config", id: "link", config: { origin } },
       { op: "config", id: "store", config: { directory, dev: true } },
-      { op: "config", id: "app-workshop", config: { city, label: "本城" } },
+      // A city whose name is in Latin letters, as Zuzalu ChiangMai's is.
+      {
+        op: "config",
+        id: "app-workshop",
+        config: { city, label: "Zuzalu ChiangMai", catalog: `http://127.0.0.1:${catalogPort}/market/index.json` },
+      },
     ],
   };
   device = await boot(profiles.device, [layer], {
@@ -114,6 +132,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await device.dispose();
   await host.dispose();
+  await new Promise((resolve) => catalog.close(resolve));
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -136,16 +155,60 @@ function text(view: View): string {
   return "";
 }
 
-const draw = (): View =>
+const draw = (props: Readonly<Record<string, unknown>> = {}): View =>
   device.ctx
     .get("slots")
-    ?.draw("workshop.page")
+    ?.draw("workshop.page", props)
     .map((d) => d.view) ?? [];
 
-async function shows(wanted: string): Promise<View> {
-  await vi.waitFor(() => expect(text(draw())).toContain(wanted), { timeout: 4000 });
-  return draw();
+async function shows(wanted: string, props: () => Readonly<Record<string, unknown>> = () => ({})): Promise<View> {
+  await vi.waitFor(() => expect(text(draw(props()))).toContain(wanted), { timeout: 4000 });
+  return draw(props());
 }
+
+/**
+ * The shell's side of the workshop's addresses (apps/web src/shell/workshop.ts), as a history of the paths after
+ * /workshop/: `go` is a new entry, opened from the one before; `back` is a step back to it.
+ */
+class FakeShell {
+  path = "";
+  from: string | undefined;
+  readonly went: string[] = [];
+  private readonly entries: { path: string; from: string | undefined }[] = [];
+  /** An address opened straight from a link: nothing before it. */
+  open(path: string): void {
+    this.path = path;
+    this.from = undefined;
+    this.entries.length = 0;
+  }
+  readonly props = (): Readonly<Record<string, unknown>> => ({
+    path: this.path,
+    from: this.from,
+    go: (path: string) => {
+      this.went.push(`go:${path}`);
+      this.entries.push({ path: this.path, from: this.from });
+      this.from = this.path;
+      this.path = path;
+    },
+    back: () => {
+      this.went.push("back");
+      const before = this.entries.pop();
+      if (before) ({ path: this.path, from: this.from } = before);
+    },
+  });
+  draw = (): View => draw(this.props());
+  shows = (wanted: string): Promise<View> => shows(wanted, this.props);
+}
+
+/** The element of `view` with this class whose text has `has` in it. */
+const withClass = (view: View, cls: string, has = ""): ViewElement | undefined =>
+  elements(view).find((e) => e.props.class === cls && text(e).includes(has));
+
+/** The rows (.r) anywhere on the page. */
+const allRows = (view: View): string[] =>
+  elements(view)
+    .filter((e) => typeof e.props.class === "string" && /^r( |$)/.test(e.props.class))
+    .map(text);
 
 /** Clicks the element whose own text is `label`; the last of them with `last`, as the card's button below the page's own. */
 function click(view: View, label: string, last = false): void {
@@ -192,7 +255,7 @@ test("a newer version that asks for more waits; the workshop says what more, and
   const page = await shows("新版本 0.1.2 多要了这些");
   const apps = device.ctx.get("apps");
   expect(apps?.installed(id)).toMatchObject({ version: "0.1.1", grants: {}, error: undefined });
-  expect(rows(page)).toEqual(["签aide/share以你的身份", "读aide/thread本机数据", "写aide/thread本机数据"]);
+  expect(rows(page)).toEqual(["签 aide/share以你的身份", "读 aide/thread本机数据", "写 aide/thread本机数据"]);
   expect(button(page, "同意并更新")).toBeDefined();
 
   // 已装 says it too, and opens the page; nothing else asks.
@@ -220,7 +283,7 @@ test("a service the app can do without does not stop it being installed where th
 
   click(cards.find((c) => text(c).includes("笔记")) as View, "安装");
   const page = draw();
-  expect(rows(page)).toContain("可选服务llm不可用");
+  expect(rows(page)).toContain("可选服务 llm不可用");
   expect(button(page, "安装")?.props.disabled).toBe(false);
   click(page, "安装", true);
   const id = appId(me, "notes");
@@ -228,4 +291,120 @@ test("a service the app can do without does not stop it being installed where th
   // Installed, the app's page offers to open it, at the address the desktop's tile leads to.
   const opened = await shows("卸载");
   expect(elements(opened).find((e) => e.tag === "a" && text(e) === "打开")?.props.href).toBe(`/app/${id}`);
+  // The city's name in Latin letters stands apart from the Chinese around it.
+  expect(text(withClass(opened, "facts"))).toContain("Zuzalu ChiangMai 工坊");
+  // With no longer description than its summary, the page says it once, under its name, with no 介绍.
+  expect(text(opened).split("笔记的简介").length).toBe(2);
+  expect(text(opened)).not.toContain("介绍");
+});
+
+test("each page of the workshop has an address of its own, and its way back returns to the list it was opened from", async () => {
+  await publish("aide", "助手", "0.1.1", bundle(["slots"], {}), {});
+  const id = appId(me, "aide");
+  const shell = new FakeShell();
+  // A card opens the app's page at the app's address.
+  withClass(await shell.shows("助手"), "card", "助手")?.props.onClick?.();
+  expect(shell.went).toEqual([`go:app/${id}`]);
+  const page = shell.draw();
+  expect(button(page, "安装")).toBeDefined();
+  expect(rows(page)).toEqual([]);
+  // Its way back is a step back in history: the list comes back as it was left, where it was scrolled to.
+  click(page, "工坊");
+  expect(shell.went.at(-1)).toBe("back");
+  expect(shell.path).toBe("");
+  // The card's own button opens the page with the install card.
+  click(shell.draw(), "安装");
+  expect(shell.went.at(-1)).toBe(`go:app/${id}`);
+  expect(button(shell.draw(), "取消")).toBeDefined();
+
+  // 已装 is an address too; a row there opens the app's page, whose way back returns to 已装.
+  click(shell.draw(), "安装", true);
+  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toBeDefined());
+  click(shell.draw(), "工坊");
+  click(shell.draw(), "已装 1");
+  expect(shell.went.at(-1)).toBe("go:installed");
+  const installed = shell.draw();
+  expect(text(withClass(installed, "item", "助手"))).toContain("0.1.1 · Zuzalu ChiangMai 工坊");
+  click(installed, "助手0.1.1 · Zuzalu ChiangMai 工坊");
+  expect(shell.path).toBe(`app/${id}`);
+  click(shell.draw(), "工坊");
+  expect(shell.path).toBe("installed");
+
+  // Opened straight from a link, the way back moves to the list.
+  shell.open(`app/${id}`);
+  click(shell.draw(), "工坊");
+  expect(shell.went.at(-1)).toBe("go:");
+  // An address that names no app here says so.
+  shell.open("app/nothing");
+  expect(text(shell.draw())).toContain("工坊中没有此应用");
+  shell.open("x07bb8043272d");
+  expect(text(shell.draw())).toContain("工坊中没有此应用");
+});
+
+test("an app that came with pol is at its name, where V0.2's /kiln/<name> leads", async () => {
+  served = [{ name: "events", title: "活动", summary: "城里的活动", version: "1.0.0", category: "活动", icon: "a-cal", color: "blue" }];
+  const shell = new FakeShell();
+  shell.open("events");
+  const page = await shell.shows("城里的活动");
+  expect(text(withClass(page, "facts"))).toContain("随 pol 发布");
+  // Its card in the list leads to the same address.
+  shell.open("");
+  withClass(shell.draw(), "card", "活动")?.props.onClick?.();
+  expect(shell.went).toEqual(["go:events"]);
+  // Its ID is an address of it as well, as 出品 links to it.
+  shell.open(`app/${appId("pol", "events")}`);
+  expect(text(shell.draw())).toContain("城里的活动");
+});
+
+test("the app's page sums up what it may do in one line, the rows of it folded under that line", async () => {
+  const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  const grants = {
+    keys: { types: ["memo/note", "memo/share"] },
+    data: { read: ["memo/pref"], write: ["memo/pref", "memo/note"] },
+    files: { write: ["image/*", pptx] },
+  };
+  await publish("memo", "备忘", "1.0.0", bundle({ required: ["slots"], optional: ["svc.llm"] }, grants), grants, ["llm"]);
+  const shell = new FakeShell();
+  shell.open(`app/${appId(me, "memo")}`);
+  // Three kinds of records, two of them signed as the person; two kinds of files. The services it uses stay open.
+  const page = await shell.shows("备忘");
+  expect(allRows(page)).toEqual(["可读写 3 类记录 · 2 类敏感 · 可存 2 类文件权限", "可选服务 llm不可用"]);
+  withClass(page, "r sum key")?.props.onClick?.();
+  expect(allRows(shell.draw())).toEqual([
+    "可读写 3 类记录 · 2 类敏感 · 可存 2 类文件权限",
+    "签 memo/note以你的身份",
+    "签 memo/share以你的身份",
+    "读 memo/pref本机数据",
+    "写 memo/pref本机数据",
+    "写 memo/note本机数据",
+    "存 image/*文件，先存本机再送到本城",
+    `存 ${pptx}文件，先存本机再送到本城`,
+    "可选服务 llm不可用",
+  ]);
+  // Another page and back: it opens folded again.
+  click(shell.draw(), "工坊");
+  expect(text(shell.draw())).toContain("浏览");
+  shell.open(`app/${appId(me, "memo")}`);
+  expect(allRows(shell.draw())).toHaveLength(2);
+});
+
+test("已装 folds what came with pol under one row; their names are in the person's words, their IDs code", async () => {
+  const shell = new FakeShell();
+  shell.open("installed");
+  const page = await shell.shows("系统组件");
+  const shipped = device.ctx.get("apps")?.shipped() ?? [];
+  expect(shipped.length).toBeGreaterThan(5);
+  expect(text(withClass(page, "item fold"))).toContain(`系统组件`);
+  expect(text(withClass(page, "item fold"))).toContain(String(shipped.length));
+  expect(text(page)).not.toContain("插槽");
+  withClass(page, "item fold")?.props.onClick?.();
+  const open = shell.draw();
+  const slots = withClass(open, "item", "插槽");
+  expect(elements(slots ?? null).find((e) => e.tag === "code")).toMatchObject({ children: ["slots"] });
+  // Its page is an address under 已装, and its way back returns there.
+  click(open, text(elements(slots ?? null).find((e) => e.props.onClick) ?? null));
+  expect(shell.path).toBe("installed/slots");
+  click(shell.draw(), "已装");
+  expect(shell.path).toBe("installed");
+  expect(text(shell.draw())).toContain("插槽");
 });

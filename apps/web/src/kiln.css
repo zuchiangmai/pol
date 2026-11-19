@@ -567,7 +567,7 @@ svg {
 }
 @media (max-width: 860px) {
   .cols {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .cols h5 {
@@ -590,11 +590,14 @@ svg {
 }
 .ver {
   display: grid;
-  grid-template-columns: 72px 1fr auto;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
   gap: 12px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
   font-size: 0.86rem;
+}
+.ver span {
+  overflow-wrap: anywhere;
 }
 .ver b {
   font-family: var(--mono);
@@ -615,9 +618,12 @@ svg {
   display: flex;
   flex-direction: column;
 }
+/* Nothing in a row is cut short, and nothing pushes the page wider than the
+   screen: a long code (a MIME type, a record type) wraps where it must, and
+   the right-hand word wraps under itself. */
 .r {
   display: grid;
-  grid-template-columns: 28px 1fr auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: 10px 0;
@@ -640,17 +646,35 @@ svg {
 }
 .r .what {
   font-size: 0.88rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .r .what code {
   font-family: var(--mono);
   font-size: 0.72rem;
   color: var(--muted);
-  margin-left: 6px;
+  margin-left: 2px;
 }
 .r .who {
   font-size: 0.8rem;
   color: var(--muted);
+  max-width: 10em;
+  text-align: right;
+}
+/* The line that sums up what an app may do, over the rows of it, folded until it is pressed. */
+.r.sum {
+  cursor: pointer;
+}
+.r.sum .who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
+  color: var(--accent);
+}
+.r.sum .who svg {
+  width: 14px;
+  height: 14px;
 }
 .r.key .ico {
   background: var(--orange-bg);
@@ -789,7 +813,7 @@ svg {
 }
 .item {
   display: grid;
-  grid-template-columns: 40px 1fr auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   gap: 14px;
   align-items: center;
   padding: 10px 0;
@@ -802,6 +826,29 @@ svg {
 .item .sub {
   font-size: 0.78rem;
   color: var(--muted);
+}
+.item > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.item code,
+.hero h3 code {
+  font-family: var(--mono);
+  font-weight: 400;
+}
+/* 已装's one row for what came with pol: its count and which way it opens. */
+.item.fold {
+  cursor: pointer;
+}
+.item .end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.item .end svg {
+  width: 14px;
+  height: 14px;
 }
 .err {
   display: flex;
@@ -1111,6 +1158,10 @@ svg {
 @media (max-width: 640px) {
   .top h1 {
     font-size: 2.1rem;
+  }
+  /* On a phone the app's buttons stand on a line of their own: the main one first, the coordinator's menu last. */
+  .hero .acts .more {
+    order: 1;
   }
   .app {
     padding: 18px 16px 22px;
