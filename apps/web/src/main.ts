@@ -8,6 +8,8 @@
 // kernel from the shipped device profile, with a layer for this page's own
 // origin. Apps draw through slots; the settings page shows settings.pages.
 
+// First: what must be evaluated before the page is locked down (hardenPage below).
+import "@pol/ui/before-lockdown";
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";

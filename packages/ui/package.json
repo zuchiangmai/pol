@@ -5,10 +5,12 @@
   "type": "module",
   "description": "The device's React layer, after DeepSeek Harness: its slot registry, its React renderer and its store, and the views that came with pol.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./before-lockdown": "./src/before-lockdown.ts"
   },
   "dependencies": {
     "@aztec/sqlite3mc-wasm": "5.3.0",
+    "@date-fns/tz": "1.5.0",
     "@deepseek-ai/dsh-client-store": "0.1.7-rc.1",
     "@deepseek-ai/dsh-client-ui-renderer": "0.1.7-rc.1",
     "@deepseek-ai/dsh-client-ui-slots": "0.1.7-rc.1",
