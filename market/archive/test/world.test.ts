@@ -39,6 +39,12 @@ const read = async (api: ArchiveApi): Promise<ArcWorld> => {
 };
 const EVENT = idOf(`${HOST}~e1`);
 
+test("the same api draws the archive's page and its block on an event's page", () => {
+  const { device, api } = open(ADA);
+  expect(device.allShown().map((s) => s.view)).toEqual(["archive.materials", "archive"]);
+  expect(device.allShown()[0]?.api).toBe(api);
+});
+
 test("ids are the SHA-256 of a record's ref", () => {
   expect(sha256("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   expect(sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
