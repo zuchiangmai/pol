@@ -1,8 +1,9 @@
 /* 各页共用的小零件：顶栏、横幅、底部标签、指标搜索。界面文字用 t()，原文是简体，不拼接。 */
 import { ChevronLeft, ChevronRight, CirclePlus, Ellipsis, LayoutDashboard, QrCode } from "lucide-react";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { domain } from "../../v02/lib/i18n.js";
+import { AlertDialog, type AlertDialogProps } from "../../v02/ui/alert-dialog";
 import { Button } from "../../v02/ui/button";
 import { Input } from "../../v02/ui/input";
 import type { MetricHit } from "./db/handlers.ts";
@@ -12,18 +13,28 @@ import { codesNamed, metricName } from "./names.ts";
 
 const t = domain("health");
 
-/** 顶栏：左边回桌面（首页）或回首页（别的页），中间标题，右边按钮 */
-export function TopBar({ title, sub, back, right, onBack }: { title: string; sub?: string; back: "desk" | "page"; right?: ReactNode; onBack?: () => void }) {
+/* 弹出的纸挂在哪：应用根（.frame.health，app.tsx 给）。不挂进会滚动的内容区（.h-shell）——iOS Safari 把滚动区单独成层，
+   挂在里面的纸连同遮罩会被底部导航压住；挂在根上和导航同一层，按 z-index 盖过它，也还在 .health 里、沿用健康的配色 */
+export const SheetHost = createContext<HTMLElement | null>(null);
+export const useSheetHost = () => useContext(SheetHost);
+
+/** 健康里的确认框：和纸一样挂在应用根上，沿用健康的配色 */
+export function Confirm(props: Omit<AlertDialogProps, "container">) {
+  return <AlertDialog {...props} container={useSheetHost()} />;
+}
+
+/** 顶栏。back：desk 回桌面（看板），page 返回上一层（onBack）；不给就不放（记录、更多是底部导航的一页，用导航走） */
+export function TopBar({ title, sub, back, right, onBack }: { title: string; sub?: string; back?: "desk" | "page"; right?: ReactNode; onBack?: () => void }) {
   return (
     <header className="h-top">
       {back === "desk" ? (
         // biome-ignore lint/security/noDangerouslySetInnerHtml: V0.2's chevron icon, a constant SVG (lib/frame.js)
         <button type="button" className="home" data-home aria-label={t("返回桌面")} dangerouslySetInnerHTML={{ __html: CHEVRON }} />
-      ) : (
+      ) : back === "page" ? (
         <Button variant="ghost" className="h-back" aria-label={t("返回")} onClick={onBack}>
           <ChevronLeft />
         </Button>
-      )}
+      ) : null}
       <div className="h-top-t">
         <h1>{title}</h1>
         {sub ? <p>{sub}</p> : null}

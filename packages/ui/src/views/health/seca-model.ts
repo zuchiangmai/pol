@@ -84,29 +84,28 @@ export function deltaOf(scans: readonly BodyScan[], i: number, code: string): nu
   return now === null || before === null ? null : now - before;
 }
 
-/** 走势：从最早到选中的这一次（不看选中之后的） */
-export function seriesOf(scans: readonly BodyScan[], i: number, code: string): number[] {
-  const out: number[] = [];
+/** 测到这么多次才画走势：两次只有一段直线，看不出走势，变化已经写在数值旁边 */
+export const TREND_MIN = 3;
+
+/** 走势：从最早到选中的这一次（不看选中之后的），带测量时刻 */
+export function trendOf(scans: readonly BodyScan[], i: number, code: string): { v: number; at: number }[] {
+  const out: { v: number; at: number }[] = [];
   for (let k = scans.length - 1; k >= i; k--) {
     const v = numOf(scans[k], code);
-    if (v !== null) out.push(v);
+    if (v !== null) out.push({ v, at: scans[k].start_ms });
   }
   return out;
 }
 
-/** 走势线的 SVG 点串（宽 w、高 h，上下留 2）；不到两个点返回空串 */
-export function sparkPoints(vals: readonly number[], w: number, h: number): string {
-  if (vals.length < 2) return "";
+/** 走势的点，按百分比（0–100）放在宽高里，四边各留 pad %；全都一样时放在正中 */
+export function trendXY(vals: readonly number[], pad = 6): { x: number; y: number }[] {
+  if (vals.length < 2) return [];
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
-  const span = hi - lo || 1;
-  return vals
-    .map((v, k) => {
-      const x = (k / (vals.length - 1)) * w;
-      const y = hi === lo ? h / 2 : 2 + (1 - (v - lo) / span) * (h - 4);
-      return `${round(x)},${round(y)}`;
-    })
-    .join(" ");
+  return vals.map((v, k) => ({
+    x: round(pad + (k / (vals.length - 1)) * (100 - 2 * pad)),
+    y: round(hi === lo ? 50 : pad + (1 - (v - lo) / (hi - lo)) * (100 - 2 * pad)),
+  }));
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

@@ -7,6 +7,7 @@
 import type { HealthApi } from "@pol/app-kit/views/health";
 import type { ReactNode } from "react";
 import type { ViewProps } from "../types.ts";
+import "./health.css";
 import { HealthView } from "./view.tsx";
 
 export function HealthPage({ os, api, sub }: ViewProps<HealthApi>): ReactNode {

@@ -136,7 +136,7 @@ function Screens({ c, screen, err }: { c: Ctx; screen: Screen; err: string | nul
     case "running":
       return <RunningScreen c={c} session={screen.session} />;
     case "reissue":
-      return <ReissueScreen c={c} uid={screen.uid} />;
+      return <ReissueScreen c={c} qr={screen.qr} uid={screen.uid} />;
     case "checkin":
       return <CheckInScreen c={c} qr={screen.qr} uid={screen.uid} {...(screen.room ? { room: screen.room } : {})} />;
     case "submit":

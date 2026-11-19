@@ -6,7 +6,6 @@
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { domain, fmt } from "../../v02/lib/i18n.js";
-import { AlertDialog } from "../../v02/ui/alert-dialog";
 import { Button } from "../../v02/ui/button";
 import { Input } from "../../v02/ui/input";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
@@ -28,7 +27,7 @@ import {
   ocrSave,
   unitFor,
 } from "./ocr-review-form.ts";
-import { MetricPicker, UnitChoice } from "./parts.tsx";
+import { Confirm, MetricPicker, UnitChoice } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -158,7 +157,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
           {t("保存 {n, number} 项", { n: save.count })}
         </Button>
         {save.left ? <p className="h-m">{t("{n, number} 项未处理，不会保存", { n: save.left })}</p> : null}
-        <AlertDialog
+        <Confirm
           trigger={<Button variant="ghost">{t("丢弃此化验单")}</Button>}
           title={t("丢弃此结果？")}
           description={t("丢弃后无法恢复", { $key: true })}

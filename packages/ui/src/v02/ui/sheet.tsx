@@ -23,6 +23,8 @@ export type SheetProps = {
   className?: string;
   /* 点纸外面收不收（默认收）。纸上已经放了东西、一碰就丢的（档案馆「添加素材」的托盘）传 false：Esc 和关闭按钮照旧 */
   dismissOutside?: boolean;
+  /* 放不放右上角的关闭键（默认放）。正在做、不能关的时候传 false，免得按了没反应 */
+  closable?: boolean;
 };
 
 export function Sheet({
@@ -37,6 +39,7 @@ export function Sheet({
   container,
   className,
   dismissOutside = true,
+  closable = true,
 }: SheetProps) {
   /* 纸里的浮层（日期、钟点、时区……）挂进纸里，焦点才进得去（popover.tsx 的 PortalHost）：
      浮层和纸用的 Radix 不是同一份（radix-ui 里的 Dialog 自带一份 DismissableLayer、FocusScope），纸把焦点关在自己里面时不知道浮层也算 */
@@ -67,9 +70,11 @@ export function Sheet({
             </p>
           )}
           {actions && <div className="ui-sheet-actions">{actions}</div>}
-          <Dialog.Close className="ui-sheet-close" aria-label={closeLabel}>
-            <X aria-hidden />
-          </Dialog.Close>
+          {closable && (
+            <Dialog.Close className="ui-sheet-close" aria-label={closeLabel}>
+              <X aria-hidden />
+            </Dialog.Close>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

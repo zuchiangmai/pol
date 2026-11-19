@@ -26,9 +26,13 @@
 @scope (.health) {
   .h-shell { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; }
   .h-side { display: none; }
-  .h-body { flex: 1 0 auto; inline-size: min(100%, 640px); margin-inline: auto; padding-inline: var(--h-pad); padding-block-end: 24px; }
+  /* 底边留出 iPhone 的横条（viewport-fit=cover）：没有底部导航的页，最后一个按钮也不压在横条下面。
+     iOS Safari 点到 16px 以下的输入框会放大页面，而这里禁了双指缩放、放大了缩不回来：下拉框都用 16px */
+  .h-body { flex: 1 0 auto; inline-size: min(100%, 640px); margin-inline: auto; padding-inline: var(--h-pad); padding-block-end: calc(24px + env(safe-area-inset-bottom, 0px)); }
   /* 手机上底部导航浮在内容上面（不随滚动），内容底下留出它的高度 */
   .h-shell:has(~ .h-tabs) .h-body { padding-block-end: calc(104px + env(safe-area-inset-bottom, 0px)); }
+  /* 正在入库：进度面板在流里、浮在导航上面，内容区本来就停在面板上方，不用再给导航留位置 */
+  .h-shell:has(~ .h-progress) .h-body { padding-block-end: 24px; }
   .h-body:has(.h-dash) { inline-size: min(100%, 1040px); }
   .h-page { display: flex; flex-direction: column; gap: 12px; }
 
@@ -92,14 +96,6 @@
   /* 个人设置：出生年、月并排 */
   .h-birth { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   /* 关于我（更多）：标题行 + 摘要小圆角块 */
-  .h-about-h { display: flex; align-items: center; gap: 8px; }
-  .h-about-h > svg { inline-size: 20px; block-size: 20px; color: var(--muted); flex: none; }
-  .h-about-h h2 { flex: 1; }
-  .h-about .h-about-h { margin-block: -4px; }
-  .h-about-edit { color: var(--h-accent); padding-inline: 8px; gap: 2px; font-size: 14px; font-weight: 500; }
-  .h-about-edit svg { inline-size: 16px; block-size: 16px; }
-  .h-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .h-chips li { padding: 5px 12px; border-radius: 999px; background: var(--h-inset); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
   /* 我的档案：分组标题 + 一行一项的列表（左名、右值、箭头） */
   .h-group-t { margin: 8px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .02em; color: var(--h-muted); }
   .h-rows { list-style: none; margin: 0; padding: 0; background: var(--h-card); border-radius: 20px; overflow: hidden; box-shadow: var(--h-card-shadow); }
@@ -122,6 +118,9 @@
   .h-lic-texts { display: flex; flex-direction: column; gap: 8px; }
   .h-lic-texts details { background: var(--h-card); border-radius: 14px; box-shadow: var(--h-card-shadow); }
   .h-lic-texts summary { padding: 12px 18px; cursor: pointer; font-size: 15px; font-weight: 500; }
+  /* 隐私说明：每句一行，放在卡片里 */
+  .h-priv p { margin: 0; padding: 12px 18px; font-size: 15px; line-height: 1.6; color: var(--h-ink); }
+  .h-priv .h-rows li + li p { padding-inline-start: 0; }
   .h-lic-texts pre { margin: 0; padding: 0 18px 16px; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--h-muted); }
   /* 手动填写：还没搜时的常用指标，一排可换行的小按钮 */
   .h-common { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
@@ -178,7 +177,6 @@
   /* 还没有的功能：整张卡淡下去（对比度比正文低，有意的），标题旁标「未开放」 */
   .h-card[data-soon] { background: transparent; box-shadow: none; border: 1px dashed var(--h-line); }
   .h-card[data-soon] h2, .h-card[data-soon] .h-help { color: var(--muted); opacity: .7; }
-  .h-soon { margin-inline-start: 6px; vertical-align: middle; background: var(--h-inset); color: var(--h-muted); }
   .h-list, .h-steps { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
   .h-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .h-form-in { display: flex; flex-direction: column; gap: 10px; padding-block-start: 6px; }
@@ -204,7 +202,7 @@
   /* seca 自助检测：出生年月的下拉框、PDF 报告链接 */
   .h-seca-form { gap: 14px; }
   .h-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; }
-  .h-field select { font: inherit; font-size: 15px; font-weight: 400; min-block-size: 44px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--h-card); color: inherit; }
+  .h-field select { font: inherit; font-size: 16px; font-weight: 400; min-block-size: 44px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--h-card); color: inherit; }
   .h-sec-pdf { align-self: flex-start; display: inline-flex; align-items: center; min-block-size: 40px; padding: 0 16px; border-radius: 999px; background: var(--h-soft); color: var(--h-accent); font-size: 14px; font-weight: 500; text-decoration: none; }
   .h-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .h-line { display: flex; flex-direction: column; gap: 8px; padding-block-end: 12px; border-block-end: 1px solid var(--line); }
@@ -302,6 +300,8 @@
 
   /* 入库进度 */
   .h-progress { flex: none; z-index: 3; padding: 18px var(--h-pad) calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--h-card); border-block-start: 1px solid var(--line); border-radius: 20px 20px 0 0; box-shadow: 0 -6px 24px rgb(0 0 0 / 14%); display: flex; flex-direction: column; gap: 8px; inline-size: min(100%, 640px); margin-inline: auto; }
+  /* 手机上底部导航在的时候：进度面板浮在导航上面一点，不盖住导航（入库那几秒照样能切页）；四角都圆，底下不贴屏幕边 */
+  .h-tabs ~ .h-progress { margin-block-end: calc(80px + env(safe-area-inset-bottom, 0px)); padding-block-end: 18px; border-radius: 20px; border-block-end: 1px solid var(--line); inline-size: min(100% - 2 * var(--h-pad), 640px); }
   .h-progress progress { inline-size: 100%; block-size: 6px; accent-color: var(--h-accent); }
   .h-progress ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
   .h-progress li { display: flex; align-items: center; gap: 10px; }
@@ -323,6 +323,7 @@
     .h-side-i[aria-current="page"] { background: var(--h-soft); color: var(--h-accent); }
     .h-side-sp { flex: 1; }
     .h-tabs { display: none; }
+    .h-tabs ~ .h-progress { margin-block-end: 0; padding-block-end: calc(18px + env(safe-area-inset-bottom, 0px)); border-radius: 20px 20px 0 0; border-block-end: 0; inline-size: min(100%, 640px); }
     .h-shell:has(~ .h-tabs) .h-body { padding-block-end: 24px; }
     .h-body { flex: 0 1 1040px; min-inline-size: 0; padding-inline: 32px; margin-inline: auto; }
     .h-body:not(:has(.h-dash)) { flex-basis: 704px; }
@@ -342,12 +343,27 @@
   .h-sec-v { margin: 0; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 15px; }
   .h-sec-v b { font-size: 28px; line-height: 1.1; font-weight: 600; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
   .h-sec-v small { font-size: 13px; color: var(--h-muted); }
-  .h-sec-d { font-size: 12px; color: var(--h-accent); font-variant-numeric: tabular-nums; }
+  /* 数值一行：大数在左，「较上次」在右，窄了就折到下一行 */
+  .h-sec-vrow { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
+  /* 和上次比：中性的灰底小签，不分好坏 */
+  .h-sec-d { display: inline-flex; align-items: center; gap: 2px; padding: 3px 9px 3px 8px; border-radius: 999px; background: var(--h-inset); color: var(--h-ink); font-size: 12px; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .h-sec-d svg { inline-size: 12px; block-size: 12px; stroke-width: 2.5; color: var(--h-muted); }
+  .h-sec-dl { color: var(--h-muted); font-weight: 400; margin-inline-end: 4px; }
+  .h-limb .h-sec-d { align-self: flex-start; padding: 0; background: none; color: var(--h-muted); font-weight: 400; }
+  .h-limb[data-seg="rightArm"] .h-sec-d, .h-limb[data-seg="rightLeg"] .h-sec-d { align-self: flex-end; }
+  .h-limb[data-seg="torso"] .h-sec-d { align-self: center; }
+  /* 走势（测满 3 次才有）：和上面的数值用细线隔开；点用 HTML 放，线拉伸也不变形 */
+  .h-sec-trend { margin: 0; padding-block-start: 12px; border-block-start: 1px solid var(--line); display: grid; gap: 6px; }
+  .h-sec-plot { position: relative; block-size: 56px; color: var(--h-accent); }
+  .h-sec-plot svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+  .h-sec-area { fill: color-mix(in srgb, var(--h-accent) 10%, transparent); stroke: none; }
+  .h-sec-dot { position: absolute; inline-size: 7px; block-size: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--h-card); border: 1.5px solid currentColor; box-sizing: border-box; }
+  .h-sec-dot[data-now] { inline-size: 9px; block-size: 9px; margin: -4.5px 0 0 -4.5px; background: currentColor; }
+  .h-sec-trend figcaption { display: flex; justify-content: space-between; color: var(--h-muted); font-size: 11px; }
   .h-sec-sub { margin: 0; display: grid; gap: 4px; font-size: 13px; }
   .h-sec-sub div { display: flex; justify-content: space-between; gap: 8px; }
   .h-sec-sub dt { color: var(--muted); flex: 0 1 auto; }
   .h-sec-sub dd { margin: 0; font-variant-numeric: tabular-nums; text-align: end; flex: 1 0 auto; white-space: nowrap; }
-  .h-sec-spark { inline-size: 100%; block-size: 28px; color: var(--h-accent); opacity: .7; }
   .h-sec-scale { display: grid; gap: 4px; }
   .h-sec-track { position: relative; block-size: 8px; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--h-warn) 45%, var(--h-card)), var(--h-soft) 50%, color-mix(in srgb, var(--h-accent) 45%, var(--h-card))); }
   .h-sec-mark { position: absolute; inset-block: -4px; inline-size: 4px; margin-inline-start: -2px; border-radius: 2px; background: var(--ink); }
@@ -389,4 +405,19 @@
   .h-sec-hi svg { margin-inline-start: auto; }
   @container app (min-width: 720px) { .h-secs { grid-template-columns: repeat(2, 1fr); gap: 16px; } }
   @container app (min-width: 1100px) { .h-secs { grid-template-columns: repeat(3, 1fr); } }
+}
+
+/* 系统的提示条（#toast，外壳的，见 src/style.css 的 #toast；--pane-h、--pane-w、body.split 也是外壳的）默认离底边 28px，
+   会压在浮着的底部导航上：健康开着、导航在的时候把它抬到导航上面。只在健康显示导航时生效，不动外壳，别的应用照旧。
+   导航在应用宽度不到 720px 时显示（@container app）；#toast 在应用外面，容器查询够不着，只好照外壳的断点算：
+   手机（窗口 < 720px），和桌面分屏（窗口 > 860px 时右边日志栏占 min(46vw, 640px)，窗口不到约 1333.3px 应用都还不到 720px）。
+   两头各多放约 20px：常显滚动条（Windows 等）会让应用比窗口再窄十几 px。多抬一点只是多空一点，少抬就压着导航 */
+@media (width < 740px) {
+  body:has(.frame.health .h-tabs) #toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px) + var(--pane-h, 0px)); }
+  /* 正在入库：进度面板浮在导航上面，提示条改到屏幕上方，不压面板 */
+  body:has(.frame.health .h-tabs ~ .h-progress) #toast { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
+}
+@media (860px < width < 1365px) {
+  body.split:has(.frame.health .h-tabs) #toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px) + var(--pane-h, 0px)); }
+  body.split:has(.frame.health .h-tabs ~ .h-progress) #toast { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
 }

@@ -136,3 +136,44 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   expect(asked).toContain("secret");
   expect(kept.has("x25519")).toBe(true);
 });
+
+async function openDeps() {
+  const { api } = standInApi();
+  const went: string[] = [];
+  const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
+  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
+  const deps = await createDeps(shell, api, nowhere);
+  deps.db = createDbClient({ os: deps.os, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  return { deps, went };
+}
+
+test("记录 and 更多 are tab pages: no back button at the top, the tab bar is there; 更多 lists 隐私说明 above 开源许可", async () => {
+  const { deps, went } = await openDeps();
+  for (const sub of ["add", "more"]) {
+    const page = mount(<HealthApp os={deps.os} sub={sub} deps={deps} />);
+    await settle(5);
+    expect(page.querySelector(".h-top .h-back")).toBeNull();
+    expect(page.querySelector(".h-tabs")).not.toBeNull();
+  }
+  const more = mount(<HealthApp os={deps.os} sub="more" deps={deps} />);
+  await settle(5);
+  const about = more.querySelector('[aria-labelledby="h-more-about"]');
+  if (!about) throw new Error("no 关于 group");
+  const rows = [...about.querySelectorAll("button")].map((b) => b.textContent ?? "");
+  expect(rows[0]).toMatch(/^隐私说明/);
+  expect(rows[1]).toMatch(/^开源许可/);
+  act(() => (about.querySelector("button") as HTMLButtonElement).click());
+  expect(went).toContain("health/privacy");
+});
+
+test("隐私说明 says where the data lives and to back it up, and goes back to 更多", async () => {
+  const { deps, went } = await openDeps();
+  const page = mount(<HealthApp os={deps.os} sub="privacy" deps={deps} />);
+  await settle(5);
+  expect(page.textContent).toContain("加密保存在这个浏览器里");
+  expect(page.textContent).toContain("请定期在「备份与换设备」里导出备份");
+  expect(page.textContent).toContain("化验单识别完全在本机完成");
+  act(() => (page.querySelector(".h-top .h-back") as HTMLButtonElement).click());
+  expect(went).toContain("health/more");
+});

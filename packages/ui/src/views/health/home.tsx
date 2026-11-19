@@ -4,7 +4,7 @@
    体重、身高、BMI 照常在卡上（取最新的一次），报告里其余的值不在卡上重复。
    顶上：身份码、记录；横幅：新结果、待确认、丢弃份数、第一次启用的提示。 */
 import { AppWindow, ChevronDown, FlaskConical, Footprints, HeartPulse, LockKeyhole, Moon, PersonStanding, QrCode, Shapes } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
@@ -175,6 +175,8 @@ export interface HomeProps {
   onDismissFirst(): void;
   onDismissFresh(): void;
   onRetry(): void;
+  /** 点了重试、这次打开还没结果 */
+  trying?: boolean;
   /** 库开着，但读首页的数据失败了 */
   readFailed?: boolean;
   onReload?(): void;
@@ -255,10 +257,10 @@ export function Home(p: HomeProps) {
       {view === "ready" && !p.rows && p.readFailed ? (
         <Notice title={t("无法读取数据")} body={t("请重试，仍失败时请刷新页面")} action={<Button onClick={p.onReload}>{t("重试")}</Button>} />
       ) : null}
-      {view === "busy" ? <Busy onRetry={p.onRetry} /> : null}
+      {view === "busy" ? <Busy onRetry={p.onRetry} trying={p.trying} /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
-        <Notice title={t("无法打开本机数据库")} body={t("请重试，仍失败时请刷新页面")} action={<Button onClick={p.onRetry}>{t("重试")}</Button>} />
+        <Notice title={t("无法打开本机数据库")} body={t("请重试，仍失败时请刷新页面")} action={<RetryButton onRetry={p.onRetry} trying={p.trying} />} />
       ) : null}
 
       {view === "ready" && p.rows && !groups.length && !scans.length ? (
@@ -383,7 +385,7 @@ export function Wait() {
 }
 
 /** 数据库被另一个标签页占着：整页说清楚为什么、怎么办，并且会自动重试（别的标签页一关就能用） */
-export function Busy({ onRetry }: { onRetry: () => void }) {
+export function Busy({ onRetry, trying }: { onRetry: () => void; trying?: boolean }) {
   return (
     <div className="h-hold" data-tone="warn">
       <span className="h-hold-ico" aria-hidden="true">
@@ -391,18 +393,64 @@ export function Busy({ onRetry }: { onRetry: () => void }) {
       </span>
       <p className="h-hold-t">{t("已在另一个标签页打开")}</p>
       <p className="h-hold-b">{t("同一时间只能在一个标签页中使用健康。关闭另一个标签页后，这里会自动继续")}</p>
-      <Button onClick={onRetry}>{t("重试")}</Button>
+      <RetryButton onRetry={onRetry} trying={trying} />
     </div>
   );
 }
 
-/** 要用数据库的子页面（记录、待确认、更多）遇到这种情况时整页的样子 */
-export function BusyPage({ onRetry, back }: { onRetry: () => void; back: () => void }) {
+/** 「重试」：点了以后到有结果之前写「正在打开…」、灰着，看得出在试。
+    20 秒还没结果（比如网络慢、模块一直没下完）就说一声可以刷新：不设硬超时，第一次打开要下载，慢的时候硬判失败反而误报 */
+function RetryButton({ onRetry, trying }: { onRetry: () => void; trying?: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!trying) return;
+    const id = setTimeout(() => setSlow(true), 20_000);
+    return () => clearTimeout(id);
+  }, [trying]);
+  return (
+    <>
+      <Button disabled={trying} onClick={onRetry}>
+        {trying ? t("正在打开…") : t("重试")}
+      </Button>
+      {trying && slow ? <p className="h-m">{t("比平时慢，可以刷新页面再试")}</p> : null}
+    </>
+  );
+}
+
+/** 要用数据库的页面（记录、待确认、更多……）库开不了时整页的样子，和看板上说的一样：被别的标签页占着、浏览器不让存、打不开。
+    back 不给就不放返回（记录、更多：底部导航在） */
+export function DbPage({
+  view,
+  onRetry,
+  trying,
+  back,
+  title,
+}: {
+  view: "busy" | "nostore" | "broken";
+  onRetry: () => void;
+  trying?: boolean;
+  back?: () => void;
+  title?: string;
+}) {
   return (
     <div className="h-page">
-      <TopBar title={t("健康")} back="page" onBack={back} />
-      <Busy onRetry={onRetry} />
+      {back ? <TopBar title={title ?? t("健康")} back="page" onBack={back} /> : <TopBar title={title ?? t("健康")} />}
+      <DbNotice view={view} onRetry={onRetry} trying={trying} />
     </div>
+  );
+}
+
+/** 库开不了时说的话（DbPage 和「更多」顶上共用） */
+export function DbNotice({ view, onRetry, trying }: { view: "busy" | "nostore" | "broken"; onRetry: () => void; trying?: boolean }) {
+  return (
+    <>
+      {view === "busy" ? <Busy onRetry={onRetry} trying={trying} /> : null}
+      {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
+      {view === "broken" ? (
+        <Notice title={t("无法打开本机数据库")} body={t("请重试，仍失败时请刷新页面")} action={<RetryButton onRetry={onRetry} trying={trying} />} />
+      ) : null}
+    </>
   );
 }
 

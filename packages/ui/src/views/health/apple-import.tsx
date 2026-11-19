@@ -1,13 +1,13 @@
 /* 「更多」里的 Apple 健康导入（一行，点开纸看步骤、选文件；进度和结果也写在行上）：选 iPhone「健康」导出的 zip，整个在库的 worker 里读（只解压主 XML、边读边写），这里只显示进度和结果。
    文件几十 MB、解压后近 1 GB：导入时用 longOp 挡住新版自动重载，并提示保持页面打开。 */
 import { Heart } from "lucide-react";
-import { type ChangeEvent, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import { Sheet } from "../../v02/ui/sheet";
 import type { AppleImportResult } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import { RowButton } from "./parts.tsx";
+import { RowButton, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -22,15 +22,50 @@ const failText = (code: string): string => {
   }
 };
 
-export function AppleRow({ deps, changed, host }: { deps: Deps; changed: () => void; host: HTMLElement | null }) {
-  const [state, setState] = useState<State>({ s: "idle" });
+/* 导入的进度和结果放在组件外面、按库存一份：导入中切到别的页再回「更多」，行上照样是「导入中」，也不会再开一次。
+   导完的结果只留到离开「更多」（AppleRow 卸下时清掉），下次进来是干净的一行 */
+type Run = { state: State; subs: Set<() => void> };
+const runs = new WeakMap<object, Run>();
+function useRun(key: object): [State, (s: State) => void] {
+  let run = runs.get(key);
+  if (!run) {
+    run = { state: { s: "idle" }, subs: new Set() };
+    runs.set(key, run);
+  }
+  const r = run;
+  const state = useSyncExternalStore(
+    (cb) => {
+      r.subs.add(cb);
+      return () => {
+        r.subs.delete(cb);
+      };
+    },
+    () => r.state,
+  );
+  const set = (s: State) => {
+    r.state = s;
+    for (const f of r.subs) f();
+  };
+  return [state, set];
+}
+
+export function AppleRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () => void; dbReady?: boolean }) {
+  const host = useSheetHost();
+  const [state, setState] = useRun(deps.db);
+  useEffect(
+    () => () => {
+      const run = runs.get(deps.db);
+      if (run && run.state.s !== "running") run.state = { s: "idle" };
+    },
+    [deps.db],
+  );
   const [open, setOpen] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
 
   const chosen = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || runs.get(deps.db)?.state.s === "running") return;
     setState({ s: "running", pct: 0 });
     const off = deps.db.onProgress((p) => {
       if (p.op === "apple" && p.total > 0) setState({ s: "running", pct: Math.min(99, Math.floor((p.done / p.total) * 100)) });
@@ -75,11 +110,12 @@ export function AppleRow({ deps, changed, host }: { deps: Deps; changed: () => v
         closeLabel={t("关闭")}
         container={host}
         actions={
-          <Button variant="primary" disabled={running} onClick={() => pick.current?.click()}>
+          <Button variant="primary" disabled={running || !dbReady} onClick={() => pick.current?.click()}>
             {t("选择 Apple 健康文件")}
           </Button>
         }
       >
+        {dbReady ? null : <p className="h-m">{t("本机数据库打开后才能使用")}</p>}
         <ol className="h-steps">
           <li>{t("打开 iPhone 上的「健康」App，点右上角头像")}</li>
           <li>{t("选「导出所有健康数据」，等待生成 zip 文件")}</li>
