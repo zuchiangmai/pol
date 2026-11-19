@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.28 — 2026-11-19
+
+- `LogRecord.stands`：`v02/as` 那一条代表的记录类型。
+
 ## 0.1.27 — 2026-11-19
 
 - 新契约 `views/identity`（`IdentityApi`、`RecoveryState`、`RecoveryCheck`）和 `views/services`（`ServicesApi`、`SourceCard`、`SourceKey`）。

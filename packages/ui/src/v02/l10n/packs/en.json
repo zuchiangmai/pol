@@ -4239,7 +4239,8 @@
   "225cubbj3m2": "Receive in person",
   "0pk9ofe0ot3": "{n, plural, one {Show # older record} other {Show # older records}}",
   "1bz48wy1ls3": "{n, plural, other {signed by me}}",
-  "1o6a5ib8quy": "{n, plural, one {waiting for an account record} other {waiting for account records}}"
+  "1o6a5ib8quy": "{n, plural, one {waiting for an account record} other {waiting for account records}}",
+  "0gkglamv4x9": "Old version"
  },
  "near": {
   "01vhkxkuipz": "Same network",

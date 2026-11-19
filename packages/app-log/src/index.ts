@@ -75,7 +75,14 @@ interface Held {
 
 const numberOf = (at: number | bigint): number => Number(at);
 
-function recordOf(header: Header, pending: boolean, refused: string | undefined): LogRecord {
+/** The type a v02/as entry stands for (kinds/v02.ts): what its body says it is. */
+function standsFor(header: Header, body: ValueMap | undefined): string | undefined {
+  const type = header.type === "v02/as" ? body?.type : undefined;
+  return typeof type === "string" && type !== "" ? type : undefined;
+}
+
+function recordOf(header: Header, pending: boolean, refused: string | undefined, body?: ValueMap): LogRecord {
+  const stands = standsFor(header, body);
   return {
     id: recordCid(header).toString(),
     type: header.type,
@@ -87,6 +94,7 @@ function recordOf(header: Header, pending: boolean, refused: string | undefined)
     removal: header.body === null,
     pending,
     refused,
+    ...(stands === undefined ? {} : { stands }),
   };
 }
 
@@ -117,10 +125,11 @@ export function apply(ctx: Context): void {
   const readAll = async (): Promise<void> => {
     const held = new Map<string, Held>();
     for (const r of await store.query({ all: true })) {
-      held.set(r.cid.toString(), { record: recordOf(r.header, r.pending === true, undefined), header: r.header, body: r.body });
+      held.set(r.cid.toString(), { record: recordOf(r.header, r.pending === true, undefined, r.body), header: r.header, body: r.body });
     }
     for (const { entry, word } of store.refused()) {
-      held.set(entry.id, { record: recordOf(entry.header, false, word), header: entry.header, body: await store.bodyOf(entry) });
+      const body = await store.bodyOf(entry);
+      held.set(entry.id, { record: recordOf(entry.header, false, word, body), header: entry.header, body });
     }
     m.held = held;
     m.order = [...held.values()].map((h) => h.record).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));

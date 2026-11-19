@@ -36,12 +36,12 @@ export function LogView({ os, sub, api }) {
   const { all, counts } = useMemo(() => {
     const all = api.list().map((r) => [r.id, r]);
     const counts = new Map();
-    for (const [, r] of all) counts.set(r.type, (counts.get(r.type) || 0) + 1);
+    for (const [, r] of all) counts.set(kindOf(r), (counts.get(kindOf(r)) || 0) + 1);
     return { all, counts };
   }, [tick]);
   /* 筛着的那一类没了，回到全部（之后它再出现也不跳回去） */
   if (type && !counts.has(type)) setType("");
-  const shown = useMemo(() => all.filter(([, r]) => !type || r.type === type).reverse(), [all, type]);
+  const shown = useMemo(() => all.filter(([, r]) => !type || kindOf(r) === type).reverse(), [all, type]);
   const kinds = useMemo(() => [...counts].sort((a, b) => a[0].localeCompare(b[0])), [counts]);
 
   /* 换地址组件不重挂：自己把滚动摆回去。点进一条从顶上看起，回来时列表还在原来的地方 */
@@ -71,11 +71,11 @@ export function LogView({ os, sub, api }) {
         <div className="lg-cols">
           <nav className="lg-types">
             <button className={"lg-type" + (type ? "" : " on")} onClick={() => pick("")}><span>{t("全部", { $ctx: "日志：按类型筛，全部类型" })}</span><i>{all.length}</i></button>
-            {kinds.map(([ty, n]) => <button key={ty} className={"lg-type" + (type === ty ? " on" : "")} onClick={() => pick(ty)}><span>{ty}</span><i>{n}</i></button>)}
+            {kinds.map(([ty, n]) => <button key={ty} className={"lg-type" + (type === ty ? " on" : "")} onClick={() => pick(ty)}><span><Kind kind={ty} /></span><i>{n}</i></button>)}
           </nav>
           <section className="lg-list" ref={list} onScroll={() => { kept.list = list.current.scrollTop; }}>
             <div className="lg-head" aria-hidden="true"><span>{t("类型")}</span><span>{t("签名者")}</span><span>{t("时间")}</span><span>{t("指纹")}</span></div>
-            {shown.slice(0, limit).map(([id, r]) => <Row key={id} id={id} type={r.type} by={r.by} name={os.name(r.by)} at={r.at} pending={r.pending} refused={r.refused} on={id === at} />)}
+            {shown.slice(0, limit).map(([id, r]) => <Row key={id} id={id} type={kindOf(r)} by={r.by} name={os.name(r.by)} at={r.at} pending={r.pending} refused={r.refused} on={id === at} />)}
             {shown.length > limit ? <button className="lg-page" onClick={() => setLimit(limit + PAGE)}>{t("更早的 {n} 条", { n: Math.min(PAGE, shown.length - limit) })}</button> : null}
             {shown.length ? null : <p className="lg-none">{t("暂无记录")}</p>}
           </section>
@@ -86,6 +86,14 @@ export function LogView({ os, sub, api }) {
   );
 }
 
+/* pol: an entry the city keeps from V0.2 in its author's place (v02/as) is listed as the type it stands for, marked
+   旧版: ev/event 旧版, tape/part 旧版. Its author's device signs that record again once they upgrade (kinds/v02.ts). */
+const OLD = "v02/as:";
+const kindOf = (r) => (r.stands ? OLD + r.stands : r.type);
+const Kind = ({ kind }) => (kind.startsWith(OLD)
+  ? <>{kind.slice(OLD.length)} <span className="lg-old" title="v02/as">{t("旧版", { $ctx: "日志：本城替还没升级的作者保留的旧版内容" })}</span></>
+  : kind);
+
 /* A record the city would not keep: the word, and the host's word for why */
 const Refused = ({ word }) => (word === undefined ? null : <span className="unkept" title={word}>{t("没收下")}</span>);
 
@@ -93,7 +101,7 @@ const Refused = ({ word }) => (word === undefined ? null : <span className="unke
 const Row = memo(function Row({ id, type, by, name, at, pending, refused, on }) {
   return (
     <a className={"lg-row" + (on ? " on" : "")} href={HOME + "/" + id}>
-      <span className="lg-t">{type} <Unsent pending={pending} /><Refused word={refused} /></span><span className="lg-by"><Raw html={sigil(by, 16)} />{name}</span><span className="lg-at">{when(at)}</span><span className="lg-id">{id.slice(-8)}</span>
+      <span className="lg-t"><Kind kind={type} /> <Unsent pending={pending} /><Refused word={refused} /></span><span className="lg-by"><Raw html={sigil(by, 16)} />{name}</span><span className="lg-at">{when(at)}</span><span className="lg-id">{id.slice(-8)}</span>
     </a>);
 });
 

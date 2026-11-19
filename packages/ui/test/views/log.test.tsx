@@ -122,6 +122,23 @@ test("the types filter the list, with a count for each", async () => {
   expect(rows(box)).toHaveLength(4);
 });
 
+test("what the city keeps from V0.2 (v02/as) is listed as the type it stands for, marked 旧版, and filtered by it", async () => {
+  const CITY = "did:zu:city";
+  const box = await draw(
+    fakeApi([
+      ...RECORDS,
+      rec(4, "v02/as", { by: CITY, stands: "ev/event" }),
+      rec(5, "v02/as", { by: CITY, stands: "tape/part" }),
+      rec(6, "v02/as", { by: CITY, stands: "tape/part" }),
+    ]),
+  );
+  expect(rows(box).slice(0, 3)).toEqual(["tape/part 旧版 ", "tape/part 旧版 ", "ev/event 旧版 "]);
+  const types = [...box.querySelectorAll(".lg-type")].map((b) => b.textContent);
+  expect(types).toEqual(["全部7", "note/text2", "notice/post2", "ev/event 旧版1", "tape/part 旧版2"]);
+  act(() => ([...box.querySelectorAll(".lg-type")][4] as HTMLElement).click());
+  expect(rows(box)).toEqual(["tape/part 旧版 ", "tape/part 旧版 "]);
+});
+
 test("a record opened: its type, CID, what it follows, and its data", async () => {
   const box = await draw(fakeApi(), cid(2));
   expect(box.querySelector(".lg")?.getAttribute("data-at")).toBe(cid(2));

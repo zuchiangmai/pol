@@ -81,3 +81,14 @@
   .lg-more { width: 40px; }
   .lg-page { height: 44px; }
 }
+
+/* pol: an entry the city keeps from V0.2 (v02/as), listed as the type it stands for */
+.lg-old {
+  font-size: 0.72em;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--chip, rgba(0, 0, 0, 0.06));
+  color: var(--muted, #6b7280);
+  vertical-align: 1px;
+}

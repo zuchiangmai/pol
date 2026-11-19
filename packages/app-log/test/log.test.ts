@@ -169,3 +169,27 @@ test("当面发送 and 当面接收 say they wait for a transport", async () => 
   await expect(api.give()).rejects.toThrow("当面传递");
   await expect(api.take()).rejects.toThrow("当面传递");
 });
+
+test("an entry the city keeps from V0.2 says the type it stands for", async () => {
+  const { store, api } = await device(KEYS());
+  // Bob stands for the city here: v02/as by the city, to the city (kinds/v02.ts).
+  const entry = await signed(
+    bob,
+    { by: BOB, to: BOB, type: "v02/as", key: "as-1", at: T },
+    {
+      type: "ev/event",
+      key: "talk",
+      author: "a".repeat(64),
+      at: T - 1,
+      body: { title: "旧版活动", v02: { id: "e1", at: T - 1 } },
+      from: ["e1"],
+    },
+  );
+  const note = await signed(alice, { by: ALICE, to: CITY, type: "note/text", key: "a", at: T + 1 }, { text: "你好" });
+  for (const r of [entry, note]) expect(await store.accept(r.header, r.body)).toBe("kept");
+  await settle(api, 2);
+  expect(api.list().map((r) => [r.type, r.stands])).toEqual([
+    ["v02/as", "ev/event"],
+    ["note/text", undefined],
+  ]);
+});
