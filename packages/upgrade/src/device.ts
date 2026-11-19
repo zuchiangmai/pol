@@ -1,0 +1,277 @@
+// The upgrade on a person's device (README.md "设备一面"): continuing as the
+// person V0.2 knew on this origin. Their new identity is made here, never by
+// a host; their old key and their new DID name each other; and what they
+// wrote in V0.2 is converted and signed by them, here.
+//
+//   1. findOld / readOld: V0.2's keyring and records in this browser
+//      (IndexedDB "sibian-os-keys" and "sibian-os-<id16>"), only read.
+//   2. continueAs: the did:zu, worked out from its genesis without a
+//      network; the genesis goes to the directory when one can be reached.
+//      Another device that finds a v02/from for this old identity, signed
+//      with this same key, takes that DID instead of making a second.
+//   3. the `upgrade` service, a boot-group row granted the types it writes:
+//      `link` signs v02/from; `carryOver` verifies the V0.2 records it is
+//      given (from this browser, and from the host when it can be reached),
+//      converts the person's own, and writes them through ctx.store, which
+//      keeps them on the device and sends them when the host can be reached.
+
+import { field, fields } from "@pol/boot/config";
+import type { HeldRecord, RecordClient } from "@pol/device";
+import {
+  bodyCid,
+  createGenesis,
+  type PlcOperation,
+  randomRotationSecret,
+  rotationKey,
+  type Signer,
+  secretKeySigner,
+  type ValueMap,
+} from "@pol/zu";
+import { type Context, Service } from "cordis";
+import { type ConvertContext, convert, type Plan } from "./convert.ts";
+import { collect, type Line, withheld } from "./corpus.ts";
+import { FROM_TYPE, fromBody, readFrom, successorStatement } from "./records.ts";
+import { identityOf } from "./v02.ts";
+
+declare module "cordis" {
+  interface Context {
+    upgrade: UpgradeService;
+  }
+}
+
+// ----------------------------------------------------------- V0.2's keys
+
+/** One identity in V0.2's keyring (src/kernel/keyring.js), as far as the upgrade reads it. */
+export interface OldIdentity {
+  readonly id: string;
+  readonly v?: number;
+  /** Version 1: the key whose seed is the recovery secret S, the inception key K₀. */
+  readonly privateKey?: unknown;
+  /** Version 2: the signing key Kⱼ. */
+  readonly sign?: { readonly privateKey?: unknown };
+}
+
+const enc = new TextEncoder();
+
+/** The 32-byte seed of a V0.2 private key: a CryptoKey, or `{ type: "seed", seed }` where there was no WebCrypto Ed25519. */
+export async function seedOf(key: unknown): Promise<Uint8Array> {
+  if (key !== null && typeof key === "object" && "seed" in key && key.seed instanceof Uint8Array) return key.seed.slice();
+  if (typeof CryptoKey !== "undefined" && key instanceof CryptoKey) {
+    return new Uint8Array(await crypto.subtle.exportKey("pkcs8", key)).slice(-32);
+  }
+  throw new Error("not a V0.2 private key");
+}
+
+/** K₁ from the recovery secret: HKDF-SHA256(S, salt "sibian-did-1", info "sign/1"), V0.2's own derivation (src/lib/keyroot.js). */
+async function firstSigningSeed(secret: Uint8Array): Promise<Uint8Array> {
+  const base = await crypto.subtle.importKey("raw", secret.slice(), "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode("sibian-did-1"), info: enc.encode("sign/1") },
+    base,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+/**
+ * The keys an old identity gives: the one its statement is signed with
+ * (K₀ for a keyring of version 1, whose identity number comes from it; Kⱼ for
+ * version 2) and the seed its did:zu signs with (Kⱼ, or K₁ derived from S,
+ * as the shell's upgrade.ts has always done, so S is never a Zu key).
+ */
+export async function keysOf(old: OldIdentity): Promise<{ statement: Signer; zuSeed: Uint8Array }> {
+  if (old.v === 2) {
+    const seed = await seedOf(old.sign?.privateKey);
+    return { statement: secretKeySigner(seed), zuSeed: seed };
+  }
+  const s = await seedOf(old.privateKey);
+  const statement = secretKeySigner(s);
+  if (identityOf(`did:key:${statement.pub}`) !== old.id) throw new Error("the keyring's key is not this identity's");
+  return { statement, zuSeed: await firstSigningSeed(s) };
+}
+
+// ------------------------------------------------- V0.2's data in this browser
+
+const KEYRING = "sibian-os-keys";
+const RECORDS = "sibian-os-";
+
+/** Opens an existing database, never making one; undefined when this origin has none of that name. */
+async function openExisting(idb: IDBFactory, name: string): Promise<IDBDatabase | undefined> {
+  const names = (await idb.databases?.()) ?? [];
+  if (!names.some((d) => d.name === name)) return undefined;
+  return new Promise((resolve, reject) => {
+    const req = idb.open(name);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function readAll<T>(db: IDBDatabase, store: string, key?: IDBValidKey): Promise<T[]> {
+  return new Promise((resolve) => {
+    if (!db.objectStoreNames.contains(store)) return resolve([]);
+    const s = db.transaction(store, "readonly").objectStore(store);
+    const req = key === undefined ? s.getAll() : s.get(key);
+    req.onsuccess = () => resolve(key === undefined ? (req.result as T[]) : req.result === undefined ? [] : [req.result as T]);
+    req.onerror = () => resolve([]);
+  });
+}
+
+/** V0.2's current identity on this origin, if its keyring is here. */
+export async function findOld(idb: IDBFactory = indexedDB): Promise<OldIdentity | undefined> {
+  const db = await openExisting(idb, KEYRING);
+  if (!db) return undefined;
+  try {
+    const [current] = await readAll<string>(db, "meta", "current");
+    return current === undefined ? undefined : (await readAll<OldIdentity>(db, "keys", current))[0];
+  } finally {
+    db.close();
+  }
+}
+
+/** The V0.2 records this browser kept for an identity (src/kernel/storage.js), as lines with no tag. */
+export async function readOld(id: string, idb: IDBFactory = indexedDB): Promise<Line[]> {
+  const db = await openExisting(idb, `${RECORDS}${id.slice(0, 16)}`);
+  if (!db) return [];
+  try {
+    return (await readAll<unknown>(db, "records")).map((rec) => ({ tag: "", raw: JSON.stringify(rec) }));
+  } finally {
+    db.close();
+  }
+}
+
+// ---------------------------------------------------------- the identity
+
+/** What continuing as an old identity makes on this device. */
+export interface Continued {
+  readonly did: string;
+  /** The Zu signing key's seed: the person's key on this device. */
+  readonly secret: Uint8Array;
+  /** The new rotation key: the person saves it (zumind 0033). Undefined when an existing DID was taken. */
+  readonly rotation?: { readonly curve: "p256"; readonly secret: Uint8Array };
+  /** The genesis to give the directory, before any record goes out. Undefined when the DID existed. */
+  readonly genesis?: PlcOperation;
+}
+
+/**
+ * Continues as an old identity: the did:zu a v02/from already names for it
+ * with this same key, or a new one from a genesis made here. Needs no network.
+ */
+export async function continueAs(old: OldIdentity, known: readonly HeldRecord[] = []): Promise<Continued> {
+  const { zuSeed } = await keysOf(old);
+  const pub = secretKeySigner(zuSeed).pub;
+  const mine = known.filter((r) => r.header.type === FROM_TYPE && r.header.key === old.id && r.header.pub === pub);
+  const earliest = mine.sort((a, b) => Number(BigInt(a.header.at) - BigInt(b.header.at)) || a.cid.compare(b.cid))[0];
+  if (earliest) return { did: earliest.header.by, secret: zuSeed };
+  const rotationSecret = randomRotationSecret("p256");
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", rotationSecret), zuKeys: [pub] });
+  return { did, secret: zuSeed, rotation: { curve: "p256", secret: rotationSecret }, genesis: op };
+}
+
+// ----------------------------------------------------------- the service
+
+/** What carrying over did. */
+export interface Carried {
+  readonly written: number;
+  /** Paths that hold the same body already. */
+  readonly same: number;
+  readonly plan: Plan;
+}
+
+export interface UpgradeConfig {
+  /** The V0.2 city this origin served. */
+  readonly v02City: string;
+}
+
+/** The V0.3 types the upgrade writes for a person: its grant (`intercept.keys.types`) lists them. */
+export const WRITES = [
+  FROM_TYPE,
+  "notice/post",
+  "ev/event",
+  "ev/join",
+  "ev/seen",
+  "ev/review",
+  "ev/places",
+  "arc/item",
+  "arc/comment",
+  "site/card",
+] as const;
+
+export class UpgradeService extends Service {
+  static readonly inject = ["store", "keys"];
+  static readonly Config = fields<UpgradeConfig>({ v02City: field.string() });
+
+  private readonly config: UpgradeConfig;
+  /**
+   * The store and keys as this row's own. Cordis runs a method on an object
+   * traced to its caller, and a context reached through `this` is the
+   * caller's; the records are signed under this row's grant, so the calls
+   * are made in closures over the context the row was made with.
+   */
+  private readonly own: {
+    readonly query: RecordClient["query"];
+    readonly write: RecordClient["write"];
+    readonly did: () => string | undefined;
+  };
+
+  constructor(ctx: Context, config: UpgradeConfig) {
+    super(ctx, "upgrade");
+    this.config = config;
+    this.own = {
+      query: (q) => (ctx.store as RecordClient).query(q),
+      write: (input) => (ctx.store as RecordClient).write(input),
+      did: () => ctx.keys.did(),
+    };
+  }
+
+  private me(): string {
+    const did = this.own.did();
+    if (!did) throw new Error("the keys are locked");
+    return did;
+  }
+
+  /** Writes a path unless its current record has this body already; true when written. */
+  private async put(type: string, key: string, to: string, body: ValueMap): Promise<boolean> {
+    const held = await this.own.query({ by: this.me(), type, key });
+    if (held.some((r) => r.header.to === to && r.header.body?.equals(bodyCid(body)))) return false;
+    await this.own.write({ type, key, to, body });
+    return true;
+  }
+
+  /** Signs the two-way link: the old key's statement naming this DID, inside a v02/from this DID signs. */
+  async link(old: OldIdentity, cityDid: string): Promise<boolean> {
+    const did = this.me();
+    const held = await this.own.query({ by: did, type: FROM_TYPE, key: old.id });
+    if (held.some((r) => r.body && readFrom(r.header, r.body).ok)) return false;
+    const { statement } = await keysOf(old);
+    const text = await successorStatement(statement, old.id, did, Date.now());
+    return this.put(FROM_TYPE, old.id, cityDid, fromBody(old.id, text));
+  }
+
+  /**
+   * Converts and signs the person's own V0.2 records among `lines`. Each line
+   * is verified first; records of others are read only to know what the
+   * person's refer to. Run again when more people have upgraded: what waited
+   * for them is written then, and what was written before is left alone.
+   */
+  async carryOver(oldId: string, cityDid: string, lines: readonly Line[]): Promise<Carried> {
+    const corpus = collect(lines);
+    const keyKnown = (id: string, key: string): boolean => [...corpus.records.values()].some((r) => r.author === id && r.rec.e.key === key);
+    const links = new Map<string, string>();
+    for (const r of await this.own.query({ to: cityDid, type: FROM_TYPE })) {
+      const link = r.body && readFrom(r.header, r.body, keyKnown);
+      if (link?.ok && !links.has(link.id)) links.set(link.id, link.did);
+    }
+    links.set(oldId, this.me());
+    const ctx: ConvertContext = { city: this.config.v02City, cityDid, successor: (id) => links.get(id), withheld: withheld(corpus) };
+    const plan = convert(corpus, ctx, oldId);
+    let written = 0;
+    let same = 0;
+    for (const c of plan.done) {
+      if (await this.put(c.type, c.key, c.to, c.body)) written++;
+      else same++;
+    }
+    return { written, same, plan };
+  }
+}
+
+export default UpgradeService;

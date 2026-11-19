@@ -167,8 +167,8 @@ test("a V0.2 city is archived, its people admitted with their roles, and a secon
 
   // What waits for a person: their public records and those they refer to, nothing kept back.
   const res = await fetch(`${origin}/.well-known/pol-upgrade/v02/${old.people.resident.id}`);
-  const { recs } = (await res.json()) as { recs: string[] };
-  const ids = recs.map((r) => JSON.stringify((JSON.parse(r) as { e: unknown }).e));
+  const { recs } = (await res.json()) as { recs: { raw: string; tags: string[] }[] };
+  const ids = recs.map((r) => JSON.stringify((JSON.parse(r.raw) as { e: unknown }).e));
   expect(ids.some((e) => e.includes("一个链接"))).toBe(true);
   expect(ids.some((e) => e.includes("只给自己"))).toBe(false);
   expect(ids.some((e) => e.includes("一场活动"))).toBe(true); // the event their join names

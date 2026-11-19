@@ -18,7 +18,7 @@
 //      their own device to verify, convert and sign.
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
-//   GET /.well-known/pol-upgrade/v02/<id>  { recs: [<V0.2 record text>…] }
+//   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
 
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -395,7 +395,7 @@ export function apply(ctx: Context, config: Config): void {
   };
 
   /** A person's public V0.2 records, and the ones they refer to, for their own device to check and convert. */
-  const recordsOf = (oldId: string): string[] => {
+  const recordsOf = (oldId: string): { raw: string; tags: string[] }[] => {
     const c = corpus;
     if (!c) return [];
     const picked = new Set<string>();
@@ -411,7 +411,10 @@ export function apply(ctx: Context, config: Config): void {
     }
     // The records of others that refer to theirs, so the device can tell what was taken down or hidden.
     for (const r of c.records.values()) if (r.rec.e.links.some((l) => picked.has(l) && c.records.get(l)?.author === oldId)) pick(r.id);
-    return [...picked].sort().map((id) => (c.records.get(id) as Kept).raw);
+    return [...picked].sort().map((id) => {
+      const r = c.records.get(id) as Kept;
+      return { raw: r.raw, tags: [...r.tags] };
+    });
   };
 
   ctx.on("records/kept", (header) => {

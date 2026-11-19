@@ -20,6 +20,8 @@ export interface OldPerson {
   readonly role: string;
   /** The key V0.2 signed with: the inception key here, as in a keyring of version 1. */
   readonly signer: Signer;
+  /** The key's seed, as a keyring of version 1 keeps it (the recovery secret S). */
+  readonly seed: Uint8Array;
   readonly id: string;
 }
 
@@ -37,8 +39,9 @@ export interface OldCity {
 const T0 = 1_760_000_000_000;
 
 function person(role: string): OldPerson {
-  const signer = secretKeySigner(randomSecretKey());
-  return { role, signer, id: identityOf(`did:key:${signer.pub}`) };
+  const seed = randomSecretKey();
+  const signer = secretKeySigner(seed);
+  return { role, signer, seed, id: identityOf(`did:key:${signer.pub}`) };
 }
 
 export async function oldCity(): Promise<OldCity> {
