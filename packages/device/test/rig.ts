@@ -46,8 +46,10 @@ export const SYNC = {
   staleMs: 60_000,
   tickMs: 20,
   page: 2,
+  maxPages: 1_000,
   fetchLimit: 64,
   live: true,
+  liveJitterMs: 0,
   liveQuietMs: 2_000,
 };
 export const STORE = { directory: "http://directory.test", dev: false, keep: "memory", name: "test" };

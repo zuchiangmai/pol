@@ -91,7 +91,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size: number): Node }): CityStatus {
   const sync = ctx.get("sync");
   const read = (): SyncStatus =>
-    sync?.status() ?? { link: "up", live: false, syncing: false, syncedAt: undefined, first: undefined, pending: 0, refused: [] };
+    sync?.status() ?? { link: "up", live: false, syncing: false, syncedAt: undefined, first: undefined, pending: 0, refused: [], cut: [] };
 
   const words = new Set<HTMLElement>();
   const lines = new Set<HTMLElement>();
