@@ -4,6 +4,8 @@
 
 ## 0.2.7 — 2026-11-19
 
+- 新增行 `upgrade`（`@pol/upgrade/device`）：本人设备上从 V0.2 升级，授权写 `@pol/upgrade` 的 `WRITES` 那几种；旧城号从城的 `v02/roster` 读。
+
 - 新增行 `app-log`（`@pol/app-log`，日志）和 `app-hall`（`@pol/app-hall`，设置的语言与数据）。
 
 ## 0.2.6 — 2026-11-19

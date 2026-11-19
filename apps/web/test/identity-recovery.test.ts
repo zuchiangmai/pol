@@ -1,0 +1,144 @@
+// The recovery key (identity/recovery.ts): written and read back, typed back
+// before the device lets it go, sign-out refused while it is only here, and
+// coming back with it on a new device against the dev directory: a new Zu key
+// is rotated in and the old device's key no longer signs. Made-up keys only.
+
+import { rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type App, boot } from "@pol/boot";
+import { profiles } from "@pol/cli";
+import {
+  type AuditEntry,
+  createGenesis,
+  DidResolver,
+  randomRotationSecret,
+  randomSecretKey,
+  rotationKey,
+  secretKeySigner,
+  submitOperation,
+} from "@pol/zu";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import {
+  NO_MATCH,
+  NOT_SAVED,
+  type Rotation,
+  readRecoveryKey,
+  recover,
+  recoveryText,
+  signOut,
+  signOutRefusal,
+  TAIL,
+  typedBack,
+} from "../src/identity/recovery.ts";
+
+const rotation: Rotation = { curve: "p256", secret: randomRotationSecret("p256") };
+
+test("the recovery key reads back as it was written, spaces and line breaks aside; anything else is not one", () => {
+  const text = recoveryText(rotation);
+  expect(text.startsWith("p256:")).toBe(true);
+  const back = readRecoveryKey(`  ${text.slice(0, 20)}\n${text.slice(20)} `);
+  expect(back?.curve).toBe("p256");
+  expect(back?.secret).toEqual(rotation.secret);
+  expect(readRecoveryKey("p256:short")).toBeUndefined();
+  expect(readRecoveryKey(text.replace("p256", "ed25519"))).toBeUndefined();
+  expect(readRecoveryKey("")).toBeUndefined();
+});
+
+test("我已保存 takes the whole key, the key without its curve, or its last characters; nothing else", () => {
+  const text = recoveryText(rotation);
+  expect(typedBack(text, rotation)).toBe(true);
+  expect(typedBack(` ${text.slice(5)} `, rotation)).toBe(true);
+  expect(typedBack(text.slice(-TAIL), rotation)).toBe(true);
+  expect(typedBack(text.slice(-TAIL - 1, -1), rotation)).toBe(false);
+  expect(typedBack(text.slice(-(TAIL - 1)), rotation)).toBe(false);
+  expect(typedBack("", rotation)).toBe(false);
+  expect(typedBack(recoveryText({ curve: "p256", secret: randomRotationSecret("p256") }), rotation)).toBe(false);
+});
+
+test("退出 is refused in the step that forgets while the recovery key is only on this device", async () => {
+  let forgotten = 0;
+  const forget = async () => {
+    forgotten++;
+  };
+  expect(signOutRefusal({ rotation })).toBe(NOT_SAVED);
+  expect(NOT_SAVED).toBe("本机未保存恢复密钥，请勿从本机退出");
+  expect(await signOut({ rotation }, forget)).toBe(NOT_SAVED);
+  expect(forgotten).toBe(0);
+  expect(signOutRefusal({})).toBeUndefined();
+  expect(await signOut({}, forget)).toBeUndefined();
+  expect(forgotten).toBe(1);
+});
+
+// ---- coming back on a new device, against the dev directory
+
+const apps: App[] = [];
+let directory = "";
+const file = join(tmpdir(), `pol-web-recover-${process.pid}.jsonl`);
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+beforeAll(async () => {
+  const port = await freePort();
+  directory = `http://127.0.0.1:${port}`;
+  const off = ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc", "garden"];
+  apps.push(
+    await boot(profiles.dev, [
+      {
+        source: "test",
+        patches: [
+          { op: "config", id: "log", config: { level: 0 } },
+          { op: "config", id: "devdir", config: { port, hostname: "127.0.0.1", file } },
+          ...off.map((id) => ({ op: "disabled" as const, id, disabled: true })),
+        ],
+      },
+    ]),
+  );
+});
+afterAll(async () => {
+  for (const app of apps.reverse()) await app.dispose();
+  rmSync(file, { force: true });
+});
+
+const env = {
+  log: async (did: string) => (await (await fetch(`${directory}/${did}/log/audit`)).json()) as AuditEntry[],
+  submit: (did: string, op: never) => submitOperation(directory, did, op),
+};
+
+test("with the recovery key a new device rotates in its own key; the lost device's key no longer signs", async () => {
+  const lost = randomSecretKey();
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", rotation.secret), zuKeys: [secretKeySigner(lost).pub] });
+  await submitOperation(directory, did, op);
+
+  const fresh = randomSecretKey();
+  const held = await recover(did, readRecoveryKey(recoveryText(rotation)) as Rotation, { ...env, newSecret: () => fresh });
+  expect(held).toEqual({ did, secret: fresh });
+  expect(held.rotation).toBeUndefined();
+
+  const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
+  expect(await resolver.isCurrentKey(did, secretKeySigner(fresh).pub)).toBe(true);
+  expect(await resolver.isCurrentKey(did, secretKeySigner(lost).pub)).toBe(false);
+
+  // Again, from another new device: the latest operation is the one updated.
+  const third = randomSecretKey();
+  await recover(did, rotation, { ...env, newSecret: () => third });
+  expect(await resolver.isCurrentKey(did, secretKeySigner(third).pub)).toBe(true);
+});
+
+test("a key that is not the identity's recovery key changes nothing", async () => {
+  const mine = randomSecretKey();
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", rotation.secret), zuKeys: [secretKeySigner(mine).pub] });
+  await submitOperation(directory, did, op);
+  const other: Rotation = { curve: "p256", secret: randomRotationSecret("p256") };
+  await expect(recover(did, other, env)).rejects.toThrow(NO_MATCH);
+  const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
+  expect(await resolver.isCurrentKey(did, secretKeySigner(mine).pub)).toBe(true);
+});

@@ -15,6 +15,7 @@ import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
 import { deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
 import {
+  type AuditEntry,
   authorize,
   confirmHandle,
   createGenesis,
@@ -30,14 +31,12 @@ import {
   randomRotationSecret,
   randomSecretKey,
   readKeyMessage,
-  readLoginCode,
   readLoginRequest,
+  resolveHandle,
   rotationKey,
-  sealKey,
   secretKeySigner,
   submitOperation,
   toMultikey,
-  unsealKey,
   waitForSealed,
 } from "@pol/zu";
 import type { Context } from "cordis";
@@ -45,6 +44,16 @@ import { ART_SPRITE, ART_STYLE, type ArtName } from "./art.ts";
 import { clockOf, mountCityStatus } from "./city-status.ts";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
+import { continuePage } from "./identity/continue-page.ts";
+import { continueOld } from "./identity/continuity.ts";
+import { loadKit } from "./identity/kit.ts";
+import { givePanel, receivePanel } from "./identity/link-pages.ts";
+import { nameLine } from "./identity/me-name.ts";
+import { listOld } from "./identity/old.ts";
+import { recoverForm } from "./identity/recover-page.ts";
+import { signOut, signOutRefusal } from "./identity/recovery.ts";
+import { saveCard } from "./identity/save-card.ts";
+import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
 import { leadOf, passportAt } from "./shell/addresses.ts";
@@ -53,7 +62,6 @@ import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
 import { failedLine, tileMarks } from "./shell/tiles.ts";
-import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
 // How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
 const progress = (value: number | "failed"): void => {
@@ -137,6 +145,7 @@ const device = await boot(
       "@pol/app-push": () => import("@pol/app-push"),
       "@pol/app-passport": () => import("@pol/app-passport"),
       "@pol/garden/device": () => import("@pol/garden/device"),
+      "@pol/upgrade/device": () => import("@pol/upgrade/device"),
       "@pol/ui": async () => (await import("@pol/ui")).UiService,
     },
   },
@@ -169,6 +178,8 @@ await device.ctx.intercept("keys", { types: [NOTE_TYPE] }).plugin({
 // The person on this device, for the kernel's keys service, whatever page opens first.
 const unlocked = await load();
 if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
+// What came from V0.2 and waited for others to upgrade is signed now, quietly (identity/wire.ts).
+if (unlocked) void catchUpAll(device.ctx, city, unlocked.did).catch((err: unknown) => device.ctx.logger("upgrade").debug(err));
 progress(0.9);
 
 const app = document.getElementById("app") as HTMLElement;
@@ -306,50 +317,13 @@ function top(did: string | undefined): HTMLElement {
   );
 }
 
-/** V0.2's card at the bottom of the desktop until the recovery key is saved. */
+/** V0.2's card at the bottom of the desktop until the recovery key is saved (identity/save-card.ts). */
 function saveRemind(held: Held): HTMLElement | undefined {
-  const rotation = held.rotation;
-  if (!rotation) return undefined;
-  const key = h("p", { class: "key" });
-  key.hidden = true;
-  return h(
-    "div",
-    { class: "save-remind" },
-    h("b", {}, "保存恢复密钥"),
-    h("p", {}, "换设备或丢了钥匙时要用它。存进密码管理器。"),
-    key,
-    h(
-      "div",
-      { class: "save-remind-acts" },
-      h(
-        "button",
-        {
-          class: "btn",
-          onclick: () => {
-            const secret = btoa(String.fromCharCode(...rotation.secret))
-              .replaceAll("+", "-")
-              .replaceAll("/", "_")
-              .replace(/=+$/, "");
-            key.textContent = `${rotation.curve}:${secret}`;
-            key.hidden = false;
-          },
-        },
-        "显示",
-      ),
-      h(
-        "button",
-        {
-          class: "btn primary",
-          onclick: async () => {
-            const { rotation: _r, ...rest } = held;
-            await save(rest);
-            await route({ moved: false, y: window.scrollY });
-          },
-        },
-        "我已保存",
-      ),
-    ),
-  );
+  return saveCard(held, async () => {
+    const { rotation: _r, ...rest } = held;
+    await save(rest);
+    await route({ moved: false, y: window.scrollY });
+  });
 }
 
 /** The small square with a picture in a page's bar. */
@@ -409,32 +383,17 @@ async function home(token: number): Promise<void> {
 
 /** No identity on this device: the desktop under V0.2's welcome, with the ways in. */
 async function welcome(token: number): Promise<void> {
-  // An identity V0.2 left on this origin is upgraded to Zu (upgrade.ts).
-  const old = await findOld().catch(() => undefined);
-  const status = h("p", { class: "w-l" });
-  const upgradeButton =
-    old &&
-    h(
-      "button",
-      {
-        class: "btn primary",
-        onclick: async () => {
-          status.textContent = "正在升级…";
-          try {
-            const upgraded = await upgrade(old, DIRECTORY);
-            await save(upgraded);
-            markUpgraded(old, upgraded.did);
-            await route({ moved: false, y: window.scrollY });
-          } catch (err) {
-            status.textContent = `没有升级成功：${err instanceof Error ? err.message : String(err)}`;
-          }
-        },
-      },
-      "升级到新版",
-    );
+  const desk = h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "/passport"), addTile()));
+  // Identities V0.2 left on this origin continue as the same people (identity/continuity.ts).
+  const olds = await listOld().catch(() => []);
+  if (olds.length > 0) {
+    const env = deviceEnv(device.ctx, { city, directory: DIRECTORY, resolver, save });
+    show(token, desk, continuePage(olds, { run: (old) => continueOld(old, env), go, mark: sprite("p-seal") }));
+    return;
+  }
   show(
     token,
-    h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "/passport"), addTile())),
+    desk,
     h(
       "div",
       { class: "welcome" },
@@ -442,22 +401,15 @@ async function welcome(token: number): Promise<void> {
         "div",
         { class: "inner" },
         h("div", { class: "mark" }, sprite("p-seal")),
-        h("h2", {}, old ? "升级你的身份" : "欢迎来到本城"),
-        h(
-          "p",
-          { class: "w-l" },
-          old
-            ? `这台设备上有旧版的身份「${old.name ?? old.id.slice(0, 8)}」。升级后换成新版的身份，签名用的钥匙不变。`
-            : "这台设备上还没有身份。新建一个，或者从另一台设备登录。",
-        ),
+        h("h2", {}, "欢迎来到本城"),
+        h("p", { class: "w-l" }, "这台设备上还没有身份。新建一个，或者从另一台设备登录。"),
         h(
           "div",
           { class: "acts" },
-          upgradeButton,
-          h("button", { class: old ? "btn" : "btn primary", onclick: () => go("/new") }, "新建身份"),
+          h("button", { class: "btn primary", onclick: () => go("/new") }, "新建身份"),
           h("button", { class: "btn", onclick: () => go("/receive") }, "用已有的身份登录"),
+          h("button", { class: "btn", onclick: () => go("/recover") }, "使用恢复密钥登录"),
         ),
-        status,
       ),
     ),
   );
@@ -477,6 +429,7 @@ async function me(token: number): Promise<void> {
     });
   }
   let confirmLeave = false;
+  const leaveSay = h("p", { class: "id-warn" });
   show(
     token,
     v2page(
@@ -485,6 +438,11 @@ async function me(token: number): Promise<void> {
       sigilOf(held.did, 96),
       h("p", { class: "mono" }, held.did),
       handles,
+      nameLine({
+        mine: async () => device.ctx.get("garden")?.mine(),
+        gardenPath: device.ctx.get("apps")?.installed("garden") ? "/app/garden" : "/workshop/app/garden",
+        go,
+      }),
       h(
         "div",
         { class: "acts" },
@@ -494,18 +452,31 @@ async function me(token: number): Promise<void> {
           {
             class: "btn danger",
             onclick: async (e: MouseEvent) => {
-              if (!confirmLeave) {
-                confirmLeave = true;
-                (e.currentTarget as HTMLElement).textContent = "再点一次：这台设备将不再有这个身份";
+              const button = e.currentTarget as HTMLElement;
+              // The recovery key only on this device: signing out would lose the identity (identity/recovery.ts).
+              const now = (await load()) ?? held;
+              const why = signOutRefusal(now);
+              if (why !== undefined) {
+                leaveSay.textContent = why;
                 return;
               }
-              await forget();
+              if (!confirmLeave) {
+                confirmLeave = true;
+                button.textContent = "再点一次：这台设备将不再有这个身份";
+                return;
+              }
+              const refused = await signOut(now, forget);
+              if (refused !== undefined) {
+                leaveSay.textContent = refused;
+                return;
+              }
               go("/");
             },
           },
           "退出",
         ),
       ),
+      leaveSay,
     ),
     saveRemind(held),
   );
@@ -659,23 +630,14 @@ async function receive(token: number): Promise<void> {
     window.addEventListener("message", onMessage);
   };
 
-  const otherDevice = h("button", { class: "btn" }, "显示代码");
-  otherDevice.onclick = async () => {
-    const code = await newLoginCode(HOST);
-    otherDevice.replaceWith(h("p", { class: "mono" }, code.url));
-    status.textContent = "在已有身份的设备上，打开「交给另一台设备」，填入这段代码。";
-    const sealed = await waitForSealed(code.roomUrl);
-    if (!sealed) {
-      status.textContent = "代码过期了，再显示一次。";
-      return;
-    }
-    const opened = await unsealKey(code, sealed);
-    if (!opened) {
-      status.textContent = "收到的东西打不开。";
-      return;
-    }
-    await receiveKey(opened, status);
-  };
+  // Another device: its QR code and text, then the number both devices show (identity/link-pages.ts).
+  const otherDevice = receivePanel({
+    kit: loadKit,
+    newCode: () => newLoginCode(HOST),
+    wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
+    accept: (bytes) => receiveKey(bytes, status),
+  });
+  leave = otherDevice.stop;
 
   show(
     token,
@@ -686,43 +648,38 @@ async function receive(token: number): Promise<void> {
       handle,
       h("div", { class: "row" }, sameDevice),
       h("h2", {}, "另一台设备"),
-      h("div", { class: "row" }, otherDevice),
+      otherDevice.el,
       status,
     ),
   );
 }
 
+/** 使用恢复密钥登录: a new signing key for this device, rotated in with the recovery key (identity/recovery.ts). */
+async function recoverPage(token: number): Promise<void> {
+  const form = recoverForm({
+    log: async (did) => {
+      const res = await fetch(`${DIRECTORY.replace(/\/$/, "")}/${did}/log/audit`);
+      if (!res.ok) throw new Error(res.status === 404 ? "目录里没有这个身份" : `目录回答 ${res.status}`);
+      return (await res.json()) as AuditEntry[];
+    },
+    submit: (did, op) => submitOperation(DIRECTORY, did, op),
+    resolveName: (handle) => resolveHandle(handle, { fetch: handleFetch, dev: DEV }),
+    keep: async (held) => {
+      await save(held);
+      device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
+    },
+    go,
+  });
+  show(token, v2page("使用恢复密钥登录", "seal", form));
+}
+
 async function give(token: number): Promise<void> {
   const held = await load();
   if (!held) return go("/");
-  const code = h("textarea", { rows: 3, placeholder: "另一台设备上显示的代码" });
-  const status = h("p", { class: "muted" });
-  const button = h("button", { class: "btn primary" }, "下一步");
-  button.onclick = async () => {
-    let origin: string;
-    try {
-      origin = readLoginCode(code.value.trim()).origin;
-    } catch {
-      status.textContent = "这不是登录代码。";
-      return;
-    }
-    // login.md: show who receives the key, and wait for the person's choice
-    status.textContent = `把这个身份交给 ${origin}？`;
-    button.textContent = "交出";
-    button.onclick = async () => {
-      const { roomUrl, sealed } = await sealKey(code.value.trim(), keyMessage(held.did, held.secret));
-      await postSealed(roomUrl, sealed).then(
-        () => {
-          status.textContent = "已交出。";
-        },
-        (err: Error) => {
-          status.textContent = err.message;
-        },
-      );
-      button.remove();
-    };
-  };
-  show(token, v2page("交给另一台设备", "seal", code, h("div", { class: "row" }, button), status));
+  // The new device's code by camera or pasted, who receives it, and the number to compare (identity/link-pages.ts).
+  const panel = givePanel({ kit: loadKit, did: held.did, secret: held.secret, post: (roomUrl, sealed) => postSealed(roomUrl, sealed) });
+  leave = panel.stop;
+  show(token, v2page("交给另一台设备", "seal", panel.el));
 }
 
 /** The login page, opened by a receiving page of another origin on this device (login.md "On the Same Device"). */
@@ -914,6 +871,7 @@ const routes: Record<string, Route<Draw>> = {
   "/new": { draw: create, title: named("新建身份") },
   "/receive": { draw: receive, title: named("登录") },
   "/give": { draw: give, title: named("交给另一台设备") },
+  "/recover": { draw: recoverPage, title: named("使用恢复密钥登录") },
   "/login": { draw: loginPage, title: named("登录") },
   "/settings": { draw: settings, title: named("设置") },
   "/workshop": { draw: workshop, title: named("工坊") },

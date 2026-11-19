@@ -1,6 +1,6 @@
 {
   "name": "@pol/web",
-  "version": "0.6.10",
+  "version": "0.6.11",
   "private": true,
   "type": "module",
   "description": "The pages a person uses in the browser: making an identity, keeping its keys, writing records, and logging in elsewhere.",
@@ -16,7 +16,11 @@
     "@pol/device": "*",
     "@pol/garden": "*",
     "@pol/ui": "*",
+    "@pol/upgrade": "*",
     "@pol/zu": "*",
     "cordis": "*"
+  },
+  "devDependencies": {
+    "@pol/bundle-device": "*"
   }
 }

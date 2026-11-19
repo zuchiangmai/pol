@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@pol/boot": "*",
-    "@pol/host": "*"
+    "@pol/host": "*",
+    "@pol/upgrade": "*"
   }
 }
