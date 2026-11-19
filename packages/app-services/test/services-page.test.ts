@@ -1,10 +1,12 @@
 // 「服务」 in the shipped device profile, booted through the loader with the
-// device's module table: its page lists the service table and the variables,
-// choosing a source and importing a .env go to the kernel.
+// device's module table: it hands 设置's 服务 section an api. Choosing a source
+// and importing a .env go to the kernel; each source is a card with the API
+// keys it may use, and a key no source may use yet is listed on its own.
 
+import type { ServicesApi } from "@pol/app-kit/views/services";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import { deviceModules, type Source, type View, type ViewElement } from "@pol/device";
+import { deviceModules, type Source } from "@pol/device";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 let app: App;
@@ -20,46 +22,20 @@ afterEach(async () => {
   await app.dispose();
 });
 
-/** The clickable elements in a view, by their class or their text. */
-function clicks(view: View, found = new Map<string, () => void>()): Map<string, () => void> {
-  if (Array.isArray(view)) for (const child of view as readonly View[]) clicks(child, found);
-  else if (view !== null && typeof view === "object") {
-    const element = view as ViewElement;
-    if (element.props.onClick) {
-      const text = element.children.filter((c) => typeof c === "string").join("");
-      found.set(element.props.class === "select" ? "select" : text, element.props.onClick);
-    }
-    for (const child of element.children) clicks(child, found);
-  }
-  return found;
-}
-
-/** The first textarea in a view. */
-function textarea(view: View): ViewElement | undefined {
-  if (Array.isArray(view)) {
-    for (const child of view as readonly View[]) {
-      const found = textarea(child);
-      if (found) return found;
-    }
-  } else if (view !== null && typeof view === "object") {
-    const element = view as ViewElement;
-    if (element.tag === "textarea") return element;
-    return textarea(element.children);
-  }
-  return undefined;
-}
-
-function page(): View {
-  const drawn = app.ctx.get("slots")?.draw("settings.pages") ?? [];
-  expect(drawn.map((d) => d.plugin)).toEqual(["app-services"]);
-  return drawn[0]?.view;
+function api(): ServicesApi {
+  const shown = app.ctx
+    .get("slots")
+    ?.shown()
+    .find((s) => s.view === "services.section");
+  expect(shown?.plugin).toBe("app-services");
+  return shown?.api as ServicesApi;
 }
 
 function source(id: string, kind: Source["kind"]): Source {
   return { id, kind, label: id, bridge: { name: "llm", spec: undefined as never, description: undefined, call: async () => ({}) } };
 }
 
-test("the 服务 table shows each service's source, and its select moves to the next one", async () => {
+test("each service shows who provides it, and a choice goes to the kernel", async () => {
   const services = app.ctx.get("services");
   await app.ctx.plugin({
     name: "offers",
@@ -70,23 +46,51 @@ test("the 服务 table shows each service's source, and its select moves to the 
     },
   });
   await services?.settled();
-  expect(JSON.stringify(page())).toContain('"city"');
-
-  clicks(page()).get("select")?.();
+  let heard = 0;
+  api().watch(() => void heard++);
+  expect(api().list()[0]).toMatchObject({ name: "llm", active: "city" });
+  api().choose("llm", "ollama");
   await services?.settled();
-  expect(services?.list()[0]).toMatchObject({ chosen: "ollama", active: "ollama" });
-  expect(JSON.stringify(page())).toContain('"ollama"');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(api().list()[0]).toMatchObject({ chosen: "ollama", active: "ollama" });
+  expect(heard).toBeGreaterThan(0);
+  expect(
+    api()
+      .cards()
+      .map((c) => [c.source.id, c.services]),
+  ).toEqual([
+    ["city", ["llm"]],
+    ["ollama", ["llm"]],
+  ]);
 });
 
-test("导入 .env opens a box; what is pasted becomes secrets that go nowhere", () => {
-  clicks(page()).get("导入 .env")?.();
-  textarea(page())?.props.onInput?.("GITHUB_TOKEN=ghp_x\nMODEL=llama3.2");
-  clicks(page()).get("导入")?.();
-  const variables = app.ctx.get("env")?.list() ?? [];
-  expect(variables.map((x) => [x.name, x.secret, x.hosts])).toEqual([
-    ["GITHUB_TOKEN", true, []],
-    ["MODEL", true, []],
+test("a key is on the card of the source that may use it; one no source uses yet is listed on its own; a secret is never read back", async () => {
+  const services = app.ctx.get("services");
+  const env = app.ctx.get("env");
+  await app.ctx.plugin({
+    name: "offers",
+    inject: ["services"],
+    apply(ctx) {
+      ctx.services.offer("llm", source("deepseek", "app"));
+    },
+  });
+  await services?.settled();
+  env?.set("DEEPSEEK_API_KEY", "sk-secret", { secret: true, hosts: ["api.deepseek.com"] });
+  env?.grant("deepseek", ["DEEPSEEK_API_KEY"]);
+  expect(api().importEnv("GITHUB_TOKEN=ghp_x\nMODEL=llama3.2")).toBe(2);
+  const card = api()
+    .cards()
+    .find((c) => c.source.id === "deepseek");
+  expect(card?.keys).toEqual([{ name: "DEEPSEEK_API_KEY", secret: true, value: undefined, set: true, hosts: ["api.deepseek.com"] }]);
+  expect(
+    api()
+      .loose()
+      .map((k) => [k.name, k.secret, k.set]),
+  ).toEqual([
+    ["GITHUB_TOKEN", true, true],
+    ["MODEL", true, true],
   ]);
-  expect(JSON.stringify(page())).toContain("导入了 2 个变量");
-  expect(JSON.stringify(page())).toContain("不发往任何网址");
+  api().setKey("DEEPSEEK_API_KEY", "sk-new");
+  expect(env?.list().find((v) => v.name === "DEEPSEEK_API_KEY")?.hosts).toEqual(["api.deepseek.com"]);
+  expect(JSON.stringify(api().cards())).not.toContain("sk-new");
 });

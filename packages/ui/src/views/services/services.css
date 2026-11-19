@@ -1,0 +1,19 @@
+/* 设置's 服务 (view.tsx): a group of services, each with its pop-up; a card per source with its keys. */
+.sv-lead { margin: 0 0 6px; color: var(--muted); }
+.sv-row { display: flex; align-items: center; gap: 12px; }
+.sv-row b { display: block; font-weight: 500; }
+.sv-bad { display: block; color: var(--danger); font-size: 13px; }
+.sv-pick { max-width: 50%; }
+.sv-head { display: flex; align-items: center; }
+.sv-more { border: 0; border-radius: 7px; background: var(--soft); color: var(--soft-ink); width: 32px; height: 26px; font: inherit; cursor: pointer; }
+.sv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.sv-card { border-radius: 16px; background: var(--hl-card); padding: 14px 16px; display: grid; gap: 8px; align-content: start; }
+.sv-card header { display: flex; align-items: center; gap: 8px; }
+.sv-card p { margin: 0; }
+.sv-key { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
+.sv-key code { font-size: 13px; overflow-wrap: anywhere; }
+.sv-where { grid-column: 1 / -1; font-size: 13px; }
+.sv-edit { grid-template-columns: 1fr; }
+.sv-acts { display: flex; gap: 16px; justify-content: flex-end; align-items: center; }
+.sv-import { display: grid; gap: 8px; margin-bottom: 12px; }
+.sv-import textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, "SF Mono", Menlo, monospace; }

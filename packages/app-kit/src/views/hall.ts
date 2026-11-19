@@ -30,9 +30,29 @@ export interface HallRecovered {
   readonly after: number;
 }
 
+/** The person's space on the city's host (garden, zumind 0140), in bytes. */
+export interface HallSpace {
+  readonly used: number;
+  readonly quota: number;
+}
+
+/** A record the person signed, newest first: its type and when. */
+export interface HallSigned {
+  readonly type: string;
+  readonly at: number;
+}
+
 export interface HallApi {
   /** The DID of the person on this device; empty when none is unlocked. */
   me(): string;
+  /** The city's name, for saying where records go. */
+  city(): string;
+  /** The person's space on the city's host; undefined when it cannot be read now (offline, or no garden). */
+  space(): Promise<HallSpace | undefined>;
+  /** The newest records the person signed on this device, at most `n`. */
+  signed(n: number): readonly HallSigned[];
+  /** How many apps are installed on this device. */
+  apps(): number;
   /** The city's host, where records are read again from. */
   host(): string;
   data(): HallData;

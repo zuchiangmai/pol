@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 //
-// 设置's 语言 and 数据 as the device draws them: V0.2's 市政厅, its two
-// sections. 语言 lists the built-in languages, keeps the choice the way
-// V0.2's i18n.js does, and gives the text still to translate; 数据 shows what
-// packages/app-hall counts and reads again from the city's host through it.
+// 设置 as the device draws it: V0.2's 市政厅, with the name card leading to
+// 身份 and the place hall.section where 身份 and 服务 come in. 语言 lists the
+// built-in languages, keeps the choice the way V0.2's i18n.js does, and gives
+// the text still to translate; 数据 shows the space the city gives, whether
+// everything reached the city, and the newest signed records; 应用 leads to
+// the workshop.
 
 import type { HallApi } from "@pol/app-kit/views/hall";
 import { act } from "react";
@@ -31,11 +33,21 @@ const settle = async (): Promise<void> => {
   });
 };
 
+const T = 1794528000000;
+
 function fakeApi(): HallApi & { readonly calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
     me: () => "did:zu:me",
+    city: () => "zutest",
+    space: async () => ({ used: 2 * 1048576, quota: 10 * 1048576 }),
+    signed: (n) =>
+      [
+        { type: "ev/join", at: T },
+        { type: "id/card", at: T - 1 },
+      ].slice(0, n),
+    apps: () => 7,
     host: () => "https://city.example",
     data: () => ({ records: 12, mine: 5, pending: 1, refused: 2 }),
     files: async () => ({ kept: 3, pending: 1 }),
@@ -61,23 +73,50 @@ function sheetOs(said: string[], sheets: HTMLElement[]) {
   });
 }
 
-async function draw(api: HallApi, sub: string, os = standInOs()): Promise<HTMLElement> {
+type Owner = Readonly<Record<string, unknown>>;
+
+async function draw(api: HallApi, sub: string, os = standInOs(), places: [string, Owner][] = []): Promise<HTMLElement> {
   const Page = await views.hall?.load();
   if (!Page) throw new Error("no hall view");
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  act(() => root.render(<Page os={os} api={api as never} sub={sub} renderSlot={(() => null) as never} />));
+  const renderSlot = (name: string, owner: Owner) => {
+    places.push([name, owner]);
+    return null;
+  };
+  act(() => root.render(<Page os={os} api={api as never} sub={sub} renderSlot={renderSlot as never} />));
   await settle();
   return box;
 }
 
-test("the side lists 语言 and 数据, each with what is in it", async () => {
-  const box = await draw(fakeApi(), "");
-  expect([...box.querySelectorAll(".hl-item")].map((a) => a.getAttribute("href"))).toEqual(["/settings/hall/lang", "/settings/hall/data"]);
-  expect([...box.querySelectorAll(".hl-item .grow")].map((n) => n.textContent)).toEqual(["语言", "数据"]);
-  expect(box.querySelectorAll(".hl-peek")[1]?.textContent).toBe("12 条");
+test("the side has the name card, then 语言, 数据 and 应用 with what is in each; 身份 and 服务 come in through hall.section", async () => {
+  const places: [string, Owner][] = [];
+  const box = await draw(fakeApi(), "", standInOs(), places);
+  expect(box.querySelector(".hl-me")?.getAttribute("href")).toBe("/settings/hall/me");
+  expect(box.querySelector(".hl-me")?.textContent).toContain("找回方式、设备");
+  expect([...box.querySelectorAll(".hl-item")].map((a) => a.getAttribute("href"))).toEqual([
+    "/settings/hall/lang",
+    "/settings/hall/data",
+    "/settings/hall/apps",
+  ]);
+  expect([...box.querySelectorAll(".hl-item .grow")].map((n) => n.textContent)).toEqual(["语言", "数据", "应用"]);
+  expect([...box.querySelectorAll(".hl-peek")].map((n) => n.textContent).slice(1)).toEqual(["12 条", "7 个"]);
+  // With nothing chosen the pane is 身份, which the shell's view draws into the place.
+  expect(box.querySelector(".hl-head h2")?.textContent).toBe("身份");
+  expect(places).toContainEqual(["hall.section", { section: "me", place: "pane", sub: "", home: "/settings/hall" }]);
+  expect(places).toContainEqual(["hall.section", { section: "me", place: "nav", home: "/settings/hall" }]);
+});
+
+test("a section's own pages are handed on: /settings/hall/me/key gives 身份 the sub key", async () => {
+  const places: [string, Owner][] = [];
+  await draw(fakeApi(), "me/key", standInOs(), places);
+  expect(places).toContainEqual(["hall.section", { section: "me", place: "pane", sub: "key", home: "/settings/hall" }]);
+  const services: [string, Owner][] = [];
+  const box = await draw(fakeApi(), "services", standInOs(), services);
+  expect(box.querySelector(".hl-head h2")?.textContent).toBe("服务");
+  expect(services).toContainEqual(["hall.section", { section: "services", place: "pane", sub: "", home: "/settings/hall" }]);
 });
 
 test("语言 lists the languages that came with pol, and a choice is kept as V0.2 keeps it", async () => {
@@ -131,14 +170,22 @@ test("下载待译文本 gives every source sentence; 上传语言包 says why i
   expect(said.at(-1)).toMatch(/^上传语言包要把译文签成记录/);
 });
 
-test("数据 shows what the device keeps, and 找回 reads again through the api", async () => {
+test("数据 shows the space the city gives, whether everything reached it, and the newest signed records", async () => {
+  const box = await draw(fakeApi(), "data");
+  expect(box.querySelector(".hl-space")?.textContent).toContain("已用，共");
+  expect(box.textContent).toContain("zutest 为每位居民提供");
+  const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
+  expect(rows.slice(0, 4)).toEqual(["记录12 条 ›", "同步1 条未送出 · 1 个文件未送出 · 2 条没收下", "从城的服务器找回找回 ›", "防止浏览器清除"]);
+  expect(box.querySelector('.hl-rows a[href="/settings/log"]')).not.toBeNull();
+  expect(box.querySelector('[role="switch"]')?.getAttribute("aria-label")).toBe("防止浏览器清除");
+  expect(rows.slice(4)).toEqual([expect.stringMatching(/^活动/), expect.stringMatching(/^资料/), "全部签名记录…"]);
+});
+
+test("找回 reads again from the city's host through the api, and says how many records came back", async () => {
   const said: string[] = [];
   const sheets: HTMLElement[] = [];
   const api = fakeApi();
   const box = await draw(api, "data", sheetOs(said, sheets));
-  const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
-  expect(rows.slice(0, 5)).toEqual(["记录12 条 ›", "本人签名5 条", "未送出1 条", "没收下2 条", "文件3 个 · 1 个未送出"]);
-  expect(box.querySelector('.hl-rows a[href="/settings/log"]')).not.toBeNull();
   const find = [...box.querySelectorAll(".hl-rows button")].find((b) => b.textContent === "找回 ›") as HTMLElement;
   act(() => find.click());
   const sheet = sheets.at(-1) as HTMLElement;
@@ -148,4 +195,16 @@ test("数据 shows what the device keeps, and 找回 reads again through the api
   await settle();
   expect(api.calls).toEqual(["recover"]);
   expect(said.at(-1)).toBe("已找回 3 条记录");
+});
+
+test("数据 says everything reached the city when nothing waits", async () => {
+  const api = { ...fakeApi(), data: () => ({ records: 3, mine: 3, pending: 0, refused: 0 }), files: async () => ({ kept: 3, pending: 0 }) };
+  const box = await draw(api, "data");
+  expect([...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent)[1]).toBe("同步已全部送到 zutest");
+});
+
+test("应用 says how many are installed and leads to the workshop", async () => {
+  const box = await draw(fakeApi(), "apps");
+  expect(box.querySelector(".hl-rows li")?.textContent).toBe("已装 7 个应用打开工坊 ›");
+  expect(box.querySelector('.hl-rows a[href="/workshop"]')).not.toBeNull();
 });

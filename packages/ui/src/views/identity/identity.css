@@ -1,0 +1,24 @@
+/* 设置's 身份 (view.tsx): Apple's settings — a card, groups of rows, one button that goes on, a red row to leave. */
+.me-sec { display: grid; gap: 0; }
+.me-card { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 16px; background: var(--hl-card); margin-bottom: 22px; }
+.me-card b { font-size: 20px; font-weight: 600; }
+.me-sigil svg, .me-sigil .sigil { width: 56px; height: 56px; border-radius: 14px; display: block; }
+.me-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; color: inherit; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; text-align: start; cursor: pointer; }
+.me-warn { color: var(--danger); }
+.me-key { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding-block: 10px; }
+.me-key code { grid-column: 1 / -1; grid-row: 2; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.me-out { margin-top: 26px; }
+.me-danger { justify-content: center; color: var(--danger); font-weight: 500; }
+.me-status { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 16px; background: var(--hl-card); }
+.me-status b { display: block; font-size: 17px; font-weight: 600; }
+.me-status .meta { display: block; margin-top: 3px; }
+.me-badge { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; flex: none; background: var(--soft); color: var(--muted); }
+.me-badge.ok { background: var(--ok); color: #FFFFFF; }
+.me-badge.warn { background: #FBEDE6; color: #A84F2B; }
+.me-keytext { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--hl-card); }
+.me-keytext code { font-size: 14px; overflow-wrap: anywhere; }
+.me-save, .me-check { display: grid; gap: 10px; margin-top: 18px; }
+.me-wide { width: 100%; height: 50px; justify-content: center; font-size: 17px; text-align: center; display: inline-flex; align-items: center; }
+.me-lead { margin: 0 0 6px; font-size: 17px; }
+.me-field { width: 100%; height: 48px; box-sizing: border-box; }
+.me-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }

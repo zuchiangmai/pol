@@ -86,3 +86,17 @@ ul.plain.hl-packs li { display: flex; align-items: center; gap: 8px; min-height:
 .hl-more > .meta { font-size: 13px; margin: 0; }
 /* 语言下拉跟着最长的选项变宽：在一行里只占右边一截 */
 .hl-rows li .lang-pick { min-width: 0; max-width: 60%; }
+
+/* pol: 数据 after Apple's settings — the space the city gives as one bar, a line under a group, and a switch. */
+.hl-space { border-radius: 16px; background: var(--hl-card); padding: 14px 16px; display: grid; gap: 8px; }
+.hl-space p { margin: 0; }
+.hl-space b { font-size: 22px; font-weight: 700; }
+.hl-meter { display: block; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.hl-meter i { display: block; height: 100%; background: var(--accent); }
+.hl-foot { margin: 8px 16px 22px; color: var(--muted); font-size: 13px; }
+.hl-switch { width: 51px; height: 31px; border-radius: 16px; background: var(--line); position: relative; flex: none; padding: 0; border: 0; cursor: pointer; transition: background .2s; }
+.hl-switch i { position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); transition: transform .2s; }
+.hl-switch.on { background: var(--ok); }
+.hl-switch.on i { transform: translateX(20px); }
+.hl-switch:disabled { cursor: default; }
+.hl-rows .meta.bad { color: var(--danger); }
