@@ -94,7 +94,8 @@ function Nav({ os, api, tick, shown, renderSlot, navOwner }) {
   const me = useMemo(() => os.me(), [tick]);
   const size = useMemo(() => api.data().records, [tick]);
   const apps = useMemo(() => api.apps(), [tick]);
-  const peek = { lang: fmt.language(lang(), lang()), data: t("{n} 条", { n: size }), apps: t("{n} 个", { n: apps }) };
+  /* pol: until the records are counted once the number is not known; nothing is said rather than 0 条 */
+  const peek = { lang: fmt.language(lang(), lang()), data: api.settled() ? t("{n} 条", { n: size }) : "", apps: t("{n} 个", { n: apps }) };
   const item = ([k, n, c]) => (
     <a key={k} className={"hl-item" + (shown === k ? " on" : "")} href={HOME + "/" + k}><Glyph k={k} c={c} /><span className="grow">{n}</span><span className="hl-peek">{peek[k]}</span><i className="hl-go">›</i></a>);
   return (
@@ -150,6 +151,10 @@ function Data({ os, api, tick }) {
     d.refused ? t("{n} 条被拒绝", { n: d.refused }) : "",
   ].filter(Boolean);
   const sync = waiting.length ? waiting.join(" · ") : t("已是最新");
+  /* pol: before the first count, the rows that depend on it say … (as 语言 does while it reads), not 0 条 or 已是最新 */
+  const known = api.settled();
+  /* pol: a signed record is named by the app that signs its kind; V0.2's word for the kind otherwise; never the type's prefix */
+  const kind = (r) => { const k = kindOf(r.type); return r.app || (k === String(r.type).split("/")[0] ? t("其他", { $ctx: "最近签过的一条记录：本机没有哪个应用签这一类" }) : k); };
   return (
     <>
       {space ? <>
@@ -160,8 +165,8 @@ function Data({ os, api, tick }) {
         <p className="hl-foot">{t("{city} 为每位居民提供 {quota}。", { city, quota: fmt.bytes(space.quota) })}</p>
       </> : null}
       <ul className="plain set hl-rows">
-        <li><span>{t("记录")}</span><a className="link" href="/settings/log">{t("{n} 条", { n: d.records })} ›</a></li>
-        <li><span>{t("同步")}</span><span className={"meta" + (d.refused ? " bad" : "")}>{sync}</span></li>
+        <li><span>{t("记录")}</span><a className="link" href="/settings/log">{known ? t("{n} 条", { n: d.records }) : "…"} ›</a></li>
+        <li><span>{t("同步")}</span><span className={"meta" + (d.refused ? " bad" : "")}>{known ? sync : "…"}</span></li>
         <li><span>{t("从城的服务器找回")}</span><button type="button" className="link" onClick={() => recoverSheet(os, api)}>{t("找回")} ›</button></li>
         <li><span>{t("防止浏览器清除")}</span>
           <button type="button" role="switch" className={"hl-switch" + (kept?.persisted ? " on" : "")} aria-checked={!!kept?.persisted} aria-label={t("防止浏览器清除")}
@@ -170,7 +175,7 @@ function Data({ os, api, tick }) {
       {signed.length ? <>
         <h3 className="hl-sub">{t("最近签过的")}</h3>
         <ul className="plain set hl-rows">
-          {signed.map((r) => <li key={r.type + r.at}><span>{kindOf(r.type)}</span><span className="meta">{fmt.date(r.at)}</span></li>)}
+          {signed.map((r) => <li key={r.type + r.at}><span>{kind(r)}</span><span className="meta">{fmt.date(r.at)}</span></li>)}
           <li><a className="link" href="/settings/log">{t("全部签名记录…")}</a></li>
         </ul>
       </> : null}

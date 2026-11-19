@@ -50,6 +50,7 @@ function fakeApi(): HallApi & { readonly calls: string[] } {
       ].slice(0, n),
     apps: () => 7,
     host: () => "https://city.example",
+    settled: () => true,
     data: () => ({ records: 12, mine: 5, pending: 1, refused: 2 }),
     files: async () => ({ kept: 3, pending: 1 }),
     recover: async () => {
@@ -183,6 +184,25 @@ test("数据 shows the space the city gives, whether everything reached it, and 
   expect(box.querySelector('[role="switch"]')?.getAttribute("aria-label")).toBe("防止浏览器清除");
   // pol's city/* is V0.2's polis/*: said as 城.
   expect(rows.slice(4)).toEqual([expect.stringMatching(/^活动/), expect.stringMatching(/^资料/), expect.stringMatching(/^城\d/), "全部签名记录…"]);
+});
+
+test("数据 waits for the first count: … where the count goes, not 0 条 or 已是最新", async () => {
+  const api = { ...fakeApi(), settled: () => false, data: () => ({ records: 0, mine: 0, pending: 0, refused: 0 }) };
+  const box = await draw(api, "data");
+  expect(box.querySelector('.hl-item[href="/settings/hall/data"] .hl-peek')?.textContent).toBe("");
+  const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
+  expect(rows.slice(0, 2)).toEqual(["记录… ›", "同步…"]);
+});
+
+test("最近签过的 names the app that signs each kind, never a record type's prefix", async () => {
+  const signed = [
+    { type: "hack/project", at: T, app: "黑客松" },
+    { type: "ev/join", at: T - 1 },
+    { type: "pod/show", at: T - 2 },
+  ];
+  const box = await draw({ ...fakeApi(), signed: (n: number) => signed.slice(0, n) }, "data");
+  const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
+  expect(rows.slice(4)).toEqual([expect.stringMatching(/^黑客松/), expect.stringMatching(/^活动/), expect.stringMatching(/^其他\d/), "全部签名记录…"]);
 });
 
 test("找回 reads again from the city's host through the api, and says how many records came back", async () => {

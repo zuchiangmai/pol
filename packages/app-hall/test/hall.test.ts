@@ -54,6 +54,32 @@ test("数据 counts the records this device holds, and the person's own", async 
   expect(await api.files()).toEqual({ kept: 0, pending: 0 });
 });
 
+test("数据 is not known until the records are counted once: the view says nothing rather than 0 条", async () => {
+  const ctx = new Context();
+  devices.push(ctx);
+  let open = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  // A store that is slow to answer, as one with thousands of records is on a cold start.
+  ctx.provide("store");
+  ctx.set("store", {
+    query: async () => {
+      await gate;
+      return [];
+    },
+    refused: () => [],
+    watch: () => () => {},
+  } as never);
+  await ctx.plugin(SlotService, { open: ["settings.pages"] });
+  await ctx.plugin(hall);
+  const api = ctx.slots.shown().find((s) => s.view === "hall")?.api as HallApi;
+  expect(api.settled()).toBe(false);
+  open();
+  await until(() => api.settled());
+  expect(api.data().records).toBe(0);
+});
+
 test("数据 lists the person's newest signed records, newest first; the space is unknown without the city's garden", async () => {
   const { store, api } = await device();
   await keep(store, alice, { by: ALICE, type: "note/text", key: "a", at: T }, { text: "一" });
@@ -67,6 +93,35 @@ test("数据 lists the person's newest signed records, newest first; the space i
   expect(api.signed(1)).toHaveLength(1);
   expect(await api.space()).toBeUndefined();
   expect(api.apps()).toBe(0);
+});
+
+test("最近签过的 names the app on this device that signs each kind; one that signs more of the prefix wins", async () => {
+  const { ctx, store, api } = await device();
+  ctx.provide("apps");
+  ctx.set("apps", {
+    list: () => [
+      { title: "回声", grants: { keys: { types: ["echo/plan", "arc/item"] } } },
+      { title: "档案馆", grants: { keys: { types: ["arc/item", "arc/file", "arc/hide"] } } },
+      { title: "黑客松", grants: { keys: { types: ["hack/project"] } } },
+    ],
+    // The upgrade signs many kinds and has no page: it names none.
+    shipped: () => [
+      { title: "升级", home: undefined, grants: { keys: { types: ["note/text"] } } },
+      { title: "护照", home: "/passport", grants: { keys: { types: ["city/role"] } } },
+    ],
+  });
+  await keep(store, alice, { by: ALICE, type: "hack/project", key: "a", at: T }, { title: "一" });
+  await keep(store, alice, { by: ALICE, type: "arc/item", key: "b", at: T + 1 }, { title: "二" });
+  await keep(store, alice, { by: ALICE, type: "city/role", key: "c", at: T + 2 }, { who: ALICE });
+  await keep(store, alice, { by: ALICE, type: "note/text", key: "d", at: T + 3 }, { text: "四" });
+  await until(() => api.signed(5).length === 4);
+  expect(api.signed(5)).toEqual([
+    { type: "note/text", at: T + 3 },
+    { type: "city/role", at: T + 2, app: "护照" },
+    { type: "arc/item", at: T + 1, app: "档案馆" },
+    { type: "hack/project", at: T, app: "黑客松" },
+  ]);
+  expect(api.signed(5)[0]).not.toHaveProperty("app");
 });
 
 test("从城的服务器找回 says the host cannot be reached when there is no sync", async () => {

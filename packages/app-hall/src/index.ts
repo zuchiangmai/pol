@@ -38,6 +38,30 @@ const tPol = domain("pol-hall");
 
 const OFFLINE = "无法连接到本城，请联网后再试。";
 
+/** The record types a row's grant lets it sign: its `keys.types`, matched exactly by the kernel (packages/device keys.ts). */
+function signs(grants: Readonly<Record<string, unknown>>): readonly string[] {
+  const keys = grants.keys;
+  if (keys === null || typeof keys !== "object") return [];
+  const types: unknown = (keys as Record<string, unknown>).types;
+  return Array.isArray(types) ? types.filter((x): x is string => typeof x === "string") : [];
+}
+
+/**
+ * The name of the app that signs `type`, from the rows that may: the installed apps, then the rows that came with pol
+ * and have a page (the upgrade, which signs many kinds once, has none). When several may, the one that signs most
+ * types of the same prefix is taken (arc/item: 档案馆 over the apps that also file into it).
+ */
+function appFor(type: string, rows: readonly { readonly title: string; readonly signs: readonly string[] }[]): string | undefined {
+  const prefix = `${type.split("/")[0]}/`;
+  let best: { title: string; n: number } | undefined;
+  for (const row of rows) {
+    if (!row.signs.includes(type)) continue;
+    const n = row.signs.filter((t) => t.startsWith(prefix)).length;
+    if (!best || n > best.n) best = { title: row.title, n };
+  }
+  return best?.title;
+}
+
 export function apply(ctx: Context): void {
   const store: RecordClient = ctx.store;
   const m = {
@@ -45,6 +69,8 @@ export function apply(ctx: Context): void {
     listeners: new Set<() => void>(),
     reading: undefined as Promise<void> | undefined,
     again: false,
+    /** The records have been counted once: before that, the counts are not known, not zero. */
+    counted: false,
   };
   const me = (): string => ctx.get("keys")?.did() ?? "";
 
@@ -77,6 +103,7 @@ export function apply(ctx: Context): void {
         do {
           m.again = false;
           m.data = await count();
+          m.counted = true;
           for (const listener of [...m.listeners]) listener();
         } while (m.again);
       } catch (err) {
@@ -127,11 +154,25 @@ export function apply(ctx: Context): void {
     }
   };
 
+  // Who signs what, read at each ask: apps come and go without a record changing.
+  const named = (list: readonly HallSigned[]): HallSigned[] => {
+    const apps = ctx.get("apps");
+    const rows = [
+      ...(apps?.list() ?? []).map((a) => ({ title: a.title, signs: signs(a.grants) })),
+      ...(apps?.shipped() ?? []).filter((r) => r.home !== undefined).map((r) => ({ title: r.title, signs: signs(r.grants) })),
+    ];
+    return list.map((r) => {
+      const app = appFor(r.type, rows);
+      return app === undefined ? r : { ...r, app };
+    });
+  };
+
   const api: HallApi = {
     me,
     city: () => ctx.get("city")?.now().label ?? "",
     space,
-    signed: (n) => signed.slice(0, n),
+    signed: (n) => named(signed.slice(0, n)),
+    settled: () => m.counted,
     apps: () => ctx.get("apps")?.list().length ?? 0,
     host: () => ctx.get("link")?.origin ?? "",
     data: () => m.data,

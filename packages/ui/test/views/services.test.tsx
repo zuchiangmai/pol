@@ -22,7 +22,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const city = { id: "city", label: "城", kind: "city" as const };
+// The city's host as the kernel labels it: its address. The page says the city's name instead.
+const city = { id: "city", label: "127.0.0.1:8993", kind: "city" as const };
 const own = { id: "ai-own", label: "自己的 AI", kind: "app" as const };
 const secret: SourceKey = { name: "OWN_AI_KEY", secret: true, value: undefined, set: false, hosts: ["api.example.com"] };
 const loose: SourceKey = { name: "OLD_TOKEN", secret: false, value: "abc", set: true, hosts: [] };
@@ -85,7 +86,8 @@ test("each service shows its source and can be pointed at another; one with none
   expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["AI", "语音转写"]);
   expect(rows[1]?.querySelector(".sv-bad")?.textContent).toBe("没有来源，用到它的应用用不了");
   const pick = rows[0]?.querySelector("select") as HTMLSelectElement;
-  expect([...pick.options].map((o) => o.textContent)).toEqual(["自动（城）", "城", "自己的 AI"]);
+  expect([...pick.options].map((o) => o.textContent)).toEqual(["自动（zutest）", "zutest", "自己的 AI"]);
+  expect(box.textContent).not.toContain("127.0.0.1");
   act(() => {
     pick.value = "ai-own";
     pick.dispatchEvent(new Event("change", { bubbles: true }));

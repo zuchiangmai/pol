@@ -2,7 +2,7 @@
    its own card with the API keys it may use. It fills V0.2's place hall.section where V0.2's 连接 stood; its api
    comes from packages/app-services. A secret is never read back: its card says only whether it is set and where it
    may go. Importing a .env is for the few who keep one, so it sits under ⋯. Words after Apple's settings. */
-import type { ServiceRow, ServicesApi, SourceCard, SourceKey } from "@pol/app-kit/views/services";
+import type { ServiceRow, ServiceSource, ServicesApi, SourceCard, SourceKey } from "@pol/app-kit/views/services";
 import { type CSSProperties, useEffect, useReducer, useState } from "react";
 import type { ViewOs } from "../../os.ts";
 import { domain } from "../../v02/lib/i18n.js";
@@ -66,7 +66,7 @@ function Pane({ os, api, list }: { os: ViewOs; api: ServicesApi; list: readonly 
       {list.length ? (
         <ul className="plain set hl-rows">
           {list.map((row) => (
-            <Service key={row.name} row={row} api={api} />
+            <Service key={row.name} row={row} api={api} city={city} />
           ))}
         </ul>
       ) : (
@@ -90,7 +90,10 @@ function Pane({ os, api, list }: { os: ViewOs; api: ServicesApi; list: readonly 
   );
 }
 
-function Service({ row, api }: { row: ServiceRow; api: ServicesApi }) {
+/** A source as people say it: the city's host is the city (its label is the host's address), others keep their label. */
+const sourceName = (s: ServiceSource, city: string): string => (s.kind === "city" && city ? city : s.label);
+
+function Service({ row, api, city }: { row: ServiceRow; api: ServicesApi; city: string }) {
   const active = row.sources.find((s) => s.id === row.active);
   return (
     <li className="sv-row">
@@ -104,10 +107,10 @@ function Service({ row, api }: { row: ServiceRow; api: ServicesApi }) {
         value={row.chosen ?? ""}
         onChange={(e) => api.choose(row.name, e.target.value === "" ? undefined : e.target.value)}
       >
-        <option value="">{active && row.chosen === undefined ? t("自动（{source}）", { source: active.label }) : t("自动")}</option>
+        <option value="">{active && row.chosen === undefined ? t("自动（{source}）", { source: sourceName(active, city) }) : t("自动")}</option>
         {row.sources.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.label}
+            {sourceName(s, city)}
           </option>
         ))}
       </select>
@@ -120,7 +123,7 @@ function Card({ card, api, city }: { card: SourceCard; api: ServicesApi; city: s
   return (
     <section className="sv-card">
       <header>
-        <b className="grow">{card.source.kind === "city" && city ? city : card.source.label}</b>
+        <b className="grow">{sourceName(card.source, city)}</b>
         <span className="meta">{kind}</span>
       </header>
       <p className="meta">{card.services.map(named).join("、")}</p>

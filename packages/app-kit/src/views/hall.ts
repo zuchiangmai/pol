@@ -40,6 +40,8 @@ export interface HallSpace {
 export interface HallSigned {
   readonly type: string;
   readonly at: number;
+  /** The name of the app on this device that signs this type; absent when none does. */
+  readonly app?: string;
 }
 
 export interface HallApi {
@@ -55,6 +57,8 @@ export interface HallApi {
   apps(): number;
   /** The city's host, where records are read again from. */
   host(): string;
+  /** False until the device's records have been counted once: data() and signed() are not yet known. */
+  settled(): boolean;
   data(): HallData;
   files(): Promise<HallFiles>;
   /**
