@@ -111,7 +111,7 @@
    deploy/zuchiangmai.com/deploy.sh --import-dry-run
    ```
 
-   线上这一份发布在侧端口、在 `/srv/pol-data` 的副本上跑一次导入，打出 `[upgrade]` 的日志和报告，报告存在本地的 `upgrade-report.<时间>.json`，副本随后删掉。线上的数据不动。
+   线上这一份发布在侧端口、在 `/srv/pol-data` 的副本上跑一次导入，打出 `[upgrade]` 的日志和报告，报告存在值文件旁边（默认 `~/.config/pol/`）的 `upgrade-report.<时间>.json`，不放进检出（检出里多一个文件，下一次 `deploy.sh` 的门禁就不让过），副本随后删掉。线上的数据不动。
 5. 【负责人、运营者】两个人一起读报告，按下表定去不去：
 
    | 报告里的 | 去 | 不去（先查清楚） |

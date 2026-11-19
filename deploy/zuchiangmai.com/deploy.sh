@@ -21,8 +21,10 @@
 #   --import-dry-run the import of V0.2's data (the `upgrade` row, its values
 #                  V02_IMPORT_KEEP, V02_CITY, V02_ROSTER filled) is run once on
 #                  a COPY of /srv/pol-data, by the live release on the side
-#                  port; its report is printed and saved here as
-#                  upgrade-report.<time>.json for a person to read
+#                  port; its report is printed and saved beside the values
+#                  file as upgrade-report.<time>.json for a person to read
+#                  (not in the checkout: an untracked file there stops the
+#                  next deploy.sh at its first gate)
 #                  (RUNBOOK.md 「导入 V0.2 的数据」). The live data is not touched
 #
 # The operator's values come from a file outside the repository,
@@ -200,7 +202,7 @@ sudo journalctl -u pol-import --no-pager -n 400 | grep -E '\[upgrade\]' || true
 cat /tmp/pol-upgrade-report.json
 REMOTE
   if [ "$dry" = 0 ]; then
-    out="upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
+    out="$(dirname "$values")/upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
     ssh "$HOST" cat /tmp/pol-upgrade-report.json >"$out"
     ssh "$HOST" rm -f /tmp/pol-upgrade-report.json
     echo "== the import's report is in $out: read it before the real import (RUNBOOK.md)"
