@@ -6,12 +6,14 @@ import { expect, test } from "vitest";
 import {
   appId,
   DEFAULT_TYPE,
+  forPerson,
   type HeldRecord,
   LISTING_TYPE,
   listingBody,
   ManifestError,
   manifestOf,
   marketOf,
+  parseListing,
   publishedBy,
   recordAccess,
   TAKEDOWN_TYPE,
@@ -119,4 +121,43 @@ test("on a default install or a takedown, the newest word of the city or a coord
   expect(marketOf(CITY, [word(DEFAULT_TYPE, true, 1, CITY), word(DEFAULT_TYPE, false, 2, FORMER)], run).defaults.has(app)).toBe(true);
   // A takedown by one, put back by another: up again.
   expect(marketOf(CITY, [word(TAKEDOWN_TYPE, true, 1, COORD), word(TAKEDOWN_TYPE, false, 2, CITY)], run).takenDown.has(app)).toBe(false);
+});
+
+test("whom an app is for and whether it has a tile ride on its listing; a listing that says neither is what it was before them", () => {
+  const plain = listingBody({ name: "minutes", title: "纪要", summary: "", version: "1.0.0", code: "x", grants: {} });
+  expect(Object.keys(plain)).not.toContain("for");
+  expect(Object.keys(plain)).not.toContain("desk");
+  expect(parseListing(held(LISTING_TYPE, "minutes", plain, 1))).toMatchObject({ for: [], desk: true });
+  // Written once each, in the order the kinds are listed in, and read back as written.
+  const office = listingBody({
+    name: "minutes",
+    title: "纪要",
+    summary: "",
+    version: "1.0.0",
+    code: "x",
+    grants: {},
+    for: ["inviter", "coordinator", "inviter"],
+    desk: false,
+  });
+  expect(office).toMatchObject({ for: ["coordinator", "inviter"], desk: false });
+  expect(parseListing(held(LISTING_TYPE, "minutes", office, 1))).toMatchObject({ for: ["coordinator", "inviter"], desk: false });
+  // A kind the device does not know is dropped; `desk` is false only when it says false.
+  expect(parseListing(held(LISTING_TYPE, "minutes", { ...plain, for: ["mayor", "curator"], desk: "no" }, 1))).toMatchObject({
+    for: ["curator"],
+    desk: true,
+  });
+});
+
+test("an app is for the kinds of person its listing names: anyone when it names none, nobody before the city is read", () => {
+  const who = (resident: boolean, ...roles: string[]) => ({ resident, roles: new Set(roles) });
+  expect(forPerson([], undefined)).toBe(true);
+  expect(forPerson([], who(false))).toBe(true);
+  expect(forPerson(["coordinator"], undefined)).toBe(false);
+  expect(forPerson(["resident"], who(true))).toBe(true);
+  expect(forPerson(["resident"], who(false))).toBe(false);
+  expect(forPerson(["coordinator", "curator"], who(true, "curator"))).toBe(true);
+  expect(forPerson(["coordinator", "curator"], who(true, "inviter"))).toBe(false);
+  // An inviter counts while living in the city, as V0.2 drew 大使馆 for an inviter who was a member.
+  expect(forPerson(["coordinator", "inviter"], who(true, "inviter"))).toBe(true);
+  expect(forPerson(["coordinator", "inviter"], who(false, "inviter"))).toBe(false);
 });

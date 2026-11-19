@@ -12,6 +12,7 @@ import { field, fields } from "@pol/boot/config";
 import {
   APP_ART,
   APP_ICONS,
+  type Audience,
   appId,
   CATEGORIES,
   type City,
@@ -66,6 +67,10 @@ interface Shipped {
   readonly category: string;
   readonly icon: string;
   readonly color: string;
+  /** Whom it is for, from its package.json (scripts/check-market.ts holds it to AUDIENCES). */
+  readonly for?: readonly Audience[];
+  /** False for an app with no tile. */
+  readonly desk?: boolean;
 }
 
 export const Config = fields<Config>({
@@ -146,6 +151,10 @@ export interface Release {
   readonly category: string;
   readonly icon: string;
   readonly color: string;
+  /** Whom it is for; a new version of a listing keeps what the last one said. Absent: everyone. */
+  readonly for?: readonly Audience[];
+  /** False for an app with no tile; absent: a tile. */
+  readonly desk?: boolean;
 }
 
 const STATUS: Readonly<Record<PublishedStatus, { readonly text: () => string; readonly cls: string }>> = {
@@ -307,6 +316,8 @@ export function apply(ctx: Context, config: Config): void {
       category: release.category,
       icon: release.icon,
       color: release.color,
+      ...(release.for ? { for: release.for } : {}),
+      ...(release.desk === false ? { desk: false } : {}),
     });
     await ctx.store.write({ type: LISTING_TYPE, key: release.name, to: city, body });
     await load();

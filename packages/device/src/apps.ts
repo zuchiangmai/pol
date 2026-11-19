@@ -15,7 +15,7 @@ import { field, fields } from "@pol/boot/config";
 import { loadInCompartment } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
-import type { Listing } from "./market.ts";
+import type { Audience, Listing } from "./market.ts";
 import { VERSION } from "./version.ts";
 import { v } from "./view.ts";
 
@@ -50,6 +50,10 @@ export interface Installed {
   readonly byDefault: boolean;
   readonly icon: string;
   readonly color: string;
+  /** Whom it is for, as its listing says (market.ts AUDIENCES); absent on what was installed before listings said it: everyone. */
+  readonly for?: readonly Audience[];
+  /** False when it has no tile, as its listing says; absent on what was installed before listings said it: a tile. */
+  readonly desk?: boolean;
   /** Off: installed, not running. */
   readonly enabled: boolean;
 }
@@ -212,6 +216,8 @@ export class AppsService extends Service {
       byDefault,
       icon: listing.icon,
       color: listing.color,
+      for: listing.for,
+      desk: listing.desk,
       enabled,
     };
     if (this.installed(app.id)) this.unmount(app.id);
@@ -260,9 +266,20 @@ export class AppsService extends Service {
       }
       // The publisher went back to the version installed: nothing waits any more.
       if (this.waiting.delete(app.id)) this.home.emit("apps/changed");
-      if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
-        const { title, version, icon, color } = listing;
-        this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, title, version, icon, color } : a));
+      // Whom it is for and whether it has a tile come along too: an app installed before listings said them takes them here.
+      const said = (x: { readonly for?: readonly Audience[]; readonly desk?: boolean }): string =>
+        `${(x.for ?? []).join(" ")}|${x.desk !== false}`;
+      if (
+        app.title !== listing.title ||
+        app.version !== listing.version ||
+        app.icon !== listing.icon ||
+        app.color !== listing.color ||
+        said(app) !== said(listing)
+      ) {
+        const { title, version, icon, color, desk } = listing;
+        this.roster.apps = this.roster.apps.map((a) =>
+          a.id === app.id ? { ...a, title, version, icon, color, for: listing.for, desk } : a,
+        );
         this.write();
       }
     }

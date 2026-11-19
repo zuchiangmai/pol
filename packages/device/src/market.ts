@@ -64,7 +64,44 @@ export interface Listing {
   /** One of the page's app icons (a-*) with one of its colors, or one of its pictures (p-*), which has its own. */
   readonly icon: string;
   readonly color: string;
+  /** Whom it is for (AUDIENCES): its tile and its card in the workshop show only to them. Empty: everyone. */
+  readonly for: readonly Audience[];
+  /** False for an app with no tile: it is opened from another app's page, or fills a place in one (V0.2's `desktop: false`). */
+  readonly desk: boolean;
   readonly at: number;
+}
+
+/**
+ * The kinds of person a city has (specs/city.md; @pol/zu city.ts), as a listing names whom an app is for (V0.2's
+ * manifest `for` and `inviters`). Hiding a tile or a card refuses nothing: what an app writes is judged where it is
+ * written, by the city's rules.
+ */
+export const AUDIENCES = ["resident", "coordinator", "curator", "inviter"] as const;
+export type Audience = (typeof AUDIENCES)[number];
+
+/** The kinds a listing or a package.json names, in AUDIENCES's order and once each; anything else is dropped. */
+export const audienceOf = (value: unknown): Audience[] => (Array.isArray(value) ? AUDIENCES.filter((kind) => value.includes(kind)) : []);
+
+/** What the person is in the city on this device: living there or not, and the offices held. */
+export interface Standing {
+  readonly resident: boolean;
+  readonly roles: ReadonlySet<string>;
+}
+
+/**
+ * Whether an app for `audience` is for this person: its tile is drawn, its card offered. `here` is undefined
+ * before the city has been read, and when nobody is signed in on this device. Any one kind the person is will do.
+ * An office counts by itself, as V0.2 asked only for the office; an inviter counts while living in the city, as
+ * V0.2 drew 大使馆 for an inviter who was a member.
+ */
+export function forPerson(audience: readonly Audience[], here: Standing | undefined): boolean {
+  if (audience.length === 0) return true;
+  if (here === undefined) return false;
+  return audience.some((kind) => {
+    if (kind === "resident") return here.resident;
+    if (kind === "inviter") return here.resident && here.roles.has(kind);
+    return here.roles.has(kind);
+  });
 }
 
 export const CATEGORIES = ["活动", "记录", "AI", "空间", "工具"] as const;
@@ -102,11 +139,15 @@ export const isPicture = (icon: string): boolean => icon.startsWith("p-");
 
 /** The body a listing is written with. */
 export function listingBody(
-  input: Omit<Listing, "id" | "cid" | "publisher" | "at" | "services" | "category" | "icon" | "color" | "notes"> &
-    Partial<Pick<Listing, "services" | "category" | "icon" | "color" | "notes">>,
+  input: Omit<Listing, "id" | "cid" | "publisher" | "at" | "services" | "category" | "icon" | "color" | "notes" | "for" | "desk"> &
+    Partial<Pick<Listing, "services" | "category" | "icon" | "color" | "notes" | "for" | "desk">>,
 ): ValueMap {
+  // `for` and `desk` are written only when they say something, so a listing that says neither is what it was before them.
+  const audience = audienceOf(input.for);
   return {
     ...(input.notes ? { notes: input.notes } : {}),
+    ...(audience.length > 0 ? { for: audience } : {}),
+    ...(input.desk === false ? { desk: false } : {}),
     name: input.name,
     title: input.title,
     summary: input.summary,
@@ -145,6 +186,8 @@ export function parseListing(held: HeldRecord): Listing | undefined {
     category: pick(body.category, CATEGORIES, "工具"),
     icon: pick(body.icon, [...APP_ICONS, ...APP_ART], "a-sheet"),
     color: pick(body.color, COLORS, "blue"),
+    for: audienceOf(body.for),
+    desk: body.desk !== false,
     at: Number(header.at),
   };
 }

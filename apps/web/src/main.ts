@@ -64,7 +64,7 @@ import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, 
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
-import { failedLine, forOffice, offDesk, tileFor, tileMarks } from "./shell/tiles.ts";
+import { failedLine, forSome, hasTile, type OnDesk, tileFor, tileMarks } from "./shell/tiles.ts";
 import { workshopAt } from "./shell/workshop.ts";
 
 // The person's words (packages/ui words.ts): V0.2's sentences in V0.2's domains, so its translations apply; pol's own in pol-*.
@@ -350,11 +350,11 @@ const APP_COLORS: Record<string, { c: string; l: string }> = {
 function appTiles(did: string | undefined): HTMLElement[] {
   const apps = device.ctx.get("apps")?.list() ?? [];
   const signals = device.ctx.get("ui")?.signals();
-  // The tiles V0.2 drew only for the people who run the city (shell/tiles.ts) wait for the city to be read.
-  const office: [HTMLElement, string, string][] = [];
+  // The tiles of apps for some people only (their listing's `for`, shell/tiles.ts) wait for the city to be read.
+  const some: [HTMLElement, OnDesk][] = [];
   // An app that did not come up stays, marked 出错 as in V0.2; its page says why.
   const tiles = apps
-    .filter((a) => a.enabled && !offDesk(a.name, a.publisher))
+    .filter((a) => a.enabled && hasTile(a))
     .map((a) => {
       const button = h(
         "button",
@@ -364,19 +364,19 @@ function appTiles(did: string | undefined): HTMLElement[] {
       );
       colorInto(button, a);
       markTile(button, tileMarks(titleOf(a.name, a.title), a.error, signals?.get(a.name)));
-      if (forOffice(a.name, a.publisher)) {
+      if (forSome(a)) {
         button.hidden = true;
-        office.push([button, a.name, a.publisher]);
+        some.push([button, a]);
       }
       return button;
     });
   const store = device.ctx.get("store");
-  // Nobody is signed in: nobody holds an office, and those tiles stay away.
-  if (office.length > 0 && store && did !== undefined) {
+  // Nobody is signed in: nobody is anything in the city, and those tiles stay away.
+  if (some.length > 0 && store && did !== undefined) {
     void readCity(store, city).then(
       (town) => {
         const here = { resident: town.state.residents.has(did), roles: new Set<string>(town.state.roles.get(did) ?? []) };
-        for (const [button, name, publisher] of office) button.hidden = !tileFor(name, publisher, here);
+        for (const [button, a] of some) button.hidden = !tileFor(a, here);
       },
       () => {},
     );

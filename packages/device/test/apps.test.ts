@@ -37,6 +37,8 @@ function version(v: string, grants: Listing["grants"] = {}, services: readonly s
     category: "AI",
     icon: "a-sheet",
     color: "blue",
+    for: [],
+    desk: true,
     at: 0,
   };
 }
@@ -165,4 +167,14 @@ test("what the person had on the desktop this one replaces is carried: installed
   await apps.uninstall(ID);
   await apps.applyDefaults(CITY, [version("0.1.1", DATA), other], new Set([OTHER]));
   expect(apps.installed(ID)).toBeUndefined();
+});
+
+test("an app installed before listings said whom it is for takes that from its listing, with no new version", async () => {
+  const { apps, changed } = await device();
+  await apps.install(version("0.1.1", DATA), CITY, DATA);
+  const before = changed();
+  await apps.follow([{ ...version("0.1.1", DATA), for: ["coordinator"], desk: false }]);
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", for: ["coordinator"], desk: false, waiting: undefined });
+  // The desktop hears of it and draws its tiles again.
+  expect(changed()).toBeGreaterThan(before);
 });

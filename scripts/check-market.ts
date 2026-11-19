@@ -7,7 +7,7 @@
 
 import "ses";
 import { evaluateBundle } from "@pol/boot/sandbox";
-import { APP_ART, APP_ICONS, manifestOf } from "@pol/device";
+import { APP_ART, APP_ICONS, AUDIENCES, manifestOf } from "@pol/device";
 import { type AppModule, start } from "../packages/app-kit/src/testing.ts";
 import { buildAll } from "./build-market.ts";
 
@@ -23,6 +23,9 @@ for (const app of built) {
     if (![...APP_ICONS, ...APP_ART].includes(app.icon as (typeof APP_ICONS)[number])) {
       throw new Error(`"${app.icon}" is not one of the page's icons or pictures`);
     }
+    // A kind the device does not know would be dropped there, and the app would be shown to everyone.
+    const unknown = app.for.filter((kind) => !(AUDIENCES as readonly string[]).includes(kind));
+    if (unknown.length > 0) throw new Error(`"for" names ${unknown.join(", ")}, not one of ${AUDIENCES.join(", ")}`);
     const manifest = manifestOf(app.code);
     const exports = evaluateBundle(app.name, app.code, { print: () => {} }) as AppModule;
     const device = start(exports, { roles: ["coordinator"] });
