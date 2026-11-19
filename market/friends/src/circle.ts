@@ -210,7 +210,7 @@ export function circleOf(ctx: Ctx, Knows: RecordType<KnowBody>, PetNames: Local<
     profile: () => ({}),
     myName: () => "",
     petOf: (id) => read?.pets.get(id) ?? "",
-    relation: (id) => ({ cities: read !== undefined && read.residents.has(id) ? [read.city] : [] }),
+    relation: (id) => ({ cities: read?.residents.has(id) ? [read.city] : [] }),
     waiting: () => false,
     onMet(listener) {
       metListeners.add(listener);
