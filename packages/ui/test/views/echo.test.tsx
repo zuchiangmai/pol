@@ -232,12 +232,16 @@ test("the wall: each event a small theatre with its date, mark and numbers; the 
   const cell = box.querySelector(".ec-cell") as HTMLElement;
   expect(cell.querySelector(".ec-cell-t")?.textContent).toBe(TALK.title);
   expect(cell.querySelector(".ec-tag")?.textContent).toBe("未统计");
-  expect([...cell.querySelectorAll(".ec-cell-n span")].map((s) => s.textContent)).toEqual(["签到人数 3", "提及 —", "互动 —"]);
+  // Not counted online: the check-ins are said, and no dashes for what was never counted.
+  expect([...cell.querySelectorAll(".ec-cell-n span")].map((s) => s.textContent)).toEqual(["签到人数 3"]);
   // The theatre: four seats, three taken.
   expect(cell.querySelectorAll(".ec-seat")).toHaveLength(4);
   expect(cell.querySelectorAll(".ec-seat.on")).toHaveLength(3);
   // Ended within the month and not yet heard: it waits in the to-do row.
   expect(box.querySelector(".ec-todo-c b")?.textContent).toBe(TALK.title);
+  // The same step on several events: none of them is the screen's primary button.
+  expect(box.querySelector(".ec-todo-c .ec-btn")?.textContent).toBe("开始统计");
+  expect(box.querySelector(".ec-todo-c .ec-btn.primary")).toBeNull();
 
   // 表格: the look is the person's, kept by the app.
   const table = [...box.querySelectorAll(".ec-seg button")].find((b) => b.textContent === "表格") as HTMLElement;
@@ -246,6 +250,18 @@ test("the wall: each event a small theatre with its date, mark and numbers; the 
   expect(calls).toContain("pref:view=table");
   expect(box.querySelector(".ec-table")).not.toBeNull();
   expect(box.querySelector(".ec-tr:not(.head) [role=cell]:nth-child(5)")?.textContent).toBe("67%");
+});
+
+test("an event never counted, with no seats and nothing said in the city, shows one plain 未统计 and no zeros", async () => {
+  const { api } = echo();
+  const none = { n: 0, fill: 0, all: 0, came: 0, walk: 0, scan: 0, manual: 0, registered: 0, rate: null, absent: 0 };
+  const { box } = await draw({ ...api, model: (e, w, full) => ({ ...api.model(e, w, full), seats: none }) }, "");
+  const cell = box.querySelector(".ec-cell") as HTMLElement;
+  expect(cell.querySelector(".ec-th-none")?.textContent).toBe("未统计");
+  expect(cell.querySelector(".ec-th")).toBeNull();
+  expect(cell.querySelector(".ec-tag")).toBeNull();
+  expect(cell.querySelector(".ec-cell-n")).toBeNull();
+  expect(cell.textContent).not.toContain("—");
 });
 
 test("one event: its sentence and numbers, its category set through the app; its links are V0.2's addresses", async () => {
@@ -305,6 +321,9 @@ test("starting a count says the city has no echo service, on the sheet", async (
   const { api } = echo();
   const { box } = await draw(api, `e/${TALK.id}/listen`);
   expect(box.querySelector(".ec-sheet h2")?.textContent).toBe("开始统计");
+  // Only the platforms that can be used are offered (those needing no key here); the rest are said once.
+  expect([...box.querySelectorAll(".ec-sheet .ec-pill")].map((p) => p.firstChild?.textContent)).toEqual(["Hacker News", "Bluesky", "Mastodon"]);
+  expect([...box.querySelectorAll(".ec-sheet-b > .ec-meta")].map((p) => p.textContent)).toContain("另有 18 个平台未配置密钥 · 前往大使馆配置 ›");
   (box.querySelector(".ec-sheet .ec-btn.primary.big") as HTMLElement).click();
   await settle();
   expect(box.querySelector(".ec-sheet-f .ec-say.bad")?.textContent).toBe("no echo service");

@@ -82,7 +82,8 @@ function Home({ os, api, c, w }) {
     {todo.length ? <div className="ec-todo">{todo.map(({ m, kind }) => (
       <a key={kind + m.e.id} className={"ec-todo-c" + (kind === "check" ? " check" : "")} href={"/echo/e/" + m.e.id + (kind === "check" ? "/check" : canHear ? "/listen" : "")}>
         <span><b>{m.e.title}</b><span>{mdLabel(wall(m.e.start, m.e.tz))}</span></span>
-        {kind === "check" ? <Tag tone="warn">{t("待确认 {n}", { n: m.sum.unsure })}</Tag> : <span className="ec-btn primary">{t("开始统计")}</span>}
+        {/* pol: one primary per screen; these are the same step on several events, so none is the primary */}
+        {kind === "check" ? <Tag tone="warn">{t("待确认 {n}", { n: m.sum.unsure })}</Tag> : <span className="ec-btn">{t("开始统计")}</span>}
       </a>))}</div> : null}
     <div className="ec-tools">
       {cats.length ? <div className="ec-seg" role="group" aria-label={t("类别")}>
@@ -94,12 +95,18 @@ function Home({ os, api, c, w }) {
       </div>
     </div>
     {!models.length ? <p className="ec-none">{t("暂无活动")}</p>
-      : look === "wall" ? <div className="ec-wall">{shown.map((m) => { const [mark, tone] = markOf(api, m); return (
+      : look === "wall" ? <div className="ec-wall">{shown.map((m) => { const [mark, tone] = markOf(api, m);
+        /* pol: an event never counted, with no seats and nothing said in the city, has nothing to draw:
+           one plain 未统计 where the theatre would be, no empty arc, no zeros or dashes. Numbers are shown when there are some */
+        const blank = !m.heard && !m.seats.n && !m.pts.length;
+        const nums = m.heard ? [t("签到人数 {n}", { n: fmt.number(m.seats.came) }), t("提及 {n}", { n: fmt.number(m.sum.items) }), t("互动 {n}", { n: fmt.number(m.sum.eng) })]
+          : m.seats.came ? [t("签到人数 {n}", { n: fmt.number(m.seats.came) })] : [];
+        return (
         <a key={m.e.id} className="ec-cell" href={"/echo/e/" + m.e.id}>
-          <span className="ec-cell-th"><Mini m={m} g={GEO.wall} label={m.e.title} /></span>
-          <span className="ec-cell-h"><span>{mdLabel(wall(m.e.start, m.e.tz))}</span><Tag tone={tone}>{mark}</Tag></span>
+          <span className="ec-cell-th">{blank ? <span className="ec-th-none" style={{ width: GEO.wall.w, height: GEO.wall.h }}>{mark}</span> : <Mini m={m} g={GEO.wall} label={m.e.title} />}</span>
+          <span className="ec-cell-h"><span>{mdLabel(wall(m.e.start, m.e.tz))}</span>{blank ? null : <Tag tone={tone}>{mark}</Tag>}</span>
           <b className="ec-cell-t">{m.e.title}</b>
-          <span className="ec-cell-n"><span>{t("签到人数 {n}", { n: fmt.number(m.seats.came) })}</span><span>{m.heard ? t("提及 {n}", { n: fmt.number(m.sum.items) }) : t("提及 —")}</span><span>{m.heard ? t("互动 {n}", { n: fmt.number(m.sum.eng) }) : t("互动 —")}</span></span>
+          {nums.length ? <span className="ec-cell-n">{nums.map((x) => <span key={x}>{x}</span>)}</span> : null}
         </a>); })}</div>
       : <Table {...{ api, shown, cat }} />}
   </>;
@@ -562,7 +569,9 @@ function ListenSheet({ api, e, m, ed, view }) {
   const keys = view?.keys || {}, prices = view?.prices || {}, use = view?.usage || { calls: 0 }, s = view?.settings || { perMonth: 300, perEvent: 40 };
   const [w0, w1] = plan0.from ? [plan0.from, plan0.to] : windowOf(e);
   const oldNews = Date.now() - w0 > 83 * DAY;
-  const avail = (k) => (FREE.has(k) || keys[KEY_OF[k] || "justoneapi"]) && !(k === "news" && oldNews);
+  const keyed = (k) => FREE.has(k) || !!keys[KEY_OF[k] || "justoneapi"];
+  const avail = (k) => keyed(k) && !(k === "news" && oldNews);
+  const unkeyed = SOURCES.filter((k) => !keyed(k)).length;
   const chosen = SOURCES.filter((k) => srcs.has(k) && avail(k));
   const per = (k) => callsOf(k, terms.length, queries.length);
   const calls = Math.min(s.perEvent, chosen.reduce((n, k) => n + per(k), 0));
@@ -607,11 +616,13 @@ function ListenSheet({ api, e, m, ed, view }) {
               onChange={(x) => setQAdd(x.target.value)} onKeyDown={(x) => { if (x.key === "Enter" && qAdd.trim()) { setQueries([...new Set([...queries, qAdd.trim()])].slice(0, 8)); setQAdd(""); } }} /></div>
           {!queries.length ? <span className="ec-meta">{keys.deepseek ? t("开始后自动生成") : t("按关键词检索")}</span> : null}
         </> : null}
-        {GROUPS.map(([g, ks]) => <div key={g}>
+        {/* pol: only the platforms that can be used are offered; those without a key are said once, under them */}
+        {GROUPS.map(([g, ks]) => [g, ks.filter(avail)]).filter(([, ks]) => ks.length).map(([g, ks]) => <div key={g}>
           <b className="ec-lab">{g === "cn" ? t("中文平台") : g === "intl" ? t("国际平台") : t("网页")}</b>
-          <div className="ec-pills">{ks.map((k) => { const ok = avail(k), onk = srcs.has(k) && ok; return (
-            <button key={k} type="button" className={"ec-pill" + (onk ? " on" : "")} disabled={!ok} aria-pressed={onk} onClick={() => { const n = new Set(srcs); n.has(k) ? n.delete(k) : n.add(k); setSrcs(n); }}>
-              {pf[k]}<span>{FREE.has(k) ? t("免费") : ok ? "¥" + fmt.number(prices[k] || 0, { maximumFractionDigits: 2 }) : k === "news" && oldNews ? t("仅限 84 天内") : t("未配置")}</span></button>); })}</div></div>)}
+          <div className="ec-pills">{ks.map((k) => { const onk = srcs.has(k); return (
+            <button key={k} type="button" className={"ec-pill" + (onk ? " on" : "")} aria-pressed={onk} onClick={() => { const n = new Set(srcs); n.has(k) ? n.delete(k) : n.add(k); setSrcs(n); }}>
+              {pf[k]}<span>{FREE.has(k) ? t("免费") : "¥" + fmt.number(prices[k] || 0, { maximumFractionDigits: 2 })}</span></button>); })}</div></div>)}
+        {unkeyed ? <p className="ec-meta">{t("另有 {n} 个平台未配置密钥", { n: unkeyed })} · <a className="ec-link" href={keysHref(e.polis)}>{t("前往大使馆配置 ›")}</a></p> : null}
         <div className="ec-row2"><b className="ec-lab">{t("时间")}</b><span>{mdLabel(wall(w0, e.tz)) + " – " + mdLabel(wall(w1, e.tz))}</span></div>
       </div>
       <div className="ec-sheet-f">

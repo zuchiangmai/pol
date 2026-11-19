@@ -30,7 +30,8 @@
 .ec-bar .home { background: var(--ec-accent); color: var(--ec-on); }
 .ec-bar h1 { margin: 0 0 0 2px; font-size: 22px; font-weight: 700; white-space: nowrap; }
 .ec-bar h1 a { color: inherit; text-decoration: none; }
-.ec-city { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 34%; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--ec-soft); font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* pol: the city's name wraps, never cut (负责人：哪里都不截断) */
+.ec-city { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 34%; padding: 3px 10px 3px 4px; border-radius: 12px; background: var(--ec-soft); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .ec-city .sigil { border-radius: 50%; flex: none; }
 .ec-use { font-size: 13px; color: var(--ec-muted); white-space: nowrap; }
 @container app (max-width: 560px) { .ec-use { display: none; } }
@@ -72,16 +73,18 @@
 
 /* ---------- 所有活动 ---------- */
 .ec-todo { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 20px; }
-.ec-todo-c { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 0 16px; border-radius: 16px; background: var(--ec-card); border: 1px solid var(--ec-line); color: var(--ec-ink) !important; text-decoration: none; }
+.ec-todo-c { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 16px; border-radius: 16px; background: var(--ec-card); border: 1px solid var(--ec-line); color: var(--ec-ink) !important; text-decoration: none; }
 .ec-todo-c.check { background: transparent; border: 1.5px dashed #B9AE9D; }
 .ec-todo-c > span:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ec-todo-c b { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ec-todo-c b { font-weight: 600; overflow-wrap: anywhere; }
 .ec-todo-c span span { font-size: 13px; color: var(--ec-muted); }
 .ec-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 22px 0 14px; }
 .ec-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
 .ec-cell { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; border-radius: 18px; background: var(--ec-card); border: 1px solid var(--ec-line); color: var(--ec-ink) !important; text-decoration: none; }
 .ec-cell:hover { border-color: var(--ec-muted); }
 .ec-cell-th { align-self: center; }
+/* pol: an event with nothing to draw says 未统计 where its theatre would be */
+.ec-th-none { display: grid; place-items: center; max-width: 100%; color: var(--ec-muted); font-size: 13px; }
 .ec-cell-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ec-muted); }
 .ec-cell-h .ec-tag { margin-left: auto; }
 .ec-cell-t { font-size: 15px; font-weight: 600; line-height: 1.35; min-height: 2.7em; }
