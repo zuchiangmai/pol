@@ -31,10 +31,11 @@ const ANY = { ignoreVary: true };
 const NOT_OURS = ["/.well-known/", "/directory/"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const FRESH = ["/market/"];
-// Kept only once a device has asked for them: the language packs, and the heavy parts of 健康 and of reading
-// documents (SQLite and ONNX in WebAssembly, the PDF reader with its fonts and character maps, their workers).
+// Kept only once a device has asked for them: the language packs, the heavy parts of 健康 and of reading
+// documents (SQLite and ONNX in WebAssembly, the PDF reader with its fonts and character maps, their workers),
+// and 同网's iroh endpoint (/near/: its script and its wasm, loaded when 在地传输 first opens).
 const ON_DEMAND =
-  /^\/assets\/l10n\/|\.(wasm|bcmap|pfb|ttf)$|\/(pdf\.worker[.\w-]*\.mjs|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
+  /^\/assets\/l10n\/|^\/near\/|\.(wasm|bcmap|pfb|ttf)$|\/(pdf\.worker[.\w-]*\.mjs|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
 
 async function keepRelease() {
   const cache = await caches.open(KEPT);

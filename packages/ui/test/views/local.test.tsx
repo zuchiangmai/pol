@@ -2,10 +2,12 @@
 //
 // 在地传输's view: V0.2's local, drawn by V0.2's own code into the element
 // the view gives it. With no nearby transport it says what V0.2 said when the
-// service was not there; what came in, kept by the app, is listed under
-// 已接收 and its words copied; a page with no identity offers the way to one.
+// service was not there; with one, it lists the people nearby, moves to a
+// code, keeps what comes in and sends to a person; what came in, kept by the
+// app, is listed under 已接收 and its words copied; a page with no identity
+// offers the way to one.
 
-import type { LocalApi, LocalEntry } from "@pol/app-kit/views/local";
+import type { LocalApi, LocalEntry, LocalOpen, LocalSession } from "@pol/app-kit/views/local";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -127,4 +129,83 @@ test("a page with no identity offers V0.2's two ways in, and both lead to the id
   expect(calls.opened).toBe(0);
   await act(async () => (box.querySelector("[data-login]") as HTMLElement).click());
   expect(went).toEqual(["identity"]);
+});
+
+/** V0.2's framing of one thing handed over: the length of a JSON head, the head, then the bytes. */
+function packed(head: object, body: Uint8Array): Uint8Array {
+  const h = new TextEncoder().encode(JSON.stringify(head));
+  const out = new Uint8Array(4 + h.length + body.length);
+  new DataView(out.buffer).setUint32(0, h.length);
+  out.set(h, 4);
+  out.set(body, 4 + h.length);
+  return out;
+}
+
+test("with a nearby transport: the people nearby are listed, a code moves the page, what comes in is kept, a file goes to a person", async () => {
+  const noted: Omit<LocalEntry, "id" | "at">[] = [];
+  const placed: { code: string; cell: string }[] = [];
+  const sent: { endpoint: string; data: Uint8Array }[] = [];
+  let how: LocalOpen | undefined;
+  const session: LocalSession = {
+    place: async (where) => void placed.push({ ...where }),
+    send: async (endpoint, data) => {
+      sent.push({ endpoint, data });
+      return "direct";
+    },
+    close: () => {},
+  };
+  const history: LocalEntry[] = [];
+  const listeners = new Set<() => void>();
+  const api: LocalApi = {
+    history: () => history,
+    note: async (given) => {
+      noted.push(given);
+      const kept = entry({ ...given, id: `n${noted.length}` });
+      history.unshift(kept);
+      for (const l of listeners) l();
+      return kept;
+    },
+    subscribe: (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    open: async (given) => {
+      how = given;
+      return session;
+    },
+  };
+  const box = await draw(api, shell().os);
+  await shown(box, "同一网络中暂无他人");
+  expect(how?.topic).toBe("local");
+  expect(placed).toEqual([{ code: "", cell: "" }]);
+
+  const bob = "bb".repeat(32);
+  act(() => how?.onPeers([{ who: "did:zu:bob000000000000", name: "Bob", endpoint: bob, how: "geo" }]));
+  await shown(box, "Bob");
+  expect(box.querySelector(`[data-file="${bob}"]`)).not.toBeNull();
+  expect(box.querySelector("[data-people]")?.textContent).toContain("附近");
+
+  const code = box.querySelector("[data-code]") as HTMLInputElement;
+  code.value = "1234";
+  act(() => code.dispatchEvent(new Event("input")));
+  expect(placed.at(-1)?.code).toBe("1234");
+
+  await act(async () =>
+    how?.onGot({ who: "did:zu:bob000000000000", name: "Bob", data: packed({ kind: "text" }, new TextEncoder().encode("你好")), via: "relay" }),
+  );
+  await vi.waitFor(() => expect(noted).toHaveLength(1));
+  expect(noted[0]).toMatchObject({ dir: "in", who: "did:zu:bob000000000000", kind: "text", text: "你好", via: "relay" });
+  await shown(box, "已接收");
+
+  // A file picked for Bob is packed as V0.2 packed it and handed to the session.
+  (box.querySelector(`[data-file="${bob}"]`) as HTMLElement).click();
+  const pick = box.querySelector("[data-pick]") as HTMLInputElement;
+  const file = new File([new Uint8Array([1, 2, 3])], "a.bin", { type: "application/octet-stream" });
+  Object.defineProperty(pick, "files", { value: [file], configurable: true });
+  await act(async () => pick.dispatchEvent(new Event("change")));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.endpoint).toBe(bob);
+  expect([...(sent[0]?.data.slice(-3) ?? [])]).toEqual([1, 2, 3]);
+  await vi.waitFor(() => expect(noted).toHaveLength(2));
+  expect(noted[1]).toMatchObject({ dir: "out", who: "did:zu:bob000000000000", kind: "file", file: "a.bin", size: 3, via: "direct" });
 });

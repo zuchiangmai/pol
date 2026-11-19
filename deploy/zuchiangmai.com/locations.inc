@@ -44,6 +44,53 @@ location /.well-known/ {
     client_max_body_size 110m;
 }
 
+# Same-network transfer (packages/host/src/plugins/near.ts): the host tells
+# which network a device is on from the last entry of X-Forwarded-For, the
+# one the platform's proxy in front of this server wrote. So that entry stays
+# the last, the header is passed on as it came, not with this server's peer
+# added. A list waits up to 25 seconds for a change.
+location /.well-known/pol-near {
+    proxy_pass http://127.0.0.1:$pol_host_port;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 90s;
+    proxy_send_timeout 90s;
+    # A card is at most 40 KiB, a word 16 KiB.
+    client_max_body_size 64k;
+}
+# Only the relay on this machine asks this, straight at the host's port.
+location = /.well-known/pol-near/_access {
+    return 404;
+}
+
+# The iroh relay (pol-iroh-relay.service on 127.0.0.1:3340): a device's
+# iroh connects to wss://zuchiangmai.com/relay, end to end encrypted QUIC
+# inside; the relay only carries bytes, and only for endpoints the host
+# holds a card for. /ping is how iroh in the browser times its way to the
+# relay. Exact locations: they come before V0.2's addresses below, so
+# /relay/<name> (V0.2's rooms) stays gone.
+location = /relay {
+    proxy_pass http://127.0.0.1:3340;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+}
+location = /ping {
+    proxy_pass http://127.0.0.1:3340;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    add_header Cache-Control "no-store" always;
+}
+
 # A built file's name carries a hash of its content, so it never changes.
 # A name that is not here is a 404, never the page: a script asked for by
 # an older page must fail as a missing file, not arrive as HTML.
@@ -80,6 +127,8 @@ location = /manifest.webmanifest {
 # V0.2's server interfaces: relay, rooms, files by hash, sites, DID logs,
 # transparency log, AI, transcription, and the rest. V0.3 has none of
 # them; a client is told so plainly instead of being given the page.
+# /relay and /ping themselves are the iroh relay's again (above); /near is
+# gone, V0.3's is /.well-known/pol-near.
 location ~ ^/(hub|relay|near|drop|geo|ping|_node|ns|l10n|ai|stt|watcher|files|sites|u|p|log|pod|did)(/|$) {
     default_type application/json;
     add_header Cache-Control "no-cache" always;

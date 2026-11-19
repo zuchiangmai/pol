@@ -14,7 +14,7 @@ market/<短名>/
 
 - `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/device/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
 - `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（slots、store、city、clock）；要本机数据再加 `"data"`。
-- `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。
+- `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。`near.topics` 是它经同网（`ctx.near`，可选的服务）和附近的设备收发的话题。
 
 照 `market/bulletin` 写。工具在 `packages/app-kit/src/`，先读完再动手：
 

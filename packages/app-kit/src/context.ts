@@ -8,6 +8,7 @@ import type {
   DataService,
   FileService,
   KeyService,
+  NearService,
   RandomService,
   RecordClient,
   ServiceError,
@@ -29,6 +30,11 @@ export interface AppServices {
   readonly keys: Pick<KeyService, "sign">;
   /** Files records point at: kept on this device at once, given to the city's host afterwards. */
   readonly files: Pick<FileService, "put" | "read" | "state" | "watch">;
+  /**
+   * 同网: the devices nearby with the same page open, and bytes handed to them end-to-end encrypted. Only the topics in
+   * the app's `near.topics` grant; a session closes when the app unloads.
+   */
+  readonly near: Pick<NearService, "open">;
   /** A resident's space on the city's host (packages/garden): who holds a name, what a person keeps. */
   readonly garden: {
     find(name: string): Promise<string | undefined>;
@@ -74,12 +80,14 @@ export type AppContext<K extends keyof AppServices = keyof AppServices, O extend
     effect(fn: () => () => void, label?: string): () => void;
   };
 
-/** What the person grants at install, in the shape of the app's row (`keys.types`, `data.read`, `data.write`, `files.write`). */
+/** What the person grants at install, in the shape of the app's row (`keys.types`, `data.read`, `data.write`, `files.write`, `near.topics`). */
 export interface Grants {
   readonly keys?: { readonly types: readonly string[] };
   readonly data?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
   /** Media types the app may keep with ctx.files, as `image/png` or `image/*`. */
   readonly files?: { readonly write?: readonly string[] };
+  /** What the app may open with ctx.near, as `local`. */
+  readonly near?: { readonly topics: readonly string[] };
 }
 
 /** An app's `inject`: the services it needs, or those it needs and those it can do without. */

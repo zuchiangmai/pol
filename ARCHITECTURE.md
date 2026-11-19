@@ -65,7 +65,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 | 包 | 职责 | `ctx` 键 |
 |---|---|---|
-| `host-http` | 路由；各插件在上面登记自己的接口 | `ctx.http` |
+| `host-http` | 路由；各插件在上面登记自己的接口。接口拿到请求、`/.well-known/` 后面的路径，和直接连进来的地址（`peer`，前面有代理时是代理）；连接断了，请求的 `signal` 就中止 | `ctx.http` |
 | `host-records` | 收、存、查记录；每人一个 SQLite（0098） | `ctx.records` |
 | `host-sync` | `zu-diff` 与 `zu-live` | `ctx.sync` |
 | `host-blobs` | 文件 | `ctx.blobs` |
@@ -92,6 +92,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `device` 的 `CityService` | 应用看城的唯一窗口：在哪座城、本人的职务、谁任什么职 | `ctx.city` |
 | `device` 的 `ClockService` | 时间；隔间里没有时钟 | `ctx.clock` |
 | `device` 的 `RandomService` | 随机字节；隔间里没有 `crypto` | `ctx.random` |
+| `device` 的 `NearService` | 同网：附近开着同一页的设备经本城主机互相看见，名片由本人签、逐张验过才列出；东西经 iroh 端到端加密地递（wasm 在 `apps/web/public/near/`，第一次打开时才载入）。不在必需名单里；应用要行的 `intercept.near.topics` | `ctx.near` |
 
 `zu`（协议核心）是库，没有 `ctx` 键。
 
@@ -214,7 +215,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | 5 | AI、转写、取链接卡片 | 主机上三种服务的提供者；录音是设备内核的服务 | 助手、现场的全场观点、档案馆整理、录制 |
 | 6 | 网站托管 | 个人页已有（garden，`/@名字`，由页面读记录画出）；还缺主机直接出网页（不跑脚本也能看、能被搜到）和播客的订阅地址 | 园地、播客 |
 | 7 | 外部平台 | 主机上的提供者（Social Layer、传播追踪） | Social Layer、回声 |
-| 8 | 相机扫码、设备直连 | 设备内核的服务 | 友人、健康服务台、护照、在地传输 |
+| 8 | 相机扫码、设备直连 | 设备内核的服务；在地传输的主机一面已有（`packages/host` 的 `near` 一行：谁看得见谁、握手的信箱、iroh 中继的放行，名片由主机验签；部署里另起 iroh 中继 `pol-iroh-relay`） | 友人、健康服务台、护照、在地传输 |
 | 9 | 检测室 | 主机上的服务；应用进健康组（`isolate`） | 健康、健康服务台 |
 | 10 | 化名 | 签名服务按应用加标签派生钥匙 | 现场的匿名想法 |
 

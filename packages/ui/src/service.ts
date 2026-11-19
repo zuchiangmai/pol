@@ -353,7 +353,8 @@ export class UiService extends Service {
           () => names.delete(did),
         );
       }
-      return names.get(did) ?? fallback ?? shortName(did);
+      // An empty fallback (a card with no name on it) says nothing: the short form of the DID, as for no fallback.
+      return names.get(did) ?? (fallback || shortName(did));
     };
     ctx.effect(() => () => unwatchNames?.(), "ui.names");
 

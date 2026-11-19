@@ -7,12 +7,14 @@
 #
 # Back to the previous release: /srv/pol is pointed at /srv/pol-previous (one
 # symlink, renamed into place), and /srv/pol-previous at the release rolled
-# back from, so running it twice goes forward again. The host is restarted,
-# nginx reloaded (each release carries its own locations), and the live port
-# checked. /srv/pol-data is not touched.
+# back from, so running it twice goes forward again. The host and the iroh
+# relay (pol-iroh-relay, which reads its config from the live release) are
+# restarted, nginx reloaded (each release carries its own locations), and the
+# live port checked. /srv/pol-data is not touched.
 #
-# Back to V0.2: pol and its nginx site are stopped and disabled, and V0.2's
-# services (V02_UNITS) are enabled and started again on port 8000. V0.2's data
+# Back to V0.2: pol, its iroh relay and its nginx site are stopped and
+# disabled, and V0.2's services (V02_UNITS, its own iroh-relay.service on the
+# same port among them) are enabled and started again on port 8000. V0.2's data
 # directory was only read by the release (backup.sh copied it), so V0.2 starts
 # on its data as it was at the switch. What residents wrote to V0.3 in
 # between stays in /srv/pol-data: not lost, and not seen by V0.2.
@@ -83,6 +85,8 @@ for unit in $V02_UNITS; do systemctl cat "$unit" >/dev/null || { echo "no unit $
 # pol off port 8000. Its files, its release directories and /srv/pol-data
 # stay; the nginx site is only unlinked (it stays in sites-available).
 sudo systemctl disable --now --quiet pol
+# Its relay holds 127.0.0.1:3340, where V0.2's iroh-relay.service listens.
+if systemctl cat pol-iroh-relay >/dev/null 2>&1; then sudo systemctl disable --now --quiet pol-iroh-relay; fi
 sudo rm -f /etc/nginx/sites-enabled/pol
 sudo nginx -t
 sudo systemctl reload nginx
@@ -105,8 +109,17 @@ sudo mv -Tf /srv/pol.new /srv/pol
 # The release rolled back from becomes the previous one: running this again goes forward.
 sudo ln -sfn "$current" /srv/pol-previous
 sudo cp /srv/pol/deploy/zuchiangmai.com/pol.service /etc/systemd/system/pol.service
+# The iroh relay as that release has it; a release from before it had none.
+relay=/srv/pol/deploy/zuchiangmai.com/pol-iroh-relay.service
+if [ -f "$relay" ]; then sudo cp "$relay" /etc/systemd/system/pol-iroh-relay.service; fi
 sudo systemctl daemon-reload
 sudo systemctl restart pol
+if [ -f "$relay" ]; then
+  sudo systemctl enable --quiet pol-iroh-relay
+  sudo systemctl restart pol-iroh-relay
+elif systemctl cat pol-iroh-relay >/dev/null 2>&1; then
+  sudo systemctl disable --now --quiet pol-iroh-relay
+fi
 sudo nginx -t
 sudo systemctl reload nginx
 for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done

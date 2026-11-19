@@ -10,8 +10,8 @@
    pol: V0.2's src/apps/local/index.js on the page's side, kept as it was; V0.2 drew it with os.view, here mountLocal
    draws it into the element the view (view.jsx) gives it and returns what takes it down. What V0.2 asked of os is
    asked of the app's api (@pol/app-kit/views/local, market/local/src/history.ts):
-   - the nearby channel is api.open (V0.2: the near service, os.need("near")). pol gives apps no nearby transport yet:
-     it throws, and the page says what V0.2 said when the service was not there (同网服务未开启);
+   - the nearby channel is api.open (V0.2: the near service, os.need("near")): the kernel's 同网, ctx.near. On a device
+     without it, it throws, and the page says what V0.2 said when the service was not there (同网服务未开启);
    - what was received is kept by the app on this device (api.history, api.note): who, when, which way, a file's name
      and size, a text's words, shown under 已接收 the next time the page opens too. A file's bytes stay in this page's
      memory, as in V0.2; what was sent is kept as well, and not drawn (V0.2 drew only what came in);

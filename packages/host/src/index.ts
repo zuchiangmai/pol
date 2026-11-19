@@ -10,6 +10,7 @@ export * from "./endpoints.ts";
 export * from "./handles.ts";
 export * from "./http.ts";
 export * from "./live.ts";
+export * from "./near.ts";
 export * from "./person.ts";
 export * from "./query.ts";
 export * from "./rasl.ts";

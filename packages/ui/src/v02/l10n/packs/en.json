@@ -3333,7 +3333,8 @@
   "0ejuxgpyisu": "Health uses the open source components and data below. Thanks to their authors",
   "19bl8nsu78g": "Components",
   "25usjpvfib3": "Full license texts",
-  "1ienvyv7j2e": "About"
+  "1ienvyv7j2e": "About",
+  "0xqupmiyh3q": "Keep your weight, blood pressure, glucose, heart rate and other readings on this device: enter them by hand, import from Apple Health, or photograph a lab report to read it (done on the device). Data is encrypted and stored on this device, not in the cloud; back it up with a password or export it as a spreadsheet."
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
@@ -4181,8 +4182,7 @@
   "254vfr5pymg": "Locating",
   "2c35ysif8md": "I have an account",
   "1m113a6hexz": "Sign in to your account",
-  "0zd0vfa0xo4": "I have an account",
-  "11mrz3aas1v": "Send files and text to devices nearby"
+  "0zd0vfa0xo4": "I have an account"
  },
  "log": {
   "15faolw6ak5": "Log",
