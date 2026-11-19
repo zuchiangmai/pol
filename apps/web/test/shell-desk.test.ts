@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 import { arriving, back, backTitle, cameFrom, leaving } from "../src/shell/back.ts";
 import { storageKeeper } from "../src/shell/installed.ts";
-import { failedLine, tileMarks } from "../src/shell/tiles.ts";
+import { failedLine, forOffice, tileFor, tileMarks } from "../src/shell/tiles.ts";
 
 test("an app that did not come up is marked 出错, with no count or dot, and its page says why", () => {
   const marks = tileMarks("活动", "did not load", { waiting: 3, label: "", unread: true });
@@ -79,4 +79,29 @@ test("the browser is asked once to keep the storage, when an identity is first h
   expect(keeper.asked()).toBe(true);
   // A browser with no such question asks nothing.
   expect(storageKeeper(null).asked()).toBe(true);
+});
+
+test("the tiles V0.2 drew only for the people who run the city follow the person's office", () => {
+  const who = (resident: boolean, ...roles: string[]) => ({ resident, roles: new Set(roles) });
+  // Everyone has every other app's tile, read or not.
+  expect(tileFor("events", "pol", undefined)).toBe(true);
+  expect(forOffice("events", "pol")).toBe(false);
+  // Until the city has been read, an office's tile is not drawn.
+  expect(forOffice("embassy", "pol")).toBe(true);
+  expect(tileFor("embassy", "pol", undefined)).toBe(false);
+  // 策展: coordinators and curators.
+  expect(tileFor("curate", "pol", who(true))).toBe(false);
+  expect(tileFor("curate", "pol", who(true, "curator"))).toBe(true);
+  expect(tileFor("curate", "pol", who(true, "coordinator"))).toBe(true);
+  expect(tileFor("curate", "pol", who(true, "inviter"))).toBe(false);
+  // 大使馆: coordinators, and an inviter who lives here; 回声: coordinators only.
+  expect(tileFor("embassy", "pol", who(true, "curator"))).toBe(false);
+  expect(tileFor("embassy", "pol", who(true, "coordinator"))).toBe(true);
+  expect(tileFor("embassy", "pol", who(true, "inviter"))).toBe(true);
+  expect(tileFor("embassy", "pol", who(false, "inviter"))).toBe(false);
+  expect(tileFor("echo", "pol", who(true, "inviter"))).toBe(false);
+  expect(tileFor("echo", "pol", who(true, "coordinator"))).toBe(true);
+  // A resident's own app that happens to have the name is anyone's.
+  expect(tileFor("embassy", "did:zu:someone", who(true))).toBe(true);
+  expect(forOffice("embassy", "did:zu:someone")).toBe(false);
 });
