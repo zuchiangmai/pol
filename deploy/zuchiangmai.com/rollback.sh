@@ -34,7 +34,6 @@ for arg in "$@"; do
   esac
 done
 
-SITE=https://zuchiangmai.com
 values=${POL_VALUES:-$HOME/.config/pol/zuchiangmai.com.env}
 
 die() {
@@ -53,6 +52,10 @@ value() {
 HOST=$(value PROD_SSH_HOST)
 DID_DIRECTORY=$(value DID_DIRECTORY)
 V02_UNITS=$(value V02_UNITS)
+# The public address checked last; production leaves SITE out (deploy.sh says why).
+SITE=$(value SITE)
+SITE=${SITE:-https://zuchiangmai.com}
+[[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
 [[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
 [[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
 if [ "$to_v02" = 1 ]; then

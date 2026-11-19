@@ -72,7 +72,6 @@ if [ "$layer_only" = 1 ] && [ "$first$create" != 00 ]; then
   exit 2
 fi
 
-SITE=https://zuchiangmai.com
 # The Node of the preview (deploy/polis.exe.xyz/deploy.sh), from nodejs.org, checked against its SHA-256 list.
 NODE_VERSION=v22.23.4
 
@@ -101,6 +100,12 @@ SERVICE_USER=$(value SERVICE_USER)
 DID_DIRECTORY=$(value DID_DIRECTORY)
 V02_DATA_DIR=$(value V02_DATA_DIR)
 V02_UNITS=$(value V02_UNITS)
+# The public address checked after the switch. Production leaves SITE out; a
+# rehearsal on a stand-in machine sets the stand-in's address, so that it never
+# asks the real one.
+SITE=$(value SITE)
+SITE=${SITE:-https://zuchiangmai.com}
+[[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
 [[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
 [[ "$SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SERVICE_USER is missing or not a user name"
 [[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
