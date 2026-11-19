@@ -61,7 +61,7 @@ function standInApi() {
         else kept.set(k, json);
       },
     },
-    former: () => undefined,
+    former: async () => undefined,
     results: () => [],
     took: async () => {},
     detach: (type) => Promise.reject(new Error(`no ${type}`)),

@@ -1,5 +1,11 @@
 # 活动
 
+## 0.1.4 — 2026-11-19
+
+- 门票是真的了：本人手机现签一张 `ev/ticket`（`@pol/app-kit/ticket` 的 `mintTicket`，`ctx.keys.sign`，不写进记录、不发出去，不弹窗，zumind 0142），画成二维码，每 30 秒换一张；应用注入 `keys`，授权多了 `ev/ticket`。
+- 主办扫码：`readTicket` 核对城、这一场、时间（一分钟内）和签名（`ctx.store.verify`）；`checkIn(…, { ticket })` 从门票签过的那份再核一遍，对得上写 `ev/seen`（`how: "scan"`），过了一分钟的报错并标 `stale`（视图给「手动签到」），别场、别城、别人的、被改过的不签。
+- 徽章凭证（`badge`）、纪念章、推到别的城、Luma 照旧说明还没有。
+
 ## 0.1.3 — 2026-11-19
 
 - 封面图是真的了：视图先在页面上把图缩小（V0.2 的 `lib/image.js`），字节交给应用，`ctx.files` 立刻存在本机，活动的 `coverFile` 指着它，记录送到本城时文件跟着送；断网也能换封面。海报、抽屉、公开页、编辑页经 `os.file` 显示（`<Poster os cover>`）。新建、复制时选的图一样。

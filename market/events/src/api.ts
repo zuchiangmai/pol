@@ -12,6 +12,12 @@
 // is optional: when the city does not run one, `serves` says so and the
 // method rejects in words the view shows.
 //
+// A door ticket (app-kit/ticket.ts) is signed by the person's key on the spot and
+// travels only in its QR; the host's device reads it, and checking someone in with
+// it writes ev/seen `how: "scan"`. The ticket is checked again in checkIn, from
+// its signed header: the view hands back what readTicket gave, but the decision
+// is made where the record is written.
+//
 // Who may do what is judged in each action, as V0.2's rules say (EVENTS.md):
 // anyone with an identity makes an event and signs up; a host edits, starts,
 // ends, cancels, lets people in and checks them in; the first host or a
@@ -41,6 +47,7 @@ import {
   Seen,
   Trash,
 } from "@pol/app-kit";
+import { checkTicket, mintTicket, readTicketCode, TICKET_CODE, type TicketWhy, verifyTicket } from "@pol/app-kit/ticket";
 import {
   type CheckHow,
   CREW_MAX,
@@ -53,13 +60,13 @@ import {
   type Seen as SeenMarks,
   WHY_MAX,
 } from "@pol/app-kit/views/events";
-import type { ValueMap } from "@pol/zu";
+import { base64urlEncode, encode, type Header, type ValueMap } from "@pol/zu";
 import { endOf, type Folded, fold } from "./fold.ts";
 import { notYet } from "./later.ts";
 
 /** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", (typeof OPTIONAL)[number]>;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
 
 /** Where this device keeps the page's choices and what the person has seen (ctx.data types). */
 export const PREF = "events/pref";
@@ -212,6 +219,26 @@ export function takenBody(x: Record<string, unknown>, group: string, now: number
   };
 }
 
+/** Why a ticket did not let someone in, in V0.2's words (the view's checkin.tsx says the same). */
+const TICKET_WHY: Readonly<Record<Exclude<TicketWhy, "">, string>> = {
+  bad: "这不是门票，或者门票被改过",
+  city: "这是别场活动的门票",
+  event: "这是别场活动的门票",
+  who: "门票与出示的人不符",
+  old: "门票已过期，可能是截图。请对方打开门票现场出示；仍然无效时请对方校准手机时间",
+  early: "对方手机的时间比本机快，请对方校准手机时间后再出示",
+};
+
+/** A ticket that does not count. A `stale` one (older than a minute) lets the view offer a manual check-in instead. */
+const ticketRefused = (why: Exclude<TicketWhy, "">): Error =>
+  Object.assign(new Error(TICKET_WHY[why]), why === "old" ? { stale: true } : {});
+
+/** The signed header a ticket handed back by the view carries; undefined when it carries none. */
+const headerOf = (ticket: unknown): Header | undefined => {
+  const header = typeof ticket === "object" && ticket !== null ? (ticket as { header?: unknown }).header : undefined;
+  return typeof header === "object" && header !== null ? (header as Header) : undefined;
+};
+
 /** What a failed service call says to the person: the service's sentence. */
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -345,12 +372,26 @@ export function eventsOf(ctx: Ctx): EventsApi {
     return { id: ref(who, key), key };
   };
 
-  const check = async (e: Ev, who: string, undo: boolean): Promise<void> => {
+  const check = async (e: Ev, who: string, undo: boolean, how: "manual" | "scan" = "manual"): Promise<void> => {
     await Seen.put(ctx.store, {
       key: `${e.key}~${who}`,
       to: e.polis,
-      body: undo ? { who, event: e.id, undo: true } : { who, event: e.id, how: "manual" },
+      body: undo ? { who, event: e.id, undo: true } : { who, event: e.id, how },
     });
+  };
+  /** Whether `ticket` lets `who` into `e` now: read again from its signed header, checked, and its signature verified. */
+  const admit = async (e: Ev, who: string, ticket: unknown): Promise<void> => {
+    const header = headerOf(ticket);
+    let read: ReturnType<typeof readTicketCode>;
+    try {
+      read = header ? readTicketCode(TICKET_CODE + base64urlEncode(encode(header))) : undefined;
+    } catch {
+      read = undefined;
+    }
+    if (!read) throw ticketRefused("bad");
+    const why = checkTicket(read, { city: e.polis, event: e.id, who, now: now() });
+    if (why !== "") throw ticketRefused(why);
+    if (!(await ctx.store.verify(read.header).catch(() => false))) throw ticketRefused("bad");
   };
 
   const decisionMark = (e: Ev, who: string): string | null => {
@@ -507,8 +548,8 @@ export function eventsOf(ctx: Ctx): EventsApi {
       await load();
     },
     async checkIn(e, who, how: CheckHow = {}) {
-      if (how.ticket !== undefined) notYet("tickets");
       let x = mustHost(e);
+      if (how.ticket !== undefined) await admit(x, who, how.ticket);
       if (how.add && !x.going.has(who)) {
         if (x.guests.length >= GUESTS_MAX) throw new Error(`没有报名。直接加的人已满 ${GUESTS_MAX} 个，不能再加入并签到`);
         await change(x, { guests: [...x.guests, who] });
@@ -518,7 +559,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
       if (how.ok) {
         await Decisions.put(ctx.store, { key: `${x.id}~${who}`, to: x.polis, body: { event: x.id, who, ok: true } });
       }
-      await check(x, who, false);
+      await check(x, who, false, how.ticket === undefined ? "manual" : "scan");
       await load();
       return true;
     },
@@ -549,8 +590,13 @@ export function eventsOf(ctx: Ctx): EventsApi {
       await load();
     },
 
-    ticket: async () => notYet("tickets"),
-    readTicket: async () => notYet("tickets"),
+    async ticket(e) {
+      // Signed now and never written: the QR carries it (zumind 0142: no dialog).
+      return mintTicket((input, body) => ctx.keys.sign(input, body), mustMe(), e.polis, e.id, now());
+    },
+    async readTicket(e, code) {
+      return verifyTicket(code, { city: e.polis, event: e.id, now: now() }, (header) => ctx.store.verify(header));
+    },
     async uploadCover(e, picture) {
       if (!/^image\//.test(picture.type)) throw new Error("仅支持图片");
       if (e !== null) mustHost(e);

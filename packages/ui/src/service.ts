@@ -28,6 +28,7 @@ import { bootL10n } from "./v02/l10n/load.js";
 import { backdrop } from "./v02/lib/sheet-core.js";
 import { VERSION } from "./version.ts";
 import { VIEWS } from "./views/index.ts";
+import { appTitle } from "./words.ts";
 
 declare module "cordis" {
   interface Context {
@@ -378,10 +379,12 @@ export class UiService extends Service {
       name: nameOf,
       who: (did) => did,
       seat: () => null,
-      title: () =>
-        apps()
+      title: () => {
+        const app = apps()
           ?.list()
-          .find((app) => app.name === plugin)?.title ?? plugin,
+          .find((a) => a.name === plugin);
+        return app ? appTitle(plugin, app.title) : plugin;
+      },
       toast,
       go: (path) => m.place?.to(addressOf(path)),
       sheet: sheetFor(plugin),

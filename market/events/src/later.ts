@@ -3,7 +3,6 @@
 // one says so, plainly, when it is called; the view keeps its entry.
 
 const MISSING = {
-  tickets: "tickets are not signed yet: the kernel does not sign door tickets",
   ai: "keepsakes are not drawn yet: the city's host has no service that draws pictures",
   badges: "Open Badges credentials are not signed yet: the kernel does not sign them",
   calendars: "Luma is not carried: the city's host has no Luma service; events are taken in from Social Layer only",

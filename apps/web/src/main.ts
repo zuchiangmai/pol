@@ -14,7 +14,7 @@ import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
 import { deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
-import { domain, onWords } from "@pol/ui/words";
+import { domain, onWords, appTitle as titleOf } from "@pol/ui/words";
 import {
   type AuditEntry,
   authorize,
@@ -282,9 +282,14 @@ function appTiles(): HTMLElement[] {
   return apps
     .filter((a) => a.enabled)
     .map((a) => {
-      const button = h("button", { class: `tile ${markClass(a)}`, onclick: () => go(`/app/${a.id}`) }, markOf(a), h("span", {}, a.title));
+      const button = h(
+        "button",
+        { class: `tile ${markClass(a)}`, onclick: () => go(`/app/${a.id}`) },
+        markOf(a),
+        h("span", {}, titleOf(a.name, a.title)),
+      );
       colorInto(button, a);
-      markTile(button, tileMarks(a.title, a.error, signals?.get(a.name)));
+      markTile(button, tileMarks(titleOf(a.name, a.title), a.error, signals?.get(a.name)));
       return button;
     });
 }
@@ -843,7 +848,7 @@ async function appPage(token: number): Promise<void> {
     markOf(installed ?? { icon: "a-sheet", color: "blue" }),
   );
   if (installed) colorInto(dot, installed);
-  show(token, bar(installed?.title ?? tHall("应用"), dot, false), cityStatus.line(), box);
+  show(token, bar(installed ? titleOf(installed.name, installed.title) : tHall("应用"), dot, false), cityStatus.line(), box);
 }
 
 /** /settings/<name>/…: the page the plugin app-<name> shows through the React layer (日志, 语言与数据); 设置 when it shows none. */
@@ -942,7 +947,10 @@ const prefixed: readonly (readonly [string, Route<Draw>])[] = [
     "/app/",
     {
       draw: appPage,
-      title: (path) => device.ctx.get("apps")?.installed(path.slice("/app/".length).split("/")[0] ?? "")?.title ?? tHall("应用"),
+      title: (path) => {
+        const shown = device.ctx.get("apps")?.installed(path.slice("/app/".length).split("/")[0] ?? "");
+        return shown ? titleOf(shown.name, shown.title) : tHall("应用");
+      },
     },
   ],
   ["/settings/", { draw: settingsPage, title: named(() => tKiln("设置")) }],

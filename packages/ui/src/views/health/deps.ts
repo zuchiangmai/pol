@@ -114,7 +114,7 @@ export async function createDeps(
   let former: Former | FormerError | undefined;
   if (me && !ours) {
     try {
-      former = await openExisting(source, api.former());
+      former = await openExisting(source, await api.former());
     } catch (e) {
       former = e instanceof FormerError ? e : new FormerError(String(e));
     }

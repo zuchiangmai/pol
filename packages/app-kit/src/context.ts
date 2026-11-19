@@ -7,6 +7,7 @@ import type {
   ClockService,
   DataService,
   FileService,
+  KeyService,
   RandomService,
   RecordClient,
   ServiceError,
@@ -21,6 +22,11 @@ export interface AppServices {
   readonly clock: Pick<ClockService, "now" | "zone">;
   readonly data: Pick<DataService, "read" | "write" | "remove">;
   readonly random: Pick<RandomService, "bytes">;
+  /**
+   * The person's key: signs a record header for the app without writing it (a door ticket, app-kit/ticket.ts). Only
+   * the types in the app's `keys.types` grant; no dialog unless the device marks the type sensitive (zumind 0142).
+   */
+  readonly keys: Pick<KeyService, "sign">;
   /** Files records point at: kept on this device at once, given to the city's host afterwards. */
   readonly files: Pick<FileService, "put" | "read" | "state" | "watch">;
   /** A resident's space on the city's host (packages/garden): who holds a name, what a person keeps. */

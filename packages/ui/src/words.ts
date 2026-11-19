@@ -61,3 +61,11 @@ export const dir = (): "ltr" | "rtl" => dirOf(lang());
  * packs it needs are loaded, `<html lang dir>` follows, and `onWords` listeners are called.
  */
 export const applyLanguages = (list: readonly string[]): Promise<void> => applyPrefs(list);
+
+/**
+ * An installed app's name in the person's language. The apps that came from
+ * V0.2 have their names in V0.2's language packs, under the app's own domain
+ * with the context "manifest.name"; a name nobody translated comes back as it
+ * is, so this is safe for any app.
+ */
+export const appTitle = (app: string, title: string): string => domain(app)(title, { $ctx: "manifest.name" });

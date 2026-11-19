@@ -51,11 +51,12 @@ export interface HealthApi {
     set(key: string, json: string | undefined): Promise<void>;
   };
   /**
-   * Who the person was under V0.2 on this device, when the upgrade has said
-   * (V0.2's identity id, 64 hex characters). Undefined: not known; the view
-   * then looks for one V0.2 health database on this origin.
+   * Who the person was under V0.2, as the upgrade said in their own v02/from
+   * record (V0.2's identity id, 64 hex characters). Undefined: not known, or
+   * the person linked several V0.2 identities; the view then looks for one V0.2
+   * health database on this origin, or the identity V0.2 had in use.
    */
-  former(): string | undefined;
+  former(): Promise<string | undefined>;
   /** Results addressed to the person, oldest first. */
   results(): readonly HealthResult[];
   /** Notes on this device that a result is kept in the person's database, so it is not opened again. Signs nothing. */
