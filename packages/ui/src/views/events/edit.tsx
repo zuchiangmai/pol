@@ -24,7 +24,8 @@ export function EditPage({ os, api, e, run, renderSlot, owner }: PageProps) {
   /* 编辑前的样子：原来的时间没动就照留着，过去的也行 */
   const was = useMemo(() => draftOf(at), [at]);
   const [opts, setOpts] = useState<Opts>({ plan: e.plan, approve: e.approve });
-  const [err, setErr] = useState("");
+  /* pol: as on the new page, an error of the form's own check goes once its field is filled */
+  const [err, setErr] = useState({ msg: "", check: false });
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
   const city = api.cityOf(e);
@@ -34,7 +35,7 @@ export function EditPage({ os, api, e, run, renderSlot, owner }: PageProps) {
   const save = async () => {
     if (going.current) return;
     const w = checkDraft(d, was);
-    if (typeof w === "string") return setErr(w);
+    if (typeof w === "string") return setErr({ msg: w, check: true });
     const about = d.about.trim(),
       tags = cleanTags(d.tags);
     const patch: Record<string, unknown> = {};
@@ -55,16 +56,16 @@ export function EditPage({ os, api, e, run, renderSlot, owner }: PageProps) {
     /* 挪了开始时间，议程整张跟着从现在的开始挪到新的开始，不然各段还停在原来那天 */
     const shift = w.start - e.start;
     if (patch.start !== undefined && shift && e.agenda.length) patch.agenda = e.agenda.map((x: { at: number }) => ({ ...x, at: x.at + shift }));
-    if (!Object.keys(patch).length) return setErr("");
+    if (!Object.keys(patch).length) return setErr({ msg: "", check: false });
     going.current = true;
     setBusy(true);
-    setErr("");
+    setErr({ msg: "", check: false });
     try {
       await api.edit(e, patch);
       setAt((x: typeof e) => ({ ...x, ...patch }));
       os.toast(t("已保存"));
     } catch (x) {
-      setErr((x as Error).message);
+      setErr({ msg: (x as Error).message, check: false });
     }
     going.current = false;
     setBusy(false);
@@ -88,6 +89,8 @@ export function EditPage({ os, api, e, run, renderSlot, owner }: PageProps) {
       </div>
     </div>
   );
+  const still = checkDraft(d, was);
+  const said = err.check ? (typeof still === "string" && still === err.msg ? err.msg : "") : err.msg;
   const host = (
     <span className="ev-opt-v" data-locked="">
       {e.src ? fmt.list(facesOf(api, e).map((f) => faceName(os, f))) : os.name(e.host)}
@@ -108,7 +111,7 @@ export function EditPage({ os, api, e, run, renderSlot, owner }: PageProps) {
         <Button variant="primary" className="ev-go" disabled={busy || !!whenWhy(d, was)} onClick={save}>
           {t("保存", { $ctx: "按钮：保存改过的活动信息" })}
         </Button>
-        {err ? <p className="say bad">{err}</p> : null}
+        {said ? <p className="say bad">{said}</p> : null}
         <ul className="plain ev-check">
           {rows.map(([k, name, val, fn]) => (
             <li key={k}>

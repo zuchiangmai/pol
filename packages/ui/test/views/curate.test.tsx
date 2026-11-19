@@ -207,6 +207,9 @@ test("V0.2's curate draws the city's queue from the desk", async () => {
   expect([...box.querySelectorAll(".cu-rows .cu-what b")].map((b) => b.textContent)).toEqual(["读书会", "夜跑"]);
   // The count is the tab's; the head of the list only selects them all.
   expect(box.querySelector(".cu-seg .on")?.textContent).toBe("待审核2");
+  // An approved event is 已发布, the word its hosts see on it in 活动; 已通过 is a sign-up's word there.
+  expect([...box.querySelectorAll(".cu-seg a")].map((a) => a.textContent)).toEqual(["待审核2", "已发布1"]);
+  expect(box.textContent).not.toContain("已通过");
   expect(box.querySelector(".cu-lhead span")?.textContent).toBe("全选");
   // Online, the rail says nothing about the link; offline it says 离线.
   expect(box.querySelector(".cu-net")).toBeNull();

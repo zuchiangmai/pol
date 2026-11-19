@@ -384,6 +384,8 @@ test("making an event through V0.2's form reaches the app with what was written"
   const { api, asked } = app([]);
   const box = await open(api, "new");
   await drawn(box, ".ev-title-in");
+  // One primary button on the page: the form's; the bar's 新建活动 is not on the new page itself.
+  expect(box.querySelector(".ev-new")).toBeNull();
   const title = box.querySelector(".ev-title-in") as HTMLTextAreaElement;
   type(title, "读书会");
   await settle();
@@ -400,6 +402,8 @@ test("making an event through V0.2's form reaches the app with what was written"
   const input = document.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement;
   type(input, "天台");
   await settle();
+  // The place is filled: the line that asked for it goes before anything is pressed again.
+  expect(box.textContent).not.toContain("请先填写地点");
   go.click();
   await settle();
   const made = asked.find(([what]) => what === "create")?.[1] as EvFields | undefined;
@@ -754,3 +758,45 @@ test("on the new and edit pages the poster keeps its date clear of the buttons o
   await drawn(box, ".ev-form-l .ev-cover .ev-poster.big");
   expect(box.querySelector(".ev-form-l .ev-cover .ev-cover-bs")?.textContent).toContain("上传图片");
 });
+
+test("a rejected event: its hosts read why on its page, and are offered only to copy it, or delete it, not to send it out or run it", async () => {
+  const e = ev(READING, ME, "读书会", { review: "no", why: "地点不对", everListed: false });
+  const { api } = app([e]);
+  const page = await open(api, READING);
+  await drawn(page, ".ev-box");
+  const box = page.querySelector(".ev-box")?.textContent ?? "";
+  expect(box).toContain("已驳回");
+  expect(box).toContain("驳回原因");
+  expect(box).toContain("地点不对");
+
+  root?.unmount();
+  document.body.replaceChildren();
+  const manage = await open(api, `${READING}/manage`);
+  await drawn(manage, ".ev-overview");
+  const overview = manage.querySelector(".ev-overview")?.textContent ?? "";
+  expect(overview).toContain("地点不对");
+  expect(overview).toContain("复制活动");
+  expect(overview).toContain("删除活动");
+  for (const word of ["邀请", "分享", "签到", "进入现场", "录制", "编辑活动"]) expect(overview).not.toContain(word);
+
+  // In 你的活动 its card offers 管理 and 复制活动, with no 签到.
+  root?.unmount();
+  document.body.replaceChildren();
+  api.setPref("tab", "mine");
+  const list = await open(api);
+  await drawn(list, ".ev-acts");
+  expect([...list.querySelectorAll(".ev-acts a")].map((a) => a.textContent)).toEqual(["管理", "复制活动"]);
+}, 30_000);
+
+test("an event on the calendar is 已发布 to its host; their card says it once, with no 「你办的」 beside 「… 主办」", async () => {
+  const { api } = app([ev(READING, ME, "读书会", { reviewRec: "r1", reviewAt: Date.now() })]);
+  api.setPref("tab", "mine");
+  const box = await open(api);
+  await drawn(box, ".ev-card");
+  const card = box.querySelector(".ev-card")?.textContent ?? "";
+  expect(card).toContain("已发布");
+  expect(card).toContain("主办");
+  expect(card).not.toContain("你办的");
+  // The review's note at the top says the same word.
+  expect(box.querySelector(".ev-note-r")?.textContent).toBe("已发布");
+}, 30_000);

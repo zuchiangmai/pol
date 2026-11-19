@@ -426,7 +426,9 @@ textarea.field.ev-ta { font-family: inherit; font-size: 16px; }
 .ev-form-l .ev-poster.big, .ev-form-l .ev-poster.big:not(.cover) { aspect-ratio: 1; height: auto; max-height: none; padding: 24px; justify-content: space-between; }
 .ev-form-l .ev-poster.big:not(.cover) b { display: -webkit-box; }
 .ev-form-l .ev-poster.big:not(.cover) i { display: block; }
-.ev-form-r { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* pol: the form's own width decides where the time zone goes (beside the times or under them), not the page's: beside the
+   cover the form is narrow on a page that is wide */
+.ev-form-r { display: flex; flex-direction: column; gap: 8px; min-width: 0; container: ev-form / inline-size; }
 .ev-pills { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .ev-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; min-height: 32px; padding: 0 12px; border-radius: 999px; background: var(--ev-faint); color: var(--ink); font-size: 14px; font-weight: 600; }
 .ev-pill.ui-select { min-height: 32px; padding: 0 10px 0 12px; border-radius: 999px; background: var(--ev-faint); }
@@ -444,7 +446,9 @@ textarea.field.ev-ta { font-family: inherit; font-size: 16px; }
 .ev-title-in:focus-visible { outline: none; }
 .ev-fbox { box-sizing: border-box; border-radius: 14px; background: var(--ev-faint); }
 .ev-when { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 8px; }
-.ev-when-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 140px) 108px; align-items: center; gap: 8px; height: 56px; padding: 0 10px 0 16px; font-size: 15px; }
+/* pol: 开始、结束 keep their width on one line (auto, nowrap); the date box gives way first, never the word */
+.ev-when-row { display: grid; grid-template-columns: 16px auto minmax(0, 140px) 108px; align-items: center; gap: 8px; height: 56px; padding: 0 10px 0 16px; font-size: 15px; }
+.ev-when-row > .grow { white-space: nowrap; }
 .ev-when-row + .ev-when-row { border-top: 1px solid var(--ev-line); }
 .ev-when-row[data-bad] > .grow { color: var(--danger); }
 .ev-when .ui-datebox, .ev-when .ui-timebox { height: 36px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
@@ -483,10 +487,12 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
   .ev-form-l .ev-poster.big, .ev-form-l .ev-poster.big:not(.cover) { aspect-ratio: 16 / 9; }
   .ev-title-in { font-size: 26px; }
 }
-@container ev-main (max-width: 520px) {
+@container ev-form (max-width: 520px) {
   .ev-when { grid-template-columns: 1fr; }
   .ev-tz.ui-zone { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 4px 8px; width: 100%; min-height: 48px; padding: 8px 16px; }
-  .ev-when-row { grid-template-columns: 12px minmax(0, 1fr) minmax(0, 124px) 100px; gap: 6px; padding: 0 8px 0 14px; }
+}
+@container ev-main (max-width: 520px) {
+  .ev-when-row { grid-template-columns: 12px auto minmax(0, 124px) 100px; gap: 6px; padding: 0 8px 0 14px; }
 }
 
 

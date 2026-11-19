@@ -80,7 +80,7 @@ export function Restore({ api, e, now, run }: PageProps) {
 }
 
 /* 取消（先问一句）；取消了的给恢复。pol: the row says what cancelling does; the dialog asks only (it does not say it again) */
-function States(props: PageProps) {
+export function States(props: PageProps) {
   const { api, e, m, run } = props;
   const [busy, go] = useBusy(run);
   if (m === "cancelled") return <Restore {...props} />;
@@ -111,9 +111,9 @@ function States(props: PageProps) {
 }
 
 /* 删除：还没发布过、名单上没人（未通过的不算）才有这一行；删了回到活动首页 */
-const removable = (e: PageProps["e"]) => !e.everListed && ![...e.people.values()].some((p) => p.status !== "rejected");
+export const removable = (e: PageProps["e"]) => !e.everListed && ![...e.people.values()].some((p) => p.status !== "rejected");
 
-function Remove({ os, api, e, run }: PageProps) {
+export function Remove({ os, api, e, run }: PageProps) {
   if (!removable(e)) return null;
   const title = e.title || t("未命名");
   return (

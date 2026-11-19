@@ -7,11 +7,12 @@
    宽的时候左边一列：回桌面、换城、几个区；右边这一区自己滚。手机上顶上一行（回桌面、换城），底下一排区的键。
    地址：/curate/<城>/<区>/<一场>——区是 inbox、returned、passed、calendar、places、log、trash，或者插件的区；一场是点开的那一场。
    数字只有等着你的（待审核）是红的，别的是灰的；不在待审那几页时，顶上一条「N 场活动等你审核」。
-   待审核、已驳回、已通过、日历、已删除都是同一种一行（Row）、同一个抽屉（Drawer，宽屏靠右，手机上盖满）：顶上关上、复制链接、活动页面、上一场下一场。
+   待审核、已驳回、已发布、日历、已删除都是同一种一行（Row）、同一个抽屉（Drawer，宽屏靠右，手机上盖满）：顶上关上、复制链接、活动页面、上一场下一场。
    一行是对齐的几列：勾、日子、名字和一行灰字（主办 · 几点 · 在哪）、进行中、已取消这类小标记、最右边的审核状态（本身是下拉，点开就是能走的几步）；别的小标记都在抽屉里（负责人 2026-11-09）。
    一场能走的几步（stepsOf）抽屉、一行的菜单、多选都照这一份；勾了几场，底下浮一条（Bulk，ui/bulk-bar），状态不一样的每一步写着办几场。状态的颜色见 Tags。
    待审核、日历顶上一个搜索框：标题、地点、主办的名字里有这几个字的（lib/ev.js 的 findEvents），几页一起找，页上的数跟着变；
-   搜的时候「已通过」不止最近 14 天，通过了的都找。日历的往期按月分组（月份带年），月里照旧按天。 */
+   搜的时候「已发布」不止最近 14 天，通过了的都找。
+   pol: an approved event is 已发布 here as its hosts see it in 活动 (one word for one state); 通过 is the step that makes it so.日历的往期按月分组（月份带年），月里照旧按天。 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sigil, cityMark, openMap, MAP_ICON } from "../../v02/lib/ui.js";
 import { SCOPES, wall, wallFmt, dayLabel, monthLabel, clock, gmt, phase, over, hueOf, placeCounts, placeKey, mapLinks, findEvents } from "./lib/ev.js";
@@ -28,7 +29,7 @@ import "./curate.css";
 const t = domain("curate");
 const when = (at) => (at ? fmt.date(at) : "");
 const CORE = ["inbox", "returned", "passed", "calendar", "places", "log", "trash"];
-/* 「已通过」列还没结束的，和结束不到这么久的 */
+/* 「已发布」列还没结束的，和结束不到这么久的 */
 const RECENT = 14 * 864e5;
 
 const PATHS = {
@@ -169,7 +170,7 @@ function usePick(list, reset) {
 }
 
 /* 一场现在能走的几步，抽屉底下、一行的状态下拉、底下那一条都照这一份（负责人 2026-11-09）：
-   待审核 通过、驳回；已通过 撤回；驳回了的 改为通过；撤回了的 恢复发布；删了的 恢复。驳回、撤回是同一张纸（index.js 的 sendBack），没签就关上给回 false。
+   待审核 通过、驳回；已发布 撤回；驳回了的 改为通过；撤回了的 恢复发布；删了的 恢复。驳回、撤回是同一张纸（index.js 的 sendBack），没签就关上给回 false。
    run 拿同一步的几场：通过、驳回、撤回一场签一条，按标签合起来发（index.js 的 judge）；恢复一场一场来 */
 const ORDER = ["pass", "back", "repass", "relist", "off", "restore"];
 function stepsOf(api, c, e) {
@@ -188,7 +189,7 @@ function stepsOf(api, c, e) {
    审核状态本身就是下拉（像 Linear、Notion 的状态格）：点开列这一场能走的几步，没有单独的「改状态」（负责人 2026-11-09）。
    每一行同一套列（curate.css 的 .cu-inbox）；点勾、点菜单以外的地方打开抽屉。
    菜单收起时把焦点还给状态：等焦点回来了再走这一步（万一没回来，过一会儿也走），驳回的纸才拿得到焦点
-   pol: `plain` is the state every row of the page has (日历、已通过: pass); a row in it shows no state, and its one step,
+   pol: `plain` is the state every row of the page has (日历、已发布: pass); a row in it shows no state, and its one step,
    撤回, stays in the drawer and the bar below */
 function Row({ os, api, c, run, e, href, on, tags, pick, plain = "" }) {
   const steps = stepsOf(api, c, e), st = stateOf(e), quiet = st[0] === plain;
@@ -239,10 +240,10 @@ function Inbox({ os, api, c, base, run, evs, owners, renderSlot, item, section }
   const list = returned ? back : passed ? ok : wait;
   const pick = usePick(list, section + "\n" + q);
   const sel = evs.find((e) => e.id === item) || null;
-  const label = { inbox: t("待审核", { $ctx: "标题：交给城里审、还没通过的活动" }), returned: t("已驳回", { $ctx: "标题：审过、没让进城的日历的活动，和从日历上撤回的" }), passed: t("已通过", { $ctx: "标题：通过了、进了城的日历的活动" }) };
+  const label = { inbox: t("待审核", { $ctx: "标题：交给城里审、还没通过的活动" }), returned: t("已驳回", { $ctx: "标题：审过、没让进城的日历的活动，和从日历上撤回的" }), passed: t("已发布", { $ctx: "标题：通过了、进了城的日历的活动" }) };
   /* 待审核一直在；另外两页没有的不摆（正看着的除外） */
   const tabs = [["inbox", wait.length], ["returned", back.length], ["passed", ok.length]].filter(([k, n]) => k === "inbox" || n || section === k);
-  const empty = finding ? t("未找到相关的活动") : returned ? t("暂无已驳回的活动") : passed ? t("暂无已通过的活动") : t("暂无待审核的活动");
+  const empty = finding ? t("未找到相关的活动") : returned ? t("暂无已驳回的活动") : passed ? t("暂无已发布的活动") : t("暂无待审核的活动");
   return (
     <>
       <Head title={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })} />
@@ -306,13 +307,13 @@ function Calendar({ os, api, c, base, run, evs, owners, renderSlot, item }) {
   );
 }
 
-/* 状态的小标记，颜色全应用一套（负责人 2026-11-09）：黄 待审核、绿 已通过、红 已驳回、橙 已撤回；实心蓝 进行中，灰 已取消、已结束。
-   列表里只摆和这一页不一样的：日历、待审核、已通过三页的审核状态都一样，不摆；已驳回那页分得出驳回和撤回；往期都结束了，不摆「已结束」 */
+/* 状态的小标记，颜色全应用一套（负责人 2026-11-09）：黄 待审核、绿 已发布、红 已驳回、橙 已撤回；实心蓝 进行中，灰 已取消、已结束。
+   列表里只摆和这一页不一样的：日历、待审核、已发布三页的审核状态都一样，不摆；已驳回那页分得出驳回和撤回；往期都结束了，不摆「已结束」 */
 /* 一场的审核状态（删了的是已删除）：类名和字。一行最右边那个状态就是它，点开就是能走的几步 */
 function stateOf(e) {
   if (e.trash) return ["dim", t("已删除", { $ctx: "活动的状态：策展删除了，各个应用都不再显示" })];
   return e.review === "wait" ? ["wait", t("待审核", { $ctx: "活动的审核状态：交给城里审、还没审" })]
-    : e.review === "ok" ? ["pass", t("已通过", { $ctx: "活动的审核状态：进了城的日历" })]
+    : e.review === "ok" ? ["pass", t("已发布", { $ctx: "活动的审核状态：进了城的日历" })]
     : e.review === "no" ? (e.everListed ? ["off", t("已撤回", { $ctx: "活动的审核状态：进过城的日历、又撤下来了" })] : ["no", t("已驳回", { $ctx: "活动的审核状态：没让进城的日历" })]) : ["dim", ""];
 }
 function Tags({ e, review = false, ended = true }) {

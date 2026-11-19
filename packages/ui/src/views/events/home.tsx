@@ -3,7 +3,7 @@
    - 你的活动：你办的和你报名的一条时间线，即将 · 往期，全部 · 主办的 · 报名的；下面一排状态，各带人数（灰的，没有的不列，全部和选着的那个一直在）：
      主办的 全部 · 待审核 · 已发布 · 已驳回 · 已撤回 · 已取消 · 已结束（manage/ui.tsx 的 statusOf，同管理页顶上那个状态），
      报名的 全部 · 待审批 · 已通过 · 未通过 · 已签到（折叠的名单），全部两排都列。和搜索一起用。
-     你办的卡写这一场的状态（驳回、撤回一行写原因，长了省略，全文在管理页）、有人待审批时带红的人数，卡底「管理 · 签到 · 复制」，
+     你办的卡写这一场的状态（驳回、撤回一行写原因，长了省略，全文在管理页）、有人待审批时带红的人数，卡底「管理 · 签到 · 复制」（pol: no 签到 on a rejected one），
      你报名的卡写你的状态和「门票」。游客没有这一页，只看日历。
      往期按月分组（月份带年），月里照旧按天。顶上一个搜索框：标题、地点、主办的名字里有这几个字的（lib/ev.js 的 findEvents），即将和往期一起找。
      顶上「审核结果」：城里审过你办的、这台设备上还没看过的（lib/ev.js 的 unseenReviews，看过的记在 index.js 的 reviewSeen），一场一行，
@@ -12,7 +12,7 @@
    - 日历：现在这座城的日历（还没有城的看手上公开的）。顶上城名、城的一句介绍、「时间按 GMT+07:00 显示」（城没有自己的时区，取这些场次用得最多的那个，calendar.ts 的 zoneOf；
      卡上的时间只在这一场的时区和它不一样时才跟 (GMT…)；这台设备的时区就是城的时区时，这一行不写）；一排工具：搜索、即将 · 往期、列表 · 紧凑（紧凑一场一行、没有封面，这台设备记着，pref.view）；
      再一排标签（用得多的前 10 个，其余在「更多」里）；即将的按今天 / 这周分组，再往后按月；往期按月（带年）再按天。
-     没过审、不进日历的不列（index.js 的 ofCity），取消了的不列。卡上写怎么参加（直接报名、需审批、计划人数），跟你有关的写你的状态或「你办的」。
+     没过审、不进日历的不列（index.js 的 ofCity），取消了的不列。卡上写怎么参加（直接报名、需审批、计划人数），你报了名的写你的状态（pol: no 「你办的」 on a host's card, whose 「… 主办」 line names them）。
    两个标签顶上都有一条：你办的场次有人待审批（同桌面图标上的红数），一场写「「标题」有 m 人等你审批」直接去那一场名单的待审批，几场写「n 场活动有 m 人等你审批」、下面一场一个链接。
    宽屏上点卡不离开列表，右边拉出抽屉（drawer.tsx，地址 /events/peek/<一场>，上一场、下一场照这一栏看得到的顺序）；窄屏还是去活动页。
    小标记的颜色都照 parts.tsx 的 tone。你的状态都取折叠的名单（lib/ev.js 的 people），本人签的旧签到（ev/here）不算。分组、时区在 calendar.ts */
@@ -48,7 +48,7 @@ import {
   weekStart,
 } from "./lib/ev.js";
 import { statusOf } from "./manage/ui.tsx";
-import { Count, FaceIcon, faceKey, faceName, facesOf, NEXT, Old, PIN, Poster, REVIEW, reviewOf, STATUS, tone } from "./parts.tsx";
+import { Count, FaceIcon, faceKey, faceName, facesOf, LISTED, NEXT, Old, PIN, Poster, REVIEW, rejected, reviewOf, STATUS, tone } from "./parts.tsx";
 import type { Ev, EventsApi, PageProps } from "./types.ts";
 
 const t = domain("events");
@@ -122,7 +122,7 @@ const MINE = (): Record<string, string> => ({ ...STATUS(), going: t("已通过")
 /* 你的活动那一排状态：主办的照管理页顶上的状态（statusOf），报名的照名单 */
 const HOSTED = (): [string, string][] => [
   ["wait", REVIEW().wait],
-  ["on", t("已发布", { $ctx: "活动的状态：进了日历、或者不用审，大家看得到" })],
+  ["on", LISTED()],
   ["no", REVIEW().no],
   ["off", REVIEW().off],
   ["cancelled", t("已取消")],
@@ -281,10 +281,11 @@ function Reviews({ os, api, items }: { os: HomeProps["os"]; api: EventsApi; item
         const r = reviewOf(e),
           d = join ? decisionOf(e, api.me) : null;
         const ok = d ? d.ok : r === "ok";
+        // pol: an approved event is 已发布, the word its hosts and 策展 see on it; 已通过 is a sign-up's
         const said = d
           ? decisionText(d)
           : r === "ok"
-            ? t("已通过")
+            ? LISTED()
             : e.why
               ? r === "off"
                 ? t("已撤回：{why}", { why: e.why })
@@ -497,9 +498,10 @@ function Card({
         {REVIEW().off}
       </span>
     ),
-    (host || status) && (
-      <span key="m" className={"ev-tag " + (host ? "" : tone(status))}>
-        {host ? t("你办的", { $ctx: "小标记：你是这一场的主办" }) : MINE()[status]}
+    /* pol: no 「你办的」 on a host's card: the line 「… 主办」 names them already */
+    !host && status && (
+      <span key="m" className={"ev-tag " + tone(status)}>
+        {MINE()[status]}
       </span>
     ),
     pending > 0 && (
@@ -508,14 +510,14 @@ function Card({
       </span>
     ),
   ].filter(Boolean);
-  /* 卡底只摆用得上的（同公开页、抽屉）：取消了的没有签到；门票只给已签到的、还没结束的已通过的，取消了的不给 */
+  /* 卡底只摆用得上的（同公开页、抽屉）：取消了的没有签到（pol: nor a rejected one）；门票只给已签到的、还没结束的已通过的，取消了的不给 */
   const ticket = !e.archived && p !== "cancelled" && (status === "checked" || (status === "going" && !over(e, now)));
   const acts = cal
     ? null
     : host
       ? [
           [go + "/manage", t("管理", { $ctx: "链接：去这一场的管理页" })],
-          ...(p === "cancelled" ? [] : [[go + "/checkin", t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })]]),
+          ...(p === "cancelled" || rejected(e) ? [] : [[go + "/checkin", t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })]]),
           ["/events/new/copy/" + e.id, t("复制活动")],
         ]
       : ticket

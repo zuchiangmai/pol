@@ -5,7 +5,10 @@
    会后：已报名（开始那一刻）、签到人数、签到率（分母为零写「—」）、临时到场，导出名单、复制活动（去照这一场填好的新建页，more.tsx）。
    签到页、名单是别的页面和标签，这里只按地址链过去（「待审批 N」直接到名单的待审批）。
    「现场」一张卡各阶段都有：进入现场（/live/<一场>，主办和来的人是同一套页面，#460）、录制（/tape/<一场>）；当天排在签到数下面，会前、会后在编辑活动上面。
-   编辑活动各阶段都有 */
+   编辑活动各阶段都有。
+   pol: a rejected event (parts.tsx rejected) has its own face: why and 复制活动 to submit a copy, then deleting it, or
+   cancelling it when people are on its list. Nothing that sends it out or runs it: no invite, share, check-in, live
+   room, recording or edit */
 import { ClipboardList, CopyPlus, Download, Pencil, ScanLine, Share2, UserPlus, Users } from "lucide-react";
 import { publicUrl } from "../../../v02/lib/address.js";
 import { domain, fmt } from "../../../v02/lib/i18n.js";
@@ -14,9 +17,9 @@ import { sigil } from "../../../v02/lib/ui.js";
 import { zoneSuffix } from "../../../v02/ui/zone-picker";
 import { HostList } from "../hosts.tsx";
 import { clock, tally, wall } from "../lib/ev.js";
-import { Count, DOOR, REC, REVIEW, reviewOf } from "../parts.tsx";
+import { Count, DOOR, REC, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import type { PageProps } from "../types.ts";
-import { CopyEvent, Restore } from "./more.tsx";
+import { CopyEvent, Remove, Restore, removable, States } from "./more.tsx";
 import { LinkButton, Panel, Row } from "./ui.tsx";
 
 const t = domain("events");
@@ -27,7 +30,21 @@ type Person = { who: string; status: string; kind: string; checkAt: number | nul
 const RECENT = 5;
 
 export function Overview(props: PageProps) {
+  if (rejected(props.e)) return <Rejected {...props} />;
   return props.m === "day" ? <Day {...props} /> : props.m === "after" ? <After {...props} /> : <Before {...props} />;
+}
+
+/* pol: a rejected event: why and a copy to submit (Review); then deleting it, or, with people on its list, cancelling
+   it (restoring it once cancelled). An ended one that cannot be deleted has only the first */
+function Rejected(props: PageProps) {
+  const { e, m } = props;
+  const gone = removable(e);
+  return (
+    <section className="ev-overview">
+      <Review e={e} />
+      {gone || m !== "after" ? <Panel>{gone ? <Remove {...props} /> : <States {...props} />}</Panel> : null}
+    </section>
+  );
 }
 
 /* 会前（取消了的也是这一面，多一行恢复）：发出去、看报名到哪了、谁在办 */
