@@ -60,6 +60,9 @@ export const bundle = {
     },
     { op: "insert", row: { id: "apps", name: "@pol/device/apps", config: { key: "pol.apps" } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
+    // 日志 and 设置's 语言 and 数据, V0.2's pages drawn by the React layer; the shell shows them under /settings/.
+    { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },
+    { op: "insert", row: { id: "app-hall", name: "@pol/app-hall" } },
     {
       op: "insert",
       row: {

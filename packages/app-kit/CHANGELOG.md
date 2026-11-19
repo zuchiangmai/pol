@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.11 — 2026-11-19
+
+- `views/log.ts`（日志，`LogApi`）和 `views/hall.ts`（设置的语言与数据，`HallApi`）：随 pol 来的两个插件交给视图的那一份的类型。
+
 ## 0.1.10 — 2026-11-19
 
 - `views/archive.ts`：档案馆交给视图的那一份（`ArchiveApi`）的类型：V0.2 的世界（频道、素材、连接、评论）和动作。

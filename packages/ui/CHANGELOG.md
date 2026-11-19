@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-19
+
+- 视图 `log`（V0.2 的日志）和 `hall`（V0.2 市政厅的语言、数据两块），给随 pol 来的插件 `app-log`、`app-hall` 用。
+
 ## 0.1.2 — 2026-11-19
 
 - `os.file(cid, type)`：视图按 CID 显示一个文件（`ctx.files` 的 `show`）；`src/v02/file.tsx` 有 `<FileImage>` 和 `useFile`。
