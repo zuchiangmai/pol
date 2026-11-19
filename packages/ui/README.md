@@ -76,12 +76,43 @@ V0.2 的 `index.js` 里混着两种东西：
 - 视图把选好的文件读成 `Uint8Array` 交给 `api` 上的一个方法；缩图、读尺寸这类要 DOM 的事在视图这一侧做（`v02/lib/image.js`）。
 - 视图显示一个文件：`packages/ui/src/v02/file.tsx` 的 `<FileImage os={os} cid={cid} type={type} />`，或 `useFile(os, cid, type)` 拿一个地址给 `<audio>`、`<a>`。底下是 `os.file(cid, type)`。
 
+### 城的服务
+
+AI、语音转写、链接卡片、地理、播客的订阅地址、Social Layer 是城的主机上的服务（`packages/host/SERVICES.md` 有每一种的调用和回答）。逻辑经 `ctx["svc.<名>"].call(调用名, 输入)` 调，回答是一个 map；谁在问由内核替本人签好，逻辑里不碰登录。
+
+- 没有它整个应用就没意义的（助手离不开 `ai`），写进 `inject`：城没开这项服务，应用不启动，工坊在安装前就写「本城未加载…」。
+- 只是其中一个按钮要它的（档案馆的「AI 整理」），写进 `optional`：`inject: { required: [...PAGE_SERVICES, "data"], optional: ["svc.ai"] }`，类型写 `AppContext<必需的, "svc.ai">`。每次用时读 `ctx["svc.ai"]`，是 `undefined` 就是本城现在没有：`api` 上给一个同步的 `canTidy()`，视图照 V0.2 画「本城尚未启用…」，不画按钮。不要把它存在变量里留着用，城开关服务时它会换。
+- 失败时 `call` 抛出带 `word` 的错（同 `err`），`message` 是给人看的句子：`offline`（没联网）、`auth`（要先登录）、`none`（本城没有这一项）、`full`（今天的用量用完了）、`busy`（服务商忙或没配钥匙）等。应用自己留着失败的样子：把 `message` 交给视图显示，按钮还能再按。内核不替服务调用重试，断网时立刻失败。
+
+```ts
+export const inject = { required: [...PAGE_SERVICES, "data"], optional: ["svc.ai"] } as const;
+type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
+
+function tidyApi(ctx: Ctx) {
+  return {
+    canTidy: () => ctx["svc.ai"] !== undefined,
+    async tidy(note: string): Promise<{ text?: string; failed?: string }> {
+      const ai = ctx["svc.ai"];
+      if (!ai) return { failed: "本城尚未启用 AI" };
+      try {
+        const { text } = await ai.call("chat", { messages: [{ role: "user", content: `整理成三条要点：${note}` }] });
+        return { text: String(text) };
+      } catch (err) {
+        return { failed: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  };
+}
+```
+
+测试里给假的服务：`start(app, { services: { ai: async (call, input) => ({ text: "…" }) } })`；`device.calls` 是应用调过的每一次，`device.serve("ai", undefined)` 把服务拿走，假的服务里 `throw failure("full")` 演主机说不（`failure` 也从 `@pol/app-kit/testing` 来）。没给的服务：写在 `inject` 里的调用时抛 `none`，写在 `optional` 里的是 `undefined`。
+
 ### 现在还没有的
 
 下面几样内核和主机还在做。用到的地方，**界面原样留着**，`api` 上的方法照约定写出来，实现里抛一个说得清的错（`throw new Error("files are not carried yet")`），并写进报告。不要造假数据，不要悄悄删掉入口。
 
 - 人的资料卡（头像、简介）、认识的人（`os.circle` 的大部分）。
-- 城的服务：AI、语音转写、链接卡片、地理、托管、外部日历（V0.2 服务器上的那些接口）。
+- V0.2 服务器上还没搬到城的服务里的几样：网页截图、按链接代取图片、AI 画纪念章。
 - 应用之间的能力调用（`os.offer`、`os.act`）、化名（`os.alias`）、给自己看的盒子（`os.box`）。
 
 ## 文字

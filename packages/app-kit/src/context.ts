@@ -2,7 +2,17 @@
 // the members each service lists in its appSurface. Types only; the services
 // themselves are the kernel's (packages/device).
 
-import type { CityService, ClockService, DataService, FileService, RandomService, RecordClient, SlotService } from "@pol/device";
+import type {
+  CityService,
+  ClockService,
+  DataService,
+  FileService,
+  RandomService,
+  RecordClient,
+  ServiceError,
+  SlotService,
+} from "@pol/device";
+import type { ValueMap } from "@pol/zu";
 
 export interface AppServices {
   readonly slots: Pick<SlotService, "register" | "refresh" | "show">;
@@ -19,7 +29,24 @@ export interface AppServices {
     of(did: string): Promise<Space>;
     mine(): Promise<Space | undefined>;
   };
+  /**
+   * A service of the city's host (ai, stt, link, geo, feed, sola: packages/host/SERVICES.md), or of another
+   * source the person chose. `call` answers with the output map, or rejects with a ServiceFailure.
+   */
+  readonly [service: `svc.${string}`]: ServiceBridge;
 }
+
+/** What an app gets for `svc.<name>`: calls, nothing else. */
+export interface ServiceBridge {
+  call(call: string, input: ValueMap): Promise<ValueMap>;
+}
+
+/**
+ * Why a call failed. `word` (the same as `err`) is the service's word (`bad`, `deny`, `none`, `big`, `full`,
+ * `busy`, or one of the call's own) or the device's (`offline`, `timeout`, `auth`: the person has to sign in).
+ * `step` says what happens next; `message` is a sentence for the person.
+ */
+export type ServiceFailure = Pick<ServiceError, "name" | "message" | "word" | "err" | "step" | "status" | "detail" | "service" | "call">;
 
 /** A person's space, as the city's host answers for it. */
 export interface Space {
@@ -31,11 +58,15 @@ export interface Space {
   readonly resident: boolean;
 }
 
-/** The ctx an app's `apply` is called with, when it injects the services in `K`. */
-export type AppContext<K extends keyof AppServices = keyof AppServices> = Pick<AppServices, K> & {
-  /** Runs `fn` now; what it returns runs when the app unloads. */
-  effect(fn: () => () => void, label?: string): () => void;
-};
+/**
+ * The ctx an app's `apply` is called with, when it injects the services in `K` and may do without those in `O`
+ * (`inject: { required: [...], optional: [...] }`): an optional one is undefined while the device does not have it.
+ */
+export type AppContext<K extends keyof AppServices = keyof AppServices, O extends keyof AppServices = never> = Pick<AppServices, K> &
+  Partial<Pick<AppServices, O>> & {
+    /** Runs `fn` now; what it returns runs when the app unloads. */
+    effect(fn: () => () => void, label?: string): () => void;
+  };
 
 /** What the person grants at install, in the shape of the app's row (`keys.types`, `data.read`, `data.write`, `files.write`). */
 export interface Grants {
@@ -44,6 +75,9 @@ export interface Grants {
   /** Media types the app may keep with ctx.files, as `image/png` or `image/*`. */
   readonly files?: { readonly write?: readonly string[] };
 }
+
+/** An app's `inject`: the services it needs, or those it needs and those it can do without. */
+export type Inject = readonly string[] | { readonly required?: readonly string[]; readonly optional?: readonly string[] };
 
 /** The services every app with a page injects. */
 export const PAGE_SERVICES = ["slots", "store", "city", "clock"] as const;

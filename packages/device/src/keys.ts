@@ -9,7 +9,9 @@
 //   - the person's yes or no, through the optional `confirm` service.
 // What goes out:
 //   - the signed header, or a KeyError saying why not;
-//   - the log of what was signed (`signed`).
+//   - the log of what was signed (`signed`);
+//   - for the kernel only, an authentication statement for one request to
+//     the city's host (`authorize`, specs/auth.md), without a dialog.
 //
 // Each signature is decided here, in the operation that makes it:
 //   - the record is the person's;
@@ -23,7 +25,7 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
-import { bodyCid, type Header, type RecordInput, type Signer, signRecord, type ValueMap } from "@pol/zu";
+import { authorize, bodyCid, type Header, type RecordInput, type Signer, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
 import { VERSION } from "./version.ts";
@@ -159,6 +161,21 @@ export class KeyService extends Service implements AppFacing {
     const header = await signRecord(input, identity.signer);
     this.log.push({ plugin, type: input.type, key: input.key, at: Date.now() });
     return header;
+  }
+
+  /**
+   * Kernel only: an Authorization header value for one request to `url`, a
+   * statement signed as the person (specs/auth.md); undefined while the keys
+   * are locked. No dialog and no log (zumind 0142): a statement is no record,
+   * it lets the host know who asks and nothing more. The spec uses each
+   * statement for one request, so every call gets a new one. Apps never reach
+   * this (it is not in appSurface): the kernel signs for the city's host it is
+   * linked to.
+   */
+  async authorize(url: string): Promise<string | undefined> {
+    const identity = this.identity;
+    if (!identity) return undefined;
+    return authorize(identity.did, url, identity.signer);
   }
 
   /** What the type's form says of this record; nothing when the type has no form. */
