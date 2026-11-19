@@ -1,7 +1,12 @@
 /* 桌面、应用、园地的访客页都用它，单独放一个文件：访客页引它时不必把 ui.js 连同二维码一起拉进去 */
-/* 印纹：由身份号的前几个字节画出一枚 5×5 的对称图案，同一个人在哪里都是同一枚 */
+/* 印纹：由身份号的前几个字节画出一枚 5×5 的对称图案，同一个人在哪里都是同一枚
+   pol：身份号是 DID，不是 V0.2 的十六进制公钥，所以先取它的 SHA-256 再读字节，和外壳、内核画的 <sigil>
+   （packages/device/src/view.ts 的 drawSigil）同一个算法：桌面上的头像和这里的名片是同一枚。 */
+import { sha256, toHex } from "@pol/zu";
+
 export function sigil(id, size = 36) {
-  const b = (i) => parseInt(id.slice(i * 2, i * 2 + 2), 16) || 0;
+  const hex = toHex(sha256(new TextEncoder().encode(String(id))));
+  const b = (i) => parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0;
   const hue = Math.round((b(0) / 256) * 360);
   let cells = "";
   for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
