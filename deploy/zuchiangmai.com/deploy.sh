@@ -21,8 +21,10 @@
 #   --import-dry-run the import of V0.2's data (the `upgrade` row, its values
 #                  V02_IMPORT_KEEP, V02_CITY, V02_ROSTER filled) is run once on
 #                  a COPY of /srv/pol-data, by the live release on the side
-#                  port; its report is printed and saved here as
-#                  upgrade-report.<time>.json for a person to read
+#                  port; its report is printed and saved beside the values
+#                  file as upgrade-report.<time>.json for a person to read
+#                  (not in the checkout: an untracked file there stops the
+#                  next deploy.sh at its first gate)
 #                  (RUNBOOK.md 「导入 V0.2 的数据」). The live data is not touched
 #
 # The operator's values come from a file outside the repository,
@@ -41,7 +43,8 @@
 #      dependencies, the previous release's files kept next to the new ones
 #   6. (--create-city) the city is made
 #   7. the smoke check against the new release on a side port (nginx on
-#      127.0.0.1:8090, the host on 4190, on a copy of the data), BEFORE the switch
+#      127.0.0.1:8090, the host on 4190, on a copy of the data), BEFORE the switch;
+#      with V02_IMPORT_KEEP filled, the import's report must answer too
 #   8. (--first) V0.2 stopped, its data backed up and checked
 #   9. the switch: /srv/pol points to the new release (one symlink, renamed
 #      into place); /srv/pol-previous keeps the one before, for rollback.sh
@@ -72,7 +75,6 @@ if [ "$layer_only" = 1 ] && [ "$first$create" != 00 ]; then
   exit 2
 fi
 
-SITE=https://zuchiangmai.com
 # The Node of the preview (deploy/polis.exe.xyz/deploy.sh), from nodejs.org, checked against its SHA-256 list.
 NODE_VERSION=v22.23.4
 
@@ -101,6 +103,12 @@ SERVICE_USER=$(value SERVICE_USER)
 DID_DIRECTORY=$(value DID_DIRECTORY)
 V02_DATA_DIR=$(value V02_DATA_DIR)
 V02_UNITS=$(value V02_UNITS)
+# The public address checked after the switch. Production leaves SITE out; a
+# rehearsal on a stand-in machine sets the stand-in's address, so that it never
+# asks the real one.
+SITE=$(value SITE)
+SITE=${SITE:-https://zuchiangmai.com}
+[[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
 [[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
 [[ "$SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SERVICE_USER is missing or not a user name"
 [[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
@@ -144,6 +152,9 @@ remote_env=(
   "V02_UNITS=$(printf %q "$V02_UNITS")"
   "FIRST=$first"
   "CREATE=$create"
+  # With the import's values filled, every smoke check also asks for its report:
+  # a host whose upgrade row failed to start still answers everything else.
+  "UPGRADE=$([ -n "$(value V02_IMPORT_KEEP)" ] && echo 1 || true)"
 )
 
 # Runs the script on stdin on the machine; with --dry-run, prints it.
@@ -193,9 +204,10 @@ for _ in $(seq 1 600); do curl -fsS -o /tmp/pol-upgrade-report.json http://127.0
 [ -s /tmp/pol-upgrade-report.json ] || { sudo journalctl -u pol-import --no-pager -n 60; echo "no report from the import" >&2; exit 1; }
 sudo journalctl -u pol-import --no-pager -n 400 | grep -E '\[upgrade\]' || true
 cat /tmp/pol-upgrade-report.json
+echo
 REMOTE
   if [ "$dry" = 0 ]; then
-    out="upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
+    out="$(dirname "$values")/upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
     ssh "$HOST" cat /tmp/pol-upgrade-report.json >"$out"
     ssh "$HOST" rm -f /tmp/pol-upgrade-report.json
     echo "== the import's report is in $out: read it before the real import (RUNBOOK.md)"
@@ -216,9 +228,9 @@ layer="$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"
 cp "$layer" "$layer.before-$(date -u +%Y%m%dT%H%M%SZ)"
 mv /tmp/pol-layer.rendered.json "$layer"
 sudo systemctl restart pol
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd /srv/pol
-node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers ${UPGRADE:+--upgrade}
 REMOTE
   [ "$dry" = 1 ] && echo && echo "dry run: nothing was sent to the machine"
   exit 0
@@ -274,14 +286,20 @@ send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer
 on_machine "Node, nginx and the release's dependencies" <<'REMOTE'
 # Node from nodejs.org, checked against its published SHA-256, unless this version is already here.
 if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
+  case "$(uname -m)" in
+  x86_64) arch=x64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) echo "no Node build for $(uname -m) on nodejs.org" >&2; exit 1 ;;
+  esac
   tmp=$(mktemp -d)
-  file=node-$NODE_VERSION-linux-x64.tar.xz
+  # The .tar.gz, not .tar.xz: gzip is on every machine, xz is not (a minimal Ubuntu has no xz-utils).
+  file=node-$NODE_VERSION-linux-$arch.tar.gz
   curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$file" -o "$tmp/$file"
   curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
   (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c -)
   # Replaces only the Node this script installed before, under /opt/node.
   sudo rm -rf /opt/node && sudo mkdir -p /opt/node
-  sudo tar -xJf "$tmp/$file" -C /opt/node --strip-components=1
+  sudo tar -xzf "$tmp/$file" -C /opt/node --strip-components=1
   sudo ln -sfn /opt/node/bin/node /usr/local/bin/node
   sudo ln -sfn /opt/node/bin/npm /usr/local/bin/npm
   sudo ln -sfn /opt/node/bin/npx /usr/local/bin/npx
@@ -349,9 +367,9 @@ sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --working-directory="$RELEASE" \
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.smoke.json
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4190/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4190/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd "$RELEASE"
-node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers || {
+node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers ${UPGRADE:+--upgrade} || {
   sudo journalctl -u pol-smoke --no-pager -n 40
   exit 1
 }
@@ -383,7 +401,9 @@ fi
 # ---- 9. the switch -------------------------------------------------------------------------
 
 on_machine "switch to $sha" <<'REMOTE'
-current=$(readlink -f /srv/pol 2>/dev/null || true)
+# -e, not -f: on the first release /srv/pol does not exist, and readlink -f
+# would still print "/srv/pol", making /srv/pol-previous point at /srv/pol.
+current=$(readlink -e /srv/pol 2>/dev/null || true)
 # The release that was live becomes the previous one, for rollback.sh.
 if [ -n "$current" ] && [ "$current" != "$RELEASE" ]; then sudo ln -sfn "$current" /srv/pol-previous; fi
 # One symlink, made beside and renamed over /srv/pol: the switch is a single rename.
@@ -397,7 +417,7 @@ sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx.conf" /etc/nginx/sites-available/
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
 sudo nginx -t
 sudo systemctl reload nginx
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 systemctl --no-pager --lines=8 status pol
 REMOTE
 
@@ -407,7 +427,7 @@ rollback_hint="deploy/zuchiangmai.com/rollback.sh"
 [ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
 on_machine "smoke check on the live port" <<'REMOTE' || die "the live check failed; RUNBOOK.md 回滚: $rollback_hint"
 cd /srv/pol
-node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers ${UPGRADE:+--upgrade}
 REMOTE
 
 if [ "$dry" = 1 ]; then

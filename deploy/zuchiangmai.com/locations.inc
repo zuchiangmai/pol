@@ -14,6 +14,11 @@ if ($http_x_forwarded_proto = "http") {
     return 301 https://zuchiangmai.com$request_uri;
 }
 
+# Redirects (/log, a directory without its slash) say only the path. nginx
+# would otherwise write its own scheme and port into Location, and behind the
+# HTTPS front that is http://zuchiangmai.com:8000/..., which nobody can reach.
+absolute_redirect off;
+
 # Scripts and styles are text; nginx compresses only text/html unless told.
 gzip on;
 gzip_types text/css application/javascript application/json image/svg+xml;
@@ -62,6 +67,13 @@ location = /sw.js {
 location = /precache.json {
     add_header Cache-Control "no-cache";
 }
+# nginx's own type list has no .webmanifest; without this it is sent as
+# application/octet-stream.
+location = /manifest.webmanifest {
+    types { }
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache";
+}
 
 # ---- V0.2's addresses (README.md "V0.2 的地址") ----
 
@@ -96,7 +108,8 @@ location = /.well-known/api-catalog {
 # podcast apps drop a subscription on 404 or 410, and the feed is meant to
 # come back once V0.3's podcast app publishes it (README.md, open
 # question for the owner).
-location ~ ^/@[A-Za-z0-9-]{1,32}/.+/feed\.xml$ {
+# Quoted: nginx reads an unquoted "{" in a regex as the start of a block.
+location ~ "^/@[A-Za-z0-9-]{1,32}/.+/feed\.xml$" {
     add_header Retry-After 86400 always;
     add_header Cache-Control "no-cache" always;
     return 503;
