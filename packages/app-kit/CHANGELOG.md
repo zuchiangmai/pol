@@ -1,5 +1,13 @@
 # @pol/app-kit
 
+## 0.1.15 — 2026-11-19
+
+- `@pol/app-kit/ticket`：门票。`mintTicket(sign, who, city, event, at)` 用本人的钥匙当场签一条 `ev/ticket` 的头（键是这一场的 ref，发往这座城，内容是空的），不存、不发，只放进二维码（`os:ticket:…`）。主办读：`readTicketCode` 看样子，`checkTicket` 看城、这一场、这个人、时间（签后 60 秒内，快不过 5 秒），`verifyTicket` 再用 `ctx.store.verify` 验签名。签门票不弹确认框（zumind 0142）：应用注入 `keys`，授权里列上 `ev/ticket`。
+
+## 0.1.14 — 2026-11-19
+
+- `views/log.ts`（日志，`LogApi`）和 `views/hall.ts`（设置的语言与数据，`HallApi`）：随 pol 来的两个插件交给视图的那一份的类型。
+
 ## 0.1.13 — 2026-11-19
 
 - `AppServices` 有了 `svc.<名>`（`ServiceBridge`，只有 `call`）；`AppContext` 的第二个参数是可有可无的服务（`undefined` 表示设备现在没有）；`Inject`、`ServiceFailure` 两个类型。

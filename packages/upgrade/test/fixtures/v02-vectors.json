@@ -1,0 +1,8159 @@
+{
+  "records": [
+    {
+      "name": "平常的一条",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{\"n\":\"hello\"},\"at\":1700000000000},\"s\":\"83xUpJ0BVuREwm5jYrGKBTauqcBdBzkDmsy78o82OC2tru5teU7DHpDAt-otJJ9p7JMQsk2IHDhatYtCvJY6Bw\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":1700000000000,\"body\":{\"n\":\"hello\"},\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[],\"type\":\"note\",\"v\":2}",
+      "fingerprint": "69cbf17ab8f863ce28d71e3c7357d834c364bf0e312df48dd983cb324df13345"
+    },
+    {
+      "name": "数的各种写法：规范化以后一样",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{\"a\":1.5e-7,\"b\":1e21,\"c\":0.1,\"d\":-0.0,\"e\":1E21,\"f\":100.0,\"g\":1e-6,\"h\":1e-7,\"i\":123456789012345678901,\"j\":-2.5e-8,\"k\":5e-324,\"l\":1.7976931348623157e308,\"m\":0.000001234,\"n\":123e-2,\"o\":1e400,\"p\":-0,\"q\":2.0e0,\"r\":9007199254740993},\"at\":1700000000000},\"s\":\"VYP1hLhgZUQGDC2NG5mpdIlYvO9onSTDZAO9raoRPJx8ouqn1OZgr8Mme6252_xQs4xmdMFVXrPcUnl01OgkCA\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":1700000000000,\"body\":{\"a\":1.5e-7,\"b\":1e+21,\"c\":0.1,\"d\":0,\"e\":1e+21,\"f\":100,\"g\":0.000001,\"h\":1e-7,\"i\":123456789012345680000,\"j\":-2.5e-8,\"k\":5e-324,\"l\":1.7976931348623157e+308,\"m\":0.000001234,\"n\":1.23,\"o\":null,\"p\":0,\"q\":2,\"r\":9007199254740992},\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[],\"type\":\"note\",\"v\":2}",
+      "fingerprint": "6be9b9d530aa469edd17a515a1a6eb463b106dd639770b1037654b8454232fd7"
+    },
+    {
+      "name": "键按 UTF-16 码元排，不按码点",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{\"1\":6,\"2\":8,\"10\":7,\"\":1,\"😀\":2,\"a\":3,\"é\":4,\"B\":5,\"\":9},\"at\":1700000000000},\"s\":\"_Rjt0kFuhQ4196fc2GH8SHxETs01uEGgrycMG1jWSIfD4xRnb1K6IDdZcjpzXureHu3gOleP4g1wVa-VQoZ2Dg\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":1700000000000,\"body\":{\"\":9,\"1\":6,\"10\":7,\"2\":8,\"B\":5,\"a\":3,\"é\":4,\"😀\":2,\"\":1},\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[],\"type\":\"note\",\"v\":2}",
+      "fingerprint": "7ca3f2f60043a434f8cba3c37e72a29979cd55d7bc053e316652c757c0c571b1"
+    },
+    {
+      "name": "要转义的字、孤立的代理项",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{\"s\":\"\\u0000\\u001f\\\"\\\\\\b\\f\\n\\r\\t  é😀</script>\",\"lone\":\"\\ud800\",\"tail\":\"\\udc00x\",\"pair\":\"😀\"},\"at\":1700000000000},\"s\":\"lJBPzaB8_tqcERAqLkfTM_6ofT3dtuXJa6qjgTUJzKp8HjZHuFQJHvHJKJ2KSR8z6cqNEKg3JMdE0gg9OOD7CA\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":1700000000000,\"body\":{\"lone\":\"\\ud800\",\"pair\":\"😀\",\"s\":\"\\u0000\\u001f\\\"\\\\\\b\\f\\n\\r\\t  é😀</script>\",\"tail\":\"\\udc00x\"},\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[],\"type\":\"note\",\"v\":2}",
+      "fingerprint": "b4f0d06a612388b53aa1fb580138ccae62703d87dd202166a309ad0e48ddc3f4"
+    },
+    {
+      "name": "链接 128 个 UTF-16 码元：收",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"],\"body\":{},\"at\":1700000000000},\"s\":\"1yQDqWSyXyrsbH5m3kyxHdLiVDXbWnjL8FUYtJjRW6XsUsfhD_XQ7TEZAShhFqUv8yJCL32BZQ6wI5KYuX6TBQ\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":1700000000000,\"body\":{},\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"],\"type\":\"note\",\"v\":2}",
+      "fingerprint": "550a9324da920afa03ac6e1a5261850a84f19c003d9c03dfa682d3fa20924173"
+    },
+    {
+      "name": "类型 64 个字：收",
+      "text": "{\"e\":{\"v\":2,\"type\":\"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"1r40VcSVCEPWCWOBxaw_dn-qZW4UP4a5wOa_miJzrJGMa1YWQUlEptLUdCroqgB_xCboELcqPbISFlQ9Ho-aCQ\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":1700000000000,\"body\":{},\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[],\"type\":\"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"v\":2}",
+      "fingerprint": "2bd4e7453789f826dcfbb9b00e23f90716be417703e60d57f35be2a8e71280a9"
+    },
+    {
+      "name": "开户记录",
+      "text": "{\"e\":{\"v\":2,\"type\":\"id/inception\",\"by\":null,\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[],\"links\":[],\"body\":{},\"at\":0},\"s\":\"SvLbirrJe-9yEmagFT-i9-gWIXH8uP_AM27wyAmdlo5kUu7GOw9_H5nwW1BC7XbHhxaIoMXtkhaTRHy0dOFWBw\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":0,\"body\":{},\"by\":null,\"deps\":[],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[],\"type\":\"id/inception\",\"v\":2}",
+      "fingerprint": "0e19312252559afaf776c9a6edb9122958a1a7e382f0b231656975846954a443",
+      "inception": true
+    },
+    {
+      "name": "开户记录带了内容：签名对，但不是合规的开户",
+      "text": "{\"e\":{\"v\":2,\"type\":\"id/inception\",\"by\":null,\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[],\"links\":[],\"body\":{\"x\":1},\"at\":0},\"s\":\"nkxkr7nQwl2HbnkVX5atq60sYM7RVtxvcO5a4yf7GCyHnLLjz38V8DVPL7eY0tFIzIYnaqcgdoUZpjiWJgoRBg\"}",
+      "verdict": "ok",
+      "canonical": "{\"at\":0,\"body\":{\"x\":1},\"by\":null,\"deps\":[],\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"links\":[],\"type\":\"id/inception\",\"v\":2}",
+      "fingerprint": "913aae378fefeefb02d0e59fe5a91e8e728254151a37a20d37b0af0efcd49ada",
+      "inception": false
+    },
+    {
+      "name": "类型 33 个 emoji（66 个码元）：太长",
+      "text": "{\"e\":{\"v\":2,\"type\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"0uSaGRNp_DhSw2EcThW3nMOLB35-Pnr5NOHNt6KnH30F3wROqplLFuh2seBJF9IWZqNp4bJbcDv5R9uJltbKAA\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "链接 65 个 emoji（130 个码元）：太长",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"],\"body\":{},\"at\":1700000000000},\"s\":\"VBezwM-PIB31vsieJ70xxd6U9svKJSrbkWuzv6B5orncgqmRRA50LvuCbL3A1XOBV09oJho9EL1KjmTvwcd-BA\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "时间是 true",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":true},\"s\":\"_XVepbaOE_B4fBuYCe4udyybxNDFkUQrQzAfJ1Up7osrmymYGglG-6d5QSnbKl6K0ZewKXD6B9VIe9vRCKhDCQ\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "时间大到双精度放不下",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1e400},\"s\":\"5El_rUoL7sabfAVUXbRmezba23qD400kqkKHetMrmK7hFMYHVkd10X55hpSxtzrlSz2Ei1Layu_U93vB8vc1BA\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "没有 by",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"r7qwT8ndFLqetPPOdkXJIPySuHLeOHFtOoK_we-qzCGEeZHS88WHI4poIBizm-lYYRdMIfYpaxDkrtK7QHDMAQ\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "没有 body",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"at\":1700000000000},\"s\":\"EYpWgPyCAcIbrRx_v9ilXAzSCgluXClUCDaaWBw6dhN8s0W5X-3Ac37iw5aTt_g6k2J6U9g_ntk2zmwSJG5ZAw\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "v 是 1",
+      "text": "{\"e\":{\"v\":1,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"HlufZIAMw1XQlYZL5l1H1T9PluPOS0RHS7LdVsp4lna6DE6dRpVY3z3X2UCogj5xLkPLrybXigECSEJtE-s-Ag\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "65 个依赖",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"0\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\",\"10\",\"11\",\"12\",\"13\",\"14\",\"15\",\"16\",\"17\",\"18\",\"19\",\"20\",\"21\",\"22\",\"23\",\"24\",\"25\",\"26\",\"27\",\"28\",\"29\",\"30\",\"31\",\"32\",\"33\",\"34\",\"35\",\"36\",\"37\",\"38\",\"39\",\"40\",\"41\",\"42\",\"43\",\"44\",\"45\",\"46\",\"47\",\"48\",\"49\",\"50\",\"51\",\"52\",\"53\",\"54\",\"55\",\"56\",\"57\",\"58\",\"59\",\"60\",\"61\",\"62\",\"63\",\"64\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"VtxwBtSQ4OQRIuJ15dvTdZuZE7FshWBgobBhQjw9PHVaCpnXIv7gDQ49sJwyoyvcTzS_zUF756_8eQawhLNXBQ\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "钥匙不是字符串",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":5,\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"EMsP4BFSmAZ1pxGsKoIw-IVdcNx9BOq4Ej-DVQ6Fpn4xIrfAzK1cMYOU9zq9Qqiv8Y_Z8mKHOzXSneKdkKV8Cg\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "签名里夹了空格",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"jce__6GgIY5cu45jzrM250ItASrZidqxSXp6fX2E UWZ6iFcFgHubhDd-u4O728tDAH2biUjl5hTB_jgCyV4lBQ\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "签名带了填充",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"jce__6GgIY5cu45jzrM250ItASrZidqxSXp6fX2EUWZ6iFcFgHubhDd-u4O728tDAH2biUjl5hTB_jgCyV4lBQ==\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "签名短了一截",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"jce__6GgIY5cu45jzrM250ItASrZidqxSXp6fX2EUWZ6iFcFgHubhDd-u4O728tDAH2biUjl5hTB_jgCyV4l\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "签名最后一个字的低 4 位不是 0",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"jce__6GgIY5cu45jzrM250ItASrZidqxSXp6fX2EUWZ6iFcFgHubhDd-u4O728tDAH2biUjl5hTB_jgCyV4lBV\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "签名后面多一个换行",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"jce__6GgIY5cu45jzrM250ItASrZidqxSXp6fX2EUWZ6iFcFgHubhDd-u4O728tDAH2biUjl5hTB_jgCyV4lBQ\\n\"}",
+      "verdict": "malformed"
+    },
+    {
+      "name": "钥匙的前缀不是 Ed25519",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6LSeu9HkTHSfLLeUs2nnzUSNedgDUevfNQgQjQC23ZCit6F\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"56rql4ZG15afZWH5FPEGdX_o1BJXTPQY8L3djoSZqpHWhwGvT8AJbFZ9LKNvcWKAXRG2XUwDX8rj7oHduZuWCw\"}",
+      "verdict": "badkey"
+    },
+    {
+      "name": "内容签完又改了",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{\"n\":2},\"at\":1700000000000},\"s\":\"DLmOxHSkBJIDk2IRmyxQIo4gelmuPAQsmOJ115GRWQnEmSqCywQmHemYkRGA3I6WiVIC5voFrqoe08EFGizjDg\"}",
+      "verdict": "signature"
+    },
+    {
+      "name": "别人的钥匙签的",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{},\"at\":1700000000000},\"s\":\"SN8o7eqCc6gwdDlIJ59KElytAAY2zyVuYtWZ4SbJ1oJLx1edi3q9siT-9tJzFV0GxPj9weocz_I3dDlkLRTcCw\"}",
+      "verdict": "signature"
+    },
+    {
+      "name": "内容里有 NaN",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{\"n\":NaN},\"at\":1700000000000},\"s\":\"DLmOxHSkBJIDk2IRmyxQIo4gelmuPAQsmOJ115GRWQnEmSqCywQmHemYkRGA3I6WiVIC5voFrqoe08EFGizjDg\"}",
+      "verdict": "unparseable"
+    },
+    {
+      "name": "内容里有 Infinity",
+      "text": "{\"e\":{\"v\":2,\"type\":\"note\",\"by\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"deps\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"links\":[],\"body\":{\"n\":-Infinity},\"at\":1700000000000},\"s\":\"DLmOxHSkBJIDk2IRmyxQIo4gelmuPAQsmOJ115GRWQnEmSqCywQmHemYkRGA3I6WiVIC5voFrqoe08EFGizjDg\"}",
+      "verdict": "unparseable"
+    }
+  ],
+  "numbers": [
+    {
+      "text": "1e-330",
+      "canonical": "0"
+    },
+    {
+      "text": "7.25e-330",
+      "canonical": "0"
+    },
+    {
+      "text": "1e-329",
+      "canonical": "0"
+    },
+    {
+      "text": "7.25e-329",
+      "canonical": "0"
+    },
+    {
+      "text": "1e-328",
+      "canonical": "0"
+    },
+    {
+      "text": "7.25e-328",
+      "canonical": "0"
+    },
+    {
+      "text": "1e-327",
+      "canonical": "0"
+    },
+    {
+      "text": "7.25e-327",
+      "canonical": "0"
+    },
+    {
+      "text": "1e-326",
+      "canonical": "0"
+    },
+    {
+      "text": "7.25e-326",
+      "canonical": "0"
+    },
+    {
+      "text": "1e-325",
+      "canonical": "0"
+    },
+    {
+      "text": "7.25e-325",
+      "canonical": "0"
+    },
+    {
+      "text": "1e-324",
+      "canonical": "0"
+    },
+    {
+      "text": "7.25e-324",
+      "canonical": "5e-324"
+    },
+    {
+      "text": "1e-323",
+      "canonical": "1e-323"
+    },
+    {
+      "text": "7.25e-323",
+      "canonical": "7.4e-323"
+    },
+    {
+      "text": "1e-322",
+      "canonical": "1e-322"
+    },
+    {
+      "text": "7.25e-322",
+      "canonical": "7.26e-322"
+    },
+    {
+      "text": "1e-321",
+      "canonical": "1e-321"
+    },
+    {
+      "text": "7.25e-321",
+      "canonical": "7.25e-321"
+    },
+    {
+      "text": "1e-320",
+      "canonical": "1e-320"
+    },
+    {
+      "text": "7.25e-320",
+      "canonical": "7.25e-320"
+    },
+    {
+      "text": "1e-319",
+      "canonical": "1e-319"
+    },
+    {
+      "text": "7.25e-319",
+      "canonical": "7.25e-319"
+    },
+    {
+      "text": "1e-318",
+      "canonical": "1e-318"
+    },
+    {
+      "text": "7.25e-318",
+      "canonical": "7.25e-318"
+    },
+    {
+      "text": "1e-317",
+      "canonical": "1e-317"
+    },
+    {
+      "text": "7.25e-317",
+      "canonical": "7.25e-317"
+    },
+    {
+      "text": "1e-316",
+      "canonical": "1e-316"
+    },
+    {
+      "text": "7.25e-316",
+      "canonical": "7.25e-316"
+    },
+    {
+      "text": "1e-315",
+      "canonical": "1e-315"
+    },
+    {
+      "text": "7.25e-315",
+      "canonical": "7.25e-315"
+    },
+    {
+      "text": "1e-314",
+      "canonical": "1e-314"
+    },
+    {
+      "text": "7.25e-314",
+      "canonical": "7.25e-314"
+    },
+    {
+      "text": "1e-313",
+      "canonical": "1e-313"
+    },
+    {
+      "text": "7.25e-313",
+      "canonical": "7.25e-313"
+    },
+    {
+      "text": "1e-312",
+      "canonical": "1e-312"
+    },
+    {
+      "text": "7.25e-312",
+      "canonical": "7.25e-312"
+    },
+    {
+      "text": "1e-311",
+      "canonical": "1e-311"
+    },
+    {
+      "text": "7.25e-311",
+      "canonical": "7.25e-311"
+    },
+    {
+      "text": "1e-310",
+      "canonical": "1e-310"
+    },
+    {
+      "text": "7.25e-310",
+      "canonical": "7.25e-310"
+    },
+    {
+      "text": "1e-309",
+      "canonical": "1e-309"
+    },
+    {
+      "text": "7.25e-309",
+      "canonical": "7.25e-309"
+    },
+    {
+      "text": "1e-308",
+      "canonical": "1e-308"
+    },
+    {
+      "text": "7.25e-308",
+      "canonical": "7.25e-308"
+    },
+    {
+      "text": "1e-307",
+      "canonical": "1e-307"
+    },
+    {
+      "text": "7.25e-307",
+      "canonical": "7.25e-307"
+    },
+    {
+      "text": "1e-306",
+      "canonical": "1e-306"
+    },
+    {
+      "text": "7.25e-306",
+      "canonical": "7.25e-306"
+    },
+    {
+      "text": "1e-305",
+      "canonical": "1e-305"
+    },
+    {
+      "text": "7.25e-305",
+      "canonical": "7.25e-305"
+    },
+    {
+      "text": "1e-304",
+      "canonical": "1e-304"
+    },
+    {
+      "text": "7.25e-304",
+      "canonical": "7.25e-304"
+    },
+    {
+      "text": "1e-303",
+      "canonical": "1e-303"
+    },
+    {
+      "text": "7.25e-303",
+      "canonical": "7.25e-303"
+    },
+    {
+      "text": "1e-302",
+      "canonical": "1e-302"
+    },
+    {
+      "text": "7.25e-302",
+      "canonical": "7.25e-302"
+    },
+    {
+      "text": "1e-301",
+      "canonical": "1e-301"
+    },
+    {
+      "text": "7.25e-301",
+      "canonical": "7.25e-301"
+    },
+    {
+      "text": "1e-300",
+      "canonical": "1e-300"
+    },
+    {
+      "text": "7.25e-300",
+      "canonical": "7.25e-300"
+    },
+    {
+      "text": "1e-299",
+      "canonical": "1e-299"
+    },
+    {
+      "text": "7.25e-299",
+      "canonical": "7.25e-299"
+    },
+    {
+      "text": "1e-298",
+      "canonical": "1e-298"
+    },
+    {
+      "text": "7.25e-298",
+      "canonical": "7.25e-298"
+    },
+    {
+      "text": "1e-297",
+      "canonical": "1e-297"
+    },
+    {
+      "text": "7.25e-297",
+      "canonical": "7.25e-297"
+    },
+    {
+      "text": "1e-296",
+      "canonical": "1e-296"
+    },
+    {
+      "text": "7.25e-296",
+      "canonical": "7.25e-296"
+    },
+    {
+      "text": "1e-295",
+      "canonical": "1e-295"
+    },
+    {
+      "text": "7.25e-295",
+      "canonical": "7.25e-295"
+    },
+    {
+      "text": "1e-294",
+      "canonical": "1e-294"
+    },
+    {
+      "text": "7.25e-294",
+      "canonical": "7.25e-294"
+    },
+    {
+      "text": "1e-293",
+      "canonical": "1e-293"
+    },
+    {
+      "text": "7.25e-293",
+      "canonical": "7.25e-293"
+    },
+    {
+      "text": "1e-292",
+      "canonical": "1e-292"
+    },
+    {
+      "text": "7.25e-292",
+      "canonical": "7.25e-292"
+    },
+    {
+      "text": "1e-291",
+      "canonical": "1e-291"
+    },
+    {
+      "text": "7.25e-291",
+      "canonical": "7.25e-291"
+    },
+    {
+      "text": "1e-290",
+      "canonical": "1e-290"
+    },
+    {
+      "text": "7.25e-290",
+      "canonical": "7.25e-290"
+    },
+    {
+      "text": "1e-289",
+      "canonical": "1e-289"
+    },
+    {
+      "text": "7.25e-289",
+      "canonical": "7.25e-289"
+    },
+    {
+      "text": "1e-288",
+      "canonical": "1e-288"
+    },
+    {
+      "text": "7.25e-288",
+      "canonical": "7.25e-288"
+    },
+    {
+      "text": "1e-287",
+      "canonical": "1e-287"
+    },
+    {
+      "text": "7.25e-287",
+      "canonical": "7.25e-287"
+    },
+    {
+      "text": "1e-286",
+      "canonical": "1e-286"
+    },
+    {
+      "text": "7.25e-286",
+      "canonical": "7.25e-286"
+    },
+    {
+      "text": "1e-285",
+      "canonical": "1e-285"
+    },
+    {
+      "text": "7.25e-285",
+      "canonical": "7.25e-285"
+    },
+    {
+      "text": "1e-284",
+      "canonical": "1e-284"
+    },
+    {
+      "text": "7.25e-284",
+      "canonical": "7.25e-284"
+    },
+    {
+      "text": "1e-283",
+      "canonical": "1e-283"
+    },
+    {
+      "text": "7.25e-283",
+      "canonical": "7.25e-283"
+    },
+    {
+      "text": "1e-282",
+      "canonical": "1e-282"
+    },
+    {
+      "text": "7.25e-282",
+      "canonical": "7.25e-282"
+    },
+    {
+      "text": "1e-281",
+      "canonical": "1e-281"
+    },
+    {
+      "text": "7.25e-281",
+      "canonical": "7.25e-281"
+    },
+    {
+      "text": "1e-280",
+      "canonical": "1e-280"
+    },
+    {
+      "text": "7.25e-280",
+      "canonical": "7.25e-280"
+    },
+    {
+      "text": "1e-279",
+      "canonical": "1e-279"
+    },
+    {
+      "text": "7.25e-279",
+      "canonical": "7.25e-279"
+    },
+    {
+      "text": "1e-278",
+      "canonical": "1e-278"
+    },
+    {
+      "text": "7.25e-278",
+      "canonical": "7.25e-278"
+    },
+    {
+      "text": "1e-277",
+      "canonical": "1e-277"
+    },
+    {
+      "text": "7.25e-277",
+      "canonical": "7.25e-277"
+    },
+    {
+      "text": "1e-276",
+      "canonical": "1e-276"
+    },
+    {
+      "text": "7.25e-276",
+      "canonical": "7.25e-276"
+    },
+    {
+      "text": "1e-275",
+      "canonical": "1e-275"
+    },
+    {
+      "text": "7.25e-275",
+      "canonical": "7.25e-275"
+    },
+    {
+      "text": "1e-274",
+      "canonical": "1e-274"
+    },
+    {
+      "text": "7.25e-274",
+      "canonical": "7.25e-274"
+    },
+    {
+      "text": "1e-273",
+      "canonical": "1e-273"
+    },
+    {
+      "text": "7.25e-273",
+      "canonical": "7.25e-273"
+    },
+    {
+      "text": "1e-272",
+      "canonical": "1e-272"
+    },
+    {
+      "text": "7.25e-272",
+      "canonical": "7.25e-272"
+    },
+    {
+      "text": "1e-271",
+      "canonical": "1e-271"
+    },
+    {
+      "text": "7.25e-271",
+      "canonical": "7.25e-271"
+    },
+    {
+      "text": "1e-270",
+      "canonical": "1e-270"
+    },
+    {
+      "text": "7.25e-270",
+      "canonical": "7.25e-270"
+    },
+    {
+      "text": "1e-269",
+      "canonical": "1e-269"
+    },
+    {
+      "text": "7.25e-269",
+      "canonical": "7.25e-269"
+    },
+    {
+      "text": "1e-268",
+      "canonical": "1e-268"
+    },
+    {
+      "text": "7.25e-268",
+      "canonical": "7.25e-268"
+    },
+    {
+      "text": "1e-267",
+      "canonical": "1e-267"
+    },
+    {
+      "text": "7.25e-267",
+      "canonical": "7.25e-267"
+    },
+    {
+      "text": "1e-266",
+      "canonical": "1e-266"
+    },
+    {
+      "text": "7.25e-266",
+      "canonical": "7.25e-266"
+    },
+    {
+      "text": "1e-265",
+      "canonical": "1e-265"
+    },
+    {
+      "text": "7.25e-265",
+      "canonical": "7.25e-265"
+    },
+    {
+      "text": "1e-264",
+      "canonical": "1e-264"
+    },
+    {
+      "text": "7.25e-264",
+      "canonical": "7.25e-264"
+    },
+    {
+      "text": "1e-263",
+      "canonical": "1e-263"
+    },
+    {
+      "text": "7.25e-263",
+      "canonical": "7.25e-263"
+    },
+    {
+      "text": "1e-262",
+      "canonical": "1e-262"
+    },
+    {
+      "text": "7.25e-262",
+      "canonical": "7.25e-262"
+    },
+    {
+      "text": "1e-261",
+      "canonical": "1e-261"
+    },
+    {
+      "text": "7.25e-261",
+      "canonical": "7.25e-261"
+    },
+    {
+      "text": "1e-260",
+      "canonical": "1e-260"
+    },
+    {
+      "text": "7.25e-260",
+      "canonical": "7.25e-260"
+    },
+    {
+      "text": "1e-259",
+      "canonical": "1e-259"
+    },
+    {
+      "text": "7.25e-259",
+      "canonical": "7.25e-259"
+    },
+    {
+      "text": "1e-258",
+      "canonical": "1e-258"
+    },
+    {
+      "text": "7.25e-258",
+      "canonical": "7.25e-258"
+    },
+    {
+      "text": "1e-257",
+      "canonical": "1e-257"
+    },
+    {
+      "text": "7.25e-257",
+      "canonical": "7.25e-257"
+    },
+    {
+      "text": "1e-256",
+      "canonical": "1e-256"
+    },
+    {
+      "text": "7.25e-256",
+      "canonical": "7.25e-256"
+    },
+    {
+      "text": "1e-255",
+      "canonical": "1e-255"
+    },
+    {
+      "text": "7.25e-255",
+      "canonical": "7.25e-255"
+    },
+    {
+      "text": "1e-254",
+      "canonical": "1e-254"
+    },
+    {
+      "text": "7.25e-254",
+      "canonical": "7.25e-254"
+    },
+    {
+      "text": "1e-253",
+      "canonical": "1e-253"
+    },
+    {
+      "text": "7.25e-253",
+      "canonical": "7.25e-253"
+    },
+    {
+      "text": "1e-252",
+      "canonical": "1e-252"
+    },
+    {
+      "text": "7.25e-252",
+      "canonical": "7.25e-252"
+    },
+    {
+      "text": "1e-251",
+      "canonical": "1e-251"
+    },
+    {
+      "text": "7.25e-251",
+      "canonical": "7.25e-251"
+    },
+    {
+      "text": "1e-250",
+      "canonical": "1e-250"
+    },
+    {
+      "text": "7.25e-250",
+      "canonical": "7.25e-250"
+    },
+    {
+      "text": "1e-249",
+      "canonical": "1e-249"
+    },
+    {
+      "text": "7.25e-249",
+      "canonical": "7.25e-249"
+    },
+    {
+      "text": "1e-248",
+      "canonical": "1e-248"
+    },
+    {
+      "text": "7.25e-248",
+      "canonical": "7.25e-248"
+    },
+    {
+      "text": "1e-247",
+      "canonical": "1e-247"
+    },
+    {
+      "text": "7.25e-247",
+      "canonical": "7.25e-247"
+    },
+    {
+      "text": "1e-246",
+      "canonical": "1e-246"
+    },
+    {
+      "text": "7.25e-246",
+      "canonical": "7.25e-246"
+    },
+    {
+      "text": "1e-245",
+      "canonical": "1e-245"
+    },
+    {
+      "text": "7.25e-245",
+      "canonical": "7.25e-245"
+    },
+    {
+      "text": "1e-244",
+      "canonical": "1e-244"
+    },
+    {
+      "text": "7.25e-244",
+      "canonical": "7.25e-244"
+    },
+    {
+      "text": "1e-243",
+      "canonical": "1e-243"
+    },
+    {
+      "text": "7.25e-243",
+      "canonical": "7.25e-243"
+    },
+    {
+      "text": "1e-242",
+      "canonical": "1e-242"
+    },
+    {
+      "text": "7.25e-242",
+      "canonical": "7.25e-242"
+    },
+    {
+      "text": "1e-241",
+      "canonical": "1e-241"
+    },
+    {
+      "text": "7.25e-241",
+      "canonical": "7.25e-241"
+    },
+    {
+      "text": "1e-240",
+      "canonical": "1e-240"
+    },
+    {
+      "text": "7.25e-240",
+      "canonical": "7.25e-240"
+    },
+    {
+      "text": "1e-239",
+      "canonical": "1e-239"
+    },
+    {
+      "text": "7.25e-239",
+      "canonical": "7.25e-239"
+    },
+    {
+      "text": "1e-238",
+      "canonical": "1e-238"
+    },
+    {
+      "text": "7.25e-238",
+      "canonical": "7.25e-238"
+    },
+    {
+      "text": "1e-237",
+      "canonical": "1e-237"
+    },
+    {
+      "text": "7.25e-237",
+      "canonical": "7.25e-237"
+    },
+    {
+      "text": "1e-236",
+      "canonical": "1e-236"
+    },
+    {
+      "text": "7.25e-236",
+      "canonical": "7.25e-236"
+    },
+    {
+      "text": "1e-235",
+      "canonical": "1e-235"
+    },
+    {
+      "text": "7.25e-235",
+      "canonical": "7.25e-235"
+    },
+    {
+      "text": "1e-234",
+      "canonical": "1e-234"
+    },
+    {
+      "text": "7.25e-234",
+      "canonical": "7.25e-234"
+    },
+    {
+      "text": "1e-233",
+      "canonical": "1e-233"
+    },
+    {
+      "text": "7.25e-233",
+      "canonical": "7.25e-233"
+    },
+    {
+      "text": "1e-232",
+      "canonical": "1e-232"
+    },
+    {
+      "text": "7.25e-232",
+      "canonical": "7.25e-232"
+    },
+    {
+      "text": "1e-231",
+      "canonical": "1e-231"
+    },
+    {
+      "text": "7.25e-231",
+      "canonical": "7.25e-231"
+    },
+    {
+      "text": "1e-230",
+      "canonical": "1e-230"
+    },
+    {
+      "text": "7.25e-230",
+      "canonical": "7.25e-230"
+    },
+    {
+      "text": "1e-229",
+      "canonical": "1e-229"
+    },
+    {
+      "text": "7.25e-229",
+      "canonical": "7.25e-229"
+    },
+    {
+      "text": "1e-228",
+      "canonical": "1e-228"
+    },
+    {
+      "text": "7.25e-228",
+      "canonical": "7.25e-228"
+    },
+    {
+      "text": "1e-227",
+      "canonical": "1e-227"
+    },
+    {
+      "text": "7.25e-227",
+      "canonical": "7.25e-227"
+    },
+    {
+      "text": "1e-226",
+      "canonical": "1e-226"
+    },
+    {
+      "text": "7.25e-226",
+      "canonical": "7.25e-226"
+    },
+    {
+      "text": "1e-225",
+      "canonical": "1e-225"
+    },
+    {
+      "text": "7.25e-225",
+      "canonical": "7.25e-225"
+    },
+    {
+      "text": "1e-224",
+      "canonical": "1e-224"
+    },
+    {
+      "text": "7.25e-224",
+      "canonical": "7.25e-224"
+    },
+    {
+      "text": "1e-223",
+      "canonical": "1e-223"
+    },
+    {
+      "text": "7.25e-223",
+      "canonical": "7.25e-223"
+    },
+    {
+      "text": "1e-222",
+      "canonical": "1e-222"
+    },
+    {
+      "text": "7.25e-222",
+      "canonical": "7.25e-222"
+    },
+    {
+      "text": "1e-221",
+      "canonical": "1e-221"
+    },
+    {
+      "text": "7.25e-221",
+      "canonical": "7.25e-221"
+    },
+    {
+      "text": "1e-220",
+      "canonical": "1e-220"
+    },
+    {
+      "text": "7.25e-220",
+      "canonical": "7.25e-220"
+    },
+    {
+      "text": "1e-219",
+      "canonical": "1e-219"
+    },
+    {
+      "text": "7.25e-219",
+      "canonical": "7.25e-219"
+    },
+    {
+      "text": "1e-218",
+      "canonical": "1e-218"
+    },
+    {
+      "text": "7.25e-218",
+      "canonical": "7.25e-218"
+    },
+    {
+      "text": "1e-217",
+      "canonical": "1e-217"
+    },
+    {
+      "text": "7.25e-217",
+      "canonical": "7.25e-217"
+    },
+    {
+      "text": "1e-216",
+      "canonical": "1e-216"
+    },
+    {
+      "text": "7.25e-216",
+      "canonical": "7.25e-216"
+    },
+    {
+      "text": "1e-215",
+      "canonical": "1e-215"
+    },
+    {
+      "text": "7.25e-215",
+      "canonical": "7.25e-215"
+    },
+    {
+      "text": "1e-214",
+      "canonical": "1e-214"
+    },
+    {
+      "text": "7.25e-214",
+      "canonical": "7.25e-214"
+    },
+    {
+      "text": "1e-213",
+      "canonical": "1e-213"
+    },
+    {
+      "text": "7.25e-213",
+      "canonical": "7.25e-213"
+    },
+    {
+      "text": "1e-212",
+      "canonical": "1e-212"
+    },
+    {
+      "text": "7.25e-212",
+      "canonical": "7.25e-212"
+    },
+    {
+      "text": "1e-211",
+      "canonical": "1e-211"
+    },
+    {
+      "text": "7.25e-211",
+      "canonical": "7.25e-211"
+    },
+    {
+      "text": "1e-210",
+      "canonical": "1e-210"
+    },
+    {
+      "text": "7.25e-210",
+      "canonical": "7.25e-210"
+    },
+    {
+      "text": "1e-209",
+      "canonical": "1e-209"
+    },
+    {
+      "text": "7.25e-209",
+      "canonical": "7.25e-209"
+    },
+    {
+      "text": "1e-208",
+      "canonical": "1e-208"
+    },
+    {
+      "text": "7.25e-208",
+      "canonical": "7.25e-208"
+    },
+    {
+      "text": "1e-207",
+      "canonical": "1e-207"
+    },
+    {
+      "text": "7.25e-207",
+      "canonical": "7.25e-207"
+    },
+    {
+      "text": "1e-206",
+      "canonical": "1e-206"
+    },
+    {
+      "text": "7.25e-206",
+      "canonical": "7.25e-206"
+    },
+    {
+      "text": "1e-205",
+      "canonical": "1e-205"
+    },
+    {
+      "text": "7.25e-205",
+      "canonical": "7.25e-205"
+    },
+    {
+      "text": "1e-204",
+      "canonical": "1e-204"
+    },
+    {
+      "text": "7.25e-204",
+      "canonical": "7.25e-204"
+    },
+    {
+      "text": "1e-203",
+      "canonical": "1e-203"
+    },
+    {
+      "text": "7.25e-203",
+      "canonical": "7.25e-203"
+    },
+    {
+      "text": "1e-202",
+      "canonical": "1e-202"
+    },
+    {
+      "text": "7.25e-202",
+      "canonical": "7.25e-202"
+    },
+    {
+      "text": "1e-201",
+      "canonical": "1e-201"
+    },
+    {
+      "text": "7.25e-201",
+      "canonical": "7.25e-201"
+    },
+    {
+      "text": "1e-200",
+      "canonical": "1e-200"
+    },
+    {
+      "text": "7.25e-200",
+      "canonical": "7.25e-200"
+    },
+    {
+      "text": "1e-199",
+      "canonical": "1e-199"
+    },
+    {
+      "text": "7.25e-199",
+      "canonical": "7.25e-199"
+    },
+    {
+      "text": "1e-198",
+      "canonical": "1e-198"
+    },
+    {
+      "text": "7.25e-198",
+      "canonical": "7.25e-198"
+    },
+    {
+      "text": "1e-197",
+      "canonical": "1e-197"
+    },
+    {
+      "text": "7.25e-197",
+      "canonical": "7.25e-197"
+    },
+    {
+      "text": "1e-196",
+      "canonical": "1e-196"
+    },
+    {
+      "text": "7.25e-196",
+      "canonical": "7.25e-196"
+    },
+    {
+      "text": "1e-195",
+      "canonical": "1e-195"
+    },
+    {
+      "text": "7.25e-195",
+      "canonical": "7.25e-195"
+    },
+    {
+      "text": "1e-194",
+      "canonical": "1e-194"
+    },
+    {
+      "text": "7.25e-194",
+      "canonical": "7.25e-194"
+    },
+    {
+      "text": "1e-193",
+      "canonical": "1e-193"
+    },
+    {
+      "text": "7.25e-193",
+      "canonical": "7.25e-193"
+    },
+    {
+      "text": "1e-192",
+      "canonical": "1e-192"
+    },
+    {
+      "text": "7.25e-192",
+      "canonical": "7.25e-192"
+    },
+    {
+      "text": "1e-191",
+      "canonical": "1e-191"
+    },
+    {
+      "text": "7.25e-191",
+      "canonical": "7.25e-191"
+    },
+    {
+      "text": "1e-190",
+      "canonical": "1e-190"
+    },
+    {
+      "text": "7.25e-190",
+      "canonical": "7.25e-190"
+    },
+    {
+      "text": "1e-189",
+      "canonical": "1e-189"
+    },
+    {
+      "text": "7.25e-189",
+      "canonical": "7.25e-189"
+    },
+    {
+      "text": "1e-188",
+      "canonical": "1e-188"
+    },
+    {
+      "text": "7.25e-188",
+      "canonical": "7.25e-188"
+    },
+    {
+      "text": "1e-187",
+      "canonical": "1e-187"
+    },
+    {
+      "text": "7.25e-187",
+      "canonical": "7.25e-187"
+    },
+    {
+      "text": "1e-186",
+      "canonical": "1e-186"
+    },
+    {
+      "text": "7.25e-186",
+      "canonical": "7.25e-186"
+    },
+    {
+      "text": "1e-185",
+      "canonical": "1e-185"
+    },
+    {
+      "text": "7.25e-185",
+      "canonical": "7.25e-185"
+    },
+    {
+      "text": "1e-184",
+      "canonical": "1e-184"
+    },
+    {
+      "text": "7.25e-184",
+      "canonical": "7.25e-184"
+    },
+    {
+      "text": "1e-183",
+      "canonical": "1e-183"
+    },
+    {
+      "text": "7.25e-183",
+      "canonical": "7.25e-183"
+    },
+    {
+      "text": "1e-182",
+      "canonical": "1e-182"
+    },
+    {
+      "text": "7.25e-182",
+      "canonical": "7.25e-182"
+    },
+    {
+      "text": "1e-181",
+      "canonical": "1e-181"
+    },
+    {
+      "text": "7.25e-181",
+      "canonical": "7.25e-181"
+    },
+    {
+      "text": "1e-180",
+      "canonical": "1e-180"
+    },
+    {
+      "text": "7.25e-180",
+      "canonical": "7.25e-180"
+    },
+    {
+      "text": "1e-179",
+      "canonical": "1e-179"
+    },
+    {
+      "text": "7.25e-179",
+      "canonical": "7.25e-179"
+    },
+    {
+      "text": "1e-178",
+      "canonical": "1e-178"
+    },
+    {
+      "text": "7.25e-178",
+      "canonical": "7.25e-178"
+    },
+    {
+      "text": "1e-177",
+      "canonical": "1e-177"
+    },
+    {
+      "text": "7.25e-177",
+      "canonical": "7.25e-177"
+    },
+    {
+      "text": "1e-176",
+      "canonical": "1e-176"
+    },
+    {
+      "text": "7.25e-176",
+      "canonical": "7.25e-176"
+    },
+    {
+      "text": "1e-175",
+      "canonical": "1e-175"
+    },
+    {
+      "text": "7.25e-175",
+      "canonical": "7.25e-175"
+    },
+    {
+      "text": "1e-174",
+      "canonical": "1e-174"
+    },
+    {
+      "text": "7.25e-174",
+      "canonical": "7.25e-174"
+    },
+    {
+      "text": "1e-173",
+      "canonical": "1e-173"
+    },
+    {
+      "text": "7.25e-173",
+      "canonical": "7.25e-173"
+    },
+    {
+      "text": "1e-172",
+      "canonical": "1e-172"
+    },
+    {
+      "text": "7.25e-172",
+      "canonical": "7.25e-172"
+    },
+    {
+      "text": "1e-171",
+      "canonical": "1e-171"
+    },
+    {
+      "text": "7.25e-171",
+      "canonical": "7.25e-171"
+    },
+    {
+      "text": "1e-170",
+      "canonical": "1e-170"
+    },
+    {
+      "text": "7.25e-170",
+      "canonical": "7.25e-170"
+    },
+    {
+      "text": "1e-169",
+      "canonical": "1e-169"
+    },
+    {
+      "text": "7.25e-169",
+      "canonical": "7.25e-169"
+    },
+    {
+      "text": "1e-168",
+      "canonical": "1e-168"
+    },
+    {
+      "text": "7.25e-168",
+      "canonical": "7.25e-168"
+    },
+    {
+      "text": "1e-167",
+      "canonical": "1e-167"
+    },
+    {
+      "text": "7.25e-167",
+      "canonical": "7.25e-167"
+    },
+    {
+      "text": "1e-166",
+      "canonical": "1e-166"
+    },
+    {
+      "text": "7.25e-166",
+      "canonical": "7.25e-166"
+    },
+    {
+      "text": "1e-165",
+      "canonical": "1e-165"
+    },
+    {
+      "text": "7.25e-165",
+      "canonical": "7.25e-165"
+    },
+    {
+      "text": "1e-164",
+      "canonical": "1e-164"
+    },
+    {
+      "text": "7.25e-164",
+      "canonical": "7.25e-164"
+    },
+    {
+      "text": "1e-163",
+      "canonical": "1e-163"
+    },
+    {
+      "text": "7.25e-163",
+      "canonical": "7.25e-163"
+    },
+    {
+      "text": "1e-162",
+      "canonical": "1e-162"
+    },
+    {
+      "text": "7.25e-162",
+      "canonical": "7.25e-162"
+    },
+    {
+      "text": "1e-161",
+      "canonical": "1e-161"
+    },
+    {
+      "text": "7.25e-161",
+      "canonical": "7.25e-161"
+    },
+    {
+      "text": "1e-160",
+      "canonical": "1e-160"
+    },
+    {
+      "text": "7.25e-160",
+      "canonical": "7.25e-160"
+    },
+    {
+      "text": "1e-159",
+      "canonical": "1e-159"
+    },
+    {
+      "text": "7.25e-159",
+      "canonical": "7.25e-159"
+    },
+    {
+      "text": "1e-158",
+      "canonical": "1e-158"
+    },
+    {
+      "text": "7.25e-158",
+      "canonical": "7.25e-158"
+    },
+    {
+      "text": "1e-157",
+      "canonical": "1e-157"
+    },
+    {
+      "text": "7.25e-157",
+      "canonical": "7.25e-157"
+    },
+    {
+      "text": "1e-156",
+      "canonical": "1e-156"
+    },
+    {
+      "text": "7.25e-156",
+      "canonical": "7.25e-156"
+    },
+    {
+      "text": "1e-155",
+      "canonical": "1e-155"
+    },
+    {
+      "text": "7.25e-155",
+      "canonical": "7.25e-155"
+    },
+    {
+      "text": "1e-154",
+      "canonical": "1e-154"
+    },
+    {
+      "text": "7.25e-154",
+      "canonical": "7.25e-154"
+    },
+    {
+      "text": "1e-153",
+      "canonical": "1e-153"
+    },
+    {
+      "text": "7.25e-153",
+      "canonical": "7.25e-153"
+    },
+    {
+      "text": "1e-152",
+      "canonical": "1e-152"
+    },
+    {
+      "text": "7.25e-152",
+      "canonical": "7.25e-152"
+    },
+    {
+      "text": "1e-151",
+      "canonical": "1e-151"
+    },
+    {
+      "text": "7.25e-151",
+      "canonical": "7.25e-151"
+    },
+    {
+      "text": "1e-150",
+      "canonical": "1e-150"
+    },
+    {
+      "text": "7.25e-150",
+      "canonical": "7.25e-150"
+    },
+    {
+      "text": "1e-149",
+      "canonical": "1e-149"
+    },
+    {
+      "text": "7.25e-149",
+      "canonical": "7.25e-149"
+    },
+    {
+      "text": "1e-148",
+      "canonical": "1e-148"
+    },
+    {
+      "text": "7.25e-148",
+      "canonical": "7.25e-148"
+    },
+    {
+      "text": "1e-147",
+      "canonical": "1e-147"
+    },
+    {
+      "text": "7.25e-147",
+      "canonical": "7.25e-147"
+    },
+    {
+      "text": "1e-146",
+      "canonical": "1e-146"
+    },
+    {
+      "text": "7.25e-146",
+      "canonical": "7.25e-146"
+    },
+    {
+      "text": "1e-145",
+      "canonical": "1e-145"
+    },
+    {
+      "text": "7.25e-145",
+      "canonical": "7.25e-145"
+    },
+    {
+      "text": "1e-144",
+      "canonical": "1e-144"
+    },
+    {
+      "text": "7.25e-144",
+      "canonical": "7.25e-144"
+    },
+    {
+      "text": "1e-143",
+      "canonical": "1e-143"
+    },
+    {
+      "text": "7.25e-143",
+      "canonical": "7.25e-143"
+    },
+    {
+      "text": "1e-142",
+      "canonical": "1e-142"
+    },
+    {
+      "text": "7.25e-142",
+      "canonical": "7.25e-142"
+    },
+    {
+      "text": "1e-141",
+      "canonical": "1e-141"
+    },
+    {
+      "text": "7.25e-141",
+      "canonical": "7.25e-141"
+    },
+    {
+      "text": "1e-140",
+      "canonical": "1e-140"
+    },
+    {
+      "text": "7.25e-140",
+      "canonical": "7.25e-140"
+    },
+    {
+      "text": "1e-139",
+      "canonical": "1e-139"
+    },
+    {
+      "text": "7.25e-139",
+      "canonical": "7.25e-139"
+    },
+    {
+      "text": "1e-138",
+      "canonical": "1e-138"
+    },
+    {
+      "text": "7.25e-138",
+      "canonical": "7.25e-138"
+    },
+    {
+      "text": "1e-137",
+      "canonical": "1e-137"
+    },
+    {
+      "text": "7.25e-137",
+      "canonical": "7.25e-137"
+    },
+    {
+      "text": "1e-136",
+      "canonical": "1e-136"
+    },
+    {
+      "text": "7.25e-136",
+      "canonical": "7.25e-136"
+    },
+    {
+      "text": "1e-135",
+      "canonical": "1e-135"
+    },
+    {
+      "text": "7.25e-135",
+      "canonical": "7.25e-135"
+    },
+    {
+      "text": "1e-134",
+      "canonical": "1e-134"
+    },
+    {
+      "text": "7.25e-134",
+      "canonical": "7.25e-134"
+    },
+    {
+      "text": "1e-133",
+      "canonical": "1e-133"
+    },
+    {
+      "text": "7.25e-133",
+      "canonical": "7.25e-133"
+    },
+    {
+      "text": "1e-132",
+      "canonical": "1e-132"
+    },
+    {
+      "text": "7.25e-132",
+      "canonical": "7.25e-132"
+    },
+    {
+      "text": "1e-131",
+      "canonical": "1e-131"
+    },
+    {
+      "text": "7.25e-131",
+      "canonical": "7.25e-131"
+    },
+    {
+      "text": "1e-130",
+      "canonical": "1e-130"
+    },
+    {
+      "text": "7.25e-130",
+      "canonical": "7.25e-130"
+    },
+    {
+      "text": "1e-129",
+      "canonical": "1e-129"
+    },
+    {
+      "text": "7.25e-129",
+      "canonical": "7.25e-129"
+    },
+    {
+      "text": "1e-128",
+      "canonical": "1e-128"
+    },
+    {
+      "text": "7.25e-128",
+      "canonical": "7.25e-128"
+    },
+    {
+      "text": "1e-127",
+      "canonical": "1e-127"
+    },
+    {
+      "text": "7.25e-127",
+      "canonical": "7.25e-127"
+    },
+    {
+      "text": "1e-126",
+      "canonical": "1e-126"
+    },
+    {
+      "text": "7.25e-126",
+      "canonical": "7.25e-126"
+    },
+    {
+      "text": "1e-125",
+      "canonical": "1e-125"
+    },
+    {
+      "text": "7.25e-125",
+      "canonical": "7.25e-125"
+    },
+    {
+      "text": "1e-124",
+      "canonical": "1e-124"
+    },
+    {
+      "text": "7.25e-124",
+      "canonical": "7.25e-124"
+    },
+    {
+      "text": "1e-123",
+      "canonical": "1e-123"
+    },
+    {
+      "text": "7.25e-123",
+      "canonical": "7.25e-123"
+    },
+    {
+      "text": "1e-122",
+      "canonical": "1e-122"
+    },
+    {
+      "text": "7.25e-122",
+      "canonical": "7.25e-122"
+    },
+    {
+      "text": "1e-121",
+      "canonical": "1e-121"
+    },
+    {
+      "text": "7.25e-121",
+      "canonical": "7.25e-121"
+    },
+    {
+      "text": "1e-120",
+      "canonical": "1e-120"
+    },
+    {
+      "text": "7.25e-120",
+      "canonical": "7.25e-120"
+    },
+    {
+      "text": "1e-119",
+      "canonical": "1e-119"
+    },
+    {
+      "text": "7.25e-119",
+      "canonical": "7.25e-119"
+    },
+    {
+      "text": "1e-118",
+      "canonical": "1e-118"
+    },
+    {
+      "text": "7.25e-118",
+      "canonical": "7.25e-118"
+    },
+    {
+      "text": "1e-117",
+      "canonical": "1e-117"
+    },
+    {
+      "text": "7.25e-117",
+      "canonical": "7.25e-117"
+    },
+    {
+      "text": "1e-116",
+      "canonical": "1e-116"
+    },
+    {
+      "text": "7.25e-116",
+      "canonical": "7.25e-116"
+    },
+    {
+      "text": "1e-115",
+      "canonical": "1e-115"
+    },
+    {
+      "text": "7.25e-115",
+      "canonical": "7.25e-115"
+    },
+    {
+      "text": "1e-114",
+      "canonical": "1e-114"
+    },
+    {
+      "text": "7.25e-114",
+      "canonical": "7.25e-114"
+    },
+    {
+      "text": "1e-113",
+      "canonical": "1e-113"
+    },
+    {
+      "text": "7.25e-113",
+      "canonical": "7.25e-113"
+    },
+    {
+      "text": "1e-112",
+      "canonical": "1e-112"
+    },
+    {
+      "text": "7.25e-112",
+      "canonical": "7.25e-112"
+    },
+    {
+      "text": "1e-111",
+      "canonical": "1e-111"
+    },
+    {
+      "text": "7.25e-111",
+      "canonical": "7.25e-111"
+    },
+    {
+      "text": "1e-110",
+      "canonical": "1e-110"
+    },
+    {
+      "text": "7.25e-110",
+      "canonical": "7.25e-110"
+    },
+    {
+      "text": "1e-109",
+      "canonical": "1e-109"
+    },
+    {
+      "text": "7.25e-109",
+      "canonical": "7.25e-109"
+    },
+    {
+      "text": "1e-108",
+      "canonical": "1e-108"
+    },
+    {
+      "text": "7.25e-108",
+      "canonical": "7.25e-108"
+    },
+    {
+      "text": "1e-107",
+      "canonical": "1e-107"
+    },
+    {
+      "text": "7.25e-107",
+      "canonical": "7.25e-107"
+    },
+    {
+      "text": "1e-106",
+      "canonical": "1e-106"
+    },
+    {
+      "text": "7.25e-106",
+      "canonical": "7.25e-106"
+    },
+    {
+      "text": "1e-105",
+      "canonical": "1e-105"
+    },
+    {
+      "text": "7.25e-105",
+      "canonical": "7.25e-105"
+    },
+    {
+      "text": "1e-104",
+      "canonical": "1e-104"
+    },
+    {
+      "text": "7.25e-104",
+      "canonical": "7.25e-104"
+    },
+    {
+      "text": "1e-103",
+      "canonical": "1e-103"
+    },
+    {
+      "text": "7.25e-103",
+      "canonical": "7.25e-103"
+    },
+    {
+      "text": "1e-102",
+      "canonical": "1e-102"
+    },
+    {
+      "text": "7.25e-102",
+      "canonical": "7.25e-102"
+    },
+    {
+      "text": "1e-101",
+      "canonical": "1e-101"
+    },
+    {
+      "text": "7.25e-101",
+      "canonical": "7.25e-101"
+    },
+    {
+      "text": "1e-100",
+      "canonical": "1e-100"
+    },
+    {
+      "text": "7.25e-100",
+      "canonical": "7.25e-100"
+    },
+    {
+      "text": "1e-99",
+      "canonical": "1e-99"
+    },
+    {
+      "text": "7.25e-99",
+      "canonical": "7.25e-99"
+    },
+    {
+      "text": "1e-98",
+      "canonical": "1e-98"
+    },
+    {
+      "text": "7.25e-98",
+      "canonical": "7.25e-98"
+    },
+    {
+      "text": "1e-97",
+      "canonical": "1e-97"
+    },
+    {
+      "text": "7.25e-97",
+      "canonical": "7.25e-97"
+    },
+    {
+      "text": "1e-96",
+      "canonical": "1e-96"
+    },
+    {
+      "text": "7.25e-96",
+      "canonical": "7.25e-96"
+    },
+    {
+      "text": "1e-95",
+      "canonical": "1e-95"
+    },
+    {
+      "text": "7.25e-95",
+      "canonical": "7.25e-95"
+    },
+    {
+      "text": "1e-94",
+      "canonical": "1e-94"
+    },
+    {
+      "text": "7.25e-94",
+      "canonical": "7.25e-94"
+    },
+    {
+      "text": "1e-93",
+      "canonical": "1e-93"
+    },
+    {
+      "text": "7.25e-93",
+      "canonical": "7.25e-93"
+    },
+    {
+      "text": "1e-92",
+      "canonical": "1e-92"
+    },
+    {
+      "text": "7.25e-92",
+      "canonical": "7.25e-92"
+    },
+    {
+      "text": "1e-91",
+      "canonical": "1e-91"
+    },
+    {
+      "text": "7.25e-91",
+      "canonical": "7.25e-91"
+    },
+    {
+      "text": "1e-90",
+      "canonical": "1e-90"
+    },
+    {
+      "text": "7.25e-90",
+      "canonical": "7.25e-90"
+    },
+    {
+      "text": "1e-89",
+      "canonical": "1e-89"
+    },
+    {
+      "text": "7.25e-89",
+      "canonical": "7.25e-89"
+    },
+    {
+      "text": "1e-88",
+      "canonical": "1e-88"
+    },
+    {
+      "text": "7.25e-88",
+      "canonical": "7.25e-88"
+    },
+    {
+      "text": "1e-87",
+      "canonical": "1e-87"
+    },
+    {
+      "text": "7.25e-87",
+      "canonical": "7.25e-87"
+    },
+    {
+      "text": "1e-86",
+      "canonical": "1e-86"
+    },
+    {
+      "text": "7.25e-86",
+      "canonical": "7.25e-86"
+    },
+    {
+      "text": "1e-85",
+      "canonical": "1e-85"
+    },
+    {
+      "text": "7.25e-85",
+      "canonical": "7.25e-85"
+    },
+    {
+      "text": "1e-84",
+      "canonical": "1e-84"
+    },
+    {
+      "text": "7.25e-84",
+      "canonical": "7.25e-84"
+    },
+    {
+      "text": "1e-83",
+      "canonical": "1e-83"
+    },
+    {
+      "text": "7.25e-83",
+      "canonical": "7.25e-83"
+    },
+    {
+      "text": "1e-82",
+      "canonical": "1e-82"
+    },
+    {
+      "text": "7.25e-82",
+      "canonical": "7.25e-82"
+    },
+    {
+      "text": "1e-81",
+      "canonical": "1e-81"
+    },
+    {
+      "text": "7.25e-81",
+      "canonical": "7.25e-81"
+    },
+    {
+      "text": "1e-80",
+      "canonical": "1e-80"
+    },
+    {
+      "text": "7.25e-80",
+      "canonical": "7.25e-80"
+    },
+    {
+      "text": "1e-79",
+      "canonical": "1e-79"
+    },
+    {
+      "text": "7.25e-79",
+      "canonical": "7.25e-79"
+    },
+    {
+      "text": "1e-78",
+      "canonical": "1e-78"
+    },
+    {
+      "text": "7.25e-78",
+      "canonical": "7.25e-78"
+    },
+    {
+      "text": "1e-77",
+      "canonical": "1e-77"
+    },
+    {
+      "text": "7.25e-77",
+      "canonical": "7.25e-77"
+    },
+    {
+      "text": "1e-76",
+      "canonical": "1e-76"
+    },
+    {
+      "text": "7.25e-76",
+      "canonical": "7.25e-76"
+    },
+    {
+      "text": "1e-75",
+      "canonical": "1e-75"
+    },
+    {
+      "text": "7.25e-75",
+      "canonical": "7.25e-75"
+    },
+    {
+      "text": "1e-74",
+      "canonical": "1e-74"
+    },
+    {
+      "text": "7.25e-74",
+      "canonical": "7.25e-74"
+    },
+    {
+      "text": "1e-73",
+      "canonical": "1e-73"
+    },
+    {
+      "text": "7.25e-73",
+      "canonical": "7.25e-73"
+    },
+    {
+      "text": "1e-72",
+      "canonical": "1e-72"
+    },
+    {
+      "text": "7.25e-72",
+      "canonical": "7.25e-72"
+    },
+    {
+      "text": "1e-71",
+      "canonical": "1e-71"
+    },
+    {
+      "text": "7.25e-71",
+      "canonical": "7.25e-71"
+    },
+    {
+      "text": "1e-70",
+      "canonical": "1e-70"
+    },
+    {
+      "text": "7.25e-70",
+      "canonical": "7.25e-70"
+    },
+    {
+      "text": "1e-69",
+      "canonical": "1e-69"
+    },
+    {
+      "text": "7.25e-69",
+      "canonical": "7.25e-69"
+    },
+    {
+      "text": "1e-68",
+      "canonical": "1e-68"
+    },
+    {
+      "text": "7.25e-68",
+      "canonical": "7.25e-68"
+    },
+    {
+      "text": "1e-67",
+      "canonical": "1e-67"
+    },
+    {
+      "text": "7.25e-67",
+      "canonical": "7.25e-67"
+    },
+    {
+      "text": "1e-66",
+      "canonical": "1e-66"
+    },
+    {
+      "text": "7.25e-66",
+      "canonical": "7.25e-66"
+    },
+    {
+      "text": "1e-65",
+      "canonical": "1e-65"
+    },
+    {
+      "text": "7.25e-65",
+      "canonical": "7.25e-65"
+    },
+    {
+      "text": "1e-64",
+      "canonical": "1e-64"
+    },
+    {
+      "text": "7.25e-64",
+      "canonical": "7.25e-64"
+    },
+    {
+      "text": "1e-63",
+      "canonical": "1e-63"
+    },
+    {
+      "text": "7.25e-63",
+      "canonical": "7.25e-63"
+    },
+    {
+      "text": "1e-62",
+      "canonical": "1e-62"
+    },
+    {
+      "text": "7.25e-62",
+      "canonical": "7.25e-62"
+    },
+    {
+      "text": "1e-61",
+      "canonical": "1e-61"
+    },
+    {
+      "text": "7.25e-61",
+      "canonical": "7.25e-61"
+    },
+    {
+      "text": "1e-60",
+      "canonical": "1e-60"
+    },
+    {
+      "text": "7.25e-60",
+      "canonical": "7.25e-60"
+    },
+    {
+      "text": "1e-59",
+      "canonical": "1e-59"
+    },
+    {
+      "text": "7.25e-59",
+      "canonical": "7.25e-59"
+    },
+    {
+      "text": "1e-58",
+      "canonical": "1e-58"
+    },
+    {
+      "text": "7.25e-58",
+      "canonical": "7.25e-58"
+    },
+    {
+      "text": "1e-57",
+      "canonical": "1e-57"
+    },
+    {
+      "text": "7.25e-57",
+      "canonical": "7.25e-57"
+    },
+    {
+      "text": "1e-56",
+      "canonical": "1e-56"
+    },
+    {
+      "text": "7.25e-56",
+      "canonical": "7.25e-56"
+    },
+    {
+      "text": "1e-55",
+      "canonical": "1e-55"
+    },
+    {
+      "text": "7.25e-55",
+      "canonical": "7.25e-55"
+    },
+    {
+      "text": "1e-54",
+      "canonical": "1e-54"
+    },
+    {
+      "text": "7.25e-54",
+      "canonical": "7.25e-54"
+    },
+    {
+      "text": "1e-53",
+      "canonical": "1e-53"
+    },
+    {
+      "text": "7.25e-53",
+      "canonical": "7.25e-53"
+    },
+    {
+      "text": "1e-52",
+      "canonical": "1e-52"
+    },
+    {
+      "text": "7.25e-52",
+      "canonical": "7.25e-52"
+    },
+    {
+      "text": "1e-51",
+      "canonical": "1e-51"
+    },
+    {
+      "text": "7.25e-51",
+      "canonical": "7.25e-51"
+    },
+    {
+      "text": "1e-50",
+      "canonical": "1e-50"
+    },
+    {
+      "text": "7.25e-50",
+      "canonical": "7.25e-50"
+    },
+    {
+      "text": "1e-49",
+      "canonical": "1e-49"
+    },
+    {
+      "text": "7.25e-49",
+      "canonical": "7.25e-49"
+    },
+    {
+      "text": "1e-48",
+      "canonical": "1e-48"
+    },
+    {
+      "text": "7.25e-48",
+      "canonical": "7.25e-48"
+    },
+    {
+      "text": "1e-47",
+      "canonical": "1e-47"
+    },
+    {
+      "text": "7.25e-47",
+      "canonical": "7.25e-47"
+    },
+    {
+      "text": "1e-46",
+      "canonical": "1e-46"
+    },
+    {
+      "text": "7.25e-46",
+      "canonical": "7.25e-46"
+    },
+    {
+      "text": "1e-45",
+      "canonical": "1e-45"
+    },
+    {
+      "text": "7.25e-45",
+      "canonical": "7.25e-45"
+    },
+    {
+      "text": "1e-44",
+      "canonical": "1e-44"
+    },
+    {
+      "text": "7.25e-44",
+      "canonical": "7.25e-44"
+    },
+    {
+      "text": "1e-43",
+      "canonical": "1e-43"
+    },
+    {
+      "text": "7.25e-43",
+      "canonical": "7.25e-43"
+    },
+    {
+      "text": "1e-42",
+      "canonical": "1e-42"
+    },
+    {
+      "text": "7.25e-42",
+      "canonical": "7.25e-42"
+    },
+    {
+      "text": "1e-41",
+      "canonical": "1e-41"
+    },
+    {
+      "text": "7.25e-41",
+      "canonical": "7.25e-41"
+    },
+    {
+      "text": "1e-40",
+      "canonical": "1e-40"
+    },
+    {
+      "text": "7.25e-40",
+      "canonical": "7.25e-40"
+    },
+    {
+      "text": "1e-39",
+      "canonical": "1e-39"
+    },
+    {
+      "text": "7.25e-39",
+      "canonical": "7.25e-39"
+    },
+    {
+      "text": "1e-38",
+      "canonical": "1e-38"
+    },
+    {
+      "text": "7.25e-38",
+      "canonical": "7.25e-38"
+    },
+    {
+      "text": "1e-37",
+      "canonical": "1e-37"
+    },
+    {
+      "text": "7.25e-37",
+      "canonical": "7.25e-37"
+    },
+    {
+      "text": "1e-36",
+      "canonical": "1e-36"
+    },
+    {
+      "text": "7.25e-36",
+      "canonical": "7.25e-36"
+    },
+    {
+      "text": "1e-35",
+      "canonical": "1e-35"
+    },
+    {
+      "text": "7.25e-35",
+      "canonical": "7.25e-35"
+    },
+    {
+      "text": "1e-34",
+      "canonical": "1e-34"
+    },
+    {
+      "text": "7.25e-34",
+      "canonical": "7.25e-34"
+    },
+    {
+      "text": "1e-33",
+      "canonical": "1e-33"
+    },
+    {
+      "text": "7.25e-33",
+      "canonical": "7.25e-33"
+    },
+    {
+      "text": "1e-32",
+      "canonical": "1e-32"
+    },
+    {
+      "text": "7.25e-32",
+      "canonical": "7.25e-32"
+    },
+    {
+      "text": "1e-31",
+      "canonical": "1e-31"
+    },
+    {
+      "text": "7.25e-31",
+      "canonical": "7.25e-31"
+    },
+    {
+      "text": "1e-30",
+      "canonical": "1e-30"
+    },
+    {
+      "text": "7.25e-30",
+      "canonical": "7.25e-30"
+    },
+    {
+      "text": "1e-29",
+      "canonical": "1e-29"
+    },
+    {
+      "text": "7.25e-29",
+      "canonical": "7.25e-29"
+    },
+    {
+      "text": "1e-28",
+      "canonical": "1e-28"
+    },
+    {
+      "text": "7.25e-28",
+      "canonical": "7.25e-28"
+    },
+    {
+      "text": "1e-27",
+      "canonical": "1e-27"
+    },
+    {
+      "text": "7.25e-27",
+      "canonical": "7.25e-27"
+    },
+    {
+      "text": "1e-26",
+      "canonical": "1e-26"
+    },
+    {
+      "text": "7.25e-26",
+      "canonical": "7.25e-26"
+    },
+    {
+      "text": "1e-25",
+      "canonical": "1e-25"
+    },
+    {
+      "text": "7.25e-25",
+      "canonical": "7.25e-25"
+    },
+    {
+      "text": "1e-24",
+      "canonical": "1e-24"
+    },
+    {
+      "text": "7.25e-24",
+      "canonical": "7.25e-24"
+    },
+    {
+      "text": "1e-23",
+      "canonical": "1e-23"
+    },
+    {
+      "text": "7.25e-23",
+      "canonical": "7.25e-23"
+    },
+    {
+      "text": "1e-22",
+      "canonical": "1e-22"
+    },
+    {
+      "text": "7.25e-22",
+      "canonical": "7.25e-22"
+    },
+    {
+      "text": "1e-21",
+      "canonical": "1e-21"
+    },
+    {
+      "text": "7.25e-21",
+      "canonical": "7.25e-21"
+    },
+    {
+      "text": "1e-20",
+      "canonical": "1e-20"
+    },
+    {
+      "text": "7.25e-20",
+      "canonical": "7.25e-20"
+    },
+    {
+      "text": "1e-19",
+      "canonical": "1e-19"
+    },
+    {
+      "text": "7.25e-19",
+      "canonical": "7.25e-19"
+    },
+    {
+      "text": "1e-18",
+      "canonical": "1e-18"
+    },
+    {
+      "text": "7.25e-18",
+      "canonical": "7.25e-18"
+    },
+    {
+      "text": "1e-17",
+      "canonical": "1e-17"
+    },
+    {
+      "text": "7.25e-17",
+      "canonical": "7.25e-17"
+    },
+    {
+      "text": "1e-16",
+      "canonical": "1e-16"
+    },
+    {
+      "text": "7.25e-16",
+      "canonical": "7.25e-16"
+    },
+    {
+      "text": "1e-15",
+      "canonical": "1e-15"
+    },
+    {
+      "text": "7.25e-15",
+      "canonical": "7.25e-15"
+    },
+    {
+      "text": "1e-14",
+      "canonical": "1e-14"
+    },
+    {
+      "text": "7.25e-14",
+      "canonical": "7.25e-14"
+    },
+    {
+      "text": "1e-13",
+      "canonical": "1e-13"
+    },
+    {
+      "text": "7.25e-13",
+      "canonical": "7.25e-13"
+    },
+    {
+      "text": "1e-12",
+      "canonical": "1e-12"
+    },
+    {
+      "text": "7.25e-12",
+      "canonical": "7.25e-12"
+    },
+    {
+      "text": "1e-11",
+      "canonical": "1e-11"
+    },
+    {
+      "text": "7.25e-11",
+      "canonical": "7.25e-11"
+    },
+    {
+      "text": "1e-10",
+      "canonical": "1e-10"
+    },
+    {
+      "text": "7.25e-10",
+      "canonical": "7.25e-10"
+    },
+    {
+      "text": "1e-9",
+      "canonical": "1e-9"
+    },
+    {
+      "text": "7.25e-9",
+      "canonical": "7.25e-9"
+    },
+    {
+      "text": "1e-8",
+      "canonical": "1e-8"
+    },
+    {
+      "text": "7.25e-8",
+      "canonical": "7.25e-8"
+    },
+    {
+      "text": "1e-7",
+      "canonical": "1e-7"
+    },
+    {
+      "text": "7.25e-7",
+      "canonical": "7.25e-7"
+    },
+    {
+      "text": "1e-6",
+      "canonical": "0.000001"
+    },
+    {
+      "text": "7.25e-6",
+      "canonical": "0.00000725"
+    },
+    {
+      "text": "1e-5",
+      "canonical": "0.00001"
+    },
+    {
+      "text": "7.25e-5",
+      "canonical": "0.0000725"
+    },
+    {
+      "text": "1e-4",
+      "canonical": "0.0001"
+    },
+    {
+      "text": "7.25e-4",
+      "canonical": "0.000725"
+    },
+    {
+      "text": "1e-3",
+      "canonical": "0.001"
+    },
+    {
+      "text": "7.25e-3",
+      "canonical": "0.00725"
+    },
+    {
+      "text": "1e-2",
+      "canonical": "0.01"
+    },
+    {
+      "text": "7.25e-2",
+      "canonical": "0.0725"
+    },
+    {
+      "text": "1e-1",
+      "canonical": "0.1"
+    },
+    {
+      "text": "7.25e-1",
+      "canonical": "0.725"
+    },
+    {
+      "text": "1e0",
+      "canonical": "1"
+    },
+    {
+      "text": "7.25e0",
+      "canonical": "7.25"
+    },
+    {
+      "text": "1e1",
+      "canonical": "10"
+    },
+    {
+      "text": "7.25e1",
+      "canonical": "72.5"
+    },
+    {
+      "text": "1e2",
+      "canonical": "100"
+    },
+    {
+      "text": "7.25e2",
+      "canonical": "725"
+    },
+    {
+      "text": "1e3",
+      "canonical": "1000"
+    },
+    {
+      "text": "7.25e3",
+      "canonical": "7250"
+    },
+    {
+      "text": "1e4",
+      "canonical": "10000"
+    },
+    {
+      "text": "7.25e4",
+      "canonical": "72500"
+    },
+    {
+      "text": "1e5",
+      "canonical": "100000"
+    },
+    {
+      "text": "7.25e5",
+      "canonical": "725000"
+    },
+    {
+      "text": "1e6",
+      "canonical": "1000000"
+    },
+    {
+      "text": "7.25e6",
+      "canonical": "7250000"
+    },
+    {
+      "text": "1e7",
+      "canonical": "10000000"
+    },
+    {
+      "text": "7.25e7",
+      "canonical": "72500000"
+    },
+    {
+      "text": "1e8",
+      "canonical": "100000000"
+    },
+    {
+      "text": "7.25e8",
+      "canonical": "725000000"
+    },
+    {
+      "text": "1e9",
+      "canonical": "1000000000"
+    },
+    {
+      "text": "7.25e9",
+      "canonical": "7250000000"
+    },
+    {
+      "text": "1e10",
+      "canonical": "10000000000"
+    },
+    {
+      "text": "7.25e10",
+      "canonical": "72500000000"
+    },
+    {
+      "text": "1e11",
+      "canonical": "100000000000"
+    },
+    {
+      "text": "7.25e11",
+      "canonical": "725000000000"
+    },
+    {
+      "text": "1e12",
+      "canonical": "1000000000000"
+    },
+    {
+      "text": "7.25e12",
+      "canonical": "7250000000000"
+    },
+    {
+      "text": "1e13",
+      "canonical": "10000000000000"
+    },
+    {
+      "text": "7.25e13",
+      "canonical": "72500000000000"
+    },
+    {
+      "text": "1e14",
+      "canonical": "100000000000000"
+    },
+    {
+      "text": "7.25e14",
+      "canonical": "725000000000000"
+    },
+    {
+      "text": "1e15",
+      "canonical": "1000000000000000"
+    },
+    {
+      "text": "7.25e15",
+      "canonical": "7250000000000000"
+    },
+    {
+      "text": "1e16",
+      "canonical": "10000000000000000"
+    },
+    {
+      "text": "7.25e16",
+      "canonical": "72500000000000000"
+    },
+    {
+      "text": "1e17",
+      "canonical": "100000000000000000"
+    },
+    {
+      "text": "7.25e17",
+      "canonical": "725000000000000000"
+    },
+    {
+      "text": "1e18",
+      "canonical": "1000000000000000000"
+    },
+    {
+      "text": "7.25e18",
+      "canonical": "7250000000000000000"
+    },
+    {
+      "text": "1e19",
+      "canonical": "10000000000000000000"
+    },
+    {
+      "text": "7.25e19",
+      "canonical": "72500000000000000000"
+    },
+    {
+      "text": "1e20",
+      "canonical": "100000000000000000000"
+    },
+    {
+      "text": "7.25e20",
+      "canonical": "725000000000000000000"
+    },
+    {
+      "text": "1e21",
+      "canonical": "1e+21"
+    },
+    {
+      "text": "7.25e21",
+      "canonical": "7.25e+21"
+    },
+    {
+      "text": "1e22",
+      "canonical": "1e+22"
+    },
+    {
+      "text": "7.25e22",
+      "canonical": "7.25e+22"
+    },
+    {
+      "text": "1e23",
+      "canonical": "1e+23"
+    },
+    {
+      "text": "7.25e23",
+      "canonical": "7.25e+23"
+    },
+    {
+      "text": "1e24",
+      "canonical": "1e+24"
+    },
+    {
+      "text": "7.25e24",
+      "canonical": "7.25e+24"
+    },
+    {
+      "text": "1e25",
+      "canonical": "1e+25"
+    },
+    {
+      "text": "7.25e25",
+      "canonical": "7.25e+25"
+    },
+    {
+      "text": "1e26",
+      "canonical": "1e+26"
+    },
+    {
+      "text": "7.25e26",
+      "canonical": "7.25e+26"
+    },
+    {
+      "text": "1e27",
+      "canonical": "1e+27"
+    },
+    {
+      "text": "7.25e27",
+      "canonical": "7.25e+27"
+    },
+    {
+      "text": "1e28",
+      "canonical": "1e+28"
+    },
+    {
+      "text": "7.25e28",
+      "canonical": "7.25e+28"
+    },
+    {
+      "text": "1e29",
+      "canonical": "1e+29"
+    },
+    {
+      "text": "7.25e29",
+      "canonical": "7.25e+29"
+    },
+    {
+      "text": "1e30",
+      "canonical": "1e+30"
+    },
+    {
+      "text": "7.25e30",
+      "canonical": "7.25e+30"
+    },
+    {
+      "text": "1e31",
+      "canonical": "1e+31"
+    },
+    {
+      "text": "7.25e31",
+      "canonical": "7.25e+31"
+    },
+    {
+      "text": "1e32",
+      "canonical": "1e+32"
+    },
+    {
+      "text": "7.25e32",
+      "canonical": "7.25e+32"
+    },
+    {
+      "text": "1e33",
+      "canonical": "1e+33"
+    },
+    {
+      "text": "7.25e33",
+      "canonical": "7.25e+33"
+    },
+    {
+      "text": "1e34",
+      "canonical": "1e+34"
+    },
+    {
+      "text": "7.25e34",
+      "canonical": "7.25e+34"
+    },
+    {
+      "text": "1e35",
+      "canonical": "1e+35"
+    },
+    {
+      "text": "7.25e35",
+      "canonical": "7.25e+35"
+    },
+    {
+      "text": "1e36",
+      "canonical": "1e+36"
+    },
+    {
+      "text": "7.25e36",
+      "canonical": "7.25e+36"
+    },
+    {
+      "text": "1e37",
+      "canonical": "1e+37"
+    },
+    {
+      "text": "7.25e37",
+      "canonical": "7.25e+37"
+    },
+    {
+      "text": "1e38",
+      "canonical": "1e+38"
+    },
+    {
+      "text": "7.25e38",
+      "canonical": "7.25e+38"
+    },
+    {
+      "text": "1e39",
+      "canonical": "1e+39"
+    },
+    {
+      "text": "7.25e39",
+      "canonical": "7.25e+39"
+    },
+    {
+      "text": "1e40",
+      "canonical": "1e+40"
+    },
+    {
+      "text": "7.25e40",
+      "canonical": "7.25e+40"
+    },
+    {
+      "text": "1e41",
+      "canonical": "1e+41"
+    },
+    {
+      "text": "7.25e41",
+      "canonical": "7.25e+41"
+    },
+    {
+      "text": "1e42",
+      "canonical": "1e+42"
+    },
+    {
+      "text": "7.25e42",
+      "canonical": "7.25e+42"
+    },
+    {
+      "text": "1e43",
+      "canonical": "1e+43"
+    },
+    {
+      "text": "7.25e43",
+      "canonical": "7.25e+43"
+    },
+    {
+      "text": "1e44",
+      "canonical": "1e+44"
+    },
+    {
+      "text": "7.25e44",
+      "canonical": "7.25e+44"
+    },
+    {
+      "text": "1e45",
+      "canonical": "1e+45"
+    },
+    {
+      "text": "7.25e45",
+      "canonical": "7.25e+45"
+    },
+    {
+      "text": "1e46",
+      "canonical": "1e+46"
+    },
+    {
+      "text": "7.25e46",
+      "canonical": "7.25e+46"
+    },
+    {
+      "text": "1e47",
+      "canonical": "1e+47"
+    },
+    {
+      "text": "7.25e47",
+      "canonical": "7.25e+47"
+    },
+    {
+      "text": "1e48",
+      "canonical": "1e+48"
+    },
+    {
+      "text": "7.25e48",
+      "canonical": "7.25e+48"
+    },
+    {
+      "text": "1e49",
+      "canonical": "1e+49"
+    },
+    {
+      "text": "7.25e49",
+      "canonical": "7.25e+49"
+    },
+    {
+      "text": "1e50",
+      "canonical": "1e+50"
+    },
+    {
+      "text": "7.25e50",
+      "canonical": "7.25e+50"
+    },
+    {
+      "text": "1e51",
+      "canonical": "1e+51"
+    },
+    {
+      "text": "7.25e51",
+      "canonical": "7.25e+51"
+    },
+    {
+      "text": "1e52",
+      "canonical": "1e+52"
+    },
+    {
+      "text": "7.25e52",
+      "canonical": "7.25e+52"
+    },
+    {
+      "text": "1e53",
+      "canonical": "1e+53"
+    },
+    {
+      "text": "7.25e53",
+      "canonical": "7.25e+53"
+    },
+    {
+      "text": "1e54",
+      "canonical": "1e+54"
+    },
+    {
+      "text": "7.25e54",
+      "canonical": "7.25e+54"
+    },
+    {
+      "text": "1e55",
+      "canonical": "1e+55"
+    },
+    {
+      "text": "7.25e55",
+      "canonical": "7.25e+55"
+    },
+    {
+      "text": "1e56",
+      "canonical": "1e+56"
+    },
+    {
+      "text": "7.25e56",
+      "canonical": "7.25e+56"
+    },
+    {
+      "text": "1e57",
+      "canonical": "1e+57"
+    },
+    {
+      "text": "7.25e57",
+      "canonical": "7.25e+57"
+    },
+    {
+      "text": "1e58",
+      "canonical": "1e+58"
+    },
+    {
+      "text": "7.25e58",
+      "canonical": "7.25e+58"
+    },
+    {
+      "text": "1e59",
+      "canonical": "1e+59"
+    },
+    {
+      "text": "7.25e59",
+      "canonical": "7.25e+59"
+    },
+    {
+      "text": "1e60",
+      "canonical": "1e+60"
+    },
+    {
+      "text": "7.25e60",
+      "canonical": "7.25e+60"
+    },
+    {
+      "text": "1e61",
+      "canonical": "1e+61"
+    },
+    {
+      "text": "7.25e61",
+      "canonical": "7.25e+61"
+    },
+    {
+      "text": "1e62",
+      "canonical": "1e+62"
+    },
+    {
+      "text": "7.25e62",
+      "canonical": "7.25e+62"
+    },
+    {
+      "text": "1e63",
+      "canonical": "1e+63"
+    },
+    {
+      "text": "7.25e63",
+      "canonical": "7.25e+63"
+    },
+    {
+      "text": "1e64",
+      "canonical": "1e+64"
+    },
+    {
+      "text": "7.25e64",
+      "canonical": "7.25e+64"
+    },
+    {
+      "text": "1e65",
+      "canonical": "1e+65"
+    },
+    {
+      "text": "7.25e65",
+      "canonical": "7.25e+65"
+    },
+    {
+      "text": "1e66",
+      "canonical": "1e+66"
+    },
+    {
+      "text": "7.25e66",
+      "canonical": "7.25e+66"
+    },
+    {
+      "text": "1e67",
+      "canonical": "1e+67"
+    },
+    {
+      "text": "7.25e67",
+      "canonical": "7.25e+67"
+    },
+    {
+      "text": "1e68",
+      "canonical": "1e+68"
+    },
+    {
+      "text": "7.25e68",
+      "canonical": "7.25e+68"
+    },
+    {
+      "text": "1e69",
+      "canonical": "1e+69"
+    },
+    {
+      "text": "7.25e69",
+      "canonical": "7.25e+69"
+    },
+    {
+      "text": "1e70",
+      "canonical": "1e+70"
+    },
+    {
+      "text": "7.25e70",
+      "canonical": "7.25e+70"
+    },
+    {
+      "text": "1e71",
+      "canonical": "1e+71"
+    },
+    {
+      "text": "7.25e71",
+      "canonical": "7.25e+71"
+    },
+    {
+      "text": "1e72",
+      "canonical": "1e+72"
+    },
+    {
+      "text": "7.25e72",
+      "canonical": "7.25e+72"
+    },
+    {
+      "text": "1e73",
+      "canonical": "1e+73"
+    },
+    {
+      "text": "7.25e73",
+      "canonical": "7.25e+73"
+    },
+    {
+      "text": "1e74",
+      "canonical": "1e+74"
+    },
+    {
+      "text": "7.25e74",
+      "canonical": "7.25e+74"
+    },
+    {
+      "text": "1e75",
+      "canonical": "1e+75"
+    },
+    {
+      "text": "7.25e75",
+      "canonical": "7.25e+75"
+    },
+    {
+      "text": "1e76",
+      "canonical": "1e+76"
+    },
+    {
+      "text": "7.25e76",
+      "canonical": "7.25e+76"
+    },
+    {
+      "text": "1e77",
+      "canonical": "1e+77"
+    },
+    {
+      "text": "7.25e77",
+      "canonical": "7.25e+77"
+    },
+    {
+      "text": "1e78",
+      "canonical": "1e+78"
+    },
+    {
+      "text": "7.25e78",
+      "canonical": "7.25e+78"
+    },
+    {
+      "text": "1e79",
+      "canonical": "1e+79"
+    },
+    {
+      "text": "7.25e79",
+      "canonical": "7.25e+79"
+    },
+    {
+      "text": "1e80",
+      "canonical": "1e+80"
+    },
+    {
+      "text": "7.25e80",
+      "canonical": "7.25e+80"
+    },
+    {
+      "text": "1e81",
+      "canonical": "1e+81"
+    },
+    {
+      "text": "7.25e81",
+      "canonical": "7.25e+81"
+    },
+    {
+      "text": "1e82",
+      "canonical": "1e+82"
+    },
+    {
+      "text": "7.25e82",
+      "canonical": "7.25e+82"
+    },
+    {
+      "text": "1e83",
+      "canonical": "1e+83"
+    },
+    {
+      "text": "7.25e83",
+      "canonical": "7.25e+83"
+    },
+    {
+      "text": "1e84",
+      "canonical": "1e+84"
+    },
+    {
+      "text": "7.25e84",
+      "canonical": "7.25e+84"
+    },
+    {
+      "text": "1e85",
+      "canonical": "1e+85"
+    },
+    {
+      "text": "7.25e85",
+      "canonical": "7.25e+85"
+    },
+    {
+      "text": "1e86",
+      "canonical": "1e+86"
+    },
+    {
+      "text": "7.25e86",
+      "canonical": "7.25e+86"
+    },
+    {
+      "text": "1e87",
+      "canonical": "1e+87"
+    },
+    {
+      "text": "7.25e87",
+      "canonical": "7.25e+87"
+    },
+    {
+      "text": "1e88",
+      "canonical": "1e+88"
+    },
+    {
+      "text": "7.25e88",
+      "canonical": "7.25e+88"
+    },
+    {
+      "text": "1e89",
+      "canonical": "1e+89"
+    },
+    {
+      "text": "7.25e89",
+      "canonical": "7.25e+89"
+    },
+    {
+      "text": "1e90",
+      "canonical": "1e+90"
+    },
+    {
+      "text": "7.25e90",
+      "canonical": "7.25e+90"
+    },
+    {
+      "text": "1e91",
+      "canonical": "1e+91"
+    },
+    {
+      "text": "7.25e91",
+      "canonical": "7.25e+91"
+    },
+    {
+      "text": "1e92",
+      "canonical": "1e+92"
+    },
+    {
+      "text": "7.25e92",
+      "canonical": "7.25e+92"
+    },
+    {
+      "text": "1e93",
+      "canonical": "1e+93"
+    },
+    {
+      "text": "7.25e93",
+      "canonical": "7.25e+93"
+    },
+    {
+      "text": "1e94",
+      "canonical": "1e+94"
+    },
+    {
+      "text": "7.25e94",
+      "canonical": "7.25e+94"
+    },
+    {
+      "text": "1e95",
+      "canonical": "1e+95"
+    },
+    {
+      "text": "7.25e95",
+      "canonical": "7.25e+95"
+    },
+    {
+      "text": "1e96",
+      "canonical": "1e+96"
+    },
+    {
+      "text": "7.25e96",
+      "canonical": "7.25e+96"
+    },
+    {
+      "text": "1e97",
+      "canonical": "1e+97"
+    },
+    {
+      "text": "7.25e97",
+      "canonical": "7.25e+97"
+    },
+    {
+      "text": "1e98",
+      "canonical": "1e+98"
+    },
+    {
+      "text": "7.25e98",
+      "canonical": "7.25e+98"
+    },
+    {
+      "text": "1e99",
+      "canonical": "1e+99"
+    },
+    {
+      "text": "7.25e99",
+      "canonical": "7.25e+99"
+    },
+    {
+      "text": "1e100",
+      "canonical": "1e+100"
+    },
+    {
+      "text": "7.25e100",
+      "canonical": "7.25e+100"
+    },
+    {
+      "text": "1e101",
+      "canonical": "1e+101"
+    },
+    {
+      "text": "7.25e101",
+      "canonical": "7.25e+101"
+    },
+    {
+      "text": "1e102",
+      "canonical": "1e+102"
+    },
+    {
+      "text": "7.25e102",
+      "canonical": "7.25e+102"
+    },
+    {
+      "text": "1e103",
+      "canonical": "1e+103"
+    },
+    {
+      "text": "7.25e103",
+      "canonical": "7.25e+103"
+    },
+    {
+      "text": "1e104",
+      "canonical": "1e+104"
+    },
+    {
+      "text": "7.25e104",
+      "canonical": "7.25e+104"
+    },
+    {
+      "text": "1e105",
+      "canonical": "1e+105"
+    },
+    {
+      "text": "7.25e105",
+      "canonical": "7.25e+105"
+    },
+    {
+      "text": "1e106",
+      "canonical": "1e+106"
+    },
+    {
+      "text": "7.25e106",
+      "canonical": "7.25e+106"
+    },
+    {
+      "text": "1e107",
+      "canonical": "1e+107"
+    },
+    {
+      "text": "7.25e107",
+      "canonical": "7.25e+107"
+    },
+    {
+      "text": "1e108",
+      "canonical": "1e+108"
+    },
+    {
+      "text": "7.25e108",
+      "canonical": "7.25e+108"
+    },
+    {
+      "text": "1e109",
+      "canonical": "1e+109"
+    },
+    {
+      "text": "7.25e109",
+      "canonical": "7.25e+109"
+    },
+    {
+      "text": "1e110",
+      "canonical": "1e+110"
+    },
+    {
+      "text": "7.25e110",
+      "canonical": "7.25e+110"
+    },
+    {
+      "text": "1e111",
+      "canonical": "1e+111"
+    },
+    {
+      "text": "7.25e111",
+      "canonical": "7.25e+111"
+    },
+    {
+      "text": "1e112",
+      "canonical": "1e+112"
+    },
+    {
+      "text": "7.25e112",
+      "canonical": "7.25e+112"
+    },
+    {
+      "text": "1e113",
+      "canonical": "1e+113"
+    },
+    {
+      "text": "7.25e113",
+      "canonical": "7.25e+113"
+    },
+    {
+      "text": "1e114",
+      "canonical": "1e+114"
+    },
+    {
+      "text": "7.25e114",
+      "canonical": "7.25e+114"
+    },
+    {
+      "text": "1e115",
+      "canonical": "1e+115"
+    },
+    {
+      "text": "7.25e115",
+      "canonical": "7.25e+115"
+    },
+    {
+      "text": "1e116",
+      "canonical": "1e+116"
+    },
+    {
+      "text": "7.25e116",
+      "canonical": "7.25e+116"
+    },
+    {
+      "text": "1e117",
+      "canonical": "1e+117"
+    },
+    {
+      "text": "7.25e117",
+      "canonical": "7.25e+117"
+    },
+    {
+      "text": "1e118",
+      "canonical": "1e+118"
+    },
+    {
+      "text": "7.25e118",
+      "canonical": "7.25e+118"
+    },
+    {
+      "text": "1e119",
+      "canonical": "1e+119"
+    },
+    {
+      "text": "7.25e119",
+      "canonical": "7.25e+119"
+    },
+    {
+      "text": "1e120",
+      "canonical": "1e+120"
+    },
+    {
+      "text": "7.25e120",
+      "canonical": "7.25e+120"
+    },
+    {
+      "text": "1e121",
+      "canonical": "1e+121"
+    },
+    {
+      "text": "7.25e121",
+      "canonical": "7.25e+121"
+    },
+    {
+      "text": "1e122",
+      "canonical": "1e+122"
+    },
+    {
+      "text": "7.25e122",
+      "canonical": "7.25e+122"
+    },
+    {
+      "text": "1e123",
+      "canonical": "1e+123"
+    },
+    {
+      "text": "7.25e123",
+      "canonical": "7.25e+123"
+    },
+    {
+      "text": "1e124",
+      "canonical": "1e+124"
+    },
+    {
+      "text": "7.25e124",
+      "canonical": "7.25e+124"
+    },
+    {
+      "text": "1e125",
+      "canonical": "1e+125"
+    },
+    {
+      "text": "7.25e125",
+      "canonical": "7.25e+125"
+    },
+    {
+      "text": "1e126",
+      "canonical": "1e+126"
+    },
+    {
+      "text": "7.25e126",
+      "canonical": "7.25e+126"
+    },
+    {
+      "text": "1e127",
+      "canonical": "1e+127"
+    },
+    {
+      "text": "7.25e127",
+      "canonical": "7.25e+127"
+    },
+    {
+      "text": "1e128",
+      "canonical": "1e+128"
+    },
+    {
+      "text": "7.25e128",
+      "canonical": "7.25e+128"
+    },
+    {
+      "text": "1e129",
+      "canonical": "1e+129"
+    },
+    {
+      "text": "7.25e129",
+      "canonical": "7.25e+129"
+    },
+    {
+      "text": "1e130",
+      "canonical": "1e+130"
+    },
+    {
+      "text": "7.25e130",
+      "canonical": "7.25e+130"
+    },
+    {
+      "text": "1e131",
+      "canonical": "1e+131"
+    },
+    {
+      "text": "7.25e131",
+      "canonical": "7.25e+131"
+    },
+    {
+      "text": "1e132",
+      "canonical": "1e+132"
+    },
+    {
+      "text": "7.25e132",
+      "canonical": "7.25e+132"
+    },
+    {
+      "text": "1e133",
+      "canonical": "1e+133"
+    },
+    {
+      "text": "7.25e133",
+      "canonical": "7.25e+133"
+    },
+    {
+      "text": "1e134",
+      "canonical": "1e+134"
+    },
+    {
+      "text": "7.25e134",
+      "canonical": "7.25e+134"
+    },
+    {
+      "text": "1e135",
+      "canonical": "1e+135"
+    },
+    {
+      "text": "7.25e135",
+      "canonical": "7.25e+135"
+    },
+    {
+      "text": "1e136",
+      "canonical": "1e+136"
+    },
+    {
+      "text": "7.25e136",
+      "canonical": "7.25e+136"
+    },
+    {
+      "text": "1e137",
+      "canonical": "1e+137"
+    },
+    {
+      "text": "7.25e137",
+      "canonical": "7.25e+137"
+    },
+    {
+      "text": "1e138",
+      "canonical": "1e+138"
+    },
+    {
+      "text": "7.25e138",
+      "canonical": "7.25e+138"
+    },
+    {
+      "text": "1e139",
+      "canonical": "1e+139"
+    },
+    {
+      "text": "7.25e139",
+      "canonical": "7.25e+139"
+    },
+    {
+      "text": "1e140",
+      "canonical": "1e+140"
+    },
+    {
+      "text": "7.25e140",
+      "canonical": "7.25e+140"
+    },
+    {
+      "text": "1e141",
+      "canonical": "1e+141"
+    },
+    {
+      "text": "7.25e141",
+      "canonical": "7.25e+141"
+    },
+    {
+      "text": "1e142",
+      "canonical": "1e+142"
+    },
+    {
+      "text": "7.25e142",
+      "canonical": "7.25e+142"
+    },
+    {
+      "text": "1e143",
+      "canonical": "1e+143"
+    },
+    {
+      "text": "7.25e143",
+      "canonical": "7.25e+143"
+    },
+    {
+      "text": "1e144",
+      "canonical": "1e+144"
+    },
+    {
+      "text": "7.25e144",
+      "canonical": "7.25e+144"
+    },
+    {
+      "text": "1e145",
+      "canonical": "1e+145"
+    },
+    {
+      "text": "7.25e145",
+      "canonical": "7.25e+145"
+    },
+    {
+      "text": "1e146",
+      "canonical": "1e+146"
+    },
+    {
+      "text": "7.25e146",
+      "canonical": "7.25e+146"
+    },
+    {
+      "text": "1e147",
+      "canonical": "1e+147"
+    },
+    {
+      "text": "7.25e147",
+      "canonical": "7.25e+147"
+    },
+    {
+      "text": "1e148",
+      "canonical": "1e+148"
+    },
+    {
+      "text": "7.25e148",
+      "canonical": "7.25e+148"
+    },
+    {
+      "text": "1e149",
+      "canonical": "1e+149"
+    },
+    {
+      "text": "7.25e149",
+      "canonical": "7.25e+149"
+    },
+    {
+      "text": "1e150",
+      "canonical": "1e+150"
+    },
+    {
+      "text": "7.25e150",
+      "canonical": "7.25e+150"
+    },
+    {
+      "text": "1e151",
+      "canonical": "1e+151"
+    },
+    {
+      "text": "7.25e151",
+      "canonical": "7.25e+151"
+    },
+    {
+      "text": "1e152",
+      "canonical": "1e+152"
+    },
+    {
+      "text": "7.25e152",
+      "canonical": "7.25e+152"
+    },
+    {
+      "text": "1e153",
+      "canonical": "1e+153"
+    },
+    {
+      "text": "7.25e153",
+      "canonical": "7.25e+153"
+    },
+    {
+      "text": "1e154",
+      "canonical": "1e+154"
+    },
+    {
+      "text": "7.25e154",
+      "canonical": "7.25e+154"
+    },
+    {
+      "text": "1e155",
+      "canonical": "1e+155"
+    },
+    {
+      "text": "7.25e155",
+      "canonical": "7.25e+155"
+    },
+    {
+      "text": "1e156",
+      "canonical": "1e+156"
+    },
+    {
+      "text": "7.25e156",
+      "canonical": "7.25e+156"
+    },
+    {
+      "text": "1e157",
+      "canonical": "1e+157"
+    },
+    {
+      "text": "7.25e157",
+      "canonical": "7.25e+157"
+    },
+    {
+      "text": "1e158",
+      "canonical": "1e+158"
+    },
+    {
+      "text": "7.25e158",
+      "canonical": "7.25e+158"
+    },
+    {
+      "text": "1e159",
+      "canonical": "1e+159"
+    },
+    {
+      "text": "7.25e159",
+      "canonical": "7.25e+159"
+    },
+    {
+      "text": "1e160",
+      "canonical": "1e+160"
+    },
+    {
+      "text": "7.25e160",
+      "canonical": "7.25e+160"
+    },
+    {
+      "text": "1e161",
+      "canonical": "1e+161"
+    },
+    {
+      "text": "7.25e161",
+      "canonical": "7.25e+161"
+    },
+    {
+      "text": "1e162",
+      "canonical": "1e+162"
+    },
+    {
+      "text": "7.25e162",
+      "canonical": "7.25e+162"
+    },
+    {
+      "text": "1e163",
+      "canonical": "1e+163"
+    },
+    {
+      "text": "7.25e163",
+      "canonical": "7.25e+163"
+    },
+    {
+      "text": "1e164",
+      "canonical": "1e+164"
+    },
+    {
+      "text": "7.25e164",
+      "canonical": "7.25e+164"
+    },
+    {
+      "text": "1e165",
+      "canonical": "1e+165"
+    },
+    {
+      "text": "7.25e165",
+      "canonical": "7.25e+165"
+    },
+    {
+      "text": "1e166",
+      "canonical": "1e+166"
+    },
+    {
+      "text": "7.25e166",
+      "canonical": "7.25e+166"
+    },
+    {
+      "text": "1e167",
+      "canonical": "1e+167"
+    },
+    {
+      "text": "7.25e167",
+      "canonical": "7.25e+167"
+    },
+    {
+      "text": "1e168",
+      "canonical": "1e+168"
+    },
+    {
+      "text": "7.25e168",
+      "canonical": "7.25e+168"
+    },
+    {
+      "text": "1e169",
+      "canonical": "1e+169"
+    },
+    {
+      "text": "7.25e169",
+      "canonical": "7.25e+169"
+    },
+    {
+      "text": "1e170",
+      "canonical": "1e+170"
+    },
+    {
+      "text": "7.25e170",
+      "canonical": "7.25e+170"
+    },
+    {
+      "text": "1e171",
+      "canonical": "1e+171"
+    },
+    {
+      "text": "7.25e171",
+      "canonical": "7.25e+171"
+    },
+    {
+      "text": "1e172",
+      "canonical": "1e+172"
+    },
+    {
+      "text": "7.25e172",
+      "canonical": "7.25e+172"
+    },
+    {
+      "text": "1e173",
+      "canonical": "1e+173"
+    },
+    {
+      "text": "7.25e173",
+      "canonical": "7.25e+173"
+    },
+    {
+      "text": "1e174",
+      "canonical": "1e+174"
+    },
+    {
+      "text": "7.25e174",
+      "canonical": "7.25e+174"
+    },
+    {
+      "text": "1e175",
+      "canonical": "1e+175"
+    },
+    {
+      "text": "7.25e175",
+      "canonical": "7.25e+175"
+    },
+    {
+      "text": "1e176",
+      "canonical": "1e+176"
+    },
+    {
+      "text": "7.25e176",
+      "canonical": "7.25e+176"
+    },
+    {
+      "text": "1e177",
+      "canonical": "1e+177"
+    },
+    {
+      "text": "7.25e177",
+      "canonical": "7.25e+177"
+    },
+    {
+      "text": "1e178",
+      "canonical": "1e+178"
+    },
+    {
+      "text": "7.25e178",
+      "canonical": "7.25e+178"
+    },
+    {
+      "text": "1e179",
+      "canonical": "1e+179"
+    },
+    {
+      "text": "7.25e179",
+      "canonical": "7.25e+179"
+    },
+    {
+      "text": "1e180",
+      "canonical": "1e+180"
+    },
+    {
+      "text": "7.25e180",
+      "canonical": "7.25e+180"
+    },
+    {
+      "text": "1e181",
+      "canonical": "1e+181"
+    },
+    {
+      "text": "7.25e181",
+      "canonical": "7.25e+181"
+    },
+    {
+      "text": "1e182",
+      "canonical": "1e+182"
+    },
+    {
+      "text": "7.25e182",
+      "canonical": "7.25e+182"
+    },
+    {
+      "text": "1e183",
+      "canonical": "1e+183"
+    },
+    {
+      "text": "7.25e183",
+      "canonical": "7.25e+183"
+    },
+    {
+      "text": "1e184",
+      "canonical": "1e+184"
+    },
+    {
+      "text": "7.25e184",
+      "canonical": "7.25e+184"
+    },
+    {
+      "text": "1e185",
+      "canonical": "1e+185"
+    },
+    {
+      "text": "7.25e185",
+      "canonical": "7.25e+185"
+    },
+    {
+      "text": "1e186",
+      "canonical": "1e+186"
+    },
+    {
+      "text": "7.25e186",
+      "canonical": "7.25e+186"
+    },
+    {
+      "text": "1e187",
+      "canonical": "1e+187"
+    },
+    {
+      "text": "7.25e187",
+      "canonical": "7.25e+187"
+    },
+    {
+      "text": "1e188",
+      "canonical": "1e+188"
+    },
+    {
+      "text": "7.25e188",
+      "canonical": "7.25e+188"
+    },
+    {
+      "text": "1e189",
+      "canonical": "1e+189"
+    },
+    {
+      "text": "7.25e189",
+      "canonical": "7.25e+189"
+    },
+    {
+      "text": "1e190",
+      "canonical": "1e+190"
+    },
+    {
+      "text": "7.25e190",
+      "canonical": "7.25e+190"
+    },
+    {
+      "text": "1e191",
+      "canonical": "1e+191"
+    },
+    {
+      "text": "7.25e191",
+      "canonical": "7.25e+191"
+    },
+    {
+      "text": "1e192",
+      "canonical": "1e+192"
+    },
+    {
+      "text": "7.25e192",
+      "canonical": "7.25e+192"
+    },
+    {
+      "text": "1e193",
+      "canonical": "1e+193"
+    },
+    {
+      "text": "7.25e193",
+      "canonical": "7.25e+193"
+    },
+    {
+      "text": "1e194",
+      "canonical": "1e+194"
+    },
+    {
+      "text": "7.25e194",
+      "canonical": "7.25e+194"
+    },
+    {
+      "text": "1e195",
+      "canonical": "1e+195"
+    },
+    {
+      "text": "7.25e195",
+      "canonical": "7.25e+195"
+    },
+    {
+      "text": "1e196",
+      "canonical": "1e+196"
+    },
+    {
+      "text": "7.25e196",
+      "canonical": "7.25e+196"
+    },
+    {
+      "text": "1e197",
+      "canonical": "1e+197"
+    },
+    {
+      "text": "7.25e197",
+      "canonical": "7.25e+197"
+    },
+    {
+      "text": "1e198",
+      "canonical": "1e+198"
+    },
+    {
+      "text": "7.25e198",
+      "canonical": "7.25e+198"
+    },
+    {
+      "text": "1e199",
+      "canonical": "1e+199"
+    },
+    {
+      "text": "7.25e199",
+      "canonical": "7.25e+199"
+    },
+    {
+      "text": "1e200",
+      "canonical": "1e+200"
+    },
+    {
+      "text": "7.25e200",
+      "canonical": "7.25e+200"
+    },
+    {
+      "text": "1e201",
+      "canonical": "1e+201"
+    },
+    {
+      "text": "7.25e201",
+      "canonical": "7.25e+201"
+    },
+    {
+      "text": "1e202",
+      "canonical": "1e+202"
+    },
+    {
+      "text": "7.25e202",
+      "canonical": "7.25e+202"
+    },
+    {
+      "text": "1e203",
+      "canonical": "1e+203"
+    },
+    {
+      "text": "7.25e203",
+      "canonical": "7.25e+203"
+    },
+    {
+      "text": "1e204",
+      "canonical": "1e+204"
+    },
+    {
+      "text": "7.25e204",
+      "canonical": "7.25e+204"
+    },
+    {
+      "text": "1e205",
+      "canonical": "1e+205"
+    },
+    {
+      "text": "7.25e205",
+      "canonical": "7.25e+205"
+    },
+    {
+      "text": "1e206",
+      "canonical": "1e+206"
+    },
+    {
+      "text": "7.25e206",
+      "canonical": "7.25e+206"
+    },
+    {
+      "text": "1e207",
+      "canonical": "1e+207"
+    },
+    {
+      "text": "7.25e207",
+      "canonical": "7.25e+207"
+    },
+    {
+      "text": "1e208",
+      "canonical": "1e+208"
+    },
+    {
+      "text": "7.25e208",
+      "canonical": "7.25e+208"
+    },
+    {
+      "text": "1e209",
+      "canonical": "1e+209"
+    },
+    {
+      "text": "7.25e209",
+      "canonical": "7.25e+209"
+    },
+    {
+      "text": "1e210",
+      "canonical": "1e+210"
+    },
+    {
+      "text": "7.25e210",
+      "canonical": "7.25e+210"
+    },
+    {
+      "text": "1e211",
+      "canonical": "1e+211"
+    },
+    {
+      "text": "7.25e211",
+      "canonical": "7.25e+211"
+    },
+    {
+      "text": "1e212",
+      "canonical": "1e+212"
+    },
+    {
+      "text": "7.25e212",
+      "canonical": "7.25e+212"
+    },
+    {
+      "text": "1e213",
+      "canonical": "1e+213"
+    },
+    {
+      "text": "7.25e213",
+      "canonical": "7.25e+213"
+    },
+    {
+      "text": "1e214",
+      "canonical": "1e+214"
+    },
+    {
+      "text": "7.25e214",
+      "canonical": "7.25e+214"
+    },
+    {
+      "text": "1e215",
+      "canonical": "1e+215"
+    },
+    {
+      "text": "7.25e215",
+      "canonical": "7.25e+215"
+    },
+    {
+      "text": "1e216",
+      "canonical": "1e+216"
+    },
+    {
+      "text": "7.25e216",
+      "canonical": "7.25e+216"
+    },
+    {
+      "text": "1e217",
+      "canonical": "1e+217"
+    },
+    {
+      "text": "7.25e217",
+      "canonical": "7.25e+217"
+    },
+    {
+      "text": "1e218",
+      "canonical": "1e+218"
+    },
+    {
+      "text": "7.25e218",
+      "canonical": "7.25e+218"
+    },
+    {
+      "text": "1e219",
+      "canonical": "1e+219"
+    },
+    {
+      "text": "7.25e219",
+      "canonical": "7.25e+219"
+    },
+    {
+      "text": "1e220",
+      "canonical": "1e+220"
+    },
+    {
+      "text": "7.25e220",
+      "canonical": "7.25e+220"
+    },
+    {
+      "text": "1e221",
+      "canonical": "1e+221"
+    },
+    {
+      "text": "7.25e221",
+      "canonical": "7.25e+221"
+    },
+    {
+      "text": "1e222",
+      "canonical": "1e+222"
+    },
+    {
+      "text": "7.25e222",
+      "canonical": "7.25e+222"
+    },
+    {
+      "text": "1e223",
+      "canonical": "1e+223"
+    },
+    {
+      "text": "7.25e223",
+      "canonical": "7.25e+223"
+    },
+    {
+      "text": "1e224",
+      "canonical": "1e+224"
+    },
+    {
+      "text": "7.25e224",
+      "canonical": "7.25e+224"
+    },
+    {
+      "text": "1e225",
+      "canonical": "1e+225"
+    },
+    {
+      "text": "7.25e225",
+      "canonical": "7.25e+225"
+    },
+    {
+      "text": "1e226",
+      "canonical": "1e+226"
+    },
+    {
+      "text": "7.25e226",
+      "canonical": "7.25e+226"
+    },
+    {
+      "text": "1e227",
+      "canonical": "1e+227"
+    },
+    {
+      "text": "7.25e227",
+      "canonical": "7.25e+227"
+    },
+    {
+      "text": "1e228",
+      "canonical": "1e+228"
+    },
+    {
+      "text": "7.25e228",
+      "canonical": "7.25e+228"
+    },
+    {
+      "text": "1e229",
+      "canonical": "1e+229"
+    },
+    {
+      "text": "7.25e229",
+      "canonical": "7.25e+229"
+    },
+    {
+      "text": "1e230",
+      "canonical": "1e+230"
+    },
+    {
+      "text": "7.25e230",
+      "canonical": "7.25e+230"
+    },
+    {
+      "text": "1e231",
+      "canonical": "1e+231"
+    },
+    {
+      "text": "7.25e231",
+      "canonical": "7.25e+231"
+    },
+    {
+      "text": "1e232",
+      "canonical": "1e+232"
+    },
+    {
+      "text": "7.25e232",
+      "canonical": "7.25e+232"
+    },
+    {
+      "text": "1e233",
+      "canonical": "1e+233"
+    },
+    {
+      "text": "7.25e233",
+      "canonical": "7.25e+233"
+    },
+    {
+      "text": "1e234",
+      "canonical": "1e+234"
+    },
+    {
+      "text": "7.25e234",
+      "canonical": "7.25e+234"
+    },
+    {
+      "text": "1e235",
+      "canonical": "1e+235"
+    },
+    {
+      "text": "7.25e235",
+      "canonical": "7.25e+235"
+    },
+    {
+      "text": "1e236",
+      "canonical": "1e+236"
+    },
+    {
+      "text": "7.25e236",
+      "canonical": "7.25e+236"
+    },
+    {
+      "text": "1e237",
+      "canonical": "1e+237"
+    },
+    {
+      "text": "7.25e237",
+      "canonical": "7.25e+237"
+    },
+    {
+      "text": "1e238",
+      "canonical": "1e+238"
+    },
+    {
+      "text": "7.25e238",
+      "canonical": "7.25e+238"
+    },
+    {
+      "text": "1e239",
+      "canonical": "1e+239"
+    },
+    {
+      "text": "7.25e239",
+      "canonical": "7.25e+239"
+    },
+    {
+      "text": "1e240",
+      "canonical": "1e+240"
+    },
+    {
+      "text": "7.25e240",
+      "canonical": "7.25e+240"
+    },
+    {
+      "text": "1e241",
+      "canonical": "1e+241"
+    },
+    {
+      "text": "7.25e241",
+      "canonical": "7.25e+241"
+    },
+    {
+      "text": "1e242",
+      "canonical": "1e+242"
+    },
+    {
+      "text": "7.25e242",
+      "canonical": "7.25e+242"
+    },
+    {
+      "text": "1e243",
+      "canonical": "1e+243"
+    },
+    {
+      "text": "7.25e243",
+      "canonical": "7.25e+243"
+    },
+    {
+      "text": "1e244",
+      "canonical": "1e+244"
+    },
+    {
+      "text": "7.25e244",
+      "canonical": "7.25e+244"
+    },
+    {
+      "text": "1e245",
+      "canonical": "1e+245"
+    },
+    {
+      "text": "7.25e245",
+      "canonical": "7.25e+245"
+    },
+    {
+      "text": "1e246",
+      "canonical": "1e+246"
+    },
+    {
+      "text": "7.25e246",
+      "canonical": "7.25e+246"
+    },
+    {
+      "text": "1e247",
+      "canonical": "1e+247"
+    },
+    {
+      "text": "7.25e247",
+      "canonical": "7.25e+247"
+    },
+    {
+      "text": "1e248",
+      "canonical": "1e+248"
+    },
+    {
+      "text": "7.25e248",
+      "canonical": "7.25e+248"
+    },
+    {
+      "text": "1e249",
+      "canonical": "1e+249"
+    },
+    {
+      "text": "7.25e249",
+      "canonical": "7.25e+249"
+    },
+    {
+      "text": "1e250",
+      "canonical": "1e+250"
+    },
+    {
+      "text": "7.25e250",
+      "canonical": "7.25e+250"
+    },
+    {
+      "text": "1e251",
+      "canonical": "1e+251"
+    },
+    {
+      "text": "7.25e251",
+      "canonical": "7.25e+251"
+    },
+    {
+      "text": "1e252",
+      "canonical": "1e+252"
+    },
+    {
+      "text": "7.25e252",
+      "canonical": "7.25e+252"
+    },
+    {
+      "text": "1e253",
+      "canonical": "1e+253"
+    },
+    {
+      "text": "7.25e253",
+      "canonical": "7.25e+253"
+    },
+    {
+      "text": "1e254",
+      "canonical": "1e+254"
+    },
+    {
+      "text": "7.25e254",
+      "canonical": "7.25e+254"
+    },
+    {
+      "text": "1e255",
+      "canonical": "1e+255"
+    },
+    {
+      "text": "7.25e255",
+      "canonical": "7.25e+255"
+    },
+    {
+      "text": "1e256",
+      "canonical": "1e+256"
+    },
+    {
+      "text": "7.25e256",
+      "canonical": "7.25e+256"
+    },
+    {
+      "text": "1e257",
+      "canonical": "1e+257"
+    },
+    {
+      "text": "7.25e257",
+      "canonical": "7.25e+257"
+    },
+    {
+      "text": "1e258",
+      "canonical": "1e+258"
+    },
+    {
+      "text": "7.25e258",
+      "canonical": "7.25e+258"
+    },
+    {
+      "text": "1e259",
+      "canonical": "1e+259"
+    },
+    {
+      "text": "7.25e259",
+      "canonical": "7.25e+259"
+    },
+    {
+      "text": "1e260",
+      "canonical": "1e+260"
+    },
+    {
+      "text": "7.25e260",
+      "canonical": "7.25e+260"
+    },
+    {
+      "text": "1e261",
+      "canonical": "1e+261"
+    },
+    {
+      "text": "7.25e261",
+      "canonical": "7.25e+261"
+    },
+    {
+      "text": "1e262",
+      "canonical": "1e+262"
+    },
+    {
+      "text": "7.25e262",
+      "canonical": "7.25e+262"
+    },
+    {
+      "text": "1e263",
+      "canonical": "1e+263"
+    },
+    {
+      "text": "7.25e263",
+      "canonical": "7.25e+263"
+    },
+    {
+      "text": "1e264",
+      "canonical": "1e+264"
+    },
+    {
+      "text": "7.25e264",
+      "canonical": "7.25e+264"
+    },
+    {
+      "text": "1e265",
+      "canonical": "1e+265"
+    },
+    {
+      "text": "7.25e265",
+      "canonical": "7.25e+265"
+    },
+    {
+      "text": "1e266",
+      "canonical": "1e+266"
+    },
+    {
+      "text": "7.25e266",
+      "canonical": "7.25e+266"
+    },
+    {
+      "text": "1e267",
+      "canonical": "1e+267"
+    },
+    {
+      "text": "7.25e267",
+      "canonical": "7.25e+267"
+    },
+    {
+      "text": "1e268",
+      "canonical": "1e+268"
+    },
+    {
+      "text": "7.25e268",
+      "canonical": "7.25e+268"
+    },
+    {
+      "text": "1e269",
+      "canonical": "1e+269"
+    },
+    {
+      "text": "7.25e269",
+      "canonical": "7.25e+269"
+    },
+    {
+      "text": "1e270",
+      "canonical": "1e+270"
+    },
+    {
+      "text": "7.25e270",
+      "canonical": "7.25e+270"
+    },
+    {
+      "text": "1e271",
+      "canonical": "1e+271"
+    },
+    {
+      "text": "7.25e271",
+      "canonical": "7.25e+271"
+    },
+    {
+      "text": "1e272",
+      "canonical": "1e+272"
+    },
+    {
+      "text": "7.25e272",
+      "canonical": "7.25e+272"
+    },
+    {
+      "text": "1e273",
+      "canonical": "1e+273"
+    },
+    {
+      "text": "7.25e273",
+      "canonical": "7.25e+273"
+    },
+    {
+      "text": "1e274",
+      "canonical": "1e+274"
+    },
+    {
+      "text": "7.25e274",
+      "canonical": "7.25e+274"
+    },
+    {
+      "text": "1e275",
+      "canonical": "1e+275"
+    },
+    {
+      "text": "7.25e275",
+      "canonical": "7.25e+275"
+    },
+    {
+      "text": "1e276",
+      "canonical": "1e+276"
+    },
+    {
+      "text": "7.25e276",
+      "canonical": "7.25e+276"
+    },
+    {
+      "text": "1e277",
+      "canonical": "1e+277"
+    },
+    {
+      "text": "7.25e277",
+      "canonical": "7.25e+277"
+    },
+    {
+      "text": "1e278",
+      "canonical": "1e+278"
+    },
+    {
+      "text": "7.25e278",
+      "canonical": "7.25e+278"
+    },
+    {
+      "text": "1e279",
+      "canonical": "1e+279"
+    },
+    {
+      "text": "7.25e279",
+      "canonical": "7.25e+279"
+    },
+    {
+      "text": "1e280",
+      "canonical": "1e+280"
+    },
+    {
+      "text": "7.25e280",
+      "canonical": "7.25e+280"
+    },
+    {
+      "text": "1e281",
+      "canonical": "1e+281"
+    },
+    {
+      "text": "7.25e281",
+      "canonical": "7.25e+281"
+    },
+    {
+      "text": "1e282",
+      "canonical": "1e+282"
+    },
+    {
+      "text": "7.25e282",
+      "canonical": "7.25e+282"
+    },
+    {
+      "text": "1e283",
+      "canonical": "1e+283"
+    },
+    {
+      "text": "7.25e283",
+      "canonical": "7.25e+283"
+    },
+    {
+      "text": "1e284",
+      "canonical": "1e+284"
+    },
+    {
+      "text": "7.25e284",
+      "canonical": "7.25e+284"
+    },
+    {
+      "text": "1e285",
+      "canonical": "1e+285"
+    },
+    {
+      "text": "7.25e285",
+      "canonical": "7.25e+285"
+    },
+    {
+      "text": "1e286",
+      "canonical": "1e+286"
+    },
+    {
+      "text": "7.25e286",
+      "canonical": "7.25e+286"
+    },
+    {
+      "text": "1e287",
+      "canonical": "1e+287"
+    },
+    {
+      "text": "7.25e287",
+      "canonical": "7.25e+287"
+    },
+    {
+      "text": "1e288",
+      "canonical": "1e+288"
+    },
+    {
+      "text": "7.25e288",
+      "canonical": "7.25e+288"
+    },
+    {
+      "text": "1e289",
+      "canonical": "1e+289"
+    },
+    {
+      "text": "7.25e289",
+      "canonical": "7.25e+289"
+    },
+    {
+      "text": "1e290",
+      "canonical": "1e+290"
+    },
+    {
+      "text": "7.25e290",
+      "canonical": "7.25e+290"
+    },
+    {
+      "text": "1e291",
+      "canonical": "1e+291"
+    },
+    {
+      "text": "7.25e291",
+      "canonical": "7.25e+291"
+    },
+    {
+      "text": "1e292",
+      "canonical": "1e+292"
+    },
+    {
+      "text": "7.25e292",
+      "canonical": "7.25e+292"
+    },
+    {
+      "text": "1e293",
+      "canonical": "1e+293"
+    },
+    {
+      "text": "7.25e293",
+      "canonical": "7.25e+293"
+    },
+    {
+      "text": "1e294",
+      "canonical": "1e+294"
+    },
+    {
+      "text": "7.25e294",
+      "canonical": "7.25e+294"
+    },
+    {
+      "text": "1e295",
+      "canonical": "1e+295"
+    },
+    {
+      "text": "7.25e295",
+      "canonical": "7.25e+295"
+    },
+    {
+      "text": "1e296",
+      "canonical": "1e+296"
+    },
+    {
+      "text": "7.25e296",
+      "canonical": "7.25e+296"
+    },
+    {
+      "text": "1e297",
+      "canonical": "1e+297"
+    },
+    {
+      "text": "7.25e297",
+      "canonical": "7.25e+297"
+    },
+    {
+      "text": "1e298",
+      "canonical": "1e+298"
+    },
+    {
+      "text": "7.25e298",
+      "canonical": "7.25e+298"
+    },
+    {
+      "text": "1e299",
+      "canonical": "1e+299"
+    },
+    {
+      "text": "7.25e299",
+      "canonical": "7.25e+299"
+    },
+    {
+      "text": "1e300",
+      "canonical": "1e+300"
+    },
+    {
+      "text": "7.25e300",
+      "canonical": "7.25e+300"
+    },
+    {
+      "text": "1e301",
+      "canonical": "1e+301"
+    },
+    {
+      "text": "7.25e301",
+      "canonical": "7.25e+301"
+    },
+    {
+      "text": "1e302",
+      "canonical": "1e+302"
+    },
+    {
+      "text": "7.25e302",
+      "canonical": "7.25e+302"
+    },
+    {
+      "text": "1e303",
+      "canonical": "1e+303"
+    },
+    {
+      "text": "7.25e303",
+      "canonical": "7.25e+303"
+    },
+    {
+      "text": "1e304",
+      "canonical": "1e+304"
+    },
+    {
+      "text": "7.25e304",
+      "canonical": "7.25e+304"
+    },
+    {
+      "text": "1e305",
+      "canonical": "1e+305"
+    },
+    {
+      "text": "7.25e305",
+      "canonical": "7.25e+305"
+    },
+    {
+      "text": "1e306",
+      "canonical": "1e+306"
+    },
+    {
+      "text": "7.25e306",
+      "canonical": "7.25e+306"
+    },
+    {
+      "text": "1e307",
+      "canonical": "1e+307"
+    },
+    {
+      "text": "7.25e307",
+      "canonical": "7.25e+307"
+    },
+    {
+      "text": "1e308",
+      "canonical": "1e+308"
+    },
+    {
+      "text": "7.25e308",
+      "canonical": "null"
+    },
+    {
+      "text": "1e309",
+      "canonical": "null"
+    },
+    {
+      "text": "7.25e309",
+      "canonical": "null"
+    },
+    {
+      "text": "1e310",
+      "canonical": "null"
+    },
+    {
+      "text": "7.25e310",
+      "canonical": "null"
+    },
+    {
+      "text": "9007199254740989",
+      "canonical": "9007199254740989"
+    },
+    {
+      "text": "-9007199254740996",
+      "canonical": "-9007199254740996"
+    },
+    {
+      "text": "9007199254740990",
+      "canonical": "9007199254740990"
+    },
+    {
+      "text": "-9007199254740994",
+      "canonical": "-9007199254740994"
+    },
+    {
+      "text": "9007199254740991",
+      "canonical": "9007199254740991"
+    },
+    {
+      "text": "-9007199254740992",
+      "canonical": "-9007199254740992"
+    },
+    {
+      "text": "9007199254740992",
+      "canonical": "9007199254740992"
+    },
+    {
+      "text": "-9007199254740992",
+      "canonical": "-9007199254740992"
+    },
+    {
+      "text": "9007199254740992",
+      "canonical": "9007199254740992"
+    },
+    {
+      "text": "-9007199254740991",
+      "canonical": "-9007199254740991"
+    },
+    {
+      "text": "9007199254740994",
+      "canonical": "9007199254740994"
+    },
+    {
+      "text": "-9007199254740990",
+      "canonical": "-9007199254740990"
+    },
+    {
+      "text": "9007199254740996",
+      "canonical": "9007199254740996"
+    },
+    {
+      "text": "-9007199254740989",
+      "canonical": "-9007199254740989"
+    },
+    {
+      "text": "-9.099681780743258e+159",
+      "canonical": "-9.099681780743258e+159"
+    },
+    {
+      "text": "8.966561796249863e+177",
+      "canonical": "8.966561796249863e+177"
+    },
+    {
+      "text": "-2.5377420995328043e+244",
+      "canonical": "-2.5377420995328043e+244"
+    },
+    {
+      "text": "-1.0569041528988985e-257",
+      "canonical": "-1.0569041528988985e-257"
+    },
+    {
+      "text": "-4.745519427979621e-201",
+      "canonical": "-4.745519427979621e-201"
+    },
+    {
+      "text": "3.511726596726115e-213",
+      "canonical": "3.511726596726115e-213"
+    },
+    {
+      "text": "-5.8685129320287254e-241",
+      "canonical": "-5.8685129320287254e-241"
+    },
+    {
+      "text": "4.980444398268052e-123",
+      "canonical": "4.980444398268052e-123"
+    },
+    {
+      "text": "-2.9842803972563106e+225",
+      "canonical": "-2.9842803972563106e+225"
+    },
+    {
+      "text": "1.9752844233619892e-218",
+      "canonical": "1.9752844233619892e-218"
+    },
+    {
+      "text": "-1.3549509990333788e+292",
+      "canonical": "-1.3549509990333788e+292"
+    },
+    {
+      "text": "-6.157820559026061e-266",
+      "canonical": "-6.157820559026061e-266"
+    },
+    {
+      "text": "-2.0159140719783585e-245",
+      "canonical": "-2.0159140719783585e-245"
+    },
+    {
+      "text": "6.634118647978753e-276",
+      "canonical": "6.634118647978753e-276"
+    },
+    {
+      "text": "1.355951478320178e-305",
+      "canonical": "1.355951478320178e-305"
+    },
+    {
+      "text": "1.9585887765653988e+115",
+      "canonical": "1.9585887765653988e+115"
+    },
+    {
+      "text": "-9.283944475930297e+142",
+      "canonical": "-9.283944475930297e+142"
+    },
+    {
+      "text": "1.5391013265517325e+91",
+      "canonical": "1.5391013265517325e+91"
+    },
+    {
+      "text": "-1.499382662763063e+187",
+      "canonical": "-1.499382662763063e+187"
+    },
+    {
+      "text": "3.8182083245287976e+122",
+      "canonical": "3.8182083245287976e+122"
+    },
+    {
+      "text": "-4.194427379800971e+136",
+      "canonical": "-4.194427379800971e+136"
+    },
+    {
+      "text": "3.6608134146219216e+40",
+      "canonical": "3.6608134146219216e+40"
+    },
+    {
+      "text": "-1.0995396062652351e+278",
+      "canonical": "-1.0995396062652351e+278"
+    },
+    {
+      "text": "0.4419148974150885",
+      "canonical": "0.4419148974150885"
+    },
+    {
+      "text": "-3.8735046053504437e-128",
+      "canonical": "-3.8735046053504437e-128"
+    },
+    {
+      "text": "-1.4815537791461493e-202",
+      "canonical": "-1.4815537791461493e-202"
+    },
+    {
+      "text": "2.6356787273083826e-149",
+      "canonical": "2.6356787273083826e-149"
+    },
+    {
+      "text": "7.1124561505444806e-158",
+      "canonical": "7.1124561505444806e-158"
+    },
+    {
+      "text": "7.641498799947739e+90",
+      "canonical": "7.641498799947739e+90"
+    },
+    {
+      "text": "682205528199840500000",
+      "canonical": "682205528199840500000"
+    },
+    {
+      "text": "-2.6386996631994e-60",
+      "canonical": "-2.6386996631994e-60"
+    },
+    {
+      "text": "1.7193028193005427e+40",
+      "canonical": "1.7193028193005427e+40"
+    },
+    {
+      "text": "3.041928385196195e+94",
+      "canonical": "3.041928385196195e+94"
+    },
+    {
+      "text": "-3.3837341819412056e+186",
+      "canonical": "-3.3837341819412056e+186"
+    },
+    {
+      "text": "4.995960007727557e-227",
+      "canonical": "4.995960007727557e-227"
+    },
+    {
+      "text": "2.280132563377149e+106",
+      "canonical": "2.280132563377149e+106"
+    },
+    {
+      "text": "3.188126793261137e+226",
+      "canonical": "3.188126793261137e+226"
+    },
+    {
+      "text": "-2.6609832346187203e+51",
+      "canonical": "-2.6609832346187203e+51"
+    },
+    {
+      "text": "-4.705194538695273e+241",
+      "canonical": "-4.705194538695273e+241"
+    },
+    {
+      "text": "1.6835039224667255e-213",
+      "canonical": "1.6835039224667255e-213"
+    },
+    {
+      "text": "-111887799514745420000",
+      "canonical": "-111887799514745420000"
+    },
+    {
+      "text": "-1.9900826086084805e-143",
+      "canonical": "-1.9900826086084805e-143"
+    },
+    {
+      "text": "-7.373361066812142e-34",
+      "canonical": "-7.373361066812142e-34"
+    },
+    {
+      "text": "7.368707006384342e-234",
+      "canonical": "7.368707006384342e-234"
+    },
+    {
+      "text": "2.712792533750904e-196",
+      "canonical": "2.712792533750904e-196"
+    },
+    {
+      "text": "-8.18314445399265e-51",
+      "canonical": "-8.18314445399265e-51"
+    },
+    {
+      "text": "2.4771575372126536e+68",
+      "canonical": "2.4771575372126536e+68"
+    },
+    {
+      "text": "-4.0761712652813485e+77",
+      "canonical": "-4.0761712652813485e+77"
+    },
+    {
+      "text": "1.0164310347150903e+67",
+      "canonical": "1.0164310347150903e+67"
+    },
+    {
+      "text": "4.833917332599083e+35",
+      "canonical": "4.833917332599083e+35"
+    },
+    {
+      "text": "-5.76094388093353e+281",
+      "canonical": "-5.76094388093353e+281"
+    },
+    {
+      "text": "-2.4247795050991475e+204",
+      "canonical": "-2.4247795050991475e+204"
+    },
+    {
+      "text": "-4.7108541817854095e-63",
+      "canonical": "-4.7108541817854095e-63"
+    },
+    {
+      "text": "-4.877630990374293e+168",
+      "canonical": "-4.877630990374293e+168"
+    },
+    {
+      "text": "-1.0993016688302099e-287",
+      "canonical": "-1.0993016688302099e-287"
+    },
+    {
+      "text": "-3.8407046820866866e+111",
+      "canonical": "-3.8407046820866866e+111"
+    },
+    {
+      "text": "-2.7504579949542476e-118",
+      "canonical": "-2.7504579949542476e-118"
+    },
+    {
+      "text": "1222842216058043.5",
+      "canonical": "1222842216058043.5"
+    },
+    {
+      "text": "6.536085206704371e+239",
+      "canonical": "6.536085206704371e+239"
+    },
+    {
+      "text": "-2.6269198940862768e+296",
+      "canonical": "-2.6269198940862768e+296"
+    },
+    {
+      "text": "2.2775461868351975e-159",
+      "canonical": "2.2775461868351975e-159"
+    },
+    {
+      "text": "-1.645020346995186e-201",
+      "canonical": "-1.645020346995186e-201"
+    },
+    {
+      "text": "-7.70989143275848e-122",
+      "canonical": "-7.70989143275848e-122"
+    },
+    {
+      "text": "8.702288909893749e-207",
+      "canonical": "8.702288909893749e-207"
+    },
+    {
+      "text": "-1.804542895543745e-180",
+      "canonical": "-1.804542895543745e-180"
+    },
+    {
+      "text": "1.305460229571794e-203",
+      "canonical": "1.305460229571794e-203"
+    },
+    {
+      "text": "2.4827785166598043e-34",
+      "canonical": "2.4827785166598043e-34"
+    },
+    {
+      "text": "-1.4215511846157332e+284",
+      "canonical": "-1.4215511846157332e+284"
+    },
+    {
+      "text": "5.805108097278108e-119",
+      "canonical": "5.805108097278108e-119"
+    },
+    {
+      "text": "6.880475937627124e-203",
+      "canonical": "6.880475937627124e-203"
+    },
+    {
+      "text": "-3.705747160426219e+125",
+      "canonical": "-3.705747160426219e+125"
+    },
+    {
+      "text": "-5.0661536397823775e+281",
+      "canonical": "-5.0661536397823775e+281"
+    },
+    {
+      "text": "-3.227484198323789e+119",
+      "canonical": "-3.227484198323789e+119"
+    },
+    {
+      "text": "1.2260790837786005e+135",
+      "canonical": "1.2260790837786005e+135"
+    },
+    {
+      "text": "4.6765574583581565e-11",
+      "canonical": "4.6765574583581565e-11"
+    },
+    {
+      "text": "2.518605433713672e+196",
+      "canonical": "2.518605433713672e+196"
+    },
+    {
+      "text": "1.0014185056087647e-106",
+      "canonical": "1.0014185056087647e-106"
+    },
+    {
+      "text": "8.984000820202302e-12",
+      "canonical": "8.984000820202302e-12"
+    },
+    {
+      "text": "-1.9699337844245944e+284",
+      "canonical": "-1.9699337844245944e+284"
+    },
+    {
+      "text": "-1.7158179206319264e+76",
+      "canonical": "-1.7158179206319264e+76"
+    },
+    {
+      "text": "-6.514735801014416e+135",
+      "canonical": "-6.514735801014416e+135"
+    },
+    {
+      "text": "1.5981256523595103e+23",
+      "canonical": "1.5981256523595103e+23"
+    },
+    {
+      "text": "-8.042441717850612e+37",
+      "canonical": "-8.042441717850612e+37"
+    },
+    {
+      "text": "9.79393486086543e+82",
+      "canonical": "9.79393486086543e+82"
+    },
+    {
+      "text": "5.696760556846305e-146",
+      "canonical": "5.696760556846305e-146"
+    },
+    {
+      "text": "-3.4685239105363563e+280",
+      "canonical": "-3.4685239105363563e+280"
+    },
+    {
+      "text": "-4.196276043651902e-228",
+      "canonical": "-4.196276043651902e-228"
+    },
+    {
+      "text": "-5.313827049544738e+211",
+      "canonical": "-5.313827049544738e+211"
+    },
+    {
+      "text": "5.835836332567913e-86",
+      "canonical": "5.835836332567913e-86"
+    },
+    {
+      "text": "-1.3405264091750836e+269",
+      "canonical": "-1.3405264091750836e+269"
+    },
+    {
+      "text": "-4.326094958283839e+131",
+      "canonical": "-4.326094958283839e+131"
+    },
+    {
+      "text": "4.531653434419974e+99",
+      "canonical": "4.531653434419974e+99"
+    },
+    {
+      "text": "-2.4277106644791062e+265",
+      "canonical": "-2.4277106644791062e+265"
+    },
+    {
+      "text": "-1.7085052906591378e-164",
+      "canonical": "-1.7085052906591378e-164"
+    },
+    {
+      "text": "-1.084184296925422e-85",
+      "canonical": "-1.084184296925422e-85"
+    },
+    {
+      "text": "9.392925152547131e-73",
+      "canonical": "9.392925152547131e-73"
+    },
+    {
+      "text": "7.554337429968324e-118",
+      "canonical": "7.554337429968324e-118"
+    },
+    {
+      "text": "4.7923388397632704e-173",
+      "canonical": "4.7923388397632704e-173"
+    },
+    {
+      "text": "-5.361282401787645e+161",
+      "canonical": "-5.361282401787645e+161"
+    },
+    {
+      "text": "-3.412186850898372e-282",
+      "canonical": "-3.412186850898372e-282"
+    },
+    {
+      "text": "-8.452781678132683e+199",
+      "canonical": "-8.452781678132683e+199"
+    },
+    {
+      "text": "-4.944829667846729e-238",
+      "canonical": "-4.944829667846729e-238"
+    },
+    {
+      "text": "2.398352314458797e+126",
+      "canonical": "2.398352314458797e+126"
+    },
+    {
+      "text": "-4.464312957828337e+79",
+      "canonical": "-4.464312957828337e+79"
+    },
+    {
+      "text": "2.350810382664701e-236",
+      "canonical": "2.350810382664701e-236"
+    },
+    {
+      "text": "-6.837834357185104e+141",
+      "canonical": "-6.837834357185104e+141"
+    },
+    {
+      "text": "-6.202155046629383e+47",
+      "canonical": "-6.202155046629383e+47"
+    },
+    {
+      "text": "-3.471516632125748e+245",
+      "canonical": "-3.471516632125748e+245"
+    },
+    {
+      "text": "-6.40618304495247e-140",
+      "canonical": "-6.40618304495247e-140"
+    },
+    {
+      "text": "2.6792782602328906e-178",
+      "canonical": "2.6792782602328906e-178"
+    },
+    {
+      "text": "1.0458295910993999e-50",
+      "canonical": "1.0458295910993999e-50"
+    },
+    {
+      "text": "-5.617389690940297e-163",
+      "canonical": "-5.617389690940297e-163"
+    },
+    {
+      "text": "1.4281960419255457e-24",
+      "canonical": "1.4281960419255457e-24"
+    },
+    {
+      "text": "4.2982998271463243e-29",
+      "canonical": "4.2982998271463243e-29"
+    },
+    {
+      "text": "-2.307081532640625e+222",
+      "canonical": "-2.307081532640625e+222"
+    },
+    {
+      "text": "7.259264512834359e+71",
+      "canonical": "7.259264512834359e+71"
+    },
+    {
+      "text": "-4.515854300945745e+101",
+      "canonical": "-4.515854300945745e+101"
+    },
+    {
+      "text": "-7.447198333653626e+294",
+      "canonical": "-7.447198333653626e+294"
+    },
+    {
+      "text": "8.585961963540687e-262",
+      "canonical": "8.585961963540687e-262"
+    },
+    {
+      "text": "-8.600543606543629e+73",
+      "canonical": "-8.600543606543629e+73"
+    },
+    {
+      "text": "2.0757988328385576e+40",
+      "canonical": "2.0757988328385576e+40"
+    },
+    {
+      "text": "6.400153215887497e+74",
+      "canonical": "6.400153215887497e+74"
+    },
+    {
+      "text": "1.893902817241708e+53",
+      "canonical": "1.893902817241708e+53"
+    },
+    {
+      "text": "-5.703732268733745e-172",
+      "canonical": "-5.703732268733745e-172"
+    },
+    {
+      "text": "5.46726279308551e-216",
+      "canonical": "5.46726279308551e-216"
+    },
+    {
+      "text": "4.10024548163429e+108",
+      "canonical": "4.10024548163429e+108"
+    },
+    {
+      "text": "5.2884188034115344e-226",
+      "canonical": "5.2884188034115344e-226"
+    },
+    {
+      "text": "-1.6765260299698246e+207",
+      "canonical": "-1.6765260299698246e+207"
+    },
+    {
+      "text": "-2.1191316325063286e-29",
+      "canonical": "-2.1191316325063286e-29"
+    },
+    {
+      "text": "1.5107612556193307e-152",
+      "canonical": "1.5107612556193307e-152"
+    },
+    {
+      "text": "-1.0514764519558483e-16",
+      "canonical": "-1.0514764519558483e-16"
+    },
+    {
+      "text": "-1.8920803959754937e-262",
+      "canonical": "-1.8920803959754937e-262"
+    },
+    {
+      "text": "-5.017605243437066e-118",
+      "canonical": "-5.017605243437066e-118"
+    },
+    {
+      "text": "3.1945365217314075e+121",
+      "canonical": "3.1945365217314075e+121"
+    },
+    {
+      "text": "2.0358941992407565e+85",
+      "canonical": "2.0358941992407565e+85"
+    },
+    {
+      "text": "-7.552089413363945e+36",
+      "canonical": "-7.552089413363945e+36"
+    },
+    {
+      "text": "2.4478837410702706e-179",
+      "canonical": "2.4478837410702706e-179"
+    },
+    {
+      "text": "-3.6767700474961627e-112",
+      "canonical": "-3.6767700474961627e-112"
+    },
+    {
+      "text": "-6.006353702801124e-192",
+      "canonical": "-6.006353702801124e-192"
+    },
+    {
+      "text": "2.3309239112628084e-159",
+      "canonical": "2.3309239112628084e-159"
+    },
+    {
+      "text": "9.292817020943053e+89",
+      "canonical": "9.292817020943053e+89"
+    },
+    {
+      "text": "2.9725835725532354e-241",
+      "canonical": "2.9725835725532354e-241"
+    },
+    {
+      "text": "2.1008227683396344e-92",
+      "canonical": "2.1008227683396344e-92"
+    },
+    {
+      "text": "2.3628280613619247e+190",
+      "canonical": "2.3628280613619247e+190"
+    },
+    {
+      "text": "1.9924943774476403e+213",
+      "canonical": "1.9924943774476403e+213"
+    },
+    {
+      "text": "3.0081639210635247e+263",
+      "canonical": "3.0081639210635247e+263"
+    },
+    {
+      "text": "30995073027403.426",
+      "canonical": "30995073027403.426"
+    },
+    {
+      "text": "-1.8001675558525865e+290",
+      "canonical": "-1.8001675558525865e+290"
+    },
+    {
+      "text": "-3.2397713854644687e-301",
+      "canonical": "-3.2397713854644687e-301"
+    },
+    {
+      "text": "-1.480035694253445e+166",
+      "canonical": "-1.480035694253445e+166"
+    },
+    {
+      "text": "-3.409726662422348e+291",
+      "canonical": "-3.409726662422348e+291"
+    },
+    {
+      "text": "1.6074285249113312e+77",
+      "canonical": "1.6074285249113312e+77"
+    },
+    {
+      "text": "-3.6925716260643446e-156",
+      "canonical": "-3.6925716260643446e-156"
+    },
+    {
+      "text": "5.612409038110724e-73",
+      "canonical": "5.612409038110724e-73"
+    },
+    {
+      "text": "-97902572109339490",
+      "canonical": "-97902572109339490"
+    },
+    {
+      "text": "1.2552449580507678e+95",
+      "canonical": "1.2552449580507678e+95"
+    },
+    {
+      "text": "1.475779289978419e-90",
+      "canonical": "1.475779289978419e-90"
+    },
+    {
+      "text": "-2.7583514517992792e+79",
+      "canonical": "-2.7583514517992792e+79"
+    },
+    {
+      "text": "-6.278550842759655e+217",
+      "canonical": "-6.278550842759655e+217"
+    },
+    {
+      "text": "-2.9808070864618228e-89",
+      "canonical": "-2.9808070864618228e-89"
+    },
+    {
+      "text": "-1.5451663747790715e-150",
+      "canonical": "-1.5451663747790715e-150"
+    },
+    {
+      "text": "1.0005841342758077e+104",
+      "canonical": "1.0005841342758077e+104"
+    },
+    {
+      "text": "-1.6183016083500292e-233",
+      "canonical": "-1.6183016083500292e-233"
+    },
+    {
+      "text": "5.887831398481689e-270",
+      "canonical": "5.887831398481689e-270"
+    },
+    {
+      "text": "1.4797471243361497e+243",
+      "canonical": "1.4797471243361497e+243"
+    },
+    {
+      "text": "-3.527945653834053e+42",
+      "canonical": "-3.527945653834053e+42"
+    },
+    {
+      "text": "2.3408356716962047e+269",
+      "canonical": "2.3408356716962047e+269"
+    },
+    {
+      "text": "-1.0519841251406402e-103",
+      "canonical": "-1.0519841251406402e-103"
+    },
+    {
+      "text": "-7.450505426686179e-87",
+      "canonical": "-7.450505426686179e-87"
+    },
+    {
+      "text": "-2.8246700412120987e+142",
+      "canonical": "-2.8246700412120987e+142"
+    },
+    {
+      "text": "2.416133215827121e+45",
+      "canonical": "2.416133215827121e+45"
+    },
+    {
+      "text": "2.5115424029621233e-275",
+      "canonical": "2.5115424029621233e-275"
+    },
+    {
+      "text": "2.133135630662717e-274",
+      "canonical": "2.133135630662717e-274"
+    },
+    {
+      "text": "6.527343392813372e+44",
+      "canonical": "6.527343392813372e+44"
+    },
+    {
+      "text": "-68507.38647875546",
+      "canonical": "-68507.38647875546"
+    },
+    {
+      "text": "2.4754249790155728e-119",
+      "canonical": "2.4754249790155728e-119"
+    },
+    {
+      "text": "-1.447157731479728e-266",
+      "canonical": "-1.447157731479728e-266"
+    },
+    {
+      "text": "-5.561793542632737e-12",
+      "canonical": "-5.561793542632737e-12"
+    },
+    {
+      "text": "8.319184113104863e-212",
+      "canonical": "8.319184113104863e-212"
+    },
+    {
+      "text": "-2.8233085536025326e+243",
+      "canonical": "-2.8233085536025326e+243"
+    },
+    {
+      "text": "3.0083218306997717e+246",
+      "canonical": "3.0083218306997717e+246"
+    },
+    {
+      "text": "-489014.0574736406",
+      "canonical": "-489014.0574736406"
+    },
+    {
+      "text": "4.4102990047808616e+80",
+      "canonical": "4.4102990047808616e+80"
+    },
+    {
+      "text": "-2.878793354160183e-22",
+      "canonical": "-2.878793354160183e-22"
+    },
+    {
+      "text": "2.979936764192873e-124",
+      "canonical": "2.979936764192873e-124"
+    },
+    {
+      "text": "-4.115350391712915e+111",
+      "canonical": "-4.115350391712915e+111"
+    },
+    {
+      "text": "-3.244770266131695e-42",
+      "canonical": "-3.244770266131695e-42"
+    },
+    {
+      "text": "-405871924.8971071",
+      "canonical": "-405871924.8971071"
+    },
+    {
+      "text": "-5.509049134100428e-10",
+      "canonical": "-5.509049134100428e-10"
+    },
+    {
+      "text": "6.015568264436007e+196",
+      "canonical": "6.015568264436007e+196"
+    },
+    {
+      "text": "-6.38445220901602e-232",
+      "canonical": "-6.38445220901602e-232"
+    },
+    {
+      "text": "-1.0867866806379408e+168",
+      "canonical": "-1.0867866806379408e+168"
+    },
+    {
+      "text": "1.5753106454894869e-285",
+      "canonical": "1.5753106454894869e-285"
+    },
+    {
+      "text": "6.07169907077194e-167",
+      "canonical": "6.07169907077194e-167"
+    },
+    {
+      "text": "-2.3864755223803727e-29",
+      "canonical": "-2.3864755223803727e-29"
+    },
+    {
+      "text": "6.893221586768064e-287",
+      "canonical": "6.893221586768064e-287"
+    },
+    {
+      "text": "2.0321428922524308e+77",
+      "canonical": "2.0321428922524308e+77"
+    },
+    {
+      "text": "5.874026207758619e-143",
+      "canonical": "5.874026207758619e-143"
+    },
+    {
+      "text": "-1.124261660391253e+122",
+      "canonical": "-1.124261660391253e+122"
+    },
+    {
+      "text": "-711073686137724.5",
+      "canonical": "-711073686137724.5"
+    },
+    {
+      "text": "1.3005584952890442e+75",
+      "canonical": "1.3005584952890442e+75"
+    },
+    {
+      "text": "6.986475245167762e+135",
+      "canonical": "6.986475245167762e+135"
+    },
+    {
+      "text": "-1.5210600226452003e-36",
+      "canonical": "-1.5210600226452003e-36"
+    },
+    {
+      "text": "2.2018626464309866e-197",
+      "canonical": "2.2018626464309866e-197"
+    },
+    {
+      "text": "-7.222242028816443e-36",
+      "canonical": "-7.222242028816443e-36"
+    },
+    {
+      "text": "4.882824686964793e+121",
+      "canonical": "4.882824686964793e+121"
+    },
+    {
+      "text": "-2.4832211590217126e-191",
+      "canonical": "-2.4832211590217126e-191"
+    },
+    {
+      "text": "-4.174485487135545e+58",
+      "canonical": "-4.174485487135545e+58"
+    },
+    {
+      "text": "-8.857737382825389e-79",
+      "canonical": "-8.857737382825389e-79"
+    },
+    {
+      "text": "8.465091669524685e+144",
+      "canonical": "8.465091669524685e+144"
+    },
+    {
+      "text": "-7.061425671877341e-188",
+      "canonical": "-7.061425671877341e-188"
+    },
+    {
+      "text": "1.074484448937942e-271",
+      "canonical": "1.074484448937942e-271"
+    },
+    {
+      "text": "5.20316092572934e-27",
+      "canonical": "5.20316092572934e-27"
+    },
+    {
+      "text": "1.750330139108447e+257",
+      "canonical": "1.750330139108447e+257"
+    },
+    {
+      "text": "5.29619584419801e-160",
+      "canonical": "5.29619584419801e-160"
+    },
+    {
+      "text": "4.1130744937179357e-112",
+      "canonical": "4.1130744937179357e-112"
+    },
+    {
+      "text": "-1.33991981689581e-16",
+      "canonical": "-1.33991981689581e-16"
+    },
+    {
+      "text": "-3.671565372871654e+110",
+      "canonical": "-3.671565372871654e+110"
+    },
+    {
+      "text": "1.299665369310856e-277",
+      "canonical": "1.299665369310856e-277"
+    },
+    {
+      "text": "2.572262543309347e+221",
+      "canonical": "2.572262543309347e+221"
+    },
+    {
+      "text": "1.7586168401910153e+264",
+      "canonical": "1.7586168401910153e+264"
+    },
+    {
+      "text": "6.394972712244541e-124",
+      "canonical": "6.394972712244541e-124"
+    },
+    {
+      "text": "124209901.28907333",
+      "canonical": "124209901.28907333"
+    },
+    {
+      "text": "6.696781922017517e-178",
+      "canonical": "6.696781922017517e-178"
+    },
+    {
+      "text": "6.589762358687145e+127",
+      "canonical": "6.589762358687145e+127"
+    },
+    {
+      "text": "-3.932789797837041e+48",
+      "canonical": "-3.932789797837041e+48"
+    },
+    {
+      "text": "2.099190114022573e+223",
+      "canonical": "2.099190114022573e+223"
+    },
+    {
+      "text": "-5.412838325069892e+166",
+      "canonical": "-5.412838325069892e+166"
+    },
+    {
+      "text": "1.2695654215260127e-183",
+      "canonical": "1.2695654215260127e-183"
+    },
+    {
+      "text": "-3.1400702552261603e+52",
+      "canonical": "-3.1400702552261603e+52"
+    },
+    {
+      "text": "-1.2360341836642137e+57",
+      "canonical": "-1.2360341836642137e+57"
+    },
+    {
+      "text": "1.061363557550364e-110",
+      "canonical": "1.061363557550364e-110"
+    },
+    {
+      "text": "6.791309596040514e+87",
+      "canonical": "6.791309596040514e+87"
+    },
+    {
+      "text": "-2.2248902961549038e+192",
+      "canonical": "-2.2248902961549038e+192"
+    },
+    {
+      "text": "1.7035960081745535e-168",
+      "canonical": "1.7035960081745535e-168"
+    },
+    {
+      "text": "-1.3074156803913664e+249",
+      "canonical": "-1.3074156803913664e+249"
+    },
+    {
+      "text": "-1.9749687842305176e+96",
+      "canonical": "-1.9749687842305176e+96"
+    },
+    {
+      "text": "-1.34322549069898e+308",
+      "canonical": "-1.34322549069898e+308"
+    },
+    {
+      "text": "-1.8438649846782982e+144",
+      "canonical": "-1.8438649846782982e+144"
+    },
+    {
+      "text": "8.914616280669605e+189",
+      "canonical": "8.914616280669605e+189"
+    },
+    {
+      "text": "-6.38590940106277e-112",
+      "canonical": "-6.38590940106277e-112"
+    },
+    {
+      "text": "-1.3650834842724307e-126",
+      "canonical": "-1.3650834842724307e-126"
+    },
+    {
+      "text": "5.001303609449168e-254",
+      "canonical": "5.001303609449168e-254"
+    },
+    {
+      "text": "7.852640182222663e+154",
+      "canonical": "7.852640182222663e+154"
+    },
+    {
+      "text": "7.149724877847082e-254",
+      "canonical": "7.149724877847082e-254"
+    },
+    {
+      "text": "-9.392686475740192e+194",
+      "canonical": "-9.392686475740192e+194"
+    },
+    {
+      "text": "-1.78317436594608e+88",
+      "canonical": "-1.78317436594608e+88"
+    },
+    {
+      "text": "-4.230597883891593e+141",
+      "canonical": "-4.230597883891593e+141"
+    },
+    {
+      "text": "-8.083873712099556e+233",
+      "canonical": "-8.083873712099556e+233"
+    },
+    {
+      "text": "-3.355638584699584e+38",
+      "canonical": "-3.355638584699584e+38"
+    },
+    {
+      "text": "4.171799645008194e+223",
+      "canonical": "4.171799645008194e+223"
+    },
+    {
+      "text": "1.187144492601645e+282",
+      "canonical": "1.187144492601645e+282"
+    },
+    {
+      "text": "5.311872240805422e+253",
+      "canonical": "5.311872240805422e+253"
+    },
+    {
+      "text": "-2.4653166524100684e-214",
+      "canonical": "-2.4653166524100684e-214"
+    },
+    {
+      "text": "4.496859236368849e+136",
+      "canonical": "4.496859236368849e+136"
+    },
+    {
+      "text": "-3.447663414743371e+62",
+      "canonical": "-3.447663414743371e+62"
+    },
+    {
+      "text": "-1.7064040640207638e+161",
+      "canonical": "-1.7064040640207638e+161"
+    },
+    {
+      "text": "7.129117525939521e+210",
+      "canonical": "7.129117525939521e+210"
+    },
+    {
+      "text": "8.233699936112429e+71",
+      "canonical": "8.233699936112429e+71"
+    },
+    {
+      "text": "1.771642522320411e+177",
+      "canonical": "1.771642522320411e+177"
+    },
+    {
+      "text": "105.98077389397675",
+      "canonical": "105.98077389397675"
+    },
+    {
+      "text": "-2.397330797631394e+124",
+      "canonical": "-2.397330797631394e+124"
+    },
+    {
+      "text": "1.81579272472778e+167",
+      "canonical": "1.81579272472778e+167"
+    },
+    {
+      "text": "1.5497917892215222e-216",
+      "canonical": "1.5497917892215222e-216"
+    },
+    {
+      "text": "5.3097149157048315e-226",
+      "canonical": "5.3097149157048315e-226"
+    },
+    {
+      "text": "3.4306242461801754e-262",
+      "canonical": "3.4306242461801754e-262"
+    },
+    {
+      "text": "-3.0513965151696696e+229",
+      "canonical": "-3.0513965151696696e+229"
+    },
+    {
+      "text": "2.6607169481829666e+166",
+      "canonical": "2.6607169481829666e+166"
+    },
+    {
+      "text": "-1.2060287820869067e-87",
+      "canonical": "-1.2060287820869067e-87"
+    },
+    {
+      "text": "1.078941646810216e-197",
+      "canonical": "1.078941646810216e-197"
+    },
+    {
+      "text": "-5.117800354233534e-306",
+      "canonical": "-5.117800354233534e-306"
+    },
+    {
+      "text": "5.799091511949969e+80",
+      "canonical": "5.799091511949969e+80"
+    },
+    {
+      "text": "-3.014112633093604e+258",
+      "canonical": "-3.014112633093604e+258"
+    },
+    {
+      "text": "-9.42473831124027e+202",
+      "canonical": "-9.42473831124027e+202"
+    },
+    {
+      "text": "-2.3988151076360577e-274",
+      "canonical": "-2.3988151076360577e-274"
+    },
+    {
+      "text": "2.0307797285992396e-235",
+      "canonical": "2.0307797285992396e-235"
+    },
+    {
+      "text": "2.5390628293971307e+212",
+      "canonical": "2.5390628293971307e+212"
+    },
+    {
+      "text": "2.0363452404717472e+216",
+      "canonical": "2.0363452404717472e+216"
+    },
+    {
+      "text": "1.0357782981561076e+260",
+      "canonical": "1.0357782981561076e+260"
+    },
+    {
+      "text": "2.1117653094628367e-95",
+      "canonical": "2.1117653094628367e-95"
+    },
+    {
+      "text": "-1.5981467245625972e-268",
+      "canonical": "-1.5981467245625972e-268"
+    },
+    {
+      "text": "-1.8792407316242778e+233",
+      "canonical": "-1.8792407316242778e+233"
+    },
+    {
+      "text": "-5.064084568439363e+287",
+      "canonical": "-5.064084568439363e+287"
+    },
+    {
+      "text": "1.1766205787789392e-115",
+      "canonical": "1.1766205787789392e-115"
+    },
+    {
+      "text": "-1.6456142202409897e-44",
+      "canonical": "-1.6456142202409897e-44"
+    },
+    {
+      "text": "2.5068766334825916e-219",
+      "canonical": "2.5068766334825916e-219"
+    },
+    {
+      "text": "5.181228794931167e+245",
+      "canonical": "5.181228794931167e+245"
+    },
+    {
+      "text": "2.15761234774818e+193",
+      "canonical": "2.15761234774818e+193"
+    },
+    {
+      "text": "1.753138083886775e-36",
+      "canonical": "1.753138083886775e-36"
+    },
+    {
+      "text": "-6.037289388869664e+72",
+      "canonical": "-6.037289388869664e+72"
+    },
+    {
+      "text": "1.225441260206547e+252",
+      "canonical": "1.225441260206547e+252"
+    },
+    {
+      "text": "4.807977803382324e+293",
+      "canonical": "4.807977803382324e+293"
+    },
+    {
+      "text": "1.564343564764057e+297",
+      "canonical": "1.564343564764057e+297"
+    },
+    {
+      "text": "-5.738589091656311e-299",
+      "canonical": "-5.738589091656311e-299"
+    },
+    {
+      "text": "4.100599155643918e-189",
+      "canonical": "4.100599155643918e-189"
+    },
+    {
+      "text": "-9.477388154362593e+259",
+      "canonical": "-9.477388154362593e+259"
+    },
+    {
+      "text": "-2.7507927690300653e-127",
+      "canonical": "-2.7507927690300653e-127"
+    },
+    {
+      "text": "5.697939942687606e+304",
+      "canonical": "5.697939942687606e+304"
+    },
+    {
+      "text": "-2.6125538838545762e+287",
+      "canonical": "-2.6125538838545762e+287"
+    },
+    {
+      "text": "1.0234233136926699e+201",
+      "canonical": "1.0234233136926699e+201"
+    },
+    {
+      "text": "1.0066748667701428e+204",
+      "canonical": "1.0066748667701428e+204"
+    },
+    {
+      "text": "6.0542931703039423e+203",
+      "canonical": "6.0542931703039423e+203"
+    },
+    {
+      "text": "-1.743592784078523e+249",
+      "canonical": "-1.743592784078523e+249"
+    },
+    {
+      "text": "1.1338849427390055e+110",
+      "canonical": "1.1338849427390055e+110"
+    },
+    {
+      "text": "7.01012998899423e+90",
+      "canonical": "7.01012998899423e+90"
+    },
+    {
+      "text": "-9.957043286999394e-296",
+      "canonical": "-9.957043286999394e-296"
+    },
+    {
+      "text": "-4.189752415091431e-7",
+      "canonical": "-4.189752415091431e-7"
+    },
+    {
+      "text": "1.889192372833984e+28",
+      "canonical": "1.889192372833984e+28"
+    },
+    {
+      "text": "3.7280310613333185e-38",
+      "canonical": "3.7280310613333185e-38"
+    },
+    {
+      "text": "-9.04227156932536e+285",
+      "canonical": "-9.04227156932536e+285"
+    },
+    {
+      "text": "-3.2198942237463376e+201",
+      "canonical": "-3.2198942237463376e+201"
+    },
+    {
+      "text": "-6.884527156188801e-8",
+      "canonical": "-6.884527156188801e-8"
+    },
+    {
+      "text": "4.2943040732036445e-49",
+      "canonical": "4.2943040732036445e-49"
+    },
+    {
+      "text": "-1.8939400993099271e+143",
+      "canonical": "-1.8939400993099271e+143"
+    },
+    {
+      "text": "-8.780938643806996e-107",
+      "canonical": "-8.780938643806996e-107"
+    },
+    {
+      "text": "-4.678380016111532e+201",
+      "canonical": "-4.678380016111532e+201"
+    },
+    {
+      "text": "-2.475261219323986e+65",
+      "canonical": "-2.475261219323986e+65"
+    },
+    {
+      "text": "-0.000005190260012825172",
+      "canonical": "-0.000005190260012825172"
+    },
+    {
+      "text": "-4.5199421234629786e-274",
+      "canonical": "-4.5199421234629786e-274"
+    },
+    {
+      "text": "-1.4359753774094072e+25",
+      "canonical": "-1.4359753774094072e+25"
+    },
+    {
+      "text": "729.4138870504894",
+      "canonical": "729.4138870504894"
+    },
+    {
+      "text": "1.0476720011699807e-209",
+      "canonical": "1.0476720011699807e-209"
+    },
+    {
+      "text": "-2.794072490226447e-33",
+      "canonical": "-2.794072490226447e-33"
+    },
+    {
+      "text": "-2.701050229551017e+253",
+      "canonical": "-2.701050229551017e+253"
+    },
+    {
+      "text": "1.4844371169272538e+96",
+      "canonical": "1.4844371169272538e+96"
+    },
+    {
+      "text": "3.721792816281684e+250",
+      "canonical": "3.721792816281684e+250"
+    },
+    {
+      "text": "-1.3622714094472105e+237",
+      "canonical": "-1.3622714094472105e+237"
+    },
+    {
+      "text": "-4.880674281924858e-27",
+      "canonical": "-4.880674281924858e-27"
+    },
+    {
+      "text": "9.380010164437292e+220",
+      "canonical": "9.380010164437292e+220"
+    },
+    {
+      "text": "-8.315000967925189e-113",
+      "canonical": "-8.315000967925189e-113"
+    },
+    {
+      "text": "-2.9797485302964967e+136",
+      "canonical": "-2.9797485302964967e+136"
+    },
+    {
+      "text": "-3.316385472373057e+109",
+      "canonical": "-3.316385472373057e+109"
+    },
+    {
+      "text": "-1.1869043959472413e+36",
+      "canonical": "-1.1869043959472413e+36"
+    },
+    {
+      "text": "2.9432007200184315e+64",
+      "canonical": "2.9432007200184315e+64"
+    },
+    {
+      "text": "-2.1984892045631593e+126",
+      "canonical": "-2.1984892045631593e+126"
+    },
+    {
+      "text": "-2.6096199521833738e+211",
+      "canonical": "-2.6096199521833738e+211"
+    },
+    {
+      "text": "4.899882222491527e+142",
+      "canonical": "4.899882222491527e+142"
+    },
+    {
+      "text": "-1.6352034014276937e-250",
+      "canonical": "-1.6352034014276937e-250"
+    },
+    {
+      "text": "-6.023562738964844e-109",
+      "canonical": "-6.023562738964844e-109"
+    },
+    {
+      "text": "-9.147264508920272e+302",
+      "canonical": "-9.147264508920272e+302"
+    },
+    {
+      "text": "-2.367910772628127e-157",
+      "canonical": "-2.367910772628127e-157"
+    },
+    {
+      "text": "4.7101416094010407e+157",
+      "canonical": "4.7101416094010407e+157"
+    },
+    {
+      "text": "-2.813797366705587e-55",
+      "canonical": "-2.813797366705587e-55"
+    },
+    {
+      "text": "-3.40984935966039e+48",
+      "canonical": "-3.40984935966039e+48"
+    },
+    {
+      "text": "-2.9570115432749537e+26",
+      "canonical": "-2.9570115432749537e+26"
+    },
+    {
+      "text": "3.387886826379548e-92",
+      "canonical": "3.387886826379548e-92"
+    },
+    {
+      "text": "-6.884029286376623e-49",
+      "canonical": "-6.884029286376623e-49"
+    },
+    {
+      "text": "3.4694207194338267e-19",
+      "canonical": "3.4694207194338267e-19"
+    },
+    {
+      "text": "-1.2497122239889133e-151",
+      "canonical": "-1.2497122239889133e-151"
+    },
+    {
+      "text": "-2.8007150042091405e+172",
+      "canonical": "-2.8007150042091405e+172"
+    },
+    {
+      "text": "-6.0905686012795406e-263",
+      "canonical": "-6.0905686012795406e-263"
+    },
+    {
+      "text": "2.3575032149937017e+102",
+      "canonical": "2.3575032149937017e+102"
+    },
+    {
+      "text": "3.5244416749864632e-248",
+      "canonical": "3.5244416749864632e-248"
+    },
+    {
+      "text": "-1.430638411252297e+116",
+      "canonical": "-1.430638411252297e+116"
+    },
+    {
+      "text": "-5.637746901056706e-95",
+      "canonical": "-5.637746901056706e-95"
+    },
+    {
+      "text": "-1.5157223906298645e+280",
+      "canonical": "-1.5157223906298645e+280"
+    },
+    {
+      "text": "6.884162851664806e+168",
+      "canonical": "6.884162851664806e+168"
+    },
+    {
+      "text": "1.3167148700090981e-18",
+      "canonical": "1.3167148700090981e-18"
+    },
+    {
+      "text": "-1.6018170449889185e-269",
+      "canonical": "-1.6018170449889185e-269"
+    },
+    {
+      "text": "-4.031830727630398e-8",
+      "canonical": "-4.031830727630398e-8"
+    },
+    {
+      "text": "-1.178515198997323e-138",
+      "canonical": "-1.178515198997323e-138"
+    },
+    {
+      "text": "-1.037719170245382e-121",
+      "canonical": "-1.037719170245382e-121"
+    },
+    {
+      "text": "6.6699563029622e-49",
+      "canonical": "6.6699563029622e-49"
+    },
+    {
+      "text": "-3.19672770174049e+73",
+      "canonical": "-3.19672770174049e+73"
+    },
+    {
+      "text": "1.0420372826689937e+213",
+      "canonical": "1.0420372826689937e+213"
+    },
+    {
+      "text": "0.00005816324610740204",
+      "canonical": "0.00005816324610740204"
+    },
+    {
+      "text": "6.890018394636476e-176",
+      "canonical": "6.890018394636476e-176"
+    },
+    {
+      "text": "-1.1858519599189642e+24",
+      "canonical": "-1.1858519599189642e+24"
+    },
+    {
+      "text": "-5.4806378014689326e+44",
+      "canonical": "-5.4806378014689326e+44"
+    },
+    {
+      "text": "1.3616984635981829e-101",
+      "canonical": "1.3616984635981829e-101"
+    },
+    {
+      "text": "3.282310286983068e-202",
+      "canonical": "3.282310286983068e-202"
+    },
+    {
+      "text": "-3.696031923574795e+63",
+      "canonical": "-3.696031923574795e+63"
+    },
+    {
+      "text": "-3.801375553977549e-229",
+      "canonical": "-3.801375553977549e-229"
+    },
+    {
+      "text": "6.853933966974261e+53",
+      "canonical": "6.853933966974261e+53"
+    },
+    {
+      "text": "5.654791129512955e+148",
+      "canonical": "5.654791129512955e+148"
+    },
+    {
+      "text": "8.440187134627852e-298",
+      "canonical": "8.440187134627852e-298"
+    },
+    {
+      "text": "-9.213855805926329e-90",
+      "canonical": "-9.213855805926329e-90"
+    },
+    {
+      "text": "6.559571224838094e+283",
+      "canonical": "6.559571224838094e+283"
+    },
+    {
+      "text": "8.028352448698529e-282",
+      "canonical": "8.028352448698529e-282"
+    },
+    {
+      "text": "6.988920933690599e+80",
+      "canonical": "6.988920933690599e+80"
+    },
+    {
+      "text": "-3.4042401293355136e+46",
+      "canonical": "-3.4042401293355136e+46"
+    },
+    {
+      "text": "6.407143847181277e-192",
+      "canonical": "6.407143847181277e-192"
+    },
+    {
+      "text": "-4.02770095796553e+283",
+      "canonical": "-4.02770095796553e+283"
+    },
+    {
+      "text": "2.37004550649754e+32",
+      "canonical": "2.37004550649754e+32"
+    },
+    {
+      "text": "-5.895649700424637e+112",
+      "canonical": "-5.895649700424637e+112"
+    },
+    {
+      "text": "6.523474392561005e-308",
+      "canonical": "6.523474392561005e-308"
+    },
+    {
+      "text": "3.980325324557315e+201",
+      "canonical": "3.980325324557315e+201"
+    },
+    {
+      "text": "2.3325696950236963e-123",
+      "canonical": "2.3325696950236963e-123"
+    },
+    {
+      "text": "1.2213282920454531e+246",
+      "canonical": "1.2213282920454531e+246"
+    },
+    {
+      "text": "1.1063955098343073e-21",
+      "canonical": "1.1063955098343073e-21"
+    },
+    {
+      "text": "7.518842252623213e+287",
+      "canonical": "7.518842252623213e+287"
+    },
+    {
+      "text": "3.015234265622581e-200",
+      "canonical": "3.015234265622581e-200"
+    },
+    {
+      "text": "2.991996841107122e-73",
+      "canonical": "2.991996841107122e-73"
+    },
+    {
+      "text": "-4.701937212326719e-129",
+      "canonical": "-4.701937212326719e-129"
+    },
+    {
+      "text": "-2.2029214553464708e+131",
+      "canonical": "-2.2029214553464708e+131"
+    },
+    {
+      "text": "-5.782979847715685e-75",
+      "canonical": "-5.782979847715685e-75"
+    },
+    {
+      "text": "9.393069963773352e-197",
+      "canonical": "9.393069963773352e-197"
+    },
+    {
+      "text": "3.4177346466212373e-43",
+      "canonical": "3.4177346466212373e-43"
+    },
+    {
+      "text": "-4.99749846396165e-277",
+      "canonical": "-4.99749846396165e-277"
+    },
+    {
+      "text": "1.9825003660794918e-98",
+      "canonical": "1.9825003660794918e-98"
+    },
+    {
+      "text": "4.3220587679467137e+107",
+      "canonical": "4.3220587679467137e+107"
+    },
+    {
+      "text": "-37.04445057243818",
+      "canonical": "-37.04445057243818"
+    },
+    {
+      "text": "0.0060371912397777635",
+      "canonical": "0.0060371912397777635"
+    },
+    {
+      "text": "2.8684463388768168e-295",
+      "canonical": "2.8684463388768168e-295"
+    },
+    {
+      "text": "4.44899813187456e-301",
+      "canonical": "4.44899813187456e-301"
+    },
+    {
+      "text": "-1.2086111394850586e-194",
+      "canonical": "-1.2086111394850586e-194"
+    },
+    {
+      "text": "5.8793637453801556e+240",
+      "canonical": "5.8793637453801556e+240"
+    },
+    {
+      "text": "2.3393002156266663e+174",
+      "canonical": "2.3393002156266663e+174"
+    },
+    {
+      "text": "-4.4588846116364967e+98",
+      "canonical": "-4.4588846116364967e+98"
+    },
+    {
+      "text": "-0.0000049851963989030676",
+      "canonical": "-0.0000049851963989030676"
+    },
+    {
+      "text": "6.26115571355986e+137",
+      "canonical": "6.26115571355986e+137"
+    },
+    {
+      "text": "-3.44680489383121e-276",
+      "canonical": "-3.44680489383121e-276"
+    },
+    {
+      "text": "-7.256317228669726e+290",
+      "canonical": "-7.256317228669726e+290"
+    },
+    {
+      "text": "-3.05485948767146e+183",
+      "canonical": "-3.05485948767146e+183"
+    },
+    {
+      "text": "0.0029894079287673928",
+      "canonical": "0.0029894079287673928"
+    },
+    {
+      "text": "3.1251138096726127e+108",
+      "canonical": "3.1251138096726127e+108"
+    },
+    {
+      "text": "-1.6382928438372347e+74",
+      "canonical": "-1.6382928438372347e+74"
+    },
+    {
+      "text": "1.1837763394600036e+203",
+      "canonical": "1.1837763394600036e+203"
+    },
+    {
+      "text": "-8.160746545663313e+301",
+      "canonical": "-8.160746545663313e+301"
+    },
+    {
+      "text": "2.1848057683315435e-16",
+      "canonical": "2.1848057683315435e-16"
+    },
+    {
+      "text": "7.056582836820978e+49",
+      "canonical": "7.056582836820978e+49"
+    },
+    {
+      "text": "4.771131603520002e-91",
+      "canonical": "4.771131603520002e-91"
+    },
+    {
+      "text": "5.022163217735726e-281",
+      "canonical": "5.022163217735726e-281"
+    },
+    {
+      "text": "-1.8587069644679306e+141",
+      "canonical": "-1.8587069644679306e+141"
+    },
+    {
+      "text": "1.2765385212435375e-167",
+      "canonical": "1.2765385212435375e-167"
+    },
+    {
+      "text": "-9.620374542109213e+302",
+      "canonical": "-9.620374542109213e+302"
+    },
+    {
+      "text": "7.37701008778611e-227",
+      "canonical": "7.37701008778611e-227"
+    },
+    {
+      "text": "6.91640042565085e-82",
+      "canonical": "6.91640042565085e-82"
+    },
+    {
+      "text": "1.4561326081356057e+75",
+      "canonical": "1.4561326081356057e+75"
+    },
+    {
+      "text": "1.870336887384688e-250",
+      "canonical": "1.870336887384688e-250"
+    },
+    {
+      "text": "-1.664835027924429e+41",
+      "canonical": "-1.664835027924429e+41"
+    },
+    {
+      "text": "-1.08587529818191e-172",
+      "canonical": "-1.08587529818191e-172"
+    },
+    {
+      "text": "0.00021729871177265735",
+      "canonical": "0.00021729871177265735"
+    },
+    {
+      "text": "-654835.2298888537",
+      "canonical": "-654835.2298888537"
+    },
+    {
+      "text": "2.1352191756289803e+57",
+      "canonical": "2.1352191756289803e+57"
+    },
+    {
+      "text": "7.033698984978423e+260",
+      "canonical": "7.033698984978423e+260"
+    },
+    {
+      "text": "3.058048133408343e+228",
+      "canonical": "3.058048133408343e+228"
+    },
+    {
+      "text": "1.2390458492389014e+246",
+      "canonical": "1.2390458492389014e+246"
+    },
+    {
+      "text": "-6.8669029606318205e-12",
+      "canonical": "-6.8669029606318205e-12"
+    },
+    {
+      "text": "-7.492550046332809e+260",
+      "canonical": "-7.492550046332809e+260"
+    },
+    {
+      "text": "-3.81844985005668e+131",
+      "canonical": "-3.81844985005668e+131"
+    },
+    {
+      "text": "1.4651247119760932e+165",
+      "canonical": "1.4651247119760932e+165"
+    },
+    {
+      "text": "2.399148234757324e+251",
+      "canonical": "2.399148234757324e+251"
+    },
+    {
+      "text": "3.1671975479804883e+155",
+      "canonical": "3.1671975479804883e+155"
+    },
+    {
+      "text": "-5.022648233791925e-47",
+      "canonical": "-5.022648233791925e-47"
+    },
+    {
+      "text": "1.7475329779816523e+145",
+      "canonical": "1.7475329779816523e+145"
+    },
+    {
+      "text": "-5.021231344634586e-58",
+      "canonical": "-5.021231344634586e-58"
+    },
+    {
+      "text": "3.227992828407919e-237",
+      "canonical": "3.227992828407919e-237"
+    },
+    {
+      "text": "-6.9086947864397734e-304",
+      "canonical": "-6.9086947864397734e-304"
+    },
+    {
+      "text": "-2.0590179254430273e-190",
+      "canonical": "-2.0590179254430273e-190"
+    },
+    {
+      "text": "4.920062469470092e-216",
+      "canonical": "4.920062469470092e-216"
+    },
+    {
+      "text": "-1.578499789486372e-252",
+      "canonical": "-1.578499789486372e-252"
+    },
+    {
+      "text": "-3.6543786012876014e+205",
+      "canonical": "-3.6543786012876014e+205"
+    },
+    {
+      "text": "8.428220105214287e+105",
+      "canonical": "8.428220105214287e+105"
+    },
+    {
+      "text": "-3.3762339363914837e-226",
+      "canonical": "-3.3762339363914837e-226"
+    },
+    {
+      "text": "2.6498091709709258e-20",
+      "canonical": "2.6498091709709258e-20"
+    },
+    {
+      "text": "-6716181668.391022",
+      "canonical": "-6716181668.391022"
+    },
+    {
+      "text": "1.6525759645823852e+59",
+      "canonical": "1.6525759645823852e+59"
+    },
+    {
+      "text": "-2.8001624407903607e+87",
+      "canonical": "-2.8001624407903607e+87"
+    },
+    {
+      "text": "1.4984897228086712e+25",
+      "canonical": "1.4984897228086712e+25"
+    },
+    {
+      "text": "-9.63534516909495e-155",
+      "canonical": "-9.63534516909495e-155"
+    },
+    {
+      "text": "-1.6927978607751259e-152",
+      "canonical": "-1.6927978607751259e-152"
+    },
+    {
+      "text": "1.7837376598455436e-41",
+      "canonical": "1.7837376598455436e-41"
+    },
+    {
+      "text": "-6.467261089947402e-58",
+      "canonical": "-6.467261089947402e-58"
+    },
+    {
+      "text": "-3.578430188649289e+179",
+      "canonical": "-3.578430188649289e+179"
+    },
+    {
+      "text": "1.4887726011881385e+288",
+      "canonical": "1.4887726011881385e+288"
+    },
+    {
+      "text": "1.4926861437946694e+264",
+      "canonical": "1.4926861437946694e+264"
+    },
+    {
+      "text": "-3.775527679557478e+296",
+      "canonical": "-3.775527679557478e+296"
+    },
+    {
+      "text": "-1.3198325902396699e-81",
+      "canonical": "-1.3198325902396699e-81"
+    },
+    {
+      "text": "1.4218464415220472e-62",
+      "canonical": "1.4218464415220472e-62"
+    },
+    {
+      "text": "-3.391223131796314e-177",
+      "canonical": "-3.391223131796314e-177"
+    },
+    {
+      "text": "1.0186909899162184e+198",
+      "canonical": "1.0186909899162184e+198"
+    },
+    {
+      "text": "-3.083956908921937e-31",
+      "canonical": "-3.083956908921937e-31"
+    },
+    {
+      "text": "1.48205883959703e-182",
+      "canonical": "1.48205883959703e-182"
+    },
+    {
+      "text": "7.778648388170711e-254",
+      "canonical": "7.778648388170711e-254"
+    },
+    {
+      "text": "-2.0940181692625015e+105",
+      "canonical": "-2.0940181692625015e+105"
+    },
+    {
+      "text": "-9.291478349000034e+126",
+      "canonical": "-9.291478349000034e+126"
+    },
+    {
+      "text": "-2.2593519438078188e+256",
+      "canonical": "-2.2593519438078188e+256"
+    },
+    {
+      "text": "-4.700221958804273e+286",
+      "canonical": "-4.700221958804273e+286"
+    },
+    {
+      "text": "-1.5888435253057964e-42",
+      "canonical": "-1.5888435253057964e-42"
+    },
+    {
+      "text": "-1.0306423112915043e-67",
+      "canonical": "-1.0306423112915043e-67"
+    },
+    {
+      "text": "-5.882825764344836e-95",
+      "canonical": "-5.882825764344836e-95"
+    },
+    {
+      "text": "-5.8469747035659595e-179",
+      "canonical": "-5.8469747035659595e-179"
+    },
+    {
+      "text": "-1.815440232001252e-296",
+      "canonical": "-1.815440232001252e-296"
+    },
+    {
+      "text": "3.8829638978175305e+237",
+      "canonical": "3.8829638978175305e+237"
+    },
+    {
+      "text": "1.3261491641854633e-79",
+      "canonical": "1.3261491641854633e-79"
+    },
+    {
+      "text": "9.963395801740014e-64",
+      "canonical": "9.963395801740014e-64"
+    },
+    {
+      "text": "8.823073470586609e+238",
+      "canonical": "8.823073470586609e+238"
+    },
+    {
+      "text": "-4.253134696502831e-208",
+      "canonical": "-4.253134696502831e-208"
+    },
+    {
+      "text": "1.771073765610689e+100",
+      "canonical": "1.771073765610689e+100"
+    },
+    {
+      "text": "-1.6181535126731288e+152",
+      "canonical": "-1.6181535126731288e+152"
+    },
+    {
+      "text": "1.6461574874462202e+86",
+      "canonical": "1.6461574874462202e+86"
+    },
+    {
+      "text": "-2.606903016810078e-136",
+      "canonical": "-2.606903016810078e-136"
+    },
+    {
+      "text": "1.0466400740072038e-300",
+      "canonical": "1.0466400740072038e-300"
+    },
+    {
+      "text": "1.039443156008677e+228",
+      "canonical": "1.039443156008677e+228"
+    },
+    {
+      "text": "2.944618299152677e+37",
+      "canonical": "2.944618299152677e+37"
+    },
+    {
+      "text": "-7288411894279.793",
+      "canonical": "-7288411894279.793"
+    },
+    {
+      "text": "5.492011595477408e+195",
+      "canonical": "5.492011595477408e+195"
+    },
+    {
+      "text": "-1.02158844591894e-174",
+      "canonical": "-1.02158844591894e-174"
+    },
+    {
+      "text": "-3.2785267156009807e-298",
+      "canonical": "-3.2785267156009807e-298"
+    },
+    {
+      "text": "-1.650740517207798e+183",
+      "canonical": "-1.650740517207798e+183"
+    },
+    {
+      "text": "-5.1998279943408715e-65",
+      "canonical": "-5.1998279943408715e-65"
+    },
+    {
+      "text": "-1.3954620685489439e-195",
+      "canonical": "-1.3954620685489439e-195"
+    },
+    {
+      "text": "-3.307842186893964e+148",
+      "canonical": "-3.307842186893964e+148"
+    },
+    {
+      "text": "-8.061080029939296e+101",
+      "canonical": "-8.061080029939296e+101"
+    },
+    {
+      "text": "-7.765118358484241e-224",
+      "canonical": "-7.765118358484241e-224"
+    },
+    {
+      "text": "6.240256313580284e-152",
+      "canonical": "6.240256313580284e-152"
+    },
+    {
+      "text": "-1.882725306850036e+56",
+      "canonical": "-1.882725306850036e+56"
+    },
+    {
+      "text": "7.554807936605976e+164",
+      "canonical": "7.554807936605976e+164"
+    },
+    {
+      "text": "-7.755515797048388e-86",
+      "canonical": "-7.755515797048388e-86"
+    },
+    {
+      "text": "-3.302558662412718e-89",
+      "canonical": "-3.302558662412718e-89"
+    },
+    {
+      "text": "1.9499892356271207e-54",
+      "canonical": "1.9499892356271207e-54"
+    },
+    {
+      "text": "-9.457552078551797e+129",
+      "canonical": "-9.457552078551797e+129"
+    },
+    {
+      "text": "5.6090909147525976e+147",
+      "canonical": "5.6090909147525976e+147"
+    },
+    {
+      "text": "3.981629661369356e+198",
+      "canonical": "3.981629661369356e+198"
+    },
+    {
+      "text": "1.3229072238630119e+63",
+      "canonical": "1.3229072238630119e+63"
+    },
+    {
+      "text": "2.777833880617808e-264",
+      "canonical": "2.777833880617808e-264"
+    },
+    {
+      "text": "3.406941233479253e+132",
+      "canonical": "3.406941233479253e+132"
+    },
+    {
+      "text": "-1.8823561454424926e+234",
+      "canonical": "-1.8823561454424926e+234"
+    },
+    {
+      "text": "1.0088807714879297e+130",
+      "canonical": "1.0088807714879297e+130"
+    },
+    {
+      "text": "1.7329652682586888e+214",
+      "canonical": "1.7329652682586888e+214"
+    },
+    {
+      "text": "1.960083494350738e-262",
+      "canonical": "1.960083494350738e-262"
+    },
+    {
+      "text": "5.451347286066719e+24",
+      "canonical": "5.451347286066719e+24"
+    },
+    {
+      "text": "-2.638279305454013e+166",
+      "canonical": "-2.638279305454013e+166"
+    },
+    {
+      "text": "-5.33784834114643e+91",
+      "canonical": "-5.33784834114643e+91"
+    },
+    {
+      "text": "-1.1273437902568555e+45",
+      "canonical": "-1.1273437902568555e+45"
+    },
+    {
+      "text": "2.150995246709973e-248",
+      "canonical": "2.150995246709973e-248"
+    },
+    {
+      "text": "-5.584447112232114e-258",
+      "canonical": "-5.584447112232114e-258"
+    },
+    {
+      "text": "3.3243072977942504e+259",
+      "canonical": "3.3243072977942504e+259"
+    },
+    {
+      "text": "-1.0608503366443495e+299",
+      "canonical": "-1.0608503366443495e+299"
+    },
+    {
+      "text": "-1.1867014421254348e-57",
+      "canonical": "-1.1867014421254348e-57"
+    },
+    {
+      "text": "-1.9297289912724153e+89",
+      "canonical": "-1.9297289912724153e+89"
+    },
+    {
+      "text": "-7.151799026733124e+134",
+      "canonical": "-7.151799026733124e+134"
+    },
+    {
+      "text": "2.325387627298447e-182",
+      "canonical": "2.325387627298447e-182"
+    },
+    {
+      "text": "1.1029662192243823e-252",
+      "canonical": "1.1029662192243823e-252"
+    },
+    {
+      "text": "2.1517451964270355e-222",
+      "canonical": "2.1517451964270355e-222"
+    },
+    {
+      "text": "1.664870395001217e-33",
+      "canonical": "1.664870395001217e-33"
+    },
+    {
+      "text": "5.197582994513614e+51",
+      "canonical": "5.197582994513614e+51"
+    },
+    {
+      "text": "-1.9942555481817025e-90",
+      "canonical": "-1.9942555481817025e-90"
+    },
+    {
+      "text": "7.963945360690793e-35",
+      "canonical": "7.963945360690793e-35"
+    },
+    {
+      "text": "1.8256253333617775e-60",
+      "canonical": "1.8256253333617775e-60"
+    },
+    {
+      "text": "-9.882555545231702e-181",
+      "canonical": "-9.882555545231702e-181"
+    },
+    {
+      "text": "-3.569113269866413e-295",
+      "canonical": "-3.569113269866413e-295"
+    },
+    {
+      "text": "-7.640056320133291e+232",
+      "canonical": "-7.640056320133291e+232"
+    },
+    {
+      "text": "-6.720213908702096e+290",
+      "canonical": "-6.720213908702096e+290"
+    },
+    {
+      "text": "2.951081592825343e-221",
+      "canonical": "2.951081592825343e-221"
+    },
+    {
+      "text": "6.068445296308362e+178",
+      "canonical": "6.068445296308362e+178"
+    },
+    {
+      "text": "0.000003454149226388327",
+      "canonical": "0.000003454149226388327"
+    },
+    {
+      "text": "-4.845026850951304e-227",
+      "canonical": "-4.845026850951304e-227"
+    },
+    {
+      "text": "4.329869373430778e+272",
+      "canonical": "4.329869373430778e+272"
+    },
+    {
+      "text": "-3.2606810990771016e-160",
+      "canonical": "-3.2606810990771016e-160"
+    },
+    {
+      "text": "6.720038040795595e-143",
+      "canonical": "6.720038040795595e-143"
+    },
+    {
+      "text": "-7.219760632944537e+243",
+      "canonical": "-7.219760632944537e+243"
+    },
+    {
+      "text": "-8.091676141555509e-147",
+      "canonical": "-8.091676141555509e-147"
+    },
+    {
+      "text": "2.7063695795558804e+243",
+      "canonical": "2.7063695795558804e+243"
+    },
+    {
+      "text": "1.1823086152696598e-271",
+      "canonical": "1.1823086152696598e-271"
+    },
+    {
+      "text": "-4.9130339334854175e+227",
+      "canonical": "-4.9130339334854175e+227"
+    },
+    {
+      "text": "-9.232777381831355e+164",
+      "canonical": "-9.232777381831355e+164"
+    },
+    {
+      "text": "2.6354499592158658e-104",
+      "canonical": "2.6354499592158658e-104"
+    },
+    {
+      "text": "-8.733343797115357e-210",
+      "canonical": "-8.733343797115357e-210"
+    },
+    {
+      "text": "-5.889723581994085e+191",
+      "canonical": "-5.889723581994085e+191"
+    },
+    {
+      "text": "5.7246474950085805e+172",
+      "canonical": "5.7246474950085805e+172"
+    },
+    {
+      "text": "1.0792190588966403e-69",
+      "canonical": "1.0792190588966403e-69"
+    },
+    {
+      "text": "3.5250455765935008e+280",
+      "canonical": "3.5250455765935008e+280"
+    },
+    {
+      "text": "1.7501373029086452e-150",
+      "canonical": "1.7501373029086452e-150"
+    },
+    {
+      "text": "-4.694531734227317e-213",
+      "canonical": "-4.694531734227317e-213"
+    },
+    {
+      "text": "3.108302469749411e-132",
+      "canonical": "3.108302469749411e-132"
+    },
+    {
+      "text": "6.3969468545038115e+118",
+      "canonical": "6.3969468545038115e+118"
+    },
+    {
+      "text": "-1.6677807738458453e+59",
+      "canonical": "-1.6677807738458453e+59"
+    },
+    {
+      "text": "1.484388893888213e+143",
+      "canonical": "1.484388893888213e+143"
+    },
+    {
+      "text": "-1.4091089572894885e-267",
+      "canonical": "-1.4091089572894885e-267"
+    },
+    {
+      "text": "3.102167350799843e-11",
+      "canonical": "3.102167350799843e-11"
+    },
+    {
+      "text": "-3.2036433470517575e-294",
+      "canonical": "-3.2036433470517575e-294"
+    },
+    {
+      "text": "-6.1220025254670434e+122",
+      "canonical": "-6.1220025254670434e+122"
+    },
+    {
+      "text": "2.122963934600165e+185",
+      "canonical": "2.122963934600165e+185"
+    },
+    {
+      "text": "8.682885464971733e+141",
+      "canonical": "8.682885464971733e+141"
+    },
+    {
+      "text": "-6.347694587195278e+185",
+      "canonical": "-6.347694587195278e+185"
+    },
+    {
+      "text": "-1.2608965716319414e+219",
+      "canonical": "-1.2608965716319414e+219"
+    },
+    {
+      "text": "-5.755020802887021e-149",
+      "canonical": "-5.755020802887021e-149"
+    },
+    {
+      "text": "1.3794181714172152e-148",
+      "canonical": "1.3794181714172152e-148"
+    },
+    {
+      "text": "4.4536258781761075e-51",
+      "canonical": "4.4536258781761075e-51"
+    },
+    {
+      "text": "3.615526960489669e+205",
+      "canonical": "3.615526960489669e+205"
+    },
+    {
+      "text": "1.0034585290068194e-105",
+      "canonical": "1.0034585290068194e-105"
+    },
+    {
+      "text": "1.0091675439713013e-42",
+      "canonical": "1.0091675439713013e-42"
+    },
+    {
+      "text": "1.4639752062008265e+258",
+      "canonical": "1.4639752062008265e+258"
+    },
+    {
+      "text": "2.1153237065687176e-186",
+      "canonical": "2.1153237065687176e-186"
+    },
+    {
+      "text": "9.33293954192767e-142",
+      "canonical": "9.33293954192767e-142"
+    },
+    {
+      "text": "2.187141014987004e-200",
+      "canonical": "2.187141014987004e-200"
+    },
+    {
+      "text": "3.011555744672978e-223",
+      "canonical": "3.011555744672978e-223"
+    },
+    {
+      "text": "-1.1340109114886435e-213",
+      "canonical": "-1.1340109114886435e-213"
+    },
+    {
+      "text": "-9.972826501650863e+148",
+      "canonical": "-9.972826501650863e+148"
+    },
+    {
+      "text": "-9.385914570571721e+52",
+      "canonical": "-9.385914570571721e+52"
+    },
+    {
+      "text": "-2.951909437944244e-196",
+      "canonical": "-2.951909437944244e-196"
+    },
+    {
+      "text": "-3.200788338310927e+298",
+      "canonical": "-3.200788338310927e+298"
+    },
+    {
+      "text": "-1.1559202291678387e-114",
+      "canonical": "-1.1559202291678387e-114"
+    },
+    {
+      "text": "-1.2042977145493964e+153",
+      "canonical": "-1.2042977145493964e+153"
+    },
+    {
+      "text": "-8.443584446107339e+203",
+      "canonical": "-8.443584446107339e+203"
+    },
+    {
+      "text": "-2.362911006721886e-234",
+      "canonical": "-2.362911006721886e-234"
+    },
+    {
+      "text": "-1.3014263794639391e+49",
+      "canonical": "-1.3014263794639391e+49"
+    },
+    {
+      "text": "1.532283254576057e+223",
+      "canonical": "1.532283254576057e+223"
+    },
+    {
+      "text": "-2.854307494690726e+258",
+      "canonical": "-2.854307494690726e+258"
+    },
+    {
+      "text": "-4.998537993402961e-254",
+      "canonical": "-4.998537993402961e-254"
+    },
+    {
+      "text": "-3.6021365381783217e-137",
+      "canonical": "-3.6021365381783217e-137"
+    },
+    {
+      "text": "-7.311393212977464e+151",
+      "canonical": "-7.311393212977464e+151"
+    },
+    {
+      "text": "-2.936187618296433e-225",
+      "canonical": "-2.936187618296433e-225"
+    },
+    {
+      "text": "6.545357963394158e-292",
+      "canonical": "6.545357963394158e-292"
+    },
+    {
+      "text": "4.0608850563078586e-70",
+      "canonical": "4.0608850563078586e-70"
+    },
+    {
+      "text": "-4.090981098086693e+270",
+      "canonical": "-4.090981098086693e+270"
+    },
+    {
+      "text": "1.750766250878677e-83",
+      "canonical": "1.750766250878677e-83"
+    },
+    {
+      "text": "5.2171404881008164e+297",
+      "canonical": "5.2171404881008164e+297"
+    },
+    {
+      "text": "-8.230939786455262e-46",
+      "canonical": "-8.230939786455262e-46"
+    },
+    {
+      "text": "4.2539052254153265e+41",
+      "canonical": "4.2539052254153265e+41"
+    },
+    {
+      "text": "-7.205067749090299e-124",
+      "canonical": "-7.205067749090299e-124"
+    },
+    {
+      "text": "-3.0886666604662896e+226",
+      "canonical": "-3.0886666604662896e+226"
+    },
+    {
+      "text": "-1.0811180220167867e+271",
+      "canonical": "-1.0811180220167867e+271"
+    },
+    {
+      "text": "-8.780504916207841e+182",
+      "canonical": "-8.780504916207841e+182"
+    },
+    {
+      "text": "-1.837648342779322e-196",
+      "canonical": "-1.837648342779322e-196"
+    },
+    {
+      "text": "0.0015083952756293928",
+      "canonical": "0.0015083952756293928"
+    },
+    {
+      "text": "-2.4628814053570796e-230",
+      "canonical": "-2.4628814053570796e-230"
+    },
+    {
+      "text": "1.4140842727284574e+137",
+      "canonical": "1.4140842727284574e+137"
+    },
+    {
+      "text": "-1.3244283721483405e+96",
+      "canonical": "-1.3244283721483405e+96"
+    },
+    {
+      "text": "-1.1417145660162943e+176",
+      "canonical": "-1.1417145660162943e+176"
+    },
+    {
+      "text": "-3.662412350724923e-166",
+      "canonical": "-3.662412350724923e-166"
+    },
+    {
+      "text": "-1.7186455904669552e-261",
+      "canonical": "-1.7186455904669552e-261"
+    },
+    {
+      "text": "-7.712323591302433e+99",
+      "canonical": "-7.712323591302433e+99"
+    },
+    {
+      "text": "-9.714672032718296e-114",
+      "canonical": "-9.714672032718296e-114"
+    },
+    {
+      "text": "-1.9185894576580315e+59",
+      "canonical": "-1.9185894576580315e+59"
+    },
+    {
+      "text": "-1.451816842979334e+61",
+      "canonical": "-1.451816842979334e+61"
+    },
+    {
+      "text": "-4.4259995531249105e+229",
+      "canonical": "-4.4259995531249105e+229"
+    },
+    {
+      "text": "-3.246093155900257e-102",
+      "canonical": "-3.246093155900257e-102"
+    },
+    {
+      "text": "1.0781048631015818e+203",
+      "canonical": "1.0781048631015818e+203"
+    },
+    {
+      "text": "-2.586165877139719e+168",
+      "canonical": "-2.586165877139719e+168"
+    },
+    {
+      "text": "2.462467231949009e+157",
+      "canonical": "2.462467231949009e+157"
+    },
+    {
+      "text": "-8.37300874244364e+83",
+      "canonical": "-8.37300874244364e+83"
+    },
+    {
+      "text": "8.080236317613927e-220",
+      "canonical": "8.080236317613927e-220"
+    },
+    {
+      "text": "2.643439622196939e+139",
+      "canonical": "2.643439622196939e+139"
+    },
+    {
+      "text": "-5.5065707621829855e-261",
+      "canonical": "-5.5065707621829855e-261"
+    },
+    {
+      "text": "-1.3254118944775289e-188",
+      "canonical": "-1.3254118944775289e-188"
+    },
+    {
+      "text": "-7.440067064765914e-77",
+      "canonical": "-7.440067064765914e-77"
+    },
+    {
+      "text": "1.516851689967058e+210",
+      "canonical": "1.516851689967058e+210"
+    },
+    {
+      "text": "6.213929135291262e-230",
+      "canonical": "6.213929135291262e-230"
+    },
+    {
+      "text": "1.5744034356684116e+283",
+      "canonical": "1.5744034356684116e+283"
+    },
+    {
+      "text": "2.4817871097028905e-306",
+      "canonical": "2.4817871097028905e-306"
+    },
+    {
+      "text": "3.4122958335888594e+218",
+      "canonical": "3.4122958335888594e+218"
+    },
+    {
+      "text": "342150.8668612642",
+      "canonical": "342150.8668612642"
+    },
+    {
+      "text": "1.037625960886297e-118",
+      "canonical": "1.037625960886297e-118"
+    },
+    {
+      "text": "-1.382846828738351e+284",
+      "canonical": "-1.382846828738351e+284"
+    },
+    {
+      "text": "1.2462196363453576e+170",
+      "canonical": "1.2462196363453576e+170"
+    },
+    {
+      "text": "-2.365388490211696e-132",
+      "canonical": "-2.365388490211696e-132"
+    },
+    {
+      "text": "8.266241796000036e-196",
+      "canonical": "8.266241796000036e-196"
+    },
+    {
+      "text": "-2.257716043274926e-78",
+      "canonical": "-2.257716043274926e-78"
+    },
+    {
+      "text": "1.153208170597835e-297",
+      "canonical": "1.153208170597835e-297"
+    },
+    {
+      "text": "-7.4873234449186474e+87",
+      "canonical": "-7.4873234449186474e+87"
+    },
+    {
+      "text": "2.7909431926529428e-121",
+      "canonical": "2.7909431926529428e-121"
+    },
+    {
+      "text": "-1.2053565962205302e+220",
+      "canonical": "-1.2053565962205302e+220"
+    },
+    {
+      "text": "2.0616694216439203e-89",
+      "canonical": "2.0616694216439203e-89"
+    },
+    {
+      "text": "-7.626423375442396e+27",
+      "canonical": "-7.626423375442396e+27"
+    },
+    {
+      "text": "-7.233229876210107e+89",
+      "canonical": "-7.233229876210107e+89"
+    },
+    {
+      "text": "2.1854689720695798e-269",
+      "canonical": "2.1854689720695798e-269"
+    },
+    {
+      "text": "-1.0378963952897038e-50",
+      "canonical": "-1.0378963952897038e-50"
+    },
+    {
+      "text": "5.0840783292161975e-284",
+      "canonical": "5.0840783292161975e-284"
+    },
+    {
+      "text": "-3.6553772281951672e+230",
+      "canonical": "-3.6553772281951672e+230"
+    },
+    {
+      "text": "-2.3255647215476993e-216",
+      "canonical": "-2.3255647215476993e-216"
+    },
+    {
+      "text": "1.5088329006015882e+287",
+      "canonical": "1.5088329006015882e+287"
+    },
+    {
+      "text": "8.476893097475567e+296",
+      "canonical": "8.476893097475567e+296"
+    },
+    {
+      "text": "-3.535094837401894e+46",
+      "canonical": "-3.535094837401894e+46"
+    },
+    {
+      "text": "-3.9844015205476355e+203",
+      "canonical": "-3.9844015205476355e+203"
+    },
+    {
+      "text": "5.210172171373834e-84",
+      "canonical": "5.210172171373834e-84"
+    },
+    {
+      "text": "-1.1348352881305192e+244",
+      "canonical": "-1.1348352881305192e+244"
+    },
+    {
+      "text": "6.190652214085684e-309",
+      "canonical": "6.190652214085684e-309"
+    },
+    {
+      "text": "-6.899858574903091e+162",
+      "canonical": "-6.899858574903091e+162"
+    },
+    {
+      "text": "-9.909981941650326e-248",
+      "canonical": "-9.909981941650326e-248"
+    },
+    {
+      "text": "-1.208984711037435e-38",
+      "canonical": "-1.208984711037435e-38"
+    },
+    {
+      "text": "-4.2882463431249643e-182",
+      "canonical": "-4.2882463431249643e-182"
+    },
+    {
+      "text": "2.1233485214213566e-277",
+      "canonical": "2.1233485214213566e-277"
+    },
+    {
+      "text": "2.6576787257740542e-244",
+      "canonical": "2.6576787257740542e-244"
+    },
+    {
+      "text": "-5.0463205065680006e+33",
+      "canonical": "-5.0463205065680006e+33"
+    },
+    {
+      "text": "-3.9011404832497787e+70",
+      "canonical": "-3.9011404832497787e+70"
+    },
+    {
+      "text": "-1.6301712418639787e+176",
+      "canonical": "-1.6301712418639787e+176"
+    },
+    {
+      "text": "5.170363280999654e+303",
+      "canonical": "5.170363280999654e+303"
+    },
+    {
+      "text": "-6.522432392326589e-248",
+      "canonical": "-6.522432392326589e-248"
+    },
+    {
+      "text": "-6.687965471750194e+170",
+      "canonical": "-6.687965471750194e+170"
+    },
+    {
+      "text": "-2.1812045312209232e+129",
+      "canonical": "-2.1812045312209232e+129"
+    },
+    {
+      "text": "-8.129093299665664e+86",
+      "canonical": "-8.129093299665664e+86"
+    },
+    {
+      "text": "-1.6886366442364816e-9",
+      "canonical": "-1.6886366442364816e-9"
+    },
+    {
+      "text": "-4.866300492929064e-206",
+      "canonical": "-4.866300492929064e-206"
+    },
+    {
+      "text": "-8.840954019467919e+21",
+      "canonical": "-8.840954019467919e+21"
+    },
+    {
+      "text": "-6.9564215746860054e-68",
+      "canonical": "-6.9564215746860054e-68"
+    },
+    {
+      "text": "4.6657011553912165e+207",
+      "canonical": "4.6657011553912165e+207"
+    },
+    {
+      "text": "-2.709331987798617e-230",
+      "canonical": "-2.709331987798617e-230"
+    },
+    {
+      "text": "-8.261376137168604e+183",
+      "canonical": "-8.261376137168604e+183"
+    },
+    {
+      "text": "4.803279165346223e-250",
+      "canonical": "4.803279165346223e-250"
+    },
+    {
+      "text": "-1.338352001904122e+150",
+      "canonical": "-1.338352001904122e+150"
+    },
+    {
+      "text": "-278630013183384030000",
+      "canonical": "-278630013183384030000"
+    },
+    {
+      "text": "-2.9297063786294076e+305",
+      "canonical": "-2.9297063786294076e+305"
+    },
+    {
+      "text": "2.7918335521457394e-61",
+      "canonical": "2.7918335521457394e-61"
+    },
+    {
+      "text": "8.932800065255576e+149",
+      "canonical": "8.932800065255576e+149"
+    },
+    {
+      "text": "4.3665530508481544e+102",
+      "canonical": "4.3665530508481544e+102"
+    },
+    {
+      "text": "-0.05040929647108622",
+      "canonical": "-0.05040929647108622"
+    },
+    {
+      "text": "2.0224617994100975e+301",
+      "canonical": "2.0224617994100975e+301"
+    },
+    {
+      "text": "1.2169785281506641e-102",
+      "canonical": "1.2169785281506641e-102"
+    },
+    {
+      "text": "-2.2349723353803356e+226",
+      "canonical": "-2.2349723353803356e+226"
+    },
+    {
+      "text": "-2.4772865065979615e+89",
+      "canonical": "-2.4772865065979615e+89"
+    },
+    {
+      "text": "8.079252882232363e+86",
+      "canonical": "8.079252882232363e+86"
+    }
+  ]
+}

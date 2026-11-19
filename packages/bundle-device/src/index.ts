@@ -60,6 +60,9 @@ export const bundle = {
     },
     { op: "insert", row: { id: "apps", name: "@pol/device/apps", config: { key: "pol.apps" } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
+    // 日志 and 设置's 语言 and 数据, V0.2's pages drawn by the React layer; the shell shows them under /settings/.
+    { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },
+    { op: "insert", row: { id: "app-hall", name: "@pol/app-hall" } },
     {
       op: "insert",
       row: {
@@ -85,6 +88,33 @@ export const bundle = {
         name: "@pol/app-passport",
         config: { city: "", label: "本城" },
         intercept: { keys: { types: ["city/role", "pol/passport"] } },
+      },
+    },
+    // The upgrade from V0.2 on this device (packages/upgrade README.md "设备一面"): it signs, as the person, the
+    // two-way link and what they wrote in V0.2. The V0.2 city is read from the city's v02/roster. Its grant is
+    // the upgrade's WRITES (apps/web/test/identity-continuity.test.ts keeps the two lists the same).
+    {
+      op: "insert",
+      row: {
+        id: "upgrade",
+        name: "@pol/upgrade/device",
+        config: {},
+        intercept: {
+          keys: {
+            types: [
+              "v02/from",
+              "notice/post",
+              "ev/event",
+              "ev/join",
+              "ev/seen",
+              "ev/review",
+              "ev/places",
+              "arc/item",
+              "arc/comment",
+              "site/card",
+            ],
+          },
+        },
       },
     },
   ],

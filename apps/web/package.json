@@ -1,10 +1,12 @@
 {
   "name": "@pol/web",
-  "version": "0.6.9",
+  "version": "0.6.11",
   "private": true,
   "type": "module",
   "description": "The pages a person uses in the browser: making an identity, keeping its keys, writing records, and logging in elsewhere.",
   "dependencies": {
+    "@pol/app-hall": "*",
+    "@pol/app-log": "*",
     "@pol/app-passport": "*",
     "@pol/app-push": "*",
     "@pol/app-services": "*",
@@ -12,9 +14,13 @@
     "@pol/boot": "*",
     "@pol/cli": "*",
     "@pol/device": "*",
-    "@pol/zu": "*",
-    "cordis": "*",
     "@pol/garden": "*",
-    "@pol/ui": "*"
+    "@pol/ui": "*",
+    "@pol/upgrade": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  },
+  "devDependencies": {
+    "@pol/bundle-device": "*"
   }
 }
