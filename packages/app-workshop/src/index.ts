@@ -555,10 +555,17 @@ export function apply(ctx: Context, config: Config): void {
 
   function grantsRows(grants: Listing["grants"], services: readonly string[], optional: readonly string[]): View {
     const rows: View[] = [];
-    const g = grants as { keys?: { types?: string[] }; data?: { read?: string[]; write?: string[] }; env?: { names?: string[] } };
+    const g = grants as {
+      keys?: { types?: string[] };
+      data?: { read?: string[]; write?: string[] };
+      files?: { write?: string[] };
+      env?: { names?: string[] };
+    };
     for (const type of g.keys?.types ?? []) rows.push(row("i-key", "签", type, "以你的身份"));
     for (const type of g.data?.read ?? []) rows.push(row("i-sheet", "读", type, "本机数据"));
     for (const type of g.data?.write ?? []) rows.push(row("i-sheet", "写", type, "本机数据"));
+    // Files the app may keep (ctx.files): on this device first, then on the city's host once a record refers to them.
+    for (const type of g.files?.write ?? []) rows.push(row("i-sheet", "存", type, "文件，先存本机再送到本城"));
     const active = new Set(
       ctx.services
         .list()
