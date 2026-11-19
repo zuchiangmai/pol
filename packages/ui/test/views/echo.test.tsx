@@ -1,36 +1,37 @@
 // @vitest-environment happy-dom
 //
-// 回声's view, V0.2's echo, drawn by the React layer from what the app hands
-// it: the wall of events, one event's numbers, and the actions reaching the
-// app's api.
+// 回声's view, V0.2's echo, drawn from what the app hands it: the wall of
+// events, one event's numbers, and the actions reaching the app's api. The
+// view is drawn on its own, with an `os` made here, as the shell would give
+// it (src/os.ts): the shell's own test (ui.test.tsx) covers how a view comes
+// and goes with its app.
 
 import type { EchoApi, EchoEvent, EchoModel, EchoPref } from "@pol/app-kit/views/echo";
-import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
-import { Context } from "cordis";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Place, UiService } from "../../src/index.ts";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { OsCity, ViewOs } from "../../src/os.ts";
+import { EchoPage } from "../../src/views/echo/flows.jsx";
 
 // The words are V0.2's language packs, picked by the person's languages: these tests read the source words.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-let root: Context;
+// React's test mode: updates inside act() are applied before it returns.
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-beforeEach(async () => {
-  root = new Context();
-  await root.plugin(SlotService);
-  await root.plugin(UiService);
-});
-
-afterEach(async () => {
-  await root.fiber.dispose();
+const mounted: Root[] = [];
+afterEach(() => {
+  act(() => {
+    for (const root of mounted.splice(0)) root.unmount();
+  });
   document.body.replaceChildren();
 });
 
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  await act(async () => {
+    for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  });
 };
-const drawn = (box: HTMLElement, selector: string): Promise<void> => vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 5000 });
 
 const CITY = "did:zu:city";
 const START = Date.now() - 2 * 86_400_000;
@@ -138,20 +139,92 @@ function echo() {
   return { api, calls };
 }
 
-function place(path = ""): Place & { readonly went: string[] } {
+/** The shell's side, as src/os.ts gives it: a coordinator in 测试城. `went` is where os.go was asked to go. */
+function shell() {
   const went: string[] = [];
-  return { path, went, go: (to) => went.push(`go:${to}`), to: (to) => went.push(`to:${to}`), home: () => went.push("home") };
+  const city: OsCity = {
+    id: CITY,
+    name: "测试城",
+    about: "",
+    founder: "",
+    at: 0,
+    home: "",
+    logo: "",
+    members: new Set(["did:zu:coord"]),
+    count: 1,
+    pending: 0,
+    founded: true,
+    steward: true,
+    visa: false,
+    inviter: false,
+    applied: false,
+    declined: null,
+    member: true,
+    visiting: false,
+    role: "coord",
+    manages: true,
+    delisted: new Set(),
+    featured: "",
+    defaults: [],
+    pins: new Map(),
+    apps: new Map(),
+  };
+  const off = () => () => {};
+  const os: ViewOs = {
+    app: "echo",
+    manifest: { id: "echo", name: "echo", reads: [], frame: "own" },
+    me: () => ({ id: "did:zu:coord", name: "" }),
+    name: (did, fallback) => fallback ?? did,
+    who: (did) => did,
+    seat: () => null,
+    title: () => "回声",
+    toast: () => {},
+    go: (path) => void went.push(path),
+    sheet: () => () => {},
+    onBatch: off,
+    versionOf: () => 0,
+    city: {
+      now: () => city,
+      list: () => [city],
+      go: () => {},
+      ready: () => true,
+      watch: off,
+      on: off,
+      get: () => city,
+      role: () => "coord",
+      can: () => true,
+      members: () => [...city.members],
+      count: () => 1,
+      seats: () => [],
+      all: () => new Map([[CITY, city]]),
+      programs: () => [],
+      host: () => city,
+      tag: () => CITY,
+      key: () => null,
+      keyNow: async () => null,
+      recheck: async () => null,
+      differ: () => {},
+    },
+    circle: { on: off },
+  };
+  return { os, went };
 }
 
-const show = (api: EchoApi) => root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("echo", api) }, "echo"));
+async function draw(api: EchoApi, sub: string) {
+  const { os, went } = shell();
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  mounted.push(root);
+  await act(async () => root.render(<EchoPage os={os} api={api} sub={sub} renderSlot={() => null} />));
+  await settle();
+  return { box, went };
+}
 
 test("the wall: each event a small theatre with its date, mark and numbers; the look reaches the app", async () => {
   const { api, calls } = echo();
-  await show(api);
-  const box = root.ui.surface("echo", place()) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".ec-wall");
-  expect(box.querySelector(".ec-bar h1")?.textContent).toBe("echo");
+  const { box } = await draw(api, "");
+  expect(box.querySelector(".ec-bar h1")?.textContent).toBe("回声");
   expect(box.querySelector(".ec-city")?.textContent).toBe("测试城");
   const cell = box.querySelector(".ec-cell") as HTMLElement;
   expect(cell.querySelector(".ec-cell-t")?.textContent).toBe(TALK.title);
@@ -174,11 +247,7 @@ test("the wall: each event a small theatre with its date, mark and numbers; the 
 
 test("one event: its sentence and numbers, its category set through the app, and links followed inside", async () => {
   const { api, calls } = echo();
-  await show(api);
-  const at = place(`e/${TALK.id}`);
-  const box = root.ui.surface("echo", at) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".ec-nums");
+  const { box, went } = await draw(api, `e/${TALK.id}`);
   expect(box.querySelector(".ec-title")?.textContent).toBe(TALK.title);
   expect(box.querySelector(".ec-line")?.textContent).toBe("签到人数 3，签到率 67%。网上未统计。");
   const nums = [...box.querySelectorAll(".ec-nums > div")].map((d) => [d.querySelector(".k")?.textContent, d.querySelector("b")?.textContent]);
@@ -208,15 +277,12 @@ test("one event: its sentence and numbers, its category set through the app, and
 
   // V0.2's addresses are followed inside the page: the share card is this app's own address.
   (box.querySelector(".ec-up .ec-link") as HTMLElement).click();
-  expect(at.went.at(-1)).toMatch(/^to:/);
+  expect(went).toEqual([`echo/e/${TALK.id}/share`]);
 });
 
 test("starting a count says the city has no echo service, on the sheet", async () => {
   const { api } = echo();
-  await show(api);
-  const box = root.ui.surface("echo", place(`e/${TALK.id}/listen`)) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".ec-sheet");
+  const { box } = await draw(api, `e/${TALK.id}/listen`);
   expect(box.querySelector(".ec-sheet h2")?.textContent).toBe("开始统计");
   (box.querySelector(".ec-sheet .ec-btn.primary.big") as HTMLElement).click();
   await settle();
