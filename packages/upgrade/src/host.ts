@@ -120,6 +120,8 @@ export const Config = fields<Config>({
 /** The city's own record of its name (packages/host cities.ts). */
 const CITY_CARD_TYPE = "pol/city";
 const CITY_CARD_KEY = "card";
+/** A logo the city's card takes (packages/host cities.ts): a PNG, JPEG or WebP data: URL. */
+const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /**
  * How soon a first visit wants a kind of entry of the city's reading: the calendar, then names, then the archive,
  * then recordings. The sort is stable, so within a kind the order of the conversion stays.
@@ -203,7 +205,7 @@ export interface Report {
   defaultsSkipped: string[];
   defaultsNone: string[];
   defaultsKnown: boolean;
-  /** What V0.2's city said about itself that V0.3 has no place for (pol/city carries a name only). */
+  /** What V0.2's city said about itself that V0.3 has no place for (pol/city carries a name, description and logo). */
   cityNotCarried: string[];
   /**
    * The city's own sola/skip for each Social Layer event V0.2's reviewers deleted or skipped (convert-sola.ts
@@ -473,18 +475,31 @@ export function apply(ctx: Context, config: Config): void {
     return last && named(last) !== "" ? named(last) : undefined;
   };
 
-  /** What V0.2's city said about itself beyond its name, that V0.3 has no place for: its description, logo, own server, door listing. */
-  const notCarried = (c: Corpus): string[] => {
+  /**
+   * V0.2's city's description and logo, for its card: the latest polis/edit (or the founding) and polis/logo by a
+   * coordinator on the roster. A description is cut to the card's 200 characters; a logo that is not a PNG, JPEG or
+   * WebP data: URL within the card's size is left out.
+   */
+  const oldLook = (c: Corpus): { about: string; logo: string } => {
     const found = c.records.get(config.city);
-    const named = [...(found ? [found] : []), ...ofType(c, "polis/edit").filter((r) => linkOf(r, 0) === config.city)];
-    const about = named.some((r) => typeof bodyOf(r).about === "string" && bodyOf(r).about !== "");
+    const ours = (r: Kept): boolean => linkOf(r, 0) === config.city && stewards.has(r.author ?? "");
+    const said = [...(found ? [found] : []), ...ofType(c, "polis/edit").filter(ours)].filter((r) => typeof bodyOf(r).about === "string");
+    const about = [...String(said.at(-1) ? bodyOf(said.at(-1) as Kept).about : "").trim()].slice(0, 200).join("");
+    const last = ofType(c, "polis/logo").filter(ours).at(-1);
+    const src = last ? bodyOf(last).src : undefined;
+    const logo = typeof src === "string" && src.length <= 200_000 && LOGO.test(src) ? src : "";
+    return { about, logo };
+  };
+
+  /** What V0.2's city said about itself that V0.3 has no place for: a logo it cannot take, its own server, its door listing. */
+  const notCarried = (c: Corpus): string[] => {
     const said = (type: string): boolean => ofType(c, type).some((r) => linkOf(r, 0) === config.city);
-    return [
-      ...(about ? ["about"] : []),
-      ...(said("polis/logo") ? ["logo"] : []),
-      ...(said("polis/home") ? ["home"] : []),
-      ...(said("polis/open") ? ["open"] : []),
-    ];
+    const lastLogo = ofType(c, "polis/logo")
+      .filter((r) => linkOf(r, 0) === config.city)
+      .at(-1);
+    const lostLogo =
+      lastLogo !== undefined && typeof bodyOf(lastLogo).src === "string" && bodyOf(lastLogo).src !== "" && oldLook(c).logo === "";
+    return [...(lostLogo ? ["logo"] : []), ...(said("polis/home") ? ["home"] : []), ...(said("polis/open") ? ["open"] : [])];
   };
 
   const run = async (): Promise<void> => {
@@ -544,8 +559,9 @@ export function apply(ctx: Context, config: Config): void {
     if ((storage.existing(cityDid)?.atPath(CITY_CARD_TYPE, CITY_CARD_KEY).length ?? 0) === 0) {
       const n = oldName(c);
       named = "none";
-      if (n !== undefined && (await keepAsCity([{ type: CITY_CARD_TYPE, key: CITY_CARD_KEY, body: { name: n } }]))[0] === "ok")
-        named = "signed";
+      const { about, logo } = oldLook(c);
+      const body = n === undefined ? undefined : { name: n, ...(about === "" ? {} : { about }), ...(logo === "" ? {} : { logo }) };
+      if (body && (await keepAsCity([{ type: CITY_CARD_TYPE, key: CITY_CARD_KEY, body }]))[0] === "ok") named = "signed";
     }
 
     // Pass 5a: the city's reading of its archive, every V0.2 identity standing in for its upgraded self.

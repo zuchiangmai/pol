@@ -20,6 +20,7 @@
 import { type AppContext, ago, definePage, type Grants, newKey, PAGE_SERVICES, type Page, ui } from "@pol/app-kit";
 import { INVITE_TYPE, type Proposal, ROLE_TYPE, type Role, sha256, toHex } from "@pol/zu";
 import { embassyOf, SECRET_TYPE } from "./api.ts";
+import { ASK_TYPE } from "./card.ts";
 import {
   type Act,
   admit,
@@ -42,7 +43,7 @@ import {
 export const name = "embassy";
 export const inject = [...PAGE_SERVICES, "random", "data"] as const;
 // The secret of an invitation opened here stays on this device (ctx.data), so its link can be shown again (V0.2 kept it in its scratch).
-export const grants: Grants = { keys: { types: [ROLE_TYPE, INVITE_TYPE] }, data: { read: [SECRET_TYPE], write: [SECRET_TYPE] } };
+export const grants: Grants = { keys: { types: [ROLE_TYPE, INVITE_TYPE, ASK_TYPE] }, data: { read: [SECRET_TYPE], write: [SECRET_TYPE] } };
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data">;
 

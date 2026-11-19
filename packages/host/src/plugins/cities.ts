@@ -12,13 +12,16 @@
 // 0141): the city signs for each of them once, admitting the join of one who
 // waits, which is how a city gets its first coordinator.
 //
-// The name is a record too: when the config's `name` is not what the city
-// last signed, the city signs a pol/city record (key "card", body { name })
-// to itself. So a naming or a renaming is in the city's own log, with its
-// time, and goes wherever the city's records go; the config is only how the
-// operator asks for it. pol-city (pol's own endpoint, zumind 0110) says which
-// city this host runs and the name the city last signed, so a page on any
-// hostname finds it.
+// The city's card is a record too: the city signs a pol/city record (key
+// "card", body { name, about?, logo?, asked? }) to itself, so a naming or a
+// renaming is in the city's own log, with its time, and goes wherever the
+// city's records go. The config's `name` names a city that has no name yet.
+// After that the coordinators keep the card in 大使馆: a coordinator in office
+// signs pol/card to the city with the fields to change, and the city signs
+// its card again with them (`asked` is the time of the newest pol/card it
+// took, so one written earlier and delivered later changes nothing).
+// pol-city (pol's own endpoint, zumind 0110) says which city this host runs
+// and the name the city last signed, so a page on any hostname finds it.
 //
 // The operated city's public data (zumind 0148) is collected into the city's
 // own log (city-log.ts): the records written to the city whose class is one
@@ -39,6 +42,7 @@ import {
   fromHex,
   type GovernanceRecord,
   type Header,
+  hasRole,
   INVITE_TYPE,
   type Invitation,
   nextAt,
@@ -81,7 +85,7 @@ export interface CitiesConfig {
   readonly endpoint: string | undefined;
   /** "open": the city admits every join at once; "manual": coordinators admit. */
   readonly admit: string;
-  /** What the operator calls the city. When it differs from the name the city last signed, the city signs it. Empty: leave the name as it is. */
+  /** What the operator calls the city while it has no name; after that coordinators rename it (pol/card). Empty: no name from the config. */
   readonly name: string;
   /** People the city makes coordinator, once each (specs/city.md rule 2): how a city gets its first one. */
   readonly appoint: readonly string[];
@@ -124,6 +128,45 @@ function classes(fallback: readonly string[]): Field<string[]> {
 /** The city's own record of what it is called (pol's type, zumind 0110): by the city, to the city, key "card". */
 export const CITY_CARD_TYPE = "pol/city";
 export const CITY_CARD_KEY = "card";
+
+/** A coordinator's word for the city's card (pol's type): to the city, with the fields to change. */
+export const CARD_ASK_TYPE = "pol/card";
+
+/** The longest name, description and logo (a data: URL) a city's card takes, as 大使馆's form allows. */
+export const CARD_LIMITS = { name: 40, about: 200, logo: 200_000 } as const;
+const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** The city's card as the city signed it. */
+export interface CardBody {
+  readonly name: string;
+  readonly about?: string;
+  readonly logo?: string;
+  /** The time of the newest pol/card the city took. */
+  readonly asked?: number;
+}
+
+/**
+ * The fields a pol/card body asks to change, or undefined when it asks for nothing a card takes: a name of 1 to 40
+ * characters, a description of at most 200 (empty removes it), a PNG, JPEG or WebP data: URL (empty removes it).
+ */
+export function cardChange(body: ValueMap | undefined): { name?: string; about?: string; logo?: string } | undefined {
+  if (!body) return undefined;
+  const out: { name?: string; about?: string; logo?: string } = {};
+  const { name, about, logo } = body;
+  if (name !== undefined) {
+    if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > CARD_LIMITS.name) return undefined;
+    out.name = name.trim();
+  }
+  if (about !== undefined) {
+    if (typeof about !== "string" || [...about.trim()].length > CARD_LIMITS.about) return undefined;
+    out.about = about.trim();
+  }
+  if (logo !== undefined) {
+    if (typeof logo !== "string" || logo.length > CARD_LIMITS.logo || (logo !== "" && !LOGO.test(logo))) return undefined;
+    out.logo = logo;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 /** What pol-city answers: the city this host runs and the name the city last signed ("" when it has signed none). */
 export interface CityCard {
@@ -188,6 +231,10 @@ export default class CitiesService extends Service {
     ctx.on("records/check", (header, cid) => this.check(header, cid, Date.now()));
     ctx.on("records/kept", (header, cid) => {
       const city = this.operated?.did;
+      if (header.type === CARD_ASK_TYPE && header.to === city && header.by !== city) {
+        setTimeout(() => void this.queue(() => this.takeCard(header)), 0);
+        return;
+      }
       if (header.type !== ROLE_TYPE || header.to !== city || header.by === city) return;
       // Once the delivery that brought the record has returned.
       setTimeout(
@@ -230,40 +277,72 @@ export default class CitiesService extends Service {
     if (this.config.appoint.length > 0) void this.queue(() => this.appointAtStart());
   }
 
-  /** What the city this host operates is called: the name in the pol/city record its path refers to now. */
-  cityName(): string | undefined {
+  /** The card of the city this host operates: the pol/city record its path refers to now. */
+  card(): CardBody | undefined {
     const city = this.operated?.did;
     const store = city === undefined ? undefined : this.storage.existing(city);
     if (!store) return undefined;
     const { refersTo } = resolvePath(store.atPath(CITY_CARD_TYPE, CITY_CARD_KEY), this.storage.lookup);
     const body = refersTo && bodyOf(store, refersTo.header);
-    return typeof body?.name === "string" ? body.name : undefined;
+    if (typeof body?.name !== "string") return undefined;
+    return {
+      name: body.name,
+      ...(typeof body.about === "string" && body.about !== "" ? { about: body.about } : {}),
+      ...(typeof body.logo === "string" && body.logo !== "" ? { logo: body.logo } : {}),
+      ...(typeof body.asked === "number" ? { asked: body.asked } : {}),
+    };
+  }
+
+  /** What the city this host operates is called: the name on its card. */
+  cityName(): string | undefined {
+    return this.card()?.name;
   }
 
   /**
-   * The operator's name for the city, signed by the city when it is not the
-   * name the city last signed: the record is the naming, or the renaming.
+   * The operator's name for a city that has none yet, signed by the city: the
+   * record is the naming. A city with a name keeps it; coordinators rename it.
    * True when the city's keys could not be checked just now.
    */
   private async rename(): Promise<boolean> {
-    const operated = this.operated;
-    const did = this.ctx.get("did");
     const name = this.config.name;
-    if (!operated || name === "" || this.cityName() === name) return false;
-    if (!did) return true;
-    const body: ValueMap = { name };
-    const signed = await signRecord(
-      { by: operated.did, to: operated.did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY, at: Date.now(), body: bodyCid(body) },
-      operated.signer,
-    );
-    const stat = await deliver(
-      { storage: this.storage, keys: did.resolver, live: this.ctx.records.live, check: (h, c) => this.check(h, c, Date.now()) },
-      { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
-    );
-    const word = stat[recordCid(signed).toString()] ?? "bad";
+    const now = this.cityName();
+    if (!this.operated || name === "" || now === name) return false;
+    if (now !== undefined) {
+      this.ctx.logger("cities").info("the city is called %s; the config's name %s only names a city that has none", now, name);
+      return false;
+    }
+    const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, { name });
     if (word === "ok") this.ctx.logger("cities").info("the city is called %s", name);
     else if (word !== "busy") this.ctx.logger("cities").warn("the city's name was not kept: %s", word);
     return word === "busy";
+  }
+
+  /**
+   * A coordinator's pol/card, kept: the city signs its card again with the
+   * fields it changes, unless the signer holds no coordinator's office now or
+   * the city has already taken a pol/card written after it.
+   */
+  private async takeCard(header: Header): Promise<void> {
+    const operated = this.operated;
+    if (!operated) return;
+    const log = this.ctx.logger("cities");
+    const store = this.storage.existing(header.by);
+    const change = cardChange(store && bodyOf(store, header));
+    if (!change) return void log.warn("a card from %s asks for nothing a card takes", header.by);
+    if (!hasRole(this.state(operated.did), header.by, "coordinator")) return;
+    const card = this.card();
+    const at = Number(header.at);
+    if (card?.asked !== undefined && at <= card.asked) return;
+    const next: Record<string, string | number> = { name: change.name ?? card?.name ?? "" };
+    const about = change.about ?? card?.about ?? "";
+    const logo = change.logo ?? card?.logo ?? "";
+    if (about !== "") next.about = about;
+    if (logo !== "") next.logo = logo;
+    next.asked = at;
+    if (next.name === "") return void log.warn("a card from %s gives a city with no name no name", header.by);
+    const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, next);
+    if (word === "ok") log.info("the city's card was changed by %s", header.by);
+    else log.warn("the city's card was not kept: %s", word);
   }
 
   /** At the start the directory may be starting too, as in the dev profile: try for a few seconds. */
@@ -462,6 +541,11 @@ export default class CitiesService extends Service {
 
   /** The host's decision on a record about to be kept (specs/city.md "The Chain"); undefined keeps it. */
   check(header: Header, cid: Cid, now: number): Stat | undefined {
+    // A word for the city's card counts only from a coordinator in office.
+    if (header.type === CARD_ASK_TYPE && header.to !== undefined && header.to === this.operated?.did) {
+      if (this.storage.find(cid)) return undefined;
+      return header.body !== null && hasRole(this.state(header.to), header.by, "coordinator") ? undefined : "deny";
+    }
     if (header.type !== ROLE_TYPE || header.to === undefined) return undefined;
     // Delivered again: it is on the chain already.
     if (this.storage.find(cid)) return undefined;

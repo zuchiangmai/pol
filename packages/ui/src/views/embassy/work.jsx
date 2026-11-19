@@ -521,9 +521,8 @@ export function Profile({ api, c }) {
             <Editable as="p" className="em-about" value={c.about} onSave={save("about")} ph={t("城的简介")} max={200} multi />
             <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
           </div></div></Card>
-        {/* 申请：申请链接谁拿到都能来申请（驻留计划、公开招募）；申请说明是申请表最上面那一段 */}
-        <Card title={t("申请", { $ctx: "城的设置：想住进来的人怎么申请" })} right={<button type="button" className="em-b sm" onClick={() => api.applyLink(c)}><Ico name="link" size={16} />{t("申请链接")}</button>}>
-          <Editable as="p" className="em-about" value={c.applyNote} onSave={async (v) => { try { await api.setApplyNote(c, v); return true; } catch (x) { return x.message; } }} ph={t("申请说明，向申请人展示")} max={600} multi /></Card>
+        {/* pol: V0.2's 申请 card (application link and note) is left out until pol has a record for them; whether
+            joins are admitted at once is set under 入城. */}
       </div>
     </>
   );

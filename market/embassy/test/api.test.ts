@@ -153,7 +153,6 @@ test("what pol lacks throws an error that names it", async () => {
   const before = device.records(ROLE_TYPE).length;
   await expect(api.decline(join as never, "")).rejects.toThrow(/^pol has no record for declining a join/);
   await expect(api.seat("a guest", 0)).rejects.toThrow(/^pol has no named visa/);
-  await expect(api.edit("name", "新城")).rejects.toThrow(/^pol has no way for a coordinator to change the city's card/);
   await expect(api.setKey("deepseek", "x")).rejects.toThrow(/^pol has no city API keys/);
   expect(device.records(ROLE_TYPE)).toHaveLength(before);
 });
@@ -262,4 +261,53 @@ test("a record the rules give no effect to changes nothing the view reads", asyn
   expect(c.curators.size).toBe(0);
   expect(c.curatorLog.size).toBe(0);
   expect(api.log(c).some((e) => e.type === "polis/curator")).toBe(false);
+});
+
+const LOGO = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4";
+
+test("a coordinator changes the city's card: it shows at once, the log says who, and the city's own card takes its place", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "polis" } });
+  const api = await apiOf(device);
+  expect(city(api)).toMatchObject({ name: "polis", about: "", logo: "" });
+
+  await api.edit("name", " 清迈 ");
+  const [ask] = signedBy(device, "pol/card", ADA);
+  expect(ask?.header).toMatchObject({ type: "pol/card", to: CITY });
+  expect(ask?.body).toEqual({ name: "清迈" });
+  // Shown before the city's host has signed the card with it.
+  expect(city(api).name).toBe("清迈");
+  device.tick(1000);
+  await api.edit("about", "做东西的人的城");
+  device.tick(1000);
+  await api.logo(LOGO);
+  expect(city(api)).toMatchObject({ name: "清迈", about: "做东西的人的城", logo: LOGO });
+  expect(
+    api
+      .log(city(api))
+      .filter((e) => e.type === "polis/edit" || e.type === "polis/logo")
+      .map((e) => [e.type, e.by, e.on]),
+  ).toEqual([
+    ["polis/logo", ADA, true],
+    ["polis/edit", ADA, undefined],
+    ["polis/edit", ADA, undefined],
+  ]);
+
+  // The city signs its card with the first two; the third is still to come, and shows on top of it.
+  const asks = signedBy(device, "pol/card", ADA).sort((a, b) => Number(a.header.at) - Number(b.header.at));
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "清迈", about: "城", asked: Number(asks[1]?.header.at) } });
+  await apiOf(device);
+  expect(city(api)).toMatchObject({ name: "清迈", about: "城", logo: LOGO });
+
+  // A word from a resident who holds no coordinator's office changes nothing shown, and they cannot sign one here.
+  device.seed(BOB, { type: "pol/card", key: "b", to: CITY, body: { name: "Bob's" } });
+  await apiOf(device);
+  expect(city(api).name).toBe("清迈");
+  device.as(BOB, []);
+  const other = await apiOf(device);
+  await expect(other.edit("name", "Bob's")).rejects.toThrow("只有协调者能改城的资料");
+  await expect(api.edit("name", "x".repeat(41))).rejects.toThrow();
 });

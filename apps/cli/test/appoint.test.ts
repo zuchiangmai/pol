@@ -3,8 +3,9 @@
 // that person asks to join, the city admits them and makes them coordinator,
 // also under manual admission, where nobody else could. The city signs for a
 // person once: a role given up afterwards stays given up. The operator's
-// name for the city is signed by the city too: naming and renaming are
-// records in the city's log, which a device reads and checks.
+// name for a city that has none is signed by the city too, a record in the
+// city's log that a device reads and checks; after that, a coordinator
+// renames the city in 大使馆 (pol/card) and the city signs its card again.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -219,19 +220,82 @@ test("the operator's name for the city is signed by the city: a record a device 
   expect(await nameOnDevice()).toBe("polis");
 });
 
-test("a renaming in the config is a second record in the city's log; the first stays in its history", async () => {
+test("a named city keeps its name when the config says another: the config only names a city that has none", async () => {
   await setUp();
   await start({ name: "polis" });
   await vi.waitFor(async () => expect(await nameOnDevice()).toBe("polis"));
   await host?.dispose();
 
   await start({ name: "zutest" });
-  await vi.waitFor(async () => expect(await nameOnDevice()).toBe("zutest"));
-  expect((await namings()).map((r) => [r.by, r.name])).toEqual([
-    [city, "polis"],
-    [city, "zutest"],
-  ]);
-  expect(await polCity()).toEqual({ did: city, name: "zutest" });
+  await host?.ctx.get("cities")?.settled();
+  expect((await namings()).map((r) => [r.by, r.name])).toEqual([[city, "polis"]]);
+  expect(await polCity()).toEqual({ did: city, name: "polis" });
+});
+
+/** Signs a pol/card to the city (a word for its card) and hands it to the host, as 大使馆 does. */
+async function card(who: Person, body: ValueMap, at = Date.now()): Promise<string> {
+  const header = await signRecord({ by: who.did, to: city, type: "pol/card", key: `c${n++}`, at, body: bodyCid(body) }, who.signer);
+  const res = await fetch(`${origin}/.well-known/zu-recs`, {
+    method: "POST",
+    headers: { "content-type": "application/cbor" },
+    body: encode({ recs: [header], blocks: { [bodyCid(body).toString()]: body } }).slice(),
+  });
+  const { stat } = decode(new Uint8Array(await res.arrayBuffer())) as { stat: Record<string, string> };
+  return stat[recordCid(header).toString()] as string;
+}
+
+const cardNow = () => host?.ctx.get("cities")?.card();
+const LOGO = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4";
+
+test("a coordinator changes the city's card in 大使馆: the city signs it again, and pol-city and a device say the new name", async () => {
+  await setUp();
+  const [ana, ben] = [await person(), await person()];
+  await start({ admit: "open", name: "polis", appoint: [ana.did] });
+  await Promise.all([ana.publish(), ben.publish()]);
+  await join_(ana);
+  await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
+  // Once the city has signed for Ana: a join written meanwhile would not follow the chain's latest record.
+  await host?.ctx.get("cities")?.settled();
+  expect((await join_(ben)).word).toBe("ok");
+  await vi.waitFor(() => expect(state().residents.has(ben.did)).toBe(true));
+
+  // A resident who holds no coordinator's office has no word on the card: the host does not keep it.
+  expect(await card(ben, { name: "Ben's city" })).toBe("deny");
+
+  expect(await card(ana, { name: " Zuzalu ChiangMai " })).toBe("ok");
+  await vi.waitFor(async () => expect(await polCity()).toEqual({ did: city, name: "Zuzalu ChiangMai" }));
+  expect(await nameOnDevice()).toBe("Zuzalu ChiangMai");
+  // One field at a time: the name stays when the description and the logo come.
+  expect(await card(ana, { about: "A city of builders", logo: LOGO })).toBe("ok");
+  await vi.waitFor(() => expect(cardNow()).toMatchObject({ name: "Zuzalu ChiangMai", about: "A city of builders", logo: LOGO }));
+  // An empty field removes it.
+  expect(await card(ana, { logo: "" })).toBe("ok");
+  await vi.waitFor(() => expect(cardNow()?.logo).toBeUndefined());
+  expect(cardNow()).toMatchObject({ name: "Zuzalu ChiangMai", about: "A city of builders" });
+  // Every card stays in the city's log.
+  expect((await namings()).map((r) => r.name)).toEqual(["polis", "Zuzalu ChiangMai", "Zuzalu ChiangMai", "Zuzalu ChiangMai"]);
+});
+
+test("a card written before the one the city last took changes nothing, and one that asks for nothing a card takes is not taken", async () => {
+  await setUp();
+  const ana = await person();
+  await start({ admit: "open", name: "polis", appoint: [ana.did] });
+  await ana.publish();
+  await join_(ana);
+  await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
+
+  const t = Date.now();
+  expect(await card(ana, { name: "Second" }, t)).toBe("ok");
+  await vi.waitFor(() => expect(cardNow()?.name).toBe("Second"));
+  // Written offline a moment earlier, delivered later.
+  expect(await card(ana, { name: "First" }, t - 1000)).toBe("ok");
+  for (const bad of [{ name: "" }, { name: "x".repeat(41) }, { logo: "https://example.com/logo.png" }, { other: "x" }])
+    expect(await card(ana, bad)).toBe("ok");
+  await host?.ctx.get("cities")?.settled();
+  await new Promise((r) => setTimeout(r, 50));
+  await host?.ctx.get("cities")?.settled();
+  expect(cardNow()?.name).toBe("Second");
+  expect(await polCity()).toEqual({ did: city, name: "Second" });
 });
 
 test("starting again with the same name signs nothing; with no name in the config, the signed name stands", async () => {

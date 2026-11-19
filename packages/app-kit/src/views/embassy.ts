@@ -6,10 +6,11 @@
 // about coordinators, and the city's log. Every reader answers at once, from
 // what the app has already read; `onChange` says when the answers changed.
 //
-// What V0.2's city had and pol's chain does not (a founder, named visas,
-// residency programmes, a logo, a server of its own, a short name, allies,
-// keys) is empty here, and the actions on it throw an error that names what
-// pol lacks.
+// The city's name, description and logo are its card (pol/city), which a
+// coordinator changes with a pol/card the city's host signs into it. What
+// V0.2's city had and pol does not (a founder, named visas, residency
+// programmes, a server of its own, a short name, allies, keys) is empty here,
+// and the actions on it throw an error that names what pol lacks.
 
 /** V0.2's "never expires": pol's invitations stay until they are used or withdrawn. */
 export const FOREVER = 8.64e15;
@@ -219,10 +220,10 @@ export interface EmbassyApi {
   veto(motion: EmbassyMotion, why: string): Promise<never>;
   /** Objects to a proposal, with a reason (V0.2's polis/object). */
   object(motion: EmbassyMotion, why: string): Promise<never>;
-  /** Changes the city's name or description (V0.2's polis/edit). */
-  edit(field: "name" | "about", value: string): Promise<never>;
-  /** Changes the city's logo (V0.2's polis/logo); an empty `src` removes it. */
-  logo(src: string): Promise<never>;
+  /** Changes the city's name or description (V0.2's polis/edit): a coordinator's pol/card, which the city's host signs into its card. */
+  edit(field: "name" | "about", value: string): Promise<void>;
+  /** Changes the city's logo (V0.2's polis/logo), a data: URL; an empty `src` removes it. */
+  logo(src: string): Promise<void>;
   /** Writes the note shown above the application form (V0.2's polis/apply). */
   setApplyNote(note: string): Promise<never>;
   /** Gives a resident another name in the city (V0.2's polis/name). */

@@ -14,6 +14,7 @@ import {
   type OfficeStep,
 } from "@pol/app-kit/views/embassy";
 import { INVITE_TYPE, PROPOSAL_MS, type Role } from "@pol/zu";
+import { type CardRead, cardNow } from "./card.ts";
 import { type History, historyOf } from "./history.ts";
 import { holders, needed, openProposals, type Town, waiting } from "./town.ts";
 
@@ -58,7 +59,7 @@ export interface Read {
   readonly history: History;
 }
 
-export function cityOf(town: Town, invites: readonly InviteVersion[], label: string, now: number): Read {
+export function cityOf(town: Town, invites: readonly InviteVersion[], label: string, now: number, card?: CardRead): Read {
   const did = town.did;
   const history = historyOf(did, town.chain, town.invitations, town.state);
   const known = history.agrees;
@@ -152,14 +153,16 @@ export function cityOf(town: Town, invites: readonly InviteVersion[], label: str
       why: "",
     }));
 
+  // The card as the city's host will sign it with every word for it here (card.ts).
+  const shown = card ? cardNow(card, (who) => coords.has(who)) : undefined;
   const city: EmbassyCity = {
     id: did,
-    name: label,
+    name: shown?.name || label,
     at: Number(town.chain[0]?.header.at ?? 0),
     founder: "",
     founderOn: false,
-    about: "",
-    logo: "",
+    about: shown?.about ?? "",
+    logo: shown?.logo ?? "",
     home: "",
     slug: "",
     open: false,
@@ -183,7 +186,7 @@ export function cityOf(town: Town, invites: readonly InviteVersion[], label: str
     allies: NONE,
     names: NONE,
   };
-  return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now) : [], history };
+  return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card) : [], history };
 }
 
 /** The city's log (城志): every record on the chain that took effect, and the invitations opened and withdrawn, newest first. */
@@ -193,6 +196,7 @@ function logOf(
   withdrawn: ReadonlyMap<string, number>,
   motions: readonly EmbassyMotion[],
   now: number,
+  card: CardRead | undefined,
 ): LogEntry[] {
   const out: LogEntry[] = [];
   const viaInvite = new Set(history.admitted.filter((a) => a.invite !== undefined).map((a) => a.join));
@@ -238,6 +242,13 @@ function logOf(
   for (const inv of invites) {
     out.push({ id: inv.id, type: "polis/invite", at: inv.at, by: inv.by, kind: "invite", n: inv.n });
     if (inv.revoked) out.push({ id: inv.revokeRec, type: "polis/revoke", at: withdrawn.get(inv.id) ?? inv.at, by: inv.by, kind: "invite" });
+  }
+  // Words for the city's card, as V0.2 logged polis/edit and polis/logo.
+  for (const ask of card?.asks ?? []) {
+    if (ask.change.name !== undefined || ask.change.about !== undefined)
+      out.push({ id: ask.id, type: "polis/edit", at: ask.at, by: ask.by, kind: "coord" });
+    if (ask.change.logo !== undefined)
+      out.push({ id: `${ask.id}~logo`, type: "polis/logo", at: ask.at, by: ask.by, kind: "coord", on: ask.change.logo !== "" });
   }
   return out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
 }

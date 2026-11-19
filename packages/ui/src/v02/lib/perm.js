@@ -24,6 +24,10 @@ const DOMAINS = () => ({
 /* 同一类里说法不一样的几种：交城的钥匙不是申请入城 */
 const TYPES = () => ({
   "polis/keys": { write: t("以你的身份配置城的 API 密钥", K), hot: true },
+  /* pol: the city's governance (city/role, city/invite) and a coordinator's word for the city's card (pol/card) */
+  "city/role": { write: t("以你的身份申请入城、准入居民和任免职务", K), hot: true },
+  "city/invite": { write: t("以你的身份签发入城邀请", K), hot: true },
+  "pol/card": { write: t("以你的身份修改城的名称、简介和标志", K), hot: true },
 });
 
 /* 一个类型翻成一句：{ text, code, hot, own } */

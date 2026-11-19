@@ -149,6 +149,8 @@ test("a V0.2 city is archived, its people admitted with their roles, and a secon
   expect(first.files).toEqual({ stored: 1, held: 0, failed: 0 });
   expect(first.roster).toBe("signed");
   expect(first.name).toBe("signed");
+  // The city's card carries V0.2's description with its name.
+  expect(host?.ctx.get("cities")?.card()).toMatchObject({ name: "试验城·新", about: "一座做测试的城" });
 
   // Every archive entry is the city's, and reads back as the V0.2 record its key names.
   const storage = host?.ctx.get("records")?.storage;

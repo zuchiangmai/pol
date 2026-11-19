@@ -156,5 +156,19 @@
    "ctx": "日志：本城替还没升级的作者保留的旧版内容",
    "en": "Old version"
   }
+ ],
+ "os": [
+  {
+   "s": "以你的身份申请入城、准入居民和任免职务",
+   "en": "Ask to join the city, admit residents and appoint or remove officers as you"
+  },
+  {
+   "s": "以你的身份签发入城邀请",
+   "en": "Issue invitations to the city as you"
+  },
+  {
+   "s": "以你的身份修改城的名称、简介和标志",
+   "en": "Change the city’s name, description and logo as you"
+  }
  ]
 }

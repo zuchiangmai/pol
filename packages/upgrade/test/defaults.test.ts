@@ -211,7 +211,7 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   expect(first.as.byType["ev/event"]).toBe(1);
   expect(first.defaults).toEqual(["events", "archive", "bulletin"]);
   expect(first.defaultsNone).toEqual(["hall", "x0123456789ab"]);
-  expect(first.cityNotCarried).toEqual(["about"]);
+  expect(first.cityNotCarried).toEqual([]);
 
   // The reading: people by stand-ins, the event unlisted while the roster does not say.
   const reading = cityRecords(AS_TYPE);

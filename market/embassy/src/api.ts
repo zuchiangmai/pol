@@ -13,6 +13,7 @@
 import { type AppContext, newKey, type PAGE_SERVICES } from "@pol/app-kit";
 import type { EmbassyApi, EmbassyCity, EmbassyInvite, Standing } from "@pol/app-kit/views/embassy";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
+import { ASK_TYPE, changeOf, readCard } from "./card.ts";
 import { cityOf, type Read, readInvites } from "./city.ts";
 import { type Act, admit, appoint, leave, mayInvite, readTown, resign, vote } from "./town.ts";
 
@@ -75,8 +76,12 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
       if (view.did === "") {
         read = undefined;
       } else {
-        const [t, invites] = await Promise.all([readTown(ctx.store, view.did), readInvites(ctx.store, view.did)]);
-        read = cityOf(t, invites, view.label, ctx.clock.now());
+        const [t, invites, card] = await Promise.all([
+          readTown(ctx.store, view.did),
+          readInvites(ctx.store, view.did),
+          readCard(ctx.store, view.did),
+        ]);
+        read = cityOf(t, invites, view.label, ctx.clock.now(), card);
         keys = new Map(invites.filter((v) => !v.removed).map((v) => [v.cid, v.key]));
       }
     } finally {
@@ -104,6 +109,18 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
   };
   const signed = async (act: Act): Promise<void> => {
     await signAct(ctx, act);
+    await load();
+  };
+  /**
+   * A word for the city's card (card.ts): signed by a coordinator in office, to the city, with the fields to change.
+   * It waits on the device while the city cannot be reached; the city's host signs the card with it once it comes.
+   */
+  const changeCard = async (fields: Record<string, string>): Promise<void> => {
+    if (!standing().coordinator) throw new Error("只有协调者能改城的资料。");
+    const change = changeOf(fields);
+    if (!change) throw new Error("城的资料里放不下这些内容。");
+    const now = ctx.clock.now();
+    await ctx.store.write({ type: ASK_TYPE, key: newKey(now, Object.keys(change).join()), to: ctx.city.now().did, body: { ...change } });
     await load();
   };
 
@@ -187,12 +204,8 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
     object: async () => {
       throw missing("record for objecting to a proposal");
     },
-    edit: async () => {
-      throw missing("way for a coordinator to change the city's card: pol/city is signed by the city itself");
-    },
-    logo: async () => {
-      throw missing("city logo: pol/city carries a name only");
-    },
+    edit: (field, value) => changeCard({ [field]: value }),
+    logo: (src) => changeCard({ logo: src }),
     setApplyNote: async () => {
       throw missing("application note: whether joins are admitted at once is the host's config (admit: open or manual)");
     },
