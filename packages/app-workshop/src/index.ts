@@ -571,8 +571,9 @@ export function apply(ctx: Context, config: Config): void {
       { class: "card", onClick: () => go(pageOf(l)) },
       appIcon(l),
       v("h4", {}, titleOf(l)),
-      // A resident's app says who published it and when; one that came with pol has neither (its page says how it came).
-      l.publisher !== POL && v("span", { class: "by" }, `${short(l.publisher)} · ${ago(l.at)}`),
+      // A resident's app says who published it, by the name on their card, and when; one that came with pol has
+      // neither (its page says how it came). With no name, only when: never a piece of a DID.
+      l.publisher !== POL && v("span", { class: "by" }, nameOf(l.publisher) ? `${nameOf(l.publisher)} · ${ago(l.at)}` : ago(l.at)),
       v("p", {}, summaryOf(l)),
       v(
         "div",
@@ -602,7 +603,9 @@ export function apply(ctx: Context, config: Config): void {
     // Every app in one list, with no categories to pick from (负责人 2026-11-20); found by what the person reads
     // and by what the publisher wrote. A listing still carries its category, which nothing here shows.
     const shown = all.filter(
-      (l) => mayUse(l) && (!q || `${titleOf(l)} ${summaryOf(l)} ${l.title} ${l.summary} ${l.publisher}`.toLowerCase().includes(q)),
+      (l) =>
+        mayUse(l) &&
+        (!q || `${titleOf(l)} ${summaryOf(l)} ${l.title} ${l.summary} ${nameOf(l.publisher)} ${l.publisher}`.toLowerCase().includes(q)),
     );
     return shown.length === 0
       ? v("p", { class: "empty" }, s.loading ? "…" : all.length === 0 ? tKiln("暂无应用") : tKiln("未找到"))
@@ -892,8 +895,8 @@ export function apply(ctx: Context, config: Config): void {
 
   /**
    * A resident's name in the city, as their card says it (@pol/app-kit readSite, the card they signed or the one the
-   * city keeps from V0.2), read once a page asks and drawn again when it arrives; their DID's short form until then,
-   * or when they have no card.
+   * city keeps from V0.2), read once a page asks and drawn again when it arrives; empty until then, or when they have
+   * no card: the page then says nothing of who it is rather than a piece of their DID.
    */
   const names = new Map<string, string>();
   function nameOf(did: string): string {
@@ -910,7 +913,7 @@ export function apply(ctx: Context, config: Config): void {
         () => names.delete(key),
       );
     }
-    return names.get(key) || short(did);
+    return names.get(key) ?? "";
   }
 
   function appPage(l: Listing): View {
