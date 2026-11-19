@@ -215,6 +215,25 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | 9 | 检测室 | 主机上的服务；应用进健康组（`isolate`） | 健康、健康服务台 |
 | 10 | 化名 | 签名服务按应用加标签派生钥匙 | 现场的匿名想法 |
 
+### 城的服务
+
+能力 5 到 7 落在主机上：六种服务，各是 `pol-host` 里的一行（`packages/host/src/plugins/`），默认关，城的 patch 打开哪一行，就加载哪一种（`{ op: "disabled", id: "ai", disabled: false }`）。每一种都经 `zu-svc` 列出、调用，只为配置里的 `who` 列出；协调者另外总能看到要钥匙的服务，去读它的 `state`。应用怎么调，见 `packages/host/SERVICES.md`。
+
+| 服务 | 谁能调 | 请求 | 回答 | 配置字段 |
+|---|---|---|---|---|
+| `ai` | 居民（`who`）；`state` 只给协调者 | `chat { messages: [{ role, content, tool_calls?, tool_call_id? }], json?, max?, think?, tools? }` | `{ text, calls?, model, tokens, cut }` | `base`、`model`（默认 DeepSeek、`deepseek-flash`，同 V0.2）、`keyEnv`（`DEEPSEEK_API_KEY`）、`who`、`perDay`（30）、`cityPerDay`（200）、`maxTokens`、`defaultTokens`、`maxChars`（80000）、`maxMessages`（60）、`running`（4）、`timeoutMs` |
+| `stt` | 居民；`get` 只给开始这件活的人 | `start { ref?: CID \| audio?: bytes, mime?, lang? }`；`get { job }` | `{ job }`；`{ done, failed?, text?, tokens?: [{ text, start, end, speaker? }] }`（毫秒） | `base`、`model`（Soniox、`stt-async-v5`）、`keyEnv`（`SONIOX_API_KEY`）、`who`、`langs`（zh、en）、`perDay`（40）、`cityPerDay`（200）、`running`（4）、`maxBytes`、`waitMs`、`pollMs`、`keepMs` |
+| `link` | 居民 | `card { url }` | `{ url, kind, title, desc, site, image }` | `who`、`perMinute`（30）、`running`（6）、`maxBytes`（512 KB）、`timeoutMs`（15 秒）、`cacheMs`（10 分钟） |
+| `geo` | 任何人 | `find { q, lang? }` | `{ items: [{ label, place }] }` | `base`（Photon）、`who`、`perMinute`（60）、`anonymousPerMinute`（600）、`limit`（6）、`timeoutMs`、`cacheMs` |
+| `feed` | 任何人；订阅地址公开 | `url { show: "<did>~<slug>" }`；`GET /.well-known/pol-feed/<did>~<slug>.xml` | `{ path, url }`；RSS 2.0 | `origin`、`language`（zh-cn）、`maxEpisodes`（500） |
+| `sola` | `state`、`pull`：居民；`code`、`login`、`logout`：协调者；`push`、`cancel`：协调者和策展人 | `code { email }`、`login { email, code }`、`push { group, event: { title, start, end?, about?, tz?, kind?, url?, venue?, image? }, id? }`、`cancel { id }`、`pull { group, from?, to? }` | `state`：`{ on, broken, account? }`；`login`：`{ account }`；`push`：`{ id, url, status }`；`pull`：`{ events }` | `base`、`web`、`who`、`timeoutMs`、`auto`（只能是 false） |
+
+- **钥匙**：服务商的钥匙从主机的环境变量读，变量名是这一行的 `keyEnv`。配置会被 `pol --dump` 打印，环境变量不会。钥匙不从记录读，不进日志，不出现在回答里。
+- **没有钥匙**：服务照样加载，但只列给协调者；`state` 回 `missing`，别的调用回 `busy` 并说没配钥匙。居民的设备上这项服务不出现，「服务」页显示不可用。服务商拒了钥匙（401）记成 `invalid`，没有余额（402）记成 `empty`。
+- **用量**：按人按天、按城按天，记在内存里，主机重启就清零，和 V0.2 一样。超了回 `full`；服务商连不上、太忙、出错回 `busy`。
+- **Social Layer 的登录**：令牌存在主机的数据目录 `sola/<城>.json`，只有主机能读。V0.2 的自动同步（每十分钟收入一个组的活动、把城的活动送出去）要主机以城的代理身份签记录，还要定时任务，都没有做；`auto` 打开时这一行加载失败。
+- **还缺的**：设备的 `svc.<名>`（`host-link.ts` 的桥）没有 `appSurface`，隔间里的应用还调不到；设备经 `ctx.link` 发的调用不带认证声明，所以只给居民的服务从设备上调会得到 401。V0.2 的截图（`shot.py`，要无头浏览器）、按链接代取图片、AI 画纪念章（OpenRouter）、钥匙余额的定时探测没有搬过来。
+
 ### garden：居民在城里的空间
 
 `packages/garden` 是第一个主机、设备两面都有的插件，照上面的分法做：
@@ -332,6 +351,7 @@ V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 
 | 设备的服务表、变量库、连主机 | 已有（`packages/device`） |
 | 设备的出口、本机记录库、同步（`ctx.link`、`ctx.store`、`ctx.sync`） | 已有：本机优先，记录存 IndexedDB；文件由 `ctx.files` 另外排队上传（「文件」）；一台设备只和一台主机对齐 |
 | 主机的服务注册表 | 已有（`packages/host` 的 `SvcRegistry`） |
+| 城的服务（ai、stt、link、geo、feed、sola） | 已有主机一面（`packages/host/src/plugins/`，「城的服务」）；默认关，由城的 patch 打开。设备上隔间里的应用还调不到（桥没有 `appSurface`，调用不带认证声明） |
 | 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`，V1–V3；`packages/boot`；`packages/bundle-*`；`apps/cli`）；主机、设备两个 profile 都经它启动 |
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
 | 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；只有 `cap/grant` 每次要本人确认；`city/role`、`app/listing`、`app/withdrawal` 不弹确认框，后果重的几步由应用在页面里多问一次（0142）；确认框的标题和条目按记录种类登记（`ctx.keys.describe`，只有启动组的插件能登记，0137），从正在签的记录和内容读出，调用方不能给；没登记的种类显示内核的固定句；底下仍写明是哪个插件、哪种记录 |
