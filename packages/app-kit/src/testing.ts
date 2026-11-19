@@ -253,7 +253,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       write: async (input: WriteInput) => {
         mayWrite(input.type);
         // A record that only counts with the host's word is not kept to wait: the kernel fails it, in these words.
-        if (away && input.confirmed) throw new Error("现在连不上本城，这一步要联网才能做");
+        if (away && input.confirmed) throw new Error("无法连接到本城。这一步需要联网。");
         if (input.type === "garden/name") {
           const held = names.get(input.key);
           if (held !== undefined && held !== me) throw new Error("the host did not keep the garden/name record: deny");

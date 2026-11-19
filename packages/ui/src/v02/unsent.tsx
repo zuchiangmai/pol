@@ -2,7 +2,7 @@
 // foot of the page when a record could not be sent. pol writes first on the
 // device and sends after, so a view says it on the record itself, with the
 // words the rest of pol uses (packages/app-kit ui.ts `unsent`; the shell's
-// city.css shows 未送出 while the city cannot be reached and 送出中 while it can).
+// city.css shows 未发送 while the city cannot be reached and 正在发送 while it can).
 
 import type { ReactNode } from "react";
 
@@ -10,8 +10,8 @@ export function Unsent({ pending }: { readonly pending: boolean }): ReactNode {
   if (!pending) return null;
   return (
     <span className="unsent">
-      <span className="off">未送出</span>
-      <span className="on">送出中</span>
+      <span className="off">未发送</span>
+      <span className="on">正在发送</span>
     </span>
   );
 }

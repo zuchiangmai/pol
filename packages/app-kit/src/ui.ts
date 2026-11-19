@@ -126,11 +126,11 @@ export const prose = (text: string): View =>
 export const chip = (text: View, tone: Tone = "plain"): View => v("span", { class: cls("k-chip", tone !== "plain" && tone) }, text);
 
 /**
- * The word on a record written here that the city has not kept yet: 未送出 while the city cannot be reached, 送出中
+ * The word on a record written here that the city has not kept yet: 未发送 while the city cannot be reached, 正在发送
  * while it can. Nothing for a record the city has: `unsent(item)` goes where the item's time or author is said.
  */
 export const unsent = (item: { readonly pending: boolean }): View =>
-  item.pending && v("span", { class: "unsent" }, v("span", { class: "off" }, "未送出"), v("span", { class: "on" }, "送出中"));
+  item.pending && v("span", { class: "unsent" }, v("span", { class: "off" }, "未发送"), v("span", { class: "on" }, "正在发送"));
 
 /** A line that says how something went. */
 export const note = (text: string, tone: Tone = "plain"): View => v("p", { class: cls("k-note", tone !== "plain" && tone) }, text);

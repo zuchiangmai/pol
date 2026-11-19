@@ -37,16 +37,16 @@ test("a notice written with no way to the city is on the board at once and says 
   await device.fill("标题", "周五停水");
   await device.click("发布");
   expect(device.records("notice/post")[0]?.pending).toBe(true);
-  // Both words are in the page; the shell shows the one that is true now (未送出 with no way to the city).
+  // Both words are in the page; the shell shows the one that is true now (未发送 with no way to the city).
   const waiting = await device.text();
   expect(waiting).toContain("周五停水");
-  expect(waiting).toContain("未送出");
+  expect(waiting).toContain("未发送");
 
   device.online(true);
   // The page hears that its records changed and reads again by itself, a moment later.
   await new Promise((resolve) => setTimeout(resolve, 300));
   const delivered = await device.text();
   expect(delivered).toContain("周五停水");
-  expect(delivered).not.toContain("未送出");
-  expect(delivered).not.toContain("送出中");
+  expect(delivered).not.toContain("未发送");
+  expect(delivered).not.toContain("正在发送");
 });

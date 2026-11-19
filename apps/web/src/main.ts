@@ -590,9 +590,9 @@ async function welcome(token: number): Promise<void> {
 /** 身份 is a section of 设置, as in V0.2's 市政厅 (packages/ui/src/views/identity): /me opens 设置 at it. */
 const me = (token: number): Promise<void> => hallPage(token, "me");
 
-/** The word on a record written here that the city has not kept yet: 未送出 with no way to the city, 送出中 with one (city.css). */
+/** The word on a record written here that the city has not kept yet: 未发送 with no way to the city, 正在发送 with one (city.css). */
 const unsent = (): HTMLElement =>
-  h("span", { class: "unsent" }, h("span", { class: "off" }, tShell("未送出")), h("span", { class: "on" }, tShell("送出中")));
+  h("span", { class: "unsent" }, h("span", { class: "off" }, tShell("未发送")), h("span", { class: "on" }, tShell("正在发送")));
 
 /** 日志: notes this identity signs. They are kept on this device first and reach the city when it can be reached. */
 async function notes(token: number): Promise<void> {
@@ -628,7 +628,7 @@ async function notes(token: number): Promise<void> {
             "div",
             { class: "muted meta" },
             h("span", {}, clockOf(Number(r.header.at), Date.now())),
-            r.unkept ? h("span", { class: "unkept" }, tShell("没收下")) : r.pending && unsent(),
+            r.unkept ? h("span", { class: "unkept" }, tShell("被拒绝")) : r.pending && unsent(),
           ),
         ),
       ),
@@ -655,7 +655,7 @@ async function notes(token: number): Promise<void> {
       "stele",
       h("h2", {}, tShell("写一条")),
       text,
-      h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: send }, tShell("送出"))),
+      h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: send }, tShell("发送"))),
       status,
       h("h2", {}, tShell("我写的")),
       list,

@@ -27,12 +27,12 @@ export function nameLine(env: NameEnv): HTMLElement {
   );
   void env.mine().then(
     (space) => {
-      if (!space) text.textContent = tId("名字：读不到");
+      if (!space) text.textContent = tId("名字：无法读取");
       else if (space.name === null) text.textContent = tId("名字：还没有。居民可以在园地里取一个，先到先得。");
       else text.replaceChildren(tId("名字："), h("a", { href: `/@${space.name}` }, `@${space.name}`));
     },
     () => {
-      text.textContent = tId("名字：现在连不上本城，读不到");
+      text.textContent = tId("名字：无法连接到本城");
     },
   );
   return line;

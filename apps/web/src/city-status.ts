@@ -4,11 +4,12 @@
 // The page works from what the device holds, so most of the time there is
 // nothing to say and nothing is shown. Two things get a word beside the
 // mark: there is no way to the city (「离线」; the page goes on working), and
-// records are on their way (「送出 2」). Pressing the mark opens the city's
-// sheet: whether the city answers, when the device and the city last agreed,
-// and how much waits here. Under a page's bar, one line says how old what the
-// page shows is while the city cannot be reached, or how far a first read is.
-// What one record waits for is said on that record, in the page that lists it.
+// records are on their way (「正在发送 2 项」). Pressing the mark opens the
+// city's sheet, which lists the cities to switch to; it says how the link
+// stands only when something is not as it should be. Under a page's bar, one
+// line says how old what the page shows is while the city cannot be reached
+// (「更新于 今天 21:24」), or how far a first read is. What one record waits
+// for is said on that record, in the page that lists it.
 
 import type { SyncStatus } from "@pol/device";
 import { domain, fmt } from "@pol/ui/words";
@@ -31,7 +32,7 @@ export interface CityWord {
  */
 export function wordOf(status: Pick<SyncStatus, "link" | "pending">, waited: boolean): CityWord | undefined {
   if (status.link === "down") return { text: tPassport("离线"), tone: "quiet" };
-  if (status.pending > 0 && waited) return { text: tShell("送出 {n, number}", { n: status.pending }), tone: "busy" };
+  if (status.pending > 0 && waited) return { text: tShell("正在发送 {n, number} 项", { n: status.pending }), tone: "busy" };
   return undefined;
 }
 
@@ -48,10 +49,19 @@ export function clockOf(at: number, now: number): string {
   return fmt.dateTime(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-/** When the device and the city last agreed, for the sheet. */
-export function agreedOf(syncedAt: number | undefined, now: number): string {
-  if (syncedAt === undefined) return tShell("还没有");
-  return now - syncedAt < 60_000 ? tShell("刚刚") : clockOf(syncedAt, now);
+/** How old what the device holds is while the city cannot be reached: 更新于 今天 21:24. */
+const updatedAt = (syncedAt: number, now: number): string => tShell("更新于 {time}", { time: clockOf(syncedAt, now) });
+
+/**
+ * What the city's sheet says about the link; undefined when all is as it should be, which is most of the time.
+ * One line: 离线 with how old what is here is, 正在连接…, and what has not been sent.
+ */
+export function noteOf(status: Pick<SyncStatus, "link" | "syncedAt" | "pending">, now: number): string | undefined {
+  const parts: string[] = [];
+  if (status.link === "down") parts.push(tPassport("离线"), ...(status.syncedAt === undefined ? [] : [updatedAt(status.syncedAt, now)]));
+  else if (status.link === "retrying") parts.push(tShell("正在连接…"));
+  if (status.pending > 0) parts.push(tShell("{n, number} 项未发送", { n: status.pending }));
+  return parts.length ? parts.join(" · ") : undefined;
 }
 
 /** The line under a page's bar; undefined when the page is as new as the city and nothing is being read for the first time. */
@@ -61,11 +71,10 @@ export function lineOf(
 ): { readonly text: string; readonly share?: number } | undefined {
   if (status.first)
     return {
-      text: tShell("正在取 · {done, number} / {of, number}", { done: status.first.done, of: status.first.of }),
+      text: tShell("正在载入 {done, number}/{of, number}", { done: status.first.done, of: status.first.of }),
       share: status.first.done / Math.max(1, status.first.of),
     };
-  if (status.link === "down" && status.syncedAt !== undefined)
-    return { text: tShell("截至 {time}", { time: clockOf(status.syncedAt, now) }) };
+  if (status.link === "down" && status.syncedAt !== undefined) return { text: updatedAt(status.syncedAt, now) };
   return undefined;
 }
 
@@ -211,24 +220,15 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
     const now = Date.now();
     sheet.setAttribute("aria-label", places ? tOs("切换城") : tShell("本城"));
     const head = el("div", "city-sheet-head");
-    const link = el("span", `city-word ${status.link === "up" ? "busy" : "quiet"}`);
-    link.textContent = status.link === "up" ? tShell("连上了") : status.link === "retrying" ? tShell("正在连") : tShell("连不上");
-    if (places) head.append(el("h2", "", tOs("城")), link);
+    if (places) head.append(el("h2", "", tOs("城")));
     else {
       const mark = el("i", "city-sheet-mark");
       mark.append(city.sigil(44));
-      head.append(mark, el("h2", "", city.name()), link);
+      head.append(mark, el("h2", "", city.name()));
     }
-
-    const rows = el("dl", "city-sheet-rows");
-    const row = (name: string, value: string): void => {
-      const line = el("div", "");
-      line.append(el("dt", "", name), el("dd", "", value));
-      rows.append(line);
-    };
-    row(tShell("这台设备"), status.first ? tShell("正在取") : tShell("全部都在"));
-    row(tShell("上次对齐"), agreedOf(status.syncedAt, now));
-    row(tShell("待送出"), tShell("{n, number} 条", { n: status.pending }));
+    // Nothing about the link while it is as it should be.
+    const said = noteOf(status, now);
+    const note = said === undefined ? undefined : el("p", "city-sheet-note", said);
 
     const ok = el("button", "city-sheet-ok", tKernel("确定"));
 
@@ -245,7 +245,14 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
       ok.className = "city-sheet-ok plain";
     }
     const cities = citiesPart();
-    sheet.replaceChildren(el("span", "city-sheet-grip"), head, ...(cities ? [cities] : []), rows, ...(join ? [join] : []), ok);
+    sheet.replaceChildren(
+      el("span", "city-sheet-grip"),
+      head,
+      ...(note ? [note] : []),
+      ...(cities ? [cities] : []),
+      ...(join ? [join] : []),
+      ok,
+    );
   };
 
   const draw = (): void => {

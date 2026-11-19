@@ -18,5 +18,5 @@ test("a taken name links to the person's page; none says where to take one; the 
   expect(none.textContent).toContain("还没有");
   const off = nameLine({ mine: async () => Promise.reject(new Error("offline")), gardenPath: "/app/garden", go: () => {} });
   await flush();
-  expect(off.textContent).toContain("连不上本城");
+  expect(off.textContent).toContain("无法连接到本城");
 });

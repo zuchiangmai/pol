@@ -3,7 +3,7 @@
 // The person here reads Simplified Chinese, the source words; the times follow the language (shell-words.test.ts).
 
 import { expect, test, vi } from "vitest";
-import { agreedOf, clockOf, lineOf, wordOf } from "../src/city-status.ts";
+import { clockOf, lineOf, noteOf, wordOf } from "../src/city-status.ts";
 
 vi.hoisted(() => {
   Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
@@ -25,7 +25,7 @@ test("with no way to the city the word is 离线, whatever waits", () => {
 
 test("records on their way get a word only once they have taken a moment", () => {
   expect(wordOf({ link: "up", pending: 2 }, false)).toBeUndefined();
-  expect(wordOf({ link: "up", pending: 2 }, true)).toEqual({ text: "送出 2", tone: "busy" });
+  expect(wordOf({ link: "up", pending: 2 }, true)).toEqual({ text: "正在发送 2 项", tone: "busy" });
 });
 
 test("a time is said as a person says it on that day", () => {
@@ -36,10 +36,16 @@ test("a time is said as a person says it on that day", () => {
   expect(clockOf(at("2026-11-18T23:59:00"), at("2026-11-19T00:01:00"))).toBe("昨天 23:59");
 });
 
-test("when the device and the city last agreed: just now, a time, or not yet", () => {
-  expect(agreedOf(NOW - 20_000, NOW)).toBe("刚刚");
-  expect(agreedOf(at("2026-11-18T21:24:00"), NOW)).toBe("今天 21:24");
-  expect(agreedOf(undefined, NOW)).toBe("还没有");
+test("the city's sheet says nothing about the link while all is as it should be", () => {
+  expect(noteOf({ link: "up", syncedAt: NOW, pending: 0 }, NOW)).toBeUndefined();
+  expect(noteOf({ link: "up", syncedAt: undefined, pending: 0 }, NOW)).toBeUndefined();
+});
+
+test("otherwise one line: 离线 with how old what is here is, 正在连接…, and what has not been sent", () => {
+  expect(noteOf({ link: "down", syncedAt: at("2026-11-18T21:24:00"), pending: 0 }, NOW)).toBe("离线 · 更新于 今天 21:24");
+  expect(noteOf({ link: "down", syncedAt: undefined, pending: 2 }, NOW)).toBe("离线 · 2 项未发送");
+  expect(noteOf({ link: "retrying", syncedAt: NOW, pending: 0 }, NOW)).toBe("正在连接…");
+  expect(noteOf({ link: "up", syncedAt: NOW, pending: 1 }, NOW)).toBe("1 项未发送");
 });
 
 test("the line under a page's bar: nothing while the city is in reach and everything is here", () => {
@@ -47,11 +53,11 @@ test("the line under a page's bar: nothing while the city is in reach and everyt
 });
 
 test("with no way to the city the line says how old what the page shows is", () => {
-  expect(lineOf({ link: "down", syncedAt: at("2026-11-18T21:24:00"), first: undefined }, NOW)).toEqual({ text: "截至 今天 21:24" });
+  expect(lineOf({ link: "down", syncedAt: at("2026-11-18T21:24:00"), first: undefined }, NOW)).toEqual({ text: "更新于 今天 21:24" });
   // A device that never agreed with the city has no time to give.
   expect(lineOf({ link: "down", syncedAt: undefined, first: undefined }, NOW)).toBeUndefined();
 });
 
 test("while sets are read for the first time the line says how far the device is", () => {
-  expect(lineOf({ link: "up", syncedAt: undefined, first: { done: 3, of: 7 } }, NOW)).toEqual({ text: "正在取 · 3 / 7", share: 3 / 7 });
+  expect(lineOf({ link: "up", syncedAt: undefined, first: { done: 3, of: 7 } }, NOW)).toEqual({ text: "正在载入 3/7", share: 3 / 7 });
 });

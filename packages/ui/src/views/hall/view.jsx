@@ -145,11 +145,11 @@ function Data({ os, api, tick }) {
   };
   const share = space && space.quota > 0 ? Math.min(100, (space.used / space.quota) * 100) : 0;
   const waiting = [
-    d.pending ? t("{n} 条未送出", { n: d.pending }) : "",
-    files?.pending ? t("{n} 个文件未送出", { n: files.pending }) : "",
-    d.refused ? t("{n} 条没收下", { n: d.refused }) : "",
+    d.pending ? t("{n} 条未发送", { n: d.pending }) : "",
+    files?.pending ? t("{n} 个文件未发送", { n: files.pending }) : "",
+    d.refused ? t("{n} 条被拒绝", { n: d.refused }) : "",
   ].filter(Boolean);
-  const sync = waiting.length ? waiting.join(" · ") : t("已全部送到 {city}", { city });
+  const sync = waiting.length ? waiting.join(" · ") : t("已是最新");
   return (
     <>
       {space ? <>

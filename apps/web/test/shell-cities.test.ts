@@ -105,6 +105,9 @@ test("the sheet lists this city with how the person stands in it, the others to 
   const sheet = document.querySelector(".city-sheet") as HTMLDialogElement;
   const rows = () => [...sheet.querySelectorAll(".city-pick")].map((r) => r.textContent);
   expect(sheet.querySelector("h2")?.textContent).toBe("城");
+  // With the city in reach and nothing waiting, the sheet says nothing about the link.
+  expect(sheet.querySelector(".city-sheet-note")).toBeNull();
+  expect(sheet.textContent).not.toMatch(/连|对齐|送出/);
   expect(rows()).toEqual(["zutest参观✓", "Zuzalu ChiangMaizuchiangmai.com"]);
   // A visitor's one main action is asking to join; 确定 is then the plain one.
   const buttons = [...sheet.querySelectorAll(".city-sheet-ok")];

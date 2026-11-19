@@ -122,7 +122,7 @@ test("a coordinator posts and takes down through the view; the view follows the 
   expect([...box.querySelectorAll(".bb-note p")].map((p) => p.textContent)).toEqual(["明天集市照常", "周五停水"]);
   // Written here and not yet kept by the city: the sheet says so, in pol's words; the one the city has says nothing.
   expect([...box.querySelectorAll(".bb-note")].map((note) => note.querySelector(".unsent")?.textContent ?? "")).toEqual([
-    "未送出送出中",
+    "未发送正在发送",
     "",
   ]);
 

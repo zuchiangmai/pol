@@ -36,7 +36,7 @@ export const HOME = "/settings/hall";
 // The plugin's words (packages/ui words.ts): pol's own, in pol-hall.
 const tPol = domain("pol-hall");
 
-const OFFLINE = "现在连不上本城的主机，联网后再试。";
+const OFFLINE = "无法连接到本城，请联网后再试。";
 
 export function apply(ctx: Context): void {
   const store: RecordClient = ctx.store;

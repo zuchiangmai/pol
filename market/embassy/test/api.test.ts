@@ -108,7 +108,7 @@ test("with no way to the city an invitation waits on the device and says so, and
   await api.invite();
   expect(city(api).invites[0]?.pending).toBe(true);
   // A governance record counts only once the host has put it on the chain: it is not kept to wait.
-  await expect(api.admit(city(api).pending[0] as never)).rejects.toThrow("连不上");
+  await expect(api.admit(city(api).pending[0] as never)).rejects.toThrow("无法连接");
   expect(city(api).members.has(CY)).toBe(false);
 
   device.online(true);

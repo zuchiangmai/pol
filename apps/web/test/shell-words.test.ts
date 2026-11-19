@@ -95,7 +95,7 @@ test("a person who reads English gets the desktop and the identity pages in Engl
   expect(clockOf(new Date(2026, 10, 18, 21, 24).getTime(), now)).toBe("Today 9:24 PM");
   expect(clockOf(new Date(2026, 10, 16, 21, 10).getTime(), now)).toBe("Nov 16, 9:10 PM");
   expect(lineOf({ link: "down", syncedAt: new Date(2026, 10, 17, 9, 5).getTime(), first: undefined }, now)?.text).toBe(
-    "As of Yesterday 9:05 AM",
+    "Updated Yesterday 9:05 AM",
   );
   expect(document.documentElement.lang).toBe("en");
   expect(document.documentElement.dir).toBe("ltr");

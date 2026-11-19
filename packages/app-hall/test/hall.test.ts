@@ -71,7 +71,7 @@ test("数据 lists the person's newest signed records, newest first; the space i
 
 test("从城的服务器找回 says the host cannot be reached when there is no sync", async () => {
   const { api } = await device();
-  await expect(api.recover()).rejects.toThrow("现在连不上本城的主机");
+  await expect(api.recover()).rejects.toThrow("无法连接到本城");
 });
 
 test("从城的服务器找回 asks the sync for the person's own records and compares every set, and counts what came", async () => {

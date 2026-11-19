@@ -178,7 +178,7 @@ test("数据 shows the space the city gives, whether everything reached it, and 
   expect(box.querySelector(".hl-space")?.textContent).toContain("已用，共");
   expect(box.textContent).toContain("zutest 为每位居民提供");
   const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
-  expect(rows.slice(0, 4)).toEqual(["记录12 条 ›", "同步1 条未送出 · 1 个文件未送出 · 2 条没收下", "从城的服务器找回找回 ›", "防止浏览器清除"]);
+  expect(rows.slice(0, 4)).toEqual(["记录12 条 ›", "同步1 条未发送 · 1 个文件未发送 · 2 条被拒绝", "从城的服务器找回找回 ›", "防止浏览器清除"]);
   expect(box.querySelector('.hl-rows a[href="/settings/log"]')).not.toBeNull();
   expect(box.querySelector('[role="switch"]')?.getAttribute("aria-label")).toBe("防止浏览器清除");
   // pol's city/* is V0.2's polis/*: said as 城.
@@ -204,7 +204,7 @@ test("找回 reads again from the city's host through the api, and says how many
 test("数据 says everything reached the city when nothing waits", async () => {
   const api = { ...fakeApi(), data: () => ({ records: 3, mine: 3, pending: 0, refused: 0 }), files: async () => ({ kept: 3, pending: 0 }) };
   const box = await draw(api, "data");
-  expect([...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent)[1]).toBe("同步已全部送到 zutest");
+  expect([...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent)[1]).toBe("同步已是最新");
 });
 
 test("应用 says how many are installed and leads to the workshop", async () => {

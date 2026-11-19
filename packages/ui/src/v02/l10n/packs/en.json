@@ -2760,7 +2760,11 @@
   "0xushtsh64k": "{n} apps installed",
   "1ggq4xdiwql": "Open Workshop",
   "1d30crm5pe5": "The browser didn’t agree; it may clear this data when space runs short",
-  "0p41v3z4198": "{n} files not sent"
+  "0p41v3z4198": "{n} files not sent",
+  "2094mnjjyrk": "Up to date",
+  "0qiedmjmd4q": "{n} not sent",
+  "0d6hhrdkiwt": "{n} rejected",
+  "19xcxg7q8f3": "{n} files not sent"
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -5144,7 +5148,8 @@
   "1tvyufr6ah6": "Can’t reach the city’s host right now. Try again when you’re online.",
   "0nz4u3fthci": "Language and data",
   "0weexcgwm5g": "The interface language, and how far each language is translated",
-  "1m7w1kochit": "This device keeps {n, plural, one {# record} other {# records}}"
+  "1m7w1kochit": "This device keeps {n, plural, one {# record} other {# records}}",
+  "19lov6ar847": "Can’t connect to the city. Try again when you’re online."
  },
  "pol-identity": {
   "1ydbw6fmdka": "Comes along: ",
@@ -5311,7 +5316,10 @@
   "0y0gqry985t": "Couldn’t copy",
   "13bbfvan0up": "Edit",
   "1i0rm8jyz3r": "Recovery",
-  "0x86xaf7fny": "Devices"
+  "0x86xaf7fny": "Devices",
+  "2dtvpampf2d": "Name: can’t connect to the city",
+  "0r95s0odco2": "Name: can’t be read",
+  "1izgmz0ggtb": "Can’t connect to the city, so it isn’t known yet whether this identity was upgraded on another device. So that you don’t become two people, this device won’t upgrade yet. Press again when you’re online: the city is asked first, and an identity upgraded elsewhere keeps the same new identity; only otherwise is one created."
  },
  "pol-passport": {
   "2045kluj72y": "Exporting needs the city to issue the credential: pol’s cities don’t issue Open Badges credentials for badges yet",
@@ -5469,7 +5477,16 @@
   "1u29hsqxgcm": "Your identity and records from the old version are still on your own device: open the home page on that device and follow the steps to upgrade. Ask whoever invited you for a new invite.",
   "04izpvxluox": "Another city’s address",
   "0sv6c6qyqzy": "Go",
-  "0xxg8kkmfuv": "There’s no city at this address"
+  "0xxg8kkmfuv": "There’s no city at this address",
+  "2di7uta73fw": "Sending {n, plural, one {# item} other {# items}}",
+  "1h0dnp2o63h": "Updated {time}",
+  "1cib1ro1smj": "Connecting…",
+  "2a3afe5lf8h": "{n, plural, one {# item} other {# items}} not sent",
+  "06sts6wurf7": "Loading {done, number}/{of, number}",
+  "1nweieqtx88": "Not sent",
+  "2fvrt1pmor3": "Sending",
+  "03ect5iu1as": "Rejected",
+  "0lcan9ahs4e": "Send"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",

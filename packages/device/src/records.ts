@@ -560,7 +560,7 @@ export class RecordClient extends Service implements AppFacing {
       throw new RecordError(
         word,
         `the ${header.type} record needs the host's word, and the host cannot be reached`,
-        "这一步要联网才能做。现在连不上本城。",
+        "无法连接到本城。这一步需要联网。",
       );
     }
     throw new RecordError(word, `the host did not keep the ${header.type} record: ${word}`);

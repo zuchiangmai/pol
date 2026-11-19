@@ -98,16 +98,16 @@
    "en": "{n}"
   },
   {
-   "s": "已全部送到 {city}",
-   "en": "All sent to {city}"
+   "s": "已是最新",
+   "en": "Up to date"
   },
   {
-   "s": "{n} 条未送出",
+   "s": "{n} 条未发送",
    "en": "{n} not sent"
   },
   {
-   "s": "{n} 条没收下",
-   "en": "{n} refused"
+   "s": "{n} 条被拒绝",
+   "en": "{n} rejected"
   },
   {
    "s": "同步",
@@ -146,7 +146,7 @@
    "en": "The browser didn’t agree; it may clear this data when space runs short"
   },
   {
-   "s": "{n} 个文件未送出",
+   "s": "{n} 个文件未发送",
    "en": "{n} files not sent"
   }
  ],
