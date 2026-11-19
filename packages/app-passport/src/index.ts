@@ -15,35 +15,20 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity, type View, v } from "@pol/device";
-import {
-  base64urlDecode,
-  base64urlEncode,
-  bodyCid,
-  bodyMatches,
-  Cid,
-  decode,
-  encode,
-  fromHex,
-  type Header,
-  hasRole,
-  INVITE_TYPE,
-  ROLE_TYPE,
-  type ValueMap,
-} from "@pol/zu";
+import { base64urlEncode, bodyCid, Cid, encode, fromHex, hasRole, INVITE_TYPE, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
+import { type Checked, checkCode, PASSPORT_TYPE, whyNotChecked } from "./check.ts";
 import { type Invitation, readInvitation, whyNot } from "./invite.ts";
 import { openScanner } from "./scan.ts";
 
+export { type Checked, CODE_MS, checkCode, PASSPORT_TYPE } from "./check.ts";
 export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 
 export const name = "app-passport";
 export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "/passport" };
 export const inject = ["slots", "store", "keys"];
 
-export const PASSPORT_TYPE = "pol/passport";
-/** A code shows who someone is for this long (V0.2's FRESH). */
-export const CODE_MS = 90_000;
 /** While it is shown, the code is signed again this often (V0.2's REDO); the bar under it runs this long. */
 export const REDO_MS = 30_000;
 
@@ -109,6 +94,8 @@ export function apply(ctx: Context, config: Config): void {
   let invite = "";
   let pasted = "";
   let checked: string | undefined;
+  /** 相遇: the person whose code was just checked, drawn over the booklet (V0.2's Met, its upper half). */
+  let met: Extract<Checked, { ok: true }> | undefined;
   let loading = false;
   let loadedAt = 0;
 
@@ -218,12 +205,21 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.provide("passport", { joinWith } satisfies Passport);
 
-  /** V0.2's 扫码: an invitation is taken; anything else is said under the field. */
-  function scan(): void {
+  /** V0.2's 扫码: an invitation is taken, a 身份码 is checked and opens 相遇; anything else is said under the field. */
+  function scan(title = "扫码"): void {
     if (typeof document === "undefined") return;
-    openScanner(document, "扫描邀请码", "", async (code) => {
-      const taken = await joinWith(code);
-      return "error" in taken ? taken.error : true;
+    openScanner(document, title, "", async (code) => {
+      const text = code.trim();
+      if (text.startsWith("os:ticket:")) return "此码应由主办扫描";
+      if (text.startsWith("pol:meet:")) return "这是友人的码，请在「友人」中扫描";
+      const taken = await joinWith(text);
+      if (!("error" in taken)) return true;
+      if (taken.error !== whyNot("kind")) return taken.error;
+      const got = await check(text);
+      if (!got.ok) return whyNotChecked(got.why);
+      met = got;
+      ctx.slots.refresh();
+      return true;
     });
   }
 
@@ -238,16 +234,20 @@ export function apply(ctx: Context, config: Config): void {
     return base64urlEncode(encode({ h: header, b: body }));
   }
 
-  /** Checks a code: signed by the DID it names, recent, and what it shows. */
-  async function check(text: string): Promise<string> {
-    const { h, b } = decode(base64urlDecode(text.trim())) as { h: Header; b: ValueMap };
-    if (h.type !== PASSPORT_TYPE || !(await ctx.store.verify(h)) || !bodyMatches(h, encode(b))) return "这个码验不过。";
-    const age = Date.now() - Number(h.at);
-    if (age > CODE_MS || age < -60_000) return "这个码过期了。";
-    const city = typeof b.city === "string" ? b.city : undefined;
-    if (!city) return `是 ${h.by} 本人。`;
-    const town = await readCity(ctx.store, city);
-    return town.state.residents.has(h.by) ? `是 ${h.by} 本人，${label(city)}居民。` : `是 ${h.by} 本人，不是${label(city)}居民。`;
+  /** Checks a code by pol's rules (check.ts): anyone can, with no identity and from any city. */
+  function check(text: string): Promise<Checked> {
+    return checkCode(text, { verify: (h) => ctx.store.verify(h), readCity: (did) => readCity(ctx.store, did), now: Date.now() });
+  }
+
+  /** What 查验 says of a checked code, in one line (V0.2's words). */
+  function said(got: Checked): string {
+    if (!got.ok) return whyNotChecked(got.why);
+    const who = `是 ${got.who} 本人`;
+    if (!got.city) return `${who}。`;
+    const c = label(got.city.city);
+    if (got.city.standing === "unknown") return `${who}。无法读取${c}的记录，未能核实是否居民。`;
+    if (got.city.standing === "not") return `${who}，不是${c}居民。`;
+    return `${who}，${c}${got.city.standing === "coordinator" ? "协调者" : "居民"}。`;
   }
 
   function act(fn: () => Promise<void>, onError: (text: string) => void): () => Promise<void> {
@@ -492,20 +492,86 @@ export function apply(ctx: Context, config: Config): void {
           class: "pp-btn",
           onClick: act(
             async () => {
-              checked = await check(pasted);
+              const got = await check(pasted);
+              checked = said(got);
+              if (got.ok) met = got;
             },
             (t) => (checked = t),
           ),
         },
         "验证",
       ),
+      v("button", { class: "pp-btn", onClick: () => scan() }, "扫码"),
       checked && v("p", { class: "pp-to" }, checked),
+    );
+  }
+
+  /** 相遇 (V0.2's Met): the person just checked, as the checker reads them; who they are, how fresh the code, the city it shows. */
+  function meeting(got: Extract<Checked, { ok: true }>): View {
+    const age = Math.max(0, Math.round((Date.now() - got.at) / 1000));
+    const c = got.city;
+    const chip = (text: string, tone = "") => v("span", { class: `chip${tone ? ` ${tone}` : ""}` }, text);
+    return v(
+      "section",
+      { class: "pp-layer pp-met" },
+      v(
+        "header",
+        { class: "pp-bar" },
+        v(
+          "button",
+          {
+            class: "pp-icon",
+            title: "返回护照",
+            onClick: () => {
+              met = undefined;
+            },
+          },
+          v("icon", { name: "i-left" }),
+        ),
+        v("span", { class: "pp-title" }, "相遇"),
+        v("button", { class: "pp-icon pp-scan-i", title: "扫码", onClick: () => scan() }),
+      ),
+      v(
+        "div",
+        { class: "pp-met-who" },
+        v("span", { class: "pp-met-photo" }, v("sigil", { value: got.who, size: 104 })),
+        v("h2", {}, `${got.who.slice(0, 16)}…`),
+        v(
+          "p",
+          {},
+          v("span", { class: "mono" }, `${got.who.slice(0, 12)}…`),
+          age <= 30 ? chip("本人", "pp-ok") : chip(`${age} 秒前生成`, "pp-warn"),
+        ),
+      ),
+      v(
+        "div",
+        { class: "pp-met-paper" },
+        c &&
+          v(
+            "div",
+            { class: "pp-met-chips" },
+            c.standing === "unknown"
+              ? v("span", { class: "pp-met-city" }, v("sigil", { value: c.city, size: 20 }), `${label(c.city)} · 未能核实`)
+              : c.standing === "not"
+                ? v("span", { class: "pp-met-city" }, v("sigil", { value: c.city, size: 20 }), `不是${label(c.city)}居民`)
+                : v(
+                    "span",
+                    { class: "pp-met-city" },
+                    v("sigil", { value: c.city, size: 20 }),
+                    `${label(c.city)} · ${c.standing === "coordinator" ? "协调者" : "居民"}`,
+                  ),
+          ),
+        c?.standing === "unknown" && v("p", { class: "pp-met-where" }, `本机读不到${label(c.city)}的记录，是否居民未能核实`),
+        v("p", { class: "pp-met-where" }, "签名已按 TA 的身份文档核验"),
+        v("div", { class: "pp-met-links" }, v("button", { class: "link", onClick: () => scan() }, "扫码")),
+      ),
     );
   }
 
   /** The booklet's pages, in order: the holder, a visa per city (or the empty page), the code page. A guest sees the invitations they hold. */
   function pages(did: string | undefined): View[] {
-    if (!did) return [guest(), ...[...held.keys()].map((c) => visa(c, undefined))];
+    // A guest checks others' codes too: 查验 needs no identity (check.ts).
+    if (!did) return [guest(), ...[...held.keys()].map((c) => visa(c, undefined)), sheet()];
     return [holder(did), ...(cities.length > 0 ? cities.map((c) => visa(c, did)) : [blank()]), sheet()];
   }
   const last = (did: string | undefined): number => pages(did).length - 1;
@@ -582,6 +648,7 @@ export function apply(ctx: Context, config: Config): void {
               }),
             ),
           ),
+        met && meeting(met),
       ),
       did && shown && codeSheet(did, shown),
     );

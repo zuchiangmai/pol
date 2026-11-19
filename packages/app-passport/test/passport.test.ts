@@ -13,8 +13,11 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { deviceModules, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
 import {
+  base64urlEncode,
   bodyCid,
   createGenesis,
+  encode,
+  type Header,
   INVITE_TYPE,
   type PlcOperation,
   ROLE_TYPE,
@@ -23,11 +26,13 @@ import {
   rotationKey,
   secretKeySigner,
   sha256,
+  signRecord,
   submitOperation,
   toHex,
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
+import { CODE_MS, checkCode, PASSPORT_TYPE } from "../src/check.ts";
 import { invitationLink } from "../src/invite.ts";
 
 let dir: string;
@@ -125,6 +130,7 @@ async function start(appoint: string[]): Promise<void> {
       { op: "disabled", id: "app-push", disabled: true },
       { op: "disabled", id: "app-workshop", disabled: true },
       { op: "disabled", id: "app-services", disabled: true },
+      { op: "disabled", id: "garden", disabled: true },
       { op: "config", id: "link", config: { origin } },
       { op: "config", id: "store", config: { directory, dev: true } },
       { op: "config", id: "city", config: { city, label: "本城" } },
@@ -210,4 +216,65 @@ test("with no identity an invitation waits on its page, with the two ways in", a
   await vi.waitFor(() => expect(text(page())).toContain("待领签证"));
   expect(text(page())).toContain("新建身份或登录后领取签证");
   expect(find(page(), "领取签证")).toBeUndefined();
+});
+
+test("anyone checks a visa code by pol's rules: the signature, the time, and the city's chain as this device reads it", async () => {
+  const ada = await person();
+  const mal = await person();
+  await start([ada.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  await submitOperation(directory, mal.did, mal.op);
+  // With no identity on this device, the booklet still has the page that checks codes.
+  page();
+  await vi.waitFor(() => expect(find(page(), "验证")).toBeDefined());
+
+  device.ctx.get("keys")?.load(ada);
+  await granted([ROLE_TYPE], async (s) => {
+    const latest = (await readCity(s, city)).chain.at(-1)?.cid;
+    return s.write({
+      type: ROLE_TYPE,
+      key: "join",
+      to: city,
+      body: { who: ada.did, kind: "resident", ok: true },
+      prev: latest ? [latest] : [],
+    });
+  });
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.roles.get(ada.did)?.has("coordinator")).toBe(true), {
+    timeout: 5000,
+  });
+
+  const visaCode = async (signer: Person["signer"], at: number, shows = city): Promise<string> => {
+    const body = { city: shows };
+    const h = await signRecord({ by: ada.did, type: PASSPORT_TYPE, key: crypto.randomUUID(), at, body: bodyCid(body) }, signer);
+    return base64urlEncode(encode({ h, b: body }));
+  };
+  const w = { verify: (h: Header) => store().verify(h), readCity: (did: string) => readCity(store(), did), now: Date.now() };
+  expect(await checkCode(await visaCode(ada.signer, w.now), w)).toMatchObject({
+    ok: true,
+    who: ada.did,
+    city: { city, standing: "coordinator" },
+  });
+  // A city this device's host does not hold: residence is unchecked, not denied.
+  const elsewhere = "did:zu:eeeeeeeeeeeeeeeeeeeeeeee";
+  expect(await checkCode(await visaCode(ada.signer, w.now, elsewhere), w)).toMatchObject({ ok: true, city: { standing: "unknown" } });
+  // Old, from the future, signed by another key in her name, or not a code.
+  expect(await checkCode(await visaCode(ada.signer, w.now - CODE_MS - 1), w)).toEqual({ ok: false, why: "old" });
+  expect(await checkCode(await visaCode(ada.signer, w.now + 120_000), w)).toEqual({ ok: false, why: "future" });
+  expect(await checkCode(await visaCode(mal.signer, w.now), w)).toEqual({ ok: false, why: "sig" });
+  expect(await checkCode("hello", w)).toEqual({ ok: false, why: "read" });
+
+  // Pasted into the page, the code opens 相遇 with what was checked.
+  const field = (view: View): ViewElement | undefined => {
+    if (Array.isArray(view)) return (view as readonly View[]).map(field).find((x) => x !== undefined);
+    if (view === null || typeof view !== "object") return undefined;
+    const el = view as ViewElement;
+    return el.props.placeholder === "粘贴别人的码" ? el : field(el.children as View);
+  };
+  field(page())?.props.onInput?.(await visaCode(ada.signer, Date.now()));
+  const verifyButton = find(page(), "验证")?.props.onClick as (() => Promise<void>) | undefined;
+  if (!verifyButton) throw new Error("no 验证 on the page");
+  await verifyButton();
+  expect(text(page())).toContain("相遇");
+  expect(text(page())).toContain("本城 · 协调者");
+  expect(text(page())).toContain("本人");
 });
