@@ -14,6 +14,7 @@ export const SOURCES = [
   "packages/app-push/src",
   "packages/app-services/src",
   "packages/app-hall/src",
+  "packages/app-workshop/src",
 ];
 
 export interface Said {

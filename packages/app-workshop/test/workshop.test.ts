@@ -17,6 +17,12 @@ import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotati
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+// The page reads the person's words (@pol/ui/words); these tests read the source words, so the person reads Simplified Chinese.
+vi.hoisted(() => {
+  Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+
 let dir: string;
 let host: App;
 let device: App;
