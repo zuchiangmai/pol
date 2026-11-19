@@ -321,7 +321,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
   const guideListeners = new Set<() => void>();
   let guiding = "editor upload";
   const guided = (): void => {
-    guiding = [...unguided].join(" ");
+    guiding = (["editor", "upload"] as const).filter((mode) => unguided.has(mode)).join(" ");
     for (const fn of [...guideListeners]) fn();
   };
   const guide: Guide = {
@@ -759,8 +759,15 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
     },
     unfinished: () => false,
     takeTheirs() {
+      // Another device published, and this one changed the draft too: take that version; this one's changes stay in undo.
       const pub = gardenPub();
-      if (pub) swapIn({ ...publishedDraft(pub, personOf(me())), based: pub.id, pubRev: draft.rev + 1 });
+      if (!pub) return;
+      keep(past);
+      future = [];
+      lastKey = "";
+      draft = publishedDraft(pub, personOf(me()));
+      void persist();
+      say();
     },
     unpublish,
     reshow,

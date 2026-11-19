@@ -6,7 +6,7 @@
 // the shell draws it (packages/ui/test/ui.test.tsx shows that path), without
 // the device's services, which this folder's compiler settings do not take.
 
-import type { Draft, GardenApi, Published, Shown } from "@pol/app-kit/views/garden";
+import type { Draft, GardenApi, GardenReader, Published, Shown } from "@pol/app-kit/views/garden";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -219,4 +219,47 @@ test("someone who does not live in the city is sent to get residency first", asy
   const { box } = await draw({ ...api, hosted: () => false } as GardenApi, "");
   await drawn(document, ".sheet [data-gate]");
   expect(box.querySelector(".dr-blocks")).toBeNull();
+});
+
+test("a visitor's page at /@name reads the published site as V0.2's reader drew it, a page at a time", async () => {
+  const site: Published = {
+    id: "v1",
+    at: Date.UTC(2026, 10, 18),
+    by: "did:zu:ada",
+    plot: "",
+    prev: "",
+    root: "home",
+    pages: DRAFT.pages,
+    style: { theme: "magazine" },
+    cites: [],
+    media: new Map(),
+    files: {},
+    name: "阿达",
+    proofs: { stamps: [], cities: [], channels: [], programs: [] },
+    versions: 1,
+    forks: 1,
+    pending: false,
+  };
+  const opened: string[] = [];
+  const reader: GardenReader = {
+    open: async (name) => {
+      opened.push(name);
+      return name === "ada" ? { owner: "did:zu:ada", site } : { owner: undefined, site: null };
+    },
+    media: () => "",
+  };
+  const View = (await views["garden.read"]?.load()) as unknown as (props: { api: GardenReader; sub: string }) => ReactNode;
+  const box = document.createElement("div");
+  document.body.append(box);
+  shown = createRoot(box);
+  act(() => shown?.render(<View api={reader} sub="@ada/about" />));
+  await drawn(box, ".dr-article");
+  expect(opened).toEqual(["ada"]);
+  expect(box.querySelector(".dr-site")?.textContent).toBe("阿达");
+  expect(box.querySelector(".dr-site")?.getAttribute("href")).toBe("/@ada");
+  expect(box.querySelector(".dr-article")?.textContent).toContain("春天种。");
+  expect(box.querySelector("[data-theme]")?.getAttribute("data-theme")).toBe("magazine");
+
+  act(() => shown?.render(<View api={reader} sub="@nobody" />));
+  await vi.waitFor(() => expect(box.querySelector(".dr-none")?.textContent).toBe("未找到园地"));
 });

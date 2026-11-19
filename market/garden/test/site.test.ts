@@ -252,3 +252,75 @@ test("someone's garden is read from what they signed, and a name leads to them",
   expect(reader.gardenOf("did:zu:mallory").site).toBeNull();
   expect(await reader.resolve("nobody")).toEqual({ kind: "", id: "" });
 });
+
+test("a theme is kept as chosen and cleaned when it is signed: a retired one reads as polis, unreadable text is made readable", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  api.change((d) => ({ ...d, style: { theme: "neon", colors: { bg: "#000000", ink: "#111111", accent: "not a colour" }, font: "kai" } }));
+  // The draft keeps what was chosen; what is signed is cleaned.
+  expect(api.draft().style.theme).toBe("neon");
+  await api.publish();
+  expect(device.records("site/index")[0]?.body?.style).toEqual({ theme: "polis", colors: { bg: "#000000", ink: "#ffffff" }, font: "kai" });
+  expect(api.gardenPub()?.style.theme).toBe("polis");
+});
+
+test("an imported draft replaces this one, and undo brings this one back; what is not a draft is refused", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  const mine = api.draft();
+  const imported: Draft = {
+    ...mine,
+    root: "home",
+    pages: { home: { title: "", blocks: [{ id: "p1", type: "paragraph", content: [{ text: "导入的。" }] }] } },
+  };
+  api.swapIn(imported);
+  expect(firstText(api)).toEqual([{ text: "导入的。" }]);
+  expect(api.undo()).toBe(true);
+  expect(api.draft().root).toBe(mine.root);
+  expect(() => api.swapIn({ v: 9 } as unknown as Draft)).toThrow("无法读取此文件");
+});
+
+test("the guided tour is shown once on each device, and again when asked", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  expect(api.guide.get()).toBe("editor upload");
+  await api.guide.finish("editor");
+  expect(api.guide.get()).toBe("upload");
+  api.setPref("folded", ["b1"]);
+  garden.apply(device.ctx as never);
+  const again = await apiOn(device);
+  expect(again.guide.get()).toBe("upload");
+  expect(again.pref.folded).toEqual(["b1"]);
+  again.guide.start();
+  expect(again.guide.get()).toBe("editor upload");
+});
+
+test("another device's publish is taken up by a draft that has not changed here", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  writeHome(api, "这台设备写的。");
+  await api.publish();
+  const id = api.gardenPub()?.id ?? "";
+  // The same person publishes from elsewhere: a newer index, and a page in it.
+  device.tick(60_000);
+  const root = api.draft().root;
+  device.seed("did:zu:ada", {
+    type: "site/page",
+    key: root,
+    to: CITY,
+    body: {
+      title: "园地",
+      text: "别处写的。",
+      blocks: [{ id: "x1", type: "paragraph", content: [{ text: "别处写的。" }] }],
+      pageTitle: "",
+      home: true,
+      order: 0,
+    },
+  });
+  device.seed("did:zu:ada", { type: "site/index", key: "site", to: CITY, body: { kind: "garden", root, pages: [root], cids: [""] } });
+  device.online(true);
+  await settle();
+  expect(api.gardenPub()?.id).not.toBe(id);
+  expect(firstText(api)).toEqual([{ text: "别处写的。" }]);
+  expect(api.draft().based).toBe(api.gardenPub()?.id);
+});
