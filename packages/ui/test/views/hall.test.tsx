@@ -46,6 +46,7 @@ function fakeApi(): HallApi & { readonly calls: string[] } {
       [
         { type: "ev/join", at: T },
         { type: "id/card", at: T - 1 },
+        { type: "city/role", at: T - 2 },
       ].slice(0, n),
     apps: () => 7,
     host: () => "https://city.example",
@@ -180,7 +181,8 @@ test("数据 shows the space the city gives, whether everything reached it, and 
   expect(rows.slice(0, 4)).toEqual(["记录12 条 ›", "同步1 条未送出 · 1 个文件未送出 · 2 条没收下", "从城的服务器找回找回 ›", "防止浏览器清除"]);
   expect(box.querySelector('.hl-rows a[href="/settings/log"]')).not.toBeNull();
   expect(box.querySelector('[role="switch"]')?.getAttribute("aria-label")).toBe("防止浏览器清除");
-  expect(rows.slice(4)).toEqual([expect.stringMatching(/^活动/), expect.stringMatching(/^资料/), "全部签名记录…"]);
+  // pol's city/* is V0.2's polis/*: said as 城.
+  expect(rows.slice(4)).toEqual([expect.stringMatching(/^活动/), expect.stringMatching(/^资料/), expect.stringMatching(/^城\d/), "全部签名记录…"]);
 });
 
 test("找回 reads again from the city's host through the api, and says how many records came back", async () => {
