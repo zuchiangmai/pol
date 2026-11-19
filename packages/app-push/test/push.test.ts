@@ -400,14 +400,15 @@ test("the workshop's 已装 also lists what came with pol, with what each may si
   expect(items).toContain(`签名${deviceVersion} · keys`);
   expect(items).toContain(`出品${pushVersion} · app-push`);
   expect(items).toContain(`数据${deviceVersion} · data`);
-  expect(items).toContain(`数据${deviceVersion} · data-health`);
+  // The health space's data has a name of its own, so that no two lines read the same.
+  expect(items).toContain(`健康数据${deviceVersion} · data-health`);
   // Nothing on these lines switches or removes them.
   expect(elements(page).some((e) => typeof e.props.class === "string" && e.props.class.startsWith("switch"))).toBe(false);
 
   // A line opens the plugin's page: what it is, what it uses, and what it may sign.
   click(page, `出品${pushVersion} · app-push`);
   const opened = draw("workshop.page");
-  expect(text(opened)).toContain("发布自己的应用、发新版本、撤下");
+  expect(text(opened)).toContain("发布自己的应用、发布新版本、撤下应用");
   const rows = elements(opened)
     .filter((e) => typeof e.props.class === "string" && e.props.class.startsWith("r"))
     .map(text);
