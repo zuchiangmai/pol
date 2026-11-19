@@ -301,6 +301,16 @@ export function Missing({ os, api, id, wait = true }: Pick<PageProps, "os" | "ap
   );
 }
 
+/* pol: the mark on what the city keeps from V0.2 for a host who has not upgraded yet (Ev.archived) */
+export function Old() {
+  const why = t("本城从旧版保留下来的活动，主办升级后由主办自己接管");
+  return (
+    <span className="ev-tag dim" title={why}>
+      {t("旧版", { $ctx: "小标记：本城从旧版保留下来的活动" })}
+    </span>
+  );
+}
+
 /* 方框：一条浅色的头，下面是内容 */
 export function Box({ head, right, children }: { head: ReactNode; right?: ReactNode; children: ReactNode }) {
   return (

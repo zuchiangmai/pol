@@ -24,6 +24,7 @@ import {
   reviewersOf,
   type SeenBody,
   type TrashBody,
+  type V02Links,
 } from "@pol/app-kit";
 import type { Ev, EvAgendaPart, EvCheck, EvReview, EvSource, EvSrcHost, EvState, Person, PersonLog } from "@pol/app-kit/views/events";
 import { type OsRecord, osRecord } from "@pol/app-kit/views/record";
@@ -39,6 +40,10 @@ export interface Records {
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
   /** Takings-off by curators and coordinators (ev/trash); an event taken off is gone for every app. */
   readonly trash?: readonly Item<TrashBody>[];
+  /** Who continues which V0.2 identity (kinds/v02.ts): a stand-in on the list is counted as the person's DID. */
+  readonly links?: V02Links;
+  /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore). */
+  readonly listedBefore?: (event: Item<EventBody>) => boolean;
 }
 
 export interface Folded {
@@ -122,15 +127,20 @@ export function fold(city: CityView, r: Records): Folded {
   const records = new Map<string, Item<EventBody>>();
   const bodies = new Map<string, EventBody>();
   const binned = binnedOf(r.trash ?? [], reviewers);
+  const who = (did: string): string => r.links?.did(did) ?? did;
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
+    // What the city keeps from V0.2 (kinds/v02.ts) stands as V0.2 left it: shown when V0.2 listed it, nobody's to
+    // edit, review or take off.
+    const archived = event.archived === true;
+    if (archived && event.listed !== true) continue;
     const turns = hostsOf(event, r.hosts, reviewers);
     turnsOf.set(id, turns);
     records.set(id, event);
-    const { body, at: bodyAt } = bodyOf(event, r.edits, turns);
+    const { body, at: bodyAt } = archived ? { body: event.body, at: event.at } : bodyOf(event, r.edits, turns);
     bodies.set(id, body);
-    if (body.state === "removed" || binned.has(id)) {
+    if (body.state === "removed" || (!archived && binned.has(id))) {
       gone.add(id);
       continue;
     }
@@ -148,7 +158,8 @@ export function fold(city: CityView, r: Records): Folded {
     let reviewBy = "";
     let reviewAt = 0;
     let everListed = true;
-    if (scope !== "link") {
+    if (archived) review = "ok";
+    else if (scope !== "link") {
       const said = r.reviews.filter((x) => x.key === id && reviewers.has(x.by)).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1));
       const last = said[0];
       if (last) {
@@ -157,24 +168,24 @@ export function fold(city: CityView, r: Records): Folded {
         reviewRec = last.cid;
         reviewBy = last.by;
         reviewAt = last.at;
-      } else review = reviewers.has(event.by) ? "ok" : "wait";
-      everListed = reviewers.has(event.by) || said.some((x) => x.body.ok);
+      } else review = reviewers.has(event.by) || r.listedBefore?.(event) === true ? "ok" : "wait";
+      everListed = reviewers.has(event.by) || said.some((x) => x.body.ok) || r.listedBefore?.(event) === true;
     }
 
     // The list: each person's sign-up, a host putting them on it, a host's word on them, in time order.
     const approveAt = (t: number): boolean => body.approve === true && t >= (body.approveSince ?? 0);
     const acts: Act[] = [];
     for (const j of r.joins) {
-      if (j.key === id) acts.push({ kind: "join", who: j.by, at: j.at, id: j.cid, by: j.by, rec: osRecord("ev/join", j, [id]) });
+      if (j.key === id) acts.push({ kind: "join", who: who(j.by), at: j.at, id: j.cid, by: j.by, rec: osRecord("ev/join", j, [id]) });
     }
     const listRec = edited ? osRecord("ev/edit", edited, [id]) : evRec;
-    for (const g of body.guests ?? []) acts.push({ kind: "add", who: g.who, at: g.at, id: listRec.id, by: listRec.by, rec: listRec });
+    for (const g of body.guests ?? []) acts.push({ kind: "add", who: who(g.who), at: g.at, id: listRec.id, by: listRec.by, rec: listRec });
     for (const d of r.decisions) {
       if (d.body.event !== id || !isHost(d.by, d.at)) continue;
       const rec = osRecord("ev/ok", d, [id, d.body.who]);
       acts.push({
         kind: d.body.ok ? "ok" : "no",
-        who: d.body.who,
+        who: who(d.body.who),
         at: d.at,
         id: d.cid,
         by: d.by,
@@ -361,6 +372,7 @@ export function fold(city: CityView, r: Records): Folded {
       key: event.key,
       cap: body.cap ?? null,
       pending: event.pending || (edited?.pending ?? false),
+      ...(archived ? { archived: true } : {}),
     });
   }
   return { world, gone, turns: turnsOf, records, bodies };

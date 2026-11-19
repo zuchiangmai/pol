@@ -279,3 +279,22 @@ test("a picture is drawn from this device by its CID, through os.file, with V0.2
   expect(img.getAttribute("src")).toBe("blob:photo");
   expect(img.getAttribute("alt")).toBe("合影");
 });
+
+test("an item the city keeps from V0.2 is marked 旧版, says why it cannot be changed, and offers no editing, hiding or deleting", async () => {
+  const { api } = archive();
+  const world = api.world();
+  const was = world.blocks.get(NOTE);
+  if (!was) throw new Error("no note");
+  const old = `did:v02:${"a".repeat(64)}`;
+  (world.blocks as Map<string, ArcBlock>).set(NOTE, { ...was, by: old, ref: `${old}~n1`, sharer: { by: old }, pending: false, archived: true });
+  const kept: ArchiveApi = { ...api, canShare: (_w, b) => !b?.archived };
+  const box = await draw(kept, `c/${EVENT}/b/${NOTE}`);
+  await drawn(box, ".ar-bpage");
+  const side = box.querySelector(".ar-bside") as HTMLElement;
+  expect(side.textContent).toContain("这件素材来自旧版，作者还没有升级，暂时不能修改、隐藏或删除。");
+  expect(side.querySelector(".ar-tag")?.textContent).toBe("旧版");
+  // Not the person's to edit, hide or delete; its sharer cannot be changed either.
+  expect(box.querySelector("[data-edit]")).toBeNull();
+  expect(box.querySelector(".ar-state")).toBeNull();
+  expect(box.querySelector(".ar-drop")).toBeNull();
+});

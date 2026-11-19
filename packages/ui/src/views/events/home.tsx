@@ -47,7 +47,7 @@ import {
   weekStart,
 } from "./lib/ev.js";
 import { statusOf } from "./manage/ui.tsx";
-import { Count, FaceIcon, faceKey, faceName, facesOf, NEXT, PIN, Poster, REVIEW, reviewOf, STATUS, tone } from "./parts.tsx";
+import { Count, FaceIcon, faceKey, faceName, facesOf, NEXT, Old, PIN, Poster, REVIEW, reviewOf, STATUS, tone } from "./parts.tsx";
 import type { Ev, EventsApi, PageProps } from "./types.ts";
 
 const t = domain("events");
@@ -467,6 +467,7 @@ function Card({
         ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
       ].join(" · ");
   const tags = [
+    e.archived && <Old key="o" />,
     fresh && (
       <span key="n" className="ev-tag new">
         {t("新", { $ctx: "小标记：城里审过这一场，结果你还没看过" })}
@@ -504,7 +505,7 @@ function Card({
     ),
   ].filter(Boolean);
   /* 卡底只摆用得上的（同公开页、抽屉）：取消了的没有签到；门票只给已签到的、还没结束的已通过的，取消了的不给 */
-  const ticket = p !== "cancelled" && (status === "checked" || (status === "going" && !over(e, now)));
+  const ticket = !e.archived && p !== "cancelled" && (status === "checked" || (status === "going" && !over(e, now)));
   const acts = cal
     ? null
     : host

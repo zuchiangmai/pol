@@ -24,6 +24,7 @@ import {
   parseRef,
   type RecordType,
   Reviews,
+  readV02,
   Seen,
   Trash,
 } from "@pol/app-kit";
@@ -40,6 +41,9 @@ import {
 import { Places } from "./records.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+
+/** Why nobody reviews, takes off or re-hosts an event the city keeps from V0.2 (the view says the same). */
+export const ARCHIVED = "这场活动来自旧版，主办还没有升级，保持旧版的审核结果";
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>
@@ -100,7 +104,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
       const view = await ctx.city.refresh();
       const to = view.did;
       const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
-      const [events, joins, seen, reviews, reviewLog, edits, hostLists, trash, trashLog, places] = await Promise.all([
+      const [real, realJoins, seen, reviews, reviewLog, edits, realHosts, trash, trashLog, places, v02] = await Promise.all([
         Events.list(ctx.store, { to }),
         Joins.list(ctx.store, { to }),
         Seen.list(ctx.store, { to }),
@@ -111,9 +115,20 @@ export function deskOf(ctx: Ctx): CurateDesk {
         Trash.list(ctx.store, { to }),
         history(ctx, Trash, to),
         Places.list(ctx.store, { to, key: "list" }),
+        readV02(ctx.store, to),
       ]);
+      // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts): as V0.2 left it.
+      const events = v02.with(Events, real);
+      const joins = v02.with(Joins, realJoins);
+      const hostLists = v02.with(HostLists, realHosts);
       const counted = <T>(list: readonly Item<T>[]): Item<T>[] => list.filter((r) => reviewers.has(r.by));
-      const kept = counted(places).sort(newest)[0];
+      // The usual places: the newest list by someone in office; until there is one, the list V0.2 left (kinds/v02.ts).
+      const kept =
+        counted(places).sort(newest)[0] ??
+        v02
+          .with(Places, places)
+          .filter((p) => p.archived === true)
+          .sort(newest)[0];
       const city: CurateCity = {
         id: to,
         name: view.label,
@@ -125,7 +140,14 @@ export function deskOf(ctx: Ctx): CurateDesk {
       // Standing, the reason, the hosts, the body as its hosts left it, who is coming and whether a reviewer took it off
       // are the calendar's, as every app reads it; 策展 keeps the events taken off, to put them back.
       const standing = new Map(
-        calendar(view, events, joins, seen, reviews, { edits, hosts: hostLists, trash, keepBinned: true }).map((h) => [h.ref, h]),
+        calendar(view, events, joins, seen, reviews, {
+          edits,
+          hosts: hostLists,
+          trash,
+          keepBinned: true,
+          links: v02.links,
+          listedBefore: (event) => v02.listedBefore(event),
+        }).map((h) => [h.ref, h]),
       );
       const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
       for (const r of counted(reviews).sort(newest)) if (!lastReview.has(r.key)) lastReview.set(r.key, r);
@@ -168,13 +190,14 @@ export function deskOf(ctx: Ctx): CurateDesk {
           why: state === "no" ? (h.why ?? "") : "",
           reviewBy: review?.by ?? "",
           reviewAt: review?.at ?? 0,
-          everListed: selfListed || everOk.has(h.ref),
+          everListed: selfListed || everOk.has(h.ref) || h.archived === true || v02.listedBefore(item),
           trash: h.binned ?? null,
           src: sourceOf(body),
           autoBy: "",
           hosts: [...(h.hosts ?? [h.host])],
           going: new Map(h.joined.map((who) => [who, joins.find((j) => j.by === who && j.key === h.ref)?.at ?? 0])),
           pending: item.pending,
+          ...(h.archived ? { archived: true } : {}),
         });
       }
 
@@ -231,8 +254,13 @@ export function deskOf(ctx: Ctx): CurateDesk {
   };
   const world = (): ReadonlyMap<string, CurateEvent> => read?.world ?? new Map();
 
+  /** Refuses in the step that does it: what the city keeps from V0.2 stays as V0.2 left it. */
+  const open = (e: CurateEvent): void => {
+    if (e.archived === true || read?.world.get(e.id)?.archived === true) throw new Error(ARCHIVED);
+  };
   const judge = async (c: CurateCity, list: readonly CurateEvent[], body: { ok: boolean; why?: string }): Promise<boolean> => {
     const to = office(c);
+    for (const e of list) open(e);
     for (const e of list) await Reviews.put(ctx.store, { key: e.id, to, body });
     await load();
     return true;
@@ -262,6 +290,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
     },
     async bin(c, e, on, series = false) {
       const to = office(c);
+      open(e);
       await Trash.put(ctx.store, { key: e.id, to, body: series ? { on, series: true } : { on } });
       await load();
       return true;
@@ -269,6 +298,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
     laterInSeries: () => [],
     async setHosts(c, e, hosts) {
       const to = office(c);
+      open(e);
       const list = [...new Set(hosts)].filter((who) => who !== "");
       if (list.length === 0) return false;
       await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });

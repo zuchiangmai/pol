@@ -1,0 +1,63 @@
+{
+ "archive": [
+  {
+   "s": "本城从旧版保留下来的内容，作者升级后由作者自己接管",
+   "en": "Kept by the city from the old version. Its author takes it over once they upgrade."
+  },
+  {
+   "s": "旧版",
+   "ctx": "小标记：本城从旧版保留下来的素材、评论",
+   "en": "Old version"
+  },
+  {
+   "s": "这件素材来自旧版，作者还没有升级，暂时不能修改、隐藏或删除。",
+   "en": "This item is from the old version. Its author hasn’t upgraded yet, so it can’t be edited, hidden or deleted for now."
+  }
+ ],
+ "bulletin": [
+  {
+   "s": "本城从旧版保留下来的告示，发布的协调者升级后由本人接管",
+   "en": "A notice the city kept from the old version. The coordinator who posted it takes it over once they upgrade."
+  },
+  {
+   "s": "旧版",
+   "ctx": "小标记：本城从旧版保留下来的告示",
+   "en": "Old version"
+  }
+ ],
+ "curate": [
+  {
+   "s": "本城从旧版保留下来的活动，主办升级后由主办自己接管",
+   "en": "An event the city kept from the old version. Its host takes it over once they upgrade."
+  },
+  {
+   "s": "旧版",
+   "ctx": "小标记：本城从旧版保留下来的活动",
+   "en": "Old version"
+  },
+  {
+   "s": "这场活动来自旧版，主办还没有升级，保持旧版的审核结果。",
+   "en": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
+  }
+ ],
+ "events": [
+  {
+   "s": "本城从旧版保留下来的活动，主办升级后由主办自己接管",
+   "en": "An event the city kept from the old version. Its host takes it over once they upgrade."
+  },
+  {
+   "s": "旧版",
+   "ctx": "小标记：本城从旧版保留下来的活动",
+   "en": "Old version"
+  },
+  {
+   "s": "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。",
+   "en": "This event is from the old version. Its host hasn’t upgraded yet, so you can’t register or manage it here for now."
+  },
+  {
+   "s": "去来源页面",
+   "ctx": "链接：去这一场原来所在的平台",
+   "en": "Open the source page"
+  }
+ ]
+}

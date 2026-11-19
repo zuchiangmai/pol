@@ -546,3 +546,38 @@ test("the tile's count is the sign-ups waiting for the person, said through os.w
   expect(dots.at(-1)).toBe(false);
   expect(box.textContent).toBe("");
 });
+
+test("an event the city keeps from V0.2 is marked 旧版 and offers no sign-up and no manage page, only why and its source", async () => {
+  const OLD = `did:v02:${"a".repeat(64)}~talk`;
+  const host = `did:v02:${"a".repeat(64)}`;
+  const kept = ev(OLD, host, "旧版的分享会", {
+    archived: true,
+    going: new Map([[OTHER, rec("ev/join", OTHER, Date.now() - HOUR)]]),
+    src: { from: "Social Layer", id: "42", url: "https://app.sola.day/event/detail/42", group: "g", host: "", seen: 0, gid: "", series: "" },
+  });
+  const { api, asked } = app([kept]);
+  const box = await open(api, OLD);
+  await drawn(box, ".ev-page");
+  const page = box.querySelector(".ev-page") as HTMLElement;
+  expect(page.textContent).toContain("旧版的分享会");
+  expect(page.textContent).toContain("已报名 1 人");
+  expect(page.textContent).toContain("这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。");
+  const mark = page.querySelector(".ev-box .ev-tag.dim");
+  expect(mark?.textContent).toBe("旧版");
+  expect(mark?.getAttribute("title")).toContain("旧版保留");
+  // No sign-up, no manage page; the way out is the source's own page.
+  expect([...page.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("报名");
+  expect(page.querySelector('a[href$="/manage"]')).toBeNull();
+  expect([...page.querySelectorAll("a")].some((a) => a.getAttribute("href") === "https://app.sola.day/event/detail/42")).toBe(true);
+  expect(asked).toEqual([]);
+
+  // On the city's calendar it carries the same mark.
+  root?.unmount();
+  document.body.replaceChildren();
+  const home = await open(api);
+  const tab = [...home.querySelectorAll(".ev-tabs button")].find((b) => b.textContent === "日历") as HTMLElement;
+  tab.click();
+  await settle();
+  const card = [...home.querySelectorAll(".ev-card")].find((c) => c.textContent?.includes("旧版的分享会"));
+  expect(card?.querySelector(".ev-tag.dim")?.textContent).toBe("旧版");
+}, 30_000);

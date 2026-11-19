@@ -34,6 +34,7 @@ import {
   type PAGE_SERVICES,
   Reviews,
   readArchive,
+  readV02,
   record,
   ref,
   reviewersOf,
@@ -164,14 +165,16 @@ export function echoOf(ctx: Ctx): EchoApi {
       const now = ctx.clock.now();
       const zone = ctx.clock.zone();
       const coordinators = new Set(view.holders.coordinator);
-      const [events, joins, seen, reviews, edits, hosts, archive, files, cats, plans, prefs, kept] = await Promise.all([
+      // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts).
+      const v02 = await readV02(ctx.store, to);
+      const [realEvents, realJoins, seen, reviews, edits, realHosts, archive, files, cats, plans, prefs, kept] = await Promise.all([
         Events.list(ctx.store, { to }),
         Joins.list(ctx.store, { to }),
         Seen.list(ctx.store, { to }),
         Reviews.list(ctx.store, { to }),
         Edits.list(ctx.store, { to }),
         HostLists.list(ctx.store, { to }),
-        readArchive(ctx.store, view),
+        readArchive(ctx.store, view, v02),
         FileMaterials.list(ctx.store, { to }),
         Cats.list(ctx.store, { to }),
         Plans.list(ctx.store, { to }),
@@ -184,7 +187,15 @@ export function echoOf(ctx: Ctx): EchoApi {
       const catOf = newest(cats, coordinators);
       const planOf = newest(plans, coordinators);
       // The events that have started and stand on the calendar (V0.2: started, not cancelled), newest first.
-      const all = calendar(view, events, joins, seen, reviews, { edits, hosts });
+      const events = v02.with(Events, realEvents);
+      const joins = v02.with(Joins, realJoins);
+      const hosts = v02.with(HostLists, realHosts);
+      const all = calendar(view, events, joins, seen, reviews, {
+        edits,
+        hosts,
+        links: v02.links,
+        listedBefore: (event) => v02.listedBefore(event),
+      });
       const on = all.filter((h) => h.standing === "on" && h.body.start <= now).sort((a, b) => b.body.start - a.body.start);
       // Each event's channel in the archive: the items that belong to it.
       const chans = new Map<string, { list: { block: string }[] }>();

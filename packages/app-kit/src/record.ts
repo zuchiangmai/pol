@@ -18,10 +18,19 @@ export interface Item<T> {
   readonly body: T;
   /** True for a record written on this device that the city's host has not kept yet (see `ui.unsent`). */
   readonly pending: boolean;
+  /**
+   * True for what the city keeps from V0.2 in its author's place (a v02/as entry, kinds/v02.ts): `by` is the
+   * author's stand-in `did:v02:<id>`, and nobody acts on it until the author signs it again.
+   */
+  readonly archived?: true;
+  /** For an archived event: whether V0.2 showed it on the city's public calendar at the cut-over. */
+  readonly listed?: boolean;
 }
 
 export interface RecordType<T> {
   readonly type: string;
+  /** Whether a body has this type's shape. */
+  fits(body: unknown): body is T;
   /** The record as an item; undefined when it is of another type or its body does not fit. */
   parse(held: HeldRecord): Item<T> | undefined;
   /** What each path refers to now, newest first. */
@@ -57,6 +66,7 @@ export function record<T>(type: string, schema: Schema<T>): RecordType<T> {
   };
   return {
     type,
+    fits: (body): body is T => schema.is(body),
     parse,
     async list(store, query = {}) {
       const held = await store.query({ ...query, type });

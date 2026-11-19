@@ -346,7 +346,10 @@
   "165tz99nomg": "Invalid link",
   "0glxdsp2gln": "Choose a resident",
   "00la9su9ola": "Edit who shared this",
-  "13bbfvan0up": "Edit"
+  "13bbfvan0up": "Edit",
+  "10sfffi9ryn": "Kept by the city from the old version. Its author takes it over once they upgrade.",
+  "08zhndztzba": "Old version",
+  "1trfyqfjvas": "This item is from the old version. Its author hasn’t upgraded yet, so it can’t be edited, hidden or deleted for now."
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -376,7 +379,9 @@
   "010lose2o3t": "Visible to everyone",
   "14mxweva8ye": "Apply by {date}",
   "1r7lvbann1v": "{n} places left",
-  "00w01ni98fx": "Residency programs"
+  "00w01ni98fx": "Residency programs",
+  "0x0209646o4": "A notice the city kept from the old version. The coordinator who posted it takes it over once they upgrade.",
+  "0a4ypl9u4mx": "Old version"
  },
  "clock": {
   "053cv2wa6a3": "Cancel",
@@ -592,7 +597,10 @@
   "1l8ea0ll68x": "{n, plural, one {# upcoming event} other {# upcoming events}}",
   "15mibuxe5i6": "{n, plural, one {# deleted event} other {# deleted events}}",
   "0wcfhxcie5j": "Status: {state}, open to change",
-  "12cigbfqj56": "Deleted"
+  "12cigbfqj56": "Deleted",
+  "299d6yk628i": "An event the city kept from the old version. Its host takes it over once they upgrade.",
+  "2bu53iy382f": "Old version",
+  "0pypwi8eb0s": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
  },
  "door": {},
  "echo": {
@@ -2068,7 +2076,11 @@
   "14fy85t9bq7": "Change status: {name}",
   "0hatynmha08": "{name}: {state}, open to change status",
   "0d7svbyjezx": "Open Live",
-  "16m8v7qcg6g": "Managed by the city"
+  "16m8v7qcg6g": "Managed by the city",
+  "299d6yk628i": "An event the city kept from the old version. Its host takes it over once they upgrade.",
+  "2bu53iy382f": "Old version",
+  "28vkx9cm9ce": "This event is from the old version. Its host hasn’t upgraded yet, so you can’t register or manage it here for now.",
+  "0vdgs22blzo": "Open the source page"
  },
  "files": {
   "15ujpl1z57y": "Files",

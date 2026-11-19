@@ -171,6 +171,8 @@ function usePick(list, reset) {
    run 拿同一步的几场：通过、驳回、撤回一场签一条，按标签合起来发（index.js 的 judge）；恢复一场一场来 */
 const ORDER = ["pass", "back", "repass", "relist", "off", "restore"];
 function stepsOf(api, c, e) {
+  /* pol: an event the city keeps from V0.2 (e.archived) stays as V0.2 left it until its host upgrades: no steps */
+  if (e.archived) return [];
   const pass = (l) => api.pass(c, l), back = (l) => api.sendBack(c, l);
   if (e.trash) return [{ key: "restore", main: true, label: t("恢复", { $ctx: "按钮：把删除了的活动放回原来的地方" }), run: async (l) => { for (const x of l) await api.restore(c, x); } }];
   if (e.review === "wait") return [{ key: "pass", main: true, icon: true, label: t("通过", { $ctx: "按钮：让这一场进城的日历" }), run: pass }, { key: "back", label: t("驳回", { $ctx: "按钮：不让这一场进城的日历" }), run: back }];
@@ -313,10 +315,17 @@ function Tags({ e, review = false, ended = true }) {
   const st = e.review ? stateOf({ ...e, trash: null }) : null;
   return (
     <>
+      {e.archived ? <Old /> : null}
       {review && st ? <i className={"cu-tag cu-st " + st[0]}>{st[1]}</i> : null}
       {p === "cancelled" ? <i className="cu-tag">{t("已取消", { $ctx: "活动的状态" })}</i> : over(e) ? (ended ? <i className="cu-tag">{t("已结束", { $ctx: "活动的状态：结束了" })}</i> : null) : p === "live" ? <i className="cu-tag cu-st live">{t("进行中", { $ctx: "活动的状态" })}</i> : null}
     </>);
 }
+
+/* pol: the mark on what the city keeps from V0.2 for a host who has not upgraded yet */
+const Old = () => {
+  const why = t("本城从旧版保留下来的活动，主办升级后由主办自己接管");
+  return <i className="cu-tag" title={why}>{t("旧版", { $ctx: "小标记：本城从旧版保留下来的活动" })}</i>;
+};
 
 /* ---------- 抽屉：点开的那一场，每一区都是这一个。宽屏在列表右边，窄屏、手机上盖满。
    顶上一条：关上、复制链接（公开网址）、活动页面（带着 from，活动页的返回键回到这里）、上一场、下一场（照这一页现在列着的顺序）。
@@ -351,7 +360,7 @@ function Drawer({ os, api, c, run, e, list, base, section, owners, renderSlot })
         <div><h2 className="cu-dtitle" dir="auto">{nameOf(e)}</h2><div className="cu-marks"><Tags e={e} review />{renderSlot ? renderSlot("curate.row", owners("row:" + e.id, () => ({ sub: e.id }))) : null}</div></div>
         {e.src ? <p className="cu-note src">{t("来自 {from} · {group}", { from: e.src.from, group: e.src.group })}{e.src.url ? <> <a href={e.src.url} target="_blank" rel="noopener">{t("在来源处查看")}</a></> : null}</p> : null}
         <dl className="cu-dl cu-dhosts">
-          <dt>{t("主办")}</dt>{e.trash ? <dd className="cu-inline">{e.src ? null : <Raw html={sigil(e.host, 20)} />}{hostName(os, e)}</dd>
+          <dt>{t("主办")}</dt>{e.trash || e.archived ? <dd className="cu-inline">{e.src ? null : <Raw html={sigil(e.host, 20)} />}{hostName(os, e)}</dd>
             /* 收进来的一场：上面一行是那边的主办，下面能审的人加、减本城的主办（ev/hosts；名单空着时由能审的人代管，#456） */
             : <dd>{e.src ? <span className="cu-inline">{hostName(os, e)}</span> : null}<Hosts {...{ os, api, c, e, run }} /></dd>}
         </dl>
@@ -366,11 +375,12 @@ function Drawer({ os, api, c, run, e, list, base, section, owners, renderSlot })
           {e.review === "no" && e.why ? <><dt>{t("理由")}</dt><dd dir="auto">{e.why}</dd></> : null}
           {e.trash ? <><dt>{t("删除", { $ctx: "标题：谁、什么时候删除了这一场" })}</dt><dd>{os.name(e.trash.by)} · {when(e.trash.at)}</dd></> : null}
         </dl>
+        {e.archived ? <p className="cu-note src">{t("这场活动来自旧版，主办还没有升级，保持旧版的审核结果。")}</p> : null}
         {renderSlot ? <div className="cu-slot">{renderSlot("curate.review", owners("review:" + e.id + ":" + c.id, () => ({ sub: e.id, city: c.id })))}</div> : null}
         {e.about ? <section className="cu-about"><h3>{t("介绍")}</h3><p className="cu-bio" dir="auto">{e.about}</p></section> : null}
         <div className="cu-actions">
           {stepsOf(api, c, e).map((s) => <button key={s.key} type="button" className={"cu-b " + (s.main ? "primary" : "ghost")} onClick={act(() => s.run([e]))}>{s.icon ? <Ico name="check" size={18} /> : null}{s.label}</button>)}
-          {e.trash ? null : <><span className="grow" />
+          {e.trash || e.archived ? null : <><span className="grow" />
             <button type="button" className="cu-b danger" onClick={() => api.trash(c, e)}>{t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}</button></>}
         </div>
         <p className="cu-to">{t("发送至本城", { $key: true })}</p>

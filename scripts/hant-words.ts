@@ -1,13 +1,20 @@
-// Traditional Chinese for pol's own sentences (the pol-… domains), made from
+// The words pol added to V0.2's, in the languages that can be made here.
+//
+// pol's own sentences (the pol-… domains) get their Traditional Chinese from
 // the source text the way V0.2 made its own (sibian-os scripts/l10n.mjs):
 // OpenCC, Taiwan's words for zh-Hant and Hong Kong's for zh-Hant-HK, the
 // latter holding only the sentences that differ. Machine conversion, not a
 // translation: a sentence is the same sentence in other characters.
 //
-//   node scripts/hant-words.ts           writes the two packs
+// The sentences pol added to V0.2's views, in V0.2's own domains, are listed
+// with their English in packages/ui/src/v02/l10n/added.json (V0.2's catalogue
+// does not hold them): their English goes into the English pack and their
+// Traditional Chinese is made the same way.
+//
+//   node scripts/hant-words.ts           writes the packs
 //   node scripts/hant-words.ts --check   exits 1 when they are out of date
 //
-// V0.2's own domains in those packs are left exactly as they are.
+// Everything else in the packs is left exactly as it is.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,9 +43,29 @@ type Pack = Record<string, Record<string, string>>;
 const read = (name: string): Pack => JSON.parse(readFileSync(join(packs, name), "utf8")) as Pack;
 const json = (o: unknown): string => `${JSON.stringify(o, null, 1)}\n`;
 
-/** The pack with its pol-… domains made afresh and V0.2's left alone. */
+interface Added {
+  readonly s: string;
+  readonly ctx?: string;
+  readonly en: string;
+}
+const added = JSON.parse(readFileSync(join(root, "packages/ui/src/v02/l10n/added.json"), "utf8")) as Record<string, Added[]>;
+
+/** Puts what pol added to V0.2's views into V0.2's domains of a pack: a new id at the end, a known one in its place. */
+function withAdded(pack: Pack, text: (x: Added) => string | undefined): void {
+  for (const [domain, list] of Object.entries(added)) {
+    for (const x of list) {
+      const said = text(x);
+      if (said === undefined) continue;
+      pack[domain] ??= {};
+      (pack[domain] as Record<string, string>)[hashId(x.s, x.ctx ?? "")] = said;
+    }
+  }
+}
+
+/** The pack with its pol-… domains made afresh, what pol added to V0.2's views put in, and the rest left alone. */
 function made(name: string, convert: (src: string) => string, only: (src: string, text: string) => boolean): string {
   const pack = Object.fromEntries(Object.entries(read(name)).filter(([domain]) => !domain.startsWith("pol-")));
+  withAdded(pack, (x) => (only(x.s, convert(x.s)) ? convert(x.s) : undefined));
   const ours: Pack = {};
   for (const s of shellWords(root)) {
     if (!s.domain.startsWith("pol-") || s.src === "") continue;
@@ -59,7 +86,15 @@ function made(name: string, convert: (src: string) => string, only: (src: string
   return json(pack);
 }
 
+/** The English pack with the English of what pol added to V0.2's views. */
+function english(): string {
+  const pack = read("en.json");
+  withAdded(pack, (x) => x.en);
+  return json(pack);
+}
+
 const wanted = {
+  "en.json": english(),
   "zh-Hant.json": made("zh-Hant.json", tw, () => true),
   "zh-Hant-HK.json": made("zh-Hant-HK.json", hk, (src) => hk(src) !== tw(src)),
 };
@@ -72,4 +107,4 @@ for (const [name, text] of Object.entries(wanted)) {
   else writeFileSync(path, text);
 }
 if (process.argv.includes("--check") && stale > 0) process.exit(1);
-console.info(stale === 0 ? "Traditional Chinese for pol's sentences is up to date" : `wrote ${stale} pack(s)`);
+console.info(stale === 0 ? "the packs hold what pol added, up to date" : `wrote ${stale} pack(s)`);
