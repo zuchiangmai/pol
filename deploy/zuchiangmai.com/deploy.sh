@@ -279,8 +279,13 @@ send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer
 on_machine "Node, nginx and the release's dependencies" <<'REMOTE'
 # Node from nodejs.org, checked against its published SHA-256, unless this version is already here.
 if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
+  case "$(uname -m)" in
+  x86_64) arch=x64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) echo "no Node build for $(uname -m) on nodejs.org" >&2; exit 1 ;;
+  esac
   tmp=$(mktemp -d)
-  file=node-$NODE_VERSION-linux-x64.tar.xz
+  file=node-$NODE_VERSION-linux-$arch.tar.xz
   curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$file" -o "$tmp/$file"
   curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
   (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c -)
