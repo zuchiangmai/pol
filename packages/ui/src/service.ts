@@ -4,8 +4,9 @@
 // pages not moved yet, so dsh's registry lives in a context of its own, where
 // `slots` means dsh's.
 //
-// An app shows a view by name (ctx.slots.show); a view of that name that
-// came with pol (src/views) is put into dsh's registry: the app's own page
+// An app shows a view by name (ctx.slots.show); when the app came with pol (a
+// row of pol's own tree, or an installed app pol published), a view of that
+// name that came with pol (src/views) is put into dsh's registry: the app's own page
 // into the keyed slot city.app under the app's name, any other view into the
 // place it names. It is taken out when the app unloads. The shell asks for
 // the one box all of it is drawn in (`surface`) and puts that box on the page.
@@ -103,6 +104,8 @@ const SHELL_PAGES: Readonly<Record<string, string>> = {
 };
 /** The first part of the shell's own addresses: such a path is pol's already. */
 const POL_PAGES: ReadonlySet<string> = new Set(["app", "me", "notes", "new", "receive", "give", "login", "settings", "workshop", "push"]);
+/** The publisher of the apps that come with pol (packages/app-workshop POL). A resident's listing is published under their DID. */
+const POL = "pol";
 
 /** pol's view of the city in V0.2's shape (os.ts). */
 function cityOf(view: CityView): OsCity | null {
@@ -475,6 +478,13 @@ export class UiService extends Service {
     // the app's own page into city.app under the app's name, any other into the place it names. It comes out with the app.
     const pol = ctx.slots as SlotService;
     const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;
+    // A view that came with pol is drawn only for an app that came with pol: a row of pol's own tree (no installed
+    // app goes by the plugin's name), or an installed app pol published (packages/device apps.ts Installed.publisher,
+    // market.ts appId). A plugin is known here by its name only, the short name of an installed app, which apps by
+    // other publishers may share: when any running app of that name is not pol's, the view is not drawn with its api,
+    // whatever view it names, and the shell draws the app's own page.
+    const ours = (plugin: string): boolean =>
+      (apps()?.list() ?? []).filter((a) => a.name === plugin && a.enabled !== false).every((a) => a.publisher === POL);
     const sync = (): void => {
       const now = new Map(pol.shown().map((s) => [keyOf(s.plugin, s.view), s]));
       for (const [key, entry] of m.entries) {
@@ -491,7 +501,7 @@ export class UiService extends Service {
       }
       for (const [key, s] of now) {
         const view = VIEWS.get(s.view);
-        if (m.entries.has(key) || !view) continue;
+        if (m.entries.has(key) || !view || !ours(s.plugin)) continue;
         const page = view.slot === undefined;
         if (page && [...m.entries.values()].some((e) => e.page && e.plugin === s.plugin)) {
           ctx.logger("ui").warn(`${s.plugin} shows ${s.view} as its page, and has a page already`);

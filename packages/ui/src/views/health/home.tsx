@@ -182,6 +182,8 @@ export interface HomeProps {
   onReload?(): void;
   go(path: string): void;
   nameOf(id: string): string;
+  /** pol: opens a value the person entered by hand, to change or delete it (record.tsx); without it nothing opens */
+  open?(r: LatestRow): void;
 }
 
 export function Home(p: HomeProps) {
@@ -281,6 +283,7 @@ export function Home(p: HomeProps) {
               report={g.category === "body" ? scans[0] : undefined}
               go={p.go}
               nameOf={p.nameOf}
+              open={p.open}
             />
           ))}
         </div>
@@ -299,12 +302,14 @@ function CategoryCard({
   report,
   go,
   nameOf,
+  open,
 }: {
   category: Category;
   rows: LatestRow[];
   report: BodyScan | undefined;
   go: (path: string) => void;
   nameOf: (id: string) => string;
+  open?: (r: LatestRow) => void;
 }) {
   const [all, setAll] = useState(false);
   /* 顺序由 groupLatest 定：关键的几项在前，其余新的在前 */
@@ -314,6 +319,18 @@ function CategoryCard({
   const folds = rest.length > SHOWN + 1;
   const listed = folds && !all ? rest.slice(0, SHOWN) : rest;
   const lab = category === "lab";
+  /* pol: only what the person entered by hand opens; a lab's, a staff member's or a device's value does not */
+  const opens = (r: LatestRow): (() => void) | undefined => (open && sourceKind(r) === "manual" ? () => open(r) : undefined);
+  const tap = (r: LatestRow, body: ReactNode): ReactNode => {
+    const act = opens(r);
+    return act ? (
+      <button type="button" className="h-open" onClick={act}>
+        {body}
+      </button>
+    ) : (
+      body
+    );
+  };
   return (
     <section className="h-cat" data-cat={category} aria-label={label(category)}>
       <header className="h-cat-h">
@@ -327,11 +344,16 @@ function CategoryCard({
         <ul className="h-vals">
           {top.map((r) => (
             <li key={r.code} className="h-val">
-              <b>
-                <Value s={shownOf(r)} lab={lab} />
-              </b>
-              <span className="h-val-n">{metricName(r.code, r.name)}</span>
-              {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
+              {tap(
+                r,
+                <>
+                  <b>
+                    <Value s={shownOf(r)} lab={lab} />
+                  </b>
+                  <span className="h-val-n">{metricName(r.code, r.name)}</span>
+                  {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
+                </>,
+              )}
             </li>
           ))}
         </ul>
@@ -340,14 +362,19 @@ function CategoryCard({
       {listed.length ? (
         <ul className="h-rest">
           {listed.map((r) => (
-            <li key={r.code} className="h-row">
-              <span className="h-n">
-                {metricName(r.code, r.name)}
-                {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
-              </span>
-              <span className="h-v">
-                <Value s={shownOf(r)} lab={lab} />
-              </span>
+            <li key={r.code} className={opens(r) ? "h-row h-row-open" : "h-row"}>
+              {tap(
+                r,
+                <>
+                  <span className="h-n">
+                    {metricName(r.code, r.name)}
+                    {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
+                  </span>
+                  <span className="h-v">
+                    <Value s={shownOf(r)} lab={lab} />
+                  </span>
+                </>,
+              )}
             </li>
           ))}
         </ul>

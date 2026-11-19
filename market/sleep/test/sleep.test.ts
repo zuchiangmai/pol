@@ -38,7 +38,8 @@ test("a night is kept on this device; sharing signs only its index, and it can b
   expect(device.records()).toHaveLength(0);
   const text = await device.text();
   expect(text).toContain("11月18日 周三");
-  expect(text).toContain("7 小时 0 分 · 23:30–06:30");
+  // A night's length is written as the view that came with pol writes it: no 「0 分」.
+  expect(text).toContain("7 小时 · 23:30–06:30");
   expect(text).toContain("85");
   expect(text).not.toContain("已分享");
 

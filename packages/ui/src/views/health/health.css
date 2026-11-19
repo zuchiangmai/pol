@@ -275,6 +275,13 @@
   .h-rest { list-style: none; margin: 0; padding: 0; }
   .h-rest .h-row:last-child { border-block-end: 0; }
   .h-rest .h-row:first-child { padding-block-start: 0; }
+  /* pol: a value the person entered by hand opens for a change (record.tsx): the value is a button, laid out as before */
+  .h-open { all: unset; box-sizing: border-box; display: block; inline-size: 100%; border-radius: 8px; cursor: pointer; }
+  .h-open:hover { background: color-mix(in srgb, var(--h-card), var(--h-ink) 4%); }
+  .h-open:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
+  .h-row-open { padding-block: 0; }
+  .h-row-open .h-open { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-block: 11px; }
+  .h-rest .h-row-open:first-child .h-open { padding-block-start: 0; }
   /* 卡片底部的来源：一行排不下就折行，不再一个来源占一行 */
   .h-srcs { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-block-start: 12px; border-block-start: 1px solid var(--h-line); }
   /* 身体组成卡里的「身体成分报告」：卡里的一块浅底，点进报告页 */

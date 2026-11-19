@@ -52,7 +52,7 @@ const row = (over: Partial<ExportRow> = {}): ExportRow => ({
   ...over,
 });
 const labels = {
-  head: ["日期", "时间", "时区", "结束时间", "类别", "指标", "数值", "单位", "参考范围", "高低", "来源", "指标代码"],
+  head: ["日期", "时间", "时区", "结束时间", "类别", "指标", "数值", "单位", "参考范围", "高低", "来源", "指标编号"],
   group: (g: string) => `组:${g}`,
   name: (code: string, name: string) => (code === "loinc:29463-7" ? "体重" : name),
   unit: (u: string) => (u === "/min" ? "次/分" : u),

@@ -101,10 +101,12 @@ export function sleepIndex(bed: number, wake: number, quality: number): number {
 
 const indexOf = (n: Night): number => sleepIndex(n.bed, n.wake, n.quality);
 
-/** 7 小时 30 分 */
+/** 7 小时 30 分, 7 小时, 45 分: as the view that came with pol writes a night's length. */
 function length(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));
-  return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? (m ? `${h} 小时 ${m} 分` : `${h} 小时`) : `${m} 分`;
 }
 
 const mean = (values: readonly number[]): number => values.reduce((sum, x) => sum + x, 0) / values.length;

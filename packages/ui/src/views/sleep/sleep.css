@@ -79,7 +79,6 @@
 .sl-bar .col i { display: block; width: 100%; border-radius: 6px 6px 3px 3px; }
 .sl-bar .col i.a { background: var(--a); } .sl-bar .col i.b { background: var(--b); } .sl-bar .col i.c { background: var(--c); } .sl-bar .col i.d { background: var(--d); }
 .sl-bar .col i.none { height: 6px; border: 1.5px dashed var(--line); background: none; }
-.sl-bar .h { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.2em; }
 .sl-bar .d { font-size: 12px; color: var(--muted); }
 .sl-bar.on { background: var(--sl-soft); }
 .sl-bar.on .d { color: var(--ink); font-weight: 700; }

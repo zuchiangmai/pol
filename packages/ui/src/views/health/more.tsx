@@ -215,21 +215,27 @@ export function More({
       <h3 className="h-sect" id="h-more-src">
         {t("数据来源")}
       </h3>
+      {/* pol: a source whose service the host does not offer (deps.offers) has no row; it gets one when it can be used */}
       <ul className="h-rows" aria-labelledby="h-more-src">
-        <li>
-          <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
-        </li>
+        {deps.offers.whoop ? (
+          <li>
+            <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
+          </li>
+        ) : null}
         <li>
           <AppleRow deps={deps} changed={changed} dbReady={dbReady} />
         </li>
-        <li>
-          <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.os.go("health/add")} />
-        </li>
-        <li>
-          <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={scan} />
-        </li>
+        {deps.offers.models ? (
+          <li>
+            <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.os.go("health/add")} />
+          </li>
+        ) : null}
+        {deps.offers.lab ? (
+          <li>
+            <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={scan} />
+          </li>
+        ) : null}
       </ul>
-      {/* pol: sources that are not offered yet are not named here; each gets its row when it can be used */}
 
       <h3 className="h-sect" id="h-more-out">
         {t("备份与导出")}

@@ -29,6 +29,8 @@ const hm = (min) => {
 const band = (s) => (s >= 85 ? "a" : s >= 70 ? "b" : s >= 50 ? "c" : "d");
 const period = (b) => (b.span === "week" ? `${dayShort(shift(b.day, -6))} – ${dayShort(b.day)}` : dayShort(b.day));
 const STAGES = () => [["deep", t("深睡"), 2], ["rem", t("快速眼动"), 3], ["light", t("浅睡"), 1], ["awake", t("清醒"), 0]];
+/* pol: a shared night's or week's hours (half hours) in the same words as a night's length */
+const hours = (h) => hm(Math.round(h * 60));
 
 export function SleepView({ os, sub, api }) {
   const tick = useTick(os, ["sleep/*", "id/*", "name/*"], { also: [api.watch] });
@@ -124,7 +126,8 @@ function Hero({ all, day, prev, next, setPick }) {
         {n.segs.map(([at, len, code], k) => <i key={k} className={"k" + code} style={{ left: (at / total) * 100 + "%", width: Math.max(0.3, (len / total) * 100) + "%" }} />)}
       </div>
       {staged ? <ul className="sl-stages">
-        {STAGES().map(([k, label, code]) => <li key={k}><i className={"k" + code} />{label}<b>{hm(n[k])}</b></li>)}
+        {/* pol: a stage the source did not record (no REM from some watches) is left out, not written as 0 分 */}
+        {STAGES().filter(([k]) => n[k] > 0).map(([k, label, code]) => <li key={k}><i className={"k" + code} />{label}<b>{hm(n[k])}</b></li>)}
       </ul> : null}
       <p className="sl-parts">
         <span>{t("时长")} <b>{s.duration}</b></span>
@@ -144,14 +147,14 @@ function Week({ all, day, setPick }) {
         {list.map((d) => {
           const n = all.get(d), s = n ? scoreOf(n, all).score : null;
           return (
-            <button type="button" key={d} className={"sl-bar" + (d === day ? " on" : "")} disabled={!n} onClick={() => setPick(d)} aria-label={dayLong(d)}>
+            /* pol: a bar's length is said, not written under it: the night picked shows it above, in the one way lengths are written */
+            <button type="button" key={d} className={"sl-bar" + (d === day ? " on" : "")} disabled={!n} onClick={() => setPick(d)} aria-label={n ? `${dayLong(d)} ${hm(n.asleep)}` : dayLong(d)}>
               <span className="col">{n ? <i className={band(s)} style={{ height: Math.min(100, (n.asleep / 600) * 100) + "%" }} /> : <i className="none" />}</span>
-              <span className="h">{n ? (n.asleep / 60).toFixed(1) : ""}</span>
               <span className="d">{weekday(d)}</span>
             </button>);
         })}
       </div>
-      {w ? <p className="meta">{t("平均 {h} 小时", { h: w.hours })}{w.regular !== null ? " · " + t("规律 {n}", { n: w.regular }) : ""}</p> : null}
+      {w ? <p className="meta">{t("平均 {time}", { time: hm(w.asleep) })}{w.regular !== null ? " · " + t("规律 {n}", { n: w.regular }) : ""}</p> : null}
     </div>);
 }
 
@@ -174,7 +177,7 @@ function Share({ os, api, tick, run, all, day }) {
       </div>
       {body ? <p className="sl-preview">
         <b className={band(body.score)}>{body.score}</b>
-        <span>{t("{n} 小时", { n: body.hours })}</span>
+        <span>{hours(body.hours)}</span>
         {body.regular !== undefined ? <span>{t("规律 {n}", { n: body.regular })}</span> : null}
         {body.nights ? <span>{t("{n} 夜", { n: body.nights })}</span> : null}
       </p> : null}
@@ -196,7 +199,7 @@ function Import({ api, primary = false }) {
       {job ? <div className="sl-prog" role="progressbar" aria-valuenow={Math.round(job.p * 100)} aria-valuemin={0} aria-valuemax={100}>
         <i style={{ width: job.p * 100 + "%" }} /><span>{t("读取 {p}%", { p: Math.round(job.p * 100) })}</span></div>
         : <button type="button" className={"btn" + (primary ? " primary sl-moon" : "")} onClick={() => input.current.click()}>{t("导入")}</button>}
-      {meta && !job && !primary ? <span className="meta">{fmt.date(meta.at)} · {meta.kind === "hc" ? "Health Connect" : t("苹果健康")}</span> : null}
+      {meta && !job && !primary ? <span className="meta">{fmt.date(meta.at)} · {meta.kind === "hc" ? "Health Connect" : t("Apple 健康")}</span> : null}
     </div>);
 }
 
@@ -243,7 +246,7 @@ function Feed({ os, api, tick }) {
             <Raw html={sigil(r.by, 44)} />
             <span className="grow">
               <strong>{os.name(r.by)} <Unsent pending={r.pending} /></strong>
-              <span>{period(r.body)} · {t("{n} 小时", { n: r.body.hours })}{r.body.regular !== undefined ? " · " + t("规律 {n}", { n: r.body.regular }) : ""}</span>
+              <span>{period(r.body)} · {hours(r.body.hours)}{r.body.regular !== undefined ? " · " + t("规律 {n}", { n: r.body.regular }) : ""}</span>
             </span>
             {r.says.length ? <span className="sl-n"><Raw html={TALK} />{r.says.length}</span> : null}
             <span className={"sl-badge " + band(r.body.score)}>{r.body.score}</span>
@@ -268,7 +271,7 @@ function Detail({ os, api, tick, run, id }) {
         <p className="meta">{b.span === "week" ? t("{range} 当周", { range: period(b) }) : dayLong(b.day)}</p>
         <Dial score={b.score} size={132} />
         <p className="sl-stats">
-          <span>{t("{n} 小时", { n: b.hours })}</span>
+          <span>{hours(b.hours)}</span>
           {b.regular !== undefined ? <span>{t("规律 {n}", { n: b.regular })}</span> : null}
           {b.nights ? <span>{t("{n} 夜", { n: b.nights })}</span> : null}
         </p>

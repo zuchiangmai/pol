@@ -6,7 +6,7 @@ import type { ExportRow } from "../export-csv.ts";
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
-import { enterManual, type ManualEntry } from "../lib/health/db/manual.ts";
+import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom } from "../lib/health/db/merge.ts";
 import { createMetrics, ingestOcr, learnAliases, type NewMetric, type OcrCandidates, type OcrInput, userMetrics } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
@@ -64,6 +64,8 @@ export interface LatestRow {
   by?: string;
   /** 带比较符的值（<0.5）：显示时要带上，不当成精确值 */
   cmp?: "<" | ">" | "<=" | ">=";
+  /** pol: for an entry made by hand, the value and unit as typed (detail.raw), to open it for a change */
+  raw?: { value: number | string; unit?: string };
 }
 
 /** 一次身体成分测量（seca mBCA Pro）：同一检测室设备、同一时刻、带 x:seca/ 指标的那一组值 */
@@ -136,6 +138,18 @@ function comparatorOf(detail: unknown): "<" | ">" | "<=" | ">=" | undefined {
   }
 }
 
+/** pol: the value and unit an entry made by hand was typed with (manual.ts writes them to detail.raw) */
+function rawOf(detail: unknown): LatestRow["raw"] {
+  if (typeof detail !== "string") return undefined;
+  try {
+    const raw = (JSON.parse(detail) as { raw?: { value?: unknown; unit?: unknown } }).raw;
+    if (!raw || (typeof raw.value !== "number" && typeof raw.value !== "string")) return undefined;
+    return { value: raw.value, ...(typeof raw.unit === "string" ? { unit: raw.unit } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
 /** LIKE 的通配符转义 */
 const like = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -165,6 +179,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           if (!r) continue;
           const by = r.connector === "staff" ? (parseMeta(r.import_meta) as { by?: string }).by : undefined;
           const cmp = comparatorOf(r.detail);
+          const raw = r.connector === "manual" && !r.corrected ? rawOf(r.detail) : undefined;
           out.push({
             code: r.code,
             name: r.name,
@@ -181,6 +196,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
             ...(by ? { by } : {}),
             /* 更正过的值：原来的比较符不再算数 */
             ...(cmp && !r.corrected ? { cmp } : {}),
+            ...(raw ? { raw } : {}),
           });
         }
       } finally {
@@ -248,6 +264,18 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     enterManual(a: { entries: ManualEntry[] }) {
       const r = enterManual(db, a.entries, { now: now() });
       return { written: r.written, rejected: r.rejected };
+    },
+
+    /** pol: an entry made by hand, changed (manual.ts editManual). A value the database refuses throws rejected and changes nothing */
+    editManual(a: { key: ManualKey; entry: ManualEntry }) {
+      const r = editManual(db, a.key, a.entry, { now: now() });
+      return { written: r.written };
+    },
+
+    /** pol: an entry made by hand, deleted (manual.ts removeManual) */
+    removeManual(a: { key: ManualKey }) {
+      removeManual(db, a.key, { now: now() });
+      return {};
     },
 
     /** 收到的结果入库（inbox.ts 的 ingest 经它进来）。plain 不落盘：原始文件（import.blob）还没有，见 store/blobs 的待定 */

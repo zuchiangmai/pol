@@ -13,7 +13,7 @@ import { MetricPicker, TopBar, UnitChoice } from "./parts.tsx";
 
 const t = domain("health");
 
-const why = (w: string): string => {
+export const why = (w: string): string => {
   switch (w) {
     case "metric":
       return t("请先选择指标");
@@ -70,7 +70,8 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
   return (
     <div className="h-page h-form">
       {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} /> : <TopBar title={t("记录")} />}
-      {metric ? null : (
+      {/* pol: the lab-report reader only when the host serves its model files (deps.offers) */}
+      {metric || !deps.offers.models ? null : (
         <>
           <ReportImport deps={deps} changed={changed} onBusy={setReading} />
           {reading ? null : <p className="h-or">{t("或手动填写")}</p>}

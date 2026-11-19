@@ -186,7 +186,8 @@ export function MetricPicker({ db, manual, onPick, label }: { db: Deps["db"]; ma
   return (
     <div className="h-pick">
       <div className="h-find">
-        <Input label={label} placeholder={t("搜索指标名称或代码")} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+        {/* pol: 编号, a measure's number (loinc:…): 代码 reads as program code in Traditional Chinese */}
+        <Input label={label} placeholder={t("搜索指标名称或编号")} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
       </div>
       {!q.trim() && common.length ? (
         <ul className="h-common" aria-label={t("常用")}>

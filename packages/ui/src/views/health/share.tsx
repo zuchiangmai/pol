@@ -64,7 +64,7 @@ const sourceLabel = (s: string): string => {
 };
 
 const labels = (): CsvLabels => ({
-  head: [t("日期"), t("时间"), t("时区"), t("结束时间"), t("类别"), t("指标"), t("数值"), t("单位"), t("参考范围"), t("高低"), t("来源"), t("指标代码")],
+  head: [t("日期"), t("时间"), t("时区"), t("结束时间"), t("类别"), t("指标"), t("数值"), t("单位"), t("参考范围"), t("高低"), t("来源"), t("指标编号")],
   group: groupLabel,
   name: metricName,
   unit: (u) => (u === "/min" ? t("次/分") : u),
