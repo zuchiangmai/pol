@@ -1,0 +1,221 @@
+/* 各页共用的小零件：顶栏、横幅、底部标签、指标搜索。界面文字用 t()，原文是简体，不拼接。 */
+import { ChevronLeft, ChevronRight, CirclePlus, Ellipsis, LayoutDashboard, QrCode } from "lucide-react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { CHEVRON } from "../../v02/lib/frame.js";
+import { domain } from "../../v02/lib/i18n.js";
+import { Button } from "../../v02/ui/button";
+import { Input } from "../../v02/ui/input";
+import type { MetricHit } from "./db/handlers.ts";
+import type { Deps } from "./deps.ts";
+import { unitLabel } from "./model.ts";
+import { codesNamed, metricName } from "./names.ts";
+
+const t = domain("health");
+
+/** 顶栏：左边回桌面（首页）或回首页（别的页），中间标题，右边按钮 */
+export function TopBar({ title, sub, back, right, onBack }: { title: string; sub?: string; back: "desk" | "page"; right?: ReactNode; onBack?: () => void }) {
+  return (
+    <header className="h-top">
+      {back === "desk" ? (
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: V0.2's chevron icon, a constant SVG (lib/frame.js)
+        <button type="button" className="home" data-home aria-label={t("返回桌面")} dangerouslySetInnerHTML={{ __html: CHEVRON }} />
+      ) : (
+        <Button variant="ghost" className="h-back" aria-label={t("返回")} onClick={onBack}>
+          <ChevronLeft />
+        </Button>
+      )}
+      <div className="h-top-t">
+        <h1>{title}</h1>
+        {sub ? <p>{sub}</p> : null}
+      </div>
+      <div className="h-top-r">{right}</div>
+    </header>
+  );
+}
+
+/** 分组列表里的一行（放在 <ul className="h-rows"> 的 <li> 里）：左边图标和名字，右边当前状态，点了进下一层。
+    tone 给状态上色：ok 强调色、warn 提醒色 */
+export function RowButton({
+  icon,
+  label,
+  value,
+  tone,
+  onClick,
+}: {
+  icon?: ReactNode;
+  label: string;
+  value?: ReactNode;
+  tone?: "ok" | "warn";
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className="h-rowbtn" onClick={onClick}>
+      {icon ? (
+        <span className="h-rowbtn-i" aria-hidden="true">
+          {icon}
+        </span>
+      ) : null}
+      <span className="h-rowbtn-l">{label}</span>
+      {value ? (
+        <span className="h-rowbtn-v" data-tone={tone}>
+          {value}
+        </span>
+      ) : null}
+      <ChevronRight aria-hidden="true" />
+    </button>
+  );
+}
+
+export type Tone = "ok" | "warn" | "info";
+export function Banner({ tone = "info", children, onClick, action }: { tone?: Tone; children: ReactNode; onClick?: () => void; action?: ReactNode }) {
+  const body = (
+    <>
+      <span className="h-dot" aria-hidden="true" />
+      <span className="h-banner-t">{children}</span>
+    </>
+  );
+  return (
+    <div className="h-banner" data-tone={tone} role="status">
+      {onClick ? (
+        <Button variant="ghost" className="h-banner-b" onClick={onClick}>
+          {body}
+        </Button>
+      ) : (
+        body
+      )}
+      {action}
+    </div>
+  );
+}
+
+type At = "home" | "add" | "more";
+const NAV: { id: At; path: string; icon: ReactNode }[] = [
+  { id: "home", path: "health", icon: <LayoutDashboard /> },
+  { id: "add", path: "health/add", icon: <CirclePlus /> },
+  { id: "more", path: "health/more", icon: <Ellipsis /> },
+];
+const navLabel = (id: At) => (id === "home" ? t("看板") : id === "add" ? t("记录") : t("更多"));
+
+/** 手机：浮在内容下方的圆角胶囊（宽屏由 CSS 隐藏，改用侧栏） */
+export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) {
+  return (
+    <div className="h-tabs">
+      <nav aria-label={t("导航")}>
+        {NAV.map((n) => (
+          <Button key={n.id} variant="ghost" className="h-tab" aria-current={at === n.id ? "page" : undefined} onClick={() => go(n.path)}>
+            {n.icon}
+            <span>{navLabel(n.id)}</span>
+          </Button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/** 宽屏（≥720px）：左侧栏，手机由 CSS 隐藏 */
+export function SideNav({ at, go }: { at: At | null; go: (path: string) => void }) {
+  return (
+    <nav className="h-side" aria-label={t("导航")}>
+      <p className="h-side-t">{t("健康")}</p>
+      {NAV.map((n) => (
+        <Button key={n.id} variant="ghost" className="h-side-i" aria-current={at === n.id ? "page" : undefined} onClick={() => go(n.path)}>
+          {n.icon}
+          <span>{navLabel(n.id)}</span>
+        </Button>
+      ))}
+      <span className="h-side-sp" />
+      <Button variant="ghost" className="h-side-i" onClick={() => go("health/id")}>
+        <QrCode />
+        <span>{t("身份码")}</span>
+      </Button>
+    </nav>
+  );
+}
+
+/** 搜指标：打字就搜（代码或名称），点一项交出。manual 为真时只列能手填的 */
+/** 手动填写时还没搜，先列出这几个常用的，点一下就选上：体重、收缩压、舒张压、心率、血糖、体温 */
+const COMMON = ["loinc:29463-7", "loinc:8480-6", "loinc:8462-4", "loinc:8867-4", "loinc:2339-0", "loinc:8310-5"];
+
+export function MetricPicker({ db, manual, onPick, label }: { db: Deps["db"]; manual?: boolean; onPick: (m: MetricHit) => void; label: string }) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<MetricHit[] | null>(null);
+  const [common, setCommon] = useState<MetricHit[]>([]);
+  /* 库还没开好就搜，请求会被拒（worker 还没有），结果悄悄丢掉；所以等库就绪再搜，就绪了自动重搜 */
+  const ready = useSyncExternalStore(db.subscribe, db.status).state === "ready";
+  useEffect(() => {
+    if (!manual || !ready) return;
+    let live = true;
+    db.rpc
+      .metricsByCode({ codes: COMMON })
+      .then((found) => {
+        if (live) setCommon(COMMON.flatMap((c) => found.filter((m) => m.code === c)));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [manual, db, ready]);
+  useEffect(() => {
+    if (!q.trim() || !ready) return setHits(null);
+    let live = true;
+    /* 目录按英文名搜；界面语言的名字（names.ts）另外按代码取，排在前面 */
+    const named = codesNamed(q);
+    Promise.all([db.rpc.searchMetrics({ q, manual }), named.length ? db.rpc.metricsByCode({ codes: named }) : Promise.resolve([])])
+      .then(([found, local]) => {
+        if (!live) return;
+        const fit = local.filter((m) => !manual || m.agg === "instant" || m.agg === "cumulative");
+        const seen = new Set(fit.map((m) => m.code));
+        setHits([...fit, ...found.filter((m) => !seen.has(m.code))]);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [q, manual, db, ready]);
+  return (
+    <div className="h-pick">
+      <div className="h-find">
+        <Input label={label} placeholder={t("搜索指标名称或代码")} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+      </div>
+      {!q.trim() && common.length ? (
+        <ul className="h-common" aria-label={t("常用")}>
+          {common.map((m) => (
+            <li key={m.code}>
+              <Button onClick={() => onPick(m)}>{metricName(m.code, m.name)}</Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hits && !hits.length ? <p className="h-note">{t("未找到指标")}</p> : null}
+      {hits?.length ? (
+        <ul className="h-hits">
+          {hits.map((m) => (
+            <li key={m.code}>
+              <Button variant="ghost" className="h-hit" onClick={() => onPick(m)}>
+                <span className="h-hit-n">{metricName(m.code, m.name)}</span>
+                <span className="h-hit-c">
+                  {m.code}
+                  {m.unit ? ` · ${unitLabel(m.unit)}` : ""}
+                </span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** 单位的几个选项：多单位的指标不预选，没选不能保存 */
+export function UnitChoice({ units, value, onChange, label }: { units: string[]; value: string | null; onChange: (u: string) => void; label: string }) {
+  return (
+    <fieldset className="h-seg">
+      <legend>{label}</legend>
+      {units.map((u) => (
+        <Button key={u} variant={value === u ? "primary" : "secondary"} aria-pressed={value === u} onClick={() => onChange(u)}>
+          {unitLabel(u) || u || t("无单位")}
+        </Button>
+      ))}
+    </fieldset>
+  );
+}

@@ -78,10 +78,26 @@ export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "
 
 /** The archive as people see it: everything added, less what someone in office hid. Newest first. */
 export async function readArchive(store: AppServices["store"], city: CityView): Promise<Item<Material>[]> {
-  const [items, hidden] = await Promise.all([Materials.list(store, { to: city.did }), Hidden.list(store, { to: city.did })]);
+  const [items, hidden, marks] = await Promise.all([
+    Materials.list(store, { to: city.did }),
+    Hidden.list(store, { to: city.did }),
+    Marks.list(store, { to: city.did }),
+  ]);
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
   const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
-  return items.filter((item) => !gone.has(ref(item.by, item.key)));
+  // 档案馆's own marks (arc/mark, keyed by the item's ref): what its author put away, hid or keeps to themselves,
+  // and what a coordinator in office hid or put away, is not for the city's other pages either. The newest
+  // mark of each signer is the one that stands; "open" takes that signer's earlier mark back. (A host hiding
+  // an item of their own event is 档案馆's to judge: it knows the events.)
+  const authors = new Map(items.map((item) => [ref(item.by, item.key), item.by]));
+  for (const mark of marks) {
+    if (mark.body.to === "open") continue;
+    const byAuthor = authors.get(mark.key) === mark.by;
+    const byCoordinator = coordinators.has(mark.by) && mark.body.to !== "mine";
+    if (byAuthor || byCoordinator) gone.add(mark.key);
+  }
+  return items.filter((item) => item.body.private !== true && !gone.has(ref(item.by, item.key)));
 }
 
 /** An http(s) address, or undefined: the only links a page will draw. */

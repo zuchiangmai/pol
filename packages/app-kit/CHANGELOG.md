@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.12 — 2026-11-19
+
+- `readArchive` 也照档案馆的 `arc/mark` 过滤：作者收起、隐藏、不公开的，和在任协调者隐藏、收起的，城里别的页面（广场、回声）不再读到；`private` 的素材也不读。
+- `views/health.ts`、`views/health-desk.ts`、`views/garden.ts`、`views/archive.ts` 等各应用的约定。
+
 ## 0.1.11 — 2026-11-19
 
 - 数据页：一次读取结束时应用已经卸了，不再去重画（原来会留下一个没人接的错误）。
