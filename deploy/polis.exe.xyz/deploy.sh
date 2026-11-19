@@ -113,6 +113,11 @@ systemctl --no-pager --lines=4 status pol-iroh-relay
 for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 nobody=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
 echo "relay pass for nobody: $(curl -fsS -X POST -H "X-Iroh-NodeId: $nobody" http://127.0.0.1:4100/.well-known/pol-near/_access)"
+# A release with its node_modules is a few hundred MB, and the disk is 25 GB:
+# keep the live one and the one before it (to roll back to), no more.
+cd /srv/pol-releases
+ls -1t | grep -vxF "$(basename "$RELEASE")" | tail -n +2 | while read -r old; do rm -rf -- "/srv/pol-releases/$old"; done
+echo "releases kept: $(ls -1 /srv/pol-releases | tr '\n' ' ')"
 REMOTE
 
 echo "== check"
