@@ -97,7 +97,7 @@ export interface LogEntry {
   readonly type: string;
   readonly at: number;
   readonly by: string;
-  /** The filter it falls under: gate, invite, coord, events. */
+  /** The filter it falls under: gate, invite, coord, events, look, apps, server. */
   readonly kind: string;
   readonly who?: string;
   readonly on?: boolean;
@@ -112,6 +112,12 @@ export interface LogEntry {
   readonly n?: number;
   /** The city put on the public list (true) or taken off it (false): V0.2's polis/open. */
   readonly open?: boolean;
+  /** A change of the city's card (V0.2's polis/edit): which of its name and description it changed. */
+  readonly fields?: readonly ("name" | "about")[];
+  /** A review of an event (V0.2's polis/review): the event's title; empty when its record is not held. */
+  readonly title?: string;
+  /** A default install or a takedown (V0.2's polis/default, polis/delist): the app's title; empty when no listing here names it. */
+  readonly name?: string;
 }
 
 /** A city as V0.2's embassy views read it, built from pol's chain. */

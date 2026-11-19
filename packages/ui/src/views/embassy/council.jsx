@@ -21,7 +21,7 @@ export function Facts({ os, c, who }) {
   if (!p) return null;
   return (
     <dl className="em-facts">
-      <dt>{t("入城", { $ctx: "事实的一项：什么时候入城、到现在几天" })}</dt><dd>{p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : t("{date} · {n} 天", { date: when(p.at), n: p.days })}</dd>
+      <dt>{t("入城", { $ctx: "事实的一项：什么时候入城、到现在几天" })}</dt><dd>{p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : p.days ? t("{date} · {n} 天", { date: when(p.at), n: p.days }) : t("今天")}</dd>
       {p.via.kind === "found" ? null : <><dt>{t("入城方式")}</dt><dd>{viaLine(os, p)}</dd></>}
       <dt>{t("现任", { $ctx: "事实的一项：这个人现在担任的角色" })}</dt><dd>{roles(p).length ? fmt.list(roles(p)) : t("无", { $ctx: "事实的一项：没有担任任何角色" })}</dd>
       <dt>{t("经其入城")}</dt><dd>{t("{n} 位", { n: p.brought })}</dd>

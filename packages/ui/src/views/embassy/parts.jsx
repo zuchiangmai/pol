@@ -12,6 +12,8 @@ export const byId = (list) => new Map(list.map((e) => [e.id, e]));
 export const DAYMS = 864e5;
 /* 入城几天（今天进来的算 0 天） */
 export const daysSince = (at, now = Date.now()) => Math.max(0, Math.floor((now - at) / DAYMS));
+/* 入城几天，一句话：今天进来的说「今天」，不说 0 天 */
+export const sinceText = (at, now = Date.now()) => { const n = daysSince(at, now); return n ? t("{n} 天", { n }) : t("今天"); };
 /* 还剩几天（不足一天算一天） */
 export const daysLeft = (until, now = Date.now()) => Math.max(1, Math.ceil((until - now) / DAYMS));
 export const SEAT = () => ({ open: t("待领取", { $ctx: "待领签证的状态：写了名字的人还没来领" }), taken: t("已领取", { $ctx: "待领签证的状态：写了名字的人来领走了" }), revoked: t("已撤回", { $ctx: "待领签证的状态" }), expired: t("已过期", { $ctx: "待领签证的状态" }) });
@@ -56,6 +58,8 @@ export const Card = ({ title, right, children, className = "" }) => (
 );
 export const Scan = ({ api }) => <button type="button" className="em-b ghost" onClick={api.scan}><Ico name="scan" size={18} /><span className="em-hide">{t("扫描申请码")}</span></button>;
 export const Invite = ({ api, c }) => <button type="button" className="em-b primary" onClick={() => api.inviteChooser(c)}><Ico name="plus" size={18} />{t("邀请")}</button>;
+/* pol: what waits for a coordinator's review, one name everywhere in the embassy */
+export const toReview = () => t("待审核", { $ctx: "入城申请：等协调者审核的" });
 
 /* 这个人怎么进来的，一句话；建城的人没有谁准入，空着 */
 export function viaLine(os, p) {
@@ -100,14 +104,17 @@ const rekeyText = (os, e) => {
 export function logText(os, e) {
   switch (e.type) {
     case "polis/found": return t("建立本城");
-    case "polis/edit": return t("修改城的名称和介绍");
+    /* pol: says which of the name and the description the change was to (LogEntry.fields) */
+    case "polis/edit": { const name = e.fields?.includes("name"), about = e.fields?.includes("about");
+      return name && !about ? t("修改城的名称") : about && !name ? t("修改城的简介") : t("修改城的名称和简介"); }
     case "polis/logo": return e.on ? t("更换城的标志") : t("移除城的标志");
     case "polis/home": return e.url ? t("将城的服务器设为 {host}", { host: hostOf(e.url) }) : t("停用城的自有服务器");
     case "polis/open": return e.open ? (e.slug ? t("公开本城 · {slug}", { slug: e.slug }) : t("公开本城")) : t("取消公开本城");
     case "polis/keys": { const what = { deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter" }[e.what] || e.what;
       /* pol: an empty key goes back to the host's own (svc-kit.ts) */
       return e.on === false ? t("{what} 改用主机的密钥", { what, $ctx: "城志：协调者清掉了本城自己的密钥，改用主机运营者配置的那把" }) : t("更换 {what} 密钥", { what }); }
-    case "polis/invite": return e.name ? t("签发待领签证「{name}」", { name: e.name }) : t("创建邀请链接 · {n} 人", { n: e.n });
+    /* pol: an invitation admits one person, so its line has no count */
+    case "polis/invite": return e.name ? t("签发待领签证「{name}」", { name: e.name }) : t("创建邀请链接");
     case "polis/revoke": return e.name ? t("撤回待领签证「{name}」", { name: e.name }) : t("撤回邀请链接");
     case "polis/admit": return e.via === "visa" ? t("领取待领签证「{name}」", { name: e.name }) : e.via === "link" ? t("经邀请链接入城") : t("准入 {who}", { who: os.name(e.who) });
     case "polis/join": return t("申请入城");
@@ -116,9 +123,12 @@ export function logText(os, e) {
     /* pol: a resident leaves on their own (specs/city.md rule 3) */
     case "polis/leave": return t("离开本城");
     /* 同意（polis/approve）和并进别人提议里的 polis/coord 都是 e.approve（apps/embassy/model.js 的 cityLog） */
-    case "polis/delist": return e.on ? t("在本城下架「{name}」", { name: e.name || e.market }) : t("在本城恢复上架「{name}」", { name: e.name || e.market });
+    /* pol: an app that came with pol has no listing in the city, so no record here names it */
+    case "polis/delist": if (!(e.name || e.market)) return e.on ? t("在本城下架一个应用") : t("在本城恢复上架一个应用");
+      return e.on ? t("在本城下架「{name}」", { name: e.name || e.market }) : t("在本城恢复上架「{name}」", { name: e.name || e.market });
     case "polis/feature": return e.market ? t("将「{name}」设为本城工坊的精选", { name: e.name || e.market }) : t("取消本城工坊的精选");
-    case "polis/default": return !e.on ? t("取消「{name}」的默认安装", { name: e.name || e.market })
+    case "polis/default": if (!(e.name || e.market)) return e.on ? t("将一个应用设为本城的默认安装") : t("取消一个应用的默认安装");
+      return !e.on ? t("取消「{name}」的默认安装", { name: e.name || e.market })
       : e.version ? t("将本城的「{name}」指定为 {version}", { name: e.name || e.market, version: e.version }) : t("将「{name}」设为本城的默认安装", { name: e.name || e.market });
     /* 原名：内置应用按看的人的语言写（签的人记下的 orig 是他那时界面上的语言），工坊里的应用写签的时候记下的 */
     case "polis/appname": { const orig = origOf(e); return e.name ? t("将「{orig}」命名为「{name}」", { orig, name: e.name }) : t("恢复「{orig}」的原名", { orig }); }
@@ -139,7 +149,8 @@ export function logText(os, e) {
       return e.name ? t("将 {who} 的名字改为「{name}」", { who: own, name: e.name }) : t("恢复 {who} 的自定名字", { who: own });
     }
     case "polis/ally": return e.on ? t("与 {city} 建交", { city: e.name || hostOf(e.url) }) : t("与 {city} 断交", { city: e.name || hostOf(e.url) });
-    case "polis/review": return e.on ? t("通过「{title}」", { title: e.title || t("未命名") }) : t("退回「{title}」", { title: e.title || t("未命名") });
+    /* pol: 策展's word for a rejection is 驳回 */
+    case "polis/review": return e.on ? t("通过「{title}」", { title: e.title || t("未命名") }) : t("驳回「{title}」", { title: e.title || t("未命名") });
     case "polis/lead": return e.who ? t("指派 {who} 管理「{title}」", { who: os.name(e.who), title: e.title || t("未命名") }) : t("取消「{title}」的活动管理者", { title: e.title || t("未命名") });
     case "polis/places": return t("修改常用地点 · {n} 个", { n: e.n });
     case "polis/decline": return e.title ? t("「{program}」未录取 {who}", { program: e.title, who: os.name(e.who) }) : t("拒绝 {who} 的申请", { who: os.name(e.who) });
@@ -154,6 +165,9 @@ export function logText(os, e) {
     default: return e.type;
   }
 }
-export const KINDS = () => [["", t("全部")], ["gate", t("入城", { $ctx: "城志的类别：申请、准入" })], ["invite", t("邀请")], ["coord", t("协调者")], ["events", t("活动", { $ctx: "城志的类别：策展人、通过和退回活动" })], ["archive", t("档案馆", { $ctx: "城志的类别：集合、发现页的规则" })], ["look", t("外观")], ["ally", t("友城", { $ctx: "控制台的一区：建交了的城、来信、等回应的" })], ["server", t("服务器与密钥")]];
+/* pol: no 档案馆 or 友城 filter (nothing the log reads falls under them: pol has no allies, and the archive's records are not logged here);
+   应用 is what 本城的应用 signs; the keys' filter has the name of their section */
+export const KINDS = () => [["", t("全部")], ["gate", t("入城", { $ctx: "城志的类别：申请、准入" })], ["invite", t("邀请")], ["coord", t("协调者")], ["events", t("活动", { $ctx: "城志的类别：策展人、通过和退回活动" })], ["look", t("外观")],
+  ["apps", t("应用", { $ctx: "城志的类别：本城的默认安装、下架" })], ["server", t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })]];
 /* 城志里在别的应用里做的事：点开写着是在哪个应用里 */
 export const APPS = () => ({ events: t("活动", { $ctx: "城志：这件事是在「活动」应用里做的" }), archive: t("档案馆", { $ctx: "城志：这件事是在「档案馆」应用里做的" }) });

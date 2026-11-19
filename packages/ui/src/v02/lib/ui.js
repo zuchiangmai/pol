@@ -216,16 +216,25 @@ export function bindEdit(n, onSave) {
     n.spellcheck = false;
     n._saved = n.textContent;
     let timer = null;
+    /* pol: one save per value. The pause and the blur both commit; while a save is on its way a commit only notes
+       that it came, and runs once the save is done if the text is no longer the value just saved or tried. */
+    let saving = false, again = false;
     const flag = (t, bad) => { n.dataset.flag = t; n.classList.toggle("bad", !!bad); clearTimeout(n._f); n._f = setTimeout(() => { delete n.dataset.flag; }, 1400); };
+    const text = () => n.textContent.replace(/ /g, " ").trim();
     const commit = async () => {
       clearTimeout(timer); pending.delete(commit);
       if (!n.isConnected) return;
-      const v = n.textContent.replace(/ /g, " ").trim();
+      if (saving) { again = true; return; }
+      const v = text();
       if (!v) n.innerHTML = "";
       if (v === n._saved) return;
-      const r = await onSave(n.dataset.edit, v, n), ok = r !== false && typeof r !== "string";
+      saving = true;
+      let r;
+      try { r = await onSave(n.dataset.edit, v, n); } catch (e) { r = e?.message || false; } finally { saving = false; }
+      const ok = r !== false && typeof r !== "string";
       if (ok) n._saved = v;
       flag(ok ? t("已保存") : typeof r === "string" ? r : t("保存失败"), !ok);
+      if (again) { again = false; if (n.isConnected && text() !== v) commit(); }
     };
     n.addEventListener("input", () => {
       const max = +n.dataset.max || 0;

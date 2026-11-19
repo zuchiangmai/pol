@@ -15,6 +15,7 @@ import type { EmbassyApi, EmbassyCity, EmbassyInvite, EmbassyKey, Standing } fro
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf, readCard, readKeyChanges } from "./card.ts";
 import { cityOf, type Read, readInvites } from "./city.ts";
+import { readElsewhere } from "./elsewhere.ts";
 import { type Act, admit, appoint, leave, mayInvite, readTown, resign, vote } from "./town.ts";
 
 /** The city's keyed services, by V0.2's key kind: DeepSeek is the host's ai service, Soniox its stt. */
@@ -87,13 +88,14 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
       if (view.did === "") {
         read = undefined;
       } else {
-        const [t, invites, card, keyChanges] = await Promise.all([
+        const [t, invites, card, keyChanges, elsewhere] = await Promise.all([
           readTown(ctx.store, view.did),
           readInvites(ctx.store, view.did),
           readCard(ctx.store, view.did),
           readKeyChanges(ctx.store, view.did),
+          readElsewhere(ctx.store, view.did),
         ]);
-        read = cityOf(t, invites, view.label, ctx.clock.now(), card, keyChanges);
+        read = cityOf(t, invites, view.label, ctx.clock.now(), card, keyChanges, elsewhere);
         keys = new Map(invites.filter((v) => !v.removed).map((v) => [v.cid, v.key]));
       }
     } finally {

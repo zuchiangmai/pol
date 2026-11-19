@@ -56,12 +56,13 @@ export function embassyFlows(os, app) {
     });
 
   /* ---------- links and codes ---------- */
+  /* pol: the link itself is not written out (it carries the city's DID, the invitation's CID and its secret): its code, and one way to copy it */
   const linkSheet = async (title, url, line, on) => {
     let svg = "";
-    try { svg = await qr(url); } catch (e) { /* too long for a code: the words only */ }
+    try { svg = await qr(url); } catch (e) { /* too long for a code: the buttons only */ }
     const find = () => on && now(on.c).invites.find((i) => i.key === on.key);
     const first = find();
-    os.sheet(`<h2>${esc(title)}</h2>${svg ? `<div class="qr big${first && !usable(first) ? " off" : ""}">${svg}</div>` : ""}<p class="mono center em-link">${esc(url)}</p>
+    os.sheet(`<h2>${esc(title)}</h2>${svg ? `<div class="qr big${first && !usable(first) ? " off" : ""}">${svg}</div>` : ""}
       <div class="links" style="justify-content:center">${navigator.share ? `<button class="btn primary" data-share>${t("分享")}</button>` : ""}<button class="btn${navigator.share ? "" : " primary"}" data-copy>${t("复制链接")}</button></div><p class="meta center" data-line>${esc(line)}</p>`,
       (box) => {
         box.querySelector("[data-copy]").onclick = async () => { try { await navigator.clipboard.writeText(url); os.toast(t("已复制")); } catch (e) { os.toast(t("复制失败"), true); } };
@@ -82,31 +83,25 @@ export function embassyFlows(os, app) {
         return () => { clearTimeout(timer); off(); };
       });
   };
-  /* pol's invitations do not expire: 长期有效 where V0.2 wrote the end date */
-  const terms = (inv) => t("{used}/{n} 人", { used: inv.used.length, n: inv.n }) + " · "
-    + (inv.revoked ? t("已撤回") : forever(inv) ? t("长期有效") : inv.until > Date.now() ? t("至 {date}", { date: fmt.date(inv.until) }) : t("已过期"));
+  /* pol's invitation admits one person and stays until it is used or withdrawn (specs/city.md): one line of status */
+  const terms = (inv) => (inv.used.length ? t("已使用", { $ctx: "邀请链接的状态：有人凭它入城了" }) : inv.revoked ? t("已撤回") : t("尚未使用", { $ctx: "邀请链接的状态：还没有人凭它入城" }));
   const seatLine = (name, until) => (until >= FOREVER ? t("仅限 {name} · 长期有效", { name, $key: true }) : t("仅限 {name} · 有效期至 {date}", { name, date: fmt.date(until), $key: true }));
   const usable = (inv) => (inv.name ? !inv.claimed && !inv.revoked && inv.until >= Date.now() : linkLive(inv));
-  const inviteLine = (inv) => (inv.name ? seatLine(inv.name, inv.until) : t("持有链接者均可入城", { $key: true }) + " · " + terms(inv));
+  const inviteLine = (inv) => (inv.name ? seatLine(inv.name, inv.until) : terms(inv));
 
   /* An invitation: one person, until it is used or withdrawn (specs/city.md). V0.2 asked how many and for how long;
-     pol's invitation has one answer to each, shown as the only choice */
-  const inviteSheet = (c) => os.sheet(`<h2>${t("邀请链接")}</h2>
-    <p class="meta">${t("人数")}</p><div class="seg" data-n><button type="button" data-v="1" class="on">1</button></div>
-    <p class="meta" style="margin-top:12px">${t("有效期")}</p><div class="seg" data-d><button type="button" data-v="0" class="on">${t("长期", { $ctx: "待领签证多久有效：一直有效，直到有人领走或者撤回" })}</button></div>
-    <div class="links" style="margin-top:14px"><button class="btn primary" data-yes>${t("生成")}</button><button class="link" data-close>${t("取消")}</button></div><p class="say bad" data-err></p>`,
-    (box, close) => {
-      box.querySelector("[data-yes]").onclick = async (e) => {
-        const btn = e.currentTarget;
-        btn.disabled = true;
-        try {
-          const opened = await app.invite();
-          close();
-          const inv = now(c).invites.find((i) => i.key === opened.key) || { key: opened.key, n: 1, until: FOREVER, used: [], revoked: false };
-          linkSheet(t("邀请链接"), inviteLink(publicOrigin(), c.id, opened.code), inviteLine(inv), { c, key: opened.key, until: FOREVER });
-        } catch (err) { btn.disabled = false; box.querySelector("[data-err]").textContent = err.message; }
-      };
-    });
+     pol's invitation has one answer to each, so there is nothing to ask: it is opened at once and its link shown.
+     Opening it signs nothing that weighs (zumind 0142), and it can be withdrawn. One at a time. */
+  let opening = false;
+  const inviteSheet = async (c) => {
+    if (opening) return;
+    opening = true;
+    try {
+      const opened = await app.invite();
+      const inv = now(c).invites.find((i) => i.key === opened.key) || { key: opened.key, n: 1, until: FOREVER, used: [], revoked: false };
+      await linkSheet(t("邀请链接"), inviteLink(publicOrigin(), c.id, opened.code), inviteLine(inv), { c, key: opened.key, until: FOREVER });
+    } catch (err) { say(err); } finally { opening = false; }
+  };
   const SEAT_DAYS = () => [[30, t("{n} 天", { n: 30 })], [90, t("{n} 天", { n: 90 })], [365, t("1 年")], [0, t("长期", { $ctx: "待领签证多久有效：一直有效，直到有人领走或者撤回" })]];
   const seatSheet = () => os.sheet(`<h2>${t("签发待领签证")}</h2>
     <input class="field" data-name placeholder="${t("受邀人姓名")}" maxlength="40" autocomplete="off" aria-label="${t("受邀人姓名")}">
@@ -137,7 +132,7 @@ export function embassyFlows(os, app) {
   };
   const inviteChooser = (c) => os.sheet(`<h2>${t("邀请")}</h2><div class="em-pick">
       <button type="button" data-k="visa"><b>${t("待领签证")}</b><span>${t("为指定的一人签发")}</span></button>
-      <button type="button" data-k="link"><b>${t("邀请链接")}</b><span>${t("可供多人使用")}</span></button></div>`,
+      <button type="button" data-k="link"><b>${t("邀请链接")}</b><span>${t("供一人入城，用过或撤回前有效")}</span></button></div>`,
     (box, close) => box.querySelectorAll("[data-k]").forEach((b) => {
       b.onclick = () => {
         close();
@@ -215,7 +210,7 @@ export function embassyFlows(os, app) {
     const p = personOf(now(c), who);
     if (!p) return "";
     const row = (k, v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
-    return `<dl class="em-facts">${row(t("入城", { $ctx: "事实的一项：什么时候入城、到现在几天" }), p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : t("{date} · {n} 天", { date: fmt.date(p.at), n: p.days }))}`
+    return `<dl class="em-facts">${row(t("入城", { $ctx: "事实的一项：什么时候入城、到现在几天" }), p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : p.days ? t("{date} · {n} 天", { date: fmt.date(p.at), n: p.days }) : t("今天"))}`
       + (p.via.kind === "found" ? "" : row(t("入城方式"), viaText(p)))
       + row(t("现任", { $ctx: "事实的一项：这个人现在担任的角色" }), rolesOf(p).length ? fmt.list(rolesOf(p)) : t("无", { $ctx: "事实的一项：没有担任任何角色" }))
       + row(t("经其入城"), t("{n} 位", { n: p.brought })) + "</dl>";
@@ -235,7 +230,7 @@ export function embassyFlows(os, app) {
     <input class="field" data-q type="search" placeholder="${t("搜索名字或账号")}" autocomplete="off" aria-label="${t("搜索名字或账号")}">
     <ul class="plain em-cities" data-list></ul>`,
     (box, close) => {
-      const meta = (p) => (p ? [p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : t("入城 {n} 天", { n: p.days }), ...rolesOf(p)].join(" · ") : "");
+      const meta = (p) => (p ? [p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : p.days ? t("入城 {n} 天", { n: p.days }) : t("今天入城"), ...rolesOf(p)].join(" · ") : "");
       let people = [], shown = "";
       const load = () => {
         const fresh = now(c), all = peopleOf(fresh);

@@ -1,5 +1,5 @@
 /* 办事：一位协调者签了就算的那些事（设计见 EMBASSY.md「办事」）。
-   今天（一个队列：议事里等我表态的放最上面，再是要处理的事）、入城（一条管线：待审 → 待领取 → 落脚，审的时候一次一人）、
+   今天（一个队列：议事里等我表态的放最上面，再是要处理的事）、入城（一条管线：待审核 → 待领取 → 落脚，审的时候一次一人）、
    居民（名单、点开一位看谱系）、授权（邀请人、策展人）、城的资料、城志。 */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { keyLine } from "../../v02/lib/city-off.js";
@@ -10,7 +10,7 @@ import { Editable, Raw } from "../../v02/lib/live.jsx";
 import { fmt } from "../../v02/lib/i18n.js";
 import { Unsent } from "../../v02/unsent.tsx";
 import { residents, linkLive, toCsv, lineage, branchSize, ancestors, pipeline, grants, DAY } from "./model.js";
-import { t, when, acct, byId, daysSince, daysLeft, SEAT, Ico, Face, Head, Card, Scan, Invite, viaLine, roles, RoleTags, viaTag, Known, Allied, motionTitle, logText, KINDS, APPS } from "./parts.jsx";
+import { t, when, acct, byId, daysSince, daysLeft, sinceText, toReview, SEAT, Ico, Face, Head, Card, Scan, Invite, viaLine, roles, RoleTags, viaTag, Known, Allied, motionTitle, logText, KINDS, APPS } from "./parts.jsx";
 
 /* 放进插槽时给的 props 要一直是同一个对象（按城缓存），不然每次重画，放进来的那几块都跟着重画 */
 const OWNERS = new Map();
@@ -46,7 +46,7 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
   const keys = api.keyStatus(c) || {};
   const known = c.pending.filter((j) => api.knownBy(c, j.by).length).length;
   const todo = [
-    c.pending.length ? { key: "p", icon: "gate", text: t("{n} 份入城申请", { n: c.pending.length }), meta: [t("最早 {date}", { date: when(oldest) }), known ? t("{n} 份有居民认识", { n: known }) : ""].filter(Boolean).join(" · "), act: t("逐个审"), href: base + "/review", primary: true } : null,
+    c.pending.length ? { key: "p", icon: "gate", text: t("{n} 份入城申请", { n: c.pending.length }), meta: [t("最早 {date}", { date: when(oldest) }), known ? t("{n} 份有居民认识", { n: known }) : ""].filter(Boolean).join(" · "), act: t("逐个审核", { $ctx: "按钮：去逐个审核入城申请" }), href: base + "/review", primary: true } : null,
     ...[...c.programs.values()].filter((p) => waitingOf(p)).map((p) => ({ key: "r-" + p.id, icon: "visa", text: t("「{program}」{n} 份驻留申请", { program: p.title, n: waitingOf(p) }),
       meta: programFacts(p), act: t("处理"), href: base + "/programs/" + p.id, primary: true })),
     soon.length ? { key: "s", icon: "link", text: t("{n} 个邀请链接将在一天内过期", { n: soon.length }), meta: t("已用 {used} / {n}", { used: soon.reduce((s, i) => s + i.used.length, 0), n: soon.reduce((s, i) => s + i.n, 0) }), act: t("查看"), href: base + "/gate" } : null,
@@ -62,10 +62,10 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
   return (
     <>
       <Head title={t("概览", { $ctx: "大使馆的一区：要处理的事，一件一行" })} sub={fmt.date(now)}><Scan api={api} /><Invite api={api} c={c} /></Head>
+      {/* pol: no named visas, so no count of them; a count of none is not said under a number */}
       <div className="em-stats">
-        <Stat label={t("居民")} value={fmt.number(c.members.size)} foot={t("本周新增 {n} 位", { n: week })} />
-        <Stat label={t("待准入")} value={c.pending.length} attn={c.pending.length > 0} foot={c.pending.length ? t("最早 {date}", { date: when(oldest) }) : ""} />
-        <Stat label={t("待领签证")} value={open.length} foot={t("累计签发 {n} 张", { n: seats.length })} />
+        <Stat label={t("居民")} value={fmt.number(c.members.size)} foot={week ? t("本周新增 {n} 位", { n: week }) : ""} />
+        <Stat label={toReview()} value={c.pending.length} attn={c.pending.length > 0} foot={c.pending.length ? t("最早 {date}", { date: when(oldest) }) : ""} />
       </div>
       <div className="em-today">
         <div className="em-stack">
@@ -92,7 +92,7 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
         <div className="em-stack">
           <span className="em-kick">{t("落脚 · 入城 {n} 天内", { n: 30 })}</span>
           <Card right={flow.settle.length > 5 ? <a className="em-more" href={base + "/gate"}>{t("全部 {n} 位", { n: flow.settle.length })}</a> : null}>{flow.settle.length ? <ul className="em-rows">{flow.settle.slice(0, 5).map(({ p }) => (
-            <li key={p.id}><Face id={p.id} size={34} /><a className="grow em-plain" href={base + "/people/" + p.id}><b>{os.name(p.id)}</b><span className="m">{[t("{n} 天", { n: daysSince(p.at, now) }), viaLine(os, p)].filter(Boolean).join(" · ")}</span></a></li>))}</ul>
+            <li key={p.id}><Face id={p.id} size={34} /><a className="grow em-plain" href={base + "/people/" + p.id}><b>{os.name(p.id)}</b><span className="m">{[sinceText(p.at, now), viaLine(os, p)].filter(Boolean).join(" · ")}</span></a></li>))}</ul>
             : <p className="em-quiet">{t("暂无新居民")}</p>}</Card>
           <Card title={t("最近动态")} right={<a className="em-more" href={base + "/log"}>{t("城志", { $ctx: "控制台的一区：这座城里签过名的操作，按时间排" })}</a>}>{log.length ? <ul className="em-rows">{log.map((e) => (
             <li key={e.id}><Face id={e.by} size={28} /><span className="grow"><b>{os.name(e.by)}</b><span className="m">{logText(os, e)} · {fmt.ago(e.at)}</span></span></li>))}</ul> : <p className="em-quiet">{t("暂无记录")}</p>}</Card>
@@ -107,7 +107,8 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
 }
 
 /* ---------- 入城：一条管线 ---------- */
-const SOURCES = () => [["", t("全部")], ["join", t("申请", { $ctx: "入城的来源：自己申请的" })], ["enroll", t("驻留", { $ctx: "标题：这座城的驻留计划、每一期的申请和录取" })], ["seat", t("待领签证")], ["link", t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })]];
+/* pol: no 驻留 or 待领签证 source (pol has no residencies and no named visas) */
+const SOURCES = () => [["", t("全部")], ["join", t("申请", { $ctx: "入城的来源：自己申请的" })], ["link", t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })]];
 /* pol: how joins are admitted, on the city's card (api.setAdmit): one choice, said in one line under it */
 function Admission({ api, c, run }) {
   if (!c.admit) return null;
@@ -144,7 +145,8 @@ export function Pipeline({ os, api, c, base, run }) {
         <button key={k || "all"} type="button" className={"em-chip" + (src === k ? " on" : "")} aria-pressed={src === k} onClick={() => setSrc(k)}>{label}{k && count(k) ? <i>{count(k)}</i> : null}</button>))}</div></div>
       <div className="em-lanes">
         <section className="em-lane">
-          <h2>{t("待审", { $ctx: "入城管线的一段：申请和驻留申请，等协调者处理" })}<i>{review.length}</i><span className="grow" />{flow.review.some((x) => x.kind === "join") ? <a className="em-b sm primary" href={base + "/review"}>{t("逐个审")}</a> : null}</h2>
+          {/* pol: a lane's count is said only when there is something in it; 邀请 above is the page's one primary button */}
+          <h2>{toReview()}{review.length ? <i>{review.length}</i> : null}<span className="grow" />{flow.review.some((x) => x.kind === "join") ? <a className="em-b sm" href={base + "/review"}>{t("逐个审核", { $ctx: "按钮：去逐个审核入城申请" })}</a> : null}</h2>
           {review.length ? review.map((x) => x.kind === "join" ? (
             <a key={x.id} className="em-k" href={base + "/review/" + x.id}><span className="em-k-top"><Face id={x.who} size={32} /><span className="grow"><b>{os.name(x.who)}</b><span className="m">{t("{date} 申请", { date: when(x.at) })}</span></span></span>
               <span className="em-k-tags"><Known api={api} c={c} who={x.who} /><Allied api={api} c={c} who={x.who} /></span></a>
@@ -153,23 +155,23 @@ export function Pipeline({ os, api, c, base, run }) {
           )) : <p className="em-quiet">{t("暂无新申请")}</p>}
         </section>
         <section className="em-lane">
-          <h2>{t("待领取", { $ctx: "入城管线的一段：发出去还没被领走的待领签证、还能用的邀请链接" })}<i>{claim.length}</i></h2>
+          <h2>{t("待领取", { $ctx: "入城管线的一段：发出去还没被领走的待领签证、还能用的邀请链接" })}{claim.length ? <i>{claim.length}</i> : null}</h2>
           {claim.length ? claim.map((x) => x.kind === "seat" ? (
             <div key={x.id} className="em-k"><span className="em-k-top"><span className="em-ico"><Ico name="visa" size={18} /></span><span className="grow"><b>{x.inv.name}</b><span className="m">{(api.forever(x.inv) ? t("长期有效") : t("至 {date}", { date: when(x.inv.until) })) + " · " + t("{who} 签发", { who: os.name(x.inv.by) })}</span></span></span>
               {now - x.inv.at > 30 * DAY ? <span className="em-k-tags"><span className="em-tag warn">{t("{n} 天未领取", { n: daysSince(x.inv.at, now) })}</span></span> : null}
               <span className="em-k-acts"><button type="button" className="em-b sm" onClick={run(() => api.showInvite(c, x.inv))}>{t("链接", { $ctx: "按钮：再看这张邀请的链接" })}</button><button type="button" className={"em-b sm" + (api.hasPage(x.inv) ? "" : " ghost")} onClick={() => api.page(c, x.inv)}>{t("页面", { $ctx: "按钮：给这张待领签证放一个个人页面" })}</button><button type="button" className="em-b sm ghost" onClick={run(() => api.revoke(c, x.inv))}>{t("撤回", { $ctx: "按钮：撤回这张邀请" })}</button></span></div>
           ) : (
-            <div key={x.id} className="em-k"><span className="em-k-top"><span className="em-ico"><Ico name="link" size={18} /></span><span className="grow"><b>{t("邀请链接 · {n} 人", { n: x.inv.n })}</b><span className="m">{t("{who} 开设", { who: os.name(x.inv.by) })} · {api.terms(x.inv)} <Unsent pending={x.inv.pending} /></span></span></span>
-              <span className="em-bar-n"><i style={{ width: Math.round((100 * x.inv.used.length) / x.inv.n) + "%" }} /></span>
+            /* pol: one invitation admits one person: no count of people, and every link here is still unused */
+            <div key={x.id} className="em-k"><span className="em-k-top"><span className="em-ico"><Ico name="link" size={18} /></span><span className="grow"><b>{t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })}</b><span className="m">{t("{who} 开设", { who: os.name(x.inv.by) })} · {when(x.inv.at)} <Unsent pending={x.inv.pending} /></span></span></span>
               {inviterOnly(x.inv.by) || x.inv.until - now < DAY ? <span className="em-k-tags">{inviterOnly(x.inv.by) ? <span className="em-tag on">{t("邀请人")}</span> : null}{x.inv.until - now < DAY ? <span className="em-tag warn">{t("一天内过期")}</span> : null}</span> : null}
               <span className="em-k-acts"><button type="button" className="em-b sm" onClick={run(() => api.showInvite(c, x.inv))}>{t("链接", { $ctx: "按钮：再看这张邀请的链接" })}</button><button type="button" className="em-b sm ghost" onClick={run(() => api.revoke(c, x.inv))}>{t("撤回", { $ctx: "按钮：撤回这张邀请" })}</button></span></div>
           )) : <p className="em-quiet">{t("暂无待领取的邀请")}</p>}
           {ended ? <a className="em-fold" href={base + "/invites"}>{t("全部邀请 · 已结束 {n} 个", { n: ended })}<Ico name="right" size={16} /></a> : null}
         </section>
         <section className="em-lane">
-          <h2>{t("落脚", { $ctx: "入城管线的一段：入城 30 天以内的新居民" })}<i>{flow.settle.length}</i></h2>
+          <h2>{t("落脚", { $ctx: "入城管线的一段：入城 30 天以内的新居民" })}{flow.settle.length ? <i>{flow.settle.length}</i> : null}</h2>
           {flow.settle.length ? flow.settle.slice(0, 12).map(({ p }) => (
-            <a key={p.id} className="em-k" href={base + "/people/" + p.id}><span className="em-k-top"><Face id={p.id} size={32} /><span className="grow"><b>{os.name(p.id)}</b><span className="m">{[t("{n} 天", { n: daysSince(p.at, now) }), viaLine(os, p)].filter(Boolean).join(" · ")}</span></span></span></a>
+            <a key={p.id} className="em-k" href={base + "/people/" + p.id}><span className="em-k-top"><Face id={p.id} size={32} /><span className="grow"><b>{os.name(p.id)}</b><span className="m">{[sinceText(p.at, now), viaLine(os, p)].filter(Boolean).join(" · ")}</span></span></span></a>
           )) : <p className="em-quiet">{t("暂无新居民")}</p>}
           {flow.settle.length > 12 ? <a className="em-fold" href={base + "/people"}>{t("全部居民")}<Ico name="right" size={16} /></a> : null}
         </section>
@@ -178,7 +180,7 @@ export function Pipeline({ os, api, c, base, run }) {
   );
 }
 
-/* ---------- 逐个审：一次一人，看完准入、拒绝或跳过，自动换下一位 ---------- */
+/* ---------- 逐个审核：一次一人，看完准入、拒绝或跳过，自动换下一位 ---------- */
 const REASONS = () => [t("资料不足"), t("与本城方向不符"), t("名额已满")];
 export function Review({ os, api, c, base, run, item }) {
   const list = useMemo(() => [...c.pending].sort((a, b) => a.at - b.at), [c]);
@@ -214,7 +216,7 @@ export function Review({ os, api, c, base, run, item }) {
     <div className="em-review">
       <header className="em-rhead">
         <a className="em-back show" href={base + "/gate"}><Raw html={CHEVRON} />{t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" })}</a>
-        <b>{t("逐个审", { $ctx: "标题：一次看一份入城申请" })}</b>
+        <b>{t("逐个审核", { $ctx: "标题：一次看一份入城申请" })}</b>
         <span className="em-sub">{t("{i} / {n}", { i: idx + 1, n: list.length, $ctx: "逐个审：第几份 / 一共几份" })}</span>
         <span className="em-pips" aria-hidden="true">{list.slice(0, 12).map((x, i) => <i key={x.id} className={i <= idx ? "on" : ""} />)}</span>
       </header>
@@ -245,19 +247,15 @@ export function Review({ os, api, c, base, run, item }) {
 }
 
 /* ---------- 全部邀请：待领签证、邀请链接，连同用完、过期、撤回的 ---------- */
-export function Invites({ os, api, c, base, run, tab }) {
-  const at = tab === "links" ? "links" : "visas";
-  const now = Date.now();
-  const seats = c.invites.filter((i) => i.name), links = c.invites.filter((i) => !i.name);
+/* pol: no named visas, so no 待领签证 tab and no tab bar: the invitation links, those used or withdrawn folded below.
+   V0.2's Visas is kept here, not drawn. */
+export function Invites({ os, api, c, base, run }) {
+  const links = c.invites.filter((i) => !i.name);
   return (
     <>
       <a className="em-back show" href={base + "/gate"}><Raw html={CHEVRON} />{t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" })}</a>
       <Head title={t("全部邀请")}><Invite api={api} c={c} /></Head>
-      <nav className="em-seg" aria-label={t("全部邀请")}>
-        <a href={base + "/invites"} className={at === "visas" ? "on" : ""} aria-current={at === "visas" ? "page" : undefined}>{t("待领签证")}<i>{seats.filter((i) => seatState(i, now) === "open").length}</i></a>
-        <a href={base + "/invites/links"} className={at === "links" ? "on" : ""} aria-current={at === "links" ? "page" : undefined}>{t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })}<i>{links.filter((i) => linkLive(i, now)).length}</i></a>
-      </nav>
-      {at === "links" ? <Links {...{ os, api, c, run, links }} /> : <Visas {...{ os, api, c, run, seats }} />}
+      <Links {...{ os, api, c, run, links }} />
     </>
   );
 }
@@ -298,9 +296,10 @@ function Links({ os, api, c, run, links }) {
   };
   return (
     <>
-      <div className="em-tools"><span className="grow" /><button type="button" className="em-b sm" onClick={() => api.inviteLink(c)}><Ico name="plus" size={16} />{t("新建链接", { $ctx: "按钮：开一张邀请链接" })}</button></div>
+      {/* pol: a new invitation is 邀请 at the head of the page */}
       {live.length ? <div className="em-card em-flush"><ul className="em-rows em-pad">{live.map(row)}</ul></div> : <p className="em-empty">{t("暂无有效的邀请链接")}</p>}
-      {done.length ? <button type="button" className="em-fold" aria-expanded={old} onClick={() => setOld(!old)}>{t("已用完或过期 {n} 个", { n: done.length })}<Ico name="down" size={16} /></button> : null}
+      {/* pol: an invitation ends when it is used or withdrawn; none expires */}
+      {done.length ? <button type="button" className="em-fold" aria-expanded={old} onClick={() => setOld(!old)}>{t("已使用或撤回 {n} 个", { n: done.length })}<Ico name="down" size={16} /></button> : null}
       {old && done.length ? <div className="em-card em-flush"><ul className="em-rows em-pad">{done.map(row)}</ul></div> : null}
     </>
   );
@@ -425,7 +424,8 @@ export function People({ os, api, c, base, run, steward, item }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  const chips = [["all", t("全部"), all.length], ["settle", t("落脚", { $ctx: "居民的筛选：入城 30 天以内的" }), n.settle], ["inviter", t("邀请人"), n.inviter], ["curator", t("策展人"), n.curator], ["coord", t("协调者"), n.coord], ["visa", t("经待领签证"), n.visa]];
+  /* pol: no 经待领签证 filter (pol has no named visas) */
+  const chips = [["all", t("全部"), all.length], ["settle", t("落脚", { $ctx: "居民的筛选：入城 30 天以内的" }), n.settle], ["inviter", t("邀请人"), n.inviter], ["curator", t("策展人"), n.curator], ["coord", t("协调者"), n.coord]];
   return (
     <div className="em-split" data-item={sel ? "1" : ""}>
       <div className="em-listcol">
@@ -473,7 +473,7 @@ function Resident({ os, api, c, base, steward, p, tree }) {
         {rekeyMotion ? <a className="em-tag dark" href={base + "/council"}>{t("更换身份 · 表决中")}</a> : null}
       </div> : null}
       <dl className="em-dl">
-        <dt>{t("入城时间")}</dt><dd>{when(p.at)}{p.via.kind === "found" ? "" : " · " + t("{n} 天", { n: daysSince(p.at, now) })}</dd>
+        <dt>{t("入城时间")}</dt><dd>{when(p.at)}{p.via.kind === "found" ? "" : " · " + sinceText(p.at, now)}</dd>
         {p.via.kind === "found" ? null : <><dt>{t("入城方式")}</dt><dd>{viaLine(os, p)}</dd></>}
         {p.via.kind === "rekey" ? <><dt>{t("原身份", { $ctx: "居民详情：更换身份以前的那个身份" })}</dt><dd>{os.name(p.via.from)} · <span className="mono">{acct(p.via.from)}</span></dd></> : null}
         {stays.length ? <><dt>{t("驻留", { $ctx: "居民详情：TA 在这座城参加过的驻留计划" })}</dt><dd>{stays.map((x, i) => <span key={x.id}>{i ? "、" : ""}{steward ? <a href={base + "/programs/" + x.id + "/" + x.cohort.get(p.id).enroll}>{x.title}</a> : x.title}</span>)}</dd></> : null}
@@ -481,7 +481,7 @@ function Resident({ os, api, c, base, steward, p, tree }) {
       <section className="em-tree">
         <h4 className="em-h4">{t("谱系", { $ctx: "居民详情：谁带此人入城、此人又带进来谁" })}{total ? " · " + t("经其入城 {n} 位", { n: total }) : ""}</h4>
         {up.length ? <div className="em-up">{up.map((id) => <span key={id} className="em-up-step"><Node id={id} /><Ico name="arrow" size={14} /></span>)}<Node id={p.id} on /></div> : <div className="em-up"><Node id={p.id} on sub={p.via.kind === "found" ? t("建城", { $ctx: "谱系：这个人建了这座城" }) : ""} /></div>}
-        {kids.length ? <div className="em-kids">{kids.slice(0, 8).map((k) => { const n = branchSize(tree, k.id); return <Node key={k.id} id={k.id} sub={n ? "+" + n : t("{n} 天", { n: daysSince(k.at, now) })} />; })}
+        {kids.length ? <div className="em-kids">{kids.slice(0, 8).map((k) => { const n = branchSize(tree, k.id); return <Node key={k.id} id={k.id} sub={n ? "+" + n : sinceText(k.at, now)} />; })}
           {kids.length > 8 ? <span className="em-more-n">{t("另 {n} 位", { n: kids.length - 8 })}</span> : null}</div> : null}
       </section>
       <a className="em-more" href={"/@" + p.id.slice(0, 16)}><Ico name="globe" size={17} />{me ? t("你的园地") : t("查看园地")}</a>

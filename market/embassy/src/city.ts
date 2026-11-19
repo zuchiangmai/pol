@@ -1,7 +1,8 @@
 // The city as V0.2's embassy views read it (@pol/app-kit/views/embassy),
 // built from the chain and the invitations this app reads (town.ts) and what
 // happened on the chain (history.ts). Who is a resident and who holds what is
-// cityState's answer; history only says since when and by whom.
+// cityState's answer; history only says since when and by whom. The log also
+// says what the city's officers signed in other apps (elsewhere.ts).
 
 import type { AppServices } from "@pol/app-kit";
 import {
@@ -13,8 +14,9 @@ import {
   type LogEntry,
   type OfficeStep,
 } from "@pol/app-kit/views/embassy";
-import { INVITE_TYPE, PROPOSAL_MS, type Role } from "@pol/zu";
+import { heldAt, INVITE_TYPE, type OfficeTerm, officeTerms, PROPOSAL_MS, type Role } from "@pol/zu";
 import { type CardRead, cardNow, type KeyChange } from "./card.ts";
+import type { Elsewhere } from "./elsewhere.ts";
 import { type History, historyOf } from "./history.ts";
 import { holders, needed, openProposals, type Town, waiting } from "./town.ts";
 
@@ -51,6 +53,7 @@ export async function readInvites(store: AppServices["store"], did: string): Pro
 
 const NONE = new Map<string, never>();
 const NO_ONE = new Set<string>();
+const NOTHING_ELSEWHERE: Elsewhere = { reviews: [], apps: [] };
 
 /** What the views get from a reading: the city, and its log. */
 export interface Read {
@@ -66,6 +69,7 @@ export function cityOf(
   now: number,
   card?: CardRead,
   keyChanges: readonly KeyChange[] = [],
+  elsewhere: Elsewhere = NOTHING_ELSEWHERE,
 ): Read {
   const did = town.did;
   const history = historyOf(did, town.chain, town.invitations, town.state);
@@ -195,7 +199,8 @@ export function cityOf(
     allies: NONE,
     names: NONE,
   };
-  return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card, keyChanges) : [], history };
+  const terms = known ? officeTerms(did, town.chain, town.invitations) : [];
+  return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card, keyChanges, elsewhere, terms) : [], history };
 }
 
 /** The city's log (城志): every record on the chain that took effect, and the invitations opened and withdrawn, newest first. */
@@ -207,6 +212,8 @@ function logOf(
   now: number,
   card: CardRead | undefined,
   keyChanges: readonly KeyChange[],
+  elsewhere: Elsewhere,
+  terms: readonly OfficeTerm[],
 ): LogEntry[] {
   const out: LogEntry[] = [];
   const viaInvite = new Set(history.admitted.filter((a) => a.invite !== undefined).map((a) => a.join));
@@ -253,17 +260,27 @@ function logOf(
     out.push({ id: inv.id, type: "polis/invite", at: inv.at, by: inv.by, kind: "invite", n: inv.n });
     if (inv.revoked) out.push({ id: inv.revokeRec, type: "polis/revoke", at: withdrawn.get(inv.id) ?? inv.at, by: inv.by, kind: "invite" });
   }
-  // Words for the city's card, as V0.2 logged polis/edit, polis/logo and polis/open.
+  // Words for the city's card, as V0.2 logged polis/edit, polis/logo and polis/open; its name, description and logo under 外观, as V0.2 filed them.
   for (const ask of card?.asks ?? []) {
-    if (ask.change.name !== undefined || ask.change.about !== undefined)
-      out.push({ id: ask.id, type: "polis/edit", at: ask.at, by: ask.by, kind: "coord" });
+    const fields = (["name", "about"] as const).filter((f) => ask.change[f] !== undefined);
+    if (fields.length > 0) out.push({ id: ask.id, type: "polis/edit", at: ask.at, by: ask.by, kind: "look", fields });
     if (ask.change.admit !== undefined)
       out.push({ id: `${ask.id}~admit`, type: "pol/admit", at: ask.at, by: ask.by, kind: "gate", on: ask.change.admit === "open" });
     if (ask.change.listed !== undefined)
       out.push({ id: `${ask.id}~listed`, type: "polis/open", at: ask.at, by: ask.by, kind: "coord", open: ask.change.listed });
     if (ask.change.logo !== undefined)
-      out.push({ id: `${ask.id}~logo`, type: "polis/logo", at: ask.at, by: ask.by, kind: "coord", on: ask.change.logo !== "" });
+      out.push({ id: `${ask.id}~logo`, type: "polis/logo", at: ask.at, by: ask.by, kind: "look", on: ask.change.logo !== "" });
   }
-  for (const k of keyChanges) out.push({ id: k.id, type: "polis/keys", at: k.at, by: k.by, kind: "coord", what: k.what, on: k.on });
+  for (const k of keyChanges) out.push({ id: k.id, type: "polis/keys", at: k.at, by: k.by, kind: "server", what: k.what, on: k.on });
+  // Signed in other apps: a review counts from a curator or coordinator, an app word from a coordinator, in office when they signed it.
+  for (const r of elsewhere.reviews) {
+    if (!heldAt(terms, r.by, "curator", r.at) && !heldAt(terms, r.by, "coordinator", r.at)) continue;
+    out.push({ id: r.id, type: "polis/review", at: r.at, by: r.by, kind: "events", on: r.ok, title: r.title });
+  }
+  for (const w of elsewhere.apps) {
+    if (!heldAt(terms, w.by, "coordinator", w.at)) continue;
+    const type = w.what === "default" ? "polis/default" : "polis/delist";
+    out.push({ id: w.id, type, at: w.at, by: w.by, kind: "apps", on: w.ok, name: w.name });
+  }
   return out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
 }

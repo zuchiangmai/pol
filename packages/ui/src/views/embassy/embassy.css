@@ -17,7 +17,8 @@
 .em-phead { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px; }
 .em-switch { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px 4px 4px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .em-switch:hover { background: var(--em-soft); }
-.em-switch b { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* pol: the city's name wraps, never cut (负责人：哪里都不截断) */
+.em-switch b { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
 .em-switch .sigil { border-radius: 9px; }
 .em-scroll { overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 4px 16px 28px; }
 .em-tabs { display: flex; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -232,7 +233,6 @@
 .em-logo:hover { box-shadow: 0 0 0 3px var(--em-soft); }
 
 /* ---------- 弹出的纸（画在应用外面，颜色不靠 .em 里的变量） ---------- */
-.em-link { user-select: all; margin: 4px 0 12px; }
 .em-pick { display: grid; gap: 8px; }
 .em-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 14px 16px; border-radius: 14px; border: 1.5px solid var(--line); background: none; font: inherit; color: var(--ink); text-align: start; cursor: pointer; }
 .em-pick button:hover { border-color: #4B5A2A; }
@@ -355,8 +355,6 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-k b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .em-k .m { display: block; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .em-k-tags, .em-k-acts { display: flex; flex-wrap: wrap; gap: 6px; }
-.em-bar-n { display: block; height: 5px; border-radius: 3px; background: var(--soft); overflow: hidden; }
-.em-bar-n i { display: block; height: 100%; background: var(--em); }
 
 /* ---------- 逐个审 ---------- */
 .em-review { display: flex; flex-direction: column; gap: 14px; min-height: 100%; }

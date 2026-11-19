@@ -233,8 +233,9 @@ test("a coordinator's embassy opens on its overview: the residents, the join wai
   expect(box.querySelector(".em-head h1")?.textContent).toBe("概览");
   expect(box.querySelector(".em-brand b")?.textContent).toBe("大使馆");
   expect(box.querySelector(".em-switch b")?.textContent).toBe("测试城");
-  // V0.2's three counts: residents, joins waiting, named visas open (pol has none).
-  expect(texts(box, ".em-stat b")).toEqual(["3", "1", "0"]);
+  // Residents and joins waiting; pol has no named visas, so no count of them.
+  expect(texts(box, ".em-stat span")).toEqual(["居民", "待审核"]);
+  expect(texts(box, ".em-stat b")).toEqual(["3", "1"]);
   expect(box.querySelector(".em-todo")?.textContent).toContain("1 份入城申请");
   // One workbench in groups, as the owner asked (2026-11-20), instead of V0.2's two halves.
   expect(box.querySelector(".em-door")).toBeNull();
@@ -276,20 +277,29 @@ test("the residents list shows each resident, their office and who let them in",
   expect(coordinator.querySelector(".c-role")?.textContent).toContain("协调者");
 });
 
-test("inviting goes through V0.2's sheets to the app, and the link is shown", async () => {
+test("an invitation link is opened at once for one person, and its sheet gives one way to copy it and no raw identifiers", async () => {
   const { api, asked } = app(COORD);
   const box = await open(api);
   await drawn(box, ".em-head .em-b.primary");
   (box.querySelector(".em-head .em-b.primary") as HTMLElement).click();
   await drawn(box, ".em-pick");
+  // pol's invitation: one person, until it is used or withdrawn. Nothing to choose, so no form.
+  expect(box.querySelector('.em-pick [data-k="link"] span')?.textContent).toBe("供一人入城，用过或撤回前有效");
   (box.querySelector('.em-pick [data-k="link"]') as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelector(".sheet [data-n]")).not.toBeNull(), { timeout: 2000 });
-  // pol's invitation: one person, until it is used or withdrawn.
-  expect(box.querySelector(".sheet [data-n]")?.textContent).toBe("1");
-  (box.querySelector(".sheet [data-yes]") as HTMLElement).click();
-  await vi.waitFor(() => expect(box.querySelector(".em-link")).not.toBeNull(), { timeout: 2000 });
+  await vi.waitFor(() => expect(box.querySelector(".sheet [data-copy]")).not.toBeNull(), { timeout: 2000 });
   expect(asked).toEqual(["invite"]);
-  expect(box.querySelector(".em-link")?.textContent).toContain(`/join/${encodeURIComponent(CITY)}#inv-2.`);
+  const sheet = box.querySelector(".sheet") as HTMLElement;
+  expect(sheet.querySelector("h2")?.textContent).toBe("邀请链接");
+  expect(sheet.querySelector("[data-line]")?.textContent).toBe("尚未使用");
+  expect(sheet.querySelector("[data-n], [data-d]")).toBeNull();
+  // The link carries the city's DID, the invitation's CID and its secret: none is written out.
+  for (const raw of [CITY, encodeURIComponent(CITY), "inv-2", "ab".repeat(32), "/join/"]) expect(sheet.textContent).not.toContain(raw);
+  expect(sheet.querySelectorAll("[data-copy]")).toHaveLength(1);
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) }, configurable: true });
+  (sheet.querySelector("[data-copy]") as HTMLElement).click();
+  await vi.waitFor(() => expect(copied).toHaveLength(1));
+  expect(copied[0]).toContain(`/join/${encodeURIComponent(CITY)}#inv-2.${"ab".repeat(32)}`);
 });
 
 test("what pol lacks is still offered, and says what is missing", async () => {
@@ -391,8 +401,12 @@ test("入城 says how joins are admitted and changes it with one press", async (
   expect(texts(box, ".em-admit .em-chip")).toEqual(["逐个审核", "直接入城"]);
   expect(box.querySelector(".em-admit .em-chip.on")?.textContent).toBe("逐个审核");
   expect(box.querySelector(".em-admit .em-quiet")?.textContent).toBe("申请由协调者逐个审核。");
-  // What pol cannot do yet is not offered.
+  // What pol cannot do yet is not offered: no residencies, no named visas.
   expect(box.querySelector(".em-head")?.textContent).not.toContain("驻留计划");
+  expect(texts(box, ".em-tools .em-chip")).toEqual(["全部", "申请1", "邀请链接"]);
+  // A lane's count is said only when there is something in it; the page has one primary button.
+  expect(texts(box, ".em-lane h2")).toEqual(["待审核1逐个审核", "待领取", "落脚1"]);
+  expect([...box.querySelectorAll(".em-scroll .em-b.primary")].map((b) => b.textContent)).toEqual(["邀请"]);
   (box.querySelectorAll(".em-admit .em-chip")[1] as HTMLButtonElement).click();
   await vi.waitFor(() => expect(asked).toEqual(["open"]));
 });
@@ -432,4 +446,87 @@ test("a city off the public list says so, and putting it back is cancelled by cl
   await act(async () => (box.querySelector(".sheet [data-close]") as HTMLElement).click());
   await settle();
   expect(asked).toEqual([]);
+});
+
+test("someone who came in today is said to have come in 今天, not 0 天", async () => {
+  const today = (c: EmbassyCity): EmbassyCity => ({ ...c, admits: c.admits.map((a) => (a.links[2] === RESIDENT ? { ...a, at: Date.now() } : a)) });
+  const box = await open(app(COORD, today).api, `${CITY}/gate`);
+  await drawn(box, ".em-lane .em-k");
+  const lane = [...box.querySelectorAll(".em-lane")].find((l) => l.querySelector("h2")?.textContent?.startsWith("落脚")) as HTMLElement;
+  expect(texts(lane, ".em-k .m")).toContain("今天 · 经 …iter22 的邀请链接");
+  expect(lane.textContent).not.toContain("0 天");
+});
+
+test("城志's filters are what pol logs, and a change of the card says which field it changed", async () => {
+  const { api } = app(COORD);
+  const at = Date.now() - 60_000;
+  const logged: EmbassyApi = {
+    ...api,
+    log: () => [
+      { id: "e1", type: "polis/edit", at, by: COORD, kind: "look", fields: ["about"] },
+      { id: "e2", type: "polis/review", at, by: COORD, kind: "events", on: false, title: "读书会" },
+      { id: "e3", type: "polis/delist", at, by: COORD, kind: "apps", on: true, name: "" },
+    ],
+  };
+  const box = await open(logged, `${CITY}/log`);
+  await drawn(box, ".em-logrow");
+  expect(texts(box, ".em-tools .em-chip")).toEqual(["全部", "入城", "邀请", "协调者", "活动", "外观", "应用", "服务与密钥"]);
+  expect(texts(box, ".em-logrow .em-what")).toEqual(["…nator1 修改城的简介", "…nator1 驳回「读书会」", "…nator1 在本城下架一个应用"]);
+  const look = [...box.querySelectorAll(".em-tools .em-chip")].find((b) => b.textContent === "外观") as HTMLElement;
+  await act(async () => look.click());
+  expect(texts(box, ".em-logrow .em-what")).toEqual(["…nator1 修改城的简介"]);
+});
+
+test("the city's description is saved once per value, however the pause and leaving the field overlap", async () => {
+  const { api } = app(COORD);
+  const saved: string[] = [];
+  let finish: () => void = () => {};
+  const editing: EmbassyApi = {
+    ...api,
+    edit: (field, value) => {
+      saved.push(`${field}:${value}`);
+      return new Promise<void>((done) => {
+        finish = done;
+      });
+    },
+  };
+  const box = await open(editing, `${CITY}/profile`);
+  await drawn(box, ".em-about");
+  const about = box.querySelector(".em-about") as HTMLElement;
+  const type = (text: string): void => {
+    about.textContent = text;
+    about.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  // The pause saves it; leaving the field while that save is on its way, and again after, saves nothing more.
+  type("做东西的人的城");
+  await vi.waitFor(() => expect(saved).toEqual(["about:做东西的人的城"]), { timeout: 2000 });
+  about.dispatchEvent(new Event("blur"));
+  finish();
+  await settle();
+  about.dispatchEvent(new Event("blur"));
+  await settle();
+  expect(saved).toEqual(["about:做东西的人的城"]);
+  // A second value is a second save; what was typed while it was on its way is saved after it.
+  type("做东西的人");
+  await vi.waitFor(() => expect(saved).toHaveLength(2), { timeout: 2000 });
+  type("做东西的人们");
+  about.dispatchEvent(new Event("blur"));
+  finish();
+  await vi.waitFor(() => expect(saved).toHaveLength(3), { timeout: 2000 });
+  finish();
+  await settle();
+  about.dispatchEvent(new Event("blur"));
+  await settle();
+  expect(saved).toEqual(["about:做东西的人的城", "about:做东西的人", "about:做东西的人们"]);
+});
+
+test("全部邀请 lists the invitation links, the used ones folded under one line, with no 待领签证 tab", async () => {
+  const box = await open(app(COORD).api, `${CITY}/invites`);
+  await drawn(box, ".em-fold");
+  expect(box.querySelector(".em-seg")).toBeNull();
+  expect(box.querySelector(".em-scroll")?.textContent).not.toContain("待领签证");
+  expect(box.querySelector(".em-fold")?.textContent).toBe("已使用或撤回 1 个");
+  await act(async () => (box.querySelector(".em-fold") as HTMLElement).click());
+  // One line of status, and who it let in.
+  expect(texts(box, ".em-rows .m").map((x) => x.trim())).toEqual(["已使用", "…ident3"]);
 });

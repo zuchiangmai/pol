@@ -3,7 +3,7 @@
 
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import type { EmbassyApi } from "@pol/app-kit/views/embassy";
-import { fromHex, INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
+import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as embassy from "../src/index.ts";
 import { CITY, chained } from "./chain.ts";
@@ -286,15 +286,16 @@ test("a coordinator changes the city's card: it shows at once, the log says who,
   device.tick(1000);
   await api.logo(LOGO);
   expect(city(api)).toMatchObject({ name: "清迈", about: "做东西的人的城", logo: LOGO });
+  // Under 外观, as V0.2 filed them, each saying which of the name and the description it changed.
   expect(
     api
       .log(city(api))
       .filter((e) => e.type === "polis/edit" || e.type === "polis/logo")
-      .map((e) => [e.type, e.by, e.on]),
+      .map((e) => [e.type, e.by, e.kind, e.on, e.fields]),
   ).toEqual([
-    ["polis/logo", ADA, true],
-    ["polis/edit", ADA, undefined],
-    ["polis/edit", ADA, undefined],
+    ["polis/logo", ADA, "look", true, undefined],
+    ["polis/edit", ADA, "look", undefined, ["about"]],
+    ["polis/edit", ADA, "look", undefined, ["name"]],
   ]);
 
   // The city signs its card with the first two; the third is still to come, and shows on top of it.
@@ -345,7 +346,8 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   // The city logs who changed which key (pol/keys, signed by the city's host), never the key.
   device.seed(CITY, { type: "pol/keys", key: "ai", to: CITY, body: { by: ADA, on: true } });
   await apiOf(device);
-  expect(api.log(city(api)).find((e) => e.type === "polis/keys")).toMatchObject({ by: ADA, what: "deepseek", on: true, kind: "coord" });
+  // Under the keys' own filter (服务与密钥).
+  expect(api.log(city(api)).find((e) => e.type === "polis/keys")).toMatchObject({ by: ADA, what: "deepseek", on: true, kind: "server" });
 
   // Someone who holds no coordinator's office is told nothing about the keys, and cannot set one.
   device.as(BOB, []);
@@ -405,4 +407,50 @@ test("a coordinator takes the city off the public list and puts it back, on the 
   const other = await apiOf(device);
   await expect(other.setOpen({ on: false })).rejects.toThrow("仅协调者可修改城的资料");
   expect(signedBy(device, "pol/card", BOB)).toEqual([]);
+});
+
+/** An app's ID as packages/device market.ts makes it: the hash of its publisher's DID and its short name. */
+const appId = (publisher: string, name: string): string => base32Encode(sha256(utf8(`${publisher}\u0000${name}`))).slice(0, 26);
+
+test("the log says what officers signed in 策展 and 本城的应用, each counted only from someone in office when they signed it", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "curator");
+  chain.resident(CY);
+  device.seed(CY, { type: "ev/event", key: "e1", to: CITY, body: { title: "读书会", start: 1, end: 2, place: "", about: "" } });
+  device.seed(CY, {
+    type: "app/listing",
+    key: "notes",
+    to: CITY,
+    body: { name: "notes", title: "便签", summary: "记一笔", version: "1.0.0", code: "", grants: {} },
+  });
+  const own = appId(CY, "notes");
+  const shipped = appId("pol", "events");
+  device.tick(1000);
+  // A curator approves, then rejects at the same path: both are in the log. A resident who holds no office reviews too.
+  device.seed(BOB, { type: "ev/review", key: `${CY}~e1`, to: CITY, body: { ok: true } });
+  device.seed(CY, { type: "ev/review", key: `${CY}~e1`, to: CITY, body: { ok: true } });
+  device.tick(1000);
+  device.seed(BOB, { type: "ev/review", key: `${CY}~e1`, to: CITY, body: { ok: false, why: "时间冲突" } });
+  // A coordinator takes the resident's app down and makes an app that came with pol a default; a curator and the city sign the same.
+  device.seed(ADA, { type: "app/takedown", key: own, to: CITY, body: { app: own, ok: true } });
+  device.seed(ADA, { type: "app/default", key: shipped, to: CITY, body: { app: shipped, ok: true } });
+  device.seed(BOB, { type: "app/default", key: own, to: CITY, body: { app: own, ok: true } });
+  device.seed(CITY, { type: "app/default", key: own, to: CITY, body: { app: own, ok: true } });
+  const api = await apiOf(device);
+  const log = api.log(city(api));
+
+  expect(log.filter((e) => e.type === "polis/review").map((e) => [e.by, e.on, e.title, e.kind])).toEqual([
+    [BOB, false, "读书会", "events"],
+    [BOB, true, "读书会", "events"],
+  ]);
+  // The listing names the resident's app; nothing here names one that came with pol.
+  expect(log.filter((e) => e.kind === "apps").map((e) => [e.type, e.by, e.on, e.name])).toEqual(
+    expect.arrayContaining([
+      ["polis/delist", ADA, true, "便签"],
+      ["polis/default", ADA, true, ""],
+    ]),
+  );
+  expect(log.filter((e) => e.kind === "apps")).toHaveLength(2);
 });
