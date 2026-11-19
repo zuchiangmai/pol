@@ -143,15 +143,34 @@ test("V0.2's sleep page shows the last night kept on this device, the week and t
   expect(box.querySelector(".sl-dur")?.textContent).toBe("6 小时");
   expect(box.querySelector(".sl-dial .n")?.textContent).toBe("76");
   expect(box.querySelector(".sl-span")?.textContent).toBe("01:00 – 07:00");
-  // The week: three nights, each a bar.
+  // The week: three nights, each a bar; a bar's length is said with its day, in the one way a length is written, and
+  // the mean too. No length is a bare number.
   expect(box.querySelector(".sl-cardhead .sl-badge")?.textContent).toBe("92");
-  expect([...box.querySelectorAll(".sl-bar .h")].map((h) => h.textContent).filter(Boolean)).toEqual(["8.0", "7.5", "6.0"]);
+  const said = [...box.querySelectorAll(".sl-bar")].map((b) => b.getAttribute("aria-label") ?? "").filter((l) => l.includes("小时"));
+  expect(said.map((l) => l.replace(/^.* (?=\d+ 小时)/, ""))).toEqual(["8 小时", "7 小时 30 分", "6 小时"]);
+  expect(box.querySelector(".sl-card > .meta")?.textContent).toBe("平均 7 小时 10 分");
+  expect(box.querySelector(".sl-preview")?.textContent).toContain("6 小时");
+  expect(box.querySelector(".sl-me")?.textContent).not.toMatch(/\d\.\d/);
   expect(box.querySelector(".sl-import button")?.textContent).toBe("导入");
-  expect(box.querySelector(".sl-import .meta")?.textContent).toContain("苹果健康");
+  // Apple's Health app by the name 健康 uses for it.
+  expect(box.querySelector(".sl-import .meta")?.textContent).toContain("Apple 健康");
+  expect(box.textContent).not.toContain("苹果");
 
   // A step back to the night before.
   await act(async () => (box.querySelector(".sl-daynav button") as HTMLButtonElement).click());
   expect(box.querySelector(".sl-dur")?.textContent).toBe("7 小时 30 分");
+});
+
+test("a stage the night has no minutes of is not listed: no 「快速眼动 0 分」", async () => {
+  const { api } = app();
+  const nights = new Map(api.nights());
+  const last = nights.get("2026-11-18") as SleepNight;
+  // 6 hours: 1 deep, 5 light, no REM, no time awake.
+  nights.set("2026-11-18", { ...last, deep: 60, light: 300, rem: 0, awake: 0 });
+  const box = await draw({ ...api, nights: () => nights });
+  expect([...box.querySelectorAll(".sl-stages li")].map((li) => li.textContent)).toEqual(["深睡1 小时", "浅睡5 小时"]);
+  expect(box.querySelector(".sl-stages")?.textContent).not.toContain("快速眼动");
+  expect(box.querySelector(".sl-stages")?.textContent).not.toContain("0 分");
 });
 
 test("with no night kept, the page says so and draws no empty index", async () => {
@@ -188,12 +207,14 @@ test("the city tab lists the residents' shares and opens one with its comments",
   expect(box.querySelector(".sl")?.getAttribute("data-tab")).toBe("city");
   const row = box.querySelector(".sl-feed .sl-row") as HTMLElement;
   expect(row.querySelector(".sl-badge")?.textContent).toBe("88");
-  expect(row.textContent).toContain("7.5 小时 · 规律 90");
+  // A share's hours (to the half hour) are written as a night's length is.
+  expect(row.textContent).toContain("7 小时 30 分 · 规律 90");
   expect(row.getAttribute("href")).toBe("/sleep/s/did:zu:neighbour~2026-11-18");
   cleanup();
 
   const detail = await draw(api, "s/did:zu:neighbour~2026-11-18");
   expect(detail.querySelector(".sl-dcard h2")?.textContent).toBe("…ghbour");
+  expect(detail.querySelector(".sl-stats")?.textContent).toContain("7 小时 30 分");
   expect(detail.querySelector(".sl-say p")?.textContent).toBe("早睡早起");
   // Written here and not yet kept by the city: the comment says so.
   expect(detail.querySelector(".sl-say .unsent")).not.toBeNull();

@@ -159,6 +159,8 @@ export function weekOf(all, end) {
     end, nights: ns.length,
     score: Math.round(scores.reduce((a, s) => a + s.score, 0) / ns.length),
     hours: Math.round(ns.reduce((a, n) => a + n.asleep, 0) / ns.length / 6) / 10,
+    /* pol: the same mean in whole minutes, written as a night's length is */
+    asleep: Math.round(ns.reduce((a, n) => a + n.asleep, 0) / ns.length),
     regular: regs.length ? Math.round(regs.reduce((a, v) => a + /** @type {number} */ (v), 0) / regs.length) : null,
   };
 }
