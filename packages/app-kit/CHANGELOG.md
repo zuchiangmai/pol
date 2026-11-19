@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.7 — 2026-11-19
+
+- `views/archive.ts`：档案馆交给视图的那一份（`ArchiveApi`）的类型：V0.2 的世界（频道、素材、连接、评论）和动作。
+- `kinds/archive.ts` 只加不改：`arc/item` 多几个可选字段（`about`、`desc`、`site`、`pic`、`private`、`sharer`、`from`）；新导出 `FileMaterials`（`arc/file`：图片和文件，字节按内容号由文件服务存）和 `Marks`（`arc/mark`）。
+
 ## 0.1.6 — 2026-11-19
 
 - 视图的约定按子路径引入：`@pol/app-kit/views/<应用>`，不再从包的入口整批导出，各应用的约定互不相干。
