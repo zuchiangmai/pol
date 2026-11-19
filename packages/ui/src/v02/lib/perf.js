@@ -12,7 +12,8 @@ export const VERSION = 1;
 const MARKS = ["landing", "boot", "l10n", "open", "facts", "desk", "landed", "sw"];
 
 /* 资源按用途分组：接口（中继、设计助手、日志链…）、语言包、脚本、样式、图片、页面、其它 */
-const API = /^\/(hub|relay|near|ping|ai|log|l10n|stt|files|city|u|_node)(\/|$|\?)/;
+/* pol：主机的接口都在 /.well-known/ 下（zu-recs、zu-diff、zu-live、zu-blob、zu-svc、rasl），也算接口 */
+const API = /^\/(\.well-known|hub|relay|near|ping|ai|log|l10n|stt|files|city|u|_node)(\/|$|\?)/;
 const LANG = /\/assets\/(de|en|es|fr|hi|id|ja|ko|my|pt|ru|th|vi|zh-Hant|zh-Hant-HK)-[\w-]{8}\.js$/;
 export function groupOf(path) {
   const rel = path.replace(/^https?:\/\/[^/]+/, "") || "/", p = rel.split("?")[0];

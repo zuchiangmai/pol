@@ -3,12 +3,14 @@
 //
 //   ev/review  by a curator or coordinator, to the city; key: the event's ref;
 //              body { ok, why? } (shared, kinds/events.ts)
-//   ev/places  by a curator or coordinator, to the city; key: "list";
-//              body { places: string[] }
+//   ev/places, ev/trash, ev/hosts  策展's own (records.ts)
 //
 // Offices are judged where records are read: readCalendar counts a review only
 // from someone in office now, and the places shown are the newest ev/places
 // signed by someone in office now. Anyone else sees one line and no records.
+//
+// Where the page draws views (packages/ui), 策展 is V0.2's curate, fed by
+// desk.ts; elsewhere it is the page below.
 
 import {
   type AppContext,
@@ -19,17 +21,17 @@ import {
   type Page,
   Reviews,
   readCalendar,
-  record,
-  s,
   span,
   ui,
 } from "@pol/app-kit";
+import { deskOf } from "./desk.ts";
+import { Places } from "./records.ts";
 
 export const name = "curate";
 export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["ev/review", "ev/places"] } };
+export const grants: Grants = { keys: { types: ["ev/review", "ev/places", "ev/trash", "ev/hosts"] } };
 
-export const Places = record("ev/places", s.object({ places: s.array(s.text(120), 200) }));
+export { Hosts, Places, Trash } from "./records.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 type Tab = "pending" | "on" | "declined";
@@ -53,6 +55,8 @@ const TABS = [
 const EMPTY: Record<Tab, string> = { pending: "没有待审的活动。", on: "日历上还没有活动。", declined: "没有退回的活动。" };
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("curate", deskOf(ctx));
+
   const inOffice = (): boolean => {
     const { roles } = ctx.city.now();
     return roles.includes("curator") || roles.includes("coordinator");

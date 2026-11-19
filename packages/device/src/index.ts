@@ -6,6 +6,8 @@ export * from "./clock.ts";
 export * from "./confirm.ts";
 export * from "./data.ts";
 export * from "./env.ts";
+export * from "./file-db.ts";
+export * from "./files.ts";
 export * from "./grant.ts";
 export * from "./host-link.ts";
 export * from "./keys.ts";

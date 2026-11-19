@@ -3,7 +3,15 @@
 // hand a V0.2 view what it was written against; the app's own code reads
 // items (record.ts).
 
-import type { Item } from "../record.ts";
+/** What is read of an item (record.ts `Item`). Said again here: a contract imports nothing from the kernel, so that the views' side of the type check can read it. */
+interface Read<T> {
+  readonly cid: string;
+  readonly by: string;
+  readonly key: string;
+  readonly at: number;
+  readonly body: T;
+  readonly pending: boolean;
+}
 
 export interface OsRecord<T = unknown> {
   /** The record's CID as text (V0.2: its fingerprint). */
@@ -25,7 +33,7 @@ export interface OsRecord<T = unknown> {
   readonly pending: boolean;
 }
 
-export function osRecord<T>(type: string, item: Item<T>, links: readonly string[] = []): OsRecord<T> {
+export function osRecord<T>(type: string, item: Read<T>, links: readonly string[] = []): OsRecord<T> {
   return {
     id: item.cid,
     type,

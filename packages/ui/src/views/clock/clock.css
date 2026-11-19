@@ -1,0 +1,112 @@
+/* 水钟的样子：漏壶的陶土和水。数字用等宽字，一眼对得齐；时间线一段一色，从灰（连接、等）到水（取、下）到陶土（启动、落地）。
+   手机上一列往下排；宽的时候（@container app ≥ 820px）这一次在左、历次在右。 */
+.ck {
+  --ck-water: #2E7D8C; --ck-deep: #1E4E5C; --ck-clay: #C8643C; --ck-bronze: #C9A45C;
+  --ck-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --ck-good: var(--ok, #2F7D4F); --ck-bad: var(--danger, #B3261E);
+  min-height: 100%; padding: 0 16px calc(40px + env(safe-area-inset-bottom, 0px));
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px;
+}
+.ck-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; margin: 0 -16px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px; background: color-mix(in srgb, var(--bg) 90%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); grid-column: 1 / -1; }
+.ck-head h1 { margin: 0 0 0 2px; font-size: 22px; font-weight: 700; }
+.ck-probe { height: 36px; padding: 0 14px; border-radius: 10px; background: var(--ck-deep); color: #EAF4F6; font-weight: 600; font-size: 14px; white-space: nowrap; }
+.ck-probe:disabled { opacity: .6; }
+.ck .empty { grid-column: 1 / -1; }
+
+/* 这一次 */
+.ck-now { display: grid; gap: 14px; }
+.ck-big { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
+.ck-big b { font: 700 44px/1 var(--ck-mono); letter-spacing: -.02em; color: var(--ink); }
+.ck-big b small { margin-left: 4px; font: 600 17px var(--ck-mono); letter-spacing: 0; color: var(--muted); }
+.ck-big span { color: var(--muted); font-size: 15px; }
+.ck-big time { text-align: right; color: var(--muted); font: 12.5px var(--ck-mono); white-space: nowrap; }
+.ck-tag { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--soft-ink); }
+.ck-tag.cold { background: color-mix(in srgb, var(--ck-clay) 16%, transparent); color: var(--ck-clay); }
+.ck-tag.warm { background: color-mix(in srgb, var(--ck-water) 16%, transparent); color: var(--ck-water); }
+
+.ck-line { display: grid; gap: 10px; }
+.ck-bar { position: relative; display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--soft); }
+.ck-seg { height: 100%; min-width: 2px; }
+.ck-paint { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
+.ck-conn { background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.ck-wait { background: color-mix(in srgb, var(--muted) 30%, transparent); }
+.ck-page { background: color-mix(in srgb, var(--ck-water) 45%, transparent); }
+.ck-wave { background: var(--ck-water); }
+.ck-boot { background: var(--ck-clay); }
+.ck-land { background: var(--ck-bronze); }
+.ck-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 14px; }
+.ck-legend li { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.ck-legend span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-legend b { margin-left: auto; font: 600 13px var(--ck-mono); }
+.ck-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
+.ck-dot.warm { background: var(--ck-water); border-radius: 50%; }
+.ck-dot.cold { background: var(--ck-clay); border-radius: 50%; }
+
+/* 预算：一个小标记一项，合格是水色，超了是红，算不出来是灰 */
+.ck-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ck-checks li { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; background: var(--soft); color: var(--soft-ink); }
+.ck-checks li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }
+.ck-checks li b { font: 600 12.5px var(--ck-mono); }
+.ck-checks li.ok { background: color-mix(in srgb, var(--ck-good) 12%, transparent); color: var(--ck-good); }
+.ck-checks li.ok::before { opacity: 1; }
+.ck-checks li.bad { background: color-mix(in srgb, var(--ck-bad) 12%, transparent); color: var(--ck-bad); }
+.ck-checks li.bad::before { opacity: 1; }
+
+/* 折着的细节 */
+.ck-fold { border-top: 1px solid var(--line); padding-top: 10px; }
+.ck-fold summary { cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; list-style: none; }
+.ck-fold summary::-webkit-details-marker { display: none; }
+.ck-fold summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: transform .15s; }
+.ck-fold[open] summary::after { transform: rotate(90deg); }
+.ck-fold summary span { color: var(--muted); font: 12.5px var(--ck-mono); }
+.ck-table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 13px; }
+.ck-table th, .ck-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ck-table th:first-child { text-align: left; color: var(--muted); font-weight: 500; }
+.ck-table thead th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.ck-table td { font-family: var(--ck-mono); font-size: 12.5px; }
+.ck-table .ck-sum td { font-weight: 700; }
+.ck-table .ck-sum th, .ck-table .ck-sum td { border-bottom: none; }
+.ck-top { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.ck-top li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; font-size: 12.5px; align-items: baseline; }
+.ck-top code { font-family: var(--ck-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft-ink); }
+.ck-top b, .ck-top span { font: 12.5px var(--ck-mono); }
+.ck-top span { color: var(--muted); }
+.ck-kv { margin: 10px 0 0; display: grid; gap: 6px; }
+.ck-kv div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 10px; font-size: 13px; }
+.ck-kv dt { color: var(--muted); }
+.ck-kv dd { margin: 0; font-family: var(--ck-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.ck-ua { margin: 8px 0 0; color: var(--muted); font: 11.5px var(--ck-mono); overflow-wrap: anywhere; }
+
+/* 历次、网络 */
+.ck-past { display: grid; gap: 10px; }
+.ck-past h2 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 16px; }
+.ck-past h2 span { color: var(--muted); font: 500 12.5px var(--ck-mono); }
+.ck-spark { width: 100%; height: 64px; }
+.ck-spark .ck-limit { stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 4; }
+.ck-spark .ck-trace { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 1.2; }
+.ck-spark circle.warm { fill: var(--ck-water); }
+.ck-spark circle.cold { fill: var(--ck-clay); }
+.ck-stats { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; }
+.ck-stats div { display: flex; gap: 8px; align-items: center; }
+.ck-stats dt { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.ck-stats dd { margin: 0; font: 12.5px var(--ck-mono); }
+.ck-rows { list-style: none; margin: 0; padding: 0; }
+.ck-rows li { display: grid; grid-template-columns: max-content 12px minmax(4em, 1fr) auto auto 1.6em; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font: 12.5px var(--ck-mono); }
+.ck-rows time { color: var(--muted); white-space: nowrap; }
+.ck-rows b { font-weight: 700; }
+.ck-rows span { color: var(--muted); text-align: right; }
+.ck-rows em { font-style: normal; justify-self: end; min-width: 18px; height: 18px; border-radius: 9px; padding: 0 5px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--ck-bad) 14%, transparent); color: var(--ck-bad); }
+.ck-rows em.none { background: none; }
+.ck-probes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.ck-probes time { flex-basis: 100%; }
+.ck-probes span { text-align: left; }
+.ck-probes b { color: var(--ink); }
+.ck-data .links { margin-top: 10px; display: flex; gap: 18px; }
+.ck-data .danger { color: var(--ck-bad); }
+
+@container app (min-width: 820px) {
+  .ck { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 32px; padding-left: 28px; padding-right: 28px; }
+  .ck-head { margin: 0 -28px; padding-left: 28px; padding-right: 28px; }
+  .ck-now { grid-row: span 3; align-self: start; }
+  .ck-data { grid-column: 2; }
+}

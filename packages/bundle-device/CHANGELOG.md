@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.6 — 2026-11-19
+
+- 新增行 `files`（`@pol/device/files`）：应用的文件，先存本机，再送本城。
+
 ## 0.2.5 — 2026-11-18
 
 - 新增行 `link`（`@pol/device/link`）和 `sync`（`@pol/device/sync`）；`store` 行的配置去掉 `origin`，主机的地址写在 `link` 行。

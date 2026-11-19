@@ -47,6 +47,8 @@ export const bundle = {
     // Local first: the store answers from this device; sync keeps it in line with the host.
     { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },
+    // Files for apps: kept here first, given to the host after the records that refer to them.
+    { op: "insert", row: { id: "files", name: "@pol/device/files" } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },

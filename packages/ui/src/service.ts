@@ -17,7 +17,7 @@
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import type { AppsService, CityService, CityView, KeyService, RecordClient, SlotService } from "@pol/device";
+import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, SlotService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
 import type { OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
@@ -78,6 +78,8 @@ const SHELL_PAGES: Readonly<Record<string, string>> = {
   identity: "/me",
   log: "/notes",
 };
+/** The first part of the shell's own addresses: such a path is pol's already. */
+const POL_PAGES: ReadonlySet<string> = new Set(["app", "me", "notes", "new", "receive", "give", "login", "settings", "workshop", "push"]);
 
 /** pol's view of the city in V0.2's shape (os.ts). */
 function cityOf(view: CityView): OsCity | null {
@@ -123,6 +125,8 @@ export class UiService extends Service {
     readonly inner: Context;
     readonly shown: ReturnType<typeof createSnapshotStore<Shown>>;
     readonly entries: Map<string, Entry>;
+    /** Where a V0.2 address leads on this device; undefined when the address is pol's own or nothing here answers to it. */
+    address: (path: string) => string | undefined;
     place: Place | undefined;
     root: HTMLElement | undefined;
     portals: HTMLElement | undefined;
@@ -142,6 +146,7 @@ export class UiService extends Service {
       inner,
       shown,
       entries: new Map(),
+      address: () => undefined,
       place: undefined,
       root: undefined,
       portals: undefined,
@@ -275,16 +280,26 @@ export class UiService extends Service {
     };
 
     const apps = (): AppsService | undefined => ctx.get("apps") as AppsService | undefined;
-    // A V0.2 address ("events/abc") on this device: the installed app of that name, one of the shell's own pages, or the workshop.
-    const addressOf = (path: string): string => {
+    // A V0.2 address ("events/abc") on this device: the installed app of that name, or one of the shell's own
+    // pages. Undefined for an address that is pol's already (/app/…, /@name) and for a name nothing here answers to.
+    const moved = (path: string): string | undefined => {
       const [name = "", ...rest] = path.replace(/^\/+/, "").split("/");
       const tail = rest.length > 0 ? `/${rest.join("/")}` : "";
-      const page = SHELL_PAGES[name.split("?")[0] ?? ""];
-      if (page !== undefined) return page === "/" ? "/" : `${page}${tail}`;
+      const [bare = "", query = ""] = name.split(/(?=[?#])/);
+      if (bare.startsWith("@") || POL_PAGES.has(bare)) return undefined;
+      const page = SHELL_PAGES[bare];
+      if (page !== undefined) return page === "/" ? `/${query}` : `${page}${tail}${query}`;
       const app = apps()
         ?.list()
-        .find((a) => a.name === name);
-      return app ? `/app/${app.id}${tail}` : "/workshop";
+        .find((a) => a.name === bare);
+      return app ? `/app/${app.id}${tail}${query}` : undefined;
+    };
+    m.address = moved;
+    // For os.go: an address nothing answers to is an app that is not installed, and leads to the workshop.
+    const addressOf = (path: string): string => {
+      const clean = `/${path.replace(/^\/+/, "")}`;
+      const [bare = ""] = clean.slice(1).split(/[/?#]/);
+      return moved(path) ?? (bare.startsWith("@") || POL_PAGES.has(bare) ? clean : "/workshop");
     };
 
     const cityNow = (): OsCity | null => {
@@ -357,6 +372,7 @@ export class UiService extends Service {
         return onChange(listener);
       },
       versionOf: () => version,
+      file: async (cid, type) => (ctx.get("files") as FileService | undefined)?.show(cid, type),
       city: cityWindow,
       circle: {
         on: (listener) => {
@@ -442,12 +458,22 @@ export class UiService extends Service {
     if (!m.root) {
       const root = document.createElement("div");
       root.className = "ui-root v02";
-      // V0.2's views mark their way back with data-home.
+      // V0.2's views mark their way back with data-home, and link to each other by V0.2's addresses.
       root.addEventListener("click", (event) => {
-        if (event.target instanceof Element && event.target.closest("[data-home]")) {
+        if (!(event.target instanceof Element)) return;
+        if (event.target.closest("[data-home]")) {
           event.preventDefault();
           m.place?.home();
+          return;
         }
+        const link = event.target.closest("a[href]");
+        if (!(link instanceof HTMLAnchorElement) || link.target !== "" || link.hasAttribute("download")) return;
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const url = new URL(link.href, location.href);
+        if (url.origin !== location.origin) return;
+        const path = `${url.pathname}${url.search}${url.hash}`;
+        event.preventDefault();
+        m.place?.to(m.address(path) ?? path);
       });
       // Popovers and dialogs open in a box of their own on the body, which carries V0.2's base styles too (v02/ui/host.ts).
       const portals = document.createElement("div");
@@ -466,14 +492,12 @@ export class UiService extends Service {
   }
 
   /**
-   * Where a V0.2 address leads on this device. V0.2's views link to each other
-   * by its paths (/events/…): such a path is the installed app of that name,
-   * or the workshop when it is not installed. Undefined for any other address.
+   * Where a V0.2 address leads on this device. V0.2's views and the links
+   * people kept point at its paths (/events/…): such a path is the installed
+   * app of that name, or the shell's own page for it. Undefined for an
+   * address that is pol's already, and for one nothing here answers to.
    */
   oldPath(path: string): string | undefined {
-    const [, name] = /^\/(events)(?:\/|$)/.exec(path) ?? [];
-    if (name === undefined) return undefined;
-    const app = (this.ctx.get("apps") as AppsService | undefined)?.list().find((a) => a.name === name);
-    return app ? `/app/${app.id}` : "/workshop";
+    return this.m.address(path);
   }
 }

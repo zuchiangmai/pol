@@ -1,8 +1,10 @@
 // 回声: what came of the city's events, for its coordinators: how many signed
-// up, how many the host saw there, how many archive items an event has. It
-// signs nothing and has no record types of its own: it reads the shared
-// calendar (ev/*) and archive (arc/*), whose offices are judged there. The
+// up, how many the host saw there, how many archive items an event has. The
+// page below signs nothing: it reads the shared calendar (ev/*) and archive
+// (arc/*), whose offices are judged there. The
 // page itself is drawn only for someone who holds the coordinator office now.
+// Where the page draws views (packages/ui), 回声 is V0.2's echo (echo.ts),
+// which also keeps the app's own records (echo/cat, echo/plan).
 
 import {
   type AppContext,
@@ -18,12 +20,16 @@ import {
   readCalendar,
   ui,
 } from "@pol/app-kit";
+import { echoOf } from "./echo.ts";
 
 export const name = "echo";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = {};
+export const inject = [...PAGE_SERVICES, "data"] as const;
+export const grants: Grants = {
+  keys: { types: ["echo/cat", "echo/plan", "arc/item", "arc/hide"] },
+  data: { read: ["echo/pref", "echo/note"], write: ["echo/pref", "echo/note"] },
+};
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof inject)[number]>;
 
 interface State {
   events: Happening[];
@@ -40,6 +46,9 @@ export const rate = (event: Happening): number | undefined =>
 const percent = (share: number | undefined): string => (share === undefined ? "—" : `${Math.round(share * 100)}%`);
 
 export function apply(ctx: Ctx): void {
+  // Where the page draws views (packages/ui), 回声 is V0.2's echo; elsewhere it is the page below.
+  ctx.slots.show("echo", echoOf(ctx));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     if (!city.roles.includes("coordinator")) return;
