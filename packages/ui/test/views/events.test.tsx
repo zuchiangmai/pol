@@ -295,13 +295,19 @@ function osOf(went: string[], sheets: string[], me: string, files: ViewOs["file"
   };
 }
 
-async function open(api: EventsApi, sub = "", sheets: string[] = [], files?: ViewOs["file"]): Promise<HTMLElement> {
+async function open(
+  api: EventsApi,
+  sub = "",
+  sheets: string[] = [],
+  files?: ViewOs["file"],
+  renderSlot: ViewProps<EventsApi>["renderSlot"] = () => null,
+): Promise<HTMLElement> {
   const View = (await views.events?.load()) as unknown as FunctionComponent<ViewProps<EventsApi>>;
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
   const went: string[] = [];
-  flushSync(() => root?.render(createElement(View, { os: osOf(went, sheets, api.me, files), api, sub, renderSlot: () => null })));
+  flushSync(() => root?.render(createElement(View, { os: osOf(went, sheets, api.me, files), api, sub, renderSlot })));
   await drawn(box, ".ev-appbar");
   await settle();
   return box;
@@ -405,6 +411,21 @@ test("my events: one the person signed up for is under 你的活动 with their s
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("an event's page leaves its places to other apps with the event's id; 黑客松's two are not drawn, as in V0.2", async () => {
+  const { api } = app([ev(TEA, OTHER, "茶会", { state: "ended" })]);
+  const asked: [string, unknown][] = [];
+  await open(api, TEA, [], undefined, ((name: string, owner: unknown) => {
+    asked.push([name, owner]);
+    return null;
+  }) as ViewProps<EventsApi>["renderSlot"]);
+  const places = new Map(asked);
+  // What the fillers V0.2 had take: the event's id (archive's materials and echo's card took `id`; pol's views get it as `sub`).
+  for (const name of ["events.live", "events.materials", "events.echo", "events.out", "events.curate"]) expect(places.get(name)).toEqual({ sub: TEA });
+  // V0.2 stopped drawing events.hack and events.prep on the event page (2026-11-06): 黑客松 is not entered from 活动.
+  expect(places.has("events.hack")).toBe(false);
+  expect(places.has("events.prep")).toBe(false);
 });
 
 test("a host edits through V0.2's edit page, and the change reaches the app; someone else sees the public page", async () => {
