@@ -200,6 +200,7 @@ for _ in $(seq 1 600); do curl -fsS -o /tmp/pol-upgrade-report.json http://127.0
 [ -s /tmp/pol-upgrade-report.json ] || { sudo journalctl -u pol-import --no-pager -n 60; echo "no report from the import" >&2; exit 1; }
 sudo journalctl -u pol-import --no-pager -n 400 | grep -E '\[upgrade\]' || true
 cat /tmp/pol-upgrade-report.json
+echo
 REMOTE
   if [ "$dry" = 0 ]; then
     out="$(dirname "$values")/upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
