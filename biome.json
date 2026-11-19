@@ -12,6 +12,7 @@
       "!vendor",
       "!**/dist",
       "!apps/web/public/market",
+      "!apps/web/public/near",
       "!apps/web/design",
       "!apps/web/src/kiln.css",
       "!apps/web/src/passport.css",

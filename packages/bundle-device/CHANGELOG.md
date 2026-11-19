@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.11 — 2026-11-19
+
+- 新增行 `near`（`@pol/device/near`，同网）：授权只有 `keys.types: ["near/card"]`，签它自己的名片。应用要用，自己那一行另要 `near.topics`。
+
 ## 0.2.10 — 2026-11-19
 
 - `upgrade` 一行的授权加上录音和档案馆文件的类型（`tape/take`、`tape/part`、`tape/text`、`tape/mark`、`arc/file`）：转换已经在出这几种，没有授权的话录的人升级时签不了。

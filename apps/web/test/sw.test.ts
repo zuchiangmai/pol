@@ -52,3 +52,32 @@ test("on taking over, the worker drops V0.2's release caches, then claims the op
   expect([...sw.held]).toEqual(["media-v1", "pol-page-v1"]);
   expect(sw.claimed()).toBe(true);
 });
+
+test("on install, the worker keeps the release's files, but not 同网's script and wasm: those wait until 在地传输 opens", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const added: string[] = [];
+  const cache = {
+    add: async (request: { url: string }) => void added.push(new URL(request.url).pathname),
+    keys: async () => added.map((path) => ({ url: `${origin}${path}` })),
+    delete: async () => true,
+  };
+  const listed = ["/assets/index-AbCd1234.js", "/near/README.md", "/near/near.js", "/near/near_bg.wasm", "/icon-192.png"];
+  class Request {
+    readonly url: string;
+    constructor(url: string) {
+      this.url = new URL(url, origin).href;
+    }
+  }
+  const self = {
+    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    skipWaiting: async () => {},
+    location: { origin },
+  };
+  const fetch = async (path: string) => ({ ok: path === "/precache.json", json: async () => listed });
+  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, setTimeout, clearTimeout });
+  let done: Promise<unknown> = Promise.resolve();
+  listeners.get("install")?.({ waitUntil: (work: Promise<unknown>) => (done = work) });
+  await done;
+  expect(added.sort()).toEqual(["/", "/assets/index-AbCd1234.js", "/icon-192.png"]);
+});

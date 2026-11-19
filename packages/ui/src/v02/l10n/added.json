@@ -75,12 +75,5 @@
    "ctx": "manifest.about",
    "en": "Residents, invitations and the city’s offices"
   }
- ],
- "local": [
-  {
-   "s": "向附近的设备发送文件和文字",
-   "ctx": "manifest.about",
-   "en": "Send files and text to devices nearby"
-  }
  ]
 }

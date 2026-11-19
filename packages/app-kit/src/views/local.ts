@@ -1,12 +1,12 @@
 // What 在地传输 hands to its view (ctx.slots.show("local", api)). The view
 // came with pol and is V0.2's (packages/ui/src/views/local): the people
 // nearby with this page open, a file or a few words handed to one of them,
-// and what came in. What is this device's own is here and works: the history
-// of what was sent and received, kept on this device only (the words of a
-// text, the name and size of a file; a file's bytes stay with the page that
-// received them). The nearby transport (V0.2's near service: finding the
-// people, the end-to-end encrypted channel, sending bytes) is not given to
-// apps yet: `open` throws.
+// and what came in. The history of what was sent and received is kept on
+// this device only (the words of a text, the name and size of a file; a
+// file's bytes stay with the page that received them). The nearby transport
+// is the kernel's 同网 (V0.2's near service: finding the people, the
+// end-to-end encrypted channel, sending bytes); on a device without it
+// `open` throws.
 
 /** Someone nearby with the page open (V0.2's near peer). */
 export interface LocalPeer {
@@ -75,7 +75,7 @@ export interface LocalApi {
   note(entry: Omit<LocalEntry, "id" | "at">): Promise<LocalEntry>;
   /** Calls `listener` when the history changed; what it returns stops it. */
   subscribe(listener: () => void): () => void;
-  /** Opens the nearby channel. Waits for the kernel to give apps a nearby transport: throws. */
+  /** Opens the nearby channel; throws when the device has no 同网, or it cannot be opened now. */
   open(how: LocalOpen): Promise<LocalSession>;
 }
 

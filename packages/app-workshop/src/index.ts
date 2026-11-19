@@ -52,6 +52,7 @@ const tPassport = domain("passport");
 const tGarden = domain("garden");
 const tShell = domain("pol-shell");
 const tHall = domain("pol-hall");
+const tNear = domain("near");
 /** The context of a name a plugin that came with pol gives itself, as 已装 lists them. */
 const PLUGIN = { $ctx: "名字：随 pol 发布的一个系统组件" };
 
@@ -134,11 +135,12 @@ function pageOf(app: { readonly id: string; readonly publisher: string; readonly
   return app.publisher === POL && !OWN.has(app.name) ? app.name : `app/${app.id}`;
 }
 
-/** The grants the workshop shows (an app's row's intercept): what it signs, its data on this device, the files it keeps. */
+/** The grants the workshop shows (an app's row's intercept): what it signs, its data on this device, the files it keeps, what it opens nearby. */
 interface Grants {
   readonly keys?: { readonly types?: readonly string[] };
   readonly data?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
   readonly files?: { readonly write?: readonly string[] };
+  readonly near?: { readonly topics?: readonly string[] };
 }
 
 interface State {
@@ -703,7 +705,10 @@ export function apply(ctx: Context, config: Config): void {
       );
   }
 
-  /** One row for each record type an app may sign as the person, read or write on this device, and each kind of file it may keep. */
+  /**
+   * One row for each record type an app may sign as the person, read or write on this device, each kind of file it
+   * may keep, and each topic it may open nearby.
+   */
   function grantRows(grants: Listing["grants"]): View[] {
     const g = grants as Grants;
     return [
@@ -712,6 +717,15 @@ export function apply(ctx: Context, config: Config): void {
       ...(g.data?.write ?? []).map((type) => row("i-sheet", tW("写"), type, tW("本机数据"))),
       // Files the app may keep (ctx.files): on this device first, then on the city's host once a record refers to them.
       ...(g.files?.write ?? []).map((type) => row("i-file", tW("存"), type, tW("文件，先存本机再送到本城"))),
+      // What it opens with 同网 (ctx.near): the devices nearby, and what goes to them end-to-end encrypted.
+      ...(g.near?.topics ?? []).map((topic) =>
+        row(
+          "i-link",
+          tNear("同网", { $ctx: "manifest.name" }),
+          topic,
+          tNear("发现同一网络或附近的设备，端到端加密传输", { $ctx: "manifest.about" }),
+        ),
+      ),
     ];
   }
 
@@ -1215,6 +1229,8 @@ function pluginTitle(title: string): string | undefined {
       return tW("连接", PLUGIN);
     case "随机数":
       return tW("随机数", PLUGIN);
+    case "同网":
+      return tNear("同网", { $ctx: "manifest.name" });
     default:
       return undefined;
   }
