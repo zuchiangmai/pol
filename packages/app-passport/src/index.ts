@@ -738,17 +738,6 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  /** 驻留凭证 (V0.2's StayPage): pol has no residency programmes, so the page says there are none. */
-  function stays(): View {
-    return v(
-      "article",
-      { class: "pp-page pp-visa pp-stay", vars: { "--h": 210 } },
-      v("p", { class: "pp-kicker" }, tPassport("驻留凭证")),
-      v("p", { class: "pp-empty" }, tPol("暂无驻留凭证")),
-      v("p", { class: "pp-to" }, tPassport("本城暂无驻留计划")),
-    );
-  }
-
   function blank(): View {
     return v(
       "article",
@@ -903,7 +892,8 @@ export function apply(ctx: Context, config: Config): void {
   function pages(did: string | undefined): View[] {
     // A guest checks others' codes too: 查验 needs no identity (check.ts).
     if (!did) return [guest(), ...[...held.keys()].map((c) => visa(c, undefined)), sheet()];
-    return [holder(did), ...(cities.length > 0 ? cities.map((c) => visa(c, did)) : [blank()]), stays(), sheet()];
+    // V0.2's 驻留凭证 page is left out: pol has no residency programmes, so it could only ever be empty.
+    return [holder(did), ...(cities.length > 0 ? cities.map((c) => visa(c, did)) : [blank()]), sheet()];
   }
   const last = (did: string | undefined): number => pages(did).length - 1;
 
