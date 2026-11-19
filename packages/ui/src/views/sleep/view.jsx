@@ -207,8 +207,8 @@ function More({ api, run }) {
   return <>
     <details className="sl-more">
       <summary>{t("导出方法")}</summary>
-      <p><b>iPhone</b>{t("健康 → 右上角头像 → 导出所有健康数据 → 存储到「文件」")}</p>
-      <p><b>{t("安卓")}</b>{t("Health Connect → 管理数据 → 备份和恢复 → 导出")}</p>
+      <p><b>iPhone</b>{" "}{t("健康 → 右上角头像 → 导出所有健康数据 → 存储到「文件」")}</p>
+      <p><b>{t("安卓")}</b>{" "}{t("Health Connect → 管理数据 → 备份和恢复 → 导出")}</p>
     </details>
     <details className="sl-more">
       <summary>{t("指数算法")}</summary>

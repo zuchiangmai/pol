@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/friends",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "友人: people met in person. Two people are friends once each has signed a link/know naming the other.",

@@ -16,6 +16,22 @@
   {
    "s": "这段录音的文件没有保留下来，转写稿照常可读。",
    "en": "The audio file of this recording wasn’t kept. The transcript can still be read."
+  },
+  {
+   "s": "无法添加到此处",
+   "en": "Can’t add it here"
+  },
+  {
+   "s": "没有权限",
+   "en": "You don’t have permission"
+  },
+  {
+   "s": "仅作者可修改",
+   "en": "Only the author can edit this"
+  },
+  {
+   "s": "此处不可评论",
+   "en": "Comments aren’t allowed here"
   }
  ],
  "bulletin": [
@@ -87,6 +103,46 @@
    "s": "本城策展人或协调者可在策展中移除你",
    "ctx": "首位主办自己那一行：自己不能移出，谁能、在哪里移除",
    "en": "A curator or coordinator of this city can remove you in Curate."
+  },
+  {
+   "s": "仅主办可执行此操作",
+   "en": "Only hosts can do this."
+  },
+  {
+   "s": "请先登录",
+   "en": "Sign in first"
+  },
+  {
+   "s": "暂时无法读取这张图片，请稍后重试",
+   "en": "Can’t read this image right now. Try again later"
+  },
+  {
+   "s": "仅首位主办、本城策展人和协调者可修改主办名单",
+   "en": "Only the first host and this city’s curators and coordinators can change the hosts"
+  },
+  {
+   "s": "活动已开始，报名已截止",
+   "en": "The event has started, so sign-up is closed"
+  },
+  {
+   "s": "仅本城策展人和协调者可审核活动",
+   "en": "Only this city’s curators and coordinators can review events"
+  },
+  {
+   "s": "本城尚未启用链接卡片",
+   "en": "Link cards are not enabled in this city"
+  },
+  {
+   "s": "本城尚未启用地点提示",
+   "en": "Place suggestions are not enabled in this city"
+  },
+  {
+   "s": "本城尚未启用 Social Layer",
+   "en": "Social Layer is not enabled in this city"
+  },
+  {
+   "s": "请先填写 Social Layer 群组链接",
+   "en": "Enter the Social Layer group link first"
   }
  ],
  "embassy": [
@@ -181,6 +237,34 @@
   {
    "s": "本城的主机没有运行需要密钥的服务。",
    "en": "This city’s host runs no service that needs a key."
+  },
+  {
+   "s": "城的记录已变更，无法完成此操作",
+   "en": "The city’s records changed, so this can’t be done"
+  },
+  {
+   "s": "此主机未提供该服务",
+   "en": "This host doesn’t offer this service"
+  },
+  {
+   "s": "仅协调者可修改城的资料",
+   "en": "Only coordinators can change the city profile"
+  },
+  {
+   "s": "城的资料不符合要求",
+   "en": "The city profile isn’t valid"
+  },
+  {
+   "s": "仅协调者和邀请人可邀请",
+   "en": "Only coordinators and inviters can invite"
+  },
+  {
+   "s": "邀请已创建，但未能读取，请重试",
+   "en": "The invitation was created but couldn’t be read back. Try again"
+  },
+  {
+   "s": "仅开设此邀请的人可撤回",
+   "en": "Only the person who created this invitation can withdraw it"
   }
  ],
  "health": [
@@ -286,6 +370,10 @@
   {
    "s": "另有 {n} 个平台未配置密钥",
    "en": "{n} more platforms have no key set up"
+  },
+  {
+   "s": "本城尚未启用 AI",
+   "en": "AI is not enabled in this city"
   }
  ],
  "health-desk": [
@@ -310,12 +398,20 @@
   {
    "s": "暂不支持匿名发表",
    "en": "Anonymous posts aren’t available yet."
+  },
+  {
+   "s": "正在载入…",
+   "en": "Loading…"
   }
  ],
  "aide": [
   {
    "s": "昨天",
    "en": "Yesterday"
+  },
+  {
+   "s": "对话过长，无法保存",
+   "en": "The conversation is too long to save"
   }
  ],
  "sola": [
@@ -327,6 +423,14 @@
    "s": "发送",
    "ctx": "开关：本城把这一场发到 Social Layer",
    "en": "Send"
+  },
+  {
+   "s": "仅协调者和策展人可执行此操作",
+   "en": "Only coordinators and curators can do this."
+  },
+  {
+   "s": "Social Layer 群组链接不正确",
+   "en": "The Social Layer group link is invalid"
   }
  ],
  "garden": [
@@ -349,6 +453,14 @@
    "s": "名字",
    "ctx": "园地的名字（网址 /@名字）",
    "en": "Name"
+  },
+  {
+   "s": "请先解锁身份",
+   "en": "Unlock your identity first"
+  },
+  {
+   "s": "请先设置名字",
+   "en": "Set your name first"
   }
  ],
  "podcast": [
@@ -386,6 +498,26 @@
   {
    "s": "详细",
    "en": "Details"
+  }
+ ],
+ "hack": [
+  {
+   "s": "每项须为 1–5 分",
+   "en": "Each score must be 1–5"
+  }
+ ],
+ "tape": [
+  {
+   "s": "这段录音不是你录制的",
+   "en": "You didn’t make this recording"
+  },
+  {
+   "s": "你不能为这场活动录音",
+   "en": "You can’t record this event"
+  },
+  {
+   "s": "这一段没有录音文件",
+   "en": "This part has no audio file"
   }
  ]
 }

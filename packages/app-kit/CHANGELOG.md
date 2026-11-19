@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.42 — 2026-11-20
+
+- 新的 `refusal`、`notYet`、`malformed`：应用的拒绝和开发者错误给看的人一句可翻译的话；现场接口加 `settled()`。
+
 ## 0.1.41 — 2026-11-20
 
 - 园地接口加 `takeName`、`templateWords`；播客状态加 `feeds`。

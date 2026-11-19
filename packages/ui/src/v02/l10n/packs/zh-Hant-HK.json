@@ -13,7 +13,8 @@
   "09gn6jal3xw": "本城未配置 DeepSeek 密鑰",
   "02f0px7qplz": "正在添加提醒",
   "1c067v5jhjj": "消息將發送至 DeepSeek",
-  "20nr75hryv3": "説一句話，查活動、報名、設提醒"
+  "20nr75hryv3": "説一句話，查活動、報名、設提醒",
+  "13jf6x6oyiz": "對話過長，無法保存"
  },
  "archive": {
   "0ftb2954q2e": "{n} 個鏈接",
@@ -93,7 +94,9 @@
   "1ihzcijk9u8": "添加譯文",
   "26g13ln8mwi": "説明",
   "08ol1pulzam": "輸入內容，按回車發送",
-  "0hpehpoqcvy": "這段錄音的文件沒有保留下來，轉寫稿照常可讀。"
+  "0hpehpoqcvy": "這段錄音的文件沒有保留下來，轉寫稿照常可讀。",
+  "0jcirt8iwam": "無法添加到此處",
+  "0nqd6d0xnm1": "沒有權限"
  },
  "beam": {
   "22xr3gkaiqu": "兩台設備當面直連，無法直連時改用中轉"
@@ -206,7 +209,8 @@
   "0ea143ozwbk": "調用 {n} 次",
   "23f7xxuirlf": "調用記錄 ›",
   "0xmjxrlw8gk": "選擇一個點查看原文",
-  "06gm3l3t635": "配置社交平台密鑰 ›"
+  "06gm3l3t635": "配置社交平台密鑰 ›",
+  "1c3yygklky3": "本城尚未啓用 AI"
  },
  "embassy": {
   "01p6yytehuj": "API 密鑰",
@@ -315,7 +319,8 @@
   "06pejd72aac": "逐個審核",
   "2glbvcsji8e": "申請由協調者逐個審核。",
   "1sc1qh35vm3": "改為逐個審核入城申請",
-  "24okjdiqztq": "本城的主機沒有運行需要密鑰的服務。"
+  "24okjdiqztq": "本城的主機沒有運行需要密鑰的服務。",
+  "03dhj5zvp6x": "邀請已創建，但未能讀取，請重試"
  },
  "events": {
   "1p8vjhkvg3s": "{n} 條簽到被服務器拒收，請重新簽到",
@@ -375,7 +380,12 @@
   "2gmcwj6lzse": "添加到日曆",
   "00qff6thczi": "在護照裏查看、導出徽章",
   "28vkx9cm9ce": "這場活動來自舊版，主辦還沒有升級，暫時不能在這裏報名或管理。",
-  "1n5o9t5jpnu": "社區日曆"
+  "1n5o9t5jpnu": "社區日曆",
+  "1qnxdcx5pur": "請先登錄",
+  "1fktcfju33m": "本城尚未啓用鏈接卡片",
+  "043hgmzyuzp": "本城尚未啓用地點提示",
+  "08wofpbgdbl": "本城尚未啓用 Social Layer",
+  "20pojmr2jst": "請先填寫 Social Layer 羣組鏈接"
  },
  "files": {
   "2fms54jhcmz": "文件上傳失敗（{status}）",
@@ -520,7 +530,8 @@
   "22fpcyvs7rx": "搜索",
   "0ytjzkws0zl": "查看園地",
   "1hjwnic4oc9": "聯繫方式",
-  "0hek55l08k7": "鏈接"
+  "0hek55l08k7": "鏈接",
+  "1s1f09aknvg": "請先設置名字"
  },
  "hack": {
   "0vdi2xz1t4i": "無法預覽此文件",
@@ -1384,7 +1395,8 @@
   "1qoeny6q8va": "通過後同時發送至 Social Layer · {group}",
   "1mesfspnkfr": "重新連接",
   "18k4f4wxx3f": "僅協調者和策展人可設置發送",
-  "01hpkmu72xc": "發送"
+  "01hpkmu72xc": "發送",
+  "2aotpm2j9cp": "Social Layer 羣組鏈接不正確"
  },
  "solaout": {
   "0s10r4f3apu": "服務器處理失敗（{status}）",
@@ -1406,7 +1418,8 @@
   "1rlnuvafxbh": "開始説話後顯示文字",
   "0ssz7txhhg1": "錄音保存至城的服務器",
   "23nms3x4hfu": "正在保存",
-  "0wsz3fjzvy6": "説話人 {sp}"
+  "0wsz3fjzvy6": "説話人 {sp}",
+  "0ocfjp8y0jp": "這一段沒有錄音文件"
  },
  "pol-embassy": {
   "15hd3p7crxj": "工坊裏還沒有應用。"
@@ -1524,6 +1537,13 @@
   "23sd0rj4hmv": "數據 · 從代碼讀出",
   "24ebwj4o3bi": "在工坊查看",
   "25jofur83xl": "圖標"
+ },
+ "pol-said": {
+  "02edouy4zdj": "這裏出了問題。",
+  "0o9tujy0thn": "暫不支持此操作",
+  "11b6121d6a6": "要先登錄。",
+  "14ntos0qylv": "暫不支持當面傳遞，請使用導出和導入。",
+  "1vr0f8tnzk7": "無法連接到本城。這一步需要聯網。"
  },
  "pol-services": {
   "01jrb25565n": "未設置",

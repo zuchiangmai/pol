@@ -54,7 +54,8 @@
   "20nr75hryv3": "Say it to find events, sign up and set reminders",
   "1ag9ekdvm9e": "Host",
   "0sugmji5vmc": "Done: {what}",
-  "1u95fpjymb4": "Yesterday"
+  "1u95fpjymb4": "Yesterday",
+  "13jf6x6oyiz": "The conversation is too long to save"
  },
  "archive": {
   "0xqtla44ht2": "Archive",
@@ -351,7 +352,11 @@
   "10sfffi9ryn": "Kept by the city from the old version. Its author takes it over once they upgrade.",
   "08zhndztzba": "Old version",
   "1trfyqfjvas": "This item is from the old version. Its author hasn’t upgraded yet, so it can’t be edited, hidden or deleted for now.",
-  "0hpehpoqcvy": "The audio file of this recording wasn’t kept. The transcript can still be read."
+  "0hpehpoqcvy": "The audio file of this recording wasn’t kept. The transcript can still be read.",
+  "0jcirt8iwam": "Can’t add it here",
+  "0nqd6d0xnm1": "You don’t have permission",
+  "036bxubzt4z": "Only the author can edit this",
+  "236wj7c723w": "Comments aren’t allowed here"
  },
  "beam": {
   "0g6lw8imbol": "Beam",
@@ -986,7 +991,8 @@
   "0f3be04gvqo": "{name} added an item from this event to their own topic",
   "0mfc255egnc": "This event was added to a topic",
   "0zep1czwh6x": "Added to topics {a} · comments {b} · event in topics {c}",
-  "0lo8i15f2ys": "{n} more platforms have no key set up"
+  "0lo8i15f2ys": "{n} more platforms have no key set up",
+  "1c3yygklky3": "AI is not enabled in this city"
  },
  "embassy": {
   "0sgnsdoknay": "View summaries, machine-translation fill-in, and Echo verdicts",
@@ -1641,7 +1647,14 @@
   "1sc1qh35vm3": "Review each request to join",
   "0ap25ucwntm": "City apps",
   "2fd38ya3olf": "To do",
-  "24okjdiqztq": "This city’s host runs no service that needs a key."
+  "24okjdiqztq": "This city’s host runs no service that needs a key.",
+  "1armw367ut2": "The city’s records changed, so this can’t be done",
+  "0kf0txr8til": "This host doesn’t offer this service",
+  "0tvk9ftw8jt": "Only coordinators can change the city profile",
+  "13z14uxazgx": "The city profile isn’t valid",
+  "2d3uohs7xtv": "Only coordinators and inviters can invite",
+  "03dhj5zvp6x": "The invitation was created but couldn’t be read back. Try again",
+  "2bd00shw1yu": "Only the person who created this invitation can withdraw it"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",
@@ -2117,7 +2130,17 @@
   "1w3qkg9g358": "A curator or coordinator of this city can remove you in Curate.",
   "0nupa8obep5": "Cancelling…",
   "0r4ba3ehce7": "Restoring…",
-  "2evk96jet5y": "A curator or coordinator of this city can remove you in Curate."
+  "2evk96jet5y": "A curator or coordinator of this city can remove you in Curate.",
+  "0y9r6k0tody": "Only hosts can do this.",
+  "1qnxdcx5pur": "Sign in first",
+  "0rubmm8k7ao": "Can’t read this image right now. Try again later",
+  "09qn3bnr1mq": "Only the first host and this city’s curators and coordinators can change the hosts",
+  "0p9gcqb25u8": "The event has started, so sign-up is closed",
+  "01lunlxq5om": "Only this city’s curators and coordinators can review events",
+  "1fktcfju33m": "Link cards are not enabled in this city",
+  "043hgmzyuzp": "Place suggestions are not enabled in this city",
+  "08wofpbgdbl": "Social Layer is not enabled in this city",
+  "20pojmr2jst": "Enter the Social Layer group link first"
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -2545,7 +2568,9 @@
   "2dgs0arm9rp": "2–32 characters: a–z, 0–9 and -",
   "1ek86o4zefb": "This name is taken",
   "2eig5gy9ff6": "Choose a name",
-  "0lmkyjg70qs": "Name"
+  "0lmkyjg70qs": "Name",
+  "0t4pjp1izk3": "Unlock your identity first",
+  "1s1f09aknvg": "Set your name first"
  },
  "hack": {
   "22srinwqwhq": "{n} / {total}",
@@ -2673,7 +2698,8 @@
   "08njbk05433": "Changing the number of criteria voids existing scores",
   "0fujoq2duzn": "Until announced, only judges and hosts see the scores",
   "23vdgvu4md5": "File too large (limit 50 MB)",
-  "0xat1r7gg11": "PDF or PPTX, up to 50 MB each"
+  "0xat1r7gg11": "PDF or PPTX, up to 50 MB each",
+  "1gcj996eo6n": "Each score must be 1–5"
  },
  "hall": {
   "15c06sn9dgf": "City hall",
@@ -4195,7 +4221,8 @@
   "0h4wt0zqgaa": "Only residents of this city can post thoughts.",
   "0y9r6k0tody": "Only hosts can do this.",
   "07q4xb5t5pa": "Another host hid this. Only they can restore it.",
-  "02lczyo82im": "Anonymous posts aren’t available yet."
+  "02lczyo82im": "Anonymous posts aren’t available yet.",
+  "012pjqf93pt": "Loading…"
  },
  "local": {
   "0ujj8k9wtve": "Relayed",
@@ -5906,7 +5933,9 @@
   "0cp5ewgns9e": "Link resident",
   "1qe25a46357": "Once linked, this account's events show the resident's identity in this city",
   "18k4f4wxx3f": "Only coordinators and curators can set what is sent.",
-  "01hpkmu72xc": "Send"
+  "01hpkmu72xc": "Send",
+  "03w0i3ufwkw": "Only coordinators and curators can do this.",
+  "2aotpm2j9cp": "The Social Layer group link is invalid"
  },
  "solaout": {
   "26x6fp2ty96": "The server couldn’t do it ({status})",
@@ -5979,11 +6008,31 @@
   "1s3gh9q5drr": "Retry",
   "244fqwsy8k9": "Transcription reconnecting",
   "1grn7o27sco": "Added to this event",
-  "0be08u70ifh": "Resident"
+  "0be08u70ifh": "Resident",
+  "0f73e1df4ro": "You didn’t make this recording",
+  "1i5avrrw12w": "You can’t record this event",
+  "0ocfjp8y0jp": "This part has no audio file"
  },
  "pol-embassy": {
   "15hd3p7crxj": "The workshop has no apps yet.",
   "26d3esamcl0": "Install for everyone",
   "1k1et31up5i": "Take down"
+ },
+ "pol-said": {
+  "0o9tujy0thn": "This isn’t supported yet",
+  "042eau28osv": "The content isn’t in a valid format",
+  "0w8ralw6ztu": "You’re offline.",
+  "1ug1qtbbwsh": "The city’s host didn’t answer in time.",
+  "1mh0kbuq05k": "The city’s host is busy. It will try again on its own.",
+  "24e81iuph28": "The city’s records just changed. Try again.",
+  "0jy4pjz37xa": "You’ve used up your space in this city.",
+  "06grygvu3ek": "This is too large for the city to take.",
+  "11b6121d6a6": "Sign in first.",
+  "1uov94x7eec": "This entry isn’t valid, so the city won’t take it.",
+  "18v8bvt11ol": "The city doesn’t accept this entry.",
+  "1exypwu9uqd": "The city doesn’t offer this.",
+  "02edouy4zdj": "Something went wrong here.",
+  "1vr0f8tnzk7": "Can’t connect to the city. This step needs a connection.",
+  "14ntos0qylv": "Handing over in person isn’t supported yet. Use export and import."
  }
 }
