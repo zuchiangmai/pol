@@ -6,12 +6,18 @@
 //
 // Offices are judged where records are read, and as they are now (pol's rule,
 // as in kinds/events.ts): a review, a host list, a taking-off or a place list
-// counts only from someone who is a curator or a coordinator now.
+// counts only from someone who is a curator or a coordinator now. Host lists
+// and takings-off are the shared records (kinds/events.ts), folded by the
+// shared calendar, so what 策展 shows is what every app shows.
 
 import {
   type AppContext,
   calendar,
+  Edits,
+  type EventBody,
   Events,
+  fileCid,
+  HostLists,
   type Item,
   Joins,
   type PAGE_SERVICES,
@@ -19,23 +25,38 @@ import {
   type RecordType,
   Reviews,
   Seen,
+  Trash,
 } from "@pol/app-kit";
 import {
   type CurateCity,
   type CurateDesk,
   type CurateEvent,
   type CurateLog,
+  type CurateSource,
   PLACE_MAX,
   PLACES_MAX,
   WHY_MAX,
 } from "@pol/app-kit/views/curate";
-import { Hosts, type HostsBody, Places, Trash, type TrashBody } from "./records.ts";
+import { Places } from "./records.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>
   [...new Set(list.map((x) => x.trim().slice(0, PLACE_MAX)).filter((x) => x !== ""))].slice(0, PLACES_MAX);
+
+/** Where an event taken in came from, in V0.2's shape; null for the city's own. */
+const sourceOf = (body: EventBody): CurateSource | null =>
+  body.src
+    ? {
+        from: body.src.from,
+        id: body.src.id,
+        url: body.src.url ?? "",
+        group: body.src.group ?? "",
+        host: body.src.host ?? "",
+        series: body.src.series ?? "",
+      }
+    : null;
 
 /** Newest first; the same moment by CID, so every device picks the same one. */
 const newest = <T>(a: Item<T>, b: Item<T>): number => b.at - a.at || (a.cid < b.cid ? 1 : -1);
@@ -79,13 +100,14 @@ export function deskOf(ctx: Ctx): CurateDesk {
       const view = await ctx.city.refresh();
       const to = view.did;
       const reviewers = new Set([...view.holders.curator, ...view.holders.coordinator]);
-      const [events, joins, seen, reviews, reviewLog, hostLog, trash, trashLog, places] = await Promise.all([
+      const [events, joins, seen, reviews, reviewLog, edits, hostLists, trash, trashLog, places] = await Promise.all([
         Events.list(ctx.store, { to }),
         Joins.list(ctx.store, { to }),
         Seen.list(ctx.store, { to }),
         Reviews.list(ctx.store, { to }),
         history(ctx, Reviews, to),
-        history(ctx, Hosts, to),
+        Edits.list(ctx.store, { to }),
+        HostLists.list(ctx.store, { to }),
         Trash.list(ctx.store, { to }),
         history(ctx, Trash, to),
         Places.list(ctx.store, { to, key: "list" }),
@@ -100,8 +122,11 @@ export function deskOf(ctx: Ctx): CurateDesk {
         members: new Set(view.residents),
       };
 
-      // Standing, the reason and who is coming are the calendar's, as every app reads it.
-      const standing = new Map(calendar(view, events, joins, seen, reviews).map((h) => [h.ref, h]));
+      // Standing, the reason, the hosts, the body as its hosts left it, who is coming and whether a reviewer took it off
+      // are the calendar's, as every app reads it; 策展 keeps the events taken off, to put them back.
+      const standing = new Map(
+        calendar(view, events, joins, seen, reviews, { edits, hosts: hostLists, trash, keepBinned: true }).map((h) => [h.ref, h]),
+      );
       const lastReview = new Map<string, Item<{ readonly ok: boolean; readonly why?: string }>>();
       for (const r of counted(reviews).sort(newest)) if (!lastReview.has(r.key)) lastReview.set(r.key, r);
       const everOk = new Set(
@@ -109,53 +134,45 @@ export function deskOf(ctx: Ctx): CurateDesk {
           .filter((r) => r.body.ok)
           .map((r) => r.key),
       );
-      const lastTrash = new Map<string, Item<TrashBody>>();
-      for (const r of counted(trash).sort(newest)) if (!lastTrash.has(r.key)) lastTrash.set(r.key, r);
-      // Host lists, oldest first: the first host may add to theirs while they are on it; a reviewer writes it as it is.
-      const lists = new Map<string, Item<HostsBody>[]>();
-      for (const r of [...hostLog].reverse()) lists.set(r.key, [...(lists.get(r.key) ?? []), r]);
 
       const world = new Map<string, CurateEvent>();
       for (const item of events) {
         const h = standing.get(`${item.by}~${item.key}`);
         if (!h) continue;
-        let hosts: string[] = [h.host];
-        for (const r of lists.get(h.ref) ?? []) {
-          if (r.by === h.host && hosts.includes(h.host)) hosts = [...new Set([h.host, ...r.body.hosts])];
-          else if (reviewers.has(r.by)) hosts = [...new Set(r.body.hosts)];
-        }
+        const { body } = h;
         const review = lastReview.get(h.ref);
         const selfListed = reviewers.has(h.host);
         const state = h.standing === "declined" ? "no" : h.standing === "pending" ? "wait" : "ok";
-        const cut = lastTrash.get(h.ref);
         world.set(h.ref, {
           id: h.ref,
           host: h.host,
           by: h.host,
           at: h.at,
-          title: h.body.title,
-          about: h.body.about,
-          place: h.body.place,
-          start: h.body.start,
-          end: h.body.end > h.body.start ? h.body.end : null,
-          tz: "",
-          scope: "public",
+          title: body.title,
+          about: body.about,
+          place: body.place,
+          start: body.start,
+          end: body.end > body.start ? body.end : null,
+          tz: body.tz ?? "",
+          scope: body.scope ?? "public",
           polis: to,
-          state: h.body.cancelled ? "cancelled" : "",
+          state: body.cancelled === true || body.state === "cancelled" ? "cancelled" : "",
           stateAt: 0,
-          agenda: [],
+          agenda: [...(body.agenda ?? [])],
           steps: [],
-          cover: "",
-          tint: "",
+          cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
+          coverType: body.coverFile?.mime ?? "",
+          image: body.src ? (body.image ?? "") : "",
+          tint: body.tint ?? "",
           review: state,
           why: state === "no" ? (h.why ?? "") : "",
           reviewBy: review?.by ?? "",
           reviewAt: review?.at ?? 0,
           everListed: selfListed || everOk.has(h.ref),
-          trash: cut?.body.on ? { by: cut.by, at: cut.at } : null,
-          src: null,
+          trash: h.binned ?? null,
+          src: sourceOf(body),
           autoBy: "",
-          hosts,
+          hosts: [...(h.hosts ?? [h.host])],
           going: new Map(h.joined.map((who) => [who, joins.find((j) => j.by === who && j.key === h.ref)?.at ?? 0])),
           pending: item.pending,
         });
@@ -187,7 +204,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
       log.sort((a, b) => b.at - a.at);
 
       const me = view.me;
-      const mineWaiting = [...reviews, ...hostLog, ...trash, ...places].some((r: Item<unknown>) => r.by === me && r.pending);
+      const mineWaiting = [...reviews, ...hostLists, ...trash, ...places].some((r: Item<unknown>) => r.by === me && r.pending);
       read = { city, reviewers, world, log, waiting: mineWaiting };
     } finally {
       reading = false;
@@ -254,7 +271,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
       const to = office(c);
       const list = [...new Set(hosts)].filter((who) => who !== "");
       if (list.length === 0) return false;
-      await Hosts.put(ctx.store, { key: e.id, to, body: { hosts: list } });
+      await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });
       await load();
       return true;
     },
@@ -281,8 +298,8 @@ export function deskOf(ctx: Ctx): CurateDesk {
     },
     follow: () => {},
     coverOf(e) {
-      if (e.cover !== "") throw new Error("files are not carried yet");
-      return "";
+      if (e.cover !== "" && e.coverType !== "") return { cid: e.cover, type: e.coverType };
+      return e.src !== null && e.image !== "" ? { url: e.image } : null;
     },
   };
 }
