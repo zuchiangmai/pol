@@ -4,7 +4,9 @@
 //
 // Passes, each of which can run again and then signs nothing new:
 //   1. read and verify KEEP/*.jsonl; nothing else in KEEP is opened, apart
-//      from KEEP/files/<sha-256> for files a public record names;
+//      from KEEP/files/<sha-256> for files a public record names, and the
+//      did:webvh witness proofs and logs V0.2's server kept in
+//      KEEP/did/<scid>.witness.json and KEEP/did/<scid>.log.jsonl;
 //   2. leave out what V0.2 did not give to everyone;
 //   3. archive the rest: one v02/record each, signed by the city, the files
 //      they name handed to the host's blobs;
@@ -19,6 +21,10 @@
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
 //   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
+//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, from the roster:
+//        { items: [{ id, state, private }…] | null }
+//   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked:
+//        { state: "linked", did } | { state: "refused", code, why } | { state: "none" }
 
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -45,16 +51,23 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
-import { authors, type ConvertContext, convert } from "./convert.ts";
+import { authors, type ConvertContext, convert, type Left, type LeftOut } from "./convert.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
   archiveBody,
   blobCidOf,
+  DID_TYPE,
+  type DidFiles,
+  didLogs,
   FROM_TYPE,
   filesIn,
   INLINE_MAX,
   type KeptFile,
+  type KeyCheck,
+  keyCheckOf,
+  LINK_WHY,
+  type LinkRefusal,
   parseRoster,
   ROSTER_TYPE,
   type Roster,
@@ -98,11 +111,24 @@ export interface Report {
   records: number;
   refused: { tag: string; verdict: string; start: string }[];
   withheld: Record<Withheld, number>;
+  /** Whether the roster carried V0.2's own verdict on each archive item; without it some items are undecided. */
+  itemVerdicts: boolean;
+  /** Archive items not signed again by their authors, by reason, and each of them. */
+  leftOut: Record<LeftOut, number>;
+  left: (Omit<Left, "from"> & { id: string })[];
   archived: { signed: number; same: number; failed: number };
   files: { stored: number; held: number; failed: number };
   roster: "signed" | "same" | "failed";
   name: "signed" | "kept" | "none";
-  people: { id: string; roles: readonly string[]; did: string | null; convert: number; waiting: number }[];
+  people: {
+    id: string;
+    roles: readonly string[];
+    did: string | null;
+    /** Why the person's v02/from does not hold, when they sent one and none holds. */
+    refused?: LinkRefusal;
+    convert: number;
+    waiting: number;
+  }[];
 }
 
 /** Every line of V0.2's tag files, and nothing else in the folder. */
@@ -116,6 +142,45 @@ export function readKeep(dir: string): Line[] {
     for (const raw of readFileSync(path, "utf8").split("\n")) if (raw.trim() !== "") lines.push({ tag, raw });
   }
   return lines;
+}
+
+const SCID_FILE = /^([1-9A-HJ-NP-Za-km-z]{46})\.(witness\.json|log\.jsonl)$/;
+
+/**
+ * What V0.2's server kept for did:webvh beside the tag files: each SCID's
+ * witness proofs and the logs a watcher stored. Only files named for a SCID
+ * are opened (KEEP/did also holds the server's keys).
+ */
+export function readDidFiles(dir: string): DidFiles {
+  const witness = new Map<string, unknown>();
+  const logs: unknown[] = [];
+  const did = join(dir, "did");
+  let names: string[] = [];
+  try {
+    names = readdirSync(did).sort();
+  } catch {
+    return { witness, logs };
+  }
+  for (const name of names) {
+    const m = SCID_FILE.exec(name);
+    if (!m) continue;
+    const path = join(did, name);
+    try {
+      if (!statSync(path).isFile()) continue;
+      const text = readFileSync(path, "utf8");
+      if (m[2] === "witness.json") witness.set(m[1] as string, JSON.parse(text) as unknown);
+      else
+        logs.push(
+          text
+            .split("\n")
+            .filter((l) => l.trim() !== "")
+            .map((l) => JSON.parse(l) as unknown),
+        );
+    } catch {
+      // A file cut short or not JSON gives no evidence; the logs it would have backed are refused.
+    }
+  }
+  return { witness, logs };
 }
 
 /** The size of KEEP/files/<hash>, when V0.2 kept such a file. */
@@ -161,6 +226,7 @@ export function apply(ctx: Context, config: Config): void {
   const memberRoles = new Map(roster.members.map((m) => [m.id, m.roles]));
 
   let corpus: Corpus | undefined;
+  let keyCheck: KeyCheck = keyCheckOf(new Map());
   let hidden: Map<string, Withheld> = new Map();
   let report: Report | undefined;
   let lastAt = 0;
@@ -245,22 +311,30 @@ export function apply(ctx: Context, config: Config): void {
     }
   };
 
+  /** Why each old identity's links do not hold: the latest refused link's code, for those with none that holds. */
+  let refusals = new Map<string, LinkRefusal>();
+
   /** Each old identity's new DID, from the v02/from records written to the city that hold; the earliest when two claim one. */
   const successors = (): Map<string, string> => {
     const found = new Map<string, { did: string; at: bigint; cid: string }>();
-    const keyKnown = (oldId: string, key: string): boolean =>
-      [...(corpus?.records.values() ?? [])].some((r) => r.author === oldId && r.rec.e.key === key);
+    const refused = new Map<string, { code: LinkRefusal; at: bigint }>();
     for (const store of storage.stores()) {
       for (const { cid, header } of store.select({ type: FROM_TYPE, to: cityDid })) {
         const body = bodyAt(store, header);
-        const link = body && readFrom(header, body, keyKnown);
-        if (!link?.ok) continue;
+        if (!body) continue;
+        const link = readFrom(header, body, keyCheck);
+        if (!link.ok) {
+          const was = refused.get(header.key);
+          if (!was || BigInt(header.at) > was.at) refused.set(header.key, { code: link.code, at: BigInt(header.at) });
+          continue;
+        }
         const was = found.get(link.id);
         const at = BigInt(header.at);
         if (!was || at < was.at || (at === was.at && cid.toString() < was.cid))
           found.set(link.id, { did: link.did, at, cid: cid.toString() });
       }
     }
+    refusals = new Map([...refused].filter(([id]) => !found.has(id)).map(([id, x]) => [id, x.code]));
     return new Map([...found].map(([id, x]) => [id, x.did]));
   };
 
@@ -301,8 +375,9 @@ export function apply(ctx: Context, config: Config): void {
     // Passes 1 and 2.
     const c = collect(readKeep(from));
     corpus = c;
-    hidden = withheld(c, stewards);
-    const counts: Record<Withheld, number> = { self: 0, held: 0, private: 0, dropped: 0 };
+    keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
+    hidden = withheld(c, roster.items);
+    const counts: Record<Withheld, number> = { self: 0, held: 0, private: 0, dropped: 0, undecided: 0 };
     for (const why of hidden.values()) counts[why]++;
 
     // Pass 3: the archive, and the files it names.
@@ -362,12 +437,16 @@ export function apply(ctx: Context, config: Config): void {
       successor: (id) => links.get(id),
       withheld: hidden,
       members: new Set(memberRoles.keys()),
+      ...(roster.items ? { items: roster.items } : {}),
     };
     const plan = convert(c, ctxOf);
+    const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
+    for (const l of plan.left ?? []) leftOut[l.why]++;
     const people = [...new Set([...authors(c, hidden), ...memberRoles.keys()])].sort().map((id) => ({
       id,
       roles: memberRoles.get(id) ?? [],
       did: links.get(id) ?? null,
+      ...(refusals.has(id) ? { refused: refusals.get(id) as LinkRefusal } : {}),
       convert: plan.done.filter((x) => x.author === id).length,
       waiting: plan.waiting.filter((x) => x.author === id).length,
     }));
@@ -377,6 +456,9 @@ export function apply(ctx: Context, config: Config): void {
       records: c.records.size,
       refused: [...c.refused],
       withheld: counts,
+      itemVerdicts: roster.items !== undefined,
+      leftOut,
+      left: (plan.left ?? []).map((l) => ({ id: l.from[0] as string, type: l.type, author: l.author, why: l.why })),
       archived,
       files,
       roster: rosterWord === "ok" ? "signed" : rosterWord === "same" ? "same" : "failed",
@@ -385,13 +467,16 @@ export function apply(ctx: Context, config: Config): void {
     };
     writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
     log.info(
-      "V0.2: %d records, %d archived now, %d already, %d left out, %d refused",
+      "V0.2: %d records, %d archived now, %d already, %d left out, %d refused; archive items not carried: %s",
       c.records.size,
       archived.signed,
       archived.same,
       hidden.size,
       c.refused.length,
+      JSON.stringify(leftOut),
     );
+    if (!roster.items)
+      log.warn("the roster has no items: V0.2's verdict on archive items marked by others is not known (%d undecided)", leftOut.undecided);
   };
 
   /** A person's public V0.2 records, and the ones they refer to, for their own device to check and convert. */
@@ -411,6 +496,15 @@ export function apply(ctx: Context, config: Config): void {
     }
     // The records of others that refer to theirs, so the device can tell what was taken down or hidden.
     for (const r of c.records.values()) if (r.rec.e.links.some((l) => picked.has(l) && c.records.get(l)?.author === oldId)) pick(r.id);
+    // The did:webvh logs of everyone these records are by or name, so the device can check whose key is whose
+    // (keyCheckOf) as the host does. V0.2 gave a person's log to anyone (/u/<id>/did.jsonl).
+    const people = new Set<string>([oldId]);
+    for (const id of picked) {
+      const r = c.records.get(id) as Kept;
+      if (r.author) people.add(r.author);
+      for (const l of r.rec.e.links) if (isId(l)) people.add(l);
+    }
+    for (const r of c.records.values()) if (r.rec.e.type === DID_TYPE && r.author !== null && people.has(r.author)) picked.add(r.id);
     return [...picked].sort().map((id) => {
       const r = c.records.get(id) as Kept;
       return { raw: r.raw, tags: [...r.tags] };
@@ -433,6 +527,16 @@ export function apply(ctx: Context, config: Config): void {
         new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json", ...CORS } });
       if (what === "report") return report ? json(report) : problem(404, "the upgrade has not run yet");
       if (what === "v02" && isId(arg)) return corpus ? json({ recs: recordsOf(arg) }) : problem(503, "the upgrade is still reading");
+      if (what === "items")
+        return json({ items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null });
+      if (what === "link" && isId(arg)) {
+        if (!corpus) return problem(503, "the upgrade is still reading");
+        const did = successors().get(arg);
+        if (did) return json({ state: "linked", did });
+        const code = refusals.get(arg);
+        if (code) return json({ state: "refused", code, why: LINK_WHY[code] });
+        return json({ state: "none" });
+      }
       return problem(404, "no such path");
     },
   });

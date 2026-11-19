@@ -15,9 +15,11 @@ import {
   ARCHIVE_TYPE,
   archiveBody,
   blobCidOf,
+  didLogs,
   FROM_TYPE,
   filesIn,
   fromBody,
+  keyCheckOf,
   parseRoster,
   readArchive,
   readFrom,
@@ -51,7 +53,7 @@ describe("what V0.2 kept", () => {
   });
 
   test("what V0.2 did not give to everyone stays out, and says why", () => {
-    const out = withheld(corpus, new Set([old.people.founder.id]));
+    const out = withheld(corpus);
     expect(out.get(old.ids.sealed as string)).toBe("self");
     expect(out.get(old.ids.held as string)).toBe("held");
     expect(out.get(old.ids["item-private"] as string)).toBe("private");
@@ -124,17 +126,21 @@ describe("the two-way link", () => {
     expect(readFrom({ ...header, key: old.people.visitor.id } as Header, body)).toMatchObject({ ok: false });
   });
 
-  test("a version 2 keyring's signing key holds only when V0.2's host took it for that identity", async () => {
+  test("a version 2 keyring's signing key holds only when the key check finds it in the identity's did:webvh", async () => {
     const { resident } = old.people;
     const device = secretKeySigner(randomSecretKey());
     const did = didOf("resident");
     const body = fromBody(resident.id, await successorStatement(device, resident.id, did, 1));
     const header = { type: FROM_TYPE, by: did, key: resident.id } as Header;
-    expect(readFrom(header, body)).toMatchObject({ ok: false });
-    expect(readFrom(header, body, (id, key) => id === resident.id && key === `did:key:${device.pub}`)).toMatchObject({
-      ok: true,
-      check: "host",
-    });
+    // No evidence at all: no did:webvh log for this identity.
+    expect(readFrom(header, body)).toMatchObject({ ok: false, code: "no-did-log" });
+    // V0.2 having taken records signed with the key is no longer enough: the city kept none of its logs here.
+    expect(readFrom(header, body, keyCheckOf(didLogs(corpus)))).toMatchObject({ ok: false, code: "no-did-log" });
+    expect(
+      readFrom(header, body, (id, key) =>
+        id === resident.id && key === `did:key:${device.pub}` ? { ok: true, check: "did" } : { ok: false, code: "key-not-current" },
+      ),
+    ).toMatchObject({ ok: true, check: "did" });
   });
 });
 
@@ -145,7 +151,7 @@ describe("the converters", () => {
       city: old.city,
       cityDid: CITY_DID,
       successor: (id) => dids.get(id),
-      withheld: withheld(corpus, new Set([old.people.founder.id])),
+      withheld: withheld(corpus),
       members: new Set(parseRoster(old.roster).members.map((m) => m.id)),
     });
   };

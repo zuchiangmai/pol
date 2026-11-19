@@ -11,6 +11,7 @@
 // server/arcprivate.py and server/hold.py, and leans to withholding where the
 // rules there depend on things this package does not work out.
 
+import type { ItemVerdict } from "./records.ts";
 import { isId, read, type Signed, type Verdict } from "./v02.ts";
 
 /** One line of a V0.2 tag file. */
@@ -84,8 +85,12 @@ export const linkOf = (r: Kept, i: number): string | undefined => {
 
 // ----------------------------------------------------------- withholding
 
-/** Why V0.2 did not give a record to everyone. */
-export type Withheld = "self" | "held" | "private" | "dropped";
+/**
+ * Why V0.2 did not give a record to everyone, or might not have:
+ * "undecided" is an archive item someone other than its author marked to
+ * drop, when V0.2's own verdict on it was not exported (README.md "名册快照").
+ */
+export type Withheld = "self" | "held" | "private" | "dropped" | "undecided";
 
 /** Kinds kept for their author alone, sealed or only on the author's own tag. */
 const SELF_TYPES: ReadonlySet<string> = new Set([
@@ -106,11 +111,14 @@ const SELF_TYPES: ReadonlySet<string> = new Set([
 const CORE = ["ev/", "polis/", "id/", "os/"];
 
 /**
- * The records the archive leaves out, and why. `stewards` are the people
- * who were coordinators at the cut-over: a drop from one of them counts, as
- * one from the item's author does.
+ * The records the archive leaves out, and why. `items` is V0.2's own verdict
+ * on each archive item (src/lib/arc.js, exported with the roster): whether it
+ * was dropped or is private. Without it, only the author's own marks are
+ * judged here (V0.2 always lets an author mark their item); a drop by anyone
+ * else depends on offices V0.2 judged at the time, and is "undecided": left
+ * out, leaning to withholding.
  */
-export function withheld(corpus: Corpus, stewards: ReadonlySet<string> = new Set()): Map<string, Withheld> {
+export function withheld(corpus: Corpus, items?: ReadonlyMap<string, ItemVerdict>): Map<string, Withheld> {
   const out = new Map<string, Withheld>();
   const blocks = new Map<string, Kept>();
   for (const r of corpus.records.values()) {
@@ -125,9 +133,19 @@ export function withheld(corpus: Corpus, stewards: ReadonlySet<string> = new Set
   const hidden = new Map<string, Withheld>();
   const marks = ofType(corpus, "arc/mark");
   for (const [id, block] of blocks) {
+    const verdict = items?.get(id);
+    if (verdict) {
+      if (verdict.state === "drop") hidden.set(id, "dropped");
+      else if (verdict.private) hidden.set(id, "private");
+      continue;
+    }
     const about = marks.filter((m) => linkOf(m, 0) === id);
-    if (about.some((m) => bodyOf(m).to === "drop" && (m.author === block.author || stewards.has(m.author ?? "")))) {
+    if (about.some((m) => bodyOf(m).to === "drop" && m.author === block.author)) {
       hidden.set(id, "dropped");
+      continue;
+    }
+    if (about.some((m) => bodyOf(m).to === "drop")) {
+      hidden.set(id, "undecided");
       continue;
     }
     const own = about.filter((m) => m.author === block.author && (bodyOf(m).to === "mine" || bodyOf(m).to === "open"));

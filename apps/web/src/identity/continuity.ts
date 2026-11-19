@@ -78,6 +78,8 @@ export interface CarryResult {
   readonly same: number;
   /** Records that wait for someone else to upgrade (an event's host, a comment's item's author). */
   readonly waiting: number;
+  /** Why the city does not take this device's key as the old identity's (packages/upgrade LinkRefusal): nothing was signed again. */
+  readonly refused?: string;
 }
 
 /** What the page needs to continue as an old identity. */

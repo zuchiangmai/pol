@@ -46,6 +46,21 @@
       }
     },
     {
+      "op": "config",
+      "id": "upgrade",
+      "config": {
+        "from": "<V02_IMPORT_KEEP>",
+        "city": "<V02_CITY>",
+        "roster": "<V02_ROSTER>",
+        "keyFile": "/srv/pol-data/city.json"
+      }
+    },
+    {
+      "op": "disabled",
+      "id": "upgrade",
+      "disabled": false
+    },
+    {
       "op": "insert",
       "row": {
         "id": "garden",

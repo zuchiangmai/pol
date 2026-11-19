@@ -12,6 +12,12 @@
 #      written and read back, the listed coordinator admitted and appointed;
 #   4. restarts the host the way production runs it (no --create-city) and
 #      checks again, read-only, as a later release would be checked;
+#   4b. the import of V0.2's data (the `upgrade` row) from the production
+#      layer, filled with the values of a tiny city V0.2's own code made
+#      (packages/upgrade/test/fixtures/v02-city), on a copy of the data, as
+#      deploy.sh --import-dry-run does: every record verifies and is archived,
+#      the roster signed; started again, it signs nothing; the layer without
+#      those values has the row off, and a half-filled set is refused;
 #   5. runs the side-port check of deploy.sh: a second host on a copy of the
 #      data, on other ports, read-only;
 #   6. rehearses backup.sh on a throwaway "V0.2 data directory": copy,
@@ -192,6 +198,64 @@ host_pid=$(start_host "$tmp/layer.json" "$tmp/host2.log")
 pids+=("$host_pid")
 wait_for "http://127.0.0.1:$host_port/.well-known/zu-svc" "$host_pid" "$tmp/host2.log"
 (cd "$root" && "$node_bin" scripts/release-smoke.ts check "$page" --directory "$directory" --appointed "$coordinator")
+
+step "4b. the import of a tiny V0.2 city, on a copy of the data"
+fixture="$root/packages/upgrade/test/fixtures/v02-city"
+if grep -q '"upgrade"' "$tmp/layer.json"; then die "the layer without V02_ values turns the upgrade row on"; fi
+echo "ok   without V02_ values the upgrade row stays off"
+mkdir -m 0700 "$tmp/v02-import"
+cp -R "$fixture/KEEP" "$tmp/v02-import/KEEP"
+cp "$fixture/roster.json" "$tmp/v02-import/roster.json"
+v02_city=$("$node_bin" -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).city' "$fixture/roster.json")
+cp "$tmp/values.env" "$tmp/values.import.env"
+{
+  echo "V02_IMPORT_KEEP=$tmp/v02-import/KEEP"
+  echo "V02_CITY=$v02_city"
+  echo "V02_ROSTER=$tmp/v02-import/roster.json"
+} >>"$tmp/values.import.env"
+{
+  cat "$tmp/values.env"
+  echo "V02_CITY=$v02_city"
+} >"$tmp/values.half.env"
+if (cd "$root" && "$node_bin" scripts/render-layer.ts "$deploy/layer.json" "$tmp/values.half.env" --local >/dev/null 2>&1); then
+  die "a half-filled import was not refused"
+fi
+echo "ok   a half-filled import is refused"
+cp -a "$tmp/data" "$tmp/data-import"
+(cd "$root" && "$node_bin" scripts/render-layer.ts "$deploy/layer.json" "$tmp/values.import.env" --local \
+  --port "$side_host_port" --data "$tmp/data-import") >"$tmp/layer.import.json"
+grep -q "$tmp/v02-import/KEEP" "$tmp/layer.import.json" || die "the import's layer does not name the V0.2 copy"
+# Reads the import's report and checks it; $1 is "first" (all archived now) or "again" (nothing signed).
+check_import() {
+  local want=$1 report=""
+  for _ in $(seq 1 150); do
+    report=$(curl -fsS --max-time 2 "http://127.0.0.1:$side_host_port/.well-known/pol-upgrade/report" 2>/dev/null) && break
+    kill -0 "$import_pid" 2>/dev/null || {
+      cat "$tmp/import.log" >&2
+      die "the import's host stopped"
+    }
+    sleep 0.2
+  done
+  [ -n "$report" ] || die "the import gave no report"
+  REPORT="$report" WANT="$want" "$node_bin" -e '
+    const r = JSON.parse(process.env.REPORT), want = process.env.WANT;
+    const fail = (why) => { console.error(`rehearsal: the import: ${why}\n${JSON.stringify(r, null, 2)}`); process.exit(1); };
+    if (r.refused.length !== 0) fail("records refused");
+    if (r.archived.failed !== 0 || r.files.failed !== 0) fail("records or files not kept");
+    if (!r.itemVerdicts || r.leftOut.undecided !== 0) fail("the roster has no verdicts on archive items");
+    const left = Object.values(r.withheld).reduce((a, b) => a + b, 0);
+    if (want === "first" && (r.archived.signed !== r.records - left || r.archived.same !== 0 || r.roster !== "signed")) fail("not all archived");
+    if (want === "again" && (r.archived.signed !== 0 || r.archived.same !== r.records - left || r.roster !== "same")) fail("signed again");
+    console.log(`ok   import (${want}): ${r.records} records, ${r.archived.signed} archived now, ${r.archived.same} already, ${left} withheld, items left out ${JSON.stringify(r.leftOut)}, roster ${r.roster}`);'
+}
+import_pid=$(start_host "$tmp/layer.import.json" "$tmp/import.log")
+pids+=("$import_pid")
+check_import first
+stop "$import_pid"
+import_pid=$(start_host "$tmp/layer.import.json" "$tmp/import2.log")
+pids+=("$import_pid")
+check_import again
+stop "$import_pid"
 
 step "5. the side-port check: a second host on a copy of the data"
 # deploy.sh checks a new release this way: on a copy, so the live data is not touched.

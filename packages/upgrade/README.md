@@ -6,7 +6,7 @@
 
 ## 四条原则
 
-1. **V0.2 的数据只读。** 主机只读 V0.2 落盘目录（`KEEP`）里顶层的 `*.jsonl` 和 `files/<64 位十六进制>`，别的文件一律不打开（那里还放着 API 钥匙）；浏览器里只读 `sibian-os-keys` 和 `sibian-os-<身份号前 16 位>` 两个库。什么都不改、不删。
+1. **V0.2 的数据只读。** 主机只读 V0.2 落盘目录（`KEEP`）里顶层的 `*.jsonl`、`files/<64 位十六进制>`，和 `did/<SCID>.witness.json`、`did/<SCID>.log.jsonl`（V0.2 服务器存的 did:webvh 见证和日志，文件名是 46 位的 SCID），别的文件一律不打开（那里还放着 API 钥匙、`did/witness.key`、`did/city.key`）；浏览器里只读 `sibian-os-keys` 和 `sibian-os-<身份号前 16 位>` 两个库。什么都不改、不删。
 2. **重跑结果一样。** 每条新记录的路径由 V0.2 的编号算出来，正文不含时间；已经有同样正文的路径不再签。同一份 V0.2 数据导两次，第二次一条都不签。
 3. **不替作者签名。** V0.2 的一条记录只有它的作者能在 V0.3 重签。作者没来、或者这条记录不属于他自己，原样封存：城签一条 `v02/record`，正文里是 V0.2 记录落盘时的原始字节，旁边写明是城担保搬过来的。
 4. **新身份由本人在自己的设备上建。** 旧钥匙签一句「我现在是 did:zu:…」，新身份签一条记录指回旧身份号，两头互指（PGP 的换钥声明、Mastodon 的 `movedTo` / `alsoKnownAs`）。主机从不替人建身份。
@@ -25,7 +25,7 @@
 |---|---|---|---|
 | `v02/record` | 城，写给城 | V0.2 的编号（`e` 的 SHA-256，64 位十六进制） | `raw`：原始字节；`type`、`author`（V0.2 身份号）、`at`（整数毫秒；不是整数的不写）、`tags`：落盘时在哪几个标签上；`check`：作者对得上的程度（`inception` 签名钥匙就是开户的那把；`host` V0.2 服务器收下时认了这把钥匙）；`files`：正文里提到、V0.2 存着的文件，写成 blob 引用 |
 | `v02/roster` | 城，写给城 | V0.2 的城号 | 切换那天的名册：`members: [{ id, roles }]`。城凭它准入，它也是「还没升级的居民」的名单 |
-| `v02/from` | 本人的 did:zu，写给城 | V0.2 身份号 | `id`：旧身份号；`statement`：旧钥匙签的一句 V0.2 第 2 版记录 `id/successor { did }` 的字节 |
+| `v02/from` | 本人的 did:zu，写给城 | V0.2 身份号 | `id`：旧身份号；`statement`：旧钥匙签的一句 V0.2 第 2 版记录 `id/successor { did }` 的字节。旧钥匙是开户那把（`inception`），或者这个人的 did:webvh 现在认的那把（`did`，见下面「迁到 did:webvh 的人」） |
 
 `v02/record` 的 `raw` 超过 900 KB 时放成一个 blob（`rawFile`），不放在正文里：Zu 的正文最多 1 MiB。
 
@@ -39,15 +39,18 @@
 2. **分出不公开的。** V0.2 服务器不给别人看的，V0.3 也不公开（V0.3 没有非公开记录，0029）：
    - `me:` 标签上的、`id/sealed`、`id/index`、只给自己的几种（`link/know`、`name/pet`、`os/*`）、`site/draft`、`health/*`；
    - 写了 `hold` 的（黑客松公布前的分数等），开没开都算；
-   - 档案馆里作者标过不公开的素材（`private: true`，或作者最新一条 `arc/mark` 是 `mine`），和改它、评它、连它的；
-   - 作者或协调者删掉的素材（最新一条 `arc/mark` 是 `drop`），和改它、评它、连它的。
+   - 档案馆里不公开的素材（V0.2 的 `arc.js` 算出来 `private`：`private: true`，或作者最新一条 `arc/mark` 是 `mine`），和改它、评它、连它的；
+   - 删掉的素材（V0.2 的 `arc.js` 算出来 `state` 是 `drop`：只认 V0.2 的 `markable` 许可的人签的 `arc/mark`），和改它、评它、连它的；
+   - 名册里没有 V0.2 对素材的判定（旧的导出）时：作者自己删的照删；别人签的删除这里判不了（要看当时谁在任），记作 `undecided`，也不进封存（宁可不公开）。
 
    这些只留在 V0.2 的落盘目录里，报告里只记条数和原因。
 3. **封存。** 其余每条，城签一条 `v02/record`。正文里提到的文件（一个 64 位十六进制的字符串，正好是 `KEEP/files/` 里的一个文件名，字节的 SHA-256 也对得上）写成 blob 引用，字节从落盘目录交给主机的 blobs。V0.2 的文件名就是 SHA-256，blob 的 CID 直接算出来。
 4. **名册。** 城签一条 `v02/roster`。名册是切换那天用 V0.2 自己的代码导出的快照（见下面「名册快照」），不在 V0.3 里重写一遍 V0.2 的管城规矩。
 5. **城自己的。** 城还没签过名字（`pol/city`）时，照 V0.2 城最新的 `polis/edit`（没有就是 `polis/found`）的名字签一条。运营者在 `cities` 一行写了名字的，以运营者的为准（那一行每次启动都核对）。
-6. **准入。** 一个人在 V0.3 申请入城（`city/role` 的 join），他有一条验得过的 `v02/from`，旧身份号在名册上：城签准入（键 `admit-<join 的 CID 末 16 位>`，和开放准入同一个键，谁先签都只有一条），再按名册授他原来的角色（键 `v02-<角色>-<旧身份号>`，每人每个角色一辈子只签一次：之后他自己辞去、协调者投票让他卸任，都照旧算数）。规范许城这样做（specs/city.md 规则 2）。
+6. **准入。** 一个人在 V0.3 申请入城（`city/role` 的 join），他有一条验得过的 `v02/from`（钥匙怎么认见下面「迁到 did:webvh 的人」），旧身份号在名册上：城签准入（键 `admit-<join 的 CID 末 16 位>`，和开放准入同一个键，谁先签都只有一条），再按名册授他原来的角色（键 `v02-<角色>-<旧身份号>`，每人每个角色一辈子只签一次：之后他自己辞去、协调者投票让他卸任，都照旧算数）。规范许城这样做（specs/city.md 规则 2）。
 7. **等本人签的。** 剩下的（本人的告示、活动、报名、素材……）不由城签。主机在 `/.well-known/pol-upgrade/v02/<旧身份号>` 交出这个人的、公开的 V0.2 原始记录，本人的设备自己验、自己转、自己签。
+
+验不过的 `v02/from` 不准入，原因的代码在 `/.well-known/pol-upgrade/link/<旧身份号>` 读得到（见「升级的回答」），下一次跑的报告里也写在这个人那一行的 `refused` 上。
 
 城签的只有这几样：`v02/record`、`v02/roster`、`pol/city`、准入和名册上的角色（`city/role`）。
 
@@ -55,8 +58,8 @@
 
 1. **找旧身份。** 这台设备上有 V0.2 的钥匙环（同一个域名，`sibian-os-keys`）就提出升级。第 1 版钥匙环存的是恢复密钥 S，也就是开户的那把 K₀；第 2 版存的是签名钥匙 Kⱼ。
 2. **建身份。** 新的 did:zu 的 Zu 签名钥照旧（第 2 版用 Kⱼ，第 1 版用从 S 派生的 K₁，和外壳原来的 `upgrade.ts` 一样），轮换钥是新的 P-256。did:zu 由创世操作算出来，不用联网；操作在能联网时交给目录。另一台设备、另一个域名上再升级时，先查有没有 `v02/from`（键是旧身份号）而且它的签名钥就是本机这把：有就认领，不再建第二个。
-3. **两头互指。** 旧钥匙签 `id/successor { did }`（第 1 版用 K₀ 签，第 2 版用 Kⱼ 签），新身份签 `v02/from` 把它装进去。
-4. **转和签。** 读本机的旧记录库，加上主机交出的（联网时），只收验得过、作者是自己的，跑转换，经 `ctx.store.write` 以本人身份签。断网时记录留在本机的队里，联网后自己送出（0143）。指向别人记录的（报名指着别人办的活动、评论指着别人的素材），要等那个人也升级了才知道新的路径：先跳过，下次再跑时补上。
+3. **两头互指。** 旧钥匙签 `id/successor { did }`（第 1 版用 K₀ 签，第 2 版用 Kⱼ 签），新身份签 `v02/from` 把它装进去。`linkStatus` 问本城的主机认没认，不认的给原因代码。
+4. **转和签。** 读本机的旧记录库，加上主机交出的（联网时），只收验得过、作者是自己的，跑转换，先用这些记录里的证据（V0.2 的 `id/did`）验自己这条 `v02/from`：验不过的（比如换钥匙以前留在旧设备上的 K₁）一条都不签，`carryOver` 回 `refused` 和原因代码。验得过的经 `ctx.store.write` 以本人身份签。断网时记录留在本机的队里，联网后自己送出（0143）。指向别人记录的（报名指着别人办的活动、评论指着别人的素材），要等那个人也升级了才知道新的路径：先跳过，下次再跑时补上。
 
 ### 每一类
 
@@ -67,12 +70,12 @@
 | `polis/found`、`join`、`admit`、`coord`、`curator`、`inviter` 等 | `city/role` | 城 | 不回放旧链；照名册快照，在本人申请入城时准入、授角色 |
 | `polis/edit`、`polis/found` 的名字 | `pol/city`（键 `card`） | 城 | 城还没有名字时签一次 |
 | `notice/post`（撤回过的不算） | `notice/post` `{ text }` | 本人 | 有 `notice/off` 指着它的不搬；读的时候仍只认在任协调者签的 |
-| `ev/event` + 作者自己的 `ev/edit`、`ev/state` | `ev/event` | 本人（活动的作者） | 只搬属于这座城、范围是公开的；删除了的不搬；取消的写 `cancelled`；没有结束时间的照 V0.2 算成开始后 3 小时；标题过 80 字、地点过 120 字的截短，记在 `v02.cut`。别的主办的改动不算（只有作者能重签） |
+| `ev/event` + 作者自己的 `ev/edit`、`ev/state` | `ev/event` | 本人（活动的作者） | 只搬属于这座城、范围是公开的；删除了的不搬；开始、结束、取消写进 `state`（取消的还写 `cancelled`）；没有结束时间的照 V0.2 算成开始后 3 小时；标题过 80 字、地点过 120 字的截短，记在 `v02.cut`。照 V0.2 的 `ev.js` `apply` 逐个字段读，V0.3 的 `kinds/events.ts` 有位置的都带上，意思不变：`tz`（V0.2 没写的是 `UTC`，照写）、`agenda`（讲的人 `by` 换成他的 did:zu，还没升级的只留名字、记 `agenda`）、`cover`（V0.2 素材的编号）、`tint`、`motif`、`crew`、`mods`、`guests`（换成 did:zu，没升级的先不写、记下）、`plan`、`approve`（`approveSince` 是打开它的那一刻）、`tags`、`medal`、`frame`。要看当时职务或别的平台才有意义的 `host`、`src`、`srcHosts`、`image`、`stateFrom` 不带，记在 `v02.cut`。别的主办的改动不算（只有作者能重签） |
 | `ev/join`、`ev/leave` | `ev/join`（键是活动的新引用） | 本人 | 每人每场最新的一条是报名才搬；活动的作者还没升级的先等 |
-| `ev/check`（作者签的，撤销的不算） | `ev/seen`（键 `<活动键>~<到场的人>`） | 活动的作者 | 活动作者和到场的人都升级了才搬 |
+| `ev/check`（作者签的，撤销的不算） | `ev/seen`（键 `<活动键>~<到场的人>`；正文 `event` 是活动的引用，`how` 带门票的是 `scan`，不带是 `manual`） | 活动的作者 | 活动作者和到场的人都升级了才搬；门票没有再验 |
 | `polis/review` | `ev/review`（键是活动的新引用） | 本人（审的人） | 每人每场最新的一条；活动作者还没升级的先等。读的时候仍只认现在在任的 |
 | `polis/places` | `ev/places`（键 `list`） | 本人 | 本人签的最新一条 |
-| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的；图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
+| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。链接带上说明（V0.2 链接的 `body` 是 V0.3 的 `about`）、卡片的 `desc`、`site`；笔记的标题就是正文第一行的，正文里去掉这一行，不说两遍；分享者（`sharer`）是城里的人的换成 did:zu、是名字的照写；作者放进某一场活动的（`arc/connect` 指着活动），写 `event`；用别的素材做成的，`from` 写那几件的新引用；链接的预览图没有 V0.3 文件可指，记 `pic`。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
 | `id/profile` + `site/card` 的链接块 | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、最多 8 条链接；文字块和头像丢掉，记在 `v02.cut` |
 
@@ -88,6 +91,36 @@
 | `polis/` 的其余几种（邀请、驻留、友城、标志、门口……） | V0.3 没有对应的种类 |
 | `ev/badge`、`ev/ok`、`ev/hosts`、`ev/step`、`ev/ask` | V0.3 没有对应的种类 |
 | `app/*`、`os/*`、`l10n/*`、`sola/*`、`sleep/*`、`id/*` 的其余几种 | 接口不通，或者 V0.3 没有对应的种类 |
+
+## 迁到 did:webvh 的人
+
+V0.2 里迁到 did:webvh 的人（钥匙环第 2 版），设备上只有签名钥匙 Kⱼ，没有开户那把 K₀，身份号推不出 Kⱼ。这把钥匙是不是他的，照 V0.2 自己的规矩判（server/state.py 的 `key_ok`、server/did.py、src/lib/didwebvh.js、src/lib/webvh.js；移植在 `src/webvh.ts`）：
+
+- **证据**只用 V0.2 自己留下的：他签的 `id/did` 记录（带着整份日志和见证人的证明，迁移以后中继随他的每条记录一起发，所以公开标签上也有），和 V0.2 服务器存的 `KEEP/did/<SCID>.witness.json`、`.log.jsonl`。不因为文件在那里就信。
+- **逐条验日志**，照 did:webvh v1.0 和 V0.2 的 `verifyLog`：SCID；每一条的 entryHash 接着上一条；每一条的 Data Integrity 证明（eddsa-jcs-2022）由这一条授权的更新钥匙签（开了预轮换的，钥匙的哈希要在上一条的 `nextKeyHashes` 里）；versionTime 递增、不在将来五分钟以外；写了见证人的条目要有够门限的见证人证明。哪一条不对就只算到它前一条。
+- **是这个人的**（V0.2 的 `bound`）：第一条由开户那把钥匙签、更新钥匙只有它一把，DID 的路径是 `u/<身份号前 16 位>`。开户那把钥匙从身份号就核得出来（身份号是它的开户记录的指纹）。带着日志的 `id/did` 要由开户那把或日志里认过的钥匙签。
+- **规范的那一份**（V0.2 的 `canonicalOf`）：开过预轮换的里面，开得最早的；同一个 DID 取版本多的。两份 SCID 不同、都开过预轮换的：V0.2 认先到的那份，落盘里看不出谁先到，这里不认（`did-log-forked`）。
+- **认的钥匙**：规范那一份最后一版的 `assertionMethod`；停用了的一把都不认。换过钥匙的人，换掉的那把不再算（旧设备上的 `v02/from` 不认）；他换以前签的 V0.2 记录照样验得过、照样封存（V0.2 凭收据认它们，这里封存只验作者的签名）。
+
+主机交出一个人待签的记录时（`/.well-known/pol-upgrade/v02/<旧身份号>`），连同这些记录的作者和提到的人的 `id/did` 一起给，设备用同一套函数自己验。
+
+### 升级的回答
+
+页面拿到的是代码，用自己的话说给人听：
+
+| 代码 | 意思 | 本人能做什么 |
+|---|---|---|
+| `not-a-link` | 不是一条 `v02/from`，或者设备上还没签 | 重新升级 |
+| `statement-unverified` | 旧钥匙签的那一句验不过 | 重新升级 |
+| `statement-not-theirs` | 那一句不是这个旧身份签的 | 换一台存着这个身份的设备 |
+| `statement-other-did` | 那一句指着别的 DID | 重新升级 |
+| `no-did-log` | 钥匙不是开户那把，V0.2 的数据里也没有这个人的 did:webvh 日志 | 用存着恢复密钥（或第 1 版钥匙环）的设备升级 |
+| `did-log-invalid` | 有日志，但没有一份验得过、是这个人的、开过预轮换 | 同上 |
+| `did-log-forked` | V0.2 存着这个人两份不同的 DID 日志 | 找运营者 |
+| `did-deactivated` | 这个人的 did:webvh 停用了 | 用存着恢复密钥的设备升级 |
+| `key-not-current` | 这台设备的钥匙不在他的 did:webvh 现在认的钥匙里（比如换钥匙以前的旧设备） | 用现在那台设备升级 |
+
+主机：`GET /.well-known/pol-upgrade/link/<旧身份号>` 回 `{ "state": "linked", "did" }`、`{ "state": "refused", "code", "why" }` 或 `{ "state": "none" }`。设备：服务 `upgrade` 的 `linkStatus(旧身份号)` 回同样的东西（连不上主机是 `undefined`），`carryOver` 的结果里有 `refused`。
 
 ## 研究第十节的九问和 0134 的未决问题
 
@@ -124,7 +157,15 @@
 }
 ```
 
-`members` 是 `c.members`；`roles` 里 `coordinator` 是 `stewardsOf(c)`，`curator` 是 `c.curators`，`inviter` 是 `c.inviters`。导出脚本要写在 V0.2 的库里，这里没有写。
+`members` 是 `c.members`；`roles` 里 `coordinator` 是 `stewardsOf(c)`，`curator` 是 `c.curators`，`inviter` 是 `c.inviters`。`items` 是 V0.2 的 `src/lib/arc.js` 的 `archive(query)` 对每件素材的判定：`{ "id", "state": "open" | "hide" | "drop", "private": true | false }`。隐藏、删除算不算数要看签的那一刻谁能管这件素材（作者、它归属的城的协调者、活动的主办），这里不重写这套规矩，照 V0.2 自己算的。
+
+导出脚本是 `scripts/export-roster.mjs`，在一台有 sibian-os 检出和 V0.2 落盘目录副本的机器上跑：
+
+```sh
+node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <V0.2 落盘目录的副本> --out roster.json [--city <城号>]
+```
+
+它只读 `KEEP/*.jsonl`，记录都过一遍 V0.2 自己的 `kernel/facts-core.js`（签名、作者的钥匙、did:webvh 日志、收据，照因果序），再用 V0.2 的 `cities()`、`stewardsOf()`、`archive()` 算；落盘目录里只有一座城时不用写 `--city`。最后打一行 JSON：城名、记录数、V0.2 不收的条数、成员和各角色人数、素材按状态的件数，给人核对。
 
 ## 主机的配置
 
@@ -135,7 +176,9 @@
 { "op": "disabled", "id": "upgrade", "disabled": false }
 ```
 
-报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条、验不过的有哪些。
+正式机器（`deploy/zuchiangmai.com`）上这两条在 `layer.json` 里，值是 `V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`，三个都空着时这一行关着；`deploy.sh --import-dry-run` 先在数据副本上演一遍，上线当天怎么做见那里的 RUNBOOK「导入 V0.2 的数据」。`scripts/rehearse-release.sh` 用 `test/fixtures/v02-city` 演一遍这一行。
+
+报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条（`withheld`）、验不过的有哪些（`refused`）、名册有没有带 V0.2 对素材的判定（`itemVerdicts`）、不转给作者重签的素材按原因各几件（`leftOut`）和每一件（`left`）。`/.well-known/pol-upgrade/items` 交出名册里的 `items`，设备转换时用。
 
 ## 断网时能不能用（0143）
 
@@ -149,5 +192,8 @@
 - 断网时先建身份、联网后先交创世操作再送记录：外壳现在断网时不建（两台设备都断网各建一个，就成了两个人）。
 - 旧短名替原主人留着：要在 garden 的取名里认 `v02/from`。
 - 接管 V0.2 的 Service Worker、保住旧地址（`/sites/…`、`/files/<哈希>`、`/u/<账号>/did.jsonl`、邀请链接）：在 `apps/web` 和主机，不在这个包。
-- 第 2 版钥匙环签的 `id/successor`，钥匙 Kⱼ 和旧身份号对不对得上，只认「V0.2 服务器收下过这个人用 Kⱼ 签的记录」（`check: host`）；没有照 did:webvh 的日志逐条验。
-- 名册快照的导出脚本（在 V0.2 的库里）。
+- ~~第 2 版钥匙环签的 `id/successor` 只认「V0.2 服务器收下过这把钥匙签的记录」~~：已改成照 did:webvh 的日志逐条验（0.1.2，见「迁到 did:webvh 的人」）。
+- did:webvh 的证据只看 V0.2 这一台的落盘。一个人的 DID 落在别的服务器上、又从没往这座城发过 Kⱼ 签的记录（所以这里没有他的 `id/did`）：`no-did-log`，要用存着恢复密钥的设备升级。
+- V0.2 用见证人的收据认「换钥匙以前签的」记录；这里封存只验作者的签名，`check` 照旧写 `host`（V0.2 服务器收下时认过）。
+- 一个人换过钥匙（Kⱼ，j ≥ 2），另一台设备还是第 1 版钥匙环（存着 S）：那台设备的 Zu 钥匙是 K₁，和新设备的 Kⱼ 不同，会建第二个 did:zu；城只认最早那条验得过的 `v02/from`。
+- ~~名册快照的导出脚本~~：已做（0.1.2，`scripts/export-roster.mjs`，用 V0.2 自己的代码）。
