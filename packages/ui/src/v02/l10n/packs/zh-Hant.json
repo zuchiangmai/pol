@@ -1380,7 +1380,14 @@
   "1io8ewmhm8h": "主機",
   "0mlkzxn2y8i": "記錄",
   "22zfa4fb5ob": "服務與金鑰",
-  "12cynbt25ar": "全部"
+  "12cynbt25ar": "全部",
+  "02gztzxc3eo": "入城方式",
+  "06pejd72aac": "逐個稽核",
+  "17yd9nfu14s": "直接入城",
+  "2d4xdalepto": "申請加入的人馬上成為居民。",
+  "2glbvcsji8e": "申請由協調者逐個稽核。",
+  "04z86iwtxyq": "改為申請後直接入城",
+  "1sc1qh35vm3": "改為逐個稽核入城申請"
  },
  "events": {
   "0ba25o0ubwl": "{n} / {m} 已簽到",

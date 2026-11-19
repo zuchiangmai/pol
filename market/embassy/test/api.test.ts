@@ -354,3 +354,16 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   expect(other.keys()).toEqual({});
   await expect(other.setKey("deepseek", "sk-bob")).rejects.toThrow("只有协调者能配置城的密钥");
 });
+
+test("a coordinator says how joins are admitted, on the city's card; the log says who changed it", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "polis", admit: "manual" } });
+  const api = await apiOf(device);
+  expect(city(api).admit).toBe("manual");
+  await api.setAdmit("open");
+  expect(signedBy(device, "pol/card", ADA)[0]?.body).toEqual({ admit: "open" });
+  expect(city(api).admit).toBe("open");
+  expect(api.log(city(api)).find((e) => e.type === "pol/admit")).toMatchObject({ by: ADA, on: true, kind: "gate" });
+});

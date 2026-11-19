@@ -73,6 +73,7 @@ function city(): EmbassyCity {
     slug: "",
     open: false,
     applyNote: "",
+    admit: "manual",
     members: new Set([COORD, INVITER, RESIDENT]),
     coords: new Set([COORD]),
     curators: new Set(),
@@ -145,6 +146,7 @@ function app(me: string, change: (c: EmbassyCity) => EmbassyCity = (c) => c) {
     setKey: no,
     probeKey: no,
     keys: () => ({}),
+    setAdmit: no,
     ally: no,
     found: no,
     saveProgram: no,
@@ -365,4 +367,19 @@ test("an inviter who is not a coordinator sees only the invitations and the char
   expect(texts(box, ".em-nav a span.grow")).toEqual(["邀请", "城规"]);
   // The invitation she opened let the resident in.
   expect(texts(box, ".em-stat b")).toEqual(["1", "0"]);
+});
+
+test("入城 says how joins are admitted and changes it with one press", async () => {
+  const { api } = app(COORD);
+  const asked: string[] = [];
+  const admitting: EmbassyApi = { ...api, setAdmit: async (mode) => void asked.push(mode) };
+  const box = await open(admitting, `${CITY}/gate`);
+  await drawn(box, ".em-admit");
+  expect(texts(box, ".em-admit .em-chip")).toEqual(["逐个审核", "直接入城"]);
+  expect(box.querySelector(".em-admit .em-chip.on")?.textContent).toBe("逐个审核");
+  expect(box.querySelector(".em-admit .em-quiet")?.textContent).toBe("申请由协调者逐个审核。");
+  // What pol cannot do yet is not offered.
+  expect(box.querySelector(".em-head")?.textContent).not.toContain("驻留计划");
+  (box.querySelectorAll(".em-admit .em-chip")[1] as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(asked).toEqual(["open"]));
 });

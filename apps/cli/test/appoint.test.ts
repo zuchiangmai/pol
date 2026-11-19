@@ -322,3 +322,34 @@ test("a city no one named has no name record, and pol-city says so", async () =>
   expect(await namings()).toEqual([]);
   expect(await nameOnDevice()).toBeUndefined();
 });
+
+test("the card says how joins are admitted: the config's at first, then a coordinator opens it and the joins that wait are admitted", async () => {
+  await setUp();
+  const [ana, ben, cy] = [await person(), await person(), await person()];
+  await start({ admit: "manual", name: "polis", appoint: [ana.did] });
+  await Promise.all([ana.publish(), ben.publish(), cy.publish()]);
+  await vi.waitFor(() => expect(cardNow()).toMatchObject({ name: "polis", admit: "manual" }));
+  await join_(ana);
+  await vi.waitFor(() => expect(hasRole(state(), ana.did, "coordinator")).toBe(true));
+  await host?.ctx.get("cities")?.settled();
+  expect((await join_(ben)).word).toBe("ok");
+  await new Promise((r) => setTimeout(r, 100));
+  expect(state().residents.has(ben.did)).toBe(false);
+
+  // Ana opens the city: Ben, who waited, is let in, and so is the next one at once.
+  expect(await card(ana, { admit: "open" })).toBe("ok");
+  await vi.waitFor(() => expect(state().residents.has(ben.did)).toBe(true));
+  expect(cardNow()).toMatchObject({ name: "polis", admit: "open" });
+  await host?.ctx.get("cities")?.settled();
+  expect((await join_(cy)).word).toBe("ok");
+  await vi.waitFor(() => expect(state().residents.has(cy.did)).toBe(true));
+  expect(await card(ana, { admit: "sometimes" })).toBe("ok");
+  await host?.ctx.get("cities")?.settled();
+  expect(cardNow()?.admit).toBe("open");
+
+  // The card's word stands over the config's when the host starts again.
+  await host?.dispose();
+  await start({ admit: "manual", name: "polis" });
+  await host?.ctx.get("cities")?.settled();
+  expect(cardNow()?.admit).toBe("open");
+});

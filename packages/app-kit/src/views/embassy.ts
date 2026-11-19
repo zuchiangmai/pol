@@ -127,6 +127,8 @@ export interface EmbassyCity {
   readonly slug: string;
   readonly open: boolean;
   readonly applyNote: string;
+  /** pol: how joins are admitted, as the city's card says (open: at once; manual: by coordinators); empty while it says nothing. */
+  readonly admit: "open" | "manual" | "";
   readonly members: ReadonlySet<string>;
   readonly coords: ReadonlySet<string>;
   readonly curators: ReadonlySet<string>;
@@ -234,6 +236,8 @@ export interface EmbassyApi {
   object(motion: EmbassyMotion, why: string): Promise<never>;
   /** Changes the city's name or description (V0.2's polis/edit): a coordinator's pol/card, which the city's host signs into its card. */
   edit(field: "name" | "about", value: string): Promise<void>;
+  /** Says how joins are admitted (pol, on the city's card): "open", every join at once; "manual", coordinators admit. */
+  setAdmit(mode: "open" | "manual"): Promise<void>;
   /** Changes the city's logo (V0.2's polis/logo), a data: URL; an empty `src` removes it. */
   logo(src: string): Promise<void>;
   /** Writes the note shown above the application form (V0.2's polis/apply). */

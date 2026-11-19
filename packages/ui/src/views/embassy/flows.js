@@ -458,6 +458,7 @@ export function embassyFlows(os, app) {
     admitOf: (c, who) => app.admitOf(c, who),
     resubscribe: () => {},
     edit,
+    setAdmit: (c, mode) => app.setAdmit(mode),
     approve,
     appointCurator, appointInviter, rename,
     nameOf: (who) => os.name(who),

@@ -252,6 +252,7 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
       throw missing("record for objecting to a proposal");
     },
     edit: (field, value) => changeCard({ [field]: value }),
+    setAdmit: (mode) => changeCard({ admit: mode }),
     logo: (src) => changeCard({ logo: src }),
     setApplyNote: async () => {
       throw missing("application note: whether joins are admitted at once is the host's config (admit: open or manual)");

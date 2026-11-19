@@ -174,6 +174,7 @@ export function cityOf(
     slug: "",
     open: false,
     applyNote: "",
+    admit: shown?.admit ?? "",
     members: town.state.residents,
     coords,
     curators: new Set(holders(town, "curator")),
@@ -255,6 +256,8 @@ function logOf(
   for (const ask of card?.asks ?? []) {
     if (ask.change.name !== undefined || ask.change.about !== undefined)
       out.push({ id: ask.id, type: "polis/edit", at: ask.at, by: ask.by, kind: "coord" });
+    if (ask.change.admit !== undefined)
+      out.push({ id: `${ask.id}~admit`, type: "pol/admit", at: ask.at, by: ask.by, kind: "gate", on: ask.change.admit === "open" });
     if (ask.change.logo !== undefined)
       out.push({ id: `${ask.id}~logo`, type: "polis/logo", at: ask.at, by: ask.by, kind: "coord", on: ask.change.logo !== "" });
   }

@@ -108,6 +108,22 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
 
 /* ---------- 入城：一条管线 ---------- */
 const SOURCES = () => [["", t("全部")], ["join", t("申请", { $ctx: "入城的来源：自己申请的" })], ["enroll", t("驻留", { $ctx: "标题：这座城的驻留计划、每一期的申请和录取" })], ["seat", t("待领签证")], ["link", t("邀请链接", { $ctx: "标题：发出去的邀请链接列表" })]];
+/* pol: how joins are admitted, on the city's card (api.setAdmit): one choice, said in one line under it */
+function Admission({ api, c, run }) {
+  if (!c.admit) return null;
+  const open = c.admit === "open";
+  const pick = (mode) => run(() => api.setAdmit(c, mode));
+  return (
+    <div className="em-admit">
+      <div className="em-chips" role="radiogroup" aria-label={t("入城方式", { $ctx: "入城的设置：申请的人直接成为居民，还是等协调者逐个审核" })}>
+        <button type="button" role="radio" className={"em-chip" + (open ? "" : " on")} aria-checked={!open} onClick={open ? pick("manual") : undefined}>{t("逐个审核", { $ctx: "入城方式：申请由协调者一份一份审" })}</button>
+        <button type="button" role="radio" className={"em-chip" + (open ? " on" : "")} aria-checked={open} onClick={open ? undefined : pick("open")}>{t("直接入城", { $ctx: "入城方式：申请的人马上成为居民" })}</button>
+      </div>
+      <p className="em-quiet">{open ? t("申请加入的人马上成为居民。") : t("申请由协调者逐个审核。")}</p>
+    </div>
+  );
+}
+
 export function Pipeline({ os, api, c, base, run }) {
   const now = Date.now();
   const [src, setSrc] = useState("");
@@ -119,11 +135,11 @@ export function Pipeline({ os, api, c, base, run }) {
   const inviterOnly = (who) => c.inviters.has(who) && !stewardsOf(c).includes(who);
   return (
     <>
+      {/* pol: V0.2's 驻留计划 and 申请链接 are left out until pol has records for them */}
       <Head title={t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" })}>
-        <a className="em-b ghost" href={base + "/programs"}><Ico name="visa" size={18} /><span className="em-hide">{t("驻留计划")}</span></a>
-        <button type="button" className="em-b ghost" onClick={() => api.applyLink(c)}><Ico name="link" size={18} /><span className="em-hide">{t("申请链接")}</span></button>
         <Scan api={api} /><Invite api={api} c={c} />
       </Head>
+      <Admission api={api} c={c} run={run} />
       <div className="em-tools"><span className="em-label">{t("来源")}</span><div className="em-chips">{SOURCES().map(([k, label]) => (
         <button key={k || "all"} type="button" className={"em-chip" + (src === k ? " on" : "")} aria-pressed={src === k} onClick={() => setSrc(k)}>{label}{k && count(k) ? <i>{count(k)}</i> : null}</button>))}</div></div>
       <div className="em-lanes">

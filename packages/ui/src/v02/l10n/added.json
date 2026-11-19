@@ -134,6 +134,39 @@
    "s": "全部",
    "ctx": "大使馆手机底栏：列出全部分区",
    "en": "All"
+  },
+  {
+   "s": "入城方式",
+   "ctx": "入城的设置：申请的人直接成为居民，还是等协调者逐个审核",
+   "en": "How people join"
+  },
+  {
+   "s": "逐个审核",
+   "ctx": "入城方式：申请由协调者一份一份审",
+   "en": "Review each"
+  },
+  {
+   "s": "直接入城",
+   "ctx": "入城方式：申请的人马上成为居民",
+   "en": "Join at once"
+  },
+  {
+   "s": "申请加入的人马上成为居民。",
+   "en": "People who ask to join become residents at once."
+  },
+  {
+   "s": "申请由协调者逐个审核。",
+   "en": "A coordinator reviews each request."
+  },
+  {
+   "s": "改为申请后直接入城",
+   "ctx": "城志：协调者把入城方式改成申请的人马上成为居民",
+   "en": "Let people join at once"
+  },
+  {
+   "s": "改为逐个审核入城申请",
+   "ctx": "城志：协调者把入城方式改成由协调者逐个审核",
+   "en": "Review each request to join"
   }
  ],
  "health": [

@@ -111,6 +111,8 @@ export function logText(os, e) {
     case "polis/revoke": return e.name ? t("撤回待领签证「{name}」", { name: e.name }) : t("撤回邀请链接");
     case "polis/admit": return e.via === "visa" ? t("领取待领签证「{name}」", { name: e.name }) : e.via === "link" ? t("经邀请链接入城") : t("准入 {who}", { who: os.name(e.who) });
     case "polis/join": return t("申请入城");
+    /* pol: how joins are admitted, on the city's card */
+    case "pol/admit": return e.on ? t("改为申请后直接入城", { $ctx: "城志：协调者把入城方式改成申请的人马上成为居民" }) : t("改为逐个审核入城申请", { $ctx: "城志：协调者把入城方式改成由协调者逐个审核" });
     /* pol: a resident leaves on their own (specs/city.md rule 3) */
     case "polis/leave": return t("离开本城");
     /* 同意（polis/approve）和并进别人提议里的 polis/coord 都是 e.approve（apps/embassy/model.js 的 cityLog） */

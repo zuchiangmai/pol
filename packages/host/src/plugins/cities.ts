@@ -7,15 +7,18 @@
 // "the host that runs it" holds the city's keys). In development and the
 // preview it can make the city's DID, with the `pol` city entry. Under the
 // "open" policy the city admits every join at once (rule 2); "manual" leaves
-// admission to coordinators. The operator's config also says what the city is
+// admission to coordinators; the city's card says which (set at first from
+// the config, then by coordinators in 大使馆). The operator's config also says what the city is
 // called (`name`) and whom the city makes coordinator (`appoint`, zumind
 // 0141): the city signs for each of them once, admitting the join of one who
 // waits, which is how a city gets its first coordinator.
 //
 // The city's card is a record too: the city signs a pol/city record (key
-// "card", body { name, about?, logo?, asked? }) to itself, so a naming or a
-// renaming is in the city's own log, with its time, and goes wherever the
-// city's records go. The config's `name` names a city that has no name yet.
+// "card", body { name, about?, logo?, admit?, asked? }) to itself, so a naming
+// or a renaming is in the city's own log, with its time, and goes wherever the
+// city's records go. The config's `name` names a city that has no name yet,
+// and its `admit` is the card's admission while the card says none: the city
+// signs it onto the card at the start, so what a page shows is a record.
 // After that the coordinators keep the card in 大使馆: a coordinator in office
 // signs pol/card to the city with the fields to change, and the city signs
 // its card again with them (`asked` is the time of the newest pol/card it
@@ -83,7 +86,7 @@ export interface CitiesConfig {
   readonly create: boolean;
   /** The origin of the city's domain, for its `pol` entry. */
   readonly endpoint: string | undefined;
-  /** "open": the city admits every join at once; "manual": coordinators admit. */
+  /** "open": the city admits every join at once; "manual": coordinators admit. The card's while it says none; coordinators change it after. */
   readonly admit: string;
   /** What the operator calls the city while it has no name; after that coordinators rename it (pol/card). Empty: no name from the config. */
   readonly name: string;
@@ -141,6 +144,8 @@ export interface CardBody {
   readonly name: string;
   readonly about?: string;
   readonly logo?: string;
+  /** "open": every join is admitted at once; "manual": coordinators admit. */
+  readonly admit?: "open" | "manual";
   /** The time of the newest pol/card the city took. */
   readonly asked?: number;
 }
@@ -149,10 +154,16 @@ export interface CardBody {
  * The fields a pol/card body asks to change, or undefined when it asks for nothing a card takes: a name of 1 to 40
  * characters, a description of at most 200 (empty removes it), a PNG, JPEG or WebP data: URL (empty removes it).
  */
-export function cardChange(body: ValueMap | undefined): { name?: string; about?: string; logo?: string } | undefined {
+export function cardChange(
+  body: ValueMap | undefined,
+): { name?: string; about?: string; logo?: string; admit?: "open" | "manual" } | undefined {
   if (!body) return undefined;
-  const out: { name?: string; about?: string; logo?: string } = {};
-  const { name, about, logo } = body;
+  const out: { name?: string; about?: string; logo?: string; admit?: "open" | "manual" } = {};
+  const { name, about, logo, admit } = body;
+  if (admit !== undefined) {
+    if (admit !== "open" && admit !== "manual") return undefined;
+    out.admit = admit;
+  }
   if (name !== undefined) {
     if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > CARD_LIMITS.name) return undefined;
     out.name = name.trim();
@@ -240,7 +251,7 @@ export default class CitiesService extends Service {
       setTimeout(
         () =>
           void this.queue(async () => {
-            if (this.config.admit === "open") await this.admit(header, cid);
+            if (this.admitsAll()) await this.admit(header, cid);
             await this.appoint();
           }),
         0,
@@ -273,7 +284,7 @@ export default class CitiesService extends Service {
     yield () => {
       this.closed = true;
     };
-    if (this.config.name !== "") void this.queue(() => this.nameAtStart());
+    void this.queue(() => this.nameAtStart());
     if (this.config.appoint.length > 0) void this.queue(() => this.appointAtStart());
   }
 
@@ -289,6 +300,7 @@ export default class CitiesService extends Service {
       name: body.name,
       ...(typeof body.about === "string" && body.about !== "" ? { about: body.about } : {}),
       ...(typeof body.logo === "string" && body.logo !== "" ? { logo: body.logo } : {}),
+      ...(body.admit === "open" || body.admit === "manual" ? { admit: body.admit } : {}),
       ...(typeof body.asked === "number" ? { asked: body.asked } : {}),
     };
   }
@@ -298,6 +310,11 @@ export default class CitiesService extends Service {
     return this.card()?.name;
   }
 
+  /** Whether the city admits every join at once: its card's word, else the config's. */
+  admitsAll(): boolean {
+    return (this.card()?.admit ?? this.config.admit) === "open";
+  }
+
   /**
    * The operator's name for a city that has none yet, signed by the city: the
    * record is the naming. A city with a name keeps it; coordinators rename it.
@@ -305,13 +322,18 @@ export default class CitiesService extends Service {
    */
   private async rename(): Promise<boolean> {
     const name = this.config.name;
-    const now = this.cityName();
-    if (!this.operated || name === "" || now === name) return false;
-    if (now !== undefined) {
-      this.ctx.logger("cities").info("the city is called %s; the config's name %s only names a city that has none", now, name);
+    const card = this.card();
+    const admit = this.config.admit === "open" ? "open" : "manual";
+    if (!this.operated) return false;
+    // A named card that says no admission yet: the config's goes on it, so the page reads it from a record.
+    if (card !== undefined && card.admit === undefined)
+      return (await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, { ...card, admit })) === "busy";
+    if (name === "" || card?.name === name) return false;
+    if (card !== undefined) {
+      this.ctx.logger("cities").info("the city is called %s; the config's name %s only names a city that has none", card.name, name);
       return false;
     }
-    const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, { name });
+    const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, { name, admit });
     if (word === "ok") this.ctx.logger("cities").info("the city is called %s", name);
     else if (word !== "busy") this.ctx.logger("cities").warn("the city's name was not kept: %s", word);
     return word === "busy";
@@ -336,13 +358,17 @@ export default class CitiesService extends Service {
     const next: Record<string, string | number> = { name: change.name ?? card?.name ?? "" };
     const about = change.about ?? card?.about ?? "";
     const logo = change.logo ?? card?.logo ?? "";
+    const admit = change.admit ?? card?.admit;
     if (about !== "") next.about = about;
     if (logo !== "") next.logo = logo;
+    if (admit !== undefined) next.admit = admit;
     next.asked = at;
     if (next.name === "") return void log.warn("a card from %s gives a city with no name no name", header.by);
     const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, next);
     if (word === "ok") log.info("the city's card was changed by %s", header.by);
     else log.warn("the city's card was not kept: %s", word);
+    // Opened to every join: the joins that wait are admitted now, as a new one would be.
+    if (word === "ok" && change.admit === "open") await this.admitWaiting();
   }
 
   /** At the start the directory may be starting too, as in the dev profile: try for a few seconds. */
@@ -477,6 +503,17 @@ export default class CitiesService extends Service {
       const word = stat[recordCid(signed).toString()] ?? "bad";
       // Someone's record reached the chain in between (specs/city.md "The Chain", step 3): sign again, after it.
       if (word !== "stale" || attempt >= 3) return word;
+    }
+  }
+
+  /** Under the open policy: every join on the chain that waits is admitted, oldest first. */
+  private async admitWaiting(): Promise<void> {
+    const operated = this.operated;
+    if (!operated) return;
+    for (const r of this.chain(operated.did).chain) {
+      if (r.header.by !== r.body?.who || r.body.kind !== "resident" || !r.body.ok) continue;
+      if (this.state(operated.did).residents.has(r.header.by)) continue;
+      await this.admit(r.header, r.cid);
     }
   }
 

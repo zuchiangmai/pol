@@ -22,13 +22,19 @@ export interface Change {
   readonly name?: string;
   readonly about?: string;
   readonly logo?: string;
+  /** "open": every join is admitted at once; "manual": coordinators admit. */
+  readonly admit?: "open" | "manual";
 }
 
 /** The fields a pol/card body asks to change, as the host reads them (cities.ts `cardChange`); undefined when none. */
 export function changeOf(body: Readonly<Record<string, unknown>> | undefined): Change | undefined {
   if (!body) return undefined;
-  const out: { name?: string; about?: string; logo?: string } = {};
-  const { name, about, logo } = body;
+  const out: { name?: string; about?: string; logo?: string; admit?: "open" | "manual" } = {};
+  const { name, about, logo, admit } = body;
+  if (admit !== undefined) {
+    if (admit !== "open" && admit !== "manual") return undefined;
+    out.admit = admit;
+  }
   if (name !== undefined) {
     if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > LIMITS.name) return undefined;
     out.name = name.trim();
@@ -59,6 +65,8 @@ export interface CardRead {
   readonly name: string;
   readonly about: string;
   readonly logo: string;
+  /** How joins are admitted; empty while the card says nothing. */
+  readonly admit: "open" | "manual" | "";
   /** The time of the newest pol/card the city took; 0 when it took none. */
   readonly asked: number;
   /** Every pol/card to the city whose body asks for something a card takes, oldest first. */
@@ -84,6 +92,7 @@ export async function readCard(store: AppServices["store"], did: string): Promis
     name: text(body?.name),
     about: text(body?.about),
     logo: text(body?.logo),
+    admit: body?.admit === "open" || body?.admit === "manual" ? body.admit : "",
     asked: typeof body?.asked === "number" ? body.asked : 0,
     asks: list,
   };
@@ -121,13 +130,17 @@ export async function readKeyChanges(store: AppServices["store"], did: string): 
 }
 
 /** The card as the host will sign it once it has every word here: those by a coordinator now, after the card's `asked`. */
-export function cardNow(read: CardRead, coordinator: (did: string) => boolean): { name: string; about: string; logo: string } {
-  let { name, about, logo } = read;
+export function cardNow(
+  read: CardRead,
+  coordinator: (did: string) => boolean,
+): { name: string; about: string; logo: string; admit: "open" | "manual" | "" } {
+  let { name, about, logo, admit } = read;
   for (const ask of read.asks) {
     if (ask.at <= read.asked || !coordinator(ask.by)) continue;
     name = ask.change.name ?? name;
     about = ask.change.about ?? about;
     logo = ask.change.logo ?? logo;
+    admit = ask.change.admit ?? admit;
   }
-  return { name, about, logo };
+  return { name, about, logo, admit };
 }

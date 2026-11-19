@@ -463,3 +463,7 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-all h2.em-group-t { padding-inline: 4px; }
 .em-all .em-rows a { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--ink); text-decoration: none; }
 .em-all .em-rows a svg:last-child { width: 16px; height: 16px; color: var(--muted); }
+
+/* pol: how joins are admitted (work.jsx Admission) */
+.em-admit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
+.em-admit .em-quiet { margin: 0; }
