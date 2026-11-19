@@ -65,6 +65,9 @@
 .ec-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ec-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 34px; padding: 0 12px; border-radius: 10px; background: var(--ec-card); border: 1px solid var(--ec-line); font-size: 14.5px; }
 .ec-chip.x { padding-right: 4px; }
+/* pol: a long address wraps inside its chip, so the chip and its × stay inside the sheet on a phone. */
+.ec-chip { max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.ec-chip.x button { flex: none; }
 .ec-chip.x button { width: 26px; height: 26px; color: var(--ec-muted); }
 .ec-chip.warn { border: 1.5px solid #D9A58B; }
 .ec-chip.dashed { border: 1.5px dashed var(--ec-muted); background: transparent; cursor: pointer; }
