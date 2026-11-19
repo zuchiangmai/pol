@@ -59,6 +59,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { authors, type ConvertContext, convert, type Left, type LeftOut } from "./convert.ts";
+import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
@@ -532,6 +533,8 @@ export function apply(ctx: Context, config: Config): void {
       cityDid,
       successor: standIn,
       withheld: hidden,
+      kept: (hash) => keptFile(from, hash),
+      coordinators: stewards,
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
@@ -560,6 +563,13 @@ export function apply(ctx: Context, config: Config): void {
     const computed = new Set(entries.map((x) => x.key));
     for (const { header } of storage.existing(cityDid)?.select({ type: AS_TYPE }) ?? [])
       if (header.by === cityDid && !computed.has(header.key)) as.stale++;
+    // Pictures V0.2 wrote into a record itself: the reading names them by CID, so the host keeps their bytes now.
+    for (const { file, bytes } of inlinePictures(c, hidden).values()) {
+      const got = await putBlob(hostOptions(), blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size);
+      if (got === "stored") files.stored++;
+      else if (got === "held") files.held++;
+      else if (got !== "unreferred") files.failed++;
+    }
     as.ms = Date.now() - asStarted;
     if (!roster.listed) log.warn("THE ROSTER HAS NO listed: V0.2's calendar is not known, so no event of the city's reading is listed");
 
@@ -589,6 +599,8 @@ export function apply(ctx: Context, config: Config): void {
       successor: (id) => links.get(id),
       withheld: hidden,
       members: new Set(memberRoles.keys()),
+      kept: (hash) => keptFile(from, hash),
+      coordinators: stewards,
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     };

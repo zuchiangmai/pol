@@ -42,6 +42,7 @@ import {
   parseTrashed,
   ROSTER_TYPE,
   readFrom,
+  readRoster,
   successorStatement,
 } from "./records.ts";
 import { identityOf } from "./v02.ts";
@@ -377,6 +378,9 @@ export class UpgradeService extends Service {
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
     const { items, trashed } = await this.verdictsFromHost();
+    // The coordinators on the city's roster: V0.2 showed the transcripts they filled in of a take.
+    const roster = (await this.own.query({ by: cityDid, type: ROSTER_TYPE })).find((r) => r.header.to === cityDid && r.body);
+    const members = roster?.body ? readRoster(roster.body)?.members : undefined;
     const ctx: ConvertContext = {
       city,
       cityDid,
@@ -384,6 +388,7 @@ export class UpgradeService extends Service {
       withheld: withheld(corpus, items),
       ...(items ? { items } : {}),
       ...(trashed ? { trashed } : {}),
+      ...(members ? { coordinators: new Set(members.filter((m) => m.roles.includes("coordinator")).map((m) => m.id)) } : {}),
     };
     const plan = convert(corpus, ctx, oldId);
     let written = 0;

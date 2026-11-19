@@ -1,0 +1,508 @@
+// Recordings and the archive items that are files, from V0.2's records to the
+// V0.3 records their authors sign again (README.md "每一类"); part of
+// `convert`, which calls `carryTapesAndFiles` once with what it has worked out
+// of the city's events and archive.
+//
+// A recording is read the way V0.2 read it (sibian-os src/lib/tape.js `tape`):
+// only the recorder's parts, marks, fixes, names and ends count; transcripts
+// count from the recorder and from those V0.2's `mayFill` let fill one in (the
+// event's hosts and recorders, the city's coordinators), the recorder's
+// sentence winning where both have one at the same moment; a fix replaces the
+// sentence at its moment, and a sentence left empty is gone. What V0.3's
+// tape/* cannot hold is cut and named in `v02.cut`:
+//   cap           the take's key for live captions (nothing reads it in V0.3);
+//   names         speaker names (tape/who): tape/text's `sp` holds a short id only;
+//   translations  per-sentence translations (tape/tr): tape/text holds one
+//                 language's captions per record, not translations by sentence;
+//   flips         a slide deck's page turns over the take (tape/flip): decks are not carried.
+// Each V0.2 tape/text that still shows sentences becomes one tape/text, so the
+// transcript V0.2 displayed is the union of them. A take V0.2 put into the
+// archive (an arc/block of kind audio) is the note 录制 writes for a finished
+// take (arc/item at tape-<take key>).
+//
+// The archive's pictures and documents (arc/block image, file) become arc/file
+// by the rules used for links and notes: on the city's tags, public, not
+// hidden, with the author's edits, sharer and event. Their bytes are named by
+// CID; `blob` when V0.2 kept the file (KEEP/files) or wrote the picture into
+// the record itself. Live questions (qa) and slide decks (deck) have no V0.3
+// kind and stay archived only.
+
+import { base64Decode, sha256, toHex, type ValueMap } from "@pol/zu";
+import type { ConvertContext, LeftOut } from "./convert.ts";
+import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType } from "./corpus.ts";
+import { blobCidOf, blobRefOf, type KeptFile, standIn } from "./records.ts";
+import { isId } from "./v02.ts";
+
+/** What `convert` has worked out that recordings and files need. */
+export interface Carrying {
+  readonly corpus: Corpus;
+  readonly ctx: ConvertContext;
+  /** The records of a list that are public and have an author. */
+  readonly open: (list: readonly Kept[]) => Kept[];
+  readonly add: (r: Kept, author: string, type: string, key: string, body: ValueMap, from?: readonly string[]) => void;
+  readonly leave: (r: Kept, why: LeftOut) => void;
+  /** The events carried, by V0.2 id. */
+  readonly events: ReadonlyMap<string, Kept>;
+  readonly eventRef: (id: string | undefined) => { ref: string } | { needs: string } | undefined;
+  /** The tags of the city and its events. */
+  readonly cityTags: ReadonlySet<string>;
+  /** Into which channels each item's author put it. */
+  readonly connects: ReadonlyMap<string, readonly string[]>;
+  /** The hide and open marks on each item. */
+  readonly marks: ReadonlyMap<string, readonly Kept[]>;
+  /** The edits of each item. */
+  readonly itemEdits: ReadonlyMap<string, readonly Kept[]>;
+}
+
+/** The V0.2 types read here. */
+export const TAPE_TYPES: readonly string[] = [
+  "tape/take",
+  "tape/part",
+  "tape/text",
+  "tape/fix",
+  "tape/who",
+  "tape/mark",
+  "tape/end",
+  "tape/tr",
+  "tape/flip",
+  "arc/connect",
+];
+
+const HEX = /^[0-9a-f]{64}$/;
+const keyOf = (id: string): string => `v02-${id}`;
+const v3ref = (did: string, key: string): string => `${did}~${key}`;
+/** V0.2's num: a finite number not below zero. */
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
+/** The caption languages V0.2 recorded with (lib/tape.js TR_LANGS). */
+const TR_LANGS = ["en", "zh", "ja", "ko", "th", "vi", "id", "hi", "es", "fr", "de", "pt", "ru"];
+const LANG_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
+const IMAGE_TYPE = /^image\/(png|jpeg|webp|gif)$/;
+const DATA = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
+/** V0.2's attachments (lib/media.js ATTACH_TYPES, ATTACH_MAX). */
+const ATTACH_TYPES = ["application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"];
+const ATTACH_MAX = 50 * 1024 * 1024;
+/** Above this many bytes of sentences, a transcript record is written as several (a body is at most 1 MiB). */
+const TEXT_BYTES = 700_000;
+
+/** Text trimmed and cut to `max` UTF-16 units; `cut` hears the field's name when it was cut (as convert.ts). */
+function text(value: unknown, max: number, field: string, cut: Set<string>): string {
+  const s = typeof value === "string" ? value.trim() : "";
+  if (s.length <= max) return s;
+  cut.add(field);
+  return `${s.slice(0, max - 1)}…`;
+}
+
+function provenance(r: Kept, cut: ReadonlySet<string>): ValueMap {
+  const v02: ValueMap = { id: r.id, at: Math.round(r.rec.e.at) };
+  if (cut.size > 0) v02.cut = [...cut].sort();
+  return v02;
+}
+
+/** A length of time as mm:ss, as 录制 writes it into a finished take's note. */
+const mmss = (ms: number): string => {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+};
+
+/** A picture V0.2 wrote into a record (body.src, a data: address): its bytes and type; undefined for any other. */
+function inlinePicture(body: Record<string, unknown>): { bytes: Uint8Array; type: string } | undefined {
+  const m = typeof body.src === "string" ? DATA.exec(body.src) : null;
+  if (!m) return undefined;
+  try {
+    return { bytes: base64Decode(m[2] as string), type: m[1] as string };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The pictures V0.2 wrote into the archive's records themselves (an arc/block whose src is a data: address), by
+ * SHA-256: their bytes, which the host keeps as blobs once the city's reading names them.
+ */
+export function inlinePictures(corpus: Corpus, withheld: ReadonlyMap<string, unknown>): Map<string, { file: KeptFile; bytes: Uint8Array }> {
+  const out = new Map<string, { file: KeptFile; bytes: Uint8Array }>();
+  for (const r of ofType(corpus, "arc/block")) {
+    if (withheld.has(r.id) || bodyOf(r).kind !== "image") continue;
+    const pic = inlinePicture(bodyOf(r));
+    if (!pic) continue;
+    const hash = toHex(sha256(pic.bytes));
+    out.set(hash, { file: { hash, size: pic.bytes.length, mime: pic.type }, bytes: pic.bytes });
+  }
+  return out;
+}
+
+/** The UTF-8 length of a string, without making the bytes. */
+function bytesOf(s: string): number {
+  let n = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+interface Seg {
+  readonly t: number;
+  readonly d: number;
+  readonly sp: string;
+  readonly text: string;
+}
+
+export function carryTapesAndFiles(c: Carrying): void {
+  const { corpus, ctx } = c;
+  const didOf = (author: string): string => ctx.successor(author) ?? standIn(author);
+  const fileRef = (hash: string, mime: string): ValueMap | undefined => {
+    const size = ctx.kept?.(hash);
+    return size === undefined ? undefined : blobRefOf({ hash, size, mime: mime === "" ? "application/octet-stream" : mime });
+  };
+  const cidOf = (hash: string): string => blobCidOf(hash).toString();
+
+  // Whether an item stays out as hidden, as convert.ts decides for links and notes.
+  const hiddenWhy = (r: Kept): LeftOut | undefined => {
+    const verdict = ctx.items?.get(r.id);
+    const about = c.marks.get(r.id) ?? [];
+    if (verdict) return verdict.state === "hide" ? "hidden" : undefined;
+    if (about.some((m) => m.author !== r.author)) return "undecided";
+    const last = [...about].sort(byTime).at(-1);
+    return last && bodyOf(last).to === "hide" ? "hidden" : undefined;
+  };
+  // An item as its author last left it: the fields of its record, then the author's own edits.
+  const edited = (r: Kept): Record<string, unknown> => {
+    const b = bodyOf(r);
+    const f: Record<string, unknown> = { title: b.title, body: b.body, sharer: b.sharer };
+    for (const ed of (c.itemEdits.get(r.id) ?? []).filter((x) => x.author === r.author)) {
+      const eb = bodyOf(ed);
+      for (const k of ["title", "body"] as const) if (typeof eb[k] === "string") f[k] = eb[k];
+      if ("sharer" in eb) f.sharer = eb.sharer;
+    }
+    return f;
+  };
+  // Who shared it: a person of the city by their new DID, or a name (V0.2's arc.js cleanSharer); the author's word.
+  const sharerOf = (r: Kept, value: unknown, cut: Set<string>): ValueMap | undefined => {
+    const sharer = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
+    if (sharer && typeof sharer.by === "string" && HEX.test(sharer.by)) {
+      if (sharer.by === r.author) return undefined;
+      const did = ctx.successor(sharer.by);
+      if (did) return { by: did };
+      cut.add("sharer");
+      return undefined;
+    }
+    if (sharer && typeof sharer.who === "string" && sharer.who.trim() !== "") {
+      const url = typeof sharer.url === "string" ? sharer.url.trim() : "";
+      return {
+        who: sharer.who.trim().slice(0, 40),
+        ...(url.length <= 500 && !/\s/.test(url) && /^https?:\/\//i.test(url) ? { url } : {}),
+      };
+    }
+    return undefined;
+  };
+
+  // ------------------------------------------------------------ recordings
+  const blocks = ofType(corpus, "arc/block");
+  const onCity = (r: Kept): boolean => r.tags.some((t) => c.cityTags.has(t));
+  const evEdits = new Map<string, Kept[]>();
+  for (const r of c.open(ofType(corpus, "ev/edit"))) {
+    const id = linkOf(r, 0);
+    if (id !== undefined) evEdits.set(id, [...(evEdits.get(id) ?? []), r]);
+  }
+  const hostLists = new Map<string, Kept>();
+  for (const r of c.open(ofType(corpus, "ev/hosts"))) {
+    const id = linkOf(r, 0);
+    if (id !== undefined && c.events.get(id)?.author === r.author) hostLists.set(id, r);
+  }
+  // Each take's records, in V0.2's order.
+  const ofTake = new Map<string, Kept[]>();
+  for (const r of c.open([...corpus.records.values()].filter((x) => x.rec.e.type.startsWith("tape/") && x.rec.e.type !== "tape/take"))) {
+    const id = linkOf(r, 0);
+    if (id !== undefined) ofTake.set(id, [...(ofTake.get(id) ?? []), r]);
+  }
+  for (const list of ofTake.values()) list.sort(byTime);
+
+  for (const take of c.open(ofType(corpus, "tape/take"))) {
+    const by = take.author as string;
+    const ev = c.events.get(linkOf(take, 0) ?? "");
+    // V0.2 showed a take with its event; one whose event did not come over has nothing to belong to.
+    if (!ev) continue;
+    const block = blocks.find((b) => b.author === by && bodyOf(b).kind === "audio" && bodyOf(b).take === take.id);
+    // What V0.2 did not show (or showed only to some) of the take's place in the archive keeps the take out too.
+    if (block && ctx.withheld.has(block.id)) continue;
+    const hidden = block ? hiddenWhy(block) : undefined;
+    if (block && hidden) {
+      if (onCity(block)) c.leave(block, hidden);
+      continue;
+    }
+    const evAuthor = ev.author as string;
+    const evState = [ev, ...(evEdits.get(ev.id) ?? []).filter((x) => x.author === evAuthor)];
+    const evTitle =
+      evState
+        .map((x) => bodyOf(x).title)
+        .filter((t): t is string => typeof t === "string")
+        .at(-1) ?? "";
+    const crewList =
+      evState
+        .map((x) => bodyOf(x).crew)
+        .filter(Array.isArray)
+        .at(-1) ?? [];
+    const crew = new Set(crewList.filter((x): x is string => typeof x === "string" && HEX.test(x)));
+    const listed = hostLists.get(ev.id);
+    const hosts = new Set([
+      evAuthor,
+      ...(Array.isArray(bodyOf(listed ?? ev).hosts) ? (bodyOf(listed ?? ev).hosts as unknown[]) : []).filter(
+        (x): x is string => typeof x === "string",
+      ),
+    ]);
+    // V0.2's mayFill: the event's hosts and recorders, and the city's coordinators (as the roster has them now).
+    const mayFill = (who: string): boolean => hosts.has(who) || crew.has(who) || ctx.coordinators?.has(who) === true;
+
+    const cut = new Set<string>();
+    const records = ofTake.get(take.id) ?? [];
+    const own = records.filter((r) => r.author === by);
+    let ended = 0;
+    let last = take.rec.e.at;
+    for (const r of own) if (r.rec.e.type !== "tape/tr") last = Math.max(last, r.rec.e.at);
+    const parts = new Map<number, Kept>();
+    const marks: Kept[] = [];
+    const fixes = new Map<number, { text: string; r: Kept }>();
+    const segs = new Map<number, { seg: Seg; r: Kept }>();
+    const filled = new Map<number, { seg: Seg; r: Kept }>();
+    const trOf = new Map<string, string>();
+    for (const r of records) {
+      const b = bodyOf(r);
+      const type = r.rec.e.type;
+      if (type === "tape/tr") {
+        if (
+          (r.author === by || mayFill(r.author as string)) &&
+          LANG_CODE.test(typeof b.lang === "string" ? b.lang : "") &&
+          Array.isArray(b.segs)
+        )
+          cut.add("translations");
+        continue;
+      }
+      if (type === "tape/flip") {
+        cut.add("flips");
+        continue;
+      }
+      if (r.author !== by && (type !== "tape/text" || !mayFill(r.author as string))) continue;
+      if (type === "tape/end") ended ||= r.rec.e.at;
+      else if (type === "tape/part") {
+        const n = b.n;
+        if (
+          Number.isInteger(n) &&
+          (n as number) >= 0 &&
+          HEX.test(str(b.file, 64)) &&
+          !parts.has(n as number) &&
+          num(b.t0) !== undefined &&
+          num(b.dur) !== undefined
+        )
+          parts.set(n as number, r);
+      } else if (type === "tape/mark" && num(b.t) !== undefined) marks.push(r);
+      else if (type === "tape/text" && Array.isArray(b.segs)) {
+        for (const s of b.segs.slice(0, 2000) as unknown[]) {
+          const x = (s ?? {}) as Record<string, unknown>;
+          const t = num(x.t);
+          if (t === undefined || typeof x.text !== "string" || x.text.trim() === "") continue;
+          (r.author === by ? segs : filled).set(t, { seg: { t, d: num(x.d) ?? 0, sp: str(x.sp, 8), text: x.text.slice(0, 2000) }, r });
+        }
+        if (typeof b.tr === "string" && b.tr.trim() !== "") trOf.set(r.id, b.tr.slice(0, 20_000));
+      } else if (type === "tape/fix" && num(b.t) !== undefined && typeof b.text === "string")
+        fixes.set(b.t as number, { text: b.text.slice(0, 2000), r });
+      else if (type === "tape/who" && typeof b.sp === "string" && typeof b.name === "string") cut.add("names");
+    }
+    for (const [k, s] of filled) if (!segs.has(k)) segs.set(k, s);
+
+    const tb = bodyOf(take);
+    if (typeof tb.cap === "string" && tb.cap !== "") cut.add("cap");
+    const takeKey = keyOf(take.id);
+    const takeRef = v3ref(didOf(by), takeKey);
+    const evRef = v3ref(didOf(evAuthor), keyOf(ev.id));
+    const start = Math.round(num(tb.started) || take.rec.e.at);
+    const title = text(evTitle, 80, "title", cut) || "一段录音";
+    const body: ValueMap = { event: evRef, title, start, end: Math.max(start, Math.round(ended || last)) };
+    const mime = str(tb.mime, 60);
+    if (mime !== "") body.mime = mime;
+    const tr = typeof tb.tr === "string" && TR_LANGS.includes(tb.tr) ? tb.tr : "";
+    if (tr !== "") body.tr = tr;
+    body.v02 = provenance(take, cut);
+    const end = own.find((r) => r.rec.e.type === "tape/end");
+    c.add(take, by, "tape/take", takeKey, body, end ? [take.id, end.id] : [take.id]);
+
+    // Its files, as V0.2 had them; the bytes by CID, and a blob reference when V0.2 kept the file.
+    let dur = 0;
+    for (const [n, r] of [...parts].sort((a, b) => a[0] - b[0])) {
+      const b = bodyOf(r);
+      const hash = b.file as string;
+      const partMime = str(b.mime, 60);
+      const part: ValueMap = {
+        take: takeRef,
+        n,
+        file: cidOf(hash),
+        size: Math.round(num(b.size) ?? 0),
+        t0: Math.round(b.t0 as number),
+        dur: Math.round(b.dur as number),
+        mime: partMime,
+        lv: str(b.lv, 3600).replace(/[^0-9]/g, ""),
+      };
+      const blob = fileRef(hash, partMime);
+      if (blob) part.blob = blob;
+      part.v02 = provenance(r, new Set());
+      dur = Math.max(dur, (part.t0 as number) + (part.dur as number));
+      c.add(r, by, "tape/part", `${takeKey}-p${n}`, part);
+    }
+
+    // The transcript V0.2 displayed, each sentence in a record of the V0.2 transcript it came from.
+    const shown = [...segs.values()]
+      .map((s) => {
+        const fix = fixes.get(s.seg.t);
+        return fix ? { ...s, seg: { ...s.seg, text: fix.text }, fix: fix.r } : { ...s, fix: undefined };
+      })
+      .filter((s) => s.seg.text.trim() !== "")
+      .sort((a, b) => a.seg.t - b.seg.t);
+    const bySource = new Map<string, { r: Kept; segs: ValueMap[]; fixes: Set<string> }>();
+    const sourceOf = (r: Kept) => {
+      const had = bySource.get(r.id) ?? { r, segs: [], fixes: new Set<string>() };
+      bySource.set(r.id, had);
+      return had;
+    };
+    for (const s of shown) {
+      const src = sourceOf(s.r);
+      src.segs.push({ t: Math.round(s.seg.t), d: Math.round(s.seg.d), sp: s.seg.sp, text: s.seg.text });
+      if (s.fix) src.fixes.add(s.fix.id);
+    }
+    // A translation of captions stays with the minutes it came with, even when none of their sentences shows now.
+    for (const r of records) if (trOf.has(r.id)) sourceOf(r);
+    for (const src of [...bySource.values()].sort((a, b) => byTime(a.r, b.r))) {
+      const from = [src.r.id, ...[...src.fixes].sort()];
+      const chunks: ValueMap[][] = [[]];
+      let size = 0;
+      for (const seg of src.segs) {
+        const n = bytesOf(seg.text as string) + 40;
+        if (size + n > TEXT_BYTES && (chunks.at(-1)?.length ?? 0) > 0) {
+          chunks.push([]);
+          size = 0;
+        }
+        chunks.at(-1)?.push(seg);
+        size += n;
+      }
+      chunks.forEach((list, i) => {
+        const textBody: ValueMap = { take: takeRef, segs: list };
+        const trText = trOf.get(src.r.id);
+        if (i === 0 && trText !== undefined) textBody.tr = trText;
+        textBody.v02 = provenance(src.r, new Set());
+        c.add(src.r, by, "tape/text", i === 0 ? keyOf(src.r.id) : `${keyOf(src.r.id)}-${i + 1}`, textBody, from);
+      });
+    }
+
+    // Its marks: moments, as V0.2 marked them.
+    for (const r of marks) {
+      c.add(r, by, "tape/mark", keyOf(r.id), { take: takeRef, at: Math.round(bodyOf(r).t as number), v02: provenance(r, new Set()) });
+    }
+
+    // The take in the archive: the note 录制 writes for a finished take.
+    if (block && onCity(block)) {
+      const f = edited(block);
+      const noteCut = new Set<string>();
+      const total = Math.max(dur, num(bodyOf(block).dur) ?? 0);
+      const note: ValueMap = {
+        kind: "note",
+        title: text(f.title, 120, "title", noteCut) || `录音 · ${title}`.slice(0, 120),
+        text: [`时长 ${mmss(total)}`, ...marks.map((m) => `${mmss(bodyOf(m).t as number)} 重点`)].join("\n\n"),
+        event: evRef,
+        tags: ["录制"],
+      };
+      const sharer = sharerOf(block, f.sharer, noteCut);
+      if (sharer) note.sharer = sharer;
+      note.v02 = provenance(block, noteCut);
+      c.add(block, by, "arc/item", `tape-${takeKey}`, note);
+    }
+  }
+
+  // ------------------------------------------------- pictures and documents
+  for (const r of c.open(blocks)) {
+    const b = bodyOf(r);
+    if (!onCity(r) || (b.kind !== "image" && b.kind !== "file")) continue;
+    const why = hiddenWhy(r);
+    if (why) {
+      c.leave(r, why);
+      continue;
+    }
+    const f = edited(r);
+    const cut = new Set<string>();
+    let body: ValueMap;
+    if (b.kind === "image") {
+      let file: ValueMap;
+      const inline = inlinePicture(b);
+      if (inline) {
+        const hash = toHex(sha256(inline.bytes));
+        const size = inline.bytes.length;
+        file = { cid: cidOf(hash), type: inline.type, size, blob: blobRefOf({ hash, size, mime: inline.type }) };
+      } else if (HEX.test(str(b.file, 64)) && typeof b.type === "string" && IMAGE_TYPE.test(b.type)) {
+        const hash = b.file as string;
+        file = { cid: cidOf(hash), type: b.type, size: Math.round(num(b.size) ?? 0) };
+        const blob = fileRef(hash, b.type);
+        if (blob) file.blob = blob;
+      } else continue; // V0.2 drew no picture for it
+      body = { kind: "image", title: text(f.title, 120, "title", cut) || "图片", file };
+      const w = num(b.w);
+      const h = num(b.h);
+      if (w !== undefined && w > 0) body.w = Math.round(w);
+      if (h !== undefined && h > 0) body.h = Math.round(h);
+    } else {
+      // V0.2's deckFiles: the first PDF or PPTX within its limits; its first page is the block's own picture.
+      const doc = (Array.isArray(b.files) ? (b.files as unknown[]) : [])
+        .map((x) => (x ?? {}) as Record<string, unknown>)
+        .find(
+          (x) =>
+            HEX.test(str(x.file, 64)) &&
+            typeof x.type === "string" &&
+            ATTACH_TYPES.includes(x.type) &&
+            Number.isInteger(x.size) &&
+            (x.size as number) > 0 &&
+            (x.size as number) <= ATTACH_MAX,
+        );
+      if (!doc) continue;
+      const hash = doc.file as string;
+      const file: ValueMap = { cid: cidOf(hash), type: doc.type as string, size: doc.size as number };
+      const name = typeof doc.name === "string" ? doc.name.trim().slice(0, 120) : "";
+      if (name !== "") file.name = name;
+      const blob = fileRef(hash, doc.type as string);
+      if (blob) file.blob = blob;
+      body = { kind: "file", title: text(f.title, 120, "title", cut) || name || "文件", file };
+      if (Number.isInteger(b.pages) && (b.pages as number) > 0) body.pages = Math.min(b.pages as number, 2000);
+      if (HEX.test(str(b.file, 64)) && typeof b.type === "string" && IMAGE_TYPE.test(b.type)) {
+        const cover: ValueMap = {
+          cid: cidOf(b.file as string),
+          type: b.type,
+          size: Math.round(num(b.size) ?? 0),
+          w: Math.round(num(b.w) ?? 0),
+          h: Math.round(num(b.h) ?? 0),
+        };
+        const coverBlob = fileRef(b.file as string, b.type);
+        if (coverBlob) cover.blob = coverBlob;
+        body.cover = cover;
+      }
+    }
+    const about = text(f.body, 1000, "about", cut);
+    if (about !== "") body.about = about;
+    const sharer = sharerOf(r, f.sharer, cut);
+    if (sharer) body.sharer = sharer;
+    // The event it was put into by its author, when that event came over and its author has upgraded.
+    const into = [...(c.connects.get(r.id) ?? [])].reverse().find((x) => c.events.has(x));
+    if (into !== undefined) {
+      const ev = c.eventRef(into);
+      if (ev && "ref" in ev) body.event = ev.ref;
+      else cut.add("event");
+    }
+    // The items it was made from (V0.2's links of a picture), by their new refs once their authors came over.
+    const made = r.rec.e.links.filter((x) => isId(x) && corpus.records.get(x)?.rec.e.type === "arc/block");
+    const from = made.flatMap((x) => {
+      const src = corpus.records.get(x) as Kept;
+      const did = src.author === null ? undefined : ctx.successor(src.author);
+      return did ? [v3ref(did, keyOf(x))] : [];
+    });
+    if (from.length < made.length) cut.add("from");
+    if (from.length > 0) body.from = from.slice(0, 60);
+    body.v02 = provenance(r, cut);
+    c.add(r, r.author as string, "arc/file", keyOf(r.id), body);
+  }
+}

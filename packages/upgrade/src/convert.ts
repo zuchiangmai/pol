@@ -13,6 +13,7 @@
 // until they have upgraded it waits, and says for whom.
 
 import type { ValueMap } from "@pol/zu";
+import { carryTapesAndFiles, TAPE_TYPES } from "./convert-tape.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
 import type { ItemVerdict } from "./records.ts";
 import { isId } from "./v02.ts";
@@ -41,6 +42,10 @@ export interface ConvertContext {
    * (V0.2 counted one only from someone who could review then).
    */
   readonly trashed?: ReadonlySet<string>;
+  /** The size of a file V0.2 kept (KEEP/files/<sha-256>), by its hash; without it no file is known to be kept. */
+  readonly kept?: (hash: string) => number | undefined;
+  /** The roster's coordinators: V0.2 showed the transcripts they filled in of a take (lib/tape.js mayFill). */
+  readonly coordinators?: ReadonlySet<string>;
 }
 
 /** A record for an old identity's new DID to sign. */
@@ -102,6 +107,7 @@ export const CONVERTED: readonly string[] = [
   "arc/comment",
   "id/profile",
   "site/card",
+  ...TAPE_TYPES,
 ];
 
 const HOUR = 3_600_000;
@@ -682,6 +688,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     items.set(r.id, r);
     add(r, r.author as string, "arc/item", keyOf(r.id), body);
   }
+  carryTapesAndFiles({ corpus, ctx, open, add, leave, events, eventRef, cityTags, connects, marks, itemEdits });
   for (const r of open(ofType(corpus, "arc/comment"))) {
     const item = items.get(linkOf(r, 0) ?? "");
     const cut = new Set<string>();
