@@ -195,6 +195,7 @@ function osOf(went: string[]): ViewOs {
     name: (did, fallback) => fallback ?? `…${did.slice(-6)}`,
     who: (did) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "archive",
     toast: () => {},
     go: (path) => void went.push(path),

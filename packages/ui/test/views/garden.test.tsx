@@ -36,6 +36,7 @@ function shell() {
     name: (did: string) => did,
     who: (did: string) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "园地",
     toast: () => {},
     go: (path: string) => void went.push(path),
