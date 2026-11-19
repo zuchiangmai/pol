@@ -295,7 +295,25 @@ const LED =
   /^\/(?:passport\/)?(?:join|visit|apply)\//.test(location.pathname) ||
   /^\/passport\/[0-9a-f]{64}\/apply/.test(location.pathname) ||
   /^\/(?:curate|embassy)\/[0-9a-f]{64}/.test(location.pathname);
+/* pol 记下的城（apps/web/src/main.ts 的 CITY_KEPT）：{did, name}，问过主机的 pol-city 才有。这台主机只开这一座城 */
+const polCity = (): { did: string; name: string } | null => {
+  const c = readJson("pol.city");
+  return c && typeof c.did === "string" ? { did: c.did, name: typeof c.name === "string" ? c.name : "" } : null;
+};
+/* pol 的城号是 DID，不是 V0.2 的十六进制城号：种子取它的 FNV-1a 散列，同一座城在每台设备上长得一样 */
+const seedOf = (id: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  return (h | 1) >>> 0;
+};
+/* pol 的城在 28 栋民居之外再盖几栋（0 到 60，见 build 里的 take）。pol 记下的城只有 DID 和名字，
+   没有 V0.2 门口给的居民、活动、频道数，先一律画一座中等的城：不按这台设备来过几次，同一座城在每个居民眼里才一样。
+   pol.city 记下居民数以后，照 V0.2 按人数算（居民数 × 3，最多 60），这一句就去掉 */
+const cityGrow = (): number => 20;
 function where(): Where {
+  /* pol 记下的城在先；还没记过的（从 V0.2 升上来、头一回开 pol 的设备）才看 V0.2 记下的门口 */
+  const kept = polCity();
+  if (kept) return { seed: seedOf(kept.did), grow: cityGrow(), name: kept.name, device: false };
   const door = readJson("sibian-os:door"),
     now: Spot = readJson("sibian-os:city-now");
   const only: Spot = soft(door);
@@ -1234,6 +1252,8 @@ function run(host: HTMLElement, fly: boolean) {
     if (Math.abs(p - lastP) > 0.001) {
       lastP = p;
       since = now;
+      /* 第一次来时还不知道城名：main.ts 问完主机、记下 pol.city 才把进度推到 0.3，进度一动就再读一次，城名赶在落地前写上 */
+      if (!fly && !at.name) at.name = polCity()?.name ?? "";
     }
     const litCount = Math.round(shown * 12 - 0.3);
     for (let i = 0; i < 12; i++) if (i < litCount && !lit[i]) lit[i] = now;
