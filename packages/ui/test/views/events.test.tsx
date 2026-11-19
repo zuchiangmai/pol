@@ -1,0 +1,361 @@
+// @vitest-environment happy-dom
+//
+// 活动's view, V0.2's events, as its folder hands it to the shell (index.ts),
+// drawn with an `os` like the shell's and the app's api kept in memory, which
+// writes down what reached it. (The shell drawing a view an app showed is
+// tested in ../ui.test.tsx; the view tests stay clear of the kernel's types.)
+
+import type { Ev, EventsApi, EvFields, OsRecord, Person } from "@pol/app-kit/views/events";
+import { createElement, type FunctionComponent } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { OsCity, OsCityWindow, ViewOs } from "../../src/os.ts";
+import { shortName } from "../../src/os.ts";
+import { views } from "../../src/views/events/index.ts";
+import type { ViewProps } from "../../src/views/types.ts";
+
+// The words are V0.2's source words: the person here writes Simplified Chinese (as in ui.test.tsx).
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+const ME = "did:zu:host";
+const OTHER = "did:zu:guest";
+const CITY = "did:zu:city";
+const HOUR = 3_600_000;
+
+let root: Root | undefined;
+
+afterEach(() => {
+  root?.unmount();
+  root = undefined;
+  document.body.replaceChildren();
+});
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+};
+/** Types into a field React keeps, as a person would: the value, then the input event React listens for. */
+const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string): void => {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
+  setter?.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const drawn = (box: HTMLElement, selector: string): Promise<void> => vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 20_000 });
+
+const rec = (type: string, by: string, at: number): OsRecord => ({
+  id: `${type}-${by}-${at}`,
+  type,
+  by,
+  key: "",
+  links: [],
+  body: {},
+  at,
+  deps: 0,
+  path: "",
+  pending: false,
+});
+
+/** One event as the app's fold gives it. */
+function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev {
+  const start = Date.now() + 48 * HOUR;
+  return {
+    id,
+    host,
+    by: host,
+    at: Date.now() - HOUR,
+    title,
+    about: "带一本书。",
+    place: "天台",
+    start,
+    end: start + 2 * HOUR,
+    tz: "UTC",
+    scope: "public",
+    polis: CITY,
+    state: "",
+    stateAt: 0,
+    stateFrom: "",
+    sequence: 0,
+    updated: Date.now() - HOUR,
+    agenda: [],
+    steps: [],
+    cover: "",
+    image: "",
+    srcHosts: [],
+    tint: "teal",
+    motif: "rings",
+    crew: [],
+    mods: [],
+    guests: [],
+    medal: "",
+    frame: "stamp",
+    going: new Map(),
+    here: new Map(),
+    seen: new Map(),
+    badges: new Map(),
+    review: "ok",
+    why: "",
+    reviewRec: "",
+    reviewBy: "",
+    reviewAt: 0,
+    leads: [],
+    lead: "",
+    src: null,
+    hosts: [host],
+    hostLog: [{ at: Number.NEGATIVE_INFINITY, id, by: host, hosts: [host] }],
+    plan: null,
+    approve: false,
+    tags: [],
+    people: new Map(),
+    checked: new Map(),
+    atStart: new Set(),
+    removed: false,
+    removedBy: "",
+    removedRec: "",
+    everListed: true,
+    key: id.split("~")[1] ?? "",
+    cap: null,
+    pending: false,
+    ...over,
+  };
+}
+
+/** The app's side, kept in memory: what the view asked of it is written down in `asked`. */
+function app(list: Ev[]) {
+  const listeners = new Set<() => void>();
+  let world = new Map(list.map((e) => [e.id, e]));
+  const asked: [string, ...unknown[]][] = [];
+  const say = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
+  const no = async (): Promise<never> => {
+    throw new Error("not in this test");
+  };
+  let pref: Record<string, string> = { tab: "mine" };
+  const api: EventsApi = {
+    me: ME,
+    get pref() {
+      return pref;
+    },
+    setPref(key, value) {
+      pref = { ...pref, [key]: value };
+    },
+    world: () => world,
+    gone: () => false,
+    curates: () => false,
+    online: () => true,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    load: () => {},
+    look: () => {},
+    reviewSeen: () => ({ since: 0, ids: {} }),
+    joinSeen: () => ({ since: 0, ids: {} }),
+    seeReview: () => {},
+    hostPicks: () => [],
+    walkIns: () => [],
+    refused: () => new Set(),
+    coverOf: () => "",
+    async create(fields: EvFields) {
+      asked.push(["create", fields]);
+      const made = ev(`${ME}~new`, ME, fields.title ?? "");
+      world = new Map([...world, [made.id, made]]);
+      say();
+      return made.id;
+    },
+    copy: no,
+    edit: async (e, patch) => void asked.push(["edit", e.id, patch]),
+    state: no,
+    setHosts: no,
+    hostNow: async () => false,
+    async join(e) {
+      asked.push(["join", e.id]);
+      const person: Person = {
+        who: ME,
+        status: "going",
+        signup: "going",
+        joinAt: Date.now(),
+        okAt: null,
+        okBy: "",
+        noAt: null,
+        noBy: "",
+        why: "",
+        checkAt: null,
+        checkBy: "",
+        kind: "",
+        start: false,
+        recs: [],
+        log: [],
+      };
+      const joined: Ev = { ...e, going: new Map([[ME, rec("ev/join", ME, Date.now())]]), people: new Map([[ME, person]]) };
+      world = new Map([...world, [e.id, joined]]);
+      say();
+    },
+    leave: async (e) => void asked.push(["leave", e.id]),
+    decide: no,
+    checkIn: no,
+    checkInMany: no,
+    undoCheck: no,
+    uncheck: no,
+    uncheckMany: no,
+    review: no,
+    ticket: no,
+    readTicket: no,
+    uploadCover: no,
+    covers: no,
+    medals: no,
+    badge: no,
+    linkCard: no,
+    places: no,
+    importFrom: no,
+    pushTo: no,
+  };
+  return { api, asked };
+}
+
+/** The city as the shell's os gives it: the person and the guest live there. */
+const city: OsCity = {
+  id: CITY,
+  name: "本城",
+  about: "",
+  founder: "",
+  at: 0,
+  home: "",
+  logo: "",
+  members: new Set([ME, OTHER]),
+  count: 2,
+  pending: 0,
+  founded: true,
+  steward: false,
+  visa: false,
+  inviter: false,
+  applied: false,
+  declined: null,
+  member: true,
+  visiting: false,
+  role: "member",
+  manages: false,
+  delisted: new Set(),
+  featured: "",
+  defaults: [],
+  pins: new Map(),
+  apps: new Map(),
+};
+
+/** An os like the shell's (packages/ui/src/service.ts), in memory: where the view asked to go is written down. */
+function osOf(went: string[]): ViewOs {
+  const window: OsCityWindow = {
+    now: () => city,
+    list: () => [city],
+    go: () => {},
+    ready: () => true,
+    watch: () => () => {},
+    on: () => () => {},
+    get: () => city,
+    role: (who) => (city.members.has(who) ? "member" : ""),
+    can: () => false,
+    members: () => [...city.members],
+    count: () => city.count,
+    seats: () => [],
+    all: () => new Map([[city.id, city]]),
+    programs: () => [],
+    host: () => city,
+    tag: () => CITY,
+    key: () => null,
+    keyNow: async () => null,
+    recheck: async () => null,
+    differ: () => {},
+  };
+  return {
+    app: "events",
+    manifest: { id: "events", name: "活动", reads: [], frame: "own" },
+    me: () => ({ id: ME, name: "" }),
+    name: (did, fallback) => fallback ?? shortName(did),
+    who: (did) => did,
+    seat: () => null,
+    title: () => "events",
+    toast: () => {},
+    go: (path) => void went.push(path),
+    sheet: () => () => {},
+    onBatch: () => () => {},
+    versionOf: () => 0,
+    city: window,
+    circle: { on: () => () => {} },
+  };
+}
+
+async function open(api: EventsApi, sub = ""): Promise<HTMLElement> {
+  const View = (await views.events?.load()) as unknown as FunctionComponent<ViewProps<EventsApi>>;
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  const went: string[] = [];
+  flushSync(() => root?.render(createElement(View, { os: osOf(went), api, sub, renderSlot: () => null })));
+  await drawn(box, ".ev-appbar");
+  await settle();
+  return box;
+}
+
+const READING = `${ME}~a1`;
+const TEA = `${OTHER}~t1`;
+
+test("the home page draws the person's events and the city's calendar, V0.2's cards", async () => {
+  const { api } = app([ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
+  const box = await open(api);
+  expect(box.querySelector(".ev-appbar h1")?.textContent).toBe("events");
+  // 你的活动: the one the person hosts is there; the one they have nothing to do with is not.
+  const mine = box.querySelector(".ev-list")?.textContent ?? "";
+  expect(mine).toContain("读书会");
+  expect(mine).not.toContain("茶会");
+  // 日历: every public event that is on the calendar.
+  const tab = [...box.querySelectorAll(".ev-tabs button")].find((b) => b.textContent === "日历") as HTMLElement;
+  tab.click();
+  await settle();
+  const cal = box.querySelector(".ev-list")?.textContent ?? "";
+  expect(cal).toContain("读书会");
+  expect(cal).toContain("茶会");
+}, 30_000);
+
+test("an event's page draws its title, place and hosts; signing up reaches the app", async () => {
+  const { api, asked } = app([ev(TEA, OTHER, "茶会")]);
+  const box = await open(api, TEA);
+  await drawn(box, ".ev-page");
+  const page = box.querySelector(".ev-page") as HTMLElement;
+  expect(page.textContent).toContain("茶会");
+  expect(page.textContent).toContain("天台");
+  const join = [...page.querySelectorAll("button")].find((b) => b.textContent === "报名") as HTMLButtonElement | undefined;
+  expect(join).toBeDefined();
+  join?.click();
+  await settle();
+  expect(asked).toContainEqual(["join", TEA]);
+  // The app said the person is going: the page says so, and offers to take it back.
+  expect(box.querySelector(".ev-page")?.textContent).toContain("已报名");
+  expect(box.querySelector(".ev-page")?.textContent).toContain("取消报名");
+});
+
+test("making an event through V0.2's form reaches the app with what was written", async () => {
+  const { api, asked } = app([]);
+  const box = await open(api, "new");
+  await drawn(box, ".ev-title-in");
+  const title = box.querySelector(".ev-title-in") as HTMLTextAreaElement;
+  type(title, "读书会");
+  await settle();
+  // The place is asked for before anything is signed.
+  const go = box.querySelector(".ev-go") as HTMLButtonElement;
+  go.click();
+  await settle();
+  expect(asked.filter(([what]) => what === "create")).toEqual([]);
+  expect(box.textContent).toContain("请先填写地点");
+
+  const where = box.querySelector(".ev-srow") as HTMLElement;
+  where.click();
+  await settle();
+  const input = document.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement;
+  type(input, "天台");
+  await settle();
+  go.click();
+  await settle();
+  const made = asked.find(([what]) => what === "create")?.[1] as EvFields | undefined;
+  expect(made).toMatchObject({ title: "读书会", place: "天台", scope: "public" });
+  expect(typeof made?.start).toBe("number");
+});

@@ -3,7 +3,7 @@
 //   ev/join   by who is coming, to the city; key: the event's ref
 //   ev/seen   by the host, to the city; key: <event key>~<who>
 // ev/review is only read: an event by someone not in office is pending until
-// a curator or coordinator reviews it (in the 策展 app). Offices are judged
+// a curator or coordinator reviews it (in the 策展 app, or V0.2's view). Offices are judged
 // where records are read: readCalendar counts a review only from someone in
 // office now and a check-in only from the event's host; a pending or declined
 // event is shown only to its host and to curators and coordinators.
@@ -11,6 +11,7 @@
 import {
   type AppContext,
   definePage,
+  type EventBody,
   Events,
   type Grants,
   type Happening,
@@ -25,13 +26,17 @@ import {
   toInput,
   ui,
 } from "@pol/app-kit";
+import { eventsOf, MARKS, PREF } from "./api.ts";
 import { check, type Draft, draftOf, emptyDraft } from "./draft.ts";
 
 export const name = "events";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["ev/event", "ev/join", "ev/seen"] } };
+export const inject = [...PAGE_SERVICES, "data"] as const;
+export const grants: Grants = {
+  keys: { types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/review"] },
+  data: { read: [PREF, MARKS], write: [PREF, MARKS] },
+};
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof inject)[number]>;
 type Tab = "soon" | "past" | "mine";
 
 interface State {
@@ -55,6 +60,9 @@ const STANDING = { pending: ["待审", "warn"], declined: ["已退回", "bad"], 
 const isFull = (e: Happening): boolean => e.body.cap !== undefined && e.joined.length >= e.body.cap;
 
 export function apply(ctx: Ctx): void {
+  // Where the page draws views (packages/ui), 活动 is V0.2's events; elsewhere it is the page below.
+  ctx.slots.show("events", eventsOf(ctx));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     page.set({ events: await readCalendar(ctx.store, city) });
@@ -223,7 +231,10 @@ export function apply(ctx: Ctx): void {
       if (!("body" in checked)) return;
       const key = old?.key ?? newKey(ctx.clock.now(), checked.body.title);
       page.run(async () => {
-        await Events.put(ctx.store, { key, to: city.did, body: checked.body });
+        // What this form does not show (V0.2's run sheet, scope, list…) stays as it was.
+        const body: Record<string, unknown> = { ...(old?.body ?? {}), ...checked.body };
+        if (checked.body.cap === undefined) delete body.cap;
+        await Events.put(ctx.store, { key, to: city.did, body: body as EventBody });
         page.set({ draftFor: undefined });
         page.go(`e/${ref(me, key)}`);
         await load(page);
