@@ -446,9 +446,18 @@ test("已装 folds what came with pol under one row, 系统; their names are in 
   const open = shell.draw();
   const slots = withClass(open, "item", "插槽");
   expect(elements(slots ?? null).find((e) => e.tag === "code")).toMatchObject({ children: ["slots"] });
-  // Its page is an address under 已装, and its way back returns there.
+  // No two parts share a name, and none that runs is named by its package (one that did not load has said nothing).
+  const names = elements(open)
+    .filter((e) => e.tag === "b")
+    .map((e) => text(e));
+  const parts = names.slice(names.indexOf("系统") + 1);
+  expect(parts.length).toBe(shipped.length);
+  expect(new Set(parts).size).toBe(parts.length);
+  expect(parts.filter((n, i) => shipped[i]?.running && n.includes("/"))).toEqual([]);
+  // Its page is an address under 已装, and its way back returns there; it says what the part does in people's words.
   click(open, text(elements(slots ?? null).find((e) => e.props.onClick) ?? null));
   expect(shell.path).toBe("installed/slots");
+  expect(text(withClass(shell.draw(), "tagline"))).toBe("应用在页面上放置内容的位置");
   click(shell.draw(), "已装");
   expect(shell.path).toBe("installed");
   expect(text(shell.draw())).toContain("插槽");

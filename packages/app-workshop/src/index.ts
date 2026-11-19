@@ -61,6 +61,8 @@ const tNear = domain("near");
 const tServices = domain("pol-services");
 /** The context of a name a plugin that came with pol gives itself, as 已装 lists them. */
 const PLUGIN = { $ctx: "名字：随 pol 发布的一个系统组件" };
+/** The context of what such a part does, as its page in 已装 says under its name. */
+const ABOUT = { $ctx: "简介：随 pol 发布的一个系统组件做什么" };
 
 export const name = "app-workshop";
 export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "/workshop" };
@@ -874,7 +876,7 @@ export function apply(ctx: Context, config: Config): void {
         "div",
         { class: "hero" },
         appIcon({ icon: types.length > 0 ? "i-key" : "a-sheet", color: "blue" }, "xl"),
-        v("div", { class: "name" }, v("h3", {}, pluginName(p)), v("div", { class: "tagline" }, p.summary)),
+        v("div", { class: "name" }, v("h3", {}, pluginName(p)), v("div", { class: "tagline" }, partSummary(p))),
         v(
           "div",
           { class: "acts" },
@@ -1150,7 +1152,93 @@ function spaced(text: string): string {
 
 /** What a plugin that came with pol is called: the name it gave itself in the person's words, or, with no name of its own, its package's, as code. */
 function pluginName(p: Shipped): View {
-  return pluginTitle(p.title) ?? (p.title === p.name.replace(/^@pol\//, "") ? v("code", {}, p.title) : p.title);
+  return partTitle(p.id) ?? pluginTitle(p.title) ?? (p.title === p.name.replace(/^@pol\//, "") ? v("code", {}, p.title) : p.title);
+}
+
+/**
+ * The names of the parts whose own title would not do, by their row in pol's tree: two that share a title with
+ * another part (the boot log and 日志, the health space's data and the person's), and two that give none.
+ */
+function partTitle(id: string): string | undefined {
+  switch (id) {
+    case "log":
+      return tW("运行日志", PLUGIN);
+    case "data-health":
+      return tW("健康数据", PLUGIN);
+    case "garden":
+      return tGarden("园地");
+    case "upgrade":
+      return tW("升级", PLUGIN);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * What a part that came with pol does, in the person's words, by its row in pol's tree. A part's own summary is
+ * written for whoever reads the code; this is what 已装 says to the person. One not listed here says its own.
+ */
+function partSummary(p: Shipped): string {
+  switch (p.id) {
+    case "log":
+      return tW("记下本机各个组件的运行情况，用于排查问题", ABOUT);
+    case "keys":
+      return tW("保管本人的密钥，为每一条记录签名", ABOUT);
+    case "confirm":
+      return tW("签名之前，请本人确认", ABOUT);
+    case "services":
+      return tW("记下每种服务由哪里提供", ABOUT);
+    case "env":
+      return tW("本人导入的密钥和地址，只保存在本机", ABOUT);
+    case "slots":
+      return tW("应用在页面上放置内容的位置", ABOUT);
+    case "data":
+      return tW("应用保存在本机的数据，加密存放", ABOUT);
+    case "data-health":
+      return tW("健康应用保存在本机的数据，单独加密存放", ABOUT);
+    case "link":
+      return tW("本机与本城主机之间的往来都经过这里", ABOUT);
+    case "host":
+      return tW("让本机使用本城主机提供的服务", ABOUT);
+    case "store":
+      return tW("本机保存的记录，每一条都核对签名", ABOUT);
+    case "sync":
+      return tW("让本机与本城主机的记录保持一致；离线时先保存在本机，恢复联网后再发送", ABOUT);
+    case "files":
+      return tW("应用的图片、音频等文件，先保存在本机，再发送到本城主机", ABOUT);
+    case "near":
+      return tNear("发现同一网络或附近的设备，端到端加密传输", { $ctx: "manifest.about" });
+    case "projections":
+      return tW("把记录整理成应用需要的样子", ABOUT);
+    case "city":
+      return tW("告诉应用当前在哪座城，以及本人在城里的角色", ABOUT);
+    case "clock":
+      return tW("告诉应用现在的时间", ABOUT);
+    case "random":
+      return tW("为应用生成随机数", ABOUT);
+    case "garden":
+      return tW("每位居民在城里的空间：名字、个人页和用量", ABOUT);
+    case "apps":
+      return tW("本机装了哪些应用", ABOUT);
+    case "app-services":
+      return tW("每种服务由哪里提供，以及各自需要的密钥", ABOUT);
+    case "app-log":
+      return tW("查验、导出和导入全部已签名的记录", ABOUT);
+    case "app-hall":
+      return tW("界面使用的语言；这台设备存了什么、占用多少", ABOUT);
+    case "app-workshop":
+      return tW("浏览和安装城里的应用", ABOUT);
+    case "app-push":
+      return tW("发布自己的应用、发布新版本、撤下应用", ABOUT);
+    case "app-passport":
+      return tW("本人的身份，以及住在和参观过的城", ABOUT);
+    case "upgrade":
+      return tW("把本人在旧版里的身份和记录带到新版", ABOUT);
+    case "ui":
+      return tW("显示随系统附带的页面", ABOUT);
+    default:
+      return p.summary;
+  }
 }
 
 /**
