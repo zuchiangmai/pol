@@ -6,6 +6,8 @@
 // it (src/os.ts): the shell's own test (ui.test.tsx) covers how a view comes
 // and goes with its app.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { EchoApi, EchoEvent, EchoModel, EchoPref } from "@pol/app-kit/views/echo";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -327,4 +329,14 @@ test("starting a count says the city has no echo service, on the sheet", async (
   (box.querySelector(".ec-sheet .ec-btn.primary.big") as HTMLElement).click();
   await settle();
   expect(box.querySelector(".ec-sheet-f .ec-say.bad")?.textContent).toBe("no echo service");
+});
+
+test("the table's titles, the authors and the links to keep wrap: no style cuts them with an ellipsis", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../src/views/echo/echo.css"), "utf8");
+  expect(css).not.toMatch(/text-overflow:\s*ellipsis/);
+  for (const rule of [".ec-tr b {", ".ec-row .who {", ".ec-check .t {"]) {
+    const body = css.slice(css.indexOf(rule), css.indexOf("}", css.indexOf(rule)));
+    expect(body).toContain("overflow-wrap: anywhere");
+    expect(body).not.toContain("nowrap");
+  }
 });
