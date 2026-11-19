@@ -258,6 +258,7 @@ export function showOf(ctx: Ctx, Shows: RecordType<ShowBody>, Episodes: RecordTy
         eps: details ? [...upcoming(eps, now).reverse(), ...outNow(eps, now)] : [],
         cover: show?.body.cover?.cid ?? "",
         coverType: show?.body.cover?.mime ?? "",
+        feeds: ctx["svc.feed"] !== undefined,
         feed: (show && feeds.get(ref(show.by, show.key))) ?? "",
         page: "",
         hosted: resident(),

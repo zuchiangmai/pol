@@ -186,7 +186,7 @@ test("a show keeps only a cover and audio; the feed's address is the feed servic
   await settle();
   const url = "https://city.example/.well-known/pol-feed/did:zu:ada~podcast.xml";
   expect(device.calls).toEqual([{ service: "feed", call: "url", input: { show: "did:zu:ada~podcast" } }]);
-  expect(api.state().feed).toBe(url);
+  expect(api.state()).toMatchObject({ feeds: true, feed: url });
   expect(api.feedUrl()).toBe(url);
   const file = await audio(api);
   await api.addEpisode({ title: "第一夜", notes: "", at: NOW, file });
@@ -197,7 +197,7 @@ test("a show keeps only a cover and audio; the feed's address is the feed servic
   device.serve("feed", undefined);
   api.retry();
   await settle();
-  expect(api.state().feed).toBe("");
+  expect(api.state()).toMatchObject({ feeds: false, feed: "" });
   expect(() => api.feedUrl()).toThrow(NO_FEED);
 });
 
@@ -208,7 +208,7 @@ test("without the feed service an episode is written without an address, and the
   await api.saveShow({ ...FORM, cover: await cover(api) });
   await api.addEpisode({ title: "第一夜", notes: "", at: NOW, file: await audio(api) });
   expect(device.records("pod/episode")[0]?.body).not.toHaveProperty("audio");
-  expect(api.state()).toMatchObject({ feed: "", page: "" });
+  expect(api.state()).toMatchObject({ feeds: false, feed: "", page: "" });
 });
 
 test("episodes out now come newest first; scheduled ones soonest first", () => {

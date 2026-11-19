@@ -48,6 +48,7 @@ function app(withShow: boolean, extra: Partial<PodcastState> = {}) {
     eps: shown ? [EPISODE] : [],
     cover: "",
     coverType: "",
+    feeds: false,
     feed: "",
     page: "",
     hosted: true,
@@ -171,9 +172,33 @@ test("the person's show is drawn as V0.2 drew it: the card, its state, and the e
   expect([...box.querySelectorAll(".pc-ep b")].map((b) => b.textContent)).toEqual(["第一夜"]);
   expect(box.querySelector(".pc-ep .meta")?.textContent).toContain("12:31");
   expect(box.querySelector(".pc-note")).toBeNull();
-  // The feed waits for the city's host: copying it says it failed, as V0.2 said.
+  // The city runs no feed service: one line says so, with no address, no copy and no link to a page.
+  expect(box.querySelector(".pc-feed")?.textContent).toBe("本城未开启播客订阅");
+  expect(box.querySelector(".pc-feed code")).toBeNull();
+  expect(box.querySelector(".pc-feed button")).toBeNull();
+  expect([...box.querySelectorAll(".pc-row a")].map((a) => a.textContent)).not.toContain("打开节目页");
+  expect(toasts).toEqual([]);
+});
+
+test("with the city's feed service, the address is written out in full and copied as it is; until it is said, there is nothing to copy", async () => {
+  const waiting = app(true, { feeds: true });
+  const before = await open(waiting.api);
+  await drawn(before, ".pc-feed code");
+  expect(before.querySelector(".pc-feed code")?.textContent).toBe("…");
+  expect(before.querySelector(".pc-feed button")).toBeNull();
+
+  // A host that does not know its public origin gives the path: the page writes it out on its own origin.
+  const { api } = app(true, { feeds: true, feed: "/.well-known/pol-feed/did:zu:me~podcast.xml" });
+  const toasts: string[] = [];
+  const box = await open(api, toasts);
+  await drawn(box, ".pc-feed button");
+  const full = `${location.origin}/.well-known/pol-feed/did:zu:me~podcast.xml`;
+  expect(box.querySelector(".pc-feed code")?.textContent).toBe(full);
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
   (box.querySelector(".pc-feed button") as HTMLElement).click();
-  await vi.waitFor(() => expect(toasts).toEqual(["复制失败"]));
+  await vi.waitFor(() => expect(toasts).toEqual(["已复制"]));
+  expect(copied).toEqual([full]);
 });
 
 test("with no show, the form makes one through the app's api, the person's language filled in", async () => {
@@ -207,7 +232,7 @@ test("removing an episode asks once more on a sheet, then reaches the api", asyn
 
 test("the cover is drawn from this device by its CID, and the feed's address is the one the city's feed service gave", async () => {
   const feed = "https://city.example/.well-known/pol-feed/did:zu:me~podcast.xml";
-  const { api } = app(true, { cover: "bafkreicover", coverType: "image/jpeg", feed, sent: true });
+  const { api } = app(true, { cover: "bafkreicover", coverType: "image/jpeg", feeds: true, feed, sent: true });
   const files: string[] = [];
   const box = await open(api, [], files);
   await drawn(box, ".pc-show img.pc-cover");
