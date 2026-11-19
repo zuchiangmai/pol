@@ -19,6 +19,7 @@ import {
   type Item,
   Materials,
   newKey,
+  notYet,
   type PAGE_SERVICES,
   readCalendar,
   ref,
@@ -326,6 +327,8 @@ export function roomOf(ctx: Ctx): LiveRoom {
     canSay: () => ctx.city.now().resident,
     myAlias: () => me(),
     online: () => read === undefined,
+    // As the embassy's and 策展's: read once, or there is no city to read.
+    settled: () => read !== undefined || (ctx.city.now().loaded && ctx.city.now().did === ""),
     placed: (e, s) => place(openSays(s), viewOf(e), { here: e.here.size, me: me() }),
 
     async say(e, text, named) {
@@ -455,7 +458,7 @@ export function roomOf(ctx: Ctx): LiveRoom {
       });
     },
     captions() {
-      throw new Error(NO_STT);
+      throw notYet(NO_STT);
     },
   };
 }

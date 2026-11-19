@@ -138,6 +138,8 @@ export interface LiveRoom {
   myAlias(event: LiveEvent): string;
   /** True while an event not found may still arrive: until the first reading ends. */
   online(): boolean;
+  /** True once the city's events have been read, or there is no city to read: until then no event is known to be on. */
+  settled(): boolean;
   /** Who sits where, from the likes, at once. */
   placed(event: LiveEvent, state: LiveState): Placed;
 
