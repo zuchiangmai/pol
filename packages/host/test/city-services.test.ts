@@ -110,3 +110,15 @@ test("link and geo need no key: listed for whom their rows allow", async () => {
   expect(Object.keys((await listServices(origin)).svcs)).toEqual(["geo"]);
   await expect(callService(origin, "geo", "find", { q: "x" })).rejects.toMatchObject({ err: "bad", status: 400 });
 });
+
+test("feed mounts its public path and lists where a show's feed is", async () => {
+  const city = await start([{ op: "disabled", id: "feed", disabled: false }]);
+  expect(host?.ctx.get("http")?.paths()).toContain("pol-feed/");
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["feed"]);
+  const res = await fetch(`${origin}/.well-known/pol-feed/${city}~none.xml`);
+  expect(res.status).toBe(404);
+  expect(await callService(origin, "feed", "url", { show: `${city}~none` })).toEqual({
+    path: `/.well-known/pol-feed/${city}~none.xml`,
+    url: `/.well-known/pol-feed/${city}~none.xml`,
+  });
+});

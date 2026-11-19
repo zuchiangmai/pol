@@ -11,6 +11,7 @@
     "./blobs": "./src/plugins/blobs.ts",
     "./cities": "./src/plugins/cities.ts",
     "./did": "./src/plugins/did.ts",
+    "./feed": "./src/plugins/feed.ts",
     "./geo": "./src/plugins/geo.ts",
     "./http": "./src/plugins/http.ts",
     "./link": "./src/plugins/link.ts",
