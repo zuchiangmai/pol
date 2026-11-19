@@ -32,7 +32,7 @@ let city: string;
 let me: string;
 /** The page's catalogue of the apps that came with pol (market/dist), as the page serves it: empty unless a test fills it. */
 let catalog: Server;
-let served: Record<string, string>[] = [];
+let served: Record<string, string | boolean>[] = [];
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -407,4 +407,29 @@ test("已装 folds what came with pol under one row; their names are in the pers
   click(shell.draw(), "已装");
   expect(shell.path).toBe("installed");
   expect(text(shell.draw())).toContain("插槽");
+});
+
+test("an app that comes with pol as a default is the city's default until the city says it is not", async () => {
+  served = [
+    {
+      name: "events",
+      title: "活动",
+      summary: "城里的活动",
+      version: "1.0.0",
+      category: "活动",
+      icon: "a-cal",
+      color: "blue",
+      default: true,
+    },
+    { name: "clock", title: "水钟", summary: "只存在本机", version: "1.0.0", category: "工具", icon: "a-sheet", color: "blue" },
+  ];
+  const shell = new FakeShell();
+  shell.open("");
+  await shell.shows("城里的活动");
+  await vi.waitFor(() => expect(text(withClass(shell.draw(), "card", "活动"))).toContain("本城默认"));
+  expect(text(withClass(shell.draw(), "card", "水钟"))).not.toContain("本城默认");
+  // Nothing was signed for it, and the device installed it as a default.
+  const events = appId("pol", "events");
+  await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(events)?.byDefault).toBe(true), { timeout: 4000 });
+  expect(await store().query({ to: city, type: "app/default" })).toEqual([]);
 });

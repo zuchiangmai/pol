@@ -876,9 +876,14 @@ export function apply(ctx: Context, config: Config): void {
             "div",
             {
               class: "o",
+              // The menu closes once a choice is made: what it changed shows on the page (and a second tap does not
+              // land on the other item where the first one was).
               onClick: () =>
                 act(
-                  () => sign(TAKEDOWN_TYPE, l.id, !down),
+                  () => {
+                    s.admin = false;
+                    return sign(TAKEDOWN_TYPE, l.id, !down);
+                  },
                   (t) => (s.error = t),
                 ),
             },
@@ -888,9 +893,14 @@ export function apply(ctx: Context, config: Config): void {
             "div",
             {
               class: "o",
+              // The menu closes once a choice is made: what it changed shows on the page (and a second tap does not
+              // land on the other item where the first one was).
               onClick: () =>
                 act(
-                  () => sign(DEFAULT_TYPE, l.id, !byDefault),
+                  () => {
+                    s.admin = false;
+                    return sign(DEFAULT_TYPE, l.id, !byDefault);
+                  },
                   (t) => (s.error = t),
                 ),
             },
