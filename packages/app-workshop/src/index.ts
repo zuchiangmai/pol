@@ -30,10 +30,21 @@ import {
   v,
   type Waiting,
 } from "@pol/device";
+import { appTitle, domain, fmt, onWords } from "@pol/ui/words";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { ago } from "./ago.ts";
+
+// The person's words (@pol/ui/words): V0.2's sentences in V0.2's domains, so its translations apply;
+// the workshop's own in pol-workshop. Said while drawing, never here at the top.
+const tW = domain("pol-workshop");
+const tKiln = domain("kiln");
+const tKernel = domain("kernel");
+const tOs = domain("os");
+const tEmbassy = domain("embassy");
+const tEvents = domain("events");
+const tIdentity = domain("identity");
 
 export const name = "app-workshop";
 export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "/workshop" };
@@ -59,6 +70,9 @@ export const Config = fields<Config>({
 
 /** Who the apps that came with pol are by: no one published them to the city, the page itself serves their code. */
 export const POL = "pol";
+
+/** The chip that shows every category; not a category a listing can have. */
+const ALL = "全部";
 
 interface State {
   city: string;
@@ -86,7 +100,7 @@ export function apply(ctx: Context, config: Config): void {
     known: home ? [home] : [],
     tab: "browse",
     search: "",
-    chip: "全部",
+    chip: ALL,
     selected: undefined,
     shipped: undefined,
     installing: false,
@@ -109,6 +123,8 @@ export function apply(ctx: Context, config: Config): void {
   const redraw = (): void => {
     if (live) ctx.slots.refresh();
   };
+  // The language packs arrived, or the person picked another language: the page is drawn again in the new words.
+  ctx.effect(() => onWords(redraw), "workshop words");
   /** An app's page opens from its top, wherever the list it was picked from had been scrolled to. */
   const fromTop = (): void => {
     if (typeof globalThis.scrollTo === "function") globalThis.scrollTo(0, 0);
@@ -267,7 +283,7 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "div",
       { class: "bar" },
-      v("div", { class: "apptitle" }, "工坊"),
+      v("div", { class: "apptitle" }, tKiln("工坊")),
       v(
         "div",
         { class: "acts" },
@@ -292,7 +308,7 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "div",
       { class: "pop" },
-      v("div", { class: "h" }, "工坊"),
+      v("div", { class: "h" }, tKiln("工坊")),
       s.known.map((city) =>
         v(
           "div",
@@ -307,12 +323,16 @@ export function apply(ctx: Context, config: Config): void {
           },
           v("span", { class: "crest" }),
           label(city),
-          city === home && v("span", { class: "end" }, "所在的城"),
+          city === home && v("span", { class: "end" }, tW("所在的城")),
           city === s.city && icon("i-check", "chk"),
         ),
       ),
       v("hr", {}),
-      v("div", { class: "field" }, v("input", { placeholder: "输入城的地址", value: s.address, onInput: (t) => (s.address = t.trim()) })),
+      v(
+        "div",
+        { class: "field" },
+        v("input", { placeholder: tW("输入城的地址"), value: s.address, onInput: (t) => (s.address = t.trim()) }),
+      ),
       v(
         "button",
         {
@@ -327,7 +347,7 @@ export function apply(ctx: Context, config: Config): void {
             void load();
           },
         },
-        "前往",
+        tW("前往"),
       ),
     );
   }
@@ -337,7 +357,7 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "div",
       { class: "visiting" },
-      v("span", {}, `正在浏览${label(s.city)}的工坊`),
+      v("span", {}, tW("正在浏览{city}的工坊", { city: label(s.city) })),
       v(
         "button",
         {
@@ -348,7 +368,7 @@ export function apply(ctx: Context, config: Config): void {
             void load();
           },
         },
-        `返回${config.label}`,
+        tW("返回{city}", { city: config.label }),
       ),
     );
   }
@@ -369,7 +389,7 @@ export function apply(ctx: Context, config: Config): void {
               s.tab = "browse";
             },
           },
-          "浏览",
+          tW("浏览"),
         ),
         v(
           "span",
@@ -379,7 +399,7 @@ export function apply(ctx: Context, config: Config): void {
               s.tab = "installed";
             },
           },
-          "已装 ",
+          `${tW("已装")} `,
           v("span", { class: "num" }, installed),
         ),
       ),
@@ -388,7 +408,7 @@ export function apply(ctx: Context, config: Config): void {
           "label",
           { class: "search" },
           icon("i-search"),
-          v("input", { placeholder: "搜索应用或制作者", value: s.search, onInput: (t) => (s.search = t) }),
+          v("input", { placeholder: tW("搜索应用或作者"), value: s.search, onInput: (t) => (s.search = t) }),
         ),
     );
   }
@@ -407,21 +427,25 @@ export function apply(ctx: Context, config: Config): void {
         },
       },
       appIcon(l),
-      v("h4", {}, l.title),
-      v("span", { class: "by" }, l.publisher === POL ? `随 pol · ${l.version}` : `${short(l.publisher)} · ${ago(l.at)}`),
-      v("p", {}, l.summary),
+      v("h4", {}, titleOf(l)),
+      v(
+        "span",
+        { class: "by" },
+        l.publisher === POL ? tW("随 pol · {version}", { version: l.version }) : `${short(l.publisher)} · ${ago(l.at)}`,
+      ),
+      v("p", {}, summaryOf(l)),
       v(
         "div",
         { class: "foot" },
         s.market?.defaults.has(l.id)
-          ? v("span", { class: "mark default" }, "本城默认")
+          ? v("span", { class: "mark default" }, tW("本城默认"))
           : services.length > 0
-            ? v("span", { class: "mark block" }, icon("i-alert"), `本城未加载${services.join("、")}`)
+            ? v("span", { class: "mark block" }, icon("i-alert"), tW("本城未加载{services}", { services: fmt.list(services) }))
             : v("span", {}),
         installed
-          ? v("button", { class: "btn ghost" }, icon("i-check"), "已安装")
+          ? v("button", { class: "btn ghost" }, icon("i-check"), tKiln("已安装", { $ctx: "标记：现在装的是这一版" }))
           : services.length > 0
-            ? v("button", { class: "btn", disabled: true }, "无法安装")
+            ? v("button", { class: "btn", disabled: true }, tW("无法安装"))
             : v(
                 "button",
                 {
@@ -432,7 +456,7 @@ export function apply(ctx: Context, config: Config): void {
                     fromTop();
                   },
                 },
-                "安装",
+                tKiln("安装", { $ctx: "按钮：装上这个应用" }),
               ),
       ),
     );
@@ -441,14 +465,17 @@ export function apply(ctx: Context, config: Config): void {
   function browse(): View {
     const all = s.market?.listings ?? [];
     const q = s.search.trim().toLowerCase();
+    // Found by what the person reads and by what the publisher wrote.
     const shown = all.filter(
-      (l) => (s.chip === "全部" || l.category === s.chip) && (!q || `${l.title} ${l.summary} ${l.publisher}`.toLowerCase().includes(q)),
+      (l) =>
+        (s.chip === ALL || l.category === s.chip) &&
+        (!q || `${titleOf(l)} ${summaryOf(l)} ${l.title} ${l.summary} ${l.publisher}`.toLowerCase().includes(q)),
     );
     return [
       v(
         "div",
         { class: "chips" },
-        ["全部", ...CATEGORIES].map((c) =>
+        [ALL, ...CATEGORIES].map((c) =>
           v(
             "span",
             {
@@ -457,11 +484,13 @@ export function apply(ctx: Context, config: Config): void {
                 s.chip = c;
               },
             },
-            c,
+            categoryName(c),
           ),
         ),
       ),
-      shown.length === 0 ? v("p", { class: "empty" }, s.loading ? "…" : "没有应用。") : v("div", { class: "grid" }, shown.map(card)),
+      shown.length === 0
+        ? v("p", { class: "empty" }, s.loading ? "…" : all.length === 0 ? tKiln("暂无应用") : tKiln("未找到"))
+        : v("div", { class: "grid" }, shown.map(card)),
     ];
   }
 
@@ -469,7 +498,7 @@ export function apply(ctx: Context, config: Config): void {
     const apps = ctx.apps.list();
     const row = (a: AppStatus): View => {
       const down = a.city === home && s.market?.takenDown.has(a.id);
-      const problem = a.error ?? (down ? "已被本城下架" : undefined);
+      const problem = a.error ?? (down ? tKiln("已在本城下架") : undefined);
       return v(
         "div",
         { class: "item" },
@@ -483,14 +512,14 @@ export function apply(ctx: Context, config: Config): void {
               fromTop();
             },
           },
-          v("b", {}, a.title),
-          problem ? err(problem) : v("div", { class: "sub" }, `${a.version} · ${label(a.city)}工坊`),
+          v("b", {}, titleOf(a)),
+          problem ? err(problem) : v("div", { class: "sub" }, `${a.version} · ${tW("{city}工坊", { city: label(a.city) })}`),
         ),
         down
-          ? v("span", { class: "switch off locked", title: "本城下架了这个应用" })
+          ? v("span", { class: "switch off locked", title: tKiln("已在本城下架") })
           : v("span", {
               class: a.enabled ? "switch" : "switch off",
-              title: a.enabled ? "停用" : "启用",
+              title: a.enabled ? tW("停用") : tW("启用"),
               onClick: () =>
                 act(
                   () => ctx.apps.setEnabled(a.id, !a.enabled),
@@ -513,7 +542,7 @@ export function apply(ctx: Context, config: Config): void {
             },
           },
           v("b", {}, p.title),
-          p.running ? v("div", { class: "sub" }, [p.version, p.id].filter(Boolean).join(" · ")) : err("没有运行"),
+          p.running ? v("div", { class: "sub" }, [p.version, p.id].filter(Boolean).join(" · ")) : err(tW("没有运行")),
         ),
       );
     const byDefault = apps.filter((a) => a.byDefault);
@@ -534,8 +563,13 @@ export function apply(ctx: Context, config: Config): void {
             v(
               "div",
               {},
-              v("b", {}, a.title),
-              v("div", { class: "sub" }, v("span", { class: "tag orange" }, "新版本"), `${a.waiting?.version} 多要了授权，等你同意`),
+              v("b", {}, titleOf(a)),
+              v(
+                "div",
+                { class: "sub" },
+                v("span", { class: "tag orange" }, tW("新版本")),
+                tW("{version} 多要了授权，等你同意", { version: a.waiting?.version ?? "" }),
+              ),
             ),
             v(
               "button",
@@ -547,7 +581,7 @@ export function apply(ctx: Context, config: Config): void {
                   fromTop();
                 },
               },
-              "查看",
+              tOs("查看"),
             ),
           ),
         ),
@@ -555,9 +589,9 @@ export function apply(ctx: Context, config: Config): void {
     const groups = v(
       "div",
       { class: "groups" },
-      byDefault.length > 0 && v("div", { class: "group" }, v("h5", {}, "本城默认"), byDefault.map(row)),
-      v("div", { class: "group" }, v("h5", {}, "自行安装"), own.length > 0 ? own.map(row) : v("p", { class: "empty" }, "还没有。")),
-      shipped.length > 0 && v("div", { class: "group" }, v("h5", {}, "随 pol 发布"), shipped.map(shippedRow)),
+      byDefault.length > 0 && v("div", { class: "group" }, v("h5", {}, tW("本城默认")), byDefault.map(row)),
+      v("div", { class: "group" }, v("h5", {}, tW("自行安装")), own.length > 0 ? own.map(row) : v("p", { class: "empty" }, tW("还没有。"))),
+      shipped.length > 0 && v("div", { class: "group" }, v("h5", {}, tW("随 pol 发布")), shipped.map(shippedRow)),
     );
     return [attention, groups];
   }
@@ -570,11 +604,11 @@ export function apply(ctx: Context, config: Config): void {
       files?: { write?: string[] };
       env?: { names?: string[] };
     };
-    for (const type of g.keys?.types ?? []) rows.push(row("i-key", "签", type, "以你的身份"));
-    for (const type of g.data?.read ?? []) rows.push(row("i-sheet", "读", type, "本机数据"));
-    for (const type of g.data?.write ?? []) rows.push(row("i-sheet", "写", type, "本机数据"));
+    for (const type of g.keys?.types ?? []) rows.push(row("i-key", tW("签"), type, tW("以你的身份")));
+    for (const type of g.data?.read ?? []) rows.push(row("i-sheet", tW("读"), type, tW("本机数据")));
+    for (const type of g.data?.write ?? []) rows.push(row("i-sheet", tW("写"), type, tW("本机数据")));
     // Files the app may keep (ctx.files): on this device first, then on the city's host once a record refers to them.
-    for (const type of g.files?.write ?? []) rows.push(row("i-sheet", "存", type, "文件，先存本机再送到本城"));
+    for (const type of g.files?.write ?? []) rows.push(row("i-sheet", tW("存"), type, tW("文件，先存本机再送到本城")));
     const active = new Set(
       ctx.services
         .list()
@@ -587,8 +621,13 @@ export function apply(ctx: Context, config: Config): void {
           "div",
           { class: "r" },
           v("span", { class: "ico" }, icon("i-spark")),
-          v("span", { class: "what" }, optional.includes(svc) ? "可选服务" : "服务", v("code", {}, svc)),
-          v("span", { class: active.has(svc) ? "who ok" : "who" }, active.has(svc) ? "可用" : "不可用"),
+          v(
+            "span",
+            { class: "what" },
+            optional.includes(svc) ? tW("可选服务") : tW("服务", { $ctx: "一行：应用要用的城的服务" }),
+            v("code", {}, svc),
+          ),
+          v("span", { class: active.has(svc) ? "who ok" : "who" }, active.has(svc) ? tIdentity("可用") : tIdentity("不可用")),
         ),
       );
     return rows.length > 0 ? v("div", { class: "rows" }, rows) : null;
@@ -620,7 +659,7 @@ export function apply(ctx: Context, config: Config): void {
           },
         },
         icon("i-left"),
-        "已装",
+        tW("已装"),
       ),
       v(
         "div",
@@ -640,18 +679,18 @@ export function apply(ctx: Context, config: Config): void {
                   s.shipped = undefined;
                 },
               },
-              "打开",
+              tKiln("打开", { $ctx: "按钮：打开这个应用" }),
             ),
         ),
       ),
       v(
         "div",
         { class: "rows" },
-        row("a-sheet", "版本", p.version, "随 pol 发布"),
-        row("a-sheet", "包", p.name, p.id),
-        row("a-sheet", "状态", p.running ? "运行中" : "没有运行", ""),
-        p.uses.map((svc) => row("i-spark", "用到", svc, "")),
-        types.map((type) => row("i-key", "签", type, "以你的身份")),
+        row("a-sheet", tKiln("版本"), p.version, tW("随 pol 发布")),
+        row("a-sheet", tW("包"), p.name, p.id),
+        row("a-sheet", tEvents("状态"), p.running ? tKernel("运行中") : tW("没有运行"), ""),
+        p.uses.map((svc) => row("i-spark", tW("用到"), svc, "")),
+        types.map((type) => row("i-key", tW("签"), type, tW("以你的身份"))),
       ),
     );
   }
@@ -676,13 +715,13 @@ export function apply(ctx: Context, config: Config): void {
           },
         },
         icon("i-left"),
-        "工坊",
+        tKiln("工坊"),
       ),
       v(
         "div",
         { class: "hero" },
         appIcon(l, "xl"),
-        v("div", { class: "name" }, v("h3", {}, l.title), v("div", { class: "tagline" }, l.summary)),
+        v("div", { class: "name" }, v("h3", {}, titleOf(l)), v("div", { class: "tagline" }, summaryOf(l))),
         v(
           "div",
           { class: "acts" },
@@ -697,6 +736,8 @@ export function apply(ctx: Context, config: Config): void {
               },
               icon("i-more"),
             ),
+          // As in V0.2's workshop: an installed app's main button opens it (the shell follows the link without loading the page again).
+          installed && v("a", { class: "btn accent lg", href: `/app/${l.id}` }, tKiln("打开", { $ctx: "按钮：打开这个应用" })),
           installed
             ? v(
                 "button",
@@ -708,7 +749,7 @@ export function apply(ctx: Context, config: Config): void {
                       (t) => (s.error = t),
                     ),
                 },
-                "卸载",
+                tKiln("卸载"),
               )
             : v(
                 "button",
@@ -719,7 +760,7 @@ export function apply(ctx: Context, config: Config): void {
                     s.installing = true;
                   },
                 },
-                "安装",
+                tKiln("安装", { $ctx: "按钮：装上这个应用" }),
               ),
         ),
       ),
@@ -738,7 +779,7 @@ export function apply(ctx: Context, config: Config): void {
                   (t) => (s.error = t),
                 ),
             },
-            down ? "恢复上架" : "下架",
+            down ? tEmbassy("恢复上架") : tEmbassy("下架", { $ctx: "按钮：把这个应用从本城的工坊撤下" }),
           ),
           v(
             "div",
@@ -750,7 +791,7 @@ export function apply(ctx: Context, config: Config): void {
                   (t) => (s.error = t),
                 ),
             },
-            byDefault ? "取消默认安装" : "设为默认安装",
+            byDefault ? tEmbassy("取消默认安装") : tEmbassy("设为默认安装"),
           ),
         ),
       installed?.waiting && updateCard(l, installed.waiting),
@@ -759,10 +800,10 @@ export function apply(ctx: Context, config: Config): void {
       v(
         "div",
         { class: "facts" },
-        fact("制作者", short(l.publisher)),
-        fact("版本", l.version),
-        fact("更新", ago(l.at) || "随 pol 发布"),
-        fact("来源", `${label(s.city)}工坊`),
+        fact(tKiln("作者"), short(l.publisher)),
+        fact(tKiln("版本"), l.version),
+        fact(tW("更新"), ago(l.at) || tW("随 pol 发布")),
+        fact(tKiln("来源", { $ctx: "应用页：这个应用由哪座城托管，或是内置应用" }), tW("{city}工坊", { city: label(s.city) })),
         fact("ID", `${l.id.slice(0, 4)}…${l.id.slice(-4)}`, true),
       ),
       v(
@@ -771,11 +812,11 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "div",
           { class: "main" },
-          v("div", {}, v("h5", {}, "介绍"), v("div", { class: "prose" }, v("p", {}, l.summary))),
+          v("div", {}, v("h5", {}, tEmbassy("介绍")), v("div", { class: "prose" }, v("p", {}, summaryOf(l)))),
           v(
             "div",
             {},
-            v("h5", {}, "更新记录"),
+            v("h5", {}, tKiln("历史版本")),
             v(
               "div",
               { class: "versions" },
@@ -789,13 +830,13 @@ export function apply(ctx: Context, config: Config): void {
           v(
             "div",
             {},
-            v("h5", {}, "服务"),
-            grantsRows(l.grants, l.services, optionalServices(l)) ?? v("p", { class: "empty" }, "不用服务。"),
+            v("h5", {}, tW("服务")),
+            grantsRows(l.grants, l.services, optionalServices(l)) ?? v("p", { class: "empty" }, tW("不用服务。")),
           ),
           v(
             "div",
             {},
-            v("h5", {}, "制作者"),
+            v("h5", {}, tKiln("作者")),
             v(
               "div",
               { class: "maker" },
@@ -804,7 +845,11 @@ export function apply(ctx: Context, config: Config): void {
                 "div",
                 {},
                 v("b", {}, short(l.publisher)),
-                v("div", {}, v("span", { class: "ok" }, l.publisher === POL ? "随 pol 发布" : `${label(s.city)}居民`)),
+                v(
+                  "div",
+                  {},
+                  v("span", { class: "ok" }, l.publisher === POL ? tW("随 pol 发布") : tOs("{city}居民", { city: label(s.city) })),
+                ),
               ),
             ),
           ),
@@ -817,8 +862,8 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "div",
       { class: "confirm" },
-      v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, `安装${l.title}`)),
-      grantsRows(l.grants, l.services, optionalServices(l)) ?? v("p", { class: "empty" }, "不用服务，也不以你的身份签名。"),
+      v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, tW("安装{title}", { title: titleOf(l) }))),
+      grantsRows(l.grants, l.services, optionalServices(l)) ?? v("p", { class: "empty" }, tW("不用服务，也不以你的身份签名。")),
       v(
         "div",
         { class: "foot" },
@@ -830,7 +875,7 @@ export function apply(ctx: Context, config: Config): void {
               s.installing = false;
             },
           },
-          "取消",
+          tKiln("取消"),
         ),
         v(
           "button",
@@ -846,7 +891,7 @@ export function apply(ctx: Context, config: Config): void {
                 (t) => (s.error = t),
               ),
           },
-          "安装",
+          tKiln("安装", { $ctx: "按钮：装上这个应用" }),
         ),
       ),
     );
@@ -876,7 +921,7 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "div",
       { class: "confirm" },
-      v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, `新版本 ${waiting.version} 多要了这些`)),
+      v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, tW("新版本 {version} 多要了这些", { version: waiting.version }))),
       grantsRows(waiting.grants, waiting.services, current ? optionalServices(l) : []),
       v(
         "div",
@@ -895,7 +940,7 @@ export function apply(ctx: Context, config: Config): void {
                 (t) => (s.error = t),
               ),
           },
-          "同意并更新",
+          tW("同意并更新"),
         ),
       ),
     );
@@ -910,7 +955,7 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   ctx.slots.register("workshop.page", (): View => {
-    if (!s.city) return v("p", { class: "empty" }, "这台设备还不属于哪座城。");
+    if (!s.city) return v("p", { class: "empty" }, tW("这台设备还不属于哪座城。"));
     if (!s.loading && Date.now() - loadedAt > 10_000) void load();
     followLink();
     const selected = listing(s.selected);
@@ -942,6 +987,37 @@ function optionalOf(code: string): readonly string[] {
   } catch {
     return [];
   }
+}
+
+/** A category as the person reads it; a listing keeps the stored value (CATEGORIES). */
+function categoryName(c: string): string {
+  switch (c) {
+    case ALL:
+      return tEvents("全部");
+    case "活动":
+      return tW("活动");
+    case "记录":
+      return tW("记录");
+    case "空间":
+      return tW("空间");
+    case "工具":
+      return tW("工具");
+    default:
+      return c;
+  }
+}
+
+/** An app's name: one that came with pol in the person's language (V0.2's name for it); a resident's as they wrote it. */
+function titleOf(app: { readonly publisher: string; readonly name: string; readonly title: string }): string {
+  return app.publisher === POL ? appTitle(app.name, app.title) : app.title;
+}
+
+/**
+ * What an app does: one that came with pol in the person's language where V0.2 translated that very sentence
+ * (its manifest's about, in the app's domain); otherwise, and always for a resident's listing, as written.
+ */
+function summaryOf(l: Listing): string {
+  return l.publisher === POL ? domain(l.name)(l.summary, { $ctx: "manifest.about" }) : l.summary;
 }
 
 function short(did: string): string {

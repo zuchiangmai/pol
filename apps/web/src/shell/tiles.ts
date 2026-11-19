@@ -42,3 +42,43 @@ export function tileMarks(title: string, error: string | undefined, signal: Tile
 
 /** What an app's page says when the app did not come up (V0.2's words). */
 export const failedLine = (error: string): string => tOs("无法打开：{why}", { why: error });
+
+/** The publisher of the apps that come with pol (packages/app-workshop POL). */
+const POL = "pol";
+
+/**
+ * The apps V0.2 drew on the desktop only for the people who run the city: its
+ * manifests' `for` and `inviters` (sibian-os src/apps/<app>/manifest.js), read
+ * by src/system/desk-core.js `allowed`. They are the city's default installs
+ * after the upgrade, so everyone has them; only their tiles follow the office.
+ */
+const OFFICE: Readonly<Record<string, { readonly for: "coordinators" | "curators"; readonly inviters?: true }>> = {
+  embassy: { for: "coordinators", inviters: true },
+  curate: { for: "curators" },
+  echo: { for: "coordinators" },
+};
+
+/** What the person is in the city on this device. */
+export interface Standing {
+  readonly resident: boolean;
+  readonly roles: ReadonlySet<string>;
+}
+
+/** True for an app that came with pol and that V0.2 drew only for some offices: its tile waits until the city has been read. */
+export const forOffice = (name: string, publisher: string): boolean => publisher === POL && name in OFFICE;
+
+/**
+ * Whether the desktop draws this app's tile for this person, as V0.2 did:
+ * every app but the three above for everyone; 策展 for coordinators and
+ * curators; 大使馆 and 回声 for coordinators, and 大使馆 also for an inviter who
+ * lives here. Before the city has been read (`here` undefined) such a tile is
+ * not drawn. A resident's own app of the same name is not concerned.
+ */
+export function tileFor(name: string, publisher: string, here: Standing | undefined): boolean {
+  const rule = publisher === POL ? OFFICE[name] : undefined;
+  if (!rule) return true;
+  if (!here) return false;
+  if (rule.inviters && here.resident && here.roles.has("inviter")) return true;
+  const coordinator = here.roles.has("coordinator");
+  return rule.for === "coordinators" ? coordinator : coordinator || here.roles.has("curator");
+}

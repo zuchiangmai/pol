@@ -3,7 +3,7 @@
 // memory, so the view never waits. The app's compartment has no clock, no
 // timer and no network; the time is ctx.clock's.
 
-import { type AppContext, type Item, newKey, type PAGE_SERVICES, type RecordType, readCalendar } from "@pol/app-kit";
+import { type AppContext, type Item, newKey, type PAGE_SERVICES, type RecordType, readCalendar, readV02 } from "@pol/app-kit";
 import { type BoardCity, type BoardDay, type BoardNotice, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit/views/bulletin";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
@@ -62,15 +62,21 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoar
       const now = ctx.clock.now();
       const [from, to] = dayOf(now, ctx.clock.zone());
       const coordinators = new Set(view.holders.coordinator);
-      const [all, calendar, roles] = await Promise.all([
+      const v02 = await readV02(ctx.store, view.did);
+      const [real, calendar, roles] = await Promise.all([
         Notices.list(ctx.store, { to: view.did }),
-        readCalendar(ctx.store, view),
+        readCalendar(ctx.store, view, v02),
         ctx.store.query({ type: "city/role", to: view.did }),
       ]);
-      const shown = all.filter((n: Item<NoticeBody>) => coordinators.has(n.by) && textOf(n.body) !== "").sort((a, b) => b.at - a.at);
+      // The notices V0.2 showed stay up, as the city keeps them (kinds/v02.ts), until their coordinator posts them again.
+      const all = v02.with(Notices, real);
+      const shown = all
+        .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
+        .sort((a, b) => b.at - a.at);
       const keys = new Map<string, string>();
       const notices = shown.map((n): BoardNotice => {
         const id = `${n.by}~${n.key}`;
+        if (n.archived === true) return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: false, archived: true };
         keys.set(id, n.key);
         return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
       });

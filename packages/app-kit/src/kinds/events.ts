@@ -26,6 +26,8 @@ import type { CityView } from "@pol/device";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
+import { sameSource } from "./source.ts";
+import { NO_LINKS, readV02, type V02Archive, type V02Links } from "./v02.ts";
 
 /** One part of the run sheet: when, what, and who speaks (a name, and the person's DID when it is someone in the city). */
 const AgendaPart = s.object({
@@ -225,10 +227,32 @@ export interface Happening {
   readonly hosts?: readonly string[];
   /** Who took it off every app, when someone did (only with `keepBinned`: otherwise it is not on the calendar). */
   readonly binned?: Binned;
+  /** Kept by the city from V0.2 for an author who has not signed it again (kinds/v02.ts): nobody acts on it. */
+  readonly archived?: true;
 }
 
 /** Who may review a city's events now: its curators and coordinators. */
 export const reviewersOf = (city: CityView): Set<string> => new Set([...city.holders.curator, ...city.holders.coordinator]);
+
+/**
+ * A group's automatic intake from Social Layer (market/sola's sola/auto, key: the group's id). `key` names the taker:
+ * the city's own DID, whose host signs the events it takes in (packages/host sola-intake.ts).
+ */
+export const IntakeGrants = record("sola/auto", s.object({ on: s.boolean(), key: s.optional(s.string(512)) }));
+
+/**
+ * Whether an event the city itself signed is on the calendar without a review: it was taken in from a Social Layer
+ * group, and the intake grant for that group holds now, that is, the newest sola/auto for the group by a curator or
+ * coordinator in office now is on and hands the intake to this city. As V0.2 listed what its intake key signed
+ * (lib/ev.js: review "ok" for autoBy). Without such a grant it waits for a review like any other.
+ */
+export function takenInNow(city: CityView, event: Item<EventBody>, grants: readonly Item<{ on: boolean; key?: string }>[]): boolean {
+  const gid = event.body.src?.gid;
+  if (event.by !== city.did || gid === undefined || gid === "") return false;
+  const office = reviewersOf(city);
+  const grant = grants.filter((g) => g.key === gid && office.has(g.by)).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))[0];
+  return grant?.body.on === true && grant.body.key === city.did;
+}
 
 /** One change to an event's host list: from `at` on, these host it. */
 export interface HostTurn {
@@ -315,21 +339,48 @@ export function calendar(
     readonly trash?: readonly Item<TrashBody>[];
     /** Keeps the events taken off every app, marked `binned` (策展 shows them, to put them back). */
     readonly keepBinned?: boolean;
+    /** Who continues which V0.2 identity: a sign-up by a stand-in is counted as the person's. */
+    readonly links?: V02Links;
+    /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore): it needs no review again. */
+    readonly listedBefore?: (event: Item<EventBody>) => boolean;
+    /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
+    readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
   } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
   const bin = binnedOf(more.trash ?? [], mayReview);
+  const links = more.links ?? NO_LINKS;
+  // What the city itself took in from elsewhere (the Social Layer intake) and stands by now: under a grant that
+  // holds, or taken off here by a reviewer since (their word on that event stays).
+  const cityTook = events.filter(
+    (e) =>
+      e.archived !== true &&
+      e.by === city.did &&
+      e.body.src !== undefined &&
+      (takenInNow(city, e, more.grants ?? []) || bin.has(ref(e.by, e.key))),
+  );
   return events
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
+      // What the city keeps from V0.2 stands as V0.2 left it: on the calendar when V0.2 listed it, and nobody's to
+      // review, edit or take off.
+      const archived = event.archived === true;
+      if (archived && event.listed !== true) return undefined;
+      // V0.2 took this event in from elsewhere, and the city has now taken the same one in itself: the city's own
+      // record is the event from now on, and the one kept from V0.2 is not shown beside it. With the grant off the
+      // city's record is not listed, and the one kept from V0.2 shows again as V0.2 left it.
+      if (archived && cityTook.some((own) => sameSource(own.body.src, event.body.src))) return undefined;
       const turns = hostsOf(event, more.hosts ?? [], mayReview);
-      const { body } = bodyOf(event, more.edits ?? [], turns);
+      const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns);
       if (body.state === "removed") return undefined;
-      const binned = bin.get(id);
+      const binned = archived ? undefined : bin.get(id);
       if (binned && !more.keepBinned) return undefined;
-      // The newest review by someone in office decides; a host in office needs none.
-      const review = reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
-      const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : mayReview.has(event.by) ? "on" : "pending";
+      // The newest review by someone in office decides; a host in office needs none, nor an event V0.2 had listed,
+      // nor one the city took in under an intake grant that holds.
+      const review = archived ? undefined : reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
+      const needsNone =
+        archived || mayReview.has(event.by) || more.listedBefore?.(event) === true || takenInNow(city, event, more.grants ?? []);
+      const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
       // Cancelling takes an event off the calendar; it does not put one there that was never on it.
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
@@ -341,23 +392,32 @@ export function calendar(
         body,
         standing,
         why: review?.body.why,
-        joined: joins
-          .filter((j) => j.key === id)
-          .sort((a, b) => a.at - b.at)
-          .map((j) => j.by),
+        joined: [
+          ...new Set(
+            joins
+              .filter((j) => j.key === id)
+              .sort((a, b) => a.at - b.at)
+              .map((j) => links.did(j.by)),
+          ),
+        ],
         seen: [...checkedIn(event, seen, turns).keys()],
         hosts: turns.at(-1)?.hosts ?? [event.by],
         ...(binned ? { binned } : {}),
+        ...(archived ? { archived: true as const } : {}),
       };
     })
     .filter((e): e is Happening => e !== undefined)
     .sort((a, b) => a.body.start - b.body.start);
 }
 
-/** Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. */
-export async function readCalendar(store: AppServices["store"], city: CityView): Promise<Happening[]> {
+/**
+ * Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. The
+ * events the city keeps from V0.2 (kinds/v02.ts) are on it as V0.2 listed them, with V0.2's sign-ups; `v02` is that
+ * archive when the caller has read it already.
+ */
+export async function readCalendar(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Happening[]> {
   const to = city.did;
-  const [events, joins, seen, reviews, edits, hosts, trash] = await Promise.all([
+  const [events, joins, seen, reviews, edits, hosts, trash, old, grants] = await Promise.all([
     Events.list(store, { to }),
     Joins.list(store, { to }),
     Seen.list(store, { to }),
@@ -365,6 +425,15 @@ export async function readCalendar(store: AppServices["store"], city: CityView):
     Edits.list(store, { to }),
     HostLists.list(store, { to }),
     Trash.list(store, { to }),
+    v02 ?? readV02(store, to),
+    IntakeGrants.list(store, { to }),
   ]);
-  return calendar(city, events, joins, seen, reviews, { edits, hosts, trash });
+  return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
+    edits,
+    hosts: old.with(HostLists, hosts),
+    trash,
+    links: old.links,
+    listedBefore: (event) => old.listedBefore(event),
+    grants,
+  });
 }

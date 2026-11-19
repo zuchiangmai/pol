@@ -69,6 +69,8 @@ export interface Records {
 }
 
 export interface Fold {
+  /** Where the record a ref names is now (kinds/v02.ts V02Archive.here): the record its author signed again. */
+  readonly here?: (ref: string) => string;
   /** Whether a file, by content id, is kept on this device and not yet on the city's host. */
   readonly waiting: (cid: string) => boolean;
   /** The IANA zone the person's dates are drawn in. */
@@ -202,7 +204,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       title: e.body.title,
       about: e.body.about,
       status: "event",
-      city: residents.has(e.host) ? city.did : "",
+      // What the city keeps from V0.2 is the city's own event, whoever hosted it then.
+      city: residents.has(e.host) || e.archived === true ? city.did : "",
       ev,
       list: [],
       in: [],
@@ -241,6 +244,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       private: item.body.private === true,
       sharer: cleanSharer(item.body.sharer) ?? { by: item.by },
       pending: item.pending,
+      ...(item.archived === true ? { archived: true } : {}),
     };
   };
   const fromOf: [Block, readonly string[]][] = [];
@@ -294,7 +298,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     fromOf.push([b, item.body.from ?? []]);
   }
   for (const [b, from] of fromOf)
-    b.from = from.map((ref) => byRef.get(ref)).filter((id): id is string => id !== undefined && blocks.has(id));
+    b.from = from.map((ref) => byRef.get(how.here?.(ref) ?? ref)).filter((id): id is string => id !== undefined && blocks.has(id));
 
   // An author's own edits: title, caption or text, a link's card.
   for (const e of [...r.edits].sort(byTime)) {
@@ -331,13 +335,25 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     readonly at: number;
     readonly cid: string;
     readonly off: boolean;
+    /** What the city keeps from V0.2 is in the event V0.2 put it in, whoever may add to that event now. */
+    readonly kept?: boolean;
   };
+  const here = how.here ?? ((ref: string) => ref);
   const placings: Placing[] = [];
-  for (const c of r.connects) placings.push({ chan: c.body.chan, to: c.body.to, by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
+  for (const c of r.connects)
+    placings.push({ chan: here(c.body.chan), to: here(c.body.to), by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
   // An item written for an event is placed into it by its author.
   for (const item of [...r.items, ...r.files]) {
     if (item.body.event !== undefined)
-      placings.push({ chan: item.body.event, to: refOf(item), by: item.by, at: item.at, cid: item.cid, off: false });
+      placings.push({
+        chan: here(item.body.event),
+        to: refOf(item),
+        by: item.by,
+        at: item.at,
+        cid: item.cid,
+        off: false,
+        ...(item.archived === true ? { kept: true } : {}),
+      });
   }
   for (const p of placings.sort(byTime)) {
     const chanId = byRef.get(p.chan);
@@ -354,7 +370,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       if (was && (was.by === p.by || c.by === p.by || (c.kind === "set" && coordinators.has(p.by)))) conns.delete(k);
       continue;
     }
-    if (!mayPut(c, p.by, residents, coordinators)) continue;
+    if (!p.kept && !mayPut(c, p.by, residents, coordinators)) continue;
     const had = conns.get(k);
     if (!had) conns.set(k, { chan: c.id, ...(b ? { block: toId } : { sub: toId }), by: p.by, at: p.at, own: !!b && p.by === b.by });
     else if (b && p.by === b.by) had.own = true;
@@ -377,7 +393,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const id = byRef.get(s.key);
     const b = id === undefined ? undefined : blocks.get(id);
     const sharer = cleanSharer(s.body.sharer);
-    if (b && sharer && (s.by === b.by || steers(w, b, s.by))) b.sharer = sharer;
+    if (b && !b.archived && sharer && (s.by === b.by || steers(w, b, s.by))) b.sharer = sharer;
   }
 
   // Marks, with the hides written before them: the newest that counts decides how a block stands.
@@ -389,7 +405,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const m of marking.sort(byTime)) {
     const id = byRef.get(m.key);
     const b = id === undefined ? undefined : blocks.get(id);
-    if (!b) continue;
+    if (!b || b.archived) continue;
     if (m.by === b.by && (m.to === "mine" || m.to === "open")) b.private = m.to === "mine";
     if (m.to === "mine") continue;
     if (markable(w, b, m.by, m.to)) {
@@ -401,11 +417,19 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
 
   // Comments, from those who may talk about the block.
   for (const c of [...r.comments].sort(byTime)) {
-    const id = byRef.get(c.body.item);
+    const id = byRef.get(here(c.body.item));
     const b = id === undefined ? undefined : blocks.get(id);
-    if (!b || c.body.text.trim() === "" || !mayTalk(w, b, c.by)) continue;
+    // What the city keeps from V0.2 was said where V0.2 let it be said.
+    if (!b || c.body.text.trim() === "" || (c.archived !== true && !mayTalk(w, b, c.by))) continue;
     const list = w.comments.get(b.id) ?? [];
-    list.push({ id: idOf(refOf(c)), by: c.by, at: c.at, body: { text: c.body.text }, pending: c.pending });
+    list.push({
+      id: idOf(refOf(c)),
+      by: c.by,
+      at: c.at,
+      body: { text: c.body.text },
+      pending: c.pending,
+      ...(c.archived === true ? { archived: true } : {}),
+    });
     w.comments.set(b.id, list);
   }
   return w;
@@ -457,14 +481,16 @@ export function steers(w: World, b: ArcBlock, who: string): boolean {
 
 /** Whether `who` may set the block to open, hide, drop (delete) or mine (private). */
 export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): boolean {
-  if (who === "") return false;
+  // What the city keeps from V0.2 is nobody's to hide or delete until its author signs it again.
+  if (who === "" || b.archived === true) return false;
   if (b.by === who) return true;
   if (what === "mine") return false;
   if (steers(w, b, who)) return true;
   return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && c.ev?.host === who);
 }
 
-export const canShare = (w: World, b: ArcBlock, who: string): boolean => who !== "" && (b.by === who || steers(w, b, who));
+export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
+  who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
 
 /** What the person is shown: nothing deleted; private ones to the author and coordinators; hidden ones to those who may open them. */
 export const visible = (w: World, b: ArcBlock, who: string): boolean =>

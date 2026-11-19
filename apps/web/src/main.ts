@@ -62,7 +62,7 @@ import { arriving, back, backTitle, leaving } from "./shell/back.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
-import { failedLine, tileMarks } from "./shell/tiles.ts";
+import { failedLine, forOffice, tileFor, tileMarks } from "./shell/tiles.ts";
 
 // The person's words (packages/ui words.ts): V0.2's sentences in V0.2's domains, so its translations apply; pol's own in pol-*.
 const tShell = domain("pol-shell");
@@ -275,11 +275,13 @@ const APP_COLORS: Record<string, { c: string; l: string }> = {
   rose: { c: "#4e1f2b", l: "#f4d9df" },
 };
 /** The tiles of the apps installed from the workshop and running; each opens the app's own page. */
-function appTiles(): HTMLElement[] {
+function appTiles(did: string | undefined): HTMLElement[] {
   const apps = device.ctx.get("apps")?.list() ?? [];
   const signals = device.ctx.get("ui")?.signals();
+  // The tiles V0.2 drew only for the people who run the city (shell/tiles.ts) wait for the city to be read.
+  const office: [HTMLElement, string, string][] = [];
   // An app that did not come up stays, marked 出错 as in V0.2; its page says why.
-  return apps
+  const tiles = apps
     .filter((a) => a.enabled)
     .map((a) => {
       const button = h(
@@ -290,8 +292,24 @@ function appTiles(): HTMLElement[] {
       );
       colorInto(button, a);
       markTile(button, tileMarks(titleOf(a.name, a.title), a.error, signals?.get(a.name)));
+      if (forOffice(a.name, a.publisher)) {
+        button.hidden = true;
+        office.push([button, a.name, a.publisher]);
+      }
       return button;
     });
+  const store = device.ctx.get("store");
+  // Nobody is signed in: nobody holds an office, and those tiles stay away.
+  if (office.length > 0 && store && did !== undefined) {
+    void readCity(store, city).then(
+      (town) => {
+        const here = { resident: town.state.residents.has(did), roles: new Set<string>(town.state.roles.get(did) ?? []) };
+        for (const [button, name, publisher] of office) button.hidden = !tileFor(name, publisher, here);
+      },
+      () => {},
+    );
+  }
+  return tiles;
 }
 const ICON_NAME = /^[aip]-[a-z]+$/;
 type Marked = { readonly icon: string; readonly color: string };
@@ -400,7 +418,7 @@ async function home(token: number): Promise<void> {
         tile(tLog("日志"), "stele", "/notes"),
         tile(tKiln("设置"), "tholos", "/settings"),
         tile(tShell("出品"), "stoa", "/push", "kiln"),
-        ...appTiles(),
+        ...appTiles(held.did),
         addTile(),
       ),
       h("section", { class: "widgets" }, slotBox("home.apps", token)),
@@ -415,7 +433,9 @@ async function welcome(token: number): Promise<void> {
     "div",
     { id: "desk" },
     top(undefined),
-    h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), addTile()),
+    // The city's default apps are here before anyone signs in, as a first visit to V0.2 showed them: a visitor reads
+    // the calendar and the archive without an identity.
+    h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), ...appTiles(undefined), addTile()),
   );
   // Identities V0.2 left on this origin continue as the same people (identity/continuity.ts).
   const olds = await listOld().catch(() => []);

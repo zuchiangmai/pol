@@ -38,10 +38,13 @@ import {
   Hidden,
   HostLists,
   hostAt,
+  IntakeGrants,
+  isStandIn,
   Joins,
   newKey,
   type PAGE_SERVICES,
   Reviews,
+  readV02,
   ref,
   reviewersOf,
   Seen,
@@ -79,6 +82,8 @@ const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list
 const SOLA = "Social Layer";
 /** The languages the city's geo service names places in; otherwise each place's own. */
 const GEO_LANGS = new Set(["en", "de", "fr"]);
+/** Why nobody acts on an event the city keeps from V0.2 (the view says the same, events/public.tsx). */
+export const ARCHIVED = "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理";
 /** What a service the city does not run is called in the words the view shows. */
 const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
 
@@ -287,7 +292,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     try {
       const city = await ctx.city.refresh();
       const q = { to: city.did };
-      const [events, edits, hosts, joins, decisions, seen, reviews, trash] = await Promise.all([
+      const [events, edits, hosts, joins, decisions, seen, reviews, trash, v02, grants] = await Promise.all([
         Events.list(ctx.store, q),
         Edits.list(ctx.store, q),
         HostLists.list(ctx.store, q),
@@ -296,9 +301,24 @@ export function eventsOf(ctx: Ctx): EventsApi {
         Seen.list(ctx.store, q),
         Reviews.list(ctx.store, q),
         Trash.list(ctx.store, q),
+        readV02(ctx.store, city.did),
+        IntakeGrants.list(ctx.store, q),
         loadMarks(),
       ]);
-      read = fold(city, { events, edits, hosts, joins, decisions, seen, reviews, trash });
+      // With what the city keeps from V0.2 for the hosts and guests who have not signed it again (kinds/v02.ts).
+      read = fold(city, {
+        events: v02.with(Events, events),
+        edits,
+        hosts: v02.with(HostLists, hosts),
+        joins: v02.with(Joins, joins),
+        decisions: v02.with(Decisions, decisions),
+        seen,
+        reviews,
+        trash,
+        links: v02.links,
+        listedBefore: (event) => v02.listedBefore(event),
+        grants,
+      });
       for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
     } finally {
       reading = false;
@@ -321,9 +341,15 @@ export function eventsOf(ctx: Ctx): EventsApi {
     if (!x) throw new Error("没有这场活动");
     return x;
   };
+  /** The event as it is now, when someone may act on it: not one the city keeps from V0.2. */
+  const open = (e: Ev): Ev => {
+    const x = fresh(e);
+    if (x.archived === true) throw new Error(ARCHIVED);
+    return x;
+  };
   const isHost = (e: Ev, who = me()): boolean => who !== "" && hostAt(read?.turns.get(e.id) ?? [], who);
   const mustHost = (e: Ev): Ev => {
-    const x = fresh(e);
+    const x = open(e);
     if (!isHost(x)) throw new Error("只有主办能这样做");
     return x;
   };
@@ -483,7 +509,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
         scope: like.scope,
         ...fields,
       });
-      const others = like.hosts.filter((x) => x !== me());
+      const others = like.hosts.filter((x) => x !== me() && !isStandIn(x));
       if (others.length) await HostLists.put(ctx.store, { key: id, to: to(), body: { hosts: [me(), ...others] } });
       await load();
       return id;
@@ -506,7 +532,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
       await load();
     },
     async setHosts(e, hosts) {
-      const x = fresh(e);
+      const x = open(e);
       const who = mustMe();
       if (!(who === x.host && isHost(x)) && !reviewer()) throw new Error("只有首位主办或本城的策展人、协调者能改主办名单");
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: [...new Set(hosts)] } });
@@ -519,7 +545,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     },
     async join(e) {
       mustMe();
-      const x = fresh(e);
+      const x = open(e);
       const at = now();
       if (x.state === "cancelled") throw new Error("活动已取消");
       if (over(x, at)) throw new Error("活动已结束");
@@ -532,6 +558,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     },
     async leave(e) {
       mustMe();
+      open(e);
       await Joins.remove(ctx.store, { key: e.id, to: e.polis });
       await load();
     },
@@ -585,12 +612,14 @@ export function eventsOf(ctx: Ctx): EventsApi {
     },
     async review(e, ok, why = "") {
       if (!reviewer()) throw new Error("只有本城的策展人、协调者能审核活动");
+      open(e);
       const said = ok ? "" : clip(why.trim(), 400);
       await Reviews.put(ctx.store, { key: e.id, to: e.polis, body: { ok, ...(said === "" ? {} : { why: said }) } });
       await load();
     },
 
     async ticket(e) {
+      open(e);
       // Signed now and never written: the QR carries it (zumind 0142: no dialog).
       return mintTicket((input, body) => ctx.keys.sign(input, body), mustMe(), e.polis, e.id, now());
     },

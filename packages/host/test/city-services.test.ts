@@ -11,6 +11,7 @@ import { type App, audit, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { Cid, callService, listServices, RAW } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
+import { currentRecords } from "../src/plugins/sola-intake.ts";
 
 let dir: string;
 let host: App | undefined;
@@ -123,17 +124,24 @@ test("feed mounts its public path and lists where a show's feed is", async () =>
   });
 });
 
-test("sola: residents and coordinators see it; its automatic sync cannot be turned on", async () => {
+test("sola: residents and coordinators see it; with auto on, the intake runs as the city and stops with the host", async () => {
   await start([{ op: "disabled", id: "sola", disabled: false }]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
   await expect(callService(origin, "sola", "state", {})).rejects.toMatchObject({ status: 401 });
   await host?.dispose();
   host = undefined;
   rmSync(dir, { recursive: true, force: true });
-  await start([
+  const city = await start([
     { op: "disabled", id: "sola", disabled: false },
-    { op: "config", id: "sola", config: { auto: true } },
+    { op: "config", id: "sola", config: { auto: true, pullMs: 60_000 } },
   ]);
-  const failed = await audit((host as unknown as App).loader, []);
-  expect(failed.map((f) => [f.id, f.reason])).toEqual([["sola", "sola: the automatic sync is not built yet; leave auto false"]]);
+  expect(await audit((host as unknown as App).loader, [])).toEqual([]);
+  // The city signs at a path, and signing there again replaces it; what the intake reads is what the path refers to now.
+  const cities = (host as unknown as App).ctx.get("cities");
+  const records = (host as unknown as App).ctx.get("records");
+  if (!cities || !records) throw new Error("no cities or records");
+  expect(await cities.put("sola/host", "host", { broken: false })).toBe("ok");
+  expect(await cities.put("sola/host", "host", { broken: true })).toBe("ok");
+  expect(currentRecords(records.storage, city, "sola/host").map((r) => [r.by, r.key, r.body])).toEqual([[city, "host", { broken: true }]]);
+  await expect(cities.put("city/role", "x", {})).rejects.toThrow("through the chain");
 });

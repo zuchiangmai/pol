@@ -12,6 +12,7 @@
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
+import { readV02, standIn } from "./v02.ts";
 
 const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
 const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array(LinkBody, 8) });
@@ -27,6 +28,7 @@ export const Names = record("garden/name", s.object({}));
 export const SITE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 
 export interface Site {
+  /** Their own card; until they sign one, the card the city keeps from their V0.2 identity (`archived`, kinds/v02.ts). */
   readonly card: Item<Card> | undefined;
   /** In the order their owner gave, then newest first. */
   readonly pages: Item<SitePage>[];
@@ -40,8 +42,15 @@ export async function readSite(store: AppServices["store"], city: string, did: s
     Cards.list(store, { to: city, by: did, key: "card" }),
     Pages.list(store, { to: city, by: did }),
   ]);
+  const own = cards.find((c) => c.by === did);
+  let card = own;
+  if (!own) {
+    const v02 = await readV02(store, city, []);
+    const old = v02.links.old(did);
+    card = old === undefined ? undefined : v02.of(Cards).find((c) => c.by === standIn(old));
+  }
   return {
-    card: cards.find((c) => c.by === did),
+    card,
     pages: pages.filter((p) => p.by === did).sort((a, b) => (a.body.order ?? LAST) - (b.body.order ?? LAST) || b.at - a.at),
   };
 }

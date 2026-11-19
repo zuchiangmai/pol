@@ -7,10 +7,12 @@
 // residents read a group's events. A refused token marks the account broken
 // until a coordinator signs in again.
 //
-// The automatic sync (V0.2's solaauto.py: every ten minutes, import a
-// group's new events into the city and send the city's out) needs the host to
-// sign events as an agent of the city and a scheduler; neither is built. The
-// switch `auto` stays false; turning it on fails when the row loads.
+// With `auto` on, the host also runs the automatic intake (sola-intake.ts,
+// V0.2's solaauto.py): every `pullMs` it takes in the events of the groups a
+// reviewer handed to the city (sola/auto), signed by the city, and follows
+// them. It reads Social Layer's public listing and needs no Social Layer key.
+// Sending the city's events out stays with the devices of reviewers
+// (market/sola layer.ts).
 //
 //   sola/state   {} → { on, broken, account? }
 //   sola/code    { email } → {}                         (coordinators)
@@ -26,6 +28,7 @@ import { field, fields } from "@pol/boot/config";
 import type { Description, ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Provider, SvcFailure } from "../svc.ts";
+import { currentRecords, fileIntakeStore, intake, type SolaReader } from "./sola-intake.ts";
 import { asObject, isWho, operatedCity, ProviderError, providerJson, timedFetch, type Who, whoField } from "./svc-kit.ts";
 
 export const name = "sola";
@@ -39,8 +42,12 @@ export interface Config {
   /** Who may read the city's state and pull events. */
   readonly who: Who;
   readonly timeoutMs: number;
-  /** The automatic sync; not built, so it must stay false. */
+  /** The automatic intake (sola-intake.ts): off unless the city's patch turns it on. */
   readonly auto: boolean;
+  /** How often the intake runs a round (V0.2's SIBIAN_SOLA_PULL: ten minutes). */
+  readonly pullMs: number;
+  /** The most events the intake takes in a round; the rest come in the next (V0.2's MAX_NEW). */
+  readonly maxNew: number;
 }
 
 export const Config = fields<Config>({
@@ -49,6 +56,8 @@ export const Config = fields<Config>({
   who: whoField("resident"),
   timeoutMs: field.integer(1_000, 120_000, 20_000),
   auto: field.boolean(false),
+  pullMs: field.integer(60_000, 86_400_000, 600_000),
+  maxNew: field.integer(1, 500, 60),
 });
 
 /** The kinds of event Social Layer takes (V0.2's KINDS). */
@@ -227,7 +236,7 @@ export function eventOf(v: unknown, web: string): SolaEvent | undefined {
 }
 
 /** Social Layer's HTTP API, as V0.2's sola_api.py called it. */
-export function solaApi(base: string, web: string, timeoutMs: number, fetcher: typeof fetch = fetch): SolaApi {
+export function solaApi(base: string, web: string, timeoutMs: number, fetcher: typeof fetch = fetch): SolaApi & SolaReader {
   const P = "Social Layer";
   const call = async (method: string, path: string, body?: unknown, token?: string) => {
     const headers: Record<string, string> = { accept: "application/json", "user-agent": "pol (+https://github.com/zuzalu-city)" };
@@ -247,6 +256,26 @@ export function solaApi(base: string, web: string, timeoutMs: number, fetcher: t
     const id = str(e?.id);
     if (!id) throw new ProviderError(P, 502, "the answer has no event id");
     return { id, status: str(e?.status) || "published" };
+  };
+  const listRaw: SolaReader["listRaw"] = async ({ group, from, to, tags = [] }) => {
+    const out: unknown[] = [];
+    let page = 1;
+    // V0.2 followed meta.next_page for at most ten pages of 200.
+    for (let n = 0; n < 10; n++) {
+      const q = new URLSearchParams({ group_id: group, limit: "200", page: String(page) });
+      if (from !== undefined && to !== undefined) {
+        q.set("start_date", iso(from).slice(0, 10));
+        q.set("end_date", iso(to).slice(0, 10));
+      } else q.set("collection", "upcoming");
+      for (const tag of tags) q.append("tags[]", tag);
+      const j = await call("GET", `/events?${q}`);
+      const list = data(j);
+      out.push(...(Array.isArray(list) ? list : []));
+      const next = Number(asObject(asObject(j)?.meta)?.next_page);
+      if (!Number.isInteger(next) || next <= page) break;
+      page = next;
+    }
+    return out;
   };
   return {
     async requestCode(email) {
@@ -268,31 +297,21 @@ export function solaApi(base: string, web: string, timeoutMs: number, fetcher: t
     async cancel(token, id) {
       await call("DELETE", `/events/${encodeURIComponent(id)}`, undefined, token);
     },
-    async list({ group, from, to }) {
+    async list(query) {
       const out: SolaEvent[] = [];
       const seen = new Set<string>();
-      let page = 1;
-      // V0.2 followed meta.next_page for at most ten pages of 200.
-      for (let n = 0; n < 10; n++) {
-        const q = new URLSearchParams({ group_id: group, limit: "200", page: String(page) });
-        if (from !== undefined && to !== undefined) {
-          q.set("start_date", iso(from).slice(0, 10));
-          q.set("end_date", iso(to).slice(0, 10));
-        } else q.set("collection", "upcoming");
-        const j = await call("GET", `/events?${q}`);
-        const list = data(j);
-        for (const v of Array.isArray(list) ? list : []) {
-          const e = eventOf(v, web);
-          if (e && !seen.has(e.id)) {
-            seen.add(e.id);
-            out.push(e);
-          }
+      for (const v of await listRaw(query)) {
+        const e = eventOf(v, web);
+        if (e && !seen.has(e.id)) {
+          seen.add(e.id);
+          out.push(e);
         }
-        const next = Number(asObject(asObject(j)?.meta)?.next_page);
-        if (!Number.isInteger(next) || next <= page) break;
-        page = next;
       }
       return out;
+    },
+    listRaw,
+    async get(id) {
+      return data(await call("GET", `/events/${encodeURIComponent(id)}?include_participants=false`));
     },
   };
 }
@@ -465,15 +484,32 @@ export function solaProvider(opts: SolaOptions): Provider {
 }
 
 export function apply(ctx: Context, config: Config): void {
-  if (config.auto) throw new Error("sola: the automatic sync is not built yet; leave auto false");
   const city = operatedCity(ctx, name);
-  ctx.svc.provide(
+  const api = solaApi(config.base, config.web, config.timeoutMs);
+  const folder = join(ctx.records.storage.root, "sola");
+  const credentials = fileCredentials(folder, city);
+  ctx.svc.provide(city, solaProvider({ config, api, credentials, is: (asker, who) => isWho(ctx, city, asker, who) }));
+  if (!config.auto) return;
+  const logger = ctx.logger("sola");
+  const job = intake({
     city,
-    solaProvider({
-      config,
-      api: solaApi(config.base, config.web, config.timeoutMs),
-      credentials: fileCredentials(join(ctx.records.storage.root, "sola"), city),
-      is: (asker, who) => isWho(ctx, city, asker, who),
-    }),
-  );
+    web: config.web,
+    reader: api,
+    reviewers: () => {
+      const state = ctx.cities.state(city);
+      return new Set([...state.roles].filter(([, roles]) => roles.has("coordinator") || roles.has("curator")).map(([who]) => who));
+    },
+    records: (type) => currentRecords(ctx.records.storage, city, type),
+    sign: (type, key, body) => ctx.cities.put(type, key, body),
+    store: fileIntakeStore(folder, city),
+    broken: () => credentials.read()?.broken ?? false,
+    maxNew: config.maxNew,
+    pullMs: config.pullMs,
+    log: (message) => logger.warn(message),
+  });
+  ctx.effect(() => job.start(), "sola intake");
+  // A grant or a follow kept: a round soon, as V0.2 ran one when a grant came.
+  ctx.on("records/kept", (header) => {
+    if (header.to === city && header.by !== city && (header.type === "sola/auto" || header.type === "sola/follow")) job.soon();
+  });
 }

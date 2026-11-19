@@ -12,17 +12,24 @@
 //      they name handed to the host's blobs;
 //   4. the roster, as v02/roster;
 //   5. the city's name, when the city has signed none;
-//   6. admissions: when a person on the roster joins with a v02/from link
-//      that holds, the city admits them and gives them their roles back,
-//      once each (specs/city.md rule 2);
+//   5a. the city's reading of its archive in V0.3's shapes: one v02/as each
+//      for every record an author would sign on upgrading, people named by
+//      stand-ins, so apps show the city as V0.2 did until authors sign;
+//   5b. the apps V0.2 installed without a record, as app/default, where no
+//      one has signed one at that path;
+//   6. links and admissions: for each v02/from link that holds the city
+//      says so in a v02/link, which apps read (they cannot verify the old
+//      key's statement); when a person on the roster joins with such a
+//      link, the city admits them and gives them their roles back, once
+//      each (specs/city.md rule 2);
 //   7. the rest waits for its authors: GET /.well-known/pol-upgrade/v02/<id>
 //      gives a person's public V0.2 records, and those they refer to, for
 //      their own device to verify, convert and sign.
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
 //   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
-//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, from the roster:
-//        { items: [{ id, state, private }…] | null }
+//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, and the events it had
+//        deleted, from the roster: { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null }
 //   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked:
 //        { state: "linked", did } | { state: "refused", code, why } | { state: "none" }
 
@@ -55,10 +62,15 @@ import { authors, type ConvertContext, convert, type Left, type LeftOut } from "
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
+  AS_TYPE,
+  appIdOf,
   archiveBody,
+  asBody,
+  asKey,
   blobCidOf,
   DID_TYPE,
   type DidFiles,
+  defaultApps,
   didLogs,
   FROM_TYPE,
   filesIn,
@@ -66,13 +78,16 @@ import {
   type KeptFile,
   type KeyCheck,
   keyCheckOf,
+  LINK_TYPE,
   LINK_WHY,
   type LinkRefusal,
+  POL,
   parseRoster,
   ROSTER_TYPE,
   type Roster,
   readFrom,
   rosterBody,
+  standIn,
 } from "./records.ts";
 import { isId } from "./v02.ts";
 
@@ -100,10 +115,38 @@ export const Config = fields<Config>({
 /** The city's own record of its name (packages/host cities.ts). */
 const CITY_CARD_TYPE = "pol/city";
 const CITY_CARD_KEY = "card";
+/** A default install in the city's workshop (packages/device market.ts DEFAULT_TYPE): by the city, at the path of the app's ID. */
+const DEFAULT_TYPE = "app/default";
 /** The host's word for a record, or "same": its path holds this body already. */
-type Word = Stat | "same";
+export type Word = Stat | "same";
 /** Records delivered to the host in one go. */
 const BATCH = 200;
+/** How often, and after how long (times the attempt), a record the host was too busy to take is offered again in one run. */
+const RETRIES = 3;
+const RETRY_MS = 500;
+
+/**
+ * Keeps items with `keep`, then offers again those the host answered "busy"
+ * for (the city's keys could not be read just then: a dropped connection to
+ * the directory, say), a few times, before the run gives up on them; the next
+ * start tries again in any case. Answers each item's last word.
+ */
+export async function whileBusy<T>(
+  items: readonly T[],
+  keep: (items: readonly T[]) => Promise<Word[]>,
+  pause: (attempt: number) => Promise<void> = (n) => new Promise((r) => setTimeout(r, RETRY_MS * n)),
+): Promise<Word[]> {
+  const words = await keep(items);
+  for (let attempt = 1; attempt <= RETRIES && words.includes("busy"); attempt++) {
+    await pause(attempt);
+    const again = words.flatMap((w, i) => (w === "busy" ? [i] : []));
+    const got = await keep(again.map((i) => items[i] as T));
+    again.forEach((i, n) => {
+      words[i] = got[n] ?? "busy";
+    });
+  }
+  return words;
+}
 
 /** What one run did, in counts; written to <data>/upgrade/report.json. */
 export interface Report {
@@ -120,6 +163,31 @@ export interface Report {
   files: { stored: number; held: number; failed: number };
   roster: "signed" | "same" | "failed";
   name: "signed" | "kept" | "none";
+  /**
+   * The city's reading of its archive (v02/as): entries signed now, already
+   * there, not kept; held from an earlier run that this one did not compute
+   * (left as they are); by V0.3 type; how many events V0.2's calendar showed,
+   * and whether the roster said (without it every event is unlisted).
+   */
+  as: {
+    signed: number;
+    same: number;
+    failed: number;
+    stale: number;
+    byType: Record<string, number>;
+    listed: number;
+    listedKnown: boolean;
+    /** How long the pass took, in milliseconds. */
+    ms: number;
+  };
+  /** The V0.2 apps signed (or already) as the city's default installs, by name; V0.2 defaults with no V0.3 app; whether the roster said. */
+  defaults: string[];
+  /** Of those, the ones at whose path someone else has set a default install: left to them. */
+  defaultsSkipped: string[];
+  defaultsNone: string[];
+  defaultsKnown: boolean;
+  /** What V0.2's city said about itself that V0.3 has no place for (pol/city carries a name only). */
+  cityNotCarried: string[];
   people: {
     id: string;
     roles: readonly string[];
@@ -338,9 +406,21 @@ export function apply(ctx: Context, config: Config): void {
     return new Map([...found].map(([id, x]) => [id, x.did]));
   };
 
-  /** Pass 6: admits each person on the roster who joined with a link that holds, then gives back their roles, once each. */
+  /**
+   * Pass 6: says, as the city, which DID continues each old identity (v02/link, for apps, which cannot verify a
+   * v02/from); admits each person on the roster who joined with a link that holds, then gives back their roles,
+   * once each.
+   */
   const admitAll = async (): Promise<void> => {
-    for (const [oldId, did] of successors()) {
+    const links = successors();
+    const words = await whileBusy(
+      [...links].map(([oldId, did]) => ({ type: LINK_TYPE, key: oldId, body: { id: oldId, did } })),
+      keepAsCity,
+    );
+    words.forEach((w, i) => {
+      if (w !== "ok" && w !== "same") log.warn("the city's word on who continues %s was not kept: %s", [...links.keys()][i], w);
+    });
+    for (const [oldId, did] of links) {
       const roles = memberRoles.get(oldId);
       if (!roles) continue;
       if (!cities.state(cityDid).residents.has(did)) {
@@ -370,6 +450,20 @@ export function apply(ctx: Context, config: Config): void {
     return last && named(last) !== "" ? named(last) : undefined;
   };
 
+  /** What V0.2's city said about itself beyond its name, that V0.3 has no place for: its description, logo, own server, door listing. */
+  const notCarried = (c: Corpus): string[] => {
+    const found = c.records.get(config.city);
+    const named = [...(found ? [found] : []), ...ofType(c, "polis/edit").filter((r) => linkOf(r, 0) === config.city)];
+    const about = named.some((r) => typeof bodyOf(r).about === "string" && bodyOf(r).about !== "");
+    const said = (type: string): boolean => ofType(c, type).some((r) => linkOf(r, 0) === config.city);
+    return [
+      ...(about ? ["about"] : []),
+      ...(said("polis/logo") ? ["logo"] : []),
+      ...(said("polis/home") ? ["home"] : []),
+      ...(said("polis/open") ? ["open"] : []),
+    ];
+  };
+
   const run = async (): Promise<void> => {
     const started = Date.now();
     // Passes 1 and 2.
@@ -395,13 +489,16 @@ export function apply(ctx: Context, config: Config): void {
       }
       items.push({ type: ARCHIVE_TYPE, key: r.id, body: archiveBody(r, files, rawFile) });
     }
-    const words = await keepAsCity(items);
+    const words = await whileBusy(items, keepAsCity);
     const archived = { signed: 0, same: 0, failed: 0 };
-    for (const w of words) {
+    words.forEach((w, i) => {
       if (w === "same") archived.same++;
       else if (w === "ok") archived.signed++;
-      else archived.failed++;
-    }
+      else {
+        archived.failed++;
+        log.warn("the V0.2 record %s was not archived: %s", items[i]?.key, w);
+      }
+    });
     const files = { stored: 0, held: 0, failed: 0 };
     for (const { file, bytes } of uploads.values()) {
       const stream = bytes
@@ -428,6 +525,61 @@ export function apply(ctx: Context, config: Config): void {
         named = "signed";
     }
 
+    // Pass 5a: the city's reading of its archive, every V0.2 identity standing in for its upgraded self.
+    const asStarted = Date.now();
+    const reading = convert(c, {
+      city: config.city,
+      cityDid,
+      successor: standIn,
+      withheld: hidden,
+      ...(roster.items ? { items: roster.items } : {}),
+      ...(roster.trashed ? { trashed: roster.trashed } : {}),
+    });
+    const entries = reading.done.map((x) => ({ type: AS_TYPE, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
+    const asWords = await whileBusy(entries, keepAsCity);
+    const as: Report["as"] = {
+      signed: 0,
+      same: 0,
+      failed: 0,
+      stale: 0,
+      byType: {},
+      listed: entries.filter((x) => x.body.listed === true).length,
+      listedKnown: roster.listed !== undefined,
+      ms: 0,
+    };
+    asWords.forEach((w, i) => {
+      const x = reading.done[i] as (typeof reading.done)[number];
+      as.byType[x.type] = (as.byType[x.type] ?? 0) + 1;
+      if (w === "same") as.same++;
+      else if (w === "ok") as.signed++;
+      else {
+        as.failed++;
+        log.warn("the reading of %s as %s was not kept: %s", x.from[0], x.type, w);
+      }
+    });
+    const computed = new Set(entries.map((x) => x.key));
+    for (const { header } of storage.existing(cityDid)?.select({ type: AS_TYPE }) ?? [])
+      if (header.by === cityDid && !computed.has(header.key)) as.stale++;
+    as.ms = Date.now() - asStarted;
+    if (!roster.listed) log.warn("THE ROSTER HAS NO listed: V0.2's calendar is not known, so no event of the city's reading is listed");
+
+    // Pass 5b: V0.2's default apps, where no one has set a default install at the app's path.
+    const apps = roster.defaults ? defaultApps(roster.defaults) : { names: [], none: [] };
+    const skipped: string[] = [];
+    for (const name of apps.names) {
+      const id = appIdOf(POL, name);
+      const by = [...storage.stores()].flatMap((st) =>
+        st.select({ type: DEFAULT_TYPE, to: cityDid }).flatMap((r) => (r.header.key === id ? [r.header.by] : [])),
+      );
+      if (by.length > 0) {
+        if (!by.includes(cityDid)) skipped.push(name);
+        continue;
+      }
+      const [word] = await whileBusy([{ type: DEFAULT_TYPE, key: id, body: { app: id, ok: true } }], keepAsCity);
+      if (word !== "ok" && word !== "same") log.warn("the default install of %s was not kept: %s", name, word);
+    }
+    if (!roster.defaults) log.warn("the roster has no defaults: V0.2's default apps are not known, none is set");
+
     // Pass 6, and what waits for each person (pass 7).
     await admitAll();
     const links = successors();
@@ -438,6 +590,7 @@ export function apply(ctx: Context, config: Config): void {
       withheld: hidden,
       members: new Set(memberRoles.keys()),
       ...(roster.items ? { items: roster.items } : {}),
+      ...(roster.trashed ? { trashed: roster.trashed } : {}),
     };
     const plan = convert(c, ctxOf);
     const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
@@ -463,6 +616,12 @@ export function apply(ctx: Context, config: Config): void {
       files,
       roster: rosterWord === "ok" ? "signed" : rosterWord === "same" ? "same" : "failed",
       name: named,
+      as,
+      defaults: apps.names,
+      defaultsSkipped: skipped,
+      defaultsNone: apps.none,
+      defaultsKnown: roster.defaults !== undefined,
+      cityNotCarried: notCarried(c),
       people,
     };
     writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
@@ -528,7 +687,10 @@ export function apply(ctx: Context, config: Config): void {
       if (what === "report") return report ? json(report) : problem(404, "the upgrade has not run yet");
       if (what === "v02" && isId(arg)) return corpus ? json({ recs: recordsOf(arg) }) : problem(503, "the upgrade is still reading");
       if (what === "items")
-        return json({ items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null });
+        return json({
+          items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null,
+          trashed: roster.trashed ? [...roster.trashed].sort() : null,
+        });
       if (what === "link" && isId(arg)) {
         if (!corpus) return problem(503, "the upgrade is still reading");
         const did = successors().get(arg);

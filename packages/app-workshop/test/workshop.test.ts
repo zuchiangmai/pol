@@ -17,6 +17,12 @@ import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotati
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+// The page reads the person's words (@pol/ui/words); these tests read the source words, so the person reads Simplified Chinese.
+vi.hoisted(() => {
+  Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+
 let dir: string;
 let host: App;
 let device: App;
@@ -219,4 +225,7 @@ test("a service the app can do without does not stop it being installed where th
   click(page, "安装", true);
   const id = appId(me, "notes");
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.0.0", error: undefined }));
+  // Installed, the app's page offers to open it, at the address the desktop's tile leads to.
+  const opened = await shows("卸载");
+  expect(elements(opened).find((e) => e.tag === "a" && text(e) === "打开")?.props.href).toBe(`/app/${id}`);
 });

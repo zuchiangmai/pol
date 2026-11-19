@@ -2,13 +2,14 @@
 // sentence said in one of V0.2's domains must be in V0.2's catalogue under
 // that domain, with the same context, or its translations are silently lost;
 // a sentence of pol's own lives in a domain named pol-… and has its English in
-// the built-in pack. Read from the source, as a script would: every
-// `const tX = domain("…")` in a file, and every call `tX("…")` of it.
+// the built-in pack. The sentences are read from the source by
+// scripts/shell-words.ts, which also names the folders that are read.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { check, hashId } from "../../../packages/ui/src/v02/lib/i18n.js";
+import { shellWords } from "../../../scripts/shell-words.ts";
 import { V02_APPS } from "../src/shell/addresses.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -17,67 +18,7 @@ type Catalog = Record<string, Record<string, { s: string; ctx?: string }>>;
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Catalog;
 const english = JSON.parse(readFileSync(join(l10n, "packs/en.json"), "utf8")) as Record<string, Record<string, string>>;
 
-/** Where the shell and the plugins that came with pol say things (packages/app-workshop is not done yet). */
-const SOURCES = [
-  "apps/web/src",
-  "packages/app-passport/src",
-  "packages/app-push/src",
-  "packages/app-services/src",
-  "packages/app-hall/src",
-];
-
-function files(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? files(path) : path.endsWith(".ts") ? [path] : [];
-  });
-}
-
-const STRING = String.raw`"((?:[^"\\]|\\.)*)"`;
-const unquote = (s: string): string => JSON.parse(`"${s}"`) as string;
-
-interface Said {
-  readonly where: string;
-  readonly domain: string;
-  readonly src: string;
-  readonly ctx: string;
-}
-
-const paths = SOURCES.flatMap((dir) => files(join(root, dir)));
-/** Sentences kept in a named constant (recovery.ts NOT_SAVED), which another file may import. */
-const strings = new Map<string, string>();
-for (const path of paths) {
-  for (const m of readFileSync(path, "utf8").matchAll(new RegExp(`const ([A-Z_]+) = ${STRING};`, "g"))) {
-    strings.set(m[1] ?? "", unquote(m[2] ?? ""));
-  }
-}
-
-/** Every sentence a file says through a domain's t, with its context. */
-function said(path: string): Said[] {
-  const text = readFileSync(path, "utf8");
-  const domains = new Map<string, string>();
-  for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = domain\(${STRING}\)`, "g")))
-    domains.set(m[1] ?? "", unquote(m[2] ?? ""));
-  const contexts = new Map<string, string>();
-  for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = \{ \$ctx: ${STRING} \}`, "g")))
-    contexts.set(m[1] ?? "", unquote(m[2] ?? ""));
-  const out: Said[] = [];
-  for (const [name, domain] of domains) {
-    const call = new RegExp(String.raw`\b${name}\(\s*(?:${STRING}|([A-Z_]+))\s*(?:,\s*(\{[^}]*\}|[A-Z_]+))?`, "g");
-    for (const m of text.matchAll(call)) {
-      const src = m[1] !== undefined ? unquote(m[1]) : strings.get(m[2] ?? "");
-      if (src === undefined) throw new Error(`${relative(root, path)}: ${name}(${m[2]}) is not a sentence written in the file`);
-      const values = m[3] ?? "";
-      const inline = new RegExp(String.raw`\$ctx: ${STRING}`).exec(values);
-      const ctx = inline ? unquote(inline[1] ?? "") : (contexts.get(values) ?? "");
-      const line = text.slice(0, m.index).split("\n").length;
-      out.push({ where: `${relative(root, path)}:${line}`, domain, src, ctx });
-    }
-  }
-  return out;
-}
-
-const all = paths.flatMap(said);
+const all = shellWords(root);
 
 test("the shell says its sentences through domains: V0.2's, or pol's own named pol-…", () => {
   expect(all.length).toBeGreaterThan(300);

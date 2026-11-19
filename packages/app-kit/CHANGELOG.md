@@ -1,5 +1,20 @@
 # @pol/app-kit
 
+## 0.1.21 — 2026-11-19
+
+- `kinds/events.ts`：城自己签的活动，是从 Social Layer 的一个组收进来的、这个组的自动收入授权现在有效（在任的人签的最新一条 `sola/auto` 开着、交给本城），不用审就进日历（`takenInNow`，照 V0.2 自动收入的钥匙签的直接进）；没有这样的授权就和别人建的一样等审。`calendar` 多收一项 `grants`，`readCalendar` 自己读 `sola/auto`（`IntakeGrants`）。
+- `kinds/source.ts`：`sameSource(a, b)`，两个活动的 `src` 是不是同一个平台、同一个组的同一场（`from`、`id`、`gid` 都是非空字符串、完全相等）。读 V0.2 封存的活动的地方用它：城已经自己收进这一场时，封存的那一条不再画。
+- `views/sola.ts`：`autoOn` 和 `SolaAutoStatus.key` 的说明照现在的做法改（交给城的主机）。
+- 旧版留下的活动若是从别处收进来的，城自己又把同一场收了进来（`sameSource`），日历上只留城自己的那一条。
+- `kinds/v02.ts`：谁接续了哪个旧身份，只认城签的 `v02/link`，不再照形状认本人签的 `v02/from`（应用验不了里面旧钥匙的声明，别人可以抢先冒领）。
+
+## 0.1.20 — 2026-11-19
+
+- 新的 `kinds/v02.ts`：读城替还没升级的作者签的 `v02/as`（只认城自己签的），按各类型自己的 schema 读成 `Item<T>`，`by` 是 `did:v02:<旧身份号>`，标 `archived`（活动另有 `listed`）；读不通的丢掉并计数（`dropped`）。作者用 `v02/from` 连上的 DID 重签了同一类型、`v02.id` 相同的记录（名片是同一个键上本人的任何一张），这一条就让位；指向它的引用经 `here` 跟到重签的那一条，替身经 `links` 认成现在的 DID。
+- `readCalendar` 带上旧版的活动：V0.2 上了日历的（`listed`）照旧在日历上、只读，不审、不改、不删；报名照 V0.2 算；重签后的那一场 V0.2 列过的不必再审。`calendar()` 多了 `links`、`listedBefore`，`Happening` 多了 `archived`。
+- `readArchive` 带上旧版的素材（只读，谁也藏不掉），素材的活动跟到那一场现在的记录；`readSite` 本人还没写名片时用旧版的那张。
+- `RecordType` 多了 `fits(body)`；`Item` 多了 `archived`、`listed`；视图约定 `Ev`、`CurateEvent`、`ArcBlock`、`ArcComment`、`BoardNotice` 多了 `archived`。
+
 ## 0.1.19 — 2026-11-19
 
 - `views/health.ts`：`former()` 改成异步（`Promise<string | undefined>`），应用在问的时候读本人的 `v02/from`，视图不会赶在读完之前拿到空的。
