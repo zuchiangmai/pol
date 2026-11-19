@@ -82,17 +82,18 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `/@<名字>` | 人名下的园地页 | 照常：页面画 `/@名字` |
 | `/@<名字>/<地块>/…` | 园地的地块、播客的节目页、代码网站 | 页面（画这个人的页；V0.2 地块的内容没有搬过来） |
 | `/@<名字>/<地块>/feed.xml` | 播客订阅 | `503`，`Retry-After: 86400`：播客应用遇到 404、410 会退订，503 只是暂时不在。等 V0.3 的播客应用出 feed（**待负责人定**） |
-| `/events/<编号>` 和其他内置应用 `/<应用>/…`（aide、archive、bulletin、clock、curate、echo、embassy、events、friends、garden、hack、health、health-desk、live、local、plaza、podcast、sleep、sola、tape） | 活动页等应用页 | `302` 到 `/app/<应用>/`；后面的 V0.2 编号丢掉，V0.3 里认不得（是否保留编号、改成 301，**待负责人定**） |
-| `/identity`、`/log`、`/kiln`、`/hall` | V0.2 的身份、日志、出品、大厅 | `302` 到 `/me`、`/notes`、`/push`、`/` |
-| `/join/…` | 邀请链接 | `410`，说明页 `v02-gone.html`：旧邀请新版读不了，请邀请人重发 |
-| `/visit/…` | 城的地址 | `410`，说明页 |
+| `/events/<编号>` 和其他内置应用 `/<应用>/…`（aide、archive、bulletin、clock、curate、echo、embassy、events、friends、garden、hack、health、health-desk、live、local、plaza、podcast、sleep、sola、tape） | 活动页等应用页 | 页面：换成装着的同名应用 `/app/<id>/…`，后面的路径、`?`、`#` 都留着；还没装的，等城的默认安装一会儿，再不来就说「未安装此应用」、给去工坊的路（`apps/web/src/shell/addresses.ts`） |
+| `/identity`、`/kiln`、`/hall`、`/polis`、`/agora`、`/link` | V0.2 的身份、工坊、大厅、大使馆和工坊的旧名、电脑的登录码 | 页面：换成 `/me`、`/workshop`、`/settings`、大使馆、`/workshop`、`/give`（`#` 留着） |
+| `/log` | V0.2 的日志 | `302` 到 `/notes` |
+| `/join/<城>#<钥匙>`、`/passport/join/<城>#<钥匙>` | 邀请链接 | 页面：护照的加入页 `/passport/join/<城>`，`#` 后的邀请码交给护照。城不是 DID 的（V0.2 的邀请）由页面说「这个地址是城邦旧版（V0.2）的」 |
+| `/visit/<城>`、`/passport/visit/<城>` | 城的地址 | 页面：护照里这座城，同上 |
 | `/proof`、`/square`、`/saved.html` | 证明页、园地广场、存下的页 | `410`，说明页 |
 | `/u/<号>/did.jsonl`、`did-witness.json`、`whois.vp` | 人的 did:webvh 文档 | `410` JSON。V0.2 的身份不再能在网上解析；设备上的升级读的是本机的钥匙环，不靠它（zumind 0134：主机侧「只读地提供 V0.2 的封存」做好后改由它答） |
 | `/p/<号>/did.jsonl`、`vc`、`status/1` | 城的 did:webvh、凭证、状态表 | `410` JSON，同上 |
 | `/files/<指纹>`、`/sites/<号>/<指纹>` | 按指纹的文件、园地文件、播客音频 | `410` JSON。不从备份直接送：V0.2 送之前要查认领、封禁、草稿，nginx 查不了。等升级插件的主机侧 |
 | `/hub/`、`/relay`、`/near`、`/drop`、`/geo`、`/ping`、`/_node`、`/ns`、`/log/`、`/l10n/`、`/ai/`、`/stt/`、`/watcher/`、`/did/stamp`、`/pod/platform`、`/live/view`、`/city/keys` | V0.2 服务器的接口 | `410` JSON：`{"err":"gone",…}`，不回页面 |
 | `/.well-known/sibian`、`/.well-known/api-catalog` | V0.2 的自我介绍 | `410` JSON，指向 `/.well-known/zu-svc` |
-| `/manifest.webmanifest`、`/icon-*.png` | V0.2 的 PWA 清单和图标 | `404`；装在主屏上的照旧打开 `/`。V0.3 的页面还没有清单（**待补**） |
+| `/manifest.webmanifest`、`/icon-*.png` | V0.2 的 PWA 清单和图标 | V0.3 的，同一个地址（`apps/web/public/`）：装在主屏上的照旧打开 `/` |
 | `/sw.js` | service worker | V0.3 的，接管 V0.2 的（下一节） |
 | `/assets/…` | V0.2 的带指纹文件 | `404`（V0.2 的页面切换后很快被换掉） |
 
@@ -105,7 +106,7 @@ V0.2 和 V0.3 在同一个源下，都在 `/sw.js` 注册、作用域都是 `/`�
 3. V0.2 的页面收到 `controllerchange`，它自己的 `src/lib/fresh.js` 会在不打断人的时候重新载入（在后台，或切回前台十五秒内没动手）；重新载入经 V0.3 的 worker 上网取页面，就是 V0.3 了。没有 fresh.js 的老页面，下一次打开就是 V0.3。
 4. V0.3 的页面读 V0.2 留在 IndexedDB 里的钥匙环（`sibian-os-keys`）和记录库（`os` 等），由升级插件迁移（zumind 0134）。**这些库谁也不删**：V0.3 的 worker 不碰 IndexedDB；nginx 不发 `Clear-Site-Data`（它的 `"storage"` 会连 IndexedDB 一起清掉）；部署脚本不碰客户端。
 
-V0.3 的 `apps/web/public/sw.js` 现在只管自己的缓存 `pol-page-v1`，V0.2 的缓存（`sibian-<版本>` 几份、`versions-v1`、`media-v1`）会一直留在设备上。功能上不碍事：V0.3 的 worker 只在自己的缓存里找。但它们占地方，存储吃紧时浏览器按源整体清除，会连 IndexedDB 一起清掉，正是升级要读的东西。所以建议 `sw.js` 在接手时删掉 V0.2 的版本缓存（改动见本目录的上线报告；改 `apps/web` 的人来改，这里不动）：
+V0.2 的缓存（`sibian-<版本>` 几份、`versions-v1`、`media-v1`）占地方，存储吃紧时浏览器按源整体清除，会连 IndexedDB 一起清掉，正是升级要读的东西。所以 V0.3 的 `apps/web/public/sw.js` 在接手时删掉 V0.2 的版本缓存（已改，`apps/web/test/sw.test.ts` 卡住）：
 
 ```js
 // What V0.2 (sibian-os) kept at this origin: its release caches and its list of them.

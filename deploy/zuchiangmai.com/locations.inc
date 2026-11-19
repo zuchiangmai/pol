@@ -102,32 +102,19 @@ location ~ ^/@[A-Za-z0-9-]{1,32}/.+/feed\.xml$ {
     return 503;
 }
 
-# V0.2's built-in apps had a path of their own; in V0.3 an app lives under
-# /app/<id>/. What followed the app's name was a V0.2 identifier, which
-# does not carry over, so it is dropped. 302: these may change.
-location ~ ^/(aide|archive|bulletin|clock|curate|echo|embassy|events|friends|garden|hack|health|health-desk|live|local|plaza|podcast|sleep|sola|tape)(/.*)?$ {
-    return 302 /app/$1/;
-}
-location ~ ^/identity(/.*)?$ {
-    return 302 /me;
-}
+# V0.2's pages at their old addresses (/events/<ref>, /join/<city>#<key>,
+# /visit/<city>, /kiln/..., /identity, /hall, /link) are the page's to
+# answer: it leads each to where the same thing is in V0.3, keeping what
+# follows the path and the # (apps/web/src/shell/addresses.ts), and says so
+# where nothing answers.
 location = /log {
     return 302 /notes;
 }
-location ~ ^/kiln(/.*)?$ {
-    return 302 /push;
-}
-location ~ ^/hall(/.*)?$ {
-    return 302 /;
-}
 
-# Links that carried something only V0.2 can read: invitations, city
-# addresses, proofs, the garden square, a saved page. A person who opens
-# one is told what happened and given the way home.
-location ~ ^/(join|visit)(/|$) {
-    error_page 410 /v02-gone.html;
-    return 410;
-}
+# Links that carried something only V0.2 can read: proofs, the garden
+# square, a saved page. A person who opens one is told what happened and
+# given the way home. (An invitation or city address of V0.2's, whose city
+# is no DID, is told the same by the page itself.)
 location ~ ^/(proof|square)(/|\.html)?$ {
     error_page 410 /v02-gone.html;
     return 410;
@@ -135,9 +122,6 @@ location ~ ^/(proof|square)(/|\.html)?$ {
 location = /saved.html {
     error_page 410 /v02-gone.html;
     return 410;
-}
-location ~ ^/(manifest\.webmanifest|icon-\d+\.png)$ {
-    return 404;
 }
 location = /v02-gone.html {
     internal;
