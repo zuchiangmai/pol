@@ -170,7 +170,7 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
   for (const [bodyId, bytes] of blocks) {
     if (used.has(bodyId) || bytes.length > maxBody) continue;
     const bodyCid = Cid.parse(bodyId);
-    for (const store of storage.stores()) if (store.wants(bodyCid)) store.putBody(bodyCid, bytes);
+    for (const store of storage.bodyHolders(bodyCid)) if (store.wants(bodyCid)) store.putBody(bodyCid, bytes);
   }
   for (const [header, cid] of fresh) opts.kept?.(header, cid);
   return stat;

@@ -76,7 +76,7 @@ export interface Rec {
 /** The records of one type written to `to`, what each path refers to now, newest first. */
 export function currentRecords(storage: Storage, to: string, type: string): Rec[] {
   const out: Rec[] = [];
-  for (const store of storage.stores()) {
+  for (const store of storage.holders({ type, to })) {
     const paths = new Set<string>();
     for (const { header } of store.select({ type, to })) paths.add(header.key);
     for (const key of paths) {

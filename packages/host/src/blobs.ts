@@ -4,9 +4,8 @@
 // A file is stored once per CID, whoever refers to it ("Usage and
 // Implementation Guidelines"), at <root>/blobs/<first byte of the digest in
 // hex>/<cid>; the fan-out keeps any one folder small. Which bodies refer to
-// which blobs is noted in each person's store (person.ts). Finding who refers
-// to a blob goes through every person's store, as `Storage.lookup` does, until
-// a shared index of the city is designed (zumind 0098).
+// which blobs is noted in each person's store (person.ts); the city-wide
+// catalog (catalog.ts) says whose stores to ask.
 
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, rmSync, statSync } from "node:fs";
@@ -43,7 +42,7 @@ export interface Referrer {
  */
 export function referrers(storage: Storage, blob: Cid): Referrer[] {
   const out = new Map<string, bigint>();
-  for (const store of storage.stores()) {
+  for (const store of storage.blobHolders(blob)) {
     const refersTo = new Map<string, Cid | undefined>();
     for (const r of store.referring(blob)) {
       const path = JSON.stringify([r.type, r.key]);

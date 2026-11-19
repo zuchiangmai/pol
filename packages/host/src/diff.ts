@@ -40,9 +40,10 @@ export function parseDiffFilter(params: URLSearchParams): Filter {
  * removed and those held back because their `at` is ahead of its clock (specs/sync.md "The Set").
  */
 export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
-  const stores = filter.by !== undefined ? [storage.existing(filter.by)].filter((s) => s !== undefined) : storage.stores();
+  // One person's set is in their own store; a set across people is one range of the city-wide catalog.
+  if (filter.by === undefined) return NegentropyStorage.of(storage.catalog.items(filter));
   const items: NegentropyItem[] = [];
-  for (const store of stores) for (const item of store.items(filter)) items.push(item);
+  for (const item of storage.existing(filter.by)?.items(filter) ?? []) items.push(item);
   return NegentropyStorage.of(items);
 }
 
