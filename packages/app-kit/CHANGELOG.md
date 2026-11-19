@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.11 — 2026-11-19
+
+- `AppServices` 有了 `svc.<名>`（`ServiceBridge`，只有 `call`）；`AppContext` 的第二个参数是可有可无的服务（`undefined` 表示设备现在没有）；`Inject`、`ServiceFailure` 两个类型。
+- 测试设备：`start(app, { services: { ai: async (call, input) => … } })` 给假的城的服务，`calls` 记下每一次调用，`serve(name, fake)` 给或拿走一项服务，`failure(word)` 演主机说不。没给的服务：必需的调用时抛 `none`，可有可无的是 `undefined`；断网时抛 `offline`。
+
 ## 0.1.10 — 2026-11-19
 
 - `views/archive.ts`：档案馆交给视图的那一份（`ArchiveApi`）的类型：V0.2 的世界（频道、素材、连接、评论）和动作。
