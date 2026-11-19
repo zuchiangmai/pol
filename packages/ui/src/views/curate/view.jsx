@@ -388,7 +388,7 @@ function Drawer({ os, api, c, run, e, list, base, section, owners, renderSlot })
           {e.trash || e.archived ? null : <><span className="grow" />
             <button type="button" className="cu-b danger" onClick={() => api.trash(c, e)}>{t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}</button></>}
         </div>
-        <p className="cu-to">{t("发送至本城", { $key: true })}</p>
+        {/* pol: no 「发送至本城」 under the actions: a review only ever goes to the city it is made in, so the line told nothing (as 活动 dropped its own) */}
       </div>
     </aside>
   );
