@@ -4,7 +4,8 @@
 // each, newest first. A coordinator also has a box to write in and a 撤回 on
 // each sheet, asked once more before it is done. The app (market/bulletin)
 // keeps the records and the actions; this only draws. One thing is pol's: a
-// notice the city has not kept yet says so on its sheet (v02/unsent.tsx).
+// notice the city has not kept yet says so on its sheet (v02/unsent.tsx). And a day with no notice yet has no
+// 今日告示 count: a 0 there over 暂无告示, or over older notices, says nothing.
 
 import { type BoardCity, type BoardNotice, type BoardProgram, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit/views/bulletin";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
@@ -61,7 +62,7 @@ function Board({ os, api, c }: Given & { readonly c: BoardCity }): ReactNode {
         <div className="bb-stats">
           <Stat n={api.count(c)} label={t("居民")} />
           <Stat n={day.joined} label={t("今日入城")} />
-          <Stat n={day.posted} label={t("今日告示")} />
+          {day.posted ? <Stat n={day.posted} label={t("今日告示")} /> : null}
         </div>
         <div className="bb-today">
           <h2>

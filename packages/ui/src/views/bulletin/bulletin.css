@@ -12,7 +12,7 @@
 
 .bb-main { width: 100%; max-width: 980px; margin: 0 auto; padding: 16px 16px 40px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
 .bb-head { display: grid; gap: 12px; }
-.bb-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bb-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .bb-stat { background: var(--soft); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
 .bb-stat b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .bb-stat span { font-size: 13px; color: var(--muted); }
