@@ -15,6 +15,7 @@ import {
   newKey,
   type PAGE_SERVICES,
   readCalendar,
+  readV02,
 } from "@pol/app-kit";
 import type {
   ArcBlock,
@@ -105,7 +106,9 @@ export function archiveOf(
   const readOnce = async (): Promise<void> => {
     const view = await ctx.city.refresh();
     const at = { to: view.did };
-    const [channels, items, fileItems, connects, edits, sharers, marks, hides, comments, calendar] = await Promise.all([
+    // What the city keeps from V0.2 for the authors who have not signed it again (kinds/v02.ts), read-only.
+    const v02 = await readV02(ctx.store, view.did);
+    const [channels, realItems, fileItems, connects, edits, sharers, marks, hides, realComments, calendar] = await Promise.all([
       Channels.list(ctx.store, at),
       Materials.list(ctx.store, at),
       FileMaterials.list(ctx.store, at),
@@ -115,8 +118,10 @@ export function archiveOf(
       Marks.list(ctx.store, at),
       Hidden.list(ctx.store, at),
       Comments.list(ctx.store, at),
-      readCalendar(ctx.store, view),
+      readCalendar(ctx.store, view, v02),
     ]);
+    const items = v02.with(Materials, realItems);
+    const comments = v02.with(Comments, realComments);
     const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
     const records: Records = { channels, items, files: fileItems, connects, edits, sharers, marks, hides, comments, calendar };
     // How each file stands: one kept here and not on the city's host yet leaves its block unsent.
@@ -129,7 +134,7 @@ export function archiveOf(
     for (const e of edits) if (e.body.pic) cids.add(e.body.pic.cid);
     const states = await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
     const waiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
-    world = fold(city, records, { waiting: (cid) => waiting.has(cid), tz: zoneName(ctx.clock.zone()) });
+    world = fold(city, records, { waiting: (cid) => waiting.has(cid), tz: zoneName(ctx.clock.zone()), here: v02.here });
   };
   /** Reads again; whoever waits for it waits for every change heard meanwhile too. */
   const load = (): Promise<void> => {

@@ -188,6 +188,11 @@ export interface Ev {
   readonly cap: number | null;
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
+  /**
+   * Kept by the city from V0.2 for a host who has not upgraded yet: its host is their stand-in `did:v02:<id>`, and
+   * nobody manages, edits, reviews, deletes or joins it until the host signs it again.
+   */
+  readonly archived?: boolean;
 }
 
 /** What this device remembers the person has seen (V0.2's reviewSeen and joinSeen): since when, and by event. */

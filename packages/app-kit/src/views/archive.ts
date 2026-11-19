@@ -72,6 +72,11 @@ export interface ArcBlock {
   readonly sharer: ArcSharer;
   /** Written on this device and not yet kept by the city's host: the record, or a file it refers to. */
   readonly pending: boolean;
+  /**
+   * Kept by the city from V0.2 for an author who has not upgraded yet (`by` is their stand-in `did:v02:<id>`):
+   * nobody edits, hides or deletes it; comments on it stay with it when its author signs it again.
+   */
+  readonly archived?: boolean;
 }
 
 export interface ArcEvent {
@@ -124,6 +129,8 @@ export interface ArcComment {
   readonly at: number;
   readonly body: { readonly text: string };
   readonly pending: boolean;
+  /** Kept by the city from V0.2 for an author who has not upgraded yet. */
+  readonly archived?: boolean;
 }
 
 export interface ArcCity {

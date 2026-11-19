@@ -19,6 +19,7 @@ import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { ref } from "./events.ts";
+import { readV02, type V02Archive } from "./v02.ts";
 
 /**
  * A blob reference (specs/data-model.md "`blob` Type"), as ctx.files.put gives it in `ref`. A record that holds
@@ -97,13 +98,24 @@ export const FileMaterials = record("arc/file", FileBody);
 /** How an item stands: open, hidden, deleted, or only for its author and the coordinators (mine). */
 export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "drop", "mine") }));
 
-/** The archive as people see it: everything added, less what someone in office hid. Newest first. */
-export async function readArchive(store: AppServices["store"], city: CityView): Promise<Item<Material>[]> {
-  const [items, hidden, marks] = await Promise.all([
+/**
+ * The archive as people see it: everything added, less what someone in office hid. Newest first. What the city
+ * keeps from V0.2 (kinds/v02.ts) is in it until its author adds it again, marked `archived`: nobody hides it, and its
+ * event is the ref of where that event is now. `v02` is that archive when the caller has read it already.
+ */
+export async function readArchive(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Item<Material>[]> {
+  const [real, hidden, marks, old] = await Promise.all([
     Materials.list(store, { to: city.did }),
     Hidden.list(store, { to: city.did }),
     Marks.list(store, { to: city.did }),
+    v02 ?? readV02(store, city.did),
   ]);
+  // An item put into an event the city kept from V0.2 follows it to the record its host signed again.
+  const items = old.with(Materials, real).map((item): Item<Material> => {
+    const was = item.body.event;
+    const event = was === undefined ? was : old.here(was);
+    return event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };
+  });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
   const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
@@ -118,7 +130,7 @@ export async function readArchive(store: AppServices["store"], city: CityView): 
     const byCoordinator = coordinators.has(mark.by) && mark.body.to !== "mine";
     if (byAuthor || byCoordinator) gone.add(mark.key);
   }
-  return items.filter((item) => item.body.private !== true && !gone.has(ref(item.by, item.key)));
+  return items.filter((item) => item.archived === true || (item.body.private !== true && !gone.has(ref(item.by, item.key))));
 }
 
 /** An http(s) address, or undefined: the only links a page will draw. */

@@ -17,6 +17,7 @@
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
+import { AS_TYPE, Cards, FROM_TYPE, isStandIn, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
 import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, SlotService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
@@ -62,6 +63,25 @@ interface Entry {
 /** The space a person keeps on the city's host (packages/garden), as far as a name goes. */
 interface Spaces {
   of(did: string): Promise<{ readonly name: string | null }>;
+}
+
+/** The names on the city's cards: each DID's own, and those the city keeps from V0.2 by stand-in. */
+interface Cardbook {
+  readonly own: ReadonlyMap<string, string>;
+  readonly old: ReadonlyMap<string, string>;
+  readonly links: V02Links;
+}
+const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), links: NO_LINKS };
+
+async function readCardbook(store: RecordClient, city: string): Promise<Cardbook> {
+  const [real, v02] = await Promise.all([Cards.list(store, { to: city, key: "card" }), readV02(store, city, [])]);
+  const own = new Map<string, string>();
+  // Newest first: the first card of each DID is the one that stands.
+  for (const c of real) if (!own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
+  const old = new Map<string, string>();
+  for (const c of v02.of(Cards).sort((a, b) => b.at - a.at))
+    if (!old.has(c.by) && c.body.name.trim() !== "") old.set(c.by, c.body.name.trim());
+  return { own, old, links: v02.links };
 }
 
 const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
@@ -278,18 +298,56 @@ export class UiService extends Service {
       });
     };
 
-    // Names: a person's name is the name of their space in the city. Asked once for each person; when the answer
-    // comes, the views are told through os.circle.on.
+    // Names, in this order: the name on the person's own card (site/card, key "card"); the name on the card the
+    // city keeps from their V0.2 identity (kinds/v02.ts: a stand-in's own, or the one a DID's v02/from continues);
+    // the name of their space in the city; else the short form. Asked once for each person and kept until a card,
+    // an archive entry, a link or a garden name changes; then every name is asked again and the views are told
+    // through os.circle.on.
     const names = new Map<string, string | null>();
     const named = new Set<() => void>();
+    let cards: Promise<Cardbook> | undefined;
+    let cardsFor = "";
+    let unwatchNames: (() => void) | undefined;
+    const forget = (): void => {
+      cards = undefined;
+      if (names.size === 0) return;
+      names.clear();
+      tell(named);
+    };
+    const cardbook = (): Promise<Cardbook> => {
+      const store = ctx.get("store") as RecordClient | undefined;
+      const city = cityView()?.did ?? "";
+      if (!store || city === "") return Promise.resolve(NO_CARDS);
+      if (!unwatchNames) {
+        const offs = ["site/card", AS_TYPE, FROM_TYPE, "garden/name"].map((type) => store.watch({ type }, forget));
+        unwatchNames = () => {
+          for (const off of offs) off();
+        };
+      }
+      if (cards && cardsFor === city) return cards;
+      cardsFor = city;
+      cards = readCardbook(store, city).catch(() => NO_CARDS);
+      return cards;
+    };
+    const lookUp = async (did: string): Promise<string | null> => {
+      const book = await cardbook();
+      const now = book.links.did(did);
+      const own = book.own.get(now) ?? book.own.get(did);
+      if (own) return own;
+      const old = oldIdOf(did) ?? book.links.old(did);
+      const kept = old === undefined ? undefined : book.old.get(standIn(old));
+      if (kept) return kept;
+      if (isStandIn(now)) return null;
+      const spaces = ctx.get("garden") as Spaces | undefined;
+      return (await spaces?.of(now))?.name ?? null;
+    };
     const nameOf = (did: string, fallback?: string): string => {
       if (!names.has(did)) {
         names.set(did, null);
-        const spaces = ctx.get("garden") as Spaces | undefined;
-        spaces?.of(did).then(
-          (space) => {
-            if (!space.name) return;
-            names.set(did, space.name);
+        lookUp(did).then(
+          (name) => {
+            if (!name || names.get(did) === name) return;
+            names.set(did, name);
             tell(named);
           },
           () => names.delete(did),
@@ -297,6 +355,7 @@ export class UiService extends Service {
       }
       return names.get(did) ?? fallback ?? shortName(did);
     };
+    ctx.effect(() => () => unwatchNames?.(), "ui.names");
 
     const apps = (): AppsService | undefined => ctx.get("apps") as AppsService | undefined;
     // A V0.2 address ("events/abc") on this device: the installed app of that name, or one of the shell's own

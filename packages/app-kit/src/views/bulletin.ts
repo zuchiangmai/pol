@@ -16,6 +16,8 @@ export interface BoardNotice {
   readonly body: { readonly text: string };
   /** True for a notice written on this device that the city's host has not kept yet. */
   readonly pending: boolean;
+  /** Kept by the city from V0.2 for a coordinator who has not upgraded yet: nobody takes it down. */
+  readonly archived?: boolean;
 }
 
 export interface BoardEvent {

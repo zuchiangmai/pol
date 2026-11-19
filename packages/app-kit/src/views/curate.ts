@@ -67,6 +67,8 @@ export interface CurateEvent {
   readonly going: ReadonlyMap<string, number>;
   /** True for an event written on this device that the city's host has not kept yet. */
   readonly pending: boolean;
+  /** Kept by the city from V0.2 for a host who has not upgraded yet: it stays as V0.2 left it, with no review actions. */
+  readonly archived?: boolean;
 }
 
 /** Where an event brought in came from. */

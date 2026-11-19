@@ -26,6 +26,7 @@ import type { CityView } from "@pol/device";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
+import { NO_LINKS, readV02, type V02Archive, type V02Links } from "./v02.ts";
 
 /** One part of the run sheet: when, what, and who speaks (a name, and the person's DID when it is someone in the city). */
 const AgendaPart = s.object({
@@ -225,6 +226,8 @@ export interface Happening {
   readonly hosts?: readonly string[];
   /** Who took it off every app, when someone did (only with `keepBinned`: otherwise it is not on the calendar). */
   readonly binned?: Binned;
+  /** Kept by the city from V0.2 for an author who has not signed it again (kinds/v02.ts): nobody acts on it. */
+  readonly archived?: true;
 }
 
 /** Who may review a city's events now: its curators and coordinators. */
@@ -315,21 +318,36 @@ export function calendar(
     readonly trash?: readonly Item<TrashBody>[];
     /** Keeps the events taken off every app, marked `binned` (策展 shows them, to put them back). */
     readonly keepBinned?: boolean;
+    /** Who continues which V0.2 identity: a sign-up by a stand-in is counted as the person's. */
+    readonly links?: V02Links;
+    /** Whether a real event took the place of one V0.2 listed (V02Archive.listedBefore): it needs no review again. */
+    readonly listedBefore?: (event: Item<EventBody>) => boolean;
   } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
   const bin = binnedOf(more.trash ?? [], mayReview);
+  const links = more.links ?? NO_LINKS;
   return events
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
+      // What the city keeps from V0.2 stands as V0.2 left it: on the calendar when V0.2 listed it, and nobody's to
+      // review, edit or take off.
+      const archived = event.archived === true;
+      if (archived && event.listed !== true) return undefined;
       const turns = hostsOf(event, more.hosts ?? [], mayReview);
-      const { body } = bodyOf(event, more.edits ?? [], turns);
+      const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns);
       if (body.state === "removed") return undefined;
-      const binned = bin.get(id);
+      const binned = archived ? undefined : bin.get(id);
       if (binned && !more.keepBinned) return undefined;
-      // The newest review by someone in office decides; a host in office needs none.
-      const review = reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
-      const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : mayReview.has(event.by) ? "on" : "pending";
+      // The newest review by someone in office decides; a host in office needs none, nor an event V0.2 had listed.
+      const review = archived ? undefined : reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
+      const reviewed: Standing = review
+        ? review.body.ok
+          ? "on"
+          : "declined"
+        : archived || mayReview.has(event.by) || more.listedBefore?.(event) === true
+          ? "on"
+          : "pending";
       // Cancelling takes an event off the calendar; it does not put one there that was never on it.
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
@@ -341,23 +359,32 @@ export function calendar(
         body,
         standing,
         why: review?.body.why,
-        joined: joins
-          .filter((j) => j.key === id)
-          .sort((a, b) => a.at - b.at)
-          .map((j) => j.by),
+        joined: [
+          ...new Set(
+            joins
+              .filter((j) => j.key === id)
+              .sort((a, b) => a.at - b.at)
+              .map((j) => links.did(j.by)),
+          ),
+        ],
         seen: [...checkedIn(event, seen, turns).keys()],
         hosts: turns.at(-1)?.hosts ?? [event.by],
         ...(binned ? { binned } : {}),
+        ...(archived ? { archived: true as const } : {}),
       };
     })
     .filter((e): e is Happening => e !== undefined)
     .sort((a, b) => a.body.start - b.body.start);
 }
 
-/** Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. */
-export async function readCalendar(store: AppServices["store"], city: CityView): Promise<Happening[]> {
+/**
+ * Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. The
+ * events the city keeps from V0.2 (kinds/v02.ts) are on it as V0.2 listed them, with V0.2's sign-ups; `v02` is that
+ * archive when the caller has read it already.
+ */
+export async function readCalendar(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Happening[]> {
   const to = city.did;
-  const [events, joins, seen, reviews, edits, hosts, trash] = await Promise.all([
+  const [events, joins, seen, reviews, edits, hosts, trash, old] = await Promise.all([
     Events.list(store, { to }),
     Joins.list(store, { to }),
     Seen.list(store, { to }),
@@ -365,6 +392,13 @@ export async function readCalendar(store: AppServices["store"], city: CityView):
     Edits.list(store, { to }),
     HostLists.list(store, { to }),
     Trash.list(store, { to }),
+    v02 ?? readV02(store, to),
   ]);
-  return calendar(city, events, joins, seen, reviews, { edits, hosts, trash });
+  return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {
+    edits,
+    hosts: old.with(HostLists, hosts),
+    trash,
+    links: old.links,
+    listedBefore: (event) => old.listedBefore(event),
+  });
 }

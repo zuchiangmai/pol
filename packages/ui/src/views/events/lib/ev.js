@@ -291,7 +291,7 @@ export const isHost = (e, who, at) => !!who && (hostsAt(e, at).includes(who) || 
 /* 这一场算不算这座城里办的（进这座城的日历、布告栏、护照、档案馆）：主办是这座城的居民，或者是收进这座城的。
    src 只在签的那一刻能审这座城的人、授权中的自动收入钥匙签时才认（events），外人冒不了。e.polis === c.id 由调用的人自己核。
    #456：以前各处只看主办是不是居民，自动收入的那几百场由服务器的钥匙签，除了策展哪里都不列 */
-export const hostedIn = (c, e) => !!e.src || c.members.has(e.host);
+export const hostedIn = (c, e) => !!e.src || !!e.archived || c.members.has(e.host); /* pol: archived — what the city keeps from V0.2 is the city's */
 /* 这一场的主办写成一行字（档案馆的频道、海报、给助手的上下文）：收进来的一场是那边头一位主办的名字——签它的是服务器的钥匙或者收它的策展人，
    不是办它的人；别的照 name(身份号) */
 export const hostLabel = (e, name) => (e.src ? e.srcHosts?.[0]?.name || e.src.host || e.src.group || "" : name(e.host));

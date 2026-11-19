@@ -25,6 +25,7 @@ import {
   type RecordType,
   readArchive,
   readCalendar,
+  readV02,
   ref,
 } from "@pol/app-kit";
 import type { Band, Material, PlazaApi, PlazaState, Soon } from "@pol/app-kit/views/plaza";
@@ -237,9 +238,11 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaApi {
     reading = true;
     try {
       const city = await ctx.city.refresh();
+      // What the city keeps from V0.2 is read once, for the calendar and the archive both (kinds/v02.ts).
+      const v02 = await readV02(ctx.store, city.did);
       const [calendar, archive, files, shows] = await Promise.all([
-        readCalendar(ctx.store, city),
-        readArchive(ctx.store, city),
+        readCalendar(ctx.store, city, v02),
+        readArchive(ctx.store, city, v02),
         readFiles(ctx.store, city),
         Shows.list(ctx.store, { to: city.did }),
       ]);

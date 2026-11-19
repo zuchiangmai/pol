@@ -1,0 +1,147 @@
+// What the city keeps from V0.2 in its authors' place (kinds/v02.ts), read as
+// the kinds' items: the calendar and the archive show it until its author
+// signs it again, and refs to it follow it there.
+
+import type { CityView } from "@pol/device";
+import { expect, test } from "vitest";
+import { type AppServices, Cards, Events, readArchive, readCalendar, readV02, standIn } from "../src/index.ts";
+
+const CITY = "did:zu:city";
+const A = "a".repeat(64);
+const B = "b".repeat(64);
+const X = "did:zu:x";
+const STRANGER = "did:zu:stranger";
+const NOW = Date.UTC(2026, 10, 18, 12, 0);
+
+const city: CityView = {
+  did: CITY,
+  label: "测试城",
+  me: X,
+  resident: true,
+  roles: [],
+  residents: [X],
+  holders: { coordinator: [], curator: [], inviter: [] },
+  loaded: true,
+};
+
+interface Row {
+  readonly type: string;
+  readonly by: string;
+  readonly key: string;
+  readonly body: Record<string, unknown>;
+  readonly at?: number;
+}
+
+/** A store that answers by type, by and to from these rows. */
+function storeOf(rows: readonly Row[]): AppServices["store"] {
+  const query = async (q: { type?: string; by?: string; to?: string; key?: string }) =>
+    rows
+      .map((row, i) => ({
+        cid: { toString: () => `cid-${i}` },
+        header: { type: row.type, by: row.by, key: row.key, at: row.at ?? 1000 + i, to: CITY },
+        body: row.body,
+      }))
+      .filter(
+        (r) =>
+          r.header.type === q.type &&
+          (q.by === undefined || r.header.by === q.by) &&
+          (q.to === undefined || r.header.to === q.to) &&
+          (q.key === undefined || r.header.key === q.key),
+      );
+  return { query } as unknown as AppServices["store"];
+}
+
+/** A v02/as entry exactly as the contract says, signed by `by` (the city unless a test says otherwise). */
+const entry = (
+  type: string,
+  key: string,
+  author: string,
+  body: Record<string, unknown>,
+  more: { id: string; listed?: boolean; by?: string },
+): Row => ({
+  type: "v02/as",
+  by: more.by ?? CITY,
+  key: `as-${more.id}`,
+  body: {
+    type,
+    key,
+    author,
+    at: 500,
+    body: { ...body, v02: { id: more.id, at: 500 } },
+    from: [more.id],
+    ...(more.listed === undefined ? {} : { listed: more.listed }),
+  },
+});
+const event = (title: string, extra: Record<string, unknown> = {}) => ({
+  title,
+  start: NOW + 86_400_000,
+  end: NOW + 90_000_000,
+  place: "",
+  about: "",
+  ...extra,
+});
+const from = (did: string, id: string): Row => ({ type: "v02/from", by: did, key: id, body: { id, statement: new Uint8Array(1) } });
+const oldEvent = entry("ev/event", "talk", A, event("旧活动"), { id: "e1", listed: true });
+const oldJoin = entry("ev/join", `${standIn(A)}~talk`, B, {}, { id: "j1" });
+
+test("an archived event V0.2 listed is on the calendar, read-only, with V0.2's sign-ups; one it did not list is not", async () => {
+  const unlisted = entry("ev/event", "draft", A, event("没上日历"), { id: "e2", listed: false });
+  const cal = await readCalendar(storeOf([oldEvent, unlisted, oldJoin]), city);
+  expect(cal.map((e) => [e.ref, e.standing, e.archived, e.joined])).toEqual([[`${standIn(A)}~talk`, "on", true, [standIn(B)]]]);
+});
+
+test("an entry not signed by the city is ignored, and one that does not read is dropped and counted", async () => {
+  const forged = entry("ev/event", "fake", A, event("冒充"), { id: "e3", listed: true, by: STRANGER });
+  const noList = entry("ev/event", "nolist", A, event("没写 listed"), { id: "e4" });
+  const badBody = entry("ev/event", "bad", A, { title: "" }, { id: "e5", listed: true });
+  const store = storeOf([oldEvent, forged, noList, badBody]);
+  const cal = await readCalendar(store, city);
+  expect(cal.map((e) => e.key)).toEqual(["talk"]);
+  const v02 = await readV02(store, CITY);
+  v02.of(Events);
+  expect(v02.dropped).toBe(2);
+});
+
+test("once its author signs it again, the entry gives way, and V0.2's sign-ups and listing follow the new record", async () => {
+  const again: Row = { type: "ev/event", by: X, key: "talk", body: { ...event("旧活动，新签"), v02: { id: "e1", at: 500 } } };
+  const realJoin: Row = { type: "ev/join", by: "did:zu:new", key: `${X}~talk`, body: {} };
+  const cal = await readCalendar(storeOf([oldEvent, oldJoin, from(X, A), again, realJoin]), city);
+  expect(cal.map((e) => [e.ref, e.standing, e.archived, e.joined])).toEqual([[`${X}~talk`, "on", undefined, [standIn(B), "did:zu:new"]]]);
+});
+
+test("a record that claims the entry's V0.2 id but is not signed by its author's DID takes nothing's place", async () => {
+  const claim: Row = { type: "ev/event", by: STRANGER, key: "talk", body: { ...event("冒领"), v02: { id: "e1", at: 500 } } };
+  const cal = await readCalendar(storeOf([oldEvent, from(X, A), claim]), city);
+  expect(cal.map((e) => [e.ref, e.standing])).toEqual([
+    [`${STRANGER}~talk`, "pending"],
+    [`${standIn(A)}~talk`, "on"],
+  ]);
+});
+
+test("a stand-in who signed up and has since upgraded is counted as their DID", async () => {
+  const cal = await readCalendar(storeOf([oldEvent, oldJoin, from("did:zu:b", B)]), city);
+  expect(cal[0]?.joined).toEqual(["did:zu:b"]);
+});
+
+test("archived material shows with the real, its event followed to where that event is now", async () => {
+  const item = entry("arc/item", "notes", B, { kind: "note", title: "旧笔记", event: `${standIn(A)}~talk` }, { id: "i1" });
+  const again: Row = { type: "ev/event", by: X, key: "talk", body: { ...event("旧活动"), v02: { id: "e1", at: 500 } } };
+  const read = await readArchive(storeOf([oldEvent, item, from(X, A), again]), city);
+  expect(read.map((i) => [i.by, i.archived, i.body.event])).toEqual([[standIn(B), true, `${X}~talk`]]);
+});
+
+test("an archived card reads as its author's card", async () => {
+  const card = entry("site/card", "card", A, { name: "老阿", bio: "", links: [] }, { id: "c1" });
+  const v02 = await readV02(storeOf([card]), CITY, []);
+  expect(v02.of(Cards).map((c) => [c.by, c.body.name])).toEqual([[standIn(A), "老阿"]]);
+  expect(v02.links.old(X)).toBeUndefined();
+});
+
+test("any card of their own takes the place of the archived card, with or without v02 in it", async () => {
+  const card = entry("site/card", "card", A, { name: "老阿", bio: "", links: [] }, { id: "c1" });
+  const own: Row = { type: "site/card", by: X, key: "card", body: { name: "新阿", bio: "", links: [] } };
+  const store = storeOf([card, from(X, A), own]);
+  const v02 = await readV02(store, CITY, []);
+  const real = await Cards.list(store, { to: CITY, key: "card" });
+  expect(v02.with(Cards, real).map((c) => [c.by, c.body.name])).toEqual([[X, "新阿"]]);
+});
