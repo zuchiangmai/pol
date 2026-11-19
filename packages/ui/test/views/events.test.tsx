@@ -383,3 +383,23 @@ test("my events: one the person signed up for is under 你的活动 with their s
   await vi.waitFor(() => expect(asked).toEqual([TEA]), { timeout: 5000 });
   expect(page.textContent).toContain("茶会");
 });
+
+test("a host edits through V0.2's edit page, and the change reaches the app; someone else sees the public page", async () => {
+  const { api, asked } = app([ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
+  const box = await open(api, `${READING}/edit`);
+  await drawn(box, ".ev-title-in");
+  type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "读书夜");
+  await settle();
+  const save = [...box.querySelectorAll(".ev-go")].find((b) => b.textContent === "保存") as HTMLButtonElement;
+  save.click();
+  await settle();
+  expect(asked).toContainEqual(["edit", READING, expect.objectContaining({ title: "读书夜" })]);
+
+  // The edit address of an event the person does not host is its public page.
+  root?.unmount();
+  document.body.replaceChildren();
+  const other = await open(api, `${TEA}/edit`);
+  await drawn(other, ".ev-page");
+  expect(other.querySelector(".ev-title-in")).toBeNull();
+  expect(other.querySelector(".ev-page")?.textContent).toContain("茶会");
+});
