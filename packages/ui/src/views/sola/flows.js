@@ -3,7 +3,8 @@
    (groups, events: V0.2 read it from the page too, not through its server), and the toasts after a step.
    The sheets' HTML, buttons and words are V0.2's as they were. What they read and sign is the app's `api`
    (market/sola, packages/app-kit/src/views/sola.ts); the steps that need the city's login (code, login, logout,
-   retry, the automatic intake) wait for the city's Social Layer service, and say so where V0.2 said what went wrong.
+   retry) go through the city's Social Layer service, and say where V0.2 said what went wrong when it is not run or
+   refuses; the automatic intake has no job on pol's host and says so.
    flowsOf(os, api) answers V0.2's whole api: the app's, with these added on top. */
 import { useMemo } from "react";
 import { esc, sigil } from "../../v02/lib/ui.js";

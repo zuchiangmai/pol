@@ -5,15 +5,18 @@
 // them. Every reader answers at once, from what the app has already read;
 // `onChange` says when the answers changed.
 //
-// Two kinds of doing are here. Writing the app's own records works now.
-// Talking to Social Layer with the city's login (V0.2's server, the city's
-// Social Layer outbox) waits for the city's host to offer that service: until
-// then those methods reject with SERVICE_MISSING.
+// Two kinds of doing are here: writing the app's own records, and talking to
+// Social Layer with the city's login through the city's sola service
+// (packages/host/SERVICES.md). The service is optional: where the city does
+// not run it, `served()` is false and those methods reject with
+// SERVICE_MISSING. The host signs nothing for it: what was sent, and where it
+// stands, is a sola/sent signed by the curator or coordinator whose device
+// sent it (market/sola).
 
 /** The source name events taken in from Social Layer carry (V0.2's FROM). */
 export const FROM = "Social Layer";
 
-/** What a method that needs the city's Social Layer service rejects with until the host offers it (V0.2's words for it). */
+/** What a method that needs the city's Social Layer service rejects with where the city does not run it (V0.2's words). */
 export const SERVICE_MISSING = "此服务器未启用 Social Layer 发件箱";
 
 /** Social Layer's event kinds (sola-sdk types.ts). */
@@ -111,6 +114,9 @@ export interface SolaHost {
   readonly own?: boolean;
 }
 
+/** Who sees an event (V0.2's scope): only `public` ones go to Social Layer. */
+export type SolaScope = "public" | "polis" | "link";
+
 /** An event on the city's calendar, in the shape V0.2's views read (lib/ev.js). */
 export interface SolaEvent {
   /** The event's ref (`<host>~<key>`). */
@@ -125,8 +131,7 @@ export interface SolaEvent {
   /** Its time zone's name; empty: the viewer's. */
   readonly tz: string;
   readonly place: string;
-  /** pol's calendar is the city's public calendar. */
-  readonly scope: "public";
+  readonly scope: SolaScope;
   /** "ok" approved, "" waiting, "no" declined. */
   readonly review: "ok" | "" | "no";
   readonly state: "upcoming" | "cancelled";
@@ -144,7 +149,7 @@ export interface SolaEvent {
 
 export type SolaSendState = "sent" | "queued" | "pending" | "unlisted" | "cancelled" | "failed";
 
-/** Where one event stands on Social Layer, as the city's service last said. */
+/** Where one event stands on Social Layer, as the last send said (sola/sent). */
 export interface SolaSent {
   readonly state: SolaSendState;
   readonly url?: string;
@@ -168,10 +173,13 @@ export interface SolaAutoStatus {
   readonly next?: number;
 }
 
-/** What the city's Social Layer service says (V0.2's GET /sola/status), read from the records it signs as the city. */
+/**
+ * What the city's Social Layer service says (V0.2's GET /sola/status): its login, as sola/state answers, and where
+ * each event stands, as the sola/sent records say. A city signed out of Social Layer is `broken`.
+ */
 export interface SolaStatus {
   readonly on: boolean;
-  /** The login is held by the city's own host. */
+  /** The login is held by the city's own host (pol's city has one host: always). */
   readonly here: boolean;
   readonly broken: boolean;
   readonly account: SolaAccount | null;
@@ -288,7 +296,7 @@ export interface SolaApi {
   placeKey(place: string): string;
   /** The records reach the city: always, in pol (what waits is sent later). */
   online(): boolean;
-  /** Whether the city's Social Layer service is there. */
+  /** Whether the city runs its Social Layer service. */
   served(): boolean;
   onChange(listener: () => void): () => void;
   /** Reads again. */
@@ -316,15 +324,21 @@ export interface SolaApi {
   /** Puts a deleted event back. pol's calendar has no bin: rejects. */
   restore(c: SolaCity, e: SolaEvent): Promise<void>;
 
-  // The city's Social Layer service (V0.2's server): reject with SERVICE_MISSING until the host offers it.
-  /** POST /sola/code: Social Layer mails a code to `email`. */
+  // The city's Social Layer service (svc.sola): reject with SERVICE_MISSING where the city does not run it.
+  /** sola/code (a coordinator): Social Layer mails a code to `email`. */
   requestCode(c: SolaCity, email: string): Promise<void>;
-  /** POST /sola/login: the host trades the code for a login it keeps; answers the account. */
+  /** sola/login (a coordinator): the host trades the code for a login it keeps; answers the account. */
   login(c: SolaCity, email: string, code: string): Promise<{ readonly account: SolaAccount | null }>;
-  /** POST /sola/logout: the host forgets the city's login. */
+  /** sola/logout (a coordinator): the host forgets the city's login. */
   logout(c: SolaCity): Promise<void>;
-  /** POST /sola/retry: sends this event again now, without its venue when `novenue`. */
+  /**
+   * A curator or coordinator does now what the event wants on Social Layer (sola/push, or sola/cancel when it is
+   * cancelled or no longer to go), without its venue when `novenue`, and signs where it stands (sola/sent). Rejects
+   * with Social Layer's or the host's words when it fails; the failure is signed too.
+   */
   retry(e: SolaEvent, novenue?: boolean): Promise<void>;
-  /** POST /sola/agent, then sola/auto signed, then POST /sola/auto: hands the group's intake to the host's key. */
+  /** sola/pull: a group's coming events (or those between two times), as Social Layer has them. */
+  pull(c: SolaCity, group: string, between?: { readonly from: number; readonly to: number }): Promise<readonly SolaRemote[]>;
+  /** V0.2 handed a group's intake to its server's key. pol's host signs nothing on its own: rejects, saying so. */
   autoOn(c: SolaCity, f: SolaFollow, settings: SolaAutoSettings): Promise<void>;
 }

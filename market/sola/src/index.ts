@@ -6,8 +6,9 @@
 //
 // Where the page draws views (packages/ui), Social Layer is V0.2's: no page of
 // its own, small parts in the places 活动, 策展 and 大使馆 leave for it, all
-// handed one api (layer.ts). Elsewhere it is the page below. Sending itself,
-// and the automatic intake, wait on the city's Social Layer service.
+// handed one api (layer.ts). Elsewhere it is the page below. Sending goes
+// through the city's Social Layer service (svc.sola), which the app can do
+// without; the automatic intake has no job on the host and stays off.
 
 import {
   type AppContext,
@@ -21,18 +22,18 @@ import {
   readCalendar,
   ui,
 } from "@pol/app-kit";
-import { layerOf } from "./layer.ts";
+import { layerOf, OPTIONAL } from "./layer.ts";
 import { Binds, Picks, SIGNS } from "./records.ts";
 
 export const name = "sola";
-export const inject = PAGE_SERVICES;
+export const inject = { required: PAGE_SERVICES, optional: OPTIONAL } as const;
 export const grants: Grants = { keys: { types: [...SIGNS] } };
 export { Binds, Picks };
 
 /** The views it shows, by name (packages/ui/src/views/sola), each into the place V0.2 filled. */
 export const VIEWS = ["sola.out", "sola.new", "sola.review", "sola.row", "sola.place", "sola.section", "sola.today"] as const;
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], (typeof OPTIONAL)[number]>;
 type City = ReturnType<Ctx["city"]["now"]>;
 
 interface State {
@@ -113,7 +114,7 @@ export function apply(ctx: Ctx): void {
       ),
       ui.section(
         "活动",
-        ui.needs("Social Layer"),
+        ctx["svc.sola"] === undefined && ui.needs("Social Layer"),
         events.length === 0
           ? ui.empty(page.busy ? "正在读取…" : "没有将要举行的活动。")
           : ui.list(
