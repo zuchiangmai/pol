@@ -13,6 +13,9 @@
 // stands, is a sola/sent signed by the curator or coordinator whose device
 // sent it (market/sola).
 
+/** What Social Layer's own page rejects a change with for someone out of office. */
+export const NOT_IN_OFFICE = "仅协调者和策展人可设置发送";
+
 /** The source name events taken in from Social Layer carry (V0.2's FROM). */
 export const FROM = "Social Layer";
 
@@ -344,4 +347,44 @@ export interface SolaApi {
    * as `key`; the host then takes the group's events in, signed by the city (packages/host sola-intake.ts).
    */
   autoOn(c: SolaCity, f: SolaFollow, settings: SolaAutoSettings): Promise<void>;
+}
+
+/** One of the city's coming events on Social Layer's own page, and whether the city sends it. */
+export interface SolaBoardEvent {
+  /** The event's ref (`<host>~<key>`). */
+  readonly id: string;
+  readonly title: string;
+  readonly start: number;
+  /** Its time zone's name; empty: the viewer's. */
+  readonly tz: string;
+  /** Whether someone in office picked it to be sent. */
+  readonly send: boolean;
+}
+
+/** What Social Layer's own page shows: the group the city sends to, whether sending is on, the coming events. */
+export interface SolaBoardRead {
+  readonly group: string;
+  readonly on: boolean;
+  readonly events: readonly SolaBoardEvent[];
+}
+
+/**
+ * What Social Layer hands to its own page (ctx.slots.show("sola", board)): the group the city sends to and which
+ * of its coming events go, set by a coordinator or a curator. V0.2 gave the app no page; this is pol's. Readers
+ * answer at once from what the app has read; `watch` says when they changed.
+ */
+export interface SolaBoard {
+  /** Whether the person may set what is sent: a coordinator or a curator. */
+  may(): boolean;
+  /** Whether the city runs its Social Layer service. */
+  served(): boolean;
+  /** What was read; null until the first reading is done, and for someone out of office. */
+  read(): SolaBoardRead | null;
+  /** Reads again. */
+  load(): void;
+  watch(listener: () => void): () => void;
+  /** Sets the group and whether sending is on; rejects with NOT_IN_OFFICE for someone out of office. */
+  save(group: string, on: boolean): Promise<void>;
+  /** Says whether the event is sent; rejects with NOT_IN_OFFICE for someone out of office. */
+  pick(id: string, send: boolean): Promise<void>;
 }
