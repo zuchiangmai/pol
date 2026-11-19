@@ -27,6 +27,7 @@ import {
   type SeenBody,
 } from "@pol/app-kit";
 import type { RecordClient } from "@pol/device";
+import { domain } from "@pol/ui/words";
 
 /** One keepsake on the person's passport. */
 export interface Badge {
@@ -111,11 +112,13 @@ export function stampDate(b: Pick<Badge, "start" | "tz">): string {
   return `${part("year")}.${part("month")}.${part("day")}`;
 }
 
+const tPol = domain("pol-passport");
+
 /**
  * A keepsake as an Open Badges credential, which V0.2 offered (lib/ob.js).
  * Not yet: the credential's issuer is the city, so its key must sign it, and
  * the city's key is on its host, which signs no credentials for residents.
  */
 export function openBadge(_b: Badge): never {
-  throw new Error("导出凭证要由本城签发：pol 的城还不为纪念章签发 Open Badges 凭证");
+  throw new Error(tPol("导出凭证要由本城签发：pol 的城还不为纪念章签发 Open Badges 凭证"));
 }
