@@ -6,6 +6,8 @@ import { defineConfig, type Plugin } from "vite";
 // passed to it, so that the page and its host share one origin, as they do
 // when the host serves the page.
 const host = process.env.POL_HOST ?? "http://127.0.0.1:4100";
+// The iroh relay of 在地传输 (同网), at /relay as the deployments' nginx puts it (deploy/*/locations): a websocket.
+const relay = process.env.POL_RELAY ?? "http://127.0.0.1:3340";
 
 /**
  * Writes precache.json into the build: every file of the release, for the
@@ -38,7 +40,12 @@ function precacheList(): Plugin {
 
 export default defineConfig({
   root: import.meta.dirname,
-  server: { proxy: { "/.well-known": { target: host, changeOrigin: false } } },
+  server: {
+    proxy: {
+      "/.well-known": { target: host, changeOrigin: false },
+      "/relay": { target: relay, ws: true, changeOrigin: false },
+    },
+  },
   plugins: [precacheList()],
   // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker.
   worker: { format: "es" },

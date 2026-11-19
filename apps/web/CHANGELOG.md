@@ -4,6 +4,7 @@
 
 ## 0.6.22 — 2026-11-19
 
+- 开发服务器把 `/relay`（websocket）转给本机的 iroh 中继（`POL_RELAY`，默认 `127.0.0.1:3340`），和部署里 nginx 的做法一样，在本机就能试在地传输。
 - `public/near/`：同网的 iroh 端点，V0.2 编好的 `near.js` 和 `near_bg.wasm` 原样搬来，`README.md` 写来源和怎么重编。在地传输第一次打开同网时才载入。
 - service worker 安装时不预取 `/near/`（约 2 MB 的 wasm），等设备要用时再存；新测试卡住这一条。
 
