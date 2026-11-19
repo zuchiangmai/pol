@@ -4,7 +4,8 @@
    只有日期的写当地零点，并在 detail.precision = "day" 注明（库不变式 3）。 */
 import { allowedUnits } from "../metrics/units.ts";
 import type { Db } from "./engine.ts";
-import { begin, finish, HealthDbError, type ObsRow, type WriteResult, write } from "./write.ts";
+import { erase } from "./erase.ts";
+import { begin, finish, HealthDbError, type ObsRow, parseMeta, type WriteResult, write } from "./write.ts";
 
 export interface ManualEntry {
   metric: string;
@@ -53,5 +54,65 @@ export function enterManual(db: Db, entries: readonly ManualEntry[], opts: { uid
     const res = write(db, importId, rows);
     finish(db, importId, opts);
     return { ...res, importId };
+  });
+}
+
+/** pol: one entry the person made by hand, by its measure (metric.code) and its time. */
+export interface ManualKey {
+  code: string;
+  start_ms: number;
+}
+
+/** The import that delivered the entry at `key`, and how many rows that import holds now. Throws no_row when there is no such entry. */
+function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
+  const row = db.all<{ import_id: number }>(
+    `SELECT o.import_id FROM observation o
+       JOIN metric m ON m.id = o.metric_id
+       JOIN source s ON s.id = o.source_id
+      WHERE m.code = ? AND o.start_ms = ? AND s.connector = ? AND s.external_id = ?`,
+    [key.code, key.start_ms, MANUAL_SOURCE.connector, MANUAL_SOURCE.externalId],
+  )[0];
+  if (!row) throw new HealthDbError("no_row", `${key.code} ${key.start_ms}`);
+  const importId = Number(row.import_id);
+  const span = parseMeta(db.all<{ meta: string | null }>("SELECT meta FROM import WHERE id = ?", [importId])[0]?.meta).span ?? {};
+  let rows = 0;
+  for (const [id, [from, to]] of Object.entries(span))
+    rows += Number(
+      db.all<{ n: number }>("SELECT count(*) AS n FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ?", [
+        Number(id),
+        from,
+        to,
+        importId,
+      ])[0].n,
+    );
+  return { importId, rows };
+}
+
+/**
+ * pol: deletes an entry the person made by hand. Each manual save is an import of its own (enterManual), so the
+ * entry goes by erasing that import: the import stays as a tombstone, and a backup merged later does not bring the
+ * entry back (merge.ts). An import that holds other rows too is not erased (import_state), so nothing else goes.
+ */
+export function removeManual(db: Db, key: ManualKey, opts: { now?: number } = {}): void {
+  db.tx(() => {
+    const { importId, rows } = ownerOf(db, key);
+    if (rows !== 1) throw new HealthDbError("import_state", `${rows} rows`);
+    erase(db, importId, opts);
+  });
+}
+
+/**
+ * pol: replaces an entry the person made by hand with `entry`, in one transaction. At the same measure and time the
+ * new import takes the row over (the larger uid wins); at another time the old entry is removed as removeManual does. A value
+ * the database refuses changes nothing (rejected).
+ */
+export function editManual(db: Db, key: ManualKey, entry: ManualEntry, opts: { now?: number } = {}): WriteResult & { importId: number } {
+  return db.tx(() => {
+    ownerOf(db, key);
+    const res = enterManual(db, [entry], opts);
+    if (Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
+    const at = "date" in entry.at ? localMidnight(entry.at.date, entry.at.tz_min) : entry.at.ms;
+    if (entry.metric !== key.code || at !== key.start_ms) removeManual(db, key, opts);
+    return res;
   });
 }

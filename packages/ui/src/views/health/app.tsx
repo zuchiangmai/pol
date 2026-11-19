@@ -18,17 +18,18 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { domain } from "../../v02/lib/i18n.js";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps, ViewOs } from "./deps.ts";
-import { DbNotice, DbPage, Home } from "./home.tsx";
+import { DbNotice, DbPage, Home, Notice } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
 import { Manual } from "./manual.tsx";
 import { dbView } from "./model.ts";
 import { More } from "./more.tsx";
-import { SheetHost, SideNav, Tabs } from "./parts.tsx";
+import { SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
 import { Progress, progressOf } from "./progress.tsx";
+import { EditRecord } from "./record.tsx";
 import { Review } from "./review.tsx";
 import { SecaReport } from "./seca.tsx";
 import { SecaSelf } from "./seca-self.tsx";
@@ -64,6 +65,10 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   const [fresh, setFresh] = useState(0);
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
+  /* pol: the value entered by hand that is open on the board (record.tsx); another page closes it */
+  const [editing, setEditing] = useState<LatestRow | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sub is the page; moving to another one closes what was open
+  useEffect(() => setEditing(null), [sub]);
   const poller = useRef<Poller | null>(null);
   /* 点了「重试」：按钮写「正在打开…」、灰着，直到这次打开有结果（每 3 秒的自动重试不算，免得字一闪一闪） */
   const [trying, setTrying] = useState(false);
@@ -168,10 +173,12 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   const nameOf = useCallback((id: string) => id.slice(0, 8), []);
   const device = deviceOf(sub);
   const secaDevice = secaDeviceOf(sub);
+  /* pol: a device's code leads here from the phone's camera too; without the lab service the device takes no one */
+  const closedDevice = (device !== null || secaDevice !== null) && !deps.offers.lab;
   /* seca 自助检测的保底：点了开始以后关了页面，下次打开健康应用（库开好时）再取一次结果；在检测页上由检测页自己取 */
   const onSecaPage = secaDevice !== null;
   useEffect(() => {
-    if (!ready || onSecaPage) return;
+    if (!ready || onSecaPage || !deps.offers.lab) return;
     let live = true;
     void (async () => {
       if (!(await deps.seca.pending())) return;
@@ -188,7 +195,7 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   /* WHOOP：库开好时同步一次（sync 自己看离上次够不够 1 小时）。授权跳回来的那一页自己同步 */
   const onWhoopPage = sub === "whoop";
   useEffect(() => {
-    if (!ready || onWhoopPage) return;
+    if (!ready || onWhoopPage || !deps.offers.whoop) return;
     let live = true;
     void deps.whoop
       .sync()
@@ -232,7 +239,14 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
   else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
-  else if (sub === "privacy") page = <Privacy back={toMore} />;
+  else if (sub === "privacy") page = <Privacy back={toMore} offers={deps.offers} />;
+  else if (closedDevice)
+    page = (
+      <div className="h-page">
+        <TopBar title={device ? t("自助检测") : t("身体成分检测")} back="page" onBack={up} />
+        <Notice title={t("此设备暂不开放自助")} />
+      </div>
+    );
   else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
   else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} />;
   else if (sub === "add") {
@@ -248,23 +262,27 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   } else {
     at = "home";
     page = (
-      <Home
-        view={view}
-        rows={rows}
-        scans={scans}
-        counts={counts}
-        fresh={fresh}
-        dropped={dropped}
-        first={first}
-        onDismissFirst={() => setTip(false)}
-        onDismissFresh={() => setFresh(0)}
-        onRetry={retryNow}
-        trying={trying}
-        readFailed={readFailed}
-        onReload={refresh}
-        go={go}
-        nameOf={nameOf}
-      />
+      <>
+        <Home
+          view={view}
+          rows={rows}
+          scans={scans}
+          counts={counts}
+          fresh={fresh}
+          dropped={dropped}
+          first={first}
+          onDismissFirst={() => setTip(false)}
+          onDismissFresh={() => setFresh(0)}
+          onRetry={retryNow}
+          trying={trying}
+          readFailed={readFailed}
+          onReload={refresh}
+          go={go}
+          nameOf={nameOf}
+          open={setEditing}
+        />
+        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
+      </>
     );
   }
 

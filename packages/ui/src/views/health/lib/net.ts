@@ -24,10 +24,13 @@
 // - GET /h/1/models/<sha256> (ocr/models.ts): the lab-report reader's model
 //   files (public, checked by hash).            -> modelBase, waits for model files on the host.
 
+/** A service health used in V0.2 that pol's host may not offer. */
+export type Service = "lab" | "whoop" | "models";
+
 /** A service health used in V0.2 that pol's host does not offer yet. */
 export class NoService extends Error {
   override name = "NoService";
-  constructor(readonly service: "lab" | "whoop" | "models") {
+  constructor(readonly service: Service) {
     super(
       service === "lab"
         ? "the city's lab service (self-service codes, seca scans) is not on pol's host yet"
@@ -59,6 +62,16 @@ export function whoop(_path: string, _init?: RequestInit): Promise<never> {
  */
 export function modelBase(): string {
   return "";
+}
+
+/**
+ * Whether pol's host offers a service, read from the functions above: the
+ * model files when modelBase names where they are; the lab service and the
+ * WHOOP relay never, since labPost, labGet and whoop refuse every call. The
+ * screens hide what needs a service that is not offered.
+ */
+export function offers(service: Service): boolean {
+  return service === "models" ? modelBase() !== "" : false;
 }
 
 /**

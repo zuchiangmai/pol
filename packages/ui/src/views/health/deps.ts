@@ -13,7 +13,7 @@ import { cacheStore, modelsCached } from "./lib/health/ocr/models.ts";
 import type { HealthOs } from "./lib/health/os.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
-import { modelBase, net } from "./lib/net.ts";
+import { modelBase, net, offers, type Service } from "./lib/net.ts";
 import { createOcrClient, type OcrClient } from "./ocr-client.ts";
 import { polKeyStore } from "./pol-keys.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
@@ -37,6 +37,9 @@ export interface Deps {
   canRegister: boolean;
   /** 有检测室公钥清单：收件循环才会发请求（协议 0）。没有就不起轮询、不显示收件进度 */
   receiving: boolean;
+  /** pol: which of V0.2's services the host offers (lib/net.ts offers). What needs one that is not offered is not shown:
+      lab, the device codes (检测室, self-service, seca); whoop, WHOOP; models, the lab-report reader (化验单拍照) */
+  offers: Readonly<Record<Service, boolean>>;
   now(): number;
   /** 文字 → 二维码 SVG */
   qr(text: string): Promise<string>;
@@ -156,6 +159,7 @@ export async function createDeps(
     /* pol: the code needs only the person's DID and a key made here; results come in as records */
     canRegister: me !== "",
     receiving: me !== "",
+    offers: { lab: offers("lab"), whoop: offers("whoop"), models: offers("models") },
     now: () => Date.now(),
     qr: async (text) => String(await qr(text)),
     scan: (title, hint, onCode) => void scan(os, title, hint, onCode),
