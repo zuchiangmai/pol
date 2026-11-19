@@ -3,14 +3,30 @@
 //              mime: the recorder's audio type; tr: the language the captions were translated into.
 //   tape/mark  key newKey; body { take: <take ref>, at: ms from the start, text? }
 //              V0.2's mark is a moment alone; a mark written on the page below also says what happened.
-//   tape/part  key <take key>-p<n>; body { take, n, file, size, t0, dur, mime, lv }: one file of the take
-//              (V0.2 cuts one every five minutes); the bytes are kept by the city's file service under `file`.
-//   tape/text  key newKey; body { take, segs: [{ t, d, sp, text }], tr? }: sentences of the transcript.
+//   tape/part  key <take key>-p<n>; body { take, n, file, size, t0, dur, mime, lv, blob? }: one file of the take
+//              (V0.2 cuts one every five minutes). `file` names the bytes: their CID (V0.2 and pol's first
+//              version wrote a SHA-256 there, with no file behind it); `blob` is the blob reference that makes
+//              the city's host take and keep the file (ctx.files).
+//   tape/text  key newKey, or <take key>-p<n> for what the city's speech-to-text service wrote of part n;
+//              body { take, segs: [{ t, d, sp, text }], tr? }: sentences of the transcript.
 //   arc/item   a finished take put into the archive as a note; key: tape-<take key>.
 // Standing is judged where records are read: a take counts only from a
 // resident, and a mark, a part or a transcript only from the recorder of its take.
 
-import { type Infer, type Item, record, s } from "@pol/app-kit";
+import { type Infer, type Item, record, type Schema, s } from "@pol/app-kit";
+import type { BlobRef } from "@pol/zu";
+
+/**
+ * A blob reference as a record holds it. Checked by its shape only: its CID is the kernel's, and an app's own copy
+ * of @pol/zu would not take it for one of its own (instanceof).
+ */
+const BlobShape: Schema<BlobRef> = {
+  is: (x: unknown): x is BlobRef => {
+    if (x === null || typeof x !== "object") return false;
+    const map = x as Record<string, unknown>;
+    return map.$type === "blob" && typeof map.mime === "string" && typeof map.ref === "object" && map.ref !== null;
+  },
+};
 
 const TakeBody = s.object({
   event: s.string(600),
@@ -30,6 +46,7 @@ const PartBody = s.object({
   dur: s.int(),
   mime: s.string(60),
   lv: s.string(3600),
+  blob: s.optional(BlobShape),
 });
 const Seg = s.object({ t: s.int(), d: s.int(), sp: s.string(8), text: s.string(2000) });
 const TextBody = s.object({ take: s.string(600), segs: s.array(Seg, 2000), tr: s.optional(s.string(20_000)) });

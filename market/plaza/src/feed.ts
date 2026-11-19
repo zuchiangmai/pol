@@ -7,12 +7,20 @@
 // Which bands are presented follows pol's rule (see index.ts): while no
 // plaza/show from someone in office counts, every band is; once one does,
 // only the shown ones are. `marks` says so for every band.
+//
+// Material is the archive's links and notes (arc/item) and its pictures and
+// documents (arc/file); a picture is named by its CID for the view to show
+// through os.file.
 
 import {
   type AppContext,
   type Material as ArchiveItem,
+  type FileMaterial,
+  FileMaterials,
   type Happening,
+  Hidden,
   type Item,
+  Marks,
   type PAGE_SERVICES,
   type RecordType,
   readArchive,
@@ -20,6 +28,7 @@ import {
   ref,
 } from "@pol/app-kit";
 import type { Band, Material, PlazaApi, PlazaState, Soon } from "@pol/app-kit/views/plaza";
+import type { CityView } from "@pol/device";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -42,38 +51,87 @@ export const snip = (text: string, max: number): string => {
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
 };
 
-/** Where an event stands now, in V0.2's words. pol's events have no host-pressed start or end: time alone decides. */
+/** Where an event stands now, in V0.2's words: what a host pressed (started, ended, cancelled), else the time. */
 export function phaseOf(e: Happening, now: number): string {
-  if (e.standing === "cancelled") return "cancelled";
+  if (e.standing === "cancelled" || e.body.state === "cancelled") return "cancelled";
+  if (e.body.state === "ended") return "ended";
+  if (e.body.state === "live") return now > e.body.end + 12 * 3_600_000 ? "past" : "live";
   if (now > e.body.end) return "past";
   if (now >= e.body.start) return "due";
   return "upcoming";
 }
 
+/**
+ * The archive's pictures and documents as the city's other pages see them: readArchive's rule for arc/item (the
+ * shared kind reads arc/item only), applied to arc/file. What someone in office hid, what its author or a
+ * coordinator in office put away, and what its author keeps to themselves are left out.
+ */
+export async function readFiles(store: Ctx["store"], city: CityView): Promise<Item<FileMaterial>[]> {
+  const [files, hidden, marks] = await Promise.all([
+    FileMaterials.list(store, { to: city.did }),
+    Hidden.list(store, { to: city.did }),
+    Marks.list(store, { to: city.did }),
+  ]);
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const authors = new Map(files.map((f) => [ref(f.by, f.key), f.by]));
+  for (const mark of marks) {
+    if (mark.body.to === "open") continue;
+    if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
+  }
+  return files.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
+}
+
+const num = (v: number | undefined): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+
 /** One event's material as the wall draws it: by kind, then newest first; identical links folded into one. */
-export function materialsOf(items: readonly Item<ArchiveItem>[]): Material[] {
+export function materialsOf(items: readonly Item<ArchiveItem>[], files: readonly Item<FileMaterial>[] = []): Material[] {
   const out: Material[] = [];
   const links = new Map<string, Material>();
+  for (const f of files) {
+    const image = f.body.kind === "image";
+    const pic = image ? { cid: f.body.file.cid, type: f.body.file.type } : f.body.cover;
+    out.push({
+      id: ref(f.by, f.key),
+      kind: image ? "image" : "file",
+      title: f.body.title,
+      body: "",
+      pic: pic?.cid ?? "",
+      picType: pic?.type ?? "",
+      w: num(image ? f.body.w : f.body.cover?.w),
+      h: num(image ? f.body.h : f.body.cover?.h),
+      dur: 0,
+      pages: num(f.body.pages),
+      site: "",
+      n: 1,
+      done: false,
+      at: f.at,
+    });
+  }
   for (const item of items) {
     const kind = item.body.kind === "link" ? "link" : "text";
     const title = item.body.title;
+    const pic = kind === "link" ? item.body.pic : undefined;
     const m: Material = {
       id: ref(item.by, item.key),
       kind,
       title,
       body: kind === "text" ? snip(item.body.text || title, BODY_MAX) : "",
-      pic: "",
-      w: 0,
-      h: 0,
+      pic: pic?.cid ?? "",
+      picType: pic?.type ?? "",
+      w: num(pic?.w),
+      h: num(pic?.h),
       dur: 0,
       pages: 0,
-      site: "",
+      site: kind === "link" ? (item.body.site ?? "") : "",
       n: 1,
       done: false,
       at: item.at,
     };
     if (kind === "link") {
-      const key = `${item.body.url ?? ""}\u0000${title}`;
+      // The same address and the same card are one (V0.2's): a card fetched for one and not the other stays apart.
+      const key = `${item.body.url ?? ""}\u0000${title}\u0000${m.pic}`;
       const was = links.get(key);
       if (was) {
         was.n++;
@@ -87,23 +145,33 @@ export function materialsOf(items: readonly Item<ArchiveItem>[]): Material[] {
 }
 
 /** The events on the city's calendar with material, one band each, latest start first. */
-export function bandsOf(calendar: readonly Happening[], archive: readonly Item<ArchiveItem>[], now: number): Band[] {
+export function bandsOf(
+  calendar: readonly Happening[],
+  archive: readonly Item<ArchiveItem>[],
+  now: number,
+  files: readonly Item<FileMaterial>[] = [],
+): Band[] {
   const byEvent = new Map<string, Item<ArchiveItem>[]>();
   for (const item of archive) {
     const of = item.body.event;
     if (of !== undefined) byEvent.set(of, [...(byEvent.get(of) ?? []), item]);
   }
+  const filesOf = new Map<string, Item<FileMaterial>[]>();
+  for (const f of files) {
+    const of = f.body.event;
+    if (of !== undefined) filesOf.set(of, [...(filesOf.get(of) ?? []), f]);
+  }
   const out: Band[] = [];
   for (const e of calendar) {
     if (e.standing !== "on") continue;
-    const mats = materialsOf(byEvent.get(e.ref) ?? []);
+    const mats = materialsOf(byEvent.get(e.ref) ?? [], filesOf.get(e.ref) ?? []);
     if (mats.length === 0) continue;
     out.push({
       id: e.ref,
       title: e.body.title,
       start: e.body.start,
       end: e.body.end,
-      tz: "",
+      tz: e.body.tz ?? "",
       place: e.body.place,
       phase: phaseOf(e, now),
       count: mats.length,
@@ -122,7 +190,7 @@ export function soonOf(calendar: readonly Happening[], now: number): Soon[] {
       id: e.ref,
       title: e.body.title,
       start: e.body.start,
-      tz: "",
+      tz: e.body.tz ?? "",
       place: e.body.place,
       phase: phaseOf(e, now),
       href: `/events/${e.ref}`,
@@ -140,6 +208,7 @@ interface Read {
   readonly city: { id: string; name: string; count: number };
   readonly calendar: readonly Happening[];
   readonly archive: readonly Item<ArchiveItem>[];
+  readonly files: readonly Item<FileMaterial>[];
   /** The refs shown by someone in office, with who showed each. */
   readonly shown: ReadonlyMap<string, ReadonlySet<string>>;
   readonly offices: ReadonlySet<string>;
@@ -168,9 +237,10 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaApi {
     reading = true;
     try {
       const city = await ctx.city.refresh();
-      const [calendar, archive, shows] = await Promise.all([
+      const [calendar, archive, files, shows] = await Promise.all([
         readCalendar(ctx.store, city),
         readArchive(ctx.store, city),
+        readFiles(ctx.store, city),
         Shows.list(ctx.store, { to: city.did }),
       ]);
       const offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
@@ -179,7 +249,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaApi {
         if (!offices.has(show.by)) continue;
         shown.set(show.key, new Set([...(shown.get(show.key) ?? []), show.by]));
       }
-      read = { city: { id: city.did, name: city.label, count: city.residents.length }, calendar, archive, shown, offices };
+      read = { city: { id: city.did, name: city.label, count: city.residents.length }, calendar, archive, files, shown, offices };
     } finally {
       reading = false;
     }
@@ -206,7 +276,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaApi {
     const now = ctx.clock.now();
     const minute = Math.floor(now / 60_000);
     if (state?.read === read && state.minute === minute && state.me === me()) return state.value;
-    const bands = bandsOf(read.calendar, read.archive, now);
+    const bands = bandsOf(read.calendar, read.archive, now, read.files);
     const value: PlazaState = {
       city: read.city,
       soon: soonOf(read.calendar, now),

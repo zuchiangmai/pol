@@ -3,9 +3,26 @@
 // read from this device and kept in memory, so the views never wait; and the
 // actions, each judged here before anything is signed. The compartment has
 // no clock, no timer and no network: the time is ctx.clock's.
+//
+// A deck's bytes are kept on this device at once (ctx.files) and the project
+// record carries each file's blob reference, so the city's host takes the
+// file once it holds the record. Link cards come from the city's link service
+// (svc.link, optional).
 
-import { type AppContext, type Happening, newKey, type PAGE_SERVICES, readCalendar, ref } from "@pol/app-kit";
 import {
+  type AppContext,
+  Events,
+  type Happening,
+  HostLists,
+  hostsOf,
+  newKey,
+  type PAGE_SERVICES,
+  readCalendar,
+  ref,
+  reviewersOf,
+} from "@pol/app-kit";
+import {
+  FILE_MAX,
   FILE_TYPES,
   type HackApi,
   type Hackathon,
@@ -16,26 +33,40 @@ import {
   NAME_MAX,
   TEAM_MAX,
 } from "@pol/app-kit/views/hack";
+import type { BlobRef } from "@pol/zu";
 import { Edits, Joins, Opens, Projects, Ranks, Scores, Setups } from "./records.ts";
 import { cleanFiles, cleanLinks, type HackRecords, hackathon, NO_RECORDS } from "./rules.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.link">;
 
-/** pol's calendar entry as V0.2's hackathon reads an event. */
-export function eventOf(e: Happening, city: string): HackEvent {
+/** pol's calendar entry as V0.2's hackathon reads an event; `log`: its host list over time. */
+export function eventOf(
+  e: Happening,
+  city: string,
+  log: HackEvent["hostLog"] = [{ at: Number.NEGATIVE_INFINITY, hosts: [e.host] }],
+): HackEvent {
   return {
     id: e.ref,
     title: e.body.title,
     start: e.body.start,
     end: e.body.end,
     host: e.host,
+    hosts: e.hosts ?? [e.host],
+    hostLog: log,
     by: e.host,
     going: new Set(e.joined),
     here: new Set(e.seen),
-    tz: undefined,
+    tz: e.body.tz,
     polis: city,
   };
 }
+
+/** The blob reference each file entry of a project carries, so the city's host keeps the file. */
+const blobOf = (entry: unknown): BlobRef | undefined => {
+  if (entry === null || typeof entry !== "object") return undefined;
+  const blob = (entry as { blob?: unknown }).blob;
+  return blob !== null && typeof blob === "object" && (blob as { $type?: unknown }).$type === "blob" ? (blob as BlobRef) : undefined;
+};
 
 interface Read {
   readonly city: string;
@@ -43,11 +74,6 @@ interface Read {
   readonly world: ReadonlyMap<string, HackEvent>;
   readonly records: HackRecords;
 }
-
-/** Waits for the file service (V0.2's media.js): the kernel does not carry files yet. */
-const noFiles = (): never => {
-  throw new Error("files are not carried yet");
-};
 
 /** The api, and for the app's own page a way to wait for a reading. */
 export type Desk = HackApi & { refresh(): Promise<void> };
@@ -60,6 +86,8 @@ export function deskOf(ctx: Ctx): Desk {
   // The reading under way, and at most one more queued behind it.
   let chain: Promise<void> = Promise.resolve();
   let queued: Promise<void> | undefined;
+  /** Blob references by CID: of the decks kept here, and of those the records carry. */
+  const blobs = new Map<string, BlobRef>();
 
   const say = (): void => {
     for (const listener of [...listeners]) listener();
@@ -68,8 +96,10 @@ export function deskOf(ctx: Ctx): Desk {
   const readOnce = async (): Promise<void> => {
     const view = await ctx.city.refresh();
     const to = view.did;
-    const [calendar, setups, projects, edits, joins, scores, ranks, opens] = await Promise.all([
+    const [calendar, events, lists, setups, projects, edits, joins, scores, ranks, opens] = await Promise.all([
       readCalendar(ctx.store, view),
+      Events.list(ctx.store, { to }),
+      HostLists.list(ctx.store, { to }),
       Setups.list(ctx.store, { to }),
       Projects.list(ctx.store, { to }),
       Edits.list(ctx.store, { to }),
@@ -78,10 +108,19 @@ export function deskOf(ctx: Ctx): Desk {
       Ranks.list(ctx.store, { to }),
       Opens.list(ctx.store, { to }),
     ]);
+    const reviewers = reviewersOf(view);
+    const logs = new Map(events.map((e) => [ref(e.by, e.key), hostsOf(e, lists, reviewers).map((t) => ({ at: t.at, hosts: t.hosts }))]));
+    // The blob references of the files projects carry: an edit that keeps a file carries its reference on.
+    for (const p of [...projects, ...edits]) {
+      for (const f of p.body.files ?? []) {
+        const blob = blobOf(f);
+        if (blob) blobs.set(f.file, blob);
+      }
+    }
     read = {
       city: to,
       coordinators: new Set(view.holders.coordinator),
-      world: new Map(calendar.map((e) => [e.ref, eventOf(e, to)])),
+      world: new Map(calendar.map((e) => [e.ref, eventOf(e, to, logs.get(e.ref))])),
       records: { setups, projects, edits, joins, scores, ranks, opens },
     };
     folded = new Map();
@@ -128,7 +167,11 @@ export function deskOf(ctx: Ctx): Desk {
       about: input.about.trim().slice(0, 4000),
       members: [by, ...team],
       links,
-      files: cleanFiles(input.files),
+      // Each file with its blob reference, when this device knows it, so the city's host takes the file.
+      files: cleanFiles(input.files).map((f) => {
+        const blob = blobs.get(f.file);
+        return blob ? { ...f, blob } : f;
+      }),
     };
   };
   const written = async (work: () => Promise<void>): Promise<void> => {
@@ -268,11 +311,25 @@ export function deskOf(ctx: Ctx): Desk {
         await Opens.put(ctx.store, { key: e.id, to: ctx.city.now().did, body: { ids } });
       }),
 
-    keepDeck: async () => noFiles(),
-    deckBytes: async () => noFiles(),
-    // Waits for the city's link service (V0.2's server/link.py).
-    linkCard: async () => {
-      throw new Error("link cards are not fetched yet");
+    async keepDeck(bytes, type) {
+      if (FILE_TYPES[type] === undefined) throw new Error("仅支持 PDF 和 PPTX");
+      if (bytes.length > FILE_MAX) throw new Error("文件过大，上限为 50 MB");
+      const kept = await ctx.files.put(bytes, type);
+      blobs.set(kept.cid, kept.ref);
+      return { file: kept.cid, size: kept.size, type: kept.type };
+    },
+    async deckBytes(file) {
+      const bytes = await ctx.files.read(file.file);
+      if (bytes === undefined) throw new Error("无法读取此文件");
+      return bytes;
+    },
+    linksOn: () => ctx["svc.link"] !== undefined,
+    async linkCard(url) {
+      const link = ctx["svc.link"];
+      if (!link) return null;
+      const card = await link.call("card", { url });
+      const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+      return { title: text(card.title, 120), desc: text(card.desc, 280), site: text(card.site, 60) };
     },
   };
 }

@@ -2,43 +2,97 @@
 // city's events, each one's thoughts, likes and hides, read from the records
 // on this device and kept in memory, so the view never waits. The app's
 // compartment has no clock, no timer and no network; the time is ctx.clock's.
-// Polling the city's AI and anything else that needs a timer or the page is
-// the view's side (packages/ui/src/views/live/flows.js).
+// Polling and anything else that needs a timer or the page is the view's side
+// (packages/ui/src/views/live/flows.js).
+//
+// The room's views: when the page pokes and the summary is stale, the device of
+// someone who moderates the event asks the city's AI service (svc.ai,
+// optional) with V0.2's prompt (summary.ts) and signs the summary as a
+// live/view record; every device draws the newest one a moderator signed.
+// Others only read. Live captions came through V0.2's relay from a recorder's
+// stream; the city has no such service, so there are none.
 
-import { type AppContext, type Happening, type Item, Materials, newKey, type PAGE_SERVICES, readCalendar, ref } from "@pol/app-kit";
-import { type LiveEvent, type LiveRoom, type LiveState, openSays, SAY_MAX, type Thought } from "@pol/app-kit/views/live";
-import { type Asked, type Heard, missingOf, nextAsk, place } from "./place.ts";
-import { Hides, Leans, type Say, Says } from "./records.ts";
+import {
+  type AppContext,
+  clock,
+  type Happening,
+  type Item,
+  Materials,
+  newKey,
+  type PAGE_SERVICES,
+  readCalendar,
+  ref,
+  reviewersOf,
+} from "@pol/app-kit";
+import {
+  agreed,
+  type LiveEvent,
+  type LiveRoom,
+  type LiveState,
+  openSays,
+  SAY_MAX,
+  seatOrder,
+  type Thought,
+  thoughtsOf,
+  type ViewDoc,
+} from "@pol/app-kit/views/live";
+import { type Asked, type Heard, missingOf, nextAsk, pendingOf, place } from "./place.ts";
+import { Hides, Leans, Parts, type Say, Says, Takes, type ViewBody, Views } from "./records.ts";
+import {
+  AFTER_END,
+  answerOf,
+  BACKOFF_MS,
+  CALLS_MAX,
+  GAP_MS,
+  goneOf,
+  merge,
+  OUT_TOKENS,
+  outOf,
+  pick,
+  stale,
+  viewsPrompt,
+} from "./summary.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.ai">;
 
-/** Not here yet: the city's AI that summarises the room (V0.2's /live/view), and speech-to-text for captions. */
-const NO_AI = "the city's AI service is not carried yet: the room's views cannot be summarised";
-const NO_STT = "the city's speech-to-text service is not carried yet: there are no captions";
+/** Live captions came from a recorder's stream through V0.2's relay; the city has no such service. */
+const NO_STT = "live captions need a speech-to-text stream the city does not give: there are none";
+/** How long a recording may be quiet and still count as on air: a part is five minutes, and a little more (V0.2's QUIET_MS). */
+const QUIET_MS = 7 * 60_000;
 /** Not here yet: an alias for each event (V0.2's os.alias), under which an unnamed thought is signed. */
 const NO_ALIAS = "匿名发布要用这一场的化名，pol 还没有化名；请选「署名」发布";
 const NOT_RESIDENT = "本城居民才能发表。";
 const NOT_HOST = "只有主办能这样做";
 const NOT_MINE = "这条是另一位主办隐藏的，只有隐藏的人能恢复";
 
-/** An event of the city's calendar as V0.2's live page reads one. */
-export function eventOf(e: Happening, city: string, mods: readonly string[]): LiveEvent {
+/** Where a host has taken the event: started, ended, cancelled, or not yet (""). */
+function hostState(e: Happening): LiveEvent["state"] {
+  if (e.standing === "cancelled" || e.body.state === "cancelled") return "cancelled";
+  return e.body.state === "live" || e.body.state === "ended" ? e.body.state : "";
+}
+
+/**
+ * An event of the city's calendar as V0.2's live page reads one. `reviewers`: the curators and coordinators in
+ * office, who may hide in any event (V0.2 let those who curate act as hosts); with the moderators the hosts named.
+ */
+export function eventOf(e: Happening, city: string, reviewers: readonly string[]): LiveEvent {
   const review = e.standing === "on" || e.standing === "cancelled" ? "ok" : e.standing === "pending" ? "pending" : "no";
   return {
     id: e.ref,
     title: e.body.title,
     start: e.body.start,
     end: e.body.end,
-    tz: undefined,
+    tz: e.body.tz,
     place: e.body.place,
     polis: city,
-    scope: "public",
+    scope: e.body.scope ?? "public",
     review,
-    state: e.standing === "cancelled" ? "cancelled" : "",
+    state: hostState(e),
     stateAt: 0,
-    hosts: [e.host],
-    mods,
-    agenda: [],
+    hosts: e.hosts ?? [e.host],
+    mods: [...new Set([...(e.body.mods ?? []), ...reviewers])],
+    agenda: (e.body.agenda ?? []).map((a) => ({ at: a.at })),
+    // V0.2's 下一环节 presses: pol's events do not record them.
     steps: [],
     going: new Set(e.joined),
     here: new Set(e.seen),
@@ -102,13 +156,29 @@ interface Read {
   readonly says: readonly Item<Say>[];
   readonly leans: readonly Item<object>[];
   readonly hides: readonly Item<object>[];
+  readonly views: readonly Item<ViewBody>[];
+  /** Who records each event, as its hosts named them, by ref. */
+  readonly crew: ReadonlyMap<string, readonly string[]>;
+  readonly takes: readonly Item<{ readonly event: string; readonly start: number; readonly end?: number }>[];
+  readonly parts: readonly Item<{ readonly take: string; readonly t0: number; readonly dur: number }>[];
   readonly states: Map<string, LiveState>;
+}
+
+/** What this device knows of asking the city's AI for one event's summary. */
+interface Asking {
+  busy: boolean;
+  /** When it last asked the model, how many times, and until when it waits after a failure. */
+  tried: number;
+  calls: number;
+  wait: number;
+  /** What it said last time it failed, for whoever looks. */
+  failed: string;
+  /** The page's last poke and fetch (place.ts's Asked). */
+  asked: Asked;
 }
 
 const NONE: ReadonlyMap<string, LiveEvent> = new Map();
 const EMPTY: LiveState = { says: new Map() };
-/** The city's AI has said nothing: there is no summary. */
-const UNHEARD: Heard = { state: "", seen: null, n: null, gone: 0 };
 /** The city's AI has never been asked. */
 const NEVER: Asked = { post: -Infinity, ask: -Infinity, count: null, miss: "" };
 
@@ -117,6 +187,15 @@ export function roomOf(ctx: Ctx): LiveRoom {
   let read: Read | undefined;
   let reading = false;
   let again = false;
+  const asking = new Map<string, Asking>();
+  const askingOf = (id: string): Asking => {
+    let a = asking.get(id);
+    if (!a) {
+      a = { busy: false, tried: Number.NEGATIVE_INFINITY, calls: 0, wait: 0, failed: "", asked: NEVER };
+      asking.set(id, a);
+    }
+    return a;
+  };
 
   const say = (): void => {
     for (const listener of [...listeners]) listener();
@@ -132,13 +211,16 @@ export function roomOf(ctx: Ctx): LiveRoom {
     try {
       const view = await ctx.city.refresh();
       const to = view.did;
-      const [calendar, says, leans, hides] = await Promise.all([
+      const [calendar, says, leans, hides, views, takes, parts] = await Promise.all([
         readCalendar(ctx.store, view),
         Says.list(ctx.store, { to }),
         Leans.list(ctx.store, { to }),
         Hides.list(ctx.store, { to }),
+        Views.list(ctx.store, { to }),
+        Takes.list(ctx.store, { to }),
+        Parts.list(ctx.store, { to }),
       ]);
-      const mods = [...new Set([...view.holders.curator, ...view.holders.coordinator])];
+      const mods = [...reviewersOf(view)];
       read = {
         city: to,
         residents: new Set(view.residents),
@@ -146,6 +228,10 @@ export function roomOf(ctx: Ctx): LiveRoom {
         says,
         leans,
         hides,
+        views,
+        crew: new Map(calendar.map((e) => [e.ref, e.body.crew ?? []])),
+        takes,
+        parts,
         states: new Map(),
       };
     } finally {
@@ -174,6 +260,42 @@ export function roomOf(ctx: Ctx): LiveRoom {
     return s;
   };
   const city = (): string => ctx.city.now().did;
+  const ai = () => ctx["svc.ai"];
+  /** Who records the event, as its hosts named them. */
+  const crewOf = (e: LiveEvent): readonly string[] => read?.crew.get(e.id) ?? [];
+  /** The newest summary of the room that someone who moderates it signed. */
+  const viewOf = (e: LiveEvent): ViewDoc | null => {
+    const mine = (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by));
+    const best = mine.sort((a, b) => b.body.t - a.body.t || b.at - a.at)[0];
+    return best ? { t: best.body.t, n: best.body.n, views: best.body.views, agree: best.body.agree ?? "" } : null;
+  };
+  /** What V0.2's server said of the room: off (no AI here, or the room is closed), busy, or idle; how many thoughts it counts. */
+  const heardOf = (e: LiveEvent): Heard => {
+    const view = viewOf(e);
+    const out = outOf(openSays(stateOf(e)));
+    const base = { seen: out.length, n: view?.n ?? null, gone: goneOf(view, out).length };
+    const open = e.state !== "cancelled" && ctx.clock.now() <= e.end + AFTER_END && askingOf(e.id).calls < CALLS_MAX;
+    if (!ai() || !open) return { state: "off", ...base };
+    return { state: askingOf(e.id).busy ? "busy" : "idle", ...base };
+  };
+  /** The room's views written out (V0.2's mapText): each view's name, people, sentence and three most liked thoughts; the undecided; the agreed thought. */
+  const mapText = (e: LiveEvent, s: LiveState, view: ViewDoc): string => {
+    const open = openSays(s);
+    const p = place(open, view, { here: e.here.size, me: me() });
+    const size = new Map(p.views.map((v) => [v.id, v.n]));
+    const lines = [`${p.total} 人 · ${open.length} 条想法`, ""];
+    const quote = (x: Thought): string => `- ${x.text}（${x.ups} 个赞）`;
+    for (const v of seatOrder(view.views)) {
+      lines.push(`${v.name} · ${size.get(v.id) ?? 0} 人`);
+      if (v.say) lines.push(v.say);
+      for (const x of thoughtsOf(open, v).slice(0, 3)) lines.push(quote(x));
+      lines.push("");
+    }
+    if (p.undecided) lines.push(`未定 · ${p.undecided} 人`, "");
+    const agree = agreed(open, view);
+    if (agree) lines.push("共识", quote(agree));
+    return lines.join("\n").trim();
+  };
   const host = (e: LiveEvent): void => {
     if (!moderates(e, me())) throw new Error(NOT_HOST);
   };
@@ -202,7 +324,7 @@ export function roomOf(ctx: Ctx): LiveRoom {
     mine: (_e, id) => id !== "" && id === me(),
     myAlias: () => me(),
     online: () => read === undefined,
-    placed: (e, s) => place(openSays(s), null, { here: e.here.size, me: me() }),
+    placed: (e, s) => place(openSays(s), viewOf(e), { here: e.here.size, me: me() }),
 
     async say(e, text, named) {
       if (text.trim() === "") return;
@@ -235,7 +357,6 @@ export function roomOf(ctx: Ctx): LiveRoom {
     },
     async collect(e, picked, map) {
       host(e);
-      if (map) throw new Error(NO_AI);
       const to = city();
       let n = 0;
       for (const thought of picked) {
@@ -247,27 +368,90 @@ export function roomOf(ctx: Ctx): LiveRoom {
         });
         n += 1;
       }
+      const view = viewOf(e);
+      if (map && view) {
+        // The room's views as text (V0.2's mapText), one note under the event.
+        await Materials.put(ctx.store, {
+          key: newKey(ctx.clock.now(), `${e.id}-map`),
+          to,
+          body: { kind: "note", title: `全场 · ${clock(view.t, ctx.clock.zone())}`, text: mapText(e, stateOf(e), view), event: e.id },
+        });
+        n += 1;
+      }
       return n;
     },
 
-    aiOn: () => false,
-    view: () => null,
-    viewState: () => "",
-    pending: () => 0,
-    viewOnce: () => ({ view: null }),
+    aiOn: () => ai() !== undefined,
+    view: (e) => viewOf(e),
+    viewState: (e) => heardOf(e).state,
+    pending: (e) => pendingOf(heardOf(e)),
+    viewOnce: (e) => ({ view: viewOf(e) }),
     tick(id) {
       const e = read?.world.get(id);
       if (!e) return "";
       const open = openSays(stateOf(e));
-      const mine = { count: open.length, miss: missingOf(null, open).join(",") };
-      return nextAsk(UNHEARD, mine, NEVER, ctx.clock.now());
+      const mine = { count: open.length, miss: missingOf(viewOf(e), open).join(",") };
+      return nextAsk(heardOf(e), mine, askingOf(id).asked, ctx.clock.now());
     },
-    async ask() {
-      throw new Error(NO_AI);
+    async ask(id, poke) {
+      if (read === undefined) await load();
+      const e = read?.world.get(id);
+      if (!e) return;
+      const a = askingOf(id);
+      const now = ctx.clock.now();
+      const open = openSays(stateOf(e));
+      a.asked = poke ? { post: now, ask: now, count: open.length, miss: missingOf(viewOf(e), open).join(",") } : { ...a.asked, ask: now };
+      // Only the device of someone who moderates the room asks the model: the summary is signed by them.
+      if (!poke || !moderates(e, me()) || heardOf(e).state !== "idle") return;
+      const out = outOf(open);
+      const prev = viewOf(e);
+      if (a.calls >= CALLS_MAX || now - a.tried < GAP_MS || now < a.wait || !stale(prev, out, now)) return;
+      const service = ai();
+      if (!service) return;
+      a.busy = true;
+      a.tried = now;
+      a.calls += 1;
+      say();
+      let made = false;
+      try {
+        const sent = pick(out);
+        const got = await service.call("chat", {
+          messages: viewsPrompt(e.title, sent, prev ? prev.views.map((v) => v.name) : []),
+          json: true,
+          max: OUT_TOKENS,
+          think: false,
+        });
+        const answer = answerOf(typeof got.text === "string" ? got.text : "");
+        const body = answer ? merge(viewOf(e), answer, sent, out.length, ctx.clock.now()) : undefined;
+        if (body) {
+          const { agree, ...rest } = body;
+          await Views.put(ctx.store, { key: e.id, to: city(), body: { event: e.id, ...rest, ...(agree ? { agree } : {}) } });
+          made = true;
+          a.failed = "";
+        } else a.failed = "AI 没有给出能读的观点";
+      } catch (err) {
+        a.failed = err instanceof Error ? err.message : String(err);
+      } finally {
+        a.busy = false;
+        if (!made) a.wait = ctx.clock.now() + BACKOFF_MS;
+        await load();
+      }
     },
 
     sttOn: () => false,
-    onAir: () => false,
+    onAir(e) {
+      // Someone who hosts or records the event has a take running that was heard from lately (V0.2's onAir).
+      const now = ctx.clock.now();
+      return (read?.takes ?? []).some((t) => {
+        if (t.body.event !== e.id || t.body.end !== undefined || !(e.hosts.includes(t.by) || crewOf(e).includes(t.by))) return false;
+        const id = ref(t.by, t.key);
+        const last = Math.max(
+          t.body.start,
+          ...(read?.parts ?? []).filter((p) => p.by === t.by && p.body.take === id).map((p) => t.body.start + p.body.t0 + p.body.dur),
+        );
+        return now - last < QUIET_MS;
+      });
+    },
     captions() {
       throw new Error(NO_STT);
     },

@@ -45,30 +45,12 @@ export function withFlows(os, room) {
     document.addEventListener("visibilitychange", back);
     return () => { on = false; clearInterval(timer); clearTimeout(soon); document.removeEventListener("visibilitychange", back); };
   };
-  /* 城没开观点归纳、这一场又没有观点：全场页写一行「〈城〉尚未启用观点归纳」。pol 的城还没有 AI 服务，就一直是这一行 */
+  /* 城没开观点归纳、这一场又没有观点：全场页写一行「〈城〉尚未启用观点归纳」（本城不跑 AI 服务时） */
   api.viewOff = (e) => {
     if (room.view(e) || (room.aiOn() && room.viewState(e) !== "off")) return null;
     try { return cityOff(os, e.polis, "views"); } catch (x) { return null; } // 城的服务还没起来：先不写这一行
   };
   return api;
-}
-
-/**
- * V0.2's links (/live/<event>, /live/<event>/all) inside `el` move within the app. The shell maps only
- * /events/… itself (packages/ui service.ts oldPath), so these are caught first, on the window.
- */
-export function follow(os, el) {
-  if (!el) return undefined;
-  const click = (ev) => {
-    const a = ev.target instanceof Element ? ev.target.closest("a[href]") : null;
-    if (!a || !el.contains(a) || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-    const href = a.getAttribute("href") || "";
-    if (!/^\/live(\/|$)/.test(href)) return;
-    ev.preventDefault();
-    os.go(href.slice(1));
-  };
-  window.addEventListener("click", click, true);
-  return () => window.removeEventListener("click", click, true);
 }
 
 /* ---------- 收入档案馆：挑几条想法，成了这一场的档案（带着赞数）；有全场的观点就连它一起 ---------- */
@@ -152,6 +134,6 @@ export function fillRecap(os, api, el, id) {
   api.look(id);
   draw();
   /* 没按「结束」、时间到了自己变成之后的，也要出来：每分钟看一眼（没变就不动页面）；观点取回来了也画一次 */
-  const offs = [api.onChange(draw), os.onBatch(["live/*", "ev/*"], draw), follow(os, el)], tick = setInterval(draw, 60e3);
+  const offs = [api.onChange(draw), os.onBatch(["live/*", "ev/*"], draw)], tick = setInterval(draw, 60e3);
   return () => { offs.forEach((off) => off?.()); clearInterval(tick); };
 }

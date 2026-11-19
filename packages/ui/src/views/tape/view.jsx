@@ -76,8 +76,9 @@ function Home({ os, api, run, tick, sub }) {
         {e ? <span className="tp-for">{e.title}</span> : null}
         <button type="button" className="tp-rec" disabled={!e} aria-label={t("开始录制")} onClick={run(() => api.start(e))}><i /></button>
         <Off off={api.sttOff(e)} className="tp-off" />
-        {e && api.sttOn(e) ? <TrPick api={api} /> : null}
-        <span className="tp-to">{destination(api.sttOn(e), e && api.sttOn(e) ? api.trTo() : "", !e || api.storable(e))}</span>
+        {/* pol: the city's speech-to-text does not translate, so there is no language to pick */}
+        {e && api.sttOn(e) && api.translates() ? <TrPick api={api} /> : null}
+        <span className="tp-to">{destination(api.sttOn(e), e && api.sttOn(e) && api.translates() ? api.trTo() : "", !e || api.storable(e))}</span>
       </main>
     </div>);
 }

@@ -1,6 +1,6 @@
 // The few parts of V0.2's src/lib/ev.js that the live view uses, as they were: where an event stands now and
-// who hosts it. The event is the app's (LiveEvent in @pol/app-kit/views/live): pol's events have no host-pressed
-// start, end or agenda yet, so state is only ever "cancelled", agenda and steps are empty, and the clock decides.
+// who hosts it. The event is the app's (LiveEvent in @pol/app-kit/views/live): its state and agenda are the shared
+// events kind's; pol's events do not record the host's 下一环节 presses, so steps are empty.
 export const HOUR = 3600e3;
 /* 进了城的日历：不属于哪座城的、只给有链接的人的不用过这一关 */
 export const listed = (e) => e.review === "" || e.review === "ok";

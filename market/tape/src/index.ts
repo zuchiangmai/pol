@@ -22,13 +22,15 @@ import { archiveKey, type Mark, Marks, mmss, type Take, Takes } from "./records.
 export { Marks, Parts, Takes, Texts } from "./records.ts";
 
 export const name = "tape";
-export const inject = [...PAGE_SERVICES, "data"] as const;
+// The city's speech-to-text service is optional: without it the recorder records, and says transcription is off.
+export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional: ["svc.stt"] } as const;
 export const grants: Grants = {
-  keys: { types: ["tape/take", "tape/mark", "tape/part", "tape/text", "arc/item"] },
+  keys: { types: ["tape/take", "tape/mark", "tape/part", "tape/text", "arc/item", "arc/file"] },
   data: { read: [SETTING], write: [SETTING] },
+  files: { write: ["audio/*", "image/*"] },
 };
 
-type Ctx = AppContext<(typeof inject)[number]>;
+type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 
 interface State {
   takes: Take[];

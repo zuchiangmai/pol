@@ -6,6 +6,7 @@ import { cityMark } from "../../v02/lib/ui.js";
 import { keysHref } from "../../v02/lib/city-off.js";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { useTick, Raw } from "../../v02/lib/live.jsx";
+import { FileImage } from "../../v02/file.tsx";
 import { wall, mdLabel, endOf, over, hueOf } from "./lib/ev.js";
 import { termsOf, tooCommon, windowOf, median, rankOf, rowOf } from "./lib/echo.js";
 import { domain, fmt } from "../../v02/lib/i18n.js";
@@ -152,7 +153,8 @@ function Event({ os, api, c, w, id, panel }) {
   return <>
     <nav className="ec-up"><a href="/echo"><Raw html={CHEVRON} />{t("所有活动")}</a><span className="grow" /><a className="ec-link" href={"/echo/e/" + e.id + "/share"}>{t("分享卡")}</a></nav>
     <section className="ec-head">
-      {api.coverOf(e) ? <a className="ec-poster img" href={"/events/" + e.id} aria-label={t("活动页面")}><img src={api.coverOf(e)} alt="" /></a>
+      {/* pol: the cover is a file the shell shows by its CID (os.file) */}
+      {api.coverOf(e) ? <a className="ec-poster img" href={"/events/" + e.id} aria-label={t("活动页面")}><FileImage os={os} cid={api.coverOf(e).cid} type={api.coverOf(e).type} alt="" /></a>
         : <a className="ec-poster" href={"/events/" + e.id} style={{ "--h": hueOf(e) }} aria-label={t("活动页面")}><span>{e.title}</span></a>}
       <div className="ec-head-m">
         <span className="ec-meta">{[mdLabel(wall(e.start, e.tz)), e.place, os.name(e.host)].filter(Boolean).join(" · ")}</span>

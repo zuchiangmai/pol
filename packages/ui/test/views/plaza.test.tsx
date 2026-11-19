@@ -2,8 +2,8 @@
 //
 // 广场's view, V0.2's wall, drawn from what the app hands it: the bar, what
 // is coming, one band per presented event with its material, and the sheet
-// for choosing. Taps move with os.go to V0.2's addresses; choosing goes to
-// the app's api. The view is drawn as the shell draws it, with `os` and
+// for choosing. Links are V0.2's addresses, for the shell to follow; pictures
+// come through os.file; choosing goes to the app's api. The view is drawn as the shell draws it, with `os` and
 // `api`; the shell itself is ui.test.tsx's.
 
 import type { Band, PlazaApi, PlazaState } from "@pol/app-kit/views/plaza";
@@ -42,22 +42,29 @@ const settle = async (): Promise<void> => {
   });
 };
 
-/** The part of the shell's `os` the wall uses; `went` is where os.go was asked to go. */
-function osFor(): ViewOs & { readonly went: string[] } {
+/** The part of the shell's `os` the wall uses; `went` is where os.go was asked to go, `files` the CIDs asked of os.file. */
+function osFor(coordinator = false): ViewOs & { readonly went: string[]; readonly files: string[] } {
   const went: string[] = [];
+  const files: string[] = [];
   const quiet = () => () => undefined;
   const os = {
     app: "plaza",
     manifest: { id: "plaza", name: "广场", reads: [], frame: "own" },
     title: () => "广场",
+    me: () => ({ id: "did:zu:me", name: "" }),
     go: (path: string) => void went.push(path),
+    file: async (cid: string) => {
+      files.push(cid);
+      return { url: `blob:${cid}`, release: () => {} };
+    },
     onBatch: quiet,
     versionOf: () => 0,
-    city: { ready: () => true, on: quiet },
+    city: { ready: () => true, on: quiet, can: (what: string) => coordinator && what === "manage" },
     circle: { on: quiet },
     went,
+    files,
   };
-  return os as unknown as ViewOs & { readonly went: string[] };
+  return os as unknown as ViewOs & { readonly went: string[]; readonly files: string[] };
 }
 
 /** Draws the view that came with pol under the name 广场 shows it by. */
@@ -70,7 +77,7 @@ async function draw(os: ViewOs, api: PlazaApi, sub = ""): Promise<void> {
 }
 
 const START = Date.UTC(2026, 10, 15, 10);
-const band = (id: string, title: string, start: number, kinds: ("link" | "text")[]): Band => ({
+const band = (id: string, title: string, start: number, kinds: ("link" | "text" | "image")[]): Band => ({
   id,
   title,
   start,
@@ -82,11 +89,12 @@ const band = (id: string, title: string, start: number, kinds: ("link" | "text")
   mats: kinds.map((kind, i) => ({
     id: `did:zu:res~${id}-${i}`,
     kind,
-    title: kind === "link" ? "星图" : "读书笔记",
+    title: kind === "link" ? "星图" : kind === "image" ? "合影" : "读书笔记",
     body: kind === "text" ? "第三章讲公地。" : "",
-    pic: "",
-    w: 0,
-    h: 0,
+    pic: kind === "image" ? "bafkreiphoto" : "",
+    picType: kind === "image" ? "image/jpeg" : "",
+    w: kind === "image" ? 800 : 0,
+    h: kind === "image" ? 600 : 0,
     dur: 0,
     pages: 0,
     site: "",
@@ -146,7 +154,7 @@ const $ = (selector: string): HTMLElement => {
 };
 const texts = (selector: string): string[] => [...box.querySelectorAll(selector)].map((el) => el.textContent ?? "");
 
-test("the wall is drawn from what the app hands it, and a tap moves to V0.2's address", async () => {
+test("the wall is drawn from what the app hands it, its links V0.2's addresses", async () => {
   const os = osFor();
   await draw(os, wall(false).api);
 
@@ -164,11 +172,25 @@ test("the wall is drawn from what the app hands it, and a tap moves to V0.2's ad
   expect(box.querySelector(".pz-curate")).toBeNull();
 
   // A tile opens that piece in the archive; a band's key and a coming event open the event; 档案馆 opens the archive.
-  act(() => $(".pz-tile").click());
-  act(() => $(".pz-head .pz-btn").click());
-  act(() => $(".pz-soon-card").click());
-  act(() => $(".pz-also .pz-btn").click());
-  expect(os.went).toEqual(["archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-0", "events/did:zu:host~stars", "events/did:zu:host~next", "archive"]);
+  expect($(".pz-tile").getAttribute("href")).toBe("/archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-0");
+  expect($(".pz-head .pz-btn").getAttribute("href")).toBe("/events/did:zu:host~stars");
+  expect($(".pz-soon-card").getAttribute("href")).toBe("/events/did:zu:host~next");
+  expect(texts(".pz-also .pz-btn")).toEqual(["档案馆"]);
+  expect($(".pz-also .pz-btn").getAttribute("href")).toBe("/archive");
+  expect(os.went).toEqual([]);
+});
+
+test("a picture is drawn through os.file by its CID; a coordinator's 居民 leads to the embassy's residents", async () => {
+  const os = osFor(true);
+  const { api } = wall(false);
+  const state = api.view();
+  const pictured = band("did:zu:host~party", "合影会", START + 2 * 86_400_000, ["image", "text"]);
+  Object.assign(state, { bands: [pictured, ...state.bands], marks: new Map([...state.marks, [pictured.id, true]]) });
+  await draw(os, api);
+  await vi.waitFor(() => expect(box.querySelector(".pz-tile img")?.getAttribute("src")).toBe("blob:bafkreiphoto"));
+  expect(os.files).toContain("bafkreiphoto");
+  const residents = [...box.querySelectorAll(".pz-also .pz-btn")].find((a) => a.textContent === "居民");
+  expect(residents?.getAttribute("href")).toBe("/embassy/did:zu:city/people");
 });
 
 test("a curator opens the sheet, and choosing goes to the app; the wall follows", async () => {

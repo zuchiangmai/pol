@@ -9,17 +9,18 @@
 // reads; elsewhere it is the short page below, which only reads.
 
 import { type AppContext, definePage, type Grants, moment, PAGE_SERVICES, type Page, span, ui } from "@pol/app-kit";
-import type { Hackathon, HackEvent } from "@pol/app-kit/views/hack";
+import { type Hackathon, type HackEvent, PDF, PPTX } from "@pol/app-kit/views/hack";
 import { deskOf } from "./desk.ts";
 import { TYPES } from "./records.ts";
 
 export { Edits, Joins, Opens, Projects, Ranks, Scores, Setups } from "./records.ts";
 
 export const name = "hack";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: TYPES } };
+// Decks are kept with ctx.files; the city's link service, when it runs one, fetches link cards.
+export const inject = { required: [...PAGE_SERVICES, "files"], optional: ["svc.link"] } as const;
+export const grants: Grants = { keys: { types: TYPES }, files: { write: [PDF, PPTX] } };
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 
 interface State {
   ready: boolean;

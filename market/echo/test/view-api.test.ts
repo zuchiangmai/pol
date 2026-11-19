@@ -5,7 +5,7 @@
 import { start } from "@pol/app-kit/testing";
 import type { EchoApi } from "@pol/app-kit/views/echo";
 import { expect, test } from "vitest";
-import { NO_SERVICE } from "../src/echo.ts";
+import { NO_AI, NO_SERVICE } from "../src/echo.ts";
 import * as echo from "../src/index.ts";
 
 const CITY = "did:zu:city";
@@ -44,7 +44,7 @@ function plant(device: ReturnType<typeof start>): void {
     device.seed(who, { type: "ev/join", key: TALK, to: CITY, at, body: {} });
   }
   for (const who of ["did:zu:g1", "did:zu:g2", "did:zu:walk"]) {
-    device.seed(HOST, { type: "ev/seen", key: `talk~${who}`, to: CITY, body: { who } });
+    device.seed(HOST, { type: "ev/seen", key: `talk~${who}`, to: CITY, body: { who, ...(who === "did:zu:g1" ? { how: "scan" } : {}) } });
   }
   // A check-in signed by someone who is not the host does not count.
   device.seed("did:zu:stranger", { type: "ev/seen", key: "talk~did:zu:g3", to: CITY, body: { who: "did:zu:g3" } });
@@ -80,7 +80,7 @@ test("the city's started events, each with its first row by V0.2's definitions",
   expect(e).toMatchObject({ id: TALK, polis: CITY, host: HOST, start: START, scope: "", cover: "", state: "" });
   const m = api.model(e);
   // Three signed up before the start; the host saw two of them and one who had not: a walk-in.
-  expect(m.seats).toMatchObject({ all: 4, came: 3, registered: 3, walk: 1, absent: 1 });
+  expect(m.seats).toMatchObject({ all: 4, came: 3, registered: 3, walk: 1, absent: 1, scan: 1, manual: 2 });
   expect(m.seats.rate).toBeCloseTo(2 / 3);
   // Nothing heard outside: pol has no echo service yet.
   expect(m.heard).toBe(false);
@@ -126,7 +126,9 @@ test("listening keeps the plan and then says the city has no echo service; the o
   await expect(api.listen(e, plan)).rejects.toThrow(NO_SERVICE);
   expect(device.records("echo/plan").map((r) => r.body)).toEqual([plan]);
   expect(api.event(TALK)?.view.plan).toEqual(plan);
-  await expect(api.suggest(e, { terms: [] })).rejects.toThrow(NO_SERVICE);
+  // The queries come from the city's AI, which this city does not run.
+  expect(api.aiOn()).toBe(false);
+  await expect(api.suggest(e, { terms: [] })).rejects.toThrow(NO_AI);
   await expect(api.addLink(e, "https://example.org/b")).rejects.toThrow(NO_SERVICE);
   await expect(api.verdict(e, "x", "y")).rejects.toThrow(NO_SERVICE);
   await expect(api.stop(e)).rejects.toThrow(NO_SERVICE);
@@ -160,4 +162,65 @@ test("someone who is not a coordinator is not a steward and changes nothing", as
   if (!e) throw new Error("the event was not read");
   await expect(api.setCat(e, "讲座")).rejects.toThrow("回声仅限本城协调者使用");
   expect(device.records("echo/cat")).toHaveLength(0);
+});
+
+test("the city's AI writes the web queries with V0.2's prompt; the event's zone, cover and who-sees-it are read", async () => {
+  const asked: { messages: { role: string; content: string }[] }[] = [];
+  const device = start(echo, {
+    me: "did:zu:coord",
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      ai: async (_call, input) => {
+        asked.push(input as never);
+        const q = [
+          { q: "城邦夜谈 身份 11月", a: "attend" },
+          { q: "城邦夜谈 身份 11月", a: "host" },
+          { q: "Polis night identity", a: "en" },
+        ];
+        return { text: `好的：${JSON.stringify({ q })}`, model: "m", tokens: 1, cut: false };
+      },
+    },
+  });
+  device.office("coordinator", [HOST]);
+  plant(device);
+  device.seed(HOST, {
+    type: "arc/file",
+    key: "pic",
+    to: CITY,
+    body: { kind: "image", title: "海报", file: { cid: "bafkreicover", type: "image/png", size: 10 } },
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "talk",
+    to: CITY,
+    body: {
+      title: "城邦夜谈：身份怎么带走",
+      start: START,
+      end: START + 3_600_000,
+      place: "大厅",
+      about: "讲身份",
+      tz: "Asia/Shanghai",
+      cover: `${HOST}~pic`,
+      agenda: [{ at: START, title: "开场", who: "主持人" }],
+    },
+  });
+  const api = apiOn(device);
+  void api.loadCity(CITY);
+  await settle();
+  const e = api.find(TALK);
+  if (!e) throw new Error("the event was not read");
+  expect(e).toMatchObject({ tz: "Asia/Shanghai", cover: "bafkreicover", scope: "" });
+  expect(api.coverOf(e)).toEqual({ cid: "bafkreicover", type: "image/png" });
+  expect(api.aiOn()).toBe(true);
+  expect(await api.suggest(e, { terms: [] })).toEqual(["城邦夜谈 身份 11月", "Polis night identity"]);
+  const [sys, user] = asked[0]?.messages ?? [];
+  expect(sys?.content.startsWith("你替一座城邦规划去网上找某一场活动的检索词。")).toBe(true);
+  // With no terms given, V0.2's: the title and its parts.
+  expect(user?.content).toBe(
+    "活动：城邦夜谈：身份怎么带走\n月份：2026-11\n地点：大厅\n讲者：主持人\n现有关键词：城邦夜谈：身份怎么带走、城邦夜谈、身份怎么带走\n介绍：讲身份",
+  );
+  // Offline, the request fails as the device says, and nothing is made up.
+  device.online(false);
+  await expect(api.suggest(e, { terms: ["夜谈"] })).rejects.toMatchObject({ word: "offline" });
 });

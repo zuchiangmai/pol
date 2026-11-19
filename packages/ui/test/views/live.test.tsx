@@ -129,6 +129,7 @@ function room(me = ME) {
     },
     async say(e, text, named) {
       calls.push(["say", e.id, text, named]);
+      if (!named) throw new Error("匿名发布要用这一场的化名，pol 还没有化名；请选「署名」发布");
       put({ id: `${me}~${thoughts.size}`, by: me, at: Date.now(), text, likes: new Set(), pending: true });
       say();
     },
@@ -187,11 +188,11 @@ test("an event's page shows its thoughts; writing one and liking another reach t
   expect(calls).toContainEqual(["like", EVENT, "did:zu:other~a", true]);
   expect(box.querySelector(".lv-slip .lv-like.on")?.textContent).toBe("2");
 
-  // Write one, under the person's name: it goes to the top, marked as the person's and as not yet kept by the city.
+  // Write one: under the person's name unless they choose otherwise. It goes to the top, marked as the person's and as
+  // not yet kept by the city.
   type(box.querySelector(".lv-tx") as HTMLTextAreaElement, "后半场留给提问");
   const named = [...box.querySelectorAll(".lv-seg button")].find((b) => b.textContent === "署名") as HTMLElement;
-  named.click();
-  await settle();
+  expect(named.getAttribute("aria-pressed")).toBe("true");
   box.querySelector(".lv-dock")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await settle();
   expect(calls).toContainEqual(["say", EVENT, "后半场留给提问", true]);
@@ -211,10 +212,39 @@ test("the whole room: the seats, and a line saying the city has no summary of th
   expect(box.querySelector(".lv-p2 .lv-empty")?.textContent).toBe("暂无观点");
 });
 
-test("a link to the whole room goes through os.go, not the shell's own routes", async () => {
+test("the link to the whole room is V0.2's address, for the shell to follow; 匿名 stays and says why it cannot be used yet", async () => {
   const went: string[] = [];
-  const box = await draw(room().api, EVENT, went);
+  const { api, calls } = room();
+  const box = await draw(api, EVENT, went);
   await drawn(box, ".lv-all");
-  (box.querySelector(".lv-all") as HTMLElement).click();
-  expect(went).toEqual([`go:live/${EVENT}/all`]);
+  expect(box.querySelector(".lv-all")?.getAttribute("href")).toBe(`/live/${EVENT}/all`);
+  type(box.querySelector(".lv-tx") as HTMLTextAreaElement, "不想署名");
+  ([...box.querySelectorAll(".lv-seg button")].find((b) => b.textContent === "匿名") as HTMLElement).click();
+  await settle();
+  box.querySelector(".lv-dock")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  expect(calls).toContainEqual(["say", EVENT, "不想署名", false]);
+  expect(went).toContain("toast:匿名发布要用这一场的化名，pol 还没有化名；请选「署名」发布");
+  // What was written stays, to send under the person's name.
+  expect((box.querySelector(".lv-tx") as HTMLTextAreaElement).value).toBe("不想署名");
+});
+
+test("where the city summarises the room, the whole room draws the views and asks the app for the summary", async () => {
+  const { api } = room();
+  const asked: boolean[] = [];
+  const view = { t: Date.now(), n: 1, views: [{ id: 0, name: "先问题", say: "先把问题讲清楚", slot: 0, of: ["did:zu:other~a".slice(-8)] }], agree: "" };
+  Object.assign(api, {
+    aiOn: () => true,
+    view: () => view,
+    viewOnce: () => ({ view }),
+    viewState: () => "idle",
+    ask: async (_id: string, poke: boolean) => void asked.push(poke),
+  });
+  const box = await draw(api, `${EVENT}/all`);
+  await drawn(box, ".lv-views .lv-nm");
+  expect(box.querySelector(".lv-views .lv-nm")?.textContent).toBe("先问题");
+  expect(box.querySelector(".lv-views .lv-say")?.textContent).toBe("先把问题讲清楚");
+  expect(box.querySelector(".lv-off")).toBeNull();
+  // Opening the room fetches the summary at once (V0.2's watch); poking is left to the app's tick.
+  await vi.waitFor(() => expect(asked).toContain(false));
 });

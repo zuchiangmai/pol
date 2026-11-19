@@ -61,13 +61,15 @@ const project = (id: string, by: string, title: string, line: string, at: number
 
 /** An api as market/hack would hand it over: one score-mode hackathon whose judge is the person here. */
 function hackApi() {
-  const calls: { submit: HackProjectInput[]; score: [string, readonly number[]][] } = { submit: [], score: [] };
+  const calls: { submit: HackProjectInput[]; score: [string, readonly number[]][]; read: string[] } = { submit: [], score: [], read: [] };
   const event: HackEvent = {
     id: EVENT,
     title: "周末黑客松",
     start: Date.UTC(2026, 10, 18, 2),
     end: Date.UTC(2026, 10, 20, 2),
     host: "did:zu:host",
+    hosts: ["did:zu:host"],
+    hostLog: [{ at: 0, hosts: ["did:zu:host"] }],
     by: "did:zu:host",
     going: new Set([ME, "did:zu:team-a", "did:zu:team-b"]),
     here: new Set(),
@@ -136,11 +138,13 @@ function hackApi() {
     rank: async () => {},
     publish: async () => {},
     keepDeck: async () => {
-      throw new Error("files are not carried yet");
+      throw new Error("not in this test");
     },
-    deckBytes: async () => {
-      throw new Error("files are not carried yet");
+    async deckBytes(f) {
+      calls.read.push(f.file);
+      return new Uint8Array([37, 80, 68, 70]);
     },
+    linksOn: () => false,
     linkCard: async () => null,
   };
   return { api, calls };
@@ -226,13 +230,26 @@ test("a judge marks a project, criterion by criterion, and saving reaches the ap
   await vi.waitFor(() => expect(calls.score).toEqual([[KITCHEN, [4, 2]]]));
 });
 
-test("a link inside the view goes to V0.2's address through os.go, keeping the rest of the path", async () => {
+test("a link inside the view is followed by the shell, by V0.2's address, keeping the rest of the path", async () => {
   root.provide("apps", { list: () => [{ name: "hack", id: "hack-app", title: "黑客松" }] });
   const { api } = hackApi();
   const { box, at } = await open(api, EVENT);
   expect(box.querySelector(".hk-kicker")?.textContent).toBe("黑客松");
   (box.querySelector(".hk-card") as HTMLElement).click();
-  // Back to the event: events is not installed here, so the shell sends it to the workshop.
+  // Back to the event: events is not installed here, so the shell keeps V0.2's address for its own page to answer.
   (box.querySelector(".hk-top a.home") as HTMLElement).click();
-  expect(at.went).toEqual([`to:/app/hack-app/${EVENT}/p/${KITCHEN}`, "to:/workshop"]);
+  expect(at.went).toEqual([`to:/app/hack-app/${EVENT}/p/${KITCHEN}`, `to:/events/${EVENT}`]);
+});
+
+test("a project's deck is read through the app, by its CID, and named with its size", async () => {
+  const { api, calls } = hackApi();
+  const p = api.state(api.world().get(EVENT) as HackEvent).byId.get(GARDEN) as HackProject;
+  Object.assign(p, { files: [{ file: "bafkreideck", size: 2048, type: "application/pdf", name: "演示.pdf" }] });
+  const { box } = await open(api, `${EVENT}/p/${GARDEN}`);
+  await drawn(box, ".hk-deck");
+  await vi.waitFor(() => expect(calls.read).toEqual(["bafkreideck"]));
+  expect(box.querySelector(".hk-deck-name b")?.textContent).toBe("演示.pdf");
+  expect(box.querySelector(".hk-deck-name .m")?.textContent).toBe("PDF · 2 KB");
+  // Once the bytes are here, 下载 hands over this device's copy.
+  await vi.waitFor(() => expect(box.querySelector(".hk-deck a[download]")?.getAttribute("href")).toMatch(/^blob:/));
 });

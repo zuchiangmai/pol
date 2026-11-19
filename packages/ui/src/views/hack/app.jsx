@@ -5,25 +5,21 @@
    - PrepView: its line on the host's checklist on an event page (the place "events.prep").
    Each is handed market/hack's api; the page-side flows are added here (flows.js). An event page gives the two places
    `sub`, the event's id, and `face`, which face of the event it shows. */
-import { createElement as h, useEffect, useMemo, useRef } from "react";
+import { createElement as h, useMemo } from "react";
 import { useTick } from "../../v02/lib/live.jsx";
 import { domain } from "../../v02/lib/i18n.js";
 import { HackSlot, HackView } from "./view.jsx";
-import { followLinks, withFlows } from "./flows.js";
+import { withFlows } from "./flows.js";
 import "./hack.css";
 
 const t = domain("hack");
 const NEXT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
-/* The api with the page's flows, and V0.2's links followed inside the box this draws in */
+/* The api with the page's flows. V0.2's links inside (/hack/…, /events/…) are the shell's to follow. */
 function useApi(os, api) {
   return useMemo(() => withFlows(os, api), [os, api]);
 }
-function Links({ os, children }) {
-  const box = useRef(null);
-  useEffect(() => (box.current ? followLinks(os, box.current) : undefined), [os]);
-  return h("div", { ref: box, style: { display: "contents" } }, children);
-}
+const Links = ({ children }) => children;
 
 export function HackPage({ os, api, sub }) {
   const full = useApi(os, api);
