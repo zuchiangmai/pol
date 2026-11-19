@@ -3,8 +3,9 @@
    the api V0.2's view.jsx was written against: the confirm sheet (os.sheet), the
    default language (the person's locale), the line on who may publish, and reading
    a chosen cover or audio file in the browser (size, pixels, length, SHA-256, metadata
-   stripped) before handing it to the app to keep. Keeping files waits for the city's
-   host: api.keepFile throws until then, and the person is told why. */
+   stripped) before handing it to the app to keep. The app keeps it on this device at
+   once (ctx.files) and gives back its entry with its CID; the city's host gets it with
+   the record that refers to it. */
 import { esc } from "../../v02/lib/ui.js";
 import { strip } from "../../v02/lib/strip.js";
 import { domain, locale } from "../../v02/lib/i18n.js";
@@ -44,8 +45,7 @@ async function coverFile(api, file) {
   const bytes = strip(new Uint8Array(await file.arrayBuffer()), type);
   if (!bytes) throw new Error(t("无法读取图片"));
   const hash = await sha256Hex(bytes);
-  const entry = { hash, mime: type, size: bytes.length };
-  await api.keepFile({ ...entry, bytes });
+  const entry = await api.keepFile({ hash, mime: type, size: bytes.length, bytes });
   return { path: "/cover." + P.IMAGES[type], entry };
 }
 
@@ -68,8 +68,7 @@ async function audioFile(api, file, guid) {
   const dur = await durationOf(file);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const hash = await sha256Hex(bytes);
-  const entry = { hash, mime: type, size: file.size };
-  await api.keepFile({ ...entry, bytes });
+  const entry = await api.keepFile({ hash, mime: type, size: file.size, bytes });
   return { path: "/e/" + guid + "." + P.AUDIO[type], entry, dur };
 }
 

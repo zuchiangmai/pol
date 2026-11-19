@@ -2,7 +2,8 @@
 // world folded from the city's records (fold.ts), kept in memory so the view
 // never waits, and the actions, each deciding in itself who may do it. The
 // compartment has no clock, no timer and no network: time is ctx.clock's,
-// bytes go through files.ts, the city's services through services.ts.
+// bytes go through files.ts (ctx.files), the city's services through
+// services.ts (svc.link, svc.ai, svc.stt, each optional).
 
 import {
   type AppContext,
@@ -27,7 +28,7 @@ import type {
   ArcSharer,
   ArcWorld,
 } from "@pol/app-kit/views/archive";
-import { drawable, filesOf, type KeptFile } from "./files.ts";
+import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
   canAdd,
@@ -45,9 +46,10 @@ import {
   zoneName,
 } from "./fold.ts";
 import { Channels, Comments, Connects, type Edit, Edits, Prefs, Sharers } from "./records.ts";
-import { servicesOf } from "./services.ts";
+import { type ArchiveServices, servicesOf } from "./services.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data">;
+/** The services the archive cannot do without, and those a city may not run (a button each). */
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt">;
 
 const EMPTY: World = {
   chans: new Map(),
@@ -79,14 +81,20 @@ type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } &
 const clean = <T extends object>(body: T): Clean<T> =>
   Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) as Clean<T>;
 
-export function archiveOf(ctx: Ctx, files = filesOf(), services = servicesOf()): ArchiveApi & { readonly ready: Promise<void> } {
+export function archiveOf(
+  ctx: Ctx,
+  files: ArchiveFiles = filesOf(ctx.files),
+  services: ArchiveServices = servicesOf(
+    (name) => ctx[name],
+    () => ctx.city.now(),
+  ),
+): ArchiveApi & { readonly ready: Promise<void> } {
   const listeners = new Set<() => void>();
   let world: World = EMPTY;
-  let reading = false;
+  /** The reading under way; a change heard meanwhile (`again`) is read once more before it ends. */
+  let reading: Promise<void> | undefined;
   let again = false;
   const pref: Record<string, unknown> = {};
-  /** The design assistant's answer per city: asked once; a failure is remembered as none. */
-  const policies = new Map<string, ArcPolicy | null>();
 
   const say = (): void => {
     for (const listener of [...listeners]) listener();
@@ -94,38 +102,53 @@ export function archiveOf(ctx: Ctx, files = filesOf(), services = servicesOf()):
   const me = (): string => ctx.city.now().me ?? "";
   const to = (): string => ctx.city.now().did;
 
-  const load = async (): Promise<void> => {
+  const readOnce = async (): Promise<void> => {
+    const view = await ctx.city.refresh();
+    const at = { to: view.did };
+    const [channels, items, fileItems, connects, edits, sharers, marks, hides, comments, calendar] = await Promise.all([
+      Channels.list(ctx.store, at),
+      Materials.list(ctx.store, at),
+      FileMaterials.list(ctx.store, at),
+      Connects.list(ctx.store, at),
+      Edits.list(ctx.store, at),
+      Sharers.list(ctx.store, at),
+      Marks.list(ctx.store, at),
+      Hidden.list(ctx.store, at),
+      Comments.list(ctx.store, at),
+      readCalendar(ctx.store, view),
+    ]);
+    const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
+    const records: Records = { channels, items, files: fileItems, connects, edits, sharers, marks, hides, comments, calendar };
+    // How each file stands: one kept here and not on the city's host yet leaves its block unsent.
+    const cids = new Set<string>();
+    for (const i of items) if (i.body.pic) cids.add(i.body.pic.cid);
+    for (const f of fileItems) {
+      cids.add(f.body.file.cid);
+      if (f.body.cover) cids.add(f.body.cover.cid);
+    }
+    for (const e of edits) if (e.body.pic) cids.add(e.body.pic.cid);
+    const states = await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
+    const waiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
+    world = fold(city, records, { waiting: (cid) => waiting.has(cid), tz: zoneName(ctx.clock.zone()) });
+  };
+  /** Reads again; whoever waits for it waits for every change heard meanwhile too. */
+  const load = (): Promise<void> => {
     if (reading) {
       again = true;
-      return;
+      return reading;
     }
-    reading = true;
-    try {
-      const view = await ctx.city.refresh();
-      const at = { to: view.did };
-      const [channels, items, fileItems, connects, edits, sharers, marks, hides, comments, calendar] = await Promise.all([
-        Channels.list(ctx.store, at),
-        Materials.list(ctx.store, at),
-        FileMaterials.list(ctx.store, at),
-        Connects.list(ctx.store, at),
-        Edits.list(ctx.store, at),
-        Sharers.list(ctx.store, at),
-        Marks.list(ctx.store, at),
-        Hidden.list(ctx.store, at),
-        Comments.list(ctx.store, at),
-        readCalendar(ctx.store, view),
-      ]);
-      const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
-      const records: Records = { channels, items, files: fileItems, connects, edits, sharers, marks, hides, comments, calendar };
-      world = fold(city, records, { src: (cid) => drawable(files, cid), tz: zoneName(ctx.clock.zone()) });
-    } finally {
-      reading = false;
-    }
-    say();
-    if (again) {
-      again = false;
-      await load();
-    }
+    reading = (async () => {
+      try {
+        do {
+          again = false;
+          await readOnce();
+          say();
+        } while (again);
+      } finally {
+        reading = undefined;
+      }
+    })();
+    return reading;
   };
   const reload = (): void => void load().catch(() => undefined);
 
@@ -138,6 +161,8 @@ export function archiveOf(ctx: Ctx, files = filesOf(), services = servicesOf()):
 
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "archive.world");
+  // A file reaching the city's host takes its block's unsent mark away.
+  ctx.effect(() => files.watch(reload), "archive.files");
   const ready = Promise.all([load(), readPref().catch(() => undefined)]).then(() => say());
 
   // ---------- reading ----------
@@ -178,20 +203,7 @@ export function archiveOf(ctx: Ctx, files = filesOf(), services = servicesOf()):
       files: fileOk(c.id, wx),
     }));
   };
-  const policyOf = (city: string): ArcPolicy | undefined => {
-    if (city === "") return undefined;
-    if (!policies.has(city)) {
-      policies.set(city, null);
-      services.policy(city).then(
-        (p) => {
-          policies.set(city, { on: p.on, vision: p.vision });
-          say();
-        },
-        () => undefined,
-      );
-    }
-    return policies.get(city) ?? undefined;
-  };
+  const policyOf = (city: string): ArcPolicy | undefined => (city === "" ? undefined : services.policy(city));
   const cityFor = (x: World, chanId: string): string => {
     const c = x.chans.get(chanId);
     if (c && c.city !== "") return c.city;
@@ -212,7 +224,7 @@ export function archiveOf(ctx: Ctx, files = filesOf(), services = servicesOf()):
   const keepPicture = async (p: ArcNewItem["picture"]): Promise<(KeptFile & { w: number; h: number }) | undefined> => {
     if (!p) return undefined;
     const kept = await files.keep(p.bytes, p.type);
-    return { cid: kept.cid, type: kept.type, size: kept.size, w: p.w, h: p.h };
+    return { cid: kept.cid, type: kept.type, size: kept.size, blob: kept.blob, w: p.w, h: p.h };
   };
   const myEdit = async (ref: string): Promise<Edit> => {
     const mine = await Edits.list(ctx.store, { to: to(), by: me(), key: ref });
@@ -333,7 +345,7 @@ export function archiveOf(ctx: Ctx, files = filesOf(), services = servicesOf()):
           body: clean({
             kind: it.kind,
             title,
-            file: clean({ cid: kept.cid, type: kept.type, size: kept.size, name: it.name?.slice(0, 120) }),
+            file: clean({ cid: kept.cid, type: kept.type, size: kept.size, name: it.name?.slice(0, 120), blob: kept.blob }),
             w: it.kind === "image" ? it.picture?.w : undefined,
             h: it.kind === "image" ? it.picture?.h : undefined,
             pages: it.kind === "file" ? it.pages : undefined,
@@ -460,28 +472,27 @@ export function archiveOf(ctx: Ctx, files = filesOf(), services = servicesOf()):
     },
 
     async fillCard(b) {
-      if (b.kind !== "link" || b.by !== me() || b.src !== "" || b.desc !== "") return;
+      if (b.kind !== "link" || b.by !== me() || b.pic !== "" || b.desc !== "") return;
       const card = await services.card(b.url).catch(() => null);
       if (!card) return;
       const auto = b.title === "" || b.title === linkTitle(b.url);
-      const pic = await keepPicture(card.picture).catch(() => undefined);
       const was = await myEdit(b.ref);
       const body: Edit = clean({
         ...was,
         desc: card.desc?.slice(0, 400),
         site: card.site?.slice(0, 80),
         title: card.title && auto && card.title !== b.title ? card.title.slice(0, 120) : was.title,
-        pic,
       });
-      if (body.desc === undefined && body.site === undefined && body.pic === undefined && body.title === was.title) return;
+      if (body.desc === was.desc && body.site === was.site && body.title === was.title) return;
       await Edits.put(ctx.store, { key: b.ref, to: to(), body });
       await load();
     },
 
+    canCard: () => ctx["svc.link"] !== undefined,
     async card(url): Promise<ArcCard | null> {
       const got = await services.card(url).catch(() => null);
       if (!got) return null;
-      return clean({ title: got.title, desc: got.desc, site: got.site, w: got.picture?.w, h: got.picture?.h });
+      return clean({ title: got.title, desc: got.desc, site: got.site });
     },
     readFile: (cid) => files.read(cid),
     design: (payload) => services.design(payload),

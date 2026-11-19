@@ -10,8 +10,9 @@
 // its slug replaces it; removing the record takes it down. Links are drawn
 // only when they are http(s) addresses.
 //
-// Where the page draws views (packages/ui), 园地 is V0.2's editor and reader,
-// handed what it reads and does by site.ts; elsewhere it is the page below.
+// Where the page draws views (packages/ui), 园地 is V0.2's editor (the view
+// "garden") and the reader a visitor's page at /@name draws ("garden.read"),
+// both handed what they read and do by site.ts; elsewhere it is the page below.
 
 import {
   ago,
@@ -36,8 +37,13 @@ import { LOCAL, TYPES } from "./records.ts";
 import { gardenOf, type Ctx as SiteCtx } from "./site.ts";
 
 export const name = "garden";
-export const inject = [...PAGE_SERVICES, "garden", "data", "random"] as const;
-export const grants: Grants = { keys: { types: [...TYPES] }, data: { read: [...LOCAL], write: [...LOCAL] } };
+/** Files are needed (pictures, a cover, an avatar, videos); the link service only for a bookmark's card. */
+export const inject = { required: [...PAGE_SERVICES, "garden", "data", "random", "files"], optional: ["svc.link"] } as const;
+export const grants: Grants = {
+  keys: { types: [...TYPES] },
+  data: { read: [...LOCAL], write: [...LOCAL] },
+  files: { write: ["image/*", "video/*"] },
+};
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
@@ -101,7 +107,10 @@ function parseLinks(text: string): { links: Card["links"]; bad: boolean } {
 }
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("garden", gardenOf(ctx, filesOf()));
+  const garden = gardenOf(ctx, filesOf(ctx.files));
+  // The editor is the app's own page; the reader goes where the shell draws a person's page (/@name).
+  ctx.slots.show("garden.read", garden.reader);
+  ctx.slots.show("garden", garden);
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

@@ -1,56 +1,44 @@
 // Every byte the archive keeps or reads goes through here: pictures, link
-// cards' pictures, documents (PDF, PPTX). The device's file service
-// (ctx.files) is being built; until it is carried, each call says so, and
-// the rest of the archive is written as if it worked. Wiring the service is
-// a change to this one file.
+// cards' pictures, documents (PDF, PPTX). They are the device's file service
+// (ctx.files): a file is kept on this device at once and given to the city's
+// host after the record that refers to it. A record names a file by `cid` and
+// carries the blob reference `keep` gave in `blob`, which is what lets the
+// host take it. A view shows a file by its CID with os.file (FileImage,
+// useFile); there is no address to hand it from here.
 
-/** Bytes kept, as a record names them. */
+import type { AppServices } from "@pol/app-kit";
+import type { BlobRef } from "@pol/zu";
+
+/** Bytes kept, as a record names them: the CID, and the blob reference to put beside it. */
 export interface KeptFile {
   readonly cid: string;
   readonly size: number;
   readonly type: string;
+  readonly blob: BlobRef;
 }
 
-/** Where a file is: on this device, on its way, nowhere to be had, or not known. */
-export type FileState = "here" | "coming" | "missing" | "unknown";
+/** How a file stands (the device's FileState): here and not on the host yet, on the host, refused by it, not here. */
+export type FileState = "pending" | "sent" | "refused" | "absent";
 
 export interface ArchiveFiles {
-  /** Keeps the bytes (on this device first, then with the city's host); their content id. */
+  /** Keeps the bytes on this device at once; the host gets them after a record refers to them. */
   keep(bytes: Uint8Array, type: string): Promise<KeptFile>;
   /** The bytes of a content id, fetched from the city's host when this device has not got them; undefined when no one has. */
   read(cid: string): Promise<Uint8Array | undefined>;
-  /** Where the bytes of a content id are now. */
-  state(cid: string): FileState;
-  /** An address a page can draw or download the bytes from. */
-  href(cid: string): string;
+  state(cid: string): Promise<FileState>;
+  /** Calls `changed` with a file's CID whenever how it stands changes. */
+  watch(changed: (cid: string) => void): () => void;
 }
 
-const NOT_YET = "files are not carried yet";
-
-/** The archive's way to the device's file service. `service` is ctx.files once it exists. */
-export function filesOf(_service?: unknown): ArchiveFiles {
+/** The archive's way to the device's file service. */
+export function filesOf(service: AppServices["files"]): ArchiveFiles {
   return {
-    keep: async () => {
-      throw new Error(NOT_YET);
+    async keep(bytes, type) {
+      const kept = await service.put(bytes, type);
+      return { cid: kept.cid, size: kept.size, type: kept.type, blob: kept.ref };
     },
-    read: async () => {
-      throw new Error(NOT_YET);
-    },
-    state: () => {
-      throw new Error(NOT_YET);
-    },
-    href: () => {
-      throw new Error(NOT_YET);
-    },
+    read: (cid) => service.read(cid),
+    state: (cid) => service.state(cid),
+    watch: (changed) => service.watch(changed),
   };
-}
-
-/** The address to draw a picture from, or "" when there is none to draw (also while files are not carried). */
-export function drawable(files: ArchiveFiles, cid: string | undefined): string {
-  if (cid === undefined || cid === "") return "";
-  try {
-    return files.href(cid);
-  } catch {
-    return "";
-  }
 }

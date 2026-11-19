@@ -2,8 +2,8 @@
 // person's own show): read from the records, answered at once, written only
 // by a resident, and kept on the device when there is no network.
 
-import { start } from "@pol/app-kit/testing";
-import { NO_FEED, NO_FILES, type PodcastApi, type ShowInput } from "@pol/app-kit/views/podcast";
+import { type FakeService, start } from "@pol/app-kit/testing";
+import { type EpisodeInput, NO_FEED, NO_FILES, type PodcastApi, type ShowInput } from "@pol/app-kit/views/podcast";
 import { expect, test } from "vitest";
 import * as podcast from "../src/index.ts";
 import { outNow, upcoming } from "../src/show.ts";
@@ -21,6 +21,20 @@ const apiOn = (device: ReturnType<typeof start>): PodcastApi => {
   return shown?.api as PodcastApi;
 };
 
+const COVER = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+const AUDIO = new Uint8Array([0x49, 0x44, 0x33, 4, 5, 6, 7]);
+
+/** A cover kept as the page keeps it (flows.js coverFile), as the show's form hands it over. */
+async function cover(api: PodcastApi, bytes = COVER): Promise<NonNullable<ShowInput["cover"]>> {
+  const entry = await api.keepFile({ hash: "c".repeat(64), mime: "image/jpeg", size: bytes.length, bytes });
+  return { path: "/cover.jpg", entry };
+}
+/** An audio file kept as the page keeps it, with its length in seconds. */
+async function audio(api: PodcastApi, guid = "e1", bytes = AUDIO): Promise<NonNullable<EpisodeInput["file"]>> {
+  const entry = await api.keepFile({ hash: "a".repeat(64), mime: "audio/mpeg", size: bytes.length, bytes });
+  return { path: `/e/${guid}.mp3`, entry, dur: 1800 };
+}
+
 const FORM: ShowInput = {
   title: "夜谈",
   about: "睡前聊半小时。",
@@ -37,12 +51,19 @@ test("a resident makes a show, adds a scheduled and a past episode, edits and re
   await settle();
   expect(api.state()).toMatchObject({ body: null, eps: [], hosted: true, city: "本城", sent: false });
 
-  await expect(api.saveShow({ ...FORM, about: "  " })).rejects.toThrow("请先填写简介");
-  await expect(api.saveShow({ ...FORM, email: "not-an-email" })).rejects.toThrow("邮箱格式不正确");
-  expect(await api.saveShow({ ...FORM, email: "host@example.org" })).toBe(true);
+  // A show has a cover, as in V0.2.
+  await expect(api.saveShow(FORM)).rejects.toThrow("请先选择封面");
+  const art = await cover(api);
+  await expect(api.saveShow({ ...FORM, cover: art, about: "  " })).rejects.toThrow("请先填写简介");
+  await expect(api.saveShow({ ...FORM, cover: art, email: "not-an-email" })).rejects.toThrow("邮箱格式不正确");
+  expect(await api.saveShow({ ...FORM, cover: art, email: "host@example.org" })).toBe(true);
   const [show] = device.records("pod/show");
   expect(show?.header).toMatchObject({ by: "did:zu:ada", key: "podcast", to: CITY });
-  expect(show?.body).toEqual({
+  const { cover: kept, ...details } = (show?.body ?? {}) as { cover: Record<string, unknown> };
+  expect(kept).toMatchObject({ path: "/cover.jpg", mime: "image/jpeg", size: COVER.length, cid: art.entry.cid });
+  expect(kept.blob).toMatchObject({ $type: "blob", mime: "image/jpeg", size: COVER.length });
+  expect(api.state()).toMatchObject({ cover: art.entry.cid, coverType: "image/jpeg" });
+  expect(details).toEqual({
     title: "夜谈",
     about: "睡前聊半小时。",
     author: "主播",
@@ -52,16 +73,28 @@ test("a resident makes a show, adds a scheduled and a past episode, edits and re
     explicit: false,
   });
 
-  await expect(api.addEpisode({ title: " ", notes: "", at: NOW })).rejects.toThrow("请先填写标题");
-  expect(await api.addEpisode({ title: "第一夜", notes: "开场。", at: NOW - 3_600_000, n: "1", season: "" })).toBe(true);
+  // An episode has its audio, as in V0.2.
+  await expect(api.addEpisode({ title: "第一夜", notes: "", at: NOW })).rejects.toThrow("请先选择音频");
+  await expect(api.addEpisode({ title: " ", notes: "", at: NOW, file: await audio(api) })).rejects.toThrow("请先填写标题");
+  expect(await api.addEpisode({ title: "第一夜", notes: "开场。", at: NOW - 3_600_000, n: "1", season: "", file: await audio(api) })).toBe(
+    true,
+  );
   device.tick(1);
-  expect(await api.addEpisode({ title: "预告", notes: "", at: NOW + 86_400_000, type: "trailer" })).toBe(true);
+  expect(
+    await api.addEpisode({ title: "预告", notes: "", at: NOW + 86_400_000, type: "trailer", file: await audio(api, "e2", AUDIO.slice(1)) }),
+  ).toBe(true);
   const state = api.state();
   expect(state.body?.show).toMatchObject({ title: "夜谈", author: "主播", email: "host@example.org" });
   // Scheduled first, then those out, newest first; both written by the show's maker for this show.
-  expect(state.eps.map((e) => [e.title, e.n, e.type])).toEqual([
-    ["预告", undefined, "trailer"],
-    ["第一夜", 1, undefined],
+  expect(state.eps.map((e) => [e.title, e.n, e.type, e.dur, e.file])).toEqual([
+    ["预告", undefined, "trailer", 1800, "/e/e2.mp3"],
+    ["第一夜", 1, undefined, 1800, "/e/e1.mp3"],
+  ]);
+  // The enclosure's size is in the record, with the file's CID and blob reference.
+  const files = device.records("pod/episode").map((r) => (r.body as { file: { size: number; blob: { size: number } } }).file);
+  expect(files.map((f) => [f.size, f.blob.size]).sort()).toEqual([
+    [AUDIO.length - 1, AUDIO.length - 1],
+    [AUDIO.length, AUDIO.length],
   ]);
   expect(device.records("pod/episode").map((r) => (r.body as { show: string }).show)).toEqual(["did:zu:ada~podcast", "did:zu:ada~podcast"]);
 
@@ -76,10 +109,11 @@ test("a resident makes a show, adds a scheduled and a past episode, edits and re
   expect(await api.removeEpisode(first.guid)).toBe(true);
   expect(api.state().eps.map((e) => e.title)).toEqual(["预告"]);
 
-  // Saving the details again writes the same show and keeps its key.
+  // Saving the details again writes the same show and keeps its key, and its cover.
   expect(await api.saveShow({ ...FORM, title: "夜谈二", email: "" })).toBe(true);
   expect(device.records("pod/show")).toHaveLength(1);
   expect(device.records("pod/show")[0]?.body).not.toHaveProperty("email");
+  expect(device.records("pod/show")[0]?.body).toHaveProperty("cover.cid", art.entry.cid);
 
   expect(await api.unpublishShow()).toBe(true);
   expect(device.records("pod/show")).toHaveLength(0);
@@ -125,21 +159,56 @@ test("with no network the show is kept on the device, marked not sent, and goes 
   const device = start(podcast, { me: "did:zu:ada", offline: true });
   const api = apiOn(device);
   await settle();
-  expect(await api.saveShow(FORM)).toBe(true);
+  // The cover is kept on the device at once; it and the record wait together.
+  expect(await api.saveShow({ ...FORM, cover: await cover(api) })).toBe(true);
+  expect([...device.files.values()].map((f) => f.state)).toEqual(["pending"]);
+  expect(device.records("pod/show")[0]?.pending).toBe(true);
   expect(api.state()).toMatchObject({ sent: false, online: true });
+  expect(api.state().cover).not.toBe("");
   expect(api.state().body?.show.title).toBe("夜谈");
   device.online(true);
   await settle();
+  expect([...device.files.values()].map((f) => f.state)).toEqual(["sent"]);
   expect(api.state().sent).toBe(true);
 });
 
-test("files and the feed wait for the city's host, and say so", async () => {
-  const device = start(podcast, { me: "did:zu:ada" });
+test("a show keeps only a cover and audio; the feed's address is the feed service's, and an episode's audio is served by the host", async () => {
+  const feed: FakeService = async (_call, input) => ({
+    path: `/.well-known/pol-feed/${String(input.show)}.xml`,
+    url: `https://city.example/.well-known/pol-feed/${String(input.show)}.xml`,
+  });
+  const device = start(podcast, { me: "did:zu:ada", now: NOW, services: { feed } });
   const api = apiOn(device);
-  await expect(api.keepFile({ hash: "0".repeat(64), mime: "audio/mpeg", size: 1, bytes: new Uint8Array(1) })).rejects.toThrow(NO_FILES);
-  expect(() => api.feedUrl()).toThrow(NO_FEED);
   await settle();
-  expect(api.state()).toMatchObject({ feed: "", page: "", cover: "" });
+  await expect(api.keepFile({ hash: "0".repeat(64), mime: "video/mp4", size: 1, bytes: new Uint8Array(1) })).rejects.toThrow(NO_FILES);
+  expect(() => api.feedUrl()).toThrow(NO_FEED);
+  await api.saveShow({ ...FORM, cover: await cover(api) });
+  await settle();
+  const url = "https://city.example/.well-known/pol-feed/did:zu:ada~podcast.xml";
+  expect(device.calls).toEqual([{ service: "feed", call: "url", input: { show: "did:zu:ada~podcast" } }]);
+  expect(api.state().feed).toBe(url);
+  expect(api.feedUrl()).toBe(url);
+  const file = await audio(api);
+  await api.addEpisode({ title: "第一夜", notes: "", at: NOW, file });
+  // The feed reads `audio`: the address the city's host serves the file at.
+  expect(device.records("pod/episode")[0]?.body).toHaveProperty("audio", `https://city.example/.well-known/rasl/${file.entry.cid}`);
+
+  // The city stops running its feed service: no address, and the page says so as V0.2 did.
+  device.serve("feed", undefined);
+  api.retry();
+  await settle();
+  expect(api.state().feed).toBe("");
+  expect(() => api.feedUrl()).toThrow(NO_FEED);
+});
+
+test("without the feed service an episode is written without an address, and the show has no feed", async () => {
+  const device = start(podcast, { me: "did:zu:ada", now: NOW });
+  const api = apiOn(device);
+  await settle();
+  await api.saveShow({ ...FORM, cover: await cover(api) });
+  await api.addEpisode({ title: "第一夜", notes: "", at: NOW, file: await audio(api) });
+  expect(device.records("pod/episode")[0]?.body).not.toHaveProperty("audio");
+  expect(api.state()).toMatchObject({ feed: "", page: "" });
 });
 
 test("episodes out now come newest first; scheduled ones soonest first", () => {

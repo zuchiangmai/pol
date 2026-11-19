@@ -20,6 +20,8 @@ const EVENT = "e".repeat(64);
 const TOPIC = "a".repeat(64);
 const NOTE = "b".repeat(64);
 const LINK = "c".repeat(64);
+const PHOTO = "f".repeat(64);
+const PHOTO_CID = "bafkreiphoto";
 const AT = Date.UTC(2026, 10, 18, 4);
 
 let root: Root | undefined;
@@ -37,7 +39,7 @@ function archive() {
   const listeners = new Set<() => void>();
   const added: { chan: string; item: ArcNewItem }[] = [];
   const conn = (chan: string, block: string): ArcConn => ({ chan, block, by: ME, at: AT, own: true });
-  const block = (id: string, kind: "text" | "link", title: string, body: string, url = ""): ArcBlock => ({
+  const block = (id: string, kind: "text" | "link" | "image", title: string, body: string, url = ""): ArcBlock => ({
     id,
     ref: `${ME}~${id.slice(0, 4)}`,
     by: ME,
@@ -46,7 +48,8 @@ function archive() {
     title,
     body,
     url,
-    src: "",
+    pic: kind === "image" ? PHOTO_CID : "",
+    picType: kind === "image" ? "image/jpeg" : "",
     desc: "",
     site: "",
     w: 0,
@@ -93,7 +96,7 @@ function archive() {
         about: "",
         status: "event",
         city: CITY,
-        list: [conn(EVENT, NOTE), conn(EVENT, LINK)],
+        list: [conn(EVENT, NOTE), conn(EVENT, LINK), conn(EVENT, PHOTO)],
         in: [],
         ev,
         pending: false,
@@ -121,6 +124,7 @@ function archive() {
   const blocks = new Map<string, ArcBlock>([
     [NOTE, block(NOTE, "text", "会议笔记", "第一段\n第二段")],
     [LINK, block(LINK, "link", "开幕回顾", "", "https://example.org/a")],
+    [PHOTO, { ...block(PHOTO, "image", "合影", ""), w: 4, h: 3 }],
   ]);
   const world: ArcWorld = {
     chans,
@@ -174,6 +178,7 @@ function archive() {
     comment: async () => {},
     mark: async () => {},
     fillCard: async () => {},
+    canCard: () => false,
     card: async () => null,
     readFile: async () => undefined,
     design: async () => {
@@ -185,7 +190,7 @@ function archive() {
 }
 
 /** The shell's `os`, as far as these screens ask: the city, names, moving, sheets. */
-function osOf(went: string[]): ViewOs {
+function osOf(went: string[], shown: string[] = []): ViewOs {
   const city = { id: CITY, name: "测试城", member: true, steward: false, members: new Set([ME]) } as unknown as OsCity;
   const never = () => () => {};
   return {
@@ -195,7 +200,11 @@ function osOf(went: string[]): ViewOs {
     name: (did, fallback) => fallback ?? `…${did.slice(-6)}`,
     who: (did) => did,
     seat: () => null,
-    file: async () => undefined,
+    // A picture is shown from this device by its CID: an address made for it, let go when it is no longer drawn.
+    file: async (cid, type) => {
+      shown.push(`${cid} ${type}`);
+      return cid === PHOTO_CID ? { url: "blob:photo", release: () => {} } : undefined;
+    },
     title: () => "archive",
     toast: () => {},
     go: (path) => void went.push(path),
@@ -208,12 +217,12 @@ function osOf(went: string[]): ViewOs {
 }
 
 /** Draws the archive's page at `sub`, as the shell would. */
-async function draw(api: ArchiveApi, sub = "", went: string[] = []): Promise<HTMLElement> {
+async function draw(api: ArchiveApi, sub = "", went: string[] = [], shown: string[] = []): Promise<HTMLElement> {
   const Page = (await views.archive?.load()) as unknown as (props: { os: ViewOs; api: ArchiveApi; sub: string }) => null;
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  await act(async () => root?.render(createElement(Page, { os: osOf(went), api, sub })));
+  await act(async () => root?.render(createElement(Page, { os: osOf(went, shown), api, sub })));
   return box;
 }
 
@@ -259,4 +268,14 @@ test("a note written in the add sheet reaches the api, into the topic it was ope
   await vi.waitFor(() => expect(added).toHaveLength(1), { timeout: 5000 });
   expect(added[0]?.chan).toBe(TOPIC);
   expect(added[0]?.item).toMatchObject({ kind: "text", body: "今天的会议：定下了开幕夜的流程" });
+});
+
+test("a picture is drawn from this device by its CID, through os.file, with V0.2's markup", async () => {
+  const shown: string[] = [];
+  const box = await draw(archive().api, `c/${EVENT}/b/${PHOTO}`, [], shown);
+  await drawn(box, ".ar-bpage img");
+  expect(shown).toContain(`${PHOTO_CID} image/jpeg`);
+  const img = box.querySelector(".ar-bpage img") as HTMLImageElement;
+  expect(img.getAttribute("src")).toBe("blob:photo");
+  expect(img.getAttribute("alt")).toBe("合影");
 });

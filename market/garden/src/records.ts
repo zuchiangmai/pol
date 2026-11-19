@@ -15,9 +15,14 @@
 //               the files its pages show. Every publish writes it again, so
 //               its versions are the site's history; taking the site down
 //               is a version that says `off`.
+//
+// A file a record names (a listed picture or video, an avatar picture) also
+// carries `blob`, the reference ctx.files gave: what lets the city's host take
+// the file. Records written before files were carried have none.
 
-import { type Infer, record, type Schema, s } from "@pol/app-kit";
+import { blobSchema, type Infer, record, type Schema, s } from "@pol/app-kit";
 import type { Block } from "@pol/app-kit/views/garden";
+import type { BlobRef } from "@pol/zu";
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
@@ -39,12 +44,19 @@ const PageBody = s.object({
 export type PageRecord = Infer<typeof PageBody>;
 export const Pages = record("site/page", PageBody);
 
-const Avatar: Schema<{ style: string; seed: string } | { file: { hash: string; mime: string; size: number } }> = {
-  is: (x): x is { style: string; seed: string } | { file: { hash: string; mime: string; size: number } } => {
+type AvatarRecord = { style: string; seed: string } | { file: { hash: string; mime: string; size: number; blob?: BlobRef } };
+const Avatar: Schema<AvatarRecord> = {
+  is: (x): x is AvatarRecord => {
     if (!isObj(x)) return false;
     if (typeof x.style === "string" && typeof x.seed === "string") return /^[A-Za-z0-9]{1,32}$/.test(x.seed);
     const f = x.file;
-    return isObj(f) && typeof f.hash === "string" && typeof f.mime === "string" && typeof f.size === "number";
+    return (
+      isObj(f) &&
+      typeof f.hash === "string" &&
+      typeof f.mime === "string" &&
+      typeof f.size === "number" &&
+      (f.blob === undefined || blobSchema.is(f.blob))
+    );
   },
 };
 const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
@@ -52,7 +64,7 @@ const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array
 export type CardRecord = Infer<typeof CardBody>;
 export const Cards = record("site/card", CardBody);
 
-const FileRefBody = s.object({ hash: s.string(200), mime: s.string(100), size: s.int() });
+const FileRefBody = s.object({ hash: s.string(200), mime: s.string(100), size: s.int(), blob: s.optional(blobSchema) });
 const IndexBody = s.object({
   kind: s.optional(s.oneOf("garden", "static")),
   root: s.optional(s.string(16)),

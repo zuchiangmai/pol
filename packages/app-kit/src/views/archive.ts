@@ -47,8 +47,13 @@ export interface ArcBlock {
   /** A text's words; for the other kinds, the caption. */
   readonly body: string;
   readonly url: string;
-  /** Where the picture is drawn from; "" while there is none to draw. */
-  readonly src: string;
+  /**
+   * The picture's content id (an image itself, a link's card picture, a document's first page); "" for none. A view
+   * shows it with os.file (FileImage, useFile): it is on this device at once, and fetched from the city's host otherwise.
+   */
+  readonly pic: string;
+  /** The picture's media type. */
+  readonly picType: string;
   readonly desc: string;
   readonly site: string;
   readonly w: number;
@@ -65,7 +70,7 @@ export interface ArcBlock {
   readonly state: ArcState;
   readonly private: boolean;
   readonly sharer: ArcSharer;
-  /** Written on this device and not yet kept by the city's host. */
+  /** Written on this device and not yet kept by the city's host: the record, or a file it refers to. */
   readonly pending: boolean;
 }
 
@@ -159,7 +164,7 @@ export interface ArcDest {
 
 export type ArcMarkTo = "open" | "hide" | "drop" | "mine";
 
-/** A link's card: what the page at the link says of itself. */
+/** A link's card: what the page at the link says of itself. No picture: nothing fetches it for the person yet. */
 export interface ArcCard {
   readonly title?: string;
   readonly desc?: string;
@@ -248,7 +253,7 @@ export interface ArchiveApi {
   people(w: ArcWorld, chanId: string): string[];
   /** Who may be picked as a block's sharer: the person, its author and the residents of its cities. */
   peopleOf(w: ArcWorld, b: ArcBlock): string[];
-  /** The design assistant's answer for the city of this channel; undefined until asked. */
+  /** The design assistant for the city of this channel: on while the city runs svc.ai and the person lives there; undefined with no city. */
   aiPolicy(w: ArcWorld, chanId: string): ArcPolicy | undefined;
   /** AI tidy may run for this destination. */
   tidyOn(w: ArcWorld, chanId: string): boolean;
@@ -272,11 +277,13 @@ export interface ArchiveApi {
   mark(id: string, to: ArcMarkTo): Promise<void>;
   /** A link of the person's own with no card yet: asks for its card once. */
   fillCard(b: ArcBlock): Promise<void>;
-  /** A link's card, or null when there is none to be had. */
+  /** Whether the city gives link cards (its link service runs). */
+  canCard(): boolean;
+  /** A link's card, or null when there is none to be had (also when the city has no link service). */
   card(url: string): Promise<ArcCard | null>;
   /** A file's bytes, by its content id. */
   readFile(cid: string): Promise<Uint8Array | undefined>;
-  /** Hands a request to the city's design assistant (poster, minutes, tidy). */
+  /** Hands a request to the city's design assistant (poster, minutes, tidy); its answer, checked as V0.2's server checked it. */
   design(payload: unknown): Promise<unknown>;
   /** Signs a deck's page turns. */
   saveFlip(b: ArcBlock, flip: ArcFlip): Promise<void>;
