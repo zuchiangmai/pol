@@ -192,6 +192,8 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
     say.hidden = !wrong;
     add.onsubmit = (event) => {
       event.preventDefault();
+      // What was typed stays in the field when the sheet is drawn again (some keyboards send no input events).
+      typed = field.value;
       goTo.disabled = true;
       void places.add(field.value).then((ok) => {
         goTo.disabled = false;
