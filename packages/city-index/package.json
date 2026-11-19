@@ -1,0 +1,21 @@
+{
+  "name": "@pol/city-index",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The city index beside the did:zu directory (zumind 0153): reads the directory's /export, keeps the cities whose site confirms their DID, and finds them by name and address at /cities.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts"
+  },
+  "dependencies": {
+    "@pol/zu": "*",
+    "@pol/host": "*",
+    "@pol/boot": "*",
+    "cordis": "*"
+  },
+  "devDependencies": {
+    "@pol/cli": "*",
+    "@pol/devdir": "*"
+  }
+}

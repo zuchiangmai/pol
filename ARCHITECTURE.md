@@ -310,6 +310,19 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 还没有接进主机、设备和应用。
 
+### 城的索引：按名字和网址找城
+
+目录（`https://plc.zuzalu.ink`，did:plc 的 fork）只按 DID 查文档、给出全部操作（`/export`），不存城的名字，也不搜（zumind 0016）。按名字找城的是目录旁边的另一个程序 `@pol/city-index`（zumind 0153），照 Bluesky 在 PLC 目录之外由 AppView 答 `app.bsky.actor.searchActors` 的分法：
+
+| 步 | 做什么 |
+|---|---|
+| 读 | 按序号接着读目录的 `/export`（开发目录 `packages/devdir` 也给这个接口，格式和 did:plc 的一样），留下 DID 文档里有 `city` 服务的 DID；DID 换了网站，先不信，等新网站核对 |
+| 核对 | 到那条服务的网址取 `/.well-known/pol-city`，那里说的 DID 和目录里的对上才收（两个方向）；城的名片写着 `listed: false`（大使馆「城的资料」里取消公开本城）就不列。网站连不上时按它上次说的列 `keepMs`（默认 3 天） |
+| 答 | `GET <目录>/cities?q=&limit=` 回 `{ cities: [{ did, name, about?, origin, handle? }] }`：名字就是它、名字开头是它、名字里有、句柄或网站里有、简介里有，依次排；`q` 空就按名字列全部。谁都能读 |
+| 存 | 读到哪一条、每座城上次怎么说，记在 `file`；这是从目录和网站算出来的，扔掉也能重新读出来 |
+
+`pol-dev` 组合包里有这一行，默认关：起 dev profile 的测试都要它的端口。预览在 `deploy/polis.exe.xyz/layer.json` 里打开，nginx 把 `/directory/cities` 给它。正式目录旁边怎么跑，等正式上线（0153 未决问题）。页面问的地址是目录的地址加 `/cities`。
+
 ## 记录
 
 Zu 记录是唯一的真相。
@@ -436,6 +449,7 @@ V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 
 | 设备启动、`ctx.data`、`ctx.apps`、投影 | 设备启动已有：页面先 `hardenPage()`，再用模块表起 `device` profile；`ctx.data`（按空间加密，健康组 `isolate`）、`ctx.slots` 与安全渲染器、`ctx.confirm`（顶层对话框）已有。`ctx.apps`（名册）和投影未做：要等工坊 |
 | 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |
 | 工坊与出品 | 已有：工坊（`packages/app-workshop`，`workshop.page`）只读；出品（`packages/app-push`，`push.page`，桌面上的图标）发布、发新版本、撤下 |
+| 城的索引（`packages/city-index`，zumind 0153） | 已有：读目录的 `/export`、到城的网站核对、按名字和网址搜（`/cities`）；预览上开着。正式目录旁边还没有跑 |
 | 检查脚本 | 已有：`scripts/check-entrypoints.ts`（只经 profile 启动），接进 `npm run verify` |
 | 目录照 dsh：`apps/` 只放载体 | 已有：`apps/cli`、`apps/web` |
 | 包按组分目录 | 包数超过 12 个时再做（第 7 步） |

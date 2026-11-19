@@ -32,6 +32,7 @@ deploy/polis.exe.xyz/deploy.sh
 | `/.well-known/pol-near` | 主机的在地传输（`near` 一行）。nginx 把 exe.dev 代理给的 `X-Forwarded-For` 原样转过去：主机凭它的最后一段认设备在哪个网络。`/.well-known/pol-near/_access` 对外是 404，只有本机的中继直接问主机 |
 | `/relay`、`/ping` | 在地传输的 iroh 中继：systemd 单元 `pol-iroh-relay`，听 `127.0.0.1:3340`，配置是现在这一份的 `iroh-relay.toml`，每来一个端点先问主机的 `_access` |
 | `/directory/` | dev profile 里的内存目录 |
+| `/directory/cities` | 城的索引（`city-index` 一行，听 `127.0.0.1:4103`，zumind 0153）：读上面这个目录的 `/export`，到每座城的网站核对 `pol-city`，按名字和网址搜城；读到哪里记在 `/srv/pol-data/cities.json` |
 
 ## iroh 中继
 

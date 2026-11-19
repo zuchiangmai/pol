@@ -11,6 +11,21 @@
       }
     },
     {
+      "op": "disabled",
+      "id": "city-index",
+      "disabled": false
+    },
+    {
+      "op": "config",
+      "id": "city-index",
+      "config": {
+        "directory": "http://127.0.0.1:4101",
+        "port": 4103,
+        "hostname": "127.0.0.1",
+        "file": "/srv/pol-data/cities.json"
+      }
+    },
+    {
       "op": "config",
       "id": "http",
       "config": {
