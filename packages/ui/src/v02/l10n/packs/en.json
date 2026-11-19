@@ -5502,7 +5502,6 @@
   "2gjcasj766n": "There’s no page at “{path}”.",
   "0fe55jafdyu": "This address is from the old version (V0.2). What old invite links, city addresses and proof pages carry can’t be read by the new version.",
   "1u29hsqxgcm": "Your identity and records from the old version are still on your own device: open the home page on that device and follow the steps to upgrade. Ask whoever invited you for a new invite.",
-  "04izpvxluox": "Another city’s address",
   "0sv6c6qyqzy": "Go",
   "0xxg8kkmfuv": "There’s no city at this address",
   "2di7uta73fw": "Sending {n, plural, one {# item} other {# items}}",
@@ -5513,7 +5512,8 @@
   "1nweieqtx88": "Not sent",
   "2fvrt1pmor3": "Sending",
   "03ect5iu1as": "Rejected",
-  "0lcan9ahs4e": "Send"
+  "0lcan9ahs4e": "Send",
+  "0duye3ltgcn": "A city’s name or address"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",
