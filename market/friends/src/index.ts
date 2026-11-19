@@ -4,11 +4,17 @@
 // other, so nobody becomes my friend by signing alone: a record counts only
 // as its signer's half, and that is judged here, where the records are read.
 //
-// Record types: link/know (by me, to the city; key: the other person's DID).
+// Record types: link/know (by me, to the city; key: the other person's DID;
+// body: optionally `where`, the place we met, as V0.2's halves say it).
 // Kept on this device only, through ctx.data: name/pet (key: their DID,
 // value { name }), the name I give a friend. It is never signed.
+//
+// Where the page draws views (packages/ui), 友人 is V0.2's friends, handed
+// what it reads and does by circle.ts; elsewhere it is the page below.
 
 import { type AppContext, definePage, type Grants, type Item, local, PAGE_SERVICES, type Page, record, s, ui, v } from "@pol/app-kit";
+import { WHERE_MAX } from "@pol/app-kit/views/friends";
+import { circleOf } from "./circle.ts";
 
 export const name = "friends";
 export const inject = [...PAGE_SERVICES, "data"] as const;
@@ -17,7 +23,7 @@ export const grants: Grants = {
   data: { read: ["name/pet"], write: ["name/pet"] },
 };
 
-export const Knows = record("link/know", s.object({}));
+export const Knows = record("link/know", s.object({ where: s.optional(s.string(WHERE_MAX)) }));
 export const PetNames = local("name/pet", s.object({ name: s.string(40) }));
 
 type Ctx = AppContext<(typeof inject)[number]>;
@@ -65,6 +71,8 @@ const EMPTY: Record<Tab, string> = {
 };
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("friends", circleOf(ctx, Knows, PetNames));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const [links, pets] = await Promise.all([Knows.list(ctx.store, { to: city.did }), PetNames.list(ctx.data)]);
