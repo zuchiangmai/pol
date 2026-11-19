@@ -1,0 +1,228 @@
+/* 现场的样式。两页：第一页「写」只有墨色（写、点赞）；第二页「全场」才有颜色，颜色只标观点（席位、观点的条、「全场」键上的小比例带）。
+   人写的话用楷体放在纸条上（只用本机有的字体，不带字体文件）；界面和归纳出来的话用应用平常的字，直接落在底上。
+   手机先排：一栏，写的那张纸条贴着底边；应用够宽（@container app）第一页收成中间一栏、纸条挪到最上面，第二页几种观点并排、各自的想法直接展开。
+   变量都带 lv- 前缀：放进别的应用页面里的几块（.lv-fill：活动页的回看、策展里的一行）不盖它们自己的颜色。 */
+.lv, .lv-fill {
+  --lv-ground: #ECEFEA; --lv-slip: #FBFCFA; --lv-ink: #15201B; --lv-mut: #5A6860; --lv-rule: #CCD4CB; --lv-faint: #AEB8AE; --lv-on-ink: #F3F6F1;
+  --lv-wash: rgb(21 32 27 / 7%);
+  /* 观点：靛、梅、金、青依次取；第五种不带颜色 */
+  --lv-s0: #2B59C3; --lv-s1: #A6336E; --lv-s2: #A87C00; --lv-s3: #1A8FA8; --lv-s4: #5A6860;
+  --lv-kai: "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lv, :root:not([data-theme="light"]) .lv-fill {
+    --lv-ground: #0F1613; --lv-slip: #18211D; --lv-ink: #E6ECE7; --lv-mut: #93A299; --lv-rule: #2A352F; --lv-faint: #44524A; --lv-on-ink: #0F1613;
+    --lv-wash: rgb(230 236 231 / 9%);
+    --lv-s0: #4A66D6; --lv-s1: #B8508A; --lv-s2: #B38A14; --lv-s3: #2E9EC0; --lv-s4: #93A299;
+  }
+  :root:not([data-theme="light"]) .lv-frame { background: #0F1613; }
+}
+:root[data-theme="dark"] .lv, :root[data-theme="dark"] .lv-fill {
+  --lv-ground: #0F1613; --lv-slip: #18211D; --lv-ink: #E6ECE7; --lv-mut: #93A299; --lv-rule: #2A352F; --lv-faint: #44524A; --lv-on-ink: #0F1613;
+  --lv-wash: rgb(230 236 231 / 9%);
+  --lv-s0: #4A66D6; --lv-s1: #B8508A; --lv-s2: #B38A14; --lv-s3: #2E9EC0; --lv-s4: #93A299;
+}
+:root[data-theme="dark"] .lv-frame { background: #0F1613; }
+.lv-frame { background: #ECEFEA; }
+/* 观点的颜色只经这一个变量 */
+.lv .s0, .lv-fill .s0 { --c: var(--lv-s0); }
+.lv .s1, .lv-fill .s1 { --c: var(--lv-s1); }
+.lv .s2, .lv-fill .s2 { --c: var(--lv-s2); }
+.lv .s3, .lv-fill .s3 { --c: var(--lv-s3); }
+.lv .s4, .lv-fill .s4 { --c: var(--lv-s4); }
+.lv .u, .lv-fill .u { --c: var(--lv-faint); }
+
+.lv { min-height: 100%; display: flex; flex-direction: column; color: var(--lv-ink); background: var(--lv-ground); font-size: 14px; line-height: 1.55; }
+.lv svg { display: block; flex: none; }
+
+/* 顶上一行：返回，右边去全场的那一个键 */
+.lv-bar { display: flex; align-items: center; gap: 10px; padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 8px; }
+.lv-sp { flex: 1; }
+.lv-ib { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid var(--lv-rule); background: none; color: var(--lv-ink); display: grid; place-items: center; }
+.lv-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.lv-tt b { font-size: 16px; overflow-wrap: anywhere; }
+.lv-tt span { font-size: 12px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
+
+.lv-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 15px; border-radius: 18px; border: 1.5px solid var(--lv-ink);
+  background: none; color: var(--lv-ink); font-size: 13px; font-weight: 600; white-space: nowrap; text-decoration: none; }
+.lv-btn.solid { background: var(--lv-ink); color: var(--lv-on-ink); }
+.lv-btn.quiet { border: 1px solid var(--lv-rule); }
+.lv-btn.sm { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12.5px; }
+.lv-btn[disabled] { opacity: .5; cursor: default; }
+/* 去全场的键：小比例带是各种观点此刻的人数 */
+.lv-btn.lv-all { height: 40px; border-radius: 20px; padding: 0 8px 0 13px; font-size: 14px; }
+.lv-btn.lv-all svg { margin-inline-start: -4px; }
+.lv-mini { display: inline-flex; gap: 1.5px; width: 34px; height: 9px; flex: none; }
+.lv-mini i { display: block; border-radius: 1.5px; background: var(--c); transition: flex-grow .2s; }
+
+.lv-ev { margin: 0; padding: 8px 20px 0; font: 400 22px/1.42 var(--lv-kai); text-wrap: balance; overflow-wrap: anywhere; }
+.lv-empty { margin: 28px 0; text-align: center; color: var(--lv-mut); font-size: 13px; }
+.lv-tag { flex: none; background: var(--lv-ink); color: var(--lv-on-ink); font-size: 11px; font-weight: 700; line-height: 17px; padding: 0 6px; border-radius: 3px; }
+
+/* 纸条：人写的话，楷体 */
+.lv-main { order: 2; padding: 18px 16px 20px; }
+.lv-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.lv-slip { background: var(--lv-slip); border-radius: 6px; box-shadow: 0 1px 0 var(--lv-rule); padding: 15px 16px 10px; color: var(--lv-ink); }
+.lv-slip p { margin: 0; font: 400 18px/1.62 var(--lv-kai); overflow-wrap: anywhere; }
+.lv-slip.dim p { color: var(--lv-mut); }
+.lv-by { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-height: 34px; font-size: 12.5px; color: var(--lv-mut); }
+.lv-by > span:first-child { overflow-wrap: anywhere; }
+.lv-rt { margin-inline-start: auto; flex: none; display: flex; align-items: center; gap: 6px; }
+.lv-like { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border-radius: 16px; border: 1px solid var(--lv-rule); background: none;
+  font-size: 13px; color: var(--lv-ink); font-variant-numeric: tabular-nums; transition: background-color .15s, border-color .15s; }
+.lv-like.on { border: 1.5px solid var(--lv-ink); background: var(--lv-wash); font-weight: 700; }
+.lv-like.on svg { fill: currentColor; }
+.lv-like.on svg path[d^="M7 10"] { stroke: var(--lv-slip); }
+.lv-like.st { border-color: transparent; padding-inline-end: 2px; color: var(--lv-mut); }
+
+/* 主办：已隐藏的几条折在底下 */
+.lv-hid { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--lv-rule); }
+.lv-hid-h { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--lv-mut); }
+.lv-hid-h .lv-btn { margin-inline-start: auto; }
+.lv-hid .lv-feed { margin-top: 12px; }
+
+/* 写：一张空白的纸条。窄的时候贴在底边，只有一行；点进去（.open）向上展开 */
+.lv-dock { order: 3; position: sticky; bottom: 0; z-index: 3; margin-top: auto; padding: 10px 14px calc(16px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--lv-rule); background: var(--lv-ground); }
+.lv-write { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; background: var(--lv-slip); border: 1.5px solid var(--lv-ink); border-radius: 6px; padding: 7px 7px 7px 16px; }
+.lv-tx { grid-column: 1; min-width: 0; height: 1.62em; margin: 0; padding: 0; border: 0; outline: 0; background: none; resize: none; color: var(--lv-ink); font: 400 18px/1.62 var(--lv-kai); }
+.lv-tx::placeholder { color: var(--lv-mut); }
+.lv-line { display: none; grid-column: 1; align-items: center; gap: 10px; min-width: 0; }
+.lv-r { margin-inline-start: auto; font-size: 12.5px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
+.lv-go { grid-column: 2; }
+.lv-seg { display: inline-flex; padding: 3px; border-radius: 18px; background: var(--lv-wash); }
+.lv-seg button { height: 28px; padding: 0 13px; border: 0; border-radius: 15px; background: none; color: var(--lv-mut); font-size: 13px; font-weight: 600; }
+.lv-seg button.on { background: var(--lv-ink); color: var(--lv-on-ink); }
+.lv-dock.open .lv-write { padding: 16px 16px 12px; gap: 16px 10px; }
+.lv-dock.open .lv-tx { grid-column: 1 / -1; height: auto; min-height: 64px; max-height: 40vh; field-sizing: content; }
+.lv-dock.open .lv-line { display: flex; }
+
+/* 字幕：最上面一行，右边一个换原文、译文的小键 */
+.lv-cap { display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: var(--lv-ink); color: var(--lv-on-ink); font-size: 15px; line-height: 1.45; }
+.lv-cap + .lv-bar { padding-top: 14px; }
+.lv-cap p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lv-cap.off p { font-size: 13px; opacity: .75; }
+.lv-cap .lv-btn { color: var(--lv-on-ink); border-color: color-mix(in srgb, var(--lv-on-ink) 35%, transparent); }
+
+/* 进行中的几场 */
+.lv-list { padding: 10px 16px 20px; display: grid; gap: 10px; }
+.lv-card { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 6px; background: var(--lv-slip); box-shadow: 0 1px 0 var(--lv-rule); color: var(--lv-ink); text-decoration: none; }
+.lv-card-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lv-card-t b { font-size: 16px; overflow-wrap: anywhere; }
+.lv-card-t span { color: var(--lv-mut); font-size: 13px; }
+.lv-card svg { color: var(--lv-mut); }
+
+/* ---------- 第二页：全场 ---------- */
+.lv-p2 { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+/* 窄的时候共识排在最后：这一层不占位，里面的几块直接按次序排 */
+.lv-top { display: contents; }
+.lv-hemibox { order: 1; padding: 8px 22px 0; }
+.lv-views { order: 2; }
+.lv-und { order: 3; }
+.lv-blk { order: 4; }
+.lv-hemi { width: 100%; height: auto; }
+.lv-hemi circle { fill: var(--c); transition: fill .2s; }
+.lv-hemi circle.me { fill: none; stroke: var(--lv-ink); stroke-width: 2.2; }
+.lv-ai { display: inline-block; font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: .03em; border: 1.2px solid currentColor; border-radius: 3px; padding: 2px 3.5px; margin-inline-end: 6px; vertical-align: 1.5px; }
+.lv-ainote { margin: 0; padding: 8px 0 0; font-size: 12.5px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
+.lv-hemibox .lv-empty { margin: 16px 0 0; }
+.lv-off { margin: 6px 0 0; text-align: center; font-size: 12.5px; color: var(--lv-mut); }
+.lv-off a { color: var(--lv-ink); }
+
+/* 一种观点：条的长度是人数；名称和那一句是归纳出来的，不放在纸条上 */
+.lv-view { padding: 22px 20px 0; min-width: 0; }
+.lv-len { display: block; height: 8px; border-radius: 2px 4px 4px 2px; background: var(--c); transition: width .2s; }
+.lv-hd { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--lv-ink); text-align: start; }
+.lv-nm { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.lv-ct { flex: none; font-size: 13px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
+.lv-chev { margin-inline-start: auto; color: var(--lv-mut); }
+.lv-say { margin: 0; font-size: 15px; line-height: 1.68; overflow-wrap: anywhere; }
+.lv-of { display: none; margin-top: 10px; }
+.lv-view.open .lv-of { display: flex; }
+.lv-of .lv-slip p, .lv-blk .lv-slip p { font-size: 16.5px; }
+.lv-und { margin: 0; padding: 20px 20px 0; font-size: 13px; color: var(--lv-mut); font-variant-numeric: tabular-nums; }
+.lv-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); margin-inline-end: 5px; }
+.lv-lab { font-size: 12px; font-weight: 700; color: var(--lv-mut); }
+.lv-blk { padding: 26px 20px 0; }
+.lv-blk .lv-feed { margin-top: 8px; }
+
+/* 宽了：第一页收成中间一栏，写的那张纸条在最上面、一直展开 */
+@container app (min-width: 720px) {
+  .lv-bar { padding-inline: 24px; }
+  .lv-p1 .lv-ev, .lv-p1 .lv-dock, .lv-p1 .lv-main { box-sizing: border-box; width: 640px; max-width: 100%; margin-inline: auto; }
+  .lv-p1 .lv-ev { padding: 18px 0 0; font-size: 30px; }
+  .lv-dock { order: 0; position: static; margin-top: 0; padding: 22px 0 0; border: 0; background: none; }
+  .lv-dock .lv-write, .lv-dock.open .lv-write { padding: 20px 22px 16px; gap: 16px 10px; }
+  .lv-dock .lv-tx, .lv-dock.open .lv-tx { grid-column: 1 / -1; height: auto; min-height: 96px; max-height: 40vh; field-sizing: content; font-size: 21px; }
+  .lv-dock .lv-line { display: flex; }
+  .lv-p1 .lv-main { padding: 30px 0 48px; }
+  .lv-p1 .lv-feed { gap: 12px; }
+  .lv-p1 .lv-slip { padding: 17px 22px 12px; }
+  .lv-p1 .lv-slip p { font-size: 19px; }
+}
+/* 更宽：第二页席位在正中、共识在右边，几种观点并排，各自的想法直接展开 */
+@container app (min-width: 900px) {
+  .lv-p2 .lv-tt { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 14px; }
+  .lv-p2 .lv-tt span { font-size: 13px; }
+  .lv-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 430px) minmax(0, 1fr); gap: 44px; align-items: start; padding: 14px 64px 0; }
+  .lv-hemibox { grid-column: 2; padding: 0; }
+  .lv-ainote { padding-top: 10px; text-align: center; }
+  .lv-top .lv-blk { grid-column: 3; padding: 14px 0 0; }
+  .lv-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; padding: 36px 64px 0; }
+  .lv-views[data-n="1"] { grid-template-columns: minmax(0, 430px); justify-content: center; }
+  .lv-views[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lv-views[data-n="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; }
+  .lv-views .lv-view { padding: 0; }
+  .lv-views .lv-of { display: flex; }
+  .lv-views .lv-chev { display: none; }
+  .lv-views .lv-hd { cursor: default; }
+  .lv-und { padding: 24px 64px 0; }
+}
+
+/* 手指点：能点的不矮于 40 */
+@media (pointer: coarse) {
+  .lv-btn, .lv-btn.sm, .lv-like { height: 40px; border-radius: 20px; }
+  .lv-like.st { height: 32px; }
+  .lv-seg { border-radius: 22px; }
+  .lv-seg button { height: 34px; border-radius: 17px; }
+  .lv-seeds li button { width: 40px; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-mini i, .lv-hemi circle, .lv-len, .lv-like { transition: none; }
+}
+
+/* ---------- 放进别的应用页面里的几块（.lv-fill）：字的颜色跟着那一页，这里只管席位、小比例带、纸条 ---------- */
+/* 「收入档案馆」的纸（不在 .lv 里，用城里的纸） */
+.lv-pick li { padding: 0; }
+.lv-pick label { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.lv-pick input { grid-row: span 2; margin-top: 3px; }
+
+/* 活动页上「想法」那一格（主办在会前写，events.says）。分节标题那条线画在整行底下（和活动页别的分节一样），数字靠右 */
+.lv-seeds-h { display: flex; align-items: baseline; justify-content: space-between; margin: 22px 0 10px; padding-bottom: 8px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.lv-seeds-h .ev-sec { margin: 0; padding: 0; border: 0; }
+.lv-seeds-h span { color: var(--muted); font-size: 14px; }
+.lv-seeds ol { list-style: none; margin: 0; padding: 0; }
+.lv-seeds li { display: flex; align-items: center; gap: 8px; padding: 6px 0; line-height: 1.5; }
+.lv-seeds li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lv-seeds li button { flex: none; width: 32px; height: 32px; border-radius: 8px; color: var(--muted); font-size: 18px; }
+.lv-seeds li button:hover { background: var(--soft); color: var(--ink); }
+.lv-seeds form { margin-top: 6px; }
+
+/* 活动页上「回看」那一格（结束以后，events.live）：小席位、几条想法几人、共识；主办多一个收入档案馆 */
+.lv-recap-c { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); border-radius: 18px; color: inherit; text-decoration: none; }
+.lv-recap-c:hover { border-color: color-mix(in srgb, var(--ink) 22%, transparent); }
+.lv-recap-st { flex: none; width: 132px; }
+.lv-recap-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.lv-recap-t b { font-size: 16px; font-weight: 600; }
+.lv-recap-t span { font-size: 14px; color: var(--muted); }
+.lv-recap-c > svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.lv-recap-agree { margin-top: 12px; }
+.lv-recap-agree .lv-slip { margin-top: 6px; }
+.lv-recap-agree .lv-slip p { font-size: 16.5px; }
+.lv-recap-row { display: flex; gap: 10px; margin-top: 12px; }
+.lv-fill .lv-lab { color: var(--muted); }
+
+/* 策展点开一场多的一行（curate.review）：排法跟着策展的那张清单（.cu-dl） */
+.lv-cu-a { display: flex; align-items: center; gap: 9px; min-height: 40px; color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; }
+.lv-cu-a > span:not(.lv-mini) { flex: 1; min-width: 0; }
+.lv-cu-a svg { flex: none; color: var(--muted); }
+.lv-cu-agree { font-family: var(--lv-kai); font-size: 16.5px; line-height: 1.62; overflow-wrap: anywhere; }
