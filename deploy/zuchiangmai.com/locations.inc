@@ -67,6 +67,13 @@ location = /sw.js {
 location = /precache.json {
     add_header Cache-Control "no-cache";
 }
+# nginx's own type list has no .webmanifest; without this it is sent as
+# application/octet-stream.
+location = /manifest.webmanifest {
+    types { }
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache";
+}
 
 # ---- V0.2's addresses (README.md "V0.2 的地址") ----
 
