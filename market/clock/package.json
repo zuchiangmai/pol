@@ -1,9 +1,9 @@
 {
   "name": "@pol-market/clock",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
-  "description": "水钟: counts each time the app's page is opened, kept on this device only.",
+  "description": "水钟: how long each opening of the city took and how much it loaded, kept on this device only.",
   "pol": {
     "name": "clock",
     "title": "水钟",
