@@ -36,7 +36,7 @@ const clip = (s, n) => String(s ?? "").replace(/\s+$/g, "").slice(0, n);
 /* 起一稿：活动频道用这一场本身；别的频道用频道名和选中的字 */
 export function draftPoster(w, chanId, ids, { cityName = "", hostName = "" } = {}) {
   const c = w.chans.get(chanId), picked = ids.map((id) => w.blocks.get(id)).filter(Boolean);
-  const photo = picked.find((b) => b.kind === "image" && b.src)?.id || "";
+  const photo = picked.find((b) => b.kind === "image" && b.pic)?.id || "";
   if (c?.kind === "event") {
     const e = c.ev, w0 = wall(e.start, e.tz), wd = fmt.dateTime(e.start, { weekday: "short", timeZone: e.tz });
     const [head, rest] = splitTitle(e.title);

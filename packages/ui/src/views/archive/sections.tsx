@@ -10,6 +10,7 @@ import { Unsent } from "../../v02/unsent.tsx";
 import { linkParts } from "./lib/arc.js";
 import { type BlockLike, type ChanLike, rowOf, type Section, type SectionKey, sectionsOf, type WorldLike } from "./lib/arc-shelf.ts";
 import { clock as lengthOf } from "./lib/tape.js";
+import { Pic } from "./pic.tsx";
 import { type ArcApi, blockHref, KindIcon, nameOf, PlayIcon, ratioOf, ShelfRow, Wave } from "./shelf.tsx";
 
 const t = domain("archive");
@@ -84,7 +85,7 @@ function DeckCard({ api, w, b, c, pick, sel }: { api: ArcApi; w: WorldLike; b: B
     .join(" · ");
   return (
     <Item b={b} c={c} pick={pick} sel={sel} className="ar-dkc">
-      {b.src ? <img className="cov" src={b.src} alt="" loading="lazy" draggable={false} /> : <span className="cov" />}
+      {b.pic ? <Pic api={api} b={b} className="cov" alt="" loading="lazy" draggable={false} /> : <span className="cov" />}
       <span className="ar-dkc-t">
         <b>{nameOf(b, c)}</b>
         <small>{meta}</small>
@@ -144,8 +145,8 @@ export function ChanBody({ api, w, c, pick, sel }: { api: ArcApi; w: WorldLike; 
           <div className="ar-gal">
             {s.items.map((b) => (
               <Item key={b.id} b={b} c={c} pick={pick} sel={sel} className="ar-gal-i" style={{ "--ar": ratioOf(b, 0.6, 2.2) } as CSSProperties}>
-                {b.src ? <img src={b.src} alt={b.title} loading="lazy" draggable={false} /> : <span className="ar-gal-none">{nameOf(b, c)}</span>}
-                {b.title && b.src ? <span className="cap">{b.title}</span> : null}
+                {b.pic ? <Pic api={api} b={b} alt={b.title} loading="lazy" draggable={false} /> : <span className="ar-gal-none">{nameOf(b, c)}</span>}
+                {b.title && b.pic ? <span className="cap">{b.title}</span> : null}
               </Item>
             ))}
           </div>
@@ -163,7 +164,7 @@ export function ChanBody({ api, w, c, pick, sel }: { api: ArcApi; w: WorldLike; 
           <div className="ar-lks">
             {s.items.map((b) => (
               <Item key={b.id} b={b} c={c} pick={pick} sel={sel} className="ar-lk">
-                <span className="ar-lk-pic">{b.src ? <img src={b.src} alt="" loading="lazy" draggable={false} /> : <KindIcon k="link" />}</span>
+                <span className="ar-lk-pic">{b.pic ? <Pic api={api} b={b} alt="" loading="lazy" draggable={false} /> : <KindIcon k="link" />}</span>
                 <span className="ar-lk-m">
                   <b>{linkParts(b).main}</b>
                   {/* 说明（添加时 AI 整理译的那一句，或者作者自己写的） */}

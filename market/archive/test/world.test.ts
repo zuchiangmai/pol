@@ -111,17 +111,6 @@ test("text and links work with no way to the city: what is written waits on the 
   expect(api.world().blocks.get(id)?.pending).toBe(false);
 });
 
-test("pictures and documents wait for the device's file service, and say so", async () => {
-  const { device, api } = open(ADA);
-  await read(api);
-  await expect(
-    api.addItem(EVENT, { kind: "image", title: "合影", picture: { bytes: new Uint8Array([1, 2, 3]), type: "image/jpeg", w: 1, h: 1 } }),
-  ).rejects.toThrow("files are not carried yet");
-  expect(device.records("arc/file")).toHaveLength(0);
-  // A link's card is the city's service: none yet, so the link is named from its address.
-  expect(await api.card("https://example.org/a")).toBeNull();
-});
-
 test("who may hide and delete: the author, the city's coordinators, the event's host hides; others' marks do not count", async () => {
   const { device, api } = open(ADA);
   await read(api);

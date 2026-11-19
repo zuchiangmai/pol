@@ -35,7 +35,9 @@ export type BlockLike = {
   from: string[];
   in: ConnLike[];
   take?: string;
-  src?: string;
+  /* pol: the picture's CID and media type (pic.tsx shows it) */
+  pic?: string;
+  picType?: string;
   url?: string;
   desc?: string;
   site?: string;

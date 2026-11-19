@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.14 — 2026-11-19
+
+- `kinds/archive.ts` 只加不改：`blobSchema`（一个 blob 引用的样子）；`arc/item` 的 `pic`、`arc/file` 的 `file` 和 `cover` 多一个可选的 `blob`，放 `ctx.files.put` 给的引用，本城的主机凭它收下文件。
+- `views/archive.ts`：`ArcBlock.src`（一个地址）换成 `pic`（图的 CID）和 `picType`，视图经 `os.file` 显示；`pending` 也算上还没送到的文件；新的 `canCard()`。
+
 ## 0.1.13 — 2026-11-19
 
 - `AppServices` 有了 `svc.<名>`（`ServiceBridge`，只有 `call`）；`AppContext` 的第二个参数是可有可无的服务（`undefined` 表示设备现在没有）；`Inject`、`ServiceFailure` 两个类型。
