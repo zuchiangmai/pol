@@ -62,6 +62,9 @@ function fakeApi(records = RECORDS): LogApi & { readonly calls: string[] } {
     get: (id) => records.find((r) => r.id === id),
     json: (id) => ({ cid: id, header: { type: records.find((r) => r.id === id)?.type } }),
     stats: () => ({ authors: 2, mine: 3, pending: 1, refused: 1 }),
+    // 布告栏 signs notice/*, 录制 tape/*; nothing here signs note/*.
+    signer: (type) =>
+      type.startsWith("notice/") ? { title: "布告栏", name: "bulletin" } : type.startsWith("tape/") ? { title: "录制", name: "tape" } : undefined,
     check: async () => {
       calls.push("check");
       return { passed: 3, failed: [{ id: cid(3), type: "notice/post", why: "签名对不上。" }], unchecked: 0 };
@@ -99,12 +102,17 @@ async function draw(api: LogApi, sub = "", os = standInOs()): Promise<HTMLElemen
 
 const rows = (box: HTMLElement): string[] => [...box.querySelectorAll(".lg-row .lg-t")].map((n) => n.textContent ?? "");
 
-test("every record, newest first, each with its CID's end; one not sent and one refused say so", async () => {
+test("every record, newest first, its kind in people's words; one not sent and one refused say so", async () => {
   const box = await draw(fakeApi());
-  expect(box.querySelector(".lg-bar h1")?.textContent).toBe("日志");
+  // Its own title: 日志 is the notes app.
+  expect(box.querySelector(".lg-bar h1")?.textContent).toBe("签名记录");
   expect(box.querySelector(".lg-sum")?.textContent).toBe("4 条");
-  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["notice/post", "note/text", "notice/post", "note/text"]);
-  expect(box.querySelector(".lg-row .lg-id")?.textContent).toBe("dddddddd");
+  // A kind is said by the app here that signs it; one no app signs is 其他. No type, no fingerprint in the list.
+  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["布告栏", "其他", "布告栏", "其他"]);
+  expect(box.querySelector(".lg-row .lg-id")).toBeNull();
+  expect(box.querySelector(".lg-list")?.textContent).not.toMatch(/note\/|notice\//);
+  expect(box.querySelector(".lg-list")?.textContent).not.toContain("dddddddd");
+  expect(box.querySelector(".lg-head")?.textContent).not.toContain("指纹");
   expect(box.querySelectorAll(".lg-row .unsent")).toHaveLength(1);
   expect(box.querySelector(".lg-row .unkept")?.getAttribute("title")).toBe("deny");
   expect(box.querySelector(".lg-row")?.getAttribute("href")).toBe(`/settings/log/${cid(3)}`);
@@ -112,12 +120,13 @@ test("every record, newest first, each with its CID's end; one not sent and one 
   expect([...box.querySelectorAll(".lg-stats b")].map((b) => b.textContent)).toEqual(["4", "2", "3", "1", "1"]);
 });
 
-test("the types filter the list, with a count for each", async () => {
+test("the kinds filter the list, with a count for each", async () => {
   const box = await draw(fakeApi());
   const types = [...box.querySelectorAll(".lg-type")];
-  expect(types.map((b) => b.textContent)).toEqual(["全部4", "note/text2", "notice/post2"]);
-  act(() => (types[1] as HTMLElement).click());
-  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["note/text", "note/text"]);
+  expect(types.map((b) => b.textContent)).toEqual(["全部4", ...["其他2", "布告栏2"].sort((a, b) => a.localeCompare(b))]);
+  const other = types.find((b) => b.textContent === "其他2") as HTMLElement;
+  act(() => other.click());
+  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["其他", "其他"]);
   act(() => (box.querySelector(".lg-type") as HTMLElement).click());
   expect(rows(box)).toHaveLength(4);
 });
@@ -132,14 +141,15 @@ test("what the city keeps from V0.2 (v02/as) is listed as the type it stands for
       rec(6, "v02/as", { by: CITY, stands: "tape/part" }),
     ]),
   );
-  expect(rows(box).slice(0, 3)).toEqual(["tape/part 旧版 ", "tape/part 旧版 ", "ev/event 旧版 "]);
+  expect(rows(box).slice(0, 3)).toEqual(["录制 旧版 ", "录制 旧版 ", "活动 旧版 "]);
   const types = [...box.querySelectorAll(".lg-type")].map((b) => b.textContent);
-  expect(types).toEqual(["全部7", "note/text2", "notice/post2", "ev/event 旧版1", "tape/part 旧版2"]);
-  act(() => ([...box.querySelectorAll(".lg-type")][4] as HTMLElement).click());
-  expect(rows(box)).toEqual(["tape/part 旧版 ", "tape/part 旧版 "]);
+  expect(types).toHaveLength(5);
+  expect(types).toEqual(expect.arrayContaining(["全部7", "其他2", "布告栏2", "活动 旧版1", "录制 旧版2"]));
+  act(() => ([...box.querySelectorAll(".lg-type")].find((b) => b.textContent === "录制 旧版2") as HTMLElement).click());
+  expect(rows(box)).toEqual(["录制 旧版 ", "录制 旧版 "]);
 });
 
-test("a record opened: its type, CID, what it follows, and its data", async () => {
+test("a record opened: its type, CID, what it follows, and its data (the detail behind the list)", async () => {
   const box = await draw(fakeApi(), cid(2));
   expect(box.querySelector(".lg")?.getAttribute("data-at")).toBe(cid(2));
   expect(box.querySelector(".lg-rhead b")?.textContent).toBe("note/text");

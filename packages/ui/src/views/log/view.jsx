@@ -5,18 +5,24 @@
    a record is named by its CID, and the list shows the CID's last eight characters (all CIDs begin alike);
    the page is at /settings/log (the shell sends V0.2's /log to pol's notes); a record written here that the
    city has not kept says so on its row (<Unsent>), and one the city refused says 没收下 with the host's word;
-   the side's numbers are pol's (pending and refused instead of V0.2's waiting records and gaps). */
+   the side's numbers are pol's (pending and refused instead of V0.2's waiting records and gaps).
+   pol: the page is 签名记录, not 日志, which is the notes app's name. The list says a kind in people's words (wordOf);
+   the type, the fingerprint and the data are on the record's own page, not in the list. */
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sigil } from "../../v02/lib/ui.js";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { highlight } from "../../v02/lib/json.js";
 import { useTick, Raw } from "../../v02/lib/live.jsx";
 import { domain, fmt } from "../../v02/lib/i18n.js";
+import { kindOf as kindWord } from "../../v02/lib/perm.js";
 import { Unsent } from "../../v02/unsent.tsx";
+import { appTitle } from "../../words.ts";
 import { PAGE } from "./page.js";
 import "./log.css";
 
 const t = domain("log");
+const tOs = domain("os");
+const tHall = domain("hall");
 
 const HOME = "/settings/log";
 const when = (at) => (at ? fmt.stamp(at) : t("身份创建", { $ctx: "日志的时间一栏：开户记录没有时间，写这个" }));
@@ -33,6 +39,12 @@ export function LogView({ os, sub, api }) {
   const setType = (v) => { kept.type = v; setTypeS(v); };
   const setLimit = (v) => { kept.limit = v; setLimitS(v); };
 
+  /* pol: a record's kind in people's words (wordOf, asked once per type); an old one (v02/as) by the kind it stands for */
+  const kindOf = useMemo(() => {
+    const words = new Map();
+    const word = (type) => { if (!words.has(type)) words.set(type, wordOf(api, type)); return words.get(type); };
+    return (r) => (r.stands ? OLD + word(r.stands) : word(r.type));
+  }, [tick]);
   const { all, counts } = useMemo(() => {
     const all = api.list().map((r) => [r.id, r]);
     const counts = new Map();
@@ -61,9 +73,9 @@ export function LogView({ os, sub, api }) {
     <div className="frame" ref={frame}>
       <div className="lg" data-at={at}>
         <header className="lg-bar">
-          {at ? <a className="home ghost lg-back" href={HOME} aria-label={t("返回日志")}><Raw html={CHEVRON} /></a> : null}
+          {at ? <a className="home ghost lg-back" href={HOME} aria-label={tOs("返回")}><Raw html={CHEVRON} /></a> : null}
           <button type="button" className={"home" + (at ? " lg-home" : "")} data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button>
-          <h1>{t("日志")}</h1><span className="lg-sum">{t("{n} 条", { n: all.length })}</span>
+          <h1>{t("签名记录", { $ctx: "页面标题：这台设备上全部已签名的记录" })}</h1><span className="lg-sum">{t("{n} 条", { n: all.length })}</span>
           <span className="grow" />
           <button className="lg-check" onClick={api.check}>{t("重新逐条验证")}</button>
           <button className="lg-more" aria-label={t("导出与导入")} onClick={api.more}><Raw html={MORE} /></button>
@@ -74,7 +86,7 @@ export function LogView({ os, sub, api }) {
             {kinds.map(([ty, n]) => <button key={ty} className={"lg-type" + (type === ty ? " on" : "")} onClick={() => pick(ty)}><span><Kind kind={ty} /></span><i>{n}</i></button>)}
           </nav>
           <section className="lg-list" ref={list} onScroll={() => { kept.list = list.current.scrollTop; }}>
-            <div className="lg-head" aria-hidden="true"><span>{t("类型")}</span><span>{t("签名者")}</span><span>{t("时间")}</span><span>{t("指纹")}</span></div>
+            <div className="lg-head" aria-hidden="true"><span>{t("类型")}</span><span>{t("签名者")}</span><span>{t("时间")}</span></div>
             {shown.slice(0, limit).map(([id, r]) => <Row key={id} id={id} type={kindOf(r)} by={r.by} name={os.name(r.by)} at={r.at} pending={r.pending} refused={r.refused} on={id === at} />)}
             {shown.length > limit ? <button className="lg-page" onClick={() => setLimit(limit + PAGE)}>{t("更早的 {n} 条", { n: Math.min(PAGE, shown.length - limit) })}</button> : null}
             {shown.length ? null : <p className="lg-none">{t("暂无记录")}</p>}
@@ -89,10 +101,18 @@ export function LogView({ os, sub, api }) {
 /* pol: an entry the city keeps from V0.2 in its author's place (v02/as) is listed as the type it stands for, marked
    旧版: ev/event 旧版, tape/part 旧版. Its author's device signs that record again once they upgrade (kinds/v02.ts). */
 const OLD = "v02/as:";
-const kindOf = (r) => (r.stands ? OLD + r.stands : r.type);
 const Kind = ({ kind }) => (kind.startsWith(OLD)
-  ? <>{kind.slice(OLD.length)} <span className="lg-old" title="v02/as">{t("旧版", { $ctx: "日志：本城替还没升级的作者保留的旧版内容" })}</span></>
+  ? <>{kind.slice(OLD.length)} <span className="lg-old">{t("旧版", { $ctx: "日志：本城替还没升级的作者保留的旧版内容" })}</span></>
   : kind);
+/* pol: a kind as people say it: V0.2's word for it (v02/lib/perm.js), else the title of the app here that signs it, in
+   the person's language (api.signer, appTitle, as 设置's 数据 says it), else 其他; never a type or its prefix */
+function wordOf(api, type) {
+  const k = kindWord(type);
+  if (k !== String(type).split("/")[0]) return k;
+  const app = api.signer(type);
+  if (app) return app.name ? appTitle(app.name, app.title) : app.title;
+  return tHall("其他", { $ctx: "最近签过的一条记录：本机没有哪个应用签这一类" });
+}
 
 /* A record the city would not keep: the word, and the host's word for why */
 const Refused = ({ word }) => (word === undefined ? null : <span className="unkept" title={word}>{t("没收下")}</span>);
@@ -101,7 +121,7 @@ const Refused = ({ word }) => (word === undefined ? null : <span className="unke
 const Row = memo(function Row({ id, type, by, name, at, pending, refused, on }) {
   return (
     <a className={"lg-row" + (on ? " on" : "")} href={HOME + "/" + id}>
-      <span className="lg-t"><Kind kind={type} /> <Unsent pending={pending} /><Refused word={refused} /></span><span className="lg-by"><Raw html={sigil(by, 16)} />{name}</span><span className="lg-at">{when(at)}</span><span className="lg-id">{id.slice(-8)}</span>
+      <span className="lg-t"><Kind kind={type} /> <Unsent pending={pending} /><Refused word={refused} /></span><span className="lg-by"><Raw html={sigil(by, 16)} />{name}</span><span className="lg-at">{when(at)}</span>
     </a>);
 });
 

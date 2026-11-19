@@ -21,6 +21,7 @@ import type {
   LogKept,
   LogRecord,
   LogRefusal,
+  LogSigner,
   LogStats,
 } from "@pol/app-kit/views/log";
 import type { PolLoader } from "@pol/boot";
@@ -75,6 +76,14 @@ interface Held {
 }
 
 const numberOf = (at: number | bigint): number => Number(at);
+
+/** The record types a row's grants let it sign as the person (keys.types). */
+function signs(grants: Readonly<Record<string, unknown>>): readonly string[] {
+  const keys = grants.keys;
+  if (keys === null || typeof keys !== "object") return [];
+  const types: unknown = (keys as Record<string, unknown>).types;
+  return Array.isArray(types) ? types.filter((x): x is string => typeof x === "string") : [];
+}
 
 /** The type a v02/as entry stands for (kinds/v02.ts): what its body says it is. */
 function standsFor(header: Header, body: ValueMap | undefined): string | undefined {
@@ -257,6 +266,30 @@ export function apply(ctx: Context): void {
     return { authors: authors.size, mine, pending, refused };
   };
 
+  /**
+   * The app on this device that signs `type`, as 设置's 数据 names it (packages/app-hall appFor): the installed apps,
+   * then the rows that came with pol and have a page; of those that may, the one that signs most types of its prefix.
+   * Read at each ask: apps come and go without a record changing.
+   */
+  const signer = (type: string): LogSigner | undefined => {
+    const apps = ctx.get("apps");
+    const rows = [
+      ...(apps?.list() ?? []).map((a) => ({ title: a.title, name: a.publisher === "pol" ? a.name : undefined, signs: signs(a.grants) })),
+      ...(apps?.shipped() ?? [])
+        .filter((r) => r.home !== undefined)
+        .map((r) => ({ title: r.title, name: r.id.replace(/^app-/, ""), signs: signs(r.grants) })),
+    ];
+    const prefix = `${type.split("/")[0]}/`;
+    let best: { row: (typeof rows)[number]; n: number } | undefined;
+    for (const row of rows) {
+      if (!row.signs.includes(type)) continue;
+      const n = row.signs.filter((x) => x.startsWith(prefix)).length;
+      if (!best || n > best.n) best = { row, n };
+    }
+    if (!best) return undefined;
+    return best.row.name === undefined ? { title: best.row.title } : { title: best.row.title, name: best.row.name };
+  };
+
   const api: LogApi = {
     me,
     kept,
@@ -272,6 +305,7 @@ export function apply(ctx: Context): void {
       }
     },
     stats,
+    signer,
     check,
     exportText,
     importText,
