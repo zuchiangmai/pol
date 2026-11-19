@@ -16,13 +16,17 @@ export interface HackEvent {
   readonly start: number;
   readonly end: number;
   readonly host: string;
+  /** Who hosts it now, the first host first (the shared events kind's host list). */
+  readonly hosts: readonly string[];
+  /** The host list over time, oldest first: from `at` on, these host it (the events kind's hostsOf). */
+  readonly hostLog: readonly { readonly at: number; readonly hosts: readonly string[] }[];
   /** Who created the event: in pol, its host. */
   readonly by: string;
   /** Who said they are coming. */
   readonly going: ReadonlySet<string>;
   /** Who the host saw there. */
   readonly here: ReadonlySet<string>;
-  /** The event's time zone. pol's events carry none yet: undefined, and the view shows the person's own zone. */
+  /** The IANA zone the event's times are written in; undefined when its host named none (the person's own zone is shown). */
   readonly tz: string | undefined;
   /** The city the event belongs to. */
   readonly polis: string;
@@ -45,7 +49,7 @@ export interface HackLink {
   readonly site?: string;
 }
 
-/** A file kept by the file service: its SHA-256, its size and type, and the name it was given. */
+/** A file kept with the city's files: its CID (V0.2 wrote a SHA-256 here), its size and type, and the name it was given. */
 export interface HackFile {
   readonly file: string;
   readonly size: number;
@@ -206,11 +210,13 @@ export interface HackApi {
   score(e: HackEvent, pid: string, s: readonly number[]): Promise<void>;
   rank(e: HackEvent, order: readonly string[]): Promise<void>;
   publish(e: HackEvent): Promise<void>;
-  /** Keeps a deck's bytes with the file service; answers what the record carries. Waits for the file service. */
+  /** Keeps a deck's bytes on this device at once (they go to the city's host with the project); answers what the record carries. */
   keepDeck(bytes: Uint8Array, type: string): Promise<Omit<HackFile, "name">>;
-  /** A kept file's bytes, checked against its hash. Waits for the file service. */
+  /** A kept file's bytes: from this device, else from the city's host, checked against the CID. */
   deckBytes(file: HackFile): Promise<Uint8Array>;
-  /** What a link's page says of itself, asked of the city for a resident. Waits for the city's link service. */
+  /** Whether the city's link service is here to fetch link cards. */
+  linksOn(): boolean;
+  /** What a link's page says of itself, asked of the city's link service; null when the city does not run it. */
   linkCard(url: string): Promise<HackCard | null>;
 }
 

@@ -3,8 +3,9 @@
 // give the same hackathon, and anyone can fold them again.
 //
 // - The setup that counts is the newest one signed by someone who runs the
-//   event: its host, or a coordinator of the city (judged now: pol knows who
-//   holds an office, not who held it when a record was signed).
+//   event: a host when it was signed (co-hosts by the event's host list), or a
+//   coordinator of the city (judged now: pol knows who holds that office, not
+//   who held it when a record was signed).
 // - Projects, edits and joins are walked in the order they were signed (the
 //   same moment: by CID). Each person is in one project: the one they last
 //   made or joined. Anything signed after the deadline does not count.
@@ -70,7 +71,18 @@ export interface HackRecords {
 
 export const NO_RECORDS: HackRecords = { setups: [], projects: [], edits: [], joins: [], scores: [], ranks: [], opens: [] };
 
-const HASH = /^[0-9a-f]{64}$/;
+/** Whether `who` was on the event's host list at `at` (now, when no time is given): the events kind's hostAt. */
+function hostAt(log: HackEvent["hostLog"], who: string, at = Number.POSITIVE_INFINITY): boolean {
+  let cur: readonly string[] = [];
+  for (const turn of log) {
+    if (turn.at > at) break;
+    cur = turn.hosts;
+  }
+  return cur.includes(who);
+}
+
+/** A file's name in a record: its CID (base32, as the kernel writes it), or the SHA-256 V0.2 wrote. */
+const FILE_ID = /^(b[a-z2-7]{20,120}|[0-9a-f]{64})$/;
 const HOUR = 3_600_000;
 /** No criteria written: one, unnamed (the view says 总分). */
 const CRITERIA_NONE: readonly HackCriterion[] = [{ name: "", w: 1 }];
@@ -109,7 +121,7 @@ export function cleanFiles(list: unknown): HackFile[] {
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
     .filter(
       (x) =>
-        HASH.test(typeof x.file === "string" ? x.file : "") &&
+        FILE_ID.test(typeof x.file === "string" ? x.file : "") &&
         Number.isInteger(x.size) &&
         (x.size as number) > 0 &&
         (x.size as number) <= FILE_MAX &&
@@ -192,8 +204,9 @@ type Project = Omit<HackProject, "members" | "gone" | "pending" | keyof Content>
 
 /** The hackathon of event `e`. */
 export function hackathon(records: HackRecords, e: HackEvent, judged: Judged): Hackathon {
-  const runs = (who: string): boolean => !!who && (who === e.host || judged.coordinators.has(who));
-  const setups = records.setups.filter((r) => r.key === e.id && runs(r.by)).sort(byTime);
+  // A host then (co-hosts by the event's host list), or a coordinator (pol knows only who holds the office now).
+  const runs = (who: string, at?: number): boolean => !!who && (hostAt(e.hostLog, who, at) || judged.coordinators.has(who));
+  const setups = records.setups.filter((r) => r.key === e.id && runs(r.by, r.at)).sort(byTime);
   const s = cleanSetup(setups.at(-1), e);
   // Publishers are fixed by public records: the host, the event's creator, and whoever signed the first setup that counts.
   const publishers = [...new Set([e.host, e.by, setups[0]?.by].filter((x): x is string => typeof x === "string" && x !== ""))];
@@ -203,7 +216,7 @@ export function hackathon(records: HackRecords, e: HackEvent, judged: Judged): H
     ? { id: first.cid, by: first.by, at: first.at, ids: Array.isArray(first.body.ids) ? new Set(ids(first.body.ids, 5000)) : null }
     : null;
   const inTime = (r: Signed<unknown>): boolean => r.at <= s.due;
-  const can = (who: string): boolean => e.going.has(who) || e.here.has(who) || who === e.host;
+  const can = (who: string): boolean => e.going.has(who) || e.here.has(who) || e.hosts.includes(who);
 
   // Projects and members: walked in the order signed; each person's newest making or joining decides where they are.
   const mine = records.projects.filter((r) => r.body.event === e.id);
