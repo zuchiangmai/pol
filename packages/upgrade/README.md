@@ -70,12 +70,12 @@
 | `polis/found`、`join`、`admit`、`coord`、`curator`、`inviter` 等 | `city/role` | 城 | 不回放旧链；照名册快照，在本人申请入城时准入、授角色 |
 | `polis/edit`、`polis/found` 的名字 | `pol/city`（键 `card`） | 城 | 城还没有名字时签一次 |
 | `notice/post`（撤回过的不算） | `notice/post` `{ text }` | 本人 | 有 `notice/off` 指着它的不搬；读的时候仍只认在任协调者签的 |
-| `ev/event` + 作者自己的 `ev/edit`、`ev/state` | `ev/event` | 本人（活动的作者） | 只搬属于这座城、范围是公开的；删除了的不搬；取消的写 `cancelled`；没有结束时间的照 V0.2 算成开始后 3 小时；标题过 80 字、地点过 120 字的截短，记在 `v02.cut`。别的主办的改动不算（只有作者能重签） |
+| `ev/event` + 作者自己的 `ev/edit`、`ev/state` | `ev/event` | 本人（活动的作者） | 只搬属于这座城、范围是公开的；删除了的不搬；开始、结束、取消写进 `state`（取消的还写 `cancelled`）；没有结束时间的照 V0.2 算成开始后 3 小时；标题过 80 字、地点过 120 字的截短，记在 `v02.cut`。照 V0.2 的 `ev.js` `apply` 逐个字段读，V0.3 的 `kinds/events.ts` 有位置的都带上，意思不变：`tz`（V0.2 没写的是 `UTC`，照写）、`agenda`（讲的人 `by` 换成他的 did:zu，还没升级的只留名字、记 `agenda`）、`cover`（V0.2 素材的编号）、`tint`、`motif`、`crew`、`mods`、`guests`（换成 did:zu，没升级的先不写、记下）、`plan`、`approve`（`approveSince` 是打开它的那一刻）、`tags`、`medal`、`frame`。要看当时职务或别的平台才有意义的 `host`、`src`、`srcHosts`、`image`、`stateFrom` 不带，记在 `v02.cut`。别的主办的改动不算（只有作者能重签） |
 | `ev/join`、`ev/leave` | `ev/join`（键是活动的新引用） | 本人 | 每人每场最新的一条是报名才搬；活动的作者还没升级的先等 |
-| `ev/check`（作者签的，撤销的不算） | `ev/seen`（键 `<活动键>~<到场的人>`） | 活动的作者 | 活动作者和到场的人都升级了才搬 |
+| `ev/check`（作者签的，撤销的不算） | `ev/seen`（键 `<活动键>~<到场的人>`；正文 `event` 是活动的引用，`how` 带门票的是 `scan`，不带是 `manual`） | 活动的作者 | 活动作者和到场的人都升级了才搬；门票没有再验 |
 | `polis/review` | `ev/review`（键是活动的新引用） | 本人（审的人） | 每人每场最新的一条；活动作者还没升级的先等。读的时候仍只认现在在任的 |
 | `polis/places` | `ev/places`（键 `list`） | 本人 | 本人签的最新一条 |
-| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
+| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。链接带上说明（V0.2 链接的 `body` 是 V0.3 的 `about`）、卡片的 `desc`、`site`；笔记的标题就是正文第一行的，正文里去掉这一行，不说两遍；分享者（`sharer`）是城里的人的换成 did:zu、是名字的照写；作者放进某一场活动的（`arc/connect` 指着活动），写 `event`；用别的素材做成的，`from` 写那几件的新引用；链接的预览图没有 V0.3 文件可指，记 `pic`。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
 | `id/profile` + `site/card` 的链接块 | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、最多 8 条链接；文字块和头像丢掉，记在 `v02.cut` |
 
