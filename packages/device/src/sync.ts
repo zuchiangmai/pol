@@ -9,9 +9,14 @@
 // replaced and removed ones included ("A device that holds nothing of a set
 // should fetch it with queries instead of comparing"). After that it is
 // compared (zu-diff), and only what is missing is fetched, by CID. The host's
-// stream of events (zu-live) says when to compare; events are hints, so the
-// sets are also compared when a stream opens and again after it was
-// interrupted, as specs/sync.md asks.
+// stream of events (zu-live) names each new record: "Software that does not
+// hold that record compares the sets the record belongs to, or fetches the
+// record by its CID". This device fetches it by its CID, one lookup on the
+// host, where a comparison has the host go through the whole set once for
+// every device that watches it; it compares only when the fetch fails, or when
+// more records come at once than are worth fetching one by one. Events are
+// hints, so the sets are also compared when a stream opens and again after it
+// was interrupted, as specs/sync.md asks.
 //
 // To the host. A record written here waits in the store as "pending" and is
 // delivered in the order it was written. Delivering is safe to repeat: "a
@@ -66,10 +71,28 @@ export interface SyncConfig {
   readonly tickMs: number;
   /** How many records one query asks for while a set is read for the first time. */
   readonly page: number;
-  /** Above this many missing records, the set is read with queries again instead of one by one. */
+  /**
+   * How many pages one reading of a set may take; one comparison fetches no
+   * more records than these pages hold. A set that has more is held in part
+   * and listed in `status().cut`.
+   */
+  readonly maxPages: number;
+  /**
+   * How many missing records are fetched by CID at a time after a comparison;
+   * a set this device holds nothing of is read with queries instead when more
+   * are missing. When more events than this come while earlier ones are still
+   * being followed, the sets they name are compared instead of fetching each
+   * record.
+   */
   readonly fetchLimit: number;
   /** Listen to the host's stream of new records. */
   readonly live: boolean;
+  /**
+   * The longest wait, chosen at random, before an event of the stream is
+   * followed, so that the devices that hear the same event do not all ask the
+   * host at the same moment.
+   */
+  readonly liveJitterMs: number;
   /**
    * How long a stream may be silent before it is taken for dead and opened
    * again. A host writes a line "every 15 seconds or so" while it has nothing
@@ -111,6 +134,8 @@ export interface SyncStatus {
   /** Records written here that the host has not kept yet. */
   readonly pending: number;
   readonly refused: readonly RefusedRecord[];
+  /** Sets the host holds more of than one reading or comparison takes (`maxPages`): this device holds only part of them. */
+  readonly cut: readonly SyncSet[];
 }
 
 interface Run {
@@ -122,6 +147,8 @@ interface Run {
   again: boolean;
   /** The host declined this set ("answers with status 400"): it is not asked for again while the page lives. */
   declined: boolean;
+  /** The last reading or comparison stopped at `maxPages` with more left on the host. */
+  cut: boolean;
 }
 
 interface Stream {
@@ -132,8 +159,6 @@ interface Stream {
   /** It went silent and was closed here, to be opened again. */
   quiet: boolean;
 }
-
-const MAX_PAGES = 1000;
 
 const idOf = (set: SyncSet): string => `${set.by ?? ""}|${set.to ?? ""}|${set.type ?? ""}`;
 
@@ -186,8 +211,10 @@ export class SyncService extends Service {
     staleMs: field.integer(0, 86_400_000, 30_000),
     tickMs: field.integer(10, 600_000, 5_000),
     page: field.integer(1, 10_000, 100),
+    maxPages: field.integer(1, 1_000_000, 1_000),
     fetchLimit: field.integer(0, 100_000, 64),
     live: field.boolean(true),
+    liveJitterMs: field.integer(0, 60_000, 250),
     liveQuietMs: field.integer(100, 3_600_000, 45_000),
   });
 
@@ -203,6 +230,11 @@ export class SyncService extends Service {
     unwatched: new Set<string>(),
     /** Writes waiting for the host's first word on their record. */
     waiting: new Map<string, (word: string) => void>(),
+    /** Records the stream told of that are not followed yet, by CID, each with the set it names. */
+    hints: new Map<string, SyncSet>(),
+    following: false,
+    /** Records being fetched by CID now, so that a hint and a comparison that want the same one ask for it once. */
+    fetching: new Map<string, Promise<boolean | "none">>(),
     draining: false,
     stopped: false,
     /** No stream is opened before this time: streams that keep ending are opened further and further apart. */
@@ -229,7 +261,7 @@ export class SyncService extends Service {
       void ctx.store.ready().then(() => {
         for (const set of ctx.store.sets()) {
           const { id, syncedAt, ...rest } = set;
-          this.s.runs.set(id, { id, set: rest, syncedAt, running: undefined, again: false, declined: false });
+          this.s.runs.set(id, { id, set: rest, syncedAt, running: undefined, again: false, declined: false, cut: false });
         }
         this.kick();
       });
@@ -311,6 +343,7 @@ export class SyncService extends Service {
         at: Number(entry.header.at),
         word,
       })),
+      cut: runs.filter((run) => run.cut).map((run) => run.set),
     };
   }
 
@@ -338,7 +371,7 @@ export class SyncService extends Service {
   // -------------------------------------------------------------- inside
 
   private add(set: SyncSet): Run {
-    const run: Run = { id: idOf(set), set, syncedAt: undefined, running: undefined, again: false, declined: false };
+    const run: Run = { id: idOf(set), set, syncedAt: undefined, running: undefined, again: false, declined: false, cut: false };
     this.s.runs.set(run.id, run);
     // A stream for the new set is opened at once, so that nothing written to it from now on is missed.
     if (this.home.link.state !== "down") this.watch();
@@ -391,8 +424,8 @@ export class SyncService extends Service {
 
   private async agree(run: Run): Promise<void> {
     await this.home.store.ready();
-    if (run.syncedAt === undefined) await this.read(run.set);
-    else await this.compare(run.set);
+    if (run.syncedAt === undefined) await this.read(run);
+    else await this.compare(run);
     run.syncedAt = Date.now();
     await this.home.store.markSynced({ id: run.id, ...run.set, syncedAt: run.syncedAt });
   }
@@ -407,12 +440,18 @@ export class SyncService extends Service {
     this.home.logger("sync").warn("the set %s was not brought in line: %s", run.id, detail);
   }
 
-  /** Reads a whole set with queries (specs/query.md), every record of it. */
-  private async read(set: SyncSet): Promise<void> {
+  /**
+   * Reads a whole set with queries (specs/query.md), every record of it, up
+   * to `maxPages` pages. A set that has more is kept as far as it was read and
+   * listed as cut short: it is not read again on its own, which would only
+   * read the same pages again.
+   */
+  private async read(run: Run): Promise<void> {
     let from: string | undefined;
+    let more = false;
     let whole = true;
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const params = paramsOf(set);
+    for (let page = 0; page < this.config.maxPages; page++) {
+      const params = paramsOf(run.set);
       params.set("all", "");
       params.set("n", String(this.config.page));
       if (from !== undefined) params.set("from", from);
@@ -422,20 +461,28 @@ export class SyncService extends Service {
         throw new LinkError("broken", res.status, "the answer to a query is not a map with `recs`");
       const blocks = isMap(answer.blocks) ? answer.blocks : {};
       for (const rec of answer.recs) whole = (await this.take(rec, blocks)) && whole;
-      if (typeof answer.next !== "string") break;
-      from = answer.next;
+      more = typeof answer.next === "string";
+      if (!more) break;
+      from = answer.next as string;
     }
+    this.cutShort(run, more);
     // A record whose signer's keys could not be read is not here yet: the set is read again later.
     if (!whole) throw new LinkError("busy", 0, "some records could not be checked now");
   }
 
-  /** Compares a set with the host's (specs/sync.md), fetches what is missing here, and queues what is missing there. */
-  private async compare(set: SyncSet): Promise<void> {
+  /**
+   * Compares a set with the host's (specs/sync.md), fetches what is missing
+   * here, and queues what is missing there. What is missing is fetched by CID,
+   * `fetchLimit` records at a time, at most as many as `maxPages` pages hold;
+   * only a device that holds nothing of the set reads it with queries instead.
+   */
+  private async compare(run: Run): Promise<void> {
     const store = this.home.store;
     const link = this.home.link;
+    const items = store.items(run.set);
     let diff: Awaited<ReturnType<typeof diffWithHost>>;
     try {
-      diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, set, store.items(set), { fetch: link.fetch });
+      diff = await diffWithHost(`${link.origin}/.well-known/zu-diff`, run.set, items, { fetch: link.fetch });
     } catch (err) {
       if (err instanceof DiffRequestError) throw new LinkError(wordOfStatus(err.status, true), err.status, err.message);
       throw err;
@@ -450,16 +497,31 @@ export class SyncService extends Service {
       }
     }
     if (queued) this.drain();
-    if (diff.need.length === 0) return;
-    if (diff.need.length > this.config.fetchLimit) return this.read(set);
+    const batch = this.config.fetchLimit;
+    if (diff.need.length > batch && (items.length === 0 || batch === 0)) return this.read(run);
+    const most = this.config.maxPages * this.config.page;
+    const need = diff.need.slice(0, most);
+    let given = false;
     let whole = true;
-    for (const id of diff.need) {
-      const got = await this.fetch(recordCidOfId(id));
-      // A host that does not give records by CID: the set is read with queries instead.
-      if (got === "none") return this.read(set);
-      whole = got && whole;
+    for (let i = 0; i < need.length; i += batch) {
+      const got = await Promise.all(need.slice(i, i + batch).map((id) => this.fetch(recordCidOfId(id))));
+      if (got.some((one) => one !== "none")) given = true;
+      // A host that gives none of them by CID: the set is read with queries instead. One the host
+      // no longer gives, among others it does give, is left out.
+      else if (!given) return this.read(run);
+      whole = !got.includes(false) && whole;
     }
+    this.cutShort(run, diff.need.length > most);
     if (!whole) throw new LinkError("busy", 0, "some records could not be checked now");
+  }
+
+  /** Says whether the last reading or comparison of a set left records on the host. */
+  private cutShort(run: Run, cut: boolean): void {
+    if (cut && !run.cut) {
+      const most = this.config.maxPages * this.config.page;
+      this.home.logger("sync").warn("the set %s holds more than %d records: this device holds part of it (maxPages)", run.id, most);
+    }
+    run.cut = cut;
   }
 
   /**
@@ -493,8 +555,21 @@ export class SyncService extends Service {
     }
   }
 
-  /** Fetches one record by its CID and keeps it; its body is fetched the same way. "none" when the host does not give it. */
-  private async fetch(cid: Cid): Promise<boolean | "none"> {
+  /**
+   * Fetches one record by its CID and keeps it; its body is fetched the same
+   * way. "none" when the host does not give it, false when it could not be
+   * checked now. A record already being fetched is not asked for twice.
+   */
+  private fetch(cid: Cid): Promise<boolean | "none"> {
+    const id = cid.toString();
+    const going = this.s.fetching.get(id);
+    if (going) return going;
+    const work = this.fetchNow(cid).finally(() => this.s.fetching.delete(id));
+    this.s.fetching.set(id, work);
+    return work;
+  }
+
+  private async fetchNow(cid: Cid): Promise<boolean | "none"> {
     const bytes = await this.rasl(cid);
     if (!bytes) return "none";
     let value: Value;
@@ -594,11 +669,91 @@ export class SyncService extends Service {
     })();
   }
 
-  /** "Software that does not hold that record compares the sets the record belongs to." */
+  /** "Software that does not hold that record compares the sets the record belongs to, or fetches the record by its CID." */
   private heard(event: LiveEvent): void {
     if (this.home.store.has(event.cid)) return;
     const record: SyncSet = { by: event.by, type: event.type, ...(event.to === undefined ? {} : { to: event.to }) };
-    for (const run of this.s.runs.values()) if (run.syncedAt !== undefined && covers(run.set, record)) this.rerun(run);
+    if (this.covering([record]).length === 0) return;
+    this.s.hints.set(event.cid, record);
+    this.follow();
+  }
+
+  /** The sets this device has read that hold any of these records. */
+  private covering(records: readonly SyncSet[]): Run[] {
+    return [...this.s.runs.values()].filter((run) => run.syncedAt !== undefined && records.some((record) => covers(run.set, record)));
+  }
+
+  /** Follows the hints, one round at a time, while there are any. */
+  private follow(): void {
+    if (this.s.following || this.s.stopped) return;
+    this.s.following = true;
+    void this.followAll()
+      .catch((err: unknown) => this.home.logger("sync").warn(err))
+      .finally(() => {
+        this.s.following = false;
+        // A hint that came as the last round ended.
+        if (this.s.hints.size > 0) this.follow();
+      });
+  }
+
+  private async followAll(): Promise<void> {
+    // Records fetched one by one since this began, or since the last comparison.
+    let taken = 0;
+    while (this.s.hints.size > 0 && !this.s.stopped) {
+      // Every device that watches the set hears the event at the same moment: each waits a moment of its own.
+      await sleep(Math.random() * this.config.liveJitterMs);
+      if (this.s.stopped) return;
+      const store = this.home.store;
+      const round = [...this.s.hints].filter(([cid]) => !store.has(cid));
+      this.s.hints.clear();
+      if (round.length === 0) continue;
+      // More come than are worth fetching one by one: one comparison of each set finds them all.
+      if (taken + round.length > this.config.fetchLimit) {
+        taken = 0;
+        await this.compareNow(round.map(([, record]) => record));
+        continue;
+      }
+      taken += round.length;
+      const missed: SyncSet[] = [];
+      for (const [cid, record] of round) if ((await this.fetchHinted(cid)) === "missed") missed.push(record);
+      if (missed.length > 0) await this.compareNow(missed);
+    }
+  }
+
+  /**
+   * Fetches a record an event named. "missed" when the host does not give it
+   * or it could not be checked: then its sets are compared. "left" when the
+   * host cannot be reached or is busy now, or would not give it: the sets are
+   * compared when the stream opens again, and nothing more is asked of a host
+   * in trouble now.
+   */
+  private async fetchHinted(id: string): Promise<"kept" | "missed" | "left"> {
+    let cid: Cid;
+    try {
+      cid = Cid.parse(id);
+    } catch {
+      return "missed";
+    }
+    try {
+      return (await this.fetch(cid)) === true ? "kept" : "missed";
+    } catch (err) {
+      if (!(err instanceof LinkError && err.step === "wait")) {
+        const detail = err instanceof LinkError ? err.detail : err instanceof Error ? err.message : String(err);
+        this.home.logger("sync").warn("the record %s that the stream told of was not fetched: %s", id, detail);
+      }
+      return "left";
+    }
+  }
+
+  /** Compares the sets that hold these records, and waits until they have been compared. */
+  private async compareNow(records: readonly SyncSet[]): Promise<void> {
+    await Promise.all(
+      this.covering(records).map(async (run) => {
+        // A run going on now may have started before these records reached the host.
+        if (run.running) await run.running;
+        await this.run(run);
+      }),
+    );
   }
 
   /** Runs a set once more: after the run that is going on now, which may have started before what is new. */
