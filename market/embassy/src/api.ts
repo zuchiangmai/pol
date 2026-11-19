@@ -162,7 +162,7 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
    * A word for the city's card (card.ts): signed by a coordinator in office, to the city, with the fields to change.
    * It waits on the device while the city cannot be reached; the city's host signs the card with it once it comes.
    */
-  const changeCard = async (fields: Record<string, string>): Promise<void> => {
+  const changeCard = async (fields: Record<string, string | boolean>): Promise<void> => {
     if (!standing().coordinator) throw new Error("只有协调者能改城的资料。");
     const change = changeOf(fields);
     if (!change) throw new Error("城的资料里放不下这些内容。");
@@ -263,8 +263,10 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
     rekey: async () => {
       throw missing("record for moving a resident to a new identity");
     },
-    setOpen: async () => {
-      throw missing("listing at the server's door or short names for cities: the host's config names the city");
+    async setOpen({ on, slug }) {
+      if (slug !== undefined) throw missing("short names for cities: the host's config names the city");
+      // On or off the public list (zumind 0153), on the city's card.
+      if (on !== undefined) await changeCard({ listed: on });
     },
     setHome: async () => {
       throw missing("server of a city's own: the city's DID document names its host");

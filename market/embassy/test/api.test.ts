@@ -367,3 +367,42 @@ test("a coordinator says how joins are admitted, on the city's card; the log say
   expect(city(api).admit).toBe("open");
   expect(api.log(city(api)).find((e) => e.type === "pol/admit")).toMatchObject({ by: ADA, on: true, kind: "gate" });
 });
+
+test("a coordinator takes the city off the public list and puts it back, on the city's card; the log says who; a short name is refused", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "polis" } });
+  const api = await apiOf(device);
+  // Listed by default (zumind 0153; V0.2's default too).
+  expect(city(api).open).toBe(true);
+
+  await api.setOpen({ on: false });
+  expect(signedBy(device, "pol/card", ADA)[0]?.body).toEqual({ listed: false });
+  expect(city(api).open).toBe(false);
+  expect(api.log(city(api)).find((e) => e.type === "polis/open")).toMatchObject({ by: ADA, open: false, kind: "coord" });
+
+  // The city's host signs it into the card: still off the list.
+  const [ask] = signedBy(device, "pol/card", ADA);
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "polis", listed: false, asked: Number(ask?.header.at) } });
+  await apiOf(device);
+  expect(city(api).open).toBe(false);
+
+  // Offline, putting it back waits on the device and shows at once.
+  device.online(false);
+  device.tick(1000);
+  await api.setOpen({ on: true });
+  expect(city(api).open).toBe(true);
+  const back = signedBy(device, "pol/card", ADA).find((r) => r.body?.listed === true);
+  expect(back?.pending).toBe(true);
+  device.online(true);
+  await settle();
+
+  await expect(api.setOpen({ slug: "polis" })).rejects.toThrow(/^pol has no short names/);
+  // Someone who holds no coordinator's office cannot.
+  device.as(BOB, []);
+  const other = await apiOf(device);
+  await expect(other.setOpen({ on: false })).rejects.toThrow("只有协调者能改城的资料");
+  expect(signedBy(device, "pol/card", BOB)).toEqual([]);
+});

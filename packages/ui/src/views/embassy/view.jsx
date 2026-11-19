@@ -2,7 +2,8 @@
    pol: the city's admin workbench (owner 2026-11-20: 「类似于一个后台配置的工作台，分门别类的处理逐个事务」). V0.2's two
    halves (办事, 议事) are one list in groups: 概览 (what waits), 人 (入城, 居民, 授权, 协调者, 议案), 城 (城的资料, 城规),
    主机 (服务与密钥), 记录 (城志). Wide: the groups down the left. Phone: 概览, 入城, 居民 and 全部 at the foot; 全部 lists every
-   section in its group. What pol cannot do yet (a server of the city's own, its door listing, allies) is not shown.
+   section in its group. What pol cannot do yet (a server of the city's own, a short name, allies) is not shown; V0.2's
+   公开本城 is under 城的资料.
    只是邀请人（不是协调者）的城：只有邀请和城规两页（inviter.jsx）。
    地址：/embassy/<城>/<区>/<一项>。以前的地址照旧打得开：visas、links 到全部邀请，settings、allies 到城的根基（settings/keys 照样滚到密钥那一格），
    gate/<申请> 到逐个审；以前活动一区的 events、listed、returned、places 转到策展。 */

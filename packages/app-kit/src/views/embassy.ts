@@ -6,8 +6,9 @@
 // about coordinators, and the city's log. Every reader answers at once, from
 // what the app has already read; `onChange` says when the answers changed.
 //
-// The city's name, description and logo are its card (pol/city), which a
-// coordinator changes with a pol/card the city's host signs into it. What
+// The city's name, description, logo, admission and whether it is on the
+// public list are its card (pol/city), which a coordinator changes with a
+// pol/card the city's host signs into it. What
 // V0.2's city had and pol does not (a founder, named visas, residency
 // programmes, a server of its own, a short name, allies, keys) is empty here,
 // and the actions on it throw an error that names what pol lacks.
@@ -109,6 +110,8 @@ export interface LogEntry {
   /** A key that changed: its kind (deepseek, soniox). */
   readonly what?: string;
   readonly n?: number;
+  /** The city put on the public list (true) or taken off it (false): V0.2's polis/open. */
+  readonly open?: boolean;
 }
 
 /** A city as V0.2's embassy views read it, built from pol's chain. */
@@ -125,6 +128,7 @@ export interface EmbassyCity {
   readonly logo: string;
   readonly home: string;
   readonly slug: string;
+  /** pol: on the public list, as the city's card says (zumind 0153); true unless the card says `listed: false`. */
   readonly open: boolean;
   readonly applyNote: string;
   /** pol: how joins are admitted, as the city's card says (open: at once; manual: by coordinators); empty while it says nothing. */
@@ -246,8 +250,11 @@ export interface EmbassyApi {
   rename(who: string, name: string): Promise<never>;
   /** Moves a resident's place in the city to a new identity (V0.2's polis/rekey). */
   rekey(from: string, join: EmbassyRecord, why: string): Promise<never>;
-  /** Lists the city at the server's door, and gives it a short name (V0.2's polis/open). */
-  setOpen(patch: { readonly on?: boolean; readonly slug?: string }): Promise<never>;
+  /**
+   * Puts the city on the public list or takes it off (V0.2's polis/open): `on` is a coordinator's pol/card with
+   * `listed`, which the city's host signs into its card. pol has no short names: a `slug` is refused.
+   */
+  setOpen(patch: { readonly on?: boolean; readonly slug?: string }): Promise<void>;
   /** Names the city's own server (V0.2's polis/home). */
   setHome(url: string): Promise<never>;
   /** Hands one of the city's API keys to the host (V0.2's polis/keys); an empty value removes it. */
