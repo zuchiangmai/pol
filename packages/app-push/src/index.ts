@@ -37,6 +37,7 @@ import {
   WITHDRAWAL_TYPE,
   withdrawalBody,
 } from "@pol/device";
+import { domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 
@@ -72,6 +73,22 @@ export const Config = fields<Config>({
   refresh: field.integer(0, 3_600_000, 10_000),
   catalog: field.string(""),
 });
+
+// The page's words (packages/ui words.ts): V0.2's sentences in their domains, so their translations apply; pol's own in pol-push.
+const tPol = domain("pol-push");
+const tKiln = domain("kiln");
+const tKernel = domain("kernel");
+const tEmbassy = domain("embassy");
+const tGarden = domain("garden");
+const tIdentity = domain("identity");
+const tEvents = domain("events");
+const tHall = domain("hall");
+const tOs = domain("os");
+const tHealth = domain("health");
+const tEcho = domain("echo");
+const tPodcast = domain("podcast");
+/** V0.2's 无 for an empty fact. */
+const NONE = { $ctx: "事实的一项：没有担任任何角色" } as const;
 
 /** The longest summary the workshop's card shows whole. */
 const SUMMARY_MAX = 40;
@@ -130,10 +147,10 @@ export interface Release {
   readonly color: string;
 }
 
-const STATUS: Readonly<Record<PublishedStatus, { readonly text: string; readonly cls: string }>> = {
-  published: { text: "已发布", cls: "tag on" },
-  takenDown: { text: "已被本城下架", cls: "tag down" },
-  withdrawn: { text: "已撤下", cls: "tag off" },
+const STATUS: Readonly<Record<PublishedStatus, { readonly text: () => string; readonly cls: string }>> = {
+  published: { text: () => tPol("已发布"), cls: "tag on" },
+  takenDown: { text: () => tKiln("已在本城下架"), cls: "tag down" },
+  withdrawn: { text: () => tPol("已撤下"), cls: "tag off" },
 };
 
 export function apply(ctx: Context, config: Config): void {
@@ -167,6 +184,8 @@ export function apply(ctx: Context, config: Config): void {
   };
   const app = (id: string): PublishedApp | undefined => mine.find((a) => a.id === id);
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
+  const here = (): string => (config.label === "本城" ? tPol("本城") : config.label);
 
   // The city's app/* records as they stand, and the history of its listings, for the versions.
   if (city) {
@@ -221,36 +240,36 @@ export function apply(ctx: Context, config: Config): void {
     return value;
   };
   ctx.keys.describe(LISTING_TYPE, (record, body) => ({
-    title: `发布${word(body, "title")}`,
+    title: tPol("发布{title}", { title: word(body, "title") }),
     rows: [
-      ["签名", short(record.by)],
-      ["版本", word(body, "version")],
-      ["代码", shortCid(codeCid(word(body, "code")))],
-      ["可见", `${config.label}工坊，立即`],
+      [tEmbassy("签名"), short(record.by)],
+      [tKiln("版本"), word(body, "version")],
+      [tGarden("代码", { $ctx: "块的种类" }), shortCid(codeCid(word(body, "code")))],
+      [tPol("可见"), tPol("{city}工坊，立即", { city: here() })],
     ],
-    yes: "签名并发布",
+    yes: tPol("签名并发布"),
   }));
   ctx.keys.describe(WITHDRAWAL_TYPE, (record, body) => {
     const latest = app(word(body, "app"))?.latest;
     if (!latest) throw new PushError(`no app ${word(body, "app")} of yours is in ${city}`);
     return body?.ok === false
       ? {
-          title: `重新发布${latest.title}`,
+          title: tPol("重新发布{title}", { title: latest.title }),
           rows: [
-            ["签名", short(record.by)],
-            ["版本", latest.version],
-            ["可见", `${config.label}工坊，立即`],
+            [tEmbassy("签名"), short(record.by)],
+            [tKiln("版本"), latest.version],
+            [tPol("可见"), tPol("{city}工坊，立即", { city: here() })],
           ],
-          yes: "签名并发布",
+          yes: tPol("签名并发布"),
         }
       : {
-          title: `撤下${latest.title}`,
+          title: tPol("撤下{title}", { title: latest.title }),
           rows: [
-            ["签名", short(record.by)],
-            ["工坊", "不再显示"],
-            ["已安装者", "照常使用，不再更新"],
+            [tEmbassy("签名"), short(record.by)],
+            [tKiln("工坊"), tPol("不再显示")],
+            [tPol("已安装者"), tPol("照常使用，不再更新")],
           ],
-          yes: "签名并撤下",
+          yes: tPol("签名并撤下"),
         };
   });
 
@@ -352,7 +371,7 @@ export function apply(ctx: Context, config: Config): void {
     try {
       return { ...base, manifest: manifestOf(file.text), error: undefined };
     } catch {
-      return { ...base, manifest: undefined, error: "不是 pol 应用的代码包" };
+      return { ...base, manifest: undefined, error: tPol("不是 pol 应用的代码包") };
     }
   }
 
@@ -371,7 +390,7 @@ export function apply(ctx: Context, config: Config): void {
   const appIcon = (l: { icon: string; color: string }, size = ""): View =>
     v("span", { class: `ic ${size} ${isPicture(l.icon) ? `pic ${l.icon}` : l.color}`.replace(/ +/g, " ").trim() }, icon(l.icon));
   const err = (text: string | undefined): View => text && v("div", { class: "err" }, icon("i-alert"), text);
-  const tag = (status: PublishedStatus): View => v("span", { class: STATUS[status].cls }, STATUS[status].text);
+  const tag = (status: PublishedStatus): View => v("span", { class: STATUS[status].cls }, STATUS[status].text());
   const crumb = (text: string, back: () => void): View => v("div", { class: "crumb", onClick: back }, icon("i-left"), text);
   const toList = (): void => {
     screen = { kind: "list" };
@@ -384,17 +403,17 @@ export function apply(ctx: Context, config: Config): void {
     const head = v(
       "div",
       { class: "bar" },
-      v("div", { class: "apptitle" }, "出品"),
+      v("div", { class: "apptitle" }, tPol("出品")),
       v(
         "div",
         { class: "acts" },
-        v("span", { class: "where" }, v("span", { class: "crest" }), config.label),
-        resident && mine.length > 0 && v("button", { class: "btn accent", onClick: () => openNew() }, icon("i-plus"), "新应用"),
+        v("span", { class: "where" }, v("span", { class: "crest" }), here()),
+        resident && mine.length > 0 && v("button", { class: "btn accent", onClick: () => openNew() }, icon("i-plus"), tPol("新应用")),
       ),
     );
-    if (!resident && town) return [head, empty(`只有${config.label}居民可以发布`, false)];
+    if (!resident && town) return [head, empty(tGarden("仅{city}居民可发布", { city: here() }), false)];
     if (mine.length === 0)
-      return [head, err(error), loading || !town ? v("p", { class: "empty" }, "…") : empty("你还没有发布应用", true), shippedList()];
+      return [head, err(error), loading || !town ? v("p", { class: "empty" }, "…") : empty(tPol("你还没有发布应用"), true), shippedList()];
     return [
       head,
       err(error),
@@ -405,10 +424,10 @@ export function apply(ctx: Context, config: Config): void {
           "div",
           { class: "li head" },
           v("span", {}),
-          v("span", {}, "应用"),
-          v("span", {}, "版本"),
-          v("span", {}, "更新"),
-          v("span", {}, "状态"),
+          v("span", {}, tHall("应用")),
+          v("span", {}, tKiln("版本")),
+          v("span", {}, tPol("更新")),
+          v("span", {}, tEvents("状态")),
           v("span", {}),
         ),
         mine.map((a) =>
@@ -423,7 +442,7 @@ export function apply(ctx: Context, config: Config): void {
             appIcon(a.latest, "sm"),
             v("div", {}, v("b", {}, a.latest.title), v("div", { class: "sn" }, a.name)),
             v("span", { class: "ver" }, a.latest.version),
-            v("span", { class: "when" }, ago(a.latest.at)),
+            v("span", { class: "when" }, fmt.ago(a.latest.at)),
             tag(a.status),
             v("span", { class: "go" }, icon("i-right")),
           ),
@@ -451,7 +470,7 @@ export function apply(ctx: Context, config: Config): void {
       v(
         "div",
         { class: "bar sub" },
-        v("div", { class: "apptitle" }, "随 pol 来的应用"),
+        v("div", { class: "apptitle" }, tPol("随 pol 来的应用")),
         v(
           "div",
           { class: "acts" },
@@ -465,7 +484,7 @@ export function apply(ctx: Context, config: Config): void {
                   for (const entry of waiting) await publishShipped(entry);
                 }),
             },
-            `全部发布（${waiting.length}）`,
+            tPol("全部发布（{n, number}）", { n: waiting.length }),
           ),
         ),
       ),
@@ -481,11 +500,11 @@ export function apply(ctx: Context, config: Config): void {
             v("div", {}, v("b", {}, entry.title), v("div", { class: "sn" }, entry.summary)),
             v("span", { class: "ver" }, entry.version),
             v("span", { class: "when" }, entry.name),
-            v("span", { class: "tag off" }, shippedState(entry) === "update" ? "有新版本" : "未发布"),
+            v("span", { class: "tag off" }, shippedState(entry) === "update" ? tOs("有新版本") : tGarden("未发布")),
             v(
               "button",
               { class: "btn", disabled: shipping !== undefined, onClick: () => run(entry.name, () => publishShipped(entry)) },
-              shipping === entry.name ? "…" : shippedState(entry) === "update" ? "更新" : "发布",
+              shipping === entry.name ? "…" : shippedState(entry) === "update" ? tKiln("更新", { $ctx: "按钮：装上新版" }) : tKiln("发布"),
             ),
           ),
         ),
@@ -498,7 +517,7 @@ export function apply(ctx: Context, config: Config): void {
       "div",
       { class: "empty" },
       v("b", {}, text),
-      v("button", { class: can ? "btn accent" : "btn", disabled: !can, onClick: () => openNew() }, icon("i-plus"), "新应用"),
+      v("button", { class: can ? "btn accent" : "btn", disabled: !can, onClick: () => openNew() }, icon("i-plus"), tPol("新应用")),
     );
   }
 
@@ -532,10 +551,10 @@ export function apply(ctx: Context, config: Config): void {
             "div",
             {},
             v("b", {}, code.file),
-            code.error ? err(code.error) : v("div", { class: "sub" }, `${size(code.size)} · ${shortCid(code.cid)}`),
+            code.error ? err(code.error) : v("div", { class: "sub" }, `${fmt.bytes(code.size)} · ${shortCid(code.cid)}`),
           )
-        : v("div", {}, v("b", {}, "选择代码文件")),
-      v("span", { class: "btn sm" }, code ? "更换" : "选择"),
+        : v("div", {}, v("b", {}, tKiln("选择代码文件"))),
+      v("span", { class: "btn sm" }, code ? tHealth("更换") : tEcho("选择")),
       input,
     );
   }
@@ -548,12 +567,13 @@ export function apply(ctx: Context, config: Config): void {
         { class: "r" },
         v("span", { class: "ico" }, icon("i-spark")),
         v("span", { class: "what" }, prefix, v("code", {}, svc)),
-        active.has(svc) ? v("span", { class: "who ok" }, "本城可用") : v("span", { class: "who bad" }, "本城未加载"),
+        active.has(svc) ? v("span", { class: "who ok" }, tPol("本城可用")) : v("span", { class: "who bad" }, tPol("本城未加载")),
       ),
     );
   }
 
-  const accessWord = (a: RecordAccess): string => [a.read && "读", a.write && "写", a.sign && "签"].filter(Boolean).join("、");
+  const accessWord = (a: RecordAccess): string =>
+    fmt.list([a.read && tPol("读"), a.write && tPol("写"), a.sign && tPol("签")].filter((w): w is string => typeof w === "string"));
 
   function recordRows(access: readonly RecordAccess[], prefix: (a: RecordAccess) => string = () => ""): View[] {
     return access.map((a) =>
@@ -570,7 +590,7 @@ export function apply(ctx: Context, config: Config): void {
   /** Services the city has not loaded: publishing goes ahead (0127), and the page says so. */
   function missingNote(services: readonly string[]): View {
     const active = activeServices();
-    return services.some((svc) => !active.has(svc)) && err("可以发布，安装者使用时报错");
+    return services.some((svc) => !active.has(svc)) && err(tPol("可以发布，安装者使用时报错"));
   }
 
   function newPage(d: NewDraft): View {
@@ -588,10 +608,10 @@ export function apply(ctx: Context, config: Config): void {
     const nameEnd = !d.name
       ? null
       : !valid
-        ? v("span", { class: "end bad" }, "不可用")
+        ? v("span", { class: "end bad" }, tIdentity("不可用"))
         : taken
-          ? v("span", { class: "end bad" }, "你已有同名应用")
-          : v("span", { class: "end ok" }, "可用");
+          ? v("span", { class: "end bad" }, tPol("你已有同名应用"))
+          : v("span", { class: "end ok" }, tIdentity("可用"));
     const text = (key: "title" | "name" | "summary" | "version", placeholder: string, mono = false, end: View = null): View =>
       v(
         "div",
@@ -602,14 +622,14 @@ export function apply(ctx: Context, config: Config): void {
     const form = v(
       "div",
       { class: "form" },
-      labeled("代码", codeBox(d.code, pick)),
+      labeled(tGarden("代码", { $ctx: "块的种类" }), codeBox(d.code, pick)),
       ready && [
         v(
           "div",
           { class: "two" },
-          labeled("名称", text("title", "")),
+          labeled(tKiln("名称"), text("title", "")),
           labeled(
-            "短名",
+            tIdentity("短名"),
             text("name", "", true, nameEnd),
             taken
               ? v(
@@ -621,22 +641,25 @@ export function apply(ctx: Context, config: Config): void {
                     },
                   },
                   icon("i-alert"),
-                  "改用「发新版本」",
+                  tPol("改用「发新版本」"),
                 )
               : v(
                   "div",
                   { class: "hint" },
-                  v("span", {}, "发布后不可更改"),
+                  v("span", {}, tPol("发布后不可更改")),
                   valid && v("span", {}, "ID ", v("code", {}, shortId(appId(did, d.name)))),
                 ),
           ),
         ),
-        labeled("简介", text("summary", "", false, v("span", { class: "end" }, `${d.summary.length} / ${SUMMARY_MAX}`))),
+        labeled(
+          tKiln("简介"),
+          text("summary", "", false, v("span", { class: "end" }, `${fmt.number(d.summary.length)} / ${fmt.number(SUMMARY_MAX)}`)),
+        ),
         v(
           "div",
           { class: "two" },
           labeled(
-            "分类",
+            tPodcast("分类"),
             v(
               "div",
               { class: "chips" },
@@ -654,10 +677,10 @@ export function apply(ctx: Context, config: Config): void {
               ),
             ),
           ),
-          labeled("版本", text("version", "", true)),
+          labeled(tKiln("版本"), text("version", "", true)),
         ),
         labeled(
-          "图标",
+          tPol("图标"),
           v(
             "div",
             { class: "picker" },
@@ -706,22 +729,24 @@ export function apply(ctx: Context, config: Config): void {
           ),
         ),
         labeled(
-          "服务 · 从代码读出",
-          ready.services.length > 0 ? v("div", { class: "rows" }, serviceRows(ready.services)) : v("p", { class: "none" }, "无"),
+          tPol("服务 · 从代码读出"),
+          ready.services.length > 0
+            ? v("div", { class: "rows" }, serviceRows(ready.services))
+            : v("p", { class: "none" }, tEmbassy("无", NONE)),
           missingNote(ready.services),
         ),
         labeled(
-          "数据 · 从代码读出",
+          tPol("数据 · 从代码读出"),
           recordAccess(ready.grants).length > 0
             ? v("div", { class: "rows" }, recordRows(recordAccess(ready.grants)))
-            : v("p", { class: "none" }, "无"),
+            : v("p", { class: "none" }, tEmbassy("无", NONE)),
         ),
       ],
       err(d.error),
       v(
         "div",
         { class: "formfoot" },
-        v("button", { class: "btn ghost", onClick: toList }, "取消"),
+        v("button", { class: "btn ghost", onClick: toList }, tKernel("取消")),
         v(
           "button",
           {
@@ -739,25 +764,25 @@ export function apply(ctx: Context, config: Config): void {
               ),
           },
           icon("i-up"),
-          "发布",
+          tKiln("发布"),
         ),
       ),
     );
     const preview = v(
       "div",
       { class: "side" },
-      v("span", { class: "cap" }, "工坊里的样子"),
+      v("span", { class: "cap" }, tPol("工坊里的样子")),
       v(
         "article",
         { class: "card" },
         appIcon(d),
-        v("h4", {}, d.title || "名称"),
-        v("span", { class: "by" }, `${short(did)} · 刚刚`),
-        v("p", {}, d.summary || "简介"),
-        v("div", { class: "foot" }, v("span", { class: "btn accent sm" }, "安装")),
+        v("h4", {}, d.title || tKiln("名称")),
+        v("span", { class: "by" }, `${short(did)} · ${fmt.ago(Date.now())}`),
+        v("p", {}, d.summary || tKiln("简介")),
+        v("div", { class: "foot" }, v("span", { class: "btn accent sm" }, tKernel("安装"))),
       ),
     );
-    return [crumb("出品", toList), v("div", { class: "cols" }, form, preview)];
+    return [crumb(tPol("出品"), toList), v("div", { class: "cols" }, form, preview)];
   }
 
   function newVersion(id: string): Screen {
@@ -770,7 +795,7 @@ export function apply(ctx: Context, config: Config): void {
       if (screen.kind === "app") Object.assign(screen, patch);
     };
     return [
-      crumb("出品", toList),
+      crumb(tPol("出品"), toList),
       v(
         "div",
         { class: "hero" },
@@ -780,8 +805,8 @@ export function apply(ctx: Context, config: Config): void {
           "div",
           { class: "acts" },
           a.status !== "takenDown" &&
-            v("button", { class: "btn ghost", title: "更多", onClick: () => set({ more: !more }) }, icon("i-more")),
-          a.status === "published" && v("a", { class: "btn", href: `/workshop/app/${a.id}` }, "在工坊查看"),
+            v("button", { class: "btn ghost", title: tEmbassy("更多"), onClick: () => set({ more: !more }) }, icon("i-more")),
+          a.status === "published" && v("a", { class: "btn", href: `/workshop/app/${a.id}` }, tPol("在工坊查看")),
           a.status === "published" &&
             v(
               "button",
@@ -792,7 +817,7 @@ export function apply(ctx: Context, config: Config): void {
                 },
               },
               icon("i-up"),
-              "发新版本",
+              tPol("发新版本"),
             ),
         ),
       ),
@@ -813,24 +838,24 @@ export function apply(ctx: Context, config: Config): void {
                   (t) => set({ error: t }),
                 ),
             },
-            a.status === "withdrawn" ? "重新发布" : "撤下",
+            a.status === "withdrawn" ? tGarden("重新发布") : tPol("撤下"),
           ),
         ),
-      a.status === "takenDown" && err("已被本城下架，不能发新版本"),
+      a.status === "takenDown" && err(tPol("已被本城下架，不能发新版本")),
       err(problem),
       v(
         "div",
         { class: "facts" },
-        fact("短名", a.name, true),
-        fact("当前版本", l.version),
-        fact("首次发布", ago(a.first)),
-        fact("工坊", config.label),
+        fact(tIdentity("短名"), a.name, true),
+        fact(tOs("当前版本"), l.version),
+        fact(tPol("首次发布"), fmt.ago(a.first)),
+        fact(tKiln("工坊"), here()),
         fact("ID", shortId(a.id), true),
       ),
       v(
         "div",
         { class: "fld" },
-        v("span", { class: "cap" }, "版本"),
+        v("span", { class: "cap" }, tKiln("版本")),
         v(
           "div",
           { class: "versions" },
@@ -841,7 +866,7 @@ export function apply(ctx: Context, config: Config): void {
               v("b", {}, x.version),
               v("span", {}, x.notes),
               v("span", { class: "cid" }, shortCid(codeCid(x.code))),
-              v("span", { class: "when" }, i === 0 ? `${ago(x.at)} · 当前` : ago(x.at)),
+              v("span", { class: "when" }, i === 0 ? tPol("{ago} · 当前", { ago: fmt.ago(x.at) }) : fmt.ago(x.at)),
             ),
           ),
         ),
@@ -867,32 +892,34 @@ export function apply(ctx: Context, config: Config): void {
       v(
         "div",
         { class: "form narrow" },
-        labeled("代码", codeBox(d.code, pick)),
+        labeled(tGarden("代码", { $ctx: "块的种类" }), codeBox(d.code, pick)),
         v(
           "div",
           { class: "two" },
           labeled(
-            "版本",
+            tKiln("版本"),
             v(
               "div",
               { class: "input mono" },
               v("input", { value: d.version, onInput: (t) => (d.version = t) }),
-              repeated ? v("span", { class: "end bad" }, "已发布过") : v("span", { class: "end" }, `上一版 ${l.version}`),
+              repeated
+                ? v("span", { class: "end bad" }, tPol("已发布过"))
+                : v("span", { class: "end" }, tPol("上一版 {version}", { version: l.version })),
             ),
           ),
-          labeled("更新说明", v("div", { class: "input" }, v("input", { value: d.notes, onInput: (t) => (d.notes = t) }))),
+          labeled(tKiln("更新说明"), v("div", { class: "input" }, v("input", { value: d.notes, onInput: (t) => (d.notes = t) }))),
         ),
         diff &&
           labeled(
-            "和上一版的差别",
+            tPol("和上一版的差别"),
             diff.services.length + diff.records.length > 0
               ? v(
                   "div",
                   { class: "rows" },
-                  serviceRows(diff.services, "新增服务"),
-                  recordRows(diff.records, (x) => (x.sign ? "新增签名" : x.write ? "新增写入" : "新增读取")),
+                  serviceRows(diff.services, tPol("新增服务")),
+                  recordRows(diff.records, (x) => (x.sign ? tPol("新增签名") : x.write ? tPol("新增写入") : tPol("新增读取"))),
                 )
-              : v("p", { class: "none" }, "无"),
+              : v("p", { class: "none" }, tEmbassy("无", NONE)),
             missingNote(diff.services),
           ),
         err(d.error),
@@ -907,7 +934,7 @@ export function apply(ctx: Context, config: Config): void {
                 screen = { kind: "app", id: a.id, more: false, error: undefined };
               },
             },
-            "取消",
+            tKernel("取消"),
           ),
           v(
             "button",
@@ -926,7 +953,7 @@ export function apply(ctx: Context, config: Config): void {
                 ),
             },
             icon("i-up"),
-            d.version.trim() ? `发布 ${d.version.trim()}` : "发布",
+            d.version.trim() ? tPol("发布 {version}", { version: d.version.trim() }) : tKiln("发布"),
           ),
         ),
       ),
@@ -938,7 +965,7 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   ctx.slots.register("push.page", (): View => {
-    if (!city) return v("p", { class: "empty" }, "这台设备还不属于哪座城。");
+    if (!city) return v("p", { class: "empty" }, tPol("这台设备还不属于哪座城。"));
     if (!loading && Date.now() - loadedAt > config.refresh) void load();
     let body: View;
     if (screen.kind === "new") body = isResident() ? newPage(screen.draft) : list();
@@ -976,20 +1003,4 @@ function shortId(id: string): string {
 
 function shortCid(cid: string): string {
   return `${cid.slice(0, 7)}…${cid.slice(-4)}`;
-}
-
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function ago(at: number): string {
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (s < 60) return "刚刚";
-  if (s < 3600) return `${Math.round(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.round(s / 3600)} 小时前`;
-  if (s < 7 * 86400) return `${Math.round(s / 86400)} 天前`;
-  if (s < 30 * 86400) return `${Math.round(s / (7 * 86400))} 周前`;
-  return `${Math.round(s / (30 * 86400))} 个月前`;
 }
