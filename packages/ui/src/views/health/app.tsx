@@ -48,7 +48,7 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   /* 被占着、打不开时会自动或手动再试，试的那一下状态是 opening：页面照样按上次的失败显示，
      不然「更多」顶上的说明一闪一闪、下面的行跟着上下跳，点错行 */
   const raw = dbView(status);
-  const lastFail = useRef<"busy" | "nostore" | "broken" | null>(null);
+  const lastFail = useRef<"busy" | "nostore" | "broken" | "damaged" | null>(null);
   if (raw === "ready") lastFail.current = null;
   else if (raw !== "opening") lastFail.current = raw;
   const view = raw === "opening" && lastFail.current ? lastFail.current : raw;
@@ -214,7 +214,7 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb = sub === "add" || sub === "review" || sub === "more" || sub === "seca" || sub === "whoop" || sub === "share" || sub === "profile";
-  if (needsDb && (view === "busy" || view === "nostore" || view === "broken")) {
+  if (needsDb && (view === "busy" || view === "nostore" || view === "broken" || view === "damaged")) {
     /* 记录、更多照样是底部导航的一页：不放返回，导航在 */
     if (sub === "add" || sub === "more") at = sub;
     /* 更多：页照样摆出来，说明放在最上面（开源许可、检测室不用库）；记录没有返回：标题写这一页的名字，看得出在哪 */
