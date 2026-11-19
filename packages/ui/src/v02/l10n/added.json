@@ -72,6 +72,21 @@
    "s": "社区日历",
    "ctx": "标签：现在这座城的活动日历，排在你的活动前面",
    "en": "Community calendar"
+  },
+  {
+   "s": "正在取消…",
+   "ctx": "按钮：正在取消这一场，按不了",
+   "en": "Cancelling…"
+  },
+  {
+   "s": "正在恢复…",
+   "ctx": "按钮：正在恢复这一场，按不了",
+   "en": "Restoring…"
+  },
+  {
+   "s": "本城策展人或协调者可在策展中移除你",
+   "ctx": "首位主办自己那一行：自己不能移出，谁能、在哪里移除",
+   "en": "A curator or coordinator of this city can remove you in Curate."
   }
  ],
  "embassy": [

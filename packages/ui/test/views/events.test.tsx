@@ -722,34 +722,6 @@ test("cancelling: the row says once what it does, the dialog only asks, and the 
   expect(button(tab(), "取消活动")?.disabled).toBe(false);
 }, 30_000);
 
-test("the roster's filters leave out those with nobody in them, so an event that asks no approval shows no 待审批 or 未通过", async () => {
-  const chips = (box: HTMLElement): string[] => [...box.querySelectorAll(".ev-guests .ev-seg button")].map((b) => b.textContent ?? "");
-  const open1 = ev(READING, ME, "读书会", {
-    people: new Map([[OTHER, person(OTHER, "going")]]),
-    going: new Map([[OTHER, rec("ev/join", OTHER, Date.now() - HOUR)]]),
-  });
-  const { api } = app([open1]);
-  const box = await open(api, `${READING}/manage/guests`);
-  await drawn(box, ".ev-guests .ev-seg");
-  expect(chips(box)).toEqual(["全部 1", "已通过 1", "未签到 1"]);
-
-  // An event that asks approval, with one person waiting; the chip in the address stays though nobody is in it.
-  root?.unmount();
-  document.body.replaceChildren();
-  const asks = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
-  const second = await open(app([asks]).api, `${READING}/manage/guests/checked`);
-  await drawn(second, ".ev-guests .ev-seg");
-  expect(chips(second)).toEqual(["全部 1", "待审批 1", "已签到 0"]);
-
-  // Nobody at all: only 全部, and no bar after it.
-  root?.unmount();
-  document.body.replaceChildren();
-  const empty = await open(app([ev(READING, ME, "读书会")]).api, `${READING}/manage/guests`);
-  await drawn(empty, ".ev-guests .ev-seg");
-  expect(chips(empty)).toEqual(["全部 0"]);
-  expect(empty.querySelector(".ev-seg-bar")).toBeNull();
-}, 30_000);
-
 test("the overview says no 「0 人已报名」 and the first host's own row says who can remove them", async () => {
   const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
   const { api } = app([waiting]);

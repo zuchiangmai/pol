@@ -1,11 +1,9 @@
 /* 管理 · 名单（spec #350 的 B4）：这一场的完整名单。每个人一行，状态、签到方式、时间线都取自活动折叠的 people（lib/ev.js），页面不自己数。
    顶上直接加人（主办把有身份的人加进报名，ev/edit 的 guests，算已报名）、导出 CSV（csv.ts）；
-   一个人只在一种状态里：待审批、未通过、已通过（又分未签到、已签到）。筛选一排，各带人数：
+   一个人只在一种状态里：待审批、未通过、已通过（又分未签到、已签到）。筛选一排，各带人数，零也写（灰的）：
    全部 ｜ 待审批 · 未通过 · 已通过（未签到 · 已签到，紧跟在已通过后面，小一号）。全部 = 待审批 + 未通过 + 已通过，已通过 = 未签到 + 已签到。
    选着哪一格写在地址里：/manage/guests/<键>（pending、rejected、passed、going、checked，全部不写），概览的「待审批 N」直接链到 pending。
-   只有待审批的数是红的，别的数是灰的（parts.tsx 的 Count）。
-   pol: a chip with nobody in it is not drawn (全部 and the chip in the address stay), so an event that asks no approval
-   shows no 待审批 or 未通过 unless someone is in them.
+   只有待审批的数是红的（等着主办办，零个不红），别的数是灰的（parts.tsx 的 Count）。六格一直都列，从没开过审批的场次待审批、未通过是零。
    名单是一张表，每一行同一套列，上下对齐（负责人 2026-11-09）：勾选 ｜ 头像、名字（重名的后面带灰的身份号前 8 位）｜ 状态 ｜ 一个时刻
    （已签到的写签到时刻，别的写报名时刻，按这一场的时区；不是今年的才写年份），状态本身是下拉。窄屏时刻折到名字底下。
    签到方式、怎么进的名单（自己报名、主办添加、现场加入，people.ts 的 sourceOf）不在行上，在侧栏名字底下。
@@ -44,7 +42,7 @@ const t = domain("events");
 
 /* 筛选一排：键、字、哪些人算、是不是已通过底下的一档（小一号）。一个人只在一种状态里，所以数加得起来 */
 type Filter = { k: string; name: string; has: (p: Person) => boolean; sub?: boolean };
-/* An event that never asked approval has everyone signed up under 已通过; its 待审批 and 未通过 are zero and not drawn */
+/* 六格一直都列（负责人 2026-11-09）：从没开过审批的场次报了名就是已通过，待审批、未通过就是零 */
 const FILTERS = (): Filter[] => [
   { k: "", name: t("全部"), has: () => true },
   { k: "pending", name: t("待审批"), has: (p) => p.status === "pending" },
@@ -124,8 +122,6 @@ export function Guests({ os, api, e, run, part = "" }: PageProps & { part?: stri
   /* 要不通过的人：有人就弹出写原因的纸 */
   const [no, setNo] = useState<string[]>([]);
   const all = [...e.people.values()] as Person[];
-  /* The chips drawn: 全部, the one in the address, and those with somebody in them */
-  const chips = filters.map((f) => ({ ...f, n: all.filter(f.has).length })).filter((f) => f.k === "" || f.k === on || f.n > 0);
   const { has: keep } = filters.find((f) => f.k === on) || filters[0];
   /* 搜人：名字里有这几个字（不分大小写），或者身份号以它开头；只在这一格里找 */
   const [q, setQ] = useState("");
@@ -201,14 +197,17 @@ export function Guests({ os, api, e, run, part = "" }: PageProps & { part?: stri
       </div>
       <div className="ev-filters">
         <fieldset className="ev-seg" aria-label={t("按状态筛选", { $ctx: "名单上的一排筛选" })}>
-          {chips.map(({ k, name, n, sub }) => (
-            <Fragment key={k}>
-              <button type="button" className={(k === on ? "on" : "") + (sub ? " sub" : "")} aria-pressed={k === on} onClick={() => go(k)}>
-                {name} <Count n={n} due={k === "pending" && n > 0} />
-              </button>
-              {k === "" && chips.length > 1 ? <span className="ev-seg-bar" aria-hidden /> : null}
-            </Fragment>
-          ))}
+          {filters.map(({ k, name, has, sub }) => {
+            const n = all.filter(has).length;
+            return (
+              <Fragment key={k}>
+                <button type="button" className={(k === on ? "on" : "") + (sub ? " sub" : "")} aria-pressed={k === on} onClick={() => go(k)}>
+                  {name} <Count n={n} due={k === "pending" && n > 0} />
+                </button>
+                {k === "" ? <span className="ev-seg-bar" aria-hidden /> : null}
+              </Fragment>
+            );
+          })}
         </fieldset>
       </div>
       <Panel className="ev-roster">
