@@ -49,8 +49,12 @@ function freePort(): Promise<number> {
   });
 }
 
-/** What the page serves at /market/: an index and each app's bundle, as npm run build:market makes them (here, empty plugins). */
-const SHIPPED = ["events", "archive", "bulletin", "plaza"];
+/**
+ * What the page serves at /market/: an index and each app's bundle, as npm run build:market makes them (here, empty
+ * plugins). 现场 comes with pol as a default install (its package says `default`), as V0.2's manifest said.
+ */
+const SHIPPED = ["events", "archive", "bulletin", "plaza", "live"];
+const SHIPPED_DEFAULT = new Set(["live"]);
 function serveCatalog(port: number): Promise<Server> {
   const server = httpServer((req, res) => {
     const path = req.url ?? "";
@@ -58,7 +62,16 @@ function serveCatalog(port: number): Promise<Server> {
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify(
-          SHIPPED.map((name) => ({ name, title: name, summary: name, version: "0.1.0", category: "工具", icon: "a-sheet", color: "blue" })),
+          SHIPPED.map((name) => ({
+            name,
+            title: name,
+            summary: name,
+            version: "0.1.0",
+            category: "工具",
+            icon: "a-sheet",
+            color: "blue",
+            ...(SHIPPED_DEFAULT.has(name) ? { default: true } : {}),
+          })),
         ),
       );
       return;
@@ -225,6 +238,9 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   const apps = () => device?.ctx.get("apps");
   await vi.waitFor(() => expect(ids(first.defaults).every((id) => apps()?.installed(id))).toBe(true), { timeout: 10_000 });
   expect(apps()?.installed(appId("pol", "plaza"))).toBeUndefined();
+  // One that comes with pol as a default is installed too, with nothing signed for it.
+  await vi.waitFor(() => expect(apps()?.installed(appId("pol", "live"))?.byDefault).toBe(true), { timeout: 10_000 });
+  expect(cityRecords("app/default").map((r) => r.key)).not.toContain(appId("pol", "live"));
 
   // Someone sets plaza's default install themselves (to off); the next run, now also asked for plaza, leaves it to them.
   const plaza = appId("pol", "plaza");

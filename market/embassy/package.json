@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/embassy",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "大使馆: a city's residents, invitations and offices, by the rules of specs/city.md.",
@@ -8,6 +8,7 @@
     "name": "embassy",
     "title": "大使馆",
     "summary": "居民、邀请与城的职务",
+    "default": true,
     "category": "空间",
     "icon": "p-acropolis",
     "color": "ink"

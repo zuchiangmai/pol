@@ -1,13 +1,14 @@
 {
   "name": "@pol-market/curate",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "description": "策展: curators and coordinators review the city's events and keep its list of usual places.",
   "pol": {
     "name": "curate",
     "title": "策展",
-    "summary": "审核活动，管理常用地点",
+    "summary": "审核活动、管理主办和常用地点",
+    "default": true,
     "category": "活动",
     "icon": "p-pinakotheke",
     "color": "violet"

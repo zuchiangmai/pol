@@ -1,13 +1,13 @@
 {
   "name": "@pol-market/bulletin",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "布告栏: the city's notices. Coordinators post and take down; everyone reads.",
   "pol": {
     "name": "bulletin",
     "title": "布告栏",
-    "summary": "本城的告示",
+    "summary": "本城告示、居民人数和今日动态",
     "category": "空间",
     "icon": "p-heroes",
     "color": "green"

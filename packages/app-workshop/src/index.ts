@@ -176,6 +176,8 @@ export function apply(ctx: Context, config: Config): void {
   };
 
   let shipped: Listing[] | undefined;
+  /** The apps that come with pol as default installs (their catalogue entry says `default`), by ID. */
+  const shippedDefaults = new Set<string>();
   /** Reads the page's catalogue and each app's code, and reads each manifest from the code itself, as 出品 does (0135). */
   async function readShipped(): Promise<Listing[]> {
     if (!config.catalog) return [];
@@ -190,6 +192,7 @@ export function apply(ctx: Context, config: Config): void {
       if (!got.ok) return undefined;
       const code = await got.text();
       const manifest = manifestOf(code);
+      if (entry.default === true) shippedDefaults.add(appId(POL, name as string));
       return {
         id: appId(POL, name as string),
         cid: codeCid(code),
@@ -234,7 +237,10 @@ export function apply(ctx: Context, config: Config): void {
       // A catalogue that could not be read is read again at the next load, not taken for an empty one.
       if (city === home && shipped === undefined) shipped = await readShipped().catch(() => undefined);
       const own = city === home ? (shipped ?? []).filter((l) => !market.takenDown.has(l.id)) : [];
-      s.market = { ...market, listings: [...own, ...market.listings] };
+      // V0.2's default apps come with pol as defaults in every city (V0.2: a manifest's `default`), until the city says
+      // one is not (app/default `ok: false`). Nothing is signed for them, as V0.2 signed nothing.
+      const builtIn = own.filter((l) => shippedDefaults.has(l.id) && !market.notDefault.has(l.id)).map((l) => l.id);
+      s.market = { ...market, listings: [...own, ...market.listings], defaults: new Set([...market.defaults, ...builtIn]) };
       await ctx.apps.follow(s.market.listings);
       // The design's rule: what the city takes down stops on every device that has it, and says why.
       if (city === home) {

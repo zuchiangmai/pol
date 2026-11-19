@@ -62,6 +62,25 @@
    "s": "去来源页面",
    "ctx": "链接：去这一场原来所在的平台",
    "en": "Open the source page"
+  },
+  {
+   "s": "新建活动、报名、签到",
+   "ctx": "manifest.about",
+   "en": "Create events, sign up and check in"
+  }
+ ],
+ "embassy": [
+  {
+   "s": "居民、邀请与城的职务",
+   "ctx": "manifest.about",
+   "en": "Residents, invitations and the city’s offices"
+  }
+ ],
+ "local": [
+  {
+   "s": "向附近的设备发送文件和文字",
+   "ctx": "manifest.about",
+   "en": "Send files and text to devices nearby"
   }
  ]
 }

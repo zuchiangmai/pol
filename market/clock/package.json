@@ -1,13 +1,13 @@
 {
   "name": "@pol-market/clock",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "水钟: how long each opening of the city took and how much it loaded, kept on this device only.",
   "pol": {
     "name": "clock",
     "title": "水钟",
-    "summary": "记录每次打开，只存在本机",
+    "summary": "记录每次启动的耗时与流量，仅存于本机",
     "category": "工具",
     "icon": "p-clepsydra",
     "color": "teal"

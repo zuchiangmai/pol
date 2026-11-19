@@ -1613,7 +1613,8 @@
   "1oxjgyxu3yh": "removed an item from the topic “{title}”",
   "0ljocef2h7n": "changed the Archive settings",
   "0ze2dbrrbdc": "added an item to the topic “{title}”",
-  "0ljcop3tshs": "made the topic “{title}”"
+  "0ljcop3tshs": "made the topic “{title}”",
+  "26gv4xmoabl": "Residents, invitations and the city’s offices"
  },
  "events": {
   "07gw0opedvi": "Thoughts, likes, the room’s views",
@@ -2081,7 +2082,8 @@
   "299d6yk628i": "An event the city kept from the old version. Its host takes it over once they upgrade.",
   "2bu53iy382f": "Old version",
   "28vkx9cm9ce": "This event is from the old version. Its host hasn’t upgraded yet, so you can’t register or manage it here for now.",
-  "0vdgs22blzo": "Open the source page"
+  "0vdgs22blzo": "Open the source page",
+  "1j5jondysk7": "Create events, sign up and check in"
  },
  "files": {
   "15ujpl1z57y": "Files",
@@ -4164,7 +4166,8 @@
   "254vfr5pymg": "Locating",
   "2c35ysif8md": "I have an account",
   "1m113a6hexz": "Sign in to your account",
-  "0zd0vfa0xo4": "I have an account"
+  "0zd0vfa0xo4": "I have an account",
+  "11mrz3aas1v": "Send files and text to devices nearby"
  },
  "log": {
   "15faolw6ak5": "Log",

@@ -5,6 +5,7 @@ import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import {
   appId,
+  DEFAULT_TYPE,
   type HeldRecord,
   LISTING_TYPE,
   listingBody,
@@ -13,6 +14,7 @@ import {
   marketOf,
   publishedBy,
   recordAccess,
+  TAKEDOWN_TYPE,
   WITHDRAWAL_TYPE,
   withdrawalBody,
 } from "../src/index.ts";
@@ -91,4 +93,30 @@ test("a publisher's apps carry every version, newest first, the first one's time
   // A takedown outranks a withdrawal: it is the city's word.
   expect(publishedBy(ME, history, { takenDown: new Set([id]), withdrawn: new Set([id]) })[0]?.status).toBe("takenDown");
   expect(publishedBy("did:zu:aaaaaaaaaaaaaaaaaaaaaaaa", history, { takenDown: new Set(), withdrawn: new Set() })).toEqual([]);
+});
+
+test("on a default install or a takedown, the newest word of the city or a coordinator in office counts", () => {
+  const COORD = "did:zu:cccccccccccccccccccccccc";
+  const FORMER = "did:zu:ffffffffffffffffffffffff";
+  const run = { ...state, roles: new Map([[COORD, new Set(["coordinator"])]]) } as unknown as Parameters<typeof marketOf>[2];
+  const app = appId(ME, "minutes");
+  const word = (type: string, ok: boolean, at: number, by: string) => held(type, app, { app, ok }, at, by);
+
+  // The city set it as a default at the upgrade; a coordinator took that back later: it is not a default now.
+  const off = marketOf(CITY, [word(DEFAULT_TYPE, true, 1, CITY), word(DEFAULT_TYPE, false, 2, COORD)], run);
+  expect([off.defaults.has(app), off.notDefault.has(app)]).toEqual([false, true]);
+  // Set again, later: a default again.
+  const on = marketOf(
+    CITY,
+    [word(DEFAULT_TYPE, true, 1, CITY), word(DEFAULT_TYPE, false, 2, COORD), word(DEFAULT_TYPE, true, 3, CITY)],
+    run,
+  );
+  expect([on.defaults.has(app), on.notDefault.has(app)]).toEqual([true, false]);
+  // Nobody said anything: neither.
+  const none = marketOf(CITY, [], run);
+  expect([none.defaults.has(app), none.notDefault.has(app)]).toEqual([false, false]);
+  // Someone no longer in office says nothing that counts.
+  expect(marketOf(CITY, [word(DEFAULT_TYPE, true, 1, CITY), word(DEFAULT_TYPE, false, 2, FORMER)], run).defaults.has(app)).toBe(true);
+  // A takedown by one, put back by another: up again.
+  expect(marketOf(CITY, [word(TAKEDOWN_TYPE, true, 1, COORD), word(TAKEDOWN_TYPE, false, 2, CITY)], run).takenDown.has(app)).toBe(false);
 });

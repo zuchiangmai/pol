@@ -137,6 +137,11 @@ export interface Market {
   /** What the city's workshop shows: listed by residents, not taken down, not withdrawn. */
   readonly listings: readonly Listing[];
   readonly defaults: ReadonlySet<string>;
+  /**
+   * Apps the city said are not default installs (the newest app/default says `ok: false`): an app that comes with pol
+   * as a default is then not one in this city.
+   */
+  readonly notDefault: ReadonlySet<string>;
   readonly takenDown: ReadonlySet<string>;
   /** Apps their publishers withdrew. */
   readonly withdrawn: ReadonlySet<string>;
@@ -145,17 +150,27 @@ export interface Market {
 /** Folds a city's app/* records, as they stand now, with its state. */
 export function marketOf(city: string, records: readonly HeldRecord[], state: CityState): Market {
   const may = (by: string): boolean => by === city || hasRole(state, by, "coordinator");
-  const switched = (type: string): Set<string> => {
-    const on = new Set<string>();
-    for (const { header, body } of records) {
+  // Each signer keeps one record per app (its path), so the city and each coordinator may each have said something:
+  // the newest word about an app decides, whoever in office said it. (Taking an app down is undone by a later
+  // `ok: false` from anyone who may; a default the city set at the upgrade is undone by a coordinator.)
+  const said = (type: string): Map<string, boolean> => {
+    const newest = new Map<string, { ok: boolean; at: number; cid: string }>();
+    for (const { cid, header, body } of records) {
       if (header.type !== type || header.to !== city || !body || !may(header.by)) continue;
       if (typeof body.app !== "string" || typeof body.ok !== "boolean" || body.app !== header.key) continue;
-      if (body.ok) on.add(body.app);
+      const at = Number(header.at);
+      const id = cid.toString();
+      const was = newest.get(body.app);
+      if (!was || at > was.at || (at === was.at && id > was.cid)) newest.set(body.app, { ok: body.ok, at, cid: id });
     }
-    return on;
+    return new Map([...newest].map(([app, x]) => [app, x.ok]));
   };
-  const takenDown = switched(TAKEDOWN_TYPE);
-  const defaults = switched(DEFAULT_TYPE);
+  const where = (words: Map<string, boolean>, ok: boolean): Set<string> =>
+    new Set([...words].filter(([, x]) => x === ok).map(([app]) => app));
+  const takenDown = where(said(TAKEDOWN_TYPE), true);
+  const defaultWords = said(DEFAULT_TYPE);
+  const defaults = where(defaultWords, true);
+  const notDefault = where(defaultWords, false);
   const withdrawn = withdrawnOf(city, records);
   const listings: Listing[] = [];
   for (const held of records) {
@@ -164,7 +179,7 @@ export function marketOf(city: string, records: readonly HeldRecord[], state: Ci
     if (listing && !takenDown.has(listing.id) && !withdrawn.has(listing.id)) listings.push(listing);
   }
   listings.sort((a, b) => b.at - a.at);
-  return { listings, defaults, takenDown, withdrawn };
+  return { listings, defaults, notDefault, takenDown, withdrawn };
 }
 
 /** The apps withdrawn by their publishers: per path, the latest app/withdrawal says. */

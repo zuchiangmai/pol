@@ -1,13 +1,13 @@
 {
   "name": "@pol-market/podcast",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "播客: shows and their episodes. An episode counts only when signed by whoever signed its show.",
   "pol": {
     "name": "podcast",
     "title": "播客",
-    "summary": "发布播客节目",
+    "summary": "发布播客节目，生成可供订阅的地址",
     "category": "记录",
     "icon": "p-salpinx",
     "color": "ink"

@@ -1,13 +1,13 @@
 {
   "name": "@pol-market/sleep",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "睡眠: nights kept on this device only; a night's index can be shared with the city.",
   "pol": {
     "name": "sleep",
     "title": "睡眠",
-    "summary": "睡眠明细只在本机，可向城里分享指数",
+    "summary": "睡眠明细仅存于本机，可向城内分享指数",
     "category": "记录",
     "icon": "p-kline",
     "color": "violet"

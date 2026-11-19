@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/live",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "现场: thoughts written during an event, leaned on by the room, hidden by its host or a reviewer.",
@@ -8,6 +8,7 @@
     "name": "live",
     "title": "现场",
     "summary": "活动中写想法、点赞，看全场的观点",
+    "default": true,
     "category": "活动",
     "icon": "p-bema",
     "color": "ink"

@@ -42,3 +42,24 @@ test("the apps a person installed and did not remove are kept, the ones they rem
   expect(oldApps(lines, me.id)).toEqual({ kept: ["clock", "garden", "health"], removed: ["aide", "live"] });
   expect(oldApps([], me.id)).toEqual({ kept: [], removed: [] });
 });
+
+test("an app V0.2 split out of another is kept for whoever has its records, unless they installed or removed it themselves", async () => {
+  const me = person();
+  let at = 1_760_000_000_000;
+  const rec = async (type: string, body: Record<string, unknown>): Promise<Line> => {
+    at += 1_000;
+    const signed = await signV3(me.signer, { v: 3, type, by: me.id, key: `did:key:${me.signer.pub}`, deps: [], links: [], body, at });
+    return { tag: `me:${me.id.slice(0, 16)}`, raw: JSON.stringify(signed) };
+  };
+  const lines = [
+    // Records of the types 录制, 布告栏 and 友人 took over: those apps were on this desktop without a word.
+    await rec("tape/take", { title: "t" }),
+    await rec("notice/post", { text: "n" }),
+    await rec("link/know", {}),
+    // 友人 was removed by the person: their word stands.
+    await rec("os/uninstall", { app: "friends" }),
+    // A record another shell signed with the same key brings nothing.
+    await rec("site/tree", { shell: "person-os" }),
+  ];
+  expect(oldApps(lines, me.id)).toEqual({ kept: ["bulletin", "tape"], removed: ["friends"] });
+});

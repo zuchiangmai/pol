@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/events",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "type": "module",
   "description": "活动: the city's calendar. Residents host events, sign up and are checked in by the host.",
@@ -8,6 +8,7 @@
     "name": "events",
     "title": "活动",
     "summary": "新建活动、报名、签到",
+    "default": true,
     "category": "活动",
     "icon": "p-theatre",
     "color": "rose"
