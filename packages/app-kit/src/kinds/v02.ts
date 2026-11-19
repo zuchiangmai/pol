@@ -36,13 +36,13 @@ export const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
 /** The record types other records point at by ref, whose refs `here` follows. */
-const REFERRED = ["ev/event", "arc/item"] as const;
+const REFERRED = ["ev/event", "arc/item", "tape/take"] as const;
 /** Types whose entry gives way to any record its author signs at the same key, whether or not it says v02.id. */
 const WHOLE_PATH = new Set(["site/card"]);
 /** Types whose key is the ref of the record they speak of (kinds/events.ts). */
 const KEYED_BY_REF = new Set(["ev/join", "ev/review", "ev/hosts", "ev/edit", "ev/trash"]);
 /** Fields of a body that hold a ref, or a list of refs. */
-const REF_FIELDS = new Set(["event", "item"]);
+const REF_FIELDS = new Set(["event", "item", "take"]);
 const REF_LISTS = new Set(["from"]);
 
 /** The stand-in a V0.2 identity is written as until its person signs with a DID of their own. */
@@ -166,7 +166,7 @@ function moveRefs(type: string, key: string, body: Record<string, unknown>, here
 
 /**
  * Reads what the city keeps from V0.2 (city: the city's DID). `follow` names the types whose records others point
- * at, for `here` to follow (ev/event and arc/item unless said); pass none when no ref will be asked about.
+ * at, for `here` to follow (ev/event, arc/item and tape/take unless said); pass none when no ref will be asked about.
  */
 export async function readV02(store: AppServices["store"], city: string, follow: readonly string[] = REFERRED): Promise<V02Archive> {
   if (city === "") return emptyArchive();

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.10 — 2026-11-19
+
+- `upgrade` 一行的授权加上录音和档案馆文件的类型（`tape/take`、`tape/part`、`tape/text`、`tape/mark`、`arc/file`）：转换已经在出这几种，没有授权的话录的人升级时签不了。
+
 ## 0.2.9 — 2026-11-19
 
 - `upgrade` 一行的授权跟着 `@pol/upgrade` 的 `WRITES`：加上 `ev/hosts`、`ev/ok` 和 Social Layer 的 `sola/auto`、`sola/follow`、`sola/rule`、`sola/bind`、`sola/pick`、`sola/skip`、`sola/account`。

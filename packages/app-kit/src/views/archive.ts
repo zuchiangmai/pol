@@ -216,13 +216,52 @@ export interface ArcPolicy {
   readonly vision: boolean;
 }
 
-/** A recording as V0.2's player reads it. pol keeps no parts or transcripts of recordings yet, so none is given. */
+/** One file of a recording: `file` is its content id; times in milliseconds from the start of the take. */
+export interface ArcTapePart {
+  readonly n: number;
+  readonly file: string;
+  readonly size: number;
+  readonly t0: number;
+  readonly dur: number;
+  readonly mime: string;
+  /** A loudness from 0 to 9 for each second. */
+  readonly lv: string;
+}
+
+/** One sentence of a transcript: when it starts, how long it is, who spoke ("" unknown). */
+export interface ArcTapeSeg {
+  readonly t: number;
+  readonly d: number;
+  readonly sp: string;
+  readonly text: string;
+}
+
+/**
+ * A recording as V0.2's player reads it (lib/tape.js `tape`), from 录制's records (kinds/tape.ts): only its
+ * recorder's parts, marks and transcripts. pol's records hold no speaker names and no translations by sentence, so
+ * `names` and `langs` are empty.
+ */
 export interface ArcTape {
+  /** The take's ref (`<recorder>~<key>`). */
   readonly id: string;
   readonly by: string;
+  /** The event's ref. */
   readonly event: string;
+  readonly at: number;
+  /** How long its files run, in milliseconds. */
   readonly dur: number;
-  readonly segs: readonly { readonly t: number; readonly text: string }[];
+  readonly parts: readonly ArcTapePart[];
+  /** Marked moments, in milliseconds from the start. */
+  readonly marks: readonly number[];
+  readonly segs: readonly ArcTapeSeg[];
+  readonly names: ReadonlyMap<string, string>;
+  readonly langs: ReadonlyMap<string, ReadonlyMap<number, { readonly text: string; readonly of: string }>>;
+  /** The language the captions were translated into; "" for none. */
+  readonly tr: string;
+  /** Those translations, a few minutes at a time, each at the last sentence of its minutes. */
+  readonly trText: readonly { readonly t: number; readonly text: string }[];
+  /** Kept by the city from V0.2 for a recorder who has not upgraded yet: nobody fixes, names or transcribes it. */
+  readonly archived?: boolean;
 }
 
 /** A deck's page turns. */

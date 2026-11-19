@@ -2,6 +2,13 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.8 — 2026-11-19
+
+- 录音搬过来：每一段 V0.2 会显示的录音（属于本城、搬过来的活动；它的录音素材没有隐藏、不公开、删掉），照 V0.2 的 `lib/tape.js` 读成录制的记录，由录的人重签，也由城签成 `v02/as`，第二天就看得到：`tape/take`（标题是 V0.2 录制列表上写的那一场的标题）、每段文件 `tape/part`（文件写 CID，`KEEP/files` 里有字节时带 `blob`）、转写 `tape/text`（录的人的，加上主办、记录员、名册上的协调者补的；改字照用，改空的那句不显示；一条 V0.2 转写一条）、标记 `tape/mark`，录音素材是一条 `tape-<录音键>` 的笔记。那一场的主办没升级时 `event` 写替身的引用。V0.3 放不下的剪掉、记在 `v02.cut`：实时字幕的钥匙、说话人名字、逐句译文、图文稿翻页。
+- 档案馆的图片、文件（`arc/block` 的 `image`、`file`）搬成 `arc/file`，规矩和链接、笔记一样（说明、分享者、活动）；字节按 CID，`KEEP/files` 有的带 `blob`。整张写在记录里的图，主机在城的读法签完以后把字节存进 blobs（报告的 `files` 算在里面）。问答、图文稿 V0.3 没有种类，照旧只封存。
+- 设备的授权 `WRITES` 加上这几种（`tape/take`、`tape/part`、`tape/text`、`tape/mark`、`arc/file`），并有测试看着：转换出什么类型，设备就得能签什么类型，设备的组合包也得给。
+- 转换的上下文多了 `kept`（V0.2 存着的文件的大小）和 `coordinators`（名册上的协调者）；设备一面从城签的名册读协调者。
+
 ## 0.1.7 — 2026-11-19
 
 - V0.2 的 Social Layer 设置跟着签的人过来（`src/convert-sola.ts`）：本人升级时，自己签过、V0.2 还算数的那一条重签成 `market/sola` 的记录：自动收入的授权 `polis/sola` → `sola/auto`（`key` 换成 V0.3 城的 DID，起始日期、每周重复、标签、组名照旧；V0.2 服务器的地址 `host` 不带，写进 `v02.cut`）、`sola/follow`、`sola/rule`（两张对照表合成一张场地表）、`sola/bind`（`via` 不带）、`sola/pick`（键是活动在 V0.3 的引用，等活动的作者升级）、`sola/skip`（一个编号一条）、`polis/account` → `sola/account`（等对上的居民升级）。哪一条算数照 V0.2 自己的规矩：名册快照新增的 `sola`（`export-roster.mjs` 用 V0.2 的 `bindOf`、`ruleOf`、`followsOf`、`grants`、`picksOf`、`skipsOf` 和签的那一刻的任免算），没有时取每个键最新的一条。城的读法（`v02/as`）不带这些：设置只认在任的人签的，封存的授权不能打开自动收入。

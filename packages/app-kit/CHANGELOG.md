@@ -1,5 +1,11 @@
 # @pol/app-kit
 
+## 0.1.23 — 2026-11-19
+
+- 录制的记录种类（`tape/take`、`tape/part`、`tape/text`、`tape/mark`）挪进共用的 `kinds/tape.ts`（`Takes`、`Parts`、`Texts`、`TapeMarks`），录制和档案馆都读；形状不变。
+- 旧版的读法（`readV02`）也跟着 `tape/take` 的引用走：正文里的 `take` 和 `event`、`item` 一样换到作者重签的那一条。
+- 视图约定 `ArcTape` 补齐 V0.2 播放器读的：每段文件、标记、带时长和说话人的句子、字幕译文、`archived`。
+
 ## 0.1.22 — 2026-11-19
 
 - 视图约定 `Ev` 多了 `was`：这一场在 V0.2 里的活动号（城留着的、主办重签的都有）。

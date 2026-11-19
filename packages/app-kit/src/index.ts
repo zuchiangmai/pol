@@ -6,6 +6,7 @@ export * from "./kinds/archive.ts";
 export * from "./kinds/events.ts";
 export * from "./kinds/site.ts";
 export * from "./kinds/source.ts";
+export * from "./kinds/tape.ts";
 export * from "./kinds/v02.ts";
 export * from "./local.ts";
 export * from "./page.ts";

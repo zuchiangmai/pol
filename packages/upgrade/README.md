@@ -83,7 +83,9 @@
 | `ev/ok` | `ev/ok`（键 `<活动的新引用>~<那个人的 did:zu>`；正文 `event`、`who`、`ok`，不通过带 `why`） | 本人（签的主办） | 每人每场对每个人最新的一条；活动作者和那个人都升级了才搬；`why` 照 V0.2 的 `whyOf`：超过 200 字的当没写。算不算数（签的那一刻是主办）在读的地方判 |
 | `polis/review` | `ev/review`（键是活动的新引用） | 本人（审的人） | 每人每场最新的一条；活动作者还没升级的先等。读的时候仍只认现在在任的 |
 | `polis/places` | `ev/places`（键 `list`） | 本人 | 本人签的最新一条 |
-| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。链接带上说明（V0.2 链接的 `body` 是 V0.3 的 `about`）、卡片的 `desc`、`site`；笔记的标题就是正文第一行的，正文里去掉这一行，不说两遍；分享者（`sharer`）是城里的人的换成 did:zu、是名字的照写；作者放进某一场活动的（`arc/connect` 指着活动），写 `event`；用别的素材做成的，`from` 写那几件的新引用；链接的预览图没有 V0.3 文件可指，记 `pic`。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
+| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。链接带上说明（V0.2 链接的 `body` 是 V0.3 的 `about`）、卡片的 `desc`、`site`；笔记的标题就是正文第一行的，正文里去掉这一行，不说两遍；分享者（`sharer`）是城里的人的换成 did:zu、是名字的照写；作者放进某一场活动的（`arc/connect` 指着活动），写 `event`；用别的素材做成的，`from` 写那几件的新引用；链接的预览图没有 V0.3 文件可指，记 `pic`。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。录音、图片、文件见下面两行；问答、图文稿没有对应的种类，不搬 |
+| `arc/block`（`image`、`file`）+ 作者的 `arc/edit` | `arc/file`（`image` 或 `file`） | 本人 | 和链接、笔记同一套规矩（本城标签上、公开、没隐藏，说明 `about`、分享者、放进的活动、`from`）。字节按 CID 写（`blobCidOf(V0.2 的 SHA-256)`）；`KEEP/files` 里有这个文件时带 `blob`。V0.2 整张写在记录里的图（`src` 是 `data:`）按字节算 CID、带 `blob`，城的读法签完以后主机把字节存进 blobs。文件取 V0.2 `deckFiles` 认的第一份 PDF、PPTX，它的首页图是 `cover`。字节不在的照样读得出，界面照 V0.2：图不出、文件「无法预览」 |
+| `tape/take` + 录的人的 `tape/part`、`tape/text`、`tape/fix`、`tape/mark`、`tape/end`；能补转写的人的 `tape/text` | `tape/take`、`tape/part`（键 `<录音键>-p<n>`）、`tape/text`、`tape/mark`；录音素材（`arc/block` 的 `audio`）是 `arc/item` 笔记，键 `tape-<录音键>`，和录制收入档案馆的一样 | 本人（录的人） | 照 V0.2 的 `lib/tape.js` `tape` 读：只认录的人签的段、标记、改字、录完；转写另认 V0.2 `mayFill` 的人（这一场的主办、记录员，名册上的协调者）补的，同一时刻录的人的为准；改字按时刻换掉那一句，改空了的那句不显示。每一条 V0.2 的 `tape/text` 还显示着句子的，转成一条 `tape/text`（太大的分几条），录的时候的字幕译文 `tr` 跟着它。标题是 V0.2 录制列表上写的：这一场的标题。只录属于本城、搬过来的活动；那一场的主办还没升级，`event` 写替身的引用（`did:v02:<身份号>~v02-<编号>`），读的人照 `here` 换。录音素材隐藏、不公开、删掉的，整段录音都不搬。段的文件按 CID 写，`KEEP/files` 有它时带 `blob`。V0.3 放不下的剪掉、记在录音的 `v02.cut`：`cap`（实时字幕的钥匙）、`names`（说话人的名字，`tape/who`）、`translations`（逐句译文，`tape/tr`）、`flips`（图文稿的翻页，图文稿不搬） |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
 | `id/profile` + `site/card` 的链接块 | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、最多 8 条链接；文字块和头像丢掉，记在 `v02.cut` |
 | `polis/sola`（自动收入的授权） | `sola/auto`（键是组的编号） | 本人（开启或关掉的人） | 开着的（照 V0.2 的 `autoOf`：有钥匙、有起始日期）`key` 写 V0.3 城的 DID：V0.2 交给服务器的那把钥匙，现在由城的主机接手；起始日期、每周重复的收不收、标签、组的名字照旧。V0.2 服务器的地址 `host` 不带，记在 `v02.cut`。关掉的是 `{ on: false }` |
@@ -104,7 +106,7 @@ Social Layer 的这几种是设置（`src/convert-sola.ts`）：
 
 | V0.2 | 为什么 |
 |---|---|
-| `tape/*`（录制） | V0.3 的 `tape/take` 要标题、`tape/mark` 要文字，V0.2 都没有；录音是 5 分钟一段的文件 |
+| `tape/who`、`tape/tr`、`tape/flip`、`tape/ask` | 说话人名字、逐句译文、图文稿翻页、补转写的请求：V0.3 的 `tape/*` 没有位置（见上面录音一行的 `v02.cut`） |
 | `site/tree`（园地网站、播客） | 块排版的页面转成纯文本会丢东西；播客单集的音频在 V0.2 的 `/sites/` 下，V0.3 的单集只收 http(s) 地址 |
 | `link/know`、`name/pet`（友人、备注名） | V0.2 是封给自己的，V0.3 的 `link/know` 是公开记录；公不公开要负责人定 |
 | `live/*`（现场） | 化名签的不能重签到本人名下；V0.3 的 `live/say` 还没有化名 |
@@ -112,7 +114,7 @@ Social Layer 的这几种是设置（`src/convert-sola.ts`）：
 | `polis/` 的其余几种（邀请、驻留、友城、标志、门口……） | V0.3 没有对应的种类 |
 | `ev/badge`、`ev/step`、`ev/ask` | V0.3 没有对应的种类 |
 | `polis/invite` 等邀请 | 邀请里带的钥匙只有 V0.2 读得了（旧的邀请链接见 `apps/web`） |
-| 图片、录音、文件（`arc/block` 的 image 等，`KEEP/files/`） | 文件交给了主机的 blobs，记录只封存；V0.3 的素材没有放文件的种类 |
+| 问答、图文稿（`arc/block` 的 `qa`、`deck`） | V0.3 的档案馆没有现场提问和按录音翻页的图文稿的种类；图文稿的 PDF 在主机的 blobs 里（封存的 `files`） |
 | `app/*`、`os/*`、`l10n/*`、`sleep/*`、`id/*` 的其余几种，`sola/ask`（不落盘的一次性请求） | 接口不通，或者 V0.3 没有对应的种类 |
 
 ## 迁到 did:webvh 的人

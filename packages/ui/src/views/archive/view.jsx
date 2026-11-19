@@ -13,7 +13,7 @@ import { bars, clock, locate, speaker, trLines, langFor } from "./lib/tape.js";
 import { paragraphs, gapOf } from "./lib/flip.js";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { goLabel } from "../../v02/lib/city-off.js";
-import { useFile } from "../../v02/file.tsx";
+import { useFile, useFileState } from "../../v02/file.tsx";
 import { Pic } from "./pic.tsx";
 import { Home, KindIcon, nameOf } from "./shelf.tsx";
 import { ChanBody } from "./sections.tsx";
@@ -419,6 +419,9 @@ function Player({ api, b, w }) {
   const tp = useMemo(() => api.tapeOf(b.take, w), [w]);
   const audio = useRef(null), after = useRef(null);
   const [n, setN] = useState(-1), [cur, setCur] = useState(0), [playing, setPlaying] = useState(false), [rate, setRate] = useState(1);
+  /* pol: the part's file by its CID (os.file), and whether no one has it (a file V0.2 did not keep) */
+  const shown = tp ? tp.parts.find((p) => p.n === n) || tp.parts[0] : null;
+  const file = useFileState(api.os, shown?.file, shown?.mime || undefined);
   /* 从搜索结果里点的一句（地址上的 ?t=秒，不签名、不进记录）：停在那一句（对准、标出来、滚到眼前），不自己放。
      录音的记录还没到时等它到了再对准，只对准一次 */
   const want = useRef(Number(new URLSearchParams(location.search).get("t")) * 1000 || 0);
@@ -488,8 +491,9 @@ function Player({ api, b, w }) {
         <span className="ar-time"><b>{clock(cur)}</b> / {clock(total)}</span>
         <button type="button" className="ar-rate" onClick={speed}>{rate + "×"}</button>
       </div>
-      {part ? <audio ref={audio} src={api.fileUrl(part.file)} preload="metadata" onLoadedMetadata={loaded} onEnded={ended}
+      {part ? <audio ref={audio} src={file.url || undefined} preload="metadata" onLoadedMetadata={loaded} onEnded={ended}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={(ev) => setCur(part.t0 + ev.currentTarget.currentTime * 1000)} /> : null}
+      {part && file.missing ? <p className="ar-none-s">{t("这段录音的文件没有保留下来，转写稿照常可读。")}</p> : null}
       {chapters.length > 1 ? <><h3 className="ar-side-h">{t("议程")}</h3>
         <ol className="ar-chaps">{chapters.map((c, i) => (
           <li key={i} className={cur >= c.t && (i === chapters.length - 1 || cur < chapters[i + 1].t) ? "on" : ""}>
