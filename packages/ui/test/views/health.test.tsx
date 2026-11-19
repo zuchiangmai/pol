@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+//
+// 健康's page as the device draws it: V0.2's view, given the shell's os and
+// what the app hands over. In an app's built-in browser it asks the person to
+// open it in a browser and makes nothing; elsewhere it is wired from the api,
+// and with a stand-in database (V0.2's handlers on node:sqlite, in place of
+// the worker) its home shows what was entered by hand. Every value is invented.
+
+import type { HealthApi } from "@pol/app-kit/views/health";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { standInOs } from "../../src/testing.ts";
+import { HealthApp } from "../../src/views/health/app.tsx";
+import { createDbClient } from "../../src/views/health/db/client.ts";
+import { createDeps } from "../../src/views/health/deps.ts";
+import { views } from "../../src/views/health/index.ts";
+import { loopback } from "./health/loopback.ts";
+
+// The tests read V0.2's source words: the person here writes Simplified Chinese.
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+// React's test helper: updates inside act() are drawn before it returns.
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const ME = "did:zu:test-person";
+const WECHAT = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40";
+
+const roots: Root[] = [];
+const agent = navigator.userAgent;
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+  Object.defineProperty(navigator, "userAgent", { value: agent, configurable: true });
+});
+
+const settle = async (rounds = 3): Promise<void> => {
+  await act(async () => {
+    for (let i = 0; i < rounds; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  });
+};
+
+function standInApi() {
+  const kept = new Map<string, string>();
+  const asked: string[] = [];
+  let secret: Uint8Array | undefined;
+  const api: HealthApi = {
+    me: ME,
+    city: () => ({ id: "did:zu:city", name: "测试城" }),
+    secret: async () => {
+      asked.push("secret");
+      secret ??= crypto.getRandomValues(new Uint8Array(32));
+      return secret.slice();
+    },
+    scratch: {
+      get: async (k) => kept.get(k),
+      set: async (k, json) => {
+        if (json === undefined) kept.delete(k);
+        else kept.set(k, json);
+      },
+    },
+    former: () => undefined,
+    results: () => [],
+    took: async () => {},
+    detach: (type) => Promise.reject(new Error(`no ${type}`)),
+    load: () => {},
+    watch: () => () => {},
+  };
+  return { api, kept, asked };
+}
+
+function mount(node: React.ReactNode): HTMLElement {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(node));
+  return container;
+}
+
+test("in an app's built-in browser the gate asks the person to open it in a browser, and nothing is made", async () => {
+  Object.defineProperty(navigator, "userAgent", { value: WECHAT, configurable: true });
+  const entry = views.health;
+  if (!entry) throw new Error("no health view");
+  const Page = await entry.load();
+  const { api, kept, asked } = standInApi();
+  const page = mount(<Page os={standInOs({ app: "health" })} api={api as never} sub="" renderSlot={(() => null) as never} />);
+  await settle();
+  expect(page.textContent).toContain("请在浏览器中打开");
+  expect(page.textContent).toContain("健康数据只保存在打开它的浏览器里，在这里打开会另存一份");
+  expect(page.textContent).toContain("复制链接");
+  expect(asked).toEqual([]);
+  expect(kept.size).toBe(0);
+});
+
+test("with a stand-in database, home shows an entry made by hand, and 身份码 makes the person's code from the api", async () => {
+  const { api, kept, asked } = standInApi();
+  const went: string[] = [];
+  const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
+  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
+  const deps = await createDeps(shell, api, nowhere);
+  // The database is V0.2's handlers on node:sqlite instead of the worker, opened with what the wiring gives it.
+  const inits: { uid: string; hexkey: string }[] = [];
+  deps.db = createDbClient({
+    os: deps.os,
+    spawn: () => {
+      const { w } = loopback();
+      const post = w.postMessage.bind(w);
+      w.postMessage = (m, t) => {
+        const init = (m as { init?: { uid: string; hexkey: string } }).init;
+        if (init) inits.push(init);
+        post(m, t);
+      };
+      return w;
+    },
+    storage: {},
+    hold: () => () => {},
+  });
+  await deps.db.open();
+  expect(inits[0]?.uid).toBe(ME);
+  expect(kept.has("dbkey")).toBe(true);
+  await deps.db.rpc.enterManual({ entries: [{ metric: "loinc:29463-7", value: 111, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }] });
+
+  const home = mount(<HealthApp os={deps.os} sub="" deps={deps} />);
+  await settle(5);
+  expect(home.textContent).toContain("体重");
+  expect(home.textContent).toContain("111 kg体重手动");
+
+  // 身份码: a key made on this device and sealed with the health space's secret; the code is V0.2's SBH1.
+  const id = mount(<HealthApp os={deps.os} sub="id" deps={deps} />);
+  await settle(8);
+  expect(id.textContent).toContain("已就绪，可出示给服务人员");
+  expect(id.querySelector(".h-qr svg")).not.toBeNull();
+  expect(asked).toContain("secret");
+  expect(kept.has("x25519")).toBe(true);
+});
