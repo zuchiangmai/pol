@@ -5,6 +5,7 @@
 #
 #   deploy.sh [--dry-run] [--first] [--create-city]
 #   deploy.sh [--dry-run] --layer-only
+#   deploy.sh [--dry-run] --import-dry-run
 #
 #   --dry-run      every step on the machine (and every upload) is printed
 #                  instead of run; the local gates and the build still run
@@ -17,6 +18,12 @@
 #                  from the values file (say, the first coordinator's DID once
 #                  they have one), the host restarted and checked. HEAD must be
 #                  the live release; the layer it replaces is kept beside it
+#   --import-dry-run the import of V0.2's data (the `upgrade` row, its values
+#                  V02_IMPORT_KEEP, V02_CITY, V02_ROSTER filled) is run once on
+#                  a COPY of /srv/pol-data, by the live release on the side
+#                  port; its report is printed and saved here as
+#                  upgrade-report.<time>.json for a person to read
+#                  (RUNBOOK.md 「导入 V0.2 的数据」). The live data is not touched
 #
 # The operator's values come from a file outside the repository,
 # $POL_VALUES (default ~/.config/pol/zuchiangmai.com.env); README.md lists
@@ -41,20 +48,25 @@
 #  10. the smoke check on the live port, then the public address
 set -euo pipefail
 
-dry=0 first=0 create=0 layer_only=0
+dry=0 first=0 create=0 layer_only=0 import_dry=0
 for arg in "$@"; do
   case "$arg" in
   --dry-run) dry=1 ;;
   --first) first=1 ;;
   --create-city) create=1 ;;
   --layer-only) layer_only=1 ;;
+  --import-dry-run) import_dry=1 ;;
   *)
-    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] | [--dry-run] --layer-only" >&2
+    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] | [--dry-run] --layer-only | [--dry-run] --import-dry-run" >&2
     exit 2
     ;;
   esac
 done
 
+if [ "$import_dry" = 1 ] && [ "$first$create$layer_only" != 000 ]; then
+  echo "deploy: --import-dry-run goes with no other flag but --dry-run" >&2
+  exit 2
+fi
 if [ "$layer_only" = 1 ] && [ "$first$create" != 00 ]; then
   echo "deploy: --layer-only changes the live release's layer only; it goes with no other flag but --dry-run" >&2
   exit 2
@@ -156,6 +168,42 @@ send() {
   fi
   bash -c "set -euo pipefail; $*"
 }
+
+# ---- --import-dry-run: the import on a copy of the data -------------------------------------
+
+if [ "$import_dry" = 1 ]; then
+  for name in V02_IMPORT_KEEP V02_CITY V02_ROSTER; do
+    [ -n "$(value "$name")" ] || die "--import-dry-run needs $name in $values (RUNBOOK.md 「导入 V0.2 的数据」)"
+  done
+  send "scp -q $(printf %q "$stage/layer.smoke.json") $(printf %q "$HOST:/tmp/pol-layer.import.json")"
+  on_machine "the import of V0.2's data, on a copy of the data" <<'REMOTE'
+[ "$(readlink -f /srv/pol)" = "$RELEASE" ] || { echo "$RELEASE is not the live release" >&2; exit 1; }
+cleanup() {
+  sudo systemctl stop pol-import 2>/dev/null || true
+  # The copy holds a copy of the city's keys.
+  sudo rm -rf /srv/pol-smoke
+  rm -f /tmp/pol-layer.import.json
+}
+trap cleanup EXIT
+sudo rm -rf /srv/pol-smoke
+sudo cp -a /srv/pol-data /srv/pol-smoke
+sudo systemd-run --quiet --collect --unit=pol-import --uid="$SERVICE_USER" --working-directory="$RELEASE" \
+  /usr/local/bin/node apps/cli/src/main.ts --profile host --patch /tmp/pol-layer.import.json
+for _ in $(seq 1 600); do curl -fsS -o /tmp/pol-upgrade-report.json http://127.0.0.1:4190/.well-known/pol-upgrade/report 2>/dev/null && break; sleep 1; done
+[ -s /tmp/pol-upgrade-report.json ] || { sudo journalctl -u pol-import --no-pager -n 60; echo "no report from the import" >&2; exit 1; }
+sudo journalctl -u pol-import --no-pager -n 400 | grep -E '\[upgrade\]' || true
+cat /tmp/pol-upgrade-report.json
+REMOTE
+  if [ "$dry" = 0 ]; then
+    out="upgrade-report.$(date -u +%Y%m%dT%H%M%SZ).json"
+    ssh "$HOST" cat /tmp/pol-upgrade-report.json >"$out"
+    ssh "$HOST" rm -f /tmp/pol-upgrade-report.json
+    echo "== the import's report is in $out: read it before the real import (RUNBOOK.md)"
+  else
+    echo && echo "dry run: nothing was sent to the machine"
+  fi
+  exit 0
+fi
 
 # ---- --layer-only: the live release's layer, rendered again --------------------------------
 

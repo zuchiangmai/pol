@@ -176,6 +176,8 @@ node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep 
 { "op": "disabled", "id": "upgrade", "disabled": false }
 ```
 
+正式机器（`deploy/zuchiangmai.com`）上这两条在 `layer.json` 里，值是 `V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`，三个都空着时这一行关着；`deploy.sh --import-dry-run` 先在数据副本上演一遍，上线当天怎么做见那里的 RUNBOOK「导入 V0.2 的数据」。`scripts/rehearse-release.sh` 用 `test/fixtures/v02-city` 演一遍这一行。
+
 报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条（`withheld`）、验不过的有哪些（`refused`）、名册有没有带 V0.2 对素材的判定（`itemVerdicts`）、不转给作者重签的素材按原因各几件（`leftOut`）和每一件（`left`）。`/.well-known/pol-upgrade/items` 交出名册里的 `items`，设备转换时用。
 
 ## 断网时能不能用（0143）

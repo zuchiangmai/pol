@@ -12,6 +12,11 @@
 // in it never reaches a machine. --local allows a directory on 127.0.0.1,
 // for the rehearsal; without it the directory must be https.
 //
+// The import of V0.2's data (the `upgrade` row) is optional: when
+// V02_IMPORT_KEEP, V02_CITY and V02_ROSTER are all empty or absent, the
+// layer's patches for that row are left out and the row stays off, as the
+// host bundle ships it. Filled, all three must be, with their shapes.
+//
 // The other flags make a variant of the same layer for one run, and change
 // nothing else:
 //   --create-city    the city's keys are made if missing (`cities.create`), once, on the first release
@@ -64,6 +69,11 @@ function shapeProblem(name: string, value: string, local: boolean): string | und
       return value.split(",").every((did) => /^did:zu:[a-z2-7]{24}$/.test(did.trim())) ? undefined : "must be did:zu DIDs, comma-separated";
     case "CITY_NAME":
       return value.length <= 64 ? undefined : "is longer than 64 characters";
+    case "V02_CITY":
+      return /^[0-9a-f]{64}$/.test(value) ? undefined : "must be a V0.2 city id, 64 lowercase hex digits";
+    case "V02_IMPORT_KEEP":
+    case "V02_ROSTER":
+      return /^\/[A-Za-z0-9/._-]+$/.test(value) && !value.endsWith("/") ? undefined : "must be an absolute path";
     default:
       return undefined;
   }
@@ -103,6 +113,17 @@ function render(value: unknown, values: Map<string, string>, local: boolean, mis
 
 const DATA = "/srv/pol-data";
 
+/** The values that turn on the import of V0.2's data; all or none. */
+const IMPORT = ["V02_IMPORT_KEEP", "V02_CITY", "V02_ROSTER"];
+
+/** Leaves out the `upgrade` row's patches when no import value is given; refuses a half-given set. */
+function importPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
+  const given = IMPORT.filter((name) => (values.get(name) ?? "") !== "");
+  if (given.length === IMPORT.length) return layer;
+  if (given.length > 0) throw new Error(`the import of V0.2's data needs all of ${IMPORT.join(", ")}; only ${given.join(", ")} given`);
+  return { ...layer, patches: layer.patches.filter((p) => p.id !== "upgrade") };
+}
+
 type Patch = { op: string; id?: string; config?: Record<string, unknown>; row?: Record<string, unknown> };
 
 /** The config of a row the layer changes, or an error: a variant only adjusts rows the layer already sets. */
@@ -139,7 +160,9 @@ function main(): void {
     process.exit(2);
   }
   const missing = new Set<string>();
-  let out = render(JSON.parse(readFileSync(layerFile, "utf8")), readValues(valuesFile), flags.local === true, missing) as {
+  const values = readValues(valuesFile);
+  const layer = importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values);
+  let out = render(layer, values, flags.local === true, missing) as {
     source: string;
     patches: Patch[];
   };

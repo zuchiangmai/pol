@@ -10,6 +10,7 @@
 - 设备：`linkStatus`；`carryOver` 先验自己这条 `v02/from`，验不过一条都不签，结果里写 `refused`（换钥匙以前留下的旧设备不再替人签）。
 - 隐藏、删除的素材照 V0.2 的规矩：以前谁签的 `arc/mark { to: "hide" }` 都算，现在只认 V0.2 的 `arc.js`（`markable`）认的——名册快照带上 V0.2 自己算的 `items`（`scripts/export-roster.mjs`，用 V0.2 的 `facts-core`、`polis.js`、`arc.js`）；没有 `items` 时只认作者自己的，别人标过的记作 `undecided`，不再悄悄丢掉。没搬的素材在结果的 `left`、报告的 `leftOut` 和 `left` 里按原因列出；主机多了 `/.well-known/pol-upgrade/items`。`withheld` 的第二个参数从「切换时的协调者」换成 V0.2 的判定。
 - 活动的时区不再丢：`ev/event` 照 V0.2 的 `ev.js` 逐个字段读，V0.3 `kinds/events.ts` 现在有位置的都带上（`tz`、`state`、`agenda`、`cover`、`tint`、`motif`、`crew`、`mods`、`guests`、`plan`、`approve`/`approveSince`、`tags`、`medal`/`frame`），没有位置的记进 `v02.cut`。素材带上 `about`、`desc`、`site`、`sharer`、`event`、`from`；标题就是正文第一行的笔记，正文里不再重复标题。`ev/seen` 写上 `event` 和 `how`。
+- 正式机器能跑升级了：`deploy/zuchiangmai.com/layer.json` 有 `upgrade` 一行和它的配置（值 `V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`，三个都空时这一行关着，填一半的 `render-layer.ts` 不收）；`deploy.sh --import-dry-run` 在数据副本上演一遍、取回报告；RUNBOOK 有「导入 V0.2 的数据」（备份 → 导出名册 → 副本上演一遍、两人读报告定去不去 → 真的导入 → 告诉居民 → 回滚）；`scripts/rehearse-release.sh` 用 V0.2 做的小城演一遍这一行。
 - 测试用 V0.2 自己的代码做的一座小城（`test/fixtures/v02-city`）：两个迁到 did:webvh 的人，其中一个换过一次钥匙。
 
 ## 0.1.1 — 2026-11-19
