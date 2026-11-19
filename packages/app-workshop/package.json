@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-workshop",
-  "version": "0.2.19",
+  "version": "0.2.20",
   "private": true,
   "type": "module",
   "description": "工坊: a city's apps, listed by its residents (zumind 0123–0127), installed onto this device. The design is apps/web/design/kiln-ui.html.",

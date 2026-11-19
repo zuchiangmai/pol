@@ -17,7 +17,6 @@ import { evaluateBundle } from "@pol/boot/sandbox";
 import {
   type AppStatus,
   appId,
-  CATEGORIES,
   type City,
   codeCid,
   DEFAULT_TYPE,
@@ -83,9 +82,6 @@ export const Config = fields<Config>({
 /** Who the apps that came with pol are by: no one published them to the city, the page itself serves their code. */
 export const POL = "pol";
 
-/** The chip that shows every category; not a category a listing can have. */
-const ALL = "全部";
-
 /**
  * What the shell gives the page (apps/web src/shell/workshop.ts): where in the workshop the address is, where
  * in it the page was opened from, and the ways to move. Drawn with none, the page keeps where it is itself.
@@ -149,7 +145,6 @@ interface State {
   city: string;
   known: string[];
   search: string;
-  chip: string;
   admin: boolean;
   /** The app page's list of what the app may sign, read, write and keep: folded under one line until opened. */
   grants: boolean;
@@ -169,7 +164,6 @@ export function apply(ctx: Context, config: Config): void {
     city: home,
     known: home ? [home] : [],
     search: "",
-    chip: ALL,
     admin: false,
     grants: false,
     system: false,
@@ -564,34 +558,14 @@ export function apply(ctx: Context, config: Config): void {
   function browse(): View {
     const all = s.market?.listings ?? [];
     const q = s.search.trim().toLowerCase();
-    // Found by what the person reads and by what the publisher wrote.
+    // Every app in one list, with no categories to pick from (负责人 2026-11-20); found by what the person reads
+    // and by what the publisher wrote. A listing still carries its category, which nothing here shows.
     const shown = all.filter(
-      (l) =>
-        mayUse(l) &&
-        (s.chip === ALL || l.category === s.chip) &&
-        (!q || `${titleOf(l)} ${summaryOf(l)} ${l.title} ${l.summary} ${l.publisher}`.toLowerCase().includes(q)),
+      (l) => mayUse(l) && (!q || `${titleOf(l)} ${summaryOf(l)} ${l.title} ${l.summary} ${l.publisher}`.toLowerCase().includes(q)),
     );
-    return [
-      v(
-        "div",
-        { class: "chips" },
-        [ALL, ...CATEGORIES].map((c) =>
-          v(
-            "span",
-            {
-              class: c === s.chip ? "chip on" : "chip",
-              onClick: () => {
-                s.chip = c;
-              },
-            },
-            categoryName(c),
-          ),
-        ),
-      ),
-      shown.length === 0
-        ? v("p", { class: "empty" }, s.loading ? "…" : all.length === 0 ? tKiln("暂无应用") : tKiln("未找到"))
-        : v("div", { class: "grid" }, shown.map(card)),
-    ];
+    return shown.length === 0
+      ? v("p", { class: "empty" }, s.loading ? "…" : all.length === 0 ? tKiln("暂无应用") : tKiln("未找到"))
+      : v("div", { class: "grid" }, shown.map(card));
   }
 
   function installedView(): View {
@@ -1235,24 +1209,6 @@ function optionalOf(code: string): readonly string[] {
     return optional.filter((x): x is string => typeof x === "string" && x.startsWith("svc.")).map((x) => x.slice(4));
   } catch {
     return [];
-  }
-}
-
-/** A category as the person reads it; a listing keeps the stored value (CATEGORIES). */
-function categoryName(c: string): string {
-  switch (c) {
-    case ALL:
-      return tEvents("全部");
-    case "活动":
-      return tW("活动");
-    case "记录":
-      return tW("记录");
-    case "空间":
-      return tW("空间");
-    case "工具":
-      return tW("工具");
-    default:
-      return c;
   }
 }
 

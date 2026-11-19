@@ -280,7 +280,10 @@ test("a service the app can do without does not stop it being installed where th
   await publish("notes", "笔记", "1.0.0", bundle({ required: ["slots"], optional: ["svc.llm"] }, {}), {}, ["llm"]);
   await publish("minutes", "会议纪要", "1.0.0", bundle(["slots", "svc.llm"], {}), {}, ["llm"]);
   const browse = await shows("会议纪要");
+  // Every app in one list: no categories to pick from.
+  expect(withClass(browse, "chips")).toBeUndefined();
   const cards = elements(browse).filter((e) => e.props.class === "card");
+  expect(cards).toHaveLength(2);
   const card = (title: string): string => text(cards.find((c) => text(c).includes(title)) as View);
   expect(card("会议纪要")).toContain("本城未加载llm");
   expect(card("会议纪要")).toContain("无法安装");
