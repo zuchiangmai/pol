@@ -396,3 +396,32 @@ test("cancelling, restoring and taking an event away; the old page's calendar ag
   await device.open();
   expect(await device.text()).not.toContain("读书会");
 });
+
+test("cancelling and restoring show at once from the record this device wrote, though the host never answers", async () => {
+  // ctx.city.refresh is the way to the host (it compares the city's records with it); here the host never answers.
+  const silent = {
+    ...events,
+    apply: (ctx: Parameters<typeof events.apply>[0]) =>
+      events.apply({ ...ctx, city: { ...ctx.city, refresh: () => new Promise<never>(() => {}) } }),
+  };
+  const device = start(silent, { me: HOST, roles: ["coordinator"], now: NOW });
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
+  const api = await apiOn(device);
+  const id = `${HOST}~k1`;
+  expect(one(api, id).state).toBe("");
+  await api.state(one(api, id), "cancelled");
+  expect(one(api, id).state).toBe("cancelled");
+  await api.state(one(api, id), "upcoming");
+  expect(one(api, id).state).toBe("");
+});
+
+test("an action that loads while a reading is under way is answered by a reading that has its record", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], now: NOW });
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
+  const api = await apiOn(device);
+  const id = `${HOST}~k1`;
+  // A reading starts (as a change elsewhere starts one), and the cancel writes and loads while it runs.
+  api.load();
+  await api.state(one(api, id), "cancelled");
+  expect(one(api, id).state).toBe("cancelled");
+});
