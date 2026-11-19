@@ -4,10 +4,14 @@
 //
 // A coordinator or curator turns a followed group's intake on by signing
 // sola/auto (key: the group's id) with `key` set to the city's DID: the grant
-// hands the intake to this city. Every round (config `pullMs`, V0.2's EVERY),
-// for each group whose newest sola/auto by a reviewer in office now is on and
-// names this city, and whose newest sola/follow by a reviewer in office now is
-// on, the host:
+// hands the intake to this city. A grant and a follow count by the office
+// their signer held when signing them, judged on the city's governance chain
+// at their `at` (zumind 0152): they keep counting after the signer leaves
+// office, until a newer one by someone who could review when they signed it
+// takes their place; one signed by someone who could not review then never
+// counts. Every round (config `pullMs`, V0.2's EVERY), for each group whose
+// newest sola/auto that counts is on and names this city, and whose newest
+// sola/follow that counts is on, the host:
 //
 //   1. reads the group's coming events from Social Layer's public listing
 //      (no key), and when `since` is before today those from the day before
@@ -33,9 +37,10 @@
 //
 // What it last saw of each event is kept in the host's data folder beside the
 // city's Social Layer login (sola/<city>.intake.json), not in records. When a
-// grant goes off, its granter leaves office or the city stops following the
-// group, nothing more is signed for it, and (kinds/events.ts takenInNow) the
-// events it took in leave the calendar until a grant holds again.
+// grant goes off or the city stops following the group, nothing more is signed
+// for it, and (kinds/events.ts takenInNow) the events it took in leave the
+// calendar until a grant holds again. Its granter leaving office changes
+// neither.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -350,6 +355,8 @@ export interface IntakeOptions {
   readonly reader: SolaReader;
   /** The city's curators and coordinators now. */
   reviewers(): ReadonlySet<string>;
+  /** Whether `did` was a curator or coordinator once the city's governance records signed at or before `at` were applied. */
+  reviewerAt(did: string, at: number): boolean;
   /** The records of a type to the city, current at their paths. */
   records(type: string): readonly Rec[];
   /** Signs a record as the city, to the city, replacing what it holds at the key. */
@@ -383,24 +390,33 @@ export interface Round {
   readonly said: string;
 }
 
-/** The newest record of each key among those signed by someone in `office`. `recs` is newest first. */
-function newestBy(recs: readonly Rec[], office: ReadonlySet<string>): Map<string, Rec> {
+/** The newest record of each key among those `counts` lets through. `recs` is newest first. */
+function newestBy(recs: readonly Rec[], counts: (r: Rec) => boolean): Map<string, Rec> {
   const out = new Map<string, Rec>();
-  for (const r of recs) if (office.has(r.by) && !out.has(r.key)) out.set(r.key, r);
+  for (const r of recs) if (!out.has(r.key) && counts(r)) out.set(r.key, r);
   return out;
 }
+
+/** Signed by someone in `office`. */
+const inOffice =
+  (office: ReadonlySet<string>) =>
+  (r: Rec): boolean =>
+    office.has(r.by);
 
 const srcOf = (b: Record<string, unknown>) => {
   const s = asObject(b.src);
   return s && s.from === FROM && typeof s.id === "string" && SID.test(s.id) ? s : undefined;
 };
 
-/** The groups whose intake holds now: the grant on and naming this city, and the group followed, both by someone in office now. */
-export function activeGroups(o: Pick<IntakeOptions, "city" | "reviewers" | "records">): Active[] {
-  const office = o.reviewers();
-  const follows = newestBy(o.records("sola/follow"), office);
+/**
+ * The groups whose intake holds: the grant on and naming this city, and the group followed, each by the newest record
+ * whose signer could review when they signed it, in office now or not.
+ */
+export function activeGroups(o: Pick<IntakeOptions, "city" | "reviewerAt" | "records">): Active[] {
+  const counts = (r: Rec): boolean => o.reviewerAt(r.by, r.at);
+  const follows = newestBy(o.records("sola/follow"), counts);
   const out: Active[] = [];
-  for (const [gid, g] of newestBy(o.records("sola/auto"), office)) {
+  for (const [gid, g] of newestBy(o.records("sola/auto"), counts)) {
     const b = g.body;
     const since = str(b.since);
     if (!SID.test(gid) || b.on !== true || b.key !== o.city || !DAY_KEY.test(since) || follows.get(gid)?.body.on !== true) continue;
@@ -492,7 +508,7 @@ export function intake(o: IntakeOptions) {
         const pool = await fetchPool(g);
         // Read again for each group: what the last group took in counts.
         const events = o.records("ev/event");
-        const trash = newestBy(o.records("ev/trash"), office);
+        const trash = newestBy(o.records("ev/trash"), inOffice(office));
         const binned = new Set([...trash].filter(([, t]) => t.body.on === true).map(([ref]) => ref));
         const taken = new Set<string>();
         const stoppedSeries = new Set<string>();
@@ -504,7 +520,7 @@ export function intake(o: IntakeOptions) {
           if (t?.body.on === true && t.body.series === true && typeof src.series === "string" && src.series) stoppedSeries.add(src.series);
         }
         // A skip by the city (the import's, for what V0.2's reviewers deleted or skipped) counts as a reviewer's.
-        const skipped = newestBy(o.records("sola/skip"), new Set([...office, o.city]));
+        const skipped = newestBy(o.records("sola/skip"), inOffice(new Set([...office, o.city])));
         const skips = new Set(skipped.keys());
         for (const k of skipped.values())
           if (typeof k.body.series === "string" && SID.test(k.body.series)) stoppedSeries.add(k.body.series);

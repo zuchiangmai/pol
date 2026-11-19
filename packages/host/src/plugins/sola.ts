@@ -10,7 +10,8 @@
 // With `auto` on, the host also runs the automatic intake (sola-intake.ts,
 // V0.2's solaauto.py): every `pullMs` it takes in the events of the groups a
 // reviewer handed to the city (sola/auto), signed by the city, and follows
-// them. It reads Social Layer's public listing and needs no Social Layer key.
+// them; a grant counts by the office its signer held when signing it. It
+// reads Social Layer's public listing and needs no Social Layer key.
 // Sending the city's events out stays with the devices of reviewers
 // (market/sola layer.ts).
 //
@@ -25,7 +26,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
-import type { Description, ValueMap } from "@pol/zu";
+import { type Description, heldAt, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Provider, SvcFailure } from "../svc.ts";
 import { currentRecords, fileIntakeStore, intake, type SolaReader } from "./sola-intake.ts";
@@ -498,6 +499,10 @@ export function apply(ctx: Context, config: Config): void {
     reviewers: () => {
       const state = ctx.cities.state(city);
       return new Set([...state.roles].filter(([, roles]) => roles.has("coordinator") || roles.has("curator")).map(([who]) => who));
+    },
+    reviewerAt: (did, at) => {
+      const terms = ctx.cities.terms(city);
+      return heldAt(terms, did, "coordinator", at) || heldAt(terms, did, "curator", at);
     },
     records: (type) => currentRecords(ctx.records.storage, city, type),
     sign: (type, key, body) => ctx.cities.put(type, key, body),

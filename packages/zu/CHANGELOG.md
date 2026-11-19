@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.4 — 2026-11-20
+
+- `officeTerms` 从城的治理链算出谁在什么时候担任什么职位（每一段从给他这个职位的那条记录的 `at` 起，到拿走它的那条为止），`heldAt` 判一个人在某一刻是不是担任某个职位：按一条记录签的那一刻判职位时用（zumind 0152）。
+
 ## 0.1.3 — 2026-11-19
 
 - 城的状态可以一条一条地算：`CityFold` 按链的顺序每次用一条治理记录，用完就是到这一条为止的状态（规则 1 拿它判下一条）；`cityState` 改成用它从头走一遍，结果不变。`extendsChain` 判一条新记录是不是正好接在链尾，接得上就不用整条链重新排。`orderChain`、`cityState` 收的记录只要用到的几项（`ChainRecord`、`GovernanceStep`、`InvitationStep`），原来的 `GovernanceRecord`、`Invitation` 照样能传。

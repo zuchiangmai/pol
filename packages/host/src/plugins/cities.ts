@@ -49,6 +49,8 @@ import {
   INVITE_TYPE,
   type Invitation,
   nextAt,
+  type OfficeTerm,
+  officeTerms,
   orderChain,
   parseInviteBody,
   parseRoleBody,
@@ -664,6 +666,13 @@ export default class CitiesService extends Service {
     w.state ??= cityState(city, this.chain(city).chain, this.invitations(city));
     return w.state;
   }
+
+  /** Who held which role when (officeTerms), to judge a record by the offices of the time it was signed. */
+  terms(city: string): readonly OfficeTerm[] {
+    const w = this.workedFor(city);
+    w.terms ??= officeTerms(city, this.chain(city).chain, this.invitations(city));
+    return w.terms;
+  }
 }
 
 /** Answers worked out from one city's governance records, while `stamp` holds. */
@@ -672,6 +681,7 @@ interface Worked {
   chain?: { chain: GovernanceRecord[]; forks: GovernanceRecord[] };
   invitations?: Invitation[];
   state?: CityState;
+  terms?: readonly OfficeTerm[];
 }
 
 function bodyOf(store: PersonStore, header: Header): ValueMap | undefined {
