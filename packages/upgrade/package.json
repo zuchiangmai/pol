@@ -16,6 +16,9 @@
     "cordis": "*"
   },
   "devDependencies": {
+    "@pol-market/archive": "*",
+    "@pol-market/bulletin": "*",
+    "@pol-market/curate": "*",
     "@pol/app-kit": "*",
     "@pol/device": "*"
   }
