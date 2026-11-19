@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.11 — 2026-11-19
+
+- `@pol/app-kit/ticket`：门票。`mintTicket(sign, who, city, event, at)` 用本人的钥匙当场签一条 `ev/ticket` 的头（键是这一场的 ref，发往这座城，内容是空的），不存、不发，只放进二维码（`os:ticket:…`）。主办读：`readTicketCode` 看样子，`checkTicket` 看城、这一场、这个人、时间（签后 60 秒内，快不过 5 秒），`verifyTicket` 再用 `ctx.store.verify` 验签名。签门票不弹确认框（zumind 0142）：应用注入 `keys`，授权里列上 `ev/ticket`。
+
 ## 0.1.10 — 2026-11-19
 
 - `views/archive.ts`：档案馆交给视图的那一份（`ArchiveApi`）的类型：V0.2 的世界（频道、素材、连接、评论）和动作。
