@@ -103,7 +103,7 @@ function KeysCard({ api, c, keys, run }) {
   useEffect(() => { if (/\/keys\/?$/.test(location.pathname)) box.current?.scrollIntoView({ block: "start" }); }, [c.id]);
   const info = api.keyDetail(c);
   return (
-    <div ref={box}><Card title={t("API 密钥")}><ul className="em-rows em-keys">{Object.entries(api.keyKinds()).map(([k, [name, use]]) => {
+    <div ref={box}><Card title={t("API 密钥")}><ul className="em-rows em-keys">{Object.entries(api.keyKinds()).filter(([k]) => k in keys).map(([k, [name, use]]) => {
       const on = !!keys[k], x = on ? info?.[k] : null, st = x?.on ? x.state : "", busy = api.keyBusy(c, k);
       const facts = x?.on ? [x.balance != null ? t("余额 {amount}", { amount: money(x.balance, x.currency), $note: "API 密钥所在账户的余额，带币种" }) : "",
         x.at ? t("检测于 {time}", { time: fmt.stamp(x.at), $note: "time 是月、日、时、分" }) : ""].filter(Boolean).join(" · ") : "";
@@ -126,7 +126,9 @@ export function Foundations({ api, c, run }) {
       <Head title={t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })} sub={<span className="em-tag light">{t("一位协调者即可")}</span>} />
       <div className="em-set">
         <div className="em-stack">
-          {keys ? <KeysCard {...{ api, c, keys, run }} /> : null}
+          {/* pol: only the services the city's host runs; with none, one line says so */}
+          {keys && Object.keys(keys).length ? <KeysCard {...{ api, c, keys, run }} />
+            : <Card><p className="em-quiet">{t("本城的主机没有运行需要密钥的服务。")}</p></Card>}
         </div>
       </div>
     </>

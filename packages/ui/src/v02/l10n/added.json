@@ -177,6 +177,10 @@
    "s": "待处理",
    "ctx": "大使馆概览：等协调者处理的事",
    "en": "To do"
+  },
+  {
+   "s": "本城的主机没有运行需要密钥的服务。",
+   "en": "This city’s host runs no service that needs a key."
   }
  ],
  "health": [
