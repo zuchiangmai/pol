@@ -10,6 +10,7 @@
 
 // First: what must be evaluated before the page is locked down (hardenPage below).
 import "@pol/ui/before-lockdown";
+import type { Standing } from "@pol/app-passport";
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
@@ -28,6 +29,7 @@ import {
   postSealed,
   publicKeyOf,
   READY,
+  ROLE_TYPE,
   randomRotationSecret,
   randomSecretKey,
   readKeyMessage,
@@ -56,11 +58,21 @@ import { saveCard } from "./identity/save-card.ts";
 import { identityApi } from "./identity/settings-api.ts";
 import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
-import { readNotes, writeNote } from "./notes.ts";
+import { listNotes, readNotes, writeNote } from "./notes.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
 import { appAt, appBase, appTitle, leadOf, passportAt, V02_DEFAULTS } from "./shell/addresses.ts";
 import { arriving, back, backTitle, leaving, cameFrom as openedFrom } from "./shell/back.ts";
-import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, searchCities, switchTo } from "./shell/cities.ts";
+import {
+  cameFrom,
+  cityAtSite,
+  forgetCity,
+  knownCities,
+  originOf,
+  readCityAbout,
+  rememberCity,
+  searchCities,
+  switchTo,
+} from "./shell/cities.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, cameForApp, gone, type Kit, missing } from "./shell/pages.ts";
@@ -91,7 +103,7 @@ keepPageFresh(DEV);
 // not answer in time, it is the city this device saw last; before the first time, the city the page
 // was built for. The host's word for the name is only what the page starts with: once the device is
 // up, the name is read from the city's own signed record and checked (confirmCityName).
-type Running = { did?: unknown; name?: unknown };
+type Running = { did?: unknown; name?: unknown; about?: unknown };
 const CITY_KEPT = "pol.city";
 const asked = await Promise.race([
   fetch("/.well-known/pol-city")
@@ -109,7 +121,7 @@ const lastSeen = (): Running | undefined => {
 };
 if (typeof asked?.did === "string") {
   try {
-    localStorage.setItem(CITY_KEPT, JSON.stringify({ did: asked.did, name: asked.name }));
+    localStorage.setItem(CITY_KEPT, JSON.stringify({ did: asked.did, name: asked.name, about: asked.about }));
   } catch {
     // no storage: the city is asked for again next time
   }
@@ -121,6 +133,8 @@ const cityLabel = typeof running?.name === "string" && running.name !== "" ? run
 let cityShown = cityLabel === "本城" ? "" : cityLabel;
 /** The city's name as the shell says it, in the person's words when the city has no name. */
 const cityName = (): string => cityShown || tShell("本城");
+/** What the city says it is, from its card: the host's word at first, the signed card once it is read; empty when it says nothing. */
+let cityAbout = typeof running?.about === "string" ? running.about.trim() : "";
 progress(0.3);
 /** A moment of this opening, for 水钟 to read (V0.2's names: packages/ui/src/v02/lib/perf.js). Marked once. */
 function moment(name: "boot" | "desk"): void {
@@ -186,9 +200,16 @@ const siteStorage = ((): Storage | undefined => {
     return undefined;
   }
 })();
+/**
+ * How the person stands in this city as the passport last worked it out (`ctx.passport.standing`): whether a join of
+ * theirs waits for a coordinator (待准入). Read again when the person or the city's governance records change.
+ */
+let standing: Standing | undefined;
+/** The person has asked to join this city and is not admitted yet. */
+const waitsHere = (): boolean => standing === "waiting" && device.ctx.get("city")?.now().resident !== true;
 const cityStatus = mountCityStatus(
   device.ctx,
-  { name: cityName, sigil: (size) => sigilOf(city, size) },
+  { name: cityName, sigil: (size) => sigilOf(city, size), about: () => cityAbout },
   {
     here: () => city,
     // How the person stands here, in V0.2's words for its switcher; nothing with no identity on this device.
@@ -197,12 +218,14 @@ const cityStatus = mountCityStatus(
       if (!view?.me) return undefined;
       if (view.roles.includes("coordinator")) return tOs("协调者");
       if (view.roles.includes("curator")) return tOs("策展人");
-      return view.resident ? tOs("居民") : tOs("参观");
+      if (view.resident) return tOs("居民");
+      return waitsHere() ? tOs("待准入") : tOs("参观");
     },
     visiting: () => {
       const view = device.ctx.get("city")?.now();
       return view?.me !== undefined && view.loaded && !view.resident;
     },
+    waiting: waitsHere,
     known: () => knownCities(siteStorage),
     sigil: (did, size) => sigilOf(did, size),
     go: (origin) => location.assign(switchTo(origin, location.origin)),
@@ -224,9 +247,39 @@ const cityStatus = mountCityStatus(
       location.assign(switchTo(found.origin, location.origin));
     },
     forget: (origin) => forgetCity(siteStorage, origin),
-    apply: () => go("/passport"),
+    // The passport signs the join, as its own 申请加入 does (packages/app-passport `ask`); with no passport, it is opened.
+    apply: async () => {
+      const passport = device.ctx.get("passport");
+      if (!passport) return go("/passport");
+      standing = await passport.ask();
+      // The join is signed; the desktop's top reads the city again for the person's place in it, when it can.
+      await device.ctx
+        .get("city")
+        ?.refresh()
+        .catch(() => undefined);
+      if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
+    },
   },
 );
+/** Reads how the person stands here again; the sheet and the desktop's top say it again when it changed. */
+async function readStanding(): Promise<void> {
+  const now = await device.ctx.get("passport")?.standing();
+  if (now === standing) return;
+  standing = now;
+  cityStatus.refresh();
+  if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
+}
+/** Once the records that are arriving together have arrived: a city's chain comes in many governance records at a time. */
+let standingSoon: ReturnType<typeof setTimeout> | undefined;
+const readStandingLater = (): void => {
+  clearTimeout(standingSoon);
+  standingSoon = setTimeout(() => void readStanding().catch((err: unknown) => device.ctx.logger("passport").debug(err)), 250);
+};
+device.ctx.on("keys/loaded", readStandingLater);
+// A join, an admission or a departure signed here or arriving from the city.
+device.ctx.on("store/changed", (header) => {
+  if (header.to === city && header.type === ROLE_TYPE) readStandingLater();
+});
 // Arriving from another city's site (its sheet's switch says which): that city is listed here too, and the address
 // loses the word.
 {
@@ -418,7 +471,8 @@ const addTile = (): HTMLElement =>
 
 /** The desktop's top: the city in the middle (its visa is in the passport), the person on the right. */
 function top(did: string | undefined): HTMLElement {
-  const visiting = h("span", { class: "city-visit" }, tOs("参观"));
+  // Beside the city's name, as in V0.2: 参观, or 待准入 once the person has asked to join.
+  const visiting = h("span", { class: "city-visit" }, waitsHere() ? tOs("待准入") : tOs("参观"));
   visiting.hidden = true;
   const store = device.ctx.get("store");
   if (did && store) {
@@ -627,6 +681,9 @@ async function notes(token: number): Promise<void> {
   const store: RecordClient = noteStore;
   const did = held.did;
   const list = h("ul", { class: "records" });
+  // Someone who has written nothing sees that, not an empty heading (V0.2's 日志 said 暂无记录).
+  const none = h("p", { class: "muted" }, tLog("暂无记录"));
+  none.hidden = true;
   const status = h("p", { class: "muted" });
   const text = h("textarea", { rows: 3, placeholder: tShell("写点什么"), value: noteDraft });
   text.oninput = () => {
@@ -635,8 +692,10 @@ async function notes(token: number): Promise<void> {
 
   async function refresh(): Promise<void> {
     const records = await readNotes(store, NOTE_TYPE, did);
-    list.replaceChildren(
-      ...records.map((r) =>
+    listNotes(
+      list,
+      none,
+      records.map((r) =>
         h(
           "li",
           {},
@@ -681,6 +740,7 @@ async function notes(token: number): Promise<void> {
       status,
       h("h2", {}, tShell("我写的")),
       list,
+      none,
     ),
   );
   await refresh();
@@ -1250,20 +1310,24 @@ device.ctx.on("apps/changed", () => {
 });
 
 /**
- * The city's name as the city signed it (pol/city), checked on this device. Where it is not what
- * the host said, the signed name is what the shell shows from now on, and what this device keeps.
+ * The city's name and description as the city signed them (pol/city), checked on this device. Where they are not
+ * what the host said, the signed ones are what the shell shows from now on, and what this device keeps.
  */
 async function confirmCityName(): Promise<void> {
   const store = device.ctx.get("store");
   if (!store) return;
-  const signed = await readCityName(store, city);
-  if (signed === undefined || signed === cityShown) return;
-  cityShown = signed;
+  const [signed, said] = await Promise.all([readCityName(store, city), readCityAbout(store, city)]);
+  const name = signed ?? cityShown;
+  const about = said ?? cityAbout;
+  if (name === cityShown && about === cityAbout) return;
+  cityShown = name;
+  cityAbout = about;
   try {
-    localStorage.setItem(CITY_KEPT, JSON.stringify({ did: city, name: signed }));
+    localStorage.setItem(CITY_KEPT, JSON.stringify({ did: city, name: cityShown || undefined, about: cityAbout || undefined }));
   } catch {
     // no storage: read again next time
   }
+  cityStatus.refresh();
   await route({ moved: false, y: window.scrollY });
 }
 void confirmCityName().catch((err: unknown) => device.ctx.logger("city").warn(err));

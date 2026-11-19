@@ -12,10 +12,15 @@
 // turns the booklet to the city's page, 待领签证, and the person's press on
 // 领取签证 signs the join that carries it (zumind 0142: a step with
 // consequences is pressed in the page).
+//
+// Asking to join with no invitation (申请加入 on the city's visa, or the
+// city's sheet in the shell through `ctx.passport.ask`) signs one join. Until
+// a coordinator admits it the visa says 待准入, and no second join is signed:
+// `join` reads the city's chain and decides there.
 
 import { readSite } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
-import { type City, readCity, type View, v } from "@pol/device";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity, type View, v } from "@pol/device";
 import { domain, fmt } from "@pol/ui/words";
 import { base64urlEncode, bodyCid, Cid, encode, fromHex, hasRole, INVITE_TYPE, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
@@ -61,15 +66,42 @@ export type Taken =
   /** Not an invitation, or one of V0.2's links: what to say, in V0.2's words. */
   | { readonly error: string };
 
+/**
+ * How the person stands in the page's city: no identity on this device (or no city), a visitor, a visitor whose
+ * join waits for a coordinator (待准入), or a resident.
+ */
+export type Standing = "none" | "visitor" | "waiting" | "resident";
+
 /** What the passport offers the shell, as `ctx.passport`. */
 export interface Passport {
   /**
    * Takes an invitation: a link `/join/<city>#<cid>.<hex>` (whole, or its
    * path and hash), the text of its QR, or the code alone (for the city the
    * page is in). Signs nothing. Turns the booklet to the city's page, where
-   * it waits as 待领签证 until the person presses 领取签证.
+   * it waits as 待领签证 until the person presses 领取签证. When the person
+   * lives in the city already, that page says so.
    */
   joinWith(code: string): Promise<Taken>;
+  /** How the person stands in the page's city, from the city's chain on this device. */
+  standing(): Promise<Standing>;
+  /**
+   * Asks to join the page's city, as 申请加入 on its visa does: signs one join, unless the person lives there or a
+   * join of theirs waits. Resolves to how they stand then; fails with what to say when the join cannot be signed.
+   */
+  ask(): Promise<Standing>;
+}
+
+/**
+ * Whether `did` has asked to join and is not admitted yet: their latest own resident record on the chain is a join
+ * (ok), and they are not a resident. The same joins 大使馆 lists for coordinators to admit.
+ */
+export function waitsIn(town: Pick<City, "chain" | "state">, did: string): boolean {
+  if (town.state.residents.has(did)) return false;
+  let asked = false;
+  for (const { header, body } of town.chain) {
+    if (body?.kind === "resident" && header.by === did && body.who === did) asked = body.ok;
+  }
+  return asked;
 }
 
 declare module "cordis" {
@@ -106,8 +138,14 @@ export function apply(ctx: Context, config: Config): void {
   const errors = new Map<string, string>();
   /** Invitations taken and not used yet, by city: V0.2's 待领签证. Kept by this plugin, for as long as the page runs. */
   const held = new Map<string, Invitation>();
-  /** Who opened each held invitation, read from its record. */
+  /** The name of whoever opened each held invitation, from their card in the city; empty while they have none. */
   const inviters = new Map<string, string>();
+  /** What each city's card says: its name and description. */
+  const cards = new Map<string, { readonly name: string; readonly about: string }>();
+  /** Cities a join is being signed for now: their 申请加入 is not pressed again meanwhile. */
+  const asking = new Set<string>();
+  /** The city whose invitation was just taken by someone who lives there already: its page says so. */
+  let told: string | undefined;
   let shown: Shown | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   // The booklet: the first page in view and how many fit across (two when it lies open on a wide screen).
@@ -130,7 +168,9 @@ export function apply(ctx: Context, config: Config): void {
   const me = (): string | undefined => ctx.keys.did();
   // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
   const here = (): string => (config.label === "本城" ? tPol("本城") : config.label);
-  const label = (city: string): string => (city === config.city ? here() : `${city.slice(0, 12)}…`);
+  const label = (city: string): string => (city === config.city ? here() : cards.get(city)?.name || `${city.slice(0, 12)}…`);
+  /** A visually hidden name for a button that shows only a picture, for screen readers. */
+  const spoken = (text: string): View => v("span", { class: "visually-hidden" }, text);
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
   const add = (city: string): void => {
     if (!cities.includes(city)) cities.push(city);
@@ -159,6 +199,11 @@ export function apply(ctx: Context, config: Config): void {
     await Promise.all(
       cities.map(async (city) => {
         try {
+          cards.set(city, await cardOf(city));
+        } catch {
+          // The card cannot be read now: what it said stays.
+        }
+        try {
           const town = await readCity(ctx.store, city);
           towns.set(city, town);
           errors.delete(city);
@@ -171,7 +216,7 @@ export function apply(ctx: Context, config: Config): void {
             if (did && town.state.residents.has(did)) held.delete(city);
             else {
               const made = (await ctx.store.query({ to: city, type: INVITE_TYPE, all: true })).find((r) => r.cid.toString() === inv.cid);
-              if (made) inviters.set(city, made.header.by);
+              if (made) inviters.set(city, await nameIn(city, made.header.by));
             }
           }
         } catch (err) {
@@ -182,6 +227,24 @@ export function apply(ctx: Context, config: Config): void {
     loading = false;
     loadedAt = Date.now();
     ctx.slots.refresh();
+  }
+
+  /** What a city's card says (pol/city, key "card", signed by the city): its name and description, empty while it says none. */
+  async function cardOf(city: string): Promise<{ name: string; about: string }> {
+    const card = (await ctx.store.query({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find(
+      (r) => r.header.by === city,
+    );
+    const text = (x: unknown): string => (typeof x === "string" ? x.trim() : "");
+    return { name: text(card?.body?.name), about: text(card?.body?.about) };
+  }
+
+  /** The name on a person's card in a city; empty while they have none or it cannot be read. */
+  async function nameIn(city: string, did: string): Promise<string> {
+    try {
+      return (await readSite(ctx.store, city, did)).card?.body.name ?? "";
+    } catch {
+      return "";
+    }
   }
 
   /** After a join, the city admits it in its own time: read again until it has, for a few seconds. */
@@ -195,12 +258,17 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
-  /** Joins a city: a city/role join after its latest governance record; with an invitation, listing it and carrying its secret. */
+  /**
+   * Joins a city: a city/role join after its latest governance record; with an invitation, listing it and carrying its
+   * secret. Signs nothing for a resident, and nothing without an invitation while a join of theirs waits.
+   */
   async function join(city: string, inv: Invitation | undefined): Promise<void> {
     const did = me();
     if (!did) return;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const latest = (await readCity(ctx.store, city)).chain.at(-1)?.cid;
+      const town = await readCity(ctx.store, city);
+      if (town.state.residents.has(did) || (!inv && waitsIn(town, did))) return;
+      const latest = town.chain.at(-1)?.cid;
       const prev = [...(latest ? [latest] : []), ...(inv ? [Cid.parse(inv.cid)] : [])];
       const body: ValueMap = { who: did, kind: "resident", ok: true, ...(inv ? { code: fromHex(inv.secret) } : {}) };
       try {
@@ -212,6 +280,36 @@ export function apply(ctx: Context, config: Config): void {
         if (!(err instanceof Error && "word" in err && err.word === "stale") || attempt > 0) throw err;
       }
     }
+  }
+
+  /** 申请加入 and 领取签证: joins, gives the city a moment to admit, and reads it again. A press while one is on its way does nothing. */
+  async function askToJoin(city: string, inv: Invitation | undefined): Promise<void> {
+    if (asking.has(city)) return;
+    asking.add(city);
+    ctx.slots.refresh();
+    try {
+      await join(city, inv);
+      await waitForAdmission(city);
+    } finally {
+      asking.delete(city);
+    }
+    await load();
+  }
+
+  async function standing(): Promise<Standing> {
+    const did = me();
+    if (!did || config.city === "") return "none";
+    const town = await readCity(ctx.store, config.city);
+    if (town.state.residents.has(did)) return "resident";
+    return waitsIn(town, did) ? "waiting" : "visitor";
+  }
+
+  async function ask(): Promise<Standing> {
+    if (config.city !== "" && me()) {
+      add(config.city);
+      await askToJoin(config.city, undefined);
+    }
+    return standing();
   }
 
   /** The invitation the visa page's field holds, read as a link or a code; none when the field is empty. */
@@ -236,15 +334,22 @@ export function apply(ctx: Context, config: Config): void {
     add(inv.city);
     held.set(inv.city, inv);
     errors.delete(inv.city);
+    told = undefined;
     const did = me();
     await load();
+    // Held still unless the person lives in the city (load lets go of it then): their visa says they do.
+    const taken: Taken = !did
+      ? { city: inv.city, state: "guest" }
+      : held.has(inv.city)
+        ? { city: inv.city, state: "held" }
+        : { city: inv.city, state: "resident" };
+    if ("state" in taken && taken.state === "resident") told = inv.city;
     page = Math.max(0, pageOf(inv.city));
     ctx.slots.refresh();
-    if (!did) return { city: inv.city, state: "guest" };
-    return held.has(inv.city) ? { city: inv.city, state: "held" } : { city: inv.city, state: "resident" };
+    return taken;
   }
 
-  ctx.provide("passport", { joinWith } satisfies Passport);
+  ctx.provide("passport", { joinWith, standing, ask } satisfies Passport);
 
   /** V0.2's 扫码: an invitation is taken, a 身份码 is checked and opens 相遇; anything else is said under the field. */
   function scan(title = tPassport("扫码")): void {
@@ -339,8 +444,8 @@ export function apply(ctx: Context, config: Config): void {
       v("p", { class: "pp-kicker" }, tPassport("护照")),
       v("div", { class: "pp-photo" }, v("sigil", { value: did, size: 132 })),
       // As V0.2's passport: the holder's name, or 持照人 in the lighter face while they have none.
+      // No DID under it: the mark above is who they are until they have a name.
       named !== "" ? v("h2", { class: "pp-name" }, named) : v("h2", { class: "pp-name none" }, tPol("持照人")),
-      v("p", { class: "pp-id mono" }, `${did.slice(0, 24)}…`),
       v(
         "dl",
         { class: "pp-facts" },
@@ -386,27 +491,28 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  /** A visa page: 签证 where the person lives, 待领签证 for an invitation taken, 参观 otherwise. */
+  /** A visa page: 签证 where the person lives, 待领签证 for an invitation taken, 待准入 while their join waits, 参观 otherwise. */
   function visa(city: string, did: string | undefined): View {
     const town = towns.get(city);
     const resident = did !== undefined && (town?.state.residents.has(did) ?? false);
     const coordinator = did !== undefined && town ? hasRole(town.state, did, "coordinator") : false;
     const inv = resident ? undefined : held.get(city);
-    const visit = !resident && !inv;
+    // V0.2's 待准入: asked, and a coordinator has not admitted them yet. There is no second 申请加入.
+    const waiting = !resident && !inv && did !== undefined && town !== undefined && waitsIn(town, did);
+    const visit = !resident && !inv && !waiting;
     const error = errors.get(city);
     const by = inviters.get(city);
+    // What the city says it is, where it is introduced to someone who does not live there; nothing when it says nothing.
+    const about = resident ? "" : (cards.get(city)?.about ?? "");
     const line = town ? tPassport("{n} 位居民", { n: town.state.residents.size }) : loading ? "…" : "";
     const claim = v(
       "button",
       {
         // The city's host answers a join: with no way to the city the button says so (the shell's `net`).
         class: "pp-btn primary net",
+        disabled: asking.has(city),
         onClick: act(
-          async () => {
-            await join(city, inv);
-            await waitForAdmission(city);
-            await load();
-          },
+          () => askToJoin(city, inv),
           (t) => errors.set(city, t),
         ),
       },
@@ -415,7 +521,7 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "article",
       {
-        class: `pp-page pp-visa pp-turn${turned === city ? " turned" : ""}${visit ? " visit" : ""}${inv ? " wait" : ""}`,
+        class: `pp-page pp-visa pp-turn${turned === city ? " turned" : ""}${visit ? " visit" : ""}${inv || waiting ? " wait" : ""}`,
         vars: { "--h": hue(city) },
       },
       v(
@@ -427,7 +533,7 @@ export function apply(ctx: Context, config: Config): void {
           v(
             "p",
             { class: "pp-kicker" },
-            resident ? tPassport("签证") : inv ? tPassport("待领签证") : tPassport("参观"),
+            resident ? tPassport("签证") : inv ? tPassport("待领签证") : waiting ? tPassport("申请") : tPassport("参观"),
             city === config.city && [" ", v("span", { class: "pp-here" }, tPassport("当前所在"))],
           ),
           v(
@@ -438,9 +544,11 @@ export function apply(ctx: Context, config: Config): void {
               "div",
               { class: "grow" },
               v("h2", {}, label(city)),
-              v("p", {}, inv ? (by ? tPassport("{name} 邀请你", { name: `${by.slice(0, 16)}…` }) : tPol("邀请你入城")) : line),
+              // Whoever invited, by the name on their card; with none, the invitation alone.
+              v("p", {}, inv ? (by ? tPassport("{name} 邀请你", { name: by }) : tPol("邀请你入城")) : line),
             ),
           ),
+          about !== "" && v("p", { class: "pp-about" }, about),
           did && medalRow(city),
           v(
             "span",
@@ -451,7 +559,9 @@ export function apply(ctx: Context, config: Config): void {
                 ? tPassport("居民")
                 : inv
                   ? tPassport("待领取", { $ctx: "护照上签证页的章：邀请给了，还没领" })
-                  : tPassport("参观"),
+                  : waiting
+                    ? tPassport("待准入")
+                    : tPassport("参观"),
           ),
           v(
             "div",
@@ -475,7 +585,7 @@ export function apply(ctx: Context, config: Config): void {
                       v("a", { class: "pp-btn primary", href: "/new" }, tPassport("新建身份")),
                       v("a", { class: "pp-btn", href: "/receive" }, tPassport("登录已有账号")),
                     ]
-                : [
+                : visit && [
                     v(
                       "div",
                       { class: "field" },
@@ -485,12 +595,10 @@ export function apply(ctx: Context, config: Config): void {
                       "button",
                       {
                         class: "pp-btn primary net",
+                        // Pressed once: it stays down until the join is signed and the page says 待准入 (or 签证).
+                        disabled: asking.has(city),
                         onClick: act(
-                          async () => {
-                            await join(city, typed(city));
-                            await waitForAdmission(city);
-                            await load();
-                          },
+                          () => askToJoin(city, typed(city)),
                           (t) => errors.set(city, t),
                         ),
                       },
@@ -500,6 +608,8 @@ export function apply(ctx: Context, config: Config): void {
           ),
           inv && !did && v("p", { class: "pp-to" }, tPol("新建身份或登录后领取签证")),
           visit && v("p", { class: "pp-to" }, tPassport("发送至本城")),
+          waiting && v("p", { class: "pp-to" }, tPol("申请已发送，等待协调者准入")),
+          resident && told === city && v("p", { class: "pp-to" }, tPassport("已是本城居民")),
           error && v("p", { class: "pp-to" }, error),
         ),
         did && album(city),
@@ -667,7 +777,8 @@ export function apply(ctx: Context, config: Config): void {
           v(
             "div",
             { class: "pp-code-who" },
-            v("b", {}, `${did.slice(0, 16)}…`),
+            // Their name, as on the holder's page; the code itself says who they are.
+            named !== "" && v("b", {}, named),
             open.city &&
               v(
                 "span",
@@ -733,9 +844,10 @@ export function apply(ctx: Context, config: Config): void {
             },
           },
           v("icon", { name: "i-left" }),
+          spoken(tPassport("返回护照")),
         ),
         v("span", { class: "pp-title" }, tPassport("相遇")),
-        v("button", { class: "pp-icon pp-scan-i", title: tPassport("扫码"), onClick: () => scan() }),
+        v("button", { class: "pp-icon pp-scan-i", title: tPassport("扫码"), onClick: () => scan() }, spoken(tPassport("扫码"))),
       ),
       v(
         "div",
@@ -809,9 +921,15 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "header",
           { class: "pp-bar" },
-          v("a", { class: "home ghost", href: "/", title: tPassport("返回桌面") }, v("icon", { name: "i-left" })),
+          v(
+            "a",
+            { class: "home ghost", href: "/", title: tPassport("返回桌面") },
+            v("icon", { name: "i-left" }),
+            spoken(tPassport("返回桌面")),
+          ),
           v("span", { class: "pp-title" }, tPassport("护照")),
-          v("button", { class: "pp-icon pp-scan-i", title: tPassport("扫码"), onClick: () => scan() }),
+          // The buttons that show only a picture are named for screen readers too: the page's renderer takes no aria-label.
+          v("button", { class: "pp-icon pp-scan-i", title: tPassport("扫码"), onClick: () => scan() }, spoken(tPassport("扫码"))),
         ),
         v(
           "div",
@@ -826,6 +944,7 @@ export function apply(ctx: Context, config: Config): void {
               },
             },
             v("icon", { name: "i-left" }),
+            spoken(tPassport("上一页")),
           ),
           v(
             "div",
@@ -847,12 +966,12 @@ export function apply(ctx: Context, config: Config): void {
             {
               class: "pp-flip next",
               title: tPassport("下一页"),
-
               onClick: () => {
                 page = Math.min(last(did), page + per);
               },
             },
             v("icon", { name: "i-right" }),
+            spoken(tPassport("下一页")),
           ),
         ),
         all.length > 1 &&
