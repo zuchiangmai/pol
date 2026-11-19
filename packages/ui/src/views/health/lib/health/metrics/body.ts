@@ -1,0 +1,52 @@
+/* 身体成分指标：mirobody 目录（catalog.data.ts，自动生成）里没有、seca mBCA Pro 报告要用的。手写，只增不改。
+   通用的量用通用码（x:fat_mass_index 这类），别的设备也能用；只有 seca 自己的算法（TBS 评分、BCC 分型、随年龄的 SMM、
+   不依赖 BMI 的分段肌肉、z 分数）用 x:seca/…。
+   体重、身高、BMI、体脂率、骨骼肌、腰围、电阻沿用目录里已有的码。
+   码表和 zuchiangmaiApp 的 backend/src/seca/csv.ts 一一对应，两边要一起改。 */
+import type { CatalogRow } from "./catalog.data.ts";
+
+export const BODY_METRICS: readonly CatalogRow[] = [
+  ["x:fat_mass", "Fat Mass", "kg", "instant"],
+  ["x:fat_mass_index", "Fat Mass Index", "kg/m2", "instant"],
+  ["x:fat_free_mass", "Fat-Free Mass", "kg", "instant"],
+  ["x:fat_free_mass_percentage", "Fat-Free Mass Percentage", "%", "instant"],
+  ["x:fat_free_mass_index", "Fat-Free Mass Index", "kg/m2", "instant"],
+  ["x:total_body_water", "Total Body Water", "L", "instant"],
+  ["x:total_body_water_percentage", "Total Body Water Percentage", "%", "instant"],
+  ["x:extracellular_water", "Extracellular Water", "L", "instant"],
+  ["x:extracellular_water_percentage", "Extracellular Water Percentage", "%", "instant"],
+  ["x:ecw_tbw_ratio", "Extracellular to Total Body Water Ratio", "%", "instant"],
+  ["x:skeletal_muscle_mass_percentage", "Skeletal Muscle Mass Percentage", "%", "instant"],
+  ["x:skeletal_muscle_index", "Skeletal Muscle Index", "kg/m2", "instant"],
+  ["x:skeletal_muscle_mass_torso", "Skeletal Muscle Mass Torso", "kg", "instant"],
+  ["x:skeletal_muscle_mass_right_arm", "Skeletal Muscle Mass Right Arm", "kg", "instant"],
+  ["x:skeletal_muscle_mass_left_arm", "Skeletal Muscle Mass Left Arm", "kg", "instant"],
+  ["x:skeletal_muscle_mass_right_leg", "Skeletal Muscle Mass Right Leg", "kg", "instant"],
+  ["x:skeletal_muscle_mass_left_leg", "Skeletal Muscle Mass Left Leg", "kg", "instant"],
+  ["x:appendicular_skeletal_muscle_mass", "Appendicular Skeletal Muscle Mass", "kg", "instant"],
+  ["x:appendicular_skeletal_muscle_index", "Appendicular Skeletal Muscle Index", "kg/m2", "instant"],
+  ["x:appendicular_skeletal_muscle_percentage", "Appendicular Skeletal Muscle Percentage", "%", "instant"],
+  ["x:bia_reactance", "BIA Reactance", "Ohm", "instant"],
+  ["x:phase_angle", "Phase Angle", "deg", "instant"],
+  ["x:visceral_adipose_tissue", "Visceral Adipose Tissue", "L", "instant"],
+  ["x:resting_energy_expenditure", "Resting Energy Expenditure", "kcal/d", "instant"],
+  ["x:total_energy_expenditure", "Total Energy Expenditure", "kcal/d", "instant"],
+  ["x:seca/smm_over_age", "seca Skeletal Muscle Mass over Age", "kg", "instant"],
+  ["x:seca/smm_over_age_bmi_independent", "seca Skeletal Muscle Mass over Age BMI-independent", "kg", "instant"],
+  ["x:seca/ssmm_torso_bmi_independent", "seca Skeletal Muscle Mass Torso BMI-independent", "kg", "instant"],
+  ["x:seca/ssmm_right_arm_bmi_independent", "seca Skeletal Muscle Mass Right Arm BMI-independent", "kg", "instant"],
+  ["x:seca/ssmm_left_arm_bmi_independent", "seca Skeletal Muscle Mass Left Arm BMI-independent", "kg", "instant"],
+  ["x:seca/ssmm_right_leg_bmi_independent", "seca Skeletal Muscle Mass Right Leg BMI-independent", "kg", "instant"],
+  ["x:seca/ssmm_left_leg_bmi_independent", "seca Skeletal Muscle Mass Left Leg BMI-independent", "kg", "instant"],
+  ["x:seca/zsmi", "seca Skeletal Muscle Z-Score", "{#}", "instant"],
+  ["x:seca/biva_z_r_h", "seca BIVA Z(R/H)", "{#}", "instant"],
+  ["x:seca/biva_z_xc_h", "seca BIVA Z(Xc/H)", "{#}", "instant"],
+  ["x:seca/tbs", "seca TRU Body Score", "{#}", "instant"],
+  ["x:seca/tbs_muscle", "seca TRU Body Muscle Score", "{#}", "instant"],
+  ["x:seca/tbs_fat", "seca TRU Body Fat Score", "{#}", "instant"],
+  ["x:seca/bcc", "seca Body Composition Chart Class", "", "none"],
+  ["x:seca/bcc_weight", "seca Body Composition Chart Weight Level", "", "none"],
+  ["x:seca/bcc_weight_value", "seca Body Composition Chart Weight Value", "{#}", "instant"],
+  ["x:seca/bcc_muscle", "seca Body Composition Chart Muscle Level", "", "none"],
+  ["x:seca/bcc_muscle_value", "seca Body Composition Chart Muscle Value", "{#}", "instant"],
+];
