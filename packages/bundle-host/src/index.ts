@@ -20,5 +20,6 @@ export const bundle = {
     // The city's services (ARCHITECTURE.md "城的服务"): off until the city's patch turns one on.
     // Provider keys come from the host's environment, named by each row's keyEnv.
     { op: "insert", row: { id: "ai", name: "@pol/host/ai", config: {}, disabled: true } },
+    { op: "insert", row: { id: "stt", name: "@pol/host/stt", config: {}, disabled: true } },
   ],
 } as const satisfies Layer;

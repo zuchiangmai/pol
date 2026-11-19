@@ -14,6 +14,7 @@
     "./http": "./src/plugins/http.ts",
     "./records": "./src/plugins/records.ts",
     "./registry": "./src/plugins/registry.ts",
+    "./stt": "./src/plugins/stt.ts",
     "./sync": "./src/plugins/sync.ts"
   },
   "dependencies": {

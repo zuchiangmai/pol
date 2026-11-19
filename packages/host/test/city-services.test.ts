@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import { callService, listServices } from "@pol/zu";
+import { Cid, callService, listServices, RAW } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 
 let dir: string;
@@ -87,4 +87,16 @@ test("ai without a key: not listed for anyone but coordinators", async () => {
   ]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
   await expect(callService(origin, "ai", "chat", { messages: [] })).rejects.toMatchObject({ status: 401 });
+});
+
+test("stt reads blobs from the host's own store: one it does not hold is gone", async () => {
+  process.env.POL_TEST_STT_KEY = "snx-test-not-real";
+  await start([
+    { op: "disabled", id: "stt", disabled: false },
+    { op: "config", id: "stt", config: { keyEnv: "POL_TEST_STT_KEY", who: "anyone" } },
+  ]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["stt"]);
+  const ref = Cid.of(RAW, new TextEncoder().encode("not held"));
+  await expect(callService(origin, "stt", "start", { ref })).rejects.toMatchObject({ err: "gone", status: 400 });
+  delete process.env.POL_TEST_STT_KEY;
 });
