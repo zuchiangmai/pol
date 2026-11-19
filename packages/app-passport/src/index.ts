@@ -5,6 +5,13 @@
 // worked out from the city's chain, and a code is a signed pol/passport record
 // that anyone can check against the signer's DID document. It belongs to the
 // boot group (real ctx, zumind 0132) and draws through passport.page.
+//
+// An invitation comes as a link, its QR or its code (invite.ts). The shell
+// hands one from the address to `ctx.passport.joinWith`; the 扫码 sheet
+// (scan.ts) takes one from the camera. Taking an invitation signs nothing: it
+// turns the booklet to the city's page, 待领签证, and the person's press on
+// 领取签证 signs the join that carries it (zumind 0142: a step with
+// consequences is pressed in the page).
 
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity, type View, v } from "@pol/device";
@@ -19,11 +26,16 @@ import {
   fromHex,
   type Header,
   hasRole,
+  INVITE_TYPE,
   ROLE_TYPE,
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
+import { type Invitation, readInvitation, whyNot } from "./invite.ts";
+import { openScanner } from "./scan.ts";
+
+export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 
 export const name = "app-passport";
 export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "/passport" };
@@ -42,6 +54,32 @@ export interface Config {
 
 export const Config = fields<Config>({ city: field.string(""), label: field.string("本城") });
 
+/** Where an invitation taken by `joinWith` stands. */
+export type Taken =
+  /** Held on the city's page as 待领签证; the person presses 领取签证 (with no identity, after making one or signing in). */
+  | { readonly city: string; readonly state: "held" | "guest" }
+  /** The person lives in the city already: nothing is held. */
+  | { readonly city: string; readonly state: "resident" }
+  /** Not an invitation, or one of V0.2's links: what to say, in V0.2's words. */
+  | { readonly error: string };
+
+/** What the passport offers the shell, as `ctx.passport`. */
+export interface Passport {
+  /**
+   * Takes an invitation: a link `/join/<city>#<cid>.<hex>` (whole, or its
+   * path and hash), the text of its QR, or the code alone (for the city the
+   * page is in). Signs nothing. Turns the booklet to the city's page, where
+   * it waits as 待领签证 until the person presses 领取签证.
+   */
+  joinWith(code: string): Promise<Taken>;
+}
+
+declare module "cordis" {
+  interface Context {
+    passport: Passport;
+  }
+}
+
 /** A city's hue on its visa page, from its DID, as V0.2 coloured each city's paper by its fingerprint. */
 export function hue(city: string): number {
   let h = 0;
@@ -55,9 +93,14 @@ interface Shown {
 }
 
 export function apply(ctx: Context, config: Config): void {
+  // The cities in the booklet: the one the page is in, those the person has asked to join, and those an invitation names.
   const cities: string[] = config.city ? [config.city] : [];
   const towns = new Map<string, City>();
   const errors = new Map<string, string>();
+  /** Invitations taken and not used yet, by city: V0.2's 待领签证. Kept by this plugin, for as long as the page runs. */
+  const held = new Map<string, Invitation>();
+  /** Who opened each held invitation, read from its record. */
+  const inviters = new Map<string, string>();
   let shown: Shown | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   // The booklet: the first page in view and how many fit across (two when it lies open on a wide screen).
@@ -72,14 +115,37 @@ export function apply(ctx: Context, config: Config): void {
   const me = (): string | undefined => ctx.keys.did();
   const label = (city: string): string => (city === config.city ? config.label : `${city.slice(0, 12)}…`);
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  const add = (city: string): void => {
+    if (!cities.includes(city)) cities.push(city);
+  };
 
   async function load(): Promise<void> {
     loading = true;
+    const did = me();
+    // Every city the person has signed a join to is a page of the booklet, as in V0.2.
+    if (did) {
+      try {
+        for (const r of await ctx.store.query({ by: did, type: ROLE_TYPE, all: true })) {
+          if (r.header.to && r.body?.who === did && r.body.kind === "resident" && r.body.ok === true) add(r.header.to);
+        }
+      } catch {
+        // The person's own records cannot be read now: the cities already listed stay.
+      }
+    }
     await Promise.all(
       cities.map(async (city) => {
         try {
-          towns.set(city, await readCity(ctx.store, city));
+          const town = await readCity(ctx.store, city);
+          towns.set(city, town);
           errors.delete(city);
+          const inv = held.get(city);
+          if (inv) {
+            if (did && town.state.residents.has(did)) held.delete(city);
+            else {
+              const made = (await ctx.store.query({ to: city, type: INVITE_TYPE, all: true })).find((r) => r.cid.toString() === inv.cid);
+              if (made) inviters.set(city, made.header.by);
+            }
+          }
         } catch (err) {
           errors.set(city, message(err));
         }
@@ -102,14 +168,13 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   /** Joins a city: a city/role join after its latest governance record; with an invitation, listing it and carrying its secret. */
-  async function join(city: string): Promise<void> {
+  async function join(city: string, inv: Invitation | undefined): Promise<void> {
     const did = me();
     if (!did) return;
-    const [inviteCid, secret] = invite.includes(".") ? invite.split(".", 2) : [undefined, undefined];
     for (let attempt = 0; attempt < 2; attempt++) {
       const latest = (await readCity(ctx.store, city)).chain.at(-1)?.cid;
-      const prev = [...(latest ? [latest] : []), ...(inviteCid ? [Cid.parse(inviteCid)] : [])];
-      const body: ValueMap = { who: did, kind: "resident", ok: true, ...(secret ? { code: fromHex(secret) } : {}) };
+      const prev = [...(latest ? [latest] : []), ...(inv ? [Cid.parse(inv.cid)] : [])];
+      const body: ValueMap = { who: did, kind: "resident", ok: true, ...(inv ? { code: fromHex(inv.secret) } : {}) };
       try {
         await ctx.store.write({ type: ROLE_TYPE, key: `join-${Date.now()}`, to: city, body, prev });
         invite = "";
@@ -119,6 +184,47 @@ export function apply(ctx: Context, config: Config): void {
         if (!(err instanceof Error && "word" in err && err.word === "stale") || attempt > 0) throw err;
       }
     }
+  }
+
+  /** The invitation the visa page's field holds, read as a link or a code; none when the field is empty. */
+  function typed(city: string): Invitation | undefined {
+    if (invite === "") return undefined;
+    const inv = readInvitation(invite, city);
+    if ("why" in inv) throw new Error(whyNot(inv.why));
+    if (inv.city !== city) throw new Error("这是另一座城的邀请");
+    return inv;
+  }
+
+  /** Where a city's page is in the booklet now. */
+  const pageOf = (city: string): number => {
+    const did = me();
+    return did ? 1 + cities.indexOf(city) : 1 + [...held.keys()].indexOf(city);
+  };
+
+  /** Takes an invitation: the shell's entry point, and what a scanned or pasted invitation does. */
+  async function joinWith(text: string): Promise<Taken> {
+    const inv = readInvitation(text, config.city);
+    if ("why" in inv) return { error: whyNot(inv.why) };
+    add(inv.city);
+    held.set(inv.city, inv);
+    errors.delete(inv.city);
+    const did = me();
+    await load();
+    page = Math.max(0, pageOf(inv.city));
+    ctx.slots.refresh();
+    if (!did) return { city: inv.city, state: "guest" };
+    return held.has(inv.city) ? { city: inv.city, state: "held" } : { city: inv.city, state: "resident" };
+  }
+
+  ctx.provide("passport", { joinWith } satisfies Passport);
+
+  /** V0.2's 扫码: an invitation is taken; anything else is said under the field. */
+  function scan(): void {
+    if (typeof document === "undefined") return;
+    openScanner(document, "扫描邀请码", "", async (code) => {
+      const taken = await joinWith(code);
+      return "error" in taken ? taken.error : true;
+    });
   }
 
   /** A code that shows who this person is, and the city they show it for. */
@@ -212,15 +318,51 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  function visa(city: string, did: string): View {
-    const town = towns.get(city);
-    const resident = town?.state.residents.has(did) ?? false;
-    const coordinator = town ? hasRole(town.state, did, "coordinator") : false;
-    const visit = !resident;
-    const error = errors.get(city);
+  /** The guest's first page: no holder yet, two ways in (V0.2's). */
+  function guest(): View {
     return v(
       "article",
-      { class: visit ? "pp-page pp-visa pp-turn visit" : "pp-page pp-visa pp-turn", vars: { "--h": hue(city) } },
+      { class: "pp-page pp-holder pp-guest" },
+      v("p", { class: "pp-kicker" }, "护照"),
+      v("h2", { class: "pp-name" }, "欢迎"),
+      v(
+        "div",
+        { class: "pp-fork" },
+        v("a", { class: "pp-btn", href: "/new" }, "新建身份"),
+        v("a", { class: "pp-btn", href: "/receive" }, "登录已有账号"),
+      ),
+    );
+  }
+
+  /** A visa page: 签证 where the person lives, 待领签证 for an invitation taken, 参观 otherwise. */
+  function visa(city: string, did: string | undefined): View {
+    const town = towns.get(city);
+    const resident = did !== undefined && (town?.state.residents.has(did) ?? false);
+    const coordinator = did !== undefined && town ? hasRole(town.state, did, "coordinator") : false;
+    const inv = resident ? undefined : held.get(city);
+    const visit = !resident && !inv;
+    const error = errors.get(city);
+    const by = inviters.get(city);
+    const line = town ? `${town.state.residents.size} 位居民` : loading ? "…" : "";
+    const claim = v(
+      "button",
+      {
+        // The city's host answers a join: with no way to the city the button says so (the shell's `net`).
+        class: "pp-btn primary net",
+        onClick: act(
+          async () => {
+            await join(city, inv);
+            await waitForAdmission(city);
+            await load();
+          },
+          (t) => errors.set(city, t),
+        ),
+      },
+      "领取签证",
+    );
+    return v(
+      "article",
+      { class: `pp-page pp-visa pp-turn${visit ? " visit" : ""}${inv ? " wait" : ""}`, vars: { "--h": hue(city) } },
       v(
         "div",
         { class: "pp-card" },
@@ -230,7 +372,7 @@ export function apply(ctx: Context, config: Config): void {
           v(
             "p",
             { class: "pp-kicker" },
-            resident ? "签证" : "参观",
+            resident ? "签证" : inv ? "待领签证" : "参观",
             city === config.city && [" ", v("span", { class: "pp-here" }, "当前所在")],
           ),
           v(
@@ -241,10 +383,10 @@ export function apply(ctx: Context, config: Config): void {
               "div",
               { class: "grow" },
               v("h2", {}, label(city)),
-              v("p", {}, town ? `${town.state.residents.size} 位居民` : loading ? "…" : ""),
+              v("p", {}, inv ? (by ? `${by.slice(0, 16)}… 邀请你` : "邀请你入城") : line),
             ),
           ),
-          v("span", { class: "pp-seal" }, coordinator ? "协调者" : resident ? "居民" : "参观"),
+          v("span", { class: "pp-seal" }, coordinator ? "协调者" : resident ? "居民" : inv ? "待领取" : "参观"),
           v(
             "div",
             { class: "pp-acts" },
@@ -260,30 +402,37 @@ export function apply(ctx: Context, config: Config): void {
                   },
                   "出示签证",
                 )
-              : [
-                  v(
-                    "div",
-                    { class: "field" },
-                    v("input", { placeholder: "邀请码（可不填）", value: invite, onInput: (t) => (invite = t.trim()) }),
-                  ),
-                  v(
-                    "button",
-                    {
-                      // The city's host answers a join: with no way to the city the button says so (the shell's `net`).
-                      class: "pp-btn primary net",
-                      onClick: act(
-                        async () => {
-                          await join(city);
-                          await waitForAdmission(city);
-                          await load();
-                        },
-                        (t) => errors.set(city, t),
-                      ),
-                    },
-                    "申请加入",
-                  ),
-                ],
+              : inv
+                ? did
+                  ? claim
+                  : [
+                      v("a", { class: "pp-btn primary", href: "/new" }, "新建身份"),
+                      v("a", { class: "pp-btn", href: "/receive" }, "登录已有账号"),
+                    ]
+                : [
+                    v(
+                      "div",
+                      { class: "field" },
+                      v("input", { placeholder: "邀请码（可不填）", value: invite, onInput: (t) => (invite = t.trim()) }),
+                    ),
+                    v(
+                      "button",
+                      {
+                        class: "pp-btn primary net",
+                        onClick: act(
+                          async () => {
+                            await join(city, typed(city));
+                            await waitForAdmission(city);
+                            await load();
+                          },
+                          (t) => errors.set(city, t),
+                        ),
+                      },
+                      "申请加入",
+                    ),
+                  ],
           ),
+          inv && !did && v("p", { class: "pp-to" }, "新建身份或登录后领取签证"),
           visit && v("p", { class: "pp-to" }, "发送至本城"),
           error && v("p", { class: "pp-to" }, error),
         ),
@@ -292,7 +441,13 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   function blank(): View {
-    return v("article", { class: "pp-page pp-blank" }, v("p", { class: "pp-kicker" }, "签证"), v("p", { class: "pp-empty" }, "暂无签证"));
+    return v(
+      "article",
+      { class: "pp-page pp-blank" },
+      v("p", { class: "pp-kicker" }, "签证"),
+      v("p", { class: "pp-empty" }, "暂无签证"),
+      v("button", { class: "pp-btn primary", onClick: () => scan() }, "扫描邀请码"),
+    );
   }
 
   /** The code, as V0.2 showed it: a sheet over the booklet, the navy card with a QR and a bar that runs until it is signed again. */
@@ -348,16 +503,18 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  /** The booklet's pages, in order: the holder, a visa per city (or the empty page), the code page. */
-  function pages(did: string): View[] {
+  /** The booklet's pages, in order: the holder, a visa per city (or the empty page), the code page. A guest sees the invitations they hold. */
+  function pages(did: string | undefined): View[] {
+    if (!did) return [guest(), ...[...held.keys()].map((c) => visa(c, undefined))];
     return [holder(did), ...(cities.length > 0 ? cities.map((c) => visa(c, did)) : [blank()]), sheet()];
   }
-  const last = (did: string | undefined): number => (did ? pages(did).length - 1 : 0);
+  const last = (did: string | undefined): number => pages(did).length - 1;
 
   ctx.slots.register("passport.page", (): View => {
     const did = me();
     // Read the city again when what is drawn is old; not while the code is open, so its bar is not restarted.
-    if (did && !shown && !loading && cities.length > 0 && Date.now() - loadedAt > 5000) void load();
+    if (!shown && !loading && cities.length > 0 && Date.now() - loadedAt > 5000) void load();
+    const all = pages(did);
     return v(
       "div",
       { class: "frame" },
@@ -369,7 +526,7 @@ export function apply(ctx: Context, config: Config): void {
           { class: "pp-bar" },
           v("a", { class: "home ghost", href: "/", title: "返回首页" }, v("icon", { name: "i-left" })),
           v("span", { class: "pp-title" }, "护照"),
-          v("span", { class: "pp-icon" }),
+          v("button", { class: "pp-icon pp-scan-i", title: "扫码", onClick: () => scan() }),
         ),
         v(
           "div",
@@ -398,20 +555,7 @@ export function apply(ctx: Context, config: Config): void {
                 },
               },
             },
-            did
-              ? pages(did)
-              : v(
-                  "article",
-                  { class: "pp-page pp-holder pp-guest" },
-                  v("p", { class: "pp-kicker" }, "护照"),
-                  v("h2", { class: "pp-name" }, "欢迎"),
-                  v(
-                    "div",
-                    { class: "pp-fork" },
-                    v("a", { class: "pp-btn", href: "/new" }, "新建身份"),
-                    v("a", { class: "pp-btn", href: "/receive" }, "登录已有账号"),
-                  ),
-                ),
+            all,
           ),
           v(
             "button",
@@ -425,11 +569,11 @@ export function apply(ctx: Context, config: Config): void {
             v("icon", { name: "i-right" }),
           ),
         ),
-        did &&
+        all.length > 1 &&
           v(
             "nav",
             { class: "pp-dots" },
-            pages(did).map((_, i) =>
+            all.map((_, i) =>
               v("i", {
                 class: i >= page && i < page + per ? "on" : "",
                 onClick: () => {
