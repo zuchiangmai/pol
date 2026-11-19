@@ -47,6 +47,7 @@ function shell() {
     name: (did: string, fallback?: string) => fallback ?? `…${did.slice(-6)}`,
     who: (did: string) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "友人",
     toast: (text: string) => void toasts.push(text),
     go: (path: string) => void went.push(path),

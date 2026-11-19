@@ -42,6 +42,7 @@ function shell(): ViewOs & { readonly went: string[] } {
     name: (did: string) => `…${did.slice(-6)}`,
     who: (did: string) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "睡眠",
     toast: () => {},
     go: (path: string) => void went.push(path),

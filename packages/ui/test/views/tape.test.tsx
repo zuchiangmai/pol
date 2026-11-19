@@ -62,6 +62,7 @@ function shell(): ViewOs {
     name: (did) => did,
     who: (did) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "录制",
     toast: (text) => void said.push(text),
     go: () => {},
