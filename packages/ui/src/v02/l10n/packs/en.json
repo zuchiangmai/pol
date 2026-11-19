@@ -977,7 +977,8 @@
   "1xb128xtg2j": "Check-in rate {p}",
   "0f3be04gvqo": "{name} added an item from this event to their own topic",
   "0mfc255egnc": "This event was added to a topic",
-  "0zep1czwh6x": "Added to topics {a} · comments {b} · event in topics {c}"
+  "0zep1czwh6x": "Added to topics {a} · comments {b} · event in topics {c}",
+  "0lo8i15f2ys": "{n} more platforms have no key set up"
  },
  "embassy": {
   "0sgnsdoknay": "View summaries, machine-translation fill-in, and Echo verdicts",
@@ -2788,7 +2789,8 @@
   "2094mnjjyrk": "Up to date",
   "0qiedmjmd4q": "{n} not sent",
   "0d6hhrdkiwt": "{n} rejected",
-  "19xcxg7q8f3": "{n} files not sent"
+  "19xcxg7q8f3": "{n} files not sent",
+  "0mfxl03at3h": "Other"
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -3516,7 +3518,8 @@
   "2bbelp3zdye": "Continue",
   "0x5gb9hv3v1": "Choose a device first",
   "1cdmn5poym6": "This ID code is not the same identity as the current customer. After a phone change, the customer must first restore their original identity on the new phone before results can be reissued",
-  "0flb1mrmnvt": "This room is already checked in; checkout is still {when}. To change it, check out first and check in again"
+  "0flb1mrmnvt": "This room is already checked in; checkout is still {when}. To change it, check out first and check in again",
+  "06ibiu46jf3": "Both roles have the same permissions; only admins can manage the list"
  },
  "host": {
   "1pv51ige2ua": "Hosting",

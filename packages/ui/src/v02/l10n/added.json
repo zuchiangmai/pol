@@ -250,6 +250,11 @@
   {
    "s": "{n} 个文件未发送",
    "en": "{n} files not sent"
+  },
+  {
+   "s": "其他",
+   "ctx": "最近签过的一条记录：本机没有哪个应用签这一类",
+   "en": "Other"
   }
  ],
  "log": [
@@ -271,6 +276,18 @@
   {
    "s": "以你的身份修改城的名称、简介和标志",
    "en": "Change the city’s name, description and logo as you"
+  }
+ ],
+ "echo": [
+  {
+   "s": "另有 {n} 个平台未配置密钥",
+   "en": "{n} more platforms have no key set up"
+  }
+ ],
+ "health-desk": [
+  {
+   "s": "两种角色权限相同，仅管理员可管理名单",
+   "en": "Both roles have the same permissions; only admins can manage the list"
   }
  ]
 }

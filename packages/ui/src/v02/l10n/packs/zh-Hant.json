@@ -825,7 +825,8 @@
   "0axc6r4vjug": "重新生成",
   "111kirnwz31": "重新統計",
   "0nlq9d2khxt": "隱藏",
-  "28kexw8bksg": "額度已用完"
+  "28kexw8bksg": "額度已用完",
+  "0lo8i15f2ys": "另有 {n} 個平台未配置密鑰"
  },
  "embassy": {
   "0flp6lpngfk": "{city} · 城規",
@@ -2452,7 +2453,8 @@
   "2094mnjjyrk": "已是最新",
   "0qiedmjmd4q": "{n} 條未傳送",
   "0d6hhrdkiwt": "{n} 條被拒絕",
-  "19xcxg7q8f3": "{n} 個檔案未傳送"
+  "19xcxg7q8f3": "{n} 個檔案未傳送",
+  "0mfxl03at3h": "其他"
  },
  "health": {
   "0j8620owc2x": "更多",
@@ -3157,7 +3159,8 @@
   "2fhhzrjqhpe": "此帳號不是服務人員，無法使用服務檯。請聯絡管理員授權",
   "2ds4tvlfju5": "身份號",
   "1f0sm7n8mfl": "重新檢查",
-  "0wdt4ojbwrk": "顧客 ·· {tail}"
+  "0wdt4ojbwrk": "顧客 ·· {tail}",
+  "06ibiu46jf3": "兩種角色許可權相同，僅管理員可管理名單"
  },
  "host": {
   "0yobjhrmjdz": "託管服務無響應（{status}）",
