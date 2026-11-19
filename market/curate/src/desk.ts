@@ -280,6 +280,8 @@ export function deskOf(ctx: Ctx): CurateDesk {
       return me();
     },
     load: reload,
+    // As the embassy's: read once, or there is no city to read.
+    settled: () => read !== undefined || (ctx.city.now().loaded && ctx.city.now().did === ""),
     mine,
     reviews: (c, who = me()) => c !== null && c.id === read?.city.id && may(who),
     world,

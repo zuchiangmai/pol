@@ -39,6 +39,8 @@ test("the desk answers at once: nothing before it has read, then the city's queu
   const desk = device.shown()?.api as CurateDesk;
   expect(desk.mine()).toEqual([]);
   expect(desk.world().size).toBe(0);
+  // Nothing read yet: the view waits instead of saying the person holds no office.
+  expect(desk.settled()).toBe(false);
 
   device.seed(HOST, event("读书会", NOW + 24 * HOUR));
   device.seed(CURATOR, event("晚餐", NOW + 48 * HOUR));
@@ -47,6 +49,7 @@ test("the desk answers at once: nothing before it has read, then the city's queu
   desk.load();
   await settle();
   expect(changes).toBeGreaterThan(0);
+  expect(desk.settled()).toBe(true);
 
   const c = desk.pick();
   expect(c).toMatchObject({ id: CITY, name: "本城", places: [] });

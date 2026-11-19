@@ -16,7 +16,8 @@
 .cu-phead { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px; }
 .cu-switch { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px 4px 4px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .cu-switch:hover { background: var(--cu-soft); }
-.cu-switch b { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* pol: the city's name wraps, never cut (负责人：哪里都不截断) */
+.cu-switch b { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
 .cu-switch .sigil { border-radius: 9px; }
 .cu-scroll { overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 4px 16px 28px; }
 .cu-tabs { display: flex; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -53,7 +54,7 @@
 /* ---------- 零件 ---------- */
 .cu-head { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
 .cu-head h1 { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
-.cu-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cu-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cu-b { height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--cu-soft); color: var(--cu); font: inherit; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none; cursor: pointer; }
 .cu-b.primary { background: var(--cu); color: var(--cu-on); }
 .cu-b.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink); }
@@ -74,8 +75,8 @@
 .cu-rows > li { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
 .cu-rows > li + li { border-top: 1px solid var(--line); }
 .cu-rows.cu-pad > li { padding: 10px 16px; }
-.cu-rows b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cu-rows .m { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cu-rows b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.cu-rows .m { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .cu-rows .m.cu-wrap { white-space: normal; overflow-wrap: anywhere; }
 .cu-rows .sigil { border-radius: 10px; flex: none; }
 .cu-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--cu-soft); color: var(--cu); display: grid; place-items: center; flex: none; }
@@ -169,7 +170,7 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 .cu-inbox > li.on { background: var(--cu-soft); }
 .cu-row { grid-column: 2 / 5; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; min-height: 44px; }
 .cu-what { min-width: 0; }
-/* 名字不截断（负责人：哪里都不截断），放不下就折行；底下那一行灰字只占一行，放不下用省略号 */
+/* 名字和底下那一行灰字（主办 · 几点 · 在哪）都不截断（负责人：哪里都不截断），放不下就折行 */
 .cu-inbox b { white-space: normal; overflow-wrap: anywhere; }
 .cu-stcol { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .cu-pill { display: inline-flex; align-items: center; gap: 2px; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; padding-inline: 10px 6px; }
@@ -231,8 +232,8 @@ ul.plain.cu-people li { padding: 0; border: 0; }
 /* 大使馆今天「要处理」里的一行：和大使馆的行一样高、一样隔开 */
 .cu-today { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .cu-today-i { width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, #4A3A7A 12%, transparent); color: #4A3A7A; display: grid; place-items: center; flex: none; }
-.cu-today b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cu-today .m { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cu-today b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.cu-today .m { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .cu-today .grow { flex: 1; min-width: 0; }
 .cu-today .cu-b { --cu: #4A3A7A; --cu-on: #FFFFFF; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.cu-today-i, .cu-today .cu-b) { --cu: #B7A6E8; --cu-on: #0C1117; } :root:not([data-theme="light"]) .cu-today-i { color: #B7A6E8; } }

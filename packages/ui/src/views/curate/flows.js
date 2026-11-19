@@ -83,6 +83,7 @@ export function curateApi(os, desk) {
 
   return {
     get me() { return desk.me; },
+    settled: () => desk.settled(),
     mine: () => desk.mine(),
     reviews: (c, who, at) => desk.reviews(c, who, at),
     world: () => desk.world(),

@@ -85,10 +85,11 @@ export function CurateView({ os, sub, api, renderSlot }) {
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [c?.id, section0]);
   const run = (fn) => async () => { try { await fn(); } catch (x) { os.toast(x.message, true); } };
 
+  /* pol: no office is said until the app has read the city once (api.settled, as the embassy waits) */
   if (!c) return (
     <div className="frame"><div className="cu-nocity">
       <button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button>
-      <p className="cu-empty">{os.city.ready() ? t("仅协调者和策展人可访问") : t("正在打开…")}</p>
+      <p className="cu-empty">{os.city.ready() && api.settled() ? t("仅协调者和策展人可访问") : t("正在打开…")}</p>
     </div></div>);
 
   const wait = evs.filter((e) => e.review === "wait");
@@ -123,7 +124,8 @@ export function CurateView({ os, sub, api, renderSlot }) {
             {renderSlot ? renderSlot("curate.section", navOwner) : null}
           </nav>
           <span className="grow" />
-          <p className={"cu-net" + (api.online() ? "" : " off")}><i />{api.online() ? t("已连接中继") : t("离线")}</p>
+          {/* pol: said only when something is wrong, as the embassy does */}
+          {api.online() ? null : <p className="cu-net off"><i />{t("离线")}</p>}
         </aside>
         <header className="cu-phead">
           <button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button>
@@ -185,9 +187,11 @@ function stepsOf(api, c, e) {
 /* 一行：勾、日子、名字和一行灰字（主办 · 几点 · 在哪）、进行中 / 已取消 / 已结束这类小标记（Tags）、最右边审核状态。
    审核状态本身就是下拉（像 Linear、Notion 的状态格）：点开列这一场能走的几步，没有单独的「改状态」（负责人 2026-11-09）。
    每一行同一套列（curate.css 的 .cu-inbox）；点勾、点菜单以外的地方打开抽屉。
-   菜单收起时把焦点还给状态：等焦点回来了再走这一步（万一没回来，过一会儿也走），驳回的纸才拿得到焦点 */
-function Row({ os, api, c, run, e, href, on, tags, pick }) {
-  const steps = stepsOf(api, c, e), st = stateOf(e);
+   菜单收起时把焦点还给状态：等焦点回来了再走这一步（万一没回来，过一会儿也走），驳回的纸才拿得到焦点
+   pol: `plain` is the state every row of the page has (日历、已通过: pass); a row in it shows no state, and its one step,
+   撤回, stays in the drawer and the bar below */
+function Row({ os, api, c, run, e, href, on, tags, pick, plain = "" }) {
+  const steps = stepsOf(api, c, e), st = stateOf(e), quiet = st[0] === plain;
   const later = useRef(null);
   const go = () => { const f = later.current; later.current = null; f?.(); };
   return (
@@ -196,16 +200,17 @@ function Row({ os, api, c, run, e, href, on, tags, pick }) {
       <a className="cu-plain cu-row" href={href}><DateTile e={e} />
         <span className="cu-what"><b dir="auto">{nameOf(e)}</b><span className="m" dir="auto">{hostName(os, e)} · {startOf(e)}{e.place ? " · " + e.place : ""}</span></span>
         <span className="cu-stcol">{tags}</span></a>
-      {steps.length ? <Menu trigger={<button type="button" className={"cu-tag cu-st cu-pill " + st[0]} onFocus={go} aria-label={t("状态：{state}，点开修改", { state: st[1] })}>{st[1]}<Ico name="down" size={14} /></button>}
+      {quiet ? null : steps.length ? <Menu trigger={<button type="button" className={"cu-tag cu-st cu-pill " + st[0]} onFocus={go} aria-label={t("状态：{state}，点开修改", { state: st[1] })}>{st[1]}<Ico name="down" size={14} /></button>}
         items={steps.map((s) => ({ label: s.label, onSelect: () => { later.current = run(() => s.run([e])); setTimeout(go, 300); } }))} /> : <i className={"cu-tag cu-st " + st[0]}>{st[1]}</i>}
     </li>);
 }
 
-/* 列表顶上一行：全选（只选列着的）、一共几场 */
+/* 列表顶上一行：全选（只选列着的）、一共几场
+   pol: where the tabs above already say how many (待审核、日历), it says only 全选: each number is said once */
 const ListHead = ({ pick, children }) => (
-  <div className="cu-lhead">
+  <label className="cu-lhead">
     <input type="checkbox" aria-label={t("全选")} checked={pick.all} ref={(el) => { if (el) el.indeterminate = !pick.all && pick.keep.length > 0; }} onChange={pick.toggleAll} />
-    <span>{children}</span></div>);
+    <span>{children || t("全选")}</span></label>);
 
 /* 勾了几场：底下浮一条（ui/bulk-bar），「已选 N 场」和这几场能走的几步；选的状态不一样时，每一步写着能办几场，只办那几场。
    放在列表那一栏的最后、贴着这一栏的底（curate.css），不压在抽屉、手机底下一排键上，滚到底也不挡最后一行 */
@@ -246,8 +251,8 @@ function Inbox({ os, api, c, base, run, evs, owners, renderSlot, item, section }
         <a key={k} href={base + "/" + k} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined}>{label[k]}{n ? <i className={k === "inbox" ? "cu-badge" : undefined}>{fmt.number(n)}</i> : null}</a>))}</nav>
       <div className="cu-split" data-item={sel ? "1" : ""}>
         <div className="cu-listcol">{list.length ? <><div className="cu-card cu-flush">
-          <ListHead pick={pick}>{returned ? t("{n} 场已驳回", { n: list.length }) : passed ? t("{n} 场已通过", { n: list.length }) : t("{n} 场待审核", { n: list.length })}</ListHead>
-          <ul className="cu-rows cu-inbox">{list.map((e) => <Row key={e.id} {...{ os, api, c, run, e, pick }} href={base + "/" + section + "/" + e.id} on={sel?.id === e.id} tags={<Tags e={e} />} />)}</ul>
+          <ListHead pick={pick} />
+          <ul className="cu-rows cu-inbox">{list.map((e) => <Row key={e.id} {...{ os, api, c, run, e, pick }} href={base + "/" + section + "/" + e.id} on={sel?.id === e.id} tags={<Tags e={e} />} plain={passed ? "pass" : ""} />)}</ul>
         </div><Bulk {...{ api, c, run, pick }} /></> : <p className="cu-empty">{empty}</p>}</div>
         {sel ? <Drawer {...{ os, api, c, run, e: sel, list, base, section, owners, renderSlot }} /> : null}
       </div>
@@ -285,13 +290,13 @@ function Calendar({ os, api, c, base, run, evs, owners, renderSlot, item }) {
       <div className="cu-split" data-item={sel ? "1" : ""}>
         <div className="cu-listcol">
           {days.length ? <>
-            <ListHead pick={pick}>{past ? t("{n} 场往期活动", { n: list.length }) : t("{n} 场即将举行", { n: list.length })}</ListHead>
+            <ListHead pick={pick} />
             {days.map((d) => (
               <section key={d.key} className="cu-day">
                 {d.month ? <h2 className="cu-month">{monthLabel(d.w)}</h2> : null}
                 <h3>{dayLabel(d.w)}</h3>
                 <div className="cu-card cu-flush"><ul className="cu-rows cu-inbox">{d.list.map((e) => (
-                  <Row key={e.id} {...{ os, api, c, run, e, pick }} href={base + "/calendar/" + e.id} on={sel?.id === e.id} tags={<Tags e={e} ended={!past} />} />))}</ul></div>
+                  <Row key={e.id} {...{ os, api, c, run, e, pick }} href={base + "/calendar/" + e.id} on={sel?.id === e.id} tags={<Tags e={e} ended={!past} />} plain="pass" />))}</ul></div>
               </section>))}
             <Bulk {...{ api, c, run, pick }} /></> : <p className="cu-empty">{q.trim() ? t("未找到相关的活动") : past ? t("暂无往期活动") : t("暂无即将举行的活动")}</p>}
         </div>
@@ -447,7 +452,6 @@ function Log({ os, api, c, w }) {
   const [f, setF] = useState("all");
   const all = useMemo(() => api.logOf(c, w), [c, w]);
   const [limit, setLimit] = useState(200);
-  const shown = all.filter((x) => f === "all" || x.kind === f);
   const text = (x) => x.kind === "review" ? (x.ok ? t("通过「{title}」", { title: x.title })
       : x.off ? (x.why ? t("撤回「{title}」：{why}", { title: x.title, why: x.why }) : t("撤回「{title}」", { title: x.title }))
       : x.why ? t("驳回「{title}」：{why}", { title: x.title, why: x.why }) : t("驳回「{title}」", { title: x.title }))
@@ -455,15 +459,19 @@ function Log({ os, api, c, w }) {
     : x.kind === "place" ? t("修改常用地点，现有 {n} 个", { n: x.n })
     : x.kind === "trash" ? (x.on ? t("删除「{title}」", { title: x.title }) : t("恢复「{title}」", { title: x.title }))
     : t("从 {from} 收入「{title}」", { from: [x.from, x.group].filter(Boolean).join(" · "), title: x.title });
-  const chips = [["all", t("全部"), all.length], ...Object.entries(KINDS()).map(([k, label]) => [k, label, all.filter((x) => x.kind === k).length]).filter(([, , n]) => n)];
+  const kinds = Object.entries(KINDS()).map(([k, label]) => [k, label, all.filter((x) => x.kind === k).length]).filter(([, , n]) => n);
+  /* pol: each number once. With one kind there is nothing to pick between: no chips, the count by the title, no kind on each row */
+  const many = kinds.length > 1;
+  const shown = all.filter((x) => !many || f === "all" || x.kind === f);
+  const chips = [["all", t("全部"), all.length], ...kinds];
   return (
     <>
-      <Head title={t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" })} sub={t("{n} 条", { n: all.length })} />
-      <div className="cu-chips">{chips.map(([k, label, n]) => (
-        <button key={k} type="button" className={"cu-chip" + (f === k ? " on" : "")} aria-pressed={f === k} onClick={() => setF(k)}>{label}<i>{fmt.number(n)}</i></button>))}</div>
+      <Head title={t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" })} sub={many || !all.length ? null : t("{n} 条", { n: all.length })} />
+      {many ? <div className="cu-chips">{chips.map(([k, label, n]) => (
+        <button key={k} type="button" className={"cu-chip" + (f === k ? " on" : "")} aria-pressed={f === k} onClick={() => setF(k)}>{label}<i>{fmt.number(n)}</i></button>))}</div> : null}
       {shown.length ? <div className="cu-card cu-flush"><ul className="cu-rows cu-pad">{shown.slice(0, limit).map((x) => (
         <li key={x.id}><Raw html={sigil(x.by, 28)} /><span className="grow"><b>{os.name(x.by)}</b><span className="m cu-wrap" dir="auto">{text(x)}</span></span>
-          <span className="cu-logwhen">{fmt.ago(x.at)}</span><i className="cu-tag">{KINDS()[x.kind]}</i>
+          <span className="cu-logwhen">{fmt.ago(x.at)}</span>{many && f === "all" ? <i className="cu-tag">{KINDS()[x.kind]}</i> : null}
           <span className="cu-ok" title={t("签名已验证")} aria-label={t("签名已验证")}><Ico name="check" size={16} /></span></li>))}</ul></div>
         : <p className="cu-empty">{t("暂无记录")}</p>}
       {shown.length > limit ? <button type="button" className="cu-fold" onClick={() => setLimit(limit + 200)}>{t("再显示 {n} 条", { n: Math.min(200, shown.length - limit) })}<Ico name="down" size={16} /></button> : null}

@@ -3,7 +3,7 @@
 // 策展's view, V0.2's curate: the app's desk handed to it, the queue on the
 // page, and the steps on an event reaching the desk.
 
-import type { CurateCity, CurateDesk, CurateEvent } from "@pol/app-kit/views/curate";
+import type { CurateCity, CurateDesk, CurateEvent, CurateLog } from "@pol/app-kit/views/curate";
 import { createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -72,7 +72,7 @@ function eventOf(title: string, start: number, review: CurateEvent["review"], ov
 }
 
 /** A desk as 策展 would hand it over, kept in memory; what it is asked to do is written down. */
-function desk(extra: CurateEvent[] = []) {
+function desk(extra: CurateEvent[] = [], log: CurateLog[] = []) {
   const listeners = new Set<() => void>();
   const did: string[] = [];
   const soon = Date.now() + 2 * DAY;
@@ -91,6 +91,7 @@ function desk(extra: CurateEvent[] = []) {
   const api: CurateDesk = {
     me: ME,
     load: () => {},
+    settled: () => true,
     mine: () => [city],
     reviews: () => true,
     world: () => world,
@@ -123,7 +124,7 @@ function desk(extra: CurateEvent[] = []) {
       did.push(`unplace:${name}`);
       return true;
     },
-    logOf: () => [],
+    logOf: () => log,
     online: () => true,
     onChange(listener) {
       listeners.add(listener);
@@ -204,8 +205,63 @@ test("V0.2's curate draws the city's queue from the desk", async () => {
   expect(box.querySelector(".cu-head h1")?.textContent).toBe("待审核");
   expect(box.querySelector(".cu-nav .cu-badge")?.textContent).toBe("2");
   expect([...box.querySelectorAll(".cu-rows .cu-what b")].map((b) => b.textContent)).toEqual(["读书会", "夜跑"]);
-  expect(box.querySelector(".cu-lhead span")?.textContent).toBe("2 场待审核");
-  expect(box.querySelector(".cu-net")?.textContent).toBe("已连接中继");
+  // The count is the tab's; the head of the list only selects them all.
+  expect(box.querySelector(".cu-seg .on")?.textContent).toBe("待审核2");
+  expect(box.querySelector(".cu-lhead span")?.textContent).toBe("全选");
+  // Online, the rail says nothing about the link; offline it says 离线.
+  expect(box.querySelector(".cu-net")).toBeNull();
+});
+
+test("before the app has read the city, the page waits instead of saying who may open it", async () => {
+  const { api } = desk();
+  let read = false;
+  const listeners = new Set<() => void>();
+  const before: CurateDesk = {
+    ...api,
+    settled: () => read,
+    mine: () => [],
+    pick: () => null,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  const { box } = await mount(before, `${CITY}/inbox`);
+  await drawn(box, ".cu-empty");
+  expect(box.querySelector(".cu-empty")?.textContent).toBe("正在打开…");
+  read = true;
+  for (const listener of listeners) listener();
+  await vi.waitFor(() => expect(box.querySelector(".cu-empty")?.textContent).toBe("仅协调者和策展人可访问"));
+});
+
+test("the calendar says each number once and marks no row with the state every row has; names and lines wrap", async () => {
+  const { api } = desk();
+  const { box } = await mount({ ...api, online: () => false }, `${CITY}/calendar`);
+  await drawn(box, ".cu-day");
+  expect([...box.querySelectorAll(".cu-seg button")].map((b) => b.textContent)).toEqual(["即将举行1", "往期0"]);
+  expect(box.querySelector(".cu-lhead span")?.textContent).toBe("全选");
+  // 晚餐 is on the calendar like every row here: no 已通过 on it; its 撤回 is in the drawer.
+  expect(box.querySelector(".cu-day .cu-what b")?.textContent).toBe("晚餐");
+  expect(box.querySelector(".cu-day .cu-st")).toBeNull();
+  expect(box.querySelector(".cu-net")?.textContent).toBe("离线");
+});
+
+test("记录 says how many once: with one kind, by the title; with more, on the chips", async () => {
+  const one: CurateLog = { kind: "place", id: "a", at: Date.now() - 60_000, by: ME, n: 1 };
+  const { api } = desk([], [one]);
+  const { box } = await mount(api, `${CITY}/log`);
+  await drawn(box, ".cu-pad");
+  expect(box.querySelector(".cu-head .cu-sub")?.textContent).toBe("1 条");
+  expect(box.querySelector(".cu-chips")).toBeNull();
+  expect(box.querySelector(".cu-pad .cu-tag")).toBeNull();
+
+  const two: CurateLog = { kind: "review", id: "b", at: Date.now(), by: ME, ok: true, off: false, ev: `${HOST}~读书会`, title: "读书会", why: "" };
+  const more = desk([], [two, one]);
+  const { box: both } = await mount(more.api, `${CITY}/log`);
+  await drawn(both, ".cu-chips");
+  expect(both.querySelector(".cu-head .cu-sub")).toBeNull();
+  expect([...both.querySelectorAll(".cu-chip")].map((b) => b.textContent)).toEqual(["全部2", "审核1", "地点1"]);
+  expect([...both.querySelectorAll(".cu-pad .cu-tag")].map((t) => t.textContent)).toEqual(["审核", "地点"]);
 });
 
 test("approving and sending back in the drawer reach the desk", async () => {

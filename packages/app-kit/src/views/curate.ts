@@ -123,6 +123,8 @@ export interface CurateDesk {
   readonly me: string;
   /** Reads again. */
   load(): void;
+  /** True once the city has been read: until then mine() is empty because nothing is known, not because the person holds no office. */
+  settled(): boolean;
   /** The cities the person reviews: the city they are in, when they hold the office. */
   mine(): readonly CurateCity[];
   /** Whether `who` (the person, when left out) may review in `c`. pol judges the office as it is now; `at` is not looked at. */
