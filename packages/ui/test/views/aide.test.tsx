@@ -5,7 +5,7 @@
 // marked done reaches the app, and the capabilities pol does not give apps
 // yet (the city's model) show V0.2's own failure words instead of a crash.
 
-import type { AideApi, AideEvent, AideReminder, AideThread } from "@pol/app-kit/views/aide";
+import type { AideApi, AideEvent, AideReminder, AideRequest, AideThread } from "@pol/app-kit/views/aide";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -32,7 +32,7 @@ const settle = async (): Promise<void> => {
 };
 const shown = (box: HTMLElement, text: string): Promise<void> => vi.waitFor(() => expect(box.textContent).toContain(text), { timeout: 5000 });
 
-/** An api as 助手 hands it over, kept in memory; `policy` and `ask` fail as pol's do unless a test gives them. */
+/** An api as 助手 hands it over, kept in memory; the city runs no AI unless a test gives `policy` and `ask`. */
 function app(over: Partial<AideApi> = {}) {
   const listeners = new Set<() => void>();
   let reminders: readonly AideReminder[] = [];
@@ -70,12 +70,10 @@ function app(over: Partial<AideApi> = {}) {
       return () => void listeners.delete(listener);
     },
     abilities: () => [],
-    policy: async () => {
-      throw new Error("the city's AI service is not given to apps yet");
-    },
+    policy: async () => ({ on: false }),
     ask: async () => {
       calls.asked++;
-      throw new Error("the city's AI service is not given to apps yet");
+      throw new Error("本城尚未启用助手");
     },
     act: async (name) => {
       calls.acted.push(name);
@@ -93,28 +91,32 @@ function app(over: Partial<AideApi> = {}) {
   };
 }
 
-const shell = (): ViewOs =>
+const shell = (waiting: number[] = []): ViewOs =>
   standInOs({
     me: () => ({ id: ME, name: "" }),
     title: () => "助手",
+    waiting: (n) => void waiting.push(n),
     city: { now: () => CITY, get: () => CITY, can: () => false },
   });
 
-async function draw(api: AideApi): Promise<HTMLElement> {
+async function draw(api: AideApi, waiting: number[] = []): Promise<HTMLElement> {
   const View = await (VIEWS.get("aide") as NonNullable<ReturnType<typeof VIEWS.get>>).load();
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  act(() => root.render(<View os={shell()} api={api as never} sub="" renderSlot={() => null} />));
+  act(() => root.render(<View os={shell(waiting)} api={api as never} sub="" renderSlot={() => null} />));
   return box;
 }
 
 test("助手 opens on today, with the joined event and the reminder due, and its dock", async () => {
   const { api, keep } = app();
   keep([{ id: "r1", at: Date.now() + HOUR, text: "交稿" }]);
-  const box = await draw(api);
+  const waiting: number[] = [];
+  const box = await draw(api, waiting);
   await shown(box, "交稿");
+  // The 待办 count goes on the desktop tile too.
+  await vi.waitFor(() => expect(waiting.at(-1)).toBe(1));
   expect(box.querySelector(".aide-top h1")?.textContent).toBe("助手");
   expect(box.querySelector(".aide-daysep")?.textContent).toContain("今天");
   const rows = [...box.querySelectorAll(".aide-thread .aide-row")].map((r) => r.textContent ?? "");
@@ -161,4 +163,23 @@ test("asking when the model fails: the line is kept, and the note says what V0.2
   await settle();
   const kept = threads.get(CITY.id);
   expect(kept?.msgs.some((m) => (m as { text?: string }).text === "这周的活动")).toBe(true);
+});
+
+test("asking where the city runs its AI: the request goes to the app, and the model's line is drawn", async () => {
+  const asked: AideRequest[] = [];
+  const { api } = app({
+    policy: async () => ({ on: true }),
+    ask: async (request) => {
+      asked.push(request);
+      return { role: "assistant", content: "未找到相关的记录" };
+    },
+  });
+  const box = await draw(api);
+  await vi.waitFor(() => expect(box.querySelectorAll(".aide-sug")).toHaveLength(3));
+  await act(async () => (box.querySelector(".aide-sug") as HTMLElement).click());
+  await shown(box, "未找到相关的记录");
+  expect(asked).toHaveLength(1);
+  expect(asked[0]?.polis).toBe(CITY.id);
+  expect(asked[0]?.messages.at(-1)).toMatchObject({ role: "user", content: "这周的活动" });
+  expect(asked[0]?.tools.map((x) => x.function.name)).toContain("get_my_todo");
 });

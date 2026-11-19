@@ -1,7 +1,8 @@
 // 助手: a conversation with the city's assistant. Where the page draws views
 // (packages/ui), 助手 is V0.2's aide: the app hands it the city's events and
 // keeps the reminders and the conversation on this device (assist.ts); the
-// city's model and other apps' abilities are not given to apps yet. Elsewhere
+// city's model is its AI service (svc.ai, optional); other apps' abilities
+// are not given to apps yet. Elsewhere
 // it is the page below, whose conversation lives only in the page's state:
 // until the city provides AI it answers one kind of ask by itself: a line
 // that mentions 活动, 今天, 明天 or 本周 gets the matching events from the
@@ -11,12 +12,13 @@ import { type AppContext, definePage, type Grants, type Happening, PAGE_SERVICES
 import { assistOf } from "./assist.ts";
 
 export const name = "aide";
-export const inject = [...PAGE_SERVICES, "data"] as const;
+// The city's AI answers; without it the page says the assistant is not enabled, and the rest still works.
+export const inject = { required: [...PAGE_SERVICES, "data"], optional: ["svc.ai"] } as const;
 export const grants: Grants = {
   data: { read: ["aide/reminders", "aide/thread"], write: ["aide/reminders", "aide/thread"] },
 };
 
-type Ctx = AppContext<(typeof inject)[number]>;
+type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 
 const DAY = 24 * 60 * 60_000;
 

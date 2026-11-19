@@ -18,10 +18,11 @@
    - the reminders are kept by the app on this device (api.reminders, api.setReminders), not in os.scratch;
    - the conversation is kept by the app on this device, one per city (api.thread, api.keepThread): it is there again
      the next time the page opens, under a new day's line;
-   - the model is asked through api.ask (V0.2: os.detach and a POST to /ai/aide), whether the city lets the person use
-     it through api.policy (V0.2: the ai service's policy), and other apps' abilities through api.abilities and
-     api.act (V0.2: os.abilities, os.act). pol gives apps none of these yet: they throw, and the page says what V0.2
-     said when they failed (本城尚未启用助手, 助手出错，请稍后重试, the error as a toast);
+   - the model is asked through api.ask (V0.2: os.detach and a POST to /ai/aide; pol: the city's AI service, with V0.2's
+     rules added by the app), whether the city runs it through api.policy (V0.2: the ai service's policy; off: 本城尚未启用助手),
+     and other apps' abilities through api.abilities and api.act (V0.2: os.abilities, os.act), which pol does not give apps
+     yet: they throw, and the page says what V0.2 said when they failed (助手出错，请稍后重试, the error as a toast);
+   - the 待办 count goes on the app's desktop tile too (os.waiting);
    - reminders come due only while the page is drawn: pol runs no timers for an app that is not on the page. */
 import { esc } from "../../v02/lib/ui.js";
 import { home } from "../../v02/lib/frame.js";
@@ -281,6 +282,7 @@ export function mountAide(el, os, api) {
     const b = $("[data-a=todo]");
     if (!b) return;
     const n = pendingCount();
+    os.waiting?.(n);
     b.innerHTML = t("待办") + (n ? `<span class="aide-n">${n}</span>` : "");
     b.classList.toggle("zero", !n);
   }

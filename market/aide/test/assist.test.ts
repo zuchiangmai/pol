@@ -3,10 +3,11 @@
 // missing capabilities (the city's model, other apps' abilities) failing in
 // words that say what they wait for.
 
-import { start } from "@pol/app-kit/testing";
+import { failure, start } from "@pol/app-kit/testing";
 import type { AideApi } from "@pol/app-kit/views/aide";
+import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { assistOf, threadOf } from "../src/assist.ts";
+import { assistOf, NO_AI, threadOf } from "../src/assist.ts";
 import * as aide from "../src/index.ts";
 
 const CITY = "did:zu:city";
@@ -119,15 +120,15 @@ test("a kept conversation that is not one is left out", () => {
   expect(threadOf(JSON.stringify({ day: "", msgs: [], hist: [] }))).toEqual({ day: "", msgs: [], hist: [] });
 });
 
-test("the city's model and other apps' abilities say what they wait for, offline as online", async () => {
+test("without the city's AI the model is off; other apps' abilities say what they wait for, offline as online", async () => {
   const device = start(aide, { me: "did:zu:ada", now: NOW, offline: true });
   const api = apiOn(device);
   await settle();
   expect(api.abilities({ city: CITY })).toEqual([]);
-  await expect(api.policy()).rejects.toThrow("the city's AI service is not given to apps yet");
-  await expect(api.ask({ polis: CITY, now: "", screen: "", lang: "zh-Hans", messages: [], tools: [] })).rejects.toThrow(
-    "the city's AI service is not given to apps yet",
-  );
+  expect(await api.policy()).toEqual({ on: false });
+  await expect(
+    api.ask({ polis: CITY, now: "", screen: "", lang: "zh-Hans", messages: [{ role: "user", content: "嗨" }], tools: [] }),
+  ).rejects.toThrow(NO_AI);
   await expect(api.act("events.join", { event: "did:zu:ada~talk" })).rejects.toThrow(
     "calling another app's ability (events.join) is not given to apps yet",
   );
@@ -135,4 +136,107 @@ test("the city's model and other apps' abilities say what they wait for, offline
   await api.setReminders([{ id: "a", at: NOW + HOUR, text: "喝水" }]);
   expect(api.reminders()).toHaveLength(1);
   expect(aide.grants).toEqual({ data: { read: ["aide/reminders", "aide/thread"], write: ["aide/reminders", "aide/thread"] } });
+});
+
+const TOOL = {
+  type: "function" as const,
+  function: { name: "get_my_todo", description: "List the user's to-dos.", parameters: {} },
+};
+
+test("one round with the city's model: V0.2's rules as the system message, the conversation and tools checked, the answer's tool calls", async () => {
+  const asked: ValueMap[] = [];
+  const device = start(aide, {
+    me: "did:zu:ada",
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      ai: async (_call, input) => {
+        asked.push(input);
+        return {
+          text: "",
+          calls: [{ id: "c1", type: "function", function: { name: "get_my_todo", arguments: "{}" } }],
+          model: "m",
+          tokens: 9,
+          cut: false,
+        };
+      },
+    },
+  });
+  const api = apiOn(device);
+  expect(await api.policy()).toEqual({ on: true });
+  const answer = await api.ask({
+    polis: CITY,
+    now: "2026-11-18 20:00 周三",
+    screen: "Today card: 圆桌 — 19:30",
+    lang: "en",
+    // A tool result left over at the start is cut off, as V0.2's server did.
+    messages: [
+      { role: "tool", tool_call_id: "old", content: "{}" },
+      { role: "user", content: "我有什么待办" },
+      {
+        role: "assistant",
+        content: "",
+        reasoning_content: "…",
+        tool_calls: [{ id: "c0", type: "function", function: { name: "get_my_todo", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "c0", content: "[]" },
+    ],
+    tools: [TOOL],
+  });
+  expect(answer).toEqual({
+    role: "assistant",
+    content: "",
+    tool_calls: [{ id: "c1", type: "function", function: { name: "get_my_todo", arguments: "{}" } }],
+  });
+  expect(device.calls.map((c) => `${c.service}/${c.call}`)).toEqual(["ai/chat"]);
+  const input = asked[0] as { messages: { role: string; content: string }[]; tools: unknown[]; max: number; think: boolean };
+  const [sys, ...rest] = input.messages;
+  expect(sys?.role).toBe("system");
+  expect(sys?.content.startsWith("你是城邦操作系统里「本城」这座城的助手。")).toBe(true);
+  expect(sys?.content).toContain("现在是 2026-11-18 20:00 周三。");
+  expect(sys?.content).toContain("用户身份：这座城的协调者（建城的人也算）");
+  expect(sys?.content).toContain("对话里已经显示：Today card: 圆桌 — 19:30");
+  expect(sys?.content).toContain("reply in the interface language (en)");
+  expect(rest.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
+  // The model's reasoning is not carried: the city's service takes no such field.
+  expect(rest[1]).not.toHaveProperty("reasoning_content");
+  expect(input.tools).toEqual([
+    {
+      type: "function",
+      function: { name: "get_my_todo", description: "List the user's to-dos.", parameters: { type: "object", properties: {} } },
+    },
+  ]);
+  expect(input).toMatchObject({ max: 800, think: false });
+
+  // A tool V0.2's server would not read is refused before anything is asked.
+  await expect(
+    api.ask({
+      polis: CITY,
+      now: "",
+      screen: "",
+      lang: "",
+      messages: [{ role: "user", content: "x" }],
+      tools: [{ ...TOOL, function: { ...TOOL.function, name: "Bad-Name" } }],
+    }),
+  ).rejects.toThrow("看不懂这个请求");
+  expect(asked).toHaveLength(1);
+});
+
+test("the city's AI saying no reaches the page as the service's failure", async () => {
+  const device = start(aide, {
+    me: "did:zu:ada",
+    now: NOW,
+    resident: false,
+    services: {
+      ai: async () => {
+        throw failure("full");
+      },
+    },
+  });
+  const api = apiOn(device);
+  await expect(
+    api.ask({ polis: CITY, now: "", screen: "", lang: "", messages: [{ role: "user", content: "嗨" }], tools: [] }),
+  ).rejects.toMatchObject({ word: "full" });
+  const sys = ((device.calls[0]?.input.messages ?? []) as { content: string }[])[0]?.content;
+  expect(sys).toContain("用户身份：参观这座城的人，还不是居民");
 });
