@@ -13,6 +13,8 @@
 //   items           src/lib/arc.js archive(): each archive item's state as
 //                   V0.2 shows it (open, hide or drop: only marks from those
 //                   V0.2's `markable` allows count) and whether it is private
+//   trashed         src/lib/ev.js events(): the city's events deleted with
+//                   polis/trash, which V0.2 shows nowhere
 // Without --city, the data must hold exactly one city.
 //
 // The output is the file the host's `upgrade` row reads as `roster`.
@@ -39,6 +41,7 @@ if (out.startsWith(`${keep}/`)) {
 const { Facts } = await import(join(src, "kernel", "facts-core.js"));
 const { cities, stewardsOf } = await import(join(src, "lib", "polis.js"));
 const { archive } = await import(join(src, "lib", "arc.js"));
+const { events } = await import(join(src, "lib", "ev.js"));
 
 // Every line of the tag files, each record once (the same record is kept under several tags).
 const recs = [];
@@ -85,6 +88,11 @@ const roles = (who) => [
   ...(c.inviters.has(who) ? ["inviter"] : []),
 ];
 const blocks = archive(query, { cities: all }).blocks;
+// The city's events V0.2 deleted (polis/trash, the latest by someone who could review then): V0.2 shows them nowhere.
+const trashed = [...events(query, { cities: all, trashed: true }).values()]
+  .filter((e) => e.trash && e.polis === id)
+  .map((e) => e.id)
+  .sort();
 const roster = {
   type: "sibian-os/roster",
   v: 1,
@@ -94,6 +102,7 @@ const roster = {
   items: [...blocks.values()]
     .map((b) => ({ id: b.id, state: b.state, private: b.private === true }))
     .sort((a, b) => (a.id < b.id ? -1 : 1)),
+  trashed,
 };
 writeFileSync(out, `${JSON.stringify(roster, null, 2)}\n`);
 const states = {};
@@ -113,6 +122,7 @@ console.log(
     items: roster.items.length,
     states,
     private: roster.items.filter((i) => i.private).length,
+    trashed: trashed.length,
     out,
   }),
 );

@@ -21,8 +21,8 @@
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
 //   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
-//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, from the roster:
-//        { items: [{ id, state, private }…] | null }
+//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, and the events it had
+//        deleted, from the roster: { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null }
 //   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked:
 //        { state: "linked", did } | { state: "refused", code, why } | { state: "none" }
 
@@ -101,9 +101,35 @@ export const Config = fields<Config>({
 const CITY_CARD_TYPE = "pol/city";
 const CITY_CARD_KEY = "card";
 /** The host's word for a record, or "same": its path holds this body already. */
-type Word = Stat | "same";
+export type Word = Stat | "same";
 /** Records delivered to the host in one go. */
 const BATCH = 200;
+/** How often, and after how long (times the attempt), a record the host was too busy to take is offered again in one run. */
+const RETRIES = 3;
+const RETRY_MS = 500;
+
+/**
+ * Keeps items with `keep`, then offers again those the host answered "busy"
+ * for (the city's keys could not be read just then: a dropped connection to
+ * the directory, say), a few times, before the run gives up on them; the next
+ * start tries again in any case. Answers each item's last word.
+ */
+export async function whileBusy<T>(
+  items: readonly T[],
+  keep: (items: readonly T[]) => Promise<Word[]>,
+  pause: (attempt: number) => Promise<void> = (n) => new Promise((r) => setTimeout(r, RETRY_MS * n)),
+): Promise<Word[]> {
+  const words = await keep(items);
+  for (let attempt = 1; attempt <= RETRIES && words.includes("busy"); attempt++) {
+    await pause(attempt);
+    const again = words.flatMap((w, i) => (w === "busy" ? [i] : []));
+    const got = await keep(again.map((i) => items[i] as T));
+    again.forEach((i, n) => {
+      words[i] = got[n] ?? "busy";
+    });
+  }
+  return words;
+}
 
 /** What one run did, in counts; written to <data>/upgrade/report.json. */
 export interface Report {
@@ -395,13 +421,16 @@ export function apply(ctx: Context, config: Config): void {
       }
       items.push({ type: ARCHIVE_TYPE, key: r.id, body: archiveBody(r, files, rawFile) });
     }
-    const words = await keepAsCity(items);
+    const words = await whileBusy(items, keepAsCity);
     const archived = { signed: 0, same: 0, failed: 0 };
-    for (const w of words) {
+    words.forEach((w, i) => {
       if (w === "same") archived.same++;
       else if (w === "ok") archived.signed++;
-      else archived.failed++;
-    }
+      else {
+        archived.failed++;
+        log.warn("the V0.2 record %s was not archived: %s", items[i]?.key, w);
+      }
+    });
     const files = { stored: 0, held: 0, failed: 0 };
     for (const { file, bytes } of uploads.values()) {
       const stream = bytes
@@ -438,6 +467,7 @@ export function apply(ctx: Context, config: Config): void {
       withheld: hidden,
       members: new Set(memberRoles.keys()),
       ...(roster.items ? { items: roster.items } : {}),
+      ...(roster.trashed ? { trashed: roster.trashed } : {}),
     };
     const plan = convert(c, ctxOf);
     const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
@@ -528,7 +558,10 @@ export function apply(ctx: Context, config: Config): void {
       if (what === "report") return report ? json(report) : problem(404, "the upgrade has not run yet");
       if (what === "v02" && isId(arg)) return corpus ? json({ recs: recordsOf(arg) }) : problem(503, "the upgrade is still reading");
       if (what === "items")
-        return json({ items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null });
+        return json({
+          items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null,
+          trashed: roster.trashed ? [...roster.trashed].sort() : null,
+        });
       if (what === "link" && isId(arg)) {
         if (!corpus) return problem(503, "the upgrade is still reading");
         const did = successors().get(arg);

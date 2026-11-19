@@ -34,6 +34,13 @@ export interface ConvertContext {
    * V0.2 counted such a mark only from people in office then.
    */
   readonly items?: ReadonlyMap<string, ItemVerdict>;
+  /**
+   * The city's events V0.2 had deleted (the roster's `trashed`, V0.2's own
+   * verdict): never converted, as V0.2 showed them nowhere. Without it, an
+   * event whose latest polis/trash says on is left out whoever signed it
+   * (V0.2 counted one only from someone who could review then).
+   */
+  readonly trashed?: ReadonlySet<string>;
 }
 
 /** A record for an old identity's new DID to sign. */
@@ -286,10 +293,22 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   const events = new Map<string, Kept>(); // V0.2 event id → the event, for those carried over
   const edits = groups(open(ofType(corpus, "ev/edit")), (r) => linkOf(r, 0));
   const states = groups(open(ofType(corpus, "ev/state")), (r) => linkOf(r, 0));
+  // V0.2's polis/trash: links [city, event], body { on }; the latest about an event decides (src/lib/ev.js `events`).
+  const trash = groups(
+    open(ofType(corpus, "polis/trash")).filter((r) => linkOf(r, 0) === ctx.city),
+    (r) => linkOf(r, 1),
+  );
+  const trashed = (id: string): boolean => {
+    if (ctx.trashed) return ctx.trashed.has(id);
+    const last = trash.get(id)?.at(-1);
+    return last !== undefined && bodyOf(last).on === true;
+  };
   for (const r of open(ofType(corpus, "ev/event"))) {
     const b = bodyOf(r);
     const scope = typeof b.scope === "string" && ["public", "polis", "link"].includes(b.scope) ? b.scope : "public";
     if (b.polis !== ctx.city || scope !== "public") continue;
+    // Deleted by the city's reviewers: V0.2 showed it nowhere, and neither does V0.3.
+    if (trashed(r.id)) continue;
     // Only the author signs again, so only the author's own edits and states count (V0.2's ev.js `apply`, field by field).
     const own = (list: Kept[] | undefined): Kept[] => (list ?? []).filter((x) => x.author === r.author);
     const e = eventState(r, own(edits.get(r.id)));

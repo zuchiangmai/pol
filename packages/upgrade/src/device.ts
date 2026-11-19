@@ -39,6 +39,7 @@ import {
   keyCheckOf,
   type LinkRefusal,
   parseItems,
+  parseTrashed,
   ROSTER_TYPE,
   readFrom,
   successorStatement,
@@ -283,18 +284,23 @@ export class UpgradeService extends Service {
   }
 
   /**
-   * V0.2's own verdict on each archive item, as the roster the city's host
-   * reads carries it; undefined when the host cannot be reached or has none.
-   * Without it, items someone else marked wait (they are "undecided").
+   * V0.2's own verdicts, as the roster the city's host reads carries them:
+   * on each archive item, and which of the city's events it had deleted.
+   * Each is undefined when the host cannot be reached or has none. Without
+   * them, items someone else marked wait (they are "undecided"), and an
+   * event anyone deleted is left out.
    */
-  async itemsFromHost(): Promise<Map<string, ItemVerdict> | undefined> {
+  async verdictsFromHost(): Promise<{ items?: Map<string, ItemVerdict>; trashed?: Set<string> }> {
     try {
       const res = await this.own.get("/.well-known/pol-upgrade/items");
-      if (!res?.ok) return undefined;
-      const { items } = (await res.json()) as { items?: unknown };
-      return items === null || items === undefined ? undefined : parseItems(items);
+      if (!res?.ok) return {};
+      const { items, trashed } = (await res.json()) as { items?: unknown; trashed?: unknown };
+      return {
+        ...(items === null || items === undefined ? {} : { items: parseItems(items) }),
+        ...(trashed === null || trashed === undefined ? {} : { trashed: parseTrashed(trashed) }),
+      };
     } catch {
-      return undefined;
+      return {};
     }
   }
 
@@ -370,13 +376,14 @@ export class UpgradeService extends Service {
     links.set(oldId, this.me());
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
-    const items = await this.itemsFromHost();
+    const { items, trashed } = await this.verdictsFromHost();
     const ctx: ConvertContext = {
       city,
       cityDid,
       successor: (id) => links.get(id),
       withheld: withheld(corpus, items),
       ...(items ? { items } : {}),
+      ...(trashed ? { trashed } : {}),
     };
     const plan = convert(corpus, ctx, oldId);
     let written = 0;

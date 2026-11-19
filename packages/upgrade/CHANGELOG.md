@@ -2,6 +2,11 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.3 — 2026-11-19
+
+- 城里能审的人在 V0.2 删掉的活动（`polis/trash`）不再在 V0.3 里冒出来：V0.2 哪里都不显示它们，以前转换只看作者自己的 `removed`，作者升级以后会重签。名册快照多了 `trashed`（`scripts/export-roster.mjs` 用 V0.2 自己的 `ev.js` `events()` 算），主机的 `/.well-known/pol-upgrade/items` 一起交出；快照里没有时，最新一条 `polis/trash` 说删了的就不搬，不管谁签的。指着这些活动的报名、审核也不搬。设备的 `itemsFromHost` 换成 `verdictsFromHost`。
+- 封存时主机一时拿不到城的钥匙（「busy」，比如和目录的连接被断开）的那几条，同一遍里隔一会儿再试几次（`whileBusy`）；还不行的在日志里写明是哪一条。以前只记一个数，要等下次启动。
+
 ## 0.1.2 — 2026-11-19
 
 - 迁到 did:webvh 的人（V0.2 钥匙环第 2 版）能接上了：主机和设备照 V0.2 自己的规矩认签名钥匙 Kⱼ——从 V0.2 留下的 `id/did` 记录和 `KEEP/did/<SCID>.witness.json`、`.log.jsonl` 里取这个人的 did:webvh 日志，逐条验（SCID、entryHash、签名、预轮换、见证人），挑规范的那一份，钥匙要在它现在的 `assertionMethod` 里（`src/webvh.ts`，移植 sibian-os 的 `lib/webvh.js`、`lib/didwebvh.js`）。以前只看「V0.2 收下过这把钥匙签的记录」，第 2 版的人一律接不上。

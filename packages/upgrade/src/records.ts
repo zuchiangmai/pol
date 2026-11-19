@@ -152,9 +152,21 @@ export interface Roster {
    * without it: then a mark by anyone but an item's author is undecided.
    */
   readonly items?: ReadonlyMap<string, ItemVerdict>;
+  /**
+   * The city's events V0.2 had deleted (polis/trash, as V0.2's own ev.js
+   * `events` judged it: the latest by someone who could review then), by
+   * V0.2 id. Undefined for a snapshot made without it.
+   */
+  readonly trashed?: ReadonlySet<string>;
 }
 
 const STATES = ["open", "hide", "drop"] as const;
+
+/** Reads the `trashed` of a roster snapshot; throws on anything but a list of V0.2 ids. */
+export function parseTrashed(value: unknown): Set<string> {
+  if (!Array.isArray(value) || !value.every(isId)) throw new Error("not a V0.2 roster: trashed is not a list of V0.2 ids");
+  return new Set(value as string[]);
+}
 
 /** Reads the `items` of a roster snapshot; throws on anything but a list of { id, state, private }. */
 export function parseItems(value: unknown): Map<string, ItemVerdict> {
@@ -194,6 +206,7 @@ export function parseRoster(value: unknown): Roster {
     at: v.at,
     members: [...members.keys()].sort().map((id) => ({ id, roles: ROLES.filter((r) => members.get(id)?.has(r)) })),
     ...(v.items === undefined ? {} : { items: parseItems(v.items) }),
+    ...(v.trashed === undefined ? {} : { trashed: parseTrashed(v.trashed) }),
   };
 }
 
