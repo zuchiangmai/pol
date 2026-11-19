@@ -7,7 +7,7 @@
 .me-warn { color: var(--danger); }
 .me-key { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding-block: 10px; }
 .me-key code { grid-column: 1 / -1; grid-row: 2; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.me-out { margin-top: 26px; }
+ul.hl-rows.me-out { margin-top: 26px; }
 .me-danger { justify-content: center; color: var(--danger); font-weight: 500; }
 .me-status { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 16px; background: var(--hl-card); }
 .me-status b { display: block; font-size: 17px; font-weight: 600; }

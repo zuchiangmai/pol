@@ -111,7 +111,9 @@ test("the side has the name card, then 语言, 数据 and 应用 with what is in
 
 test("a section's own pages are handed on: /settings/hall/me/key gives 身份 the sub key", async () => {
   const places: [string, Owner][] = [];
-  await draw(fakeApi(), "me/key", standInOs(), places);
+  const key = await draw(fakeApi(), "me/key", standInOs(), places);
+  // Inside a section the header leads back to it.
+  expect(key.querySelector(".hl-head.deep .home")?.getAttribute("href")).toBe("/settings/hall/me");
   expect(places).toContainEqual(["hall.section", { section: "me", place: "pane", sub: "key", home: "/settings/hall" }]);
   const services: [string, Owner][] = [];
   const box = await draw(fakeApi(), "services", standInOs(), services);

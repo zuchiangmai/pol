@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.27 — 2026-11-19
+
+- 新契约 `views/identity`（`IdentityApi`、`RecoveryState`、`RecoveryCheck`）和 `views/services`（`ServicesApi`、`SourceCard`、`SourceKey`）。
+- `views/hall`：`HallApi` 多了 `city`、`space`、`signed`、`apps`，和类型 `HallSpace`、`HallSigned`。
+
 ## 0.1.26 — 2026-11-19
 
 - `AppServices.near`：设备的同网（只有 `open`），应用写在 `inject` 的 `optional` 里；`Grants.near.topics` 是它能打开的话题。

@@ -16,7 +16,8 @@
 .hl-me span span { display: block; color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-group { border-radius: 16px; background: var(--hl-card); overflow: hidden; }
 .hl-item { min-height: 52px; padding: 0 14px; position: relative; }
-.hl-item + .hl-item::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; border-top: 1px solid var(--line); }
+/* 服务那一行由 hall.section 放进来，外面多一层：按 .hl-group 的子元素画分隔线 */
+.hl-group > .hl-item:not(:first-child)::before, .hl-group > :not(:first-child) > .hl-item::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; border-top: 1px solid var(--line); }
 .hl-ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--k); color: #FFFFFF; flex: none; }
 .hl-ico svg { width: 19px; height: 19px; }
 .hl-peek { color: var(--muted); font-size: 15px; }
@@ -55,7 +56,7 @@ ul.hl-rows.hl-gens li { flex-direction: column; align-items: flex-start; justify
   .hl-side { display: block !important; overflow: auto; border-right: 1px solid var(--line); padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
   .hl-main { display: block; overflow: auto; padding: calc(26px + env(safe-area-inset-top, 0px)) clamp(24px, 5cqi, 64px) 60px; }
   .hl-main > * { max-width: 640px; }
-  .hl-head .home { display: none; }
+  .hl-head:not(.deep) .home { display: none; }
   .hl-head h2 { font-size: 26px; }
   .hl-top h1 { font-size: 22px; }
   .hl-me { margin-bottom: 14px; padding: 10px 12px; }

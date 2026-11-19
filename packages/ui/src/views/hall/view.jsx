@@ -78,7 +78,8 @@ export function HallView({ os, sub, api, renderSlot }) {
           <Nav {...{ os, api, tick, shown, renderSlot, navOwner }} />
         </aside>
         <main className="hl-main" ref={main}>
-          <header className="hl-head"><a className="home ghost" href={HOME} aria-label={t("返回市政厅")} dangerouslySetInnerHTML={{ __html: CHEVRON }} /><h2>{NAMES()[shown]}</h2></header>
+          {/* 分区里的一页（身份的恢复密钥）：返回到这个分区，宽的时候也露出来 */}
+          <header className={"hl-head" + (inner ? " deep" : "")}><a className="home ghost" href={inner ? HOME + "/" + shown : HOME} aria-label={inner ? NAMES()[shown] : t("返回市政厅")} dangerouslySetInnerHTML={{ __html: CHEVRON }} /><h2>{NAMES()[shown]}</h2></header>
           {/* 身份那一块一直挂着，只在不看它时藏起来：换分区不冲掉它 */}
           <section className={"hl-sec" + (shown === "me" ? " on" : "")}>{renderSlot ? renderSlot("hall.section", meOwner) : null}</section>
           {body ? <section className="hl-sec on">{body}</section> : null}
