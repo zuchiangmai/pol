@@ -13,6 +13,7 @@
 // 领取签证 signs the join that carries it (zumind 0142: a step with
 // consequences is pressed in the page).
 
+import { readSite } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity, type View, v } from "@pol/device";
 import { domain, fmt } from "@pol/ui/words";
@@ -123,6 +124,8 @@ export function apply(ctx: Context, config: Config): void {
   let turned: string | undefined;
   let loading = false;
   let loadedAt = 0;
+  /** The holder's name: the one on their card in the home city, or on the card the city keeps from their V0.2 identity. */
+  let named = "";
 
   const me = (): string | undefined => ctx.keys.did();
   // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
@@ -146,6 +149,13 @@ export function apply(ctx: Context, config: Config): void {
         // The person's own records cannot be read now: the cities already listed stay.
       }
     }
+    if (did && config.city !== "") {
+      try {
+        named = (await readSite(ctx.store, config.city, did)).card?.body.name ?? "";
+      } catch {
+        // The card cannot be read now: the name already shown stays.
+      }
+    } else named = "";
     await Promise.all(
       cities.map(async (city) => {
         try {
@@ -327,7 +337,8 @@ export function apply(ctx: Context, config: Config): void {
       { class: "pp-page pp-holder" },
       v("p", { class: "pp-kicker" }, tPassport("护照")),
       v("div", { class: "pp-photo" }, v("sigil", { value: did, size: 132 })),
-      v("h2", { class: "pp-name none" }, tPol("持照人")),
+      // As V0.2's passport: the holder's name, or 持照人 in the lighter face while they have none.
+      named !== "" ? v("h2", { class: "pp-name" }, named) : v("h2", { class: "pp-name none" }, tPol("持照人")),
       v("p", { class: "pp-id mono" }, `${did.slice(0, 24)}…`),
       v(
         "dl",

@@ -206,6 +206,24 @@ test("an invitation's link is held as 待领签证, signs nothing, and 领取签
   expect(await passport?.joinWith("hello")).toEqual({ error: "不是邀请码" });
 });
 
+test("the holder's page says 持照人 until the person has a name card, then their name, as V0.2's passport did", async () => {
+  const ada = await person();
+  await start([ada.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  device.ctx.get("keys")?.load(ada);
+  page();
+  await vi.waitFor(() => expect(text(page())).toContain("持照人"));
+  await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿达", bio: "", links: [] } }));
+  await vi.waitFor(
+    () => {
+      page();
+      expect(text(page())).toContain("阿达");
+    },
+    { timeout: 15_000, interval: 200 },
+  );
+  expect(text(page())).not.toContain("持照人");
+});
+
 test("with no identity an invitation waits on its page, with the two ways in", async () => {
   const ada = await person();
   await start([ada.did]);
