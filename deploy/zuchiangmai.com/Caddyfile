@@ -1,0 +1,14 @@
+# Only for a machine whose HTTPS is not already given by its platform's
+# proxy: the smallest front, as V0.2's scripts/node/Caddyfile was. Caddy gets
+# the certificate, sends plain HTTP to HTTPS, and passes everything to nginx
+# on 127.0.0.1:8000 (nginx.conf). Install as /etc/caddy/Caddyfile.
+zuchiangmai.com {
+	# zu-blob takes files up to 100 MiB; nginx allows 110 MiB.
+	request_body {
+		max_size 110MB
+	}
+	reverse_proxy 127.0.0.1:8000 {
+		# zu-live streams (server-sent events): send each event at once.
+		flush_interval -1
+	}
+}

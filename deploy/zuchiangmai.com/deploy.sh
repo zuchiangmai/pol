@@ -4,6 +4,7 @@
 # (RUNBOOK.md says when, and with which flags).
 #
 #   deploy.sh [--dry-run] [--first] [--create-city]
+#   deploy.sh [--dry-run] --layer-only
 #
 #   --dry-run      every step on the machine (and every upload) is printed
 #                  instead of run; the local gates and the build still run
@@ -12,17 +13,22 @@
 #                  backed up (backup.sh); V0.2's data is only read
 #   --create-city  the city's keys are made (once, on the first release):
 #                  refused when /srv/pol-data/city.json exists already
+#   --layer-only   no new release: the live release's layer is rendered again
+#                  from the values file (say, the first coordinator's DID once
+#                  they have one), the host restarted and checked. HEAD must be
+#                  the live release; the layer it replaces is kept beside it
 #
 # The operator's values come from a file outside the repository,
 # $POL_VALUES (default ~/.config/pol/zuchiangmai.com.env); README.md lists
 # them. Nothing secret is in it: the city's keys are made on the machine.
 #
 # In order, and it stops at the first thing that fails:
-#   1. gates: the tree is clean, on main, and pushed (HEAD is origin/main);
-#      the full verification (npm run verify) passes for this commit
+#   1. gates: the tree is clean (untracked files too), on main, and pushed
+#      (HEAD is origin/main)
 #   2. the layers (production, side port, city creation) and the unit are
 #      rendered; a placeholder left anywhere stops it
-#   3. built once, here: the workshop's apps and the page
+#   3. the full verification (npm run verify) passes for this commit; then it
+#      is built once, here: the workshop's apps and the page
 #   4. uploaded to a new release directory, /srv/pol-releases/<commit>
 #   5. on the machine: Node and nginx when missing, the release's runtime
 #      dependencies, the previous release's files kept next to the new ones
@@ -35,18 +41,24 @@
 #  10. the smoke check on the live port, then the public address
 set -euo pipefail
 
-dry=0 first=0 create=0
+dry=0 first=0 create=0 layer_only=0
 for arg in "$@"; do
   case "$arg" in
   --dry-run) dry=1 ;;
   --first) first=1 ;;
   --create-city) create=1 ;;
+  --layer-only) layer_only=1 ;;
   *)
-    echo "usage: deploy.sh [--dry-run] [--first] [--create-city]" >&2
+    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] | [--dry-run] --layer-only" >&2
     exit 2
     ;;
   esac
 done
+
+if [ "$layer_only" = 1 ] && [ "$first$create" != 00 ]; then
+  echo "deploy: --layer-only changes the live release's layer only; it goes with no other flag but --dry-run" >&2
+  exit 2
+fi
 
 SITE=https://zuchiangmai.com
 # The Node of the preview (deploy/polis.exe.xyz/deploy.sh), from nodejs.org, checked against its SHA-256 list.
@@ -96,10 +108,7 @@ sha=$(git rev-parse --short=12 HEAD)
 release=/srv/pol-releases/$sha
 echo "== release $sha ($(git log -1 --format=%s))"
 
-echo "== the full verification of $sha"
-npm run verify
-
-# ---- 2. rendered layers and unit ----------------------------------------------
+# ---- 2. rendered layers and unit (first: a wrong value stops it before the long steps) ----
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/pol-deploy.XXXXXX")
 # Only this run's staging directory: the built page and the rendered files.
@@ -110,13 +119,6 @@ render --port 4190 --data /srv/pol-smoke --origin http://127.0.0.1:8090 >"$stage
 render --create-city --port 4190 >"$stage/layer.create.json"
 sed "s/<SERVICE_USER>/$SERVICE_USER/g" "$here/pol.service" >"$stage/pol.service"
 if grep -q '<[A-Z_]*>' "$stage/pol.service"; then die "a placeholder is left in pol.service"; fi
-
-# ---- 3. build once --------------------------------------------------------------
-
-echo "== the page, built for $SITE (directory $DID_DIRECTORY)"
-npm run build:market
-VITE_DIRECTORY="$DID_DIRECTORY" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
-[ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] || die "the build has no page or no service worker"
 
 # ---- how steps run on the machine ------------------------------------------------
 
@@ -154,6 +156,35 @@ send() {
   fi
   bash -c "set -euo pipefail; $*"
 }
+
+# ---- --layer-only: the live release's layer, rendered again --------------------------------
+
+if [ "$layer_only" = 1 ]; then
+  send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$HOST:/tmp/pol-layer.rendered.json")"
+  on_machine "a new layer for the live release $sha" <<'REMOTE'
+[ "$(readlink -f /srv/pol)" = "$RELEASE" ] || { echo "$RELEASE is not the live release: a new commit is a full release" >&2; exit 1; }
+layer="$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"
+# The layer replaced is kept beside it, dated, to put back by hand if needed.
+cp "$layer" "$layer.before-$(date -u +%Y%m%dT%H%M%SZ)"
+mv /tmp/pol-layer.rendered.json "$layer"
+sudo systemctl restart pol
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+cd /srv/pol
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
+REMOTE
+  [ "$dry" = 1 ] && echo && echo "dry run: nothing was sent to the machine"
+  exit 0
+fi
+
+echo "== the full verification of $sha"
+npm run verify
+
+# ---- 3. build once (after the verification) -------------------------------------
+
+echo "== the page, built for $SITE (directory $DID_DIRECTORY)"
+npm run build:market
+VITE_DIRECTORY="$DID_DIRECTORY" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
+[ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] || die "the build has no page or no service worker"
 
 # ---- 4. upload ------------------------------------------------------------------------
 

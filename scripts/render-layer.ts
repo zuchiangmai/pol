@@ -7,7 +7,7 @@
 // A placeholder is a whole JSON string "<NAME>". The values file has lines
 // NAME=value (blank lines and # comments are skipped); it is the operator's,
 // kept outside the repository. A value standing for a list item (an entry of
-// `appoint`) may hold several, separated by commas. Every placeholder must
+// `appoint`) may hold several, separated by commas, or none (empty). Every placeholder must
 // get a value of its shape, or nothing is printed: a layer with "<...>" left
 // in it never reaches a machine. --local allows a directory on 127.0.0.1,
 // for the rehearsal; without it the directory must be https.
@@ -86,6 +86,8 @@ function render(value: unknown, values: Map<string, string>, local: boolean, mis
     return value.flatMap((item) => {
       const name = typeof item === "string" ? PLACEHOLDER.exec(item)?.[1] : undefined;
       const filled = name === undefined ? undefined : values.get(name);
+      // An empty value for a list item is no item: `appoint` may start empty, and be filled once the person has a DID.
+      if (filled === "") return [];
       if (filled?.includes(",")) {
         render(item, values, local, missing); // checks the shape
         return filled.split(",").map((part) => part.trim());
