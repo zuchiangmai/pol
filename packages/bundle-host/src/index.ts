@@ -21,5 +21,6 @@ export const bundle = {
     // Provider keys come from the host's environment, named by each row's keyEnv.
     { op: "insert", row: { id: "ai", name: "@pol/host/ai", config: {}, disabled: true } },
     { op: "insert", row: { id: "stt", name: "@pol/host/stt", config: {}, disabled: true } },
+    { op: "insert", row: { id: "link", name: "@pol/host/link", config: {}, disabled: true } },
   ],
 } as const satisfies Layer;

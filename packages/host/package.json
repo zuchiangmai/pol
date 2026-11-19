@@ -12,6 +12,7 @@
     "./cities": "./src/plugins/cities.ts",
     "./did": "./src/plugins/did.ts",
     "./http": "./src/plugins/http.ts",
+    "./link": "./src/plugins/link.ts",
     "./records": "./src/plugins/records.ts",
     "./registry": "./src/plugins/registry.ts",
     "./stt": "./src/plugins/stt.ts",
