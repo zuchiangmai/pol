@@ -31,7 +31,7 @@ import {
 import { type Context, Service } from "cordis";
 import { type ConvertContext, convert, type Plan } from "./convert.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
-import { FROM_TYPE, fromBody, readFrom, successorStatement } from "./records.ts";
+import { FROM_TYPE, fromBody, ROSTER_TYPE, readFrom, successorStatement } from "./records.ts";
 import { identityOf } from "./v02.ts";
 
 declare module "cordis" {
@@ -179,7 +179,10 @@ export interface Carried {
 }
 
 export interface UpgradeConfig {
-  /** The V0.2 city this origin served. */
+  /**
+   * The V0.2 city this origin served. Empty (the device bundle's row): it is
+   * read from the v02/roster the city signed, whose key is that number.
+   */
   readonly v02City: string;
 }
 
@@ -199,7 +202,7 @@ export const WRITES = [
 
 export class UpgradeService extends Service {
   static readonly inject = ["store", "keys"];
-  static readonly Config = fields<UpgradeConfig>({ v02City: field.string() });
+  static readonly Config = fields<UpgradeConfig>({ v02City: field.string("") });
 
   private readonly config: UpgradeConfig;
   /**
@@ -273,6 +276,17 @@ export class UpgradeService extends Service {
   }
 
   /**
+   * The V0.2 city: this row's config, else the key of the v02/roster the
+   * city signed for itself. Undefined when there is neither, as for a city
+   * that was not upgraded from V0.2 (or whose roster this device has not read).
+   */
+  async v02CityOf(cityDid: string): Promise<string | undefined> {
+    if (this.config.v02City !== "") return this.config.v02City;
+    const rosters = await this.own.query({ by: cityDid, type: ROSTER_TYPE });
+    return rosters.find((r) => r.header.to === cityDid)?.header.key;
+  }
+
+  /**
    * Converts and signs the person's own V0.2 records among `lines`. Each line
    * is verified first; records of others are read only to know what the
    * person's refer to. Run again when more people have upgraded: what waited
@@ -287,7 +301,9 @@ export class UpgradeService extends Service {
       if (link?.ok && !links.has(link.id)) links.set(link.id, link.did);
     }
     links.set(oldId, this.me());
-    const ctx: ConvertContext = { city: this.config.v02City, cityDid, successor: (id) => links.get(id), withheld: withheld(corpus) };
+    const city = await this.v02CityOf(cityDid);
+    if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
+    const ctx: ConvertContext = { city, cityDid, successor: (id) => links.get(id), withheld: withheld(corpus) };
     const plan = convert(corpus, ctx, oldId);
     let written = 0;
     let same = 0;

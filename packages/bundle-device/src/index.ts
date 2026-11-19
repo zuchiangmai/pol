@@ -87,5 +87,32 @@ export const bundle = {
         intercept: { keys: { types: ["city/role", "pol/passport"] } },
       },
     },
+    // The upgrade from V0.2 on this device (packages/upgrade README.md "设备一面"): it signs, as the person, the
+    // two-way link and what they wrote in V0.2. The V0.2 city is read from the city's v02/roster. Its grant is
+    // the upgrade's WRITES (apps/web/test/identity-continuity.test.ts keeps the two lists the same).
+    {
+      op: "insert",
+      row: {
+        id: "upgrade",
+        name: "@pol/upgrade/device",
+        config: {},
+        intercept: {
+          keys: {
+            types: [
+              "v02/from",
+              "notice/post",
+              "ev/event",
+              "ev/join",
+              "ev/seen",
+              "ev/review",
+              "ev/places",
+              "arc/item",
+              "arc/comment",
+              "site/card",
+            ],
+          },
+        },
+      },
+    },
   ],
 } as const satisfies Layer;

@@ -26,7 +26,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { continueAs, type OldIdentity, type UpgradeService, WRITES } from "../src/device.ts";
+import { continueAs, type OldIdentity, type UpgradeService } from "../src/device.ts";
 import { FROM_TYPE } from "../src/records.ts";
 import { oldCity, writeKeep } from "./city.ts";
 
@@ -87,7 +87,7 @@ test("a person continues offline; their records reach the city later and the cit
     JSON.stringify({ did: city, secret: toHex(citySecret), rotation: { curve: "p256", secret: toHex(cityRotation) } }),
   );
 
-  const device = async (name: string): Promise<App> => {
+  const device = async (name: string, v02City: string | undefined = old.city): Promise<App> => {
     const layer: Layer = {
       source: "test",
       patches: [
@@ -102,15 +102,8 @@ test("a person continues offline; their records reach the city later and the cit
         { op: "config", id: "link", config: { origin, deadlineMs: 300, downAfterMs: 300, retryBaseMs: 50, retryMaxMs: 200 } },
         { op: "config", id: "store", config: { directory, dev: true, keep: "memory", name } },
         { op: "config", id: "city", config: { city, label: "本城" } },
-        {
-          op: "insert",
-          row: {
-            id: "upgrade",
-            name: "@pol/upgrade/device",
-            config: { v02City: old.city },
-            intercept: { keys: { types: [...WRITES] } },
-          },
-        },
+        // The row comes with the device bundle, granted WRITES; the test names the V0.2 city itself.
+        ...(v02City === undefined ? [] : [{ op: "config" as const, id: "upgrade", config: { v02City } }]),
       ],
     };
     const app = await boot(profiles.device, [layer], {
@@ -204,8 +197,13 @@ test("a person continues offline; their records reach the city later and the cit
   const cities = host.ctx.get("cities") as CitiesService;
   await vi.waitFor(() => expect(cities.state(city).residents.has(continued.did)).toBe(true), { timeout: 20_000, interval: 100 });
 
-  // A second device with the same old key finds the link and takes the same DID.
-  const laptop = await device("laptop");
+  // A second device with the same old key finds the link and takes the same DID. Its upgrade row is the
+  // bundle's, with no V0.2 city: it reads which one from the roster the city signed.
+  const laptop = await device("laptop", undefined);
+  await vi.waitFor(async () => expect(await (laptop.ctx.get("upgrade") as UpgradeService).v02CityOf(city)).toBe(old.city), {
+    timeout: 20_000,
+    interval: 200,
+  });
   const known = await (laptop.ctx.get("store") as RecordClient).query({ to: city, type: FROM_TYPE });
   const again = await continueAs(oldIdentity, known);
   expect(again.did).toBe(continued.did);

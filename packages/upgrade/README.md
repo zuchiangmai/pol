@@ -144,9 +144,9 @@
 
 ## 没做的
 
-- 设备一面的界面入口（欢迎页上的「继续做这个人」）和接线：外壳的 `apps/web/src/main.ts` 现在调 `upgrade.ts` 建身份；把它换成这个包的 `continueAs`，身份载入以后依次调服务 `upgrade` 的 `link`、`readOld` 加 `fromHost`、`carryOver`，要等身份插件。纯函数和服务都有测试（`test/device.test.ts` 从断网写起，到主机收下、城准入）。
-- 设备一面的行没有进 `pol-device` 组合包。加的时候是 `{ id: "upgrade", name: "@pol/upgrade/device", config: { v02City }, intercept: { keys: { types: WRITES } } }`，页面的模块表加上 `@pol/upgrade/device`。以后再有人升级、他等着的报名和评论就能补上：每次打开时再跑一次 `carryOver`。
-- 断网时先建身份、联网后先交创世操作再送记录（同上）。
+- ~~设备一面的界面入口和接线~~：已做（`apps/web/src/identity/`，@pol/web 0.6.7）。欢迎页先问本城有没有这个旧身份的 `v02/from`（同一把钥匙）：有就 `continueAs` 沿用；本城回答了没有才新建，创世操作先交给目录；连不上本城就不建，等联网。然后 `link`、`readOld` 加 `fromHost`、`carryOver`；每次打开再跑一次 `carryOver`。
+- ~~设备一面的行进 `pol-device` 组合包~~：已做（@pol/bundle-device 0.2.7），`config` 空着，旧城号从城的 `v02/roster` 读（`v02CityOf`）。
+- 断网时先建身份、联网后先交创世操作再送记录：外壳现在断网时不建（两台设备都断网各建一个，就成了两个人）。
 - 旧短名替原主人留着：要在 garden 的取名里认 `v02/from`。
 - 接管 V0.2 的 Service Worker、保住旧地址（`/sites/…`、`/files/<哈希>`、`/u/<账号>/did.jsonl`、邀请链接）：在 `apps/web` 和主机，不在这个包。
 - 第 2 版钥匙环签的 `id/successor`，钥匙 Kⱼ 和旧身份号对不对得上，只认「V0.2 服务器收下过这个人用 Kⱼ 签的记录」（`check: host`）；没有照 did:webvh 的日志逐条验。

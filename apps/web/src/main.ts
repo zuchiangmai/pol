@@ -43,9 +43,12 @@ import { ART_SPRITE, ART_STYLE, type ArtName } from "./art.ts";
 import { clockOf, mountCityStatus } from "./city-status.ts";
 import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
+import { continuePage } from "./identity/continue-page.ts";
+import { continueOld } from "./identity/continuity.ts";
+import { listOld } from "./identity/old.ts";
+import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
-import { findOld, markUpgraded, upgrade } from "./upgrade.ts";
 
 // How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
 const progress = (value: number | "failed"): void => {
@@ -126,6 +129,7 @@ const device = await boot(
       "@pol/app-push": () => import("@pol/app-push"),
       "@pol/app-passport": () => import("@pol/app-passport"),
       "@pol/garden/device": () => import("@pol/garden/device"),
+      "@pol/upgrade/device": () => import("@pol/upgrade/device"),
       "@pol/ui": async () => (await import("@pol/ui")).UiService,
     },
   },
@@ -158,6 +162,8 @@ await device.ctx.intercept("keys", { types: [NOTE_TYPE] }).plugin({
 // The person on this device, for the kernel's keys service, whatever page opens first.
 const unlocked = await load();
 if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
+// What came from V0.2 and waited for others to upgrade is signed now, quietly (identity/wire.ts).
+if (unlocked) void catchUpAll(device.ctx, city, unlocked.did).catch((err: unknown) => device.ctx.logger("upgrade").debug(err));
 progress(0.9);
 
 const app = document.getElementById("app") as HTMLElement;
@@ -395,32 +401,17 @@ async function home(token: number): Promise<void> {
 
 /** No identity on this device: the desktop under V0.2's welcome, with the ways in. */
 async function welcome(token: number): Promise<void> {
-  // An identity V0.2 left on this origin is upgraded to Zu (upgrade.ts).
-  const old = await findOld().catch(() => undefined);
-  const status = h("p", { class: "w-l" });
-  const upgradeButton =
-    old &&
-    h(
-      "button",
-      {
-        class: "btn primary",
-        onclick: async () => {
-          status.textContent = "正在升级…";
-          try {
-            const upgraded = await upgrade(old, DIRECTORY);
-            await save(upgraded);
-            markUpgraded(old, upgraded.did);
-            await route({ moved: false, y: window.scrollY });
-          } catch (err) {
-            status.textContent = `没有升级成功：${err instanceof Error ? err.message : String(err)}`;
-          }
-        },
-      },
-      "升级到新版",
-    );
+  const desk = h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "/passport"), addTile()));
+  // Identities V0.2 left on this origin continue as the same people (identity/continuity.ts).
+  const olds = await listOld().catch(() => []);
+  if (olds.length > 0) {
+    const env = deviceEnv(device.ctx, { city, directory: DIRECTORY, resolver, save });
+    show(token, desk, continuePage(olds, { run: (old) => continueOld(old, env), go, mark: sprite("p-seal") }));
+    return;
+  }
   show(
     token,
-    h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "/passport"), addTile())),
+    desk,
     h(
       "div",
       { class: "welcome" },
@@ -428,22 +419,14 @@ async function welcome(token: number): Promise<void> {
         "div",
         { class: "inner" },
         h("div", { class: "mark" }, sprite("p-seal")),
-        h("h2", {}, old ? "升级你的身份" : "欢迎来到本城"),
-        h(
-          "p",
-          { class: "w-l" },
-          old
-            ? `这台设备上有旧版的身份「${old.name ?? old.id.slice(0, 8)}」。升级后换成新版的身份，签名用的钥匙不变。`
-            : "这台设备上还没有身份。新建一个，或者从另一台设备登录。",
-        ),
+        h("h2", {}, "欢迎来到本城"),
+        h("p", { class: "w-l" }, "这台设备上还没有身份。新建一个，或者从另一台设备登录。"),
         h(
           "div",
           { class: "acts" },
-          upgradeButton,
-          h("button", { class: old ? "btn" : "btn primary", onclick: () => go("/new") }, "新建身份"),
+          h("button", { class: "btn primary", onclick: () => go("/new") }, "新建身份"),
           h("button", { class: "btn", onclick: () => go("/receive") }, "用已有的身份登录"),
         ),
-        status,
       ),
     ),
   );

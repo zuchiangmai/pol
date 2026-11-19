@@ -1,0 +1,138 @@
+/* The identity pages (src/identity/): what the upgrade carries, the recovery key typed back,
+   the QR code and the camera of 连接新设备 (V0.2's .qr, .cam and .k-code, sibian-os src/style.css). */
+
+.welcome .id-terms {
+  text-align: start;
+  margin: 0 0 18px;
+  display: grid;
+  gap: 6px;
+}
+.welcome .id-terms p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.welcome .id-terms b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.welcome .id-status,
+.v2page .id-status {
+  white-space: pre-line;
+}
+
+.id-field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 16px;
+}
+.id-warn {
+  color: #b42318;
+}
+
+/* The short number both devices show (V0.2: .k-code). */
+.id-code {
+  font: 600 34px / 1.1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  text-align: center;
+  margin: 12px 0;
+}
+
+.id-qr {
+  width: min(260px, 70vw);
+  margin: 14px auto;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 12px;
+}
+.id-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* V0.2's viewfinder (packages/ui/src/v02/lib/ui.js `lens` draws into it). */
+.id-cam.cam {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: #0c1117;
+  border-radius: 18px;
+  overflow: hidden;
+  margin-top: 12px;
+  display: grid;
+  place-items: center;
+  max-width: 420px;
+}
+.id-cam.cam video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.id-cam.cam[data-state="idle"] video {
+  visibility: hidden;
+}
+.id-cam .cam-idle {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 0 20px;
+  text-align: center;
+  color: #e6edf3;
+}
+.id-cam.cam[data-state="on"] .cam-idle {
+  display: none;
+}
+.id-cam .cam-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0c1117;
+  font-weight: 600;
+  border: 0;
+}
+.id-cam .cam-go svg,
+.id-cam .cam-off svg,
+.id-cam .cam-flip svg {
+  width: 20px;
+  height: 20px;
+}
+.id-cam .cam-note,
+.id-cam .cam-say {
+  position: relative;
+  margin: 0;
+  font-size: 13px;
+  color: #c9d4de;
+}
+.id-cam .cam-off,
+.id-cam .cam-flip {
+  position: absolute;
+  inset-block-start: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(12, 17, 23, 0.6);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+.id-cam .cam-off {
+  inset-inline-end: 10px;
+}
+.id-cam .cam-flip {
+  inset-inline-end: 54px;
+}
+.id-cam.cam[data-state="idle"] .cam-off {
+  display: none;
+}
