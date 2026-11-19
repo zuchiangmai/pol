@@ -1,0 +1,478 @@
+// @vitest-environment happy-dom
+//
+// 活动's view, V0.2's events, as its folder hands it to the shell (index.ts),
+// drawn with an `os` like the shell's and the app's api kept in memory, which
+// writes down what reached it. (The shell drawing a view an app showed is
+// tested in ../ui.test.tsx; the view tests stay clear of the kernel's types.)
+
+import type { Ev, EventsApi, EvFields, OsRecord, Person } from "@pol/app-kit/views/events";
+import { createElement, type FunctionComponent } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { OsCity, OsCityWindow, ViewOs } from "../../src/os.ts";
+import { shortName } from "../../src/os.ts";
+import { views } from "../../src/views/events/index.ts";
+import { ics } from "../../src/views/events/lib/ev.js";
+import type { ViewProps } from "../../src/views/types.ts";
+
+// The words are V0.2's source words: the person here writes Simplified Chinese (as in ui.test.tsx).
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+const ME = "did:zu:host";
+const OTHER = "did:zu:guest";
+const CITY = "did:zu:city";
+const HOUR = 3_600_000;
+
+let root: Root | undefined;
+
+afterEach(() => {
+  root?.unmount();
+  root = undefined;
+  document.body.replaceChildren();
+});
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+};
+/** Types into a field React keeps, as a person would: the value, then the input event React listens for. */
+const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string): void => {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
+  setter?.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const drawn = (box: HTMLElement, selector: string): Promise<void> => vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 20_000 });
+
+const rec = (type: string, by: string, at: number): OsRecord => ({
+  id: `${type}-${by}-${at}`,
+  type,
+  by,
+  key: "",
+  links: [],
+  body: {},
+  at,
+  deps: 0,
+  path: "",
+  pending: false,
+});
+
+/** One event as the app's fold gives it. */
+function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev {
+  const start = Date.now() + 48 * HOUR;
+  return {
+    id,
+    host,
+    by: host,
+    at: Date.now() - HOUR,
+    title,
+    about: "带一本书。",
+    place: "天台",
+    start,
+    end: start + 2 * HOUR,
+    tz: "UTC",
+    scope: "public",
+    polis: CITY,
+    state: "",
+    stateAt: 0,
+    stateFrom: "",
+    sequence: 0,
+    updated: Date.now() - HOUR,
+    agenda: [],
+    steps: [],
+    cover: "",
+    image: "",
+    srcHosts: [],
+    tint: "teal",
+    motif: "rings",
+    crew: [],
+    mods: [],
+    guests: [],
+    medal: "",
+    frame: "stamp",
+    going: new Map(),
+    here: new Map(),
+    seen: new Map(),
+    badges: new Map(),
+    review: "ok",
+    why: "",
+    reviewRec: "",
+    reviewBy: "",
+    reviewAt: 0,
+    leads: [],
+    lead: "",
+    src: null,
+    hosts: [host],
+    hostLog: [{ at: Number.NEGATIVE_INFINITY, id, by: host, hosts: [host] }],
+    plan: null,
+    approve: false,
+    tags: [],
+    people: new Map(),
+    checked: new Map(),
+    atStart: new Set(),
+    removed: false,
+    removedBy: "",
+    removedRec: "",
+    everListed: true,
+    key: id.split("~")[1] ?? "",
+    cap: null,
+    pending: false,
+    ...over,
+  };
+}
+
+/** The app's side, kept in memory: what the view asked of it is written down in `asked`. */
+function app(list: Ev[]) {
+  const listeners = new Set<() => void>();
+  let world = new Map(list.map((e) => [e.id, e]));
+  const asked: [string, ...unknown[]][] = [];
+  const say = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
+  const no = async (): Promise<never> => {
+    throw new Error("not in this test");
+  };
+  let pref: Record<string, string> = { tab: "mine" };
+  const api: EventsApi = {
+    me: ME,
+    get pref() {
+      return pref;
+    },
+    setPref(key, value) {
+      pref = { ...pref, [key]: value };
+    },
+    world: () => world,
+    gone: () => false,
+    curates: () => false,
+    online: () => true,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    load: () => {},
+    look: () => {},
+    reviewSeen: () => ({ since: 0, ids: {} }),
+    joinSeen: () => ({ since: 0, ids: {} }),
+    seeReview: () => {},
+    hostPicks: () => [],
+    walkIns: () => [],
+    refused: () => new Set(),
+    coverOf: () => "",
+    async create(fields: EvFields) {
+      asked.push(["create", fields]);
+      const made = ev(`${ME}~new`, ME, fields.title ?? "");
+      world = new Map([...world, [made.id, made]]);
+      say();
+      return made.id;
+    },
+    copy: no,
+    edit: async (e, patch) => void asked.push(["edit", e.id, patch]),
+    state: no,
+    setHosts: no,
+    hostNow: async () => false,
+    async join(e) {
+      asked.push(["join", e.id]);
+      const person: Person = {
+        who: ME,
+        status: "going",
+        signup: "going",
+        joinAt: Date.now(),
+        okAt: null,
+        okBy: "",
+        noAt: null,
+        noBy: "",
+        why: "",
+        checkAt: null,
+        checkBy: "",
+        kind: "",
+        start: false,
+        recs: [],
+        log: [],
+      };
+      const joined: Ev = { ...e, going: new Map([[ME, rec("ev/join", ME, Date.now())]]), people: new Map([[ME, person]]) };
+      world = new Map([...world, [e.id, joined]]);
+      say();
+    },
+    leave: async (e) => void asked.push(["leave", e.id]),
+    decide: no,
+    async checkIn(e, who, how) {
+      asked.push(["checkIn", e.id, who, how ?? {}]);
+      return true;
+    },
+    checkInMany: no,
+    undoCheck: no,
+    uncheck: no,
+    uncheckMany: no,
+    review: no,
+    ticket: no,
+    readTicket: no,
+    uploadCover: no,
+    covers: no,
+    medals: no,
+    badge: no,
+    linkCard: no,
+    places: no,
+    importFrom: no,
+    pushTo: no,
+  };
+  return { api, asked };
+}
+
+/** The city as the shell's os gives it: the person and the guest live there. */
+const city: OsCity = {
+  id: CITY,
+  name: "本城",
+  about: "",
+  founder: "",
+  at: 0,
+  home: "",
+  logo: "",
+  members: new Set([ME, OTHER]),
+  count: 2,
+  pending: 0,
+  founded: true,
+  steward: false,
+  visa: false,
+  inviter: false,
+  applied: false,
+  declined: null,
+  member: true,
+  visiting: false,
+  role: "member",
+  manages: false,
+  delisted: new Set(),
+  featured: "",
+  defaults: [],
+  pins: new Map(),
+  apps: new Map(),
+};
+
+/** An os like the shell's (packages/ui/src/service.ts), in memory: where the view asked to go is written down. */
+function osOf(went: string[], sheets: string[], me: string): ViewOs {
+  const window: OsCityWindow = {
+    now: () => city,
+    list: () => [city],
+    go: () => {},
+    ready: () => true,
+    watch: () => () => {},
+    on: () => () => {},
+    get: () => city,
+    role: (who) => (city.members.has(who) ? "member" : ""),
+    can: () => false,
+    members: () => [...city.members],
+    count: () => city.count,
+    seats: () => [],
+    all: () => new Map([[city.id, city]]),
+    programs: () => [],
+    host: () => city,
+    tag: () => CITY,
+    key: () => null,
+    keyNow: async () => null,
+    recheck: async () => null,
+    differ: () => {},
+  };
+  return {
+    app: "events",
+    manifest: { id: "events", name: "活动", reads: [], frame: "own" },
+    me: () => ({ id: me, name: "" }),
+    name: (did, fallback) => fallback ?? shortName(did),
+    who: (did) => did,
+    seat: () => null,
+    file: async () => undefined,
+    title: () => "events",
+    toast: () => {},
+    go: (path) => void went.push(path),
+    sheet: (html) => {
+      sheets.push(html);
+      return () => {};
+    },
+    onBatch: () => () => {},
+    versionOf: () => 0,
+    city: window,
+    circle: { on: () => () => {} },
+  };
+}
+
+async function open(api: EventsApi, sub = "", sheets: string[] = []): Promise<HTMLElement> {
+  const View = (await views.events?.load()) as unknown as FunctionComponent<ViewProps<EventsApi>>;
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  const went: string[] = [];
+  flushSync(() => root?.render(createElement(View, { os: osOf(went, sheets, api.me), api, sub, renderSlot: () => null })));
+  await drawn(box, ".ev-appbar");
+  await settle();
+  return box;
+}
+
+const READING = `${ME}~a1`;
+const TEA = `${OTHER}~t1`;
+
+test("the home page draws the person's events and the city's calendar, V0.2's cards", async () => {
+  const { api } = app([ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
+  const box = await open(api);
+  expect(box.querySelector(".ev-appbar h1")?.textContent).toBe("events");
+  // 你的活动: the one the person hosts is there; the one they have nothing to do with is not.
+  const mine = box.querySelector(".ev-list")?.textContent ?? "";
+  expect(mine).toContain("读书会");
+  expect(mine).not.toContain("茶会");
+  // 日历: every public event that is on the calendar.
+  const tab = [...box.querySelectorAll(".ev-tabs button")].find((b) => b.textContent === "日历") as HTMLElement;
+  tab.click();
+  await settle();
+  const cal = box.querySelector(".ev-list")?.textContent ?? "";
+  expect(cal).toContain("读书会");
+  expect(cal).toContain("茶会");
+}, 30_000);
+
+test("an event's page draws its title, place and hosts; signing up reaches the app", async () => {
+  const { api, asked } = app([ev(TEA, OTHER, "茶会")]);
+  const box = await open(api, TEA);
+  await drawn(box, ".ev-page");
+  const page = box.querySelector(".ev-page") as HTMLElement;
+  expect(page.textContent).toContain("茶会");
+  expect(page.textContent).toContain("天台");
+  const join = [...page.querySelectorAll("button")].find((b) => b.textContent === "报名") as HTMLButtonElement | undefined;
+  expect(join).toBeDefined();
+  join?.click();
+  await settle();
+  expect(asked).toContainEqual(["join", TEA]);
+  // The app said the person is going: the page says so, and offers to take it back.
+  expect(box.querySelector(".ev-page")?.textContent).toContain("已报名");
+  expect(box.querySelector(".ev-page")?.textContent).toContain("取消报名");
+});
+
+test("making an event through V0.2's form reaches the app with what was written", async () => {
+  const { api, asked } = app([]);
+  const box = await open(api, "new");
+  await drawn(box, ".ev-title-in");
+  const title = box.querySelector(".ev-title-in") as HTMLTextAreaElement;
+  type(title, "读书会");
+  await settle();
+  // The place is asked for before anything is signed.
+  const go = box.querySelector(".ev-go") as HTMLButtonElement;
+  go.click();
+  await settle();
+  expect(asked.filter(([what]) => what === "create")).toEqual([]);
+  expect(box.textContent).toContain("请先填写地点");
+
+  const where = box.querySelector(".ev-srow") as HTMLElement;
+  where.click();
+  await settle();
+  const input = document.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement;
+  type(input, "天台");
+  await settle();
+  go.click();
+  await settle();
+  const made = asked.find(([what]) => what === "create")?.[1] as EvFields | undefined;
+  expect(made).toMatchObject({ title: "读书会", place: "天台", scope: "public" });
+  expect(typeof made?.start).toBe("number");
+});
+
+test("my events: one the person signed up for is under 你的活动 with their state, and its ticket asks the app", async () => {
+  const { api } = app([ev(TEA, OTHER, "茶会")]);
+  await api.join(api.world().get(TEA) as Ev);
+  const asked: string[] = [];
+  const ticket: EventsApi = {
+    ...api,
+    me: api.me,
+    pref: api.pref,
+    ticket: async (e) => {
+      asked.push(e.id);
+      throw new Error("tickets are not signed yet: the kernel does not sign door tickets");
+    },
+  };
+  const box = await open(ticket);
+  const mine = box.querySelector(".ev-list")?.textContent ?? "";
+  expect(mine).toContain("茶会");
+  expect(mine).toContain("已通过");
+  root?.unmount();
+  document.body.replaceChildren();
+  const page = await open(ticket, `${TEA}/ticket`);
+  await vi.waitFor(() => expect(asked).toEqual([TEA]), { timeout: 5000 });
+  expect(page.textContent).toContain("茶会");
+});
+
+test("a host edits through V0.2's edit page, and the change reaches the app; someone else sees the public page", async () => {
+  const { api, asked } = app([ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
+  const box = await open(api, `${READING}/edit`);
+  await drawn(box, ".ev-title-in");
+  type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "读书夜");
+  await settle();
+  const save = [...box.querySelectorAll(".ev-go")].find((b) => b.textContent === "保存") as HTMLButtonElement;
+  save.click();
+  await settle();
+  expect(asked).toContainEqual(["edit", READING, expect.objectContaining({ title: "读书夜" })]);
+
+  // The edit address of an event the person does not host is its public page.
+  root?.unmount();
+  document.body.replaceChildren();
+  const other = await open(api, `${TEA}/edit`);
+  await drawn(other, ".ev-page");
+  expect(other.querySelector(".ev-title-in")).toBeNull();
+  expect(other.querySelector(".ev-page")?.textContent).toContain("茶会");
+});
+
+test("the door and the manage page draw for a host; checking someone in by hand reaches the app", async () => {
+  const going: Person = {
+    who: OTHER,
+    status: "going",
+    signup: "going",
+    joinAt: Date.now() - HOUR,
+    okAt: null,
+    okBy: "",
+    noAt: null,
+    noBy: "",
+    why: "",
+    checkAt: null,
+    checkBy: "",
+    kind: "",
+    start: false,
+    recs: [],
+    log: [{ k: "join", at: Date.now() - HOUR, by: OTHER }],
+  };
+  const e = ev(READING, ME, "读书会", { people: new Map([[OTHER, going]]), going: new Map([[OTHER, rec("ev/join", OTHER, Date.now() - HOUR)]]) });
+  const { api, asked } = app([e]);
+  api.setPref("cam", "off");
+  const door = await open(api, `${READING}/checkin`);
+  await drawn(door, ".ev-door-list");
+  expect(door.querySelector(".ev-door-n")?.textContent).toBe("0 / 1 已签到");
+  const sign = [...door.querySelectorAll(".ev-door-list button")].find((b) => b.textContent === "签到") as HTMLButtonElement;
+  sign.click();
+  await settle();
+  expect(asked).toContainEqual(["checkIn", READING, OTHER, {}]);
+
+  root?.unmount();
+  document.body.replaceChildren();
+  const manage = await open(api, `${READING}/manage/guests`);
+  await drawn(manage, ".ev-page");
+  expect(manage.querySelector(".ev-page")?.textContent).toContain("读书会");
+  expect(manage.querySelector(".ev-page")?.textContent).toContain("已通过 1");
+});
+
+test("someone with no identity sees the city's calendar and an event's public page; sharing and the calendar file carry its address", async () => {
+  const { api } = app([ev(TEA, OTHER, "茶会")]);
+  const guest: EventsApi = { ...api, me: "", pref: api.pref };
+  const box = await open(guest);
+  // No identity: no 你的活动 tab, only the calendar.
+  expect(box.querySelector(".ev-tabs")).toBeNull();
+  expect(box.querySelector(".ev-list")?.textContent).toContain("茶会");
+
+  root?.unmount();
+  document.body.replaceChildren();
+  const sheets: string[] = [];
+  const page = await open(guest, TEA, sheets);
+  await drawn(page, ".ev-page");
+  expect(page.querySelector(".ev-page")?.textContent).toContain("茶会");
+  (page.querySelector('.ev-appbar [aria-label="邀请"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(sheets.length).toBe(1), { timeout: 5000 });
+  expect(sheets[0]).toContain(`/events/${TEA}`);
+  expect(sheets[0]).toContain("复制链接");
+
+  // 添加到日历: the .ics names the event by its id and links back to it.
+  const e = api.world().get(TEA) as Ev;
+  const file = ics(e, `https://city.example/events/${TEA}`, Date.UTC(2026, 10, 18)) as string;
+  expect(file).toContain(`UID:${TEA}`);
+  expect(file).toContain("SUMMARY:茶会");
+  expect(file).toContain("LOCATION:天台");
+  expect(file).toContain("BEGIN:VEVENT");
+});

@@ -78,13 +78,15 @@ export function deckOf(ctx: Ctx): TapeApi {
       const view = await ctx.city.refresh();
       const to = view.did;
       const me = view.me ?? "";
-      const mine = me === "" ? { to, by: "\u0000" } : { to, by: me };
+      // Nobody on this device yet: no takes are theirs, and the host is asked nothing in nobody's name.
+      const mine = { to, by: me };
+      const own = <T>(list: (query: typeof mine) => Promise<T[]>): Promise<T[]> => (me === "" ? Promise.resolve([]) : list(mine));
       const [calendar, takes, parts, marks, items, setting] = await Promise.all([
         readCalendar(ctx.store, view),
-        Takes.list(ctx.store, mine),
-        Parts.list(ctx.store, mine),
-        Marks.list(ctx.store, mine),
-        Materials.list(ctx.store, mine),
+        own((q) => Takes.list(ctx.store, q)),
+        own((q) => Parts.list(ctx.store, q)),
+        own((q) => Marks.list(ctx.store, q)),
+        own((q) => Materials.list(ctx.store, q)),
         ctx.data.read(SETTING),
       ]);
       read = {
