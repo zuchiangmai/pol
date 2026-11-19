@@ -310,9 +310,14 @@ export default class CitiesService extends Service {
     return this.card()?.name;
   }
 
-  /** Whether the city admits every join at once: its card's word, else the config's. */
+  /** How the city admits joins: its card's word, else the config's. */
+  admission(): "open" | "manual" {
+    return (this.card()?.admit ?? this.config.admit) === "open" ? "open" : "manual";
+  }
+
+  /** Whether the city admits every join at once. */
   admitsAll(): boolean {
-    return (this.card()?.admit ?? this.config.admit) === "open";
+    return this.admission() === "open";
   }
 
   /**

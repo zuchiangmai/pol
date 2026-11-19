@@ -560,7 +560,11 @@ export function apply(ctx: Context, config: Config): void {
       const n = oldName(c);
       named = "none";
       const { about, logo } = oldLook(c);
-      const body = n === undefined ? undefined : { name: n, ...(about === "" ? {} : { about }), ...(logo === "" ? {} : { logo }) };
+      // With how the city admits joins on it, as a card the city signs itself has (packages/host cities.ts).
+      const body =
+        n === undefined
+          ? undefined
+          : { name: n, ...(about === "" ? {} : { about }), ...(logo === "" ? {} : { logo }), admit: cities.admission() };
       if (body && (await keepAsCity([{ type: CITY_CARD_TYPE, key: CITY_CARD_KEY, body }]))[0] === "ok") named = "signed";
     }
 
