@@ -614,7 +614,10 @@
   "12cigbfqj56": "Deleted",
   "299d6yk628i": "An event the city kept from the old version. Its host takes it over once they upgrade.",
   "2bu53iy382f": "Old version",
-  "0pypwi8eb0s": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
+  "0pypwi8eb0s": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands.",
+  "07x85pej784": "Published",
+  "0mhkq39hjq4": "Published",
+  "0zhenu8kl13": "No published events"
  },
  "door": {},
  "echo": {
@@ -2226,7 +2229,8 @@
   "1m113a6hexz": "Sign in to your account",
   "0zd0vfa0xo4": "I have an account",
   "1udrmi4n8t7": "Confirming",
-  "2er2aqoltuk": "You and {name} are now friends"
+  "2er2aqoltuk": "You and {name} are now friends",
+  "1sl096pnrk9": "Copy my code"
  },
  "garden": {
   "1gbu5qxgfb0": "{what} ×{n}",
@@ -4335,7 +4339,8 @@
   "0pk9ofe0ot3": "{n, plural, one {Show # older record} other {Show # older records}}",
   "1bz48wy1ls3": "{n, plural, other {signed by me}}",
   "1o6a5ib8quy": "{n, plural, one {waiting for an account record} other {waiting for account records}}",
-  "0gkglamv4x9": "Old version"
+  "0gkglamv4x9": "Old version",
+  "25nlzdazpu3": "Signed records"
  },
  "near": {
   "01vhkxkuipz": "Same network",

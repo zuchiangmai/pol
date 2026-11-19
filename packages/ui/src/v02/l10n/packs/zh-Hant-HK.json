@@ -156,7 +156,10 @@
   "25fn43ib7nb": "添加",
   "266uglo708w": "添加地點",
   "2e5hevpxmzg": "自動收入 · {name} 開啓",
-  "0pypwi8eb0s": "這場活動來自舊版，主辦還沒有升級，保持舊版的審核結果。"
+  "0pypwi8eb0s": "這場活動來自舊版，主辦還沒有升級，保持舊版的審核結果。",
+  "07x85pej784": "已發佈",
+  "0mhkq39hjq4": "已發佈",
+  "0zhenu8kl13": "暫無已發佈的活動"
  },
  "echo": {
   "1ehibwjsqvv": "視頻",
@@ -1579,7 +1582,6 @@
   "0dcdex7g6w5": "本機數據",
   "0ocwuzlgmzf": "隨 pol 發佈",
   "0vec21jotse": "可存 {n} 類文件",
-  "0zlx32xd5ax": "系統組件",
   "1bwk9nipvsj": "連接",
   "1neyk7psgmz": "界面",
   "1xvj1mfsplx": "啓用",

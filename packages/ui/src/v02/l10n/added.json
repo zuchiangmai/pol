@@ -58,6 +58,20 @@
   {
    "s": "这场活动来自旧版，主办还没有升级，保持旧版的审核结果。",
    "en": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
+  },
+  {
+   "s": "已发布",
+   "ctx": "标题：通过了、进了城的日历的活动",
+   "en": "Published"
+  },
+  {
+   "s": "已发布",
+   "ctx": "活动的审核状态：进了城的日历",
+   "en": "Published"
+  },
+  {
+   "s": "暂无已发布的活动",
+   "en": "No published events"
   }
  ],
  "events": [
@@ -432,6 +446,11 @@
    "s": "旧版",
    "ctx": "日志：本城替还没升级的作者保留的旧版内容",
    "en": "Old version"
+  },
+  {
+   "s": "签名记录",
+   "ctx": "页面标题：这台设备上全部已签名的记录",
+   "en": "Signed records"
   }
  ],
  "os": [
@@ -600,6 +619,12 @@
   {
    "s": "这一段没有录音文件",
    "en": "This part has no audio file"
+  }
+ ],
+ "friends": [
+  {
+   "s": "复制我的码",
+   "en": "Copy my code"
   }
  ]
 }
