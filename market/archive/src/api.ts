@@ -13,6 +13,7 @@ import {
   type Material,
   Materials,
   newKey,
+  notYet,
   type PAGE_SERVICES,
   Parts,
   readCalendar,
@@ -70,11 +71,11 @@ const EMPTY: World = {
 
 /** The words a refusal says (V0.2's where it had them). */
 export const NO = {
-  add: "不能添加到这里",
+  add: "无法添加到此处",
   set: "仅协调者可设置",
   mark: "没有权限",
   edit: "仅作者可修改",
-  talk: "不能在这里评论",
+  talk: "此处不可评论",
   empty: "请先输入内容",
   gone: "素材不存在",
   tape: "recordings are not carried yet",
@@ -525,7 +526,7 @@ export function archiveOf(
     readFile: (cid) => files.read(cid),
     design: (payload) => services.design(payload),
     async saveFlip() {
-      throw new Error(NO.tape);
+      throw notYet(NO.tape);
     },
   };
   return api;

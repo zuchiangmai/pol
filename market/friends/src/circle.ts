@@ -3,7 +3,7 @@
 // and kept in memory, so the view never waits. The compartment has no clock,
 // no timer and no network; the time is ctx.clock's.
 
-import type { AppContext, Item, Local, RecordType } from "@pol/app-kit";
+import { type AppContext, type Item, type Local, notYet, type RecordType } from "@pol/app-kit";
 import {
   type FriendGroup,
   type FriendPerson,
@@ -258,7 +258,7 @@ export function circleOf(ctx: Ctx, Knows: RecordType<KnowBody>, PetNames: Local<
       await load();
     },
     handOver: async () => {
-      throw new Error("handing over is not carried yet");
+      throw notYet("handing over is not carried yet");
     },
   };
 }

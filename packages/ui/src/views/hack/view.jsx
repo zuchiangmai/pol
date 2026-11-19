@@ -10,7 +10,7 @@ import { useTick, Raw } from "../../v02/lib/live.jsx";
 import { sigil } from "../../v02/lib/ui.js";
 import { inputValue, zoned } from "./lib/time.js";
 import { CRITERIA_MAX, LINKS_MAX, FILES_MAX, TITLE_MAX, LINE_MAX, ABOUT_MAX, NAME_MAX, TEAM_MAX } from "@pol/app-kit/views/hack";
-import { domain, fmt } from "../../v02/lib/i18n.js";
+import { clockOpts, domain, fmt } from "../../v02/lib/i18n.js";
 import { Deck } from "./deck.jsx";
 import { Unsent } from "../../v02/unsent.tsx";
 
@@ -24,7 +24,7 @@ const REF = /^[^~/]+~[^/]+$/;
 /* 评分标准：没写名字的那一项是总分；新开的黑客松默认三项，按开启的人的语言写进记录 */
 const critName = (c) => c.name || t("总分");
 const DEFAULT_CRITERIA = () => [t("创意", { $ctx: "评分标准" }), t("完成度", { $ctx: "评分标准" }), t("影响力", { $ctx: "评分标准" })].map((name) => ({ name, w: 1 }));
-const due = (x, e) => fmt.dateTime(x.due, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: e.tz });
+const due = (x, e) => fmt.dateTime(x.due, { month: "short", day: "numeric", ...clockOpts(), timeZone: e.tz });
 const two = (n) => fmt.number(n, { maximumFractionDigits: 2 });
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (x) { return u; } };
 
@@ -293,7 +293,7 @@ function Results({ os, api, e, x, run }) {
   return (
     <div className="hk-results">
       <h2 className="hk-title">{t("名次")}</h2>
-      <p className="hk-line">{x.open ? <span className="hk-tag ok">{t("已公布 {time}", { time: fmt.dateTime(x.open.at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: e.tz }) })}</span> : <span className="hk-tag warn">{t("未公布")}</span>}
+      <p className="hk-line">{x.open ? <span className="hk-tag ok">{t("已公布 {time}", { time: fmt.dateTime(x.open.at, { month: "short", day: "numeric", ...clockOpts(), timeZone: e.tz }) })}</span> : <span className="hk-tag warn">{t("未公布")}</span>}
         <span className="m">{x.mode === "rank" ? t("评委排名次") : t("评委多维度打分")}</span></p>
       {rows.length ? <ol className="plain hk-table">{rows.map((r) => <li key={r.id} className={openId === r.id ? "on" : ""}>
         <button type="button" className="hk-res" aria-expanded={openId === r.id} onClick={() => setOpen(openId === r.id ? "" : r.id)}>

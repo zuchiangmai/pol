@@ -11,7 +11,7 @@
 // pol's ai takes text only), and fetching a card's picture (the link service
 // gives the picture's address, and nothing fetches it for the person).
 
-import type { ServiceBridge } from "@pol/app-kit";
+import { notYet, type ServiceBridge } from "@pol/app-kit";
 import type { BlobRef, ValueMap } from "@pol/zu";
 
 /** What the page at a link says of itself. The picture is the address the page names; nothing fetches it. */
@@ -54,7 +54,7 @@ export interface ArchiveServices {
 }
 
 export const NO_AI = "本城尚未启用设计助手";
-export const NO_STT = "本城尚未启用语音转写";
+export const NO_STT = "本城尚未启用转写";
 export const NO_TAPES = "recordings are not carried yet: pol keeps no transcripts to translate";
 
 // ---------------------------------------------------------------- V0.2's server/ai.py
@@ -314,7 +314,7 @@ export function servicesOf(
       return ask(designPrompt(p), TOKENS[p.mode], true);
     },
     async translate() {
-      throw new Error(NO_TAPES);
+      throw notYet(NO_TAPES);
     },
     transcribing: () => bridge("svc.stt") !== undefined && here().resident,
     async transcribe(recording) {

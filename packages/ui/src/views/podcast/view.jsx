@@ -75,7 +75,7 @@ export function PodcastView({ os, api }) {
             ? <li key={e.guid}><EpForm ep={e} busy={busy} onSave={run((f) => api.editEpisode(e.guid, f))} onCancel={() => setMode("")}
               onRemove={run(async () => (await api.confirm(t("移除「{title}」？", { title: e.title }), t("移除后订阅者将不再看到此单集"), t("移除"))) ? api.removeEpisode(e.guid) : false)} /></li>
             : <li key={e.guid} className="pc-ep">
-              <span className="pc-ep-t"><b>{e.title}</b><span className="meta">{fmt.dateTime(e.at, { dateStyle: "medium", timeStyle: "short" })}{e.dur ? <> · {clock(e.dur)}</> : null}</span></span>
+              <span className="pc-ep-t"><b>{e.title}</b><span className="meta">{fmt.dateTime(e.at)}{e.dur ? <> · {clock(e.dur)}</> : null}</span></span>
               {e.at > Date.now() ? <span className="pc-chip">{t("待发布")}</span> : null}
               {s.hosted ? <button type="button" className="link" onClick={() => setMode(e.guid)}>{t("编辑")}</button> : null}
             </li>))}</ul> : mode === "ep" ? null : <p className="pc-empty">{t("暂无单集")}</p>}

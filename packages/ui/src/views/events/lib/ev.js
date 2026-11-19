@@ -2,7 +2,7 @@
    pol: the fold itself (events(), hostLists, roster, apply) is not here: it is the app's, rewritten in strict
    TypeScript in market/events/src/fold.ts, and the view gets its output through api.world(). An event's id in
    pol is its ref (`<host DID>~<key>`), not a hex fingerprint, so hue() also hashes ids that are not hex. */
-import { domain, locale } from "../../../v02/lib/i18n.js";
+import { domain, fmt as words, locale } from "../../../v02/lib/i18n.js";
 
 const t = domain("os");
 export const HOUR = 3600e3;
@@ -122,15 +122,9 @@ export const weekday = (wd, style = "short") => df({ weekday: style }).format(Da
 export function weekStart() {
   try { const l = new Intl.Locale(locale()), w = l.getWeekInfo ? l.getWeekInfo() : l.weekInfo; return w ? w.firstDay % 7 : 0; } catch (x) { return 0; }
 }
-/* 给人看的钟点，按语言的习惯：用 24 小时制的（简体、德、日、俄…）照旧写 08:00、19:30；
-   用 12 小时制的（英文 7:30 PM、繁体 下午7:30、韩文 오후 7:30）交给 Intl。填进 <input type="time"> 的值、比大小还用 hm */
-const cycles = new Map();
-const twelve = () => {
-  const loc = locale();
-  if (!cycles.has(loc)) { let c = "h23"; try { c = new Intl.DateTimeFormat(loc, { hour: "numeric" }).resolvedOptions().hourCycle || "h23"; } catch (e) { /* 认不得的语言按 24 小时 */ } cycles.set(loc, c === "h11" || c === "h12"); }
-  return cycles.get(loc);
-};
-export const clock = (w) => (twelve() ? df({ hour: "numeric", minute: "2-digit" }).format(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi)) : hm(w));
+/* pol：给人看的钟点，各处一种写法（i18n.js 的 fmt.clock：12 小时制的语言写下午7:30、7:30 PM，中文不补零写 9:30，别的照旧写 08:00）。
+   墙上时间已经换好了时区，这里当 UTC 排。填进 <input type="time"> 的值、比大小还用 hm */
+export const clock = (w) => words.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 /* 9月28日 / Sep 28 */
 export const mdLabel = (w) => wallFmt(w, { month: "short", day: "numeric" });
 /* 9月28日周一 / Mon, Sep 28 */

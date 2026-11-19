@@ -16,7 +16,7 @@
 // meanwhile (pol's duty, not the app's: nothing here refuses for want of a
 // network).
 
-import { type AppContext, type Item, Names, type PAGE_SERVICES, SITE_NAME, type Space } from "@pol/app-kit";
+import { type AppContext, type Item, notYet as kitNotYet, Names, type PAGE_SERVICES, refusal, SITE_NAME, type Space } from "@pol/app-kit";
 import type {
   Block,
   CardDraft,
@@ -60,7 +60,7 @@ export const NO_PREPARED =
 export const NO_LINK_PICTURES = "pictures are not fetched from links yet: the city's link service gives a picture's address, not its bytes";
 export const NO_PLOTS = "other sites under a name are not served yet: the city's host serves only the garden at /@name";
 /** Why publishing is refused to a person with no name in the city: the name is the site's address (/@name). */
-export const NO_NAME = "请先取一个名字";
+export const NO_NAME = "请先设置名字";
 
 const ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789";
 const enc = new TextEncoder();
@@ -442,7 +442,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   // The host's word when it could be asked; else the name this device holds the person's record of.
   const handle = (): string => (space() ? (space()?.name ?? "") : (read?.named ?? ""));
   const hosted = (): boolean => ctx.city.now().resident;
-  const noHost = (): string => `仅${ctx.city.now().label}居民可发布`;
+  const noHost = (): Error => refusal("仅{city}居民可发布", { city: ctx.city.now().label });
 
   /** The card as publishing would sign it. */
   const cardToSign = (): CardRecord => {
@@ -590,14 +590,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   /** A refusal from the city's host in the person's words: over the quota is said as V0.2 said it. */
   const passOn = (err: unknown): Error => {
     const quota = space()?.quota;
-    if (/\bfull\b/.test(said(err))) return new Error(`空间不足，此服务器为你提供 ${Math.floor((quota ?? 0) / MB)} MB`);
+    if (/\bfull\b/.test(said(err))) return refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor((quota ?? 0) / MB) });
     return err instanceof Error ? err : new Error(said(err));
   };
 
   const publish = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
     if (me() === "") throw new Error("请先解锁身份");
-    if (!hosted()) throw new Error(noHost());
+    if (!hosted()) throw noHost();
     // The site is at /@name: with no name it would have no address.
     if (handle() === "") throw new Error(NO_NAME);
     publishing = true;
@@ -610,10 +610,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
         root: snap.root,
         pages: snap.pages.map((page) => ({ ...page, blocks: page.blocks.filter((b) => b.type !== "image") })),
       });
-      if (words > TEXT_MAX) throw new Error(`文字过多（${Math.round(words / 1000)} KB），请分页后重新发布`);
+      if (words > TEXT_MAX) throw refusal("文字过多（{kb} KB），请分页后重新发布", { kb: Math.round(words / 1000) });
       // The person's space on the city's host: over its quota, the host would refuse every record; say so first.
       const room = await ctx.garden.mine().catch(() => undefined);
-      if (room && room.used + bytesOf(snap) > room.quota) throw new Error(`空间不足，此服务器为你提供 ${Math.floor(room.quota / MB)} MB`);
+      if (room && room.used + bytesOf(snap) > room.quota)
+        throw refusal("空间不足，此服务器为你提供 {mb} MB", { mb: Math.floor(room.quota / MB) });
       const listed: Record<string, FileRef> = {};
       const { snap: signed, swap } = await withMedia(snap, listed);
       let id: string;
@@ -659,7 +660,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   };
 
   const unpublish = async (plot = ""): Promise<boolean> => {
-    if (plot !== "") throw new Error(NO_PLOTS);
+    if (plot !== "") throw kitNotYet(NO_PLOTS);
     const p = personOf(me());
     const head = headOf(p);
     if (!head || head.body.off) return false;
@@ -672,7 +673,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   };
 
   const reshow = async (id: string): Promise<void> => {
-    if (!hosted()) throw new Error(noHost());
+    if (!hosted()) throw noHost();
     const p = personOf(me());
     const index = p.indexes.find((i) => i.cid === id);
     const site = index ? versionOf(p, me(), index) : null;
@@ -723,8 +724,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   /** Takes a name: the city's host decides who was first, so the record waits for its word (confirmed). */
   const takeName = async (name: string): Promise<void> => {
     if (me() === "") throw new Error("请先解锁身份");
-    if (!hosted()) throw new Error(noHost());
-    if (!SITE_NAME.test(name)) throw new Error("2 到 32 位：小写字母、数字、-");
+    if (!hosted()) throw noHost();
+    if (!SITE_NAME.test(name)) throw new Error("网站名只限小写字母、数字和连字符");
     await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
     names.delete(name);
     await load();
@@ -856,7 +857,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   };
 
   const notYet = (why: string) => async (): Promise<never> => {
-    throw new Error(why);
+    throw kitNotYet(why);
   };
 
   return {
@@ -939,7 +940,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     unpublish,
     reshow,
     async showForm(kind) {
-      if (kind === "static") throw new Error(NO_UPLOAD);
+      if (kind === "static") throw kitNotYet(NO_UPLOAD);
       const last = lastOf(personOf(me()), "garden");
       if (last) await reshow(last.cid);
     },
@@ -980,9 +981,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
       return last ? treeOf(last) : null;
     },
     async uploadSite(_list, plot = "") {
-      if (!hosted()) throw new Error(noHost());
+      if (!hosted()) throw noHost();
       // Keeping the files would work; no one could see the site: the host does not serve one (files.ts NO_UPLOAD).
-      throw new Error(plot !== "" ? NO_PLOTS : NO_UPLOAD);
+      throw kitNotYet(plot !== "" ? NO_PLOTS : NO_UPLOAD);
     },
     reader,
   } satisfies GardenApi & { readonly short: string; readonly reader: GardenReader };

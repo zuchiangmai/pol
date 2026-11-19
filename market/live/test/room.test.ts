@@ -54,6 +54,8 @@ test("the room answers at once, from what it read: the event, residents' thought
   // Before anything is read: nothing, no waiting, and the view may still say it is looking.
   expect(api.world().size).toBe(0);
   expect(api.online()).toBe(true);
+  // Nothing read yet: the list waits instead of saying no event is on.
+  expect(api.settled()).toBe(false);
 
   device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, at: NOW - 60_000, body: { event: EVENT, text: "先讲问题" } });
   device.seed(GUEST, { type: "live/say", key: "s2", to: CITY, at: NOW - 30_000, body: { event: EVENT, text: "再讲方案" } });
@@ -64,6 +66,7 @@ test("the room answers at once, from what it read: the event, residents' thought
 
   const e = await read(api);
   expect(api.online()).toBe(false);
+  expect(api.settled()).toBe(true);
   expect(e).toMatchObject({ title: "圆桌", polis: CITY, review: "ok", hosts: [HOST] });
   expect([...e.going]).toEqual([HOST]);
   const s = api.stateOf(e);

@@ -30,7 +30,7 @@ test("records on their way get a word only once they have taken a moment", () =>
 
 test("a time is said as a person says it on that day", () => {
   expect(clockOf(at("2026-11-18T21:24:00"), NOW)).toBe("今天 21:24");
-  expect(clockOf(at("2026-11-17T09:05:00"), NOW)).toBe("昨天 09:05");
+  expect(clockOf(at("2026-11-17T09:05:00"), NOW)).toBe("昨天 9:05");
   expect(clockOf(at("2026-11-16T21:10:00"), NOW)).toBe("11月16日 21:10");
   // Just after midnight, a time before midnight is yesterday's.
   expect(clockOf(at("2026-11-18T23:59:00"), at("2026-11-19T00:01:00"))).toBe("昨天 23:59");

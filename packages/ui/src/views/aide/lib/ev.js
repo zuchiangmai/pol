@@ -3,7 +3,7 @@
    (market/aide/src/assist.ts) and hands the view events already folded (@pol/app-kit/views/aide, AideEvent).
    Three things are pol's, marked where they are: an event's phase knows no host's steps, a host is the one who
    signed the event, and an id that is not a fingerprint still gets a colour. */
-import { locale } from "../../../v02/lib/i18n.js";
+import { fmt as words, locale } from "../../../v02/lib/i18n.js";
 
 export const HOUR = 3600e3;
 const fmts = new Map();
@@ -30,14 +30,9 @@ const df = (opts) => {
 export const wallFmt = (w, opts) => df(opts).format(Date.UTC(w.y, w.mo - 1, w.d ?? 1));
 /* 星期几：0 是周日（2023-01-01 是周日） */
 export const weekday = (wd, style = "short") => df({ weekday: style }).format(Date.UTC(2023, 0, 1 + wd));
-/* 给人看的钟点，按语言的习惯：用 24 小时制的照旧写 08:00、19:30；用 12 小时制的交给 Intl */
-const cycles = new Map();
-const twelve = () => {
-  const loc = locale();
-  if (!cycles.has(loc)) { let c = "h23"; try { c = new Intl.DateTimeFormat(loc, { hour: "numeric" }).resolvedOptions().hourCycle || "h23"; } catch (e) { /* 认不得的语言按 24 小时 */ } cycles.set(loc, c === "h11" || c === "h12"); }
-  return cycles.get(loc);
-};
-export const clock = (w) => (twelve() ? df({ hour: "numeric", minute: "2-digit" }).format(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi)) : hm(w));
+/* pol：给人看的钟点，各处一种写法（i18n.js 的 fmt.clock：12 小时制的语言写下午7:30、7:30 PM，中文不补零写 9:30，别的照旧写 08:00）。
+   墙上时间已经换好了时区，这里当 UTC 排。填进 <input type="time"> 的值、比大小还用 hm */
+export const clock = (w) => words.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 /* 9月28日周一 / Mon, Sep 28 */
 export const dayLabel = (w) => wallFmt(w, { month: "short", day: "numeric", weekday: "short" });
 

@@ -3,13 +3,13 @@
 import { esc } from "../../v02/lib/ui.js";
 import { offHtml } from "../../v02/lib/city-off.js";
 import { shrink } from "../../v02/lib/image.js";
-import { domain, fmt } from "../../v02/lib/i18n.js";
+import { clockOpts, domain, fmt } from "../../v02/lib/i18n.js";
 import { linkParts } from "./lib/arc.js";
 import { zoneOk } from "./lib/ev.js";
 import { cleanPoster, draftPoster, drawPoster, posterCatalog, posterThemes } from "./lib/poster.js";
 
 const t = domain("archive");
-const whenOf = (e) => fmt.dateTime(e.start, { month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", timeZone: zoneOk(e.tz) ? e.tz : undefined });
+const whenOf = (e) => fmt.dateTime(e.start, { month: "long", day: "numeric", weekday: "short", ...clockOpts(), timeZone: zoneOk(e.tz) ? e.tz : undefined });
 const small = (src, max = 256) => new Promise((ok) => {
   const i = new Image();
   i.onload = () => { const k = Math.min(1, max / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement("canvas");

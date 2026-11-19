@@ -287,7 +287,7 @@ export function deskOf(ctx: Ctx): Desk {
         if (x.open) throw new Error("已公布结果");
         if (projectOf(x, pid).members.has(me())) throw new Error("仅评委可评分");
         if (marks.length !== x.criteria.length || !marks.every((v) => Number.isInteger(v) && v >= 1 && v <= 5)) {
-          throw new Error("每项 1–5 分");
+          throw new Error("每项须为 1–5 分");
         }
         await Scores.put(ctx.store, { key: pid, to: ctx.city.now().did, body: { scores: [...marks] } });
       }),

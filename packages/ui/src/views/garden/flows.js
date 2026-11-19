@@ -6,7 +6,7 @@ import { esc, qr, download } from "../../v02/lib/ui.js";
 import { shrink, squareAvatar } from "../../v02/lib/image.js";
 import { strip } from "../../v02/lib/strip.js";
 import { sigil } from "../../v02/lib/sigil.js";
-import { domain, fmt } from "../../v02/lib/i18n.js";
+import { clockOpts, domain, fmt } from "../../v02/lib/i18n.js";
 import { publicOrigin, shownHost } from "../../v02/lib/address.js";
 import * as D from "./lib/garden.js";
 import { dataUrlBytes } from "./lib/site.js";
@@ -37,7 +37,7 @@ export function flows(os, api, handleOutlet = outlet()) {
   const addressOf = (plot = "") => "/@" + (api.handle() || api.short) + (plot ? "/" + plot : "");
   const url = (plot = "") => publicOrigin() + addressOf(plot);
   const stamp = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
-  const day = (ts) => fmt.dateTime(ts, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const day = (ts) => fmt.dateTime(ts, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts() });
   const untitled = () => t("未命名");
   const noHost = () => { const c = os.city.host(); return c ? t("仅{city}居民可发布", { city: c.name }) : t("仅此服务器所属城的居民可发布网站", { $note: "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发园地、网站" }); };
   const notSent = () => t("发布失败");

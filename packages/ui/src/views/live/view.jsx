@@ -22,7 +22,7 @@ const ID = /^[^/~]+~[^/]+$/;
 const going = (e, now) => { const p = phase(e, now); return p === "live" || p === "due" || (p === "upcoming" && e.start - now <= 2 * HOUR); };
 /* 谁写的这条想法：署了名的写名字，主办用本人写的写「主办」，别的是匿名 */
 const whoSaid = (os, e, x) => (x.named ? os.name(x.by) : moderates(e, x.by) ? t("主办") : t("匿名"));
-const hhmm = (e, at) => fmt.dateTime(at, { hour: "numeric", minute: "2-digit", timeZone: e.tz });
+const hhmm = (e, at) => fmt.clock(at, e.tz);
 
 export function LiveView({ os, sub, api }) {
   const tick = useTick(os, ["ev/*", "live/*", "tape/*", "id/*", "name/*"], { every: 30000, also: [api.onChange] });
@@ -66,10 +66,10 @@ function Picker({ os, api, w }) {
       <div className="lv-list">
         {list.length ? list.map((e) => (
           <a key={e.id} className="lv-card" href={"/live/" + e.id}>
-            <span className="lv-card-t"><b>{e.title || t("未命名")}</b><span>{fmt.dateTime(e.start, { timeStyle: "short", timeZone: e.tz })}{e.place ? " · " + e.place : ""}</span></span>
+            <span className="lv-card-t"><b>{e.title || t("未命名")}</b><span>{hhmm(e, e.start)}{e.place ? " · " + e.place : ""}</span></span>
             {isHost(e, me) ? <span className="lv-tag">{t("主办", { $ctx: "小标记：我在这一场的角色" })}</span> : null}
             <ChevronRight size={18} aria-hidden="true" />
-          </a>)) : <p className="lv-empty">{t("当前没有进行中的活动")}</p>}
+          </a>)) : <p className="lv-empty">{os.city.ready() && api.settled() ? t("当前没有进行中的活动") : t("正在载入…")}</p>}
       </div>
     </div>);
 }

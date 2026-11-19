@@ -25,6 +25,7 @@ import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from
 import { shortName, signalled } from "./os.ts";
 import { type Said, type Sayer, SheetHost, sayer, Toast } from "./overlay.tsx";
 import { Root, type Shown } from "./root.tsx";
+import { withSaid } from "./said/index.ts";
 import { bootL10n } from "./v02/l10n/load.js";
 import { backdrop } from "./v02/lib/sheet-core.js";
 import { VERSION } from "./version.ts";
@@ -496,8 +497,9 @@ export class UiService extends Service {
           ctx.logger("ui").warn(`${s.plugin} shows ${s.view} as its page, and has a page already`);
           continue;
         }
-        // The app's side of the view is its inject face, as in dsh: the view gets `os` and `api` as props.
-        const face = { os: osFor(s.plugin), api: s.api };
+        // The app's side of the view is its inject face, as in dsh: the view gets `os` and `api` as props. What the
+        // api's methods throw is said in the person's words (said/index.ts).
+        const face = { os: osFor(s.plugin), api: withSaid(s.api, s.plugin) };
         const children = Object.fromEntries((view.places ?? []).map((name) => [name, { kind: "list", scope: "root" }] as const));
         const options = {
           ...(page ? { name: "city.app", key: s.plugin } : { name: view.slot as string, id: key, order: view.order ?? 0 }),

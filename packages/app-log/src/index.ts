@@ -65,7 +65,8 @@ const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
   gone: "签名者的身份查不到。",
 };
 const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
-const NO_TRANSPORT = "当面传递要等设备之间的直连，pol 还没有这条路。现在请用导出和导入。";
+/** Handing records over in person waits on a direct link between devices, which pol does not have yet (pol-said). */
+const NO_TRANSPORT = "暂不支持当面传递，请使用导出和导入。";
 
 interface Held {
   readonly record: LogRecord;

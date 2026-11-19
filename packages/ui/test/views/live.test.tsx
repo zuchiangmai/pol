@@ -123,6 +123,7 @@ function room(me = ME, resident = true, over: Partial<LiveRoom> = {}) {
     canSay: () => resident,
     myAlias: () => me,
     online: () => false,
+    settled: () => true,
     placed: (_e, s) => {
       const people = new Set<string>();
       for (const x of s.says.values()) for (const who of [x.by, ...x.likes]) people.add(who);
@@ -174,6 +175,29 @@ test("without an event, the page lists the events running now", async () => {
   await drawn(box, ".lv-card");
   expect(box.querySelector(".lv-card b")?.textContent).toBe("圆桌");
   expect(box.querySelector(".lv-card")?.getAttribute("href")).toBe(`/live/${EVENT}`);
+});
+
+test("on a cold load the list waits for the room's first reading before it says nothing is on", async () => {
+  // The room has not read the city's events yet: nothing is known to be on, so nothing is said to be off.
+  let read = false;
+  const world = new Map<string, LiveEvent>();
+  const listeners = new Set<() => void>();
+  const { api } = room(ME, true, {
+    world: () => world,
+    settled: () => read,
+    online: () => !read,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  });
+  const box = await draw(api);
+  await drawn(box, ".lv-empty");
+  expect(box.querySelector(".lv-empty")?.textContent).toBe("正在载入…");
+  // Read, with nothing on: now it says so.
+  read = true;
+  for (const listener of listeners) listener();
+  await vi.waitFor(() => expect(box.querySelector(".lv-empty")?.textContent).toBe("当前没有进行中的活动"));
 });
 
 test("an event's page shows its thoughts; writing one and liking another reach the app", async () => {

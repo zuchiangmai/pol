@@ -22,7 +22,7 @@
 // origin (lib/former.ts openExisting: IndexedDB "sibian-os-<first 16>"). Health
 // reads the record and signs none; reading needs no grant.
 
-import type { AppContext, Local, RecordType } from "@pol/app-kit";
+import { type AppContext, type Local, notYet, type RecordType } from "@pol/app-kit";
 import type { HealthApi, HealthResult } from "@pol/app-kit/views/health";
 
 type Ctx = AppContext<"store" | "city" | "clock" | "data" | "random">;
@@ -149,7 +149,7 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthApi {
       await Received.put(ctx.data, result, { at: ctx.clock.now() });
       await load();
     },
-    detach: (type) => Promise.reject(new Error(`pol signs records only; a detached ${type} statement for V0.2's lab backend is not made`)),
+    detach: (type) => Promise.reject(notYet(`pol signs records only; a detached ${type} statement for V0.2's lab backend is not made`)),
     load: reload,
     watch(listener) {
       listeners.add(listener);

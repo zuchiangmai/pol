@@ -16,7 +16,7 @@ const t = domain("live");
 const POLL = 10000, BUSY = 5000;
 
 /** The room's readers and doers, forwarded one by one (the room may be a membrane: it is not spread or copied). */
-const KEYS = ["world", "stateOf", "look", "onChange", "mine", "canSay", "myAlias", "online", "placed", "say", "like", "hide", "restore",
+const KEYS = ["world", "stateOf", "look", "onChange", "mine", "canSay", "myAlias", "online", "settled", "placed", "say", "like", "hide", "restore",
   "seed", "collect", "aiOn", "view", "viewState", "pending", "viewOnce", "tick", "ask", "sttOn", "onAir", "captions"];
 
 /** The api V0.2's view.jsx was written against: the app's room, and what the page adds to it. */

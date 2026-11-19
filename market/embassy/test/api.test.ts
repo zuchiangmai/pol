@@ -88,7 +88,7 @@ test("someone who holds no office is refused in the operation itself, and signs 
   expect(api.mine()).toEqual([]);
   const [join] = city(api).pending;
 
-  await expect(api.invite()).rejects.toThrow("只有邀请人和协调者能邀请。");
+  await expect(api.invite()).rejects.toThrow("仅协调者和邀请人可邀请");
   await expect(api.admit(join as never)).rejects.toThrow();
   await expect(api.appoint(CY, "curator", true)).rejects.toThrow();
   await expect(api.vote(ADA, false)).rejects.toThrow();
@@ -139,7 +139,7 @@ test("an invitation is withdrawn by the one who opened it, not by another", asyn
   device.as(ADA, ["coordinator"]);
   const other = await apiOf(device);
   const open = city(other).invites.find((i) => !i.revoked);
-  await expect(other.revoke(open as never)).rejects.toThrow("只有开这份邀请的人能撤回");
+  await expect(other.revoke(open as never)).rejects.toThrow("仅开设此邀请的人可撤回");
   expect(device.records(INVITE_TYPE)).toHaveLength(1);
 });
 
@@ -154,7 +154,7 @@ test("what pol lacks throws an error that names it", async () => {
   await expect(api.decline(join as never, "")).rejects.toThrow(/^pol has no record for declining a join/);
   await expect(api.seat("a guest", 0)).rejects.toThrow(/^pol has no named visa/);
   // A host that runs no ai service has no key to set.
-  await expect(api.setKey("deepseek", "x")).rejects.toThrow("这台主机没有提供这项服务");
+  await expect(api.setKey("deepseek", "x")).rejects.toThrow("此主机未提供该服务");
   expect(device.records(ROLE_TYPE)).toHaveLength(before);
 });
 
@@ -309,7 +309,7 @@ test("a coordinator changes the city's card: it shows at once, the log says who,
   expect(city(api).name).toBe("清迈");
   device.as(BOB, []);
   const other = await apiOf(device);
-  await expect(other.edit("name", "Bob's")).rejects.toThrow("只有协调者能改城的资料");
+  await expect(other.edit("name", "Bob's")).rejects.toThrow("仅协调者可修改城的资料");
   await expect(api.edit("name", "x".repeat(41))).rejects.toThrow();
 });
 
@@ -352,7 +352,7 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   const other = await apiOf(device);
   await settle();
   expect(other.keys()).toEqual({});
-  await expect(other.setKey("deepseek", "sk-bob")).rejects.toThrow("只有协调者能配置城的密钥");
+  await expect(other.setKey("deepseek", "sk-bob")).rejects.toThrow("仅协调者可配置密钥");
 });
 
 test("a coordinator says how joins are admitted, on the city's card; the log says who changed it", async () => {
@@ -403,6 +403,6 @@ test("a coordinator takes the city off the public list and puts it back, on the 
   // Someone who holds no coordinator's office cannot.
   device.as(BOB, []);
   const other = await apiOf(device);
-  await expect(other.setOpen({ on: false })).rejects.toThrow("只有协调者能改城的资料");
+  await expect(other.setOpen({ on: false })).rejects.toThrow("仅协调者可修改城的资料");
   expect(signedBy(device, "pol/card", BOB)).toEqual([]);
 });

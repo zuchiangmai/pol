@@ -13,7 +13,7 @@
 // for is said on that record, in the page that lists it.
 
 import type { SyncStatus } from "@pol/device";
-import { domain, fmt } from "@pol/ui/words";
+import { clockOpts, domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
 import { type FoundCity, type KnownCity, originOf } from "./shell/cities.ts";
 
@@ -47,7 +47,7 @@ export function clockOf(at: number, now: number): string {
   const days = Math.round((day(now) - day(at)) / 86_400_000);
   if (days === 0) return tShell("今天 {time}", { time: clock });
   if (days === 1) return tShell("昨天 {time}", { time: clock });
-  return fmt.dateTime(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return fmt.dateTime(at, { month: "short", day: "numeric", ...clockOpts() });
 }
 
 /** How old what the device holds is while the city cannot be reached: 更新于 今天 21:24. */

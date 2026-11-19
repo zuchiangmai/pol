@@ -114,7 +114,7 @@ test("signing up: going at once, or waiting for a host when it asks; a host's no
   device.as(GUEST);
   await api.join(one(api, id));
   expect(one(api, id).people.get(GUEST)?.status).toBe("pending");
-  await expect(api.decide(one(api, id), [GUEST], true)).rejects.toThrow("只有主办能这样做");
+  await expect(api.decide(one(api, id), [GUEST], true)).rejects.toThrow("仅主办可执行此操作");
 
   device.as(HOST, ["coordinator"]);
   device.tick(1000);
@@ -164,7 +164,7 @@ test("a sign-up after it began does not count, a full event takes no more, a can
 
   const full = one(api, `${HOST}~full`);
   expect([...full.going.keys()]).toEqual(["did:zu:early"]);
-  await expect(api.join(full)).rejects.toThrow("人数已满");
+  await expect(api.join(full)).rejects.toThrow("名单已满");
   expect(one(api, `${HOST}~begun`).people.size).toBe(0);
   await expect(api.join(one(api, `${HOST}~begun`))).rejects.toThrow("报名已截止");
   expect(one(api, `${HOST}~off`).state).toBe("cancelled");
@@ -223,7 +223,7 @@ test("making, editing and copying an event; someone not in office waits for revi
   expect(made?.body).toMatchObject({ title: "读书会", tz: "Asia/Bangkok", tags: ["读书", "夜聊"], plan: 12, tint: "teal", motif: "dots" });
   expect(id).toBe(`${GUEST}~${made?.header.key}`);
   expect(one(api, id)).toMatchObject({ host: GUEST, review: "wait", hosts: [GUEST], everListed: false });
-  await expect(api.create({ title: "  ", start: at(20, 19) })).rejects.toThrow("请填写活动名称");
+  await expect(api.create({ title: "  ", start: at(20, 19) })).rejects.toThrow("请先填写活动名称");
   await expect(api.create({ title: "倒着", start: at(20, 19), end: at(20, 18) })).rejects.toThrow("结束时间须晚于开始时间");
 
   // The host edits: the event's own record is written again, and what the edit did not name stays.
@@ -233,7 +233,7 @@ test("making, editing and copying an event; someone not in office waits for revi
   expect(one(api, id)).toMatchObject({ place: "图书室", tags: ["读书", "夜聊"], tz: "Asia/Bangkok", agenda: [{ title: "分享" }] });
   // Someone else cannot.
   device.as(HOST);
-  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("只有主办能这样做");
+  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅主办可执行此操作");
 
   // A copy a week later: the run sheet moves along, the poster stays.
   device.as(GUEST);
@@ -272,7 +272,7 @@ test("co-hosts: the first host names them, they edit and check people in, and th
   expect(device.records("ev/edit").filter((r) => r.header.by === COHOST)).toHaveLength(1);
   expect(one(api, id)).toMatchObject({ title: "读书夜", place: "图书室", host: HOST });
   expect(await api.hostNow(one(api, id))).toBe(true);
-  await expect(api.setHosts(one(api, id), [COHOST])).rejects.toThrow("只有首位主办或本城的策展人、协调者能改主办名单");
+  await expect(api.setHosts(one(api, id), [COHOST])).rejects.toThrow("仅首位主办、本城策展人和协调者可修改主办名单");
 
   // A co-host checks someone in; the other apps' calendar (readCalendar) sees the edit and the check-in.
   device.seed(GUEST, { type: "ev/join", key: id, to: CITY, at: NOW - 30_000, body: {} });
@@ -292,7 +292,7 @@ test("co-hosts: the first host names them, they edit and check people in, and th
   expect(one(api, id).hosts).toEqual([COHOST]);
   device.as(HOST);
   expect(await api.hostNow(one(api, id))).toBe(false);
-  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("只有主办能这样做");
+  await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("仅主办可执行此操作");
 });
 
 test("review: a curator or coordinator lets an event onto the calendar or sends it back; no one else counts", async () => {
@@ -302,7 +302,7 @@ test("review: a curator or coordinator lets an event onto the calendar or sends 
   const api = await apiOn(device);
   const id = `${GUEST}~k1`;
   expect(one(api, id).review).toBe("wait");
-  await expect(api.review(one(api, id), true)).rejects.toThrow("只有本城的策展人、协调者能审核活动");
+  await expect(api.review(one(api, id), true)).rejects.toThrow("仅本城策展人和协调者可审核活动");
 
   device.as("did:zu:curator", ["curator"]);
   await api.review(one(api, id), false, "地点不清楚");
@@ -376,7 +376,7 @@ test("check-in: a host checks in those going, lets in and checks in, puts someon
 
   // Someone who is not a host checks no one in.
   device.as(GUEST);
-  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("只有主办能这样做");
+  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("仅主办可执行此操作");
 });
 
 test("cancelling, restoring and taking an event away; the old page's calendar agrees", async () => {

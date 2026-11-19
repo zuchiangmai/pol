@@ -215,7 +215,7 @@ export function deckOf(ctx: Ctx): TapeApi {
   /** The person's own take, by ref; throws when it is someone else's or unknown. */
   const own = (take: string): Take => {
     const found = read?.takes.get(take);
-    if (found === undefined || found.by !== me()) throw new Error("这段录音不是你录的");
+    if (found === undefined || found.by !== me()) throw new Error("这段录音不是你录制的");
     return found;
   };
   const partsOf = (take: string): Part[] => (read?.parts ?? []).filter((p) => p.body.take === take);
@@ -271,7 +271,7 @@ export function deckOf(ctx: Ctx): TapeApi {
     async begin(event, take) {
       if (read === undefined) await load();
       const e = read?.world.get(event);
-      if (e === undefined || !recordable(e)) throw new Error("你不能为这一场录音");
+      if (e === undefined || !recordable(e)) throw new Error("你不能为这场活动录音");
       const now = ctx.clock.now();
       const key = newKey(now, event);
       const tr = trLang(take.tr);
@@ -316,13 +316,14 @@ export function deckOf(ctx: Ctx): TapeApi {
       await load();
     },
     async transcribe(take, n) {
-      const t = own(take);
+      own(take);
       const part = partsOf(take).find((p) => p.body.n === n);
       if (part?.body.blob === undefined) throw new Error("这一段没有录音文件");
       const service = stt();
       if (service === undefined) throw new Error(NO_STT);
       const { job } = await service.call("start", { ref: part.body.blob.ref, mime: part.body.mime });
-      if (typeof job !== "string" || job === "") throw new Error(`the speech-to-text service gave no job for ${t.key}-p${n}`);
+      // The service answered without a job: said as V0.2 said a transcription that did not come out.
+      if (typeof job !== "string" || job === "") throw new Error("转写失败，请重试");
       return job;
     },
     async heard(take, n, job): Promise<TapeHeard> {
