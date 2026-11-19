@@ -3,7 +3,9 @@
 // uninstalls (zumind 0123). Each app is a row named @app/<id>, its intercept
 // what the person agreed to at install, and its code runs in its own SES
 // compartment behind the facade (zumind 0132). An installed app follows its
-// publisher's newer listing (0108). What goes wrong with an app is kept
+// publisher's newer listing (0108) when what the person agreed to covers what
+// the new version asks for (covers.ts); otherwise the version installed goes
+// on running and the newer one waits for the person to agree. What goes wrong with an app is kept
 // against it, to show where it happens (0127). The roster stays on this
 // device (0121): in localStorage where there is one, in memory otherwise.
 // It also lists the rows that came with pol, for the workshop's 已装.
@@ -12,6 +14,7 @@ import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { loadInCompartment } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
+import { more, moreServices } from "./covers.ts";
 import type { Listing } from "./market.ts";
 import { VERSION } from "./version.ts";
 import { v } from "./view.ts";
@@ -39,6 +42,8 @@ export interface Installed {
   readonly code: string;
   /** What the person agreed to: the row's intercept. */
   readonly grants: Readonly<Record<string, unknown>>;
+  /** The city services the version agreed to names; absent on what was installed before they were kept. */
+  readonly services?: readonly string[];
   /** Installed because the city sets it as a default. */
   readonly byDefault: boolean;
   readonly icon: string;
@@ -50,6 +55,19 @@ export interface Installed {
 export interface AppStatus extends Installed {
   /** What went wrong when it last loaded; undefined when it runs. */
   readonly error: string | undefined;
+  /** A newer version that asks for more than the person agreed to; undefined when there is none. */
+  readonly waiting: Waiting | undefined;
+}
+
+/** A newer version that waits for the person to agree: the installed one goes on running meanwhile. */
+export interface Waiting {
+  readonly version: string;
+  /** The listing's CID. */
+  readonly listing: string;
+  /** Only what it asks for beyond what was agreed to, in the shape of a row's intercept. */
+  readonly grants: Readonly<Record<string, unknown>>;
+  /** The city services it names that the version agreed to did not. */
+  readonly services: readonly string[];
 }
 
 /** A row of this device's tree that is no installed app: it came with pol. */
@@ -99,6 +117,8 @@ export class AppsService extends Service {
   private readonly key: string;
   private roster: Roster = { apps: [], removed: [] };
   private readonly errors = new Map<string, string>();
+  /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
+  private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
   /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
@@ -125,7 +145,7 @@ export class AppsService extends Service {
   }
 
   list(): AppStatus[] {
-    return this.roster.apps.map((app) => ({ ...app, error: this.errors.get(app.id) }));
+    return this.roster.apps.map((app) => ({ ...app, error: this.errors.get(app.id), waiting: this.waiting.get(app.id)?.more }));
   }
 
   /** The rows that came with pol, kernel services and boot-group apps, in the tree's order: to read, not to change. */
@@ -154,6 +174,26 @@ export class AppsService extends Service {
 
   /** Installs a listing with the grants the person agreed to; installing it again replaces it. */
   async install(listing: Listing, city: string, grants: Readonly<Record<string, unknown>>, byDefault = false): Promise<void> {
+    await this.put(listing, city, grants, listing.services, byDefault, true);
+  }
+
+  /** Takes the newer version that waits for the person, with what it asks for: the person agreed, on the workshop's page. */
+  async update(id: string): Promise<void> {
+    const app = this.roster.apps.find((a) => a.id === id);
+    const waiting = this.waiting.get(id);
+    if (!app || !waiting) return;
+    await this.put(waiting.listing, app.city, waiting.listing.grants, waiting.listing.services, app.byDefault, app.enabled);
+  }
+
+  /** Installs or replaces an app; an app that is off stays off. */
+  private async put(
+    listing: Listing,
+    city: string,
+    grants: Readonly<Record<string, unknown>>,
+    services: readonly string[],
+    byDefault: boolean,
+    enabled: boolean,
+  ): Promise<void> {
     const app: Installed = {
       id: listing.id,
       city,
@@ -164,16 +204,18 @@ export class AppsService extends Service {
       listing: listing.cid,
       code: listing.code,
       grants,
+      services: [...services],
       byDefault,
       icon: listing.icon,
       color: listing.color,
-      enabled: true,
+      enabled,
     };
     if (this.installed(app.id)) this.unmount(app.id);
+    this.waiting.delete(app.id);
     this.roster.apps = [...this.roster.apps.filter((a) => a.id !== app.id), app];
     this.roster.removed = this.roster.removed.filter((id) => id !== app.id);
     this.write();
-    await this.mount(app);
+    if (enabled) await this.mount(app);
   }
 
   /** Turns an installed app on or off; off keeps it installed and stops it. */
@@ -193,24 +235,51 @@ export class AppsService extends Service {
     this.roster.apps = this.roster.apps.filter((a) => a.id !== id);
     if (app.byDefault) this.roster.removed.push(id);
     this.errors.delete(id);
+    this.waiting.delete(id);
     this.write();
   }
 
   /**
-   * Follows the publisher (0108): an installed app whose listing changed takes the new version, with its grants as
-   * they were. One whose code is the same and whose name, version or picture changed takes those, and goes on running.
+   * Follows the publisher (0108). An installed app whose listing changed takes the new version when what the person
+   * agreed to covers what it asks for (record types, data, files, city services), keeping what was agreed to; a city
+   * default takes it with what it asks for, as it was installed. Otherwise the installed version goes on running and
+   * the new one waits, its status saying what more it asks for; nothing is asked here (0142). One whose code is the
+   * same and whose name, version or picture changed takes those, and goes on running.
    */
   async follow(listings: readonly Listing[]): Promise<void> {
     for (const listing of listings) {
-      const app = this.installed(listing.id);
+      const app = this.roster.apps.find((a) => a.id === listing.id);
       if (!app) continue;
-      if (app.listing !== listing.cid) await this.install(listing, app.city, app.grants, app.byDefault);
-      else if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
+      if (app.listing !== listing.cid) {
+        await this.next(app, listing);
+        continue;
+      }
+      // The publisher went back to the version installed: nothing waits any more.
+      if (this.waiting.delete(app.id)) this.home.emit("apps/changed");
+      if (app.title !== listing.title || app.version !== listing.version || app.icon !== listing.icon || app.color !== listing.color) {
         const { title, version, icon, color } = listing;
         this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? { ...a, title, version, icon, color } : a));
         this.write();
       }
     }
+  }
+
+  /** One installed app and its publisher's newer listing. */
+  private async next(app: Installed, listing: Listing): Promise<void> {
+    if (app.byDefault) {
+      await this.put(listing, app.city, listing.grants, listing.services, true, app.enabled);
+      return;
+    }
+    const grants = more(app.grants, listing.grants);
+    // What was installed before the services agreed to were kept: they were shown at install, and are not asked again.
+    const services = app.services ? moreServices(app.services, listing.services) : [];
+    if (Object.keys(grants).length === 0 && services.length === 0) {
+      await this.put(listing, app.city, app.grants, app.services ?? listing.services, false, app.enabled);
+      return;
+    }
+    if (this.waiting.get(app.id)?.listing.cid === listing.cid) return;
+    this.waiting.set(app.id, { listing, more: { version: listing.version, listing: listing.cid, grants, services } });
+    this.home.emit("apps/changed");
   }
 
   /** The city's default installs that are not here and that the person did not uninstall. They get what they ask for. */
