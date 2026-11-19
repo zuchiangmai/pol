@@ -1537,15 +1537,17 @@
   "06j8kcgqry0": "發佈{title}",
   "06n57gdwucv": "可以發佈，安裝者使用時報錯",
   "0c0pu1c8jhx": "首次發佈",
-  "0gebr41yukp": "服務 · 從代碼讀出",
+  "0d2v3to5dye": "應用文件",
   "0mqbl7htje3": "工坊裏的樣子",
   "0zjvrgw8fxl": "發佈後不可更改",
   "119naqi7cb5": "本城未加載",
   "1ffukhr7zx7": "發佈 {version}",
-  "1mye00q8fd3": "不是 pol 應用的代碼包",
-  "23sd0rj4hmv": "數據 · 從代碼讀出",
+  "247a4j6khol": "只能用小寫字母、數字和連字符，以字母開頭",
+  "247hfqyrsbc": "選擇應用文件",
   "24ebwj4o3bi": "在工坊查看",
-  "25jofur83xl": "圖標"
+  "25jofur83xl": "圖標",
+  "26h8lhh4yuk": "當前版本的應用文件",
+  "2f45x6wqdnx": "這不是 pol 應用文件。請選擇打包好的應用文件（.js）。"
  },
  "pol-said": {
   "02edouy4zdj": "這裏出了問題。",

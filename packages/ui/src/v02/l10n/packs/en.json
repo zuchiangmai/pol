@@ -5507,7 +5507,18 @@
   "05rodtw6blm": "New writing ",
   "0zqagz7vkws": "New reading ",
   "1ffukhr7zx7": "Publish {version}",
-  "051vln8xtcs": "This device doesn’t belong to a city yet."
+  "051vln8xtcs": "This device doesn’t belong to a city yet.",
+  "0d2v3to5dye": "App file",
+  "2f45x6wqdnx": "This isn’t a pol app file. Choose a packaged app file (.js).",
+  "26h8lhh4yuk": "Current version’s app file",
+  "247hfqyrsbc": "Choose App File",
+  "216gv2elbwg": "Reserved",
+  "247a4j6khol": "Use lowercase letters, numbers and hyphens, starting with a letter",
+  "02t6k9srww9": "Events",
+  "05in42m2k3y": "Records",
+  "1py3wvj8rtn": "AI",
+  "00joppcx5ey": "Spaces",
+  "1wpy4mfefkm": "Tools"
  },
  "pol-services": {
   "12e5xy57emk": "No source",
