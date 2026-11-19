@@ -319,11 +319,11 @@ V0.2 留下的也读（城签的 `v02/as`、`v02/link`：`packages/upgrade` 的 
 | 步 | 做什么 |
 |---|---|
 | 读 | 按序号接着读目录的 `/export`（开发目录 `packages/devdir` 也给这个接口，格式和 did:plc 的一样），留下 DID 文档里有 `city` 服务的 DID；DID 换了网站，先不信，等新网站核对 |
-| 核对 | 到那条服务的网址取 `/.well-known/pol-city`，那里说的 DID 和目录里的对上才收（两个方向）；城的名片写着 `listed: false`（大使馆「城的资料」里取消公开本城）就不列。网站连不上时按它上次说的列 `keepMs`（默认 3 天） |
+| 核对 | 到那条服务的网址取 `/.well-known/pol-city`，那里说的 DID 和目录里的对上才收（两个方向）；城的名片写着 `listed: false`（大使馆「城的资料」里取消公开本城）就不列。网站连不上时按它上次说的列 `keepMs`（默认 3 天）；没回答的网站隔 `retryMs` 再问，翻倍到 `recheckMs` |
 | 答 | `GET <目录>/cities?q=&limit=` 回 `{ cities: [{ did, name, about?, origin, handle? }] }`：名字就是它、名字开头是它、名字里有、句柄或网站里有、简介里有，依次排；`q` 空就按名字列全部。谁都能读 |
 | 存 | 读到哪一条、每座城上次怎么说，记在 `file`；这是从目录和网站算出来的，扔掉也能重新读出来 |
 
-`pol-dev` 组合包里有这一行，默认关：起 dev profile 的测试都要它的端口。预览在 `deploy/polis.exe.xyz/layer.json` 里打开，nginx 把 `/directory/cities` 给它。正式目录旁边怎么跑，等正式上线（0153 未决问题）。页面问的地址是目录的地址加 `/cities`。
+`pol-dev` 组合包里有这一行，默认关：起 dev profile 的测试都要它的端口。预览在 `deploy/polis.exe.xyz/layer.json` 里打开，nginx 把 `/directory/cities` 给它；索引和城在同一台机器上，连不上自己的公网地址，所以用 `via` 到 `127.0.0.1:4100` 问。正式目录旁边怎么跑，等正式上线（0153 未决问题）。页面问的地址是目录的地址加 `/cities`。
 
 ## 记录
 

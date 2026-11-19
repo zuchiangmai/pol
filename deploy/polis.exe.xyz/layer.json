@@ -22,7 +22,8 @@
         "directory": "http://127.0.0.1:4101",
         "port": 4103,
         "hostname": "127.0.0.1",
-        "file": "/srv/pol-data/cities.json"
+        "file": "/srv/pol-data/cities.json",
+        "via": { "https://polis.exe.xyz": "http://127.0.0.1:4100" }
       }
     },
     {

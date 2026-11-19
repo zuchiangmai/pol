@@ -37,6 +37,8 @@ export interface Entry {
   /** When the site was last asked, and last confirmed the DID (ms). 0: never. */
   askedAt: number;
   goodAt: number;
+  /** How many times in a row the site has not answered: it is asked again sooner than `recheckMs` while it fails. */
+  failures: number;
 }
 
 /** What the index keeps in its file. */
@@ -50,8 +52,15 @@ export interface CityIndexOptions {
   readonly directory: string;
   /** How long after a site was asked it is asked again. */
   readonly recheckMs: number;
+  /** After a site did not answer, how long until it is asked again; doubled each time it fails again, up to `recheckMs`. */
+  readonly retryMs: number;
   /** How long a city whose site stops answering stays listed with what it said last. */
   readonly keepMs: number;
+  /**
+   * Where to ask a site that cannot be reached at its own address from here, by its origin: the preview's index runs
+   * on the city's own machine, which cannot reach its public address. What is listed is still the site's own origin.
+   */
+  readonly via?: Readonly<Record<string, string>>;
   /** How long one request to the directory or a site may take. */
   readonly timeoutMs: number;
   /** How many sites are asked at once. */
@@ -146,29 +155,38 @@ export class CityIndex {
     const before = this.entries.get(did);
     // A new site is asked again before anything it says is believed.
     if (before && before.origin === origin) before.handles = handles;
-    else this.entries.set(did, { did, origin, handles, seen: undefined, askedAt: 0, goodAt: 0 });
+    else this.entries.set(did, { did, origin, handles, seen: undefined, askedAt: 0, goodAt: 0, failures: 0 });
+  }
+
+  /** How long after its last asking a site is due: `recheckMs`, or sooner while it does not answer. */
+  private wait(entry: Entry): number {
+    if (entry.failures === 0) return this.options.recheckMs;
+    return Math.min(this.options.recheckMs, this.options.retryMs * 2 ** Math.min(entry.failures - 1, 30));
   }
 
   /** Asks every site that is due what city it runs, a few at once. */
   async checkSites(): Promise<void> {
-    const due = [...this.entries.values()].filter((e) => e.askedAt === 0 || this.now() - e.askedAt >= this.options.recheckMs);
+    const due = [...this.entries.values()].filter((e) => e.askedAt === 0 || this.now() - e.askedAt >= this.wait(e));
     for (let i = 0; i < due.length; i += this.options.parallel) {
       await Promise.all(due.slice(i, i + this.options.parallel).map((entry) => this.check(entry)));
     }
   }
 
   private async check(entry: Entry): Promise<void> {
-    const res = await this.fetcher(`${entry.origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(this.options.timeoutMs) }).catch(
-      () => undefined,
-    );
+    const base = this.options.via?.[entry.origin] ?? entry.origin;
+    const res = await this.fetcher(`${base.replace(/\/$/, "")}/.well-known/pol-city`, {
+      signal: AbortSignal.timeout(this.options.timeoutMs),
+    }).catch(() => undefined);
     const body = res?.ok ? ((await res.json().catch(() => undefined)) as Record<string, unknown> | undefined) : undefined;
     const at = this.now();
     entry.askedAt = at;
     if (body === undefined || typeof body.did !== "string") {
       // No answer: what the site said last stands for a while, then the city is no longer listed.
+      entry.failures++;
       if (entry.seen && at - entry.goodAt > this.options.keepMs) entry.seen = undefined;
       return;
     }
+    entry.failures = 0;
     if (body.did !== entry.did) {
       entry.seen = undefined;
       return;
@@ -259,6 +277,7 @@ export class CityIndex {
         seen: x.seen && typeof x.seen.name === "string" ? x.seen : undefined,
         askedAt: typeof x.askedAt === "number" ? x.askedAt : 0,
         goodAt: typeof x.goodAt === "number" ? x.goodAt : 0,
+        failures: typeof x.failures === "number" ? x.failures : 0,
       });
     }
     this.cursor = s.cursor;

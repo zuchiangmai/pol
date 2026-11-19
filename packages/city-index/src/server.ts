@@ -6,6 +6,10 @@
 // on from the last operation read; without it, it reads the directory from
 // the start. While the directory or a site cannot be reached, it answers from
 // what it read last.
+// A site that does not answer is asked again after `retryMs`, then twice as
+// long, up to `recheckMs`, so a host that was still starting is listed soon.
+// `via` asks a site at another address: on the preview the index runs on the
+// city's own machine, which cannot reach its public https address.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -32,6 +36,27 @@ function address(fallback: string): Field<string> {
   };
 }
 
+/** Sites' origins, each with the address to ask it at instead; refused when a key is not an origin or a value not an address. */
+const viaField: Field<Record<string, string>> = (value) => {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new ConfigIssue(
+      'via maps a site\'s origin to the address to ask it at, such as { "https://polis.exe.xyz": "http://127.0.0.1:4100" }',
+    );
+  const out: Record<string, string> = {};
+  for (const [site, at] of Object.entries(value)) {
+    let origin: string | undefined;
+    try {
+      origin = new URL(site).origin;
+    } catch {
+      origin = undefined;
+    }
+    if (origin !== site) throw new ConfigIssue(`${JSON.stringify(site)} is not a site's origin such as https://polis.exe.xyz`);
+    out[site] = address("")(at);
+  }
+  return out;
+};
+
 export interface Config {
   /** The did:zu directory it reads. */
   readonly directory: string;
@@ -43,10 +68,14 @@ export interface Config {
   readonly everyMs: number;
   /** How long after a site was asked it is asked again. */
   readonly recheckMs: number;
+  /** After a site did not answer, how long until it is asked again; doubled each time, up to recheckMs. */
+  readonly retryMs: number;
   /** How long a city whose site stops answering stays listed. */
   readonly keepMs: number;
   /** How long one request may take. */
   readonly timeoutMs: number;
+  /** Sites to ask at another address than their own, by origin: on the preview, the city's own machine cannot reach its public address. */
+  readonly via: Record<string, string>;
 }
 
 export const Config = fields<Config>({
@@ -56,8 +85,10 @@ export const Config = fields<Config>({
   file: field.optional(field.string()),
   everyMs: field.integer(10, 86_400_000, 60_000),
   recheckMs: field.integer(0, 604_800_000, 3_600_000),
+  retryMs: field.integer(0, 604_800_000, 60_000),
   keepMs: field.integer(0, 2_592_000_000, 259_200_000),
   timeoutMs: field.integer(100, 120_000, 8_000),
+  via: viaField,
 });
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
@@ -65,8 +96,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const index = new CityIndex({
     directory: config.directory,
     recheckMs: config.recheckMs,
+    retryMs: config.retryMs,
     keepMs: config.keepMs,
     timeoutMs: config.timeoutMs,
+    via: config.via,
     parallel: 8,
   });
   const file = config.file === undefined ? undefined : resolve(config.file);

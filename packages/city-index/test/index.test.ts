@@ -56,8 +56,17 @@ async function identity(services: PlcOperation["services"], handles: string[] = 
   return { did, op, rotation };
 }
 
-const index = (): CityIndex =>
-  new CityIndex({ directory, recheckMs: 60_000, keepMs: 3 * 86_400_000, timeoutMs: 2_000, parallel: 4, now: () => clock });
+const index = (via?: Record<string, string>): CityIndex =>
+  new CityIndex({
+    directory,
+    recheckMs: 3_600_000,
+    retryMs: 60_000,
+    keepMs: 3 * 86_400_000,
+    timeoutMs: 2_000,
+    parallel: 4,
+    now: () => clock,
+    ...(via ? { via } : {}),
+  });
 
 beforeEach(async () => {
   servers = [];
@@ -174,6 +183,42 @@ test("offline, it answers from what it read; a site that stops answering is list
   clock += 3 * 86_400_000;
   await cities.checkSites();
   expect(cities.search("清迈")).toEqual([]);
+});
+
+test("a site that did not answer is asked again after retryMs, doubling while it fails, not after recheckMs", async () => {
+  let did = "";
+  let up = false;
+  const at = await serve((req) =>
+    up && new URL(req.url).pathname === "/.well-known/pol-city"
+      ? Response.json({ did, name: "晚起的城" })
+      : new Response("starting", { status: 502 }),
+  );
+  did = (await identity({ pol: { type: "city", endpoint: at } })).did;
+  const cities = index();
+  await cities.readDirectory();
+  // As on the preview: the index asks while the city's host is still starting.
+  await cities.checkSites();
+  expect(cities.search("")).toEqual([]);
+  // Twice in a row: the next wait is two retries long.
+  clock += 60_000;
+  await cities.checkSites();
+  up = true;
+  clock += 60_000;
+  await cities.checkSites();
+  expect(cities.search("")).toEqual([]);
+  clock += 60_000;
+  await cities.checkSites();
+  expect(cities.search("").map((c) => c.name)).toEqual(["晚起的城"]);
+});
+
+test("a site is asked at another address when `via` says so, and listed at its own", async () => {
+  let did = "";
+  const local = await site(() => ({ did, name: "本机的城" }));
+  did = (await identity({ pol: { type: "city", endpoint: "https://city.example" } })).did;
+  const cities = index({ "https://city.example": local });
+  await cities.readDirectory();
+  await cities.checkSites();
+  expect(cities.search("本机")).toEqual([{ did, name: "本机的城", origin: "https://city.example" }]);
 });
 
 test("a city's site is https, or http on this computer", () => {
