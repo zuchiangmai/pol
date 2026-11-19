@@ -10,6 +10,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { standInOs } from "../../src/testing.ts";
+import { applyPrefs } from "../../src/v02/lib/i18n.js";
 import { views } from "../../src/views/hall/index.ts";
 
 // The tests read V0.2's source words: the person here writes Simplified Chinese.
@@ -98,9 +99,12 @@ test("语言 lists the languages that came with pol, and a choice is kept as V0.
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(globalThis.localStorage?.getItem("sibian-os:langs")).toBe('["en"]');
-    expect(reload).toHaveBeenCalled();
+    // The language applies with no reload (pol: i18n.js applyPrefs): the page's language follows.
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe("en"));
+    expect(reload).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
+    await applyPrefs(["zh-Hans"]);
   }
 });
 

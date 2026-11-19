@@ -14,6 +14,7 @@ import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
 import { deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
+import { domain, onWords } from "@pol/ui/words";
 import {
   type AuditEntry,
   authorize,
@@ -56,12 +57,23 @@ import { saveCard } from "./identity/save-card.ts";
 import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
-import { leadOf, passportAt } from "./shell/addresses.ts";
+import { appTitle, leadOf, passportAt } from "./shell/addresses.ts";
 import { arriving, back, backTitle, leaving } from "./shell/back.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
 import { failedLine, tileMarks } from "./shell/tiles.ts";
+
+// The person's words (packages/ui words.ts): V0.2's sentences in V0.2's domains, so its translations apply; pol's own in pol-*.
+const tShell = domain("pol-shell");
+const tId = domain("pol-identity");
+const tOs = domain("os");
+const tKernel = domain("kernel");
+const tIdentity = domain("identity");
+const tHall = domain("hall");
+const tPassport = domain("passport");
+const tLog = domain("log");
+const tKiln = domain("kiln");
 
 // How far the start has come, for the loading page (landing.ts): 0 to 1, or "failed".
 const progress = (value: number | "failed"): void => {
@@ -102,8 +114,10 @@ if (typeof asked?.did === "string") {
 const running = typeof asked?.did === "string" ? asked : lastSeen();
 const city = typeof running?.did === "string" ? running.did : CITY;
 const cityLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
-/** The name the shell shows: the host's word at first, the city's signed name once it is checked. */
-let cityShown = cityLabel;
+/** The name the shell shows: the host's word at first, the city's signed name once it is checked; empty while the city has none. */
+let cityShown = cityLabel === "本城" ? "" : cityLabel;
+/** The city's name as the shell says it, in the person's words when the city has no name. */
+const cityName = (): string => cityShown || tShell("本城");
 progress(0.3);
 /** A moment of this opening, for 水钟 to read (V0.2's names: packages/ui/src/v02/lib/perf.js). Marked once. */
 function moment(name: "boot" | "desk"): void {
@@ -153,7 +167,7 @@ const device = await boot(
   // The loading page gets out of the way, and the page says what happened.
   progress("failed");
   const main = document.getElementById("app");
-  if (main) main.textContent = `pol 没有启动起来：${err instanceof Error ? err.message : String(err)}`;
+  if (main) main.textContent = tShell("pol 没有启动起来：{why}", { why: err instanceof Error ? err.message : String(err) });
   throw err;
 });
 progress(0.7);
@@ -162,7 +176,7 @@ document.body.insertAdjacentHTML("afterbegin", SPRITE);
 document.body.insertAdjacentHTML("afterbegin", ART_SPRITE);
 document.head.append(Object.assign(document.createElement("style"), { textContent: ART_STYLE }));
 // How the page stands with the city's host is said beside the city's mark (city-status.ts).
-const cityStatus = mountCityStatus(device.ctx, { name: () => cityShown, sigil: (size) => sigilOf(city, size) });
+const cityStatus = mountCityStatus(device.ctx, { name: cityName, sigil: (size) => sigilOf(city, size) });
 // 日志 is the shell's own page; it writes one type of record, through a plugin of its own that is granted that type.
 let noteStore: RecordClient | undefined;
 // In development the device can be looked at from the browser's console.
@@ -286,11 +300,16 @@ function colorInto(el: HTMLElement, a: Marked): void {
   el.style.setProperty("--l", color?.l ?? "");
 }
 const addTile = (): HTMLElement =>
-  h("button", { class: "tile add", title: "在工坊里装应用", onclick: () => go("/workshop") }, sprite("i-plus"), h("span", {}, "添加应用"));
+  h(
+    "button",
+    { class: "tile add", title: tShell("在工坊里装应用"), onclick: () => go("/workshop") },
+    sprite("i-plus"),
+    h("span", {}, tOs("添加应用")),
+  );
 
 /** The desktop's top: the city in the middle (its visa is in the passport), the person on the right. */
 function top(did: string | undefined): HTMLElement {
-  const visiting = h("span", { class: "city-visit" }, "参观");
+  const visiting = h("span", { class: "city-visit" }, tOs("参观"));
   visiting.hidden = true;
   const store = device.ctx.get("store");
   if (did && store) {
@@ -306,14 +325,18 @@ function top(did: string | undefined): HTMLElement {
     { class: "top" },
     h(
       "button",
-      { class: "city-btn", title: "本城", onclick: () => cityStatus.open() },
+      { class: "city-btn", title: tShell("本城"), onclick: () => cityStatus.open() },
       h("i", { class: "city-sig" }, sigilOf(city, 28)),
-      h("span", {}, cityShown),
+      h("span", {}, cityName()),
       visiting,
       cityStatus.word(),
       h("i", { class: "chev" }, sprite("i-down")),
     ),
-    h("div", { class: "me-slot" }, did && h("button", { class: "me-btn", title: "身份", onclick: () => go("/me") }, sigilOf(did, 44))),
+    h(
+      "div",
+      { class: "me-slot" },
+      did && h("button", { class: "me-btn", title: tHall("身份"), onclick: () => go("/me") }, sigilOf(did, 44)),
+    ),
   );
 }
 
@@ -344,7 +367,7 @@ function bar(title: string, dot: HTMLElement, named = true): HTMLElement {
     named && h("h1", {}, title),
     h(
       "button",
-      { class: "city-mark", title: cityShown, onclick: () => cityStatus.open() },
+      { class: "city-mark", title: cityName(), onclick: () => cityStatus.open() },
       h("i", {}, sigilOf(city, 24)),
       cityStatus.word(),
     ),
@@ -368,10 +391,10 @@ async function home(token: number): Promise<void> {
       h(
         "div",
         { class: "grid" },
-        tile("护照", "passport", "/passport"),
-        tile("日志", "stele", "/notes"),
-        tile("设置", "tholos", "/settings"),
-        tile("出品", "stoa", "/push", "kiln"),
+        tile(tPassport("护照"), "passport", "/passport"),
+        tile(tLog("日志"), "stele", "/notes"),
+        tile(tKiln("设置"), "tholos", "/settings"),
+        tile(tShell("出品"), "stoa", "/push", "kiln"),
         ...appTiles(),
         addTile(),
       ),
@@ -383,7 +406,12 @@ async function home(token: number): Promise<void> {
 
 /** No identity on this device: the desktop under V0.2's welcome, with the ways in. */
 async function welcome(token: number): Promise<void> {
-  const desk = h("div", { id: "desk" }, top(undefined), h("div", { class: "grid" }, tile("护照", "passport", "/passport"), addTile()));
+  const desk = h(
+    "div",
+    { id: "desk" },
+    top(undefined),
+    h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), addTile()),
+  );
   // Identities V0.2 left on this origin continue as the same people (identity/continuity.ts).
   const olds = await listOld().catch(() => []);
   if (olds.length > 0) {
@@ -401,14 +429,14 @@ async function welcome(token: number): Promise<void> {
         "div",
         { class: "inner" },
         h("div", { class: "mark" }, sprite("p-seal")),
-        h("h2", {}, "欢迎来到本城"),
-        h("p", { class: "w-l" }, "这台设备上还没有身份。新建一个，或者从另一台设备登录。"),
+        h("h2", {}, tShell("欢迎来到本城")),
+        h("p", { class: "w-l" }, tShell("这台设备上还没有身份。新建一个，或者从另一台设备登录。")),
         h(
           "div",
           { class: "acts" },
-          h("button", { class: "btn primary", onclick: () => go("/new") }, "新建身份"),
-          h("button", { class: "btn", onclick: () => go("/receive") }, "用已有的身份登录"),
-          h("button", { class: "btn", onclick: () => go("/recover") }, "使用恢复密钥登录"),
+          h("button", { class: "btn primary", onclick: () => go("/new") }, tKernel("新建身份")),
+          h("button", { class: "btn", onclick: () => go("/receive") }, tKernel("登录已有账号")),
+          h("button", { class: "btn", onclick: () => go("/recover") }, tKernel("使用恢复密钥登录")),
         ),
       ),
     ),
@@ -420,12 +448,12 @@ async function me(token: number): Promise<void> {
   const held = await load();
   if (!held) return go("/");
   const identity = await resolver.identity(held.did).catch(() => undefined);
-  const handles = h("p", { class: "muted" }, identity?.handles.length ? "" : "没有句柄");
+  const handles = h("p", { class: "muted" }, identity?.handles.length ? "" : tId("没有句柄"));
   for (const handle of identity?.handles ?? []) {
     const line = h("span", {}, `${handle} …`);
     handles.append(line, " ");
     confirmHandle(handle, held.did, identity?.handles ?? [], { fetch: handleFetch, dev: DEV }).then((ok) => {
-      line.textContent = `${handle} ${ok ? "✓" : "（未核实）"}`;
+      line.textContent = ok ? `${handle} ✓` : tId("{handle}（未核实）", { handle });
     });
   }
   let confirmLeave = false;
@@ -433,7 +461,7 @@ async function me(token: number): Promise<void> {
   show(
     token,
     v2page(
-      "身份",
+      tHall("身份"),
       "seal",
       sigilOf(held.did, 96),
       h("p", { class: "mono" }, held.did),
@@ -446,7 +474,7 @@ async function me(token: number): Promise<void> {
       h(
         "div",
         { class: "acts" },
-        h("button", { class: "btn", onclick: () => go("/give") }, "交给另一台设备"),
+        h("button", { class: "btn", onclick: () => go("/give") }, tId("交给另一台设备")),
         h(
           "button",
           {
@@ -462,7 +490,7 @@ async function me(token: number): Promise<void> {
               }
               if (!confirmLeave) {
                 confirmLeave = true;
-                button.textContent = "再点一次：这台设备将不再有这个身份";
+                button.textContent = tId("再点一次：这台设备将不再有这个身份");
                 return;
               }
               const refused = await signOut(now, forget);
@@ -473,7 +501,7 @@ async function me(token: number): Promise<void> {
               go("/");
             },
           },
-          "退出",
+          tKernel("退出"),
         ),
       ),
       leaveSay,
@@ -484,7 +512,7 @@ async function me(token: number): Promise<void> {
 
 /** The word on a record written here that the city has not kept yet: 未送出 with no way to the city, 送出中 with one (city.css). */
 const unsent = (): HTMLElement =>
-  h("span", { class: "unsent" }, h("span", { class: "off" }, "未送出"), h("span", { class: "on" }, "送出中"));
+  h("span", { class: "unsent" }, h("span", { class: "off" }, tShell("未送出")), h("span", { class: "on" }, tShell("送出中")));
 
 /** 日志: notes this identity signs. They are kept on this device first and reach the city when it can be reached. */
 async function notes(token: number): Promise<void> {
@@ -494,7 +522,7 @@ async function notes(token: number): Promise<void> {
   const did = held.did;
   const list = h("ul", { class: "records" });
   const status = h("p", { class: "muted" });
-  const text = h("textarea", { rows: 3, placeholder: "写点什么" });
+  const text = h("textarea", { rows: 3, placeholder: tShell("写点什么") });
 
   async function refresh(): Promise<void> {
     // Every record the store gives out was checked when it arrived: the signature, the key against the directory, the body against its CID.
@@ -514,13 +542,13 @@ async function notes(token: number): Promise<void> {
         h(
           "li",
           {},
-          h("div", {}, typeof r.body?.text === "string" ? r.body.text : "（没有正文）"),
+          h("div", {}, typeof r.body?.text === "string" ? r.body.text : tShell("（没有正文）")),
           // A note the city has says nothing more than its time; one that waits or was not kept says which, in a word.
           h(
             "div",
             { class: "muted meta" },
             h("span", {}, clockOf(Number(r.header.at), Date.now())),
-            r.unkept ? h("span", { class: "unkept" }, "没收下") : r.pending && unsent(),
+            r.unkept ? h("span", { class: "unkept" }, tShell("没收下")) : r.pending && unsent(),
           ),
         ),
       ),
@@ -543,13 +571,13 @@ async function notes(token: number): Promise<void> {
   show(
     token,
     v2page(
-      "日志",
+      tLog("日志"),
       "stele",
-      h("h2", {}, "写一条"),
+      h("h2", {}, tShell("写一条")),
       text,
-      h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: send }, "送出")),
+      h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: send }, tShell("送出"))),
       status,
-      h("h2", {}, "我写的"),
+      h("h2", {}, tShell("我写的")),
       list,
     ),
   );
@@ -559,12 +587,14 @@ async function notes(token: number): Promise<void> {
 }
 
 async function create(token: number): Promise<void> {
-  const handle = h("input", { placeholder: DEV ? "句柄，可不填，例如 alice.localhost" : "句柄，可不填" });
+  const handle = h("input", {
+    placeholder: DEV ? tId("句柄，可不填，例如 {example}", { example: "alice.localhost" }) : tId("句柄，可不填"),
+  });
   const status = h("p", { class: "muted" });
-  const button = h("button", { class: "btn primary" }, "新建");
+  const button = h("button", { class: "btn primary" }, tIdentity("新建"));
   button.onclick = async () => {
     button.disabled = true;
-    status.textContent = "正在建立…";
+    status.textContent = tId("正在建立…");
     try {
       const secret = randomSecretKey();
       const rotationSecret = randomRotationSecret("p256");
@@ -583,18 +613,18 @@ async function create(token: number): Promise<void> {
       await save({ did, secret, rotation: { curve: "p256", secret: rotationSecret } });
       go("/");
     } catch (err) {
-      status.textContent = `没有建成：${(err as Error).message}`;
+      status.textContent = tId("没有建成：{why}", { why: (err as Error).message });
       button.disabled = false;
     }
   };
-  show(token, v2page("新建身份", "seal", handle, h("div", { class: "row" }, button), status));
+  show(token, v2page(tKernel("新建身份"), "seal", handle, h("div", { class: "row" }, button), status));
 }
 
 /** Keeps a key that arrived, after the checks of login.md "Receiving the Key". */
 async function receiveKey(bytes: Uint8Array, status: HTMLElement): Promise<void> {
   const msg = readKeyMessage(bytes);
   if (!msg || !(await keyBelongs(msg, (did, pub) => resolver.isCurrentKey(did, pub)))) {
-    status.textContent = "收到的钥匙不属于这个身份，没有用它。";
+    status.textContent = tId("收到的钥匙不属于这个身份，没有用它。");
     return;
   }
   await save({ did: msg.did, secret: msg.key });
@@ -603,19 +633,19 @@ async function receiveKey(bytes: Uint8Array, status: HTMLElement): Promise<void>
 
 async function receive(token: number): Promise<void> {
   const status = h("p", { class: "muted" });
-  const handle = h("input", { placeholder: DEV ? "句柄，例如 alice.localhost" : "句柄" });
-  const sameDevice = h("button", { class: "btn primary" }, "打开登录页");
+  const handle = h("input", { placeholder: DEV ? tId("句柄，例如 {example}", { example: "alice.localhost" }) : tId("句柄") });
+  const sameDevice = h("button", { class: "btn primary" }, tId("打开登录页"));
   sameDevice.onclick = async () => {
     const name = handle.value.trim().toLowerCase();
     const res = await fetch(`${handleOrigin(name)}/.well-known/zu-login`).catch(() => undefined);
     if (!res?.ok) {
-      status.textContent = "找不到这个句柄的登录页。";
+      status.textContent = tId("找不到这个句柄的登录页。");
       return;
     }
     const loginUrl = (await res.text()).trim();
     const loginOrigin = new URL(loginUrl).origin;
     const win = window.open(loginUrl, "zu-login", "popup,width=480,height=640");
-    status.textContent = "请在弹出的窗口里确认。";
+    status.textContent = tId("请在弹出的窗口里确认。");
     const onMessage = async (e: MessageEvent) => {
       if (e.origin !== loginOrigin || e.source !== win) return;
       if (e.data === READY) {
@@ -642,12 +672,12 @@ async function receive(token: number): Promise<void> {
   show(
     token,
     v2page(
-      "用已有的身份登录",
+      tKernel("登录已有账号"),
       "seal",
-      h("h2", {}, "这台设备上的另一个网站"),
+      h("h2", {}, tId("这台设备上的另一个网站")),
       handle,
       h("div", { class: "row" }, sameDevice),
-      h("h2", {}, "另一台设备"),
+      h("h2", {}, tId("另一台设备")),
       otherDevice.el,
       status,
     ),
@@ -659,7 +689,7 @@ async function recoverPage(token: number): Promise<void> {
   const form = recoverForm({
     log: async (did) => {
       const res = await fetch(`${DIRECTORY.replace(/\/$/, "")}/${did}/log/audit`);
-      if (!res.ok) throw new Error(res.status === 404 ? "目录里没有这个身份" : `目录回答 ${res.status}`);
+      if (!res.ok) throw new Error(res.status === 404 ? tId("目录里没有这个身份") : tId("目录回答 {status}", { status: res.status }));
       return (await res.json()) as AuditEntry[];
     },
     submit: (did, op) => submitOperation(DIRECTORY, did, op),
@@ -670,7 +700,7 @@ async function recoverPage(token: number): Promise<void> {
     },
     go,
   });
-  show(token, v2page("使用恢复密钥登录", "seal", form));
+  show(token, v2page(tKernel("使用恢复密钥登录"), "seal", form));
 }
 
 async function give(token: number): Promise<void> {
@@ -679,15 +709,15 @@ async function give(token: number): Promise<void> {
   // The new device's code by camera or pasted, who receives it, and the number to compare (identity/link-pages.ts).
   const panel = givePanel({ kit: loadKit, did: held.did, secret: held.secret, post: (roomUrl, sealed) => postSealed(roomUrl, sealed) });
   leave = panel.stop;
-  show(token, v2page("交给另一台设备", "seal", panel.el));
+  show(token, v2page(tId("交给另一台设备"), "seal", panel.el));
 }
 
 /** The login page, opened by a receiving page of another origin on this device (login.md "On the Same Device"). */
 async function loginPage(token: number): Promise<void> {
   const opener = window.opener as Window | null;
   const held = await load();
-  if (!opener) return show(token, v2page("登录", "seal", h("p", { class: "muted" }, "这一页由要登录的网站打开。")));
-  if (!held) return show(token, v2page("登录", "seal", h("p", { class: "muted" }, "这台设备上的这个网站没有身份。")));
+  if (!opener) return show(token, v2page(tKernel("登录"), "seal", h("p", { class: "muted" }, tId("这一页由要登录的网站打开。"))));
+  if (!held) return show(token, v2page(tKernel("登录"), "seal", h("p", { class: "muted" }, tId("这台设备上的这个网站没有身份。"))));
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.source !== opener || !(e.data instanceof Uint8Array) || !readLoginRequest(e.data)) return;
     // the receiving origin is the one the browser reports, never one taken from a message
@@ -695,9 +725,9 @@ async function loginPage(token: number): Promise<void> {
     show(
       token,
       v2page(
-        "登录",
+        tKernel("登录"),
         "seal",
-        h("p", {}, `把这个身份交给 ${origin}？`),
+        h("p", {}, tId("把这个身份交给 {origin}？", { origin })),
         h("p", { class: "mono" }, held.did),
         h(
           "div",
@@ -710,14 +740,14 @@ async function loginPage(token: number): Promise<void> {
                 window.close();
               },
             },
-            "交出",
+            tId("交出"),
           ),
-          h("button", { class: "btn", onclick: () => window.close() }, "不交"),
+          h("button", { class: "btn", onclick: () => window.close() }, tId("不交")),
         ),
       ),
     );
   });
-  show(token, v2page("登录", "seal", h("p", { class: "muted" }, "等待请求…")));
+  show(token, v2page(tKernel("登录"), "seal", h("p", { class: "muted" }, tId("等待请求…"))));
   opener.postMessage(READY, "*");
 }
 
@@ -761,12 +791,12 @@ function slotPage(
 const settings = slotPage(
   "settings.pages",
   (box) => [
-    bar("设置", dotOf("tholos")),
+    bar(tKiln("设置"), dotOf("tholos")),
     cityStatus.line(),
     h(
       "div",
       { class: "settings" },
-      h("nav", { class: "snav" }, h("span", { class: "on" }, "服务"), h("a", { href: "/workshop" }, "应用")),
+      h("nav", { class: "snav" }, h("span", { class: "on" }, tShell("服务")), h("a", { href: "/workshop" }, tHall("应用"))),
       h("div", { class: "smain" }, box),
     ),
   ],
@@ -801,7 +831,7 @@ async function appPage(token: number): Promise<void> {
     if (installed && ui?.has(installed.name)) return void route({ moved: false, y: window.scrollY });
     const view = installed ? device.ctx.get("slots")?.drawOne("app.page", installed.name, props) : undefined;
     const why = installed?.error === undefined ? undefined : failedLine(installed.error);
-    const shown = view === undefined ? (why ?? (installed ? "这个应用没有页面。" : "没有装这个应用。")) : view;
+    const shown = view === undefined ? (why ?? (installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。"))) : view;
     redrawInto(box, [renderView(shown, document, report, draw)]);
   };
   redrawSlot = draw;
@@ -813,7 +843,7 @@ async function appPage(token: number): Promise<void> {
     markOf(installed ?? { icon: "a-sheet", color: "blue" }),
   );
   if (installed) colorInto(dot, installed);
-  show(token, bar(installed?.title ?? "应用", dot, false), cityStatus.line(), box);
+  show(token, bar(installed?.title ?? tHall("应用"), dot, false), cityStatus.line(), box);
 }
 
 /** /settings/<name>/…: the page the plugin app-<name> shows through the React layer (日志, 语言与数据); 设置 when it shows none. */
@@ -857,12 +887,12 @@ async function personPage(token: number): Promise<void> {
   };
   redrawSlot = draw;
   draw();
-  show(token, h("p", {}, h("a", { href: "/", className: "back" }, cityShown)), box);
+  show(token, h("p", {}, h("a", { href: "/", className: "back" }, cityName())), box);
 }
 
 // 工坊 and 出品 are the two halves of V0.2's 工坊: both stand under its picture, on its ground.
-const workshop = slotPage("workshop.page", (box) => [bar("工坊", dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
-const push = slotPage("push.page", (box) => [bar("出品", dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
+const workshop = slotPage("workshop.page", (box) => [bar(tKiln("工坊"), dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
+const push = slotPage("push.page", (box) => [bar(tShell("出品"), dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
 // At /passport/join/<city>#<code> and /passport/visit/<city> it is given the invitation or the city (shell/addresses.ts).
 const passportPage = slotPage(
@@ -885,23 +915,24 @@ const passport = async (token: number): Promise<void> => {
 };
 
 type Draw = (token: number) => Promise<void>;
+/** A page's name, said in the person's words when the page is drawn. */
 const named =
-  (title: string): Route<Draw>["title"] =>
+  (title: () => string): Route<Draw>["title"] =>
   () =>
-    title;
+    title();
 const routes: Record<string, Route<Draw>> = {
   "/": { draw: home, title: () => undefined },
-  "/me": { draw: me, title: named("身份") },
-  "/notes": { draw: notes, title: named("日志") },
-  "/new": { draw: create, title: named("新建身份") },
-  "/receive": { draw: receive, title: named("登录") },
-  "/give": { draw: give, title: named("交给另一台设备") },
-  "/recover": { draw: recoverPage, title: named("使用恢复密钥登录") },
-  "/login": { draw: loginPage, title: named("登录") },
-  "/settings": { draw: settings, title: named("设置") },
-  "/workshop": { draw: workshop, title: named("工坊") },
-  "/passport": { draw: passport, title: named("护照") },
-  "/push": { draw: push, title: named("出品") },
+  "/me": { draw: me, title: named(() => tHall("身份")) },
+  "/notes": { draw: notes, title: named(() => tLog("日志")) },
+  "/new": { draw: create, title: named(() => tKernel("新建身份")) },
+  "/receive": { draw: receive, title: named(() => tKernel("登录")) },
+  "/give": { draw: give, title: named(() => tId("交给另一台设备")) },
+  "/recover": { draw: recoverPage, title: named(() => tKernel("使用恢复密钥登录")) },
+  "/login": { draw: loginPage, title: named(() => tKernel("登录")) },
+  "/settings": { draw: settings, title: named(() => tKiln("设置")) },
+  "/workshop": { draw: workshop, title: named(() => tKiln("工坊")) },
+  "/passport": { draw: passport, title: named(() => tPassport("护照")) },
+  "/push": { draw: push, title: named(() => tShell("出品")) },
 };
 /** Routes under a page's own address: an app's page in the workshop, an installed app's own page, a resident's page. */
 const prefixed: readonly (readonly [string, Route<Draw>])[] = [
@@ -911,10 +942,10 @@ const prefixed: readonly (readonly [string, Route<Draw>])[] = [
     "/app/",
     {
       draw: appPage,
-      title: (path) => device.ctx.get("apps")?.installed(path.slice("/app/".length).split("/")[0] ?? "")?.title ?? "应用",
+      title: (path) => device.ctx.get("apps")?.installed(path.slice("/app/".length).split("/")[0] ?? "")?.title ?? tHall("应用"),
     },
   ],
-  ["/settings/", { draw: settingsPage, title: named("设置") }],
+  ["/settings/", { draw: settingsPage, title: named(() => tKiln("设置")) }],
   ["/@", { draw: personPage, title: (path) => `@${decodeURIComponent(path.slice(2).split("/")[0] ?? "")}` }],
 ];
 
@@ -969,11 +1000,14 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
   if (lead.kind === "to") history.replaceState(history.state, "", lead.address);
   const page: Route<Draw> =
     lead.kind === "app"
-      ? { draw: appComing(kit, lead.name, lead.title), title: named(lead.title) }
+      ? { draw: appComing(kit, lead.name, appTitle(lead.name)), title: named(() => appTitle(lead.name)) }
       : lead.kind === "gone"
-        ? { draw: gone(kit), title: named("旧版的地址") }
-        : pageFor(location.pathname, routes, prefixed, { draw: missing(kit, location.pathname), title: named("找不到这一页") });
-  const title = documentTitle(page.title(location.pathname), cityShown);
+        ? { draw: gone(kit), title: named(() => tShell("旧版的地址")) }
+        : pageFor(location.pathname, routes, prefixed, {
+            draw: missing(kit, location.pathname),
+            title: named(() => tShell("找不到这一页")),
+          });
+  const title = documentTitle(page.title(location.pathname), cityName());
   document.title = title;
   await page.draw(token);
   if (token !== current) return;
@@ -1010,7 +1044,11 @@ document.addEventListener(
   true,
 );
 void route({ moved: false, y: 0 });
+// The words changed (the language packs arrived with other words than this device kept, or the person picked another
+// language in 设置 → 语言): the page shown is drawn again in them, where it was scrolled to, with no reload.
+onWords(() => void route({ moved: false, y: window.scrollY }));
 // The desktop's tiles are the installed apps: when one is installed, removed, or takes a new name or picture, the desktop is drawn again.
+
 device.ctx.on("apps/changed", () => {
   if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
 });

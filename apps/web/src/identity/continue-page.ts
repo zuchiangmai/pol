@@ -3,11 +3,15 @@
 // The page says what comes along and what does not, and after the choice what
 // happened, in V0.2's words.
 
+import { domain } from "@pol/ui/words";
 import type { OldIdentity } from "@pol/upgrade/device";
 import type { Outcome } from "./continuity.ts";
 import { h, messageOf } from "./dom.ts";
 import "./identity.css";
 import { labelOf, type OldEntry } from "./old.ts";
+
+const tId = domain("pol-identity");
+const tKernel = domain("kernel");
 
 export interface ContinuePageEnv {
   /** Continues as one of them (continuity.ts `continueOld`). */
@@ -26,17 +30,21 @@ function terms(): HTMLElement {
     h(
       "p",
       {},
-      h("b", {}, "会带过来："),
-      "签名用的钥匙（你还是同一个人）；你在本城写过的告示、活动、报名、评审、常用地点、档案馆里的链接和文字、评论，以及名片上的名字、介绍和链接。它们会用新版的身份重新签名。",
+      h("b", {}, tId("会带过来：")),
+      tId(
+        "签名用的钥匙（你还是同一个人）；你在本城写过的告示、活动、报名、评审、常用地点、档案馆里的链接和文字、评论，以及名片上的名字、介绍和链接。它们会用新版的身份重新签名。",
+      ),
     ),
-    h("p", {}, h("b", {}, "城会照旧版的名册："), "在护照里申请入城时直接准入，并恢复你原来的职务。"),
+    h("p", {}, h("b", {}, tId("城会照旧版的名册：")), tId("在护照里申请入城时直接准入，并恢复你原来的职务。")),
     h(
       "p",
       {},
-      h("b", {}, "不会带过来："),
-      "档案馆里的图片、问答、录音和文件，园地的网站和播客，友人和备注名，现场、黑客松和纪念章。公开的这些由城原样封存，不会丢；只给自己看的留在旧版里。",
+      h("b", {}, tId("不会带过来：")),
+      tId(
+        "档案馆里的图片、问答、录音和文件，园地的网站和播客，友人和备注名，现场、黑客松和纪念章。公开的这些由城原样封存，不会丢；只给自己看的留在旧版里。",
+      ),
     ),
-    h("p", {}, "旧版存在这台设备上的数据只读，不改也不删。"),
+    h("p", {}, tId("旧版存在这台设备上的数据只读，不改也不删。")),
   );
 }
 
@@ -44,26 +52,34 @@ function terms(): HTMLElement {
 export function outcomeText(outcome: Outcome): string {
   if (outcome.state === "wait") {
     return outcome.why === "offline"
-      ? "现在连不上本城，还不能确定这个身份是否已在别的设备上升级过。为了不变成两个人，这台设备先不升级。联网后再点一次：那时会先查本城，已经升级过的沿用同一个新身份，没有才新建。"
-      : "本城说这个身份已在别的设备上升级过，但这台设备还没核对上。稍后再点一次，会沿用那个身份，不会新建第二个。";
+      ? tId(
+          "现在连不上本城，还不能确定这个身份是否已在别的设备上升级过。为了不变成两个人，这台设备先不升级。联网后再点一次：那时会先查本城，已经升级过的沿用同一个新身份，没有才新建。",
+        )
+      : tId("本城说这个身份已在别的设备上升级过，但这台设备还没核对上。稍后再点一次，会沿用那个身份，不会新建第二个。");
   }
   if (outcome.state === "moved") {
-    return "这个身份已在别的设备上升级过，后来又换了签名钥匙，这台设备上的旧钥匙已经不能用了。请使用恢复密钥登录，或从已登录的设备连接。";
+    return tId(
+      "这个身份已在别的设备上升级过，后来又换了签名钥匙，这台设备上的旧钥匙已经不能用了。请使用恢复密钥登录，或从已登录的设备连接。",
+    );
   }
   const lines = [
     outcome.made
-      ? "已升级：新版的身份建好了，签名用的钥匙没有变。请保存新的恢复密钥（桌面下方的提示）。"
-      : "已升级：这个身份已在另一台设备上升级过，这台设备沿用同一个身份。",
+      ? tId("已升级：新版的身份建好了，签名用的钥匙没有变。请保存新的恢复密钥（桌面下方的提示）。")
+      : tId("已升级：这个身份已在另一台设备上升级过，这台设备沿用同一个身份。"),
   ];
   if (outcome.carried) {
     const { written, same, waiting } = outcome.carried;
     lines.push(
-      `你在旧版写的记录，这次重签了 ${written} 条${same > 0 ? `，另有 ${same} 条之前已经签过` : ""}。`,
-      ...(waiting > 0 ? [`还有 ${waiting} 条要等相关的人也升级后才能补上，以后每次打开会自动补。`] : []),
+      same > 0
+        ? tId("你在旧版写的记录，这次重签了 {written} 条，另有 {same} 条之前已经签过。", { written, same })
+        : tId("你在旧版写的记录，这次重签了 {written} 条。", { written }),
+      ...(waiting > 0 ? [tId("还有 {waiting} 条要等相关的人也升级后才能补上，以后每次打开会自动补。", { waiting })] : []),
     );
   }
-  if (outcome.carryError !== undefined) lines.push(`旧版的记录这次没有带过来（${outcome.carryError}）。身份已经升级好，下次打开会再试。`);
-  return lines.join("");
+  if (outcome.carryError !== undefined)
+    lines.push(tId("旧版的记录这次没有带过来（{why}）。身份已经升级好，下次打开会再试。", { why: outcome.carryError }));
+  // Chinese runs its sentences together; a language that puts a space between them says so in this empty sentence.
+  return lines.join(tId("", { $ctx: "between the sentences of one message" }));
 }
 
 /** The welcome with the old identities of this browser. */
@@ -76,21 +92,21 @@ export function continuePage(olds: readonly OldEntry[], env: ContinuePageEnv): H
 
   const start = async (old: OldEntry): Promise<void> => {
     for (const b of buttons) b.disabled = true;
-    status.textContent = "正在查本城有没有这个身份的升级记录…";
+    status.textContent = tId("正在查本城有没有这个身份的升级记录…");
     try {
       const outcome = await env.run(old);
       status.textContent = outcomeText(outcome);
       if (outcome.state === "done") {
         after.replaceChildren(
-          h("button", { class: "btn primary", onclick: () => env.go("/") }, "进入桌面"),
-          h("button", { class: "btn", onclick: () => env.go("/passport") }, "去护照入城"),
+          h("button", { class: "btn primary", onclick: () => env.go("/") }, tId("进入桌面")),
+          h("button", { class: "btn", onclick: () => env.go("/passport") }, tId("去护照入城")),
         );
         after.hidden = false;
         for (const b of buttons) b.hidden = true;
         return;
       }
     } catch (err) {
-      status.textContent = `没有升级成功：${messageOf(err)}`;
+      status.textContent = tId("没有升级成功：{why}", { why: messageOf(err) });
     }
     for (const b of buttons) b.disabled = false;
   };
@@ -99,15 +115,15 @@ export function continuePage(olds: readonly OldEntry[], env: ContinuePageEnv): H
     const button = h(
       "button",
       { class: i === 0 ? "btn primary" : "btn", onclick: () => void start(old) },
-      olds.length === 1 ? "升级到新版" : `以「${labelOf(old)}」继续`,
+      olds.length === 1 ? tId("升级到新版") : tId("以「{name}」继续", { name: labelOf(old) }),
     );
     button.dataset.old = old.id;
     buttons.push(button);
   }
   const others = [
-    h("button", { class: "btn", onclick: () => env.go("/new") }, "新建身份"),
-    h("button", { class: "btn", onclick: () => env.go("/receive") }, "用已有的身份登录"),
-    h("button", { class: "btn", onclick: () => env.go("/recover") }, "使用恢复密钥登录"),
+    h("button", { class: "btn", onclick: () => env.go("/new") }, tKernel("新建身份")),
+    h("button", { class: "btn", onclick: () => env.go("/receive") }, tKernel("登录已有账号")),
+    h("button", { class: "btn", onclick: () => env.go("/recover") }, tKernel("使用恢复密钥登录")),
   ];
   buttons.push(...others);
 
@@ -119,13 +135,15 @@ export function continuePage(olds: readonly OldEntry[], env: ContinuePageEnv): H
       "div",
       { class: "inner" },
       env.mark && h("div", { class: "mark" }, env.mark),
-      h("h2", {}, "升级你的身份"),
+      h("h2", {}, tId("升级你的身份")),
       h(
         "p",
         { class: "w-l" },
         olds.length === 1 && first
-          ? `这台设备上有旧版的身份「${labelOf(first)}」。升级后你在新版里还是同一个人。`
-          : `这台设备上有 ${olds.length} 个旧版的身份。选一个继续：一台设备一次只有一个身份，其余的可以在别的设备上升级，或者在这里退出后再来。`,
+          ? tId("这台设备上有旧版的身份「{name}」。升级后你在新版里还是同一个人。", { name: labelOf(first) })
+          : tId("这台设备上有 {n} 个旧版的身份。选一个继续：一台设备一次只有一个身份，其余的可以在别的设备上升级，或者在这里退出后再来。", {
+              n: olds.length,
+            }),
       ),
       terms(),
       h("div", { class: "acts id-olds" }, ...buttons.slice(0, olds.length)),

@@ -4,6 +4,10 @@
 
 ## 0.1.9 — 2026-11-19
 
+- 新出口 `./words`（`src/words.ts`）：外壳和随 pol 来的插件按域取 `t`、`fmt`，`onWords` 在字变了（语言包到了、换了语言）时通知，`applyLanguages` 换语言不刷新页面。和视图用的是同一份 `v02/lib/i18n.js`，整页一个语言状态。
+- `v02/lib/i18n.js` 加 `applyPrefs`（标了 `pol：`）：记下选择，重算回退链，再载语言包、挑译文；`v02/l10n/pick.js` 的 `chooseLang` 改用它，「设置 → 语言」换语言不再刷新页面，载不上语言包才刷新。加 `i18n.d.ts` 给严格的代码用。
+- 英文语言包（`packs/en.json`）加上外壳和插件新写的句子（域 `pol-shell`、`pol-identity`、`pol-passport`、`pol-push`、`pol-services`、`pol-hall`），作者自己翻的。
+
 - 居民的公开页（`/@名字`）：根多了一个位置 `shell.person`，哪个应用交了读者视图（园地的 `garden.read`）就由它画；`ctx.ui.person(sub, place)` 给外壳那一个盒子，`hasPerson()` 说有没有应用画。
 
 ## 0.1.8 — 2026-11-19

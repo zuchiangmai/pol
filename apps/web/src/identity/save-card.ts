@@ -3,9 +3,13 @@
 // 显示; 我已保存 asks for it back, the whole key from the password manager or
 // its last characters, before this device lets the key go.
 
+import { domain } from "@pol/ui/words";
 import { h } from "./dom.ts";
 import { NO_MATCH, type Rotation, recoveryText, TAIL, typedBack } from "./recovery.ts";
 import "./identity.css";
+
+const tId = domain("pol-identity");
+const tKernel = domain("kernel");
 
 /** The card, or nothing when this device holds no recovery key (it was saved, or it came from elsewhere). */
 export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: () => Promise<void>): HTMLElement | undefined {
@@ -14,7 +18,11 @@ export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: ()
   const key = h("p", { class: "key" });
   key.hidden = true;
   const show = (): void => {
-    key.replaceChildren(h("span", {}, `账号 ${held.did}`), h("br"), h("span", {}, `恢复密钥 ${recoveryText(rotation)}`));
+    key.replaceChildren(
+      h("span", {}, tId("账号 {did}", { did: held.did })),
+      h("br"),
+      h("span", {}, tId("恢复密钥 {key}", { key: recoveryText(rotation) })),
+    );
     key.hidden = false;
   };
 
@@ -25,18 +33,18 @@ export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: ()
     name: "password",
     autocomplete: "current-password",
     class: "id-field",
-    placeholder: `恢复密钥，或它的最后 ${TAIL} 位`,
+    placeholder: tId("恢复密钥，或它的最后 {n} 位", { n: TAIL }),
     spellcheck: false,
   });
-  typed.setAttribute("aria-label", "恢复密钥");
+  typed.setAttribute("aria-label", tKernel("恢复密钥"));
   const say = h("p", { class: "id-warn" });
-  const confirm = h("button", { class: "btn primary", type: "submit" }, "核对");
+  const confirm = h("button", { class: "btn primary", type: "submit" }, tId("核对"));
   // Not found: back to the card, the key shown again to be saved.
-  const lost = h("button", { class: "btn", type: "button" }, "未找到恢复密钥？");
+  const lost = h("button", { class: "btn", type: "button" }, tKernel("未找到恢复密钥？"));
   const form = h(
     "form",
     { class: "id-back" },
-    h("p", {}, "从密码管理器填入恢复密钥，或者输入它的最后几位，确认已经存好。"),
+    h("p", {}, tId("从密码管理器填入恢复密钥，或者输入它的最后几位，确认已经存好。")),
     user,
     typed,
     say,
@@ -46,7 +54,7 @@ export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: ()
   form.onsubmit = async (e: Event) => {
     e.preventDefault();
     if (!typedBack(typed.value, rotation)) {
-      say.textContent = typed.value.trim() === "" ? "请填入恢复密钥" : NO_MATCH;
+      say.textContent = typed.value.trim() === "" ? tKernel("请填入恢复密钥") : tKernel(NO_MATCH);
       return;
     }
     typed.value = "";
@@ -64,9 +72,9 @@ export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: ()
         typed.focus();
       },
     },
-    "我已保存",
+    tId("我已保存"),
   );
-  const acts = h("div", { class: "save-remind-acts" }, h("button", { class: "btn", onclick: show }, "显示"), saved);
+  const acts = h("div", { class: "save-remind-acts" }, h("button", { class: "btn", onclick: show }, tKernel("显示")), saved);
   lost.onclick = () => {
     form.hidden = true;
     acts.hidden = false;
@@ -76,8 +84,9 @@ export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: ()
   return h(
     "div",
     { class: "save-remind" },
-    h("b", {}, "保存恢复密钥"),
-    h("p", {}, "换设备或丢了钥匙时要用它。存进密码管理器：账号填身份号，密码填恢复密钥。"),
+    h("b", {}, tKernel("保存恢复密钥")),
+    h("p", {}, tId("换设备或丢了钥匙时要用它。存进密码管理器：账号填身份号，密码填恢复密钥。")),
+
     key,
     acts,
     form,

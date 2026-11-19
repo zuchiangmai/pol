@@ -4,6 +4,11 @@
 // V0.2's sheet; the camera kit is V0.2's own (packages/ui/src/v02/lib/ui.js),
 // loaded when the sheet first opens. The QR is read on this device only.
 
+import { domain } from "@pol/ui/words";
+
+const tPassport = domain("passport");
+const tOs = domain("os");
+
 /** Takes a scanned or pasted code: true when it was taken (the sheet closes), or what to say under the field. */
 export type Take = (code: string) => Promise<true | string>;
 
@@ -30,8 +35,8 @@ export function openScanner(doc: Document, title: string, hint: string, take: Ta
   const dim = el(doc, "div", { className: "sheet-dim" });
   const sheet = el(doc, "div", { className: "sheet" });
   const cam = el(doc, "div", { className: "cam" });
-  const input = el(doc, "input", { className: "field grow", placeholder: "粘贴码", autocomplete: "off" });
-  const ok = el(doc, "button", { className: "btn primary", type: "button", textContent: "确定" });
+  const input = el(doc, "input", { className: "field grow", placeholder: tOs("粘贴码"), autocomplete: "off" });
+  const ok = el(doc, "button", { className: "btn primary", type: "button", textContent: tPassport("确定") });
   const err = el(doc, "p", { className: "say bad" });
   const row = el(doc, "div", { className: "row" });
   row.append(input, ok);
@@ -57,11 +62,11 @@ export function openScanner(doc: Document, title: string, hint: string, take: Ta
     if (done) return;
     const said = await take(code.trim()).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (said === true) close();
-    else err.textContent = said || "此码无效";
+    else err.textContent = said || tPassport("此码无效");
   };
   ok.onclick = () => {
     if (input.value.trim()) void tryCode(input.value);
-    else err.textContent = "请先粘贴";
+    else err.textContent = tOs("请先粘贴");
   };
   input.oninput = () => {
     err.textContent = "";

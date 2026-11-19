@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "description": "The device's React layer, after DeepSeek Harness: its slot registry, its React renderer and its store, and the views that came with pol.",
@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./v02/ui": "./src/v02/lib/ui.js",
     "./before-lockdown": "./src/before-lockdown.ts",
+    "./words": "./src/words.ts",
     "./fresh": "./src/v02/lib/fresh.js"
   },
   "dependencies": {

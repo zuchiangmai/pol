@@ -182,7 +182,7 @@
   border-radius: var(--r);
   background: var(--c);
   color: var(--l);
-  text-align: left;
+  text-align: start;
   transition:
     transform 0.15s,
     opacity 0.2s;
@@ -206,7 +206,7 @@
 }
 #desk .tile span {
   position: absolute;
-  left: 12%;
+  inset-inline-start: 12%;
   bottom: 12%;
   font-size: clamp(15px, 1.35vw, 18px);
   font-weight: 600;

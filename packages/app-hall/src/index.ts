@@ -8,11 +8,15 @@
 // so this plugin puts there a row for each section that leads to it.
 //
 // The language is the page's: V0.2's i18n.js keeps the person's choice on
-// this device, and the view picks it there. What the plugin answers is what
-// the device keeps, and reading it all again from the city's host.
+// this device, and the view picks it there; picking one applies it at once,
+// with no reload (i18n.js applyPrefs, @pol/ui/words applyLanguages): the
+// packs it needs are loaded, the React layer and the shell draw again in the
+// new words, and these rows with them. What the plugin answers is what the
+// device keeps, and reading it all again from the city's host.
 
 import type { HallApi, HallData, HallFiles, HallRecovered } from "@pol/app-kit/views/hall";
 import { type RecordClient, type View, v } from "@pol/device";
+import { domain } from "@pol/ui/words";
 import { findBlobRefs } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
@@ -28,6 +32,12 @@ export const inject = ["slots", "store"];
 
 /** Where the sections are: the shell draws /settings/<name>/… with the plugin app-<name> (apps/web main.ts). */
 export const HOME = "/settings/hall";
+
+// The rows' words (packages/ui words.ts): V0.2's where it had the same, pol's own in pol-hall.
+const tPol = domain("pol-hall");
+const tHall = domain("hall");
+const tLog = domain("log");
+const tKiln = domain("kiln");
 
 const OFFLINE = "现在连不上本城的主机，联网后再试。";
 
@@ -92,14 +102,14 @@ export function apply(ctx: Context): void {
 
   const recover = async (): Promise<HallRecovered> => {
     const sync = ctx.get("sync");
-    if (!sync || ctx.get("link")?.state === "down") throw new Error(OFFLINE);
+    if (!sync || ctx.get("link")?.state === "down") throw new Error(tPol(OFFLINE));
     await reload();
     const before = m.data.records;
     const who = me();
     // The person's own records are a set like any other: asked for once, it is read in full, and compared after that.
     if (who !== "") await sync.want({ by: who });
     await sync.now();
-    if (ctx.get("link")?.state === "down") throw new Error(OFFLINE);
+    if (ctx.get("link")?.state === "down") throw new Error(tPol(OFFLINE));
     await reload();
     return { before, after: m.data.records };
   };
@@ -130,7 +140,7 @@ export function apply(ctx: Context): void {
       v("span", {}, title),
       v("span", { class: "users" }, about),
       v("span", {}),
-      v("a", { href }, "打开 ›"),
+      v("a", { href }, `${tKiln("打开", { $ctx: "按钮：打开这个应用" })} ›`),
     );
   ctx.slots.register(
     "settings.pages",
@@ -138,13 +148,13 @@ export function apply(ctx: Context): void {
       v(
         "div",
         {},
-        v("h4", {}, "语言与数据"),
+        v("h4", {}, tPol("语言与数据")),
         v(
           "div",
           { class: "stbl" },
-          row("i-spark", "语言", "界面用哪门语言，各门语言翻到哪儿了", `${HOME}/lang`),
-          row("i-file", "数据", `这台设备存着 ${m.data.records} 条记录`, `${HOME}/data`),
-          row("i-check", "日志", "全部已签名记录的查验、导出与导入", "/settings/log"),
+          row("i-spark", tHall("语言"), tPol("界面用哪门语言，各门语言翻到哪儿了"), `${HOME}/lang`),
+          row("i-file", tHall("数据"), tPol("这台设备存着 {n, number} 条记录", { n: m.data.records }), `${HOME}/data`),
+          row("i-check", tLog("日志"), tLog("全部已签名记录的查验、导出与导入", { $ctx: "manifest.about" }), "/settings/log"),
         ),
       ),
   );

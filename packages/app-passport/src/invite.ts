@@ -13,6 +13,7 @@
 // (specs/city.md rule 3); neither the city nor the secret can be worked out
 // from a V0.2 link, so nothing of it can be honoured but the fact that it is one.
 
+import { domain } from "@pol/ui/words";
 import { Cid } from "@pol/zu";
 
 /** An invitation read from text: the city it admits to, and the code a join carries. */
@@ -76,11 +77,14 @@ export function readInvitation(text: string, here = ""): Invitation | NotInvitat
   return code ? { city, ...code } : { why: "broken" };
 }
 
-/** What a person reads when text is not an invitation (V0.2's words). */
+const tPassport = domain("passport");
+const tPol = domain("pol-passport");
+
+/** What a person reads when text is not an invitation, in the person's words (V0.2's where it had them). */
 export function whyNot(why: NotInvitation["why"]): string {
-  if (why === "old") return "这是旧版的邀请链接，已不能使用。请向邀请人要一个新的邀请链接。";
-  if (why === "broken") return "链接不完整";
-  return "不是邀请码";
+  if (why === "old") return tPol("这是旧版的邀请链接，已不能使用。请向邀请人要一个新的邀请链接。");
+  if (why === "broken") return tPassport("链接不完整");
+  return tPol("不是邀请码");
 }
 
 /** The link an invitation travels in, as the embassy writes it. */
