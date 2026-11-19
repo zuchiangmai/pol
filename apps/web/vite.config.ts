@@ -40,6 +40,8 @@ export default defineConfig({
   root: import.meta.dirname,
   server: { proxy: { "/.well-known": { target: host, changeOrigin: false } } },
   plugins: [precacheList()],
+  // Workers are modules, as in V0.2: ONNX Runtime loads a module at run time inside 健康's OCR worker.
+  worker: { format: "es" },
   // The language packs and the catalogue of source words go under assets/l10n/: the service worker keeps those
   // only once a device has asked for them (public/sw.js).
   build: {

@@ -18,8 +18,8 @@
 // They are all kept when the worker is installed and again when a new page is
 // seen, so that a part of the page nobody has opened yet is there too; files
 // no release lists any more are dropped. The language packs (/assets/l10n/)
-// are the exception: a device keeps only the ones it has asked for, since a
-// person reads two or three languages and the packs are most of the release.
+// and the heavy parts of a few apps (ON_DEMAND below) are the exception: a
+// device keeps only the ones it has asked for.
 
 const KEPT = "pol-page-v1";
 // A file is looked up by its address alone. A server may mark its answers "Vary: Origin"; the page's own
@@ -28,7 +28,10 @@ const ANY = { ignoreVary: true };
 const NOT_OURS = ["/.well-known/", "/directory/"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const FRESH = ["/market/"];
-const ON_DEMAND = ["/assets/l10n/"];
+// Kept only once a device has asked for them: the language packs, and the heavy parts of 健康 and of reading
+// documents (SQLite and ONNX in WebAssembly, the PDF reader with its fonts and character maps, their workers).
+const ON_DEMAND =
+  /^\/assets\/l10n\/|\.(wasm|bcmap|pfb|ttf)$|\/(pdf\.worker[.\w-]*\.mjs|db\.worker-[\w-]+\.js|ocr\.worker-[\w-]+\.js|catalog-vectors-[\w-]+\.bin)$/;
 
 async function keepRelease() {
   const cache = await caches.open(KEPT);
@@ -40,7 +43,7 @@ async function keepRelease() {
   await cache.add(new Request("/", { cache: "reload" })).catch(() => undefined);
   const held = new Set((await cache.keys()).map((request) => request.url));
   const here = (path) => new URL(path, self.location.origin).href;
-  const eager = files.filter((path) => !ON_DEMAND.some((prefix) => path.startsWith(prefix)));
+  const eager = files.filter((path) => !ON_DEMAND.test(path));
   await Promise.allSettled(eager.filter((path) => !held.has(here(path))).map((path) => cache.add(new Request(path, { cache: "reload" }))));
   if (files.length === 0) return; // the list could not be read: nothing is dropped on that account
   const wanted = new Set(["/", ...files].map(here));
