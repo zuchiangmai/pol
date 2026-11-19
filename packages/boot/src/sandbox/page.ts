@@ -3,6 +3,7 @@
 // leaves fetch, indexedDB and crypto on the page's global object; app plugins
 // never see them because their compartments do not have them.
 
+import "./foreign-temporal.ts";
 import "ses";
 
 /** The browser's powers the kernel keeps. Plugins never receive this object. */

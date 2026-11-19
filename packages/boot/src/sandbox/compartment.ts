@@ -4,6 +4,7 @@
 // What the plugin can do comes through its ctx. Call `lockdown()` first.
 
 // Importing ses gives Compartment; harden comes with lockdown(). Neither locks anything down by itself.
+import "./foreign-temporal.ts";
 import "ses";
 import { guarded, SandboxError } from "./facade.ts";
 

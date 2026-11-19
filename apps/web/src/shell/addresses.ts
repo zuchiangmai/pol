@@ -74,9 +74,15 @@ const decoded = (part: string): string => {
  * Where `at` leads. `drawn` says whether the shell has a page at a path;
  * `moved` is where a V0.2 address leads on this device (the React layer's
  * oldPath: an installed app of that name, or one of the shell's own pages),
- * undefined when nothing here answers to it.
+ * undefined when nothing here answers to it; `installed` says whether an app
+ * of that ID is on this device.
  */
-export function leadOf(at: Address, drawn: (path: string) => boolean, moved: (path: string) => string | undefined): Lead {
+export function leadOf(
+  at: Address,
+  drawn: (path: string) => boolean,
+  moved: (path: string) => string | undefined,
+  installed: (id: string) => boolean,
+): Lead {
   const kept = at.search + at.hash;
   let path = at.pathname;
   // Pages V0.2 renamed itself: 大使馆 was polis, 工坊 was agora; a garden's /garden/city became the square.
@@ -95,6 +101,11 @@ export function leadOf(at: Address, drawn: (path: string) => boolean, moved: (pa
   }
   // A computer's login code (/link#s.…) was taken by the device that holds the identity: in pol that is 交给另一台设备.
   if (/^\/link\/?$/.test(path)) return lead("/give");
+
+  // An app's own address on a device that does not have it is its page in the workshop, where it is installed. The
+  // rest of the address is the app's own and means nothing to the workshop, which takes /workshop/app/<id> exactly.
+  const app = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
+  if (app !== undefined && !installed(app)) return { kind: "to", address: `/workshop/app/${app}` };
 
   if (drawn(path)) return lead(path);
   const to = moved(path);
