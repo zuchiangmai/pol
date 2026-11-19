@@ -43,7 +43,7 @@ import {
 import type { Context } from "cordis";
 import { ART_SPRITE, ART_STYLE, type ArtName } from "./art.ts";
 import { clockOf, mountCityStatus } from "./city-status.ts";
-import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
+import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
@@ -60,7 +60,7 @@ import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
 import { appAt, appBase, appTitle, leadOf, passportAt } from "./shell/addresses.ts";
 import { arriving, back, backTitle, leaving } from "./shell/back.ts";
-import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, switchTo } from "./shell/cities.ts";
+import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, searchCities, switchTo } from "./shell/cities.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
@@ -190,6 +190,7 @@ const cityStatus = mountCityStatus(
   device.ctx,
   { name: cityName, sigil: (size) => sigilOf(city, size) },
   {
+    here: () => city,
     // How the person stands here, in V0.2's words for its switcher; nothing with no identity on this device.
     role: () => {
       const view = device.ctx.get("city")?.now();
@@ -214,6 +215,13 @@ const cityStatus = mountCityStatus(
       rememberCity(siteStorage, there, location.origin);
       location.assign(switchTo(origin, location.origin));
       return true;
+    },
+    // A city by its name: the city index beside the directory finds it (zumind 0153).
+    search: (q) => searchCities(CITY_INDEX, q),
+    pick: (found) => {
+      if (found.origin === location.origin) return;
+      rememberCity(siteStorage, { origin: found.origin, did: found.did, name: found.name }, location.origin);
+      location.assign(switchTo(found.origin, location.origin));
     },
     forget: (origin) => forgetCity(siteStorage, origin),
     apply: () => go("/passport"),
