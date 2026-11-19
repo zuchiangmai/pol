@@ -67,6 +67,11 @@
    "s": "新建活动、报名、签到",
    "ctx": "manifest.about",
    "en": "Create events, sign up and check in"
+  },
+  {
+   "s": "社区日历",
+   "ctx": "标签：现在这座城的活动日历，排在你的活动前面",
+   "en": "Community calendar"
   }
  ],
  "embassy": [

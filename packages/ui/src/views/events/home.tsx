@@ -1,4 +1,5 @@
-/* 活动应用首页（/events，spec #350 的 A1、A2；负责人 2026-11-09 照 Luma 改）。两个标签：
+/* 活动应用首页（/events，spec #350 的 A1、A2；负责人 2026-11-09 照 Luma 改）。两个标签，社区日历在前、打开先看它
+   （负责人 2026-11-19：「社区日历，显示在你的活动前面」；以前你的活动在前、有身份的人先看你的活动；这台设备记着选了哪个）：
    - 你的活动：你办的和你报名的一条时间线，即将 · 往期，全部 · 主办的 · 报名的；下面一排状态，各带人数（灰的，没有的不列，全部和选着的那个一直在）：
      主办的 全部 · 待审核 · 已发布 · 已驳回 · 已撤回 · 已取消 · 已结束（manage/ui.tsx 的 statusOf，同管理页顶上那个状态），
      报名的 全部 · 待审批 · 已通过 · 未通过 · 已签到（折叠的名单），全部两排都列。和搜索一起用。
@@ -9,7 +10,7 @@
      左边一条状态的颜色，点了去那一场的管理页（原因全文和复制活动都在那里）、算看过；你的报名通过了、没通过的也列在这里（unseenDecisions，看过的记在 joinSeen），点了去活动页。
      没看过的卡上挂「新」，报名没通过的卡再一行「未通过：原因」。打开那一场从哪进的都算看过。
    - 日历：现在这座城的日历（还没有城的看手上公开的）。顶上城名、城的一句介绍、「时间按 GMT+07:00 显示」（城没有自己的时区，取这些场次用得最多的那个，calendar.ts 的 zoneOf；
-     卡上的时间只在这一场的时区和它不一样时才跟 (GMT…)）；一排工具：搜索、即将 · 往期、列表 · 紧凑（紧凑一场一行、没有封面，这台设备记着，pref.view）；
+     卡上的时间只在这一场的时区和它不一样时才跟 (GMT…)；这台设备的时区就是城的时区时，这一行不写）；一排工具：搜索、即将 · 往期、列表 · 紧凑（紧凑一场一行、没有封面，这台设备记着，pref.view）；
      再一排标签（用得多的前 10 个，其余在「更多」里）；即将的按今天 / 这周分组，再往后按月；往期按月（带年）再按天。
      没过审、不进日历的不列（index.js 的 ofCity），取消了的不列。卡上写怎么参加（直接报名、需审批、计划人数），跟你有关的写你的状态或「你办的」。
    两个标签顶上都有一条：你办的场次有人待审批（同桌面图标上的红数），一场写「「标题」有 m 人等你审批」直接去那一场名单的待审批，几场写「n 场活动有 m 人等你审批」、下面一场一个链接。
@@ -82,7 +83,7 @@ export function Home(props: HomeProps) {
   };
   /* pol: no identity on this device is V0.2's guest (os.account.guest()) */
   const guest = !api.me,
-    tab = guest || pref.tab === "cal" ? "cal" : "mine";
+    tab = guest || pref.tab !== "mine" ? "cal" : "mine";
   /* 点卡：宽屏上开抽屉（抽屉开着时换一场不多留一条后退），窄屏、按着修饰键、中键照链接去活动页 */
   const open = (id: string) => (x: MouseEvent) => {
     if (!wide() || x.button !== 0 || x.metaKey || x.ctrlKey || x.shiftKey || x.altKey) return;
@@ -96,8 +97,8 @@ export function Home(props: HomeProps) {
       {guest ? null : (
         <div className="ev-tabs" role="tablist">
           {[
+            ["cal", t("社区日历", { $ctx: "标签：现在这座城的活动日历，排在你的活动前面" })],
             ["mine", t("你的活动", { $ctx: "标签：你办的和你报名的活动" })],
-            ["cal", t("日历", { $ctx: "标签：现在这座城的活动日历" })],
           ].map(([k, n]) => (
             <button key={k} type="button" role="tab" className={tab === k ? "on" : ""} aria-selected={tab === k} onClick={() => setPref("tab", k)}>
               {n}
@@ -374,7 +375,10 @@ function Calendar(props: ListProps) {
             {c.about}
           </p>
         ) : null}
-        <p className="ev-calh-z">{t("时间按 {zone} 显示", { zone: offsetText(ianaOf(zone), now) })}</p>
+        {/* pol: said only where it tells something: for a person whose own clock is the city's, the times are their times */}
+        {offsetText(ianaOf(zone), now) === offsetText(ianaOf(tz), now) ? null : (
+          <p className="ev-calh-z">{t("时间按 {zone} 显示", { zone: offsetText(ianaOf(zone), now) })}</p>
+        )}
       </header>
       <Find q={q} setQ={setQ} />
       <div className="ev-bar">

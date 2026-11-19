@@ -132,7 +132,7 @@ function app(list: Ev[]) {
   const no = async (): Promise<never> => {
     throw new Error("not in this test");
   };
-  let pref: Record<string, string> = { tab: "mine" };
+  let pref: Record<string, string> = {};
   const api: EventsApi = {
     me: ME,
     get pref() {
@@ -320,21 +320,39 @@ async function open(
 const READING = `${ME}~a1`;
 const TEA = `${OTHER}~t1`;
 
-test("the home page draws the person's events and the city's calendar, V0.2's cards", async () => {
+test("the home page opens on the community calendar, before the person's own events; V0.2's cards", async () => {
   const { api } = app([ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
   const box = await open(api);
   expect(box.querySelector(".ev-appbar h1")?.textContent).toBe("events");
-  // 你的活动: the one the person hosts is there; the one they have nothing to do with is not.
-  const mine = box.querySelector(".ev-list")?.textContent ?? "";
-  expect(mine).toContain("读书会");
-  expect(mine).not.toContain("茶会");
-  // 日历: every public event that is on the calendar.
-  const tab = [...box.querySelectorAll(".ev-tabs button")].find((b) => b.textContent === "日历") as HTMLElement;
-  tab.click();
-  await settle();
+  // The community calendar comes first and is open: every public event that is on the calendar.
+  const tabs = [...box.querySelectorAll(".ev-tabs button")];
+  expect(tabs.map((b) => [b.textContent, b.getAttribute("aria-selected")])).toEqual([
+    ["社区日历", "true"],
+    ["你的活动", "false"],
+  ]);
   const cal = box.querySelector(".ev-list")?.textContent ?? "";
   expect(cal).toContain("读书会");
   expect(cal).toContain("茶会");
+  // 你的活动: the one the person hosts is there; the one they have nothing to do with is not.
+  (tabs[1] as HTMLElement).click();
+  await settle();
+  const mine = box.querySelector(".ev-list")?.textContent ?? "";
+  expect(mine).toContain("读书会");
+  expect(mine).not.toContain("茶会");
+  // The choice is kept: the next time the page opens on 你的活动.
+  expect(api.pref.tab).toBe("mine");
+}, 30_000);
+
+test("the calendar says which time zone its times are in only to a person whose own clock is another", async () => {
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const far = own === "Pacific/Kiritimati" ? "Pacific/Pago_Pago" : "Pacific/Kiritimati";
+  const line = (box: HTMLElement) => box.querySelector(".ev-calh-z")?.textContent ?? null;
+  const here = await open(app([ev(TEA, OTHER, "茶会", { tz: own })]).api);
+  expect(line(here)).toBeNull();
+  root?.unmount();
+  document.body.replaceChildren();
+  const away = await open(app([ev(TEA, OTHER, "茶会", { tz: far })]).api);
+  expect(line(away)).toMatch(/^时间按 GMT[+-]\d/);
 }, 30_000);
 
 test("an event's page draws its title, place and hosts; signing up reaches the app", async () => {
@@ -579,9 +597,6 @@ test("an event the city keeps from V0.2 is marked 旧版 and offers no sign-up a
   root?.unmount();
   document.body.replaceChildren();
   const home = await open(api);
-  const tab = [...home.querySelectorAll(".ev-tabs button")].find((b) => b.textContent === "日历") as HTMLElement;
-  tab.click();
-  await settle();
   const card = [...home.querySelectorAll(".ev-card")].find((c) => c.textContent?.includes("旧版的分享会"));
   expect(card?.querySelector(".ev-tag.dim")?.textContent).toBe("旧版");
 }, 30_000);
