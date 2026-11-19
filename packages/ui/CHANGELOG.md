@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-19
+
+- 导出 `./v02/ui`（`src/v02/lib/ui.js`）：外壳的「连接新设备」用它的二维码（`qr`）和取景框（`lens`）。
+
 ## 0.1.2 — 2026-11-19
 
 - `os.file(cid, type)`：视图按 CID 显示一个文件（`ctx.files` 的 `show`）；`src/v02/file.tsx` 有 `<FileImage>` 和 `useFile`。

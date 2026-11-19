@@ -29,15 +29,12 @@ import {
   randomRotationSecret,
   randomSecretKey,
   readKeyMessage,
-  readLoginCode,
   readLoginRequest,
   resolveHandle,
   rotationKey,
-  sealKey,
   secretKeySigner,
   submitOperation,
   toMultikey,
-  unsealKey,
   waitForSealed,
 } from "@pol/zu";
 import type { Context } from "cordis";
@@ -47,6 +44,8 @@ import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
+import { loadKit } from "./identity/kit.ts";
+import { givePanel, receivePanel } from "./identity/link-pages.ts";
 import { listOld } from "./identity/old.ts";
 import { recoverForm } from "./identity/recover-page.ts";
 import { signOut, signOutRefusal } from "./identity/recovery.ts";
@@ -611,23 +610,14 @@ async function receive(token: number): Promise<void> {
     window.addEventListener("message", onMessage);
   };
 
-  const otherDevice = h("button", { class: "btn" }, "显示代码");
-  otherDevice.onclick = async () => {
-    const code = await newLoginCode(HOST);
-    otherDevice.replaceWith(h("p", { class: "mono" }, code.url));
-    status.textContent = "在已有身份的设备上，打开「交给另一台设备」，填入这段代码。";
-    const sealed = await waitForSealed(code.roomUrl);
-    if (!sealed) {
-      status.textContent = "代码过期了，再显示一次。";
-      return;
-    }
-    const opened = await unsealKey(code, sealed);
-    if (!opened) {
-      status.textContent = "收到的东西打不开。";
-      return;
-    }
-    await receiveKey(opened, status);
-  };
+  // Another device: its QR code and text, then the number both devices show (identity/link-pages.ts).
+  const otherDevice = receivePanel({
+    kit: loadKit,
+    newCode: () => newLoginCode(HOST),
+    wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
+    accept: (bytes) => receiveKey(bytes, status),
+  });
+  leave = otherDevice.stop;
 
   show(
     token,
@@ -638,7 +628,7 @@ async function receive(token: number): Promise<void> {
       handle,
       h("div", { class: "row" }, sameDevice),
       h("h2", {}, "另一台设备"),
-      h("div", { class: "row" }, otherDevice),
+      otherDevice.el,
       status,
     ),
   );
@@ -666,34 +656,10 @@ async function recoverPage(token: number): Promise<void> {
 async function give(token: number): Promise<void> {
   const held = await load();
   if (!held) return go("/");
-  const code = h("textarea", { rows: 3, placeholder: "另一台设备上显示的代码" });
-  const status = h("p", { class: "muted" });
-  const button = h("button", { class: "btn primary" }, "下一步");
-  button.onclick = async () => {
-    let origin: string;
-    try {
-      origin = readLoginCode(code.value.trim()).origin;
-    } catch {
-      status.textContent = "这不是登录代码。";
-      return;
-    }
-    // login.md: show who receives the key, and wait for the person's choice
-    status.textContent = `把这个身份交给 ${origin}？`;
-    button.textContent = "交出";
-    button.onclick = async () => {
-      const { roomUrl, sealed } = await sealKey(code.value.trim(), keyMessage(held.did, held.secret));
-      await postSealed(roomUrl, sealed).then(
-        () => {
-          status.textContent = "已交出。";
-        },
-        (err: Error) => {
-          status.textContent = err.message;
-        },
-      );
-      button.remove();
-    };
-  };
-  show(token, v2page("交给另一台设备", "seal", code, h("div", { class: "row" }, button), status));
+  // The new device's code by camera or pasted, who receives it, and the number to compare (identity/link-pages.ts).
+  const panel = givePanel({ kit: loadKit, did: held.did, secret: held.secret, post: (roomUrl, sealed) => postSealed(roomUrl, sealed) });
+  leave = panel.stop;
+  show(token, v2page("交给另一台设备", "seal", panel.el));
 }
 
 /** The login page, opened by a receiving page of another origin on this device (login.md "On the Same Device"). */
