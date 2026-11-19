@@ -5,7 +5,7 @@
    报名没通过的人看到「未通过」和主办写的原因（people 的 why），可以再次报名。
    从外面收进来的一场（src）和本城自己建的一样在城里报名、拿门票、签到（负责人 2026-11-13，#456：报名不留在 Social Layer）；
    主办一栏写那边的主办，页面底下一行留着去那边这一场的链接；能审的人代管，报名那一块底下多一行去管理和签到（Steward） */
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import { Raw } from "../../v02/lib/live.jsx";
 import { cityMark, sigil } from "../../v02/lib/ui.js";
@@ -33,7 +33,13 @@ export function PublicPage(props: PageProps) {
     seen.add(k);
     speakers.push({ by: x.by, who: x.who, title: x.title });
   }
-  const after = renderSlot ? [renderSlot("events.live", owner), renderSlot("events.materials", owner), renderSlot("events.echo", owner)] : [];
+  // Each place in a wrapper with its own key: a list of children needs keys (React warned on every page).
+  const after = renderSlot
+    ? (["events.live", "events.materials", "events.echo"] as const).map((place) => {
+        const shown = renderSlot(place, owner);
+        return shown ? <Fragment key={place}>{shown}</Fragment> : null;
+      })
+    : [];
   return (
     <div className="ev-pub">
       <div className="ev-cover">
