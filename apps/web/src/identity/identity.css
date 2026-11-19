@@ -136,3 +136,112 @@
 .id-cam.cam[data-state="idle"] .cam-off {
   display: none;
 }
+
+/* 连接新设备 after Apple's patterns: one line under the code, the time it has left, which city and site, one hint. */
+.id-link .id-lead {
+  text-align: center;
+  margin: 4px 0 8px;
+}
+.id-left {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 10px;
+}
+.id-bar {
+  display: block;
+  width: 96px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.id-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 1s linear;
+}
+.id-rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 12px 0 16px;
+  background: var(--soft);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.id-rows dt,
+.id-rows dd {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.id-rows dt:first-of-type,
+.id-rows dd:first-of-type {
+  border-top: 0;
+}
+.id-rows dd {
+  text-align: end;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.id-hint {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.id-hint p {
+  margin: 4px 0 0;
+}
+
+/* 登录: the recovery key, 或, the code; what else there is, in one line at the foot. */
+.id-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 16px 0;
+}
+.id-or::before,
+.id-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.id-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 18px 0 0;
+}
+.id-foot .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  height: auto;
+  color: var(--soft-ink, var(--accent));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* Each screen of 连接新设备 reads like one of Apple's alerts: the title and its line centred, the buttons
+   sharing the width, the one that goes on at the right. */
+.id-link > h2,
+.id-link > p.muted,
+.id-link > p.mono,
+.id-link > .id-lead {
+  text-align: center;
+}
+.id-link > .row {
+  display: flex;
+  gap: 10px;
+}
+.id-link > .row > .btn {
+  flex: 1 1 0;
+}

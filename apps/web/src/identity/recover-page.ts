@@ -28,7 +28,7 @@ export function recoverForm(env: RecoverPageEnv): HTMLElement {
     name: "username",
     autocomplete: "username",
     class: "id-field",
-    placeholder: tId("账号：身份号（did:zu:…）或句柄"),
+    placeholder: tId("身份号或句柄"),
     spellcheck: false,
   });
   account.setAttribute("aria-label", tKernel("账号"));
@@ -51,13 +51,7 @@ export function recoverForm(env: RecoverPageEnv): HTMLElement {
     {},
     account,
     key,
-    h(
-      "p",
-      { class: "muted" },
-      tId(
-        "登录后，这台设备得到一把新的签名钥匙；这个身份在其他设备上的钥匙随即停用，丢了的设备也就不能再以你的名义签名。还在用的设备，之后从这台设备「交给另一台设备」重新连接。",
-      ),
-    ),
+    h("p", { class: "muted" }, tId("用恢复密钥登录后，这个身份在其他设备上会停用，之后从这台设备重新连接。")),
     h("div", { class: "row" }, button),
     status,
   );

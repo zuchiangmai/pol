@@ -48,7 +48,7 @@ import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
 import { loadKit } from "./identity/kit.ts";
-import { givePanel, receivePanel } from "./identity/link-pages.ts";
+import { type GiveEnv, givePanel, linkPanel, receivePanel } from "./identity/link-pages.ts";
 import { nameLine } from "./identity/me-name.ts";
 import { listOld } from "./identity/old.ts";
 import { recoverForm } from "./identity/recover-page.ts";
@@ -461,8 +461,7 @@ async function welcome(token: number): Promise<void> {
           "div",
           { class: "acts" },
           h("button", { class: "btn primary", onclick: () => go("/new") }, tKernel("新建身份")),
-          h("button", { class: "btn", onclick: () => go("/receive") }, tKernel("登录已有账号")),
-          h("button", { class: "btn", onclick: () => go("/recover") }, tKernel("使用恢复密钥登录")),
+          h("button", { class: "btn", onclick: () => go("/receive") }, tKernel("登录")),
         ),
       ),
     ),
@@ -650,7 +649,7 @@ async function create(token: number): Promise<void> {
 async function receiveKey(bytes: Uint8Array, status: HTMLElement): Promise<void> {
   const msg = readKeyMessage(bytes);
   if (!msg || !(await keyBelongs(msg, (did, pub) => resolver.isCurrentKey(did, pub)))) {
-    status.textContent = tId("收到的钥匙不属于这个身份，没有用它。");
+    status.textContent = tId("无法登录：收到的信息无法验证。");
     return;
   }
   await save({ did: msg.did, secret: msg.key });
@@ -686,33 +685,51 @@ async function receive(token: number): Promise<void> {
     window.addEventListener("message", onMessage);
   };
 
-  // Another device: its QR code and text, then the number both devices show (identity/link-pages.ts).
-  const otherDevice = receivePanel({
-    kit: loadKit,
-    newCode: () => newLoginCode(HOST),
-    wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
-    accept: (bytes) => receiveKey(bytes, status),
-  });
-  leave = otherDevice.stop;
-
+  // 登录 on one screen, as V0.2's (approved 2026-11-14): the recovery key, 或, the code a phone's camera reads
+  // (identity/link-pages.ts). Signing in here with another city's identity is a line at the foot, opened when asked.
+  const other = h(
+    "div",
+    { class: "id-other", hidden: true },
+    h("h2", {}, tId("用其他城的身份登录")),
+    handle,
+    h("div", { class: "row" }, sameDevice),
+  );
+  const scan = h("button", { class: "btn", type: "button" }, tId("用手机扫码登录"));
+  scan.onclick = () => {
+    const panel = receivePanel({
+      kit: loadKit,
+      newCode: () => newLoginCode(HOST),
+      wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
+      accept: (bytes) => receiveKey(bytes, status),
+      current: async () => (await load())?.did,
+    });
+    leave = panel.stop;
+    const back = h("button", { class: "link", type: "button", onclick: () => void route({ moved: false, y: 0 }) }, tKernel("返回"));
+    show(token, v2page(tKernel("登录"), "seal", panel.el, h("div", { class: "id-foot" }, back), status));
+  };
+  const more = h("button", { class: "link", type: "button" }, tId("用其他城的身份登录…"));
+  more.onclick = () => {
+    other.hidden = false;
+    more.hidden = true;
+  };
   show(
     token,
     v2page(
-      tKernel("登录已有账号"),
+      tKernel("登录"),
       "seal",
-      h("h2", {}, tId("这台设备上的另一个网站")),
-      handle,
-      h("div", { class: "row" }, sameDevice),
-      h("h2", {}, tId("另一台设备")),
-      otherDevice.el,
+      recoverPart(),
+      h("p", { class: "id-or" }, tId("或")),
+      scan,
+      h("div", { class: "id-foot" }, h("button", { class: "link", type: "button", onclick: () => go("/new") }, tKernel("新建身份")), more),
+      other,
       status,
     ),
   );
 }
 
-/** 使用恢复密钥登录: a new signing key for this device, rotated in with the recovery key (identity/recovery.ts). */
-async function recoverPage(token: number): Promise<void> {
-  const form = recoverForm({
+/** The recovery-key half of 登录: a new signing key for this device, rotated in with the recovery key (identity/recovery.ts). */
+function recoverPart(): HTMLElement {
+  return recoverForm({
     log: async (did) => {
       const res = await fetch(`${DIRECTORY.replace(/\/$/, "")}/${did}/log/audit`);
       if (!res.ok) throw new Error(res.status === 404 ? tId("目录里没有这个身份") : tId("目录回答 {status}", { status: res.status }));
@@ -726,16 +743,47 @@ async function recoverPage(token: number): Promise<void> {
     },
     go,
   });
-  show(token, v2page(tKernel("使用恢复密钥登录"), "seal", form));
+}
+
+/** What 交出 needs: the key, the person's name, the city of the site the key goes to, and where to go after. */
+function giveEnv(held: Held): GiveEnv {
+  return {
+    did: held.did,
+    secret: held.secret,
+    post: (roomUrl, sealed) => postSealed(roomUrl, sealed),
+    name: async () => (await device.ctx.get("garden")?.mine())?.name ?? undefined,
+    cityOf: (origin) => (origin === HOST ? Promise.resolve(cityShown || undefined) : cityAt(origin)),
+    done: () => go("/"),
+  };
+}
+
+/** Another city's name, as its host's pol-city says it; undefined when it does not say in time. */
+async function cityAt(origin: string): Promise<string | undefined> {
+  const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(3000) }).catch(() => undefined);
+  const body = res?.ok ? ((await res.json().catch(() => undefined)) as Running | undefined) : undefined;
+  return typeof body?.name === "string" && body.name !== "" ? body.name : undefined;
 }
 
 async function give(token: number): Promise<void> {
   const held = await load();
   if (!held) return go("/");
-  // The new device's code by camera or pasted, who receives it, and the number to compare (identity/link-pages.ts).
-  const panel = givePanel({ kit: loadKit, did: held.did, secret: held.secret, post: (roomUrl, sealed) => postSealed(roomUrl, sealed) });
+  // The viewfinder, for a phone whose own camera opens a browser that does not hold the identity (identity/link-pages.ts).
+  const panel = givePanel({ kit: loadKit, ...giveEnv(held) });
   leave = panel.stop;
   show(token, v2page(tId("交给另一台设备"), "seal", panel.el));
+}
+
+/** /link: what a phone's own camera opens. The host sends the code's room address here, the code's key after the #. */
+async function linkPage(token: number): Promise<void> {
+  const room = new URLSearchParams(location.search).get("room") ?? "";
+  const held = await load();
+  const panel = linkPanel({
+    code: `${HOST}/.well-known/zu-relay/${room}${location.hash}`,
+    give: held ? giveEnv(held) : undefined,
+    city: cityName(),
+    appName: document.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") || cityName(),
+  });
+  show(token, v2page(tId("连接新设备"), "seal", panel.el));
 }
 
 /** The login page, opened by a receiving page of another origin on this device (login.md "On the Same Device"). */
@@ -959,7 +1007,8 @@ const routes: Record<string, Route<Draw>> = {
   "/new": { draw: create, title: named(() => tKernel("新建身份")) },
   "/receive": { draw: receive, title: named(() => tKernel("登录")) },
   "/give": { draw: give, title: named(() => tId("交给另一台设备")) },
-  "/recover": { draw: recoverPage, title: named(() => tKernel("使用恢复密钥登录")) },
+  "/recover": { draw: receive, title: named(() => tKernel("登录")) },
+  "/link": { draw: linkPage, title: named(() => tId("连接新设备")) },
   "/login": { draw: loginPage, title: named(() => tKernel("登录")) },
   "/settings": { draw: settings, title: named(() => tKiln("设置")) },
   "/workshop": { draw: workshop, title: named(() => tKiln("工坊")) },

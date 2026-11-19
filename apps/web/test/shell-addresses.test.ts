@@ -9,7 +9,20 @@ const CITY_IN_PATH = encodeURIComponent(CITY);
 const INVITE = "bafyreigh2akiscaildc.0a1b2c3d4e5f";
 
 // The shell's pages, as main.ts lists them.
-const EXACT = new Set(["/", "/me", "/notes", "/new", "/receive", "/give", "/login", "/settings", "/workshop", "/passport", "/push"]);
+const EXACT = new Set([
+  "/",
+  "/me",
+  "/notes",
+  "/new",
+  "/receive",
+  "/give",
+  "/login",
+  "/link",
+  "/settings",
+  "/workshop",
+  "/passport",
+  "/push",
+]);
 const PREFIXED = ["/workshop/", "/passport/", "/settings/", "/app/", "/@"];
 const drawn = (path: string): boolean => {
   const trimmed = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
@@ -70,8 +83,9 @@ test("V0.2's own invitations and city addresses, which pol cannot read, are said
   expect(lead("/garden/city")).toEqual({ kind: "gone" });
 });
 
-test("a computer's login link goes to 交给另一台设备, its # kept", () => {
+test("a computer's login link goes to 交给另一台设备, its # kept; pol's own /link?room=… is a page of its own", () => {
   expect(lead("/link#s.abc")).toEqual({ kind: "to", address: "/give#s.abc" });
+  expect(lead("/link?room=00112233445566778899aabbccddeeff#key")).toEqual({ kind: "here" });
 });
 
 test("pages under the passport and the settings are those pages, not the desktop", () => {

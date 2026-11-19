@@ -49,12 +49,26 @@ export class Relay {
   }
 }
 
+/**
+ * A person opened the room's address in a browser: a phone's own camera opens a QR code that way. The room has
+ * nothing for a person to see, so they are sent to the page that reads the code (apps/web /link); the code's key
+ * is after the #, which the browser keeps across the redirect and never sends here. The pages' own requests are
+ * fetches (Sec-Fetch-Mode cors), and an older browser without Sec-Fetch headers is known by asking for a page.
+ */
+function openedInBrowser(req: Request): boolean {
+  const mode = req.headers.get("sec-fetch-mode");
+  return mode === null ? /\btext\/html\b/.test(req.headers.get("accept") ?? "") : mode === "navigate";
+}
+
 export const relay: Endpoint<Pick<HandlerOptions, "relay">> = {
   path: "zu-relay/",
   methods: ["GET", "POST"],
   async handle(req, rest, opts) {
     const r = opts.relay;
     if (!r || !isRoom(rest)) return problem(404, "no such room");
+    if (req.method === "GET" && openedInBrowser(req)) {
+      return new Response(null, { status: 302, headers: { location: `/link?room=${rest}`, "cache-control": "no-store" } });
+    }
     if (req.method === "POST") {
       const bytes = await readLimited(req, MAX_MESSAGE);
       const result = r.put(rest, bytes);
