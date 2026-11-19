@@ -1,18 +1,19 @@
-// 在地传输: files and text sent between nearby devices. Sending needs a
-// device-to-device link the kernel does not give apps yet, so this version
-// draws the screens and does nothing else: no device is ever found, the send
-// button is disabled, nothing is received.
+// 在地传输: files and text sent between nearby devices. Where the page draws
+// views (packages/ui), 在地传输 is V0.2's local: the app keeps the history of
+// what was sent and received on this device (history.ts). Elsewhere it is the
+// page below. Sending needs a device-to-device link the kernel does not give
+// apps yet, so in both no device is ever found and nothing is received.
 //
-// Record types: none. It signs nothing and keeps nothing, so there is no
-// office to judge.
+// Record types: none. It signs nothing, so there is no office to judge.
 
 import { type AppContext, definePage, type Grants, PAGE_SERVICES, type Page, ui } from "@pol/app-kit";
+import { historyOf } from "./history.ts";
 
 export const name = "local";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = {};
+export const inject = [...PAGE_SERVICES, "data", "random"] as const;
+export const grants: Grants = { data: { read: ["local/history"], write: ["local/history"] } };
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof inject)[number]>;
 
 interface State {
   /** What the person has typed to send; it stays on the page. */
@@ -20,6 +21,8 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("local", historyOf(ctx));
+
   const render = (page: Page<State>): ui.View =>
     ui.page(
       { title: "在地传输", sub: "向附近的设备发送文件和文字" },
