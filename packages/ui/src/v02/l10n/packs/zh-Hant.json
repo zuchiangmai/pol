@@ -2962,7 +2962,8 @@
   "1kjzfkdtgwp": "正在連線 WHOOP…",
   "09wvnkowe7y": "立即同步",
   "1xngy45z8hf": "連線 WHOOP",
-  "2fyum5xtes3": "需重新連線"
+  "2fyum5xtes3": "需重新連線",
+  "0xqupmiyh3q": "在這台裝置上記錄體重、血壓、血糖、心率等健康資料：手動錄入，匯入 Apple 健康，或給化驗單拍照識別（識別在本機完成）。資料加密儲存在本機，不存雲端；可設密碼備份，也能匯出表格。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
