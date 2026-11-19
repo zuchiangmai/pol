@@ -1,13 +1,13 @@
 // Social Layer: which of the city's approved events go to its Social Layer
-// group. Two record types, both written to the city:
+// group, and which of the groups it follows it takes events in from. The
+// record types are in records.ts; anyone can sign any of them, so only those
+// signed by someone who is a coordinator or a curator now are read, and the
+// newest such record decides.
 //
-//   sola/bind  key "bind": the group the city sends to, and whether sending is on
-//   sola/pick  key: the event's ref: whether this event is sent
-//
-// Anyone can sign either, so only those signed by someone who is a
-// coordinator or a curator now are read; the newest such record decides.
-// Sending itself, and taking events in, wait on the city: nothing here is
-// ever shown as sent.
+// Where the page draws views (packages/ui), Social Layer is V0.2's: no page of
+// its own, small parts in the places 活动, 策展 and 大使馆 leave for it, all
+// handed one api (layer.ts). Elsewhere it is the page below. Sending itself,
+// and the automatic intake, wait on the city's Social Layer service.
 
 import {
   type AppContext,
@@ -19,17 +19,18 @@ import {
   PAGE_SERVICES,
   type Page,
   readCalendar,
-  record,
-  s,
   ui,
 } from "@pol/app-kit";
+import { layerOf } from "./layer.ts";
+import { Binds, Picks, SIGNS } from "./records.ts";
 
 export const name = "sola";
 export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["sola/bind", "sola/pick"] } };
+export const grants: Grants = { keys: { types: [...SIGNS] } };
+export { Binds, Picks };
 
-export const Binds = record("sola/bind", s.object({ group: s.string(200), on: s.boolean() }));
-export const Picks = record("sola/pick", s.object({ send: s.boolean() }));
+/** The views it shows, by name (packages/ui/src/views/sola), each into the place V0.2 filled. */
+export const VIEWS = ["sola.out", "sola.new", "sola.review", "sola.row", "sola.place", "sola.section", "sola.today"] as const;
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 type City = ReturnType<Ctx["city"]["now"]>;
@@ -53,6 +54,9 @@ function honoured<T>(items: readonly Item<T>[], office: ReadonlySet<string>): Ma
 }
 
 export function apply(ctx: Ctx): void {
+  const layer = layerOf(ctx);
+  for (const view of VIEWS) ctx.slots.show(view, layer);
+
   // `keepDraft`: after a pick, so that an unsaved connection form is not read over.
   const load = async (page: Page<State>, keepDraft = false): Promise<void> => {
     const city = await ctx.city.refresh();

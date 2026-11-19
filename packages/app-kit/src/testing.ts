@@ -68,6 +68,8 @@ export interface TestDevice {
   readonly files: Map<string, TestFile>;
   /** What the app handed to a view that came with pol (ctx.slots.show), if it did. */
   shown(): { readonly view: string; readonly api: object } | undefined;
+  /** Every view the app showed with ctx.slots.show, in the order it showed them (`shown` is the last). */
+  allShown(): readonly { readonly view: string; readonly api: object }[];
 }
 
 export interface AppModule {
@@ -96,6 +98,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   const paths = new Map<string, Kept[]>();
   let component: SlotComponent | undefined;
   let shown: { readonly view: string; readonly api: object } | undefined;
+  const allShown: { readonly view: string; readonly api: object }[] = [];
   const types = new Set(app.grants?.keys?.types ?? []);
   const files = new Map<string, TestFile>();
   const fileWatchers = new Set<(cid: string) => void>();
@@ -165,6 +168,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       refresh: () => {},
       show: (view: string, api: object) => {
         shown = { view, api };
+        allShown.push(shown);
         return () => {};
       },
     },
@@ -332,5 +336,6 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     },
     path: () => where,
     shown: () => shown,
+    allShown: () => allShown,
   };
 }

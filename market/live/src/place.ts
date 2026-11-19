@@ -1,0 +1,119 @@
+// Who sits where in the room, and when to ask the city's AI again: V0.2's
+// pure computation (sibian-os src/lib/live-views.ts), the same records giving
+// the same answer on every device. The summary itself (which views there are,
+// which thoughts each rests on) is the city's; this places people by their
+// likes at once, without waiting for it.
+
+import { type Placed, type SeatKey, seatOrder, type Thought, tailOf, UNDECIDED, type ViewDoc } from "@pol/app-kit/views/live";
+
+/** How many thoughts before there is anything to summarise (V0.2's POKE_MIN). */
+export const POKE_MIN = 3;
+/** The least time between two pokes, and between two fetches, in milliseconds. */
+export const POKE_GAP = 20_000;
+export const LOOK_GAP = 60_000;
+
+/** What the city's AI last said: off, idle, busy ("" not asked); how many thoughts it counts; how many its summary rests on; how many of those it no longer counts. */
+export interface Heard {
+  readonly state: string;
+  readonly seen: number | null;
+  readonly n: number | null;
+  readonly gone: number;
+}
+
+/** When the city was last poked and last asked; at the last poke, how many thoughts were out and which the summary named that this device lacks. */
+export interface Asked {
+  readonly post: number;
+  readonly ask: number;
+  readonly count: number | null;
+  readonly miss: string;
+}
+
+/** How many new thoughts wait to be summarised; only while the city says idle. */
+export function pendingOf(heard: Heard, n: number | null = heard.n): number {
+  if (heard.state !== "idle" || heard.seen === null) return 0;
+  if (n === null) return heard.seen >= POKE_MIN ? heard.seen : 0;
+  return Math.max(0, heard.seen - n);
+}
+
+/** The thoughts a summary rests on that this device does not see, sorted. */
+export function missingOf(view: ViewDoc | null, says: Iterable<Thought>): string[] {
+  if (!view) return [];
+  const have = new Set<string>();
+  for (const x of says) if (x.state !== "hide") have.add(tailOf(x.id));
+  const named = new Set(view.views.flatMap((v) => v.of));
+  if (view.agree) named.add(view.agree);
+  return [...named].filter((k) => !have.has(k)).sort();
+}
+
+/** Whether to poke the city's AI ("post"), only fetch ("get"), or neither (""), now. */
+export function nextAsk(
+  heard: Heard,
+  mine: { readonly count: number; readonly miss: string },
+  asked: Asked,
+  now: number,
+): "post" | "get" | "" {
+  if (heard.state === "busy") return "";
+  if (heard.state === "idle") {
+    const work = heard.n === null ? mine.count >= POKE_MIN : mine.count !== heard.n;
+    if (mine.count !== asked.count && work) return "post";
+    if (mine.miss && mine.miss !== asked.miss) return "post";
+    if (now - asked.post >= POKE_GAP && (pendingOf(heard) > 0 || (heard.gone > 0 && (heard.seen ?? 0) >= POKE_MIN))) return "post";
+  }
+  return now - asked.ask >= LOOK_GAP ? "get" : "";
+}
+
+/**
+ * Which view each person leans to, how many each has, and the blocks of seats
+ * from left to right. A person counts by the thoughts they liked and those
+ * they wrote that count as theirs (`anon`); most wins, a tie goes to the
+ * lower view id; none is undecided. The seats are as many as were there or as
+ * took part, whichever is more. `me`: whom the person's likes are by.
+ */
+export function place(
+  says: Iterable<Thought>,
+  view: ViewDoc | null,
+  { here = 0, me = "" }: { readonly here?: number; readonly me?: string } = {},
+): Placed {
+  const viewAt = new Map<string, number>();
+  for (const v of view ? view.views : []) for (const k of v.of) viewAt.set(k, v.id);
+  const counts = new Map<string, Map<number, number>>();
+  const count = (who: string, vid: number | undefined): void => {
+    let c = counts.get(who);
+    if (!c) {
+      c = new Map();
+      counts.set(who, c);
+    }
+    if (vid !== undefined) c.set(vid, (c.get(vid) ?? 0) + 1);
+  };
+  for (const x of says) {
+    if (x.state === "hide") continue;
+    const vid = viewAt.get(tailOf(x.id));
+    if (x.anon) count(x.by, vid);
+    for (const who of x.likes) count(who, vid);
+  }
+  const of = new Map<string, number>();
+  const size = new Map<number, number>();
+  for (const [who, c] of counts) {
+    let best = -1;
+    let most = 0;
+    for (const [vid, k] of c) {
+      if (k > most || (k === most && vid < best)) {
+        best = vid;
+        most = k;
+      }
+    }
+    if (most > 0) {
+      of.set(who, best);
+      size.set(best, (size.get(best) ?? 0) + 1);
+    }
+  }
+  const people = counts.size;
+  const total = Math.max(Number.isInteger(here) && here > 0 ? here : 0, people);
+  const ordered = seatOrder(view ? view.views : []).map((v) => ({ id: v.id, slot: v.slot, n: size.get(v.id) ?? 0 }));
+  const undecided = total - of.size;
+  const blocks: { key: SeatKey; slot: number; n: number }[] = ordered.map((v) => ({ key: v.id, slot: v.slot, n: v.n }));
+  // The undecided sit left of the rightmost view; with one view, right of it.
+  blocks.splice(blocks.length < 2 ? blocks.length : blocks.length - 1, 0, { key: UNDECIDED, slot: -1, n: undecided });
+  const mine: SeatKey | null = !me || !counts.has(me) ? null : (of.get(me) ?? UNDECIDED);
+  return { total, people, views: ordered, undecided, mine, seats: blocks, of };
+}
