@@ -5,6 +5,7 @@
 // its real ctx (zumind 0132); it draws through settings.pages like any app.
 
 import { type ServiceStatus, type View, v } from "@pol/device";
+import { domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 
@@ -12,10 +13,19 @@ export const name = "app-services";
 export const about = { title: "服务", summary: "每种服务用哪个来源，和各服务要的密钥", version: pkg.version, home: "/settings" };
 export const inject = ["slots", "services", "env"];
 
+// The page's words (packages/ui words.ts): V0.2's where it had the same, pol's own in pol-services.
+const tPol = domain("pol-services");
+const tKiln = domain("kiln");
+const tEvents = domain("events");
+const tIdentity = domain("identity");
+const tLog = domain("log");
+const tHealth = domain("health");
+
 export function apply(ctx: Context): void {
   let importing = false;
   let pasted = "";
-  let note = "";
+  /** How many variables the last import took; undefined before one. */
+  let imported: number | undefined;
 
   const icon = (n: string): View => v("icon", { name: n });
 
@@ -27,7 +37,7 @@ export function apply(ctx: Context): void {
     return v(
       "span",
       { class: "select", onClick: () => next && next.id !== status.active && ctx.services.choose(status.name, next.id) },
-      current?.label ?? "无来源",
+      current?.label ?? tPol("无来源"),
       status.sources.length > 1 && icon("i-down"),
     );
   };
@@ -37,7 +47,7 @@ export function apply(ctx: Context): void {
     return v(
       "div",
       {},
-      v("h4", {}, "服务"),
+      v("h4", {}, tPol("服务")),
       v(
         "div",
         { class: "stbl" },
@@ -45,10 +55,10 @@ export function apply(ctx: Context): void {
           "div",
           { class: "srow head" },
           v("span", {}),
-          v("span", {}, "名称"),
-          v("span", {}, "来源"),
-          v("span", {}, "状态"),
-          v("span", {}, "使用的应用"),
+          v("span", {}, tKiln("名称")),
+          v("span", {}, tHealth("来源")),
+          v("span", {}, tEvents("状态")),
+          v("span", {}, tPol("使用的应用")),
         ),
         list.map((status) =>
           v(
@@ -57,12 +67,14 @@ export function apply(ctx: Context): void {
             v("span", { class: "ico" }, icon("i-spark")),
             v("span", {}, status.name, v("code", {}, status.name)),
             source(status),
-            status.active === undefined ? v("span", { class: "state bad" }, "不可用") : v("span", { class: "state ok" }, "可用"),
+            status.active === undefined
+              ? v("span", { class: "state bad" }, tIdentity("不可用"))
+              : v("span", { class: "state ok" }, tIdentity("可用")),
             v("span", { class: "users" }, ""),
           ),
         ),
       ),
-      list.length === 0 && v("p", { class: "empty" }, "还没有服务。"),
+      list.length === 0 && v("p", { class: "empty" }, tPol("还没有服务。")),
     );
   };
 
@@ -74,7 +86,7 @@ export function apply(ctx: Context): void {
       v(
         "h4",
         {},
-        v("span", {}, "密钥"),
+        v("span", {}, tPol("密钥")),
         v(
           "button",
           {
@@ -83,25 +95,25 @@ export function apply(ctx: Context): void {
               importing = !importing;
             },
           },
-          "导入 .env",
+          tPol("导入 .env"),
         ),
       ),
       importing && [
-        v("textarea", { class: "code", placeholder: "粘贴 .env 文件的内容", value: pasted, onInput: (text) => (pasted = text) }),
+        v("textarea", { class: "code", placeholder: tPol("粘贴 .env 文件的内容"), value: pasted, onInput: (text) => (pasted = text) }),
         v(
           "button",
           {
             class: "btn accent",
             onClick: () => {
-              note = `导入了 ${ctx.env.import(pasted).length} 个变量`;
+              imported = ctx.env.import(pasted).length;
               pasted = "";
               importing = false;
             },
           },
-          "导入",
+          tLog("导入"),
         ),
       ],
-      note && v("p", { class: "users" }, note),
+      imported !== undefined && v("p", { class: "users" }, tPol("导入了 {n} 个变量", { n: imported })),
       v(
         "div",
         { class: "stbl" },
@@ -111,17 +123,17 @@ export function apply(ctx: Context): void {
             { class: "srow" },
             v("span", { class: "ico" }, icon(variable.secret ? "i-key" : "i-link")),
             v("span", {}, variable.name),
-            v("span", { class: "mask" }, variable.secret ? "••••••••" : (ctx.env.read(variable.name) ?? "未设置")),
+            v("span", { class: "mask" }, variable.secret ? "••••••••" : (ctx.env.read(variable.name) ?? tHealth("未设置"))),
             v(
               "span",
               { class: "state" },
-              variable.hosts.length > 0 ? variable.hosts.join("、") : variable.secret ? "不发往任何网址" : "普通",
+              variable.hosts.length > 0 ? fmt.list(variable.hosts) : variable.secret ? tPol("不发往任何网址") : tPol("普通"),
             ),
-            v("span", { class: "users" }, variable.plugins.join("、")),
+            v("span", { class: "users" }, fmt.list(variable.plugins)),
           ),
         ),
       ),
-      list.length === 0 && v("p", { class: "empty" }, "还没有密钥。"),
+      list.length === 0 && v("p", { class: "empty" }, tPol("还没有密钥。")),
     );
   };
 
