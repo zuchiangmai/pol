@@ -20,6 +20,7 @@
     "@pol/boot": "*",
     "@pol/device": "*",
     "@pol/host": "*",
+    "@pol/ui": "*",
     "@pol/zu": "*",
     "cordis": "*"
   }

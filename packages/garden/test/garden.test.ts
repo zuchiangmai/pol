@@ -170,7 +170,7 @@ test("a resident takes a name; the host answers for it, refuses it to anyone els
   expect(draw("tomato")).toContain("第一周，发芽了。");
   const nobody = (): string => text(slots?.draw("person.page", { name: "nobody", slug: "" }).map((d) => d.view) ?? []);
   nobody();
-  await vi.waitFor(() => expect(nobody()).toContain("本城没有人叫这个名字。"));
+  await vi.waitFor(() => expect(nobody()).toContain("未找到园地"));
 
   // The same name from another resident is refused where the record is kept, and the name stays hers.
   const bob = await person();

@@ -7,10 +7,11 @@
 // card and pages that person signed, read and checked like any records. It
 // needs no identity on this device: anyone with the address can read it.
 
-import { type Card, type Item, readSite, type Site, type SitePage, ui } from "@pol/app-kit";
+import { type Card, type Item, readSite, SITE_NAME, type Site, type SitePage, ui } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { View } from "@pol/device";
+import { domain } from "@pol/ui/words";
 import { type Context, Service } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import type { Space } from "./host.ts";
@@ -90,7 +91,8 @@ export default class GardenClient extends Service implements AppFacing {
     const slots = this.ctx.slots;
     void (async () => {
       try {
-        entry.did = await this.find(name);
+        // What is not a name (/@ alone, /@did:zu:…) names no one: the host is not asked.
+        entry.did = SITE_NAME.test(name) ? await this.find(name) : undefined;
         if (entry.did !== undefined) entry.site = await readSite(this.ctx.store, this.config.city, entry.did);
       } catch (err) {
         entry.error = err instanceof Error ? err.message : String(err);
@@ -107,7 +109,8 @@ export default class GardenClient extends Service implements AppFacing {
     const title = `@${name}`;
     if (entry.loading) return ui.page({ title }, ui.empty("正在读取…"));
     if (entry.error !== undefined) return ui.page({ title }, ui.note(entry.error, "bad"));
-    if (entry.did === undefined) return ui.page({ title }, ui.empty(`${this.config.label}没有人叫这个名字。`));
+    // Said as V0.2's reader at /@name said it (os: 未找到园地), so its translations apply.
+    if (entry.did === undefined) return ui.page({ title }, ui.empty(domain("os")("未找到园地")));
     const { card, pages } = entry.site ?? { card: undefined, pages: [] };
     const open = pages.find((p) => p.key === slug);
     if (open) return this.onePage(name, card, open);

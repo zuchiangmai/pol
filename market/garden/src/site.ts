@@ -16,7 +16,7 @@
 // meanwhile (pol's duty, not the app's: nothing here refuses for want of a
 // network).
 
-import type { AppContext, Item, PAGE_SERVICES, Space } from "@pol/app-kit";
+import { type AppContext, type Item, Names, type PAGE_SERVICES, SITE_NAME, type Space } from "@pol/app-kit";
 import type {
   Block,
   CardDraft,
@@ -32,6 +32,7 @@ import type {
   PublishResult,
   Shown,
   SiteStyle,
+  TemplateWords,
   Tree,
   Unpublished,
   Version,
@@ -40,7 +41,7 @@ import type {
 import type { BlobRef, ValueMap } from "@pol/zu";
 import { dataUrlBytes, toBase64 } from "./bytes.ts";
 import { type Files, NO_UPLOAD } from "./files.ts";
-import { bare, blocksText, draftFrom, isMedia, LIMIT, plain, prune, type Snapshot, snapshot, template, untouched } from "./model.ts";
+import { bare, blocksText, draftFrom, isMedia, LIMIT, plain, prune, type Snapshot, snapshot, template, untouched, WORDS } from "./model.ts";
 import { type CardRecord, Cards, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
 
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link">;
@@ -58,6 +59,8 @@ export const NO_PREPARED =
 /** Why a picture cannot be taken from a link: the city's link service names a page's picture, and nothing fetches it for the person. */
 export const NO_LINK_PICTURES = "pictures are not fetched from links yet: the city's link service gives a picture's address, not its bytes";
 export const NO_PLOTS = "other sites under a name are not served yet: the city's host serves only the garden at /@name";
+/** Why publishing is refused to a person with no name in the city: the name is the site's address (/@name). */
+export const NO_NAME = "请先取一个名字";
 
 const ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789";
 const enc = new TextEncoder();
@@ -78,6 +81,8 @@ interface Read {
   readonly city: { readonly did: string; readonly label: string; readonly resident: boolean; readonly residents: readonly string[] };
   readonly people: Map<string, Person>;
   readonly space: Space | undefined;
+  /** The newest name the person took, as this device holds their garden/name records: their name while the host cannot be asked. */
+  readonly named: string;
 }
 
 export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader: GardenReader } {
@@ -179,12 +184,13 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
 
   const readOnce = async (): Promise<void> => {
     const view = await ctx.city.refresh();
-    const [cards, indexes, pages, space] = await Promise.all([
+    const [cards, indexes, pages, space, names] = await Promise.all([
       Cards.list(ctx.store, { to: view.did, key: "card" }),
       Indexes.list(ctx.store, { to: view.did, key: "site", all: true }),
       Pages.list(ctx.store, { to: view.did, all: true }),
       // The host may run without garden: the site is still written, only the name and the quota are missing.
       ctx.garden.mine().catch(() => undefined),
+      view.me === undefined ? Promise.resolve([]) : Names.list(ctx.store, { to: view.did, by: view.me }),
     ]);
     type Building = { card: Item<CardRecord> | undefined; indexes: Item<IndexRecord>[]; pages: Map<string, Item<PageRecord>[]> };
     const people = new Map<string, Building>();
@@ -224,6 +230,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
       city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
       people,
       space,
+      // Taking a name lets the one before go (packages/garden host.ts): the newest is the person's name.
+      named: [...names].sort((a, b) => b.at - a.at)[0]?.key ?? "",
     };
     settleDraft();
   };
@@ -250,7 +258,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
 
   // ---- the draft: on this device only ----
 
-  let draft: Draft = template({ name: "", bio: "" }, newId);
+  /** The words a new site starts with: the source words until the view gives them in the person's language. */
+  let words: TemplateWords = WORDS;
+  let draft: Draft = template({ name: "", bio: "" }, newId, null, words);
   /** Whether the draft came from this device's keeping (or the person has changed it since this page opened). */
   let kept = false;
   let opened = false;
@@ -293,7 +303,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     }
     if (!kept && untouched(draft)) {
       const profile = { name: mine.card?.body.name ?? "", bio: mine.card?.body.bio ?? "" };
-      if (profile.name !== draft.profile.name || profile.bio !== draft.profile.bio) draft = template(profile, newId);
+      if (profile.name !== draft.profile.name || profile.bio !== draft.profile.bio) draft = template(profile, newId, null, words);
       return;
     }
     // Another device published, and this draft has not changed since it was last published here: go on from that one.
@@ -429,7 +439,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     return { kind: head.body.kind ?? "garden", off: false, hidden: null };
   };
   const space = (): Space | undefined => read?.space;
-  const handle = (): string => space()?.name ?? "";
+  // The host's word when it could be asked; else the name this device holds the person's record of.
+  const handle = (): string => (space() ? (space()?.name ?? "") : (read?.named ?? ""));
   const hosted = (): boolean => ctx.city.now().resident;
   const noHost = (): string => `仅${ctx.city.now().label}居民可发布`;
 
@@ -438,9 +449,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     const p = personOf(me());
     const had = p.card?.body;
     const home = draft.pages[draft.root];
-    // The name is the card's; with none, the big heading the home page starts with (V0.2's template puts the name there).
+    // The name is the card's; with none, the big heading the home page starts with (V0.2's template puts the name there),
+    // then the person's name in the city. Never a word in its place: a person with no name has none on their card.
     const heading = home?.blocks.find((b) => b.type === "heading" && b.props?.level === 1 && plain(b.content).trim() !== "");
-    const name = (draft.profile.name.trim() || plain(heading?.content).trim() || had?.name || handle() || "园地").slice(0, 40);
+    const name = (draft.profile.name.trim() || plain(heading?.content).trim() || had?.name || handle()).slice(0, 40);
     const bio = (draft.profile.bio.trim() || had?.bio || "").slice(0, 400);
     const avatar = (draft.card.avatar ?? had?.avatar) as CardRecord["avatar"];
     return { name, bio, links: had?.links ?? [], ...(avatar ? { avatar } : {}) };
@@ -448,6 +460,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   const cardChanged = (): boolean => {
     const had = personOf(me()).card?.body;
     const next = cardToSign();
+    // A card names someone (site/card's name is never empty): with no name, none is signed.
+    if (next.name.trim() === "") return false;
     return (
       had === undefined ||
       JSON.stringify([had.name, had.bio, had.avatar ?? null]) !== JSON.stringify([next.name, next.bio, next.avatar ?? null])
@@ -584,6 +598,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     if (publishing) return { status: "refused", reason: "busy" };
     if (me() === "") throw new Error("请先解锁身份");
     if (!hosted()) throw new Error(noHost());
+    // The site is at /@name: with no name it would have no address.
+    if (handle() === "") throw new Error(NO_NAME);
     publishing = true;
     say();
     try {
@@ -704,6 +720,23 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
   // ---- other people's gardens, and names ----
 
   const names = new Map<string, Named>();
+  /** Takes a name: the city's host decides who was first, so the record waits for its word (confirmed). */
+  const takeName = async (name: string): Promise<void> => {
+    if (me() === "") throw new Error("请先解锁身份");
+    if (!hosted()) throw new Error(noHost());
+    if (!SITE_NAME.test(name)) throw new Error("2 到 32 位：小写字母、数字、-");
+    await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
+    names.delete(name);
+    await load();
+  };
+  /** The template's words in the person's language; a draft untouched since it was made from the template is made again in them. */
+  const templateWords = (next: TemplateWords): void => {
+    if (next.doing === words.doing && next.about === words.about) return;
+    words = { doing: next.doing, about: next.about };
+    if (kept || !untouched(draft)) return;
+    draft = template(draft.profile, newId, null, words);
+    say();
+  };
   const known_ = (name: string): Named | null => {
     if (name !== "" && name === handle()) return { kind: "person", id: me() };
     return names.get(name) ?? null;
@@ -810,6 +843,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
 
   const reader: GardenReader = {
     async open(name) {
+      // What is not a name (/@ alone, /@did:zu:…) names no one: said at once, without asking the host.
+      if (!SITE_NAME.test(name.toLowerCase())) return { owner: undefined, site: null };
       // Asked afresh each time: a name is taken, or given up, while the page is open. Rejects when the host cannot be asked.
       const owner = await ctx.garden.find(name);
       if (owner === undefined) return { owner: undefined, site: null };
@@ -849,7 +884,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     async clearDraft() {
       const last = gardenPub();
       const mine = personOf(me());
-      swapIn(last ? publishedDraft(last, mine) : template({ name: mine.card?.body.name ?? "", bio: mine.card?.body.bio ?? "" }, newId));
+      swapIn(
+        last
+          ? publishedDraft(last, mine)
+          : template({ name: mine.card?.body.name ?? "", bio: mine.card?.body.bio ?? "" }, newId, null, words),
+      );
     },
     profile: () => draft.profile,
     setProfile: (profile) => change((d) => ({ ...d, profile }), "profile"),
@@ -870,6 +909,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     publicationReady: () => read !== undefined,
     editorHome: () => "garden/edit",
     handle,
+    takeName,
+    templateWords,
     known: known_,
     resolve,
     online: () => true,
