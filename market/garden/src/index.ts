@@ -9,9 +9,11 @@
 // a page is read only under the DID that signed it. Writing a page again at
 // its slug replaces it; removing the record takes it down. Links are drawn
 // only when they are http(s) addresses.
+//
+// Where the page draws views (packages/ui), 园地 is V0.2's editor and reader,
+// handed what it reads and does by site.ts; elsewhere it is the page below.
 
 import {
-  type AppContext,
   ago,
   type Card,
   Cards,
@@ -29,14 +31,17 @@ import {
   ui,
   v,
 } from "@pol/app-kit";
+import { filesOf } from "./files.ts";
+import { LOCAL, TYPES } from "./records.ts";
+import { gardenOf, type Ctx as SiteCtx } from "./site.ts";
 
 export const name = "garden";
-export const inject = [...PAGE_SERVICES, "garden"] as const;
-export const grants: Grants = { keys: { types: ["site/card", "site/page", "garden/name"] } };
+export const inject = [...PAGE_SERVICES, "garden", "data", "random"] as const;
+export const grants: Grants = { keys: { types: [...TYPES] }, data: { read: [...LOCAL], write: [...LOCAL] } };
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden">;
+type Ctx = SiteCtx;
 
 interface CardDraft {
   name: string;
@@ -96,6 +101,8 @@ function parseLinks(text: string): { links: Card["links"]; bad: boolean } {
 }
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("garden", gardenOf(ctx, filesOf()));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const [cards, pages] = await Promise.all([
