@@ -100,7 +100,8 @@ export function leadOf(
     return lead(`/passport/${what}/${city}`);
   }
   // A computer's login code (/link#s.…) was taken by the device that holds the identity: in pol that is 交给另一台设备.
-  if (/^\/link\/?$/.test(path)) return lead("/give");
+  // pol's own /link?room=… is where the host sends a phone's camera that opened a new device's code (host relay.ts).
+  if (/^\/link\/?$/.test(path) && !new URLSearchParams(at.search).has("room")) return lead("/give");
 
   // An app's own address on a device that does not have it is its page in the workshop, where it is installed. The
   // rest of the address is the app's own and means nothing to the workshop, which takes /workshop/app/<id> exactly.

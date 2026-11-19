@@ -50,7 +50,15 @@ function draw(): HTMLElement {
       keep: async () => {},
       go: () => {},
     }),
-    givePanel({ kit: () => new Promise(() => {}), did: "did:zu:x", secret: new Uint8Array(32), post: async () => {} }).el,
+    givePanel({
+      kit: () => new Promise(() => {}),
+      did: "did:zu:x",
+      secret: new Uint8Array(32),
+      post: async () => {},
+      name: async () => undefined,
+      cityOf: async () => undefined,
+      done: () => {},
+    }).el,
     nameLine({ mine: () => new Promise(() => {}), gardenPath: "/app/garden", go: () => {} }),
   );
   return page;
@@ -68,24 +76,13 @@ afterEach(() => {
 test("a person who reads English gets the desktop and the identity pages in English", () => {
   const page = draw();
   expect(buttons(page)).toEqual(
-    expect.arrayContaining([
-      "Upgrade to the new version",
-      "Create identity",
-      "Sign in to your account",
-      "Sign in with recovery key",
-      "Show",
-      "I’ve saved it",
-      "Sign in",
-      "Next",
-      "Change in Garden",
-    ]),
+    expect.arrayContaining(["Upgrade to the new version", "Create identity", "Show", "I’ve saved it", "Sign in", "Change in Garden"]),
   );
   expect(page.textContent).toContain("Upgrade your identity");
   expect(page.textContent).toContain("Save your recovery key");
-  expect(page.textContent).toContain("Scan the code on the new device");
   expect(page.textContent).toContain("Name: …");
   expect([...page.querySelectorAll("input")].map((i) => i.placeholder)).toEqual(
-    expect.arrayContaining(["Recovery key", "Account: identity number (did:zu:…) or handle", "Recovery key, or its last 6 characters"]),
+    expect.arrayContaining(["Recovery key", "Identity number or handle", "Recovery key, or its last 6 characters"]),
   );
   // Not one Han character is left in what the pages say (the person's own name, Ada, is not translated).
   expect(page.textContent).not.toMatch(/\p{Script=Han}/u);
@@ -120,7 +117,7 @@ test("picking a language draws the page again in it, with no reload, and <html l
   expect(redraw).toHaveBeenCalledTimes(1);
   expect(document.documentElement.lang).toBe("zh-Hans");
   expect(page.textContent).toContain("升级你的身份");
-  expect(buttons(page)).toEqual(expect.arrayContaining(["升级到新版", "新建身份", "登录已有账号", "使用恢复密钥登录", "我已保存"]));
+  expect(buttons(page)).toEqual(expect.arrayContaining(["升级到新版", "新建身份", "登录", "我已保存"]));
   expect(page.textContent).toContain("保存恢复密钥");
   expect(backTitle(null)).toBe("返回桌面");
   expect(clockOf(new Date(2026, 10, 16, 21, 10).getTime(), new Date(2026, 10, 18, 21, 40).getTime())).toBe("11月16日 21:10");
