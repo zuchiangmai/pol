@@ -63,6 +63,7 @@ import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
 import { failedLine, forOffice, offDesk, tileFor, tileMarks } from "./shell/tiles.ts";
+import { workshopAt } from "./shell/workshop.ts";
 
 // The person's words (packages/ui words.ts): V0.2's sentences in V0.2's domains, so its translations apply; pol's own in pol-*.
 const tShell = domain("pol-shell");
@@ -916,7 +917,13 @@ async function personPage(token: number): Promise<void> {
 }
 
 // 工坊 and 出品 are the two halves of V0.2's 工坊: both stand under its picture, on its ground.
-const workshop = slotPage("workshop.page", (box) => [bar(tKiln("工坊"), dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
+// The workshop's pages have their own addresses under /workshop/ (shell/workshop.ts): it is told where it is, and moves with go.
+const workshop = slotPage(
+  "workshop.page",
+  (box) => [bar(tKiln("工坊"), dotOf("stoa", "kiln"), false), cityStatus.line(), box],
+  true,
+  () => ({ ...workshopAt(location.pathname, history.state, go) }),
+);
 const push = slotPage("push.page", (box) => [bar(tShell("出品"), dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
 // At /passport/join/<city>#<code> and /passport/visit/<city> it is given the invitation or the city (shell/addresses.ts).

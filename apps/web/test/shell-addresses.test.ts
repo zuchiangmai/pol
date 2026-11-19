@@ -93,6 +93,9 @@ test("an installed app's V0.2 address is the app, with the rest of the address k
 
 test("V0.2's renamed pages lead to their new names", () => {
   expect(lead("/kiln/x07bb8043272d")).toEqual({ kind: "to", address: "/workshop/x07bb8043272d" });
+  // An app's page in V0.2's workshop is that app's page in pol's, at its name (shell/workshop.ts).
+  expect(lead("/kiln/events")).toEqual({ kind: "to", address: "/workshop/events" });
+  expect(lead("/agora/events")).toEqual({ kind: "to", address: "/workshop/events" });
   expect(lead("/agora")).toEqual({ kind: "to", address: "/workshop" });
   expect(lead("/hall")).toEqual({ kind: "to", address: "/settings" });
   expect(lead("/identity")).toEqual({ kind: "to", address: "/me" });
