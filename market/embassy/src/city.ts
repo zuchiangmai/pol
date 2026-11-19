@@ -14,7 +14,7 @@ import {
   type OfficeStep,
 } from "@pol/app-kit/views/embassy";
 import { INVITE_TYPE, PROPOSAL_MS, type Role } from "@pol/zu";
-import { type CardRead, cardNow } from "./card.ts";
+import { type CardRead, cardNow, type KeyChange } from "./card.ts";
 import { type History, historyOf } from "./history.ts";
 import { holders, needed, openProposals, type Town, waiting } from "./town.ts";
 
@@ -59,7 +59,14 @@ export interface Read {
   readonly history: History;
 }
 
-export function cityOf(town: Town, invites: readonly InviteVersion[], label: string, now: number, card?: CardRead): Read {
+export function cityOf(
+  town: Town,
+  invites: readonly InviteVersion[],
+  label: string,
+  now: number,
+  card?: CardRead,
+  keyChanges: readonly KeyChange[] = [],
+): Read {
   const did = town.did;
   const history = historyOf(did, town.chain, town.invitations, town.state);
   const known = history.agrees;
@@ -186,7 +193,7 @@ export function cityOf(town: Town, invites: readonly InviteVersion[], label: str
     allies: NONE,
     names: NONE,
   };
-  return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card) : [], history };
+  return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card, keyChanges) : [], history };
 }
 
 /** The city's log (城志): every record on the chain that took effect, and the invitations opened and withdrawn, newest first. */
@@ -197,6 +204,7 @@ function logOf(
   motions: readonly EmbassyMotion[],
   now: number,
   card: CardRead | undefined,
+  keyChanges: readonly KeyChange[],
 ): LogEntry[] {
   const out: LogEntry[] = [];
   const viaInvite = new Set(history.admitted.filter((a) => a.invite !== undefined).map((a) => a.join));
@@ -250,5 +258,6 @@ function logOf(
     if (ask.change.logo !== undefined)
       out.push({ id: `${ask.id}~logo`, type: "polis/logo", at: ask.at, by: ask.by, kind: "coord", on: ask.change.logo !== "" });
   }
+  for (const k of keyChanges) out.push({ id: k.id, type: "polis/keys", at: k.at, by: k.by, kind: "coord", what: k.what, on: k.on });
   return out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
 }

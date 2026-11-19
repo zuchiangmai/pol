@@ -179,30 +179,29 @@ export function embassyFlows(os, app) {
     await app.setOpen({ on });
   };
 
-  /* ---------- the city's keys (pol: none on the host yet) ---------- */
+  /* ---------- the city's keys: pol's host has two keyed services, ai (DeepSeek) and stt (Soniox); the key stays on the host ---------- */
   const KEYS = () => ({
     deepseek: ["DeepSeek", t("观点归纳、机翻补全、回声的判定", { $ctx: "城的钥匙：DeepSeek 的钥匙替这座城做哪几样（海报、纪要；回声判一条帖子说的是不是这一场）" })],
     soniox: ["Soniox", t("转写", { $ctx: "城的钥匙：Soniox 的钥匙替这座城做的事，录音时把声音转成文字" })],
-    openrouter: ["OpenRouter", t("纪念章绘制、回声的网页搜索", { $ctx: "城的钥匙：OpenRouter 的钥匙替这座城做的事，给活动画纪念章；回声用它搜网页" })],
-    justoneapi: ["Just One API", t("回声的社交平台采集", { $ctx: "城的钥匙：Just One API 的钥匙替这座城的协调者搜社交平台上提到活动的帖子（回声）" }), true],
-    bocha: [t("博查"), t("回声的中文网页搜索", { $ctx: "城的钥匙：博查搜索 API 的钥匙替这座城的协调者按日期区间搜中文网页（回声）" }), true],
-    cloudflare: ["Cloudflare", t("回声的网页搜索", { $ctx: "城的钥匙：Cloudflare 网页搜索（经 AI Gateway）的账户编号和令牌，替这座城的协调者搜网页（回声）" }), true],
   });
-  /* None is configured: the card lists every kind as 未配置 */
-  const NO_KEYS = {};
+  /* What the host told: configured or not, by kind; a kind not read yet is left out */
+  const keyStatus = () => Object.fromEntries(Object.entries(app.keys()).map(([k, v]) => [k, v.state !== "missing"]));
+  const keyDetail = () => Object.fromEntries(Object.entries(app.keys()).map(([k, v]) => [k, { on: v.state !== "missing", state: v.state === "missing" ? "" : v.state, at: v.at, from: v.from }]));
+  const probing = new Set();
   function keySheet(c, kind) {
     const [name] = KEYS()[kind];
     os.sheet(`<h2>${t("{name} 密钥", { name })}</h2>
       <input class="field" type="password" id="emKey" placeholder="${kind === "cloudflare" ? t("账户 ID:API 令牌") : t("粘贴密钥")}" autocomplete="off" spellcheck="false" aria-label="${t("{name} 密钥", { name })}">
       <div class="links" style="margin-top:12px"><button class="btn primary" data-yes>${t("保存", { $ctx: "按钮：把钥匙存到服务器" })}</button><button class="link" data-close>${t("取消")}</button></div>
       <p class="meta">${KEYS()[kind][2] ? t("密钥将提交至 {host}，仅供本城协调者使用", { host: esc(shownHost()), $key: true }) : t("密钥将提交至 {host}，仅供本城居民使用", { host: esc(shownHost()), $key: true })}</p><p class="say bad" data-err></p>`,
-      (box) => {
+      (box, close) => {
         const err = (m) => { box.querySelector("[data-err]").textContent = m; };
         box.querySelector("[data-yes]").onclick = async () => {
           const v = box.querySelector("#emKey").value.trim();
           if (!v) return err(t("请先粘贴密钥"));
           if (/^https?:/i.test(v) || (kind === "openrouter" && !v.startsWith("sk-or-")) || (kind === "cloudflare" && !/^[0-9a-f]{32}:\S{20,}$/.test(v))) return err(t("密钥格式与 {name} 不符", { name }));
-          try { await app.setKey(kind, v); } catch (e) { err(e.message); }
+          /* pol: the host keeps the key and tries it at once; the card then says what the provider said */
+          try { await app.setKey(kind, v); close(); } catch (e) { err(e.message); }
         };
         box.querySelector("#emKey").focus();
       });
@@ -496,12 +495,15 @@ export function embassyFlows(os, app) {
     revoke: (c, inv) => app.revoke(inv),
     visa: unavailable("visa code: residency is on the city's chain, read by anyone who holds it"),
     home: homeSheet,
-    keyStatus: () => NO_KEYS,
+    keyStatus,
     keySheet,
     keyKinds: KEYS,
-    keyDetail: () => null,
-    keyProbe: (c, kind) => app.probeKey(kind),
-    keyBusy: () => false,
+    keyDetail,
+    keyProbe: async (c, kind) => {
+      probing.add(kind);
+      try { await app.probeKey(kind); } finally { probing.delete(kind); }
+    },
+    keyBusy: (c, kind) => probing.has(kind),
     door: () => null,
     setOpen: (c, on) => app.setOpen({ on }),
     slug: slugSheet,

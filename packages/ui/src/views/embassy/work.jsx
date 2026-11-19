@@ -54,7 +54,7 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
     ...Object.entries(api.keyKinds()).filter(([k, v]) => keys[k] === false && !v[2]).map(([k, [name, use]]) => ({ key: "key-" + k, icon: "key", text: t("{name} 密钥未配置", { name }),
       meta: t("{use}未启用", { use, $note: "use 是这把钥匙管的几样功能，比如「转写」" }), act: t("配置"), href: base + "/foundations/keys" })),
     /* 配了、服务器测出用不了（余额已用完、密钥无效）或余额较低的：一把一行（经窗口 os.city.key 问，状态见 server/keystate.py） */
-    ...Object.entries(api.keyKinds()).filter(([k]) => keys[k] === true).map(([k, [, use]]) => [k, use, os.city.key(k, c.id)])
+    ...Object.entries(api.keyKinds()).filter(([k]) => keys[k] === true).map(([k, [, use]]) => [k, use, api.keyDetail(c)?.[k]])
       .filter(([, , s]) => s?.on && (s.state === "empty" || s.state === "invalid" || s.state === "low"))
       .map(([k, use, s]) => ({ key: "keyst-" + k, icon: "key", text: keyLine(c.name, k, s.state), meta: use, act: t("查看"), href: base + "/foundations/keys", primary: s.state !== "low" })),
   ].filter(Boolean);

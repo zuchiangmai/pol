@@ -1,6 +1,6 @@
 {
   "name": "@pol/host",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "private": true,
   "type": "module",
   "description": "The host of a city: keeps records, bodies and files, and answers for them over the endpoints of the Zu specifications.",

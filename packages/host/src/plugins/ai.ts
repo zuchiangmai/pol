@@ -6,9 +6,11 @@
 // day, 200 a city a day, one call at a time for each person, four in all.
 //
 //   ai/chat   { messages, json?, max?, think?, tools? } → { text, calls?, model, tokens, cut }
-//   ai/state  {} → { key, at, provider, model }          (coordinators)
+//   ai/state  {} → { key, at, from, provider, model }    (coordinators)
+//   ai/key    { key } → as ai/state                       (coordinators: the city's own key, svc-kit.ts)
 
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import type { Description, ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
@@ -17,22 +19,27 @@ import {
   Allowance,
   asFailure,
   asObject,
+  fileKeys,
   int,
   isWho,
+  KEY_CALL,
   KeyState,
+  type KeyStore,
   operatedCity,
   ProviderError,
+  probeKey,
   providerJson,
   Running,
   readKey,
   STATE_CALL,
+  setKey,
   timedFetch,
   type Who,
   whoField,
 } from "./svc-kit.ts";
 
 export const name = "ai";
-export const inject = ["svc", "cities"];
+export const inject = ["svc", "cities", "records"];
 
 export interface Config {
   /** The provider's API, OpenAI-compatible chat completions. */
@@ -114,6 +121,7 @@ export const description: Description = {
       },
     },
     state: STATE_CALL,
+    key: KEY_CALL,
   },
 };
 
@@ -211,6 +219,12 @@ export interface AiOptions {
   /** Whether the asker is `who` in the city. */
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
+  /** Where the city's own key is kept; without one, the `key` call is refused. */
+  store?: KeyStore;
+  /** Asks the provider whether the key in use works (probeKey). */
+  probe?: () => Promise<void>;
+  /** Says who changed the city's key, for the city's log. */
+  noted?: (by: string, on: boolean) => void;
 }
 
 /** A tool or a tool call, as plain data for the provider: DRISL values with no bytes or links. */
@@ -251,7 +265,22 @@ export function aiProvider(opts: AiOptions): Provider {
     async call(call, input, ctx) {
       if (call === "state") {
         if (!is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
+        if (input.check === true) await opts.probe?.();
         return { ...keys.get(), provider: completer.provider, model: completer.model };
+      }
+      if (call === "key") {
+        const k = {
+          service: "ai",
+          keys,
+          store: opts.store,
+          ...(opts.probe ? { probe: opts.probe } : {}),
+          ...(opts.noted ? { noted: opts.noted } : {}),
+        };
+        return {
+          ...(await setKey(k, input, ctx.asker, is(ctx.asker, "coordinator"))),
+          provider: completer.provider,
+          model: completer.model,
+        };
       }
       const key = keys.need(completer.provider);
       const asker = ctx.asker ?? "";
@@ -288,6 +317,8 @@ export function aiProvider(opts: AiOptions): Provider {
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const keys = new KeyState(readKey(config.keyEnv));
+  const store = fileKeys(join(ctx.records.storage.root, "svc-keys"), city);
+  keys.setOwn(store.read(name));
   if (keys.key === undefined) ctx.logger(name).warn("no key in %s: only coordinators see the service, to read its state", config.keyEnv);
   ctx.svc.provide(
     city,
@@ -297,6 +328,9 @@ export function apply(ctx: Context, config: Config): void {
       keys,
       completer: deepseek(config.base, config.model, config.timeoutMs),
       is: (asker, who) => isWho(ctx, city, asker, who),
+      store,
+      probe: () => probeKey(keys, "DeepSeek", `${config.base.replace(/\/$/, "")}/models`, fetch, 15_000),
+      noted: (by, on) => void ctx.cities.put("pol/keys", name, { by, on }),
     }),
   );
 }

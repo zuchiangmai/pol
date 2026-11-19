@@ -5,9 +5,13 @@
 //
 // Keys. A provider's API key is read from the host's environment, under the
 // variable the service's row names (`keyEnv`): the host's configuration is
-// printed (`pol --dump`), its environment is not. A key is never taken from a
-// record, never logged and never returned; a call's answer says only whether
-// the key works.
+// printed (`pol --dump`), its environment is not. A coordinator may set the
+// city's own key in 大使馆 (the `key` call): the host keeps it in its data
+// folder (svc-keys/<city>.json, readable only by the host) and uses it instead
+// of the environment's; an empty key goes back to the environment's. The city
+// signs that a coordinator changed it (pol/keys, key: the service), never the
+// key. A key is never taken from a record, never logged and never returned; a
+// call's answer says only whether the key works and where it came from.
 //
 // Key state. A service whose key is missing is still loaded, for coordinators
 // only: they see it listed at zu-svc and its `state` call says the key is
@@ -15,6 +19,8 @@
 // shows it as not available (packages/app-services). Its other calls fail
 // with `busy` and a sentence that says no key is configured.
 
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ConfigIssue, field } from "@pol/boot/config";
 import { hasRole, type Role, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
@@ -61,15 +67,35 @@ export type KeyWord = "ok" | "missing" | "invalid" | "empty" | "unknown";
 
 /** What a service knows about its key: set or not, and what the provider said about it last. */
 export class KeyState {
-  readonly key: string | undefined;
+  /** The key in the host's environment. */
+  private readonly env: string | undefined;
+  /** The key a coordinator set for the city, which is used instead. */
+  private own: string | undefined;
   private readonly now: () => number;
   private word: KeyWord;
   private at = 0;
 
   constructor(key: string | undefined, now: () => number = Date.now) {
-    this.key = key;
+    this.env = key;
     this.now = now;
     this.word = key === undefined ? "missing" : "unknown";
+  }
+
+  /** The key in use: the city's own, else the environment's. */
+  get key(): string | undefined {
+    return this.own ?? this.env;
+  }
+
+  /** Where the key in use came from: set by a coordinator ("city"), the host's environment ("host"), or none (""). */
+  get from(): "city" | "host" | "" {
+    return this.own !== undefined ? "city" : this.env !== undefined ? "host" : "";
+  }
+
+  /** Uses the city's own key from now on; undefined goes back to the environment's. Nothing is known about it yet. */
+  setOwn(key: string | undefined): void {
+    this.own = key;
+    this.word = this.key === undefined ? "missing" : "unknown";
+    this.at = 0;
   }
 
   /** The key, or a `busy` failure that says none is configured. */
@@ -89,8 +115,8 @@ export class KeyState {
     else if (status === 402) this.set("empty");
   }
 
-  get(): { key: KeyWord; at: number } {
-    return { key: this.word, at: this.at };
+  get(): { key: KeyWord; at: number; from: "city" | "host" | "" } {
+    return { key: this.word, at: this.at, from: this.from };
   }
 
   private set(word: KeyWord): void {
@@ -102,17 +128,108 @@ export class KeyState {
 /** The `state` call every keyed service has: for coordinators, never the key itself. */
 export const STATE_CALL: ValueMap = {
   doc: "Says whether this service's provider key is set and works. For coordinators.",
+  args: {
+    type: "map",
+    fields: { check: { type: "boolean", doc: "Ask the provider now, with a request that costs nothing, before answering." } },
+  },
   ret: {
     type: "map",
     req: ["key", "provider"],
     fields: {
       key: { type: "string", doc: "ok, missing, invalid (refused by the provider), empty (no balance) or unknown (not used yet)." },
       at: { type: "integer", doc: "When the provider last said so, in milliseconds; 0 when it has not." },
+      from: { type: "string", doc: "city (set by a coordinator), host (the host's environment), or empty with no key." },
       provider: { type: "string" },
       model: { type: "string" },
     },
   },
 };
+
+/** The `key` call every keyed service has: for coordinators; it never answers the key. */
+export const KEY_CALL: ValueMap = {
+  doc: "Sets the city's own key for this service's provider, kept by the host only and tried at once; an empty key goes back to the host's own. For coordinators.",
+  args: { type: "map", req: ["key"], fields: { key: { type: "string" } } },
+  ret: STATE_CALL.ret as ValueMap,
+};
+
+/** Where the keys coordinators set are kept. */
+export interface KeyStore {
+  read(service: string): string | undefined;
+  write(service: string, key: string | undefined): void;
+}
+
+/** The city's own keys in `<dir>/<city>.json`, mode 0600. */
+export function fileKeys(dir: string, city: string): KeyStore {
+  const file = join(dir, `${city.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
+  const all = (): Record<string, string> => {
+    try {
+      const v: unknown = JSON.parse(readFileSync(file, "utf8"));
+      return v !== null && typeof v === "object" ? (v as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  };
+  return {
+    read: (service) => {
+      const k = all()[service];
+      return typeof k === "string" && k !== "" ? k : undefined;
+    },
+    write: (service, key) => {
+      const next = { ...all() };
+      if (key === undefined) delete next[service];
+      else next[service] = key;
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      writeFileSync(file, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+      chmodSync(file, 0o600);
+    },
+  };
+}
+
+/** A key as a coordinator pastes it: no spaces inside, at most 500 characters; undefined for an empty one. */
+export function keyOf(input: ValueMap): string | undefined {
+  const key = typeof input.key === "string" ? input.key.trim() : undefined;
+  if (key === undefined) throw new SvcFailure("bad", "give a key, or an empty one to go back to the host's");
+  if (key === "") return undefined;
+  if (key.length > 500 || /\s/.test(key)) throw new SvcFailure("bad", "a key has no spaces and at most 500 characters");
+  return key;
+}
+
+/**
+ * Asks the provider whether a key works, with a request that costs nothing (a list of its models): the key's
+ * state follows the answer. A provider that cannot be reached, or answers something else, leaves it unknown.
+ */
+export async function probeKey(keys: KeyState, provider: string, url: string, fetcher: typeof fetch, ms: number): Promise<void> {
+  const key = keys.key;
+  if (key === undefined) return;
+  const res = await timedFetch(provider, fetcher, url, { headers: { authorization: `Bearer ${key}` } }, ms).catch(() => undefined);
+  if (!res) return;
+  await res.body?.cancel().catch(() => undefined);
+  if (res.ok) keys.worked();
+  else keys.failed(res.status);
+}
+
+/** What a keyed service needs to answer a `key` call. */
+export interface KeyCall {
+  readonly service: string;
+  readonly keys: KeyState;
+  readonly store: KeyStore | undefined;
+  /** Tries the key in use (probeKey); none leaves its state unknown. */
+  readonly probe?: () => Promise<void>;
+  /** Says who changed the city's key, and whether one is set now, for the city's log. */
+  readonly noted?: (by: string, on: boolean) => void;
+}
+
+/** Answers a `key` call: for a coordinator, keeps or clears the city's own key, tries it, and answers its state. */
+export async function setKey(k: KeyCall, input: ValueMap, asker: string | undefined, coordinator: boolean): Promise<ValueMap> {
+  if (!coordinator || asker === undefined) throw new SvcFailure("deny", "only coordinators set the city's keys");
+  if (!k.store) throw new SvcFailure("busy", "this host keeps no keys for the city");
+  const key = keyOf(input);
+  k.store.write(k.service, key);
+  k.keys.setOwn(key);
+  k.noted?.(asker, key !== undefined);
+  await k.probe?.();
+  return k.keys.get();
+}
 
 /** Counts uses per asker and per city in windows of a fixed length (a day, a minute). Kept in memory, as V0.2 did. */
 export class Allowance {

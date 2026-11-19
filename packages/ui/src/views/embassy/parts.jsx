@@ -103,7 +103,9 @@ export function logText(os, e) {
     case "polis/logo": return e.on ? t("更换城的标志") : t("移除城的标志");
     case "polis/home": return e.url ? t("将城的服务器设为 {host}", { host: hostOf(e.url) }) : t("停用城的自有服务器");
     case "polis/open": return e.open ? (e.slug ? t("公开本城 · {slug}", { slug: e.slug }) : t("公开本城")) : t("取消公开本城");
-    case "polis/keys": return t("更换 {what} 密钥", { what: { deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter" }[e.what] || e.what });
+    case "polis/keys": { const what = { deepseek: "DeepSeek", soniox: "Soniox", openrouter: "OpenRouter" }[e.what] || e.what;
+      /* pol: an empty key goes back to the host's own (svc-kit.ts) */
+      return e.on === false ? t("{what} 改用主机的密钥", { what, $ctx: "城志：协调者清掉了本城自己的密钥，改用主机运营者配置的那把" }) : t("更换 {what} 密钥", { what }); }
     case "polis/invite": return e.name ? t("签发待领签证「{name}」", { name: e.name }) : t("创建邀请链接 · {n} 人", { n: e.n });
     case "polis/revoke": return e.name ? t("撤回待领签证「{name}」", { name: e.name }) : t("撤回邀请链接");
     case "polis/admit": return e.via === "visa" ? t("领取待领签证「{name}」", { name: e.name }) : e.via === "link" ? t("经邀请链接入城") : t("准入 {who}", { who: os.name(e.who) });

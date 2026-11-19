@@ -11,13 +11,24 @@
 // record, which counts only once the host has put it on the chain).
 
 import { type AppContext, newKey, type PAGE_SERVICES } from "@pol/app-kit";
-import type { EmbassyApi, EmbassyCity, EmbassyInvite, Standing } from "@pol/app-kit/views/embassy";
+import type { EmbassyApi, EmbassyCity, EmbassyInvite, EmbassyKey, Standing } from "@pol/app-kit/views/embassy";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
-import { ASK_TYPE, changeOf, readCard } from "./card.ts";
+import { ASK_TYPE, changeOf, readCard, readKeyChanges } from "./card.ts";
 import { cityOf, type Read, readInvites } from "./city.ts";
 import { type Act, admit, appoint, leave, mayInvite, readTown, resign, vote } from "./town.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data">;
+/** The city's keyed services, by V0.2's key kind: DeepSeek is the host's ai service, Soniox its stt. */
+const KINDS = { deepseek: "svc.ai", soniox: "svc.stt" } as const;
+export const KEYED = ["svc.ai", "svc.stt"] as const;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof KEYED)[number]>;
+
+const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown"]);
+/** A service's `state` answer as the view reads it (svc-kit.ts); never the key. */
+const keyOf = (got: Record<string, unknown>): EmbassyKey => ({
+  state: typeof got.key === "string" && WORDS.has(got.key) ? (got.key as EmbassyKey["state"]) : "unknown",
+  at: typeof got.at === "number" ? got.at : 0,
+  from: got.from === "city" || got.from === "host" ? got.from : "",
+});
 
 /** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
 export const SECRET_TYPE = "embassy/invite";
@@ -76,18 +87,24 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
       if (view.did === "") {
         read = undefined;
       } else {
-        const [t, invites, card] = await Promise.all([
+        const [t, invites, card, keyChanges] = await Promise.all([
           readTown(ctx.store, view.did),
           readInvites(ctx.store, view.did),
           readCard(ctx.store, view.did),
+          readKeyChanges(ctx.store, view.did),
         ]);
-        read = cityOf(t, invites, view.label, ctx.clock.now(), card);
+        read = cityOf(t, invites, view.label, ctx.clock.now(), card, keyChanges);
         keys = new Map(invites.filter((v) => !v.removed).map((v) => [v.cid, v.key]));
       }
     } finally {
       reading = false;
     }
     say();
+    // The host's services are asked after the city is drawn, so the page never waits for them; at most once a minute.
+    if (standing().coordinator && ctx.clock.now() - keysAt > 60_000) {
+      keysAt = ctx.clock.now();
+      void readKeys().catch(() => undefined);
+    }
     if (again) {
       again = false;
       await load();
@@ -106,6 +123,36 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
     const coordinator = city.coords.has(who);
     const inviter = city.inviters.has(who);
     return { resident: city.members.has(who), coordinator, curator: city.curators.has(who), inviter, invites: coordinator || inviter };
+  };
+  /** The city's keyed services as the host last told this coordinator. */
+  let keyInfo: Record<string, EmbassyKey> = {};
+  let keysAt = Number.NEGATIVE_INFINITY;
+  const bridgeOf = (kind: string) => {
+    const service = KINDS[kind as keyof typeof KINDS];
+    const bridge = service ? ctx[service] : undefined;
+    if (!bridge) throw new Error("这台主机没有提供这项服务。");
+    return bridge;
+  };
+  /** Asks the host each keyed service's state; `check` asks the provider first. A host that cannot be asked says so. */
+  const readKeys = async (check?: string): Promise<void> => {
+    if (!standing().coordinator) {
+      keyInfo = {};
+      return;
+    }
+    const next: Record<string, EmbassyKey> = {};
+    await Promise.all(
+      Object.entries(KINDS).map(async ([kind, service]) => {
+        const bridge = ctx[service];
+        if (!bridge) return;
+        try {
+          next[kind] = keyOf(await bridge.call("state", kind === check ? { check: true } : {}));
+        } catch {
+          next[kind] = { state: "unreachable", at: 0, from: keyInfo[kind]?.from ?? "" };
+        }
+      }),
+    );
+    keyInfo = next;
+    say();
   };
   const signed = async (act: Act): Promise<void> => {
     await signAct(ctx, act);
@@ -221,11 +268,15 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
     setHome: async () => {
       throw missing("server of a city's own: the city's DID document names its host");
     },
-    setKey: async () => {
-      throw missing("city API keys on the host");
+    keys: () => (standing().coordinator ? keyInfo : {}),
+    async setKey(kind, value) {
+      if (!standing().coordinator) throw new Error("只有协调者能配置城的密钥。");
+      keyInfo = { ...keyInfo, [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) };
+      say();
     },
-    probeKey: async () => {
-      throw missing("city API keys on the host");
+    async probeKey(kind) {
+      bridgeOf(kind);
+      await readKeys(kind);
     },
     ally: async () => {
       throw missing("alliances between cities");

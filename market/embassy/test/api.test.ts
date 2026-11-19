@@ -153,7 +153,8 @@ test("what pol lacks throws an error that names it", async () => {
   const before = device.records(ROLE_TYPE).length;
   await expect(api.decline(join as never, "")).rejects.toThrow(/^pol has no record for declining a join/);
   await expect(api.seat("a guest", 0)).rejects.toThrow(/^pol has no named visa/);
-  await expect(api.setKey("deepseek", "x")).rejects.toThrow(/^pol has no city API keys/);
+  // A host that runs no ai service has no key to set.
+  await expect(api.setKey("deepseek", "x")).rejects.toThrow("这台主机没有提供这项服务");
   expect(device.records(ROLE_TYPE)).toHaveLength(before);
 });
 
@@ -310,4 +311,46 @@ test("a coordinator changes the city's card: it shows at once, the log says who,
   const other = await apiOf(device);
   await expect(other.edit("name", "Bob's")).rejects.toThrow("只有协调者能改城的资料");
   await expect(api.edit("name", "x".repeat(41))).rejects.toThrow();
+});
+
+test("a coordinator reads the state of the city's keyed services, sets a key the host keeps, and asks it to check one; never the key", async () => {
+  const asked: [string, string, unknown][] = [];
+  let ai = { key: "missing", at: 0, from: "" };
+  const device = start(embassy, {
+    me: ADA,
+    services: {
+      ai: async (call, input) => {
+        asked.push(["ai", call, input]);
+        if (call === "key") ai = { key: "ok", at: 7, from: "city" };
+        return { ...ai, provider: "DeepSeek", model: "deepseek-flash" };
+      },
+      stt: async (call, input) => {
+        asked.push(["stt", call, input]);
+        return { key: "unknown", at: 0, from: "host", provider: "Soniox", model: "x" };
+      },
+    },
+  });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  const api = await apiOf(device);
+  await settle();
+  expect(api.keys()).toEqual({ deepseek: { state: "missing", at: 0, from: "" }, soniox: { state: "unknown", at: 0, from: "host" } });
+
+  await api.setKey("deepseek", "sk-city");
+  expect(api.keys().deepseek).toEqual({ state: "ok", at: 7, from: "city" });
+  expect(asked).toContainEqual(["ai", "key", { key: "sk-city" }]);
+  await api.probeKey("soniox");
+  expect(asked.at(-1)).toEqual(["stt", "state", { check: true }]);
+  // The city logs who changed which key (pol/keys, signed by the city's host), never the key.
+  device.seed(CITY, { type: "pol/keys", key: "ai", to: CITY, body: { by: ADA, on: true } });
+  await apiOf(device);
+  expect(api.log(city(api)).find((e) => e.type === "polis/keys")).toMatchObject({ by: ADA, what: "deepseek", on: true, kind: "coord" });
+
+  // Someone who holds no coordinator's office is told nothing about the keys, and cannot set one.
+  device.as(BOB, []);
+  const other = await apiOf(device);
+  await settle();
+  expect(other.keys()).toEqual({});
+  await expect(other.setKey("deepseek", "sk-bob")).rejects.toThrow("只有协调者能配置城的密钥");
 });

@@ -1,9 +1,12 @@
 // ai: the provider for zu-svc with a fake model, DeepSeek's request and
 // answer with a fake fetch, and who may call it. No call leaves this process.
 
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { type AiOptions, aiProvider, type Completer, Config, deepseek } from "../src/plugins/ai.ts";
-import { KeyState, type Who } from "../src/plugins/svc-kit.ts";
+import { fileKeys, KeyState, type KeyStore, probeKey, type Who } from "../src/plugins/svc-kit.ts";
 import { SvcFailure } from "../src/svc.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -90,7 +93,13 @@ test("without a key: listed only for coordinators, state says missing, a call sa
   const p = provider({ keys: new KeyState(undefined) });
   expect(p.allows?.(ANA)).toBe(false);
   expect(p.allows?.(COORD)).toBe(true);
-  expect(await p.call("state", {}, { asker: COORD, to: CITY })).toEqual({ key: "missing", at: 0, provider: "Fake", model: "fake-1" });
+  expect(await p.call("state", {}, { asker: COORD, to: CITY })).toEqual({
+    key: "missing",
+    at: 0,
+    from: "",
+    provider: "Fake",
+    model: "fake-1",
+  });
   await expect(p.call("chat", hi, { asker: COORD, to: CITY })).rejects.toThrow(/no Fake key is configured/);
   expect(await words(p.call("state", {}, { asker: ANA, to: CITY }))).toBe("deny");
 });
@@ -128,7 +137,7 @@ test("DeepSeek: the request V0.2 sent, the answer read back, a refused key marke
   });
   expect(sent[1]?.body).toMatchObject({ reasoning_effort: "low" });
   expect(sent[1]?.body.thinking).toBeUndefined();
-  expect(keys.get()).toEqual({ key: "ok", at: 5 });
+  expect(keys.get()).toEqual({ key: "ok", at: 5, from: "host" });
 
   const refused = await p.call("chat", hi, { asker: COORD, to: CITY }).catch((e: SvcFailure) => e);
   expect(refused).toBeInstanceOf(SvcFailure);
@@ -152,4 +161,92 @@ test("the config's defaults are V0.2's provider and model", () => {
     200,
   ]);
   expect(() => config({ who: "mayor" as Who })).toThrow();
+});
+
+/** Keys kept in memory, as fileKeys keeps them on disk. */
+function memoryKeys(): KeyStore & { kept: Map<string, string> } {
+  const kept = new Map<string, string>();
+  return { kept, read: (s) => kept.get(s), write: (s, k) => void (k === undefined ? kept.delete(s) : kept.set(s, k)) };
+}
+
+test("a coordinator sets the city's own key: the host keeps it, uses it instead of its own, tries it, and never says it", async () => {
+  const keys = new KeyState(undefined);
+  const store = memoryKeys();
+  const noted: [string, boolean][] = [];
+  const used: string[] = [];
+  const completer = fake((key) => void used.push(key));
+  let probed = 0;
+  const p = provider({
+    keys,
+    store,
+    completer,
+    probe: async () => {
+      probed++;
+      keys.worked();
+    },
+    noted: (by, on) => void noted.push([by, on]),
+  });
+  // A resident who holds no coordinator's office cannot, and nothing is kept.
+  expect(await words(p.call("key", { key: "sk-ana" }, { asker: ANA, to: CITY }))).toBe("deny");
+  expect(store.kept.size).toBe(0);
+
+  const answer = await p.call("key", { key: " sk-city " }, { asker: COORD, to: CITY });
+  expect(answer).toMatchObject({ key: "ok", from: "city", provider: "Fake" });
+  expect(JSON.stringify(answer)).not.toContain("sk-city");
+  expect(store.kept.get("ai")).toBe("sk-city");
+  expect(probed).toBe(1);
+  expect(noted).toEqual([[COORD, true]]);
+  // Residents can use the service now, with the city's key.
+  expect(p.allows?.(ANA)).toBe(true);
+  await p.call("chat", hi, { asker: ANA, to: CITY });
+  expect(used).toEqual(["sk-city"]);
+
+  expect(await words(p.call("key", { key: "has space" }, { asker: COORD, to: CITY }))).toBe("bad");
+  expect(store.kept.get("ai")).toBe("sk-city");
+});
+
+test("an empty key goes back to the host's own, and the state says where the key in use comes from", async () => {
+  const keys = new KeyState("sk-host");
+  const store = memoryKeys();
+  const p = provider({ keys, store });
+  expect(await p.call("state", {}, { asker: COORD, to: CITY })).toMatchObject({ key: "unknown", from: "host" });
+  await p.call("key", { key: "sk-city" }, { asker: COORD, to: CITY });
+  expect(keys.key).toBe("sk-city");
+  expect(await p.call("key", { key: "" }, { asker: COORD, to: CITY })).toMatchObject({ key: "unknown", from: "host" });
+  expect(keys.key).toBe("sk-host");
+  expect(store.kept.has("ai")).toBe(false);
+  // A host that keeps no keys for the city says so.
+  expect(await words(provider().call("key", { key: "sk-x" }, { asker: COORD, to: CITY }))).toBe("busy");
+});
+
+test("the city's keys are kept in a file only the host reads, and a key is tried with a request that costs nothing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-keys-"));
+  try {
+    const store = fileKeys(join(dir, "svc-keys"), CITY);
+    store.write("ai", "sk-file");
+    store.write("stt", "snx-file");
+    store.write("stt", undefined);
+    const file = join(dir, "svc-keys", `${CITY.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ai: "sk-file" });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(fileKeys(join(dir, "svc-keys"), CITY).read("ai")).toBe("sk-file");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const asked: [string, string][] = [];
+  const answers = [new Response("{}", { status: 200 }), new Response("{}", { status: 401 }), new Response("{}", { status: 500 })];
+  const fetcher = (async (url: string, init: RequestInit) => {
+    asked.push([url, new Headers(init.headers).get("authorization") ?? ""]);
+    return answers.shift() as Response;
+  }) as typeof fetch;
+  const keys = new KeyState("sk-probe", () => 9);
+  await probeKey(keys, "DeepSeek", "https://api.deepseek.com/models", fetcher, 1000);
+  expect(keys.get()).toMatchObject({ key: "ok", at: 9 });
+  await probeKey(keys, "DeepSeek", "https://api.deepseek.com/models", fetcher, 1000);
+  expect(keys.get().key).toBe("invalid");
+  // An answer that says nothing about the key leaves what was known.
+  await probeKey(keys, "DeepSeek", "https://api.deepseek.com/models", fetcher, 1000);
+  expect(keys.get().key).toBe("invalid");
+  expect(asked[0]).toEqual(["https://api.deepseek.com/models", "Bearer sk-probe"]);
 });

@@ -144,6 +144,7 @@ function app(me: string, change: (c: EmbassyCity) => EmbassyCity = (c) => c) {
     setHome: no,
     setKey: no,
     probeKey: no,
+    keys: () => ({}),
     ally: no,
     found: no,
     saveProgram: no,

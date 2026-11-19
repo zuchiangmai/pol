@@ -9,9 +9,11 @@
 //
 //   stt/start  { ref? | audio?, mime?, lang? } → { job }
 //   stt/get    { job } → { done, failed?, text?, tokens? }
-//   stt/state  {} → { key, at, provider, model }          (coordinators)
+//   stt/state  {} → { key, at, from, provider, model }    (coordinators)
+//   stt/key    { key } → as stt/state                      (coordinators: the city's own key, svc-kit.ts)
 
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { Cid, type Description, RAW, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
@@ -21,14 +23,19 @@ import {
   Allowance,
   asFailure,
   asObject,
+  fileKeys,
   int,
   isWho,
+  KEY_CALL,
   KeyState,
+  type KeyStore,
   operatedCity,
   ProviderError,
+  probeKey,
   providerJson,
   readKey,
   STATE_CALL,
+  setKey,
   timedFetch,
   type Who,
   whoField,
@@ -121,6 +128,7 @@ export const description: Description = {
       errs: { gone: "The host knows no such piece of work." },
     },
     state: STATE_CALL,
+    key: KEY_CALL,
   },
 };
 
@@ -241,6 +249,12 @@ export interface SttOptions {
   read(cid: Cid, max: number): Promise<Uint8Array | undefined>;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
+  /** Where the city's own key is kept; without one, the `key` call is refused. */
+  store?: KeyStore;
+  /** Asks the provider whether the key in use works (probeKey). */
+  probe?: () => Promise<void>;
+  /** Says who changed the city's key, for the city's log. */
+  noted?: (by: string, on: boolean) => void;
 }
 
 /** The text of a list of tokens: the pieces joined, as the provider spaced them. */
@@ -272,7 +286,22 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
       const asker = ctx.asker ?? "";
       if (call === "state") {
         if (!is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
+        if (input.check === true) await opts.probe?.();
         return { ...keys.get(), provider: transcriber.provider, model: transcriber.model };
+      }
+      if (call === "key") {
+        const k = {
+          service: "stt",
+          keys,
+          store: opts.store,
+          ...(opts.probe ? { probe: opts.probe } : {}),
+          ...(opts.noted ? { noted: opts.noted } : {}),
+        };
+        return {
+          ...(await setKey(k, input, ctx.asker, is(ctx.asker, "coordinator"))),
+          provider: transcriber.provider,
+          model: transcriber.model,
+        };
       }
       prune();
       if (call === "get") {
@@ -333,8 +362,10 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const keys = new KeyState(readKey(config.keyEnv));
-  if (keys.key === undefined) ctx.logger(name).warn("no key in %s: only coordinators see the service, to read its state", config.keyEnv);
   const root = ctx.records.storage.root;
+  const store = fileKeys(join(root, "svc-keys"), city);
+  keys.setOwn(store.read(name));
+  if (keys.key === undefined) ctx.logger(name).warn("no key in %s: only coordinators see the service, to read its state", config.keyEnv);
   ctx.svc.provide(
     city,
     sttProvider({
@@ -352,6 +383,9 @@ export function apply(ctx: Context, config: Config): void {
         }
       },
       is: (asker, who) => isWho(ctx, city, asker, who),
+      store,
+      probe: () => probeKey(keys, "Soniox", `${config.base.replace(/\/$/, "")}/v1/models`, fetch, 15_000),
+      noted: (by, on) => void ctx.cities.put("pol/keys", name, { by, on }),
     }),
   );
 }

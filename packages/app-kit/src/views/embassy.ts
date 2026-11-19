@@ -106,6 +106,8 @@ export interface LogEntry {
   readonly approve?: boolean;
   /** An admission an invitation made: "link". */
   readonly via?: string;
+  /** A key that changed: its kind (deepseek, soniox). */
+  readonly what?: string;
   readonly n?: number;
 }
 
@@ -164,6 +166,16 @@ export interface Standing {
 export interface Opened {
   readonly key: string;
   readonly code: string;
+}
+
+/** One of the city's keyed services, as the host tells a coordinator (svc-kit.ts `state`); never the key. */
+export interface EmbassyKey {
+  /** ok, missing, invalid (refused by the provider), empty (no balance), unknown (not tried yet), unreachable (the host could not be asked). */
+  readonly state: "ok" | "missing" | "invalid" | "empty" | "unknown" | "unreachable";
+  /** When the provider last said so; 0 when it has not. */
+  readonly at: number;
+  /** city: set by a coordinator in 大使馆; host: the host's own; empty with no key. */
+  readonly from: "city" | "host" | "";
 }
 
 export interface EmbassyApi {
@@ -235,9 +247,14 @@ export interface EmbassyApi {
   /** Names the city's own server (V0.2's polis/home). */
   setHome(url: string): Promise<never>;
   /** Hands one of the city's API keys to the host (V0.2's polis/keys); an empty value removes it. */
-  setKey(kind: string, value: string): Promise<never>;
+  setKey(kind: string, value: string): Promise<void>;
   /** Asks the host to test one of the city's keys now. */
-  probeKey(kind: string): Promise<never>;
+  probeKey(kind: string): Promise<void>;
+  /**
+   * The city's keyed services as the host tells a coordinator, by V0.2's key kind (deepseek: the ai service, soniox:
+   * stt); a kind is left out until its state is read, and for anyone who is not a coordinator.
+   */
+  keys(): Readonly<Record<string, EmbassyKey>>;
   /** Makes or ends an alliance with another city (V0.2's polis/ally). */
   ally(other: string, on: boolean): Promise<never>;
   /** Founds a city (V0.2's polis/found). */

@@ -94,6 +94,11 @@
    "s": "居民、邀请与城的职务",
    "ctx": "manifest.about",
    "en": "Residents, invitations and the city’s offices"
+  },
+  {
+   "s": "{what} 改用主机的密钥",
+   "ctx": "城志：协调者清掉了本城自己的密钥，改用主机运营者配置的那把",
+   "en": "{what} uses the host’s key again"
   }
  ],
  "health": [

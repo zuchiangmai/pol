@@ -89,6 +89,37 @@ export async function readCard(store: AppServices["store"], did: string): Promis
   };
 }
 
+/** A coordinator's change of one of the city's keys, as the city logged it (pol/keys, key: the service): never the key. */
+export interface KeyChange {
+  readonly id: string;
+  readonly at: number;
+  readonly by: string;
+  /** V0.2's key kind: deepseek (the ai service) or soniox (stt). */
+  readonly what: string;
+  /** A key is set now; false: the city went back to the host's own. */
+  readonly on: boolean;
+}
+
+const KIND_OF: Readonly<Record<string, string>> = { ai: "deepseek", stt: "soniox" };
+
+/** Every key change the city logged, oldest first. */
+export async function readKeyChanges(store: AppServices["store"], did: string): Promise<KeyChange[]> {
+  const held = await store.query({ by: did, to: did, type: "pol/keys", all: true });
+  const out: KeyChange[] = [];
+  for (const r of held) {
+    const body = r.body as Record<string, unknown> | undefined;
+    if (typeof body?.by !== "string") continue;
+    out.push({
+      id: String(r.cid),
+      at: Number(r.header.at),
+      by: body.by,
+      what: KIND_OF[r.header.key] ?? r.header.key,
+      on: body.on !== false,
+    });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
 /** The card as the host will sign it once it has every word here: those by a coordinator now, after the card's `asked`. */
 export function cardNow(read: CardRead, coordinator: (did: string) => boolean): { name: string; about: string; logo: string } {
   let { name, about, logo } = read;
