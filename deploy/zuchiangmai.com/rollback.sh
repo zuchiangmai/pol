@@ -88,7 +88,7 @@ sudo nginx -t
 sudo systemctl reload nginx
 # V0.2 on port 8000 again, on its own data, as it was at the switch.
 for unit in $V02_UNITS; do sudo systemctl enable --now --quiet "$unit"; done
-for _ in $(seq 1 120); do curl -fsS -o /dev/null http://127.0.0.1:8000/ && break; sleep 1; done
+for _ in $(seq 1 120); do curl -fsS -o /dev/null http://127.0.0.1:8000/ 2>/dev/null && break; sleep 1; done
 curl -fsS -o /dev/null -w "V0.2 page %{http_code}\n" http://127.0.0.1:8000/
 curl -fsS -o /dev/null -w "V0.2 /_node %{http_code}\n" http://127.0.0.1:8000/_node
 REMOTE
@@ -109,7 +109,7 @@ sudo systemctl daemon-reload
 sudo systemctl restart pol
 sudo nginx -t
 sudo systemctl reload nginx
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd /srv/pol
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
 REMOTE

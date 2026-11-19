@@ -221,7 +221,7 @@ layer="$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"
 cp "$layer" "$layer.before-$(date -u +%Y%m%dT%H%M%SZ)"
 mv /tmp/pol-layer.rendered.json "$layer"
 sudo systemctl restart pol
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd /srv/pol
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
 REMOTE
@@ -360,7 +360,7 @@ sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --working-directory="$RELEASE" \
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.smoke.json
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4190/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4190/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd "$RELEASE"
 node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers || {
   sudo journalctl -u pol-smoke --no-pager -n 40
@@ -410,7 +410,7 @@ sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx.conf" /etc/nginx/sites-available/
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
 sudo nginx -t
 sudo systemctl reload nginx
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 systemctl --no-pager --lines=8 status pol
 REMOTE
 
