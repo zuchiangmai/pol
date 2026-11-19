@@ -1387,7 +1387,8 @@
   "2d4xdalepto": "申請加入的人馬上成為居民。",
   "2glbvcsji8e": "申請由協調者逐個稽核。",
   "04z86iwtxyq": "改為申請後直接入城",
-  "1sc1qh35vm3": "改為逐個稽核入城申請"
+  "1sc1qh35vm3": "改為逐個稽核入城申請",
+  "0ap25ucwntm": "本城的應用"
  },
  "events": {
   "0ba25o0ubwl": "{n} / {m} 已簽到",
@@ -4855,6 +4856,11 @@
   "0cwas3p5xz4": "進行中",
   "1s3gh9q5drr": "重試"
  },
+ "pol-embassy": {
+  "15hd3p7crxj": "工坊裡還沒有應用。",
+  "1k1et31up5i": "下架",
+  "26d3esamcl0": "預設安裝"
+ },
  "pol-hall": {
   "0nz4u3fthci": "語言與資料",
   "19lov6ar847": "無法連線到本城，請聯網後再試。"
@@ -5170,6 +5176,7 @@
   "0flififeer8": "服務",
   "0k5fi5s4c87": "正在瀏覽{city}的工坊",
   "0mde0u46p5v": "用到",
+  "0mzr4fr58vz": "在大使館管理",
   "0ocwuzlgmzf": "隨 pol 釋出",
   "0p8w0nvqm8l": "讀",
   "0r2ijiiqlb1": "同意並更新",

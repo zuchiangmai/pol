@@ -238,7 +238,7 @@ test("a coordinator's embassy opens on its overview: the residents, the join wai
   // One workbench in groups, as the owner asked (2026-11-20), instead of V0.2's two halves.
   expect(box.querySelector(".em-door")).toBeNull();
   expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "主机", "记录"]);
-  expect(texts(box, ".em-rail .em-nav a .grow")).toEqual(["概览", "入城", "居民", "授权", "协调者", "议案", "城的资料", "城规", "服务与密钥", "城志"]);
+  expect(texts(box, ".em-rail .em-nav a .grow")).toEqual(["概览", "入城", "居民", "授权", "协调者", "议案", "城的资料", "本城的应用", "城规", "服务与密钥", "城志"]);
   // A phone's foot: the overview, joins, residents, and 全部, which lists every section in its group.
   expect(texts(box, ".em-tabs .em-tl")).toEqual(["概览", "入城", "居民", "全部"]);
   expect(box.querySelector(".em-today")?.textContent).toContain("准入");

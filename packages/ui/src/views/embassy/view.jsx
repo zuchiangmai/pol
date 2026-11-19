@@ -12,7 +12,7 @@ import { isSteward } from "./lib/polis.js";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { useFacts, Raw } from "../../v02/lib/live.jsx";
 import { fmt } from "../../v02/lib/i18n.js";
-import { t, Ico } from "./parts.jsx";
+import { t, Ico, Head, Card } from "./parts.jsx";
 import { Today, Pipeline, Review, Invites, Programs, People, Grants, Profile, Log, myMotions, programWaiting } from "./work.jsx";
 import { Motions, Coords, Foundations, Charter } from "./council.jsx";
 import { InviterHome } from "./inviter.jsx";
@@ -29,6 +29,7 @@ const GROUPS = () => [
   ] },
   { title: t("城", { $ctx: "大使馆导航的分组：城的资料、城规" }), items: [
     { key: "profile", icon: "flag", label: t("城的资料") },
+    { key: "apps", icon: "app", label: t("本城的应用", { $ctx: "大使馆的一区：本城给每个人装上哪些应用、下架了哪些" }) },
     { key: "charter", icon: "charter", label: t("城规") },
   ] },
   { title: t("主机", { $ctx: "大使馆导航的分组：本城主机上的服务和密钥" }), items: [
@@ -106,6 +107,7 @@ export function EmbassyView({ os, sub, api, renderSlot }) {
       : section === "gate" ? <Pipeline {...props} />
       : section === "invites" || section === "visas" || section === "links" ? <Invites {...props} tab={section === "links" ? "links" : item} />
       : section === "programs" ? <Programs {...props} item={item} item2={item2} />
+      : nav === "apps" ? <CityAppsPage renderSlot={renderSlot} />
       : nav === "people" ? <People {...props} item={item} />
       : nav === "grants" ? <Grants {...props} />
       : nav === "profile" ? <Profile {...props} />
@@ -161,6 +163,17 @@ function NoCity({ api, run, wait }) {
       <div className="em-brand"><button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button><b>{t("大使馆")}</b></div>
       <div className="em-empty">{body}</div>
     </div></div>
+  );
+}
+
+/* pol: 本城的应用 is the workshop's (packages/ui views/city-apps, shown by packages/app-workshop) in the place left here */
+const APPS_OWNER = { sub: "apps" };
+function CityAppsPage({ renderSlot }) {
+  return (
+    <>
+      <Head title={t("本城的应用", { $ctx: "大使馆的一区：本城给每个人装上哪些应用、下架了哪些" })} />
+      <div className="em-set"><div className="em-stack"><Card>{renderSlot ? renderSlot("embassy.apps", APPS_OWNER) : null}</Card></div></div>
+    </>
   );
 }
 

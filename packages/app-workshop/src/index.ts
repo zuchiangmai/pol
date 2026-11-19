@@ -12,6 +12,7 @@
 // services (0126); problems show where they happen (0127). Each of its pages
 // has an address of its own, which the shell keeps (apps/web src/shell/workshop.ts).
 
+import type { CityAppsApi } from "@pol/app-kit/views/city-apps";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import {
@@ -45,7 +46,6 @@ const tW = domain("pol-workshop");
 const tKiln = domain("kiln");
 const tKernel = domain("kernel");
 const tOs = domain("os");
-const tEmbassy = domain("embassy");
 const tEvents = domain("events");
 const tIdentity = domain("identity");
 const tLog = domain("log");
@@ -333,8 +333,38 @@ export function apply(ctx: Context, config: Config): void {
       s.loading = false;
       loadedAt = Date.now();
       redraw();
+      for (const listener of [...cityAppsListeners]) listener();
     }
   }
+
+  /**
+   * 大使馆's 本城的应用 (packages/ui views/city-apps, in embassy.apps): every app in the city's workshop, those taken
+   * down included, with whether the city installs it for everyone and whether it is down; a coordinator turns them.
+   */
+  const cityAppsListeners = new Set<() => void>();
+  const cityApps: CityAppsApi = {
+    apps: () => {
+      const m = s.market;
+      if (!m) return [];
+      const downShipped = s.city === home ? (shipped ?? []).filter((l) => m.takenDown.has(l.id)) : [];
+      const all = [...m.listings, ...downShipped, ...m.down];
+      return all.map((l) => ({
+        id: l.id,
+        title: titleOf(l),
+        summary: summaryOf(l),
+        byDefault: m.defaults.has(l.id),
+        down: m.takenDown.has(l.id),
+      }));
+    },
+    coordinator: () => isCoordinator(),
+    setDefault: (id, on) => sign(DEFAULT_TYPE, id, on),
+    setDown: (id, on) => sign(TAKEDOWN_TYPE, id, on),
+    onChange(listener) {
+      cityAppsListeners.add(listener);
+      return () => void cityAppsListeners.delete(listener);
+    },
+  };
+  ctx.slots.show("city-apps.list", cityApps);
 
   async function act(fn: () => Promise<unknown>, onError: (text: string) => void): Promise<void> {
     try {
@@ -849,8 +879,6 @@ export function apply(ctx: Context, config: Config): void {
     const installed = ctx.apps.installed(l.id);
     const versions = s.market?.listings.filter((x) => x.id === l.id) ?? [l];
     const coordinator = isCoordinator();
-    const down = s.market?.takenDown.has(l.id) ?? false;
-    const byDefault = s.market?.defaults.has(l.id) ?? false;
     const updated = ago(l.at);
     const services = v("div", {}, v("h5", {}, tW("服务")), servicesPart(l));
     return v(
@@ -866,18 +894,8 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "div",
           { class: "acts" },
-          // The coordinator's menu: after the main buttons on a phone (kiln.css .more), before them as in the design elsewhere.
-          coordinator &&
-            v(
-              "button",
-              {
-                class: "btn ghost more",
-                onClick: () => {
-                  s.admin = !s.admin;
-                },
-              },
-              icon("i-more"),
-            ),
+          // Whether the city installs it for everyone, or has taken it down, a coordinator turns in 大使馆's 本城的应用.
+          coordinator && v("a", { class: "btn ghost more", href: `/embassy/${s.city}/apps` }, tW("在大使馆管理")),
           // As in V0.2's workshop: an installed app's main button opens it (the shell follows the link without loading the page again).
           installed && v("a", { class: "btn accent lg", href: `/app/${l.id}` }, tKiln("打开", { $ctx: "按钮：打开这个应用" })),
           installed
@@ -904,46 +922,6 @@ export function apply(ctx: Context, config: Config): void {
               ),
         ),
       ),
-      s.admin &&
-        coordinator &&
-        v(
-          "div",
-          { class: "pop" },
-          v(
-            "div",
-            {
-              class: "o",
-              // The menu closes once a choice is made: what it changed shows on the page (and a second tap does not
-              // land on the other item where the first one was).
-              onClick: () =>
-                act(
-                  () => {
-                    s.admin = false;
-                    return sign(TAKEDOWN_TYPE, l.id, !down);
-                  },
-                  (t) => (s.error = t),
-                ),
-            },
-            down ? tEmbassy("恢复上架") : tEmbassy("下架", { $ctx: "按钮：把这个应用从本城的工坊撤下" }),
-          ),
-          v(
-            "div",
-            {
-              class: "o",
-              // The menu closes once a choice is made: what it changed shows on the page (and a second tap does not
-              // land on the other item where the first one was).
-              onClick: () =>
-                act(
-                  () => {
-                    s.admin = false;
-                    return sign(DEFAULT_TYPE, l.id, !byDefault);
-                  },
-                  (t) => (s.error = t),
-                ),
-            },
-            byDefault ? tEmbassy("取消默认安装") : tEmbassy("设为默认安装"),
-          ),
-        ),
       installed?.waiting && updateCard(l, installed.waiting),
       err(s.error),
       // Each fact once: who published the app and how it came are in the 作者 block below; an app that came with pol

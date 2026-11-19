@@ -12,6 +12,7 @@ import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CityAppsApi } from "@pol/app-kit/views/city-apps";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { appId, deviceModules, LISTING_TYPE, listingBody, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
@@ -473,4 +474,40 @@ test("the apps for the people who run the city are not offered to anyone else, a
   await shell.shows("城里的活动");
   expect(text(shell.draw())).not.toContain("大使馆");
   expect(text(shell.draw())).not.toContain("回声");
+});
+
+test("大使馆's 本城的应用 gets every app in the city's workshop with whether the city installs it for everyone; only a coordinator turns them", async () => {
+  served = [
+    {
+      name: "events",
+      title: "活动",
+      summary: "城里的活动",
+      version: "1.0.0",
+      category: "活动",
+      icon: "a-cal",
+      color: "blue",
+      default: true,
+    },
+    { name: "clock", title: "水钟", summary: "只存在本机", version: "1.0.0", category: "工具", icon: "a-sheet", color: "blue" },
+  ];
+  const shell = new FakeShell();
+  shell.open("");
+  await shell.shows("城里的活动");
+  const shown = device.ctx
+    .get("slots")
+    ?.shown()
+    .find((x) => x.view === "city-apps.list");
+  const api = shown?.api as CityAppsApi;
+  await vi.waitFor(() =>
+    expect(api.apps().map((a) => [a.title, a.byDefault, a.down])).toEqual(
+      expect.arrayContaining([
+        ["活动", true, false],
+        ["水钟", false, false],
+      ]),
+    ),
+  );
+  // The person here holds no coordinator's office.
+  expect(api.coordinator()).toBe(false);
+  // The workshop itself offers no way to turn them to someone who holds no coordinator's office.
+  expect(text(shell.draw())).not.toContain("在大使馆管理");
 });

@@ -18,6 +18,8 @@ export const SOURCES = [
   // 设置's sections that came with pol as views of their own (pol's words, not V0.2's).
   "packages/ui/src/views/identity",
   "packages/ui/src/views/services",
+  // 大使馆's 本城的应用, which the workshop shows (pol's words).
+  "packages/ui/src/views/city-apps",
 ];
 
 export interface Said {

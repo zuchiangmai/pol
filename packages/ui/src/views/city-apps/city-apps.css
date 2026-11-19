@@ -1,0 +1,6 @@
+/* 大使馆's 本城的应用 (view.tsx): one row an app, two switches at its end; on a phone the switches go under the name. */
+.ca-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ca-list .grow { min-width: 12em; }
+.ca-list .grow b { display: block; }
+.ca-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.ca-switch input { width: 40px; height: 24px; margin: 0; accent-color: var(--em, var(--accent)); }

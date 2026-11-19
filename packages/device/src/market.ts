@@ -161,6 +161,8 @@ export interface Market {
   readonly takenDown: ReadonlySet<string>;
   /** Apps their publishers withdrew. */
   readonly withdrawn: ReadonlySet<string>;
+  /** The apps taken down, as listed: what a coordinator may put back (大使馆's 本城的应用). */
+  readonly down: readonly Listing[];
 }
 
 /** Folds a city's app/* records, as they stand now, with its state. */
@@ -189,13 +191,16 @@ export function marketOf(city: string, records: readonly HeldRecord[], state: Ci
   const notDefault = where(defaultWords, false);
   const withdrawn = withdrawnOf(city, records);
   const listings: Listing[] = [];
+  const down: Listing[] = [];
   for (const held of records) {
     if (held.header.to !== city || !state.residents.has(held.header.by)) continue;
     const listing = parseListing(held);
-    if (listing && !takenDown.has(listing.id) && !withdrawn.has(listing.id)) listings.push(listing);
+    if (!listing || withdrawn.has(listing.id)) continue;
+    (takenDown.has(listing.id) ? down : listings).push(listing);
   }
   listings.sort((a, b) => b.at - a.at);
-  return { listings, defaults, notDefault, takenDown, withdrawn };
+  down.sort((a, b) => b.at - a.at);
+  return { listings, defaults, notDefault, takenDown, withdrawn, down };
 }
 
 /** The apps withdrawn by their publishers: per path, the latest app/withdrawal says. */
