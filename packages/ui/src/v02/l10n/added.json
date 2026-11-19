@@ -289,5 +289,40 @@
    "s": "两种角色权限相同，仅管理员可管理名单",
    "en": "Both roles have the same permissions; only admins can manage the list"
   }
+ ],
+ "live": [
+  {
+   "s": "仅本城居民可发表想法",
+   "en": "Only residents of this city can post thoughts."
+  },
+  {
+   "s": "仅主办可执行此操作",
+   "en": "Only hosts can do this."
+  },
+  {
+   "s": "此条由另一位主办隐藏，仅隐藏者可恢复",
+   "en": "Another host hid this. Only they can restore it."
+  },
+  {
+   "s": "暂不支持匿名发表",
+   "en": "Anonymous posts aren’t available yet."
+  }
+ ],
+ "aide": [
+  {
+   "s": "昨天",
+   "en": "Yesterday"
+  }
+ ],
+ "sola": [
+  {
+   "s": "仅协调者和策展人可设置发送",
+   "en": "Only coordinators and curators can set what is sent."
+  },
+  {
+   "s": "发送",
+   "ctx": "开关：本城把这一场发到 Social Layer",
+   "en": "Send"
+  }
  ]
 }

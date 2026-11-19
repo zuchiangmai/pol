@@ -1019,7 +1019,8 @@
   "25fn43ib7nb": "添加",
   "02yhqb3q7ea": "添加想法",
   "24ud4ot9utf": "查看",
-  "257gfdvum4z": "正在查找活動…"
+  "257gfdvum4z": "正在查找活動…",
+  "02lczyo82im": "暫不支持匿名發表"
  },
  "local": {
   "19vves1ngc5": "保存",
@@ -1376,7 +1377,9 @@
   "03g04zbensn": "連接已斷開",
   "1547zay0fip": "通過後發送",
   "1qoeny6q8va": "通過後同時發送至 Social Layer · {group}",
-  "1mesfspnkfr": "重新連接"
+  "1mesfspnkfr": "重新連接",
+  "18k4f4wxx3f": "僅協調者和策展人可設置發送",
+  "01hpkmu72xc": "發送"
  },
  "solaout": {
   "0s10r4f3apu": "服務器處理失敗（{status}）",

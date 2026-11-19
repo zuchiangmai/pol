@@ -51,7 +51,8 @@
   "0cwas3p5xz4": "進行中",
   "1hez4as0mux": "配置",
   "1fpg1yn0lr8": "助手",
-  "20nr75hryv3": "說一句話，查活動、報名、設提醒"
+  "20nr75hryv3": "說一句話，查活動、報名、設提醒",
+  "1u95fpjymb4": "昨天"
  },
  "archive": {
   "0ftb2954q2e": "{n} 個連結",
@@ -3704,7 +3705,11 @@
   "257gfdvum4z": "正在查詢活動…",
   "0ihegqb6ptb": "署名方式",
   "177ocrgt1bb": "返回",
-  "27vhvq9swk3": "返回桌面"
+  "27vhvq9swk3": "返回桌面",
+  "0h4wt0zqgaa": "僅本城居民可發表想法",
+  "0y9r6k0tody": "僅主辦可執行此操作",
+  "07q4xb5t5pa": "此條由另一位主辦隱藏，僅隱藏者可恢復",
+  "02lczyo82im": "暫不支援匿名發表"
  },
  "local": {
   "105y7gv0lqj": "「{name}」過大，單次最多 {n} MB",
@@ -4799,7 +4804,9 @@
   "1547zay0fip": "通過後傳送",
   "1qoeny6q8va": "通過後同時傳送至 Social Layer · {group}",
   "1mesfspnkfr": "重新連線",
-  "1s3gh9q5drr": "重試"
+  "1s3gh9q5drr": "重試",
+  "18k4f4wxx3f": "僅協調者和策展人可設定傳送",
+  "01hpkmu72xc": "傳送"
  },
  "solaout": {
   "0s10r4f3apu": "伺服器處理失敗（{status}）",

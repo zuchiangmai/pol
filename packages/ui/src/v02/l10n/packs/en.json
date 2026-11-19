@@ -53,7 +53,8 @@
   "1fpg1yn0lr8": "Assistant",
   "20nr75hryv3": "Say it to find events, sign up and set reminders",
   "1ag9ekdvm9e": "Host",
-  "0sugmji5vmc": "Done: {what}"
+  "0sugmji5vmc": "Done: {what}",
+  "1u95fpjymb4": "Yesterday"
  },
  "archive": {
   "0xqtla44ht2": "Archive",
@@ -4178,7 +4179,11 @@
   "17q1vz37dzd": "Name",
   "0smo55jxekz": "Captions paused",
   "1mi614hpsmz": "Post",
-  "0mvifvepxf2": "Post a thought to “{title}”?"
+  "0mvifvepxf2": "Post a thought to “{title}”?",
+  "0h4wt0zqgaa": "Only residents of this city can post thoughts.",
+  "0y9r6k0tody": "Only hosts can do this.",
+  "07q4xb5t5pa": "Another host hid this. Only they can restore it.",
+  "02lczyo82im": "Anonymous posts aren’t available yet."
  },
  "local": {
   "0ujj8k9wtve": "Relayed",
@@ -5885,7 +5890,9 @@
   "1sz2truuavs": "No host accounts yet",
   "1a209pd2ctn": "Unlink",
   "0cp5ewgns9e": "Link resident",
-  "1qe25a46357": "Once linked, this account's events show the resident's identity in this city"
+  "1qe25a46357": "Once linked, this account's events show the resident's identity in this city",
+  "18k4f4wxx3f": "Only coordinators and curators can set what is sent.",
+  "01hpkmu72xc": "Send"
  },
  "solaout": {
   "26x6fp2ty96": "The server couldn’t do it ({status})",
