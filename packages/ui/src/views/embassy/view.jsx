@@ -1,8 +1,8 @@
 /* 大使馆的界面（React）。index.js 管记录和动作（签名、发到中继、弹出的纸），model.js 算居民、谱系、管线、城志这几张表，这里只管画。
-   分成两半（设计见 EMBASSY.md）：
-   - 办事（work.jsx）：一位协调者签了就算的事——今天、入城、居民、授权、城的资料、城志；
-   - 议事（council.jsx）：立城之本的事——议案、协调者、城的根基、城规；整块换成深色。
-   宽的时候左边一列：回桌面、换城、「办事 · 议事」开关、这一半的几个区；手机上顶上一行（回桌面、换城），底下一排键跟着在哪一半换。
+   pol: the city's admin workbench (owner 2026-11-20: 「类似于一个后台配置的工作台，分门别类的处理逐个事务」). V0.2's two
+   halves (办事, 议事) are one list in groups: 概览 (what waits), 人 (入城, 居民, 授权, 协调者, 议案), 城 (城的资料, 城规),
+   主机 (服务与密钥), 记录 (城志). Wide: the groups down the left. Phone: 概览, 入城, 居民 and 全部 at the foot; 全部 lists every
+   section in its group. What pol cannot do yet (a server of the city's own, its door listing, allies) is not shown.
    只是邀请人（不是协调者）的城：只有邀请和城规两页（inviter.jsx）。
    地址：/embassy/<城>/<区>/<一项>。以前的地址照旧打得开：visas、links 到全部邀请，settings、allies 到城的根基（settings/keys 照样滚到密钥那一格），
    gate/<申请> 到逐个审；以前活动一区的 events、listed、returned、places 转到策展。 */
@@ -17,27 +17,34 @@ import { Today, Pipeline, Review, Invites, Programs, People, Grants, Profile, Lo
 import { Motions, Coords, Foundations, Charter } from "./council.jsx";
 import { InviterHome } from "./inviter.jsx";
 
-/* 办事的几个区；wide 的只在宽屏左栏列（手机上从今天的底下进） */
-const WORK = () => [
-  { key: "", icon: "today", label: t("今天") },
-  { key: "gate", icon: "gate", label: t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" }) },
-  { key: "people", icon: "people", label: t("居民") },
-  { key: "grants", icon: "badge", label: t("授权", { $ctx: "控制台的一区：任命、卸任邀请人和策展人" }) },
-  { key: "profile", icon: "flag", label: t("城的资料"), wide: true },
-  { key: "log", icon: "log", label: t("城志", { $ctx: "控制台的一区：这座城里签过名的操作，按时间排" }), wide: true },
-];
-const COUNCIL = () => [
-  { key: "council", icon: "motion", label: t("议案", { $ctx: "议事的一区：还在等票的任免、下架" }) },
-  { key: "coords", icon: "seal", label: t("协调者") },
-  { key: "foundations", icon: "pillars", label: t("城的根基") },
-  { key: "charter", icon: "charter", label: t("城规") },
+/* pol: the workbench's groups; `tab` marks the few at the foot of a phone's screen, after which 全部 lists them all */
+const GROUPS = () => [
+  { items: [{ key: "", icon: "today", label: t("概览", { $ctx: "大使馆的一区：要处理的事，一件一行" }), tab: true }] },
+  { title: t("人", { $ctx: "大使馆导航的分组：入城、居民、职务" }), items: [
+    { key: "gate", icon: "gate", label: t("入城", { $ctx: "控制台的一区：申请、待领签证、邀请链接" }), tab: true },
+    { key: "people", icon: "people", label: t("居民"), tab: true },
+    { key: "grants", icon: "badge", label: t("授权", { $ctx: "控制台的一区：任命、卸任邀请人和策展人" }) },
+    { key: "coords", icon: "seal", label: t("协调者") },
+    { key: "council", icon: "motion", label: t("议案", { $ctx: "议事的一区：还在等票的任免、下架" }) },
+  ] },
+  { title: t("城", { $ctx: "大使馆导航的分组：城的资料、城规" }), items: [
+    { key: "profile", icon: "flag", label: t("城的资料") },
+    { key: "charter", icon: "charter", label: t("城规") },
+  ] },
+  { title: t("主机", { $ctx: "大使馆导航的分组：本城主机上的服务和密钥" }), items: [
+    { key: "foundations", icon: "key", label: t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" }) },
+  ] },
+  { title: t("记录", { $ctx: "大使馆导航的分组：城志" }), items: [
+    { key: "log", icon: "log", label: t("城志", { $ctx: "控制台的一区：这座城里签过名的操作，按时间排" }) },
+  ] },
 ];
 const INVITER = () => [
   { key: "", icon: "link", label: t("邀请") },
   { key: "charter", icon: "charter", label: t("城规") },
 ];
-/* 议事那一半的区（以前设置、友城的地址也算） */
+/* What used to be 议事 (and the addresses of its old settings and allies) */
 const SIDE = new Set(["council", "coords", "foundations", "charter", "settings", "allies"]);
+const ALL = "all";
 /* 入城的几页：管线、逐个审、全部邀请、驻留计划（以前的 visas、links 也是） */
 const GATE = new Set(["gate", "review", "invites", "programs", "visas", "links"]);
 /* 以前活动一区的几页：搬到策展以后，打开时转到策展的同一页 */
@@ -77,20 +84,24 @@ export function EmbassyView({ os, sub, api, renderSlot }) {
   const steward = isSteward(c, api.me), base = "/embassy/" + c.id, href = (k) => (k ? base + "/" + k : base);
   const props = { os, api, c, base, run, steward, evs, renderSlot };
   const side = steward && SIDE.has(section);
-  const letters = steward ? api.alliesOf(c).filter((a) => a.state === "received").length : 0;
   const mine = steward ? myMotions(c, api.me).length : 0;
-  let secs, nav, body;
+  const badgeOf = (k) => (k === "gate" ? c.pending.length + programWaiting(c) : k === "council" ? mine : 0);
+  let groups, nav, body;
   if (!steward) {
-    secs = INVITER();
+    groups = [{ items: INVITER().map((s) => ({ ...s, tab: true })) }];
     nav = section === "charter" ? "charter" : "";
     body = nav === "charter" ? <Charter c={c} /> : <InviterHome {...props} />;
+  } else if (section === ALL) {
+    groups = GROUPS();
+    nav = ALL;
+    body = <AllSections groups={groups} href={href} badge={badgeOf} people={c.members.size} />;
   } else if (side) {
-    secs = COUNCIL();
+    groups = GROUPS();
     nav = section === "settings" || section === "allies" ? "foundations" : section;
     body = nav === "council" ? <Motions {...props} /> : nav === "coords" ? <Coords {...props} /> : nav === "charter" ? <Charter c={c} /> : <Foundations {...props} />;
   } else {
-    secs = WORK();
-    nav = GATE.has(section) ? "gate" : secs.some((s) => s.key === section) ? section : "";
+    groups = GROUPS();
+    nav = GATE.has(section) ? "gate" : groups.some((g) => g.items.some((s) => s.key === section)) ? section : "";
     body = section === "review" || (section === "gate" && item) ? <Review {...props} item={item} />
       : section === "gate" ? <Pipeline {...props} />
       : section === "invites" || section === "visas" || section === "links" ? <Invites {...props} tab={section === "links" ? "links" : item} />
@@ -101,22 +112,23 @@ export function EmbassyView({ os, sub, api, renderSlot }) {
       : nav === "log" ? <Log {...props} />
       : <Today {...props} />;
   }
-  const badge = (k) => (k === "gate" ? c.pending.length + programWaiting(c) : k === "council" ? mine : k === "foundations" ? letters : 0);
   const cur = (k) => (nav === k ? "page" : undefined);
+  const items = groups.flatMap((g) => g.items);
+  const tabs = items.filter((s) => s.tab);
   return (
     <div className="frame">
-      <div className={"em" + (side ? " council" : "")}>
+      <div className="em">
         <aside className="em-rail">
           <div className="em-brand"><button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button><b>{os.title()}</b></div>
           <button type="button" className="em-switch" onClick={() => api.citySheet(c.id)} aria-label={t("切换城")}>
             <Raw html={cityMark(c, 36)} /><span className="grow"><b>{c.name}</b><span>{api.roleOf(c)}</span></span><Ico name="down" size={18} /></button>
-          {steward ? <div className="em-door" role="group" aria-label={t("办事或议事")}>
-            <a href={base} className={side ? "" : "on"} aria-current={side ? undefined : "true"}>{t("办事", { $ctx: "大使馆的两半之一：一位协调者签了就算的事" })}</a>
-            <a href={base + "/council"} className={side ? "on" : ""} aria-current={side ? "true" : undefined}><Ico name="shield" size={16} />{t("议事", { $ctx: "大使馆的两半之一：要几位协调者点头的事" })}{!side && mine + letters ? <i className="em-badge">{mine + letters}</i> : null}</a>
-          </div> : null}
-          <nav className="em-nav" aria-label={os.title()}>{secs.map((s) => (
-            <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}><Ico name={s.icon} /><span className="grow">{s.label}</span>
-              {badge(s.key) ? <i className="em-badge">{badge(s.key)}</i> : s.key === "people" ? <span className="em-cnt">{fmt.number(c.members.size)}</span> : null}</a>))}</nav>
+          <nav className="em-nav" aria-label={os.title()}>{groups.map((g, i) => (
+            <div key={i} className="em-group">
+              {g.title ? <p className="em-group-t">{g.title}</p> : null}
+              {g.items.map((s) => (
+                <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}><Ico name={s.icon} /><span className="grow">{s.label}</span>
+                  {badgeOf(s.key) ? <i className="em-badge">{badgeOf(s.key)}</i> : s.key === "people" ? <span className="em-cnt">{fmt.number(c.members.size)}</span> : null}</a>))}
+            </div>))}</nav>
           <span className="grow" />
           <p className={"em-net" + (api.online() ? "" : " off")}><i />{api.online() ? t("已连接中继") : t("离线")}</p>
         </aside>
@@ -127,11 +139,11 @@ export function EmbassyView({ os, sub, api, renderSlot }) {
         </header>
         <main className="em-scroll" ref={scroller}>{body}</main>
         <nav className="em-tabs" aria-label={os.title()}>
-          {steward && side ? <a href={base} className="door"><span className="em-ti"><Ico name="today" size={24} /></span><span className="em-tl">{t("办事", { $ctx: "大使馆的两半之一：一位协调者签了就算的事" })}</span></a> : null}
-          {secs.filter((s) => !s.wide).map((s) => (
+          {tabs.map((s) => (
             <a key={s.key} href={href(s.key)} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
-              <span className="em-ti"><Ico name={s.icon} size={24} />{badge(s.key) ? <i className="em-badge">{badge(s.key)}</i> : null}</span><span className="em-tl">{s.label}</span></a>))}
-          {steward && !side ? <a href={base + "/council"} className="door dark"><span className="em-ti"><Ico name="shield" size={24} />{mine + letters ? <i className="em-badge">{mine + letters}</i> : null}</span><span className="em-tl">{t("议事", { $ctx: "大使馆的两半之一：要几位协调者点头的事" })}</span></a> : null}
+              <span className="em-ti"><Ico name={s.icon} size={24} />{badgeOf(s.key) ? <i className="em-badge">{badgeOf(s.key)}</i> : null}</span><span className="em-tl">{s.label}</span></a>))}
+          {steward ? <a href={href(ALL)} className={nav === ALL || (nav !== "" && !tabs.some((s) => s.key === nav)) ? "on" : ""} aria-current={cur(ALL)}>
+            <span className="em-ti"><Ico name="grid" size={24} />{tabs.some((s) => s.key === "council") || !mine ? null : <i className="em-badge">{mine}</i>}</span><span className="em-tl">{t("全部", { $ctx: "大使馆手机底栏：列出全部分区" })}</span></a> : null}
         </nav>
       </div>
     </div>
@@ -149,5 +161,19 @@ function NoCity({ api, run, wait }) {
       <div className="em-brand"><button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button><b>{t("大使馆")}</b></div>
       <div className="em-empty">{body}</div>
     </div></div>
+  );
+}
+
+/* pol: on a phone, every section in its group, as the wide screen's left column lists them */
+function AllSections({ groups, href, badge, people }) {
+  return (
+    <div className="em-all">{groups.map((g, i) => (
+      <section key={i}>
+        {g.title ? <h2 className="em-group-t">{g.title}</h2> : null}
+        <ul className="em-rows">{g.items.map((s) => (
+          <li key={s.key}><a href={href(s.key)}><Ico name={s.icon} /><span className="grow"><b>{s.label}</b></span>
+            {badge(s.key) ? <i className="em-badge">{badge(s.key)}</i> : s.key === "people" ? <span className="em-cnt">{fmt.number(people)}</span> : null}
+            <Raw html={CHEVRON} /></a></li>))}</ul>
+      </section>))}</div>
   );
 }

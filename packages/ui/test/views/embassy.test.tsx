@@ -224,17 +224,21 @@ async function open(api: EmbassyApi, path = "", os = shell()): Promise<HTMLEleme
   return document.body;
 }
 
-test("a coordinator's embassy opens on today: the residents, the join waiting, and the way to the council", async () => {
+test("a coordinator's embassy opens on its overview: the residents, the join waiting, and every section in its group", async () => {
   const box = await open(app(COORD).api);
   await drawn(box, ".em-head h1");
-  expect(box.querySelector(".em-head h1")?.textContent).toBe("今天");
+  expect(box.querySelector(".em-head h1")?.textContent).toBe("概览");
   expect(box.querySelector(".em-brand b")?.textContent).toBe("大使馆");
   expect(box.querySelector(".em-switch b")?.textContent).toBe("测试城");
   // V0.2's three counts: residents, joins waiting, named visas open (pol has none).
   expect(texts(box, ".em-stat b")).toEqual(["3", "1", "0"]);
   expect(box.querySelector(".em-todo")?.textContent).toContain("1 份入城申请");
-  // A coordinator has both halves: 办事 and 议事.
-  expect(box.querySelector(".em-door")?.textContent).toContain("议事");
+  // One workbench in groups, as the owner asked (2026-11-20), instead of V0.2's two halves.
+  expect(box.querySelector(".em-door")).toBeNull();
+  expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "主机", "记录"]);
+  expect(texts(box, ".em-rail .em-nav a .grow")).toEqual(["概览", "入城", "居民", "授权", "协调者", "议案", "城的资料", "城规", "服务与密钥", "城志"]);
+  // A phone's foot: the overview, joins, residents, and 全部, which lists every section in its group.
+  expect(texts(box, ".em-tabs .em-tl")).toEqual(["概览", "入城", "居民", "全部"]);
   expect(box.querySelector(".em-today")?.textContent).toContain("准入");
 });
 

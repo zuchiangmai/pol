@@ -454,3 +454,12 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-reasons button { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 13.5px; cursor: pointer; }
 /* 窄屏：「议事」那一块本来就都是等我表态的，小标记让给标题 */
 @container app (max-width: 559px) { .em-dark .em-tag.seal { display: none; } }
+
+/* pol: the workbench's groups (view.jsx GROUPS): a small title over each group in the left column, and on a phone's 全部 */
+.em-group { display: flex; flex-direction: column; gap: 2px; }
+.em-group + .em-group { margin-top: 10px; }
+.em-group-t { margin: 0; padding: 6px 12px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.em-all { display: flex; flex-direction: column; gap: 18px; padding: 16px; }
+.em-all h2.em-group-t { padding-inline: 4px; }
+.em-all .em-rows a { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--ink); text-decoration: none; }
+.em-all .em-rows a svg:last-child { width: 16px; height: 16px; color: var(--muted); }

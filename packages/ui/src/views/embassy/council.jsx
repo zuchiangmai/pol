@@ -119,46 +119,14 @@ function KeysCard({ api, c, keys, run }) {
 
 export function Foundations({ api, c, run }) {
   const keys = api.keyStatus(c);
-  const here = hostOf(publicOrigin()), own = c.home && hostOf(c.home) !== here ? c.home : "";
-  const rows = api.alliesOf(c);
-  const label = { mutual: t("友城", { $ctx: "控制台的一区：建交了的城、来信、等回应的" }), sent: t("待对方确认", { $ctx: "建交的状态：我城认了，对方还没回" }), received: t("待确认", { $ctx: "建交的状态：对方认了我城，等我城回应" }) };
-  const order = { received: 0, mutual: 1, sent: 2 };
+  /* pol: the services the city's host runs and their keys. V0.2's door listing, a server of the city's own and allies
+     are not shown: pol has no records for them yet. */
   return (
     <>
-      <Head title={t("城的根基")} serif sub={<span className="em-tag light">{t("一位协调者即可")}</span>} />
+      <Head title={t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })} sub={<span className="em-tag light">{t("一位协调者即可")}</span>} />
       <div className="em-set">
         <div className="em-stack">
-          {/* 门口：公开的城列在服务器门口，没有城的新人打开就落在这里，谁都能申请；短名是城的子域名（lib/polis.js 的 polis/open） */}
-          <Card title={t("地址与公开")}>
-            <ul className="em-rows">
-              <li><span className="grow"><b>{t("公开本城", { $ctx: "城的设置：列在服务器门口，谁都能来参观、申请" })}</b></span>
-                <span className={"em-tag" + (c.open ? " on" : "")}>{c.open ? t("已公开", { $ctx: "门口的状态：公开" }) : t("未公开", { $ctx: "门口的状态：不公开" })}</span>
-                <button type="button" className="em-b sm" onClick={run(() => api.openSheet(c, !c.open))}>{c.open ? t("取消公开", { $ctx: "按钮：不再公开这座城" }) : t("公开", { $ctx: "按钮：公开这座城" })}</button></li>
-              {api.door()?.home?.id === c.id ? <li><span className="grow"><b>{api.door().base}</b></span><span className="em-tag on">{t("主域名", { $ctx: "门口的标记：服务器自己的域名归这座城" })}</span></li> : null}
-              <li><span className="grow"><b>{c.slug ? c.slug + "." + (api.door()?.base || shownHost()) : t("未设置短名")}</b></span>
-                <button type="button" className="em-b sm" onClick={() => api.slug(c)}>{c.slug ? t("修改", { $ctx: "按钮：改城的短名" }) : t("设置", { $ctx: "按钮：给城起一个短名（子域名）" })}</button></li>
-            </ul></Card>
-          {/* 城的记录总在页面所在的这台服务器上；城自己的服务器是再加的一台，两台都发、都收（services/relay） */}
-          <Card title={t("服务器")} right={own ? null : <button type="button" className="em-b sm" onClick={run(() => api.home(c))}><Ico name="plus" size={16} />{t("添加", { $ctx: "按钮：给这座城再加一台自己的服务器" })}</button>}>
-            <ul className="em-rows">
-              <li><span className="grow"><b>{here}</b></span><span className="em-tag">{t("公共", { $ctx: "服务器的标记：页面所在、大家共用的这台" })}</span></li>
-              {own ? <li><span className="grow"><b>{hostOf(own)}</b></span><span className="em-tag on">{t("自有", { $ctx: "服务器的标记：这座城自己的服务器" })}</span>
-                <button type="button" className="em-b sm" onClick={run(() => api.home(c))}>{t("修改", { $ctx: "按钮：改城的服务器" })}</button></li> : null}
-            </ul></Card>
-        </div>
-        <div className="em-stack">
           {keys ? <KeysCard {...{ api, c, keys, run }} /> : null}
-          {/* 友城：两边都签了的、我城认了等对方的、对方来信等我城的 */}
-          <Card title={t("友城", { $ctx: "控制台的一区：建交了的城、来信、等回应的" })} right={<button type="button" className="em-b sm" onClick={() => api.allySheet(c)}><Ico name="plus" size={16} />{t("建交")}</button>}>
-            {rows.length ? <ul className="em-rows">{[...rows].sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name)).map((a) => (
-              <li key={a.id}><Raw html={a.city ? cityMark(a.city, 32) : sigil(a.id, 32)} />
-                <span className="grow"><b>{a.name || acct(a.id)}</b><span className="m">{[a.url ? hostOf(a.url) : "", a.city ? t("{n} 位居民", { n: a.city.members.size }) : ""].filter(Boolean).join(" · ")}</span></span>
-                <span className={"em-tag" + (a.state === "mutual" ? " on" : "")}>{label[a.state]}</span>
-                {a.state === "received"
-                  ? <button type="button" className="em-b sm light" onClick={run(() => api.ally(c, a, true))}>{t("同意", { $ctx: "按钮：对方来信建交，我城也签一条" })}</button>
-                  : <button type="button" className="em-b sm ghost" onClick={run(() => api.ally(c, a, false))}>{a.state === "mutual" ? t("断交") : t("撤回")}</button>}</li>))}</ul>
-              : <p className="em-quiet">{t("暂无友城")}</p>}
-          </Card>
         </div>
       </div>
     </>

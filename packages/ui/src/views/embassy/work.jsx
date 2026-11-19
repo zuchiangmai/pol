@@ -61,7 +61,7 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
   const Stat = ({ label, value, foot, attn }) => <div className="em-card em-stat"><span>{label}</span><b className={attn ? "attn" : ""}>{value}</b><i>{foot}</i></div>;
   return (
     <>
-      <Head title={t("今天")} sub={fmt.date(now)}><Scan api={api} /><Invite api={api} c={c} /></Head>
+      <Head title={t("概览", { $ctx: "大使馆的一区：要处理的事，一件一行" })} sub={fmt.date(now)}><Scan api={api} /><Invite api={api} c={c} /></Head>
       <div className="em-stats">
         <Stat label={t("居民")} value={fmt.number(c.members.size)} foot={t("本周新增 {n} 位", { n: week })} />
         <Stat label={t("待准入")} value={c.pending.length} attn={c.pending.length > 0} foot={c.pending.length ? t("最早 {date}", { date: when(oldest) }) : ""} />
