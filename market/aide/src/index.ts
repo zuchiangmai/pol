@@ -1,16 +1,22 @@
-// 助手: a conversation with the city's assistant. The conversation lives only
-// in the page's state: it signs nothing and keeps nothing. Until the city
-// provides AI it answers one kind of ask by itself: a line that mentions
-// 活动, 今天, 明天 or 本周 gets the matching events from the shared calendar
-// (ev/*, whose offices are judged there).
+// 助手: a conversation with the city's assistant. Where the page draws views
+// (packages/ui), 助手 is V0.2's aide: the app hands it the city's events and
+// keeps the reminders and the conversation on this device (assist.ts); the
+// city's model and other apps' abilities are not given to apps yet. Elsewhere
+// it is the page below, whose conversation lives only in the page's state:
+// until the city provides AI it answers one kind of ask by itself: a line
+// that mentions 活动, 今天, 明天 or 本周 gets the matching events from the
+// shared calendar (ev/*, whose offices are judged there). It signs nothing.
 
 import { type AppContext, definePage, type Grants, type Happening, PAGE_SERVICES, type Page, readCalendar, span, ui } from "@pol/app-kit";
+import { assistOf } from "./assist.ts";
 
 export const name = "aide";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = {};
+export const inject = [...PAGE_SERVICES, "data"] as const;
+export const grants: Grants = {
+  data: { read: ["aide/reminders", "aide/thread"], write: ["aide/reminders", "aide/thread"] },
+};
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof inject)[number]>;
 
 const DAY = 24 * 60 * 60_000;
 
@@ -57,6 +63,8 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("aide", assistOf(ctx));
+
   const send = (page: Page<State>): void => {
     const text = page.state.draft.trim();
     page.set({ lines: [...page.state.lines, { mine: true, text }], draft: "" });
