@@ -12,6 +12,7 @@
 // services (0126); problems show where they happen (0127). Each of its pages
 // has an address of its own, which the shell keeps (apps/web src/shell/workshop.ts).
 
+import { readSite } from "@pol/app-kit";
 import type { CityAppsApi } from "@pol/app-kit/views/city-apps";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle } from "@pol/boot/sandbox";
@@ -57,6 +58,7 @@ const tGarden = domain("garden");
 const tShell = domain("pol-shell");
 const tHall = domain("pol-hall");
 const tNear = domain("near");
+const tServices = domain("pol-services");
 /** The context of a name a plugin that came with pol gives itself, as 已装 lists them. */
 const PLUGIN = { $ctx: "名字：随 pol 发布的一个系统组件" };
 
@@ -520,9 +522,9 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  /** The two tabs, 浏览 and 已装, each at its own address. */
+  /** The two tabs, 浏览 and 已装, each at its own address. 已装 counts the rows its list shows (mayUse), not the apps for the city's offices it hides. */
   function toolbar(tab: "browse" | "installed"): View {
-    const installed = ctx.apps.list().length;
+    const installed = ctx.apps.list().filter(mayUse).length;
     return v(
       "div",
       { class: "toolbar" },
@@ -578,7 +580,12 @@ export function apply(ctx: Context, config: Config): void {
         s.market?.defaults.has(l.id)
           ? v("span", { class: "mark default" }, tW("本城默认"))
           : services.length > 0
-            ? v("span", { class: "mark block" }, icon("i-alert"), tW("本城未加载{services}", { services: fmt.list(services) }))
+            ? v(
+                "span",
+                { class: "mark block" },
+                icon("i-alert"),
+                tW("本城未加载{services}", { services: fmt.list(services.map(serviceTitle)) }),
+              )
             : v("span", {}),
         installed
           ? v("button", { class: "btn ghost" }, icon("i-check"), tKiln("已安装", { $ctx: "标记：现在装的是这一版" }))
@@ -643,18 +650,20 @@ export function apply(ctx: Context, config: Config): void {
           p.running ? v("div", { class: "sub" }, p.version && `${p.version} · `, v("code", {}, p.id)) : err(tW("没有运行")),
         ),
       );
-    const byDefault = apps.filter((a) => a.byDefault);
-    const own = apps.filter((a) => !a.byDefault);
+    // Grouped by what the city installs for everyone now, as 浏览 marks it: an app the city stopped installing for
+    // everyone is the person's own from then on. One from a city whose workshop is not the one read here keeps how it came.
+    const isDefault = (a: AppStatus): boolean => (s.market && a.city === s.city ? s.market.defaults.has(a.id) : a.byDefault);
+    const byDefault = apps.filter(isDefault);
+    const own = apps.filter((a) => !isDefault(a));
     const shipped = ctx.apps.shipped();
-    // They are the device's own parts, not apps the person picked: one row until it is opened. One that is not
-    // running says so on that row.
+    // They are the device's own parts, not apps the person picked: one row, 系统, until it is opened; how many parts
+    // it has is not counted for the person. One that is not running says so on that row.
     const stopped = shipped.some((p) => !p.running);
     const system =
       shipped.length > 0 &&
       v(
         "div",
         { class: "group" },
-        v("h5", {}, tW("随 pol 发布")),
         v(
           "div",
           {
@@ -664,8 +673,8 @@ export function apply(ctx: Context, config: Config): void {
             },
           },
           appIcon({ icon: "a-sheet", color: "blue" }, "sm"),
-          v("div", {}, v("b", {}, tW("系统组件")), stopped && err(tW("没有运行"))),
-          v("span", { class: "end" }, v("span", { class: "num" }, shipped.length), icon(s.system ? "i-up" : "i-down")),
+          v("div", {}, v("b", {}, tKernel("系统")), stopped && err(tW("没有运行"))),
+          v("span", { class: "end" }, icon(s.system ? "i-up" : "i-down")),
         ),
         s.system && shipped.map(shippedRow),
       );
@@ -778,7 +787,7 @@ export function apply(ctx: Context, config: Config): void {
           { class: "what" },
           optional.includes(svc) ? tW("可选服务") : tW("服务", { $ctx: "一行：应用要用的城的服务" }),
           " ",
-          v("code", {}, svc),
+          serviceTitle(svc),
         ),
         v("span", { class: active.has(svc) ? "who ok" : "who" }, active.has(svc) ? tIdentity("可用") : tIdentity("不可用")),
       ),
@@ -792,8 +801,10 @@ export function apply(ctx: Context, config: Config): void {
   function servicesPart(l: Listing): View {
     const rows = grantRows(l.grants);
     const services = serviceRows(l.services, optionalServices(l));
-    if (rows.length === 0 && services.length === 0) return v("p", { class: "empty" }, tW("不用服务。"));
+    if (rows.length === 0 && services.length === 0) return null;
     const { line, hot } = reachOf(l.grants);
+    // With no line to sum them up (only what it opens nearby), the rows stand open: no 权限 heading over nothing.
+    if (line === "") return v("div", { class: "rows" }, rows, services);
     return v(
       "div",
       { class: "rows" },
@@ -879,12 +890,57 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
+  /**
+   * A resident's name in the city, as their card says it (@pol/app-kit readSite, the card they signed or the one the
+   * city keeps from V0.2), read once a page asks and drawn again when it arrives; their DID's short form until then,
+   * or when they have no card.
+   */
+  const names = new Map<string, string>();
+  function nameOf(did: string): string {
+    const key = `${s.city} ${did}`;
+    if (!names.has(key)) {
+      names.set(key, "");
+      readSite(ctx.store, s.city, did).then(
+        (site) => {
+          const name = site.card?.body.name.trim() ?? "";
+          if (name === "") return;
+          names.set(key, name);
+          redraw();
+        },
+        () => names.delete(key),
+      );
+    }
+    return names.get(key) || short(did);
+  }
+
   function appPage(l: Listing): View {
     const installed = ctx.apps.installed(l.id);
     const versions = s.market?.listings.filter((x) => x.id === l.id) ?? [l];
     const coordinator = isCoordinator();
     const updated = ago(l.at);
-    const services = v("div", {}, v("h5", {}, tW("服务")), servicesPart(l));
+    const shippedApp = l.publisher === POL;
+    // 服务 only when the app uses something: no heading over nothing.
+    const part = servicesPart(l);
+    const services = part && v("div", {}, v("h5", {}, tW("服务")), part);
+    // Who published it, by name, under 作者; an app that came with pol has no person behind it, and its 来源 says 内置应用.
+    const author =
+      !shippedApp &&
+      v(
+        "div",
+        {},
+        v("h5", {}, tKiln("作者")),
+        v(
+          "div",
+          { class: "maker" },
+          v("span", { class: "avatar" }, v("sigil", { value: l.publisher, size: 40 })),
+          v(
+            "div",
+            {},
+            v("b", {}, nameOf(l.publisher)),
+            v("div", {}, v("span", { class: "ok" }, spaced(tOs("{city}居民", { city: label(s.city) })))),
+          ),
+        ),
+      );
     return v(
       "div",
       { class: "app" },
@@ -928,15 +984,14 @@ export function apply(ctx: Context, config: Config): void {
       ),
       installed?.waiting && updateCard(l, installed.waiting),
       err(s.error),
-      // Each fact once: who published the app and how it came are in the 作者 block below; an app that came with pol
-      // has no time of its own, so no 更新.
+      // Each fact once: who published the app is in the 作者 block below; an app that came with pol has no time of
+      // its own, so no 更新, and its 来源 is 内置应用. No ID: it is code, and the page's address carries it.
       v(
         "div",
         { class: "facts" },
         fact(tKiln("版本"), l.version),
         updated !== "" && fact(tW("更新"), updated),
-        fact(tKiln("来源", { $ctx: "应用页：这个应用由哪座城托管，或是内置应用" }), workshopOf(s.city)),
-        fact("ID", `${l.id.slice(0, 4)}…${l.id.slice(-4)}`, true),
+        fact(tKiln("来源", { $ctx: "应用页：这个应用由哪座城托管，或是内置应用" }), shippedApp ? tKiln("内置应用") : workshopOf(s.city)),
       ),
       v(
         "div",
@@ -960,37 +1015,13 @@ export function apply(ctx: Context, config: Config): void {
               )
             : services,
         ),
-        v(
-          "div",
-          { class: "side" },
-          versions.length > 1 && services,
-          v(
-            "div",
-            {},
-            v("h5", {}, tKiln("作者")),
-            v(
-              "div",
-              { class: "maker" },
-              v("span", { class: "avatar" }, v("sigil", { value: l.publisher, size: 40 })),
-              v(
-                "div",
-                {},
-                v("b", {}, short(l.publisher)),
-                v(
-                  "div",
-                  {},
-                  v("span", { class: "ok" }, l.publisher === POL ? tW("随 pol 发布") : spaced(tOs("{city}居民", { city: label(s.city) }))),
-                ),
-              ),
-            ),
-          ),
-        ),
+        v("div", { class: "side" }, versions.length > 1 && services, author),
       ),
     );
   }
 
-  function fact(k: string, value: string, mono = false): View {
-    return v("div", { class: "fact" }, v("span", { class: "k" }, k), v("span", { class: mono ? "v mono" : "v" }, value));
+  function fact(k: string, value: string): View {
+    return v("div", { class: "fact" }, v("span", { class: "k" }, k), v("span", { class: "v" }, value));
   }
 
   /** The services an app cannot run without that the city has not loaded; one it can do without does not stop it. */
@@ -1205,6 +1236,26 @@ function titleOf(app: { readonly publisher: string; readonly name: string; reado
  */
 function summaryOf(l: Listing): string {
   return l.publisher === POL ? domain(l.name)(l.summary, { $ctx: "manifest.about" }) : l.summary;
+}
+
+/** A city service's name as people say it, as 设置's 服务 says it (packages/ui views/services), in its words; another service keeps its own name. */
+function serviceTitle(name: string): string {
+  switch (name) {
+    case "ai":
+      return "AI";
+    case "stt":
+      return tServices("语音转写");
+    case "link":
+      return tServices("链接预览");
+    case "geo":
+      return tServices("地点");
+    case "feed":
+      return tServices("播客订阅");
+    case "sola":
+      return "Social Layer";
+    default:
+      return name;
+  }
 }
 
 function short(did: string): string {
