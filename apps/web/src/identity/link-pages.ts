@@ -2,7 +2,9 @@
 // code as a QR code (receivePanel). A device that holds the identity reads it
 // either with the phone's own camera — the code is the relay room's address,
 // and the host sends a browser that opens it on to /link (packages/host
-// relay.ts; linkPanel) — or with the viewfinder of 交给另一台设备 (givePanel).
+// relay.ts; linkPanel) — or with the viewfinder at /give (givePanel). Both pages,
+// and the rows that lead to them (设置 → 身份, the avatar's sheet), are called
+// 连接新设备: one action, one name.
 // Both ask the same question before anything is handed over (confirmGive): the
 // new device's city and site (specs/did.md), and one button. Both devices then
 // show the same six digits (link-check.ts); the new device takes the key only
@@ -240,7 +242,7 @@ export interface ScanEnv extends GiveEnv {
   readonly kit: () => Promise<Pick<Kit, "lens">>;
 }
 
-/** 交给另一台设备: the viewfinder, for a phone whose own camera opens a browser that does not hold the identity. */
+/** 连接新设备 at /give: the viewfinder, for a phone whose own camera opens a browser that does not hold the identity. */
 export function givePanel(env: ScanEnv): Panel {
   let closeCamera: (() => void) | undefined;
   let taken = false;
@@ -311,7 +313,7 @@ export function linkPanel(env: LinkEnv): Panel {
         h(
           "p",
           { class: "muted" },
-          tId("身份存在那里。请从主屏幕打开「{app}」，点右上角的头像，再点「交给另一台设备」。", { app: env.appName }),
+          tId("身份存在那里。请从主屏幕打开「{app}」，点右上角的头像，再点「连接新设备」。", { app: env.appName }),
         ),
       ),
     );

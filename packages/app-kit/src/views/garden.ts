@@ -78,6 +78,15 @@ export interface Profile {
   readonly bio: string;
 }
 
+/** A name as the city's host takes it (garden/name; the site's address /@name): 2 to 32 of a-z, 0-9 and "-", not at either end. */
+export const SITE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
+
+/** The words a new site starts with: the heading of what the person is doing now, and the title of its second page. */
+export interface TemplateWords {
+  readonly doing: string;
+  readonly about: string;
+}
+
 /** V0.2's draft v2 (lib/draft-core.ts). Kept with ctx.data on this device only; publishing signs it. */
 export interface Draft {
   readonly v: 2;
@@ -281,8 +290,15 @@ export interface GardenApi {
   checked(): boolean;
   publicationReady(): boolean;
   editorHome(): string;
-  /** The person's name in the city (/@name); "" with none. */
+  /** The person's name in the city (/@name); "" with none. A person publishes only with one: it is the site's address. */
   handle(): string;
+  /** Takes a name in the city (garden/name, first come first served); the city's host has to say yes, so it needs the network. */
+  takeName(name: string): Promise<void>;
+  /**
+   * The words a new site's template starts with, in the person's language (the view has the language packs; the
+   * logic has only the source words). A draft not changed since it was made from the template is made again with them.
+   */
+  templateWords(words: TemplateWords): void;
   known(name: string): Named | null;
   resolve(name: string): Promise<Named>;
   /** Whether the page can reach the city. pol says so on each record instead: always true. */

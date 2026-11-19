@@ -22,11 +22,13 @@ export interface Kit {
   onApps(listener: () => void): () => void;
   /** Whether an app of this V0.2 name is on this device now. */
   has(name: string): boolean;
+  /** Whether an app of this V0.2 name, not on this device, may still come by itself (a default install). */
+  coming(name: string): boolean;
   /** Draws the page at the address again. */
   again(): void;
 }
 
-/** How long a V0.2 app's address waits for the app (the city's default installs come a moment after the start). */
+/** How long a V0.2 app's address waits for an app that may still come by itself (the city's default installs come a moment after the start). */
 export const APP_WAIT_MS = 12_000;
 
 const line = (text: string, cls = "muted"): HTMLElement =>
@@ -70,32 +72,46 @@ export function gone(kit: Kit): (token: number) => Promise<void> {
 }
 
 /**
- * One of V0.2's apps at its old address, not on this device. The city's
- * default installs arrive a moment after the start: until then the page says
- * it is opening, and when the app arrives the address is drawn again, now as
- * the app. After a while with no app it says so and leads to the app's card
- * in the workshop, as V0.2 did (未安装此应用, 前往工坊).
+ * One of V0.2's apps at its old address, not on this device. Which apps are
+ * here is known on the device: an app that will not come by itself is said to
+ * be missing at once, with the way to its card in the workshop, as V0.2 did
+ * (未安装此应用, 前往工坊). Only a city default on a device that has not taken
+ * the city's defaults yet may still arrive: until then the page says it is
+ * opening, and says the app is missing after a while with none. Whenever the
+ * app arrives, the address is drawn again, now as the app.
  */
 export function appComing(kit: Kit, name: string, title: string, waitMs = APP_WAIT_MS): (token: number) => Promise<void> {
   return async (token) => {
-    const body = kit.page(title, line(tOs("正在打开…")));
+    const missingHere = (): HTMLElement =>
+      kit.page(
+        title,
+        line(tOs("未安装此应用")),
+        button(tOs("前往工坊"), () => kit.go(`/workshop/app/${appId("pol", name)}`)),
+      );
     const stopApps = kit.onApps(() => {
       if (kit.has(name)) kit.again();
     });
-    const timer = setTimeout(() => {
-      kit.show(
-        token,
-        kit.page(
-          title,
-          line(tOs("未安装此应用")),
-          button(tOs("前往工坊"), () => kit.go(`/workshop/app/${appId("pol", name)}`)),
-        ),
-      );
-    }, waitMs);
+    const coming = kit.coming(name);
+    const timer = coming ? setTimeout(() => kit.show(token, missingHere()), waitMs) : undefined;
     kit.hold(() => {
       stopApps();
       clearTimeout(timer);
     });
-    kit.show(token, body);
+    kit.show(token, coming ? kit.page(title, line(tOs("正在打开…"))) : missingHere());
   };
+}
+
+/**
+ * The app a person came to the workshop for: the workshop was opened from the address of one of V0.2's apps
+ * (appComing's 前往工坊, `from`) and that app is not here yet. Once it is installed, the shell goes back to that
+ * address. Undefined otherwise.
+ */
+export function cameForApp(
+  from: string | undefined,
+  appOf: (address: string) => string | undefined,
+  has: (name: string) => boolean,
+): string | undefined {
+  if (from === undefined) return undefined;
+  const name = appOf(from);
+  return name !== undefined && !has(name) ? name : undefined;
 }

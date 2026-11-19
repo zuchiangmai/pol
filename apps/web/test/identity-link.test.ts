@@ -144,6 +144,8 @@ test("/link on a browser without the identity says where it is; a link cut short
   expect(none.el.textContent).toContain("这台设备还没有登录");
   expect(none.el.textContent).toContain("请用已登录 zutest 的手机扫描这个码。");
   expect(none.el.textContent).toContain("已把「城」添加到主屏幕？");
+  // It names the avatar's row as 设置 names it: one action, one name.
+  expect(none.el.textContent).toContain("再点「连接新设备」。");
   const cut = linkPanel({ code: "https://city.test/.well-known/zu-relay/abc", give: undefined, city: "zutest", appName: "城" });
   expect(cut.el.textContent).toContain("这个链接不完整");
 });

@@ -85,7 +85,7 @@ test("V0.2's own invitations and city addresses, which pol cannot read, are said
   expect(lead("/garden/city")).toEqual({ kind: "gone" });
 });
 
-test("a computer's login link goes to 交给另一台设备, its # kept; pol's own /link?room=… is a page of its own", () => {
+test("a computer's login link goes to 连接新设备 (/give), its # kept; pol's own /link?room=… is a page of its own", () => {
   expect(lead("/link#s.abc")).toEqual({ kind: "to", address: "/give#s.abc" });
   expect(lead("/link?room=00112233445566778899aabbccddeeff#key")).toEqual({ kind: "here" });
 });

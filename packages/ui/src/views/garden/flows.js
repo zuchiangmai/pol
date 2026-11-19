@@ -22,7 +22,7 @@ const FILE_MAX = 50 * 1048576;
 /* pol: what market/garden's files.ts says of an uploaded site (NO_UPLOAD): the city's host does not serve one */
 const NO_FILES = "uploaded sites are not served yet: the city's host serves a file only by its CID, as bytes of no type, not a site's pages at its paths";
 
-/* 发布的纸开着时，身份往 garden.handle 那一格画短名那一行：纸开着时登记那个空元素，界面订着它、经 portal 画进去 */
+/* 发布的纸开着时，地址那一行（components/NameRow.tsx）画进 garden.handle 那一格：纸开着时登记那个空元素，界面订着它、经 portal 画进去 */
 export function outlet() {
   let cur = null;
   const fns = new Set();
@@ -33,7 +33,7 @@ export function outlet() {
 export function flows(os, api, handleOutlet = outlet()) {
   const me = api.me;
   const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { os.toast(e.message, true); } };
-  /* 地址：/@<短名>；pol 里没取名字的没有公开地址，写他的身份号 */
+  /* 地址：/@<名字>。pol 里没取名字的不能发布（发布的纸上先取一个）；还没有时写他的身份号 */
   const addressOf = (plot = "") => "/@" + (api.handle() || api.short) + (plot ? "/" + plot : "");
   const url = (plot = "") => publicOrigin() + addressOf(plot);
   const stamp = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
@@ -266,8 +266,8 @@ export function flows(os, api, handleOutlet = outlet()) {
         on("[data-copy]", run(async () => { await beforeShare?.(); try { await navigator.clipboard.writeText(url()); os.toast(t("已复制")); } catch (e) { os.toast(t("复制失败"), true); } }));
         on("[data-native]", run(async () => { try { await navigator.share({ url: url() }); } catch (e) { if (e.name !== "AbortError") throw e; } }));
         handleOutlet.set({ el: box.querySelector('[data-outlet="garden.handle"]'), owner: { sub: me, live: true, ready: (fn) => { beforeShare = fn; }, valid: (ok) => {
-          const button = box.querySelector("[data-native]"), input = box.querySelector("[data-handle]");
-          if (button) button.disabled = !ok || input?.value.trim() !== (api.handle() || api.short);
+          const button = box.querySelector("[data-native]");
+          if (button) button.disabled = !ok;
         }, changed: async () => {
           const q = box.querySelector("[data-qr]");
           if (q) { try { q.innerHTML = await qr(url()); } catch (e) { q.innerHTML = ""; } }

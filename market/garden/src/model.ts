@@ -7,7 +7,7 @@
 // a reader that knows no blocks shows). The editing itself (split, paste,
 // move...) is the view's (packages/ui/src/views/garden/lib/garden.js).
 
-import type { Block, Draft, Page, Profile, Run, SiteStyle } from "@pol/app-kit/views/garden";
+import type { Block, Draft, Page, Profile, Run, SiteStyle, TemplateWords } from "@pol/app-kit/views/garden";
 import { cleanColors, FONTS, RETIRED, THEME } from "./themes.ts";
 
 type Obj = Record<string, unknown>;
@@ -222,15 +222,20 @@ export function snapshot(d: Pick<Draft, "root" | "pages" | "style">, newId: () =
   };
 }
 
-/** The words a new site starts with. V0.2 had them translated; the logic has no language packs, so these are its source words. */
-export const WORDS = { doing: "最近在做", about: "关于" } as const;
+/** The words a new site starts with. V0.2 had them translated; the logic has no language packs, so these are its source words, until the view gives them in the person's language (GardenApi.templateWords). */
+export const WORDS: TemplateWords = { doing: "最近在做", about: "关于" };
 
 /**
  * A new site (V0.2 template): the home page has no title, its name is the
  * card's; it starts with the avatar (when there is one) and the name as a
  * heading, the bio, "最近在做", and a link to a second page, "关于".
  */
-export function template(profile: Profile, newId: (n?: number) => string, avatar: Block | null = null): Draft {
+export function template(
+  profile: Profile,
+  newId: (n?: number) => string,
+  avatar: Block | null = null,
+  words: TemplateWords = WORDS,
+): Draft {
   const block = (type: string, extra: Obj = {}): Block => ({ id: newId(6), type, ...extra }) as Block;
   const para = (text = ""): Block => block("paragraph", { content: text ? [{ text }] : [] });
   const root = newId();
@@ -250,13 +255,13 @@ export function template(profile: Profile, newId: (n?: number) => string, avatar
         blocks: [
           ...head,
           para(profile.bio),
-          block("heading", { props: { level: 2 }, content: [{ text: WORDS.doing }] }),
+          block("heading", { props: { level: 2 }, content: [{ text: words.doing }] }),
           para(),
           block("pageLink", { props: { pageId: about } }),
           para(),
         ],
       },
-      [about]: { title: WORDS.about, blocks: [para()] },
+      [about]: { title: words.about, blocks: [para()] },
     },
     profile: { name: profile.name, bio: profile.bio },
     card: {},

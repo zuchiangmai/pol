@@ -70,9 +70,11 @@ export interface PodcastState {
   readonly cover: string;
   /** The cover's media type. */
   readonly coverType: string;
-  /** The feed's address, from the city's feed service; "" while the city does not run it (see `feedUrl`). */
+  /** Whether the city runs its feed service: without it a show has no feed, and the page says so once. */
+  readonly feeds: boolean;
+  /** The feed's address, from the city's feed service; "" while the city does not run it, or has not said it yet (see `feedUrl`). */
   readonly feed: string;
-  /** The show's page; "" until the city's host serves one. */
+  /** The show's page; "" until the city's host serves one (it serves the feed, not a page). */
   readonly page: string;
   /** Whether the person may publish a show here: they are a resident of the city. */
   readonly hosted: boolean;

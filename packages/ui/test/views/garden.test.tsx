@@ -217,6 +217,68 @@ test("editing a page's title reaches the app, and publishing goes through V0.2's
   await vi.waitFor(() => expect(box.querySelector(".dr-top .unsent")).not.toBeNull());
 });
 
+/** Types into a field React draws, as a person does. */
+function type(input: HTMLInputElement, value: string): void {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+test("with no name in the city, the publish sheet's address asks for one: 发布 waits for a free name, takes it, then publishes", async () => {
+  const { api, asked } = app();
+  let name = "";
+  const listeners = new Set<() => void>();
+  const words: unknown[] = [];
+  const named = {
+    ...api,
+    handle: () => name,
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      const off = api.subscribe(fn);
+      return () => {
+        listeners.delete(fn);
+        off();
+      };
+    },
+    resolve: async (n: string) => (n === "bob" ? { kind: "person", id: "did:zu:bob" } : { kind: "", id: "" }),
+    async takeName(n: string) {
+      asked.push(`takeName:${n}`);
+      name = n;
+      for (const fn of [...listeners]) fn();
+    },
+    templateWords: (w: unknown) => void words.push(w),
+  } as GardenApi;
+  const { box } = await draw(named, "edit");
+  await drawn(box, ".dr-top .dr-btn.primary");
+  // The template's words are handed over in the person's language (here the source words).
+  expect(words).toContainEqual({ doing: "最近在做", about: "关于" });
+
+  act(() => (box.querySelector(".dr-top .dr-btn.primary") as HTMLElement).click());
+  await drawn(document, ".sheet .id-addr input");
+  const yes = document.querySelector(".sheet [data-yes]") as HTMLButtonElement;
+  const input = document.querySelector(".sheet .id-addr input") as HTMLInputElement;
+  // No name yet: 发布 is held until one is typed that the city can give.
+  expect(yes.disabled).toBe(true);
+  type(input, "Bob");
+  expect(input.value).toBe("bob");
+  await vi.waitFor(() => expect(document.querySelector(".sheet .id-addr-why")?.textContent).toBe("这个名字已有人用"));
+  expect(yes.disabled).toBe(true);
+  type(input, "a");
+  await vi.waitFor(() => expect(document.querySelector(".sheet .id-addr-why")?.textContent).toBe("2 到 32 位：小写字母、数字和 -"));
+  type(input, "ada");
+  await vi.waitFor(() => expect(yes.disabled).toBe(false));
+
+  await act(async () => yes.click());
+  await vi.waitFor(() => expect(asked).toContain("publish"));
+  // The name first, then the site.
+  expect(asked.indexOf("takeName:ada")).toBeLessThan(asked.indexOf("publish"));
+  await vi.waitFor(() => expect(document.querySelector(".sheet h2")?.textContent).toBe("发布成功"));
+  expect(document.querySelector(".sheet .dr-url")?.textContent).toMatch(/\/@ada$/);
+  expect(document.querySelector(".sheet a[href]")?.getAttribute("href")).toBe("/@ada");
+});
+
 test("someone who does not live in the city is sent to get residency first", async () => {
   const { api } = app();
   const { box } = await draw({ ...api, hosted: () => false } as GardenApi, "");

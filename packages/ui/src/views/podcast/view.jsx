@@ -1,4 +1,4 @@
-/* 播客的界面（React）。没有节目：新建节目的表单。有节目：节目卡（封面、名字、订阅地址、上传状态），
+/* 播客的界面（React）。没有节目：新建节目的表单。有节目：节目卡（封面、名字、订阅地址、上传状态；城没开订阅时说一句），
    单集列表（还没到发布时刻的在前），编辑节目资料、添加和编辑一集都在原处展开。样子见 podcast.css。
    V0.2's (sibian-os src/apps/podcast/view.jsx), kept as it was. pol's: the app (market/podcast) hands
    over its api, which flows.js wraps into the one this view reads (PodcastPage); the feed's address is
@@ -10,6 +10,7 @@ import { CATEGORIES, clock } from "./lib/podcast.js";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { pageApi } from "./flows.js";
 import { FileImage, useFile } from "../../v02/file.tsx";
+import { publicUrl } from "../../v02/lib/address.js";
 import "./podcast.css";
 
 const t = domain("podcast");
@@ -83,23 +84,28 @@ export function PodcastView({ os, api }) {
     </div>);
 }
 
-/* 节目卡：封面、名字、主播，订阅地址（复制），上传状态，打开节目页 */
+/* 节目卡：封面、名字、主播，订阅地址（复制），上传状态，打开节目页。
+   pol: the feed's address is the city's feed service's. A city that does not run it has no subscriptions: the card says so
+   once, in place of the address, its copy and the page. The service may give a path (a host that does not know its public
+   origin): it is written out in full. The show's page is drawn only when the city's host serves one (s.page). */
 function ShowCard({ os, s, api, onEdit }) {
   const show = s.body.show;
-  const copy = async () => { try { await navigator.clipboard.writeText(s.feed || api.feedUrl()); os.toast(t("已复制")); } catch (e) { os.toast(t("复制失败"), true); } };
+  const feed = !s.feed ? "" : /^https?:\/\//.test(s.feed) ? s.feed : publicUrl(s.feed);
+  const copy = async () => { try { await navigator.clipboard.writeText(feed || api.feedUrl()); os.toast(t("已复制")); } catch (e) { os.toast(t("复制失败"), true); } };
   return (
     <section className="pc-show">
       <FileImage os={os} cid={s.cover || undefined} type={s.coverType || undefined} className="pc-cover" alt="" />
       <div className="pc-show-t">
         <h2>{show.title}</h2>
         <span className="meta">{show.author}</span>
-        <div className="pc-feed"><span className="meta">{t("订阅地址", { $ctx: "feed 的地址，贴进播客应用就能订阅" })}</span><code>{s.feed}</code>
-          <button type="button" className="link" onClick={copy}>{t("复制")}</button></div>
+        {s.feeds ? <div className="pc-feed"><span className="meta">{t("订阅地址", { $ctx: "feed 的地址，贴进播客应用就能订阅" })}</span><code>{feed || "…"}</code>
+          {feed ? <button type="button" className="link" onClick={copy}>{t("复制")}</button> : null}</div>
+          : <p className="pc-feed meta">{t("本城未开启播客订阅", { $ctx: "城没有运行订阅服务（feed）：节目没有订阅地址" })}</p>}
         <div className="pc-row">
           {s.uploading ? <span className="pc-chip">{t("上传中")}</span>
             : s.failed ? <><span className="pc-chip warn">{t("上传失败")}</span><button type="button" className="link" onClick={api.retry}>{t("重试")}</button></>
             : !s.sent ? <span className="pc-chip">{t("待上传")}</span> : null}
-          <a className="link" href={s.page || undefined} target="_blank" rel="noopener">{t("打开节目页")}</a>
+          {s.page ? <a className="link" href={s.page} target="_blank" rel="noopener">{t("打开节目页")}</a> : null}
           {onEdit ? <button type="button" className="link" onClick={onEdit}>{t("编辑资料")}</button> : null}
         </div>
       </div>

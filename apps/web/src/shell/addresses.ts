@@ -53,6 +53,12 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["tape", "录制"],
 ]);
 
+/**
+ * V0.2's apps that every city installs by default until it says otherwise (market/<name>/package.json `pol.default`,
+ * which the workshop reads from the catalogue; apps/web/test/shell-addresses.test.ts holds the two to each other).
+ */
+export const V02_DEFAULTS: ReadonlySet<string> = new Set(["archive", "curate", "embassy", "events", "live", "plaza"]);
+
 /** What a person calls one of V0.2's apps (V02_APPS) in their language: the name in the app's own manifest, as V0.2 translated it. */
 export const appTitle = (name: string): string => {
   const title = V02_APPS.get(name);
@@ -145,7 +151,7 @@ export function leadOf(
     if (!decoded(city).startsWith("did:")) return { kind: "gone" };
     return lead(`/passport/${what}/${city}`);
   }
-  // A computer's login code (/link#s.…) was taken by the device that holds the identity: in pol that is 交给另一台设备.
+  // A computer's login code (/link#s.…) was taken by the device that holds the identity: in pol that is 连接新设备 at /give.
   // pol's own /link?room=… is where the host sends a phone's camera that opened a new device's code (host relay.ts).
   if (/^\/link\/?$/.test(path) && !new URLSearchParams(at.search).has("room")) return lead("/give");
 
