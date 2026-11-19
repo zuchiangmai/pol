@@ -1,31 +1,63 @@
 // @vitest-environment happy-dom
 //
-// 现场's view as the device draws it: V0.2's live page, given a room as the
-// app would hand it over, kept in memory. It draws the running events, an
+// 现场's view: V0.2's live page, drawn with React as the shell draws it,
+// given a room as the app would hand it over, kept in memory. It draws the running events, an
 // event's thoughts, and the whole room; writing and liking reach the room.
 
 import type { LiveEvent, LiveRoom, LiveState, Thought } from "@pol/app-kit/views/live";
-import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
-import { Context } from "cordis";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Place, UiService } from "../../src/index.ts";
+import { createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { ViewOs } from "../../src/os.ts";
+import { shortName } from "../../src/os.ts";
 
 // The words are V0.2's language packs; these tests read the source words (see ui.test.tsx).
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-let root: Context;
+let mounted: Root | undefined;
 
-beforeEach(async () => {
-  root = new Context();
-  await root.plugin(SlotService);
-  await root.plugin(UiService);
-});
-
-afterEach(async () => {
-  await root.fiber.dispose();
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
   document.body.replaceChildren();
 });
+
+/** The shell's side, as far as this view asks it: names, the city, moving, and word of changes. */
+function osFor(went: string[]): ViewOs {
+  const city = { id: "did:zu:city", name: "本城", members: new Set([ME]) };
+  return {
+    app: "live",
+    manifest: { id: "live", name: "live", reads: [], frame: "own" },
+    me: () => ({ id: ME, name: "" }),
+    name: (did: string, fallback?: string) => fallback ?? shortName(did),
+    who: (did: string) => did,
+    seat: () => null,
+    title: () => "现场",
+    toast: (text: string) => void went.push(`toast:${text}`),
+    go: (path: string) => void went.push(`go:${path}`),
+    sheet: () => () => {},
+    onBatch: () => () => {},
+    versionOf: () => 0,
+    city: {
+      now: () => city,
+      ready: () => true,
+      on: () => () => {},
+      get: () => city,
+      can: () => false,
+    },
+    circle: { on: () => () => {} },
+  } as unknown as ViewOs;
+}
+
+/** Draws 现场's page at `sub` into a box on the page, as the shell would. */
+async function draw(api: LiveRoom, sub = "", went: string[] = []): Promise<HTMLElement> {
+  const { LivePage } = await import("../../src/views/live/page.jsx");
+  const box = document.createElement("div");
+  document.body.append(box);
+  mounted = createRoot(box);
+  mounted.render(createElement(LivePage, { os: osFor(went), api, sub, renderSlot: () => null }));
+  return box;
+}
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
@@ -131,17 +163,8 @@ function room(me = ME) {
   return { api, calls };
 }
 
-function place(path = ""): Place & { readonly went: string[] } {
-  const went: string[] = [];
-  return { path, went, go: (to) => went.push(`go:${to}`), to: (to) => went.push(`to:${to}`), home: () => went.push("home") };
-}
-
-const show = (api: LiveRoom) => root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("live", api) }, "live"));
-
 test("without an event, the page lists the events running now", async () => {
-  await show(room().api);
-  const box = root.ui.surface("live", place()) as HTMLElement;
-  document.body.append(box);
+  const box = await draw(room().api);
   await drawn(box, ".lv-card");
   expect(box.querySelector(".lv-card b")?.textContent).toBe("圆桌");
   expect(box.querySelector(".lv-card")?.getAttribute("href")).toBe(`/live/${EVENT}`);
@@ -149,9 +172,7 @@ test("without an event, the page lists the events running now", async () => {
 
 test("an event's page shows its thoughts; writing one and liking another reach the app", async () => {
   const { api, calls } = room();
-  await show(api);
-  const box = root.ui.surface("live", place(EVENT)) as HTMLElement;
-  document.body.append(box);
+  const box = await draw(api, EVENT);
   await drawn(box, ".lv-p1 .lv-slip");
   expect(box.querySelector(".lv-ev")?.textContent).toBe("圆桌");
   expect([...box.querySelectorAll(".lv-feed .lv-slip p")].map((p) => p.textContent)).toEqual(["先讲问题，再讲方案"]);
@@ -181,9 +202,7 @@ test("an event's page shows its thoughts; writing one and liking another reach t
 });
 
 test("the whole room: the seats, and a line saying the city has no summary of the views", async () => {
-  await show(room().api);
-  const box = root.ui.surface("live", place(`${EVENT}/all`)) as HTMLElement;
-  document.body.append(box);
+  const box = await draw(room().api, `${EVENT}/all`);
   await drawn(box, ".lv-p2");
   expect(box.querySelector(".lv-tt b")?.textContent).toBe("全场");
   expect(box.querySelector(".lv-tt span")?.textContent).toBe("2 人在场");
@@ -192,12 +211,9 @@ test("the whole room: the seats, and a line saying the city has no summary of th
 });
 
 test("a link to the whole room goes through os.go, not the shell's own routes", async () => {
-  await show(room().api);
-  const at = place(EVENT);
-  const box = root.ui.surface("live", at) as HTMLElement;
-  document.body.append(box);
+  const went: string[] = [];
+  const box = await draw(room().api, EVENT, went);
   await drawn(box, ".lv-all");
   (box.querySelector(".lv-all") as HTMLElement).click();
-  // No app named live is installed on this test device, so os.go leads to the workshop; the shell did not take the link.
-  expect(at.went).toEqual(["to:/workshop"]);
+  expect(went).toEqual([`go:live/${EVENT}/all`]);
 });
