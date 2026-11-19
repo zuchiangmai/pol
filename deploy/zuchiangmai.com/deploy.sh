@@ -1,0 +1,373 @@
+#!/usr/bin/env bash
+# Puts the committed HEAD of pol on https://zuchiangmai.com. Run by the
+# operator, from their own machine, with SSH access to the production machine
+# (RUNBOOK.md says when, and with which flags).
+#
+#   deploy.sh [--dry-run] [--first] [--create-city]
+#   deploy.sh [--dry-run] --layer-only
+#
+#   --dry-run      every step on the machine (and every upload) is printed
+#                  instead of run; the local gates and the build still run
+#   --first        the release that replaces V0.2: before the switch V0.2's
+#                  services are stopped and disabled and its data directory is
+#                  backed up (backup.sh); V0.2's data is only read
+#   --create-city  the city's keys are made (once, on the first release):
+#                  refused when /srv/pol-data/city.json exists already
+#   --layer-only   no new release: the live release's layer is rendered again
+#                  from the values file (say, the first coordinator's DID once
+#                  they have one), the host restarted and checked. HEAD must be
+#                  the live release; the layer it replaces is kept beside it
+#
+# The operator's values come from a file outside the repository,
+# $POL_VALUES (default ~/.config/pol/zuchiangmai.com.env); README.md lists
+# them. Nothing secret is in it: the city's keys are made on the machine.
+#
+# In order, and it stops at the first thing that fails:
+#   1. gates: the tree is clean (untracked files too), on main, and pushed
+#      (HEAD is origin/main)
+#   2. the layers (production, side port, city creation) and the unit are
+#      rendered; a placeholder left anywhere stops it
+#   3. the full verification (npm run verify) passes for this commit; then it
+#      is built once, here: the workshop's apps and the page
+#   4. uploaded to a new release directory, /srv/pol-releases/<commit>
+#   5. on the machine: Node and nginx when missing, the release's runtime
+#      dependencies, the previous release's files kept next to the new ones
+#   6. (--create-city) the city is made
+#   7. the smoke check against the new release on a side port (nginx on
+#      127.0.0.1:8090, the host on 4190, on a copy of the data), BEFORE the switch
+#   8. (--first) V0.2 stopped, its data backed up and checked
+#   9. the switch: /srv/pol points to the new release (one symlink, renamed
+#      into place); /srv/pol-previous keeps the one before, for rollback.sh
+#  10. the smoke check on the live port, then the public address
+set -euo pipefail
+
+dry=0 first=0 create=0 layer_only=0
+for arg in "$@"; do
+  case "$arg" in
+  --dry-run) dry=1 ;;
+  --first) first=1 ;;
+  --create-city) create=1 ;;
+  --layer-only) layer_only=1 ;;
+  *)
+    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] | [--dry-run] --layer-only" >&2
+    exit 2
+    ;;
+  esac
+done
+
+if [ "$layer_only" = 1 ] && [ "$first$create" != 00 ]; then
+  echo "deploy: --layer-only changes the live release's layer only; it goes with no other flag but --dry-run" >&2
+  exit 2
+fi
+
+SITE=https://zuchiangmai.com
+# The Node of the preview (deploy/polis.exe.xyz/deploy.sh), from nodejs.org, checked against its SHA-256 list.
+NODE_VERSION=v22.23.4
+
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+here="$root/deploy/zuchiangmai.com"
+values=${POL_VALUES:-$HOME/.config/pol/zuchiangmai.com.env}
+
+die() {
+  echo "deploy: $*" >&2
+  exit 1
+}
+
+# ---- the operator's values -------------------------------------------------
+
+[ -f "$values" ] || die "no values file at $values (README.md: 运营者要填的值)"
+# Read as NAME=value lines, never sourced: the file is data.
+value() {
+  local line
+  line=$(grep -E "^$1=" "$values" | tail -n 1 || true)
+  line=${line#*=}
+  line=${line%\"}
+  echo "${line#\"}"
+}
+HOST=$(value PROD_SSH_HOST)
+SERVICE_USER=$(value SERVICE_USER)
+DID_DIRECTORY=$(value DID_DIRECTORY)
+V02_DATA_DIR=$(value V02_DATA_DIR)
+V02_UNITS=$(value V02_UNITS)
+[[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
+[[ "$SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SERVICE_USER is missing or not a user name"
+[[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
+if [ "$first" = 1 ]; then
+  [[ "$V02_DATA_DIR" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--first needs V02_DATA_DIR, an absolute path"
+  [[ "$V02_UNITS" =~ ^[A-Za-z0-9@._-]+(\ [A-Za-z0-9@._-]+)*$ ]] || die "--first needs V02_UNITS, systemd unit names separated by spaces"
+fi
+
+# ---- 1. gates ---------------------------------------------------------------
+
+cd "$root"
+[ -z "$(git status --porcelain)" ] || die "the tree is not clean (uncommitted or untracked files); only a pushed commit is released"
+[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
+git fetch --quiet origin main
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "HEAD is not origin/main: push it, or pull, first"
+sha=$(git rev-parse --short=12 HEAD)
+release=/srv/pol-releases/$sha
+echo "== release $sha ($(git log -1 --format=%s))"
+
+# ---- 2. rendered layers and unit (first: a wrong value stops it before the long steps) ----
+
+stage=$(mktemp -d "${TMPDIR:-/tmp}/pol-deploy.XXXXXX")
+# Only this run's staging directory: the built page and the rendered files.
+trap 'rm -rf "$stage"' EXIT
+render() { node scripts/render-layer.ts "$here/layer.json" "$values" "$@"; }
+render >"$stage/layer.rendered.json"
+render --port 4190 --data /srv/pol-smoke --origin http://127.0.0.1:8090 >"$stage/layer.smoke.json"
+render --create-city --port 4190 >"$stage/layer.create.json"
+sed "s/<SERVICE_USER>/$SERVICE_USER/g" "$here/pol.service" >"$stage/pol.service"
+if grep -q '<[A-Z_]*>' "$stage/pol.service"; then die "a placeholder is left in pol.service"; fi
+
+# ---- how steps run on the machine ------------------------------------------------
+
+# The values a step on the machine reads, quoted for the remote shell.
+remote_env=(
+  "RELEASE=$(printf %q "$release")"
+  "SERVICE_USER=$(printf %q "$SERVICE_USER")"
+  "DID_DIRECTORY=$(printf %q "$DID_DIRECTORY")"
+  "NODE_VERSION=$(printf %q "$NODE_VERSION")"
+  "V02_DATA_DIR=$(printf %q "$V02_DATA_DIR")"
+  "V02_UNITS=$(printf %q "$V02_UNITS")"
+  "FIRST=$first"
+  "CREATE=$create"
+)
+
+# Runs the script on stdin on the machine; with --dry-run, prints it.
+on_machine() {
+  local what=$1 script
+  script=$(cat)
+  if [ "$dry" = 1 ]; then
+    printf '\n# --- on the machine: %s\nssh %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
+      "$what" "$HOST" "${remote_env[*]}" "$script"
+    return 0
+  fi
+  echo "== on the machine: $what"
+  ssh "$HOST" env "${remote_env[@]}" bash -s <<<"set -euo pipefail
+$script"
+}
+
+# Runs a command here that sends something to the machine; with --dry-run, prints it.
+send() {
+  if [ "$dry" = 1 ]; then
+    printf '\n# --- upload\n%s\n' "$*"
+    return 0
+  fi
+  bash -c "set -euo pipefail; $*"
+}
+
+# ---- --layer-only: the live release's layer, rendered again --------------------------------
+
+if [ "$layer_only" = 1 ]; then
+  send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$HOST:/tmp/pol-layer.rendered.json")"
+  on_machine "a new layer for the live release $sha" <<'REMOTE'
+[ "$(readlink -f /srv/pol)" = "$RELEASE" ] || { echo "$RELEASE is not the live release: a new commit is a full release" >&2; exit 1; }
+layer="$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"
+# The layer replaced is kept beside it, dated, to put back by hand if needed.
+cp "$layer" "$layer.before-$(date -u +%Y%m%dT%H%M%SZ)"
+mv /tmp/pol-layer.rendered.json "$layer"
+sudo systemctl restart pol
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+cd /srv/pol
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
+REMOTE
+  [ "$dry" = 1 ] && echo && echo "dry run: nothing was sent to the machine"
+  exit 0
+fi
+
+echo "== the full verification of $sha"
+npm run verify
+
+# ---- 3. build once (after the verification) -------------------------------------
+
+echo "== the page, built for $SITE (directory $DID_DIRECTORY)"
+npm run build:market
+VITE_DIRECTORY="$DID_DIRECTORY" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
+[ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] || die "the build has no page or no service worker"
+
+# ---- 4. upload ------------------------------------------------------------------------
+
+on_machine "check the machine is ready for $sha" <<'REMOTE'
+sudo -n true || { echo "the SSH user needs sudo without a password prompt" >&2; exit 1; }
+id "$SERVICE_USER" >/dev/null || { echo "no user $SERVICE_USER on the machine" >&2; exit 1; }
+if [ "$(readlink -f /srv/pol 2>/dev/null || true)" = "$RELEASE" ]; then
+  echo "$RELEASE is live already; nothing to release" >&2; exit 1
+fi
+if [ "$CREATE" = 1 ] && sudo test -e /srv/pol-data/city.json; then
+  echo "--create-city, but the city exists already (/srv/pol-data/city.json); never make a second one" >&2; exit 1
+fi
+if [ "$CREATE" = 0 ] && ! sudo test -f /srv/pol-data/city.json; then
+  echo "no city at /srv/pol-data/city.json: the first release makes it with --create-city" >&2; exit 1
+fi
+if [ "$FIRST" = 1 ]; then
+  [ ! -e /etc/nginx/sites-enabled/pol ] || { echo "--first, but V0.3 is live already (/etc/nginx/sites-enabled/pol)" >&2; exit 1; }
+  sudo test -d "$V02_DATA_DIR" || { echo "no V0.2 data directory at $V02_DATA_DIR" >&2; exit 1; }
+  for unit in $V02_UNITS; do systemctl is-active --quiet "$unit" || echo "note: $unit is not active"; done
+else
+  [ -e /etc/nginx/sites-enabled/pol ] || { echo "V0.3 is not live yet: the release that replaces V0.2 is deploy.sh --first" >&2; exit 1; }
+fi
+sudo mkdir -p /srv/pol-releases /srv/pol-data /srv/pol-backups
+sudo chown "$(id -un)": /srv/pol-releases
+sudo chown "$SERVICE_USER": /srv/pol-data
+# The data holds the city's keys; V0.2's backups hold V0.2's keys.
+sudo chmod 0700 /srv/pol-data /srv/pol-backups
+# A directory of this commit that is not live is what a failed run left: made again from nothing.
+rm -rf "$RELEASE"
+mkdir -p "$RELEASE"
+REMOTE
+
+send "git -C $(printf %q "$root") archive --format=tar $sha | ssh $(printf %q "$HOST") tar -x -C $(printf %q "$release")"
+send "rsync -az --delete $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
+send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
+
+# ---- 5. set up the release ------------------------------------------------------------
+
+on_machine "Node, nginx and the release's dependencies" <<'REMOTE'
+# Node from nodejs.org, checked against its published SHA-256, unless this version is already here.
+if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
+  tmp=$(mktemp -d)
+  file=node-$NODE_VERSION-linux-x64.tar.xz
+  curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$file" -o "$tmp/$file"
+  curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
+  (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c -)
+  # Replaces only the Node this script installed before, under /opt/node.
+  sudo rm -rf /opt/node && sudo mkdir -p /opt/node
+  sudo tar -xJf "$tmp/$file" -C /opt/node --strip-components=1
+  sudo ln -sfn /opt/node/bin/node /usr/local/bin/node
+  sudo ln -sfn /opt/node/bin/npm /usr/local/bin/npm
+  sudo ln -sfn /opt/node/bin/npx /usr/local/bin/npx
+  rm -rf "$tmp"
+fi
+command -v nginx >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx; }
+cd "$RELEASE"
+npm ci --omit=dev --no-audit --no-fund
+# A page opened before this release still asks for the scripts of its own
+# build. Keep the previous release's own files (its precache.json) next to the
+# new ones, so that page can finish starting; one release back, no further.
+if [ -f /srv/pol/site/precache.json ]; then
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const [from, to] = process.argv.slice(1);
+    for (const file of JSON.parse(fs.readFileSync(path.join(from, "precache.json"), "utf8"))) {
+      if (!file.startsWith("/assets/")) continue;
+      const src = path.join(from, file), dst = path.join(to, file);
+      if (fs.existsSync(src) && !fs.existsSync(dst)) fs.copyFileSync(src, dst);
+    }' /srv/pol/site "$RELEASE/site"
+fi
+REMOTE
+
+# ---- 6. the city, once -------------------------------------------------------------------
+
+if [ "$create" = 1 ]; then
+  on_machine "make the city (its keys in /srv/pol-data/city.json)" <<'REMOTE'
+# The host of the new release, started once on the side port with
+# cities.create, makes the city's keys and its DID in the directory, then is
+# stopped. The DID is printed: the operator writes it down (RUNBOOK.md).
+sudo systemd-run --quiet --collect --unit=pol-create --uid="$SERVICE_USER" --working-directory="$RELEASE" \
+  /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.create.json
+for _ in $(seq 1 60); do sudo test -f /srv/pol-data/city.json && break; sleep 1; done
+sleep 2
+sudo systemctl stop pol-create || true
+sudo test -f /srv/pol-data/city.json || { sudo journalctl -u pol-create --no-pager -n 40; echo "the city was not made" >&2; exit 1; }
+echo "the city: $(sudo node -p 'JSON.parse(require("fs").readFileSync("/srv/pol-data/city.json","utf8")).did')"
+REMOTE
+fi
+
+# ---- 7. smoke check on the side port, before the switch ----------------------------------
+
+on_machine "smoke check of $sha on the side port" <<'REMOTE'
+# Undone whatever happens: the side host, its nginx site, the copy of the data.
+cleanup() {
+  sudo systemctl stop pol-smoke 2>/dev/null || true
+  sudo rm -f /etc/nginx/sites-enabled/pol-smoke
+  sudo nginx -t -q && sudo systemctl reload nginx || true
+  # The copy of the data made for this check (it holds a copy of the city's keys).
+  sudo rm -rf /srv/pol-smoke
+  sudo rm -f /srv/pol-next
+}
+trap cleanup EXIT
+# A copy, so the check cannot change the live data.
+sudo rm -rf /srv/pol-smoke
+sudo cp -a /srv/pol-data /srv/pol-smoke
+sudo ln -sfn "$RELEASE" /srv/pol-next
+sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx-smoke.conf" /etc/nginx/sites-available/pol-smoke
+sudo ln -sfn /etc/nginx/sites-available/pol-smoke /etc/nginx/sites-enabled/pol-smoke
+# The distribution's own welcome site; this machine serves pol only. Nothing
+# else is in it (it is the stock page), and the file stays in sites-available.
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t
+sudo systemctl enable --now nginx
+sudo systemctl reload nginx
+sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --working-directory="$RELEASE" \
+  /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.smoke.json
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4190/.well-known/zu-svc && break; sleep 1; done
+cd "$RELEASE"
+node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers || {
+  sudo journalctl -u pol-smoke --no-pager -n 40
+  exit 1
+}
+echo "the new release passed on the side port"
+REMOTE
+
+# ---- 8. V0.2 stopped and backed up (--first) ------------------------------------------
+
+if [ "$first" = 1 ]; then
+  on_machine "stop V0.2 and back up its data" <<'REMOTE'
+# From here V0.2 does not answer: residents see the city unavailable until the switch.
+for unit in $V02_UNITS; do sudo systemctl stop "$unit"; done
+# backup.sh only reads V0.2's data. If the backup fails, V0.2 is started
+# again and nothing has changed.
+if ! sudo bash "$RELEASE/deploy/zuchiangmai.com/backup.sh" "$V02_DATA_DIR" /srv/pol-backups | tee /tmp/pol-backup.log; then
+  for unit in $V02_UNITS; do sudo systemctl start "$unit"; done
+  echo "the backup failed; V0.2 was started again" >&2
+  exit 1
+fi
+backup=$(tail -n 1 /tmp/pol-backup.log)
+sudo bash "$RELEASE/deploy/zuchiangmai.com/backup.sh" --verify "$backup" "$V02_DATA_DIR"
+# Disabled, so that a reboot does not start V0.2 on port 8000 again;
+# rollback.sh --to-v02 enables them again.
+for unit in $V02_UNITS; do sudo systemctl disable --quiet "$unit"; done
+echo "V0.2's data is backed up in $backup"
+REMOTE
+fi
+
+# ---- 9. the switch -------------------------------------------------------------------------
+
+on_machine "switch to $sha" <<'REMOTE'
+current=$(readlink -f /srv/pol 2>/dev/null || true)
+# The release that was live becomes the previous one, for rollback.sh.
+if [ -n "$current" ] && [ "$current" != "$RELEASE" ]; then sudo ln -sfn "$current" /srv/pol-previous; fi
+# One symlink, made beside and renamed over /srv/pol: the switch is a single rename.
+sudo ln -sfn "$RELEASE" /srv/pol.new
+sudo mv -Tf /srv/pol.new /srv/pol
+sudo cp "$RELEASE/deploy/zuchiangmai.com/pol.service" /etc/systemd/system/pol.service
+sudo systemctl daemon-reload
+sudo systemctl enable --quiet pol
+sudo systemctl restart pol
+sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx.conf" /etc/nginx/sites-available/pol
+sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
+sudo nginx -t
+sudo systemctl reload nginx
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+systemctl --no-pager --lines=8 status pol
+REMOTE
+
+# ---- 10. checks after the switch -------------------------------------------------------------
+
+rollback_hint="deploy/zuchiangmai.com/rollback.sh"
+[ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
+on_machine "smoke check on the live port" <<'REMOTE' || die "the live check failed; RUNBOOK.md 回滚: $rollback_hint"
+cd /srv/pol
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
+REMOTE
+
+if [ "$dry" = 1 ]; then
+  printf '\n# --- the public address\ncurl -fsS -o /dev/null -w "page %%{http_code}\\n" %s/\ncurl -fsS -o /dev/null -w "zu-svc %%{http_code}\\n" %s/.well-known/zu-svc\n' "$SITE" "$SITE"
+  echo
+  echo "dry run: nothing was sent to the machine"
+  exit 0
+fi
+curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/" || die "$SITE/ does not answer; RUNBOOK.md 回滚: $rollback_hint"
+curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc" || die "$SITE/.well-known/zu-svc does not answer; RUNBOOK.md 回滚: $rollback_hint"
+echo "== $sha is live at $SITE; the previous release stays for: $rollback_hint"

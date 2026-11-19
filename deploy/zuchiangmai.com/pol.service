@@ -1,0 +1,50 @@
+# pol's host for https://zuchiangmai.com. deploy.sh installs it as
+# /etc/systemd/system/pol.service, with <SERVICE_USER> filled in, and refuses
+# to if a placeholder is left. /srv/pol is the current release (a symlink);
+# /srv/pol-data is the data, which stays across releases. The layer is the
+# release's own, rendered from layer.json with the operator's values.
+[Unit]
+Description=pol host for https://zuchiangmai.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=<SERVICE_USER>
+WorkingDirectory=/srv/pol
+ExecStart=/usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.rendered.json
+Restart=always
+RestartSec=2
+Environment=NODE_ENV=production
+# One descriptor per connection: zu-live streams stay open, and the default
+# soft limit of 1024 is soon reached.
+LimitNOFILE=65536
+
+# Hardening, as V0.2's site.service had (systemd.exec(5)). The host writes
+# only its data directory; it reaches the network for the did:zu directory.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/pol-data
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# The city's keys (city.json) and everything else the host writes: for its own user only.
+UMask=0077
+# Not set: MemoryDenyWriteExecute (V8 compiles to executable memory) and
+# SystemCallFilter=@system-service (not yet tried with Node's io_uring and
+# sqlite; to be added after a release has run with it on a test machine).
+
+[Install]
+WantedBy=multi-user.target

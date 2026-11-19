@@ -1,0 +1,153 @@
+# The locations of pol's server for zuchiangmai.com, included by nginx.conf
+# (the live server) and nginx-smoke.conf (the new release on a side port,
+# before the switch). The including server sets:
+#   $pol_release    the release directory (/srv/pol, or /srv/pol-next for the smoke check)
+#   $pol_host_port  the port of that release's host on 127.0.0.1
+# and its root to $pol_release/site. It lives in the release, so each release
+# brings its own; nginx reads it again at each reload.
+
+# Plain HTTP that reached this server through a proxy goes to HTTPS: the
+# page needs it (WebCrypto, service worker). A front that already
+# redirects never sends "http" here; one that sets no header is not
+# affected.
+if ($http_x_forwarded_proto = "http") {
+    return 301 https://zuchiangmai.com$request_uri;
+}
+
+# Scripts and styles are text; nginx compresses only text/html unless told.
+gzip on;
+gzip_types text/css application/javascript application/json image/svg+xml;
+
+# Never Clear-Site-Data here: its "storage" would delete V0.2's IndexedDB,
+# which the upgrade reads on each device.
+
+location /.well-known/ {
+    proxy_pass http://127.0.0.1:$pol_host_port;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    # zu-live answers are server-sent events: they stream and do not end
+    # by themselves. No buffering, and an hour before an idle one is cut.
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+    # zu-blob takes files up to 100 MiB (packages/host/src/blobs.ts
+    # DEFAULT_MAX_BLOB_BYTES); zu-recs up to 8 MiB.
+    client_max_body_size 110m;
+}
+
+# A built file's name carries a hash of its content, so it never changes.
+# A name that is not here is a 404, never the page: a script asked for by
+# an older page must fail as a missing file, not arrive as HTML.
+location /assets/ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
+
+# Apps of the workshop, and their catalog: missing is missing here too.
+location /market/ {
+    try_files $uri =404;
+    add_header Cache-Control "no-cache";
+}
+
+# The service worker and its list decide which release the page runs; the
+# browser asks again every time. A V0.2 device finds this /sw.js in place
+# of V0.2's and is taken over (README.md "V0.2 设备上的 service worker").
+location = /sw.js {
+    add_header Cache-Control "no-cache";
+}
+location = /precache.json {
+    add_header Cache-Control "no-cache";
+}
+
+# ---- V0.2's addresses (README.md "V0.2 的地址") ----
+
+# V0.2's server interfaces: relay, rooms, files by hash, sites, DID logs,
+# transparency log, AI, transcription, and the rest. V0.3 has none of
+# them; a client is told so plainly instead of being given the page.
+location ~ ^/(hub|relay|near|drop|geo|ping|_node|ns|l10n|ai|stt|watcher|files|sites|u|p|log|pod|did)(/|$) {
+    default_type application/json;
+    add_header Cache-Control "no-cache" always;
+    return 410 '{"err":"gone","about":"This address belonged to V0.2 of this city. V0.3 does not serve it."}\n';
+}
+location = /live/view {
+    default_type application/json;
+    add_header Cache-Control "no-cache" always;
+    return 410 '{"err":"gone","about":"This address belonged to V0.2 of this city. V0.3 does not serve it."}\n';
+}
+location = /city/keys {
+    default_type application/json;
+    add_header Cache-Control "no-cache" always;
+    return 410 '{"err":"gone","about":"This address belonged to V0.2 of this city. V0.3 does not serve it."}\n';
+}
+location = /.well-known/sibian {
+    default_type application/json;
+    return 410 '{"err":"gone","about":"V0.2 self-description; V0.3 answers /.well-known/zu-svc."}\n';
+}
+location = /.well-known/api-catalog {
+    default_type application/json;
+    return 410 '{"err":"gone","about":"V0.2 self-description; V0.3 answers /.well-known/zu-svc."}\n';
+}
+
+# Podcast feeds of V0.2 gardens. "Unavailable for now", not "gone":
+# podcast apps drop a subscription on 404 or 410, and the feed is meant to
+# come back once V0.3's podcast app publishes it (README.md, open
+# question for the owner).
+location ~ ^/@[A-Za-z0-9-]{1,32}/.+/feed\.xml$ {
+    add_header Retry-After 86400 always;
+    add_header Cache-Control "no-cache" always;
+    return 503;
+}
+
+# V0.2's built-in apps had a path of their own; in V0.3 an app lives under
+# /app/<id>/. What followed the app's name was a V0.2 identifier, which
+# does not carry over, so it is dropped. 302: these may change.
+location ~ ^/(aide|archive|bulletin|clock|curate|echo|embassy|events|friends|garden|hack|health|health-desk|live|local|plaza|podcast|sleep|sola|tape)(/.*)?$ {
+    return 302 /app/$1/;
+}
+location ~ ^/identity(/.*)?$ {
+    return 302 /me;
+}
+location = /log {
+    return 302 /notes;
+}
+location ~ ^/kiln(/.*)?$ {
+    return 302 /push;
+}
+location ~ ^/hall(/.*)?$ {
+    return 302 /;
+}
+
+# Links that carried something only V0.2 can read: invitations, city
+# addresses, proofs, the garden square, a saved page. A person who opens
+# one is told what happened and given the way home.
+location ~ ^/(join|visit)(/|$) {
+    error_page 410 /v02-gone.html;
+    return 410;
+}
+location ~ ^/(proof|square)(/|\.html)?$ {
+    error_page 410 /v02-gone.html;
+    return 410;
+}
+location = /saved.html {
+    error_page 410 /v02-gone.html;
+    return 410;
+}
+location ~ ^/(manifest\.webmanifest|icon-\d+\.png)$ {
+    return 404;
+}
+location = /v02-gone.html {
+    internal;
+    default_type text/html;
+    add_header Cache-Control "no-cache" always;
+    alias $pol_release/deploy/zuchiangmai.com/v02-gone.html;
+}
+
+# Every other path is a page of the app (/@name, /settings, /app/...).
+location / {
+    try_files $uri $uri/ /index.html;
+    add_header Cache-Control "no-cache";
+}
