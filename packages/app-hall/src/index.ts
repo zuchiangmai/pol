@@ -51,15 +51,18 @@ function signs(grants: Readonly<Record<string, unknown>>): readonly string[] {
  * and have a page (the upgrade, which signs many kinds once, has none). When several may, the one that signs most
  * types of the same prefix is taken (arc/item: 档案馆 over the apps that also file into it).
  */
-function appFor(type: string, rows: readonly { readonly title: string; readonly signs: readonly string[] }[]): string | undefined {
+function appFor<Row extends { readonly title: string; readonly signs: readonly string[] }>(
+  type: string,
+  rows: readonly Row[],
+): Row | undefined {
   const prefix = `${type.split("/")[0]}/`;
-  let best: { title: string; n: number } | undefined;
+  let best: { row: Row; n: number } | undefined;
   for (const row of rows) {
     if (!row.signs.includes(type)) continue;
     const n = row.signs.filter((t) => t.startsWith(prefix)).length;
-    if (!best || n > best.n) best = { title: row.title, n };
+    if (!best || n > best.n) best = { row, n };
   }
-  return best?.title;
+  return best?.row;
 }
 
 export function apply(ctx: Context): void {
@@ -157,13 +160,17 @@ export function apply(ctx: Context): void {
   // Who signs what, read at each ask: apps come and go without a record changing.
   const named = (list: readonly HallSigned[]): HallSigned[] => {
     const apps = ctx.get("apps");
+    // The short name its title is said in (the view says it in the person's language): an app that came with pol by
+    // its name, a plugin that came with pol by its row's id (app-passport: passport); a resident's app has none.
     const rows = [
-      ...(apps?.list() ?? []).map((a) => ({ title: a.title, signs: signs(a.grants) })),
-      ...(apps?.shipped() ?? []).filter((r) => r.home !== undefined).map((r) => ({ title: r.title, signs: signs(r.grants) })),
+      ...(apps?.list() ?? []).map((a) => ({ title: a.title, name: a.publisher === "pol" ? a.name : undefined, signs: signs(a.grants) })),
+      ...(apps?.shipped() ?? [])
+        .filter((r) => r.home !== undefined)
+        .map((r) => ({ title: r.title, name: r.id.replace(/^app-/, ""), signs: signs(r.grants) })),
     ];
     return list.map((r) => {
       const app = appFor(r.type, rows);
-      return app === undefined ? r : { ...r, app };
+      return app === undefined ? r : { ...r, app: app.title, ...(app.name === undefined ? {} : { appName: app.name }) };
     });
   };
 
