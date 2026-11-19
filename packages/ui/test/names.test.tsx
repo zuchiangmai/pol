@@ -100,7 +100,7 @@ const notice = (by: string, i: number, more: Partial<BoardNotice> = {}): BoardNo
 });
 const place = (): Place => ({ path: "", go: () => {}, to: () => {}, home: () => {} });
 
-test("a name is the person's own card, then their V0.2 card, then their garden name, then the short form; a new card is shown at once", async () => {
+test("a name is the person's own card, then their V0.2 card, then their garden name, then the short form, and the city is its name; a new card is shown at once", async () => {
   const store = storeOf([
     archived("site/card", "card", A, card("老阿"), "c-a"),
     archived("site/card", "card", B, card("老贝"), "c-b"),
@@ -131,17 +131,19 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
     notice(C, 3),
     notice(D, 4),
     notice(standIn(E), 5, { archived: true }),
+    // The city signs too (an admission in an open city): it is called by its name.
+    notice(CITY, 6),
   ]);
   await root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("bulletin", api) }, "bulletin"));
   const box = root.ui.surface("bulletin", place()) as HTMLElement;
   document.body.append(box);
   const who = () => [...box.querySelectorAll(".bb-note footer > span:first-child")].map((s) => (s.textContent ?? "").split(" · ")[0]);
-  await vi.waitFor(() => expect(who()).toEqual(["老阿", "老贝", "小丙", "garden-ened", "…eeeeee"]), { timeout: 3000 });
+  await vi.waitFor(() => expect(who()).toEqual(["老阿", "老贝", "小丙", "garden-ened", "…eeeeee", "测试城"]), { timeout: 3000 });
 
   // The notices the city keeps from V0.2 carry the mark and no 撤回; the others can be taken down.
   const notes = [...box.querySelectorAll(".bb-note")];
-  expect(notes.map((n) => n.querySelector(".chip")?.textContent ?? "")).toEqual(["旧版", "", "", "", "旧版"]);
-  expect(notes.map((n) => n.querySelector(".bb-off") !== null)).toEqual([false, true, true, true, false]);
+  expect(notes.map((n) => n.querySelector(".chip")?.textContent ?? "")).toEqual(["旧版", "", "", "", "旧版", ""]);
+  expect(notes.map((n) => n.querySelector(".bb-off") !== null)).toEqual([false, true, true, true, false, true]);
 
   // The person who continues B signs a card of their own: their name changes on the page without anything else.
   store.add({ type: "site/card", by: X, key: "card", at: 40, body: card("贝贝") });

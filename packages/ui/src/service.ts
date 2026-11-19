@@ -342,6 +342,10 @@ export class UiService extends Service {
       return (await spaces?.of(now))?.name ?? null;
     };
     const nameOf = (did: string, fallback?: string): string => {
+      // The city signs too (an admission in an open city, its appointments, what it took in from elsewhere): it is
+      // called by its name, not by the tail of its DID.
+      const here = cityView();
+      if (here && did !== "" && did === here.did && here.label !== "") return here.label;
       if (!names.has(did)) {
         names.set(did, null);
         lookUp(did).then(
