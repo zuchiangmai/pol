@@ -16,7 +16,13 @@ const drawn = (path: string): boolean => {
   return EXACT.has(path) || EXACT.has(trimmed) || PREFIXED.some((p) => path.startsWith(p));
 };
 // The React layer's oldPath on a device that has 活动 installed (packages/ui service.ts).
-const SHELL: Record<string, string> = { kiln: "/workshop", passport: "/passport", hall: "/settings", identity: "/me", log: "/notes" };
+const SHELL: Record<string, string> = {
+  kiln: "/workshop",
+  passport: "/passport",
+  hall: "/settings",
+  identity: "/me",
+  log: "/settings/log",
+};
 const moved = (path: string): string | undefined => {
   const [name = "", ...rest] = path.replace(/^\/+/, "").split("/");
   const tail = rest.length > 0 ? `/${rest.join("/")}` : "";
@@ -85,7 +91,7 @@ test("V0.2's renamed pages lead to their new names", () => {
   expect(lead("/agora")).toEqual({ kind: "to", address: "/workshop" });
   expect(lead("/hall")).toEqual({ kind: "to", address: "/settings" });
   expect(lead("/identity")).toEqual({ kind: "to", address: "/me" });
-  expect(lead("/log")).toEqual({ kind: "to", address: "/notes" });
+  expect(lead("/log")).toEqual({ kind: "to", address: "/settings/log" });
   // 大使馆 was polis: not installed here, so it waits for the app.
   expect(lead("/polis/members")).toEqual({ kind: "app", name: "embassy", title: "大使馆" });
 });

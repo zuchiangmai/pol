@@ -894,7 +894,6 @@ const routes: Record<string, Route<Draw>> = {
 const prefixed: readonly (readonly [string, Route<Draw>])[] = [
   ["/workshop/", routes["/workshop"] as Route<Draw>],
   ["/passport/", routes["/passport"] as Route<Draw>],
-  ["/settings/", routes["/settings"] as Route<Draw>],
   [
     "/app/",
     {

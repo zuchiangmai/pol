@@ -76,7 +76,7 @@ const SHELL_PAGES: Readonly<Record<string, string>> = {
   passport: "/passport",
   hall: "/settings",
   identity: "/me",
-  log: "/notes",
+  log: "/settings/log",
 };
 /** The first part of the shell's own addresses: such a path is pol's already. */
 const POL_PAGES: ReadonlySet<string> = new Set(["app", "me", "notes", "new", "receive", "give", "login", "settings", "workshop", "push"]);
