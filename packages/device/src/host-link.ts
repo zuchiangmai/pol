@@ -4,11 +4,23 @@
 // decides whether it provides `svc.<name>` (zumind 0122, 0128). The design
 // follows DeepSeek Harness, whose host services marked @Remote become
 // `remote.<ns>` services in the browser.
+//
+// Who asks. The list at zu-svc is the asker's, and a service for residents
+// answers 401 to a call that does not say who asks (specs/svc.md). So once
+// the person is known, the list and every call carry an authentication
+// statement (specs/auth.md) that the kernel's keys sign as the person: a new
+// one for each request, as the spec says, without a dialog (zumind 0142).
+// The app that calls never sees it.
+//
+// When. The list is read when the device starts (without waiting for it:
+// local first), when the person becomes known, when the link comes back up,
+// when a call fails with `none`, and when the services page asks.
 
-import { type Cid, callService, type Description, listServices } from "@pol/zu";
+import { type Cid, callService, type Description, listServices, SvcError, type ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
+import { LinkError } from "./link.ts";
 import { reconcile } from "./reconcile.ts";
-import type { SvcBridge } from "./services.ts";
+import { ServiceError, type SvcBridge } from "./services.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -37,21 +49,56 @@ export class HostLink extends Service {
   /** The context this service was made in. Offers belong to it, not to whoever calls refresh(). */
   private readonly home: Context;
   private readonly offered = new Map<string, { spec: Cid; fiber: Fiber }>();
+  // One object for what changes, so that a call made for another plugin (on an
+  // object derived from this one) reads and writes the same state.
+  private readonly s: { reading: Promise<void>; stopped: boolean };
 
   constructor(ctx: Context, config: HostLinkConfig) {
     super(ctx, "host");
     this.home = ctx;
     this.config = config;
+    this.s = { reading: Promise.resolve(), stopped: false };
+    const again = (): void => void this.refresh().catch((err: unknown) => this.home.logger("host").debug(err));
+    ctx.on("keys/loaded", again);
+    ctx.on("link/state", (state) => {
+      if (state === "up") again();
+    });
+    ctx.effect(() => {
+      again();
+      return () => {
+        this.s.stopped = true;
+      };
+    }, "host.refresh");
   }
 
   /**
    * Reads zu-svc again and brings the city's offers in the service table in
-   * line with it. Called when the device starts, when the services page is
-   * opened, and when a call fails with `none`.
+   * line with it. One reading at a time: a second waits for the first.
    */
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    const next = this.s.reading.then(
+      () => this.read(),
+      () => this.read(),
+    );
+    this.s.reading = next.catch(() => undefined);
+    return next;
+  }
+
+  /** The services the city offers now, by name. */
+  get names(): string[] {
+    return [...this.offered.keys()];
+  }
+
+  private async read(): Promise<void> {
+    if (this.s.stopped) return;
     const { origin, city } = this.config;
-    const listed = await listServices(origin, { ...(city ? { to: city } : {}), ...this.via() });
+    const authorization = await this.statement();
+    const listed = await listServices(origin, {
+      ...(city ? { to: city } : {}),
+      ...(authorization ? { authorization } : {}),
+      ...this.via(),
+    });
+    if (this.s.stopped) return;
     const known = new Map([...this.offered].map(([name, o]) => [name, o.spec]));
     const plan = reconcile(known, listed.svcs);
     for (const name of plan.drop) {
@@ -66,25 +113,40 @@ export class HostLink extends Service {
     }
   }
 
-  /** The services the city offers now, by name. */
-  get names(): string[] {
-    return [...this.offered.keys()];
-  }
-
   /** How requests leave: the test's own way, or through ctx.link when the device has one, so the link learns from them. */
   private via(): { fetch?: typeof fetch } {
     const f = this.config.fetch ?? this.home.get("link")?.fetch;
     return f ? { fetch: f } : {};
   }
 
+  /** A statement for one request to the host, signed as the person; none while nobody is known. */
+  private async statement(): Promise<string | undefined> {
+    return this.home.get("keys")?.authorize(this.config.origin);
+  }
+
+  /** One call to the host, its failures named as ctx.link names them. */
+  private async call(name: string, call: string, input: ValueMap): Promise<ValueMap> {
+    const { origin, city } = this.config;
+    const link = this.home.get("link");
+    if (link?.state === "down") throw new ServiceError(name, call, "offline", 0, `${name}/${call}: the host cannot be reached now`);
+    try {
+      const authorization = await this.statement();
+      return await callService(origin, name, call, input, {
+        ...(city ? { to: city } : {}),
+        ...(authorization ? { authorization } : {}),
+        ...this.via(),
+      });
+    } catch (err) {
+      const failure = failureOf(name, call, err);
+      // The city stopped running it: read the list again, so the table stops providing it.
+      if (failure.word === "none") void this.refresh().catch(() => undefined);
+      throw failure;
+    }
+  }
+
   private offer(name: string, spec: Cid, description: Description | undefined): Fiber {
-    const { origin, city, label } = this.config;
-    const bridge: SvcBridge = {
-      name,
-      spec,
-      description,
-      call: (call, input) => callService(origin, name, call, input, { ...(city ? { to: city } : {}), ...this.via() }),
-    };
+    const { origin, label } = this.config;
+    const bridge: SvcBridge = { name, spec, description, call: (call, input) => this.call(name, call, input) };
     return this.home.plugin({
       name: `city.${name}`,
       inject: ["services"],
@@ -93,4 +155,15 @@ export class HostLink extends Service {
       },
     });
   }
+}
+
+/** A failed call as an app reads it: the word the host gave, or the link's own; 401 means the person has to sign in. */
+function failureOf(service: string, call: string, err: unknown): ServiceError {
+  const what = `${service}/${call}`;
+  if (err instanceof SvcError) {
+    const word = err.status === 401 ? "auth" : err.err;
+    return new ServiceError(service, call, word, err.status, `${what} answered ${err.status}${err.message ? `: ${err.message}` : ""}`);
+  }
+  if (err instanceof LinkError) return new ServiceError(service, call, err.word, err.status, `${what}: ${err.detail}`);
+  return new ServiceError(service, call, "offline", 0, `${what}: ${err instanceof Error ? err.message : String(err)}`);
 }
