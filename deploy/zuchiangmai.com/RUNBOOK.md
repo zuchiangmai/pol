@@ -56,6 +56,7 @@
    - 「smoke check … on the side port」以 `the new release passed on the side port` 结束。
    - 「stop V0.2 and back up its data」打出 `V0.2's data is backed up in /srv/pol-backups/v02-…`：记下这个目录。
    - 「smoke check on the live port」每行 `ok`；最后 `page 200`、`zu-svc 200`、`… is live at https://zuchiangmai.com`。
+   停在「make the city」以后、切换以前（侧端口冒烟失败之类）：V0.2 还在答话，城已经建好（`/srv/pol-data/city.json`）。修好、提交、推送后重跑时**去掉 `--create-city`**，只用 `deploy.sh --first`：脚本不会第二次建城，带着它会被拒。
 4. 【运营者】核对备份，把它拷出机器：
    `ssh <PROD_SSH_HOST> sudo bash /srv/pol/deploy/zuchiangmai.com/backup.sh --verify /srv/pol-backups/v02-<时间> <V02_DATA_DIR>`，再拷到机器外：`rsync -a --rsync-path="sudo rsync" <PROD_SSH_HOST>:/srv/pol-backups/v02-<时间>/ <本地副本>/`（备份归 root、`0700`，只有 `sudo` 读得到；V0.2 的数据在它的 `data/` 下）。
    查：打出 `matches its manifest` 和 `is unchanged since the backup`。
