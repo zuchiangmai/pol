@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-19
+
+- `os.waiting(n, label?)` 和 `os.unread(on)`（V0.2 的）：视图说这个应用有几件等着本人处理、有没有没看过的；按应用名记在 `ui.signals()`，`ui.onSignals` 通知外壳，桌面画成图标上的红色数字和小点。应用卸下就清掉。`standInOs` 也有这两样。
+- `@pol/ui/fresh`：V0.2 的 `fresh.js`（有新版时挑不打断人的时候重新载入），外壳从这里取，和视图的 `hold` 是同一份。
+
 ## 0.1.2 — 2026-11-19
 
 - `os.file(cid, type)`：视图按 CID 显示一个文件（`ctx.files` 的 `show`）；`src/v02/file.tsx` 有 `<FileImage>` 和 `useFile`。
