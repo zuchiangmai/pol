@@ -4,7 +4,7 @@
 // pol's Cordis, an app's board drawn by the view that came with pol, the
 // view following the app, and all of it gone when the app unloads.
 
-import type { BoardNotice, BulletinBoard } from "@pol/app-kit";
+import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
 import { SlotService } from "@pol/device";
 import { Context } from "cordis";

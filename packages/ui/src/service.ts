@@ -39,8 +39,11 @@ export interface Place {
 }
 
 interface Entry {
+  readonly plugin: string;
   readonly view: string;
   readonly api: object;
+  /** True for the app's own page (city.app); false for a view put into a place another view left open. */
+  readonly page: boolean;
   readonly off: () => void;
 }
 
@@ -111,26 +114,47 @@ export class UiService extends Service {
       },
     });
 
-    // Follows what apps show: a view of that name goes into city.app under the app's name, and comes out with the app.
+    // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
+    // the app's own page into city.app under the app's name, any other into the place it names. It comes out with the app.
     const pol = ctx.slots as SlotService;
+    const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;
     const sync = (): void => {
-      const now = new Map(pol.shown().map((s) => [s.plugin, s]));
-      for (const [plugin, entry] of m.entries) {
-        const still = now.get(plugin);
-        if (still && still.view === entry.view && still.api === entry.api) continue;
+      const now = new Map(pol.shown().map((s) => [keyOf(s.plugin, s.view), s]));
+      for (const [key, entry] of m.entries) {
+        if (now.get(key)?.api === entry.api) continue;
         entry.off();
-        m.entries.delete(plugin);
-        if (shown.getSnapshot().plugin === plugin) shown.set(NOWHERE);
+        m.entries.delete(key);
+        if (entry.page && shown.getSnapshot().plugin === entry.plugin) shown.set(NOWHERE);
       }
-      for (const [plugin, s] of now) {
-        const View = VIEWS[s.view];
-        if (m.entries.has(plugin) || !View) continue;
+      for (const [key, s] of now) {
+        const view = VIEWS.get(s.view);
+        if (m.entries.has(key) || !view) continue;
+        const page = view.slot === undefined;
+        if (page && [...m.entries.values()].some((e) => e.page && e.plugin === s.plugin)) {
+          ctx.logger("ui").warn(`${s.plugin} shows ${s.view} as its page, and has a page already`);
+          continue;
+        }
         // The app's side of the view is its inject face, as in dsh: the view gets `os` and `api` as props.
-        const face = { os: osFor(plugin), api: s.api };
-        const off = registry.inject("city.app", () =>
-          registry.register({ name: "city.app", key: plugin, inject: () => face }, View as never),
+        const face = { os: osFor(s.plugin), api: s.api };
+        const children = Object.fromEntries((view.places ?? []).map((name) => [name, { kind: "list", scope: "root" }] as const));
+        const options = {
+          ...(page ? { name: "city.app", key: s.plugin } : { name: view.slot as string, id: key, order: view.order ?? 0 }),
+          ...(view.places?.length ? { children } : {}),
+          inject: () => face,
+        };
+        let registered: (() => void) | undefined;
+        let gone = false;
+        view.load().then(
+          (component) => {
+            if (!gone) registered = registry.inject(options.name, () => registry.register(options, component as never));
+          },
+          (err: unknown) => ctx.logger("ui").warn(err),
         );
-        m.entries.set(plugin, { view: s.view, api: s.api, off });
+        const off = (): void => {
+          gone = true;
+          registered?.();
+        };
+        m.entries.set(key, { plugin: s.plugin, view: s.view, api: s.api, page, off });
       }
     };
     sync();
@@ -139,6 +163,7 @@ export class UiService extends Service {
     ctx.effect(
       () => () => {
         if (timer !== undefined) clearTimeout(timer);
+        for (const entry of m.entries.values()) entry.off();
         m.unmount?.();
         m.root?.remove();
       },
@@ -146,9 +171,9 @@ export class UiService extends Service {
     );
   }
 
-  /** Whether this app's view is one that came with pol. */
+  /** Whether this app's page is a view that came with pol. */
   has(plugin: string): boolean {
-    return this.m.entries.has(plugin);
+    return [...this.m.entries.values()].some((entry) => entry.page && entry.plugin === plugin);
   }
 
   /**
@@ -158,7 +183,7 @@ export class UiService extends Service {
    */
   surface(plugin: string, place: Place): HTMLElement | undefined {
     const { m } = this;
-    if (!m.entries.has(plugin)) return undefined;
+    if (!this.has(plugin)) return undefined;
     m.place = place;
     m.shown.set({ plugin, path: place.path });
     if (!m.root) {

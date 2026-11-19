@@ -1,8 +1,8 @@
 // What 布告栏 hands to the view that came with pol (V0.2's board): read from
 // the records, answered at once, and changed only by someone in office.
 
-import type { BulletinBoard } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
+import type { BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { expect, test } from "vitest";
 import { dayOf, textOf } from "../src/board.ts";
 import * as bulletin from "../src/index.ts";

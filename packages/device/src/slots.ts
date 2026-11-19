@@ -86,17 +86,19 @@ export class SlotService extends Service implements AppFacing {
 
   /**
    * Hands a view that came with pol what it reads and does, for as long as
-   * the calling plugin stays loaded. An app has one such view; where no page
-   * draws views, the app's own app.page is drawn as before.
+   * the calling plugin stays loaded. An app shows each of its views once: its
+   * own page, and any it puts into a place another app's view left open.
+   * Where no page draws views, the app's own app.page is drawn as before.
    */
   show(view: string, api: object): () => void {
     const plugin = this.ctx.fiber.name;
+    const key = `${plugin}\u0000${view}`;
     return this.ctx.effect(() => {
-      if (this.views.has(plugin)) throw new SlotError(`${plugin} shows a view already`);
-      this.views.set(plugin, { plugin, view, api });
+      if (this.views.has(key)) throw new SlotError(`${plugin} shows ${view} already`);
+      this.views.set(key, { plugin, view, api });
       this.notify();
       return () => {
-        this.views.delete(plugin);
+        this.views.delete(key);
         this.notify();
       };
     }, `slots.show(${view})`);
