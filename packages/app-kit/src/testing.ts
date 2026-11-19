@@ -223,6 +223,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           .filter(([path]) => path.startsWith(`${type}\u0000`))
           .map(([path, value]) => ({ key: path.slice(type.length + 1), value })),
       write: async (type: string, key: string, value: ValueMap) => void kept.set(`${type}\u0000${key}`, value),
+      remove: async (type: string, key: string) => void kept.delete(`${type}\u0000${key}`),
     },
   } as unknown as AppContext;
   (app.apply as (ctx: AppContext) => void)(ctx);

@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.8 — 2026-11-19
+
+- 应用能用 `ctx.data.remove`；测试设备也有。
+- `views/record.ts` 不再从内核引入类型，视图那一侧读得了。
+
 ## 0.1.7 — 2026-11-19
 
 - `AppServices` 加上 `files`（`put`、`read`、`state`、`watch`）；`Grants` 加上 `files.write`（应用能存的媒体类型）。

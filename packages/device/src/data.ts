@@ -53,7 +53,7 @@ export class DataService extends Service implements AppFacing {
     name: field.string("pol-data"),
   });
 
-  readonly [appSurface] = ["read", "write"];
+  readonly [appSurface] = ["read", "write", "remove"];
   readonly space: string;
   private readonly db: DataDb;
   private readonly key: Promise<CryptoKey>;
@@ -93,6 +93,16 @@ export class DataService extends Service implements AppFacing {
     const item: Sealed = { type, key, iv, ciphertext: new Uint8Array(sealed) };
     this.items.set(`${type}\u0000${key}`, item);
     await this.db.put(item);
+  }
+
+  /** Drops one item, if the calling app may write this type. Dropping what is not there does nothing. */
+  async remove(type: string, key: string): Promise<void> {
+    if (!grantedList(grantOf(this.ctx, "data"), "write").includes(type)) {
+      throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
+    }
+    await this.loaded;
+    this.items.delete(`${type}\u0000${key}`);
+    await this.db.remove(type, key);
   }
 
   /** The items of a type, if the calling app may read it; otherwise none. */

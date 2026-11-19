@@ -9,7 +9,7 @@ export interface AppServices {
   readonly store: Pick<RecordClient, "query" | "write" | "remove" | "verify" | "watch">;
   readonly city: Pick<CityService, "now" | "refresh">;
   readonly clock: Pick<ClockService, "now" | "zone">;
-  readonly data: Pick<DataService, "read" | "write">;
+  readonly data: Pick<DataService, "read" | "write" | "remove">;
   readonly random: Pick<RandomService, "bytes">;
   /** Files records point at: kept on this device at once, given to the city's host afterwards. */
   readonly files: Pick<FileService, "put" | "read" | "state" | "watch">;

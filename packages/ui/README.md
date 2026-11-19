@@ -42,7 +42,7 @@
 
 `app`、`manifest`、`me()`、`name(did, fallback)`、`who(did)`、`seat(did)`、`title()`、`toast(text, bad)`、`go(path)`、`sheet(html, onMount, opts)`、`onBatch(patterns, fn)`、`versionOf(patterns)`、`city`（`now()`、`ready()`、`on(fn)`、`list()`、`get()`、`role(who)`、`can(what, who)`、`members()`、`count()`……）、`circle.on(fn)`。
 
-- `os.go("events/abc")` 是 V0.2 的地址去掉开头的斜线：到装着的 events 应用的 `abc`；没装就去工坊。
+- `os.go("events/abc")` 是 V0.2 的地址去掉开头的斜线：到装着的 events 应用的 `abc`；没装就去工坊。视图里的 `<a href="/events/abc">` 不用自己接：壳接住同站的链接，按同一条规则走。
 - `os.sheet` 是 V0.2 的底部弹纸，用法不变。
 - `os.city.now()` 是 V0.2 的 `CityView` 形状，由 pol 的 `ctx.city` 填；pol 还不知道的（简介、标志、待领签证、钥匙状态）是空的。
 
@@ -62,16 +62,24 @@ V0.2 的 `index.js` 里混着两种东西：
 - 数据先全读进内存，`ctx.store.watch({}, reload)` 变了再读；一次只跑一趟读，中途又变了就读完再读一趟（见 `market/bulletin/src/board.ts`）。
 - 记录用 `record(type, schema)`（`@pol/app-kit`）。已有的记录类型和形状不要改；V0.2 有而 pol 还没有的字段、类型，按 pol 现有的写法加，并在清单的 `grants` 里补上。
 - 视图要 V0.2 的记录形状（`{ id, type, by, links, body, at }`）时，用 `@pol/app-kit/views/record` 的 `osRecord(type, item, links)`。
-- V0.2 的 `os.scratch`（只在本机、不同步的草稿和设置）对应 `ctx.data`（`read(type)`、`write(type, key, value)`）。
+- V0.2 的 `os.scratch`（只在本机、不同步的草稿和设置）对应 `ctx.data`（`read(type)`、`write(type, key, value)`、`remove(type, key)`）：留在这台设备上，下次打开还在，不发给任何人。Zu 的值没有小数，带小数的整块存成 JSON 文本。
+- 约定文件（`packages/app-kit/src/views/<应用>.ts`）只写普通的类型，不从 `@pol/device`、`@pol/zu` 引入：视图那一侧的类型检查读不了它们。
 - 一条记录还没送到本城：`item.pending`。交给视图，视图用 `packages/ui/src/v02/unsent.tsx` 的 `<Unsent pending />` 标在那一条上。断网时写的东西先留在本机、联上再送，这是 pol 的本分，逻辑里不要因为断网就拒绝写。
 - 原来的 `definePage` 数据页留着不动（没有 React 层的地方还用它），不再往里加东西。
 - 用到的服务写在应用的 `inject` 里；清单（`package.json` 的 `pol`）不改 `name`。
+
+### 文件
+
+位元组经 `ctx.files`（在 `inject` 里写 `files`，清单的 `grants` 里写 `files: { write: ["image/*"] }`）：
+
+- 逻辑里 `const kept = await ctx.files.put(bytes, type)`，立刻存进本机，不等网络；把 `kept.ref` 原样写进记录的内容，记录送到本城以后文件才跟着送。`ctx.files.state(cid)` 是 `pending`、`sent`、`refused`、`absent`。
+- 视图把选好的文件读成 `Uint8Array` 交给 `api` 上的一个方法；缩图、读尺寸这类要 DOM 的事在视图这一侧做（`v02/lib/image.js`）。
+- 视图显示一个文件：`packages/ui/src/v02/file.tsx` 的 `<FileImage os={os} cid={cid} type={type} />`，或 `useFile(os, cid, type)` 拿一个地址给 `<audio>`、`<a>`。底下是 `os.file(cid, type)`。
 
 ### 现在还没有的
 
 下面几样内核和主机还在做。用到的地方，**界面原样留着**，`api` 上的方法照约定写出来，实现里抛一个说得清的错（`throw new Error("files are not carried yet")`），并写进报告。不要造假数据，不要悄悄删掉入口。
 
-- 文件和图片的上传、取回（V0.2 的 `media.js`）。
 - 人的资料卡（头像、简介）、认识的人（`os.circle` 的大部分）。
 - 城的服务：AI、语音转写、链接卡片、地理、托管、外部日历（V0.2 服务器上的那些接口）。
 - 应用之间的能力调用（`os.offer`、`os.act`）、化名（`os.alias`）、给自己看的盒子（`os.box`）。
@@ -83,7 +91,7 @@ V0.2 的 `index.js` 里混着两种东西：
 ## 测试和检查
 
 - 逻辑：`market/<应用>/test/*.test.ts`，用 `@pol/app-kit/testing`。
-- 视图：`packages/ui/test/views/<应用>.test.tsx`，开头写 `// @vitest-environment happy-dom`；语言钉成原文，照 `packages/ui/test/ui.test.tsx` 的 `vi.hoisted` 那一行。至少测：画得出来、主要的读法对、一个主要动作走到了 `api`。
+- 视图：`packages/ui/test/views/<应用>.test.tsx`，开头写 `// @vitest-environment happy-dom`；语言钉成原文，照 `packages/ui/test/ui.test.tsx` 的 `vi.hoisted` 那一行。直接画视图组件（从 `VIEWS.get("<视图名>")` 取，用 `react-dom/client`），`os` 用 `packages/ui/src/testing.ts` 的 `standInOs({ … })`，只给测试要看的那几样；不要引入 `UiService`、`@pol/device`。至少测：画得出来、主要的读法对、一个主要动作走到了 `api`。
 - 交回之前在自己的工作树里跑，全过才算完：
 
   ```

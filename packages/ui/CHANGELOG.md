@@ -2,6 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-19
+
+- `os.file(cid, type)`：视图按 CID 显示一个文件（`ctx.files` 的 `show`）；`src/v02/file.tsx` 有 `<FileImage>` 和 `useFile`。
+- 视图里同站的链接由壳接住：V0.2 的地址（`/events/…`、`/friends/…`）到装着的同名应用，`oldPath` 也按这条规则。
+- `src/testing.ts`：给视图测试用的替身 `os`（`standInOs`）。
+- 水钟算接口流量时把主机的 `/.well-known/` 算进去。
+
 ## 0.1.1 — 2026-11-19
 
 - V0.2 的部件库（`src/v02/ui/`：按钮、弹纸、确认框、选择器、组合框、日期、钟点、时区、标签输入、菜单、开关、头像）和共用库（`src/v02/lib/`）整批搬来，V0.2 的视图改两处引入路径就能接上。用到的包和 V0.2 同版本：radix-ui 1.6.7、lucide-react 1.50.0、react-day-picker 9.14.0、cmdk 1.1.1、@dicebear/core 10.7.0、zod 4.6.7。

@@ -18,6 +18,7 @@ export interface DataDb {
   /** Every item of the space. */
   load(): Promise<Sealed[]>;
   put(item: Sealed): Promise<void>;
+  remove(type: string, key: string): Promise<void>;
   close(): void;
 }
 
@@ -36,6 +37,9 @@ export class MemoryDataDb implements DataDb {
   }
   async put(item: Sealed): Promise<void> {
     this.items.set(idOf(item), item);
+  }
+  async remove(type: string, key: string): Promise<void> {
+    this.items.delete(idOf({ type, key }));
   }
   close(): void {}
 }
@@ -96,6 +100,11 @@ export class IndexedDataDb implements DataDb {
   async put(item: Sealed): Promise<void> {
     const tx = (await this.db).transaction(ITEMS, "readwrite");
     tx.objectStore(ITEMS).put(item, idOf(item));
+    await finished(tx);
+  }
+  async remove(type: string, key: string): Promise<void> {
+    const tx = (await this.db).transaction(ITEMS, "readwrite");
+    tx.objectStore(ITEMS).delete(idOf({ type, key }));
     await finished(tx);
   }
   close(): void {

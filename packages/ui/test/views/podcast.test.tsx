@@ -110,6 +110,7 @@ function osFor(toasts: string[]): ViewOs {
     seat: () => null,
     title: () => "podcast",
     toast: (text: string) => void toasts.push(text),
+    file: async () => undefined,
     go: () => {},
     sheet(html, onMount) {
       const sheet = document.createElement("div");
