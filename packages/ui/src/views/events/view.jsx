@@ -26,6 +26,8 @@ const SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 /* pol: an event's id is its ref, <host DID>~<key> (V0.2: a 64-hex fingerprint) */
 const ID = /^[^/~\s]+~[^/\s]+$/;
+/* pol: V0.2's id of an event, as old links carry it (/events/<64 hex>) */
+const OLD_ID = /^[0-9a-f]{64}$/;
 
 /* 从策展点进来的（?from=curate/<城>/<区>/<一场>）：能审这一场那座城的人，返回键、Esc 回到策展里那一场；
    别人（策展人复制地址栏发出去的）、这一场还没到、别的 from，回活动首页 */
@@ -35,6 +37,10 @@ export function EventsView({ os, sub, api, renderSlot }) {
   /* 活动（api.world 按 ev/* 和城记着）：这几类变了、城变了、中继连上断开、每分钟，重算、重画 */
   const w = useFacts(os, () => api.world(), { reads: ["ev/*", "id/*", "name/*", "arc/block"], every: 60000, also: [api.onChange] });
   const [id, sid] = (sub || "").split("/");
+  /* pol: an old link to an event (V0.2's id) leads to that event as it is now: kept by the city, or signed again by its host.
+     The rest of the address (…/manage) comes along. Not found (deleted, never public): the calendar, as for any unknown address. */
+  const moved = OLD_ID.test(id || "") ? [...w.values()].find((e) => e.was === id) : null;
+  useLayoutEffect(() => { if (moved) os.go("events/" + moved.id + (sub || "").slice(id.length)); }, [moved?.id]);
   const looking = ID.test(id || "") ? id : "";
   /* 首页右边抽屉里开着的那一场（events/peek/<一场>）：列表还在，不算开着一页 */
   const peek = id === PEEK && ID.test(sid || "") ? sid : "";

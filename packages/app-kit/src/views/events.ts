@@ -193,6 +193,11 @@ export interface Ev {
    * nobody manages, edits, reviews, deletes or joins it until the host signs it again.
    */
   readonly archived?: boolean;
+  /**
+   * The id the event had in V0.2 (its record's fingerprint there), when it came from V0.2: kept by the city or
+   * signed again by its host. An old link /events/<that id> leads to this event.
+   */
+  readonly was?: string;
 }
 
 /** What this device remembers the person has seen (V0.2's reviewSeen and joinSeen): since when, and by event. */
