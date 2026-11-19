@@ -245,3 +245,98 @@
 .id-link > .row > .btn {
   flex: 1 1 0;
 }
+
+/* V0.2's sheet under the avatar (main.ts meSheet): from the bottom on a phone, a card in the corner on a computer. */
+.me-sheet-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(20, 32, 43, 0.4);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.me-sheet {
+  width: min(100%, 440px);
+  box-sizing: border-box;
+  background: var(--bg);
+  border-radius: 16px 16px 0 0;
+  padding: 8px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  gap: 14px;
+}
+.me-sheet .grab {
+  justify-self: center;
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.me-sheet-card,
+.me-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+  color: inherit;
+  text-decoration: none;
+}
+.me-sheet-card > span {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.me-sheet-card b {
+  font-size: 18px;
+}
+.me-sheet-card span span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.me-sheet-card i,
+.me-sheet-row i {
+  margin-left: auto;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 20px;
+}
+.me-sheet-save {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.me-sheet-save p {
+  margin: 0 0 6px;
+  color: var(--muted);
+}
+.me-sheet-rows {
+  display: grid;
+  gap: 1px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.me-sheet-rows .me-sheet-row {
+  border-radius: 0;
+  min-height: 44px;
+  padding-block: 0;
+}
+@media (min-width: 760px) {
+  .me-sheet-wrap {
+    align-items: flex-start;
+    justify-content: flex-end;
+    padding: 64px 24px 0;
+  }
+  .me-sheet {
+    border-radius: 16px;
+    padding-bottom: 16px;
+    box-shadow: 0 18px 50px rgba(20, 32, 43, 0.25);
+  }
+  .me-sheet .grab {
+    display: none;
+  }
+}

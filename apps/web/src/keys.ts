@@ -9,6 +9,11 @@ export interface Held {
   secret: Uint8Array;
   /** The rotation key's 32 secret bytes, until the person has saved them. */
   rotation?: { curve: "p256" | "k256"; secret: Uint8Array };
+  /**
+   * When the person saved the recovery key and checked it on this device, which then dropped its copy. Absent
+   * with no `rotation`: this device never held the key (it was logged in from another one).
+   */
+  saved?: number;
 }
 
 const DB = "pol";

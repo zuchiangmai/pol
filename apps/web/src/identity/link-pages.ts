@@ -247,7 +247,7 @@ export function givePanel(env: ScanEnv): Panel {
   const cam = h("div", { class: "id-cam" });
   const status = h("p", { class: "muted id-status" });
   status.setAttribute("aria-live", "polite");
-  const box = h("div", { class: "id-link" }, cam);
+  const box = h("div", { class: "id-link" }, h("p", { class: "id-lead" }, tId("在新设备上选「用手机扫码登录」，再扫它出的码。")), cam);
 
   const take = (code: string): void => {
     if (taken) return;

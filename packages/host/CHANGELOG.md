@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.7 — 2026-11-19
+
+- 浏览器直接打开一个中继房间（`/.well-known/zu-relay/<房间>`，`Sec-Fetch-Mode: navigate`，或没有 `Sec-Fetch-*` 而 `Accept` 要 `text/html`）时回 302 到 `/link?room=<房间>`，`#` 后面的公钥跟着过去：手机自带的相机扫新设备的码就能打开确认页。程序来取的照旧。
+
 ## 0.2.6 — 2026-11-19
 
 - 在地传输的主机一面：新的一行 `near`（`src/plugins/near.ts`，核心在 `src/near.ts`），照 V0.2 的 `server/near.py`，全在内存里。`POST /.well-known/pol-near` 挂名片（带口令 `code`、geohash 格子 `cell`）或 `bye`；`GET ?me=&v=` 长轮询，最多等 `waitMs`（25 秒），名单变了或有信就马上回；`POST …/pol-near/<端点>` 给看得见的人留一句握手的话（每个端点最多 64 句，取走就删）；`POST …/pol-near/_access` 给本机的 iroh-relay 问放不放行，只答本机直接来、不带 `X-Forwarded-For` 的。

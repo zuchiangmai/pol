@@ -1,32 +1,41 @@
 /* 市政厅的界面（React）。index.js 管体检、历史和各种动作，这里只管画：
-   左边分区列表，右边点开的那一个；手机上一次一层，靠 data-at 和 hall.css 切换。
-   pol: only the two sections pol lacked, 语言 and 数据 (身份 is pol's /me, 连接 and 应用 are 设置's 服务 and the
-   workshop, 高级 is not carried over). The plugin is packages/app-hall; its api (@pol/app-kit/views/hall) answers
-   what the device keeps. The page is at /settings/hall/<section> (the shell sends V0.2's /hall to its own 设置).
-   语言 is V0.2's, minus what needed V0.2's language service (packs others published, machine translation by the
-   city's AI): 上传语言包 signs the translations as records, which pol has no kind for yet, so it says so.
-   数据 adds what pol knows: records not sent or refused, files, the browser's storage, and asking it to keep
-   them; 从城的服务器找回 reads again from this city's host (pol talks to one host), with no address to type. */
+   左边名片和分区列表，右边点开的那一个；手机上一次一层，靠 data-at 和 hall.css 切换。
+   pol: 设置 is this frame, at /settings (a section at /settings/hall/<section>). As in V0.2, the name card leads to
+   身份 and the place hall.section holds what others bring: 身份 from the shell, which holds the keys
+   (packages/ui/src/views/identity), and 服务 from packages/app-services (packages/ui/src/views/services), which
+   stands where V0.2's 连接 stood. 语言 is V0.2's, minus what needed V0.2's language service (packs others
+   published, machine translation by the city's AI): 上传语言包 signs the translations as records, which pol has no
+   kind for yet, so it says so. 数据 is what the device keeps, said after Apple's settings: the space the city gives,
+   whether everything reached the city (records and files), reading again from it, keeping it when the browser clears
+   space, and the newest signed records.
+   应用 leads to the workshop. 高级 is not carried over yet. The plugin is packages/app-hall; its api
+   (@pol/app-kit/views/hall) answers what the device keeps. */
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { useTick } from "../../v02/lib/live.jsx";
 import { domain, fmt, lang, chain, PSEUDO, SOURCE } from "../../v02/lib/i18n.js";
-import { esc, download } from "../../v02/lib/ui.js";
+import { download, esc } from "../../v02/lib/ui.js";
+import { sigil } from "../../v02/lib/sigil.js";
+import { kindOf } from "../../v02/lib/perm.js";
 import { catalog, builtinPack } from "../../v02/l10n/load.js";
 import { langChoices, chooseLang } from "../../v02/l10n/pick.js";
 import { coverage, pct } from "../../v02/l10n/coverage.js";
 import "./hall.css";
 
 const t = domain("hall");
+const tKiln = domain("kiln");
+const tServices = domain("pol-services");
 
 /* 分区：图标是一块有颜色的小方砖，像手机设置里那样一眼分得开 */
 const GLYPH = {
   data: '<path d="M5 6.5c0-1.4 3.1-2.5 7-2.5s7 1.1 7 2.5-3.1 2.5-7 2.5-7-1.1-7-2.5Z"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
   lang: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5M12 3.5C9.6 5.9 8.4 8.7 8.4 12s1.2 6.1 3.6 8.5"/>',
+  apps: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
 };
-/* 语言单独一格：换语言、看各门语言翻到哪儿了 */
-const SECTIONS = () => [["lang", t("语言"), "#7B4FA3"], ["data", t("数据"), "#2E6FA6"]];
-const NAMES = () => Object.fromEntries(SECTIONS().map(([k, n]) => [k, n]));
+/* 语言、数据在 hall.section 带来的「服务」之前，应用在它之后（V0.2：语言、数据、连接、应用） */
+const BEFORE = () => [["lang", t("语言"), "#7B4FA3"], ["data", t("数据"), "#2E6FA6"]];
+const AFTER = () => [["apps", t("应用"), "#C8643C"]];
+const NAMES = () => Object.fromEntries([["me", t("身份")], ["services", tServices("服务")], ...BEFORE(), ...AFTER()].map(([k, n]) => [k, n]));
 const HOME = "/settings/hall";
 const Glyph = ({ k, c }) => (
   <i className="hl-ico" style={{ "--k": c }}>
@@ -34,59 +43,84 @@ const Glyph = ({ k, c }) => (
   </i>
 );
 
-export function HallView({ os, sub, api }) {
+/* 放进 hall.section 的东西拿到的 owner：同一个对象，重画时不让它白白跟着变 */
+function useOwners() {
+  const cache = useRef(new Map());
+  return (key, make) => { if (!cache.current.has(key)) cache.current.set(key, make()); return cache.current.get(key); };
+}
+
+export function HallView({ os, sub, api, renderSlot }) {
   const tick = useTick(os, ["os/*"], { also: [api.watch] });
-  const at = NAMES()[sub] ? sub : "";
-  const shown = at || "lang";
+  const [first = "", ...rest] = (sub || "").split("/");
+  const at = NAMES()[first] ? first : "";
+  const shown = at || "me";
+  const inner = rest.join("/");
+  const owners = useOwners();
 
   /* 换分区不重挂，滚动自己回顶 */
   const frame = useRef(null), main = useRef(null);
   useLayoutEffect(() => { frame.current.scrollTop = 0; }, [at]);
-  useLayoutEffect(() => { main.current.scrollTop = 0; }, [shown]);
+  useLayoutEffect(() => { main.current.scrollTop = 0; }, [shown, inner]);
 
-  const body = shown === "lang" ? <Lang os={os} /> : <Data os={os} api={api} tick={tick} />;
+  const meOwner = owners("me:" + (shown === "me" ? inner : ""), () => ({ section: "me", place: "pane", sub: shown === "me" ? inner : "", home: HOME }));
+  const navOwner = owners("nav:" + shown, () => ({ section: shown, place: "nav", home: HOME }));
+  const paneOwner = owners("pane:" + shown + ":" + inner, () => ({ section: shown, place: "pane", sub: inner, home: HOME }));
+  const body = shown === "lang" ? <Lang os={os} />
+    : shown === "data" ? <Data os={os} api={api} tick={tick} />
+    : shown === "apps" ? <Apps api={api} tick={tick} />
+    : shown === "services" && renderSlot ? renderSlot("hall.section", paneOwner)
+    : null;
   return (
     <div className="frame" ref={frame}>
       <div className="hl" data-at={at}>
         <aside className="hl-side">
-          <div className="hl-top"><button type="button" className="home" data-home="" aria-label={t("返回桌面")} dangerouslySetInnerHTML={{ __html: CHEVRON }} /><h1>{t("市政厅")}</h1></div>
-          <Nav {...{ api, tick, shown }} />
+          <div className="hl-top"><button type="button" className="home" data-home="" aria-label={t("返回桌面")} dangerouslySetInnerHTML={{ __html: CHEVRON }} /><h1>{tKiln("设置")}</h1></div>
+          <Nav {...{ os, api, tick, shown, renderSlot, navOwner }} />
         </aside>
         <main className="hl-main" ref={main}>
-          <header className="hl-head"><a className="home ghost" href={HOME} aria-label={t("返回市政厅")} dangerouslySetInnerHTML={{ __html: CHEVRON }} /><h2>{NAMES()[shown]}</h2></header>
-          <section className="hl-sec on">{body}</section>
+          {/* 分区里的一页（身份的恢复密钥）：返回到这个分区，宽的时候也露出来 */}
+          <header className={"hl-head" + (inner ? " deep" : "")}><a className="home ghost" href={inner ? HOME + "/" + shown : HOME} aria-label={inner ? NAMES()[shown] : t("返回市政厅")} dangerouslySetInnerHTML={{ __html: CHEVRON }} /><h2>{NAMES()[shown]}</h2></header>
+          {/* 身份那一块一直挂着，只在不看它时藏起来：换分区不冲掉它 */}
+          <section className={"hl-sec" + (shown === "me" ? " on" : "")}>{renderSlot ? renderSlot("hall.section", meOwner) : null}</section>
+          {body ? <section className="hl-sec on">{body}</section> : null}
         </main>
       </div>
     </div>
   );
 }
 
-/* ---------- 左边：分区列表，右边那一小格一眼看到值 ---------- */
-function Nav({ api, tick, shown }) {
+/* ---------- 左边：名片和分区列表，右边那一小格一眼看到值 ---------- */
+function Nav({ os, api, tick, shown, renderSlot, navOwner }) {
+  const me = useMemo(() => os.me(), [tick]);
   const size = useMemo(() => api.data().records, [tick]);
-  const peek = { lang: fmt.language(lang(), lang()), data: t("{n} 条", { n: size }) };
+  const apps = useMemo(() => api.apps(), [tick]);
+  const peek = { lang: fmt.language(lang(), lang()), data: t("{n} 条", { n: size }), apps: t("{n} 个", { n: apps }) };
+  const item = ([k, n, c]) => (
+    <a key={k} className={"hl-item" + (shown === k ? " on" : "")} href={HOME + "/" + k}><Glyph k={k} c={c} /><span className="grow">{n}</span><span className="hl-peek">{peek[k]}</span><i className="hl-go">›</i></a>);
   return (
     <nav className="hl-nav">
-      <div className="hl-group">{SECTIONS().map(([k, n, c]) => (
-        <a key={k} className={"hl-item" + (shown === k ? " on" : "")} href={HOME + "/" + k}><Glyph k={k} c={c} /><span className="grow">{n}</span><span className="hl-peek">{peek[k]}</span><i className="hl-go">›</i></a>))}
+      <a className={"hl-me" + (shown === "me" ? " on" : "")} href={HOME + "/me"}><span dangerouslySetInnerHTML={{ __html: sigil(me.id, 48) }} /><span className="grow"><b>{me.name}</b><span>{t("找回方式、设备")}</span></span><i className="hl-go">›</i></a>
+      <div className="hl-group">
+        {BEFORE().map(item)}
+        {renderSlot ? renderSlot("hall.section", navOwner) : null}
+        {AFTER().map(item)}
       </div>
     </nav>
   );
 }
 
-/* ---------- 数据 ---------- */
-/* The browser's word on this origin's storage: how much is used, of how much, and whether it is kept when space runs short */
-function useStorage() {
+/* ---------- 数据：城给的空间、送到了没有、浏览器清理时留不留、最近签过的 ---------- */
+/* The browser's word on whether it keeps this origin's data when space runs short */
+function useKept() {
   const [s, set] = useState(null);
   const [n, again] = useReducer((x) => x + 1, 0);
   useEffect(() => {
     let on = true;
     (async () => {
       const st = globalThis.navigator?.storage;
-      let used = null, quota = null, persisted = null;
-      try { const est = await st?.estimate?.(); if (est) { used = est.usage ?? null; quota = est.quota ?? null; } } catch (e) { /* 读不到就不写 */ }
-      try { if (st?.persisted) persisted = await st.persisted(); } catch (e) { /* 同上 */ }
-      if (on) set({ used, quota, persisted, can: !!st?.persist });
+      let persisted = null;
+      try { if (st?.persisted) persisted = await st.persisted(); } catch (e) { /* 读不到就不写 */ }
+      if (on) set({ persisted, can: !!st?.persist });
     })();
     return () => { on = false; };
   }, [n]);
@@ -95,29 +129,52 @@ function useStorage() {
 
 function Data({ os, api, tick }) {
   const d = useMemo(() => api.data(), [tick]);
+  const signed = useMemo(() => api.signed(3), [tick]);
+  const city = api.city();
+  const [space, setSpace] = useState(null);
+  useEffect(() => { let on = true; api.space().then((s) => { if (on) setSpace(s || null); }, () => {}); return () => { on = false; }; }, [tick]);
   const [files, setFiles] = useState(null);
   useEffect(() => { let on = true; api.files().then((f) => { if (on) setFiles(f); }, () => {}); return () => { on = false; }; }, [tick]);
-  const [s, again] = useStorage();
-  const persist = async () => {
+  const [kept, again] = useKept();
+  const keep = async () => {
     try {
       const ok = await globalThis.navigator?.storage?.persist?.();
-      os.toast(ok ? t("这台设备会一直保存这些数据") : t("浏览器没有答应，空间不够时它可能清掉这些数据"), !ok);
+      if (!ok) os.toast(t("浏览器没有答应，空间不够时它可能清掉这些数据"), true);
     } catch (e) { os.toast(e.message, true); }
     again();
   };
-  const recover = () => recoverSheet(os, api);
+  const share = space && space.quota > 0 ? Math.min(100, (space.used / space.quota) * 100) : 0;
+  const waiting = [
+    d.pending ? t("{n} 条未送出", { n: d.pending }) : "",
+    files?.pending ? t("{n} 个文件未送出", { n: files.pending }) : "",
+    d.refused ? t("{n} 条没收下", { n: d.refused }) : "",
+  ].filter(Boolean);
+  const sync = waiting.length ? waiting.join(" · ") : t("已全部送到 {city}", { city });
   return (
-    <ul className="plain set hl-rows">
-      <li><span>{t("记录")}</span><a className="link" href="/settings/log">{t("{n} 条", { n: d.records })} ›</a></li>
-      <li><span>{t("本人签名")}</span><span className="meta">{t("{n} 条", { n: d.mine })}</span></li>
-      <li><span>{t("未送出")}</span><span className="meta">{t("{n} 条", { n: d.pending })}</span></li>
-      <li><span>{t("没收下")}</span><span className="meta">{t("{n} 条", { n: d.refused })}</span></li>
-      <li><span>{t("文件")}</span><span className="meta">{files ? t("{n} 个", { n: files.kept }) + (files.pending ? " · " + t("{n} 个未送出", { n: files.pending }) : "") : "…"}</span></li>
-      <li><span>{t("存储位置")}</span><span className="meta">{t("本机")}</span></li>
-      <li><span>{t("已用空间")}</span><span className="meta">{s ? (s.used == null ? "—" : s.quota == null ? fmt.bytes(s.used) : t("{used}，共 {quota}", { used: fmt.bytes(s.used), quota: fmt.bytes(s.quota) })) : "…"}</span></li>
-      <li><span>{t("一直保存")}</span>{s?.persisted ? <span className="meta">{t("是")}</span> : s?.can ? <button className="link" onClick={persist}>{t("申请一直保存")} ›</button> : <span className="meta">{s ? t("浏览器不支持") : "…"}</span>}</li>
-      <li><span>{t("从城的服务器找回")}</span><button className="link" onClick={recover}>{t("找回")} ›</button></li>
-    </ul>
+    <>
+      {space ? <>
+        <div className="hl-space">
+          <p><b>{fmt.bytes(space.used)}</b> <span className="meta">{t("已用，共 {quota}", { quota: fmt.bytes(space.quota) })}</span></p>
+          <span className="hl-meter" role="img" aria-label={Math.round(share) + "%"}><i style={{ width: share + "%" }} /></span>
+        </div>
+        <p className="hl-foot">{t("{city} 为每位居民提供 {quota}。", { city, quota: fmt.bytes(space.quota) })}</p>
+      </> : null}
+      <ul className="plain set hl-rows">
+        <li><span>{t("记录")}</span><a className="link" href="/settings/log">{t("{n} 条", { n: d.records })} ›</a></li>
+        <li><span>{t("同步")}</span><span className={"meta" + (d.refused ? " bad" : "")}>{sync}</span></li>
+        <li><span>{t("从城的服务器找回")}</span><button type="button" className="link" onClick={() => recoverSheet(os, api)}>{t("找回")} ›</button></li>
+        <li><span>{t("防止浏览器清除")}</span>
+          <button type="button" role="switch" className={"hl-switch" + (kept?.persisted ? " on" : "")} aria-checked={!!kept?.persisted} aria-label={t("防止浏览器清除")}
+            disabled={!kept || kept.persisted || !kept.can} onClick={keep}><i /></button></li>
+      </ul>
+      {signed.length ? <>
+        <h3 className="hl-sub">{t("最近签过的")}</h3>
+        <ul className="plain set hl-rows">
+          {signed.map((r) => <li key={r.type + r.at}><span>{kindOf(r.type)}</span><span className="meta">{fmt.date(r.at)}</span></li>)}
+          <li><a className="link" href="/settings/log">{t("全部签名记录…")}</a></li>
+        </ul>
+      </> : null}
+    </>
   );
 }
 
@@ -142,6 +199,16 @@ function recoverSheet(os, api) {
         } catch (e) { err.textContent = e.message || t("找回失败"); go.disabled = false; }
       };
     });
+}
+
+/* ---------- 应用：装和卸在工坊里 ---------- */
+function Apps({ api, tick }) {
+  const n = useMemo(() => api.apps(), [tick]);
+  return (
+    <ul className="plain set hl-rows">
+      <li><span>{t("已装 {n} 个应用", { n })}</span><a className="link" href="/workshop">{t("打开工坊")} ›</a></li>
+    </ul>
+  );
 }
 
 /* ---------- 语言：界面用哪门，各门语言翻到哪儿了 ----------

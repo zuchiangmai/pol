@@ -82,5 +82,67 @@
    "ctx": "manifest.about",
    "en": "Keep your weight, blood pressure, glucose, heart rate and other readings on this device: enter them by hand, import from Apple Health, or photograph a lab report to read it (done on the device). Data is encrypted and stored on this device, not in the cloud; back it up with a password or export it as a spreadsheet."
   }
+ ],
+ "hall": [
+  {
+   "s": "找回方式、设备",
+   "en": "Recovery and devices"
+  },
+  {
+   "s": "{n} 个",
+   "en": "{n}"
+  },
+  {
+   "s": "已全部送到 {city}",
+   "en": "All sent to {city}"
+  },
+  {
+   "s": "{n} 条未送出",
+   "en": "{n} not sent"
+  },
+  {
+   "s": "{n} 条没收下",
+   "en": "{n} refused"
+  },
+  {
+   "s": "同步",
+   "en": "Sync"
+  },
+  {
+   "s": "防止浏览器清除",
+   "en": "Keep When the Browser Clears Space"
+  },
+  {
+   "s": "已用，共 {quota}",
+   "en": "used of {quota}"
+  },
+  {
+   "s": "{city} 为每位居民提供 {quota}。",
+   "en": "{city} gives each resident {quota}."
+  },
+  {
+   "s": "最近签过的",
+   "en": "Recently Signed"
+  },
+  {
+   "s": "全部签名记录…",
+   "en": "All Signed Records…"
+  },
+  {
+   "s": "已装 {n} 个应用",
+   "en": "{n} apps installed"
+  },
+  {
+   "s": "打开工坊",
+   "en": "Open Workshop"
+  },
+  {
+   "s": "浏览器没有答应，空间不够时它可能清掉这些数据",
+   "en": "The browser didn’t agree; it may clear this data when space runs short"
+  },
+  {
+   "s": "{n} 个文件未送出",
+   "en": "{n} files not sent"
+  }
  ]
 }

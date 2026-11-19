@@ -54,6 +54,7 @@ import { listOld } from "./identity/old.ts";
 import { recoverForm } from "./identity/recover-page.ts";
 import { signOut, signOutRefusal } from "./identity/recovery.ts";
 import { saveCard } from "./identity/save-card.ts";
+import { identityApi } from "./identity/settings-api.ts";
 import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
@@ -195,6 +196,23 @@ const unlocked = await load();
 if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
 // What came from V0.2 and waited for others to upgrade is signed now, quietly (identity/wire.ts).
 if (unlocked) void catchUpAll(device.ctx, city, unlocked.did).catch((err: unknown) => device.ctx.logger("upgrade").debug(err));
+// 设置's 身份 (packages/ui/src/views/identity): the shell holds the keys and hands the view only what it shows and what
+// it may ask for (identity/settings-api.ts, zumind 0121), through a plugin of its own that fills V0.2's hall.section.
+const person = identityApi({
+  load,
+  save,
+  forget,
+  name: async () => (await device.ctx.get("garden")?.mine())?.name ?? null,
+  left: () => go("/"),
+});
+await device.ctx.plugin({
+  name: "shell.identity",
+  inject: ["slots"],
+  apply(ctx: Context) {
+    ctx.slots.show("identity.section", person);
+  },
+});
+void person.refresh();
 progress(0.9);
 
 const app = document.getElementById("app") as HTMLElement;
@@ -359,7 +377,7 @@ function top(did: string | undefined): HTMLElement {
     h(
       "div",
       { class: "me-slot" },
-      did && h("button", { class: "me-btn", title: tHall("身份"), onclick: () => go("/me") }, sigilOf(did, 44)),
+      did && h("button", { class: "me-btn", title: tHall("身份"), onclick: () => meSheet(did) }, sigilOf(did, 44)),
     ),
   );
 }
@@ -368,9 +386,57 @@ function top(did: string | undefined): HTMLElement {
 function saveRemind(held: Held): HTMLElement | undefined {
   return saveCard(held, async () => {
     const { rotation: _r, ...rest } = held;
-    await save(rest);
+    await save({ ...rest, saved: Date.now() });
+    await person.refresh();
     await route({ moved: false, y: window.scrollY });
   });
+}
+
+/**
+ * V0.2's sheet under the avatar (its city.me): the person, a word when the recovery key is not saved, 设置, and
+ * 扫码 — the viewfinder, for a home-screen app whose phone camera opens a browser that does not hold the identity.
+ */
+function meSheet(did: string): void {
+  const wrap = h("div", { class: "me-sheet-wrap" });
+  const close = (): void => {
+    wrap.remove();
+    removeEventListener("keydown", onKey);
+  };
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === "Escape") close();
+  };
+  const row = (label: string, href: string): HTMLElement =>
+    h("a", { class: "me-sheet-row", href, onclick: close }, h("span", {}, label), h("i", {}, "›"));
+  const name = person.me()?.name;
+  const panel = h(
+    "section",
+    { class: "me-sheet" },
+    h("i", { class: "grab" }),
+    h(
+      "a",
+      { class: "me-sheet-card", href: "/settings/hall/me", onclick: close },
+      sigilOf(did, 56),
+      h("span", {}, h("b", {}, name ?? tId("还没有名字")), h("span", {}, tId("找回方式、设备"))),
+      h("i", {}, "›"),
+    ),
+    person.recovery() === "unsaved" &&
+      h(
+        "div",
+        { class: "me-sheet-save" },
+        h("b", {}, tId("恢复密钥还没保存")),
+        h("p", {}, tId("设备丢失后，没有它就找不回身份。")),
+        h("a", { class: "btn primary", href: "/settings/hall/me/key", onclick: close }, tId("保存恢复密钥")),
+      ),
+    h("div", { class: "me-sheet-rows" }, row(tKiln("设置"), "/settings"), row(tId("扫码"), "/give")),
+  );
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", tHall("身份"));
+  wrap.onclick = (e) => {
+    if (e.target === wrap) close();
+  };
+  wrap.append(panel);
+  document.body.append(wrap);
+  addEventListener("keydown", onKey);
 }
 
 /** The small square with a picture in a page's bar. */
@@ -468,72 +534,8 @@ async function welcome(token: number): Promise<void> {
   );
 }
 
-/** 身份: who this is, the handles that name it, the recovery key, and giving it to or taking it off a device. */
-async function me(token: number): Promise<void> {
-  const held = await load();
-  if (!held) return go("/");
-  const identity = await resolver.identity(held.did).catch(() => undefined);
-  const handles = h("p", { class: "muted" }, identity?.handles.length ? "" : tId("没有句柄"));
-  for (const handle of identity?.handles ?? []) {
-    const line = h("span", {}, `${handle} …`);
-    handles.append(line, " ");
-    confirmHandle(handle, held.did, identity?.handles ?? [], { fetch: handleFetch, dev: DEV }).then((ok) => {
-      line.textContent = ok ? `${handle} ✓` : tId("{handle}（未核实）", { handle });
-    });
-  }
-  let confirmLeave = false;
-  const leaveSay = h("p", { class: "id-warn" });
-  show(
-    token,
-    v2page(
-      tHall("身份"),
-      "seal",
-      sigilOf(held.did, 96),
-      h("p", { class: "mono" }, held.did),
-      handles,
-      nameLine({
-        mine: async () => device.ctx.get("garden")?.mine(),
-        gardenPath: `/app/${appId("pol", "garden")}`,
-        go,
-      }),
-      h(
-        "div",
-        { class: "acts" },
-        h("button", { class: "btn", onclick: () => go("/give") }, tId("交给另一台设备")),
-        h(
-          "button",
-          {
-            class: "btn danger",
-            onclick: async (e: MouseEvent) => {
-              const button = e.currentTarget as HTMLElement;
-              // The recovery key only on this device: signing out would lose the identity (identity/recovery.ts).
-              const now = (await load()) ?? held;
-              const why = signOutRefusal(now);
-              if (why !== undefined) {
-                leaveSay.textContent = why;
-                return;
-              }
-              if (!confirmLeave) {
-                confirmLeave = true;
-                button.textContent = tId("再点一次：这台设备将不再有这个身份");
-                return;
-              }
-              const refused = await signOut(now, forget);
-              if (refused !== undefined) {
-                leaveSay.textContent = refused;
-                return;
-              }
-              go("/");
-            },
-          },
-          tKernel("退出"),
-        ),
-      ),
-      leaveSay,
-    ),
-    saveRemind(held),
-  );
-}
+/** 身份 is a section of 设置, as in V0.2's 市政厅 (packages/ui/src/views/identity): /me opens 设置 at it. */
+const me = (token: number): Promise<void> => hallPage(token, "me");
 
 /** The word on a record written here that the city has not kept yet: 未送出 with no way to the city, 送出中 with one (city.css). */
 const unsent = (): HTMLElement =>
@@ -862,20 +864,21 @@ function slotPage(
   };
 }
 
-const settings = slotPage(
-  "settings.pages",
-  (box) => [
-    bar(tKiln("设置"), dotOf("tholos")),
-    cityStatus.line(),
-    h(
-      "div",
-      { class: "settings" },
-      h("nav", { class: "snav" }, h("span", { class: "on" }, tShell("服务")), h("a", { href: "/workshop" }, tHall("应用"))),
-      h("div", { class: "smain" }, box),
-    ),
-  ],
-  true,
-);
+/**
+ * 设置: V0.2's 市政厅, drawn by the React layer for packages/app-hall, at /settings; a section at
+ * /settings/hall/<section>. 身份 (the shell's) and 服务 (packages/app-services) come into its place hall.section.
+ */
+async function hallPage(token: number, path: string): Promise<void> {
+  void person.refresh();
+  const ui = device.ctx.get("ui");
+  const within = (sub: string): void => go(`/settings/hall${sub ? `/${sub}` : ""}`);
+  const surface = ui?.surface("app-hall", { path, go: within, to: go, home: () => go("/") });
+  if (!surface) return missing(kit, location.pathname)(token);
+  leave = () => ui?.leave();
+  app.className = "wide";
+  show(token, surface);
+}
+const settings = (token: number): Promise<void> => hallPage(token, "");
 /**
  * An installed app's own page, /app/<id>/<path>: the shell's bar (the way
  * back, the app's name) over what that one app put into app.page. The app is

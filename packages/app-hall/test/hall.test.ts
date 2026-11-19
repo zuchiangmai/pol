@@ -1,9 +1,9 @@
 // 设置's 语言 and 数据 on a device with no host: what the device keeps,
-// counted; the rows on the settings page that lead to the sections; reading
-// again from the city's host goes to the sync, and says so when there is none.
+// counted; the person's newest signed records; reading again from the city's
+// host goes to the sync, and says so when there is none.
 
 import type { HallApi } from "@pol/app-kit/views/hall";
-import { KeyService, RecordClient, SlotService, type View } from "@pol/device";
+import { KeyService, RecordClient, SlotService } from "@pol/device";
 import { bodyCid, fromHex, type RecordInput, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
@@ -45,16 +45,6 @@ const until = async (ok: () => boolean): Promise<void> => {
   for (let i = 0; i < 50 && !ok(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
-/** The links in a view. */
-function links(view: View, found: string[] = []): string[] {
-  if (Array.isArray(view)) for (const child of view as readonly View[]) links(child, found);
-  else if (view !== null && typeof view === "object" && "tag" in view) {
-    if (view.tag === "a" && view.props.href) found.push(view.props.href);
-    for (const child of view.children) links(child, found);
-  }
-  return found;
-}
-
 test("数据 counts the records this device holds, and the person's own", async () => {
   const { store, api } = await device();
   await keep(store, alice, { by: ALICE, type: "note/text", key: "a", at: T }, { text: "一" });
@@ -64,12 +54,19 @@ test("数据 counts the records this device holds, and the person's own", async 
   expect(await api.files()).toEqual({ kept: 0, pending: 0 });
 });
 
-test("the settings page has a row for 语言, 数据 and 日志, each leading to its page", async () => {
-  const { ctx } = await device();
-  const drawn = ctx.slots.draw("settings.pages");
-  expect(drawn.map((d) => d.plugin)).toEqual(["app-hall"]);
-  expect(links(drawn[0]?.view)).toEqual(["/settings/hall/lang", "/settings/hall/data", "/settings/log"]);
-  expect(JSON.stringify(drawn[0]?.view)).toContain("这台设备存着 0 条记录");
+test("数据 lists the person's newest signed records, newest first; the space is unknown without the city's garden", async () => {
+  const { store, api } = await device();
+  await keep(store, alice, { by: ALICE, type: "note/text", key: "a", at: T }, { text: "一" });
+  await keep(store, bob, { by: BOB, type: "note/text", key: "b", at: T + 1 }, { text: "二" });
+  await keep(store, alice, { by: ALICE, type: "ev/join", key: "c", at: T + 2 }, { text: "三" });
+  await until(() => api.signed(5).length === 2);
+  expect(api.signed(5)).toEqual([
+    { type: "ev/join", at: T + 2 },
+    { type: "note/text", at: T },
+  ]);
+  expect(api.signed(1)).toHaveLength(1);
+  expect(await api.space()).toBeUndefined();
+  expect(api.apps()).toBe(0);
 });
 
 test("从城的服务器找回 says the host cannot be reached when there is no sync", async () => {

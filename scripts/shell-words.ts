@@ -15,6 +15,9 @@ export const SOURCES = [
   "packages/app-services/src",
   "packages/app-hall/src",
   "packages/app-workshop/src",
+  // 设置's sections that came with pol as views of their own (pol's words, not V0.2's).
+  "packages/ui/src/views/identity",
+  "packages/ui/src/views/services",
 ];
 
 export interface Said {
@@ -27,7 +30,7 @@ export interface Said {
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    return statSync(path).isDirectory() ? files(path) : path.endsWith(".ts") ? [path] : [];
+    return statSync(path).isDirectory() ? files(path) : /\.tsx?$/.test(path) ? [path] : [];
   });
 }
 
