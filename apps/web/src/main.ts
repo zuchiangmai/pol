@@ -88,6 +88,16 @@ const cityLabel = typeof running?.name === "string" && running.name !== "" ? run
 /** The name the shell shows: the host's word at first, the city's signed name once it is checked. */
 let cityShown = cityLabel;
 progress(0.3);
+/** A moment of this opening, for 水钟 to read (V0.2's names: packages/ui/src/v02/lib/perf.js). Marked once. */
+function moment(name: "boot" | "desk"): void {
+  try {
+    if (performance.getEntriesByName(`sibian:${name}`).length === 0) performance.mark(`sibian:${name}`);
+  } catch {
+    // A browser without marks: 水钟 shows a dash for this moment.
+  }
+}
+moment("boot");
+
 const device = await boot(
   profiles.device,
   [
@@ -173,6 +183,7 @@ function show(token: number, ...children: Child[]): void {
   // A page is drawn: the loading page lands and fades.
   progress(1);
   document.documentElement.dataset.polReady = "1";
+  moment("desk");
 }
 
 /** Moves to a page of the shell: a new history entry, drawn without loading the page again (routes.ts). */

@@ -5,11 +5,17 @@
 // AES-GCM key, which never leaves this service. Grants come from the caller's
 // row (`intercept.data.read` / `.write`, record types). As in HealthKit, a
 // type the caller may not read looks the same as one with nothing in it.
+//
+// What is kept stays between visits (data-db.ts): in a browser the sealed
+// items and the space's key are in IndexedDB, the key as the browser's own
+// object, which cannot be taken out. It is never sent anywhere: this is the
+// device's own, not a record.
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { decode, encode, utf8, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { type DataDb, openDataDb, type Sealed } from "./data-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
 import { VERSION } from "./version.ts";
 
@@ -17,20 +23,22 @@ declare module "cordis" {
   interface Context {
     data: DataService;
   }
+  interface Events {
+    /** A capability event: a plugin that keeps data another way gives the database for a space; undefined leaves it to `keep`. */
+    "data/db"(name: string): DataDb | undefined;
+  }
 }
 
 export interface DataConfig {
   /** Which space this instance keeps, such as "personal" or "health". */
   readonly space: string;
+  /** Where the data is kept between visits: "auto" (IndexedDB where the page has it), "indexeddb" or "memory". */
+  readonly keep: string;
+  /** The name of the database on this device; the space's name is added to it. */
+  readonly name: string;
 }
 
-/** One item as it is kept: only the type and key are in the clear. */
-export interface Sealed {
-  readonly type: string;
-  readonly key: string;
-  readonly iv: Uint8Array;
-  readonly ciphertext: Uint8Array;
-}
+export type { Sealed } from "./data-db.ts";
 
 export class DataError extends Error {
   override name = "DataError";
@@ -39,17 +47,35 @@ export class DataError extends Error {
 export class DataService extends Service implements AppFacing {
   static readonly about = { title: "数据", summary: "应用存在本机的数据，按空间加密", version: VERSION };
 
-  static readonly Config = fields<DataConfig>({ space: field.string("personal") });
+  static readonly Config = fields<DataConfig>({
+    space: field.string("personal"),
+    keep: field.string("auto"),
+    name: field.string("pol-data"),
+  });
 
   readonly [appSurface] = ["read", "write"];
   readonly space: string;
+  private readonly db: DataDb;
   private readonly key: Promise<CryptoKey>;
   private readonly items = new Map<string, Sealed>();
+  /** Done once what was kept before has been read. */
+  private readonly loaded: Promise<void>;
 
   constructor(ctx: Context, config: DataConfig) {
     super(ctx, "data");
     this.space = config.space;
-    this.key = crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const name = `${config.name}:${config.space}`;
+    const db = ctx.bail("data/db", name) ?? openDataDb(config.keep, name);
+    this.db = db;
+    this.key = db.key(() => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+    const items = this.items;
+    this.loaded = db.load().then((kept) => {
+      for (const item of kept) items.set(`${item.type}\u0000${item.key}`, item);
+    });
+    // A database that cannot be read is told when an app first reads or writes, not as a rejection nobody waits for.
+    this.loaded.catch(() => undefined);
+    this.key.catch(() => undefined);
+    ctx.effect(() => () => db.close(), "data.db");
   }
 
   /** Keeps one item, if the calling app may write this type. */
@@ -63,12 +89,16 @@ export class DataService extends Service implements AppFacing {
       await this.key,
       encode(value).slice(),
     );
-    this.items.set(`${type}\u0000${key}`, { type, key, iv, ciphertext: new Uint8Array(sealed) });
+    await this.loaded;
+    const item: Sealed = { type, key, iv, ciphertext: new Uint8Array(sealed) };
+    this.items.set(`${type}\u0000${key}`, item);
+    await this.db.put(item);
   }
 
   /** The items of a type, if the calling app may read it; otherwise none. */
   async read(type: string): Promise<{ key: string; value: ValueMap }[]> {
     if (!grantedList(grantOf(this.ctx, "data"), "read").includes(type)) return [];
+    await this.loaded;
     const out: { key: string; value: ValueMap }[] = [];
     for (const item of this.items.values()) {
       if (item.type !== type) continue;

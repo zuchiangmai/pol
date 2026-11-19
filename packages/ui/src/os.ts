@@ -92,6 +92,13 @@ export interface ViewOs {
   go(path: string, opts?: { replace?: boolean }): void;
   /** Slides a sheet up from the foot of the page (V0.2's os.sheet); what it returns closes it. */
   sheet(html: string, onMount?: SheetMount, opts?: { keep?: boolean }): () => void;
+  /**
+   * An address an <img>, <audio> or <a> can show for a file, by the CID a
+   * record gave: from this device when it holds the bytes, else fetched from
+   * the city's host and kept. `release` it when it has left the page.
+   * Undefined when neither has the file. Keeping a file is the app's side.
+   */
+  file(cid: string, type?: string): Promise<{ url: string; release(): void } | undefined>;
   /** Calls `changed` when records change, once for each batch; what it returns stops it. The patterns are V0.2's and are not looked at. */
   onBatch(patterns: string | readonly string[], changed: () => void): () => void;
   /** A number that grows whenever records change. */
