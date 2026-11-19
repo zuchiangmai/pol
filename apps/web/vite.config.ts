@@ -44,6 +44,8 @@ export default defineConfig({
     proxy: {
       "/.well-known": { target: host, changeOrigin: false },
       "/relay": { target: relay, ws: true, changeOrigin: false },
+      // iroh in the browser times its way to the relay with /ping.
+      "/ping": { target: relay, changeOrigin: false },
     },
   },
   plugins: [precacheList()],
