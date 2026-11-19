@@ -1460,3 +1460,41 @@
   flex: 1;
   min-width: 0;
 }
+
+/* 没有图的那一枚纪念章：文字日戳（V0.2 lib/stamp.js 的 dateStamp）。双线方框，上沿城名、中间活动名、下沿日期；
+   底色、墨色取城的色相（--h）。V0.2 画成 SVG，pol 的页面画不了 SVG，这里用字和两道框线画同一个样子 */
+.pp-ds {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: center;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 10px 8px;
+  background: hsl(var(--h) 40% 92%);
+  color: hsl(var(--h) 42% 32%);
+  text-align: center;
+  font-weight: 700;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-radius: 12px;
+  outline: 1px solid currentColor;
+  outline-offset: -6px;
+}
+.pp-ds small {
+  font-size: 7.5px;
+  letter-spacing: 0.24em;
+  line-height: 1.2;
+}
+.pp-ds small.mono {
+  letter-spacing: 0.02em;
+}
+.pp-ds strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 1.26;
+  word-break: break-all;
+}

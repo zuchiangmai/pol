@@ -18,10 +18,12 @@ import { type City, readCity, type View, v } from "@pol/device";
 import { base64urlEncode, bodyCid, Cid, encode, fromHex, hasRole, INVITE_TYPE, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
+import { type Badge, openBadge, readBadges, stampDate } from "./badges.ts";
 import { type Checked, checkCode, PASSPORT_TYPE, whyNotChecked } from "./check.ts";
 import { type Invitation, readInvitation, whyNot } from "./invite.ts";
 import { openScanner } from "./scan.ts";
 
+export { type Badge, badgesOf, stampDate } from "./badges.ts";
 export { type Checked, CODE_MS, checkCode, PASSPORT_TYPE } from "./check.ts";
 export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 
@@ -65,6 +67,12 @@ declare module "cordis" {
   }
 }
 
+/** A keepsake's day under its stamp, as V0.2 wrote it: 9月15日. */
+function monthDay(b: Badge): string {
+  const [, m = "", d = ""] = stampDate(b).split(".");
+  return `${Number(m)}月${Number(d)}日`;
+}
+
 /** A city's hue on its visa page, from its DID, as V0.2 coloured each city's paper by its fingerprint. */
 export function hue(city: string): number {
   let h = 0;
@@ -96,6 +104,10 @@ export function apply(ctx: Context, config: Config): void {
   let checked: string | undefined;
   /** 相遇: the person whose code was just checked, drawn over the booklet (V0.2's Met, its upper half). */
   let met: Extract<Checked, { ok: true }> | undefined;
+  /** 纪念章 by city, worked out from the city's ev/* records at each read (badges.ts); none is kept as a record. */
+  const badges = new Map<string, readonly Badge[]>();
+  /** The visa page turned over to its album (V0.2's /passport/<城>/medals). */
+  let turned: string | undefined;
   let loading = false;
   let loadedAt = 0;
 
@@ -125,6 +137,10 @@ export function apply(ctx: Context, config: Config): void {
           const town = await readCity(ctx.store, city);
           towns.set(city, town);
           errors.delete(city);
+          if (did) {
+            const reviewers = new Set([...town.state.roles].filter(([, r]) => r.has("curator") || r.has("coordinator")).map(([w]) => w));
+            badges.set(city, await readBadges(ctx.store, did, city, reviewers));
+          }
           const inv = held.get(city);
           if (inv) {
             if (did && town.state.residents.has(did)) held.delete(city);
@@ -296,7 +312,21 @@ export function apply(ctx: Context, config: Config): void {
       v("div", { class: "pp-photo" }, v("sigil", { value: did, size: 132 })),
       v("h2", { class: "pp-name none" }, "持照人"),
       v("p", { class: "pp-id mono" }, `${did.slice(0, 24)}…`),
-      v("dl", { class: "pp-facts" }, v("div", {}, v("dt", {}, "签证"), v("dd", {}, visas))),
+      v(
+        "dl",
+        { class: "pp-facts" },
+        v("div", {}, v("dt", {}, "签证"), v("dd", {}, visas)),
+        v(
+          "div",
+          {},
+          v("dt", {}, "纪念章"),
+          v(
+            "dd",
+            {},
+            [...badges.values()].reduce((n, l) => n + l.length, 0),
+          ),
+        ),
+      ),
       v(
         "button",
         {
@@ -362,7 +392,10 @@ export function apply(ctx: Context, config: Config): void {
     );
     return v(
       "article",
-      { class: `pp-page pp-visa pp-turn${visit ? " visit" : ""}${inv ? " wait" : ""}`, vars: { "--h": hue(city) } },
+      {
+        class: `pp-page pp-visa pp-turn${turned === city ? " turned" : ""}${visit ? " visit" : ""}${inv ? " wait" : ""}`,
+        vars: { "--h": hue(city) },
+      },
       v(
         "div",
         { class: "pp-card" },
@@ -386,6 +419,7 @@ export function apply(ctx: Context, config: Config): void {
               v("p", {}, inv ? (by ? `${by.slice(0, 16)}… 邀请你` : "邀请你入城") : line),
             ),
           ),
+          did && medalRow(city),
           v("span", { class: "pp-seal" }, coordinator ? "协调者" : resident ? "居民" : inv ? "待领取" : "参观"),
           v(
             "div",
@@ -436,7 +470,134 @@ export function apply(ctx: Context, config: Config): void {
           visit && v("p", { class: "pp-to" }, "发送至本城"),
           error && v("p", { class: "pp-to" }, error),
         ),
+        did && album(city),
       ),
+    );
+  }
+
+  /** 纪念章 on a visa's front: the latest few, how many; pressing it turns the page over (V0.2's MedalRow). */
+  function medalRow(city: string): View {
+    const list = badges.get(city) ?? [];
+    return v(
+      "button",
+      {
+        class: "pp-medals",
+        onClick: () => {
+          turned = city;
+        },
+      },
+      list.length > 0 &&
+        v(
+          "span",
+          { class: "pp-mini" },
+          list
+            .slice(-5)
+            .reverse()
+            .map(() => v("span", {}, v("sigil", { value: city, size: 22 }))),
+        ),
+      v("span", {}, "纪念章 ", v("b", {}, list.length)),
+    );
+  }
+
+  /** The back of a visa: the city's album, a stamp for each event the person was checked in at, earliest first (No.01 on). */
+  function album(city: string): View {
+    const list = badges.get(city) ?? [];
+    return v(
+      "div",
+      { class: "pp-face pp-back" },
+      v("p", { class: "pp-kicker" }, "纪念章"),
+      v(
+        "div",
+        { class: "pp-city pp-album-head" },
+        v("sigil", { value: city, size: 44 }),
+        v("div", { class: "grow" }, v("h2", {}, label(city))),
+      ),
+      list.length > 0
+        ? v(
+            "div",
+            { class: "pp-sheet" },
+            list.map((b, i) =>
+              v(
+                "div",
+                { class: "pp-slot" },
+                v("span", { class: "pp-st" }, stamp(b, `No.${String(i + 1).padStart(2, "0")}`)),
+                v("b", {}, b.title || "未命名活动"),
+                v("span", { class: "pp-slot-d" }, monthDay(b)),
+              ),
+            ),
+          )
+        : v("p", { class: "pp-empty" }, "暂无纪念章"),
+      list.length > 0 &&
+        v(
+          "button",
+          {
+            class: "link",
+            onClick: act(
+              async () => openBadge(list[0] as Badge),
+              (t) => errors.set(`${city}/album`, t),
+            ),
+          },
+          "导出凭证",
+        ),
+      errors.get(`${city}/album`) && v("p", { class: "pp-to" }, errors.get(`${city}/album`)),
+      v(
+        "button",
+        {
+          class: "link pp-back-to",
+          onClick: () => {
+            turned = undefined;
+          },
+        },
+        "返回签证页",
+      ),
+    );
+  }
+
+  /**
+   * One keepsake as V0.2 drew it without a picture: a stamp whose face is a
+   * date stamp (the city, the event, the day; ink from the city's hue) and a
+   * band with the city and its number. The hosts' picked picture is not drawn:
+   * pol's page draws no images (packages/device view.ts has no img).
+   */
+  function stamp(b: Badge, no: string): View {
+    return v(
+      "span",
+      { class: "v02" },
+      v(
+        "span",
+        { class: "stamp-at" },
+        v(
+          "span",
+          { class: "stamp-sh" },
+          v(
+            "span",
+            { class: "stamp" },
+            v(
+              "span",
+              { class: "stamp-pic" },
+              v(
+                "span",
+                { class: "pp-ds", vars: { "--h": hue(b.city) } },
+                v("small", {}, [...label(b.city)].slice(0, 8).join("")),
+                v("strong", {}, b.title || "未命名活动"),
+                v("small", { class: "mono" }, stampDate(b)),
+              ),
+            ),
+            v("span", { class: "stamp-band" }, v("span", {}, label(b.city)), v("b", {}, no)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** 驻留凭证 (V0.2's StayPage): pol has no residency programmes, so the page says there are none. */
+  function stays(): View {
+    return v(
+      "article",
+      { class: "pp-page pp-visa pp-stay", vars: { "--h": 210 } },
+      v("p", { class: "pp-kicker" }, "驻留凭证"),
+      v("p", { class: "pp-empty" }, "暂无驻留凭证"),
+      v("p", { class: "pp-to" }, "本城还没有驻留计划"),
     );
   }
 
@@ -572,7 +733,7 @@ export function apply(ctx: Context, config: Config): void {
   function pages(did: string | undefined): View[] {
     // A guest checks others' codes too: 查验 needs no identity (check.ts).
     if (!did) return [guest(), ...[...held.keys()].map((c) => visa(c, undefined)), sheet()];
-    return [holder(did), ...(cities.length > 0 ? cities.map((c) => visa(c, did)) : [blank()]), sheet()];
+    return [holder(did), ...(cities.length > 0 ? cities.map((c) => visa(c, did)) : [blank()]), stays(), sheet()];
   }
   const last = (did: string | undefined): number => pages(did).length - 1;
 

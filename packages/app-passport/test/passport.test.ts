@@ -277,4 +277,28 @@ test("anyone checks a visa code by pol's rules: the signature, the time, and the
   expect(text(page())).toContain("相遇");
   expect(text(page())).toContain("本城 · 协调者");
   expect(text(page())).toContain("本人");
-});
+
+  // She hosts an event and checks herself in at the door: a keepsake on the back of her visa, worked out from ev/seen.
+  const day = Date.UTC(2026, 8, 15, 10);
+  await granted(["ev/event", "ev/seen"], async (s) => {
+    await s.write({
+      type: "ev/event",
+      key: "talk",
+      to: city,
+      body: { title: "读书会", start: day, end: day + 3_600_000, place: "", about: "" },
+    });
+    await s.write({ type: "ev/seen", key: `talk~${ada.did}`, to: city, body: { who: ada.did, event: `${ada.did}~talk`, how: "scan" } });
+  });
+  const turnOver = find(page(), "返回签证页");
+  expect(turnOver).toBeDefined();
+  await vi.waitFor(
+    () => {
+      page();
+      expect(text(page())).toContain("纪念章 1");
+    },
+    { timeout: 8000, interval: 500 },
+  );
+  expect(text(page())).toContain("读书会");
+  expect(text(page())).toContain("No.01");
+  expect(text(page())).toContain("2026.09.15");
+}, 20_000);
