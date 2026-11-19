@@ -106,6 +106,35 @@ export interface ViewOs {
   readonly city: OsCityWindow;
   /** V0.2's window onto who knows whom. Only `on` is here: it tells when a person's name became known. */
   readonly circle: { on(changed: () => void): () => void };
+  /**
+   * How many things wait for the person in this app, drawn as a red count on its desktop tile; 0 draws none.
+   * `label` is the tile's small line instead (at most 20 characters, e.g. 「33 场待审核」).
+   * The shell's os always has it; it is optional so that an os a view's test makes need not.
+   */
+  waiting?(n: number, label?: string): void;
+  /** Whether there is something the person has not seen: a dot on the app's desktop tile. Optional as `waiting` is. */
+  unread?(on: boolean): void;
+}
+
+/** What an app told the desktop about itself through `waiting` and `unread`. */
+export interface AppSignal {
+  readonly waiting: number;
+  readonly label: string;
+  readonly unread: boolean;
+}
+
+/** The longest line `waiting` puts on a tile (V0.2's). */
+export const WAIT_LABEL_MAX = 20;
+
+/** An app's signal after it said `waiting(n, label)` or `unread(on)`; numbers that are not counts are 0. */
+export function signalled(
+  was: AppSignal | undefined,
+  said: { readonly waiting: number; readonly label?: string } | { readonly unread: boolean },
+): AppSignal {
+  const base: AppSignal = was ?? { waiting: 0, label: "", unread: false };
+  if ("unread" in said) return { ...base, unread: said.unread === true };
+  const n = Number.isFinite(said.waiting) && said.waiting > 0 ? Math.floor(said.waiting) : 0;
+  return { ...base, waiting: n, label: n > 0 ? [...String(said.label ?? "")].slice(0, WAIT_LABEL_MAX).join("") : "" };
 }
 
 /** How a person is shown when no name is known: the last six characters of their DID. */

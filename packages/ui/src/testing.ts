@@ -52,6 +52,8 @@ export function standInOs(over: Partial<Omit<ViewOs, "city">> & { readonly city?
     onBatch: none,
     versionOf: () => 0,
     circle: { on: none },
+    waiting: () => {},
+    unread: () => {},
     ...rest,
     city: {
       now: () => null,
