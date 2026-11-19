@@ -10,7 +10,7 @@
 // Zu narrows DRISL further: no floats at all, integers within signed 64 bits,
 // and only the DASL CIDs of cid.ts inside tag 42.
 
-import { compareBytes, concat, fromUtf8, isWellFormed, utf8 } from "./bytes.ts";
+import { compareBytes, concatAll, fromUtf8, isWellFormed, utf8 } from "./bytes.ts";
 import { Cid } from "./cid.ts";
 
 export type Value = null | boolean | number | bigint | string | Uint8Array | Cid | Value[] | ValueMap;
@@ -26,7 +26,8 @@ const INT64_MIN = -(2n ** 63n);
 export function encode(value: Value): Uint8Array {
   const parts: Uint8Array[] = [];
   write(value, parts, 0);
-  return concat(...parts);
+  // As a list: a page of large records is more parts than a call takes as arguments.
+  return concatAll(parts);
 }
 
 function head(major: number, n: number | bigint): Uint8Array {

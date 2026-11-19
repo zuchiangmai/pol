@@ -120,6 +120,18 @@ export const Config = fields<Config>({
 /** The city's own record of its name (packages/host cities.ts). */
 const CITY_CARD_TYPE = "pol/city";
 const CITY_CARD_KEY = "card";
+/**
+ * How soon a first visit wants a kind of entry of the city's reading: the calendar, then names, then the archive,
+ * then recordings. The sort is stable, so within a kind the order of the conversion stays.
+ */
+function urgency(type: string): number {
+  if (type.startsWith("tape/")) return 0;
+  if (type.startsWith("arc/")) return 1;
+  if (type === "site/card") return 3;
+  if (type.startsWith("ev/")) return type === "ev/event" ? 5 : 4;
+  return 2;
+}
+
 /** A default install in the city's workshop (packages/device market.ts DEFAULT_TYPE): by the city, at the path of the app's ID. */
 const DEFAULT_TYPE = "app/default";
 /** The host's word for a record, or "same": its path holds this body already. */
@@ -549,7 +561,10 @@ export function apply(ctx: Context, config: Config): void {
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
-    const entries = reading.done.map((x) => ({ type: AS_TYPE, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
+    // A device reads a set from the newest record back, and a first visit wants the calendar and people's names
+    // before a recording's parts: what is wanted first is signed last. (Recordings are most of the entries.)
+    const ordered = [...reading.done].sort((x, y) => urgency(x.type) - urgency(y.type));
+    const entries = ordered.map((x) => ({ type: AS_TYPE, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
     const asWords = await whileBusy(entries, keepAsCity);
     const as: Report["as"] = {
       signed: 0,
@@ -562,7 +577,7 @@ export function apply(ctx: Context, config: Config): void {
       ms: 0,
     };
     asWords.forEach((w, i) => {
-      const x = reading.done[i] as (typeof reading.done)[number];
+      const x = ordered[i] as (typeof ordered)[number];
       as.byType[x.type] = (as.byType[x.type] ?? 0) + 1;
       if (w === "same") as.same++;
       else if (w === "ok") as.signed++;
