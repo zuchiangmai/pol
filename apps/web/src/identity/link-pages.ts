@@ -1,21 +1,22 @@
-// 连接新设备 (V0.2's words) over specs/login.md "Between Devices": the new
-// device shows its code as a QR code and as text to copy; the device that holds
-// the identity scans it with the camera, or takes the pasted text. Both then
-// show the same six digits (link-check.ts): the giving device before it hands
-// the key over, the new device before it takes the key. A different number on
-// the new device means someone else's identity arrived: it is not taken.
+// 连接新设备 over specs/login.md "Between Devices". The new device shows its
+// code as a QR code (receivePanel). A device that holds the identity reads it
+// either with the phone's own camera — the code is the relay room's address,
+// and the host sends a browser that opens it on to /link (packages/host
+// relay.ts; linkPanel) — or with the viewfinder of 交给另一台设备 (givePanel).
+// Both ask the same question before anything is handed over (confirmGive): the
+// new device's city and site (specs/did.md), and one button. Both devices then
+// show the same six digits (link-check.ts); the new device takes the key only
+// when the person says they match.
 
 import { domain } from "@pol/ui/words";
 import { keyMessage, type LoginCode, readKeyMessage, readLoginCode, sealKey, unsealKey } from "@pol/zu";
-import { h, messageOf } from "./dom.ts";
+import { type Child, h, messageOf } from "./dom.ts";
 import { checkNumber, epkOf, spaced } from "./link-check.ts";
 import "./identity.css";
 
 const tId = domain("pol-identity");
 const tKernel = domain("kernel");
 const tHealth = domain("health");
-const tIdentity = domain("identity");
-const tOs = domain("os");
 
 /** V0.2's QR code and viewfinder (packages/ui/src/v02/lib/ui.js), passed in so tests need no camera. */
 export interface Kit {
@@ -25,9 +26,25 @@ export interface Kit {
 
 export interface Panel {
   readonly el: HTMLElement;
-  /** Closes the camera and stops waiting; called when the person leaves the page. */
+  /** Closes the camera, stops the countdown and stops waiting; called when the person leaves the page. */
   readonly stop: () => void;
 }
+
+/** How long a code lasts: the relay forgets a room 5 minutes after the first request for it (login.md "The Relay"). */
+export const CODE_MS = 5 * 60_000;
+
+const clock = (ms: number): string => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+const fill = (box: HTMLElement, ...children: Child[]): void =>
+  box.replaceChildren(...children.filter((c): c is Node | string => Boolean(c)));
+
+const row = (...buttons: HTMLElement[]): HTMLElement => h("div", { class: "row" }, ...buttons);
+
+const button = (label: string, primary: boolean, onclick?: () => void): HTMLButtonElement =>
+  h("button", { class: primary ? "btn primary" : "btn", type: "button", ...(onclick ? { onclick } : {}) }, label);
 
 async function copy(text: string, say: HTMLElement): Promise<void> {
   try {
@@ -44,39 +61,51 @@ export interface ReceiveEnv {
   readonly wait: (roomUrl: string, signal: AbortSignal) => Promise<Uint8Array | undefined>;
   /** Checks and keeps a key message (login.md "Receiving the Key"). */
   readonly accept: (bytes: Uint8Array) => Promise<void>;
+  /** The identity this device holds now, which taking the key replaces (login.md "Implementation Notes"). */
+  readonly current?: () => Promise<string | undefined>;
+  readonly now?: () => number;
 }
 
-/** The new device: 显示码, then the number to compare and the identity it would become. */
+/** The new device: its code at once with the time it has left, then the number to compare and the identity it becomes. */
 export function receivePanel(env: ReceiveEnv): Panel {
+  const now = env.now ?? Date.now;
   const box = h("div", { class: "id-link" });
   const status = h("p", { class: "muted id-status" });
   status.setAttribute("aria-live", "polite");
   let ctrl = new AbortController();
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  const stopTicking = (): void => {
+    if (ticking !== undefined) clearInterval(ticking);
+    ticking = undefined;
+  };
+  const again = (): HTMLElement => row(button(tKernel("重新生成"), true, () => void begin()));
 
   const start = async (): Promise<void> => {
     ctrl.abort();
+    stopTicking();
     const mine = new AbortController();
     ctrl = mine;
     status.textContent = "";
     const code = await env.newCode();
+    const until = now() + CODE_MS;
     const qrBox = h("div", { class: "id-qr" });
-    const text = h("p", { class: "mono" }, code.url);
+    const bar = h("i", {});
+    const left = h("span", {});
+    const show = (): void => {
+      const ms = until - now();
+      left.textContent = tId("{time} 后失效", { time: clock(ms) });
+      bar.style.width = `${Math.max(0, Math.min(100, (ms / CODE_MS) * 100))}%`;
+    };
+    show();
+    ticking = setInterval(show, 1000);
     const copied = h("p", { class: "muted" });
-    box.replaceChildren(
-      h("h2", {}, tKernel("用已登录的设备扫描此码")),
+    fill(
+      box,
+      h("h2", {}, tId("用手机扫码登录")),
       qrBox,
-      h(
-        "ol",
-        {},
-        h("li", {}, tId("在已登录的设备上打开「身份」")),
-        h("li", {}, tId("点「交给另一台设备」，扫这个码；没有相机的，复制下面这段码粘过去")),
-      ),
-      text,
-      h(
-        "div",
-        { class: "row" },
-        h("button", { class: "btn", type: "button", onclick: () => void copy(code.url, copied) }, tKernel("复制码")),
-      ),
+      h("p", { class: "id-lead" }, tId("用已登录的手机打开相机，对准此码。")),
+      h("p", { class: "id-left" }, h("span", { class: "id-bar" }, bar), left),
+      row(button(tId("复制链接"), false, () => void copy(code.url, copied))),
       copied,
     );
     void env
@@ -92,40 +121,31 @@ export function receivePanel(env: ReceiveEnv): Panel {
       );
     const sealed = await env.wait(code.roomUrl, mine.signal).catch(() => undefined);
     if (mine.signal.aborted) return;
-    if (!sealed) {
-      box.replaceChildren(
-        h("h2", {}, tKernel("此码已失效")),
-        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, tKernel("重新生成"))),
-      );
-      return;
-    }
+    stopTicking();
+    if (!sealed) return fill(box, h("h2", {}, tId("码已过期")), again());
     const opened = await unsealKey(code, sealed);
     const epk = epkOf(sealed);
     const msg = opened && readKeyMessage(opened);
     if (!opened || !epk || !msg) {
-      box.replaceChildren(
-        h("h2", {}, tKernel("解密失败，请重试")),
-        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, tKernel("重新生成"))),
-      );
-      return;
+      return fill(box, h("h2", {}, tId("无法登录")), h("p", { class: "muted" }, tId("收到的信息无法验证。请重新扫码。")), again());
     }
     const number = spaced(checkNumber(code.publicKey, epk));
-    const yes = h("button", { class: "btn primary" }, tId("一致，登录"));
-    const no = h("button", { class: "btn" }, tKernel("不一致"));
-    box.replaceChildren(
-      h("h2", {}, tKernel("请核对两台设备上的数字是否一致")),
+    const here = await env.current?.().catch(() => undefined);
+    const yes = button(tId("一致，登录"), true);
+    const no = button(tKernel("不一致"), false);
+    fill(
+      box,
+      h("h2", {}, tId("登录这台设备")),
+      h("p", { class: "muted" }, tId("已登录的设备上显示的也是这串数字吗？")),
       h("p", { class: "id-code" }, number),
-      h("p", { class: "muted" }, tId("将以这个身份登录：")),
+      h("p", { class: "muted" }, tId("以这个身份登录：")),
       h("p", { class: "mono" }, msg.did),
-      h("div", { class: "row" }, no, yes),
+      here !== undefined && here !== msg.did && h("p", { class: "id-warn" }, tId("这台设备上现在的身份会被替换。")),
+      row(no, yes),
     );
     no.onclick = () => {
       opened.fill(0);
-      box.replaceChildren(
-        h("h2", {}, tKernel("数字不一致，已取消移交")),
-        h("p", { class: "muted" }, tId("收到的身份没有用。可能有人拍下了这个码抢先连上；请重新生成一个码，在身边扫。")),
-        h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => void start() }, tKernel("重新生成"))),
-      );
+      fill(box, h("h2", {}, tId("为安全起见，已取消登录")), h("p", { class: "muted" }, tId("数字不一致。请重新生成码再试。")), again());
     };
     yes.onclick = async () => {
       yes.disabled = true;
@@ -137,34 +157,102 @@ export function receivePanel(env: ReceiveEnv): Panel {
       }
     };
   };
+  const begin = (): Promise<void> =>
+    start().catch((err: unknown) => {
+      status.textContent = messageOf(err);
+    });
 
-  box.append(h("div", { class: "row" }, h("button", { class: "btn", onclick: () => void start() }, tId("显示码"))));
-  return { el: h("div", {}, box, status), stop: () => ctrl.abort() };
+  void begin();
+  return {
+    el: h("div", {}, box, status),
+    stop: () => {
+      ctrl.abort();
+      stopTicking();
+    },
+  };
 }
 
 export interface GiveEnv {
-  readonly kit: () => Promise<Pick<Kit, "lens">>;
   readonly did: string;
   readonly secret: Uint8Array;
   readonly post: (roomUrl: string, sealed: Uint8Array) => Promise<void>;
+  /** The person's name in the city, when it can be read. */
+  readonly name: () => Promise<string | undefined>;
+  /** The name of the city a site belongs to, said with the site the key goes to (did.md "Login"). */
+  readonly cityOf: (origin: string) => Promise<string | undefined>;
+  /** Back to where the person came from, once done or cancelled. */
+  readonly done: () => void;
 }
 
-/** The device that holds the identity: scan or paste the new device's code, see who receives it and the number, hand over. */
-export function givePanel(env: GiveEnv): Panel {
+/**
+ * Asks before the key leaves (did.md: opening a page or scanning a code hands nothing over): which city and site the
+ * new device logs in at, then one button. 允许 sends the sealed key and shows the number the new device should show.
+ */
+async function confirmGive(box: HTMLElement, env: GiveEnv, code: string): Promise<void> {
+  const { origin, publicKey } = readLoginCode(code);
+  const [name, city] = await Promise.all([env.name().catch(() => undefined), env.cityOf(origin).catch(() => undefined)]);
+  const { roomUrl, sealed } = await sealKey(code, keyMessage(env.did, env.secret));
+  const epk = epkOf(sealed);
+  if (!epk) throw new Error("sealing gave no public key");
+  const number = spaced(checkNumber(publicKey, epk));
+  const allow = button(tId("允许"), true);
+  const cancel = button(tKernel("取消"), false);
+  const where = h("dl", { class: "id-rows" });
+  if (city) where.append(h("dt", {}, tId("城")), h("dd", {}, city));
+  where.append(h("dt", {}, tId("网址")), h("dd", {}, new URL(origin).host));
+  fill(
+    box,
+    h("h2", {}, name ? tId("让新设备登录「{name}」？", { name }) : tId("让新设备登录你的身份？")),
+    h("p", { class: "muted" }, tId("登录后，那台设备能以你的身份操作。")),
+    where,
+    row(cancel, allow),
+  );
+  cancel.onclick = () => {
+    sealed.fill(0);
+    env.done();
+  };
+  allow.onclick = async () => {
+    allow.disabled = true;
+    cancel.disabled = true;
+    try {
+      await env.post(roomUrl, sealed);
+      fill(
+        box,
+        h("h2", {}, tId("核对数字")),
+        h("p", { class: "muted" }, tId("新设备上应显示相同的数字。")),
+        h("p", { class: "id-code" }, number),
+        row(button(tId("完成"), true, env.done)),
+      );
+    } catch (err) {
+      const why = messageOf(err);
+      const used = /409|used already/.test(why);
+      fill(
+        box,
+        h("h2", {}, used ? tId("这个码已用过") : tId("没有交出")),
+        h("p", { class: "muted" }, used ? tId("请在新设备上重新生成。") : why),
+        row(button(tId("好"), true, env.done)),
+      );
+    }
+  };
+}
+
+export interface ScanEnv extends GiveEnv {
+  readonly kit: () => Promise<Pick<Kit, "lens">>;
+}
+
+/** 交给另一台设备: the viewfinder, for a phone whose own camera opens a browser that does not hold the identity. */
+export function givePanel(env: ScanEnv): Panel {
   let closeCamera: (() => void) | undefined;
   let taken = false;
   const cam = h("div", { class: "id-cam" });
-  const paste = h("textarea", { rows: 3, placeholder: tOs("粘贴码") });
   const status = h("p", { class: "muted id-status" });
   status.setAttribute("aria-live", "polite");
-  const next = h("button", { class: "btn primary" }, tKernel("下一步"));
-  const box = h("div", { class: "id-link" }, h("h2", {}, tIdentity("扫描新设备上的码")), cam, paste, h("div", { class: "row" }, next));
+  const box = h("div", { class: "id-link" }, cam);
 
-  const take = async (code: string): Promise<void> => {
+  const take = (code: string): void => {
     if (taken) return;
-    let origin: string;
     try {
-      origin = readLoginCode(code).origin;
+      readLoginCode(code);
     } catch {
       status.textContent = tKernel("此码无效");
       return;
@@ -172,53 +260,65 @@ export function givePanel(env: GiveEnv): Panel {
     taken = true;
     closeCamera?.();
     status.textContent = "";
-    const codeKey = readLoginCode(code).publicKey;
-    const { roomUrl, sealed } = await sealKey(code, keyMessage(env.did, env.secret));
-    const epk = epkOf(sealed);
-    if (!epk) throw new Error("sealing gave no public key");
-    const number = spaced(checkNumber(codeKey, epk));
-    const give = h("button", { class: "btn primary" }, tId("交出"));
-    const cancel = h("button", { class: "btn" }, tKernel("取消"));
-    box.replaceChildren(
-      h("h2", {}, tId("把这个身份交给 {origin}？", { origin })),
-      h("p", { class: "muted" }, tId("交出后，新设备上会显示下面的数字。一致，才在新设备上点「一致，登录」；不一致就点「不一致」。")),
-      h("p", { class: "id-code" }, number),
-      h("p", { class: "muted" }, tKernel("移交后，该设备可以你的身份签名")),
-      h("div", { class: "row" }, cancel, give),
-    );
-    cancel.onclick = () => {
-      sealed.fill(0);
-      box.replaceChildren(h("h2", {}, tId("已取消，没有交出")));
-    };
-    give.onclick = async () => {
-      give.disabled = true;
-      cancel.disabled = true;
-      try {
-        await env.post(roomUrl, sealed);
-        box.replaceChildren(
-          h("h2", {}, tId("已交出")),
-          h("p", {}, tKernel("请核对两台设备上的数字是否一致")),
-          h("p", { class: "id-code" }, number),
-        );
-      } catch (err) {
-        const why = messageOf(err);
-        status.textContent = /409|used already/.test(why) ? tId("这个码已经用过了，请在新设备上重新生成") : tId("移交失败：{why}", { why });
-
-        give.disabled = false;
-        cancel.disabled = false;
-      }
-    };
+    void confirmGive(box, env, code).catch((err: unknown) => {
+      status.textContent = messageOf(err);
+    });
   };
 
-  next.onclick = () => void take(paste.value.trim()).catch((err: unknown) => (status.textContent = messageOf(err)));
   void env.kit().then(
     (kit) => {
       if (taken) return;
-      closeCamera = kit.lens(cam, (code) => void take(code.trim()).catch((err: unknown) => (status.textContent = messageOf(err))));
+      closeCamera = kit.lens(cam, (code) => take(code.trim()));
     },
     () => {
       cam.hidden = true;
     },
   );
   return { el: h("div", {}, box, status), stop: () => closeCamera?.() };
+}
+
+export interface LinkEnv {
+  /** The code as the camera read it: the room's address with its key after the #. */
+  readonly code: string;
+  /** How to hand the identity over; undefined when this browser holds none. */
+  readonly give: GiveEnv | undefined;
+  /** This city's name, for the line that says which phone to use. */
+  readonly city: string;
+  /** What the city is called on a home screen (index.html's apple-mobile-web-app-title). */
+  readonly appName: string;
+}
+
+/** /link: what a phone's own camera opens. The same question as the viewfinder's; without an identity, where it is. */
+export function linkPanel(env: LinkEnv): Panel {
+  const box = h("div", { class: "id-link" });
+  let readable = true;
+  try {
+    readLoginCode(env.code);
+  } catch {
+    readable = false;
+  }
+  if (!readable) {
+    fill(box, h("h2", {}, tId("这个链接不完整")), h("p", { class: "muted" }, tId("请在新设备上重新生成码，再扫一次。")));
+  } else if (!env.give) {
+    fill(
+      box,
+      h("h2", {}, tId("这台设备还没有登录")),
+      h("p", { class: "muted" }, tId("请用已登录 {city} 的手机扫描这个码。", { city: env.city })),
+      h(
+        "div",
+        { class: "id-hint" },
+        h("strong", {}, tId("已把「{app}」添加到主屏幕？", { app: env.appName })),
+        h(
+          "p",
+          { class: "muted" },
+          tId("身份存在那里。请从主屏幕打开「{app}」，点右上角的头像，再点「交给另一台设备」。", { app: env.appName }),
+        ),
+      ),
+    );
+  } else {
+    void confirmGive(box, env.give, env.code).catch((err: unknown) => {
+      fill(box, h("h2", {}, tId("没有交出")), h("p", { class: "muted" }, messageOf(err)));
+    });
+  }
+  return { el: box, stop: () => {} };
 }

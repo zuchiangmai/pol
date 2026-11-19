@@ -125,8 +125,7 @@ export function continuePage(olds: readonly OldEntry[], env: ContinuePageEnv): H
   }
   const others = [
     h("button", { class: "btn", onclick: () => env.go("/new") }, tKernel("新建身份")),
-    h("button", { class: "btn", onclick: () => env.go("/receive") }, tKernel("登录已有账号")),
-    h("button", { class: "btn", onclick: () => env.go("/recover") }, tKernel("使用恢复密钥登录")),
+    h("button", { class: "btn", onclick: () => env.go("/receive") }, tKernel("登录")),
   ];
   buttons.push(...others);
 

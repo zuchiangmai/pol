@@ -3191,7 +3191,8 @@
   "1yprzcofej2": "Sin unidad",
   "20u0jh74cwy": "Algunos ya tienen un valor ese día",
   "1jserpg3dm0": "La unidad impresa es {unit}, distinta de la de este indicador. Compruébalo con el original antes de elegir",
-  "0q7ez82n5i0": "El código de identidad cambia al cambiar de teléfono. Para que el personal reemita los resultados no recibidos en el teléfono antiguo, primero lleve su identidad ZU al nuevo"
+  "0q7ez82n5i0": "El código de identidad cambia al cambiar de teléfono. Para que el personal reemita los resultados no recibidos en el teléfono antiguo, primero lleve su identidad ZU al nuevo",
+  "0xqupmiyh3q": "Registra en este dispositivo tu peso, presión arterial, glucosa, frecuencia cardíaca y otros datos de salud: introdúcelos a mano, impórtalos desde Apple Salud o fotografía un informe de laboratorio para leerlo (se procesa en el dispositivo). Los datos se guardan cifrados en este dispositivo, no en la nube; puedes hacer copias con contraseña o exportarlos a una hoja de cálculo."
  },
  "health-desk": {
   "1p39z4q6400": "Alojado · {name}",
