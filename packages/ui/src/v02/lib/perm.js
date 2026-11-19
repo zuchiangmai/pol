@@ -51,7 +51,9 @@ export function reach(manifest = {}) {
 
 /* 一条记录属于哪一类，说成一个词：活动、认识的人、城……应用自己起的类型就用它的前缀 */
 const NAMES = () => ({ "*": t("记录"), id: t("资料"), name: t("备注名"), link: t("友人"), polis: t("城"), ev: t("活动"), arc: t("档案馆"), site: t("网站"), garden: t("设计助手"), os: t("应用"), app: t("发布") });
-export const kindOf = (type) => NAMES()[String(type).split("/")[0]] || String(type).split("/")[0];
+/* pol 把 V0.2 的 polis/* 叫作 city/*（入城、角色、邀请）：说成同一个词 */
+const ALIAS = { city: "polis" };
+export const kindOf = (type) => { const p = String(type).split("/")[0]; return NAMES()[ALIAS[p] || p] || p; };
 /* 两类是不是碰到同一块：同一个前缀（ev/join 和 ev/* 是一块），或者有一边是 * */
 export const sameDomain = (a, b) => a === "*" || b === "*" || String(a).split("/")[0] === String(b).split("/")[0];
 
