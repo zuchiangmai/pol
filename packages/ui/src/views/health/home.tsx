@@ -262,6 +262,9 @@ export function Home(p: HomeProps) {
       {view === "broken" ? (
         <Notice title={t("无法打开本机数据库")} body={t("请重试，仍失败时请刷新页面")} action={<RetryButton onRetry={p.onRetry} trying={p.trying} />} />
       ) : null}
+      {view === "damaged" ? (
+        <Notice title={t("本机数据库可能已损坏")} body={t("为免继续写坏，没有打开它，数据也没有改动。可以在别的浏览器或设备上导入最近的备份")} />
+      ) : null}
 
       {view === "ready" && p.rows && !groups.length && !scans.length ? (
         <Notice title={t("暂无数据")} body={t("点击「记录」添加，或出示身份码领取检测结果")} />
@@ -427,7 +430,7 @@ export function DbPage({
   back,
   title,
 }: {
-  view: "busy" | "nostore" | "broken";
+  view: "busy" | "nostore" | "broken" | "damaged";
   onRetry: () => void;
   trying?: boolean;
   back?: () => void;
@@ -442,13 +445,16 @@ export function DbPage({
 }
 
 /** 库开不了时说的话（DbPage 和「更多」顶上共用） */
-export function DbNotice({ view, onRetry, trying }: { view: "busy" | "nostore" | "broken"; onRetry: () => void; trying?: boolean }) {
+export function DbNotice({ view, onRetry, trying }: { view: "busy" | "nostore" | "broken" | "damaged"; onRetry: () => void; trying?: boolean }) {
   return (
     <>
       {view === "busy" ? <Busy onRetry={onRetry} trying={trying} /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
         <Notice title={t("无法打开本机数据库")} body={t("请重试，仍失败时请刷新页面")} action={<RetryButton onRetry={onRetry} trying={trying} />} />
+      ) : null}
+      {view === "damaged" ? (
+        <Notice title={t("本机数据库可能已损坏")} body={t("为免继续写坏，没有打开它，数据也没有改动。可以在别的浏览器或设备上导入最近的备份")} />
       ) : null}
     </>
   );

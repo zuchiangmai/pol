@@ -3334,7 +3334,9 @@
   "19bl8nsu78g": "Components",
   "25usjpvfib3": "Full license texts",
   "1ienvyv7j2e": "About",
-  "0xqupmiyh3q": "Keep your weight, blood pressure, glucose, heart rate and other readings on this device: enter them by hand, import from Apple Health, or photograph a lab report to read it (done on the device). Data is encrypted and stored on this device, not in the cloud; back it up with a password or export it as a spreadsheet."
+  "0xqupmiyh3q": "Keep your weight, blood pressure, glucose, heart rate and other readings on this device: enter them by hand, import from Apple Health, or photograph a lab report to read it (done on the device). Data is encrypted and stored on this device, not in the cloud; back it up with a password or export it as a spreadsheet.",
+  "00tv2e3zok1": "The database on this device may be damaged",
+  "078m99k8o8m": "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device."
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",

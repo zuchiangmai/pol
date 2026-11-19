@@ -5,7 +5,7 @@
      3. 取 wasm、装 opfs-sahpool（目录 health/<身份号前 16 位>）、建加密 VFS、开库、建表或补目录、清崩溃残留。
    库密钥由主线程解封后经 init 消息交给这里：worker 拿不到 os。 */
 import init from "@aztec/sqlite3mc-wasm";
-import { createHandlers, openPrepared, type PlainFiles } from "./db/handlers.ts";
+import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf } from "./db/key.ts";
 import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
@@ -54,6 +54,12 @@ async function start(uid: string, hexkey: string) {
     const sqlite3 = (await init({ locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p), print() {}, printErr() {} })) as unknown as WithPool;
     const pool = await sqlite3.installOpfsSAHPoolVfs({ name: "health", directory: `/${dirOf(uid)}`, initialCapacity: 12, clearOnInit: false });
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
+    /* A file that fails its check is left as it is: nothing is written to it, and the person is told */
+    const bad = quickCheck(db);
+    if (bad.length) {
+      db.close();
+      return fail("damaged", bad.join("; "));
+    }
     openPrepared(db);
     const files: PlainFiles = {
       path: (n) => `/${n}`,

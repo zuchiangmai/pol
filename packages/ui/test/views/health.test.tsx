@@ -177,3 +177,23 @@ test("隐私说明 says where the data lives and to back it up, and goes back to
   act(() => (page.querySelector(".h-top .h-back") as HTMLButtonElement).click());
   expect(went).toContain("health/more");
 });
+
+test("a database that fails its check is not opened: the page says so, offers no retry, and writes nothing", async () => {
+  const { api } = standInApi();
+  const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
+  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
+  const deps = await createDeps(shell, api, nowhere);
+  const { w, log } = loopback({ fail: { evt: "fail", code: "damaged", detail: "page 2: btree" } });
+  deps.db = createDbClient({ os: deps.os, spawn: () => w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  const home = mount(<HealthApp os={deps.os} sub="" deps={deps} />);
+  await settle(5);
+  expect(home.textContent).toContain("本机数据库可能已损坏");
+  expect(home.textContent).toContain("数据也没有改动");
+  expect(home.textContent).not.toContain("重试");
+  // Only the opening message went to the worker: no request followed it.
+  expect(log.filter((m) => !(m && typeof m === "object" && "init" in m))).toEqual([]);
+  const add = mount(<HealthApp os={deps.os} sub="add" deps={deps} />);
+  await settle(3);
+  expect(add.textContent).toContain("本机数据库可能已损坏");
+});

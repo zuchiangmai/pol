@@ -101,6 +101,18 @@ export interface Counts {
 }
 
 /** 新库建表灌目录；已有的库补外键、补新指标，再清崩溃残留。返回要删的文件（现在没有原始文件，总是空） */
+/** SQLite's own quick check of the file's structure, before anything is written to it: the problems it names, none when it is sound. */
+export function quickCheck(db: Db): string[] {
+  try {
+    const rows = db.all<Record<string, unknown>>("PRAGMA quick_check(5)");
+    const lines = rows.map((r) => String(Object.values(r)[0]));
+    return lines.length === 1 && lines[0] === "ok" ? [] : lines;
+  } catch (e) {
+    // A file too broken to be read through comes back as an error rather than as rows.
+    return [e instanceof Error ? e.message : String(e)];
+  }
+}
+
 export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
   const has = db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'metric'").length > 0;
   if (!has) initDb(db);

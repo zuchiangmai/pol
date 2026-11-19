@@ -163,9 +163,9 @@ export const sourceKind = (r: Pick<LatestRow, "connector">): SourceKind =>
   r.connector === "lab" || r.connector === "staff" || r.connector === "manual" || r.connector === "room" ? r.connector : "other";
 
 /** 对话框和横幅用的开库状态 */
-export type DbView = "opening" | "ready" | "busy" | "nostore" | "broken";
+export type DbView = "opening" | "ready" | "busy" | "nostore" | "broken" | "damaged";
 export function dbView(s: { state: string; code?: string }): DbView {
   if (s.state === "ready") return "ready";
-  if (s.state === "fail") return s.code === "busy" ? "busy" : s.code === "nostore" ? "nostore" : "broken";
+  if (s.state === "fail") return s.code === "busy" ? "busy" : s.code === "nostore" ? "nostore" : s.code === "damaged" ? "damaged" : "broken";
   return "opening";
 }
