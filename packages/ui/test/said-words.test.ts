@@ -58,9 +58,10 @@ interface Thrown {
 function thrownBy(app: string): Thrown[] {
   const paths = files(join(root, "market", app, "src"));
   const texts = new Map(paths.map((p) => [p, readFileSync(p, "utf8")]));
-  // The app's constants: a sentence, or a map of them.
+  // The app's constants, and those of the contracts apps import (app-kit views): a sentence, or a map of them.
   const named = new Map<string, string>();
-  for (const text of texts.values()) {
+  const shared = files(join(root, "packages/app-kit/src/views")).map((p) => readFileSync(p, "utf8"));
+  for (const text of [...shared, ...texts.values()]) {
     for (const m of text.matchAll(/const ([A-Z_]+) =\s*"((?:[^"\\]|\\.)*)"/g)) named.set(m[1] ?? "", unquote(m[2] ?? ""));
     for (const m of text.matchAll(/const ([A-Z_]+)(?::[^=]+)? = \{([^}]*)\}/g)) {
       for (const f of (m[2] ?? "").matchAll(/(\w+): "((?:[^"\\]|\\.)*)"/g)) named.set(`${m[1]}.${f[1]}`, unquote(f[2] ?? ""));
