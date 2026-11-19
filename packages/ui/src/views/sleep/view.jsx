@@ -34,6 +34,11 @@ export function SleepView({ os, sub, api }) {
   const tick = useTick(os, ["sleep/*", "id/*", "name/*"], { also: [api.watch] });
   const parts = (sub || "").split("/");
   const tab = parts[0] === "city" || parts[0] === "s" ? "city" : "me";
+  /* pol: when the city side has nothing to show (no share, no city, no share opened), a wide page is one column and
+     the city's note sits under the person's own, instead of a column of blank (sleep.css) */
+  const c = os.city.now();
+  const shares = useMemo(() => (c ? api.feed(c.id).length : 0), [tick, c?.id]);
+  const quiet = !(parts[0] === "s" && parts[1]) && shares === 0;
   const [drag, setDrag] = useState(false);
   const run = (fn) => async (...args) => { try { return await fn(...args); } catch (e) { os.toast(e.message, true); return false; } };
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
@@ -42,7 +47,7 @@ export function SleepView({ os, sub, api }) {
       onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setDrag(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }}
       onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setDrag(false); api.importFile(e.dataTransfer.files[0]); }}>
-      <div className="sl" data-tab={tab}>
+      <div className="sl" data-tab={tab} data-quiet={quiet ? "" : undefined}>
         <header className="sl-top">
           <button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button>
           <h1>{os.title()}</h1>

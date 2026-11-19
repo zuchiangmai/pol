@@ -4,6 +4,8 @@
 // over, shows the nights kept on this device and the residents' shares, and
 // its actions reach the app.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SleepApi, SleepNight, SleepShare, SleepSpan } from "@pol/app-kit/views/sleep";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -195,4 +197,27 @@ test("the city tab lists the residents' shares and opens one with its comments",
   expect(detail.querySelector(".sl-say p")?.textContent).toBe("早睡早起");
   // Written here and not yet kept by the city: the comment says so.
   expect(detail.querySelector(".sl-say .unsent")).not.toBeNull();
+});
+
+test("with nothing shared in the city, the page is one column with the city's note under the person's own", async () => {
+  const { api } = app();
+  // A share in the city: wide, the city has its own column.
+  const shared = await draw(api);
+  expect(shared.querySelector(".sl")?.hasAttribute("data-quiet")).toBe(false);
+  cleanup();
+
+  // Nothing shared: quiet, and the note is still there, in the city's part.
+  const none = await draw({ ...api, feed: () => [] });
+  expect(none.querySelector(".sl")?.hasAttribute("data-quiet")).toBe(true);
+  expect(none.querySelector(".sl-city .empty")?.textContent).toBe("城内暂无分享");
+  cleanup();
+
+  // A share opened is never quiet.
+  const opened = await draw(api, "s/did:zu:neighbour~2026-11-18");
+  expect(opened.querySelector(".sl")?.hasAttribute("data-quiet")).toBe(false);
+
+  // Wide and quiet, sleep.css puts 我 and 城内 in one column, one under the other; and no line is cut short.
+  const css = readFileSync(join(import.meta.dirname, "../../src/views/sleep/sleep.css"), "utf8");
+  expect(css).toMatch(/\.sl\[data-quiet\] \{ grid-template-columns: minmax\(0, 1fr\);[^}]*grid-template-areas: "top" "me" "city";/);
+  expect(css).not.toMatch(/text-overflow:\s*ellipsis/);
 });

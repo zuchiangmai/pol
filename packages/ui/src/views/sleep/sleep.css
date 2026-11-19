@@ -1,7 +1,8 @@
 /* 睡眠的样子：夜空色（图标的底色）的一块，月光的金做强调；下面的卡片跟着城的深浅主题走。
    指数按分数分四档上色：85 以上绿、70 以上月光金、50 以上琥珀、再低是珊瑚红。
    阶段：醒着橙、快速眼动青、浅睡蓝、深睡靛。
-   手机上一次一页（我 / 城里）；宽的时候（@container app ≥ 720px）左边是我，右边是城里。 */
+   手机上一次一页（我 / 城里）；宽的时候（@container app ≥ 720px）左边是我，右边是城里。
+   pol: wide with nothing shared in the city, one column (the end of this file). */
 .sl-frame { --night: #1C2541; --night2: #28356A; --moon: #F3D98B; --star: #E8ECF8; --dim: #A7B1D3;
   --k0: #F2A65A; --k1: #7C9BFF; --k2: #4F54D8; --k3: #7FD1F7;
   --a: #2F8F5B; --b: #A7801A; --c: #C8643C; --d: #B3402E; --sl: #3A4A8C; --sl-soft: color-mix(in srgb, #3A4A8C 10%, transparent); }
@@ -121,7 +122,7 @@
 .sl-row .sigil { border-radius: 12px; flex: none; }
 .sl-row .grow { min-width: 0; flex: 1; }
 .sl-row strong { display: block; font-weight: 600; }
-.sl-row .grow > span { display: block; color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-row .grow > span { display: block; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .sl-n { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--muted); }
 .sl-n svg { width: 15px; height: 15px; }
 
@@ -156,4 +157,13 @@
   .sl-pad { padding: calc(26px + env(safe-area-inset-top, 0px)) clamp(24px, 5cqi, 64px) 60px; max-width: 760px; }
   .sl-city .sl-back { display: none; }
   .sl-city:has(.sl-dcard) .sl-back { display: grid; }
+  /* pol: nothing shared in the city (data-quiet): one column, the person's own first and the city's note under it,
+     both 640px and centred, so the page leaves no blank column */
+  .sl[data-quiet] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "top" "me" "city"; height: auto; min-height: 100%; }
+  .sl[data-quiet] :is(.sl-me, .sl-city) { overflow: visible; }
+  .sl[data-quiet] :is(.sl-me, .sl-top) { border-right: 0; }
+  .sl[data-quiet] :is(.sl-body, .sl-city .sl-pad) { box-sizing: border-box; width: 100%; max-width: 640px; margin-inline: auto; }
+  .sl[data-quiet] .sl-body { padding-bottom: 24px; }
+  .sl[data-quiet] .sl-city .sl-pad { padding: 0 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
+  .sl[data-quiet] .sl-ch { margin-top: 0; padding-top: 20px; border-top: 1px solid var(--line); }
 }
