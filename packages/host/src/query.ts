@@ -1,6 +1,18 @@
 // Queries: GET /.well-known/zu-recs (specs/query.md).
 
-import { Cid, compareRecent, decode, type Header, type Held, isDid, isKey, isType, resolvePath, type ValueMap } from "@pol/zu";
+import {
+  Cid,
+  compareRecent,
+  decode,
+  decodeHeader,
+  type Header,
+  type Held,
+  isDid,
+  isKey,
+  isType,
+  resolvePath,
+  type ValueMap,
+} from "@pol/zu";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import type { Storage } from "./storage.ts";
@@ -85,17 +97,18 @@ function cursorOf(r: Held): string {
   return `${r.header.at}.${r.cid}`;
 }
 
-function afterCursor(from: string): (r: Held) => boolean {
+function parseCursor(from: string): { at: bigint; cid: Cid } {
   const dot = from.indexOf(".");
   if (dot < 0) throw new BadRequest("from is not a cursor of this host");
-  let at: bigint;
-  let cid: Cid;
   try {
-    at = BigInt(from.slice(0, dot));
-    cid = Cid.parse(from.slice(dot + 1));
+    return { at: BigInt(from.slice(0, dot)), cid: Cid.parse(from.slice(dot + 1)) };
   } catch {
     throw new BadRequest("from is not a cursor of this host");
   }
+}
+
+function afterCursor(from: string): (r: Held) => boolean {
+  const { at, cid } = parseCursor(from);
   const mark: Held = { cid, header: { at } as Header };
   return (r) => compareRecent(mark, r) < 0; // r comes after the mark in the answer's order
 }
@@ -105,10 +118,40 @@ export interface QueryOptions {
   maxN?: number;
 }
 
+/** Bodies of the records of a page, from their writers' stores. */
+function blocksOf(storage: Storage, page: Header[]): ValueMap {
+  const blocks: ValueMap = {};
+  for (const h of page) {
+    if (h.body === null) continue;
+    const bytes = storage.existing(h.by)?.getBody(h.body);
+    if (bytes) blocks[h.body.toString()] = decode(bytes);
+  }
+  return blocks;
+}
+
+/** A query with `all` across people: one range of the city-wide catalog, read from the cursor on. */
+function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
+  const from = q.from === undefined ? undefined : parseCursor(q.from);
+  const rows = storage.catalog.recent(q, limit + 1, from && { at: from.at, cid: from.cid.bytes });
+  const page = rows.slice(0, limit).map((r) => {
+    const h = decodeHeader(r.header);
+    if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
+    return h;
+  });
+  const answer: Answer = { recs: page };
+  const blocks = blocksOf(storage, page);
+  if (Object.keys(blocks).length > 0) answer.blocks = blocks;
+  const last = rows[limit - 1];
+  if (rows.length > limit && last) answer.next = `${last.at}.${Cid.fromBytes(last.cid)}`;
+  return answer;
+}
+
 export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answer {
   // "A query that gives neither by nor type is one a host may refuse."
   if (q.by === undefined && q.type === undefined) throw new BadRequest("give by or type");
-  const stores = q.by !== undefined ? [storage.existing(q.by)].filter((s) => s !== undefined) : storage.stores();
+  const limit = Math.min(q.n ?? opts.maxN ?? 100, opts.maxN ?? 100);
+  if (q.by === undefined && q.all) return fromCatalog(storage, q, limit);
+  const stores = q.by !== undefined ? [storage.existing(q.by)].filter((s) => s !== undefined) : storage.holders(q);
 
   let found: Held[] = [];
   for (const store of stores) {
@@ -129,16 +172,10 @@ export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answ
   found.sort(compareRecent);
   if (q.from !== undefined) found = found.filter(afterCursor(q.from));
 
-  const limit = Math.min(q.n ?? opts.maxN ?? 100, opts.maxN ?? 100);
   const page = found.slice(0, limit);
   const answer: Answer = { recs: page.map((r) => r.header) };
 
-  const blocks: ValueMap = {};
-  for (const r of page) {
-    if (r.header.body === null) continue;
-    const bytes = storage.existing(r.header.by)?.getBody(r.header.body);
-    if (bytes) blocks[r.header.body.toString()] = decode(bytes);
-  }
+  const blocks = blocksOf(storage, answer.recs);
   if (Object.keys(blocks).length > 0) answer.blocks = blocks;
   const last = page[page.length - 1];
   if (found.length > page.length && last) answer.next = cursorOf(last);

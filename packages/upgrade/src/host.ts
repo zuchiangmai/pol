@@ -409,7 +409,7 @@ export function apply(ctx: Context, config: Config): void {
   const successors = (): Map<string, string> => {
     const found = new Map<string, { did: string; at: bigint; cid: string }>();
     const refused = new Map<string, { code: LinkRefusal; at: bigint }>();
-    for (const store of storage.stores()) {
+    for (const store of storage.holders({ type: FROM_TYPE, to: cityDid })) {
       for (const { cid, header } of store.select({ type: FROM_TYPE, to: cityDid })) {
         const body = bodyAt(store, header);
         if (!body) continue;
@@ -604,9 +604,9 @@ export function apply(ctx: Context, config: Config): void {
     const skipped: string[] = [];
     for (const name of apps.names) {
       const id = appIdOf(POL, name);
-      const by = [...storage.stores()].flatMap((st) =>
-        st.select({ type: DEFAULT_TYPE, to: cityDid }).flatMap((r) => (r.header.key === id ? [r.header.by] : [])),
-      );
+      const by = storage
+        .holders({ type: DEFAULT_TYPE, to: cityDid })
+        .flatMap((st) => st.select({ type: DEFAULT_TYPE, to: cityDid }).flatMap((r) => (r.header.key === id ? [r.header.by] : [])));
       if (by.length > 0) {
         if (!by.includes(cityDid)) skipped.push(name);
         continue;

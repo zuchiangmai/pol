@@ -1,30 +1,47 @@
-// All the person stores of a host, under one root folder.
+// All the person stores of a host, under one root folder, and the city-wide
+// catalog beside them (catalog.ts).
 //
 // Two things reach across people: a record may list another person's record
 // in `prev`, and a query may ask for a type across everyone (specs/query.md).
-// zumind 0098 leaves open whether a shared index of the whole city answers
-// these. Until that is designed, they are answered by going through every
-// person's store; `lookup` and `stores` are the only places that do it, so an
-// index can replace them later without touching delivery or queries.
+// One person's store answers what is asked of that person; the catalog
+// answers what is asked across people, and says which stores to open when
+// something must be read from them (a body, a blob's references). Nothing on
+// a request path goes through every store; only filling the catalog does.
 
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { Cid, type Header, isDid, type Lookup } from "@pol/zu";
+import { Cid, decodeHeader, type Header, isDid, type Lookup } from "@pol/zu";
+import { Catalog, type CatalogFilter } from "./catalog.ts";
 import { PersonStore, personDir } from "./person.ts";
 
 export class Storage {
   readonly root: string;
+  readonly catalog: Catalog;
   private readonly open = new Map<string, PersonStore>();
 
   constructor(root: string) {
     this.root = root;
+    this.catalog = new Catalog(join(root, "catalog.sqlite"));
+    if (!this.catalog.whole) this.fill();
+  }
+
+  /** Puts every header and body of every person store into a catalog that started empty. */
+  private fill(): void {
+    const catalog = this.catalog;
+    catalog.batch(() => {
+      for (const did of this.dids()) {
+        const store = this.person(did);
+        for (const { cid, bytes, header } of store.headers()) catalog.add(cid, bytes, header);
+        catalog.holdBlobs(did, store.referredBlobs());
+      }
+    });
   }
 
   /** The store of a person, created on first write. */
   person(did: string): PersonStore {
     let store = this.open.get(did);
     if (!store) {
-      store = new PersonStore(this.root, did);
+      store = new PersonStore(this.root, did, this.catalog);
       this.open.set(did, store);
     }
     return store;
@@ -47,8 +64,33 @@ export class Storage {
     return out.sort();
   }
 
+  /** Every person store. Walks the whole disk: not for request paths. */
   stores(): PersonStore[] {
     return this.dids().map((did) => this.person(did));
+  }
+
+  private storesOf(dids: Iterable<string>): PersonStore[] {
+    const out: PersonStore[] = [];
+    for (const did of new Set(dids)) {
+      const store = this.existing(did);
+      if (store) out.push(store);
+    }
+    return out;
+  }
+
+  /** The stores of the people who have records that match: the only stores a question across people needs. */
+  holders(filter: CatalogFilter): PersonStore[] {
+    return this.storesOf(this.catalog.holders(filter));
+  }
+
+  /** The stores of the people with a record whose body is this one. */
+  bodyHolders(body: Cid): PersonStore[] {
+    return this.storesOf(this.catalog.bodyHolders(body));
+  }
+
+  /** The stores that kept a body referring to this blob (each store says whether it still does). */
+  blobHolders(blob: Cid): PersonStore[] {
+    return this.storesOf(this.catalog.blobHolders(blob));
   }
 
   /** A held record of anyone, by the string form of its CID. */
@@ -59,28 +101,29 @@ export class Storage {
     } catch {
       return undefined;
     }
-    for (const store of this.stores()) {
-      const h = store.get(cid);
-      if (h) return h;
-    }
-    return undefined;
+    const row = this.catalog.get(cid);
+    if (!row) return undefined;
+    const h = decodeHeader(row.header);
+    return typeof h === "string" ? undefined : h;
   };
 
   /** The `at` of a held record, for the rule that a record comes after those it follows. */
   readonly atOf = (cid: Cid): number | bigint | undefined => this.lookup(cid.toString())?.at;
 
   find(cid: Cid): { store: PersonStore; header: Header } | undefined {
-    for (const store of this.stores()) {
-      const header = store.get(cid);
-      if (header) return { store, header };
-    }
-    return undefined;
+    const row = this.catalog.get(cid);
+    if (!row) return undefined;
+    const store = this.existing(row.by);
+    const header = store?.get(cid);
+    return store && header ? { store, header } : undefined;
   }
 
   /** The bytes of a held DRISL block by its CID: a record's header as it was signed, or a body some record still keeps. */
   block(cid: Cid): Uint8Array | undefined {
-    for (const store of this.stores()) {
-      const bytes = store.headerBytes(cid) ?? store.getBody(cid);
+    const row = this.catalog.get(cid);
+    if (row) return row.header;
+    for (const store of this.bodyHolders(cid)) {
+      const bytes = store.getBody(cid);
       if (bytes) return bytes;
     }
     return undefined;
@@ -89,5 +132,6 @@ export class Storage {
   close(): void {
     for (const store of this.open.values()) store.close();
     this.open.clear();
+    this.catalog.close();
   }
 }

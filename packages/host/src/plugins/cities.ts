@@ -117,6 +117,15 @@ export default class CitiesService extends Service {
   private operated: { did: string; signer: Signer } | undefined;
   /** What the city signs goes one after another: each record follows the chain's latest. */
   private work: Promise<void> = Promise.resolve();
+  /**
+   * What was last worked out for each city from its governance records, and the
+   * catalog's versions of those records it was worked out from. It is used again
+   * until a city/role or city/invite record to the city, or the body of one,
+   * reaches the host: every record that is kept asks whether its writer is a
+   * resident (garden's allowance, services' "who"), and working it out reads
+   * every governance record of the city.
+   */
+  private readonly worked = new Map<string, Worked>();
   private closed = false;
 
   constructor(
@@ -420,13 +429,30 @@ export default class CitiesService extends Service {
     return undefined;
   }
 
+  /** The kept answers for a city, emptied when its governance records changed since they were worked out. */
+  private workedFor(city: string): Worked {
+    const stamp = `${this.storage.catalog.version(city, ROLE_TYPE)}.${this.storage.catalog.version(city, INVITE_TYPE)}`;
+    let w = this.worked.get(city);
+    if (w?.stamp !== stamp) {
+      w = { stamp };
+      this.worked.set(city, w);
+    }
+    return w;
+  }
+
   /** The city's governance records in chain order, as this host holds them. */
   chain(city: string): {
     chain: GovernanceRecord[];
     forks: GovernanceRecord[];
   } {
+    const w = this.workedFor(city);
+    w.chain ??= this.readChain(city);
+    return w.chain;
+  }
+
+  private readChain(city: string): { chain: GovernanceRecord[]; forks: GovernanceRecord[] } {
     const records: GovernanceRecord[] = [];
-    for (const store of this.storage.stores()) {
+    for (const store of this.storage.holders({ type: ROLE_TYPE, to: city })) {
       for (const { cid, header } of store.select({
         type: ROLE_TYPE,
         to: city,
@@ -440,8 +466,14 @@ export default class CitiesService extends Service {
 
   /** The city's invitations current at their paths. */
   invitations(city: string): Invitation[] {
+    const w = this.workedFor(city);
+    w.invitations ??= this.readInvitations(city);
+    return w.invitations;
+  }
+
+  private readInvitations(city: string): Invitation[] {
     const found: Invitation[] = [];
-    for (const store of this.storage.stores()) {
+    for (const store of this.storage.holders({ type: INVITE_TYPE, to: city })) {
       for (const { cid, header } of store.select({
         type: INVITE_TYPE,
         to: city,
@@ -458,8 +490,18 @@ export default class CitiesService extends Service {
 
   /** Who is a resident of the city and who holds which role. */
   state(city: string): CityState {
-    return cityState(city, this.chain(city).chain, this.invitations(city));
+    const w = this.workedFor(city);
+    w.state ??= cityState(city, this.chain(city).chain, this.invitations(city));
+    return w.state;
   }
+}
+
+/** Answers worked out from one city's governance records, while `stamp` holds. */
+interface Worked {
+  stamp: string;
+  chain?: { chain: GovernanceRecord[]; forks: GovernanceRecord[] };
+  invitations?: Invitation[];
+  state?: CityState;
 }
 
 function bodyOf(store: PersonStore, header: Header): ValueMap | undefined {

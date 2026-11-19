@@ -14,6 +14,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { type BlobRef, Cid, DecodeError, decode, decodeHeader, findBlobRefs, type Header, type Held } from "@pol/zu";
+import type { Catalog } from "./catalog.ts";
 
 /** `actors/<first two hex digits of sha256(did)>/<did>`, the layout of the atproto PDS. */
 export function personDir(root: string, did: string): string {
@@ -73,9 +74,12 @@ function blobRefsOf(bytes: Uint8Array): BlobRef[] {
 export class PersonStore {
   readonly did: string;
   private readonly db: DatabaseSync;
+  /** The city-wide catalog, told of every header and body this store keeps for the first time. */
+  private readonly catalog: Catalog | undefined;
 
-  constructor(root: string, did: string) {
+  constructor(root: string, did: string, catalog?: Catalog) {
     this.did = did;
+    this.catalog = catalog;
     const dir = personDir(root, did);
     mkdirSync(dir, { recursive: true });
     this.db = new DatabaseSync(join(dir, "store.sqlite"));
@@ -115,7 +119,17 @@ export class PersonStore {
         "insert into records (cid, type, key, to_did, at, header, body_cid) values (?, ?, ?, ?, ?, ?, ?) on conflict (cid) do nothing",
       )
       .run(cid.bytes, h.type, h.key, h.to ?? null, BigInt(h.at), bytes, h.body?.bytes ?? null);
-    return Number(res.changes) > 0;
+    const isNew = Number(res.changes) > 0;
+    if (isNew) this.catalog?.add(cid, bytes, h);
+    return isNew;
+  }
+
+  /** Every header this store holds, as it was signed: for filling the city-wide catalog. */
+  *headers(): Generator<{ cid: Cid; bytes: Uint8Array; header: Header }> {
+    for (const row of this.db.prepare("select cid, header from records").iterate()) {
+      const bytes = row.header as Uint8Array;
+      yield { cid: Cid.fromBytes(row.cid as Uint8Array), bytes, header: this.header(bytes) };
+    }
   }
 
   /** Every record held at one path of this person. */
@@ -196,15 +210,23 @@ export class PersonStore {
       if ((sizes.get(id)?.size ?? -1n) < size) sizes.set(id, { cid: ref.ref, size });
     }
     const index = this.db.prepare("insert into blob_refs (body_cid, blob_cid, size) values (?, ?, ?) on conflict do nothing");
+    let kept = false;
     this.db.exec("begin");
     try {
       const res = this.db.prepare("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do nothing").run(bodyCid.bytes, bytes);
-      if (Number(res.changes) > 0) for (const { cid, size } of sizes.values()) index.run(bodyCid.bytes, cid.bytes, size);
+      kept = Number(res.changes) > 0;
+      if (kept) for (const { cid, size } of sizes.values()) index.run(bodyCid.bytes, cid.bytes, size);
       this.db.exec("commit");
     } catch (err) {
       this.db.exec("rollback");
       throw err;
     }
+    if (kept)
+      this.catalog?.bodyKept(
+        this.did,
+        bodyCid,
+        [...sizes.values()].map((x) => x.cid),
+      );
   }
 
   /** The records whose body is held and refers to this blob, with the size the body states for it. */
