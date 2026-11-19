@@ -20,8 +20,8 @@ import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, SlotService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
-import type { OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
-import { shortName } from "./os.ts";
+import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
+import { shortName, signalled } from "./os.ts";
 import { type Said, SheetHost, Toast } from "./overlay.tsx";
 import { Root, type Shown } from "./root.tsx";
 import { bootL10n } from "./v02/l10n/load.js";
@@ -125,6 +125,8 @@ export class UiService extends Service {
     readonly inner: Context;
     readonly shown: ReturnType<typeof createSnapshotStore<Shown>>;
     readonly entries: Map<string, Entry>;
+    /** What each app (by its name) told the desktop through os.waiting and os.unread. */
+    readonly signals: ReturnType<typeof createSnapshotStore<ReadonlyMap<string, AppSignal>>>;
     /** Where a V0.2 address leads on this device; undefined when the address is pol's own or nothing here answers to it. */
     address: (path: string) => string | undefined;
     place: Place | undefined;
@@ -142,10 +144,19 @@ export class UiService extends Service {
     const registry = inner.get("slots", false) as unknown as Registry;
     const shown = createSnapshotStore<Shown>(NOWHERE, { flush: "sync" });
     const said = createSnapshotStore<Said>({ text: "", bad: false, show: false }, { flush: "sync" });
+    const signals = createSnapshotStore<ReadonlyMap<string, AppSignal>>(new Map(), { flush: "sync" });
+    const signal = (plugin: string, said: Parameters<typeof signalled>[1]): void => {
+      const now = signals.getSnapshot();
+      const next = signalled(now.get(plugin), said);
+      const was = now.get(plugin);
+      if (was && was.waiting === next.waiting && was.label === next.label && was.unread === next.unread) return;
+      signals.set(new Map(now).set(plugin, next));
+    };
     const m: UiService["m"] = {
       inner,
       shown,
       entries: new Map(),
+      signals,
       address: () => undefined,
       place: undefined,
       root: undefined,
@@ -380,6 +391,8 @@ export class UiService extends Service {
           return () => named.delete(listener);
         },
       },
+      waiting: (n, label) => signal(plugin, { waiting: n, ...(label === undefined ? {} : { label }) }),
+      unread: (on) => signal(plugin, { unread: on }),
     });
 
     // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
@@ -393,6 +406,12 @@ export class UiService extends Service {
         entry.off();
         m.entries.delete(key);
         if (entry.page && shown.getSnapshot().plugin === entry.plugin) shown.set({ ...shown.getSnapshot(), plugin: "", path: "" });
+        // An app that shows nothing here any more has nothing to say on its tile.
+        if (![...m.entries.values()].some((e) => e.plugin === entry.plugin) && signals.getSnapshot().has(entry.plugin)) {
+          const left = new Map(signals.getSnapshot());
+          left.delete(entry.plugin);
+          signals.set(left);
+        }
       }
       for (const [key, s] of now) {
         const view = VIEWS.get(s.view);
@@ -484,6 +503,16 @@ export class UiService extends Service {
       m.portals = portals;
     }
     return m.root;
+  }
+
+  /** What each app, by its name, told the desktop: how many things wait, the tile's line, whether something is unseen. */
+  signals(): ReadonlyMap<string, AppSignal> {
+    return this.m.signals.getSnapshot();
+  }
+
+  /** Calls `listener` when an app's signal changes; what it returns stops it. */
+  onSignals(listener: () => void): () => void {
+    return this.m.signals.subscribe(listener);
   }
 
   /** The shell shows another page: no app's view is on it. */
