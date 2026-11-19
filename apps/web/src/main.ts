@@ -28,7 +28,6 @@ import {
   postSealed,
   publicKeyOf,
   READY,
-  randomKey,
   randomRotationSecret,
   randomSecretKey,
   readKeyMessage,
@@ -57,13 +56,14 @@ import { saveCard } from "./identity/save-card.ts";
 import { identityApi } from "./identity/settings-api.ts";
 import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
+import { readNotes, writeNote } from "./notes.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
-import { appAt, appBase, appTitle, leadOf, passportAt } from "./shell/addresses.ts";
-import { arriving, back, backTitle, leaving } from "./shell/back.ts";
+import { appAt, appBase, appTitle, leadOf, passportAt, V02_DEFAULTS } from "./shell/addresses.ts";
+import { arriving, back, backTitle, leaving, cameFrom as openedFrom } from "./shell/back.ts";
 import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, switchTo } from "./shell/cities.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
-import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
+import { appComing, cameForApp, gone, type Kit, missing } from "./shell/pages.ts";
 import { failedLine, forOffice, offDesk, tileFor, tileMarks } from "./shell/tiles.ts";
 import { workshopAt } from "./shell/workshop.ts";
 
@@ -285,6 +285,12 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** An element whose only content is a picture, given a name a screen reader says. */
+function labelled<E extends HTMLElement>(el: E, label: string): E {
+  el.setAttribute("aria-label", label);
+  return el;
+}
+
 /** Each route gets a number; a page that finishes after the person has moved on draws nothing. */
 let current = 0;
 
@@ -430,7 +436,7 @@ function top(did: string | undefined): HTMLElement {
     h(
       "div",
       { class: "me-slot" },
-      did && h("button", { class: "me-btn", title: tHall("身份"), onclick: () => meSheet(did) }, sigilOf(did, 44)),
+      did && labelled(h("button", { class: "me-btn", title: tHall("身份"), onclick: () => meSheet(did) }, sigilOf(did, 44)), tHall("身份")),
     ),
   );
 }
@@ -447,7 +453,8 @@ function saveRemind(held: Held): HTMLElement | undefined {
 
 /**
  * V0.2's sheet under the avatar (its city.me): the person, a word when the recovery key is not saved, 设置, and
- * 扫码 — the viewfinder, for a home-screen app whose phone camera opens a browser that does not hold the identity.
+ * 连接新设备 — the viewfinder (/give), for a home-screen app whose phone camera opens a browser that does not hold the
+ * identity; called as 设置 → 身份 calls it.
  * This row is the desktop's only way to 设置: it has no tile, as V0.2's hall had none (its manifest's `desktop: false`).
  */
 function meSheet(did: string): void {
@@ -481,7 +488,7 @@ function meSheet(did: string): void {
         h("p", {}, tId("设备丢失后，没有它就找不回身份。")),
         h("a", { class: "btn primary", href: "/settings/hall/me/key", onclick: close }, tId("保存恢复密钥")),
       ),
-    h("div", { class: "me-sheet-rows" }, row("i-gear", tKiln("设置"), "/settings"), row("i-scan", tId("扫码"), "/give")),
+    h("div", { class: "me-sheet-rows" }, row("i-gear", tKiln("设置"), "/settings"), row("i-scan", tId("连接新设备"), "/give")),
   );
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", tHall("身份"));
@@ -506,13 +513,18 @@ function bar(title: string, dot: HTMLElement, named = true): HTMLElement {
   return h(
     "div",
     { class: "v2bar" },
-    h("button", { class: "sq dark", title: backTitle(history.state), onclick: () => back(go) }, sprite("i-left")),
+    labelled(
+      h("button", { class: "sq dark", title: backTitle(history.state), onclick: () => back(go) }, sprite("i-left")),
+      backTitle(history.state),
+    ),
     dot,
     named && h("h1", {}, title),
+    // The city's name is said in words a screen reader reads, beside the word on the link (an aria-label would hide that word).
     h(
       "button",
       { class: "city-mark", title: cityName(), onclick: () => cityStatus.open() },
       h("i", {}, sigilOf(city, 24)),
+      h("span", { class: "visually-hidden" }, cityName()),
       cityStatus.word(),
     ),
   );
@@ -594,6 +606,12 @@ const me = (token: number): Promise<void> => hallPage(token, "me");
 const unsent = (): HTMLElement =>
   h("span", { class: "unsent" }, h("span", { class: "off" }, tShell("未发送")), h("span", { class: "on" }, tShell("正在发送")));
 
+/**
+ * What the person is typing in 日志, kept while the page is drawn again (the words arrive, the city's name is confirmed):
+ * a page drawn again has a new field, and what was typed in the old one would be lost with nothing sent.
+ */
+let noteDraft = "";
+
 /** 日志: notes this identity signs. They are kept on this device first and reach the city when it can be reached. */
 async function notes(token: number): Promise<void> {
   const held = await load();
@@ -602,21 +620,13 @@ async function notes(token: number): Promise<void> {
   const did = held.did;
   const list = h("ul", { class: "records" });
   const status = h("p", { class: "muted" });
-  const text = h("textarea", { rows: 3, placeholder: tShell("写点什么") });
+  const text = h("textarea", { rows: 3, placeholder: tShell("写点什么"), value: noteDraft });
+  text.oninput = () => {
+    noteDraft = text.value;
+  };
 
   async function refresh(): Promise<void> {
-    // Every record the store gives out was checked when it arrived: the signature, the key against the directory, the body against its CID.
-    const kept = await store.query({ by: did, type: NOTE_TYPE });
-    // A note the city would not keep is still on this device: it stays in the list, and says so.
-    const unkept = await Promise.all(
-      store
-        .refused()
-        .filter(({ entry }) => entry.header.type === NOTE_TYPE && entry.header.by === did)
-        .map(async ({ entry }) => ({ header: entry.header, body: await store.bodyOf(entry), unkept: true as const })),
-    );
-    const records = [...kept.map((r) => ({ header: r.header, body: r.body, pending: r.pending, unkept: false as const })), ...unkept].sort(
-      (a, b) => Number(b.header.at) - Number(a.header.at),
-    );
+    const records = await readNotes(store, NOTE_TYPE, did);
     list.replaceChildren(
       ...records.map((r) =>
         h(
@@ -635,18 +645,22 @@ async function notes(token: number): Promise<void> {
     );
   }
 
-  async function send(): Promise<void> {
-    const content = text.value.trim();
-    if (!content) return;
+  const button = h("button", { class: "btn primary" }, tShell("发送"));
+  button.onclick = async () => {
+    button.disabled = true;
     try {
-      await store.write({ type: NOTE_TYPE, key: randomKey(), to: city, body: { text: content } });
-      text.value = "";
+      if (await writeNote(store, NOTE_TYPE, city, text.value)) {
+        noteDraft = "";
+        text.value = "";
+      }
       status.textContent = "";
     } catch (err) {
       status.textContent = err instanceof Error ? err.message : String(err);
+    } finally {
+      button.disabled = false;
     }
     await refresh();
-  }
+  };
 
   show(
     token,
@@ -655,7 +669,7 @@ async function notes(token: number): Promise<void> {
       "stele",
       h("h2", {}, tShell("写一条")),
       text,
-      h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: send }, tShell("发送"))),
+      h("div", { class: "acts" }, button),
       status,
       h("h2", {}, tShell("我写的")),
       list,
@@ -663,7 +677,10 @@ async function notes(token: number): Promise<void> {
   );
   await refresh();
   // A note that arrives from another device of this person, or one that has just been delivered, shows by itself.
-  leave = store.watch({ by: did, type: NOTE_TYPE }, () => void refresh());
+  const unwatch = store.watch({ by: did, type: NOTE_TYPE }, () => void refresh());
+  // Drawn again meanwhile: the newer page watches for itself.
+  if (token === current) leave = unwatch;
+  else unwatch();
 }
 
 async function create(token: number): Promise<void> {
@@ -825,7 +842,7 @@ async function give(token: number): Promise<void> {
   // The viewfinder, for a phone whose own camera opens a browser that does not hold the identity (identity/link-pages.ts).
   const panel = givePanel({ kit: loadKit, ...giveEnv(held) });
   leave = panel.stop;
-  show(token, v2page(tId("交给另一台设备"), "seal", panel.el));
+  show(token, v2page(tId("连接新设备"), "seal", panel.el));
 }
 
 /** /link: what a phone's own camera opens. The host sends the code's room address here, the code's key after the #. */
@@ -1025,12 +1042,32 @@ async function personPage(token: number): Promise<void> {
 
 // 工坊 and 出品 are the two halves of V0.2's 工坊: both stand under its picture, on its ground.
 // The workshop's pages have their own addresses under /workshop/ (shell/workshop.ts): it is told where it is, and moves with go.
-const workshop = slotPage(
+const workshopPage = slotPage(
   "workshop.page",
   (box) => [bar(tKiln("工坊"), dotOf("stoa", "kiln"), false), cityStatus.line(), box],
   true,
   () => ({ ...workshopAt(location.pathname, history.state, go) }),
 );
+/** Which of V0.2's apps an address of the shell leads to while that app is not on this device (shell/addresses.ts). */
+const v02AppAt = (address: string): string | undefined => {
+  const at = new URL(address, location.origin);
+  const lead = leadOf(
+    at,
+    (path) => pageAt(path) !== undefined,
+    (path) => device.ctx.get("ui")?.oldPath(path),
+    device.ctx.get("apps")?.list(),
+  );
+  return lead.kind === "app" ? lead.name : undefined;
+};
+/** The workshop. Opened from the address of an app that is not here (shell/pages.ts appComing), it goes back there once that app is installed. */
+const workshop = async (token: number): Promise<void> => {
+  await workshopPage(token);
+  const wanted = cameForApp(openedFrom(history.state), v02AppAt, kit.has);
+  if (wanted === undefined || token !== current) return;
+  leave = device.ctx.on("apps/changed", () => {
+    if (kit.has(wanted) && token === current) history.back();
+  });
+};
 const push = slotPage("push.page", (box) => [bar(tShell("出品"), dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
 // At /passport/join/<city>#<code> and /passport/visit/<city> it is given the invitation or the city (shell/addresses.ts).
@@ -1065,7 +1102,7 @@ const routes: Record<string, Route<Draw>> = {
   "/notes": { draw: notes, title: named(() => tLog("日志")) },
   "/new": { draw: create, title: named(() => tKernel("新建身份")) },
   "/receive": { draw: receive, title: named(() => tKernel("登录")) },
-  "/give": { draw: give, title: named(() => tId("交给另一台设备")) },
+  "/give": { draw: give, title: named(() => tId("连接新设备")) },
   "/recover": { draw: receive, title: named(() => tKernel("登录")) },
   "/link": { draw: linkPage, title: named(() => tId("连接新设备")) },
   "/login": { draw: loginPage, title: named(() => tKernel("登录")) },
@@ -1106,6 +1143,8 @@ const kit: Kit = {
   },
   onApps: (listener) => device.ctx.on("apps/changed", listener),
   has: (name) => (device.ctx.get("apps")?.list() ?? []).some((a) => a.name === name),
+  // Only a city default may still arrive by itself, and only on a device that has taken none of the city's defaults yet.
+  coming: (name) => V02_DEFAULTS.has(name) && !(device.ctx.get("apps")?.list() ?? []).some((a) => a.byDefault),
   again: () => void route({ moved: false, y: window.scrollY }),
 };
 const keeper = storageKeeper();
