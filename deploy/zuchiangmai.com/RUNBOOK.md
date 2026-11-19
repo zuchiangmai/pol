@@ -96,13 +96,14 @@
 3. 【运营者】把导入用的副本和名册放到机器上，给服务用户读（只拷记录、文件和 did:webvh 的见证，不拷 V0.2 的钥匙）：
 
    ```sh
-   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/ /srv/pol-upgrade/v02/'
+   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/data/ /srv/pol-upgrade/v02/'
    scp roster.json <PROD_SSH_HOST>:/tmp/roster.json
    ssh <PROD_SSH_HOST> 'sudo mv /tmp/roster.json /srv/pol-upgrade/roster.json && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade && sudo chmod -R go-rwx /srv/pol-upgrade'
    ```
 
    值文件里写上 `V02_IMPORT_KEEP=/srv/pol-upgrade/v02`、`V02_CITY=<城号>`、`V02_ROSTER=/srv/pol-upgrade/roster.json`。
-   查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02/did'` 里没有 `witness.key`、`city.key`；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A6 '"upgrade"'` 打出这三个值。
+   源是备份里的 `data/`：备份目录本身只有 `data/`、`MANIFEST.sha256`、`ABOUT`，从它拷，`--exclude="*"` 会把 `data/` 整个排除，什么也拷不过来。
+   查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02 /srv/pol-upgrade/v02/did'` 里有 V0.2 的 `*.jsonl` 和 `did/*.witness.json`，没有 `witness.key`、`city.key`；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A6 '"upgrade"'` 打出这三个值。
 4. 【运营者】先在数据的副本上演一遍：
 
    ```sh
