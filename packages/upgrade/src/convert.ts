@@ -14,6 +14,7 @@
 
 import type { ValueMap } from "@pol/zu";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
+import type { ItemVerdict } from "./records.ts";
 import { isId } from "./v02.ts";
 
 export interface ConvertContext {
@@ -27,6 +28,12 @@ export interface ConvertContext {
   readonly withheld: ReadonlyMap<string, Withheld>;
   /** The roster's members: only their own cards are carried. None: everyone's. */
   readonly members?: ReadonlySet<string>;
+  /**
+   * V0.2's own verdict on each archive item (the roster's `items`). Without
+   * it, an item someone other than its author hid or opened is undecided:
+   * V0.2 counted such a mark only from people in office then.
+   */
+  readonly items?: ReadonlyMap<string, ItemVerdict>;
 }
 
 /** A record for an old identity's new DID to sign. */
@@ -50,9 +57,22 @@ export interface Waiting {
   readonly needs: readonly string[];
 }
 
+/** Why an archive item is left out of the conversion. */
+export type LeftOut = "hidden" | "private" | "dropped" | "undecided";
+
+/** An archive item of the author's that is not signed again, and why (the report counts them). */
+export interface Left {
+  readonly author: string;
+  readonly type: string;
+  readonly from: readonly string[];
+  readonly why: LeftOut;
+}
+
 export interface Plan {
   readonly done: readonly Conversion[];
   readonly waiting: readonly Waiting[];
+  /** Archive items left out for being hidden, private, deleted, or undecided. */
+  readonly left?: readonly Left[];
 }
 
 /** The V0.2 types read by a converter. Everything else is archived only. */
@@ -112,6 +132,10 @@ function groups(list: readonly Kept[], keyOf: (r: Kept) => string | undefined): 
 export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Plan {
   const done: Conversion[] = [];
   const waiting: Waiting[] = [];
+  const left: Left[] = [];
+  const leave = (r: Kept, why: LeftOut): void => {
+    if (r.author !== null && mine(r.author)) left.push({ author: r.author, type: r.rec.e.type, from: [r.id], why });
+  };
   const open = (list: readonly Kept[]): Kept[] => list.filter((r) => r.author !== null && !ctx.withheld.has(r.id));
   const mine = (author: string): boolean => only === undefined || author === only;
   const add = (r: Kept, author: string, type: string, key: string, body: ValueMap, from: readonly string[] = [r.id]): void => {
@@ -255,12 +279,31 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   );
   const itemEdits = groups(open(ofType(corpus, "arc/edit")), (r) => linkOf(r, 0));
   const items = new Map<string, Kept>();
+  // What V0.2 did not give to everyone is never converted; each of the author's items left out is said.
+  for (const r of ofType(corpus, "arc/block")) {
+    const why = ctx.withheld.get(r.id);
+    if (r.tags.some((t) => cityTags.has(t)) && (why === "private" || why === "dropped" || why === "undecided")) leave(r, why);
+  }
   for (const r of open(ofType(corpus, "arc/block"))) {
     const b = bodyOf(r);
     if (!r.tags.some((t) => cityTags.has(t)) || (b.kind !== "link" && b.kind !== "text")) continue;
-    // Hidden by its author or someone in office stays out: a page would show it again.
-    const mark = latest(marks.get(r.id) ?? []);
-    if (mark && bodyOf(mark).to === "hide") continue;
+    // Hidden stays out, as V0.2 shows it (a page would show it again): V0.2's own verdict when it was exported;
+    // otherwise the author's latest hide or open (V0.2 always counts the author's), and undecided when anyone
+    // else marked it (V0.2 counted that only from people in office then).
+    const verdict = ctx.items?.get(r.id);
+    const about = marks.get(r.id) ?? [];
+    if (verdict) {
+      if (verdict.state === "hide") {
+        leave(r, "hidden");
+        continue;
+      }
+    } else if (about.some((m) => m.author !== r.author)) {
+      leave(r, "undecided");
+      continue;
+    } else if (bodyOf(latest(about) ?? r).to === "hide") {
+      leave(r, "hidden");
+      continue;
+    }
     const f: Record<string, unknown> = { title: b.title, body: b.body, url: b.url };
     for (const ed of (itemEdits.get(r.id) ?? []).filter((x) => x.author === r.author)) {
       const eb = bodyOf(ed);
@@ -333,7 +376,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
 
   const order = (a: { author: string; type: string; from: readonly string[] }, b: typeof a): number =>
     a.author.localeCompare(b.author) || a.type.localeCompare(b.type) || (a.from[0] ?? "").localeCompare(b.from[0] ?? "");
-  return { done: done.sort(order), waiting: waiting.sort(order) };
+  return { done: done.sort(order), waiting: waiting.sort(order), left: left.sort(order) };
 }
 
 /** The V0.2 identities of a corpus that wrote anything public. */

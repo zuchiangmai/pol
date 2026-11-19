@@ -144,7 +144,7 @@ test("a V0.2 city is archived, its people admitted with their roles, and a secon
 
   const first = await report();
   expect(first.refused.map((r) => r.verdict)).toEqual(["signature"]);
-  expect(first.withheld).toEqual({ self: 1, held: 1, private: 1, dropped: 1 });
+  expect(first.withheld).toEqual({ self: 1, held: 1, private: 1, dropped: 1, undecided: 0 });
   expect(first.archived).toEqual({ signed: first.records - 4, same: 0, failed: 0 });
   expect(first.files).toEqual({ stored: 1, held: 0, failed: 0 });
   expect(first.roster).toBe("signed");

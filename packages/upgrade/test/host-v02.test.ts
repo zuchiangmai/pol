@@ -139,6 +139,11 @@ test("every record V0.2 kept verifies; the did:webvh people's version 3 records 
   expect(first.refused).toEqual([]);
   expect(first.records).toBe(64);
   expect(first.archived.failed).toBe(0);
+  // Archive items not carried over are counted and listed, with why (V0.2's verdicts came with the roster).
+  expect(first.itemVerdicts).toBe(true);
+  expect(first.leftOut).toEqual({ hidden: 1, private: 1, dropped: 0, undecided: 0 });
+  expect(first.left.map((l) => l.why).sort()).toEqual(["hidden", "private"]);
+  expect(await (await fetch(`${origin}/.well-known/pol-upgrade/items`)).json()).toMatchObject({ items: expect.any(Array) });
   const storage = host?.ctx.get("records")?.storage;
   const store = storage?.existing(cityDid());
   const webvh: string[] = [];

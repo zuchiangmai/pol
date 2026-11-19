@@ -31,7 +31,18 @@ import {
 import { type Context, Service } from "cordis";
 import { type ConvertContext, convert, type Plan } from "./convert.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
-import { didLogs, FROM_TYPE, fromBody, keyCheckOf, type LinkRefusal, ROSTER_TYPE, readFrom, successorStatement } from "./records.ts";
+import {
+  didLogs,
+  FROM_TYPE,
+  fromBody,
+  type ItemVerdict,
+  keyCheckOf,
+  type LinkRefusal,
+  parseItems,
+  ROSTER_TYPE,
+  readFrom,
+  successorStatement,
+} from "./records.ts";
 import { identityOf } from "./v02.ts";
 
 declare module "cordis" {
@@ -271,6 +282,22 @@ export class UpgradeService extends Service {
     }
   }
 
+  /**
+   * V0.2's own verdict on each archive item, as the roster the city's host
+   * reads carries it; undefined when the host cannot be reached or has none.
+   * Without it, items someone else marked wait (they are "undecided").
+   */
+  async itemsFromHost(): Promise<Map<string, ItemVerdict> | undefined> {
+    try {
+      const res = await this.own.get("/.well-known/pol-upgrade/items");
+      if (!res?.ok) return undefined;
+      const { items } = (await res.json()) as { items?: unknown };
+      return items === null || items === undefined ? undefined : parseItems(items);
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Signs the two-way link: the old key's statement naming this DID, inside a v02/from this DID signs. */
   async link(old: OldIdentity, cityDid: string): Promise<boolean> {
     const did = this.me();
@@ -343,7 +370,14 @@ export class UpgradeService extends Service {
     links.set(oldId, this.me());
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
-    const ctx: ConvertContext = { city, cityDid, successor: (id) => links.get(id), withheld: withheld(corpus) };
+    const items = await this.itemsFromHost();
+    const ctx: ConvertContext = {
+      city,
+      cityDid,
+      successor: (id) => links.get(id),
+      withheld: withheld(corpus, items),
+      ...(items ? { items } : {}),
+    };
     const plan = convert(corpus, ctx, oldId);
     let written = 0;
     let same = 0;

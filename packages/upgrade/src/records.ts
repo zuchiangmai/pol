@@ -135,11 +135,38 @@ export interface Member {
   readonly roles: readonly Role[];
 }
 
+/** How V0.2 shows an archive item (src/lib/arc.js `archive`): its state, as only the marks V0.2's `markable` allows set it, and whether it is private. */
+export interface ItemVerdict {
+  readonly state: "open" | "hide" | "drop";
+  readonly private: boolean;
+}
+
 /** The roster V0.2's own code exports on the day of the cut-over (README.md "名册快照"). */
 export interface Roster {
   readonly city: string;
   readonly at: number;
   readonly members: readonly Member[];
+  /**
+   * Each archive item's verdict, by V0.2 id, as V0.2's own arc.js gave it at
+   * the cut-over (scripts/export-roster.mjs). Undefined for a snapshot made
+   * without it: then a mark by anyone but an item's author is undecided.
+   */
+  readonly items?: ReadonlyMap<string, ItemVerdict>;
+}
+
+const STATES = ["open", "hide", "drop"] as const;
+
+/** Reads the `items` of a roster snapshot; throws on anything but a list of { id, state, private }. */
+export function parseItems(value: unknown): Map<string, ItemVerdict> {
+  if (!Array.isArray(value)) throw new Error("not a V0.2 roster: items is not a list");
+  const out = new Map<string, ItemVerdict>();
+  for (const x of value as unknown[]) {
+    const i = (x ?? {}) as Record<string, unknown>;
+    if (!isId(i.id) || !STATES.includes(i.state as ItemVerdict["state"]) || typeof i.private !== "boolean")
+      throw new Error("not a V0.2 roster: an item is not { id, state, private }");
+    out.set(i.id, { state: i.state as ItemVerdict["state"], private: i.private });
+  }
+  return out;
 }
 
 /** Reads a roster snapshot; throws on anything but the documented shape. Members come out sorted, each once. */
@@ -166,6 +193,7 @@ export function parseRoster(value: unknown): Roster {
     city: v.city,
     at: v.at,
     members: [...members.keys()].sort().map((id) => ({ id, roles: ROLES.filter((r) => members.get(id)?.has(r)) })),
+    ...(v.items === undefined ? {} : { items: parseItems(v.items) }),
   };
 }
 

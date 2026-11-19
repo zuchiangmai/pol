@@ -21,6 +21,8 @@
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
 //   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
+//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, from the roster:
+//        { items: [{ id, state, private }…] | null }
 //   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked:
 //        { state: "linked", did } | { state: "refused", code, why } | { state: "none" }
 
@@ -49,7 +51,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
-import { authors, type ConvertContext, convert } from "./convert.ts";
+import { authors, type ConvertContext, convert, type Left, type LeftOut } from "./convert.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
@@ -109,6 +111,11 @@ export interface Report {
   records: number;
   refused: { tag: string; verdict: string; start: string }[];
   withheld: Record<Withheld, number>;
+  /** Whether the roster carried V0.2's own verdict on each archive item; without it some items are undecided. */
+  itemVerdicts: boolean;
+  /** Archive items not signed again by their authors, by reason, and each of them. */
+  leftOut: Record<LeftOut, number>;
+  left: (Omit<Left, "from"> & { id: string })[];
   archived: { signed: number; same: number; failed: number };
   files: { stored: number; held: number; failed: number };
   roster: "signed" | "same" | "failed";
@@ -369,8 +376,8 @@ export function apply(ctx: Context, config: Config): void {
     const c = collect(readKeep(from));
     corpus = c;
     keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
-    hidden = withheld(c, stewards);
-    const counts: Record<Withheld, number> = { self: 0, held: 0, private: 0, dropped: 0 };
+    hidden = withheld(c, roster.items);
+    const counts: Record<Withheld, number> = { self: 0, held: 0, private: 0, dropped: 0, undecided: 0 };
     for (const why of hidden.values()) counts[why]++;
 
     // Pass 3: the archive, and the files it names.
@@ -430,8 +437,11 @@ export function apply(ctx: Context, config: Config): void {
       successor: (id) => links.get(id),
       withheld: hidden,
       members: new Set(memberRoles.keys()),
+      ...(roster.items ? { items: roster.items } : {}),
     };
     const plan = convert(c, ctxOf);
+    const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
+    for (const l of plan.left ?? []) leftOut[l.why]++;
     const people = [...new Set([...authors(c, hidden), ...memberRoles.keys()])].sort().map((id) => ({
       id,
       roles: memberRoles.get(id) ?? [],
@@ -446,6 +456,9 @@ export function apply(ctx: Context, config: Config): void {
       records: c.records.size,
       refused: [...c.refused],
       withheld: counts,
+      itemVerdicts: roster.items !== undefined,
+      leftOut,
+      left: (plan.left ?? []).map((l) => ({ id: l.from[0] as string, type: l.type, author: l.author, why: l.why })),
       archived,
       files,
       roster: rosterWord === "ok" ? "signed" : rosterWord === "same" ? "same" : "failed",
@@ -454,13 +467,16 @@ export function apply(ctx: Context, config: Config): void {
     };
     writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
     log.info(
-      "V0.2: %d records, %d archived now, %d already, %d left out, %d refused",
+      "V0.2: %d records, %d archived now, %d already, %d left out, %d refused; archive items not carried: %s",
       c.records.size,
       archived.signed,
       archived.same,
       hidden.size,
       c.refused.length,
+      JSON.stringify(leftOut),
     );
+    if (!roster.items)
+      log.warn("the roster has no items: V0.2's verdict on archive items marked by others is not known (%d undecided)", leftOut.undecided);
   };
 
   /** A person's public V0.2 records, and the ones they refer to, for their own device to check and convert. */
@@ -511,6 +527,8 @@ export function apply(ctx: Context, config: Config): void {
         new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json", ...CORS } });
       if (what === "report") return report ? json(report) : problem(404, "the upgrade has not run yet");
       if (what === "v02" && isId(arg)) return corpus ? json({ recs: recordsOf(arg) }) : problem(503, "the upgrade is still reading");
+      if (what === "items")
+        return json({ items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null });
       if (what === "link" && isId(arg)) {
         if (!corpus) return problem(503, "the upgrade is still reading");
         const did = successors().get(arg);

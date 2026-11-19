@@ -39,8 +39,9 @@
 2. **分出不公开的。** V0.2 服务器不给别人看的，V0.3 也不公开（V0.3 没有非公开记录，0029）：
    - `me:` 标签上的、`id/sealed`、`id/index`、只给自己的几种（`link/know`、`name/pet`、`os/*`）、`site/draft`、`health/*`；
    - 写了 `hold` 的（黑客松公布前的分数等），开没开都算；
-   - 档案馆里作者标过不公开的素材（`private: true`，或作者最新一条 `arc/mark` 是 `mine`），和改它、评它、连它的；
-   - 作者或协调者删掉的素材（最新一条 `arc/mark` 是 `drop`），和改它、评它、连它的。
+   - 档案馆里不公开的素材（V0.2 的 `arc.js` 算出来 `private`：`private: true`，或作者最新一条 `arc/mark` 是 `mine`），和改它、评它、连它的；
+   - 删掉的素材（V0.2 的 `arc.js` 算出来 `state` 是 `drop`：只认 V0.2 的 `markable` 许可的人签的 `arc/mark`），和改它、评它、连它的；
+   - 名册里没有 V0.2 对素材的判定（旧的导出）时：作者自己删的照删；别人签的删除这里判不了（要看当时谁在任），记作 `undecided`，也不进封存（宁可不公开）。
 
    这些只留在 V0.2 的落盘目录里，报告里只记条数和原因。
 3. **封存。** 其余每条，城签一条 `v02/record`。正文里提到的文件（一个 64 位十六进制的字符串，正好是 `KEEP/files/` 里的一个文件名，字节的 SHA-256 也对得上）写成 blob 引用，字节从落盘目录交给主机的 blobs。V0.2 的文件名就是 SHA-256，blob 的 CID 直接算出来。
@@ -74,7 +75,7 @@
 | `ev/check`（作者签的，撤销的不算） | `ev/seen`（键 `<活动键>~<到场的人>`） | 活动的作者 | 活动作者和到场的人都升级了才搬 |
 | `polis/review` | `ev/review`（键是活动的新引用） | 本人（审的人） | 每人每场最新的一条；活动作者还没升级的先等。读的时候仍只认现在在任的 |
 | `polis/places` | `ev/places`（键 `list`） | 本人 | 本人签的最新一条 |
-| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的；图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
+| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
 | `id/profile` + `site/card` 的链接块 | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、最多 8 条链接；文字块和头像丢掉，记在 `v02.cut` |
 
@@ -156,7 +157,15 @@ V0.2 里迁到 did:webvh 的人（钥匙环第 2 版），设备上只有签名�
 }
 ```
 
-`members` 是 `c.members`；`roles` 里 `coordinator` 是 `stewardsOf(c)`，`curator` 是 `c.curators`，`inviter` 是 `c.inviters`。导出脚本要写在 V0.2 的库里，这里没有写。
+`members` 是 `c.members`；`roles` 里 `coordinator` 是 `stewardsOf(c)`，`curator` 是 `c.curators`，`inviter` 是 `c.inviters`。`items` 是 V0.2 的 `src/lib/arc.js` 的 `archive(query)` 对每件素材的判定：`{ "id", "state": "open" | "hide" | "drop", "private": true | false }`。隐藏、删除算不算数要看签的那一刻谁能管这件素材（作者、它归属的城的协调者、活动的主办），这里不重写这套规矩，照 V0.2 自己算的。
+
+导出脚本是 `scripts/export-roster.mjs`，在一台有 sibian-os 检出和 V0.2 落盘目录副本的机器上跑：
+
+```sh
+node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <V0.2 落盘目录的副本> --out roster.json [--city <城号>]
+```
+
+它只读 `KEEP/*.jsonl`，记录都过一遍 V0.2 自己的 `kernel/facts-core.js`（签名、作者的钥匙、did:webvh 日志、收据，照因果序），再用 V0.2 的 `cities()`、`stewardsOf()`、`archive()` 算；落盘目录里只有一座城时不用写 `--city`。最后打一行 JSON：城名、记录数、V0.2 不收的条数、成员和各角色人数、素材按状态的件数，给人核对。
 
 ## 主机的配置
 
@@ -167,7 +176,7 @@ V0.2 里迁到 did:webvh 的人（钥匙环第 2 版），设备上只有签名�
 { "op": "disabled", "id": "upgrade", "disabled": false }
 ```
 
-报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条、验不过的有哪些。
+报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条（`withheld`）、验不过的有哪些（`refused`）、名册有没有带 V0.2 对素材的判定（`itemVerdicts`）、不转给作者重签的素材按原因各几件（`leftOut`）和每一件（`left`）。`/.well-known/pol-upgrade/items` 交出名册里的 `items`，设备转换时用。
 
 ## 断网时能不能用（0143）
 
@@ -185,4 +194,4 @@ V0.2 里迁到 did:webvh 的人（钥匙环第 2 版），设备上只有签名�
 - did:webvh 的证据只看 V0.2 这一台的落盘。一个人的 DID 落在别的服务器上、又从没往这座城发过 Kⱼ 签的记录（所以这里没有他的 `id/did`）：`no-did-log`，要用存着恢复密钥的设备升级。
 - V0.2 用见证人的收据认「换钥匙以前签的」记录；这里封存只验作者的签名，`check` 照旧写 `host`（V0.2 服务器收下时认过）。
 - 一个人换过钥匙（Kⱼ，j ≥ 2），另一台设备还是第 1 版钥匙环（存着 S）：那台设备的 Zu 钥匙是 K₁，和新设备的 Kⱼ 不同，会建第二个 did:zu；城只认最早那条验得过的 `v02/from`。
-- 名册快照的导出脚本（在 V0.2 的库里）。
+- ~~名册快照的导出脚本~~：已做（0.1.2，`scripts/export-roster.mjs`，用 V0.2 自己的代码）。

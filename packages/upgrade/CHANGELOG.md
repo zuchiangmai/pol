@@ -8,6 +8,7 @@
 - `readFrom` 的第三个参数换成 `keyCheckOf(didLogs(corpus, files))`；验不过时回原因代码（`LinkRefusal`，README「升级的回答」）。
 - 主机：`GET /.well-known/pol-upgrade/link/<旧身份号>`；报告里每个人那一行有 `refused`；交给设备的记录带上相关的人的 `id/did`。
 - 设备：`linkStatus`；`carryOver` 先验自己这条 `v02/from`，验不过一条都不签，结果里写 `refused`（换钥匙以前留下的旧设备不再替人签）。
+- 隐藏、删除的素材照 V0.2 的规矩：以前谁签的 `arc/mark { to: "hide" }` 都算，现在只认 V0.2 的 `arc.js`（`markable`）认的——名册快照带上 V0.2 自己算的 `items`（`scripts/export-roster.mjs`，用 V0.2 的 `facts-core`、`polis.js`、`arc.js`）；没有 `items` 时只认作者自己的，别人标过的记作 `undecided`，不再悄悄丢掉。没搬的素材在结果的 `left`、报告的 `leftOut` 和 `left` 里按原因列出；主机多了 `/.well-known/pol-upgrade/items`。`withheld` 的第二个参数从「切换时的协调者」换成 V0.2 的判定。
 - 测试用 V0.2 自己的代码做的一座小城（`test/fixtures/v02-city`）：两个迁到 did:webvh 的人，其中一个换过一次钥匙。
 
 ## 0.1.1 — 2026-11-19

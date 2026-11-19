@@ -53,7 +53,7 @@ describe("what V0.2 kept", () => {
   });
 
   test("what V0.2 did not give to everyone stays out, and says why", () => {
-    const out = withheld(corpus, new Set([old.people.founder.id]));
+    const out = withheld(corpus);
     expect(out.get(old.ids.sealed as string)).toBe("self");
     expect(out.get(old.ids.held as string)).toBe("held");
     expect(out.get(old.ids["item-private"] as string)).toBe("private");
@@ -151,7 +151,7 @@ describe("the converters", () => {
       city: old.city,
       cityDid: CITY_DID,
       successor: (id) => dids.get(id),
-      withheld: withheld(corpus, new Set([old.people.founder.id])),
+      withheld: withheld(corpus),
       members: new Set(parseRoster(old.roster).members.map((m) => m.id)),
     });
   };
