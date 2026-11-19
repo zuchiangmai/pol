@@ -306,9 +306,9 @@ test("a resident picks a code file; what it needs is read from it, and its works
 
 test("the workshop's 已装 also lists what came with pol, with what each may sign", async () => {
   click(await shows("workshop.page", "历书"), "已装 0");
-  // They are folded under one row, 系统组件, until it is opened.
+  // They are folded under one row, 系统, until it is opened.
   const folded = draw("workshop.page");
-  expect(text(folded)).toContain("随 pol 发布");
+  expect(text(elements(folded).find((e) => e.props.class === "item fold") ?? null)).toMatch(/^系统/);
   expect(text(folded)).not.toContain("app-push");
   elements(folded)
     .find((e) => e.props.class === "item fold")
@@ -339,7 +339,7 @@ test("the workshop's 已装 also lists what came with pol, with what each may si
   // 打开 is a link to the plugin's own page, which the shell draws without loading the page again.
   expect(elements(opened).find((e) => e.tag === "a" && text(e) === "打开")?.props.href).toBe("/push");
   click(opened, "已装");
-  expect(text(draw("workshop.page"))).toContain("随 pol 发布");
+  expect(text(draw("workshop.page"))).toContain("系统");
 });
 
 test("code that is not a pol app says so, and nothing can be published", async () => {

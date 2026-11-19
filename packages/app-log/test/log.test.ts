@@ -193,3 +193,21 @@ test("an entry the city keeps from V0.2 says the type it stands for", async () =
     ["note/text", undefined],
   ]);
 });
+
+test("signer names the app here that signs a kind, for the list to name a kind no word covers; one that signs more of the prefix wins", async () => {
+  const { ctx, api } = await device(KEYS());
+  ctx.provide("apps");
+  ctx.set("apps", {
+    list: () => [
+      { title: "回声", publisher: "pol", name: "echo", grants: { keys: { types: ["echo/plan", "tape/part"] } } },
+      { title: "录制", publisher: "pol", name: "tape", grants: { keys: { types: ["tape/part", "tape/clip"] } } },
+      { title: "备忘录", publisher: "did:zu:someone", name: "memo", grants: { keys: { types: ["memo/note"] } } },
+    ],
+    // The upgrade signs many kinds and has no page: it names none.
+    shipped: () => [{ id: "upgrade", title: "升级", home: undefined, grants: { keys: { types: ["note/text"] } } }],
+  });
+  expect(api.signer("tape/part")).toEqual({ title: "录制", name: "tape" });
+  // A resident's app: its title as they wrote it, with no short name to say it by.
+  expect(api.signer("memo/note")).toEqual({ title: "备忘录" });
+  expect(api.signer("note/text")).toBeUndefined();
+});

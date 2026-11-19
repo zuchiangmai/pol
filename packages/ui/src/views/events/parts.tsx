@@ -46,8 +46,14 @@ export const REVIEW = (): Record<string, string> => ({
   no: t("已驳回", { $ctx: "活动的状态：城里审过，没让它进城的日历" }),
   off: t("已撤回", { $ctx: "活动的状态：进过城的日历，又被城里撤下来" }),
 });
+/* pol: the one word for an event that is on the calendar (approved, or needing no review), for its hosts, in the list
+   and in 策展 alike */
+export const LISTED = (): string => t("已发布", { $ctx: "活动的状态：进了日历、或者不用审，大家看得到" });
 /* 审到哪了：wait、ok、no（驳回），进过日历又不通过的是 off（撤回；lib/ev.js 的 everListed） */
 export const reviewOf = (e: Ev): string => (e.review === "no" && e.everListed ? "off" : e.review);
+/* pol: a rejected event never reaches the calendar: its hosts are offered only to copy it into a new one to submit,
+   or to delete or cancel it; no invite, share, check-in, live room or recording */
+export const rejected = (e: Ev): boolean => reviewOf(e) === "no";
 /* 一个人在名单上的状态（lib/ev.js 的 people[].status）：首页的卡、名单、导出的 CSV 都用这一份 */
 export const STATUS = (): Record<string, string> => ({
   checked: t("已签到"),

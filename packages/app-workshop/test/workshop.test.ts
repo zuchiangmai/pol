@@ -15,7 +15,17 @@ import { join } from "node:path";
 import type { CityAppsApi } from "@pol/app-kit/views/city-apps";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import { appId, deviceModules, LISTING_TYPE, listingBody, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
+import {
+  appId,
+  deviceModules,
+  LISTING_TYPE,
+  listingBody,
+  marketOf,
+  type RecordClient,
+  readCity,
+  type View,
+  type ViewElement,
+} from "@pol/device";
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -295,6 +305,8 @@ test("a service the app can do without does not stop it being installed where th
   (cards.find((c) => text(c).includes("笔记")) as ViewElement).props.onClick?.();
   const page = draw();
   expect(allRows(page)).toContain("可选服务 llm不可用");
+  // No ID among the facts: it is code.
+  expect(text(withClass(page, "facts"))).not.toContain("ID");
   expect(button(page, "安装")?.props.disabled).toBe(false);
   click(page, "安装");
   const id = appId(me, "notes");
@@ -361,15 +373,17 @@ test("an app that came with pol is at its name, where V0.2's /kiln/<name> leads"
   const shell = new FakeShell();
   shell.open("events");
   const page = await shell.shows("城里的活动");
-  // Each fact once: the version among the facts; who made it and how it came under 作者. It has no time of its
-  // own, so no 更新, and one version, so no 历史版本.
+  // Each fact once: the version among the facts, and where it comes from, 内置应用. No person made it: no 作者, and
+  // no pol, a word of the code's. It has no time of its own, so no 更新, and one version, so no 历史版本; it uses no
+  // service, so no 服务 over nothing.
   expect(text(page).split("1.0.0").length).toBe(2);
   expect(text(withClass(page, "facts"))).toContain("版本1.0.0");
-  expect(text(page).split("随 pol 发布").length).toBe(2);
-  expect(text(withClass(page, "maker"))).toContain("随 pol 发布");
-  expect(text(page).split("作者").length).toBe(2);
+  expect(text(withClass(page, "facts"))).toContain("来源内置应用");
+  expect(text(page)).not.toContain("作者");
+  expect(text(page)).not.toContain("pol");
   expect(text(withClass(page, "facts"))).not.toContain("更新");
   expect(text(page)).not.toContain("历史版本");
+  expect(text(page)).not.toContain("服务");
   // Its card in the list says neither the version nor pol.
   shell.open("");
   const card = text(withClass(shell.draw(), "card", "活动") ?? null);
@@ -417,14 +431,16 @@ test("the app's page sums up what it may do in one line, the rows of it folded u
   expect(allRows(shell.draw())).toHaveLength(2);
 });
 
-test("已装 folds what came with pol under one row; their names are in the person's words, their IDs code", async () => {
+test("已装 folds what came with pol under one row, 系统; their names are in the person's words, their IDs code", async () => {
   const shell = new FakeShell();
   shell.open("installed");
-  const page = await shell.shows("系统组件");
+  const page = await shell.shows("系统");
   const shipped = device.ctx.get("apps")?.shipped() ?? [];
   expect(shipped.length).toBeGreaterThan(5);
-  expect(text(withClass(page, "item fold"))).toContain(`系统组件`);
-  expect(text(withClass(page, "item fold"))).toContain(String(shipped.length));
+  // One row in people's words: not how many parts it has, and no pol.
+  // (Here one part is not running, the upgrade's, which this tree does not load; the row says so.)
+  expect(text(withClass(page, "item fold"))).toBe("系统没有运行");
+  expect(text(page)).not.toContain("pol");
   expect(text(page)).not.toContain("插槽");
   withClass(page, "item fold")?.props.onClick?.();
   const open = shell.draw();
@@ -512,4 +528,63 @@ test("大使馆's 本城的应用 gets every app in the city's workshop with whe
   expect(api.coordinator()).toBe(false);
   // The workshop itself offers no way to turn them to someone who holds no coordinator's office.
   expect(text(shell.draw())).not.toContain("在大使馆管理");
+});
+
+test("已装 counts and groups the rows its list shows: not the apps for the city's offices, and by what the city installs for everyone now", async () => {
+  served = [
+    {
+      name: "events",
+      title: "活动",
+      summary: "城里的活动",
+      version: "1.0.0",
+      category: "活动",
+      icon: "a-cal",
+      color: "blue",
+      default: true,
+    },
+    {
+      name: "embassy",
+      title: "大使馆",
+      summary: "城的职务",
+      version: "1.0.0",
+      category: "工具",
+      icon: "a-sheet",
+      color: "blue",
+      default: true,
+      for: ["coordinator"],
+    },
+  ];
+  await publish("aide", "助手", "0.1.1", bundle(["slots"], {}), {});
+  const shell = new FakeShell();
+  shell.open("");
+  await shell.shows("助手");
+  const apps = device.ctx.get("apps");
+  await vi.waitFor(() => expect(apps?.installed(appId("pol", "embassy"))).toBeDefined(), { timeout: 4000 });
+  await vi.waitFor(() => expect(apps?.installed(appId("pol", "events"))).toBeDefined(), { timeout: 4000 });
+  // 助手 came as one of the city's defaults once; the city does not install it for everyone now.
+  const market = marketOf(city, await store().query({ to: city, type: "app/*" }), (await readCity(store(), city)).state);
+  const aide = market.listings.find((l) => l.name === "aide");
+  if (!aide) throw new Error("no listing for 助手");
+  await apps?.install(aide, city, aide.grants, true);
+  expect(apps?.installed(aide.id)?.byDefault).toBe(true);
+
+  // 大使馆 is installed and not listed to this resident: 已装 counts the two it lists.
+  expect(text(withClass(shell.draw(), "toolbar"))).toContain("已装 2");
+  click(shell.draw(), "已装 2");
+  const installed = shell.draw();
+  expect(text(installed)).not.toContain("大使馆");
+  expect(text(withClass(installed, "group", "本城默认"))).toContain("活动");
+  expect(text(withClass(installed, "group", "本城默认"))).not.toContain("助手");
+  expect(text(withClass(installed, "group", "自行安装"))).toContain("助手");
+});
+
+test("an app's page says its services and its author in people's words: 播客订阅 for feed, the author's name from their card", async () => {
+  await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿明", bio: "", links: [] } }));
+  await publish("cast", "播客", "1.0.0", bundle({ required: ["slots"], optional: ["svc.feed"] }, {}), {}, ["feed"]);
+  const shell = new FakeShell();
+  shell.open(`app/${appId(me, "cast")}`);
+  const page = await shell.shows("播客订阅");
+  expect(allRows(page)).toEqual(["可选服务 播客订阅不可用"]);
+  await vi.waitFor(() => expect(text(withClass(shell.draw(), "maker"))).toContain("阿明"));
+  expect(text(withClass(shell.draw(), "maker"))).not.toContain("did:");
 });

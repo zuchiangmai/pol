@@ -5,7 +5,7 @@ import { type AnchorHTMLAttributes, type ReactNode, useId } from "react";
 import { domain } from "../../../v02/lib/i18n.js";
 import "../../../v02/ui/button.css";
 import "../../../v02/ui/tokens.css";
-import { REVIEW, reviewOf, tone } from "../parts.tsx";
+import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 import type { Ev } from "../types.ts";
 
 const t = domain("events");
@@ -86,7 +86,7 @@ export function statusOf(e: Ev, m: string): [string, string] {
   if (m === "after") return ["ended", t("已结束")];
   const r = reviewOf(e);
   if (r !== "ok" && REVIEW()[r]) return [r, REVIEW()[r]];
-  return ["on", t("已发布", { $ctx: "活动的状态：进了日历、或者不用审，大家看得到" })];
+  return ["on", LISTED()];
 }
 
 export function StatusBadge({ e, m }: { e: Ev; m: string }) {

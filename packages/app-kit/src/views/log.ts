@@ -84,6 +84,14 @@ export interface LogKept {
   frame: number;
 }
 
+/** The app on this device that signs a kind of record. */
+export interface LogSigner {
+  /** Its title, as its listing or its plugin gives it. */
+  readonly title: string;
+  /** The short name its title is said in in the person's language (@pol/ui/words appTitle); absent for a resident's app, whose title is as they wrote it. */
+  readonly name?: string;
+}
+
 export interface LogApi {
   /** The DID of the person on this device; empty when none is unlocked. */
   me(): string;
@@ -94,6 +102,8 @@ export interface LogApi {
   /** The record as data a person can read: its header and its body in the JSON form of the data model. */
   json(id: string): unknown;
   stats(): LogStats;
+  /** The app on this device that signs records of `type`, for the list to name a kind no word covers; undefined when none does. */
+  signer(type: string): LogSigner | undefined;
   /** Checks every record again, as a record from elsewhere is checked: signature, the signer's key, `prev`, and the body against its CID. */
   check(): Promise<LogCheck>;
   /** The file a person keeps: the signed bytes and the bodies (packages/app-log README). */

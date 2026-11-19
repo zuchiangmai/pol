@@ -99,8 +99,8 @@
 @keyframes fr-bar { from { width: 100%; } to { width: 0; } }
 @media (prefers-reduced-motion: reduce) { .fr-bar i { animation: none; width: 100%; } }
 .fr-who { margin: 12px 0 0; font-size: 18px; font-weight: 600; text-align: center; }
-.fr-scan { margin-top: 18px; height: 44px; padding: 0 20px; border-radius: 14px; background: var(--fr-soft); color: var(--fr); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
-.fr-scan svg { width: 20px; height: 20px; }
+.fr-mycode { margin-top: 18px; height: 44px; padding: 0 20px; border-radius: 14px; background: var(--fr-soft); color: var(--fr); font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+.fr-mycode svg { width: 20px; height: 20px; }
 
 @container app (min-width: 720px) {
   .fr { display: grid; grid-template-columns: 360px minmax(0, 1fr); height: 100%; min-height: 0; }
@@ -131,6 +131,8 @@
 .fr-close { right: 14px; top: 14px; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
 .fr-close svg { width: 24px; height: 24px; }
 .fr-paste { left: 14px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); height: 40px; padding: 0 16px; border-radius: 20px; font-size: 14px; font-weight: 600; }
+/* pol: 复制我的码 across from 粘贴码: the two ways by text, on the person's own half */
+.fr-paste.fr-copy { left: auto; right: 14px; }
 .fr-got { position: absolute; z-index: 2; left: 14px; right: 74px; top: 14px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 16px; background: #FFFFFF; color: #14202B; font-weight: 600; }
 .fr-got .sigil { border-radius: 8px; flex: none; }
 .fr-got.bad { background: #B3402E; color: #FFFFFF; }

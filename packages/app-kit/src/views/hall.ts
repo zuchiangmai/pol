@@ -42,6 +42,8 @@ export interface HallSigned {
   readonly at: number;
   /** The name of the app on this device that signs this type; absent when none does. */
   readonly app?: string;
+  /** That app's short name, the domain its title is said in in the person's language (@pol/ui/words appTitle); absent for a resident's app, whose title is as they wrote it. */
+  readonly appName?: string;
 }
 
 export interface HallApi {

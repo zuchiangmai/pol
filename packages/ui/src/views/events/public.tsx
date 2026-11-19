@@ -12,7 +12,7 @@ import { cityMark, sigil } from "../../v02/lib/ui.js";
 import { phase, SCOPES, stamped } from "./lib/ev.js";
 import { mayRecord } from "./lib/tape.js";
 import { StatusBadge } from "./manage/ui.tsx";
-import { Agenda, Box, CAL, DOOR, FaceIcon, faceKey, faceName, facesOf, kickerOf, Medal, Old, Poster, REC, Tile, WhenWhere } from "./parts.tsx";
+import { Agenda, Box, CAL, DOOR, FaceIcon, faceKey, faceName, facesOf, kickerOf, Medal, Old, Poster, REC, reviewOf, Tile, WhenWhere } from "./parts.tsx";
 import type { PageProps, Person } from "./types.ts";
 
 const t = domain("events");
@@ -165,15 +165,24 @@ export function Join({ api, e, m, now, run, role }: PageProps) {
       </Box>
     );
   if (m === "cancelled") return null; // 标题上头已经写着「已取消」，不再摆一块说同一件事
-  if (role === "host")
+  if (role === "host") {
+    /* pol: a rejected or withdrawn event says the reviewer's reason to its hosts here too, not only in the list and 管理 */
+    const r = reviewOf(e);
     return (
       /* 已结束的同上，标题上头写着，那一格不再写 */
       <Box head={t("你是主办")} right={m === "after" ? null : <StatusBadge e={e} m={m} />}>
+        {e.why && (r === "no" || r === "off") ? (
+          <p className="ev-no-said">
+            <span className="m">{r === "off" ? t("撤回原因") : t("驳回原因")}</span>
+            <span dir="auto">{e.why}</span>
+          </p>
+        ) : null}
         <a className="btn primary wide" href={"/events/" + e.id + "/manage"}>
           {t("管理", { $ctx: "链接：去这一场的管理页" })}
         </a>
       </Box>
     );
+  }
   if (m === "after")
     return stamped(e, api.me) ? (
       <Box head={t("到场")}>

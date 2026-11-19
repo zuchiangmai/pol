@@ -91,7 +91,8 @@ export function EventsView({ os, sub, api, renderSlot }) {
           <span className="grow" />
           {looking && w.get(looking) ? <button type="button" className="ev-ico" aria-label={t("邀请")} title={t("邀请")} onClick={run(() => api.invite(w.get(looking)))}><Raw html={SHARE} /></button> : null}
           <button type="button" className="ev-ico" aria-label={t("扫码")} onClick={run(api.scan)}><Raw html={SCAN} /></button>
-          <button type="button" className="ev-new" data-long={[...newLabel].length > 5 ? "" : undefined} aria-label={newLabel} onClick={() => os.go("events/new")}><Raw html={PLUS} /><span>{newLabel}</span></button>
+          {/* pol: not on the new page itself, whose 发布 / 提交审核 is the one primary button there */}
+          {id === "new" ? null : <button type="button" className="ev-new" data-long={[...newLabel].length > 5 ? "" : undefined} aria-label={newLabel} onClick={() => os.go("events/new")}><Raw html={PLUS} /><span>{newLabel}</span></button>}
         </header>
         <div className="ev-cols">
           <section className="ev-listcol"><Home {...{ os, api, w, looking: looking || peek, peek, run, renderSlot }} /></section>

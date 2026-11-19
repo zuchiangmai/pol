@@ -1,6 +1,6 @@
 /* 首页右边的抽屉（/events/peek/<一场>，负责人 2026-11-09 照 Luma）：宽屏上在城的日历、你的活动里点一张卡，不离开列表，右边拉出这一场。
    顶上一排：复制链接、活动页面 ↗（去完整的公开页）、上一场 / 下一场（照列表上看得到的顺序，换场不留后退记录）、关闭（Esc 也关）。
-   下面是封面、标题、主办、时间地点（parts.tsx 的 WhenWhere），再按我是谁摆：主办「管理」「签到」；别人摆公开页那一块报名（public.tsx 的 Join，
+   下面是封面、标题、主办、时间地点（parts.tsx 的 WhenWhere），再按我是谁摆：主办「管理」「签到」（pol: no 签到 for a rejected one）；别人摆公开页那一块报名（public.tsx 的 Join，
    收进来的是 Outside）；最后是介绍。打开就算看过这一场（view.jsx 照样 api.look）。
    窄屏上卡片直接去完整的活动页（home.tsx 的 open）；拿着这个地址在手机上打开，抽屉铺满整屏 */
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
@@ -11,7 +11,7 @@ import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Raw } from "../../v02/lib/live.jsx";
 import { sigil } from "../../v02/lib/ui.js";
 import { moment, partOf, phase } from "./lib/ev.js";
-import { Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Missing, Poster, WhenWhere } from "./parts.tsx";
+import { Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Missing, Poster, rejected, WhenWhere } from "./parts.tsx";
 import { Join, Steward } from "./public.tsx";
 import type { Ev, EventsApi, PageProps } from "./types.ts";
 
@@ -151,7 +151,7 @@ function Body({ os, api, e, run, renderSlot }: Pick<DrawerProps, "os" | "api" | 
             <a className="btn primary" href={go + "/manage"}>
               {t("管理", { $ctx: "链接：去这一场的管理页" })}
             </a>
-            {m === "cancelled" ? null : (
+            {m === "cancelled" || rejected(e) ? null : (
               <a className="btn" href={go + "/checkin"}>
                 {t("签到", { $ctx: "链接：去这一场的签到页（主办扫门票）" })}
               </a>

@@ -42,7 +42,9 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
   const scope = scopePick ?? (!like || (like.scope === "polis" && !polis) ? "public" : like.scope);
   const [host, setHost] = useState(me);
   const [opts, setOpts] = useState<Opts>({ approve: !!like?.approve, plan: like?.plan ?? null });
-  const [err, setErr] = useState("");
+  /* pol: an error the form's own check found (check) is shown only while that check still finds it: it goes once its
+     field is filled. One the app gave back stays until the next try */
+  const [err, setErr] = useState({ msg: "", check: false });
   const [busy, setBusy] = useState(false);
   /* 封面：照那一场的（cover），或者刚选的、还没上传的图（file）；底色是 lib/ev.js 的 TINTS 里的一个键 */
   const [cover, setCover] = useState(() => (like && api.coverOf(like) ? like.cover : ""));
@@ -76,11 +78,18 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
     if (!next && scope === "polis") setScope("public");
   };
 
+  /* pol: what the form still lacks, in one sentence; empty when it lacks nothing */
+  const problem = (): string => {
+    const w = checkDraft(d);
+    if (typeof w === "string") return w;
+    return scope === "polis" && !polis ? t("仅本城可见时，请先选择所属城") : "";
+  };
+  const said = err.check ? (problem() === err.msg ? err.msg : "") : err.msg;
   const submit = async () => {
     if (going.current) return;
-    const w = checkDraft(d);
-    if (typeof w === "string") return setErr(w);
-    if (scope === "polis" && !polis) return setErr(t("仅本城可见时，请先选择所属城"));
+    const why = problem(),
+      w = checkDraft(d);
+    if (why || typeof w === "string") return setErr({ msg: why, check: true });
     const body = {
       ...w,
       about: d.about.trim(),
@@ -97,14 +106,14 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
     /* 签名、发到中继要一会儿：按下去就不让再按，连点两下不会建出两场 */
     going.current = true;
     setBusy(true);
-    setErr("");
+    setErr({ msg: "", check: false });
     try {
       const id = like ? await api.copy(like, body, file) : await api.create(body, file);
       os.go("events/" + id);
     } catch (x) {
       going.current = false;
       setBusy(false);
-      setErr((x as Error).message);
+      setErr({ msg: (x as Error).message, check: false });
     }
   };
 
@@ -188,7 +197,7 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
         {review ? t("提交审核", { $ctx: "按钮：把这一场交给城里审，通过了才进城的日历" }) : t("发布")}
       </Button>
       {review && c ? <p className="ev-go-note">{t("将提交至 {city} 审核", { city: c.name, $key: true })}</p> : null}
-      {err ? <p className="say bad">{err}</p> : null}
+      {said ? <p className="say bad">{said}</p> : null}
     </Layout>
   );
 }

@@ -100,14 +100,15 @@ test("最近签过的 names the app on this device that signs each kind; one tha
   ctx.provide("apps");
   ctx.set("apps", {
     list: () => [
-      { title: "回声", grants: { keys: { types: ["echo/plan", "arc/item"] } } },
-      { title: "档案馆", grants: { keys: { types: ["arc/item", "arc/file", "arc/hide"] } } },
-      { title: "黑客松", grants: { keys: { types: ["hack/project"] } } },
+      { title: "回声", publisher: "pol", name: "echo", grants: { keys: { types: ["echo/plan", "arc/item"] } } },
+      { title: "档案馆", publisher: "pol", name: "archive", grants: { keys: { types: ["arc/item", "arc/file", "arc/hide"] } } },
+      // A resident's app: its title is as they wrote it, with no short name to say it by.
+      { title: "黑客松", publisher: "did:zu:someone", name: "hack", grants: { keys: { types: ["hack/project"] } } },
     ],
     // The upgrade signs many kinds and has no page: it names none.
     shipped: () => [
-      { title: "升级", home: undefined, grants: { keys: { types: ["note/text"] } } },
-      { title: "护照", home: "/passport", grants: { keys: { types: ["city/role"] } } },
+      { id: "upgrade", title: "升级", home: undefined, grants: { keys: { types: ["note/text"] } } },
+      { id: "app-passport", title: "护照", home: "/passport", grants: { keys: { types: ["city/role"] } } },
     ],
   });
   await keep(store, alice, { by: ALICE, type: "hack/project", key: "a", at: T }, { title: "一" });
@@ -117,8 +118,8 @@ test("最近签过的 names the app on this device that signs each kind; one tha
   await until(() => api.signed(5).length === 4);
   expect(api.signed(5)).toEqual([
     { type: "note/text", at: T + 3 },
-    { type: "city/role", at: T + 2, app: "护照" },
-    { type: "arc/item", at: T + 1, app: "档案馆" },
+    { type: "city/role", at: T + 2, app: "护照", appName: "passport" },
+    { type: "arc/item", at: T + 1, app: "档案馆", appName: "archive" },
     { type: "hack/project", at: T, app: "黑客松" },
   ]);
   expect(api.signed(5)[0]).not.toHaveProperty("app");

@@ -4,7 +4,10 @@
    一个人：上面一枚符契（左半是我的印纹，右半是 TA 的），我起的名字（点了就改）、TA 自称的名字、我们俩都住着的城；
    「在哪认识的」「都去过」是活动放进来的，「TA 的园地」是园地放进来的（friends.person），友人自己不读活动、不读网站。
    手机上一次一层；宽的时候左边一列人，右边是点开的那一个，没点的时候是我的码。
-   「面对面」（/friends/meet）把屏幕分成两半：上半倒过来朝着对面的人，是我的码；下半是相机。两半合上了，整屏换成青绿色。 */
+   「面对面」（/friends/meet）把屏幕分成两半：上半倒过来朝着对面的人，是我的码；下半是相机。两半合上了，整屏换成青绿色。
+   pol: 面对面 is the one way in to scanning (the top bar's and 我的码's 扫码 led to the same page). Beside my code, 复制我的码
+   copies the very code it shows, and 粘贴码 takes the other person's: two people with no camera become friends by text.
+   A filter that would list the same people as 全部 is not drawn; with none left, the row is not drawn. */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { qr, sigil, lens } from "../../v02/lib/ui.js";
 import { CHEVRON } from "../../v02/lib/frame.js";
@@ -23,7 +26,7 @@ const when = (at) => (at ? fmt.date(at) : "");
 const TALLY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5l-2-4 2-4-2-4 2-4Z"/><path d="M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5l2-4-2-4 2-4-2-4Z"/></svg>';
 const CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>';
-const SCAN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg>';
+const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/></svg>';
 const DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
 /* 我的码：半分钟换一张（此刻是我要现签），二维码装不下就换短一点的那一张。
@@ -35,9 +38,9 @@ function useCode(load, key, enabled = true) {
     if (!enabled) return undefined;
     let on = true, n = 0;
     const draw = async () => {
-      let svg = "";
-      try { for (const code of await load()) { try { svg = await qr(code); break; } catch (e) { /* 装不下，试短的 */ } } } catch (e) { /* 签不出来 */ }
-      if (on) setShown({ svg, key, n: ++n });
+      let svg = "", text = "";
+      try { for (const code of await load()) { text ||= code; try { svg = await qr(code); text = code; break; } catch (e) { /* 装不下，试短的 */ } } } catch (e) { /* 签不出来 */ }
+      if (on) setShown({ svg, code: text, key, n: ++n });
     };
     draw();
     const timer = setInterval(draw, REDO);
@@ -75,8 +78,10 @@ function People({ os, api, tick, at, renderSlot }) {
     const here = new Set(all.filter((p) => api.inCity(p.id)).map((p) => p.id));
     return { all, city, here, halves: all.filter((p) => !(p.mine && p.theirs)).length };
   }, [tick]);
-  /* 筛选没得挑了（差一半的都合上了、换到一座没有熟人的城），回到全部 */
-  const f = filter === "half" && !d.halves ? "all" : filter === "city" && !d.here.size ? "all" : filter;
+  /* 筛选没得挑了（差一半的都合上了、换到一座没有熟人的城），回到全部。pol: a filter is drawn only when it lists some of
+     everyone, not none and not all: with one city and everyone in it, there is no row of filters */
+  const half = d.halves > 0 && d.halves < d.all.length, here = !!d.city && d.here.size > 0 && d.here.size < d.all.length;
+  const f = filter === "half" && !half ? "all" : filter === "city" && !here ? "all" : filter;
   const groups = useMemo(() => {
     const words = q.trim().toLowerCase();
     const hit = (p) => !words || [os.name(p.id), api.profile(p.id).name || "", api.profile(p.id).bio || "", p.where].some((s) => String(s).toLowerCase().includes(words));
@@ -104,16 +109,15 @@ function People({ os, api, tick, at, renderSlot }) {
             <button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button>
             <h1>{os.title()}</h1>
             <button type="button" className="fr-icon" aria-label={t("搜索友人")} aria-pressed={finding} onClick={() => setFinding((x) => !x)}><Raw html={SEARCH} /></button>
-            <a className="fr-icon" href="/passport/scan" aria-label={t("扫码")}><Raw html={SCAN} /></a>
           </header>
           {finding ? <input ref={find} className="field fr-find" type="search" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder={t("搜索友人")} aria-label={t("搜索友人")} /> : null}
           <a className="fr-meetbtn" href="/friends/meet"><Raw html={TALLY} />
             <span className="grow"><b>{t("面对面")}</b><span>{t("互相扫码")}</span></span></a>
-          {d.all.length ? (
+          {half || here ? (
             <div className="fr-chips" role="group" aria-label={t("筛选")}>
               {chip("all", t("全部"), d.all.length)}
-              {d.halves ? chip("half", t("待确认"), d.halves, <i className="fr-mark mine" aria-hidden="true" />) : null}
-              {d.city && d.here.size ? chip("city", d.city.name, d.here.size, <i className="fr-dot" aria-hidden="true" />) : null}
+              {half ? chip("half", t("待确认"), d.halves, <i className="fr-mark mine" aria-hidden="true" />) : null}
+              {here ? chip("city", d.city.name, d.here.size, <i className="fr-dot" aria-hidden="true" />) : null}
             </div>) : null}
           <div>
             {groups.map((g) => (
@@ -159,7 +163,7 @@ function Mine({ api }) {
     <div className="fr-mine" ref={box}>
       {shown?.svg ? <><div className="fr-code"><Raw html={shown.svg} /></div><div className="fr-bar" aria-hidden="true"><i key={shown.n} /></div></> : null}
       <p className="fr-who">{api.myName()}</p>
-      <a className="fr-scan" href="/passport/scan"><Raw html={SCAN} />{t("扫码")}</a>
+      {shown?.code ? <button type="button" className="fr-mycode" onClick={() => api.copy(shown.code)}><Raw html={COPY} />{t("复制我的码")}</button> : null}
     </div>);
 }
 
@@ -253,6 +257,7 @@ function Meet({ os, api, tick }) {
           </div>
           <a className="fr-close" href="/friends" aria-label={t("关闭")}><Raw html={CLOSE} /></a>
           <button type="button" className="fr-paste" onClick={() => api.paste((code) => hit.current(code))}>{t("粘贴码")}</button>
+          {shown?.code && !api.guest() ? <button type="button" className="fr-paste fr-copy" onClick={() => api.copy(shown.code)}>{t("复制我的码")}</button> : null}
         </section>
         {joined ? (
           <div className="fr-done" role="dialog" aria-label={t("已成为友人")}>

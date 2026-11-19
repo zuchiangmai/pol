@@ -205,6 +205,21 @@ test("最近签过的 names the app that signs each kind, never a record type's 
   expect(rows.slice(4)).toEqual([expect.stringMatching(/^黑客松/), expect.stringMatching(/^活动/), expect.stringMatching(/^其他\d/), "全部签名记录…"]);
 });
 
+test("最近签过的 says the app's name in the person's language, as the workshop does; a resident's app as they wrote it", async () => {
+  const signed = [
+    { type: "ev/join", at: T, app: "活动", appName: "events" },
+    { type: "memo/note", at: T - 1, app: "备忘录" },
+  ];
+  await applyPrefs(["zh-Hant"]);
+  try {
+    const box = await draw({ ...fakeApi(), signed: (n: number) => signed.slice(0, n) }, "data");
+    const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
+    expect(rows.slice(4, 6)).toEqual([expect.stringMatching(/^活動/), expect.stringMatching(/^备忘录/)]);
+  } finally {
+    await applyPrefs(["zh-Hans"]);
+  }
+});
+
 test("找回 reads again from the city's host through the api, and says how many records came back", async () => {
   const said: string[] = [];
   const sheets: HTMLElement[] = [];
