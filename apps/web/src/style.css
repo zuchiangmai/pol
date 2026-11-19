@@ -382,3 +382,12 @@ ul.records li .meta {
 [dir="rtl"] .pp-bar .home svg {
   transform: scaleX(-1);
 }
+
+/* On a phone, Safari zooms the whole page in when a field whose text is under 16px takes the focus, and leaves it
+   zoomed in. The shell's own pages set some fields smaller (the workshop's search); on a touch screen a field's text
+   is never under 16px. V0.2's views are left as they are: their fields are 16px already. */
+@media (hover: none) and (pointer: coarse) {
+  :is(input, textarea, select):not(.v02 *) {
+    font-size: max(16px, 1em) !important;
+  }
+}
