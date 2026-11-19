@@ -1,28 +1,26 @@
 // @vitest-environment happy-dom
 //
-// 策展 as the device draws it: the app's desk handed to V0.2's curate view,
-// the queue on the page, and the steps on an event reaching the desk.
+// 策展's view, V0.2's curate: the app's desk handed to it, the queue on the
+// page, and the steps on an event reaching the desk.
 
 import type { CurateCity, CurateDesk, CurateEvent } from "@pol/app-kit/views/curate";
-import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
-import { Context } from "cordis";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Place, UiService } from "../../src/index.ts";
+import { createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { OsCityWindow, SheetMount, ViewOs } from "../../src/os.ts";
+import type { ViewProps } from "../../src/views/types.ts";
 
 // The words are V0.2's language packs; these tests read the source words.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-let root: Context;
+// The view is drawn as the shell draws an app's page: the component its folder names, given `os`, the app's `api` and
+// `sub`. The shell's own side (an app showing its view through the slots, the view going when the app unloads) is
+// ui.test.tsx's. This file stays clear of the kernel's modules, which packages/ui/tsconfig.json does not check.
+let mounted: Root[] = [];
 
-beforeEach(async () => {
-  root = new Context();
-  await root.plugin(SlotService);
-  await root.plugin(UiService);
-});
-
-afterEach(async () => {
-  await root.fiber.dispose();
+afterEach(() => {
+  for (const r of mounted) r.unmount();
+  mounted = [];
   document.body.replaceChildren();
 });
 
@@ -135,19 +133,66 @@ function desk() {
   return { api, did };
 }
 
-function place(path = ""): Place & { readonly went: string[] } {
+/** The shell's side, as far as the view asks it: sheets open in the page, moves and toasts are written down. */
+function shell() {
   const went: string[] = [];
-  return { path, went, go: (to) => went.push(`go:${to}`), to: (to) => went.push(`to:${to}`), home: () => went.push("home") };
+  const said: string[] = [];
+  const city = {
+    members: () => [ME, HOST],
+    role: (who: string) => (who === ME ? "curator" : "member"),
+    ready: () => true,
+    on: () => () => {},
+    watch: () => () => {},
+  } as unknown as OsCityWindow;
+  const os = {
+    app: "curate",
+    manifest: { id: "curate", name: "curate", reads: [], frame: "own" },
+    me: () => ({ id: ME, name: "" }),
+    name: (did: string) => did.slice(-6),
+    who: (did: string) => did,
+    seat: () => null,
+    title: () => "策展",
+    toast: (text: string) => void said.push(text),
+    go: (path: string) => void went.push(path),
+    sheet(html: string, onMount?: SheetMount) {
+      const wrap = document.createElement("div");
+      wrap.innerHTML = `<div class="sheet">${html}</div>`;
+      document.body.append(wrap);
+      const sheet = wrap.firstElementChild as HTMLElement;
+      let stop: unknown;
+      const close = (): void => {
+        wrap.remove();
+        if (typeof stop === "function") stop();
+      };
+      for (const el of sheet.querySelectorAll("[data-close]")) el.addEventListener("click", close);
+      stop = onMount?.(sheet, close);
+      return close;
+    },
+    onBatch: () => () => {},
+    versionOf: () => 0,
+    city,
+    circle: { on: () => () => {} },
+  } as unknown as ViewOs;
+  return { os, went, said };
 }
 
-const show = (api: CurateDesk) => root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("curate", api) }, "curate"));
+async function mount(api: CurateDesk, sub = "") {
+  const { views } = await import("../../src/views/curate/index.ts");
+  const entry = views.curate;
+  if (!entry) throw new Error("the curate folder names no curate view");
+  const Page = (await entry.load()) as unknown as (props: ViewProps<CurateDesk>) => ReactNode;
+  const { os, went, said } = shell();
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  mounted.push(root);
+  root.render(createElement(Page, { os, api, sub, renderSlot: () => null }));
+  return { box, went, said };
+}
 
 test("V0.2's curate draws the city's queue from the desk", async () => {
   const { api } = desk();
-  await show(api);
-  expect(root.ui.has("curate")).toBe(true);
-  const box = root.ui.surface("curate", place()) as HTMLElement;
-  document.body.append(box);
+  const { box } = await mount(api);
   await drawn(box, ".cu-rows");
 
   // The rail: the city and the person's office; the inbox first, with the two waiting.
@@ -161,10 +206,7 @@ test("V0.2's curate draws the city's queue from the desk", async () => {
 
 test("approving and sending back in the drawer reach the desk", async () => {
   const { api, did } = desk();
-  await show(api);
-  const at = place(`${CITY}/inbox/${HOST}~读书会`);
-  const box = root.ui.surface("curate", at) as HTMLElement;
-  document.body.append(box);
+  const { box, went } = await mount(api, `${CITY}/inbox/${HOST}~读书会`);
   await drawn(box, ".cu-drawer");
   expect(box.querySelector(".cu-dtitle")?.textContent).toBe("读书会");
 
@@ -173,8 +215,8 @@ test("approving and sending back in the drawer reach the desk", async () => {
   (steps[0] as HTMLElement).click();
   await settle();
   expect(did).toEqual(["pass:读书会"]);
-  // Done with this one, the view moves on (os.go; with no app installed under that name here, the shell's way is the workshop).
-  expect(at.went).toHaveLength(1);
+  // Done with this one, the view moves on to the next in the list, without its first slash (os.go).
+  expect(went).toEqual([`curate/${CITY}/inbox/${HOST}~夜跑`]);
   // Now on the calendar, its one step is 撤回: a sheet asks for a reason, then it is signed.
   await vi.waitFor(() => expect([...box.querySelectorAll(".cu-drawer .cu-actions button")].map((b) => b.textContent)).toEqual(["撤回", "删除"]));
   (box.querySelector(".cu-drawer .cu-actions button") as HTMLElement).click();
@@ -188,9 +230,7 @@ test("approving and sending back in the drawer reach the desk", async () => {
 
 test("the places section lists the usual places and adds one through the desk", async () => {
   const { api, did } = desk();
-  await show(api);
-  const box = root.ui.surface("curate", place(`${CITY}/places`)) as HTMLElement;
-  document.body.append(box);
+  const { box } = await mount(api, `${CITY}/places`);
   await drawn(box, ".cu-add");
   expect(box.querySelector(".cu-head h1")?.textContent).toBe("地点");
   expect(box.querySelector(".cu-pad b")?.textContent).toBe("屋顶");
