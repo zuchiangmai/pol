@@ -185,6 +185,7 @@ function shell(): ViewOs & { readonly went: string[] } {
     name: (did, fallback) => fallback ?? (did.length > 10 ? `…${did.slice(-6)}` : did),
     who: (did) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "大使馆",
     toast: (text) => void went.push(`toast:${text}`),
     go: (path) => void went.push(`go:${path}`),
