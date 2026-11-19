@@ -177,6 +177,15 @@ test("a person continues offline; their records reach the city later and the cit
     { timeout: 20_000, interval: 100 },
   );
 
+  // What the host keeps for them is what this browser had: carrying it over again writes nothing.
+  await vi.waitFor(async () => expect((await fetch(`${origin}/.well-known/pol-upgrade/report`)).status).toBe(200), {
+    timeout: 20_000,
+    interval: 100,
+  });
+  const fromHost = await upgrade.fromHost(resident.id);
+  expect(fromHost.length).toBeGreaterThan(0);
+  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(0);
+
   // They join, as the passport does; the city admits them from the roster.
   await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({
     name: "passport",

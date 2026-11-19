@@ -4,7 +4,7 @@
 // schemas.
 
 import { Cards, Events, Joins, Materials, Reviews, Seen } from "@pol/app-kit";
-import { bodyCid, Cid, type Header, randomSecretKey, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import { bodyCid, Cid, type Header, randomSecretKey, secretKeySigner, sha256, signRecord, toHex, type ValueMap } from "@pol/zu";
 import { Comments } from "@pol-market/archive";
 import { Notices } from "@pol-market/bulletin";
 import { Places } from "@pol-market/curate";
@@ -81,6 +81,20 @@ describe("the archive entry", () => {
     expect(got.record.raw).toBe(image.raw);
     expect(readArchive({ ...header, key: old.city } as Header, body)).toMatch(/not the record/);
     expect(readArchive(header, { ...body, raw: new TextEncoder().encode(image.raw.replace("一张图", "两张图")) })).toMatch(/verify/);
+  });
+
+  test("a long original goes to a blob, and reads back from it", async () => {
+    const notice = corpus.records.get(old.ids["notice-1"] as string);
+    if (!notice) throw new Error("no notice");
+    const raw = new TextEncoder().encode(notice.raw);
+    const file = { hash: toHex(sha256(raw)), size: raw.length, mime: "application/json" };
+    const body = archiveBody(notice, [], file);
+    expect(body.raw).toBeUndefined();
+    const city = secretKeySigner(randomSecretKey());
+    const header = await signRecord({ by: CITY_DID, to: CITY_DID, type: ARCHIVE_TYPE, key: notice.id, at: 1, body: bodyCid(body) }, city);
+    expect(readArchive(header, body)).toMatch(/not here/);
+    const got = readArchive(header, body, (cid) => (cid.equals(blobCidOf(file.hash)) ? raw : undefined));
+    expect(typeof got === "string" ? got : got.record.id).toBe(notice.id);
   });
 
   test("a blob CID is the V0.2 file name", () => {

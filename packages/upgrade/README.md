@@ -144,7 +144,8 @@
 
 ## 没做的
 
-- 设备一面的界面入口（欢迎页上的「继续做这个人」）和接线：外壳的 `apps/web/src/main.ts` 现在调 `upgrade.ts` 建身份；把它换成这个包的 `continueAs`，在身份载入以后跑 `carryOver`，要等身份插件。纯函数和服务都有测试。
+- 设备一面的界面入口（欢迎页上的「继续做这个人」）和接线：外壳的 `apps/web/src/main.ts` 现在调 `upgrade.ts` 建身份；把它换成这个包的 `continueAs`，身份载入以后依次调服务 `upgrade` 的 `link`、`readOld` 加 `fromHost`、`carryOver`，要等身份插件。纯函数和服务都有测试（`test/device.test.ts` 从断网写起，到主机收下、城准入）。
+- 设备一面的行没有进 `pol-device` 组合包。加的时候是 `{ id: "upgrade", name: "@pol/upgrade/device", config: { v02City }, intercept: { keys: { types: WRITES } } }`，页面的模块表加上 `@pol/upgrade/device`。以后再有人升级、他等着的报名和评论就能补上：每次打开时再跑一次 `carryOver`。
 - 断网时先建身份、联网后先交创世操作再送记录（同上）。
 - 旧短名替原主人留着：要在 garden 的取名里认 `v02/from`。
 - 接管 V0.2 的 Service Worker、保住旧地址（`/sites/…`、`/files/<哈希>`、`/u/<账号>/did.jsonl`、邀请链接）：在 `apps/web` 和主机，不在这个包。

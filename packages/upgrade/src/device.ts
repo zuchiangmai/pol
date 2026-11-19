@@ -10,13 +10,14 @@
 //      Another device that finds a v02/from for this old identity, signed
 //      with this same key, takes that DID instead of making a second.
 //   3. the `upgrade` service, a boot-group row granted the types it writes:
-//      `link` signs v02/from; `carryOver` verifies the V0.2 records it is
-//      given (from this browser, and from the host when it can be reached),
+//      `link` signs v02/from; `fromHost` reads what the city's host keeps
+//      for the person; `carryOver` verifies the V0.2 records it is given
+//      (from this browser, and from the host when it can be reached),
 //      converts the person's own, and writes them through ctx.store, which
 //      keeps them on the device and sends them when the host can be reached.
 
 import { field, fields } from "@pol/boot/config";
-import type { HeldRecord, RecordClient } from "@pol/device";
+import type { HeldRecord, LinkService, RecordClient } from "@pol/device";
 import {
   bodyCid,
   createGenesis,
@@ -211,6 +212,8 @@ export class UpgradeService extends Service {
     readonly query: RecordClient["query"];
     readonly write: RecordClient["write"];
     readonly did: () => string | undefined;
+    /** GET a path of the city's host through ctx.link; undefined when there is no link row. */
+    readonly get: (path: string) => Promise<Response> | undefined;
   };
 
   constructor(ctx: Context, config: UpgradeConfig) {
@@ -220,6 +223,7 @@ export class UpgradeService extends Service {
       query: (q) => (ctx.store as RecordClient).query(q),
       write: (input) => (ctx.store as RecordClient).write(input),
       did: () => ctx.keys.did(),
+      get: (path) => (ctx.get("link") as LinkService | undefined)?.request(path),
     };
   }
 
@@ -235,6 +239,27 @@ export class UpgradeService extends Service {
     if (held.some((r) => r.header.to === to && r.header.body?.equals(bodyCid(body)))) return false;
     await this.own.write({ type, key, to, body });
     return true;
+  }
+
+  /**
+   * The person's V0.2 records the city's host keeps for them (and those they
+   * refer to), as lines to verify; none when the host cannot be reached now.
+   */
+  async fromHost(oldId: string): Promise<Line[]> {
+    try {
+      const res = await this.own.get(`/.well-known/pol-upgrade/v02/${oldId}`);
+      if (!res) return [];
+      const { recs } = (await res.json()) as { recs?: { raw?: unknown; tags?: unknown }[] };
+      const lines: Line[] = [];
+      for (const r of recs ?? []) {
+        if (typeof r.raw !== "string") continue;
+        const tags = Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === "string") : [];
+        for (const tag of tags.length > 0 ? tags : [""]) lines.push({ tag, raw: r.raw });
+      }
+      return lines;
+    } catch {
+      return [];
+    }
   }
 
   /** Signs the two-way link: the old key's statement naming this DID, inside a v02/from this DID signs. */
