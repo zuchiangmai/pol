@@ -1,0 +1,165 @@
+// What 播客 hands to its view (ctx.slots.show("podcast", api)). The view came
+// with pol and is V0.2's (packages/ui/src/views/podcast/view.jsx): the
+// person's own show, its episodes, and the actions on them, in the shape
+// V0.2's index.js handed its view. Every reader answers at once, from what
+// the app has already read; `onChange` says when the answers changed.
+//
+// What needs the city's host to serve files or feeds is on the api as V0.2
+// had it, and fails with a clear error until the host carries them:
+// `keepFile` (covers, audio) and `feedUrl` (the show's feed and page).
+
+/** A file in a show, by its SHA-256 (V0.2's files entry). */
+export interface PodcastFile {
+  readonly hash: string;
+  readonly mime: string;
+  readonly size: number;
+}
+
+/** The show as V0.2's view reads it (V0.2's site/tree body `show`). */
+export interface PodcastShow {
+  readonly title: string;
+  readonly about: string;
+  readonly author: string;
+  readonly email?: string;
+  readonly lang: string;
+  readonly category: string;
+  readonly explicit: boolean;
+  /** The cover's path in `files`; none until files are carried. */
+  readonly cover?: string;
+  /** podcast:guid; set once the city hosts the feed it is made from. */
+  readonly guid?: string;
+}
+
+/** One episode as V0.2's view reads it. */
+export interface PodcastEpisode {
+  /** Fixed when the episode is made (pol: its record key). */
+  readonly guid: string;
+  readonly title: string;
+  readonly notes: string;
+  /** When it comes out, in milliseconds; later than now: scheduled. */
+  readonly at: number;
+  /** Seconds; 0 when no audio was carried. */
+  readonly dur: number;
+  /** The audio's path in `files`, when there is one. */
+  readonly file?: string;
+  readonly n?: number;
+  readonly season?: number;
+  readonly type?: EpisodeType;
+  /** True while the city's host has not kept this episode yet. */
+  readonly pending: boolean;
+}
+
+/** V0.2's body of one version of a show. */
+export interface PodcastBody {
+  readonly kind: "podcast";
+  readonly files: Readonly<Record<string, PodcastFile>>;
+  readonly show: PodcastShow;
+  readonly episodes: readonly PodcastEpisode[];
+}
+
+export interface PodcastState {
+  /** The person's show; null when they have none. */
+  readonly body: PodcastBody | null;
+  /** The show's record version (its CID); "" when there is none. */
+  readonly id: string;
+  /** Scheduled episodes first (soonest last), then those out, newest first. */
+  readonly eps: readonly PodcastEpisode[];
+  /** Where the cover is drawn from; "" until the city carries files. */
+  readonly cover: string;
+  /** The feed's address; "" until the city's host serves feeds (see `feedUrl`). */
+  readonly feed: string;
+  /** The show's page; "" until the city's host serves it. */
+  readonly page: string;
+  /** Whether the person may publish a show here: they are a resident of the city. */
+  readonly hosted: boolean;
+  /** The city's name, for the line that says who may publish. */
+  readonly city: string;
+  /** True once the city's host has kept the show and every episode. */
+  readonly sent: boolean;
+  /** pol sends records itself; nothing is uploaded by the app. */
+  readonly uploading: boolean;
+  readonly failed: string;
+  /** pol keeps writing with no network; the page is never told it is off. */
+  readonly online: boolean;
+  /** What a new show's form starts with. `lang` is left to the page, which knows the person's language. */
+  readonly defaults: { readonly author: string; readonly category: string; readonly explicit: boolean };
+}
+
+/** The show's form, as V0.2's view fills it. `cover` is a file already kept (`keepFile`). */
+export interface ShowInput {
+  readonly title: string;
+  readonly about: string;
+  readonly author: string;
+  readonly email: string;
+  readonly lang: string;
+  readonly category: string;
+  readonly explicit: boolean;
+  readonly cover?: { readonly path: string; readonly entry: PodcastFile } | null;
+}
+
+/** One episode's form. `at` in milliseconds (not a number: now); `n`, `season` as typed. */
+export interface EpisodeInput {
+  readonly title: string;
+  readonly notes: string;
+  readonly at: number;
+  readonly n?: string | number;
+  readonly season?: string | number;
+  readonly type?: string;
+  /** An audio file already kept (`keepFile`), with its length in seconds. */
+  readonly file?: { readonly path: string; readonly entry: PodcastFile; readonly dur: number } | null;
+}
+
+export interface PodcastApi {
+  readonly me: string;
+  readonly LANGS: readonly string[];
+  onChange(listener: () => void): () => void;
+  state(): PodcastState;
+  /** Makes the person's show, or saves its details. False when nothing was written. */
+  saveShow(form: ShowInput): Promise<boolean>;
+  addEpisode(form: EpisodeInput): Promise<boolean>;
+  /** The episode keeps its guid. */
+  editEpisode(guid: string, form: EpisodeInput): Promise<boolean>;
+  removeEpisode(guid: string): Promise<boolean>;
+  /** Takes the show and its episodes down. */
+  unpublishShow(): Promise<boolean>;
+  /** Reads again; pol's kernel delivers what waits by itself. */
+  retry(): void;
+  /** Keeps a cover or an audio file for the show on the city's host. Waits for the host: throws for now. */
+  keepFile(file: PodcastFile & { readonly bytes: Uint8Array }): Promise<void>;
+  /** The show's feed address on the city's host. Waits for the host: throws for now. */
+  feedUrl(): string;
+}
+
+/** Languages a show may be in (V0.2's LANGS: what Apple takes). */
+export const LANGS = ["zh-CN", "zh-TW", "en", "ja", "ko", "th", "vi", "id", "hi", "es", "fr", "de", "pt", "ru", "my"] as const;
+
+/** Apple's first-level categories (V0.2's lib/podcast.js). */
+export const CATEGORIES = [
+  "Arts",
+  "Business",
+  "Comedy",
+  "Education",
+  "Fiction",
+  "Government",
+  "History",
+  "Health & Fitness",
+  "Kids & Family",
+  "Leisure",
+  "Music",
+  "News",
+  "Religion & Spirituality",
+  "Science",
+  "Society & Culture",
+  "Sports",
+  "Technology",
+  "True Crime",
+  "TV & Film",
+] as const;
+
+export const EPISODE_TYPES = ["full", "trailer", "bonus"] as const;
+export type EpisodeType = (typeof EPISODE_TYPES)[number];
+
+/** Why `keepFile` fails until the city's host carries files. */
+export const NO_FILES = "files are not carried yet: the city's host does not keep podcast covers or audio";
+/** Why `feedUrl` fails until the city's host serves feeds. */
+export const NO_FEED = "the city's host does not serve podcast feeds yet";
