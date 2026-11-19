@@ -240,7 +240,7 @@ test("a judge marks a project, criterion by criterion, and saving reaches the ap
 });
 
 test("a link inside the view is followed by the shell, by V0.2's address, keeping the rest of the path", async () => {
-  root.provide("apps", { list: () => [{ name: "hack", id: "hack-app", title: "黑客松" }] });
+  root.provide("apps", { list: () => [{ name: "hack", id: "hack-app", title: "黑客松", publisher: "pol" }] });
   const { api } = hackApi();
   const { box, at } = await open(api, EVENT);
   expect(box.querySelector(".hk-kicker")?.textContent).toBe("黑客松");

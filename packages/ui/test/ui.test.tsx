@@ -183,6 +183,39 @@ test("今日活动 writes each event's time in its own zone, as 活动 does, wit
   expect(times[4]).toBe("进行中");
 });
 
+test("a view that came with pol is drawn only for an app pol published: another publisher's app showing 「clock」 gets no built-in page", async () => {
+  const SOMEONE = "did:zu:someone";
+  // What the roster says of the apps installed here (packages/device apps.ts): a resident's 水钟 under its own short
+  // name, a resident's app that took pol's short name, and pol's own.
+  const installed = [
+    { id: "a1", name: "water", publisher: SOMEONE, title: "水钟", enabled: true },
+    { id: "a2", name: "clock", publisher: SOMEONE, title: "水钟", enabled: true },
+  ];
+  root.provide("apps", { list: () => installed });
+  const showClock = (name: string) =>
+    root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("clock", {}) }, name));
+
+  const water = showClock("water");
+  await water;
+  expect(root.ui.has("water")).toBe(false);
+  expect(root.ui.surface("water", place())).toBeUndefined();
+  await water.dispose();
+
+  const borrowed = showClock("clock");
+  await borrowed;
+  expect(root.ui.has("clock")).toBe(false);
+  await borrowed.dispose();
+
+  // pol's 水钟, and a row of pol's own tree (no installed app goes by its name), are drawn with the view.
+  installed.splice(0, installed.length, { id: "a3", name: "clock", publisher: "pol", title: "水钟", enabled: true });
+  const own = showClock("clock");
+  await own;
+  expect(root.ui.has("clock")).toBe(true);
+  await own.dispose();
+  await show(board(false), "app-bulletin");
+  expect(root.ui.has("app-bulletin")).toBe(true);
+});
+
 test("an app whose view did not come with pol has no place here, and the box is one", async () => {
   await root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("unknown-view", {}) }, "other"));
   expect(root.ui.has("other")).toBe(false);
