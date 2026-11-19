@@ -1,4 +1,9 @@
 // Queries: GET /.well-known/zu-recs (specs/query.md).
+//
+// A query across people of a city's public data is answered from the city's
+// log (city-log.ts, zumind 0148); other questions across people from the
+// city-wide catalog and the stores it names; one person's records from their
+// own store. Each way gives the same answer for the same records.
 
 import {
   Cid,
@@ -13,6 +18,7 @@ import {
   resolvePath,
   type ValueMap,
 } from "@pol/zu";
+import type { CityLog, LogRow } from "./city-log.ts";
 import { BadRequest } from "./deliver.ts";
 import type { Filter } from "./person.ts";
 import type { Storage } from "./storage.ts";
@@ -133,11 +139,7 @@ function blocksOf(storage: Storage, page: Header[]): ValueMap {
 function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   const from = q.from === undefined ? undefined : parseCursor(q.from);
   const rows = storage.catalog.recent(q, limit + 1, from && { at: from.at, cid: from.cid.bytes });
-  const page = rows.slice(0, limit).map((r) => {
-    const h = decodeHeader(r.header);
-    if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
-    return h;
-  });
+  const page = headersOf(rows.slice(0, limit));
   const answer: Answer = { recs: page };
   const blocks = blocksOf(storage, page);
   if (Object.keys(blocks).length > 0) answer.blocks = blocks;
@@ -146,10 +148,78 @@ function fromCatalog(storage: Storage, q: Query, limit: number): Answer {
   return answer;
 }
 
+/** Decoded headers of rows the host stored. */
+function headersOf(rows: readonly { header: Uint8Array }[]): Header[] {
+  return rows.map((r) => {
+    const h = decodeHeader(r.header);
+    if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
+    return h;
+  });
+}
+
+/** Bodies of the records of a page, from the city's log. */
+export function logBlocks(log: CityLog, page: readonly LogRow[]): ValueMap {
+  const blocks: ValueMap = {};
+  for (const row of page) {
+    const bytes = log.body(row);
+    if (bytes && row.bodyCid) blocks[Cid.fromBytes(row.bodyCid).toString()] = decode(bytes);
+  }
+  return blocks;
+}
+
+function logAnswer(log: CityLog, rows: readonly LogRow[], limit: number): Answer {
+  const page = rows.slice(0, limit);
+  const answer: Answer = { recs: headersOf(page) };
+  const blocks = logBlocks(log, page);
+  if (Object.keys(blocks).length > 0) answer.blocks = blocks;
+  const last = page[page.length - 1];
+  if (rows.length > limit && last) answer.next = `${last.at}.${Cid.fromBytes(last.cid)}`;
+  return answer;
+}
+
+/** A query of a city's public data with `all`: one range of the city's log, read from the cursor on. */
+function allFromLog(log: CityLog, q: Query, limit: number): Answer {
+  const from = q.from === undefined ? undefined : parseCursor(q.from);
+  return logAnswer(log, log.recent(q, limit + 1, from && { at: from.at, cid: from.cid.bytes }), limit);
+}
+
+/**
+ * A query of a city's public data without `all`: the log's records read in the
+ * order of answers, each kept when it is the record its path refers to, until
+ * the page is full. The path is worked out from the log's records at it, or
+ * from the writer's store when a record at it is written somewhere else.
+ */
+function currentFromLog(storage: Storage, log: CityLog, q: Query, limit: number): Answer {
+  const start = q.from === undefined ? undefined : parseCursor(q.from);
+  let from = start && { at: start.at, cid: start.cid.bytes };
+  const refersTo = new Map<string, string | undefined>();
+  const found: LogRow[] = [];
+  const chunk = Math.max(limit + 1, 64);
+  for (;;) {
+    const rows = log.recent(q, chunk, from);
+    for (const row of rows) {
+      const path = `${row.by}\u0000${row.type}\u0000${row.key}`;
+      if (!refersTo.has(path)) {
+        const held = log.isApart(row.by, row.type, row.key)
+          ? (storage.existing(row.by)?.atPath(row.type, row.key) ?? [])
+          : log.atPath(row.by, row.type, row.key);
+        refersTo.set(path, resolvePath(held, storage.lookup).refersTo?.cid.toString());
+      }
+      if (refersTo.get(path) === Cid.fromBytes(row.cid).toString()) found.push(row);
+      if (found.length > limit) return logAnswer(log, found, limit);
+    }
+    const last = rows[rows.length - 1];
+    if (rows.length < chunk || !last) return logAnswer(log, found, limit);
+    from = { at: last.at, cid: last.cid };
+  }
+}
+
 export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answer {
   // "A query that gives neither by nor type is one a host may refuse."
   if (q.by === undefined && q.type === undefined) throw new BadRequest("give by or type");
   const limit = Math.min(q.n ?? opts.maxN ?? 100, opts.maxN ?? 100);
+  const log = q.by === undefined ? storage.logFor(q) : undefined;
+  if (log) return q.all ? allFromLog(log, q, limit) : currentFromLog(storage, log, q, limit);
   if (q.by === undefined && q.all) return fromCatalog(storage, q, limit);
   const stores = q.by !== undefined ? [storage.existing(q.by)].filter((s) => s !== undefined) : storage.holders(q);
 

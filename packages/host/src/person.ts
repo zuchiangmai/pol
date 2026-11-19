@@ -14,7 +14,6 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { type BlobRef, Cid, DecodeError, decode, decodeHeader, findBlobRefs, type Header, type Held } from "@pol/zu";
-import type { Catalog } from "./catalog.ts";
 
 /** `actors/<first two hex digits of sha256(did)>/<did>`, the layout of the atproto PDS. */
 export function personDir(root: string, did: string): string {
@@ -61,6 +60,19 @@ export interface Filter {
   until?: number | bigint;
 }
 
+/**
+ * Told, in the same step, of what a person store keeps for the first time and
+ * of the bodies it discards: the city-wide catalog and the cities' logs.
+ */
+export interface StoreWatch {
+  /** A header the store has just kept for the first time. */
+  headerKept(store: PersonStore, cid: Cid, bytes: Uint8Array, header: Header): void;
+  /** A body the store has just kept, and the blobs it refers to. */
+  bodyKept(store: PersonStore, body: Cid, bytes: Uint8Array, blobs: readonly Cid[]): void;
+  /** The bodies of these records were discarded after a removal. */
+  bodiesDiscarded(store: PersonStore, records: readonly Cid[]): void;
+}
+
 /** The blob references in a stored body. A body that is not DRISL (ciphertext, say) has none the host can read. */
 function blobRefsOf(bytes: Uint8Array): BlobRef[] {
   try {
@@ -74,12 +86,12 @@ function blobRefsOf(bytes: Uint8Array): BlobRef[] {
 export class PersonStore {
   readonly did: string;
   private readonly db: DatabaseSync;
-  /** The city-wide catalog, told of every header and body this store keeps for the first time. */
-  private readonly catalog: Catalog | undefined;
+  /** Told of every header and body this store keeps for the first time, and of discarded bodies. */
+  private readonly watch: StoreWatch | undefined;
 
-  constructor(root: string, did: string, catalog?: Catalog) {
+  constructor(root: string, did: string, watch?: StoreWatch) {
     this.did = did;
-    this.catalog = catalog;
+    this.watch = watch;
     const dir = personDir(root, did);
     mkdirSync(dir, { recursive: true });
     this.db = new DatabaseSync(join(dir, "store.sqlite"));
@@ -120,8 +132,16 @@ export class PersonStore {
       )
       .run(cid.bytes, h.type, h.key, h.to ?? null, BigInt(h.at), bytes, h.body?.bytes ?? null);
     const isNew = Number(res.changes) > 0;
-    if (isNew) this.catalog?.add(cid, bytes, h);
+    if (isNew) this.watch?.headerKept(this, cid, bytes, h);
     return isNew;
+  }
+
+  /** Whether a record at this path is written to somewhere other than `to`, or to no city. */
+  hasAwayFrom(type: string, key: string, to: string): boolean {
+    const row = this.db
+      .prepare("select 1 from records where type = ? and key = ? and (to_did is null or to_did <> ?) limit 1")
+      .get(type, key, to);
+    return row !== undefined;
   }
 
   /** Every header this store holds, as it was signed: for filling the city-wide catalog. */
@@ -222,9 +242,10 @@ export class PersonStore {
       throw err;
     }
     if (kept)
-      this.catalog?.bodyKept(
-        this.did,
+      this.watch?.bodyKept(
+        this,
         bodyCid,
+        bytes,
         [...sizes.values()].map((x) => x.cid),
       );
   }
@@ -276,6 +297,14 @@ export class PersonStore {
     return row !== undefined && Number(row.body_gone) === 1;
   }
 
+  /** Every record whose body was discarded after a removal: for repairing a city's log. */
+  discarded(): Cid[] {
+    return this.db
+      .prepare("select cid from records where body_gone = 1")
+      .all()
+      .map((row) => Cid.fromBytes(row.cid as Uint8Array));
+  }
+
   /**
    * After a removal: mark the bodies of these records as discarded, and delete
    * each body that no record still keeping its body refers to (specs/record.md
@@ -300,5 +329,6 @@ export class PersonStore {
       this.db.exec("rollback");
       throw err;
     }
+    this.watch?.bodiesDiscarded(this, cids);
   }
 }

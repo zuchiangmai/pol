@@ -1,6 +1,8 @@
 // host-records (ARCHITECTURE.md "内核"): receiving, keeping and answering for
 // records, one SQLite file per person (zumind 0098), `ctx.records`. Mounts
-// zu-recs. Each record that arrives is announced on `live`, for zu-live.
+// zu-recs, and pol-log for the logs of the cities whose public data the host
+// collects (zumind 0148; the cities row opens its city's log). Each record
+// that arrives is announced on `live`, for zu-live.
 
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -9,6 +11,7 @@ import type { Cid, Header } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { Stat } from "../deliver.ts";
 import { LiveBus } from "../live.ts";
+import { polLog } from "../pol-log.ts";
 import { recs } from "../recs.ts";
 import { Storage } from "../storage.ts";
 import { mountEndpoints } from "./http.ts";
@@ -44,6 +47,7 @@ export default class RecordsService extends Service {
     const storage = new Storage(root);
     this.storage = storage;
     ctx.effect(() => () => storage.close(), "record storage");
+    mountEndpoints(ctx, [polLog], { storage });
     mountEndpoints(ctx, [recs], {
       storage,
       keys: ctx.did.resolver,

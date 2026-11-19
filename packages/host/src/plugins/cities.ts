@@ -19,10 +19,15 @@
 // operator asks for it. pol-city (pol's own endpoint, zumind 0110) says which
 // city this host runs and the name the city last signed, so a page on any
 // hostname finds it.
+//
+// The operated city's public data (zumind 0148) is collected into the city's
+// own log (city-log.ts): the records written to the city whose class is one
+// of `public`. This row opens the log while it is loaded; a different list
+// fills the log again.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { field, fields } from "@pol/boot/config";
+import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
 import {
   bodyCid,
   CHAIN_SKEW_MS,
@@ -55,6 +60,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { CLASS_NAME } from "../city-log.ts";
 import { deliver, type Stat } from "../deliver.ts";
 import type { PersonStore } from "../person.ts";
 import { CORS } from "../respond.ts";
@@ -79,6 +85,40 @@ export interface CitiesConfig {
   readonly name: string;
   /** People the city makes coordinator, once each (specs/city.md rule 2): how a city gets its first one. */
   readonly appoint: readonly string[];
+  /** The classes of the city's public data ("ev"): their records written to the city are collected into its log. */
+  readonly public: readonly string[];
+}
+
+/**
+ * pol's default public data (zumind 0148): events, the archive, the plaza,
+ * podcasts, hackathons, live, notices, tapes, the city's governance, its card,
+ * the workshop, Social Layer, V0.2's entries, and garden names.
+ */
+export const DEFAULT_PUBLIC = [
+  "ev",
+  "arc",
+  "plaza",
+  "pod",
+  "hack",
+  "live",
+  "notice",
+  "tape",
+  "city",
+  "pol",
+  "app",
+  "sola",
+  "v02",
+  "garden",
+];
+
+/** A list of classes, each written as the part of a type before its slash. */
+function classes(fallback: readonly string[]): Field<string[]> {
+  const list = field.strings(fallback);
+  return (value) => {
+    const v = list(value);
+    for (const c of v) if (!CLASS_NAME.test(c)) throw new ConfigIssue(`${JSON.stringify(c)} is not a class such as "ev"`);
+    return v;
+  };
 }
 
 /** The city's own record of what it is called (pol's type, zumind 0110): by the city, to the city, key "card". */
@@ -110,6 +150,7 @@ export default class CitiesService extends Service {
     admit: field.string("manual"),
     name: field.string(""),
     appoint: field.strings([]),
+    public: classes(DEFAULT_PUBLIC),
   });
 
   private readonly storage: Storage;
@@ -137,6 +178,7 @@ export default class CitiesService extends Service {
       admit: "manual",
       name: "",
       appoint: [],
+      public: DEFAULT_PUBLIC,
     },
   ) {
     super(ctx, "cities");
@@ -166,6 +208,8 @@ export default class CitiesService extends Service {
       did: keys.did,
       signer: secretKeySigner(fromHex(keys.secret)),
     };
+    this.storage.openCityLog(keys.did, this.config.public);
+    yield () => this.storage.closeCityLog(keys.did);
     const http = this.ctx.get("http");
     if (http) {
       yield http.mount({
