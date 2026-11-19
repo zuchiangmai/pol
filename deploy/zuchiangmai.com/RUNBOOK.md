@@ -42,7 +42,7 @@
 
 1. 【运营者】停 V0.2 的发布控制器（`sibian-release.timer` 和唤醒它的路径单元，照 sibian-os 的 `docs/agents/release.md`）。
    查：`systemctl list-timers | grep sibian-release` 没有在等的；控制器的日志里没有正在跑的发布。
-2. 【运营者】从 V0.2 那台机器把落盘目录整个拷一份到机器外（第二份，和第 4 步机器上的那份分开放）：`rsync -a <PROD_SSH_HOST>:<V02_DATA_DIR>/ <本地目录>/`。V0.2 还在跑，这一份只作额外保险，以第 4 步停机后的那份为准。
+2. 【运营者】从 V0.2 那台机器把落盘目录整个拷一份到机器外（第二份，和第 4 步机器上的那份分开放）：`rsync -a --rsync-path="sudo rsync" <PROD_SSH_HOST>:<V02_DATA_DIR>/ <本地目录>/`（SSH 用户不一定读得到 V0.2 的目录，所以远端用 `sudo rsync`）。V0.2 还在跑，这一份只作额外保险，以第 4 步停机后的那份为准。
    查：本地目录里有 `did/witness.key`、`did/city.key`。
 3. 【运营者】上线：
 
@@ -57,7 +57,7 @@
    - 「stop V0.2 and back up its data」打出 `V0.2's data is backed up in /srv/pol-backups/v02-…`：记下这个目录。
    - 「smoke check on the live port」每行 `ok`；最后 `page 200`、`zu-svc 200`、`… is live at https://zuchiangmai.com`。
 4. 【运营者】核对备份，把它拷出机器：
-   `ssh <PROD_SSH_HOST> sudo bash /srv/pol/deploy/zuchiangmai.com/backup.sh --verify /srv/pol-backups/v02-<时间> <V02_DATA_DIR>`，再 `rsync` 到机器外。
+   `ssh <PROD_SSH_HOST> sudo bash /srv/pol/deploy/zuchiangmai.com/backup.sh --verify /srv/pol-backups/v02-<时间> <V02_DATA_DIR>`，再拷到机器外：`rsync -a --rsync-path="sudo rsync" <PROD_SSH_HOST>:/srv/pol-backups/v02-<时间>/ <本地副本>/`（备份归 root、`0700`，只有 `sudo` 读得到；V0.2 的数据在它的 `data/` 下）。
    查：打出 `matches its manifest` 和 `is unchanged since the backup`。
 4a. 【运营者、负责人】导入 V0.2 的数据，照下一节「导入 V0.2 的数据」做完再往下走。导入以前不发「已完成」通知：居民先打开也不要紧（他的设备上的升级会等城签了名册再转记录），但城还不认他的旧身份。
 5. 【负责人】用一台装过 V0.2 的设备打开 https://zuchiangmai.com。
