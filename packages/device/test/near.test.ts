@@ -570,3 +570,38 @@ test("a session ends with the app that opened it, and every session ends with th
   await until(() => r.log.filter((x) => x === "bye").length === 3);
   expect(r.nodes.map((n) => n.closed)).toEqual([true, true, true]);
 });
+
+test("the page going away says bye by beacon at once, so the others do not list this device twice when it comes back", async () => {
+  const target = new EventTarget();
+  const beacons: { url: string; body: string }[] = [];
+  const g = globalThis as unknown as Record<string, unknown>;
+  const had = { add: g.addEventListener, remove: g.removeEventListener, navigator: g.navigator };
+  g.addEventListener = target.addEventListener.bind(target);
+  g.removeEventListener = target.removeEventListener.bind(target);
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      sendBeacon: (url: string, data: Blob) => {
+        void data.text().then((body) => beacons.push({ url, body }));
+        return true;
+      },
+    },
+  });
+  try {
+    const r = await device();
+    const { near } = await app(r.ctx, ["local"]);
+    const { session } = await open(near);
+    target.dispatchEvent(new Event("pagehide"));
+    await until(() => beacons.length > 0);
+    expect(beacons).toEqual([{ url: "http://host.test/.well-known/pol-near", body: JSON.stringify({ bye: ME }) }]);
+    // Once the session is closed, the page going away sends nothing more.
+    await session.close();
+    target.dispatchEvent(new Event("pagehide"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(beacons).toHaveLength(1);
+  } finally {
+    g.addEventListener = had.add;
+    g.removeEventListener = had.remove;
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: had.navigator });
+  }
+});

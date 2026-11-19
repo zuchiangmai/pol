@@ -527,6 +527,7 @@ export class NearService extends Service implements AppFacing {
         this.s.live.delete(session);
         ctrl.abort();
         unbind();
+        page.removeEventListener?.("pagehide", leave);
         for (const wait of [...waits]) wait.end(false);
         void this.post({ bye: endpoint }).catch(() => undefined);
         for (const p of pcs.values()) {
@@ -545,6 +546,27 @@ export class NearService extends Service implements AppFacing {
         }
       },
     };
+
+    // The page going away (a reload, another address, the tab closed) says bye while it still can: a fetch started
+    // as the page unloads is cut, and the others would list this device twice, its old endpoint and its new one, until
+    // the host's time for an endpoint that stopped asking runs out.
+    const page = globalThis as {
+      addEventListener?: (type: string, fn: () => void) => void;
+      removeEventListener?: (type: string, fn: () => void) => void;
+      navigator?: { sendBeacon?: (url: string, data: Blob) => boolean };
+    };
+    const leave = (): void => {
+      if (stopped) return;
+      const url = `${link.origin}${PATH}`;
+      const body = JSON.stringify({ bye: endpoint });
+      try {
+        if (page.navigator?.sendBeacon?.(url, new Blob([body], { type: "application/json" }))) return;
+      } catch {
+        // no beacon here: the plain request below
+      }
+      void fetch(url, { method: "POST", headers: JSON_TYPE, body, keepalive: true }).catch(() => undefined);
+    };
+    page.addEventListener?.("pagehide", leave);
 
     // The session ends with the caller, and with this service.
     if (this.s.stopped) {

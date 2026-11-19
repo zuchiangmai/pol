@@ -1168,6 +1168,19 @@ svg {
   .hero .acts .more {
     order: 1;
   }
+  /* On a phone the install card (and the one to agree to an update) opens over the page at the bottom of the screen,
+     as the design's dialog does: drawn in place, under a tall header, it opened below the fold and the tap on
+     安装 seemed to do nothing. */
+  .confirm {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-height: 75vh;
+    overflow-y: auto;
+    z-index: 40;
+  }
   .app {
     padding: 18px 16px 22px;
   }
