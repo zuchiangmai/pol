@@ -14,8 +14,12 @@ import {
   Materials,
   newKey,
   type PAGE_SERVICES,
+  Parts,
   readCalendar,
   readV02,
+  Takes,
+  TapeMarks,
+  Texts,
 } from "@pol/app-kit";
 import type {
   ArcBlock,
@@ -61,6 +65,7 @@ const EMPTY: World = {
   events: new Map(),
   city: { did: "", label: "", residents: [], coordinators: [] },
   byRef: new Map(),
+  tapes: new Map(),
 };
 
 /** The words a refusal says (V0.2's where it had them). */
@@ -108,22 +113,35 @@ export function archiveOf(
     const at = { to: view.did };
     // What the city keeps from V0.2 for the authors who have not signed it again (kinds/v02.ts), read-only.
     const v02 = await readV02(ctx.store, view.did);
-    const [channels, realItems, fileItems, connects, edits, sharers, marks, hides, realComments, calendar] = await Promise.all([
-      Channels.list(ctx.store, at),
-      Materials.list(ctx.store, at),
-      FileMaterials.list(ctx.store, at),
-      Connects.list(ctx.store, at),
-      Edits.list(ctx.store, at),
-      Sharers.list(ctx.store, at),
-      Marks.list(ctx.store, at),
-      Hidden.list(ctx.store, at),
-      Comments.list(ctx.store, at),
-      readCalendar(ctx.store, view, v02),
-    ]);
+    const [channels, realItems, realFiles, connects, edits, sharers, marks, hides, realComments, calendar, takes, parts, texts, tapeMarks] =
+      await Promise.all([
+        Channels.list(ctx.store, at),
+        Materials.list(ctx.store, at),
+        FileMaterials.list(ctx.store, at),
+        Connects.list(ctx.store, at),
+        Edits.list(ctx.store, at),
+        Sharers.list(ctx.store, at),
+        Marks.list(ctx.store, at),
+        Hidden.list(ctx.store, at),
+        Comments.list(ctx.store, at),
+        readCalendar(ctx.store, view, v02),
+        Takes.list(ctx.store, at),
+        Parts.list(ctx.store, at),
+        Texts.list(ctx.store, at),
+        TapeMarks.list(ctx.store, at),
+      ]);
     const items = v02.with(Materials, realItems);
+    const fileItems = v02.with(FileMaterials, realFiles);
     const comments = v02.with(Comments, realComments);
     const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
-    const records: Records = { channels, items, files: fileItems, connects, edits, sharers, marks, hides, comments, calendar };
+    // 录制's takes, with what the city keeps from V0.2 of recorders who have not signed theirs again.
+    const tapes = {
+      takes: v02.with(Takes, takes),
+      parts: v02.with(Parts, parts),
+      texts: v02.with(Texts, texts),
+      marks: v02.with(TapeMarks, tapeMarks),
+    };
+    const records: Records = { channels, items, files: fileItems, connects, edits, sharers, marks, hides, comments, calendar, tapes };
     // How each file stands: one kept here and not on the city's host yet leaves its block unsent.
     const cids = new Set<string>();
     for (const i of items) if (i.body.pic) cids.add(i.body.pic.cid);
@@ -134,7 +152,12 @@ export function archiveOf(
     for (const e of edits) if (e.body.pic) cids.add(e.body.pic.cid);
     const states = await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
     const waiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
-    world = fold(city, records, { waiting: (cid) => waiting.has(cid), tz: zoneName(ctx.clock.zone()), here: v02.here });
+    world = fold(city, records, {
+      waiting: (cid) => waiting.has(cid),
+      tz: zoneName(ctx.clock.zone()),
+      here: v02.here,
+      who: (did) => v02.links.did(did),
+    });
   };
   /** Reads again; whoever waits for it waits for every change heard meanwhile too. */
   const load = (): Promise<void> => {
@@ -297,8 +320,8 @@ export function archiveOf(
       return city !== "" && resident(me()) && policyOf(city)?.on === true;
     },
 
-    // pol's tape app keeps no parts or transcripts of a recording yet: there is no recording to read.
-    tapeOf: () => null,
+    // A take of 录制's, with its files, marks and transcript, as V0.2's player reads it.
+    tapeOf: (take, x) => w(x ?? world).tapes.get(take) ?? null,
     decksOf: () => [],
     flipFor: () => null,
     versionsOf: () => [],

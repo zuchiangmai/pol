@@ -61,6 +61,18 @@
       "disabled": false
     },
     {
+      "op": "config",
+      "id": "sola",
+      "config": {
+        "auto": true
+      }
+    },
+    {
+      "op": "disabled",
+      "id": "sola",
+      "disabled": false
+    },
+    {
       "op": "insert",
       "row": {
         "id": "garden",

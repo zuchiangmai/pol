@@ -114,7 +114,8 @@ export function query(storage: Storage, q: Query, opts: QueryOptions = {}): Answ
   for (const store of stores) {
     const candidates = store.select(q);
     if (q.all) {
-      found.push(...candidates);
+      // One by one: a spread passes each as an argument, and a call takes only so many.
+      for (const c of candidates) found.push(c);
       continue;
     }
     // Without `all`: for each path, only the record the path refers to, and the filter applies to it.

@@ -95,3 +95,10 @@ describe("decoder guards", () => {
     expect(fromJson(toJson({ src: cid }))).toEqual({ src: cid });
   });
 });
+
+test("a value of more parts than a call takes as arguments is encoded, and reads back the same", () => {
+  // A page of large records (a recording's transcript is thousands of sentences) is hundreds of thousands of parts.
+  const many = Array.from({ length: 300_000 }, (_, i) => i % 1000);
+  const bytes = encode({ list: many, text: "一句话".repeat(10) });
+  expect(decode(bytes)).toEqual({ list: many, text: "一句话".repeat(10) });
+});

@@ -21,7 +21,7 @@
 //   by its author and those coordinators; a hidden one only by those who
 //   may open it again; a deleted one by no one.
 
-import type { FileMaterial, Happening, Item, Material } from "@pol/app-kit";
+import type { FileMaterial, Happening, Item, Material, Part, Take, TapeMark, TapeText } from "@pol/app-kit";
 import type {
   ArcBlock,
   ArcChan,
@@ -33,6 +33,9 @@ import type {
   ArcMarkTo,
   ArcSharer,
   ArcState,
+  ArcTape,
+  ArcTapePart,
+  ArcTapeSeg,
   ArcWorld,
 } from "@pol/app-kit/views/archive";
 import type { Edit } from "./records.ts";
@@ -66,6 +69,13 @@ export interface Records {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
+  /** 录制's records (kinds/tape.ts): a take put into the archive as its note (arc/item at tape-<take key>) plays here. */
+  readonly tapes?: {
+    readonly takes: readonly Take[];
+    readonly parts: readonly Part[];
+    readonly texts: readonly TapeText[];
+    readonly marks: readonly TapeMark[];
+  };
 }
 
 export interface Fold {
@@ -75,6 +85,8 @@ export interface Fold {
   readonly waiting: (cid: string) => boolean;
   /** The IANA zone the person's dates are drawn in. */
   readonly tz: string;
+  /** The DID a signer writes as now (kinds/v02.ts V02Links.did): a stand-in's person once they upgraded. */
+  readonly who?: (did: string) => string;
 }
 
 /** The writable shapes the fold fills in; handed out as the read-only ones. */
@@ -89,6 +101,8 @@ export interface World extends ArcWorld {
   readonly city: CityNow;
   /** Channel and block ids by their record's ref. */
   readonly byRef: ReadonlyMap<string, string>;
+  /** The recordings, by their take's ref. */
+  readonly tapes: ReadonlyMap<string, ArcTape>;
 }
 
 const SAFE = /^https?:\/\//i;
@@ -136,6 +150,71 @@ export function zoneName(minutes: number): string {
 
 const byTime = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number => a.at - b.at || (a.cid < b.cid ? -1 : 1);
 
+/**
+ * The recordings as V0.2's player reads them (lib/tape.js `tape`): each take with only its recorder's files (the
+ * first of each number), marks and sentences (a later one at the same moment in its place), by the take's ref.
+ */
+export function tapesOf(r: Records["tapes"], here: (ref: string) => string, who: (did: string) => string): Map<string, ArcTape> {
+  const out = new Map<string, ArcTape>();
+  if (!r) return out;
+  type Of = { readonly by: string; readonly body: { readonly take: string } };
+  const group = <T extends Of & { readonly at: number; readonly cid: string }>(list: readonly T[]): Map<string, T[]> => {
+    const m = new Map<string, T[]>();
+    for (const x of [...list].sort(byTime)) {
+      const take = here(x.body.take);
+      m.set(take, [...(m.get(take) ?? []), x]);
+    }
+    return m;
+  };
+  const parts = group(r.parts);
+  const texts = group(r.texts);
+  const marks = group(r.marks);
+  for (const take of r.takes) {
+    const ref = refOf(take);
+    const by = who(take.by);
+    const mine = <T extends Of>(list: readonly T[] | undefined): T[] => (list ?? []).filter((x) => who(x.by) === by);
+    const files = new Map<number, ArcTapePart>();
+    for (const p of mine(parts.get(ref)))
+      if (!files.has(p.body.n))
+        files.set(p.body.n, {
+          n: p.body.n,
+          file: p.body.file,
+          size: p.body.size,
+          t0: p.body.t0,
+          dur: p.body.dur,
+          mime: p.body.mime,
+          lv: p.body.lv,
+        });
+    const segs = new Map<number, ArcTapeSeg>();
+    const trText: { t: number; text: string }[] = [];
+    for (const x of mine(texts.get(ref))) {
+      for (const s of x.body.segs) if (s.text.trim() !== "") segs.set(s.t, { t: s.t, d: s.d, sp: s.sp, text: s.text });
+      if (x.body.tr !== undefined && x.body.tr.trim() !== "")
+        trText.push({ t: Math.max(0, ...x.body.segs.map((s) => s.t)), text: x.body.tr });
+    }
+    const list = [...files.values()].sort((a, b) => a.n - b.n);
+    const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
+    out.set(ref, {
+      id: ref,
+      by: take.by,
+      event: here(take.body.event),
+      at: take.body.start,
+      dur: dur > 0 ? dur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start),
+      parts: list,
+      marks: mine(marks.get(ref))
+        .map((m) => m.body.at)
+        .sort((a, b) => a - b),
+      segs: [...segs.values()].sort((a, b) => a.t - b.t),
+      names: new Map(),
+      langs: new Map(),
+      tr: take.body.tr ?? "",
+      trText: trText.sort((a, b) => a.t - b.t),
+      ...(take.archived === true ? { archived: true } : {}),
+    });
+  }
+  return out;
+}
+
 export function fold(city: CityNow, r: Records, how: Fold): World {
   const residents = new Set(city.residents);
   const coordinators = new Set(city.coordinators);
@@ -143,6 +222,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const blocks = new Map<string, Block>();
   const events = new Map<string, ArcEvent>();
   const byRef = new Map<string, string>();
+  const tapes = tapesOf(r.tapes, how.here ?? ((ref) => ref), how.who ?? ((did) => did));
 
   // Topics and sets.
   for (const c of r.channels) {
@@ -264,6 +344,15 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       }
     } else {
       b.body = item.body.text ?? "";
+      // The note 录制 writes for a finished take plays it, as V0.2's recording did.
+      const take = item.key.startsWith("tape-")
+        ? tapes.get((how.here ?? ((x: string) => x))(`${item.by}~${item.key.slice(5)}`))
+        : undefined;
+      if (take) {
+        b.kind = "audio";
+        b.take = take.id;
+        b.dur = take.dur;
+      }
     }
     blocks.set(b.id, b);
     fromOf.push([b, item.body.from ?? []]);
@@ -385,7 +474,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
   for (const c of chans.values()) c.list.sort((a, b) => b.at - a.at);
 
-  const w = { chans, blocks, conns, comments: new Map<string, ArcComment[]>(), cities: new Map(), events, city, byRef };
+  const w = { chans, blocks, conns, comments: new Map<string, ArcComment[]>(), cities: new Map(), events, city, byRef, tapes };
   w.cities.set(city.did, { id: city.did, name: city.label, members: residents, coordinators });
 
   // Sharers: the author's, or a coordinator's of a city the block belongs to; the newest that counts.

@@ -30,6 +30,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type ConvertContext, convert, type Plan } from "./convert.ts";
+import { SOLA_WRITES } from "./convert-sola.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
 import {
   didLogs,
@@ -39,9 +40,11 @@ import {
   keyCheckOf,
   type LinkRefusal,
   parseItems,
+  parseSola,
   parseTrashed,
   ROSTER_TYPE,
   readFrom,
+  readRoster,
   successorStatement,
 } from "./records.ts";
 import { identityOf } from "./v02.ts";
@@ -212,11 +215,23 @@ export const WRITES = [
   "ev/join",
   "ev/seen",
   "ev/review",
+  "ev/hosts",
+  "ev/ok",
   "ev/places",
   "arc/item",
   "arc/comment",
   "site/card",
+  // Recordings and the archive's files (convert-tape.ts): the recorder and the sharer sign theirs again.
+  "tape/take",
+  "tape/part",
+  "tape/text",
+  "tape/mark",
+  "arc/file",
+  ...SOLA_WRITES,
 ] as const;
+
+/** Settings: a V0.2 one is not signed over a word already at its path (the person's own, or anyone's made in V0.3). */
+const SETTINGS: ReadonlySet<string> = new Set(SOLA_WRITES);
 
 export class UpgradeService extends Service {
   static readonly inject = ["store", "keys"];
@@ -262,6 +277,13 @@ export class UpgradeService extends Service {
     return true;
   }
 
+  /** Whether a path to the city holds a word already: this person's, or one made in V0.3 by anyone. */
+  private async settled(type: string, key: string, to: string): Promise<boolean> {
+    const me = this.me();
+    const held = await this.own.query({ type, key });
+    return held.some((r) => r.header.to === to && (r.header.by === me || r.body?.v02 === undefined));
+  }
+
   /**
    * The person's V0.2 records the city's host keeps for them (and those they
    * refer to), as lines to verify; none when the host cannot be reached now.
@@ -290,14 +312,15 @@ export class UpgradeService extends Service {
    * them, items someone else marked wait (they are "undecided"), and an
    * event anyone deleted is left out.
    */
-  async verdictsFromHost(): Promise<{ items?: Map<string, ItemVerdict>; trashed?: Set<string> }> {
+  async verdictsFromHost(): Promise<{ items?: Map<string, ItemVerdict>; trashed?: Set<string>; sola?: Set<string> }> {
     try {
       const res = await this.own.get("/.well-known/pol-upgrade/items");
       if (!res?.ok) return {};
-      const { items, trashed } = (await res.json()) as { items?: unknown; trashed?: unknown };
+      const { items, trashed, sola } = (await res.json()) as { items?: unknown; trashed?: unknown; sola?: unknown };
       return {
         ...(items === null || items === undefined ? {} : { items: parseItems(items) }),
         ...(trashed === null || trashed === undefined ? {} : { trashed: parseTrashed(trashed) }),
+        ...(sola === null || sola === undefined ? {} : { sola: parseSola(sola) }),
       };
     } catch {
       return {};
@@ -376,7 +399,10 @@ export class UpgradeService extends Service {
     links.set(oldId, this.me());
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
-    const { items, trashed } = await this.verdictsFromHost();
+    const { items, trashed, sola } = await this.verdictsFromHost();
+    // The coordinators on the city's roster: V0.2 showed the transcripts they filled in of a take.
+    const roster = (await this.own.query({ by: cityDid, type: ROSTER_TYPE })).find((r) => r.header.to === cityDid && r.body);
+    const members = roster?.body ? readRoster(roster.body)?.members : undefined;
     const ctx: ConvertContext = {
       city,
       cityDid,
@@ -384,11 +410,19 @@ export class UpgradeService extends Service {
       withheld: withheld(corpus, items),
       ...(items ? { items } : {}),
       ...(trashed ? { trashed } : {}),
+      ...(sola ? { sola } : {}),
+      ...(members ? { coordinators: new Set(members.filter((m) => m.roles.includes("coordinator")).map((m) => m.id)) } : {}),
     };
     const plan = convert(corpus, ctx, oldId);
     let written = 0;
     let same = 0;
     for (const c of plan.done) {
+      // A setting (Social Layer's) is the newest word at its path: one this person signed already, or anyone's made
+      // in V0.3 (no v02 in its body), stands; the V0.2 one is not signed over it.
+      if (SETTINGS.has(c.type) && (await this.settled(c.type, c.key, c.to))) {
+        same++;
+        continue;
+      }
       if (await this.put(c.type, c.key, c.to, c.body)) written++;
       else same++;
     }

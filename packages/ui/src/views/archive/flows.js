@@ -247,7 +247,7 @@ export function pageApi(os, api) {
   const sharerName = (s) => (s?.by ? os.name(s.by) : s?.who || "");
   const named = (ids) => ids.map((id) => ({ id, name: os.name(id) })).sort((a, b) => (b.id === me()) - (a.id === me()) || a.name.localeCompare(b.name, locale()));
 
-  /* ---------- 图文稿、录音：pol 还没有录音的记录（录制应用不留分段和转写），这几样都是空的 ---------- */
+  /* ---------- 图文稿、录音：录音读录制的记录（api.tapeOf，播放器按 CID 取每段文件）；pol 没有图文稿的翻页、补转写和译文，这几样是空的 ---------- */
   const docLabel = (b) => (b.files?.[0]?.type === "application/pdf" ? "PDF" : b.files?.[0] ? "PPTX" : "");
   const deckDur = (b) => { const f = api.flipFor(b, world()); return f ? f.end - f.flips[0][0] : 0; };
   const openDeckOf = async (b) => {

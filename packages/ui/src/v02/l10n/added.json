@@ -12,6 +12,10 @@
   {
    "s": "这件素材来自旧版，作者还没有升级，暂时不能修改、隐藏或删除。",
    "en": "This item is from the old version. Its author hasn’t upgraded yet, so it can’t be edited, hidden or deleted for now."
+  },
+  {
+   "s": "这段录音的文件没有保留下来，转写稿照常可读。",
+   "en": "The audio file of this recording wasn’t kept. The transcript can still be read."
   }
  ],
  "bulletin": [

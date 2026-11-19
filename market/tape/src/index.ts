@@ -13,6 +13,7 @@ import {
   PAGE_SERVICES,
   type Page,
   readCalendar,
+  readV02,
   ref,
   ui,
 } from "@pol/app-kit";
@@ -44,23 +45,36 @@ interface State {
 
 const takeRef = (take: Take): string => ref(take.by, take.key);
 
+/** Said on a take the city keeps from V0.2 for a recorder who has not signed it again. */
+export const ARCHIVED = "这次录制来自旧版，录制的人还没有升级，暂时不能修改";
+
 export function apply(ctx: Ctx): void {
   ctx.slots.show("tape", deckOf(ctx));
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const to = city.did;
+    // What the city keeps from V0.2 (kinds/v02.ts): takes of recorders who have not signed theirs again, read-only.
+    const v02 = await readV02(ctx.store, to);
     const [takes, marks, events, mine] = await Promise.all([
       Takes.list(ctx.store, { to }),
       Marks.list(ctx.store, { to }),
-      readCalendar(ctx.store, city),
+      readCalendar(ctx.store, city, v02),
       city.me === undefined ? [] : Materials.list(ctx.store, { to, by: city.me }),
     ]);
-    const counted = takes.filter((t) => city.residents.includes(t.by));
-    const recorder = new Map(counted.map((t) => [takeRef(t), t.by]));
+    // A take counts from a resident; one the city keeps from V0.2 stands as V0.2 showed it. Its event is where it is now.
+    const counted = v02
+      .with(Takes, takes)
+      .filter((t) => t.archived === true || city.residents.includes(t.by))
+      .map((t) => ({ ...t, body: { ...t.body, event: v02.here(t.body.event) } }));
+    const recorder = new Map(counted.map((t) => [takeRef(t), v02.links.did(t.by)]));
     page.set({
       takes: counted,
-      marks: marks.filter((m) => recorder.get(m.body.take) === m.by).sort((a, b) => a.body.at - b.body.at),
+      marks: v02
+        .with(Marks, marks)
+        .map((m) => ({ ...m, body: { ...m.body, take: v02.here(m.body.take) } }))
+        .filter((m) => recorder.get(m.body.take) === v02.links.did(m.by))
+        .sort((a, b) => a.body.at - b.body.at),
       events,
       archived: new Set(mine.map((i) => i.key)),
     });
@@ -160,6 +174,7 @@ export function apply(ctx: Ctx): void {
             disabled: page.busy,
           }),
       },
+      take.archived === true && ui.note(`${ARCHIVED}。`),
       ui.stats(ui.stat(mmss(length(take)), running ? "进行中" : "时长"), ui.stat(marks.length, "标记")),
       ui.facts(["录制", ui.who(take.by)], ["开始", moment(take.body.start, ctx.clock.zone())]),
       mine &&
@@ -196,7 +211,12 @@ export function apply(ctx: Ctx): void {
         ui.row({
           title: t.body.title,
           sub: [eventName(page, t), " · ", ui.who(t.by)],
-          end: t.body.end === undefined ? ui.chip("进行中", "accent") : mmss(length(t)),
+          end:
+            t.archived === true
+              ? [ui.chip("旧版"), " ", mmss(length(t))]
+              : t.body.end === undefined
+                ? ui.chip("进行中", "accent")
+                : mmss(length(t)),
           onClick: () => page.go(`t/${takeRef(t)}`),
         }),
       ),

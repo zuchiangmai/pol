@@ -8,29 +8,42 @@ import type { ViewOs } from "../os.ts";
 
 /** The address to show the file by, once known; "" while it is asked for, and when no one has the file. */
 export function useFile(os: Pick<ViewOs, "file">, cid: string | undefined, type?: string): string {
-  const [url, setUrl] = useState("");
+  return useFileState(os, cid, type).url;
+}
+
+/**
+ * The address to show the file by, as `useFile`, and `missing`: asked for, and neither this device nor the city's
+ * host has it (a file V0.2 did not keep, say).
+ */
+export function useFileState(os: Pick<ViewOs, "file">, cid: string | undefined, type?: string): { url: string; missing: boolean } {
+  const [got, setGot] = useState({ url: "", missing: false });
   useEffect(() => {
     if (!cid) return undefined;
     let gone = false;
     let release: (() => void) | undefined;
     os.file(cid, type).then(
       (shown) => {
-        if (!shown) return;
+        if (!shown) {
+          if (!gone) setGot({ url: "", missing: true });
+          return;
+        }
         if (gone) shown.release();
         else {
           release = shown.release;
-          setUrl(shown.url);
+          setGot({ url: shown.url, missing: false });
         }
       },
-      () => undefined,
+      () => {
+        if (!gone) setGot({ url: "", missing: true });
+      },
     );
     return () => {
       gone = true;
       release?.();
-      setUrl("");
+      setGot({ url: "", missing: false });
     };
   }, [os, cid, type]);
-  return url;
+  return got;
 }
 
 /** A picture by its CID. Draws nothing until the bytes are at hand. */

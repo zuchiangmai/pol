@@ -13,7 +13,7 @@ import "@pol/ui/before-lockdown";
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
-import { deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
+import { appId, deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
 import { domain, onWords, appTitle as titleOf } from "@pol/ui/words";
 import {
   type AuditEntry,
@@ -493,7 +493,7 @@ async function me(token: number): Promise<void> {
       handles,
       nameLine({
         mine: async () => device.ctx.get("garden")?.mine(),
-        gardenPath: device.ctx.get("apps")?.installed("garden") ? "/app/garden" : "/workshop/app/garden",
+        gardenPath: `/app/${appId("pol", "garden")}`,
         go,
       }),
       h(
@@ -1024,6 +1024,11 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
     location,
     (path) => pageFor<Route<Draw> | undefined>(path, routes, prefixed, undefined) !== undefined,
     (path) => device.ctx.get("ui")?.oldPath(path),
+    // With no apps service there is nothing to install from: the app's page says it is not here.
+    (id) => {
+      const apps = device.ctx.get("apps");
+      return apps === undefined || apps.installed(id) !== undefined;
+    },
   );
   if (lead.kind === "to") history.replaceState(history.state, "", lead.address);
   const page: Route<Draw> =

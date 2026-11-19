@@ -411,6 +411,32 @@ test("an event the city holds only as an archived V0.2 entry is taken in as the 
   expect(body(s, "102")?.title).toBe("x");
 });
 
+test("what V0.2's reviewers deleted or skipped (the city's own skips) and what V0.2 sent from here are not taken in", async () => {
+  const OLD = "a".repeat(64);
+  const kept = new Set([OLD]);
+  const s = setup({ kept: (id) => kept.has(id) });
+  s.sola.add("101", 2);
+  s.sola.add("102", 3, { recurring_id: 9 });
+  s.sola.add("103", 4, { recurring_id: 9 });
+  s.sola.add("104", 5, { external_url: `https://city.example/events/${OLD}` });
+  s.sola.add("105", 6, { external_url: `https://city.example/events/${"b".repeat(64)}` });
+  s.sola.add("106", 7);
+  // The import's skips, signed by the city: one plain, one with the rest of its series; a resident's counts for nothing.
+  s.sign(CITY, "sola/skip", "101", { v02: { id: "c".repeat(64), at: 1 } });
+  s.sign(CITY, "sola/skip", "102", { v02: { id: "d".repeat(64), at: 1 }, series: "9" });
+  s.sign(BOB, "sola/skip", "106", {});
+  s.follow();
+  s.grant();
+  expect(await s.job.round()).toMatchObject({ took: 2 });
+  // 104 links back to a V0.2 event this city keeps; 105 links to a page the city does not know, and is taken in.
+  expect(
+    s.db
+      .of("ev/event")
+      .map((r) => r.key)
+      .sort(),
+  ).toEqual(["sola-105", "sola-106"]);
+});
+
 test("a start day before today reads that stretch too", async () => {
   const s = setup();
   s.sola.add("100", -2);

@@ -191,6 +191,29 @@ test("another reviewer's device leaves the event to its sender, and may send it 
   await expect(api.retry(e)).rejects.toThrow("只有协调者和策展人能做这一步");
 });
 
+test("an event that came from V0.2 is not sent on a device's own account, since V0.2 sent it or kept it back; by hand it goes, and is then followed", async () => {
+  const sl = service();
+  const device = city(CY, ["curator"], sl.fake);
+  // The host signed it again on upgrading: the record says which V0.2 record it was.
+  device.seed(BOB, { ...talk("旧版里办的", { v02: { id: "a".repeat(64), at: NOW - 9 * DAY } }), at: NOW - 3000 });
+  device.seed(CY, { type: "ev/review", key: `${BOB}~talk`, to: CITY, at: NOW - 2000, body: { ok: true } });
+  const api = await layerOn(device);
+  expect(pushes(device)).toEqual([]);
+  expect(device.records("sola/sent")).toEqual([]);
+
+  const e = api.world().get(`${BOB}~talk`);
+  if (!e) throw new Error("no event");
+  await api.retry(e);
+  expect(sl.pushed).toHaveLength(1);
+
+  // Sent from here once, it is this city's on Social Layer like any other: a change follows on its own.
+  device.tick(1000);
+  device.seed(BOB, { ...talk("旧版里办的 · 改期", { v02: { id: "a".repeat(64), at: NOW - 9 * DAY } }), at: NOW + 1000 });
+  api.refresh();
+  await settle();
+  expect(sl.pushed.at(-1)).toMatchObject({ id: "5", event: { title: "旧版里办的 · 改期" } });
+});
+
 test("a send Social Layer refused is signed as failed with its reason and waits for a hand; 不带场地发送 leaves the venue out", async () => {
   const sl = service();
   sl.failNext(failure("refused", "Social Layer did not take it: venue is closed", "sola", "push"));

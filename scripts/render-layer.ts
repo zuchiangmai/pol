@@ -17,6 +17,11 @@
 // layer's patches for that row are left out and the row stays off, as the
 // host bundle ships it. Filled, all three must be, with their shapes.
 //
+// The city's Social Layer row (`sola`, with its automatic intake) is on only
+// when SOLA_INTAKE is "on"; empty, absent or "off" leaves its patches out and
+// the row off. A copy (--data) is rendered with the intake off: a side port
+// or a dry run never takes events in.
+//
 // The other flags make a variant of the same layer for one run, and change
 // nothing else:
 //   --create-city    the city's keys are made if missing (`cities.create`), once, on the first release
@@ -124,6 +129,17 @@ function importPatches(layer: { patches: Patch[] }, values: Map<string, string>)
   return { ...layer, patches: layer.patches.filter((p) => p.id !== "upgrade") };
 }
 
+/** The value that turns the city's Social Layer row on, with its automatic intake. */
+const SOLA = "SOLA_INTAKE";
+
+/** Leaves out the `sola` row's patches unless SOLA_INTAKE is "on"; refuses any other value. */
+function solaPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
+  const value = values.get(SOLA) ?? "";
+  if (value === "on") return layer;
+  if (value !== "" && value !== "off") throw new Error(`${SOLA} is "on", "off" or empty`);
+  return { ...layer, patches: layer.patches.filter((p) => p.id !== "sola") };
+}
+
 type Patch = { op: string; id?: string; config?: Record<string, unknown>; row?: Record<string, unknown> };
 
 /** The config of a row the layer changes, or an error: a variant only adjusts rows the layer already sets. */
@@ -161,7 +177,7 @@ function main(): void {
   }
   const missing = new Set<string>();
   const values = readValues(valuesFile);
-  const layer = importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values);
+  const layer = solaPatches(importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values), values);
   let out = render(layer, values, flags.local === true, missing) as {
     source: string;
     patches: Patch[];
@@ -173,6 +189,9 @@ function main(): void {
   if (data !== undefined) {
     if (!data.startsWith("/") || data.endsWith("/")) throw new Error("--data is an absolute directory, without a trailing slash");
     out = moveData(out, data) as typeof out;
+    // A copy never takes events in: the live host does.
+    const sola = out.patches.find((p) => p.op === "config" && p.id === "sola");
+    if (sola?.config) sola.config.auto = false;
   }
   if (flags["create-city"]) configOf(out.patches, "cities").create = true;
   if (flags.port !== undefined) {
