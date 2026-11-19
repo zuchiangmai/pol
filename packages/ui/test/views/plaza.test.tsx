@@ -1,50 +1,73 @@
 // @vitest-environment happy-dom
 //
-// 广场's view, V0.2's wall, drawn by pol's React layer from what the app
-// hands it: the bar, what is coming, one band per presented event with its
-// material, and the sheet for choosing. Taps move with os.go to V0.2's
-// addresses; choosing goes to the app's api.
+// 广场's view, V0.2's wall, drawn from what the app hands it: the bar, what
+// is coming, one band per presented event with its material, and the sheet
+// for choosing. Taps move with os.go to V0.2's addresses; choosing goes to
+// the app's api. The view is drawn as the shell draws it, with `os` and
+// `api`; the shell itself is ui.test.tsx's.
 
 import type { Band, PlazaApi, PlazaState } from "@pol/app-kit/views/plaza";
-import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
-import { Context } from "cordis";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Place, UiService } from "../../src/index.ts";
+import type { ViewOs } from "../../src/os.ts";
+import { VIEWS } from "../../src/views/index.ts";
 
 // The source words: the person here reads Simplified Chinese (see ui.test.tsx).
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-let root: Context;
 let width: PropertyDescriptor | undefined;
+let box: HTMLElement;
+let root: Root;
 
-beforeEach(async () => {
+beforeEach(() => {
   // happy-dom lays nothing out: the wall is as wide as a desktop window, so it has its date spine and its tiles.
   width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
-  root = new Context();
-  await root.plugin(SlotService);
-  await root.plugin(UiService);
-  // The installed apps V0.2's addresses lead to.
-  (root as unknown as { provide(name: string, value: unknown): () => void }).provide("apps", {
-    list: () => [
-      { name: "plaza", id: "app-plaza" },
-      { name: "archive", id: "app-archive" },
-      { name: "events", id: "app-events" },
-    ],
-  });
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
 });
 
-afterEach(async () => {
-  await root.fiber.dispose();
+afterEach(() => {
+  act(() => root.unmount());
   document.body.replaceChildren();
   if (width) Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
 });
 
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  await act(async () => {
+    for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  });
 };
-const drawn = (box: HTMLElement, selector: string): Promise<void> => vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 5000 });
+
+/** The part of the shell's `os` the wall uses; `went` is where os.go was asked to go. */
+function osFor(): ViewOs & { readonly went: string[] } {
+  const went: string[] = [];
+  const quiet = () => () => undefined;
+  const os = {
+    app: "plaza",
+    manifest: { id: "plaza", name: "广场", reads: [], frame: "own" },
+    title: () => "广场",
+    go: (path: string) => void went.push(path),
+    onBatch: quiet,
+    versionOf: () => 0,
+    city: { ready: () => true, on: quiet },
+    circle: { on: quiet },
+    went,
+  };
+  return os as unknown as ViewOs & { readonly went: string[] };
+}
+
+/** Draws the view that came with pol under the name 广场 shows it by. */
+async function draw(os: ViewOs, api: PlazaApi, sub = ""): Promise<void> {
+  const entry = VIEWS.get("plaza");
+  if (!entry) throw new Error("no view is named plaza");
+  const View = (await entry.load()) as unknown as (props: { os: ViewOs; api: PlazaApi; sub: string }) => React.ReactNode;
+  await act(async () => root.render(<View os={os} api={api} sub={sub} />));
+  await settle();
+}
 
 const START = Date.UTC(2026, 10, 15, 10);
 const band = (id: string, title: string, start: number, kinds: ("link" | "text")[]): Band => ({
@@ -116,68 +139,55 @@ function wall(mine: boolean) {
   return { api, shows };
 }
 
-function place(path = ""): Place & { readonly went: string[] } {
-  const went: string[] = [];
-  return { path, went, go: (to) => went.push(`go:${to}`), to: (to) => went.push(`to:${to}`), home: () => went.push("home") };
-}
-
-const show = (api: PlazaApi) => root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("plaza", api) }, "plaza"));
+const $ = (selector: string): HTMLElement => {
+  const found = box.querySelector(selector);
+  if (!(found instanceof HTMLElement)) throw new Error(`nothing at ${selector}`);
+  return found;
+};
+const texts = (selector: string): string[] => [...box.querySelectorAll(selector)].map((el) => el.textContent ?? "");
 
 test("the wall is drawn from what the app hands it, and a tap moves to V0.2's address", async () => {
-  const { api } = wall(false);
-  await show(api);
-  const at = place();
-  const box = root.ui.surface("plaza", at) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".pz-bar h1");
+  const os = osFor();
+  await draw(os, wall(false).api);
 
   // The bar: the app's name, the city, its residents.
-  expect(box.querySelector(".pz-bar h1")?.textContent).toBe("plaza");
-  expect(box.querySelector(".pz-city")?.textContent).toBe("测试城");
-  expect(box.querySelector(".pz-count")?.textContent).toBe("12 位居民");
+  expect($(".pz-bar h1").textContent).toBe("广场");
+  expect($(".pz-city").textContent).toBe("测试城");
+  expect($(".pz-count").textContent).toBe("12 位居民");
   // What is coming, and the bands, latest first, with their material.
-  expect(box.querySelector(".pz-soon-card b")?.textContent).toBe("下周的");
-  await drawn(box, ".pz-tile");
-  expect([...box.querySelectorAll(".pz-band:not(.pz-gauge) h3")].map((h) => h.textContent)).toEqual(["观星夜", "读书会"]);
-  expect(box.querySelector(".pz-sub")?.textContent).toBe("屋顶 · 2 件素材");
+  expect($(".pz-soon-card b").textContent).toBe("下周的");
+  expect(texts(".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜", "读书会"]);
+  expect($(".pz-sub").textContent).toBe("屋顶 · 2 件素材");
   expect([...box.querySelectorAll(".pz-tile")].map((a) => a.getAttribute("aria-label"))).toEqual(["星图", "读书笔记", "读书笔记"]);
-  expect(box.querySelector(".pz-note .pz-q.pz-dim")?.textContent).toBe("第三章讲公地。");
+  expect($(".pz-note .pz-q.pz-dim").textContent).toBe("第三章讲公地。");
   // Someone without the office does not choose.
   expect(box.querySelector(".pz-curate")).toBeNull();
 
-  // A tile opens that piece in the archive; a band's key and a coming event open the event.
-  (box.querySelector(".pz-tile") as HTMLElement).click();
-  (box.querySelector(".pz-head .pz-btn") as HTMLElement).click();
-  (box.querySelector(".pz-soon-card") as HTMLElement).click();
-  (box.querySelector(".pz-also .pz-btn") as HTMLElement).click();
-  expect(at.went).toEqual([
-    "to:/app/app-archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-0",
-    "to:/app/app-events/did:zu:host~stars",
-    "to:/app/app-events/did:zu:host~next",
-    "to:/app/app-archive",
-  ]);
+  // A tile opens that piece in the archive; a band's key and a coming event open the event; 档案馆 opens the archive.
+  act(() => $(".pz-tile").click());
+  act(() => $(".pz-head .pz-btn").click());
+  act(() => $(".pz-soon-card").click());
+  act(() => $(".pz-also .pz-btn").click());
+  expect(os.went).toEqual(["archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-0", "events/did:zu:host~stars", "events/did:zu:host~next", "archive"]);
 });
 
 test("a curator opens the sheet, and choosing goes to the app; the wall follows", async () => {
+  const os = osFor();
   const { api, shows } = wall(true);
-  await show(api);
-  const at = place();
-  const box = root.ui.surface("plaza", at) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".pz-curate");
-  expect(box.querySelector(".pz-curate span")?.textContent).toBe("已呈现 2 场");
-  (box.querySelector(".pz-curate button") as HTMLElement).click();
-  expect(at.went).toEqual(["to:/app/app-plaza/pick"]);
+  await draw(os, api);
+  expect($(".pz-curate span").textContent).toBe("已呈现 2 场");
+  act(() => $(".pz-curate button").click());
+  expect(os.went).toEqual(["plaza/pick"]);
 
   // At plaza/pick the sheet lists every event with material, one key each.
-  root.ui.surface("plaza", place("pick"));
-  await drawn(box, ".pz-pick");
-  expect([...box.querySelectorAll(".pz-cands b")].map((b) => b.textContent)).toEqual(["观星夜", "读书会"]);
-  const key = box.querySelector(".pz-cands li:last-child button") as HTMLElement;
+  await draw(os, api, "pick");
+  expect(texts(".pz-cands b")).toEqual(["观星夜", "读书会"]);
+  const key = $(".pz-cands li:last-child button");
   expect(key.textContent).toBe("已呈现");
-  key.click();
+  act(() => key.click());
   await settle();
   expect(shows).toEqual([["did:zu:host~books", false]]);
-  expect(box.querySelector(".pz-curate span")?.textContent).toBe("已呈现 1 场");
-  expect([...box.querySelectorAll(".pz-band:not(.pz-gauge) h3")].map((h) => h.textContent)).toEqual(["观星夜"]);
+  expect($(".pz-curate span").textContent).toBe("已呈现 1 场");
+  expect(texts(".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜"]);
+  expect($(".pz-cands li:last-child button").textContent).toBe("呈现");
 });
