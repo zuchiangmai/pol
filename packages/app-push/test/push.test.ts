@@ -512,13 +512,15 @@ test("an app that came with pol is published from the page's catalogue with one 
 
 test("the workshop shows the apps that came with pol without anyone publishing them, and installs one with what it asks for", async () => {
   const page = await shows("workshop.page", "历书");
-  expect(text(page)).toContain("随 pol · 0.1.0");
+  // Its card names neither the version nor pol.
+  expect(text(page)).not.toContain("0.1.0");
+  expect(text(page)).not.toContain("随 pol");
   expect(Dialog.asked).toHaveLength(0);
   click(page, "安装");
-  // The card's button opens what the app asks for; the last 安装 on the page is the one that agrees.
-  const agree = elements(draw("workshop.page"))
-    .filter((e) => e.tag === "button" && text(e) === "安装")
-    .at(-1);
+  // The card's button opens what the app asks for; its 安装, the only one on the page then, is the one that agrees.
+  const installs = elements(draw("workshop.page")).filter((e) => e.tag === "button" && text(e) === "安装");
+  expect(installs).toHaveLength(1);
+  const agree = installs[0];
   agree?.props.onClick?.();
   const id = appId("pol", "almanac");
   await vi.waitFor(() =>

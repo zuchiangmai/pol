@@ -249,6 +249,10 @@ test("a newer version that asks for more waits; the workshop says what more, and
   const id = appId(me, "aide");
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "0.1.1", error: undefined }));
 
+  // One version: the page says it once, in its facts, with no 历史版本.
+  expect(text(draw())).not.toContain("历史版本");
+  expect(text(withClass(draw(), "facts"))).toContain("版本0.1.1");
+
   const thread = { data: { read: ["aide/thread"], write: ["aide/thread"] }, keys: { types: ["aide/share"] } };
   await publish("aide", "助手", "0.1.2", bundle(["slots"], thread), thread);
   // The app's page, open as the market is read again: the line, only what is new, and one button.
@@ -285,8 +289,11 @@ test("a service the app can do without does not stop it being installed where th
   click(cards.find((c) => text(c).includes("笔记")) as View, "安装");
   const page = draw();
   expect(rows(page)).toContain("可选服务 llm不可用");
-  expect(button(page, "安装")?.props.disabled).toBe(false);
-  click(page, "安装", true);
+  // With the card closed, the page's own 安装 is not held back by the service the app can do without.
+  click(page, "取消");
+  expect(button(draw(), "安装")?.props.disabled).toBe(false);
+  click(draw(), "安装");
+  click(draw(), "安装", true);
   const id = appId(me, "notes");
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "1.0.0", error: undefined }));
   // Installed, the app's page offers to open it, at the address the desktop's tile leads to.
@@ -294,6 +301,9 @@ test("a service the app can do without does not stop it being installed where th
   expect(elements(opened).find((e) => e.tag === "a" && text(e) === "打开")?.props.href).toBe(`/app/${id}`);
   // The city's name in Latin letters stands apart from the Chinese around it.
   expect(text(withClass(opened, "facts"))).toContain("Zuzalu ChiangMai 工坊");
+  // Who published it is said once, under 作者, not again among the facts; when it was published is a fact.
+  expect(text(opened).split("作者").length).toBe(2);
+  expect(text(withClass(opened, "facts"))).toContain("更新刚刚");
   // With no longer description than its summary, the page says it once, under its name, with no 介绍.
   expect(text(opened).split("笔记的简介").length).toBe(2);
   expect(text(opened)).not.toContain("介绍");
@@ -313,10 +323,20 @@ test("each page of the workshop has an address of its own, and its way back retu
   click(page, "工坊");
   expect(shell.went.at(-1)).toBe("back");
   expect(shell.path).toBe("");
-  // The card's own button opens the page with the install card.
+  // The card's own button opens the page with the install card, whose 安装 is then the only one on the screen.
   click(shell.draw(), "安装");
   expect(shell.went.at(-1)).toBe(`go:app/${id}`);
   expect(button(shell.draw(), "取消")).toBeDefined();
+  const installs = (view: View): ViewElement[] => elements(view).filter((e) => e.tag === "button" && text(e) === "安装");
+  expect(installs(shell.draw())).toHaveLength(1);
+  expect(installs(withClass(shell.draw(), "confirm") ?? null)).toHaveLength(1);
+  // Cancelled, the page's own 安装 is back, and opens the card again.
+  click(shell.draw(), "取消");
+  expect(withClass(shell.draw(), "confirm")).toBeUndefined();
+  expect(installs(shell.draw())).toHaveLength(1);
+  click(shell.draw(), "安装");
+  expect(installs(withClass(shell.draw(), "confirm") ?? null)).toHaveLength(1);
+  expect(installs(shell.draw())).toHaveLength(1);
 
   // 已装 is an address too; a row there opens the app's page, whose way back returns to 已装.
   click(shell.draw(), "安装", true);
@@ -347,9 +367,21 @@ test("an app that came with pol is at its name, where V0.2's /kiln/<name> leads"
   const shell = new FakeShell();
   shell.open("events");
   const page = await shell.shows("城里的活动");
-  expect(text(withClass(page, "facts"))).toContain("随 pol 发布");
-  // Its card in the list leads to the same address.
+  // Each fact once: the version among the facts; who made it and how it came under 作者. It has no time of its
+  // own, so no 更新, and one version, so no 历史版本.
+  expect(text(page).split("1.0.0").length).toBe(2);
+  expect(text(withClass(page, "facts"))).toContain("版本1.0.0");
+  expect(text(page).split("随 pol 发布").length).toBe(2);
+  expect(text(withClass(page, "maker"))).toContain("随 pol 发布");
+  expect(text(page).split("作者").length).toBe(2);
+  expect(text(withClass(page, "facts"))).not.toContain("更新");
+  expect(text(page)).not.toContain("历史版本");
+  // Its card in the list says neither the version nor pol.
   shell.open("");
+  const card = text(withClass(shell.draw(), "card", "活动") ?? null);
+  expect(card).not.toContain("1.0.0");
+  expect(card).not.toContain("pol");
+  // It leads to the same address.
   withClass(shell.draw(), "card", "活动")?.props.onClick?.();
   expect(shell.went).toEqual(["go:events"]);
   // Its ID is an address of it as well, as 出品 links to it.
