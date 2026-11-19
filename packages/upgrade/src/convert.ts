@@ -13,6 +13,7 @@
 // until they have upgraded it waits, and says for whom.
 
 import type { ValueMap } from "@pol/zu";
+import { convertSola, SOLA_CONVERTED } from "./convert-sola.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
 import type { ItemVerdict } from "./records.ts";
 import { isId } from "./v02.ts";
@@ -41,6 +42,10 @@ export interface ConvertContext {
    * (V0.2 counted one only from someone who could review then).
    */
   readonly trashed?: ReadonlySet<string>;
+  /** The city's Social Layer records V0.2 counted (the roster's `sola`): convert-sola.ts. */
+  readonly sola?: ReadonlySet<string>;
+  /** The city's reading of its archive (v02/as): settings, which count only from a person in office, are left out. */
+  readonly reading?: boolean;
 }
 
 /** A record for an old identity's new DID to sign. */
@@ -102,6 +107,7 @@ export const CONVERTED: readonly string[] = [
   "arc/comment",
   "id/profile",
   "site/card",
+  ...SOLA_CONVERTED,
 ];
 
 const HOUR = 3_600_000;
@@ -460,6 +466,8 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     const did = ctx.successor(ev.author as string);
     return did ? { ref: v3ref(did, keyOf(ev.id)) } : { needs: ev.author as string };
   };
+
+  convertSola(corpus, ctx, { open, add, wait, eventRef, provenance });
 
   // Joins: the latest of each person's join and leave of an event.
   const going = groups(open([...ofType(corpus, "ev/join"), ...ofType(corpus, "ev/leave")]), (r) =>

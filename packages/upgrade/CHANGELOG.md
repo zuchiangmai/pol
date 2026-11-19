@@ -2,6 +2,14 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.6 — 2026-11-19
+
+- V0.2 的 Social Layer 设置跟着签的人过来（`src/convert-sola.ts`）：本人升级时，自己签过、V0.2 还算数的那一条重签成 `market/sola` 的记录：自动收入的授权 `polis/sola` → `sola/auto`（`key` 换成 V0.3 城的 DID，起始日期、每周重复、标签、组名照旧；V0.2 服务器的地址 `host` 不带，写进 `v02.cut`）、`sola/follow`、`sola/rule`（两张对照表合成一张场地表）、`sola/bind`（`via` 不带）、`sola/pick`（键是活动在 V0.3 的引用，等活动的作者升级）、`sola/skip`（一个编号一条）、`polis/account` → `sola/account`（等对上的居民升级）。哪一条算数照 V0.2 自己的规矩：名册快照新增的 `sola`（`export-roster.mjs` 用 V0.2 的 `bindOf`、`ruleOf`、`followsOf`、`grants`、`picksOf`、`skipsOf` 和签的那一刻的任免算），没有时取每个键最新的一条。城的读法（`v02/as`）不带这些：设置只认在任的人签的，封存的授权不能打开自动收入。
+- 设置是这个路径上最新的一句话：设备上重签时，这个路径上已经有本人签过的、或者任何人在 V0.3 里签的（正文里没有 `v02`），V0.2 的那条就不签，重跑多少次都一样。
+- 导入多一遍（5c）：V0.2 的审核人删掉的（名册的 `trashed`）、跳过的（算数的 `sola/skip`）Social Layer 活动，城各签一条 `sola/skip`（键是那边的编号），自动收入不再收回来；删除时勾了「同系列之后的一并删除」的，带上 `series`。重跑不签；报告里有 `skips`。`/.well-known/pol-upgrade/items` 多给 `sola`。
+- 设备的授权 `WRITES` 补上转换一直在出的 `ev/hosts`、`ev/ok`，加上 Social Layer 的七种。
+- `scripts/fetch-public.mjs`：照来访的页面那样读一座 V0.2 城的公开记录（只 GET，请求之间停一下，断线重问，只打条数），摆成 V0.2 落盘目录的样子，给上线前用公开记录空跑一遍。
+
 ## 0.1.5 — 2026-11-19
 
 - 城替每一条验得过的 `v02/from` 签一条 `v02/link`（`{ id, did }`，键是旧身份号）：应用在沙盒里验不了旧钥匙的声明，照形状认会被人抢先冒领（借走旧名片的名字、藏掉别人的存档条目），所以应用只认城签的这一条。

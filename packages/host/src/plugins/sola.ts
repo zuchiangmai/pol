@@ -503,6 +503,7 @@ export function apply(ctx: Context, config: Config): void {
     sign: (type, key, body) => ctx.cities.put(type, key, body),
     store: fileIntakeStore(folder, city),
     broken: () => credentials.read()?.broken ?? false,
+    kept: (id) => (ctx.records.storage.existing(city)?.atPath("v02/record", id).length ?? 0) > 0,
     maxNew: config.maxNew,
     pullMs: config.pullMs,
     log: (message) => logger.warn(message),

@@ -468,7 +468,8 @@ export function layerOf(ctx: Ctx): SolaApi {
         rule,
         picks: byEvent,
         follows: followed,
-        skips: new Set(newest(skips, (by) => reviewers.has(by)).keys()),
+        // The city's own skip (the upgrade's, for what V0.2's reviewers deleted or skipped) counts as a reviewer's.
+        skips: new Set(newest(skips, (by) => reviewers.has(by) || by === to).keys()),
         autos: grants,
         links,
         status,

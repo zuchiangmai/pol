@@ -72,7 +72,10 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<V02_IMPORT_KEEP>` | 导入用的 V0.2 数据副本（机器上，服务用户读得到；RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/v02`） | `layer.json` 的 `upgrade` 一行 |
 | `<V02_CITY>` | V0.2 城号（64 位十六进制，`export-roster.mjs` 打出的 `city`） | 同上 |
 | `<V02_ROSTER>` | `export-roster.mjs` 导出的名册，放在机器上的路径 | 同上 |
+| `SOLA_INTAKE` | `on` 时打开城的 Social Layer 一行（`sola`）和它的自动收入；空着（默认）或 `off` 时这一行照 `pol-host` 组合包关着。不要钥匙。渲染数据副本（`--data`：侧端口、`--import-dry-run`）时自动收入总是关着 | `layer.json` 的 `sola` 一行 |
 | `SITE`（可不写） | 最后查的公网地址。正式上线不写，就是 `https://zuchiangmai.com`；在替身机器上演练时写替身的地址（如 `http://<替身>:8000`），脚本就不去问真的域名 | `deploy.sh`、`rollback.sh` |
+
+导入用的名册必须是这一次上线的检出里的 `packages/upgrade/scripts/export-roster.mjs` 导出的：旧的导出没有 `listed`、`defaults`、`trashed`、`sola`，日历会是空的（报告的 `as.listedKnown`、`defaultsKnown`、`skips.known` 是 `false`）。上线前可以先拿 V0.2 的公开记录在自己的机器上空跑一遍（RUNBOOK「上线前：用公开记录空跑一遍」，`packages/upgrade/scripts/fetch-public.mjs`）。
 
 三个 `V02_` 都空着（或不写）时，`upgrade` 一行不进渲染好的层，照 `pol-host` 组合包关着；填就三个都填，只填一部分会报错。导入怎么做、什么时候做见 RUNBOOK「导入 V0.2 的数据」；`deploy.sh --import-dry-run` 在数据副本上先演一遍。
 
@@ -147,7 +150,7 @@ scripts/rehearse-release.sh
 
 | 文件 | 是什么 |
 |---|---|
-| `layer.json` | 正式的配置层，带占位 |
+| `layer.json` | 正式的配置层，带占位；`upgrade`、`sola` 两行由值文件决定开不开 |
 | `values.example.env` | 运营者的值文件模板 |
 | `pol.service` | 主机的 systemd 单元 |
 | `nginx.conf`、`locations.inc` | 正式的 nginx 站点和它的路径规则 |

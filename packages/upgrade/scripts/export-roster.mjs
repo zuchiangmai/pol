@@ -26,6 +26,16 @@
 //                   c.defaults: polis/default by a coordinator, and the
 //                   featured app), an old id read as the app's id now
 //                   (a manifest's `was`, as src/system/apps-core.js reads it)
+//   sola            the city's Social Layer records V0.2 counts now, by id:
+//                   the newest sola/bind by someone who could manage then
+//                   (src/lib/sola.js bindOf), the newest sola/rule and, for
+//                   each group, sola/follow by someone who could review then
+//                   (ruleOf, followsOf), the newest polis/sola of each group
+//                   (src/lib/solaauto.js grants), each event's newest
+//                   sola/pick by its host and by a reviewer (picksOf), every
+//                   sola/skip by a reviewer (skipsOf), and the newest
+//                   polis/account of each account (src/lib/solahosts.ts
+//                   accountsOf, its shapes and reviewAt)
 // Without --city, the data must hold exactly one city.
 //
 // The output is the file the host's `upgrade` row reads as `roster`.
@@ -50,9 +60,10 @@ if (out.startsWith(`${keep}/`)) {
 }
 
 const { Facts } = await import(join(src, "kernel", "facts-core.js"));
-const { cities, stewardsOf } = await import(join(src, "lib", "polis.js"));
+const { cities, stewardsOf, stewardAt, reviewAt } = await import(join(src, "lib", "polis.js"));
 const { archive } = await import(join(src, "lib", "arc.js"));
-const { events, inCity } = await import(join(src, "lib", "ev.js"));
+const { events, inCity, isHost } = await import(join(src, "lib", "ev.js"));
+const { grants } = await import(join(src, "lib", "solaauto.js"));
 
 // V0.2's built-in apps and services, from their manifests: the same files src/apps/catalog.js collects.
 const manifests = [];
@@ -133,6 +144,55 @@ const listed = [...events(query, { cities: all }).values()]
   .map((e) => e.id)
   .sort();
 const cityDefaults = [...new Set(c.defaults.map((app) => renamed.get(app) ?? app))];
+
+// The Social Layer records V0.2 counts now (src/lib/sola.js and solaauto.js, with src/system/city-core.js canIn's
+// "manage" and "review" at the moment of signing): for each key, the newest as sola.js `latest` orders them.
+const SOLA_ID = /^[\w.:-]{1,80}$/;
+const newestOf = (list, ok, keyOf) => {
+  const best = new Map();
+  for (const r of list) {
+    const k = keyOf(r);
+    if (k === undefined || !ok(r.by, r.at)) continue;
+    const was = best.get(k);
+    if (!was || r.at > was.at || (r.at === was.at && r.id > was.id)) best.set(k, r);
+  }
+  return [...best.values()].map((r) => r.id);
+};
+const manageAt = (by, at) => stewardAt(c, by, at);
+const reviewNow = (by, at) => reviewAt(c, by, at);
+const toCity = (r) => r.links?.[0] === id;
+const groupOf = (r) => (toCity(r) && typeof r.body?.group?.id === "string" ? r.body.group.id : undefined);
+const counted = [
+  ...newestOf(query("sola/bind"), manageAt, (r) => (toCity(r) ? "bind" : undefined)),
+  ...newestOf(query("sola/rule"), reviewNow, (r) => (toCity(r) ? "rule" : undefined)),
+  ...newestOf(query("sola/follow"), reviewNow, groupOf),
+  ...[...grants(c).values()].map((list) => list.at(-1).id),
+  ...query("sola/skip")
+    .filter((r) => toCity(r) && reviewNow(r.by, r.at) && Array.isArray(r.body?.ids))
+    .map((r) => r.id),
+  ...newestOf(query("polis/account"), reviewNow, (r) => {
+    const b = r.body || {};
+    const off = b.on === false;
+    if (!toCity(r) || typeof b.from !== "string" || !b.from || b.from.length > 40 || typeof b.id !== "string" || !SOLA_ID.test(b.id))
+      return undefined;
+    if (off ? r.links.length !== 1 : r.links.length !== 2 || !/^[0-9a-f]{64}$/.test(r.links[1])) return undefined;
+    return `${b.from} ${b.id}`;
+  }),
+];
+// Picks: for each of the city's events, the last by one who hosted it then and the last by one who could review then.
+const allEvents = events(query, { cities: all, trashed: true, removed: true });
+const picks = new Map();
+for (const r of query("sola/pick")
+  .filter((x) => typeof x.body?.on === "boolean")
+  .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
+  const e = allEvents.get(r.links?.[0]);
+  if (!e || e.polis !== id) continue;
+  const side = picks.get(e.id) ?? {};
+  if (isHost(e, r.by, r.at)) side.host = r.id;
+  if (reviewNow(r.by, r.at)) side.city = r.id;
+  picks.set(e.id, side);
+}
+for (const side of picks.values()) counted.push(...new Set([side.host, side.city].filter(Boolean)));
 const roster = {
   type: "sibian-os/roster",
   v: 1,
@@ -145,6 +205,7 @@ const roster = {
   trashed,
   listed,
   defaults: { builtin, city: cityDefaults },
+  sola: [...new Set(counted)].sort(),
 };
 writeFileSync(out, `${JSON.stringify(roster, null, 2)}\n`);
 const states = {};
@@ -167,6 +228,7 @@ console.log(
     trashed: trashed.length,
     listed: listed.length,
     defaults: roster.defaults,
+    sola: roster.sola.length,
     out,
   }),
 );

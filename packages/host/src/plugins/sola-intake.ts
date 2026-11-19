@@ -15,8 +15,10 @@
 //   2. takes in, oldest first and at most `maxNew` a round, each one not
 //      taken before (an ev/event with this source by the city or a reviewer,
 //      deleted ones included; an archived V0.2 entry, v02/as, is not one:
-//      the city takes the event in as its own record and follows it), not skipped (sola/skip), not one the city sent
-//      out itself (sola/sent), not in a series deleted from here on (ev/trash
+//      the city takes the event in as its own record and follows it), not skipped (sola/skip, by a reviewer or by
+//      the city: the import signs one for each event V0.2's reviewers deleted or skipped), not one the city sent
+//      out itself (sola/sent, or, sent by V0.2, its link back names a V0.2 record the city keeps), not in a series
+//      deleted from here on (ev/trash with `series`, or a city's sola/skip
 //      with `series`), not cancelled there, on or after `since` in its own
 //      time zone, and, when the grant leaves out weekly events, in no series:
 //      it reads the event whole and signs ev/event as the city, to the city,
@@ -119,6 +121,8 @@ export interface Remote {
   full: boolean;
   /** The account that made it as the listing shows it: when it changes, the hosts are worked out again. */
   owner: string;
+  /** Its link back (external_url): V0.2 wrote its own event page there when it sent one. */
+  external?: string;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -234,8 +238,12 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
     hosts: hostsOf(x, web),
     full: Array.isArray(x.event_roles),
     owner: [account(owner.id), str(owner.nickname) || str(owner.name), imageOf(owner.image_url)].join("|"),
+    ...(str(x.external_url) ? { external: str(x.external_url).slice(0, 2000) } : {}),
   };
 }
+
+/** A link back to an event page of V0.2 (V0.2's solaauto.py OURS): the V0.2 id it names. */
+const V02_PAGE = /\/events\/([0-9a-f]{64})\/?$/;
 
 /** The fields followed, as an event body writes them. */
 const FIELDS = ["title", "start", "end", "place", "tz", "plan", "image"] as const;
@@ -349,6 +357,8 @@ export interface IntakeOptions {
   readonly store: IntakeStore;
   /** Whether the city's Social Layer login is broken (sola/host carries it). */
   broken(): boolean;
+  /** Whether the city keeps this V0.2 record (v02/record, the import's): an event V0.2 sent names one in its link back. */
+  kept?(v02Id: string): boolean;
   readonly maxNew: number;
   readonly pullMs: number;
   now?: () => number;
@@ -493,7 +503,16 @@ export function intake(o: IntakeOptions) {
           const t = trash.get(`${e.by}~${e.key}`);
           if (t?.body.on === true && t.body.series === true && typeof src.series === "string" && src.series) stoppedSeries.add(src.series);
         }
-        const skips = new Set(newestBy(o.records("sola/skip"), office).keys());
+        // A skip by the city (the import's, for what V0.2's reviewers deleted or skipped) counts as a reviewer's.
+        const skipped = newestBy(o.records("sola/skip"), new Set([...office, o.city]));
+        const skips = new Set(skipped.keys());
+        for (const k of skipped.values())
+          if (typeof k.body.series === "string" && SID.test(k.body.series)) stoppedSeries.add(k.body.series);
+        /** Sent out by V0.2: its link back names an event page of V0.2 whose record the city keeps. */
+        const sentByV02 = (x: Remote): boolean => {
+          const id = x.external ? V02_PAGE.exec(x.external)?.[1] : undefined;
+          return id !== undefined && (o.kept?.(id) ?? false);
+        };
         const ours = new Set<string>();
         for (const s of o.records("sola/sent"))
           if ((s.by === o.city || office.has(s.by)) && typeof s.body.id === "string") ours.add(s.body.id);
@@ -504,6 +523,7 @@ export function intake(o: IntakeOptions) {
               !taken.has(x.id) &&
               !skips.has(x.id) &&
               !ours.has(x.id) &&
+              !sentByV02(x) &&
               !(x.series && stoppedSeries.has(x.series)) &&
               !x.cancelled &&
               dayIn(x.start, x.tz) >= g.since &&

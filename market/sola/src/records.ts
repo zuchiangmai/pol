@@ -6,7 +6,8 @@
 //   sola/pick     key: the event's ref, by its host or a reviewer: whether it is sent, its venue and kind
 //   sola/rule     key "rule", by a reviewer: which events go out, places matched to venues, the default kind
 //   sola/follow   key: the group's id, by a reviewer: the city follows the group to take its events in
-//   sola/skip     key: an event's id on Social Layer, by a reviewer: not taken in
+//   sola/skip     key: an event's id on Social Layer, by a reviewer or by the city (the upgrade signs one for each
+//                 event V0.2's reviewers deleted or skipped): not taken in; `series`, the rest of its series neither
 //   sola/auto     key: the group's id, by a reviewer: the group's events are taken in by the city's host,
 //                 signed by the city; `key` is the city's DID (V0.2 wrote its server key's id there)
 //   sola/account  key: an account's id on Social Layer, by a reviewer: the resident it is
@@ -50,7 +51,7 @@ export const Rules = record(
   }),
 );
 export const Follows = record("sola/follow", s.object({ ...Group, on: s.boolean(), tags: s.optional(s.array(s.string(60), 8)) }));
-export const Skips = record("sola/skip", s.object({}));
+export const Skips = record("sola/skip", s.object({ series: s.optional(s.string(80)) }));
 export const Autos = record(
   "sola/auto",
   s.object({

@@ -17,6 +17,8 @@
 //      stand-ins, so apps show the city as V0.2 did until authors sign;
 //   5b. the apps V0.2 installed without a record, as app/default, where no
 //      one has signed one at that path;
+//   5c. a sola/skip for each Social Layer event V0.2's reviewers deleted or
+//      skipped, so the intake does not take it in again;
 //   6. links and admissions: for each v02/from link that holds the city
 //      says so in a v02/link, which apps read (they cannot verify the old
 //      key's statement); when a person on the roster joins with such a
@@ -28,8 +30,9 @@
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
 //   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
-//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, and the events it had
-//        deleted, from the roster: { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null }
+//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, the events it had
+//        deleted, and the Social Layer records it counted, from the roster:
+//        { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null, sola: [<record id>…] | null }
 //   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked:
 //        { state: "linked", did } | { state: "refused", code, why } | { state: "none" }
 
@@ -59,6 +62,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { authors, type ConvertContext, convert, type Left, type LeftOut } from "./convert.ts";
+import { citySkips } from "./convert-sola.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
@@ -188,6 +192,12 @@ export interface Report {
   defaultsKnown: boolean;
   /** What V0.2's city said about itself that V0.3 has no place for (pol/city carries a name only). */
   cityNotCarried: string[];
+  /**
+   * The city's own sola/skip for each Social Layer event V0.2's reviewers deleted or skipped (convert-sola.ts
+   * citySkips): how many of each, how many stop a series, what became of them, and whether the roster said which
+   * Social Layer records V0.2 counted (without it every V0.2 skip counts).
+   */
+  skips: { deleted: number; skipped: number; series: number; signed: number; same: number; failed: number; known: boolean };
   people: {
     id: string;
     roles: readonly string[];
@@ -532,6 +542,7 @@ export function apply(ctx: Context, config: Config): void {
       cityDid,
       successor: standIn,
       withheld: hidden,
+      reading: true,
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
@@ -580,6 +591,30 @@ export function apply(ctx: Context, config: Config): void {
     }
     if (!roster.defaults) log.warn("the roster has no defaults: V0.2's default apps are not known, none is set");
 
+    // Pass 5c: what V0.2's reviewers deleted or skipped on Social Layer is not taken in again: a sola/skip by the city each.
+    const toSkip = citySkips(c, {
+      city: config.city,
+      ...(roster.trashed ? { trashed: roster.trashed } : {}),
+      ...(roster.sola ? { sola: roster.sola } : {}),
+    });
+    const skipWords = await whileBusy(
+      toSkip.map((x) => ({ type: "sola/skip", key: x.key, body: x.body })),
+      keepAsCity,
+    );
+    const skips: Report["skips"] = { deleted: 0, skipped: 0, series: 0, signed: 0, same: 0, failed: 0, known: roster.sola !== undefined };
+    toSkip.forEach((x, i) => {
+      skips[x.why]++;
+      if (x.body.series !== undefined) skips.series++;
+      const w = skipWords[i];
+      if (w === "ok") skips.signed++;
+      else if (w === "same") skips.same++;
+      else {
+        skips.failed++;
+        log.warn("the skip of the Social Layer event %s was not kept: %s", x.key, w);
+      }
+    });
+    if (!roster.sola) log.warn("the roster has no sola: every V0.2 skip counts, and of Social Layer settings the newest of each");
+
     // Pass 6, and what waits for each person (pass 7).
     await admitAll();
     const links = successors();
@@ -591,6 +626,7 @@ export function apply(ctx: Context, config: Config): void {
       members: new Set(memberRoles.keys()),
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
+      ...(roster.sola ? { sola: roster.sola } : {}),
     };
     const plan = convert(c, ctxOf);
     const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
@@ -622,6 +658,7 @@ export function apply(ctx: Context, config: Config): void {
       defaultsNone: apps.none,
       defaultsKnown: roster.defaults !== undefined,
       cityNotCarried: notCarried(c),
+      skips,
       people,
     };
     writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
@@ -690,6 +727,7 @@ export function apply(ctx: Context, config: Config): void {
         return json({
           items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null,
           trashed: roster.trashed ? [...roster.trashed].sort() : null,
+          sola: roster.sola ? [...roster.sola].sort() : null,
         });
       if (what === "link" && isId(arg)) {
         if (!corpus) return problem(503, "the upgrade is still reading");
