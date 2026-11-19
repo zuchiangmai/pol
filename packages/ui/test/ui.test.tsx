@@ -8,8 +8,12 @@ import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
 import { SlotService } from "@pol/device";
 import { Context } from "cordis";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
+
+// The words are V0.2's language packs, picked by the person's languages (v02/lib/i18n.js). These tests read the
+// source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 let root: Context;
 
@@ -27,6 +31,9 @@ afterEach(async () => {
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
 };
+/** A view's code is loaded when its app shows it: waits until the view has drawn into the box. */
+const drawn = (box: HTMLElement, selector: string): Promise<void> =>
+  vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 5000 });
 
 /** A board as 布告栏 would hand it over, kept in memory. */
 function board(coordinator: boolean) {
@@ -82,7 +89,7 @@ test("an app's board is drawn by the view that came with pol, and goes when the 
   const at = place();
   const box = root.ui.surface("bulletin", at) as HTMLElement;
   document.body.append(box);
-  await settle();
+  await drawn(box, ".bb-top h1");
   // V0.2's board: the app's name, the city, the three counts, the notice on its sheet, its signer by the end of their DID.
   expect(box.querySelector(".bb-top h1")?.textContent).toBe("bulletin");
   expect(box.querySelector(".bb-city")?.textContent).toBe("测试城");
@@ -107,8 +114,7 @@ test("a coordinator posts and takes down through the view; the view follows the 
   await show(api);
   const box = root.ui.surface("bulletin", place()) as HTMLElement;
   document.body.append(box);
-  await settle();
-  expect(box.querySelector(".bb-compose")).not.toBeNull();
+  await drawn(box, ".bb-compose");
 
   // The app's records change behind the view: the view draws again without being asked.
   await api.post("明天集市照常");

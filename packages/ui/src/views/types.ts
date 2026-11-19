@@ -4,7 +4,7 @@
 
 import type { ReactNode } from "react";
 import type { RenderSlot } from "../dsh.ts";
-import type { ViewOs } from "../v02/os.ts";
+import type { ViewOs } from "../os.ts";
 
 /** What every view is given: the shell's `os`, the app's `api`, and `sub`, where in itself the app is. */
 export interface ViewProps<Api = unknown> {

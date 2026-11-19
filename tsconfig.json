@@ -27,5 +27,6 @@
     "market/*/test",
     "scripts",
     "vitest.config.ts"
-  ]
+  ],
+  "exclude": ["packages/ui/src/v02", "packages/ui/src/views/*/**", "packages/ui/test/views"]
 }

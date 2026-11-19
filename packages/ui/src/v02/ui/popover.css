@@ -1,0 +1,6 @@
+/* 浮层：贴着按钮弹出的一小张纸，宽度随内容，不超出窗口 */
+.ui-popover {
+  box-sizing: border-box; z-index: 30; max-width: calc(100vw - 16px); max-height: var(--radix-popover-content-available-height, 80vh); overflow: auto;
+  padding: var(--ui-space-3); border-radius: var(--ui-radius-lg); background: var(--ui-raised); color: var(--ui-ink);
+  box-shadow: var(--ui-shadow-2); font: 400 var(--ui-text-md) / var(--ui-leading) var(--ui-font); outline: none;
+}

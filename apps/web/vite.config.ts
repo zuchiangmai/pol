@@ -40,4 +40,14 @@ export default defineConfig({
   root: import.meta.dirname,
   server: { proxy: { "/.well-known": { target: host, changeOrigin: false } } },
   plugins: [precacheList()],
+  // The language packs and the catalogue of source words go under assets/l10n/: the service worker keeps those
+  // only once a device has asked for them (public/sw.js).
+  build: {
+    rollupOptions: {
+      output: {
+        chunkFileNames: (chunk) =>
+          chunk.facadeModuleId?.includes("/v02/l10n/") ? "assets/l10n/[name]-[hash].js" : "assets/[name]-[hash].js",
+      },
+    },
+  },
 });

@@ -1,0 +1,13 @@
+/* 开关：一条 44×26 的圆角槽，里面一个圆点；开着槽是强调色、圆点挪到右边。data-preview 只给组件目录摆样子 */
+.ui-switch {
+  box-sizing: border-box; position: relative; display: inline-flex; align-items: center; flex: none; width: 44px; height: 26px; padding: 2px;
+  border: 0; border-radius: var(--ui-radius-full); background: color-mix(in srgb, var(--ui-ink) 18%, transparent); cursor: pointer; transition: background-color .15s;
+}
+.ui-switch[data-state="checked"] { background: var(--ui-accent); }
+.ui-switch:focus-visible, .ui-switch[data-preview="focus"] { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-switch:hover:not(:disabled), .ui-switch[data-preview="hover"] { background: color-mix(in srgb, var(--ui-ink) 26%, transparent); }
+.ui-switch[data-state="checked"]:hover:not(:disabled), .ui-switch[data-state="checked"][data-preview="hover"] { background: color-mix(in srgb, var(--ui-ink) 14%, var(--ui-accent)); }
+.ui-switch:disabled { opacity: .5; cursor: default; }
+.ui-switch-thumb { display: block; width: 22px; height: 22px; border-radius: 50%; background: var(--ui-raised); box-shadow: var(--ui-shadow-1); transition: transform .15s; }
+.ui-switch-thumb[data-state="checked"] { transform: translateX(18px); }
+:dir(rtl) .ui-switch-thumb[data-state="checked"] { transform: translateX(-18px); }

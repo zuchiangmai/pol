@@ -1,0 +1,30 @@
+/* 选择器：框和输入框一样高，浅底、右边一个箭头；点开的单子和菜单一样是一小张纸，选中的那项右边打勾 */
+.ui-select {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2);
+  min-height: var(--ui-control-h); padding: 0 var(--ui-space-3) 0 var(--ui-space-4); border: 1px solid transparent; border-radius: var(--ui-radius-md);
+  background: var(--ui-soft); color: var(--ui-ink); font: 600 var(--ui-text-sm) / 1.2 var(--ui-font); text-align: start; cursor: pointer;
+  transition: background-color .15s;
+}
+.ui-select:hover:not(:disabled), .ui-select[data-preview="hover"] { background: color-mix(in srgb, var(--ui-ink) 8%, var(--ui-soft)); }
+.ui-select:focus-visible, .ui-select[data-preview="focus"] { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-select:disabled { opacity: .5; cursor: default; }
+.ui-select[data-placeholder] { color: var(--ui-muted); }
+.ui-select-chevron { width: 16px; height: 16px; flex: none; color: var(--ui-muted); }
+.ui-select-content {
+  box-sizing: border-box; z-index: 30; min-width: var(--radix-select-trigger-width); max-width: calc(100vw - 16px);
+  max-height: min(360px, var(--radix-select-content-available-height)); overflow: hidden; border-radius: var(--ui-radius-lg);
+  background: var(--ui-raised); color: var(--ui-ink); box-shadow: var(--ui-shadow-2); font: 400 var(--ui-text-sm) / 1.3 var(--ui-font);
+}
+.ui-select-viewport { padding: var(--ui-space-1); }
+.ui-select-item {
+  position: relative; display: flex; align-items: center; min-height: 40px; padding: 0 36px 0 var(--ui-space-3);
+  border-radius: var(--ui-radius-sm); cursor: pointer; outline: none; user-select: none;
+}
+.ui-select-item[data-highlighted] { background: var(--ui-hover); }
+.ui-select-item[data-disabled] { opacity: .5; cursor: default; }
+.ui-select-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 300px; padding: 6px 0; }
+.ui-select-hint { color: var(--ui-muted); font-size: var(--ui-text-xs); line-height: 1.35; overflow-wrap: anywhere; }
+.ui-select-check { position: absolute; inset-inline-end: var(--ui-space-3); display: inline-flex; color: var(--ui-accent); }
+.ui-select-check svg { width: 16px; height: 16px; }
+.ui-select-note { padding: var(--ui-space-2) var(--ui-space-3); color: var(--ui-muted); font-size: var(--ui-text-xs); line-height: 1.4; }
+.ui-select-sep { height: 1px; margin: var(--ui-space-1) 0; background: var(--ui-line); }

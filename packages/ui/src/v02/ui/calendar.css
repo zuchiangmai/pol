@@ -1,0 +1,31 @@
+/* 月历：顶上一行年月，左右两个翻月的按钮；下面七列，一天一格 40×40。今天描一圈，选中的那天是强调色，上个月、下个月的日子淡一些 */
+.ui-calendar { --ui-cal-cell: 40px; position: relative; width: fit-content; color: var(--ui-ink); font: 400 var(--ui-text-sm) / 1 var(--ui-font); }
+.ui-cal-months { display: flex; gap: var(--ui-space-4); }
+.ui-cal-month { display: flex; flex-direction: column; gap: var(--ui-space-2); }
+.ui-cal-nav { position: absolute; inset-inline: 0; top: 0; display: flex; justify-content: space-between; pointer-events: none; }
+.ui-cal-navb {
+  display: grid; place-items: center; width: var(--ui-cal-cell); height: var(--ui-cal-cell); padding: 0; border: 0; border-radius: var(--ui-radius-sm);
+  background: transparent; color: var(--ui-ink); cursor: pointer; pointer-events: auto;
+}
+.ui-cal-navb svg { width: 18px; height: 18px; }
+:dir(rtl) .ui-cal-navb svg { transform: scaleX(-1); }
+.ui-cal-navb:hover:not(:disabled) { background: var(--ui-hover); }
+.ui-cal-navb:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.ui-cal-navb:disabled, .ui-cal-navb[aria-disabled="true"] { opacity: .4; cursor: default; }
+.ui-cal-caption { display: flex; align-items: center; justify-content: center; height: var(--ui-cal-cell); padding: 0 var(--ui-cal-cell); }
+.ui-cal-label { font-weight: 600; font-size: var(--ui-text-sm); }
+.ui-cal-grid { border-collapse: collapse; }
+.ui-cal-weekday { width: var(--ui-cal-cell); height: 28px; padding: 0; color: var(--ui-muted); font-size: var(--ui-text-xs); font-weight: 400; }
+.ui-cal-day { width: var(--ui-cal-cell); height: var(--ui-cal-cell); padding: 1px; text-align: center; }
+.ui-cal-b {
+  width: 100%; height: 100%; padding: 0; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: inherit;
+  font: inherit; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.ui-cal-b:hover:not(:disabled) { background: var(--ui-hover); }
+.ui-cal-b:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 0; }
+.ui-cal-today .ui-cal-b { box-shadow: inset 0 0 0 1px var(--ui-line); font-weight: 600; }
+.ui-cal-outside { color: var(--ui-muted); opacity: .6; }
+.ui-cal-selected .ui-cal-b, .ui-cal-selected .ui-cal-b:hover { background: var(--ui-accent); color: var(--ui-on-accent); box-shadow: none; font-weight: 600; }
+.ui-cal-disabled { opacity: .4; }
+.ui-cal-disabled .ui-cal-b { cursor: default; }
+.ui-cal-hidden { visibility: hidden; }

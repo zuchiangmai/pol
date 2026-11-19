@@ -1,0 +1,11 @@
+/* 日期框：浅底的一小块，字居中，能打字；月历贴在下面。出错（invalid）时字和边是危险色 */
+.ui-datebox {
+  box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 var(--ui-space-3); border: 1px solid transparent; border-radius: var(--ui-radius-md);
+  background: var(--ui-soft); color: var(--ui-ink); font: 600 var(--ui-text-sm) / 1 var(--ui-font); font-variant-numeric: tabular-nums; text-align: center;
+  cursor: pointer; transition: background-color .15s, border-color .15s;
+}
+.ui-datebox:hover:not(:disabled), .ui-datebox[data-preview="hover"] { background: color-mix(in srgb, var(--ui-ink) 8%, var(--ui-soft)); }
+.ui-datebox:focus-visible, .ui-datebox[data-preview="focus"] { outline: 2px solid var(--ui-focus); outline-offset: 1px; cursor: text; }
+.ui-datebox[aria-invalid="true"] { border-color: var(--ui-danger); color: var(--ui-danger); }
+.ui-datebox:disabled { opacity: .5; cursor: default; }
+.ui-datepop { padding: var(--ui-space-2); }
