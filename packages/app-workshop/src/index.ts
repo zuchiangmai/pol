@@ -1,8 +1,10 @@
 // 工坊 (zumind 0123–0127, 0133): a city's apps, published by its residents
 // through 出品 (@pol/app-push), installed onto this device. It reads app/*
 // records and publishes nothing itself. It follows the approved design
-// (apps/web/design/kiln-ui.html): browse, one page per app, the install card,
-// 已装, the city switcher, and a coordinator's takedown and default install.
+// (apps/web/design/kiln-ui.html): browse, one page per app, 已装, the city
+// switcher, and a coordinator's takedown and default install. Its 安装 buttons,
+// on a card in the list and on an app's page, install the app at once, with no
+// card to agree on first (0150); what the app asks for is listed on its page.
 // An installed app whose newer version asks for more than the person agreed to
 // says so on its page and in 已装, and is updated only when the person agrees
 // there (0108, 0142). It belongs to the boot group, so it runs with its real ctx (0132);
@@ -148,7 +150,6 @@ interface State {
   known: string[];
   search: string;
   chip: string;
-  installing: boolean;
   admin: boolean;
   /** The app page's list of what the app may sign, read, write and keep: folded under one line until opened. */
   grants: boolean;
@@ -169,7 +170,6 @@ export function apply(ctx: Context, config: Config): void {
     known: home ? [home] : [],
     search: "",
     chip: ALL,
-    installing: false,
     admin: false,
     grants: false,
     system: false,
@@ -225,10 +225,7 @@ export function apply(ctx: Context, config: Config): void {
   let here = "";
   /** The address drawn last: arriving at another closes what was open on the page before. */
   let drawnAt: string | undefined;
-  /** The app page that opens with its install card: the card's button in the list moved there. */
-  let installAt: string | undefined;
-  const go = (path: string, install = false): void => {
-    installAt = install ? path : undefined;
+  const go = (path: string): void => {
     if (shell.go) shell.go(path);
     else {
       here = path;
@@ -243,8 +240,6 @@ export function apply(ctx: Context, config: Config): void {
   const arrive = (path: string): void => {
     if (path === drawnAt) return;
     drawnAt = path;
-    s.installing = installAt === path;
-    installAt = undefined;
     s.admin = false;
     s.grants = false;
     s.switching = false;
@@ -376,6 +371,21 @@ export function apply(ctx: Context, config: Config): void {
     const coordinator = hasRole(state, did, "coordinator");
     return rule.for === "coordinators" ? coordinator : coordinator || hasRole(state, did, "curator");
   };
+
+  /**
+   * Installs an app at once, with all it asks for: the tap on 安装 is the person's agreement, from the app's card in
+   * the list or from its page, and no card asks again (0150). Its page lists what it asks for. The roster takes the
+   * app before it starts, so the button turns to 已安装 at the tap and a second tap has nothing to press.
+   */
+  function install(l: Listing): Promise<void> {
+    return act(
+      async () => {
+        await ctx.apps.install(l, s.city, l.grants);
+        s.error = ctx.apps.installed(l.id)?.error;
+      },
+      (t) => (s.error = t),
+    );
+  }
 
   async function sign(type: string, id: string, ok: boolean): Promise<void> {
     await ctx.store.write({ type, key: id, to: s.city, body: { app: id, ok } });
@@ -546,7 +556,7 @@ export function apply(ctx: Context, config: Config): void {
           ? v("button", { class: "btn ghost" }, icon("i-check"), tKiln("已安装", { $ctx: "标记：现在装的是这一版" }))
           : services.length > 0
             ? v("button", { class: "btn", disabled: true }, tW("无法安装"))
-            : v("button", { class: "btn accent", onClick: () => go(pageOf(l), true) }, tKiln("安装", { $ctx: "按钮：装上这个应用" })),
+            : v("button", { class: "btn accent", onClick: () => void install(l) }, tKiln("安装", { $ctx: "按钮：装上这个应用" })),
       ),
     );
   }
@@ -688,7 +698,7 @@ export function apply(ctx: Context, config: Config): void {
     return [attention, groups];
   }
 
-  /** What an app may sign, read, write and keep, one row each, and the city services it uses: the install card and the update card list all of it. */
+  /** What an app may sign, read, write and keep, one row each, and the city services it uses: the update card lists all of it. */
   function grantsRows(grants: Listing["grants"], services: readonly string[], optional: readonly string[]): View {
     const rows = [...grantRows(grants), ...serviceRows(services, optional)];
     return rows.length > 0 ? v("div", { class: "rows" }, rows) : null;
@@ -910,18 +920,15 @@ export function apply(ctx: Context, config: Config): void {
                 },
                 tKiln("卸载"),
               )
-            : !s.installing &&
-                v(
-                  "button",
-                  {
-                    class: "btn accent lg",
-                    disabled: missingServices(l).length > 0,
-                    onClick: () => {
-                      s.installing = true;
-                    },
-                  },
-                  tKiln("安装", { $ctx: "按钮：装上这个应用" }),
-                ),
+            : v(
+                "button",
+                {
+                  class: "btn accent lg",
+                  disabled: missingServices(l).length > 0,
+                  onClick: () => void install(l),
+                },
+                tKiln("安装", { $ctx: "按钮：装上这个应用" }),
+              ),
         ),
       ),
       s.admin &&
@@ -965,7 +972,6 @@ export function apply(ctx: Context, config: Config): void {
           ),
         ),
       installed?.waiting && updateCard(l, installed.waiting),
-      s.installing && !installed && confirmCard(l),
       err(s.error),
       // Each fact once: who published the app and how it came are in the 作者 block below; an app that came with pol
       // has no time of its own, so no 更新.
@@ -1028,45 +1034,6 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  function confirmCard(l: Listing): View {
-    return v(
-      "div",
-      { class: "confirm" },
-      v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, tW("安装{title}", { title: titleOf(l) }))),
-      grantsRows(l.grants, l.services, optionalServices(l)) ?? v("p", { class: "empty" }, tW("不用服务，也不以你的身份签名。")),
-      v(
-        "div",
-        { class: "foot" },
-        v(
-          "button",
-          {
-            class: "btn ghost",
-            onClick: () => {
-              s.installing = false;
-            },
-          },
-          tKiln("取消"),
-        ),
-        v(
-          "button",
-          {
-            class: "btn accent",
-            onClick: () =>
-              act(
-                async () => {
-                  await ctx.apps.install(l, s.city, l.grants);
-                  s.installing = false;
-                  s.error = ctx.apps.installed(l.id)?.error;
-                },
-                (t) => (s.error = t),
-              ),
-          },
-          tKiln("安装", { $ctx: "按钮：装上这个应用" }),
-        ),
-      ),
-    );
-  }
-
   function fact(k: string, value: string, mono = false): View {
     return v("div", { class: "fact" }, v("span", { class: "k" }, k), v("span", { class: mono ? "v mono" : "v" }, value));
   }
@@ -1085,7 +1052,7 @@ export function apply(ctx: Context, config: Config): void {
     return missing.filter((svc) => !optional.includes(svc));
   }
 
-  /** The newer version that waits for the person: only what more it asks for, in the install card's form, and one button. */
+  /** The newer version that waits for the person: only what more it asks for, one row each, and one button. */
   function updateCard(l: Listing, waiting: Waiting): View {
     const current = l.cid === waiting.listing;
     return v(

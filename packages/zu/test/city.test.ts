@@ -5,8 +5,10 @@ import { describe, expect, test } from "vitest";
 import type { Cid } from "../src/cid.ts";
 import {
   bodyCid,
+  CityFold,
   type CityState,
   cityState,
+  extendsChain,
   type GovernanceRecord,
   hasRole,
   INVITE_TYPE,
@@ -203,6 +205,49 @@ describe("the chain", () => {
     ]);
     expect(chain.at(-1)?.cid.toString()).toBe(recordCid(extra).toString());
     expect(forks.map((r) => r.cid.toString())).toEqual([recordCid(twin).toString()]);
+  });
+
+  test("a chain applied one record at a time holds, after each, the state of the chain so far", async () => {
+    const c = await withCoordinator();
+    const secret = new Uint8Array(16).fill(3);
+    const inv = await invitation(ana, secret);
+    await c.add(ben, { who: ben, kind: "resident", ok: true, code: secret }, [inv.cid]);
+    const join = await c.add(cai, { who: cai, kind: "resident", ok: true });
+    await c.add(ana, { who: cai, kind: "resident", ok: true }, [join]);
+    await c.add(ana, { who: cai, kind: "curator", ok: true });
+    await c.add(CITY, { who: ben, kind: "coordinator", ok: true });
+    await c.add(ana, { who: cai, kind: "coordinator", ok: true });
+    await c.add(ana, { who: cai, kind: "curator", ok: false });
+
+    const fold = new CityFold(CITY);
+    const known = new Set(c.chain.map((r) => r.cid.toString()));
+    const placed = new Set<string>();
+    let last: string | undefined;
+    c.chain.forEach((record, i) => {
+      expect(extendsChain(record, known, placed, last)).toBe(true);
+      fold.apply(record, [inv]);
+      placed.add(record.cid.toString());
+      last = record.cid.toString();
+      const whole = state(c.chain.slice(0, i + 1), [inv]);
+      expect([...fold.state().residents].sort()).toEqual([...whole.residents].sort());
+      for (const who of [ana, ben, cai]) {
+        for (const role of ["coordinator", "curator", "inviter"] as const) expect(fold.holds(who, role)).toBe(hasRole(whole, who, role));
+      }
+      expect(fold.state().proposals.map((p) => p.who)).toEqual(whole.proposals.map((p) => p.who));
+    });
+    expect(hasRole(fold.state(), cai, "curator")).toBe(false);
+    expect(fold.state().residents.has(ben)).toBe(true);
+  });
+
+  test("a record does not extend the chain before the records it lists, nor when it does not list the last", async () => {
+    const c = await withCoordinator();
+    const [first, second, third] = c.chain as [GovernanceRecord, GovernanceRecord, GovernanceRecord];
+    const known = new Set(c.chain.map((r) => r.cid.toString()));
+    expect(extendsChain(second, known, new Set(), undefined)).toBe(false);
+    expect(extendsChain(first, known, new Set(), undefined)).toBe(true);
+    const placed = new Set([first.cid.toString(), second.cid.toString()]);
+    expect(extendsChain(third, known, placed, second.cid.toString())).toBe(true);
+    expect(extendsChain(second, known, new Set([first.cid.toString()]), "another")).toBe(false);
   });
 
   test("an unknown kind is ignored", () => {

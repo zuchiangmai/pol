@@ -448,6 +448,7 @@ function saveRemind(held: Held): HTMLElement | undefined {
 /**
  * V0.2's sheet under the avatar (its city.me): the person, a word when the recovery key is not saved, 设置, and
  * 扫码 — the viewfinder, for a home-screen app whose phone camera opens a browser that does not hold the identity.
+ * This row is the desktop's only way to 设置: it has no tile, as V0.2's hall had none (its manifest's `desktop: false`).
  */
 function meSheet(did: string): void {
   const wrap = h("div", { class: "me-sheet-wrap" });
@@ -458,8 +459,8 @@ function meSheet(did: string): void {
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape") close();
   };
-  const row = (label: string, href: string): HTMLElement =>
-    h("a", { class: "me-sheet-row", href, onclick: close }, h("span", {}, label), h("i", {}, "›"));
+  const row = (icon: string, label: string, href: string): HTMLElement =>
+    h("a", { class: "me-sheet-row", href, onclick: close }, sprite(icon), h("span", {}, label), h("i", {}, "›"));
   const name = person.me()?.name;
   const panel = h(
     "section",
@@ -480,7 +481,7 @@ function meSheet(did: string): void {
         h("p", {}, tId("设备丢失后，没有它就找不回身份。")),
         h("a", { class: "btn primary", href: "/settings/hall/me/key", onclick: close }, tId("保存恢复密钥")),
       ),
-    h("div", { class: "me-sheet-rows" }, row(tKiln("设置"), "/settings"), row(tId("扫码"), "/give")),
+    h("div", { class: "me-sheet-rows" }, row("i-gear", tKiln("设置"), "/settings"), row("i-scan", tId("扫码"), "/give")),
   );
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", tHall("身份"));
@@ -536,7 +537,6 @@ async function home(token: number): Promise<void> {
         { class: "grid" },
         tile(tPassport("护照"), "passport", "/passport"),
         tile(tLog("日志"), "stele", "/notes"),
-        tile(tKiln("设置"), "tholos", "/settings"),
         tile(tShell("出品"), "stoa", "/push", "kiln"),
         ...appTiles(held.did),
         addTile(),
