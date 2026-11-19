@@ -23,15 +23,26 @@ function bytesOf(src) {
   return { bytes: Uint8Array.from(raw, (c) => c.charCodeAt(0)), type: m[1] };
 }
 
-export function makePoster({ os, api, world, aiOn, aiOff, cityFor }, chanId, ids) {
-  const w0 = world(), c = w0.chans.get(chanId), city = (c?.city && w0.cities.get(c.city)) || null;
+/* pol's: the pictures picked are shown by their CIDs (os.file); their addresses are had first and let go with the sheet */
+export async function makePoster(args, chanId, ids) {
+  const w0 = args.world(), shown = new Map();
+  await Promise.all(ids.map((id) => w0.blocks.get(id)).filter((b) => b && b.kind === "image" && b.pic).map(async (b) => {
+    const got = await args.os.file(b.pic, b.picType || undefined).catch(() => undefined);
+    if (got) shown.set(b.id, got);
+  }));
+  return posterSheet(args, chanId, ids, w0, shown);
+}
+
+function posterSheet({ os, api, aiOn, aiOff, cityFor }, chanId, ids, w0, shown) {
+  const c = w0.chans.get(chanId), city = (c?.city && w0.cities.get(c.city)) || null;
   const picked = ids.map((id) => w0.blocks.get(id)).filter(Boolean);
+  const srcOf = (id) => shown.get(id)?.url || "";
   /* 用了不公开的素材：不交给设计助手，做出来的也不公开 */
   const priv = picked.some((b) => b.private);
   const on = aiOn(w0, chanId) && !priv, vision = !!api.aiPolicy(w0, chanId)?.vision;
   let p = draftPoster(w0, chanId, ids, { cityName: city?.name || "", hostName: c ? c.byName || os.name(c.by) : "" });
-  const mini = (b) => (b.kind === "image" && b.src
-    ? `<button type="button" class="mp-s pic" data-pic="${b.id}" aria-label="${esc(t("使用此图"))}"><img src="${esc(b.src)}" alt=""></button>`
+  const mini = (b) => (b.kind === "image" && srcOf(b.id)
+    ? `<button type="button" class="mp-s pic" data-pic="${b.id}" aria-label="${esc(t("使用此图"))}"><img src="${esc(srcOf(b.id))}" alt=""></button>`
     : `<span class="mp-s"><span>${esc(b.kind === "link" ? linkParts(b).main : b.body || b.title)}</span></span>`);
   os.sheet(`<div class="mp"><div class="mp-prev"><canvas class="mp-cv" width="1080" height="1350" role="img" aria-label="${esc(t("海报"))}"></canvas></div>
     <div class="mp-side">
@@ -50,7 +61,6 @@ export function makePoster({ os, api, world, aiOn, aiOff, cityFor }, chanId, ids
     </div></div>`,
     (box, close) => {
       const cv = box.querySelector(".mp-cv"), $ = (q) => box.querySelector(q), err = (x) => { $("[data-err]").textContent = x; };
-      const srcOf = (id) => w0.blocks.get(id)?.src || "";
       let busy = 0, again = false;
       /* 改一个字就重画；上一次还没画完就等它画完再画一次 */
       const draw = async () => {
@@ -80,7 +90,7 @@ export function makePoster({ os, api, world, aiOn, aiOff, cityFor }, chanId, ids
         try {
           const mats = await Promise.all(picked.map(async (b, i) => {
             const id = "m" + (i + 1);
-            if (b.kind === "image") return { id, kind: "image", name: b.title, w: b.w, h: b.h, ...(vision ? { thumb: await small(b.src) } : {}) };
+            if (b.kind === "image") return { id, kind: "image", name: b.title, w: b.w, h: b.h, ...(vision ? { thumb: await small(srcOf(b.id)) } : {}) };
             return b.kind === "link" ? { id, kind: "link", url: b.url, title: b.title } : { id, kind: "text", name: b.title, text: b.body.slice(0, 4000) };
           }));
           const e = c?.kind === "event" ? c.ev : null;
@@ -111,5 +121,6 @@ export function makePoster({ os, api, world, aiOn, aiOff, cityFor }, chanId, ids
           close();
         } catch (x) { err(x.message); b.disabled = false; }
       };
+      return () => { for (const got of shown.values()) got.release(); };
     });
 }

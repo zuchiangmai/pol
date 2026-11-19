@@ -234,7 +234,7 @@ function Mine(props: ListProps) {
   const card = (e: Ev, date = false) => <Card key={e.id} {...props} e={e} fresh={fresh.has(e.id)} date={date} />;
   return (
     <>
-      {notes.length ? <Reviews api={api} items={notes} /> : null}
+      {notes.length ? <Reviews os={os} api={api} items={notes} /> : null}
       <Find q={q} setQ={setQ} />
       <div className="ev-bar">
         {finding ? null : <When past={past} set={(k) => setPref("when", k)} />}
@@ -271,7 +271,7 @@ const decisionText = (d: { ok: boolean; why: string }) => (d.ok ? t("已通过")
 
 /* 审核结果：一场一行，左边一条状态的颜色，小封面、加粗的标题，一行写通过了还是驳回、撤回了（带原因，长了省略）。
    报名的人那几行（join）写报名通过了没有，点了去活动页 */
-function Reviews({ api, items }: { api: EventsApi; items: { e: Ev; join: boolean }[] }) {
+function Reviews({ os, api, items }: { os: HomeProps["os"]; api: EventsApi; items: { e: Ev; join: boolean }[] }) {
   const head = t("审核结果", { $ctx: "首页顶上一栏：城里审过你办的活动，结果你还没看过" });
   return (
     <section className="ev-notes" aria-label={head}>
@@ -296,7 +296,7 @@ function Reviews({ api, items }: { api: EventsApi; items: { e: Ev; join: boolean
             href={"/events/" + e.id + (join ? "" : "/manage")}
             onClick={() => api.seeReview(e.id)}
           >
-            <Poster e={e} kind="thumb" src={api.coverOf(e)} />
+            <Poster e={e} kind="thumb" os={os} cover={api.coverOf(e)} />
             <span className="ev-note-b">
               <strong>{e.title || t("未命名")}</strong>
               <span className={"ev-note-r" + (ok ? " ok" : " bad")}>{said}</span>
@@ -569,7 +569,7 @@ function Card({
             </span>
           ) : null}
         </span>
-        <Poster e={e} kind="thumb" src={api.coverOf(e)} />
+        <Poster e={e} kind="thumb" os={os} cover={api.coverOf(e)} />
       </a>
       {acts ? (
         <nav className="ev-acts">

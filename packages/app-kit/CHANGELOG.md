@@ -1,5 +1,19 @@
 # @pol/app-kit
 
+## 0.1.17 — 2026-11-19
+
+- `kinds/events.ts`（只加，不改已有的）：`FileRef`（Zu 的 blob 引用，按形状认）和 `fileCid`；活动多了 `coverFile`（封面图本身，`ctx.files.put` 给的 `ref` 原样写进去，主机才跟着收文件）；从 Social Layer 收进来的活动带的 `src`、`srcHosts`、`image`、`stateFrom` 也写进 schema。
+- 新的共用记录 `ev/trash`（`Trash`，原是策展自己的）和 `binnedOf`：在任的策展人、协调者最新一条说删了，这一场在每个应用里都不见；`calendar()`、`readCalendar` 照办，`keepBinned` 留着它（标 `binned`）给策展恢复用。
+- `views/curate.ts`：`CurateEvent` 多了 `coverType`、`image`，`src` 是真的来源，`coverOf` 给 `PictureRef`。`views/sola.ts`：`SolaScope`，`pull`，`retry`、`autoOn` 和状态的说明照城的服务改。
+- `views/events.ts`：`coverOf` 给 `PictureRef`（文件的 CID 和类型，或别处的图片地址），`Ev.coverType`，`waiting()`、`serves()`；`covers`、`uploadCover`、`linkCard`、`places`、`importFrom` 的说明照现在的做法改。
+
+## 0.1.16 — 2026-11-19
+
+- `kinds/archive.ts` 只加不改：`blobSchema`（一个 blob 引用的样子）；`arc/item` 的 `pic`、`arc/file` 的 `file` 和 `cover` 多一个可选的 `blob`，放 `ctx.files.put` 给的引用，本城的主机凭它收下文件。
+- `views/archive.ts`：`ArcBlock.src`（一个地址）换成 `pic`（图的 CID）和 `picType`，视图经 `os.file` 显示；`pending` 也算上还没送到的文件；新的 `canCard()`。
+- `views/podcast.ts`：`keepFile` 给回带 `cid` 的 `PodcastFile`；`PodcastState.cover` 是封面的 CID，多了 `coverType`；`feed` 来自城的 `feed` 服务。
+- `views/garden.ts`：`GardenReader` 去掉 `media`（访客页按 CID 经 `os.file` 显示，类型在 `Published.files` 里）；`canLook`、`looking`、`fillCard` 经城的 `link` 服务；`fileUrl` 和 `media` 一样。
+
 ## 0.1.15 — 2026-11-19
 
 - `@pol/app-kit/ticket`：门票。`mintTicket(sign, who, city, event, at)` 用本人的钥匙当场签一条 `ev/ticket` 的头（键是这一场的 ref，发往这座城，内容是空的），不存、不发，只放进二维码（`os:ticket:…`）。主办读：`readTicketCode` 看样子，`checkTicket` 看城、这一场、这个人、时间（签后 60 秒内，快不过 5 秒），`verifyTicket` 再用 `ctx.store.verify` 验签名。签门票不弹确认框（zumind 0142）：应用注入 `keys`，授权里列上 `ev/ticket`。

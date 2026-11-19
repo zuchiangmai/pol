@@ -1,12 +1,13 @@
 /* 活动的视图这一侧（V0.2 index.js 里画纸、碰 DOM 的那一半，原样搬来）：邀请、加到日历、封面、换样式、挑人、团队、纪念章、讲者、扫码。
    纸里的 HTML、按钮、文案照 V0.2；记录的事交给应用（api：market/events，形状在 @pol/app-kit/views/events）。
    withFlows(os, api) 给回视图要的那一份（types.ts 的 EventsApi）：应用交来的读法和动作，加上这些纸。
-   pol 没有的（V0.2 os.circle 的友人、os.scratch、os.account 的门票和徽章凭证、城的 AI、文件）：入口照旧，
+   pol 没有的（V0.2 os.circle 的友人、os.scratch、os.account 的门票和徽章凭证、画图的 AI）：入口照旧，
    用到时由应用那一侧的方法抛出说得清的错，界面弹出来。 */
 import { download, esc, openLink, qr, scan, sigil } from "../../v02/lib/ui.js";
 import { keepsake } from "../../v02/lib/stamp.js";
 import { domain } from "../../v02/lib/i18n.js";
 import { publicUrl } from "../../v02/lib/address.js";
+import { shrink } from "../../v02/lib/image.js";
 import {
   GUESTS_MAX,
   CREW_MAX,
@@ -38,8 +39,16 @@ const copyTo = (os, box, text) => {
   const b = box.querySelector("[data-copy]");
   if (b) b.onclick = async () => { try { await navigator.clipboard.writeText(text); os.toast(t("已复制")); } catch (e) { os.toast(t("复制失败"), true); } };
 };
-/* pol：选的图读成字节交给应用（应用那一侧还不收文件，会说明） */
-const pictureOf = async (file) => ({ name: file.name, type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
+/* pol: as V0.2, a picked picture is made small in the page first (lib/image.js); its bytes go to the app, which keeps them (ctx.files) */
+const pictureOf = async (file) => {
+  if (!/^image\//.test(file.type)) throw new Error(t("仅支持图片"));
+  const img = await shrink(file);
+  const [head, data] = img.src.split(",");
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { name: file.name, type: /^data:([^;,]+)/.exec(head)?.[1] || "image/jpeg", bytes };
+};
 
 export function withFlows(os, api) {
   const me = () => api.me;
@@ -78,9 +87,12 @@ export function withFlows(os, api) {
       });
   });
   async function pickCover(e) {
-    /* 封面谁都看得到：档案馆里这一场的图（pol：还取不到文件，没有可挑的） */
-    const pics = await api.covers(e).catch(() => []);
-    const got = await coverSheet(pics, e.cover, !!e.cover);
+    /* 封面谁都看得到：档案馆里这一场的图（pol: the app lists them by CID; each is shown by the address os.file gives, let go when the sheet closes） */
+    const list = await api.covers(e).catch(() => []);
+    const shown = await Promise.all(list.map((b) => os.file(b.id, b.type).catch(() => undefined)));
+    const pics = list.map((b, i) => ({ id: b.id, title: b.title, src: shown[i]?.url || "" })).filter((b) => b.src);
+    let got;
+    try { got = await coverSheet(pics, e.cover, !!e.cover); } finally { for (const x of shown) x?.release(); }
     if (got?.file) await api.uploadCover(e, await pictureOf(got.file));
     else if (got && got.id !== e.cover) await edit(e, { cover: got.id });
   }
@@ -330,14 +342,14 @@ export function withFlows(os, api) {
     get pref() { return api.pref; },
     here, cityOf, ofCity, shown, involved,
     curates: (c) => api.curates(c ? c.id : null),
-    /* 建一场：新建页上传了封面图（file），先交给应用（还不收文件，会说明） */
+    /* 建一场：新建页上传了封面图（file），先交给应用留在本机，ev/event 的封面指着它 */
     create: async (body, file) => {
-      if (file) await api.uploadCover(null, await pictureOf(file));
-      return api.create(body);
+      const cover = file ? await api.uploadCover(null, await pictureOf(file)) : "";
+      return api.create(cover ? { ...body, cover } : body);
     },
     copy: async (e, body, file) => {
-      if (file) await api.uploadCover(null, await pictureOf(file));
-      return api.copy(e, body);
+      const cover = file ? await api.uploadCover(null, await pictureOf(file)) : "";
+      return api.copy(e, cover ? { ...body, cover } : body);
     },
     addSegment, pickCover, pickStyle, pickSpeaker, pickTeam, drawMedal,
     chooseCover: (has) => coverSheet([], "", has),

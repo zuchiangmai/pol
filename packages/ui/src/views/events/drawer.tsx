@@ -119,7 +119,7 @@ function Body({ os, api, e, run, renderSlot }: Pick<DrawerProps, "os" | "api" | 
     theirs = only && !("who" in only) ? only.url : "";
   return (
     <div className="ev-drawer-b">
-      <Poster e={e} kind="big" src={api.coverOf(e)} />
+      <Poster e={e} kind="big" os={os} cover={api.coverOf(e)} />
       {kicker ? <p className={"ev-kicker " + p}>{kicker}</p> : null}
       <h2 className="ev-drawer-t">{e.title || t("未命名")}</h2>
       {e.src ? (

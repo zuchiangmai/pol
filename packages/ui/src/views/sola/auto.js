@@ -4,7 +4,7 @@
    停止：再签一条 { group, on: false } 的 polis/sola，订着照旧，以前收的都留着。
    签名、发出去、问服务器的几样由 index.js 交进来（autoParts），这里不另起一套 */
 /* pol: the sheets are V0.2's as they were. What they read and sign is the app's `api` (market/sola): the grants
-   (api.autos), turning the intake on (api.autoOn, which waits for the city's Social Layer service) and off (api.autoOff). */
+   (api.autos), turning the intake on (api.autoOn: pol's host has no automatic intake, it says so) and off (api.autoOff). */
 import { esc } from "../../v02/lib/ui.js";
 import { wall, localTz, mdLabel } from "./lib/ev.js";
 import { API, FROM, upcoming, between, dayOf } from "./lib/sola.js";

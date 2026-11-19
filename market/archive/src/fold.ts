@@ -69,8 +69,8 @@ export interface Records {
 }
 
 export interface Fold {
-  /** An address a page draws a picture from, by content id; "" when none. */
-  readonly src: (cid: string | undefined) => string;
+  /** Whether a file, by content id, is kept on this device and not yet on the city's host. */
+  readonly waiting: (cid: string) => boolean;
   /** The IANA zone the person's dates are drawn in. */
   readonly tz: string;
 }
@@ -225,7 +225,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       title: item.body.title,
       body: "",
       url: "",
-      src: "",
+      pic: "",
+      picType: "",
       desc: "",
       site: "",
       w: 0,
@@ -251,7 +252,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.desc = (item.body.desc ?? "").slice(0, 400);
       b.site = (item.body.site ?? "").slice(0, 80);
       if (item.body.pic) {
-        b.src = how.src(item.body.pic.cid);
+        b.pic = item.body.pic.cid;
+        b.picType = item.body.pic.type;
+        b.pending ||= how.waiting(b.pic);
         b.w = item.body.pic.w;
         b.h = item.body.pic.h;
       }
@@ -264,8 +267,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const item of r.files) {
     const b = common(item, item.body.kind);
     b.body = item.body.about ?? "";
+    // A picture or a document is shown from this device at once, and is unsent until the city's host has the file too.
+    b.pending ||= how.waiting(item.body.file.cid) || (item.body.cover !== undefined && how.waiting(item.body.cover.cid));
     if (item.body.kind === "image") {
-      b.src = how.src(item.body.file.cid);
+      b.pic = item.body.file.cid;
+      b.picType = item.body.file.type;
       b.w = item.body.w ?? 0;
       b.h = item.body.h ?? 0;
     } else {
@@ -278,7 +284,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.files = [file];
       b.pages = Math.min(Math.max(item.body.pages ?? 0, 0), 2000);
       if (item.body.cover) {
-        b.src = how.src(item.body.cover.cid);
+        b.pic = item.body.cover.cid;
+        b.picType = item.body.cover.type;
         b.w = item.body.cover.w;
         b.h = item.body.cover.h;
       }
@@ -300,11 +307,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       if (e.body.desc !== undefined) b.desc = e.body.desc.slice(0, 400);
       if (e.body.site !== undefined) b.site = e.body.site.slice(0, 80);
       if (e.body.pic) {
-        b.src = how.src(e.body.pic.cid);
+        b.pic = e.body.pic.cid;
+        b.picType = e.body.pic.type;
+        b.pending ||= how.waiting(b.pic);
         b.w = e.body.pic.w;
         b.h = e.body.pic.h;
       } else if (e.body.bare === true) {
-        b.src = "";
+        b.pic = "";
+        b.picType = "";
         b.w = 0;
         b.h = 0;
       }

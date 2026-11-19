@@ -3,12 +3,17 @@
 // reads and does, in the shape V0.2's curate app handed its view. Every reader
 // answers at once, from what the app has already read: the view never waits.
 // `onChange` says when the answers changed. What only a page can do (sheets,
-// the clipboard, choosing a city) is the view's side and is not here.
+// the clipboard, choosing a city, showing a file) is the view's side and is
+// not here.
+
+import type { PictureRef } from "./events.ts";
+
+export type { PictureRef };
 
 /** Where an event stands with the city's reviewers, in V0.2's words: waiting, let in, sent back; "" needs no review. */
 export type CurateReview = "wait" | "ok" | "no" | "";
 
-/** Who sees an event on the city's calendar (V0.2's scope). pol's events carry none yet: all are "public". */
+/** Who sees an event on the city's calendar (V0.2's scope); an event that says none is "public". */
 export type CurateScope = "public" | "polis" | "link";
 
 /** One event, as V0.2's curate view reads it (lib/ev.js's fold). */
@@ -25,7 +30,7 @@ export interface CurateEvent {
   readonly place: string;
   readonly start: number;
   readonly end: number | null;
-  /** The event's IANA zone. pol's events carry none: "" means the viewer's own. */
+  /** The event's IANA zone; "" (an event that says none) means the viewer's own. */
   readonly tz: string;
   readonly scope: CurateScope;
   /** The city it belongs to. */
@@ -33,11 +38,15 @@ export interface CurateEvent {
   /** "cancelled" when the host called it off; otherwise "". */
   readonly state: "" | "cancelled";
   readonly stateAt: number;
-  /** pol's events carry no agenda and no steps yet. */
+  /** The run sheet; pol keeps no steps (V0.2's moderators' desk): none. */
   readonly agenda: readonly unknown[];
   readonly steps: readonly unknown[];
-  /** An archive item for the cover; pol's events carry none yet: "". */
+  /** The cover: its file's CID (see coverType), or V0.2's archive item id; "" for none. */
   readonly cover: string;
+  /** The cover file's media type; "" when `cover` is not a file pol keeps. */
+  readonly coverType: string;
+  /** For an event taken in from another platform: its cover's address there. */
+  readonly image: string;
   readonly tint: string;
   readonly review: CurateReview;
   /** Why it was sent back, when the reviewer said. */
@@ -49,8 +58,8 @@ export interface CurateEvent {
   readonly everListed: boolean;
   /** Who took it off every app (删除), and when; null when it is not. */
   readonly trash: { readonly by: string; readonly at: number } | null;
-  /** Brought in from another platform (V0.2's src); pol has none: null. */
-  readonly src: null;
+  /** Brought in from another platform (V0.2's src, Social Layer's); null for the city's own. */
+  readonly src: CurateSource | null;
   readonly autoBy: string;
   /** The hosts now: the first host, then whoever the host or a reviewer named. */
   readonly hosts: readonly string[];
@@ -58,6 +67,16 @@ export interface CurateEvent {
   readonly going: ReadonlyMap<string, number>;
   /** True for an event written on this device that the city's host has not kept yet. */
   readonly pending: boolean;
+}
+
+/** Where an event brought in came from. */
+export interface CurateSource {
+  readonly from: string;
+  readonly id: string;
+  readonly url: string;
+  readonly group: string;
+  readonly host: string;
+  readonly series: string;
 }
 
 /** The city as 策展 sees it. */
@@ -134,12 +153,8 @@ export interface CurateDesk {
   pick(id?: string): CurateCity | null;
   /** Moves the desktop to `c`; pol's page is in one city, so this does nothing. */
   follow(c: CurateCity | null): void;
-  /**
-   * The picture of an event's cover. Waits for files to be carried (V0.2's
-   * media.js): an event with a cover fails, in these words: "files are not
-   * carried yet". pol's events have none, so this is "".
-   */
-  coverOf(e: CurateEvent): string;
+  /** The picture of an event's cover: the file the city keeps (the view shows it through os.file), or the picture of an event brought in; null for none. */
+  coverOf(e: CurateEvent): PictureRef | null;
 }
 
 /** The longest place name, and how many places a city keeps (V0.2's PLACE_MAX, PLACES_MAX). */

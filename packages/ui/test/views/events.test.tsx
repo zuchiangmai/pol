@@ -80,6 +80,7 @@ function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev
     agenda: [],
     steps: [],
     cover: "",
+    coverType: "",
     image: "",
     srcHosts: [],
     tint: "teal",
@@ -156,7 +157,9 @@ function app(list: Ev[]) {
     hostPicks: () => [],
     walkIns: () => [],
     refused: () => new Set(),
-    coverOf: () => "",
+    coverOf: (e) => (e.coverType === "" ? null : { cid: e.cover, type: e.coverType }),
+    waiting: () => 0,
+    serves: () => false,
     async create(fields: EvFields) {
       asked.push(["create", fields]);
       const made = ev(`${ME}~new`, ME, fields.title ?? "");
@@ -247,7 +250,7 @@ const city: OsCity = {
 };
 
 /** An os like the shell's (packages/ui/src/service.ts), in memory: where the view asked to go is written down. */
-function osOf(went: string[], sheets: string[], me: string): ViewOs {
+function osOf(went: string[], sheets: string[], me: string, files: ViewOs["file"] = async () => undefined): ViewOs {
   const window: OsCityWindow = {
     now: () => city,
     list: () => [city],
@@ -277,7 +280,7 @@ function osOf(went: string[], sheets: string[], me: string): ViewOs {
     name: (did, fallback) => fallback ?? shortName(did),
     who: (did) => did,
     seat: () => null,
-    file: async () => undefined,
+    file: files,
     title: () => "events",
     toast: () => {},
     go: (path) => void went.push(path),
@@ -292,13 +295,13 @@ function osOf(went: string[], sheets: string[], me: string): ViewOs {
   };
 }
 
-async function open(api: EventsApi, sub = "", sheets: string[] = []): Promise<HTMLElement> {
+async function open(api: EventsApi, sub = "", sheets: string[] = [], files?: ViewOs["file"]): Promise<HTMLElement> {
   const View = (await views.events?.load()) as unknown as FunctionComponent<ViewProps<EventsApi>>;
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
   const went: string[] = [];
-  flushSync(() => root?.render(createElement(View, { os: osOf(went, sheets, api.me), api, sub, renderSlot: () => null })));
+  flushSync(() => root?.render(createElement(View, { os: osOf(went, sheets, api.me, files), api, sub, renderSlot: () => null })));
   await drawn(box, ".ev-appbar");
   await settle();
   return box;
@@ -475,4 +478,38 @@ test("someone with no identity sees the city's calendar and an event's public pa
   expect(file).toContain("SUMMARY:茶会");
   expect(file).toContain("LOCATION:天台");
   expect(file).toContain("BEGIN:VEVENT");
+});
+
+test("an event's cover is the file the app names, shown by the address os.file gives", async () => {
+  const { api } = app([ev(TEA, OTHER, "茶会", { cover: "bafkreicover", coverType: "image/jpeg" })]);
+  const asked: [string, string | undefined][] = [];
+  const released: string[] = [];
+  const files: ViewOs["file"] = async (cid, type) => {
+    asked.push([cid, type]);
+    return { url: "blob:cover", release: () => void released.push(cid) };
+  };
+  const box = await open(api, TEA, [], files);
+  await drawn(box, ".ev-page");
+  await vi.waitFor(() => expect(box.querySelector(".ev-poster.cover img")?.getAttribute("src")).toBe("blob:cover"), { timeout: 5000 });
+  expect(asked).toContainEqual(["bafkreicover", "image/jpeg"]);
+  root?.unmount();
+  root = undefined;
+  expect(released).toContain("bafkreicover");
+});
+
+test("the tile's count is the sign-ups waiting for the person, said through os.waiting; the dot through os.unread", async () => {
+  const { api } = app([ev(READING, ME, "读书会")]);
+  const counting: EventsApi = { ...api, me: api.me, pref: api.pref, waiting: () => 3 };
+  const Tile = (await views["events.tile"]?.load()) as unknown as FunctionComponent<ViewProps<EventsApi>>;
+  const said: [number, string | undefined][] = [];
+  const dots: boolean[] = [];
+  const os = { ...osOf([], [], ME), waiting: (n: number, label?: string) => void said.push([n, label]), unread: (on: boolean) => void dots.push(on) };
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  flushSync(() => root?.render(createElement(Tile, { os, api: counting, sub: "", renderSlot: () => null })));
+  await settle();
+  expect(said.at(-1)).toEqual([3, "3 人待审批"]);
+  expect(dots.at(-1)).toBe(false);
+  expect(box.textContent).toBe("");
 });

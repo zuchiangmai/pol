@@ -35,10 +35,13 @@ import { Comments } from "./records.ts";
 
 export { Comments };
 export const name = "archive";
-export const inject = [...PAGE_SERVICES, "data"] as const;
+// Files are needed (pictures, documents); each city service only for its own button: a link's card, the design
+// assistant, transcribing. A city that does not run one shows V0.2's "not enabled" state where it is used.
+export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional: ["svc.ai", "svc.link", "svc.stt"] } as const;
 export const grants: Grants = {
   keys: { types: ["arc/item", "arc/file", "arc/hide", "arc/mark", "arc/comment", "arc/channel", "arc/connect", "arc/edit", "arc/sharer"] },
   data: { read: ["arc/pref"], write: ["arc/pref"] },
+  files: { write: ["image/*", "application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"] },
 };
 
 type Comment = Item<{ readonly item: string; readonly text: string }>;

@@ -19,8 +19,8 @@ const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 /* 认得的文件类型（V0.2 lib/site.js 的 MIMES 里图片、视频那几样）：原图、自己传的视频只收这些 */
 const MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]);
 const FILE_MAX = 50 * 1048576;
-/* pol: what market/garden's files.ts says while the device's file service is not given to apps */
-const NO_FILES = "files are not carried yet: pictures, videos and uploaded sites wait for the device's file service";
+/* pol: what market/garden's files.ts says of an uploaded site (NO_UPLOAD): the city's host does not serve one */
+const NO_FILES = "uploaded sites are not served yet: the city's host serves a file only by its CID, as bytes of no type, not a site's pages at its paths";
 
 /* 发布的纸开着时，身份往 garden.handle 那一格画短名那一行：纸开着时登记那个空元素，界面订着它、经 portal 画进去 */
 export function outlet() {

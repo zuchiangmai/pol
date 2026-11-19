@@ -61,9 +61,21 @@ test("the feed of a resident's show: their episodes with audio, newest first, th
     audio: "https://cdn.example/1.mp3",
     at: NOW - 5000,
   });
-  await put(ANA, "pod/episode", "e1", { show: SHOW, title: "One, edited", about: "", audio: "https://cdn.example/1.mp3", at: NOW - 5000 }, [
-    first,
-  ]);
+  // Edited, and now with what 播客 records of the kept file: the feed says its size and type.
+  await put(
+    ANA,
+    "pod/episode",
+    "e1",
+    {
+      show: SHOW,
+      title: "One, edited",
+      about: "",
+      audio: "https://cdn.example/1.mp3",
+      at: NOW - 5000,
+      file: { path: "one.ogg", size: 1234567, mime: "audio/ogg" },
+    },
+    [first],
+  );
   await put(ANA, "pod/episode", "e2", { show: SHOW, title: "Two", about: "Notes", audio: "https://cdn.example/2.m4a", at: NOW - 1000 });
   await put(ANA, "pod/episode", "e3", { show: SHOW, title: "No audio", about: "", at: NOW - 900 });
   await put(ANA, "pod/episode", "e4", { show: SHOW, title: "Later", about: "", audio: "https://cdn.example/4.mp3", at: NOW + 60_000 });
@@ -87,6 +99,7 @@ test("the feed of a resident's show: their episodes with audio, newest first, th
   const titles = [...xml.matchAll(/<item>\n<title>([^<]*)<\/title>/g)].map((m) => m[1]);
   expect(titles).toEqual(["Two", "One, edited"]);
   expect(xml).toContain('<enclosure url="https://cdn.example/2.m4a" length="0" type="audio/mp4"/>');
+  expect(xml).toContain('<enclosure url="https://cdn.example/1.mp3" length="1234567" type="audio/ogg"/>');
   expect(xml).toContain(`<pubDate>${new Date(NOW - 1000).toUTCString()}</pubDate>`);
 
   const etag = res.headers.get("etag") as string;

@@ -832,6 +832,19 @@ async function settingsPage(token: number): Promise<void> {
 async function personPage(token: number): Promise<void> {
   const [name = "", slug = ""] = location.pathname.slice(2).split("/").map(decodeURIComponent);
   app.className = "wide";
+  // Where an app on this device draws residents' pages (园地's reader, V0.2's published garden), it draws this one.
+  const ui = device.ctx.get("ui");
+  const reader = ui?.person(slug === "" ? name : `${name}/${slug}`, {
+    path: slug,
+    go: (path) => go(`/@${encodeURIComponent(name)}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
+    to: go,
+    home: () => go("/"),
+  });
+  if (reader) {
+    leave = () => ui?.leave();
+    show(token, reader);
+    return;
+  }
   const box = h("div", { class: "kit" });
   const report = (err: unknown): void => device.ctx.logger("person.page").warn(err);
   const draw = (): void => {

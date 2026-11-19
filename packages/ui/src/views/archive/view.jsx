@@ -13,7 +13,8 @@ import { bars, clock, locate, speaker, trLines, langFor } from "./lib/tape.js";
 import { paragraphs, gapOf } from "./lib/flip.js";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { goLabel } from "../../v02/lib/city-off.js";
-import { mediaPath } from "./lib/media.js";
+import { useFile } from "../../v02/file.tsx";
+import { Pic } from "./pic.tsx";
 import { Home, KindIcon, nameOf } from "./shelf.tsx";
 import { ChanBody } from "./sections.tsx";
 import { AddSheet } from "./add.tsx";
@@ -195,12 +196,12 @@ function Say({ onSay }) {
 /* pick：在「选」的时候点一下是选中、不是打开；on：选中了 */
 function BlockCell({ os, api, b, pick, on, chan }) {
   const lp = b.kind === "link" ? linkParts(b) : null;
-  const box = b.kind === "image" && b.src ? <img src={b.src} alt={b.title} loading="lazy" draggable={false} />
-    : b.kind === "link" ? <div className={"ar-link" + (b.src ? " pic" : "")}>{b.src ? <img className="ar-link-i" src={b.src} alt="" loading="lazy" draggable={false} /> : null}<span className="ar-link-h"><Raw html={ICON.link} />{b.site || lp.host}</span><span className="ar-link-t">{lp.main}</span></div>
+  const box = b.kind === "image" && b.pic ? <Pic api={api} b={b} alt={b.title} loading="lazy" draggable={false} />
+    : b.kind === "link" ? <div className={"ar-link" + (b.pic ? " pic" : "")}>{b.pic ? <Pic api={api} b={b} className="ar-link-i" alt="" loading="lazy" draggable={false} /> : null}<span className="ar-link-h"><Raw html={ICON.link} />{b.site || lp.host}</span><span className="ar-link-t">{lp.main}</span></div>
     : b.kind === "qa" ? <div className="ar-qa"><span className="ar-qa-t">{b.body || b.title}</span><span className="ar-qa-m">{"▲ " + b.ups + (b.done ? " · " + t("已答") : "")}</span></div>
     : b.kind === "audio" ? <AudioCell api={api} b={b} />
-    : b.kind === "file" ? <div className="ar-deck ar-file">{b.src ? <img src={b.src} alt={b.title} loading="lazy" draggable={false} /> : <span className="ar-deck-t">{b.title}</span>}<span className="ar-deck-n">{[api.docLabel(b), t("{n} 页", { n: b.pages })].join(" · ")}</span></div>
-    : b.kind === "deck" ? <div className="ar-deck">{b.src ? <img src={b.src} alt={b.title} loading="lazy" draggable={false} /> : <span className="ar-deck-t">{b.title}</span>}<span className="ar-deck-n">{[t("{n} 页", { n: b.pages }), api.deckDur(b) ? clock(api.deckDur(b)) : ""].filter(Boolean).join(" · ")}</span></div>
+    : b.kind === "file" ? <div className="ar-deck ar-file">{b.pic ? <Pic api={api} b={b} alt={b.title} loading="lazy" draggable={false} /> : <span className="ar-deck-t">{b.title}</span>}<span className="ar-deck-n">{[api.docLabel(b), t("{n} 页", { n: b.pages })].join(" · ")}</span></div>
+    : b.kind === "deck" ? <div className="ar-deck">{b.pic ? <Pic api={api} b={b} alt={b.title} loading="lazy" draggable={false} /> : <span className="ar-deck-t">{b.title}</span>}<span className="ar-deck-n">{[t("{n} 页", { n: b.pages }), api.deckDur(b) ? clock(api.deckDur(b)) : ""].filter(Boolean).join(" · ")}</span></div>
     : <div className="ar-text">{b.body || b.title}</div>;
   const toggle = pick ? (e) => { e.preventDefault(); pick(b.id); } : undefined;
   /* 格子下面两行：名字（文字素材的名字就是它的第一行，已经在格子里了，不再写一遍），分享者（#515，不写添加者）、什么时候 */
@@ -325,8 +326,8 @@ function Block({ os, api, w, id, inChan, back }) {
     <button type="button" aria-label={t("上一件", { $ctx: "按钮：频道里的上一件素材" })} disabled={locked || at === 0} onClick={() => step(-1)}><Raw html={CHEVRON} /></button>
     <span className="ar-pager-n">{fmt.number(at + 1) + " / " + fmt.number(seq.length)}</span>
     <button type="button" className="nx" aria-label={t("下一件", { $ctx: "按钮：频道里的下一件素材" })} disabled={locked || at === seq.length - 1} onClick={() => step(1)}><Raw html={CHEVRON} /></button></span> : null;
-  const content = b.kind === "image" && b.src ? <img src={b.src} alt={b.title} />
-    : b.kind === "link" ? <div className={"ar-link big" + (b.src ? " pic" : "")}>{b.src ? <img className="ar-link-i" src={b.src} alt="" /> : null}<span className="ar-link-h"><Raw html={ICON.link} />{b.site ? b.site + " · " + lp.host : lp.host}</span><span className="ar-link-t">{lp.main}</span>{b.desc ? <span className="ar-link-d">{b.desc}</span> : null}<span className="ar-link-u">{b.url}</span><a className="btn primary" href={b.url} target="_blank" rel="noopener noreferrer">{t("打开 {host}", { host: lp.host })} <Raw html={ICON.arrow} /></a></div>
+  const content = b.kind === "image" && b.pic ? <Pic api={api} b={b} alt={b.title} />
+    : b.kind === "link" ? <div className={"ar-link big" + (b.pic ? " pic" : "")}>{b.pic ? <Pic api={api} b={b} className="ar-link-i" alt="" /> : null}<span className="ar-link-h"><Raw html={ICON.link} />{b.site ? b.site + " · " + lp.host : lp.host}</span><span className="ar-link-t">{lp.main}</span>{b.desc ? <span className="ar-link-d">{b.desc}</span> : null}<span className="ar-link-u">{b.url}</span><a className="btn primary" href={b.url} target="_blank" rel="noopener noreferrer">{t("打开 {host}", { host: lp.host })} <Raw html={ICON.arrow} /></a></div>
     : b.kind === "qa" ? <div className="ar-qa big"><span className="ar-qa-t">{b.body}</span><span className="ar-qa-m">{"▲ " + b.ups + (b.done ? " · " + t("已答") : "")}</span></div>
     : b.kind === "audio" ? <Player {...{ api, b, w }} />
     : b.kind === "deck" ? <DeckRead {...{ api, b, w }} onEditing={setLocked} />
@@ -595,12 +596,14 @@ function FileRead({ api, b }) {
     if (f) api.openDeckOf(b).then((dd) => { if (off) return dd.close(); opened = dd; setD(dd); }).catch(() => { if (!off) setBad(true); });
     return () => { off = true; opened?.close(); };
   }, [f?.file]);
+  /* pol: the file's address on this device, by its CID (os.file) */
+  const href = useFile(api.os, f?.file, f?.type);
   if (!f) return null;
   const n = d ? d.count : b.pages;
   return (
     <div className="ar-fread">
       <div className="ar-ftop"><span className="ar-fmeta">{[api.docLabel(b), sizeOf(f.size), n ? t("{n} 页", { n: fmt.number(n) }) : ""].filter(Boolean).join(" · ")}</span>
-        <a className="btn" href={mediaPath(f.file)} download={f.name || b.title || api.docLabel(b).toLowerCase()}>{t("下载", { $ctx: "按钮：下载原文件" })}</a></div>
+        <a className="btn" href={href || undefined} download={f.name || b.title || api.docLabel(b).toLowerCase()}>{t("下载", { $ctx: "按钮：下载原文件" })}</a></div>
       {bad ? <p className="ar-fill-why">{t("无法预览此文件")}</p>
         : Array.from({ length: Math.max(1, n || 1) }, (_, i) => <Slide key={i} d={d} i={i} label={pageName(i + 1)} />)}
     </div>);
@@ -752,7 +755,7 @@ function DeckList({ api, b, w }) {
     {decks.length ? <div className="ar-dlist">{decks.map((d) => {
       const f = api.flipFor(d, w);
       return <a key={d.id} className="ar-dcard" href={"/archive/b/" + d.id}>
-        {d.src ? <img src={d.src} alt="" loading="lazy" draggable={false} /> : <span className="ar-dcover">{d.title}</span>}
+        {d.pic ? <Pic api={api} b={d} alt="" loading="lazy" draggable={false} /> : <span className="ar-dcover">{d.title}</span>}
         <span className="ar-dcard-t"><b>{nameOf(d, w.chans.get(tp.event))}</b><span className="m">{[t("{n} 页", { n: fmt.number(d.pages) }), f ? clock(f.flips[0][0]) + "–" + clock(f.end) : ""].filter(Boolean).join(" · ")}</span></span></a>;
     })}</div> : null}
     {can ? <button type="button" className="btn ar-dadd-b" onClick={() => api.askDeck(b.take)}>{t("添加演示文稿")}</button> : null}

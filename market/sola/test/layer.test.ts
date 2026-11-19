@@ -6,6 +6,7 @@ import { start } from "@pol/app-kit/testing";
 import { SERVICE_MISSING, type SolaApi, type SolaRemote } from "@pol/app-kit/views/sola";
 import { expect, test } from "vitest";
 import * as sola from "../src/index.ts";
+import { NO_AUTO } from "../src/layer.ts";
 
 const CITY = "did:zu:city";
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
@@ -192,7 +193,7 @@ test("an event taken in carries its source; its account is matched to a resident
   expect(api.world().get(e.id)?.pending).toBe(false);
 });
 
-test("what needs the city's Social Layer service says so, and signs nothing", async () => {
+test("where the city does not run its Social Layer service, what needs it says so, and signs nothing", async () => {
   const device = start(sola, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
   device.seed("did:zu:ada", event("talk", "夜谈", NOW + 86_400_000));
   const api = await layerOn(device);
@@ -205,7 +206,9 @@ test("what needs the city's Social Layer service says so, and signs nothing", as
   await expect(api.login(city, "city@example.org", "123456")).rejects.toThrow(SERVICE_MISSING);
   await expect(api.logout(city)).rejects.toThrow(SERVICE_MISSING);
   await expect(api.retry(e)).rejects.toThrow(SERVICE_MISSING);
-  await expect(api.autoOn(city, f, { since: "2026-11-18", tags: [], weekly: true })).rejects.toThrow(SERVICE_MISSING);
+  await expect(api.pull(city, "77")).rejects.toThrow(SERVICE_MISSING);
+  // The host signs nothing on its own: no automatic intake, with the service or without.
+  await expect(api.autoOn(city, f, { since: "2026-11-18", tags: [], weekly: true })).rejects.toThrow(NO_AUTO);
   expect(device.records("sola/auto")).toEqual([]);
   expect(api.served()).toBe(false);
   expect(api.status(CITY)).toBeNull();

@@ -14,10 +14,23 @@
 // so the apps that read arc/item see only what they know how to draw.
 
 import type { CityView } from "@pol/device";
+import type { BlobRef } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
-import { type Infer, s } from "../schema.ts";
+import { type Infer, type Schema, s } from "../schema.ts";
 import { ref } from "./events.ts";
+
+/**
+ * A blob reference (specs/data-model.md "`blob` Type"), as ctx.files.put gives it in `ref`. A record that holds
+ * one is what lets the city's host take the file, so a body that names a file by `cid` carries it in `blob` too.
+ */
+export const blobSchema: Schema<BlobRef> = {
+  is: (x): x is BlobRef => {
+    if (x === null || typeof x !== "object" || Array.isArray(x)) return false;
+    const b = x as Record<string, unknown>;
+    return b.$type === "blob" && typeof b.mime === "string" && b.ref !== null && typeof b.ref === "object";
+  },
+};
 
 const ItemBody = s.object({
   kind: s.oneOf("link", "note"),
@@ -35,7 +48,9 @@ const ItemBody = s.object({
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
   /** A link's card picture. */
-  pic: s.optional(s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int() })),
+  pic: s.optional(
+    s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) }),
+  ),
   /** Only its author and the coordinators of the city it belongs to see it. */
   private: s.optional(s.boolean()),
   /** Who shared it, when not its adder: a person of the city, or a name (with a link, maybe). */
@@ -48,10 +63,16 @@ export type Material = Infer<typeof ItemBody>;
 export const Materials = record("arc/item", ItemBody);
 export const Hidden = record("arc/hide", s.object({}));
 
-/** Bytes kept by the city's file service, by content id. */
-const FileRef = s.object({ cid: s.string(200), type: s.string(120), size: s.int(), name: s.optional(s.string(120)) });
+/** Bytes kept by the city's file service, by content id; `blob` is the reference that lets the host take them. */
+const FileRef = s.object({
+  cid: s.string(200),
+  type: s.string(120),
+  size: s.int(),
+  name: s.optional(s.string(120)),
+  blob: s.optional(blobSchema),
+});
 /** A picture kept by the city's file service, and its size in pixels. */
-const PicRef = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int() });
+const PicRef = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
 
 const FileBody = s.object({
   kind: s.oneOf("image", "file"),

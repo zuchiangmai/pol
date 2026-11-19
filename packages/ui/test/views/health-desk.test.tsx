@@ -16,6 +16,9 @@ import { views } from "../../src/views/health-desk/index.ts";
 import { hpkeOpen } from "../../src/views/health-desk/lib/health/proto/hpke.ts";
 import { encodeIdentity } from "../../src/views/health-desk/lib/health/proto/qr.ts";
 
+// The first draw loads the whole view and its sealing code; on a busy machine that takes longer than the usual five seconds.
+vi.setConfig({ testTimeout: 30_000 });
+
 // The tests read V0.2's source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 

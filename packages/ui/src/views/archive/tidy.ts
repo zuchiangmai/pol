@@ -9,7 +9,9 @@
    - 城配了 DeepSeek（os.city.keyNow("deepseek", 城).on 不是 false）：整理只花城的钱，城没配时服务器不拿自己的钥匙替它付，
      policy 却可能因为服务器的钥匙说开着；问不到（离线）不拦，交给服务器判；
    - 城的 DeepSeek 密钥能用（lib/keygate.js 的 keyGate 没有 stop：余额已用完、密钥无效的不交，用不了很久了先请服务器再测一次）。
-   服务器一个人同时只整理一件：这个页面里的几次调用排着队，一批交完再交下一批。一批没成就不再交后面的，给回成了的那几批 */
+   服务器一个人同时只整理一件：这个页面里的几次调用排着队，一批交完再交下一批。一批没成就不再交后面的，给回成了的那几批
+   pol: there is no os.detach. The app asks the city's ai service, and the device signs who asks for the person, so a
+   batch goes without an arc/ask when os.detach is not there. */
 
 import { keyGate } from "../../v02/lib/keygate.js";
 import { fingerprint } from "../../v02/lib/sign.js";
@@ -51,7 +53,7 @@ async function send({ os, ai, polis, lang, items, texts, ok = () => true }: Tidy
   try {
     const me = os.me().id;
     const reqs = tidyPayload(items, { polis, lang, texts });
-    if (!ai || !os.detach || !polis || !reqs.length || !os.city.get(polis)?.members?.has(me)) return null;
+    if (!ai || !polis || !reqs.length || !os.city.get(polis)?.members?.has(me)) return null;
     if (!(await ai.policy(me, polis))?.on) return null;
     if ((await os.city.keyNow("deepseek", polis))?.on === false) return null;
     if ((await keyGate(os, polis, ["deepseek"])).stop) return null;
@@ -59,6 +61,10 @@ async function send({ os, ai, polis, lang, items, texts, ok = () => true }: Tidy
     for (const req of reqs) {
       try {
         if (!ok()) break;
+        if (!os.detach) {
+          done.push(cleanTidy(await ai.design({ payload: req.payload }), req));
+          continue;
+        }
         const ask = await os.detach("arc/ask", { hash: await fingerprint(req.payload), what: "tidy" });
         if (!ok()) break;
         done.push(cleanTidy(await ai.design({ payload: req.payload, proof: [os.card()[0], ask] }), req));

@@ -17,6 +17,7 @@ import { sigil, cityMark, openMap, MAP_ICON } from "../../v02/lib/ui.js";
 import { SCOPES, wall, wallFmt, dayLabel, monthLabel, clock, gmt, phase, over, hueOf, placeCounts, placeKey, mapLinks, findEvents } from "./lib/ev.js";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { useTick, Raw } from "../../v02/lib/live.jsx";
+import { useFile } from "../../v02/file.tsx";
 import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Hosts } from "./hosts.tsx";
 import { BulkBar } from "../../v02/ui/bulk-bar.tsx";
@@ -330,7 +331,8 @@ function Drawer({ os, api, c, run, e, list, base, section, owners, renderSlot })
   const w0 = wall(e.start, e.tz), w1 = e.end ? wall(e.end, e.tz) : null;
   const span = clock(w0) + (w1 ? " – " + (w1.key === w0.key ? "" : dayLabel(w1) + " ") + clock(w1) : "") + " " + gmt(e.start, e.tz);
   const common = c.places.some((p) => placeKey(p) === placeKey(e.place));
-  const cover = api.coverOf(e);
+  /* pol: the cover is a file the city keeps, shown by the address os.file gives, or a picture's address elsewhere */
+  const pic = api.coverOf(e), kept = useFile(os, pic && pic.cid, pic && pic.type), cover = (pic && pic.url) || kept;
   const step = (x, label, icon) => (x ? <a className="cu-ib" href={href(x)} aria-label={label} title={label}><Ico name={icon} size={18} /></a>
     : <button type="button" className="cu-ib" disabled aria-label={label}><Ico name={icon} size={18} /></button>);
   return (

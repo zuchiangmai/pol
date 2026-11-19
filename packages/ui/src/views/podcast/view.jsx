@@ -2,13 +2,14 @@
    单集列表（还没到发布时刻的在前），编辑节目资料、添加和编辑一集都在原处展开。样子见 podcast.css。
    V0.2's (sibian-os src/apps/podcast/view.jsx), kept as it was. pol's: the app (market/podcast) hands
    over its api, which flows.js wraps into the one this view reads (PodcastPage); the feed's address is
-   asked of the api when copied; an episode with no audio carried shows no length. */
+   asked of the api when copied; the cover is shown by its CID through os.file (FileImage, useFile). */
 import { useEffect, useMemo, useState } from "react";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { useTick, Raw } from "../../v02/lib/live.jsx";
 import { CATEGORIES, clock } from "./lib/podcast.js";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { pageApi } from "./flows.js";
+import { FileImage, useFile } from "../../v02/file.tsx";
 import "./podcast.css";
 
 const t = domain("podcast");
@@ -63,8 +64,8 @@ export function PodcastView({ os, api }) {
         <header className="pc-top"><button type="button" className="pc-home" data-home="" aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button><h1>{os.title()}</h1>
           {s.online ? null : <span className="pc-chip warn">{t("离线")}</span>}</header>
         {s.hosted ? null : <p className="pc-note">{s.noHost}</p>}
-        {!show ? (s.hosted ? <ShowForm s={s} api={api} busy={busy} onSave={run(api.saveShow)} /> : null)
-          : mode === "show" ? <ShowForm s={s} api={api} busy={busy} onSave={run(api.saveShow)} onCancel={() => setMode("")} onUnpublish={unpublish} />
+        {!show ? (s.hosted ? <ShowForm os={os} s={s} api={api} busy={busy} onSave={run(api.saveShow)} /> : null)
+          : mode === "show" ? <ShowForm os={os} s={s} api={api} busy={busy} onSave={run(api.saveShow)} onCancel={() => setMode("")} onUnpublish={unpublish} />
           : <ShowCard os={os} s={s} api={api} onEdit={s.hosted ? () => setMode("show") : null} />}
         {show ? <section className="pc-eps">
           <div className="pc-eps-head"><h2>{t("单集")}</h2>{s.hosted && mode !== "ep" ? <button type="button" className="btn primary" onClick={() => setMode("ep")}>{t("添加单集")}</button> : null}</div>
@@ -88,7 +89,7 @@ function ShowCard({ os, s, api, onEdit }) {
   const copy = async () => { try { await navigator.clipboard.writeText(s.feed || api.feedUrl()); os.toast(t("已复制")); } catch (e) { os.toast(t("复制失败"), true); } };
   return (
     <section className="pc-show">
-      <img className="pc-cover" src={s.cover} alt="" />
+      <FileImage os={os} cid={s.cover || undefined} type={s.coverType || undefined} className="pc-cover" alt="" />
       <div className="pc-show-t">
         <h2>{show.title}</h2>
         <span className="meta">{show.author}</span>
@@ -106,12 +107,12 @@ function ShowCard({ os, s, api, onEdit }) {
 }
 
 /* 节目资料：新建时只有保存；编辑时多一个取消和取消发布 */
-function ShowForm({ s, api, busy, onSave, onCancel, onUnpublish }) {
+function ShowForm({ os, s, api, busy, onSave, onCancel, onUnpublish }) {
   const b = s.body?.show || s.defaults, names = categoryNames();
   const [f, setF] = useState({ title: b.title || "", about: b.about || "", author: b.author || "", email: b.email || "", lang: b.lang || api.defaultLang(),
     category: b.category || "Society & Culture", explicit: !!b.explicit, cover: null });
   const set = (k) => (ev) => setF({ ...f, [k]: ev.target.type === "checkbox" ? ev.target.checked : ev.target.value });
-  const picked = useObjectUrl(f.cover), cover = picked || s.cover;
+  const picked = useObjectUrl(f.cover), kept = useFile(os, s.cover || undefined, s.coverType || undefined), cover = picked || kept;
   return (
     <form className="pc-form" onSubmit={(ev) => { ev.preventDefault(); onSave(f); }}>
       <label className="pc-cover-pick">

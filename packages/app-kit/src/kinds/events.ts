@@ -13,16 +13,19 @@
 //              ref: who hosts it now
 //   ev/ok      by a host, to the city; key: <event ref>~<who>: this person's
 //              sign-up is let in, or not (with a reason the person sees)
+//   ev/trash   by a curator or coordinator, to the city; key: the event's ref:
+//              on takes the event off every app, off puts it back (V0.2's
+//              polis/trash; series is V0.2's, for events taken in from elsewhere)
 //
 // Anyone can sign any of these, so offices are judged where records are
 // read: a review counts only from someone who holds the office now; an edit,
 // a check-in or a decision only from someone on the event's host list when
-// they signed it (hostsOf).
+// they signed it (hostsOf); a taking-off only from someone who may review now.
 
 import type { CityView } from "@pol/device";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
-import { type Infer, s } from "../schema.ts";
+import { type Infer, type Schema, s } from "../schema.ts";
 
 /** One part of the run sheet: when, what, and who speaks (a name, and the person's DID when it is someone in the city). */
 const AgendaPart = s.object({
@@ -34,6 +37,64 @@ const AgendaPart = s.object({
   use: s.optional(s.string(20)),
 });
 export type AgendaPart = Infer<typeof AgendaPart>;
+
+/**
+ * A file a record points at, as Zu writes it (a blob reference): `ref` is the file's CID, `mime` its media type. The
+ * city's host keeps a file only while a record it holds refers to it this way, so an app writes the `ref` that
+ * ctx.files.put gave, as it is. It is checked by its shape: the CID is the kernel's object, which an app's
+ * compartment can neither make nor test with instanceof.
+ */
+export interface FileRef {
+  readonly $type: "blob";
+  readonly ref: { toString(): string };
+  readonly mime: string;
+  readonly size: number | bigint;
+}
+const FILE_FIELDS = new Set(["$type", "ref", "mime", "size"]);
+export const FileRefSchema: Schema<FileRef> = {
+  is: (x): x is FileRef => {
+    if (x === null || typeof x !== "object" || Array.isArray(x)) return false;
+    const m = x as Record<string, unknown>;
+    const size = m.size;
+    return (
+      m.$type === "blob" &&
+      m.ref !== null &&
+      typeof m.ref === "object" &&
+      typeof m.mime === "string" &&
+      m.mime !== "" &&
+      ((typeof size === "number" && Number.isSafeInteger(size) && size >= 0) || (typeof size === "bigint" && size >= 0n)) &&
+      Object.keys(m).every((k) => FILE_FIELDS.has(k) || k.startsWith("$"))
+    );
+  },
+};
+/** The CID of the file a reference names, as text (what os.file and ctx.files take). */
+export const fileCid = (file: FileRef): string => String(file.ref);
+
+/** Where an event taken in from another platform came from (V0.2's src): Social Layer's event, group and host. */
+const EventSource = s.object({
+  from: s.string(40),
+  /** Its id there. */
+  id: s.string(80),
+  url: s.optional(s.string(2000)),
+  group: s.optional(s.string(200)),
+  host: s.optional(s.string(200)),
+  /** When it was last read there. */
+  seen: s.optional(s.int()),
+  /** The group's id there, and the series it belongs to. */
+  gid: s.optional(s.string(80)),
+  series: s.optional(s.string(80)),
+});
+export type EventSource = Infer<typeof EventSource>;
+
+/** One host of an event on the platform it was taken in from (V0.2's srcHosts); `own` marks the account that made it. */
+const SourceHost = s.object({
+  id: s.string(80),
+  name: s.string(200),
+  image: s.string(2000),
+  url: s.string(2000),
+  own: s.optional(s.boolean()),
+});
+export type SourceHost = Infer<typeof SourceHost>;
 
 /** Someone the hosts put on the list themselves, and when. */
 const Guest = s.object({ who: s.string(512), at: s.int() });
@@ -57,8 +118,10 @@ const EventBody = s.object({
   /** Started, ended or cancelled by a host, or taken away (removed: shown nowhere). Cancelled also sets `cancelled`. */
   state: s.optional(s.oneOf("live", "ended", "cancelled", "removed")),
   agenda: s.optional(s.array(AgendaPart, 50)),
-  /** A picture in the archive (not carried yet). */
+  /** V0.2's cover: an archive item's id. pol writes coverFile instead; an event may carry either. */
   cover: s.optional(s.string(200)),
+  /** The cover picture itself, kept by the city's file service. */
+  coverFile: s.optional(FileRefSchema),
   /** The poster's colour and pattern (V0.2's TINTS and MOTIFS keys). */
   tint: s.optional(s.string(20)),
   motif: s.optional(s.string(20)),
@@ -75,6 +138,13 @@ const EventBody = s.object({
   /** The keepsake: a small picture as a data: URL, and its frame. */
   medal: s.optional(s.string(120_000)),
   frame: s.optional(s.oneOf("stamp", "badge")),
+  // What an event taken in from another platform carries (Social Layer: market/sola).
+  src: s.optional(EventSource),
+  srcHosts: s.optional(s.array(SourceHost, 8)),
+  /** The cover picture's address there (an https URL). */
+  image: s.optional(s.string(2000)),
+  /** Who the state was last set after: FROM when it followed the platform it came from. */
+  stateFrom: s.optional(s.string(40)),
 });
 export type EventBody = Infer<typeof EventBody>;
 
@@ -101,6 +171,29 @@ export const Reviews = record("ev/review", s.object({ ok: s.boolean(), why: s.op
 export const Edits = record("ev/edit", EventBody);
 export const HostLists = record("ev/hosts", HostsBody);
 export const Decisions = record("ev/ok", DecisionBody);
+
+const TrashBody = s.object({ on: s.boolean(), series: s.optional(s.boolean()) });
+export type TrashBody = Infer<typeof TrashBody>;
+export const Trash = record("ev/trash", TrashBody);
+
+/** Who took an event off every app, and when. */
+export interface Binned {
+  readonly by: string;
+  readonly at: number;
+}
+
+/** The events taken off every app, by ref: the newest ev/trash of each event by someone who may review now, when it says on. */
+export function binnedOf(trash: readonly Item<TrashBody>[], reviewers: ReadonlySet<string>): Map<string, Binned> {
+  const newest = new Map<string, Item<TrashBody>>();
+  for (const t of trash) {
+    if (!reviewers.has(t.by)) continue;
+    const had = newest.get(t.key);
+    if (!had || t.at > had.at || (t.at === had.at && t.cid > had.cid)) newest.set(t.key, t);
+  }
+  const out = new Map<string, Binned>();
+  for (const [key, t] of newest) if (t.body.on) out.set(key, { by: t.by, at: t.at });
+  return out;
+}
 
 /** Names one record by who signed it and its key: `<did>~<key>`. It fits in a key and in a page's path. */
 export const ref = (by: string, key: string): string => `${by}~${key}`;
@@ -130,6 +223,8 @@ export interface Happening {
   readonly seen: readonly string[];
   /** Who hosts it now, the first host first. */
   readonly hosts?: readonly string[];
+  /** Who took it off every app, when someone did (only with `keepBinned`: otherwise it is not on the calendar). */
+  readonly binned?: Binned;
 }
 
 /** Who may review a city's events now: its curators and coordinators. */
@@ -214,15 +309,24 @@ export function calendar(
   joins: readonly Item<object>[],
   seen: readonly Item<SeenBody>[],
   reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[],
-  more: { readonly edits?: readonly Item<EventBody>[]; readonly hosts?: readonly Item<HostsBody>[] } = {},
+  more: {
+    readonly edits?: readonly Item<EventBody>[];
+    readonly hosts?: readonly Item<HostsBody>[];
+    readonly trash?: readonly Item<TrashBody>[];
+    /** Keeps the events taken off every app, marked `binned` (策展 shows them, to put them back). */
+    readonly keepBinned?: boolean;
+  } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
+  const bin = binnedOf(more.trash ?? [], mayReview);
   return events
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
       const turns = hostsOf(event, more.hosts ?? [], mayReview);
       const { body } = bodyOf(event, more.edits ?? [], turns);
       if (body.state === "removed") return undefined;
+      const binned = bin.get(id);
+      if (binned && !more.keepBinned) return undefined;
       // The newest review by someone in office decides; a host in office needs none.
       const review = reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
       const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : mayReview.has(event.by) ? "on" : "pending";
@@ -243,22 +347,24 @@ export function calendar(
           .map((j) => j.by),
         seen: [...checkedIn(event, seen, turns).keys()],
         hosts: turns.at(-1)?.hosts ?? [event.by],
+        ...(binned ? { binned } : {}),
       };
     })
     .filter((e): e is Happening => e !== undefined)
     .sort((a, b) => a.body.start - b.body.start);
 }
 
-/** Reads the city's calendar from its host. */
+/** Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. */
 export async function readCalendar(store: AppServices["store"], city: CityView): Promise<Happening[]> {
   const to = city.did;
-  const [events, joins, seen, reviews, edits, hosts] = await Promise.all([
+  const [events, joins, seen, reviews, edits, hosts, trash] = await Promise.all([
     Events.list(store, { to }),
     Joins.list(store, { to }),
     Seen.list(store, { to }),
     Reviews.list(store, { to }),
     Edits.list(store, { to }),
     HostLists.list(store, { to }),
+    Trash.list(store, { to }),
   ]);
-  return calendar(city, events, joins, seen, reviews, { edits, hosts });
+  return calendar(city, events, joins, seen, reviews, { edits, hosts, trash });
 }

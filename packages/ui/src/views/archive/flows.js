@@ -1,7 +1,8 @@
 /* 档案馆 on the page's side: what V0.2's index.js did with the page (sibian-os src/apps/archive/index.js) — the sheets
    it slid up (os.sheet), the files it read and made small, the add sheet's tray state — carried over as it was, its
    HTML, buttons and words unchanged. Everything to do with records is the app's (market/archive, the `api` it hands
-   over): this joins the two into the one `api` V0.2's view was written against. */
+   over): this joins the two into the one `api` V0.2's view was written against. A picture or a file is shown by its
+   CID through os.file (pic.tsx), never by an address the app made. */
 import { esc } from "../../v02/lib/ui.js";
 import { cityOff, offHtml } from "../../v02/lib/city-off.js";
 import { shrink } from "../../v02/lib/image.js";
@@ -260,6 +261,8 @@ export function pageApi(os, api) {
   const nothing = () => {};
 
   return {
+    /* The shell's os, for showing a file by its CID (pic.tsx, useFile) */
+    os,
     get me() { return api.me; },
     get pref() { return api.pref; },
     setPref: (k, v) => api.setPref(k, v),

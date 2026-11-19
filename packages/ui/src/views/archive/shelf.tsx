@@ -5,6 +5,7 @@
    转写稿只搜这台设备上有的：录制应用把转写稿（tape/text）只贴在那一场的标签上，城的标签上没有（apps/tape 的 flushText、
    本应用的 fill），所以不订；打开过的那几场，句子已经在这台设备上 */
 import { type CSSProperties, useDeferredValue, useMemo, useState } from "react";
+import type { ViewOs } from "../../os.ts";
 import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import { linkParts } from "./lib/arc.js";
@@ -28,6 +29,7 @@ import {
 import { mdLabel, monthLabel, wall, weekday } from "./lib/ev.js";
 import type { OsHandle } from "./lib/os.ts";
 import { bars, clock as lengthOf } from "./lib/tape.js";
+import { Pic } from "./pic.tsx";
 
 const t = domain("archive");
 
@@ -44,6 +46,8 @@ export type ArcApi = {
   flipFor(d: BlockLike, w: WorldLike): { flips: [number, number][]; end: number } | null;
   docLabel(b: BlockLike): string;
   askChannel(): void;
+  /* pol: the shell's os, to show a picture by its CID (pic.tsx) */
+  os?: Pick<ViewOs, "file">;
 };
 
 /* ---------- 种类：名字和图标 ---------- */
@@ -107,11 +111,11 @@ export function Wave({ api, b, n, w }: { api: ArcApi; b: BlockLike; n: number; w
 
 /* 一行右边的一格 */
 export function Tile({ api, b, c }: { api: ArcApi; b: BlockLike; c: ChanLike }) {
-  if (b.src) {
+  if (b.pic) {
     const paged = b.kind === "deck" || b.kind === "file";
     return (
       <span className="ar-tl pic" style={{ "--ar": ratioOf(b) } as CSSProperties}>
-        <img src={b.src} alt="" loading="lazy" draggable={false} />
+        <Pic api={api} b={b} alt="" loading="lazy" draggable={false} />
         {paged ? <span className="bd">{pagesOf(b.pages)}</span> : null}
       </span>
     );
@@ -202,10 +206,10 @@ export function Marked({ text, hits }: { text: string; hits: Hit[] }) {
 }
 
 /* 搜索结果左边一格：有图画图，没有画种类的图标 */
-function Square({ b }: { b: BlockLike }) {
-  return b.src ? (
+function Square({ api, b }: { api: ArcApi; b: BlockLike }) {
+  return b.pic ? (
     <span className="ar-tl ar-sq">
-      <img src={b.src} alt="" loading="lazy" draggable={false} />
+      <Pic api={api} b={b} alt="" loading="lazy" draggable={false} />
     </span>
   ) : (
     <span className={`ar-tl ar-sq kd k-${b.kind}`}>
@@ -278,7 +282,7 @@ function Results({ api, rows, q, w }: { api: ArcApi; rows: Row[]; q: string; w: 
           </h3>
           {(more.items ? items : items.slice(0, LIMIT)).map((x) => (
             <a key={x.block.id} className="ar-hit" href={blockHref(x.block.id, x.chan.id)}>
-              <Square b={x.block} />
+              <Square api={api} b={x.block} />
               <span className="ar-hit-m">
                 <b>
                   <Marked text={x.name} hits={x.hits} />

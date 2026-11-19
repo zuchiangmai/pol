@@ -80,6 +80,10 @@ export interface Episode {
   about: string;
   audio: string;
   at: number;
+  /** The audio file's size in bytes, when the episode's record says it (`file.size`); 0 when it does not. */
+  size: number;
+  /** The audio file's media type, when the record says it (`file.mime`); else told from the address. */
+  mime: string;
 }
 
 /** "<did>~<slug>" read back, or undefined. */
@@ -136,7 +140,11 @@ export function readShow(storage: Storage, city: string, did: string, slug: stri
     if (!e || e.show !== ref || !audio) continue;
     const at = num(e.at);
     if (at > now) continue;
-    episodes.push({ key, title: str(e.title, 200), about: str(e.about, 4000), audio, at });
+    // What the record says of the kept file (播客 writes `file: { size, mime, … }`): a podcast app wants the size.
+    const file = e.file !== null && typeof e.file === "object" && !Array.isArray(e.file) ? (e.file as Record<string, unknown>) : {};
+    const size = Math.max(0, Math.trunc(num(file.size)));
+    const mime = typeof file.mime === "string" && /^audio\/[\w.+-]{1,40}$/.test(file.mime) ? file.mime : audioType(audio);
+    episodes.push({ key, title: str(e.title, 200), about: str(e.about, 4000), audio, at, size, mime });
   }
   episodes.sort((a, b) => b.at - a.at || (a.key < b.key ? 1 : -1));
   return { show, episodes: episodes.slice(0, max) };
@@ -210,7 +218,7 @@ export function feedXml(show: Show, episodes: readonly Episode[], feedUrl: strin
       `<link>${x(`${home}#${e.key}`)}</link>`,
       `<description>${x(e.about || e.title)}</description>`,
       // The record states no length; 0 is what RSS readers take for "not known".
-      `<enclosure url="${x(e.audio)}" length="0" type="${audioType(e.audio)}"/>`,
+      `<enclosure url="${x(e.audio)}" length="${e.size}" type="${x(e.mime)}"/>`,
       "<itunes:episodeType>full</itunes:episodeType>",
       "<itunes:explicit>false</itunes:explicit>",
       "</item>",
