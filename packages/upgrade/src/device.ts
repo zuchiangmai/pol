@@ -31,7 +31,7 @@ import {
 import { type Context, Service } from "cordis";
 import { type ConvertContext, convert, type Plan } from "./convert.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
-import { FROM_TYPE, fromBody, ROSTER_TYPE, readFrom, successorStatement } from "./records.ts";
+import { didLogs, FROM_TYPE, fromBody, keyCheckOf, type LinkRefusal, ROSTER_TYPE, readFrom, successorStatement } from "./records.ts";
 import { identityOf } from "./v02.ts";
 
 declare module "cordis" {
@@ -176,6 +176,12 @@ export interface Carried {
   /** Paths that hold the same body already. */
   readonly same: number;
   readonly plan: Plan;
+  /**
+   * Set when nothing was signed because this DID's own link to the old
+   * identity does not hold by V0.2's evidence on this device (a code the page
+   * shows in its own words; linkStatus gives the city's own word).
+   */
+  readonly refused?: LinkRefusal;
 }
 
 export interface UpgradeConfig {
@@ -269,10 +275,34 @@ export class UpgradeService extends Service {
   async link(old: OldIdentity, cityDid: string): Promise<boolean> {
     const did = this.me();
     const held = await this.own.query({ by: did, type: FROM_TYPE, key: old.id });
-    if (held.some((r) => r.body && readFrom(r.header, r.body).ok)) return false;
     const { statement } = await keysOf(old);
+    // A link this device signed before, with this same key, stands: whether the city takes it is the city's to say (linkStatus).
+    const mine = `did:key:${statement.pub}`;
+    const same = (_id: string, key: string) =>
+      key === mine ? ({ ok: true, check: "did" } as const) : ({ ok: false, code: "key-not-current" } as const);
+    if (held.some((r) => r.body && readFrom(r.header, r.body, same).ok)) return false;
     const text = await successorStatement(statement, old.id, did, Date.now());
     return this.put(FROM_TYPE, old.id, cityDid, fromBody(old.id, text));
+  }
+
+  /**
+   * Whether the city's host holds this old identity as linked, and why not
+   * when it refused the link (a LinkRefusal code the page shows in its own
+   * words); undefined when the host cannot be reached now.
+   */
+  async linkStatus(
+    oldId: string,
+  ): Promise<{ state: "linked"; did: string } | { state: "refused"; code: LinkRefusal } | { state: "none" } | undefined> {
+    try {
+      const res = await this.own.get(`/.well-known/pol-upgrade/link/${oldId}`);
+      if (!res?.ok) return undefined;
+      const got = (await res.json()) as { state?: unknown; did?: unknown; code?: unknown };
+      if (got.state === "linked" && typeof got.did === "string") return { state: "linked", did: got.did };
+      if (got.state === "refused" && typeof got.code === "string") return { state: "refused", code: got.code as LinkRefusal };
+      return got.state === "none" ? { state: "none" } : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -294,12 +324,22 @@ export class UpgradeService extends Service {
    */
   async carryOver(oldId: string, cityDid: string, lines: readonly Line[]): Promise<Carried> {
     const corpus = collect(lines);
-    const keyKnown = (id: string, key: string): boolean => [...corpus.records.values()].some((r) => r.author === id && r.rec.e.key === key);
+    const keyCheck = keyCheckOf(didLogs(corpus));
     const links = new Map<string, string>();
+    let held = false;
+    let why: LinkRefusal = "not-a-link";
     for (const r of await this.own.query({ to: cityDid, type: FROM_TYPE })) {
-      const link = r.body && readFrom(r.header, r.body, keyKnown);
-      if (link?.ok && !links.has(link.id)) links.set(link.id, link.did);
+      if (!r.body) continue;
+      const link = readFrom(r.header, r.body, keyCheck);
+      if (link.ok && !links.has(link.id)) links.set(link.id, link.did);
+      if (r.header.by === this.me() && r.header.key === oldId) {
+        if (link.ok) held = true;
+        else why = link.code;
+      }
     }
+    // Only an identity whose own link holds signs V0.2's records again: a key V0.2 no longer counts (a device
+    // left behind when the person rotated their key) does not speak for them.
+    if (!held) return { written: 0, same: 0, plan: { done: [], waiting: [] }, refused: why };
     links.set(oldId, this.me());
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");

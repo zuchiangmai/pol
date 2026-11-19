@@ -1,0 +1,28 @@
+{
+  "type": "sibian-os/roster",
+  "v": 1,
+  "city": "45bb0e159a536610aa476a37f5d56ae0c666f268ee40ed73753f7d810e1cd551",
+  "at": 1795060397516,
+  "members": [
+    {
+      "id": "14ef233f894151469505c3bb8cc39dd4a8d7083d7e375124cf77bc1ba10ee70b",
+      "roles": ["coordinator"]
+    },
+    {
+      "id": "6efd3c97220b37331dbcffdb9f3789ac4ae20020f2585d4d261104042da84e76",
+      "roles": ["curator"]
+    },
+    {
+      "id": "7344a24d78167694e9eb93a9a18e4dc0e90798d92eb7b6ec1b9ba11eebdd8a30",
+      "roles": []
+    },
+    {
+      "id": "c65094111b2086c9cf5af888418a8875b388740b0f8d7292c5dd6d15b12c389a",
+      "roles": []
+    },
+    {
+      "id": "ecf0ddd310fd82928310bdfac2181d8633767844318acdddbf049bdbc5348bc8",
+      "roles": []
+    }
+  ]
+}

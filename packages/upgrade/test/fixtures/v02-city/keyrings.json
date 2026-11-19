@@ -1,0 +1,70 @@
+{
+  "webvh-a": {
+    "id": "7344a24d78167694e9eb93a9a18e4dc0e90798d92eb7b6ec1b9ba11eebdd8a30",
+    "v": 2,
+    "j": 1,
+    "webvh": "did:webvh:QmPc6Eh5bFUbUZGWmen627NACL66jGabjQCyLx9aQXtKaU:rehearsal.example:u:7344a24d78167694",
+    "sign": {
+      "did": "did:key:z6Mkj6CFobkvD6533BPXTmkWpTkC7zf2NwpYn4oJpQD7LS7L",
+      "jwk": {
+        "key_ops": ["sign"],
+        "ext": true,
+        "alg": "Ed25519",
+        "crv": "Ed25519",
+        "d": "jDo_sNiUSXFL2CGuzJaaTovI4TgooNsiKI0Mcp2Pnbk",
+        "x": "ROTz8mpiffyZNRz1ev7MJFfXtSka-6ZP3ppuDQ_vCws",
+        "kty": "OKP"
+      }
+    }
+  },
+  "webvh-b": {
+    "id": "ecf0ddd310fd82928310bdfac2181d8633767844318acdddbf049bdbc5348bc8",
+    "v": 2,
+    "j": 2,
+    "webvh": "did:webvh:QmXceqqwg2cFRkfkzu74tgNaoe7MWCKyKZyNXc24oNdAbr:rehearsal.example:u:ecf0ddd310fd8292",
+    "sign": {
+      "did": "did:key:z6MknwRiEzDDL54Jcd42FE3Wn5q1VouK4Xnm9WrHqhnb4p8s",
+      "jwk": {
+        "key_ops": ["sign"],
+        "ext": true,
+        "alg": "Ed25519",
+        "crv": "Ed25519",
+        "d": "sXwvqZbFJgzFB8n5Np-idtcszTS9YBUzIuIT790QosA",
+        "x": "fhSwGXaS8WF2bDD7q3UufQvq6tUrQl5jyF9GY1Pd0xw",
+        "kty": "OKP"
+      }
+    }
+  },
+  "webvh-b-before-rotation": {
+    "id": "ecf0ddd310fd82928310bdfac2181d8633767844318acdddbf049bdbc5348bc8",
+    "v": 2,
+    "j": 1,
+    "webvh": "did:webvh:QmXceqqwg2cFRkfkzu74tgNaoe7MWCKyKZyNXc24oNdAbr:rehearsal.example:u:ecf0ddd310fd8292",
+    "sign": {
+      "did": "did:key:z6MkwBZnVNTEzQr3K5gVQUmoHmKBAYcQKxgGptQhQ2VhZNNd",
+      "jwk": {
+        "key_ops": ["sign"],
+        "ext": true,
+        "alg": "Ed25519",
+        "crv": "Ed25519",
+        "d": "ApG0RYDrLNbp3W4P8V4AcWAMXeAm3zYyV93Gglv_Ox0",
+        "x": "-JFxbP5i3bgDclmlH1ha5qlF738q-mMc0G7PQV-b75o",
+        "kty": "OKP"
+      }
+    }
+  },
+  "resident-a": {
+    "id": "c65094111b2086c9cf5af888418a8875b388740b0f8d7292c5dd6d15b12c389a",
+    "v": 1,
+    "did": "did:key:z6MknuFVs5Rpj4tHnqquYD5nf9YdmbuqcHwnpz5yMcguL7bh",
+    "jwk": {
+      "key_ops": ["sign"],
+      "ext": true,
+      "alg": "Ed25519",
+      "crv": "Ed25519",
+      "d": "MolJGLadOJpmZi_DSrf6hgeVuo0iNV2TbkrYar0DXUU",
+      "x": "fYX6WbRoNK6wClRVxHkUWr8N_N8dTS6C5cN3EfzP0ww",
+      "kty": "OKP"
+    }
+  }
+}

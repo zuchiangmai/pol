@@ -13,8 +13,9 @@
 // signed again (the author's word).
 
 import { Cid, fromUtf8, type Header, RAW, type Signer, utf8, type ValueMap } from "@pol/zu";
-import type { Kept } from "./corpus.ts";
+import type { Corpus, Kept } from "./corpus.ts";
 import { type Entry, identityOf, isId, read, type Signed, signV2 } from "./v02.ts";
+import { type Candidate, type DidRefusal, didKey, LOG_MAX, mergeWitness } from "./webvh.ts";
 
 export const ARCHIVE_TYPE = "v02/record";
 export const ROSTER_TYPE = "v02/roster";
@@ -198,31 +199,131 @@ export function fromBody(oldId: string, statement: string): ValueMap {
   return { id: oldId, statement: utf8(statement) };
 }
 
+// ------------------------------------------------- whose key is whose
+
+/** The type of V0.2's record that carries a person's did:webvh log and its witness proofs. */
+export const DID_TYPE = "id/did";
+
+/** What V0.2's server kept beside the tag files for did:webvh (KEEP/did/<scid>.witness.json and .log.jsonl). */
+export interface DidFiles {
+  /** SCID → the witness proofs file. */
+  readonly witness: ReadonlyMap<string, unknown>;
+  /** Logs a watcher fetched (no record carries them). */
+  readonly logs: readonly unknown[];
+}
+
+const scidOf = (log: unknown): string | undefined => {
+  const first = Array.isArray(log) ? (log[0] as { parameters?: { scid?: unknown } } | undefined) : undefined;
+  return typeof first?.parameters?.scid === "string" ? first.parameters.scid : undefined;
+};
+
+/**
+ * The did:webvh logs V0.2 kept for each identity: those its id/did records
+ * carry (by that identity, signed: who signed is checked against the log in
+ * `keyCheckOf`), and the logs V0.2's server stored on their own, each with every
+ * witness proof kept for its SCID.
+ */
+export function didLogs(corpus: Corpus, files: DidFiles = { witness: new Map(), logs: [] }): Map<string, Candidate[]> {
+  const out = new Map<string, Candidate[]>();
+  const add = (id: string, c: Candidate): void => {
+    out.set(id, [...(out.get(id) ?? []), c]);
+  };
+  for (const r of corpus.records.values()) {
+    if (r.rec.e.type !== DID_TYPE || r.author === null || r.author !== r.rec.e.by) continue;
+    const body = r.rec.e.body as { log?: unknown; witness?: unknown } | null;
+    if (body === null || typeof body !== "object" || !Array.isArray(body.log) || body.log.length > LOG_MAX) continue;
+    const scid = scidOf(body.log);
+    add(r.author, {
+      log: body.log,
+      witness: mergeWitness(body.witness, scid ? files.witness.get(scid) : undefined),
+      signedBy: r.rec.e.key,
+    });
+  }
+  for (const log of files.logs) {
+    const id = (Array.isArray(log) ? (log[0] as { state?: { id?: unknown } }) : undefined)?.state?.id;
+    const acct = typeof id === "string" ? id.split(":").at(-1) : undefined;
+    // A stored log names only the first 16 digits; the identity is the one the corpus knows by them.
+    const owner = acct ? [...out.keys(), ...authorsOf(corpus)].find((x) => x.startsWith(acct)) : undefined;
+    const scid = scidOf(log);
+    if (owner) add(owner, { log, witness: scid ? files.witness.get(scid) : undefined });
+  }
+  return out;
+}
+
+const authorsOf = (corpus: Corpus): string[] => [...new Set([...corpus.records.values()].flatMap((r) => (r.author ? [r.author] : [])))];
+
+/** Whether a key is an identity's: the key its number comes from, or a key its did:webvh counts now. */
+export type KeyVerdict = { readonly ok: true; readonly check: "inception" | "did" } | { readonly ok: false; readonly code: DidRefusal };
+export type KeyCheck = (oldId: string, key: string) => KeyVerdict;
+
+/**
+ * The key check V0.2 makes (server/state.py key_ok), from V0.2's own evidence:
+ * the inception key, or a key in the current assertionMethod of the
+ * identity's canonical did:webvh log, verified here entry by entry.
+ */
+export function keyCheckOf(logs: ReadonlyMap<string, readonly Candidate[]>, now?: number): KeyCheck {
+  const cache = new Map<string, KeyVerdict>();
+  return (oldId, key) => {
+    if (identityOf(key) === oldId) return { ok: true, check: "inception" };
+    const k = `${oldId} ${key}`;
+    const hit = cache.get(k);
+    if (hit) return hit;
+    const got = didKey(logs.get(oldId) ?? [], oldId, key, now);
+    const verdict: KeyVerdict = typeof got === "string" ? { ok: false, code: got } : { ok: true, check: "did" };
+    cache.set(k, verdict);
+    return verdict;
+  };
+}
+
+/**
+ * Why a two-way link does not hold, as a code a page can show (README.md
+ * 「升级的回答」), besides the did:webvh ones (DidRefusal):
+ *   not-a-link            the record is not a v02/from, or its key is not the old identity number
+ *   statement-unverified  the old key's statement is missing or does not verify by V0.2's rules
+ *   statement-not-theirs  the statement is not the old identity's id/successor
+ *   statement-other-did   the statement names another DID than the one that signed the link
+ */
+export type LinkRefusal = "not-a-link" | "statement-unverified" | "statement-not-theirs" | "statement-other-did" | DidRefusal;
+
 /** How far a two-way link holds. */
 export type Link =
-  | { readonly ok: true; readonly id: string; readonly did: string; readonly check: Exclude<Check, "none"> }
-  | { readonly ok: false; readonly why: string };
+  | { readonly ok: true; readonly id: string; readonly did: string; readonly check: "inception" | "did" }
+  | { readonly ok: false; readonly code: LinkRefusal; readonly why: string };
+
+/** The operator's words for each refusal (a page shows its own words for the code). */
+export const LINK_WHY: Readonly<Record<LinkRefusal, string>> = {
+  "not-a-link": "not a v02/from record of an old identity number",
+  "statement-unverified": "the statement does not verify",
+  "statement-not-theirs": "the statement is not the old identity's",
+  "statement-other-did": "the statement names another DID",
+  "no-did-log": "the statement's key is not the inception key, and V0.2's data holds no did:webvh log for this identity",
+  "did-log-invalid": "no did:webvh log V0.2 kept for this identity verifies",
+  "did-log-forked": "V0.2 kept two different did:webvh logs for this identity",
+  "did-deactivated": "the identity's did:webvh is deactivated",
+  "key-not-current": "the statement's key is not in the identity's did:webvh now",
+};
 
 /**
  * Reads a v02/from record. The new DID's side is its signature on the header
  * (checked where records are verified); the old side is the statement: it
  * verifies by V0.2's rules, it is by the identity the key names, and it names
  * this record's `by`. Its key is the old identity's when the identity number
- * comes from it, or when `keyKnown` says V0.2's host took records of that
- * identity signed with it (a keyring of version 2 keeps only the signing key).
+ * comes from it (a keyring of version 1), or when `keyCheck` finds it in the
+ * identity's did:webvh as V0.2 kept it (version 2 keeps only the signing key).
  */
-export function readFrom(header: Header, body: ValueMap, keyKnown: (oldId: string, key: string) => boolean = () => false): Link {
-  const no = (why: string): Link => ({ ok: false, why });
-  if (header.type !== FROM_TYPE) return no("not a v02/from record");
-  if (body.id !== header.key || !isId(header.key)) return no("the key is not the old identity number");
-  if (!(body.statement instanceof Uint8Array)) return no("no statement");
+export function readFrom(header: Header, body: ValueMap, keyCheck?: KeyCheck): Link {
+  const no = (code: LinkRefusal, detail = ""): Link => ({ ok: false, code, why: `${LINK_WHY[code]}${detail}` });
+  if (header.type !== FROM_TYPE) return no("not-a-link");
+  if (body.id !== header.key || !isId(header.key)) return no("not-a-link");
+  if (!(body.statement instanceof Uint8Array)) return no("statement-unverified");
   const got = read(fromUtf8(body.statement));
-  if (typeof got === "string") return no(`the statement does not verify: ${got}`);
+  if (typeof got === "string") return no("statement-unverified", `: ${got}`);
   const e = got.rec.e;
-  if (e.type !== SUCCESSOR || e.by !== header.key) return no("the statement is not the old identity's");
+  if (e.type !== SUCCESSOR || e.by !== header.key) return no("statement-not-theirs");
   const named = e.body !== null && typeof e.body === "object" ? (e.body as { did?: unknown }).did : undefined;
-  if (named !== header.by) return no("the statement names another DID");
+  if (named !== header.by) return no("statement-other-did");
   if (identityOf(e.key) === header.key) return { ok: true, id: header.key, did: header.by, check: "inception" };
-  if (keyKnown(header.key, e.key)) return { ok: true, id: header.key, did: header.by, check: "host" };
-  return no("the statement's key is not known to be the old identity's");
+  const verdict = keyCheck?.(header.key, e.key) ?? { ok: false, code: "no-did-log" as const };
+  if (verdict.ok) return { ok: true, id: header.key, did: header.by, check: verdict.check };
+  return no(verdict.code);
 }

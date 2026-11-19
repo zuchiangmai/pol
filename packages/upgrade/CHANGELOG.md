@@ -2,6 +2,14 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.2 — 2026-11-19
+
+- 迁到 did:webvh 的人（V0.2 钥匙环第 2 版）能接上了：主机和设备照 V0.2 自己的规矩认签名钥匙 Kⱼ——从 V0.2 留下的 `id/did` 记录和 `KEEP/did/<SCID>.witness.json`、`.log.jsonl` 里取这个人的 did:webvh 日志，逐条验（SCID、entryHash、签名、预轮换、见证人），挑规范的那一份，钥匙要在它现在的 `assertionMethod` 里（`src/webvh.ts`，移植 sibian-os 的 `lib/webvh.js`、`lib/didwebvh.js`）。以前只看「V0.2 收下过这把钥匙签的记录」，第 2 版的人一律接不上。
+- `readFrom` 的第三个参数换成 `keyCheckOf(didLogs(corpus, files))`；验不过时回原因代码（`LinkRefusal`，README「升级的回答」）。
+- 主机：`GET /.well-known/pol-upgrade/link/<旧身份号>`；报告里每个人那一行有 `refused`；交给设备的记录带上相关的人的 `id/did`。
+- 设备：`linkStatus`；`carryOver` 先验自己这条 `v02/from`，验不过一条都不签，结果里写 `refused`（换钥匙以前留下的旧设备不再替人签）。
+- 测试用 V0.2 自己的代码做的一座小城（`test/fixtures/v02-city`）：两个迁到 did:webvh 的人，其中一个换过一次钥匙。
+
 ## 0.1.1 — 2026-11-19
 
 - 服务 `upgrade` 的配置 `v02City` 可以空着（设备组合包的那一行就是空的）：空着时从城签的 `v02/roster` 读旧城号（`v02CityOf`）；城没签名册时 `carryOver` 报错，不瞎转。
