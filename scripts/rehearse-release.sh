@@ -17,7 +17,10 @@
 #      (packages/upgrade/test/fixtures/v02-city), on a copy of the data, as
 #      deploy.sh --import-dry-run does: every record verifies and is archived,
 #      the roster signed; started again, it signs nothing; the layer without
-#      those values has the row off, and a half-filled set is refused;
+#      those values has the row off, and a half-filled set is refused; the
+#      Social Layer row is off without SOLA_INTAKE, on with its intake when
+#      it is "on", rendered with the intake off on a copy, and any other
+#      value is refused;
 #   5. runs the side-port check of deploy.sh: a second host on a copy of the
 #      data, on other ports, read-only;
 #   6. rehearses backup.sh on a throwaway "V0.2 data directory": copy,
@@ -203,6 +206,25 @@ step "4b. the import of a tiny V0.2 city, on a copy of the data"
 fixture="$root/packages/upgrade/test/fixtures/v02-city"
 if grep -q '"upgrade"' "$tmp/layer.json"; then die "the layer without V02_ values turns the upgrade row on"; fi
 echo "ok   without V02_ values the upgrade row stays off"
+if grep -q '"sola"' "$tmp/layer.json"; then die "the layer without SOLA_INTAKE turns the Social Layer row on"; fi
+{
+  cat "$tmp/values.env"
+  echo "SOLA_INTAKE=on"
+} >"$tmp/values.sola.env"
+sola_row() {
+  (cd "$root" && "$node_bin" scripts/render-layer.ts "$deploy/layer.json" "$tmp/values.sola.env" --local "$@") |
+    "$node_bin" -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      const p = JSON.parse(s).patches.filter((x) => x.id === "sola");
+      console.log(`${p.find((x) => x.op === "config")?.config?.auto}/${p.find((x) => x.op === "disabled")?.disabled}`);
+    });'
+}
+[ "$(sola_row)" = "true/false" ] || die "SOLA_INTAKE=on does not turn the Social Layer row and its intake on"
+[ "$(sola_row --data "$tmp/data")" = "false/false" ] || die "a copy (--data) is rendered with the intake on"
+sed 's/^SOLA_INTAKE=on$/SOLA_INTAKE=yes/' "$tmp/values.sola.env" >"$tmp/values.sola-bad.env"
+if (cd "$root" && "$node_bin" scripts/render-layer.ts "$deploy/layer.json" "$tmp/values.sola-bad.env" --local >/dev/null 2>&1); then
+  die "a SOLA_INTAKE that is not on, off or empty was not refused"
+fi
+echo "ok   the Social Layer row: off without SOLA_INTAKE, on with its intake when it is on, never taking in on a copy"
 mkdir -m 0700 "$tmp/v02-import"
 cp -R "$fixture/KEEP" "$tmp/v02-import/KEEP"
 cp "$fixture/roster.json" "$tmp/v02-import/roster.json"

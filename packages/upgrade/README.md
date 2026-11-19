@@ -52,12 +52,13 @@
 5. **城自己的。** 城还没签过名字（`pol/city`）时，照 V0.2 城最新的 `polis/edit`（没有就是 `polis/found`）的名字签一条。运营者在 `cities` 一行写了名字的，以运营者的为准（那一行每次启动都核对）。V0.2 城的介绍、标志（`polis/logo`）、自己的服务器（`polis/home`）、门口的公开和短名（`polis/open`）V0.3 没有地方放（`pol/city` 只有名字，主机的配置里也没有），不搬；报告的 `cityNotCarried` 写出 V0.2 的城说过哪几样。
 6. **城的读法。** 封存以后，城把整份封存当每个 V0.2 身份都升级了那样跑一遍转换（下面「每一类」的规矩，不公开的、隐藏的、删掉的照样不算），每一条签一条 `v02/as`。作者不分是不是居民（Social Layer 自动收入的钥匙签的活动也在里面）；名片是每个写过名字的人的，不只名册上的。理由：V0.2 的日历第二天还要是那个样子，可作者没升级以前谁都不能替他签（原则 3）；城只说「我的封存读出来是这样」，应用只读着显示，作者自己签了（同一类型、`v02.id` 相同的真记录）就不再显示这一条。重跑：正文一样的不签，正文变了（比如名册多了 `listed`）在同一个键上换成新的；以前签过、这次没算出来的留着，报告里记 `stale`。
 7. **默认应用。** V0.2 不签记录就装着的应用（自带的：清单没写 `default: false` 的；城设的默认安装：`polis/default` 和精选，照 V0.2 自己的 `polis.js` 算，在名册快照的 `defaults` 里），pol 也带着同名应用的（`market/<名字>`），城签一条 `app/default { app, ok: true }`，路径是 `appId("pol", 名字)`。那个路径上已经有人签过 `app/default`（城自己、协调者，`ok` 是真是假都算）就不签：后来的选择算数，重跑也不签。设备上什么都没装的人，工坊照旧经 `applyDefaults` 装上。V0.2 的默认应用 pol 没有的（大厅、身份、服务这些）记在报告的 `defaultsNone`。
+7a. **Social Layer 不要的。** V0.2 的审核人删掉的（名册快照的 `trashed` 里、从 Social Layer 收进来的活动，看它的 `src`）和跳过的（`sola/skip`；名册快照有 `sola` 时只算 V0.2 算数的那几条，没有时每一条都算，宁可不收）Social Layer 活动，城各签一条 `sola/skip`（键是那边的编号，正文 `v02: { id, at }` 指着依据的那条 V0.2 记录）。删除时勾了「同系列之后的一并删除」（最新一条 `polis/trash` 带 `series: true`）的，正文再带 `series`（那边的系列编号）。理由：V0.2 的自动收入把收过的（删了的也算）、跳过的都当处理过了，V0.3 的封存不算收过，不签这一条，切换以后自动收入会把它们再收回来。城签的 `sola/skip` 和在任的人签的一样算（主机的 `sola-intake.ts`、`market/sola`）。重跑不签；报告的 `skips` 写各几条。
 8. **准入。** 一个人在 V0.3 申请入城（`city/role` 的 join），他有一条验得过的 `v02/from`（钥匙怎么认见下面「迁到 did:webvh 的人」），旧身份号在名册上：城签准入（键 `admit-<join 的 CID 末 16 位>`，和开放准入同一个键，谁先签都只有一条），再按名册授他原来的角色（键 `v02-<角色>-<旧身份号>`，每人每个角色一辈子只签一次：之后他自己辞去、协调者投票让他卸任，都照旧算数）。规范许城这样做（specs/city.md 规则 2）。
 9. **等本人签的。** 剩下的（本人的告示、活动、报名、素材……）不由城签。主机在 `/.well-known/pol-upgrade/v02/<旧身份号>` 交出这个人的、公开的 V0.2 原始记录，本人的设备自己验、自己转、自己签。
 
 验不过的 `v02/from` 不准入，原因的代码在 `/.well-known/pol-upgrade/link/<旧身份号>` 读得到（见「升级的回答」），下一次跑的报告里也写在这个人那一行的 `refused` 上。
 
-城签的只有这几样：`v02/record`、`v02/roster`、`v02/as`、`pol/city`、`app/default`、准入和名册上的角色（`city/role`）。
+城签的只有这几样：`v02/record`、`v02/roster`、`v02/as`、`v02/link`、`pol/city`、`app/default`、`sola/skip`、准入和名册上的角色（`city/role`）。
 
 ### 设备一面（`@pol/upgrade/device`）
 
@@ -82,15 +83,30 @@
 | `ev/ok` | `ev/ok`（键 `<活动的新引用>~<那个人的 did:zu>`；正文 `event`、`who`、`ok`，不通过带 `why`） | 本人（签的主办） | 每人每场对每个人最新的一条；活动作者和那个人都升级了才搬；`why` 照 V0.2 的 `whyOf`：超过 200 字的当没写。算不算数（签的那一刻是主办）在读的地方判 |
 | `polis/review` | `ev/review`（键是活动的新引用） | 本人（审的人） | 每人每场最新的一条；活动作者还没升级的先等。读的时候仍只认现在在任的 |
 | `polis/places` | `ev/places`（键 `list`） | 本人 | 本人签的最新一条 |
-| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。链接带上说明（V0.2 链接的 `body` 是 V0.3 的 `about`）、卡片的 `desc`、`site`；笔记的标题就是正文第一行的，正文里去掉这一行，不说两遍；分享者（`sharer`）是城里的人的换成 did:zu、是名字的照写；作者放进某一场活动的（`arc/connect` 指着活动），写 `event`；用别的素材做成的，`from` 写那几件的新引用；链接的预览图没有 V0.3 文件可指，记 `pic`。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。图片、问答、录音、图文稿、文件没有对应的种类，不搬 |
+| `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。链接带上说明（V0.2 链接的 `body` 是 V0.3 的 `about`）、卡片的 `desc`、`site`；笔记的标题就是正文第一行的，正文里去掉这一行，不说两遍；分享者（`sharer`）是城里的人的换成 did:zu、是名字的照写；作者放进某一场活动的（`arc/connect` 指着活动），写 `event`；用别的素材做成的，`from` 写那几件的新引用；链接的预览图没有 V0.3 文件可指，记 `pic`。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。录音、图片、文件见下面两行；问答、图文稿没有对应的种类，不搬 |
+| `arc/block`（`image`、`file`）+ 作者的 `arc/edit` | `arc/file`（`image` 或 `file`） | 本人 | 和链接、笔记同一套规矩（本城标签上、公开、没隐藏，说明 `about`、分享者、放进的活动、`from`）。字节按 CID 写（`blobCidOf(V0.2 的 SHA-256)`）；`KEEP/files` 里有这个文件时带 `blob`。V0.2 整张写在记录里的图（`src` 是 `data:`）按字节算 CID、带 `blob`，城的读法签完以后主机把字节存进 blobs。文件取 V0.2 `deckFiles` 认的第一份 PDF、PPTX，它的首页图是 `cover`。字节不在的照样读得出，界面照 V0.2：图不出、文件「无法预览」 |
+| `tape/take` + 录的人的 `tape/part`、`tape/text`、`tape/fix`、`tape/mark`、`tape/end`；能补转写的人的 `tape/text` | `tape/take`、`tape/part`（键 `<录音键>-p<n>`）、`tape/text`、`tape/mark`；录音素材（`arc/block` 的 `audio`）是 `arc/item` 笔记，键 `tape-<录音键>`，和录制收入档案馆的一样 | 本人（录的人） | 照 V0.2 的 `lib/tape.js` `tape` 读：只认录的人签的段、标记、改字、录完；转写另认 V0.2 `mayFill` 的人（这一场的主办、记录员，名册上的协调者）补的，同一时刻录的人的为准；改字按时刻换掉那一句，改空了的那句不显示。每一条 V0.2 的 `tape/text` 还显示着句子的，转成一条 `tape/text`（太大的分几条），录的时候的字幕译文 `tr` 跟着它。标题是 V0.2 录制列表上写的：这一场的标题。只录属于本城、搬过来的活动；那一场的主办还没升级，`event` 写替身的引用（`did:v02:<身份号>~v02-<编号>`），读的人照 `here` 换。录音素材隐藏、不公开、删掉的，整段录音都不搬。段的文件按 CID 写，`KEEP/files` 有它时带 `blob`。V0.3 放不下的剪掉、记在录音的 `v02.cut`：`cap`（实时字幕的钥匙）、`names`（说话人的名字，`tape/who`）、`translations`（逐句译文，`tape/tr`）、`flips`（图文稿的翻页，图文稿不搬） |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
 | `id/profile` + `site/card` 的链接块 | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、最多 8 条链接；文字块和头像丢掉，记在 `v02.cut` |
+| `polis/sola`（自动收入的授权） | `sola/auto`（键是组的编号） | 本人（开启或关掉的人） | 开着的（照 V0.2 的 `autoOf`：有钥匙、有起始日期）`key` 写 V0.3 城的 DID：V0.2 交给服务器的那把钥匙，现在由城的主机接手；起始日期、每周重复的收不收、标签、组的名字照旧。V0.2 服务器的地址 `host` 不带，记在 `v02.cut`。关掉的是 `{ on: false }` |
+| `sola/follow` | `sola/follow`（键是组的编号） | 本人 | `on` 照 V0.2（没写 `false` 就是订着）；标签过 60 字的去掉，记 `tags` |
+| `sola/rule` | `sola/rule`（键 `rule`） | 本人 | 发哪些、默认类型（V0.2 不认的照它算成 `auto`、`other`）；`venues`、`names` 两张表合成一张 `[{ place, id, name }]` |
+| `sola/bind` | `sola/bind`（键 `bind`） | 本人（协调者） | 组的编号和名字、账号；`group` 空的是 `{ group: "", on: false }`；`via`（存凭证的那台 V0.2 服务器）不带，记在 `v02.cut`：城在 V0.3 的登录要协调者重新登录一次 |
+| `sola/pick` | `sola/pick`（键是活动的新引用；`send`、`venue`、`kind`） | 本人（主办或能审的人） | 每人每场最新的一条（名册有 `sola` 时是 V0.2 算数的主办那边、城那边各一条）；活动的作者还没升级的先等 |
+| `sola/skip` `{ ids }` | `sola/skip`（一个编号一条，键是那边的编号） | 本人 | 名册有 `sola` 时只搬 V0.2 算数的；另外城在导入时自己也签一份（主机一面第 7a 步） |
+| `polis/account` | `sola/account`（键是那边的账号编号；`{ from, who, on }`） | 本人 | 对上的居民（`who`）换成他的 did:zu，还没升级的先等；解除的是 `{ who: "", on: false }` |
+
+Social Layer 的这几种是设置（`src/convert-sola.ts`）：
+
+- **哪一条算数照 V0.2。** 名册快照有 `sola` 时，只搬 V0.2 自己的代码在切换那天算数的那几条（签的那一刻能管、能审的人签的，每个键最新的一条；跳过是每一条），每条由签它的人重签；没有 `sola` 的旧快照，每个键取最新的一条，不管谁签的。搬不搬不看签的人现在在不在任：V0.3 读的时候只认现在在任的人签的（`market/sola`、主机的 `sola-intake.ts`），所以开启自动收入的人升级、入城、拿回角色以后，自动收入自己接着跑；他卸任了就不跑，和 V0.2 一样。
+- **城的读法里没有它们。** 设置只认现在在任的人签的，封存里的授权不能打开自动收入，所以第 6 步（`v02/as`）不读这几种（转换的 `reading`）。
+- **后来的选择算数。** 设备重签时，这个路径上已经有本人签过的、或者任何人在 V0.3 里签的（正文里没有 `v02`），V0.2 的那条就不签，重跑多少次都一样：切换以后谁关掉了自动收入，开启的人后来再升级，也不会把它打开。
 
 只封存、不转的：
 
 | V0.2 | 为什么 |
 |---|---|
-| `tape/*`（录制） | V0.3 的 `tape/take` 要标题、`tape/mark` 要文字，V0.2 都没有；录音是 5 分钟一段的文件 |
+| `tape/who`、`tape/tr`、`tape/flip`、`tape/ask` | 说话人名字、逐句译文、图文稿翻页、补转写的请求：V0.3 的 `tape/*` 没有位置（见上面录音一行的 `v02.cut`） |
 | `site/tree`（园地网站、播客） | 块排版的页面转成纯文本会丢东西；播客单集的音频在 V0.2 的 `/sites/` 下，V0.3 的单集只收 http(s) 地址 |
 | `link/know`、`name/pet`（友人、备注名） | V0.2 是封给自己的，V0.3 的 `link/know` 是公开记录；公不公开要负责人定 |
 | `live/*`（现场） | 化名签的不能重签到本人名下；V0.3 的 `live/say` 还没有化名 |
@@ -98,8 +114,8 @@
 | `polis/` 的其余几种（邀请、驻留、友城、标志、门口……） | V0.3 没有对应的种类 |
 | `ev/badge`、`ev/step`、`ev/ask` | V0.3 没有对应的种类 |
 | `polis/invite` 等邀请 | 邀请里带的钥匙只有 V0.2 读得了（旧的邀请链接见 `apps/web`） |
-| 图片、录音、文件（`arc/block` 的 image 等，`KEEP/files/`） | 文件交给了主机的 blobs，记录只封存；V0.3 的素材没有放文件的种类 |
-| `app/*`、`os/*`、`l10n/*`、`sola/*`、`sleep/*`、`id/*` 的其余几种 | 接口不通，或者 V0.3 没有对应的种类 |
+| 问答、图文稿（`arc/block` 的 `qa`、`deck`） | V0.3 的档案馆没有现场提问和按录音翻页的图文稿的种类；图文稿的 PDF 在主机的 blobs 里（封存的 `files`） |
+| `app/*`、`os/*`、`l10n/*`、`sleep/*`、`id/*` 的其余几种，`sola/ask`（不落盘的一次性请求） | 接口不通，或者 V0.3 没有对应的种类 |
 
 ## 迁到 did:webvh 的人
 
@@ -166,11 +182,12 @@ V0.2 里迁到 did:webvh 的人（钥匙环第 2 版），设备上只有签名�
   "items": [{ "id": "<素材的编号>", "state": "open", "private": false }],
   "trashed": ["<删掉的活动的编号>"],
   "listed": ["<V0.2 日历上的活动的编号>"],
-  "defaults": { "builtin": ["archive", "events"], "city": ["<城设的默认应用>"] }
+  "defaults": { "builtin": ["archive", "events"], "city": ["<城设的默认应用>"] },
+  "sola": ["<V0.2 算数的 Social Layer 记录的编号>"]
 }
 ```
 
-`members` 是 `c.members`；`roles` 里 `coordinator` 是 `stewardsOf(c)`，`curator` 是 `c.curators`，`inviter` 是 `c.inviters`。`items` 是 V0.2 的 `src/lib/arc.js` 的 `archive(query)` 对每件素材的判定：`{ "id", "state": "open" | "hide" | "drop", "private": true | false }`。隐藏、删除算不算数要看签的那一刻谁能管这件素材（作者、它归属的城的协调者、活动的主办），这里不重写这套规矩，照 V0.2 自己算的。`trashed` 是 V0.2 的 `src/lib/ev.js` 的 `events(query, { trashed: true })` 里这座城被删掉的活动的编号（`polis/trash` 要签的那一刻能审才算，一样照 V0.2 自己算的）。`listed` 是 V0.2 的日历现在给来访的人看的这座城的活动：`events(query)` 里 `inCity(e, c)`、范围公开、没有取消的（V0.2 活动应用 `home.tsx` 的列法；删掉的、主办删除的 `events` 自己就不给）。`defaults` 的 `builtin` 是 V0.2 清单没写 `default: false` 的内置应用和服务（`src/apps/catalog.js` 的 `DEFAULTS`，读同一批清单），`city` 是 `polis.js` 的 `c.defaults`（旧 id 照清单的 `was` 换成现在的）。没有 `listed` 的旧快照：城的读法里活动一律 `listed: false`，日志和报告（`as.listedKnown`）都写明；没有 `defaults` 的：不设默认应用（`defaultsKnown`）。
+`members` 是 `c.members`；`roles` 里 `coordinator` 是 `stewardsOf(c)`，`curator` 是 `c.curators`，`inviter` 是 `c.inviters`。`items` 是 V0.2 的 `src/lib/arc.js` 的 `archive(query)` 对每件素材的判定：`{ "id", "state": "open" | "hide" | "drop", "private": true | false }`。隐藏、删除算不算数要看签的那一刻谁能管这件素材（作者、它归属的城的协调者、活动的主办），这里不重写这套规矩，照 V0.2 自己算的。`trashed` 是 V0.2 的 `src/lib/ev.js` 的 `events(query, { trashed: true })` 里这座城被删掉的活动的编号（`polis/trash` 要签的那一刻能审才算，一样照 V0.2 自己算的）。`listed` 是 V0.2 的日历现在给来访的人看的这座城的活动：`events(query)` 里 `inCity(e, c)`、范围公开、没有取消的（V0.2 活动应用 `home.tsx` 的列法；删掉的、主办删除的 `events` 自己就不给）。`defaults` 的 `builtin` 是 V0.2 清单没写 `default: false` 的内置应用和服务（`src/apps/catalog.js` 的 `DEFAULTS`，读同一批清单），`city` 是 `polis.js` 的 `c.defaults`（旧 id 照清单的 `was` 换成现在的）。`sola` 是这座城的 Social Layer 记录里 V0.2 现在算数的那几条：协调者（签的那一刻能管）签的最新一条 `sola/bind`（`sola.js` 的 `bindOf`），能审的人签的最新一条 `sola/rule` 和每个组最新的 `sola/follow`（`ruleOf`、`followsOf`），每个组最新的 `polis/sola`（`solaauto.js` 的 `grants`），每一场主办那边和城那边各自最新的 `sola/pick`（`picksOf`），能审的人签的每一条 `sola/skip`（`skipsOf`），每个账号最新的 `polis/account`（`solahosts.ts` 的 `accountsOf` 的形状和 `reviewAt`）。没有 `listed` 的旧快照：城的读法里活动一律 `listed: false`，日志和报告（`as.listedKnown`）都写明；没有 `defaults` 的：不设默认应用（`defaultsKnown`）。
 
 导出脚本是 `scripts/export-roster.mjs`，在一台有 sibian-os 检出和 V0.2 落盘目录副本的机器上跑：
 
@@ -178,7 +195,15 @@ V0.2 里迁到 did:webvh 的人（钥匙环第 2 版），设备上只有签名�
 node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <V0.2 落盘目录的副本> --out roster.json [--city <城号>]
 ```
 
-它只读 `KEEP/*.jsonl`，记录都过一遍 V0.2 自己的 `kernel/facts-core.js`（签名、作者的钥匙、did:webvh 日志、收据，照因果序），再用 V0.2 的 `cities()`、`stewardsOf()`、`archive()`、`events()`、`inCity()` 和内置应用的清单算；落盘目录里只有一座城时不用写 `--city`。最后打一行 JSON：城名、记录数、V0.2 不收的条数、成员和各角色人数、素材按状态的件数、删掉的活动有几场、日历上有几场、默认应用，给人核对。
+它只读 `KEEP/*.jsonl`，记录都过一遍 V0.2 自己的 `kernel/facts-core.js`（签名、作者的钥匙、did:webvh 日志、收据，照因果序），再用 V0.2 的 `cities()`、`stewardsOf()`、`archive()`、`events()`、`inCity()` 和内置应用的清单算；落盘目录里只有一座城时不用写 `--city`。最后打一行 JSON：城名、记录数、V0.2 不收的条数、成员和各角色人数、素材按状态的件数、删掉的活动有几场、日历上有几场、默认应用、算数的 Social Layer 记录有几条（`sola`），给人核对。
+
+上线以前，没有 V0.2 的落盘目录也能空跑一遍：`scripts/fetch-public.mjs` 照来访的页面那样读一座 V0.2 城的公开记录（只 GET：`/hub/_door`、`/hub/<标签>?since=&wait=0` 一页一页、每个发布了 did:webvh 的人的 `/u/<前 16 位>/did.jsonl` 和 `did-witness.json`；请求之间停一下，断线隔一会儿重问；只打条数和类型名，不打内容），摆成 V0.2 落盘目录的样子，导出名册和导入都照读：
+
+```sh
+node packages/upgrade/scripts/fetch-public.mjs --origin <V0.2 的网址> --out <新的空目录> [--pause <毫秒>]
+```
+
+它看不到的：V0.2 不给来访的人看的记录（不公开的、封给自己的、暂扣的），V0.2 存的文件，服务器的钥匙。怎么用见 `deploy/zuchiangmai.com/RUNBOOK.md`「上线前：用公开记录空跑一遍」。
 
 ## 主机的配置
 
@@ -191,7 +216,7 @@ node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep 
 
 正式机器（`deploy/zuchiangmai.com`）上这两条在 `layer.json` 里，值是 `V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`，三个都空着时这一行关着；`deploy.sh --import-dry-run` 先在数据副本上演一遍，上线当天怎么做见那里的 RUNBOOK「导入 V0.2 的数据」。`scripts/rehearse-release.sh` 用 `test/fixtures/v02-city` 演一遍这一行。
 
-报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条（`withheld`）、验不过的有哪些（`refused`）、名册有没有带 V0.2 对素材的判定（`itemVerdicts`）、不转给作者重签的素材按原因各几件（`leftOut`）和每一件（`left`）；城的读法（`as`：签了、本来就有、没收下、以前有这次没算出来的 `stale`，按类型的条数 `byType`，日历上的活动 `listed`，名册说没说 `listedKnown`，这一遍的毫秒 `ms`）；默认应用（`defaults`，其中别人设过的 `defaultsSkipped`，pol 没有的 `defaultsNone`，名册说没说 `defaultsKnown`）；V0.2 城说过、V0.3 没处放的（`cityNotCarried`）。`/.well-known/pol-upgrade/items` 交出名册里的 `items` 和 `trashed`，设备转换时用。
+报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条（`withheld`）、验不过的有哪些（`refused`）、名册有没有带 V0.2 对素材的判定（`itemVerdicts`）、不转给作者重签的素材按原因各几件（`leftOut`）和每一件（`left`）；城的读法（`as`：签了、本来就有、没收下、以前有这次没算出来的 `stale`，按类型的条数 `byType`，日历上的活动 `listed`，名册说没说 `listedKnown`，这一遍的毫秒 `ms`）；默认应用（`defaults`，其中别人设过的 `defaultsSkipped`，pol 没有的 `defaultsNone`，名册说没说 `defaultsKnown`）；V0.2 城说过、V0.3 没处放的（`cityNotCarried`）；城替 V0.2 的审核人签的 Social Layer 跳过（`skips`：删掉的 `deleted`、跳过的 `skipped`、其中带系列的 `series`，签了、本来就有、没收下各几条，名册说没说 V0.2 算数的是哪几条 `known`）。`/.well-known/pol-upgrade/items` 交出名册里的 `items`、`trashed` 和 `sola`，设备转换时用。
 
 ## 断网时能不能用（0143）
 

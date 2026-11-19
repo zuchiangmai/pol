@@ -41,6 +41,14 @@ export function fromHex(hex: string): Uint8Array {
 }
 
 export function concat(...parts: Uint8Array[]): Uint8Array {
+  return concatAll(parts);
+}
+
+/**
+ * The parts joined, taken as a list. A list of any length: `concat(...parts)` passes each part as an argument, and
+ * a JavaScript engine refuses a call with more than some tens of thousands of them.
+ */
+export function concatAll(parts: readonly Uint8Array[]): Uint8Array {
   let length = 0;
   for (const p of parts) length += p.length;
   const out = new Uint8Array(length);

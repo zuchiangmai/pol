@@ -183,6 +183,12 @@ export interface Roster {
    * installs (polis.js c.defaults). Undefined for a snapshot made without it.
    */
   readonly defaults?: { readonly builtin: readonly string[]; readonly city: readonly string[] };
+  /**
+   * The city's Social Layer records V0.2 counted at the cut-over (src/lib/sola.js, solaauto.js, solahosts.ts: the
+   * newest of each by someone who could manage or review then, every skip by a reviewer then), by V0.2 id.
+   * Undefined for a snapshot made without it.
+   */
+  readonly sola?: ReadonlySet<string>;
 }
 
 const STATES = ["open", "hide", "drop"] as const;
@@ -199,6 +205,12 @@ const V02_APP = /^(?:[a-z][a-z0-9-]{1,31}|x[0-9a-f]{12})$/;
 /** Reads the `listed` of a roster snapshot; throws on anything but a list of V0.2 ids. */
 export function parseListed(value: unknown): Set<string> {
   if (!Array.isArray(value) || !value.every(isId)) throw new Error("not a V0.2 roster: listed is not a list of V0.2 ids");
+  return new Set(value as string[]);
+}
+
+/** Reads the `sola` of a roster snapshot; throws on anything but a list of V0.2 ids. */
+export function parseSola(value: unknown): Set<string> {
+  if (!Array.isArray(value) || !value.every(isId)) throw new Error("not a V0.2 roster: sola is not a list of V0.2 ids");
   return new Set(value as string[]);
 }
 
@@ -251,6 +263,7 @@ export function parseRoster(value: unknown): Roster {
     ...(v.trashed === undefined ? {} : { trashed: parseTrashed(v.trashed) }),
     ...(v.listed === undefined ? {} : { listed: parseListed(v.listed) }),
     ...(v.defaults === undefined ? {} : { defaults: parseDefaults(v.defaults) }),
+    ...(v.sola === undefined ? {} : { sola: parseSola(v.sola) }),
   };
 }
 

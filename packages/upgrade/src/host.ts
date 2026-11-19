@@ -17,6 +17,8 @@
 //      stand-ins, so apps show the city as V0.2 did until authors sign;
 //   5b. the apps V0.2 installed without a record, as app/default, where no
 //      one has signed one at that path;
+//   5c. a sola/skip for each Social Layer event V0.2's reviewers deleted or
+//      skipped, so the intake does not take it in again;
 //   6. links and admissions: for each v02/from link that holds the city
 //      says so in a v02/link, which apps read (they cannot verify the old
 //      key's statement); when a person on the roster joins with such a
@@ -28,8 +30,9 @@
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
 //   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
-//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, and the events it had
-//        deleted, from the roster: { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null }
+//   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, the events it had
+//        deleted, and the Social Layer records it counted, from the roster:
+//        { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null, sola: [<record id>…] | null }
 //   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked:
 //        { state: "linked", did } | { state: "refused", code, why } | { state: "none" }
 
@@ -59,6 +62,8 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { authors, type ConvertContext, convert, type Left, type LeftOut } from "./convert.ts";
+import { citySkips } from "./convert-sola.ts";
+import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
@@ -115,6 +120,18 @@ export const Config = fields<Config>({
 /** The city's own record of its name (packages/host cities.ts). */
 const CITY_CARD_TYPE = "pol/city";
 const CITY_CARD_KEY = "card";
+/**
+ * How soon a first visit wants a kind of entry of the city's reading: the calendar, then names, then the archive,
+ * then recordings. The sort is stable, so within a kind the order of the conversion stays.
+ */
+function urgency(type: string): number {
+  if (type.startsWith("tape/")) return 0;
+  if (type.startsWith("arc/")) return 1;
+  if (type === "site/card") return 3;
+  if (type.startsWith("ev/")) return type === "ev/event" ? 5 : 4;
+  return 2;
+}
+
 /** A default install in the city's workshop (packages/device market.ts DEFAULT_TYPE): by the city, at the path of the app's ID. */
 const DEFAULT_TYPE = "app/default";
 /** The host's word for a record, or "same": its path holds this body already. */
@@ -188,6 +205,12 @@ export interface Report {
   defaultsKnown: boolean;
   /** What V0.2's city said about itself that V0.3 has no place for (pol/city carries a name only). */
   cityNotCarried: string[];
+  /**
+   * The city's own sola/skip for each Social Layer event V0.2's reviewers deleted or skipped (convert-sola.ts
+   * citySkips): how many of each, how many stop a series, what became of them, and whether the roster said which
+   * Social Layer records V0.2 counted (without it every V0.2 skip counts).
+   */
+  skips: { deleted: number; skipped: number; series: number; signed: number; same: number; failed: number; known: boolean };
   people: {
     id: string;
     roles: readonly string[];
@@ -532,10 +555,16 @@ export function apply(ctx: Context, config: Config): void {
       cityDid,
       successor: standIn,
       withheld: hidden,
+      reading: true,
+      kept: (hash) => keptFile(from, hash),
+      coordinators: stewards,
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
-    const entries = reading.done.map((x) => ({ type: AS_TYPE, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
+    // A device reads a set from the newest record back, and a first visit wants the calendar and people's names
+    // before a recording's parts: what is wanted first is signed last. (Recordings are most of the entries.)
+    const ordered = [...reading.done].sort((x, y) => urgency(x.type) - urgency(y.type));
+    const entries = ordered.map((x) => ({ type: AS_TYPE, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
     const asWords = await whileBusy(entries, keepAsCity);
     const as: Report["as"] = {
       signed: 0,
@@ -548,7 +577,7 @@ export function apply(ctx: Context, config: Config): void {
       ms: 0,
     };
     asWords.forEach((w, i) => {
-      const x = reading.done[i] as (typeof reading.done)[number];
+      const x = ordered[i] as (typeof ordered)[number];
       as.byType[x.type] = (as.byType[x.type] ?? 0) + 1;
       if (w === "same") as.same++;
       else if (w === "ok") as.signed++;
@@ -560,6 +589,13 @@ export function apply(ctx: Context, config: Config): void {
     const computed = new Set(entries.map((x) => x.key));
     for (const { header } of storage.existing(cityDid)?.select({ type: AS_TYPE }) ?? [])
       if (header.by === cityDid && !computed.has(header.key)) as.stale++;
+    // Pictures V0.2 wrote into a record itself: the reading names them by CID, so the host keeps their bytes now.
+    for (const { file, bytes } of inlinePictures(c, hidden).values()) {
+      const got = await putBlob(hostOptions(), blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size);
+      if (got === "stored") files.stored++;
+      else if (got === "held") files.held++;
+      else if (got !== "unreferred") files.failed++;
+    }
     as.ms = Date.now() - asStarted;
     if (!roster.listed) log.warn("THE ROSTER HAS NO listed: V0.2's calendar is not known, so no event of the city's reading is listed");
 
@@ -580,6 +616,30 @@ export function apply(ctx: Context, config: Config): void {
     }
     if (!roster.defaults) log.warn("the roster has no defaults: V0.2's default apps are not known, none is set");
 
+    // Pass 5c: what V0.2's reviewers deleted or skipped on Social Layer is not taken in again: a sola/skip by the city each.
+    const toSkip = citySkips(c, {
+      city: config.city,
+      ...(roster.trashed ? { trashed: roster.trashed } : {}),
+      ...(roster.sola ? { sola: roster.sola } : {}),
+    });
+    const skipWords = await whileBusy(
+      toSkip.map((x) => ({ type: "sola/skip", key: x.key, body: x.body })),
+      keepAsCity,
+    );
+    const skips: Report["skips"] = { deleted: 0, skipped: 0, series: 0, signed: 0, same: 0, failed: 0, known: roster.sola !== undefined };
+    toSkip.forEach((x, i) => {
+      skips[x.why]++;
+      if (x.body.series !== undefined) skips.series++;
+      const w = skipWords[i];
+      if (w === "ok") skips.signed++;
+      else if (w === "same") skips.same++;
+      else {
+        skips.failed++;
+        log.warn("the skip of the Social Layer event %s was not kept: %s", x.key, w);
+      }
+    });
+    if (!roster.sola) log.warn("the roster has no sola: every V0.2 skip counts, and of Social Layer settings the newest of each");
+
     // Pass 6, and what waits for each person (pass 7).
     await admitAll();
     const links = successors();
@@ -589,8 +649,11 @@ export function apply(ctx: Context, config: Config): void {
       successor: (id) => links.get(id),
       withheld: hidden,
       members: new Set(memberRoles.keys()),
+      kept: (hash) => keptFile(from, hash),
+      coordinators: stewards,
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
+      ...(roster.sola ? { sola: roster.sola } : {}),
     };
     const plan = convert(c, ctxOf);
     const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
@@ -622,6 +685,7 @@ export function apply(ctx: Context, config: Config): void {
       defaultsNone: apps.none,
       defaultsKnown: roster.defaults !== undefined,
       cityNotCarried: notCarried(c),
+      skips,
       people,
     };
     writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
@@ -690,6 +754,7 @@ export function apply(ctx: Context, config: Config): void {
         return json({
           items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null,
           trashed: roster.trashed ? [...roster.trashed].sort() : null,
+          sola: roster.sola ? [...roster.sola].sort() : null,
         });
       if (what === "link" && isId(arg)) {
         if (!corpus) return problem(503, "the upgrade is still reading");
