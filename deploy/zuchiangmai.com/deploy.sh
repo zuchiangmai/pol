@@ -285,13 +285,14 @@ if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
   *) echo "no Node build for $(uname -m) on nodejs.org" >&2; exit 1 ;;
   esac
   tmp=$(mktemp -d)
-  file=node-$NODE_VERSION-linux-$arch.tar.xz
+  # The .tar.gz, not .tar.xz: gzip is on every machine, xz is not (a minimal Ubuntu has no xz-utils).
+  file=node-$NODE_VERSION-linux-$arch.tar.gz
   curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$file" -o "$tmp/$file"
   curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
   (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c -)
   # Replaces only the Node this script installed before, under /opt/node.
   sudo rm -rf /opt/node && sudo mkdir -p /opt/node
-  sudo tar -xJf "$tmp/$file" -C /opt/node --strip-components=1
+  sudo tar -xzf "$tmp/$file" -C /opt/node --strip-components=1
   sudo ln -sfn /opt/node/bin/node /usr/local/bin/node
   sudo ln -sfn /opt/node/bin/npm /usr/local/bin/npm
   sudo ln -sfn /opt/node/bin/npx /usr/local/bin/npx
