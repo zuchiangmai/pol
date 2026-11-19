@@ -14,6 +14,22 @@
 // directory (config.ts CITY_INDEX, zumind 0153) lists every public city and
 // answers a name with the cities it matches. What the person types is sent to
 // it; while it cannot be reached, a city is still reached by its address.
+//
+// What this city says it is (its description) is on the card the city signs
+// (pol/city, key "card"); the shell shows it under the city's name.
+
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type RecordClient } from "@pol/device";
+
+/**
+ * What a city says it is: the description on the card it signed, as this device holds it; "" when the card says
+ * nothing, undefined when this device holds no card of the city's.
+ */
+export async function readCityAbout(store: Pick<RecordClient, "query">, did: string): Promise<string | undefined> {
+  const card = (await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY })).find((r) => r.header.by === did);
+  if (!card) return undefined;
+  const about = card.body?.about;
+  return typeof about === "string" ? about.trim() : "";
+}
 
 /** A city's site, as this device remembers it. */
 export interface KnownCity {

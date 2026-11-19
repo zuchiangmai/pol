@@ -4,8 +4,9 @@
 // sheet in city-status.ts): an address a person types read as a site, the
 // sites this device remembers (newest first, never this one, at most twenty),
 // the site a person came from, the cities the city index finds by name, and
-// the sheet that lists this city with how the person stands in it, the others,
-// a visitor's 申请加入, and the cities found for a name as it is typed.
+// the sheet that lists this city with how the person stands in it and what it
+// says it is, the others, a visitor's 申请加入 (signed at once, then 待准入 in
+// its place), and the cities found for a name as it is typed.
 
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
@@ -154,11 +155,12 @@ test("the sheet lists this city with how the person stands in it, the others to 
   const others = [city("https://zuchiangmai.com", "Zuzalu ChiangMai")];
   const status = mountCityStatus(
     new Context(),
-    { name: () => "zutest", sigil: () => document.createElement("i") },
+    { name: () => "zutest", sigil: () => document.createElement("i"), about: () => "在清迈的一座城，欢迎来访" },
     {
       here: () => "did:zu:6",
       role: () => (visiting ? "参观" : "协调者"),
       visiting: () => visiting,
+      waiting: () => false,
       known: () => others,
       sigil: () => document.createElement("i"),
       go: (origin) => went.push(`go ${origin}`),
@@ -169,7 +171,7 @@ test("the sheet lists this city with how the person stands in it, the others to 
       search: async () => undefined,
       pick: (found) => went.push(`pick ${found.origin}`),
       forget: (origin) => went.push(`forget ${origin}`),
-      apply: () => went.push("apply"),
+      apply: async () => void went.push("apply"),
     },
   );
   status.open();
@@ -179,7 +181,9 @@ test("the sheet lists this city with how the person stands in it, the others to 
   // With the city in reach and nothing waiting, the sheet says nothing about the link.
   expect(sheet.querySelector(".city-sheet-note")).toBeNull();
   expect(sheet.textContent).not.toMatch(/连|对齐|送出/);
-  expect(rows()).toEqual(["zutest参观✓", "Zuzalu ChiangMaizuchiangmai.com"]);
+  // This city with what its card says it is under its name, whole.
+  expect(rows()).toEqual(["zutest在清迈的一座城，欢迎来访参观✓", "Zuzalu ChiangMaizuchiangmai.com"]);
+  expect(sheet.querySelector(".city-pick.on .city-about")?.textContent).toBe("在清迈的一座城，欢迎来访");
   // A visitor's one main action is asking to join; 确定 is then the plain one.
   const buttons = [...sheet.querySelectorAll(".city-sheet-ok")];
   expect(buttons.map((b) => [b.textContent, b.classList.contains("plain")])).toEqual([
@@ -187,6 +191,7 @@ test("the sheet lists this city with how the person stands in it, the others to 
     ["确定", true],
   ]);
   (buttons[0] as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(went).toEqual(["apply"]));
   // Another city: to its site.
   status.open();
   (sheet.querySelectorAll("button.city-pick")[0] as HTMLButtonElement).click();
@@ -204,7 +209,82 @@ test("the sheet lists this city with how the person stands in it, the others to 
   visiting = false;
   status.open();
   expect([...sheet.querySelectorAll(".city-sheet-ok")].map((b) => b.textContent)).toEqual(["确定"]);
-  expect(rows()[0]).toBe("zutest协调者✓");
+  expect(rows()[0]).toBe("zutest在清迈的一座城，欢迎来访协调者✓");
+});
+
+test("a visitor's 申请加入 signs at once and is pressed once; then the sheet says the join waits, in place of the button", async () => {
+  let waiting = false;
+  const asked: string[] = [];
+  let settle: { done(): void; fail(err: Error): void } | undefined;
+  const status = mountCityStatus(
+    new Context(),
+    { name: () => "zutest", sigil: () => document.createElement("i"), about: () => "" },
+    {
+      here: () => "did:zu:t",
+      role: () => (waiting ? "待准入" : "参观"),
+      visiting: () => true,
+      waiting: () => waiting,
+      known: () => [],
+      sigil: () => document.createElement("i"),
+      go: () => undefined,
+      add: async () => true,
+      search: async () => undefined,
+      pick: () => undefined,
+      forget: () => undefined,
+      apply: () =>
+        new Promise<void>((resolve, reject) => {
+          asked.push("apply");
+          settle = {
+            done: () => {
+              waiting = true;
+              resolve();
+            },
+            fail: reject,
+          };
+        }),
+    },
+  );
+  status.open();
+  const sheet = [...document.querySelectorAll(".city-sheet")].at(-1) as HTMLDialogElement;
+  const join = () => [...sheet.querySelectorAll<HTMLButtonElement>(".city-sheet-ok")].find((b) => b.textContent === "申请加入");
+  const failed = () => sheet.querySelector(".city-sheet-note.bad");
+  // A city that says nothing of itself: nothing under its name.
+  expect(sheet.querySelector(".city-about")).toBeNull();
+  // Pressed, it stays down while the join is signed, also when the sheet is drawn again meanwhile.
+  join()?.click();
+  expect(join()?.disabled).toBe(true);
+  status.refresh();
+  expect(join()?.disabled).toBe(true);
+  // One that cannot be signed says why, and the button is back.
+  settle?.fail(new Error("无法连接到本城。这一步需要联网。"));
+  await vi.waitFor(() => expect(failed()?.textContent).toBe("无法连接到本城。这一步需要联网。"));
+  expect(join()?.disabled).toBe(false);
+  // Signed: the sheet says the join waits for a coordinator, and there is no second 申请加入.
+  join()?.click();
+  settle?.done();
+  await vi.waitFor(() => expect(join()).toBeUndefined());
+  expect(sheet.textContent).toContain("申请已发送，等待协调者准入");
+  expect(failed()).toBeNull();
+  expect(sheet.querySelector(".city-pick.on")?.textContent).toBe("zutest待准入✓");
+  expect([...sheet.querySelectorAll(".city-sheet-ok")].map((b) => b.textContent)).toEqual(["确定"]);
+  // Opened again later: the same.
+  sheet.close();
+  status.open();
+  expect(join()).toBeUndefined();
+  expect(sheet.textContent).toContain("申请已发送，等待协调者准入");
+  expect(asked).toEqual(["apply", "apply"]);
+});
+
+test("with no list of cities the sheet says what the city is under its name", () => {
+  const status = mountCityStatus(new Context(), {
+    name: () => "zutest",
+    sigil: () => document.createElement("i"),
+    about: () => "一座测试城，用来试新功能，说明可以很长，换行显示，不截断",
+  });
+  status.open();
+  const sheet = [...document.querySelectorAll(".city-sheet")].at(-1) as HTMLDialogElement;
+  expect(sheet.querySelector(".city-sheet-head h2")?.textContent).toBe("zutest");
+  expect(sheet.querySelector(".city-sheet-about")?.textContent).toBe("一座测试城，用来试新功能，说明可以很长，换行显示，不截断");
 });
 
 const zutest: FoundCity = { did: "did:zu:t", name: "zutest", origin: HERE, handle: "polis.exe.xyz" };
@@ -219,6 +299,7 @@ function sheetOf(search: CityPlaces["search"], went: string[]) {
       here: () => zutest.did,
       role: () => "居民",
       visiting: () => false,
+      waiting: () => false,
       known: () => [],
       sigil: () => document.createElement("i"),
       go: (origin) => went.push(`go ${origin}`),
@@ -229,7 +310,7 @@ function sheetOf(search: CityPlaces["search"], went: string[]) {
       search,
       pick: (found) => went.push(`pick ${found.origin}`),
       forget: () => undefined,
-      apply: () => undefined,
+      apply: async () => undefined,
     },
   );
   status.open();

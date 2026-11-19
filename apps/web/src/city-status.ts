@@ -11,6 +11,11 @@
 // line says how old what the page shows is while the city cannot be reached
 // (「更新于 今天 21:24」), or how far a first read is. What one record waits
 // for is said on that record, in the page that lists it.
+//
+// The sheet also introduces the city (what its card says it is, under its
+// name) and, for a visitor, asks to join it: one press signs the join (the
+// passport's, through the shell), and from then on the sheet says the join
+// waits for a coordinator (待准入) in place of the button.
 
 import type { SyncStatus } from "@pol/device";
 import { clockOpts, domain, fmt } from "@pol/ui/words";
@@ -19,6 +24,8 @@ import { type FoundCity, type KnownCity, originOf } from "./shell/cities.ts";
 
 const tShell = domain("pol-shell");
 const tPassport = domain("passport");
+// The passport's own sentence for a join that waits, said the same way here.
+const tPolPassport = domain("pol-passport");
 const tKernel = domain("kernel");
 const tOs = domain("os");
 
@@ -86,10 +93,12 @@ export function lineOf(
 export interface CityPlaces {
   /** This city's DID. */
   here(): string;
-  /** How the person stands in this city (协调者, 策展人, 居民, 参观); undefined with no identity on this device. */
+  /** How the person stands in this city (协调者, 策展人, 居民, 待准入, 参观); undefined with no identity on this device. */
   role(): string | undefined;
   /** The person is here as a visitor and may ask to join. */
   visiting(): boolean;
+  /** The person has asked to join and a coordinator has not admitted them yet. */
+  waiting(): boolean;
   /** The other cities' sites this device knows, newest first. */
   known(): readonly KnownCity[];
   sigil(did: string, size: number): Node;
@@ -102,8 +111,8 @@ export interface CityPlaces {
   /** Goes to a city the index found. */
   pick(found: FoundCity): void;
   forget(origin: string): void;
-  /** Opens where the person asks to join this city. */
-  apply(): void;
+  /** Asks to join this city: signs the join. Resolves once it is signed; fails with what to say when it cannot be. */
+  apply(): Promise<void>;
 }
 
 export interface CityStatus {
@@ -113,6 +122,8 @@ export interface CityStatus {
   line(): HTMLElement;
   /** Opens the city's sheet. */
   open(): void;
+  /** Draws the sheet again when it is open: how the person stands in the city has changed. */
+  refresh(): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
@@ -123,11 +134,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 }
 
 /**
- * Starts the status for the life of the page. `name` and `sigil` are the city's as the shell shows them now.
+ * Starts the status for the life of the page. `name`, `sigil` and `about` (what the city's card says it is; empty
+ * when it says nothing) are the city's as the shell shows them now.
  * The page's root says how the link stands (`data-link` on <html>), for what only needs a style: a button marked
  * `net` is one that needs the city's answer, and while the city cannot be reached it is not pressed.
  */
-export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size: number): Node }, places?: CityPlaces): CityStatus {
+export function mountCityStatus(
+  ctx: Context,
+  city: { name(): string; sigil(size: number): Node; about?(): string },
+  places?: CityPlaces,
+): CityStatus {
   const sync = ctx.get("sync");
   const read = (): SyncStatus =>
     sync?.status() ?? { link: "up", live: false, syncing: false, syncedAt: undefined, first: undefined, pending: 0, refused: [], cut: [] };
@@ -164,6 +180,16 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
   /** The parts of the sheet as it is drawn now, which an answer that comes later updates. */
   let foundList: HTMLUListElement | undefined;
   let sayNow: HTMLElement | undefined;
+  /** A join asked for from the sheet is being signed; what the last one that could not be signed said. */
+  let joining = false;
+  let joinFailed: string | undefined;
+  /** The city's name with what it says it is under it, wrapping, when it says something. */
+  const nameOf = (): HTMLElement => {
+    const name = el("span", "grow", city.name());
+    const about = city.about?.() ?? "";
+    if (about !== "") name.append(el("span", "city-about", about));
+    return name;
+  };
 
   const wrongWord = (kind: "address" | "name" | undefined): string =>
     kind === "name" ? tPassport("未找到此城") : tShell("这个网址不是一座城");
@@ -213,12 +239,7 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
     const hereRow = el("div", "city-pick on");
     hereRow.setAttribute("aria-current", "true");
     const role = places.role();
-    hereRow.append(
-      city.sigil(32),
-      el("span", "grow", city.name()),
-      ...(role ? [el("span", "chip", role)] : []),
-      el("span", "city-check", "✓"),
-    );
+    hereRow.append(city.sigil(32), nameOf(), ...(role ? [el("span", "chip", role)] : []), el("span", "city-check", "✓"));
     here.append(hereRow);
     list.append(here);
     for (const other of places.known()) {
@@ -306,12 +327,15 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
     const now = Date.now();
     sheet.setAttribute("aria-label", places ? tOs("切换城") : tShell("本城"));
     const head = el("div", "city-sheet-head");
+    const about = city.about?.() ?? "";
     if (places) head.append(el("h2", "", tOs("城")));
     else {
       const mark = el("i", "city-sheet-mark");
       mark.append(city.sigil(44));
       head.append(mark, el("h2", "", city.name()));
     }
+    // With no list of cities, what the city says it is goes under the heading that names it.
+    const aboutLine = !places && about !== "" ? el("p", "city-sheet-about", about) : undefined;
     // Nothing about the link while it is as it should be.
     const said = noteOf(status, now);
     const note = said === undefined ? undefined : el("p", "city-sheet-note", said);
@@ -320,23 +344,41 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
 
     ok.type = "button";
     ok.onclick = () => sheet.close();
-    // A visitor's one main action here is asking to join (V0.2's 申请加入); then 确定 is the plain one.
-    const join = places?.visiting() ? el("button", "city-sheet-ok", tOs("申请加入")) : undefined;
+    // A visitor's one main action here is asking to join (V0.2's 申请加入), and one press signs it; then 确定 is the
+    // plain one. Once asked, the sheet says the join waits for a coordinator, in place of the button.
+    const waiting = places?.waiting() ?? false;
+    const join = !waiting && places?.visiting() ? el("button", "city-sheet-ok net", tOs("申请加入")) : undefined;
     if (join && places) {
       join.type = "button";
+      join.disabled = joining;
       join.onclick = () => {
-        sheet.close();
-        places.apply();
+        joining = true;
+        joinFailed = undefined;
+        join.disabled = true;
+        const done = (failed: string | undefined): void => {
+          joining = false;
+          joinFailed = failed;
+          if (sheet.open) drawSheet(read());
+        };
+        places.apply().then(
+          () => done(undefined),
+          (err: unknown) => done(err instanceof Error ? err.message : String(err)),
+        );
       };
       ok.className = "city-sheet-ok plain";
     }
+    const wait = waiting ? el("p", "city-sheet-note", tPolPassport("申请已发送，等待协调者准入")) : undefined;
+    const failed = join && joinFailed !== undefined ? el("p", "city-sheet-note bad", joinFailed) : undefined;
     const cities = citiesPart();
     sheet.replaceChildren(
       el("span", "city-sheet-grip"),
       head,
+      ...(aboutLine ? [aboutLine] : []),
       ...(note ? [note] : []),
       ...(cities ? [cities] : []),
+      ...(wait ? [wait] : []),
       ...(join ? [join] : []),
+      ...(failed ? [failed] : []),
       ok,
     );
   };
@@ -412,6 +454,9 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
     open() {
       drawSheet(read());
       if (!sheet.open) sheet.showModal();
+    },
+    refresh() {
+      if (sheet.open) drawSheet(read());
     },
   };
 }

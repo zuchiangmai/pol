@@ -26,6 +26,13 @@ export async function writeNote(store: Pick<Store, "write">, type: string, city:
   return true;
 }
 
+/** 日志's list under 我写的: a row per note; with none, the list is away and the line that says so (`none`) is shown. */
+export function listNotes(list: HTMLElement, none: HTMLElement, rows: readonly Node[]): void {
+  list.replaceChildren(...rows);
+  list.hidden = rows.length === 0;
+  none.hidden = rows.length > 0;
+}
+
 /** Every note `did` signed that this device holds, newest first. */
 export async function readNotes(store: Pick<Store, "query" | "refused" | "bodyOf">, type: string, did: string): Promise<Note[]> {
   // Every record the store gives out was checked when it arrived: the signature, the key against the directory, the body against its CID.
