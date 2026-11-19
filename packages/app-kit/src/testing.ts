@@ -4,8 +4,8 @@
 // the app's own behaviour; the compartment and the grants are the kernel's
 // and are tested there (packages/boot, packages/device).
 
-import type { CityView, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
-import type { Role, ValueMap } from "@pol/zu";
+import type { CityView, FileState, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
+import { blobRef, type Role, type ValueMap } from "@pol/zu";
 import type { AppContext, Grants, Space } from "./context.ts";
 
 export interface TestOptions {
@@ -19,6 +19,13 @@ export interface TestOptions {
   readonly zone?: number;
   /** The device starts with no way to the city: what the app writes is kept here and waits (see `online`). */
   readonly offline?: boolean;
+}
+
+/** A file on the test device. `state` is "pending" while the device is offline, "sent" once it is back. */
+export interface TestFile {
+  readonly bytes: Uint8Array;
+  readonly type: string;
+  state: FileState;
 }
 
 interface Kept {
@@ -57,6 +64,8 @@ export interface TestDevice {
   path(): string;
   /** What the app wrote with ctx.data, by type and key. */
   readonly kept: Map<string, ValueMap>;
+  /** The files the app kept with ctx.files, and files the test put there as if they were on the host, by CID. */
+  readonly files: Map<string, TestFile>;
   /** What the app handed to a view that came with pol (ctx.slots.show), if it did. */
   shown(): { readonly view: string; readonly api: object } | undefined;
 }
@@ -88,6 +97,15 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   let component: SlotComponent | undefined;
   let shown: { readonly view: string; readonly api: object } | undefined;
   const types = new Set(app.grants?.keys?.types ?? []);
+  const files = new Map<string, TestFile>();
+  const fileWatchers = new Set<(cid: string) => void>();
+  const fileTypes = app.grants?.files?.write ?? [];
+  const mayKeep = (type: string): boolean => {
+    const essence = (type.split(";")[0] ?? "").trim().toLowerCase();
+    return fileTypes.some(
+      (entry) => entry === "*/*" || (entry.endsWith("/*") ? essence.startsWith(entry.slice(0, -1)) : essence === entry),
+    );
+  };
   // The host's garden, as far as an app sees it: the first resident to sign garden/name at a key holds that name.
   const names = new Map<string, string>();
   const spaceOf = (did: string): Space => ({
@@ -183,6 +201,22 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       mine: async () => spaceOf(me),
     },
     random: { bytes: (count: number) => crypto.getRandomValues(new Uint8Array(count)) },
+    files: {
+      put: async (bytes: Uint8Array, type: string) => {
+        if (!mayKeep(type)) throw new Error(`the app may not keep ${type} files: it is not in its grants`);
+        const ref = blobRef(bytes, type);
+        const cid = ref.ref.toString();
+        if (!files.has(cid)) files.set(cid, { bytes: bytes.slice(), type, state: away ? "pending" : "sent" });
+        for (const heard of fileWatchers) heard(cid);
+        return { cid, size: bytes.length, type, ref };
+      },
+      read: async (cid: string) => files.get(cid)?.bytes.slice(),
+      state: async (cid: string) => files.get(cid)?.state ?? "absent",
+      watch: (heard: (cid: string) => void) => {
+        fileWatchers.add(heard);
+        return () => void fileWatchers.delete(heard);
+      },
+    },
     data: {
       read: async (type: string) =>
         [...kept]
@@ -220,6 +254,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
   return {
     ctx,
     kept,
+    files,
     as(did, r = [], isResident = true) {
       me = did;
       roles = r;
@@ -241,6 +276,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         );
       }
       for (const heard of watchers) heard();
+      for (const [cid, file] of files) {
+        if (file.state !== "pending") continue;
+        file.state = "sent";
+        for (const heard of fileWatchers) heard(cid);
+      }
     },
     records: (type) => current().filter((held) => type === undefined || held.header.type === type),
     seed: (by, input) => keep(by, input, input.body),
