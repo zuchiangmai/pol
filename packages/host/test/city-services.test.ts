@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type App, boot, type Patch } from "@pol/boot";
+import { type App, audit, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { Cid, callService, listServices, RAW } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
@@ -121,4 +121,19 @@ test("feed mounts its public path and lists where a show's feed is", async () =>
     path: `/.well-known/pol-feed/${city}~none.xml`,
     url: `/.well-known/pol-feed/${city}~none.xml`,
   });
+});
+
+test("sola: residents and coordinators see it; its automatic sync cannot be turned on", async () => {
+  await start([{ op: "disabled", id: "sola", disabled: false }]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  await expect(callService(origin, "sola", "state", {})).rejects.toMatchObject({ status: 401 });
+  await host?.dispose();
+  host = undefined;
+  rmSync(dir, { recursive: true, force: true });
+  await start([
+    { op: "disabled", id: "sola", disabled: false },
+    { op: "config", id: "sola", config: { auto: true } },
+  ]);
+  const failed = await audit((host as unknown as App).loader, []);
+  expect(failed.map((f) => [f.id, f.reason])).toEqual([["sola", "sola: the automatic sync is not built yet; leave auto false"]]);
 });

@@ -17,6 +17,7 @@
     "./link": "./src/plugins/link.ts",
     "./records": "./src/plugins/records.ts",
     "./registry": "./src/plugins/registry.ts",
+    "./sola": "./src/plugins/sola.ts",
     "./stt": "./src/plugins/stt.ts",
     "./sync": "./src/plugins/sync.ts"
   },
