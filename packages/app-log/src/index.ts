@@ -1,0 +1,285 @@
+// 日志 (V0.2's log app): every signed record this device holds, in a list a
+// person can filter and open one by one; every record checked again; the
+// records written to a file the person keeps, and read back from one. A
+// plugin that came with pol, in the boot group, so it uses the kernel's
+// store directly (zumind 0132); its page is V0.2's view, drawn by the React
+// layer (packages/ui/src/views/log), which it hands an `api`
+// (@pol/app-kit/views/log) with ctx.slots.show. The shell shows it at
+// /settings/log.
+//
+// What it reads: every record the store holds, replaced and removed ones
+// included, and the ones written here that the host refused. What it keeps:
+// records from a file, each checked first as a record from anywhere else is
+// (specs/record.md "Verifying a Record"), through the store's own `accept`.
+
+import type {
+  LogApi,
+  LogCheck,
+  LogExportKind,
+  LogFailure,
+  LogImport,
+  LogKept,
+  LogRecord,
+  LogRefusal,
+  LogStats,
+} from "@pol/app-kit/views/log";
+import type { PolLoader } from "@pol/boot";
+import type { RecordClient } from "@pol/device";
+import {
+  bodyMatches,
+  type Cid,
+  DidResolver,
+  encode,
+  type Header,
+  type Invalid,
+  ResolveError,
+  recordCid,
+  toJson,
+  type ValueMap,
+  verifyRecord,
+} from "@pol/zu";
+import type { Context } from "cordis";
+import pkg from "../package.json" with { type: "json" };
+import { type Incoming, readArchive, writeArchive } from "./archive.ts";
+
+export const name = "app-log";
+export const about = { title: "日志", summary: "全部已签名记录的查验、导出与导入", version: pkg.version, home: "/settings/log" };
+export const inject = ["slots", "store"];
+
+/** How many rows the list shows at first, and adds each time (V0.2's page.js). */
+export const PAGE = 200;
+
+/** The directory the store checks keys against when its row says nothing (packages/device records.ts). */
+const DIRECTORY = "https://plc.zuzalu.ink";
+
+/** Why a record does not check, in words for the person (the kinds of specs/record.md "Verifying a Record"). */
+const WHY: Readonly<Record<Invalid | "body" | "gone", string>> = {
+  shape: "不是一条记录。",
+  did: "签名者或收件人不是认得的身份。",
+  path: "类型或键写得不对。",
+  prev: "它跟着的记录写得不对。",
+  sig: "签名对不上。",
+  pub: "签名的钥匙不是签名者的钥匙。",
+  at: "时间不晚于它跟着的记录。",
+  body: "正文和它的指纹对不上。",
+  gone: "签名者的身份查不到。",
+};
+const UNREACHABLE = "现在读不到签名者的钥匙，联网后再试一次。";
+const NO_TRANSPORT = "当面传递要等设备之间的直连，pol 还没有这条路。现在请用导出和导入。";
+
+interface Held {
+  readonly record: LogRecord;
+  readonly header: Header;
+  readonly body: ValueMap | undefined;
+}
+
+const numberOf = (at: number | bigint): number => Number(at);
+
+function recordOf(header: Header, pending: boolean, refused: string | undefined): LogRecord {
+  return {
+    id: recordCid(header).toString(),
+    type: header.type,
+    key: header.key,
+    by: header.by,
+    to: header.to,
+    at: numberOf(header.at),
+    prev: header.prev.map((cid: Cid) => cid.toString()),
+    removal: header.body === null,
+    pending,
+    refused,
+  };
+}
+
+export function apply(ctx: Context): void {
+  const store: RecordClient = ctx.store;
+  const kept: LogKept = { type: "", limit: PAGE, list: 0, frame: 0 };
+  const m = {
+    held: new Map<string, Held>(),
+    order: [] as LogRecord[],
+    listeners: new Set<() => void>(),
+    reading: undefined as Promise<void> | undefined,
+    again: false,
+  };
+
+  const me = (): string => ctx.get("keys")?.did() ?? "";
+
+  const tell = (): void => {
+    for (const listener of [...m.listeners]) {
+      try {
+        listener();
+      } catch (err) {
+        ctx.logger("app-log").warn(err);
+      }
+    }
+  };
+
+  // Everything the store holds, read into memory; one read at a time, and once more when records changed during it.
+  const readAll = async (): Promise<void> => {
+    const held = new Map<string, Held>();
+    for (const r of await store.query({ all: true })) {
+      held.set(r.cid.toString(), { record: recordOf(r.header, r.pending === true, undefined), header: r.header, body: r.body });
+    }
+    for (const { entry, word } of store.refused()) {
+      held.set(entry.id, { record: recordOf(entry.header, false, word), header: entry.header, body: await store.bodyOf(entry) });
+    }
+    m.held = held;
+    m.order = [...held.values()].map((h) => h.record).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    tell();
+  };
+  const reload = (): Promise<void> => {
+    if (m.reading) {
+      m.again = true;
+      return m.reading;
+    }
+    m.reading = (async () => {
+      try {
+        do {
+          m.again = false;
+          await readAll();
+        } while (m.again);
+      } catch (err) {
+        ctx.logger("app-log").warn(err);
+      } finally {
+        m.reading = undefined;
+      }
+    })();
+    return m.reading;
+  };
+
+  // The store checks keys against the directory its own row names; a record is checked again the same way.
+  const loader = ctx.get("loader") as PolLoader | undefined;
+  const storeRow = Object.values(loader?.store ?? {}).find((entry) => entry.options.name === "@pol/device/store");
+  const storeConfig = (storeRow?.options.config ?? {}) as { directory?: unknown; dev?: unknown };
+  const dev = storeConfig.dev === true;
+  const resolver = new DidResolver({
+    directory: typeof storeConfig.directory === "string" ? storeConfig.directory : DIRECTORY,
+    dev,
+    refreshMs: 0,
+  });
+
+  /** Checks one record as one from elsewhere is checked: undefined when it passes, "unreachable" when the keys cannot be read now, else why not. */
+  const verdictOf = async (header: Header, body: ValueMap | undefined): Promise<string | undefined> => {
+    try {
+      const verdict = await verifyRecord(header, {
+        isKeyOf: (by, pub, at) => ctx.bail("store/is-key", by, pub, at) ?? resolver.isKeyOf(by, pub, at),
+        atOf: (cid) => store.lookup(cid.toString())?.at,
+        dev,
+      });
+      if (!verdict.ok) return WHY[verdict.invalid];
+    } catch (err) {
+      if (err instanceof ResolveError && err.failure === "unavailable") return "unreachable";
+      if (err instanceof ResolveError) return WHY.gone;
+      throw err;
+    }
+    if (body !== undefined && !bodyMatches(header, encode(body))) return WHY.body;
+    return undefined;
+  };
+
+  const check = async (): Promise<LogCheck> => {
+    await reload();
+    let passed = 0;
+    let unchecked = 0;
+    const failed: LogFailure[] = [];
+    for (const [id, { header, body }] of m.held) {
+      const why = await verdictOf(header, body);
+      if (why === undefined) passed += 1;
+      else if (why === "unreachable") unchecked += 1;
+      else failed.push({ id, type: header.type, why });
+    }
+    return { passed, failed, unchecked };
+  };
+
+  const exportText = async (kind: LogExportKind): Promise<string> => {
+    await reload();
+    const who = me();
+    const chosen = [...m.held.values()].filter((h) => kind === "all" || h.header.by === who);
+    return writeArchive(
+      chosen.map(({ header, body }) => ({ header, body })),
+      who,
+      new Date(),
+    );
+  };
+
+  const take = async (record: Incoming): Promise<"kept" | "held" | string> => {
+    if (store.has(record.cid)) {
+      if (record.body !== undefined) await store.keepBody(record.header, record.body);
+      return "held";
+    }
+    const why = await verdictOf(record.header, record.body);
+    if (why === "unreachable") return UNREACHABLE;
+    if (why !== undefined) return why;
+    try {
+      const done = await store.accept(record.header, record.body);
+      return done === "bad" ? WHY.sig : done;
+    } catch (err) {
+      if (err instanceof ResolveError) return UNREACHABLE;
+      throw err;
+    }
+  };
+
+  const importText = async (text: string): Promise<LogImport> => {
+    const { records, unreadable } = readArchive(text);
+    const refused: LogRefusal[] = unreadable.map((u) => ({ index: u.index, id: u.id, why: u.why }));
+    let added = 0;
+    let held = 0;
+    for (const record of records) {
+      const done = await take(record);
+      if (done === "kept") added += 1;
+      else if (done === "held") held += 1;
+      else refused.push({ index: record.index, id: record.cid, why: done });
+    }
+    await reload();
+    return { kept: added, held, refused: refused.sort((a, b) => a.index - b.index) };
+  };
+
+  const stats = (): LogStats => {
+    const who = me();
+    let mine = 0;
+    let pending = 0;
+    let refused = 0;
+    const authors = new Set<string>();
+    for (const r of m.order) {
+      authors.add(r.by);
+      if (r.by === who) mine += 1;
+      if (r.pending) pending += 1;
+      if (r.refused !== undefined) refused += 1;
+    }
+    return { authors: authors.size, mine, pending, refused };
+  };
+
+  const api: LogApi = {
+    me,
+    kept,
+    list: () => m.order,
+    get: (id) => m.held.get(id)?.record,
+    json: (id) => {
+      const h = m.held.get(id);
+      if (!h) return undefined;
+      try {
+        return { cid: id, header: toJson(h.header), body: h.body === undefined ? null : toJson(h.body) };
+      } catch {
+        return { cid: id };
+      }
+    },
+    stats,
+    check,
+    exportText,
+    importText,
+    give: async () => {
+      throw new Error(NO_TRANSPORT);
+    },
+    take: async () => {
+      throw new Error(NO_TRANSPORT);
+    },
+    watch: (changed) => {
+      m.listeners.add(changed);
+      return () => m.listeners.delete(changed);
+    },
+  };
+
+  void reload();
+  // Every record, so a watch with no filter; a person unlocked later sees the counts that are theirs.
+  store.watch({}, () => void reload());
+  ctx.on("keys/loaded", () => tell());
+  ctx.slots.show("log", api);
+}
