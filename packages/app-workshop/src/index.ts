@@ -361,6 +361,21 @@ export function apply(ctx: Context, config: Config): void {
     const did = me();
     return did !== undefined && s.town !== undefined && hasRole(s.town.state, did, "coordinator");
   };
+  /**
+   * Whether the person may use an app that came with pol for the people who run the city (V0.2's manifest `for`:
+   * 大使馆 for coordinators and inviters, 策展 for curators and coordinators, 回声 for coordinators). V0.2's workshop
+   * did not show those to anyone else, and the desktop draws them only for them (apps/web shell/tiles.ts).
+   */
+  const mayUse = (app: { readonly publisher: string; readonly name: string }): boolean => {
+    const rule = app.publisher === POL ? OFFICE[app.name] : undefined;
+    if (!rule) return true;
+    const did = me();
+    const state = s.town?.state;
+    if (did === undefined || state === undefined) return false;
+    if (rule.inviters && state.residents.has(did) && hasRole(state, did, "inviter")) return true;
+    const coordinator = hasRole(state, did, "coordinator");
+    return rule.for === "coordinators" ? coordinator : coordinator || hasRole(state, did, "curator");
+  };
 
   async function sign(type: string, id: string, ok: boolean): Promise<void> {
     await ctx.store.write({ type, key: id, to: s.city, body: { app: id, ok } });
@@ -545,6 +560,7 @@ export function apply(ctx: Context, config: Config): void {
     // Found by what the person reads and by what the publisher wrote.
     const shown = all.filter(
       (l) =>
+        mayUse(l) &&
         (s.chip === ALL || l.category === s.chip) &&
         (!q || `${titleOf(l)} ${summaryOf(l)} ${l.title} ${l.summary} ${l.publisher}`.toLowerCase().includes(q)),
     );
@@ -572,7 +588,7 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   function installedView(): View {
-    const apps = ctx.apps.list();
+    const apps = ctx.apps.list().filter(mayUse);
     const row = (a: AppStatus): View => {
       const down = a.city === home && s.market?.takenDown.has(a.id);
       const problem = a.error ?? (down ? tKiln("已在本城下架") : undefined);
@@ -1267,6 +1283,13 @@ function categoryName(c: string): string {
       return c;
   }
 }
+
+/** The apps that came with pol for the people who run the city, and who they are for (V0.2's manifests' `for`). */
+const OFFICE: Readonly<Record<string, { readonly for: "coordinators" | "curators"; readonly inviters?: true }>> = {
+  embassy: { for: "coordinators", inviters: true },
+  curate: { for: "curators" },
+  echo: { for: "coordinators" },
+};
 
 /** An app's name: one that came with pol in the person's language (V0.2's name for it); a resident's as they wrote it. */
 function titleOf(app: { readonly publisher: string; readonly name: string; readonly title: string }): string {

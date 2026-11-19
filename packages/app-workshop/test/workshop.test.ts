@@ -436,3 +436,17 @@ test("an app that comes with pol as a default is the city's default until the ci
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(events)?.byDefault).toBe(true), { timeout: 4000 });
   expect(await store().query({ to: city, type: "app/default" })).toEqual([]);
 });
+
+test("the apps for the people who run the city are not offered to anyone else, as in V0.2", async () => {
+  served = [
+    { name: "embassy", title: "大使馆", summary: "城的职务", version: "1.0.0", category: "工具", icon: "a-sheet", color: "blue" },
+    { name: "echo", title: "回声", summary: "活动的统计", version: "1.0.0", category: "工具", icon: "a-sheet", color: "blue" },
+    { name: "events", title: "活动", summary: "城里的活动", version: "1.0.0", category: "活动", icon: "a-cal", color: "blue" },
+  ];
+  const shell = new FakeShell();
+  shell.open("");
+  // A resident with no office: 活动 is offered; 大使馆 and 回声 are not, in the list or by a search for them.
+  await shell.shows("城里的活动");
+  expect(text(shell.draw())).not.toContain("大使馆");
+  expect(text(shell.draw())).not.toContain("回声");
+});
