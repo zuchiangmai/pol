@@ -4,7 +4,8 @@
      not the host gets 设为黑客松 on the event's public face;
    - PrepView: its line on the host's checklist on an event page (the place "events.prep").
    Each is handed market/hack's api; the page-side flows are added here (flows.js). An event page gives the two places
-   `sub`, the event's id, and `face`, which face of the event it shows. */
+   `sub`, the event's id, and `face`, which face of the event it shows.
+   V0.2's event page stopped drawing events.hack and events.prep on 2026-11-06, and pol's event page does not draw them. */
 import { createElement as h, useMemo } from "react";
 import { useTick } from "../../v02/lib/live.jsx";
 import { domain } from "../../v02/lib/i18n.js";

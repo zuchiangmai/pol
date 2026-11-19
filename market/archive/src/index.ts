@@ -81,8 +81,11 @@ const tagsOf = (text: string): string[] =>
     .slice(0, 12);
 
 export function apply(ctx: Ctx): void {
-  // Where the page draws views (packages/ui), 档案馆 is V0.2's archive; elsewhere it is the page below.
-  ctx.slots.show("archive", archiveOf(ctx));
+  // Where the page draws views (packages/ui), 档案馆 is V0.2's archive; elsewhere it is the page below. The same api
+  // draws its block on an event's page (archive.materials, the place events.materials).
+  const api = archiveOf(ctx);
+  ctx.slots.show("archive.materials", api);
+  ctx.slots.show("archive", api);
 
   const inOffice = (): boolean => {
     const { roles } = ctx.city.now();
