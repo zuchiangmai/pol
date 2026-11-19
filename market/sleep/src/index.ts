@@ -4,6 +4,11 @@
 // to the city under the night's date, holding { index } and nothing else;
 // removing it takes it back. Anyone can sign a sleep/share, so the city tab
 // counts only those signed by residents: judged where the shares are read.
+//
+// Where the page draws views (packages/ui), 睡眠 is V0.2's sleep page
+// (nights.ts): nights read from a health export, kept sealed on this device
+// (sleep/import), shares that also carry V0.2's numbers, and comments on
+// them (sleep/say). Elsewhere it is the page below.
 
 import {
   type AppContext,
@@ -21,12 +26,14 @@ import {
   toInput,
   ui,
 } from "@pol/app-kit";
+import { SAY_MAX } from "@pol/app-kit/views/sleep";
+import { type Imported, type KeptNight, type SayRecord, type ShareRecord, sleepOf } from "./nights.ts";
 
 export const name = "sleep";
 export const inject = [...PAGE_SERVICES, "data"] as const;
 export const grants: Grants = {
-  keys: { types: ["sleep/share"] },
-  data: { read: ["sleep/night"], write: ["sleep/night"] },
+  keys: { types: ["sleep/share", "sleep/say"] },
+  data: { read: ["sleep/night", "sleep/import"], write: ["sleep/night", "sleep/import"] },
 };
 
 const NightValue = s.object({ bed: s.int(), wake: s.int(), quality: s.int(), note: s.optional(s.string(500)) });
@@ -34,8 +41,45 @@ export type Night = Infer<typeof NightValue>;
 /** Kept under the date of the morning, such as "2026-11-18". */
 export const Nights = local("sleep/night", NightValue);
 
-const ShareBody = s.object({ index: s.int() });
-export const Shares = record("sleep/share", ShareBody);
+// The index is all this page shares; V0.2's page also says the span, the day, the hours (as minutes) and regularity.
+const ShareBody = s.object({
+  index: s.int(),
+  span: s.optional(s.oneOf("night", "week")),
+  day: s.optional(s.string(10)),
+  minutes: s.optional(s.int()),
+  regular: s.optional(s.int()),
+  nights: s.optional(s.int()),
+});
+export const Shares = record<ShareRecord>("sleep/share", ShareBody);
+
+/** A comment on a share, to the city. */
+export const Says = record<SayRecord>("sleep/say", s.object({ on: s.string(1200), text: s.text(SAY_MAX * 2) }));
+
+const KeptNightValue = s.object({
+  day: s.string(10),
+  s: s.int(),
+  e: s.int(),
+  off: s.int(),
+  src: s.string(500),
+  asleep: s.int(),
+  awake: s.int(),
+  light: s.int(),
+  deep: s.int(),
+  rem: s.int(),
+  eff: s.optional(s.int()),
+  mid: s.int(),
+  segs: s.array(s.array(s.int(), 3), 10_000),
+});
+/** The nights read from a health export, all under one key, sealed on this device like the rest of ctx.data. */
+export const Imports = local<Imported>(
+  "sleep/import",
+  s.object({
+    at: s.optional(s.int()),
+    kind: s.optional(s.string(10)),
+    n: s.optional(s.int()),
+    nights: s.array<KeptNight>(KeptNightValue, 100_000),
+  }),
+);
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -89,6 +133,8 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("sleep", sleepOf(ctx, { Shares, Says, Imports }));
+
   const dateOf = (at: number): string => toInput(at, ctx.clock.zone()).slice(0, 10);
   /** The first of the last 7 dates, today included. */
   const since = (): string => dateOf(ctx.clock.now() - 6 * DAY);
