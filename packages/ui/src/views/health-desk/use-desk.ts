@@ -5,7 +5,7 @@ import type { HealthDeskApi } from "@pol/app-kit/views/health-desk";
 import { useEffect, useReducer } from "react";
 import type { Board } from "./lib/health/desk/desk.ts";
 
-export type Gate = { k: "loading" } | { k: "unconfigured" } | { k: "noaccess" } | { k: "error"; code: string } | { k: "ready"; admin: boolean };
+export type Gate = { k: "loading" } | { k: "noaccess" } | { k: "error"; code: string } | { k: "ready"; admin: boolean };
 
 /** 应用读到的东西变了就重画 */
 function useWatch(api: HealthDeskApi): void {

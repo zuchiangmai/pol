@@ -167,6 +167,18 @@ test("记录 and 更多 are tab pages: no back button at the top, the tab bar is
   expect(went).toContain("health/privacy");
 });
 
+test("logging a weight names the measure only and offers the units a scale reads: kg and lb", async () => {
+  const { deps } = await openDeps();
+  const page = mount(<HealthApp os={deps.os} sub="add" deps={deps} />);
+  await settle(5);
+  const weight = [...page.querySelectorAll(".h-common button")].find((b) => b.textContent === "体重") as HTMLButtonElement;
+  act(() => weight.click());
+  await settle();
+  expect(page.querySelector(".h-chosen")?.textContent).toContain("体重");
+  expect(page.textContent).not.toContain("loinc:");
+  expect([...page.querySelectorAll(".h-seg button")].map((b) => b.textContent)).toEqual(["kg", "lb"]);
+});
+
 test("隐私说明 says where the data lives and to back it up, and goes back to 更多", async () => {
   const { deps, went } = await openDeps();
   const page = mount(<HealthApp os={deps.os} sub="privacy" deps={deps} />);

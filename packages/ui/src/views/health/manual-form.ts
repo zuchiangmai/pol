@@ -18,7 +18,15 @@ export const FUTURE_SLACK_MS = 24 * 3_600_000;
 export type Why = "metric" | "value" | "unit" | "time" | "future";
 export type Checked = { ok: true; entry: ManualEntry } | { ok: false; why: Why };
 
-export const needsUnit = (m: MetricHit | null): boolean => !!m && m.units.length > 1;
+/** pol: every metric whose canonical unit is kg is a body mass (weight, fat-free mass, bone mass…). The database
+    converts every mass unit (g, mg, ug, oz, st); typing one in offers only kg and lb, as a scale reads. The units
+    table has no 斤, so it is not offered. */
+const BODY_MASS = ["kg", "[lb_av]"];
+
+/** The units offered when typing a value in: kg and lb for a body mass, every unit the database converts otherwise. */
+export const unitsOf = (m: MetricHit): string[] => (m.units[0] === "kg" ? BODY_MASS.filter((u) => m.units.includes(u)) : m.units);
+
+export const needsUnit = (m: MetricHit | null): boolean => !!m && unitsOf(m).length > 1;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** 现在的本地时间，datetime-local 的写法 */
@@ -58,7 +66,7 @@ export function checkManual(d: ManualDraft): Checked {
   const value = parseNumber(d.value);
   if (value === null) return { ok: false, why: "value" };
   const unit = needsUnit(m) ? d.unit : m.units[0];
-  if (needsUnit(m) && (!d.unit || !m.units.includes(d.unit))) return { ok: false, why: "unit" };
+  if (needsUnit(m) && (!d.unit || !unitsOf(m).includes(d.unit))) return { ok: false, why: "unit" };
   const at = parseLocal(d.when);
   if (!at) return { ok: false, why: "time" };
   if (d.now !== undefined && at.ms > d.now + FUTURE_SLACK_MS) return { ok: false, why: "future" };

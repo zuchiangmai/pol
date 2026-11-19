@@ -89,7 +89,7 @@ export function BoardScreen({ c, err }: { c: Ctx; err: string | null }) {
   };
   return (
     <>
-      <Header title={t("服务台")} top>
+      <Header title={c.os.title()} top>
         {c.admin ? (
           <Button variant="ghost" aria-label={t("授权使用者")} onClick={() => c.go({ k: "staff" })}>
             {t("授权")}

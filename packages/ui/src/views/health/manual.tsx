@@ -5,7 +5,7 @@ import { Button } from "../../v02/ui/button";
 import { Input } from "../../v02/ui/input";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import { checkManual, localInput, needsUnit } from "./manual-form.ts";
+import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
 import { ReportImport } from "./ocr-import.tsx";
@@ -76,11 +76,11 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
           {reading ? null : <p className="h-or">{t("或手动填写")}</p>}
         </>
       )}
+      {/* pol: the measure by its name only; its code (loinc:…) is for the search, not for the person */}
       {metric ? (
         <div className="h-chosen">
           <div>
             <div className="h-n">{metricName(metric.code, metric.name)}</div>
-            <div className="h-m">{metric.code}</div>
           </div>
           <Button variant="ghost" onClick={unpick}>
             {t("更换")}
@@ -93,7 +93,7 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
         <>
           <Input label={t("数值")} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoComplete="off" />
           {needsUnit(metric) ? (
-            <UnitChoice units={metric.units} value={unit} onChange={setUnit} label={t("单位（必选）")} />
+            <UnitChoice units={unitsOf(metric)} value={unit} onChange={setUnit} label={t("单位（必选）")} />
           ) : (
             <p className="h-m">
               {t("单位")} {unitLabel(metric.units[0]) || metric.units[0] || "–"}

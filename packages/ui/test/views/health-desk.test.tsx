@@ -146,7 +146,8 @@ const type = async (input: HTMLInputElement, value: string): Promise<void> => {
 test("staff see V0.2's board: devices, who is on them, rooms and the three tabs", async () => {
   const root = await draw(deskApi({ k: "ready", admin: true }));
   const text = root.textContent ?? "";
-  expect(text).toContain("服务台");
+  // The page is called by the app's full name.
+  expect(root.querySelector(".dk-bar h1")?.textContent).toBe("健康服务台");
   expect(text).toContain("检测设备");
   expect(text).toContain("体脂秤");
   expect(text).toContain("空闲");
@@ -156,6 +157,13 @@ test("staff see V0.2's board: devices, who is on them, rooms and the three tabs"
   for (const tab of ["看板", "待认领", "设备码"]) expect(button(root, tab)).toBeTruthy();
   // A session the city has not kept yet says so on its line.
   expect(root.querySelector(".dk-row .unsent")).not.toBeNull();
+});
+
+test("an admin's 授权使用者 says who may manage the list, in plain words", async () => {
+  const root = await draw(deskApi({ k: "ready", admin: true }));
+  await press(button(root, "授权"));
+  expect(root.textContent).toContain("两种角色权限相同，仅管理员可管理名单");
+  expect(root.textContent).not.toContain("后端");
 });
 
 test("someone not on staff gets V0.2's refusal, with their id and a way to ask again", async () => {

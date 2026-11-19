@@ -87,7 +87,8 @@ export function StaffScreen({ c }: { c: Ctx }) {
               {t("扫护照添加")}
             </Button>
           </div>
-          <Note>{t("两种角色权限相同，仅管理员可管理名单；名单只存于后端")}</Note>
+          {/* pol: the list is desk/staff records a coordinator signs to the city; no backend is named */}
+          <Note>{t("两种角色权限相同，仅管理员可管理名单")}</Note>
         </>
       )}
       {drop ? (

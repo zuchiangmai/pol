@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LatestRow, MetricHit } from "../../../src/views/health/db/handlers.ts";
 import { CATALOG } from "../../../src/views/health/lib/health/metrics/catalog.data.ts";
 import { allowedUnits } from "../../../src/views/health/lib/health/metrics/units.ts";
-import { checkManual, localInput, needsUnit, parseLocal, parseNumber } from "../../../src/views/health/manual-form.ts";
+import { checkManual, localInput, needsUnit, parseLocal, parseNumber, unitsOf } from "../../../src/views/health/manual-form.ts";
 import { categoryOf, dbView, digits, groupLatest, shownOf, sourceKind, unitLabel } from "../../../src/views/health/model.ts";
 import { createPoller, FAST_MS, nextDelay, SLOW_MS } from "../../../src/views/health/poll.ts";
 import { initLines, lineReady, reviewReady, reviewRows } from "../../../src/views/health/review-form.ts";
@@ -154,6 +154,15 @@ describe("manual entry validation", () => {
     expect(checkManual(draft({ unit: "furlong" }))).toEqual({ ok: false, why: "unit" });
     const ok = checkManual(draft({ unit: "[lb_av]" }));
     expect(ok.ok && ok.entry).toMatchObject({ metric: "loinc:29463-7", value: 68, unit: "[lb_av]" });
+  });
+
+  it("a body mass is typed in kg or lb only; other metrics keep every unit the database converts", () => {
+    expect(unitsOf(weight)).toEqual(["kg", "[lb_av]"]);
+    expect(unitsOf(hit("loinc:73708-0"))).toEqual(["kg", "[lb_av]"]);
+    expect(checkManual(draft({ unit: "mg" }))).toEqual({ ok: false, why: "unit" });
+    expect(checkManual(draft({ unit: "[oz_av]" }))).toEqual({ ok: false, why: "unit" });
+    const glucose = hit("loinc:2339-0");
+    expect(unitsOf(glucose)).toEqual(glucose.units);
   });
 
   it("a single-unit metric needs no choice and uses its own unit", () => {
