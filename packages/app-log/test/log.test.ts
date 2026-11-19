@@ -211,3 +211,35 @@ test("signer names the app here that signs a kind, for the list to name a kind n
   expect(api.signer("memo/note")).toEqual({ title: "备忘录" });
   expect(api.signer("note/text")).toBeUndefined();
 });
+
+test("nothing is read while nobody looks; the first look reads once, and records that arrive together are read once", async () => {
+  const { store, api } = await device(KEYS());
+  let reads = 0;
+  const query = store.query.bind(store);
+  store.query = async (q) => {
+    if (q.all === true && q.type === undefined) reads++;
+    return query(q);
+  };
+  // A new device takes in the city's records: the log's page is not open, so 日志 reads nothing.
+  for (const r of await three()) await store.accept(r.header, r.body);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(reads).toBe(0);
+  // Someone opens the page: one reading.
+  let told = 0;
+  const stop = api.watch(() => {
+    told++;
+  });
+  await settle(api, 3);
+  expect(reads).toBe(1);
+  // While it is open, a burst of records is read together, not once each.
+  const t = T + 10;
+  for (let i = 0; i < 5; i++) {
+    const r = await signed(alice, { by: ALICE, to: CITY, type: "note/text", key: `burst-${i}`, at: t + i }, { text: String(i) });
+    await store.accept(r.header, r.body);
+  }
+  await settle(api, 8);
+  expect(api.list()).toHaveLength(8);
+  expect(reads).toBeLessThanOrEqual(3);
+  expect(told).toBeGreaterThan(0);
+  stop();
+});

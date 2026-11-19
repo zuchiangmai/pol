@@ -108,6 +108,9 @@ function recordOf(header: Header, pending: boolean, refused: string | undefined,
   };
 }
 
+/** While the log is looked at, records that arrive together are read once per this many milliseconds. */
+const READ_MS = 250;
+
 export function apply(ctx: Context): void {
   const store: RecordClient = ctx.store;
   const kept: LogKept = { type: "", limit: PAGE, list: 0, frame: 0 };
@@ -117,6 +120,10 @@ export function apply(ctx: Context): void {
     listeners: new Set<() => void>(),
     reading: undefined as Promise<void> | undefined,
     again: false,
+    /** The store changed since the last reading: read again when someone looks. */
+    dirty: true,
+    /** A reading asked for while records keep arriving: one per READ_MS. */
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
   };
 
   const me = (): string => ctx.get("keys")?.did() ?? "";
@@ -132,7 +139,10 @@ export function apply(ctx: Context): void {
   };
 
   // Everything the store holds, read into memory; one read at a time, and once more when records changed during it.
+  // Only while someone looks at it (the log's page, or a call that needs it): reading every record on every change
+  // while a new device takes in the city's thousands of records kept its page busy for minutes.
   const readAll = async (): Promise<void> => {
+    m.dirty = false;
     const held = new Map<string, Held>();
     for (const r of await store.query({ all: true })) {
       held.set(r.cid.toString(), { record: recordOf(r.header, r.pending === true, undefined, r.body), header: r.header, body: r.body });
@@ -145,6 +155,8 @@ export function apply(ctx: Context): void {
     m.order = [...held.values()].map((h) => h.record).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
     tell();
   };
+  /** Reads again when the store changed since the last reading; what is held answers meanwhile. */
+  const fresh = (): Promise<void> => (m.dirty ? reload() : (m.reading ?? Promise.resolve()));
   const reload = (): Promise<void> => {
     if (m.reading) {
       m.again = true;
@@ -195,6 +207,7 @@ export function apply(ctx: Context): void {
   };
 
   const check = async (): Promise<LogCheck> => {
+    await fresh();
     await reload();
     let passed = 0;
     let unchecked = 0;
@@ -209,6 +222,7 @@ export function apply(ctx: Context): void {
   };
 
   const exportText = async (kind: LogExportKind): Promise<string> => {
+    await fresh();
     await reload();
     const who = me();
     const chosen = [...m.held.values()].filter((h) => kind === "all" || h.header.by === who);
@@ -252,6 +266,7 @@ export function apply(ctx: Context): void {
   };
 
   const stats = (): LogStats => {
+    void fresh();
     const who = me();
     let mine = 0;
     let pending = 0;
@@ -293,7 +308,10 @@ export function apply(ctx: Context): void {
   const api: LogApi = {
     me,
     kept,
-    list: () => m.order,
+    list: () => {
+      void fresh();
+      return m.order;
+    },
     get: (id) => m.held.get(id)?.record,
     json: (id) => {
       const h = m.held.get(id);
@@ -317,13 +335,24 @@ export function apply(ctx: Context): void {
     },
     watch: (changed) => {
       m.listeners.add(changed);
+      void fresh();
       return () => m.listeners.delete(changed);
     },
   };
 
-  void reload();
-  // Every record, so a watch with no filter; a person unlocked later sees the counts that are theirs.
-  store.watch({}, () => void reload());
+  // Every record, so a watch with no filter; a person unlocked later sees the counts that are theirs. Nothing is
+  // read while nobody looks; while someone does, a burst of changes is read once per READ_MS.
+  store.watch({}, () => {
+    m.dirty = true;
+    if (m.listeners.size === 0 || m.timer !== undefined) return;
+    m.timer = setTimeout(() => {
+      m.timer = undefined;
+      void reload();
+    }, READ_MS);
+  });
+  ctx.effect(() => () => {
+    if (m.timer !== undefined) clearTimeout(m.timer);
+  });
   ctx.on("keys/loaded", () => tell());
   ctx.slots.show("log", api);
 }

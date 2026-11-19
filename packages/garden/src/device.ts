@@ -39,6 +39,10 @@ interface Found {
   loading: boolean;
 }
 
+/** How long a person's space is taken as the host last said it; a failure, how long before the host is asked again. */
+const SPACE_MS = 30_000;
+const FAILED_MS = 10_000;
+
 export default class GardenClient extends Service implements AppFacing {
   static readonly inject = ["slots", "store"];
   static readonly about = { title: "园地", summary: "每位居民在城里的空间：名字、个人页、用量", version: pkg.version };
@@ -48,11 +52,20 @@ export default class GardenClient extends Service implements AppFacing {
   readonly [appSurface] = ["find", "of", "mine"];
   private readonly config: GardenConfig;
   private readonly found = new Map<string, Found>();
+  /**
+   * Each person's space as the host last said it, for SPACE_MS (a failure for FAILED_MS): the shell and 设置 ask on
+   * every redraw, and a new device redraws on every record it takes in. A name taken or changed forgets it at once.
+   */
+  private readonly spaces = new Map<string, { readonly until: number; readonly space: Promise<Space> }>();
 
   constructor(ctx: Context, config: GardenConfig) {
     super(ctx, "garden");
     this.config = config;
     ctx.slots.register("person.page", (props) => this.page(String(props.name ?? ""), typeof props.slug === "string" ? props.slug : ""));
+    // A name taken or let go changes what the host says of that person's space.
+    ctx.on("store/changed", (header) => {
+      if (header.type.startsWith("garden/")) this.spaces.delete(header.by);
+    });
   }
 
   /** The DID that holds a name in this city; undefined when no one does. */
@@ -69,10 +82,19 @@ export default class GardenClient extends Service implements AppFacing {
   }
 
   /** A person's space on this city's host: their name, what they keep, their quota. */
-  async of(did: string): Promise<Space> {
-    const res = await this.ask(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`);
-    if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${did}`);
-    return (await res.json()) as Space;
+  of(did: string): Promise<Space> {
+    const held = this.spaces.get(did);
+    if (held && Date.now() < held.until) return held.space;
+    const space = (async () => {
+      const res = await this.ask(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`);
+      if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${did}`);
+      return (await res.json()) as Space;
+    })();
+    this.spaces.set(did, { until: Date.now() + SPACE_MS, space });
+    space.catch(() => {
+      if (this.spaces.get(did)?.space === space) this.spaces.set(did, { until: Date.now() + FAILED_MS, space });
+    });
+    return space;
   }
 
   /** The space of the person on this device; undefined while no identity is unlocked. */
