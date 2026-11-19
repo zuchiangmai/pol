@@ -394,7 +394,9 @@ fi
 # ---- 9. the switch -------------------------------------------------------------------------
 
 on_machine "switch to $sha" <<'REMOTE'
-current=$(readlink -f /srv/pol 2>/dev/null || true)
+# -e, not -f: on the first release /srv/pol does not exist, and readlink -f
+# would still print "/srv/pol", making /srv/pol-previous point at /srv/pol.
+current=$(readlink -e /srv/pol 2>/dev/null || true)
 # The release that was live becomes the previous one, for rollback.sh.
 if [ -n "$current" ] && [ "$current" != "$RELEASE" ]; then sudo ln -sfn "$current" /srv/pol-previous; fi
 # One symlink, made beside and renamed over /srv/pol: the switch is a single rename.

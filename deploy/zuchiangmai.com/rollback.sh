@@ -94,8 +94,8 @@ curl -fsS -o /dev/null -w "V0.2 /_node %{http_code}\n" http://127.0.0.1:8000/_no
 REMOTE
 else
   on_machine "back to the previous release" <<'REMOTE'
-current=$(readlink -f /srv/pol 2>/dev/null || true)
-previous=$(readlink -f /srv/pol-previous 2>/dev/null || true)
+current=$(readlink -e /srv/pol 2>/dev/null || true)
+previous=$(readlink -e /srv/pol-previous 2>/dev/null || true)
 [ -n "$previous" ] && [ -d "$previous" ] || { echo "no previous release (/srv/pol-previous)" >&2; exit 1; }
 [ "$previous" != "$current" ] || { echo "the previous release is the live one" >&2; exit 1; }
 echo "from $current to $previous"
