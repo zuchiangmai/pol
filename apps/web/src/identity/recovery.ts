@@ -8,6 +8,7 @@
 // Zu keys are dropped, so a lost device signs nothing more; the person's other
 // devices are linked again from this one. The rotation keys stay as they were.
 
+import { domain } from "@pol/ui/words";
 import {
   type AuditEntry,
   base64urlDecode,
@@ -23,9 +24,12 @@ import {
 } from "@pol/zu";
 import type { Held } from "../keys.ts";
 
+const tId = domain("pol-identity");
+const tKernel = domain("kernel");
+
 export type Rotation = NonNullable<Held["rotation"]>;
 
-/** V0.2's sentence: the key exists only on this device, so leaving it would lose the identity. */
+/** V0.2's sentence (its source words; said in the person's words): the key exists only on this device, so leaving it would lose the identity. */
 export const NOT_SAVED = "本机未保存恢复密钥，请勿从本机退出";
 /** V0.2's sentence for a key that does not belong. */
 export const NO_MATCH = "恢复密钥不匹配";
@@ -65,7 +69,7 @@ export function typedBack(typed: string, rotation: Rotation): boolean {
 
 /** Why this device must not sign out now; undefined when it may. */
 export function signOutRefusal(held: Pick<Held, "rotation">): string | undefined {
-  return held.rotation ? NOT_SAVED : undefined;
+  return held.rotation ? tKernel(NOT_SAVED) : undefined;
 }
 
 /**
@@ -83,9 +87,9 @@ export async function signOut(held: Pick<Held, "rotation">, forget: () => Promis
 /** The operation in force: the last one the directory has not nullified. */
 export function latestOperation(log: readonly AuditEntry[]): PlcOperation {
   const entry = [...log].reverse().find((e) => !e.nullified);
-  if (!entry) throw new Error("目录里没有这个身份");
+  if (!entry) throw new Error(tId("目录里没有这个身份"));
   const op = normalizeOperation(entry.operation as PlcOperation);
-  if (op.type !== "plc_operation") throw new Error("这个身份已经停用");
+  if (op.type !== "plc_operation") throw new Error(tId("这个身份已经停用"));
   return op as PlcOperation;
 }
 
@@ -101,10 +105,11 @@ export interface RecoverEnv {
 export async function recover(did: string, key: Rotation, env: RecoverEnv): Promise<Held> {
   const log = await env.log(did);
   const check = checkLog(did, log);
-  if (!check.ok) throw new Error(`目录里这个身份的记录核对不上（${check.why}）`);
+  if (!check.ok) throw new Error(tId("目录里这个身份的记录核对不上（{why}）", { why: check.why }));
   const latest = latestOperation(log);
   const signer = rotationKey(key.curve, key.secret);
-  if (!latest.rotationKeys.includes(signer.didKey)) throw new Error(NO_MATCH);
+  if (!latest.rotationKeys.includes(signer.didKey)) throw new Error(tKernel(NO_MATCH));
+
   const secret = (env.newSecret ?? randomSecretKey)();
   const op = await updateOperation(latest, { zuKeys: [toMultikey(publicKeyOf(secret))] }, signer);
   await env.submit(did, op);

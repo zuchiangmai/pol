@@ -4,6 +4,10 @@
 // another app; on a page opened straight from a link there is none, and it
 // goes to the desktop.
 
+import { domain } from "@pol/ui/words";
+
+const tOs = domain("os");
+
 /** What the shell keeps in a history entry: where it was opened from, and where it was scrolled to when left. */
 export interface Entry {
   readonly from?: string;
@@ -35,4 +39,4 @@ export function back(go: (path: string) => void, h: Pick<History, "state" | "bac
 }
 
 /** What the back button says it does. */
-export const backTitle = (state: unknown): string => (cameFrom(state) === undefined ? "返回桌面" : "返回");
+export const backTitle = (state: unknown): string => (cameFrom(state) === undefined ? tOs("返回桌面") : tOs("返回"));

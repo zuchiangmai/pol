@@ -3,9 +3,9 @@
 // city's model, which looks things up on this device and lays cards in the
 // conversation. What is records or this device's own is here and works: the
 // city's events, the reminders and the conversation, both kept on this device
-// only. What pol does not give apps yet is here too, with the shape V0.2's
-// view called it with, and throws: the city's model (`ask`, `policy`) and
-// other apps' abilities (`act`).
+// only. The city's model (`ask`, `policy`) is its AI service, when it runs
+// one. What pol does not give apps yet is here too, with the shape V0.2's
+// view called it with, and throws: other apps' abilities (`act`).
 //
 // Readers answer at once from what the app has already read; `subscribe`
 // says when the answers changed.
@@ -123,9 +123,12 @@ export interface AideApi {
   /** The abilities other apps offer in the city `city`. pol has none to offer yet: empty. */
   abilities(query: { readonly city: string }): readonly AideAbility[];
 
-  /** Whether the city lets this person use its model (V0.2's ai.policy). Waits for the city's AI service: throws. */
+  /** Whether the city runs its model (V0.2's ai.policy); whether it lets this person use it, the host says when asked. */
   policy(): Promise<{ readonly on: boolean }>;
-  /** One round with the city's model: the messages so far and the tools in, the model's next message out. Waits for the city's AI service: throws. */
+  /**
+   * One round with the city's model: the messages so far and the tools in, the model's next message out. The app
+   * adds V0.2's rules as the system message. Rejects with the service's failure, or 本城尚未启用助手 without it.
+   */
   ask(request: AideRequest): Promise<AideMessage>;
   /** Calls an ability another app offers, by name (V0.2's os.act, as "events.join" with { event }). Waits for calls between apps: throws. */
   act(name: string, args: Readonly<Record<string, unknown>>): Promise<AideActResult>;

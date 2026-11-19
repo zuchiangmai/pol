@@ -7,7 +7,7 @@
 }
 #desk .tile small {
   position: absolute;
-  left: 12%;
+  inset-inline-start: 12%;
   bottom: 5%;
   font-size: 12px;
   opacity: 0.8;
@@ -19,7 +19,7 @@
 #desk .tile-dot {
   position: absolute;
   top: 8%;
-  right: 8%;
+  inset-inline-end: 8%;
   width: clamp(16px, 7cqi, 20px);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -32,7 +32,7 @@
   --b: clamp(32px, 10cqi, 44px);
   position: absolute;
   top: 6%;
-  right: 6%;
+  inset-inline-end: 6%;
   min-width: var(--b);
   height: var(--b);
   padding: 0 calc(var(--b) / 4);

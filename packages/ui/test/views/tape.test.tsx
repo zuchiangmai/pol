@@ -111,7 +111,7 @@ const event = (key: string, title: string, start: number): TapeEvent => ({
 });
 
 /** What 录制 would hand over, kept in memory; it notes what the view asked it to do. */
-function deck() {
+function deck(stt = false) {
   const listeners = new Set<() => void>();
   const events = [event("near", "开幕夜", NOW - 60_000), event("far", "闭幕", NOW + 86_400_000)];
   let takes: TapeTake[] = [{ id: "did:zu:me~old", event: `${HOST}~far`, at: Date.UTC(2026, 10, 17), dur: 125_000, left: 2, block: "", pending: false }];
@@ -128,7 +128,9 @@ function deck() {
     takes: () => takes.map((t) => (t.id === "did:zu:me~new" ? { ...t, left: parts.length } : t)),
     storable: () => true,
     moderates: () => false,
-    sttOn: () => false,
+    sttOn: () => stt,
+    translates: () => false,
+    sent: () => 0,
     trTo: () => "",
     setTr: async () => {},
     watch(listener) {
@@ -139,23 +141,25 @@ function deck() {
       did.push(`begin ${id} ${take.mime}`);
       return "did:zu:me~new";
     },
-    async part(take, part) {
-      did.push(`part ${take} ${part.n}`);
+    async part(take, part, bytes) {
+      did.push(`part ${take} ${part.n} ${bytes.length}`);
       parts.push(part);
-    },
-    async keep() {
-      did.push("keep");
-      throw new Error("files are not carried yet");
+      return "bafkreifile";
     },
     async mark(take) {
       did.push(`mark ${take}`);
     },
-    async text() {},
-    async transcribe() {
-      throw new Error("speech-to-text is not carried yet");
+    async transcribe(take, n) {
+      did.push(`transcribe ${take} ${n}`);
+      return "job";
+    },
+    async heard(take, n, job) {
+      did.push(`heard ${take} ${n} ${job}`);
+      return { done: true, segs: [{ t: 0, d: 500, sp: "1-1", text: "大家好" }] };
     },
     async photo() {
-      throw new Error("files are not carried yet");
+      did.push("photo");
+      return "did:zu:me~pic";
     },
     async end(take, dur) {
       did.push(`end ${take}`);
@@ -240,10 +244,26 @@ test("the red key records the event through the app: a take, a mark, its file, a
 
   (box.querySelector(".tp-rec.stop") as HTMLElement).click();
   await drawn(box, ".tp-home");
-  await vi.waitFor(() => expect(did).toContain("keep"));
-  // The take is ended; its file is recorded and handed to the city, which cannot keep it yet: it stays 未上传.
+  // The take is ended; its file, with its bytes, is handed to the app, which keeps it here until the city has it: 未上传.
+  await vi.waitFor(() => expect(did).toContain("part did:zu:me~new 0 5"));
   expect(did).toContain("end did:zu:me~new");
-  expect(did.indexOf("part did:zu:me~new 0")).toBeLessThan(did.indexOf("keep"));
   await vi.waitFor(() => expect(box.querySelector(".tp-take .tp-chip")?.textContent).toBe("1 段未上传"));
   expect(said).toEqual(["已添加至本场活动"]);
+  // The city runs no speech-to-text here: nothing is handed to it.
+  expect(did.some((x) => x.startsWith("transcribe"))).toBe(false);
+});
+
+test("where the city transcribes, each kept part is handed to it and asked after until done; nothing to translate", async () => {
+  microphone();
+  const { api, did } = deck(true);
+  const box = await mount(api);
+  await drawn(box, ".tp-home");
+  expect(box.querySelector(".tp-tr")).toBeNull();
+  expect(box.querySelector(".tp-to")?.textContent).toBe("声音将发送至 Soniox 转写 · 录音保存至城的服务器");
+  (box.querySelector(".tp-rec") as HTMLElement).click();
+  await drawn(box, ".tp-live");
+  expect(box.querySelector(".tp-quiet")?.textContent).toBe("开始说话后显示文字");
+  (box.querySelector(".tp-rec.stop") as HTMLElement).click();
+  await vi.waitFor(() => expect(did).toContain("heard did:zu:me~new 0 job"));
+  expect(did.indexOf("part did:zu:me~new 0 5")).toBeLessThan(did.indexOf("transcribe did:zu:me~new 0"));
 });

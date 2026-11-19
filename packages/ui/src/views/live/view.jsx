@@ -121,13 +121,14 @@ function Slip({ os, api, e, a, run, alias, mod }) {
 
 /* 写一条：一张空白的纸条。窄的时候贴在底边，只有一行，点进去向上展开（匿名 / 署名、发布）；宽的时候一直展开，在最上面 */
 function Compose({ os, api, e }) {
-  const [text, setText] = useState(""), [named, setNamed] = useState(false), [focus, setFocus] = useState(false), [busy, setBusy] = useState(false);
+  /* pol: 署名 first. 匿名 needs an alias for the event, which pol does not have yet; it stays, and says so when pressed */
+  const [text, setText] = useState(""), [named, setNamed] = useState(true), [focus, setFocus] = useState(false), [busy, setBusy] = useState(false);
   const send = async (ev) => {
     ev.preventDefault();
     if (!text.trim() || busy) return;
     setBusy(true);
-    /* 发出去以后回到匿名：署名是这一条的事，下一条不跟着 */
-    try { await api.say(e, text, named); setText(""); setNamed(false); } catch (x) { os.toast(x.message, true); }
+    /* 发出去以后回到署名（V0.2 回到匿名；pol 还没有化名，见上） */
+    try { await api.say(e, text, named); setText(""); setNamed(true); } catch (x) { os.toast(x.message, true); }
     setBusy(false);
   };
   /* 点这几个键时字还留在输入框里：不让输入框失去焦点（不然窄的时候纸条先收起来，这一下就点空了） */

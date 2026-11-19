@@ -2,6 +2,7 @@
 // for, from the device's kernel (link, sync, store, keys) and the upgrade row
 // of the device bundle (`ctx.upgrade`, packages/upgrade).
 
+import { domain } from "@pol/ui/words";
 import { FROM_TYPE } from "@pol/upgrade";
 import { type OldIdentity, readOld } from "@pol/upgrade/device";
 import { type DidResolver, secretKeySigner, submitOperation } from "@pol/zu";
@@ -11,6 +12,8 @@ import { type CarryResult, type ContinueEnv, claimsOf, type Found } from "./cont
 
 /** At most this many pages of the host's v02/from records are read before the answer counts as not had. */
 const MAX_PAGES = 50;
+
+const tId = domain("pol-identity");
 
 /** Asks the city's host, then this device's store, where an old identity went. */
 async function find(ctx: Context, city: string, oldId: string, pub: string): Promise<Found> {
@@ -45,7 +48,7 @@ async function find(ctx: Context, city: string, oldId: string, pub: string): Pro
 /** Signs again, as the person, what they wrote in V0.2 as `oldId`: the V0.2 records this browser keeps, and the host's. */
 export async function catchUp(ctx: Context, city: string, oldId: string): Promise<CarryResult> {
   const upgrade = ctx.get("upgrade");
-  if (!upgrade) throw new Error("这台设备没有升级用的插件");
+  if (!upgrade) throw new Error(tId("这台设备没有升级用的插件"));
   const lines = [...(await readOld(oldId)), ...(await upgrade.fromHost(oldId))];
   const { written, same, plan } = await upgrade.carryOver(oldId, city, lines);
   return { written, same, waiting: plan.waiting.length };
@@ -83,7 +86,8 @@ export function deviceEnv(ctx: Context, w: Wiring): ContinueEnv {
     },
     async carry(old: OldIdentity) {
       const upgrade = ctx.get("upgrade");
-      if (!upgrade) throw new Error("这台设备没有升级用的插件");
+      if (!upgrade) throw new Error(tId("这台设备没有升级用的插件"));
+
       await upgrade.link(old, w.city);
       return catchUp(ctx, w.city, old.id);
     },

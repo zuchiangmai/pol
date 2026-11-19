@@ -7,6 +7,8 @@
 // nothing answers is said to be so (pages.ts), never drawn as the desktop.
 // Nothing here touches the DOM.
 
+import { domain } from "@pol/ui/words";
+
 /** An address as the page has it: location, or a URL. */
 export interface Address {
   readonly pathname: string;
@@ -50,7 +52,14 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["tape", "录制"],
 ]);
 
+/** What a person calls one of V0.2's apps (V02_APPS) in their language: the name in the app's own manifest, as V0.2 translated it. */
+export const appTitle = (name: string): string => {
+  const title = V02_APPS.get(name);
+  return title === undefined ? name : domain(name)(title, { $ctx: "manifest.name" });
+};
+
 /** V0.2's pages whose content pol cannot read. */
+
 const V02_GONE: ReadonlySet<string> = new Set(["proof", "square", "saved.html"]);
 
 const decoded = (part: string): string => {

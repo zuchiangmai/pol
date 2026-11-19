@@ -5,7 +5,7 @@
 // answers at once, from what the app has already read: the view never waits.
 // `watch` says when the answer changed.
 
-/** How one piece of material is drawn on the wall. pol's archive holds links and notes; a note is drawn as V0.2's "text". */
+/** How one piece of material is drawn on the wall. A note is drawn as V0.2's "text"; a picture as "image", a document as "file". */
 export type MatKind = "image" | "deck" | "file" | "audio" | "link" | "qa" | "text";
 
 /** One piece of material an event left behind. */
@@ -16,8 +16,10 @@ export interface Material {
   title: string;
   /** For a note: its first stretch of text. Empty otherwise. */
   body: string;
-  /** A picture's address; pol's archive carries no pictures yet, so it is empty. */
+  /** The CID of its picture (a picture itself, a document's first page, a link's card picture), to show through os.file; "" for none. */
   pic: string;
+  /** The picture's media type. */
+  picType: string;
   /** The picture's own size; 0 when unknown. */
   w: number;
   h: number;
@@ -42,7 +44,7 @@ export interface Band {
   title: string;
   start: number;
   end: number;
-  /** The event's own time zone; pol's events carry none, so it is empty and the viewer's zone is used. */
+  /** The event's own time zone (IANA); empty when its host named none, and the viewer's zone is used. */
   tz: string;
   place: string;
   /** V0.2's phase: "upcoming", "due" (begun, not ended), "past", "cancelled". */

@@ -2,27 +2,23 @@
 // against (flows.js adds the page's side to the app's room), and the two boxes V0.2 filled on the event page.
 // A box another view leaves open is told the event by its owner, as V0.2's fills were: `sub`, else `id`.
 import { createElement, useEffect, useMemo, useRef } from "react";
-import { fillRecap, fillSays, follow, withFlows } from "./flows.js";
+import { fillRecap, fillSays, withFlows } from "./flows.js";
 import { LiveView, ReviewRow } from "./view.jsx";
 import "./live.css";
 
 const useApi = (os, api) => useMemo(() => withFlows(os, api), [os, api]);
 const eventOf = (props) => props.sub ?? props.id ?? "";
 
-/** The app's own page; V0.2's links to /live/… inside it move within the app. */
+/** The app's own page. Its V0.2 links (/live/…) are the shell's to follow. */
 export function LivePage(props) {
   const api = useApi(props.os, props.api);
-  const box = useRef(null);
-  useEffect(() => follow(props.os, box.current), [props.os]);
-  return createElement("div", { ref: box, style: { display: "contents" } }, createElement(LiveView, { ...props, api }));
+  return createElement(LiveView, { ...props, api });
 }
 
 /** 策展's line for an event (curate.review). */
 export function LiveReview(props) {
   const api = useApi(props.os, props.api);
-  const box = useRef(null);
-  useEffect(() => follow(props.os, box.current), [props.os]);
-  return createElement("div", { ref: box, style: { display: "contents" } }, createElement(ReviewRow, { ...props, sub: eventOf(props), api }));
+  return createElement(ReviewRow, { ...props, sub: eventOf(props), api });
 }
 
 function Filled({ os, api, id, fill }) {

@@ -1,6 +1,5 @@
-/* 黑客松's deck reader, V0.2's (sibian-os src/lib/deck.js), kept as it was except where it loads its two libraries:
-   pdfjs-dist 6.4.299 and pptxtojson 2.2.0 are not installed in pol, so openPdf and openPptx say so instead of
-   importing them. The deck's view (deck.jsx) then shows 无法预览此文件, as V0.2 did when a deck would not draw. */
+/* 黑客松's deck reader, V0.2's (sibian-os src/lib/deck.js), kept as it was: it loads pdfjs-dist 6.4.299 and
+   pptxtojson 2.2.0, installed in @pol/ui at V0.2's versions, when a deck is first opened. */
 /* 演示文稿：PDF、PPTX 在这台设备上逐页画出来（黑客松的项目页、档案馆的图文稿用），图文稿还要每页的字和第一页的封面。文件不出这台设备，也不连别的网站。
    - PDF：Mozilla 的 pdf.js（pdfjs-dist 的 legacy 版，老一点的浏览器也能跑），每一页画进一张 canvas。不画注释层（链接、表单），
      不让它用 eval 编字体（isEvalSupported: false）。
@@ -158,12 +157,54 @@ export async function openDeck(bytes, type) {
   return openPptx(bytes);
 }
 
-/* The two libraries are not installed in pol: say so. Once they are (the same versions as V0.2's, in @pol/ui),
-   V0.2's openPdf and openPptx come back as they were. */
-async function openPdf() {
-  throw new Error("the PDF reader (pdfjs-dist) is not installed");
+async function openPdf(bytes) {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")).default;
+  const doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false, disableAutoFetch: true }).promise;
+  const pages = new Map();
+  const page = async (i) => { if (!pages.has(i)) pages.set(i, await doc.getPage(i + 1)); return pages.get(i); };
+  const first = (await page(0)).getViewport({ scale: 1 });
+  /* 每张画布上一次还没画完的：同一张画布换页、换宽就不画旧的了；图文稿一屏有好几张画布，各画各的 */
+  const tasks = new WeakMap();
+  return {
+    kind: "pdf", count: doc.numPages,
+    ratio: () => first.height / first.width,
+    async draw(i, canvas, width) {
+      const p = await page(i), v1 = p.getViewport({ scale: 1 }), dpr = Math.min(3, globalThis.devicePixelRatio || 1);
+      const v = p.getViewport({ scale: (width / v1.width) * dpr });
+      try { tasks.get(canvas)?.cancel(); } catch (e) { /* 上一页还在画：不画了 */ }
+      canvas.width = Math.floor(v.width); canvas.height = Math.floor(v.height);
+      canvas.style.width = width + "px"; canvas.style.height = (v.height / dpr) + "px";
+      const task = p.render({ canvasContext: canvas.getContext("2d"), viewport: v, annotationMode: pdfjs.AnnotationMode.DISABLE });
+      tasks.set(canvas, task);
+      try { await task.promise; } catch (e) { if (e?.name !== "RenderingCancelledException") throw e; }
+    },
+    async text(i) {
+      try { const c = await (await page(i)).getTextContent(); return c.items.map((x) => x.str || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 20000); }
+      catch (e) { return ""; }
+    },
+    async cover(width = 640) {
+      const p = await page(0), v1 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: width / v1.width });
+      const c = document.createElement("canvas");
+      c.width = Math.floor(v.width); c.height = Math.floor(v.height);
+      await p.render({ canvasContext: c.getContext("2d"), viewport: v, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
+      return new Promise((ok) => c.toBlob((b) => ok(b), "image/webp", 0.82));
+    },
+    close: () => { try { doc.destroy(); } catch (e) { /* 已经关了 */ } },
+  };
 }
 
-async function openPptx() {
-  throw new Error("the PPTX reader (pptxtojson) is not installed");
+async function openPptx(bytes) {
+  const { parse } = await import("pptxtojson/dist/index.js");
+  const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const json = await parse(buf, { imageMode: "base64", videoMode: "none", audioMode: "none" });
+  const size = json.size || { width: 960, height: 540 }, slides = json.slides || [];
+  return {
+    kind: "pptx", count: slides.length,
+    ratio: () => num(size.height, 540) / num(size.width, 960),
+    draw(i, frame, width) { frame.srcdoc = slideDoc(slides[i], size, width / (num(size.width, 960) * PT)); },
+    text: async (i) => slideText(slides[i]),
+    cover: async () => null,
+    close: () => {},
+  };
 }

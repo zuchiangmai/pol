@@ -15,6 +15,7 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type City, readCity, type View, v } from "@pol/device";
+import { domain, fmt } from "@pol/ui/words";
 import { base64urlEncode, bodyCid, Cid, encode, fromHex, hasRole, INVITE_TYPE, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
@@ -33,6 +34,15 @@ export const inject = ["slots", "store", "keys"];
 
 /** While it is shown, the code is signed again this often (V0.2's REDO); the bar under it runs this long. */
 export const REDO_MS = 30_000;
+
+// V0.2's passport sentences in its domain, so their translations apply; pol's own in pol-passport (packages/ui words.ts).
+const tPassport = domain("passport");
+const tPol = domain("pol-passport");
+const tKernel = domain("kernel");
+const tEvents = domain("events");
+
+/** The button that claims a held invitation, as V0.2 described it to translators. */
+const CLAIM = { $ctx: "按钮：已经住在城里的人，把写了自己名字的待领签证领走" } as const;
 
 export interface Config {
   readonly city: string;
@@ -67,10 +77,13 @@ declare module "cordis" {
   }
 }
 
-/** A keepsake's day under its stamp, as V0.2 wrote it: 9月15日. */
+/** A keepsake's day under its stamp, in the person's language (9月15日, Sep 15), on the event's own calendar. */
 function monthDay(b: Badge): string {
-  const [, m = "", d = ""] = stampDate(b).split(".");
-  return `${Number(m)}月${Number(d)}日`;
+  try {
+    return fmt.dateTime(b.start, { month: "short", day: "numeric", timeZone: b.tz });
+  } catch {
+    return fmt.dateTime(b.start, { month: "short", day: "numeric" });
+  }
 }
 
 /** A city's hue on its visa page, from its DID, as V0.2 coloured each city's paper by its fingerprint. */
@@ -112,7 +125,9 @@ export function apply(ctx: Context, config: Config): void {
   let loadedAt = 0;
 
   const me = (): string | undefined => ctx.keys.did();
-  const label = (city: string): string => (city === config.city ? config.label : `${city.slice(0, 12)}…`);
+  // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
+  const here = (): string => (config.label === "本城" ? tPol("本城") : config.label);
+  const label = (city: string): string => (city === config.city ? here() : `${city.slice(0, 12)}…`);
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
   const add = (city: string): void => {
     if (!cities.includes(city)) cities.push(city);
@@ -194,7 +209,7 @@ export function apply(ctx: Context, config: Config): void {
     if (invite === "") return undefined;
     const inv = readInvitation(invite, city);
     if ("why" in inv) throw new Error(whyNot(inv.why));
-    if (inv.city !== city) throw new Error("这是另一座城的邀请");
+    if (inv.city !== city) throw new Error(tPol("这是另一座城的邀请"));
     return inv;
   }
 
@@ -222,12 +237,12 @@ export function apply(ctx: Context, config: Config): void {
   ctx.provide("passport", { joinWith } satisfies Passport);
 
   /** V0.2's 扫码: an invitation is taken, a 身份码 is checked and opens 相遇; anything else is said under the field. */
-  function scan(title = "扫码"): void {
+  function scan(title = tPassport("扫码")): void {
     if (typeof document === "undefined") return;
     openScanner(document, title, "", async (code) => {
       const text = code.trim();
-      if (text.startsWith("os:ticket:")) return "此码应由主办扫描";
-      if (text.startsWith("pol:meet:")) return "这是友人的码，请在「友人」中扫描";
+      if (text.startsWith("os:ticket:")) return tEvents("此码应由主办扫描");
+      if (text.startsWith("pol:meet:")) return tPol("这是友人的码，请在「友人」中扫描");
       const taken = await joinWith(text);
       if (!("error" in taken)) return true;
       if (taken.error !== whyNot("kind")) return taken.error;
@@ -242,10 +257,10 @@ export function apply(ctx: Context, config: Config): void {
   /** A code that shows who this person is, and the city they show it for. */
   async function code(city: string | undefined): Promise<string> {
     const did = me();
-    if (!did) throw new Error("没有身份");
+    if (!did) throw new Error(tPol("没有身份"));
     const body: ValueMap = city ? { city } : {};
     const keys = ctx.get("keys");
-    if (!keys) throw new Error("没有身份");
+    if (!keys) throw new Error(tPol("没有身份"));
     const header = await keys.sign({ by: did, type: PASSPORT_TYPE, key: crypto.randomUUID(), at: Date.now(), body: bodyCid(body) });
     return base64urlEncode(encode({ h: header, b: body }));
   }
@@ -258,12 +273,14 @@ export function apply(ctx: Context, config: Config): void {
   /** What 查验 says of a checked code, in one line (V0.2's words). */
   function said(got: Checked): string {
     if (!got.ok) return whyNotChecked(got.why);
-    const who = `是 ${got.who} 本人`;
-    if (!got.city) return `${who}。`;
-    const c = label(got.city.city);
-    if (got.city.standing === "unknown") return `${who}。无法读取${c}的记录，未能核实是否居民。`;
-    if (got.city.standing === "not") return `${who}，不是${c}居民。`;
-    return `${who}，${c}${got.city.standing === "coordinator" ? "协调者" : "居民"}。`;
+    const who = got.who;
+    if (!got.city) return tPol("是 {who} 本人。", { who });
+    const city = label(got.city.city);
+    if (got.city.standing === "unknown") return tPol("是 {who} 本人。无法读取{city}的记录，未能核实是否居民。", { who, city });
+    if (got.city.standing === "not") return tPol("是 {who} 本人，不是{city}居民。", { who, city });
+    return got.city.standing === "coordinator"
+      ? tPol("是 {who} 本人，{city}协调者。", { who, city })
+      : tPol("是 {who} 本人，{city}居民。", { who, city });
   }
 
   function act(fn: () => Promise<void>, onError: (text: string) => void): () => Promise<void> {
@@ -308,24 +325,15 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "article",
       { class: "pp-page pp-holder" },
-      v("p", { class: "pp-kicker" }, "护照"),
+      v("p", { class: "pp-kicker" }, tPassport("护照")),
       v("div", { class: "pp-photo" }, v("sigil", { value: did, size: 132 })),
-      v("h2", { class: "pp-name none" }, "持照人"),
+      v("h2", { class: "pp-name none" }, tPol("持照人")),
       v("p", { class: "pp-id mono" }, `${did.slice(0, 24)}…`),
       v(
         "dl",
         { class: "pp-facts" },
-        v("div", {}, v("dt", {}, "签证"), v("dd", {}, visas)),
-        v(
-          "div",
-          {},
-          v("dt", {}, "纪念章"),
-          v(
-            "dd",
-            {},
-            [...badges.values()].reduce((n, l) => n + l.length, 0),
-          ),
-        ),
+        v("div", {}, v("dt", {}, tPassport("签证")), v("dd", {}, fmt.number(visas))),
+        v("div", {}, v("dt", {}, tPassport("纪念章")), v("dd", {}, fmt.number([...badges.values()].reduce((n, l) => n + l.length, 0)))),
       ),
       v(
         "button",
@@ -336,7 +344,7 @@ export function apply(ctx: Context, config: Config): void {
             (t) => errors.set("me", t),
           ),
         },
-        "身份码",
+        tPassport("身份码"),
       ),
       errors.get("me") && v("p", { class: "pp-to" }, errors.get("me")),
       v(
@@ -353,13 +361,13 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "article",
       { class: "pp-page pp-holder pp-guest" },
-      v("p", { class: "pp-kicker" }, "护照"),
-      v("h2", { class: "pp-name" }, "欢迎"),
+      v("p", { class: "pp-kicker" }, tPassport("护照")),
+      v("h2", { class: "pp-name" }, tPassport("欢迎")),
       v(
         "div",
         { class: "pp-fork" },
-        v("a", { class: "pp-btn", href: "/new" }, "新建身份"),
-        v("a", { class: "pp-btn", href: "/receive" }, "登录已有账号"),
+        v("a", { class: "pp-btn", href: "/new" }, tPassport("新建身份")),
+        v("a", { class: "pp-btn", href: "/receive" }, tPassport("登录已有账号")),
       ),
     );
   }
@@ -373,7 +381,7 @@ export function apply(ctx: Context, config: Config): void {
     const visit = !resident && !inv;
     const error = errors.get(city);
     const by = inviters.get(city);
-    const line = town ? `${town.state.residents.size} 位居民` : loading ? "…" : "";
+    const line = town ? tPassport("{n} 位居民", { n: town.state.residents.size }) : loading ? "…" : "";
     const claim = v(
       "button",
       {
@@ -388,7 +396,7 @@ export function apply(ctx: Context, config: Config): void {
           (t) => errors.set(city, t),
         ),
       },
-      "领取签证",
+      tPassport("领取签证", CLAIM),
     );
     return v(
       "article",
@@ -405,8 +413,8 @@ export function apply(ctx: Context, config: Config): void {
           v(
             "p",
             { class: "pp-kicker" },
-            resident ? "签证" : inv ? "待领签证" : "参观",
-            city === config.city && [" ", v("span", { class: "pp-here" }, "当前所在")],
+            resident ? tPassport("签证") : inv ? tPassport("待领签证") : tPassport("参观"),
+            city === config.city && [" ", v("span", { class: "pp-here" }, tPassport("当前所在"))],
           ),
           v(
             "div",
@@ -416,11 +424,21 @@ export function apply(ctx: Context, config: Config): void {
               "div",
               { class: "grow" },
               v("h2", {}, label(city)),
-              v("p", {}, inv ? (by ? `${by.slice(0, 16)}… 邀请你` : "邀请你入城") : line),
+              v("p", {}, inv ? (by ? tPassport("{name} 邀请你", { name: `${by.slice(0, 16)}…` }) : tPol("邀请你入城")) : line),
             ),
           ),
           did && medalRow(city),
-          v("span", { class: "pp-seal" }, coordinator ? "协调者" : resident ? "居民" : inv ? "待领取" : "参观"),
+          v(
+            "span",
+            { class: "pp-seal" },
+            coordinator
+              ? tPassport("协调者")
+              : resident
+                ? tPassport("居民")
+                : inv
+                  ? tPassport("待领取", { $ctx: "护照上签证页的章：邀请给了，还没领" })
+                  : tPassport("参观"),
+          ),
           v(
             "div",
             { class: "pp-acts" },
@@ -434,20 +452,20 @@ export function apply(ctx: Context, config: Config): void {
                       (t) => errors.set(city, t),
                     ),
                   },
-                  "出示签证",
+                  tPassport("出示签证"),
                 )
               : inv
                 ? did
                   ? claim
                   : [
-                      v("a", { class: "pp-btn primary", href: "/new" }, "新建身份"),
-                      v("a", { class: "pp-btn", href: "/receive" }, "登录已有账号"),
+                      v("a", { class: "pp-btn primary", href: "/new" }, tPassport("新建身份")),
+                      v("a", { class: "pp-btn", href: "/receive" }, tPassport("登录已有账号")),
                     ]
                 : [
                     v(
                       "div",
                       { class: "field" },
-                      v("input", { placeholder: "邀请码（可不填）", value: invite, onInput: (t) => (invite = t.trim()) }),
+                      v("input", { placeholder: tPol("邀请码（可不填）"), value: invite, onInput: (t) => (invite = t.trim()) }),
                     ),
                     v(
                       "button",
@@ -462,12 +480,12 @@ export function apply(ctx: Context, config: Config): void {
                           (t) => errors.set(city, t),
                         ),
                       },
-                      "申请加入",
+                      tPassport("申请加入"),
                     ),
                   ],
           ),
-          inv && !did && v("p", { class: "pp-to" }, "新建身份或登录后领取签证"),
-          visit && v("p", { class: "pp-to" }, "发送至本城"),
+          inv && !did && v("p", { class: "pp-to" }, tPol("新建身份或登录后领取签证")),
+          visit && v("p", { class: "pp-to" }, tPassport("发送至本城")),
           error && v("p", { class: "pp-to" }, error),
         ),
         did && album(city),
@@ -495,7 +513,7 @@ export function apply(ctx: Context, config: Config): void {
             .reverse()
             .map(() => v("span", {}, v("sigil", { value: city, size: 22 }))),
         ),
-      v("span", {}, "纪念章 ", v("b", {}, list.length)),
+      v("span", {}, `${tPassport("纪念章")} `, v("b", {}, fmt.number(list.length))),
     );
   }
 
@@ -505,7 +523,7 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "div",
       { class: "pp-face pp-back" },
-      v("p", { class: "pp-kicker" }, "纪念章"),
+      v("p", { class: "pp-kicker" }, tPassport("纪念章")),
       v(
         "div",
         { class: "pp-city pp-album-head" },
@@ -521,12 +539,12 @@ export function apply(ctx: Context, config: Config): void {
                 "div",
                 { class: "pp-slot" },
                 v("span", { class: "pp-st" }, stamp(b, `No.${String(i + 1).padStart(2, "0")}`)),
-                v("b", {}, b.title || "未命名活动"),
+                v("b", {}, b.title || tPassport("未命名活动")),
                 v("span", { class: "pp-slot-d" }, monthDay(b)),
               ),
             ),
           )
-        : v("p", { class: "pp-empty" }, "暂无纪念章"),
+        : v("p", { class: "pp-empty" }, tPassport("暂无纪念章")),
       list.length > 0 &&
         v(
           "button",
@@ -537,7 +555,9 @@ export function apply(ctx: Context, config: Config): void {
               (t) => errors.set(`${city}/album`, t),
             ),
           },
-          "导出凭证",
+          tPassport("导出徽章", {
+            $ctx: "按钮：把这枚纪念章导出成 Open Badges 3.0 徽章（图里带着签名的凭证），放进别的徽章钱包",
+          }),
         ),
       errors.get(`${city}/album`) && v("p", { class: "pp-to" }, errors.get(`${city}/album`)),
       v(
@@ -548,7 +568,7 @@ export function apply(ctx: Context, config: Config): void {
             turned = undefined;
           },
         },
-        "返回签证页",
+        tPassport("返回签证页"),
       ),
     );
   }
@@ -579,7 +599,7 @@ export function apply(ctx: Context, config: Config): void {
                 "span",
                 { class: "pp-ds", vars: { "--h": hue(b.city) } },
                 v("small", {}, [...label(b.city)].slice(0, 8).join("")),
-                v("strong", {}, b.title || "未命名活动"),
+                v("strong", {}, b.title || tPassport("未命名活动")),
                 v("small", { class: "mono" }, stampDate(b)),
               ),
             ),
@@ -595,9 +615,9 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "article",
       { class: "pp-page pp-visa pp-stay", vars: { "--h": 210 } },
-      v("p", { class: "pp-kicker" }, "驻留凭证"),
-      v("p", { class: "pp-empty" }, "暂无驻留凭证"),
-      v("p", { class: "pp-to" }, "本城还没有驻留计划"),
+      v("p", { class: "pp-kicker" }, tPassport("驻留凭证")),
+      v("p", { class: "pp-empty" }, tPol("暂无驻留凭证")),
+      v("p", { class: "pp-to" }, tPassport("本城暂无驻留计划")),
     );
   }
 
@@ -605,16 +625,16 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "article",
       { class: "pp-page pp-blank" },
-      v("p", { class: "pp-kicker" }, "签证"),
-      v("p", { class: "pp-empty" }, "暂无签证"),
-      v("button", { class: "pp-btn primary", onClick: () => scan() }, "扫描邀请码"),
+      v("p", { class: "pp-kicker" }, tPassport("签证")),
+      v("p", { class: "pp-empty" }, tPassport("暂无签证")),
+      v("button", { class: "pp-btn primary", onClick: () => scan() }, tPassport("扫描邀请码")),
     );
   }
 
   /** The code, as V0.2 showed it: a sheet over the booklet, the navy card with a QR and a bar that runs until it is signed again. */
   function codeSheet(did: string, open: Shown): View {
     const town = open.city ? towns.get(open.city) : undefined;
-    const role = town && hasRole(town.state, did, "coordinator") ? "协调者" : "居民";
+    const coordinator = town !== undefined && hasRole(town.state, did, "coordinator");
     return v(
       "div",
       { class: "sheet-wrap on" },
@@ -625,17 +645,24 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "div",
           { class: "pp-code" },
-          v("p", { class: "pp-code-t" }, "身份码"),
+          v("p", { class: "pp-code-t" }, tPassport("身份码")),
           v(
             "div",
             { class: "pp-code-who" },
             v("b", {}, `${did.slice(0, 16)}…`),
-            open.city && v("span", { class: "pp-code-city" }, `${label(open.city)} · ${role}`),
+            open.city &&
+              v(
+                "span",
+                { class: "pp-code-city" },
+                coordinator
+                  ? tPassport("{city} · 协调者", { city: label(open.city) })
+                  : tPassport("{city} · 居民", { city: label(open.city) }),
+              ),
           ),
           v("div", { class: "pp-code-qr" }, v("qr", { value: open.text })),
           v("div", { class: "pp-code-bar" }, v("i", {})),
           v("p", { class: "pp-code-text mono" }, open.text),
-          v("div", { class: "pp-code-acts" }, v("button", { class: "link", onClick: () => close() }, "关闭")),
+          v("div", { class: "pp-code-acts" }, v("button", { class: "link", onClick: () => close() }, tKernel("关闭"))),
         ),
       ),
     );
@@ -645,8 +672,8 @@ export function apply(ctx: Context, config: Config): void {
     return v(
       "article",
       { class: "pp-page" },
-      v("p", { class: "pp-kicker" }, "身份码"),
-      v("div", { class: "field" }, v("input", { placeholder: "粘贴别人的码", value: pasted, onInput: (t) => (pasted = t) })),
+      v("p", { class: "pp-kicker" }, tPassport("身份码")),
+      v("div", { class: "field" }, v("input", { placeholder: tPol("粘贴别人的码"), value: pasted, onInput: (t) => (pasted = t) })),
       v(
         "button",
         {
@@ -660,9 +687,9 @@ export function apply(ctx: Context, config: Config): void {
             (t) => (checked = t),
           ),
         },
-        "验证",
+        tPol("验证"),
       ),
-      v("button", { class: "pp-btn", onClick: () => scan() }, "扫码"),
+      v("button", { class: "pp-btn", onClick: () => scan() }, tPassport("扫码")),
       checked && v("p", { class: "pp-to" }, checked),
     );
   }
@@ -682,15 +709,15 @@ export function apply(ctx: Context, config: Config): void {
           "button",
           {
             class: "pp-icon",
-            title: "返回护照",
+            title: tPassport("返回护照"),
             onClick: () => {
               met = undefined;
             },
           },
           v("icon", { name: "i-left" }),
         ),
-        v("span", { class: "pp-title" }, "相遇"),
-        v("button", { class: "pp-icon pp-scan-i", title: "扫码", onClick: () => scan() }),
+        v("span", { class: "pp-title" }, tPassport("相遇")),
+        v("button", { class: "pp-icon pp-scan-i", title: tPassport("扫码"), onClick: () => scan() }),
       ),
       v(
         "div",
@@ -701,7 +728,7 @@ export function apply(ctx: Context, config: Config): void {
           "p",
           {},
           v("span", { class: "mono" }, `${got.who.slice(0, 12)}…`),
-          age <= 30 ? chip("本人", "pp-ok") : chip(`${age} 秒前生成`, "pp-warn"),
+          age <= 30 ? chip(tPassport("本人"), "pp-ok") : chip(tPol("{n} 秒前生成", { n: age }), "pp-warn"),
         ),
       ),
       v(
@@ -712,19 +739,32 @@ export function apply(ctx: Context, config: Config): void {
             "div",
             { class: "pp-met-chips" },
             c.standing === "unknown"
-              ? v("span", { class: "pp-met-city" }, v("sigil", { value: c.city, size: 20 }), `${label(c.city)} · 未能核实`)
+              ? v(
+                  "span",
+                  { class: "pp-met-city" },
+                  v("sigil", { value: c.city, size: 20 }),
+                  tPol("{city} · 未能核实", { city: label(c.city) }),
+                )
               : c.standing === "not"
-                ? v("span", { class: "pp-met-city" }, v("sigil", { value: c.city, size: 20 }), `不是${label(c.city)}居民`)
+                ? v(
+                    "span",
+                    { class: "pp-met-city" },
+                    v("sigil", { value: c.city, size: 20 }),
+                    tPol("不是{city}居民", { city: label(c.city) }),
+                  )
                 : v(
                     "span",
                     { class: "pp-met-city" },
                     v("sigil", { value: c.city, size: 20 }),
-                    `${label(c.city)} · ${c.standing === "coordinator" ? "协调者" : "居民"}`,
+                    c.standing === "coordinator"
+                      ? tPassport("{city} · 协调者", { city: label(c.city) })
+                      : tPassport("{city} · 居民", { city: label(c.city) }),
                   ),
           ),
-        c?.standing === "unknown" && v("p", { class: "pp-met-where" }, `本机读不到${label(c.city)}的记录，是否居民未能核实`),
-        v("p", { class: "pp-met-where" }, "签名已按 TA 的身份文档核验"),
-        v("div", { class: "pp-met-links" }, v("button", { class: "link", onClick: () => scan() }, "扫码")),
+        c?.standing === "unknown" &&
+          v("p", { class: "pp-met-where" }, tPol("本机读不到{city}的记录，是否居民未能核实", { city: label(c.city) })),
+        v("p", { class: "pp-met-where" }, tPol("签名已按 TA 的身份文档核验")),
+        v("div", { class: "pp-met-links" }, v("button", { class: "link", onClick: () => scan() }, tPassport("扫码"))),
       ),
     );
   }
@@ -751,9 +791,9 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "header",
           { class: "pp-bar" },
-          v("a", { class: "home ghost", href: "/", title: "返回首页" }, v("icon", { name: "i-left" })),
-          v("span", { class: "pp-title" }, "护照"),
-          v("button", { class: "pp-icon pp-scan-i", title: "扫码", onClick: () => scan() }),
+          v("a", { class: "home ghost", href: "/", title: tPassport("返回桌面") }, v("icon", { name: "i-left" })),
+          v("span", { class: "pp-title" }, tPassport("护照")),
+          v("button", { class: "pp-icon pp-scan-i", title: tPassport("扫码"), onClick: () => scan() }),
         ),
         v(
           "div",
@@ -762,7 +802,7 @@ export function apply(ctx: Context, config: Config): void {
             "button",
             {
               class: "pp-flip prev",
-              title: "上一页",
+              title: tPassport("上一页"),
               onClick: () => {
                 page = Math.max(0, page - per);
               },
@@ -788,7 +828,8 @@ export function apply(ctx: Context, config: Config): void {
             "button",
             {
               class: "pp-flip next",
-              title: "下一页",
+              title: tPassport("下一页"),
+
               onClick: () => {
                 page = Math.min(last(did), page + per);
               },

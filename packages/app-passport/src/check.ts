@@ -15,6 +15,7 @@
 //      be unchecked, not denied.
 
 import type { City } from "@pol/device";
+import { domain } from "@pol/ui/words";
 import { base64urlDecode, bodyMatches, decode, encode, type Header, hasRole, type Value, type ValueMap } from "@pol/zu";
 
 export const PASSPORT_TYPE = "pol/passport";
@@ -78,9 +79,12 @@ export async function checkCode(text: string, w: CheckWith): Promise<Checked> {
   return { ok: true, who: h.by, at, city: { city, standing } };
 }
 
-/** What the checker reads when a code does not count (V0.2's words). */
+const tPassport = domain("passport");
+const tPol = domain("pol-passport");
+
+/** What the checker reads when a code does not count, in the person's words (V0.2's where it had them). */
 export function whyNotChecked(why: Exclude<Checked, { ok: true }>["why"]): string {
-  if (why === "old") return "这个码过期了。";
-  if (why === "future") return "码的时间无效";
-  return "这个码验不过。";
+  if (why === "old") return tPol("这个码过期了。");
+  if (why === "future") return tPassport("码的时间无效");
+  return tPol("这个码验不过。");
 }

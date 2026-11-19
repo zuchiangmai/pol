@@ -136,3 +136,65 @@ test("a note's text is cut as V0.2's wall cuts it", () => {
   expect(snip("  一  二\n三 ", 260)).toBe("一 二 三");
   expect(snip("一二三四", 2)).toBe("一二…");
 });
+
+test("the archive's pictures and documents are on the wall by their CIDs, less what was hidden or put away; the event's zone is read", async () => {
+  const device = start(plaza, { me: "did:zu:res", residents: ["did:zu:host", "did:zu:res"], now: NOW });
+  device.office("curator", ["did:zu:host"]);
+  device.office("coordinator", ["did:zu:coord"]);
+  device.seed("did:zu:host", { ...event("市集", NOW - DAY), body: { ...event("市集", NOW - DAY).body, tz: "Asia/Bangkok" } });
+  const file = (key: string, body: Record<string, unknown>) => ({
+    type: "arc/file",
+    key,
+    to: CITY,
+    at: NOW - HOUR,
+    body: { event: "did:zu:host~市集", ...body },
+  });
+  device.seed(
+    "did:zu:res",
+    file("p1", { kind: "image", title: "摊位", file: { cid: "bafkreistall", type: "image/jpeg", size: 9 }, w: 800, h: 600 }),
+  );
+  device.seed(
+    "did:zu:res",
+    file("d1", {
+      kind: "file",
+      title: "介绍",
+      file: { cid: "bafkreideck", type: "application/pdf", size: 9 },
+      pages: 12,
+      cover: { cid: "bafkreipage", type: "image/webp", size: 3, w: 640, h: 360 },
+    }),
+  );
+  // Hidden by a curator, put away by its author, kept to its author: none of these is on the wall.
+  device.seed("did:zu:res", file("p2", { kind: "image", title: "藏起来", file: { cid: "bafkreihid", type: "image/png", size: 1 } }));
+  device.seed("did:zu:host", { type: "arc/hide", key: "did:zu:res~p2", to: CITY, body: {} });
+  device.seed("did:zu:res", file("p3", { kind: "image", title: "收起来", file: { cid: "bafkreiaway", type: "image/png", size: 1 } }));
+  device.seed("did:zu:res", { type: "arc/mark", key: "did:zu:res~p3", to: CITY, body: { to: "drop" } });
+  device.seed(
+    "did:zu:res",
+    file("p4", { kind: "image", title: "自己看", private: true, file: { cid: "bafkreimine", type: "image/png", size: 1 } }),
+  );
+  // A link with its card picture.
+  device.seed("did:zu:res", {
+    type: "arc/item",
+    key: "l1",
+    to: CITY,
+    at: NOW - HOUR,
+    body: {
+      kind: "link",
+      title: "报道",
+      url: "https://example.org/n",
+      site: "例报",
+      event: "did:zu:host~市集",
+      pic: { cid: "bafkreicard", type: "image/png", size: 2, w: 1200, h: 630 },
+    },
+  });
+  const api = apiOn(device);
+  api.open();
+  await settle();
+  const [band] = api.view().bands;
+  expect(band?.tz).toBe("Asia/Bangkok");
+  expect(band?.mats.map((m) => [m.kind, m.title, m.pic, m.picType, m.w, m.h, m.pages, m.site])).toEqual([
+    ["image", "摊位", "bafkreistall", "image/jpeg", 800, 600, 0, ""],
+    ["file", "介绍", "bafkreipage", "image/webp", 640, 360, 12, ""],
+    ["link", "报道", "bafkreicard", "image/png", 1200, 630, 0, "例报"],
+  ]);
+});

@@ -330,7 +330,7 @@ test("each person is in one project: joining another moves them; leaving and wit
   await expect(api.edit(eventOf(api), b, project("再来"))).rejects.toThrow("未找到项目");
 });
 
-test("with no way to the city a project is kept on this device and says so; files and link cards wait for their services", async () => {
+test("with no way to the city a project and its deck are kept on this device and say so", async () => {
   const { device, api } = city({ offline: true });
   device.seed(HOST, { type: "hack/setup", key: EVENT, to: CITY, at: NOW, body: { criteria: ["创意"], judges: [JUDGE_1], open: true } });
   device.as(TEAM_A);
@@ -341,12 +341,62 @@ test("with no way to the city a project is kept on this device and says so; file
   await api.refresh();
   expect(api.state(eventOf(api)).byId.get(id)?.pending).toBe(false);
 
-  await expect(api.keepDeck(new Uint8Array([37, 80, 68, 70]), "application/pdf")).rejects.toThrow("files are not carried yet");
-  await expect(api.deckBytes({ file: "0".repeat(64), size: 4, type: "application/pdf", name: "a.pdf" })).rejects.toThrow(
-    "files are not carried yet",
-  );
-  await expect(api.linkCard("https://example.org")).rejects.toThrow("link cards are not fetched yet");
+  // A deck kept while away waits on this device; its record carries the blob reference, so the host takes it later.
+  device.online(false);
+  const deck = await api.keepDeck(new Uint8Array([37, 80, 68, 70, 1]), "application/pdf");
+  expect(device.files.get(deck.file)).toMatchObject({ type: "application/pdf", state: "pending" });
+  const p = api.state(eventOf(api)).byId.get(id);
+  if (!p) throw new Error("no project");
+  await api.edit(eventOf(api), id, { title: p.title, line: "", about: "", team: [], links: [], files: [{ ...deck, name: "演示.pdf" }] });
+  const edit = device.records("hack/edit")[0]?.body as { files: Record<string, unknown>[] };
+  expect(edit.files[0]).toMatchObject({ file: deck.file, size: 5, type: "application/pdf", name: "演示.pdf", blob: { $type: "blob" } });
+  expect(api.state(eventOf(api)).byId.get(id)?.files).toEqual([{ ...deck, name: "演示.pdf" }]);
+  // Read back from this device, as the deck's view does.
+  expect([...(await api.deckBytes({ ...deck, name: "演示.pdf" }))]).toEqual([37, 80, 68, 70, 1]);
+  device.online(true);
+  expect(device.files.get(deck.file)?.state).toBe("sent");
+  // Only PDF and PPTX; and a file no one has cannot be read.
+  await expect(api.keepDeck(new Uint8Array([1]), "image/png")).rejects.toThrow("仅支持 PDF 和 PPTX");
+  await expect(api.deckBytes({ file: "0".repeat(64), size: 4, type: "application/pdf", name: "a.pdf" })).rejects.toThrow("无法读取此文件");
+  // The city runs no link service here: there is no card, and nothing is asked.
+  expect(api.linksOn()).toBe(false);
+  expect(await api.linkCard("https://example.org")).toBeNull();
   expect(api.kind("application/pdf")).toBe("pdf");
+});
+
+test("link cards come from the city's link service; a co-host on the event's host list runs the hackathon too", async () => {
+  const device = start(hack, {
+    me: HOST,
+    roles: [],
+    now: NOW,
+    services: {
+      link: async (_call, input) => ({ url: input.url ?? "", kind: "page", title: " 项目主页 ", desc: "说明", site: "GitHub", image: "" }),
+    },
+  });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "hk",
+    to: CITY,
+    at: NOW - HOUR,
+    body: { title: "周末黑客松", start: NOW, end: NOW + 48 * HOUR, place: "", about: "" },
+  });
+  device.seed(HOST, { type: "ev/hosts", key: EVENT, to: CITY, at: NOW - HOUR + 1, body: { hosts: [HOST, TEAM_C] } });
+  const api = device.shown()?.api as Desk;
+  await api.refresh();
+  expect(api.linksOn()).toBe(true);
+  expect(await api.linkCard("https://example.org/p")).toEqual({ title: "项目主页", desc: "说明", site: "GitHub" });
+  expect(device.calls).toEqual([{ service: "link", call: "card", input: { url: "https://example.org/p" } }]);
+
+  const e = eventOf(api);
+  expect(e.hosts).toEqual([HOST, TEAM_C]);
+  device.as(TEAM_C);
+  expect(api.runs(e)).toBe(true);
+  await api.setup(e, { on: true, mode: "score", criteria, judges: [JUDGE_1], due: NOW + 24 * HOUR, team: 3 });
+  await api.refresh();
+  expect(api.state(eventOf(api)).on).toBe(true);
+  // Someone not on the list does not.
+  device.as(STRANGER);
+  expect(api.runs(eventOf(api))).toBe(false);
 });
 
 test("the app's own page, where no views are drawn, lists the hackathons and their projects", async () => {

@@ -69,7 +69,8 @@ test("handing an identity over: the same number on both pages, and the key is ta
   await flush(60);
   expect(giving.el.textContent).toContain("已交出");
 
-  expect(receiving.el.textContent).toContain("已登录设备上的数字是否一致？");
+  expect(receiving.el.textContent).toContain("请核对两台设备上的数字是否一致");
+
   expect(receiving.el.querySelector(".id-code")?.textContent).toBe(giverNumber);
   expect(receiving.el.textContent).toContain(did);
   expect(accepted).toEqual([]);

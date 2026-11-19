@@ -26,16 +26,16 @@ export interface EchoEvent {
   readonly title: string;
   readonly start: number;
   readonly end: number | null;
-  /** V0.2: the event's time zone. pol's events carry none: undefined, the viewer's zone. */
+  /** The IANA zone the event's times are written in; undefined when its host named none (the viewer's zone). */
   readonly tz: string | undefined;
   readonly place: string;
   readonly about: string;
-  /** V0.2: "link" for an event only those with the link see. pol has no such events: always "". */
-  readonly scope: "";
-  /** V0.2: the archive item that is its cover picture. pol's archive has no pictures yet: always "". */
-  readonly cover: "";
-  /** V0.2's state; pol's calendar gives "cancelled" or "". */
-  readonly state: "" | "cancelled";
+  /** "link" for an event only those with the link see (not listened for); "" otherwise. */
+  readonly scope: "" | "link";
+  /** The cover picture's CID; "" when it has none this device can name. */
+  readonly cover: string;
+  /** Started, ended or cancelled by a host; "" otherwise. */
+  readonly state: "" | "live" | "ended" | "cancelled";
 }
 
 /** Who a dot on the theatre is (V0.2 lib/echo.js whoOf). */
@@ -228,13 +228,15 @@ export interface EchoApi {
   stop(e: EchoEvent): Promise<void>;
   /** Waits for the city's echo service. */
   verdict(e: EchoEvent, id: string | readonly string[], v: "y" | "n" | ""): Promise<void>;
-  /** Waits for the city's echo service (an AI writes the web queries). */
+  /** Web queries the city's AI writes from the event and its terms (V0.2's prompt); rejects when the city runs no AI. */
   suggest(e: EchoEvent, plan: Partial<EchoPlan>): Promise<string[]>;
+  /** Whether the city runs its AI, for `suggest`. */
+  aiOn(): boolean;
   /** Waits for the city's echo service (it fetches the link's title and summary). */
   addLink(e: EchoEvent, url: string): Promise<void>;
   canHear(keys?: Readonly<Record<string, boolean>>): boolean;
-  /** The cover picture's address; "" while the archive has no pictures. */
-  coverOf(e: EchoEvent): string;
+  /** The cover picture, to show through os.file; null when the event has none. */
+  coverOf(e: EchoEvent): { readonly cid: string; readonly type: string } | null;
   /** Keeps the coordinator's note on this device. */
   note(e: EchoEvent, text: string): Promise<void>;
   /** Sets the event's category, a record to the city. */

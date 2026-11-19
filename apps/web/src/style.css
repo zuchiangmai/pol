@@ -365,7 +365,7 @@ a.back svg {
 }
 /* The install card opens under the 安装 button that asked for it, on the right. */
 .hero + .confirm {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Under a record in a list: its time, and at the end a word when it waits or was not kept (city.css). */
@@ -374,4 +374,11 @@ ul.records li .meta {
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
+}
+
+/* A language written right to left (<html dir="rtl">, packages/ui words.ts): the arrows that point back and on turn round. */
+[dir="rtl"] .v2bar > .sq svg,
+[dir="rtl"] .crumb svg,
+[dir="rtl"] .pp-bar .home svg {
+  transform: scaleX(-1);
 }

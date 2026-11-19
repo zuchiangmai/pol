@@ -118,9 +118,10 @@ function echo() {
     stop: fails,
     verdict: fails,
     suggest: fails,
+    aiOn: () => false,
     addLink: fails,
     canHear: () => true,
-    coverOf: () => "",
+    coverOf: (e) => (e.cover ? { cid: e.cover, type: "image/png" } : null),
     async note(_e, text) {
       calls.push(`note:${text}`);
     },
@@ -140,7 +141,7 @@ function echo() {
 }
 
 /** The shell's side, as src/os.ts gives it: a coordinator in 测试城. `went` is where os.go was asked to go. */
-function shell() {
+function shell(over: Partial<ViewOs> = {}) {
   const went: string[] = [];
   const city: OsCity = {
     id: CITY,
@@ -207,12 +208,13 @@ function shell() {
       differ: () => {},
     },
     circle: { on: off },
+    ...over,
   };
   return { os, went };
 }
 
-async function draw(api: EchoApi, sub: string) {
-  const { os, went } = shell();
+async function draw(api: EchoApi, sub: string, over: Partial<ViewOs> = {}) {
+  const { os, went } = shell(over);
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -246,7 +248,7 @@ test("the wall: each event a small theatre with its date, mark and numbers; the 
   expect(box.querySelector(".ec-tr:not(.head) [role=cell]:nth-child(5)")?.textContent).toBe("67%");
 });
 
-test("one event: its sentence and numbers, its category set through the app, and links followed inside", async () => {
+test("one event: its sentence and numbers, its category set through the app; its links are V0.2's addresses", async () => {
   const { api, calls } = echo();
   const { box, went } = await draw(api, `e/${TALK.id}`);
   expect(box.querySelector(".ec-title")?.textContent).toBe(TALK.title);
@@ -276,9 +278,27 @@ test("one event: its sentence and numbers, its category set through the app, and
   expect(calls).toContain("cat:讲座");
   expect(box.querySelector(".ec-tag.btn")?.textContent).toBe("讲座 ▾");
 
-  // V0.2's addresses are followed inside the page: the share card is this app's own address.
-  (box.querySelector(".ec-up .ec-link") as HTMLElement).click();
-  expect(went).toEqual([`echo/e/${TALK.id}/share`]);
+  // V0.2's addresses, for the shell to follow: the share card is this app's own address.
+  expect(box.querySelector(".ec-up .ec-link")?.getAttribute("href")).toBe(`/echo/e/${TALK.id}/share`);
+  expect(went).toEqual([]);
+});
+
+test("an event with a cover draws it through os.file, by its CID", async () => {
+  const { api } = echo();
+  const asked: string[] = [];
+  Object.assign(TALK, { cover: "bafkreicover" });
+  try {
+    const { box } = await draw(api, `e/${TALK.id}`, {
+      file: async (cid: string) => {
+        asked.push(cid);
+        return { url: "blob:cover", release: () => {} };
+      },
+    });
+    await vi.waitFor(() => expect(box.querySelector(".ec-poster.img img")?.getAttribute("src")).toBe("blob:cover"));
+    expect(asked).toEqual(["bafkreicover"]);
+  } finally {
+    Object.assign(TALK, { cover: "" });
+  }
 });
 
 test("starting a count says the city has no echo service, on the sheet", async () => {

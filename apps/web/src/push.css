@@ -185,7 +185,7 @@
   border-color: var(--accent);
 }
 .push .input .end {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-family: var(--ui);
   font-size: 0.76rem;
   color: var(--muted);

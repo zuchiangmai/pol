@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { domain } from "../../v02/lib/i18n.js";
-import { mediaPath } from "./lib/media.js";
+import { useFile } from "../../v02/file.tsx";
 
 const t = domain("hack");
 const PREV = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
@@ -74,7 +74,7 @@ function Show({ d, i, go, close, name }) {
     </div>, document.body);
 }
 
-export function Deck({ api, f }) {
+export function Deck({ os, api, f }) {
   const [d, setD] = useState(null), [bytes, setBytes] = useState(null), [bad, setBad] = useState(false);
   const [i, setI] = useState(0), [show, setShow] = useState(false);
   useEffect(() => {
@@ -87,10 +87,11 @@ export function Deck({ api, f }) {
     }).catch(() => { if (!off) setBad(true); });
     return () => { off = true; opened?.close(); };
   }, [f.file]);
-  /* 下载原文件：一开始就有，指着服务器上的那份（按下载给）；字节取到、验过指纹以后换成本机的 */
-  const [href, setHref] = useState(mediaPath(f.file));
+  /* 下载原文件：一开始就有，指着城的那份（pol: os.file, by its CID）；字节取到、验过指纹以后换成本机的 */
+  const kept = useFile(os, f.file, f.type);
+  const [href, setHref] = useState("");
   useEffect(() => {
-    if (!bytes) { setHref(mediaPath(f.file)); return; }
+    if (!bytes) { setHref(""); return; }
     const u = URL.createObjectURL(new Blob([bytes], { type: f.type }));
     setHref(u);
     return () => URL.revokeObjectURL(u);
@@ -108,7 +109,7 @@ export function Deck({ api, f }) {
         </> : null}
         <span className="hk-deck-name grow"><b>{f.name || kind}</b><span className="m">{kind} · {sizeOf(f.size)}</span></span>
         {d ? <button type="button" className="btn sm" onClick={() => setShow(true)}>{t("演示")}</button> : null}
-        <a className="btn sm ghost" href={href} download={f.name || "slides." + api.kind(f.type)}>{t("下载")}</a>
+        <a className="btn sm ghost" href={href || kept || undefined} download={f.name || "slides." + api.kind(f.type)}>{t("下载")}</a>
       </figcaption>
       {show && d ? <Show d={d} i={i} go={go} close={() => setShow(false)} name={f.name || kind} /> : null}
     </figure>);

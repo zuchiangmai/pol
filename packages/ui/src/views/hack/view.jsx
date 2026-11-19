@@ -153,7 +153,7 @@ function Project({ os, api, e, x, pid, run }) {
         {waiting.length && member ? <span className="m">{t("待加入 {n} 人", { n: waiting.length })}</span> : null}</div>
       {invited && open ? <div className="hk-row"><span className="grow"><b>{t("{name} 邀请你加入", { name: os.name(p.by) })}</b></span><button type="button" className="btn sm primary" onClick={run(() => api.join(e, p.id))}>{t("加入", { $ctx: "按钮：加入别人的项目队伍" })}</button></div> : null}
       {member && open ? <p className="hk-acts"><a className="btn sm" href={`/hack/${e.id}/p/${p.id}/edit`}>{t("编辑")}</a>{p.by !== me ? <button type="button" className="link" onClick={run(leave)}>{t("退出队伍")}</button> : null}</p> : null}
-      {p.files.map((f) => <Deck key={f.file} api={api} f={f} />)}
+      {p.files.map((f) => <Deck key={f.file} os={os} api={api} f={f} />)}
       {p.links.length ? <ul className="plain hk-links-l">{p.links.map((l) => <li key={l.url}><a className="hk-link" href={l.url} target="_blank" rel="noopener noreferrer">
         <b>{l.name || l.title || host(l.url)}</b>{l.desc ? <span className="hk-link-d">{l.desc}</span> : null}<span className="m">{l.site || host(l.url)}</span></a></li>)}</ul> : null}
       {p.about ? <div className="hk-about">{p.about}</div> : null}

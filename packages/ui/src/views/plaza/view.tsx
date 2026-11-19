@@ -10,13 +10,14 @@
 // (address plaza/pick) listing every event with material, one key each.
 // Laid out by the app's width (@container app >= 860px for the spine).
 // The app (market/plaza) keeps the records and the actions; this only
-// draws. One thing is pol's: a tap on a link moves with os.go, since the
-// shell does not follow V0.2's addresses by itself.
+// draws. pol's: pictures are files, drawn by their CID through os.file
+// (<FileImage>); V0.2's addresses in links are the shell's to follow; 居民
+// leads to the embassy's list of residents, which only coordinators have.
 
 import type { PlazaApi, PlazaState } from "@pol/app-kit/views/plaza";
-import type { MouseEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ViewOs as OsHandle } from "../../os.ts";
+import { FileImage } from "../../v02/file.tsx";
 import { domain } from "../../v02/lib/i18n.js";
 import { Raw, useFacts } from "../../v02/lib/live.jsx";
 import { Button } from "../../v02/ui/button.tsx";
@@ -103,18 +104,12 @@ export function PlazaView({ os, api, sub }: Props) {
     if (el && picking && el.clientWidth < WIDE) el.scrollTop = 0;
   }, [picking]);
 
-  // pol's: a link to a V0.2 address moves with os.go; one with a target (the residents' page) loads the page.
-  const follow = (e: MouseEvent<HTMLDivElement>) => {
-    const link = (e.target as Element).closest?.("a[href]");
-    const href = link?.getAttribute("href") ?? "";
-    if (!link || link.hasAttribute("target") || !href.startsWith("/") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    os.go(href.slice(1));
-  };
+  // pol: the city's residents are listed in the embassy, for its coordinators only; others get no link.
+  const me = os.me().id;
+  const residents = city !== null && me !== "" && os.city.can("manage", me, city.id);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: catches clicks on the links inside, which keep their own keys
-    <div className="frame pz-frame" ref={frame} onClick={follow}>
+    <div className="frame pz-frame" ref={frame}>
       <div className="pz">
         <header className="pz-bar">
           <button type="button" className="pz-home" data-home aria-label={t("返回桌面")}>
@@ -173,7 +168,7 @@ export function PlazaView({ os, api, sub }: Props) {
         {walls.length ? (
           <div className="pz-wall">
             {walls.map((b, i) => (
-              <BandView key={b.id} b={b} first={i === 0} w={box.w} wide={box.wide} />
+              <BandView key={b.id} os={os} b={b} first={i === 0} w={box.w} wide={box.wide} />
             ))}
           </div>
         ) : (
@@ -185,9 +180,9 @@ export function PlazaView({ os, api, sub }: Props) {
             {t("档案馆")}
             <Raw html={NEXT} />
           </a>
-          {/* The residents' page is not in the city (/square is a page the server gives): target, so the router lets the whole page go there. */}
-          {city ? (
-            <a className="pz-btn" href={`/square?city=${city.id.slice(0, 16)}`} target="_self">
+          {/* V0.2's residents' page (/square) is not in pol: the embassy's list of residents, which coordinators see. */}
+          {city && residents ? (
+            <a className="pz-btn" href={`/embassy/${city.id}/people`}>
               {t("居民")}
               <Raw html={NEXT} />
             </a>
@@ -200,7 +195,7 @@ export function PlazaView({ os, api, sub }: Props) {
 }
 
 // One band per event: the date on the left, its material in rows of one height on the right. What does not fit is told on the last tile.
-function BandView({ b, first, w, wide }: { b: Band; first: boolean; w: number; wide: boolean }) {
+function BandView({ os, b, first, w, wide }: { os: OsHandle; b: Band; first: boolean; w: number; wide: boolean }) {
   const { rows, hidden } = useMemo(() => layoutOf(b, w, wide, first), [b, first, w, wide]);
   const sub = [b.place, t("{n} 件素材", { n: b.count })].filter(Boolean).join(" · ");
   return (
@@ -230,7 +225,7 @@ function BandView({ b, first, w, wide }: { b: Band; first: boolean; w: number; w
           {rows.map((r, i) => (
             <div className="pz-row" key={r.items[0].m.id}>
               {r.items.map((x, k) => (
-                <Tile key={x.m.id} x={x} ev={b.id} more={hidden && i === rows.length - 1 && k === r.items.length - 1 ? hidden : 0} />
+                <Tile key={x.m.id} os={os} x={x} ev={b.id} more={hidden && i === rows.length - 1 && k === r.items.length - 1 ? hidden : 0} />
               ))}
             </div>
           ))}
@@ -241,8 +236,8 @@ function BandView({ b, first, w, wide }: { b: Band; first: boolean; w: number; w
 }
 
 // What a piece shows inside, by its kind. The 还有 N 件 on the last tile is Tile's, so it is never missed.
-function faceOf(m: Material) {
-  const pic = m.pic ? <img src={m.pic} alt="" loading="lazy" draggable={false} /> : null;
+function faceOf(os: OsHandle, m: Material) {
+  const pic = m.pic ? <FileImage os={os} cid={m.pic} type={m.picType} alt="" loading="lazy" draggable={false} /> : null;
   if (m.kind === "image") return { cls: "pz-tile", inner: pic };
   if (m.kind === "deck" || m.kind === "file")
     return {
@@ -318,9 +313,9 @@ function faceOf(m: Material) {
 }
 
 // One piece, drawn as it is; a tap opens it in the archive. The last one drawn says how many more there are.
-function Tile({ x, ev, more }: { x: Placed; ev: string; more: number }) {
+function Tile({ os, x, ev, more }: { os: OsHandle; x: Placed; ev: string; more: number }) {
   const { m } = x;
-  const { cls, inner } = faceOf(m);
+  const { cls, inner } = faceOf(os, m);
   return (
     <a className={cls} href={`/archive/c/${ev}/b/${m.id}`} style={{ width: x.w, height: x.h }} aria-label={m.title || kindName(m.kind)}>
       {inner}
@@ -360,10 +355,10 @@ function Pick({ os, api, bands, marks }: { os: OsHandle; api: PlazaApi; bands: B
         <ul className="pz-cands">
           {bands.map((b) => {
             const on = shown(b, marks);
-            const pic = b.mats.find((m) => m.pic)?.pic || "";
+            const pic = b.mats.find((m) => m.pic);
             return (
               <li key={b.id}>
-                <span className="pz-th">{pic ? <img src={pic} alt="" loading="lazy" draggable={false} /> : null}</span>
+                <span className="pz-th">{pic ? <FileImage os={os} cid={pic.pic} type={pic.picType} alt="" loading="lazy" draggable={false} /> : null}</span>
                 <span className="pz-ct">
                   <b dir="auto">{b.title || t("未命名活动")}</b>
                   <small>{`${mdOf(b)} · ${t("{n} 件素材", { n: b.count })}`}</small>

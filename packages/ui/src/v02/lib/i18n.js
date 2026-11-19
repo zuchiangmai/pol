@@ -361,6 +361,20 @@ fromCache();
 /* 存在这台设备上的译文是哪一版语言包挑出来的（没有存着的就是空串） */
 export const cachedRev = () => CACHED_REV;
 
+/* pol：换语言不刷新页面。记下选择（setPrefs），重算回退链，再载这条链要的语言包、挑译文（l10n/load.js 的 bootL10n）；
+   挑好了 use() 改 <html lang dir>、发 sibian:l10n，页面照新的字重画。语言包没载上就先用原文，不留上一门语言的字 */
+export async function applyPrefs(list) {
+  setPrefs(list);
+  CHAIN = chainOf(prefs());
+  try {
+    const { bootL10n } = await import("../l10n/load.js");
+    await bootL10n();
+  } catch (e) {
+    use(new Map(), { save: false });
+    throw e;
+  }
+}
+
 /* <html lang dir> 跟着回退链的第一个语言 */
 function page() {
   const el = globalThis.document?.documentElement;

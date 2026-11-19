@@ -25,10 +25,10 @@ export function withFlows(os, api) {
   const bytes = (f) => api.deckBytes(f);
   const open = async (b, type) => (await import("./lib/deck.js")).openDeck(b, type);
 
-  /* 链接卡片：住在城里的人请城替他取标题、摘要、网站名；取不到就只有网址 */
+  /* 链接卡片：住在城里的人请城替他取标题、摘要、网站名（城的链接服务，没开就没有）；取不到就只有网址 */
   const WALLED = /(^|\.)(xiaohongshu\.com|xhslink\.com|douyin\.com|weibo\.com|weibo\.cn|kuaishou\.com)$/i;
   async function cardOf(url) {
-    if (!api.resident()) return null;
+    if (!api.resident() || !api.linksOn()) return null;
     try { if (WALLED.test(new URL(url).hostname)) return null; } catch (x) { return null; }
     try { return await api.linkCard(url); } catch (x) { return null; }
   }
@@ -74,21 +74,4 @@ export function withFlows(os, api) {
     pickJudges: (e, on, done) => pick(e, { title: t("评委"), on, max: 12, from: judgesFrom, done }),
     pickTeam: (e, on, max, done) => pick(e, { title: t("队员"), on, max, from: teamFrom, done }),
   });
-}
-
-/* V0.2's views link by V0.2's addresses (/hack/<event>/p/<project>, /events/<event>). The shell knows /events only
-   as the app's first page; inside these views a click on such a link goes to that address with os.go, which keeps
-   the rest of the path. Links that open elsewhere (a new tab, a download) are left alone. */
-export function followLinks(os, root) {
-  const click = (ev) => {
-    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-    const a = ev.target instanceof Element ? ev.target.closest("a[href]") : null;
-    if (!a || !root.contains(a) || a.target || a.hasAttribute("download")) return;
-    const href = a.getAttribute("href") || "";
-    if (!/^\/(hack|events)(\/|$)/.test(href)) return;
-    ev.preventDefault();
-    os.go(href.slice(1));
-  };
-  root.addEventListener("click", click);
-  return () => root.removeEventListener("click", click);
 }

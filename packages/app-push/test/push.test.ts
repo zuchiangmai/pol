@@ -42,6 +42,12 @@ import {
 import { type Context, Service } from "cordis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
+// The page reads the person's words (@pol/ui/words); these tests read the source words, so the person reads Simplified Chinese.
+vi.hoisted(() => {
+  Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+
 const deviceVersion = (JSON.parse(readFileSync(new URL("../../device/package.json", import.meta.url), "utf8")) as { version: string })
   .version;
 const pushVersion = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -269,7 +275,7 @@ const SHIPPED = { name: "almanac", title: "历书", summary: "每天一条", ver
 // ---- the tests ----
 
 test("someone who is not a resident sees why, and cannot start a new app", async () => {
-  const page = await shows("push.page", "只有本城居民可以发布");
+  const page = await shows("push.page", "仅本城居民可发布");
   expect(button(page, "新应用")?.props.disabled).toBe(true);
 });
 
@@ -289,7 +295,7 @@ test("a resident picks a code file; what it needs is read from it, and its works
   expect(page).toContain("可以发布，安装者使用时报错");
   expect(page).toContain("events/event");
   expect(page).toContain("minutes/note");
-  expect(page).toContain("读、写");
+  expect(page).toContain("读和写");
   expect(page).toContain("工坊里的样子");
   expect(
     elements(draw("push.page"))
@@ -456,7 +462,7 @@ test("an app the city took down shows so, and takes no new version", async () =>
   device.ctx.get("keys")?.load(me);
 
   click(draw("push.page"), "出品");
-  await shows("push.page", "已被本城下架");
+  await shows("push.page", "已在本城下架");
   const row = elements(draw("push.page")).find((e) => e.props.class === "li" && text(e).includes("minutes"));
   row?.props.onClick?.();
   const page = draw("push.page");

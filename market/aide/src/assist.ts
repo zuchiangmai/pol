@@ -1,16 +1,25 @@
 // What 助手 hands to its view (V0.2's aide, packages/ui/src/views/aide): the
 // city's events from the shared calendar (kinds/events.ts), and the reminders
 // and the conversation, kept on this device only with ctx.data (never signed,
-// never sent). The model is the city's and calling another app's ability is
-// the kernel's: neither is given to apps yet, so those methods throw.
+// never sent). The model is the city's AI service (svc.ai, optional): one
+// round is the page's conversation and tools with V0.2's rules as the system
+// message (model.ts). Calling another app's ability is the kernel's and is
+// not given to apps yet, so `act` throws.
 //
 // The compartment has no timer and no clock of its own: reminders come due on
 // the view's side, and the time is ctx.clock's.
 
 import { type AppContext, type Happening, local, type PAGE_SERVICES, readCalendar, s } from "@pol/app-kit";
 import { AIDE_KEEP, AIDE_REMINDERS, type AideApi, type AideEvent, type AideReminder, type AideThread } from "@pol/app-kit/views/aide";
+import type { ValueMap } from "@pol/zu";
+import { ANSWER_TOKENS, clean, messageOf, roleOf, system } from "./model.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.ai">;
+
+/** Said when the city does not run its AI (V0.2's words: 本城尚未启用助手). */
+export const NO_AI = "本城尚未启用助手";
+/** The city's service takes at most 60 messages; the rules are one of them. */
+const ROUND_MSGS = 59;
 
 /** The longest conversation kept, as JSON text. */
 export const THREAD_MAX = 400_000;
@@ -159,11 +168,23 @@ export function assistOf(ctx: Ctx): AideApi {
       return () => void listeners.delete(listener);
     },
     abilities: () => [],
-    policy: async () => {
-      throw new Error("the city's AI service is not given to apps yet");
-    },
-    ask: async () => {
-      throw new Error("the city's AI service is not given to apps yet");
+    // Whether the city runs its AI; whether it lets this person use it is the host's to say when asked.
+    policy: async () => ({ on: ctx["svc.ai"] !== undefined }),
+    async ask(request) {
+      const ai = ctx["svc.ai"];
+      if (!ai) throw new Error(NO_AI);
+      const { messages, tools } = clean(request, ROUND_MSGS);
+      const city = ctx.city.now();
+      const role = roleOf(
+        city.me === undefined ? undefined : { coordinator: city.holders.coordinator.includes(city.me), resident: city.resident },
+      );
+      const answer = await ai.call("chat", {
+        messages: [{ role: "system", content: system(request, city.label, role) }, ...messages] as unknown as ValueMap[],
+        ...(tools.length > 0 ? { tools: tools as unknown as ValueMap[] } : {}),
+        max: ANSWER_TOKENS,
+        think: false,
+      });
+      return messageOf(answer);
     },
     act: async (name) => {
       throw new Error(`calling another app's ability (${name}) is not given to apps yet`);
