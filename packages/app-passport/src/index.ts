@@ -968,13 +968,18 @@ export function apply(ctx: Context, config: Config): void {
           v(
             "nav",
             { class: "pp-dots" },
+            // Each dot is a button to its page, so a screen reader names it by its number.
             all.map((_, i) =>
-              v("i", {
-                class: i >= page && i < page + per ? "on" : "",
-                onClick: () => {
-                  page = i - (i % per);
+              v(
+                "i",
+                {
+                  class: i >= page && i < page + per ? "on" : "",
+                  onClick: () => {
+                    page = i - (i % per);
+                  },
                 },
-              }),
+                spoken(tPol("第 {n} 页", { n: i + 1 })),
+              ),
             ),
           ),
         met && meeting(met),
