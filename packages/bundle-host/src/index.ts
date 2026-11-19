@@ -17,5 +17,13 @@ export const bundle = {
     { op: "insert", row: { id: "blobs", name: "@pol/host/blobs" } },
     { op: "insert", row: { id: "cities", name: "@pol/host/cities" } },
     { op: "insert", row: { id: "svc", name: "@pol/host/registry" } },
+    // The city's services (ARCHITECTURE.md "城的服务"): off until the city's patch turns one on.
+    // Provider keys come from the host's environment, named by each row's keyEnv.
+    { op: "insert", row: { id: "ai", name: "@pol/host/ai", config: {}, disabled: true } },
+    { op: "insert", row: { id: "stt", name: "@pol/host/stt", config: {}, disabled: true } },
+    { op: "insert", row: { id: "link", name: "@pol/host/link", config: {}, disabled: true } },
+    { op: "insert", row: { id: "geo", name: "@pol/host/geo", config: {}, disabled: true } },
+    { op: "insert", row: { id: "feed", name: "@pol/host/feed", config: {}, disabled: true } },
+    { op: "insert", row: { id: "sola", name: "@pol/host/sola", config: {}, disabled: true } },
   ],
 } as const satisfies Layer;

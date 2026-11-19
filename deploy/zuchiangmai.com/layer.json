@@ -1,0 +1,61 @@
+{
+  "source": "zuchiangmai.com",
+  "patches": [
+    {
+      "op": "config",
+      "id": "http",
+      "config": {
+        "port": 4100,
+        "hostname": "127.0.0.1",
+        "origins": ["https://zuchiangmai.com"]
+      }
+    },
+    {
+      "op": "config",
+      "id": "did",
+      "config": {
+        "data": "/srv/pol-data",
+        "directory": "<DID_DIRECTORY>",
+        "dev": false
+      }
+    },
+    {
+      "op": "config",
+      "id": "records",
+      "config": {
+        "data": "/srv/pol-data"
+      }
+    },
+    {
+      "op": "config",
+      "id": "auth",
+      "config": {
+        "loginPage": "https://zuchiangmai.com/login"
+      }
+    },
+    {
+      "op": "config",
+      "id": "cities",
+      "config": {
+        "keyFile": "/srv/pol-data/city.json",
+        "create": false,
+        "endpoint": "https://zuchiangmai.com",
+        "admit": "manual",
+        "name": "<CITY_NAME>",
+        "appoint": ["<FIRST_COORDINATOR_DID>"]
+      }
+    },
+    {
+      "op": "insert",
+      "row": {
+        "id": "garden",
+        "name": "@pol/garden/host",
+        "config": {
+          "quota": 200000000,
+          "guestQuota": 10000000,
+          "domain": ""
+        }
+      }
+    }
+  ]
+}

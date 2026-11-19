@@ -1,0 +1,326 @@
+// What 园地 hands to the view that came with pol (V0.2's editor): the draft
+// kept on this device only, what is published read from the records, and
+// publishing, which signs the pages, the site's index and the card.
+
+import { start, type TestDevice } from "@pol/app-kit/testing";
+import type { Draft, GardenApi, Published } from "@pol/app-kit/views/garden";
+import { expect, test } from "vitest";
+import * as garden from "../src/index.ts";
+
+const CITY = "did:zu:city";
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+};
+
+const apiOn = async (device: TestDevice): Promise<GardenApi> => {
+  const shown = device.shown();
+  expect(shown?.view).toBe("garden");
+  await settle();
+  return shown?.api as GardenApi;
+};
+
+/** The draft's home page with its first paragraph set to `text`. */
+const writeHome = (api: GardenApi, text: string): void =>
+  api.change(
+    (d: Draft) => {
+      const home = d.pages[d.root];
+      if (!home) return d;
+      let done = false;
+      const blocks = home.blocks.map((b) => {
+        if (done || b.type !== "paragraph") return b;
+        done = true;
+        return { ...b, content: [{ text }] };
+      });
+      return { ...d, pages: { ...d.pages, [d.root]: { ...home, blocks } } };
+    },
+    `text:${d0(api)}`,
+  );
+const d0 = (api: GardenApi): string => api.draft().root;
+/** The text of the home page's first paragraph. */
+const firstText = (api: GardenApi): unknown => api.draft().pages[api.draft().root]?.blocks.find((b) => b.type === "paragraph")?.content;
+
+test("a new site is V0.2's template, kept on this device only, and nothing is signed until the person publishes", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  device.seed("did:zu:ada", { type: "site/card", key: "card", to: CITY, body: { name: "阿达", bio: "种豆子。", links: [] } });
+  const api = await apiOn(device);
+  const d = api.draft();
+  const home = d.pages[d.root];
+  // The name as a heading, the bio, "最近在做", and a link to the second page, "关于".
+  expect(home?.blocks.map((b) => b.type)).toEqual(["heading", "paragraph", "heading", "paragraph", "pageLink", "paragraph"]);
+  expect(home?.blocks[0]?.content).toEqual([{ text: "阿达" }]);
+  expect(Object.values(d.pages).map((p) => p.title)).toContain("关于");
+  expect(api.publicationReady()).toBe(true);
+  expect(api.gardenPub()).toBeNull();
+  expect(api.shown()).toEqual({ kind: "", off: false, hidden: null });
+
+  writeHome(api, "第一段。");
+  await settle();
+  expect(api.draft().rev).toBe(1);
+  // Kept with ctx.data, sealed on this device; no record was written.
+  expect([...device.kept.keys()].some((k) => k.startsWith("garden/draft"))).toBe(true);
+  expect(device.records()).toHaveLength(1);
+
+  // Undo takes the step back; redo puts it again.
+  expect(api.undo()).toBe(true);
+  expect(firstText(api)).toEqual([{ text: "种豆子。" }]);
+  expect(api.redo()).toBe(true);
+  expect(firstText(api)).toEqual([{ text: "第一段。" }]);
+});
+
+test("the draft comes back from this device when the app opens again", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  writeHome(api, "留在本机。");
+  await settle();
+  const kept = [...device.kept].find(([k]) => k.startsWith("garden/draft"))?.[1];
+
+  // The app loads again on the same device: what it kept with ctx.data is there.
+  garden.apply(device.ctx as never);
+  const reopened = await apiOn(device);
+  expect(kept).toBeDefined();
+  expect(firstText(reopened)).toEqual([{ text: "留在本机。" }]);
+});
+
+test("a page is drafted, published, edited and published again, then taken down", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  writeHome(api, "第一段。");
+  expect(api.cardChanged()).toBe(true);
+
+  expect(await api.publish()).toEqual({ status: "done" });
+  const pages = device.records("site/page");
+  expect(pages).toHaveLength(2);
+  const home = pages.find((p) => p.header.key === api.draft().root);
+  // Each page keeps the plain fields every reader knows, and V0.2's blocks beside them.
+  expect(home?.body).toMatchObject({ title: "园地", home: true, pageTitle: "", order: 0 });
+  expect(String(home?.body?.text)).toContain("第一段。");
+  expect(Array.isArray(home?.body?.blocks)).toBe(true);
+  const [index] = device.records("site/index");
+  expect(index?.header).toMatchObject({ by: "did:zu:ada", key: "site", to: CITY });
+  expect(index?.body).toMatchObject({ kind: "garden", root: api.draft().root });
+  expect(device.records("site/card")[0]?.body).toMatchObject({ name: "园地", bio: "" });
+
+  const pub = api.gardenPub() as Published;
+  expect(pub.id).toBe(api.draft().based);
+  expect(api.draft().pubRev).toBe(api.draft().rev);
+  expect(pub.pages[pub.root]?.blocks.some((b) => b.content?.[0]?.text === "第一段。")).toBe(true);
+  expect(api.shown().kind).toBe("garden");
+  expect(api.cardChanged()).toBe(false);
+
+  // Edited: the draft is ahead of what is published, until it is published again.
+  device.tick(60_000);
+  writeHome(api, "改过的一段。");
+  expect(api.draft().rev).toBeGreaterThan(api.draft().pubRev ?? 0);
+  await api.publish();
+  expect(device.records("site/index")).toHaveLength(1);
+  expect(api.versions().map((v) => v.off)).toEqual([false, false]);
+  expect(String(device.records("site/page").find((p) => p.header.key === api.draft().root)?.body?.text)).toContain("改过的一段。");
+
+  // A page whose link was deleted is no longer part of the site: publishing takes it down.
+  api.change((d) => {
+    const root = d.pages[d.root];
+    if (!root) return d;
+    return { ...d, pages: { ...d.pages, [d.root]: { ...root, blocks: root.blocks.filter((b) => b.type !== "pageLink") } } };
+  });
+  expect(Object.keys(api.draft().pages)).toEqual([api.draft().root]);
+  device.tick(60_000);
+  await api.publish();
+  expect(device.records("site/page").map((p) => p.header.key)).toEqual([api.draft().root]);
+
+  // Taken down: a version that says off; the pages go, the history stays and the person still sees what was shown.
+  expect(await api.unpublish()).toBe(true);
+  expect(device.records("site/page")).toHaveLength(0);
+  expect(device.records("site/index")[0]?.body).toMatchObject({ off: true });
+  expect(api.shown()).toMatchObject({ kind: "", off: true });
+  expect(api.gardenOf(api.me).site?.off).toBeFalsy();
+  expect(api.versions()[0]?.off).toBe(true);
+
+  // Shown again: the last version is signed once more.
+  const hidden = api.shown().hidden;
+  if (!hidden) throw new Error("no version to show again");
+  await api.reshow(hidden.id);
+  expect(api.shown().kind).toBe("garden");
+  expect(device.records("site/page").map((p) => p.header.key)).toEqual([api.draft().root]);
+});
+
+test("a version from the history comes back into the draft, and clearing the draft goes back to what is published", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  writeHome(api, "第一版。");
+  await api.publish();
+  const first = api.gardenPub()?.id ?? "";
+  device.tick(60_000);
+  writeHome(api, "第二版。");
+  await api.publish();
+
+  expect(api.useVersion(first)).toBe(true);
+  const text = JSON.stringify(api.draft().pages[api.draft().root]);
+  expect(text).toContain("第一版。");
+  // Taken back into the draft: it is a change, and publishing it would make it the newest.
+  expect(api.draft().rev).toBeGreaterThan(api.draft().pubRev ?? 0);
+
+  await api.clearDraft();
+  expect(JSON.stringify(api.draft().pages[api.draft().root])).toContain("第二版。");
+});
+
+test("the card: the name and the bio, a drawn avatar, signed with the site when they changed", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  api.setProfile({ name: "阿达", bio: "种豆子。" });
+  api.setCard({ avatar: { style: "notionists", seed: "beans1" } });
+  expect(api.cardChanged()).toBe(true);
+  await api.publish();
+  expect(device.records("site/card")[0]?.body).toEqual({
+    name: "阿达",
+    bio: "种豆子。",
+    links: [],
+    avatar: { style: "notionists", seed: "beans1" },
+  });
+  expect(api.gardenOf(api.me).card?.body.name).toBe("阿达");
+  expect(api.gardenPub()?.name).toBe("阿达");
+  // The same card again is not signed again.
+  device.tick(1000);
+  await api.publish();
+  expect(device.records("site/card")).toHaveLength(1);
+});
+
+test("someone who does not live in the city cannot publish, and a site over the quota on the city's host is refused in the person's words", async () => {
+  const visitor = start(garden, { me: "did:zu:eve", resident: false });
+  const outside = await apiOn(visitor);
+  expect(outside.hosted()).toBe(false);
+  await expect(outside.publish()).rejects.toThrow("仅本城居民可发布");
+  expect(visitor.records()).toHaveLength(0);
+
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  // The city's host counts what the person keeps (ctx.garden); this person's space is full.
+  const ctx = device.ctx as unknown as { garden: { mine: () => Promise<unknown> } };
+  ctx.garden.mine = async () => ({ did: "did:zu:ada", name: null, used: 200_000_000, quota: 200_000_000, resident: true });
+  await expect(api.publish()).rejects.toThrow("空间不足，此服务器为你提供 190 MB");
+  expect(device.records("site/page")).toHaveLength(0);
+  expect(api.busy()).toBe(false);
+});
+
+test("written with no way to the city, the site is published at once and says it waits; once the city has it, it says nothing", async () => {
+  const device = start(garden, { me: "did:zu:ada", offline: true });
+  const api = await apiOn(device);
+  writeHome(api, "断网时写的。");
+  expect(await api.publish()).toEqual({ status: "done" });
+  expect(device.records("site/index")[0]?.pending).toBe(true);
+  expect(api.gardenPub()?.pending).toBe(true);
+  // Written here, so it counts as sent; what waits says so on itself.
+  expect(api.sentHere().has(api.gardenPub()?.id ?? "")).toBe(true);
+
+  device.online(true);
+  await settle();
+  expect(api.gardenPub()?.pending).toBe(false);
+});
+
+test("a picture waits for the file service: a site with one is not published, and says why", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  api.change((d) => {
+    const home = d.pages[d.root];
+    if (!home) return d;
+    const image = { id: "pic1", type: "image", props: { src: "data:image/png;base64,iVBORw0KGgo=", w: 1, h: 1, caption: "" } };
+    return { ...d, pages: { ...d.pages, [d.root]: { ...home, blocks: [image, ...home.blocks] } } };
+  });
+  await expect(api.publish()).rejects.toThrow("files are not carried yet");
+  expect(device.records("site/page")).toHaveLength(0);
+  await expect(api.keep(new Uint8Array([1]), "image/png")).rejects.toThrow("files are not carried yet");
+  expect(api.media("bafy")).toBe("");
+});
+
+test("someone's garden is read from what they signed, and a name leads to them", async () => {
+  const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada", "did:zu:bob"] });
+  const api = await apiOn(device);
+  api.setProfile({ name: "阿达", bio: "" });
+  await api.publish();
+
+  const bob = start(garden, { me: "did:zu:bob", residents: ["did:zu:ada", "did:zu:bob"] });
+  for (const { header, body } of device.records()) {
+    bob.seed(header.by, { type: header.type, key: header.key, to: header.to ?? CITY, at: Number(header.at), body: body ?? {} });
+  }
+  // Someone else's page at the same path is not hers.
+  bob.seed("did:zu:mallory", { type: "site/index", key: "site", to: CITY, body: { kind: "garden", root: "x", pages: ["x"], cids: [""] } });
+  const reader = await apiOn(bob);
+  const ada = reader.gardenOf("did:zu:ada");
+  expect(ada.status).toBe("ok");
+  expect(ada.site && !ada.site.off && ada.site.name).toBe("阿达");
+  expect(ada.plots.get("")).toBe("garden");
+  expect(reader.gardenOf("did:zu:mallory").site).toBeNull();
+  expect(await reader.resolve("nobody")).toEqual({ kind: "", id: "" });
+});
+
+test("a theme is kept as chosen and cleaned when it is signed: a retired one reads as polis, unreadable text is made readable", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  api.change((d) => ({ ...d, style: { theme: "neon", colors: { bg: "#000000", ink: "#111111", accent: "not a colour" }, font: "kai" } }));
+  // The draft keeps what was chosen; what is signed is cleaned.
+  expect(api.draft().style.theme).toBe("neon");
+  await api.publish();
+  expect(device.records("site/index")[0]?.body?.style).toEqual({ theme: "polis", colors: { bg: "#000000", ink: "#ffffff" }, font: "kai" });
+  expect(api.gardenPub()?.style.theme).toBe("polis");
+});
+
+test("an imported draft replaces this one, and undo brings this one back; what is not a draft is refused", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  const mine = api.draft();
+  const imported: Draft = {
+    ...mine,
+    root: "home",
+    pages: { home: { title: "", blocks: [{ id: "p1", type: "paragraph", content: [{ text: "导入的。" }] }] } },
+  };
+  api.swapIn(imported);
+  expect(firstText(api)).toEqual([{ text: "导入的。" }]);
+  expect(api.undo()).toBe(true);
+  expect(api.draft().root).toBe(mine.root);
+  expect(() => api.swapIn({ v: 9 } as unknown as Draft)).toThrow("无法读取此文件");
+});
+
+test("the guided tour is shown once on each device, and again when asked", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  expect(api.guide.get()).toBe("editor upload");
+  await api.guide.finish("editor");
+  expect(api.guide.get()).toBe("upload");
+  api.setPref("folded", ["b1"]);
+  garden.apply(device.ctx as never);
+  const again = await apiOn(device);
+  expect(again.guide.get()).toBe("upload");
+  expect(again.pref.folded).toEqual(["b1"]);
+  again.guide.start();
+  expect(again.guide.get()).toBe("editor upload");
+});
+
+test("another device's publish is taken up by a draft that has not changed here", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  writeHome(api, "这台设备写的。");
+  await api.publish();
+  const id = api.gardenPub()?.id ?? "";
+  // The same person publishes from elsewhere: a newer index, and a page in it.
+  device.tick(60_000);
+  const root = api.draft().root;
+  device.seed("did:zu:ada", {
+    type: "site/page",
+    key: root,
+    to: CITY,
+    body: {
+      title: "园地",
+      text: "别处写的。",
+      blocks: [{ id: "x1", type: "paragraph", content: [{ text: "别处写的。" }] }],
+      pageTitle: "",
+      home: true,
+      order: 0,
+    },
+  });
+  device.seed("did:zu:ada", { type: "site/index", key: "site", to: CITY, body: { kind: "garden", root, pages: [root], cids: [""] } });
+  device.online(true);
+  await settle();
+  expect(api.gardenPub()?.id).not.toBe(id);
+  expect(firstText(api)).toEqual([{ text: "别处写的。" }]);
+  expect(api.draft().based).toBe(api.gardenPub()?.id);
+});

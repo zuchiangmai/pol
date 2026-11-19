@@ -1,0 +1,156 @@
+# zuchiangmai.com
+
+pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.com 上替掉 V0.2（sibian-os）。在这之前只更新预览 https://polis.exe.xyz（`deploy/polis.exe.xyz/`）。这里的脚本都由运营者在自己的机器上运行；没有人运行，生产就不变。上线当天照 [RUNBOOK.md](RUNBOOK.md) 做。
+
+## V0.2 现在怎么跑
+
+仓库（sibian-os 的 `serve.py`、`server/`、`scripts/node/`、`docs/agents/release.md`）能看出的：
+
+- 服务端是 Python：`~/serve.py` 加旁边的 `~/server/`，自己听 `0.0.0.0:8000`，页面和接口都由它答，前面没有 nginx。systemd 单元 `site.service`（`Type=notify`，以家目录的用户跑）。
+- 页面是构建好的 `~/site`；落盘目录是 `~/hub-data`：中继的标签（`*.jsonl`）、身份的 DID 日志和见证人钥匙（`did/`，其中 `witness.key`、`city.key` 丢了就改不了迁移过的 DID）、文件（`files/`）、园地和代码网站（`sites/`）、日志链、名单。
+- 同网用的 iroh 中继：`iroh-relay.service`，听 `127.0.0.1:3340`，`serve.py` 把 `/relay` 的 WebSocket 转给它。
+- HTTPS 不在机器上：平台的代理把 https 转到 8000；自己装的机器用 V0.2 `install.sh --caddy` 装的 Caddy（`reverse_proxy 127.0.0.1:8000`）。
+- 线上是两台全功能节点，跑同一版，由发布控制器自动发布（门禁、构建、依次发两台、回滚）。
+
+仓库看不出、要问运营者的：
+
+1. zuchiangmai.com 现在指向哪一台机器，DNS 和证书由谁管；HTTPS 是平台代理给的还是 Caddy。
+2. 前面的代理给不给 `X-Forwarded-Proto`、`Host` 是不是原样转；SSE 长连接、100 MiB 上传在代理那一层有没有上限或超时。
+3. V0.3 装在 V0.2 那台机器上（下面按这样写），还是一台新机器（那就要换 DNS，不用停 V0.2 的端口）。
+4. 那台机器的 SSH 用户、`sudo` 免密、服务用户名，V0.2 的落盘目录的实际路径和大小、磁盘还剩多少。
+5. V0.2 的另一台节点上线后怎么办：照旧跑 V0.2，还是一起换。
+6. V0.2 的发布控制器什么时候停：不停的话，它会把 V0.2 再发回这台机器，盖掉 V0.3。
+7. 正式的 did:zu 目录（`DID_DIRECTORY`）是否已经在线、能收创世操作。
+
+## 机器上的布局
+
+| 路径 | 是什么 | 谁写 |
+|---|---|---|
+| `/srv/pol-releases/<提交>/` | 一次上线一份：`git archive` 的源码、构建好的页面 `site/`、`npm ci --omit=dev` 装的运行依赖、渲染好的 `layer.rendered.json` 和 `pol.service` | `deploy.sh` |
+| `/srv/pol` | 指向现在这一份的符号链接；换版本就是换这一个链接 | `deploy.sh`、`rollback.sh` |
+| `/srv/pol-previous` | 指向上一份，`rollback.sh` 退回它 | 同上 |
+| `/srv/pol-data/` | 主机的数据，跨版本保留：每人一个记录库、文件、名字表、城的钥匙 `city.json`。权限 `0700`，属服务用户 | pol 主机 |
+| `/srv/pol-backups/v02-<时间>/` | V0.2 落盘目录的副本、`MANIFEST.sha256`、`ABOUT`，只读 | `backup.sh` |
+| `/etc/systemd/system/pol.service` | 主机：`node apps/cli/src/main.ts --profile host --patch …/layer.rendered.json`，听 `127.0.0.1:4100` | `deploy.sh` |
+| `/etc/nginx/sites-enabled/pol` | `nginx.conf`：听 8000（V0.2 原来的端口），页面加 `/.well-known/` 转主机；具体路径在每份上线自带的 `locations.inc` | `deploy.sh`（切换时） |
+| `/etc/nginx/sites-enabled/pol-smoke` | `nginx-smoke.conf`：只在切换前的冒烟检查时有，`127.0.0.1:8090` | `deploy.sh`（查完就删） |
+
+前端选 nginx，和预览一样：V0.2 没有反向代理，是 Python 自己答。把 nginx 放在 V0.2 原来的 8000 端口上，前面不管是平台代理还是 Caddy 都不用动，切换只是 8000 上换了一个答话的。机器前面没有 HTTPS 时，用这里的 `Caddyfile`（和 V0.2 的 `--caddy` 一样，最小的一层：拿证书、HTTP 转 HTTPS、整条转给 nginx）。
+
+## 和预览一样的、不一样的
+
+一样：同一个源下放页面和主机；`/assets/` 永久缓存、页面和 `/sw.js`、`/precache.json` 每次都问；上一份的文件留在新一份旁边；Node 版本和安装方式；每次上线一个目录、一个符号链接；数据目录跨版本。
+
+| | 预览 polis.exe.xyz | 正式 zuchiangmai.com |
+|---|---|---|
+| profile | `dev`（带开发用的目录 `devdir`） | `host`，另插 `garden` 一行（dev profile 里才有） |
+| did:zu 目录 | 机器上的内存目录，页面经 `/directory/` 去 | 正式目录 `<DID_DIRECTORY>`，页面直接去；没有 `/directory/` |
+| DID 方法 | did:zu；`dev: false` | 同左；不收 did:web:localhost，没有 `.localhost` 句柄 |
+| 名字 | `/@名字`，不发句柄 | 同左：`garden.domain` 留空，不发 `<名字>.zuchiangmai.com`（要通配 DNS 和证书，等负责人定） |
+| 城 | 第一次启动自己建（`create: true`） | `create: false`；城只在第一次上线用 `--create-city` 建一次，钥匙在 `/srv/pol-data/city.json` |
+| 准入 | `open`：申请就准入 | `manual`：协调者准入 |
+| 第一位协调者、城名 | 写死在 `layer.json` | 占位 `<FIRST_COORDINATOR_DID>`、`<CITY_NAME>`，由运营者的值文件填（zumind 0141） |
+| 上限 | 文件 100 MiB，记录投递 8 MiB；配额照 garden 默认 | 同左，写明在 `layer.json`：居民 200 MB、非居民 10 MB；nginx 收 110 MiB |
+| 上线前检查 | 无，上线后 curl 两下 | 干净、在 main、已推送、`npm run verify`；新一份先在侧端口冒烟，过了才切换 |
+| 回滚 | 无 | `rollback.sh`：一步退回上一份；`--to-v02` 退回 V0.2 |
+| 备份 | 无 | 切换前 `backup.sh` 复制 V0.2 的落盘目录，带校验清单；`/srv/pol-data` 的定期备份见 RUNBOOK |
+| systemd 加固 | 无 | 照 V0.2 的 `site.service`：只写 `/srv/pol-data`，`UMask=0077` 等 |
+
+## 运营者要填的值
+
+写在仓库外的值文件里（默认 `~/.config/pol/zuchiangmai.com.env`，模板 `values.example.env`）。都不是秘密：城的钥匙在机器上生成，不出机器。
+
+| 占位 | 是什么 | 用在 |
+|---|---|---|
+| `<PROD_SSH_HOST>` | 生产机器的 SSH 目标（`用户@主机` 或 `~/.ssh/config` 的 Host） | `deploy.sh`、`rollback.sh` |
+| `<SERVICE_USER>` | 主机运行用的系统用户，`/srv/pol-data` 归它 | `pol.service`、`deploy.sh` |
+| `<DID_DIRECTORY>` | 正式 did:zu 目录的 https 源；页面构建和主机都用它 | `layer.json`、页面构建 |
+| `<CITY_NAME>` | 城的名字，主机以城的名义签（zumind 0141 的 polis，或负责人另定） | `layer.json` |
+| `<FIRST_COORDINATOR_DID>` | 第一位协调者的 did:zu，可多个，逗号隔开。身份要在正式目录里：本人在 V0.3 上线后升级或新建才有，所以第一次上线可以留空（`FIRST_COORDINATOR_DID=`，任命名单为空），本人有了 DID 再填上，跑 `deploy.sh --layer-only` | `layer.json` |
+| `<V02_DATA_DIR>` | V0.2 落盘目录的绝对路径（仓库里默认是服务用户家目录下的 `hub-data`） | `deploy.sh --first` |
+| `<V02_UNITS>` | V0.2 的 systemd 单元，空格隔开（仓库里是 `site.service iroh-relay.service`） | `deploy.sh --first`、`rollback.sh --to-v02` |
+
+`scripts/render-layer.ts` 把 `layer.json` 里整串是 `<名字>` 的值换掉，缺一个、形状不对（目录不是 https、DID 不是 did:zu）就报错，不出文件；渲染好的层再经 `parseLayer` 校验。
+
+## V0.2 的地址
+
+外面的链接还指着这些（V0.2 的 `server/handler.py`、`server/sites.py`、`src/sw.js`、各应用的分享链接）。每一条在 V0.3 是三种答法之一（`locations.inc`）：
+
+| V0.2 的地址 | 是什么 | V0.3 |
+|---|---|---|
+| `/`、`/passport` | 首页、护照 | 照常：页面 |
+| `/@<名字>` | 人名下的园地页 | 照常：页面画 `/@名字` |
+| `/@<名字>/<地块>/…` | 园地的地块、播客的节目页、代码网站 | 页面（画这个人的页；V0.2 地块的内容没有搬过来） |
+| `/@<名字>/<地块>/feed.xml` | 播客订阅 | `503`，`Retry-After: 86400`：播客应用遇到 404、410 会退订，503 只是暂时不在。等 V0.3 的播客应用出 feed（**待负责人定**） |
+| `/events/<编号>` 和其他内置应用 `/<应用>/…`（aide、archive、bulletin、clock、curate、echo、embassy、events、friends、garden、hack、health、health-desk、live、local、plaza、podcast、sleep、sola、tape） | 活动页等应用页 | `302` 到 `/app/<应用>/`；后面的 V0.2 编号丢掉，V0.3 里认不得（是否保留编号、改成 301，**待负责人定**） |
+| `/identity`、`/log`、`/kiln`、`/hall` | V0.2 的身份、日志、出品、大厅 | `302` 到 `/me`、`/notes`、`/push`、`/` |
+| `/join/…` | 邀请链接 | `410`，说明页 `v02-gone.html`：旧邀请新版读不了，请邀请人重发 |
+| `/visit/…` | 城的地址 | `410`，说明页 |
+| `/proof`、`/square`、`/saved.html` | 证明页、园地广场、存下的页 | `410`，说明页 |
+| `/u/<号>/did.jsonl`、`did-witness.json`、`whois.vp` | 人的 did:webvh 文档 | `410` JSON。V0.2 的身份不再能在网上解析；设备上的升级读的是本机的钥匙环，不靠它（zumind 0134：主机侧「只读地提供 V0.2 的封存」做好后改由它答） |
+| `/p/<号>/did.jsonl`、`vc`、`status/1` | 城的 did:webvh、凭证、状态表 | `410` JSON，同上 |
+| `/files/<指纹>`、`/sites/<号>/<指纹>` | 按指纹的文件、园地文件、播客音频 | `410` JSON。不从备份直接送：V0.2 送之前要查认领、封禁、草稿，nginx 查不了。等升级插件的主机侧 |
+| `/hub/`、`/relay`、`/near`、`/drop`、`/geo`、`/ping`、`/_node`、`/ns`、`/log/`、`/l10n/`、`/ai/`、`/stt/`、`/watcher/`、`/did/stamp`、`/pod/platform`、`/live/view`、`/city/keys` | V0.2 服务器的接口 | `410` JSON：`{"err":"gone",…}`，不回页面 |
+| `/.well-known/sibian`、`/.well-known/api-catalog` | V0.2 的自我介绍 | `410` JSON，指向 `/.well-known/zu-svc` |
+| `/manifest.webmanifest`、`/icon-*.png` | V0.2 的 PWA 清单和图标 | `404`；装在主屏上的照旧打开 `/`。V0.3 的页面还没有清单（**待补**） |
+| `/sw.js` | service worker | V0.3 的，接管 V0.2 的（下一节） |
+| `/assets/…` | V0.2 的带指纹文件 | `404`（V0.2 的页面切换后很快被换掉） |
+
+## V0.2 设备上的 service worker
+
+V0.2 和 V0.3 在同一个源下，都在 `/sw.js` 注册、作用域都是 `/`。一台装过 V0.2 的设备，切换以后：
+
+1. 第一次打开：V0.2 的 worker 还管着，城邦的页面它不上网，直接给存着的 V0.2 首页。V0.2 的页面这时去问 `/hub/` 这些接口，得到 410，显示连不上。几秒钟的事。
+2. 同一次导航，浏览器照规定去查 `/sw.js`（主脚本绕过 HTTP 缓存；nginx 也给 `no-cache`）。字节不同，就装 V0.3 的 worker：它取 `/precache.json` 列的文件，`skipWaiting()`，接手时 `clients.claim()`，开着的页面从此归它管。
+3. V0.2 的页面收到 `controllerchange`，它自己的 `src/lib/fresh.js` 会在不打断人的时候重新载入（在后台，或切回前台十五秒内没动手）；重新载入经 V0.3 的 worker 上网取页面，就是 V0.3 了。没有 fresh.js 的老页面，下一次打开就是 V0.3。
+4. V0.3 的页面读 V0.2 留在 IndexedDB 里的钥匙环（`sibian-os-keys`）和记录库（`os` 等），由升级插件迁移（zumind 0134）。**这些库谁也不删**：V0.3 的 worker 不碰 IndexedDB；nginx 不发 `Clear-Site-Data`（它的 `"storage"` 会连 IndexedDB 一起清掉）；部署脚本不碰客户端。
+
+V0.3 的 `apps/web/public/sw.js` 现在只管自己的缓存 `pol-page-v1`，V0.2 的缓存（`sibian-<版本>` 几份、`versions-v1`、`media-v1`）会一直留在设备上。功能上不碍事：V0.3 的 worker 只在自己的缓存里找。但它们占地方，存储吃紧时浏览器按源整体清除，会连 IndexedDB 一起清掉，正是升级要读的东西。所以建议 `sw.js` 在接手时删掉 V0.2 的版本缓存（改动见本目录的上线报告；改 `apps/web` 的人来改，这里不动）：
+
+```js
+// What V0.2 (sibian-os) kept at this origin: its release caches and its list of them.
+// Its IndexedDB is not touched here: the upgrade reads it.
+const V02_CACHE = (name) => name.startsWith("sibian-") || name === "versions-v1";
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const name of await caches.keys()) if (V02_CACHE(name)) await caches.delete(name);
+      await self.clients.claim();
+    })(),
+  );
+});
+```
+
+`media-v1`（V0.2 按指纹存的图片）先留着：升级插件也许要从里面取图；等升级插件定了再删（**待负责人定**）。
+
+退回 V0.2 时反过来：V0.2 的 `/sw.js` 字节不同，浏览器装回 V0.2 的 worker；它接手时只删 `sibian-` 开头的缓存，V0.3 的 `pol-page-v1` 留着不碍事，两边的 IndexedDB 都在。
+
+## 演练
+
+```sh
+scripts/rehearse-release.sh
+```
+
+在开发机上跑，只用 127.0.0.1，自己找空端口（避开 4100–4113、5173–5190、8970–8981）：构建一次；用一次性的值渲染正式的层，并确认留着占位、目录不是 https 的层会被拒；从正式的层以 `host` profile 起主机（只把端口、数据目录换到临时目录，另加一个本机的目录代替正式目录），第一次带 `--create-city`；`vite preview` 送页面；冒烟检查：页面 200、`zu-svc`、城的 DID 文档能解析、新建一个身份、写一条记录再读回来、名单上的协调者被准入并任命；照正式的样子重启再查，任命只签一次；照 `deploy.sh` 的侧端口做法，在数据副本上另起一份再查；在一个假的 V0.2 落盘目录上跑 `backup.sh` 的备份、核对、恢复；最后全停，临时目录和这次生成的构建产物都删掉，`git status --ignored` 前后一样。
+
+演练查不到的：nginx 的配置（本机没有 nginx；`deploy.sh` 在机器上 `nginx -t`，侧端口的冒烟带 `--headers` 查缓存头）、systemd、正式目录、前面的代理。
+
+## 文件
+
+| 文件 | 是什么 |
+|---|---|
+| `layer.json` | 正式的配置层，带占位 |
+| `values.example.env` | 运营者的值文件模板 |
+| `pol.service` | 主机的 systemd 单元 |
+| `nginx.conf`、`locations.inc` | 正式的 nginx 站点和它的路径规则 |
+| `nginx-smoke.conf` | 切换前冒烟用的侧端口站点 |
+| `v02-gone.html` | V0.2 旧链接的说明页 |
+| `Caddyfile` | 机器前面没有 HTTPS 时的最小前端 |
+| `deploy.sh` | 上线：门禁、构建、上传、侧端口冒烟、（第一次）停 V0.2 和备份、切换、再查；`--layer-only` 只换线上这一份的配置层；`--dry-run` 打出所有远端命令不执行 |
+| `rollback.sh` | 一步退回上一份，或 `--to-v02` 退回 V0.2 |
+| `backup.sh` | 复制 V0.2 的落盘目录，校验清单，核对和恢复 |
+| `RUNBOOK.md` | 上线当天的步骤 |
+| `../../scripts/render-layer.ts` | 填占位、出渲染好的层 |
+| `../../scripts/release-smoke.ts` | 冒烟检查 |
+| `../../scripts/rehearse-release.sh` | 演练 |

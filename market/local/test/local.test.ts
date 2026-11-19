@@ -20,5 +20,5 @@ test("text can be typed but not sent, and nothing is signed or kept", async () =
   await expect(device.click("发送")).rejects.toThrow("nothing to press");
   expect(device.records()).toHaveLength(0);
   expect(device.kept.size).toBe(0);
-  expect(local.grants).toEqual({});
+  expect(local.grants).toEqual({ data: { read: ["local/history"], write: ["local/history"] } });
 });

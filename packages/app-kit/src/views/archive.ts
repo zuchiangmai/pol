@@ -1,0 +1,283 @@
+// What 档案馆 hands to its view (ctx.slots.show("archive", api)). The view
+// came with pol and is V0.2's (packages/ui/src/views/archive/); this is what
+// it reads and does, in the shapes V0.2's index.js handed its view: a world
+// of channels (events and topics), blocks (materials), the connections
+// between them and the comments, folded from the city's records. Readers
+// answer at once from what the app has read; `watch` says when the answers
+// changed. Doers are async and decide in themselves who may do what.
+//
+// Ids: a channel's or a block's id is the SHA-256 (hex) of its record's ref
+// (`<did>~<key>`); an event's channel is the SHA-256 of the event's ref.
+
+/** What a block is. pol writes text, link, image and file; recordings, slides and live questions have no pol record yet. */
+export type ArcKind = "text" | "link" | "image" | "file" | "qa" | "audio" | "deck";
+
+/** Who shared a block: a person of the city, or a name written in (with a link, maybe). */
+export type ArcSharer = { readonly by: string } | { readonly who: string; readonly url?: string };
+
+/** A block, or a whole channel, placed into a channel. */
+export interface ArcConn {
+  readonly chan: string;
+  readonly block?: string;
+  readonly sub?: string;
+  readonly by: string;
+  readonly at: number;
+  /** The block's author placed it there too. */
+  readonly own: boolean;
+}
+
+/** A file a block holds: `file` is its content id. */
+export interface ArcFile {
+  readonly file: string;
+  readonly size: number;
+  readonly type: string;
+  readonly name: string;
+}
+
+export type ArcState = "open" | "hide" | "drop";
+
+export interface ArcBlock {
+  readonly id: string;
+  /** The record's ref, `<did>~<key>`. */
+  readonly ref: string;
+  readonly by: string;
+  readonly at: number;
+  readonly kind: ArcKind;
+  readonly title: string;
+  /** A text's words; for the other kinds, the caption. */
+  readonly body: string;
+  readonly url: string;
+  /** Where the picture is drawn from; "" while there is none to draw. */
+  readonly src: string;
+  readonly desc: string;
+  readonly site: string;
+  readonly w: number;
+  readonly h: number;
+  readonly ups: number;
+  readonly done: boolean;
+  readonly take: string;
+  readonly dur: number;
+  readonly files?: readonly ArcFile[];
+  readonly pages?: number;
+  /** The blocks it was made from (a poster's, minutes'). */
+  readonly from: readonly string[];
+  readonly in: readonly ArcConn[];
+  readonly state: ArcState;
+  readonly private: boolean;
+  readonly sharer: ArcSharer;
+  /** Written on this device and not yet kept by the city's host. */
+  readonly pending: boolean;
+}
+
+export interface ArcEvent {
+  readonly id: string;
+  readonly ref: string;
+  readonly host: string;
+  readonly at: number;
+  readonly title: string;
+  readonly about: string;
+  readonly start: number;
+  readonly end: number;
+  /** An IANA zone name for drawing its dates. */
+  readonly tz: string;
+  readonly place: string;
+  /** "" or "ok": on the calendar; "pending", "no": not. */
+  readonly review: "" | "ok" | "pending" | "no";
+  readonly state: "" | "cancelled";
+  /** The city it belongs to. */
+  readonly polis: string;
+  readonly scope?: string;
+  /** Who said they are coming. */
+  readonly going: ReadonlySet<string>;
+  /** Who the host saw there. */
+  readonly here: ReadonlySet<string>;
+}
+
+export interface ArcChan {
+  readonly id: string;
+  readonly ref: string;
+  readonly kind: "channel" | "set" | "event";
+  readonly by: string;
+  readonly at: number;
+  readonly updated: number;
+  readonly title: string;
+  readonly about: string;
+  /** A topic: open to everyone or only its owner; a set is closed; an event is "event". */
+  readonly status: "open" | "closed" | "event";
+  /** The city it belongs to; "" for none. */
+  readonly city: string;
+  readonly list: readonly ArcConn[];
+  readonly in: readonly ArcConn[];
+  readonly ev?: ArcEvent;
+  readonly byName?: string;
+  readonly pending: boolean;
+}
+
+export interface ArcComment {
+  readonly id: string;
+  readonly by: string;
+  readonly at: number;
+  readonly body: { readonly text: string };
+  readonly pending: boolean;
+}
+
+export interface ArcCity {
+  readonly id: string;
+  readonly name: string;
+  readonly members: ReadonlySet<string>;
+  readonly coordinators: ReadonlySet<string>;
+}
+
+export interface ArcWorld {
+  readonly chans: ReadonlyMap<string, ArcChan>;
+  readonly blocks: ReadonlyMap<string, ArcBlock>;
+  /** By `<chan id>|<block or channel id>`. */
+  readonly conns: ReadonlyMap<string, ArcConn>;
+  readonly comments: ReadonlyMap<string, readonly ArcComment[]>;
+  readonly cities: ReadonlyMap<string, ArcCity>;
+  readonly events: ReadonlyMap<string, ArcEvent>;
+}
+
+/** The city the person is in, as V0.2's view reads it. */
+export interface ArcHere {
+  readonly id: string;
+  readonly name: string;
+  readonly member: boolean;
+  readonly steward: boolean;
+}
+
+/** A place the person may add to, for the add sheet's 添加至. */
+export interface ArcDest {
+  readonly id: string;
+  readonly kind: "event" | "topic";
+  readonly title: string;
+  readonly start?: number;
+  readonly tz?: string;
+  /** PDFs and PPTX may go there (an event of the city the person may add to). */
+  readonly files: boolean;
+}
+
+export type ArcMarkTo = "open" | "hide" | "drop" | "mine";
+
+/** A link's card: what the page at the link says of itself. */
+export interface ArcCard {
+  readonly title?: string;
+  readonly desc?: string;
+  readonly site?: string;
+  readonly src?: string;
+  readonly w?: number;
+  readonly h?: number;
+}
+
+/** A picture to keep with a block: bytes the view has already made small. */
+export interface ArcPicture {
+  readonly bytes: Uint8Array;
+  readonly type: string;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** One item of the add sheet's tray, as the view hands it over. Files come as bytes the view has read. */
+export interface ArcNewItem {
+  readonly kind: "text" | "link" | "image" | "file";
+  readonly title?: string;
+  readonly body?: string;
+  readonly url?: string;
+  readonly desc?: string;
+  readonly site?: string;
+  /** AI tidy's one line for a link, kept as its caption. */
+  readonly tr?: string;
+  /** The link's card picture, or the image itself, or a file's first page. */
+  readonly picture?: ArcPicture;
+  /** A file's bytes (a PDF or PPTX). */
+  readonly bytes?: Uint8Array;
+  readonly type?: string;
+  readonly name?: string;
+  readonly pages?: number;
+  /** The blocks it was made from (minutes, a poster), by id. */
+  readonly from?: readonly string[];
+}
+
+/** Whether the city lets the person use its design assistant. */
+export interface ArcPolicy {
+  readonly on: boolean;
+  readonly vision: boolean;
+}
+
+/** A recording as V0.2's player reads it. pol keeps no parts or transcripts of recordings yet, so none is given. */
+export interface ArcTape {
+  readonly id: string;
+  readonly by: string;
+  readonly event: string;
+  readonly dur: number;
+  readonly segs: readonly { readonly t: number; readonly text: string }[];
+}
+
+/** A deck's page turns. */
+export interface ArcFlip {
+  readonly flips: readonly (readonly [number, number])[];
+  readonly end: number;
+}
+
+export interface ArchiveApi {
+  /** The person on this device; "" while no identity is unlocked. */
+  readonly me: string;
+  /** What this device remembers of how the person looks at the archive. */
+  readonly pref: Readonly<Record<string, unknown>>;
+  setPref(key: "person" | "tidy", value: string | boolean): void;
+  world(): ArcWorld;
+  here(): ArcHere | null;
+  /** Reads again. */
+  load(): void;
+  watch(listener: () => void): () => void;
+
+  canAdd(c: ArcChan, w: ArcWorld): boolean;
+  /** There is somewhere the person may add to. */
+  canAddSome(w: ArcWorld): boolean;
+  canTalk(w: ArcWorld, b: ArcBlock): boolean;
+  seen(w: ArcWorld, b: ArcBlock): boolean;
+  canMark(w: ArcWorld, b: ArcBlock, what?: ArcMarkTo): boolean;
+  canShare(w: ArcWorld, b: ArcBlock): boolean;
+  canFile(chanId: string, w?: ArcWorld): boolean;
+  /** The channel's records go nowhere but this device. In pol every record goes to the city: false. */
+  localOnly(id: string): boolean;
+  dests(w: ArcWorld, keep?: string): ArcDest[];
+  /** The links already in a channel the person can see. */
+  have(chanId: string, w: ArcWorld): string[];
+  /** Who may be picked as the sharer when adding to this channel: the person and its city's residents. */
+  people(w: ArcWorld, chanId: string): string[];
+  /** Who may be picked as a block's sharer: the person, its author and the residents of its cities. */
+  peopleOf(w: ArcWorld, b: ArcBlock): string[];
+  /** The design assistant's answer for the city of this channel; undefined until asked. */
+  aiPolicy(w: ArcWorld, chanId: string): ArcPolicy | undefined;
+  /** AI tidy may run for this destination. */
+  tidyOn(w: ArcWorld, chanId: string): boolean;
+
+  tapeOf(take: string, w?: ArcWorld): ArcTape | null;
+  decksOf(take: string, w: ArcWorld): ArcBlock[];
+  flipFor(b: ArcBlock, w: ArcWorld): ArcFlip | null;
+  versionsOf(b: ArcBlock, w: ArcWorld): (ArcFlip & { readonly id: string; readonly at: number; readonly by: string })[];
+  canDeck(tp: ArcTape | null, w?: ArcWorld): boolean;
+
+  /** A new topic; a set (only coordinators add to it) when `set`. Its id. */
+  newChannel(title: string, set?: boolean): Promise<string>;
+  /** Adds one item into a channel. Its id. */
+  addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
+  /** Places a block or a channel into a channel (`on`), or takes it out. */
+  connect(chanId: string, targetId: string, on: boolean): Promise<void>;
+  /** Changes one field: of a channel ("c": title, about, status) or of a block ("b": title, body, sharer). */
+  edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
+  setStatus(id: string, status: "open" | "closed"): Promise<void>;
+  comment(id: string, text: string): Promise<void>;
+  mark(id: string, to: ArcMarkTo): Promise<void>;
+  /** A link of the person's own with no card yet: asks for its card once. */
+  fillCard(b: ArcBlock): Promise<void>;
+  /** A link's card, or null when there is none to be had. */
+  card(url: string): Promise<ArcCard | null>;
+  /** A file's bytes, by its content id. */
+  readFile(cid: string): Promise<Uint8Array | undefined>;
+  /** Hands a request to the city's design assistant (poster, minutes, tidy). */
+  design(payload: unknown): Promise<unknown>;
+  /** Signs a deck's page turns. */
+  saveFlip(b: ArcBlock, flip: ArcFlip): Promise<void>;
+}

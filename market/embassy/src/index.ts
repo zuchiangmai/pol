@@ -18,7 +18,8 @@
 // what follows.
 
 import { type AppContext, ago, definePage, type Grants, newKey, PAGE_SERVICES, type Page, ui } from "@pol/app-kit";
-import { INVITE_TYPE, type Proposal, ROLE_TYPE, type Role, sha256, toHex, utf8 } from "@pol/zu";
+import { INVITE_TYPE, type Proposal, ROLE_TYPE, type Role, sha256, toHex } from "@pol/zu";
+import { embassyOf, SECRET_TYPE } from "./api.ts";
 import {
   type Act,
   admit,
@@ -39,10 +40,11 @@ import {
 } from "./town.ts";
 
 export const name = "embassy";
-export const inject = [...PAGE_SERVICES, "random"] as const;
-export const grants: Grants = { keys: { types: [ROLE_TYPE, INVITE_TYPE] } };
+export const inject = [...PAGE_SERVICES, "random", "data"] as const;
+// The secret of an invitation opened here stays on this device (ctx.data), so its link can be shown again (V0.2 kept it in its scratch).
+export const grants: Grants = { keys: { types: [ROLE_TYPE, INVITE_TYPE] }, data: { read: [SECRET_TYPE], write: [SECRET_TYPE] } };
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data">;
 
 interface State {
   town: Town | undefined;
@@ -55,6 +57,9 @@ interface State {
 const OFFICE: Record<Role, string> = { coordinator: "协调者", curator: "策展人", inviter: "邀请人" };
 
 export function apply(ctx: Ctx): void {
+  // Where the page draws views (packages/ui), 大使馆 is V0.2's embassy; elsewhere it is the page below.
+  ctx.slots.show("embassy", embassyOf(ctx));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     if (city.did !== "") page.set({ town: await readTown(ctx.store, city.did) });

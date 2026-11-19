@@ -145,6 +145,9 @@ document.head.append(Object.assign(document.createElement("style"), { textConten
 const cityStatus = mountCityStatus(device.ctx, { name: () => cityShown, sigil: (size) => sigilOf(city, size) });
 // 日志 is the shell's own page; it writes one type of record, through a plugin of its own that is granted that type.
 let noteStore: RecordClient | undefined;
+// In development the device can be looked at from the browser's console.
+if (DEV) Object.assign(globalThis, { polDevice: device });
+
 await device.ctx.intercept("keys", { types: [NOTE_TYPE] }).plugin({
   name: "shell.notes",
   inject: ["store"],

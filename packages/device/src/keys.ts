@@ -32,6 +32,10 @@ declare module "cordis" {
   interface Context {
     keys: KeyService;
   }
+  interface Events {
+    /** A run event: the person on this device is known now, or is another person now. */
+    "keys/loaded"(did: string): void;
+  }
 }
 
 export interface KeyServiceConfig {
@@ -107,6 +111,7 @@ export class KeyService extends Service implements AppFacing {
   /** Kernel only: the person and their signer, once the identity is unlocked. */
   load(identity: Identity): void {
     this.identity = identity;
+    this.ctx.emit("keys/loaded", identity.did);
   }
 
   /** Kernel only: the DID of the person on this device, once loaded. */

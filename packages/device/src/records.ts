@@ -196,6 +196,18 @@ export class RecordClient extends Service implements AppFacing {
     this.resolver = new DidResolver({ directory: config.directory, dev: config.dev, refreshMs: 0 });
     this.db = ctx.bail("store/db", config.name) ?? openRecordDb(config.keep, config.name);
     this.opened = this.open();
+    // An app reads who the person is along with the records (ctx.city.now().me) and reads again only when told of
+    // a change. The identity is unlocked after the apps have started, so every watcher is told then: what a
+    // query answers for this person may differ from what it answered for nobody.
+    ctx.on("keys/loaded", () => {
+      for (const watcher of [...this.m.watchers]) {
+        try {
+          watcher.changed();
+        } catch (err) {
+          this.home.logger("store").warn(err);
+        }
+      }
+    });
     ctx.effect(() => {
       const unwatch = this.db.watch((cid) => void this.reread(cid));
       return () => {

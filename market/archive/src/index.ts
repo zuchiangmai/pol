@@ -1,14 +1,16 @@
-// 档案馆: the city's archive of links and notes. Record types, all written to
-// the city:
-//   arc/item     by who added it; key newKey. Its adder removes it.
+// 档案馆: the city's archive. Record types, all written to the city:
+//   arc/item     a link or a note, by who added it; key newKey.
+//   arc/file     a picture or a document, by who added it; key newKey.
 //   arc/hide     by a curator or coordinator; key: the item's ref.
-//   arc/comment  by a resident; key newKey; body { item: <item ref>, text }.
-// Offices are judged where records are read: a hide counts only from someone
-// who holds curator or coordinator now (readArchive), and only they are shown
-// hidden items; a comment counts only from a resident.
+//   arc/mark     open, hide, drop or mine; key: the item's ref.
+//   arc/comment  key newKey; body { item: <item ref>, text }.
+//   arc/channel, arc/connect, arc/edit, arc/sharer: see records.ts.
+// Where the page draws views (packages/ui), 档案馆 is V0.2's archive, handed
+// what it reads and does by api.ts, its rules in fold.ts. Elsewhere it is
+// the page below: a hide there counts only from someone who holds curator or
+// coordinator now (readArchive), and a comment only from a resident.
 
 import {
-  type AppContext,
   ago,
   definePage,
   type Grants,
@@ -22,22 +24,24 @@ import {
   type Page,
   readArchive,
   readCalendar,
-  record,
   ref,
-  s,
   safeUrl,
   ui,
   v,
 } from "@pol/app-kit";
 
+import { archiveOf, type Ctx } from "./api.ts";
+import { Comments } from "./records.ts";
+
+export { Comments };
 export const name = "archive";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["arc/item", "arc/hide", "arc/comment"] } };
+export const inject = [...PAGE_SERVICES, "data"] as const;
+export const grants: Grants = {
+  keys: { types: ["arc/item", "arc/file", "arc/hide", "arc/mark", "arc/comment", "arc/channel", "arc/connect", "arc/edit", "arc/sharer"] },
+  data: { read: ["arc/pref"], write: ["arc/pref"] },
+};
 
-export const Comments = record("arc/comment", s.object({ item: s.string(600), text: s.text(2000) }));
 type Comment = Item<{ readonly item: string; readonly text: string }>;
-
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 type Kind = Material["kind"];
 
 interface Draft {
@@ -74,6 +78,9 @@ const tagsOf = (text: string): string[] =>
     .slice(0, 12);
 
 export function apply(ctx: Ctx): void {
+  // Where the page draws views (packages/ui), 档案馆 is V0.2's archive; elsewhere it is the page below.
+  ctx.slots.show("archive", archiveOf(ctx));
+
   const inOffice = (): boolean => {
     const { roles } = ctx.city.now();
     return roles.includes("curator") || roles.includes("coordinator");
