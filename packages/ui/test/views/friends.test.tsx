@@ -8,7 +8,7 @@
 import type { FriendPerson, FriendsApi, MeetCard } from "@pol/app-kit/views/friends";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { ViewOs } from "../../src/os.ts";
 import { Friends, linkOf } from "../../src/views/friends/friends.tsx";
 import type { ViewProps } from "../../src/views/types.ts";
@@ -136,14 +136,24 @@ function circle() {
 }
 
 function draw(api: FriendsApi, sub = "") {
-  const { os, went } = shell();
+  const { os, went, toasts } = shell();
   const props = { os, api, sub, renderSlot: () => null } as unknown as ViewProps<FriendsApi>;
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
   act(() => root.render(<Friends {...props} />));
-  return { box, went };
+  return { box, went, toasts };
+}
+
+/** What the page wrote to the clipboard. */
+function clipboard(): string[] {
+  const copied: string[] = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    value: { writeText: async (text: string) => void copied.push(text) },
+    configurable: true,
+  });
+  return copied;
 }
 
 test("V0.2's friends draws the people around me, grouped by where we met, each with the halves signed", async () => {
@@ -159,9 +169,37 @@ test("V0.2's friends draws the people around me, grouped by where we met, each w
   expect([...box.querySelectorAll(".fr-row strong")].map((s) => s.textContent)).toHaveLength(2);
   expect([...box.querySelectorAll(".fr-row .fr-mark")].map((m) => m.getAttribute("aria-label"))).toEqual(["友人", "对方已确认"]);
 
+  // One way in to scanning: 面对面. The top bar and my code have no 扫码 of their own.
+  expect(box.querySelector('a[href="/passport/scan"]')).toBeNull();
+  const scans = [...box.querySelectorAll("a, button")].filter((x) => x.textContent?.includes("扫码") || x.getAttribute("aria-label") === "扫码");
+  expect(scans.map((x) => x.className)).toEqual(["fr-meetbtn"]);
+
   // V0.2's links lead within this app, by os.go.
   (box.querySelector(".fr-meetbtn") as HTMLElement).click();
   expect(went).toEqual(["friends/meet"]);
+});
+
+test("a filter that lists everyone is not drawn: with one city and everyone in it, no row of filters", async () => {
+  const { api } = circle();
+  const all = { ...api, people: () => [person(OTHER, true, true, "集市")] };
+  const { box } = draw(all);
+  await drawn(box, ".fr-row");
+  expect(box.querySelector(".fr-chips")).toBeNull();
+});
+
+test("beside my code, 复制我的码 copies the code the QR carries, for someone with no camera", async () => {
+  const copied = clipboard();
+  // happy-dom never says the code is on screen; with no IntersectionObserver the view takes it as shown.
+  vi.stubGlobal("IntersectionObserver", undefined);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const { box, toasts } = draw(circle().api);
+  await vi.waitFor(() => expect(box.querySelector(".fr-mine .fr-code svg")).not.toBeNull(), { timeout: 5000 });
+  const copy = box.querySelector(".fr-mycode") as HTMLElement;
+  expect(copy.textContent).toBe("复制我的码");
+  await act(async () => copy.click());
+  await settle();
+  expect(copied).toEqual([`pol:meet:${JSON.stringify({ d: ME, c: "did:zu:city" })}`]);
+  expect(toasts).toEqual(["已复制"]);
 });
 
 test("a person's page signs my half through the app's api", async () => {
@@ -193,16 +231,24 @@ test("a friend's page shows the city we both live in; V0.2's links stay in this 
   expect(linkOf("/events/abc")).toBeUndefined();
 });
 
-test("face to face shows my code and a camera; a pasted code reaches the app", async () => {
+test("face to face shows my code and a camera; a pasted code reaches the app; my code copies as text", async () => {
+  const copied = clipboard();
   const { api, calls } = circle();
   const { box } = draw(api, "meet");
   await drawn(box, ".fr-meet");
   await vi.waitFor(() => expect(box.querySelector(".fr-meet .fr-code svg")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".fr-half.lens .cam")).not.toBeNull();
 
+  await act(async () => (box.querySelector(".fr-copy") as HTMLElement).click());
+  await settle();
+  expect(copied).toEqual([`pol:meet:${JSON.stringify({ d: ME, c: "did:zu:city" })}`]);
+
   await act(async () => (box.querySelector(".fr-paste") as HTMLElement).click());
   await settle();
   const sheet = document.querySelector(".sheet") as HTMLElement;
+  // The paste sheet is for text only: the camera is on the page it opens from.
+  expect(sheet.querySelector(".cam")).toBeNull();
+  expect(sheet.querySelector("h2")?.textContent).toBe("粘贴对方的码");
   const input = sheet.querySelector("input") as HTMLInputElement;
   input.value = `pol:meet:${JSON.stringify({ d: THIRD, c: "did:zu:city" })}`;
   await act(async () => (sheet.querySelector("[data-ok]") as HTMLElement).click());

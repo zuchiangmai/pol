@@ -2,10 +2,12 @@
    The view (view.jsx) is handed the same api V0.2's index.js handed it; the records are the app's, and this
    draws codes, opens the camera and the sheets, and says things. The sheets' HTML and words are V0.2's. */
 import { meetCode, readMeetCode } from "@pol/app-kit/views/friends";
-import { qr, scan, esc, openLink } from "../../v02/lib/ui.js";
+import { qr, esc, openLink, writeClip } from "../../v02/lib/ui.js";
 import { domain } from "../../v02/lib/i18n.js";
 
 const t = domain("friends");
+/* The sheet's words are the scan sheet's (v02/lib/ui.js scan), in its domain, so its translations apply. */
+const tOs = domain("os");
 
 /* Why a code was not taken, in V0.2's words; "elsewhere" is pol's: halves are written to a city. */
 const refused = (err) => ({
@@ -46,6 +48,27 @@ export function flows(os, app) {
     return { them: r.them };
   }
 
+  /* Pasting the other person's code: a field and 确定, with no camera (the page it opens from has the camera). As
+     v02/lib/ui.js scan takes a code: trimmed, said why when it is not taken, closed when it is. */
+  const paste = (onCode) => os.sheet(
+    `<h2>${esc(t("粘贴对方的码"))}</h2>
+     <div class="row"><input class="field grow" placeholder="${esc(tOs("粘贴码"))}" autocomplete="off"><button class="btn primary" data-ok>${esc(tOs("确定"))}</button></div>
+     <p class="say bad" data-err></p>`,
+    (el, close) => {
+      const err = el.querySelector("[data-err]"), input = el.querySelector("input"), ok = el.querySelector("[data-ok]");
+      let done = false;
+      const take = async (code) => {
+        if (done) return;
+        const r = await onCode(code.trim());
+        if (r === true) { done = true; close(); } else err.textContent = r || tOs("此码无效");
+      };
+      ok.onclick = () => (input.value.trim() ? take(input.value) : (err.textContent = tOs("请先粘贴")));
+      input.oninput = () => { err.textContent = ""; };
+      input.onkeydown = (e) => { if (e.key === "Enter") ok.click(); };
+      input.focus();
+    },
+  );
+
   const api = {
     get me() { return app.me || ""; },
     people: () => app.people(),
@@ -62,7 +85,9 @@ export function flows(os, app) {
     onMet: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
     meet,
     relation: (id) => app.relation(id),
-    paste: (onCode) => scan(os, t("粘贴对方的码"), "", async (code) => { await onCode(code); return true; }),
+    paste: (onCode) => paste(async (code) => { await onCode(code); return true; }),
+    /* The code my QR shows now, as text: for someone whose device has no camera to scan it */
+    copy: async (code) => { if (await writeClip(code)) os.toast(tOs("已复制")); else os.toast(tOs("复制失败"), true); },
     know: (id) => app.know(id),
     forget: async (id) => { await app.forget(id); os.go("friends"); },
     pet: (id, name) => app.pet(id, name),
