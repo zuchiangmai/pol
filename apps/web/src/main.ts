@@ -60,6 +60,7 @@ import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
 import { appTitle, leadOf, passportAt } from "./shell/addresses.ts";
 import { arriving, back, backTitle, leaving } from "./shell/back.ts";
+import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, switchTo } from "./shell/cities.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
@@ -178,7 +179,59 @@ document.body.insertAdjacentHTML("afterbegin", SPRITE);
 document.body.insertAdjacentHTML("afterbegin", ART_SPRITE);
 document.head.append(Object.assign(document.createElement("style"), { textContent: ART_STYLE }));
 // How the page stands with the city's host is said beside the city's mark (city-status.ts).
-const cityStatus = mountCityStatus(device.ctx, { name: cityName, sigil: (size) => sigilOf(city, size) });
+const siteStorage = ((): Storage | undefined => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+})();
+const cityStatus = mountCityStatus(
+  device.ctx,
+  { name: cityName, sigil: (size) => sigilOf(city, size) },
+  {
+    // How the person stands here, in V0.2's words for its switcher; nothing with no identity on this device.
+    role: () => {
+      const view = device.ctx.get("city")?.now();
+      if (!view?.me) return undefined;
+      if (view.roles.includes("coordinator")) return tOs("协调者");
+      if (view.roles.includes("curator")) return tOs("策展人");
+      return view.resident ? tOs("居民") : tOs("参观");
+    },
+    visiting: () => {
+      const view = device.ctx.get("city")?.now();
+      return view?.me !== undefined && view.loaded && !view.resident;
+    },
+    known: () => knownCities(siteStorage),
+    sigil: (did, size) => sigilOf(did, size),
+    go: (origin) => location.assign(switchTo(origin, location.origin)),
+    add: async (address) => {
+      const origin = originOf(address);
+      if (origin === undefined) return false;
+      if (origin === location.origin) return true;
+      const there = await cityAtSite(origin);
+      if (!there) return false;
+      rememberCity(siteStorage, there, location.origin);
+      location.assign(switchTo(origin, location.origin));
+      return true;
+    },
+    forget: (origin) => forgetCity(siteStorage, origin),
+    apply: () => go("/passport"),
+  },
+);
+// Arriving from another city's site (its sheet's switch says which): that city is listed here too, and the address
+// loses the word.
+{
+  const from = cameFrom(location.search);
+  if (from !== undefined && from !== location.origin) {
+    const url = new URL(location.href);
+    url.searchParams.delete("from");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    void cityAtSite(from).then((there) => {
+      if (there) rememberCity(siteStorage, there, location.origin);
+    });
+  }
+}
 // 日志 is the shell's own page; it writes one type of record, through a plugin of its own that is granted that type.
 let noteStore: RecordClient | undefined;
 // In development the device can be looked at from the browser's console.

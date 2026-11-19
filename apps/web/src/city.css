@@ -152,6 +152,106 @@
   cursor: pointer;
 }
 
+.city-sheet-ok.plain {
+  background: transparent;
+  color: var(--ui-accent);
+}
+
+/* ---- the cities to switch to, in the sheet (V0.2's switcher) ---- */
+.city-sheet-cities {
+  display: grid;
+  gap: 10px;
+}
+.city-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ui-line);
+}
+.city-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.city-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.city-pick.on {
+  cursor: default;
+}
+.city-pick svg {
+  flex: none;
+  border-radius: 8px;
+}
+.city-pick .grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.city-pick .chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ui-line);
+  font-size: 13px;
+}
+.city-site {
+  flex: none;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+.city-check {
+  flex: none;
+  color: var(--ui-accent);
+  font-weight: 700;
+}
+.city-drop {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: var(--ui-muted);
+  font-size: 20px;
+  cursor: pointer;
+}
+.city-add {
+  display: flex;
+  gap: 8px;
+}
+.city-add input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg, transparent);
+  color: inherit;
+  font: inherit;
+}
+.city-add-wrong {
+  margin: 0;
+  color: var(--ui-danger, #b42318);
+  font-size: 14px;
+}
+.city-add-wrong[hidden] {
+  display: none;
+}
+
 /* ---- what one record waits for, said on that record ---- */
 /* A record written here that the city has not kept yet: 未送出 while the city cannot be reached, 送出中 while it can.
    Both words are in the page; the one that is not true now is not shown, and is not read out. */

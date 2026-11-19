@@ -13,10 +13,12 @@
 import type { SyncStatus } from "@pol/device";
 import { domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
+import type { KnownCity } from "./shell/cities.ts";
 
 const tShell = domain("pol-shell");
 const tPassport = domain("passport");
 const tKernel = domain("kernel");
+const tOs = domain("os");
 
 export interface CityWord {
   readonly text: string;
@@ -67,6 +69,27 @@ export function lineOf(
   return undefined;
 }
 
+/**
+ * The cities the sheet lists to switch to (shell/cities.ts), as V0.2's switcher did: this one with how the person
+ * stands in it, the other cities' sites this device knows, and a way to add one by its address.
+ */
+export interface CityPlaces {
+  /** How the person stands in this city (协调者, 策展人, 居民, 参观); undefined with no identity on this device. */
+  role(): string | undefined;
+  /** The person is here as a visitor and may ask to join. */
+  visiting(): boolean;
+  /** The other cities' sites this device knows, newest first. */
+  known(): readonly KnownCity[];
+  sigil(did: string, size: number): Node;
+  /** Goes to a city's site. */
+  go(origin: string): void;
+  /** Goes to the city at a typed address; resolves to false when the address is no city's site. */
+  add(address: string): Promise<boolean>;
+  forget(origin: string): void;
+  /** Opens where the person asks to join this city. */
+  apply(): void;
+}
+
 export interface CityStatus {
   /** The word beside the city's mark, kept current for as long as it is on the page; hidden when there is none. */
   word(): HTMLElement;
@@ -88,7 +111,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
  * The page's root says how the link stands (`data-link` on <html>), for what only needs a style: a button marked
  * `net` is one that needs the city's answer, and while the city cannot be reached it is not pressed.
  */
-export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size: number): Node }): CityStatus {
+export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size: number): Node }, places?: CityPlaces): CityStatus {
   const sync = ctx.get("sync");
   const read = (): SyncStatus =>
     sync?.status() ?? { link: "up", live: false, syncing: false, syncedAt: undefined, first: undefined, pending: 0, refused: [], cut: [] };
@@ -112,15 +135,88 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
   let pendingSince: number | undefined;
   let again: ReturnType<typeof setTimeout> | undefined;
 
+  /** The sheet's address field keeps what was typed while the sheet is redrawn (the status changes under it). */
+  let typed = "";
+  let wrong = false;
+  const citiesPart = (): HTMLElement | undefined => {
+    if (!places) return undefined;
+    const part = el("div", "city-sheet-cities");
+    const list = el("ul", "city-list");
+    // This city first, as V0.2 listed the current one: how the person stands in it, and the mark of the current one.
+    const here = el("li", "");
+    const hereRow = el("div", "city-pick on");
+    hereRow.setAttribute("aria-current", "true");
+    const role = places.role();
+    hereRow.append(
+      city.sigil(32),
+      el("span", "grow", city.name()),
+      ...(role ? [el("span", "chip", role)] : []),
+      el("span", "city-check", "✓"),
+    );
+    here.append(hereRow);
+    list.append(here);
+    for (const other of places.known()) {
+      const li = el("li", "");
+      const pick = el("button", "city-pick");
+      pick.type = "button";
+      pick.append(places.sigil(other.did, 32), el("span", "grow", other.name), el("span", "city-site", new URL(other.origin).host));
+      pick.onclick = () => places.go(other.origin);
+      const drop = el("button", "link city-drop", "×");
+      drop.type = "button";
+      drop.setAttribute("aria-label", tOs("从列表中移除 {name}", { name: other.name }));
+      drop.onclick = () => {
+        places.forget(other.origin);
+        li.remove();
+      };
+      li.append(pick, drop);
+      list.append(li);
+    }
+    // Another city, by its site's address.
+    const add = el("form", "city-add");
+    const field = el("input", "");
+    field.type = "url";
+    field.inputMode = "url";
+    field.autocomplete = "off";
+    field.spellcheck = false;
+    field.value = typed;
+    field.placeholder = tShell("另一座城的网址");
+    field.setAttribute("aria-label", tShell("另一座城的网址"));
+    field.oninput = () => {
+      typed = field.value;
+      wrong = false;
+      say.hidden = true;
+    };
+    const goTo = el("button", "btn", tShell("前往"));
+    goTo.type = "submit";
+    const say = el("p", "city-add-wrong", tShell("这个网址不是一座城"));
+    say.hidden = !wrong;
+    add.onsubmit = (event) => {
+      event.preventDefault();
+      goTo.disabled = true;
+      void places.add(field.value).then((ok) => {
+        goTo.disabled = false;
+        if (ok) return;
+        wrong = true;
+        say.hidden = false;
+      });
+    };
+    add.append(field, goTo);
+    part.append(list, add, say);
+    return part;
+  };
+
   const drawSheet = (status: SyncStatus): void => {
     const now = Date.now();
-    sheet.setAttribute("aria-label", tShell("本城"));
+    sheet.setAttribute("aria-label", places ? tOs("切换城") : tShell("本城"));
     const head = el("div", "city-sheet-head");
-    const mark = el("i", "city-sheet-mark");
-    mark.append(city.sigil(44));
     const link = el("span", `city-word ${status.link === "up" ? "busy" : "quiet"}`);
     link.textContent = status.link === "up" ? tShell("连上了") : status.link === "retrying" ? tShell("正在连") : tShell("连不上");
-    head.append(mark, el("h2", "", city.name()), link);
+    if (places) head.append(el("h2", "", tOs("城")), link);
+    else {
+      const mark = el("i", "city-sheet-mark");
+      mark.append(city.sigil(44));
+      head.append(mark, el("h2", "", city.name()), link);
+    }
 
     const rows = el("dl", "city-sheet-rows");
     const row = (name: string, value: string): void => {
@@ -136,7 +232,18 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
 
     ok.type = "button";
     ok.onclick = () => sheet.close();
-    sheet.replaceChildren(el("span", "city-sheet-grip"), head, rows, ok);
+    // A visitor's one main action here is asking to join (V0.2's 申请加入); then 确定 is the plain one.
+    const join = places?.visiting() ? el("button", "city-sheet-ok", tOs("申请加入")) : undefined;
+    if (join && places) {
+      join.type = "button";
+      join.onclick = () => {
+        sheet.close();
+        places.apply();
+      };
+      ok.className = "city-sheet-ok plain";
+    }
+    const cities = citiesPart();
+    sheet.replaceChildren(el("span", "city-sheet-grip"), head, ...(cities ? [cities] : []), rows, ...(join ? [join] : []), ok);
   };
 
   const draw = (): void => {
