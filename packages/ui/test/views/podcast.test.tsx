@@ -31,7 +31,7 @@ const drawn = (box: HTMLElement, selector: string): Promise<void> => vi.waitFor(
 const EPISODE: PodcastEpisode = { guid: "e1", title: "第一夜", notes: "开场。", at: Date.UTC(2026, 10, 1, 12), dur: 751, pending: false };
 
 /** A show as 播客 would hand it over, kept in memory; what it was asked to do is in `asked`. */
-function app(withShow: boolean) {
+function app(withShow: boolean, extra: Partial<PodcastState> = {}) {
   const listeners = new Set<() => void>();
   const asked: string[] = [];
   let shown = withShow;
@@ -47,6 +47,7 @@ function app(withShow: boolean) {
     id: shown ? "cid-1" : "",
     eps: shown ? [EPISODE] : [],
     cover: "",
+    coverType: "",
     feed: "",
     page: "",
     hosted: true,
@@ -56,6 +57,7 @@ function app(withShow: boolean) {
     failed: "",
     online: true,
     defaults: { author: "", category: "Society & Culture", explicit: false },
+    ...extra,
   });
   const api: PodcastApi = {
     me: "did:zu:me",
@@ -88,10 +90,12 @@ function app(withShow: boolean) {
       return true;
     },
     retry: () => {},
-    async keepFile() {
-      throw new Error("files are not carried yet");
+    async keepFile(file) {
+      asked.push(`keepFile:${file.mime}`);
+      return { hash: file.hash, mime: file.mime, size: file.size, cid: "bafkreicover" };
     },
     feedUrl() {
+      if (extra.feed) return extra.feed;
       throw new Error("no feed yet");
     },
   };
@@ -99,7 +103,7 @@ function app(withShow: boolean) {
 }
 
 /** The part of the shell's os this view asks of; a sheet is drawn into the body, as V0.2's was. */
-function osFor(toasts: string[]): ViewOs {
+function osFor(toasts: string[], files: string[] = []): ViewOs {
   const never = () => () => {};
   return {
     app: "podcast",
@@ -110,7 +114,10 @@ function osFor(toasts: string[]): ViewOs {
     seat: () => null,
     title: () => "podcast",
     toast: (text: string) => void toasts.push(text),
-    file: async () => undefined,
+    file: async (cid, type) => {
+      files.push(`${cid} ${type}`);
+      return { url: `blob:${cid}`, release: () => {} };
+    },
     go: () => {},
     sheet(html, onMount) {
       const sheet = document.createElement("div");
@@ -133,7 +140,7 @@ function osFor(toasts: string[]): ViewOs {
   };
 }
 
-const open = async (api: PodcastApi, toasts: string[] = []): Promise<HTMLElement> => {
+const open = async (api: PodcastApi, toasts: string[] = [], files: string[] = []): Promise<HTMLElement> => {
   const entry = VIEWS.get("podcast");
   if (!entry) throw new Error("no view is named podcast");
   const View = await entry.load();
@@ -141,7 +148,7 @@ const open = async (api: PodcastApi, toasts: string[] = []): Promise<HTMLElement
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  await act(async () => root.render(createElement(View, { os: osFor(toasts), api: api as never, sub: "", renderSlot: () => null })));
+  await act(async () => root.render(createElement(View, { os: osFor(toasts, files), api: api as never, sub: "", renderSlot: () => null })));
   return box;
 };
 
@@ -196,4 +203,17 @@ test("removing an episode asks once more on a sheet, then reaches the api", asyn
   expect(document.body.textContent).toContain("移除「第一夜」？");
   (document.querySelector("[data-yes]") as HTMLElement).click();
   await vi.waitFor(() => expect(asked).toEqual(["removeEpisode:e1"]));
+});
+
+test("the cover is drawn from this device by its CID, and the feed's address is the one the city's feed service gave", async () => {
+  const feed = "https://city.example/.well-known/pol-feed/did:zu:me~podcast.xml";
+  const { api } = app(true, { cover: "bafkreicover", coverType: "image/jpeg", feed, sent: true });
+  const files: string[] = [];
+  const box = await open(api, [], files);
+  await drawn(box, ".pc-show img.pc-cover");
+  expect(files).toContain("bafkreicover image/jpeg");
+  expect(box.querySelector(".pc-show img.pc-cover")?.getAttribute("src")).toBe("blob:bafkreicover");
+  expect(box.querySelector(".pc-feed code")?.textContent).toBe(feed);
+  // Everything is with the city: no chip.
+  expect(box.querySelector(".pc-row .pc-chip")).toBeNull();
 });

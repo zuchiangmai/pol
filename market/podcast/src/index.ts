@@ -8,6 +8,14 @@
 // whoever signed the show it names. An audio address is drawn as a link only
 // when it is an http(s) address.
 //
+// A cover and an episode's audio are files kept through the device's file
+// service (ctx.files); the record names each by `cid` and carries its blob
+// reference in `blob`, which lets the city's host take it. The feed is the
+// host's feed service (packages/host feed.ts), which reads a show's title and
+// about and an episode's show, title, about, at and `audio`, an http(s) URL:
+// so an episode's audio is also written as the address the host serves the
+// file at, once the feed service has said where the host is.
+//
 // Where the page draws views (packages/ui), 播客 is V0.2's page for the
 // person's own show (show.ts); elsewhere it is the page below. V0.2's show
 // details (host, language, category, cover…) and episode details (length,
@@ -16,6 +24,7 @@
 
 import {
   type AppContext,
+  blobSchema,
   day,
   definePage,
   type Grants,
@@ -35,10 +44,22 @@ import {
 import { showOf } from "./show.ts";
 
 export const name = "podcast";
-export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["pod/show", "pod/episode"] } };
+/** The feed service is optional: without it the show has no feed address, and the page says so as V0.2 did. */
+export const inject = { required: [...PAGE_SERVICES, "files"], optional: ["svc.feed"] } as const;
+export const grants: Grants = {
+  keys: { types: ["pod/show", "pod/episode"] },
+  files: { write: ["image/jpeg", "image/png", "audio/mpeg", "audio/mp4"] },
+};
 
-const FileAt = s.object({ path: s.string(300), hash: s.string(64), mime: s.string(80), size: s.int() });
+const FileAt = s.object({
+  path: s.string(300),
+  hash: s.string(64),
+  mime: s.string(80),
+  size: s.int(),
+  /** The file's CID, and its blob reference: kept by the device's file service. */
+  cid: s.optional(s.string(200)),
+  blob: s.optional(blobSchema),
+});
 const ShowBody = s.object({
   title: s.text(80),
   about: s.string(2000),
@@ -78,7 +99,7 @@ export const Episodes = record("pod/episode", EpisodeBody);
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.feed">;
 
 interface ShowDraft {
   title: string;

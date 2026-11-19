@@ -4,15 +4,17 @@
 // V0.2's index.js handed its view. Every reader answers at once, from what
 // the app has already read; `onChange` says when the answers changed.
 //
-// What needs the city's host to serve files or feeds is on the api as V0.2
-// had it, and fails with a clear error until the host carries them:
-// `keepFile` (covers, audio) and `feedUrl` (the show's feed and page).
+// Covers and audio are kept through the device's file service (`keepFile`)
+// and shown by their CID (os.file). The feed's address is the city's feed
+// service's (svc.feed): without it, `feed` is "" and `feedUrl` throws.
 
-/** A file in a show, by its SHA-256 (V0.2's files entry). */
+/** A file in a show, by its SHA-256 (V0.2's files entry); `cid` once it is kept. */
 export interface PodcastFile {
   readonly hash: string;
   readonly mime: string;
   readonly size: number;
+  /** The file's CID, given by `keepFile`. */
+  readonly cid?: string;
 }
 
 /** The show as V0.2's view reads it (V0.2's site/tree body `show`). */
@@ -24,7 +26,7 @@ export interface PodcastShow {
   readonly lang: string;
   readonly category: string;
   readonly explicit: boolean;
-  /** The cover's path in `files`; none until files are carried. */
+  /** The cover's path in `files`. */
   readonly cover?: string;
   /** podcast:guid; set once the city hosts the feed it is made from. */
   readonly guid?: string;
@@ -64,17 +66,19 @@ export interface PodcastState {
   readonly id: string;
   /** Scheduled episodes first (soonest last), then those out, newest first. */
   readonly eps: readonly PodcastEpisode[];
-  /** Where the cover is drawn from; "" until the city carries files. */
+  /** The cover's CID, shown with os.file (FileImage, useFile); "" with none. */
   readonly cover: string;
-  /** The feed's address; "" until the city's host serves feeds (see `feedUrl`). */
+  /** The cover's media type. */
+  readonly coverType: string;
+  /** The feed's address, from the city's feed service; "" while the city does not run it (see `feedUrl`). */
   readonly feed: string;
-  /** The show's page; "" until the city's host serves it. */
+  /** The show's page; "" until the city's host serves one. */
   readonly page: string;
   /** Whether the person may publish a show here: they are a resident of the city. */
   readonly hosted: boolean;
   /** The city's name, for the line that says who may publish. */
   readonly city: string;
-  /** True once the city's host has kept the show and every episode. */
+  /** True once the city's host has kept the show, every episode, and their cover and audio. */
   readonly sent: boolean;
   /** pol sends records itself; nothing is uploaded by the app. */
   readonly uploading: boolean;
@@ -124,9 +128,9 @@ export interface PodcastApi {
   unpublishShow(): Promise<boolean>;
   /** Reads again; pol's kernel delivers what waits by itself. */
   retry(): void;
-  /** Keeps a cover or an audio file for the show on the city's host. Waits for the host: throws for now. */
-  keepFile(file: PodcastFile & { readonly bytes: Uint8Array }): Promise<void>;
-  /** The show's feed address on the city's host. Waits for the host: throws for now. */
+  /** Keeps a cover or an audio file on this device at once (the host gets it with the record that refers to it); its entry with its CID. */
+  keepFile(file: PodcastFile & { readonly bytes: Uint8Array }): Promise<PodcastFile>;
+  /** The show's feed address, from the city's feed service; throws while there is none. */
   feedUrl(): string;
 }
 
@@ -159,7 +163,7 @@ export const CATEGORIES = [
 export const EPISODE_TYPES = ["full", "trailer", "bonus"] as const;
 export type EpisodeType = (typeof EPISODE_TYPES)[number];
 
-/** Why `keepFile` fails until the city's host carries files. */
-export const NO_FILES = "files are not carried yet: the city's host does not keep podcast covers or audio";
-/** Why `feedUrl` fails until the city's host serves feeds. */
-export const NO_FEED = "the city's host does not serve podcast feeds yet";
+/** Why `keepFile` fails for a file that is neither a cover nor audio. */
+export const NO_FILES = "a show keeps only its cover (JPEG, PNG) and audio (MP3, M4A)";
+/** Why `feedUrl` fails while the city does not run its feed service. */
+export const NO_FEED = "the city's host does not serve podcast feeds";
