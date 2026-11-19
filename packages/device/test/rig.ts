@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHandler, deliver, type HandlerOptions, LiveBus, Storage, staticKeys } from "@pol/host";
+import { createHandler, deliver, endpoints, type HandlerOptions, LiveBus, polLog, Storage, staticKeys } from "@pol/host";
 import {
   bodyCid,
   decode,
@@ -21,7 +21,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { Context } from "cordis";
-import { KeyService, LinkService, MemoryDb, RecordClient, type RecordDb, SyncService } from "../src/index.ts";
+import { CityService, KeyService, LinkService, MemoryDb, RecordClient, type RecordDb, SyncService } from "../src/index.ts";
 
 // RFC 8032 test keys: public, never for real data.
 export const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
@@ -51,6 +51,8 @@ export const SYNC = {
   live: true,
   liveJitterMs: 0,
   liveQuietMs: 2_000,
+  logCompareMs: 86_400_000,
+  logKeep: "all" as "all" | "sets",
 };
 export const STORE = { directory: "http://directory.test", dev: false, keep: "memory", name: "test" };
 
@@ -71,6 +73,10 @@ export interface Rig {
   readonly opts: HandlerOptions;
   /** The requests that reached the host, as "GET zu-recs". */
   readonly calls: string[];
+  /** The addresses of those requests, query included. */
+  readonly urls: URL[];
+  /** The requests the device tried while the network was cut, as "GET zu-recs". */
+  readonly tried: string[];
   /** The device's database, to open a second device on what the first one kept. */
   readonly db: RecordDb;
   /** Cuts the network, or mends it. */
@@ -97,6 +103,15 @@ export interface RigOptions {
   readonly offline?: boolean;
   /** No sync service: the store alone. */
   readonly storeOnly?: boolean;
+  /** The device is in CITY (ctx.city), so it asks the host for the city's log. */
+  readonly city?: boolean;
+  /** The host keeps CITY's log with these public classes and answers pol-log; the device is in CITY. */
+  readonly log?: readonly string[];
+  /**
+   * Runs as a request reaches the host, which `answer` lets answer: a response
+   * given back is the answer, undefined lets the host answer as usual.
+   */
+  readonly intercept?: (call: string, url: URL, answer: () => Promise<Response>) => Response | undefined | Promise<Response | undefined>;
   readonly sync?: Partial<typeof SYNC>;
 }
 
@@ -111,8 +126,12 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     ...(options.accepts ? { accepts: options.accepts } : {}),
     ...(options.check ? { check: options.check } : {}),
   };
-  const handler = createHandler(opts);
+  // A host that keeps the city's log answers pol-log; any other answers 404, as a host without the endpoint does.
+  if (options.log) storage.openCityLog(CITY, options.log);
+  const handler = createHandler(opts, options.log ? [...endpoints, polLog] : endpoints);
   const calls: string[] = [];
+  const urls: URL[] = [];
+  const tried: string[] = [];
   const db = new MemoryDb();
   let up = !options.offline;
   // A stream the host is still writing breaks when the network is cut, as it would on a real one.
@@ -173,9 +192,16 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const start = async (): Promise<Context> => {
     const device = new Context();
     device.on("link/fetch", (request) => {
-      if (!up) return Promise.reject(new TypeError("fetch failed"));
-      calls.push(`${request.method} ${new URL(request.url).pathname.replace("/.well-known/", "").split("/")[0]}`);
-      return handler(request).then(breakable).then(dressed(request));
+      const url = new URL(request.url);
+      const call = `${request.method} ${url.pathname.replace("/.well-known/", "").split("/")[0]}`;
+      if (!up) {
+        tried.push(call);
+        return Promise.reject(new TypeError("fetch failed"));
+      }
+      calls.push(call);
+      urls.push(url);
+      const answer = (): Promise<Response> => handler(request);
+      return (async () => (await options.intercept?.(call, url, answer)) ?? answer())().then(breakable).then(dressed(request));
     });
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     device.on("store/db", () => db);
@@ -183,6 +209,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     device.keys.load({ did: ALICE, signer: alice });
     await device.plugin(LinkService, LINK);
     await device.plugin(RecordClient, STORE);
+    if (options.city || options.log) await device.plugin(CityService, { city: CITY, label: "本城" });
     if (!options.storeOnly) await device.plugin(SyncService, { ...SYNC, ...options.sync });
     return device;
   };
@@ -195,6 +222,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     storage,
     opts,
     calls,
+    urls,
+    tried,
     db,
     online(next) {
       up = next;

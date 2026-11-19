@@ -18,6 +18,27 @@
 // hints, so the sets are also compared when a stream opens and again after it
 // was interrupted, as specs/sync.md asks.
 //
+// The city's log (pol's pol-log, zumind 0148). A host keeps the originals of
+// its city's public data in one log, numbered in the order it received them.
+// This device keeps a copy of that whole log (`logKeep` "all"; the owner,
+// 2026-11-19: "本地应保存与公共有关的日志记录"): it reads it from its start
+// once, a page at a time, and then only what came after the highest number it
+// has taken (one number for the city, kept beside the sets). It reads on when
+// an event names a public record of the city, when a stream opens, when the
+// link is back, and on the `staleMs` timer while no stream watches. A set
+// written to this page's city, of no one writer (`by`), whose type lies in the
+// city's public classes, is kept in line from the log instead of by comparing.
+// Once the copy has reached the log's end, such a set is answered from here
+// with no reading of its own; before that, it is read in full with queries
+// first (newest first, so a page fills at once), and the log is read on from
+// the number noted before, so what reaches the host during the reading comes
+// from the log afterwards. With `logKeep` "sets" only the records of those
+// sets are taken, from the log's head at the first contact on. Such a set is
+// still compared, far less often (`logCompareMs`), and whenever the log cannot
+// be read for a reason other than waiting; then the log is not used again
+// while the page lives. A host without the log (404), or a city without one
+// (400), is brought in line as before.
+//
 // To the host. A record written here waits in the store as "pending" and is
 // delivered in the order it was written. Delivering is safe to repeat: "a
 // record the host already holds succeeds and changes nothing"
@@ -25,7 +46,7 @@
 // the queue; `busy`, or no answer, leaves it there; any other word marks it
 // refused, for the person to see.
 
-import { field, fields } from "@pol/boot/config";
+import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
 import {
   asHeader,
   Cid,
@@ -45,6 +66,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { LinkError, type LinkState, wordOfStatus } from "./link.ts";
+import { logRowId } from "./record-db.ts";
 import type { Entry, RecordQuery } from "./records.ts";
 import { VERSION } from "./version.ts";
 
@@ -99,6 +121,18 @@ export interface SyncConfig {
    * to say (specs/sync.md "New Records").
    */
   readonly liveQuietMs: number;
+  /**
+   * How long a set kept in line from the city's log goes before it is compared
+   * with the host's all the same, in milliseconds: a backstop for anything the
+   * log did not bring.
+   */
+  readonly logCompareMs: number;
+  /**
+   * What this device keeps of the city's log: "all", a copy of the whole log,
+   * every public record of the city; "sets", only the records of the sets it
+   * is asked for, for a device with little room.
+   */
+  readonly logKeep: "all" | "sets";
 }
 
 /** A set of records, named as a query names it (specs/sync.md "The Set"). */
@@ -149,6 +183,56 @@ interface Run {
   declined: boolean;
   /** The last reading or comparison stopped at `maxPages` with more left on the host. */
   cut: boolean;
+  /** The city's log keeps this set in line from `log.cursor` on: it was read or compared after that number was noted. */
+  joined: boolean;
+  /** When it was last read in full or compared with the host's. */
+  comparedAt: number | undefined;
+}
+
+/** One reading of the city's log, from the cursor to its end or `maxPages` pages. */
+interface Pull {
+  /** It has sent its first request: what reaches the host after that needs one more pull. */
+  asked: boolean;
+  done: Promise<void>;
+}
+
+/** The city's log as this device knows it, for the page's life. */
+interface CityLogState {
+  /** The DID of the city this page is in, from ctx.city; empty until known. */
+  city: string;
+  /** Not asked yet; the host keeps none for the city (or would not say); open. */
+  state: "unknown" | "none" | "open";
+  /** The city's public classes with their slash, "ev/". */
+  classes: ReadonlySet<string>;
+  /** The probe on its way. */
+  asking: Promise<void> | undefined;
+  /** The highest number in the log this device has taken; undefined before the log is open. */
+  cursor: bigint | undefined;
+  /**
+   * "growing": every record of the log from its start up to the cursor is
+   * here; "whole": that, and a pull has reached the log's end, so a set of the
+   * log needs no reading of its own; "none": records were skipped ("sets").
+   */
+  copy: "none" | "growing" | "whole";
+  /** The classes the copy was made for, as the city's config names them, in order. */
+  named: readonly string[];
+  pulling: Pull | undefined;
+  /** The one pull asked for while another had already asked: it starts when that one ends. */
+  next: { jitter: boolean; done: Promise<void> } | undefined;
+  /** A pull is owed: the link went down, or the last pull could not finish. */
+  due: boolean;
+  /** When the last pull reached the log's end, or the cut it stopped at. */
+  pulledAt: number;
+  /** The last pull stopped at `maxPages` with more left in the log. */
+  cut: boolean;
+}
+
+interface LogPage {
+  readonly recs: readonly Value[];
+  readonly blocks: ValueMap;
+  readonly head: bigint;
+  readonly next: bigint | undefined;
+  readonly classes: readonly string[];
 }
 
 interface Stream {
@@ -200,6 +284,26 @@ function isMap(v: unknown): v is ValueMap {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+const keepField: Field<"all" | "sets"> = (value) => {
+  const v = value ?? "all";
+  if (v !== "all" && v !== "sets") throw new ConfigIssue('must be "all" or "sets"');
+  return v;
+};
+
+/** The most records one page of pol-log holds. */
+const LOG_PAGE = 1000;
+/** The highest number pol-log takes: asking for what comes after it gives only the head and the classes. */
+const LAST_SEQ = 2n ** 63n - 1n;
+
+/** A number of the city's log, written as pol-log writes it; undefined when it is not one. */
+function seqOf(v: Value | undefined): bigint | undefined {
+  return typeof v === "string" && /^(0|[1-9][0-9]*)$/.test(v) ? BigInt(v) : undefined;
+}
+
+function detailOf(err: unknown): string {
+  return err instanceof LinkError ? err.detail : err instanceof Error ? err.message : String(err);
+}
+
 export class SyncService extends Service {
   static readonly about = { title: "同步", summary: "把本机的记录和本城的主机对齐；连不上时先存着，连上了再送", version: VERSION };
 
@@ -216,6 +320,8 @@ export class SyncService extends Service {
     live: field.boolean(true),
     liveJitterMs: field.integer(0, 60_000, 250),
     liveQuietMs: field.integer(100, 3_600_000, 45_000),
+    logCompareMs: field.integer(0, 2_592_000_000, 86_400_000),
+    logKeep: keepField,
   });
 
   private readonly config: SyncConfig;
@@ -240,6 +346,20 @@ export class SyncService extends Service {
     /** No stream is opened before this time: streams that keep ending are opened further and further apart. */
     liveAfter: 0,
     liveFailures: 0,
+    log: {
+      city: "",
+      state: "unknown",
+      classes: new Set<string>(),
+      asking: undefined,
+      cursor: undefined,
+      copy: "none",
+      named: [],
+      pulling: undefined,
+      next: undefined,
+      due: false,
+      pulledAt: 0,
+      cut: false,
+    } as CityLogState,
   };
 
   constructor(ctx: Context, config: SyncConfig) {
@@ -248,7 +368,11 @@ export class SyncService extends Service {
     this.config = config;
     ctx.on("link/state", (state) => {
       if (state === "up") this.kick();
-      else if (state === "down") this.release("pending");
+      else if (state === "down") {
+        this.release("pending");
+        // What the host told of meanwhile was not heard: the log is read on once the link is back.
+        this.s.log.due = true;
+      }
       this.home.emit("sync/status");
     });
     ctx.effect(() => {
@@ -260,8 +384,19 @@ export class SyncService extends Service {
       target.addEventListener?.("visibilitychange", seen);
       void ctx.store.ready().then(() => {
         for (const set of ctx.store.sets()) {
-          const { id, syncedAt, ...rest } = set;
-          this.s.runs.set(id, { id, set: rest, syncedAt, running: undefined, again: false, declined: false, cut: false });
+          const { id, syncedAt, logged, comparedAt, by, to, type } = set;
+          this.s.runs.set(id, {
+            id,
+            set: { ...(by === undefined ? {} : { by }), ...(to === undefined ? {} : { to }), ...(type === undefined ? {} : { type }) },
+            syncedAt,
+            running: undefined,
+            again: false,
+            declined: false,
+            cut: false,
+            // Checked against the city's log row when the log is opened (`ask`).
+            joined: logged === true,
+            comparedAt: comparedAt ?? syncedAt,
+          });
         }
         this.kick();
       });
@@ -330,7 +465,7 @@ export class SyncService extends Service {
           : undefined,
       link: this.home.link.state,
       live: [...this.s.streams.values()].some((stream) => stream.open),
-      syncing: runs.some((run) => run.running !== undefined),
+      syncing: runs.some((run) => run.running !== undefined) || this.s.log.pulling !== undefined,
       syncedAt:
         runs.length > 0 && runs.every((run) => run.syncedAt !== undefined)
           ? Math.min(...runs.map((run) => run.syncedAt as number))
@@ -343,7 +478,7 @@ export class SyncService extends Service {
         at: Number(entry.header.at),
         word,
       })),
-      cut: runs.filter((run) => run.cut).map((run) => run.set),
+      cut: runs.filter((run) => run.cut || (this.s.log.cut && this.inLog(run))).map((run) => run.set),
     };
   }
 
@@ -371,7 +506,17 @@ export class SyncService extends Service {
   // -------------------------------------------------------------- inside
 
   private add(set: SyncSet): Run {
-    const run: Run = { id: idOf(set), set, syncedAt: undefined, running: undefined, again: false, declined: false, cut: false };
+    const run: Run = {
+      id: idOf(set),
+      set,
+      syncedAt: undefined,
+      running: undefined,
+      again: false,
+      declined: false,
+      cut: false,
+      joined: false,
+      comparedAt: undefined,
+    };
     this.s.runs.set(run.id, run);
     // A stream for the new set is opened at once, so that nothing written to it from now on is missed.
     if (this.home.link.state !== "down") this.watch();
@@ -397,10 +542,15 @@ export class SyncService extends Service {
     for (const run of this.s.runs.values()) {
       if (!run.declined && (run.syncedAt === undefined || this.stale(run))) void this.run(run);
     }
+    // The city's log: a device that keeps all of it asks for it without waiting for a set, and reads on when due.
+    const log = this.s.log;
+    if (this.config.logKeep === "all" && log.state === "unknown" && this.city() !== "") void this.ask().catch(() => undefined);
+    if (this.logDue()) void this.pull(false);
   }
 
   private stale(run: Run): boolean {
     if (run.syncedAt === undefined) return true;
+    if (this.inLog(run)) return this.compareDue(run) || this.logDue();
     return !this.watched(run.set) && Date.now() - run.syncedAt > this.config.staleMs;
   }
 
@@ -424,10 +574,49 @@ export class SyncService extends Service {
 
   private async agree(run: Run): Promise<void> {
     await this.home.store.ready();
+    const log = this.s.log;
+    if (log.state === "unknown" && this.candidate(run.set)) await this.ask();
+    if (!this.serves(run.set)) {
+      if (run.syncedAt === undefined) await this.read(run);
+      else await this.compare(run);
+      run.joined = false;
+      run.syncedAt = Date.now();
+      await this.keep(run);
+      return;
+    }
+    // The city's log keeps this set in line: it is read on from where this device stopped.
+    if (run.joined && !this.compareDue(run)) return this.pull(false);
+    // The whole log is here up to the cursor: so is every record of the set. Nothing is read for it.
+    if (!run.joined && log.copy === "whole") {
+      run.joined = true;
+      run.cut = false;
+      run.syncedAt = log.pulledAt || Date.now();
+      run.comparedAt = Date.now();
+      await this.keep(run);
+      return;
+    }
+    // Read in full the first time, or compared now and then. The number this device stands at in the log
+    // was noted before this began (when the log was opened here), so what reaches the host meanwhile comes
+    // from the log afterwards; the pull after a first reading is not waited for.
+    const joining = !run.joined;
     if (run.syncedAt === undefined) await this.read(run);
     else await this.compare(run);
+    run.joined = true;
     run.syncedAt = Date.now();
-    await this.home.store.markSynced({ id: run.id, ...run.set, syncedAt: run.syncedAt });
+    run.comparedAt = run.syncedAt;
+    await this.keep(run);
+    if (joining) void this.pull(false);
+  }
+
+  /** Writes down where a set stands; a set the city's log keeps in line is in line as far as the log's row says. */
+  private keep(run: Run): Promise<void> {
+    const logged = this.inLog(run);
+    return this.home.store.markSynced({
+      id: run.id,
+      ...run.set,
+      syncedAt: run.syncedAt ?? Date.now(),
+      ...(logged ? { logged, comparedAt: run.comparedAt ?? run.syncedAt ?? Date.now() } : {}),
+    });
   }
 
   private report(run: Run, err: unknown): void {
@@ -460,7 +649,7 @@ export class SyncService extends Service {
       if (!isMap(answer) || !Array.isArray(answer.recs))
         throw new LinkError("broken", res.status, "the answer to a query is not a map with `recs`");
       const blocks = isMap(answer.blocks) ? answer.blocks : {};
-      for (const rec of answer.recs) whole = (await this.take(rec, blocks)) && whole;
+      whole = (await this.takeAll(answer.recs, blocks)) && whole;
       more = typeof answer.next === "string";
       if (!more) break;
       from = answer.next as string;
@@ -578,29 +767,341 @@ export class SyncService extends Service {
     } catch {
       return true;
     }
-    return this.take(value, {});
+    return this.takeAll([value], {});
   }
 
-  /** Checks one record from the host and keeps it. False when it could not be checked now and has to be asked for again. */
-  private async take(value: Value, blocks: ValueMap): Promise<boolean> {
-    const header = asHeader(value);
-    if (typeof header === "string") return true;
-    const block = header.body === null ? undefined : blocks[header.body.toString()];
-    try {
-      const store = this.home.store;
-      await store.accept(header, isMap(block) ? block : undefined);
-      // "Software that receives none fetches the bodies by CID" (specs/query.md). Not for a record a held
-      // removal follows: its body is discarded everywhere.
-      const id = recordCid(header).toString();
-      if (header.body !== null && !isMap(block) && !store.isRemoved(id) && !(await store.hasBody(id))) {
-        const body = await this.body(header);
-        if (body) await store.keepBody(header, body);
+  /**
+   * Checks records from the host and keeps them, those `wanted` takes when it
+   * is given; then fetches the bodies that did not come along. False when one
+   * could not be checked now and has to be asked for again.
+   */
+  private async takeAll(values: readonly Value[], blocks: ValueMap, wanted?: (header: Header) => boolean): Promise<boolean> {
+    const store = this.home.store;
+    let whole = true;
+    const bare: Header[] = [];
+    for (const value of values) {
+      const header = asHeader(value);
+      if (typeof header === "string" || (wanted && !wanted(header))) continue;
+      const block = header.body === null ? undefined : blocks[header.body.toString()];
+      try {
+        await store.accept(header, isMap(block) ? block : undefined);
+      } catch (err) {
+        if (err instanceof ResolveError && err.failure === "unavailable") {
+          whole = false;
+          continue;
+        }
+        throw err;
       }
-      return true;
+      if (header.body !== null && !isMap(block)) bare.push(header);
+    }
+    // "Software that receives none fetches the bodies by CID" (specs/query.md). Not for a record a held
+    // removal follows: its body is discarded everywhere. The headers of the page are all here first, so a
+    // removal later in the page counts.
+    for (const header of bare) {
+      const id = recordCid(header).toString();
+      if (!store.has(id) || store.isRemoved(id) || (await store.hasBody(id))) continue;
+      const body = await this.body(header);
+      if (body) await store.keepBody(header, body);
+    }
+    return whole;
+  }
+
+  // ------------------------------------------------------- the city's log
+
+  /** The DID of the city this page is in; empty when it is in none. */
+  private city(): string {
+    const log = this.s.log;
+    if (log.city === "") log.city = this.home.get("city")?.now().did ?? "";
+    return log.city;
+  }
+
+  /** A set the city's log may hold whole: written to this page's city, of no one writer, of a type or a class. */
+  private candidate(set: SyncSet): boolean {
+    const city = this.city();
+    return city !== "" && set.to === city && set.by === undefined && set.type !== undefined;
+  }
+
+  /** Whether the city's log holds every record of this set: its type or class is one of the city's public classes. */
+  private serves(set: SyncSet): boolean {
+    return this.s.log.state === "open" && this.candidate(set) && this.isPublic(set.type as string);
+  }
+
+  /** Whether a type, or a class such as `ev/*`, is of the city's public classes. */
+  private isPublic(type: string): boolean {
+    return this.s.log.classes.has(type.endsWith("/*") ? type.slice(0, -1) : type.slice(0, type.indexOf("/") + 1));
+  }
+
+  /** Whether the city's log keeps this set in line now. */
+  private inLog(run: Run): boolean {
+    return run.joined && !run.declined && this.serves(run.set);
+  }
+
+  private compareDue(run: Run): boolean {
+    return Date.now() - (run.comparedAt ?? 0) > this.config.logCompareMs;
+  }
+
+  /**
+   * Whether the log is to be read on now, though no event asked: a pull that
+   * stopped at `maxPages`, a copy not whole yet, a pull owed, or nothing
+   * watches and it is old. With `logKeep` "sets", only while it keeps a set.
+   */
+  private logDue(): boolean {
+    const log = this.s.log;
+    if (log.pulling || log.state !== "open" || log.cursor === undefined) return false;
+    if (this.config.logKeep !== "all" && ![...this.s.runs.values()].some((run) => this.inLog(run))) return false;
+    if (log.cut || log.copy === "growing") return true;
+    const stream = this.s.streams.get(idOf({ to: this.city() }));
+    // Owed: now, unless a stream is being opened, which reads the log on as it opens.
+    if (log.due) return stream === undefined || stream.open;
+    return stream?.open !== true && Date.now() - log.pulledAt > this.config.staleMs;
+  }
+
+  /**
+   * Asks the host once whether it keeps the city's log, for its public classes
+   * and its head: the records after the highest number there can be, which are
+   * none.
+   */
+  private ask(): Promise<void> {
+    const log = this.s.log;
+    log.asking ??= (async () => {
+      try {
+        await this.openLog(await this.logPage(LAST_SEQ, 1));
+      } catch (err) {
+        if (err instanceof LinkError && err.step === "wait") throw err;
+        // 404, a host without the log; 400, a city without one: the sets are brought in line as before.
+        log.state = "none";
+        if (!(err instanceof LinkError && err.step === "no")) {
+          this.home.logger("sync").warn("the city's log could not be asked about: %s", detailOf(err));
+        }
+      }
+    })().finally(() => {
+      log.asking = undefined;
+    });
+    return log.asking;
+  }
+
+  /**
+   * Where this device starts in a log the host keeps: where it stopped before,
+   * from the log's row. A device that keeps the whole log and has no copy of
+   * it starts at the log's start; with `logKeep` "sets", a device that never
+   * read the log starts at its head, before any set is read.
+   */
+  private async openLog(page: LogPage): Promise<void> {
+    const log = this.s.log;
+    const city = this.city();
+    const named = [...new Set(page.classes)].sort();
+    log.classes = new Set(named.map((c) => `${c}/`));
+    log.state = "open";
+    const row = this.home.store.cityLog(city);
+    const kept = seqOf(row?.seq);
+    // No row: no set is in line from the log yet, whatever was written of it.
+    if (kept === undefined) for (const run of this.s.runs.values()) if (run.set.to === city) run.joined = false;
+    const all = this.config.logKeep === "all";
+    let copy: CityLogState["copy"] = all && kept !== undefined ? (row?.copy ?? "none") : "none";
+    // A host fills its log again when the classes change, numbering on after the old: read on to the end once more.
+    if (copy === "whole" && (row?.classes ?? []).join(" ") !== named.join(" ")) copy = "growing";
+    if (all && copy === "none") {
+      // The copy is made from the log's start. A set already in line gets its records again, which changes nothing.
+      log.cursor = 0n;
+      copy = "growing";
+    } else log.cursor = kept ?? page.head;
+    log.copy = copy;
+    log.named = named;
+    log.pulledAt = row?.syncedAt ?? 0;
+    await this.keepRow();
+    if (copy === "growing") void this.pull(false);
+  }
+
+  /** Writes down where this device stands in the city's log. */
+  private keepRow(): Promise<void> {
+    const log = this.s.log;
+    const city = this.city();
+    if (log.cursor === undefined) return Promise.resolve();
+    return this.home.store.markSynced({
+      id: logRowId(city),
+      to: city,
+      syncedAt: log.pulledAt,
+      seq: String(log.cursor),
+      ...(log.copy === "none" ? {} : { copy: log.copy }),
+      classes: log.named,
+    });
+  }
+
+  /** One page of the city's log after `after` (pol-log). */
+  private async logPage(after: bigint, n: number): Promise<LogPage> {
+    const params = new URLSearchParams({ to: this.city(), after: String(after), n: String(n) });
+    // Not `always`: "not found" is a host without the log.
+    const res = await this.home.link.request(`/.well-known/pol-log?${params}`);
+    const answer = decode(new Uint8Array(await res.arrayBuffer()));
+    const head = isMap(answer) ? seqOf(answer.head) : undefined;
+    const next = isMap(answer) ? seqOf(answer.next) : undefined;
+    if (!isMap(answer) || !Array.isArray(answer.recs) || !Array.isArray(answer.classes) || head === undefined) {
+      throw new LinkError("broken", res.status, "the answer of pol-log is not a map with `recs`, `head` and `classes`");
+    }
+    if (answer.next !== undefined && next === undefined) throw new LinkError("broken", res.status, "`next` of pol-log is not a number");
+    return {
+      recs: answer.recs,
+      blocks: isMap(answer.blocks) ? answer.blocks : {},
+      head,
+      next,
+      classes: answer.classes.filter((c): c is string => typeof c === "string"),
+    };
+  }
+
+  /**
+   * Reads the city's log on from the cursor. One at a time: a call before the
+   * pull going on has asked joins it, since it will see what is new; a call
+   * after that gets one more pull when it ends, however many calls there are.
+   * With `jitter` it first waits a moment of its own, up to `liveJitterMs`.
+   * Never fails: what goes wrong is dealt with here.
+   */
+  private pull(jitter: boolean): Promise<void> {
+    const log = this.s.log;
+    const going = log.pulling;
+    if (!going) return this.startPull(jitter);
+    if (!going.asked) return going.done;
+    if (log.next) {
+      log.next.jitter ||= jitter;
+      return log.next.done;
+    }
+    const next = { jitter, done: Promise.resolve() };
+    next.done = going.done.then(() => {
+      log.next = undefined;
+      return this.pull(next.jitter);
+    });
+    log.next = next;
+    return next.done;
+  }
+
+  private startPull(jitter: boolean): Promise<void> {
+    const log = this.s.log;
+    const pull: Pull = { asked: false, done: Promise.resolve() };
+    pull.done = (async () => {
+      // Every device that hears the same event hears it at the same moment: each waits a moment of its own.
+      // Calls made meanwhile, from the same moment, join this pull.
+      await sleep(jitter ? Math.random() * this.config.liveJitterMs : 0);
+      pull.asked = true;
+      await this.pullNow();
+    })()
+      .catch((err: unknown) => this.pullFailed(err))
+      .finally(() => {
+        if (log.pulling === pull) log.pulling = undefined;
+        this.home.emit("sync/status");
+      });
+    log.pulling = pull;
+    this.home.emit("sync/status");
+    return pull.done;
+  }
+
+  /**
+   * Takes the records of the log after the cursor, page by page, up to
+   * `maxPages` pages: every one with `logKeep` "all", else those a set of the
+   * log holds; the cursor moves on with each page taken whole. A pull that
+   * stops at `maxPages` lists the sets of the log as cut short, and the next
+   * goes on at the next tick. A copy made from the log's start is whole once
+   * a pull reaches the log's end.
+   */
+  private async pullNow(): Promise<void> {
+    const log = this.s.log;
+    if (this.s.stopped || log.state !== "open" || log.cursor === undefined) return;
+    // Nothing is asked while the link is down: the pull is owed, and made when the link is back.
+    if (this.home.link.state === "down") {
+      log.due = true;
+      return;
+    }
+    log.due = false;
+    const from = log.cursor;
+    let more = false;
+    try {
+      for (let page = 0; page < this.config.maxPages && !this.s.stopped; page++) {
+        const after = log.cursor;
+        const answer = await this.logPage(after, Math.min(this.config.page, LOG_PAGE));
+        const reached = answer.next ?? answer.head;
+        if (reached < after) return this.startedOver(answer.head);
+        const wanted = this.config.logKeep === "all" ? undefined : (header: Header) => this.fromLog(header);
+        if (!(await this.takeAll(answer.recs, answer.blocks, wanted))) {
+          throw new LinkError("busy", 0, "some records of the city's log could not be checked now");
+        }
+        log.cursor = reached;
+        more = answer.next !== undefined;
+        if (!more) break;
+      }
     } catch (err) {
-      if (err instanceof ResolveError && err.failure === "unavailable") return false;
+      // What was taken stays taken: the cursor is kept where it got to.
+      if (log.cursor !== from) await this.keepLog(false);
       throw err;
     }
+    if (more && !log.cut) {
+      const most = this.config.maxPages * Math.min(this.config.page, LOG_PAGE);
+      this.home.logger("sync").warn("more than %d new records in the city's log: the rest comes at the next pull (maxPages)", most);
+    }
+    log.cut = more;
+    if (!more && log.copy === "growing") {
+      log.copy = "whole";
+      // Every record of every set of the log is here now, however far a set's own reading got.
+      for (const run of this.s.runs.values()) if (this.serves(run.set)) run.cut = false;
+    }
+    log.pulledAt = Date.now();
+    await this.keepLog(true);
+  }
+
+  /** Whether a set of the log holds a record of the log, whether the log keeps that set in line yet or it is being read. */
+  private fromLog(header: Header): boolean {
+    const record: SyncSet = { by: header.by, type: header.type, ...(header.to === undefined ? {} : { to: header.to }) };
+    for (const run of this.s.runs.values()) if (!run.declined && this.serves(run.set) && covers(run.set, record)) return true;
+    return false;
+  }
+
+  /** Writes down where this device stands in the log, and each set of the log; `agreed`, they agree with the host as of now. */
+  private async keepLog(agreed: boolean): Promise<void> {
+    await this.keepRow();
+    const now = Date.now();
+    for (const run of this.s.runs.values()) {
+      if (!this.inLog(run)) continue;
+      if (agreed) run.syncedAt = now;
+      await this.keep(run);
+    }
+  }
+
+  /**
+   * The log ends before the cursor: it is not the log this device read (the
+   * host's data started over). A device that keeps the whole log reads it
+   * again from its start; one that keeps sets reads on from its head and
+   * compares its sets for what it lacks of them.
+   */
+  private startedOver(head: bigint): void {
+    const log = this.s.log;
+    this.home.logger("sync").warn("the city's log ends at %s, before this device's %s: it is read again", head, log.cursor);
+    if (this.config.logKeep === "all") {
+      log.cursor = 0n;
+      log.copy = "growing";
+      void this.keepRow();
+      return;
+    }
+    log.cursor = head;
+    for (const run of this.s.runs.values()) {
+      if (!this.inLog(run)) continue;
+      run.comparedAt = undefined;
+      this.rerun(run);
+    }
+  }
+
+  /**
+   * A pull that failed. One that waits is owed, and made when it can be. Any
+   * other failure: the log is not used again while the page lives, and the
+   * sets it kept are compared, as on a host without it.
+   */
+  private pullFailed(err: unknown): void {
+    const log = this.s.log;
+    if (err instanceof LinkError && err.step === "wait") {
+      log.due = true;
+      return;
+    }
+    this.home.logger("sync").warn("the city's log could not be read: %s; its sets are compared instead", detailOf(err));
+    const kept = [...this.s.runs.values()].filter((run) => this.inLog(run));
+    log.state = "none";
+    log.cut = false;
+    for (const run of kept) this.rerun(run);
   }
 
   // ------------------------------------------------------------- streams
@@ -673,7 +1174,16 @@ export class SyncService extends Service {
   private heard(event: LiveEvent): void {
     if (this.home.store.has(event.cid)) return;
     const record: SyncSet = { by: event.by, type: event.type, ...(event.to === undefined ? {} : { to: event.to }) };
-    if (this.covering([record]).length === 0) return;
+    const runs = this.covering([record]);
+    // A public record of the city, for a device that keeps the whole log, or a record of a set the log keeps
+    // in line: the log is read on from where this device stopped.
+    const log = this.s.log;
+    const kept = this.config.logKeep === "all" && log.state === "open" && event.to === this.city() && this.isPublic(event.type);
+    if (kept || runs.some((run) => this.inLog(run))) {
+      void this.pull(true);
+      return;
+    }
+    if (runs.length === 0) return;
     this.s.hints.set(event.cid, record);
     this.follow();
   }
