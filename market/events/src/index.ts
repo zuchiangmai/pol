@@ -31,9 +31,10 @@ import { check, type Draft, draftOf, emptyDraft } from "./draft.ts";
 
 export const name = "events";
 // Link cards, place suggestions and Social Layer are the city's, and only some of the page needs them.
-export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional: OPTIONAL } as const;
+// `keys` signs door tickets, which are never written (app-kit/ticket.ts).
+export const inject = { required: [...PAGE_SERVICES, "data", "files", "keys"], optional: OPTIONAL } as const;
 export const grants: Grants = {
-  keys: { types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/review"] },
+  keys: { types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/review", "ev/ticket"] },
   data: { read: [PREF, MARKS], write: [PREF, MARKS] },
   files: { write: ["image/*"] },
 };

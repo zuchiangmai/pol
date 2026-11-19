@@ -24,9 +24,10 @@ type How = { ticket?: unknown; ok?: boolean; add?: boolean };
 type Got = { who: string; tone: "ok" | "bad" | "ask"; msg: string; act?: [string, How] };
 type Person = { who: string; status: string; signup: string; kind: string };
 
-/* 门票不算的原因（lib/ticket.ts 的 TicketWhy，unknown 是本机还没有这个人的记录） */
+/* 门票不算的原因（app-kit/ticket.ts 的 TicketWhy；别城的门票也是别场活动的。unknown 是 V0.2 的：本机还没有这个人的记录，pol 不会给） */
 const WHY = (): Record<string, string> => ({
   bad: t("这不是门票，或者门票被改过"),
+  city: t("这是别场活动的门票"),
   event: t("这是别场活动的门票"),
   who: t("门票与出示的人不符"),
   key: t("门票与出示的人不符"),

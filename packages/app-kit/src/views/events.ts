@@ -220,7 +220,11 @@ export interface EvFields {
   readonly frame?: string;
 }
 
-/** How a host checks someone in: with their ticket, letting them in first (ok), or putting them on the list first (add). */
+/**
+ * How a host checks someone in: with their ticket (as readTicket gave it: checked again, and the check-in is a scan;
+ * one older than a minute rejects with an error marked `stale`), letting them in first (ok), or putting them on the
+ * list first (add).
+ */
 export interface CheckHow {
   readonly ticket?: unknown;
   readonly ok?: boolean;
@@ -297,10 +301,13 @@ export interface EventsApi {
   /** A curator or coordinator lets the event onto the city's calendar, or not. */
   review(e: Ev, ok: boolean, why?: string): Promise<void>;
 
-  // Tickets and badges wait for the kernel; keepsakes and pushing to other cities have no service: each throws, saying so.
-  /** A ticket for the door, signed now by the person's key, as text for a QR code. Waits for the kernel to sign tickets. */
+  // Badges wait for the kernel; keepsakes and pushing to other cities have no service: each throws, saying so.
+  /** A ticket for the door, signed now by the person's key and never written, as text for a QR code (`os:ticket:…`, good for 60 s). */
   ticket(e: Ev): Promise<string>;
-  /** Reads a scanned ticket. Waits for the kernel to sign tickets. */
+  /**
+   * Reads a scanned ticket for `e`: who it is for, why it does not count ("" when it does: bad, city, event, old,
+   * early; app-kit/ticket.ts TicketWhy), and the ticket to hand to `checkIn`.
+   */
   readTicket(e: Ev, code: string): Promise<{ who: string; why: string; ticket: unknown }>;
   /**
    * Keeps a picture on this device (ctx.files; it reaches the city with the record that points at it) and makes it
