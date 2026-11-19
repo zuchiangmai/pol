@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.9 — 2026-11-19
+
+- 新出口 `./words`（`src/words.ts`）：外壳和随 pol 来的插件按域取 `t`、`fmt`，`onWords` 在字变了（语言包到了、换了语言）时通知，`applyLanguages` 换语言不刷新页面。和视图用的是同一份 `v02/lib/i18n.js`，整页一个语言状态。
+- `v02/lib/i18n.js` 加 `applyPrefs`（标了 `pol：`）：记下选择，重算回退链，再载语言包、挑译文；`v02/l10n/pick.js` 的 `chooseLang` 改用它，「设置 → 语言」换语言不再刷新页面，载不上语言包才刷新。加 `i18n.d.ts` 给严格的代码用。
+- 英文语言包（`packs/en.json`）加上外壳和插件新写的句子（域 `pol-shell`、`pol-identity`、`pol-passport`、`pol-push`、`pol-services`、`pol-hall`），作者自己翻的。
+
 ## 0.1.8 — 2026-11-19
 
 - 导出 `./v02/ui`（`src/v02/lib/ui.js`）：外壳的「连接新设备」用它的二维码（`qr`）和取景框（`lens`）。
