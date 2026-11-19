@@ -73,6 +73,11 @@
       "disabled": false
     },
     {
+      "op": "disabled",
+      "id": "near",
+      "disabled": false
+    },
+    {
       "op": "insert",
       "row": {
         "id": "garden",

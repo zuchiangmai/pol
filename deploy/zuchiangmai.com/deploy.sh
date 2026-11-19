@@ -34,21 +34,25 @@
 # In order, and it stops at the first thing that fails:
 #   1. gates: the tree is clean (untracked files too), on main, and pushed
 #      (HEAD is origin/main)
-#   2. the layers (production, side port, city creation) and the unit are
-#      rendered; a placeholder left anywhere stops it
+#   2. the layers (production, side port, city creation) and the units (pol,
+#      pol-iroh-relay) are rendered; a placeholder left anywhere stops it
 #   3. the full verification (npm run verify) passes for this commit; then it
 #      is built once, here: the workshop's apps and the page
 #   4. uploaded to a new release directory, /srv/pol-releases/<commit>
-#   5. on the machine: Node and nginx when missing, the release's runtime
-#      dependencies, the previous release's files kept next to the new ones
+#   5. on the machine: Node, nginx and iroh-relay when missing, the
+#      release's runtime dependencies, the previous release's files kept
+#      next to the new ones
 #   6. (--create-city) the city is made
 #   7. the smoke check against the new release on a side port (nginx on
 #      127.0.0.1:8090, the host on 4190, on a copy of the data), BEFORE the switch;
 #      with V02_IMPORT_KEEP filled, the import's report must answer too
 #   8. (--first) V0.2 stopped, its data backed up and checked
 #   9. the switch: /srv/pol points to the new release (one symlink, renamed
-#      into place); /srv/pol-previous keeps the one before, for rollback.sh
-#  10. the smoke check on the live port, then the public address
+#      into place); /srv/pol-previous keeps the one before, for rollback.sh;
+#      pol and the iroh relay (pol-iroh-relay) restarted, the relay after
+#      V0.2's (--first), which listened on the same port, was stopped
+#  10. the smoke check on the live port, the relay running and its pass
+#      refusing an endpoint nobody holds, then the public address
 set -euo pipefail
 
 dry=0 first=0 create=0 layer_only=0 import_dry=0
@@ -77,6 +81,13 @@ fi
 
 # The Node of the preview (deploy/polis.exe.xyz/deploy.sh), from nodejs.org, checked against its SHA-256 list.
 NODE_VERSION=v22.23.4
+# The iroh relay of same-network transfer: the version the device's iroh is
+# built with, as V0.2's scripts/node/install.sh pins it. The SHA-256 of the
+# release's archives on GitHub (n0-computer/iroh, v1.3.0), per machine type;
+# nothing else is downloaded.
+IROH_VERSION=1.3.0
+IROH_SHA256_X86_64=677f4c62342a6ba8044459b5fd4302f2b1dcb8402542072e3a4ade5039bc0b9e
+IROH_SHA256_AARCH64=dc4b9d620642026966d498763ec8ba3a6eefde8d39994b2d63e3d15d7af770f8
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 here="$root/deploy/zuchiangmai.com"
@@ -103,6 +114,10 @@ SERVICE_USER=$(value SERVICE_USER)
 DID_DIRECTORY=$(value DID_DIRECTORY)
 V02_DATA_DIR=$(value V02_DATA_DIR)
 V02_UNITS=$(value V02_UNITS)
+# V0.2's own iroh-relay on the machine (/home/<SERVICE_USER>/bin/iroh-relay):
+# copied to /usr/local/bin when it is IROH_VERSION, so that nothing is
+# downloaded. Empty, or another version: the release from GitHub.
+IROH_RELAY_BIN=$(value IROH_RELAY_BIN)
 # The public address checked after the switch. Production leaves SITE out; a
 # rehearsal on a stand-in machine sets the stand-in's address, so that it never
 # asks the real one.
@@ -112,6 +127,7 @@ SITE=${SITE:-https://zuchiangmai.com}
 [[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
 [[ "$SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SERVICE_USER is missing or not a user name"
 [[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
+[ -z "$IROH_RELAY_BIN" ] || [[ "$IROH_RELAY_BIN" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "IROH_RELAY_BIN must be an absolute path, or empty"
 if [ "$first" = 1 ]; then
   [[ "$V02_DATA_DIR" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--first needs V02_DATA_DIR, an absolute path"
   [[ "$V02_UNITS" =~ ^[A-Za-z0-9@._-]+(\ [A-Za-z0-9@._-]+)*$ ]] || die "--first needs V02_UNITS, systemd unit names separated by spaces"
@@ -137,8 +153,10 @@ render() { node scripts/render-layer.ts "$here/layer.json" "$values" "$@"; }
 render >"$stage/layer.rendered.json"
 render --port 4190 --data /srv/pol-smoke --origin http://127.0.0.1:8090 >"$stage/layer.smoke.json"
 render --create-city --port 4190 >"$stage/layer.create.json"
-sed "s/<SERVICE_USER>/$SERVICE_USER/g" "$here/pol.service" >"$stage/pol.service"
-if grep -q '<[A-Z_]*>' "$stage/pol.service"; then die "a placeholder is left in pol.service"; fi
+for unit in pol.service pol-iroh-relay.service; do
+  sed "s/<SERVICE_USER>/$SERVICE_USER/g" "$here/$unit" >"$stage/$unit"
+  if grep -q '<[A-Z_]*>' "$stage/$unit"; then die "a placeholder is left in $unit"; fi
+done
 
 # ---- how steps run on the machine ------------------------------------------------
 
@@ -148,6 +166,10 @@ remote_env=(
   "SERVICE_USER=$(printf %q "$SERVICE_USER")"
   "DID_DIRECTORY=$(printf %q "$DID_DIRECTORY")"
   "NODE_VERSION=$(printf %q "$NODE_VERSION")"
+  "IROH_VERSION=$(printf %q "$IROH_VERSION")"
+  "IROH_SHA256_X86_64=$(printf %q "$IROH_SHA256_X86_64")"
+  "IROH_SHA256_AARCH64=$(printf %q "$IROH_SHA256_AARCH64")"
+  "IROH_RELAY_BIN=$(printf %q "$IROH_RELAY_BIN")"
   "V02_DATA_DIR=$(printf %q "$V02_DATA_DIR")"
   "V02_UNITS=$(printf %q "$V02_UNITS")"
   "FIRST=$first"
@@ -264,6 +286,13 @@ if [ "$FIRST" = 1 ]; then
   [ ! -e /etc/nginx/sites-enabled/pol ] || { echo "--first, but V0.3 is live already (/etc/nginx/sites-enabled/pol)" >&2; exit 1; }
   sudo test -d "$V02_DATA_DIR" || { echo "no V0.2 data directory at $V02_DATA_DIR" >&2; exit 1; }
   for unit in $V02_UNITS; do systemctl is-active --quiet "$unit" || echo "note: $unit is not active"; done
+  # V0.2's relay listens on 127.0.0.1:3340, which pol-iroh-relay takes over: it must be stopped with V0.2.
+  if systemctl is-active --quiet iroh-relay.service; then
+    case " $V02_UNITS " in
+    *" iroh-relay.service "* | *" iroh-relay "*) ;;
+    *) echo "V0.2's iroh-relay.service is running on 127.0.0.1:3340, which pol-iroh-relay needs: add it to V02_UNITS" >&2; exit 1 ;;
+    esac
+  fi
 else
   [ -e /etc/nginx/sites-enabled/pol ] || { echo "V0.3 is not live yet: the release that replaces V0.2 is deploy.sh --first" >&2; exit 1; }
 fi
@@ -279,11 +308,11 @@ REMOTE
 
 send "git -C $(printf %q "$root") archive --format=tar $sha | ssh $(printf %q "$HOST") tar -x -C $(printf %q "$release")"
 send "rsync -az --delete $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
-send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
+send "scp -q $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
 
 # ---- 5. set up the release ------------------------------------------------------------
 
-on_machine "Node, nginx and the release's dependencies" <<'REMOTE'
+on_machine "Node, nginx, iroh-relay and the release's dependencies" <<'REMOTE'
 # Node from nodejs.org, checked against its published SHA-256, unless this version is already here.
 if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
   case "$(uname -m)" in
@@ -306,6 +335,34 @@ if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
   rm -rf "$tmp"
 fi
 command -v nginx >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx; }
+# iroh-relay $IROH_VERSION at /usr/local/bin/iroh-relay, for pol-iroh-relay.service:
+# there already; or V0.2's own (IROH_RELAY_BIN) when it is this version; or
+# the release from GitHub, checked against its pinned SHA-256.
+relay_is() { [ -x "$1" ] && "$1" --version 2>/dev/null | grep -qF " $IROH_VERSION"; }
+if relay_is /usr/local/bin/iroh-relay; then
+  echo "iroh-relay $IROH_VERSION is at /usr/local/bin/iroh-relay"
+elif [ -n "$IROH_RELAY_BIN" ] && relay_is "$IROH_RELAY_BIN"; then
+  sudo install -m 755 "$IROH_RELAY_BIN" /usr/local/bin/iroh-relay
+  echo "iroh-relay $IROH_VERSION copied from $IROH_RELAY_BIN to /usr/local/bin/iroh-relay"
+else
+  [ -z "$IROH_RELAY_BIN" ] || echo "note: $IROH_RELAY_BIN is missing or not iroh-relay $IROH_VERSION; the release is downloaded"
+  case "$(uname -m)" in
+  x86_64 | amd64) target=x86_64-unknown-linux-musl sum=$IROH_SHA256_X86_64 ;;
+  aarch64 | arm64) target=aarch64-unknown-linux-musl sum=$IROH_SHA256_AARCH64 ;;
+  *) echo "no iroh-relay release for $(uname -m)" >&2; exit 1 ;;
+  esac
+  file=iroh-relay-v$IROH_VERSION-$target.tar.gz
+  tmp=$(mktemp -d)
+  curl -fsSL "https://github.com/n0-computer/iroh/releases/download/v$IROH_VERSION/$file" -o "$tmp/$file"
+  echo "$sum  $tmp/$file" | sha256sum -c --quiet - || { rm -rf "$tmp"; echo "$file does not match its pinned SHA-256; nothing installed" >&2; exit 1; }
+  tar -xzf "$tmp/$file" -C "$tmp"
+  bin=$(find "$tmp" -type f -name iroh-relay | head -n 1)
+  [ -n "$bin" ] || { rm -rf "$tmp"; echo "no iroh-relay in $file" >&2; exit 1; }
+  sudo install -m 755 "$bin" /usr/local/bin/iroh-relay
+  rm -rf "$tmp"
+  relay_is /usr/local/bin/iroh-relay || { echo "/usr/local/bin/iroh-relay is not $IROH_VERSION" >&2; exit 1; }
+  echo "iroh-relay $IROH_VERSION installed at /usr/local/bin/iroh-relay"
+fi
 cd "$RELEASE"
 npm ci --omit=dev --no-audit --no-fund
 # A page opened before this release still asks for the scripts of its own
@@ -410,9 +467,16 @@ if [ -n "$current" ] && [ "$current" != "$RELEASE" ]; then sudo ln -sfn "$curren
 sudo ln -sfn "$RELEASE" /srv/pol.new
 sudo mv -Tf /srv/pol.new /srv/pol
 sudo cp "$RELEASE/deploy/zuchiangmai.com/pol.service" /etc/systemd/system/pol.service
+sudo cp "$RELEASE/deploy/zuchiangmai.com/pol-iroh-relay.service" /etc/systemd/system/pol-iroh-relay.service
 sudo systemctl daemon-reload
 sudo systemctl enable --quiet pol
 sudo systemctl restart pol
+# The iroh relay reads its config from the live release when it starts, so
+# it is restarted with each one; devices connected through it reconnect.
+# With --first, V0.2's relay on the same port was stopped above (and the
+# unit's Conflicts= would stop it first anyway).
+sudo systemctl enable --quiet pol-iroh-relay
+sudo systemctl restart pol-iroh-relay
 sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx.conf" /etc/nginx/sites-available/pol
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
 sudo nginx -t
@@ -428,6 +492,15 @@ rollback_hint="deploy/zuchiangmai.com/rollback.sh"
 on_machine "smoke check on the live port" <<'REMOTE' || die "the live check failed; RUNBOOK.md 回滚: $rollback_hint"
 cd /srv/pol
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers ${UPGRADE:+--upgrade}
+# The iroh relay: running, answering on 127.0.0.1:3340, and the host's pass
+# for it says no to an endpoint nobody holds.
+for _ in $(seq 1 30); do curl -sS -o /dev/null http://127.0.0.1:3340/ 2>/dev/null && break; sleep 1; done
+systemctl is-active --quiet pol-iroh-relay || { systemctl --no-pager --lines=20 status pol-iroh-relay; echo "pol-iroh-relay is not running" >&2; exit 1; }
+curl -sS -o /dev/null http://127.0.0.1:3340/ || { echo "nothing answers on 127.0.0.1:3340" >&2; exit 1; }
+nobody=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+pass=$(curl -fsS -X POST -H "X-Iroh-NodeId: $nobody" http://127.0.0.1:4100/.well-known/pol-near/_access)
+[ "$pass" = false ] || { echo "the relay's pass answered '$pass' for an endpoint nobody holds" >&2; exit 1; }
+echo "ok   pol-iroh-relay is running; the pass says false for an endpoint nobody holds"
 REMOTE
 
 if [ "$dry" = 1 ]; then
