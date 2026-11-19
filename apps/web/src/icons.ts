@@ -26,6 +26,8 @@ export const ICONS = [
   "i-more",
   "i-up",
   "i-file",
+  "i-gear",
+  "i-scan",
 ] as const;
 
 export type IconName = (typeof ICONS)[number];
@@ -54,4 +56,6 @@ export const SPRITE = `<svg width="0" height="0" style="position:absolute" aria-
   <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></g></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M10.14 5.05L10.68 2.59L13.32 2.59L13.86 5.05A7.2 7.2 0 0 1 15.6 5.76L17.72 4.41L19.59 6.28L18.24 8.4A7.2 7.2 0 0 1 18.95 10.14L21.41 10.68L21.41 13.32L18.95 13.86A7.2 7.2 0 0 1 18.24 15.6L19.59 17.72L17.72 19.59L15.6 18.24A7.2 7.2 0 0 1 13.86 18.95L13.32 21.41L10.68 21.41L10.14 18.95A7.2 7.2 0 0 1 8.4 18.24L6.28 19.59L4.41 17.72L5.76 15.6A7.2 7.2 0 0 1 5.05 13.86L2.59 13.32L2.59 10.68L5.05 10.14A7.2 7.2 0 0 1 5.76 8.4L4.41 6.28L6.28 4.41L8.4 5.76A7.2 7.2 0 0 1 10.14 5.05Z"/><circle cx="12" cy="12" r="3"/></g></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15M7 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>`;
