@@ -179,6 +179,18 @@ test("an event V0.2 took in from elsewhere gives way to the city's own record of
   ]);
   // The grant is off: the city's records are not listed, and the one kept from V0.2 shows again as V0.2 left it.
   expect((await shown([kept, own, grant(false)])).filter(([, standing]) => standing === "on")).toEqual([["sl-77", "on", true]]);
+  // An event V0.2 took in by hand carries no group id in its source: it is the same event, shown once.
+  const byHand = entry(
+    "ev/event",
+    "sl-78",
+    A,
+    event("手工收的", { src: { from: "Social Layer", id: "78", url: "https://sola.day/event/detail/78" } }),
+    {
+      id: "e8",
+      listed: true,
+    },
+  );
+  expect(await shown([byHand, other, grant(true)])).toEqual([["sola-78", "on", undefined]]);
   // A reviewer took the city's record off here: the event is gone, the one kept from V0.2 does not bring it back.
   const off: Row = { type: "ev/trash", by: CURATOR, key: `${CITY}~sola-77`, body: { on: true } };
   expect(await shown([kept, own, grant(true), off])).toEqual([]);

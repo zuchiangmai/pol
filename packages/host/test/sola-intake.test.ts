@@ -407,7 +407,11 @@ test("an event the city holds only as an archived V0.2 entry is taken in as the 
   // The archive's reader hides its entry by this comparison.
   expect(sameSource(src, archived("101").body.src)).toBe(true);
   expect(sameSource(src, archived("102").body.src)).toBe(false);
-  expect(sameSource(src, { from: "Social Layer", id: "101" })).toBe(false);
+  // V0.2 took some events in by hand before it wrote the group's id: the same event all the same.
+  expect(sameSource(src, { from: "Social Layer", id: "101" })).toBe(true);
+  expect(sameSource(src, { from: "Social Layer", id: "101", gid: "another-group" })).toBe(false);
+  expect(sameSource(src, { from: "elsewhere", id: "101" })).toBe(false);
+  expect(sameSource(src, { from: "Social Layer", id: "" })).toBe(false);
   expect(body(s, "102")?.title).toBe("x");
 });
 
