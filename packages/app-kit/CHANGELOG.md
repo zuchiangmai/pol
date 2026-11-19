@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.7 — 2026-11-19
+
+- `AppServices` 加上 `files`（`put`、`read`、`state`、`watch`）；`Grants` 加上 `files.write`（应用能存的媒体类型）。
+- 测试设备有在内存里的 `ctx.files`：离线时存的文件是 `pending`，`online(true)` 以后是 `sent`；`device.files` 列出存了什么。
+
 ## 0.1.6 — 2026-11-19
 
 - 视图的约定按子路径引入：`@pol/app-kit/views/<应用>`，不再从包的入口整批导出，各应用的约定互不相干。
