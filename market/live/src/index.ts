@@ -23,11 +23,13 @@ import { roomOf } from "./room.ts";
 export { Hides, Leans, type Say, Says } from "./records.ts";
 
 export const name = "live";
-export const inject = PAGE_SERVICES;
+// The city's AI summarises the room; without it the room works and says the summary is off.
+export const inject = { required: PAGE_SERVICES, optional: ["svc.ai"] } as const;
 // arc/item: a host puts the room's thoughts into the archive under the event (V0.2's 收入档案馆).
-export const grants: Grants = { keys: { types: ["live/say", "live/lean", "live/hide", "arc/item"] } };
+// live/view: the room's views, signed by the moderator whose device asked the city's AI.
+export const grants: Grants = { keys: { types: ["live/say", "live/lean", "live/hide", "live/view", "arc/item"] } };
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.ai">;
 type Sort = "new" | "top";
 
 interface State {

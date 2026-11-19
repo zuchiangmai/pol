@@ -20,23 +20,23 @@ export interface LiveEvent {
   readonly title: string;
   readonly start: number;
   readonly end: number;
-  /** The event's time zone. pol's events carry none yet: undefined, the viewer's own. */
+  /** The IANA zone the event's times are written in; undefined when its host named none (the viewer's own). */
   readonly tz: string | undefined;
   readonly place: string;
   /** The city the event belongs to. */
   readonly polis: string;
-  /** Who may see it (V0.2: public, polis, link). pol's calendar is the city's, open to all: "public". */
+  /** Who may see it: the city's calendar (public), residents only (polis), or those with the link; "public" when the host said nothing. */
   readonly scope: "public" | "polis" | "link";
   /** V0.2's review: "" or "ok" when it is on the city's calendar. */
   readonly review: "" | "ok" | "pending" | "no";
-  /** V0.2's state as the host set it. pol knows only cancelled; "" is by the clock. */
-  readonly state: "" | "cancelled";
+  /** Started, ended or cancelled by a host; "" goes by the clock. */
+  readonly state: "" | "live" | "ended" | "cancelled";
   readonly stateAt: number;
   /** Who hosts it. */
   readonly hosts: readonly string[];
-  /** Who else may hide thoughts in it: pol's curators and coordinators in office now. */
+  /** Who else may hide thoughts in it: the moderators its hosts named, and the curators and coordinators in office now. */
   readonly mods: readonly string[];
-  /** V0.2's agenda and the host's "next part" presses; pol's events have neither. */
+  /** V0.2's agenda (its parts' times) and the host's "next part" presses, which pol's events do not record. */
   readonly agenda: readonly { readonly at: number }[];
   readonly steps: readonly { readonly at: number; readonly i: number }[];
   /** Who said they are coming. */
@@ -142,7 +142,7 @@ export interface LiveRoom {
   /** A host puts thoughts into the archive under the event; `map`: the room's views too. How many items went in. */
   collect(event: LiveEvent, picked: readonly Thought[], map: boolean): Promise<number>;
 
-  /** Whether the city's AI service is here to summarise the room. */
+  /** Whether the city's AI service is here to summarise the room (someone who moderates it asks; everyone reads). */
   aiOn(): boolean;
   /** The checked summary of the room; null when there is none. */
   view(event: LiveEvent): ViewDoc | null;
@@ -157,9 +157,9 @@ export interface LiveRoom {
   /** Fetches the summary (`poke`: and asks the city to summarise again if it is stale). */
   ask(id: string, poke: boolean): Promise<void>;
 
-  /** Whether the city's speech-to-text service is here. */
+  /** Whether live captions can be followed: they need a stream the city does not give, so false. */
   sttOn(): boolean;
-  /** Whether someone records this event now. */
+  /** Whether a host or recorder of this event records it now (录制's records). */
   onAir(event: LiveEvent): boolean;
   /** Follows the captions of the recording; what it returns stops. */
   captions(event: LiveEvent, shown: (caption: Caption) => void): () => void;
