@@ -21,6 +21,22 @@ export const DEFAULT_TYPE = "app/default";
 /** An app's short name: its path, and half of its ID; it does not change once published (0135). */
 export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
+/**
+ * Short names no app is published under: an installed app's pages are at /<short name>/… (apps/web
+ * shell/addresses.ts), so these are the first parts of the addresses that are someone else's. An app
+ * published under one before it was here is at /app/<ID>/… instead. apps/web's tests hold the page's
+ * own routes to this list.
+ */
+export const RESERVED_NAMES: ReadonlySet<string> = new Set([
+  // The page's own (apps/web main.ts).
+  ...["app", "me", "notes", "new", "receive", "give", "recover", "link", "login", "settings", "workshop", "passport", "push"],
+  // V0.2's that lead somewhere else (apps/web shell/addresses.ts, packages/ui SHELL_PAGES).
+  ...["join", "visit", "kiln", "agora", "polis", "hall", "identity", "log", "proof", "square"],
+  // What the hosts answer outside the page (deploy/*/nginx.conf, deploy/zuchiangmai.com/locations.inc).
+  ...["assets", "market", "directory", "near", "relay", "ping", "hub", "drop", "geo", "ns", "l10n", "ai", "stt", "watcher"],
+  ...["files", "sites", "u", "p", "pod", "did"],
+]);
+
 /** A plugin's ID: the hash of its publisher's DID and its short name (zumind 0107), base32, 26 characters. */
 export function appId(publisher: string, name: string): string {
   return base32Encode(sha256(utf8(`${publisher}\u0000${name}`))).slice(0, 26);

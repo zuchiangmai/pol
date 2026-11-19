@@ -7,6 +7,7 @@
 // nothing answers is said to be so (pages.ts), never drawn as the desktop.
 // Nothing here touches the DOM.
 
+import { RESERVED_NAMES } from "@pol/device";
 import { domain } from "@pol/ui/words";
 
 /** An address as the page has it: location, or a URL. */
@@ -62,6 +63,51 @@ export const appTitle = (name: string): string => {
 
 const V02_GONE: ReadonlySet<string> = new Set(["proof", "square", "saved.html"]);
 
+/** An installed app, as its address needs it (packages/device apps.ts Installed). */
+export interface AppAt {
+  readonly id: string;
+  readonly name: string;
+  readonly publisher: string;
+  readonly byDefault: boolean;
+}
+
+/** The publisher of the apps that come with pol (packages/app-workshop POL). */
+const POL = "pol";
+
+/**
+ * Of two or more apps on this device that share a short name (published by different people): the one
+ * whose pages are at /<short name>/…; the others' are at /app/<ID>/…. The one that came with pol, else
+ * the one the city installs by default; when that is not one app, none of them, and all are at
+ * /app/<ID>/… (zumind 0151).
+ */
+export function holderOf<A extends AppAt>(same: readonly A[]): A | undefined {
+  const one = (of: readonly A[]): A | undefined => (of.length === 1 ? of[0] : undefined);
+  return one(same.filter((a) => a.publisher === POL)) ?? one(same.filter((a) => a.byDefault));
+}
+
+/** Where an installed app's pages are: /<short name>, or /app/<ID> when the name is reserved or another app holds it. */
+export function appBase(app: AppAt, apps: readonly AppAt[]): string {
+  const byId = `/app/${app.id}`;
+  if (RESERVED_NAMES.has(app.name)) return byId;
+  const same = apps.filter((a) => a.name === app.name);
+  if (same.length < 2) return `/${app.name}`;
+  return holderOf(same)?.id === app.id ? `/${app.name}` : byId;
+}
+
+/**
+ * The installed app whose page `path` is, by its short name (/health/add) or by its ID (/app/<ID>/add),
+ * with the rest of the path after it ("/add", or ""). A name answers only for the app that holds it (appBase).
+ */
+export function appAt<A extends AppAt>(path: string, apps: readonly A[]): { readonly app: A; readonly rest: string } | undefined {
+  const [first = "", second = ""] = path.slice(1).split("/");
+  if (first === "app") {
+    const app = apps.find((a) => a.id === second);
+    return app && { app, rest: path.slice(`/app/${second}`.length) };
+  }
+  const app = apps.find((a) => a.name === first && appBase(a, apps) === `/${first}`);
+  return app && { app, rest: path.slice(1 + first.length) };
+}
+
 const decoded = (part: string): string => {
   try {
     return decodeURIComponent(part);
@@ -74,14 +120,14 @@ const decoded = (part: string): string => {
  * Where `at` leads. `drawn` says whether the shell has a page at a path;
  * `moved` is where a V0.2 address leads on this device (the React layer's
  * oldPath: an installed app of that name, or one of the shell's own pages),
- * undefined when nothing here answers to it; `installed` says whether an app
- * of that ID is on this device.
+ * undefined when nothing here answers to it; `apps` are the apps on this
+ * device, undefined when it has no apps service and so nothing to install from.
  */
 export function leadOf(
   at: Address,
   drawn: (path: string) => boolean,
   moved: (path: string) => string | undefined,
-  installed: (id: string) => boolean,
+  apps: readonly AppAt[] | undefined,
 ): Lead {
   const kept = at.search + at.hash;
   let path = at.pathname;
@@ -103,10 +149,15 @@ export function leadOf(
   // pol's own /link?room=… is where the host sends a phone's camera that opened a new device's code (host relay.ts).
   if (/^\/link\/?$/.test(path) && !new URLSearchParams(at.search).has("room")) return lead("/give");
 
-  // An app's own address on a device that does not have it is its page in the workshop, where it is installed. The
-  // rest of the address is the app's own and means nothing to the workshop, which takes /workshop/app/<id> exactly.
-  const app = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
-  if (app !== undefined && !installed(app)) return { kind: "to", address: `/workshop/app/${app}` };
+  if (apps !== undefined) {
+    // An app's own address on a device that does not have it is its page in the workshop, where it is installed. The
+    // rest of the address is the app's own and means nothing to the workshop, which takes /workshop/app/<id> exactly.
+    const id = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
+    if (id !== undefined && !apps.some((a) => a.id === id)) return { kind: "to", address: `/workshop/app/${id}` };
+    // An installed app's page is at its short name, or at its ID when the name is not its (appBase); at the other of the two, it is the same page.
+    const shown = appAt(path, apps);
+    if (shown !== undefined) return lead(appBase(shown.app, apps) + shown.rest);
+  }
 
   if (drawn(path)) return lead(path);
   const to = moved(path);

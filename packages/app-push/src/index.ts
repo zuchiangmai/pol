@@ -28,6 +28,7 @@ import {
   type PublishedApp,
   type PublishedStatus,
   publishedBy,
+  RESERVED_NAMES,
   type RecordAccess,
   readCity,
   recordAccess,
@@ -282,6 +283,8 @@ export function apply(ctx: Context, config: Config): void {
     await load();
     if (!isResident()) throw new PushError(`only residents of ${city} publish to its workshop`);
     if (!SHORT_NAME.test(release.name)) throw new PushError(`not a short name: ${release.name}`);
+    // An app published under a reserved name before the list had it keeps its versions coming, at /app/<ID>.
+    if (first && RESERVED_NAMES.has(release.name)) throw new PushError(`${release.name} is an address of the page's own`);
     if (!release.title.trim()) throw new PushError("an app has a name");
     if (!release.version.trim()) throw new PushError("a version has a number");
     const existing = app(appId(did, release.name));
@@ -603,7 +606,7 @@ export function apply(ctx: Context, config: Config): void {
       if (guess?.[2]) d.version = guess[2];
     };
     const ready = d.code?.manifest;
-    const valid = SHORT_NAME.test(d.name);
+    const valid = SHORT_NAME.test(d.name) && !RESERVED_NAMES.has(d.name);
     const taken = valid && app(appId(did, d.name)) !== undefined;
     const nameEnd = !d.name
       ? null
