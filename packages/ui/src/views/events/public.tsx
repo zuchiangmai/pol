@@ -12,7 +12,7 @@ import { cityMark, sigil } from "../../v02/lib/ui.js";
 import { phase, SCOPES, stamped } from "./lib/ev.js";
 import { mayRecord } from "./lib/tape.js";
 import { StatusBadge } from "./manage/ui.tsx";
-import { Agenda, Box, CAL, DOOR, FaceIcon, faceKey, faceName, facesOf, kickerOf, Medal, Old, Poster, REC, Tile, To, WhenWhere } from "./parts.tsx";
+import { Agenda, Box, CAL, DOOR, FaceIcon, faceKey, faceName, facesOf, kickerOf, Medal, Old, Poster, REC, Tile, WhenWhere } from "./parts.tsx";
 import type { PageProps, Person } from "./types.ts";
 
 const t = domain("events");
@@ -202,7 +202,8 @@ export function Join({ api, e, m, now, run, role }: PageProps) {
       {t("取消报名")}
     </button>
   );
-  /* 活动开始了：报名按钮换成灰着的「已截止」（开始以后自己签的报名不算，lib/ev.js 的 roster）；临时来的由主办直接加、加入并签到 */
+  /* 活动开始了：报名按钮换成灰着的「已截止」（开始以后自己签的报名不算，lib/ev.js 的 roster）；临时来的由主办直接加、加入并签到。
+     pol: no grey line under the button (V0.2's 「发送至本场活动」 told where the signed record went, which says nothing to the person) */
   const shut = now >= e.start;
   const join = (name: string) =>
     shut ? (
@@ -210,12 +211,9 @@ export function Join({ api, e, m, now, run, role }: PageProps) {
         {t("已截止", { $ctx: "按钮：活动开始了，不能再报名" })}
       </button>
     ) : (
-      <>
-        <button type="button" className="btn primary wide" onClick={run(() => api.join(e))}>
-          {name}
-        </button>
-        <To />
-      </>
+      <button type="button" className="btn primary wide" onClick={run(() => api.join(e))}>
+        {name}
+      </button>
     );
   let body: ReactNode;
   if (status === "going" || status === "checked")
