@@ -88,9 +88,10 @@
 2. 【运营者】在自己的机器上，用 V0.2 自己的代码导出名册（只读本地副本）：
 
    ```sh
-   node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <本地副本> --out roster.json
+   node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <本地副本>/data --out roster.json
    ```
 
+   `<本地副本>` 是当天第 4 步拷出来的备份，V0.2 的数据在它的 `data/` 下；指着备份目录本身，它说 `the data holds 0 cities`。
    落盘目录里不止一座城时，它列出各城，加 `--city <城号>` 再跑。
    查：最后一行 JSON 的 `name` 是城的名字；`members` 和 V0.2 城里的居民数一样；`roles` 里协调者、策展人的人数对；`notTaken`（V0.2 自己也不收的）只有几条；`items` 有素材的件数。把 `city` 记下，就是 `V02_CITY`。
 3. 【运营者】把导入用的副本和名册放到机器上，给服务用户读（只拷记录、文件和 did:webvh 的见证，不拷 V0.2 的钥匙）：
