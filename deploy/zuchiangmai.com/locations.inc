@@ -96,7 +96,8 @@ location = /.well-known/api-catalog {
 # podcast apps drop a subscription on 404 or 410, and the feed is meant to
 # come back once V0.3's podcast app publishes it (README.md, open
 # question for the owner).
-location ~ ^/@[A-Za-z0-9-]{1,32}/.+/feed\.xml$ {
+# Quoted: nginx reads an unquoted "{" in a regex as the start of a block.
+location ~ "^/@[A-Za-z0-9-]{1,32}/.+/feed\.xml$" {
     add_header Retry-After 86400 always;
     add_header Cache-Control "no-cache" always;
     return 503;
