@@ -3,9 +3,15 @@
 //
 //   arc/item   by who added it, to the city; key: the item's own key
 //   arc/hide   by a curator or coordinator, to the city; key: the item's ref
+//   arc/file   by who added it, to the city; key: the item's own key. A
+//              picture or a document (PDF, PPTX), its bytes kept by the
+//              city's file service and named here by content id.
+//   arc/mark   by whoever may, to the city; key: the item's ref. Open, hide,
+//              drop (delete), or mine (only its author and coordinators see
+//              it). Who may is judged where it is read (档案馆's logic).
 //
-// An item is a link or a note for now; files and pictures come with the
-// city's file service (see the order of capabilities in ARCHITECTURE.md).
+// A link or a note is an arc/item; a picture or a document is an arc/file,
+// so the apps that read arc/item see only what they know how to draw.
 
 import type { CityView } from "@pol/device";
 import type { AppServices } from "../context.ts";
@@ -23,11 +29,52 @@ const ItemBody = s.object({
   /** The event it belongs to, as a ref; none when it belongs to the city at large. */
   event: s.optional(s.string(600)),
   tags: s.optional(s.array(s.string(40), 12)),
+  /** A link's caption, in its adder's words (V0.2's body of a link). */
+  about: s.optional(s.string(1000)),
+  /** A link's card: what the page says of itself, and the site's name. */
+  desc: s.optional(s.string(400)),
+  site: s.optional(s.string(80)),
+  /** A link's card picture. */
+  pic: s.optional(s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int() })),
+  /** Only its author and the coordinators of the city it belongs to see it. */
+  private: s.optional(s.boolean()),
+  /** Who shared it, when not its adder: a person of the city, or a name (with a link, maybe). */
+  sharer: s.optional(s.object({ by: s.optional(s.string(600)), who: s.optional(s.string(40)), url: s.optional(s.string(500)) })),
+  /** The items it was made from (minutes, a poster), as refs. */
+  from: s.optional(s.array(s.string(600), 60)),
 });
 export type Material = Infer<typeof ItemBody>;
 
 export const Materials = record("arc/item", ItemBody);
 export const Hidden = record("arc/hide", s.object({}));
+
+/** Bytes kept by the city's file service, by content id. */
+const FileRef = s.object({ cid: s.string(200), type: s.string(120), size: s.int(), name: s.optional(s.string(120)) });
+/** A picture kept by the city's file service, and its size in pixels. */
+const PicRef = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int() });
+
+const FileBody = s.object({
+  kind: s.oneOf("image", "file"),
+  title: s.text(120),
+  /** The caption, in its adder's words. */
+  about: s.optional(s.string(1000)),
+  /** The picture itself, or the document. */
+  file: FileRef,
+  /** A picture's size; a document's first page. */
+  w: s.optional(s.int()),
+  h: s.optional(s.int()),
+  pages: s.optional(s.int()),
+  cover: s.optional(PicRef),
+  event: s.optional(s.string(600)),
+  private: s.optional(s.boolean()),
+  sharer: s.optional(s.object({ by: s.optional(s.string(600)), who: s.optional(s.string(40)), url: s.optional(s.string(500)) })),
+  from: s.optional(s.array(s.string(600), 60)),
+});
+export type FileMaterial = Infer<typeof FileBody>;
+export const FileMaterials = record("arc/file", FileBody);
+
+/** How an item stands: open, hidden, deleted, or only for its author and the coordinators (mine). */
+export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "drop", "mine") }));
 
 /** The archive as people see it: everything added, less what someone in office hid. Newest first. */
 export async function readArchive(store: AppServices["store"], city: CityView): Promise<Item<Material>[]> {

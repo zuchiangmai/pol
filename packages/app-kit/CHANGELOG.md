@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.10 — 2026-11-19
+
+- `views/archive.ts`：档案馆交给视图的那一份（`ArchiveApi`）的类型：V0.2 的世界（频道、素材、连接、评论）和动作。
+- `kinds/archive.ts` 只加不改：`arc/item` 多几个可选字段（`about`、`desc`、`site`、`pic`、`private`、`sharer`、`from`）；新导出 `FileMaterials`（`arc/file`：图片和文件，字节按内容号由文件服务存）和 `Marks`（`arc/mark`）。
+
 ## 0.1.9 — 2026-11-19
 
 - `kinds/events.ts`（只加不改）：`EventBody` 多了 V0.2 的可选字段（时区、谁看得到、状态、议程、封面、底色、花纹、记录员、主持、直接加的人、计划人数、审批、标签、纪念章）；新的记录 `Edits`（`ev/edit`）、`HostLists`（`ev/hosts`）、`Decisions`（`ev/ok`）；`ev/seen` 多了 `event`、`how`、`undo`。`hostsOf`、`hostAt`、`bodyOf`、`checkedIn`、`reviewersOf` 给各应用同一套判法；`readCalendar` 也读联合主办的改动和签到，`Happening` 多了 `hosts`，撤销了的签到、删掉了的活动不再算。
