@@ -3,7 +3,8 @@
 // 档案馆's view: V0.2's archive, loaded as the shell loads it (the folder's
 // index.ts), drawn with an `os` like the shell's and an api shaped as the app
 // hands it over (kept in memory here): the shelf with its rows, an item
-// opened, a note added through the add sheet reaching the api.
+// opened, a note added through the add sheet reaching the api; the event's
+// time in its own zone; sections with no row of chips repeating them.
 
 import type { ArcBlock, ArcChan, ArcConn, ArcEvent, ArchiveApi, ArcNewItem, ArcWorld } from "@pol/app-kit/views/archive";
 import { act, createElement } from "react";
@@ -37,7 +38,7 @@ const drawn = (box: HTMLElement, selector: string): Promise<void> => vi.waitFor(
 /** An archive as 档案馆 would hand it over: one event with a note and a link, one topic of the person's own. */
 function archive() {
   const listeners = new Set<() => void>();
-  const added: { chan: string; item: ArcNewItem }[] = [];
+  const added: { chan: string; item: ArcNewItem; priv: boolean }[] = [];
   const conn = (chan: string, block: string): ArcConn => ({ chan, block, by: ME, at: AT, own: true });
   const block = (id: string, kind: "text" | "link" | "image", title: string, body: string, url = ""): ArcBlock => ({
     id,
@@ -168,8 +169,8 @@ function archive() {
     versionsOf: () => [],
     canDeck: () => false,
     newChannel: async () => TOPIC,
-    async addItem(chan, item) {
-      added.push({ chan, item });
+    async addItem(chan, item, priv = false) {
+      added.push({ chan, item, priv });
       return "d".repeat(64);
     },
     connect: async () => {},
@@ -297,4 +298,93 @@ test("an item the city keeps from V0.2 is marked 旧版, says why it cannot be c
   expect(box.querySelector("[data-edit]")).toBeNull();
   expect(box.querySelector(".ar-state")).toBeNull();
   expect(box.querySelector(".ar-drop")).toBeNull();
+});
+
+/** Opens the add sheet from the topic's page and gives its box and its 不公开 switch. */
+async function addSheet(api: ArchiveApi): Promise<{ input: HTMLTextAreaElement; priv: HTMLElement }> {
+  const box = await draw(api, `c/${TOPIC}`);
+  await drawn(box, ".ar-add-b");
+  await act(async () => (box.querySelector(".ar-add-b") as HTMLElement).click());
+  await vi.waitFor(() => expect(document.querySelector(".aa-in")).not.toBeNull(), { timeout: 5000 });
+  const priv = document.querySelector("#aa-priv") as HTMLElement;
+  return { input: document.querySelector(".aa-in") as HTMLTextAreaElement, priv };
+}
+/** Types into the box as a person does: React hears the input event. */
+const type = async (input: HTMLTextAreaElement, text: string): Promise<void> => {
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  await act(async () => {
+    set?.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+
+test("text typed in the add sheet shows 添加 at once, without Enter, and pressing it adds what was typed", async () => {
+  const { api, added } = archive();
+  const { input } = await addSheet(api);
+  // Nothing typed: nothing to add, no button.
+  expect(document.querySelector(".aa-go")).toBeNull();
+  await type(input, "https://example.org/walkthrough 开幕夜的流程");
+  // One link and one text: the button counts what the text would put into the tray.
+  const go = document.querySelector(".aa-go") as HTMLButtonElement;
+  expect(go.textContent).toBe("添加 2 件");
+  expect(go.disabled).toBe(false);
+  await act(async () => go.click());
+  await vi.waitFor(() => expect(added).toHaveLength(2), { timeout: 5000 });
+  expect(added.map((a) => [a.chan, a.item.kind])).toEqual([
+    [TOPIC, "link"],
+    [TOPIC, "text"],
+  ]);
+  expect(added[1]?.item).toMatchObject({ body: "开幕夜的流程" });
+  expect(input.value).toBe("");
+});
+
+test("不公开 is a switch, off by default: items are added public unless it is turned on", async () => {
+  const { api, added } = archive();
+  const { input, priv } = await addSheet(api);
+  expect(priv.getAttribute("role")).toBe("switch");
+  expect(priv.getAttribute("aria-checked")).toBe("false");
+  expect(document.querySelector("label[for=aa-priv]")?.textContent).toBe("不公开");
+  await type(input, "公开的笔记");
+  await act(async () => (document.querySelector(".aa-go") as HTMLElement).click());
+  await vi.waitFor(() => expect(added).toHaveLength(1), { timeout: 5000 });
+  expect(added[0]?.priv).toBe(false);
+
+  // Turned on, the next batch is added private.
+  await act(async () => (document.querySelector(".aa-done-a button:last-child") as HTMLElement).click());
+  const again = document.querySelector("#aa-priv") as HTMLElement;
+  await act(async () => again.click());
+  expect(again.getAttribute("aria-checked")).toBe("true");
+  await type(document.querySelector(".aa-in") as HTMLTextAreaElement, "只给协调者看");
+  await act(async () => (document.querySelector(".aa-go") as HTMLElement).click());
+  await vi.waitFor(() => expect(added).toHaveLength(2), { timeout: 5000 });
+  expect(added[1]).toMatchObject({ priv: true, item: { kind: "text", body: "只给协调者看" } });
+});
+
+test("an event's page writes its time in the event's own zone, with the zone when the device's differs", async () => {
+  const { api } = archive();
+  const ev = api.world().chans.get(EVENT)?.ev as { tz: string };
+  // Kiritimati is 14 hours ahead of UTC: 04:00 UTC on Wednesday 18 November is 18:00 there.
+  ev.tz = "Pacific/Kiritimati";
+  const box = await draw(api, `c/${EVENT}`);
+  await drawn(box, ".ar-ev-meta");
+  expect(box.querySelector(".ar-ev-meta")?.textContent).toContain("周三 18:00 (GMT+14:00)");
+  await act(async () => root?.unmount());
+
+  // In the device's own zone there is no zone to write.
+  ev.tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const here = await draw(api, `c/${EVENT}`);
+  await drawn(here, ".ar-ev-meta");
+  expect(here.querySelector(".ar-ev-meta")?.textContent).not.toContain("GMT");
+});
+
+test("an event's page has its sections' headings and no row of chips repeating them; a link with no picture has no picture box", async () => {
+  const box = await draw(archive().api, `c/${EVENT}`);
+  await drawn(box, ".ar-sec");
+  expect(box.querySelector(".ar-jump, .ar-chip")).toBeNull();
+  expect([...box.querySelectorAll(".ar-sec h3")].map((h) => h.textContent)).toEqual(["图片1", "链接1", "文字1"]);
+  const link = box.querySelector(".ar-lk") as HTMLElement;
+  expect(link.classList.contains("bare")).toBe(true);
+  expect(link.querySelector(".ar-lk-pic")).toBeNull();
+  expect(link.querySelector("b")?.textContent).toBe("开幕回顾");
+  expect(link.querySelector(".ar-lk-site")?.textContent).toBe("example.org");
 });

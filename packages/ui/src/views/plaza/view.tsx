@@ -21,7 +21,8 @@ import { FileImage } from "../../v02/file.tsx";
 import { domain } from "../../v02/lib/i18n.js";
 import { Raw, useFacts } from "../../v02/lib/live.jsx";
 import { Button } from "../../v02/ui/button.tsx";
-import { dayLabel, clock as timeOf, wall, wallFmt } from "./lib/ev.ts";
+import { zoneSuffix } from "../../v02/ui/zone-picker.tsx";
+import { dayLabel, clock as timeOf, wall, wallFmt, zoneOk } from "./lib/ev.ts";
 import { type Band, layoutOf, type Material, type Placed, type Soon, shown, wallOf } from "./lib/plaza-core.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import "./plaza.css";
@@ -54,13 +55,13 @@ const kindName = (k: Material["kind"]) =>
 const mdOf = (b: Band) => wallFmt(wall(b.start, b.tz), { month: "numeric", day: "numeric" });
 const weekOf = (b: Band) => wallFmt(wall(b.start, b.tz), { weekday: "short" });
 const live = (ph: string) => ph === "live" || ph === "due";
-// When, in the 接下来 row: today, tomorrow, or the day.
+// When, in the 接下来 row: today, tomorrow, or the day; in the event's zone, followed by (GMT…) when the device's differs, as 活动 writes it.
 const whenOf = (s: Soon, now: number) => {
   const w = wall(s.start, s.tz);
   const today = wall(now, s.tz);
   const gap = Date.UTC(w.y, w.mo - 1, w.d) - Date.UTC(today.y, today.mo - 1, today.d);
   const day = gap === 0 ? t("今天") : gap === DAY ? t("明天") : dayLabel(w);
-  return `${day} ${timeOf(w)}`;
+  return `${day} ${timeOf(w)}${zoneOk(s.tz) ? zoneSuffix(s.tz, s.start) : ""}`;
 };
 
 // How wide the wall is: measures the material column of a band (.pz-gauge has the same columns as every band).
@@ -194,9 +195,19 @@ export function PlazaView({ os, api, sub }: Props) {
   );
 }
 
-// One band per event: the date on the left, its material in rows of one height on the right. What does not fit is told on the last tile.
+// A link with no card picture: drawn as a line, its title and host, not as a tile with nothing in it.
+const bareLink = (m: Material) => m.kind === "link" && !m.pic;
+// A link's host without www (as 档案馆 writes it); the address itself when it has none.
+const hostOf = (url: string) => /^https?:\/\/([^/?#:]+)/i.exec(url)?.[1]?.replace(/^www\./i, "") || url;
+
+// One band per event: the date on the left, its material in rows of one height on the right, its links with no
+// picture in lines below them. What does not fit is told on the last tile.
 function BandView({ os, b, first, w, wide }: { os: OsHandle; b: Band; first: boolean; w: number; wide: boolean }) {
-  const { rows, hidden } = useMemo(() => layoutOf(b, w, wide, first), [b, first, w, wide]);
+  const [tiled, bare] = useMemo(() => {
+    const lines = b.mats.filter(bareLink);
+    return [lines.length ? { ...b, mats: b.mats.filter((m) => !bareLink(m)), count: b.count - lines.length } : b, lines] as const;
+  }, [b]);
+  const { rows, hidden } = useMemo(() => layoutOf(tiled, w, wide, first), [tiled, first, w, wide]);
   const sub = [b.place, t("{n} 件素材", { n: b.count })].filter(Boolean).join(" · ");
   return (
     <section className="pz-band">
@@ -230,6 +241,16 @@ function BandView({ os, b, first, w, wide }: { os: OsHandle; b: Band; first: boo
             </div>
           ))}
         </div>
+        {bare.length ? (
+          <div className="pz-links">
+            {bare.map((m) => (
+              <a key={m.id} className="pz-lk" href={`/archive/c/${b.id}/b/${m.id}`}>
+                <b dir="auto">{m.title}</b>
+                <span>{[m.site || hostOf(m.url), m.n > 1 ? t("{n} 个链接", { n: m.n }) : ""].filter(Boolean).join(" · ")}</span>
+              </a>
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   );
@@ -264,33 +285,18 @@ function faceOf(os: OsHandle, m: Material) {
         </>
       ),
     };
+  // A link on a tile has its card picture; one without is a line under the tiles (BandView).
   if (m.kind === "link") {
-    const site = [m.site, m.n > 1 ? t("{n} 个链接", { n: m.n }) : ""].filter(Boolean).join(" · ");
-    if (m.pic)
-      return {
-        cls: m.n > 1 ? "pz-tile pz-link pz-stack" : "pz-tile pz-link",
-        inner: (
-          <>
-            <span className="pz-pic">{pic}</span>
-            <span className="pz-cap">
-              <b dir="auto">{m.title}</b>
-              {site ? <i>{site}</i> : null}
-            </span>
-          </>
-        ),
-      };
+    const site = [m.site || hostOf(m.url), m.n > 1 ? t("{n} 个链接", { n: m.n }) : ""].filter(Boolean).join(" · ");
     return {
-      cls: "pz-tile pz-note",
+      cls: m.n > 1 ? "pz-tile pz-link pz-stack" : "pz-tile pz-link",
       inner: (
         <>
-          <span className="pz-q" dir="auto">
-            {m.title}
+          <span className="pz-pic">{pic}</span>
+          <span className="pz-cap">
+            <b dir="auto">{m.title}</b>
+            {site ? <i>{site}</i> : null}
           </span>
-          {site ? (
-            <span className="pz-foot">
-              <i>{site}</i>
-            </span>
-          ) : null}
         </>
       ),
     };
@@ -299,9 +305,12 @@ function faceOf(os: OsHandle, m: Material) {
     cls: "pz-tile pz-note",
     inner: (
       <>
-        {m.kind === "text" && m.title ? <b dir="auto">{m.title}</b> : null}
-        <span className={m.kind === "text" ? "pz-q pz-dim" : "pz-q"} dir="auto">
-          {m.body}
+        {/* The title and the text flow together, wrapped whole; what the tile cannot hold fades (plaza.css .pz-txt) */}
+        <span className="pz-txt">
+          {m.kind === "text" && m.title ? <b dir="auto">{m.title}</b> : null}
+          <span className={m.kind === "text" ? "pz-q pz-dim" : "pz-q"} dir="auto">
+            {m.body}
+          </span>
         </span>
         <span className="pz-foot">
           <i>{kindName(m.kind)}</i>

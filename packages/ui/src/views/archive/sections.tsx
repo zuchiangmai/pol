@@ -1,7 +1,7 @@
 /* 一场活动、一个专题的一页（#490），页头下面的部分：按种类分节，顺序固定：纪要 → 录音与图文稿 → 图片 → 文件 → 链接 → 问答 → 文字；
-   仅协调者可添加的专题最后多一节「活动和专题」（首页那种行）。两节以上时，页头下面一排带件数的跳转。
+   仅协调者可添加的专题最后多一节「活动和专题」（首页那种行）。Each section's heading carries its count; there is no row of jump chips.
    分哪几节、每节哪几件在 lib/arc-shelf.ts 的 sectionsOf；这里只画。
-   录音一行一条（播放键、名称、时长、波形），挂在它上面的图文稿排在它下面；图片按原比例等高成行；链接是带预览图的行；问答是卡片；文字是标题加两行。
+   录音一行一条（播放键、名称、时长、波形），挂在它上面的图文稿排在它下面；图片按原比例等高成行；链接是带预览图的行（no picture: the words alone）；问答是卡片；文字是标题加两行。
    「选择」的时候点一件是选中、不是打开（左上角一个圈）；已隐藏的淡一点、左上角一个小标记；不公开的带一把锁。 */
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { useMemo } from "react";
@@ -163,8 +163,13 @@ export function ChanBody({ api, w, c, pick, sel }: { api: ArcApi; w: WorldLike; 
         return (
           <div className="ar-lks">
             {s.items.map((b) => (
-              <Item key={b.id} b={b} c={c} pick={pick} sel={sel} className="ar-lk">
-                <span className="ar-lk-pic">{b.pic ? <Pic api={api} b={b} alt="" loading="lazy" draggable={false} /> : <KindIcon k="link" />}</span>
+              /* With no card picture the row is the words alone: no empty picture box */
+              <Item key={b.id} b={b} c={c} pick={pick} sel={sel} className={b.pic ? "ar-lk" : "ar-lk bare"}>
+                {b.pic ? (
+                  <span className="ar-lk-pic">
+                    <Pic api={api} b={b} alt="" loading="lazy" draggable={false} />
+                  </span>
+                ) : null}
                 <span className="ar-lk-m">
                   <b>{linkParts(b).main}</b>
                   {/* 说明（添加时 AI 整理译的那一句，或者作者自己写的） */}
@@ -214,18 +219,9 @@ export function ChanBody({ api, w, c, pick, sel }: { api: ArcApi; w: WorldLike; 
     }
   };
   if (!secs.length) return null;
+  // Each section's heading says what it holds and how many; no row of chips above repeats them.
   return (
     <>
-      {secs.length > 1 ? (
-        <nav className="ar-jump" aria-label={t("本页素材")}>
-          {secs.map((s) => (
-            <button key={s.key} type="button" className="ar-chip" onClick={() => document.getElementById(`ar-s-${s.key}`)?.scrollIntoView({ block: "start" })}>
-              {secName(s)}
-              <span className="n">{fmt.number(s.n)}</span>
-            </button>
-          ))}
-        </nav>
-      ) : null}
       {secs.map((s) => (
         <section key={s.key} id={`ar-s-${s.key}`} className={`ar-sec k-${s.key}`}>
           <h3>

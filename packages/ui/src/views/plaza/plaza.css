@@ -32,7 +32,7 @@
   padding: 6px 16px 6px 6px; display: flex; align-items: center; gap: 12px; border-radius: 14px; background: var(--pz-card); box-shadow: 0 8px 28px rgb(8 16 28 / 16%); }
 .pz-home { flex: none; width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 6%, transparent); color: inherit; }
 .pz-bar h1 { flex: none; margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; white-space: nowrap; }
-.pz-city { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.pz-city { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
 .pz-count { flex: none; display: flex; align-items: center; gap: 8px; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .pz-mark { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 
@@ -50,9 +50,10 @@
 .pz-soon-card { flex: none; width: 212px; display: flex; flex-direction: column; gap: 3px; padding: 11px 14px 12px; border-radius: 12px; background: var(--pz-card);
   box-shadow: 0 1px 2px rgb(8 16 28 / 12%); color: inherit; text-decoration: none; }
 .pz-soon-card:hover { background: color-mix(in srgb, var(--ink) 4%, var(--pz-card)); }
-.pz-soon-card time { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.pz-soon-card b { font-size: 14px; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.pz-soon-card small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pz-soon-card time { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+/* Nothing is cut: a long title or place wraps, and every card in the row is as tall as the tallest */
+.pz-soon-card b { font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.pz-soon-card small { font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .pz-soon-row .pz-btn { align-self: center; }
 
 /* 能审活动的人多的一行 */
@@ -85,7 +86,7 @@
 .pz-tile:hover { transform: translateY(-2px); box-shadow: var(--pz-shadow-up); }
 .pz-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pz-tag { position: absolute; inset-inline-start: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 2px 9px; border-radius: 999px; background: var(--pz-scrim);
-  color: var(--pz-on-scrim); font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  color: var(--pz-on-scrim); font-size: 12px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 /* 图文稿、文件、叠在一起的链接：后面露出两页纸边 */
 .pz-stack { box-shadow: 3px 3px 0 -.5px var(--pz-card), 3px 3px 0 .5px var(--line), 6px 6px 0 -.5px var(--pz-card), 6px 6px 0 .5px var(--line), var(--pz-shadow); }
 .pz-audio { display: flex; flex-direction: column; justify-content: space-between; padding: 12px 14px; background: var(--pz-tape); color: var(--pz-on-tape); }
@@ -95,17 +96,26 @@
 .pz-play svg { width: 14px; height: 14px; margin-inline-start: 2px; }
 .pz-dur { font-size: 22px; font-weight: 600; line-height: 1; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .pz-link { display: flex; flex-direction: column; }
-.pz-link .pz-pic { flex: 1; min-height: 0; background: var(--soft); }
-.pz-link .pz-cap { flex: none; display: grid; gap: 2px; padding: 8px 10px 9px; }
-.pz-link .pz-cap b, .pz-note > b { font-size: 13px; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.pz-link .pz-cap i { font-style: normal; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pz-link .pz-pic { flex: 1 1 0; min-height: 40%; background: var(--soft); }
+/* A caption wraps, nothing is cut with an ellipsis; the picture above it gives way, down to 40% of the tile */
+.pz-link .pz-cap { flex: 0 1 auto; min-height: 0; overflow: hidden; display: grid; align-content: start; gap: 2px; padding: 8px 10px 9px; }
+.pz-link .pz-cap b { font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.pz-link .pz-cap i { font-style: normal; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .pz-note { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 10px; }
-.pz-note > b { flex: none; font-size: 14px; font-weight: 650; }
-.pz-q { flex: 1; min-height: 0; overflow: hidden; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere;
+/* A note's title and text wrap; what the tile cannot hold fades at its foot, and the tile opens it whole */
+.pz-txt { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px;
   -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+.pz-txt > b { flex: none; font-size: 14px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.pz-q { flex: none; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .pz-q.pz-dim { font-size: 13px; color: var(--muted); }
 .pz-note .pz-foot { flex: none; display: flex; gap: 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .pz-note .pz-foot i { font-style: normal; }
+/* Links with no card picture: one line each under the tiles, the title and the host, no empty picture */
+.pz-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--pz-gap); }
+.pz-lk { display: grid; gap: 2px; padding: 10px 14px 11px; border-radius: 8px; background: var(--pz-card); box-shadow: var(--pz-shadow); color: inherit; text-decoration: none; transition: transform .15s ease, box-shadow .15s ease; }
+.pz-lk:hover { transform: translateY(-2px); box-shadow: var(--pz-shadow-up); }
+.pz-lk b { font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.pz-lk span { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .pz-more { position: absolute; inset: 0; display: grid; place-items: center; background: var(--pz-scrim); color: var(--pz-on-scrim); font-size: 15px; font-weight: 650; }
 
 .pz-also { margin-top: 52px; display: flex; flex-wrap: wrap; gap: 10px; }
@@ -151,6 +161,6 @@
   .pz-pick { inset: 0 0 0 auto; width: 440px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pz-tile { transition: none; }
-  .pz-tile:hover { transform: none; }
+  .pz-tile, .pz-lk { transition: none; }
+  .pz-tile:hover, .pz-lk:hover { transform: none; }
 }

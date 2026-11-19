@@ -334,6 +334,13 @@ b.ar-sp { border-bottom: 0; }
 .arm-t.aud i { width: 60%; height: 24px; background: repeating-linear-gradient(90deg, var(--ar-rec) 0 3px, transparent 3px 6px); border-radius: 2px; }
 .arm-t.aud b { color: var(--ink); font-variant-numeric: tabular-nums; }
 @container ev-one (min-width: 740px) { .arm-g { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Links on an event's page: one line each, the title and the host, wrapped whole (materials.jsx) */
+.arm-lks { display: grid; gap: 8px; }
+.arm-g + .arm-lks { margin-top: 8px; }
+.arm-lk { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--ev-line, var(--line)); color: inherit; text-decoration: none; }
+.arm-lk:hover { border-color: color-mix(in srgb, var(--ink) 35%, transparent); }
+.arm-lk b { font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.arm-lk span { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 
 /* ---------- 窄（手机，或者右边开着日志的时候）：格子两列，页头叠起来，素材的信息栏排到内容下面 ---------- */
 @container app (max-width: 699px) {
@@ -667,9 +674,6 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-datetile.topic { height: 52px; display: grid; place-items: center; border-color: color-mix(in srgb, var(--ar-set) 35%, transparent); color: var(--ar-set); }
 .ar-datetile.topic .ar-ic { width: 24px; height: 24px; }
 /* 两节以上：一排带件数的跳转 */
-.ar-jump { display: flex; flex-wrap: wrap; gap: 8px; }
-.ar-chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--ar-raised); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
-.ar-chip:hover { border-color: var(--ink); }
 
 /* ---------- 一节一节 ---------- */
 .ar-sec { margin-top: 34px; scroll-margin-top: 76px; }
@@ -716,9 +720,10 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
 .ar-lk { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--ar-raised); }
 .ar-lk-pic { display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 8px; background: var(--soft); color: var(--muted); }
 .ar-lk-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ar-lk.bare { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; }
 .ar-lk-m { display: flex; flex-direction: column; min-width: 0; }
-.ar-lk b { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ar-lk-d { margin-top: 2px; color: var(--soft-ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ar-lk b { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.ar-lk-d { margin-top: 2px; color: var(--soft-ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .ar-lk-site { display: flex; align-items: center; gap: 5px; margin-top: 4px; color: var(--soft-ink); font-size: 12.5px; overflow-wrap: anywhere; }
 .ar-lk-site .ar-ic { width: 13px; height: 13px; }
 /* 问答：卡片，两栏流下去 */
@@ -768,9 +773,9 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
   .ar-gal-i { height: 104px; flex-basis: calc(var(--ar) * 104px); }
   .ar-lks { grid-template-columns: minmax(0, 1fr); }
   .ar-lk { grid-template-columns: 92px minmax(0, 1fr); }
+  .ar-lk.bare { grid-template-columns: minmax(0, 1fr); }
   .ar-qas { columns: 1; }
 }
-@media (pointer: coarse) { .ar-chip { height: 40px; } }
 
 /* ---------- 添加素材的纸（add.tsx，#489）：宽屏居中、720 宽；手机上整屏。纸本身不滚，中间那一块滚，底边一排按钮一直在。
    纸挂在 body 上（src/ui 的 Sheet），颜色用 src/ui/tokens.css 的变量；「需要处理」用档案馆自己的琥珀色 ---------- */
@@ -780,12 +785,9 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
 .aa-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 22px 20px; }
 .aa-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 22px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ui-line); background: var(--ui-raised); }
 .aa-grow { flex: 1; }
-.aa-lock.ui-button { height: 36px; padding: 0 12px; font-size: 13px; box-shadow: inset 0 0 0 1px var(--ui-line); }
-.aa-lock svg { width: 14px; height: 14px; }
-.aa-lock[aria-pressed="true"] { background: var(--ui-ink); color: var(--ui-bg); }
-/* AI 整理的开关（tidy-footer.tsx） */
-.aa-tidy { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 600; color: var(--ui-ink); }
-.aa-tidy label { cursor: pointer; }
+/* The two switches: 不公开 (add.tsx) and AI 整理 (tidy-footer.tsx) */
+.aa-opt, .aa-tidy { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 600; color: var(--ui-ink); }
+.aa-opt label, .aa-tidy label { cursor: pointer; }
 .aa-tidy:has(:disabled) { opacity: .45; cursor: default; }
 .aa-prog { font-weight: 600; font-variant-numeric: tabular-nums; }
 /* 关掉前就在底边问一句：放弃这几件？ */

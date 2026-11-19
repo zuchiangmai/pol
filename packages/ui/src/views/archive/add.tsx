@@ -7,7 +7,7 @@
    - 「不公开」对这一批生效。「添加 N 件」逐件签名（index.js 的 addItem），过程中写「正在添加 3 / 19」，没成的列出来能重试；完成后「查看」「继续添加」。
    - AI 整理（#491）的三样（busy、tr、ask）有就画；链接一条一行，不叠（#497）；开关和整理放在 footer 那一格，拿得到托盘、能改托盘（Tray.update）。
    Esc、点关闭就丢掉托盘，不用确认。纸在手机宽度上整屏（archive.css 的 .aa-sheet） */
-import { FileText, ImageIcon, Link as LinkIcon, Lock, Paperclip, Type, X } from "lucide-react";
+import { FileText, ImageIcon, Link as LinkIcon, Paperclip, Type, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -25,6 +25,7 @@ import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "../../v02/ui/select";
 import { Sheet } from "../../v02/ui/sheet";
+import { Switch } from "../../v02/ui/switch";
 import {
   addable,
   addFiles,
@@ -125,6 +126,8 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
   const [dest, setDest] = useState(preset);
   const [warn, setWarn] = useState(false);
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
+  /* What is typed in the box and not yet taken into the tray; 「添加」 takes it too */
+  const [draft, setDraft] = useState("");
   const [priv, setPriv] = useState(false);
   const [sharer, setSharer] = useState<Sharer>({ by: api.me });
   const [over, setOver] = useState(false);
@@ -195,9 +198,8 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
-    const box = e.currentTarget;
-    take(box.value);
-    box.value = "";
+    take(e.currentTarget.value);
+    setDraft("");
   };
   /* 粘贴：带文件的（截图）放进托盘；带网址的整段直接加入，不落在框里 */
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -239,13 +241,21 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
 
   /* 添加：逐件签名，过程中写到第几件；没成的列出来能重试（list 是重试的那几件） */
   const start = async (list?: IntakeItem[]) => {
+    /* Text still in the box goes into the tray first, as Enter would put it, and is added with the rest */
+    let tray = items;
+    if (!list && draft.trim()) {
+      const next = addPaste(raw, draft, newId);
+      setRaw(next);
+      setDraft("");
+      tray = refit(next, ctx);
+    }
     if (!dest) {
       setWarn(true);
       destBox.current?.focus();
       destBox.current?.scrollIntoView?.({ block: "nearest" });
       return;
     }
-    const todo = list ?? addable(items);
+    const todo = list ?? addable(tray);
     if (!todo.length) return;
     const before = run?.added ?? 0;
     const failed: Fail[] = [];
@@ -282,6 +292,14 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
     Boolean,
   );
   const empty = !raw.length;
+  /* How many 「添加」 adds: the tray, and what the typed text would put into it */
+  const typed = draft.trim()
+    ? refit(
+        addPaste(raw, draft, () => ""),
+        ctx,
+      )
+    : null;
+  const count = typed ? addable(typed).length : c.add;
   const done = !!run && !run.busy;
 
   /* 一行：缩略图或种类的记号、能改的标题、译的一句、灰字（网站名、格式大小、读取中、整理中、原因），右边移除 */
@@ -343,7 +361,7 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
   ));
 
   /* 托盘里还有能添加、没添加的（放进来没添加、添加到一半）：关掉先问；空的、只剩档案馆已有和不收的、都添加完的直接关 */
-  const left = done ? 0 : c.add;
+  const left = done ? 0 : count;
   const close = () => (left ? setQuit(true) : onClose());
   const foot = done ? null : quit ? (
     <div className="aa-foot aa-quit" role="alertdialog" aria-labelledby="aa-quit-t" aria-describedby="aa-quit-d">
@@ -366,17 +384,18 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
       </span>
     </div>
   ) : (
-    /* 托盘空着也有「不公开」：要不公开的东西先按下再放，AI 整理就不会交出去 */
+    /* 「不公开」 is a switch, off by default: what is added is public unless it is on. It is there with an empty tray too,
+       so it can be turned on before anything goes in, and AI 整理 then sends nothing */
     <div className="aa-foot">
-      <Button className="aa-lock" aria-pressed={priv} title={t("仅本人和协调者可见")} onClick={() => setPriv(!priv)}>
-        <Lock aria-hidden />
-        {t("不公开")}
-      </Button>
+      <span className="aa-opt" title={t("仅本人和协调者可见")}>
+        <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
+        <label htmlFor="aa-priv">{t("不公开")}</label>
+      </span>
       {footer?.({ items, priv, dest, update })}
       <span className="aa-grow" />
-      {empty ? null : (
-        <Button variant="primary" className="aa-go" disabled={!c.add} onClick={() => start()}>
-          {t("添加 {n} 件", { n: c.add })}
+      {empty && !count ? null : (
+        <Button variant="primary" className="aa-go" disabled={!count} onClick={() => start()}>
+          {t("添加 {n} 件", { n: count })}
         </Button>
       )}
     </div>
@@ -391,7 +410,7 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
       closeLabel={t("关闭")}
       className="aa-sheet"
       actions={foot}
-      dismissOutside={!raw.length}
+      dismissOutside={!raw.length && !draft.trim()}
     >
       <div className={`aa-body${over ? " over" : ""}`} {...drop}>
         <div className={`aa-dest${warn && !dest ? " need" : ""}`} hidden={done}>
@@ -480,6 +499,8 @@ export function AddSheet({ api, w, dest: preset = "", onClose, onSee, initial, f
                 rows={empty ? 3 : 1}
                 placeholder={empty ? t("可一次粘贴多个网址") : t("继续粘贴网址或文字")}
                 aria-label={t("粘贴网址或文字")}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onKey}
                 onPaste={onPaste}
               />
