@@ -2,7 +2,6 @@
 // the line under a page's bar, and the times in them. Most of the time it says nothing.
 // The person here reads Simplified Chinese, the source words; the times follow the language (shell-words.test.ts).
 
-
 import { expect, test, vi } from "vitest";
 import { agreedOf, clockOf, lineOf, wordOf } from "../src/city-status.ts";
 
@@ -10,7 +9,6 @@ vi.hoisted(() => {
   Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
-
 
 const at = (text: string): number => new Date(text).getTime();
 const NOW = at("2026-11-18T21:40:00");

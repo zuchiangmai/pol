@@ -47,7 +47,7 @@ const paths = SOURCES.flatMap((dir) => files(join(root, dir)));
 /** Sentences kept in a named constant (recovery.ts NOT_SAVED), which another file may import. */
 const strings = new Map<string, string>();
 for (const path of paths) {
-  for (const m of readFileSync(path, "utf8").matchAll(new RegExp(String.raw`const ([A-Z_]+) = ${STRING};`, "g"))) {
+  for (const m of readFileSync(path, "utf8").matchAll(new RegExp(`const ([A-Z_]+) = ${STRING};`, "g"))) {
     strings.set(m[1] ?? "", unquote(m[2] ?? ""));
   }
 }
