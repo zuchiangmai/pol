@@ -172,7 +172,7 @@ export function cityOf(
     logo: shown?.logo ?? "",
     home: "",
     slug: "",
-    // On the public list unless the card says otherwise (zumind 0153; V0.2's default too).
+    // On the public list unless the card says otherwise (zumind 0153: the owner's choice; V0.2 kept a city off its door until a coordinator put it on).
     open: shown?.listed ?? true,
     applyNote: "",
     admit: shown?.admit ?? "",

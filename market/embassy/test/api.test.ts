@@ -375,7 +375,7 @@ test("a coordinator takes the city off the public list and puts it back, on the 
   chain.resident(BOB);
   device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "polis" } });
   const api = await apiOf(device);
-  // Listed by default (zumind 0153; V0.2's default too).
+  // Listed by default (zumind 0153; V0.2 was the other way round).
   expect(city(api).open).toBe(true);
 
   await api.setOpen({ on: false });
