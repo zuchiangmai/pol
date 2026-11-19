@@ -60,6 +60,11 @@
 .em-head { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
 .em-head h1 { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
 .em-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* pol: narrow, the line under the title goes under it, whole, instead of being cut beside the buttons. */
+@container app (max-width: 719px) {
+  .em-head { flex-wrap: wrap; row-gap: 2px; }
+  .em-sub { order: 1; flex-basis: 100%; white-space: normal; overflow: visible; }
+}
 .em-b { height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--em-soft); color: var(--em); font: inherit; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none; cursor: pointer; }
 .em-b.primary { background: var(--em); color: var(--em-on); }
 .em-b.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink); }

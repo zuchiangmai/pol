@@ -746,6 +746,8 @@ button.ar-pick { padding: 0; border: 0; background: none; cursor: pointer; }
 /* ---------- 窄（手机、长的语言）：日子窄一点，小格换到名称底下；「添加素材」粘在底边 ---------- */
 @container app (max-width: 699px) {
   .ar-bar .ar-add-b { display: none; }
+  /* pol: with 添加素材 at the bottom, the bar has room for the city's whole name. */
+  .ar-city { max-width: none; }
   .ar-fab { display: block; position: sticky; bottom: 0; z-index: 4; margin: 12px -16px calc(-64px - env(safe-area-inset-bottom, 0px)); padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--bg) 42%); }
   /* 内容不满一屏时「添加素材」也贴着底边：这一页竖着排，它排在最后、上面留白 */
   .ar.has-fab { display: flex; flex-direction: column; min-height: calc(100% - 64px - env(safe-area-inset-top, 0px)); }
