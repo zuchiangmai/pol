@@ -5,6 +5,7 @@
 - `kinds/archive.ts` 只加不改：`blobSchema`（一个 blob 引用的样子）；`arc/item` 的 `pic`、`arc/file` 的 `file` 和 `cover` 多一个可选的 `blob`，放 `ctx.files.put` 给的引用，本城的主机凭它收下文件。
 - `views/archive.ts`：`ArcBlock.src`（一个地址）换成 `pic`（图的 CID）和 `picType`，视图经 `os.file` 显示；`pending` 也算上还没送到的文件；新的 `canCard()`。
 - `views/podcast.ts`：`keepFile` 给回带 `cid` 的 `PodcastFile`；`PodcastState.cover` 是封面的 CID，多了 `coverType`；`feed` 来自城的 `feed` 服务。
+- `views/garden.ts`：`GardenReader` 去掉 `media`（访客页按 CID 经 `os.file` 显示，类型在 `Published.files` 里）；`canLook`、`looking`、`fillCard` 经城的 `link` 服务；`fileUrl` 和 `media` 一样。
 
 ## 0.1.13 — 2026-11-19
 

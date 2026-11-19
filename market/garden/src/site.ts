@@ -4,7 +4,10 @@
 // device and kept in memory, so the view never waits; and the actions. The
 // compartment has no clock, no timer and no network: time is ctx.clock's,
 // randomness ctx.random's, a name and a quota are the city's host's
-// (ctx.garden), and every byte of a file goes through files.ts.
+// (ctx.garden), every byte of a file goes through files.ts (ctx.files), and
+// a link's card is the city's link service (svc.link), which a city may not
+// run. `reader` is what a visitor's page at /@name draws from: a site opened
+// by its owner's name, read from the records on this device.
 //
 // Publishing signs the draft: each page reachable from the home page as a
 // site/page (its blocks, and a plain text for readers that know no blocks),
@@ -20,6 +23,7 @@ import type {
   Draft,
   FileRef,
   GardenApi,
+  GardenReader,
   GardenView,
   Guide,
   Named,
@@ -33,13 +37,13 @@ import type {
   Version,
   Where,
 } from "@pol/app-kit/views/garden";
-import type { ValueMap } from "@pol/zu";
+import type { BlobRef, ValueMap } from "@pol/zu";
 import { dataUrlBytes, toBase64 } from "./bytes.ts";
-import { type Files, NO_FILES } from "./files.ts";
-import { bare, blocksText, draftFrom, isMedia, plain, prune, type Snapshot, snapshot, template, untouched } from "./model.ts";
+import { type Files, NO_UPLOAD } from "./files.ts";
+import { bare, blocksText, draftFrom, isMedia, LIMIT, plain, prune, type Snapshot, snapshot, template, untouched } from "./model.ts";
 import { type CardRecord, Cards, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random">;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link">;
 
 const DRAFT = "garden/draft";
 const LOCAL = "garden/local";
@@ -51,7 +55,8 @@ const GUIDE_KEYS = { editor: "guide-seen", upload: "guide-seen-upload" } as cons
 
 export const NO_PREPARED =
   "prepared gardens are not carried yet: a coordinator preparing a site for someone needs the city's host to keep it";
-export const NO_LINKS = "link cards are not fetched yet: the city has no link service";
+/** Why a picture cannot be taken from a link: the city's link service names a page's picture, and nothing fetches it for the person. */
+export const NO_LINK_PICTURES = "pictures are not fetched from links yet: the city's link service gives a picture's address, not its bytes";
 export const NO_PLOTS = "other sites under a name are not served yet: the city's host serves only the garden at /@name";
 
 const ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -75,7 +80,7 @@ interface Read {
   readonly space: Space | undefined;
 }
 
-export function gardenOf(ctx: Ctx, files: Files): GardenApi {
+export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader: GardenReader } {
   const listeners = new Set<() => void>();
   const say = (): void => {
     for (const listener of [...listeners]) listener();
@@ -86,10 +91,16 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
   // ---- what is read ----
 
   let read: Read | undefined;
-  let reading = false;
+  /** The reading under way; a change heard meanwhile (`again`) is read once more before it ends. */
+  let reading: Promise<void> | undefined;
   let again = false;
   /** Files kept this time, by the name pages refer to them by. */
   const known = new Map<string, FileRef>();
+  /** Every file's blob reference and media type, by CID: kept this time, or read from what was published. */
+  const blobs = new Map<string, BlobRef>();
+  const types = new Map<string, string>();
+  /** The person's own files kept on this device and not yet on the city's host. */
+  let waiting = new Set<string>();
 
   const personOf = (did: string): Person => read?.people.get(did) ?? { card: undefined, indexes: [], pages: new Map() };
   const headOf = (p: Person): Item<IndexRecord> | undefined => p.indexes.at(-1);
@@ -120,6 +131,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
     const pages = pagesOf(p, index);
     if (!Object.hasOwn(pages, index.body.root)) return null;
     const filesListed = listedOf(index);
+    // A version is unsent while its record, or a file it lists, has not reached the city's host.
+    const unsent = index.pending || (owner === me() && Object.values(filesListed).some((f) => waiting.has(f.hash)));
     return {
       id: index.cid,
       at: index.at,
@@ -136,7 +149,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
       proofs: proofsOf(owner),
       versions: p.indexes.length,
       forks: 1,
-      pending: index.pending,
+      pending: unsent,
     };
   };
 
@@ -164,53 +177,74 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
   const lastOf = (p: Person, kind = ""): Item<IndexRecord> | undefined =>
     p.indexes.filter((i) => !i.body.off && (kind === "" || (i.body.kind ?? "garden") === kind)).at(-1);
 
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
+  const readOnce = async (): Promise<void> => {
+    const view = await ctx.city.refresh();
+    const [cards, indexes, pages, space] = await Promise.all([
+      Cards.list(ctx.store, { to: view.did, key: "card" }),
+      Indexes.list(ctx.store, { to: view.did, key: "site", all: true }),
+      Pages.list(ctx.store, { to: view.did, all: true }),
+      // The host may run without garden: the site is still written, only the name and the quota are missing.
+      ctx.garden.mine().catch(() => undefined),
+    ]);
+    type Building = { card: Item<CardRecord> | undefined; indexes: Item<IndexRecord>[]; pages: Map<string, Item<PageRecord>[]> };
+    const people = new Map<string, Building>();
+    const of = (did: string): Building => {
+      const had = people.get(did);
+      if (had) return had;
+      const made: Building = { card: undefined, indexes: [], pages: new Map() };
+      people.set(did, made);
+      return made;
+    };
+    // A card or a page is read only under the DID that signed it: there is no office here.
+    for (const c of cards) if (of(c.by).card === undefined) of(c.by).card = c;
+    const oldest = <T extends Item<unknown>>(a: T, b: T): number => a.at - b.at;
+    for (const i of [...indexes].sort(oldest)) of(i.by).indexes.push(i);
+    for (const p of [...pages].sort(oldest)) {
+      const person = of(p.by);
+      person.pages.set(p.key, [...(person.pages.get(p.key) ?? []), p]);
+    }
+    // What every listed file and avatar is, and how the person's own stand on this device.
+    const mine = new Set<string>();
+    const note = (ref: unknown, owner: string): void => {
+      if (ref === null || typeof ref !== "object") return;
+      const f = ref as { hash?: unknown; mime?: unknown; blob?: unknown };
+      if (typeof f.hash !== "string") return;
+      if (typeof f.mime === "string") types.set(f.hash, f.mime);
+      if (f.blob !== undefined && typeof f.blob === "object") blobs.set(f.hash, f.blob as BlobRef);
+      if (owner === view.me) mine.add(f.hash);
+    };
+    for (const [did, person] of people) {
+      for (const i of person.indexes) for (const ref of Object.values(i.body.files ?? {})) note(ref, did);
+      const avatar = person.card?.body.avatar;
+      if (avatar && "file" in avatar) note(avatar.file, did);
+    }
+    const states = await Promise.all([...mine].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
+    waiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
+    read = {
+      city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
+      people,
+      space,
+    };
+    settleDraft();
+  };
+  /** Reads again, one reading at a time; whoever waits for it waits for every change heard meanwhile too. */
+  const load = (): Promise<void> => {
     if (reading) {
       again = true;
-      return;
+      return reading;
     }
-    reading = true;
-    try {
-      const view = await ctx.city.refresh();
-      const [cards, indexes, pages, space] = await Promise.all([
-        Cards.list(ctx.store, { to: view.did, key: "card" }),
-        Indexes.list(ctx.store, { to: view.did, key: "site", all: true }),
-        Pages.list(ctx.store, { to: view.did, all: true }),
-        // The host may run without garden: the site is still written, only the name and the quota are missing.
-        ctx.garden.mine().catch(() => undefined),
-      ]);
-      type Building = { card: Item<CardRecord> | undefined; indexes: Item<IndexRecord>[]; pages: Map<string, Item<PageRecord>[]> };
-      const people = new Map<string, Building>();
-      const of = (did: string): Building => {
-        const had = people.get(did);
-        if (had) return had;
-        const made: Building = { card: undefined, indexes: [], pages: new Map() };
-        people.set(did, made);
-        return made;
-      };
-      // A card or a page is read only under the DID that signed it: there is no office here.
-      for (const c of cards) if (of(c.by).card === undefined) of(c.by).card = c;
-      const oldest = <T extends Item<unknown>>(a: T, b: T): number => a.at - b.at;
-      for (const i of [...indexes].sort(oldest)) of(i.by).indexes.push(i);
-      for (const p of [...pages].sort(oldest)) {
-        const person = of(p.by);
-        person.pages.set(p.key, [...(person.pages.get(p.key) ?? []), p]);
+    reading = (async () => {
+      try {
+        do {
+          again = false;
+          await readOnce();
+          say();
+        } while (again);
+      } finally {
+        reading = undefined;
       }
-      read = {
-        city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
-        people,
-        space,
-      };
-      settleDraft();
-    } finally {
-      reading = false;
-    }
-    say();
-    if (again) {
-      again = false;
-      await load();
-    }
+    })();
+    return reading;
   };
   const reload = (): void => void load().catch(() => undefined);
 
@@ -343,7 +377,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
   };
 
   // Opening: what this device kept, then the records.
-  void (async () => {
+  const opening = (async () => {
     try {
       const [drafts, local] = await Promise.all([ctx.data.read(DRAFT), ctx.data.read(LOCAL)]);
       const stored = draftFrom(drafts.find((d) => d.key === "draft")?.value);
@@ -366,9 +400,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
     say();
   })();
 
-  // Records change behind the view: read again.
+  // Records change behind the view, and files reach the city's host: read again.
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "garden.site");
+  ctx.effect(() => files.watch(reload), "garden.files");
 
   // ---- what is published ----
 
@@ -423,11 +458,33 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
   const keepPicture = async (src: string, out: Record<string, FileRef>): Promise<string> => {
     const got = dataUrlBytes(src);
     if (!got) throw new Error("无法读取图片");
-    const kept = await files.keep(got.bytes, got.type);
+    const kept = remember(await files.keep(got.bytes, got.type));
+    out[`/media/${kept.hash}`] = kept;
+    return kept.hash;
+  };
+  /** A file just kept, known from now on by its CID, its type and its blob reference. */
+  function remember(kept: { readonly cid: string; readonly size: number; readonly type: string; readonly blob: BlobRef }): FileRef {
     const ref = { hash: kept.cid, mime: kept.type, size: kept.size };
     known.set(kept.cid, ref);
-    out[`/media/${kept.cid}`] = ref;
-    return kept.cid;
+    blobs.set(kept.cid, kept.blob);
+    types.set(kept.cid, kept.type);
+    return ref;
+  }
+  /** A version's list of files as its record holds it: each with its blob reference, so the host takes the file. */
+  const filesBody = (listed: Readonly<Record<string, FileRef>>): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(listed).map(([path, f]) => {
+        const blob = blobs.get(f.hash);
+        return [path, { hash: f.hash, mime: f.mime, size: f.size, ...(blob ? { blob } : {}) }];
+      }),
+    );
+  /** The card as signed: an avatar picture of the person's own carries its blob reference. */
+  const cardBody = (): CardRecord => {
+    const card = plainValue(cardToSign());
+    const avatar = card.avatar;
+    if (!avatar || !("file" in avatar)) return card;
+    const blob = blobs.get(avatar.file.hash);
+    return blob ? { ...card, avatar: { file: { ...avatar.file, blob } } } : card;
   };
 
   /** The pictures of a snapshot, swapped from this device's data: URLs to the names the file service gave them. */
@@ -509,7 +566,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
         pages: ids,
         cids,
         style: plainValue((snap.style ?? {}) as Record<string, unknown>),
-        files: plainValue(listed),
+        files: filesBody(listed),
       },
     });
     const index = await Indexes.list(ctx.store, { to: city, by: me(), key: "site" });
@@ -546,7 +603,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
       let id: string;
       try {
         id = await sign(signed, listed);
-        if (cardChanged()) await Cards.put(ctx.store, { key: "card", to: ctx.city.now().did, body: plainValue(cardToSign()) });
+        if (cardChanged()) await Cards.put(ctx.store, { key: "card", to: ctx.city.now().did, body: cardBody() });
       } catch (err) {
         throw passOn(err);
       }
@@ -586,7 +643,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
   };
 
   const unpublish = async (plot = ""): Promise<boolean> => {
-    if (plot !== "") throw new Error(NO_FILES);
+    if (plot !== "") throw new Error(NO_PLOTS);
     const p = personOf(me());
     const head = headOf(p);
     if (!head || head.body.off) return false;
@@ -680,18 +737,87 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
     return { status, owner, site: head ? versionOf(p, owner, head) : null, card, profile, plots };
   };
 
-  /** Pictures fetched through the file service this time, as data: URLs; "" while one is being fetched or could not be. */
+  /** Pictures read through the file service this time, for the editor, as data: URLs; "" while one is being read or could not be. */
   const pictures = new Map<string, string>();
   const want = (hash: string): void => {
     if (!hash || pictures.has(hash)) return;
     pictures.set(hash, "");
     void files
       .read(hash)
-      .then(({ bytes, type }) => {
-        pictures.set(hash, `data:${type};base64,${toBase64(bytes)}`);
+      .then((bytes) => {
+        if (!bytes) {
+          // Not here, and the host cannot be reached now: asked again the next time it is drawn.
+          pictures.delete(hash);
+          return;
+        }
+        pictures.set(hash, `data:${types.get(hash) ?? "application/octet-stream"};base64,${toBase64(bytes)}`);
         say();
       })
-      .catch(() => undefined);
+      .catch(() => pictures.delete(hash));
+  };
+  const media = (hash: string): string => {
+    const src = pictures.get(hash);
+    if (src === undefined) want(hash);
+    return src ?? "";
+  };
+
+  // ---- link cards: the city's link service ----
+
+  /** Bookmark blocks whose card is being fetched. */
+  const looking = new Set<string>();
+  const canLook = (): boolean => hosted() && ctx["svc.link"] !== undefined;
+  /** The block of the draft still at that url: changed by fn (V0.2's patchBlock). */
+  const patchBlock = (id: string, url: string, fn: (b: Block) => Block): void =>
+    change((d) => {
+      const pid = Object.keys(d.pages).find((k) => d.pages[k]?.blocks.some((b) => b.id === id && b.props?.url === url));
+      const page = pid === undefined ? undefined : d.pages[pid];
+      if (pid === undefined || !page) return d;
+      return { ...d, pages: { ...d.pages, [pid]: { ...page, blocks: page.blocks.map((b) => (b.id === id ? fn(b) : b)) } } };
+    });
+  /** A bookmark asks for its card: title (unless the person wrote one), summary, site name. No picture: nothing fetches it. */
+  const fillCard = async (id: string, url: string, again = false): Promise<void> => {
+    const link = ctx["svc.link"];
+    if (looking.has(id) || !hosted() || !link) return;
+    looking.add(id);
+    say();
+    try {
+      const got = await link.call("card", { url });
+      const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
+      const title = str(got.title, LIMIT.title);
+      const desc = str(got.desc, LIMIT.desc);
+      const site = str(got.site, LIMIT.site);
+      patchBlock(id, url, (b) => {
+        const props = (b.props ?? {}) as Record<string, unknown>;
+        return {
+          ...b,
+          props: {
+            ...props,
+            title: typeof props.title === "string" && props.title !== "" ? props.title : title,
+            ...(desc ? { desc } : {}),
+            ...(site ? { site } : {}),
+          },
+        };
+      });
+    } catch (err) {
+      if (again) throw err;
+    } finally {
+      looking.delete(id);
+      say();
+    }
+  };
+
+  // ---- a visitor's page at /@name ----
+
+  const reader: GardenReader = {
+    async open(name) {
+      // Asked afresh each time: a name is taken, or given up, while the page is open. Rejects when the host cannot be asked.
+      const owner = await ctx.garden.find(name);
+      if (owner === undefined) return { owner: undefined, site: null };
+      await opening;
+      const p = personOf(owner);
+      const head = headOf(p);
+      return { owner, site: head ? versionOf(p, owner, head) : null };
+    },
   };
 
   const notYet = (why: string) => async (): Promise<never> => {
@@ -772,28 +898,23 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
     unpublish,
     reshow,
     async showForm(kind) {
-      if (kind === "static") throw new Error(NO_FILES);
+      if (kind === "static") throw new Error(NO_UPLOAD);
       const last = lastOf(personOf(me()), "garden");
       if (last) await reshow(last.cid);
     },
 
     async keep(bytes, type) {
-      const got = await files.keep(bytes, type);
-      known.set(got.cid, { hash: got.cid, mime: got.type, size: got.size });
-      return got.cid;
+      return remember(await files.keep(bytes, type)).hash;
     },
-    media(hash) {
-      const src = pictures.get(hash);
-      if (src === undefined) want(hash);
-      return src ?? "";
-    },
+    media,
     want,
-    fileUrl: () => "",
+    // Anyone's file is had by its CID, from this device or the city's host.
+    fileUrl: (_owner, hash) => media(hash),
 
-    canLook: () => false,
-    looking: () => false,
-    fillCard: async () => {},
-    imageFrom: notYet(NO_LINKS),
+    canLook,
+    looking: (id) => looking.has(id),
+    fillCard,
+    imageFrom: notYet(NO_LINK_PICTURES),
     syncState: () => ({ state: "", why: "", theirs: null }),
     syncOn: () => false,
     syncNow: async () => {},
@@ -817,18 +938,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi {
       const last = lastOf(personOf(me()), "static");
       return last ? treeOf(last) : null;
     },
-    async uploadSite(list, plot = "") {
+    async uploadSite(_list, plot = "") {
       if (!hosted()) throw new Error(noHost());
-      if (plot !== "") throw new Error(NO_PLOTS);
-      // Each file is kept by the file service; the version lists them by path.
-      const listed: Record<string, FileRef> = {};
-      for (const f of list) {
-        const got = await files.keep(f.bytes, f.type);
-        listed[f.path] = { hash: got.cid, mime: got.type, size: got.size };
-      }
-      if (!listed["/index.html"]) throw new Error("根目录需要 index.html");
-      await Indexes.put(ctx.store, { key: "site", to: ctx.city.now().did, body: { kind: "static", files: plainValue(listed) } });
-      await load();
+      // Keeping the files would work; no one could see the site: the host does not serve one (files.ts NO_UPLOAD).
+      throw new Error(plot !== "" ? NO_PLOTS : NO_UPLOAD);
     },
-  } satisfies GardenApi & { readonly short: string };
+    reader,
+  } satisfies GardenApi & { readonly short: string; readonly reader: GardenReader };
 }

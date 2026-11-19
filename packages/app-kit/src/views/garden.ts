@@ -304,17 +304,22 @@ export interface GardenApi {
   showForm(kind: "garden" | "static"): Promise<void>;
 
   // files: through the device's file service (market/garden/src/files.ts)
-  /** Keeps a file's bytes and returns the name a page refers to it by (a CID). */
+  /** Keeps a file's bytes on this device at once and returns the name a page refers to it by (a CID). */
   keep(bytes: Uint8Array, type: string): Promise<string>;
-  /** A picture by its media name, as a src; "" when it is not at hand. */
+  /** A picture by its media name, read for the editor as a data: URL; "" while it is being read or cannot be had. */
   media(hash: string): string;
   want(hash: string): void;
+  /** Anyone's file, by its CID: the same as `media`. */
   fileUrl(owner: string, hash: string): string;
 
-  // things V0.2's server did that pol's city does not do yet: each says so
+  // a link's card: the city's link service, which a city may not run (canLook is false then)
   canLook(): boolean;
   looking(id: string): boolean;
+  /** A bookmark's title, summary and site name from the link service. No picture: nothing fetches it for the person. */
   fillCard(id: string, url: string, again?: boolean): Promise<void>;
+
+  // things V0.2's server did that pol's city does not do yet: each says so
+  /** A picture taken from a link: throws (the link service names a picture, nothing fetches its bytes). */
   imageFrom(url: string): Promise<{ src: string; w: number; h: number }>;
   syncState(): SyncState;
   syncOn(): boolean;
@@ -334,20 +339,20 @@ export interface GardenApi {
   lastUpload(): Tree | null;
   /**
    * Publishes a folder of files as the site (V0.2's 上传网页), or, with `plot`, as another site under the person's
-   * name (/@name/plot). Every file goes through the file service; another site under a name needs the city's host
-   * to serve it, and says so.
+   * name (/@name/plot). Throws: the city's host serves a file only by its CID, not a site's pages at their paths.
    */
   uploadSite(files: readonly { readonly path: string; readonly bytes: Uint8Array; readonly type: string }[], plot?: string): Promise<void>;
 }
 
-/** What a visitor's page reads to draw someone's published site (packages/ui/src/views/garden/read/). */
+/**
+ * What a visitor's page reads to draw someone's published site (packages/ui/src/views/garden/read/), shown by 园地 as
+ * "garden.read". A picture or a video of the site is shown by its CID with os.file, its type from `Published.files`.
+ */
 export interface GardenReader {
-  /** The site at /@name: who holds the name and what they published. */
+  /** The site at /@name: who holds the name and what they published. Rejects when the city's host cannot be asked who holds it. */
   open(
     name: string,
   ): Promise<{ readonly owner: string | undefined; readonly site: Published | Unpublished | null; readonly error?: string }>;
-  /** A picture of the owner's by its media name, as a src; "" when it is not at hand. */
-  media(owner: string, hash: string): string;
 }
 
 /**

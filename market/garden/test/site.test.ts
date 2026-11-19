@@ -3,7 +3,7 @@
 // publishing, which signs the pages, the site's index and the card.
 
 import { start, type TestDevice } from "@pol/app-kit/testing";
-import type { Draft, GardenApi, Published } from "@pol/app-kit/views/garden";
+import type { Draft, GardenApi, GardenReader, Published } from "@pol/app-kit/views/garden";
 import { expect, test } from "vitest";
 import * as garden from "../src/index.ts";
 
@@ -217,19 +217,120 @@ test("written with no way to the city, the site is published at once and says it
   expect(api.gardenPub()?.pending).toBe(false);
 });
 
-test("a picture waits for the file service: a site with one is not published, and says why", async () => {
-  const device = start(garden, { me: "did:zu:ada" });
-  const api = await apiOn(device);
+/** The draft's home page with a picture of this device's (a data: URL) on top. */
+const PNG_URL = "data:image/png;base64,iVBORw0KGgo=";
+const addPicture = (api: GardenApi): void =>
   api.change((d) => {
     const home = d.pages[d.root];
     if (!home) return d;
-    const image = { id: "pic1", type: "image", props: { src: "data:image/png;base64,iVBORw0KGgo=", w: 1, h: 1, caption: "" } };
+    const image = { id: "pic1", type: "image", props: { src: PNG_URL, w: 4, h: 3, caption: "豆田" } };
     return { ...d, pages: { ...d.pages, [d.root]: { ...home, blocks: [image, ...home.blocks] } } };
   });
-  await expect(api.publish()).rejects.toThrow("files are not carried yet");
-  expect(device.records("site/page")).toHaveLength(0);
-  await expect(api.keep(new Uint8Array([1]), "image/png")).rejects.toThrow("files are not carried yet");
-  expect(api.media("bafy")).toBe("");
+
+test("a picture is kept through the file service when the site is published: the version lists it with its blob reference", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  addPicture(api);
+  expect(await api.publish()).toEqual({ status: "done" });
+  const [cid, file] = [...device.files][0] ?? [];
+  expect(file?.type).toBe("image/png");
+  const index = device.records("site/index")[0]?.body as { files: Record<string, { hash: string; blob: { $type: string } }> };
+  expect(index.files[`/media/${cid}`]).toMatchObject({
+    hash: cid,
+    mime: "image/png",
+    size: 8,
+    blob: { $type: "blob", mime: "image/png", size: 8 },
+  });
+  // The page refers to the picture by its CID, and so does the draft from now on.
+  const homeRecord = device.records("site/page").find((r) => (r.body as { home?: boolean }).home);
+  const home = (homeRecord?.body ?? { blocks: [] }) as { blocks: { props?: object }[] };
+  expect(home.blocks[0]?.props).toMatchObject({ media: cid, w: 4, h: 3, caption: "豆田" });
+  expect(api.draft().pages[api.draft().root]?.blocks[0]?.props).toMatchObject({ media: cid });
+  expect(api.gardenPub()?.files[`/media/${cid}`]).toMatchObject({ hash: cid, mime: "image/png" });
+  // The editor reads it back from this device.
+  expect(api.media(cid as string)).toBe("");
+  await settle();
+  expect(api.media(cid as string)).toBe(PNG_URL);
+  // Published again with nothing changed, the version lists it again with its reference.
+  writeHome(api, "又一段。");
+  await api.publish();
+  const again = device.records("site/index")[0]?.body as { files: Record<string, { blob?: unknown }> };
+  expect(again.files[`/media/${cid}`]?.blob).toBeDefined();
+});
+
+test("offline, the picture is kept with the site: both wait, and the version says so until the city has them", async () => {
+  const device = start(garden, { me: "did:zu:ada", offline: true });
+  const api = await apiOn(device);
+  addPicture(api);
+  expect(await api.publish()).toEqual({ status: "done" });
+  expect([...device.files.values()].map((f) => f.state)).toEqual(["pending"]);
+  expect(api.gardenPub()?.pending).toBe(true);
+  device.online(true);
+  await settle();
+  expect([...device.files.values()].map((f) => f.state)).toEqual(["sent"]);
+  expect(api.gardenPub()?.pending).toBe(false);
+});
+
+test("an avatar picture of the person's own goes with the card, its blob reference with it", async () => {
+  const device = start(garden, { me: "did:zu:ada" });
+  const api = await apiOn(device);
+  const hash = await api.keep(new Uint8Array([9, 9, 9]), "image/webp");
+  api.setCard({ avatar: { file: { hash, mime: "image/webp", size: 3 } } });
+  await api.publish();
+  const card = device.records("site/card")[0]?.body as { avatar: { file: { hash: string; blob: { mime: string } } } };
+  expect(card.avatar.file).toMatchObject({ hash, mime: "image/webp", size: 3, blob: { $type: "blob", mime: "image/webp" } });
+  await expect(api.keep(new Uint8Array([1]), "application/zip")).rejects.toThrow("may not keep");
+});
+
+test("a bookmark's card comes from the city's link service; a picture from a link and an uploaded site are not carried", async () => {
+  const link = async () => ({
+    url: "https://example.org/a",
+    kind: "page",
+    title: "Beans",
+    desc: "How to grow them",
+    site: "Example",
+    image: "",
+  });
+  const device = start(garden, { me: "did:zu:ada", services: { link } });
+  const api = await apiOn(device);
+  expect(api.canLook()).toBe(true);
+  api.change((d) => {
+    const home = d.pages[d.root];
+    if (!home) return d;
+    const mark = { id: "bm1", type: "bookmark", props: { url: "https://example.org/a", title: "" } };
+    return { ...d, pages: { ...d.pages, [d.root]: { ...home, blocks: [mark, ...home.blocks] } } };
+  });
+  await api.fillCard("bm1", "https://example.org/a");
+  expect(device.calls).toEqual([{ service: "link", call: "card", input: { url: "https://example.org/a" } }]);
+  expect(api.draft().pages[api.draft().root]?.blocks[0]?.props).toMatchObject({
+    title: "Beans",
+    desc: "How to grow them",
+    site: "Example",
+  });
+  expect(api.looking("bm1")).toBe(false);
+  await expect(api.imageFrom("https://example.org/a.png")).rejects.toThrow("pictures are not fetched from links yet");
+  await expect(api.uploadSite([{ path: "/index.html", bytes: new Uint8Array([60]), type: "text/html" }])).rejects.toThrow(
+    "uploaded sites are not served yet",
+  );
+  device.serve("link", undefined);
+  expect(api.canLook()).toBe(false);
+});
+
+test("the reader opens a site by its owner's name, as a visitor's page at /@name draws it", async () => {
+  const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada"] });
+  const api = await apiOn(device);
+  const shown = device.allShown().find((x) => x.view === "garden.read");
+  const reader = shown?.api as GardenReader;
+  expect(await reader.open("ada")).toEqual({ owner: undefined, site: null });
+  api.setProfile({ name: "阿达", bio: "" });
+  addPicture(api);
+  await api.publish();
+  await device.ctx.store.write({ type: "garden/name", key: "ada", to: CITY, body: {}, confirmed: true });
+  const got = await reader.open("ada");
+  expect(got.owner).toBe("did:zu:ada");
+  const site = got.site as Published;
+  expect(site.name).toBe("阿达");
+  expect(Object.values(site.files).map((f) => f.mime)).toEqual(["image/png"]);
 });
 
 test("someone's garden is read from what they signed, and a name leads to them", async () => {

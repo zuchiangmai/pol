@@ -75,6 +75,8 @@ async function draw(api: GardenApi, sub: string): Promise<{ box: HTMLElement; we
 
 const drawn = (box: ParentNode, selector: string): Promise<void> => vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 5000 });
 
+const PHOTO = `bafkrei${"a".repeat(52)}`;
+
 const DRAFT: Draft = {
   v: 2,
   root: "home",
@@ -230,11 +232,20 @@ test("a visitor's page at /@name reads the published site as V0.2's reader drew 
     plot: "",
     prev: "",
     root: "home",
-    pages: DRAFT.pages,
+    pages: {
+      ...DRAFT.pages,
+      about: {
+        title: "关于",
+        blocks: [
+          { id: "p2a", type: "paragraph", content: [{ text: "春天种。" }] },
+          { id: "i2a", type: "image", props: { media: PHOTO, w: 4, h: 3, caption: "豆田" } },
+        ],
+      },
+    },
     style: { theme: "magazine" },
     cites: [],
     media: new Map(),
-    files: {},
+    files: { [`/media/${PHOTO}`]: { hash: PHOTO, mime: "image/webp", size: 9 } },
     name: "阿达",
     proofs: { stamps: [], cities: [], channels: [], programs: [] },
     versions: 1,
@@ -247,20 +258,30 @@ test("a visitor's page at /@name reads the published site as V0.2's reader drew 
       opened.push(name);
       return name === "ada" ? { owner: "did:zu:ada", site } : { owner: undefined, site: null };
     },
-    media: () => "",
   };
-  const View = (await views["garden.read"]?.load()) as unknown as (props: { api: GardenReader; sub: string }) => ReactNode;
+  // A picture is shown by its CID through the shell's os.file.
+  const asked: string[] = [];
+  const os = {
+    file: async (cid: string, type?: string) => {
+      asked.push(`${cid} ${type}`);
+      return { url: `blob:${cid}`, release: () => {} };
+    },
+  };
+  expect(views["garden.read"]?.slot).toBe("shell.person");
+  const View = (await views["garden.read"]?.load()) as unknown as (props: { os: typeof os; api: GardenReader; sub: string }) => ReactNode;
   const box = document.createElement("div");
   document.body.append(box);
   shown = createRoot(box);
-  act(() => shown?.render(<View api={reader} sub="@ada/about" />));
+  act(() => shown?.render(<View os={os} api={reader} sub="@ada/about" />));
   await drawn(box, ".dr-article");
   expect(opened).toEqual(["ada"]);
   expect(box.querySelector(".dr-site")?.textContent).toBe("阿达");
   expect(box.querySelector(".dr-site")?.getAttribute("href")).toBe("/@ada");
   expect(box.querySelector(".dr-article")?.textContent).toContain("春天种。");
   expect(box.querySelector("[data-theme]")?.getAttribute("data-theme")).toBe("magazine");
+  await vi.waitFor(() => expect(box.querySelector(".dr-article img")?.getAttribute("src")).toBe(`blob:${PHOTO}`));
+  expect(asked).toEqual([`${PHOTO} image/webp`]);
 
-  act(() => shown?.render(<View api={reader} sub="@nobody" />));
+  act(() => shown?.render(<View os={os} api={reader} sub="@nobody" />));
   await vi.waitFor(() => expect(box.querySelector(".dr-none")?.textContent).toBe("未找到园地"));
 });

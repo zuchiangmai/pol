@@ -1,9 +1,12 @@
 // Every byte 园地 keeps or reads goes through here: a picture in a page, a
-// cover, an avatar of the person's own, a video, the files of an uploaded
-// site. They belong to the device's file service (ctx.files), which is being
-// built and is not given to apps yet. Until it is, each of these says so;
-// everything that calls them is written as if they worked, so a site of text
-// pages works now and pictures start working the day the service is given.
+// cover, an avatar of the person's own, a video. They are the device's file
+// service (ctx.files): a file is kept on this device at once, and given to the
+// city's host after a record that refers to it, so a version of the site lists
+// each file with the blob reference `keep` gave (records.ts). The editor reads
+// a file's bytes here; a visitor's page shows one by its CID (os.file).
+
+import type { AppServices } from "@pol/app-kit";
+import type { BlobRef } from "@pol/zu";
 
 /** What the file service answers for a file it keeps. */
 export interface KeptFile {
@@ -11,33 +14,36 @@ export interface KeptFile {
   readonly cid: string;
   readonly size: number;
   readonly type: string;
+  /** What a record holds to refer to it. */
+  readonly blob: BlobRef;
 }
 
-/** Where a file is: kept on this device only, delivered to the city's host, or not known here. */
-export type FileState = "here" | "delivered" | "unknown";
+/** How a file stands (the device's FileState): here and not on the host yet, on the host, refused by it, not here. */
+export type FileState = "pending" | "sent" | "refused" | "absent";
 
-export const NO_FILES = "files are not carried yet: pictures, videos and uploaded sites wait for the device's file service";
+/** Why an uploaded site (V0.2's 上传网页) is not taken: see uploadSite in site.ts. */
+export const NO_UPLOAD =
+  "uploaded sites are not served yet: the city's host serves a file only by its CID, as bytes of no type, not a site's pages at its paths";
 
 export interface Files {
   /** Keeps `bytes` (of MIME type `type`) on this device, to be delivered to the city's host with the records that refer to them. */
   keep(bytes: Uint8Array, type: string): Promise<KeptFile>;
-  /** The bytes of a file kept here or fetched from the city's host. */
-  read(cid: string): Promise<{ readonly bytes: Uint8Array; readonly type: string }>;
-  /** Where the file is now; answers at once (callers drawing a page catch and show nothing). */
-  state(cid: string): FileState;
+  /** The bytes of a file kept here, or fetched from the city's host; undefined when neither has it now. */
+  read(cid: string): Promise<Uint8Array | undefined>;
+  state(cid: string): Promise<FileState>;
+  /** Calls `changed` with a file's CID whenever how it stands changes. */
+  watch(changed: (cid: string) => void): () => void;
 }
 
-/** The files of the person on this device. For now the file service is not there, and each call says so. */
-export function filesOf(): Files {
+/** 园地's way to the device's file service. */
+export function filesOf(service: AppServices["files"]): Files {
   return {
-    keep: async () => {
-      throw new Error(NO_FILES);
+    async keep(bytes, type) {
+      const kept = await service.put(bytes, type);
+      return { cid: kept.cid, size: kept.size, type: kept.type, blob: kept.ref };
     },
-    read: async () => {
-      throw new Error(NO_FILES);
-    },
-    state: () => {
-      throw new Error(NO_FILES);
-    },
+    read: (cid) => service.read(cid),
+    state: (cid) => service.state(cid),
+    watch: (changed) => service.watch(changed),
   };
 }
