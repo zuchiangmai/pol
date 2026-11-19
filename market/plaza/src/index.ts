@@ -28,6 +28,7 @@ import {
   ui,
   v,
 } from "@pol/app-kit";
+import { plazaOf } from "./feed.ts";
 
 export const name = "plaza";
 export const inject = PAGE_SERVICES;
@@ -47,6 +48,9 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
+  // Where the page draws views (packages/ui), 广场 is V0.2's wall; elsewhere it is the page below.
+  ctx.slots.show("plaza", plazaOf(ctx, Shows));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const now = ctx.clock.now();
