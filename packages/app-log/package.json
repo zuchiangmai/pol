@@ -1,0 +1,25 @@
+{
+  "name": "@pol/app-log",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "日志: every signed record this device holds, checked again, written to a file a person keeps and read back from one. V0.2's log page, drawn by the React layer.",
+  "pol": {
+    "title": "日志",
+    "role": "boot",
+    "views": [
+      "log"
+    ]
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./archive": "./src/archive.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "@pol/device": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

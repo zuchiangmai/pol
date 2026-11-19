@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.10 — 2026-11-19
+
+- `/settings/<名字>/…` 由 React 层画插件 `app-<名字>` 的页面：`/settings/log` 是日志（`@pol/app-log`），`/settings/hall/lang`、`/settings/hall/data` 是设置的语言与数据（`@pol/app-hall`）。模块表加上这两个包。
+
 ## 0.6.9 — 2026-11-19
 
 - V0.2 的地址都有去处，`#` 后面的留着：`/join/<城>#<邀请码>`、`/passport/join/<城>` 是护照的加入页，邀请码交给护照；`/visit/<城>` 是护照里这座城；`/events/<一场>` 这类应用的地址换成装着的同名应用，后面的路径照旧；`/kiln`、`/hall`、`/identity`、`/log`、`/polis`、`/agora`、`/link` 换成新的名字。`/passport/…`、`/settings/…` 打开这两页，不再落到桌面。

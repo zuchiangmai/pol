@@ -1,0 +1,88 @@
+/* 市政厅的样子：照手机和电脑上的「设置」。分区是一组组圆角的卡片，里面一行一项，左边一块有颜色的小方砖。
+   手机上一次一层（列表 → 推进去），宽的时候（@container app ≥ 720px）左边一列分区、右边点开的那一个，两栏各滚各的。 */
+.hl { --hl-card: #FFFFFF; --hl-sel: color-mix(in srgb, var(--accent) 14%, transparent); min-height: 100%; background: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hl { --hl-card: var(--soft); } }
+:root[data-theme="dark"] .hl { --hl-card: var(--soft); }
+
+.hl-side, .hl-main { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
+.hl-top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.hl-top h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+
+/* 名片和分区：卡片里一行一项 */
+.hl-me, .hl-item { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.hl-me { padding: 14px 14px; border-radius: 16px; background: var(--hl-card); margin-bottom: 20px; }
+.hl-me .sigil { border-radius: 14px; }
+.hl-me b { display: block; font-size: 18px; font-weight: 600; }
+.hl-me span span { display: block; color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-group { border-radius: 16px; background: var(--hl-card); overflow: hidden; }
+.hl-item { min-height: 52px; padding: 0 14px; position: relative; }
+.hl-item + .hl-item::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; border-top: 1px solid var(--line); }
+.hl-ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--k); color: #FFFFFF; flex: none; }
+.hl-ico svg { width: 19px; height: 19px; }
+.hl-peek { color: var(--muted); font-size: 15px; }
+.hl-bad { color: var(--clay); font-weight: 600; }
+.hl-go { font-style: normal; color: var(--muted); opacity: .6; font-size: 20px; line-height: 1; }
+.hl-me:active, .hl-item:active { background: var(--hl-sel); }
+
+/* 点开的一个分区 */
+.hl-main { display: none; }
+.hl-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.hl-head h2 { margin: 0; font-size: 22px; font-weight: 700; }
+.hl-sec { display: none; }
+.hl-sec.on { display: block; }
+.hl-sub { margin: 26px 4px 8px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }
+.hl-sub:first-child { margin-top: 0; }
+ul.hl-rows { margin: 0; padding: 0 14px; border-radius: 16px; background: var(--hl-card); }
+ul.hl-rows li { min-height: 52px; }
+ul.hl-rows.hl-gens li { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 10px 0; }
+.hl-ok { color: var(--ok); font-weight: 600; }
+.hl-table { overflow-x: auto; border-radius: 16px; background: var(--hl-card); padding: 6px 14px; }
+
+/* 手机上推进去了：只看这一个分区 */
+.hl:not([data-at=""]) .hl-side { display: none; }
+.hl:not([data-at=""]) .hl-main { display: block; }
+
+/* 身份放进来的那一块（apps/identity），在这里换成卡片的样子 */
+.hl .set-me .set-head { margin: 0 0 18px; padding: 18px 16px; border-radius: 16px; background: var(--hl-card); }
+.hl .set-me .set-head h2 { font-size: 24px; }
+/* 身份卡上的短名：<服务器>/@[短名]，旁边一个小标记和「用这个」「放掉」 */
+.hl .set-me ul.plain.set { margin: 0; padding: 0 14px; border-radius: 16px; background: var(--hl-card); }
+.hl .set-me .note { margin: 10px 4px 0; }
+
+/* 宽的时候两栏：左边分区一直在，右边是点开的那一个；没点的时候是身份 */
+@container app (min-width: 720px) {
+  .hl { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; min-height: 0; }
+  .hl-side { display: block !important; overflow: auto; border-right: 1px solid var(--line); padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
+  .hl-main { display: block; overflow: auto; padding: calc(26px + env(safe-area-inset-top, 0px)) clamp(24px, 5cqi, 64px) 60px; }
+  .hl-main > * { max-width: 640px; }
+  .hl-head .home { display: none; }
+  .hl-head h2 { font-size: 26px; }
+  .hl-top h1 { font-size: 22px; }
+  .hl-me { margin-bottom: 14px; padding: 10px 12px; }
+  .hl-me .sigil { width: 40px; height: 40px; }
+  .hl-me b { font-size: 16px; }
+  .hl-item { min-height: 44px; }
+  .hl-me.on, .hl-item.on { background: var(--hl-sel); }
+  .hl-me .hl-go, .hl-item .hl-go { display: none; }
+}
+
+/* 语言：每门一行，名字用它自己的话写；一条分段的小进度条（人翻、机翻、过时），点开是每个应用的 */
+/* 选择器要比通用的 ul.plain li（一行横排、上下留白、下边线）具体，不然名字那一行和点开的那一格会并排、挤出屏幕 */
+ul.plain.set.hl-langs > li { display: block; padding: 0; }
+.hl-lang { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; text-align: start; }
+.hl-lang b { font-weight: 600; }
+.hl-pct { min-width: 3.2em; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+.hl-bar { display: flex; width: 72px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); flex: none; }
+.hl-bar i { display: block; height: 100%; }
+.hl-bar .h { background: var(--ok); }
+.hl-bar .m { background: var(--accent); }
+.hl-bar .s { background: var(--clay); }
+.hl-doms { margin: 0 0 10px; padding-inline-start: 12px; }
+ul.plain.hl-doms li { display: flex; align-items: center; gap: 10px; min-height: 0; padding: 4px 0; border: 0; font-size: 14px; }
+.hl-doms li > span:first-child { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; color: var(--muted); }
+.hl-more { padding: 0 0 12px; }
+ul.plain.hl-packs li { display: flex; align-items: center; gap: 8px; min-height: 0; padding: 6px 0; border: 0; font-size: 14px; }
+.hl-more .links { margin: 6px 0 4px; }
+.hl-more > .meta { font-size: 13px; margin: 0; }
+/* 语言下拉跟着最长的选项变宽：在一行里只占右边一截 */
+.hl-rows li .lang-pick { min-width: 0; max-width: 60%; }

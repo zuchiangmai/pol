@@ -131,6 +131,8 @@ const device = await boot(
     modules: {
       ...deviceModules,
       "@pol/app-services": () => import("@pol/app-services"),
+      "@pol/app-log": () => import("@pol/app-log"),
+      "@pol/app-hall": () => import("@pol/app-hall"),
       "@pol/app-workshop": () => import("@pol/app-workshop"),
       "@pol/app-push": () => import("@pol/app-push"),
       "@pol/app-passport": () => import("@pol/app-passport"),
@@ -857,6 +859,18 @@ async function appPage(token: number): Promise<void> {
   show(token, bar(installed?.title ?? "应用", dot, false), cityStatus.line(), box);
 }
 
+/** /settings/<name>/…: the page the plugin app-<name> shows through the React layer (日志, 语言与数据); 设置 when it shows none. */
+async function settingsPage(token: number): Promise<void> {
+  const [name = "", ...rest] = location.pathname.slice("/settings/".length).split("/");
+  const ui = device.ctx.get("ui");
+  const within = (path: string): void => go(`/settings/${name}${path ? `/${path}` : ""}`);
+  const surface = ui?.surface(`app-${name}`, { path: rest.map(decodeURIComponent).join("/"), go: within, to: go, home: () => go("/") });
+  if (!surface) return settings(token);
+  leave = () => ui?.leave();
+  app.className = "wide";
+  show(token, surface);
+}
+
 /** A resident's page, /@name or /@name/<page>: what garden draws for that name. Read by anyone, signed in or not. */
 async function personPage(token: number): Promise<void> {
   const [name = "", slug = ""] = location.pathname.slice(2).split("/").map(decodeURIComponent);
@@ -918,6 +932,7 @@ const prefixed: readonly (readonly [string, Route<Draw>])[] = [
       title: (path) => device.ctx.get("apps")?.installed(path.slice("/app/".length).split("/")[0] ?? "")?.title ?? "应用",
     },
   ],
+  ["/settings/", { draw: settingsPage, title: named("设置") }],
   ["/@", { draw: personPage, title: (path) => `@${decodeURIComponent(path.slice(2).split("/")[0] ?? "")}` }],
 ];
 

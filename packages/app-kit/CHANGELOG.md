@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.14 — 2026-11-19
+
+- `views/log.ts`（日志，`LogApi`）和 `views/hall.ts`（设置的语言与数据，`HallApi`）：随 pol 来的两个插件交给视图的那一份的类型。
+
 ## 0.1.13 — 2026-11-19
 
 - `AppServices` 有了 `svc.<名>`（`ServiceBridge`，只有 `call`）；`AppContext` 的第二个参数是可有可无的服务（`undefined` 表示设备现在没有）；`Inject`、`ServiceFailure` 两个类型。
