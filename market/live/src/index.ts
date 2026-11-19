@@ -1,13 +1,6 @@
-// 现场: what the room thinks while an event runs. Three record types, all
-// written to the city:
-//
-//   live/say   by a resident; key: its own; body: the event's ref and the text
-//   live/lean  by anyone; key: the say's ref; put = agree, remove = take back
-//   live/hide  key: the say's ref; counts only when signed by the event's
-//              host or by a curator or coordinator in office now
-//
-// Anyone can sign any of these, so standing is judged where they are read:
-// a say from a non-resident is left out, a hide from anyone else is ignored.
+// 现场: what the room thinks while an event runs. The record types are in
+// records.ts. Where the page draws views (packages/ui), 现场 is V0.2's live
+// page, handed what it reads by room.ts; elsewhere it is the page below.
 
 import {
   type AppContext,
@@ -15,28 +8,24 @@ import {
   definePage,
   type Grants,
   type Happening,
-  type Infer,
   type Item,
   newKey,
   PAGE_SERVICES,
   type Page,
   readCalendar,
-  record,
   ref,
-  s,
   span,
   ui,
 } from "@pol/app-kit";
+import { Hides, Leans, type Say, Says } from "./records.ts";
+import { roomOf } from "./room.ts";
+
+export { Hides, Leans, type Say, Says } from "./records.ts";
 
 export const name = "live";
 export const inject = PAGE_SERVICES;
-export const grants: Grants = { keys: { types: ["live/say", "live/lean", "live/hide"] } };
-
-const SayBody = s.object({ event: s.string(600), text: s.text(280) });
-export type Say = Infer<typeof SayBody>;
-export const Says = record("live/say", SayBody);
-export const Leans = record("live/lean", s.object({}));
-export const Hides = record("live/hide", s.object({}));
+// arc/item: a host puts the room's thoughts into the archive under the event (V0.2's 收入档案馆).
+export const grants: Grants = { keys: { types: ["live/say", "live/lean", "live/hide", "arc/item"] } };
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 type Sort = "new" | "top";
@@ -51,6 +40,13 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
+  const live = roomOf(ctx);
+  // What V0.2's live put into other apps' pages: the event page's 想法 and 现场 (after it ends), and a line in 策展's review.
+  ctx.slots.show("live.says", live);
+  ctx.slots.show("live.recap", live);
+  ctx.slots.show("live.review", live);
+  ctx.slots.show("live", live);
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const to = city.did;
