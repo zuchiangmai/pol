@@ -7,6 +7,12 @@
 // where episodes are read: an episode counts only when it is signed by
 // whoever signed the show it names. An audio address is drawn as a link only
 // when it is an http(s) address.
+//
+// Where the page draws views (packages/ui), 播客 is V0.2's page for the
+// person's own show (show.ts); elsewhere it is the page below. V0.2's show
+// details (host, language, category, cover…) and episode details (length,
+// number, season, type, audio file) are optional fields here, so records
+// written before them still read.
 
 import {
   type AppContext,
@@ -26,12 +32,28 @@ import {
   ui,
   v,
 } from "@pol/app-kit";
+import { showOf } from "./show.ts";
 
 export const name = "podcast";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["pod/show", "pod/episode"] } };
 
-const ShowBody = s.object({ title: s.text(80), about: s.string(2000) });
+const FileAt = s.object({ path: s.string(300), hash: s.string(64), mime: s.string(80), size: s.int() });
+const ShowBody = s.object({
+  title: s.text(80),
+  about: s.string(2000),
+  /** Who hosts it (V0.2: 主播). */
+  author: s.optional(s.string(200)),
+  /** Public in the feed, for platforms to claim the show. */
+  email: s.optional(s.string(254)),
+  lang: s.optional(s.string(35)),
+  /** One of Apple's first-level categories. */
+  category: s.optional(s.string(40)),
+  explicit: s.optional(s.boolean()),
+  cover: s.optional(FileAt),
+  /** podcast:guid, set once from the feed's address. */
+  guid: s.optional(s.string(100)),
+});
 const EpisodeBody = s.object({
   /** The show's ref. */
   show: s.string(600),
@@ -39,8 +61,15 @@ const EpisodeBody = s.object({
   about: s.string(4000),
   /** Where the audio is, http(s). */
   audio: s.optional(s.string(2000)),
-  /** When it came out, in milliseconds. */
+  /** When it came out, in milliseconds; later than now: scheduled. */
   at: s.int(),
+  /** Length in seconds. */
+  dur: s.optional(s.int()),
+  n: s.optional(s.int()),
+  season: s.optional(s.int()),
+  type: s.optional(s.oneOf("full", "trailer", "bonus")),
+  /** The audio file, kept on the city's host. */
+  file: s.optional(FileAt),
 });
 export type Show = Infer<typeof ShowBody>;
 export type Episode = Infer<typeof EpisodeBody>;
@@ -83,6 +112,8 @@ const episodesOf = (state: State, show: Item<Show>): Item<Episode>[] =>
   state.episodes.filter((e) => e.by === show.by && e.body.show === refOf(show)).sort((a, b) => b.body.at - a.body.at);
 
 export function apply(ctx: Ctx): void {
+  ctx.slots.show("podcast", showOf(ctx, Shows, Episodes));
+
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const [shows, episodes] = await Promise.all([Shows.list(ctx.store, { to: city.did }), Episodes.list(ctx.store, { to: city.did })]);
