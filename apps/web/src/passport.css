@@ -263,6 +263,13 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+/* The city's description from its card, under its name on a visa page: whole, wrapping, one size smaller than body text. */
+.pp-visa:not(.pp-stay) .pp-about {
+  margin-top: 14px;
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
 .pp-faces {
   display: flex;
 }

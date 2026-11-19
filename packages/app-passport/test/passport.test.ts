@@ -3,7 +3,9 @@
 // device from the shipped profile with the passport. A coordinator opens an
 // invitation; another person takes its link through `ctx.passport.joinWith`,
 // which signs nothing and holds it on the city's page as 待领签证; pressing
-// 领取签证 signs the join that carries it, and the city admits them.
+// 领取签证 signs the join that carries it, and the city admits them. A
+// visitor's 申请加入 signs one join, and the visa says 待准入 until a
+// coordinator admits it.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -33,6 +35,7 @@ import {
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { CODE_MS, checkCode, PASSPORT_TYPE } from "../src/check.ts";
+import { waitsIn } from "../src/index.ts";
 import { invitationLink } from "../src/invite.ts";
 
 let dir: string;
@@ -176,6 +179,8 @@ test("an invitation's link is held as 待领签证, signs nothing, and 领取签
   const [held] = await store().query({ to: city, type: INVITE_TYPE, by: ada.did, key: "inv-1" });
   expect(held?.header.sig).toEqual(made.sig);
   const link = invitationLink(origin, { city, cid: String(held?.cid), secret: toHex(secret) });
+  // Her card in the city names her.
+  await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿达", bio: "", links: [] } }));
 
   // Bob, on this device, opens the link: the shell hands it to the passport.
   device.ctx.get("keys")?.load(bob);
@@ -186,7 +191,9 @@ test("an invitation's link is held as 待领签证, signs nothing, and 领取签
   page();
   await vi.waitFor(() => expect(text(page())).toContain("待领签证"));
   expect(text(page())).toContain("待领取");
-  expect(text(page())).toContain(`${ada.did.slice(0, 16)}… 邀请你`);
+  // Whoever invited is named by their card, and no DID is shown.
+  expect(text(page())).toContain("阿达 邀请你");
+  expect(text(page())).not.toContain("did:zu:");
 
   // 领取签证 signs the join carrying the invitation; the city admits him by it.
   const claim = find(page(), "领取签证")?.props.onClick as (() => Promise<void>) | undefined;
@@ -197,6 +204,12 @@ test("an invitation's link is held as 待领签证, signs nothing, and 领取签
   expect(join?.body?.code).toEqual(secret);
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(bob.did)).toBe(true));
   await vi.waitFor(() => expect(text(page())).toContain("出示签证"));
+  expect(text(page())).not.toContain("待领签证");
+  expect(text(page())).not.toContain("已是本城居民");
+
+  // Opened again by a resident, the link holds nothing, and his visa says he lives there already.
+  expect(await passport?.joinWith(link)).toEqual({ city, state: "resident" });
+  expect(text(page())).toContain("已是本城居民");
   expect(text(page())).not.toContain("待领签证");
 
   // A V0.2 link and text that is no invitation are refused with a reason, and nothing is held.
@@ -213,6 +226,8 @@ test("the holder's page says 持照人 until the person has a name card, then th
   device.ctx.get("keys")?.load(ada);
   page();
   await vi.waitFor(() => expect(text(page())).toContain("持照人"));
+  // Under it, no DID: the mark is who they are until they have a name.
+  expect(text(page())).not.toContain(ada.did.slice(0, 16));
   await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿达", bio: "", links: [] } }));
   await vi.waitFor(
     () => {
@@ -331,3 +346,100 @@ test("anyone checks a visa code by pol's rules: the signature, the time, and the
   expect(text(page())).toContain("No.01");
   expect(text(page())).toContain("2026.09.15");
 }, 20_000);
+
+test("申请加入 signs one join however often it is pressed; the visa says 待准入 until a coordinator admits it", async () => {
+  const ada = await person();
+  const bob = await person();
+  await start([ada.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  await submitOperation(directory, bob.did, bob.op);
+  device.ctx.get("keys")?.load(ada);
+  await granted([ROLE_TYPE], async (s) => {
+    const latest = (await readCity(s, city)).chain.at(-1)?.cid;
+    return s.write({
+      type: ROLE_TYPE,
+      key: "join",
+      to: city,
+      body: { who: ada.did, kind: "resident", ok: true },
+      prev: latest ? [latest] : [],
+    });
+  });
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.roles.get(ada.did)?.has("coordinator")).toBe(true), {
+    timeout: 5000,
+  });
+  // She names the city and says on its card what it is; the city signs its card again with them.
+  await granted(["pol/card"], (s) =>
+    s.write({ type: "pol/card", key: "about", to: city, body: { name: "测试城", about: "一座测试城，欢迎来访" } }),
+  );
+
+  device.ctx.get("keys")?.load(bob);
+  const passport = device.ctx.get("passport");
+  expect(await passport?.standing()).toBe("visitor");
+  // The visitor's visa introduces the city by what its card says.
+  await vi.waitFor(
+    () => {
+      page();
+      expect(text(page())).toContain("一座测试城，欢迎来访");
+    },
+    { timeout: 15_000, interval: 300 },
+  );
+  // The buttons that show only a picture have a name.
+  for (const name of ["扫码", "上一页", "下一页", "返回桌面"]) expect(find(page(), name)?.props.class).toBe("visually-hidden");
+
+  // Pressed twice before the first is done: one join.
+  const press = find(page(), "申请加入")?.props.onClick as (() => Promise<void>) | undefined;
+  if (!press) throw new Error("no 申请加入 on the page");
+  await Promise.all([press(), press()]);
+  const joins = async () =>
+    (await store().query({ by: bob.did, to: city, type: ROLE_TYPE, all: true })).filter((r) => r.body?.who === bob.did);
+  expect(await joins()).toHaveLength(1);
+  // The visa says it waits for a coordinator, and offers no second request.
+  expect(text(page())).toContain("待准入");
+  expect(text(page())).toContain("申请已发送，等待协调者准入");
+  expect(find(page(), "申请加入")).toBeUndefined();
+  // The city's sheet asks through the passport: while the join waits nothing more is signed.
+  expect(await passport?.ask()).toBe("waiting");
+  expect(await passport?.standing()).toBe("waiting");
+  expect(await joins()).toHaveLength(1);
+
+  // Ada admits the join; Bob is a resident, and his visa is a visa.
+  const [join] = await joins();
+  if (!join) throw new Error("no join");
+  device.ctx.get("keys")?.load(ada);
+  await granted([ROLE_TYPE], async (s) => {
+    const latest = (await readCity(s, city)).chain.at(-1)?.cid;
+    return s.write({
+      type: ROLE_TYPE,
+      key: `admit-${Date.now()}`,
+      to: city,
+      body: { who: bob.did, kind: "resident", ok: true },
+      prev: [...(latest ? [latest] : []), join.cid],
+    });
+  });
+  device.ctx.get("keys")?.load(bob);
+  await vi.waitFor(async () => expect(await passport?.standing()).toBe("resident"), { timeout: 5000 });
+  await vi.waitFor(
+    () => {
+      page();
+      expect(text(page())).toContain("出示签证");
+    },
+    { timeout: 8000, interval: 500 },
+  );
+  expect(text(page())).not.toContain("待准入");
+  // A resident's visa does not introduce the city again.
+  expect(text(page())).not.toContain("一座测试城，欢迎来访");
+}, 40_000);
+
+test("a join waits while it is the person's latest word on the chain and they are not a resident", () => {
+  const record = (by: string, who: string, ok: boolean) => ({ header: { by }, body: { who, kind: "resident", ok } });
+  const town = (residents: string[], chain: ReturnType<typeof record>[]) =>
+    ({ state: { residents: new Set(residents) }, chain }) as unknown as Parameters<typeof waitsIn>[0];
+  expect(waitsIn(town([], []), "did:zu:b")).toBe(false);
+  expect(waitsIn(town([], [record("did:zu:b", "did:zu:b", true)]), "did:zu:b")).toBe(true);
+  // Admitted: a resident.
+  expect(waitsIn(town(["did:zu:b"], [record("did:zu:b", "did:zu:b", true)]), "did:zu:b")).toBe(false);
+  // Asked, then took it back.
+  expect(waitsIn(town([], [record("did:zu:b", "did:zu:b", true), record("did:zu:b", "did:zu:b", false)]), "did:zu:b")).toBe(false);
+  // Someone else's records about them are not their asking.
+  expect(waitsIn(town([], [record("did:zu:c", "did:zu:b", true)]), "did:zu:b")).toBe(false);
+});
