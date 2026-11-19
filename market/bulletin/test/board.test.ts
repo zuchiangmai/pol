@@ -79,6 +79,26 @@ test("a coordinator posts the text alone and takes it down; a resident does neit
   await expect(board.post("我也想贴")).rejects.toThrow("仅协调者可张贴告示");
 });
 
+test("today's events come with their own zone, for the view to write their times in", async () => {
+  const now = Date.UTC(2026, 10, 18, 2, 0);
+  const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now });
+  const start1 = Date.UTC(2026, 10, 18, 7, 0);
+  const body = { title: "夜谈", start: start1, end: start1 + 3_600_000, place: "", about: "" };
+  device.seed("did:zu:ada", { type: "ev/event", key: "talk", to: "did:zu:city", body: { ...body, tz: "Asia/Bangkok" } });
+  device.seed("did:zu:ada", { type: "ev/event", key: "walk", to: "did:zu:city", body: { ...body, title: "散步" } });
+  const board = boardOn(device);
+  board.load();
+  await settle();
+  const city = board.city();
+  if (!city) throw new Error("the city was not read");
+  const events = [...board.today(city).events].sort((a, b) => (a.id < b.id ? -1 : 1));
+  // An event written with no zone hands an empty one: the view draws it in the viewer's.
+  expect(events).toEqual([
+    { id: "did:zu:ada~talk", start: start1, title: "夜谈", tz: "Asia/Bangkok" },
+    { id: "did:zu:ada~walk", start: start1, title: "散步", tz: "" },
+  ]);
+});
+
 test("the viewer's day follows their zone, and a notice's text is what V0.2's board shows", () => {
   const noonUtc = Date.UTC(2026, 10, 18, 12, 0);
   expect(dayOf(noonUtc, 0)).toEqual([Date.UTC(2026, 10, 18), Date.UTC(2026, 10, 19)]);

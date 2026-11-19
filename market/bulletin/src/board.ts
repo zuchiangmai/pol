@@ -84,7 +84,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoar
       const events = calendar
         .filter((e) => e.standing === "on")
         .filter((e) => (e.body.start >= from && e.body.start < to) || (e.body.start < from && (e.body.end ?? e.body.start) > now))
-        .map((e) => ({ id: e.ref, start: e.body.start, title: e.body.title }));
+        .map((e) => ({ id: e.ref, start: e.body.start, title: e.body.title, tz: e.body.tz ?? "" }));
       // New residents today: each person once, by the earliest record in which someone else admitted them.
       const residents = new Set(view.residents);
       const first = new Map<string, number>();
