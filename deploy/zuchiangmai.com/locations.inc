@@ -14,6 +14,11 @@ if ($http_x_forwarded_proto = "http") {
     return 301 https://zuchiangmai.com$request_uri;
 }
 
+# Redirects (/log, a directory without its slash) say only the path. nginx
+# would otherwise write its own scheme and port into Location, and behind the
+# HTTPS front that is http://zuchiangmai.com:8000/..., which nobody can reach.
+absolute_redirect off;
+
 # Scripts and styles are text; nginx compresses only text/html unless told.
 gzip on;
 gzip_types text/css application/javascript application/json image/svg+xml;
