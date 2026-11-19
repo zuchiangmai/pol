@@ -157,3 +157,109 @@ test("what pol lacks throws an error that names it", async () => {
   await expect(api.setKey("deepseek", "x")).rejects.toThrow(/^pol has no city API keys/);
   expect(device.records(ROLE_TYPE)).toHaveLength(before);
 });
+
+test("a coordinator appoints and dismisses a curator and an inviter at once, and the city says since when and by whom", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  chain.resident(CY);
+  const api = await apiOf(device);
+
+  await api.appoint(BOB, "curator", true);
+  device.tick(1000);
+  await api.appoint(CY, "inviter", true);
+  let c = city(api);
+  expect([...c.curators]).toEqual([BOB]);
+  expect([...c.inviters]).toEqual([CY]);
+  expect(c.curatorLog.get(BOB)).toMatchObject([{ by: ADA, on: true }]);
+  expect(c.inviterLog.get(CY)?.[0]?.at).toBe(device.ctx.clock.now());
+
+  device.tick(1000);
+  await api.appoint(BOB, "curator", false);
+  c = city(api);
+  expect(c.curators.size).toBe(0);
+  expect(c.curatorLog.get(BOB)?.map((s) => s.on)).toEqual([true, false]);
+  const log = api.log(c);
+  expect(log.filter((e) => e.type === "polis/curator").map((e) => [e.who, e.on, e.by])).toEqual([
+    [BOB, false, ADA],
+    [BOB, true, ADA],
+  ]);
+  expect(log.find((e) => e.type === "polis/inviter")).toMatchObject({ who: CY, on: true, by: ADA, kind: "invite" });
+  // An inviter who is a resident opens the embassy too.
+  device.as(CY);
+  expect((await apiOf(device)).mine()).toHaveLength(1);
+});
+
+test("with two coordinators a proposal waits as a motion for the second vote, then passes", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "coordinator");
+  chain.resident(CY);
+  const api = await apiOf(device);
+
+  // pol's records carry no reason: one given is refused rather than dropped.
+  await expect(api.vote(CY, true, "她办事稳妥")).rejects.toThrow(/^pol has no reason on a vote/);
+  await api.vote(CY, true);
+  let c = city(api);
+  expect(c.coords.has(CY)).toBe(false);
+  expect(c.motions).toHaveLength(1);
+  expect(c.motions[0]).toMatchObject({ kind: "coord", who: CY, on: true, by: ADA, n: 2, need: 2 });
+  expect([...(c.motions[0]?.votes ?? [])]).toEqual([ADA]);
+  expect(api.log(c)[0]).toMatchObject({ type: "polis/coord", who: CY, on: true, pending: true });
+  // Who voted has no second vote.
+  await expect(api.vote(CY, true)).rejects.toThrow();
+
+  device.as(BOB, ["coordinator"]);
+  device.tick(60_000);
+  const bob = await apiOf(device);
+  await bob.vote(CY, true);
+  c = city(bob);
+  expect(c.coords.has(CY)).toBe(true);
+  expect(c.motions).toEqual([]);
+  // The office counts from the vote that passed it; it was opened by the first coordinator.
+  expect(c.coordLog.get(CY)).toMatchObject([{ on: true, by: ADA }]);
+  const votes = bob.log(c).filter((e) => e.type === "polis/coord" && e.who === CY);
+  expect(votes.map((e) => [e.by, e.approve === true, e.pending === true])).toEqual([
+    [BOB, true, false],
+    [ADA, false, false],
+  ]);
+});
+
+test("a person gives up an office and leaves on their own, and the log says so once", async () => {
+  const device = start(embassy, { me: BOB });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "curator", "inviter");
+  const api = await apiOf(device);
+  await api.resign("curator");
+  expect(city(api).curators.has(BOB)).toBe(false);
+  expect(signedBy(device, ROLE_TYPE, BOB).at(-1)?.body).toEqual({ who: BOB, kind: "curator", ok: false });
+  device.tick(1000);
+  await api.leave();
+  const c = city(api);
+  expect(c.members.has(BOB)).toBe(false);
+  expect(c.inviters.has(BOB)).toBe(false);
+  expect(api.mine()).toEqual([]);
+  const log = api.log(c);
+  expect(log[0]).toMatchObject({ type: "polis/leave", by: BOB });
+  expect(log.filter((e) => e.type === "polis/inviter" && e.on === false)).toEqual([]);
+  // Giving up an office one does not hold signs nothing.
+  await expect(api.resign("coordinator")).rejects.toThrow();
+});
+
+test("a record the rules give no effect to changes nothing the view reads", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  chain.resident(DAN);
+  // A resident who holds no office appoints a curator and admits no one: no effect.
+  chain.role(DAN, { who: BOB, kind: "curator", ok: true });
+  const api = await apiOf(device);
+  const c = city(api);
+  expect(c.curators.size).toBe(0);
+  expect(c.curatorLog.size).toBe(0);
+  expect(api.log(c).some((e) => e.type === "polis/curator")).toBe(false);
+});

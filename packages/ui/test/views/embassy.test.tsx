@@ -97,10 +97,10 @@ function city(): EmbassyCity {
 }
 
 /** The app's side, kept in memory; what the view asked of it is in `asked`. */
-function app(me: string) {
+function app(me: string, change: (c: EmbassyCity) => EmbassyCity = (c) => c) {
   const asked: string[] = [];
   const listeners = new Set<() => void>();
-  const c = city();
+  const c = change(city());
   const coordinator = c.coords.has(me);
   const no = async (): Promise<never> => {
     throw new Error("pol has no such thing yet");
@@ -291,4 +291,72 @@ test("admitting from the one-by-one review reaches the app", async () => {
   (box.querySelector(".em-rfoot .em-b.primary") as HTMLElement).click();
   await settle();
   expect(asked).toEqual([`admit ${NEWCOMER}`]);
+});
+
+/** The same city with the inviter in office as a second coordinator, and a proposal she opened to make the resident a third. */
+const council = (c: EmbassyCity): EmbassyCity => ({
+  ...c,
+  coords: new Set([COORD, INVITER]),
+  motions: [
+    {
+      id: "vote-1",
+      kind: "coord",
+      who: RESIDENT,
+      on: true,
+      by: INVITER,
+      at: Date.now() - DAY,
+      until: Date.now() + 13 * DAY,
+      n: 2,
+      need: 2,
+      votes: new Set([INVITER]),
+      why: "",
+    },
+  ],
+});
+
+test("the council shows an open proposal with its votes, and agreeing to it is a vote the app signs", async () => {
+  const { api, asked } = app(COORD, council);
+  const box = await open(api, `${CITY}/council`);
+  await drawn(box, ".em-motion");
+  // pol's threshold: 2 coordinators, a new proposal needs 2 votes.
+  expect(box.querySelector(".em-head .em-sub")?.textContent).toBe("2 位协调者 · 新提议需 2 票");
+  expect(box.querySelector(".em-motion .em-serif")?.textContent).toBe("任命 …ident3 为协调者");
+  expect(box.querySelector(".em-motion .em-pips b")?.textContent).toBe("1 / 2");
+  expect(box.querySelector(".em-motion")?.textContent).toContain("待你表态");
+  // pol has no veto: the one who has not voted may object or agree.
+  const agree = [...box.querySelectorAll(".em-mfoot button")].find((b) => b.textContent?.startsWith("同意")) as HTMLElement;
+  agree.click();
+  await vi.waitFor(() => expect(box.querySelector(".sheet [data-yes]")).not.toBeNull(), { timeout: 2000 });
+  expect(box.querySelector(".sheet")?.textContent).toContain("已有 1 / 2 票");
+  await act(async () => (box.querySelector(".sheet [data-yes]") as HTMLElement).click());
+  await settle();
+  expect(asked).toEqual([`vote ${RESIDENT} true`]);
+});
+
+test("the charter says pol's rules, with the threshold for the coordinators in office", async () => {
+  const box = await open(app(COORD, council).api, `${CITY}/charter`);
+  await drawn(box, ".em-charter");
+  expect(box.querySelector(".em-charter h1")?.textContent).toBe("测试城 · 城规");
+  expect(box.querySelector(".em-art p")?.textContent).toContain("现有 2 位协调者，需 2 票");
+});
+
+test("on the grants page a coordinator dismisses an inviter at once", async () => {
+  const { api, asked } = app(COORD);
+  const box = await open(api, `${CITY}/grants`);
+  await drawn(box, ".em-grant");
+  const row = box.querySelector(".em-grant .em-rows li") as HTMLElement;
+  expect(row.textContent).toContain("任命");
+  await act(async () => (row.querySelector("button") as HTMLElement).click());
+  await settle();
+  expect(asked).toEqual([`appoint ${INVITER} inviter false`]);
+});
+
+test("an inviter who is not a coordinator sees only the invitations and the charter", async () => {
+  const box = await open(app(INVITER).api);
+  await drawn(box, ".em-head h1");
+  expect(box.querySelector(".em-head h1")?.textContent).toBe("邀请");
+  expect(box.querySelector(".em-door")).toBeNull();
+  expect(texts(box, ".em-nav a span.grow")).toEqual(["邀请", "城规"]);
+  // The invitation she opened let the resident in.
+  expect(texts(box, ".em-stat b")).toEqual(["1", "0"]);
 });
