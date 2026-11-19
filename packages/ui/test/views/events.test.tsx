@@ -598,3 +598,23 @@ test("an old link to an event, by the id it had in V0.2, leads to that event as 
   await open(api, "d".repeat(64));
   expect(wentTo).toEqual([]);
 });
+
+test("a link to an event the city has since taken in itself leads to the city's record, by V0.2's id or by the ref it was kept at", async () => {
+  const KEPT = `did:v02:${"a".repeat(64)}~v02-${"c".repeat(64)}`;
+  const NOW_AT = "did:zu:city~sola-77";
+  const taken = ev(NOW_AT, "did:zu:city", "城自己收进来的那一场", { also: [KEPT, "c".repeat(64)] });
+  const { api } = app([taken]);
+  await open(api, "c".repeat(64));
+  expect(wentTo).toEqual([`events/${NOW_AT}`]);
+  root?.unmount();
+  document.body.replaceChildren();
+  wentTo.length = 0;
+  await open(api, `${KEPT}/manage`);
+  expect(wentTo).toEqual([`events/${NOW_AT}/manage`]);
+  // The event's own address goes nowhere else.
+  root?.unmount();
+  document.body.replaceChildren();
+  wentTo.length = 0;
+  await open(api, NOW_AT);
+  expect(wentTo).toEqual([]);
+});

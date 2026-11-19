@@ -37,9 +37,11 @@ export function EventsView({ os, sub, api, renderSlot }) {
   /* 活动（api.world 按 ev/* 和城记着）：这几类变了、城变了、中继连上断开、每分钟，重算、重画 */
   const w = useFacts(os, () => api.world(), { reads: ["ev/*", "id/*", "name/*", "arc/block"], every: 60000, also: [api.onChange] });
   const [id, sid] = (sub || "").split("/");
-  /* pol: an old link to an event (V0.2's id) leads to that event as it is now: kept by the city, or signed again by its host.
+  /* pol: an old link to an event leads to that event as it is now. V0.2's id: kept by the city, signed again by its host, or
+     taken in again by the city itself. The ref it had while the city kept it: the record that took its place since.
      The rest of the address (…/manage) comes along. Not found (deleted, never public): the calendar, as for any unknown address. */
-  const moved = OLD_ID.test(id || "") ? [...w.values()].find((e) => e.was === id) : null;
+  const old = (OLD_ID.test(id || "") || ID.test(id || "")) && !w.has(id);
+  const moved = old ? [...w.values()].find((e) => e.was === id || e.also?.includes(id)) : null;
   useLayoutEffect(() => { if (moved) os.go("events/" + moved.id + (sub || "").slice(id.length)); }, [moved?.id]);
   const looking = ID.test(id || "") ? id : "";
   /* 首页右边抽屉里开着的那一场（events/peek/<一场>）：列表还在，不算开着一页 */

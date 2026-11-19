@@ -198,6 +198,12 @@ export interface Ev {
    * signed again by its host. An old link /events/<that id> leads to this event.
    */
   readonly was?: string;
+  /**
+   * What else led to this event before its record took their place (kinds/v02.ts `was`): the ref of the event as
+   * the city kept it from V0.2, its V0.2 id, the ref of a record that gave way to this one. A link to any of them
+   * leads here: an event V0.2 took in from elsewhere and the city then took in itself, or one its host signed again.
+   */
+  readonly also?: readonly string[];
 }
 
 /** What this device remembers the person has seen (V0.2's reviewSeen and joinSeen): since when, and by event. */

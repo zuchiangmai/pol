@@ -26,7 +26,6 @@ import type { CityView } from "@pol/device";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
-import { sameSource } from "./source.ts";
 import { NO_LINKS, readV02, type V02Archive, type V02Links } from "./v02.ts";
 
 /** One part of the run sheet: when, what, and who speaks (a name, and the person's DID when it is someone in the city). */
@@ -350,15 +349,6 @@ export function calendar(
   const mayReview = reviewersOf(city);
   const bin = binnedOf(more.trash ?? [], mayReview);
   const links = more.links ?? NO_LINKS;
-  // What the city itself took in from elsewhere (the Social Layer intake) and stands by now: under a grant that
-  // holds, or taken off here by a reviewer since (their word on that event stays).
-  const cityTook = events.filter(
-    (e) =>
-      e.archived !== true &&
-      e.by === city.did &&
-      e.body.src !== undefined &&
-      (takenInNow(city, e, more.grants ?? []) || bin.has(ref(e.by, e.key))),
-  );
   return events
     .map((event): Happening | undefined => {
       const id = ref(event.by, event.key);
@@ -366,10 +356,8 @@ export function calendar(
       // review, edit or take off.
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
-      // V0.2 took this event in from elsewhere, and the city has now taken the same one in itself: the city's own
-      // record is the event from now on, and the one kept from V0.2 is not shown beside it. With the grant off the
-      // city's record is not listed, and the one kept from V0.2 shows again as V0.2 left it.
-      if (archived && cityTook.some((own) => sameSource(own.body.src, event.body.src))) return undefined;
+      // (An event V0.2 took in from elsewhere that the city has since taken in itself is not among `events`: the
+      // archive's reader gives the city's own record in its place, kinds/v02.ts.)
       const turns = hostsOf(event, more.hosts ?? [], mayReview);
       const { body } = archived ? { body: event.body } : bodyOf(event, more.edits ?? [], turns);
       if (body.state === "removed") return undefined;

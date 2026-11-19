@@ -23,7 +23,6 @@ import {
   ref,
   reviewersOf,
   type SeenBody,
-  sameSource,
   type TrashBody,
   takenInNow,
   type V02Links,
@@ -48,6 +47,8 @@ export interface Records {
   readonly listedBefore?: (event: Item<EventBody>) => boolean;
   /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
   readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
+  /** What led to the record at a ref before it took their place (V02Archive.was): old links to those lead to it. */
+  readonly was?: (ref: string) => readonly string[];
 }
 
 export interface Folded {
@@ -132,15 +133,6 @@ export function fold(city: CityView, r: Records): Folded {
   const bodies = new Map<string, EventBody>();
   const binned = binnedOf(r.trash ?? [], reviewers);
   const who = (did: string): string => r.links?.did(did) ?? did;
-  // What the city itself took in from elsewhere (the Social Layer intake) and stands by now: under a grant that
-  // holds, or taken off here by a reviewer since (kinds/events.ts `calendar` has the same rule).
-  const cityTook = r.events.filter(
-    (e) =>
-      e.archived !== true &&
-      e.by === city.did &&
-      e.body.src !== undefined &&
-      (takenInNow(city, e, r.grants ?? []) || binned.has(ref(e.by, e.key))),
-  );
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
@@ -148,8 +140,8 @@ export function fold(city: CityView, r: Records): Folded {
     // edit, review or take off.
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    // V0.2 took it in from elsewhere and the city has now taken the same one in itself: the city's record is the event.
-    if (archived && cityTook.some((own) => sameSource(own.body.src, event.body.src))) continue;
+    // (One V0.2 took in from elsewhere that the city has since taken in itself is not among the events given: the
+    // archive's reader gives the city's own record in its place, kinds/v02.ts.)
     const turns = hostsOf(event, r.hosts, reviewers);
     turnsOf.set(id, turns);
     records.set(id, event);
@@ -162,6 +154,8 @@ export function fold(city: CityView, r: Records): Folded {
     // The id the event had in V0.2, which the upgrade wrote into the record (packages/upgrade: v02.id).
     const from = (event.body as { v02?: { id?: unknown } }).v02?.id;
     const was = typeof from === "string" && /^[0-9a-f]{64}$/.test(from) ? from : undefined;
+    // What led here before this record took its place: the event as the city kept it, its V0.2 id.
+    const also = (r.was?.(id) ?? []).filter((x) => x !== was);
     const edited = r.edits.find((x) => x.key === id && x.at === bodyAt && x.by !== event.by);
     const hostList = turns.at(-1)?.hosts ?? [event.by];
     const isHost = (who: string, at?: number): boolean => hostAt(turns, who, at);
@@ -394,6 +388,7 @@ export function fold(city: CityView, r: Records): Folded {
       pending: event.pending || (edited?.pending ?? false),
       ...(archived ? { archived: true } : {}),
       ...(was ? { was } : {}),
+      ...(also.length > 0 ? { also } : {}),
     });
   }
   return { world, gone, turns: turnsOf, records, bodies };

@@ -21,6 +21,14 @@
 // for the author (for site/card: any card of theirs at the same key). A ref to an entry that went away leads to the record that took its
 // place (`here`); a stand-in leads to the DID it continues as (`links`).
 //
+// An event V0.2 took in from another platform has one more way to go away:
+// the city takes the same event in itself (packages/host sola-intake.ts
+// signs it as the city). The city kept the entry and has now signed the
+// event again, so the city's own record is the event from then on, listed or
+// not like any record of the city's. V0.2's intake key will never sign
+// again, and whoever took the event in by hand in V0.2 and signs that again
+// gives way with it: two records of one event are one event.
+//
 // The app compartment cannot check the old key's statement inside a person's
 // v02/from (V0.2's own signature rules, packages/upgrade), and a link taken
 // by its shape could be claimed by anyone first. So only the city's word
@@ -30,6 +38,7 @@
 import type { HeldRecord } from "@pol/device";
 import type { AppServices } from "../context.ts";
 import type { Item, RecordType } from "../record.ts";
+import { type SourceName, sameSource } from "./source.ts";
 
 export const AS_TYPE = "v02/as";
 export const LINK_TYPE = "v02/link";
@@ -37,6 +46,8 @@ const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
 /** The record types other records point at by ref, whose refs `here` follows. */
 const REFERRED = ["ev/event", "arc/item", "tape/take"] as const;
+/** The type whose entries the city itself can sign again: an event taken in from another platform. */
+const EVENT = "ev/event";
 /** Types whose entry gives way to any record its author signs at the same key, whether or not it says v02.id. */
 const WHOLE_PATH = new Set(["site/card"]);
 /** Types whose key is the ref of the record they speak of (kinds/events.ts). */
@@ -142,16 +153,37 @@ function entryOf(held: HeldRecord, city: string): Entry | undefined {
 /** What the city keeps from V0.2, read once. */
 export interface V02Archive {
   readonly links: V02Links;
-  /** Where the record a ref names is now: the record its author signed again in its place, or where it was. */
+  /**
+   * Where the record a ref names is now: the record its author signed again in its place, the city's own record of
+   * an event V0.2 took in from elsewhere, or where it was.
+   */
   here(ref: string): string;
+  /**
+   * What led to the record at a ref before it took their place: each entry's ref as the city kept it, its V0.2 id,
+   * and the ref of a record that gave way with it. An old link to any of them leads to this record. None: empty.
+   */
+  was(ref: string): readonly string[];
   /** Every entry of the kind, as items; one whose body does not fit the kind is dropped and counted. */
   of<T>(kind: RecordType<T>): Item<T>[];
-  /** The real records and the entries of the kind their authors have not signed again, newest first. */
+  /**
+   * The real records and the entries of the kind their authors have not signed again, newest first. For events, an
+   * entry the city's own record stands for is not in it, nor the record of whoever signed that entry again.
+   */
   with<T>(kind: RecordType<T>, real: readonly Item<T>[]): Item<T>[];
   /** Whether a real ev/event took the place of an entry V0.2 had listed on the city's calendar. */
   listedBefore(event: Pick<Item<unknown>, "by" | "body" | "archived">): boolean;
   /** How many entries did not read: a malformed envelope, or a body that does not fit its kind (of the kinds asked so far). */
   readonly dropped: number;
+}
+
+/** Where an event's body says it was taken in from. */
+const srcOf = (body: unknown): SourceName | undefined => (isMap(body) && isMap(body.src) ? (body.src as SourceName) : undefined);
+const named = (src: SourceName): string => `${src.from}\n${src.id}`;
+
+/** What stands in the entries' place, by V0.2 id; and the records that gave way with an entry, with what stands instead. */
+interface Stands {
+  readonly at: Map<string, string>;
+  readonly gone: Map<string, string>;
 }
 
 /** Points the refs inside an entry at where their records are now. */
@@ -188,26 +220,57 @@ export async function readV02(store: AppServices["store"], city: string, follow:
 
   // The entries whose authors signed them again, by type: the real record's DID, by V0.2 id.
   // A card is the person's whatever they wrote on it: any card of their own at the same key takes the old one's place.
-  const again = (type: string, real: Iterable<{ by: string; body: unknown; key: string }>): Map<string, string> => {
-    const out = new Map<string, string>();
+  const again = (type: string, real: readonly { by: string; body: unknown; key: string }[]): Stands => {
+    const at = new Map<string, string>();
+    const gone = new Map<string, string>();
     const entries = byType.get(type) ?? [];
     const wanted = new Map(entries.map((e) => [e.id, links.did(standIn(e.author))]));
     const byPath = new Map(entries.map((e) => [`${links.did(standIn(e.author))}~${e.key}`, e.id]));
     for (const r of real) {
       const id = WHOLE_PATH.has(type) ? byPath.get(`${r.by}~${r.key}`) : v02IdOf(r.body);
-      if (id !== undefined && wanted.get(id) === r.by) out.set(id, `${r.by}~${r.key}`);
+      if (id !== undefined && wanted.get(id) === r.by) at.set(id, `${r.by}~${r.key}`);
     }
-    return out;
+    if (type !== EVENT) return { at, gone };
+    // The city's own records of events from elsewhere, by the platform and the id there.
+    const own = new Map<string, { by: string; key: string; src: SourceName }[]>();
+    for (const r of real) {
+      const src = r.by === city ? srcOf(r.body) : undefined;
+      if (src !== undefined) own.set(named(src), [...(own.get(named(src)) ?? []), { by: r.by, key: r.key, src }]);
+    }
+    if (own.size === 0) return { at, gone };
+    for (const e of entries) {
+      const src = srcOf(e.body);
+      const now = src === undefined ? undefined : own.get(named(src))?.find((o) => sameSource(o.src, src));
+      if (now === undefined) continue;
+      const cityRef = `${now.by}~${now.key}`;
+      const signed = at.get(e.id);
+      if (signed !== undefined && signed !== cityRef) gone.set(signed, cityRef);
+      at.set(e.id, cityRef);
+    }
+    return { at, gone };
   };
   const moved = new Map<string, string>();
+  const led = new Map<string, Set<string>>();
+  const lead = (now: string, ...from: string[]): void => {
+    const had = led.get(now) ?? new Set<string>();
+    for (const x of from) if (x !== now) had.add(x);
+    led.set(now, had);
+  };
   const asked = follow.filter((type) => (byType.get(type)?.length ?? 0) > 0);
   const reals = await Promise.all(asked.map((type) => store.query({ type, to: city })));
   asked.forEach((type, i) => {
     const real = (reals[i] ?? []).map((h) => ({ by: h.header.by, key: h.header.key, body: h.body }));
-    const signed = again(type, real);
+    const stands = again(type, real);
     for (const e of byType.get(type) ?? []) {
-      const now = signed.get(e.id);
-      if (now !== undefined) moved.set(`${standIn(e.author)}~${e.key}`, now);
+      const now = stands.at.get(e.id);
+      if (now === undefined) continue;
+      const kept = `${standIn(e.author)}~${e.key}`;
+      moved.set(kept, now);
+      lead(now, kept, e.id);
+    }
+    for (const [signed, now] of stands.gone) {
+      moved.set(signed, now);
+      lead(now, signed);
     }
   });
   const here = (ref: string): string => moved.get(ref) ?? ref;
@@ -243,17 +306,19 @@ export async function readV02(store: AppServices["store"], city: string, follow:
   return {
     links,
     here,
+    was: (ref) => [...(led.get(ref) ?? [])],
     of,
     with<T>(kind: RecordType<T>, real: readonly Item<T>[]): Item<T>[] {
-      const signed = again(
+      const stands = again(
         kind.type,
         real.filter((r) => r.archived !== true),
       );
       const kept = of(kind).filter((e) => {
         const id = v02IdOf(e.body);
-        return id === undefined || !signed.has(id);
+        return id === undefined || !stands.at.has(id);
       });
-      return [...real, ...kept].sort((a, b) => b.at - a.at);
+      const shown = stands.gone.size === 0 ? real : real.filter((r) => !stands.gone.has(`${r.by}~${r.key}`));
+      return [...shown, ...kept].sort((a, b) => b.at - a.at);
     },
     listedBefore(event) {
       if (event.archived === true) return false;
@@ -271,6 +336,7 @@ function emptyArchive(): V02Archive {
   return {
     links: NO_LINKS,
     here: (ref) => ref,
+    was: () => [],
     of: () => [],
     with: (_kind, real) => [...real].sort((a, b) => b.at - a.at),
     listedBefore: () => false,

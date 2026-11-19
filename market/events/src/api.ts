@@ -318,6 +318,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
         links: v02.links,
         listedBefore: (event) => v02.listedBefore(event),
         grants,
+        was: (at) => v02.was(at),
       });
       for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
     } finally {

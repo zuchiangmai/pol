@@ -83,3 +83,30 @@ test("once its host signs it again, the host's record takes its place and a real
   await api.join(e);
   expect([...(api.world().get(id)?.going.keys() ?? [])]).toEqual([standIn(B), ME]);
 });
+
+test("an event V0.2 took in from elsewhere is the city's own record once the city takes it in: V0.2's sign-ups and old links follow", async () => {
+  const device = start(events, { me: ME, roles: ["coordinator"], residents: [ME], now: NOW });
+  const src = { from: "Social Layer", id: "77", gid: "g1", url: "https://sola.day/event/detail/77" };
+  const id7 = "7".repeat(64);
+  const kept = `${standIn(A)}~sl-77`;
+  archive(device, "ev/event", "sl-77", A, { ...body("收进来的"), src }, id7, true);
+  archive(device, "ev/join", kept, B, {}, "j7");
+  // Until the city takes it in, it is the event V0.2 left, and V0.2's id leads to it.
+  let api = await apiOn(device);
+  expect([...api.world().keys()]).toEqual([kept]);
+  expect(api.world().get(kept)).toMatchObject({ archived: true, was: id7 });
+
+  device.seed(ME, { type: "sola/auto", key: "g1", to: CITY, body: { on: true, key: CITY } });
+  device.seed(CITY, { type: "ev/event", key: "sola-77", to: CITY, body: { ...body("收进来的"), src } });
+  api = await apiOn(device);
+  const now = `${CITY}~sola-77`;
+  expect([...api.world().keys()]).toEqual([now]);
+  const e = api.world().get(now);
+  expect(e).toMatchObject({ review: "ok", also: [kept, id7] });
+  expect(e?.archived).toBeUndefined();
+  expect([...(e?.going.keys() ?? [])]).toEqual([standIn(B)]);
+  // It is nobody's read-only copy any more: a resident signs up to it.
+  if (!e) return;
+  await api.join(e);
+  expect([...(api.world().get(now)?.going.keys() ?? [])]).toEqual([standIn(B), ME]);
+});
