@@ -108,7 +108,7 @@ export function SubmitScreen({ c, qr, uid }: { c: Ctx; qr: string; uid: string }
                   </Button>
                 }
                 label={t("指标")}
-                placeholder={t("搜索指标名称或代码")}
+                placeholder={t("搜索指标名称或编号")}
                 maxLength={40}
                 text={text}
                 onTextChange={setText}

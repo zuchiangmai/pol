@@ -3429,7 +3429,15 @@
   "0xqupmiyh3q": "Keep your weight, blood pressure, glucose, heart rate and other readings on this device: enter them by hand, import from Apple Health, or photograph a lab report to read it (done on the device). Data is encrypted and stored on this device, not in the cloud; back it up with a password or export it as a spreadsheet.",
   "00tv2e3zok1": "The database on this device may be damaged",
   "078m99k8o8m": "It was not opened, so that it is not written to further, and nothing in it has been changed. You can import your latest backup in another browser or on another device.",
-  "15idc8nl3fg": "Your ID code changes when you switch phones. To get results your old phone hasn’t collected, first tap your avatar at the top right on the old phone, then tap Connect a new device, and sign the new phone in as you."
+  "15idc8nl3fg": "Your ID code changes when you switch phones. To get results your old phone hasn’t collected, first tap your avatar at the top right on the old phone, then tap Connect a new device, and sign the new phone in as you.",
+  "0ioby7addc2": "Search metric name or code",
+  "1gt5ok66nql": "Metric code",
+  "0cc3fzcb6c5": "Delete",
+  "0p01tlr843a": "Delete this entry?",
+  "1tykzqpacxq": "Deleted entries can’t be recovered",
+  "1mdf2r4hhbe": "Deleted",
+  "1ldmpm06n68": "Couldn’t delete",
+  "29ede1xyhn8": "Record health data and import Apple Health, encrypted on this device"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
@@ -3581,7 +3589,8 @@
   "0x5gb9hv3v1": "Choose a device first",
   "1cdmn5poym6": "This ID code is not the same identity as the current customer. After a phone change, the customer must first restore their original identity on the new phone before results can be reissued",
   "0flb1mrmnvt": "This room is already checked in; checkout is still {when}. To change it, check out first and check in again",
-  "06ibiu46jf3": "Both roles have the same permissions; only admins can manage the list"
+  "06ibiu46jf3": "Both roles have the same permissions; only admins can manage the list",
+  "0ioby7addc2": "Search metric name or code"
  },
  "host": {
   "1pv51ige2ua": "Hosting",
@@ -5760,7 +5769,9 @@
   "01u24b3qdrc": "Week of {range}",
   "289bgz2e92c": "Health → your picture at the top right → Export All Health Data → Save to Files",
   "1wc8lqf4db3": "Goes to “{city}”",
-  "1fzb5sy77al": "No sleep data yet"
+  "1fzb5sy77al": "No sleep data yet",
+  "2601r4k8gnc": "Average {time}",
+  "1x9rjoba43d": "Apple Health"
  },
  "sola": {
   "2b9q0yq83y6": "{n, plural, one {# event} other {# events}}",

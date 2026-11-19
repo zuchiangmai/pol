@@ -372,6 +372,39 @@
   {
    "s": "换手机后身份码会变。如需补发旧手机上未领取的结果，请先在旧手机上点右上角的头像，再点「连接新设备」，让新手机登录你的身份",
    "en": "Your ID code changes when you switch phones. To get results your old phone hasn’t collected, first tap your avatar at the top right on the old phone, then tap Connect a new device, and sign the new phone in as you."
+  },
+  {
+   "s": "搜索指标名称或编号",
+   "en": "Search metric name or code"
+  },
+  {
+   "s": "指标编号",
+   "en": "Metric code"
+  },
+  {
+   "s": "删除",
+   "en": "Delete"
+  },
+  {
+   "s": "删除这条记录？",
+   "en": "Delete this entry?"
+  },
+  {
+   "s": "删除后无法恢复",
+   "en": "Deleted entries can’t be recovered"
+  },
+  {
+   "s": "已删除",
+   "en": "Deleted"
+  },
+  {
+   "s": "删除失败",
+   "en": "Couldn’t delete"
+  },
+  {
+   "s": "记录健康数据，导入 Apple 健康，加密存于本机",
+   "ctx": "manifest.about",
+   "en": "Record health data and import Apple Health, encrypted on this device"
   }
  ],
  "hall": [
@@ -481,6 +514,10 @@
   {
    "s": "两种角色权限相同，仅管理员可管理名单",
    "en": "Both roles have the same permissions; only admins can manage the list"
+  },
+  {
+   "s": "搜索指标名称或编号",
+   "en": "Search metric name or code"
   }
  ],
  "live": [
@@ -625,6 +662,16 @@
   {
    "s": "复制我的码",
    "en": "Copy my code"
+  }
+ ],
+ "sleep": [
+  {
+   "s": "平均 {time}",
+   "en": "Average {time}"
+  },
+  {
+   "s": "Apple 健康",
+   "en": "Apple Health"
   }
  ]
 }
