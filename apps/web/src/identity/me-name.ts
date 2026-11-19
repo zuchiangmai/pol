@@ -11,7 +11,7 @@ const tId = domain("pol-identity");
 export interface NameEnv {
   /** The person's space on the city's host (ctx.garden.mine); undefined or a throw when it cannot be read. */
   readonly mine: () => Promise<{ readonly name: string | null } | undefined>;
-  /** Where 园地 opens: the installed app, or its page in the workshop. */
+  /** Where 园地 opens: its app address, which leads to its page in the workshop while it is not installed. */
   readonly gardenPath: string;
   readonly go: (path: string) => void;
 }
