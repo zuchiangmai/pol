@@ -177,6 +177,7 @@ function shell() {
     name: (did, fallback) => fallback ?? did,
     who: (did) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "回声",
     toast: () => {},
     go: (path) => void went.push(path),
