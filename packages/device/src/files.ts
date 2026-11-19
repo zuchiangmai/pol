@@ -1,0 +1,467 @@
+// Files for apps, `ctx.files` (ARCHITECTURE.md "内核": device-files):
+// pictures, sound and other bytes that records point at with a blob
+// reference (specs/data-model.md "`blob` Type"; specs/blob.md).
+//
+// Local first, as records are (records.ts). `put` keeps the bytes on this
+// device at once and answers without the network; the file waits in a queue,
+// kept between visits, and is given to the city's host afterwards. A host
+// takes a file only once it holds a record that refers to it ("Uploading"), so
+// the app writes the record with the reference `put` gave, and an upload the
+// host answers with 403 waits until a record of this person has reached the
+// host, or until `recheckMs` has passed. `read` answers from this device, and
+// otherwise fetches the file from the host by its CID (specs/retrieval.md),
+// checks it, and keeps it.
+//
+// Grants come from the caller's row: `intercept.files.write` lists the media
+// types the app may keep, as `image/png` or `image/*`. Reading needs no grant:
+// the host serves every file a record refers to to anyone who knows its CID
+// (specs/blob.md "Security and Privacy Considerations").
+
+import { field, fields } from "@pol/boot/config";
+import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import { type BlobRef, blobRef, Cid, type Header, RAW, recordCid } from "@pol/zu";
+import { type Context, Service } from "cordis";
+import { type FileDb, openFileDb, type StoredFile } from "./file-db.ts";
+import { grantedList, grantOf } from "./grant.ts";
+import { LinkError, type NextStep, sentenceOf, stepOf } from "./link.ts";
+import { VERSION } from "./version.ts";
+
+declare module "cordis" {
+  interface Context {
+    files: FileService;
+  }
+  interface Events {
+    /** A capability event: a plugin that keeps files another way gives its database; undefined leaves it to `keep`. */
+    "files/db"(name: string): FileDb | undefined;
+    /** A run event: how a file stands on this device or on the host has changed. */
+    "files/changed"(cid: string): void;
+  }
+}
+
+export interface FilesConfig {
+  /** The largest file an app may keep, in bytes. */
+  readonly maxBytes: number;
+  /** The largest file read from the host, in bytes. */
+  readonly maxReadBytes: number;
+  /** Where files are kept between visits: "auto" (IndexedDB where the page has it), "indexeddb" or "memory". */
+  readonly keep: string;
+  /** The name of the database on this device. */
+  readonly name: string;
+  /** How often the queue is looked at, in milliseconds. */
+  readonly tickMs: number;
+  /** How long a file the host would not take for want of a record waits before it is offered again. */
+  readonly recheckMs: number;
+  /** How long one upload may take. */
+  readonly uploadMs: number;
+}
+
+/**
+ * How a file stands: kept here and not on the host yet (`pending`); on the
+ * host (`sent`); kept here and refused by the host (`refused`); not on this
+ * device (`absent`), which says nothing of the host.
+ */
+export type FileState = "pending" | "sent" | "refused" | "absent";
+
+/** A file kept with `put`. `ref` is what a record's body holds to refer to it. */
+export interface KeptFile {
+  readonly cid: string;
+  readonly size: number;
+  readonly type: string;
+  readonly ref: BlobRef;
+}
+
+/** Kernel only: an address an <img> or <audio> can show, until `release`. */
+export interface FileSource {
+  readonly url: string;
+  release(): void;
+}
+
+export class FileError extends Error {
+  override name = "FileError";
+  /** Why: "deny" (no grant), "big" (too large), "bad" (not a file or not a media type). */
+  readonly word: string;
+  readonly step: NextStep;
+  /** For whoever repairs it; `message` is for the person. */
+  readonly detail: string;
+  constructor(word: string, detail: string, message = sentenceOf(word)) {
+    super(message);
+    this.word = word;
+    this.step = stepOf(word);
+    this.detail = detail;
+  }
+}
+
+/** A media type as RFC 9110 writes one, parameters allowed. */
+const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}(\s*;.*)?$/i;
+
+/** Whether a grant's entry, such as `image/png` or `image/*`, allows this media type. */
+function allows(entry: string, type: string): boolean {
+  const essence = (type.split(";")[0] ?? "").trim().toLowerCase();
+  const want = entry.trim().toLowerCase();
+  if (want === "*/*") return true;
+  return want.endsWith("/*") ? essence.startsWith(want.slice(0, -1)) : essence === want;
+}
+
+/** A blob's CID from its string form, or undefined when it is not one with the raw codec. */
+function rawCid(text: string): Cid | undefined {
+  try {
+    const cid = Cid.parse(text);
+    return cid.codec === RAW ? cid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const stateOf = (file: StoredFile | undefined): FileState => {
+  if (!file) return "absent";
+  if (file.delivery === undefined) return "sent";
+  return file.delivery === "pending" ? "pending" : "refused";
+};
+
+interface Shown {
+  readonly url: string;
+  count: number;
+}
+
+export class FileService extends Service implements AppFacing {
+  static readonly about = { title: "文件", summary: "应用的图片、声音和别的文件：先存本机，再送本城", version: VERSION };
+
+  static readonly inject = ["link"];
+
+  static readonly Config = fields<FilesConfig>({
+    maxBytes: field.integer(1, 1024 * 1024 * 1024, 50 * 1024 * 1024),
+    maxReadBytes: field.integer(1, 4 * 1024 * 1024 * 1024, 100 * 1024 * 1024),
+    keep: field.string("auto"),
+    name: field.string("pol-files"),
+    tickMs: field.integer(10, 600_000, 5_000),
+    recheckMs: field.integer(10, 86_400_000, 60_000),
+    uploadMs: field.integer(1, 3_600_000, 120_000),
+  });
+
+  readonly [appSurface] = ["put", "read", "state", "watch"];
+  private readonly config: FilesConfig;
+  /** The context this service was made in: its events and its work belong to it, not to a caller. */
+  private readonly home: Context;
+  private readonly db: FileDb;
+  private readonly opened: Promise<void>;
+  // One object for what changes, so that a call made for another plugin (on
+  // an object derived from this one) reads and writes the same state.
+  private readonly m = {
+    files: new Map<string, StoredFile>(),
+    /** Files the host would not take for want of a record, and when to offer each again. */
+    later: new Map<string, number>(),
+    /** Reads from the host under way, so that one file is fetched once. */
+    fetching: new Map<string, Promise<Uint8Array | undefined>>(),
+    shown: new Map<string, Shown>(),
+    watchers: new Set<(cid: string) => void>(),
+    draining: false,
+    again: false,
+    stopped: false,
+    serial: 0,
+  };
+
+  constructor(ctx: Context, config: FilesConfig) {
+    super(ctx, "files");
+    this.home = ctx;
+    this.config = config;
+    this.db = ctx.bail("files/db", config.name) ?? openFileDb(config.keep, config.name);
+    this.opened = this.open();
+    ctx.on("link/state", (state) => {
+      if (state === "up") this.drain();
+    });
+    // A record of this person reached the host: a file it refers to may be taken now.
+    ctx.on("store/changed", (header) => this.recordMoved(header));
+    ctx.effect(() => {
+      const timer = setInterval(() => this.drain(), config.tickMs);
+      const unwatch = this.db.watch((cid) => void this.reread(cid));
+      void this.opened.then(() => this.drain());
+      return () => {
+        this.m.stopped = true;
+        clearInterval(timer);
+        unwatch();
+        for (const shown of this.m.shown.values()) URL.revokeObjectURL(shown.url);
+        this.m.shown.clear();
+        this.db.close();
+      };
+    }, "files");
+  }
+
+  // ------------------------------------------------------------ for apps
+
+  /**
+   * Keeps a file on this device, if the calling app may keep this media type,
+   * and answers at once; the host gets it later. Put `ref` in the body of the
+   * record that the file belongs to: the host takes the file only for a record
+   * that refers to it.
+   */
+  async put(bytes: Uint8Array, type: string): Promise<KeptFile> {
+    const caller = this.ctx.fiber.name;
+    if (typeof type !== "string" || !MEDIA_TYPE.test(type)) {
+      throw new FileError("bad", `${caller} gave ${JSON.stringify(type)}, which is not a media type`, "这不是一种文件类型。");
+    }
+    if (!grantedList(grantOf(this.ctx, "files"), "write").some((entry) => allows(entry, type))) {
+      throw new FileError("deny", `${caller} may not keep ${type} files`, "这个应用没有存这类文件的授权。");
+    }
+    if (!(bytes instanceof Uint8Array)) throw new FileError("bad", `${caller} gave something that is not bytes`, "这不是一个文件。");
+    if (bytes.length > this.config.maxBytes) {
+      const mb = Math.floor(this.config.maxBytes / (1024 * 1024));
+      throw new FileError("big", `${bytes.length} bytes is more than ${this.config.maxBytes}`, `文件太大：最多 ${mb} MB。`);
+    }
+    // A copy, so that the app cannot change the bytes after they were named.
+    const copy = bytes.slice();
+    const ref = blobRef(copy, type);
+    const cid = ref.ref.toString();
+    await this.opened;
+    if (!this.m.files.has(cid)) {
+      const file: StoredFile = { cid, size: copy.length, type, delivery: "pending", queued: this.stamp() };
+      await this.db.put(file, copy);
+      this.m.files.set(cid, file);
+      this.changed(cid);
+      this.drain();
+    }
+    return { cid, size: copy.length, type, ref };
+  }
+
+  /**
+   * The bytes of a file: from this device when it holds them, otherwise from
+   * the host, checked against the CID and kept. Undefined when neither has
+   * them, or the host cannot be reached now.
+   */
+  async read(cid: string): Promise<Uint8Array | undefined> {
+    const parsed = rawCid(cid);
+    if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "这不是一个文件的地址。");
+    await this.opened;
+    const id = parsed.toString();
+    if (this.m.files.has(id)) {
+      const bytes = await this.db.bytes(id);
+      if (bytes) return bytes.slice();
+    }
+    let fetching = this.m.fetching.get(id);
+    if (!fetching) {
+      fetching = this.fetch(parsed).finally(() => this.m.fetching.delete(id));
+      this.m.fetching.set(id, fetching);
+    }
+    return (await fetching)?.slice();
+  }
+
+  /** How a file stands; see FileState. */
+  async state(cid: string): Promise<FileState> {
+    await this.opened;
+    return stateOf(this.m.files.get(rawCid(cid)?.toString() ?? cid));
+  }
+
+  /**
+   * Calls `changed` with a file's CID whenever how it stands changes (kept,
+   * on the host, refused, fetched), for as long as the calling app stays
+   * loaded. Returns the way to stop.
+   */
+  watch(changed: (cid: string) => void): () => void {
+    return this.ctx.effect(() => {
+      this.m.watchers.add(changed);
+      return () => this.m.watchers.delete(changed);
+    }, "files.watch");
+  }
+
+  // ------------------------------------------------------- for the kernel
+
+  /** Resolves once what was kept on this device has been read. */
+  ready(): Promise<void> {
+    return this.opened;
+  }
+
+  /**
+   * An address an <img> or <audio> can show for a file, made from the bytes on
+   * this device (fetched from the host first when they are not here), with the
+   * media type the record states. One address per file and type, shared;
+   * revoked when the last `release` is called. Undefined when the file cannot
+   * be had now.
+   */
+  async show(cid: string, type = "application/octet-stream"): Promise<FileSource | undefined> {
+    const bytes = await this.read(cid);
+    if (!bytes || this.m.stopped) return undefined;
+    const key = `${rawCid(cid)?.toString() ?? cid}\u0000${type}`;
+    let shown = this.m.shown.get(key);
+    if (!shown) {
+      shown = { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type })), count: 0 };
+      this.m.shown.set(key, shown);
+    }
+    shown.count += 1;
+    const held = shown;
+    let released = false;
+    return {
+      url: held.url,
+      release: () => {
+        if (released) return;
+        released = true;
+        held.count -= 1;
+        if (held.count > 0 || this.m.shown.get(key) !== held) return;
+        this.m.shown.delete(key);
+        URL.revokeObjectURL(held.url);
+      },
+    };
+  }
+
+  /** The files kept here that the host does not have yet, in the order they were kept. */
+  pending(): StoredFile[] {
+    return [...this.m.files.values()].filter((f) => f.delivery === "pending").sort((a, b) => (a.queued ?? 0) - (b.queued ?? 0));
+  }
+
+  /** The files the host would not take, with its word for each. */
+  refused(): { file: StoredFile; word: string }[] {
+    const out: { file: StoredFile; word: string }[] = [];
+    for (const f of this.m.files.values()) if (f.delivery?.startsWith("refused:")) out.push({ file: f, word: f.delivery.slice(8) });
+    return out;
+  }
+
+  /** Puts a refused file back in the queue: the person tries again (after making room, say). */
+  async retry(cid: string): Promise<void> {
+    await this.opened;
+    const file = this.m.files.get(cid);
+    if (!file?.delivery?.startsWith("refused:")) return;
+    await this.settle(file, "pending");
+    this.drain();
+  }
+
+  // -------------------------------------------------------------- inside
+
+  private async open(): Promise<void> {
+    for (const file of await this.db.load()) this.m.files.set(file.cid, file);
+  }
+
+  /** Another page of this device kept a file or changed how it stands: this page's copy follows. */
+  private async reread(cid: string): Promise<void> {
+    await this.opened;
+    const file = await this.db.file(cid);
+    if (!file) return;
+    this.m.files.set(cid, file);
+    this.changed(cid);
+  }
+
+  private recordMoved(header: Header): void {
+    if (this.m.later.size === 0) return;
+    const me = this.home.get("keys")?.did();
+    if (me === undefined || header.by !== me) return;
+    // Held with nothing pending: the host keeps it, or it came from the host.
+    const entry = this.home.get("store")?.entry(recordCid(header).toString());
+    if (!entry || entry.delivery !== undefined) return;
+    this.m.later.clear();
+    this.drain();
+  }
+
+  /** Uploads what is waiting, in order, one loop at a time. */
+  private drain(): void {
+    if (this.m.stopped) return;
+    if (this.m.draining) {
+      this.m.again = true;
+      return;
+    }
+    if (this.home.link.state === "down") return;
+    this.m.draining = true;
+    void this.uploadAll()
+      .catch((err: unknown) => this.home.logger("files").warn(err))
+      .finally(() => {
+        this.m.draining = false;
+        if (this.m.again) {
+          this.m.again = false;
+          this.drain();
+        }
+      });
+  }
+
+  private async uploadAll(): Promise<void> {
+    await this.opened;
+    for (const file of this.pending()) {
+      if (this.m.stopped) return;
+      if ((this.m.later.get(file.cid) ?? 0) > Date.now()) continue;
+      const word = await this.upload(file);
+      // The host cannot be reached: everything behind it waits too.
+      if (word === "wait") return;
+      if (word === "later") {
+        this.m.later.set(file.cid, Date.now() + this.config.recheckMs);
+        continue;
+      }
+      this.m.later.delete(file.cid);
+      await this.settle(file, word === "ok" ? undefined : `refused:${word}`);
+    }
+  }
+
+  /** PUT /.well-known/zu-blob/<cid> (specs/blob.md "Uploading"): "ok", "wait", "later" (403: no record refers to it yet) or the word for refusing it. */
+  private async upload(file: StoredFile): Promise<string> {
+    const bytes = await this.db.bytes(file.cid);
+    // The bytes are gone from this device: there is nothing to send.
+    if (!bytes) return "none";
+    try {
+      await this.home.link.request(
+        `/.well-known/zu-blob/${file.cid}`,
+        { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: bytes as Uint8Array<ArrayBuffer> },
+        // Not tried again here: what is not uploaded stays in the queue, and the queue goes on when the link is up.
+        { retry: false, deadlineMs: this.config.uploadMs },
+      );
+      return "ok";
+    } catch (err) {
+      if (!(err instanceof LinkError)) throw err;
+      if (err.step === "wait") return "wait";
+      if (err.status === 403) return "later";
+      return err.word;
+    }
+  }
+
+  /** One file by its CID from the host (specs/retrieval.md), checked and kept; undefined when it cannot be had. */
+  private async fetch(cid: Cid): Promise<Uint8Array | undefined> {
+    if (this.home.link.state === "down") return undefined;
+    let res: Response;
+    try {
+      // "The request ... carries no cookies or credentials of any kind."
+      res = await this.home.link.request(`/.well-known/rasl/${cid}`, { credentials: "omit" }, { retry: false });
+    } catch (err) {
+      if (err instanceof LinkError) return undefined;
+      throw err;
+    }
+    const length = Number(res.headers.get("content-length") ?? "0");
+    if (length > this.config.maxReadBytes) {
+      await res.body?.cancel();
+      return undefined;
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    // "Software must compute the CID of the content it received."
+    if (bytes.length > this.config.maxReadBytes || !cid.matches(bytes)) return undefined;
+    const id = cid.toString();
+    if (!this.m.files.has(id)) {
+      const file: StoredFile = { cid: id, size: bytes.length, type: "application/octet-stream" };
+      await this.db.put(file, bytes);
+      this.m.files.set(id, file);
+      this.changed(id);
+    }
+    return bytes;
+  }
+
+  private async settle(file: StoredFile, delivery: string | undefined): Promise<void> {
+    const next: StoredFile = {
+      cid: file.cid,
+      size: file.size,
+      type: file.type,
+      ...(delivery === undefined ? {} : { delivery }),
+      ...(delivery === "pending" ? { queued: this.stamp() } : {}),
+    };
+    this.m.files.set(file.cid, next);
+    await this.db.update(next);
+    this.changed(file.cid);
+  }
+
+  /** A number that grows with each file queued, across the visits of one device. */
+  private stamp(): number {
+    this.m.serial += 1;
+    return Date.now() * 1000 + (this.m.serial % 1000);
+  }
+
+  private changed(cid: string): void {
+    this.home.emit("files/changed", cid);
+    for (const watcher of [...this.m.watchers]) {
+      try {
+        watcher(cid);
+      } catch (err) {
+        this.home.logger("files").warn(err);
+      }
+    }
+  }
+}
