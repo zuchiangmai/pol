@@ -14,7 +14,7 @@
 // waits, which is how a city gets its first coordinator.
 //
 // The city's card is a record too: the city signs a pol/city record (key
-// "card", body { name, about?, logo?, admit?, asked? }) to itself, so a naming
+// "card", body { name, about?, logo?, admit?, listed?, asked? }) to itself, so a naming
 // or a renaming is in the city's own log, with its time, and goes wherever the
 // city's records go. The config's `name` names a city that has no name yet,
 // and its `admit` is the card's admission while the card says none: the city
@@ -23,8 +23,11 @@
 // signs pol/card to the city with the fields to change, and the city signs
 // its card again with them (`asked` is the time of the newest pol/card it
 // took, so one written earlier and delivered later changes nothing).
-// pol-city (pol's own endpoint, zumind 0110) says which city this host runs
-// and the name the city last signed, so a page on any hostname finds it.
+// `listed: false` takes the city off the public list (zumind 0153, V0.2's
+// 公开本城); a card without it is listed, so turning it back on drops the field.
+// pol-city (pol's own endpoint, zumind 0110) says which city this host runs,
+// the name and description the city last signed, and whether it is listed, so
+// a page on any hostname finds it and the city index knows whether to list it.
 //
 // The operated city's public data (zumind 0148) is collected into the city's
 // own log (city-log.ts): the records written to the city whose class is one
@@ -146,23 +149,38 @@ export interface CardBody {
   readonly logo?: string;
   /** "open": every join is admitted at once; "manual": coordinators admit. */
   readonly admit?: "open" | "manual";
+  /** Off the public list (zumind 0153); absent, the city is listed. */
+  readonly listed?: false;
   /** The time of the newest pol/card the city took. */
   readonly asked?: number;
 }
 
+/** What a pol/card asks the card to become. */
+export interface CardChange {
+  readonly name?: string;
+  readonly about?: string;
+  readonly logo?: string;
+  readonly admit?: "open" | "manual";
+  /** On (true) or off (false) the public list. */
+  readonly listed?: boolean;
+}
+
 /**
  * The fields a pol/card body asks to change, or undefined when it asks for nothing a card takes: a name of 1 to 40
- * characters, a description of at most 200 (empty removes it), a PNG, JPEG or WebP data: URL (empty removes it).
+ * characters, a description of at most 200 (empty removes it), a PNG, JPEG or WebP data: URL (empty removes it),
+ * "open" or "manual" admission, and whether the city is on the public list (a boolean).
  */
-export function cardChange(
-  body: ValueMap | undefined,
-): { name?: string; about?: string; logo?: string; admit?: "open" | "manual" } | undefined {
+export function cardChange(body: ValueMap | undefined): CardChange | undefined {
   if (!body) return undefined;
-  const out: { name?: string; about?: string; logo?: string; admit?: "open" | "manual" } = {};
-  const { name, about, logo, admit } = body;
+  const out: { -readonly [K in keyof CardChange]: CardChange[K] } = {};
+  const { name, about, logo, admit, listed } = body;
   if (admit !== undefined) {
     if (admit !== "open" && admit !== "manual") return undefined;
     out.admit = admit;
+  }
+  if (listed !== undefined) {
+    if (typeof listed !== "boolean") return undefined;
+    out.listed = listed;
   }
   if (name !== undefined) {
     if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > CARD_LIMITS.name) return undefined;
@@ -179,10 +197,15 @@ export function cardChange(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** What pol-city answers: the city this host runs and the name the city last signed ("" when it has signed none). */
+/**
+ * What pol-city answers: the city this host runs, the name the city last signed ("" when it has signed none), its
+ * description when the card has one, and whether it is on the public list (false only when the card says so).
+ */
 export interface CityCard {
   readonly did: string;
   readonly name: string;
+  readonly about?: string;
+  readonly listed: boolean;
 }
 
 interface CityKeys {
@@ -273,11 +296,19 @@ export default class CitiesService extends Service {
       yield http.mount({
         path: "pol-city",
         methods: ["GET"],
-        handle: async () =>
-          new Response(JSON.stringify({ did: keys.did, name: this.cityName() ?? "" } satisfies CityCard), {
+        handle: async () => {
+          const card = this.card();
+          const answer: CityCard = {
+            did: keys.did,
+            name: card?.name ?? "",
+            ...(card?.about !== undefined ? { about: card.about } : {}),
+            listed: card?.listed !== false,
+          };
+          return new Response(JSON.stringify(answer), {
             status: 200,
             headers: { "content-type": "application/json", ...CORS },
-          }),
+          });
+        },
       });
     }
     this.ctx.logger("cities").info("operating %s (admission: %s)", keys.did, this.config.admit);
@@ -301,6 +332,7 @@ export default class CitiesService extends Service {
       ...(typeof body.about === "string" && body.about !== "" ? { about: body.about } : {}),
       ...(typeof body.logo === "string" && body.logo !== "" ? { logo: body.logo } : {}),
       ...(body.admit === "open" || body.admit === "manual" ? { admit: body.admit } : {}),
+      ...(body.listed === false ? { listed: false as const } : {}),
       ...(typeof body.asked === "number" ? { asked: body.asked } : {}),
     };
   }
@@ -360,13 +392,16 @@ export default class CitiesService extends Service {
     const card = this.card();
     const at = Number(header.at);
     if (card?.asked !== undefined && at <= card.asked) return;
-    const next: Record<string, string | number> = { name: change.name ?? card?.name ?? "" };
+    const next: Record<string, string | number | boolean> = { name: change.name ?? card?.name ?? "" };
     const about = change.about ?? card?.about ?? "";
     const logo = change.logo ?? card?.logo ?? "";
     const admit = change.admit ?? card?.admit;
+    const listed = change.listed ?? card?.listed !== false;
     if (about !== "") next.about = about;
     if (logo !== "") next.logo = logo;
     if (admit !== undefined) next.admit = admit;
+    // Listed is the default: only being off the list is written.
+    if (!listed) next.listed = false;
     next.asked = at;
     if (next.name === "") return void log.warn("a card from %s gives a city with no name no name", header.by);
     const word = await this.put(CITY_CARD_TYPE, CITY_CARD_KEY, next);
