@@ -165,7 +165,7 @@ export interface SolaSent {
 
 /** How the city's automatic intake last ran. */
 export interface SolaAutoStatus {
-  /** The DID of the key the service signs with. */
+  /** Who takes the events in: the city's DID, as the grant's `key` names it. */
   readonly key: string;
   readonly at?: number;
   readonly ok?: boolean;
@@ -339,6 +339,9 @@ export interface SolaApi {
   retry(e: SolaEvent, novenue?: boolean): Promise<void>;
   /** sola/pull: a group's coming events (or those between two times), as Social Layer has them. */
   pull(c: SolaCity, group: string, between?: { readonly from: number; readonly to: number }): Promise<readonly SolaRemote[]>;
-  /** V0.2 handed a group's intake to its server's key. pol's host signs nothing on its own: rejects, saying so. */
+  /**
+   * Hands a group's intake to the city's host (V0.2 handed it to its server's key): signs sola/auto with the city's DID
+   * as `key`; the host then takes the group's events in, signed by the city (packages/host sola-intake.ts).
+   */
   autoOn(c: SolaCity, f: SolaFollow, settings: SolaAutoSettings): Promise<void>;
 }

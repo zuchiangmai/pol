@@ -7,21 +7,26 @@
 //   sola/rule     key "rule", by a reviewer: which events go out, places matched to venues, the default kind
 //   sola/follow   key: the group's id, by a reviewer: the city follows the group to take its events in
 //   sola/skip     key: an event's id on Social Layer, by a reviewer: not taken in
-//   sola/auto     key: the group's id, by a reviewer: the group's events are taken in by the host's key
+//   sola/auto     key: the group's id, by a reviewer: the group's events are taken in by the city's host,
+//                 signed by the city; `key` is the city's DID (V0.2 wrote its server key's id there)
 //   sola/account  key: an account's id on Social Layer, by a reviewer: the resident it is
 //
 //   sola/sent     key: the event's ref, by the curator or coordinator whose
 //                 device sent it (layer.ts): where the event stands on
 //                 Social Layer, its id there, and a mark of what was sent.
-//                 The city's Social Layer service signs nothing (no job runs
-//                 on the host), so the sender records it; the newest by
-//                 someone in office (or by the city, should its host sign one
-//                 day) counts.
+//                 Sending runs on those devices, not on the host, so the
+//                 sender records it; the newest by someone in office (or by
+//                 the city) counts.
 //
-// One more is for the city's host to sign as the city; it signs none yet, and
-// the app only reads it:
+// One more is signed by the city's host as the city, when it runs the
+// automatic intake (packages/host sola-intake.ts); the app only reads it:
 //
-//   sola/host     key "host": the city's login, and how the automatic intake last ran
+//   sola/host     key "host": whether the city's login is broken, and how the
+//                 automatic intake last ran (auto.key is the city's DID)
+//
+// The events the intake takes in are ev/event records by the city, at key
+// `sola-<Social Layer id>`, with `src.gid` naming the group; they are on the
+// calendar while the group's grant holds (app-kit kinds/events.ts takenInNow).
 
 import { record, s } from "@pol/app-kit";
 

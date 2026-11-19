@@ -230,6 +230,26 @@ export interface Happening {
 /** Who may review a city's events now: its curators and coordinators. */
 export const reviewersOf = (city: CityView): Set<string> => new Set([...city.holders.curator, ...city.holders.coordinator]);
 
+/**
+ * A group's automatic intake from Social Layer (market/sola's sola/auto, key: the group's id). `key` names the taker:
+ * the city's own DID, whose host signs the events it takes in (packages/host sola-intake.ts).
+ */
+export const IntakeGrants = record("sola/auto", s.object({ on: s.boolean(), key: s.optional(s.string(512)) }));
+
+/**
+ * Whether an event the city itself signed is on the calendar without a review: it was taken in from a Social Layer
+ * group, and the intake grant for that group holds now, that is, the newest sola/auto for the group by a curator or
+ * coordinator in office now is on and hands the intake to this city. As V0.2 listed what its intake key signed
+ * (lib/ev.js: review "ok" for autoBy). Without such a grant it waits for a review like any other.
+ */
+export function takenInNow(city: CityView, event: Item<EventBody>, grants: readonly Item<{ on: boolean; key?: string }>[]): boolean {
+  const gid = event.body.src?.gid;
+  if (event.by !== city.did || gid === undefined || gid === "") return false;
+  const office = reviewersOf(city);
+  const grant = grants.filter((g) => g.key === gid && office.has(g.by)).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))[0];
+  return grant?.body.on === true && grant.body.key === city.did;
+}
+
 /** One change to an event's host list: from `at` on, these host it. */
 export interface HostTurn {
   readonly at: number;
@@ -315,6 +335,8 @@ export function calendar(
     readonly trash?: readonly Item<TrashBody>[];
     /** Keeps the events taken off every app, marked `binned` (策展 shows them, to put them back). */
     readonly keepBinned?: boolean;
+    /** The intake grants (IntakeGrants): what the city took in under one that holds is on without a review. */
+    readonly grants?: readonly Item<{ on: boolean; key?: string }>[];
   } = {},
 ): Happening[] {
   const mayReview = reviewersOf(city);
@@ -329,7 +351,8 @@ export function calendar(
       if (binned && !more.keepBinned) return undefined;
       // The newest review by someone in office decides; a host in office needs none.
       const review = reviews.filter((r) => r.key === id && mayReview.has(r.by)).sort((a, b) => b.at - a.at)[0];
-      const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : mayReview.has(event.by) ? "on" : "pending";
+      const needsNone = mayReview.has(event.by) || takenInNow(city, event, more.grants ?? []);
+      const reviewed: Standing = review ? (review.body.ok ? "on" : "declined") : needsNone ? "on" : "pending";
       // Cancelling takes an event off the calendar; it does not put one there that was never on it.
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
@@ -357,7 +380,7 @@ export function calendar(
 /** Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. */
 export async function readCalendar(store: AppServices["store"], city: CityView): Promise<Happening[]> {
   const to = city.did;
-  const [events, joins, seen, reviews, edits, hosts, trash] = await Promise.all([
+  const [events, joins, seen, reviews, edits, hosts, trash, grants] = await Promise.all([
     Events.list(store, { to }),
     Joins.list(store, { to }),
     Seen.list(store, { to }),
@@ -365,6 +388,7 @@ export async function readCalendar(store: AppServices["store"], city: CityView):
     Edits.list(store, { to }),
     HostLists.list(store, { to }),
     Trash.list(store, { to }),
+    IntakeGrants.list(store, { to }),
   ]);
-  return calendar(city, events, joins, seen, reviews, { edits, hosts, trash });
+  return calendar(city, events, joins, seen, reviews, { edits, hosts, trash, grants });
 }
