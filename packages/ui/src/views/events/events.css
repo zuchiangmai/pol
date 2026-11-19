@@ -205,6 +205,8 @@ ul.plain.ev-crew li.ev-more { justify-content: center; }
 .ev-chips { justify-content: flex-start; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 0; border: 0; }
 .ev-chips .chip { margin: 0; cursor: pointer; }
 .ev-chips .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+/* pol: the count on a chosen chip is in the chip's own colour, as on a solid one (.ev-door-f), not grey on ink. */
+.ev-chips .chip.on .ev-count-n { color: inherit; opacity: .7; }
 .ev-item > .ev-card { margin-bottom: 0; }
 .ev-item { margin-bottom: 10px; }
 .ev-acts { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 16px 0; font-size: 14px; font-weight: 600; }
