@@ -906,7 +906,6 @@ export function apply(ctx: Context, config: Config): void {
             ),
           // As in V0.2's workshop: an installed app's main button opens it (the shell follows the link without loading the page again).
           installed && v("a", { class: "btn accent lg", href: `/app/${l.id}` }, tKiln("打开", { $ctx: "按钮：打开这个应用" })),
-          // While the install card is open, its 安装 is the one main button on the screen: this one is not drawn.
           installed
             ? v(
                 "button",
