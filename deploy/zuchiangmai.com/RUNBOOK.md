@@ -84,12 +84,12 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 - dry run 的输出负责人看过、点了头。
 - 正式目录 `<DID_DIRECTORY>` 能访问：`curl -fsS <DID_DIRECTORY>/` 有回应。
 - 运营者手里有：SSH、`sudo`、前端代理或 DNS 的控制台，回滚要用的就是这些。
-- V0.2 的发布控制器停了（它的定时器和事件桥），不然它会把 V0.2 再发上来。
+- V0.2 的发布控制器停了（它的定时器和事件桥）。它不在负责人自己的机器上，要找那台机器的主人停（README「只读查到的」）；停不了时，切换前后不往 V0.2 的 `main` 合并：它只在有新的 V0.2 发布、两台节点又都还是上一版时才发布。
 - 通知发了。
 
 ## 当天
 
-1. 【运营者】停 V0.2 的发布控制器（`sibian-release.timer` 和唤醒它的路径单元，照 sibian-os 的 `docs/agents/release.md`）。
+1. 【运营者，或控制器那台机器的主人】停 V0.2 的发布控制器（`sibian-release.timer` 和唤醒它的路径单元，照 sibian-os 的 `docs/agents/release.md`）。
    查：`systemctl list-timers | grep sibian-release` 没有在等的；控制器的日志里没有正在跑的发布。
 2. 【运营者】从 V0.2 那台机器把落盘目录整个拷一份到机器外（第二份，和第 4 步机器上的那份分开放）：`rsync -a --rsync-path="sudo rsync" <PROD_SSH_HOST>:<V02_DATA_DIR>/ <本地目录>/`（SSH 用户不一定读得到 V0.2 的目录，所以远端用 `sudo rsync`）。V0.2 还在跑，这一份只作额外保险，以第 4 步停机后的那份为准。
    查：本地目录里有 `did/witness.key`、`did/city.key`。
