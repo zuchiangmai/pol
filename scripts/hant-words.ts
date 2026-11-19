@@ -33,6 +33,9 @@ const TW_FIX: readonly (readonly [string, string])[] = [
   ["臺", "台"],
   // OpenCC's Taiwan phrases turn 社区 into 社群; the owner's words are the mainland ones in Traditional characters.
   ["社群日曆", "社區日曆"],
+  // The same for 审核 (稽核) and 默认 (預設).
+  ["稽核", "審核"],
+  ["預設", "默認"],
 ];
 // 签 here is nearly always to sign; OpenCC often gives 籤, which is right only in 標籤, 書籤 and the like.
 const sign = (x: string): string => x.replace(/(?<![標書抽求牙竹])籤(?![筒詩])/g, "簽");

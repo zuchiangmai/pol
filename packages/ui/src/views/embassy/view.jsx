@@ -132,7 +132,8 @@ export function EmbassyView({ os, sub, api, renderSlot }) {
                   {badgeOf(s.key) ? <i className="em-badge">{badgeOf(s.key)}</i> : s.key === "people" ? <span className="em-cnt">{fmt.number(c.members.size)}</span> : null}</a>))}
             </div>))}</nav>
           <span className="grow" />
-          <p className={"em-net" + (api.online() ? "" : " off")}><i />{api.online() ? t("已连接中继") : t("离线")}</p>
+          {/* pol: said only when something is wrong, as the city's sheet does */}
+          {api.online() ? null : <p className="em-net off"><i />{t("离线")}</p>}
         </aside>
         <header className="em-phead">
           <button type="button" className="home" data-home aria-label={t("返回桌面")}><Raw html={CHEVRON} /></button>

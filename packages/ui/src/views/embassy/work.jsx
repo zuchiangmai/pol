@@ -81,7 +81,7 @@ export function Today({ os, api, c, base, evs, renderSlot }) {
                 <li key={a.id}><Raw html={a.city ? cityMark(a.city, 34) : sigil(a.id, 34)} /><span className="grow"><b>{t("「{city}」来信建交", { city: a.name || acct(a.id) })}</b><span className="m">{t("待确认", { $ctx: "建交的状态：对方认了我城，等我城回应" })}</span></span>
                   <a className="em-b sm light" href={base + "/foundations"}>{t("查看")}</a></li>))}
             </ul></section></> : null}
-          <span className="em-kick">{t("办事", { $ctx: "大使馆的两半之一：一位协调者签了就算的事" })}</span>
+          <span className="em-kick">{t("待处理", { $ctx: "大使馆概览：等协调者处理的事" })}</span>
           {/* 别的应用放进来的事（策展：几场等审；Social Layer：连接断了）画在自己的几行后面；它们的根元素带 slot-row，有了就不写「暂无待办」 */}
           <Card className="em-todo">{todo.length ? <ul className="em-rows">{todo.map((x) => (
             <li key={x.key}><span className="em-ico"><Ico name={x.icon} size={19} /></span><span className="grow"><b>{x.text}</b><span className="m">{x.meta}</span></span>
