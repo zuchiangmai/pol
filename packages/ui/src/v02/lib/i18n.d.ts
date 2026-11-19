@@ -1,0 +1,39 @@
+// What strict code needs of i18n.js (pol: the shell's words, packages/ui/src/words.ts).
+
+/** Values for a message's placeholders; keys starting with `$` are for translators and tools, not drawn. */
+export type Values = Readonly<Record<string, unknown>>;
+
+/** The words of one domain: the source sentence in, the person's words out. */
+export interface T {
+  (src: string, values?: Values): string;
+  readonly domain: string;
+  id(src: string, ctx?: string): string;
+}
+
+export const SOURCE: string;
+export const PSEUDO: string;
+export function hashId(src: string, ctx?: string): string;
+export function domain(d: string): T;
+export function dictOf(d: string): Record<string, [string, string]>;
+export function chain(): string[];
+export function lang(): string;
+export function locale(): string;
+export function dirOf(tag: string): "ltr" | "rtl";
+export function prefs(): string[];
+export function setPrefs(list: readonly string[]): void;
+/** Takes the languages, picks the words for them and redraws the page's language (no reload). */
+export function applyPrefs(list: readonly string[]): Promise<void>;
+
+type DateStyle = "short" | "medium" | "long" | "full";
+export const fmt: {
+  date(d: number | Date, style?: DateStyle): string;
+  time(d: number | Date, style?: DateStyle): string;
+  dateTime(d: number | Date, opts?: Intl.DateTimeFormatOptions): string;
+  dateRange(a: number, b: number, style?: DateStyle): string;
+  stamp(d: number | Date): string;
+  number(n: number, opts?: Intl.NumberFormatOptions): string;
+  list(items: readonly unknown[], type?: "conjunction" | "disjunction" | "unit"): string;
+  bytes(n: number): string;
+  ago(t: number, now?: number): string;
+  language(tag: string, inLang?: string): string;
+};

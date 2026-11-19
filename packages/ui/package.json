@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./v02/ui": "./src/v02/lib/ui.js",
     "./before-lockdown": "./src/before-lockdown.ts",
+    "./words": "./src/words.ts",
     "./fresh": "./src/v02/lib/fresh.js"
   },
   "dependencies": {
