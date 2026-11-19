@@ -159,6 +159,9 @@ export function fold(city: CityView, r: Records): Folded {
       gone.add(id);
       continue;
     }
+    // The id the event had in V0.2, which the upgrade wrote into the record (packages/upgrade: v02.id).
+    const from = (event.body as { v02?: { id?: unknown } }).v02?.id;
+    const was = typeof from === "string" && /^[0-9a-f]{64}$/.test(from) ? from : undefined;
     const edited = r.edits.find((x) => x.key === id && x.at === bodyAt && x.by !== event.by);
     const hostList = turns.at(-1)?.hosts ?? [event.by];
     const isHost = (who: string, at?: number): boolean => hostAt(turns, who, at);
@@ -390,6 +393,7 @@ export function fold(city: CityView, r: Records): Folded {
       cap: body.cap ?? null,
       pending: event.pending || (edited?.pending ?? false),
       ...(archived ? { archived: true } : {}),
+      ...(was ? { was } : {}),
     });
   }
   return { world, gone, turns: turnsOf, records, bodies };

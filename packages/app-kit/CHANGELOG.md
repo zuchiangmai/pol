@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.22 — 2026-11-19
+
+- 视图约定 `Ev` 多了 `was`：这一场在 V0.2 里的活动号（城留着的、主办重签的都有）。
+
 ## 0.1.21 — 2026-11-19
 
 - `kinds/events.ts`：城自己签的活动，是从 Social Layer 的一个组收进来的、这个组的自动收入授权现在有效（在任的人签的最新一条 `sola/auto` 开着、交给本城），不用审就进日历（`takenInNow`，照 V0.2 自动收入的钥匙签的直接进）；没有这样的授权就和别人建的一样等审。`calendar` 多收一项 `grants`，`readCalendar` 自己读 `sola/auto`（`IntakeGrants`）。

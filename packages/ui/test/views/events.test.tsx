@@ -295,6 +295,9 @@ function osOf(went: string[], sheets: string[], me: string, files: ViewOs["file"
   };
 }
 
+/** Where the view last asked the shell to go (os.go), for the view opened last. */
+let wentTo: string[] = [];
+
 async function open(
   api: EventsApi,
   sub = "",
@@ -307,6 +310,7 @@ async function open(
   document.body.append(box);
   root = createRoot(box);
   const went: string[] = [];
+  wentTo = went;
   flushSync(() => root?.render(createElement(View, { os: osOf(went, sheets, api.me, files), api, sub, renderSlot })));
   await drawn(box, ".ev-appbar");
   await settle();
@@ -581,3 +585,16 @@ test("an event the city keeps from V0.2 is marked 旧版 and offers no sign-up a
   const card = [...home.querySelectorAll(".ev-card")].find((c) => c.textContent?.includes("旧版的分享会"));
   expect(card?.querySelector(".ev-tag.dim")?.textContent).toBe("旧版");
 }, 30_000);
+
+test("an old link to an event, by the id it had in V0.2, leads to that event as it is now", async () => {
+  const OLD = `did:v02:${"a".repeat(64)}~v02-${"c".repeat(64)}`;
+  const kept = ev(OLD, `did:v02:${"a".repeat(64)}`, "旧链接指的那一场", { archived: true, was: "c".repeat(64) });
+  const { api } = app([kept]);
+  await open(api, `${"c".repeat(64)}/manage`);
+  expect(wentTo).toEqual([`events/${OLD}/manage`]);
+  // An id nothing here had in V0.2: the calendar stays, and the view goes nowhere.
+  root?.unmount();
+  document.body.replaceChildren();
+  await open(api, "d".repeat(64));
+  expect(wentTo).toEqual([]);
+});

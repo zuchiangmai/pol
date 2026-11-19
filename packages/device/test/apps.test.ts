@@ -142,3 +142,27 @@ test("uninstalling forgets the version that waits", async () => {
   await apps.install(version("0.1.1"), CITY, {});
   expect(apps.installed(ID)?.waiting).toBeUndefined();
 });
+
+test("what the person had on the desktop this one replaces is carried: installed when its listing is seen, and a default they took off stays off", async () => {
+  const { apps } = await device();
+  const OTHER = "other-app-id";
+  const other: Listing = { ...version("1.0.0"), id: OTHER, name: "live", title: "现场", cid: "cid-live" };
+  // The city's default came before the person's identity did.
+  await apps.applyDefaults(CITY, [other], new Set([OTHER]));
+  expect(apps.installed(OTHER)).toMatchObject({ byDefault: true });
+
+  // In V0.2 they had installed 助手 themselves and taken 现场 off.
+  await apps.carry([ID], [OTHER]);
+  expect(apps.installed(OTHER)).toBeUndefined();
+  expect(apps.installed(ID)).toBeUndefined();
+
+  // The workshop reads its listings again: 助手 is installed as theirs, with what it asks for; 现场 does not come back.
+  await apps.applyDefaults(CITY, [version("0.1.1", DATA), other], new Set([OTHER]));
+  expect(apps.installed(ID)).toMatchObject({ byDefault: false, grants: DATA });
+  expect(apps.installed(OTHER)).toBeUndefined();
+
+  // Carried once: taken off afterwards, it is the person's choice and stays off.
+  await apps.uninstall(ID);
+  await apps.applyDefaults(CITY, [version("0.1.1", DATA), other], new Set([OTHER]));
+  expect(apps.installed(ID)).toBeUndefined();
+});

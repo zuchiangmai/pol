@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 import { arriving, back, backTitle, cameFrom, leaving } from "../src/shell/back.ts";
 import { storageKeeper } from "../src/shell/installed.ts";
-import { failedLine, forOffice, tileFor, tileMarks } from "../src/shell/tiles.ts";
+import { failedLine, forOffice, offDesk, tileFor, tileMarks } from "../src/shell/tiles.ts";
 
 test("an app that did not come up is marked 出错, with no count or dot, and its page says why", () => {
   const marks = tileMarks("活动", "did not load", { waiting: 3, label: "", unread: true });
@@ -104,4 +104,10 @@ test("the tiles V0.2 drew only for the people who run the city follow the person
   // A resident's own app that happens to have the name is anyone's.
   expect(tileFor("embassy", "did:zu:someone", who(true))).toBe(true);
   expect(forOffice("embassy", "did:zu:someone")).toBe(false);
+});
+
+test("the apps V0.2 kept off the desktop have no tile here either, when they are the ones that came with pol", () => {
+  expect(["hack", "live", "sola", "tape"].map((name) => offDesk(name, "pol"))).toEqual([true, true, true, true]);
+  expect(["events", "archive", "plaza", "health"].map((name) => offDesk(name, "pol"))).toEqual([false, false, false, false]);
+  expect(offDesk("live", "did:zu:someone")).toBe(false);
 });

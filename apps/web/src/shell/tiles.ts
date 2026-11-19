@@ -58,6 +58,15 @@ const OFFICE: Readonly<Record<string, { readonly for: "coordinators" | "curators
   echo: { for: "coordinators" },
 };
 
+/**
+ * The apps V0.2 never drew on the desktop (its manifests' `desktop: false`): they are opened from an event's page or
+ * fill a place in another app's page (现场, 录制, 黑客松 from an event; Social Layer inside 活动, 策展 and 大使馆).
+ */
+const NO_TILE: ReadonlySet<string> = new Set(["hack", "live", "sola", "tape"]);
+
+/** True for an app that came with pol and that V0.2 kept off the desktop: installed, running, and with no tile. */
+export const offDesk = (name: string, publisher: string): boolean => publisher === POL && NO_TILE.has(name);
+
 /** What the person is in the city on this device. */
 export interface Standing {
   readonly resident: boolean;

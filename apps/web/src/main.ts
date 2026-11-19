@@ -62,7 +62,7 @@ import { arriving, back, backTitle, leaving } from "./shell/back.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, gone, type Kit, missing } from "./shell/pages.ts";
-import { failedLine, forOffice, tileFor, tileMarks } from "./shell/tiles.ts";
+import { failedLine, forOffice, offDesk, tileFor, tileMarks } from "./shell/tiles.ts";
 
 // The person's words (packages/ui words.ts): V0.2's sentences in V0.2's domains, so its translations apply; pol's own in pol-*.
 const tShell = domain("pol-shell");
@@ -282,7 +282,7 @@ function appTiles(did: string | undefined): HTMLElement[] {
   const office: [HTMLElement, string, string][] = [];
   // An app that did not come up stays, marked 出错 as in V0.2; its page says why.
   const tiles = apps
-    .filter((a) => a.enabled)
+    .filter((a) => a.enabled && !offDesk(a.name, a.publisher))
     .map((a) => {
       const button = h(
         "button",

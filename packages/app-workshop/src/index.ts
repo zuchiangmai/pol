@@ -146,6 +146,8 @@ export function apply(ctx: Context, config: Config): void {
     }, 150);
   });
   ctx.effect(() => () => clearTimeout(due), "workshop follow");
+  // The upgrade handed over what the person had in V0.2 (ctx.apps.carry): the listings are read again now, so those apps are installed.
+  ctx.on("apps/carried", () => void load());
   // 出品 links to an app's page here as /workshop/app/<id>; each link is followed once.
   let linked: string | undefined;
   const followLink = (): void => {
