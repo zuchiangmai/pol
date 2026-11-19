@@ -697,6 +697,8 @@ export function apply(ctx: Context, config: Config): void {
               },
               icon("i-more"),
             ),
+          // As in V0.2's workshop: an installed app's main button opens it (the shell follows the link without loading the page again).
+          installed && v("a", { class: "btn accent lg", href: `/app/${l.id}` }, "打开"),
           installed
             ? v(
                 "button",
