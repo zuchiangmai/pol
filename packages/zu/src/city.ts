@@ -288,6 +288,53 @@ export function cityState(city: string, chain: readonly GovernanceStep[], invita
   return fold.state();
 }
 
+/** One spell of someone in an office: from the governance record that gave it to the one that took it away. */
+export interface OfficeTerm {
+  readonly who: string;
+  readonly role: Role;
+  /** The `at` of the record that gave it. */
+  readonly from: number;
+  /** The `at` of the record that took it away; absent while it is held. */
+  readonly until?: number;
+}
+
+/**
+ * Who held which office when: the chain applied one record at a time
+ * (CityFold), each change to someone's offices noted at the `at` of the
+ * record that made it. A record's `at` is after those of the records it lists
+ * in `prev` (specs/record.md), and each record of the chain lists the one
+ * before it, so the records signed at or before a time are the first ones of
+ * the chain. Were a record's `at` earlier than one before it, its change is
+ * noted at the latest `at` so far, which keeps that so.
+ */
+export function officeTerms(city: string, chain: readonly GovernanceStep[], invitations: readonly InvitationStep[] = []): OfficeTerm[] {
+  const fold = new CityFold(city);
+  const done: OfficeTerm[] = [];
+  const open = new Map<string, OfficeTerm>();
+  let at = Number.NEGATIVE_INFINITY;
+  for (const record of chain) {
+    fold.apply(record, invitations);
+    at = Math.max(at, Number(record.header.at));
+    for (const [id, term] of open) {
+      if (fold.holds(term.who, term.role)) continue;
+      done.push({ ...term, until: at });
+      open.delete(id);
+    }
+    for (const [who, held] of fold.roles) {
+      for (const role of held) {
+        const id = `${who}\u0000${role}`;
+        if (!open.has(id)) open.set(id, { who, role, from: at });
+      }
+    }
+  }
+  return [...done, ...open.values()].sort((a, b) => a.from - b.from);
+}
+
+/** Whether `did` held `role` once the chain's records signed at or before `at` were applied (officeTerms). */
+export function heldAt(terms: readonly OfficeTerm[], did: string, role: Role, at: number): boolean {
+  return terms.some((t) => t.who === did && t.role === role && t.from <= at && (t.until === undefined || at < t.until));
+}
+
 /** The unused invitation a join lists in `prev` and carries the secret of, opened by an inviter or coordinator in office. */
 function invitationFor(
   code: Uint8Array,

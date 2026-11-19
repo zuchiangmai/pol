@@ -1,6 +1,8 @@
 // A city's state as this device works it out (specs/city.md "Working Out the
 // State"): its governance chain and invitations, from the records this device
-// holds (checked when they arrived), folded by the same rules the host uses.
+// holds (checked when they arrived), folded by the same rules the host uses,
+// and who held which office when (officeTerms), to judge a record by the
+// offices of the time it was signed.
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
@@ -10,6 +12,8 @@ import {
   type GovernanceRecord,
   INVITE_TYPE,
   type Invitation,
+  type OfficeTerm,
+  officeTerms,
   orderChain,
   parseInviteBody,
   parseRoleBody,
@@ -24,6 +28,8 @@ export interface City {
   readonly did: string;
   readonly chain: readonly GovernanceRecord[];
   readonly state: CityState;
+  /** Who held which office when. */
+  readonly terms: readonly OfficeTerm[];
 }
 
 /** The city's own record of what it is called (pol's type, zumind 0110; the host signs it as the city, packages/host cities.ts). */
@@ -54,7 +60,7 @@ export async function readCity(store: RecordClient, did: string): Promise<City> 
     if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
   }
   const { chain } = orderChain(records);
-  return { did, chain, state: cityState(did, chain, invitations) };
+  return { did, chain, state: cityState(did, chain, invitations), terms: officeTerms(did, chain, invitations) };
 }
 
 // ------------------------------------------------------------------ ctx.city
@@ -82,6 +88,12 @@ export interface CityView {
   readonly roles: readonly Role[];
   readonly residents: readonly string[];
   readonly holders: Readonly<Record<Role, readonly string[]>>;
+  /**
+   * Who held which office when (officeTerms; heldAt reads it), to judge a record by the offices of the time it was
+   * signed. ctx.city always gives it (empty until the chain has been read); a view made by hand without the chain
+   * leaves it out, and then only `holders`, the offices now, is known.
+   */
+  readonly terms?: readonly OfficeTerm[];
   /** False until the city's chain has been read once. */
   readonly loaded: boolean;
 }
@@ -100,14 +112,14 @@ export class CityService extends Service implements AppFacing {
 
   readonly [appSurface] = ["now", "refresh"];
   private readonly config: CityConfig;
-  private state: CityState | undefined;
+  private held: City | undefined;
 
   constructor(ctx: Context, config: CityConfig) {
     super(ctx, "city");
     this.config = config;
     // A governance record or an invitation that arrives (or is written here) changes who holds what.
     ctx.on("store/changed", (header) => {
-      if (this.state === undefined || header.to !== this.config.city) return;
+      if (this.held === undefined || header.to !== this.config.city) return;
       if (header.type === ROLE_TYPE || header.type === INVITE_TYPE) void this.fold().catch(() => undefined);
     });
   }
@@ -115,7 +127,7 @@ export class CityService extends Service implements AppFacing {
   /** The city as last read. */
   now(): CityView {
     const me = this.ctx.get("keys")?.did();
-    const state = this.state;
+    const state = this.held?.state;
     const holders = { ...NO_HOLDERS };
     if (state) {
       for (const role of Object.keys(NO_HOLDERS) as Role[]) {
@@ -130,6 +142,7 @@ export class CityService extends Service implements AppFacing {
       roles: me === undefined ? [] : [...(state?.roles.get(me) ?? [])],
       residents: [...(state?.residents ?? [])],
       holders,
+      terms: [...(this.held?.terms ?? [])],
       loaded: state !== undefined,
     };
   }
@@ -145,6 +158,6 @@ export class CityService extends Service implements AppFacing {
 
   private async fold(): Promise<void> {
     const store = this.ctx.get("store");
-    if (store && this.config.city !== "") this.state = (await readCity(store, this.config.city)).state;
+    if (store && this.config.city !== "") this.held = await readCity(store, this.config.city);
   }
 }

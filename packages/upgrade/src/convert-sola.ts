@@ -15,8 +15,11 @@
 // at the cut-over, scripts/export-roster.mjs), exactly the records V0.2
 // counted then, each by its own signer; without it, the newest of each key
 // by anyone (a pick: each signer's newest; a skip: every one). Whether the
-// signer is in office is not judged here: V0.3 counts a setting only from
-// someone in office now (market/sola layer.ts, packages/host sola-intake.ts).
+// signer is in office is not judged here: V0.3 counts a grant (sola/auto) or
+// a follow only from someone in office when signing it (zumind 0152), and the
+// other settings only from someone in office now (market/sola layer.ts,
+// packages/host sola-intake.ts). A grant or a follow signed again here before
+// its signer holds the office again does not count.
 //
 // These are settings, so the city does not read them for anyone (no v02/as,
 // `reading`): an archived grant must never switch the intake on.

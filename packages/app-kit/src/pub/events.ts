@@ -21,9 +21,41 @@
 //   event begins; who is going follows the cap, approval, the hosts' decisions
 //   and their guests; a decline's reason is kept only for a decline.
 //
+// What the city keeps from V0.2 (kinds/v02.ts: v02/as entries and v02/link)
+// is read as readV02 reads it, through the same pure reading (v02ArchiveOf):
+// - An entry counts only when the city signed it to itself. An archived event
+//   stands as V0.2 left it: on the calendar when V0.2 listed it, nobody's to
+//   edit, review or take off, its host list the archive's own. It gives way
+//   once its author signs it again, or the city takes the same event in from
+//   where it came (then the author's own copy gives way too): `here` leads its
+//   ref to that record, and `was` leads back.
+// - A stand-in counts as the DID the city's newest v02/link names for it
+//   where it signs up, decides or checks in, and where a sign-up, a decision,
+//   a check-in or a guest names it; who continues whom is read from the links
+//   in the log so far, not at a place: it is no office. A host list shows its
+//   stand-ins as the city kept them, as calendar() does.
+// - The entries came all at once, in the order the upgrade wrote them, so
+//   their place in the city's order says nothing about V0.2. A decision or a
+//   check-in of the archive is judged within the archive instead, as V0.2's
+//   host list (the archive's ev/hosts) stood at its V0.2 time, and keeps that
+//   judgment wherever its event is now. An entry's time is V0.2's, as the city
+//   kept it; a record its author signed again in an entry's place keeps that
+//   time too, so a sign-up signed again is not late for an event that is over.
+// - An archived review decides nothing: a stand-in holds no office in the
+//   city, and V0.2's verdict is what the city wrote as `listed`. A real event
+//   that took the place of one V0.2 listed is on without a review (listedBefore).
+// - Sign-ups, decisions, check-ins and reviews keyed by a ref that now leads
+//   elsewhere (an archived event's ref, a copy that gave way) count for the
+//   event it leads to, judged as they were where they came. Host lists, edits
+//   and takings-off stay with the record they were about.
+// - The archive's check-ins count as any check-in does (the person came);
+//   kinds/events.ts calendar() does not read them.
+//
 // The state keeps, per path, the records that may be current there and what
 // was judged of each when it came; the facts are read from what each path
-// refers to now. Each record touches the one event it is about.
+// refers to now. Each record touches the one event it is about; a record that
+// can change what the archive says (a v02/* record, a record carrying a V0.2
+// id, the city's own event from elsewhere) touches them all.
 
 import {
   type Binned,
@@ -35,6 +67,7 @@ import {
   type Happening,
   HostLists,
   type HostTurn,
+  hostAt,
   IntakeGrants,
   Joins,
   parseRef,
@@ -44,13 +77,27 @@ import {
   type Standing,
   Trash,
 } from "../kinds/events.ts";
+import {
+  AS_TYPE,
+  LINK_TYPE,
+  type RealRecord,
+  readEntry,
+  standIn,
+  type V02Archive,
+  type V02Entry,
+  type V02Held,
+  type V02Links,
+  v02ArchiveOf,
+  v02IdOf,
+} from "../kinds/v02.ts";
 import { byTime, type CityAt, compareCid, effectiveAt, type LogRecord, type Method } from "./method.ts";
 import { addAt, clonePath, newPath, type Path, pathOf, refersTo } from "./paths.ts";
 
 /** What the method noted of a record when it came. */
 interface Noted {
-  /** Its place in the fold: the how-manyth record the method stepped. */
+  /** Its place in the fold: the how-manyth record the method stepped (-1 for an archive entry). */
   readonly n: number;
+  readonly type: string;
   readonly seq: number | undefined;
   readonly cid: string;
   readonly by: string;
@@ -65,6 +112,12 @@ interface Noted {
   readonly ok: boolean;
   /** For ev/hosts that counts: the list it sets. */
   readonly hosts?: readonly string[];
+  /** The V0.2 record its body says it carries (v02.id), read from the body as signed, fitting or not. */
+  readonly v02?: string;
+  /** For the city's own ev/event: where its body says it was taken in from (src), as signed. */
+  readonly src?: Readonly<Record<string, unknown>>;
+  /** An entry of what the city keeps from V0.2: `by` is its author's stand-in. */
+  readonly archived?: true;
 }
 
 /** One change to an event's host list, at its place in the city's order. */
@@ -97,6 +150,37 @@ export interface EventsState {
   readonly grants: Set<string>;
   /** Facts read since their event last changed. */
   readonly cache: Map<string, EventFacts>;
+  /** The city's v02/as and v02/link records, by path: what it keeps from V0.2, and who continues whom. */
+  readonly kept: Map<string, Path<Kept>>;
+  /** The paths of records whose body says which V0.2 record they carry, by its id (v02.id). */
+  readonly carried: Map<string, Set<string>>;
+  /** The paths of the city's own ev/event records that say where they were taken in from. */
+  readonly own: Set<string>;
+  /** Paths a record carrying a V0.2 id, or the city's own event from elsewhere, was ever at. */
+  readonly marked: Set<string>;
+  /** What the archive says now; worked out again when first read after it may have changed. */
+  view: View | undefined;
+}
+
+/** A v02/as or v02/link record as the reading takes it, and the city's number of it. */
+interface Kept {
+  readonly held: V02Held;
+  readonly seq: number | undefined;
+}
+
+/** What the archive says, worked out from the records so far. */
+interface View {
+  readonly v02: V02Archive;
+  /** The archived events no record took the place of, by the ref the city kept them at. */
+  readonly events: Map<string, { readonly entry: V02Entry; readonly seq: number | undefined }>;
+  /** The archive's sign-ups, decisions and check-ins no record took the place of, by the event they lead to now. */
+  readonly joins: Map<string, Noted[]>;
+  readonly decisions: Map<string, Noted[]>;
+  readonly seen: Map<string, Noted[]>;
+  /** The archive's host list over time, by the ref the city kept its event at. */
+  readonly turns: Map<string, HostChange[]>;
+  /** Records signed again in an entry's place, by CID: the entry's time. */
+  readonly retimed: Map<string, number>;
 }
 
 /** Someone on an event's list, and where they stand. */
@@ -114,6 +198,8 @@ export interface Signup {
   readonly cid: string;
   /** A host put them on the list (body.guests) rather than they signing up. */
   readonly guest: boolean;
+  /** From what the city keeps from V0.2. */
+  readonly archived?: true;
 }
 
 /** A host's word on someone's sign-up (ev/ok). */
@@ -125,6 +211,8 @@ export interface SignupDecision {
   readonly by: string;
   readonly at: number;
   readonly cid: string;
+  /** From what the city keeps from V0.2. */
+  readonly archived?: true;
 }
 
 /** Someone a host saw there (ev/seen). */
@@ -135,6 +223,8 @@ export interface CheckIn {
   readonly by: string;
   readonly how: "scan" | "manual";
   readonly cid: string;
+  /** From what the city keeps from V0.2. */
+  readonly archived?: true;
 }
 
 /** The review that decides an event's standing. */
@@ -174,6 +264,14 @@ export interface EventFacts {
   readonly scope: "public" | "polis" | "link";
   /** Where it was taken in from, for an event from another platform. */
   readonly source: EventSource | undefined;
+  /** What the city keeps from V0.2 in its author's place (a v02/as entry), its author has not signed again: nobody acts on it. */
+  readonly archived?: true;
+  /** For an archived event: whether V0.2 listed it on the city's calendar (it is on the calendar only then). */
+  readonly listed?: boolean;
+  /** A real event that took the place of one V0.2 listed: on without a review. */
+  readonly listedBefore?: true;
+  /** What led to this event before it took their place (V02Archive.was): refs the city kept, V0.2 ids, refs of copies that gave way. */
+  readonly was: readonly string[];
 }
 
 const SCHEMAS: Readonly<Record<string, { fits(body: unknown): boolean }>> = {
@@ -191,7 +289,7 @@ const SCHEMAS: Readonly<Record<string, { fits(body: unknown): boolean }>> = {
 const reviewer = (city: CityAt, did: string): boolean => city.holds(did, "curator") || city.holds(did, "coordinator");
 
 /** The event a record is about, from the record itself; undefined for a removal or a body that does not say. */
-function eventOf(rec: LogRecord, body: Readonly<Record<string, unknown>> | undefined): string | undefined {
+function eventOf(rec: Pick<LogRecord, "type" | "by" | "key">, body: Readonly<Record<string, unknown>> | undefined): string | undefined {
   switch (rec.type) {
     case "ev/event":
       return ref(rec.by, rec.key);
@@ -234,15 +332,64 @@ function hostsNow(state: EventsState, bucket: Bucket): readonly string[] {
   return last?.hosts ?? [parseRef(bucket.ref)?.by ?? ""];
 }
 
+const isMap = (x: unknown): x is Readonly<Record<string, unknown>> => x !== null && typeof x === "object" && !Array.isArray(x);
+
+/** What the archive says may have changed: every event's facts are read again. */
+function unsettle(state: EventsState): void {
+  state.view = undefined;
+  state.cache.clear();
+}
+
+/** One event changed: its facts, and those of the event its ref leads to now, are read again. */
+function touch(state: EventsState, id: string): void {
+  state.cache.delete(id);
+  if (state.view) state.cache.delete(state.view.v02.here(id));
+}
+
+/** A v02/as or v02/link record: only the city's own, to itself, is read (kinds/v02.ts). */
+function keep(state: EventsState, rec: LogRecord, city: CityAt): void {
+  if (rec.by !== city.did || rec.to !== city.did) return;
+  const key = pathOf(rec);
+  // An entry of a type events do not read (most are recordings) is left alone, unless the path holds one they do.
+  const inner = isMap(rec.body) ? rec.body.type : undefined;
+  if (rec.type === AS_TYPE && isMap(rec.body) && !(typeof inner === "string" && Object.hasOwn(ARCHIVED, inner)) && !state.kept.has(key))
+    return;
+  const held: V02Held = {
+    cid: { toString: () => rec.cid },
+    header: { type: rec.type, by: rec.by, to: rec.to, key: rec.key, at: rec.at },
+    body: rec.body ?? undefined,
+  };
+  state.kept.set(key, addAt(state.kept.get(key) ?? newPath<Kept>(), rec, { held, seq: rec.seq }));
+  unsettle(state);
+}
+
 function step(state: EventsState, rec: LogRecord, city: CityAt): void {
   state.city = city.did;
   if (rec.to !== undefined && rec.to !== city.did) return;
+  if (rec.type === AS_TYPE || rec.type === LINK_TYPE) {
+    keep(state, rec, city);
+    return;
+  }
   const schema = SCHEMAS[rec.type];
   if (!schema) return;
   const n = state.n++;
   const key = pathOf(rec);
   const body = rec.body !== null && rec.body !== undefined && schema.fits(rec.body) ? rec.body : undefined;
-  const base = { n, seq: rec.seq, cid: rec.cid, by: rec.by, key: rec.key, at: effectiveAt(rec), signed: rec.at, body };
+  const v02 = v02IdOf(rec.body);
+  const src = rec.type === "ev/event" && rec.by === city.did && isMap(rec.body) && isMap(rec.body.src) ? rec.body.src : undefined;
+  const base = {
+    n,
+    type: rec.type,
+    seq: rec.seq,
+    cid: rec.cid,
+    by: rec.by,
+    key: rec.key,
+    at: effectiveAt(rec),
+    signed: rec.at,
+    body,
+    ...(v02 === undefined ? {} : { v02 }),
+    ...(src === undefined ? {} : { src }),
+  };
 
   if (rec.type === "sola/auto") {
     state.grants.add(key);
@@ -310,7 +457,14 @@ function step(state: EventsState, rec: LogRecord, city: CityAt): void {
     }
     bucket.hosts = now;
   }
-  state.cache.delete(id);
+
+  // A record that carries a V0.2 id may take an entry's place, and the city's own event from elsewhere may take an
+  // archived event's; so may whatever comes after either at its path. It matters only once the city keeps something.
+  if (v02 !== undefined) state.carried.set(v02, (state.carried.get(v02) ?? new Set()).add(key));
+  if (src !== undefined) state.own.add(key);
+  if (v02 !== undefined || src !== undefined) state.marked.add(key);
+  if (state.marked.has(key) && state.kept.size > 0) unsettle(state);
+  else touch(state, id);
 }
 
 function clone(state: EventsState): EventsState {
@@ -322,6 +476,10 @@ function clone(state: EventsState): EventsState {
     for (const [type, keys] of b.paths) byType.set(type, new Set(keys));
     events.set(id, { ref: b.ref, paths: byType, hosts: b.hosts, turns: [...b.turns], byReviewer: b.byReviewer });
   }
+  const kept = new Map<string, Path<Kept>>();
+  for (const [key, path] of state.kept) kept.set(key, clonePath(path));
+  const carried = new Map<string, Set<string>>();
+  for (const [id, keys] of state.carried) carried.set(id, new Set(keys));
   return {
     city: state.city,
     n: state.n,
@@ -330,17 +488,181 @@ function clone(state: EventsState): EventsState {
     events,
     grants: new Set(state.grants),
     cache: new Map(state.cache),
+    kept,
+    carried,
+    own: new Set(state.own),
+    marked: new Set(state.marked),
+    // A view is never changed once worked out; the copy works out its own once it changes.
+    view: state.view,
   };
 }
 
 export const eventsMethod: Method<EventsState> = {
   name: "events",
-  version: 1,
-  classes: ["ev", "sola"],
-  init: () => ({ city: "", n: 0, paths: new Map(), routes: new Map(), events: new Map(), grants: new Set(), cache: new Map() }),
+  // 2: what the city keeps from V0.2 (v02/as, v02/link) is read.
+  version: 2,
+  classes: ["ev", "sola", "v02"],
+  init: () => ({
+    city: "",
+    n: 0,
+    paths: new Map(),
+    routes: new Map(),
+    events: new Map(),
+    grants: new Set(),
+    cache: new Map(),
+    kept: new Map(),
+    carried: new Map(),
+    own: new Set(),
+    marked: new Set(),
+    view: undefined,
+  }),
   step,
   clone,
 };
+
+// ------------------------------------------------------------------ the archive
+
+/** The archive's types whose entries take part in an event's facts, and their schemas. */
+const ARCHIVED: Readonly<Record<string, { fits(body: unknown): boolean }>> = {
+  "ev/event": Events,
+  "ev/hosts": HostLists,
+  "ev/join": Joins,
+  "ev/ok": Decisions,
+  "ev/seen": Seen,
+  "ev/review": Reviews,
+};
+
+/** The current record at a path, when its body has its type's shape. */
+const currentOf = (state: EventsState, key: string): Noted | undefined => {
+  const held = refersTo(state.paths.get(key))?.data;
+  return held?.body === undefined ? undefined : held;
+};
+
+/** The record the person who continues an entry's author signed in its place: of its type, saying its V0.2 id. */
+function signedAgain(state: EventsState, links: V02Links, e: V02Entry): Noted | undefined {
+  const by = links.did(standIn(e.author));
+  for (const key of state.carried.get(e.id) ?? []) {
+    const x = currentOf(state, key);
+    if (x && x.type === e.type && x.by === by && x.v02 === e.id) return x;
+  }
+  return undefined;
+}
+
+function viewOf(state: EventsState): View {
+  if (state.view) return state.view;
+  const city = state.city;
+  const held: V02Held[] = [];
+  const seqOf = new Map<string, number | undefined>();
+  for (const path of state.kept.values()) {
+    const kept = refersTo(path)?.data;
+    if (!kept) continue;
+    held.push(kept.held);
+    seqOf.set(kept.held.cid.toString(), kept.seq);
+  }
+  // The real events the archive is compared with: those that carry a V0.2 id, and the city's own from elsewhere.
+  // The reading reads nothing else of them (kinds/v02.ts again), so their v02 and src are enough.
+  const real: RealRecord[] = [];
+  if (held.length > 0) {
+    const keys = new Set(state.own);
+    for (const set of state.carried.values()) for (const key of set) keys.add(key);
+    for (const key of keys) {
+      const x = refersTo(state.paths.get(key));
+      if (x?.data.type !== "ev/event") continue;
+      real.push({
+        by: x.data.by,
+        key: x.data.key,
+        body: {
+          ...(x.data.v02 === undefined ? {} : { v02: { id: x.data.v02 } }),
+          ...(x.data.src === undefined ? {} : { src: x.data.src }),
+        },
+      });
+    }
+  }
+  const v02 = v02ArchiveOf(held, new Map([["ev/event", real]]), city, ["ev/event"]);
+  const links = v02.links;
+
+  const entries: V02Entry[] = [];
+  for (const h of held) {
+    const e = readEntry(h, city);
+    if (e && Object.hasOwn(ARCHIVED, e.type) && ARCHIVED[e.type]?.fits(e.body) === true) entries.push(e);
+  }
+  entries.sort(byTime);
+
+  // The archived events still standing; and the archive's host lists, as V0.2's own: from the event's first host
+  // while on the list, at V0.2's time (no stand-in holds a reviewer's office).
+  const events = new Map<string, { entry: V02Entry; seq: number | undefined }>();
+  const turns = new Map<string, HostChange[]>();
+  for (const e of entries) {
+    if (e.type === "ev/event") {
+      const kept = ref(standIn(e.author), e.key);
+      if (v02.here(kept) === kept) events.set(kept, { entry: e, seq: seqOf.get(e.cid) });
+    } else if (e.type === "ev/hosts" && parseRef(e.key)) {
+      const first = parseRef(e.key)?.by ?? "";
+      const list = turns.get(e.key) ?? [{ at: Number.NEGATIVE_INFINITY, by: first, hosts: [first] }];
+      const by = standIn(e.author);
+      if (by === first && list.at(-1)?.hosts.includes(first)) {
+        const named = (e.body.hosts as readonly string[]).filter((x) => x !== "");
+        const seq = seqOf.get(e.cid);
+        list.push({ at: e.at, by, hosts: [...new Set([first, ...named])], ...(seq === undefined ? {} : { seq }) });
+      }
+      turns.set(e.key, list);
+    }
+  }
+
+  const joins = new Map<string, Noted[]>();
+  const decisions = new Map<string, Noted[]>();
+  const seen = new Map<string, Noted[]>();
+  const retimed = new Map<string, number>();
+  const put = (map: Map<string, Noted[]>, at: string, x: Noted): void => {
+    const list = map.get(at);
+    if (list) list.push(x);
+    else map.set(at, [x]);
+  };
+  for (const e of entries) {
+    if (e.type === "ev/event" || e.type === "ev/hosts") continue;
+    const again = signedAgain(state, links, e);
+    if (again) {
+      // Its author signed it again: the record stands for the same V0.2 record, at the time the city kept for it.
+      retimed.set(again.cid, e.at);
+      continue;
+    }
+    if (e.type === "ev/review") continue;
+    const by = standIn(e.author);
+    const kept = eventOf({ type: e.type, by, key: e.key }, e.body);
+    if (kept === undefined || !parseRef(kept)) continue;
+    const first = parseRef(kept)?.by ?? "";
+    const list = turns.get(kept) ?? [{ at: Number.NEGATIVE_INFINITY, by: first, hosts: [first] }];
+    const seq = seqOf.get(e.cid);
+    const x: Noted = {
+      n: -1,
+      type: e.type,
+      seq,
+      cid: e.cid,
+      by,
+      key: e.key,
+      at: e.at,
+      signed: e.at,
+      body: e.body,
+      ok: e.type === "ev/join" || hostAt(list, by, e.at),
+      v02: e.id,
+      archived: true,
+    };
+    const now = v02.here(kept);
+    put(e.type === "ev/join" ? joins : e.type === "ev/ok" ? decisions : seen, now, x);
+  }
+  state.view = { v02, events, joins, decisions, seen, turns, retimed };
+  return state.view;
+}
+
+/** Where the event a ref names is now: the record that took its place, or the ref itself. */
+export function hereOf(state: EventsState, id: string): string {
+  return viewOf(state).v02.here(id);
+}
+
+/** Who continues which V0.2 identity, as the city's v02/link records so far say. */
+export function v02Links(state: EventsState): V02Links {
+  return viewOf(state).v02.links;
+}
 
 // ------------------------------------------------------------------ reading
 
@@ -363,6 +685,7 @@ interface Act {
   readonly cid: string;
   readonly by: string;
   readonly why?: string;
+  readonly archived?: true;
 }
 const RANK: Readonly<Record<Act["kind"], number>> = { add: 0, join: 0, ok: 1, no: 1 };
 
@@ -373,12 +696,22 @@ function signupsOf(
   contentCid: string,
   joins: readonly Noted[],
   decisions: readonly SignupDecision[],
+  who: (did: string) => string,
 ): Signup[] {
   const acts: Act[] = [];
-  for (const j of joins) acts.push({ kind: "join", who: j.by, at: j.at, cid: j.cid, by: j.by });
-  for (const g of content?.guests ?? []) acts.push({ kind: "add", who: g.who, at: g.at, cid: contentCid, by: contentBy });
+  for (const j of joins)
+    acts.push({ kind: "join", who: who(j.by), at: j.at, cid: j.cid, by: who(j.by), ...(j.archived ? { archived: true } : {}) });
+  for (const g of content?.guests ?? []) acts.push({ kind: "add", who: who(g.who), at: g.at, cid: contentCid, by: who(contentBy) });
   for (const d of decisions)
-    acts.push({ kind: d.ok ? "ok" : "no", who: d.who, at: d.at, cid: d.cid, by: d.by, ...(d.ok ? {} : { why: d.why ?? "" }) });
+    acts.push({
+      kind: d.ok ? "ok" : "no",
+      who: d.who,
+      at: d.at,
+      cid: d.cid,
+      by: d.by,
+      ...(d.ok ? {} : { why: d.why ?? "" }),
+      ...(d.archived ? { archived: true } : {}),
+    });
   acts.sort((a, b) => a.at - b.at || RANK[a.kind] - RANK[b.kind] || compareCid(a.cid, b.cid));
 
   const start = content?.start ?? Number.POSITIVE_INFINITY;
@@ -424,41 +757,148 @@ function signupsOf(
   }
 
   const out: Signup[] = [];
-  for (const [who, p] of lives) {
+  for (const [person, p] of lives) {
     if (p.state !== "" && p.act)
-      out.push({ who, status: p.state, at: p.act.at, by: p.act.by, cid: p.act.cid, guest: p.act.kind === "add" });
+      out.push({
+        who: person,
+        status: p.state,
+        at: p.act.at,
+        by: p.act.by,
+        cid: p.act.cid,
+        guest: p.act.kind === "add",
+        ...(p.act.archived ? { archived: true } : {}),
+      });
   }
-  // A sign-up that was not taken stays a fact: after it began, or with no room.
-  for (const j of joins) {
-    if (lives.get(j.by)?.state) continue;
-    out.push({ who: j.by, status: j.at >= start ? "late" : "full", at: j.at, by: j.by, cid: j.cid, guest: false });
+  // A sign-up that was not taken stays a fact: after it began, or with no room. One per person: the first.
+  const told = new Set<string>();
+  for (const j of [...joins].sort(byTime)) {
+    const person = who(j.by);
+    if (lives.get(person)?.state || told.has(person)) continue;
+    told.add(person);
+    out.push({
+      who: person,
+      status: j.at >= start ? "late" : "full",
+      at: j.at,
+      by: person,
+      cid: j.cid,
+      guest: false,
+      ...(j.archived ? { archived: true } : {}),
+    });
   }
   return out.sort(byTime);
 }
 
 /** Who came: per person, the first check-in by a host at its place that stands; an undo takes back those before it. */
-function checkinsOf(seen: readonly Noted[]): CheckIn[] {
+function checkinsOf(seen: readonly Noted[], who: (did: string) => string): CheckIn[] {
   const out = new Map<string, CheckIn>();
   for (const x of [...seen].sort(byTime)) {
     const body = x.body as { who: string; how?: "scan" | "manual"; undo?: boolean };
-    if (body.undo === true) out.delete(body.who);
-    else if (!out.has(body.who)) out.set(body.who, { who: body.who, at: x.at, by: x.by, how: body.how ?? "manual", cid: x.cid });
+    const person = who(body.who);
+    if (body.undo === true) out.delete(person);
+    else if (!out.has(person))
+      out.set(person, {
+        who: person,
+        at: x.at,
+        by: who(x.by),
+        how: body.how ?? "manual",
+        cid: x.cid,
+        ...(x.archived ? { archived: true } : {}),
+      });
   }
   return [...out.values()].sort(byTime);
 }
 
-function work(state: EventsState, bucket: Bucket): EventFacts {
-  const id = bucket.ref;
+function decisionsOf(list: readonly Noted[], who: (did: string) => string): SignupDecision[] {
+  return list
+    .map((x) => {
+      const d = x.body as { who: string; ok: boolean; why?: string };
+      return {
+        who: who(d.who),
+        ok: d.ok,
+        why: d.ok ? undefined : (d.why ?? "").trim() || undefined,
+        by: who(x.by),
+        at: x.at,
+        cid: x.cid,
+        ...(x.archived ? { archived: true as const } : {}),
+      };
+    })
+    .sort(byTime);
+}
+
+/** The types whose records follow a ref to where its event is now (a sign-up, a decision, a check-in, a review). */
+const FOLLOW = ["ev/join", "ev/ok", "ev/seen", "ev/review"] as const;
+
+function work(state: EventsState, id: string): EventFacts | undefined {
+  const view = viewOf(state);
+  const bucket = state.events.get(id);
+  const kept = view.events.get(id);
+  const own = bucket ? currentAt(state, bucket.paths.get("ev/event"))[0] : undefined;
+  if (!bucket && !kept) return undefined;
+  const who = (did: string): string => view.v02.links.did(did);
+  const timed = (x: Noted): Noted => {
+    const at = view.retimed.get(x.cid);
+    return at === undefined ? x : { ...x, at };
+  };
+  const was = view.v02.was(id);
+  // The records about this event: its own, and those keyed by a ref that leads here now.
+  const from = [bucket, ...was.map((r) => state.events.get(r))].filter((b): b is Bucket => b !== undefined);
+  const about = (type: (typeof FOLLOW)[number]): Noted[] => from.flatMap((b) => currentAt(state, b.paths.get(type))).map(timed);
+  const archive = (map: Map<string, Noted[]>): Noted[] => map.get(id) ?? [];
   const { by: host, key } = parseRef(id) ?? { by: "", key: "" };
-  const event = currentAt(state, bucket.paths.get("ev/event"))[0];
+
+  const decisions = decisionsOf(
+    [...about("ev/ok"), ...archive(view.decisions)].filter((x) => x.ok),
+    who,
+  );
+  const joins = [...about("ev/join"), ...archive(view.joins)];
+  const checkins = checkinsOf(
+    [...about("ev/seen"), ...archive(view.seen)].filter((x) => x.ok),
+    who,
+  );
+
+  if (own === undefined && kept !== undefined) {
+    // What the city keeps from V0.2 stands as V0.2 left it: no edit, review or taking-off is read for it.
+    const { entry, seq } = kept;
+    const content = entry.body as EventBody;
+    const turns = view.turns.get(id) ?? [{ at: Number.NEGATIVE_INFINITY, by: host, hosts: [host] }];
+    const cancelled = content.cancelled === true || content.state === "cancelled";
+    const standing: Standing = entry.listed !== true ? "pending" : cancelled ? "cancelled" : "on";
+    return {
+      ref: id,
+      host,
+      key,
+      record: { cid: entry.cid, at: entry.at, seq },
+      content,
+      contentBy: host,
+      contentAt: entry.at,
+      contentCid: entry.cid,
+      hosts: turns.at(-1)?.hosts ?? [host],
+      turns: [...turns],
+      standing,
+      review: undefined,
+      binned: undefined,
+      signups: signupsOf(content, host, entry.cid, joins, decisions, who),
+      decisions,
+      checkins,
+      scope: content.scope ?? "public",
+      source: content.src,
+      archived: true,
+      listed: entry.listed === true,
+      was,
+    };
+  }
+  if (!bucket) return undefined;
+
+  const event = own;
   const edits = currentAt(state, bucket.paths.get("ev/edit")).filter((x) => x.ok);
   const shown = event ? newest([event, ...edits]) : undefined;
   const content = shown?.body as EventBody | undefined;
 
-  const review = newest(currentAt(state, bucket.paths.get("ev/review")).filter((x) => x.ok));
+  const review = newest(about("ev/review").filter((x) => x.ok));
   const reviewBody = review?.body as { ok: boolean; why?: string } | undefined;
   const trash = newest(currentAt(state, bucket.paths.get("ev/trash")).filter((x) => x.ok));
   const binned = trash && (trash.body as { on: boolean }).on ? { by: trash.by, at: trash.at } : undefined;
+  const listedBefore = event !== undefined && view.v02.listedBefore({ by: event.by, body: { v02: { id: event.v02 } } });
 
   const scope = content?.scope ?? "public";
   const cancelled = content?.cancelled === true || content?.state === "cancelled";
@@ -466,17 +906,8 @@ function work(state: EventsState, bucket: Bucket): EventFacts {
   // An event only for those with the link is not on any calendar to review.
   if (scope === "link") standing = "on";
   else if (reviewBody) standing = reviewBody.ok ? "on" : "declined";
-  else standing = bucket.byReviewer || (event !== undefined && takenIn(state, event)) ? "on" : "pending";
+  else standing = bucket.byReviewer || listedBefore || (event !== undefined && takenIn(state, event)) ? "on" : "pending";
   if (standing === "on" && cancelled) standing = "cancelled";
-
-  const decisions: SignupDecision[] = currentAt(state, bucket.paths.get("ev/ok"))
-    .filter((x) => x.ok)
-    .map((x) => {
-      const d = x.body as { who: string; ok: boolean; why?: string };
-      return { who: d.who, ok: d.ok, why: d.ok ? undefined : (d.why ?? "").trim() || undefined, by: x.by, at: x.at, cid: x.cid };
-    })
-    .sort(byTime);
-  const joins = currentAt(state, bucket.paths.get("ev/join"));
 
   return {
     ref: id,
@@ -492,40 +923,51 @@ function work(state: EventsState, bucket: Bucket): EventFacts {
     standing,
     review: review && reviewBody ? { ok: reviewBody.ok, why: reviewBody.why, by: review.by, at: review.at, cid: review.cid } : undefined,
     binned,
-    signups: signupsOf(content, shown?.by ?? host, shown?.cid ?? "", joins, decisions),
+    signups: signupsOf(content, shown?.by ?? host, shown?.cid ?? "", joins, decisions, who),
     decisions,
-    checkins: checkinsOf(currentAt(state, bucket.paths.get("ev/seen")).filter((x) => x.ok)),
+    checkins,
     scope,
     source: content?.src,
+    ...(listedBefore ? { listedBefore: true as const } : {}),
+    was,
   };
 }
 
-/** The facts of one event, by ref; undefined when no record about it has come. */
+/**
+ * The facts of one event, by ref; undefined when no record about it has come. A ref that leads elsewhere now (an
+ * archived event its author signed again, a copy that gave way to the city's own record) gives the facts of where
+ * it leads, under that ref.
+ */
 export function eventFacts(state: EventsState, id: string): EventFacts | undefined {
-  const cached = state.cache.get(id);
+  const now = viewOf(state).v02.here(id);
+  const cached = state.cache.get(now);
   if (cached) return cached;
-  const bucket = state.events.get(id);
-  if (!bucket) return undefined;
-  const facts = work(state, bucket);
-  state.cache.set(id, facts);
+  const facts = work(state, now);
+  if (facts) state.cache.set(now, facts);
   return facts;
 }
 
-/** The facts of every event some record is about, those whose own record is gone included. */
+/** The facts of every event some record is about, those whose own record is gone and the archived ones included; once each, under the ref it has now. */
 export function allEvents(state: EventsState): EventFacts[] {
-  return [...state.events.keys()].map((id) => eventFacts(state, id) as EventFacts);
+  const view = viewOf(state);
+  const ids = new Set<string>();
+  for (const id of state.events.keys()) if (view.v02.here(id) === id) ids.add(id);
+  for (const id of view.events.keys()) ids.add(id);
+  return [...ids].map((id) => eventFacts(state, id)).filter((f): f is EventFacts => f !== undefined);
 }
 
 /**
  * The calendar as kinds/events.ts calendar() gives it, read from the facts: an
  * event its host took away (state removed) is left out, and so is one taken off
- * every app unless `keepBinned`. `joined` is who signed up and was taken (going,
- * waiting or turned down), in the order they signed up; `seen` who came.
+ * every app unless `keepBinned`, and an archived one V0.2 did not list. `joined`
+ * is who signed up and was taken (going, waiting or turned down), in the order
+ * they signed up; `seen` who came.
  */
 export function happenings(state: EventsState, opts: { readonly keepBinned?: boolean } = {}): Happening[] {
   const out: Happening[] = [];
   for (const f of allEvents(state)) {
     if (!f.record || !f.content || f.content.state === "removed") continue;
+    if (f.archived && f.listed !== true) continue;
     if (f.binned && !opts.keepBinned) continue;
     out.push({
       ref: f.ref,
@@ -541,6 +983,7 @@ export function happenings(state: EventsState, opts: { readonly keepBinned?: boo
       seen: f.checkins.map((x) => x.who),
       hosts: f.hosts,
       ...(f.binned ? { binned: f.binned } : {}),
+      ...(f.archived ? { archived: true as const } : {}),
     });
   }
   return out.sort((a, b) => a.body.start - b.body.start);

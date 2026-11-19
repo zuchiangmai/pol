@@ -20,9 +20,12 @@
 // Anyone can sign any of these, so offices are judged where records are
 // read: a review counts only from someone who holds the office now; an edit,
 // a check-in or a decision only from someone on the event's host list when
-// they signed it (hostsOf); a taking-off only from someone who may review now.
+// they signed it (hostsOf); a taking-off only from someone who may review now;
+// an intake grant (sola/auto) from someone who could review when they signed
+// it (reviewerAt).
 
 import type { CityView } from "@pol/device";
+import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
@@ -234,22 +237,50 @@ export interface Happening {
 export const reviewersOf = (city: CityView): Set<string> => new Set([...city.holders.curator, ...city.holders.coordinator]);
 
 /**
+ * Whether `did` could review the city's events at `at`: a curator or coordinator once the governance records signed
+ * by then were applied (CityView.terms). A view made without the chain knows only the offices now, and answers by them.
+ */
+export function reviewerAt(city: CityView, did: string, at: number): boolean {
+  const terms = city.terms;
+  if (terms === undefined) return city.holders.curator.includes(did) || city.holders.coordinator.includes(did);
+  return heldAt(terms, did, "curator", at) || heldAt(terms, did, "coordinator", at);
+}
+
+/**
+ * The newest record of each key among those whose signer could review the city's events when they signed it
+ * (reviewerAt). Such a record keeps counting after its signer leaves office, until a newer one that counts takes its
+ * place; one signed by someone who could not review then never counts, even once they are appointed. What each path
+ * refers to is the store's: its signer's newer record, or a removal, replaces it there.
+ */
+export function newestByReviewers<T>(city: CityView, items: readonly Item<T>[]): Map<string, Item<T>> {
+  const out = new Map<string, Item<T>>();
+  for (const item of items) {
+    if (!reviewerAt(city, item.by, item.at)) continue;
+    const had = out.get(item.key);
+    if (!had || item.at > had.at || (item.at === had.at && item.cid > had.cid)) out.set(item.key, item);
+  }
+  return out;
+}
+
+/**
  * A group's automatic intake from Social Layer (market/sola's sola/auto, key: the group's id). `key` names the taker:
- * the city's own DID, whose host signs the events it takes in (packages/host sola-intake.ts).
+ * the city's own DID, whose host signs the events it takes in (packages/host sola-intake.ts). The grant that holds for
+ * a group is the newest whose signer could review when they signed it (newestByReviewers).
  */
 export const IntakeGrants = record("sola/auto", s.object({ on: s.boolean(), key: s.optional(s.string(512)) }));
 
 /**
  * Whether an event the city itself signed is on the calendar without a review: it was taken in from a Social Layer
- * group, and the intake grant for that group holds now, that is, the newest sola/auto for the group by a curator or
- * coordinator in office now is on and hands the intake to this city. As V0.2 listed what its intake key signed
- * (lib/ev.js: review "ok" for autoBy). Without such a grant it waits for a review like any other.
+ * group, and the intake grant for that group holds, that is, the newest sola/auto for the group by someone who could
+ * review the city's events when they signed it (newestByReviewers) is on and hands the intake to this city. Its signer
+ * may have left office since (zumind 0152). As V0.2 listed what its intake key signed (lib/ev.js: review "ok" for
+ * autoBy). Without such a grant it waits for a review like any other.
  */
 export function takenInNow(city: CityView, event: Item<EventBody>, grants: readonly Item<{ on: boolean; key?: string }>[]): boolean {
   const gid = event.body.src?.gid;
   if (event.by !== city.did || gid === undefined || gid === "") return false;
-  const office = reviewersOf(city);
-  const grant = grants.filter((g) => g.key === gid && office.has(g.by)).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))[0];
+  const forGroup = grants.filter((g) => g.key === gid);
+  const grant = newestByReviewers(city, forGroup).get(gid);
   return grant?.body.on === true && grant.body.key === city.did;
 }
 

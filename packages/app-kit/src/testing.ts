@@ -13,6 +13,7 @@ import type { CityView, FileState, HeldRecord, RecordQuery, SlotComponent, View,
 import {
   blobRef,
   type Header,
+  type OfficeTerm,
   type RecordInput,
   type Role,
   randomSecretKey,
@@ -103,6 +104,11 @@ export interface TestDevice {
   as(did: string, roles?: readonly Role[], resident?: boolean): void;
   /** Says who else holds an office in the city, besides the person signed in. */
   office(role: Role, dids: readonly string[]): void;
+  /**
+   * Says who held which office when (CityView.terms, as the device works it out from the city's chain). Until it is
+   * said, the view has none, and an office at a time is read as the offices now.
+   */
+  terms(list: readonly OfficeTerm[]): void;
   /** Moves the clock forward. */
   tick(ms: number): void;
   /**
@@ -194,6 +200,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     return held;
   };
   const others: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
+  let terms: readonly OfficeTerm[] | undefined;
   const holding = (role: Role): string[] => [...new Set([...others[role], ...(roles.includes(role) ? [me] : [])])];
 
   const keep = (by: string, input: Pick<WriteInput, "type" | "key" | "to" | "at">, body: ValueMap | undefined, waits = false): void => {
@@ -230,6 +237,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     roles,
     residents: options.residents ?? [me],
     holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
+    ...(terms ? { terms } : {}),
     loaded: true,
   });
 
@@ -390,6 +398,9 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     },
     office(role, dids) {
       others[role] = dids;
+    },
+    terms(list) {
+      terms = [...list];
     },
     tick: (ms) => {
       now += ms;
