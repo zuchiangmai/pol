@@ -69,6 +69,11 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<FIRST_COORDINATOR_DID>` | 第一位协调者的 did:zu，可多个，逗号隔开。身份要在正式目录里：本人在 V0.3 上线后升级或新建才有，所以第一次上线可以留空（`FIRST_COORDINATOR_DID=`，任命名单为空），本人有了 DID 再填上，跑 `deploy.sh --layer-only` | `layer.json` |
 | `<V02_DATA_DIR>` | V0.2 落盘目录的绝对路径（仓库里默认是服务用户家目录下的 `hub-data`） | `deploy.sh --first` |
 | `<V02_UNITS>` | V0.2 的 systemd 单元，空格隔开（仓库里是 `site.service iroh-relay.service`） | `deploy.sh --first`、`rollback.sh --to-v02` |
+| `<V02_IMPORT_KEEP>` | 导入用的 V0.2 数据副本（机器上，服务用户读得到；RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/v02`） | `layer.json` 的 `upgrade` 一行 |
+| `<V02_CITY>` | V0.2 城号（64 位十六进制，`export-roster.mjs` 打出的 `city`） | 同上 |
+| `<V02_ROSTER>` | `export-roster.mjs` 导出的名册，放在机器上的路径 | 同上 |
+
+三个 `V02_` 都空着（或不写）时，`upgrade` 一行不进渲染好的层，照 `pol-host` 组合包关着；填就三个都填，只填一部分会报错。导入怎么做、什么时候做见 RUNBOOK「导入 V0.2 的数据」；`deploy.sh --import-dry-run` 在数据副本上先演一遍。
 
 `scripts/render-layer.ts` 把 `layer.json` 里整串是 `<名字>` 的值换掉，缺一个、形状不对（目录不是 https、DID 不是 did:zu）就报错，不出文件；渲染好的层再经 `parseLayer` 校验。
 

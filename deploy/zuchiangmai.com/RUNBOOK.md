@@ -19,7 +19,7 @@
    查：`git log -1 origin/main` 就是这个提交；预览首页、`/.well-known/zu-svc` 都 200。
 2. 【开发者】在干净的检出里跑 `scripts/rehearse-release.sh`。
    查：最后一行是 `rehearsal passed; nothing left behind`。
-3. 【运营者】答 README「要问运营者的」七条，答案交给负责人；照 `values.example.env` 填 `~/.config/pol/zuchiangmai.com.env`。`FIRST_COORDINATOR_DID` 先留空（协调者上线后才有 did:zu）。
+3. 【运营者】答 README「要问运营者的」七条，答案交给负责人；照 `values.example.env` 填 `~/.config/pol/zuchiangmai.com.env`。`FIRST_COORDINATOR_DID` 先留空（协调者上线后才有 did:zu）；`V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER` 也先留空（导入在切换之后，见「导入 V0.2 的数据」），三个都空时 `upgrade` 这一行是关着的。在自己的机器上准备一份 sibian-os 的检出，切到 V0.2 线上跑的那个提交（`git -C <检出> checkout <提交>`），导出名册要用。
    查：`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env` 打出渲染好的层，没有报错。
 4. 【运营者】确认机器：SSH 进得去、`sudo -n true` 不问密码、服务用户存在、`/srv` 所在的盘空间大于 V0.2 落盘目录的两倍、80 端口没被占（装 nginx 时它的默认站点先起在 80）。
    查：`ssh <PROD_SSH_HOST> 'sudo -n true && df -h /srv && sudo du -sh <V02_DATA_DIR>'`。
@@ -59,6 +59,7 @@
 4. 【运营者】核对备份，把它拷出机器：
    `ssh <PROD_SSH_HOST> sudo bash /srv/pol/deploy/zuchiangmai.com/backup.sh --verify /srv/pol-backups/v02-<时间> <V02_DATA_DIR>`，再 `rsync` 到机器外。
    查：打出 `matches its manifest` 和 `is unchanged since the backup`。
+4a. 【运营者、负责人】导入 V0.2 的数据，照下一节「导入 V0.2 的数据」做完再往下走。导入以前不发「已完成」通知：居民先打开也不要紧（他的设备上的升级会等城签了名册再转记录），但城还不认他的旧身份。
 5. 【负责人】用一台装过 V0.2 的设备打开 https://zuchiangmai.com。
    查：先短暂看到旧页面，随后自己重新载入成新版；新版提示升级；升级后身份在，`/@名字` 打得开。用一台没打开过的设备（或无痕窗口）再打开一次，首页直接是新版。
 6. 【负责人】断网再打开一次（本地优先，zumind 0143）。
@@ -76,6 +77,65 @@
 9. 【运营者】看一小时：`ssh <PROD_SSH_HOST> 'journalctl -u pol -f'` 和 nginx 的 `error.log`。
    查：没有反复重启（`systemctl show pol -p NRestarts` 是 0），没有成片的 5xx。
 10. 【负责人】发「已完成」通知（下面那段的最后一句换成「已经升级完成」）。
+
+## 导入 V0.2 的数据
+
+把 V0.2 城里的记录封存到 V0.3、签名册、让居民升级后拿回身份和角色（`packages/upgrade/README.md`）。只往 `/srv/pol-data` 里加城签的记录：`v02/record`（原样封存）、`v02/roster`、`pol/city`（城还没有名字时），和居民来升级时的准入、角色（`city/role`）。V0.2 的落盘目录和它的备份只读，从不写。
+
+1. 【运营者】备份已经有了：当天第 3 步 `deploy.sh --first` 打出的 `/srv/pol-backups/v02-<时间>`，第 4 步核对过、拷到了机器外的 `<本地副本>`。
+   查：第 4 步打出过 `matches its manifest` 和 `is unchanged since the backup`。
+2. 【运营者】在自己的机器上，用 V0.2 自己的代码导出名册（只读本地副本）：
+
+   ```sh
+   node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <本地副本> --out roster.json
+   ```
+
+   落盘目录里不止一座城时，它列出各城，加 `--city <城号>` 再跑。
+   查：最后一行 JSON 的 `name` 是城的名字；`members` 和 V0.2 城里的居民数一样；`roles` 里协调者、策展人的人数对；`notTaken`（V0.2 自己也不收的）只有几条；`items` 有素材的件数。把 `city` 记下，就是 `V02_CITY`。
+3. 【运营者】把导入用的副本和名册放到机器上，给服务用户读（只拷记录、文件和 did:webvh 的见证，不拷 V0.2 的钥匙）：
+
+   ```sh
+   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/ /srv/pol-upgrade/v02/'
+   scp roster.json <PROD_SSH_HOST>:/tmp/roster.json
+   ssh <PROD_SSH_HOST> 'sudo mv /tmp/roster.json /srv/pol-upgrade/roster.json && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade && sudo chmod -R go-rwx /srv/pol-upgrade'
+   ```
+
+   值文件里写上 `V02_IMPORT_KEEP=/srv/pol-upgrade/v02`、`V02_CITY=<城号>`、`V02_ROSTER=/srv/pol-upgrade/roster.json`。
+   查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02/did'` 里没有 `witness.key`、`city.key`；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A6 '"upgrade"'` 打出这三个值。
+4. 【运营者】先在数据的副本上演一遍：
+
+   ```sh
+   deploy/zuchiangmai.com/deploy.sh --import-dry-run
+   ```
+
+   线上这一份发布在侧端口、在 `/srv/pol-data` 的副本上跑一次导入，打出 `[upgrade]` 的日志和报告，报告存在本地的 `upgrade-report.<时间>.json`，副本随后删掉。线上的数据不动。
+5. 【负责人、运营者】两个人一起读报告，按下表定去不去：
+
+   | 报告里的 | 去 | 不去（先查清楚） |
+   |---|---|---|
+   | `refused`（V0.2 的规矩下验不过的行） | 空，或每一条都说得清（比如断电写坏的半行） | 有说不清的 |
+   | `archived.failed`、`files.failed` | 都是 0 | 不是 0 |
+   | `archived.signed` | 和 `records` 减去 `withheld` 各项之和相等 | 不等 |
+   | `withheld`（不公开、不封存的）：`self`、`held`、`private`、`dropped` | 和 V0.2 里的大致对得上（封给自己的、暂扣的分数、不公开和删掉的素材） | 明显多出一截 |
+   | `withheld.undecided`、`leftOut.undecided` | 0 | 不是 0：名册是旧的导出，重做第 2 步 |
+   | `itemVerdicts` | `true` | `false`：同上 |
+   | `leftOut`、`left`（不转给作者重签的素材：`hidden`、`private`、`dropped`） | 每一件都是 V0.2 里确实隐藏、不公开、删掉的 | 有一件在 V0.2 里看得到 |
+   | `roster` | `signed` | `failed` |
+   | `name` | `signed`，或 `kept`（运营者在 `cities` 一行写了名字） | `none` |
+   | `people` | 人数是名册成员加写过公开记录的人；名册上的人的 `roles` 和 V0.2 一样 | 少了人、角色不对 |
+
+   查：负责人点头，说「去」。
+6. 【运营者】真的导入：值文件就是第 3 步填好的那份，
+
+   ```sh
+   deploy/zuchiangmai.com/deploy.sh --layer-only
+   ```
+
+   查：`curl -s https://zuchiangmai.com/.well-known/pol-upgrade/report` 的 `records`、`archived.signed`、`withheld`、`leftOut` 和演练的那份一样（第一次跑，`archived.same` 是 0）。日志里 `[upgrade] V0.2: …`。以后主机每次启动都会再读一遍，签的是 0（`archived.same` 等于上一次的 `signed`）。
+7. 【负责人】告诉居民（下面「通知居民的话」的升级那一段）：用原来那台设备（V0.2 里用的浏览器）打开 zuchiangmai.com，按「升级」；升级完在「护照」里申请入城，城照名册自动准入，原来的协调者、策展人、邀请人角色几秒内回来。他在 V0.2 写的告示、活动、报名、素材、名片由他自己的设备重签；指着别人的（报名别人的活动、评别人的素材）等那个人也升级了再补上，每次打开页面都会补。
+   查：一位居民升级后，`curl -s https://zuchiangmai.com/.well-known/pol-upgrade/link/<他的 V0.2 身份号>` 是 `{"state":"linked",…}`；是 `refused` 的，`code` 说明为什么（`packages/upgrade/README.md`「升级的回答」，比如 `key-not-current`：他用的是换钥匙以前的旧设备，要换现在那台）。
+
+导入的回滚：导入只往 `/srv/pol-data` 加城签的记录，V0.2 的数据从没被写过，回 V0.2（`rollback.sh --to-v02`）照旧。只想停下导入：把值文件里三个 `V02_` 清空，`deploy.sh --layer-only`，`upgrade` 这一行就关了，不再准入新来的人；已经签了的记录不删（记录只追加），留着无害。导入的副本 `/srv/pol-upgrade` 等 V0.3 稳定后再删（**待负责人定**），里面没有钥匙。
 
 ## 以后每次上线
 
@@ -107,4 +167,4 @@ V0.2 的落盘目录本身坏了（切换时只读过它，正常不会）：停
 
 ## 通知居民的话
 
-> 城邦将在 <日期> <时间>（<时区>）升级到新版，期间大约 <分钟数> 分钟打不开。升级后，请用你原来那台设备打开 zuchiangmai.com，按提示把身份升级过来；你的身份和记录在你自己的设备上，升级不会删除它们。旧版的邀请链接、活动链接会失效，需要的请重新索取。有问题请找 <联系人或渠道>。
+> 城邦将在 <日期> <时间>（<时区>）升级到新版，期间大约 <分钟数> 分钟打不开。升级后，请用你原来在城邦里用的那台设备（同一个浏览器）打开 zuchiangmai.com，按「升级」把身份升级过来，然后在「护照」里申请入城：城会认出你，原来的角色也会回来。你在旧版写的告示、活动、素材由你自己的设备重新签上；你的身份和记录在你自己的设备上，升级不会删除它们。如果你换过钥匙，请用换了以后的那台设备。旧版的邀请链接、活动链接会失效，需要的请重新索取。有问题请找 <联系人或渠道>。

@@ -14,6 +14,7 @@
 
 import type { ValueMap } from "@pol/zu";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
+import type { ItemVerdict } from "./records.ts";
 import { isId } from "./v02.ts";
 
 export interface ConvertContext {
@@ -27,6 +28,12 @@ export interface ConvertContext {
   readonly withheld: ReadonlyMap<string, Withheld>;
   /** The roster's members: only their own cards are carried. None: everyone's. */
   readonly members?: ReadonlySet<string>;
+  /**
+   * V0.2's own verdict on each archive item (the roster's `items`). Without
+   * it, an item someone other than its author hid or opened is undecided:
+   * V0.2 counted such a mark only from people in office then.
+   */
+  readonly items?: ReadonlyMap<string, ItemVerdict>;
 }
 
 /** A record for an old identity's new DID to sign. */
@@ -50,9 +57,22 @@ export interface Waiting {
   readonly needs: readonly string[];
 }
 
+/** Why an archive item is left out of the conversion. */
+export type LeftOut = "hidden" | "private" | "dropped" | "undecided";
+
+/** An archive item of the author's that is not signed again, and why (the report counts them). */
+export interface Left {
+  readonly author: string;
+  readonly type: string;
+  readonly from: readonly string[];
+  readonly why: LeftOut;
+}
+
 export interface Plan {
   readonly done: readonly Conversion[];
   readonly waiting: readonly Waiting[];
+  /** Archive items left out for being hidden, private, deleted, or undecided. */
+  readonly left?: readonly Left[];
 }
 
 /** The V0.2 types read by a converter. Everything else is archived only. */
@@ -108,10 +128,141 @@ function groups(list: readonly Kept[], keyOf: (r: Kept) => string | undefined): 
   return out;
 }
 
+const HEX = /^[0-9a-f]{64}$/;
+/** V0.2's poster colours and patterns (src/lib/ev.js TINTS, MOTIFS), its keepsake frames and picture. */
+const TINTS = ["wine", "brick", "amber", "olive", "pine", "teal", "ocean", "plum"];
+const MOTIFS = ["rings", "stripes", "dots", "grid", "waves", "colonnade"];
+const FRAMES = ["stamp", "badge"];
+const MEDAL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+const USES = ["ask", "say", "poll", "group"];
+/** Fields of a V0.2 event that need V0.2's offices at the time, or another platform, to mean anything; V0.3 gets none of them. */
+const OFFICE_FIELDS = ["host", "src", "srcHosts", "image", "stateFrom"];
+
+const validTz = (tz: unknown): tz is string => {
+  if (typeof tz !== "string" || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+const people = (list: unknown, max: number): string[] =>
+  [...new Set((Array.isArray(list) ? list : []).filter((x): x is string => typeof x === "string" && HEX.test(x)))].slice(0, max);
+
+/** V0.2's tags (src/lib/ev.js cleanTags): trimmed, at most 20 characters, no case-insensitive repeats, at most 3. */
+function cleanTags(list: unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const x of list) {
+    let t = typeof x === "string" ? [...x.trim()].slice(0, 20).join("").trim() : "";
+    // V0.3 counts UTF-16 units: a tag of 20 characters outside the BMP is cut further.
+    while (t.length > 20) t = [...t].slice(0, -1).join("");
+    const k = t.toLowerCase();
+    if (!t || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+interface AgendaPart {
+  readonly at: number;
+  readonly title: string;
+  readonly who: string;
+  readonly by?: string;
+  readonly use?: string;
+}
+
+/** V0.2's agenda (src/lib/ev.js cleanAgenda): parts with a time, at most 50, in time order. */
+function cleanAgenda(list: unknown[]): AgendaPart[] {
+  return list
+    .filter(
+      (x): x is Record<string, unknown> => x !== null && typeof x === "object" && whole((x as Record<string, unknown>).at) !== undefined,
+    )
+    .slice(0, 50)
+    .map((x) => ({
+      at: whole(x.at) as number,
+      title: typeof x.title === "string" ? x.title.slice(0, 120) : "",
+      who: typeof x.who === "string" ? x.who.slice(0, 80) : "",
+      ...(typeof x.by === "string" && HEX.test(x.by) ? { by: x.by } : {}),
+      ...(typeof x.use === "string" && USES.includes(x.use) ? { use: x.use } : {}),
+    }))
+    .sort((a, b) => a.at - b.at);
+}
+
+/** An event as its author last left it, field by field as V0.2's ev.js `apply` reads its record and the author's edits. */
+function eventState(r: Kept, edits: readonly Kept[]) {
+  const e = {
+    title: "",
+    about: "",
+    place: "",
+    start: Math.round(r.rec.e.at),
+    end: undefined as number | undefined,
+    tz: "UTC",
+    agenda: [] as AgendaPart[],
+    cover: "",
+    tint: "",
+    motif: "",
+    crew: [] as string[],
+    mods: [] as string[],
+    guests: [] as { who: string; at: number }[],
+    plan: null as number | null,
+    approve: false,
+    approveSince: 0,
+    tags: [] as string[],
+    medal: "",
+    frame: "stamp",
+    cut: new Set<string>(),
+  };
+  for (const x of [r, ...edits]) {
+    const b = bodyOf(x);
+    const at = Math.round(x.rec.e.at);
+    for (const k of ["title", "about", "place"] as const) if (typeof b[k] === "string") e[k] = b[k] as string;
+    if (whole(b.start) !== undefined) e.start = whole(b.start) as number;
+    if (b.end === null) e.end = undefined;
+    else if (whole(b.end) !== undefined) e.end = whole(b.end);
+    if (validTz(b.tz)) e.tz = b.tz;
+    if (e.end !== undefined && !(e.end > e.start)) e.end = undefined;
+    if (Array.isArray(b.agenda)) e.agenda = cleanAgenda(b.agenda);
+    if (b.cover === "" || b.cover === null) e.cover = "";
+    else if (typeof b.cover === "string" && HEX.test(b.cover)) e.cover = b.cover;
+    if (typeof b.tint === "string" && TINTS.includes(b.tint)) e.tint = b.tint;
+    if (typeof b.motif === "string" && MOTIFS.includes(b.motif)) e.motif = b.motif;
+    if (Array.isArray(b.crew)) e.crew = people(b.crew, 8);
+    if (Array.isArray(b.mods)) e.mods = people(b.mods, 8);
+    if (Array.isArray(b.guests)) {
+      // Each guest since the record that put them on the list.
+      const was = new Map(e.guests.map((g) => [g.who, g.at]));
+      e.guests = people(b.guests, 200).map((who) => ({ who, at: was.get(who) ?? at }));
+    }
+    if (b.plan === null || (Number.isSafeInteger(b.plan) && (b.plan as number) >= 1)) e.plan = b.plan as number | null;
+    if (typeof b.approve === "boolean") {
+      if (b.approve && !e.approve) e.approveSince = at;
+      e.approve = b.approve;
+    }
+    if (Array.isArray(b.tags)) e.tags = cleanTags(b.tags);
+    if (b.medal === "" || b.medal === null) {
+      e.medal = "";
+      e.frame = "stamp";
+    } else if (typeof b.medal === "string" && b.medal.length <= 120_000 && MEDAL.test(b.medal)) {
+      e.medal = b.medal;
+      e.frame = typeof b.frame === "string" && FRAMES.includes(b.frame) ? b.frame : "stamp";
+    }
+    for (const k of OFFICE_FIELDS) if (b[k] !== undefined && b[k] !== null && b[k] !== "") e.cut.add(k);
+  }
+  return e;
+}
+
 /** Converts everything, or only what `only` (a V0.2 identity) signs. */
 export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Plan {
   const done: Conversion[] = [];
   const waiting: Waiting[] = [];
+  const left: Left[] = [];
+  const leave = (r: Kept, why: LeftOut): void => {
+    if (r.author !== null && mine(r.author)) left.push({ author: r.author, type: r.rec.e.type, from: [r.id], why });
+  };
   const open = (list: readonly Kept[]): Kept[] => list.filter((r) => r.author !== null && !ctx.withheld.has(r.id));
   const mine = (author: string): boolean => only === undefined || author === only;
   const add = (r: Kept, author: string, type: string, key: string, body: ValueMap, from: readonly string[] = [r.id]): void => {
@@ -139,15 +290,9 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     const b = bodyOf(r);
     const scope = typeof b.scope === "string" && ["public", "polis", "link"].includes(b.scope) ? b.scope : "public";
     if (b.polis !== ctx.city || scope !== "public") continue;
-    // Only the author signs again, so only the author's own edits and states count.
+    // Only the author signs again, so only the author's own edits and states count (V0.2's ev.js `apply`, field by field).
     const own = (list: Kept[] | undefined): Kept[] => (list ?? []).filter((x) => x.author === r.author);
-    const e: Record<string, unknown> = { title: b.title, about: b.about, place: b.place, start: whole(b.start) ?? r.rec.e.at, end: b.end };
-    for (const ed of own(edits.get(r.id))) {
-      const eb = bodyOf(ed);
-      for (const k of ["title", "about", "place"] as const) if (typeof eb[k] === "string") e[k] = eb[k];
-      if (whole(eb.start) !== undefined) e.start = whole(eb.start);
-      if (eb.end === null || whole(eb.end) !== undefined) e.end = eb.end;
-    }
+    const e = eventState(r, own(edits.get(r.id)));
     let state = "";
     for (const st of own(states.get(r.id))) {
       const to = bodyOf(st).to;
@@ -155,11 +300,11 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       if (state !== "removed" && typeof to === "string" && ["live", "ended", "cancelled", "upcoming"].includes(to)) state = to;
     }
     if (state === "removed") continue;
-    const cut = new Set<string>();
+    const cut = new Set<string>(e.cut);
     const title = text(e.title, 80, "title", cut);
     if (title === "") continue;
-    const start = Math.round(e.start as number);
-    let end = whole(e.end);
+    const start = e.start;
+    let end = e.end;
     if (end === undefined || end <= start) {
       // V0.2 draws an event with no end as lasting three hours (src/lib/ev.js endOf).
       end = start + 3 * HOUR;
@@ -171,8 +316,49 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       end,
       place: text(e.place, 120, "place", cut),
       about: text(e.about, 4000, "about", cut),
+      // V0.2 shows an event's times in its zone, UTC when it named none; V0.3 reads them the same way.
+      tz: e.tz,
     };
     if (state === "cancelled") body.cancelled = true;
+    if (state === "live" || state === "ended" || state === "cancelled") body.state = state;
+    const people = (list: readonly string[], field: string): string[] => {
+      const dids = list.map((id) => ctx.successor(id));
+      if (dids.some((d) => d === undefined)) cut.add(field);
+      return dids.filter((d): d is string => d !== undefined);
+    };
+    if (e.agenda.length > 0) {
+      body.agenda = e.agenda.map((part) => {
+        const out: ValueMap = { at: part.at, title: part.title, who: part.who };
+        const did = part.by === undefined ? undefined : ctx.successor(part.by);
+        if (did !== undefined) out.by = did;
+        else if (part.by !== undefined) cut.add("agenda");
+        if (part.use !== undefined) out.use = part.use;
+        return out;
+      });
+    }
+    if (e.cover !== "") body.cover = e.cover;
+    if (e.tint !== "") body.tint = e.tint;
+    if (e.motif !== "") body.motif = e.motif;
+    const crew = people(e.crew, "crew");
+    if (crew.length > 0) body.crew = crew;
+    const mods = people(e.mods, "mods");
+    if (mods.length > 0) body.mods = mods;
+    const guests = e.guests.flatMap((g) => {
+      const did = ctx.successor(g.who);
+      if (did === undefined) cut.add("guests");
+      return did === undefined ? [] : [{ who: did, at: g.at }];
+    });
+    if (guests.length > 0) body.guests = guests;
+    if (e.plan !== null) body.plan = e.plan;
+    if (e.approve) {
+      body.approve = true;
+      body.approveSince = e.approveSince;
+    }
+    if (e.tags.length > 0) body.tags = e.tags;
+    if (e.medal !== "") {
+      body.medal = e.medal;
+      body.frame = e.frame;
+    }
     body.v02 = provenance(r, cut);
     events.set(r.id, r);
     add(r, r.author as string, "ev/event", keyOf(r.id), body);
@@ -211,7 +397,11 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       wait(event.author as string, "ev/seen", [last.id], [who]);
       continue;
     }
-    add(last, event.author as string, "ev/seen", `${keyOf(event.id)}~${whoDid}`, { who: whoDid, v02: provenance(last, new Set()) });
+    const seen: ValueMap = { who: whoDid, how: bodyOf(last).ticket !== undefined ? "scan" : "manual" };
+    const ev = eventRef(event.id);
+    if (ev && "ref" in ev) seen.event = ev.ref;
+    seen.v02 = provenance(last, new Set());
+    add(last, event.author as string, "ev/seen", `${keyOf(event.id)}~${whoDid}`, seen);
   }
 
   // Reviews: each reviewer's latest about each event.
@@ -254,17 +444,45 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     (r) => linkOf(r, 0),
   );
   const itemEdits = groups(open(ofType(corpus, "arc/edit")), (r) => linkOf(r, 0));
+  // Into which channels each item's author put it (V0.2's arc/connect: [channel, item]; off takes it out).
+  const connects = new Map<string, string[]>();
+  for (const c of open(ofType(corpus, "arc/connect"))) {
+    const [chan, item] = [linkOf(c, 0), linkOf(c, 1)];
+    if (!chan || !item || corpus.records.get(item)?.author !== c.author) continue;
+    const list = (connects.get(item) ?? []).filter((x) => x !== chan);
+    connects.set(item, bodyOf(c).off === true ? list : [...list, chan]);
+  }
   const items = new Map<string, Kept>();
+  // What V0.2 did not give to everyone is never converted; each of the author's items left out is said.
+  for (const r of ofType(corpus, "arc/block")) {
+    const why = ctx.withheld.get(r.id);
+    if (r.tags.some((t) => cityTags.has(t)) && (why === "private" || why === "dropped" || why === "undecided")) leave(r, why);
+  }
   for (const r of open(ofType(corpus, "arc/block"))) {
     const b = bodyOf(r);
     if (!r.tags.some((t) => cityTags.has(t)) || (b.kind !== "link" && b.kind !== "text")) continue;
-    // Hidden by its author or someone in office stays out: a page would show it again.
-    const mark = latest(marks.get(r.id) ?? []);
-    if (mark && bodyOf(mark).to === "hide") continue;
-    const f: Record<string, unknown> = { title: b.title, body: b.body, url: b.url };
+    // Hidden stays out, as V0.2 shows it (a page would show it again): V0.2's own verdict when it was exported;
+    // otherwise the author's latest hide or open (V0.2 always counts the author's), and undecided when anyone
+    // else marked it (V0.2 counted that only from people in office then).
+    const verdict = ctx.items?.get(r.id);
+    const about = marks.get(r.id) ?? [];
+    if (verdict) {
+      if (verdict.state === "hide") {
+        leave(r, "hidden");
+        continue;
+      }
+    } else if (about.some((m) => m.author !== r.author)) {
+      leave(r, "undecided");
+      continue;
+    } else if (bodyOf(latest(about) ?? r).to === "hide") {
+      leave(r, "hidden");
+      continue;
+    }
+    const f: Record<string, unknown> = { title: b.title, body: b.body, url: b.url, desc: b.desc, site: b.site, sharer: b.sharer };
     for (const ed of (itemEdits.get(r.id) ?? []).filter((x) => x.author === r.author)) {
       const eb = bodyOf(ed);
-      for (const k of ["title", "body", "url"] as const) if (typeof eb[k] === "string") f[k] = eb[k];
+      for (const k of ["title", "body", "url", "desc", "site"] as const) if (typeof eb[k] === "string") f[k] = eb[k];
+      if ("sharer" in eb) f.sharer = eb.sharer;
     }
     const cut = new Set<string>();
     let body: ValueMap;
@@ -272,12 +490,57 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       const url = typeof f.url === "string" ? f.url.trim() : "";
       if (!/^https?:\/\//i.test(url) || url.length > 2000) continue;
       body = { kind: "link", title: text(f.title, 120, "title", cut) || text(url, 120, "title", cut), url };
+      // A link's caption (V0.2's body of a link) and the card its page gave: V0.3 has them as about, desc and site.
+      const about = text(f.body, 1000, "about", cut);
+      if (about !== "") body.about = about;
+      const desc = text(f.desc, 400, "desc", cut);
+      if (desc !== "") body.desc = desc;
+      const site = text(f.site, 80, "site", cut);
+      if (site !== "") body.site = site;
     } else {
-      const note = text(f.body, 20_000, "body", cut);
-      const title = text(f.title, 120, "title", cut) || text(note.split("\n")[0], 120, "title", cut);
-      if (title === "" || note === "") continue;
-      body = { kind: "note", title, text: note };
+      const raw = typeof f.body === "string" ? f.body.trim() : "";
+      const given = text(f.title, 120, "title", cut);
+      const [first = "", ...rest] = raw.split("\n");
+      // V0.2's 档案馆 takes a note's title from its first line and keeps the whole text in the body; the title is
+      // not said twice here.
+      const title = given || text(first, 120, "title", cut);
+      const note = text(first.trim() === title ? rest.join("\n").trim() : raw, 20_000, "body", cut);
+      if (title === "" || (note === "" && raw === "")) continue;
+      body = { kind: "note", title };
+      if (note !== "") body.text = note;
     }
+    // Who shared it: a person of the city by their new DID, or a name (V0.2's arc.js cleanSharer); only the author's word counts here.
+    const sharer = f.sharer !== null && typeof f.sharer === "object" ? (f.sharer as Record<string, unknown>) : undefined;
+    if (sharer && typeof sharer.by === "string" && HEX.test(sharer.by)) {
+      if (sharer.by !== r.author) {
+        const did = ctx.successor(sharer.by);
+        if (did) body.sharer = { by: did };
+        else cut.add("sharer");
+      }
+    } else if (sharer && typeof sharer.who === "string" && sharer.who.trim() !== "") {
+      const url = typeof sharer.url === "string" ? sharer.url.trim() : "";
+      body.sharer = {
+        who: sharer.who.trim().slice(0, 40),
+        ...(url.length <= 500 && !/\s/.test(url) && /^https?:\/\//i.test(url) ? { url } : {}),
+      };
+    }
+    // The event it was put into by its author (arc/connect into the event's own channel), when that event came over.
+    const into = [...(connects.get(r.id) ?? [])].reverse().find((c) => events.has(c));
+    if (into !== undefined) {
+      const ev = eventRef(into);
+      if (ev && "ref" in ev) body.event = ev.ref;
+      else cut.add("event");
+    }
+    // The items it was made from (V0.2's links of a link or a note), by their new refs once their authors came over.
+    const made = r.rec.e.links.filter((x) => corpus.records.get(x)?.rec.e.type === "arc/block");
+    const from = made.flatMap((x) => {
+      const src = corpus.records.get(x) as Kept;
+      const did = src.author === null ? undefined : ctx.successor(src.author);
+      return did ? [v3ref(did, keyOf(x))] : [];
+    });
+    if (from.length < made.length) cut.add("from");
+    if (from.length > 0) body.from = from.slice(0, 60);
+    if (b.pic !== undefined || b.src !== undefined) cut.add("pic");
     body.v02 = provenance(r, cut);
     items.set(r.id, r);
     add(r, r.author as string, "arc/item", keyOf(r.id), body);
@@ -333,7 +596,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
 
   const order = (a: { author: string; type: string; from: readonly string[] }, b: typeof a): number =>
     a.author.localeCompare(b.author) || a.type.localeCompare(b.type) || (a.from[0] ?? "").localeCompare(b.from[0] ?? "");
-  return { done: done.sort(order), waiting: waiting.sort(order) };
+  return { done: done.sort(order), waiting: waiting.sort(order), left: left.sort(order) };
 }
 
 /** The V0.2 identities of a corpus that wrote anything public. */

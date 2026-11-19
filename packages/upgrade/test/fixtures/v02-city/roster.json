@@ -1,0 +1,65 @@
+{
+  "type": "sibian-os/roster",
+  "v": 1,
+  "city": "45bb0e159a536610aa476a37f5d56ae0c666f268ee40ed73753f7d810e1cd551",
+  "at": 1795060784451,
+  "members": [
+    {
+      "id": "14ef233f894151469505c3bb8cc39dd4a8d7083d7e375124cf77bc1ba10ee70b",
+      "roles": ["coordinator"]
+    },
+    {
+      "id": "6efd3c97220b37331dbcffdb9f3789ac4ae20020f2585d4d261104042da84e76",
+      "roles": ["curator"]
+    },
+    {
+      "id": "7344a24d78167694e9eb93a9a18e4dc0e90798d92eb7b6ec1b9ba11eebdd8a30",
+      "roles": []
+    },
+    {
+      "id": "c65094111b2086c9cf5af888418a8875b388740b0f8d7292c5dd6d15b12c389a",
+      "roles": []
+    },
+    {
+      "id": "ecf0ddd310fd82928310bdfac2181d8633767844318acdddbf049bdbc5348bc8",
+      "roles": []
+    }
+  ],
+  "items": [
+    {
+      "id": "466c526d860a8bba0d1fc2a622934c1f6ca3c0602b20636e84504e825cb780f5",
+      "state": "open",
+      "private": true
+    },
+    {
+      "id": "54d22e2c9dda08f8f022b052fde537f64c8d47ca94dfa8598ee46dc38b59eddb",
+      "state": "hide",
+      "private": false
+    },
+    {
+      "id": "56b09c5b8f8b61555e479e5e52735b95f8ade866b7530e2e0f5522179cfc140e",
+      "state": "open",
+      "private": false
+    },
+    {
+      "id": "5a3895527229dcbb2cfbaee3e8db9150f364fb31ba07484a3f72f8ba8153adf9",
+      "state": "open",
+      "private": false
+    },
+    {
+      "id": "60ba82cb1b8308a57e24d0ef55a65aeda7f8e9f134978d4f87b470ccd32d5082",
+      "state": "open",
+      "private": false
+    },
+    {
+      "id": "6b500faac3924582def26d66c859a34e1672c99f2fce11b241e37c798eb65828",
+      "state": "open",
+      "private": false
+    },
+    {
+      "id": "6deb8126a2ba14aa784640022fa5b1d788f6241c7a9815cacd4b841a66da36ea",
+      "state": "open",
+      "private": false
+    }
+  ]
+}
