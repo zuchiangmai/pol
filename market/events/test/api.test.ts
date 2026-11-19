@@ -187,7 +187,7 @@ test("a sign-up written with no way to the city counts at once and says it waits
   expect(one(api, `${HOST}~k1`).going.get(GUEST)?.pending).toBe(false);
 });
 
-test("what waits for the kernel or the city's host says so, and signs nothing", async () => {
+test("what waits for the kernel or has no service says so, and signs nothing", async () => {
   const device = start(events, { me: HOST, roles: ["coordinator"], now: NOW });
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
   const api = await apiOn(device);
@@ -195,18 +195,12 @@ test("what waits for the kernel or the city's host says so, and signs nothing", 
   await expect(api.ticket(e)).rejects.toThrow("tickets are not signed yet");
   await expect(api.readTicket(e, "os:ticket:x")).rejects.toThrow("tickets are not signed yet");
   await expect(api.checkIn(e, GUEST, { ticket: {} })).rejects.toThrow("tickets are not signed yet");
-  await expect(api.uploadCover(e, { name: "a.png", type: "image/png", bytes: new Uint8Array(1) })).rejects.toThrow(
-    "files are not carried yet",
-  );
-  await expect(api.covers(e)).rejects.toThrow("files are not carried yet");
-  await expect(api.medals(e, "灯塔")).rejects.toThrow("the city's AI is not carried yet");
+  await expect(api.medals(e, "灯塔")).rejects.toThrow("keepsakes are not drawn yet");
   await expect(api.badge(e)).rejects.toThrow("Open Badges credentials are not signed yet");
-  await expect(api.linkCard("https://example.org")).rejects.toThrow("link cards are not carried yet");
-  await expect(api.places("天台", "zh-Hans")).rejects.toThrow("maps are not carried yet");
-  await expect(api.importFrom("luma", "https://lu.ma/x")).rejects.toThrow("external calendars are not carried yet");
+  await expect(api.importFrom("luma", "https://lu.ma/x")).rejects.toThrow("Luma is not carried");
   await expect(api.pushTo(e, ["did:zu:other"])).rejects.toThrow("cities do not talk to one another yet");
   expect(device.records("ev/event")).toHaveLength(1);
-  expect(api.coverOf(e)).toBe("");
+  expect(api.coverOf(e)).toBeNull();
 });
 
 test("making, editing and copying an event; someone not in office waits for review", async () => {

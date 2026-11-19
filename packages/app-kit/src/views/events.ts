@@ -38,7 +38,7 @@ export interface EvAgendaPart {
   readonly use?: string;
 }
 
-/** One host on the platform an event was taken in from (V0.2's srcHosts). Nothing is taken in yet, so none. */
+/** One host on the platform an event was taken in from (V0.2's srcHosts). */
 export interface EvSrcHost {
   readonly id: string;
   readonly name: string;
@@ -47,7 +47,7 @@ export interface EvSrcHost {
   readonly own?: boolean;
 }
 
-/** Where an event taken in from another platform came from (V0.2's src). Nothing is taken in yet: always null. */
+/** Where an event taken in from another platform came from (V0.2's src); null for the city's own. */
 export interface EvSource {
   readonly from: string;
   readonly id: string;
@@ -135,7 +135,11 @@ export interface Ev {
   readonly agenda: readonly EvAgendaPart[];
   /** Which part a host moved on to; V0.2's moderators' desk is gone, so none. */
   readonly steps: readonly { readonly i: number; readonly at: number; readonly by: string }[];
+  /** The cover: its file's CID (see coverType), or V0.2's archive item id; "" for none. */
   readonly cover: string;
+  /** The cover file's media type; "" when `cover` is not a file pol keeps. */
+  readonly coverType: string;
+  /** For an event taken in from another platform: its cover's address there. */
   readonly image: string;
   readonly srcHosts: readonly EvSrcHost[];
   readonly tint: string;
@@ -223,7 +227,13 @@ export interface CheckHow {
   readonly add?: boolean;
 }
 
-/** A picture the person picked, as bytes: what an upload would carry. */
+/**
+ * A picture to show: a file the city keeps, by its CID and media type (the view asks os.file for it), or an address
+ * on another platform (an event taken in from Social Layer).
+ */
+export type PictureRef = { readonly cid: string; readonly type: string } | { readonly url: string };
+
+/** A picture the person picked, as bytes (the view has made it small first): what an upload carries. */
 export interface Picture {
   readonly name: string;
   readonly type: string;
@@ -258,8 +268,12 @@ export interface EventsApi {
   walkIns(e: Ev): string[];
   /** Those whose check-in the city's host refused; pol's host refuses none: empty. */
   refused(e: Ev): ReadonlySet<string>;
-  /** The poster's picture: none until pictures are carried. */
-  coverOf(e: Ev): string;
+  /** The poster's picture: the cover file, else the picture of an event taken in; null for none. */
+  coverOf(e: Ev): PictureRef | null;
+  /** How many sign-ups wait for the person to let them in, in the events they host that are not over (the tile's count). */
+  waiting(): number;
+  /** Whether the city runs the service: link cards (link), place suggestions (geo), Social Layer (sola). */
+  serves(service: "link" | "geo" | "sola"): boolean;
 
   /** Makes an event from the form; gives its id. */
   create(fields: EvFields): Promise<string>;
@@ -283,24 +297,30 @@ export interface EventsApi {
   /** A curator or coordinator lets the event onto the city's calendar, or not. */
   review(e: Ev, ok: boolean, why?: string): Promise<void>;
 
-  // Waiting for the kernel or the city's host: each throws, saying what is missing.
+  // Tickets and badges wait for the kernel; keepsakes and pushing to other cities have no service: each throws, saying so.
   /** A ticket for the door, signed now by the person's key, as text for a QR code. Waits for the kernel to sign tickets. */
   ticket(e: Ev): Promise<string>;
   /** Reads a scanned ticket. Waits for the kernel to sign tickets. */
   readTicket(e: Ev, code: string): Promise<{ who: string; why: string; ticket: unknown }>;
-  /** Uploads a picture and makes it the event's cover (null for a new event: gives the picture's id). Waits for files. */
+  /**
+   * Keeps a picture on this device (ctx.files; it reaches the city with the record that points at it) and makes it
+   * the event's cover; for a new event (null) it only keeps it. Gives the picture's id, its CID, to put in `cover`.
+   */
   uploadCover(e: Ev | null, picture: Picture): Promise<string>;
-  /** Pictures from the event's channel in the archive to choose a cover from. Waits for files. */
-  covers(e: Ev): Promise<readonly { readonly id: string; readonly src: string; readonly title: string }[]>;
+  /** The pictures in the archive that belong to the event, to choose a cover from: `id` is the file's CID. */
+  covers(e: Ev): Promise<readonly { readonly id: string; readonly type: string; readonly title: string }[]>;
   /** Four keepsakes drawn from the host's wish. Waits for the city's AI. */
   medals(e: Ev, wish: string): Promise<readonly string[]>;
   /** The person's Open Badges credential for an event they were checked in at. Waits for the kernel to sign credentials. */
   badge(e: Ev): Promise<unknown>;
-  /** A link's title, picture and site, for a card. Waits for the city's link cards. */
+  /** A link's title, picture and site, for a card (the city's link service; rejects when the city does not run it). */
   linkCard(url: string): Promise<{ readonly title: string; readonly image: string; readonly site: string }>;
-  /** Places whose names start like `q`, for the form's place field (V0.2 asked its server's /geo, which asked Photon). Waits for the city's maps. */
+  /** Places whose names match `q`, for the form's place field (the city's geo service, which asks Photon as V0.2's /geo did). */
   places(q: string, lang: string): Promise<readonly { readonly label: string; readonly place: string }[]>;
-  /** Takes events in from another platform's calendar (Sola, Luma). Waits for the city's host. */
+  /**
+   * Takes in the coming events of a group on another platform (Social Layer, through the city's sola service), signed
+   * by the person; `url` is the group's page or id. Gives the ids of those taken in now. Luma has no service: rejects.
+   */
   importFrom(source: "sola" | "luma", url: string): Promise<readonly string[]>;
   /** Puts the event on other cities' calendars too. Waits for cities to talk to one another. */
   pushTo(e: Ev, cities: readonly string[]): Promise<void>;

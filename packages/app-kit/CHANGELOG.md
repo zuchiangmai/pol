@@ -1,5 +1,11 @@
 # @pol/app-kit
 
+## 0.1.14 — 2026-11-19
+
+- `kinds/events.ts`（只加，不改已有的）：`FileRef`（Zu 的 blob 引用，按形状认）和 `fileCid`；活动多了 `coverFile`（封面图本身，`ctx.files.put` 给的 `ref` 原样写进去，主机才跟着收文件）；从 Social Layer 收进来的活动带的 `src`、`srcHosts`、`image`、`stateFrom` 也写进 schema。
+- 新的共用记录 `ev/trash`（`Trash`，原是策展自己的）和 `binnedOf`：在任的策展人、协调者最新一条说删了，这一场在每个应用里都不见；`calendar()`、`readCalendar` 照办，`keepBinned` 留着它（标 `binned`）给策展恢复用。
+- `views/events.ts`：`coverOf` 给 `PictureRef`（文件的 CID 和类型，或别处的图片地址），`Ev.coverType`，`waiting()`、`serves()`；`covers`、`uploadCover`、`linkCard`、`places`、`importFrom` 的说明照现在的做法改。
+
 ## 0.1.13 — 2026-11-19
 
 - `AppServices` 有了 `svc.<名>`（`ServiceBridge`，只有 `call`）；`AppContext` 的第二个参数是可有可无的服务（`undefined` 表示设备现在没有）；`Inject`、`ServiceFailure` 两个类型。

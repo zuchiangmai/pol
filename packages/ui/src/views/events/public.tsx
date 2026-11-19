@@ -37,7 +37,7 @@ export function PublicPage(props: PageProps) {
   return (
     <div className="ev-pub">
       <div className="ev-cover">
-        <Poster e={e} kind="big" src={api.coverOf(e)} />
+        <Poster e={e} kind="big" os={os} cover={api.coverOf(e)} />
       </div>
       {kicker ? <p className={"ev-kicker " + p}>{kicker}</p> : null}
       <h1 className="ev-title" data-len={long}>
