@@ -124,7 +124,8 @@ function Home({ os, api, e, x, run }) {
   const runs = x.runs(api.me, Date.now()), judge = x.isJudge(api.me);
   return (
     <div className="hk-home">
-      <p className="hk-line"><Status e={e} x={x} /><span className="m">{t("{n} 个项目", { n: x.projects.length })}</span></p>
+      {/* pol: with no project yet, 暂无项目 below says it; the count is not said twice */}
+      <p className="hk-line"><Status e={e} x={x} />{x.projects.length ? <span className="m">{t("{n} 个项目", { n: x.projects.length })}</span> : null}</p>
       <Mine {...{ os, api, e, x, run }} />
       {judge || runs || x.open ? <nav className="hk-nav">
         {judge && !x.open ? <a className="btn" href={`/hack/${e.id}/judge`}>{t("评分")}</a> : null}

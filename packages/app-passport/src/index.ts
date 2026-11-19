@@ -330,6 +330,7 @@ export function apply(ctx: Context, config: Config): void {
 
   function holder(did: string): View {
     const visas = cities.filter((c) => towns.get(c)?.state.residents.has(did)).length;
+    const medals = [...badges.values()].reduce((n, l) => n + l.length, 0);
     const mrz = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "<");
     const id = did.replace(/^did:zu:/, "");
     return v(
@@ -344,12 +345,14 @@ export function apply(ctx: Context, config: Config): void {
         "dl",
         { class: "pp-facts" },
         v("div", {}, v("dt", {}, tPassport("签证")), v("dd", {}, fmt.number(visas))),
-        v("div", {}, v("dt", {}, tPassport("纪念章")), v("dd", {}, fmt.number([...badges.values()].reduce((n, l) => n + l.length, 0)))),
+        // A count of none says nothing: shown once there is one.
+        medals > 0 && v("div", {}, v("dt", {}, tPassport("纪念章")), v("dd", {}, fmt.number(medals))),
       ),
       v(
         "button",
         {
-          class: "pp-btn primary pp-show",
+          // Plain: the booklet's primary is a visa's 出示签证 (or the step to get one), and the holder's page sits beside it.
+          class: "pp-btn pp-show",
           onClick: act(
             () => show(undefined),
             (t) => errors.set("me", t),
@@ -504,9 +507,13 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  /** 纪念章 on a visa's front: the latest few, how many; pressing it turns the page over (V0.2's MedalRow). */
+  /**
+   * 纪念章 on a visa's front: the latest few, how many; pressing it turns the page over (V0.2's MedalRow).
+   * With none there is no row: nothing to count, and the back would only say 暂无纪念章.
+   */
   function medalRow(city: string): View {
     const list = badges.get(city) ?? [];
+    if (list.length === 0) return null;
     return v(
       "button",
       {

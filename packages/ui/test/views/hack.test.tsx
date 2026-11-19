@@ -185,6 +185,15 @@ test("an event's page shows its hackathon: the status, the way to hand in, and t
   expect(texts(box, ".hk-nav a")).toEqual(["评分", "名次"]);
 });
 
+test("with no project yet the page says 暂无项目 once, with no 0 个项目 above it", async () => {
+  const { api } = hackApi();
+  const none = { ...api.state(api.world().get(EVENT) as never), projects: [], byId: new Map(), memberOf: new Map() };
+  const { box } = await open({ ...api, state: () => none }, EVENT);
+  await drawn(box, ".hk-home .empty");
+  expect(box.querySelector(".hk-home .empty")?.textContent).toBe("暂无项目");
+  expect(box.querySelector(".hk-home .hk-line")?.textContent).not.toContain("个项目");
+});
+
 test("the ranking lists the projects by place, and opens a judge's marks", async () => {
   const { api } = hackApi();
   const { box } = await open(api, `${EVENT}/results`);

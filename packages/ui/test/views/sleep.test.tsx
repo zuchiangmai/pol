@@ -152,6 +152,14 @@ test("V0.2's sleep page shows the last night kept on this device, the week and t
   expect(box.querySelector(".sl-dur")?.textContent).toBe("7 小时 30 分");
 });
 
+test("with no night kept, the page says so and draws no empty index", async () => {
+  const { api } = app();
+  const box = await draw({ ...api, nights: () => new Map() });
+  expect(box.querySelector(".sl-say-one")?.textContent).toBe("暂无睡眠数据");
+  expect(box.querySelector(".sl-dial")).toBeNull();
+  expect(box.querySelector(".sl-hero")?.textContent).not.toContain("指数");
+});
+
 test("sharing a night reaches the app; V0.2's links move within the app", async () => {
   const { api, shared } = app();
   const os = shell();

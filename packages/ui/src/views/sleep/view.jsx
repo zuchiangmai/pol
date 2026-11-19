@@ -68,9 +68,9 @@ function Mine({ os, api, tick, run }) {
   const [pick, setPick] = useState("");
   const day = pick && all.has(pick) ? pick : days.at(-1) || "";
   if (!api.loaded()) return <div className="sl-hero" />;
+  /* pol: with no night there is no index to show: no empty dial, no 「– 指数」 */
   if (!day) return <>
     <div className="sl-hero sl-blank">
-      <Dial score={null} />
       <p className="sl-say-one">{api.broken() ? t("无法打开已保存的数据") : t("暂无睡眠数据")}</p>
       <Import api={api} primary />
     </div>

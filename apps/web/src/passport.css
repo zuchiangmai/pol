@@ -440,12 +440,16 @@
   }
 }
 
-/* 正面那一行：我在这座城领到的纪念章，小小的几张邮票叠着，一共几枚；点它（或者纸面）就翻过去。一枚都没有也在，翻过去是一句「暂无纪念章」 */
+/* 正面那一行：我在这座城领到的纪念章，小小的几张邮票叠着，一共几枚；点它就翻过去。一枚都没有时不画这一行。
+   It is a fact on the paper, not a field: no frame, no fill (kiln.css resets only the button's font and colour). */
 .pp-medals {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-top: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--pp-soft);
   font-size: 14px;
   text-align: left;

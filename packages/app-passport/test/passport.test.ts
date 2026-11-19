@@ -296,6 +296,17 @@ test("anyone checks a visa code by pol's rules: the signature, the time, and the
   expect(text(page())).toContain("本城 · 协调者");
   expect(text(page())).toContain("本人");
 
+  // No keepsake yet: neither page counts 纪念章 0. Her visa's 出示签证 is the booklet's one primary; 身份码 beside it is plain.
+  await vi.waitFor(
+    () => {
+      page();
+      expect(find(page(), "出示签证")?.props.class).toBe("pp-btn primary");
+    },
+    { timeout: 8000, interval: 500 },
+  );
+  expect(text(page())).not.toMatch(/纪念章\s+0/);
+  expect(find(page(), "身份码")?.props.class).toBe("pp-btn pp-show");
+
   // She hosts an event and checks herself in at the door: a keepsake on the back of her visa, worked out from ev/seen.
   const day = Date.UTC(2026, 8, 15, 10);
   await granted(["ev/event", "ev/seen"], async (s) => {
