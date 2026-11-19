@@ -193,7 +193,10 @@ function app(list: Ev[]) {
     },
     leave: async (e) => void asked.push(["leave", e.id]),
     decide: no,
-    checkIn: no,
+    async checkIn(e, who, how) {
+      asked.push(["checkIn", e.id, who, how ?? {}]);
+      return true;
+    },
     checkInMany: no,
     undoCheck: no,
     uncheck: no,
@@ -402,4 +405,41 @@ test("a host edits through V0.2's edit page, and the change reaches the app; som
   await drawn(other, ".ev-page");
   expect(other.querySelector(".ev-title-in")).toBeNull();
   expect(other.querySelector(".ev-page")?.textContent).toContain("茶会");
+});
+
+test("the door and the manage page draw for a host; checking someone in by hand reaches the app", async () => {
+  const going: Person = {
+    who: OTHER,
+    status: "going",
+    signup: "going",
+    joinAt: Date.now() - HOUR,
+    okAt: null,
+    okBy: "",
+    noAt: null,
+    noBy: "",
+    why: "",
+    checkAt: null,
+    checkBy: "",
+    kind: "",
+    start: false,
+    recs: [],
+    log: [{ k: "join", at: Date.now() - HOUR, by: OTHER }],
+  };
+  const e = ev(READING, ME, "读书会", { people: new Map([[OTHER, going]]), going: new Map([[OTHER, rec("ev/join", OTHER, Date.now() - HOUR)]]) });
+  const { api, asked } = app([e]);
+  api.setPref("cam", "off");
+  const door = await open(api, `${READING}/checkin`);
+  await drawn(door, ".ev-door-list");
+  expect(door.querySelector(".ev-door-n")?.textContent).toBe("0 / 1 已签到");
+  const sign = [...door.querySelectorAll(".ev-door-list button")].find((b) => b.textContent === "签到") as HTMLButtonElement;
+  sign.click();
+  await settle();
+  expect(asked).toContainEqual(["checkIn", READING, OTHER, {}]);
+
+  root?.unmount();
+  document.body.replaceChildren();
+  const manage = await open(api, `${READING}/manage/guests`);
+  await drawn(manage, ".ev-page");
+  expect(manage.querySelector(".ev-page")?.textContent).toContain("读书会");
+  expect(manage.querySelector(".ev-page")?.textContent).toContain("已通过 1");
 });

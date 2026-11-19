@@ -301,3 +301,105 @@ test("co-hosts: the first host names them, they edit and check people in, and th
   expect(await api.hostNow(one(api, id))).toBe(false);
   await expect(api.edit(one(api, id), { place: "别处" })).rejects.toThrow("只有主办能这样做");
 });
+
+test("review: a curator or coordinator lets an event onto the calendar or sends it back; no one else counts", async () => {
+  const device = start(events, { me: GUEST, residents: [HOST, GUEST], now: NOW });
+  device.seed(GUEST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("夜跑") });
+  device.seed("did:zu:stranger", { type: "ev/review", key: `${GUEST}~k1`, to: CITY, at: NOW - 50_000, body: { ok: true } });
+  const api = await apiOn(device);
+  const id = `${GUEST}~k1`;
+  expect(one(api, id).review).toBe("wait");
+  await expect(api.review(one(api, id), true)).rejects.toThrow("只有本城的策展人、协调者能审核活动");
+
+  device.as("did:zu:curator", ["curator"]);
+  await api.review(one(api, id), false, "地点不清楚");
+  expect(one(api, id)).toMatchObject({ review: "no", why: "地点不清楚", reviewBy: "did:zu:curator", everListed: false });
+  // The host is told once on this device, and looking at it marks it seen.
+  device.as(GUEST);
+  expect(api.reviewSeen().ids[id]).toBeUndefined();
+  api.look(id);
+  expect(api.reviewSeen().ids[id]).toBe(one(api, id).reviewRec);
+
+  device.as("did:zu:curator", ["curator"]);
+  device.tick(1000);
+  await api.review(one(api, id), true);
+  expect(one(api, id)).toMatchObject({ review: "ok", why: "", everListed: true });
+});
+
+test("check-in: a host checks in those going, lets in and checks in, puts someone on the list at the door, and takes it back", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST, GUEST, "did:zu:walk"], now: NOW });
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "k1",
+    to: CITY,
+    at: NOW - 60_000,
+    body: body("读书会", { approve: true, approveSince: NOW - 40_000 }),
+  });
+  device.seed(GUEST, { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 50_000, body: {} });
+  device.seed("did:zu:waits", { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 30_000, body: {} });
+  // A check-in signed by someone who is not a host does not count.
+  device.seed("did:zu:stranger", {
+    type: "ev/seen",
+    key: `k1~${GUEST}`,
+    to: CITY,
+    at: NOW - 20_000,
+    body: { who: GUEST, event: `${HOST}~k1` },
+  });
+  const api = await apiOn(device);
+  const id = `${HOST}~k1`;
+  // The guest signed up before approval was turned on: going. The other waits.
+  expect(one(api, id).people.get(GUEST)?.status).toBe("going");
+  expect(one(api, id).people.get("did:zu:waits")?.status).toBe("pending");
+  expect(api.walkIns(one(api, id))).toEqual(["did:zu:walk"]);
+
+  device.tick(60_000);
+  await api.checkIn(one(api, id), GUEST);
+  await api.checkIn(one(api, id), "did:zu:waits", { ok: true });
+  await api.checkIn(one(api, id), "did:zu:walk", { add: true });
+  const e = one(api, id);
+  expect([...e.people.values()].map((p) => [p.who, p.status, p.kind])).toEqual([
+    [GUEST, "checked", "manual"],
+    ["did:zu:waits", "checked", "manual"],
+    ["did:zu:walk", "checked", "manual"],
+  ]);
+  expect(e.guests).toEqual(["did:zu:walk"]);
+  expect([...e.here.keys()]).toEqual([GUEST, "did:zu:waits", "did:zu:walk"]);
+  expect(e.people.get("did:zu:walk")?.log.map((x) => x.k)).toEqual(["add", "check"]);
+
+  device.tick(1000);
+  // The host's undo is their newest word at that path: it replaces their check-in, so the log tells what the records say now.
+  await api.undoCheck(one(api, id), GUEST);
+  expect(one(api, id).people.get(GUEST)).toMatchObject({ status: "going", checkAt: null });
+  expect(
+    one(api, id)
+      .people.get(GUEST)
+      ?.log.map((x) => x.k),
+  ).toEqual(["join"]);
+  await api.uncheckMany(one(api, id), ["did:zu:waits", "did:zu:walk"]);
+  expect(one(api, id).checked.size).toBe(0);
+  device.tick(1000);
+  await api.checkInMany(one(api, id), [GUEST, "did:zu:walk"]);
+  expect([...one(api, id).checked.keys()]).toEqual([GUEST, "did:zu:walk"]);
+
+  // Someone who is not a host checks no one in.
+  device.as(GUEST);
+  await expect(api.checkIn(one(api, id), GUEST)).rejects.toThrow("只有主办能这样做");
+});
+
+test("cancelling, restoring and taking an event away; the old page's calendar agrees", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], now: NOW });
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
+  const api = await apiOn(device);
+  const id = `${HOST}~k1`;
+  await api.state(one(api, id), "cancelled");
+  expect(device.records("ev/event")[0]?.body).toMatchObject({ state: "cancelled", cancelled: true });
+  expect(one(api, id).state).toBe("cancelled");
+  await api.state(one(api, id), "upcoming");
+  expect(one(api, id).state).toBe("");
+  expect(device.records("ev/event")[0]?.body).not.toHaveProperty("cancelled");
+  await api.state(one(api, id), "removed");
+  expect(api.world().has(id)).toBe(false);
+  expect(api.gone(id)).toBe(true);
+  await device.open();
+  expect(await device.text()).not.toContain("读书会");
+});
