@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.18 — 2026-11-19
+
+- `AppServices` 多了 `keys: Pick<KeyService, "sign">`：只签不写的记录头（门票）；测试设备的 `keys.sign` 用每人一把的测试密钥真签，只签授权里的类型、只以本人签。
+- `views/events.ts`：`ticket`、`readTicket`、`CheckHow.ticket` 的说明照现在的做法改（门票不再等内核）。
+
 ## 0.1.17 — 2026-11-19
 
 - `kinds/events.ts`（只加，不改已有的）：`FileRef`（Zu 的 blob 引用，按形状认）和 `fileCid`；活动多了 `coverFile`（封面图本身，`ctx.files.put` 给的 `ref` 原样写进去，主机才跟着收文件）；从 Social Layer 收进来的活动带的 `src`、`srcHosts`、`image`、`stateFrom` 也写进 schema。

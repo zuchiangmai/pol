@@ -371,28 +371,40 @@ test("making an event through V0.2's form reaches the app with what was written"
   expect(typeof made?.start).toBe("number");
 });
 
-test("my events: one the person signed up for is under 你的活动 with their state, and its ticket asks the app", async () => {
-  const { api } = app([ev(TEA, OTHER, "茶会")]);
-  await api.join(api.world().get(TEA) as Ev);
-  const asked: string[] = [];
-  const ticket: EventsApi = {
-    ...api,
-    me: api.me,
-    pref: api.pref,
-    ticket: async (e) => {
-      asked.push(e.id);
-      throw new Error("tickets are not signed yet: the kernel does not sign door tickets");
-    },
-  };
-  const box = await open(ticket);
-  const mine = box.querySelector(".ev-list")?.textContent ?? "";
-  expect(mine).toContain("茶会");
-  expect(mine).toContain("已通过");
-  root?.unmount();
-  document.body.replaceChildren();
-  const page = await open(ticket, `${TEA}/ticket`);
-  await vi.waitFor(() => expect(asked).toEqual([TEA]), { timeout: 5000 });
-  expect(page.textContent).toContain("茶会");
+test("my events: one the person signed up for is under 你的活动 with their state; its ticket draws as a QR and is signed again before it expires", async () => {
+  // Only the ticket page's interval and clock are fake, so the page's own redraw can be moved along; React's timers stay real.
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  try {
+    const { api } = app([ev(TEA, OTHER, "茶会")]);
+    await api.join(api.world().get(TEA) as Ev);
+    const asked: number[] = [];
+    const ticket: EventsApi = {
+      ...api,
+      me: api.me,
+      pref: api.pref,
+      ticket: async (e) => {
+        asked.push(Date.now());
+        return `os:ticket:${e.id}-${asked.length}`;
+      },
+    };
+    const box = await open(ticket);
+    const mine = box.querySelector(".ev-list")?.textContent ?? "";
+    expect(mine).toContain("茶会");
+    expect(mine).toContain("已通过");
+    root?.unmount();
+    document.body.replaceChildren();
+    const page = await open(ticket, `${TEA}/ticket`);
+    expect(page.textContent).toContain("茶会");
+    await vi.waitFor(() => expect(document.querySelector(".ev-ticket-qr svg")).not.toBeNull(), { timeout: 5000 });
+    expect(asked).toHaveLength(1);
+    const first = document.querySelector(".ev-ticket-qr")?.innerHTML;
+    // Thirty seconds on, well inside the minute a ticket counts: a new one is signed and drawn.
+    vi.advanceTimersByTime(31_000);
+    await vi.waitFor(() => expect(asked).toHaveLength(2), { timeout: 5000 });
+    await vi.waitFor(() => expect(document.querySelector(".ev-ticket-qr")?.innerHTML).not.toBe(first), { timeout: 5000 });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a host edits through V0.2's edit page, and the change reaches the app; someone else sees the public page", async () => {

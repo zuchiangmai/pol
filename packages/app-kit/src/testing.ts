@@ -9,7 +9,17 @@
 // does not run it; one the app can do without is undefined. While offline, every call rejects with `offline`.
 
 import type { CityView, FileState, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
-import { blobRef, type Role, type ValueMap } from "@pol/zu";
+import {
+  blobRef,
+  type Header,
+  type RecordInput,
+  type Role,
+  randomSecretKey,
+  type Signer,
+  secretKeySigner,
+  signRecord,
+  type ValueMap,
+} from "@pol/zu";
 import type { AppContext, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
 
 /** A city service as a test fakes it: the output, or a rejection (see `failure`). */
@@ -170,6 +180,13 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     quota: 200_000_000,
     resident: did === me ? resident : (options.residents ?? []).includes(did),
   });
+  // Each person who signs on this device has a key of their own, made when they first sign.
+  const signers = new Map<string, Signer>();
+  const signerOf = (did: string): Signer => {
+    const held = signers.get(did) ?? secretKeySigner(randomSecretKey());
+    signers.set(did, held);
+    return held;
+  };
   const others: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
   const holding = (role: Role): string[] => [...new Set([...others[role], ...(roles.includes(role) ? [me] : [])])];
 
@@ -255,6 +272,13 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       find: async (name: string) => names.get(name),
       of: async (did: string) => spaceOf(did),
       mine: async () => spaceOf(me),
+    },
+    keys: {
+      sign: async (input: RecordInput): Promise<Header> => {
+        mayWrite(input.type);
+        if (input.by !== me) throw new Error(`the app asked to sign as ${input.by}`);
+        return signRecord(input, signerOf(me));
+      },
     },
     random: { bytes: (count: number) => crypto.getRandomValues(new Uint8Array(count)) },
     files: {
