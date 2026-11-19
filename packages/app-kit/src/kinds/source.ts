@@ -10,13 +10,17 @@ export interface SourceName {
 }
 
 /**
- * Whether two sources name the same event of the same group on the same platform: `from`, `id` and `gid` are all
- * strings, none empty, and equal exactly. The city's automatic intake (packages/host sola-intake.ts) writes Social
- * Layer's event id as `src.id` and the group's id as `src.gid`, both as strings.
+ * Whether two sources name the same event on the same platform: `from` and `id` are strings, neither empty, and
+ * equal exactly; and where both say which group (`gid`), the groups are the same. A platform numbers its events by
+ * itself (Social Layer's event ids are its own, across groups), and V0.2 took events in by hand before it wrote a
+ * group's id into the source: such a record names the same event as the city's own, which always has the `gid`.
+ * The city's automatic intake (packages/host sola-intake.ts) writes Social Layer's event id as `src.id` and the
+ * group's id as `src.gid`, both as strings.
  */
 export function sameSource(a: SourceName | undefined, b: SourceName | undefined): boolean {
   if (a === undefined || b === undefined) return false;
-  const named = (x: SourceName): boolean =>
-    typeof x.from === "string" && x.from !== "" && typeof x.id === "string" && x.id !== "" && typeof x.gid === "string" && x.gid !== "";
-  return named(a) && named(b) && a.from === b.from && a.id === b.id && a.gid === b.gid;
+  const text = (x: unknown): x is string => typeof x === "string" && x !== "";
+  if (!text(a.from) || !text(a.id) || !text(b.from) || !text(b.id)) return false;
+  if (a.from !== b.from || a.id !== b.id) return false;
+  return !text(a.gid) || !text(b.gid) || a.gid === b.gid;
 }
