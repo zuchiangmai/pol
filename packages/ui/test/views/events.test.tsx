@@ -359,3 +359,27 @@ test("making an event through V0.2's form reaches the app with what was written"
   expect(made).toMatchObject({ title: "读书会", place: "天台", scope: "public" });
   expect(typeof made?.start).toBe("number");
 });
+
+test("my events: one the person signed up for is under 你的活动 with their state, and its ticket asks the app", async () => {
+  const { api } = app([ev(TEA, OTHER, "茶会")]);
+  await api.join(api.world().get(TEA) as Ev);
+  const asked: string[] = [];
+  const ticket: EventsApi = {
+    ...api,
+    me: api.me,
+    pref: api.pref,
+    ticket: async (e) => {
+      asked.push(e.id);
+      throw new Error("tickets are not signed yet: the kernel does not sign door tickets");
+    },
+  };
+  const box = await open(ticket);
+  const mine = box.querySelector(".ev-list")?.textContent ?? "";
+  expect(mine).toContain("茶会");
+  expect(mine).toContain("已通过");
+  root?.unmount();
+  document.body.replaceChildren();
+  const page = await open(ticket, `${TEA}/ticket`);
+  await vi.waitFor(() => expect(asked).toEqual([TEA]), { timeout: 5000 });
+  expect(page.textContent).toContain("茶会");
+});
