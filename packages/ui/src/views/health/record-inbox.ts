@@ -1,18 +1,20 @@
 // V0.2's inbox (lib/health/inbox.ts) over pol's records. V0.2 polled its lab
-// backend for results sealed to the person's key and checked the lab's
-// signature inside each; in pol a result is a health/result record, signed by
-// the desk's staff and checked by pol's store, and the app lists only those
-// whose signer holds an office it trusts. Here each one not yet received is
-// opened with the person's key (HPKE, V0.2's info "sibian-health-1"), checked
-// for V0.2's result shape and that it is meant for this person, kept in the
-// database, and then a health/receipt record says it arrived. One that cannot
-// be opened or is not a result is dropped and counted, as V0.2 did.
+// backend for results sealed to the person's key and checked the signature
+// inside each; in pol a result is a health/result record to the person,
+// signed by the desk's staff and checked by pol's store (market/health-desk
+// writes it). Here each one not yet taken is opened with the person's key
+// (HPKE, V0.2's info "sibian-health-1"), checked for V0.2's result shape,
+// that it is for this person (uid: the SHA-256 of their DID, as in their
+// code) and that the staff named inside (sig.by) signed the record, then kept
+// in the database and noted as taken on this device. One that cannot be
+// opened or is not such a result is dropped and counted, as V0.2 did.
 
 import type { HealthApi, HealthResult } from "@pol/app-kit/views/health";
 import type { Inbox, InboxState, Ingest, Phase, PollResult } from "./lib/health/inbox.ts";
 import { hpkeOpen } from "./lib/health/proto/hpke.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { unb64url } from "./lib/v02/sign.js";
+import { uidOf } from "./pol-keys.ts";
 
 const INFO = new TextEncoder().encode("sibian-health-1");
 const MAX_CT = 8 * 1024 * 1024;
@@ -20,15 +22,19 @@ const SRC = /^(lab|staff|room):[a-z0-9-]{1,64}$/;
 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
 
-/** V0.2's result document (proto/result.ts), less the signature, which in pol is the record's. Null: not one for `me`. */
-export function resultDoc(plain: Uint8Array, me: string, by: string): Record<string, unknown> | null {
+/**
+ * V0.2's result document (proto/result.ts) as pol's desk seals it: `sig` is `{by}`, the staff's DID, and must be the
+ * record's signer. `uid` is the person's (uidOf). Null: not a result for this person from this signer.
+ */
+export function resultDoc(plain: Uint8Array, uid: string, by: string): Record<string, unknown> | null {
   let doc: unknown;
   try {
     doc = JSON.parse(new TextDecoder().decode(plain));
   } catch {
     return null;
   }
-  if (!isObj(doc) || doc.v !== 1 || doc.uid !== me) return null;
+  if (!isObj(doc) || doc.v !== 1 || typeof doc.uid !== "string" || doc.uid.toLowerCase() !== uid) return null;
+  if (!isObj(doc.sig) || doc.sig.by !== by || Object.keys(doc.sig).length !== 1) return null;
   if (typeof doc.id !== "string" || typeof doc.src !== "string" || !SRC.test(doc.src) || typeof doc.at !== "number" || !Array.isArray(doc.obs)) return null;
   const seen = new Set<string>();
   for (const o of doc.obs) {
@@ -43,7 +49,7 @@ export function resultDoc(plain: Uint8Array, me: string, by: string): Record<str
 }
 
 export interface RecordInboxDeps {
-  api: Pick<HealthApi, "me" | "results" | "receipt">;
+  api: Pick<HealthApi, "me" | "results" | "took">;
   keys: Pick<KeyStore, "registeredPk" | "secret" | "addDrop">;
   ingest: Ingest;
 }
@@ -65,6 +71,7 @@ export function recordInbox(deps: RecordInboxDeps): Inbox {
     const pk = await deps.keys.registeredPk();
     const sk = pk ? await deps.keys.secret() : null;
     if (!me || !pk || !sk) return { ...out, status: "nokey" };
+    const uid = await uidOf(me);
     const waiting: HealthResult[] = deps.api.results().filter((r) => !r.received && !dropped.has(r.id));
     const total = waiting.length;
     if (!total) return out;
@@ -84,7 +91,7 @@ export function recordInbox(deps: RecordInboxDeps): Inbox {
         plain = null;
       }
       emit("verifying", i + 1, total);
-      const doc = plain ? resultDoc(plain, me, r.by) : null;
+      const doc = plain ? resultDoc(plain, uid, r.by) : null;
       if (!plain || !doc) {
         await drop(r);
         continue;
@@ -103,10 +110,12 @@ export function recordInbox(deps: RecordInboxDeps): Inbox {
       if (got === "saved") out.saved++;
       else out.seen++;
       try {
-        await deps.api.receipt(r.id);
+        await deps.api.took(r.id);
       } catch {
-        // Kept in the database already: the next poll finds it seen and signs the receipt again.
+        // Kept in the database already: the next poll finds it seen and notes it again.
       }
+      // Whether the note was kept or not, it is not opened again in this visit.
+      dropped.add(r.id);
     }
     return out;
   };

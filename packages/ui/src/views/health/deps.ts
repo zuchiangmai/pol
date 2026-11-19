@@ -2,8 +2,8 @@
    createDeps 是真实的接线，只在 view.tsx 里用，所以 jsdom 测试不会 import 到它。 */
 // In pol the wiring is made from the shell's `os` and the app's `api` (page.tsx): the box is the health space's
 // secret (lib/box.ts), the scratch is the health space (scratch.ts), and a database V0.2 made on this origin is
-// opened with what V0.2 left here (lib/former.ts). The public key goes out as a record (pol-keys.ts), results come
-// in as records (record-inbox.ts), and what V0.2 asked of its lab backend goes to lib/net.ts.
+// opened with what V0.2 left here (lib/former.ts). The public key goes out only in the person's code (pol-keys.ts),
+// results come in as records (record-inbox.ts), and what V0.2 asked of its lab backend goes to lib/net.ts.
 import type { HealthApi } from "@pol/app-kit/views/health";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import { boxOf, either } from "./lib/box.ts";
@@ -132,7 +132,7 @@ export async function createDeps(
     toast: (text, bad) => shell.toast(text, bad),
   };
   const owner = await dbOwner(me, name, scratch, box, ours, former);
-  const keys = polKeyStore(os, api);
+  const keys = polKeyStore(os);
   const db = createDbClient({ os: owner.os });
   const ingest = async (doc: Record<string, unknown>) => ((await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const));
   const inbox = recordInbox({ api, keys, ingest });
@@ -153,7 +153,7 @@ export async function createDeps(
     keys,
     inbox,
     seca,
-    /* pol: the key goes out as a record, and results come in as records, once the person has an identity */
+    /* pol: the code needs only the person's DID and a key made here; results come in as records */
     canRegister: me !== "",
     receiving: me !== "",
     now: () => Date.now(),

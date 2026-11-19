@@ -3,35 +3,31 @@
 // database in this browser's private file system, its workers, the lab report
 // reader. All of that stays on the view's side. What V0.2's view took from the
 // kernel (sibian-os src/lib/health/os.ts: me, box, scratch, detach) is here,
-// in plain shapes, with the records health exchanges with the city's desk.
+// in plain shapes, with the results the city's desk sends the person.
 //
 // Every reader answers at once, from what the app has already read; `watch`
 // says when the answers changed. Nothing here carries a health value: the
 // health values stay in the view's database.
 
-/** The person's public key for results, as the desk finds it: a health/key record. */
-export interface HealthKey {
-  readonly id: string;
-  /** X25519 public key, base64url. */
-  readonly pk: string;
-  readonly at: number;
-  /** True while the record has not reached the city's host. */
-  readonly pending: boolean;
-}
-
 /**
- * A result a desk sent to the person: a health/result record whose body is
- * sealed to the person's key (HPKE, as V0.2's inbox opened it). Only results
- * from someone who holds an office the app trusts are listed.
+ * A result a desk sent to the person: a health/result record to the person's
+ * DID, its key the submission's id (a UUIDv7), its body `{ ct }` and nothing
+ * else. `ct` is sealed to the person's X25519 key with V0.2's HPKE (base mode,
+ * X25519, HKDF-SHA256, AES-128-GCM, info "sibian-health-1"): the encapsulated
+ * key (32 bytes), then the ciphertext, base64url. Only the person can open it.
+ * Inside is V0.2's result, `{v: 1, id, uid, src: "staff:<device>", at, tz,
+ * obs, sig: {by}}`, which counts only when `sig.by` is `by`, the record's
+ * signer. The public key itself is never in a record: the desk has it from
+ * the person's code (SBH1:<UID>:<PK>).
  */
 export interface HealthResult {
+  /** The record's key: the submission's id. */
   readonly id: string;
-  /** Who signed it: the desk's staff. */
+  /** Who signed the record: the desk's staff. */
   readonly by: string;
   readonly at: number;
-  /** The sealed result: the encapsulated key (32 bytes) and the ciphertext, base64url. */
   readonly ct: string;
-  /** True once the person signed a receipt for it. */
+  /** True once the view has kept it in the person's database (`took`). */
   readonly received: boolean;
 }
 
@@ -60,14 +56,10 @@ export interface HealthApi {
    * then looks for one V0.2 health database on this origin.
    */
   former(): string | undefined;
-  /** The key last published for results, if any. */
-  key(): HealthKey | null;
-  /** Publishes the person's public key for results (a health/key record to the city). */
-  publish(pk: string): Promise<HealthKey>;
   /** Results addressed to the person, oldest first. */
   results(): readonly HealthResult[];
-  /** Signs a receipt for a result once it is kept in the person's database (a health/receipt record). */
-  receipt(result: string): Promise<void>;
+  /** Notes on this device that a result is kept in the person's database, so it is not opened again. Signs nothing. */
+  took(result: string): Promise<void>;
   /**
    * V0.2's os.detach: a statement signed for the lab's backend and not kept.
    * pol signs only records; this rejects with a clear error.

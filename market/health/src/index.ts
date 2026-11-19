@@ -8,8 +8,8 @@
 // Where the page draws views (packages/ui), 健康 is V0.2's health app: its
 // own encrypted database on this device, with what it takes from the app
 // (space.ts): the person, the health space's secret and scratch, and the
-// health/key, health/result and health/receipt records it exchanges with the
-// city's desk. Elsewhere it is the page below.
+// health/result records the city's desk sends the person. Elsewhere it is the
+// page below.
 
 import {
   type AppContext,
@@ -30,30 +30,27 @@ import {
   v,
 } from "@pol/app-kit";
 import { RESULT_MAX } from "@pol/app-kit/views/health";
-import { healthOf, type KeyBody, type ReceiptBody, type ResultBody } from "./space.ts";
+import { healthOf, type ResultBody } from "./space.ts";
 
 export const name = "health";
 export const inject = [...PAGE_SERVICES, "data", "random"] as const;
 export const grants: Grants = {
-  keys: { types: ["health/key", "health/receipt"] },
   data: {
-    read: ["health/reading", "health/secret", "health/scratch"],
-    write: ["health/reading", "health/secret", "health/scratch"],
+    read: ["health/reading", "health/secret", "health/scratch", "health/received"],
+    write: ["health/reading", "health/secret", "health/scratch", "health/received"],
   },
 };
 
-/** The person's public key for results (X25519, base64url: 43 characters). */
-export const Keys = record<KeyBody>("health/key", s.object({ pk: s.string(64) }));
-/** A result a desk sealed to a person's key; `to` is the person. */
-export const Results = record<ResultBody>("health/result", s.object({ to: s.string(500), ct: s.string(RESULT_MAX) }));
-/** The person's word that a result arrived. */
-export const Receipts = record<ReceiptBody>("health/receipt", s.object({ result: s.string(1200) }));
+/** A result a desk sealed to a person's key, written to the person (market/health-desk writes it; health only reads). */
+export const Results = record<ResultBody>("health/result", s.object({ ct: s.text(RESULT_MAX) }));
 
 const bytes32: Schema<Uint8Array> = { is: (x: unknown): x is Uint8Array => x instanceof Uint8Array && x.length === 32 };
 /** The health space's secret, where V0.2's box key stood. */
 export const Secrets = local("health/secret", s.object({ key: bytes32 }));
 /** V0.2's scratch, a value as JSON text under V0.2's key name. */
 export const Scratch = local("health/scratch", s.object({ json: s.string(1_000_000) }));
+/** The results the view has kept in the person's database, by record key. */
+export const Received = local("health/received", s.object({ at: s.int() }));
 
 const KINDS = ["weight", "pressure", "glucose", "heart", "temp"] as const;
 type Kind = (typeof KINDS)[number];
@@ -102,7 +99,7 @@ function amount(text: string): number | undefined {
 }
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("health", healthOf(ctx, { Keys, Results, Receipts, Secrets, Scratch }));
+  ctx.slots.show("health", healthOf(ctx, { Results, Secrets, Scratch, Received }));
 
   const load = async (page: Page<State>): Promise<void> => {
     const kept = await Readings.list(ctx.data);

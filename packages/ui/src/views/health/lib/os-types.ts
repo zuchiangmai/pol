@@ -15,7 +15,7 @@ export interface BoxApi {
 export interface OsHandle {
   me(): { id: string; name: string };
   /** A person's DID log, when one is known; pol has none to give: null. */
-  didOf(who: string, did?: string): Promise<{ log: unknown; witness: unknown; assert?: Set<string> } | null>;
+  didOf(who: string, did?: string): Promise<{ log: unknown; witness: unknown; assert?: Set<string>; [k: string]: unknown } | null>;
   box?: BoxApi;
   detach?(type: string, body?: any): Promise<Rec>;
   scratch: { get(k: string): Promise<any>; set(k: string, v: any): Promise<unknown> } | null;
