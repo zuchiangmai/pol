@@ -33,6 +33,7 @@ import {
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
+import { ago } from "./ago.ts";
 
 export const name = "app-workshop";
 export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "/workshop" };
@@ -107,6 +108,10 @@ export function apply(ctx: Context, config: Config): void {
   );
   const redraw = (): void => {
     if (live) ctx.slots.refresh();
+  };
+  /** An app's page opens from its top, wherever the list it was picked from had been scrolled to. */
+  const fromTop = (): void => {
+    if (typeof globalThis.scrollTo === "function") globalThis.scrollTo(0, 0);
   };
   const me = (): string | undefined => ctx.get("keys")?.did();
   const label = (city: string): string => (city === home ? config.label : short(city));
@@ -398,6 +403,7 @@ export function apply(ctx: Context, config: Config): void {
         onClick: () => {
           s.selected = l.id;
           s.installing = false;
+          fromTop();
         },
       },
       appIcon(l),
@@ -423,6 +429,7 @@ export function apply(ctx: Context, config: Config): void {
                   onClick: () => {
                     s.selected = l.id;
                     s.installing = true;
+                    fromTop();
                   },
                 },
                 "安装",
@@ -473,6 +480,7 @@ export function apply(ctx: Context, config: Config): void {
             onClick: () => {
               s.tab = "browse";
               s.selected = a.id;
+              fromTop();
             },
           },
           v("b", {}, a.title),
@@ -536,6 +544,7 @@ export function apply(ctx: Context, config: Config): void {
                 onClick: () => {
                   s.tab = "browse";
                   s.selected = a.id;
+                  fromTop();
                 },
               },
               "查看",
@@ -752,7 +761,7 @@ export function apply(ctx: Context, config: Config): void {
         { class: "facts" },
         fact("制作者", short(l.publisher)),
         fact("版本", l.version),
-        fact("更新", ago(l.at)),
+        fact("更新", ago(l.at) || "随 pol 发布"),
         fact("来源", `${label(s.city)}工坊`),
         fact("ID", `${l.id.slice(0, 4)}…${l.id.slice(-4)}`, true),
       ),
@@ -937,14 +946,4 @@ function optionalOf(code: string): readonly string[] {
 
 function short(did: string): string {
   return did.length > 20 ? `${did.slice(0, 12)}…${did.slice(-4)}` : did;
-}
-
-function ago(at: number): string {
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (s < 60) return "刚刚";
-  if (s < 3600) return `${Math.round(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.round(s / 3600)} 小时前`;
-  if (s < 7 * 86400) return `${Math.round(s / 86400)} 天前`;
-  if (s < 30 * 86400) return `${Math.round(s / (7 * 86400))} 周前`;
-  return `${Math.round(s / (30 * 86400))} 个月前`;
 }
