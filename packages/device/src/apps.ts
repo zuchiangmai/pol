@@ -14,7 +14,7 @@ import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { loadInCompartment } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
-import { more, moreServices } from "./covers.ts";
+import { grantsBeyond, servicesBeyond } from "./covers.ts";
 import type { Listing } from "./market.ts";
 import { VERSION } from "./version.ts";
 import { v } from "./view.ts";
@@ -270,9 +270,9 @@ export class AppsService extends Service {
       await this.put(listing, app.city, listing.grants, listing.services, true, app.enabled);
       return;
     }
-    const grants = more(app.grants, listing.grants);
+    const grants = grantsBeyond(app.grants, listing.grants);
     // What was installed before the services agreed to were kept: they were shown at install, and are not asked again.
-    const services = app.services ? moreServices(app.services, listing.services) : [];
+    const services = app.services ? servicesBeyond(app.services, listing.services) : [];
     if (Object.keys(grants).length === 0 && services.length === 0) {
       await this.put(listing, app.city, app.grants, app.services ?? listing.services, false, app.enabled);
       return;
