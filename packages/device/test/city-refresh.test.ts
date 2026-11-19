@@ -67,6 +67,6 @@ test("with a host that answers, refresh waits for it and folds again", async () 
   const view = await city.refresh();
   expect(done).toBe(true);
   expect(view.loaded).toBe(true);
-  // Once before the host (nothing was held) and once after it, each reading the chain and the invitations.
-  expect(queried()).toBe(4);
+  // Folded once, after the host, reading the chain and the invitations.
+  expect(queried()).toBe(2);
 });

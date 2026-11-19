@@ -118,6 +118,8 @@ export class CityService extends Service implements AppFacing {
   private held: City | undefined;
   /** The city's chain being brought in line with its host, while it is; a second refresh waits on the same one. */
   private syncing: Promise<void> | undefined;
+  /** Folds run one after another, so the last one asked for reads the newest records and is the one that stands. */
+  private folding: Promise<void> = Promise.resolve();
 
   constructor(ctx: Context, config: CityConfig) {
     super(ctx, "city");
@@ -163,24 +165,28 @@ export class CityService extends Service implements AppFacing {
    */
   async refresh(): Promise<CityView> {
     if (this.config.city !== "") {
-      if (this.held === undefined) await this.fold();
       const sync = this.ctx.get("sync");
       if (sync) {
-        this.syncing ??= sync
-          .now({ to: this.config.city, type: "city/*" })
-          .then(() => this.fold())
-          .finally(() => {
-            this.syncing = undefined;
-          });
+        this.syncing ??= sync.now({ to: this.config.city, type: "city/*" }).finally(() => {
+          this.syncing = undefined;
+        });
         const caught = this.syncing.catch(() => undefined);
         await Promise.race([caught, new Promise<void>((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))]);
       }
+      // Whatever the host did, what this device holds now is folded before answering.
+      await this.fold();
     }
     return this.now();
   }
 
-  private async fold(): Promise<void> {
-    const store = this.ctx.get("store");
-    if (store && this.config.city !== "") this.held = await readCity(store, this.config.city);
+  private fold(): Promise<void> {
+    this.folding = this.folding.then(
+      async () => {
+        const store = this.ctx.get("store");
+        if (store && this.config.city !== "") this.held = await readCity(store, this.config.city);
+      },
+      () => undefined,
+    );
+    return this.folding;
   }
 }
