@@ -2,12 +2,14 @@
 // for, from the device's kernel (link, sync, store, keys) and the upgrade row
 // of the device bundle (`ctx.upgrade`, packages/upgrade).
 
+import { appId } from "@pol/device";
 import { domain } from "@pol/ui/words";
 import { FROM_TYPE } from "@pol/upgrade";
-import { type OldIdentity, readOld } from "@pol/upgrade/device";
+import { type OldIdentity, oldApps, readOld } from "@pol/upgrade/device";
 import { type DidResolver, secretKeySigner, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import type { Held } from "../keys.ts";
+import { V02_APPS } from "../shell/addresses.ts";
 import { type CarryResult, type ContinueEnv, claimsOf, type Found } from "./continuity.ts";
 
 /** At most this many pages of the host's v02/from records are read before the answer counts as not had. */
@@ -45,11 +47,46 @@ async function find(ctx: Context, city: string, oldId: string, pub: string): Pro
   return { verified, reached, claims };
 }
 
+/** The publisher of the apps that come with pol (packages/app-workshop POL). */
+const POL = "pol";
+const CARRIED = "pol.apps.carried";
+
+/**
+ * Once for each old identity on this device: the apps the person installed themselves in V0.2 are handed to the
+ * app roster, which installs those pol ships when it next reads the workshop, and does not bring back as a default
+ * one they took off. Once only: what they install or remove in V0.3 afterwards is theirs to decide.
+ */
+function carryApps(ctx: Context, oldId: string, lines: Parameters<typeof oldApps>[0]): void {
+  const apps = ctx.get("apps");
+  if (!apps) return;
+  let done: string[] = [];
+  try {
+    done = JSON.parse(localStorage.getItem(CARRIED) ?? "[]") as string[];
+  } catch {
+    done = [];
+  }
+  if (done.includes(oldId)) return;
+  const old = oldApps(lines, oldId);
+  const ids = (names: readonly string[]): string[] => names.filter((name) => V02_APPS.has(name)).map((name) => appId(POL, name));
+  void apps.carry(ids(old.kept), ids(old.removed)).then(
+    () => {
+      try {
+        localStorage.setItem(CARRIED, JSON.stringify([...done, oldId]));
+      } catch {
+        // no storage: asked again next time, which changes nothing that was not changed since
+      }
+    },
+    (err: unknown) => ctx.logger("upgrade").debug(err),
+  );
+}
+
 /** Signs again, as the person, what they wrote in V0.2 as `oldId`: the V0.2 records this browser keeps, and the host's. */
 export async function catchUp(ctx: Context, city: string, oldId: string): Promise<CarryResult> {
   const upgrade = ctx.get("upgrade");
   if (!upgrade) throw new Error(tId("这台设备没有升级用的插件"));
-  const lines = [...(await readOld(oldId)), ...(await upgrade.fromHost(oldId))];
+  const kept = await readOld(oldId);
+  carryApps(ctx, oldId, kept);
+  const lines = [...kept, ...(await upgrade.fromHost(oldId))];
   const { written, same, plan, refused } = await upgrade.carryOver(oldId, city, lines);
   return { written, same, waiting: plan.waiting.length, ...(refused === undefined ? {} : { refused }) };
 }

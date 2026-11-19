@@ -26,6 +26,8 @@ declare module "cordis" {
   interface Events {
     /** A running event: the list of installed apps changed, or what one of them is called or drawn with. */
     "apps/changed"(): void;
+    /** What the person had on the desktop this one replaces was handed over (AppsService.carry): the workshop reads its listings again. */
+    "apps/carried"(): void;
   }
 }
 
@@ -93,6 +95,8 @@ interface Roster {
   apps: Installed[];
   /** Default installs the person uninstalled: not installed again. */
   removed: string[];
+  /** Apps the person had on the desktop this one replaces (carry): installed when their listing is next seen. */
+  wanted: string[];
 }
 
 export interface AppsConfig {
@@ -115,7 +119,7 @@ export class AppsService extends Service {
   static readonly Config = fields<AppsConfig>({ key: field.string("pol.apps") });
 
   private readonly key: string;
-  private roster: Roster = { apps: [], removed: [] };
+  private roster: Roster = { apps: [], removed: [], wanted: [] };
   private readonly errors = new Map<string, string>();
   /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
@@ -282,12 +286,43 @@ export class AppsService extends Service {
     this.home.emit("apps/changed");
   }
 
-  /** The city's default installs that are not here and that the person did not uninstall. They get what they ask for. */
+  /**
+   * The city's default installs that are not here and that the person did not uninstall, and the apps the person
+   * had on the desktop this one replaces (carry). They get what they ask for.
+   */
   async applyDefaults(city: string, listings: readonly Listing[], defaults: ReadonlySet<string>): Promise<void> {
     for (const listing of listings) {
-      if (!defaults.has(listing.id) || this.installed(listing.id) || this.roster.removed.includes(listing.id)) continue;
-      await this.install(listing, city, listing.grants, true);
+      const wanted = this.roster.wanted.includes(listing.id);
+      if (!this.installed(listing.id)) {
+        if (wanted) await this.install(listing, city, listing.grants, false);
+        else if (defaults.has(listing.id) && !this.roster.removed.includes(listing.id))
+          await this.install(listing, city, listing.grants, true);
+      }
+      if (wanted) {
+        this.roster.wanted = this.roster.wanted.filter((id) => id !== listing.id);
+        this.write();
+      }
     }
+  }
+
+  /**
+   * What the person had on the desktop this one replaces (V0.2, read by the upgrade from their own install and
+   * uninstall records), by app id: the apps they installed are installed when their listing is next seen, with
+   * what they ask for, as a default install is; the ones they took off are not installed as defaults, and one
+   * that came as a default already is taken off again.
+   */
+  async carry(kept: readonly string[], removed: readonly string[]): Promise<void> {
+    for (const id of removed) {
+      if (kept.includes(id)) continue;
+      const here = this.installed(id);
+      if (here?.byDefault) await this.uninstall(id);
+      else if (!here && !this.roster.removed.includes(id)) this.roster.removed.push(id);
+    }
+    for (const id of kept) {
+      if (!this.installed(id) && !this.roster.wanted.includes(id)) this.roster.wanted.push(id);
+    }
+    this.write();
+    this.home.emit("apps/carried");
   }
 
   private component(id: string): unknown {
@@ -345,7 +380,11 @@ export class AppsService extends Service {
     const text = storage()?.getItem(this.key);
     if (!text) return this.roster;
     const parsed = JSON.parse(text) as Partial<Roster>;
-    return { apps: Array.isArray(parsed.apps) ? parsed.apps : [], removed: Array.isArray(parsed.removed) ? parsed.removed : [] };
+    return {
+      apps: Array.isArray(parsed.apps) ? parsed.apps : [],
+      removed: Array.isArray(parsed.removed) ? parsed.removed : [],
+      wanted: Array.isArray(parsed.wanted) ? parsed.wanted : [],
+    };
   }
 
   private write(): void {

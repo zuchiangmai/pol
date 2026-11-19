@@ -396,4 +396,6 @@ export class UpgradeService extends Service {
   }
 }
 
+export { type OldApps, oldApps } from "./old-apps.ts";
+
 export default UpgradeService;
