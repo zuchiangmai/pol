@@ -15,13 +15,19 @@
 //      (from this browser, and from the host when it can be reached),
 //      converts the person's own, and writes them through ctx.store, which
 //      keeps them on the device and sends them when the host can be reached.
+//      A grant or a follow of Social Layer counts only from a curator or
+//      coordinator when signed (BY_OFFICE): those wait until ctx.city shows
+//      the person holding such an office (the city gives it back once they
+//      have joined), and are signed then.
 
 import { field, fields } from "@pol/boot/config";
-import type { HeldRecord, LinkService, RecordClient } from "@pol/device";
+import type { CityService, HeldRecord, LinkService, RecordClient } from "@pol/device";
 import {
   bodyCid,
   createGenesis,
+  heldAt,
   type PlcOperation,
+  ROLE_TYPE,
   randomRotationSecret,
   rotationKey,
   type Signer,
@@ -29,8 +35,8 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { type ConvertContext, convert, type Plan } from "./convert.ts";
-import { SOLA_WRITES } from "./convert-sola.ts";
+import { type Conversion, type ConvertContext, convert, type Plan } from "./convert.ts";
+import { type AtPath, BY_OFFICE, SOLA_WRITES, settled } from "./convert-sola.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
 import {
   didLogs,
@@ -192,6 +198,12 @@ export interface Carried {
   readonly same: number;
   readonly plan: Plan;
   /**
+   * Of `plan.done`, the grants and follows (BY_OFFICE) that wait for the person to be a curator or coordinator in the
+   * city: the service signs them as soon as ctx.city shows them holding such an office, and so does a later run. They
+   * stay unsigned while the person holds neither.
+   */
+  readonly forOffice: readonly Conversion[];
+  /**
    * Set when nothing was signed because this DID's own link to the old
    * identity does not hold by V0.2's evidence on this device (a code the page
    * shows in its own words; linkStatus gives the city's own word).
@@ -233,6 +245,16 @@ export const WRITES = [
 /** Settings: a V0.2 one is not signed over a word already at its path (the person's own, or anyone's made in V0.3). */
 const SETTINGS: ReadonlySet<string> = new Set(SOLA_WRITES);
 
+/** How the city stands for the person now (ctx.city), for the records that count by office (BY_OFFICE). */
+interface Office {
+  /** Whether `did` was a curator or coordinator when the governance records signed by `at` were applied (officeTerms). */
+  readonly counts: (did: string, at: number) => boolean;
+  /** Since when the person has been a curator or coordinator without a break; undefined while they are neither. */
+  readonly since: number | undefined;
+}
+
+const pathOf = (c: Conversion): string => `${c.type}\u0000${c.key}`;
+
 export class UpgradeService extends Service {
   static readonly inject = ["store", "keys"];
   static readonly Config = fields<UpgradeConfig>({ v02City: field.string("") });
@@ -250,7 +272,21 @@ export class UpgradeService extends Service {
     readonly did: () => string | undefined;
     /** GET a path of the city's host through ctx.link; undefined when there is no link row. */
     readonly get: (path: string) => Promise<Response> | undefined;
+    /** The city this page is in (ctx.city); undefined when there is no city row. */
+    readonly city: () => CityService | undefined;
+    readonly debug: (err: unknown) => void;
   };
+  /** What waits for an office, in one object of this row's own (a method called through Cordis sees `this` traced). */
+  private readonly w: {
+    /** The grants and follows (BY_OFFICE) waiting for their person to hold an office, by city, then by path. */
+    readonly forOffice: Map<string, { readonly did: string; readonly list: Map<string, Conversion> }>;
+    /** Counts the governance records that arrive: a run that read the city before one came looks again. */
+    roleChanges: number;
+    /** Signing what waited for an office, one city after another. */
+    signing: Promise<void>;
+    /** The cities whose signing is queued and not started. */
+    readonly due: Set<string>;
+  } = { forOffice: new Map(), roleChanges: 0, signing: Promise.resolve(), due: new Set() };
 
   constructor(ctx: Context, config: UpgradeConfig) {
     super(ctx, "upgrade");
@@ -260,7 +296,15 @@ export class UpgradeService extends Service {
       write: (input) => (ctx.store as RecordClient).write(input),
       did: () => ctx.keys.did(),
       get: (path) => (ctx.get("link") as LinkService | undefined)?.request(path),
+      city: () => ctx.get("city") as CityService | undefined,
+      debug: (err) => ctx.logger("upgrade").debug(err),
     };
+    // A governance record that arrives may be the city giving the person an office back: what waited for it is signed.
+    ctx.on("store/changed", (header) => {
+      if (header.type !== ROLE_TYPE || header.to === undefined) return;
+      this.w.roleChanges++;
+      if (this.w.forOffice.has(header.to)) this.soon(header.to);
+    });
   }
 
   private me(): string {
@@ -277,11 +321,71 @@ export class UpgradeService extends Service {
     return true;
   }
 
-  /** Whether a path to the city holds a word already: this person's, or one made in V0.3 by anyone. */
-  private async settled(type: string, key: string, to: string): Promise<boolean> {
-    const me = this.me();
+  /** What each signer's path of this type and key to the city refers to now. */
+  private async atPath(type: string, key: string, to: string): Promise<AtPath[]> {
     const held = await this.own.query({ type, key });
-    return held.some((r) => r.header.to === to && (r.header.by === me || r.body?.v02 === undefined));
+    return held
+      .filter((r) => r.header.to === to)
+      .map((r) => ({ by: r.header.by, at: Number(r.header.at), v02: r.body?.v02 !== undefined }));
+  }
+
+  /**
+   * How the city stands for the person now: ctx.city, brought in line with the host when it can be reached (with no
+   * network, from what this device holds). Undefined when ctx.city is not this city's, or has not read its chain.
+   */
+  private async office(cityDid: string): Promise<Office | undefined> {
+    const city = this.own.city();
+    if (!city || city.now().did !== cityDid) return undefined;
+    const view = await city.refresh().catch(() => city.now());
+    const terms = view.terms;
+    if (!view.loaded || terms === undefined) return undefined;
+    const me = this.me();
+    const held = terms.filter((t) => t.who === me && (t.role === "curator" || t.role === "coordinator") && t.until === undefined);
+    return {
+      counts: (did, at) => heldAt(terms, did, "curator", at) || heldAt(terms, did, "coordinator", at),
+      since: held.length === 0 ? undefined : Math.min(...held.map((t) => t.from)),
+    };
+  }
+
+  /**
+   * A grant or a follow (BY_OFFICE): "same" when its path is settled, "wait" while the person is not a curator or
+   * coordinator in the city, else signed now. It is signed at no earlier a time than the office began, as the city's
+   * clock gave it, so a device whose clock is behind the host's does not sign it before the office by its own time.
+   */
+  private async byOffice(c: Conversion, office: Office | undefined): Promise<"written" | "same" | "wait"> {
+    if (settled(c.type, this.me(), await this.atPath(c.type, c.key, c.to), office?.counts ?? (() => false))) return "same";
+    if (office?.since === undefined) return "wait";
+    await this.own.write({ type: c.type, key: c.key, to: c.to, body: c.body, at: Math.max(Date.now(), office.since) });
+    return "written";
+  }
+
+  /** Notes which of a run's grants and follows (`gated`) wait for the person's office in the city (`waiting`). */
+  private note(city: string, gated: readonly Conversion[], waiting: readonly Conversion[]): void {
+    const did = this.me();
+    const had = this.w.forOffice.get(city);
+    const list = had?.did === did ? had.list : new Map<string, Conversion>();
+    for (const c of gated) list.delete(pathOf(c));
+    for (const c of waiting) list.set(pathOf(c), c);
+    if (list.size === 0) this.w.forOffice.delete(city);
+    else this.w.forOffice.set(city, { did, list });
+  }
+
+  /** Signs, after what is being signed now, what waits in `city` for the person's office, if they hold one by then. */
+  private soon(city: string): void {
+    const w = this.w;
+    if (w.due.has(city)) return;
+    w.due.add(city);
+    w.signing = w.signing
+      .then(async () => {
+        w.due.delete(city);
+        const waiting = w.forOffice.get(city);
+        if (!waiting || waiting.did !== this.own.did()) return;
+        const office = await this.office(city);
+        if (office?.since === undefined) return;
+        for (const [path, c] of waiting.list) if ((await this.byOffice(c, office)) !== "wait") waiting.list.delete(path);
+        if (waiting.list.size === 0 && w.forOffice.get(city) === waiting) w.forOffice.delete(city);
+      })
+      .catch((err: unknown) => this.own.debug(err));
   }
 
   /**
@@ -376,7 +480,9 @@ export class UpgradeService extends Service {
    * Converts and signs the person's own V0.2 records among `lines`. Each line
    * is verified first; records of others are read only to know what the
    * person's refer to. Run again when more people have upgraded: what waited
-   * for them is written then, and what was written before is left alone.
+   * for them is written then, and what was written before is left alone. A
+   * grant or a follow waits for the person's office in the city (`forOffice`),
+   * and one an earlier run signed while they held none is signed again.
    */
   async carryOver(oldId: string, cityDid: string, lines: readonly Line[]): Promise<Carried> {
     const corpus = collect(lines);
@@ -395,7 +501,7 @@ export class UpgradeService extends Service {
     }
     // Only an identity whose own link holds signs V0.2's records again: a key V0.2 no longer counts (a device
     // left behind when the person rotated their key) does not speak for them.
-    if (!held) return { written: 0, same: 0, plan: { done: [], waiting: [] }, refused: why };
+    if (!held) return { written: 0, same: 0, plan: { done: [], waiting: [] }, forOffice: [], refused: why };
     links.set(oldId, this.me());
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
@@ -414,19 +520,34 @@ export class UpgradeService extends Service {
       ...(members ? { coordinators: new Set(members.filter((m) => m.roles.includes("coordinator")).map((m) => m.id)) } : {}),
     };
     const plan = convert(corpus, ctx, oldId);
+    const me = this.me();
     let written = 0;
     let same = 0;
+    const gated = plan.done.filter((c) => BY_OFFICE.has(c.type));
+    const forOffice: Conversion[] = [];
+    const seen = this.w.roleChanges;
+    const office = gated.length > 0 ? await this.office(cityDid) : undefined;
     for (const c of plan.done) {
+      if (BY_OFFICE.has(c.type)) {
+        const word = await this.byOffice(c, office);
+        if (word === "wait") forOffice.push(c);
+        else if (word === "written") written++;
+        else same++;
+        continue;
+      }
       // A setting (Social Layer's) is the newest word at its path: one this person signed already, or anyone's made
       // in V0.3 (no v02 in its body), stands; the V0.2 one is not signed over it.
-      if (SETTINGS.has(c.type) && (await this.settled(c.type, c.key, c.to))) {
+      if (SETTINGS.has(c.type) && settled(c.type, me, await this.atPath(c.type, c.key, c.to), () => true)) {
         same++;
         continue;
       }
       if (await this.put(c.type, c.key, c.to, c.body)) written++;
       else same++;
     }
-    return { written, same, plan };
+    this.note(cityDid, gated, forOffice);
+    // The city may have given the office back while this ran.
+    if (forOffice.length > 0 && this.w.roleChanges !== seen) this.soon(cityDid);
+    return { written, same, plan, forOffice };
   }
 }
 

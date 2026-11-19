@@ -18,8 +18,8 @@
 // signer is in office is not judged here: V0.3 counts a grant (sola/auto) or
 // a follow only from someone in office when signing it (zumind 0152), and the
 // other settings only from someone in office now (market/sola layer.ts,
-// packages/host sola-intake.ts). A grant or a follow signed again here before
-// its signer holds the office again does not count.
+// packages/host sola-intake.ts). So the device signs a grant or a follow
+// again only once its signer holds the office again (BY_OFFICE, device.ts).
 //
 // These are settings, so the city does not read them for anyone (no v02/as,
 // `reading`): an archived grant must never switch the intake on.
@@ -41,6 +41,31 @@ export const SOLA_CONVERTED: readonly string[] = [
 
 /** The V0.3 types written here: the device's upgrade row is granted them. */
 export const SOLA_WRITES = ["sola/auto", "sola/follow", "sola/rule", "sola/bind", "sola/pick", "sola/skip", "sola/account"] as const;
+
+/**
+ * The settings that count only from someone who could review the city's events when signing them (zumind 0152;
+ * app-kit newestByReviewers, by which market/sola and the host's sola-intake.ts read them): a grant and the follow it
+ * rests on. One signed again before its signer is a curator or coordinator again would never count, so the device
+ * signs these only once its person holds such an office in the city (device.ts).
+ */
+export const BY_OFFICE: ReadonlySet<string> = new Set(["sola/auto", "sola/follow"]);
+
+/** A record at a setting's path to the city, as the upgrade weighs it. */
+export interface AtPath {
+  readonly by: string;
+  readonly at: number;
+  /** Its body names the V0.2 record it stands for (`v02`): an upgrade signed it again, nobody chose it in V0.3. */
+  readonly v02: boolean;
+}
+
+/**
+ * Whether the records at a setting's path leave `me`'s V0.2 one unsigned: a word made in V0.3, anyone's, or one `me`
+ * signed already. For a type in BY_OFFICE, one `me` signed again from V0.2 stands only if it counts (`counts`: its
+ * signer was a curator or coordinator when signing it); one that does not is signed again.
+ */
+export function settled(type: string, me: string, recs: readonly AtPath[], counts: (by: string, at: number) => boolean): boolean {
+  return recs.some((r) => !r.v02 || (r.by === me && (!BY_OFFICE.has(type) || counts(r.by, r.at))));
+}
 
 /** Where an event taken in from Social Layer says it came from (V0.2's lib/sola.js FROM). */
 const FROM = "Social Layer";
