@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.19 — 2026-11-19
+
+- `views/health.ts`：`former()` 改成异步（`Promise<string | undefined>`），应用在问的时候读本人的 `v02/from`，视图不会赶在读完之前拿到空的。
+
 ## 0.1.18 — 2026-11-19
 
 - `AppServices` 多了 `keys: Pick<KeyService, "sign">`：只签不写的记录头（门票）；测试设备的 `keys.sign` 用每人一把的测试密钥真签，只签授权里的类型、只以本人签。

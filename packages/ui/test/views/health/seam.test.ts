@@ -52,7 +52,7 @@ function standInApi(me: string | undefined = ME) {
         else kept.set(k, json);
       },
     },
-    former: () => undefined,
+    former: async () => undefined,
     results: () => [],
     took: async (id) => void took.push(id),
     detach: (type) => Promise.reject(new Error(`no ${type}`)),

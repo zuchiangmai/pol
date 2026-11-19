@@ -14,6 +14,13 @@
 // results the view has kept is noted on this device (health/received).
 // Reading is done ahead into memory, so the view never waits; `watch` says
 // when it changed. The compartment has no clock of its own; time is ctx.clock's.
+//
+// Who the person was under V0.2 comes from the upgrade's record (packages/upgrade
+// records.ts): a person who continued from V0.2 signs `v02/from` with their new
+// DID, to the city, at the key of their V0.2 identity id (64 hex characters,
+// the body's `id` too). The view opens that identity's health database on this
+// origin (lib/former.ts openExisting: IndexedDB "sibian-os-<first 16>"). Health
+// reads the record and signs none; reading needs no grant.
 
 import type { AppContext, Local, RecordType } from "@pol/app-kit";
 import type { HealthApi, HealthResult } from "@pol/app-kit/views/health";
@@ -29,6 +36,25 @@ export interface Kinds {
   readonly Secrets: Local<{ readonly key: Uint8Array }>;
   readonly Scratch: Local<{ readonly json: string }>;
   readonly Received: Local<{ readonly at: number }>;
+}
+
+/** The upgrade's two-way link from a V0.2 identity to the person's DID (packages/upgrade records.ts FROM_TYPE). */
+export const FROM_TYPE = "v02/from";
+const V02_ID = /^[0-9a-f]{64}$/;
+
+/**
+ * The V0.2 identity id the person's own v02/from records name, when they name exactly one. None or several:
+ * undefined, and the view's own rule decides (the one V0.2 database on this origin, or the identity V0.2 had in use).
+ */
+export async function formerOf(ctx: Pick<Ctx, "store" | "city">): Promise<string | undefined> {
+  const me = ctx.city.now().me;
+  if (!me) return undefined;
+  const ids = new Set<string>();
+  for (const r of await ctx.store.query({ type: FROM_TYPE, by: me })) {
+    const { header, body } = r;
+    if (header.type === FROM_TYPE && header.by === me && V02_ID.test(header.key) && body?.id === header.key) ids.add(header.key);
+  }
+  return ids.size === 1 ? [...ids][0] : undefined;
 }
 
 /** The item the secret is kept under. */
@@ -117,8 +143,7 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthApi {
         else await Scratch.put(ctx.data, key, { json });
       },
     },
-    // The upgrade from V0.2 has not said who the person was there yet: the view looks on this origin itself.
-    former: () => undefined,
+    former: () => formerOf(ctx),
     results: () => read?.results ?? [],
     async took(result) {
       await Received.put(ctx.data, result, { at: ctx.clock.now() });

@@ -28,7 +28,7 @@ test("the view is shown the person and the city", async () => {
   expect(api.me).toBe(ME);
   expect(api.city()).toEqual({ id: "did:zu:city", name: "本城" });
   expect(api.results()).toEqual([]);
-  expect(api.former()).toBeUndefined();
+  expect(await api.former()).toBeUndefined();
 });
 
 test("the secret is 32 random bytes made once, kept in the health space and in no record", async () => {
@@ -97,4 +97,21 @@ test("with no network the view still gets its secret, its scratch and the result
   expect(api.results().map((r) => r.id)).toEqual(["0190-f"]);
   await api.took("0190-f");
   expect(api.results()[0]?.received).toBe(true);
+});
+
+test("who the person was under V0.2 is the identity their own v02/from names; none, several or someone else's: not known", async () => {
+  const V02 = "a".repeat(64);
+  const link = (id: string) => ({ type: "v02/from", key: id, to: "did:zu:city", body: { id, statement: new Uint8Array([1, 2, 3]) } });
+  const { device, api } = open();
+  expect(await api.former()).toBeUndefined();
+  // Another person's link says nothing about this person.
+  device.seed(OTHER, link("b".repeat(64)));
+  expect(await api.former()).toBeUndefined();
+  device.seed(ME, link(V02));
+  expect(await api.former()).toBe(V02);
+  // Two V0.2 identities linked: the view's own rule picks, from what is on this device.
+  device.seed(ME, link("c".repeat(64)));
+  expect(await api.former()).toBeUndefined();
+  // Health signs nothing for it.
+  expect(device.records().filter((r) => r.header.by === ME && r.header.type !== "v02/from")).toHaveLength(0);
 });
