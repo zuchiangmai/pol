@@ -2,6 +2,15 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.12 — 2026-11-19
+
+- 新服务 `ctx.near`（`near.ts`，行 `near`，about 是 V0.2 的「同网」）：附近开着同一页的设备互相看得见，东西端到端加密地递过去，照 V0.2 的 near 服务搬来。`open(role, { topic, onPeers, onGot })` 给一个会话：`place({ code, cell })`、`send(端点, 字节, onState?)`（回 `direct` 或 `relay`）、`close()`。
+- 打开时先以本人签一张名片（`near/card`：`key` 是这次的端点，`to` 是本城，`body` 是 `{ endpoint, role, topic, name }`，名字取本人在本城最新一张 `site/card` 上的），`POST /.well-known/pol-near` 交给本城主机，再起 iroh 端点（中继在本城的 `<origin>/relay`）：中继只放行名片挂着的端点。名片不进记录库；用的是这一行自己的授权 `keys.types: ["near/card"]`。
+- 一直向主机问谁在（`GET /.well-known/pol-near?me=…&v=…`，长轮询，失败后 1.5 秒再问）；主机说 `here: false` 就再交一次名片。每张别人的名片在本机再验一遍才列出：签名对得上签名人的 DID 文档、是本城的、十分钟内的、端点和正文对得上、同一个话题、不是自己。名片用到五分钟时重签一张再交，页面开得久也不过期。
+- 递东西前先试 WebRTC 直连（不问 STUN，经主机的信箱交换 offer、answer、ice），等 2.5 秒不通就走中继；只递给列着的人，只收列着的人递来的。
+- 授权：调用方那一行的 `intercept.near.topics`，在 `open` 里判；没有授权抛 `NearError`（`deny`）。会话在打开它的应用卸下时关，服务停时全部关，关时告诉主机 `bye`。
+- iroh 的模块第一次 `open` 时才载入（配置 `module`，默认页面的 `/near/near.js`）；能力事件 `near/module` 可以换一个（测试用）。可调的值：`directMs`、`retryMs`、`pollMs`。
+
 ## 0.3.11 — 2026-11-19
 
 - `marketOf`：默认安装、下架，按城和在任协调者说过的**最新一句**算。以前只要有人说过「是」就一直是：城在升级时设的默认安装，协调者在工坊里点「取消预设安装」不起作用；一位协调者下架、另一位恢复，也恢复不了。

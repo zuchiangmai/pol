@@ -92,6 +92,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `device` 的 `CityService` | 应用看城的唯一窗口：在哪座城、本人的职务、谁任什么职 | `ctx.city` |
 | `device` 的 `ClockService` | 时间；隔间里没有时钟 | `ctx.clock` |
 | `device` 的 `RandomService` | 随机字节；隔间里没有 `crypto` | `ctx.random` |
+| `device` 的 `NearService` | 同网：附近开着同一页的设备经本城主机互相看见，名片由本人签、逐张验过才列出；东西经 iroh 端到端加密地递（wasm 在 `apps/web/public/near/`，第一次打开时才载入）。不在必需名单里；应用要行的 `intercept.near.topics` | `ctx.near` |
 
 `zu`（协议核心）是库，没有 `ctx` 键。
 

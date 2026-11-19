@@ -49,6 +49,9 @@ export const bundle = {
     { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },
     // Files for apps: kept here first, given to the host after the records that refer to them.
     { op: "insert", row: { id: "files", name: "@pol/device/files" } },
+    // 同网: devices nearby see each other and hand each other bytes, end-to-end encrypted (packages/device near.ts).
+    // It signs only its own card, never written; an app opens it with a `near.topics` grant on its own row.
+    { op: "insert", row: { id: "near", name: "@pol/device/near", intercept: { keys: { types: ["near/card"] } } } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
     { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },

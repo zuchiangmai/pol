@@ -7,6 +7,7 @@
 // City services are fakes the test gives (`services: { ai: async (call, input) => … }`); every call is kept in
 // `calls`. A service the app needs and the test did not give rejects with `none`, as a call does when the city
 // does not run it; one the app can do without is undefined. While offline, every call rejects with `offline`.
+// The device's 同网 (`near`) is a fake the test gives too; without one the device has none.
 
 import type { CityView, FileState, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
 import {
@@ -20,7 +21,7 @@ import {
   signRecord,
   type ValueMap,
 } from "@pol/zu";
-import type { AppContext, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
+import type { AppContext, AppServices, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
 
 /** A city service as a test fakes it: the output, or a rejection (see `failure`). */
 export type FakeService = (call: string, input: ValueMap) => Promise<ValueMap>;
@@ -77,6 +78,11 @@ export interface TestOptions {
   readonly offline?: boolean;
   /** The city services this device has, by name (`ai` for `svc.ai`). */
   readonly services?: Readonly<Record<string, FakeService>>;
+  /**
+   * The device's 同网 as the test plays it; without it the device has none (`ctx.near` is undefined). An `open` of
+   * a topic the app's grants do not name is refused before it reaches the fake, as the kernel refuses it.
+   */
+  readonly near?: AppServices["near"];
 }
 
 /** A file on the test device. `state` is "pending" while the device is offline, "sent" once it is back. */
@@ -328,6 +334,18 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     if (!name.startsWith("svc.")) continue;
     const service = bridge(name.slice(4));
     Object.defineProperty(ctx, name, { get: () => (fakes.has(name.slice(4)) ? service : undefined), enumerable: true });
+  }
+  const nearFake = options.near;
+  if (nearFake && [...(needed as readonly string[]), ...optional].includes("near")) {
+    const topics = app.grants?.near?.topics ?? [];
+    const near: AppServices["near"] = {
+      open: async (role, how = {}) => {
+        if (!topics.includes(how.topic ?? ""))
+          throw new Error(`the app may not open the nearby topic "${how.topic ?? ""}": it is not in its grants`);
+        return nearFake.open(role, how);
+      },
+    };
+    Object.defineProperty(ctx, "near", { value: near, enumerable: true });
   }
 
   (app.apply as (ctx: AppContext) => void)(ctx);

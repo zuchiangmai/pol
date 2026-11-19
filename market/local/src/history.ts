@@ -3,12 +3,13 @@
 // ctx.data (never signed, never sent): who, when, which way, a file's name,
 // type and size, a text's words. A file's bytes are not kept: they stay with
 // the page that received them, as in V0.2. The nearby transport is the
-// kernel's and is not given to apps yet, so `open` throws.
+// kernel's 同网 (ctx.near, optional): `open` opens it as V0.2's local did,
+// near.open("take", { topic: "local", … }), and throws when the device has none.
 
 import { type AppContext, local, s } from "@pol/app-kit";
-import { LOCAL_KEEP, LOCAL_TEXT_MAX, type LocalApi, type LocalEntry } from "@pol/app-kit/views/local";
+import { LOCAL_KEEP, LOCAL_TEXT_MAX, type LocalApi, type LocalEntry, type LocalSession } from "@pol/app-kit/views/local";
 
-type Ctx = AppContext<"clock" | "data" | "random">;
+type Ctx = AppContext<"clock" | "data" | "random", "near">;
 
 const Entry = s.object({
   id: s.string(40),
@@ -94,10 +95,25 @@ export function historyOf(ctx: Ctx): LocalApi {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    open: async () => {
-      throw new Error(
-        "a nearby transport (finding devices nearby, an end-to-end encrypted channel, sending bytes) is not given to apps yet",
-      );
+    open: async (how) => {
+      // Read when the page opens: the device may have 同网 now and not before.
+      const near = ctx.near;
+      if (!near) {
+        throw new Error(
+          "a nearby transport (finding devices nearby, an end-to-end encrypted channel, sending bytes) is not given to apps yet",
+        );
+      }
+      const session = await near.open("take", {
+        topic: how.topic,
+        onPeers: (peers) => how.onPeers(peers.map((p) => ({ who: p.who, name: p.name, endpoint: p.endpoint, how: p.how }))),
+        onGot: (got) => how.onGot({ who: got.who, name: got.name, data: got.data, via: got.via }),
+      });
+      const open: LocalSession = {
+        place: (where) => session.place({ code: where.code, cell: where.cell }),
+        send: (endpoint, data) => session.send(endpoint, data),
+        close: () => void session.close(),
+      };
+      return open;
     },
   };
 }
