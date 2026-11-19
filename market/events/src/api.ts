@@ -4,6 +4,14 @@
 // kept in memory, so the view never waits; ctx.store.watch says when to read
 // again. The compartment has no clock, timer or network: time is ctx.clock's.
 //
+// Pictures are kept with ctx.files: the view makes a picked picture small and
+// hands its bytes; the app keeps them on this device at once and writes the
+// file's reference into the event (coverFile), so the file reaches the city
+// with the record. Link cards, place suggestions and taking in a Social Layer
+// group's events are the city's services (svc.link, svc.geo, svc.sola); each
+// is optional: when the city does not run one, `serves` says so and the
+// method rejects in words the view shows.
+//
 // Who may do what is judged in each action, as V0.2's rules say (EVENTS.md):
 // anyone with an identity makes an event and signs up; a host edits, starts,
 // ends, cancels, lets people in and checks them in; the first host or a
@@ -11,11 +19,17 @@
 
 import {
   type AppContext,
+  Marks as ArchiveMarks,
   Decisions,
   Edits,
   type EventBody,
+  type EventSource,
   Events,
+  FileMaterials,
+  type FileRef,
+  fileCid,
   type Guest,
+  Hidden,
   HostLists,
   hostAt,
   Joins,
@@ -25,6 +39,7 @@ import {
   ref,
   reviewersOf,
   Seen,
+  Trash,
 } from "@pol/app-kit";
 import {
   type CheckHow,
@@ -34,6 +49,7 @@ import {
   type EvFields,
   GUESTS_MAX,
   MODS_MAX,
+  type PictureRef,
   type Seen as SeenMarks,
   WHY_MAX,
 } from "@pol/app-kit/views/events";
@@ -41,7 +57,9 @@ import type { ValueMap } from "@pol/zu";
 import { endOf, type Folded, fold } from "./fold.ts";
 import { notYet } from "./later.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data">;
+/** The city's services 活动 can do without: link cards, place suggestions, Social Layer. */
+export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", (typeof OPTIONAL)[number]>;
 
 /** Where this device keeps the page's choices and what the person has seen (ctx.data types). */
 export const PREF = "events/pref";
@@ -50,6 +68,12 @@ export const MARKS = "events/marks";
 const HOUR = 3_600_000;
 const LIVE_GRACE = 12 * HOUR;
 const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list", f: "all" };
+/** The source name of events taken in from Social Layer (V0.2's FROM). */
+const SOLA = "Social Layer";
+/** The languages the city's geo service names places in; otherwise each place's own. */
+const GEO_LANGS = new Set(["en", "de", "fr"]);
+/** What a service the city does not run is called in the words the view shows. */
+const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
 
 /** Where an event is now (V0.2's phase, without the run sheet's steps). */
 export function phase(e: Ev, now: number): "cancelled" | "ended" | "past" | "live" | "due" | "upcoming" {
@@ -80,8 +104,11 @@ const cleanTags = (list: readonly string[]): string[] => {
 
 const people = (list: readonly string[], max: number): string[] => [...new Set(list.filter((x) => x !== ""))].slice(0, max);
 
-/** The record body for these fields over `base` (the event as it is now, or nothing for a new one). */
-export function bodyFor(fields: EvFields, base: EventBody | undefined, now: number): EventBody {
+/**
+ * The record body for these fields over `base` (the event as it is now, or nothing for a new one). `file` is the
+ * picture `fields.cover` names, when it is a file pol keeps: it is written as the cover file; another id is V0.2's.
+ */
+export function bodyFor(fields: EvFields, base: EventBody | undefined, now: number, file?: FileRef): EventBody {
   const start = fields.start ?? base?.start ?? now;
   const title = clip((fields.title ?? base?.title ?? "").trim(), 80);
   if (title === "") throw new Error("请填写活动名称");
@@ -111,7 +138,13 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
       ...(a.use === undefined ? {} : { use: a.use }),
     }));
   }
-  for (const key of ["cover", "tint", "motif", "medal"] as const) {
+  if (fields.cover !== undefined) {
+    delete out.cover;
+    delete out.coverFile;
+    if (file) out.coverFile = file;
+    else if (fields.cover !== "") out.cover = fields.cover;
+  }
+  for (const key of ["tint", "motif", "medal"] as const) {
     const value = fields[key];
     if (value !== undefined) {
       if (value === "") delete out[key];
@@ -139,6 +172,49 @@ export function bodyFor(fields: EvFields, base: EventBody | undefined, now: numb
   return out as unknown as EventBody;
 }
 
+/** A Social Layer group's page (sola.day/<group>, …/group/<group>) or its id: the group's id. */
+export function groupOfUrl(text: string): string | undefined {
+  const s = text.trim();
+  if (/^[\w.:-]{1,80}$/.test(s)) return s;
+  let url: URL;
+  try {
+    url = new URL(s);
+  } catch {
+    return undefined;
+  }
+  const parts = url.pathname.split("/").filter((x) => x !== "");
+  if (parts[0] === "event") return undefined;
+  const id = parts[0] === "group" ? parts[1] : parts.length === 1 ? parts[0] : undefined;
+  return id !== undefined && /^[\w.:-]{1,80}$/.test(id) ? id : undefined;
+}
+
+const text = (v: unknown, max: number): string => (typeof v === "string" ? clip(v, max) : "");
+const https = (v: unknown): string => (typeof v === "string" && /^https:\/\/\S{1,1990}$/.test(v) ? v : "");
+
+/** The ev/event body for an event read from Social Layer's group (svc.sola pull), with where it came from. */
+export function takenBody(x: Record<string, unknown>, group: string, now: number): EventBody | undefined {
+  const id = text(x.id, 80);
+  const start = Number(x.start);
+  if (id === "" || !Number.isSafeInteger(start)) return undefined;
+  const end = Number.isSafeInteger(Number(x.end)) && Number(x.end) > start ? Number(x.end) : start + 3 * HOUR;
+  const src: EventSource = { from: SOLA, id, url: https(x.url), group, seen: now };
+  const image = https(x.image);
+  const tz = text(x.tz, 64);
+  return {
+    title: text(x.title, 80).trim() || SOLA,
+    start,
+    end,
+    place: text(x.place, 120),
+    about: text(x.about, 4000),
+    ...(tz === "" ? {} : { tz }),
+    ...(image === "" ? {} : { image }),
+    src,
+  };
+}
+
+/** What a failed service call says to the person: the service's sentence. */
+const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
 interface Marks {
   review: SeenMarks;
   join: SeenMarks;
@@ -152,6 +228,10 @@ export function eventsOf(ctx: Ctx): EventsApi {
   let pref: Record<string, string> = { ...DEFAULT_PREF };
   let marks: Marks | undefined;
   const empty = new Map<string, Ev>();
+  /** The files pol keeps that events point at, by CID: what a cover id is written as. */
+  const files = new Map<string, FileRef>();
+  /** The archive's pictures offered as covers, by CID, with their media types. */
+  const offered = new Map<string, string>();
 
   const say = (): void => {
     for (const listener of [...listeners]) listener();
@@ -180,7 +260,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     try {
       const city = await ctx.city.refresh();
       const q = { to: city.did };
-      const [events, edits, hosts, joins, decisions, seen, reviews] = await Promise.all([
+      const [events, edits, hosts, joins, decisions, seen, reviews, trash] = await Promise.all([
         Events.list(ctx.store, q),
         Edits.list(ctx.store, q),
         HostLists.list(ctx.store, q),
@@ -188,9 +268,11 @@ export function eventsOf(ctx: Ctx): EventsApi {
         Decisions.list(ctx.store, q),
         Seen.list(ctx.store, q),
         Reviews.list(ctx.store, q),
+        Trash.list(ctx.store, q),
         loadMarks(),
       ]);
-      read = fold(city, { events, edits, hosts, joins, decisions, seen, reviews });
+      read = fold(city, { events, edits, hosts, joins, decisions, seen, reviews, trash });
+      for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
     } finally {
       reading = false;
     }
@@ -230,10 +312,24 @@ export function eventsOf(ctx: Ctx): EventsApi {
     if (me() === e.host) await Events.put(ctx.store, { key: e.key, to: e.polis, body });
     else await Edits.put(ctx.store, { key: e.id, to: e.polis, body });
   };
+  /** The file a cover id names: one kept here or pointed at already, or an archive picture, kept here now. */
+  const coverFile = async (id: string | undefined): Promise<FileRef | undefined> => {
+    if (id === undefined || id === "") return undefined;
+    const known = files.get(id);
+    if (known) return known;
+    const type = offered.get(id);
+    if (type === undefined) return undefined;
+    const bytes = await ctx.files.read(id);
+    if (!bytes) throw new Error("这张图现在取不到，请稍后再试");
+    const kept = await ctx.files.put(bytes, type);
+    files.set(kept.cid, kept.ref as unknown as FileRef);
+    return kept.ref as unknown as FileRef;
+  };
   const change = async (e: Ev, patch: EvFields): Promise<void> => {
     const x = mustHost(e);
     const base = read?.bodies.get(x.id);
-    await write(x, bodyFor(patch, base, now()));
+    const file = await coverFile(patch.cover);
+    await write(x, bodyFor(patch, base, now(), file));
   };
   const keepMarks = (key: "review" | "join"): void => {
     if (!marks) return;
@@ -243,7 +339,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
   const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
     const who = mustMe();
     const at = now();
-    const body = bodyFor(fields, undefined, at);
+    const body = bodyFor(fields, undefined, at, await coverFile(fields.cover));
     const key = newKey(at, body.title);
     await Events.put(ctx.store, { key, to: to(), body });
     return { id: ref(who, key), key };
@@ -310,7 +406,22 @@ export function eventsOf(ctx: Ctx): EventsApi {
     hostPicks: (e) => [...new Set([...ctx.city.now().residents, ...e.going.keys()])].filter((who) => who !== ""),
     walkIns: (e) => ctx.city.now().residents.filter((who) => !e.people.has(who) && !isHost(e, who)),
     refused: () => new Set(),
-    coverOf: () => "",
+    coverOf(e): PictureRef | null {
+      if (e.cover !== "" && e.coverType !== "") return { cid: e.cover, type: e.coverType };
+      return e.src !== null && e.image !== "" ? { url: e.image } : null;
+    },
+    waiting() {
+      const who = me();
+      if (who === "" || !read) return 0;
+      const at = now();
+      let n = 0;
+      for (const e of read.world.values()) {
+        if (!isHost(e, who) || over(e, at) || e.state === "cancelled") continue;
+        for (const p of e.people.values()) if (p.status === "pending") n += 1;
+      }
+      return n;
+    },
+    serves: (service) => (service === "link" ? ctx["svc.link"] : service === "geo" ? ctx["svc.geo"] : ctx["svc.sola"]) !== undefined,
 
     async create(fields) {
       const { id } = await make(fields);
@@ -440,13 +551,99 @@ export function eventsOf(ctx: Ctx): EventsApi {
 
     ticket: async () => notYet("tickets"),
     readTicket: async () => notYet("tickets"),
-    uploadCover: async () => notYet("files"),
-    covers: async () => notYet("files"),
+    async uploadCover(e, picture) {
+      if (!/^image\//.test(picture.type)) throw new Error("仅支持图片");
+      if (e !== null) mustHost(e);
+      const kept = await ctx.files.put(picture.bytes, picture.type);
+      files.set(kept.cid, kept.ref as unknown as FileRef);
+      if (e !== null) {
+        await change(e, { cover: kept.cid });
+        await load();
+      }
+      return kept.cid;
+    },
+    async covers(e) {
+      // The archive's pictures that belong to the event, as everyone sees them: not those kept to their author,
+      // nor those a curator or coordinator hid, nor those their author or a coordinator put away.
+      const city = ctx.city.now();
+      const q = { to: e.polis };
+      const [pictures, hidden, put] = await Promise.all([
+        FileMaterials.list(ctx.store, q),
+        Hidden.list(ctx.store, q),
+        ArchiveMarks.list(ctx.store, q),
+      ]);
+      const office = reviewersOf(city);
+      const coordinators = new Set(city.holders.coordinator);
+      const gone = new Set(hidden.filter((h) => office.has(h.by)).map((h) => h.key));
+      const authors = new Map(pictures.map((p) => [ref(p.by, p.key), p.by]));
+      const newest = new Map<string, string>();
+      for (const m of put) {
+        const k = `${m.key}\u0000${m.by}`;
+        if (newest.has(k)) continue;
+        newest.set(k, m.body.to);
+        if (m.body.to !== "open" && (authors.get(m.key) === m.by || (coordinators.has(m.by) && m.body.to !== "mine"))) gone.add(m.key);
+      }
+      const out: { id: string; type: string; title: string }[] = [];
+      for (const p of pictures) {
+        const file = p.body.file as unknown as Record<string, unknown>;
+        const cid = typeof file.cid === "string" ? file.cid : file.ref !== undefined ? String(file.ref) : "";
+        const type = typeof file.type === "string" ? file.type : typeof file.mime === "string" ? file.mime : "";
+        if (p.body.event !== e.id || p.body.kind !== "image" || p.body.private === true || gone.has(ref(p.by, p.key))) continue;
+        if (cid === "" || !type.startsWith("image/")) continue;
+        offered.set(cid, type);
+        out.push({ id: cid, type, title: p.body.title });
+      }
+      return out;
+    },
     medals: async () => notYet("ai"),
     badge: async () => notYet("badges"),
-    linkCard: async () => notYet("links"),
-    places: async () => notYet("geo"),
-    importFrom: async () => notYet("calendars"),
+    async linkCard(url) {
+      const link = ctx["svc.link"];
+      if (!link) throw new Error(NOT_RUN.link);
+      const card = await link.call("card", { url });
+      return { title: text(card.title, 300), image: https(card.image), site: text(card.site, 120) };
+    },
+    async places(q, lang) {
+      const geo = ctx["svc.geo"];
+      if (!geo) throw new Error(NOT_RUN.geo);
+      const query = q.trim().replace(/\s+/g, " ");
+      if ([...query].length < 2) return [];
+      const got = await geo.call("find", { q: clip(query, 100), ...(GEO_LANGS.has(lang) ? { lang } : {}) });
+      const items = Array.isArray(got.items) ? got.items : [];
+      return items
+        .map((x) => x as Record<string, unknown>)
+        .filter((x) => typeof x.label === "string" && typeof x.place === "string")
+        .map((x) => ({ label: x.label as string, place: x.place as string }));
+    },
+    async importFrom(source, url) {
+      if (source !== "sola") notYet("calendars");
+      const who = mustMe();
+      const sola = ctx["svc.sola"];
+      if (!sola) throw new Error(NOT_RUN.sola);
+      const group = groupOfUrl(url);
+      if (group === undefined) throw new Error("请填写 Social Layer 群组的链接");
+      let got: Record<string, unknown>;
+      try {
+        got = await sola.call("pull", { group });
+      } catch (err) {
+        throw new Error(said(err));
+      }
+      const at = now();
+      const city = to();
+      // The same Social Layer event is taken in once: by its id, whoever took it in.
+      const have = new Set([...(read?.world.values() ?? [])].filter((x) => x.src?.from === SOLA).map((x) => x.src?.id ?? ""));
+      const taken: string[] = [];
+      for (const x of Array.isArray(got.events) ? got.events : []) {
+        const body = takenBody(x as Record<string, unknown>, group, at);
+        if (!body?.src || have.has(body.src.id)) continue;
+        const key = `sola-${body.src.id}`;
+        await Events.put(ctx.store, { key, to: city, body });
+        have.add(body.src.id);
+        taken.push(ref(who, key));
+      }
+      await load();
+      return taken;
+    },
     pushTo: async () => notYet("cities"),
   };
   return api;

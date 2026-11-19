@@ -2,6 +2,7 @@
 // events with their reviews, read from the records, answered at once, and
 // changed only by a curator or a coordinator.
 
+import { readCalendar } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { CurateDesk } from "@pol/app-kit/views/curate";
 import { expect, test } from "vitest";
@@ -216,9 +217,71 @@ test("offline, a review is kept on the device and the desk says it has not reach
   expect(desk.online()).toBe(true);
 });
 
-test("pictures wait for files", async () => {
-  const device = start(curate, { me: CURATOR, roles: ["curator"], now: NOW });
+test("an event's zone, scope, run sheet, colour and cover are read from the shared kinds; the cover is a file to show", async () => {
+  const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
+  const cover = { $type: "blob", ref: { toString: () => "bafkreicover" }, mime: "image/jpeg", size: 3 };
+  const base = event("读书会", NOW + 24 * HOUR);
+  device.seed(HOST, {
+    ...base,
+    body: {
+      ...base.body,
+      tz: "Asia/Bangkok",
+      scope: "polis",
+      tint: "teal",
+      agenda: [{ at: NOW + 25 * HOUR, title: "分享", who: "主讲" }],
+      coverFile: cover,
+    },
+  } as never);
   const desk = await deskOn(device);
-  const e = { cover: "abc" } as Parameters<CurateDesk["coverOf"]>[0];
-  expect(() => desk.coverOf(e)).toThrow("files are not carried yet");
+  const c = desk.pick();
+  if (!c) throw new Error("no city");
+  const e = desk.cityEvents(c)[0];
+  if (!e) throw new Error("no event");
+  expect(e).toMatchObject({ tz: "Asia/Bangkok", scope: "polis", tint: "teal", cover: "bafkreicover", coverType: "image/jpeg", src: null });
+  expect(e.agenda).toHaveLength(1);
+  expect(desk.coverOf(e)).toEqual({ cid: "bafkreicover", type: "image/jpeg" });
+});
+
+test("an event brought in from Social Layer says where it came from, and its picture there is its cover", async () => {
+  const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
+  const base = event("Demo day", NOW + 24 * HOUR);
+  const src = { from: "Social Layer", id: "101", url: "https://sola.day/event/detail/101", group: "zuzalu", seen: NOW };
+  device.seed(CURATOR, { ...base, body: { ...base.body, src, image: "https://datastore.sola.day/x.png" } } as never);
+  const desk = await deskOn(device);
+  const c = desk.pick();
+  const e = c ? desk.cityEvents(c)[0] : undefined;
+  expect(e?.src).toEqual({
+    from: "Social Layer",
+    id: "101",
+    url: "https://sola.day/event/detail/101",
+    group: "zuzalu",
+    host: "",
+    series: "",
+  });
+  expect(e && desk.coverOf(e)).toEqual({ url: "https://datastore.sola.day/x.png" });
+});
+
+test("taking an event off is the shared ev/trash: the calendar every app reads leaves it out; someone not in office cannot", async () => {
+  const device = start(curate, { me: CURATOR, roles: ["curator"], residents: [CURATOR, HOST], now: NOW });
+  device.seed(HOST, event("读书会", NOW + 24 * HOUR));
+  // Signed by someone who holds no office: not honoured.
+  device.seed(HOST, { type: "ev/trash", key: `${HOST}~读书会`, to: CITY, at: NOW - 1000, body: { on: true } });
+  const desk = await deskOn(device);
+  const c = desk.pick();
+  if (!c) throw new Error("no city");
+  const e = desk.cityEvents(c)[0];
+  if (!e) throw new Error("no event");
+  expect(e.trash).toBeNull();
+  expect((await readCalendar(device.ctx.store as never, device.ctx.city?.now() as never)).map((h) => h.ref)).toEqual([e.id]);
+
+  expect(await desk.bin(c, e, true)).toBe(true);
+  expect(device.records("ev/trash").find((r) => r.header.by === CURATOR)?.body).toEqual({ on: true });
+  expect(desk.cityEvents(c)).toEqual([]);
+  expect(desk.binned(c)[0]?.trash).toMatchObject({ by: CURATOR });
+  expect(await readCalendar(device.ctx.store as never, device.ctx.city?.now() as never)).toEqual([]);
+
+  const binned = desk.binned(c)[0];
+  if (!binned) throw new Error("not binned");
+  await desk.bin(c, binned, false);
+  expect(desk.cityEvents(c).map((x) => x.id)).toEqual([e.id]);
 });

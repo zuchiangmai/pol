@@ -1,5 +1,12 @@
 # @pol/app-kit
 
+## 0.1.17 — 2026-11-19
+
+- `kinds/events.ts`（只加，不改已有的）：`FileRef`（Zu 的 blob 引用，按形状认）和 `fileCid`；活动多了 `coverFile`（封面图本身，`ctx.files.put` 给的 `ref` 原样写进去，主机才跟着收文件）；从 Social Layer 收进来的活动带的 `src`、`srcHosts`、`image`、`stateFrom` 也写进 schema。
+- 新的共用记录 `ev/trash`（`Trash`，原是策展自己的）和 `binnedOf`：在任的策展人、协调者最新一条说删了，这一场在每个应用里都不见；`calendar()`、`readCalendar` 照办，`keepBinned` 留着它（标 `binned`）给策展恢复用。
+- `views/curate.ts`：`CurateEvent` 多了 `coverType`、`image`，`src` 是真的来源，`coverOf` 给 `PictureRef`。`views/sola.ts`：`SolaScope`，`pull`，`retry`、`autoOn` 和状态的说明照城的服务改。
+- `views/events.ts`：`coverOf` 给 `PictureRef`（文件的 CID 和类型，或别处的图片地址），`Ev.coverType`，`waiting()`、`serves()`；`covers`、`uploadCover`、`linkCard`、`places`、`importFrom` 的说明照现在的做法改。
+
 ## 0.1.16 — 2026-11-19
 
 - `kinds/archive.ts` 只加不改：`blobSchema`（一个 blob 引用的样子）；`arc/item` 的 `pic`、`arc/file` 的 `file` 和 `cover` 多一个可选的 `blob`，放 `ctx.files.put` 给的引用，本城的主机凭它收下文件。

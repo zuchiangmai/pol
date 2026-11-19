@@ -56,7 +56,9 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
     },
     [local],
   );
-  const src = local || (like && cover ? api.coverOf(like) : "");
+  const src = local;
+  const kept = !local && like && cover ? api.coverOf(like) : null;
+  const has = !!(local || kept);
   const going = useRef(false);
   const c = cities.find((x) => x.id === polis) || null;
   const reviewer = !!c && os.city.can("review", me, c.id);
@@ -139,7 +141,7 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
       </Select>
     ) : undefined;
   const upload = async () => {
-    const got = await api.chooseCover(!!src);
+    const got = await api.chooseCover(has);
     if (!got) return;
     if (got.file && !/^image\//.test(got.file.type)) return os.toast(t("仅支持图片"), true);
     setFile(got.file || null);
@@ -147,7 +149,7 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
   };
   const id = polis || "8c00";
   const paint = async () => {
-    const got = await api.chooseStyle({ ...style, h: hueOf({ id, tint: style.tint }) }, !!src);
+    const got = await api.chooseStyle({ ...style, h: hueOf({ id, tint: style.tint }) }, has);
     if (got) setStyle(got);
   };
   const start = zoned(d.start, d.tz);
@@ -155,7 +157,13 @@ export function NewPage({ os, api, renderSlot, like }: Pick<PageProps, "os" | "a
     <Layout
       cover={
         <div className="ev-cover">
-          <Poster e={{ id, title: d.title, start: Number.isFinite(start) ? start : Date.now(), tz: d.tz, ...style }} kind="big" src={src} />
+          <Poster
+            e={{ id, title: d.title, start: Number.isFinite(start) ? start : Date.now(), tz: d.tz, ...style }}
+            kind="big"
+            src={src}
+            os={os}
+            cover={kept}
+          />
           <div className="ev-cover-bs">
             <button type="button" className="ev-cover-b" onClick={upload}>
               {t("上传图片")}

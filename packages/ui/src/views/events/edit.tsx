@@ -77,7 +77,7 @@ export function EditPage({ os, api, e, run, renderSlot, owner }: PageProps) {
   ];
   const cover = (
     <div className="ev-cover">
-      <Poster e={e} kind="big" src={api.coverOf(e)} />
+      <Poster e={e} kind="big" os={os} cover={api.coverOf(e)} />
       <div className="ev-cover-bs">
         <button type="button" className="ev-cover-b" onClick={run(() => api.pickCover(e))}>
           {t("上传图片")}

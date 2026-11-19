@@ -1,6 +1,9 @@
 /* 活动界面各页共用的类型。一场活动（Ev）是应用折出来的（pol: market/events/src/fold.ts，形状照 V0.2 lib/ev.js，类型在 @pol/app-kit/views/events）；
    EventsApi 是交给界面的那一份（api）：应用交来的那一份，加上视图这一侧的纸（flows.js），加了动作就在这里补一行 */
-import type { Ev as Folded, PersonLog as FoldedLog, Person as FoldedPerson } from "@pol/app-kit/views/events";
+import type { Ev as Folded, PersonLog as FoldedLog, Person as FoldedPerson, PictureRef } from "@pol/app-kit/views/events";
+
+export type { PictureRef };
+
 import type { ReactNode } from "react";
 import type { ViewOs as OsHandle } from "../../os.ts";
 
@@ -40,7 +43,9 @@ export interface EventsApi {
   gone: (id: string) => boolean;
   cityOf: (e: Ev) => City | null;
   curates: (c: City | null) => boolean;
-  coverOf: (e: Ev) => string;
+  /* pol: the cover to show (a file by its CID, or an address elsewhere); how many sign-ups wait for me (the tile) */
+  coverOf: (e: Ev) => PictureRef | null;
+  waiting: () => number;
   /* 审核结果的提醒：这台设备上看过的（since 以前签的都算看过；ids 是一场 → 那条 polis/review，lib/ev.js 的 unseenReviews 拿它比），看过一场 */
   reviewSeen: () => { since: number; ids: Record<string, string> };
   /* 报名结果的提醒（报名的人）：同上，ids 是一场 → 那次结果的 mark（lib/ev.js 的 unseenDecisions）；seeReview 两样一起算看过 */

@@ -152,7 +152,10 @@ function apiOf(options: { status?: SolaStatus | null; manages?: boolean; bound?:
     requestCode: no,
     login: no,
     logout: no,
-    retry: no,
+    async retry(x, novenue) {
+      calls.push(["retry", x.id, novenue ?? false]);
+    },
+    pull: no,
     autoOn: no,
   };
   return { api, calls, e };
@@ -265,4 +268,17 @@ test("the nav entry of 策展's section counts what failed; 大使馆's today sa
 
   await draw("TodayRows", { os, api, sub: CITY });
   expect(box.querySelector(".cu-today b")?.textContent).toBe("Social Layer 连接已断开");
+});
+
+test("a send that failed says why, and 立即重试 asks the app to send it again", async () => {
+  const os = osOf();
+  const failed: SolaStatus = { ...SENT, events: { [`${ME}~talk`]: { state: "failed", at: NOW - 60_000, said: "venue is closed" } } };
+  const { api, calls, e } = apiOf({ status: failed });
+  await draw("EventOut", { os, api, sub: e.id });
+  expect(box.querySelector(".sl-state .ev-tag")?.textContent).toBe("发送失败");
+  expect(box.querySelector(".sl-state .ev-small")?.textContent).toBe("venue is closed");
+  const again = [...box.querySelectorAll(".sl-acts button")].find((b) => b.textContent === "立即重试") as HTMLElement;
+  await act(async () => again.click());
+  await settle();
+  expect(calls).toContainEqual(["retry", e.id, false]);
 });

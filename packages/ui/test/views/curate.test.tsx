@@ -34,7 +34,7 @@ const ME = "did:zu:curatorcurator";
 const HOST = "did:zu:hosthosthosthost";
 const DAY = 86_400_000;
 
-function eventOf(title: string, start: number, review: CurateEvent["review"]): CurateEvent {
+function eventOf(title: string, start: number, review: CurateEvent["review"], over: Partial<CurateEvent> = {}): CurateEvent {
   return {
     id: `${HOST}~${title}`,
     host: HOST,
@@ -53,6 +53,8 @@ function eventOf(title: string, start: number, review: CurateEvent["review"]): C
     agenda: [],
     steps: [],
     cover: "",
+    coverType: "",
+    image: "",
     tint: "",
     review,
     why: "",
@@ -65,16 +67,17 @@ function eventOf(title: string, start: number, review: CurateEvent["review"]): C
     hosts: [HOST],
     going: new Map(),
     pending: false,
+    ...over,
   };
 }
 
 /** A desk as 策展 would hand it over, kept in memory; what it is asked to do is written down. */
-function desk() {
+function desk(extra: CurateEvent[] = []) {
   const listeners = new Set<() => void>();
   const did: string[] = [];
   const soon = Date.now() + 2 * DAY;
   let world = new Map<string, CurateEvent>(
-    [eventOf("读书会", soon, "wait"), eventOf("夜跑", soon + DAY, "wait"), eventOf("晚餐", soon, "ok")].map((e) => [e.id, e]),
+    [eventOf("读书会", soon, "wait"), eventOf("夜跑", soon + DAY, "wait"), eventOf("晚餐", soon, "ok"), ...extra].map((e) => [e.id, e]),
   );
   const city: CurateCity = { id: CITY, name: "测试城", logo: "", places: ["屋顶"], members: new Set([ME, HOST]) };
   const say = (): void => {
@@ -128,13 +131,13 @@ function desk() {
     },
     pick: () => city,
     follow: () => {},
-    coverOf: () => "",
+    coverOf: (e) => (e.coverType === "" ? null : { cid: e.cover, type: e.coverType }),
   };
   return { api, did };
 }
 
 /** The shell's side, as far as the view asks it: sheets open in the page, moves and toasts are written down. */
-function shell() {
+function shell(file: ViewOs["file"] = async () => undefined) {
   const went: string[] = [];
   const said: string[] = [];
   const city = {
@@ -151,7 +154,7 @@ function shell() {
     name: (did: string) => did.slice(-6),
     who: (did: string) => did,
     seat: () => null,
-    file: async () => undefined,
+    file,
     title: () => "策展",
     toast: (text: string) => void said.push(text),
     go: (path: string) => void went.push(path),
@@ -177,12 +180,12 @@ function shell() {
   return { os, went, said };
 }
 
-async function mount(api: CurateDesk, sub = "") {
+async function mount(api: CurateDesk, sub = "", file?: ViewOs["file"]) {
   const { views } = await import("../../src/views/curate/index.ts");
   const entry = views.curate;
   if (!entry) throw new Error("the curate folder names no curate view");
   const Page = (await entry.load()) as unknown as (props: ViewProps<CurateDesk>) => ReactNode;
-  const { os, went, said } = shell();
+  const { os, went, said } = shell(file);
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -242,4 +245,59 @@ test("the places section lists the usual places and adds one through the desk", 
   (offered.querySelector("li button:last-child") as HTMLElement).click();
   await settle();
   expect(did).toEqual(["place:一楼客厅"]);
+});
+
+test("an event's cover in the drawer is the file the desk names, shown by the address os.file gives", async () => {
+  const soon = Date.now() + 2 * DAY;
+  const { api } = desk([eventOf("茶会", soon, "wait", { cover: "bafkreicover", coverType: "image/png" })]);
+  const asked: (string | undefined)[][] = [];
+  const { box } = await mount(api, `${CITY}/inbox/${HOST}~茶会`, async (cid, type) => {
+    asked.push([cid, type]);
+    return { url: "blob:cover", release: () => {} };
+  });
+  await drawn(box, ".cu-drawer");
+  await vi.waitFor(() => expect(box.querySelector("img.cu-cover")?.getAttribute("src")).toBe("blob:cover"), { timeout: 5000 });
+  expect(asked).toEqual([["bafkreicover", "image/png"]]);
+});
+
+test("the tile counts the events waiting for review, said through os.waiting", async () => {
+  const { views } = await import("../../src/views/curate/index.ts");
+  const Tile = (await views["curate.tile"]?.load()) as unknown as (props: ViewProps<CurateDesk>) => ReactNode;
+  const { api } = desk();
+  const said: [number, string | undefined][] = [];
+  const { os } = shell();
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  mounted.push(root);
+  root.render(createElement(Tile, { os: { ...os, waiting: (n, label) => void said.push([n, label]) }, api, sub: "", renderSlot: () => null }));
+  await vi.waitFor(() => expect(said.at(-1)).toEqual([2, "2 场待审核"]));
+  expect(box.textContent).toBe("");
+});
+
+test("on an event's page, those who may review its city get V0.2's line to 策展 (events.curate); 大使馆's today the count", async () => {
+  const { views } = await import("../../src/views/curate/index.ts");
+  const Links = (await views["curate.links"]?.load()) as unknown as (props: ViewProps<CurateDesk> & { sub: string }) => ReactNode;
+  const Today = (await views["curate.today"]?.load()) as unknown as (props: ViewProps<CurateDesk> & { sub: string }) => ReactNode;
+  expect(views["curate.links"]?.slot).toBe("events.curate");
+  expect(views["curate.today"]?.slot).toBe("embassy.today");
+  const { api } = desk();
+  const { os } = shell();
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  mounted.push(root);
+  root.render(
+    createElement("div", null, [
+      createElement(Links, { key: "a", os, api, sub: `${HOST}~读书会`, renderSlot: () => null }),
+      createElement(Links, { key: "b", os, api, sub: `${HOST}~晚餐`, renderSlot: () => null }),
+      createElement(Today, { key: "c", os, api, sub: CITY, renderSlot: () => null }),
+    ]),
+  );
+  await drawn(box, ".cu-today");
+  expect([...box.querySelectorAll(".cu-evlinks a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    ["审核", `/curate/${CITY}/inbox/${HOST}~读书会`],
+    ["在策展中查看", `/curate/${CITY}/calendar/${HOST}~晚餐`],
+  ]);
+  expect(box.querySelector(".cu-today b")?.textContent).toBe("2 场活动待审核");
 });

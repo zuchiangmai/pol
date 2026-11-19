@@ -2,6 +2,7 @@
    哪一页都可能用到的放这里；只有一页用的写在那一页里 */
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import type { ViewOs as OsHandle } from "../../os.ts";
+import { useFile } from "../../v02/file.tsx";
 import { domain, locale } from "../../v02/lib/i18n.js";
 import { Editable, Raw } from "../../v02/lib/live.jsx";
 import { dateStamp, keepsake } from "../../v02/lib/stamp.js";
@@ -11,7 +12,7 @@ import { TimePicker } from "../../v02/ui/time-picker";
 import { zoneSuffix } from "../../v02/ui/zone-picker";
 import { clock, dayLabel, gmt, HOUR, hm, hue, hueOf, localTz, mapLinks, mdLabel, motifOf, nowIn, stamped, wall, wallFmt, zoned } from "./lib/ev.js";
 import { type HostFace, hostFaces } from "./lib/solahosts.ts";
-import type { Ev, EventsApi, PageProps } from "./types.ts";
+import type { Ev, EventsApi, PageProps, PictureRef } from "./types.ts";
 
 const t = domain("events");
 
@@ -89,12 +90,17 @@ export const kickerOf = (p: string, m: string, e: Ev) =>
 
 /* 海报：挑了封面就是那张图，没挑就用主办选的底色（tint）、没选就用这一场指纹算出的颜色把标题排成一张（lib/ev.js 的 hueOf），
    底下画主办选的花纹（motif，没选是圆环，画法在 events.css 的 .ev-poster[data-motif]） */
-export function Poster({ e, kind, src }: { e: Ev; kind: string; src: string }) {
+/* pol: the cover is a file the city keeps (api.coverOf gives its CID; os.file gives an address to show it by) or a picture's
+   address on another platform; `src` is a picture picked on this page and not kept yet */
+const NO_FILES: Pick<OsHandle, "file"> = { file: async () => undefined };
+export function Poster({ e, kind, src = "", cover = null, os }: { e: Ev; kind: string; src?: string; cover?: PictureRef | null; os?: Pick<OsHandle, "file"> }) {
   const w = wall(e.start, e.tz);
-  if (src)
+  const kept = useFile(os ?? NO_FILES, cover && "cid" in cover ? cover.cid : undefined, cover && "cid" in cover ? cover.type : undefined);
+  const shown = src || (cover && "url" in cover ? cover.url : kept);
+  if (shown)
     return (
       <span className={"ev-poster cover " + kind} aria-hidden="true">
-        <img src={src} alt="" draggable={false} referrerPolicy="no-referrer" />
+        <img src={shown} alt="" draggable={false} referrerPolicy="no-referrer" />
       </span>
     );
   /* 小方块里写最短的日子（9/28、28.09），大海报写全（9月28日周一） */

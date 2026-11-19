@@ -10,10 +10,17 @@
 //   sola/auto     key: the group's id, by a reviewer: the group's events are taken in by the host's key
 //   sola/account  key: an account's id on Social Layer, by a reviewer: the resident it is
 //
-// Two more are the city's Social Layer service's, signed as the city by its
-// host; the app only reads them:
+//   sola/sent     key: the event's ref, by the curator or coordinator whose
+//                 device sent it (layer.ts): where the event stands on
+//                 Social Layer, its id there, and a mark of what was sent.
+//                 The city's Social Layer service signs nothing (no job runs
+//                 on the host), so the sender records it; the newest by
+//                 someone in office (or by the city, should its host sign one
+//                 day) counts.
 //
-//   sola/sent     key: the event's ref: where the event stands on Social Layer
+// One more is for the city's host to sign as the city; it signs none yet, and
+// the app only reads it:
+//
 //   sola/host     key "host": the city's login, and how the automatic intake last ran
 
 import { record, s } from "@pol/app-kit";
@@ -64,6 +71,8 @@ export const Sent = record(
     why: s.optional(s.string(400)),
     said: s.optional(s.string(400)),
     due: s.optional(s.int()),
+    /** A mark of what was sent (layer.ts markOf): it is sent again when the event no longer matches. */
+    mark: s.optional(s.string(40)),
   }),
 );
 export const HostState = record(
@@ -85,4 +94,14 @@ export const HostState = record(
 );
 
 /** The types the app signs. */
-export const SIGNS = ["sola/bind", "sola/pick", "sola/rule", "sola/follow", "sola/skip", "sola/auto", "sola/account", "ev/event"] as const;
+export const SIGNS = [
+  "sola/bind",
+  "sola/pick",
+  "sola/rule",
+  "sola/follow",
+  "sola/skip",
+  "sola/auto",
+  "sola/account",
+  "sola/sent",
+  "ev/event",
+] as const;

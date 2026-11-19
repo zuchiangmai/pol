@@ -10,9 +10,11 @@
 // their records say now (V0.2's leave, drop and rejoin are not told apart).
 
 import {
+  binnedOf,
   bodyOf,
   type DecisionBody,
   type EventBody,
+  fileCid,
   type HostsBody,
   type HostTurn,
   hostAt,
@@ -21,8 +23,9 @@ import {
   ref,
   reviewersOf,
   type SeenBody,
+  type TrashBody,
 } from "@pol/app-kit";
-import type { Ev, EvAgendaPart, EvCheck, EvReview, EvState, Person, PersonLog } from "@pol/app-kit/views/events";
+import type { Ev, EvAgendaPart, EvCheck, EvReview, EvSource, EvSrcHost, EvState, Person, PersonLog } from "@pol/app-kit/views/events";
 import { type OsRecord, osRecord } from "@pol/app-kit/views/record";
 import type { CityView } from "@pol/device";
 
@@ -34,12 +37,14 @@ export interface Records {
   readonly decisions: readonly Item<DecisionBody>[];
   readonly seen: readonly Item<SeenBody>[];
   readonly reviews: readonly Item<{ readonly ok: boolean; readonly why?: string }>[];
+  /** Takings-off by curators and coordinators (ev/trash); an event taken off is gone for every app. */
+  readonly trash?: readonly Item<TrashBody>[];
 }
 
 export interface Folded {
   /** The events on show, by id. */
   readonly world: Map<string, Ev>;
-  /** The events their hosts took away. */
+  /** The events their hosts took away, and those a curator or coordinator took off every app. */
   readonly gone: Set<string>;
   /** Each event's host list over time, by id: actions are judged against it. */
   readonly turns: Map<string, HostTurn[]>;
@@ -90,6 +95,24 @@ const cleanAgenda = (list: readonly EvAgendaPart[] | undefined): EvAgendaPart[] 
     }))
     .sort((a, b) => a.at - b.at);
 
+/** Where an event taken in came from, in V0.2's shape; null for the city's own. */
+const sourceOf = (body: EventBody): EvSource | null =>
+  body.src
+    ? {
+        from: body.src.from,
+        id: body.src.id,
+        url: body.src.url ?? "",
+        group: body.src.group ?? "",
+        host: body.src.host ?? "",
+        seen: body.src.seen ?? 0,
+        gid: body.src.gid ?? "",
+        series: body.src.series ?? "",
+      }
+    : null;
+
+const srcHostsOf = (body: EventBody): EvSrcHost[] =>
+  (body.srcHosts ?? []).map((h) => ({ id: h.id, name: h.name, image: h.image, url: h.url, ...(h.own === true ? { own: true } : {}) }));
+
 /** The fold. `city` gives the offices now. */
 export function fold(city: CityView, r: Records): Folded {
   const reviewers = reviewersOf(city);
@@ -98,6 +121,7 @@ export function fold(city: CityView, r: Records): Folded {
   const turnsOf = new Map<string, HostTurn[]>();
   const records = new Map<string, Item<EventBody>>();
   const bodies = new Map<string, EventBody>();
+  const binned = binnedOf(r.trash ?? [], reviewers);
 
   for (const event of r.events) {
     const id = ref(event.by, event.key);
@@ -106,7 +130,7 @@ export function fold(city: CityView, r: Records): Folded {
     records.set(id, event);
     const { body, at: bodyAt } = bodyOf(event, r.edits, turns);
     bodies.set(id, body);
-    if (body.state === "removed") {
+    if (body.state === "removed" || binned.has(id)) {
       gone.add(id);
       continue;
     }
@@ -293,15 +317,16 @@ export function fold(city: CityView, r: Records): Folded {
       polis: event.to ?? city.did,
       state,
       stateAt: state === "" ? 0 : bodyAt,
-      stateFrom: "",
+      stateFrom: body.stateFrom ?? "",
       // A new version of the event each time a host changes it: minutes since 1970 grow with every change (.ics SEQUENCE).
       sequence: Math.floor(bodyAt / 60_000),
       updated: bodyAt,
       agenda: cleanAgenda(body.agenda),
       steps: [],
-      cover: body.cover ?? "",
-      image: "",
-      srcHosts: [],
+      cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
+      coverType: body.coverFile?.mime ?? "",
+      image: body.src ? (body.image ?? "") : "",
+      srcHosts: srcHostsOf(body),
       tint: body.tint ?? "",
       motif: body.motif ?? "",
       crew: [...new Set(body.crew ?? [])],
@@ -320,7 +345,7 @@ export function fold(city: CityView, r: Records): Folded {
       reviewAt,
       leads: [],
       lead: "",
-      src: null,
+      src: sourceOf(body),
       hosts: hostList,
       hostLog: turns.map((t, i) => ({ at: t.at, id: i === 0 ? id : `${t.by}~${t.at}`, by: t.by, hosts: t.hosts })),
       plan: body.plan ?? null,

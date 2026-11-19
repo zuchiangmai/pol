@@ -1,9 +1,9 @@
 // 策展: where curators and coordinators review the city's events and keep its
 // list of usual places.
 //
-//   ev/review  by a curator or coordinator, to the city; key: the event's ref;
-//              body { ok, why? } (shared, kinds/events.ts)
-//   ev/places, ev/trash, ev/hosts  策展's own (records.ts)
+//   ev/review, ev/hosts, ev/trash  shared (kinds/events.ts): reviews, host
+//              lists, and taking an event off every app or putting it back
+//   ev/places  策展's own (records.ts): the city's usual places
 //
 // Offices are judged where records are read: readCalendar counts a review only
 // from someone in office now, and the places shown are the newest ev/places
@@ -31,7 +31,7 @@ export const name = "curate";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["ev/review", "ev/places", "ev/trash", "ev/hosts"] } };
 
-export { Hosts, Places, Trash } from "./records.ts";
+export { Places } from "./records.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 type Tab = "pending" | "on" | "declined";
@@ -55,7 +55,12 @@ const TABS = [
 const EMPTY: Record<Tab, string> = { pending: "没有待审的活动。", on: "日历上还没有活动。", declined: "没有退回的活动。" };
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("curate", deskOf(ctx));
+  const desk = deskOf(ctx);
+  // The tile's count (V0.2's os.waiting), then the page (the shell draws the first in its overlay, so it counts on every page).
+  ctx.slots.show("curate.tile", desk);
+  ctx.slots.show("curate.links", desk);
+  ctx.slots.show("curate.today", desk);
+  ctx.slots.show("curate", desk);
 
   const inOffice = (): boolean => {
     const { roles } = ctx.city.now();

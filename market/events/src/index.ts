@@ -26,17 +26,19 @@ import {
   toInput,
   ui,
 } from "@pol/app-kit";
-import { eventsOf, MARKS, PREF } from "./api.ts";
+import { eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
 import { check, type Draft, draftOf, emptyDraft } from "./draft.ts";
 
 export const name = "events";
-export const inject = [...PAGE_SERVICES, "data"] as const;
+// Link cards, place suggestions and Social Layer are the city's, and only some of the page needs them.
+export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional: OPTIONAL } as const;
 export const grants: Grants = {
   keys: { types: ["ev/event", "ev/edit", "ev/hosts", "ev/join", "ev/ok", "ev/seen", "ev/review"] },
   data: { read: [PREF, MARKS], write: [PREF, MARKS] },
+  files: { write: ["image/*"] },
 };
 
-type Ctx = AppContext<(typeof inject)[number]>;
+type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 type Tab = "soon" | "past" | "mine";
 
 interface State {
@@ -61,7 +63,10 @@ const isFull = (e: Happening): boolean => e.body.cap !== undefined && e.joined.l
 
 export function apply(ctx: Ctx): void {
   // Where the page draws views (packages/ui), 活动 is V0.2's events; elsewhere it is the page below.
-  ctx.slots.show("events", eventsOf(ctx));
+  const api = eventsOf(ctx);
+  // The tile's count and dot, then the page (the shell draws the first in its overlay, so it counts on every page).
+  ctx.slots.show("events.tile", api);
+  ctx.slots.show("events", api);
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
