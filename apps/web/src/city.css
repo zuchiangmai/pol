@@ -147,7 +147,7 @@
   color: var(--ui-accent);
 }
 
-/* ---- the cities to switch to, in the sheet (V0.2's switcher) ---- */
+/* ---- the cities to switch to, in the sheet (V0.2's switcher), and under its field the cities found by name ---- */
 .city-sheet-cities {
   display: grid;
   gap: 10px;
@@ -157,6 +157,9 @@
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--ui-line);
+}
+.city-list[hidden] {
+  display: none;
 }
 .city-list li {
   display: flex;
@@ -198,8 +201,14 @@
   background: var(--ui-line);
   font-size: 13px;
 }
+/* A long host gives way to the city's name on a narrow screen. */
 .city-site {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ui-muted);
   font-size: 13px;
 }
@@ -225,6 +234,7 @@
 .city-add input {
   flex: 1;
   min-width: 0;
+  appearance: none;
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--ui-line);

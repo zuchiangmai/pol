@@ -3,15 +3,35 @@
 // The cities the city's sheet lists to switch to (shell/cities.ts and the
 // sheet in city-status.ts): an address a person types read as a site, the
 // sites this device remembers (newest first, never this one, at most twenty),
-// the site a person came from, and the sheet that lists this city with how the
-// person stands in it, the others, and a visitor's 申请加入.
+// the site a person came from, the cities the city index finds by name, and
+// the sheet that lists this city with how the person stands in it, the others,
+// a visitor's 申请加入, and the cities found for a name as it is typed.
 
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
-import { mountCityStatus } from "../src/city-status.ts";
-import { cameFrom, cityAtSite, forgetCity, type KnownCity, knownCities, originOf, rememberCity, switchTo } from "../src/shell/cities.ts";
+import { type CityPlaces, mountCityStatus } from "../src/city-status.ts";
+import {
+  cameFrom,
+  cityAtSite,
+  type FoundCity,
+  forgetCity,
+  type KnownCity,
+  knownCities,
+  originOf,
+  rememberCity,
+  searchCities,
+  switchTo,
+} from "../src/shell/cities.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+// happy-dom has no <dialog> methods of its own.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+};
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+  this.removeAttribute("open");
+};
 
 function memory(): Pick<Storage, "getItem" | "setItem"> {
   const kept = new Map<string, string>();
@@ -19,7 +39,14 @@ function memory(): Pick<Storage, "getItem" | "setItem"> {
 }
 
 const HERE = "https://polis.exe.xyz";
+const INDEX = "https://plc.zuzalu.ink/cities";
 const city = (origin: string, name = new URL(origin).host): KnownCity => ({ origin, did: `did:zu:${name.length}`, name });
+/** A host that answers every request with this body. */
+const answer = (body: unknown, ok = true) => (async () => ({ ok, json: async () => body })) as unknown as typeof fetch;
+/** No way to any host: the device is offline. */
+const down = (async () => {
+  throw new TypeError("Failed to fetch");
+}) as unknown as typeof fetch;
 
 test("an address a person types is read as a site: a bare host is https, this computer is http", () => {
   expect(originOf("zuchiangmai.com")).toBe("https://zuchiangmai.com");
@@ -58,7 +85,6 @@ test("a switch says where the person came from, and the site they land on reads 
 });
 
 test("a site is a city when its host's pol-city names one; its name, else the site's host name", async () => {
-  const answer = (body: unknown, ok = true) => (async () => ({ ok, json: async () => body })) as unknown as typeof fetch;
   expect(await cityAtSite("https://a.example", answer({ did: "did:zu:a", name: "A 城" }))).toEqual({
     origin: "https://a.example",
     did: "did:zu:a",
@@ -67,20 +93,62 @@ test("a site is a city when its host's pol-city names one; its name, else the si
   expect((await cityAtSite("https://b.example", answer({ did: "did:zu:b", name: "" })))?.name).toBe("b.example");
   expect(await cityAtSite("https://c.example", answer({ name: "no did" }))).toBeUndefined();
   expect(await cityAtSite("https://d.example", answer({}, false))).toBeUndefined();
-  const down = (async () => {
-    throw new Error("offline");
-  }) as unknown as typeof fetch;
   expect(await cityAtSite("https://e.example", down)).toBeUndefined();
 });
 
+test("the city index finds cities by a name: its answers in its order, what was typed in the address it asks", async () => {
+  const asked: string[] = [];
+  const index = (async (url: string) => {
+    asked.push(url);
+    return {
+      ok: true,
+      json: async () => ({
+        cities: [
+          { did: "did:zu:t", name: "zutest", about: "测试城", origin: HERE, handle: "polis.exe.xyz" },
+          { did: "did:zu:c", name: "Zuzalu ChiangMai", origin: "https://zuchiangmai.com" },
+        ],
+      }),
+    };
+  }) as unknown as typeof fetch;
+  expect(await searchCities(INDEX, "zu 城", index)).toEqual([
+    { did: "did:zu:t", name: "zutest", about: "测试城", origin: HERE, handle: "polis.exe.xyz" },
+    { did: "did:zu:c", name: "Zuzalu ChiangMai", origin: "https://zuchiangmai.com" },
+  ]);
+  expect(asked).toEqual([`${INDEX}?q=zu%20%E5%9F%8E&limit=20`]);
+});
+
+test("an answer that names no DID or no site of its own is dropped; an index that answers no list gives no answer", async () => {
+  const cities = [
+    { did: "did:zu:a", name: "A 城", origin: "https://a.example" },
+    { did: "zu:b", name: "no DID", origin: "https://b.example" },
+    { did: "did:zu:c", name: "a page, not a site", origin: "https://c.example/city" },
+    { did: "did:zu:d", name: "not the web", origin: "javascript:alert(1)" },
+    { did: "did:zu:e", origin: "https://e.example" },
+    "did:zu:f",
+    null,
+    { did: "did:zu:g", name: "", origin: "https://g.example", about: 3, handle: "" },
+  ];
+  expect(await searchCities(INDEX, "x", answer({ cities }))).toEqual([
+    { did: "did:zu:a", name: "A 城", origin: "https://a.example" },
+    { did: "did:zu:g", name: "g.example", origin: "https://g.example" },
+  ]);
+  expect(await searchCities(INDEX, "x", answer({ cities: "all" }))).toBeUndefined();
+  expect(await searchCities(INDEX, "x", answer(null))).toBeUndefined();
+  expect(await searchCities(INDEX, "x", answer({ cities }, false))).toBeUndefined();
+  const garbled = (async () => ({
+    ok: true,
+    json: async () => {
+      throw new SyntaxError("Unexpected token <");
+    },
+  })) as unknown as typeof fetch;
+  expect(await searchCities(INDEX, "x", garbled)).toBeUndefined();
+});
+
+test("with no way to the city index (offline) a name finds nothing, and nothing goes wrong", async () => {
+  expect(await searchCities(INDEX, "zutest", down)).toBeUndefined();
+});
+
 test("the sheet lists this city with how the person stands in it, the others to switch to, and a visitor's 申请加入", async () => {
-  // happy-dom has no <dialog> methods of its own.
-  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-    this.removeAttribute("open");
-  };
   const went: string[] = [];
   let visiting = true;
   const others = [city("https://zuchiangmai.com", "Zuzalu ChiangMai")];
@@ -88,6 +156,7 @@ test("the sheet lists this city with how the person stands in it, the others to 
     new Context(),
     { name: () => "zutest", sigil: () => document.createElement("i") },
     {
+      here: () => "did:zu:6",
       role: () => (visiting ? "参观" : "协调者"),
       visiting: () => visiting,
       known: () => others,
@@ -97,6 +166,8 @@ test("the sheet lists this city with how the person stands in it, the others to 
         went.push(`add ${address}`);
         return address === "zuchiangmai.com";
       },
+      search: async () => undefined,
+      pick: (found) => went.push(`pick ${found.origin}`),
       forget: (origin) => went.push(`forget ${origin}`),
       apply: () => went.push("apply"),
     },
@@ -134,4 +205,119 @@ test("the sheet lists this city with how the person stands in it, the others to 
   status.open();
   expect([...sheet.querySelectorAll(".city-sheet-ok")].map((b) => b.textContent)).toEqual(["确定"]);
   expect(rows()[0]).toBe("zutest协调者✓");
+});
+
+const zutest: FoundCity = { did: "did:zu:t", name: "zutest", origin: HERE, handle: "polis.exe.xyz" };
+const chiangmai: FoundCity = { did: "did:zu:c", name: "Zuzalu ChiangMai", origin: "https://zuchiangmai.com" };
+
+/** The sheet of a city named zutest, with what it is asked kept in `went`; `search` is the city index's part. */
+function sheetOf(search: CityPlaces["search"], went: string[]) {
+  const status = mountCityStatus(
+    new Context(),
+    { name: () => "zutest", sigil: () => document.createElement("i") },
+    {
+      here: () => zutest.did,
+      role: () => "居民",
+      visiting: () => false,
+      known: () => [],
+      sigil: () => document.createElement("i"),
+      go: (origin) => went.push(`go ${origin}`),
+      add: async (address) => {
+        went.push(`add ${address}`);
+        return true;
+      },
+      search,
+      pick: (found) => went.push(`pick ${found.origin}`),
+      forget: () => undefined,
+      apply: () => undefined,
+    },
+  );
+  status.open();
+  const sheet = [...document.querySelectorAll(".city-sheet")].at(-1) as HTMLDialogElement;
+  const field = () => sheet.querySelector(".city-add input") as HTMLInputElement;
+  return {
+    status,
+    field,
+    type(text: string) {
+      field().value = text;
+      field().dispatchEvent(new Event("input"));
+    },
+    submit: () => (sheet.querySelector(".city-add") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true })),
+    list: () => sheet.querySelector(".city-found") as HTMLElement,
+    rows: () => [...sheet.querySelectorAll(".city-found .city-pick")],
+    wrong: () => sheet.querySelector(".city-add-wrong") as HTMLElement,
+  };
+}
+
+test("a city is found by its name as it is typed, this city marked as the current one, and 前往 goes to the first other", async () => {
+  const went: string[] = [];
+  let reachable = true;
+  const sheet = sheetOf(async (q) => {
+    went.push(`search ${q}`);
+    if (!reachable) return undefined;
+    return "zutest zuzalu".includes(q.toLowerCase()) ? [zutest, chiangmai] : [];
+  }, went);
+  expect(sheet.field().type).toBe("search");
+  expect([sheet.field().placeholder, sheet.field().getAttribute("aria-label")]).toEqual(["城的名字或网址", "城的名字或网址"]);
+  expect(sheet.list().hidden).toBe(true);
+  sheet.type("zu");
+  await vi.waitFor(() => expect(sheet.rows()).toHaveLength(2));
+  expect(sheet.rows().map((r) => [r.tagName, r.textContent, r.getAttribute("aria-current")])).toEqual([
+    ["DIV", "zutestpolis.exe.xyz✓", "true"],
+    ["BUTTON", "Zuzalu ChiangMaizuchiangmai.com", null],
+  ]);
+  // The sheet drawn again (the status changes under it) keeps what was typed and what was found.
+  sheet.status.open();
+  expect(sheet.field().value).toBe("zu");
+  expect(sheet.rows()).toHaveLength(2);
+  (sheet.rows()[1] as HTMLButtonElement).click();
+  // 前往 at once, before the index was asked for what is typed: it is asked then.
+  sheet.type("zuzalu");
+  sheet.submit();
+  await vi.waitFor(() => expect(went).toHaveLength(4));
+  // A name no city has: no list, and 前往 says so.
+  sheet.type("nowhere");
+  await vi.waitFor(() => expect(sheet.list().hidden).toBe(true));
+  sheet.submit();
+  await vi.waitFor(() => expect(sheet.wrong().hidden).toBe(false));
+  expect(sheet.wrong().textContent).toBe("未找到此城");
+  // With no way to the index (offline): no list and no word, and an address still goes to its city.
+  sheet.type("zu");
+  await vi.waitFor(() => expect(sheet.rows()).toHaveLength(2));
+  reachable = false;
+  sheet.type("zut");
+  await vi.waitFor(() => expect(sheet.list().hidden).toBe(true));
+  expect(sheet.wrong().hidden).toBe(true);
+  sheet.type("zuchiangmai.com");
+  sheet.submit();
+  await vi.waitFor(() => expect(went.at(-1)).toBe("add zuchiangmai.com"));
+  expect(went).toEqual([
+    "search zu",
+    "pick https://zuchiangmai.com",
+    "search zuzalu",
+    "pick https://zuchiangmai.com",
+    "search nowhere",
+    "search zu",
+    "search zut",
+    "add zuchiangmai.com",
+  ]);
+});
+
+test("an answer that comes after a later question is dropped, and 前往 with only this city found stays here", async () => {
+  const went: string[] = [];
+  const waiting = new Map<string, (found: FoundCity[]) => void>();
+  const sheet = sheetOf((q) => new Promise((resolve) => waiting.set(q, resolve)), went);
+  sheet.type("zu");
+  await vi.waitFor(() => expect(waiting.has("zu")).toBe(true));
+  sheet.type("zut");
+  await vi.waitFor(() => expect(waiting.has("zut")).toBe(true));
+  waiting.get("zut")?.([zutest]);
+  await vi.waitFor(() => expect(sheet.rows()).toHaveLength(1));
+  waiting.get("zu")?.([chiangmai, zutest]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sheet.rows().map((r) => r.textContent)).toEqual(["zutestpolis.exe.xyz✓"]);
+  sheet.submit();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sheet.wrong().hidden).toBe(true);
+  expect(went).toEqual([]);
 });
