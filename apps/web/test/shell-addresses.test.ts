@@ -32,9 +32,14 @@ const moved = (path: string): string | undefined => {
   return name === "events" ? `/app/EVENTSID${tail}` : undefined;
 };
 
+// 健康 is on this device and 睡眠 is not, both as they came with pol (appId("pol", name)).
+const HEALTH = "kjgul7cvwd46av3srsqlfwfwoo";
+const SLEEP = "jieripk3ql77zkjg4cm4rsk6b4";
+const installed = (id: string): boolean => id === HEALTH || id === "EVENTSID";
+
 const lead = (address: string): Lead => {
   const url = new URL(address, "https://zuchiangmai.com");
-  return leadOf(url, drawn, moved);
+  return leadOf(url, drawn, moved, installed);
 };
 
 test("an invitation is the passport's join page, with its key after the # kept", () => {
@@ -101,4 +106,19 @@ test("a V0.2 app that is not on this device waits for it; an address nothing ans
   expect(lead("/friends")).toEqual({ kind: "app", name: "friends", title: "友人" });
   expect(lead("/nothing-here")).toEqual({ kind: "none" });
   expect(lead("/index.php")).toEqual({ kind: "none" });
+});
+
+test("an installed app's own address is the app", () => {
+  expect(lead(`/app/${HEALTH}`)).toEqual({ kind: "here" });
+  expect(lead(`/app/${HEALTH}/record/today?x=1#top`)).toEqual({ kind: "here" });
+});
+
+test("an app's own address on a device without it is its page in the workshop, where it is installed", () => {
+  expect(lead(`/app/${SLEEP}`)).toEqual({ kind: "to", address: `/workshop/app/${SLEEP}` });
+  expect(lead(`/app/${SLEEP}/`)).toEqual({ kind: "to", address: `/workshop/app/${SLEEP}` });
+  // What follows the ID is the app's own, and the workshop's page takes the ID alone.
+  expect(lead(`/app/${SLEEP}/share/today?from=x#top`)).toEqual({ kind: "to", address: `/workshop/app/${SLEEP}` });
+  // What is no app's ID is left to the app page, which says no such app is here.
+  expect(lead("/app/garden")).toEqual({ kind: "here" });
+  expect(lead("/app/")).toEqual({ kind: "here" });
 });
