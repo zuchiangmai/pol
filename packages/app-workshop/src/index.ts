@@ -2,11 +2,15 @@
 // through 出品 (@pol/app-push), installed onto this device. It reads app/*
 // records and publishes nothing itself. It follows the approved design
 // (apps/web/design/kiln-ui.html): browse, one page per app, the install card,
-// 已装, the city switcher, and a coordinator's takedown and default install. It belongs to the boot group, so it runs with its real ctx (0132);
+// 已装, the city switcher, and a coordinator's takedown and default install.
+// An installed app whose newer version asks for more than the person agreed to
+// says so on its page and in 已装, and is updated only when the person agrees
+// there (0108, 0142). It belongs to the boot group, so it runs with its real ctx (0132);
 // it draws through the workshop.page slot like any app. It does not configure
 // services (0126); problems show where they happen (0127).
 
 import { field, fields } from "@pol/boot/config";
+import { evaluateBundle } from "@pol/boot/sandbox";
 import {
   type AppStatus,
   appId,
@@ -24,6 +28,7 @@ import {
   TAKEDOWN_TYPE,
   type View,
   v,
+  type Waiting,
 } from "@pol/device";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
@@ -134,6 +139,18 @@ export function apply(ctx: Context, config: Config): void {
   };
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+  // The city services an app can do without, by listing CID: read once from its code, as 出品 reads the rest (0136).
+  const optionals = new Map<string, readonly string[]>();
+  const optionalServices = (l: Listing): readonly string[] => {
+    if (l.services.length === 0) return [];
+    let got = optionals.get(l.cid);
+    if (!got) {
+      got = optionalOf(l.code);
+      optionals.set(l.cid, got);
+    }
+    return got;
+  };
 
   let shipped: Listing[] | undefined;
   /** Reads the page's catalogue and each app's code, and reads each manifest from the code itself, as 出品 does (0135). */
@@ -494,18 +511,51 @@ export function apply(ctx: Context, config: Config): void {
     const byDefault = apps.filter((a) => a.byDefault);
     const own = apps.filter((a) => !a.byDefault);
     const shipped = ctx.apps.shipped();
-    return v(
+    // Newer versions that ask for more: said here, agreed to on the app's page; nothing opens by itself (0142).
+    const waiting = apps.filter((a) => a.waiting !== undefined);
+    const attention =
+      waiting.length > 0 &&
+      v(
+        "div",
+        { class: "attention" },
+        waiting.map((a) =>
+          v(
+            "div",
+            { class: "att" },
+            appIcon(a, "sm"),
+            v(
+              "div",
+              {},
+              v("b", {}, a.title),
+              v("div", { class: "sub" }, v("span", { class: "tag orange" }, "新版本"), `${a.waiting?.version} 多要了授权，等你同意`),
+            ),
+            v(
+              "button",
+              {
+                class: "btn",
+                onClick: () => {
+                  s.tab = "browse";
+                  s.selected = a.id;
+                },
+              },
+              "查看",
+            ),
+          ),
+        ),
+      );
+    const groups = v(
       "div",
       { class: "groups" },
       byDefault.length > 0 && v("div", { class: "group" }, v("h5", {}, "本城默认"), byDefault.map(row)),
       v("div", { class: "group" }, v("h5", {}, "自行安装"), own.length > 0 ? own.map(row) : v("p", { class: "empty" }, "还没有。")),
       shipped.length > 0 && v("div", { class: "group" }, v("h5", {}, "随 pol 发布"), shipped.map(shippedRow)),
     );
+    return [attention, groups];
   }
 
-  function grantsRows(l: Listing): View {
+  function grantsRows(grants: Listing["grants"], services: readonly string[], optional: readonly string[]): View {
     const rows: View[] = [];
-    const g = l.grants as { keys?: { types?: string[] }; data?: { read?: string[]; write?: string[] }; env?: { names?: string[] } };
+    const g = grants as { keys?: { types?: string[] }; data?: { read?: string[]; write?: string[] }; env?: { names?: string[] } };
     for (const type of g.keys?.types ?? []) rows.push(row("i-key", "签", type, "以你的身份"));
     for (const type of g.data?.read ?? []) rows.push(row("i-sheet", "读", type, "本机数据"));
     for (const type of g.data?.write ?? []) rows.push(row("i-sheet", "写", type, "本机数据"));
@@ -515,13 +565,13 @@ export function apply(ctx: Context, config: Config): void {
         .filter((x) => x.active !== undefined)
         .map((x) => x.name),
     );
-    for (const svc of l.services)
+    for (const svc of services)
       rows.push(
         v(
           "div",
           { class: "r" },
           v("span", { class: "ico" }, icon("i-spark")),
-          v("span", { class: "what" }, "服务", v("code", {}, svc)),
+          v("span", { class: "what" }, optional.includes(svc) ? "可选服务" : "服务", v("code", {}, svc)),
           v("span", { class: active.has(svc) ? "who ok" : "who" }, active.has(svc) ? "可用" : "不可用"),
         ),
       );
@@ -687,6 +737,7 @@ export function apply(ctx: Context, config: Config): void {
             byDefault ? "取消默认安装" : "设为默认安装",
           ),
         ),
+      installed?.waiting && updateCard(l, installed.waiting),
       s.installing && !installed && confirmCard(l),
       err(s.error),
       v(
@@ -719,7 +770,12 @@ export function apply(ctx: Context, config: Config): void {
         v(
           "div",
           { class: "side" },
-          v("div", {}, v("h5", {}, "服务"), grantsRows(l) ?? v("p", { class: "empty" }, "不用服务。")),
+          v(
+            "div",
+            {},
+            v("h5", {}, "服务"),
+            grantsRows(l.grants, l.services, optionalServices(l)) ?? v("p", { class: "empty" }, "不用服务。"),
+          ),
           v(
             "div",
             {},
@@ -746,7 +802,7 @@ export function apply(ctx: Context, config: Config): void {
       "div",
       { class: "confirm" },
       v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, `安装${l.title}`)),
-      grantsRows(l) ?? v("p", { class: "empty" }, "不用服务，也不以你的身份签名。"),
+      grantsRows(l.grants, l.services, optionalServices(l)) ?? v("p", { class: "empty" }, "不用服务，也不以你的身份签名。"),
       v(
         "div",
         { class: "foot" },
@@ -784,6 +840,7 @@ export function apply(ctx: Context, config: Config): void {
     return v("div", { class: "fact" }, v("span", { class: "k" }, k), v("span", { class: mono ? "v mono" : "v" }, value));
   }
 
+  /** The services an app cannot run without that the city has not loaded; one it can do without does not stop it. */
   function missingServices(l: Listing): string[] {
     const active = new Set(
       ctx.services
@@ -791,7 +848,41 @@ export function apply(ctx: Context, config: Config): void {
         .filter((x) => x.active !== undefined)
         .map((x) => x.name),
     );
-    return l.services.filter((svc) => !active.has(svc));
+    const missing = l.services.filter((svc) => !active.has(svc));
+    if (missing.length === 0) return missing;
+    const optional = optionalServices(l);
+    return missing.filter((svc) => !optional.includes(svc));
+  }
+
+  /** The newer version that waits for the person: only what more it asks for, in the install card's form, and one button. */
+  function updateCard(l: Listing, waiting: Waiting): View {
+    const current = l.cid === waiting.listing;
+    return v(
+      "div",
+      { class: "confirm" },
+      v("div", { class: "head" }, appIcon(l, "sm"), v("h4", {}, `新版本 ${waiting.version} 多要了这些`)),
+      grantsRows(waiting.grants, waiting.services, current ? optionalServices(l) : []),
+      v(
+        "div",
+        { class: "foot" },
+        v(
+          "button",
+          {
+            class: "btn accent",
+            disabled: current && missingServices(l).length > 0,
+            onClick: () =>
+              act(
+                async () => {
+                  await ctx.apps.update(l.id);
+                  s.error = ctx.apps.installed(l.id)?.error;
+                },
+                (t) => (s.error = t),
+              ),
+          },
+          "同意并更新",
+        ),
+      ),
+    );
   }
 
   // The apps on this device follow their publishers from the start, not only once the workshop's page is opened:
@@ -821,6 +912,20 @@ export function apply(ctx: Context, config: Config): void {
       s.tab === "browse" ? browse() : installedView(),
     );
   });
+}
+
+/** The city services a bundle names in `inject.optional`; none when it names none or cannot be read. */
+function optionalOf(code: string): readonly string[] {
+  try {
+    const exports = evaluateBundle("manifest", code, { shared: { "@pol/view": {} }, print: () => {} }) as { inject?: unknown } | null;
+    const inject = exports?.inject;
+    if (inject === null || typeof inject !== "object" || Array.isArray(inject)) return [];
+    const optional: unknown = (inject as { optional?: unknown }).optional;
+    if (!Array.isArray(optional)) return [];
+    return optional.filter((x): x is string => typeof x === "string" && x.startsWith("svc.")).map((x) => x.slice(4));
+  } catch {
+    return [];
+  }
 }
 
 function short(did: string): string {
