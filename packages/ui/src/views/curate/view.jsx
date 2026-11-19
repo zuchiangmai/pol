@@ -11,8 +11,8 @@
    一行是对齐的几列：勾、日子、名字和一行灰字（主办 · 几点 · 在哪）、进行中、已取消这类小标记、最右边的审核状态（本身是下拉，点开就是能走的几步）；别的小标记都在抽屉里（负责人 2026-11-09）。
    一场能走的几步（stepsOf）抽屉、一行的菜单、多选都照这一份；勾了几场，底下浮一条（Bulk，ui/bulk-bar），状态不一样的每一步写着办几场。状态的颜色见 Tags。
    待审核、日历顶上一个搜索框：标题、地点、主办的名字里有这几个字的（lib/ev.js 的 findEvents），几页一起找，页上的数跟着变；
-   搜的时候「已发布」不止最近 14 天，通过了的都找。
-   pol: an approved event is 已发布 here as its hosts see it in 活动 (one word for one state); 通过 is the step that makes it so.日历的往期按月分组（月份带年），月里照旧按天。 */
+   搜的时候「已发布」不止最近 14 天，通过了的都找。日历的往期按月分组（月份带年），月里照旧按天。
+   pol: an approved event is 已发布 here as its hosts see it in 活动 (one word for one state); 通过 is the step that makes it so. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sigil, cityMark, openMap, MAP_ICON } from "../../v02/lib/ui.js";
 import { SCOPES, wall, wallFmt, dayLabel, monthLabel, clock, gmt, phase, over, hueOf, placeCounts, placeKey, mapLinks, findEvents } from "./lib/ev.js";
