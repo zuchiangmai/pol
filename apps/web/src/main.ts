@@ -46,6 +46,7 @@ import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
 import { loadKit } from "./identity/kit.ts";
 import { givePanel, receivePanel } from "./identity/link-pages.ts";
+import { nameLine } from "./identity/me-name.ts";
 import { listOld } from "./identity/old.ts";
 import { recoverForm } from "./identity/recover-page.ts";
 import { signOut, signOutRefusal } from "./identity/recovery.ts";
@@ -423,6 +424,11 @@ async function me(token: number): Promise<void> {
       sigilOf(held.did, 96),
       h("p", { class: "mono" }, held.did),
       handles,
+      nameLine({
+        mine: async () => device.ctx.get("garden")?.mine(),
+        gardenPath: device.ctx.get("apps")?.installed("garden") ? "/app/garden" : "/workshop/app/garden",
+        go,
+      }),
       h(
         "div",
         { class: "acts" },
