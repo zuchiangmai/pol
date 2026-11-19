@@ -71,7 +71,8 @@ function city(): EmbassyCity {
     logo: "",
     home: "",
     slug: "",
-    open: false,
+    // On the public list, pol's default (zumind 0153).
+    open: true,
     applyNote: "",
     admit: "manual",
     members: new Set([COORD, INVITER, RESIDENT]),
@@ -394,4 +395,41 @@ test("入城 says how joins are admitted and changes it with one press", async (
   expect(box.querySelector(".em-head")?.textContent).not.toContain("驻留计划");
   (box.querySelectorAll(".em-admit .em-chip")[1] as HTMLButtonElement).click();
   await vi.waitFor(() => expect(asked).toEqual(["open"]));
+});
+
+test("城的资料 says the city is on the public list, and taking it off asks first, then reaches the app", async () => {
+  const { api } = app(COORD);
+  const asked: { on?: boolean; slug?: string }[] = [];
+  const listing: EmbassyApi = { ...api, setOpen: async (patch) => void asked.push(patch) };
+  const box = await open(listing, `${CITY}/profile`);
+  await drawn(box, ".em-rows .em-tag");
+  const row = [...box.querySelectorAll(".em-rows li")].find((li) => li.textContent?.includes("公开本城")) as HTMLElement;
+  expect(row.querySelector(".em-tag")?.textContent).toBe("已公开");
+  expect(row.querySelector(".em-tag.on")).not.toBeNull();
+  // V0.2's short name and 主域名 are not offered: pol has neither.
+  expect(box.querySelector(".em-rows")?.textContent).not.toContain("短名");
+  const button = row.querySelector("button") as HTMLElement;
+  expect(button.textContent).toBe("取消公开");
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(box.querySelector(".sheet [data-yes]")).not.toBeNull(), { timeout: 2000 });
+  expect(box.querySelector(".sheet")?.textContent).toContain("本城将不再列在服务器门口");
+  expect(asked).toEqual([]);
+  await act(async () => (box.querySelector(".sheet [data-yes]") as HTMLElement).click());
+  await vi.waitFor(() => expect(asked).toEqual([{ on: false }]));
+});
+
+test("a city off the public list says so, and putting it back is cancelled by closing the sheet", async () => {
+  const { api } = app(COORD, (c) => ({ ...c, open: false }));
+  const asked: { on?: boolean; slug?: string }[] = [];
+  const box = await open({ ...api, setOpen: async (patch) => void asked.push(patch) }, `${CITY}/profile`);
+  await drawn(box, ".em-rows .em-tag");
+  const row = [...box.querySelectorAll(".em-rows li")].find((li) => li.textContent?.includes("公开本城")) as HTMLElement;
+  expect(row.querySelector(".em-tag")?.textContent).toBe("未公开");
+  expect(row.querySelector("button")?.textContent).toBe("公开");
+  await act(async () => (row.querySelector("button") as HTMLElement).click());
+  await vi.waitFor(() => expect(box.querySelector(".sheet [data-close]")).not.toBeNull(), { timeout: 2000 });
+  expect(box.querySelector(".sheet")?.textContent).toContain("本城将列在服务器门口，任何人都可参观、申请");
+  await act(async () => (box.querySelector(".sheet [data-close]") as HTMLElement).click());
+  await settle();
+  expect(asked).toEqual([]);
 });

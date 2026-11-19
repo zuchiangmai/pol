@@ -119,8 +119,8 @@ function KeysCard({ api, c, keys, run }) {
 
 export function Foundations({ api, c, run }) {
   const keys = api.keyStatus(c);
-  /* pol: the services the city's host runs and their keys. V0.2's door listing, a server of the city's own and allies
-     are not shown: pol has no records for them yet. */
+  /* pol: the services the city's host runs and their keys. V0.2's 公开本城 is under 城的资料 (work.jsx Profile); a short
+     name, a server of the city's own and allies are not shown: pol has no records for them yet. */
   return (
     <>
       <Head title={t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })} sub={<span className="em-tag light">{t("一位协调者即可")}</span>} />

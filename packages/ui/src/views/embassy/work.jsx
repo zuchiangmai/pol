@@ -524,7 +524,7 @@ export function Grants({ os, api, c, base, run }) {
 }
 
 /* ---------- 城的资料：名称、简介、标志，申请说明和申请链接 ---------- */
-export function Profile({ api, c }) {
+export function Profile({ api, c, run }) {
   const save = (key) => (value) => api.edit(c, key, value);
   return (
     <>
@@ -537,6 +537,14 @@ export function Profile({ api, c }) {
             <Editable as="p" className="em-about" value={c.about} onSave={save("about")} ph={t("城的简介")} max={200} multi />
             <p className="em-quiet">{t("{date} 建城 · {n} 位居民", { date: when(c.at), n: c.members.size })}</p>
           </div></div></Card>
+        {/* pol: V0.2's 地址与公开, its 公开本城 row only: whether the city index lists the city, on the city's card
+            (zumind 0153). pol has no short names and no door of its own, so V0.2's short-name row and 主域名 are left out. */}
+        <Card title={t("地址与公开")}>
+          <ul className="em-rows">
+            <li><span className="grow"><b>{t("公开本城", { $ctx: "城的设置：列在服务器门口，谁都能来参观、申请" })}</b></span>
+              <span className={"em-tag" + (c.open ? " on" : "")}>{c.open ? t("已公开", { $ctx: "门口的状态：公开" }) : t("未公开", { $ctx: "门口的状态：不公开" })}</span>
+              <button type="button" className="em-b sm" onClick={run(() => api.openSheet(c, !c.open))}>{c.open ? t("取消公开", { $ctx: "按钮：不再公开这座城" }) : t("公开", { $ctx: "按钮：公开这座城" })}</button></li>
+          </ul></Card>
         {/* pol: V0.2's 申请 card (application link and note) is left out until pol has a record for them; whether
             joins are admitted at once is set under 入城. */}
       </div>

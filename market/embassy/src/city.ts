@@ -172,7 +172,8 @@ export function cityOf(
     logo: shown?.logo ?? "",
     home: "",
     slug: "",
-    open: false,
+    // On the public list unless the card says otherwise (zumind 0153; V0.2's default too).
+    open: shown?.listed ?? true,
     applyNote: "",
     admit: shown?.admit ?? "",
     members: town.state.residents,
@@ -252,12 +253,14 @@ function logOf(
     out.push({ id: inv.id, type: "polis/invite", at: inv.at, by: inv.by, kind: "invite", n: inv.n });
     if (inv.revoked) out.push({ id: inv.revokeRec, type: "polis/revoke", at: withdrawn.get(inv.id) ?? inv.at, by: inv.by, kind: "invite" });
   }
-  // Words for the city's card, as V0.2 logged polis/edit and polis/logo.
+  // Words for the city's card, as V0.2 logged polis/edit, polis/logo and polis/open.
   for (const ask of card?.asks ?? []) {
     if (ask.change.name !== undefined || ask.change.about !== undefined)
       out.push({ id: ask.id, type: "polis/edit", at: ask.at, by: ask.by, kind: "coord" });
     if (ask.change.admit !== undefined)
       out.push({ id: `${ask.id}~admit`, type: "pol/admit", at: ask.at, by: ask.by, kind: "gate", on: ask.change.admit === "open" });
+    if (ask.change.listed !== undefined)
+      out.push({ id: `${ask.id}~listed`, type: "polis/open", at: ask.at, by: ask.by, kind: "coord", open: ask.change.listed });
     if (ask.change.logo !== undefined)
       out.push({ id: `${ask.id}~logo`, type: "polis/logo", at: ask.at, by: ask.by, kind: "coord", on: ask.change.logo !== "" });
   }

@@ -9,7 +9,7 @@ import { bodyCid, type Cid, type Header, ROLE_TYPE, randomSecretKey, recordCid, 
 import { Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { deliver, Storage, staticKeys } from "../src/index.ts";
-import CitiesService from "../src/plugins/cities.ts";
+import CitiesService, { cardChange } from "../src/plugins/cities.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -97,4 +97,10 @@ test("records of other types pass through unchecked", async () => {
     { recs: [note], blocks: { [bodyCid(body).toString()]: body } },
   );
   expect(stat[recordCid(note).toString()]).toBe("ok");
+});
+
+test("a word for the city's card takes listed only as a boolean; anything else refuses the whole word", () => {
+  expect(cardChange({ listed: false })).toEqual({ listed: false });
+  expect(cardChange({ listed: true, name: " polis " })).toEqual({ listed: true, name: "polis" });
+  for (const listed of ["false", 0, null]) expect(cardChange({ name: "polis", listed })).toBeUndefined();
 });
