@@ -22,5 +22,6 @@ export const bundle = {
     { op: "insert", row: { id: "ai", name: "@pol/host/ai", config: {}, disabled: true } },
     { op: "insert", row: { id: "stt", name: "@pol/host/stt", config: {}, disabled: true } },
     { op: "insert", row: { id: "link", name: "@pol/host/link", config: {}, disabled: true } },
+    { op: "insert", row: { id: "geo", name: "@pol/host/geo", config: {}, disabled: true } },
   ],
 } as const satisfies Layer;

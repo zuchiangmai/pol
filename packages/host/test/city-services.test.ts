@@ -100,3 +100,13 @@ test("stt reads blobs from the host's own store: one it does not hold is gone", 
   await expect(callService(origin, "stt", "start", { ref })).rejects.toMatchObject({ err: "gone", status: 400 });
   delete process.env.POL_TEST_STT_KEY;
 });
+
+test("link and geo need no key: listed for whom their rows allow", async () => {
+  await start([
+    { op: "disabled", id: "link", disabled: false },
+    { op: "disabled", id: "geo", disabled: false },
+  ]);
+  // link is for residents, geo for anyone
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["geo"]);
+  await expect(callService(origin, "geo", "find", { q: "x" })).rejects.toMatchObject({ err: "bad", status: 400 });
+});
