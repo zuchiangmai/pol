@@ -71,7 +71,15 @@ export const polLog: Endpoint<Pick<HandlerOptions, "storage" | "maxLogBytes">> =
       if (typeof h === "string") throw new Error(`stored header no longer decodes: ${h}`);
       return h;
     });
-    const answer: ValueMap = { recs, blocks: logBlocks(log, page), head: String(head), classes: [...log.classes] };
+    const answer: ValueMap = {
+      recs,
+      blocks: logBlocks(log, page),
+      // Beside each record: its number in the city's log, and when the host received it (ms; null when not known).
+      seqs: page.map((row) => String(row.seq)),
+      got: page.map((row) => row.got),
+      head: String(head),
+      classes: [...log.classes],
+    };
     const last = page[page.length - 1];
     if (rows.length > page.length && last) answer.next = String(last.seq);
     return drisl(answer);
