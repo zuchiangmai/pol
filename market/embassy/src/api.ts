@@ -10,7 +10,7 @@
 // waits on the device (an invitation), or is refused at once (a governance
 // record, which counts only once the host has put it on the chain).
 
-import { type AppContext, newKey, type PAGE_SERVICES } from "@pol/app-kit";
+import { type AppContext, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
 import type { EmbassyApi, EmbassyCity, EmbassyInvite, EmbassyKey, Standing } from "@pol/app-kit/views/embassy";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf, readCard, readKeyChanges } from "./card.ts";
@@ -33,8 +33,8 @@ const keyOf = (got: Record<string, unknown>): EmbassyKey => ({
 /** Where an invitation's secret is kept on the device that opened it (ctx.data), by the invitation's record key. */
 export const SECRET_TYPE = "embassy/invite";
 
-/** The error for something V0.2 did that pol's records and rules do not carry. */
-export const missing = (what: string): Error => new Error(`pol has no ${what} yet`);
+/** The error for something V0.2 did that pol's records and rules do not carry: the person reads that it is not supported yet. */
+export const missing = (what: string): Error => notYet(`pol has no ${what} yet`);
 
 /** Signs what `act` works out from the chain as it is now, after its last record; signs again once when the chain moved on (specs/city.md "The Chain"). */
 export async function signAct(ctx: Ctx, act: Act): Promise<void> {
@@ -43,7 +43,7 @@ export async function signAct(ctx: Ctx, act: Act): Promise<void> {
     const town = await readTown(ctx.store, did);
     const now = ctx.clock.now();
     const signing = me === undefined ? undefined : act(town, me, now);
-    if (!signing) throw new Error("城的记录变了，这一步现在做不了。");
+    if (!signing) throw new Error("城的记录已变更，无法完成此操作");
     const { who, kind, ok } = signing.body;
     const last = town.chain.at(-1)?.cid;
     try {
@@ -130,7 +130,7 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
   const bridgeOf = (kind: string) => {
     const service = KINDS[kind as keyof typeof KINDS];
     const bridge = service ? ctx[service] : undefined;
-    if (!bridge) throw new Error("这台主机没有提供这项服务。");
+    if (!bridge) throw new Error("此主机未提供该服务");
     return bridge;
   };
   /** Asks the host each keyed service's state; `check` asks the provider first. A host that cannot be asked says so. */
@@ -163,9 +163,9 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
    * It waits on the device while the city cannot be reached; the city's host signs the card with it once it comes.
    */
   const changeCard = async (fields: Record<string, string | boolean>): Promise<void> => {
-    if (!standing().coordinator) throw new Error("只有协调者能改城的资料。");
+    if (!standing().coordinator) throw new Error("仅协调者可修改城的资料");
     const change = changeOf(fields);
-    if (!change) throw new Error("城的资料里放不下这些内容。");
+    if (!change) throw new Error("城的资料不符合要求");
     const now = ctx.clock.now();
     await ctx.store.write({ type: ASK_TYPE, key: newKey(now, Object.keys(change).join()), to: ctx.city.now().did, body: { ...change } });
     await load();
@@ -196,13 +196,13 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
       const who = me();
       const now = ctx.clock.now();
       const fresh = await readTown(ctx.store, did);
-      if (who === "" || !mayInvite(fresh, who)) throw new Error("只有邀请人和协调者能邀请。");
+      if (who === "" || !mayInvite(fresh, who)) throw new Error("仅协调者和邀请人可邀请");
       // 32 bytes from the kernel: the hash is public, so the secret must not be guessable.
       const secret = ctx.random.bytes(32);
       const key = newKey(now, who);
       await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
       const [written] = await ctx.store.query({ to: did, type: INVITE_TYPE, by: who, key });
-      if (!written) throw new Error("邀请已签出，但没有读回来。");
+      if (!written) throw new Error("邀请已创建，但未能读取，请重试");
       const code = `${written.cid}.${toHex(secret)}`;
       await ctx.data.write(SECRET_TYPE, key, { cid: String(written.cid), secret: toHex(secret) });
       await load();
@@ -218,9 +218,9 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
       return `${inv.id}.${toHex(fromHex(secret))}`;
     },
     async revoke(inv: EmbassyInvite) {
-      // specs/city.md: "The signer withdraws it by removing it." A record is removed only by the one who signed it.
-      if (inv.by !== me())
-        throw new Error("只有开这份邀请的人能撤回：pol has no way for a coordinator to withdraw another person's invitation");
+      // specs/city.md: "The signer withdraws it by removing it." A record is removed only by the one who signed it:
+      // pol has no way for a coordinator to withdraw another person's invitation.
+      if (inv.by !== me()) throw new Error("仅开设此邀请的人可撤回");
       const key = keys.get(inv.id);
       if (key === undefined || inv.revoked) return;
       await ctx.store.remove({ type: INVITE_TYPE, key, to: ctx.city.now().did });
@@ -273,7 +273,7 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
     },
     keys: () => (standing().coordinator ? keyInfo : {}),
     async setKey(kind, value) {
-      if (!standing().coordinator) throw new Error("只有协调者能配置城的密钥。");
+      if (!standing().coordinator) throw new Error("仅协调者可配置密钥");
       keyInfo = { ...keyInfo, [kind]: keyOf(await bridgeOf(kind).call("key", { key: value })) };
       say();
     },

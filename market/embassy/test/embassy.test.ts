@@ -109,7 +109,7 @@ test("records signed by someone the rules do not let sign them change nothing, a
 
   await device.open("invite");
   text = await device.text();
-  expect(text).toContain("只有邀请人和协调者能邀请。");
+  expect(text).toContain("仅协调者和邀请人可邀请");
   expect(text).not.toContain("开邀请");
 
   // Her invitation is not listed for those who may invite either.

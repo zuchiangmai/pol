@@ -156,8 +156,8 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
   device.as("did:zu:bob");
   api.refresh();
   await settle();
-  await expect(api.setRule(city, { policy: "off" })).rejects.toThrow("只有协调者和策展人能做这一步");
-  await expect(api.skip(city, ["s2"])).rejects.toThrow("只有协调者和策展人能做这一步");
+  await expect(api.setRule(city, { policy: "off" })).rejects.toThrow("仅协调者和策展人可执行此操作");
+  await expect(api.skip(city, ["s2"])).rejects.toThrow("仅协调者和策展人可执行此操作");
 });
 
 test("an event taken in carries its source; its account is matched to a resident; with no network it waits", async () => {
@@ -267,7 +267,7 @@ test("where the city does not run its Social Layer service, what needs it says s
     { name: "b", nickname: "B", on: true, key: CITY, since: "2026-11-18", weekly: false, tags: ["ai"] },
   ]);
   expect(api.autos(CITY).get("77")?.auto).toEqual({ key: CITY, since: "2026-11-18", weekly: false });
-  await expect(api.autoOn(city, f, { since: "18 Nov", tags: [], weekly: true })).rejects.toThrow("YYYY-MM-DD");
+  await expect(api.autoOn(city, f, { since: "18 Nov", tags: [], weekly: true })).rejects.toThrow("请先填写起始日期");
 
   // Turning the intake off is a record, and works.
   await api.autoOff(city, f);

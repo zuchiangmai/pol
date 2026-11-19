@@ -9,7 +9,7 @@
 // The compartment has no timer and no clock of its own: reminders come due on
 // the view's side, and the time is ctx.clock's.
 
-import { type AppContext, type Happening, local, type PAGE_SERVICES, readCalendar, s } from "@pol/app-kit";
+import { type AppContext, type Happening, local, notYet, type PAGE_SERVICES, readCalendar, s } from "@pol/app-kit";
 import { AIDE_KEEP, AIDE_REMINDERS, type AideApi, type AideEvent, type AideReminder, type AideThread } from "@pol/app-kit/views/aide";
 import type { ValueMap } from "@pol/zu";
 import { ANSWER_TOKENS, clean, messageOf, roleOf, system } from "./model.ts";
@@ -159,7 +159,7 @@ export function assistOf(ctx: Ctx): AideApi {
           };
           text = JSON.stringify(cut);
         }
-        if (text.length > THREAD_MAX) throw new Error("the conversation is too long to keep");
+        if (text.length > THREAD_MAX) throw new Error("对话过长，无法保存");
         await Threads.put(ctx.data, city, { text });
         threads.set(city, cut);
       }),
@@ -201,7 +201,7 @@ export function assistOf(ctx: Ctx): AideApi {
       return messageOf(answer);
     },
     act: async (name) => {
-      throw new Error(`calling another app's ability (${name}) is not given to apps yet`);
+      throw notYet(`calling another app's ability (${name}) is not given to apps yet`);
     },
   };
 }

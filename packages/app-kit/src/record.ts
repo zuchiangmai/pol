@@ -5,6 +5,7 @@
 import type { HeldRecord, RecordQuery } from "@pol/device";
 import type { ValueMap } from "@pol/zu";
 import type { AppServices } from "./context.ts";
+import { malformed } from "./refusal.ts";
 import type { Schema } from "./schema.ts";
 
 /** One record, read and checked. */
@@ -76,7 +77,7 @@ export function record<T>(type: string, schema: Schema<T>): RecordType<T> {
         .sort((a, b) => b.at - a.at);
     },
     async put(store, input) {
-      if (!schema.is(input.body)) throw new Error(`not a ${type} body`);
+      if (!schema.is(input.body)) throw malformed(`not a ${type} body`);
       await store.write({
         type,
         key: input.key,

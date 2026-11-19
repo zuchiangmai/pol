@@ -20,6 +20,8 @@ export const SOURCES = [
   "packages/ui/src/views/services",
   // 大使馆's 本城的应用, which the workshop shows (pol's words).
   "packages/ui/src/views/city-apps",
+  // What the kernel and app-kit say when something is not done, as the views say an app's error (pol's words).
+  "packages/ui/src/said",
 ];
 
 export interface Said {

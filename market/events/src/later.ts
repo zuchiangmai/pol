@@ -1,6 +1,9 @@
 // What 活动 would do with services pol's kernel and the city's host do not
 // have yet (packages/ui/README.md「现在还没有的」). Each api method that needs
-// one says so, plainly, when it is called; the view keeps its entry.
+// one says so, plainly, when it is called; the view keeps its entry. The
+// person reads app-kit's NOT_YET; the message says what is missing.
+
+import { notYet as kitNotYet } from "@pol/app-kit";
 
 const MISSING = {
   ai: "keepsakes are not drawn yet: the city's host has no service that draws pictures",
@@ -12,5 +15,5 @@ const MISSING = {
 export type Missing = keyof typeof MISSING;
 
 export function notYet(what: Missing): never {
-  throw new Error(MISSING[what]);
+  throw kitNotYet(MISSING[what]);
 }

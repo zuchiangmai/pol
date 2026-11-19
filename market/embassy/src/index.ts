@@ -77,7 +77,7 @@ export function apply(ctx: Ctx): void {
         const signing = me === undefined ? undefined : act(town, me, now);
         if (!signing) {
           page.set({ town });
-          throw new Error("城的记录变了，这一步现在做不了。");
+          throw new Error("城的记录已变更，无法完成此操作");
         }
         const { who, kind, ok } = signing.body;
         const last = town.chain.at(-1)?.cid;
@@ -250,14 +250,14 @@ export function apply(ctx: Ctx): void {
     page.run(async () => {
       const { did, me } = ctx.city.now();
       const town = await readTown(ctx.store, did);
-      if (me === undefined || !mayInvite(town, me)) throw new Error("只有邀请人和协调者能邀请。");
+      if (me === undefined || !mayInvite(town, me)) throw new Error("仅协调者和邀请人可邀请");
       const now = ctx.clock.now();
       // 32 bytes from the kernel: the hash is public, so the secret must not be guessable.
       const secret = ctx.random.bytes(32);
       const key = newKey(now, me);
       await ctx.store.write({ type: INVITE_TYPE, key, to: did, body: { hash: sha256(secret) } });
       const [written] = await ctx.store.query({ to: did, type: INVITE_TYPE, by: me, key });
-      if (!written) throw new Error("邀请已签出，但没有读回来。");
+      if (!written) throw new Error("邀请已创建，但未能读取，请重试");
       page.set({ made: `${written.cid}.${toHex(secret)}` });
       await load(page);
     });
@@ -269,7 +269,7 @@ export function apply(ctx: Ctx): void {
       page.set({ made: undefined });
       page.go("");
     };
-    if (me === undefined || !mayInvite(town, me)) return ui.page({ title: "邀请", back }, ui.empty("只有邀请人和协调者能邀请。"));
+    if (me === undefined || !mayInvite(town, me)) return ui.page({ title: "邀请", back }, ui.empty("仅协调者和邀请人可邀请"));
     const list = outstanding(town);
     return ui.page(
       { title: "邀请", sub: "一份邀请准入一个人", back },

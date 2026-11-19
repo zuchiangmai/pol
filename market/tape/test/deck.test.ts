@@ -188,8 +188,8 @@ test("the host records their own event before it is reviewed; someone who is not
   expect(api.moderates(theirs)).toBe(true);
   expect(api.storable(theirs)).toBe(false);
   // Refused in the action itself, not only left out of the list.
-  await expect(api.begin(`${HOST}~near`, { mime: "" })).rejects.toThrow("你不能为这一场录音");
-  await expect(api.begin(`${HOST}~off`, { mime: "" })).rejects.toThrow("你不能为这一场录音");
+  await expect(api.begin(`${HOST}~near`, { mime: "" })).rejects.toThrow("你不能为这场活动录音");
+  await expect(api.begin(`${HOST}~off`, { mime: "" })).rejects.toThrow("你不能为这场活动录音");
   expect(device.records("tape/take")).toEqual([]);
 });
 
@@ -202,8 +202,8 @@ test("records of someone else's take are refused", async () => {
     body: { event: `${HOST}~near`, title: "开幕夜", start: NOW },
   });
   const api = await deck(device);
-  await expect(api.mark("did:zu:other~t1", 1000)).rejects.toThrow("这段录音不是你录的");
-  await expect(api.end("did:zu:other~t1", 1000)).rejects.toThrow("这段录音不是你录的");
+  await expect(api.mark("did:zu:other~t1", 1000)).rejects.toThrow("这段录音不是你录制的");
+  await expect(api.end("did:zu:other~t1", 1000)).rejects.toThrow("这段录音不是你录制的");
   expect(api.takes()).toEqual([]);
 });
 

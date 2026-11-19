@@ -39,6 +39,7 @@ import {
   type Item,
   Joins,
   newestByReviewers,
+  notYet,
   type PAGE_SERVICES,
   Reviews,
   Seen,
@@ -76,7 +77,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HTTPS = /^https:\/\/[^\s]{1,500}$/;
 const SRC_HOSTS_MAX = 8;
 /** Only to one of its coordinators or curators: what the app says when someone else tries. */
-const REVIEWERS_ONLY = "只有协调者和策展人能做这一步";
+const REVIEWERS_ONLY = "仅协调者和策展人可执行此操作";
 const COORDINATORS_ONLY = "仅协调者可连接 Social Layer";
 
 export const placeKey = (place: string): string =>
@@ -788,7 +789,7 @@ export function layerOf(ctx: Ctx): SolaApi {
       await load();
     },
     restore: async () => {
-      throw new Error("events carry no bin yet: nothing to restore");
+      throw notYet("events carry no bin yet: nothing to restore");
     },
 
     async requestCode(c, email) {
@@ -824,7 +825,7 @@ export function layerOf(ctx: Ctx): SolaApi {
     },
     async pull(c, group, between) {
       const sola = mustServe();
-      if (!SID.test(group)) throw new Error("not a Social Layer group id");
+      if (!SID.test(group)) throw new Error("Social Layer 群组链接不正确");
       const got = await sola.call("pull", { group, ...(between ? { from: between.from, to: between.to } : {}) });
       return (Array.isArray(got.events) ? got.events : [])
         .map((x) => remoteOf(x as Record<string, unknown>, group))
@@ -832,7 +833,7 @@ export function layerOf(ctx: Ctx): SolaApi {
     },
     async autoOn(c, f, settings) {
       mustReview(c);
-      if (!DAY.test(settings.since)) throw new Error("the start day is YYYY-MM-DD");
+      if (!DAY.test(settings.since)) throw new Error("请先填写起始日期");
       // The taker is the city itself: its host signs what it takes in with the city's key (V0.2 wrote its server key's id).
       await Autos.put(ctx.store, {
         key: f.group.id,

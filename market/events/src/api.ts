@@ -46,6 +46,7 @@ import {
   Reviews,
   readV02,
   ref,
+  refusal,
   reviewersOf,
   Seen,
   Trash,
@@ -83,7 +84,7 @@ const SOLA = "Social Layer";
 /** The languages the city's geo service names places in; otherwise each place's own. */
 const GEO_LANGS = new Set(["en", "de", "fr"]);
 /** Why nobody acts on an event the city keeps from V0.2 (the view says the same, events/public.tsx). */
-export const ARCHIVED = "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理";
+export const ARCHIVED = "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。";
 /** What a service the city does not run is called in the words the view shows. */
 const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
 
@@ -123,7 +124,7 @@ const people = (list: readonly string[], max: number): string[] => [...new Set(l
 export function bodyFor(fields: EvFields, base: EventBody | undefined, now: number, file?: FileRef): EventBody {
   const start = fields.start ?? base?.start ?? now;
   const title = clip((fields.title ?? base?.title ?? "").trim(), 80);
-  if (title === "") throw new Error("请填写活动名称");
+  if (title === "") throw new Error("请先填写活动名称");
   const end =
     fields.end === undefined
       ? base?.end !== undefined && base.end > start
@@ -375,7 +376,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
   /** The event as it is now, read again from what was folded (the view may hold an older copy). */
   const fresh = (e: Ev): Ev => {
     const x = read?.world.get(e.id);
-    if (!x) throw new Error("没有这场活动");
+    if (!x) throw new Error("未找到活动");
     return x;
   };
   /** The event as it is now, when someone may act on it: not one the city keeps from V0.2. */
@@ -387,7 +388,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
   const isHost = (e: Ev, who = me()): boolean => who !== "" && hostAt(read?.turns.get(e.id) ?? [], who);
   const mustHost = (e: Ev): Ev => {
     const x = open(e);
-    if (!isHost(x)) throw new Error("只有主办能这样做");
+    if (!isHost(x)) throw new Error("仅主办可执行此操作");
     return x;
   };
   const reviewer = (who = me()): boolean => who !== "" && reviewersOf(ctx.city.now()).has(who);
@@ -410,7 +411,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     const type = offered.get(id);
     if (type === undefined) return undefined;
     const bytes = await ctx.files.read(id);
-    if (!bytes) throw new Error("这张图现在取不到，请稍后再试");
+    if (!bytes) throw new Error("暂时无法读取这张图片，请稍后重试");
     const kept = await ctx.files.put(bytes, type);
     files.set(kept.cid, kept.ref as unknown as FileRef);
     return kept.ref as unknown as FileRef;
@@ -558,7 +559,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     async state(e, target) {
       const x = mustHost(e);
       const base = read?.bodies.get(x.id);
-      if (!base) throw new Error("没有这场活动");
+      if (!base) throw new Error("未找到活动");
       const rest: Record<string, unknown> = { ...base };
       delete rest.state;
       delete rest.cancelled;
@@ -571,7 +572,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     async setHosts(e, hosts) {
       const x = open(e);
       const who = mustMe();
-      if (!(who === x.host && isHost(x)) && !reviewer()) throw new Error("只有首位主办或本城的策展人、协调者能改主办名单");
+      if (!(who === x.host && isHost(x)) && !reviewer()) throw new Error("仅首位主办、本城策展人和协调者可修改主办名单");
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: [...new Set(hosts)] } });
       await load();
     },
@@ -591,7 +592,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
       if (at >= x.start) throw new Error("活动已开始，报名已截止");
       const p = x.people.get(me());
       if (p && (p.status === "going" || p.status === "pending" || p.status === "checked")) return;
-      if (x.cap !== null && x.going.size >= x.cap && !x.approve) throw new Error("人数已满");
+      if (x.cap !== null && x.going.size >= x.cap && !x.approve) throw new Error("名单已满");
       await Joins.put(ctx.store, { key: x.id, to: x.polis, body: {} });
       await load();
     },
@@ -617,7 +618,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
       let x = mustHost(e);
       if (how.ticket !== undefined) await admit(x, who, how.ticket);
       if (how.add && !x.going.has(who)) {
-        if (x.guests.length >= GUESTS_MAX) throw new Error(`没有报名。直接加的人已满 ${GUESTS_MAX} 个，不能再加入并签到`);
+        if (x.guests.length >= GUESTS_MAX) throw refusal("没有报名。直接加的人已满 {n} 个，不能再加入并签到", { n: GUESTS_MAX });
         await change(x, { guests: [...x.guests, who] });
         await load();
         x = fresh(x);
@@ -650,7 +651,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
       await load();
     },
     async review(e, ok, why = "") {
-      if (!reviewer()) throw new Error("只有本城的策展人、协调者能审核活动");
+      if (!reviewer()) throw new Error("仅本城策展人和协调者可审核活动");
       open(e);
       const said = ok ? "" : clip(why.trim(), 400);
       await Reviews.put(ctx.store, { key: e.id, to: e.polis, body: { ok, ...(said === "" ? {} : { why: said }) } });
@@ -735,7 +736,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
       const sola = ctx["svc.sola"];
       if (!sola) throw new Error(NOT_RUN.sola);
       const group = groupOfUrl(url);
-      if (group === undefined) throw new Error("请填写 Social Layer 群组的链接");
+      if (group === undefined) throw new Error("请先填写 Social Layer 群组链接");
       let got: Record<string, unknown>;
       try {
         got = await sola.call("pull", { group });

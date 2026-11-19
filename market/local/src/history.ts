@@ -6,7 +6,7 @@
 // kernel's 同网 (ctx.near, optional): `open` opens it as V0.2's local did,
 // near.open("take", { topic: "local", … }), and throws when the device has none.
 
-import { type AppContext, local, s } from "@pol/app-kit";
+import { type AppContext, local, notYet, s } from "@pol/app-kit";
 import { LOCAL_KEEP, LOCAL_TEXT_MAX, type LocalApi, type LocalEntry, type LocalSession } from "@pol/app-kit/views/local";
 
 type Ctx = AppContext<"clock" | "data" | "random", "near">;
@@ -99,7 +99,7 @@ export function historyOf(ctx: Ctx): LocalApi {
       // Read when the page opens: the device may have 同网 now and not before.
       const near = ctx.near;
       if (!near) {
-        throw new Error(
+        throw notYet(
           "a nearby transport (finding devices nearby, an end-to-end encrypted channel, sending bytes) is not given to apps yet",
         );
       }

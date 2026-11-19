@@ -32,6 +32,7 @@ import {
   local,
   Materials,
   newKey,
+  notYet,
   type PAGE_SERVICES,
   Reviews,
   readArchive,
@@ -290,7 +291,7 @@ export function echoOf(ctx: Ctx): EchoApi {
   };
   const find = (id: string): EchoEvent | null => read?.events.find((e) => e.id === id) ?? null;
   const needsService = async (): Promise<never> => {
-    throw new Error(NO_SERVICE);
+    throw notYet(NO_SERVICE);
   };
 
   return {

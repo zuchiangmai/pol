@@ -22,7 +22,7 @@
 // device: desk/note (a staff's own name for a person) and desk/recent (the
 // codes read in the last 24 hours).
 
-import { type AppContext, type Infer, type Item, local, newKey, type PAGE_SERVICES, record, s } from "@pol/app-kit";
+import { type AppContext, type Infer, type Item, local, newKey, notYet, type PAGE_SERVICES, record, s } from "@pol/app-kit";
 import {
   type DeskBoard,
   type DeskCode,
@@ -379,7 +379,7 @@ export function deskOf(ctx: Ctx): HealthDeskApi {
     },
 
     async claim() {
-      throw new Error("results from the test room's devices wait on the city's lab service");
+      throw notYet("results from the test room's devices wait on the city's lab service");
     },
 
     async reissue(qr) {

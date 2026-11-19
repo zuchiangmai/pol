@@ -4,6 +4,7 @@
 
 import type { ValueMap } from "@pol/zu";
 import type { AppServices } from "./context.ts";
+import { malformed } from "./refusal.ts";
 import type { Schema } from "./schema.ts";
 
 export interface Local<T> {
@@ -21,7 +22,7 @@ export function local<T>(type: string, schema: Schema<T>): Local<T> {
       return items.filter((item): item is { key: string; value: T & ValueMap } => schema.is(item.value));
     },
     async put(data, key, value) {
-      if (!schema.is(value)) throw new Error(`not a ${type} item`);
+      if (!schema.is(value)) throw malformed(`not a ${type} item`);
       await data.write(type, key, value as unknown as ValueMap);
     },
   };

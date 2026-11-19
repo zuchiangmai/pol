@@ -9,7 +9,7 @@
 // keeps a pod/show and one pod/episode each. The person's show is theirs at
 // the key "podcast" (V0.2's plot), else their newest.
 
-import { type AppContext, type Item, newKey, type PAGE_SERVICES, type RecordType, ref } from "@pol/app-kit";
+import { type AppContext, type Item, newKey, notYet, type PAGE_SERVICES, type RecordType, ref } from "@pol/app-kit";
 import {
   CATEGORIES,
   EPISODE_TYPES,
@@ -334,7 +334,7 @@ export function showOf(ctx: Ctx, Shows: RecordType<ShowBody>, Episodes: RecordTy
     },
     retry: reload,
     async keepFile(file) {
-      if (!KEEPS.includes(file.mime)) throw new Error(NO_FILES);
+      if (!KEEPS.includes(file.mime)) throw notYet(NO_FILES);
       const got = await ctx.files.put(file.bytes, file.mime);
       kept.set(got.cid, got.ref);
       return { hash: file.hash, mime: got.type, size: got.size, cid: got.cid };
@@ -342,7 +342,7 @@ export function showOf(ctx: Ctx, Shows: RecordType<ShowBody>, Episodes: RecordTy
     feedUrl() {
       const show = read.show;
       const url = show && feeds.get(ref(show.by, show.key));
-      if (url === undefined) throw new Error(NO_FEED);
+      if (url === undefined) throw notYet(NO_FEED);
       return url;
     },
   };

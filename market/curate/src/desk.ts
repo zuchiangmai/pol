@@ -26,6 +26,7 @@ import {
   type RecordType,
   Reviews,
   readV02,
+  refusal,
   Seen,
   Trash,
 } from "@pol/app-kit";
@@ -44,7 +45,7 @@ import { Places } from "./records.ts";
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
 /** Why nobody reviews, takes off or re-hosts an event the city keeps from V0.2 (the view says the same). */
-export const ARCHIVED = "这场活动来自旧版，主办还没有升级，保持旧版的审核结果";
+export const ARCHIVED = "这场活动来自旧版，主办还没有升级，保持旧版的审核结果。";
 
 /** V0.2's cleanPlaces: trimmed, cut to PLACE_MAX, each once, at most PLACES_MAX. */
 export const cleanPlaces = (list: readonly string[]): string[] =>
@@ -313,7 +314,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
     async addPlace(c, name) {
       const v = name.trim().slice(0, PLACE_MAX);
       if (v === "" || c.places.includes(v)) return false;
-      if (c.places.length >= PLACES_MAX) throw new Error(`常用地点最多 ${PLACES_MAX} 个`);
+      if (c.places.length >= PLACES_MAX) throw refusal("常用地点最多 {n} 个", { n: PLACES_MAX });
       return setPlaces(c, [...c.places, v]);
     },
     removePlace: (c, name) =>
