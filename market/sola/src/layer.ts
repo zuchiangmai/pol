@@ -468,7 +468,8 @@ export function layerOf(ctx: Ctx): SolaApi {
         rule,
         picks: byEvent,
         follows: followed,
-        skips: new Set(newest(skips, (by) => reviewers.has(by)).keys()),
+        // The city's own skip (the upgrade's, for what V0.2's reviewers deleted or skipped) counts as a reviewer's.
+        skips: new Set(newest(skips, (by) => reviewers.has(by) || by === to).keys()),
         autos: grants,
         links,
         status,
@@ -526,6 +527,10 @@ export function layerOf(ctx: Ctx): SolaApi {
     const rule = api.rule(e.polis);
     const picks = api.picks(e);
     const was = r.sent.get(e.id);
+    // An event that came from V0.2 (its record carries `v02`) was sent, or kept back, by V0.2 before the switch, and
+    // pol holds no record of where it stands on Social Layer. A device does not send it on its own, or the group
+    // would get it twice; sent once by hand it has its sola/sent here and is followed like any other.
+    if (by === "self" && was === undefined && r.bodies.get(e.id)?.v02 !== undefined) return false;
     const what = want(e, rule, picks);
     const kind = picks.kind || rule.kind || "other";
     const venue = picks.venue === null ? rule.venues[placeKey(e.place)] || undefined : picks.venue || undefined;

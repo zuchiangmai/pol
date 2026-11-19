@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.9 — 2026-11-19
+
+- `upgrade` 一行的授权跟着 `@pol/upgrade` 的 `WRITES`：加上 `ev/hosts`、`ev/ok` 和 Social Layer 的 `sola/auto`、`sola/follow`、`sola/rule`、`sola/bind`、`sola/pick`、`sola/skip`、`sola/account`。
+
 ## 0.2.7 — 2026-11-19
 
 - 新增行 `upgrade`（`@pol/upgrade/device`）：本人设备上从 V0.2 升级，授权写 `@pol/upgrade` 的 `WRITES` 那几种；旧城号从城的 `v02/roster` 读。

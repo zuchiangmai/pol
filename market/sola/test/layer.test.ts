@@ -140,6 +140,12 @@ test("a reviewer sets the rule, picks an event with its venue, follows a group a
   expect(api.follows(CITY).map((f) => f.group)).toEqual([group]);
   await api.skip(city, ["s1", "not an id"]);
   expect([...api.skips(CITY)]).toEqual(["s1"]);
+  // The city's own skip (the upgrade's, for one V0.2's reviewers deleted) counts as a reviewer's; a resident's does not.
+  device.seed(CITY, { type: "sola/skip", key: "s0", to: CITY, body: { series: "9" } });
+  device.seed("did:zu:bob", { type: "sola/skip", key: "s9", to: CITY, body: {} });
+  api.refresh();
+  await settle();
+  expect([...api.skips(CITY)].sort()).toEqual(["s0", "s1"]);
 
   const [f] = api.follows(CITY);
   if (!f) throw new Error("not followed");
