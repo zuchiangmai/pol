@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 /** The shell's side, as far as this view asks it: names, the city, moving, and word of changes. */
-function osFor(went: string[]): ViewOs {
+function osFor(went: string[], manage = false): ViewOs {
   const city = { id: "did:zu:city", name: "本城", members: new Set([ME]) };
   return {
     app: "live",
@@ -45,19 +45,19 @@ function osFor(went: string[]): ViewOs {
       ready: () => true,
       on: () => () => {},
       get: () => city,
-      can: () => false,
+      can: () => manage,
     },
     circle: { on: () => () => {} },
   } as unknown as ViewOs;
 }
 
 /** Draws 现场's page at `sub` into a box on the page, as the shell would. */
-async function draw(api: LiveRoom, sub = "", went: string[] = []): Promise<HTMLElement> {
+async function draw(api: LiveRoom, sub = "", went: string[] = [], manage = false): Promise<HTMLElement> {
   const { LivePage } = await import("../../src/views/live/page.jsx");
   const box = document.createElement("div");
   document.body.append(box);
   mounted = createRoot(box);
-  mounted.render(createElement(LivePage, { os: osFor(went), api, sub, renderSlot: () => null }));
+  mounted.render(createElement(LivePage, { os: osFor(went, manage), api, sub, renderSlot: () => null }));
   return box;
 }
 
@@ -77,7 +77,7 @@ const HOST = "did:zu:host";
 const EVENT = `${HOST}~talk`;
 
 /** A room as 现场 would hand it over, kept in memory. */
-function room(me = ME, resident = true) {
+function room(me = ME, resident = true, over: Partial<LiveRoom> = {}) {
   const now = Date.now();
   const event: LiveEvent = {
     id: EVENT,
@@ -165,6 +165,7 @@ function room(me = ME, resident = true) {
       throw new Error("the city's speech-to-text service is not carried yet");
     },
   };
+  Object.assign(api, over);
   return { api, calls };
 }
 
@@ -233,6 +234,19 @@ test("what the room rejects with is said in the person's words", () => {
   expect(said(new Error(REFUSED.mine))).toBe("此条由另一位主办隐藏，仅隐藏者可恢复");
   expect(said(new Error(REFUSED.alias))).toBe("暂不支持匿名发表");
   expect(said(new Error("something else"))).toBe("something else");
+});
+
+test("the whole room's 尚未启用观点归纳 sends a coordinator to 大使馆 only where the host runs the AI service", async () => {
+  // No AI service on this device: the host runs none, so there is no key to set, and no 前往配置.
+  const none = await draw(room().api, `${EVENT}/all`, [], true);
+  await drawn(none, ".lv-off");
+  expect(none.querySelector(".lv-off")?.textContent).toBe("本城尚未启用观点归纳");
+  expect(none.querySelector(".lv-off a")).toBeNull();
+  mounted?.unmount();
+  // The host runs it and it says off: the way to the city's keys.
+  const off = await draw(room(ME, true, { aiOn: () => true, viewState: () => "off" }).api, `${EVENT}/all`, [], true);
+  await drawn(off, ".lv-off a");
+  expect(off.querySelector(".lv-off a")?.getAttribute("href")).toBe("/embassy/did:zu:city/foundations/keys");
 });
 
 test("where the city summarises the room, the whole room draws the views and asks the app for the summary", async () => {

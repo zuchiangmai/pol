@@ -46,10 +46,11 @@ export function withFlows(os, room) {
     document.addEventListener("visibilitychange", back);
     return () => { on = false; clearInterval(timer); clearTimeout(soon); document.removeEventListener("visibilitychange", back); };
   };
-  /* 城没开观点归纳、这一场又没有观点：全场页写一行「〈城〉尚未启用观点归纳」（本城不跑 AI 服务时） */
+  /* 城没开观点归纳、这一场又没有观点：全场页写一行「〈城〉尚未启用观点归纳」（本城不跑 AI 服务时）。
+     pol: 前往配置 only where the host runs the AI service (room.aiOn); otherwise 大使馆 has no key to set */
   api.viewOff = (e) => {
     if (room.view(e) || (room.aiOn() && room.viewState(e) !== "off")) return null;
-    try { return cityOff(os, e.polis, "views"); } catch (x) { return null; } // 城的服务还没起来：先不写这一行
+    try { return cityOff(os, e.polis, "views", room.aiOn()); } catch (x) { return null; } // 城的服务还没起来：先不写这一行
   };
   return api;
 }

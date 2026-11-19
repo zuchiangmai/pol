@@ -197,7 +197,9 @@ export function flows(os, app) {
     sttOn: (e) => !!e && app.sttOn(e),
     translates: () => app.translates(),
     /* 这座城还没开转写：那一行（lib/city-off.js）；不属于我住的城的是 null */
-    sttOff: (e) => (e?.polis && !app.sttOn(e) ? cityOff(os, e.polis, "stt") : null),
+    /* pol: off here is the host running no speech-to-text for this device (a coordinator is shown it while its key
+       is missing, and sttOn is then true): there is no key to set in 大使馆, so the line has no 前往配置 */
+    sttOff: (e) => (e?.polis && !app.sttOn(e) ? cityOff(os, e.polis, "stt", false) : null),
     /* 在录那一屏给主办、主持一格「进入现场」 */
     moderates: (e) => app.moderates(e),
     trTo: () => app.trTo(),
