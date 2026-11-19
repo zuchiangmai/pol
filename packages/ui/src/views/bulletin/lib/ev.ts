@@ -4,7 +4,7 @@
 // 下午7:30, 7:30 PM), and the zone after it when the device's differs. An
 // event with no zone, or one Intl does not know, is drawn in the device's.
 
-import { locale } from "../../../v02/lib/i18n.js";
+import { fmt } from "../../../v02/lib/i18n.js";
 import { zoneSuffix } from "../../../v02/ui/zone-picker.tsx";
 
 interface Wall {
@@ -60,40 +60,8 @@ function wall(ts: number, tz: string): Wall {
   return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute };
 }
 
-const two = (n: number): string => String(n).padStart(2, "0");
-
-const cycles = new Map<string, boolean>();
-const twelve = (loc: string): boolean => {
-  let c = cycles.get(loc);
-  if (c === undefined) {
-    let cycle = "h23";
-    try {
-      cycle = new Intl.DateTimeFormat(loc, { hour: "numeric" }).resolvedOptions().hourCycle || "h23";
-    } catch {
-      // A language Intl does not know reads the 24-hour clock.
-    }
-    c = cycle === "h11" || cycle === "h12";
-    cycles.set(loc, c);
-  }
-  return c;
-};
-
-const clocks = new Map<string, Intl.DateTimeFormat>();
-/** A time of day as the language writes it (19:30, 下午7:30, 7:30 PM); the wall time is already in its zone. */
-function clock(w: Wall): string {
-  const loc = locale() as string;
-  if (!twelve(loc)) return `${two(w.h)}:${two(w.mi)}`;
-  let f = clocks.get(loc);
-  if (!f) {
-    try {
-      f = new Intl.DateTimeFormat(loc, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
-    } catch {
-      f = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
-    }
-    clocks.set(loc, f);
-  }
-  return f.format(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi));
-}
+/** A time of day, the same way everywhere (fmt.clock: 下午7:30, 7:30 PM, 9:30, 08:00); the wall time is already in its zone. */
+const clock = (w: Wall): string => fmt.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 
 /** When an event starts, in its own zone, followed by (GMT…) when the device's differs at that moment, as 活动 writes it. */
 export function startsAt(ts: number, tz: string | undefined): string {

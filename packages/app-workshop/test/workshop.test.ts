@@ -286,7 +286,8 @@ test("a service the app can do without does not stop it being installed where th
   const cards = elements(browse).filter((e) => e.props.class === "card");
   expect(cards).toHaveLength(2);
   const card = (title: string): string => text(cards.find((c) => text(c).includes(title)) as View);
-  expect(card("会议纪要")).toContain("本城未加载llm");
+  // A name in Latin letters put into a Chinese sentence is spaced from it (packages/ui i18n.js).
+  expect(card("会议纪要")).toContain("本城未加载 llm");
   expect(card("会议纪要")).toContain("无法安装");
   expect(card("笔记")).not.toContain("本城未加载");
 

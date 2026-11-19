@@ -2,7 +2,7 @@
    an event's wall time and clock label, its phase, who hosts it, and where in its running order it is.
    The event is the shape 录制 hands over (@pol/app-kit/views/tape, TapeEvent). pol's events have no host lists
    that change over time, so isHost reads the event's hosts as they are now. */
-import { locale } from "../../../v02/lib/i18n.js";
+import { fmt as words, locale } from "../../../v02/lib/i18n.js";
 
 export const HOUR = 3600e3;
 
@@ -25,14 +25,9 @@ const df = (opts) => {
   if (!labels.has(k)) { let f; try { f = new Intl.DateTimeFormat(loc, { ...opts, timeZone: "UTC" }); } catch (e) { f = new Intl.DateTimeFormat("en", { ...opts, timeZone: "UTC" }); } labels.set(k, f); }
   return labels.get(k);
 };
-const cycles = new Map();
-const twelve = () => {
-  const loc = locale();
-  if (!cycles.has(loc)) { let c = "h23"; try { c = new Intl.DateTimeFormat(loc, { hour: "numeric" }).resolvedOptions().hourCycle || "h23"; } catch (e) { /* 认不得的语言按 24 小时 */ } cycles.set(loc, c === "h11" || c === "h12"); }
-  return cycles.get(loc);
-};
-/* 给人看的钟点，按语言的习惯 */
-export const clock = (w) => (twelve() ? df({ hour: "numeric", minute: "2-digit" }).format(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi)) : hm(w));
+/* pol：给人看的钟点，各处一种写法（i18n.js 的 fmt.clock：12 小时制的语言写下午7:30、7:30 PM，中文不补零写 9:30，别的照旧写 08:00）。
+   墙上时间已经换好了时区，这里当 UTC 排。填进 <input type="time"> 的值、比大小还用 hm */
+export const clock = (w) => words.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 
 export const endOf = (e) => (e.end ?? e.start + 3 * HOUR);
 export const LIVE_GRACE = 12 * HOUR;

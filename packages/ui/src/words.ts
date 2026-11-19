@@ -12,10 +12,10 @@
 // page starts (the React layer loads the packs) and change when the person
 // picks another language: `onWords` says when, so the page is drawn again.
 
-import { applyPrefs, dictOf, dirOf, fmt, lang, type T, domain as v02Domain } from "./v02/lib/i18n.js";
+import { applyPrefs, clockOpts, dictOf, dirOf, fmt, lang, type T, domain as v02Domain } from "./v02/lib/i18n.js";
 
 export type { T, Values } from "./v02/lib/i18n.js";
-export { fmt, lang };
+export { clockOpts, fmt, lang };
 
 /** The event V0.2's i18n.js sends when the words in use change (packs arrived, or another language). */
 const EVENT = "sibian:l10n";

@@ -197,20 +197,39 @@ const intl = (kind, loc, opts) => {
 const DATE = { short: { dateStyle: "short" }, medium: { dateStyle: "medium" }, long: { dateStyle: "long" }, full: { dateStyle: "full" } };
 const TIME = { short: { timeStyle: "short" }, medium: { timeStyle: "medium" }, long: { timeStyle: "long" }, full: { timeStyle: "full" } };
 
+/* pol：几点几分，各处一种写法（fmt.clock、fmt.stamp、fmt.time、句子里的 {t, time}）：用 12 小时制的语言交给 Intl（下午2:00、2:00 PM），
+   中文的钟点不补零（9:30），别的 24 小时制语言照旧补零（08:00、19:30） */
+const zh = (loc) => /^zh(-|$)/i.test(loc);
+export function clockOpts(loc = locale()) {
+  const cycle = intl("DateTimeFormat", loc, { hour: "numeric" }).resolvedOptions().hourCycle || "h23";
+  return cycle === "h11" || cycle === "h12" || zh(loc) ? { hour: "numeric", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+}
+/* pol：中文里汉字和拉丁字母、数字挨着的地方空一格（「Zuzalu ChiangMai 尚未启用观点归纳」「676 毫秒」）。
+   只在填进句子的值的两边、带单位的数、相对时间里加；句子原文怎么写不动，日期（11月20日）照中文的写法不空 */
+const HAN = /[㐀-鿿豈-﫿]/, LATIN = /[A-Za-z0-9]/;
+const spaced = (loc, s) => (zh(loc) ? s.replace(/([㐀-鿿豈-﫿])(?=[A-Za-z0-9])|([A-Za-z0-9])(?=[㐀-鿿豈-﫿])/g, "$1$2 ") : s);
+
 function render(ps, values, loc, num) {
-  let s = "";
+  const gap = zh(loc);
+  let s = "", latinEnd = false;
+  /* 一个值：和前面的汉字之间、和后面的汉字之间各空一格 */
+  const put = (x) => {
+    if (gap && LATIN.test(x.charAt(0)) && HAN.test(s.slice(-1))) s += " ";
+    s += x;
+    latinEnd = gap && LATIN.test(x.slice(-1));
+  };
   for (const p of ps) {
-    if (typeof p === "string") { s += p; continue; }
-    if (p.k === "#") { s += num == null ? "#" : intl("NumberFormat", loc).format(num); continue; }
+    if (typeof p === "string") { if (latinEnd && HAN.test(p.charAt(0))) s += " "; s += p; latinEnd = false; continue; }
+    if (p.k === "#") { put(num == null ? "#" : intl("NumberFormat", loc).format(num)); continue; }
     const v = values?.[p.n];
-    if (p.k === "arg") { s += v == null ? `{${p.n}}` : String(v); continue; }
-    if (p.k === "number") { s += v == null ? "" : intl("NumberFormat", loc, p.style === "percent" ? { style: "percent" } : p.style === "integer" ? { maximumFractionDigits: 0 } : undefined).format(Number(v)); continue; }
-    if (p.k === "date" || p.k === "time") { s += v == null ? "" : intl("DateTimeFormat", loc, (p.k === "date" ? DATE : TIME)[p.style] || (p.k === "date" ? DATE.medium : TIME.short)).format(new Date(v)); continue; }
-    if (p.k === "select") { s += render(p.opts[String(v)] || p.opts.other, values, loc, num); continue; }
+    if (p.k === "arg") { put(v == null ? `{${p.n}}` : String(v)); continue; }
+    if (p.k === "number") { put(v == null ? "" : intl("NumberFormat", loc, p.style === "percent" ? { style: "percent" } : p.style === "integer" ? { maximumFractionDigits: 0 } : undefined).format(Number(v))); continue; }
+    if (p.k === "date" || p.k === "time") { put(v == null ? "" : intl("DateTimeFormat", loc, p.k === "date" ? DATE[p.style] || DATE.medium : p.style && p.style !== "short" ? TIME[p.style] || clockOpts(loc) : clockOpts(loc)).format(new Date(v))); continue; }
+    if (p.k === "select") { put(render(p.opts[String(v)] || p.opts.other, values, loc, num)); continue; }
     const n = Number(v);
     const exact = p.opts["=" + n];
     const cat = exact ? null : intl("PluralRules", loc, p.k === "selectordinal" ? { type: "ordinal" } : undefined).select(n);
-    s += render(exact || p.opts[cat] || p.opts.other, values, loc, n);
+    put(render(exact || p.opts[cat] || p.opts.other, values, loc, n));
   }
   return s;
 }
@@ -417,30 +436,35 @@ export const about = (m) => (m?.id && m.about ? domain(m.id)(m.about, { $ctx: "m
 /* ---------- 按当前语言排日期、数字、相对时间、列表 ---------- */
 export const fmt = {
   date: (d, style = "medium") => intl("DateTimeFormat", locale(), DATE[style] || DATE.medium).format(new Date(d)),
-  time: (d, style = "short") => intl("DateTimeFormat", locale(), TIME[style] || TIME.short).format(new Date(d)),
-  dateTime: (d, opts = { dateStyle: "medium", timeStyle: "short" }) => intl("DateTimeFormat", locale(), opts).format(new Date(d)),
+  time: (d, style = "short") => (style === "short" || !TIME[style] ? fmt.clock(d) : intl("DateTimeFormat", locale(), TIME[style]).format(new Date(d))),
+  /* pol：几点几分（clockOpts）；timeZone 不给是本机的时区 */
+  clock: (d, timeZone) => intl("DateTimeFormat", locale(), timeZone ? { ...clockOpts(), timeZone } : clockOpts()).format(new Date(d)),
+  /* 不给 opts：年月日加几点几分，钟点和 fmt.clock 一样 */
+  dateTime: (d, opts) => intl("DateTimeFormat", locale(), opts || { year: "numeric", month: "short", day: "numeric", ...clockOpts() }).format(new Date(d)),
   /* 从哪天到哪天：同一年、同一个月的只写一次（Intl 的 formatRange） */
   dateRange(a, b, style = "medium") {
     const f = intl("DateTimeFormat", locale(), DATE[style] || DATE.medium);
     return typeof f.formatRange === "function" ? f.formatRange(new Date(a), new Date(Math.max(a, b))) : f.format(new Date(a)) + " – " + f.format(new Date(b));
   },
   /* 月、日、时、分：列表里常用的那种短写法 */
-  stamp: (d) => intl("DateTimeFormat", locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(d)),
-  number: (n, opts) => intl("NumberFormat", locale(), opts).format(n),
+  stamp: (d) => intl("DateTimeFormat", locale(), { month: "numeric", day: "numeric", ...clockOpts() }).format(new Date(d)),
+  /* 带单位的数，中文里数和单位之间空一格（676 毫秒） */
+  number: (n, opts) => { const loc = locale(), s = intl("NumberFormat", loc, opts).format(n); return opts?.style === "unit" ? spaced(loc, s) : s; },
   list: (items, type = "conjunction") => intl("ListFormat", locale(), { type }).format(items.map(String)),
   /* 文件多大：不到 1 MB 写 KB，再大写 MB（一位小数） */
   bytes: (n) => (n >= 1048576 ? fmt.number(n / 1048576, { style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: 1 })
     : fmt.number(Math.max(1, Math.ceil(n / 1024)), { style: "unit", unit: "kilobyte", unitDisplay: "short" })),
   /* 多久以前：刚刚、3 分钟前、2 小时前、昨天…… */
   ago(t, now = Date.now()) {
-    const s = Math.round((t - now) / 1000), a = Math.abs(s);
-    const r = intl("RelativeTimeFormat", locale(), { numeric: "auto" });
-    if (a < 45) return r.format(0, "second");
-    if (a < 3600) return r.format(Math.round(s / 60), "minute");
-    if (a < 86400) return r.format(Math.round(s / 3600), "hour");
-    if (a < 86400 * 30) return r.format(Math.round(s / 86400), "day");
-    if (a < 86400 * 365) return r.format(Math.round(s / (86400 * 30)), "month");
-    return r.format(Math.round(s / (86400 * 365)), "year");
+    const s = Math.round((t - now) / 1000), a = Math.abs(s), loc = locale();
+    const r = intl("RelativeTimeFormat", loc, { numeric: "auto" });
+    const say = (n, unit) => spaced(loc, r.format(n, unit));
+    if (a < 45) return say(0, "second");
+    if (a < 3600) return say(Math.round(s / 60), "minute");
+    if (a < 86400) return say(Math.round(s / 3600), "hour");
+    if (a < 86400 * 30) return say(Math.round(s / 86400), "day");
+    if (a < 86400 * 365) return say(Math.round(s / (86400 * 30)), "month");
+    return say(Math.round(s / (86400 * 365)), "year");
   },
   /* 一门语言用它自己的话怎么叫：English、ไทย、中文（繁體） */
   language(tag, inLang = tag) {

@@ -6,7 +6,7 @@
 import { esc } from "../../v02/lib/ui.js";
 import { cityOff, offHtml } from "../../v02/lib/city-off.js";
 import { shrink } from "../../v02/lib/image.js";
-import { domain, fmt, locale } from "../../v02/lib/i18n.js";
+import { clockOpts, domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { ATTACH_MAX } from "./lib/media.js";
 import { linkParts } from "./lib/arc.js";
 import { zoneOk } from "./lib/ev.js";
@@ -17,7 +17,7 @@ const t = domain("archive");
 const PDF = "application/pdf", PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const docType = (file) => (file.type === PDF || /\.pdf$/i.test(file.name) ? PDF : file.type === PPTX || /\.pptx$/i.test(file.name) ? PPTX : "");
 /* 交给设计助手的活动时间：按我的语言写，时区是活动的 */
-const whenOf = (e) => fmt.dateTime(e.start, { month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", timeZone: zoneOk(e.tz) ? e.tz : undefined });
+const whenOf = (e) => fmt.dateTime(e.start, { month: "long", day: "numeric", weekday: "short", ...clockOpts(), timeZone: zoneOk(e.tz) ? e.tz : undefined });
 /* A picture made small on the page (lib/image.js's shrink gives a data: URL): its bytes and type. */
 function bytesOf(src) {
   const m = /^data:([^;,]+)(;base64)?,(.*)$/.exec(src || "");

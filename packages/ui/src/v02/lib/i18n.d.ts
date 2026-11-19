@@ -27,9 +27,15 @@ export function setPrefs(list: readonly string[]): void;
 export function applyPrefs(list: readonly string[]): Promise<void>;
 
 type DateStyle = "short" | "medium" | "long" | "full";
+/** Fills a message's placeholders in `loc` (the language in use when left out). */
+export function format(msg: string, values?: Values, loc?: string): string;
+/** The Intl options of a time of day, the same everywhere (fmt.clock): no zero before the hour in Chinese. */
+export function clockOpts(loc?: string): Intl.DateTimeFormatOptions;
 export const fmt: {
   date(d: number | Date, style?: DateStyle): string;
   time(d: number | Date, style?: DateStyle): string;
+  /** A time of day, the same way everywhere: 下午2:00, 9:30, 2:00 PM, 08:00. */
+  clock(d: number | Date, timeZone?: string): string;
   dateTime(d: number | Date, opts?: Intl.DateTimeFormatOptions): string;
   dateRange(a: number, b: number, style?: DateStyle): string;
   stamp(d: number | Date): string;

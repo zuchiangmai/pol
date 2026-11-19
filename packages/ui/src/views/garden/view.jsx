@@ -19,7 +19,7 @@ import { brandOf, brandIcon } from "../../v02/lib/brands.js";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { sigil } from "../../v02/lib/sigil.js";
 import { useTick, Raw } from "../../v02/lib/live.jsx";
-import { domain, fmt } from "../../v02/lib/i18n.js";
+import { clockOpts, domain, fmt } from "../../v02/lib/i18n.js";
 import { chipOf } from "./forms.ts";
 import { PROMPT_TOOLS, promptLaunch, promptTool, uploadPrompt } from "./upload-prompt.ts";
 import { Unsent } from "../../v02/unsent.tsx";
@@ -1465,7 +1465,7 @@ function Upload({ api, tick }) {
             <span className="dr-copy-status" role="status">{copied ? t("已复制") : ""}</span>
           </section>
           <div className="dr-upload-selection" hidden={!selected && !!saved}>{selected ? <h2 className="dr-upload-caption">{selected === "published" ? LABEL().published : t("未发布")} · {t("HTML 网页")}</h2> : null}<div ref={box} /></div>
-          {saved ? <section className={"dr-upload-saved" + (showSavedFrame ? "" : " dr-upload-summary")}><header className="dr-upload-history"><h2>{t("HTML 网页")}</h2><label>{t("历史版本")}<select aria-label={t("已发布的历史版本")} value={saved.id} onChange={e => setVersion(e.target.value)}>{uploads.map(v => <option key={v.id} value={v.id}>{fmt.dateTime(v.at, { dateStyle: "short", timeStyle: "medium" })}</option>)}{editions.length ? <optgroup label={t("运营准备版本")}>{editions.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</optgroup> : null}</select></label><button type="button" className="dr-btn" onClick={api.historyPrepared}>{t("历史版本")}</button>{editions.length ? <a className="dr-btn" href="/garden/prepared">{t("版本与发布方式")}</a> : null}</header>{showSavedFrame ? live ? <iframe className="dr-plot-frame" src={src} title={src} sandbox={PLOT_SANDBOX} referrerPolicy="no-referrer" /> : saved.html ? <iframe className="dr-plot-frame" srcDoc={savedDocument} title={t("预览")} sandbox="" referrerPolicy="no-referrer" /> : <StaticPreview key={saved.id} api={api} files={saved.files} title={src} /> : null}</section> : null}
+          {saved ? <section className={"dr-upload-saved" + (showSavedFrame ? "" : " dr-upload-summary")}><header className="dr-upload-history"><h2>{t("HTML 网页")}</h2><label>{t("历史版本")}<select aria-label={t("已发布的历史版本")} value={saved.id} onChange={e => setVersion(e.target.value)}>{uploads.map(v => <option key={v.id} value={v.id}>{fmt.dateTime(v.at, { year: "numeric", month: "numeric", day: "numeric", ...clockOpts(), second: "2-digit" })}</option>)}{editions.length ? <optgroup label={t("运营准备版本")}>{editions.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</optgroup> : null}</select></label><button type="button" className="dr-btn" onClick={api.historyPrepared}>{t("历史版本")}</button>{editions.length ? <a className="dr-btn" href="/garden/prepared">{t("版本与发布方式")}</a> : null}</header>{showSavedFrame ? live ? <iframe className="dr-plot-frame" src={src} title={src} sandbox={PLOT_SANDBOX} referrerPolicy="no-referrer" /> : saved.html ? <iframe className="dr-plot-frame" srcDoc={savedDocument} title={t("预览")} sandbox="" referrerPolicy="no-referrer" /> : <StaticPreview key={saved.id} api={api} files={saved.files} title={src} /> : null}</section> : null}
         </main>
       </div>
     </div>);

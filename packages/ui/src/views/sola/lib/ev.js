@@ -4,7 +4,7 @@
    When the 活动 app's port brings ev.js into packages/ui/src/v02/lib/, these views should read it from there.
    Two changes, both marked: an event with no zone name is shown in the viewer's zone, and `over` reads only the
    clock, as pol's events have no "started" or "ended" step yet. */
-import { locale } from "../../../v02/lib/i18n.js";
+import { fmt as words, locale } from "../../../v02/lib/i18n.js";
 
 export const HOUR = 3600e3;
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : undefined);
@@ -59,15 +59,9 @@ export const weekday = (wd, style = "short") => df({ weekday: style }).format(Da
 export function weekStart() {
   try { const l = new Intl.Locale(locale()), w = l.getWeekInfo ? l.getWeekInfo() : l.weekInfo; return w ? w.firstDay % 7 : 0; } catch (x) { return 0; }
 }
-/* 给人看的钟点，按语言的习惯：用 24 小时制的（简体、德、日、俄…）照旧写 08:00、19:30；
-   用 12 小时制的（英文 7:30 PM、繁体 下午7:30、韩文 오후 7:30）交给 Intl。填进 <input type="time"> 的值、比大小还用 hm */
-const cycles = new Map();
-const twelve = () => {
-  const loc = locale();
-  if (!cycles.has(loc)) { let c = "h23"; try { c = new Intl.DateTimeFormat(loc, { hour: "numeric" }).resolvedOptions().hourCycle || "h23"; } catch (e) { /* 认不得的语言按 24 小时 */ } cycles.set(loc, c === "h11" || c === "h12"); }
-  return cycles.get(loc);
-};
-export const clock = (w) => (twelve() ? df({ hour: "numeric", minute: "2-digit" }).format(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi)) : hm(w));
+/* pol：给人看的钟点，各处一种写法（i18n.js 的 fmt.clock：12 小时制的语言写下午7:30、7:30 PM，中文不补零写 9:30，别的照旧写 08:00）。
+   墙上时间已经换好了时区，这里当 UTC 排。填进 <input type="time"> 的值、比大小还用 hm */
+export const clock = (w) => words.clock(Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi), "UTC");
 /* 9月28日 / Sep 28 */
 export const mdLabel = (w) => wallFmt(w, { month: "short", day: "numeric" });
 /* 9月28日周一 / Mon, Sep 28 */
