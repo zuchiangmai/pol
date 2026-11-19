@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.5 — 2026-11-19
+
+- 新服务 `ctx.files`（`files.ts`，行 `files`）：应用的图片、声音和别的文件。`put(bytes, type)` 先存本机（浏览器里是 IndexedDB `pol-files`，测试里在内存），不等网络就回答 `{ cid, size, type, ref }`；`ref` 是记录里写的文件引用。文件排队送本城（`PUT /.well-known/zu-blob/<cid>`），主机回 403（还没有记录引用它）时等本人的记录送到再送；断网、关页面都不丢，下次打开接着送。`read(cid)` 先读本机，没有就按 CID 向主机取（`rasl`），核对后存下。`state(cid)`：`pending`、`sent`、`refused`、`absent`。`watch(changed)`。
+- 授权写在行的 `intercept.files.write`：媒体类型的列表，如 `image/png`、`image/*`。读不要授权。拒绝抛 `FileError`，词是 `deny`（没授权）、`big`（超过 `maxBytes`，默认 50 MB）、`bad`（不是字节或不是媒体类型）。
+- 只给内核的：`show(cid, type)` 给 `<img>`、`<audio>` 用的地址（本机字节做的 object URL，同一文件共用，最后一个 `release` 时收回）；`pending()`、`refused()`、`retry(cid)`。新的事件 `files/db`（能力事件，换存法）、`files/changed`（运行事件）。
+
 ## 0.3.4 — 2026-11-19
 
 - `ctx.slots.show`：一个应用可以交几个视图，每个名字交一次（自己的整页，和放进别的视图留的位置里的）。
