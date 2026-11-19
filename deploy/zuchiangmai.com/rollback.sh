@@ -34,7 +34,6 @@ for arg in "$@"; do
   esac
 done
 
-SITE=https://zuchiangmai.com
 values=${POL_VALUES:-$HOME/.config/pol/zuchiangmai.com.env}
 
 die() {
@@ -53,6 +52,10 @@ value() {
 HOST=$(value PROD_SSH_HOST)
 DID_DIRECTORY=$(value DID_DIRECTORY)
 V02_UNITS=$(value V02_UNITS)
+# The public address checked last; production leaves SITE out (deploy.sh says why).
+SITE=$(value SITE)
+SITE=${SITE:-https://zuchiangmai.com}
+[[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
 [[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
 [[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
 if [ "$to_v02" = 1 ]; then
@@ -85,14 +88,14 @@ sudo nginx -t
 sudo systemctl reload nginx
 # V0.2 on port 8000 again, on its own data, as it was at the switch.
 for unit in $V02_UNITS; do sudo systemctl enable --now --quiet "$unit"; done
-for _ in $(seq 1 120); do curl -fsS -o /dev/null http://127.0.0.1:8000/ && break; sleep 1; done
+for _ in $(seq 1 120); do curl -fsS -o /dev/null http://127.0.0.1:8000/ 2>/dev/null && break; sleep 1; done
 curl -fsS -o /dev/null -w "V0.2 page %{http_code}\n" http://127.0.0.1:8000/
 curl -fsS -o /dev/null -w "V0.2 /_node %{http_code}\n" http://127.0.0.1:8000/_node
 REMOTE
 else
   on_machine "back to the previous release" <<'REMOTE'
-current=$(readlink -f /srv/pol 2>/dev/null || true)
-previous=$(readlink -f /srv/pol-previous 2>/dev/null || true)
+current=$(readlink -e /srv/pol 2>/dev/null || true)
+previous=$(readlink -e /srv/pol-previous 2>/dev/null || true)
 [ -n "$previous" ] && [ -d "$previous" ] || { echo "no previous release (/srv/pol-previous)" >&2; exit 1; }
 [ "$previous" != "$current" ] || { echo "the previous release is the live one" >&2; exit 1; }
 echo "from $current to $previous"
@@ -106,7 +109,7 @@ sudo systemctl daemon-reload
 sudo systemctl restart pol
 sudo nginx -t
 sudo systemctl reload nginx
-for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc && break; sleep 1; done
+for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 cd /srv/pol
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers
 REMOTE

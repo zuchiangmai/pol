@@ -42,7 +42,7 @@
 
 1. 【运营者】停 V0.2 的发布控制器（`sibian-release.timer` 和唤醒它的路径单元，照 sibian-os 的 `docs/agents/release.md`）。
    查：`systemctl list-timers | grep sibian-release` 没有在等的；控制器的日志里没有正在跑的发布。
-2. 【运营者】从 V0.2 那台机器把落盘目录整个拷一份到机器外（第二份，和第 4 步机器上的那份分开放）：`rsync -a <PROD_SSH_HOST>:<V02_DATA_DIR>/ <本地目录>/`。V0.2 还在跑，这一份只作额外保险，以第 4 步停机后的那份为准。
+2. 【运营者】从 V0.2 那台机器把落盘目录整个拷一份到机器外（第二份，和第 4 步机器上的那份分开放）：`rsync -a --rsync-path="sudo rsync" <PROD_SSH_HOST>:<V02_DATA_DIR>/ <本地目录>/`（SSH 用户不一定读得到 V0.2 的目录，所以远端用 `sudo rsync`）。V0.2 还在跑，这一份只作额外保险，以第 4 步停机后的那份为准。
    查：本地目录里有 `did/witness.key`、`did/city.key`。
 3. 【运营者】上线：
 
@@ -56,8 +56,9 @@
    - 「smoke check … on the side port」以 `the new release passed on the side port` 结束。
    - 「stop V0.2 and back up its data」打出 `V0.2's data is backed up in /srv/pol-backups/v02-…`：记下这个目录。
    - 「smoke check on the live port」每行 `ok`；最后 `page 200`、`zu-svc 200`、`… is live at https://zuchiangmai.com`。
+   停在「make the city」以后、切换以前（侧端口冒烟失败之类）：V0.2 还在答话，城已经建好（`/srv/pol-data/city.json`）。修好、提交、推送后重跑时**去掉 `--create-city`**，只用 `deploy.sh --first`：脚本不会第二次建城，带着它会被拒。
 4. 【运营者】核对备份，把它拷出机器：
-   `ssh <PROD_SSH_HOST> sudo bash /srv/pol/deploy/zuchiangmai.com/backup.sh --verify /srv/pol-backups/v02-<时间> <V02_DATA_DIR>`，再 `rsync` 到机器外。
+   `ssh <PROD_SSH_HOST> sudo bash /srv/pol/deploy/zuchiangmai.com/backup.sh --verify /srv/pol-backups/v02-<时间> <V02_DATA_DIR>`，再拷到机器外：`rsync -a --rsync-path="sudo rsync" <PROD_SSH_HOST>:/srv/pol-backups/v02-<时间>/ <本地副本>/`（备份归 root、`0700`，只有 `sudo` 读得到；V0.2 的数据在它的 `data/` 下）。
    查：打出 `matches its manifest` 和 `is unchanged since the backup`。
 4a. 【运营者、负责人】导入 V0.2 的数据，照下一节「导入 V0.2 的数据」做完再往下走。导入以前不发「已完成」通知：居民先打开也不要紧（他的设备上的升级会等城签了名册再转记录），但城还不认他的旧身份。
 5. 【负责人】用一台装过 V0.2 的设备打开 https://zuchiangmai.com。
@@ -87,28 +88,30 @@
 2. 【运营者】在自己的机器上，用 V0.2 自己的代码导出名册（只读本地副本）：
 
    ```sh
-   node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <本地副本> --out roster.json
+   node packages/upgrade/scripts/export-roster.mjs --v02 <sibian-os 检出> --keep <本地副本>/data --out roster.json
    ```
 
+   `<本地副本>` 是当天第 4 步拷出来的备份，V0.2 的数据在它的 `data/` 下；指着备份目录本身，它说 `the data holds 0 cities`。
    落盘目录里不止一座城时，它列出各城，加 `--city <城号>` 再跑。
    查：最后一行 JSON 的 `name` 是城的名字；`members` 和 V0.2 城里的居民数一样；`roles` 里协调者、策展人的人数对；`notTaken`（V0.2 自己也不收的）只有几条；`items` 有素材的件数。把 `city` 记下，就是 `V02_CITY`。
 3. 【运营者】把导入用的副本和名册放到机器上，给服务用户读（只拷记录、文件和 did:webvh 的见证，不拷 V0.2 的钥匙）：
 
    ```sh
-   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/ /srv/pol-upgrade/v02/'
+   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/data/ /srv/pol-upgrade/v02/'
    scp roster.json <PROD_SSH_HOST>:/tmp/roster.json
    ssh <PROD_SSH_HOST> 'sudo mv /tmp/roster.json /srv/pol-upgrade/roster.json && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade && sudo chmod -R go-rwx /srv/pol-upgrade'
    ```
 
    值文件里写上 `V02_IMPORT_KEEP=/srv/pol-upgrade/v02`、`V02_CITY=<城号>`、`V02_ROSTER=/srv/pol-upgrade/roster.json`。
-   查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02/did'` 里没有 `witness.key`、`city.key`；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A6 '"upgrade"'` 打出这三个值。
+   源是备份里的 `data/`：备份目录本身只有 `data/`、`MANIFEST.sha256`、`ABOUT`，从它拷，`--exclude="*"` 会把 `data/` 整个排除，什么也拷不过来。
+   查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02 /srv/pol-upgrade/v02/did'` 里有 V0.2 的 `*.jsonl` 和 `did/*.witness.json`，没有 `witness.key`、`city.key`；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A6 '"upgrade"'` 打出这三个值。
 4. 【运营者】先在数据的副本上演一遍：
 
    ```sh
    deploy/zuchiangmai.com/deploy.sh --import-dry-run
    ```
 
-   线上这一份发布在侧端口、在 `/srv/pol-data` 的副本上跑一次导入，打出 `[upgrade]` 的日志和报告，报告存在本地的 `upgrade-report.<时间>.json`，副本随后删掉。线上的数据不动。
+   线上这一份发布在侧端口、在 `/srv/pol-data` 的副本上跑一次导入，打出 `[upgrade]` 的日志和报告，报告存在值文件旁边（默认 `~/.config/pol/`）的 `upgrade-report.<时间>.json`，不放进检出（检出里多一个文件，下一次 `deploy.sh` 的门禁就不让过），副本随后删掉。线上的数据不动。
 5. 【负责人、运营者】两个人一起读报告，按下表定去不去：
 
    | 报告里的 | 去 | 不去（先查清楚） |
