@@ -1,0 +1,241 @@
+// The pure half of the upgrade, on a small made-up V0.2 city: collecting and
+// verifying what V0.2 kept, what stays out of the archive, the three record
+// types, and the converters, whose bodies are checked against V0.3's own
+// schemas.
+
+import { Cards, Events, Joins, Materials, Reviews, Seen } from "@pol/app-kit";
+import { bodyCid, Cid, type Header, randomSecretKey, secretKeySigner, sha256, signRecord, toHex, type ValueMap } from "@pol/zu";
+import { Comments } from "@pol-market/archive";
+import { Notices } from "@pol-market/bulletin";
+import { Places } from "@pol-market/curate";
+import { beforeAll, describe, expect, test } from "vitest";
+import { type Conversion, convert } from "../src/convert.ts";
+import { type Corpus, collect, type Line, withheld } from "../src/corpus.ts";
+import {
+  ARCHIVE_TYPE,
+  archiveBody,
+  blobCidOf,
+  FROM_TYPE,
+  filesIn,
+  fromBody,
+  parseRoster,
+  readArchive,
+  readFrom,
+  successorStatement,
+} from "../src/records.ts";
+import { type OldCity, oldCity } from "./city.ts";
+
+const CITY_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const didOf = (role: string): string =>
+  `did:zu:${role
+    .padEnd(24, "a")
+    .slice(0, 24)
+    .replace(/[^a-z2-7]/g, "a")}`;
+
+let old: OldCity;
+let corpus: Corpus;
+
+const lines = (city: OldCity): Line[] => [...city.tags].flatMap(([tag, list]) => list.map((raw) => ({ tag, raw })));
+
+beforeAll(async () => {
+  old = await oldCity();
+  corpus = collect(lines(old));
+});
+
+describe("what V0.2 kept", () => {
+  test("each record once, with every tag it was under; a forged line refused", () => {
+    expect(corpus.refused.map((r) => r.verdict)).toEqual(["signature"]);
+    const found = corpus.records.get(old.city);
+    expect(found?.tags).toEqual([`ev:${old.ids.event?.slice(0, 16)}`, `polis:${old.city.slice(0, 16)}`].sort());
+    expect(collect(lines(old)).records).toEqual(corpus.records);
+  });
+
+  test("what V0.2 did not give to everyone stays out, and says why", () => {
+    const out = withheld(corpus, new Set([old.people.founder.id]));
+    expect(out.get(old.ids.sealed as string)).toBe("self");
+    expect(out.get(old.ids.held as string)).toBe("held");
+    expect(out.get(old.ids["item-private"] as string)).toBe("private");
+    expect(out.get(old.ids["item-dropped"] as string)).toBe("dropped");
+    expect(out.has(old.ids["item-link"] as string)).toBe(false);
+    expect(out.has(old.ids.comment as string)).toBe(false);
+  });
+});
+
+describe("the archive entry", () => {
+  test("holds the original bytes and the files its body names; reads back as the record its key names", async () => {
+    const image = corpus.records.get(old.ids["item-image"] as string);
+    if (!image) throw new Error("no image");
+    const files = filesIn(image.rec.e.body, (h) => old.files.get(h)?.length);
+    expect(files).toHaveLength(1);
+    expect(files[0]?.mime).toBe("image/png");
+    const body = archiveBody(image, files);
+    expect(body.check).toBe("inception");
+    expect((body.files as ValueMap[])[0]?.ref).toEqual(blobCidOf(files[0]?.hash as string));
+    const city = secretKeySigner(randomSecretKey());
+    const header = await signRecord(
+      { by: CITY_DID, to: CITY_DID, type: ARCHIVE_TYPE, key: image.id, at: 1, body: bodyCid(body) },
+      { pub: city.pub, sign: city.sign },
+    );
+    const got = readArchive(header, body);
+    if (typeof got === "string") throw new Error(got);
+    expect(got.record.raw).toBe(image.raw);
+    expect(readArchive({ ...header, key: old.city } as Header, body)).toMatch(/not the record/);
+    expect(readArchive(header, { ...body, raw: new TextEncoder().encode(image.raw.replace("一张图", "两张图")) })).toMatch(/verify/);
+  });
+
+  test("a long original goes to a blob, and reads back from it", async () => {
+    const notice = corpus.records.get(old.ids["notice-1"] as string);
+    if (!notice) throw new Error("no notice");
+    const raw = new TextEncoder().encode(notice.raw);
+    const file = { hash: toHex(sha256(raw)), size: raw.length, mime: "application/json" };
+    const body = archiveBody(notice, [], file);
+    expect(body.raw).toBeUndefined();
+    const city = secretKeySigner(randomSecretKey());
+    const header = await signRecord({ by: CITY_DID, to: CITY_DID, type: ARCHIVE_TYPE, key: notice.id, at: 1, body: bodyCid(body) }, city);
+    expect(readArchive(header, body)).toMatch(/not here/);
+    const got = readArchive(header, body, (cid) => (cid.equals(blobCidOf(file.hash)) ? raw : undefined));
+    expect(typeof got === "string" ? got : got.record.id).toBe(notice.id);
+  });
+
+  test("a blob CID is the V0.2 file name", () => {
+    const [hash, bytes] = [...old.files][0] as [string, Uint8Array];
+    expect(blobCidOf(hash).toString()).toBe(Cid.of(0x55, bytes).toString());
+  });
+});
+
+describe("the roster", () => {
+  test("is read in one shape only", () => {
+    const r = parseRoster(old.roster);
+    expect(r.members.map((m) => m.id)).toEqual([old.people.founder.id, old.people.curator.id, old.people.resident.id].sort());
+    expect(() => parseRoster({ ...(old.roster as object), members: [{ id: "x", roles: [] }] })).toThrow(/identity number/);
+    expect(() => parseRoster({ ...(old.roster as object), members: [{ id: old.city, roles: ["mayor"] }] })).toThrow(/roles/);
+  });
+});
+
+describe("the two-way link", () => {
+  test("holds when the old key names the new DID and the new DID signs it", async () => {
+    const { resident } = old.people;
+    const did = didOf("resident");
+    const statement = await successorStatement(resident.signer, resident.id, did, 1_800_000_000_000);
+    const body = fromBody(resident.id, statement);
+    const header = { type: FROM_TYPE, by: did, key: resident.id } as Header;
+    expect(readFrom(header, body)).toEqual({ ok: true, id: resident.id, did, check: "inception" });
+    expect(readFrom({ ...header, by: didOf("visitor") } as Header, body)).toMatchObject({ ok: false });
+    expect(readFrom({ ...header, key: old.people.visitor.id } as Header, body)).toMatchObject({ ok: false });
+  });
+
+  test("a version 2 keyring's signing key holds only when V0.2's host took it for that identity", async () => {
+    const { resident } = old.people;
+    const device = secretKeySigner(randomSecretKey());
+    const did = didOf("resident");
+    const body = fromBody(resident.id, await successorStatement(device, resident.id, did, 1));
+    const header = { type: FROM_TYPE, by: did, key: resident.id } as Header;
+    expect(readFrom(header, body)).toMatchObject({ ok: false });
+    expect(readFrom(header, body, (id, key) => id === resident.id && key === `did:key:${device.pub}`)).toMatchObject({
+      ok: true,
+      check: "host",
+    });
+  });
+});
+
+describe("the converters", () => {
+  const plan = (upgraded: string[]) => {
+    const dids = new Map(upgraded.map((role) => [old.people[role as keyof OldCity["people"]].id, didOf(role)]));
+    return convert(corpus, {
+      city: old.city,
+      cityDid: CITY_DID,
+      successor: (id) => dids.get(id),
+      withheld: withheld(corpus, new Set([old.people.founder.id])),
+      members: new Set(parseRoster(old.roster).members.map((m) => m.id)),
+    });
+  };
+  const of = (list: readonly Conversion[], type: string): Conversion[] => list.filter((c) => c.type === type);
+
+  test("each body fits V0.3's type, written to the city, keyed by the V0.2 id", () => {
+    const { done } = plan(["founder", "curator", "resident", "visitor"]);
+    const schemas: Record<string, { readonly parse: (held: never) => unknown }> = {
+      "notice/post": Notices,
+      "ev/event": Events,
+      "ev/join": Joins,
+      "ev/seen": Seen,
+      "ev/review": Reviews,
+      "ev/places": Places,
+      "arc/item": Materials,
+      "arc/comment": Comments,
+      "site/card": Cards,
+    };
+    expect(new Set(done.map((c) => c.type))).toEqual(new Set(Object.keys(schemas)));
+    for (const c of done) {
+      expect(c.to).toBe(CITY_DID);
+      const parsed = (schemas[c.type] as unknown as { parse: (held: unknown) => unknown }).parse({
+        header: { type: c.type, by: "x", key: c.key, at: 1 },
+        body: c.body,
+        cid: { toString: () => "b" },
+      });
+      expect(parsed, `${c.type} ${JSON.stringify(c.body)}`).toBeDefined();
+      expect(JSON.stringify(c.body)).not.toMatch(/\d\.\d/); // no floats
+    }
+  });
+
+  test("notices: a notice taken down stays down; the text is trimmed", () => {
+    const notices = of(plan(["founder"]).done, "notice/post");
+    expect(notices.map((n) => n.body.text)).toEqual(["第一条告示"]);
+    expect(notices[0]?.key).toBe(`v02-${old.ids["notice-1"]}`);
+    expect((notices[0]?.body.v02 as ValueMap | undefined)?.id).toBe(old.ids["notice-1"]);
+  });
+
+  test("events: the author's edits count, another's do not; no end is three hours; cuts are said", () => {
+    const [event, ...rest] = of(plan(["curator"]).done, "ev/event");
+    if (!event) throw new Error("no event");
+    expect(rest).toEqual([]); // the link-only event stays archived only
+    expect(event.body.place).toBe("花园");
+    expect((event.body.title as string).length).toBe(80);
+    expect((event.body.end as number) - (event.body.start as number)).toBe(3 * 3_600_000);
+    expect((event.body.v02 as ValueMap).cut).toEqual(["end", "title"]);
+  });
+
+  test("joins, check-ins and reviews wait for the event's host to upgrade", () => {
+    const before = plan(["resident", "founder"]);
+    expect(of(before.done, "ev/join")).toEqual([]);
+    expect(before.waiting.map((w) => [w.type, w.needs])).toEqual(
+      expect.arrayContaining([
+        ["ev/join", [old.people.curator.id]],
+        ["ev/review", [old.people.curator.id]],
+      ]),
+    );
+    const after = plan(["resident", "founder", "curator"]);
+    const ref = `${didOf("curator")}~v02-${old.ids.event}`;
+    expect(of(after.done, "ev/join").map((j) => [j.author, j.key])).toEqual([[old.people.resident.id, ref]]);
+    expect(of(after.done, "ev/review").map((r) => r.key)).toEqual([ref]);
+    expect(of(after.done, "ev/seen").map((s) => s.body.who)).toEqual([didOf("resident")]);
+  });
+
+  test("the archive: only public links and notes in this city; a comment names the item's new ref", () => {
+    const { done } = plan(["resident", "founder"]);
+    expect(of(done, "arc/item").map((i) => i.body.title)).toEqual(["一个链接"]);
+    expect(of(done, "arc/comment")[0]?.body.item).toBe(`${didOf("resident")}~v02-${old.ids["item-link"]}`);
+  });
+
+  test("a card: the profile's name and bio, the links of the V0.2 card; the rest is said to be cut", () => {
+    const [card] = of(plan(["curator"]).done, "site/card");
+    if (!card) throw new Error("no card");
+    expect(card.body).toMatchObject({ name: "策展人", bio: "管活动", links: [{ label: "主页", url: "https://example.org/me" }] });
+    expect((card.body.v02 as ValueMap).cut).toEqual(["blocks"]);
+  });
+
+  test("one person's plan is the part of everyone's that is theirs", () => {
+    const all = plan(["founder", "curator", "resident"]);
+    const mine = convert(
+      corpus,
+      {
+        city: old.city,
+        cityDid: CITY_DID,
+        successor: (id) => (id === old.people.curator.id ? didOf("curator") : undefined),
+        withheld: withheld(corpus),
+      },
+      old.people.resident.id,
+    );
+    expect(mine.done.every((c) => c.author === old.people.resident.id)).toBe(true);
+    expect(of(mine.done, "ev/join")).toEqual(of(all.done, "ev/join"));
+  });
+});
