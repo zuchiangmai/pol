@@ -79,9 +79,9 @@ test("each app with its two switches; a taken-down app cannot be a default insta
 test("a coordinator turns them: the city stops installing 活动 for everyone, and puts 水钟 back", async () => {
   const api = fakeApi(true);
   const box = await draw(api);
-  const [ev, ck] = [...box.querySelectorAll("li")];
-  await act(async () => (ev?.querySelectorAll("input")[0] as HTMLInputElement).click());
-  await act(async () => (ck?.querySelectorAll("input")[1] as HTMLInputElement).click());
+  const inputs = (i: number) => [...(box.querySelectorAll("li")[i]?.querySelectorAll("input") ?? [])] as HTMLInputElement[];
+  await act(async () => inputs(0)[0]?.click());
+  await act(async () => inputs(1)[1]?.click());
   expect(api.calls).toEqual(["default ev false", "down ck false"]);
   expect(switches(box)).toEqual([
     ["活动", "off", "off"],
