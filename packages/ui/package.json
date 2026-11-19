@@ -12,6 +12,7 @@
     "@deepseek-ai/dsh-client-ui-renderer": "0.1.7-rc.1",
     "@deepseek-ai/dsh-client-ui-slots": "0.1.7-rc.1",
     "@dicebear/core": "10.7.0",
+    "@noble/curves": "2.4.0",
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "cmdk": "1.1.1",
