@@ -1,0 +1,90 @@
+// The city's services as rows of the dev profile: turned on by a patch, each
+// one is listed at zu-svc for the city the host operates, and only for whom
+// it allows. Nothing here calls a provider: a provider's work is tested with
+// a fake in each service's own test.
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type App, boot, type Patch } from "@pol/boot";
+import { profiles } from "@pol/cli";
+import { callService, listServices } from "@pol/zu";
+import { afterEach, expect, test } from "vitest";
+
+let dir: string;
+let host: App | undefined;
+let origin: string;
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+async function start(patches: Patch[]): Promise<string> {
+  dir = mkdtempSync(join(tmpdir(), "pol-city-svc-"));
+  const [hostPort, dirPort] = [await freePort(), await freePort()];
+  origin = `http://127.0.0.1:${hostPort}`;
+  const directory = `http://127.0.0.1:${dirPort}`;
+  host = await boot(profiles.dev, [
+    {
+      source: "test",
+      patches: [
+        { op: "config", id: "log", config: { level: 0 } },
+        { op: "config", id: "devdir", config: { port: dirPort, hostname: "127.0.0.1" } },
+        { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
+        { op: "config", id: "did", config: { data: dir, directory, dev: true } },
+        { op: "config", id: "records", config: { data: dir } },
+        { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, admit: "open" } },
+        ...patches,
+      ],
+    },
+  ]);
+  return host.ctx.get("cities")?.city() as string;
+}
+
+afterEach(async () => {
+  await host?.dispose();
+  host = undefined;
+  rmSync(dir, { recursive: true, force: true });
+  delete process.env.POL_TEST_AI_KEY;
+});
+
+test("the rows are off in pol-host: a city turns a service on in its patch", async () => {
+  const city = await start([]);
+  expect(
+    host?.ctx
+      .get("svc")
+      ?.services.of(city)
+      .map((p) => p.description.name),
+  ).toEqual([]);
+});
+
+test("ai with a key, open to anyone: listed and called through zu-svc; its state is for coordinators", async () => {
+  process.env.POL_TEST_AI_KEY = "sk-test-not-real";
+  const city = await start([
+    { op: "disabled", id: "ai", disabled: false },
+    { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY", who: "anyone" } },
+  ]);
+  expect(
+    host?.ctx
+      .get("svc")
+      ?.services.of(city)
+      .map((p) => p.description.name),
+  ).toEqual(["ai"]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["ai"]);
+  await expect(callService(origin, "ai", "state", {})).rejects.toMatchObject({ err: "deny", status: 403 });
+});
+
+test("ai without a key: not listed for anyone but coordinators", async () => {
+  await start([
+    { op: "disabled", id: "ai", disabled: false },
+    { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY" } },
+  ]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  await expect(callService(origin, "ai", "chat", { messages: [] })).rejects.toMatchObject({ status: 401 });
+});
