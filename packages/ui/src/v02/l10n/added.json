@@ -324,5 +324,34 @@
    "ctx": "开关：本城把这一场发到 Social Layer",
    "en": "Send"
   }
+ ],
+ "garden": [
+  {
+   "s": "2 到 32 位：小写字母、数字和 -",
+   "ctx": "园地的名字（网址 /@名字）的写法",
+   "en": "2–32 characters: a–z, 0–9 and -"
+  },
+  {
+   "s": "这个名字已有人用",
+   "ctx": "园地的名字（网址 /@名字）已被别人取走",
+   "en": "This name is taken"
+  },
+  {
+   "s": "取一个名字",
+   "ctx": "园地的名字（网址 /@名字）：还没有名字时，输入框里的提示",
+   "en": "Choose a name"
+  },
+  {
+   "s": "名字",
+   "ctx": "园地的名字（网址 /@名字）",
+   "en": "Name"
+  }
+ ],
+ "podcast": [
+  {
+   "s": "本城未开启播客订阅",
+   "ctx": "城没有运行订阅服务（feed）：节目没有订阅地址",
+   "en": "This city has not turned on podcast subscriptions"
+  }
  ]
 }

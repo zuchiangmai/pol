@@ -2534,7 +2534,11 @@
   "0e56rda8l08": "Native editor",
   "177ocrgt1bb": "Back",
   "161qaysd798": "Topics",
-  "0upk7mhuuxm": "No topics yet"
+  "0upk7mhuuxm": "No topics yet",
+  "2dgs0arm9rp": "2–32 characters: a–z, 0–9 and -",
+  "1ek86o4zefb": "This name is taken",
+  "2eig5gy9ff6": "Choose a name",
+  "0lmkyjg70qs": "Name"
  },
  "hack": {
   "22srinwqwhq": "{n} / {total}",
@@ -5177,7 +5181,8 @@
   "1bj9v5p5dmw": "Music",
   "24cjtyipicl": "Audio",
   "1flc6naevr6": "Trailer",
-  "0rw10nckyb6": "Too much content for one show. Shorten the episode notes"
+  "0rw10nckyb6": "Too much content for one show. Shorten the episode notes",
+  "0hnaox1hd9j": "This city has not turned on podcast subscriptions"
  },
  "pol-hall": {
   "1tvyufr6ah6": "Can’t reach the city’s host right now. Try again when you’re online.",
@@ -5354,7 +5359,8 @@
   "0x86xaf7fny": "Devices",
   "2dtvpampf2d": "Name: can’t connect to the city",
   "0r95s0odco2": "Name: can’t be read",
-  "1izgmz0ggtb": "Can’t connect to the city, so it isn’t known yet whether this identity was upgraded on another device. So that you don’t become two people, this device won’t upgrade yet. Press again when you’re online: the city is asked first, and an identity upgraded elsewhere keeps the same new identity; only otherwise is one created."
+  "1izgmz0ggtb": "Can’t connect to the city, so it isn’t known yet whether this identity was upgraded on another device. So that you don’t become two people, this device won’t upgrade yet. Press again when you’re online: the city is asked first, and an identity upgraded elsewhere keeps the same new identity; only otherwise is one created.",
+  "0ov3vzd21q2": "Your identity is there. Open “{app}” from the Home Screen, tap the avatar at the top right, then tap Connect New Device."
  },
  "pol-passport": {
   "2045kluj72y": "Exporting needs the city to issue the credential: pol’s cities don’t issue Open Badges credentials for badges yet",

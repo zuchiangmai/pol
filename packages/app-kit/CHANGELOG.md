@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.38 — 2026-11-20
+
+- 园地接口加 `takeName`、`templateWords`；播客状态加 `feeds`。
+
 ## 0.1.37 — 2026-11-20
 
 - 现场接口加 `canSay()`；布告栏的活动带 `tz`；Social Layer 页面的接口 `SolaBoard`。
