@@ -23,7 +23,7 @@ import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
 import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
 import { shortName, signalled } from "./os.ts";
-import { type Said, SheetHost, Toast } from "./overlay.tsx";
+import { type Said, type Sayer, SheetHost, sayer, Toast } from "./overlay.tsx";
 import { Root, type Shown } from "./root.tsx";
 import { bootL10n } from "./v02/l10n/load.js";
 import { backdrop } from "./v02/lib/sheet-core.js";
@@ -89,7 +89,6 @@ const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
 // always unbound, as in V0.2 (sibian-os src/system/scope.js): slots work, and a session-scoped place gets nothing.
 const ABSENT = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: {} });
 const UNBOUND = { getSnapshot: () => ABSENT, subscribe: () => () => {} };
-const TOAST_MS = 2400;
 /** How long a sheet takes to slide away (V0.2's style.css). */
 const SHEET_MS = 220;
 /** V0.2's pages that are the shell's own pages in pol. */
@@ -153,6 +152,10 @@ export class UiService extends Service {
     /** Where a V0.2 address leads on this device; undefined when the address is pol's own or nothing here answers to it. */
     address: (path: string) => string | undefined;
     place: Place | undefined;
+    /** The line at the foot of the page (overlay.tsx). */
+    readonly said: Sayer;
+    /** The page last drawn in the box (an app's place or a resident's page): drawing another is a move. */
+    at: string | undefined;
     root: HTMLElement | undefined;
     portals: HTMLElement | undefined;
     unmount: (() => void) | undefined;
@@ -168,6 +171,7 @@ export class UiService extends Service {
     const shown = createSnapshotStore<Shown>(NOWHERE, { flush: "sync" });
     const said = createSnapshotStore<Said>({ text: "", bad: false, show: false }, { flush: "sync" });
     const signals = createSnapshotStore<ReadonlyMap<string, AppSignal>>(new Map(), { flush: "sync" });
+    const line = sayer(said);
     const signal = (plugin: string, said: Parameters<typeof signalled>[1]): void => {
       const now = signals.getSnapshot();
       const next = signalled(now.get(plugin), said);
@@ -182,6 +186,8 @@ export class UiService extends Service {
       signals,
       address: () => undefined,
       place: undefined,
+      said: line,
+      at: undefined,
       root: undefined,
       portals: undefined,
       unmount: undefined,
@@ -213,12 +219,7 @@ export class UiService extends Service {
     globalThis.addEventListener?.("sibian:l10n", reworded);
     bootL10n().catch(warn);
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const toast = (text: string, bad = false): void => {
-      said.set({ text, bad, show: true });
-      if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(() => said.set({ ...said.getSnapshot(), show: false }), TOAST_MS);
-    };
+    const toast = (text: string, bad = false): void => line.say(text, bad);
 
     // Sheets, as V0.2's overlay made them: the opener's HTML in a node kept here, one entry in city.overlay each.
     const sheets = new Map<string, Set<() => void>>();
@@ -521,7 +522,7 @@ export class UiService extends Service {
 
     ctx.effect(
       () => () => {
-        if (timer !== undefined) clearTimeout(timer);
+        line.stop();
         globalThis.removeEventListener?.("sibian:l10n", reworded);
         unwatch?.();
         for (const entry of m.entries.values()) entry.off();
@@ -547,6 +548,7 @@ export class UiService extends Service {
     const { m } = this;
     if (!this.has(plugin)) return undefined;
     m.place = place;
+    this.arrive(`${plugin}\u0000${place.path}`);
     m.shown.set({ ...m.shown.getSnapshot(), plugin, path: place.path, person: "" });
     return this.root();
   }
@@ -565,8 +567,20 @@ export class UiService extends Service {
     const { m } = this;
     if (!this.hasPerson()) return undefined;
     m.place = place;
+    this.arrive(`@${sub}`);
     m.shown.set({ ...m.shown.getSnapshot(), plugin: "", path: "", person: sub });
     return this.root();
+  }
+
+  /**
+   * The box is to show `page`. Another page than the last one drawn is a move, and the line at the foot of the page
+   * is told. The shell leaves (leave) and draws the same page again on a redraw: that is not a move.
+   */
+  private arrive(page: string): void {
+    const { m } = this;
+    if (m.at === page) return;
+    m.at = page;
+    m.said.moved();
   }
 
   /** The one box, made and mounted the first time it is asked for. */
