@@ -166,12 +166,14 @@ test("an admin's 授权使用者 says who may manage the list, in plain words", 
   expect(root.textContent).not.toContain("后端");
 });
 
-test("someone not on staff gets V0.2's refusal, with their id and a way to ask again", async () => {
+test("someone not on staff gets V0.2's refusal under the app's full name, with their id and a way to ask again", async () => {
   const api = deskApi({ k: "noaccess" });
   const load = vi.spyOn(api, "load");
   const root = await draw(api);
   const text = root.textContent ?? "";
-  expect(text).toContain("无权限");
+  // Headed 健康服务台 like every other state of the page; the line says why.
+  expect([...root.querySelectorAll(".dk-bar h1")].map((h) => h.textContent)).toEqual(["健康服务台"]);
+  expect(text).not.toContain("无权限");
   expect(text).toContain("此账号不是服务人员，无法使用服务台。请联系管理员授权");
   expect(text).toContain(ME);
   expect(text).not.toContain("检测设备");

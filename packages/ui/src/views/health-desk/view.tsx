@@ -106,11 +106,12 @@ export function DeskView({ os, api, deps }: { os: DeskOs; api: HealthDeskApi; de
     setAttempt((n) => n + 1);
   };
 
-  // pol: the page is called by the app's name (健康服务台); there is no backend address to configure (DeskGate).
+  // pol: the page is called by the app's name (健康服务台) whatever it says, the refusal included (V0.2 headed that
+  // one 无权限, which its line says again); there is no backend address to configure (DeskGate).
   let body: React.ReactNode;
   if (gate.k === "loading") body = <Plain title={os.title()} text={t("正在读取…")} />;
   else if (gate.k === "noaccess" || revoked)
-    body = <Plain title={t("无权限")} text={t("此账号不是服务人员，无法使用服务台。请联系管理员授权")} retry={retry} uid={me} />;
+    body = <Plain title={os.title()} text={t("此账号不是服务人员，无法使用服务台。请联系管理员授权")} retry={retry} uid={me} />;
   else if (gate.k === "error") body = <Plain title={os.title()} text={failText(gate.code)} retry={retry} />;
   else if (c) body = <Screens c={c} screen={screen} err={err} />;
 
