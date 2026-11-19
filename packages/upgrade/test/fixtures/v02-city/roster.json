@@ -61,5 +61,36 @@
       "state": "open",
       "private": false
     }
-  ]
+  ],
+  "listed": [
+    "758a3615f69d196f23a5cb66d91b248caf5715bbbd1a8345106ddb1b0bfdd82d",
+    "b3844d294a1061f193544ecac0653c0bd9f5eee6037f3da312ae0a63d8977904"
+  ],
+  "defaults": {
+    "builtin": [
+      "ai",
+      "archive",
+      "beam",
+      "curate",
+      "embassy",
+      "events",
+      "files",
+      "hall",
+      "host",
+      "identity",
+      "keys",
+      "kiln",
+      "l10n",
+      "live",
+      "log",
+      "near",
+      "passport",
+      "plaza",
+      "relay",
+      "solaout",
+      "stt",
+      "tabs"
+    ],
+    "city": []
+  }
 }
