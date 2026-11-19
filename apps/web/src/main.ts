@@ -13,6 +13,7 @@ import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
 import { deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
 import {
+  type AuditEntry,
   authorize,
   confirmHandle,
   createGenesis,
@@ -30,6 +31,7 @@ import {
   readKeyMessage,
   readLoginCode,
   readLoginRequest,
+  resolveHandle,
   rotationKey,
   sealKey,
   secretKeySigner,
@@ -46,6 +48,9 @@ import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
 import { listOld } from "./identity/old.ts";
+import { recoverForm } from "./identity/recover-page.ts";
+import { signOut, signOutRefusal } from "./identity/recovery.ts";
+import { saveCard } from "./identity/save-card.ts";
 import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
@@ -298,50 +303,13 @@ function top(did: string | undefined): HTMLElement {
   );
 }
 
-/** V0.2's card at the bottom of the desktop until the recovery key is saved. */
+/** V0.2's card at the bottom of the desktop until the recovery key is saved (identity/save-card.ts). */
 function saveRemind(held: Held): HTMLElement | undefined {
-  const rotation = held.rotation;
-  if (!rotation) return undefined;
-  const key = h("p", { class: "key" });
-  key.hidden = true;
-  return h(
-    "div",
-    { class: "save-remind" },
-    h("b", {}, "保存恢复密钥"),
-    h("p", {}, "换设备或丢了钥匙时要用它。存进密码管理器。"),
-    key,
-    h(
-      "div",
-      { class: "save-remind-acts" },
-      h(
-        "button",
-        {
-          class: "btn",
-          onclick: () => {
-            const secret = btoa(String.fromCharCode(...rotation.secret))
-              .replaceAll("+", "-")
-              .replaceAll("/", "_")
-              .replace(/=+$/, "");
-            key.textContent = `${rotation.curve}:${secret}`;
-            key.hidden = false;
-          },
-        },
-        "显示",
-      ),
-      h(
-        "button",
-        {
-          class: "btn primary",
-          onclick: async () => {
-            const { rotation: _r, ...rest } = held;
-            await save(rest);
-            await route({ moved: false, y: window.scrollY });
-          },
-        },
-        "我已保存",
-      ),
-    ),
-  );
+  return saveCard(held, async () => {
+    const { rotation: _r, ...rest } = held;
+    await save(rest);
+    await route({ moved: false, y: window.scrollY });
+  });
 }
 
 /** The small square with a picture in a page's bar. */
@@ -426,6 +394,7 @@ async function welcome(token: number): Promise<void> {
           { class: "acts" },
           h("button", { class: "btn primary", onclick: () => go("/new") }, "新建身份"),
           h("button", { class: "btn", onclick: () => go("/receive") }, "用已有的身份登录"),
+          h("button", { class: "btn", onclick: () => go("/recover") }, "使用恢复密钥登录"),
         ),
       ),
     ),
@@ -446,6 +415,7 @@ async function me(token: number): Promise<void> {
     });
   }
   let confirmLeave = false;
+  const leaveSay = h("p", { class: "id-warn" });
   show(
     token,
     v2page(
@@ -463,18 +433,31 @@ async function me(token: number): Promise<void> {
           {
             class: "btn danger",
             onclick: async (e: MouseEvent) => {
-              if (!confirmLeave) {
-                confirmLeave = true;
-                (e.currentTarget as HTMLElement).textContent = "再点一次：这台设备将不再有这个身份";
+              const button = e.currentTarget as HTMLElement;
+              // The recovery key only on this device: signing out would lose the identity (identity/recovery.ts).
+              const now = (await load()) ?? held;
+              const why = signOutRefusal(now);
+              if (why !== undefined) {
+                leaveSay.textContent = why;
                 return;
               }
-              await forget();
+              if (!confirmLeave) {
+                confirmLeave = true;
+                button.textContent = "再点一次：这台设备将不再有这个身份";
+                return;
+              }
+              const refused = await signOut(now, forget);
+              if (refused !== undefined) {
+                leaveSay.textContent = refused;
+                return;
+              }
               go("/");
             },
           },
           "退出",
         ),
       ),
+      leaveSay,
     ),
     saveRemind(held),
   );
@@ -659,6 +642,25 @@ async function receive(token: number): Promise<void> {
       status,
     ),
   );
+}
+
+/** 使用恢复密钥登录: a new signing key for this device, rotated in with the recovery key (identity/recovery.ts). */
+async function recoverPage(token: number): Promise<void> {
+  const form = recoverForm({
+    log: async (did) => {
+      const res = await fetch(`${DIRECTORY.replace(/\/$/, "")}/${did}/log/audit`);
+      if (!res.ok) throw new Error(res.status === 404 ? "目录里没有这个身份" : `目录回答 ${res.status}`);
+      return (await res.json()) as AuditEntry[];
+    },
+    submit: (did, op) => submitOperation(DIRECTORY, did, op),
+    resolveName: (handle) => resolveHandle(handle, { fetch: handleFetch, dev: DEV }),
+    keep: async (held) => {
+      await save(held);
+      device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
+    },
+    go,
+  });
+  show(token, v2page("使用恢复密钥登录", "seal", form));
 }
 
 async function give(token: number): Promise<void> {
@@ -857,6 +859,7 @@ const routes: Record<string, Route<Draw>> = {
   "/new": { draw: create, title: named("新建身份") },
   "/receive": { draw: receive, title: named("登录") },
   "/give": { draw: give, title: named("交给另一台设备") },
+  "/recover": { draw: recoverPage, title: named("使用恢复密钥登录") },
   "/login": { draw: loginPage, title: named("登录") },
   "/settings": { draw: settings, title: named("设置") },
   "/workshop": { draw: workshop, title: named("工坊") },

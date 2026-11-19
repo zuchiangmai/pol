@@ -107,6 +107,7 @@ export function continuePage(olds: readonly OldEntry[], env: ContinuePageEnv): H
   const others = [
     h("button", { class: "btn", onclick: () => env.go("/new") }, "新建身份"),
     h("button", { class: "btn", onclick: () => env.go("/receive") }, "用已有的身份登录"),
+    h("button", { class: "btn", onclick: () => env.go("/recover") }, "使用恢复密钥登录"),
   ];
   buttons.push(...others);
 
