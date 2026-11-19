@@ -32,6 +32,7 @@ function osFor(went: string[]): ViewOs {
     name: (did: string, fallback?: string) => fallback ?? shortName(did),
     who: (did: string) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "现场",
     toast: (text: string) => void went.push(`toast:${text}`),
     go: (path: string) => void went.push(`go:${path}`),

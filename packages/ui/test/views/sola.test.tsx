@@ -57,6 +57,7 @@ function osOf(): ViewOs & { readonly sheets: string[]; readonly said: string[] }
     name: (did) => did.slice(-4),
     who: (did) => did,
     seat: () => null,
+    file: async () => undefined,
     title: () => "Social Layer",
     toast: (text) => void said.push(text),
     go: () => {},
