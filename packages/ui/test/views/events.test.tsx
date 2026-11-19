@@ -13,6 +13,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { OsCity, OsCityWindow, ViewOs } from "../../src/os.ts";
 import { shortName } from "../../src/os.ts";
 import { views } from "../../src/views/events/index.ts";
+import { ics } from "../../src/views/events/lib/ev.js";
 import type { ViewProps } from "../../src/views/types.ts";
 
 // The words are V0.2's source words: the person here writes Simplified Chinese (as in ui.test.tsx).
@@ -246,7 +247,7 @@ const city: OsCity = {
 };
 
 /** An os like the shell's (packages/ui/src/service.ts), in memory: where the view asked to go is written down. */
-function osOf(went: string[]): ViewOs {
+function osOf(went: string[], sheets: string[], me: string): ViewOs {
   const window: OsCityWindow = {
     now: () => city,
     list: () => [city],
@@ -272,14 +273,17 @@ function osOf(went: string[]): ViewOs {
   return {
     app: "events",
     manifest: { id: "events", name: "活动", reads: [], frame: "own" },
-    me: () => ({ id: ME, name: "" }),
+    me: () => ({ id: me, name: "" }),
     name: (did, fallback) => fallback ?? shortName(did),
     who: (did) => did,
     seat: () => null,
     title: () => "events",
     toast: () => {},
     go: (path) => void went.push(path),
-    sheet: () => () => {},
+    sheet: (html) => {
+      sheets.push(html);
+      return () => {};
+    },
     onBatch: () => () => {},
     versionOf: () => 0,
     city: window,
@@ -287,13 +291,13 @@ function osOf(went: string[]): ViewOs {
   };
 }
 
-async function open(api: EventsApi, sub = ""): Promise<HTMLElement> {
+async function open(api: EventsApi, sub = "", sheets: string[] = []): Promise<HTMLElement> {
   const View = (await views.events?.load()) as unknown as FunctionComponent<ViewProps<EventsApi>>;
   const box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
   const went: string[] = [];
-  flushSync(() => root?.render(createElement(View, { os: osOf(went), api, sub, renderSlot: () => null })));
+  flushSync(() => root?.render(createElement(View, { os: osOf(went, sheets, api.me), api, sub, renderSlot: () => null })));
   await drawn(box, ".ev-appbar");
   await settle();
   return box;
@@ -442,4 +446,32 @@ test("the door and the manage page draw for a host; checking someone in by hand 
   await drawn(manage, ".ev-page");
   expect(manage.querySelector(".ev-page")?.textContent).toContain("读书会");
   expect(manage.querySelector(".ev-page")?.textContent).toContain("已通过 1");
+});
+
+test("someone with no identity sees the city's calendar and an event's public page; sharing and the calendar file carry its address", async () => {
+  const { api } = app([ev(TEA, OTHER, "茶会")]);
+  const guest: EventsApi = { ...api, me: "", pref: api.pref };
+  const box = await open(guest);
+  // No identity: no 你的活动 tab, only the calendar.
+  expect(box.querySelector(".ev-tabs")).toBeNull();
+  expect(box.querySelector(".ev-list")?.textContent).toContain("茶会");
+
+  root?.unmount();
+  document.body.replaceChildren();
+  const sheets: string[] = [];
+  const page = await open(guest, TEA, sheets);
+  await drawn(page, ".ev-page");
+  expect(page.querySelector(".ev-page")?.textContent).toContain("茶会");
+  (page.querySelector('.ev-appbar [aria-label="邀请"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(sheets.length).toBe(1), { timeout: 5000 });
+  expect(sheets[0]).toContain(`/events/${TEA}`);
+  expect(sheets[0]).toContain("复制链接");
+
+  // 添加到日历: the .ics names the event by its id and links back to it.
+  const e = api.world().get(TEA) as Ev;
+  const file = ics(e, `https://city.example/events/${TEA}`, Date.UTC(2026, 10, 18)) as string;
+  expect(file).toContain(`UID:${TEA}`);
+  expect(file).toContain("SUMMARY:茶会");
+  expect(file).toContain("LOCATION:天台");
+  expect(file).toContain("BEGIN:VEVENT");
 });
