@@ -58,7 +58,7 @@ import { identityApi } from "./identity/settings-api.ts";
 import { catchUpAll, deviceEnv } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
-import { appTitle, leadOf, passportAt } from "./shell/addresses.ts";
+import { appAt, appBase, appTitle, leadOf, passportAt } from "./shell/addresses.ts";
 import { arriving, back, backTitle, leaving } from "./shell/back.ts";
 import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, switchTo } from "./shell/cities.ts";
 import { markTile } from "./shell/desk.ts";
@@ -358,7 +358,7 @@ function appTiles(did: string | undefined): HTMLElement[] {
     .map((a) => {
       const button = h(
         "button",
-        { class: `tile ${markClass(a)}`, onclick: () => go(`/app/${a.id}`) },
+        { class: `tile ${markClass(a)}`, onclick: () => go(appBase(a, apps)) },
         markOf(a),
         h("span", {}, titleOf(a.name, a.title)),
       );
@@ -933,19 +933,22 @@ async function hallPage(token: number, path: string): Promise<void> {
 }
 const settings = (token: number): Promise<void> => hallPage(token, "");
 /**
- * An installed app's own page, /app/<id>/<path>: the shell's bar (the way
- * back, the app's name) over what that one app put into app.page. The app is
- * given where it is (`path`) and a way to move within itself (`go`).
+ * An installed app's own page, /<short name>/<path> or /app/<id>/<path>
+ * (shell/addresses.ts appBase): the shell's bar (the way back, the app's
+ * name) over what that one app put into app.page. The app is given where it
+ * is (`path`) and a way to move within itself (`go`).
  */
 async function appPage(token: number): Promise<void> {
-  const [id = "", ...rest] = location.pathname.slice("/app/".length).split("/");
-  const installed = device.ctx.get("apps")?.installed(id);
+  const apps = installedApps();
+  const at = appAt(location.pathname, apps);
+  const installed = at?.app;
+  const base = installed ? appBase(installed, apps) : `/app/${location.pathname.slice("/app/".length).split("/")[0] ?? ""}`;
   app.className = "wide";
   const box = h("div", { class: "kit" });
   const report = (err: unknown): void => device.ctx.logger("app.page").warn(err);
   const props = {
-    path: rest.map(decodeURIComponent).join("/"),
-    go: (path: string): void => go(`/app/${id}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
+    path: (at?.rest ?? "").split("/").slice(1).map(decodeURIComponent).join("/"),
+    go: (path: string): void => go(`${base}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
   };
   // An app whose view came with pol: the React layer draws it, with its own bar and its own way back.
   const ui = device.ctx.get("ui");
@@ -1071,23 +1074,27 @@ const routes: Record<string, Route<Draw>> = {
   "/passport": { draw: passport, title: named(() => tPassport("护照")) },
   "/push": { draw: push, title: named(() => tShell("出品")) },
 };
+/** The apps on this device; none with no apps service. */
+const installedApps = () => device.ctx.get("apps")?.list() ?? [];
+/** An installed app's own page, at its short name or its ID. */
+const appRoute: Route<Draw> = {
+  draw: appPage,
+  title: (path) => {
+    const shown = appAt(path, installedApps())?.app;
+    return shown ? titleOf(shown.name, shown.title) : tHall("应用");
+  },
+};
 /** Routes under a page's own address: an app's page in the workshop, an installed app's own page, a resident's page. */
 const prefixed: readonly (readonly [string, Route<Draw>])[] = [
   ["/workshop/", routes["/workshop"] as Route<Draw>],
   ["/passport/", routes["/passport"] as Route<Draw>],
-  [
-    "/app/",
-    {
-      draw: appPage,
-      title: (path) => {
-        const shown = device.ctx.get("apps")?.installed(path.slice("/app/".length).split("/")[0] ?? "");
-        return shown ? titleOf(shown.name, shown.title) : tHall("应用");
-      },
-    },
-  ],
+  ["/app/", appRoute],
   ["/settings/", { draw: settingsPage, title: named(() => tKiln("设置")) }],
   ["/@", { draw: personPage, title: (path) => `@${decodeURIComponent(path.slice(2).split("/")[0] ?? "")}` }],
 ];
+/** The page at a path: one of the shell's, else the page of the installed app whose short name it starts with. */
+const pageAt = (path: string): Route<Draw> | undefined =>
+  pageFor<Route<Draw> | undefined>(path, routes, prefixed, undefined) ?? (appAt(path, installedApps()) ? appRoute : undefined);
 
 /** What the pages for addresses that lead nowhere yet are lent (shell/pages.ts). */
 const kit: Kit = {
@@ -1134,13 +1141,10 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
   // one that leads nowhere yet gets a page that says so (shell/addresses.ts, shell/pages.ts).
   const lead = leadOf(
     location,
-    (path) => pageFor<Route<Draw> | undefined>(path, routes, prefixed, undefined) !== undefined,
+    (path) => pageAt(path) !== undefined,
     (path) => device.ctx.get("ui")?.oldPath(path),
     // With no apps service there is nothing to install from: the app's page says it is not here.
-    (id) => {
-      const apps = device.ctx.get("apps");
-      return apps === undefined || apps.installed(id) !== undefined;
-    },
+    device.ctx.get("apps")?.list(),
   );
   if (lead.kind === "to") history.replaceState(history.state, "", lead.address);
   const page: Route<Draw> =
@@ -1148,7 +1152,7 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
       ? { draw: appComing(kit, lead.name, appTitle(lead.name)), title: named(() => appTitle(lead.name)) }
       : lead.kind === "gone"
         ? { draw: gone(kit), title: named(() => tShell("旧版的地址")) }
-        : pageFor(location.pathname, routes, prefixed, {
+        : (pageAt(location.pathname) ?? {
             draw: missing(kit, location.pathname),
             title: named(() => tShell("找不到这一页")),
           });

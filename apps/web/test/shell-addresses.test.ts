@@ -2,7 +2,7 @@
 // # kept, to a page that answers it, or to a page that says why none does.
 
 import { expect, test } from "vitest";
-import { type Lead, leadOf, passportAt } from "../src/shell/addresses.ts";
+import { type AppAt, appAt, appBase, type Lead, leadOf, passportAt } from "../src/shell/addresses.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const CITY_IN_PATH = encodeURIComponent(CITY);
@@ -42,17 +42,19 @@ const moved = (path: string): string | undefined => {
   if (name === "") return "/";
   const page = SHELL[name];
   if (page !== undefined) return `${page}${tail}`;
-  return name === "events" ? `/app/EVENTSID${tail}` : undefined;
+  return name === "events" ? `/app/${EVENTS}${tail}` : undefined;
 };
 
-// 健康 is on this device and 睡眠 is not, both as they came with pol (appId("pol", name)).
+// 健康 and 活动 are on this device and 睡眠 is not, all as they came with pol (appId("pol", name)).
 const HEALTH = "kjgul7cvwd46av3srsqlfwfwoo";
+const EVENTS = "srdsd5yrnb6csixzlocpeb7ghq";
 const SLEEP = "jieripk3ql77zkjg4cm4rsk6b4";
-const installed = (id: string): boolean => id === HEALTH || id === "EVENTSID";
+const pol = (id: string, name: string): AppAt => ({ id, name, publisher: "pol", byDefault: true });
+const APPS: readonly AppAt[] = [pol(HEALTH, "health"), pol(EVENTS, "events")];
 
-const lead = (address: string): Lead => {
+const lead = (address: string, apps: readonly AppAt[] | undefined = APPS): Lead => {
   const url = new URL(address, "https://zuchiangmai.com");
-  return leadOf(url, drawn, moved, installed);
+  return leadOf(url, drawn, moved, apps);
 };
 
 test("an invitation is the passport's join page, with its key after the # kept", () => {
@@ -92,17 +94,18 @@ test("pages under the passport and the settings are those pages, not the desktop
   expect(lead("/passport/scan")).toEqual({ kind: "here" });
   expect(lead("/settings/services")).toEqual({ kind: "here" });
   expect(lead("/@alice/notes")).toEqual({ kind: "here" });
-  expect(lead("/app/EVENTSID/x")).toEqual({ kind: "here" });
   expect(lead("/")).toEqual({ kind: "here" });
 });
 
-test("an installed app's V0.2 address is the app, with the rest of the address kept", () => {
-  expect(lead("/events/did:zu:abc~k1")).toEqual({ kind: "to", address: "/app/EVENTSID/did:zu:abc~k1" });
-  expect(lead("/events/did:zu:abc~k1/ticket?from=curate#top")).toEqual({
+test("an installed app's V0.2 address is its address in pol too: its short name, with the rest of the address", () => {
+  expect(lead("/events/did:zu:abc~k1")).toEqual({ kind: "here" });
+  expect(lead("/events/did:zu:abc~k1/ticket?from=curate#top")).toEqual({ kind: "here" });
+  expect(lead("/events")).toEqual({ kind: "here" });
+  // 大使馆 was polis: once it is installed, its old address is its short name.
+  expect(lead("/polis/members#x", [...APPS, pol("crg3izhhbexvsi3bffkrrxby2p", "embassy")])).toEqual({
     kind: "to",
-    address: "/app/EVENTSID/did:zu:abc~k1/ticket?from=curate#top",
+    address: "/embassy/members#x",
   });
-  expect(lead("/events")).toEqual({ kind: "to", address: "/app/EVENTSID" });
 });
 
 test("V0.2's renamed pages lead to their new names", () => {
@@ -125,9 +128,69 @@ test("a V0.2 app that is not on this device waits for it; an address nothing ans
   expect(lead("/index.php")).toEqual({ kind: "none" });
 });
 
-test("an installed app's own address is the app", () => {
-  expect(lead(`/app/${HEALTH}`)).toEqual({ kind: "here" });
-  expect(lead(`/app/${HEALTH}/record/today?x=1#top`)).toEqual({ kind: "here" });
+test("an installed app is at its short name; its ID's address is the same page, at the short name", () => {
+  expect(lead("/health")).toEqual({ kind: "here" });
+  expect(lead("/health/add")).toEqual({ kind: "here" });
+  expect(lead(`/app/${HEALTH}`)).toEqual({ kind: "to", address: "/health" });
+  expect(lead(`/app/${HEALTH}/`)).toEqual({ kind: "to", address: "/health/" });
+  expect(lead(`/app/${HEALTH}/record/today?x=1#top`)).toEqual({ kind: "to", address: "/health/record/today?x=1#top" });
+});
+
+test("an app published under a name that is the page's own stays at its ID, and the name stays the page's", () => {
+  const SETTINGS = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const apps = [...APPS, { id: SETTINGS, name: "settings", publisher: "did:zu:someone", byDefault: false }];
+  expect(lead(`/app/${SETTINGS}/x`, apps)).toEqual({ kind: "here" });
+  expect(appAt(`/app/${SETTINGS}/x`, apps)).toEqual({ app: apps[2], rest: "/x" });
+  expect(appBase(apps[2] as AppAt, apps)).toBe(`/app/${SETTINGS}`);
+  expect(appAt("/settings/services", apps)).toBeUndefined();
+  expect(lead("/settings/services", apps)).toEqual({ kind: "here" });
+});
+
+test("of two apps with one short name, the one that came with pol is at the name, the other at its ID", () => {
+  const MINE = "bbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const mine: AppAt = { id: MINE, name: "health", publisher: "did:zu:someone", byDefault: true };
+  // Whichever was installed first, and even when the city installs the other by default.
+  for (const apps of [
+    [mine, ...APPS],
+    [...APPS, mine],
+  ]) {
+    expect(lead("/health/add", apps)).toEqual({ kind: "here" });
+    expect(appAt("/health/add", apps)?.app.id).toBe(HEALTH);
+    expect(lead(`/app/${HEALTH}/add`, apps)).toEqual({ kind: "to", address: "/health/add" });
+    expect(lead(`/app/${MINE}/add`, apps)).toEqual({ kind: "here" });
+    expect(appBase(mine, apps)).toBe(`/app/${MINE}`);
+  }
+});
+
+test("of two apps with one short name and none from pol, the city's default install is at the name", () => {
+  const [A, B] = ["cccccccccccccccccccccccccc", "dddddddddddddddddddddddddd"];
+  const city: AppAt = { id: A, name: "minutes", publisher: "did:zu:alice", byDefault: true };
+  const own: AppAt = { id: B, name: "minutes", publisher: "did:zu:bob", byDefault: false };
+  const apps = [own, city];
+  expect(appBase(city, apps)).toBe("/minutes");
+  expect(appBase(own, apps)).toBe(`/app/${B}`);
+  expect(lead(`/app/${A}/x`, apps)).toEqual({ kind: "to", address: "/minutes/x" });
+  expect(lead(`/app/${B}/x`, apps)).toEqual({ kind: "here" });
+});
+
+test("of two apps with one short name that nothing tells apart, neither is at the name", () => {
+  const [A, B] = ["cccccccccccccccccccccccccc", "dddddddddddddddddddddddddd"];
+  const one = (id: string, publisher: string, byDefault: boolean): AppAt => ({ id, name: "minutes", publisher, byDefault });
+  for (const apps of [
+    [one(A, "did:zu:alice", false), one(B, "did:zu:bob", false)],
+    [one(A, "did:zu:alice", true), one(B, "did:zu:bob", true)],
+  ]) {
+    expect(apps.map((a) => appBase(a, apps))).toEqual([`/app/${A}`, `/app/${B}`]);
+    expect(appAt("/minutes/x", apps)).toBeUndefined();
+    expect(lead(`/app/${A}/x`, apps)).toEqual({ kind: "here" });
+    expect(lead("/minutes/x", apps)).toEqual({ kind: "none" });
+  }
+});
+
+test("with no apps service there is nothing to install from: an ID's address is left to the app page", () => {
+  const without = (address: string): Lead => leadOf(new URL(address, "https://zuchiangmai.com"), drawn, moved, undefined);
+  expect(without(`/app/${SLEEP}/x`)).toEqual({ kind: "here" });
+  expect(without("/health/add")).toEqual({ kind: "app", name: "health", title: "健康" });
 });
 
 test("an app's own address on a device without it is its page in the workshop, where it is installed", () => {

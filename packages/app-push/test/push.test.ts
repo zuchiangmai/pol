@@ -382,6 +382,19 @@ test("a short name already used is refused, pointing to 发新版本", async () 
   expect(text(draw("push.page"))).toContain("上一版 1.2.0");
 });
 
+test("a short name that is one of the page's own addresses is refused, by publishing as well as by the form", async () => {
+  await becomeResident();
+  click(await shows("push.page", "你还没有发布应用"), "新应用");
+  pick(draw("push.page"), "settings-1.0.0.js", MINUTES);
+  type(draw("push.page"), "名称", "设置");
+  expect(text(draw("push.page"))).toContain("不可用");
+  expect(button(draw("push.page"), "发布")?.props.disabled).toBe(true);
+  // Pressed all the same, publishing itself refuses, and nothing is written.
+  click(draw("push.page"), "发布");
+  await vi.waitFor(() => expect(text(draw("push.page"))).toContain("settings is an address of the page's own"));
+  expect(await store().query({ to: city, type: "app/*" })).toEqual([]);
+});
+
 test("a new version lists what it adds; a device that has the app follows it", async () => {
   await becomeResident();
   await publishMinutes();
