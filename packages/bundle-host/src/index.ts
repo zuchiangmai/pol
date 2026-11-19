@@ -17,5 +17,7 @@ export const bundle = {
     { op: "insert", row: { id: "blobs", name: "@pol/host/blobs" } },
     { op: "insert", row: { id: "cities", name: "@pol/host/cities" } },
     { op: "insert", row: { id: "svc", name: "@pol/host/registry" } },
+    // The upgrade from V0.2 (packages/upgrade): off until the operator's patch turns it on and says where V0.2's data is.
+    { op: "insert", row: { id: "upgrade", name: "@pol/upgrade/host", disabled: true, config: {} } },
   ],
 } as const satisfies Layer;
