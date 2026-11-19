@@ -661,6 +661,11 @@ svg {
   max-width: 10em;
   text-align: right;
 }
+/* A record type V0.2 called sensitive (lib/perm.js): said in the warning colour. */
+.r .who.hot {
+  color: var(--orange, #c2410c);
+  font-weight: 600;
+}
 /* The line that sums up what an app may do, over the rows of it, folded until it is pressed. */
 .r.sum {
   cursor: pointer;

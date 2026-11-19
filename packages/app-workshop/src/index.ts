@@ -31,6 +31,7 @@ import {
   v,
   type Waiting,
 } from "@pol/device";
+import { describe } from "@pol/ui/perm";
 import { appTitle, domain, fmt, onWords } from "@pol/ui/words";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
@@ -678,11 +679,35 @@ export function apply(ctx: Context, config: Config): void {
     return rows.length > 0 ? v("div", { class: "rows" }, rows) : null;
   }
 
+  /**
+   * What signing these record types as the person means, as V0.2 said it (its lib/perm.js, in its domain, so it is
+   * translated): one line per sentence, the types it covers after it, the sensitive ones first and marked.
+   */
+  function signRows(types: readonly string[]): View[] {
+    const lines = new Map<string, { hot: boolean; codes: string[] }>();
+    for (const type of types) {
+      const { text, hot } = describe(type, "write");
+      const had = lines.get(text);
+      lines.set(text, { hot: (had?.hot ?? false) || hot, codes: [...(had?.codes ?? []), type] });
+    }
+    return [...lines]
+      .sort(([, a], [, b]) => Number(b.hot) - Number(a.hot))
+      .map(([text, { hot, codes }]) =>
+        v(
+          "div",
+          { class: "r key" },
+          v("span", { class: "ico" }, icon("i-key")),
+          v("span", { class: "what" }, text, " ", v("code", {}, codes.join(" "))),
+          v("span", { class: hot ? "who hot" : "who" }, hot ? tKiln("敏感") : tW("以你的身份")),
+        ),
+      );
+  }
+
   /** One row for each record type an app may sign as the person, read or write on this device, and each kind of file it may keep. */
   function grantRows(grants: Listing["grants"]): View[] {
     const g = grants as Grants;
     return [
-      ...(g.keys?.types ?? []).map((type) => row("i-key", tW("签"), type, tW("以你的身份"))),
+      ...signRows(g.keys?.types ?? []),
       ...(g.data?.read ?? []).map((type) => row("i-sheet", tW("读"), type, tW("本机数据"))),
       ...(g.data?.write ?? []).map((type) => row("i-sheet", tW("写"), type, tW("本机数据"))),
       // Files the app may keep (ctx.files): on this device first, then on the city's host once a record refers to them.
@@ -747,23 +772,24 @@ export function apply(ctx: Context, config: Config): void {
 
   /**
    * What an app may do with records and files in one line: how many kinds of records it reads or writes, how many
-   * of them it signs as the person (V0.2's 敏感: written in their name where others read it), and how many kinds of
-   * files it keeps. `hot` is that second number.
+   * of them are sensitive as V0.2 judged it (lib/perm.js), and how many kinds of files it keeps. `hot` is that second
+   * number.
    */
   function reachOf(grants: Listing["grants"]): { line: string; hot: number } {
     const g = grants as Grants;
     const signs = new Set(g.keys?.types ?? []);
     const records = new Set([...signs, ...(g.data?.read ?? []), ...(g.data?.write ?? [])]);
     const files = new Set(g.files?.write ?? []);
+    // Sensitive as V0.2 judged it (lib/perm.js): written in the person's name where others read it, or reading who
+    // they know, where they went, which city they live in.
+    const hot = [...signs].filter((type) => describe(type, "write").hot).length;
     const parts: string[] = [];
     if (records.size > 0)
       parts.push(
-        signs.size > 0
-          ? tKiln("可读写 {n} 类记录 · {hot} 类敏感", { n: records.size, hot: signs.size })
-          : tKiln("可读写 {n} 类记录", { n: records.size }),
+        hot > 0 ? tKiln("可读写 {n} 类记录 · {hot} 类敏感", { n: records.size, hot }) : tKiln("可读写 {n} 类记录", { n: records.size }),
       );
     if (files.size > 0) parts.push(tW("可存 {n} 类文件", { n: files.size }));
-    return { line: parts.join(" · "), hot: signs.size };
+    return { line: parts.join(" · "), hot };
   }
 
   function row(ico: string, verb: string, what: string, who: string): View {

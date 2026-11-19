@@ -255,7 +255,8 @@ test("a newer version that asks for more waits; the workshop says what more, and
   const page = await shows("新版本 0.1.2 多要了这些");
   const apps = device.ctx.get("apps");
   expect(apps?.installed(id)).toMatchObject({ version: "0.1.1", grants: {}, error: undefined });
-  expect(rows(page)).toEqual(["签 aide/share以你的身份", "读 aide/thread本机数据", "写 aide/thread本机数据"]);
+  // What signing aide/share means, in V0.2's words (its lib/perm.js): a type of the app's own.
+  expect(rows(page)).toEqual(["写入应用自身的记录 aide/share以你的身份", "读 aide/thread本机数据", "写 aide/thread本机数据"]);
   expect(button(page, "同意并更新")).toBeDefined();
 
   // 已装 says it too, and opens the page; nothing else asks.
@@ -359,21 +360,23 @@ test("an app that came with pol is at its name, where V0.2's /kiln/<name> leads"
 test("the app's page sums up what it may do in one line, the rows of it folded under that line", async () => {
   const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
   const grants = {
-    keys: { types: ["memo/note", "memo/share"] },
+    keys: { types: ["memo/note", "ev/join", "memo/share"] },
     data: { read: ["memo/pref"], write: ["memo/pref", "memo/note"] },
     files: { write: ["image/*", pptx] },
   };
   await publish("memo", "备忘", "1.0.0", bundle({ required: ["slots"], optional: ["svc.llm"] }, grants), grants, ["llm"]);
   const shell = new FakeShell();
   shell.open(`app/${appId(me, "memo")}`);
-  // Three kinds of records, two of them signed as the person; two kinds of files. The services it uses stay open.
+  // Four kinds of records, one of them sensitive as V0.2 judged it (signing up to events as the person); two kinds
+  // of files. The services it uses stay open.
   const page = await shell.shows("备忘");
-  expect(allRows(page)).toEqual(["可读写 3 类记录 · 2 类敏感 · 可存 2 类文件权限", "可选服务 llm不可用"]);
+  expect(allRows(page)).toEqual(["可读写 4 类记录 · 1 类敏感 · 可存 2 类文件权限", "可选服务 llm不可用"]);
   withClass(page, "r sum key")?.props.onClick?.();
   expect(allRows(shell.draw())).toEqual([
-    "可读写 3 类记录 · 2 类敏感 · 可存 2 类文件权限",
-    "签 memo/note以你的身份",
-    "签 memo/share以你的身份",
+    "可读写 4 类记录 · 1 类敏感 · 可存 2 类文件权限",
+    // One line per sentence, in V0.2's words, the sensitive first; the types it covers after it.
+    "以你的身份主办活动、报名、签到 ev/join敏感",
+    "写入应用自身的记录 memo/note memo/share以你的身份",
     "读 memo/pref本机数据",
     "写 memo/pref本机数据",
     "写 memo/note本机数据",
