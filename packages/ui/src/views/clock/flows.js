@@ -9,7 +9,8 @@
      runs only when a view is drawn. The browser keeps what it measured since the page opened, so the
      measurement is of the opening all the same; an opening in which 水钟 is never drawn is not counted.
      One page is counted once: the app knows which openings it was given (log.has).
-   - The build: pol's page has no build revision to read, so it is left out (shown as —).
+   - The build: pol's page has no build revision; it is the version of the page's views (@pol/ui's package.json,
+     the revision its language packs are cached by). The view shows it as 版本.
    - The network probe asks pol's page and host: the round trip is /.well-known/pol-city (the host's
      smallest answer; pol's page has no /manifest.webmanifest), the bulletin board is the city's
      notice/post records from /.well-known/zu-recs (V0.2: /hub/ev:board). */
@@ -18,6 +19,7 @@ import { download } from "../../v02/lib/ui.js";
 import { rawFromPage, summarize, groupOf } from "../../v02/lib/perf.js";
 import { domain } from "../../v02/lib/i18n.js";
 import { hereOrigin } from "../../v02/lib/address.js";
+import { VERSION } from "../../version.ts";
 import { ClockView } from "./view.jsx";
 
 const t = domain("clock");
@@ -25,12 +27,12 @@ const SETTLE = 5000;       // 加载页让开以后再等这么久：中继的�
 const ROUND = "/.well-known/pol-city";
 const board = (city) => "/.well-known/zu-recs?type=notice%2Fpost" + (city ? "&to=" + encodeURIComponent(city) : "");
 
-/* 页面上已经知道的几样：第几次打开（加载页记的）、本机存储用了多少。pol 的页面没有构建号：build 是 null */
+/* 页面上已经知道的几样：第几次打开（加载页记的）、本机存储用了多少。pol: build is the version of the page's views */
 async function extras() {
   let visits = 0, usage = null, quota = null;
   try { visits = Number(localStorage.getItem("sibian-os:visits")) || 0; } catch (e) { /* 读不到就不写 */ }
   try { const est = await navigator.storage?.estimate?.(); if (est) { usage = est.usage ?? null; quota = est.quota ?? null; } } catch (e) { /* 同上 */ }
-  return { visits, build: null, usage, quota };
+  return { visits, build: VERSION, usage, quota };
 }
 
 /* 这一次打开：加载页让开、再等一会儿才记；这一页已经记过就不记。返回取消 */

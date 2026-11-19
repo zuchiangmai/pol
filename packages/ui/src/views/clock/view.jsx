@@ -1,6 +1,9 @@
 /* 水钟的界面（React）。index.js 记、测、导出，这里只管画：
    最上面是这一次打开——大字是桌面出来用了多久，下面一条时间线（连接、等首字节、取页面、第一波、启动、落地），
-   一排预算的小标记；请求、设备和网络折着，点开才看。再往下是历次（一条折线，冷启动和回访两种颜色）和测过的网络。 */
+   一排预算的小标记；请求、设备和网络折着，点开才看。再往下是历次（一条折线，冷启动和回访两种颜色）和测过的网络。
+   pol: what a resident sees is how long this opening took, whether it loaded from the network or from this device,
+   the past openings, and each network test's latency and speed. The timeline, the budget marks, the requests with
+   their paths, and the device and network details are under one 「详细」 fold, closed until opened. */
 import { useEffect, useMemo, useState } from "react";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { Raw } from "../../v02/lib/live.jsx";
@@ -13,6 +16,8 @@ const t = domain("clock");
 const unit = (v, u, digits = 0) => fmt.number(v, { style: "unit", unit: u, unitDisplay: "narrow", maximumFractionDigits: digits });
 const ms = (v) => (v == null ? "—" : v >= 1000 ? unit(v / 1000, "second", 2) : unit(Math.round(v), "millisecond"));
 const kb = (bytes) => (bytes == null ? "—" : bytes >= 1024 * 1024 ? unit(bytes / 1024 / 1024, "megabyte", 1) : unit(bytes / 1024, "kilobyte", bytes < 10240 ? 1 : 0));
+/* pol: a probe's rate is in KB/s; from 1024 on it reads in MB/s */
+const speed = (kbps) => (kbps == null ? "—" : kbps >= 1024 ? unit(kbps / 1024, "megabyte-per-second", 1) : unit(kbps, "kilobyte-per-second"));
 
 /* 时间线上的几段：从打开页面算起，每段到哪一刻结束 */
 const SEGMENTS = [
@@ -37,7 +42,9 @@ function Big({ text }) {
   const m = /^([\d.,\s\u00a0\u202f]+)(.*)$/.exec(text);
   return m ? <b>{m[1].trim()}<small>{m[2].trim()}</small></b> : <b>{text}</b>;
 }
-const short = (path) => { const p = path.replace(/^https?:\/\//, "").split("?")[0]; return p.length > 42 ? "…" + p.slice(-41) : p; };
+const short = (path) => path.replace(/^https?:\/\//, "").split("?")[0];
+/* pol: the two kinds of opening in plain words: most of the page came over the network, or from this device */
+const KIND = (cold) => (cold ? t("从网络加载") : t("从本机加载"));
 
 function Timeline({ r }) {
   let prev = 0;
@@ -79,8 +86,8 @@ function Requests({ r }) {
   const cell = (g) => (g ? `${g.n} · ${kb(g.bytes)}` : "—");
   const rows = GROUPS.filter((g) => r.crit.groups[g] || r.after.groups[g]);
   return (
-    <details className="ck-fold">
-      <summary>{t("请求")}<span>{r.crit.n + r.after.n}</span></summary>
+    <section className="ck-part">
+      <h3>{t("请求")}<span>{r.crit.n + r.after.n}</span></h3>
       <table className="ck-table">
         <thead><tr><th /><th>{t("桌面显示前")}</th><th>{t("桌面显示后")}</th></tr></thead>
         <tbody>
@@ -89,7 +96,7 @@ function Requests({ r }) {
         </tbody>
       </table>
       {r.top.length ? <ol className="ck-top">{r.top.map(([p, bytes, start, dur]) => <li key={p + start}><code>{short(p)}</code><b>{kb(bytes)}</b><span>{ms(dur)}</span></li>)}</ol> : null}
-    </details>
+    </section>
   );
 }
 
@@ -100,13 +107,27 @@ function Device({ r }) {
     [t("协议"), [r.nav.proto, r.nav.worker ? t("离线缓存") : ""].filter(Boolean).join(" · ") || "—"],
     [t("设备"), [e.cores ? e.cores + " × CPU" : "", e.memory ? unit(e.memory, "gigabyte") : "", e.screen ? `${e.screen[0]}×${e.screen[1]} @${e.screen[2]}x` : ""].filter(Boolean).join(" · ") || "—"],
     [t("存储"), e.usage != null ? kb(e.usage) + (e.quota ? " / " + kb(e.quota) : "") : "—"],
-    [t("版本"), [e.build, e.lang].filter(Boolean).join(" · ") || "—"],
+    /* pol: the version of the page the opening was measured on (flows.js keeps it as build); the language is not a version */
+    [t("版本"), e.build || "—"],
   ];
   return (
-    <details className="ck-fold">
-      <summary>{t("设备与网络")}</summary>
+    <section className="ck-part">
+      <h3>{t("设备与网络")}</h3>
       <dl className="ck-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {e.ua ? <p className="ck-ua">{e.ua}</p> : null}
+    </section>
+  );
+}
+
+/* pol: what a developer reads, under one fold: this opening's timeline and budget marks, its requests, the device */
+function More({ r }) {
+  return (
+    <details className="ck-fold ck-more">
+      <summary>{t("详细")}</summary>
+      <Timeline r={r} />
+      <Checks budget={r.budget} />
+      <Requests r={r} />
+      <Device r={r} />
     </details>
   );
 }
@@ -151,15 +172,11 @@ export function ClockView({ os, api }) {
           <section className="ck-now">
             <div className="ck-big">
               <Big text={ms(now.t.desk)} />
-              <span>{t("桌面")}</span>
-              <i className={"ck-tag " + (now.cold ? "cold" : "warm")}>{now.cold ? t("冷启动") : t("回访")}</i>
-              {now.nav.worker ? <i className="ck-tag">{t("离线缓存")}</i> : null}
+              <span>{t("打开用时")}</span>
+              <i className={"ck-tag " + (now.cold ? "cold" : "warm")}>{KIND(now.cold)}</i>
               <time className="grow">{fmt.stamp(now.at)}</time>
             </div>
-            <Timeline r={now} />
-            <Checks budget={now.budget} />
-            <Requests r={now} />
-            <Device r={now} />
+            <More r={now} />
           </section>
         ) : null}
 
@@ -168,23 +185,17 @@ export function ClockView({ os, api }) {
             <h2>{t("历次")}<span>{t("{n} 次", { n: boots.length })}</span></h2>
             <Spark boots={boots} />
             <dl className="ck-stats">
-              {warm ? <div><dt><i className="ck-dot warm" />{t("回访")}</dt><dd>{ms(warm.p50)} · p90 {ms(warm.p90)}</dd></div> : null}
-              {cold ? <div><dt><i className="ck-dot cold" />{t("冷启动")}</dt><dd>{ms(cold.p50)} · p90 {ms(cold.p90)}</dd></div> : null}
+              {warm ? <div><dt><i className="ck-dot warm" />{KIND(false)}</dt><dd>{t("通常 {time}", { time: ms(warm.p50) })}</dd></div> : null}
+              {cold ? <div><dt><i className="ck-dot cold" />{KIND(true)}</dt><dd>{t("通常 {time}", { time: ms(cold.p50) })}</dd></div> : null}
             </dl>
             <ol className="ck-rows">
-              {boots.slice(-40).reverse().map((r, i) => {
-                const over = r.budget.filter((b) => b.ok === false).length;
-                return (
-                  <li key={r.at + ":" + i}>
-                    <time>{fmt.stamp(r.at)}</time>
-                    <i className={"ck-dot " + (r.cold ? "cold" : "warm")} />
-                    <b>{ms(r.t.desk)}</b>
-                    <span>{kb(r.crit.bytes)}</span>
-                    <span>{kb(r.api.bytes)}</span>
-                    {over ? <em title={fmt.list(r.budget.filter((b) => b.ok === false).map((b) => BUDGET[b.key]?.() || b.key))}>{over}</em> : <em className="none" />}
-                  </li>
-                );
-              })}
+              {boots.slice(-40).reverse().map((r, i) => (
+                <li key={r.at + ":" + i}>
+                  <time>{fmt.stamp(r.at)}</time>
+                  <i className={"ck-dot " + (r.cold ? "cold" : "warm")} role="img" aria-label={KIND(r.cold)} />
+                  <b>{ms(r.t.desk)}</b>
+                </li>
+              ))}
             </ol>
           </section>
         ) : null}
@@ -196,10 +207,8 @@ export function ClockView({ os, api }) {
               {probes.slice(0, 20).map((p, i) => (
                 <li key={p.at + ":" + i}>
                   <time>{fmt.stamp(p.at)}</time>
-                  <span title={t("往返")}>{t("往返")} <b>{ms(p.rtt)}</b></span>
-                  <span title={t("带宽")}>{p.rate != null ? unit(p.rate, "kilobyte-per-second") : "—"}</span>
-                  <span title={t("首批请求")}>{t("首批请求")} <b>{ms(p.wave.ms)}</b> {kb(p.wave.bytes)}</span>
-                  <span title={t("公告栏")}>{t("公告栏")} {kb(p.board.bytes)}</span>
+                  <span>{t("延迟")} <b>{ms(p.rtt)}</b></span>
+                  <span>{t("下载速度")} <b>{speed(p.rate)}</b></span>
                 </li>
               ))}
             </ol>

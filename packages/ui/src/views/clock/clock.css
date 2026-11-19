@@ -1,5 +1,6 @@
 /* 水钟的样子：漏壶的陶土和水。数字用等宽字，一眼对得齐；时间线一段一色，从灰（连接、等）到水（取、下）到陶土（启动、落地）。
-   手机上一列往下排；宽的时候（@container app ≥ 820px）这一次在左、历次在右。 */
+   手机上一列往下排；宽的时候（@container app ≥ 820px）这一次在左、历次在右。
+   pol: one column at every width (see the end of this file). */
 .ck {
   --ck-water: #2E7D8C; --ck-deep: #1E4E5C; --ck-clay: #C8643C; --ck-bronze: #C9A45C;
   --ck-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -36,7 +37,7 @@
 .ck-land { background: var(--ck-bronze); }
 .ck-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 14px; }
 .ck-legend li { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
-.ck-legend span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-legend span { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .ck-legend b { margin-left: auto; font: 600 13px var(--ck-mono); }
 .ck-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
 .ck-dot.warm { background: var(--ck-water); border-radius: 50%; }
@@ -58,7 +59,11 @@
 .ck-fold summary::-webkit-details-marker { display: none; }
 .ck-fold summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: transform .15s; }
 .ck-fold[open] summary::after { transform: rotate(90deg); }
-.ck-fold summary span { color: var(--muted); font: 12.5px var(--ck-mono); }
+/* pol: 「详细」 holds the timeline, the budget marks, the requests and the device, one part under another */
+.ck-more[open] > summary { margin-bottom: 12px; }
+.ck-more > * + * { margin-top: 14px; }
+.ck-part h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 600; }
+.ck-part h3 span { color: var(--muted); font: 500 12.5px var(--ck-mono); }
 .ck-table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 13px; }
 .ck-table th, .ck-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .ck-table th:first-child { text-align: left; color: var(--muted); font-weight: 500; }
@@ -68,7 +73,7 @@
 .ck-table .ck-sum th, .ck-table .ck-sum td { border-bottom: none; }
 .ck-top { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
 .ck-top li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; font-size: 12.5px; align-items: baseline; }
-.ck-top code { font-family: var(--ck-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft-ink); }
+.ck-top code { font-family: var(--ck-mono); overflow-wrap: anywhere; color: var(--soft-ink); }
 .ck-top b, .ck-top span { font: 12.5px var(--ck-mono); }
 .ck-top span { color: var(--muted); }
 .ck-kv { margin: 10px 0 0; display: grid; gap: 6px; }
@@ -91,22 +96,19 @@
 .ck-stats dt { display: flex; gap: 6px; align-items: center; color: var(--muted); }
 .ck-stats dd { margin: 0; font: 12.5px var(--ck-mono); }
 .ck-rows { list-style: none; margin: 0; padding: 0; }
-.ck-rows li { display: grid; grid-template-columns: max-content 12px minmax(4em, 1fr) auto auto 1.6em; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font: 12.5px var(--ck-mono); }
+.ck-rows li { display: grid; grid-template-columns: max-content 12px minmax(0, 1fr); gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font: 12.5px var(--ck-mono); }
 .ck-rows time { color: var(--muted); white-space: nowrap; }
-.ck-rows b { font-weight: 700; }
-.ck-rows span { color: var(--muted); text-align: right; }
-.ck-rows em { font-style: normal; justify-self: end; min-width: 18px; height: 18px; border-radius: 9px; padding: 0 5px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--ck-bad) 14%, transparent); color: var(--ck-bad); }
-.ck-rows em.none { background: none; }
+.ck-rows b { font-weight: 700; text-align: right; }
 .ck-probes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .ck-probes time { flex-basis: 100%; }
-.ck-probes span { text-align: left; }
+.ck-probes span { color: var(--muted); font-family: inherit; }
 .ck-probes b { color: var(--ink); }
 .ck-data .links { margin-top: 10px; display: flex; gap: 18px; }
 .ck-data .danger { color: var(--ck-bad); }
 
+/* pol: with the details folded, this opening is a few lines; wide, the page stays one column, 720px, centred, so no
+   side is left empty. The header still runs edge to edge. */
 @container app (min-width: 820px) {
-  .ck { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 32px; padding-left: 28px; padding-right: 28px; }
-  .ck-head { margin: 0 -28px; padding-left: 28px; padding-right: 28px; }
-  .ck-now { grid-row: span 3; align-self: start; }
-  .ck-data { grid-column: 2; }
+  .ck { grid-template-columns: minmax(0, 720px); justify-content: center; padding-left: 28px; padding-right: 28px; }
+  .ck-head { margin: 0 calc((720px - 100cqi) / 2); padding-left: calc((100cqi - 720px) / 2); padding-right: calc((100cqi - 720px) / 2); }
 }
