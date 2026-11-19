@@ -6,7 +6,7 @@
 //   node scripts/release-smoke.ts identity <file>
 //       makes a throwaway identity (keys and its did:zu genesis, not yet sent
 //       to any directory), writes it to <file>, prints its DID
-//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>]
+//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>] [--appointed <did>]
 //       read-only unless --write:
 //         the page answers 200 with HTML, /sw.js and /precache.json answer
 //         zu-svc answers; pol-city names the city; the city's DID document resolves in the directory
@@ -14,6 +14,7 @@
 //         --write: sends the identity's genesis to the directory, resolves it, asks to join the
 //         city, writes a record and reads it back through the host, and waits until the city
 //         has admitted the identity and made it coordinator (the config's `appoint`)
+//         --appointed: the city has made this DID coordinator exactly once (a restart signs nothing twice)
 //
 // --write changes the directory and the host it talks to. The production
 // deploy never passes it; only the rehearsal does, against its own throwaway
@@ -184,17 +185,31 @@ async function checkWrite(origin: string, directory: string, city: string, file:
   if (joined !== "ok") fail(`the host answered "${joined}" for the join`);
   await waitFor("the city admits and appoints the listed person", async () => {
     const roles = await query(origin, `to=${encodeURIComponent(city)}&type=${ROLE_TYPE}&all`);
-    const by = (kind: string) =>
-      roles.recs.some((h) => {
-        const body = h.body === null ? undefined : roles.blocks[h.body.toString()];
-        return h.by === city && body?.who === identity.did && body.kind === kind && body.ok === true;
-      });
-    return by("resident") && by("coordinator");
+    const admitted = roles.recs.some((h) => {
+      const body = h.body === null ? undefined : roles.blocks[h.body.toString()];
+      return h.by === city && body?.who === identity.did && body.kind === "resident" && body.ok === true;
+    });
+    return admitted && (await appointments(origin, city, identity.did)) === 1;
   });
   ok("the city admitted the listed person and made them coordinator");
 }
 
-async function check(origin: string, directory: string, headers: boolean, write: string | undefined): Promise<void> {
+/** How many times the city has signed `who` in as coordinator. */
+async function appointments(origin: string, city: string, who: string): Promise<number> {
+  const roles = await query(origin, `to=${encodeURIComponent(city)}&type=${ROLE_TYPE}&all`);
+  return roles.recs.filter((h) => {
+    const body = h.body === null ? undefined : roles.blocks[h.body.toString()];
+    return h.by === city && body?.who === who && body.kind === "coordinator" && body.ok === true;
+  }).length;
+}
+
+async function check(
+  origin: string,
+  directory: string,
+  headers: boolean,
+  write: string | undefined,
+  appointed: string | undefined,
+): Promise<void> {
   await checkPage(origin, headers);
   await expectStatus(`${origin}/.well-known/zu-svc`, 200);
   ok("zu-svc 200");
@@ -205,17 +220,22 @@ async function check(origin: string, directory: string, headers: boolean, write:
   if (!JSON.stringify(doc.service ?? []).includes('"city"')) fail("the city's DID document has no #pol service of type city");
   ok("the city's DID document resolves, marked as a city");
   if (write !== undefined) await checkWrite(origin, directory, card.did, write);
+  if (appointed !== undefined) {
+    const n = await appointments(origin, card.did, appointed);
+    if (n !== 1) fail(`the city has appointed ${appointed} ${n} times, expected once`);
+    ok("the listed coordinator is appointed once");
+  }
 }
 
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { directory: { type: "string" }, headers: { type: "boolean" }, write: { type: "string" } },
+    options: { directory: { type: "string" }, headers: { type: "boolean" }, write: { type: "string" }, appointed: { type: "string" } },
   });
   const [command, target] = positionals;
   if (command === "identity" && target !== undefined) return makeIdentity(target);
   if (command === "check" && target !== undefined && values.directory !== undefined) {
-    return check(target.replace(/\/$/, ""), values.directory.replace(/\/$/, ""), values.headers === true, values.write);
+    return check(target.replace(/\/$/, ""), values.directory.replace(/\/$/, ""), values.headers === true, values.write, values.appointed);
   }
   console.error(
     "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>]",
