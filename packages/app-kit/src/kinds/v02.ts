@@ -8,28 +8,31 @@
 //              author's device would sign (it carries v02: { id, at, cut? }),
 //              the V0.2 record ids it came from, and, for ev/event only,
 //              whether V0.2 listed the event on the city's public calendar.
-//   v02/from   by a person's DID, to the city; key: their V0.2 identity id;
-//              body { id, statement }: the person continues the old identity.
+//   v02/link   by the city, to the city; key: a V0.2 identity id; body
+//              { id, did }: the city has checked that this DID continues
+//              the old identity (the person's own v02/from, whose statement
+//              by the old key only the host can verify).
 //
 // An entry reads as an item of its kind (Item<T>), by the author's stand-in
 // `did:v02:<id>` (people inside the body are written the same way), marked
 // `archived`. It counts only when the city signed it. It goes away once its
 // author signs the record again: a real record of the same type whose
-// body's v02.id is the entry's, signed by the DID the author's v02/from
-// names (for site/card: any card of theirs at the same key). A ref to an entry that went away leads to the record that took its
+// body's v02.id is the entry's, signed by the DID the city's v02/link names
+// for the author (for site/card: any card of theirs at the same key). A ref to an entry that went away leads to the record that took its
 // place (`here`); a stand-in leads to the DID it continues as (`links`).
 //
-// What the app compartment cannot check is the old key's statement inside a
-// v02/from (V0.2's own signature rules, packages/upgrade): a link counts by
-// its shape, and the earliest for an old identity wins, as the host's own
-// reading does among the links that verify.
+// The app compartment cannot check the old key's statement inside a person's
+// v02/from (V0.2's own signature rules, packages/upgrade), and a link taken
+// by its shape could be claimed by anyone first. So only the city's word
+// counts here: the host verifies each v02/from and signs a v02/link for the
+// one that holds (the earliest, when two verify).
 
 import type { HeldRecord } from "@pol/device";
 import type { AppServices } from "../context.ts";
 import type { Item, RecordType } from "../record.ts";
 
 export const AS_TYPE = "v02/as";
-export const FROM_TYPE = "v02/from";
+export const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
 /** The record types other records point at by ref, whose refs `here` follows. */
@@ -51,13 +54,13 @@ export function oldIdOf(did: string): string | undefined {
 }
 export const isStandIn = (did: string): boolean => oldIdOf(did) !== undefined;
 
-/** Who continues which V0.2 identity, from the city's v02/from records. */
+/** Who continues which V0.2 identity, from the city's v02/link records. */
 export interface V02Links {
   /** The DID a stand-in's person signs with now; any other DID, and a stand-in nobody continues, as it is. */
   did(did: string): string;
   /** A ref `<did>~<key>` with its DID taken through `did`. */
   ref(ref: string): string;
-  /** The V0.2 identity a DID continues, when its v02/from is the one that counts for that identity. */
+  /** The V0.2 identity a DID continues, as the city says. */
   old(did: string): string | undefined;
 }
 
@@ -66,17 +69,19 @@ const splitRef = (text: string): [string, string] | undefined => {
   return at > 0 && at < text.length - 1 ? [text.slice(0, at), text.slice(at + 1)] : undefined;
 };
 
-/** The links the city's v02/from records make: for each old identity, the earliest that has the shape. */
+/** The links the city vouches for: for each old identity, the DID in the newest v02/link the city itself signed. */
 export function linksOf(held: readonly HeldRecord[], city: string): V02Links {
   const best = new Map<string, { did: string; at: number; cid: string }>();
   for (const r of held) {
     const { header, body } = r;
-    if (header.type !== FROM_TYPE || header.to !== city || !V02_ID.test(header.key) || body?.id !== header.key) continue;
-    if (!header.by.startsWith("did:") || isStandIn(header.by)) continue;
+    if (header.type !== LINK_TYPE || header.by !== city || header.to !== city) continue;
+    if (!V02_ID.test(header.key) || body?.id !== header.key) continue;
+    const did = body.did;
+    if (typeof did !== "string" || !did.startsWith("did:") || isStandIn(did)) continue;
     const at = Number(header.at);
     const cid = r.cid.toString();
     const was = best.get(header.key);
-    if (!was || at < was.at || (at === was.at && cid < was.cid)) best.set(header.key, { did: header.by, at, cid });
+    if (!was || at > was.at || (at === was.at && cid > was.cid)) best.set(header.key, { did, at, cid });
   }
   const olds = new Map<string, { id: string; at: number }>();
   for (const [id, x] of best) {
@@ -165,8 +170,11 @@ function moveRefs(type: string, key: string, body: Record<string, unknown>, here
  */
 export async function readV02(store: AppServices["store"], city: string, follow: readonly string[] = REFERRED): Promise<V02Archive> {
   if (city === "") return emptyArchive();
-  const [held, froms] = await Promise.all([store.query({ type: AS_TYPE, to: city, by: city }), store.query({ type: FROM_TYPE, to: city })]);
-  const links = linksOf(froms, city);
+  const [held, vouched] = await Promise.all([
+    store.query({ type: AS_TYPE, to: city, by: city }),
+    store.query({ type: LINK_TYPE, to: city, by: city }),
+  ]);
+  const links = linksOf(vouched, city);
   let dropped = 0;
   const byType = new Map<string, Entry[]>();
   for (const h of held) {

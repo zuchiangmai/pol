@@ -17,9 +17,11 @@
 //      stand-ins, so apps show the city as V0.2 did until authors sign;
 //   5b. the apps V0.2 installed without a record, as app/default, where no
 //      one has signed one at that path;
-//   6. admissions: when a person on the roster joins with a v02/from link
-//      that holds, the city admits them and gives them their roles back,
-//      once each (specs/city.md rule 2);
+//   6. links and admissions: for each v02/from link that holds the city
+//      says so in a v02/link, which apps read (they cannot verify the old
+//      key's statement); when a person on the roster joins with such a
+//      link, the city admits them and gives them their roles back, once
+//      each (specs/city.md rule 2);
 //   7. the rest waits for its authors: GET /.well-known/pol-upgrade/v02/<id>
 //      gives a person's public V0.2 records, and those they refer to, for
 //      their own device to verify, convert and sign.
@@ -76,6 +78,7 @@ import {
   type KeptFile,
   type KeyCheck,
   keyCheckOf,
+  LINK_TYPE,
   LINK_WHY,
   type LinkRefusal,
   POL,
@@ -403,9 +406,21 @@ export function apply(ctx: Context, config: Config): void {
     return new Map([...found].map(([id, x]) => [id, x.did]));
   };
 
-  /** Pass 6: admits each person on the roster who joined with a link that holds, then gives back their roles, once each. */
+  /**
+   * Pass 6: says, as the city, which DID continues each old identity (v02/link, for apps, which cannot verify a
+   * v02/from); admits each person on the roster who joined with a link that holds, then gives back their roles,
+   * once each.
+   */
   const admitAll = async (): Promise<void> => {
-    for (const [oldId, did] of successors()) {
+    const links = successors();
+    const words = await whileBusy(
+      [...links].map(([oldId, did]) => ({ type: LINK_TYPE, key: oldId, body: { id: oldId, did } })),
+      keepAsCity,
+    );
+    words.forEach((w, i) => {
+      if (w !== "ok" && w !== "same") log.warn("the city's word on who continues %s was not kept: %s", [...links.keys()][i], w);
+    });
+    for (const [oldId, did] of links) {
       const roles = memberRoles.get(oldId);
       if (!roles) continue;
       if (!cities.state(cityDid).residents.has(did)) {

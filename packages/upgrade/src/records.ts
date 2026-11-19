@@ -7,6 +7,11 @@
 //   v02/from     by a person's did:zu, to the city; key: their V0.2 identity
 //                number. The person's two-way link: their old key's statement
 //                naming the new DID, inside a record the new DID signs.
+//   v02/link     by the city, to the city; key: a V0.2 identity number; body
+//                { id, did }. The city's word that this DID continues the old
+//                identity: the v02/from that holds (the earliest, when two
+//                do). Apps cannot verify a v02/from themselves, so they read
+//                this (packages/app-kit kinds/v02.ts).
 //   v02/as       by the city, to the city; key: asKey(author, type, key). The
 //                city's reading of one V0.2 record in V0.3's shape: the record
 //                its author would sign on upgrading, with people named by
@@ -27,6 +32,7 @@ export const ARCHIVE_TYPE = "v02/record";
 export const ROSTER_TYPE = "v02/roster";
 export const FROM_TYPE = "v02/from";
 export const AS_TYPE = "v02/as";
+export const LINK_TYPE = "v02/link";
 /** The V0.2 type of the statement an old key signs, naming the new DID. */
 export const SUCCESSOR = "id/successor";
 /** Above this many bytes, the original text goes to a blob rather than into the body (a body is at most 1 MiB). */

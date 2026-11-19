@@ -80,7 +80,8 @@ const event = (title: string, extra: Record<string, unknown> = {}) => ({
   about: "",
   ...extra,
 });
-const from = (did: string, id: string): Row => ({ type: "v02/from", by: did, key: id, body: { id, statement: new Uint8Array(1) } });
+/** The city's word that `did` continues the V0.2 identity `id` (v02/link); `by` is the city unless a test says otherwise. */
+const from = (did: string, id: string, by = CITY): Row => ({ type: "v02/link", by, key: id, body: { id, did } });
 const oldEvent = entry("ev/event", "talk", A, event("旧活动"), { id: "e1", listed: true });
 const oldJoin = entry("ev/join", `${standIn(A)}~talk`, B, {}, { id: "j1" });
 
@@ -144,6 +145,16 @@ test("any card of their own takes the place of the archived card, with or withou
   const v02 = await readV02(store, CITY, []);
   const real = await Cards.list(store, { to: CITY, key: "card" });
   expect(v02.with(Cards, real).map((c) => [c.by, c.body.name])).toEqual([[X, "新阿"]]);
+});
+
+test("only the city's word links an old identity to a DID: a link signed by anyone else changes nothing", async () => {
+  const again: Row = { type: "ev/event", by: STRANGER, key: "talk", body: { ...event("冒领"), v02: { id: "e1", at: 500 } } };
+  // A stranger says they continue A, and signs A's event again: the entry stays, and the stranger's record is their own.
+  const cal = await readCalendar(storeOf([oldEvent, from(STRANGER, A, STRANGER), again]), city);
+  expect(cal.filter((e) => e.archived).map((e) => e.ref)).toEqual([`${standIn(A)}~talk`]);
+  const v02 = await readV02(storeOf([from(STRANGER, A, STRANGER)]), CITY);
+  expect(v02.links.did(standIn(A))).toBe(standIn(A));
+  expect(v02.links.old(STRANGER)).toBeUndefined();
 });
 
 test("an event V0.2 took in from elsewhere gives way to the city's own record of the same source, while the city stands by it", async () => {

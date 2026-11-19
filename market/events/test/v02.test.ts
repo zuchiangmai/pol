@@ -70,7 +70,7 @@ test("once its host signs it again, the host's record takes its place and a real
   const device = start(events, { me: ME, residents: [ME, HOST], now: NOW });
   archive(device, "ev/event", "talk", A, body("旧版活动"), "e1", true);
   archive(device, "ev/join", OLD, B, {}, "j1");
-  device.seed(HOST, { type: "v02/from", key: A, to: CITY, body: { id: A, statement: new Uint8Array(1) } });
+  device.seed(CITY, { type: "v02/link", key: A, to: CITY, body: { id: A, did: HOST } });
   device.seed(HOST, { type: "ev/event", key: "talk", to: CITY, body: { ...body("旧版活动"), v02: { id: "e1", at: NOW - 86_400_000 } } });
   const api = await apiOn(device);
   const id = `${HOST}~talk`;

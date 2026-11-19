@@ -104,7 +104,7 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
   const store = storeOf([
     archived("site/card", "card", A, card("老阿"), "c-a"),
     archived("site/card", "card", B, card("老贝"), "c-b"),
-    { type: "v02/from", by: X, key: B, at: 20, body: { id: B, statement: new Uint8Array(1) } },
+    { type: "v02/link", by: CITY, key: B, at: 20, body: { id: B, did: X } },
     { type: "site/card", by: C, key: "card", at: 30, body: card("小丙") },
   ]);
   root = new Context();

@@ -17,7 +17,7 @@
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import { AS_TYPE, Cards, FROM_TYPE, isStandIn, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
+import { AS_TYPE, Cards, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
 import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, SlotService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
@@ -299,7 +299,7 @@ export class UiService extends Service {
     };
 
     // Names, in this order: the name on the person's own card (site/card, key "card"); the name on the card the
-    // city keeps from their V0.2 identity (kinds/v02.ts: a stand-in's own, or the one a DID's v02/from continues);
+    // city keeps from their V0.2 identity (kinds/v02.ts: a stand-in's own, or the one the city's v02/link says a DID continues);
     // the name of their space in the city; else the short form. Asked once for each person and kept until a card,
     // an archive entry, a link or a garden name changes; then every name is asked again and the views are told
     // through os.circle.on.
@@ -319,7 +319,7 @@ export class UiService extends Service {
       const city = cityView()?.did ?? "";
       if (!store || city === "") return Promise.resolve(NO_CARDS);
       if (!unwatchNames) {
-        const offs = ["site/card", AS_TYPE, FROM_TYPE, "garden/name"].map((type) => store.watch({ type }, forget));
+        const offs = ["site/card", AS_TYPE, LINK_TYPE, "garden/name"].map((type) => store.watch({ type }, forget));
         unwatchNames = () => {
           for (const off of offs) off();
         };

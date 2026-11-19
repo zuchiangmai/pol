@@ -27,7 +27,7 @@ import {
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { continueAs, type OldIdentity, type UpgradeService } from "../src/device.ts";
-import { FROM_TYPE } from "../src/records.ts";
+import { FROM_TYPE, LINK_TYPE } from "../src/records.ts";
 import { oldCity, writeKeep } from "./city.ts";
 
 const apps: App[] = [];
@@ -196,6 +196,10 @@ test("a person continues offline; their records reach the city later and the cit
   });
   const cities = host.ctx.get("cities") as CitiesService;
   await vi.waitFor(() => expect(cities.state(city).residents.has(continued.did)).toBe(true), { timeout: 20_000, interval: 100 });
+
+  // The city says who continues the old identity, for apps, which cannot check the old key's statement themselves.
+  const vouched = host.ctx.get("records")?.storage.existing(city)?.atPath(LINK_TYPE, oldIdentity.id) ?? [];
+  expect(vouched.map((r) => r.header.by)).toEqual([city]);
 
   // A second device with the same old key finds the link and takes the same DID. Its upgrade row is the
   // bundle's, with no V0.2 city: it reads which one from the roster the city signed.

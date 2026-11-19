@@ -52,7 +52,7 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   expect(device.records("arc/comment")[0]?.body).toEqual({ item: OLD, text: "新评论" });
 
   // Its author upgrades and signs it again: the archived one gives way, both comments stay with the new record.
-  device.seed(AUTHOR, { type: "v02/from", key: A, to: CITY, body: { id: A, statement: new Uint8Array(1) } });
+  device.seed(CITY, { type: "v02/link", key: A, to: CITY, body: { id: A, did: AUTHOR } });
   device.seed(AUTHOR, {
     type: "arc/item",
     key: "n1",
