@@ -531,11 +531,8 @@ export function apply(ctx: Context, config: Config): void {
       { class: "card", onClick: () => go(pageOf(l)) },
       appIcon(l),
       v("h4", {}, titleOf(l)),
-      v(
-        "span",
-        { class: "by" },
-        l.publisher === POL ? tW("随 pol · {version}", { version: l.version }) : `${short(l.publisher)} · ${ago(l.at)}`,
-      ),
+      // A resident's app says who published it and when; one that came with pol has neither (its page says how it came).
+      l.publisher !== POL && v("span", { class: "by" }, `${short(l.publisher)} · ${ago(l.at)}`),
       v("p", {}, summaryOf(l)),
       v(
         "div",
@@ -870,6 +867,8 @@ export function apply(ctx: Context, config: Config): void {
     const coordinator = isCoordinator();
     const down = s.market?.takenDown.has(l.id) ?? false;
     const byDefault = s.market?.defaults.has(l.id) ?? false;
+    const updated = ago(l.at);
+    const services = v("div", {}, v("h5", {}, tW("服务")), servicesPart(l));
     return v(
       "div",
       { class: "app" },
@@ -897,6 +896,7 @@ export function apply(ctx: Context, config: Config): void {
             ),
           // As in V0.2's workshop: an installed app's main button opens it (the shell follows the link without loading the page again).
           installed && v("a", { class: "btn accent lg", href: `/app/${l.id}` }, tKiln("打开", { $ctx: "按钮：打开这个应用" })),
+          // While the install card is open, its 安装 is the one main button on the screen: this one is not drawn.
           installed
             ? v(
                 "button",
@@ -910,17 +910,18 @@ export function apply(ctx: Context, config: Config): void {
                 },
                 tKiln("卸载"),
               )
-            : v(
-                "button",
-                {
-                  class: "btn accent lg",
-                  disabled: missingServices(l).length > 0,
-                  onClick: () => {
-                    s.installing = true;
+            : !s.installing &&
+                v(
+                  "button",
+                  {
+                    class: "btn accent lg",
+                    disabled: missingServices(l).length > 0,
+                    onClick: () => {
+                      s.installing = true;
+                    },
                   },
-                },
-                tKiln("安装", { $ctx: "按钮：装上这个应用" }),
-              ),
+                  tKiln("安装", { $ctx: "按钮：装上这个应用" }),
+                ),
         ),
       ),
       s.admin &&
@@ -966,12 +967,13 @@ export function apply(ctx: Context, config: Config): void {
       installed?.waiting && updateCard(l, installed.waiting),
       s.installing && !installed && confirmCard(l),
       err(s.error),
+      // Each fact once: who published the app and how it came are in the 作者 block below; an app that came with pol
+      // has no time of its own, so no 更新.
       v(
         "div",
         { class: "facts" },
-        fact(tKiln("作者"), short(l.publisher)),
         fact(tKiln("版本"), l.version),
-        fact(tW("更新"), ago(l.at) || tW("随 pol 发布")),
+        updated !== "" && fact(tW("更新"), updated),
         fact(tKiln("来源", { $ctx: "应用页：这个应用由哪座城托管，或是内置应用" }), workshopOf(s.city)),
         fact("ID", `${l.id.slice(0, 4)}…${l.id.slice(-4)}`, true),
       ),
@@ -979,24 +981,28 @@ export function apply(ctx: Context, config: Config): void {
         "div",
         { class: "cols" },
         // No 介绍 here: a listing says what the app does in its summary alone, which the tagline above says already.
+        // 历史版本 only when there is more than one: a single version is the 版本 above. Without it, 服务 takes the
+        // wide column and 作者 stays at the side.
         v(
           "div",
           { class: "main" },
-          v(
-            "div",
-            {},
-            v("h5", {}, tKiln("历史版本")),
-            v(
-              "div",
-              { class: "versions" },
-              versions.map((x) => v("div", { class: "ver" }, v("b", {}, x.version), v("span", {}, x.notes), v("span", {}, ago(x.at)))),
-            ),
-          ),
+          versions.length > 1
+            ? v(
+                "div",
+                {},
+                v("h5", {}, tKiln("历史版本")),
+                v(
+                  "div",
+                  { class: "versions" },
+                  versions.map((x) => v("div", { class: "ver" }, v("b", {}, x.version), v("span", {}, x.notes), v("span", {}, ago(x.at)))),
+                ),
+              )
+            : services,
         ),
         v(
           "div",
           { class: "side" },
-          v("div", {}, v("h5", {}, tW("服务")), servicesPart(l)),
+          versions.length > 1 && services,
           v(
             "div",
             {},

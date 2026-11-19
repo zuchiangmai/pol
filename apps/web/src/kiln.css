@@ -361,6 +361,11 @@ svg {
   font-weight: 650;
   align-self: end;
 }
+/* A card with no line under its name (an app that came with pol): the name stands level with the icon. */
+.card h4:has(+ p) {
+  grid-row: span 2;
+  align-self: center;
+}
 .card .by {
   font-size: 0.78rem;
   color: var(--muted);
