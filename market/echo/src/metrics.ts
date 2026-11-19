@@ -1,7 +1,8 @@
 // 回声's numbers, with V0.2's definitions (sibian-os src/lib/echo.js and the
 // tally of src/lib/ev.js), on pol's records. Pure: the same records give the
-// same numbers. Days are calendar days in a zone `zone` minutes ahead of UTC:
-// pol's events carry no time zone of their own, so it is the viewer's.
+// same numbers. Days are calendar days in a zone `zone` minutes ahead of UTC
+// (the viewer's: the compartment has no time zone database; the page counts
+// days in the event's own zone, V0.2's lib/echo.js dayOf).
 
 import type { EchoEvent, EchoHeard, EchoPoint, EchoSeats, EchoSummary, EchoWho } from "@pol/app-kit/views/echo";
 
@@ -84,18 +85,20 @@ export function points(e: Pick<EchoEvent, "start">, city: readonly Heard[], hear
 /**
  * Who signed up and who came, each person once. V0.2's definitions on pol's
  * records: a sign-up counts when it was made before the start (sign-ups close
- * at the start); a check-in is one the host signed (pol's ev/seen). The
+ * at the start); a check-in is one a host signed (pol's ev/seen, as the events
+ * kind's checkedIn reads them), by scanning the person's code or by hand. The
  * rate's denominator is those signed up at the start; a walk-in is someone
  * checked in who had not signed up by then.
  */
 export function seatsOf(
   start: number,
   joins: readonly { readonly by: string; readonly at: number }[],
-  seen: readonly string[],
+  seen: readonly { readonly who: string; readonly how?: "scan" | "manual" | undefined }[],
   max = 60,
 ): EchoSeats {
   const registered = new Set(joins.filter((j) => j.at < start).map((j) => j.by));
-  const came = new Set(seen);
+  const came = new Set(seen.map((x) => x.who));
+  const scan = new Set(seen.filter((x) => x.how === "scan").map((x) => x.who)).size;
   const people = new Set([...registered, ...came]);
   const walk = [...came].filter((who) => !registered.has(who)).length;
   const all = people.size;
@@ -103,9 +106,8 @@ export function seatsOf(
     all,
     came: came.size,
     walk,
-    // pol has no tickets to scan: every check-in is the host's, by hand.
-    scan: 0,
-    manual: came.size,
+    scan,
+    manual: came.size - scan,
     registered: registered.size,
     rate: registered.size > 0 ? (came.size - walk) / registered.size : null,
     absent: all - came.size,

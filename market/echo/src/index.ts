@@ -23,13 +23,14 @@ import {
 import { echoOf } from "./echo.ts";
 
 export const name = "echo";
-export const inject = [...PAGE_SERVICES, "data"] as const;
+// The city's AI writes the web queries a coordinator previews; without it the rest works and says so.
+export const inject = { required: [...PAGE_SERVICES, "data"], optional: ["svc.ai"] } as const;
 export const grants: Grants = {
   keys: { types: ["echo/cat", "echo/plan", "arc/item", "arc/hide"] },
   data: { read: ["echo/pref", "echo/note"], write: ["echo/pref", "echo/note"] },
 };
 
-type Ctx = AppContext<(typeof inject)[number]>;
+type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 
 interface State {
   events: Happening[];

@@ -16,28 +16,34 @@ test("the first row: sign-ups before the start, check-ins by the host, walk-ins,
     // Signed up at the start or after: sign-ups close at the start, so it does not count.
     { by: "late", at: START },
   ];
-  // Seen twice counts once; "late" and "w" had not signed up by the start: walk-ins.
-  const seats = seatsOf(START, joins, ["a", "b", "a", "late", "w"]);
+  // Seen twice counts once; "late" and "w" had not signed up by the start: walk-ins. "b" was scanned in.
+  const seats = seatsOf(START, joins, [
+    { who: "a" },
+    { who: "b", how: "scan" },
+    { who: "a", how: "manual" },
+    { who: "late" },
+    { who: "w" },
+  ]);
   expect(seats).toEqual({
     n: 5,
     fill: 4,
     all: 5,
     came: 4,
     walk: 2,
-    scan: 0,
-    manual: 4,
+    scan: 1,
+    manual: 3,
     registered: 3,
     // (came - walk) / registered: two of the three who signed up came.
     rate: 2 / 3,
     absent: 1,
   });
   // Nobody signed up: no rate.
-  expect(seatsOf(START, [], ["w"]).rate).toBeNull();
+  expect(seatsOf(START, [], [{ who: "w" }]).rate).toBeNull();
   // More people than seats: the row is scaled to the seats, taken in proportion.
   const many = seatsOf(
     START,
     Array.from({ length: 120 }, (_, i) => ({ by: `p${i}`, at: START - DAY })),
-    Array.from({ length: 30 }, (_, i) => `p${i}`),
+    Array.from({ length: 30 }, (_, i) => ({ who: `p${i}` })),
   );
   expect(many).toMatchObject({ n: 60, fill: 15, all: 120, came: 30, absent: 90, rate: 0.25 });
 });
