@@ -45,7 +45,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
-import { openRecordDb, type RecordDb, type StoredRecord, type StoredSet } from "./record-db.ts";
+import { isLogRow, logRowId, openRecordDb, type RecordDb, type StoredRecord, type StoredSet } from "./record-db.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -414,9 +414,15 @@ export class RecordClient extends Service implements AppFacing {
 
   /** The sets this device has read from its host in full. */
   sets(): StoredSet[] {
-    return [...this.m.sets.values()];
+    return [...this.m.sets.values()].filter((set) => !isLogRow(set.id));
   }
 
+  /** How far this device has read a city's log (sync.ts); undefined before it first did. */
+  cityLog(city: string): StoredSet | undefined {
+    return this.m.sets.get(logRowId(city));
+  }
+
+  /** Keeps a set as read, or the row of a city's log (`logRowId`). */
   async markSynced(set: StoredSet): Promise<void> {
     this.m.sets.set(set.id, set);
     await this.db.putSet(set);
