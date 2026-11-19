@@ -1,135 +1,372 @@
+// What 黑客松 hands to its views: one hackathon folded from the records by
+// V0.2's rules, read at once, and actions that are refused here when the
+// person may not take them.
+
 import { ref } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
+import type { HackEvent, HackProjectInput } from "@pol/app-kit/views/hack";
 import { expect, test } from "vitest";
+import type { Desk } from "../src/desk.ts";
 import * as hack from "../src/index.ts";
 
 const CITY = "did:zu:city";
-const ADA = "did:zu:ada"; // the host, a coordinator
-const BOB = "did:zu:bob"; // a judge
-const CAROL = "did:zu:carol"; // a judge
-const DAN = "did:zu:dan"; // joined the event
-const MALLORY = "did:zu:mallory";
-const EVENT = ref(ADA, "hk");
+const HOST = "did:zu:host"; // the event's host, a coordinator
+const TEAM_A = "did:zu:team-a"; // coming; hands in a project
+const TEAM_B = "did:zu:team-b"; // coming; invited into it
+const TEAM_C = "did:zu:team-c"; // coming; hands in another
+const JUDGE_1 = "did:zu:judge-1";
+const JUDGE_2 = "did:zu:judge-2";
+const STRANGER = "did:zu:stranger";
+const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
+const EVENT = ref(HOST, "hk");
 
-// The test device puts only the current person in office, so everyone who
-// looks is a curator who approved the event: it is on for each of them.
-function city() {
-  const device = start(hack, { me: ADA, roles: ["coordinator"], now: NOW });
-  const body = { title: "周末黑客松", start: NOW, end: NOW + 48 * 3_600_000, place: "工坊", about: "" };
-  device.seed(ADA, { type: "ev/event", key: "hk", to: CITY, body });
-  for (const who of [BOB, CAROL, DAN, MALLORY]) device.seed(who, { type: "ev/review", key: EVENT, to: CITY, body: { ok: true } });
-  device.seed(DAN, { type: "ev/join", key: EVENT, to: CITY, body: {} });
-  return device;
+function city(options: { offline?: boolean } = {}) {
+  const device = start(hack, { me: HOST, roles: ["coordinator"], now: NOW, ...options });
+  device.office("coordinator", [HOST]);
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "hk",
+    to: CITY,
+    at: NOW - HOUR,
+    body: { title: "周末黑客松", start: NOW, end: NOW + 48 * HOUR, place: "工坊", about: "" },
+  });
+  for (const who of [TEAM_A, TEAM_B, TEAM_C, JUDGE_1])
+    device.seed(who, { type: "ev/join", key: EVENT, to: CITY, at: NOW - HOUR, body: {} });
+  const api = device.shown()?.api as Desk;
+  expect(device.shown()?.view).toBe("hack");
+  return { device, api };
 }
 
-test("a host opens a hackathon, a participant submits, judges score, the host publishes the ranking", async () => {
-  const device = city();
-  await device.open();
-  expect(await device.text()).toContain("还没有黑客松。");
-  await device.click("开设");
-  expect(device.path()).toBe(`setup/${EVENT}`);
-  await device.fill("评分项 1", "创意");
-  await device.click("添加评分项");
-  await device.fill("评分项 2", "完成度");
-  await device.click("添加评分项");
-  await device.click("移除");
-  await device.fill("评委", `${BOB}\n${CAROL}\n`);
-  await device.click("保存");
-  expect(device.records("hack/setup")[0]?.header.key).toBe(EVENT);
-  expect(device.records("hack/setup")[0]?.body).toEqual({ criteria: ["创意", "完成度"], judges: [BOB, CAROL], open: true });
-  expect(device.path()).toBe(`h/${EVENT}`);
-  expect(await device.text()).toContain("还没有项目。");
+const eventOf = (api: Desk): HackEvent => {
+  const e = api.world().get(EVENT);
+  if (!e) throw new Error("the event was not read");
+  return e;
+};
+const project = (title: string, team: string[] = []): HackProjectInput => ({ title, line: "", about: "", team, links: [], files: [] });
+const criteria = [
+  { name: "创意", w: 2 },
+  { name: "完成度", w: 1 },
+];
 
-  device.as(DAN, ["curator"]);
-  await device.open();
-  await device.click("提交项目");
-  expect(device.path()).toBe(`new/${EVENT}`);
-  await device.fill("项目名", "共享厨房排班");
-  await device.fill("介绍", "谁做饭，一眼看清。");
-  await device.fill("链接", "javascript:alert(1)");
-  expect(await device.text()).toContain("要以 http:// 或 https:// 开头");
-  await device.fill("链接", "https://example.org/kitchen");
-  await device.fill("其他成员", "did:zu:erin");
-  await device.click("提交");
-  const [project] = device.records("hack/project");
-  expect(project?.body).toEqual({
+test("a host sets up, teams hand in, judges mark, and the ranking is the judges' weighted means", async () => {
+  const { device, api } = city();
+  await api.refresh();
+  const e = eventOf(api);
+  expect(api.state(e).on).toBe(false);
+  expect(api.runs(e)).toBe(true);
+  await api.setup(e, { on: true, mode: "score", criteria, judges: [JUDGE_1, JUDGE_2], due: NOW + 24 * HOUR, team: 3 });
+  expect(device.records("hack/setup")[0]?.body).toEqual({
+    criteria: ["创意", "完成度"],
+    weights: [2, 1],
+    judges: [JUDGE_1, JUDGE_2],
+    open: true,
+    on: true,
+    mode: "score",
+    due: NOW + 24 * HOUR,
+    team: 3,
+  });
+  const x0 = api.state(eventOf(api));
+  expect(x0.on).toBe(true);
+  expect(x0.criteria).toEqual(criteria);
+  expect(x0.publishers).toEqual([HOST]);
+
+  device.as(TEAM_A);
+  await api.refresh();
+  expect(api.canSubmit(eventOf(api))).toBe(true);
+  const kitchen = await api.submit(eventOf(api), {
+    ...project("共享厨房", [TEAM_B]),
+    line: "谁做饭，一眼看清",
+    links: [
+      { url: "https://example.org/kitchen", name: "" },
+      { url: "javascript:alert(1)", name: "" },
+    ],
+  });
+  expect(kitchen.startsWith(`${TEAM_A}~`)).toBe(true);
+  expect(device.records("hack/project")[0]?.body).toMatchObject({
     event: EVENT,
-    title: "共享厨房排班",
-    about: "谁做饭，一眼看清。",
+    title: "共享厨房",
+    line: "谁做饭，一眼看清",
+    members: [TEAM_A, TEAM_B],
+    links: [{ url: "https://example.org/kitchen", name: "" }],
     link: "https://example.org/kitchen",
-    members: [DAN, "did:zu:erin"],
   });
-  const projectRef = ref(DAN, project?.header.key ?? "");
-  expect(await device.text()).toContain("共享厨房排班");
-  await device.click("评分");
-  expect(await device.text()).toContain("只有评委评分。");
-  await device.click("结果");
-  expect(await device.text()).toContain("尚未公布。");
+  // In a project already: no second one.
+  expect(api.canSubmit(eventOf(api))).toBe(false);
+  await expect(api.submit(eventOf(api), project("另一个"))).rejects.toThrow("你已在一个项目中");
 
-  // The page reads again when Bob saves, so these are there before he does.
-  device.seed(CAROL, { type: "hack/score", key: projectRef, to: CITY, body: { scores: [6, 4] } });
-  // Not a judge: this score must not move the average.
-  device.seed(MALLORY, { type: "hack/score", key: projectRef, to: CITY, body: { scores: [10, 10] } });
-  device.as(BOB, ["curator"]);
-  await device.open();
-  await device.click("评分");
-  await device.fill("创意", "8");
-  await device.fill("完成度", "11");
-  await expect(device.click("保存")).rejects.toThrow();
-  await device.fill("完成度", "6");
-  await device.click("保存");
-  const mine = device.records("hack/score").find((r) => r.header.by === BOB);
-  expect(mine?.header.key).toBe(projectRef);
-  expect(mine?.body).toEqual({ scores: [8, 6] });
-  expect(await device.text()).toContain("已评");
+  // Invited, not in it until they join.
+  device.as(TEAM_B);
+  await api.refresh();
+  let x = api.state(eventOf(api));
+  expect([...(x.byId.get(kitchen)?.members ?? [])]).toEqual([TEAM_A]);
+  await api.join(eventOf(api), kitchen);
+  x = api.state(eventOf(api));
+  expect([...(x.byId.get(kitchen)?.members ?? [])]).toEqual([TEAM_A, TEAM_B]);
 
-  device.as(ADA, ["coordinator"]);
-  await device.open();
-  await device.click("结果");
-  expect(await device.text()).toContain("12.0 分");
-  await device.click("公布名次");
-  expect(device.records("hack/rank")[0]?.body).toEqual({ order: [projectRef] });
+  device.as(TEAM_C);
+  device.tick(60_000);
+  const garden = await api.submit(eventOf(api), project("社区菜园"));
 
-  device.as(DAN, ["curator"]);
-  await device.open();
-  const text = await device.text();
-  expect(text).toContain("已公布");
-  expect(text).toContain("第 1 名");
-  expect(text).toContain("12.0 分");
-  expect(text).not.toContain("公布名次");
+  // Someone who is not a judge may not mark.
+  await expect(api.score(eventOf(api), garden, [5, 5])).rejects.toThrow("仅评委可评分");
+
+  device.as(JUDGE_1);
+  await api.refresh();
+  await api.score(eventOf(api), kitchen, [5, 3]);
+  await api.score(eventOf(api), garden, [3, 3]);
+  await expect(api.score(eventOf(api), garden, [6, 3])).rejects.toThrow();
+  device.as(JUDGE_2);
+  await api.score(eventOf(api), kitchen, [4, 4]);
+
+  device.as(HOST, ["coordinator"]);
+  await api.refresh();
+  x = api.state(eventOf(api));
+  // 共享厨房: (5·2+3)/3 = 13/3 and (4·2+4)/3 = 4, averaged; 社区菜园: 3 from one judge.
+  const rows = x.results();
+  expect(rows.map((r) => [r.title, r.place, r.judges])).toEqual([
+    ["共享厨房", 1, 2],
+    ["社区菜园", 2, 1],
+  ]);
+  expect(rows[0]?.score).toBeCloseTo((13 / 3 + 4) / 2, 9);
+  expect(rows[1]?.score).toBe(3);
+
+  // A team member cannot publish; the host can, once.
+  device.as(TEAM_A);
+  await expect(api.publish(eventOf(api))).rejects.toThrow();
+  device.as(HOST, ["coordinator"]);
+  await api.publish(eventOf(api));
+  expect(device.records("hack/open")[0]?.body).toEqual({ ids: [...x.scores.values()].map((s) => s.id) });
+  x = api.state(eventOf(api));
+  expect(x.open?.by).toBe(HOST);
+  await expect(api.publish(eventOf(api))).rejects.toThrow("已公布结果");
+
+  // A mark signed after publishing changes nothing, even when the judge's device lets it through.
+  device.seed(JUDGE_2, { type: "hack/score", key: garden, to: CITY, at: NOW + 2 * HOUR, body: { scores: [5, 5] } });
+  await api.refresh();
+  expect(
+    api
+      .state(eventOf(api))
+      .results()
+      .map((r) => r.judges),
+  ).toEqual([2, 1]);
 });
 
-test("a setup signed by someone other than the host opens nothing", async () => {
-  const device = city();
-  device.seed(MALLORY, { type: "hack/setup", key: EVENT, to: CITY, body: { criteria: ["创意"], judges: [MALLORY], open: true } });
-  device.as(DAN, ["curator"]);
-  await device.open();
-  const text = await device.text();
-  expect(text).toContain("还没有黑客松。");
-  expect(text).not.toContain("开设");
-  await device.open(`setup/${EVENT}`);
-  expect(await device.text()).toContain("只有主办能设置。");
-});
-
-test("a project by someone who did not join and a ranking by a non-host are not honoured", async () => {
-  const device = city();
-  device.seed(ADA, { type: "hack/setup", key: EVENT, to: CITY, body: { criteria: ["创意"], judges: [BOB], open: false } });
-  device.seed(DAN, { type: "hack/project", key: "p1", to: CITY, body: { event: EVENT, title: "真项目", about: "", members: [DAN] } });
-  device.seed(MALLORY, {
-    type: "hack/project",
-    key: "p2",
+test("in rank mode the judges' orders are Borda points; equal points share a place, and nobody ranks their own project", async () => {
+  const { device, api } = city();
+  device.seed(HOST, {
+    type: "hack/setup",
+    key: EVENT,
     to: CITY,
-    body: { event: EVENT, title: "没报名的项目", about: "", members: [] },
+    at: NOW,
+    body: { criteria: [], judges: [JUDGE_1, JUDGE_2, TEAM_C], open: true, mode: "rank" },
   });
-  device.seed(MALLORY, { type: "hack/rank", key: EVENT, to: CITY, body: { order: [ref(MALLORY, "p2")] } });
-  device.as(MALLORY, ["curator"]);
-  await device.open(`h/${EVENT}`);
-  const text = await device.text();
-  expect(text).toContain("真项目");
-  expect(text).not.toContain("没报名的项目");
-  expect(text).toContain("提交已关闭。");
-  expect(text).not.toContain("提交项目");
-  await device.click("结果");
-  expect(await device.text()).toContain("尚未公布。");
+  device.seed(TEAM_A, {
+    type: "hack/project",
+    key: "a",
+    to: CITY,
+    at: NOW + 1,
+    body: { event: EVENT, title: "甲", about: "", members: [TEAM_A] },
+  });
+  device.seed(TEAM_B, {
+    type: "hack/project",
+    key: "b",
+    to: CITY,
+    at: NOW + 2,
+    body: { event: EVENT, title: "乙", about: "", members: [TEAM_B] },
+  });
+  device.seed(TEAM_C, {
+    type: "hack/project",
+    key: "c",
+    to: CITY,
+    at: NOW + 3,
+    body: { event: EVENT, title: "丙", about: "", members: [TEAM_C] },
+  });
+  const [a, b, c] = [ref(TEAM_A, "a"), ref(TEAM_B, "b"), ref(TEAM_C, "c")];
+  device.seed(JUDGE_1, { type: "hack/rank", key: EVENT, to: CITY, at: NOW + 10, body: { order: [a, b, c] } });
+  device.seed(JUDGE_2, { type: "hack/rank", key: EVENT, to: CITY, at: NOW + 10, body: { order: [b, a, c] } });
+  // A judge who is in 丙: their own project is left out of their order.
+  device.seed(TEAM_C, { type: "hack/rank", key: EVENT, to: CITY, at: NOW + 10, body: { order: [c, a, b] } });
+  await api.refresh();
+  const x = api.state(eventOf(api));
+  expect(x.mode).toBe("rank");
+  expect(x.criteria).toEqual([{ name: "", w: 1 }]);
+  const rows = x.results();
+  // 甲: 2+1+1 = 4; 乙: 1+2+0 = 3; 丙: 0+0 = 0, from two judges.
+  expect(rows.map((r) => [r.title, r.score, r.place, r.judges])).toEqual([
+    ["甲", 4, 1, 3],
+    ["乙", 3, 2, 3],
+    ["丙", 0, 3, 2],
+  ]);
+  expect(rows[0]?.by).toEqual([
+    { judge: JUDGE_1, rank: 1, points: 2 },
+    { judge: JUDGE_2, rank: 2, points: 1 },
+    { judge: TEAM_C, rank: 1, points: 1 },
+  ]);
+
+  // The judge in 丙 now ranks only 丙, which leaves them nothing. Equal points share a place; the tie goes to more judges, then to who handed in first.
+  device.seed(TEAM_C, { type: "hack/rank", key: EVENT, to: CITY, at: NOW + 20, body: { order: [c] } });
+  await api.refresh();
+  expect(
+    api
+      .state(eventOf(api))
+      .results()
+      .map((r) => [r.title, r.score, r.place]),
+  ).toEqual([
+    ["甲", 3, 1],
+    ["乙", 3, 1],
+    ["丙", 0, 3],
+  ]);
+});
+
+test("only what the rules honour counts: setups by others, late hand-ins, marks from non-judges, out of range or on one's own project", async () => {
+  const { device, api } = city();
+  // Not the host, not a coordinator: opens nothing.
+  device.seed(STRANGER, {
+    type: "hack/setup",
+    key: EVENT,
+    to: CITY,
+    at: NOW,
+    body: { criteria: ["创意"], judges: [STRANGER], open: true },
+  });
+  await api.refresh();
+  expect(api.state(eventOf(api)).on).toBe(false);
+  device.as(STRANGER);
+  await expect(api.setup(eventOf(api), { on: true, mode: "score", criteria, judges: [], due: NOW + HOUR, team: 5 })).rejects.toThrow(
+    "仅主办和本城协调者可设置",
+  );
+
+  // pol's first setup (no `on`, no `due`): on, closing when the event ends.
+  device.seed(HOST, {
+    type: "hack/setup",
+    key: EVENT,
+    to: CITY,
+    at: NOW + 1,
+    body: { criteria: ["创意"], judges: [JUDGE_1, TEAM_A], open: true },
+  });
+  device.seed(TEAM_A, {
+    type: "hack/project",
+    key: "a",
+    to: CITY,
+    at: NOW + 2,
+    body: { event: EVENT, title: "甲", about: "", members: [TEAM_A] },
+  });
+  // Not coming to the event: not a project.
+  device.seed(STRANGER, {
+    type: "hack/project",
+    key: "s",
+    to: CITY,
+    at: NOW + 2,
+    body: { event: EVENT, title: "外", about: "", members: [STRANGER] },
+  });
+  // After the deadline: not a project.
+  device.seed(TEAM_B, {
+    type: "hack/project",
+    key: "late",
+    to: CITY,
+    at: NOW + 49 * HOUR,
+    body: { event: EVENT, title: "迟", about: "", members: [TEAM_B] },
+  });
+  const a = ref(TEAM_A, "a");
+  device.seed(STRANGER, { type: "hack/score", key: a, to: CITY, at: NOW + 3, body: { scores: [5] } });
+  device.seed(TEAM_A, { type: "hack/score", key: a, to: CITY, at: NOW + 3, body: { scores: [5] } });
+  device.seed(JUDGE_1, { type: "hack/score", key: a, to: CITY, at: NOW + 3, body: { scores: [8] } });
+  await api.refresh();
+  let x = api.state(eventOf(api));
+  expect(x.on).toBe(true);
+  expect(x.due).toBe(NOW + 48 * HOUR);
+  expect(x.projects.map((p) => p.title)).toEqual(["甲"]);
+  expect(x.scores.size).toBe(0);
+  expect(x.results()[0]?.score).toBeNull();
+
+  device.seed(JUDGE_1, { type: "hack/score", key: a, to: CITY, at: NOW + 4, body: { scores: [4] } });
+  await api.refresh();
+  x = api.state(eventOf(api));
+  expect([...x.scores.keys()]).toEqual([`${JUDGE_1} ${a}`]);
+  expect(x.closed()).toBe(false);
+  device.tick(49 * HOUR);
+  expect(api.state(eventOf(api)).closed()).toBe(true);
+});
+
+test("each person is in one project: joining another moves them; leaving and withdrawing take effect", async () => {
+  const { device, api } = city();
+  device.seed(HOST, { type: "hack/setup", key: EVENT, to: CITY, at: NOW, body: { criteria: ["创意"], judges: [JUDGE_1], open: true } });
+  device.seed(TEAM_A, {
+    type: "hack/project",
+    key: "a",
+    to: CITY,
+    at: NOW - 20,
+    body: { event: EVENT, title: "甲", about: "", members: [TEAM_A, TEAM_C] },
+  });
+  device.seed(TEAM_B, {
+    type: "hack/project",
+    key: "b",
+    to: CITY,
+    at: NOW - 10,
+    body: { event: EVENT, title: "乙", about: "", members: [TEAM_B, TEAM_C] },
+  });
+  const [a, b] = [ref(TEAM_A, "a"), ref(TEAM_B, "b")];
+  device.as(TEAM_C);
+  await api.refresh();
+  await api.join(eventOf(api), a);
+  device.tick(1000);
+  await api.join(eventOf(api), b);
+  let x = api.state(eventOf(api));
+  expect(x.memberOf.get(TEAM_C)).toBe(b);
+  expect([...(x.byId.get(a)?.members ?? [])]).toEqual([TEAM_A]);
+  device.tick(1000);
+  await api.leave(eventOf(api), b);
+  expect(device.records("hack/join").map((r) => [r.header.key, r.body])).toEqual([[EVENT, { project: b, off: true }]]);
+  x = api.state(eventOf(api));
+  expect(x.memberOf.has(TEAM_C)).toBe(false);
+
+  // A member rewrites the whole project; the creator withdraws it.
+  device.as(TEAM_B);
+  await api.edit(eventOf(api), b, { ...project("乙二"), about: "改过" });
+  expect(api.state(eventOf(api)).byId.get(b)).toMatchObject({ title: "乙二", about: "改过", team: [] });
+  device.tick(1000);
+  await api.withdraw(eventOf(api), b);
+  expect(api.state(eventOf(api)).projects.map((p) => p.title)).toEqual(["甲"]);
+  await expect(api.edit(eventOf(api), b, project("再来"))).rejects.toThrow("未找到项目");
+});
+
+test("with no way to the city a project is kept on this device and says so; files and link cards wait for their services", async () => {
+  const { device, api } = city({ offline: true });
+  device.seed(HOST, { type: "hack/setup", key: EVENT, to: CITY, at: NOW, body: { criteria: ["创意"], judges: [JUDGE_1], open: true } });
+  device.as(TEAM_A);
+  await api.refresh();
+  const id = await api.submit(eventOf(api), project("离线项目"));
+  expect(api.state(eventOf(api)).byId.get(id)?.pending).toBe(true);
+  device.online(true);
+  await api.refresh();
+  expect(api.state(eventOf(api)).byId.get(id)?.pending).toBe(false);
+
+  await expect(api.keepDeck(new Uint8Array([37, 80, 68, 70]), "application/pdf")).rejects.toThrow("files are not carried yet");
+  await expect(api.deckBytes({ file: "0".repeat(64), size: 4, type: "application/pdf", name: "a.pdf" })).rejects.toThrow(
+    "files are not carried yet",
+  );
+  await expect(api.linkCard("https://example.org")).rejects.toThrow("link cards are not fetched yet");
+  expect(api.kind("application/pdf")).toBe("pdf");
+});
+
+test("the app's own page, where no views are drawn, lists the hackathons and their projects", async () => {
+  const { device } = city();
+  await device.open();
+  expect(await device.text()).toContain("暂无黑客松");
+
+  const { device: later } = city();
+  later.seed(HOST, { type: "hack/setup", key: EVENT, to: CITY, at: NOW, body: { criteria: ["创意"], judges: [JUDGE_1], open: true } });
+  later.seed(TEAM_A, {
+    type: "hack/project",
+    key: "a",
+    to: CITY,
+    at: NOW + 1,
+    body: { event: EVENT, title: "甲", about: "", members: [TEAM_A] },
+  });
+  await later.open();
+  expect(await later.text()).toContain("1 个项目");
+  await later.click("周末黑客松");
+  expect(later.path()).toBe(`h/${EVENT}`);
+  await later.open();
+  expect(await later.text()).toContain("甲");
 });
