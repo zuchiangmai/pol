@@ -53,6 +53,11 @@
         "name": "zutest",
         "appoint": ["did:zu:i5hilfxbny3dllvofikb7v44"]
       }
+    },
+    {
+      "op": "disabled",
+      "id": "near",
+      "disabled": false
     }
   ]
 }

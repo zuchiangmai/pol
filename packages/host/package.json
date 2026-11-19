@@ -1,6 +1,6 @@
 {
   "name": "@pol/host",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "description": "The host of a city: keeps records, bodies and files, and answers for them over the endpoints of the Zu specifications.",
@@ -15,6 +15,7 @@
     "./geo": "./src/plugins/geo.ts",
     "./http": "./src/plugins/http.ts",
     "./link": "./src/plugins/link.ts",
+    "./near": "./src/plugins/near.ts",
     "./records": "./src/plugins/records.ts",
     "./registry": "./src/plugins/registry.ts",
     "./sola": "./src/plugins/sola.ts",

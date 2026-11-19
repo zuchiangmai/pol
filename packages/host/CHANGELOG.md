@@ -2,6 +2,14 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.6 — 2026-11-19
+
+- 在地传输的主机一面：新的一行 `near`（`src/plugins/near.ts`，核心在 `src/near.ts`），照 V0.2 的 `server/near.py`，全在内存里。`POST /.well-known/pol-near` 挂名片（带口令 `code`、geohash 格子 `cell`）或 `bye`；`GET ?me=&v=` 长轮询，最多等 `waitMs`（25 秒），名单变了或有信就马上回；`POST …/pol-near/<端点>` 给看得见的人留一句握手的话（每个端点最多 64 句，取走就删）；`POST …/pol-near/_access` 给本机的 iroh-relay 问放不放行，只答本机直接来、不带 `X-Forwarded-For` 的。
+- 谁看得见谁：口令一样，并且同一个网络（公网地址一样，IPv6 看 /64；局域网、本机地址都算一个），或者给了口令、格子挨着（同一格和周围 8 格）。网络的算法和 V0.2 的 `net_of` 逐条对过（测试里是 V0.2 算出的指纹）：只有直接连进来的是本机或局域网地址时才信 `X-Forwarded-For`，只看最后一段。`ttlMs`（30 秒）没来问的端点走掉，正在等名单的算来问。
+- 和 V0.2 不同：主机验名片。名片是一条 `near/card` 记录的头（DRISL，base64url）加内容：本人签名、`pub` 是本人的钥匙（主机的 DID 解析）、内容的 CID 对得上、`key` 是端点、`to` 是本城、`at` 在 10 分钟以内，不然 400；读不到签名人的钥匙（目录不通）是 503。验过的名片记 60 秒，再挂一次不再解析。名片不存成记录。
+- 上限都在配置里：`ttlMs`、`waitMs`、`maxEndpoints`（5000，满了 503）、`mailPerEndpoint`（64）、`maxMailTotalBytes`（32 MiB，全部信箱加起来）、`maxPostBytes`（40 KiB）、`maxMailBytes`（16 KiB）。
+- `ctx.http` 的接口多拿一样：直接连进来的地址（`peer`）。连接断了，请求的 `signal` 中止：在等的长轮询不再替走掉的人取信。
+
 ## 0.2.5 — 2026-11-19
 
 - 查询时把候选记录一条一条放进结果，不用展开：和上面 `@pol/zu` 的是同一类问题。

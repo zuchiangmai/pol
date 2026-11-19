@@ -31,7 +31,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 - **HTTPS 前端**：平台的代理，转到机器的 8000，和预览站 `polis.exe.xyz` 是同一套（响应头一样）。预览站的长连接（`zu-live`）经它开了 331 秒没有断，每 15 秒一次心跳都到。上传在代理那一层的上限没有量；V0.2 的录音分段（几 MB）一直是经它传的。
 - **正式目录**：`https://plc.zuzalu.ink` 在线（`/_health` 200），跨域头允许页面直接提交；现在里面一个身份都没有（`/export` 是空的）。pol 的解析器问它一个不存在的身份，得到「未登记」，归类正确。**收创世操作没有试**：那要在正式目录里永久登记一个身份，等负责人点头。
 - **发布控制器**：在 `multica-4seas.exe.xyz`，是别人共享给负责人的机器，负责人的平台账号没有它的 shell，停它要找那台机器的主人。照 V0.2 的 `docs/agents/release.md`，它只在有新的 V0.2 发布、而且两台节点都还是上一版时才发布；这台换成 V0.3 以后它会拒绝并告警，不会自己把 V0.2 盖回来。保险起见仍然先停；停不了时，切换前后不要往 V0.2 的 `main` 合并。
-- **值文件的草稿**（要登录核对的两项标了出来）：`PROD_SSH_HOST=sibian-os.exe.xyz`；`SERVICE_USER=exedev`（平台机器的默认用户，**未登录核对**）；`DID_DIRECTORY=https://plc.zuzalu.ink`；`V02_DATA_DIR=/home/exedev/hub-data`（V0.2 的单元文件写的是家目录下的 `hub-data`，**未登录核对**）；`V02_UNITS=site.service iroh-relay.service`；`FIRST_COORDINATOR_DID` 留空。用这份草稿，`deploy.sh --dry-run --first --create-city` 在 `67b56b1` 上跑通：门禁、全量验证、构建、三份层的渲染都过，机器上的 8 段步骤只打印。
+- **值文件的草稿**（要登录核对的两项标了出来）：`PROD_SSH_HOST=sibian-os.exe.xyz`；`SERVICE_USER=exedev`（平台机器的默认用户，**未登录核对**）；`DID_DIRECTORY=https://plc.zuzalu.ink`；`V02_DATA_DIR=/home/exedev/hub-data`（V0.2 的单元文件写的是家目录下的 `hub-data`，**未登录核对**）；`V02_UNITS=site.service iroh-relay.service`；`IROH_RELAY_BIN=/home/exedev/bin/iroh-relay`（V0.2 的 `install.sh` 装在家目录的 `bin/` 下，**未登录核对**；不对也不要紧，`deploy.sh` 会下载）；`FIRST_COORDINATOR_DID` 留空。用这份草稿，`deploy.sh --dry-run --first --create-city` 在 `67b56b1` 上跑通：门禁、全量验证、构建、三份层的渲染都过，机器上的 8 段步骤只打印。
 
 ## 机器上的布局
 
@@ -43,7 +43,9 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `/srv/pol-data/` | 主机的数据，跨版本保留：每人一个记录库、文件、名字表、城的钥匙 `city.json`。权限 `0700`，属服务用户 | pol 主机 |
 | `/srv/pol-backups/v02-<时间>/` | V0.2 落盘目录的副本、`MANIFEST.sha256`、`ABOUT`，只读 | `backup.sh` |
 | `/etc/systemd/system/pol.service` | 主机：`node apps/cli/src/main.ts --profile host --patch …/layer.rendered.json`，听 `127.0.0.1:4100` | `deploy.sh` |
-| `/etc/nginx/sites-enabled/pol` | `nginx.conf`：听 8000（V0.2 原来的端口），页面加 `/.well-known/` 转主机；具体路径在每份上线自带的 `locations.inc` | `deploy.sh`（切换时） |
+| `/etc/systemd/system/pol-iroh-relay.service` | 在地传输的 iroh 中继：听 `127.0.0.1:3340`，配置读现在这一份的 `iroh-relay.toml`；每来一个端点先问主机的 `/.well-known/pol-near/_access`。和 V0.2 的 `iroh-relay.service` 用同一个端口，单元里写了 `Conflicts=`：起这个先停那个 | `deploy.sh`（切换时，每次重启）、`rollback.sh` |
+| `/usr/local/bin/iroh-relay` | iroh-relay 1.3.0（设备上 iroh 的版本）：`IROH_RELAY_BIN` 是这一版时从它拷来，不然从 GitHub 下载、按钉死的 SHA-256 核对 | `deploy.sh` |
+| `/etc/nginx/sites-enabled/pol` | `nginx.conf`：听 8000（V0.2 原来的端口），页面加 `/.well-known/` 转主机，`/relay`、`/ping` 转 iroh 中继；`/.well-known/pol-near` 把前面代理给的 `X-Forwarded-For` 原样转给主机（主机凭它的最后一段认设备在哪个网络，只信本机来的），`/.well-known/pol-near/_access` 对外是 404（只有本机的中继直接问主机）；具体路径在每份上线自带的 `locations.inc` | `deploy.sh`（切换时） |
 | `/etc/nginx/sites-enabled/pol-smoke` | `nginx-smoke.conf`：只在切换前的冒烟检查时有，`127.0.0.1:8090` | `deploy.sh`（查完就删） |
 
 前端选 nginx，和预览一样：V0.2 没有反向代理，是 Python 自己答。把 nginx 放在 V0.2 原来的 8000 端口上，前面不管是平台代理还是 Caddy 都不用动，切换只是 8000 上换了一个答话的。机器前面没有 HTTPS 时，用这里的 `Caddyfile`（和 V0.2 的 `--caddy` 一样，最小的一层：拿证书、HTTP 转 HTTPS、整条转给 nginx）。
@@ -65,7 +67,8 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | 上线前检查 | 无，上线后 curl 两下 | 干净、在 main、已推送、`npm run verify`；新一份先在侧端口冒烟，过了才切换 |
 | 回滚 | 无 | `rollback.sh`：一步退回上一份；`--to-v02` 退回 V0.2 |
 | 备份 | 无 | 切换前 `backup.sh` 复制 V0.2 的落盘目录，带校验清单；`/srv/pol-data` 的定期备份见 RUNBOOK |
-| systemd 加固 | 无 | 照 V0.2 的 `site.service`：只写 `/srv/pol-data`，`UMask=0077` 等 |
+| systemd 加固 | 无 | 照 V0.2 的 `site.service`：只写 `/srv/pol-data`，`UMask=0077` 等；iroh 中继同样加固，什么都不写 |
+| 在地传输 | `near` 一行开着（dev profile 本来就开，`layer.json` 再写一遍）；iroh 中继 `pol-iroh-relay`，二进制从 GitHub 下载 | `near` 一行由 `layer.json` 打开；iroh 中继 `pol-iroh-relay`，二进制优先拷 V0.2 机器上已有的那一个（`IROH_RELAY_BIN`） |
 
 ## 运营者要填的值
 
@@ -79,7 +82,8 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<CITY_NAME>` | 城的名字，主机以城的名义签（zumind 0141 的 polis，或负责人另定） | `layer.json` |
 | `<FIRST_COORDINATOR_DID>` | 第一位协调者的 did:zu，可多个，逗号隔开。身份要在正式目录里：本人在 V0.3 上线后升级或新建才有，所以第一次上线可以留空（`FIRST_COORDINATOR_DID=`，任命名单为空），本人有了 DID 再填上，跑 `deploy.sh --layer-only` | `layer.json` |
 | `<V02_DATA_DIR>` | V0.2 落盘目录的绝对路径（仓库里默认是服务用户家目录下的 `hub-data`） | `deploy.sh --first` |
-| `<V02_UNITS>` | V0.2 的 systemd 单元，空格隔开（仓库里是 `site.service iroh-relay.service`） | `deploy.sh --first`、`rollback.sh --to-v02` |
+| `<V02_UNITS>` | V0.2 的 systemd 单元，空格隔开（仓库里是 `site.service iroh-relay.service`）。V0.2 的 `iroh-relay.service` 在跑而不在这里时，`deploy.sh --first` 不往下走：它占着新中继要的 `127.0.0.1:3340` | `deploy.sh --first`、`rollback.sh --to-v02` |
+| `IROH_RELAY_BIN`（可空） | 机器上 V0.2 自己的 iroh-relay，如 `/home/<SERVICE_USER>/bin/iroh-relay`。是 1.3.0 就拷到 `/usr/local/bin/iroh-relay`，不下载；空着、不在、版本不对，就从 GitHub 下载 1.3.0，SHA-256 对不上就停 | `deploy.sh` |
 | `<V02_IMPORT_KEEP>` | 导入用的 V0.2 数据副本（机器上，服务用户读得到；RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/v02`） | `layer.json` 的 `upgrade` 一行 |
 | `<V02_CITY>` | V0.2 城号（64 位十六进制，`export-roster.mjs` 打出的 `city`） | 同上 |
 | `<V02_ROSTER>` | `export-roster.mjs` 导出的名册，放在机器上的路径 | 同上 |
@@ -111,7 +115,8 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `/u/<号>/did.jsonl`、`did-witness.json`、`whois.vp` | 人的 did:webvh 文档 | `410` JSON。V0.2 的身份不再能在网上解析；设备上的升级读的是本机的钥匙环，不靠它（zumind 0134：主机侧「只读地提供 V0.2 的封存」做好后改由它答） |
 | `/p/<号>/did.jsonl`、`vc`、`status/1` | 城的 did:webvh、凭证、状态表 | `410` JSON，同上 |
 | `/files/<指纹>`、`/sites/<号>/<指纹>` | 按指纹的文件、园地文件、播客音频 | `410` JSON。不从备份直接送：V0.2 送之前要查认领、封禁、草稿，nginx 查不了。等升级插件的主机侧 |
-| `/hub/`、`/relay`、`/near`、`/drop`、`/geo`、`/ping`、`/_node`、`/ns`、`/log/`、`/l10n/`、`/ai/`、`/stt/`、`/watcher/`、`/did/stamp`、`/pod/platform`、`/live/view`、`/city/keys` | V0.2 服务器的接口 | `410` JSON：`{"err":"gone",…}`，不回页面 |
+| `/relay`、`/ping` | 同网传东西的 iroh 中继（WebSocket）、iroh 在浏览器里量到中继的往返 | 照旧：转给本机的 iroh 中继 `pol-iroh-relay`（`127.0.0.1:3340`）。在地传输的其余部分换了地址：`/.well-known/pol-near` |
+| `/hub/`、`/relay/<名字>`、`/near`、`/drop`、`/geo`、`/_node`、`/ns`、`/log/`、`/l10n/`、`/ai/`、`/stt/`、`/watcher/`、`/did/stamp`、`/pod/platform`、`/live/view`、`/city/keys` | V0.2 服务器的接口 | `410` JSON：`{"err":"gone",…}`，不回页面 |
 | `/.well-known/sibian`、`/.well-known/api-catalog` | V0.2 的自我介绍 | `410` JSON，指向 `/.well-known/zu-svc` |
 | `/manifest.webmanifest`、`/icon-*.png` | V0.2 的 PWA 清单和图标 | V0.3 的，同一个地址（`apps/web/public/`）：装在主屏上的照旧打开 `/` |
 | `/sw.js` | service worker | V0.3 的，接管 V0.2 的（下一节） |
@@ -155,7 +160,7 @@ scripts/rehearse-release.sh
 
 在开发机上跑，只用 127.0.0.1，自己找空端口（避开 4100–4113、5173–5190、8970–8981）：构建一次；用一次性的值渲染正式的层，并确认留着占位、目录不是 https 的层会被拒；从正式的层以 `host` profile 起主机（只把端口、数据目录换到临时目录，另加一个本机的目录代替正式目录），第一次带 `--create-city`；`vite preview` 送页面；冒烟检查：页面 200、`zu-svc`、城的 DID 文档能解析、新建一个身份、写一条记录再读回来、名单上的协调者被准入并任命；照正式的样子重启再查，任命只签一次；照 `deploy.sh` 的侧端口做法，在数据副本上另起一份再查；在一个假的 V0.2 落盘目录上跑 `backup.sh` 的备份、核对、恢复；最后全停，临时目录和这次生成的构建产物都删掉，`git status --ignored` 前后一样。
 
-演练查不到的：nginx 的配置（本机没有 nginx；`deploy.sh` 在机器上 `nginx -t`，侧端口的冒烟带 `--headers` 查缓存头）、systemd、正式目录、前面的代理。
+演练查不到的：nginx 的配置（本机没有 nginx；`deploy.sh` 在机器上 `nginx -t`，侧端口的冒烟带 `--headers` 查缓存头）、systemd、iroh 中继（`deploy.sh` 切换后查它在跑、`_access` 对没人挂着的端点答 `false`）、正式目录、前面的代理。
 
 ## 文件
 
@@ -164,6 +169,7 @@ scripts/rehearse-release.sh
 | `layer.json` | 正式的配置层，带占位；`upgrade`、`sola` 两行由值文件决定开不开 |
 | `values.example.env` | 运营者的值文件模板 |
 | `pol.service` | 主机的 systemd 单元 |
+| `pol-iroh-relay.service`、`iroh-relay.toml` | 在地传输的 iroh 中继：单元和它的配置（V0.2 的限速；放行由主机的 `/.well-known/pol-near/_access` 定） |
 | `nginx.conf`、`locations.inc` | 正式的 nginx 站点和它的路径规则 |
 | `nginx-smoke.conf` | 切换前冒烟用的侧端口站点 |
 | `v02-gone.html` | V0.2 旧链接的说明页 |

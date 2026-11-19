@@ -19,7 +19,7 @@
    查：`git log -1 origin/main` 就是这个提交；预览首页、`/.well-known/zu-svc` 都 200。
 2. 【开发者】在干净的检出里跑 `scripts/rehearse-release.sh`。
    查：最后一行是 `rehearsal passed; nothing left behind`。
-3. 【运营者】答 README「要问运营者的」七条，答案交给负责人；照 `values.example.env` 填 `~/.config/pol/zuchiangmai.com.env`。`FIRST_COORDINATOR_DID` 先留空（协调者上线后才有 did:zu）；`V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER` 也先留空（导入在切换之后，见「导入 V0.2 的数据」），三个都空时 `upgrade` 这一行是关着的。`SOLA_INTAKE` 先留空（`sola` 一行关着），导入以后再开，见「Social Layer 的自动收入」。在自己的机器上准备一份 sibian-os 的检出，切到 V0.2 线上跑的那个提交（`git -C <检出> checkout <提交>`），导出名册要用。
+3. 【运营者】答 README「要问运营者的」七条，答案交给负责人；照 `values.example.env` 填 `~/.config/pol/zuchiangmai.com.env`。`FIRST_COORDINATOR_DID` 先留空（协调者上线后才有 did:zu）；`V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER` 也先留空（导入在切换之后，见「导入 V0.2 的数据」），三个都空时 `upgrade` 这一行是关着的。`SOLA_INTAKE` 先留空（`sola` 一行关着），导入以后再开，见「Social Layer 的自动收入」。`IROH_RELAY_BIN` 写机器上 V0.2 自己的 iroh-relay（一般是 `/home/<SERVICE_USER>/bin/iroh-relay`），`V02_UNITS` 里要有 `iroh-relay.service`（README「运营者要填的值」）。在自己的机器上准备一份 sibian-os 的检出，切到 V0.2 线上跑的那个提交（`git -C <检出> checkout <提交>`），导出名册要用。
    查：`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env` 打出渲染好的层，没有报错。
 4. 【运营者】确认机器：SSH 进得去、`sudo -n true` 不问密码、服务用户存在、`/srv` 所在的盘空间大于 V0.2 落盘目录的两倍、80 端口没被占（装 nginx 时它的默认站点先起在 80）。
    查：`ssh <PROD_SSH_HOST> 'sudo -n true && df -h /srv && sudo du -sh <V02_DATA_DIR>'`。
@@ -104,8 +104,12 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    - 「make the city」打出 `the city: did:zu:…`：记下这个城的 DID，交给负责人。
    - 「smoke check … on the side port」以 `the new release passed on the side port` 结束。
    - 「stop V0.2 and back up its data」打出 `V0.2's data is backed up in /srv/pol-backups/v02-…`：记下这个目录。
-   - 「smoke check on the live port」每行 `ok`；最后 `page 200`、`zu-svc 200`、`… is live at https://zuchiangmai.com`。
+   - 「Node, nginx, iroh-relay and the release's dependencies」打出 `iroh-relay 1.3.0 is at …`、`… copied from …` 或 `… installed at /usr/local/bin/iroh-relay` 之一。
+   - 「smoke check on the live port」每行 `ok`，其中一行是 `ok   pol-iroh-relay is running; the pass says false for an endpoint nobody holds`；最后 `page 200`、`zu-svc 200`、`… is live at https://zuchiangmai.com`。
    停在「make the city」以后、切换以前（侧端口冒烟失败之类）：V0.2 还在答话，城已经建好（`/srv/pol-data/city.json`）。修好、提交、推送后重跑时**去掉 `--create-city`**，只用 `deploy.sh --first`：脚本不会第二次建城，带着它会被拒。
+3a. 【运营者】再亲手看一眼在地传输的中继（脚本查过一遍，这里是人眼核对）：
+   `ssh <PROD_SSH_HOST> 'systemctl --no-pager status pol-iroh-relay; curl -sS -X POST -H "X-Iroh-NodeId: $(od -An -N32 -tx1 /dev/urandom | tr -d " \n")" http://127.0.0.1:4100/.well-known/pol-near/_access; echo'`
+   查：`active (running)`，V0.2 的 `iroh-relay.service` 是 `inactive`、`disabled`（`systemctl is-enabled iroh-relay`）；`_access` 对一个随机的端点答 `false`。从外面问 `https://zuchiangmai.com/.well-known/pol-near/_access` 是 404。
 4. 【运营者】核对备份，把它拷出机器：
    `ssh <PROD_SSH_HOST> sudo bash /srv/pol/deploy/zuchiangmai.com/backup.sh --verify /srv/pol-backups/v02-<时间> <V02_DATA_DIR>`，再拷到机器外：`rsync -a --rsync-path="sudo rsync" <PROD_SSH_HOST>:/srv/pol-backups/v02-<时间>/ <本地副本>/`（备份归 root、`0700`，只有 `sudo` 读得到；V0.2 的数据在它的 `data/` 下）。
    查：打出 `matches its manifest` 和 `is unchanged since the backup`。
@@ -124,8 +128,8 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    查：最后的冒烟每行 `ok`。协调者在页面上申请入城后，城自动准入并任命他（几秒内）；协调者在管城的页面里看得到自己是协调者。
 8a. 【第一位协调者】核对默认安装。城的默认应用是城签的 `app/default` 记录（`packages/device/src/market.ts`），每台设备开机约两秒后照着装上，没有身份的访客也一样。导入时城已经照 V0.2 自带的默认应用签好了 pol 也有的那几个（报告的 `defaults`，见「导入 V0.2 的数据」第 5 步），不用再一个个设。
    查：工坊「已装」里出现「本城默认」一组，报告 `defaults` 里的应用都在；用无痕窗口打开一场活动的地址 `https://zuchiangmai.com/events/<一场>`，几秒内看到这一场。报告的 `defaults` 里没有 **园地**（`garden`）或 **布告栏**（`bulletin`）时（V0.2 的 `/@名字` 是外壳自己画的，园地、布告栏不在它的默认应用里），协调者照旧手动设：在「工坊」点进应用页 → 右上角「⋯」→「设为默认安装」；设完打开 `https://zuchiangmai.com/@<协调者的名字>` 看到园地的个人页。
-9. 【运营者】看一小时：`ssh <PROD_SSH_HOST> 'journalctl -u pol -f'` 和 nginx 的 `error.log`。
-   查：没有反复重启（`systemctl show pol -p NRestarts` 是 0），没有成片的 5xx。
+9. 【运营者】看一小时：`ssh <PROD_SSH_HOST> 'journalctl -u pol -u pol-iroh-relay -f'` 和 nginx 的 `error.log`。
+   查：没有反复重启（`systemctl show pol pol-iroh-relay -p NRestarts` 都是 0），没有成片的 5xx。
 10. 【负责人】发「已完成」通知（下面那段的最后一句换成「已经升级完成」）。
 
 ## 导入 V0.2 的数据
@@ -235,8 +239,8 @@ V0.2 的服务器每 10 分钟把一个订着的 Social Layer 组的新活动收
 
 | 情况 | 【运营者】跑 | 结果 |
 |---|---|---|
-| 新的一份 V0.3 有问题，上一份 V0.3 是好的 | `deploy/zuchiangmai.com/rollback.sh` | `/srv/pol` 换回上一份，主机重启，冒烟。数据不动 |
-| 第一次上线就有问题，要回 V0.2 | `deploy/zuchiangmai.com/rollback.sh --to-v02` | pol 和它的 nginx 站点停下，V0.2 的单元重新启用、启动，在它自己的落盘目录上照切换时的样子跑 |
+| 新的一份 V0.3 有问题，上一份 V0.3 是好的 | `deploy/zuchiangmai.com/rollback.sh` | `/srv/pol` 换回上一份，主机和 iroh 中继重启（中继读那一份的配置），冒烟。数据不动 |
+| 第一次上线就有问题，要回 V0.2 | `deploy/zuchiangmai.com/rollback.sh --to-v02` | pol、它的 iroh 中继和 nginx 站点停下，V0.2 的单元（含它自己的 `iroh-relay.service`，同一个端口）重新启用、启动，在它自己的落盘目录上照切换时的样子跑 |
 
 都先跑一遍 `--dry-run` 看命令。回 V0.2 之后：重新启用 V0.2 的发布控制器（第 1 步的反面）；V0.3 在 `/srv/pol-data` 里收下的东西还在，不丢，V0.2 看不到；设备上 V0.2 的 IndexedDB 一直没被删，浏览器会装回 V0.2 的 service worker。
 

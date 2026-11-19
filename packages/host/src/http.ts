@@ -66,7 +66,13 @@ export function answerError(err: unknown): Response {
   throw err;
 }
 
-function toRequest(msg: IncomingMessage, origin: string): Request {
+/** Who a request came from, as the host's own socket sees it. Behind a proxy, this is the proxy. */
+export interface Peer {
+  /** The address of the direct peer, such as 127.0.0.1 or ::1; empty when the socket does not say. */
+  readonly address: string;
+}
+
+function toRequest(msg: IncomingMessage, origin: string, signal: AbortSignal): Request {
   const headers = new Headers();
   for (const [k, v] of Object.entries(msg.headers)) {
     if (Array.isArray(v)) for (const item of v) headers.append(k, item);
@@ -76,6 +82,7 @@ function toRequest(msg: IncomingMessage, origin: string): Request {
   return new Request(new URL(msg.url ?? "/", origin), {
     method: msg.method ?? "GET",
     headers,
+    signal,
     ...(hasBody ? { body: Readable.toWeb(msg) as ReadableStream<Uint8Array>, duplex: "half" } : {}),
   } as RequestInit);
 }
@@ -96,11 +103,18 @@ function discardRest(msg: IncomingMessage): void {
   msg.once("end", () => clearTimeout(timer));
 }
 
-/** Serves a handler with node:http. Port 0 picks a free port. */
-export function listen(handler: (req: Request) => Promise<Response>, port: number, host = "127.0.0.1"): Promise<Server> {
+/**
+ * Serves a handler with node:http. Port 0 picks a free port. The request's
+ * signal is aborted once the connection is closed, so that an answer still
+ * waiting (a long poll) learns that nobody is there to take it.
+ */
+export function listen(handler: (req: Request, peer: Peer) => Promise<Response>, port: number, host = "127.0.0.1"): Promise<Server> {
   const server = createServer(async (msg, res) => {
+    const closed = new AbortController();
+    res.once("close", () => closed.abort());
     try {
-      const response = await handler(toRequest(msg, `http://${msg.headers.host ?? `${host}:${port}`}`));
+      const peer: Peer = { address: msg.socket.remoteAddress ?? "" };
+      const response = await handler(toRequest(msg, `http://${msg.headers.host ?? `${host}:${port}`}`, closed.signal), peer);
       if (!msg.complete) discardRest(msg);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       if (!response.body) {

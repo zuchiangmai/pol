@@ -4,7 +4,7 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
-import { answerError, findEndpoint, listen, preflight, WELL_KNOWN } from "../http.ts";
+import { answerError, findEndpoint, listen, type Peer, preflight, WELL_KNOWN } from "../http.ts";
 import { type Endpoint, problem } from "../respond.ts";
 
 declare module "cordis" {
@@ -18,8 +18,8 @@ export interface Route {
   /** The name after /.well-known/; with a trailing "/" it is a prefix, such as "zu-blob/". */
   readonly path: string;
   readonly methods: readonly string[];
-  /** `rest` is what follows a prefix path; empty otherwise. */
-  handle(req: Request, rest: string): Promise<Response>;
+  /** `rest` is what follows a prefix path; empty otherwise. `peer` is who connected to the host: behind a proxy, the proxy. */
+  handle(req: Request, rest: string, peer: Peer): Promise<Response>;
 }
 
 export interface HttpConfig {
@@ -61,7 +61,7 @@ export default class HttpService extends Service {
   }
 
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {
-    const server = await listen((req) => this.answer(req), this.config.port, this.config.hostname);
+    const server = await listen((req, peer) => this.answer(req, peer), this.config.port, this.config.hostname);
     yield () => {
       // zu-live answers never end by themselves.
       server.closeAllConnections();
@@ -87,14 +87,14 @@ export default class HttpService extends Service {
     return [...this.routes.keys()].sort();
   }
 
-  private async answer(req: Request): Promise<Response> {
+  private async answer(req: Request, peer: Peer): Promise<Response> {
     const { pathname } = new URL(req.url);
     const hit = pathname.startsWith(WELL_KNOWN) ? findEndpoint(this.routes.values(), pathname.slice(WELL_KNOWN.length)) : undefined;
     if (!hit) return problem(404, "not found");
     const early = preflight(req, hit.endpoint.methods);
     if (early) return early;
     try {
-      return await hit.endpoint.handle(req, hit.rest);
+      return await hit.endpoint.handle(req, hit.rest, peer);
     } catch (err) {
       return answerError(err);
     }
