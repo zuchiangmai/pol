@@ -67,7 +67,9 @@ export function outcomeText(outcome: Outcome): string {
       ? tId("已升级：新版的身份建好了，签名用的钥匙没有变。请保存新的恢复密钥（桌面下方的提示）。")
       : tId("已升级：这个身份已在另一台设备上升级过，这台设备沿用同一个身份。"),
   ];
-  if (outcome.carried) {
+  if (outcome.carried?.refused !== undefined) {
+    lines.push(refusedLine(outcome.carried.refused));
+  } else if (outcome.carried) {
     const { written, same, waiting } = outcome.carried;
     lines.push(
       same > 0
@@ -152,4 +154,29 @@ export function continuePage(olds: readonly OldEntry[], env: ContinuePageEnv): H
       after,
     ),
   );
+}
+
+/**
+ * Why the person's V0.2 records were not signed again: the city could not
+ * take this device's key as the old identity's (packages/upgrade
+ * `LinkRefusal`). The new identity stands all the same; the person is told
+ * what to do, and the code is shown for whoever helps them.
+ */
+function refusedLine(code: string): string {
+  if (code === "key-not-current")
+    return tId(
+      "这台设备上的旧钥匙已经不是这个旧身份现在用的那一把（在别的设备上换过钥匙）。旧版的记录没有重签；请在换过钥匙的那台设备上升级。",
+    );
+  if (code === "no-did-log")
+    return tId(
+      "本城从旧版带过来的数据里找不到这个身份的身份日志，所以没能把新身份和旧身份连上，旧版的记录没有重签。新身份已经建好；请把这个代码告诉本城的协调者：{code}",
+      { code },
+    );
+  if (code === "did-log-invalid" || code === "did-log-forked" || code === "did-deactivated")
+    return tId("这个旧身份的身份日志没有通过核对，所以没能连上，旧版的记录没有重签。新身份已经建好；请把这个代码告诉本城的协调者：{code}", {
+      code,
+    });
+  return tId("连接新旧身份的那条声明没有通过本城的核对，旧版的记录没有重签。新身份已经建好；请把这个代码告诉本城的协调者：{code}", {
+    code,
+  });
 }

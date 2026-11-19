@@ -5170,7 +5170,11 @@
   "1upggobgnai": "This page is opened by the site you sign in to.",
   "206qboigv2h": "This site has no identity on this device.",
   "1jnu9cq6hdk": "Don’t hand over",
-  "0mxtrxx3atz": "Waiting for the request…"
+  "0mxtrxx3atz": "Waiting for the request…",
+  "0oti19yxypy": "The old key on this device is no longer the one this old identity uses (the key was changed on another device). Your old records were not signed again; please upgrade on the device where the key was changed.",
+  "06n9pltpzgx": "The data this city brought over from the old version has no identity log for this identity, so the new identity could not be linked to the old one and your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}",
+  "0aovouygqe7": "This old identity’s identity log did not pass the check, so it could not be linked and your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}",
+  "0h43nf5zncd": "The statement that links the new identity to the old one did not pass the city’s check, so your old records were not signed again. The new identity is ready; please give this code to a coordinator of the city: {code}"
  },
  "pol-passport": {
   "2045kluj72y": "Exporting needs the city to issue the credential: pol’s cities don’t issue Open Badges credentials for badges yet",

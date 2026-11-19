@@ -5,7 +5,7 @@
 
 import type { OldIdentity } from "@pol/upgrade/device";
 import { expect, test } from "vitest";
-import { continuePage } from "../src/identity/continue-page.ts";
+import { continuePage, outcomeText } from "../src/identity/continue-page.ts";
 import type { Outcome } from "../src/identity/continuity.ts";
 import { type OldEntry, ordered } from "../src/identity/old.ts";
 
@@ -82,4 +82,18 @@ test("one identity: a plain upgrade button; a failure is said and can be tried a
   await flush();
   expect(one.querySelector(".id-status")?.textContent).toBe("没有升级成功：目录不回答");
   expect(button?.disabled).toBe(false);
+});
+
+test("a link the city refuses: nothing is said to be signed again, the person is told what to do, with the code", () => {
+  const said = (refused: string): string =>
+    outcomeText({ state: "done", did: "did:zu:x", made: true, carried: { written: 0, same: 0, waiting: 0, refused } });
+  // The key was changed on another device: upgrade there.
+  expect(said("key-not-current")).toContain("请在换过钥匙的那台设备上升级");
+  expect(said("key-not-current")).not.toContain("重签了");
+  // The city's V0.2 data has no log for this identity, or the log does not check: the code goes to a coordinator.
+  expect(said("no-did-log")).toContain("请把这个代码告诉本城的协调者：no-did-log");
+  expect(said("did-log-forked")).toContain("did-log-forked");
+  expect(said("statement-unverified")).toContain("statement-unverified");
+  // The new identity stands in every case.
+  for (const code of ["no-did-log", "did-log-invalid", "statement-other-did"]) expect(said(code)).toContain("新身份已经建好");
 });

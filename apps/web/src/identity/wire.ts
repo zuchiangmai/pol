@@ -50,8 +50,8 @@ export async function catchUp(ctx: Context, city: string, oldId: string): Promis
   const upgrade = ctx.get("upgrade");
   if (!upgrade) throw new Error(tId("这台设备没有升级用的插件"));
   const lines = [...(await readOld(oldId)), ...(await upgrade.fromHost(oldId))];
-  const { written, same, plan } = await upgrade.carryOver(oldId, city, lines);
-  return { written, same, waiting: plan.waiting.length };
+  const { written, same, plan, refused } = await upgrade.carryOver(oldId, city, lines);
+  return { written, same, waiting: plan.waiting.length, ...(refused === undefined ? {} : { refused }) };
 }
 
 /**
