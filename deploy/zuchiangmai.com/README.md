@@ -66,7 +66,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<SERVICE_USER>` | 主机运行用的系统用户，`/srv/pol-data` 归它 | `pol.service`、`deploy.sh` |
 | `<DID_DIRECTORY>` | 正式 did:zu 目录的 https 源；页面构建和主机都用它 | `layer.json`、页面构建 |
 | `<CITY_NAME>` | 城的名字，主机以城的名义签（zumind 0141 的 polis，或负责人另定） | `layer.json` |
-| `<FIRST_COORDINATOR_DID>` | 第一位协调者的 did:zu，可多个，逗号隔开；要先由本人在 V0.3 建好身份（升级或新建） | `layer.json` |
+| `<FIRST_COORDINATOR_DID>` | 第一位协调者的 did:zu，可多个，逗号隔开。身份要在正式目录里：本人在 V0.3 上线后升级或新建才有，所以第一次上线可以留空（`FIRST_COORDINATOR_DID=`，任命名单为空），本人有了 DID 再填上，跑 `deploy.sh --layer-only` | `layer.json` |
 | `<V02_DATA_DIR>` | V0.2 落盘目录的绝对路径（仓库里默认是服务用户家目录下的 `hub-data`） | `deploy.sh --first` |
 | `<V02_UNITS>` | V0.2 的 systemd 单元，空格隔开（仓库里是 `site.service iroh-relay.service`） | `deploy.sh --first`、`rollback.sh --to-v02` |
 
@@ -147,7 +147,7 @@ scripts/rehearse-release.sh
 | `nginx-smoke.conf` | 切换前冒烟用的侧端口站点 |
 | `v02-gone.html` | V0.2 旧链接的说明页 |
 | `Caddyfile` | 机器前面没有 HTTPS 时的最小前端 |
-| `deploy.sh` | 上线：门禁、构建、上传、侧端口冒烟、（第一次）停 V0.2 和备份、切换、再查 |
+| `deploy.sh` | 上线：门禁、构建、上传、侧端口冒烟、（第一次）停 V0.2 和备份、切换、再查；`--layer-only` 只换线上这一份的配置层；`--dry-run` 打出所有远端命令不执行 |
 | `rollback.sh` | 一步退回上一份，或 `--to-v02` 退回 V0.2 |
 | `backup.sh` | 复制 V0.2 的落盘目录，校验清单，核对和恢复 |
 | `RUNBOOK.md` | 上线当天的步骤 |
