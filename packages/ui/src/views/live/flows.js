@@ -9,13 +9,14 @@ import { moderates, over, moment } from "./lib/ev.js";
 import { openSays, byUps, SAY_MAX } from "./lib/live.js";
 import { agreed } from "./lib/live-views.ts";
 import { seatsSvg } from "./seats.ts";
+import { said } from "./lib/said.js";
 
 const t = domain("live");
 /* 多久看一眼该不该问服务器（问不问、戳还是取照应用的 tick）；它说正在归纳，多久以后再取 */
 const POLL = 10000, BUSY = 5000;
 
 /** The room's readers and doers, forwarded one by one (the room may be a membrane: it is not spread or copied). */
-const KEYS = ["world", "stateOf", "look", "onChange", "mine", "myAlias", "online", "placed", "say", "like", "hide", "restore",
+const KEYS = ["world", "stateOf", "look", "onChange", "mine", "canSay", "myAlias", "online", "placed", "say", "like", "hide", "restore",
   "seed", "collect", "aiOn", "view", "viewState", "pending", "viewOnce", "tick", "ask", "sttOn", "onAir", "captions"];
 
 /** The api V0.2's view.jsx was written against: the app's room, and what the page adds to it. */
@@ -74,7 +75,7 @@ export function collect(os, api, e) {
           await api.collect(e, picked, map);
           close();
           os.toast(t("已收入档案馆 {n} 件", { n: picked.length + (map ? 1 : 0) }));
-        } catch (x) { box.querySelector("[data-err]").textContent = x.message; }
+        } catch (x) { box.querySelector("[data-err]").textContent = said(x); }
       };
     });
 }
@@ -99,11 +100,11 @@ export function fillSays(os, api, el, id) {
     const e = api.world().get(id), text = input.value;
     if (!e || !text.trim()) return;
     input.value = "";
-    try { await api.seed(e, text); } catch (x) { input.value = text; os.toast(x.message, true); }
+    try { await api.seed(e, text); } catch (x) { input.value = text; os.toast(said(x), true); }
   };
   list.onclick = (ev) => {
     const b = ev.target.closest("[data-drop]"), e = api.world().get(id);
-    if (b && e) api.hide(e, b.dataset.drop).catch((x) => os.toast(x.message, true));
+    if (b && e) api.hide(e, b.dataset.drop).catch((x) => os.toast(said(x), true));
   };
   api.look(id);
   draw();

@@ -9,6 +9,18 @@
 /** The longest thought, in characters (V0.2's SAY_MAX). */
 export const SAY_MAX = 280;
 
+/** What the room rejects with: its source words, which the view says in the person's language. */
+export const REFUSED = {
+  /** Thoughts are residents': someone else writes nothing here. */
+  resident: "仅本城居民可发表想法",
+  /** Hiding, restoring and collecting are for those who moderate the event. */
+  host: "仅主办可执行此操作",
+  /** A hide is its signer's own record: another host's stays until they take it back. */
+  mine: "此条由另一位主办隐藏，仅隐藏者可恢复",
+  /** An unnamed thought is signed under the event's alias, which pol does not have yet. */
+  alias: "暂不支持匿名发表",
+} as const;
+
 /** The block of seats for those who took part and lean to no view yet. */
 export const UNDECIDED = "u";
 export type SeatKey = number | typeof UNDECIDED;
@@ -129,7 +141,9 @@ export interface LiveRoom {
   /** Who sits where, from the likes, at once. */
   placed(event: LiveEvent, state: LiveState): Placed;
 
-  /** Writes a thought; `named`: under the person's name, else under the event's alias. */
+  /** Whether the person may write thoughts here: residents of the city may. */
+  canSay(): boolean;
+  /** Writes a thought; `named`: under the person's name, else under the event's alias (none yet: rejects). */
   say(event: LiveEvent, text: string, named: boolean): Promise<void>;
   /** Likes a thought, or takes the like back. */
   like(event: LiveEvent, thought: Thought, on: boolean): Promise<void>;

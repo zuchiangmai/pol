@@ -30,6 +30,7 @@ import {
   type LiveRoom,
   type LiveState,
   openSays,
+  REFUSED,
   SAY_MAX,
   seatOrder,
   type Thought,
@@ -60,10 +61,10 @@ const NO_STT = "live captions need a speech-to-text stream the city does not giv
 /** How long a recording may be quiet and still count as on air: a part is five minutes, and a little more (V0.2's QUIET_MS). */
 const QUIET_MS = 7 * 60_000;
 /** Not here yet: an alias for each event (V0.2's os.alias), under which an unnamed thought is signed. */
-const NO_ALIAS = "匿名发布要用这一场的化名，pol 还没有化名；请选「署名」发布";
-const NOT_RESIDENT = "本城居民才能发表。";
-const NOT_HOST = "只有主办能这样做";
-const NOT_MINE = "这条是另一位主办隐藏的，只有隐藏的人能恢复";
+const NO_ALIAS = REFUSED.alias;
+const NOT_RESIDENT = REFUSED.resident;
+const NOT_HOST = REFUSED.host;
+const NOT_MINE = REFUSED.mine;
 
 /** Where a host has taken the event: started, ended, cancelled, or not yet (""). */
 function hostState(e: Happening): LiveEvent["state"] {
@@ -322,6 +323,7 @@ export function roomOf(ctx: Ctx): LiveRoom {
       return () => void listeners.delete(listener);
     },
     mine: (_e, id) => id !== "" && id === me(),
+    canSay: () => ctx.city.now().resident,
     myAlias: () => me(),
     online: () => read === undefined,
     placed: (e, s) => place(openSays(s), viewOf(e), { here: e.here.size, me: me() }),
