@@ -53,6 +53,8 @@ interface Entry {
   readonly api: object;
   /** True for the app's own page (city.app); false for a view put into a place another view left open. */
   readonly page: boolean;
+  /** For a view put into a place: the place's name. */
+  readonly slot: string | undefined;
   readonly off: () => void;
 }
 
@@ -61,7 +63,7 @@ interface Spaces {
   of(did: string): Promise<{ readonly name: string | null }>;
 }
 
-const NOWHERE: Shown = { plugin: "", path: "", words: 0 };
+const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
 // dsh's renderer wraps everything in its session scope. A city has no session in dsh's sense, so the scope is
 // always unbound, as in V0.2 (sibian-os src/system/scope.js): slots work, and a session-scoped place gets nothing.
 const ABSENT = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: {} });
@@ -170,7 +172,12 @@ export class UiService extends Service {
     registry.register(
       {
         name: "root",
-        children: { "city.app": { kind: "keyed", scope: "root" }, "city.overlay": { kind: "list", scope: "root" } },
+        children: {
+          "city.app": { kind: "keyed", scope: "root" },
+          "city.overlay": { kind: "list", scope: "root" },
+          // A resident's public page (/@name): whichever app shows a reader for it (园地's garden.read).
+          "shell.person": { kind: "list", scope: "root" },
+        },
         inject: () => ({ hooks: { shown } }),
       },
       Root as never,
@@ -439,7 +446,7 @@ export class UiService extends Service {
           registered?.();
           for (const dispose of [...(sheets.get(s.plugin) ?? [])]) dispose();
         };
-        m.entries.set(key, { plugin: s.plugin, view: s.view, api: s.api, page, off });
+        m.entries.set(key, { plugin: s.plugin, view: s.view, api: s.api, page, slot: view.slot, off });
       }
     };
     sync();
@@ -473,7 +480,31 @@ export class UiService extends Service {
     const { m } = this;
     if (!this.has(plugin)) return undefined;
     m.place = place;
-    m.shown.set({ ...m.shown.getSnapshot(), plugin, path: place.path });
+    m.shown.set({ ...m.shown.getSnapshot(), plugin, path: place.path, person: "" });
+    return this.root();
+  }
+
+  /** Whether an app that came up on this device draws residents' public pages (a view in the place shell.person). */
+  hasPerson(): boolean {
+    return [...this.m.entries.values()].some((entry) => entry.slot === "shell.person");
+  }
+
+  /**
+   * The same box, showing a resident's public page: `sub` is their name and
+   * the page within their site ("name" or "name/page"). Undefined when no app
+   * here draws such pages; the shell then draws what it always drew.
+   */
+  person(sub: string, place: Place): HTMLElement | undefined {
+    const { m } = this;
+    if (!this.hasPerson()) return undefined;
+    m.place = place;
+    m.shown.set({ ...m.shown.getSnapshot(), plugin: "", path: "", person: sub });
+    return this.root();
+  }
+
+  /** The one box, made and mounted the first time it is asked for. */
+  private root(): HTMLElement {
+    const { m } = this;
     if (!m.root) {
       const root = document.createElement("div");
       root.className = "ui-root v02";
@@ -502,7 +533,7 @@ export class UiService extends Service {
       m.root = root;
       m.portals = portals;
     }
-    return m.root;
+    return m.root as HTMLElement;
   }
 
   /** What each app, by its name, told the desktop: how many things wait, the tile's line, whether something is unseen. */
@@ -517,7 +548,7 @@ export class UiService extends Service {
 
   /** The shell shows another page: no app's view is on it. */
   leave(): void {
-    this.m.shown.set({ ...this.m.shown.getSnapshot(), plugin: "", path: "" });
+    this.m.shown.set({ ...this.m.shown.getSnapshot(), plugin: "", path: "", person: "" });
   }
 
   /**

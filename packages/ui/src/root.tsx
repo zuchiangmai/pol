@@ -10,6 +10,8 @@ import type { RenderSlot, SourceHook } from "./dsh.ts";
 export interface Shown {
   readonly plugin: string;
   readonly path: string;
+  /** A resident's public page is on the page instead of an app: their name and the page within their site ("name/page"). None: "". */
+  readonly person: string;
   /** Grows when the language packs arrive or the language changes: the view is drawn afresh in the new words. */
   readonly words: number;
 }
@@ -19,7 +21,11 @@ export function Root({ useShown, renderSlot }: { useShown: SourceHook<Shown>; re
   return (
     <>
       <Fragment key={shown.words}>
-        {shown.plugin === "" ? null : renderSlot("city.app", { sub: shown.path }, { entryKey: shown.plugin, fallback: null })}
+        {shown.person !== ""
+          ? renderSlot("shell.person", { sub: shown.person }, { fallback: null })
+          : shown.plugin === ""
+            ? null
+            : renderSlot("city.app", { sub: shown.path }, { entryKey: shown.plugin, fallback: null })}
       </Fragment>
       {renderSlot("city.overlay", {})}
     </>
