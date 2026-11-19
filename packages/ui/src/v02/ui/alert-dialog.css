@@ -1,0 +1,18 @@
+/* 确认的纸：手机、宽屏都居中，比弹出的纸窄；按钮靠右，手机上上下排、动作在上。危险的动作按钮是实心的红 */
+.ui-alert-overlay { position: fixed; inset: 0; z-index: 30; background: var(--ui-overlay); }
+.ui-alert {
+  box-sizing: border-box; position: fixed; z-index: 31; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(420px, calc(100% - 2 * var(--ui-space-4))); max-height: 84dvh; overflow: auto;
+  padding: var(--ui-space-6); border-radius: var(--ui-radius-xl); background: var(--ui-bg); color: var(--ui-ink);
+  box-shadow: var(--ui-shadow-3); font: 400 var(--ui-text-md) / var(--ui-leading) var(--ui-font);
+}
+.ui-alert:focus-visible { outline: none; }
+.ui-alert-title { margin: 0 0 var(--ui-space-2); font-size: var(--ui-text-lg); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.ui-alert-description { margin: 0; color: var(--ui-muted); font-size: var(--ui-text-sm); }
+.ui-alert-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ui-space-2); margin-top: var(--ui-space-6); }
+.ui-alert-actions .ui-button[data-variant="danger"] { background: var(--ui-danger); color: var(--ui-on-danger); border-color: var(--ui-danger); }
+.ui-alert-actions .ui-button[data-variant="danger"]:hover { background: color-mix(in srgb, var(--ui-ink) 14%, var(--ui-danger)); }
+@media (max-width: 480px) {
+  .ui-alert-actions { flex-direction: column-reverse; }
+  .ui-alert-actions .ui-button { width: 100%; }
+}

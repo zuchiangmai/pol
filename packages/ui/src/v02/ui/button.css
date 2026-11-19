@@ -1,0 +1,21 @@
+/* 按钮：主要（强调色）、次要（浅底）、无底、危险。data-preview 只给组件目录（ui.html）摆出悬停、聚焦的样子 */
+.ui-button {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--ui-space-2);
+  height: var(--ui-control-h); padding: 0 var(--ui-space-4); border: 1px solid transparent; border-radius: var(--ui-radius-md);
+  font: 600 var(--ui-text-md) / 1 var(--ui-font); white-space: nowrap; cursor: pointer;
+  background: var(--ui-soft); color: var(--ui-soft-ink); transition: background-color .15s, color .15s, border-color .15s;
+}
+.ui-button svg { width: 18px; height: 18px; flex: none; }
+.ui-button:hover:not(:disabled), .ui-button[data-preview="hover"] { background: color-mix(in srgb, var(--ui-soft-ink) 14%, var(--ui-soft)); }
+.ui-button:focus-visible, .ui-button[data-preview="focus"] { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+
+.ui-button[data-variant="primary"] { background: var(--ui-accent); color: var(--ui-on-accent); }
+.ui-button[data-variant="primary"]:hover:not(:disabled), .ui-button[data-variant="primary"][data-preview="hover"] { background: color-mix(in srgb, var(--ui-ink) 14%, var(--ui-accent)); }
+
+.ui-button[data-variant="ghost"] { background: transparent; color: var(--ui-ink); }
+.ui-button[data-variant="ghost"]:hover:not(:disabled), .ui-button[data-variant="ghost"][data-preview="hover"] { background: var(--ui-hover); }
+
+.ui-button[data-variant="danger"] { background: transparent; color: var(--ui-danger); border-color: currentColor; }
+.ui-button[data-variant="danger"]:hover:not(:disabled), .ui-button[data-variant="danger"][data-preview="hover"] { background: var(--ui-danger); color: var(--ui-on-danger); border-color: var(--ui-danger); }
+
+.ui-button:disabled { opacity: .5; cursor: default; }

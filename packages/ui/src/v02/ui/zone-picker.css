@@ -1,0 +1,12 @@
+/* 时区按钮：浅底一块，上面一行粗的时差（不拆开），下面一行城市（长了就折行，不省略）；点开的浮层比按钮宽一些，一项放得下「GMT+05:30 Kolkata」 */
+.ui-zone {
+  box-sizing: border-box; display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 0;
+  padding: var(--ui-space-2) var(--ui-space-3); border: 0; border-radius: var(--ui-radius-md); background: var(--ui-soft); color: var(--ui-ink);
+  font: 400 var(--ui-text-sm) / 1.2 var(--ui-font); text-align: start; cursor: pointer; transition: background-color .15s;
+}
+.ui-zone:hover { background: color-mix(in srgb, var(--ui-ink) 8%, var(--ui-soft)); }
+.ui-zone:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.ui-zone > svg { width: 14px; height: 14px; flex: none; color: var(--ui-muted); }
+.ui-zone-off { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-zone-city { max-width: 100%; overflow-wrap: anywhere; color: var(--ui-muted); font-size: var(--ui-text-xs); }
+.ui-zonepop { width: max(var(--radix-popover-trigger-width), 320px); }

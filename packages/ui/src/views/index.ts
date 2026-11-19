@@ -1,14 +1,17 @@
 // The views that came with pol, by the name an app shows one under
-// (ctx.slots.show). Each is V0.2's view of that app, given the app's own
-// `api` and the few things a view asks of the shell (v02/os.ts).
+// (ctx.slots.show). Each folder here is one app's: its index.ts names the
+// app's views, so adding an app adds a folder and changes no other file.
 
-import type { ReactNode } from "react";
-import type { ViewOs } from "../v02/os.ts";
-import { BulletinView } from "./bulletin.tsx";
+import type { ViewEntry, Views } from "./types.ts";
 
-/** A view is given the shell's `os`, the app's `api`, and `sub`: where in itself the app is. */
-export type View = (props: { readonly os: ViewOs; readonly api: never; readonly sub?: string }) => ReactNode;
+const folders = import.meta.glob<{ readonly views: Views }>("./*/index.ts", { eager: true });
 
-export const VIEWS: Readonly<Record<string, View>> = {
-  bulletin: BulletinView as View,
-};
+const all = new Map<string, ViewEntry>();
+for (const [path, folder] of Object.entries(folders)) {
+  for (const [name, entry] of Object.entries(folder.views)) {
+    if (all.has(name)) throw new Error(`${path} names the view ${name}, which another folder names already`);
+    all.set(name, entry);
+  }
+}
+
+export const VIEWS: ReadonlyMap<string, ViewEntry> = all;

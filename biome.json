@@ -19,17 +19,59 @@
       "!packages/ui/src/**/*.css"
     ]
   },
-  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 140 },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 140
+  },
   "linter": {
     "rules": {
       "preset": "recommended",
-      "suspicious": { "noExplicitAny": "off" }
+      "suspicious": {
+        "noExplicitAny": "off"
+      }
     }
   },
   "overrides": [
     {
       "includes": ["packages/zu/src/**"],
-      "linter": { "rules": { "correctness": { "noNodejsModules": "error" } } }
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/ui/src/v02/**/*.{js,jsx}",
+        "packages/ui/src/views/*/**/*.{js,jsx}",
+        "packages/ui/src/v02/vendor/**",
+        "packages/ui/src/v02/l10n/**"
+      ],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "enabled": false
+      },
+      "assist": {
+        "enabled": false
+      }
+    },
+    {
+      "includes": ["packages/ui/src/v02/**/*.{ts,tsx}", "packages/ui/src/views/*/**/*.{ts,tsx}", "packages/ui/test/views/**/*.{ts,tsx}"],
+      "formatter": {
+        "lineWidth": 160
+      },
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          }
+        }
+      }
     }
   ]
 }

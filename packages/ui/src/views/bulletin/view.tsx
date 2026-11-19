@@ -6,13 +6,13 @@
 // keeps the records and the actions; this only draws. One thing is pol's: a
 // notice the city has not kept yet says so on its sheet (v02/unsent.tsx).
 
-import { type BoardCity, type BoardNotice, type BoardProgram, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit";
+import { type BoardCity, type BoardNotice, type BoardProgram, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit/views/bulletin";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
-import { CHEVRON } from "../v02/frame.ts";
-import { domain, fmt } from "../v02/i18n.ts";
-import { Raw, useTick } from "../v02/live.tsx";
-import type { ViewOs } from "../v02/os.ts";
-import { Unsent } from "../v02/unsent.tsx";
+import type { ViewOs } from "../../os.ts";
+import { CHEVRON } from "../../v02/lib/frame.js";
+import { domain, fmt } from "../../v02/lib/i18n.js";
+import { Raw, useTick } from "../../v02/lib/live.jsx";
+import { Unsent } from "../../v02/unsent.tsx";
 import "./bulletin.css";
 
 const t = domain("bulletin");

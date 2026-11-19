@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.6 — 2026-11-19
+
+- 视图的约定按子路径引入：`@pol/app-kit/views/<应用>`，不再从包的入口整批导出，各应用的约定互不相干。
+- `views/record.ts`：`osRecord(type, item, links)` 把一条记录摆成 V0.2 的视图读的形状（`OsRecord`）。
+
 ## 0.1.5 — 2026-11-19
 
 - `views/bulletin.ts`：布告栏交给视图的那一份（`BulletinBoard`）的类型。视图是随 pol 来的 V0.2 的那一块板（`packages/ui`），应用和视图只靠这一份约定。

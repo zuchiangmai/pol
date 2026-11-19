@@ -2,6 +2,15 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.1 — 2026-11-19
+
+- V0.2 的部件库（`src/v02/ui/`：按钮、弹纸、确认框、选择器、组合框、日期、钟点、时区、标签输入、菜单、开关、头像）和共用库（`src/v02/lib/`）整批搬来，V0.2 的视图改两处引入路径就能接上。用到的包和 V0.2 同版本：radix-ui 1.6.7、lucide-react 1.50.0、react-day-picker 9.14.0、cmdk 1.1.1、@dicebear/core 10.7.0、zod 4.6.7。
+- V0.2 的底样式（`src/style.css`）全部搬来，按规则收进 `.v02` 里（`src/v02/style.css`）：每条规则前面加 `:where(.v02)`，不加分量，视图自己的规则照样赢。浮层（Radix 的 Portal）挂进 body 上带 `.v02` 的盒子，底样式在浮层里也管用。
+- 多语言：V0.2 的 `i18n.js` 和 15 门语言包。按这个人的语言只载用得到的那几门，载到了当前的视图重画一遍。语言包的版本跟着这个包的版本走。
+- `os`（`src/os.ts`）补全成 V0.2 视图用到的那一部分：`me`、`name`（这个人在本城的空间名）、`who`、`seat`、`title`、`toast`、`go`（V0.2 的地址）、`sheet`（V0.2 的底部弹纸）、`onBatch`、`versionOf`、`city`（V0.2 的 `CityView` 形状，由 `ctx.city` 填）、`circle.on`。
+- 视图按文件夹自己收集（`src/views/<应用>/index.ts`），代码在应用交出视图时才取。一个应用可以交几个视图：自己的整页，和放进别的视图留的位置里的。
+- 继承来的代码有自己的类型检查设置（`tsconfig.json`）；`README.md` 写了怎么把 V0.2 的一个应用搬过来。
+
 ## 0.1.0 — 2026-11-19
 
 - 新建：设备的 React 层，`ctx.ui`。照 DeepSeek Harness 的做法（zumind 0144）：用它的插槽注册表（`@deepseek-ai/dsh-client-ui-slots`）、React 渲染器（`dsh-client-ui-renderer`）和状态存储（`dsh-client-store`），版本钉在 0.1.7-rc.1，和 V0.2 线上的一样。它们要的 Cordis 给的是 pol 自己收的那一份。

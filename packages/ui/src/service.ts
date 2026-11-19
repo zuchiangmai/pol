@@ -5,18 +5,27 @@
 // `slots` means dsh's.
 //
 // An app shows a view by name (ctx.slots.show); a view of that name that
-// came with pol is put into dsh's keyed slot city.app under the app's name,
-// and taken out when the app unloads. The shell asks for the one box all of
-// it is drawn in (`surface`) and puts that box on the page.
+// came with pol (src/views) is put into dsh's registry: the app's own page
+// into the keyed slot city.app under the app's name, any other view into the
+// place it names. It is taken out when the app unloads. The shell asks for
+// the one box all of it is drawn in (`surface`) and puts that box on the page.
+//
+// A view is given `os` (os.ts): what V0.2's views asked of V0.2's handle,
+// answered here from pol's kernel services.
 
-// V0.2's base styles first: a view's own styles come after them and win where both speak.
+// V0.2's base styles first, then what pol adds to them: a view's own styles come after both and win where they speak.
+import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import type { AppsService, CityService, RecordClient, SlotService } from "@pol/device";
+import type { AppsService, CityService, CityView, KeyService, RecordClient, SlotService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
-import { Root, type Said, type Shown, Toast } from "./root.tsx";
-import { shortName, type ViewOs } from "./v02/os.ts";
+import type { OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
+import { shortName } from "./os.ts";
+import { type Said, SheetHost, Toast } from "./overlay.tsx";
+import { Root, type Shown } from "./root.tsx";
+import { bootL10n } from "./v02/l10n/load.js";
+import { backdrop } from "./v02/lib/sheet-core.js";
 import { VERSION } from "./version.ts";
 import { VIEWS } from "./views/index.ts";
 
@@ -39,17 +48,70 @@ export interface Place {
 }
 
 interface Entry {
+  readonly plugin: string;
   readonly view: string;
   readonly api: object;
+  /** True for the app's own page (city.app); false for a view put into a place another view left open. */
+  readonly page: boolean;
   readonly off: () => void;
 }
 
-const NOWHERE: Shown = { plugin: "", path: "" };
+/** The space a person keeps on the city's host (packages/garden), as far as a name goes. */
+interface Spaces {
+  of(did: string): Promise<{ readonly name: string | null }>;
+}
+
+const NOWHERE: Shown = { plugin: "", path: "", words: 0 };
 // dsh's renderer wraps everything in its session scope. A city has no session in dsh's sense, so the scope is
 // always unbound, as in V0.2 (sibian-os src/system/scope.js): slots work, and a session-scoped place gets nothing.
 const ABSENT = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: {} });
 const UNBOUND = { getSnapshot: () => ABSENT, subscribe: () => () => {} };
 const TOAST_MS = 2400;
+/** How long a sheet takes to slide away (V0.2's style.css). */
+const SHEET_MS = 220;
+/** V0.2's pages that are the shell's own pages in pol. */
+const SHELL_PAGES: Readonly<Record<string, string>> = {
+  "": "/",
+  kiln: "/workshop",
+  passport: "/passport",
+  hall: "/settings",
+  identity: "/me",
+  log: "/notes",
+};
+
+/** pol's view of the city in V0.2's shape (os.ts). */
+function cityOf(view: CityView): OsCity | null {
+  if (view.did === "") return null;
+  const coordinator = view.roles.includes("coordinator");
+  const role: OsRole = coordinator ? "coord" : view.roles.includes("curator") ? "curator" : view.resident ? "member" : "";
+  return {
+    id: view.did,
+    name: view.label,
+    about: "",
+    founder: "",
+    at: 0,
+    home: globalThis.location?.origin ?? "",
+    logo: "",
+    members: new Set(view.residents),
+    count: view.residents.length,
+    pending: 0,
+    founded: false,
+    steward: coordinator,
+    visa: view.resident,
+    inviter: view.roles.includes("inviter"),
+    applied: false,
+    declined: null,
+    member: view.resident,
+    visiting: !view.resident,
+    role,
+    manages: coordinator,
+    delisted: new Set(),
+    featured: "",
+    defaults: [],
+    pins: new Map(),
+    apps: new Map(),
+  };
+}
 
 export class UiService extends Service {
   static readonly inject = ["slots"];
@@ -63,6 +125,7 @@ export class UiService extends Service {
     readonly entries: Map<string, Entry>;
     place: Place | undefined;
     root: HTMLElement | undefined;
+    portals: HTMLElement | undefined;
     unmount: (() => void) | undefined;
   };
 
@@ -75,8 +138,17 @@ export class UiService extends Service {
     const registry = inner.get("slots", false) as unknown as Registry;
     const shown = createSnapshotStore<Shown>(NOWHERE, { flush: "sync" });
     const said = createSnapshotStore<Said>({ text: "", bad: false, show: false }, { flush: "sync" });
-    const m: UiService["m"] = { inner, shown, entries: new Map(), place: undefined, root: undefined, unmount: undefined };
+    const m: UiService["m"] = {
+      inner,
+      shown,
+      entries: new Map(),
+      place: undefined,
+      root: undefined,
+      portals: undefined,
+      unmount: undefined,
+    };
     this.m = m;
+    const warn = (err: unknown): void => ctx.logger("ui").warn(err);
 
     registry.installScope("session", { current: UNBOUND, bindingSource: () => UNBOUND });
     registry.register(
@@ -91,6 +163,12 @@ export class UiService extends Service {
       registry.register({ name: "city.overlay", id: "toast", order: 1000, inject: () => ({ hooks: { said } }) }, Toast as never),
     );
 
+    // The words: V0.2's language packs, picked by the person's languages. When they arrive, or the language
+    // changes, what is on the page is drawn afresh.
+    const reworded = (): void => shown.set({ ...shown.getSnapshot(), words: shown.getSnapshot().words + 1 });
+    globalThis.addEventListener?.("sibian:l10n", reworded);
+    bootL10n().catch(warn);
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const toast = (text: string, bad = false): void => {
       said.set({ text, bad, show: true });
@@ -98,39 +176,235 @@ export class UiService extends Service {
       timer = setTimeout(() => said.set({ ...said.getSnapshot(), show: false }), TOAST_MS);
     };
 
-    // What a view asks of the shell. Only what names things, moves and says a line: records are the app's side.
+    // Sheets, as V0.2's overlay made them: the opener's HTML in a node kept here, one entry in city.overlay each.
+    const sheets = new Map<string, Set<() => void>>();
+    let sheetCount = 0;
+    const sheetFor =
+      (plugin: string) =>
+      (html: string, onMount?: SheetMount, opts: { keep?: boolean } = {}): (() => void) => {
+        sheetCount += 1;
+        const id = `sheet:${sheetCount}`;
+        const wrap = document.createElement("div");
+        wrap.className = "sheet-wrap";
+        wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+        let stop: unknown;
+        let closing = false;
+        let mounted = false;
+        const halt = (): void => {
+          const then = stop;
+          stop = undefined;
+          if (typeof then !== "function") return;
+          try {
+            then();
+          } catch (err) {
+            warn(err);
+          }
+        };
+        const first = (): void => {
+          if (mounted) return;
+          mounted = true;
+          requestAnimationFrame(() => wrap.classList.add("on"));
+          if (onMount) stop = onMount(wrap.firstElementChild as HTMLElement, close);
+        };
+        const face = { node: wrap, first };
+        const off = registry.inject("city.overlay", () =>
+          registry.register({ name: "city.overlay", id, order: 100 + sheetCount, inject: () => face }, SheetHost as never),
+        );
+        const dispose = (): void => {
+          sheets.get(plugin)?.delete(dispose);
+          off();
+          halt();
+        };
+        const mine = sheets.get(plugin) ?? new Set();
+        sheets.set(plugin, mine);
+        mine.add(dispose);
+        function close(): void {
+          if (closing) return;
+          closing = true;
+          wrap.classList.remove("on");
+          halt();
+          setTimeout(dispose, SHEET_MS);
+        }
+        backdrop(wrap, close, opts);
+        return close;
+      };
+
+    // Records changed: one count for all types, and everyone who asked is told.
+    let version = 0;
+    const changed = new Set<() => void>();
+    const tell = (listeners: Iterable<() => void>): void => {
+      for (const listener of [...listeners]) {
+        try {
+          listener();
+        } catch (err) {
+          warn(err);
+        }
+      }
+    };
+    const onChange = (listener: () => void): (() => void) => {
+      changed.add(listener);
+      return () => changed.delete(listener);
+    };
+    let unwatch: (() => void) | undefined;
+    const watchRecords = (): void => {
+      if (unwatch) return;
+      unwatch = (ctx.get("store") as RecordClient | undefined)?.watch({}, () => {
+        version += 1;
+        tell(changed);
+      });
+    };
+
+    // Names: a person's name is the name of their space in the city. Asked once for each person; when the answer
+    // comes, the views are told through os.circle.on.
+    const names = new Map<string, string | null>();
+    const named = new Set<() => void>();
+    const nameOf = (did: string, fallback?: string): string => {
+      if (!names.has(did)) {
+        names.set(did, null);
+        const spaces = ctx.get("garden") as Spaces | undefined;
+        spaces?.of(did).then(
+          (space) => {
+            if (!space.name) return;
+            names.set(did, space.name);
+            tell(named);
+          },
+          () => names.delete(did),
+        );
+      }
+      return names.get(did) ?? fallback ?? shortName(did);
+    };
+
+    const apps = (): AppsService | undefined => ctx.get("apps") as AppsService | undefined;
+    // A V0.2 address ("events/abc") on this device: the installed app of that name, one of the shell's own pages, or the workshop.
+    const addressOf = (path: string): string => {
+      const [name = "", ...rest] = path.replace(/^\/+/, "").split("/");
+      const tail = rest.length > 0 ? `/${rest.join("/")}` : "";
+      const page = SHELL_PAGES[name.split("?")[0] ?? ""];
+      if (page !== undefined) return page === "/" ? "/" : `${page}${tail}`;
+      const app = apps()
+        ?.list()
+        .find((a) => a.name === name);
+      return app ? `/app/${app.id}${tail}` : "/workshop";
+    };
+
+    const cityNow = (): OsCity | null => {
+      const city = ctx.get("city") as CityService | undefined;
+      return city ? cityOf(city.now()) : null;
+    };
+    const cityView = (): CityView | undefined => (ctx.get("city") as CityService | undefined)?.now();
+    const roleOf = (who: string): OsRole => {
+      const view = cityView();
+      if (!view) return "";
+      if (view.holders.coordinator.includes(who)) return "coord";
+      if (view.holders.curator.includes(who)) return "curator";
+      return view.residents.includes(who) ? "member" : "";
+    };
+    const cityWindow: OsCityWindow = {
+      now: cityNow,
+      list: () => {
+        const city = cityNow();
+        return city ? [city] : [];
+      },
+      go: () => {},
+      ready: () => cityView()?.loaded ?? true,
+      watch: () => () => {},
+      on: (listener) => {
+        watchRecords();
+        return onChange(listener);
+      },
+      get: cityNow,
+      role: roleOf,
+      can: (what, who) => {
+        const role = roleOf(who);
+        return what === "review" ? role === "coord" || role === "curator" : role === "coord";
+      },
+      members: () => [...(cityView()?.residents ?? [])],
+      count: () => cityView()?.residents.length ?? 0,
+      seats: () => [],
+      all: () => {
+        const city = cityNow();
+        return new Map(city ? [[city.id, city]] : []);
+      },
+      programs: () => [],
+      host: cityNow,
+      tag: () => cityView()?.did ?? "",
+      key: () => null,
+      keyNow: async () => null,
+      recheck: async () => null,
+      differ: () => {},
+    };
+
+    // What a view asks of the shell (os.ts). Records are the app's side.
     const osFor = (plugin: string): ViewOs => ({
-      title: () => (ctx.get("apps") as AppsService | undefined)?.list().find((app) => app.name === plugin)?.title ?? plugin,
-      name: (did, fallback) => fallback ?? shortName(did),
+      app: plugin,
+      manifest: { id: plugin, name: plugin, reads: [], frame: "own" },
+      me: () => {
+        const did = (ctx.get("keys") as KeyService | undefined)?.did() ?? "";
+        return { id: did, name: did === "" ? "" : nameOf(did) };
+      },
+      name: nameOf,
+      who: (did) => did,
+      seat: () => null,
+      title: () =>
+        apps()
+          ?.list()
+          .find((app) => app.name === plugin)?.title ?? plugin,
       toast,
-      go: (path) => m.place?.go(path),
-      onBatch: (_patterns, changed) => (ctx.get("store") as RecordClient | undefined)?.watch({}, changed) ?? (() => {}),
-      city: {
-        ready: () => (ctx.get("city") as CityService | undefined)?.now().loaded ?? true,
-        on: () => () => {},
+      go: (path) => m.place?.to(addressOf(path)),
+      sheet: sheetFor(plugin),
+      onBatch: (_patterns, listener) => {
+        watchRecords();
+        return onChange(listener);
+      },
+      versionOf: () => version,
+      city: cityWindow,
+      circle: {
+        on: (listener) => {
+          named.add(listener);
+          return () => named.delete(listener);
+        },
       },
     });
 
-    // Follows what apps show: a view of that name goes into city.app under the app's name, and comes out with the app.
+    // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
+    // the app's own page into city.app under the app's name, any other into the place it names. It comes out with the app.
     const pol = ctx.slots as SlotService;
+    const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;
     const sync = (): void => {
-      const now = new Map(pol.shown().map((s) => [s.plugin, s]));
-      for (const [plugin, entry] of m.entries) {
-        const still = now.get(plugin);
-        if (still && still.view === entry.view && still.api === entry.api) continue;
+      const now = new Map(pol.shown().map((s) => [keyOf(s.plugin, s.view), s]));
+      for (const [key, entry] of m.entries) {
+        if (now.get(key)?.api === entry.api) continue;
         entry.off();
-        m.entries.delete(plugin);
-        if (shown.getSnapshot().plugin === plugin) shown.set(NOWHERE);
+        m.entries.delete(key);
+        if (entry.page && shown.getSnapshot().plugin === entry.plugin) shown.set({ ...shown.getSnapshot(), plugin: "", path: "" });
       }
-      for (const [plugin, s] of now) {
-        const View = VIEWS[s.view];
-        if (m.entries.has(plugin) || !View) continue;
+      for (const [key, s] of now) {
+        const view = VIEWS.get(s.view);
+        if (m.entries.has(key) || !view) continue;
+        const page = view.slot === undefined;
+        if (page && [...m.entries.values()].some((e) => e.page && e.plugin === s.plugin)) {
+          ctx.logger("ui").warn(`${s.plugin} shows ${s.view} as its page, and has a page already`);
+          continue;
+        }
         // The app's side of the view is its inject face, as in dsh: the view gets `os` and `api` as props.
-        const face = { os: osFor(plugin), api: s.api };
-        const off = registry.inject("city.app", () =>
-          registry.register({ name: "city.app", key: plugin, inject: () => face }, View as never),
-        );
-        m.entries.set(plugin, { view: s.view, api: s.api, off });
+        const face = { os: osFor(s.plugin), api: s.api };
+        const children = Object.fromEntries((view.places ?? []).map((name) => [name, { kind: "list", scope: "root" }] as const));
+        const options = {
+          ...(page ? { name: "city.app", key: s.plugin } : { name: view.slot as string, id: key, order: view.order ?? 0 }),
+          ...(view.places?.length ? { children } : {}),
+          inject: () => face,
+        };
+        let registered: (() => void) | undefined;
+        let gone = false;
+        view.load().then((component) => {
+          if (!gone) registered = registry.inject(options.name, () => registry.register(options, component as never));
+        }, warn);
+        const off = (): void => {
+          gone = true;
+          registered?.();
+          for (const dispose of [...(sheets.get(s.plugin) ?? [])]) dispose();
+        };
+        m.entries.set(key, { plugin: s.plugin, view: s.view, api: s.api, page, off });
       }
     };
     sync();
@@ -139,16 +413,20 @@ export class UiService extends Service {
     ctx.effect(
       () => () => {
         if (timer !== undefined) clearTimeout(timer);
+        globalThis.removeEventListener?.("sibian:l10n", reworded);
+        unwatch?.();
+        for (const entry of m.entries.values()) entry.off();
         m.unmount?.();
         m.root?.remove();
+        m.portals?.remove();
       },
       "ui.root",
     );
   }
 
-  /** Whether this app's view is one that came with pol. */
+  /** Whether this app's page is a view that came with pol. */
   has(plugin: string): boolean {
-    return this.m.entries.has(plugin);
+    return [...this.m.entries.values()].some((entry) => entry.page && entry.plugin === plugin);
   }
 
   /**
@@ -158,9 +436,9 @@ export class UiService extends Service {
    */
   surface(plugin: string, place: Place): HTMLElement | undefined {
     const { m } = this;
-    if (!m.entries.has(plugin)) return undefined;
+    if (!this.has(plugin)) return undefined;
     m.place = place;
-    m.shown.set({ plugin, path: place.path });
+    m.shown.set({ ...m.shown.getSnapshot(), plugin, path: place.path });
     if (!m.root) {
       const root = document.createElement("div");
       root.className = "ui-root v02";
@@ -171,15 +449,20 @@ export class UiService extends Service {
           m.place?.home();
         }
       });
+      // Popovers and dialogs open in a box of their own on the body, which carries V0.2's base styles too (v02/ui/host.ts).
+      const portals = document.createElement("div");
+      portals.className = "ui-portals v02";
+      document.body.append(portals);
       m.unmount = (m.inner.get("uiRenderer", false) as UiRenderer).mount(root);
       m.root = root;
+      m.portals = portals;
     }
     return m.root;
   }
 
   /** The shell shows another page: no app's view is on it. */
   leave(): void {
-    this.m.shown.set(NOWHERE);
+    this.m.shown.set({ ...this.m.shown.getSnapshot(), plugin: "", path: "" });
   }
 
   /**

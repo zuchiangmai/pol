@@ -100,7 +100,7 @@ test("an app hands a view what it reads and does; the kernel sees it; it ends wi
   expect(changes).toBe(2);
 });
 
-test("an app shows one view, and cannot see what others showed", async () => {
+test("an app shows each of its views once, and cannot see what others showed", async () => {
   const errors: unknown[] = [];
   await root.plugin(
     guarded(
@@ -108,7 +108,8 @@ test("an app shows one view, and cannot see what others showed", async () => {
         inject: ["slots"],
         apply(ctx: Context) {
           ctx.slots.show("a", {});
-          for (const act of [() => ctx.slots.show("b", {}), () => ctx.slots.shown()]) {
+          ctx.slots.show("b", {});
+          for (const act of [() => ctx.slots.show("a", {}), () => ctx.slots.shown()]) {
             try {
               act();
             } catch (err) {
@@ -121,5 +122,5 @@ test("an app shows one view, and cannot see what others showed", async () => {
     ),
   );
   expect(errors.map((e) => (e as Error).name)).toEqual(["SlotError", "SandboxError"]);
-  expect(root.slots.shown().map((s) => s.view)).toEqual(["a"]);
+  expect(root.slots.shown().map((s) => s.view)).toEqual(["a", "b"]);
 });

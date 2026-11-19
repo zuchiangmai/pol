@@ -1,0 +1,543 @@
+/* V0.2's base stylesheet (sibian-os src/style.css), every rule held inside .v02: the box V0.2's views are drawn in
+   (.ui-root) and the box their popovers open in (.ui-portals). Made from that file by rule: `:root` and `body` became
+   .v02; every other selector got `:where(.v02)` in front, which weighs nothing, so a view's own rule still wins over
+   a base rule exactly as it did in V0.2. Change V0.2's rules here only to follow V0.2; what pol adds is in v02.css. */
+/* 城邦：大理石的底，墨蓝的字，爱琴海的蓝做强调，陶土做点缀。 */
+.v02 {
+  --bg: #F7F6F2; --ink: #14202B; --muted: #5F6B75; --line: #E3E1DA; --soft: #ECEFF2; --soft-ink: #1F5F8B;
+  --accent: #2E6FA6; --clay: #C8643C; --danger: #B3402E; --ok: #3E7B3B;
+  --cred-a: #1E4C78; --cred-b: #2E6FA6; --cred-ink: #F3F7FB; --cred-muted: #B9CDE0;   /* 存账号那张卡（两种主题一样）*/
+  --on-accent: #FFFFFF;   /* 强调色、成功色上面的字：浅色主题是白，深色主题的强调色变亮了，字要换深的才看得清 */
+  --due: #B3402E; --due-on: #FFFFFF; --dot: #FF6A13;   /* 等着本人处理的红色数字（白字）、新消息的小点：两种主题一样 */
+  --gap: clamp(12px, 1.3vw, 24px); --r: clamp(24px, 2.2vw, 36px);
+  --pane-w: 0px; --pane-h: 0px;
+  --j-k: #14202B; --j-s: #3E7B3B; --j-n: #B35A1F; --j-b: #7B4FA3; --j-did: #C0392B; --j-method: #1F5F8B; --j-id: #8C6A2E;
+  /* dsh 的底样式和启动页读这两个令牌，让它们跟着城邦的底色和字色走 */
+  --dsw-alias-bg-base: var(--bg); --dsw-alias-label-primary: var(--ink);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v02 {
+    --bg: #0C1117; --ink: #E6EDF3; --muted: #93A1AE; --line: #1E2833; --soft: #15202B; --soft-ink: #8FC1EA;
+    --accent: #5FA3DB; --clay: #E08A5E; --danger: #F08A78; --ok: #8CC98A;
+    --on-accent: #0C1117;
+    --j-k: #E6EDF3; --j-s: #9BD49A; --j-n: #F2A36B; --j-b: #C9A2F0; --j-did: #F08A78; --j-method: #8FC1EA; --j-id: #D9B86C;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] .v02 {
+  --bg: #0C1117; --ink: #E6EDF3; --muted: #93A1AE; --line: #1E2833; --soft: #15202B; --soft-ink: #8FC1EA;
+  --accent: #5FA3DB; --clay: #E08A5E; --danger: #F08A78; --ok: #8CC98A;
+  --on-accent: #0C1117;
+  --j-k: #E6EDF3; --j-s: #9BD49A; --j-n: #F2A36B; --j-b: #C9A2F0; --j-did: #F08A78; --j-method: #8FC1EA; --j-id: #D9B86C;
+  color-scheme: dark;
+}
+:where(.v02), :where(.v02) * { box-sizing: border-box; }
+:where(.v02) [hidden] { display: none !important; }
+.v02 { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+:where(.v02) button, :where(.v02) input, :where(.v02) textarea, :where(.v02) select { font: inherit; color: inherit; }
+:where(.v02) button { border: 0; padding: 0; cursor: pointer; background: none; -webkit-tap-highlight-color: transparent; }
+:where(.v02) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 插槽里的原生 DOM 界面（src/lib/dom-view.tsx）只是一层壳，不占布局 */
+:where(.v02) .dom-view, :where(.v02) .lp { display: contents; }
+/* 桌面：顶上正中是城名（点开换城），右边是头像；下面是这座城的一圈建筑，最后一格是「+」。
+   三栏：左边空着和头像一样宽，城名才真的在正中 */
+:where(.v02) #stage { margin-right: var(--pane-w); min-height: 100vh; min-height: 100svh; }
+:where(.v02) .top { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; width: min(1160px, 100% - 32px); margin: 0 auto; padding-top: calc(28px + env(safe-area-inset-top, 0px)); }
+:where(.v02) .top .city-btn { grid-column: 2; justify-self: center; max-width: 100%; }
+:where(.v02) .top .me-slot { grid-column: 3; }
+:where(.v02) .sq { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+:where(.v02) .sq svg { width: 22px; height: 22px; }
+:where(.v02) .sq.dark { background: var(--ink); color: var(--bg); }
+:where(.v02) .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap); width: min(1160px, 100% - 32px); margin: clamp(24px, 4vw, 48px) auto 96px; }
+:where(.v02) .tile { position: relative; aspect-ratio: 1; border-radius: var(--r); background: var(--c); color: var(--l); text-align: left; transition: transform .15s, opacity .2s; }
+:where(.v02) .tile:hover { transform: scale(1.015); }
+:where(.v02) .tile:active { transform: scale(.985); }
+:where(.v02) .tile svg { position: absolute; left: 50%; top: 45%; width: 60%; height: 60%; transform: translate(-50%, -50%); }
+:where(.v02) .tile span { position: absolute; left: 12%; bottom: 12%; font-size: clamp(15px, 1.35vw, 18px); font-weight: 600; }
+:where(.v02) .tile small { position: absolute; left: 12%; bottom: 5%; font-size: 12px; opacity: .8; }
+:where(.v02) .tile[data-state="0"], :where(.v02) .tile[data-state="1"] { opacity: .6; }
+:where(.v02) .tile[data-state="3"] { outline: 2px solid var(--danger); outline-offset: -2px; }
+/* 最后一格：添加应用。虚线框，不抢别的图标的颜色 */
+:where(.v02) .tile.add { background: none; color: var(--muted); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 16%, transparent); }
+:where(.v02) .tile.add:hover { color: var(--ink); background: var(--soft); }
+:where(.v02) .tile.add svg { width: 26%; height: 26%; }
+@media (max-width: 720px) {
+  :where(.v02) .grid { grid-template-columns: repeat(2, 1fr); }
+}
+/* 程序坞：浮在桌面底边正中，放进去的应用一排；应用打开时被盖住 */
+:where(.v02) .grid.docked { margin-bottom: 128px; }
+:where(.v02) .dock { position: fixed; left: calc((100% - var(--pane-w)) / 2); bottom: calc(16px + var(--pane-h) + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 4; display: flex; gap: 10px; max-width: calc(100% - 32px - var(--pane-w)); overflow-x: auto; padding: 10px; border-radius: 26px; background: color-mix(in srgb, var(--bg) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 8px 28px rgba(8, 16, 28, .16), inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
+:where(.v02) .dock .tile { flex: none; width: 64px; border-radius: 16px; }
+:where(.v02) .dock .tile svg { width: 74%; height: 74%; top: 50%; }
+:where(.v02) .dock .tile span, :where(.v02) .dock .tile small { display: none; }
+:where(.v02) .dock .tile-dot { width: 12px; height: 12px; box-shadow: 0 0 0 2px #FFFFFF; }
+body.split :where(.v02) .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+/* 顶栏正中：现在在哪座城，就是这一页的标题；点开换一座 */
+:where(.v02) .city-btn { height: 44px; min-width: 0; padding: 0 8px 0 6px; border-radius: 12px; color: var(--ink); font-size: 20px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; transition: background .15s; }
+:where(.v02) .city-btn:hover { background: var(--soft); }
+:where(.v02) .city-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.v02) .city-btn .city-sig svg, :where(.v02) .city-btn .city-sig img { display: block; border-radius: 8px; }
+:where(.v02) .city-btn .chev svg { width: 18px; height: 18px; display: block; }
+:where(.v02) .city-btn .chev { color: var(--muted); }
+:where(.v02) .city-btn .city-none { padding-left: 5px; color: var(--muted); }
+/* 参观、在等准入：城名旁边的小标记，挤不下时先让它截断，城名不让位 */
+:where(.v02) .city-btn .city-visit { flex: 0 3 auto; min-width: 0; font-size: 12px; font-weight: 600; letter-spacing: 0; }
+:where(.v02) .city-list li { padding: 0; gap: 4px; align-items: center; }
+:where(.v02) .city-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; text-align: left; font-weight: 600; }
+:where(.v02) .city-pick .sigil { border-radius: 8px; }
+:where(.v02) .city-pick .tick { width: 20px; height: 20px; color: var(--accent); flex: none; }
+:where(.v02) .city-pick .tick svg { width: 20px; height: 20px; display: block; }
+:where(.v02) .city-drop { font-size: 20px; padding: 8px 6px; color: var(--muted); }
+:where(.v02) .city-empty { margin: 8px 0 16px; }
+/* 打开：图标的颜色铺满整屏，然后是这个应用自己的一整页 */
+:where(.v02) #app { position: fixed; top: 0; left: 0; right: var(--pane-w); bottom: var(--pane-h); z-index: 5; background: var(--c, var(--bg)); visibility: hidden; transform-origin: 0 0; }
+:where(.v02) #app.on { visibility: visible; }
+:where(.v02) #app.anim { transition: transform .38s cubic-bezier(.3, .8, .2, 1); }
+:where(.v02) #appLoad { position: absolute; inset: 0; display: grid; place-items: center; }
+:where(.v02) #appLoad svg { width: 30%; max-width: 160px; animation: breathe 1.4s ease-in-out infinite; }
+:where(.v02) #app.ready #appLoad svg { animation: none; }
+/* 应用画出来以后，底下的呼吸图形停下（盖住了也还在动） */
+@keyframes breathe { 50% { transform: scale(1.06); opacity: .85; } }
+:where(.v02) #page { position: absolute; inset: 0; background: var(--bg); opacity: 0; transition: opacity .25s; display: flex; flex-direction: column; }
+:where(.v02) #app.ready #page { opacity: 1; }
+:where(.v02) .bar { display: flex; align-items: center; gap: 12px; padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
+:where(.v02) .bar h1 { margin: 0; font-size: 18px; font-weight: 600; cursor: pointer; }
+:where(.v02) .bar .dot { width: 40px; height: 40px; border-radius: 10px; background: var(--c); position: relative; flex: none; }
+:where(.v02) .bar .dot svg { position: absolute; inset: 3px; width: 34px; height: 34px; }
+:where(.v02) .bar .dot:empty { display: none; }
+:where(.v02) .body { flex: 1; overflow: auto; padding: 8px 16px 96px; }
+/* 自己画整屏的应用（清单里 frame: "own"）：这一块归它，从哪儿滚、分几栏、顶栏长什么样都由它定。
+   .frame 是应用的根，铺满这一块；它是一个容器，应用里按它的宽度排版（@container app），不按窗口：
+   右边开着日志双栏时窗口没变，留给应用的地方窄了。返回键 .home 放在应用觉得合适的地方，带 data-home 就行 */
+:where(.v02) .body.own { position: relative; padding: 0; overflow: hidden; }
+:where(.v02) .frame { position: absolute; inset: 0; overflow: auto; container: app / inline-size; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+:where(.v02) .home { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--ink); color: var(--bg); }
+:where(.v02) .home svg { width: 22px; height: 22px; }
+:where(.v02) .home.ghost { background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
+/* 应用的界面画的时候出了错（kernel/caps.js 的 Guard）：一句话、再试一次，左上角回桌面 */
+:where(.v02) .app-fail { position: relative; display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 100%; background: var(--bg); color: var(--muted); }
+:where(.v02) .app-fail > .home { position: absolute; top: 12px; left: 12px; }
+:where(.v02) .body.own .page { padding: 0 16px; }
+:where(.v02) .wait-bar { display: flex; align-items: center; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); font-size: 18px; }
+/* 应用页里通用的几样东西 */
+:where(.v02) .page { max-width: 680px; margin: 0 auto; }
+:where(.v02) .page h2 { font-size: clamp(26px, 4vw, 34px); line-height: 1.2; font-weight: 600; margin: 24px 0 8px; letter-spacing: -.01em; text-wrap: balance; }
+:where(.v02) .page h3 { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .06em; margin: 36px 0 10px; }
+:where(.v02) .page p { margin: 0 0 14px; }
+:where(.v02) .note { color: var(--muted); font-size: 14px; }
+:where(.v02) .meta { color: var(--muted); font-size: 14px; }
+:where(.v02) .meta.block, :where(.v02) .block { display: block; }
+:where(.v02) .big { font-size: 19px; line-height: 1.5; }
+:where(.v02) .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; word-break: break-all; }
+:where(.v02) .empty { color: var(--muted); margin: 32px 0; }
+:where(.v02) .center { text-align: center; }
+:where(.v02) .grow { flex: 1; min-width: 0; }
+:where(.v02) .row { display: flex; align-items: center; gap: 14px; }
+:where(.v02) .btn { height: 44px; padding: 0 16px; border-radius: 10px; background: var(--soft); color: var(--soft-ink); font-weight: 600; white-space: nowrap; }
+:where(.v02) label.btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+:where(.v02) .btn.primary { background: var(--accent); color: var(--on-accent); }
+:where(.v02) .btn.danger { background: transparent; color: var(--danger); border: 1px solid currentColor; }
+:where(.v02) .btn:disabled { opacity: .5; cursor: default; }
+:where(.v02) .link { color: var(--soft-ink); font-weight: 600; cursor: pointer; background: none; padding: 0; text-decoration: none; }
+:where(.v02) .link:hover { text-decoration: underline; }
+:where(.v02) .link.danger { color: var(--danger); }
+:where(.v02) .links { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+:where(.v02) .field { width: 100%; min-height: 44px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: transparent; }
+:where(.v02) .field:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+:where(.v02) textarea.field { resize: vertical; font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+:where(.v02) .say { font-size: 14px; min-height: 22px; margin-top: 8px; color: var(--soft-ink); }
+:where(.v02) .say.bad { color: var(--danger); }
+:where(.v02) .chip { display: inline-block; padding: 3px 11px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; }
+:where(.v02) .chip.solid { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+:where(.v02) .chip.ok { color: var(--ok); border-color: currentColor; }
+:where(.v02) .chip + .chip { margin-left: 4px; }
+:where(.v02) ul.plain { list-style: none; margin: 0 0 10px; padding: 0; }
+:where(.v02) ul.plain li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+:where(.v02) ul.plain li:last-child { border: 0; }
+:where(.v02) .mini { width: 56px; height: 56px; border-radius: 16px; background: var(--c); position: relative; flex: none; }
+:where(.v02) .mini svg { position: absolute; inset: 4px; width: 48px; height: 48px; }
+:where(.v02) .dump { max-height: 40vh; overflow: auto; background: var(--soft); border-radius: 12px; padding: 12px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; margin: 12px 0; }
+:where(.v02) .qr { width: min(260px, 70vw); margin: 14px auto; background: #FFFFFF; border-radius: 20px; padding: 12px; }
+:where(.v02) .qr.big { width: min(360px, 80vw); }
+:where(.v02) .qr svg { display: block; width: 100%; height: auto; }
+:where(.v02) .qr.off { opacity: .18; }
+:where(.v02) .code { font-size: 28px; letter-spacing: .2em; font-weight: 600; }
+/* 几个里挑一个（弹出的纸里用） */
+:where(.v02) .seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 11px; background: var(--soft); }
+:where(.v02) .seg button { height: 34px; padding: 0 14px; border-radius: 8px; color: var(--soft-ink); font-weight: 600; background: none; }
+:where(.v02) .seg button.on { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(8, 16, 28, .12); }
+/* 行内编辑：有权限的字点了就改，停手或离开自动保存 */
+:where(.v02) [data-edit], :where(.v02) [data-say] { outline: none; border-radius: 8px; cursor: text; margin-left: -8px; margin-right: -8px; padding-left: 8px; padding-right: 8px; transition: background .15s; min-height: 1.5em; }
+:where(.v02) [data-edit]:hover, :where(.v02) [data-edit]:focus, :where(.v02) [data-say]:hover, :where(.v02) [data-say]:focus { background: var(--soft); }
+:where(.v02) [data-edit]:focus-visible, :where(.v02) [data-say]:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+/* 用键盘切过来的时候看得出在改哪一处 */
+:where(.v02) [data-edit]:empty::before, :where(.v02) [data-say]:empty::before { content: attr(data-ph); color: var(--muted); opacity: .75; }
+:where(.v02) [data-edit][data-multi], :where(.v02) [data-say] { white-space: pre-wrap; }
+:where(.v02) [data-flag]::after { content: attr(data-flag); font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--soft-ink); margin-left: 10px; white-space: nowrap; }
+:where(.v02) [data-flag].bad::after { color: var(--danger); }
+/* 底部弹出的纸、提示、相机 */
+:where(.v02) .sheet-wrap { position: fixed; inset: 0; z-index: 20; background: rgba(8, 16, 28, .38); display: flex; align-items: flex-end; justify-content: center; opacity: 0; transition: opacity .2s; }
+:where(.v02) .sheet-wrap.on { opacity: 1; }
+:where(.v02) .sheet { position: relative; background: var(--bg); width: min(520px, 100%); max-height: 88vh; max-height: 88dvh; overflow: auto; overscroll-behavior: contain; border-radius: 28px 28px 0 0; padding: 30px 22px calc(22px + env(safe-area-inset-bottom, 0px)); transform: translateY(24px); transition: transform .22s; }
+:where(.v02) .sheet::before { content: ""; position: absolute; top: 10px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--line); }
+:where(.v02) .sheet-wrap.on .sheet { transform: none; }
+/* 宽的屏幕上，纸浮在正中，四角都圆，不贴着底边 */
+@media (min-width: 760px) and (min-height: 560px) {
+  :where(.v02) .sheet-wrap { align-items: center; padding: 24px; }
+  :where(.v02) .sheet { border-radius: 24px; max-height: 84vh; padding: 26px 24px 22px; transform: translateY(12px) scale(.98); }
+  :where(.v02) .sheet::before { display: none; }
+}
+:where(.v02) .sheet h2 { margin: 0 0 8px; font-size: 22px; font-weight: 600; }
+/* 取景框（src/lib/ui.js 的 lens）：没开的时候是一块暗底和「打开相机」，开着的时候是画面，角上一个「关掉」 */
+:where(.v02) .cam { position: relative; aspect-ratio: 4 / 3; background: #0C1117; border-radius: 18px; overflow: hidden; margin-top: 12px; display: grid; place-items: center; }
+:where(.v02) .cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+:where(.v02) .cam[data-state="idle"] video { visibility: hidden; }
+:where(.v02) .cam-idle { position: relative; display: grid; justify-items: center; gap: 10px; padding: 0 20px; text-align: center; }
+:where(.v02) .cam[data-state="on"] .cam-idle { display: none; }
+:where(.v02) .cam-go { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 999px; background: #FFFFFF; color: #0C1117; font-weight: 600; }
+:where(.v02) .cam-go svg { width: 20px; height: 20px; }
+:where(.v02) .cam-note { margin: 0; color: #9CC3E6; font-size: 13px; }
+:where(.v02) .cam-say { position: relative; margin: 0; padding: 0 16px; color: #9CC3E6; text-align: center; }
+:where(.v02) .cam-off { position: absolute; top: 10px; right: 10px; z-index: 1; width: 40px; height: 40px; border-radius: 50%; display: none; place-items: center; background: rgba(0, 0, 0, .5); color: #FFFFFF; }
+:where(.v02) .cam-off svg { width: 20px; height: 20px; }
+:where(.v02) .cam[data-state="on"] .cam-off { display: grid; }
+:where(.v02) .cam-flip { position: absolute; top: 10px; right: 58px; z-index: 1; width: 40px; height: 40px; border-radius: 50%; display: none; place-items: center; background: rgba(0, 0, 0, .5); color: #FFFFFF; }
+:where(.v02) .cam-flip svg { width: 20px; height: 20px; }
+:where(.v02) .cam[data-state="on"] .cam-flip:not([hidden]) { display: grid; }
+:where(.v02) #toast { position: fixed; left: calc((100% - var(--pane-w)) / 2); bottom: calc(28px + var(--pane-h)); transform: translate(-50%, 20px); z-index: 40; background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 14px; opacity: 0; pointer-events: none; transition: all .25s; max-width: calc(100% - 32px - var(--pane-w)); }
+:where(.v02) #toast.show { opacity: 1; transform: translate(-50%, 0); }
+:where(.v02) #toast.bad { background: var(--danger); color: #FFFFFF; }
+/* 内核的界面：画在最上面一层，应用画不到这里 */
+:where(.v02) #kernel-layer { position: relative; z-index: 50; }
+:where(.v02) .k-wrap { position: fixed; inset: 0; z-index: 50; background: rgba(8, 16, 28, .55); display: grid; place-items: center; padding: 16px; }
+:where(.v02) .k-box { position: relative; background: var(--bg); border: 2px solid var(--ink); border-radius: 22px; width: min(520px, 100%); max-height: 90vh; overflow: auto; padding: 22px; }
+:where(.v02) .k-box h2 { font-size: 20px; margin: 10px 0 12px; font-weight: 600; }
+:where(.v02) .k-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 600; letter-spacing: .12em; padding: 3px 10px; border-radius: 999px; }
+:where(.v02) .k-hint { background: var(--soft); color: var(--soft-ink); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+:where(.v02) .k-box .field + .k-hint { margin-top: 12px; }
+/* 能力的确认卡（kernel/trusted.js 的 confirmAct）：一行一样要做的事，去向和费用各一行 */
+:where(.v02) .k-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 12px 0; font-size: 15px; }
+:where(.v02) .k-rows dt { color: var(--muted); }
+:where(.v02) .k-rows dd { margin: 0; overflow-wrap: anywhere; }
+:where(.v02) .k-hint + .k-hint { margin-top: 8px; }
+:where(.v02) .k-hint.k-cost { background: color-mix(in srgb, var(--clay) 14%, transparent); color: var(--ink); }
+:where(.v02) .k-box .links { margin-top: 16px; }
+/* 用恢复密钥登录、请找回人协助：真的登录表单（密码管理器认得出来，填得进来）；扫码连设备的核对数 */
+:where(.v02) .k-acct { display: grid; gap: 10px; margin: 6px 0 12px; }
+:where(.v02) .k-acct .links { margin-top: 4px; }
+/* 登录纸上的一行附注（换走的那个身份还没存账号） */
+:where(.v02) .k-note { color: var(--muted); font-size: 13px; }
+:where(.v02) .k-check { text-align: center; color: var(--muted); margin: 4px 0 0; min-height: 1.5em; }
+:where(.v02) .k-check b, :where(.v02) .k-code { font: 600 28px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .08em; color: var(--ink); }
+:where(.v02) .k-code { text-align: center; margin: 8px 0 14px; }
+:where(.v02) .k-box .btn.big { width: 100%; height: 48px; font-size: 16px; }
+/* 两条路（新来的、我有账号）：两个一样宽的大键，上下摞着 */
+:where(.v02) .k-fork { display: grid; gap: 10px; margin: 4px 0 0; }
+/* 内核这一层的一句话：退出了、换好了身份 */
+:where(.v02) .k-whisper { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 60; margin: 0; background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 14px; max-width: calc(100% - 32px); transition: opacity .3s; }
+:where(.v02) .k-whisper.off { opacity: 0; }
+/* 铺满整屏的纸开着时，那句话挪到屏顶（「系统」那一行下面），不压住屏底的按钮 */
+:where(.v02) .k-wrap.full ~ .k-whisper { top: calc(84px + env(safe-area-inset-top, 0px)); bottom: auto; }
+:where(.v02) .k-check b { display: inline-block; margin-top: 6px; }
+/* 铺满整屏的那一版（开户、照邀请链接进城这一串）：一屏只讲一件事。顶上一行是「系统」记号和「关闭」，不写步数；
+   正文和手机上一样宽、居中；正文里放一个 .k-fill，按钮就落到屏底，不放就整屏纵向居中 */
+:where(.v02) .k-wrap.full { padding: 0; place-items: stretch; background: var(--bg); }
+:where(.v02) .k-box.full { width: 100%; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; overflow: auto; display: flex; flex-direction: column; padding: calc(28px + env(safe-area-inset-top, 0px)) 24px calc(28px + env(safe-area-inset-bottom, 0px)); }
+:where(.v02) .k-box.full .k-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+:where(.v02) .k-box.full .k-body { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; width: min(390px, 100%); margin: 0 auto; }
+:where(.v02) .k-box.full .k-body > h2, :where(.v02) .k-box.full .k-stage > h2 { margin-top: 18px; }
+:where(.v02) .k-box.full .btn.big { height: 50px; font-size: 17px; }
+/* 两条路的那一张纸：焦点放在标题上（不设默认键，免得老用户顺手按下去）。标题不是能按的东西，不画那一圈框——
+   读屏软件照样会念到它 */
+:where(.v02) .k-box h2[tabindex="-1"]:focus, :where(.v02) .k-box h2[tabindex="-1"]:focus-visible { outline: none; }
+:where(.v02) .k-fill { flex: 1 1 0; min-height: 16px; }
+/* 开户那一屏的印：铺满整屏时摆在标题上面 */
+:where(.v02) .k-seal { width: 104px; height: 104px; border-radius: 30px; background: #12263A; position: relative; margin: 0 auto 10px; }
+:where(.v02) .k-seal svg { position: absolute; inset: 14px; }
+/* 存账号、登录这几张纸（#195，照 Signal 实际的界面：一屏一个标题、最多一句话，不写步数）。
+   右上角的「关闭」；一屏一个 .k-stage，里面放 .k-fill 按钮就落到屏底；账号卡照 Signal Login 的卡片，复制是图标 */
+:where(.v02) .k-x { position: absolute; top: 14px; inset-inline-end: 14px; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
+:where(.v02) .k-x:hover { background: var(--soft); color: var(--ink); }
+:where(.v02) .k-box.full .k-head .k-x { position: static; }
+:where(.v02) .k-lede { color: var(--muted); font-size: 15px; margin: -4px 0 18px; }
+/* 为什么这时候请人存（「入城某城」）：名字、保存两屏的标题上面一行 */
+:where(.v02) .k-for { color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: .02em; margin: 14px 0 -6px; }
+:where(.v02) .k-box.full .k-stage > .k-for + h2 { margin-top: 10px; }
+:where(.v02) .k-stage:not([hidden]) { display: flex; flex-direction: column; }
+:where(.v02) .k-box.full .k-body > .k-stage:not([hidden]) { flex: 1 1 auto; }
+:where(.v02) .k-acts { display: grid; gap: 10px; }
+:where(.v02) .k-box .links.center { justify-content: center; }
+:where(.v02) .k-cred { border-radius: 18px; padding: 16px 16px 12px; background: linear-gradient(135deg, var(--cred-a) 0%, var(--cred-b) 100%); color: var(--cred-ink); display: grid; gap: 12px; }
+/* 网站、用户名收在里面，点「网站、用户名」才摆出来（#485） */
+:where(.v02) .k-cred-more:not([hidden]) { display: grid; gap: 12px; }
+:where(.v02) .k-cred-site { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; }
+:where(.v02) .k-cred-site .mono { font-size: 14px; }
+:where(.v02) .k-cred-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: end; }
+:where(.v02) .k-cred-kv .k { font-size: 12px; color: var(--cred-muted); }
+:where(.v02) .k-cred-kv .v { grid-column: 1; font-size: 14px; letter-spacing: .02em; word-break: normal; overflow-wrap: anywhere; }
+:where(.v02) .k-cred-kv .v.open { line-height: 1.7; word-spacing: .25em; }
+:where(.v02) .k-cred-kv .v i { font-style: normal; color: var(--cred-muted); }
+:where(.v02) .k-cp { grid-column: 2; grid-row: 1 / span 2; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--cred-ink) 14%, transparent); color: var(--cred-ink); }
+:where(.v02) .k-cred-site .k-cp { width: 32px; height: 32px; }
+:where(.v02) .k-cp:hover { background: color-mix(in srgb, var(--cred-ink) 24%, transparent); }
+/* 复制上了的那个键：反白、换成对勾，留到复制下一样（#471）。结果落在手指按的地方，不只是屏顶闪过的一句 */
+:where(.v02) .k-cp.done, :where(.v02) .k-cp.done:hover { background: var(--cred-ink); color: var(--cred-a); }
+/* 登录表单里恢复密钥那一格：右边一个「显示」，看得到粘上的是什么 */
+:where(.v02) .k-pw { position: relative; }
+/* 右边让出多少由脚本照那个键实际多宽来定（各语言的「显示」「隐藏」宽窄不一）；这里是脚本跑之前的底 */
+:where(.v02) .k-pw .field { padding-inline-end: 64px; }
+:where(.v02) .k-pw-eye { position: absolute; inset-block: 0; inset-inline-end: 6px; margin: auto 0; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--accent); }
+:where(.v02) .k-pw-eye:hover { background: var(--soft); }
+:where(.v02) .k-cred-eye { justify-self: center; font-size: 13px; font-weight: 600; padding: 4px 14px; border-radius: 999px; background: color-mix(in srgb, var(--cred-ink) 16%, transparent); color: var(--cred-ink); }
+:where(.v02) .k-keygrid { font: 500 15px/1.8 ui-monospace, "SF Mono", Menlo, monospace; word-spacing: .3em; background: var(--soft); border-radius: 12px; padding: 12px 14px; margin: 0; overflow-wrap: anywhere; }
+:where(.v02) .k-keygrid i { font-style: normal; color: var(--muted); }
+/* 登录那一屏（#495）：主键「登录」和「扫码登录」之间一个「或」，两边各一条细线 */
+:where(.v02) .k-or { display: flex; align-items: center; gap: 12px; margin: 14px 0; color: var(--muted); font-size: 13px; }
+:where(.v02) .k-or::before, :where(.v02) .k-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+:where(.v02) .k-scan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+:where(.v02) .k-scan svg { width: 20px; height: 20px; flex: none; }
+:where(.v02) .k-steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; counter-reset: k; font-size: 14.5px; }
+:where(.v02) .k-steps li { counter-increment: k; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+:where(.v02) .k-steps li::before { content: counter(k); width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--soft); color: var(--soft-ink); }
+:where(.v02) .k-cam { margin: 4px 0 14px; }
+/* 开户页是半透明的：新来的人悬在城的上空，隔着这一层还看得见底下那座城 */
+:where(.v02) .welcome { position: fixed; inset: 0; z-index: 45; background: color-mix(in srgb, var(--bg) 78%, transparent); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); display: grid; place-items: center; padding: 24px 16px; overflow: auto; color: var(--ink); }
+/* 加载页画的是夜里（本地时间入夜，或者深色模式），开户页也换成夜里的颜色，免得一层灰雾盖在夜景上 */
+body[data-landing-night="true"] :where(.v02) .welcome {
+  --bg: #0C1117; --ink: #E6EDF3; --muted: #93A1AE; --soft: #15202B; --soft-ink: #8FC1EA; --accent: #5FA3DB;
+  background: rgba(8, 13, 20, .58);
+}
+:where(.v02) .welcome .inner { max-width: 440px; text-align: center; }
+:where(.v02) .welcome .mark { width: 112px; height: 112px; border-radius: 32px; background: #12263A; position: relative; margin: 0 auto 28px; }
+:where(.v02) .welcome .mark svg { position: absolute; inset: 14px; }
+:where(.v02) .welcome .w-l { margin: 0 0 20px; color: var(--muted); font-size: 15px; }
+:where(.v02) .welcome .w-in { margin-bottom: 16px; resize: none; }
+:where(.v02) .welcome .acts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 12px; }
+/* 双栏：左边是系统本身，右边是整个系统的过程日志 */
+body.split .v02 { --pane-w: min(46vw, 640px); }
+:where(.v02) #pane { position: fixed; top: 0; right: 0; bottom: 0; width: var(--pane-w); z-index: 6; background: var(--bg); border-left: 1px solid var(--line); display: flex; flex-direction: column; padding: calc(12px + env(safe-area-inset-top, 0px)) 14px calc(12px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
+:where(.v02) .split-btn { position: fixed; right: calc(var(--pane-w) + 18px); bottom: calc(18px + var(--pane-h) + env(safe-area-inset-bottom, 0px)); z-index: 7; width: 48px; height: 48px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; box-shadow: 0 6px 18px rgba(8, 16, 28, .22); }
+:where(.v02) .split-btn svg { width: 22px; height: 22px; }
+:where(.v02) .split-btn[aria-pressed="true"] { background: var(--accent); color: #FFFFFF; }
+@media (max-width: 860px) {
+  body.split .v02 { --pane-w: 0px; --pane-h: 52vh; }
+  :where(.v02) #pane { top: auto; left: 0; height: var(--pane-h); width: auto; border-left: 0; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 24px rgba(8, 16, 28, .12); }
+  body.split :where(.v02) #stage { padding-bottom: var(--pane-h); }
+  body:not(.split) :where(.v02) .split-btn { display: none; }
+}
+:where(.v02) .lp-head { display: flex; align-items: center; gap: 6px; flex: none; }
+:where(.v02) .lp-head select, :where(.v02) .lp-send select { height: 38px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: var(--bg); }
+:where(.v02) .lp-icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
+:where(.v02) .lp-icon:hover { background: var(--soft); color: var(--ink); }
+:where(.v02) .lp-icon svg { width: 20px; height: 20px; }
+:where(.v02) .lp-icon[aria-pressed="true"] { color: var(--accent); }
+:where(.v02) .lp-log { flex: 1; min-height: 0; overflow: auto; background: var(--soft); border-radius: 14px; padding: 10px 12px; font: 12.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; }
+:where(.v02) .lp-e { padding: 3px 0; color: var(--ink); word-break: break-word; }
+:where(.v02) .lp-e time { color: var(--muted); margin-right: 4px; }
+:where(.v02) .lp-plugin, :where(.v02) .lp-service { color: var(--muted); }
+:where(.v02) .lp-record { margin: 6px 0; }
+:where(.v02) .lp-label { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+:where(.v02) .lp-label b { color: var(--accent); font-weight: 600; }
+:where(.v02) .lp-record.bad .lp-label b { color: var(--danger); }
+:where(.v02) .lp-label span { color: var(--muted); }
+:where(.v02) .lp-label time { margin-left: auto; }
+:where(.v02) .lp-e pre { margin: 2px 0 0; white-space: pre-wrap; word-break: break-all; }
+:where(.v02) .j-k { color: var(--j-k); }
+:where(.v02) .j-s { color: var(--j-s); }
+:where(.v02) .j-n { color: var(--j-n); }
+:where(.v02) .j-b { color: var(--j-b); }
+:where(.v02) .j-did { color: var(--j-did); }
+:where(.v02) .j-method { color: var(--j-method); }
+:where(.v02) .j-key { color: var(--j-s); }
+:where(.v02) .j-id { color: var(--j-id); }
+:where(.v02) .lp-compose { flex: none; display: flex; flex-direction: column; gap: 8px; }
+:where(.v02) .lp-compose textarea { height: 150px; resize: vertical; background: var(--soft); border: 0; border-radius: 14px; padding: 12px; font: 12.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; }
+:where(.v02) .lp-send { display: flex; gap: 8px; }
+:where(.v02) .lp-send select { flex: 1; min-width: 0; }
+:where(.v02) .lp-say { margin: 0; min-height: 18px; font-size: 13px; color: var(--soft-ink); }
+:where(.v02) .lp-say.bad { color: var(--danger); }
+@media (max-width: 860px) {
+  :where(.v02) .lp-compose textarea { height: 90px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.v02), :where(.v02) * { transition: none !important; animation: none !important; }
+}
+:where(.v02) .sigil { flex: none; border-radius: 8px; }
+:where(.v02) .sigil.logo { object-fit: cover; background: var(--soft); }
+/* 设置的行：左边名字，右边值或开关 */
+:where(.v02) ul.plain.set li { align-items: center; min-height: 48px; padding: 6px 0; }
+:where(.v02) .set-head { display: flex; align-items: center; gap: 16px; margin: 24px 0 8px; }
+:where(.v02) .set-head h2 { margin: 0; }
+:where(.v02) .set-head .meta { margin: 2px 0 0; }
+:where(.v02) .switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: 13px; background: var(--line); transition: background .18s; }
+:where(.v02) .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .18s; }
+:where(.v02) .switch[aria-checked="true"] { background: var(--accent); }
+:where(.v02) .switch[aria-checked="true"]::after { transform: translateX(18px); }
+/* 工坊、市政厅 */
+:where(.v02) .hall-more summary { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .06em; margin: 36px 0 10px; cursor: pointer; }
+:where(.v02) .hall-more[open] summary { margin-bottom: 10px; }
+:where(.v02) table.rt { width: 100%; border-collapse: collapse; font-size: 14px; }
+:where(.v02) table.rt th, :where(.v02) table.rt td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+:where(.v02) table.rt th { color: var(--muted); font-weight: 600; font-size: 13px; }
+:where(.v02) table.rt td[data-state="2"] { color: var(--ok); }
+:where(.v02) table.rt td[data-state="0"], :where(.v02) table.rt td[data-state="1"] { color: var(--clay); }
+:where(.v02) table.rt td[data-state="3"] { color: var(--danger); }
+:where(.v02) code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; background: var(--soft); border-radius: 5px; padding: 1px 5px; }
+/* 工坊里的应用：一个铺满这一页的隔离框（src/system/sandbox.js） */
+:where(.v02) .body:has(> .dom-view > iframe.sandboxed) { padding: 0; }
+:where(.v02) iframe.sandboxed { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
+:where(.v02) .mini.big { width: 72px; height: 72px; border-radius: 20px; }
+:where(.v02) .mini.big svg { inset: 6px; width: 60px; height: 60px; }
+:where(.v02) .sheet h3 { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .06em; margin: 20px 0 6px; }
+:where(.v02) .chip.sm { font-size: 12px; padding: 0 8px; line-height: 20px; }
+:where(.v02) .chip.friend { color: var(--ok); border-color: currentColor; }
+:where(.v02) .chip.city { color: var(--soft-ink); border-color: currentColor; }
+:where(.v02) .chip.me { color: var(--ink); }
+:where(.v02) .chip.warn { color: var(--clay); border-color: currentColor; }
+:where(.v02) ul.plain.reach li { align-items: center; justify-content: flex-start; gap: 10px; padding: 8px 0; }
+:where(.v02) .reach-i { display: flex; color: var(--muted); flex: none; }
+:where(.v02) .reach li.hot .reach-i { color: var(--clay); }
+:where(.v02) .reach-code { font-size: 11px; color: var(--muted); background: none; padding: 0; margin-left: 4px; overflow-wrap: anywhere; }
+:where(.v02) .btn.wide { min-width: 96px; }
+/* 桌面图标：停着的灰一些；有新版的右上角一个小点 */
+:where(.v02) .tile[data-state="4"] { opacity: .5; }
+:where(.v02) .tile-dot { position: absolute; top: 8%; right: 8%; width: clamp(16px, 7cqi, 20px); aspect-ratio: 1; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0 3px #FFFFFF, 0 2px 6px rgba(8, 16, 28, .28); }
+/* 等着我处理的件数：只有这个是红的。跟着图标大小变（--b：约图标宽的 10%，32–44px），白圈加一点影子，在什么底色的图标上都看得见。
+   件数涨了跳一下（desktop.tsx 换 key、带 data-bump）；减少动态效果时不跳（上面 prefers-reduced-motion 那一条） */
+:where(.v02) .tile { container-type: inline-size; }
+:where(.v02) .tile-count { --b: clamp(32px, 10cqi, 44px); position: absolute; top: 6%; right: 6%; min-width: var(--b); height: var(--b); padding: 0 calc(var(--b) / 4); box-sizing: border-box; border-radius: calc(var(--b) / 2); background: var(--due); color: var(--due-on); font: 800 calc(var(--b) * .5)/var(--b) system-ui, sans-serif; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 3px #FFFFFF, 0 2px 8px rgba(8, 16, 28, .3); }
+:where(.v02) .tile-count[data-bump] { animation: tile-bump .45s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes tile-bump { 0% { transform: scale(.7); } 55% { transform: scale(1.22); } 100% { transform: scale(1); } }
+:where(.v02) .dock .tile-count { --b: 22px; font-size: 12px; box-shadow: 0 0 0 2px #FFFFFF, 0 1px 4px rgba(8, 16, 28, .3); }
+:where(.v02) .tile { -webkit-touch-callout: none; user-select: none; }
+/* 应用卡上，收回一项时的那一句：还有谁也在碰这一类 */
+:where(.v02) ul.plain.reach li.reach-hint { background: var(--soft); border-radius: 10px; padding: 8px 12px; font-size: 14px; border: 0; margin: 2px 0 6px; }
+:where(.v02) .reach .switch { margin-left: 4px; }
+/* 顶栏右边的头像（身份放进 city.me）：没存账号时右上角一个小点 */
+:where(.v02) .me-slot { display: flex; flex: none; }
+:where(.v02) .me-btn { position: relative; width: 44px; height: 44px; border-radius: 12px; background: none; padding: 0; display: grid; place-items: center; }
+:where(.v02) .me-btn.hall-btn { background: var(--soft); color: var(--ink); }
+:where(.v02) .me-btn.hall-btn svg { width: 22px; height: 22px; }
+:where(.v02) .me-btn .sigil, :where(.v02) .me-btn svg { border-radius: 10px; }
+:where(.v02) .me-dot { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--clay, #c2410c); border: 2px solid var(--bg); }
+:where(.v02) .me-card { display: flex; align-items: center; gap: 14px; width: 100%; margin: 4px 0 12px; padding: 6px; border-radius: 16px; text-align: start; }
+:where(.v02) .me-card:hover { background: var(--soft); }
+:where(.v02) .me-reg { display: flex; gap: 8px; margin: 4px 0 6px; }
+:where(.v02) .me-reg .field { flex: 1; min-width: 0; }
+:where(.v02) .me-card b { display: block; font-size: 18px; }
+:where(.v02) .me-card .mono { color: var(--muted); }
+:where(.v02) .me-warn { color: var(--clay, #c2410c); font-size: 14px; margin: 0 0 12px; }
+:where(.v02) .me-save { width: 100%; margin-bottom: 8px; }
+:where(.v02) ul.plain.me-menu { margin: 4px 0 0; }
+:where(.v02) ul.plain.me-menu li { padding: 0; }
+:where(.v02) .me-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px; text-align: left; font-weight: 600; }
+:where(.v02) .me-menu button i { font-style: normal; color: var(--muted); font-size: 20px; }
+/* 在地图上找（lib/ui.js 的 openMap）：一行一个去处，左边一块标记，右边一个往外的箭头 */
+:where(.v02) .map-h { overflow-wrap: anywhere; }
+:where(.v02) ul.plain.map-pick { margin: 6px 0 0; }
+:where(.v02) ul.plain.map-pick li { padding: 0; border: 0; }
+:where(.v02) .map-go { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px; border-radius: 16px; color: var(--ink); text-decoration: none; text-align: start; font: inherit; background: none; border: 0; cursor: pointer; }
+:where(.v02) .map-go:hover { background: var(--soft); }
+:where(.v02) .map-go > svg { color: var(--muted); flex: none; }
+:where(.v02) .map-mark { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--soft); color: var(--ink); font-size: 13px; font-weight: 800; letter-spacing: -.02em; }
+:where(.v02) .map-mark.osm { background: #7EBC6F; color: #FFFFFF; }
+:where(.v02) .map-mark.g { background: #4285F4; color: #FFFFFF; font-size: 19px; }
+:where(.v02) .map-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+:where(.v02) .map-t b { font-weight: 600; }
+:where(.v02) .map-t span { font-size: 13px; color: var(--muted); }
+/* 头像菜单里这台设备上的别的身份：一行一个，点一下就换过去 */
+:where(.v02) ul.plain.me-ids { margin: -4px 0 10px; }
+:where(.v02) ul.plain.me-ids li { padding: 0; }
+:where(.v02) .me-ids button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px; border-radius: 14px; text-align: start; font-weight: 600; }
+:where(.v02) .me-ids button:hover { background: var(--soft); }
+:where(.v02) .me-ids .sigil { border-radius: 9px; }
+:where(.v02) .me-id-go { flex: none; padding: 5px 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 13px; }
+/* 身份页的几区：找回方式、设备、高级（折着） */
+:where(.v02) .set-h { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .06em; margin: 22px 0 6px; }
+:where(.v02) .set-more { margin-top: 18px; }
+:where(.v02) .set-more summary { color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: .06em; cursor: pointer; }
+:where(.v02) .set-more[open] summary { margin-bottom: 6px; }
+:where(.v02) .k-box .say:empty { min-height: 0; margin: 0; }
+/* 换语言的下拉（src/l10n/pick.js）：系统自己的下拉，外面套成和别的小控件一样 */
+:where(.v02) .lang-pick { max-width: 100%; height: 40px; padding-block: 0; padding-inline: 12px 30px; border: 1px solid transparent; border-radius: 10px; background: var(--soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235F6B75' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 8px center / 16px; color: var(--soft-ink); font-weight: 600; font-size: 14px; -webkit-appearance: none; appearance: none; cursor: pointer; text-overflow: ellipsis; }
+:where(.v02) [dir="rtl"] .lang-pick { background-position: left 8px center; }
+:where(.v02) .me-menu li.me-lang { display: flex; align-items: center; justify-content: space-between; min-height: 52px; font-weight: 600; }
+:where(.v02) .k-box .links .k-lang { height: 36px; font-size: 13px; }
+/* 各种文字的字体和行高：<html lang> 跟着界面语言（lib/i18n.js），这里按它挑。
+   汉字简繁日韩共用码位、字形不同，靠 lang 选对字体；泰文、缅甸文、天城文上下有附加符号，行要高一些 */
+:where(.v02) :lang(zh-Hant) body { font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+:where(.v02) :lang(zh-Hant-HK) body { font-family: system-ui, -apple-system, "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", sans-serif; }
+:where(.v02) :lang(ja) body { font-family: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif; }
+:where(.v02) :lang(ko) body { font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; word-break: keep-all; }
+:where(.v02) :lang(th) body { font-family: system-ui, -apple-system, "Thonburi", "Noto Sans Thai", "Leelawadee UI", "Tahoma", sans-serif; line-height: 1.7; }
+:where(.v02) :lang(my) body { font-family: system-ui, -apple-system, "Myanmar Sangam MN", "Noto Sans Myanmar", "Myanmar Text", "Padauk", sans-serif; line-height: 1.9; }
+:where(.v02) :lang(hi) body { font-family: system-ui, -apple-system, "Kohinoor Devanagari", "Noto Sans Devanagari", "Nirmala UI", "Mangal", sans-serif; line-height: 1.75; }
+/* 长词多的语言（德语、俄语……）：按钮和标题里的长词允许断开，不把布局撑破 */
+:where(.v02) :lang(de) body, :where(.v02) :lang(ru) body, :where(.v02) :lang(fr) body, :where(.v02) :lang(es) body, :where(.v02) :lang(pt) body, :where(.v02) :lang(id) body, :where(.v02) :lang(vi) body { overflow-wrap: break-word; hyphens: auto; }
+/* 身份页「高级」里的一行：名字、值（一行，放不下截断）、小标记、复制，不叠起来 */
+:where(.v02) ul.plain.set li.id-kv { justify-content: flex-start; gap: 10px; }
+:where(.v02) .id-kv > span:first-child { flex: none; }
+:where(.v02) .id-kv .id-v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+:where(.v02) .id-kv .chip, :where(.v02) .id-kv .link { flex: none; white-space: nowrap; }
+/* 身份页最底下：在这台设备上退出，单独一格，不收进「高级」 */
+:where(.v02) .id-out { margin-top: 18px; }
+:where(.v02) ul.plain.set.id-out li { justify-content: center; }
+/* 身份页的「这台设备上的身份」：在用的那个挂一个标记，别的一个「换成这个」 */
+:where(.v02) ul.plain.set.id-ids .row b { font-weight: 600; }
+:where(.v02) ul.plain.set.id-ids .id-use { height: 36px; padding: 0 14px; }
+/* 邮票（lib/stamp.js）：活动的纪念章在护照、活动页里都是一枚邮票。齿孔是用 mask 在四边挖的半圆孔：
+   宽高都取 12 的倍数，孔才正好落在四边上；阴影要加在外面一层（filter 先于 mask 算，加在同一层会被挖掉）。
+   纸色、墨色是实物的颜色，深色主题里也不变；邮戳在深色主题里换成浅色的墨 */
+:where(.v02) .stamp-at { position: relative; display: inline-block; flex: none; width: 132px; height: 156px; vertical-align: top; }
+:where(.v02) .stamp-sh { display: block; filter: drop-shadow(0 1px 1.2px rgba(0, 0, 0, .22)) drop-shadow(0 3px 6px rgba(0, 0, 0, .08)); }
+:where(.v02) .stamp { display: flex; flex-direction: column; gap: 5px; width: 132px; height: 156px; padding: 8px; background: #FFFDF7;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px;
+  mask: linear-gradient(#000 0 0) content-box, radial-gradient(circle at 6px 6px, #0000 3.1px, #000 3.6px) -6px -6px / 12px 12px; }
+:where(.v02) .stamp-pic { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; background: #E9E3D3; }
+:where(.v02) .stamp-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:where(.v02) .stamp-pic .sigil { width: 62%; height: auto; border-radius: 14%; }
+:where(.v02) .stamp-band { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 0 1px; color: #1D3B6A; white-space: nowrap;
+  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .1em; }
+:where(.v02) .stamp-band span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:where(.v02) .stamp-band b { flex: none; font-size: 12px; letter-spacing: .02em; }
+:where(.v02) .stamp-at.off .stamp { background: #F6F2E8; }
+:where(.v02) .stamp-at.off .stamp-pic { filter: grayscale(1) contrast(.7); opacity: .3; }
+:where(.v02) .stamp-at.off .stamp-band { color: #A29C8E; }
+:where(.v02) .stamp-at.sm, :where(.v02) .stamp-at.sm .stamp { width: 96px; height: 108px; }
+:where(.v02) .stamp-at.sm .stamp { padding: 7px; gap: 3px; }
+:where(.v02) .stamp-at.sm .stamp-band { font-size: 7.5px; }
+:where(.v02) .stamp-at.sm .stamp-band b { font-size: 9.5px; }
+/* 没有图的那一枚：文字日戳（lib/stamp.js 的 dateStamp），底色、墨色随城的色相 */
+:where(.v02) .stamp-pic .stamp-date { display: block; width: 100%; height: 100%; background: hsl(var(--h) 40% 92%); color: hsl(var(--h) 42% 32%); }
+/* 邮戳压在票的右下角：圈在票上，波纹伸出票边几个像素，不伸进旁边一格 */
+:where(.v02) .postmark { position: absolute; left: calc(30% + var(--pmx, 0px)); top: calc(46% + var(--pmy, 0px)); width: 90px; color: #1D3B6A; opacity: .6;
+  transform: rotate(var(--pm, -10deg)); pointer-events: none; mix-blend-mode: multiply; }
+:where(.v02) .stamp-at.sm .postmark { width: 66px; }
+@media (prefers-color-scheme: dark) {
+  :where(.v02) :root:not([data-theme="light"]) .postmark { color: #C9D8E6; mix-blend-mode: normal; opacity: .5; }
+}
+:where(.v02) :root[data-theme="dark"] .postmark { color: #C9D8E6; mix-blend-mode: normal; opacity: .5; }
+/* 徽章（lib/stamp.js 的 badge）：和邮票占一样大的格子，上面是抠了底的物件本身，影子顺着它的轮廓；下面一行小字和邮票下沿一样 */
+:where(.v02) .badge-at { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; flex: none; width: 132px; height: 156px; vertical-align: top; }
+:where(.v02) .badge-pic { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; }
+:where(.v02) .badge-pic img { display: block; max-width: 100%; max-height: 100%; object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .28)) drop-shadow(0 4px 6px rgba(0, 0, 0, .14)); }
+:where(.v02) .badge-cap { display: flex; justify-content: center; align-items: baseline; gap: 8px; width: 100%; padding: 0 6px; color: var(--muted); white-space: nowrap;
+  font: 700 9.5px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .1em; }
+:where(.v02) .badge-cap span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:where(.v02) .badge-cap b { flex: none; font-size: 12px; letter-spacing: .02em; }
+:where(.v02) .badge-at.off .badge-pic img { filter: grayscale(1) contrast(.7); opacity: .3; }
+:where(.v02) .badge-at.sm { width: 96px; height: 108px; gap: 3px; }
+:where(.v02) .badge-at.sm .badge-cap { font-size: 7.5px; padding: 0 3px; }
+:where(.v02) .badge-at.sm .badge-cap b { font-size: 9.5px; }
+/* 下载、上传的进度：一条细线和一个百分数（工坊装应用、发布应用，打开时补下文件） */
+:where(.v02) .load { display: flex; align-items: center; gap: 10px; }
+:where(.v02) .load-bar { flex: 1; height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; }
+:where(.v02) .load-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
+:where(.v02) .load-n { min-width: 3.2em; text-align: end; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+:where(.v02) .app-load { max-width: 360px; margin: 0 auto; padding: 38vh 24px 0; }
+/* 工坊里要整屏的应用（frame: "own"）：框铺满，左上角浮一个回到桌面的键（src/system/sandbox.js） */
+:where(.v02) .sb-own { padding: 0; overflow: hidden; }
+:where(.v02) .sb-own > iframe.sandboxed { position: absolute; inset: 0; height: 100%; }
+:where(.v02) .sb-own > .sb-home { position: absolute; z-index: 1; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); box-shadow: 0 1px 6px rgb(0 0 0 / .25); }

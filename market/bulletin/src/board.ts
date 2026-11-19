@@ -3,19 +3,8 @@
 // memory, so the view never waits. The app's compartment has no clock, no
 // timer and no network; the time is ctx.clock's.
 
-import {
-  type AppContext,
-  type BoardCity,
-  type BoardDay,
-  type BoardNotice,
-  type BulletinBoard,
-  type Item,
-  NOTICE_MAX,
-  newKey,
-  type PAGE_SERVICES,
-  type RecordType,
-  readCalendar,
-} from "@pol/app-kit";
+import { type AppContext, type Item, newKey, type PAGE_SERVICES, type RecordType, readCalendar } from "@pol/app-kit";
+import { type BoardCity, type BoardDay, type BoardNotice, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit/views/bulletin";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 

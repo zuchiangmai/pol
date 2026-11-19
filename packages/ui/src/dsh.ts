@@ -38,7 +38,7 @@ export interface Registry {
       readonly key?: string;
       readonly id?: string;
       readonly order?: number;
-      readonly children?: Readonly<Record<string, { readonly kind: "single" | "list" | "keyed" | "chain"; readonly scope: "root" }>>;
+      readonly children?: Readonly<Record<string, { readonly kind: string; readonly scope: string }>>;
       readonly inject?: () => object;
     },
     component: (props: never) => ReactNode,

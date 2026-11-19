@@ -1,0 +1,21 @@
+/* 带输入框的浮层：和按钮一样宽（至少 280），顶上的框贴着纸边，下面的单子最多露出六七项，亮着的那项浅底（打字时不亮，挪过才亮）；字长了折行，不省略 */
+.ui-combo { width: max(var(--radix-popover-trigger-width), 280px); padding: var(--ui-space-1); }
+.ui-combo-input {
+  box-sizing: border-box; width: 100%; height: var(--ui-control-h); padding: 0 var(--ui-space-3); border: 0; border-bottom: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0; background: transparent; color: var(--ui-ink); font: 400 var(--ui-text-md) / 1 var(--ui-font);
+}
+.ui-combo-input::placeholder { color: var(--ui-muted); }
+.ui-combo-input:focus-visible { outline: none; }
+.ui-combo-list { max-height: 300px; overflow: auto; outline: none; }
+.ui-combo-list:not(:empty) { padding-top: var(--ui-space-1); }
+.ui-combo-group [cmdk-group-heading] { padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-1); color: var(--ui-muted); font-size: var(--ui-text-xs); font-weight: 600; }
+.ui-combo-item {
+  display: flex; align-items: center; gap: var(--ui-space-3); min-height: 40px; padding: 6px var(--ui-space-3); border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-text-sm); cursor: pointer; user-select: none;
+}
+.ui-combo-item > svg { width: 16px; height: 16px; flex: none; color: var(--ui-muted); }
+[data-nav="true"] .ui-combo-item[data-selected="true"], .ui-combo-item:hover { background: var(--ui-hover); }
+.ui-combo-text { display: flex; flex-direction: column; min-width: 0; }
+.ui-combo-label, .ui-combo-hint { overflow-wrap: anywhere; }
+.ui-combo-hint { color: var(--ui-muted); font-size: var(--ui-text-xs); }
+.ui-combo-footer { padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-1); color: var(--ui-muted); font-size: var(--ui-text-xs); text-align: end; }
