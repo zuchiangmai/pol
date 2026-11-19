@@ -6,7 +6,7 @@
 //   node scripts/release-smoke.ts identity <file>
 //       makes a throwaway identity (keys and its did:zu genesis, not yet sent
 //       to any directory), writes it to <file>, prints its DID
-//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>] [--appointed <did>]
+//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>] [--appointed <did>] [--upgrade]
 //       read-only unless --write:
 //         the page answers 200 with HTML, /sw.js and /precache.json answer
 //         zu-svc answers; pol-city names the city; the city's DID document resolves in the directory
@@ -15,6 +15,9 @@
 //         city, writes a record and reads it back through the host, and waits until the city
 //         has admitted the identity and made it coordinator (the config's `appoint`)
 //         --appointed: the city has made this DID coordinator exactly once (a restart signs nothing twice)
+//         --upgrade: the import of V0.2's data (the `upgrade` row) is on and has run: its report
+//         answers within ten minutes, with nothing failed. A row that did not start leaves the
+//         host running without it, so the rest of the check would pass
 //
 // --write changes the directory and the host it talks to. The production
 // deploy never passes it; only the rehearsal does, against its own throwaway
@@ -203,12 +206,33 @@ async function appointments(origin: string, city: string, who: string): Promise<
   }).length;
 }
 
+/** The import of V0.2's data has run on this host, and nothing in it failed. */
+async function checkUpgrade(origin: string): Promise<void> {
+  const url = `${origin}/.well-known/pol-upgrade/report`;
+  let report: { records?: unknown; refused?: unknown; archived?: { signed?: unknown; same?: unknown; failed?: unknown } } = {};
+  await waitFor(
+    "the import of V0.2's data (the upgrade row) reports",
+    async () => {
+      const res = await get(url);
+      if (res.status !== 200) return false;
+      report = (await res.json()) as typeof report;
+      return true;
+    },
+    600_000,
+  );
+  if (!Array.isArray(report.refused) || report.archived?.failed !== 0) fail(`${url}: the import failed: ${JSON.stringify(report)}`);
+  ok(
+    `the import of V0.2's data ran: ${String(report.records)} records, ${String(report.archived.signed)} signed now, ${String(report.archived.same)} already`,
+  );
+}
+
 async function check(
   origin: string,
   directory: string,
   headers: boolean,
   write: string | undefined,
   appointed: string | undefined,
+  upgrade = false,
 ): Promise<void> {
   await checkPage(origin, headers);
   await expectStatus(`${origin}/.well-known/zu-svc`, 200);
@@ -219,6 +243,7 @@ async function check(
   const doc = await resolveDocument(directory, card.did);
   if (!JSON.stringify(doc.service ?? []).includes('"city"')) fail("the city's DID document has no #pol service of type city");
   ok("the city's DID document resolves, marked as a city");
+  if (upgrade) await checkUpgrade(origin);
   if (write !== undefined) await checkWrite(origin, directory, card.did, write);
   if (appointed !== undefined) {
     const n = await appointments(origin, card.did, appointed);
@@ -230,15 +255,28 @@ async function check(
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { directory: { type: "string" }, headers: { type: "boolean" }, write: { type: "string" }, appointed: { type: "string" } },
+    options: {
+      directory: { type: "string" },
+      headers: { type: "boolean" },
+      write: { type: "string" },
+      appointed: { type: "string" },
+      upgrade: { type: "boolean" },
+    },
   });
   const [command, target] = positionals;
   if (command === "identity" && target !== undefined) return makeIdentity(target);
   if (command === "check" && target !== undefined && values.directory !== undefined) {
-    return check(target.replace(/\/$/, ""), values.directory.replace(/\/$/, ""), values.headers === true, values.write, values.appointed);
+    return check(
+      target.replace(/\/$/, ""),
+      values.directory.replace(/\/$/, ""),
+      values.headers === true,
+      values.write,
+      values.appointed,
+      values.upgrade === true,
+    );
   }
   console.error(
-    "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>]",
+    "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>] [--appointed <did>] [--upgrade]",
   );
   process.exit(2);
 }
