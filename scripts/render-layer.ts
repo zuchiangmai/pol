@@ -1,0 +1,182 @@
+// Fills the placeholders of a deployment's layer (deploy/<machine>/layer.json)
+// with the operator's values, and prints the layer pol starts with.
+//
+//   node scripts/render-layer.ts <layer.json> <values.env> [--local] [--create-city]
+//        [--port <n>] [--data <dir>] [--origin <url>] [--devdir <port>]
+//
+// A placeholder is a whole JSON string "<NAME>". The values file has lines
+// NAME=value (blank lines and # comments are skipped); it is the operator's,
+// kept outside the repository. A value standing for a list item (an entry of
+// `appoint`) may hold several, separated by commas. Every placeholder must
+// get a value of its shape, or nothing is printed: a layer with "<...>" left
+// in it never reaches a machine. --local allows a directory on 127.0.0.1,
+// for the rehearsal; without it the directory must be https.
+//
+// The other flags make a variant of the same layer for one run, and change
+// nothing else:
+//   --create-city    the city's keys are made if missing (`cities.create`), once, on the first release
+//   --port <n>       the host listens on this port (the side port of the smoke check)
+//   --data <dir>     every path under /srv/pol-data is under <dir> instead (a copy, or a temp directory)
+//   --origin <url>   one more origin the host answers under (the side port's)
+//   --devdir <port>  adds an in-memory did:zu directory on 127.0.0.1:<port>, kept in <data>/directory.jsonl;
+//                    rehearsal only (it needs --local)
+
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { parseLayer } from "@pol/boot";
+
+const PLACEHOLDER = /^<([A-Z][A-Z0-9_]*)>$/;
+
+function readValues(file: string): Map<string, string> {
+  const values = new Map<string, string>();
+  for (const [i, raw] of readFileSync(file, "utf8").split("\n").entries()) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq < 1) throw new Error(`${file}:${i + 1}: not NAME=value`);
+    values.set(
+      line.slice(0, eq).trim(),
+      line
+        .slice(eq + 1)
+        .trim()
+        .replace(/^"(.*)"$/, "$1"),
+    );
+  }
+  return values;
+}
+
+/** Whether a value has the shape its placeholder needs; the reason when not. */
+function shapeProblem(name: string, value: string, local: boolean): string | undefined {
+  if (value === "" || value.includes("<")) return "is empty or still a placeholder";
+  switch (name) {
+    case "DID_DIRECTORY": {
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        return "is not a URL";
+      }
+      if (url.protocol === "https:") return undefined;
+      if (local && url.protocol === "http:" && url.hostname === "127.0.0.1") return undefined;
+      return "must be an https URL";
+    }
+    case "FIRST_COORDINATOR_DID":
+      return value.split(",").every((did) => /^did:zu:[a-z2-7]{24}$/.test(did.trim())) ? undefined : "must be did:zu DIDs, comma-separated";
+    case "CITY_NAME":
+      return value.length <= 64 ? undefined : "is longer than 64 characters";
+    default:
+      return undefined;
+  }
+}
+
+function render(value: unknown, values: Map<string, string>, local: boolean, missing: Set<string>): unknown {
+  if (typeof value === "string") {
+    const name = PLACEHOLDER.exec(value)?.[1];
+    if (name === undefined) return value;
+    const filled = values.get(name);
+    if (filled === undefined) {
+      missing.add(name);
+      return value;
+    }
+    const problem = shapeProblem(name, filled, local);
+    if (problem !== undefined) throw new Error(`${name} ${problem}`);
+    return filled;
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => {
+      const name = typeof item === "string" ? PLACEHOLDER.exec(item)?.[1] : undefined;
+      const filled = name === undefined ? undefined : values.get(name);
+      if (filled?.includes(",")) {
+        render(item, values, local, missing); // checks the shape
+        return filled.split(",").map((part) => part.trim());
+      }
+      return [render(item, values, local, missing)];
+    });
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, render(v, values, local, missing)]));
+  }
+  return value;
+}
+
+const DATA = "/srv/pol-data";
+
+type Patch = { op: string; id?: string; config?: Record<string, unknown>; row?: Record<string, unknown> };
+
+/** The config of a row the layer changes, or an error: a variant only adjusts rows the layer already sets. */
+function configOf(patches: Patch[], id: string): Record<string, unknown> {
+  const patch = patches.find((p) => p.op === "config" && p.id === id);
+  if (!patch?.config) throw new Error(`the layer sets no config for ${id}`);
+  return patch.config;
+}
+
+function moveData(value: unknown, dir: string): unknown {
+  if (typeof value === "string") return value === DATA || value.startsWith(`${DATA}/`) ? dir + value.slice(DATA.length) : value;
+  if (Array.isArray(value)) return value.map((v) => moveData(v, dir));
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, moveData(v, dir)]));
+  return value;
+}
+
+function main(): void {
+  const { positionals, values: flags } = parseArgs({
+    allowPositionals: true,
+    options: {
+      local: { type: "boolean" },
+      "create-city": { type: "boolean" },
+      port: { type: "string" },
+      data: { type: "string" },
+      origin: { type: "string" },
+      devdir: { type: "string" },
+    },
+  });
+  const [layerFile, valuesFile] = positionals;
+  if (layerFile === undefined || valuesFile === undefined) {
+    console.error(
+      "usage: render-layer.ts <layer.json> <values.env> [--local] [--create-city] [--port <n>] [--data <dir>] [--origin <url>] [--devdir <port>]",
+    );
+    process.exit(2);
+  }
+  const missing = new Set<string>();
+  let out = render(JSON.parse(readFileSync(layerFile, "utf8")), readValues(valuesFile), flags.local === true, missing) as {
+    source: string;
+    patches: Patch[];
+  };
+  if (missing.size > 0) throw new Error(`no value for ${[...missing].join(", ")} in ${valuesFile}`);
+  if (JSON.stringify(out).match(/"<[A-Z][A-Z0-9_]*>"/)) throw new Error("a placeholder is left in the layer");
+
+  const data = flags.data;
+  if (data !== undefined) {
+    if (!data.startsWith("/") || data.endsWith("/")) throw new Error("--data is an absolute directory, without a trailing slash");
+    out = moveData(out, data) as typeof out;
+  }
+  if (flags["create-city"]) configOf(out.patches, "cities").create = true;
+  if (flags.port !== undefined) {
+    const port = Number(flags.port);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("--port is a port number from 1024");
+    configOf(out.patches, "http").port = port;
+  }
+  if (flags.origin !== undefined) {
+    const http = configOf(out.patches, "http");
+    http.origins = [...((http.origins as string[] | undefined) ?? []), new URL(flags.origin).origin];
+  }
+  if (flags.devdir !== undefined) {
+    if (!flags.local || data === undefined) throw new Error("--devdir is for the rehearsal: it needs --local and --data");
+    out.patches.unshift({
+      op: "insert",
+      row: {
+        id: "devdir",
+        name: "@pol/devdir/server",
+        config: { port: Number(flags.devdir), hostname: "127.0.0.1", file: `${data}/directory.jsonl` },
+      },
+    });
+  }
+  parseLayer(out, layerFile);
+  console.log(JSON.stringify(out, null, 2));
+}
+
+try {
+  main();
+} catch (err) {
+  console.error(`render-layer: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}

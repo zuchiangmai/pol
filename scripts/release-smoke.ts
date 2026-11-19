@@ -1,0 +1,232 @@
+// The smoke check of a pol release, used by the rehearsal on a developer's
+// machine (scripts/rehearse-release.sh) and by the production deploy, which
+// runs it against the new release on a side port before switching
+// (deploy/zuchiangmai.com/deploy.sh). It is a client only: it starts nothing.
+//
+//   node scripts/release-smoke.ts identity <file>
+//       makes a throwaway identity (keys and its did:zu genesis, not yet sent
+//       to any directory), writes it to <file>, prints its DID
+//   node scripts/release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>]
+//       read-only unless --write:
+//         the page answers 200 with HTML, /sw.js and /precache.json answer
+//         zu-svc answers; pol-city names the city; the city's DID document resolves in the directory
+//         --headers: the cache headers nginx sets (page and /sw.js never kept, hashed files kept for good)
+//         --write: sends the identity's genesis to the directory, resolves it, asks to join the
+//         city, writes a record and reads it back through the host, and waits until the city
+//         has admitted the identity and made it coordinator (the config's `appoint`)
+//
+// --write changes the directory and the host it talks to. The production
+// deploy never passes it; only the rehearsal does, against its own throwaway
+// directory and host.
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import {
+  bodyCid,
+  type Cid,
+  createGenesis,
+  decode,
+  encode,
+  fromHex,
+  type Header,
+  type PlcOperation,
+  ROLE_TYPE,
+  randomRotationSecret,
+  randomSecretKey,
+  recordCid,
+  rotationKey,
+  secretKeySigner,
+  signRecord,
+  submitOperation,
+  toHex,
+  type ValueMap,
+} from "@pol/zu";
+
+interface Identity {
+  readonly did: string;
+  readonly secret: string;
+  readonly op: PlcOperation;
+}
+
+class SmokeError extends Error {}
+
+function fail(what: string): never {
+  throw new SmokeError(what);
+}
+
+function ok(what: string): void {
+  console.log(`ok   ${what}`);
+}
+
+async function get(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
+  } catch (err) {
+    return fail(`${url}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function expectStatus(url: string, status: number): Promise<Response> {
+  const res = await get(url);
+  if (res.status !== status) fail(`${url}: ${res.status}, expected ${status}`);
+  return res;
+}
+
+function cacheControl(res: Response): string {
+  return (res.headers.get("cache-control") ?? "").toLowerCase();
+}
+
+async function makeIdentity(file: string): Promise<void> {
+  const secret = randomSecretKey();
+  const { did, op } = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [secretKeySigner(secret).pub],
+  });
+  const identity: Identity = { did, secret: toHex(secret), op };
+  writeFileSync(file, `${JSON.stringify(identity)}\n`, { mode: 0o600 });
+  console.log(did);
+}
+
+/** The page, its worker and its file list; with `headers`, what nginx says about keeping them. */
+async function checkPage(origin: string, headers: boolean): Promise<void> {
+  const page = await expectStatus(`${origin}/`, 200);
+  const html = await page.text();
+  if (!/<script/i.test(html)) fail(`${origin}/: no <script> in the page`);
+  ok("page 200");
+  // Any path of the app is the page too (/@name, /login): the shell draws it.
+  await expectStatus(`${origin}/@smoke-check`, 200);
+  ok("a path of the app answers with the page");
+  const sw = await expectStatus(`${origin}/sw.js`, 200);
+  const precache = await expectStatus(`${origin}/precache.json`, 200);
+  const files = (await precache.json()) as unknown;
+  if (!Array.isArray(files) || files.length === 0) fail("/precache.json lists no files");
+  ok(`sw.js and precache.json (${files.length} files)`);
+  if (!headers) return;
+  for (const [what, res] of [
+    ["the page", page],
+    ["/sw.js", sw],
+    ["/precache.json", precache],
+  ] as const) {
+    if (!cacheControl(res).includes("no-cache")) fail(`${what}: Cache-Control is "${cacheControl(res)}", expected no-cache`);
+  }
+  const hashed = files.find((f): f is string => typeof f === "string" && /^\/assets\/.+-[A-Za-z0-9_-]{8}\.js$/.test(f));
+  if (hashed === undefined) fail("/precache.json lists no hashed script");
+  const asset = await expectStatus(`${origin}${hashed}`, 200);
+  if (!cacheControl(asset).includes("immutable")) fail(`${hashed}: Cache-Control is "${cacheControl(asset)}", expected immutable`);
+  await expectStatus(`${origin}/assets/no-such-file-00000000.js`, 404);
+  ok("cache headers: page and worker asked again each time, hashed files kept for good, a missing file is 404");
+}
+
+async function resolveDocument(directory: string, did: string): Promise<Record<string, unknown>> {
+  const res = await expectStatus(`${directory}/${did}`, 200);
+  const doc = (await res.json()) as Record<string, unknown>;
+  if (doc.id !== did) fail(`${directory}/${did}: the document is of ${String(doc.id)}`);
+  return doc;
+}
+
+/** What the host holds for a query, decoded. */
+async function query(origin: string, params: string): Promise<{ recs: Header[]; blocks: Record<string, ValueMap> }> {
+  const res = await expectStatus(`${origin}/.well-known/zu-recs?${params}`, 200);
+  const got = decode(new Uint8Array(await res.arrayBuffer())) as { recs?: Header[]; blocks?: Record<string, ValueMap> };
+  return { recs: got.recs ?? [], blocks: got.blocks ?? {} };
+}
+
+async function deliver(origin: string, header: Header, body: ValueMap): Promise<string> {
+  const res = await get(`${origin}/.well-known/zu-recs`, {
+    method: "POST",
+    headers: { "content-type": "application/cbor" },
+    body: encode({ recs: [header], blocks: { [bodyCid(body).toString()]: body } }).slice(),
+  });
+  if (res.status !== 200) fail(`zu-recs POST: ${res.status}`);
+  const { stat } = decode(new Uint8Array(await res.arrayBuffer())) as { stat: Record<string, string> };
+  return stat[recordCid(header).toString()] ?? "missing";
+}
+
+async function waitFor(what: string, test: () => Promise<boolean>, ms = 10_000): Promise<void> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await test()) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  fail(`${what}: not within ${ms / 1000} s`);
+}
+
+/** An identity is made, joins the city, writes a record and reads it back; the city admits and appoints it. */
+async function checkWrite(origin: string, directory: string, city: string, file: string): Promise<void> {
+  const identity = JSON.parse(readFileSync(file, "utf8")) as Identity;
+  const signer = secretKeySigner(fromHex(identity.secret));
+  await submitOperation(directory, identity.did, identity.op);
+  const doc = await resolveDocument(directory, identity.did);
+  if (!JSON.stringify(doc).includes(signer.pub)) fail("the identity's DID document does not carry its key");
+  ok("an identity was made and its DID document resolves");
+
+  const note: ValueMap = { text: "release smoke check" };
+  const header = await signRecord(
+    { by: identity.did, to: identity.did, type: "pol/note", key: `smoke-${Date.now()}`, at: Date.now(), body: bodyCid(note) },
+    signer,
+  );
+  const word = await deliver(origin, header, note);
+  if (word !== "ok") fail(`the host answered "${word}" for a record`);
+  const back = await query(origin, `by=${encodeURIComponent(identity.did)}&type=pol/note&all`);
+  const cid = recordCid(header).toString();
+  if (!back.recs.some((h) => recordCid(h).toString() === cid)) fail("the record written is not in the host's answer");
+  if (back.blocks[bodyCid(note).toString()]?.text !== note.text) fail("the record's body did not come back");
+  ok("a record was written and read back through the host");
+
+  const latest = await query(origin, `to=${encodeURIComponent(city)}&type=${ROLE_TYPE}&n=1`);
+  const prev: Cid[] = latest.recs[0] ? [recordCid(latest.recs[0])] : [];
+  const join: ValueMap = { who: identity.did, kind: "resident", ok: true };
+  const joinHeader = await signRecord(
+    { by: identity.did, to: city, type: ROLE_TYPE, key: `join-${Date.now()}`, at: Date.now(), prev, body: bodyCid(join) },
+    signer,
+  );
+  const joined = await deliver(origin, joinHeader, join);
+  if (joined !== "ok") fail(`the host answered "${joined}" for the join`);
+  await waitFor("the city admits and appoints the listed person", async () => {
+    const roles = await query(origin, `to=${encodeURIComponent(city)}&type=${ROLE_TYPE}&all`);
+    const by = (kind: string) =>
+      roles.recs.some((h) => {
+        const body = h.body === null ? undefined : roles.blocks[h.body.toString()];
+        return h.by === city && body?.who === identity.did && body.kind === kind && body.ok === true;
+      });
+    return by("resident") && by("coordinator");
+  });
+  ok("the city admitted the listed person and made them coordinator");
+}
+
+async function check(origin: string, directory: string, headers: boolean, write: string | undefined): Promise<void> {
+  await checkPage(origin, headers);
+  await expectStatus(`${origin}/.well-known/zu-svc`, 200);
+  ok("zu-svc 200");
+  const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as { did?: unknown; name?: unknown };
+  if (typeof card.did !== "string") fail("pol-city names no city");
+  ok(`pol-city: ${card.did} "${String(card.name ?? "")}"`);
+  const doc = await resolveDocument(directory, card.did);
+  if (!JSON.stringify(doc.service ?? []).includes('"city"')) fail("the city's DID document has no #pol service of type city");
+  ok("the city's DID document resolves, marked as a city");
+  if (write !== undefined) await checkWrite(origin, directory, card.did, write);
+}
+
+async function main(): Promise<void> {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { directory: { type: "string" }, headers: { type: "boolean" }, write: { type: "string" } },
+  });
+  const [command, target] = positionals;
+  if (command === "identity" && target !== undefined) return makeIdentity(target);
+  if (command === "check" && target !== undefined && values.directory !== undefined) {
+    return check(target.replace(/\/$/, ""), values.directory.replace(/\/$/, ""), values.headers === true, values.write);
+  }
+  console.error(
+    "usage: release-smoke.ts identity <file>\n       release-smoke.ts check <origin> --directory <url> [--headers] [--write <identity file>]",
+  );
+  process.exit(2);
+}
+
+main().then(
+  () => process.exit(0),
+  (err: unknown) => {
+    console.error(`FAIL ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  },
+);
