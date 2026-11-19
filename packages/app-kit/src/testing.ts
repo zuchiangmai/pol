@@ -3,10 +3,56 @@
 // used as a person would use it (by what a button or a field says). It checks
 // the app's own behaviour; the compartment and the grants are the kernel's
 // and are tested there (packages/boot, packages/device).
+//
+// City services are fakes the test gives (`services: { ai: async (call, input) => … }`); every call is kept in
+// `calls`. A service the app needs and the test did not give rejects with `none`, as a call does when the city
+// does not run it; one the app can do without is undefined. While offline, every call rejects with `offline`.
 
 import type { CityView, FileState, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
 import { blobRef, type Role, type ValueMap } from "@pol/zu";
-import type { AppContext, Grants, Space } from "./context.ts";
+import type { AppContext, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
+
+/** A city service as a test fakes it: the output, or a rejection (see `failure`). */
+export type FakeService = (call: string, input: ValueMap) => Promise<ValueMap>;
+
+/** A call the app made to a city service. */
+export interface ServiceCall {
+  readonly service: string;
+  readonly call: string;
+  readonly input: ValueMap;
+}
+
+const SENTENCES: Readonly<Record<string, string>> = {
+  offline: "没有联网。",
+  auth: "要先登录。",
+  none: "本城没有这一项。",
+  busy: "本城的主机现在忙，稍后会自动再试。",
+  full: "你在本城的空间用完了。",
+  big: "内容太大，本城不收。",
+  bad: "这一条不合格，本城不收。",
+};
+const STEPS: Readonly<Record<string, ServiceFailure["step"]>> = {
+  offline: "wait",
+  timeout: "wait",
+  busy: "wait",
+  full: "you",
+  big: "you",
+  auth: "you",
+};
+
+/** A failed call as the device gives it to an app; a fake throws one to play the host saying no. */
+export function failure(word: string, detail = word, service = "", call = ""): Error & ServiceFailure {
+  const err = new Error(SENTENCES[word] ?? "本城不接受这一条。") as Error & { -readonly [K in keyof ServiceFailure]: ServiceFailure[K] };
+  err.name = "ServiceError";
+  err.word = word;
+  err.err = word;
+  err.step = STEPS[word] ?? "no";
+  err.status = 0;
+  err.detail = detail;
+  err.service = service;
+  err.call = call;
+  return err;
+}
 
 export interface TestOptions {
   readonly me?: string;
@@ -19,6 +65,8 @@ export interface TestOptions {
   readonly zone?: number;
   /** The device starts with no way to the city: what the app writes is kept here and waits (see `online`). */
   readonly offline?: boolean;
+  /** The city services this device has, by name (`ai` for `svc.ai`). */
+  readonly services?: Readonly<Record<string, FakeService>>;
 }
 
 /** A file on the test device. `state` is "pending" while the device is offline, "sent" once it is back. */
@@ -70,10 +118,14 @@ export interface TestDevice {
   shown(): { readonly view: string; readonly api: object } | undefined;
   /** Every view the app showed with ctx.slots.show, in the order it showed them (`shown` is the last). */
   allShown(): readonly { readonly view: string; readonly api: object }[];
+  /** Every call the app made to a city service, oldest first, including those that failed. */
+  readonly calls: ServiceCall[];
+  /** Gives the device a city service, or takes it away (undefined), as when the city turns it on or off. */
+  serve(name: string, fake: FakeService | undefined): void;
 }
 
 export interface AppModule {
-  readonly inject?: readonly string[];
+  readonly inject?: Inject;
   readonly grants?: Grants;
   apply(ctx: never): void;
 }
@@ -230,6 +282,30 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       remove: async (type: string, key: string) => void kept.delete(`${type}\u0000${key}`),
     },
   } as unknown as AppContext;
+
+  const fakes = new Map(Object.entries(options.services ?? {}));
+  const calls: ServiceCall[] = [];
+  const bridge = (name: string): ServiceBridge => ({
+    call: async (call, input) => {
+      calls.push({ service: name, call, input });
+      if (away) throw failure("offline", `${name}/${call}: the host cannot be reached now`, name, call);
+      const fake = fakes.get(name);
+      if (!fake) throw failure("none", `${name}/${call}: this city does not run ${name}`, name, call);
+      return fake(call, input);
+    },
+  });
+  const inject: Inject = app.inject ?? [];
+  const needed = "required" in inject || "optional" in inject ? ((inject as { required?: readonly string[] }).required ?? []) : inject;
+  const optional = "optional" in inject ? (inject.optional ?? []) : [];
+  for (const name of needed as readonly string[]) {
+    if (name.startsWith("svc.")) Object.defineProperty(ctx, name, { value: bridge(name.slice(4)), enumerable: true });
+  }
+  for (const name of optional) {
+    if (!name.startsWith("svc.")) continue;
+    const service = bridge(name.slice(4));
+    Object.defineProperty(ctx, name, { get: () => (fakes.has(name.slice(4)) ? service : undefined), enumerable: true });
+  }
+
   (app.apply as (ctx: AppContext) => void)(ctx);
 
   const draw = (): View => {
@@ -260,6 +336,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     ctx,
     kept,
     files,
+    calls,
+    serve(name, fake) {
+      if (fake) fakes.set(name, fake);
+      else fakes.delete(name);
+    },
     as(did, r = [], isResident = true) {
       me = did;
       roles = r;
