@@ -4,6 +4,9 @@
 // kernel's to send, and the kernel knows what to do when they fail
 // (packages/device link.ts, sync.ts).
 //
+// On taking over it drops V0.2's release caches (V02_CACHE, below), so that
+// they do not crowd this origin's storage, which a browser clears whole.
+//
 // Four rules:
 //   the page itself   from the network when it answers within three seconds, so a
 //                     new release is seen at once; otherwise the page that was kept
@@ -51,8 +54,18 @@ self.addEventListener("install", (event) => {
   event.waitUntil(keepRelease().then(() => self.skipWaiting()));
 });
 
+// What V0.2 (sibian-os) kept at this origin: its release caches and its list of them. V0.2's pictures
+// (media-v1) stay until the upgrade has said whether it reads them; IndexedDB is never touched here: the
+// upgrade reads V0.2's keys and records there (deploy/zuchiangmai.com/README.md, "V0.2 设备上的 service worker").
+const V02_CACHE = (name) => name.startsWith("sibian-") || name === "versions-v1";
+
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      for (const name of await caches.keys()) if (V02_CACHE(name)) await caches.delete(name);
+      await self.clients.claim();
+    })(),
+  );
 });
 
 function within(ms, work) {
