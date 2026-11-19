@@ -4,6 +4,10 @@
 
 ## 0.3.7 — 2026-11-19
 
+- 应用能调城的服务：服务表提供的 `svc.<名>` 只把 `call` 列进 `appSurface`，隔间里的应用看不到来源和说明。
+- `HostLink` 在本人已知时，读 `zu-svc` 的列表和每一次调用都带认证声明（specs/auth.md），由 `ctx.keys.authorize` 以本人的钥匙签，不弹框，不进签名日志，每次一份新的（规范：一份声明只用于一次请求）。列表在启动时（不等）、本人登录时、连接回来时、调用回 `none` 时重读，两次读不会同时跑。
+- 调用失败抛 `ServiceError`（`LinkError` 的子类，带 `word`、`err`、`step`、`message`、`detail`、`service`、`call`）：主机回 401 是 `auth`，连不上是 `offline`，连接「不通」时立刻失败。
+
 - 身份解开时（`keys/loaded`）告诉所有 `ctx.store.watch` 的订阅者：应用启动在先、身份解开在后，应用第一次读到的「本人」是空的，现在会再读一遍。
 
 ## 0.3.6 — 2026-11-19

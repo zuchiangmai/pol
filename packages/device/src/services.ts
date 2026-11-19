@@ -10,8 +10,10 @@
 // this table only by naming `services` in its `inject`, which the person sees
 // before installing it; there is one circle of plugins (0131).
 
+import { appSurface } from "@pol/boot/sandbox";
 import type { Cid, Description, ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
+import { LinkError } from "./link.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -20,7 +22,27 @@ declare module "cordis" {
   }
 }
 
-/** What a plugin that injects `svc.<name>` gets. */
+/**
+ * A call that did not succeed. `word` (also `err`, as specs/svc.md names it)
+ * says why: the service's own word, or one of the link's (`offline`,
+ * `timeout`, `auth` when the host wants to know who asks). `step` says what
+ * happens next; `message` is for the person, `detail` for whoever repairs it.
+ */
+export class ServiceError extends LinkError {
+  override name = "ServiceError";
+  readonly service: string;
+  readonly call: string;
+  readonly err: string;
+
+  constructor(service: string, call: string, word: string, status: number, detail: string) {
+    super(word, status, detail);
+    this.service = service;
+    this.call = call;
+    this.err = word;
+  }
+}
+
+/** What a plugin that injects `svc.<name>` gets. Apps see only `call`. */
 export interface SvcBridge {
   readonly name: string;
   /** The CID of the description this source follows. */
@@ -138,10 +160,19 @@ export class ServiceTable extends Service {
     }
     const source = sources.find((s) => s.id === id);
     if (!source) return;
+    const bridge = source.bridge;
+    // A bridge of the table's own, whatever the source: an app in its compartment reaches `call` and nothing else.
+    const provided: SvcBridge & { readonly [appSurface]: readonly string[] } = {
+      name: bridge.name,
+      spec: bridge.spec,
+      description: bridge.description,
+      call: (call, input) => bridge.call(call, input),
+      [appSurface]: ["call"],
+    };
     const fiber = this.home.plugin({
       name: `svc.${name}`,
       apply: (ctx: Context) => {
-        ctx.provide(`svc.${name}`, source.bridge);
+        ctx.provide(`svc.${name}`, provided);
       },
     });
     this.active.set(name, { id: source.id, fiber });

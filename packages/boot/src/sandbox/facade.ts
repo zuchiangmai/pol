@@ -3,6 +3,11 @@
 // plugin declared, nothing of the framework. Unlike dsh's, a service shows an
 // app only the members it lists under `appSurface`; a service that lists none
 // shows nothing. Fail closed: a new kernel method is not reachable by accident.
+//
+// An app may also name services it can do without: `inject: { required: [...],
+// optional: [...] }`. Cordis waits only for the required ones; an optional one
+// is read when the app reads it, so it is the service as the device has it
+// now, or undefined (e.g. `svc.ai` when the city does not run AI).
 
 import { type Component, Context, Service } from "cordis";
 
@@ -20,9 +25,9 @@ export class SandboxError extends Error {
 /** Each is a fiber effect that ends when the plugin unloads. */
 const VERBS: ReadonlySet<string> = new Set(["effect", "on", "once"]);
 
-/** What an app plugin's `apply` receives instead of its ctx. */
-export function facade(ctx: Context): Context {
-  const declared = new Set(Object.keys(ctx.fiber.inject));
+/** What an app plugin's `apply` receives instead of its ctx; `optional` are the services it may do without. */
+export function facade(ctx: Context, optional: readonly string[] = []): Context {
+  const declared = new Set([...Object.keys(ctx.fiber.inject), ...optional]);
   const view = new Proxy(Object.create(null) as object, {
     get(_target, prop) {
       if (typeof prop !== "string") return undefined;
@@ -87,18 +92,35 @@ export function guarded(component: unknown, name: string): AppPlugin {
   if (typeof component === "function") {
     if (component.prototype instanceof Service) throw new SandboxError(`${name} is a service; app plugins are functions or objects`);
     const fn = component as Component.Function;
-    return { ...declared(fn), name, apply: (ctx: Context, config: unknown) => fn(facade(ctx), config) };
+    const { optional, ...rest } = declared(fn, name);
+    return { ...rest, name, apply: (ctx: Context, config: unknown) => fn(facade(ctx, optional), config) };
   }
   if (component !== null && typeof component === "object" && typeof (component as AppPlugin).apply === "function") {
     const object = component as AppPlugin;
-    return { ...declared(object), name, apply: (ctx: Context, config: unknown) => object.apply(facade(ctx), config) };
+    const { optional, ...rest } = declared(object, name);
+    return { ...rest, name, apply: (ctx: Context, config: unknown) => object.apply(facade(ctx, optional), config) };
   }
   throw new SandboxError(`${name} does not export a plugin`);
 }
 
-function declared(source: Declared): Declared {
+/** What Cordis is told the plugin needs, and the services it may do without. */
+function declared(source: Declared, name: string): Declared & { optional: readonly string[] } {
+  const inject: unknown = source.inject;
+  const split = inject !== null && typeof inject === "object" && !Array.isArray(inject) && ("required" in inject || "optional" in inject);
+  const names = (value: unknown, which: string): string[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
+      throw new SandboxError(`${name}: inject.${which} is not a list of service names`);
+    }
+    return [...value];
+  };
   return {
-    ...(source.inject === undefined ? {} : { inject: source.inject }),
+    ...(split
+      ? { inject: names((inject as { required?: unknown }).required, "required") }
+      : source.inject === undefined
+        ? {}
+        : { inject: source.inject }),
     ...(source.Config === undefined ? {} : { Config: source.Config }),
+    optional: split ? names((inject as { optional?: unknown }).optional, "optional") : [],
   };
 }

@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.13 — 2026-11-19
+
+- `AppServices` 有了 `svc.<名>`（`ServiceBridge`，只有 `call`）；`AppContext` 的第二个参数是可有可无的服务（`undefined` 表示设备现在没有）；`Inject`、`ServiceFailure` 两个类型。
+- 测试设备：`start(app, { services: { ai: async (call, input) => … } })` 给假的城的服务，`calls` 记下每一次调用，`serve(name, fake)` 给或拿走一项服务，`failure(word)` 演主机说不。没给的服务：必需的调用时抛 `none`，可有可无的是 `undefined`；断网时抛 `offline`。
+
 ## 0.1.12 — 2026-11-19
 
 - `readArchive` 也照档案馆的 `arc/mark` 过滤：作者收起、隐藏、不公开的，和在任协调者隐藏、收起的，城里别的页面（广场、回声）不再读到；`private` 的素材也不读。

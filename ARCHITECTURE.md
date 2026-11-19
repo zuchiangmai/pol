@@ -81,7 +81,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `device-store` | 本机记录库：读和写都先落在本机，记录到达时核对一次 | `ctx.store` |
 | `device-sync` | 和主机对齐：读全、比差别、听提醒、把本机写的送出去 | `ctx.sync` |
 | `device-files` | 应用的文件（图片、声音等）：先存本机，再送本城；按 CID 读，本机没有就向主机取 | `ctx.files` |
-| `device` 的 `HostLink` | 连主机，把城的服务登记进服务表 | `ctx.host` |
+| `device` 的 `HostLink` | 连主机，把城的服务登记进服务表；替本人给每次调用签认证声明 | `ctx.host` |
 | `device-data` | 给应用的读写面，按调用的应用判 | `ctx.data` |
 | `device` 的 `ServiceTable` | 服务表 | `ctx.services` |
 | `device` 的 `VariableStore` | 变量库 | `ctx.env` |
@@ -172,6 +172,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 - 页面启动先 `lockdown()`；隔间里没有 `fetch`、`indexedDB`、`document`、`crypto`，也没有时钟。
 - 门面只给 `effect`、`on`、`once` 和 `inject` 里写了的服务；服务只露出它列在 `appSurface` 里的成员；返回值不能是 Context 或 CryptoKey。
+- `inject` 也可以写成 `{ required: [...], optional: [...] }`：Cordis 只等 `required`；`optional` 里的服务在应用读它时取，设备这时有就是它，没有就是 `undefined`，应用不因此重启。
 - 授权写在行的 `intercept` 里，由本人的 patch 写。服务用 `grantOf(this.ctx, 名)` 取调用方这一行的授权，在操作里判；插件自己在 `inject` 里写的不算。
 
 ## 工坊应用
@@ -232,7 +233,8 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 - **没有钥匙**：服务照样加载，但只列给协调者；`state` 回 `missing`，别的调用回 `busy` 并说没配钥匙。居民的设备上这项服务不出现，「服务」页显示不可用。服务商拒了钥匙（401）记成 `invalid`，没有余额（402）记成 `empty`。
 - **用量**：按人按天、按城按天，记在内存里，主机重启就清零，和 V0.2 一样。超了回 `full`；服务商连不上、太忙、出错回 `busy`。
 - **Social Layer 的登录**：令牌存在主机的数据目录 `sola/<城>.json`，只有主机能读。V0.2 的自动同步（每十分钟收入一个组的活动、把城的活动送出去）要主机以城的代理身份签记录，还要定时任务，都没有做；`auto` 打开时这一行加载失败。
-- **还缺的**：设备的 `svc.<名>`（`host-link.ts` 的桥）没有 `appSurface`，隔间里的应用还调不到；设备经 `ctx.link` 发的调用不带认证声明，所以只给居民的服务从设备上调会得到 401。V0.2 的截图（`shot.py`，要无头浏览器）、按链接代取图片、AI 画纪念章（OpenRouter）、钥匙余额的定时探测没有搬过来。
+- **设备一面**：见「能力 seam」的「应用怎样调一种服务」。
+- **还缺的**：V0.2 的截图（`shot.py`，要无头浏览器）、按链接代取图片、AI 画纪念章（OpenRouter）、钥匙余额的定时探测没有搬过来。
 
 ### garden：居民在城里的空间
 
@@ -273,6 +275,19 @@ Zu 记录是唯一的真相。
 一个 seam 是一项可替换的能力，有三种角色：声明接口的定义、实现它的提供者、使用它的使用者。一个包可以兼任几种角色，但只有一种角色不算 seam。加一项能力，三种角色一起设计。
 
 服务（svc）是 pol 的主要 seam：Zu 的服务说明是定义；主机上 `ctx.svc.provide` 的插件、设备上 `ctx.services.offer` 的来源是提供者；应用是使用者。插件只说要哪一种服务，不点名哪一家（0083、0120）。
+
+### 应用怎样调一种服务
+
+设备的服务表（`ctx.services`，`packages/device/src/services.ts`）为每种服务从本人选的来源提供 `svc.<名>`。城的来源由 `HostLink`（`host-link.ts`）登记：它读 `zu-svc` 的列表，城列出哪种，就为哪种提供一个来源。
+
+| 事 | 做法 |
+|---|---|
+| 要 | `inject` 里写 `svc.<名>`：城没有这项服务时应用不启动，工坊在安装前写「本城未加载…」。可有可无的写进 `optional`，应用读 `ctx["svc.<名>"]`，`undefined` 就是现在没有，按钮不画或画成「本城尚未启用」 |
+| 调 | `ctx["svc.<名>"].call(调用名, 输入)`，回答是 map。服务表提供的桥只有 `call` 列在 `appSurface`，隔间里的应用看不到来源、说明和别的 |
+| 授权 | 只有 `inject`，不另写行的 `intercept`：门面只给 `inject` 里写了的服务，工坊在安装前列出应用要的 `svc.<名>`。一种服务里没有更细的分别要本人点头（不像签名分记录种类），谁能调哪一个调用，由城的主机按声明判 |
+| 谁在问 | 本人已知时，`HostLink` 读列表和每一次调用都带认证声明（specs/auth.md）：内核的 `ctx.keys.authorize` 以本人的钥匙签，不弹框（0142），不进签名日志，应用拿不到。规范规定一份声明只用于一次请求，主机记着用过的 nonce，所以每次调用都签一份新的，不缓存。本人还没登录时不带声明：只给居民的服务不列出，已列出的回 401 |
+| 列表什么时候读 | 设备启动时（不等它）、本人登录或换人时、`ctx.link` 回到「通」时、一次调用回 `none` 时 |
+| 失败 | 拒绝的是 `ServiceError`（`ctx.link` 的 `LinkError` 的子类）：`word`（同 `err`）是主机给的词，或设备自己的：`offline`、`timeout`、`auth`（401：要先登录）；`step` 是下一步，`message` 是给人看的句子。连接已经「不通」时立刻失败，不发请求。重试由应用自己决定，内核不替服务调用重试 |
 
 ## 插槽与界面
 
@@ -351,7 +366,7 @@ V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 
 | 设备的服务表、变量库、连主机 | 已有（`packages/device`） |
 | 设备的出口、本机记录库、同步（`ctx.link`、`ctx.store`、`ctx.sync`） | 已有：本机优先，记录存 IndexedDB；文件由 `ctx.files` 另外排队上传（「文件」）；一台设备只和一台主机对齐 |
 | 主机的服务注册表 | 已有（`packages/host` 的 `SvcRegistry`） |
-| 城的服务（ai、stt、link、geo、feed、sola） | 已有主机一面（`packages/host/src/plugins/`，「城的服务」）；默认关，由城的 patch 打开。设备上隔间里的应用还调不到（桥没有 `appSurface`，调用不带认证声明） |
+| 城的服务（ai、stt、link、geo、feed、sola） | 已有主机一面（`packages/host/src/plugins/`，「城的服务」）；默认关，由城的 patch 打开。设备一面已有：隔间里的应用经 `svc.<名>` 调，调用带本人的认证声明（「应用怎样调一种服务」）。工坊把 `optional` 里的服务也当作必需的，城没有时不让装 |
 | 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`，V1–V3；`packages/boot`；`packages/bundle-*`；`apps/cli`）；主机、设备两个 profile 都经它启动 |
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
 | 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；只有 `cap/grant` 每次要本人确认；`city/role`、`app/listing`、`app/withdrawal` 不弹确认框，后果重的几步由应用在页面里多问一次（0142）；确认框的标题和条目按记录种类登记（`ctx.keys.describe`，只有启动组的插件能登记，0137），从正在签的记录和内容读出，调用方不能给；没登记的种类显示内核的固定句；底下仍写明是哪个插件、哪种记录 |
