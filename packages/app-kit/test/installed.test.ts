@@ -12,6 +12,7 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import {
   appId,
+  audienceOf,
   codeCid,
   deviceModules,
   type Listing,
@@ -158,6 +159,8 @@ test("an installed app draws its own page from the city and the records, in its 
     category: built.category,
     icon: built.icon,
     color: built.color,
+    for: audienceOf(built.for),
+    desk: built.desk,
     at: Date.now(),
   };
   const apps = device.ctx.get("apps");
@@ -213,6 +216,8 @@ test.each(APPS)("%s comes up in its compartment with the grants it asks for, and
     category: built.category,
     icon: built.icon,
     color: built.color,
+    for: audienceOf(built.for),
+    desk: built.desk,
     at: Date.now(),
   };
   const apps = device.ctx.get("apps");

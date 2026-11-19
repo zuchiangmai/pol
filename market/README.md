@@ -6,13 +6,16 @@
 
 ```
 market/<短名>/
-  package.json     name: @pol-market/<短名>，version 从 0.1.0 起；pol 字段：name（短名）、title、summary（不超过 40 字）、category、icon、color
+  package.json     name: @pol-market/<短名>，version 从 0.1.0 起；pol 字段：name（短名）、title、summary（不超过 40 字）、category、icon、color；可选 for、desk
   CHANGELOG.md
   src/index.ts     导出 name、inject、grants、apply(ctx)
   test/<短名>.test.ts
 ```
 
 - `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/device/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。
+- `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/device/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
+- `desk` 写 `false` 的应用不上桌面，从别的应用的页面打开，或者出现在别的应用的页面里（现场、录制、黑客松、Social Layer）。不写就有磁贴。
+- `for`、`desk` 只管显示，不拦任何事：应用签的记录照城的规则判，不是协调者签的任命不算数（`specs/city.md`）。
 - `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（slots、store、city、clock）；要本机数据再加 `"data"`。
 - `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。`near.topics` 是它经同网（`ctx.near`，可选的服务）和附近的设备收发的话题。
 

@@ -1,8 +1,10 @@
 // The city's card as 大使馆 reads and changes it. The city signs its card
-// (pol/city, key "card": name, about, logo, asked) to itself. A coordinator
-// in office changes it by signing pol/card to the city with the fields to
-// change; the city's host signs the card again with them (packages/host
-// cities.ts `takeCard`, the authority: what it does not take is not taken).
+// (pol/city, key "card": name, about, logo, admit, listed, asked) to itself;
+// `listed: false` keeps it off the public list (zumind 0153), and a card
+// without it is listed. A coordinator in office changes it by signing
+// pol/card to the city with the fields to change; the city's host signs the
+// card again with them (packages/host cities.ts `takeCard`, the authority:
+// what it does not take is not taken).
 // Until the host's card comes back, this device shows the card as the host
 // will sign it: each pol/card by a coordinator in office written after the
 // card's `asked`, oldest first, on top of the card.
@@ -24,16 +26,22 @@ export interface Change {
   readonly logo?: string;
   /** "open": every join is admitted at once; "manual": coordinators admit. */
   readonly admit?: "open" | "manual";
+  /** On (true) or off (false) the public list. */
+  readonly listed?: boolean;
 }
 
 /** The fields a pol/card body asks to change, as the host reads them (cities.ts `cardChange`); undefined when none. */
 export function changeOf(body: Readonly<Record<string, unknown>> | undefined): Change | undefined {
   if (!body) return undefined;
-  const out: { name?: string; about?: string; logo?: string; admit?: "open" | "manual" } = {};
-  const { name, about, logo, admit } = body;
+  const out: { -readonly [K in keyof Change]: Change[K] } = {};
+  const { name, about, logo, admit, listed } = body;
   if (admit !== undefined) {
     if (admit !== "open" && admit !== "manual") return undefined;
     out.admit = admit;
+  }
+  if (listed !== undefined) {
+    if (typeof listed !== "boolean") return undefined;
+    out.listed = listed;
   }
   if (name !== undefined) {
     if (typeof name !== "string" || name.trim() === "" || [...name.trim()].length > LIMITS.name) return undefined;
@@ -67,6 +75,8 @@ export interface CardRead {
   readonly logo: string;
   /** How joins are admitted; empty while the card says nothing. */
   readonly admit: "open" | "manual" | "";
+  /** On the public list: false only when the card says `listed: false`. */
+  readonly listed: boolean;
   /** The time of the newest pol/card the city took; 0 when it took none. */
   readonly asked: number;
   /** Every pol/card to the city whose body asks for something a card takes, oldest first. */
@@ -93,6 +103,7 @@ export async function readCard(store: AppServices["store"], did: string): Promis
     about: text(body?.about),
     logo: text(body?.logo),
     admit: body?.admit === "open" || body?.admit === "manual" ? body.admit : "",
+    listed: body?.listed !== false,
     asked: typeof body?.asked === "number" ? body.asked : 0,
     asks: list,
   };
@@ -133,14 +144,15 @@ export async function readKeyChanges(store: AppServices["store"], did: string): 
 export function cardNow(
   read: CardRead,
   coordinator: (did: string) => boolean,
-): { name: string; about: string; logo: string; admit: "open" | "manual" | "" } {
-  let { name, about, logo, admit } = read;
+): { name: string; about: string; logo: string; admit: "open" | "manual" | ""; listed: boolean } {
+  let { name, about, logo, admit, listed } = read;
   for (const ask of read.asks) {
     if (ask.at <= read.asked || !coordinator(ask.by)) continue;
     name = ask.change.name ?? name;
     about = ask.change.about ?? about;
     logo = ask.change.logo ?? logo;
     admit = ask.change.admit ?? admit;
+    listed = ask.change.listed ?? listed;
   }
-  return { name, about, logo, admit };
+  return { name, about, logo, admit, listed };
 }

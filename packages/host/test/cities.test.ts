@@ -5,11 +5,22 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bodyCid, type Cid, type Header, ROLE_TYPE, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import {
+  bodyCid,
+  type Cid,
+  type Header,
+  heldAt,
+  ROLE_TYPE,
+  randomSecretKey,
+  recordCid,
+  secretKeySigner,
+  signRecord,
+  type ValueMap,
+} from "@pol/zu";
 import { Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { deliver, Storage, staticKeys } from "../src/index.ts";
-import CitiesService from "../src/plugins/cities.ts";
+import CitiesService, { cardChange } from "../src/plugins/cities.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -73,6 +84,30 @@ test("the chain grows only from its latest record, and the state follows it", as
   expect(cities?.state(CITY).residents.has(ANA)).toBe(true);
 });
 
+test("who held which office when follows the chain, and is worked out again when the chain grows", async () => {
+  const t = Date.now() - 30_000;
+  const steps: [string, ValueMap][] = [
+    [ANA, { who: ANA, kind: "resident", ok: true }],
+    [CITY, { who: ANA, kind: "resident", ok: true }],
+    [CITY, { who: ANA, kind: "curator", ok: true }],
+  ];
+  let prev: Cid[] = [];
+  for (const [i, [by, body]] of steps.entries()) {
+    const header = await role(by, body, prev, t + i * 1000);
+    expect(await send(header, body)).toBe("ok");
+    prev = [recordCid(header)];
+  }
+  const cities = root.get("cities");
+  expect(cities?.terms(CITY)).toEqual([{ who: ANA, role: "curator", from: t + 2000 }]);
+
+  const dismissal = { who: ANA, kind: "curator", ok: false };
+  expect(await send(await role(CITY, dismissal, prev, t + 3000), dismissal)).toBe("ok");
+  const terms = cities?.terms(CITY) ?? [];
+  expect(terms).toEqual([{ who: ANA, role: "curator", from: t + 2000, until: t + 3000 }]);
+  expect(heldAt(terms, ANA, "curator", t + 2500)).toBe(true);
+  expect(heldAt(terms, ANA, "curator", t + 3000)).toBe(false);
+});
+
 test("a record whose time is more than a minute from the host's is stale", async () => {
   const body = { who: ANA, kind: "resident", ok: true };
   expect(await send(await role(ANA, body, [], Date.now() - 120_000), body)).toBe("stale");
@@ -97,4 +132,10 @@ test("records of other types pass through unchecked", async () => {
     { recs: [note], blocks: { [bodyCid(body).toString()]: body } },
   );
   expect(stat[recordCid(note).toString()]).toBe("ok");
+});
+
+test("a word for the city's card takes listed only as a boolean; anything else refuses the whole word", () => {
+  expect(cardChange({ listed: false })).toEqual({ listed: false });
+  expect(cardChange({ listed: true, name: " polis " })).toEqual({ listed: true, name: "polis" });
+  for (const listed of ["false", 0, null]) expect(cardChange({ name: "polis", listed })).toBeUndefined();
 });

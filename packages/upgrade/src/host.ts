@@ -48,6 +48,7 @@ import {
   decode,
   fromHex,
   type Header,
+  heldAt,
   nextAt,
   ROLE_TYPE,
   recordCid,
@@ -61,8 +62,8 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
-import { authors, type ConvertContext, convert, type Left, type LeftOut } from "./convert.ts";
-import { citySkips } from "./convert-sola.ts";
+import { authors, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
+import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
 import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
@@ -213,6 +214,7 @@ export interface Report {
    * Social Layer records V0.2 counted (without it every V0.2 skip counts).
    */
   skips: { deleted: number; skipped: number; series: number; signed: number; same: number; failed: number; known: boolean };
+  /** Each person on the roster or with public records; worked out again as people link, join and sign (records/kept). */
   people: {
     id: string;
     roles: readonly string[];
@@ -221,6 +223,12 @@ export interface Report {
     refused?: LinkRefusal;
     convert: number;
     waiting: number;
+    /**
+     * Of `convert`, the grants and follows (convert-sola.ts BY_OFFICE) not yet signed while the person was a curator
+     * or coordinator, nor settled by a word made in V0.3: their device signs them once the city gives them such an
+     * office back. Above 0 for good: they have not come back to that office.
+     */
+    office: number;
   }[];
 }
 
@@ -429,6 +437,59 @@ export function apply(ctx: Context, config: Config): void {
     }
     refusals = new Map([...refused].filter(([id]) => !found.has(id)).map(([id, x]) => [id, x.code]));
     return new Map([...found].map(([id, x]) => [id, x.did]));
+  };
+
+  /** The conversion as every old identity's device would run it, with the links that hold now. */
+  const convertContext = (links: ReadonlyMap<string, string>): ConvertContext => ({
+    city: config.city,
+    cityDid,
+    successor: (id) => links.get(id),
+    withheld: hidden,
+    members: new Set(memberRoles.keys()),
+    kept: (hash) => keptFile(from, hash),
+    coordinators: stewards,
+    ...(roster.items ? { items: roster.items } : {}),
+    ...(roster.trashed ? { trashed: roster.trashed } : {}),
+    ...(roster.sola ? { sola: roster.sola } : {}),
+  });
+
+  /** What each signer's path of this type and key to the city refers to now. */
+  const atPath = (type: string, key: string): AtPath[] => {
+    const out: AtPath[] = [];
+    for (const store of storage.holders({ type, to: cityDid })) {
+      const top = resolvePath(store.atPath(type, key), storage.lookup).current[0];
+      if (top && top.header.to === cityDid)
+        out.push({ by: top.header.by, at: Number(top.header.at), v02: bodyAt(store, top.header)?.v02 !== undefined });
+    }
+    return out;
+  };
+
+  /** The report's row for each person, from the conversion `plan` and the links that hold now. */
+  const peopleOf = (c: Corpus, plan: Plan, links: ReadonlyMap<string, string>): Report["people"] => {
+    const terms = cities.terms(cityDid);
+    const counts = (did: string, at: number): boolean => heldAt(terms, did, "curator", at) || heldAt(terms, did, "coordinator", at);
+    return [...new Set([...authors(c, hidden), ...memberRoles.keys()])].sort().map((id) => {
+      const did = links.get(id);
+      const mine = plan.done.filter((x) => x.author === id);
+      return {
+        id,
+        roles: memberRoles.get(id) ?? [],
+        did: did ?? null,
+        ...(refusals.has(id) ? { refused: refusals.get(id) as LinkRefusal } : {}),
+        convert: mine.length,
+        waiting: plan.waiting.filter((x) => x.author === id).length,
+        office: mine.filter((x) => BY_OFFICE.has(x.type) && !settled(x.type, did ?? "", atPath(x.type, x.key), counts)).length,
+      };
+    });
+  };
+
+  /** The report's people worked out again, as someone links, joins, is given a role back or signs a grant or a follow. */
+  const refreshPeople = (): void => {
+    const c = corpus;
+    if (!c || !report) return;
+    const links = successors();
+    report.people = peopleOf(c, convert(c, convertContext(links)), links);
+    writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   };
 
   /**
@@ -663,29 +724,10 @@ export function apply(ctx: Context, config: Config): void {
     // Pass 6, and what waits for each person (pass 7).
     await admitAll();
     const links = successors();
-    const ctxOf: ConvertContext = {
-      city: config.city,
-      cityDid,
-      successor: (id) => links.get(id),
-      withheld: hidden,
-      members: new Set(memberRoles.keys()),
-      kept: (hash) => keptFile(from, hash),
-      coordinators: stewards,
-      ...(roster.items ? { items: roster.items } : {}),
-      ...(roster.trashed ? { trashed: roster.trashed } : {}),
-      ...(roster.sola ? { sola: roster.sola } : {}),
-    };
-    const plan = convert(c, ctxOf);
+    const plan = convert(c, convertContext(links));
     const leftOut: Record<LeftOut, number> = { hidden: 0, private: 0, dropped: 0, undecided: 0 };
     for (const l of plan.left ?? []) leftOut[l.why]++;
-    const people = [...new Set([...authors(c, hidden), ...memberRoles.keys()])].sort().map((id) => ({
-      id,
-      roles: memberRoles.get(id) ?? [],
-      did: links.get(id) ?? null,
-      ...(refusals.has(id) ? { refused: refusals.get(id) as LinkRefusal } : {}),
-      convert: plan.done.filter((x) => x.author === id).length,
-      waiting: plan.waiting.filter((x) => x.author === id).length,
-    }));
+    const people = peopleOf(c, plan, links);
 
     report = {
       at: started,
@@ -756,9 +798,17 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.on("records/kept", (header) => {
     if (header.to !== cityDid || header.by === cityDid) return;
-    if (header.type !== FROM_TYPE && header.type !== ROLE_TYPE) return;
+    const admits = header.type === FROM_TYPE || header.type === ROLE_TYPE;
+    if (!admits && !BY_OFFICE.has(header.type)) return;
     // Once the delivery that brought it has returned.
-    setTimeout(() => void queue(admitAll), 0);
+    setTimeout(
+      () =>
+        void queue(async () => {
+          if (admits) await admitAll();
+          refreshPeople();
+        }),
+      0,
+    );
   });
 
   ctx.http.mount({

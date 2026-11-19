@@ -11,7 +11,10 @@
 // Taking a followed group's events in automatically (V0.2's solaauto.py) is
 // the city host's job (packages/host sola-intake.ts): a reviewer hands it the
 // group by signing sola/auto with the city's DID as `key` (autoOn), and the
-// host signs the events as the city and how each round went (sola/host).
+// host signs the events as the city and how each round went (sola/host). A
+// grant, and the follow it rests on, count by the office their signer held
+// when signing them, as the host counts them (app-kit newestByReviewers): they
+// stay after the signer leaves office, until a reviewer signs a newer one.
 //
 // Sending (V0.2's outbox, which ran on its server) has no job on pol's host:
 // the host's service signs nothing for it. So the device of a curator or coordinator
@@ -35,6 +38,7 @@ import {
   HostLists,
   type Item,
   Joins,
+  newestByReviewers,
   type PAGE_SERVICES,
   Reviews,
   Seen,
@@ -387,7 +391,7 @@ export function layerOf(ctx: Ctx): SolaApi {
       const byEvent = new Map<string, Item<{ send: boolean; venue?: string; kind?: string }>[]>();
       for (const p of [...picks].reverse()) byEvent.set(p.key, [...(byEvent.get(p.key) ?? []), p]);
 
-      const followed = [...newest(follows, (by) => reviewers.has(by)).values()]
+      const followed = [...newestByReviewers(city, follows).values()]
         .sort((x, y) => x.at - y.at)
         .map(
           (f): SolaFollow => ({
@@ -401,7 +405,7 @@ export function layerOf(ctx: Ctx): SolaApi {
         .filter((f) => f.on);
 
       const grants = new Map<string, SolaGrant>();
-      for (const [gid, g] of newest(autos, (by) => reviewers.has(by))) {
+      for (const [gid, g] of newestByReviewers(city, autos)) {
         const on = g.body.on && typeof g.body.key === "string" && g.body.key !== "" && DAY.test(g.body.since ?? "");
         grants.set(gid, {
           id: g.cid,
@@ -655,7 +659,7 @@ export function layerOf(ctx: Ctx): SolaApi {
     status: (cid) => (here(cid) ? (read?.status ?? null) : null),
     autoCovers(cid, e) {
       const g = e.src?.gid ? autos(cid).get(e.src.gid) : undefined;
-      return !!g?.auto && g.auto.key === cid && reviews(cid, g.by);
+      return !!g?.auto && g.auto.key === cid;
     },
     isHost,
     placeKey,

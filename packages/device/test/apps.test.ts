@@ -37,6 +37,8 @@ function version(v: string, grants: Listing["grants"] = {}, services: readonly s
     category: "AI",
     icon: "a-sheet",
     color: "blue",
+    for: [],
+    desk: true,
     at: 0,
   };
 }
@@ -165,4 +167,24 @@ test("what the person had on the desktop this one replaces is carried: installed
   await apps.uninstall(ID);
   await apps.applyDefaults(CITY, [version("0.1.1", DATA), other], new Set([OTHER]));
   expect(apps.installed(ID)).toBeUndefined();
+});
+
+test("an app installed before listings said whom it is for takes that from its listing, with no new version", async () => {
+  const { apps, changed } = await device();
+  await apps.install(version("0.1.1", DATA), CITY, DATA);
+  const before = changed();
+  await apps.follow([{ ...version("0.1.1", DATA), for: ["coordinator"], desk: false }]);
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", for: ["coordinator"], desk: false, waiting: undefined });
+  // The desktop hears of it and draws its tiles again.
+  expect(changed()).toBeGreaterThan(before);
+});
+
+test("whom an app is for follows its newest listing even while that version waits for the person", async () => {
+  const { apps } = await device();
+  await apps.install(version("0.1.1", DATA), CITY, DATA);
+  // The newer version asks for more: it waits, and the installed one runs; its tile goes by what the newest listing says.
+  const more = { data: { read: ["aide/thread", "aide/note"], write: ["aide/thread"] } };
+  await apps.follow([{ ...version("0.1.2", more), for: ["coordinator"], desk: false }]);
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", for: ["coordinator"], desk: false });
+  expect(apps.installed(ID)?.waiting?.version).toBe("0.1.2");
 });

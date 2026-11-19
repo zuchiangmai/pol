@@ -5,8 +5,9 @@
 // nothing to say and nothing is shown. Two things get a word beside the
 // mark: there is no way to the city (「离线」; the page goes on working), and
 // records are on their way (「正在发送 2 项」). Pressing the mark opens the
-// city's sheet, which lists the cities to switch to; it says how the link
-// stands only when something is not as it should be. Under a page's bar, one
+// city's sheet, which lists the cities to switch to and finds another by its
+// name or address; it says how the link stands only when something is not as
+// it should be. Under a page's bar, one
 // line says how old what the page shows is while the city cannot be reached
 // (「更新于 今天 21:24」), or how far a first read is. What one record waits
 // for is said on that record, in the page that lists it.
@@ -14,7 +15,7 @@
 import type { SyncStatus } from "@pol/device";
 import { domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
-import type { KnownCity } from "./shell/cities.ts";
+import { type FoundCity, type KnownCity, originOf } from "./shell/cities.ts";
 
 const tShell = domain("pol-shell");
 const tPassport = domain("passport");
@@ -80,9 +81,11 @@ export function lineOf(
 
 /**
  * The cities the sheet lists to switch to (shell/cities.ts), as V0.2's switcher did: this one with how the person
- * stands in it, the other cities' sites this device knows, and a way to add one by its address.
+ * stands in it, the other cities' sites this device knows, and a way to find another by its name or its address.
  */
 export interface CityPlaces {
+  /** This city's DID. */
+  here(): string;
   /** How the person stands in this city (协调者, 策展人, 居民, 参观); undefined with no identity on this device. */
   role(): string | undefined;
   /** The person is here as a visitor and may ask to join. */
@@ -94,6 +97,10 @@ export interface CityPlaces {
   go(origin: string): void;
   /** Goes to the city at a typed address; resolves to false when the address is no city's site. */
   add(address: string): Promise<boolean>;
+  /** The cities the city index finds for a name, best first; undefined when the index cannot be reached. */
+  search(q: string): Promise<readonly FoundCity[] | undefined>;
+  /** Goes to a city the index found. */
+  pick(found: FoundCity): void;
   forget(origin: string): void;
   /** Opens where the person asks to join this city. */
   apply(): void;
@@ -144,9 +151,59 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
   let pendingSince: number | undefined;
   let again: ReturnType<typeof setTimeout> | undefined;
 
-  /** The sheet's address field keeps what was typed while the sheet is redrawn (the status changes under it). */
+  /** The sheet's field keeps what was typed while the sheet is redrawn (the status changes under it), and so do the answers. */
   let typed = "";
-  let wrong = false;
+  /** What the last 前往 found wrong: an address that is no city's site, or a name no city has. */
+  let wrong: "address" | "name" | undefined;
+  /** The city index's answers to `foundFor`; undefined while there are none (nothing typed, none found, no index in reach). */
+  let found: readonly FoundCity[] | undefined;
+  let foundFor = "";
+  /** Counts the questions to the index and the changes to the field: an answer asked before either is stale, and dropped. */
+  let asked = 0;
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  /** The parts of the sheet as it is drawn now, which an answer that comes later updates. */
+  let foundList: HTMLUListElement | undefined;
+  let sayNow: HTMLElement | undefined;
+
+  const wrongWord = (kind: "address" | "name" | undefined): string =>
+    kind === "name" ? tPassport("未找到此城") : tShell("这个网址不是一座城");
+  const showWrong = (kind: "address" | "name" | undefined): void => {
+    wrong = kind;
+    if (!sayNow) return;
+    sayNow.textContent = wrongWord(kind);
+    sayNow.hidden = kind === undefined;
+  };
+  /** The answers under the field, as rows like the known cities'; this city is marked as the current one. */
+  const drawFound = (): void => {
+    if (!places || !foundList) return;
+    foundList.replaceChildren();
+    foundList.hidden = !found?.length;
+    for (const one of found ?? []) {
+      const li = el("li", "");
+      const row = one.did === places.here() ? el("div", "city-pick on") : el("button", "city-pick");
+      row.append(places.sigil(one.did, 32), el("span", "grow", one.name), el("span", "city-site", new URL(one.origin).host));
+      if (row instanceof HTMLButtonElement) {
+        row.type = "button";
+        row.onclick = () => places.pick(one);
+      } else {
+        row.setAttribute("aria-current", "true");
+        row.append(el("span", "city-check", "✓"));
+      }
+      li.append(row);
+      foundList.append(li);
+    }
+  };
+  /** Asks the city index for the cities a name finds. */
+  const ask = async (q: string): Promise<void> => {
+    if (!places) return;
+    const n = ++asked;
+    const answers = await places.search(q).catch(() => undefined);
+    if (n !== asked) return;
+    found = answers?.length ? answers : undefined;
+    foundFor = q;
+    drawFound();
+  };
+
   const citiesPart = (): HTMLElement | undefined => {
     if (!places) return undefined;
     const part = el("div", "city-sheet-cities");
@@ -180,39 +237,68 @@ export function mountCityStatus(ctx: Context, city: { name(): string; sigil(size
       li.append(pick, drop);
       list.append(li);
     }
-    // Another city, by its site's address.
+    // Another city, by its name (the city index finds it as it is typed) or by its site's address.
     const add = el("form", "city-add");
     const field = el("input", "");
-    field.type = "url";
-    field.inputMode = "url";
+    field.type = "search";
+    field.enterKeyHint = "go";
     field.autocomplete = "off";
     field.spellcheck = false;
     field.value = typed;
-    field.placeholder = tShell("另一座城的网址");
-    field.setAttribute("aria-label", tShell("另一座城的网址"));
+    field.placeholder = tShell("城的名字或网址");
+    field.setAttribute("aria-label", tShell("城的名字或网址"));
     field.oninput = () => {
       typed = field.value;
-      wrong = false;
-      say.hidden = true;
+      showWrong(undefined);
+      clearTimeout(typing);
+      // An answer still on its way is to what was typed before.
+      asked++;
+      const q = typed.trim();
+      if (q === "") {
+        // Nothing to find: no list.
+        found = undefined;
+        foundFor = "";
+        drawFound();
+        return;
+      }
+      typing = setTimeout(() => void ask(q), 250);
     };
     const goTo = el("button", "btn", tShell("前往"));
     goTo.type = "submit";
-    const say = el("p", "city-add-wrong", tShell("这个网址不是一座城"));
-    say.hidden = !wrong;
+    const say = el("p", "city-add-wrong", wrongWord(wrong));
+    say.hidden = wrong === undefined;
+    sayNow = say;
     add.onsubmit = (event) => {
       event.preventDefault();
       // What was typed stays in the field when the sheet is drawn again (some keyboards send no input events).
       typed = field.value;
+      const text = typed.trim();
+      if (text === "") return;
+      clearTimeout(typing);
       goTo.disabled = true;
-      void places.add(field.value).then((ok) => {
+      if (originOf(text) !== undefined) {
+        void places.add(field.value).then((ok) => {
+          goTo.disabled = false;
+          if (!ok) showWrong("address");
+        });
+        return;
+      }
+      // A name: the first city found for it that is not this one, asked now if the answers are not for it yet.
+      void (foundFor === text ? Promise.resolve() : ask(text)).then(() => {
         goTo.disabled = false;
-        if (ok) return;
-        wrong = true;
-        say.hidden = false;
+        // The field changed while the index was asked: the answers are to what is typed now.
+        if (foundFor !== text) return;
+        const other = found?.find((x) => x.did !== places.here());
+        if (other) places.pick(other);
+        // Only this city is found: the person is in it already.
+        else if (!found?.length) showWrong("name");
       });
     };
     add.append(field, goTo);
-    part.append(list, add, say);
+    const answers = el("ul", "city-list city-found");
+    foundList = answers;
+    drawFound();
+    part.append(list, add, say, answers);
     return part;
   };
 

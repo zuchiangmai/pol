@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/live",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "description": "现场: thoughts written during an event, leaned on by the room, hidden by its host or a reviewer.",
@@ -11,7 +11,8 @@
     "default": true,
     "category": "活动",
     "icon": "p-bema",
-    "color": "ink"
+    "color": "ink",
+    "desk": false
   },
   "exports": {
     ".": "./src/index.ts"

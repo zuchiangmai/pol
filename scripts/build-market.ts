@@ -20,6 +20,10 @@ export interface Built {
   readonly color: string;
   /** Installed by default in a city that has not said otherwise (V0.2's manifest `default`; app/default `ok: false` undoes it). */
   readonly default: boolean;
+  /** Whom it is for (@pol/device AUDIENCES), as written; empty for everyone. check-market holds it to the list. */
+  readonly for: readonly string[];
+  /** False for an app with no tile (V0.2's `desktop: false`). */
+  readonly desk: boolean;
   readonly code: string;
 }
 
@@ -29,7 +33,7 @@ const ROOT = join(import.meta.dirname, "..", "market");
 export async function buildApp(dir: string): Promise<Built> {
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
     version: string;
-    pol: Record<string, string> & { default?: boolean };
+    pol: Record<string, string> & { default?: boolean; for?: string[]; desk?: boolean };
   };
   const result = await build({
     configFile: false,
@@ -46,7 +50,19 @@ export async function buildApp(dir: string): Promise<Built> {
   if (!chunk || outputs.length !== 1) throw new Error(`${dir}: expected one chunk`);
   const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${chunk.code}\nreturn module.exports;\n}`;
   const { name = "", title = "", summary = "", category = "工具", icon = "a-sheet", color = "blue" } = pkg.pol;
-  return { name, title, summary, version: pkg.version, category, icon, color, default: pkg.pol.default === true, code };
+  return {
+    name,
+    title,
+    summary,
+    version: pkg.version,
+    category,
+    icon,
+    color,
+    default: pkg.pol.default === true,
+    for: pkg.pol.for ?? [],
+    desk: pkg.pol.desk !== false,
+    code,
+  };
 }
 
 /** Every app under market/, in the order of their folder names. */

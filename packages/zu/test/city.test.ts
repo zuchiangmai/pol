@@ -11,8 +11,10 @@ import {
   extendsChain,
   type GovernanceRecord,
   hasRole,
+  heldAt,
   INVITE_TYPE,
   type Invitation,
+  officeTerms,
   orderChain,
   PROPOSAL_MS,
   parseRoleBody,
@@ -253,5 +255,38 @@ describe("the chain", () => {
   test("an unknown kind is ignored", () => {
     expect(parseRoleBody({ who: ana, kind: "mayor", ok: true })).toBeUndefined();
     expect(parseRoleBody({ who: ana, kind: "curator", ok: true })).toEqual({ who: ana, kind: "curator", ok: true });
+  });
+});
+
+describe("offices over time", () => {
+  test("an office is held from the record that gives it to the one that takes it away", async () => {
+    const c = await withCoordinator(); // Ana is coordinator from T0 + 2000.
+    const join = await c.add(ben, { who: ben, kind: "resident", ok: true });
+    await c.add(ana, { who: ben, kind: "resident", ok: true }, [join]);
+    await c.add(ana, { who: ben, kind: "curator", ok: true }); // T0 + 5000
+    await c.add(CITY, { who: ana, kind: "coordinator", ok: false }); // T0 + 6000: dismissed
+    await c.add(ben, { who: ben, kind: "curator", ok: false }); // T0 + 7000: gives it up
+    await c.add(CITY, { who: ben, kind: "curator", ok: true }); // T0 + 8000: appointed again
+    const terms = officeTerms(CITY, c.chain);
+    expect(terms).toEqual([
+      { who: ana, role: "coordinator", from: T0 + 2000, until: T0 + 6000 },
+      { who: ben, role: "curator", from: T0 + 5000, until: T0 + 7000 },
+      { who: ben, role: "curator", from: T0 + 8000 },
+    ]);
+    // A record signed at a time is judged by the records signed at or before it.
+    expect(heldAt(terms, ana, "coordinator", T0 + 1999)).toBe(false);
+    expect(heldAt(terms, ana, "coordinator", T0 + 2000)).toBe(true);
+    expect(heldAt(terms, ana, "coordinator", T0 + 5999)).toBe(true);
+    expect(heldAt(terms, ana, "coordinator", T0 + 6000)).toBe(false);
+    expect(heldAt(terms, ben, "curator", T0 + 7500)).toBe(false);
+    expect(heldAt(terms, ben, "curator", T0 + 9000)).toBe(true);
+    expect(heldAt(terms, ben, "coordinator", T0 + 9000)).toBe(false);
+    // After the last record, the terms say what the whole chain says.
+    const end = state(c.chain);
+    for (const who of [ana, ben, cai]) {
+      for (const role of ["coordinator", "curator", "inviter"] as const) {
+        expect(heldAt(terms, who, role, Number.MAX_SAFE_INTEGER)).toBe(hasRole(end, who, role));
+      }
+    }
   });
 });

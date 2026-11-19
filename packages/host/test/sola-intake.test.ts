@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { calendar, type Item, sameSource } from "@pol/app-kit";
 import type { CityView } from "@pol/device";
-import type { ValueMap } from "@pol/zu";
+import { heldAt, type OfficeTerm, type Role, type ValueMap } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   fileIntakeStore,
@@ -106,14 +106,20 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function setup(over: Partial<IntakeOptions> = {}) {
   const db = memory();
   const sola = fakeSola();
-  const office = { coordinator: [ADA], curator: [CY] };
+  /** Who held which office when, as the city's governance chain gives it (officeTerms). */
+  const terms: OfficeTerm[] = [
+    { who: ADA, role: "coordinator", from: 0 },
+    { who: CY, role: "curator", from: 0 },
+  ];
+  const holding = (role: Role): string[] => terms.filter((t) => t.role === role && t.until === undefined).map((t) => t.who);
   let now = NOW;
   const store: IntakeStore = fileIntakeStore(join(dir, "sola"), CITY);
   const job = intake({
     city: CITY,
     web: WEB,
     reader: sola.reader,
-    reviewers: () => new Set([...office.coordinator, ...office.curator]),
+    reviewers: () => new Set([...holding("coordinator"), ...holding("curator")]),
+    reviewerAt: (did, at) => heldAt(terms, did, "coordinator", at) || heldAt(terms, did, "curator", at),
     records: (type) => db.of(type),
     async sign(type, key, body: ValueMap) {
       db.put(CITY, type, key, body as Record<string, unknown>, now);
@@ -130,6 +136,16 @@ function setup(over: Partial<IntakeOptions> = {}) {
   const tick = (ms = 60_000) => {
     now += ms;
   };
+  /** The city gives someone an office, or takes it away, now. */
+  const appoint = (who: string, role: Role) => {
+    tick(1_000);
+    terms.push({ who, role, from: now });
+  };
+  const dismiss = (who: string, role: Role) => {
+    tick(1_000);
+    const i = terms.findIndex((t) => t.who === who && t.role === role && t.until === undefined);
+    terms[i] = { ...(terms[i] as OfficeTerm), until: now };
+  };
   const city = (): CityView => ({
     did: CITY,
     label: "",
@@ -137,7 +153,8 @@ function setup(over: Partial<IntakeOptions> = {}) {
     resident: false,
     roles: [],
     residents: [ADA, CY, BOB],
-    holders: { coordinator: office.coordinator, curator: office.curator, inviter: [] },
+    holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: [] },
+    terms: [...terms],
     loaded: true,
   });
   // The bodies are taken as the fold's: each type's own checks are not what is tested here.
@@ -164,7 +181,7 @@ function setup(over: Partial<IntakeOptions> = {}) {
       on ? { name: "builders", nickname: "Builders", on, key: CITY, since: "2026-11-19", weekly: true, ...more } : { on },
     );
   const follow = (on = true) => sign(ADA, "sola/follow", "77", { name: "builders", nickname: "Builders", on });
-  return { db, sola, office, job, tick, listed, sign, grant, follow, store, now: () => now };
+  return { db, sola, job, tick, appoint, dismiss, listed, sign, grant, follow, store, now: () => now };
 }
 
 const body = (s: ReturnType<typeof setup>, sid: string) => s.db.recs.find((r) => r.by === CITY && r.key === `sola-${sid}`)?.body;
@@ -290,7 +307,7 @@ test("cancelled there is cancelled here, and restored when it is restored; gone 
   expect(s.listed().get(`${CITY}~sola-103`)?.standing).toBe("cancelled");
 });
 
-test("grant off, granter out of office, group unfollowed: nothing new is signed, and what it took in leaves the calendar", async () => {
+test("grant off, group unfollowed: nothing new is signed, and what it took in leaves the calendar", async () => {
   const s = setup();
   s.sola.add("101", 2);
   s.follow();
@@ -308,20 +325,13 @@ test("grant off, granter out of office, group unfollowed: nothing new is signed,
   expect(s.db.signed).toBe(signed);
   expect(s.listed().get(ref)?.standing).toBe("pending");
 
-  // On again, by the coordinator; then the coordinator leaves office.
+  // On again; then the group unfollowed (the app turns the grant off first: market/sola unfollow).
   s.grant();
   expect(s.listed().get(ref)?.standing).toBe("on");
-  s.office.coordinator = [];
-  expect(await s.job.round()).toMatchObject({ groups: 0 });
-  expect(s.db.signed).toBe(signed);
-  expect(s.listed().get(ref)?.standing).toBe("pending");
-  expect(body(s, "104")).toBeUndefined();
-
-  // Back in office; the group unfollowed (the app turns the grant off first: market/sola unfollow).
-  s.office.coordinator = [ADA];
   s.follow(false);
   expect(await s.job.round()).toMatchObject({ groups: 0 });
   expect(s.db.signed).toBe(signed);
+  expect(body(s, "104")).toBeUndefined();
   s.grant(false);
   expect(s.listed().get(ref)?.standing).toBe("pending");
 
@@ -330,6 +340,58 @@ test("grant off, granter out of office, group unfollowed: nothing new is signed,
   s.sign(BOB, "sola/auto", "77", { on: true, key: CITY, since: "2026-11-19" });
   expect(await s.job.round()).toMatchObject({ groups: 0 });
   expect(s.listed().get(ref)?.standing).toBe("pending");
+});
+
+test("the granter leaves office: the host keeps taking in and following, and what it took in stays on the calendar", async () => {
+  const s = setup();
+  s.sola.add("101", 2);
+  s.follow();
+  s.grant();
+  expect(await s.job.round()).toMatchObject({ groups: 1, took: 1 });
+
+  // The coordinator who followed the group and granted the intake is dismissed.
+  s.dismiss(ADA, "coordinator");
+  s.sola.add("104", 5);
+  (s.sola.events.get("101") as Record<string, unknown>).title = "Changed";
+  s.tick();
+  expect(await s.job.round()).toMatchObject({ groups: 1, took: 1, fixed: 1, ok: true });
+  expect(body(s, "101")?.title).toBe("Changed");
+  const cal = s.listed();
+  expect(cal.get(`${CITY}~sola-101`)?.standing).toBe("on");
+  expect(cal.get(`${CITY}~sola-104`)?.standing).toBe("on");
+});
+
+test("a grant counts by its signer's office when signing it: not once appointed later; a reviewer's later off stops it", async () => {
+  const s = setup();
+  s.sola.add("101", 2);
+  s.follow();
+  const ref = `${CITY}~sola-101`;
+
+  // A resident grants, and is made a curator afterwards: the grant was not a reviewer's when signed.
+  s.sign(BOB, "sola/auto", "77", { on: true, key: CITY, since: "2026-11-19" });
+  s.appoint(BOB, "curator");
+  expect(await s.job.round()).toMatchObject({ groups: 0, took: 0 });
+
+  // The coordinator grants and is dismissed: the grant holds.
+  s.grant();
+  s.dismiss(ADA, "coordinator");
+  s.tick();
+  expect(await s.job.round()).toMatchObject({ groups: 1, took: 1 });
+  expect(s.listed().get(ref)?.standing).toBe("on");
+
+  // A curator in office turns it off: newer than the dismissed coordinator's, it stops the intake.
+  s.sign(CY, "sola/auto", "77", { on: false });
+  s.sola.add("104", 5);
+  const signed = s.db.signed;
+  expect(await s.job.round()).toMatchObject({ groups: 0, took: 0 });
+  expect(s.db.signed).toBe(signed);
+  expect(s.listed().get(ref)?.standing).toBe("pending");
+
+  // The resident made curator signs his grant again, in office now: it counts.
+  s.sign(BOB, "sola/auto", "77", { on: true, key: CITY, since: "2026-11-19" });
+  expect(await s.job.round()).toMatchObject({ groups: 1, took: 1 });
+  expect(s.listed().get(ref)?.standing).toBe("on");
+  expect(s.listed().get(`${CITY}~sola-104`)?.standing).toBe("on");
 });
 
 test("what is deleted, skipped, sent from here, cancelled, too early or out of scope is not taken in", async () => {

@@ -273,7 +273,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 - **没有钥匙**：服务照样加载，但只列给协调者；`state` 回 `missing`，别的调用回 `busy` 并说没配钥匙。居民的设备上这项服务不出现，「服务」页显示不可用。服务商拒了钥匙（401）记成 `invalid`，没有余额（402）记成 `empty`。
 - **用量**：按人按天、按城按天，记在内存里，主机重启就清零，和 V0.2 一样。超了回 `full`；服务商连不上、太忙、出错回 `busy`。
 - **Social Layer 的登录**：令牌存在主机的数据目录 `sola/<城>.json`，只有主机能读。
-- **Social Layer 的自动收入**（`src/plugins/sola-intake.ts`，V0.2 的 `solaauto.py`）：`auto` 打开时，主机每 `pullMs` 一轮，对能审的人交给本城的每个组（最新一条在任的人签的 `sola/auto` 开着、`key` 是本城的 DID，且本城还订着这个组），读 Social Layer 的公开列表（不用钥匙），以城的钥匙签 `ev/event`（城写给城，键 `sola-<那边的编号>`），那边改了、取消了跟着改，每轮的结果签进 `sola/host`。这是主机替城签的第三样，和开放准入、城的名字同类：签的是在任的人定下的事。看到的样子存在 `sola/<城>.intake.json`。授权失效时不再签，收进来的那几场也不再进日历（`kinds/events.ts` 的 `takenInNow`）。把城的活动送出去仍由能审的人的设备做。
+- **Social Layer 的自动收入**（`src/plugins/sola-intake.ts`，V0.2 的 `solaauto.py`）：`auto` 打开时，主机每 `pullMs` 一轮，对能审的人交给本城的每个组（算数的 `sola/auto` 里最新的一条开着、`key` 是本城的 DID，且本城还订着这个组：算数的 `sola/follow` 里最新的一条开着），读 Social Layer 的公开列表（不用钥匙），以城的钥匙签 `ev/event`（城写给城，键 `sola-<那边的编号>`），那边改了、取消了跟着改，每轮的结果签进 `sola/host`。这是主机替城签的第三样，和开放准入、城的名字同类：签的是能审的人定下的事。授权和订阅按签的那一刻判（zumind 0152）：签的时候签名人是策展人或协调者，才算数；「那一刻」看城的治理链上 `at` 不晚于这一条的那些记录叠出来的职位（`@pol/zu` 的 `officeTerms`、`heldAt`；主机读 `ctx.cities.terms`，设备读 `ctx.city` 视图的 `terms`，`kinds/events.ts` 的 `reviewerAt`）。之后卸任不影响它，直到签的时候能审的人签一条更新的把它关掉，或者授权人撤回；签的时候不能审的人签的，以后被任命也不算。看到的样子存在 `sola/<城>.intake.json`。授权关掉、本城不再订这个组时不再签，收进来的那几场也不再进日历（`kinds/events.ts` 的 `takenInNow`）；授权人卸任不算。把城的活动送出去仍由能审的人的设备做。
 - **设备一面**：见「能力 seam」的「应用怎样调一种服务」。
 - **还缺的**：V0.2 的截图（`shot.py`，要无头浏览器）、按链接代取图片、AI 画纪念章（OpenRouter）、钥匙余额的定时探测没有搬过来。
 
@@ -308,7 +308,22 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 - 时间用 `at`；知道城什么时候收到时，`at` 早于收到 3 天以上或晚于收到 60 秒以上，就用收到的时间。城的日志现在还没有收到的时间（0149 未决问题），没有时就用 `at`。治理照链的规则。
 - 本机写了、城还没编号的记录放在最后算，界面马上看得到；编号到了按位置重算。
 
+V0.2 留下的也读（城签的 `v02/as`、`v02/link`：`packages/upgrade` 的 README、`kinds/v02.ts`）：和 `readV02` 同一份读法（`v02ArchiveOf`），日历和 `calendar()` 给的一样。旧版条目是升级时城一次签进来的，在城的顺序里的位置说明不了 V0.2 的先后，所以旧版的通过与否、签到按 V0.2 的时刻和旧版的主办名单判，作者重签的记录沿用旧版条目的时刻；替身按城最新的 `v02/link` 算作接续它的人（这不是职权，不按位置判）；旧版的审核不定结果，V0.2 的结论是 `listed`，作者重签的那一场照它免审。键是旧引用的报名、通过与否、签到、审核跟到这一场现在的记录。和 `calendar()` 有意不同的两处：活动开始以后才签的报名不算（照活动应用），旧版的签到照算。
+
 还没有接进主机、设备和应用。
+
+### 城的索引：按名字和网址找城
+
+目录（`https://plc.zuzalu.ink`，did:plc 的 fork）只按 DID 查文档、给出全部操作（`/export`），不存城的名字，也不搜（zumind 0016）。按名字找城的是目录旁边的另一个程序 `@pol/city-index`（zumind 0153），照 Bluesky 在 PLC 目录之外由 AppView 答 `app.bsky.actor.searchActors` 的分法：
+
+| 步 | 做什么 |
+|---|---|
+| 读 | 按序号接着读目录的 `/export`（开发目录 `packages/devdir` 也给这个接口，格式和 did:plc 的一样），留下 DID 文档里有 `city` 服务的 DID；DID 换了网站，先不信，等新网站核对 |
+| 核对 | 到那条服务的网址取 `/.well-known/pol-city`，那里说的 DID 和目录里的对上才收（两个方向）；城的名片写着 `listed: false`（大使馆「城的资料」里取消公开本城）就不列。网站连不上时按它上次说的列 `keepMs`（默认 3 天）；没回答的网站隔 `retryMs` 再问，翻倍到 `recheckMs` |
+| 答 | `GET <目录>/cities?q=&limit=` 回 `{ cities: [{ did, name, about?, origin, handle? }] }`：名字就是它、名字开头是它、名字里有、句柄或网站里有、简介里有，依次排；`q` 空就按名字列全部。谁都能读 |
+| 存 | 读到哪一条、每座城上次怎么说，记在 `file`；这是从目录和网站算出来的，扔掉也能重新读出来 |
+
+`pol-dev` 组合包里有这一行，默认关：起 dev profile 的测试都要它的端口。预览在 `deploy/polis.exe.xyz/layer.json` 里打开，nginx 把 `/directory/cities` 给它；索引和城在同一台机器上，连不上自己的公网地址，所以用 `via` 到 `127.0.0.1:4100` 问。正式目录旁边怎么跑，等正式上线（0153 未决问题）。页面问的地址是目录的地址加 `/cities`。
 
 ## 记录
 
@@ -432,10 +447,11 @@ V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 
 | 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`，V1–V3；`packages/boot`；`packages/bundle-*`；`apps/cli`）；主机、设备两个 profile 都经它启动 |
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
 | 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；只有 `cap/grant` 每次要本人确认；`city/role`、`app/listing`、`app/withdrawal` 不弹确认框，后果重的几步由应用在页面里多问一次（0142）；确认框的标题和条目按记录种类登记（`ctx.keys.describe`，只有启动组的插件能登记，0137），从正在签的记录和内容读出，调用方不能给；没登记的种类显示内核的固定句；底下仍写明是哪个插件、哪种记录 |
-| 主机按插件拆开、`ctx.http` | 已有（第 3 步）：`http`、`did`、`auth`、`records`、`sync`、`blobs`、`cities`、`svc` 各是一行，各自把接口挂到 `ctx.http`；城的治理链在 `records/check` 能力事件上判。`cities` 行的配置里，`name` 是运营者给还没有名字的城起的名字：城签一条 `pol/city` 记录（键 `card`，内容 `{ name, about?, logo?, asked? }`，签给自己），所以起名在城自己的记录里，有时间，跟着城的记录走；城有了名字以后配置里的 `name` 不再改它。改城的名片（名字、简介、标志）是协调者在大使馆里做的：在任协调者签一条 `pol/card` 写给城，写要改的几项，主机核对他在任（不在任的在 `records/check` 拒收），城再签一条 `pol/city`，`asked` 记下采用的那条 `pol/card` 的时间，早于它写的不再采用。入城方式（`admit`：`open` 申请就准入，`manual` 等协调者）也在名片上：配置里的 `admit` 只在名片没写时签上去，之后协调者在大使馆的「入城」里改；改成 `open` 时，正在等的申请一并准入。`pol-city` 回 `{ did, name }`，名字取自这条记录，页面先照它显示，设备起来以后再读记录、核对城的签名，以记录为准，`appoint` 是城要任命为协调者的人，每人一次（0141）；`public` 是城的公共类，写给城的这几类记录收进城的日志（0148，「城的日志」）；`ctx.cities.put(类型, 键, 内容)` 以城签一条写给城的非治理记录（替换这个路径上城以前签的），给主机替城做的活用（Social Layer 的自动收入） |
+| 主机按插件拆开、`ctx.http` | 已有（第 3 步）：`http`、`did`、`auth`、`records`、`sync`、`blobs`、`cities`、`svc` 各是一行，各自把接口挂到 `ctx.http`；城的治理链在 `records/check` 能力事件上判。`cities` 行的配置里，`name` 是运营者给还没有名字的城起的名字：城签一条 `pol/city` 记录（键 `card`，内容 `{ name, about?, logo?, admit?, listed?, asked? }`，签给自己），所以起名在城自己的记录里，有时间，跟着城的记录走；城有了名字以后配置里的 `name` 不再改它。改城的名片（名字、简介、标志）是协调者在大使馆里做的：在任协调者签一条 `pol/card` 写给城，写要改的几项，主机核对他在任（不在任的在 `records/check` 拒收），城再签一条 `pol/city`，`asked` 记下采用的那条 `pol/card` 的时间，早于它写的不再采用。入城方式（`admit`：`open` 申请就准入，`manual` 等协调者）也在名片上：配置里的 `admit` 只在名片没写时签上去，之后协调者在大使馆的「入城」里改；改成 `open` 时，正在等的申请一并准入。城默认公开（列进城的索引，0153）：协调者在大使馆「城的资料」里取消公开，名片记 `listed: false`；再公开时去掉这一项，不写 `true`。`pol-city` 回 `{ did, name, about?, listed }`，取自这条记录（`about` 只在名片有简介时给，`listed` 只在名片记了 `listed: false` 时是 false），页面先照它显示，设备起来以后再读记录、核对城的签名，以记录为准，`appoint` 是城要任命为协调者的人，每人一次（0141）；`public` 是城的公共类，写给城的这几类记录收进城的日志（0148，「城的日志」）；`ctx.cities.put(类型, 键, 内容)` 以城签一条写给城的非治理记录（替换这个路径上城以前签的），给主机替城做的活用（Social Layer 的自动收入）；`ctx.cities.terms(城)` 是谁在什么时候担任什么职位（`officeTerms`），按一条记录签的那一刻判职位时用 |
 | 设备启动、`ctx.data`、`ctx.apps`、投影 | 设备启动已有：页面先 `hardenPage()`，再用模块表起 `device` profile；`ctx.data`（按空间加密，健康组 `isolate`）、`ctx.slots` 与安全渲染器、`ctx.confirm`（顶层对话框）已有。`ctx.apps`（名册）和投影未做：要等工坊 |
 | 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |
 | 工坊与出品 | 已有：工坊（`packages/app-workshop`，`workshop.page`）只读；出品（`packages/app-push`，`push.page`，桌面上的图标）发布、发新版本、撤下 |
+| 城的索引（`packages/city-index`，zumind 0153） | 已有：读目录的 `/export`、到城的网站核对、按名字和网址搜（`/cities`）；预览上开着。正式目录旁边还没有跑 |
 | 检查脚本 | 已有：`scripts/check-entrypoints.ts`（只经 profile 启动），接进 `npm run verify` |
 | 目录照 dsh：`apps/` 只放载体 | 已有：`apps/cli`、`apps/web` |
 | 包按组分目录 | 包数超过 12 个时再做（第 7 步） |

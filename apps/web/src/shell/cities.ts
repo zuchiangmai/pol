@@ -6,9 +6,14 @@
 // they did here (the site asks this one through /login) or comes as a visitor.
 //
 // This device remembers, for this site, the other cities' sites it has been
-// told of: one the person added by its address, and the one they came from
-// (a switch adds `?from=<site>` to the address it goes to, so the city they
-// left is listed there too). Kept in this site's own storage; nothing is sent.
+// told of: one the person added by its address or found by its name, and the
+// one they came from (a switch adds `?from=<site>` to the address it goes to,
+// so the city they left is listed there too). Kept in this site's own storage.
+//
+// A city is also found by its name: the city index beside the did:zu
+// directory (config.ts CITY_INDEX, zumind 0153) lists every public city and
+// answers a name with the cities it matches. What the person types is sent to
+// it; while it cannot be reached, a city is still reached by its address.
 
 /** A city's site, as this device remembers it. */
 export interface KnownCity {
@@ -90,6 +95,53 @@ export async function cityAtSite(origin: string, fetcher: typeof fetch = fetch):
   if (typeof body?.did !== "string" || !body.did.startsWith("did:")) return undefined;
   const name = typeof body.name === "string" && body.name !== "" ? body.name : new URL(origin).host;
   return { origin, did: body.did, name };
+}
+
+/** A city the city index found: its DID, name and site, and what else the index says of it. */
+export interface FoundCity {
+  readonly did: string;
+  readonly name: string;
+  /** Its site, such as https://polis.exe.xyz. */
+  readonly origin: string;
+  /** What the city says it is. */
+  readonly about?: string;
+  /** Its handle, such as polis.exe.xyz. */
+  readonly handle?: string;
+}
+
+const textOf = (x: unknown): string | undefined => (typeof x === "string" && x !== "" ? x : undefined);
+
+/** One of the index's answers as a found city; undefined when it names no DID or no site of its own. */
+function foundOf(x: unknown): FoundCity | undefined {
+  if (typeof x !== "object" || x === null) return undefined;
+  const { did, name, origin, about, handle } = x as Record<string, unknown>;
+  if (typeof did !== "string" || !did.startsWith("did:") || typeof name !== "string" || typeof origin !== "string") return undefined;
+  if (originOf(origin) !== origin) return undefined;
+  const said = { about: textOf(about), handle: textOf(handle) };
+  return {
+    did,
+    name: name === "" ? new URL(origin).host : name,
+    origin,
+    ...(said.about === undefined ? {} : { about: said.about }),
+    ...(said.handle === undefined ? {} : { handle: said.handle }),
+  };
+}
+
+/**
+ * The cities the city index finds for what a person typed, best first: undefined when it does not answer in time,
+ * answers no list, or cannot be reached (offline). An answer that names no DID or no site of its own is dropped.
+ */
+export async function searchCities(index: string, q: string, fetcher: typeof fetch = fetch): Promise<FoundCity[] | undefined> {
+  try {
+    const res = await fetcher(`${index}?q=${encodeURIComponent(q)}&limit=20`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return undefined;
+    const body: unknown = await res.json();
+    const cities = typeof body === "object" && body !== null ? (body as { cities?: unknown }).cities : undefined;
+    if (!Array.isArray(cities)) return undefined;
+    return cities.flatMap((x) => foundOf(x) ?? []);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The address a switch goes to: the city's site, saying which site the person came from. */

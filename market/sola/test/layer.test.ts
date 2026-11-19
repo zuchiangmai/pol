@@ -198,6 +198,52 @@ test("an event taken in carries its source; its account is matched to a resident
   expect(api.world().get(e.id)?.pending).toBe(false);
 });
 
+test("a grant and the follow it rests on count by their signer's office when signing them, after they leave it too", async () => {
+  const ADA = "did:zu:ada";
+  const device = start(sola, { me: "did:zu:cy", roles: ["curator"], now: NOW });
+  // Ada was coordinator when she followed group 77 and handed it to the city, and has left office since; Bob was
+  // made curator only after he handed group 88 to the city.
+  device.terms([
+    { who: ADA, role: "coordinator", from: 0, until: NOW - 500 },
+    { who: "did:zu:cy", role: "curator", from: 0 },
+    { who: "did:zu:bob", role: "curator", from: NOW - 500 },
+  ]);
+  device.office("curator", ["did:zu:bob"]);
+  const taken = (sid: string, gid: string) => ({
+    type: "ev/event",
+    key: `sola-${sid}`,
+    to: CITY,
+    body: {
+      title: `Taken ${sid}`,
+      start: NOW + 86_400_000,
+      end: NOW + 90_000_000,
+      place: "Main Hall",
+      about: "",
+      src: { from: "Social Layer", id: sid, gid },
+    },
+  });
+  const grant = { on: true, key: CITY, since: "2026-11-01", weekly: true };
+  device.seed(CITY, taken("1", "77"));
+  device.seed(CITY, taken("2", "88"));
+  device.seed(ADA, { type: "sola/follow", key: "77", to: CITY, at: NOW - 2000, body: { on: true } });
+  device.seed(ADA, { type: "sola/auto", key: "77", to: CITY, at: NOW - 1000, body: grant });
+  device.seed("did:zu:bob", { type: "sola/auto", key: "88", to: CITY, at: NOW - 1000, body: grant });
+  const api = await layerOn(device);
+  expect(api.follows(CITY).map((f) => f.group.id)).toEqual(["77"]);
+  expect([...api.autos(CITY).keys()]).toEqual(["77"]);
+  const one = api.world().get(`${CITY}~sola-1`);
+  const two = api.world().get(`${CITY}~sola-2`);
+  if (!one || !two) throw new Error("not read");
+  expect([one.review, two.review]).toEqual(["ok", ""]);
+  expect(api.autoCovers(CITY, one)).toBe(true);
+  expect(api.autoCovers(CITY, two)).toBe(false);
+
+  // A curator in office turns it off: what it took in waits for a review.
+  device.tick(1000);
+  await api.autoOff({ id: CITY }, { group: { id: "77", name: "", nickname: "B" }, on: true, tags: [], rec: "", at: 0 });
+  expect(api.world().get(`${CITY}~sola-1`)?.review).toBe("");
+});
+
 test("where the city does not run its Social Layer service, what needs it says so, and signs nothing", async () => {
   const device = start(sola, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
   device.seed("did:zu:ada", event("talk", "夜谈", NOW + 86_400_000));

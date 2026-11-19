@@ -1,6 +1,6 @@
 {
   "name": "@pol/bundle-dev",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "The pol-dev bundle: the development directory, and the host set up for development.",
@@ -9,8 +9,9 @@
   },
   "dependencies": {
     "@pol/boot": "*",
+    "@pol/city-index": "*",
     "@pol/devdir": "*",
-    "@pol/host": "*",
-    "@pol/garden": "*"
+    "@pol/garden": "*",
+    "@pol/host": "*"
   }
 }

@@ -34,8 +34,11 @@
 // by its shape could be claimed by anyone first. So only the city's word
 // counts here: the host verifies each v02/from and signs a v02/link for the
 // one that holds (the earliest, when two verify).
+//
+// The reading itself is pure (v02ArchiveOf): readV02 queries the store for
+// it, and the shared events method (pub/events.ts) runs it on the records a
+// city's public log holds, so both read the archive the same way.
 
-import type { HeldRecord } from "@pol/device";
 import type { AppServices } from "../context.ts";
 import type { Item, RecordType } from "../record.ts";
 import { type SourceName, sameSource } from "./source.ts";
@@ -80,13 +83,33 @@ const splitRef = (text: string): [string, string] | undefined => {
   return at > 0 && at < text.length - 1 ? [text.slice(0, at), text.slice(at + 1)] : undefined;
 };
 
+/** What the readers here read of a record the city holds (a HeldRecord has it): its CID, its header and its body. */
+export interface V02Held {
+  readonly cid: { toString(): string };
+  readonly header: {
+    readonly type: string;
+    readonly by: string;
+    readonly to?: string | undefined;
+    readonly key: string;
+    readonly at: number | bigint;
+  };
+  readonly body: unknown;
+}
+
+/** A record of some type as the reading compares it with the entries: who signed it, at what key, and its body. */
+export interface RealRecord {
+  readonly by: string;
+  readonly key: string;
+  readonly body: unknown;
+}
+
 /** The links the city vouches for: for each old identity, the DID in the newest v02/link the city itself signed. */
-export function linksOf(held: readonly HeldRecord[], city: string): V02Links {
+export function linksOf(held: readonly V02Held[], city: string): V02Links {
   const best = new Map<string, { did: string; at: number; cid: string }>();
   for (const r of held) {
     const { header, body } = r;
     if (header.type !== LINK_TYPE || header.by !== city || header.to !== city) continue;
-    if (!V02_ID.test(header.key) || body?.id !== header.key) continue;
+    if (!V02_ID.test(header.key) || !isMap(body) || body.id !== header.key) continue;
     const did = body.did;
     if (typeof did !== "string" || !did.startsWith("did:") || isStandIn(did)) continue;
     const at = Number(header.at);
@@ -115,8 +138,10 @@ export function linksOf(held: readonly HeldRecord[], city: string): V02Links {
 
 export const NO_LINKS: V02Links = { did: (d) => d, ref: (r) => r, old: () => undefined };
 
+const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+
 /** One city-signed entry, checked as far as its envelope goes. */
-interface Entry {
+export interface V02Entry {
   readonly cid: string;
   readonly type: string;
   readonly key: string;
@@ -127,15 +152,14 @@ interface Entry {
   readonly listed: boolean | undefined;
 }
 
-const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
-
 /** The V0.2 record id a body says it was carried from (its v02.id); undefined for a body V0.3 made. */
 export function v02IdOf(body: unknown): string | undefined {
   const v02 = isMap(body) ? body.v02 : undefined;
   return isMap(v02) && typeof v02.id === "string" && v02.id !== "" ? v02.id : undefined;
 }
 
-function entryOf(held: HeldRecord, city: string): Entry | undefined {
+/** The entry a v02/as record is, when the city signed it to itself and its envelope reads; undefined otherwise. */
+export function readEntry(held: V02Held, city: string): V02Entry | undefined {
   const { header, body } = held;
   if (header.type !== AS_TYPE || header.by !== city || header.to !== city || !isMap(body)) return undefined;
   const { type, key, author, at, from, listed } = body;
@@ -206,13 +230,37 @@ export async function readV02(store: AppServices["store"], city: string, follow:
     store.query({ type: AS_TYPE, to: city, by: city }),
     store.query({ type: LINK_TYPE, to: city, by: city }),
   ]);
-  const links = linksOf(vouched, city);
-  let dropped = 0;
-  const byType = new Map<string, Entry[]>();
+  const kept = new Set<string>();
   for (const h of held) {
-    const e = entryOf(h, city);
+    const e = readEntry(h, city);
+    if (e) kept.add(e.type);
+  }
+  const asked = follow.filter((type) => kept.has(type));
+  const reals = await Promise.all(asked.map((type) => store.query({ type, to: city })));
+  const real = new Map(asked.map((type, i) => [type, (reals[i] ?? []).map((h) => ({ by: h.header.by, key: h.header.key, body: h.body }))]));
+  return v02ArchiveOf([...held, ...vouched], real, city, follow);
+}
+
+/**
+ * The reading itself, from the records the city holds: its v02/as and v02/link records (`held`; others are left
+ * alone), and the real records of the types `follow` names (`real`, by type; a type missing is read as having none).
+ * Pure: the same records give the same archive.
+ */
+export function v02ArchiveOf(
+  held: readonly V02Held[],
+  real: ReadonlyMap<string, readonly RealRecord[]>,
+  city: string,
+  follow: readonly string[] = REFERRED,
+): V02Archive {
+  if (city === "") return emptyArchive();
+  const links = linksOf(held, city);
+  let dropped = 0;
+  const byType = new Map<string, V02Entry[]>();
+  for (const h of held) {
+    if (h.header.type !== AS_TYPE) continue;
+    const e = readEntry(h, city);
     if (!e) {
-      if (h.header.type === AS_TYPE && h.header.by === city) dropped++;
+      if (h.header.by === city) dropped++;
       continue;
     }
     byType.set(e.type, [...(byType.get(e.type) ?? []), e]);
@@ -220,7 +268,7 @@ export async function readV02(store: AppServices["store"], city: string, follow:
 
   // The entries whose authors signed them again, by type: the real record's DID, by V0.2 id.
   // A card is the person's whatever they wrote on it: any card of their own at the same key takes the old one's place.
-  const again = (type: string, real: readonly { by: string; body: unknown; key: string }[]): Stands => {
+  const again = (type: string, real: readonly RealRecord[]): Stands => {
     const at = new Map<string, string>();
     const gone = new Map<string, string>();
     const entries = byType.get(type) ?? [];
@@ -256,11 +304,9 @@ export async function readV02(store: AppServices["store"], city: string, follow:
     for (const x of from) if (x !== now) had.add(x);
     led.set(now, had);
   };
-  const asked = follow.filter((type) => (byType.get(type)?.length ?? 0) > 0);
-  const reals = await Promise.all(asked.map((type) => store.query({ type, to: city })));
-  asked.forEach((type, i) => {
-    const real = (reals[i] ?? []).map((h) => ({ by: h.header.by, key: h.header.key, body: h.body }));
-    const stands = again(type, real);
+  for (const type of follow) {
+    if ((byType.get(type)?.length ?? 0) === 0) continue;
+    const stands = again(type, real.get(type) ?? []);
     for (const e of byType.get(type) ?? []) {
       const now = stands.at.get(e.id);
       if (now === undefined) continue;
@@ -272,7 +318,7 @@ export async function readV02(store: AppServices["store"], city: string, follow:
       moved.set(signed, now);
       lead(now, signed);
     }
-  });
+  }
   const here = (ref: string): string => moved.get(ref) ?? ref;
 
   const parsed = new Map<string, Item<unknown>[]>();

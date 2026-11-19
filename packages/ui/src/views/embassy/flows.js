@@ -146,7 +146,7 @@ export function embassyFlows(os, app) {
       };
     }));
 
-  /* ---------- the city's server, short name and door (pol: the host's config) ---------- */
+  /* ---------- the city's server, short name and door (pol: the door is the city's card, `listed`; the rest is the host's config) ---------- */
   const homeSheet = (c) => os.sheet(`<h2>${t("服务器")}</h2>
     <input class="field" id="emHome" type="url" placeholder="https://" value="${esc(c.home)}" autocomplete="off" spellcheck="false" aria-label="${t("服务器地址")}">
     <div class="links" style="margin-top:12px"><button class="btn primary" data-yes>${t("保存")}</button><button class="link" data-close>${t("取消")}</button></div><p class="say bad" data-err></p>`,

@@ -42,7 +42,7 @@ import {
 import type { Context } from "cordis";
 import { ART_SPRITE, ART_STYLE, type ArtName } from "./art.ts";
 import { clockOf, mountCityStatus } from "./city-status.ts";
-import { CITY, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
+import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
@@ -60,11 +60,11 @@ import { readNotes, writeNote } from "./notes.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
 import { appAt, appBase, appTitle, leadOf, passportAt, V02_DEFAULTS } from "./shell/addresses.ts";
 import { arriving, back, backTitle, leaving, cameFrom as openedFrom } from "./shell/back.ts";
-import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, switchTo } from "./shell/cities.ts";
+import { cameFrom, cityAtSite, forgetCity, knownCities, originOf, rememberCity, searchCities, switchTo } from "./shell/cities.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, cameForApp, gone, type Kit, missing } from "./shell/pages.ts";
-import { failedLine, forOffice, offDesk, tileFor, tileMarks } from "./shell/tiles.ts";
+import { failedLine, forSome, hasTile, type OnDesk, tileFor, tileMarks } from "./shell/tiles.ts";
 import { workshopAt } from "./shell/workshop.ts";
 
 // The person's words (packages/ui words.ts): V0.2's sentences in V0.2's domains, so its translations apply; pol's own in pol-*.
@@ -190,6 +190,7 @@ const cityStatus = mountCityStatus(
   device.ctx,
   { name: cityName, sigil: (size) => sigilOf(city, size) },
   {
+    here: () => city,
     // How the person stands here, in V0.2's words for its switcher; nothing with no identity on this device.
     role: () => {
       const view = device.ctx.get("city")?.now();
@@ -214,6 +215,13 @@ const cityStatus = mountCityStatus(
       rememberCity(siteStorage, there, location.origin);
       location.assign(switchTo(origin, location.origin));
       return true;
+    },
+    // A city by its name: the city index beside the directory finds it (zumind 0153).
+    search: (q) => searchCities(CITY_INDEX, q),
+    pick: (found) => {
+      if (found.origin === location.origin) return;
+      rememberCity(siteStorage, { origin: found.origin, did: found.did, name: found.name }, location.origin);
+      location.assign(switchTo(found.origin, location.origin));
     },
     forget: (origin) => forgetCity(siteStorage, origin),
     apply: () => go("/passport"),
@@ -356,11 +364,11 @@ const APP_COLORS: Record<string, { c: string; l: string }> = {
 function appTiles(did: string | undefined): HTMLElement[] {
   const apps = device.ctx.get("apps")?.list() ?? [];
   const signals = device.ctx.get("ui")?.signals();
-  // The tiles V0.2 drew only for the people who run the city (shell/tiles.ts) wait for the city to be read.
-  const office: [HTMLElement, string, string][] = [];
+  // The tiles of apps for some people only (their listing's `for`, shell/tiles.ts) wait for the city to be read.
+  const some: [HTMLElement, OnDesk][] = [];
   // An app that did not come up stays, marked 出错 as in V0.2; its page says why.
   const tiles = apps
-    .filter((a) => a.enabled && !offDesk(a.name, a.publisher))
+    .filter((a) => a.enabled && hasTile(a))
     .map((a) => {
       const button = h(
         "button",
@@ -370,19 +378,19 @@ function appTiles(did: string | undefined): HTMLElement[] {
       );
       colorInto(button, a);
       markTile(button, tileMarks(titleOf(a.name, a.title), a.error, signals?.get(a.name)));
-      if (forOffice(a.name, a.publisher)) {
+      if (forSome(a)) {
         button.hidden = true;
-        office.push([button, a.name, a.publisher]);
+        some.push([button, a]);
       }
       return button;
     });
   const store = device.ctx.get("store");
-  // Nobody is signed in: nobody holds an office, and those tiles stay away.
-  if (office.length > 0 && store && did !== undefined) {
+  // Nobody is signed in: nobody is anything in the city, and those tiles stay away.
+  if (some.length > 0 && store && did !== undefined) {
     void readCity(store, city).then(
       (town) => {
         const here = { resident: town.state.residents.has(did), roles: new Set<string>(town.state.roles.get(did) ?? []) };
-        for (const [button, name, publisher] of office) button.hidden = !tileFor(name, publisher, here);
+        for (const [button, a] of some) button.hidden = !tileFor(a, here);
       },
       () => {},
     );

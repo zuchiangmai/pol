@@ -1,8 +1,10 @@
 // A coordinator's Social Layer settings on their own device, with no host
-// (local first, zumind 0143): the grant and the rule V0.2 counted are signed
-// again by them, the grant naming the V0.3 city; and a setting is the newest
-// word at its path, so a V0.2 one is never signed over one made in V0.3,
-// theirs or another person's, however often the upgrade runs again.
+// (local first, zumind 0143): the rule V0.2 counted is signed again by them;
+// the grant waits, since it counts only from someone who is a coordinator or
+// curator when signing it (zumind 0152) and the city has not given them the
+// office back yet (device-office.test.ts goes on from there). A setting is
+// the newest word at its path, so a V0.2 one is never signed over one made in
+// V0.3, theirs or another person's, however often the upgrade runs again.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -37,7 +39,7 @@ function freePort(): Promise<number> {
 
 const HOST_ROWS = ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc", "garden"];
 
-test("a coordinator's grant and rule come over signed by them; a setting made in V0.3 is never signed over", async () => {
+test("a coordinator's rule comes over signed by them, their grant waits for the office; a setting made in V0.3 is never signed over", async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-upgrade-device-sola-"));
   const made = await solaCity();
   const [hostPort, dirPort] = [await freePort(), await freePort()];
@@ -98,11 +100,12 @@ test("a coordinator's grant and rule come over signed by them; a setting made in
   const store = phone.ctx.get("store") as RecordClient;
   const first = await upgrade.carryOver(made.who.b, city, made.lines);
   const signed = await store.query({ by: me.did, to: city });
-  const auto = signed.find((r) => r.header.type === "sola/auto");
-  expect(auto?.header.key).toBe("g77");
-  expect(auto?.body).toMatchObject({ on: true, key: city, since: "2026-11-02", weekly: false, tags: ["dev"] });
   expect(signed.some((r) => r.header.type === "sola/rule")).toBe(true);
-  expect(first.written).toBeGreaterThanOrEqual(2);
+  expect(first.written).toBeGreaterThanOrEqual(1);
+  // The grant, naming the V0.3 city, waits: the city has not given them the coordinator back on this device.
+  expect(signed.some((r) => r.header.type === "sola/auto")).toBe(false);
+  expect(first.forOffice.map((c) => [c.type, c.key])).toEqual([["sola/auto", "g77"]]);
+  expect(first.forOffice[0]?.body).toMatchObject({ on: true, key: city, since: "2026-11-02", weekly: false, tags: ["dev"] });
 
   // In V0.3 the coordinator turns the intake off, as market/sola does. The upgrade runs again (it does each time
   // the page opens): the V0.2 grant is not signed over it.
@@ -115,6 +118,7 @@ test("a coordinator's grant and rule come over signed by them; a setting made in
   });
   const again = await upgrade.carryOver(made.who.b, city, made.lines);
   expect(again.written).toBe(0);
+  expect(again.forOffice).toEqual([]);
   const now = await store.query({ by: me.did, to: city, type: "sola/auto", key: "g77" });
   expect(now.map((r) => r.body?.on)).toEqual([false]);
 }, 60_000);

@@ -260,3 +260,57 @@ describe("pending: written on this device, not numbered by the city yet", () => 
     expect(() => pub.pend({ ...rec, seq: 1 })).toThrow(/push/);
   });
 });
+
+describe("what the city keeps from V0.2 (v02/as, v02/link)", () => {
+  const OLD_HOST = "1".repeat(64);
+  const OLD_GUEST = "2".repeat(64);
+  const OLD_CUR = "3".repeat(64);
+  const stand = (id: string) => `did:v02:${id}`;
+  const KEPT = ref(stand(OLD_HOST), "talk");
+  /** A v02/as entry the city signed for an author who has not upgraded. */
+  const kept = (log: ReturnType<typeof cityLog>, type: string, key: string, author: string, body: object, id: string, listed?: boolean) =>
+    log.add("v02/as", CITY, `as-${id}`, {
+      type,
+      key,
+      author,
+      at: T,
+      body: { ...body, v02: { id, at: T } },
+      from: [id],
+      ...(listed === undefined ? {} : { listed }),
+    });
+
+  test("pushed one at a time, the archive gives what folding from scratch gives, and gives way to the records signed again", async () => {
+    const log = await city();
+    kept(log, "ev/event", "talk", OLD_HOST, event("Talk", T + 10 * DAY), "e1", true);
+    kept(log, "ev/join", KEPT, OLD_GUEST, {}, "j1");
+    kept(log, "ev/review", KEPT, OLD_CUR, { ok: false }, "r1");
+    // V0.2's curator upgraded as CUR and was made curator again: their V0.2 review still decides nothing.
+    log.add("v02/link", CITY, OLD_CUR, { id: OLD_CUR, did: CUR });
+    await log.role(COORD, { who: CUR, kind: "curator", ok: true });
+    log.add("v02/link", CITY, OLD_HOST, { id: OLD_HOST, did: HOST });
+    log.add("ev/event", HOST, "talk", { ...event("Talk", T + 10 * DAY), v02: { id: "e1", at: T } });
+    log.add("v02/link", CITY, OLD_GUEST, { id: OLD_GUEST, did: A });
+
+    const pub = new Pub(CITY, [eventsMethod]);
+    log.records.forEach((rec, i) => {
+      pub.push(rec);
+      expect(factsOf(pub)).toEqual(factsOf(fold(CITY, [eventsMethod], log.records.slice(0, i + 1))));
+    });
+    const f = one(pub, KEPT);
+    expect(f).toMatchObject({ ref: ref(HOST, "talk"), standing: "on", listedBefore: true });
+    expect(f.signups.map((x) => [x.who, x.archived])).toEqual([[A, true]]);
+
+    // A signs the sign-up again from this device: pending, it takes the entry's place at once.
+    pub.pend({
+      cid: "bmine0003",
+      by: A,
+      to: CITY,
+      type: "ev/join",
+      key: ref(HOST, "talk"),
+      at: T + 99 * DAY,
+      prev: [],
+      body: { v02: { id: "j1", at: T } },
+    });
+    expect(one(pub, KEPT).signups.map((x) => [x.who, x.status, x.archived])).toEqual([[A, "going", undefined]]);
+  });
+});

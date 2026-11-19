@@ -17,10 +17,13 @@ import { field, fields } from "@pol/boot/config";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import {
   type AppStatus,
+  type Audience,
   appId,
+  audienceOf,
   type City,
   codeCid,
   DEFAULT_TYPE,
+  forPerson,
   isPicture,
   type Listing,
   type Market,
@@ -286,6 +289,8 @@ export function apply(ctx: Context, config: Config): void {
         category: category as string,
         icon: icon as string,
         color: color as string,
+        for: audienceOf(entry.for),
+        desk: entry.desk !== false,
         at: 0,
       };
     };
@@ -381,19 +386,18 @@ export function apply(ctx: Context, config: Config): void {
     return did !== undefined && s.town !== undefined && hasRole(s.town.state, did, "coordinator");
   };
   /**
-   * Whether the person may use an app that came with pol for the people who run the city (V0.2's manifest `for`:
-   * 大使馆 for coordinators and inviters, 策展 for curators and coordinators, 回声 for coordinators). V0.2's workshop
-   * did not show those to anyone else, and the desktop draws them only for them (apps/web shell/tiles.ts).
+   * Whether the workshop offers an app to the person: one whose listing names whom it is for (`for`, as V0.2's
+   * manifests did: 大使馆, 策展, 回声) only to them, as V0.2's workshop did; the desktop draws its tile by the same
+   * rule (apps/web shell/tiles.ts). Before the city has been read, such an app is offered to nobody.
    */
-  const mayUse = (app: { readonly publisher: string; readonly name: string }): boolean => {
-    const rule = app.publisher === POL ? OFFICE[app.name] : undefined;
-    if (!rule) return true;
+  const mayUse = (app: { readonly for?: readonly Audience[] }): boolean => {
     const did = me();
     const state = s.town?.state;
-    if (did === undefined || state === undefined) return false;
-    if (rule.inviters && state.residents.has(did) && hasRole(state, did, "inviter")) return true;
-    const coordinator = hasRole(state, did, "coordinator");
-    return rule.for === "coordinators" ? coordinator : coordinator || hasRole(state, did, "curator");
+    const here =
+      did === undefined || state === undefined
+        ? undefined
+        : { resident: state.residents.has(did), roles: state.roles.get(did) ?? new Set<string>() };
+    return forPerson(app.for ?? [], here);
   };
 
   /**
@@ -1189,13 +1193,6 @@ function optionalOf(code: string): readonly string[] {
     return [];
   }
 }
-
-/** The apps that came with pol for the people who run the city, and who they are for (V0.2's manifests' `for`). */
-const OFFICE: Readonly<Record<string, { readonly for: "coordinators" | "curators"; readonly inviters?: true }>> = {
-  embassy: { for: "coordinators", inviters: true },
-  curate: { for: "curators" },
-  echo: { for: "coordinators" },
-};
 
 /** An app's name: one that came with pol in the person's language (V0.2's name for it); a resident's as they wrote it. */
 function titleOf(app: { readonly publisher: string; readonly name: string; readonly title: string }): string {

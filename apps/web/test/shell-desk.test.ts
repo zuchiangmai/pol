@@ -1,10 +1,12 @@
 // The desktop's small signals and the way back: a tile's state, count and
 // dot, and the bar's back button going where the person came from.
 
+import { readFileSync } from "node:fs";
+import { audienceOf } from "@pol/device";
 import { expect, test } from "vitest";
 import { arriving, back, backTitle, cameFrom, leaving } from "../src/shell/back.ts";
 import { storageKeeper } from "../src/shell/installed.ts";
-import { failedLine, forOffice, offDesk, tileFor, tileMarks } from "../src/shell/tiles.ts";
+import { failedLine, forSome, hasTile, type OnDesk, tileFor, tileMarks } from "../src/shell/tiles.ts";
 
 test("an app that did not come up is marked 出错, with no count or dot, and its page says why", () => {
   const marks = tileMarks("活动", "did not load", { waiting: 3, label: "", unread: true });
@@ -81,33 +83,42 @@ test("the browser is asked once to keep the storage, when an identity is first h
   expect(storageKeeper(null).asked()).toBe(true);
 });
 
-test("the tiles V0.2 drew only for the people who run the city follow the person's office", () => {
+/** What an app that came with pol says in its package.json about its tile, as the device keeps it once installed. */
+function shipped(name: string): OnDesk {
+  const pkg = JSON.parse(readFileSync(new URL(`../../../market/${name}/package.json`, import.meta.url), "utf8")) as {
+    pol: { for?: unknown; desk?: unknown };
+  };
+  return { for: audienceOf(pkg.pol.for), desk: pkg.pol.desk !== false };
+}
+
+test("the tiles V0.2 drew only for the people who run the city follow the person's office, by what each app's package.json says", () => {
   const who = (resident: boolean, ...roles: string[]) => ({ resident, roles: new Set(roles) });
+  const [events, embassy, curate, echo] = ["events", "embassy", "curate", "echo"].map(shipped) as [OnDesk, OnDesk, OnDesk, OnDesk];
   // Everyone has every other app's tile, read or not.
-  expect(tileFor("events", "pol", undefined)).toBe(true);
-  expect(forOffice("events", "pol")).toBe(false);
+  expect(tileFor(events, undefined)).toBe(true);
+  expect(forSome(events)).toBe(false);
   // Until the city has been read, an office's tile is not drawn.
-  expect(forOffice("embassy", "pol")).toBe(true);
-  expect(tileFor("embassy", "pol", undefined)).toBe(false);
+  expect(forSome(embassy)).toBe(true);
+  expect(tileFor(embassy, undefined)).toBe(false);
   // 策展: coordinators and curators.
-  expect(tileFor("curate", "pol", who(true))).toBe(false);
-  expect(tileFor("curate", "pol", who(true, "curator"))).toBe(true);
-  expect(tileFor("curate", "pol", who(true, "coordinator"))).toBe(true);
-  expect(tileFor("curate", "pol", who(true, "inviter"))).toBe(false);
+  expect(tileFor(curate, who(true))).toBe(false);
+  expect(tileFor(curate, who(true, "curator"))).toBe(true);
+  expect(tileFor(curate, who(true, "coordinator"))).toBe(true);
+  expect(tileFor(curate, who(true, "inviter"))).toBe(false);
   // 大使馆: coordinators, and an inviter who lives here; 回声: coordinators only.
-  expect(tileFor("embassy", "pol", who(true, "curator"))).toBe(false);
-  expect(tileFor("embassy", "pol", who(true, "coordinator"))).toBe(true);
-  expect(tileFor("embassy", "pol", who(true, "inviter"))).toBe(true);
-  expect(tileFor("embassy", "pol", who(false, "inviter"))).toBe(false);
-  expect(tileFor("echo", "pol", who(true, "inviter"))).toBe(false);
-  expect(tileFor("echo", "pol", who(true, "coordinator"))).toBe(true);
-  // A resident's own app that happens to have the name is anyone's.
-  expect(tileFor("embassy", "did:zu:someone", who(true))).toBe(true);
-  expect(forOffice("embassy", "did:zu:someone")).toBe(false);
+  expect(tileFor(embassy, who(true, "curator"))).toBe(false);
+  expect(tileFor(embassy, who(true, "coordinator"))).toBe(true);
+  expect(tileFor(embassy, who(true, "inviter"))).toBe(true);
+  expect(tileFor(embassy, who(false, "inviter"))).toBe(false);
+  expect(tileFor(echo, who(true, "inviter"))).toBe(false);
+  expect(tileFor(echo, who(true, "coordinator"))).toBe(true);
+  // An app installed before listings said whom it is for is anyone's, until its listing is read again.
+  expect(tileFor({}, who(true))).toBe(true);
+  expect(forSome({})).toBe(false);
 });
 
-test("the apps V0.2 kept off the desktop have no tile here either, when they are the ones that came with pol", () => {
-  expect(["hack", "live", "sola", "tape"].map((name) => offDesk(name, "pol"))).toEqual([true, true, true, true]);
-  expect(["events", "archive", "plaza", "health"].map((name) => offDesk(name, "pol"))).toEqual([false, false, false, false]);
-  expect(offDesk("live", "did:zu:someone")).toBe(false);
+test("the apps V0.2 kept off the desktop say so in their package.json, and have no tile here either", () => {
+  expect(["hack", "live", "sola", "tape"].map((name) => hasTile(shipped(name)))).toEqual([false, false, false, false]);
+  expect(["events", "archive", "plaza", "health"].map((name) => hasTile(shipped(name)))).toEqual([true, true, true, true]);
+  expect(hasTile({})).toBe(true);
 });

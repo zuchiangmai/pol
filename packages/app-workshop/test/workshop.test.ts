@@ -33,7 +33,7 @@ let city: string;
 let me: string;
 /** The page's catalogue of the apps that came with pol (market/dist), as the page serves it: empty unless a test fills it. */
 let catalog: Server;
-let served: Record<string, string | boolean>[] = [];
+let served: Record<string, string | boolean | string[]>[] = [];
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -462,10 +462,11 @@ test("an app that comes with pol as a default is the city's default until the ci
   expect(await store().query({ to: city, type: "app/default" })).toEqual([]);
 });
 
-test("the apps for the people who run the city are not offered to anyone else, as in V0.2", async () => {
+test("the apps for the people who run the city are not offered to anyone else, as in V0.2: their catalogue entry says whom they are for", async () => {
+  const office = { category: "工具", icon: "a-sheet", color: "blue" };
   served = [
-    { name: "embassy", title: "大使馆", summary: "城的职务", version: "1.0.0", category: "工具", icon: "a-sheet", color: "blue" },
-    { name: "echo", title: "回声", summary: "活动的统计", version: "1.0.0", category: "工具", icon: "a-sheet", color: "blue" },
+    { name: "embassy", title: "大使馆", summary: "城的职务", version: "1.0.0", ...office, for: ["coordinator", "inviter"] },
+    { name: "echo", title: "回声", summary: "活动的统计", version: "1.0.0", ...office, for: ["coordinator"] },
     { name: "events", title: "活动", summary: "城里的活动", version: "1.0.0", category: "活动", icon: "a-cal", color: "blue" },
   ];
   const shell = new FakeShell();
