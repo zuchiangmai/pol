@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-hall",
-  "version": "0.2.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "设置's 语言 and 数据, the sections of V0.2's 市政厅 (hall) pol lacked: the interface language, and what this device keeps and how much, with reading it again from the city's host. Drawn by the React layer.",
