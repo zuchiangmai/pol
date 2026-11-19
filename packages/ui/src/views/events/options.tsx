@@ -1,6 +1,6 @@
 /* 活动选项（spec #350 的 B1、B2、B5）：新建页、编辑页、管理 · 报名都用这一份。照 Luma 的一行一样：图标、名字在左，现在的值在右，行高不随值变。
    需要审批是一个开关；计划人数也是一个开关：关着写「不限」，开着就在同一行 − N ＋（打开是 20，能直接打，只认 1 以上的整数），没有浮层。
-   主办那一行谁用谁给（新建页只给城的审核人，编辑页写不能改）。
+   主办那一行谁用谁给（新建页只给城的审核人，编辑页只写值）。
    这里只管填，不签名：每改一下都交给 onChange，谁用谁决定什么时候写 ev/edit（或建活动时写进 ev/event） */
 import { Check, Minus, Plus, UserRound, Users } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";

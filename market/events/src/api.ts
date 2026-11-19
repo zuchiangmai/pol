@@ -252,11 +252,15 @@ interface Marks {
   join: SeenMarks;
 }
 
+/** Who holds what in the city, as far as the fold reads it: a change means reading again. */
+const cityKey = (city: ReturnType<Ctx["city"]["now"]>): string => JSON.stringify([city.me ?? "", city.residents, city.holders]);
+
 export function eventsOf(ctx: Ctx): EventsApi {
   const listeners = new Set<() => void>();
   let read: Folded | undefined;
-  let reading = false;
+  let reading: Promise<void> | undefined;
   let again = false;
+  let freshening = false;
   let pref: Record<string, string> = { ...DEFAULT_PREF };
   let marks: Marks | undefined;
   const empty = new Map<string, Ev>();
@@ -282,53 +286,85 @@ export function eventsOf(ctx: Ctx): EventsApi {
     marks = { review: of("review"), join: of("join") };
   };
 
-  const load = async (): Promise<void> => {
-    // One reading at a time; a change that comes meanwhile is read once more after it.
+  /** Reads the records on this device once and folds them. */
+  const readOnce = async (): Promise<void> => {
+    // The city as last folded; only before it was ever folded is it brought in line with the host first.
+    const city = ctx.city.now().loaded ? ctx.city.now() : await ctx.city.refresh();
+    const q = { to: city.did };
+    const [events, edits, hosts, joins, decisions, seen, reviews, trash, v02, grants] = await Promise.all([
+      Events.list(ctx.store, q),
+      Edits.list(ctx.store, q),
+      HostLists.list(ctx.store, q),
+      Joins.list(ctx.store, q),
+      Decisions.list(ctx.store, q),
+      Seen.list(ctx.store, q),
+      Reviews.list(ctx.store, q),
+      Trash.list(ctx.store, q),
+      readV02(ctx.store, city.did),
+      IntakeGrants.list(ctx.store, q),
+      loadMarks(),
+    ]);
+    // With what the city keeps from V0.2 for the hosts and guests who have not signed it again (kinds/v02.ts).
+    read = fold(city, {
+      events: v02.with(Events, events),
+      edits,
+      hosts: v02.with(HostLists, hosts),
+      joins: v02.with(Joins, joins),
+      decisions: v02.with(Decisions, decisions),
+      seen,
+      reviews,
+      trash,
+      links: v02.links,
+      listedBefore: (event) => v02.listedBefore(event),
+      grants,
+      was: (at) => v02.was(at),
+    });
+    for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
+    say();
+  };
+
+  /**
+   * Brings the city in line with its host in the background (one at a time) and reads again when who holds what
+   * changed. Nothing waits for it: a host that answers slowly or not at all does not hold the view back.
+   */
+  const freshen = (): void => {
+    if (freshening) return;
+    freshening = true;
+    const was = cityKey(ctx.city.now());
+    void ctx.city.refresh().then(
+      (city) => {
+        freshening = false;
+        if (cityKey(city) !== was) reload();
+      },
+      () => {
+        freshening = false;
+      },
+    );
+  };
+
+  /**
+   * Reads what this device holds, without waiting for the host. One reading at a time; a change that comes meanwhile
+   * is read once more after it, and whoever asked meanwhile is answered when that reading is done, so an action that
+   * wrote a record and then loads sees its own record.
+   */
+  const load = (): Promise<void> => {
+    if (ctx.city.now().loaded) freshen();
     if (reading) {
       again = true;
-      return;
+      return reading;
     }
-    reading = true;
-    try {
-      const city = await ctx.city.refresh();
-      const q = { to: city.did };
-      const [events, edits, hosts, joins, decisions, seen, reviews, trash, v02, grants] = await Promise.all([
-        Events.list(ctx.store, q),
-        Edits.list(ctx.store, q),
-        HostLists.list(ctx.store, q),
-        Joins.list(ctx.store, q),
-        Decisions.list(ctx.store, q),
-        Seen.list(ctx.store, q),
-        Reviews.list(ctx.store, q),
-        Trash.list(ctx.store, q),
-        readV02(ctx.store, city.did),
-        IntakeGrants.list(ctx.store, q),
-        loadMarks(),
-      ]);
-      // With what the city keeps from V0.2 for the hosts and guests who have not signed it again (kinds/v02.ts).
-      read = fold(city, {
-        events: v02.with(Events, events),
-        edits,
-        hosts: v02.with(HostLists, hosts),
-        joins: v02.with(Joins, joins),
-        decisions: v02.with(Decisions, decisions),
-        seen,
-        reviews,
-        trash,
-        links: v02.links,
-        listedBefore: (event) => v02.listedBefore(event),
-        grants,
-        was: (at) => v02.was(at),
-      });
-      for (const body of read.bodies.values()) if (body.coverFile) files.set(fileCid(body.coverFile), body.coverFile);
-    } finally {
-      reading = false;
-    }
-    say();
-    if (again) {
-      again = false;
-      await load();
-    }
+    const run = async (): Promise<void> => {
+      try {
+        do {
+          again = false;
+          await readOnce();
+        } while (again);
+      } finally {
+        reading = undefined;
+      }
+    };
+    reading = run();
+    return reading;
   };
   const reload = (): void => void load().catch(() => undefined);
 
@@ -540,6 +576,8 @@ export function eventsOf(ctx: Ctx): EventsApi {
       await load();
     },
     async hostNow(e) {
+      // Asked before signing up on a host-only address: what the host holds is fetched first, then read.
+      await ctx.city.refresh();
       await load();
       const x = read?.world.get(e.id);
       return x !== undefined && isHost(x);

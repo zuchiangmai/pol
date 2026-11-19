@@ -1,6 +1,6 @@
 /* 主办名单（spec #350「主办与权限」，记录 ev/hosts，规则在 lib/ev.js 的 hostLists）。
    HostList 是一块名单：谁是主办，首位主办挂个标记。只有首位主办（还没被城的审核人移除）能「添加主办」、移除别的主办；
-   他自己那一行不能移出，写着要走请找城的审核人。后加的主办只看得到名单。城的审核人在策展里加、减（curate/hosts.tsx）。
+   他自己那一行不能移出，写着谁能移除他（pol: curators and coordinators, in 策展）。后加的主办只看得到名单。城的审核人在策展里加、减（curate/hosts.tsx）。
    「添加主办」是一张纸（os.sheet），里面的东西经 portal 画进去：从本城居民、友人、报名的人里搜（index.js 的 hostPicks），人数不限；
    没打字时按名字排、最多列 30 个，重名的带身份号前几位（people.ts）。
    每次加、减都整份签一条 ev/hosts（index.js 的 setHosts）。按钮用 src/ui 的 Button，样子和管理页的卡一致 */
@@ -48,7 +48,7 @@ export function HostList({ os, api, e, run }: Props) {
               {who === e.host ? <span className="ev-tag">{t("首位主办")}</span> : null}
             </span>
             {!lead ? null : who === e.host ? (
-              <span className="meta">{t("要走请找城的审核人")}</span>
+              <span className="meta">{t("本城策展人或协调者可在策展中移除你", { $ctx: "首位主办自己那一行：自己不能移出，谁能、在哪里移除" })}</span>
             ) : (
               <Button variant="ghost" aria-label={t("移除 {name}", { name: os.name(who) })} onClick={set(hosts.filter((x) => x !== who))}>
                 {t("移除", { $ctx: "按钮：不再让这个人当这一场的主办" })}

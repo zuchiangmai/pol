@@ -1,5 +1,5 @@
 /* 新建（new.tsx）、编辑（edit.tsx）活动共用的那张表（spec #350 的 B1、B2），照原型排：最宽 980，左边 330 的方形封面，右边一张表；窄的时候封面在上。
-   右边从上往下：所属城、日历范围两颗药丸（编辑时写不能改，点了才写原因），大字的名称（只有它在页面上直接打，最多两行高），开始、结束两行（各一个日期框、一个钟点框）和右边的时区，
+   右边从上往下：所属城、日历范围两颗药丸（编辑时只写值，pol: plain read-only values），大字的名称（只有它在页面上直接打，最多两行高），开始、结束两行（各一个日期框、一个钟点框）和右边的时区，
    再往下是照 Luma 排的一行行（行高不随内容变）：地点（点开一个浮层，见 Place）、介绍（点开一张纸）、标签（一个框，回车变成小块，见 Tags），再往下由用的人放（议程、活动选项、按钮）。
    表上的时间照时区写成墙上时间（「年-月-日T时:分」），提交时才换成时刻；改了开始，结束跟着挪同样多。只能挑现在以后：月历上今天以前的日子点不了、
    挑今天时钟点单子不列已经过了的；打的早于现在、结束早于开始的标红、写原因，交不了（编辑页原来的时间没动就照留着）。时区列全部，能搜（src/ui 的 ZonePicker） */
@@ -9,7 +9,6 @@ import { domain, locale } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import { Combobox, type ComboboxItem } from "../../v02/ui/combobox";
 import { DatePicker } from "../../v02/ui/date-picker";
-import { Popover, PopoverContent, PopoverTrigger } from "../../v02/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../v02/ui/select";
 import { Sheet } from "../../v02/ui/sheet";
 import { TagInput } from "../../v02/ui/tag-input";
@@ -80,23 +79,8 @@ export function checkDraft(d: Draft, was?: Draft): string | { title: string; pla
 /* 选择器的值不能是空字符串：「不属于任何城」用这个 */
 export const NO_CITY = "none";
 
-/* 「不能改」：点了才写为什么（编辑页的所属城、日历范围、首位主办） */
-export function Locked() {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button type="button" className="ev-locked">
-          {t("不能改", { $ctx: "小标记：编辑活动时改不了这一项" })}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="ev-why" align="center">
-        {t("所属城、日历范围、首位主办建好后不能改：要改请取消本场活动，再复制一场")}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/* 顶上两颗药丸：所属城、日历范围。cities 不给（编辑页）所属城就写不能改；setScope 不给日历范围就写不能改。
+/* 顶上两颗药丸：所属城、日历范围。cities 不给（编辑页）所属城只写值；setScope 不给日历范围只写值。
+   pol: a value that cannot be changed is shown as plain text, with no 「不能改」 note on each (QA 2026-11-19).
    日历范围的单子里每一种底下一句灰的，写谁看得到（lib/ev.js 的 SCOPE_HINTS） */
 export function Pills({
   city,
@@ -135,8 +119,6 @@ export function Pills({
         <span className="ev-pill" data-locked="">
           <Landmark aria-hidden />
           <span>{cityName}</span>
-          <span className="m">·</span>
-          <Locked />
         </span>
       )}
       {setScope ? (
@@ -157,8 +139,6 @@ export function Pills({
         <span className="ev-pill" data-locked="">
           <CalendarRange aria-hidden />
           <span>{scopes[scope]}</span>
-          <span className="m">·</span>
-          <Locked />
         </span>
       )}
     </div>

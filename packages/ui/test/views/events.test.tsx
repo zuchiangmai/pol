@@ -217,7 +217,12 @@ function app(list: Ev[]) {
     importFrom: no,
     pushTo: no,
   };
-  return { api, asked };
+  /** The app read an event again (a record of it landed): the view hears of it. */
+  const put = (e: Ev): void => {
+    world = new Map([...world, [e.id, e]]);
+    say();
+  };
+  return { api, asked, put };
 }
 
 /** The city as the shell's os gives it: the person and the guest live there. */
@@ -367,6 +372,9 @@ test("an event's page draws its title, place and hosts; signing up reaches the a
   join?.click();
   await settle();
   expect(asked).toContainEqual(["join", TEA]);
+  // No grey line under the button: V0.2's 「发送至本场活动」 told nobody anything.
+  expect(page.querySelector(".ev-to")).toBeNull();
+  expect(page.textContent).not.toContain("发送至本场活动");
   // The app said the person is going: the page says so, and offers to take it back.
   expect(box.querySelector(".ev-page")?.textContent).toContain("已报名");
   expect(box.querySelector(".ev-page")?.textContent).toContain("取消报名");
@@ -454,6 +462,11 @@ test("a host edits through V0.2's edit page, and the change reaches the app; som
   const { api, asked } = app([ev(READING, ME, "读书会"), ev(TEA, OTHER, "茶会")]);
   const box = await open(api, `${READING}/edit`);
   await drawn(box, ".ev-title-in");
+  // The city, who sees it and the first host cannot be changed: shown as plain values, with no 「不能改」 on each.
+  const form = box.querySelector(".ev-form") as HTMLElement;
+  expect(form.textContent).not.toContain("不能改");
+  expect([...form.querySelectorAll(".ev-pill[data-locked]")].map((x) => x.textContent)).toEqual(["本城", "公开"]);
+  expect(form.querySelector(".ev-opt-v[data-locked]")?.textContent).toBe(shortName(ME));
   type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "读书夜");
   await settle();
   const save = [...box.querySelectorAll(".ev-go")].find((b) => b.textContent === "保存") as HTMLButtonElement;
@@ -632,4 +645,140 @@ test("a link to an event the city has since taken in itself leads to the city's 
   wentTo.length = 0;
   await open(api, NOW_AT);
   expect(wentTo).toEqual([]);
+});
+
+/** Someone on an event's list, as the app's fold gives them. */
+const person = (who: string, status: Person["status"]): Person => ({
+  who,
+  status,
+  signup: status === "pending" ? "pending" : "going",
+  joinAt: Date.now() - HOUR,
+  okAt: null,
+  okBy: "",
+  noAt: null,
+  noBy: "",
+  why: "",
+  checkAt: null,
+  checkBy: "",
+  kind: "",
+  start: false,
+  recs: [],
+  log: [{ k: "join", at: Date.now() - HOUR, by: who }],
+});
+
+const button = (box: ParentNode, text: string): HTMLButtonElement | undefined => [...box.querySelectorAll("button")].find((b) => b.textContent === text);
+
+test("cancelling: the row says once what it does, the dialog only asks, and the button is busy until the app has the record", async () => {
+  const { api, put } = app([ev(READING, ME, "读书会")]);
+  const asked: string[] = [];
+  let land = (): void => {};
+  // The app answers when it has read its record back; here, when the test says so.
+  const slow: EventsApi = {
+    ...api,
+    me: api.me,
+    pref: api.pref,
+    state: (e, target) =>
+      new Promise<void>((resolve) => {
+        asked.push(target);
+        land = () => {
+          put({ ...e, state: target === "cancelled" ? "cancelled" : "", stateAt: Date.now() });
+          resolve();
+        };
+      }),
+  };
+  const box = await open(slow, `${READING}/manage/more`);
+  await drawn(box, ".ev-more-tab");
+  const tab = (): HTMLElement => box.querySelector(".ev-more-tab") as HTMLElement;
+  // A published event offers only cancelling: no heading that promises 删除 too.
+  expect(tab().querySelector(".ev-panel-h")).toBeNull();
+  expect(tab().textContent).not.toContain("取消与删除");
+  expect(tab().textContent).toContain("报名的人会看到已取消；结束以前可以恢复");
+
+  button(tab(), "取消活动")?.click();
+  const dialog = await vi.waitFor(() => {
+    const found = document.querySelector('[role="alertdialog"]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  expect(dialog.textContent).toContain("取消「读书会」？");
+  expect(dialog.textContent).not.toContain("结束以前可以恢复");
+  button(dialog, "取消活动")?.click();
+  await settle();
+  expect(asked).toEqual(["cancelled"]);
+  // Until the record is read back the button says it is under way and cannot be pressed again.
+  expect(button(tab(), "正在取消…")?.disabled).toBe(true);
+  expect(button(tab(), "取消活动")).toBeUndefined();
+  land();
+  await settle();
+  expect(button(tab(), "正在取消…")).toBeUndefined();
+
+  // Restoring is the same.
+  button(tab(), "恢复活动")?.click();
+  await settle();
+  expect(asked).toEqual(["cancelled", "upcoming"]);
+  expect(button(tab(), "正在恢复…")?.disabled).toBe(true);
+  land();
+  await settle();
+  expect(button(tab(), "取消活动")?.disabled).toBe(false);
+}, 30_000);
+
+test("the roster's filters leave out those with nobody in them, so an event that asks no approval shows no 待审批 or 未通过", async () => {
+  const chips = (box: HTMLElement): string[] => [...box.querySelectorAll(".ev-guests .ev-seg button")].map((b) => b.textContent ?? "");
+  const open1 = ev(READING, ME, "读书会", {
+    people: new Map([[OTHER, person(OTHER, "going")]]),
+    going: new Map([[OTHER, rec("ev/join", OTHER, Date.now() - HOUR)]]),
+  });
+  const { api } = app([open1]);
+  const box = await open(api, `${READING}/manage/guests`);
+  await drawn(box, ".ev-guests .ev-seg");
+  expect(chips(box)).toEqual(["全部 1", "已通过 1", "未签到 1"]);
+
+  // An event that asks approval, with one person waiting; the chip in the address stays though nobody is in it.
+  root?.unmount();
+  document.body.replaceChildren();
+  const asks = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
+  const second = await open(app([asks]).api, `${READING}/manage/guests/checked`);
+  await drawn(second, ".ev-guests .ev-seg");
+  expect(chips(second)).toEqual(["全部 1", "待审批 1", "已签到 0"]);
+
+  // Nobody at all: only 全部, and no bar after it.
+  root?.unmount();
+  document.body.replaceChildren();
+  const empty = await open(app([ev(READING, ME, "读书会")]).api, `${READING}/manage/guests`);
+  await drawn(empty, ".ev-guests .ev-seg");
+  expect(chips(empty)).toEqual(["全部 0"]);
+  expect(empty.querySelector(".ev-seg-bar")).toBeNull();
+}, 30_000);
+
+test("the overview says no 「0 人已报名」 and the first host's own row says who can remove them", async () => {
+  const waiting = ev(READING, ME, "读书会", { approve: true, people: new Map([[OTHER, person(OTHER, "pending")]]) });
+  const { api } = app([waiting]);
+  const box = await open(api, `${READING}/manage`);
+  await drawn(box, ".ev-overview");
+  const sum = box.querySelector(".ev-ov-sum") as HTMLElement;
+  expect(sum.textContent).not.toContain("人已报名");
+  expect(sum.textContent).toContain("待审批 1");
+  expect(box.querySelector(".ev-hosts")?.textContent).toContain("本城策展人或协调者可在策展中移除你");
+
+  root?.unmount();
+  document.body.replaceChildren();
+  const none = await open(app([ev(READING, ME, "读书会")]).api, `${READING}/manage`);
+  await drawn(none, ".ev-overview");
+  expect(none.querySelector(".ev-ov-sum p")?.textContent).toBe("暂无报名");
+}, 30_000);
+
+test("on the new and edit pages the poster keeps its date clear of the buttons over its bottom edge", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const css = readFileSync(join(import.meta.dirname, "../../src/views/events/events.css"), "utf8");
+  // The strip the poster keeps clear is the buttons' own height (one variable) plus their 10px offset and a 12px gap.
+  expect(css).toContain(".ev-form-l .ev-poster.big:not(.cover) { padding-bottom: calc(22px + var(--ev-cover-b)); }");
+  expect(css).toMatch(/\.ev-cover-b \{ height: var\(--ev-cover-b\);/);
+  expect(css).toMatch(/\.ev-cover-bs \{ position: absolute; z-index: 2; right: 10px; bottom: 10px;/);
+  expect(css).toContain(".ev-cover { --ev-cover-b: 36px; }");
+
+  const { api } = app([]);
+  const box = await open(api, "new");
+  await drawn(box, ".ev-form-l .ev-cover .ev-poster.big");
+  expect(box.querySelector(".ev-form-l .ev-cover .ev-cover-bs")?.textContent).toContain("上传图片");
 });

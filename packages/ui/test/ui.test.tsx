@@ -36,11 +36,14 @@ const drawn = (box: HTMLElement, selector: string): Promise<void> =>
   vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 5000 });
 
 /** A board as 布告栏 would hand it over, kept in memory. */
-function board(coordinator: boolean) {
-  const listeners = new Set<() => void>();
-  let notices: BoardNotice[] = [
+function board(
+  coordinator: boolean,
+  first: BoardNotice[] = [
     { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
-  ];
+  ],
+) {
+  const listeners = new Set<() => void>();
+  let notices: BoardNotice[] = first;
   const say = (): void => {
     for (const listener of listeners) listener();
   };
@@ -133,6 +136,17 @@ test("a coordinator posts and takes down through the view; the view follows the 
   (box.querySelector(".bb-ask [data-yes]") as HTMLElement).click();
   await settle();
   expect([...box.querySelectorAll(".bb-note p")].map((p) => p.textContent)).toEqual(["周五停水"]);
+});
+
+test("a day with no notice yet has no 今日告示 count over 暂无告示: the board says it once", async () => {
+  const api = board(false, []);
+  await show(api);
+  const box = root.ui.surface("bulletin", place()) as HTMLElement;
+  document.body.append(box);
+  await drawn(box, ".bb-stats");
+  expect([...box.querySelectorAll(".bb-stat span")].map((s) => s.textContent)).toEqual(["居民", "今日入城"]);
+  expect(box.querySelector(".bb-notes")?.textContent).toBe("暂无告示");
+  expect(box.textContent).not.toContain("今日告示");
 });
 
 test("an app whose view did not come with pol has no place here, and the box is one", async () => {

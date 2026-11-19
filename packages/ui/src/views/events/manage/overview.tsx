@@ -56,7 +56,12 @@ function Before(props: PageProps) {
       <Panel title={t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" })}>
         <div className="ev-ov-sum">
           <p>
-            <b className="ev-going">{t("{n} 人已报名", { n: e.going.size })}</b>
+            {/* pol: no 「0 人已报名」: with people waiting, the 待审批 button says it; with nobody at all, 暂无报名 */}
+            {e.going.size ? (
+              <b className="ev-going">{t("{n} 人已报名", { n: e.going.size })}</b>
+            ) : n.pending ? null : (
+              <span className="meta">{t("暂无报名")}</span>
+            )}
             {e.plan ? <span className="meta">{t("计划 {n} 人", { n: e.plan })}</span> : null}
           </p>
           {n.pending ? (

@@ -378,8 +378,6 @@ a.ev-who:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .ev .ev-small { font-size: 14px; color: var(--muted); margin: 0; }
 .ev-review { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; }
 .ev-review .link { font-size: 14px; }
-/* 会把东西发出去的按钮旁边，一个很短的去向 */
-.ev .ev-to { display: block; margin-top: 6px; font-size: 13px; color: var(--muted); text-align: center; }
 .ev .ev-kicker { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .ev .ev-kicker.live, .ev .ev-kicker.due { color: var(--accent); }
 .ev .ev-kicker.cancelled { color: var(--danger); }
@@ -434,8 +432,8 @@ textarea.field.ev-ta { font-family: inherit; font-size: 16px; }
 .ev-pill.ui-select { min-height: 32px; padding: 0 10px 0 12px; border-radius: 999px; background: var(--ev-faint); }
 .ev-pill svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
 .ev-pill .m { color: var(--muted); font-weight: 400; }
-.ev-locked { padding: 0; color: var(--muted); font: inherit; font-weight: 400; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
-.ev-locked:hover { color: var(--ink); }
+/* pol: a value the edit page cannot change: plain text, not a pill that looks pressable */
+.ev-pill[data-locked] { padding: 0; background: none; }
 .ev-why { max-width: 300px; font-size: 14px; line-height: 1.5; }
 .ev-title-in {
   box-sizing: border-box; width: 100%; margin: 6px 0; padding: 4px 0; border: 0; background: none; resize: none; field-sizing: content; min-height: 1.3em;
@@ -502,14 +500,17 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ev .empty { margin: 28px 0; }
 
 /* 封面：主办挑的图铺满海报的位置；新建、编辑页上「上传图片」「选颜色」两个按钮浮在右下角 */
-.ev-cover { position: relative; }
+.ev-cover { position: relative; --ev-cover-b: 30px; }
 .ev-poster.cover { padding: 0; background: var(--soft); }
 .ev-poster.cover::after { display: none; }
 .ev-poster.cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* 新建、编辑页左边那张方形海报的留白只给文字排版用，图铺满 */
 .ev-form-l .ev-poster.big.cover { padding: 0; }
 .ev-cover-bs { position: absolute; z-index: 2; right: 10px; bottom: 10px; display: flex; gap: 6px; }
-.ev-cover-b { height: 30px; padding: 0 12px; border-radius: 9px; background: rgba(12, 17, 23, .72); color: #FFFFFF; font-size: 13px; font-weight: 600; }
+/* pol: on the new and edit pages the buttons float over the poster's bottom edge, where its date was; the poster keeps
+   that strip clear (10px + a button + 12px), so the date sits above the buttons at every width */
+.ev-form-l .ev-poster.big:not(.cover) { padding-bottom: calc(22px + var(--ev-cover-b)); }
+.ev-cover-b { height: var(--ev-cover-b); padding: 0 12px; border-radius: 9px; background: rgba(12, 17, 23, .72); color: #FFFFFF; font-size: 13px; font-weight: 600; }
 .ev-cover-b:hover { background: rgba(12, 17, 23, .86); }
 /* 封面那张纸：上面一个「选择图片」，底下这一场频道里已有的图 */
 .ev-cov-up { margin-bottom: 14px; }
@@ -602,7 +603,6 @@ ul.plain.ev-picks li { padding: 0; }
 .ev .link.danger { color: var(--danger); font-size: 14px; }
 /* 到场：我在 → 等签收 → 盖了章，一行 */
 .ev-arrive { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; width: 100%; padding-top: 12px; border-top: 1px solid var(--ev-line); }
-.ev-arrive .ev-to { display: inline; margin: 0; }
 .ev-arrive .link { font-size: 14px; }
 /* 一格一个去处：进入现场（现场的暗底琥珀）、录制（录制的暗底红点）、签收（浅色） */
 .ev-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
@@ -670,7 +670,7 @@ a.ev-pin-t:hover b { text-decoration: underline; text-underline-offset: 3px; }
 @media (pointer: coarse) {
   .ev-nav { width: 44px; height: 44px; }
   .ev-plus, .ev-ag-x { width: 40px; height: 40px; }
-  .ev-cover-b { height: 36px; }
+  .ev-cover { --ev-cover-b: 36px; }
   .ev-arrive .link { min-height: 40px; }
   /* 手指点：分段键、行里的文字链接都要够高 */
   .ev-seg button { height: 40px; }

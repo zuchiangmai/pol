@@ -1,7 +1,7 @@
 /* 编辑活动（/events/<一场>/edit，spec #350 的 B2，只给主办）：和新建同一张表（form.tsx），多一块议程；按「保存」才写。
    一次保存只签一条 ev/edit，只写在这一页改了的几样（连同活动选项的需要审批、计划人数），和打开时（或上一次保存后）比，不和现在的这一场比：
    打开以后别处（另一位主办、另一台设备）改了的，不被这一页的旧值改回去。时段（开始、结束、时区）算一样：改了哪个都三样一起写。改了开始，议程整张跟着挪到新的开始，写在同一条里。
-   所属城、日历范围、首位主办不能改：药丸和主办那一行写不能改，点了才写原因（要改就取消这一场，再复制一场）。
+   所属城、日历范围、首位主办不能改：药丸和主办那一行只写值（pol: plain read-only values, no note on each）。
    议程点字就改、各自就存（#460 起不再给每段选互动方式）；议程底下留一格 events.says（现场应用往里放）；
    表底下是纪念章、记录员。
    封面右下角两个按钮：上传图片（或挑这一场频道里已有的图、移除）、选颜色（没有封面图时海报的底色），各自就存 */
@@ -9,7 +9,7 @@ import { useMemo, useRef, useState } from "react";
 import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Raw } from "../../v02/lib/live.jsx";
 import { Button } from "../../v02/ui/button";
-import { checkDraft, type Draft, draftOf, Fields, hintsOf, Layout, Locked, Pills, whenWhy } from "./form.tsx";
+import { checkDraft, type Draft, draftOf, Fields, hintsOf, Layout, Pills, whenWhy } from "./form.tsx";
 import { cleanTags } from "./lib/ev.js";
 import { Options, type Opts } from "./options.tsx";
 import { Agenda, faceName, facesOf, NEXT, Poster } from "./parts.tsx";
@@ -90,9 +90,7 @@ export function EditPage({ os, api, e, run, renderSlot, owner }: PageProps) {
   );
   const host = (
     <span className="ev-opt-v" data-locked="">
-      <span>{e.src ? fmt.list(facesOf(api, e).map((f) => faceName(os, f))) : os.name(e.host)}</span>
-      <span className="m"> ·</span>
-      <Locked />
+      {e.src ? fmt.list(facesOf(api, e).map((f) => faceName(os, f))) : os.name(e.host)}
     </span>
   );
   return (

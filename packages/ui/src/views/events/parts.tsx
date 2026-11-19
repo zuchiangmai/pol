@@ -359,6 +359,3 @@ export function Tile({
     </button>
   );
 }
-
-/* 报名、表示参加这类本人签的：底下一行写会发给谁 */
-export const To = () => <span className="ev-to">{t("发送至本场活动", { $key: true })}</span>;
