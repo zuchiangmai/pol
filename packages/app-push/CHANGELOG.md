@@ -7,7 +7,7 @@
 - 出品照 dsh 式重写成一个包两面（zumind 0160）：对象层在 `src/`（`model.ts` 写类型，`push.ts` 是模型），只出一个源 `push` 和动作 `inspect`、`publish`、`release`、`withdraw`，提供成服务 `model.push`；界面在 `src/client/`，只拿 props 的 React 组件登记进 `main`（键 `push`），地址 `/push` 向 `ctx.layout` 登记，表单写了一半的字放登记时的 `store`。数据树的页和 `ctx.views.register("push.page", …)` 删掉；配置的 `refresh` 去掉（记录变了就重读，只读本机）。
 - 发布、发新版本、撤下、保留名和简介超长的拒绝都在动作里判；打开出品（或调动作）以前不读任何东西。
 - 「随 pol 来的应用」一栏和它的发布动作、配置的 `catalog` 拿掉：随 pol 来的应用默认是城邦出品，由工坊以 pol 的名义直接列出，不由居民在出品里发布（负责人 2026-11-20：「现在所有的应用都是我、我的同事开发的。默认都是城邦出品的就好。」）。
-- 出品的界面插件是 `pol-page` 的一行（`app-push-ui`），`@pol/ui` 给出品留的过渡页（`src/pages/push.ts`、`shell.push`）删掉。出品自己的样式 `apps/web/src/push.css` 搬进 `src/client/push.css`，由页面 `import`；和工坊共用的 `kiln.css` 还由外壳加载。
+- 出品的界面插件是 `pol-page` 的一行（`app-push-ui`），`@pol/ui` 给出品留的过渡页（`src/pages/push.ts`、`shell.push`）删掉。出品自己的样式 `apps/web/src/push.css` 搬进 `src/client/push.css`，由页面 `import`；和工坊共用的 `kiln.css` 还由外壳加载。版本列表在窄屏上横着滚，不再把整页撑宽（原来手机宽度下整页会横向溢出）。
 - 有意改了样子：顶栏左边加返回桌面的按钮（外壳的顶栏不再画在出品上面）；列表的行、返回、分类、颜色、图标改成按钮；「更多」改用部件库的菜单；没送到的应用标「未发送」；出错的一行可被读屏念出。
 
 ## 0.1.12 — 2026-11-20

@@ -327,6 +327,10 @@
 .push .card {
   cursor: default;
 }
+/* Like the list, the versions scroll sideways on a narrow screen instead of widening the page. */
+.push .versions {
+  overflow-x: auto;
+}
 .push .ver {
   grid-template-columns: 72px 1fr auto auto;
   min-width: 480px;
