@@ -13,10 +13,12 @@
     "@pol/app-services": "*",
     "@pol/app-workshop": "*",
     "@pol/boot": "*",
+    "@pol/bundle-page": "*",
     "@pol/cli": "*",
     "@pol/device": "*",
     "@pol/garden": "*",
     "@pol/ui": "*",
+    "@pol/ui-theme": "*",
     "@pol/upgrade": "*",
     "@pol/zu": "*",
     "cordis": "*"

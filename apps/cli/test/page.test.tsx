@@ -12,9 +12,9 @@ import { createServer, type Server, type Socket } from "node:net";
 import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { type App, BootError, boot, type Layer, REQUIRED } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
+import { pageModules } from "@pol/bundle-page/modules";
 import { deviceModules, ViewError } from "@pol/device";
 import type { Place } from "@pol/ui";
-import { uiModules } from "@pol/ui/modules";
 import { applyLanguages, domain } from "@pol/ui/words";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
@@ -72,7 +72,7 @@ function layer(nowhere: string): Layer {
   };
 }
 
-const MODULES = { ...deviceModules, ...uiModules, "test-offline": async () => OFFLINE };
+const MODULES = { ...deviceModules, ...pageModules, "test-offline": async () => OFFLINE };
 
 /** Starts the page profile with nothing answering on the network. */
 async function start(): Promise<App> {

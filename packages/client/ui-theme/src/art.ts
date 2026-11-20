@@ -2,7 +2,7 @@
 // in the city's own colours (marble, clay, bronze, the sea's blue, olive, papyrus). The desktop's
 // tiles, the page bars and the workshop draw them by name, from the page's sprite (ART_SPRITE):
 // "p-heroes" is the picture `heroes`. A tile's ground and ink are V0.2's for the app that had the
-// picture (TILE); the loading page knows the same values by route (landing.ts).
+// picture (TILE); the loading page knows the same values by route (apps/web landing.ts).
 //
 // What each shows: heroes, the monument where notices were posted; logographos, a scroll and a pen;
 // seal, a clay seal on a ring; passport; acropolis; pinakotheke, a picture gallery; layers;

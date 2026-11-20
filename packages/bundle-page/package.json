@@ -5,9 +5,12 @@
   "type": "module",
   "description": "The pol-page bundle: the rows of the device's page on top of the device's, the interface kernel and the React layer.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./modules": "./src/modules.ts"
   },
   "dependencies": {
-    "@pol/boot": "*"
+    "@pol/boot": "*",
+    "@pol/ui": "*",
+    "@pol/ui-theme": "*"
   }
 }

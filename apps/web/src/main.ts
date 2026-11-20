@@ -15,6 +15,7 @@ import { SITE_NAME } from "@pol/app-kit/views/garden";
 import type { Standing } from "@pol/app-passport";
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
+import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import {
   appId,
@@ -31,8 +32,8 @@ import {
   renderView,
   v,
 } from "@pol/device";
-import { uiModules } from "@pol/ui/modules";
 import { domain, onWords, appTitle as titleOf } from "@pol/ui/words";
+import type { ArtName } from "@pol/ui-theme/art";
 import { listOld } from "@pol/upgrade/device";
 import {
   type AuditEntry,
@@ -59,10 +60,8 @@ import {
   waitForSealed,
 } from "@pol/zu";
 import type { Context } from "cordis";
-import { ART_SPRITE, ART_STYLE, type ArtName } from "./art.ts";
 import { clockOf, mountCityStatus } from "./city-status.ts";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
-import { SPRITE } from "./icons.ts";
 import { keyFlow } from "./identity/key-flow.ts";
 import { loadKit } from "./identity/kit.ts";
 import { type GiveEnv, givePanel, linkPanel, receivePanel } from "./identity/link-pages.ts";
@@ -217,7 +216,7 @@ const device = await boot(
   {
     modules: {
       ...deviceModules,
-      ...uiModules,
+      ...pageModules,
       "@pol/app-services": () => import("@pol/app-services"),
       "@pol/app-log": () => import("@pol/app-log"),
       "@pol/app-hall": () => import("@pol/app-hall"),
@@ -236,10 +235,6 @@ const device = await boot(
   throw err;
 });
 progress(0.7);
-document.body.insertAdjacentHTML("afterbegin", SPRITE);
-// V0.2's pictures join the sprite, and each picture's class gets its tile's colours (art.ts).
-document.body.insertAdjacentHTML("afterbegin", ART_SPRITE);
-document.head.append(Object.assign(document.createElement("style"), { textContent: ART_STYLE }));
 // How the page stands with the city's host is said beside the city's mark (city-status.ts).
 const siteStorage = ((): Storage | undefined => {
   try {
@@ -529,7 +524,7 @@ const handleFetch: typeof fetch = (input, init) => {
 
 // ------------------------------------------------------------------ the desktop (V0.2's home; desk.css)
 
-/** Markup the page itself holds (art.ts, the icon sprite) as a node; never anything a record or an app gave. */
+/** Markup the page itself holds (the sprites' symbols, packages/client/ui-theme) as a node; never anything a record or an app gave. */
 function svgOf(markup: string): Element {
   const box = document.createElement("i");
   box.innerHTML = markup;

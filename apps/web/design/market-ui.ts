@@ -5,7 +5,7 @@
 
 import { renderView, type WriteInput } from "@pol/device";
 import { type AppModule, start } from "../../../packages/app-kit/src/testing.ts";
-import { SPRITE } from "../src/icons.ts";
+import { SPRITE } from "@pol/ui-theme/icons";
 
 const apps = import.meta.glob<AppModule>("../../../market/*/src/index.ts", { eager: true });
 const packages = import.meta.glob<{ version: string; pol: { name: string; title: string; summary: string } }>("../../../market/*/package.json", {
