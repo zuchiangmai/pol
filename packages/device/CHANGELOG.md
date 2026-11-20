@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.44 — 2026-11-21
+
+- 门 `ctx.views.show` 只把新形状的模型（`@pol/app-kit` 的 `isModel`：有 `sources`）提供成服务 `model.<名>`。应用的旧包交的旧 `api` 照旧进 `shown()`（没迁的视图靠它），不再提供：部署后第一次加载时，名册里还是旧包的应用不会让随 pol 来的新界面插件读到不认识的形状而报错（预览上大使馆的 `Cannot read properties of undefined (reading 'embassy')`），界面插件等着，名册跟到新包以后自己起来。
+- 名册的 `AppStatus` 多一项 `client`：pol 带着这个应用的界面插件（它的界面行在等模型）。
+
 ## 0.3.43 — 2026-11-21
 
 - 在地传输（`near.ts`）没有身份时，开一个收或递之前也先问人：发能力事件 `store/no-identity`（带 `near/take` 或 `near/give`），问过再以 `auth` 拒绝，和记录库拒绝写入之前一样（负责人 2026-11-20：「改成需要時才問」）。`store/no-identity` 的说明跟着改。测试 `test/near.test.ts` 加一条。

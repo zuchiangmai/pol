@@ -20,7 +20,7 @@
 // invitation in a passport address is handed to the passport once.
 
 import { cell, type Source } from "@pol/app-kit/source";
-import type { AppsService, ServiceTable, View, ViewService } from "@pol/device";
+import { type AppStatus, type AppsService, type ServiceTable, type View, type ViewService, v } from "@pol/device";
 import type { CityBarProps } from "@pol/ui-city/model";
 import { APP_PAGE, type PageSpec, type PanelInfo } from "@pol/ui-layout";
 import { passportAt } from "@pol/ui-layout/addresses";
@@ -39,6 +39,7 @@ const tHall = domain("hall");
 const tPassport = domain("passport");
 const tKiln = domain("kiln");
 const tOs = domain("os");
+const tWorkshop = domain("pol-workshop");
 
 /** A page of the shell drawn by the view of the plugin `key`, at `sub`. */
 const by =
@@ -170,6 +171,8 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     for (const read of [...asked]) read();
   };
   views.watch(redraw);
+  // An app's version, its error or a version that waits for the person: an app's page says so (appTree).
+  ctx.on("apps/changed", redraw);
   const after = (): void => {
     redraw();
     void (ctx.get("services") as ServiceTable | undefined)?.settled().then(redraw);
@@ -330,8 +333,34 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     };
     const view = installed ? views.drawOne("app.page", installed.name, props) : undefined;
     if (view !== undefined) return [view];
-    const why = installed?.error === undefined ? undefined : failedLine(installed.error);
-    return [why ?? (installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。"))];
+    if (installed?.error !== undefined) return [failedLine(installed.error)];
+    if (installed?.client) return awaited(installed);
+    return [installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。")];
+  };
+  /**
+   * An app whose interface came with pol while this device runs an older package of it, which hands no model in the
+   * new shape (packages/device views.ts show), so its interface waits. Said with what the roster and the workshop say
+   * already: opening, while the roster takes the newer package by itself (the interface's page then takes this one's
+   * place); or that the newer version asks for more and waits for the person, with the way to its card in the
+   * workshop, where it is agreed to (同意并更新).
+   */
+  const awaited = (installed: AppStatus): readonly View[] => {
+    const more = installed.waiting;
+    if (more === undefined) return [v("p", { class: "muted" }, tOs("正在打开…"))];
+    return [
+      v(
+        "p",
+        { class: "muted" },
+        v("span", { class: "tag orange" }, tWorkshop("新版本")),
+        " ",
+        tWorkshop("{version} 多要了授权，等你同意", { version: more.version }),
+      ),
+      v(
+        "div",
+        { class: "acts" },
+        v("button", { class: "btn primary", onClick: () => go(`/workshop/app/${installed.id}`) }, tOs("前往工坊")),
+      ),
+    ];
   };
   treePage(APP_PAGE, {
     slot: "app.page",

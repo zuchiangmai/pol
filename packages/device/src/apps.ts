@@ -119,6 +119,11 @@ export interface AppStatus extends Installed {
   readonly error: string | undefined;
   /** A newer version that asks for more than the person agreed to; undefined when there is none. */
   readonly waiting: Waiting | undefined;
+  /**
+   * Whether pol carries this app's interface plugin (its `./client`, a row beside the app's that waits for the app's
+   * model): its page is drawn by that plugin once the app hands a model in the new shape.
+   */
+  readonly client: boolean;
 }
 
 /** A newer version that waits for the person to agree: the installed one goes on running meanwhile. */
@@ -216,7 +221,12 @@ export class AppsService extends Service {
   }
 
   list(): AppStatus[] {
-    return this.roster.apps.map((app) => ({ ...app, error: this.errors.get(app.id), waiting: this.waiting.get(app.id)?.more }));
+    return this.roster.apps.map((app) => ({
+      ...app,
+      error: this.errors.get(app.id),
+      waiting: this.waiting.get(app.id)?.more,
+      client: app.publisher === POL && (this.loader?.has(clientOf(app.name)) ?? false),
+    }));
   }
 
   /** The rows that came with pol, kernel services and boot-group apps, in the tree's order: to read, not to change. */
