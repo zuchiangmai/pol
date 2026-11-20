@@ -122,7 +122,9 @@ async function draw(C: FunctionComponent<never>, props: Record<string, unknown>,
   const root = createRoot(box);
   const sheets: string[] = [];
   await act(async () =>
-    root.render(createElement(C as FunctionComponent<object>, { os: osOf(shape, sheets), api: apiOf(shape), renderSlot: () => null, ...props })),
+    root.render(
+      createElement(C as FunctionComponent<Record<string, unknown>>, { os: osOf(shape, sheets), api: apiOf(shape), renderSlot: () => null, ...props }),
+    ),
   );
   await settle();
   if (then) {

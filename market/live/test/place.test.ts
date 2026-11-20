@@ -1,7 +1,7 @@
 // Who sits where, and when to ask the city's AI: V0.2's rules, pure.
 
-import type { Thought, ViewDoc } from "@pol/app-kit/views/live";
 import { expect, test } from "vitest";
+import type { Thought, ViewDoc } from "../src/model.ts";
 import { type Asked, nextAsk, place } from "../src/place.ts";
 
 const thought = (id: string, by: string, likes: string[], anon = true): Thought => ({
@@ -9,13 +9,10 @@ const thought = (id: string, by: string, likes: string[], anon = true): Thought 
   by,
   at: 0,
   text: id,
-  named: !anon,
   likes: new Set(likes),
   ups: likes.length,
   state: "open",
   anon,
-  marked: false,
-  muted: false,
   pending: false,
 });
 

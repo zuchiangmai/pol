@@ -2,12 +2,11 @@
 // #460): the thoughts out in the room are given to the language model with
 // V0.2's own prompt, and its answer is merged into the next summary, keeping
 // the ids and colours of views that stayed. Pure: the same thoughts, answer
-// and earlier summary give the same summary. Asking is room.ts's.
+// and earlier summary give the same summary. Asking is live.ts's.
 
-import type { Thought, ViewDoc } from "@pol/app-kit/views/live";
+import { SAY_MAX, type Thought, type ViewDoc } from "./model.ts";
 
 /** V0.2's limits (server/liveview.py; the same as src/lib/live.js and src/lib/live-views.ts). */
-export const SAY_MAX = 280;
 const NAME_MAX = 16;
 const VIEW_SAY_MAX = 80;
 const VIEWS_MAX = 5;
@@ -126,7 +125,7 @@ export function goneOf(view: ViewDoc | null, says: readonly Sent[]): string[] {
   return [...named].filter((k) => !out.has(k));
 }
 
-/** Whether the summary is stale (V0.2's stale, less the limits room.ts keeps): `now` in milliseconds. */
+/** Whether the summary is stale (V0.2's stale, less the limits live.ts keeps): `now` in milliseconds. */
 export function stale(view: ViewDoc | null, says: readonly Sent[], now: number): boolean {
   if (says.length < MIN_SAYS) return false;
   if (!view) return true;
