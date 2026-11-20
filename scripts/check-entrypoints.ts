@@ -16,7 +16,7 @@ const problems: string[] = [];
 
 function workspaces(): string[] {
   const dirs: string[] = [];
-  for (const group of ["apps", "packages"]) {
+  for (const group of ["apps", "packages", "packages/client"]) {
     for (const name of readdirSync(join(root, group))) {
       const dir = join(root, group, name);
       if (statSync(join(dir, "package.json"), { throwIfNoEntry: false })) dirs.push(dir);

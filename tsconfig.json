@@ -24,6 +24,8 @@
     "apps/*/test",
     "packages/*/src",
     "packages/*/test",
+    "packages/client/*/src",
+    "packages/client/*/test",
     "market/*/src",
     "market/*/test",
     "scripts",
