@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.79 — 2026-11-21
+
+- 删掉旧约定 `views/hall.ts`（`HallApi` 等）：设置照 dsh 式重写后，模型和它的类型在 `packages/app-hall/src/model.ts`。
+
 ## 0.1.78 — 2026-11-21
 
 - 删掉 `views/city-apps`：大使馆「本城的应用」改由工坊的模型（`@pol/app-workshop` 的 `model.ts`）和它的界面插件给。

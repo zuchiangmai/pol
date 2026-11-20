@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.25 — 2026-11-21
+
+- 加设置的界面插件一行 `app-hall-ui`（`@pol/app-hall/client`）和它的模块。
+
 ## 0.1.24 — 2026-11-21
 
 - 加 `app-workshop-ui` 一行（`@pol/app-workshop/client`，工坊的界面插件，跟着设备的 `app-workshop` 起）和模块表的一项。

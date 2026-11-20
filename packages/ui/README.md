@@ -143,7 +143,7 @@ export function apply(ctx: Context): void {
 
 ## 还没迁的视图
 
-`packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `main`，键是交出它的插件名（`app-hall`、`app-passport`、装上的应用的名字），外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；拿 `{ os, api }`（`src/os.ts`），`os.sheet(html)` 的弹纸放进 `shell.overlay`。外壳里由这些视图画的页（设置、「我」、升级、护照）在 `src/pages/` 登记地址，用 `draws` 说由 `main` 里哪一项画。一个应用迁完、自己登记进 `main` 以后，键照旧是它的短名，删掉旧视图就行，地址不用动。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
+`packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `main`，键是交出它的插件名（`app-log`、装上的应用的名字），外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；拿 `{ os, api }`（`src/os.ts`），`os.sheet(html)` 的弹纸放进 `shell.overlay`。外壳里由这些视图和迁完的插件画的页（设置、「我」、升级、护照）在 `src/pages/` 登记地址，用 `draws` 说由 `main` 里哪一项画（设置是 `app-hall` 的界面插件登记的那一项）。一个应用迁完、自己登记进 `main` 以后，键照旧是它的短名，删掉旧视图就行，地址不用动。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
 
 外壳原来在 `apps/web` 里手写 DOM 的页（身份各页）在 `packages/client/` 的 `ui-identity` 里，经这个包的过渡组件 `@pol/ui/dom-page` 挂进 `main`（P1b），P2 照这份说明重写。它们也在豁免表里，不照它写。日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）已经重写：外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。
 

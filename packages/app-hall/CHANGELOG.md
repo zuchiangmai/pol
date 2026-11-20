@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.9 — 2026-11-21
+
+- 照 dsh 式重写（P3）：对象层交出模型 `model.hall`（`src/model.ts`）：一个源 `hall`（本机存了多少、自己的、未发送、被拒绝、文件，最近签过的三条，城给的空间，这个网页记着的城），和动作 `recover`、`readSpace`、`quiet`、`forgetCity`、`leave`；记录变了只重读本机，空间等「数据」显示时才问主机；做不了时抛中文原文，由界面插件说成本人的语言。
+- 界面插件 `src/client/`（`@pol/app-hall/client`）：只拿 props 的 `.tsx`，在 `main` 登记 `app-hall`，声明位置 `hall.section`（类型在 `src/model.ts`，并进 dsh 的 `SlotMap`）；「从城的服务器找回」改用部件库的 `Sheet`；界面语言、覆盖度、下载待译文本、浏览器的存储、剪贴板放在 `apply` 里。每一屏的 HTML 和迁之前逐字相同（`test/screens/`）。样式 `hall.css` 从 `@pol/ui` 搬来，去掉没人用的几条（`.hl-bad`、`.hl-gens`、`.hl-ok`、`.hl-table`、`.set-me`、`.hl-packs`、`.hl-more > .meta`）。
+- 清单去掉 `views`；加出口 `./client`。
+
 ## 0.1.8 — 2026-11-21
 
 - 清单里去掉 `slots: ["settings.pages"]`：这个位置删了，这个插件也早就不往里放东西。

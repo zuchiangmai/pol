@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.109 — 2026-11-21
+
+- 删掉设置（市政厅）的旧视图 `views/hall/` 和它的测试：设置的界面现在是 `@pol/app-hall/client`。
+- 新出口 `@pol/ui/languages`：这个网页的语言（能选的、选了的、回退顺序、选一门、各门的覆盖度、待译文本），给设置的界面插件在 `apply` 里用；`v02/l10n` 补 `coverage.d.ts`，`load.d.ts` 补 `catalog`、`builtinPack`。
+
 ## 0.1.108 — 2026-11-21
 
 - 删掉 P1b 给工坊留的过渡页 `src/pages/workshop.ts`（`shell.workshop`）和它的测试：工坊的界面插件自己登记 `/workshop`。
