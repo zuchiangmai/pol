@@ -1,8 +1,9 @@
 /* 护照 (pol): a booklet turned sideways, a page at a time. The cover, the holder, a page for each city, a blank
    page for the next one. A ribbon lies at "now": opened, the booklet falls open there; the pages before it are
    cities the person has left, kept as they were with their dates, on older paper. Each page has one button: 出示
-   where they live, 入城 on an invitation. On a wide screen it lies open, two pages side by side, the ribbon in the
-   spine. The leaves are drawn here; how they turn is book.ts. Its api comes from packages/app-passport. */
+   where they live, 入城 on an invitation. On a wide screen it lies open and grows with the window: the holder's
+   page inside the cover, two pages side by side, the ribbon in the spine, an arrow at each side, and under it the
+   pages' names. The leaves are drawn here; how they turn is book.ts. Its api comes from packages/app-passport. */
 import type { Met, PassportApi, VisaPage } from "@pol/app-kit/views/passport";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { CHEVRON } from "../../v02/lib/frame.js";
@@ -39,6 +40,10 @@ const QR = (
 interface PageEntry {
   readonly key: string;
   readonly node: ReactNode;
+  /** What the page is called under the open booklet; empty for a page that is not listed there (the blank one). */
+  readonly name: string;
+  /** A city the person has left. */
+  readonly old: boolean;
   /** Something on this page waits for the person: an invitation. */
   readonly alert: boolean;
 }
@@ -50,11 +55,32 @@ interface Leaf {
   readonly back: ReactNode | undefined;
 }
 
-/** How many leaves are turned when page `p` is in view. */
-const turnOf = (p: number, wide: boolean): number => (wide ? (p % 2 === 0 ? p / 2 + 1 : (p + 1) / 2 + 1) : p + 1);
-/** The page a reader looks at with `turned` leaves turned: on a wide screen the right one, or the left when there is none. */
+/** A page's height over its width (passport.css: --pf-H). */
+const RATIO = 1.4167;
+
+/**
+ * How wide a page is with the booklet lying open, which grows with the window: a page is as high as the window
+ * leaves beside the header and the page names, between 380 and 660, and no wider than leaves room for the arrows
+ * at the booklet's sides. (The view is no higher than 880: passport.css.)
+ */
+export function widePage(width: number, height: number): number {
+  const high = Math.max(380, Math.min(660, Math.min(height, 880) - 240));
+  return Math.floor(Math.min(high / RATIO, (width - 232) / 2));
+}
+
+/**
+ * How many leaves are turned when page `p` is in view. Lying open, the holder (page 0) is on the inside of the
+ * cover and each leaf after it carries two pages: pages 2n-2 and 2n-1 face each other with n leaves turned.
+ */
+const turnOf = (p: number, wide: boolean): number => (wide ? Math.floor(p / 2) + 1 : p + 1);
+/** The page a reader looks at with `turned` leaves turned: lying open the right one, or the left when there is none. */
 const pageAt = (pages: readonly PageEntry[], turned: number, wide: boolean): PageEntry | undefined =>
-  turned === 0 ? undefined : wide ? (pages[2 * (turned - 1)] ?? pages[2 * (turned - 1) - 1]) : pages[turned - 1];
+  turned === 0 ? undefined : wide ? (pages[2 * turned - 1] ?? pages[2 * turned - 2]) : pages[turned - 1];
+/** A turn onward; from the closed cover the booklet opens where its ribbon lies. */
+const turnOn = (b: Book, openAt: number): void => {
+  if (b.turned() === 0) b.go(openAt, 60);
+  else b.go(b.turned() + 1);
+};
 
 export function PassportView({ os, api }: ViewProps<PassportApi>) {
   const [, bump] = useReducer((x: number) => x + 1, 0);
@@ -63,9 +89,14 @@ export function PassportView({ os, api }: ViewProps<PassportApi>) {
   useEffect(() => void api.reload(), [api]);
   const box = useRef<HTMLDivElement>(null);
   const bookEl = useRef<HTMLDivElement>(null);
+  const namesEl = useRef<HTMLElement>(null);
   const book = useRef<Book | undefined>(undefined);
-  const [wide, setWide] = useState(false);
+  /** How wide a page is with the booklet lying open; undefined on a phone, where it is one page at a time. */
+  const [pageW, setPageW] = useState<number | undefined>(undefined);
+  const wide = pageW !== undefined;
   const [at, setAt] = useState(0);
+  /** The page names do not fit in their line: it fades at its ends. */
+  const [over, setOver] = useState(false);
   const [shown, setShown] = useState<{ readonly city: string | undefined } | undefined>(undefined);
   const [met, setMet] = useState<Met | undefined>(undefined);
 
@@ -86,6 +117,8 @@ export function PassportView({ os, api }: ViewProps<PassportApi>) {
   const pages: PageEntry[] = [
     {
       key: "me",
+      name: tp("持有人"),
+      old: false,
       alert: false,
       node: guest ? (
         <Guest />
@@ -99,33 +132,48 @@ export function PassportView({ os, api }: ViewProps<PassportApi>) {
       ),
     },
   ];
-  // The ribbon lies before the page at this index. Lying open it must fall in the spine, so an odd count is evened out with a page of nothing.
-  let ribbon = 1 + (guest ? 0 : api.now());
-  if (wide && ribbon % 2 === 1) {
-    pages.push({ key: "filler", alert: false, node: <Filler /> });
-    ribbon++;
-  }
+  // The ribbon lies before the page at this index: the first that is not in the past.
+  const ribbon = 1 + (guest ? 0 : api.now());
   for (const p of cities) {
     pages.push({
       key: p.city,
+      name: p.name === "" ? p.city : p.name,
+      old: p.kind === "past",
       alert: p.kind === "held",
       node: <Visa p={p} no={pages.length + 1} guest={guest} api={api} onShow={() => setShown({ city: p.city })} />,
     });
   }
-  pages.push({ key: "blank", alert: false, node: <Blank no={pages.length + 1} onScan={openScan} /> });
+  pages.push({ key: "blank", name: "", old: false, alert: false, node: <Blank no={pages.length + 1} onScan={openScan} /> });
 
-  const leaves: Leaf[] = [{ key: "cover", front: <Cover />, back: wide ? <Endpaper /> : undefined }];
+  const leaves: Leaf[] = [];
   if (wide) {
-    for (let i = 0; i < pages.length; i += 2) {
+    // Lying open: the holder's page is pasted inside the cover, and each leaf after it carries two pages.
+    leaves.push({ key: "cover", front: <Cover />, back: <div className="pf-face pf-ep">{pages[0]?.node}</div> });
+    for (let i = 1; i < pages.length; i += 2) {
       const front = pages[i] as PageEntry;
       leaves.push({ key: front.key, front: front.node, back: pages[i + 1]?.node ?? <div className="pf-face pf-bk" /> });
     }
-  } else for (const p of pages) leaves.push({ key: p.key, front: p.node, back: undefined });
-  // Lying open with an odd count, the last leaf's back is blank paper: the booklet stops a turn sooner.
-  const last = wide ? (pages.length % 2 === 1 ? leaves.length - 1 : leaves.length) : leaves.length - 1;
+  } else {
+    leaves.push({ key: "cover", front: <Cover />, back: undefined });
+    for (const p of pages) leaves.push({ key: p.key, front: p.node, back: undefined });
+  }
+  // The last leaf is not turned on a phone, nor lying open when its back is no page. With a page on its back it
+  // turns, and the inside of the back cover lies beside that page.
+  const last = wide && pages.length % 2 === 1 ? leaves.length : leaves.length - 1;
   const now = turnOf(ribbon, wide);
   // It opens where the ribbon lies; with no city there yet, at the holder.
   const openAt = ribbon < pages.length - 1 ? now : 1;
+
+  // The names under the open booklet: a group for each pair of facing pages that has a name to show.
+  const spreads: { readonly turned: number; readonly pages: readonly PageEntry[] }[] = [];
+  if (wide) {
+    for (let n = 1; n <= last; n++) {
+      const pair = [pages[2 * n - 2], pages[2 * n - 1]].filter((p): p is PageEntry => p !== undefined && p.name !== "");
+      if (pair.length > 0) spreads.push({ turned: n, pages: pair });
+    }
+  }
+  // The ribbon's mark stands before the first page that is not in the past, when there is a past to tell it from.
+  const markAt = ribbon > 1 ? pages[ribbon]?.key : undefined;
 
   const openRef = useRef(openAt);
   openRef.current = openAt;
@@ -134,16 +182,22 @@ export function PassportView({ os, api }: ViewProps<PassportApi>) {
   wideRef.current = wide;
   /** The page in view, by its key: when the pages change order it stays in view. */
   const focus = useRef<string | undefined>(undefined);
+  /** Something lies over the booklet: a code shown, a person met. */
+  const covered = useRef(false);
+  covered.current = shown !== undefined || met !== undefined;
 
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = (): void => setWide(el.clientWidth >= WIDE);
+    const measure = (): void => setPageW(el.clientWidth >= WIDE ? widePage(el.clientWidth, window.innerHeight) : undefined);
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, []);
 
   // The booklet is made anew only when it changes between one page and two.
@@ -193,12 +247,54 @@ export function PassportView({ os, api }: ViewProps<PassportApi>) {
     }
   });
 
-  const alertAt = (turned: number): boolean =>
-    wide ? [pages[2 * (turned - 1) - 1], pages[2 * (turned - 1)]].some((p) => p?.alert) : (pages[turned - 1]?.alert ?? false);
+  const names = spreads.map((s) => s.pages.map((p) => p.name).join("\t")).join("\n");
+  const moved = useRef(false);
+  // The names are one line. The open pair is kept in its middle, and the line fades at its ends when it does not fit.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when the names, the open pair or the booklet's size change
+  useLayoutEffect(() => {
+    const el = namesEl.current;
+    if (!el) return;
+    const row = el.firstElementChild;
+    setOver(row instanceof HTMLElement && row.offsetWidth > el.clientWidth);
+    const on = el.querySelector<HTMLElement>(".pf-on");
+    if (!on || typeof el.scrollTo !== "function") return;
+    const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion:reduce)").matches;
+    // The first time it is put there with no sliding.
+    el.scrollTo({ left: on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2, behavior: moved.current && !calm ? "smooth" : "auto" });
+    moved.current = true;
+  }, [names, at, pageW]);
+
+  // Lying open: a wheel over the names moves them sideways, and the arrow keys turn the pages wherever the focus
+  // is, but in a field being typed in or under something that lies over the booklet.
+  useEffect(() => {
+    if (!wide) return;
+    const el = namesEl.current;
+    const wheel = (e: WheelEvent): void => {
+      if (!el || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      el.scrollLeft += e.deltaY;
+      e.preventDefault();
+    };
+    const key = (e: KeyboardEvent): void => {
+      const b = book.current;
+      const from = e.target instanceof Element ? e.target : null;
+      if (!b || covered.current || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      // The booklet hears its own keys (book.ts).
+      if (from?.closest("input, textarea, select, [contenteditable]") || bookEl.current?.contains(from)) return;
+      if (e.key === "ArrowRight") turnOn(b, openRef.current);
+      else if (e.key === "ArrowLeft") b.go(b.turned() - 1);
+    };
+    el?.addEventListener("wheel", wheel, { passive: false });
+    window.addEventListener("keydown", key);
+    return () => {
+      el?.removeEventListener("wheel", wheel);
+      window.removeEventListener("keydown", key);
+    };
+  }, [wide]);
+
   const shownCity = shown?.city === undefined ? undefined : cities.find((c) => c.city === shown.city);
 
   return (
-    <div className={`ppf${wide ? " pf-wide" : ""}`} ref={box}>
+    <div className={`ppf${wide ? " pf-wide" : ""}`} ref={box} style={wide ? ({ "--pf-W": `${pageW}px` } as CSSProperties) : undefined}>
       <header className="pf-hd">
         <a className="pf-ic" href="/" aria-label={t("返回桌面")}>
           <Raw html={CHEVRON} />
@@ -208,10 +304,24 @@ export function PassportView({ os, api }: ViewProps<PassportApi>) {
         </button>
       </header>
       <div className="pf-mid">
+        {wide ? (
+          <button
+            type="button"
+            className="pf-nav"
+            aria-label={tp("上一页")}
+            disabled={at <= 0}
+            onClick={() => book.current?.go(book.current.turned() - 1)}
+            onPointerEnter={() => book.current?.peek(-1, true)}
+            onPointerLeave={() => book.current?.peek(-1, false)}
+          >
+            <Raw html={CHEVRON} />
+          </button>
+        ) : null}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the booklet takes the arrow keys */}
         {/* biome-ignore lint/a11y/useSemanticElements: a booklet of leaves, not a form's fieldset */}
         <div className="pf-book" ref={bookEl} tabIndex={0} role="group" aria-label={tp("护照，左右翻页")} data-last={last}>
-          <div className="pf-board" />
+          {wide ? <i className="pf-ground" /> : null}
+          <div className="pf-board">{wide ? <i className="pf-emb" /> : null}</div>
           {leaves.map((leaf, i) => (
             <div className={i === 0 ? "pf-leaf pf-cvl" : "pf-leaf"} key={leaf.key}>
               <div className="pf-flat pf-ff">
@@ -235,20 +345,58 @@ export function PassportView({ os, api }: ViewProps<PassportApi>) {
           />
           <i className="pf-gutter" />
         </div>
+        {wide ? (
+          <button
+            type="button"
+            className="pf-nav pf-next"
+            aria-label={tp("下一页")}
+            disabled={at >= last}
+            onClick={() => {
+              if (book.current) turnOn(book.current, openAt);
+            }}
+            onPointerEnter={() => book.current?.peek(1, true)}
+            onPointerLeave={() => book.current?.peek(1, false)}
+          >
+            <Raw html={CHEVRON} />
+          </button>
+        ) : null}
       </div>
-      <nav className="pf-dots">
-        {Array.from({ length: last }, (_, k) => {
-          const turned = k + 1;
-          const cls = `pf-dot${turned === at ? " pf-on" : ""}${turned > 1 && turned < now ? " pf-old" : ""}${alertAt(turned) ? " pf-alert" : ""}`;
-          return [
-            turned === now ? <i className="pf-rb" key="ribbon" /> : null,
-            <button type="button" className={cls} key={turned} onClick={() => book.current?.go(turned)}>
-              <i />
-              <span className="pf-hidden">{tp("第 {n} 页", { n: turned })}</span>
-            </button>,
-          ];
-        })}
-      </nav>
+      {wide ? (
+        <nav className={`pf-idx${spreads.length < 2 ? " pf-none" : ""}${over ? " pf-over" : ""}`} ref={namesEl}>
+          <div className="pf-row">
+            {spreads.map((s) => [
+              s.pages[0]?.key === markAt ? <i className="pf-rb" key={`ribbon ${s.turned}`} /> : null,
+              <div className={s.turned === at ? "pf-pair pf-on" : "pf-pair"} key={s.turned}>
+                {s.pages.map((p, j) => [
+                  j > 0 && p.key === markAt ? <i className="pf-rb" key="ribbon" /> : null,
+                  <button
+                    type="button"
+                    className={`pf-nm${p.old ? " pf-old" : ""}${p.alert ? " pf-alert" : ""}`}
+                    key={p.key}
+                    onClick={() => book.current?.go(s.turned)}
+                  >
+                    {p.name}
+                  </button>,
+                ])}
+              </div>,
+            ])}
+          </div>
+        </nav>
+      ) : (
+        <nav className="pf-dots">
+          {Array.from({ length: last }, (_, k) => {
+            const turned = k + 1;
+            const cls = `pf-dot${turned === at ? " pf-on" : ""}${turned > 1 && turned < now ? " pf-old" : ""}${pages[k]?.alert ? " pf-alert" : ""}`;
+            return [
+              turned === now ? <i className="pf-rb" key="ribbon" /> : null,
+              <button type="button" className={cls} key={turned} onClick={() => book.current?.go(turned)}>
+                <i />
+                <span className="pf-hidden">{tp("第 {n} 页", { n: turned })}</span>
+              </button>,
+            ];
+          })}
+        </nav>
+      )}
       {shown && holder.did !== undefined ? (
         <CodeSheet
           api={api}
@@ -273,18 +421,6 @@ function Cover() {
     </div>
   );
 }
-
-const Endpaper = () => (
-  <div className="pf-face pf-ep">
-    <i className="pf-emb" />
-  </div>
-);
-
-const Filler = () => (
-  <div className="pf-face pf-pg pf-filler">
-    <i className="pf-emb" />
-  </div>
-);
 
 /** The two lines at the foot of the holder's page: only their look, set from the DID, the same each time. */
 function Mrz({ did }: { did: string }) {

@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PassportApi } from "@pol/app-kit/views/passport";
+import type { PassportApi, VisaPage } from "@pol/app-kit/views/passport";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { deviceModules, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
@@ -36,7 +36,7 @@ import {
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { CODE_MS, checkCode, PASSPORT_TYPE } from "../src/check.ts";
-import { waitsIn } from "../src/index.ts";
+import { inBooklet, waitsIn } from "../src/index.ts";
 import { invitationLink } from "../src/invite.ts";
 
 let dir: string;
@@ -513,4 +513,45 @@ test("a join waits while it is the person's latest word on the chain and they ar
   expect(waitsIn(town([], [record("did:zu:b", "did:zu:b", true), record("did:zu:b", "did:zu:b", false)]), "did:zu:b")).toBe(false);
   // Someone else's records about them are not their asking.
   expect(waitsIn(town([], [record("did:zu:c", "did:zu:b", true)]), "did:zu:b")).toBe(false);
+});
+
+test("the booklet's pages: the cities left first, the one left longest ago first; then where the person lives, the city this page is in before the others", () => {
+  const page = (city: string, kind: VisaPage["kind"], over: Partial<VisaPage> = {}): VisaPage => ({
+    city,
+    name: city,
+    about: "",
+    hue: 0,
+    kind,
+    coordinator: false,
+    here: false,
+    handle: "",
+    from: undefined,
+    until: undefined,
+    inviter: "",
+    busy: false,
+    error: "",
+    ...over,
+  });
+  const given = [
+    page("visited", "visit"),
+    page("lives-a", "resident"),
+    page("left-late", "past", { until: 200 }),
+    page("held", "held"),
+    page("lives-here", "resident", { here: true }),
+    page("left-early", "past", { until: 100 }),
+    page("lives-b", "resident"),
+    page("waits", "waiting"),
+  ];
+  expect(inBooklet(given).map((p) => p.city)).toEqual([
+    "left-early",
+    "left-late",
+    "lives-here",
+    "lives-a",
+    "lives-b",
+    "held",
+    "waits",
+    "visited",
+  ]);
+  // Being in a city moves its page only among those of its kind: a city visited stays after where the person lives.
+  expect(inBooklet([page("visited", "visit", { here: true }), page("lives", "resident")]).map((p) => p.city)).toEqual(["lives", "visited"]);
 });
