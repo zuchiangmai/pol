@@ -4,10 +4,10 @@
 // module table is made from the client rows it composes; each entry loads
 // lazily. The React layer's own three come from @pol/ui.
 //
-// With them, the interface plugins the page carries: 设置's 服务 section,
+// With them, the interface plugins the page carries: 设置, its 服务 section,
 // 护照's booklet, 出品 and 工坊, whose rows are in the bundle (each comes up
-// with the device's row whose model it draws: app-services, app-passport,
-// app-push, app-workshop), and those of the apps pol
+// with the device's row whose model it draws: app-hall, app-services,
+// app-passport, app-push, app-workshop), and those of the apps pol
 // publishes. An app's interface row is not in the
 // bundle: the roster adds it when it adds the app's (packages/device
 // apps.ts), so an app's interface code is loaded only for an app installed
@@ -24,6 +24,7 @@ export const pageModules = {
   "@pol/ui-identity/client": () => import("@pol/ui-identity/client"),
   "@pol/ui-desk/client": () => import("@pol/ui-desk/client"),
   "@pol/ui-notes": () => import("@pol/ui-notes"),
+  "@pol/app-hall/client": () => import("@pol/app-hall/client"),
   "@pol/app-services/client": () => import("@pol/app-services/client"),
   "@pol/app-passport/client": () => import("@pol/app-passport/client"),
   "@pol/app-push/client": () => import("@pol/app-push/client"),

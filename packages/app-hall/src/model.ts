@@ -87,6 +87,12 @@ export interface HallCity {
   readonly lastCoordinator: boolean;
 }
 
+/** Where 设置's own sections are: the shell draws /settings/<name>/… with the plugin app-<name> (packages/ui pages). */
+export const HOME = "/settings/hall";
+
+/** What an action that needs the city's host says when it cannot be reached, in source words: the interface plugin says it in the person's (pol-hall). */
+export const OFFLINE = "无法连接到本城，请联网后再试。";
+
 /** How many of the person's newest signed records 数据 shows. */
 export const SIGNED_SHOWN = 3;
 

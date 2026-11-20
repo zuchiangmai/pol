@@ -16,6 +16,8 @@
 //                for one when something they do is to be signed; granted the person's name in the city alone
 //   ui-desk      the desktop
 //   ui-notes     日志 and the page for an address that leads nowhere; granted the notes' type alone
+//   app-hall-ui  设置 (/settings), with the place hall.section for 身份 and 服务: the interface plugin of the
+//                device's row app-hall, up once that row's model is (packages/app-hall client/)
 //   app-services-ui
 //                设置's 服务 section: the interface plugin of the device's row app-services, up once that
 //                row's model is (packages/app-services client/)
@@ -45,6 +47,7 @@ export const bundle = {
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
     { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },
     { op: "insert", row: { id: "ui", name: "@pol/ui" } },
+    { op: "insert", row: { id: "app-hall-ui", name: "@pol/app-hall/client" } },
     { op: "insert", row: { id: "app-services-ui", name: "@pol/app-services/client" } },
     { op: "insert", row: { id: "app-push-ui", name: "@pol/app-push/client" } },
     { op: "insert", row: { id: "app-workshop-ui", name: "@pol/app-workshop/client" } },

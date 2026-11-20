@@ -1,0 +1,367 @@
+// 设置, V0.2's 市政厅: on the left the name card and the list of sections, on
+// the right the one opened; on a phone one at a time, by data-at and
+// hall.css. The name card leads to 身份, and the place hall.section holds what
+// others bring: 身份 from the shell, which holds the keys, and 服务 from
+// packages/app-services, which stands where V0.2's 连接 stood. 城 (zumind
+// 0157) lists the cities the page keeps, as the city's sheet does and in its
+// order; a city's page turns its dot off, says how much of it this device
+// holds, and leaves it (pressed twice; the passport signs it) or, for a city
+// only visited, takes it off the list. 应用 leads to the workshop. 语言 and 数据
+// are in their own files.
+//
+// Every component here is given props and nothing else: the model's source
+// as useHall, the standard kit (useMe, useName, useApps), the actions, `t`
+// for V0.2's hall and the words of the domains V0.2 said the rest in. The page
+// is drawn in V0.2's box (.ui-root.v02), whose base styles it and the
+// sections in hall.section are drawn with.
+
+import { fmt } from "@pol/ui/helpers";
+import { Chevron } from "@pol/ui-kit/chevron";
+import { Sigil } from "@pol/ui-kit/figures";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type HallCity, type HallSectionOwner, HOME } from "../model.ts";
+import { Data } from "./data.tsx";
+import type { HallProps, T } from "./kit.ts";
+import { Lang } from "./lang.tsx";
+import "./hall.css";
+
+type Words = HallProps["words"];
+
+/* 分区：图标是一块有颜色的小方砖，像手机设置里那样一眼分得开 */
+const GLYPH: Readonly<Record<string, ReactNode>> = {
+  cities: <path d="M4 20V9.5l5-3V20M9 20V4l6 3.5V20M15 20v-8.5l5 2V20M3 20h18" />,
+  data: (
+    <>
+      <path d="M5 6.5c0-1.4 3.1-2.5 7-2.5s7 1.1 7 2.5-3.1 2.5-7 2.5-7-1.1-7-2.5Z" />
+      <path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" />
+    </>
+  ),
+  lang: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5M12 3.5C9.6 5.9 8.4 8.7 8.4 12s1.2 6.1 3.6 8.5" />
+    </>
+  ),
+  apps: (
+    <>
+      <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" />
+      <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
+      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
+      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
+    </>
+  ),
+};
+
+type Section = readonly [key: string, name: string, colour: string];
+
+/* 语言、数据在 hall.section 带来的「服务」之前，应用在它之后（V0.2：语言、数据、连接、应用） */
+const before = (t: T, words: Words): readonly Section[] => [
+  ["cities", words.os("城"), "#3E7B3B"],
+  ["lang", t("语言"), "#7B4FA3"],
+  ["data", t("数据"), "#2E6FA6"],
+];
+const after = (t: T): readonly Section[] => [["apps", t("应用"), "#C8643C"]];
+const namesOf = (t: T, words: Words): Readonly<Record<string, string>> =>
+  Object.fromEntries([["me", t("身份")], ["services", words.services("服务")], ...before(t, words), ...after(t)].map(([k, n]) => [k, n]));
+
+function Glyph({ k, c }: { readonly k: string; readonly c: string }): ReactNode {
+  return (
+    <i className="hl-ico" style={{ "--k": c } as CSSProperties}>
+      {/* biome-ignore lint/a11y/noSvgWithoutTitle: a picture beside the section's name, which the link says; the kept screens hold it as V0.2 drew it */}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        {GLYPH[k]}
+      </svg>
+    </i>
+  );
+}
+
+/* 放进 hall.section 的东西拿到的 owner：同一个对象，重画时不让它白白跟着变 */
+function useOwners(): (key: string, make: () => HallSectionOwner) => HallSectionOwner {
+  const cache = useRef(new Map<string, HallSectionOwner>());
+  return (key, make) => {
+    const held = cache.current.get(key);
+    if (held) return held;
+    const made = make();
+    cache.current.set(key, made);
+    return made;
+  };
+}
+
+export function HallPage(props: HallProps): ReactNode {
+  const { sub, renderSlot, t, words } = props;
+  const names = namesOf(t, words);
+  const [first = "", ...rest] = (sub || "").split("/");
+  const at = names[first] ? first : "";
+  const shown = at || "me";
+  const inner = rest.join("/");
+  const owners = useOwners();
+
+  /* 换分区不重挂，滚动自己回顶 */
+  const frame = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
+  // Back to the top each time the section changes, and the pane's each time the page in it does.
+  useLayoutEffect(() => {
+    if (frame.current) frame.current.scrollTop = 0;
+  }, [at]);
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0;
+  }, [shown, inner]);
+
+  const meOwner = owners(`me:${shown === "me" ? inner : ""}`, () => ({
+    section: "me",
+    place: "pane",
+    sub: shown === "me" ? inner : "",
+    home: HOME,
+  }));
+  const navOwner = owners(`nav:${shown}`, () => ({ section: shown, place: "nav", home: HOME }));
+  const paneOwner = owners(`pane:${shown}:${inner}`, () => ({ section: shown, place: "pane", sub: inner, home: HOME }));
+  const body =
+    shown === "lang" ? (
+      <Lang {...props} />
+    ) : shown === "data" ? (
+      <Data {...props} />
+    ) : shown === "apps" ? (
+      <Apps useApps={props.useApps} t={t} />
+    ) : shown === "cities" ? (
+      <Cities {...props} inner={inner} />
+    ) : shown === "services" ? (
+      renderSlot("hall.section", paneOwner)
+    ) : null;
+  return (
+    <div className="ui-root v02">
+      <div className="frame" ref={frame}>
+        <div className="hl" data-at={at}>
+          <aside className="hl-side">
+            <div className="hl-top">
+              <button type="button" className="home" data-home="" aria-label={t("返回桌面")}>
+                <Chevron />
+              </button>
+              <h1>{words.kiln("设置")}</h1>
+            </div>
+            <Nav {...props} shown={shown} navOwner={navOwner} />
+          </aside>
+          <main className="hl-main" ref={main}>
+            {/* 分区里的一页（身份的恢复密钥）：返回到这个分区，宽的时候也露出来 */}
+            <header className={`hl-head${inner ? " deep" : ""}`}>
+              <a className="home ghost" href={inner ? `${HOME}/${shown}` : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
+                <Chevron />
+              </a>
+              <h2>{names[shown]}</h2>
+            </header>
+            {/* 身份那一块一直挂着，只在不看它时藏起来：换分区不冲掉它 */}
+            <section className={`hl-sec${shown === "me" ? " on" : ""}`}>{renderSlot("hall.section", meOwner)}</section>
+            {body ? <section className="hl-sec on">{body}</section> : null}
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 左边：名片和分区列表，右边那一小格一眼看到值 ---------- */
+function Nav({
+  useHall,
+  useLanguages,
+  useMe,
+  useName,
+  useApps,
+  renderSlot,
+  t,
+  words,
+  shown,
+  navOwner,
+}: HallProps & {
+  readonly shown: string;
+  readonly navOwner: HallSectionOwner;
+}): ReactNode {
+  const did = useMe((m) => m.did) ?? "";
+  const name = useName(did);
+  const size = useHall((h) => h.data.records);
+  const settled = useHall((h) => h.settled);
+  const kept = useHall((h) => h.cities.length);
+  const here = useLanguages((l) => l.here);
+  const apps = useApps((a) => a.length);
+  /* pol: until the records are counted once the number is not known; nothing is said rather than 0 条 */
+  const peek: Readonly<Record<string, string>> = {
+    cities: kept ? t("{n} 座", { n: kept }) : "",
+    lang: fmt.language(here, here),
+    data: settled ? t("{n} 条", { n: size }) : "",
+    apps: t("{n} 个", { n: apps }),
+  };
+  const item = ([k, n, c]: Section): ReactNode => (
+    <a key={k} className={`hl-item${shown === k ? " on" : ""}`} href={`${HOME}/${k}`}>
+      <Glyph k={k} c={c} />
+      <span className="grow">{n}</span>
+      <span className="hl-peek">{peek[k]}</span>
+      <i className="hl-go">›</i>
+    </a>
+  );
+  return (
+    <nav className="hl-nav">
+      <a className={`hl-me${shown === "me" ? " on" : ""}`} href={`${HOME}/me`}>
+        <span>
+          <Sigil value={did} size={48} />
+        </span>
+        <span className="grow">
+          <b>{did ? name : ""}</b>
+          <span>{t("找回方式、设备")}</span>
+        </span>
+        <i className="hl-go">›</i>
+      </a>
+      <div className="hl-group">
+        {before(t, words).map(item)}
+        {renderSlot("hall.section", navOwner)}
+        {after(t).map(item)}
+      </div>
+    </nav>
+  );
+}
+
+/* ---------- 应用：装和卸在工坊里 ---------- */
+function Apps({ useApps, t }: Pick<HallProps, "useApps" | "t">): ReactNode {
+  const n = useApps((a) => a.length);
+  return (
+    <ul className="plain set hl-rows">
+      <li>
+        <span>{t("已装 {n} 个应用", { n })}</span>
+        <a className="link" href="/workshop">
+          {t("打开工坊")} ›
+        </a>
+      </li>
+    </ul>
+  );
+}
+
+/* ---------- 城：这个网页记着的城（zumind 0157），和城的面板同一张列表、同一个顺序；点进去是那一座 ---------- */
+const standingOf = (words: Words): Readonly<Record<NonNullable<HallCity["standing"]>, string>> => ({
+  coordinator: words.os("协调者"),
+  curator: words.os("策展人"),
+  resident: words.os("居民"),
+  waiting: words.os("待准入"),
+  visitor: words.os("参观"),
+});
+
+/** The part of the address after /cities/, as written; as it is when it is not a well-formed escape. */
+const decoded = (part: string): string => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+
+function Cities(props: HallProps & { readonly inner: string }): ReactNode {
+  const { useHall, words, inner } = props;
+  const list = useHall((h) => h.cities);
+  const one = inner ? list.find((c) => c.did === decoded(inner)) : undefined;
+  if (one) return <City {...props} c={one} />;
+  return (
+    <ul className="plain set hl-rows hl-cities">
+      {list.map((c) => (
+        <li key={c.did}>
+          <a className="hl-city" href={`${HOME}/cities/${encodeURIComponent(c.did)}`}>
+            <span className="hl-sig">
+              <Sigil value={c.did} size={28} />
+            </span>
+            <span className="grow">{c.name}</span>
+            {c.standing ? <span className="chip sm">{standingOf(words)[c.standing]}</span> : null}
+            <i className="hl-go">›</i>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The host of a city's site, as its link says it. */
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+/* One city: its dot, what this device holds of it, and leaving it (pressed twice) or taking it off the list. */
+function City({ useHall, quiet, forgetCity, leave, t, words, c }: HallProps & { readonly c: HallCity }): ReactNode {
+  const settled = useHall((h) => h.settled);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const lives = c.standing === "resident" || c.standing === "coordinator" || c.standing === "curator";
+  const go = async (): Promise<void> => {
+    if (!sure) {
+      setSure(true);
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      await leave(c.did);
+      setSure(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const again = c.lastCoordinator
+    ? t("再点一次：离开{name}，这座城将没有协调者", { name: c.name })
+    : t("再点一次：离开{name}", { name: c.name });
+  return (
+    <>
+      <div className="hl-cityhead">
+        <span>
+          <Sigil value={c.did} size={48} />
+        </span>
+        <b>{c.name}</b>
+        {c.about ? <span className="meta">{c.about}</span> : null}
+        {c.host ? (
+          <a className="link" href={c.host} target="_blank" rel="noopener">
+            {hostOf(c.host)} ↗
+          </a>
+        ) : null}
+      </div>
+      <ul className="plain set hl-rows">
+        <li>
+          <span>{t("新动静提示")}</span>
+          <button
+            type="button"
+            role="switch"
+            className={`hl-switch${c.quiet ? "" : " on"}`}
+            aria-checked={!c.quiet}
+            aria-label={t("新动静提示")}
+            disabled={c.shown}
+            onClick={() => void quiet(c.did, !c.quiet)}
+          >
+            <i />
+          </button>
+        </li>
+        <li>
+          <span>{t("本机数据")}</span>
+          <a className="link" href="/settings/log">
+            {settled ? t("{n} 条", { n: c.records }) : "…"} ›
+          </a>
+        </li>
+      </ul>
+      {lives ? (
+        <ul className="plain set hl-rows">
+          <li>
+            <button type="button" className="link bad" disabled={busy} onClick={() => void go()}>
+              {sure ? again : t("离开这座城…")}
+            </button>
+          </li>
+        </ul>
+      ) : !c.own && !c.shown && c.standing !== "waiting" ? (
+        <ul className="plain set hl-rows">
+          <li>
+            <button type="button" className="link bad" onClick={() => void forgetCity(c.did)}>
+              {words.os("从列表中移除 {name}", { name: c.name })}
+            </button>
+          </li>
+        </ul>
+      ) : null}
+      {err ? <p className="say bad">{err}</p> : null}
+    </>
+  );
+}

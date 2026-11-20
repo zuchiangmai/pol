@@ -3,16 +3,14 @@
   "version": "0.1.8",
   "private": true,
   "type": "module",
-  "description": "设置's 语言 and 数据, the sections of V0.2's 市政厅 (hall) pol lacked: the interface language, and what this device keeps and how much, with reading it again from the city's host. Drawn by the React layer.",
+  "description": "设置, V0.2's 市政厅 (hall): its model of what this device keeps and the cities the page keeps (src/), and the page that draws it with the place hall.section for 身份 and 服务, the interface language among its sections (src/client/).",
   "pol": {
     "title": "语言与数据",
-    "role": "boot",
-    "views": [
-      "hall"
-    ]
+    "role": "boot"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",

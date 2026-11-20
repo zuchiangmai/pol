@@ -19,7 +19,7 @@ import type { RecordClient } from "@pol/device";
 import { findBlobRefs } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
-import { type Hall, type HallCity, type HallData, type HallModel, type HallSigned, SIGNED_SHOWN } from "./model.ts";
+import { type Hall, type HallCity, type HallData, type HallModel, type HallSigned, OFFLINE, SIGNED_SHOWN } from "./model.ts";
 
 export const name = "app-hall";
 export const about = {
@@ -29,12 +29,6 @@ export const about = {
   home: "/settings",
 };
 export const inject = ["store"];
-
-/** Where the sections are: the shell draws /settings/<name>/… with the plugin app-<name> (packages/ui pages). */
-export const HOME = "/settings/hall";
-
-/** What an action that needs the city's host says when it cannot be reached: in source words, said by the interface plugin (pol-hall). */
-export const OFFLINE = "无法连接到本城，请联网后再试。";
 
 /** The record types a row's grant lets it sign: its `keys.types`, matched exactly by the kernel (packages/device keys.ts). */
 function signs(grants: Readonly<Record<string, unknown>>): readonly string[] {

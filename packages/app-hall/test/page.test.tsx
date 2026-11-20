@@ -1,0 +1,317 @@
+// @vitest-environment happy-dom
+//
+// 设置's page given made-up sources and actions: the name card leading to
+// 身份 and the place hall.section where 身份 and 服务 come in, with what each
+// section is given; 语言 picking a language, counting how far each is
+// translated as it is shown, the text still to translate and 上传语言包; 数据
+// asking for the space as it is shown, reading again from the city's host
+// (in a sheet), and keeping the data when the browser clears space; 应用
+// leading to the workshop; and a city's dot, leaving it (pressed twice, with
+// what went wrong said) and taking one off the list.
+
+import { cell } from "@pol/app-kit/source";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Dump, HallFace, HallProps, Kept, Languages } from "../src/client/kit.ts";
+import type { Hall, HallSectionOwner } from "../src/model.ts";
+import * as data from "./screens/data.ts";
+
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const { HallPage } = await import("../src/client/page.tsx");
+
+let mounted: Root | undefined;
+afterEach(async () => {
+  await act(async () => mounted?.unmount());
+  mounted = undefined;
+  document.body.replaceChildren();
+});
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 4; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+};
+
+const HALL: Hall = {
+  settled: true,
+  data: data.DATA,
+  files: data.FILES,
+  signed: [],
+  space: data.SPACE,
+  city: data.CITY,
+  host: data.HOST,
+  cities: data.CITIES,
+};
+
+const LANGUAGES: Languages = {
+  cur: "",
+  list: data.CHOICES.list,
+  auto: data.CHOICES.auto,
+  here: "zh-Hans",
+  names: "zh-Hans",
+  order: "简体中文",
+  source: "zh-Hans",
+};
+
+interface Drawn {
+  readonly box: HTMLElement;
+  readonly calls: string[];
+  readonly said: [string, boolean][];
+  readonly places: HallSectionOwner[];
+}
+
+/** 设置 at `sub`, with each action written down; `over` for the actions and sources a test gives its own. */
+async function draw(
+  sub: string,
+  over: Partial<Omit<HallFace, "hooks">> & { readonly hall?: Hall; readonly kept?: Kept | null } = {},
+): Promise<Drawn> {
+  const calls: string[] = [];
+  const said: [string, boolean][] = [];
+  const places: HallSectionOwner[] = [];
+  const { hall = HALL, kept = { persisted: false, can: true }, ...actions } = over;
+  const face: Omit<HallFace, "hooks"> = {
+    words: { os: domain("os"), kiln: domain("kiln"), services: domain("pol-services") },
+    named: (r) => r.app ?? r.type,
+    recover: async () => {
+      calls.push("recover");
+      return { before: 12, after: 15 };
+    },
+    readSpace: async () => void calls.push("readSpace"),
+    quiet: async (did, on) => void calls.push(`quiet ${did} ${on}`),
+    forgetCity: async (did) => {
+      calls.push(`forget ${did}`);
+      return true;
+    },
+    leave: async (did) => void calls.push(`leave ${did}`),
+    keep: async () => {
+      calls.push("keep");
+      return true;
+    },
+    choose: (tag) => void calls.push(`choose ${tag}`),
+    coverage: async () => {
+      calls.push("coverage");
+      return data.COVERAGE.map((c) => ({ ...c, pct: 50, domains: c.domains.map((d) => ({ ...d, pct: 50 })) }));
+    },
+    exportPack: async (locale) => {
+      calls.push(`export ${locale}`);
+      return undefined;
+    },
+    copy: async () => true,
+    ...actions,
+  };
+  const kit = standardKit({
+    useMe: hookOf({ did: data.ME }),
+    useName: ((did: string) => (did === data.ME ? data.ME_NAME : did)) as HallProps["useName"],
+    toast: (text, bad) => void said.push([text, bad === true]),
+  });
+  const renderSlot = ((name: string, owner: HallSectionOwner): ReactNode => {
+    expect(name).toBe("hall.section");
+    places.push(owner);
+    return owner.place === "nav" ? (
+      <a className="hl-item" href="/settings/hall/services">
+        services
+      </a>
+    ) : (
+      <p className="from-place">{owner.section}</p>
+    );
+  }) as HallProps["renderSlot"];
+  const box = document.createElement("div");
+  document.body.append(box);
+  mounted = createRoot(box);
+  await act(async () =>
+    mounted?.render(
+      <HallPage
+        {...kit}
+        {...face}
+        sub={sub}
+        useHall={hookOf(cell(hall))}
+        useLanguages={hookOf(LANGUAGES)}
+        useKept={hookOf(kept)}
+        renderSlot={renderSlot}
+        t={domain("hall")}
+      />,
+    ),
+  );
+  await settle();
+  return { box, calls, said, places };
+}
+
+const button = (box: Element, text: string): HTMLButtonElement => {
+  const found = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text);
+  if (!found) throw new Error(`no button ${text}`);
+  return found;
+};
+
+test("the side has the name card, then 城, 语言, 数据 and 应用 with what is in each; 身份 and 服务 come in through hall.section", async () => {
+  const { box, places } = await draw("");
+  expect(box.querySelector(".hl-me")?.getAttribute("href")).toBe("/settings/hall/me");
+  expect(box.querySelector(".hl-me b")?.textContent).toBe(data.ME_NAME);
+  expect([...box.querySelectorAll(".hl-group > .hl-item")].map((a) => a.getAttribute("href"))).toEqual([
+    "/settings/hall/cities",
+    "/settings/hall/lang",
+    "/settings/hall/data",
+    "/settings/hall/services",
+    "/settings/hall/apps",
+  ]);
+  // With nothing chosen the pane is 身份, which the shell's section draws into the place.
+  expect(box.querySelector(".hl-head h2")?.textContent).toBe("身份");
+  expect(box.querySelector(".hl-sec.on .from-place")?.textContent).toBe("me");
+  expect(places).toContainEqual({ section: "me", place: "pane", sub: "", home: "/settings/hall" });
+  expect(places).toContainEqual({ section: "me", place: "nav", home: "/settings/hall" });
+});
+
+test("a section's own pages are handed on: /settings/hall/me/key gives 身份 the sub key, and 服务 its pane", async () => {
+  const key = await draw("me/key");
+  // Inside a section the header leads back to it.
+  expect(key.box.querySelector(".hl-head.deep .home")?.getAttribute("href")).toBe("/settings/hall/me");
+  expect(key.places).toContainEqual({ section: "me", place: "pane", sub: "key", home: "/settings/hall" });
+  const services = await draw("services");
+  expect(services.box.querySelector(".hl-head h2")?.textContent).toBe("服务");
+  expect(services.places).toContainEqual({ section: "services", place: "pane", sub: "", home: "/settings/hall" });
+  expect(services.box.querySelector(".hl-sec.on:last-child .from-place")?.textContent).toBe("services");
+});
+
+test("语言 counts how far each language is translated as it is shown, and picks one", async () => {
+  const { box, calls } = await draw("lang");
+  expect(calls).toEqual(["coverage"]);
+  const select = box.querySelector("select.lang-pick") as HTMLSelectElement;
+  expect([...select.options].map((o) => o.value)).toEqual(["", "en", "ja", "zh-Hans", "zh-Hant"]);
+  expect(box.querySelectorAll(".hl-langs > li")).toHaveLength(4);
+  act(() => {
+    select.value = "en";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(calls).toEqual(["coverage", "choose en"]);
+});
+
+test("下载待译文本 asks for the text still to translate; a file the page may not download is shown to copy; 上传语言包 says why not yet", async () => {
+  const copied: string[] = [];
+  const dump: Dump = { name: "sibian-ja.json", text: '{"locale":"ja"}' };
+  const { box, calls, said } = await draw("lang", {
+    exportPack: async (locale) => {
+      calls.push(`export ${locale}`);
+      return dump;
+    },
+    copy: async (text) => {
+      copied.push(text);
+      return true;
+    },
+  });
+  const ja = [...box.querySelectorAll<HTMLElement>(".hl-lang")].find((b) => b.querySelector('b[lang="ja"]'));
+  await act(async () => ja?.click());
+  expect(ja?.getAttribute("aria-expanded")).toBe("true");
+  expect([...box.querySelectorAll(".hl-doms li > span:first-child")].map((s) => s.textContent)).toEqual(["hall", "os"]);
+  await act(async () => button(box, "下载待译文本").click());
+  await settle();
+  expect(calls).toContain("export ja");
+  const sheet = document.querySelector(".ui-sheet");
+  expect(sheet?.querySelector(".ui-sheet-title")?.textContent).toBe("sibian-ja.json");
+  expect(sheet?.querySelector("pre.dump")?.textContent).toBe('{"locale":"ja"}');
+  await act(async () => button(sheet as Element, "复制").click());
+  expect(copied).toEqual(['{"locale":"ja"}']);
+  expect(said.at(-1)).toEqual(["已复制", false]);
+  await act(async () => button(box, "上传语言包").click());
+  expect(said.at(-1)?.[0]).toMatch(/^上传语言包要把译文签成记录/);
+  expect(said.at(-1)?.[1]).toBe(true);
+});
+
+test("数据 asks for the space as it is shown, and says it in 1000s with the amount used in bold", async () => {
+  const { box, calls } = await draw("data");
+  expect(calls).toEqual(["readSpace"]);
+  const space = box.querySelector(".hl-space p");
+  expect(space?.textContent?.replace(/\s+/g, " ")).toMatch(/^已用 88 ?kB，共 200 ?MB$/);
+  expect(space?.querySelector("b")?.textContent).toMatch(/^88 ?kB$/);
+  expect(box.textContent).toMatch(/zutest 为每位居民提供 200 ?MB。/);
+});
+
+test("找回 asks first in a sheet that names the host, reads again, and says how many records came back", async () => {
+  const { box, calls, said } = await draw("data");
+  await act(async () => button(box, "找回 ›").click());
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.textContent).toContain(data.HOST);
+  expect(sheet.textContent).toContain("不删除这台设备上的任何东西");
+  await act(async () => (sheet.querySelector("[data-yes]") as HTMLElement).click());
+  await settle();
+  expect(calls).toEqual(["readSpace", "recover"]);
+  expect(said.at(-1)).toEqual(["已找回 3 条记录", false]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+});
+
+test("找回 that cannot reach the host says so in the sheet, which stays open", async () => {
+  const { box } = await draw("data", {
+    recover: async () => {
+      throw new Error("无法连接到本城，请联网后再试。");
+    },
+  });
+  await act(async () => button(box, "找回 ›").click());
+  await act(async () => (document.querySelector(".ui-sheet [data-yes]") as HTMLElement).click());
+  await settle();
+  expect(document.querySelector(".ui-sheet .ui-sheet-error")?.textContent).toBe("无法连接到本城，请联网后再试。");
+});
+
+test("防止浏览器清除 asks the browser to keep the data, and says so when it does not agree", async () => {
+  const agreed = await draw("data");
+  await act(async () => (agreed.box.querySelector('[role="switch"]') as HTMLElement).click());
+  expect(agreed.calls).toContain("keep");
+  expect(agreed.said).toEqual([]);
+  await act(async () => mounted?.unmount());
+  const refused = await draw("data", { keep: async () => false });
+  await act(async () => (refused.box.querySelector('[role="switch"]') as HTMLElement).click());
+  expect(refused.said).toEqual([["浏览器没有答应，空间不够时它可能清掉这些数据", true]]);
+  // Kept already, or a browser that cannot be asked: the switch is not pressed.
+  await act(async () => mounted?.unmount());
+  const kept = await draw("data", { kept: { persisted: true, can: true } });
+  const on = kept.box.querySelector('[role="switch"]') as HTMLButtonElement;
+  expect([on.disabled, on.getAttribute("aria-checked")]).toEqual([true, "true"]);
+});
+
+test("最近签过的 says each record by the name the page gives it", async () => {
+  const { box } = await draw("data", { hall: { ...HALL, signed: data.SIGNED } });
+  const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
+  expect(rows.slice(4)).toEqual([
+    expect.stringMatching(/^黑客松/),
+    expect.stringMatching(/^活动/),
+    expect.stringMatching(/^city\/role/),
+    "全部签名记录…",
+  ]);
+});
+
+test("a city the person lives in: its dot can be turned off, and leaving it is pressed twice", async () => {
+  const { box, calls } = await draw("cities/did%3Azu%3Achiangmai");
+  await act(async () => (box.querySelector('[role="switch"]') as HTMLButtonElement).click());
+  const leave = (): HTMLButtonElement => [...box.querySelectorAll<HTMLButtonElement>("button.bad")].at(-1) as HTMLButtonElement;
+  await act(async () => leave().click());
+  expect(leave().textContent).toBe("再点一次：离开清迈");
+  expect(calls).toEqual(["quiet did:zu:chiangmai true"]);
+  await act(async () => leave().click());
+  expect(calls).toEqual(["quiet did:zu:chiangmai true", "leave did:zu:chiangmai"]);
+  expect(leave().textContent).toBe("离开这座城…");
+});
+
+test("leaving that fails says why under the city; a city only visited is taken off the list instead", async () => {
+  const { box } = await draw("cities/did%3Azu%3Achiangmai", {
+    leave: async () => {
+      throw new Error("无法连接到本城，请联网后再试。");
+    },
+  });
+  const leave = (): HTMLButtonElement => [...box.querySelectorAll<HTMLButtonElement>("button.bad")].at(-1) as HTMLButtonElement;
+  await act(async () => leave().click());
+  await act(async () => leave().click());
+  await settle();
+  expect(box.querySelector("p.say.bad")?.textContent).toBe("无法连接到本城，请联网后再试。");
+  await act(async () => mounted?.unmount());
+  const visited = await draw("cities/did%3Azu%3Adali");
+  await act(async () => button(visited.box, "从列表中移除 大理").click());
+  expect(visited.calls).toEqual(["forget did:zu:dali"]);
+});
+
+test("an address in 城 that names no city kept here lists them all", async () => {
+  const { box } = await draw("cities/%E0%A4%A");
+  expect(box.querySelectorAll(".hl-city")).toHaveLength(data.CITIES.length);
+});
