@@ -151,6 +151,26 @@ test("what an app shows is provided as the service model.<name> on its own fiber
   expect(gone).toBe(true);
 });
 
+test("an app's older package hands its old api: shown for a view not rewritten yet, not provided as model.<name>; its interface plugin waits for the new model", async () => {
+  // The old api (a view's api, V0.2's shape) has no sources; the new model has sources and actions (app-kit isModel).
+  const api = { notices: () => ["one"] };
+  let up = 0;
+  root.plugin({ inject: ["model.bulletin"], apply: () => void up++ });
+  const old = root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", api) }, "bulletin"));
+  await old;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(root.views.shown()).toEqual([{ plugin: "bulletin", view: "bulletin", api }]);
+  expect(root.get("model.bulletin")).toBeUndefined();
+  expect(up).toBe(0);
+  // The app's newer package: its model is provided, and the interface plugin comes up.
+  await old.dispose();
+  const model = { sources: {}, post: async () => true };
+  await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", model) }, "bulletin"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(root.get("model.bulletin")).toBe(model);
+  expect(up).toBe(1);
+});
+
 // Through the loader and the roster, as the device runs apps: the door judges by the row the caller is.
 const SOMEONE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
