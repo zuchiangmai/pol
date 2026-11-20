@@ -3,15 +3,12 @@
 // TreeView draws what the kernel's DOM renderer draws (packages/device
 // render.ts), for the same tree: the same tags, attributes, classes, roles
 // and tab stops, links' rel, SVG and CSS variables, and the same state in
-// each field. The trees: the kernel's own test's, one for each of
-// @pol/app-kit's ui parts, and the first page of a few workshop apps as a
-// person sees it after using it a little. A tree the kernel does not draw is
-// refused by both with the same error.
+// each field. The trees: the kernel's own test's, and one for each of
+// @pol/app-kit's ui parts. A tree the kernel does not draw is refused by both
+// with the same error.
 
 import { ui } from "@pol/app-kit";
-import { type AppModule, start, type TestDevice } from "@pol/app-kit/testing";
 import { RenderError, renderView, type View, v } from "@pol/device";
-import * as plaza from "@pol-market/plaza";
 import { afterEach, describe, expect, test } from "vitest";
 import { shownByDom, shownByReact } from "./renderers.tsx";
 
@@ -206,55 +203,8 @@ describe("app-kit's ui parts", () => {
   for (const [name, view] of Object.entries(KIT)) test(name, () => sameFor(view));
 });
 
-/** An app's first page as it draws it on a test device: with the records `seed` puts there before it opens, after `use`. */
-async function firstPage(
-  app: AppModule,
-  options: Parameters<typeof start>[1],
-  steps: { readonly seed?: (device: TestDevice) => void; readonly use?: (device: TestDevice) => Promise<void> },
-): Promise<View> {
-  const device = start(app, options);
-  steps.seed?.(device);
-  await device.open();
-  await steps.use?.(device);
-  return device.open("");
-}
-
-// (布告栏 and 活动 have no data page any more: each hands the page a model, and its interface is a React plugin, zumind 0160.)
-describe("workshop apps' first pages", () => {
-  // 健康 and 健康服务台 are tested on the owner's computer only (.gitignore): their pages are not among these.
-  test("广场, with past events and their material, a link that is not http(s) among it", async () => {
-    const now = Date.UTC(2026, 10, 18, 12, 0);
-    const day = 86_400_000;
-    const view = await firstPage(
-      plaza,
-      { me: "did:zu:ada", roles: ["curator"], now },
-      {
-        seed: (device) => {
-          for (const [title, start] of [
-            ["读书会", now - 3 * day],
-            ["观星夜", now - day],
-          ] as const) {
-            device.seed("did:zu:ada", {
-              type: "ev/event",
-              key: title,
-              to: "did:zu:city",
-              body: { title, start, end: start + 7_200_000, place: "屋顶", about: "" },
-            });
-          }
-          const item = (key: string, body: Record<string, string>) => ({ type: "arc/item", key, to: "did:zu:city", body });
-          device.seed("did:zu:bob", item("n1", { kind: "note", title: "读书笔记", text: "第三章讲公地。", event: "did:zu:ada~读书会" }));
-          device.seed(
-            "did:zu:bob",
-            item("l1", { kind: "link", title: "星图", url: "https://example.org/sky", event: "did:zu:ada~观星夜" }),
-          );
-          device.seed("did:zu:bob", item("l2", { kind: "link", title: "坏链接", url: "javascript:alert(1)", event: "did:zu:ada~观星夜" }));
-        },
-      },
-    );
-    expect(shownByDom(view)).toContain("第三章讲公地。");
-    await sameFor(view);
-  });
-});
+// No workshop app's first page is here: 布告栏, 活动 and 广场, which drew one, hand the page a model now, and their
+// interfaces are React plugins (zumind 0160).
 
 /** Trees the kernel does not draw, each for a different reason. */
 const REFUSED: Readonly<Record<string, View>> = {
