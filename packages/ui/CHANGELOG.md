@@ -5,6 +5,7 @@
 ## 0.1.111 — 2026-11-21
 
 - 设置里「身份」一节的旧视图（`src/views/identity/`）和它的测试删掉：这一节由 `@pol/ui-identity` 照新写法登记进 `hall.section`。`hall` 的注释改指那里。语言包：`pol-identity` 加「关闭」的英文；`pol-shell` 里两张纸原来用的「登录」「新建身份」「关闭」「恢复密钥」「这台设备上还没有身份。」和「我」那一行用不到的「名字：…」等句子删掉（现在照原来的域说），繁体包照 `scripts/hant-words.ts` 重写。README 改说身份各页已重写。
+- 删掉过渡组件 `DomPage`（`src/dom-page.tsx`、`dom-page.css`、出口 `./dom-page`）：外壳的页（桌面、身份各页）都已照 dsh 式重写，没有页再用它（ARCHITECTURE.md 说它随最后一个手写的页删）。
 
 ## 0.1.110 — 2026-11-21
 

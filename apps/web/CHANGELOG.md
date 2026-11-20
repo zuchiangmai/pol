@@ -4,6 +4,7 @@
 
 ## 0.6.63 — 2026-11-21
 
+- `desk.css` 删掉只给手写的页的盒子（`.dom-page`）的两条规则（铺满窗口、顶栏的上边距）：过渡组件 `DomPage` 已删，React 画的页由 `@pol/ui-kit` 的 `page-bar.css` 铺满窗口。
 - 测试跟着身份各页的重写改：`test/shell-words.test.ts` 不再画身份的手写页（它们的英文在 `@pol/ui-identity` 的 `test/words.test.tsx`），`test/upgrade-page.test.ts` 去掉读 `pages.ts` 源码的两条（桌面和登录通到升级页、恢复密钥回到升级页，改在 `@pol/ui-identity` 的 `test/client.test.tsx` 里经界面插件测）。
 
 ## 0.6.62 — 2026-11-21

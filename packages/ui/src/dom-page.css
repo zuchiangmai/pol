@@ -1,5 +1,0 @@
-/* A page of the shell drawn by hand (dom-page.tsx): its box takes no box of its own, so its nodes stand in the
-   page as they stood in <main id="app">. */
-.dom-page {
-  display: contents;
-}
