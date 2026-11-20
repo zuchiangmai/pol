@@ -147,7 +147,8 @@ export class UiIdentityService extends Service {
       held: load,
       post: (roomUrl, sealed) => postSealed(roomUrl, sealed),
       name: async () => (await ctx.get("garden")?.mine())?.name ?? undefined,
-      cityOf: (origin) => (origin === host ? Promise.resolve(city.shown() || undefined) : cityAt(origin)),
+      // This city's name as the shell shows it (useCity's), once it has one; another city's as its host says it.
+      cityOf: (origin) => (origin === host ? Promise.resolve(city.city.getSnapshot().name || undefined) : cityAt(origin)),
     });
 
     // A name with no dot is a name in this city (garden/name), as 保存恢复密钥 files the key under it; else a handle.

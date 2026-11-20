@@ -74,12 +74,19 @@ beforeAll(async () => {
         { op: "config", id: "http", config: { port: at, hostname: "127.0.0.1", origins: [] } },
         { op: "config", id: "did", config: { data: dir, directory, dev: true } },
         { op: "config", id: "records", config: { data: dir } },
-        { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, name: "测试城", admit: "open" } },
+        {
+          op: "config",
+          id: "cities",
+          config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, name: "测试城", admit: "open" },
+        },
       ],
     }),
   );
   const root = join(import.meta.dirname, "..", "..", "..", "..");
-  host = spawn(process.execPath, [join(root, "apps/cli/src/main.ts"), "--profile", "dev", "--patch", patch], { cwd: root, stdio: "ignore" });
+  host = spawn(process.execPath, [join(root, "apps/cli/src/main.ts"), "--profile", "dev", "--patch", patch], {
+    cwd: root,
+    stdio: "ignore",
+  });
   await vi.waitFor(
     async () => {
       const said = await cityAt(origin);

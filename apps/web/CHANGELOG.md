@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.63 — 2026-11-21
+
+- 测试跟着身份各页的重写改：`test/shell-words.test.ts` 不再画身份的手写页（它们的英文在 `@pol/ui-identity` 的 `test/words.test.tsx`），`test/upgrade-page.test.ts` 去掉读 `pages.ts` 源码的两条（桌面和登录通到升级页、恢复密钥回到升级页，改在 `@pol/ui-identity` 的 `test/client.test.tsx` 里经界面插件测）。
+
 ## 0.6.62 — 2026-11-21
 
 - `src/kiln.css` 里只有工坊在用的样式搬进 `packages/app-workshop`，没人用的样式（样稿的窗口、截图条、设置页的样例表格和卡片、待定一栏等）删掉；工坊的页键是 `workshop`。
