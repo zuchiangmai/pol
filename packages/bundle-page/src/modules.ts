@@ -22,4 +22,5 @@ export const pageModules = {
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
   "@pol-market/clock/client": () => import("@pol-market/clock/client"),
+  "@pol-market/local/client": () => import("@pol-market/local/client"),
 } as const satisfies ModuleTable;

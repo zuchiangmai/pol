@@ -485,16 +485,6 @@
     "why": "现场的视图还没迁（P4 第二批）"
   },
   {
-    "file": "packages/ui/src/views/local/",
-    "rule": "inner-html",
-    "why": "在地传输的视图还没迁（P4 第一批）"
-  },
-  {
-    "file": "packages/ui/src/views/local/",
-    "rule": "sheet-html",
-    "why": "在地传输的视图还没迁（P4 第一批）"
-  },
-  {
     "file": "packages/ui/src/views/log/",
     "rule": "dangerous-html",
     "why": "日志的视图还没迁（P3）"

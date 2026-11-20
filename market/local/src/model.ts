@@ -1,12 +1,24 @@
-// What 在地传输 hands to its view (ctx.views.show("local", api)). The view
-// came with pol and is V0.2's (packages/ui/src/views/local): the people
-// nearby with this page open, a file or a few words handed to one of them,
-// and what came in. The history of what was sent and received is kept on
-// this device only (the words of a text, the name and size of a file; a
-// file's bytes stay with the page that received them). The nearby transport
-// is the kernel's 同网 (V0.2's near service: finding the people, the
-// end-to-end encrypted channel, sending bytes); on a device without it
-// `open` throws.
+// What 在地传输's two sides share (packages/ui/README.md): the object layer
+// (index.ts, history.ts) keeps what was sent and received on this device and
+// opens the device's 同网 for the page; the interface plugin (client/) keeps
+// the page on the channel while it is open, finds where the device is, reads
+// the files picked and saves the ones received, all of which touch the page.
+// Types only, and the limits both sides hold an entry to; neither side imports
+// the other's code.
+
+import type { Source } from "@pol/app-kit";
+
+declare module "cordis" {
+  interface Context {
+    /** 在地传输's model, provided by the door for the app (packages/device views.ts show). */
+    "model.local": LocalModel;
+  }
+}
+
+/** The most entries kept. */
+export const LOCAL_KEEP = 200;
+/** The longest text kept, in characters. */
+export const LOCAL_TEXT_MAX = 20_000;
 
 /** Someone nearby with the page open (V0.2's near peer). */
 export interface LocalPeer {
@@ -68,18 +80,11 @@ export interface LocalEntry {
   readonly via: string;
 }
 
-export interface LocalApi {
+export interface LocalModel {
   /** What was sent and received on this device, newest first; empty until the device's copy has been read. */
-  history(): readonly LocalEntry[];
+  readonly sources: { readonly history: Source<readonly LocalEntry[]> };
   /** Keeps one thing sent or received on this device; the oldest go past LOCAL_KEEP. */
   note(entry: Omit<LocalEntry, "id" | "at">): Promise<LocalEntry>;
-  /** Calls `listener` when the history changed; what it returns stops it. */
-  subscribe(listener: () => void): () => void;
-  /** Opens the nearby channel; throws when the device has no 同网, or it cannot be opened now. */
+  /** Opens the device's 同网 for 在地传输; throws when the device has none, or it cannot be opened now. */
   open(how: LocalOpen): Promise<LocalSession>;
 }
-
-/** The most entries kept. */
-export const LOCAL_KEEP = 200;
-/** The longest text kept, in characters. */
-export const LOCAL_TEXT_MAX = 20_000;

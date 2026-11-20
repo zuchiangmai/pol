@@ -1,13 +1,16 @@
-// What 在地传输 hands to its view (V0.2's local, packages/ui/src/views/local):
-// the history of what was sent and received, kept on this device only with
-// ctx.data (never signed, never sent): who, when, which way, a file's name,
-// type and size, a text's words. A file's bytes are not kept: they stay with
-// the page that received them, as in V0.2. The nearby transport is the
-// kernel's 同网 (ctx.near, optional): `open` opens it as V0.2's local did,
-// near.open("take", { topic: "local", … }), and throws when the device has none.
+// 在地传输's model: the history of what was sent and received, kept on this
+// device only with ctx.data (never signed, never sent): who, when, which way,
+// a file's name, type and size, a text's words. A file's bytes are not kept:
+// they stay with the page that received them, as in V0.2. The history is a
+// source; it is read once, then changed only here, one change at a time.
+//
+// The nearby transport is the kernel's 同网 (ctx.near, optional): `open` opens
+// it as V0.2's local did, near.open("take", { topic: "local", … }), through
+// the app's grant, and throws when the device has none. The page keeps itself
+// on the channel only while it is open (client/nearby.ts).
 
-import { type AppContext, local, notYet, s } from "@pol/app-kit";
-import { LOCAL_KEEP, LOCAL_TEXT_MAX, type LocalApi, type LocalEntry, type LocalSession } from "@pol/app-kit/views/local";
+import { type AppContext, cell, local, notYet, s } from "@pol/app-kit";
+import { LOCAL_KEEP, LOCAL_TEXT_MAX, type LocalEntry, type LocalModel, type LocalSession } from "./model.ts";
 
 type Ctx = AppContext<"clock" | "data" | "random", "near">;
 
@@ -56,20 +59,15 @@ export function entryOf(value: unknown): LocalEntry | undefined {
 
 const hex = (bytes: Uint8Array): string => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-export function historyOf(ctx: Ctx): LocalApi {
-  const listeners = new Set<() => void>();
-  let list: readonly LocalEntry[] = [];
-
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
-  };
+export function historyOf(ctx: Ctx): LocalModel {
+  const history = cell<readonly LocalEntry[]>([]);
 
   // Read once, then changed only here, one change at a time.
   let queue: Promise<unknown> = (async () => {
     const kept = await History.list(ctx.data);
     const found = kept.find((item) => item.key === ALL);
-    list = (found?.value.list ?? []).map(entryOf).filter((e): e is LocalEntry => e !== undefined);
-    say();
+    const list = (found?.value.list ?? []).map(entryOf).filter((e): e is LocalEntry => e !== undefined);
+    if (list.length > 0) history.set(list);
   })().catch(() => undefined);
   const turn = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(work);
@@ -77,24 +75,17 @@ export function historyOf(ctx: Ctx): LocalApi {
     return next;
   };
 
-  ctx.effect(() => () => listeners.clear(), "local.history");
-
   return {
-    history: () => list,
+    sources: { history },
     note: (given) =>
       turn(async () => {
         const entry = entryOf({ ...given, id: hex(ctx.random.bytes(8)), at: ctx.clock.now() });
         if (entry === undefined) throw new Error("not a thing sent or received");
-        const next = [entry, ...list].slice(0, LOCAL_KEEP);
+        const next = [entry, ...history.getSnapshot()].slice(0, LOCAL_KEEP);
         await History.put(ctx.data, ALL, { list: next });
-        list = next;
-        say();
+        history.set(next);
         return entry;
       }),
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
     open: async (how) => {
       // Read when the page opens: the device may have 同网 now and not before.
       const near = ctx.near;
