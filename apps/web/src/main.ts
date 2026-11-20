@@ -1168,6 +1168,15 @@ const passport = async (token: number): Promise<void> => {
       .catch((err: unknown) => device.ctx.logger("passport").warn(err));
     history.replaceState(history.state, "", "/passport");
   }
+  // The booklet is a view that came with pol (packages/ui/src/views/passport): the React layer draws it, with its own way home.
+  const ui = device.ctx.get("ui");
+  const surface = ui?.surface("app-passport", { path: "", go: () => go("/passport"), to: go, home: () => go("/") });
+  if (surface) {
+    leave = () => ui?.leave();
+    app.className = "wide";
+    show(token, surface);
+    return;
+  }
   await passportPage(token);
 };
 
