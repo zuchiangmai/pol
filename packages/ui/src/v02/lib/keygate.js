@@ -42,15 +42,8 @@ export function keyLine(city, kind, state) {
    余额较低的，low 是给协调者的一句（不是协调者的不写）。都能用、没配、问不到（离线）的都不拦。
    手上的状态比 10 分钟还旧又是用不了的，先请服务器再测一次（钥匙可能刚充好），再按测的结果说。
    只看住在这座城里的人：不是居民的，服务器本来就不用城的钥匙替他做（server/keys.py 的 city_key）。
-   同步的 keyStop 只看手上的（界面上先画一句），async 的 keyGate 动手那一刻再问一次 */
+   keyGate 在动手那一刻问 */
 /** @param {any} os @param {string} id 城的指纹 @param {string[]} kinds */
-export function keyStop(os, id, kinds) {
-  const c = id ? os.city.get(id) : null;
-  if (!c || !c.members?.has(os.me().id)) return { stop: null, low: null };
-  return verdict(os, c, kinds.map((k) => [k, os.city.key(k, id)]));
-}
-
-/** @param {any} os @param {string} id @param {string[]} kinds */
 export async function keyGate(os, id, kinds) {
   const c = id ? os.city.get(id) : null;
   if (!c || !c.members?.has(os.me().id)) return { stop: null, low: null };

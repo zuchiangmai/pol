@@ -24,7 +24,7 @@ const NAMES = () => ({
 });
 
 /* 大使馆里这座城的钥匙那一格（keysHref）；钥匙能不能用（余额已用完、密钥无效）的那一句在 keygate.js，这里一并给出去 */
-export { keysHref, keyGate, keyStop, keyMark, keyLine, vendorOf } from "./keygate.js";
+export { keysHref, keyGate, keyMark, keyLine, vendorOf } from "./keygate.js";
 
 /** @param {any} os @param {string} id 城的指纹 @param {"design" | "medal" | "stt" | "views" | "l10n"} what @param {boolean} [runs] */
 export function cityOff(os, id, what, runs = true) {

@@ -5,6 +5,7 @@
 ## 0.1.88 — 2026-11-21
 
 - 删掉回声的旧视图 `views/echo/` 和它的三份测试：回声的界面在它自己的包里（`@pol-market/echo/client`）。
+- `v02/lib/keygate.js` 删掉 `keyStop`（`city-off.js` 也不再转出它）：它只给回声的旧视图用。
 
 ## 0.1.87 — 2026-11-21
 
