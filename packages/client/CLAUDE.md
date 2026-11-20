@@ -2,8 +2,9 @@
 
 - 照 dsh 的 `packages/client/`：一个插件一个包，`@pol/<名>`（`ui-kit` 部件库、`ui-theme`、`ui-layout`、`ui-city`，外壳的页 `ui-identity`、`ui-desk`、`ui-notes`）。一个包的 `src/` 整个是界面，`check:ui` 照 `src/client/` 的规矩查。
 - `main` 里的键：应用是它的短名，外壳自己的页是 `shell.<名>`（`shell.home`、`shell.notes`）。应用的短名里没有点（`SHORT_NAME`），所以不会和外壳的页撞。地址经 `ctx.layout.page` 登记，写在这一页的插件里。
-- `ui-identity`、`ui-desk`、`ui-notes`、`ui-city` 里的页还是从 `apps/web` 原样搬来的手写 DOM，经过渡组件 `@pol/ui/dom-page` 挂进 `main`，在豁免表里（`hand-dom`），P2 照 dsh 式重写：不往里加新的手写 DOM，也不照它写。
+- `ui-identity`、`ui-desk`、`ui-notes`、`ui-city` 里的页还是从 `apps/web` 原样搬来的手写 DOM，经过渡组件 `@pol/ui/dom-page` 挂进 `main`，在豁免表里（`hand-dom`），P2 照 dsh 式重写：不往里加新的手写 DOM，也不照它写。`DomPage` 只许减不许加：不拿它挂新的页。
 - 组件是只拿 props 的 `.tsx`，过仓库根的严格设置；不查页面、不拼 HTML、不直接调浏览器能力、不在 `useEffect` 里自己订阅，数据来自 props 里的钩子。`npm run check:ui` 会查。
-- dsh 的包只在 `@pol/ui` 里 `import`（`check:ui`：`dsh-import`）。只有布局插件往 `root` 登记；页面登记进 `main`，叠在上面的进 `shell.overlay`。
+- dsh 的包只在 `@pol/ui` 里 `import`（`check:ui`：`dsh-import`）。只有布局插件往 `root` 登记；页面登记进 `main`，叠在上面的进 `shell.overlay`（`city.overlay` 已并进来，`city.app` 不再是位置）。
+- 别人发布的应用的数据树由 `packages/ui/src/pages/` 经 `TreeView` 画；不新加 `renderView`、`ctx.views.draw` 的调用。
 - 给每个组件一样东西用 `ctx.slots.provideRoot`，类型并进 `GlobalStandardProps`（`packages/ui/src/dsh.ts`）。
 - 规矩：`docs/前端质量标准.md`。写法：`packages/ui/README.md`。样板：`market/bulletin`、`market/clock` 的 `src/client/`。
