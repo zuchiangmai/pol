@@ -8,7 +8,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { EmbassyApi, EmbassyCity } from "@pol/app-kit/views/embassy";
+import { type EmbassyApi, type EmbassyCity, FOREVER } from "@pol/app-kit/views/embassy";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -24,6 +24,26 @@ vi.hoisted(() => {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { views } = await import("../../src/views/embassy/index.ts");
+
+/** The made-up city in the shape V0.2's view read one: with what pol has none of. */
+const legacy = (c: ReturnType<typeof data.city>): EmbassyCity => ({
+  ...c,
+  founder: "",
+  founderOn: false,
+  home: "",
+  slug: "",
+  applyNote: "",
+  joins: [],
+  pending: c.pending.map((j) => ({ ...j, body: {} })),
+  admits: c.admits.map((a) => ({ ...a, body: {} })),
+  invites: c.invites.map((i) => ({ ...i, n: 1, until: FOREVER, name: undefined, claimed: undefined })),
+  programs: new Map<string, never>(),
+  reviews: [],
+  rekeys: [],
+  rekeyed: new Set(),
+  allies: new Map<string, never>(),
+  names: new Map<string, never>(),
+});
 
 const DIR = join(import.meta.dirname, "../../../../market/embassy/test/screens");
 
@@ -43,7 +63,7 @@ const settle = async (): Promise<void> => {
 interface Shape {
   readonly me?: string;
   readonly sub?: string;
-  readonly city?: () => EmbassyCity;
+  readonly city?: () => ReturnType<typeof data.city>;
   readonly settled?: boolean;
   readonly keys?: EmbassyApi["keys"];
   readonly offline?: boolean;
@@ -53,7 +73,7 @@ interface Shape {
 async function open({ me = data.ADA, sub = "", city = data.city, settled = true, keys = () => data.KEYS, offline = false }: Shape = {}) {
   vi.useFakeTimers({ toFake: ["Date"], now: data.NOW });
   if (offline) vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  const c = city();
+  const c = legacy(city());
   const coordinator = c.coords.has(me);
   const no = async (): Promise<never> => {
     throw new Error("pol has no such thing yet");

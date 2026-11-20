@@ -15,7 +15,7 @@
 // waits, and embassy.apps, where the workshop lists the city's apps. Their
 // owner props are below; an app that fills one imports these types only.
 
-import type { Source } from "@pol/app-kit";
+import type { Source } from "@pol/app-kit/source";
 
 declare module "cordis" {
   interface Context {

@@ -4,14 +4,7 @@
 // proposal, the city's two keyed services, and a log over three days. The
 // clock stands at NOW; the page's zone is UTC.
 
-import {
-  type EmbassyCity,
-  type EmbassyInvite,
-  type EmbassyKey,
-  type EmbassyRecord,
-  FOREVER,
-  type LogEntry,
-} from "@pol/app-kit/views/embassy";
+import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyKey, EmbassyRecord, LogEntry } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 20, 10, 0);
 const DAY = 86_400_000;
@@ -49,7 +42,6 @@ const admit = (who: string, by: string, at: number): EmbassyRecord => ({
   by,
   at,
   links: [CITY, `join-${who}`, who],
-  body: {},
   pending: false,
 });
 
@@ -59,7 +51,6 @@ const join = (who: string, at: number): EmbassyRecord => ({
   by: who,
   at,
   links: [CITY, `join-${who}`, who],
-  body: {},
   pending: false,
 });
 
@@ -68,13 +59,9 @@ const invite = (id: string, by: string, at: number, over: Partial<EmbassyInvite>
   key: id,
   by,
   at,
-  n: 1,
-  until: FOREVER,
   used: [],
   revoked: false,
   revokeRec: "",
-  name: undefined,
-  claimed: undefined,
   pending: false,
   ...over,
 });
@@ -85,14 +72,9 @@ export function city(): EmbassyCity {
     id: CITY,
     name: "祖城",
     at: T0,
-    founder: "",
-    founderOn: false,
     about: "做东西的人的城",
     logo: "",
-    home: "",
-    slug: "",
     open: true,
-    applyNote: "",
     admit: "manual",
     members: new Set([ADA, BEA, CAL, DEE, EVE]),
     coords: new Set([ADA, BEA]),
@@ -105,7 +87,6 @@ export function city(): EmbassyCity {
     curatorLog: new Map([[DEE, [{ id: "u-dee", at: NOW - 2 * DAY, by: ADA, on: true }]]]),
     inviterLog: new Map([[CAL, [{ id: "i-cal", at: T0 + DAY, by: ADA, on: true }]]]),
     pending: [join(NEW1, NOW - DAY), join(NEW2, NOW - 2 * DAY - 3 * HOUR)],
-    joins: [],
     admits: [
       admit(ADA, CITY, T0),
       admit(BEA, ADA, T0 + 2 * DAY),
@@ -134,12 +115,6 @@ export function city(): EmbassyCity {
         why: "",
       },
     ],
-    programs: new Map<string, never>(),
-    reviews: [],
-    rekeys: [],
-    rekeyed: new Set(),
-    allies: new Map<string, never>(),
-    names: new Map<string, never>(),
   };
 }
 
@@ -170,3 +145,18 @@ export const KEYS: Readonly<Record<string, EmbassyKey>> = {
 
 /** The code of the open invitation ADA opened on this device. */
 export const CODE = `inv-2.${"ab".repeat(32)}`;
+
+/** The model's snapshot over the made-up city, as `me` reads it. */
+export function embassy(me: string, c: EmbassyCity | null = city(), keys: Embassy["keys"] = KEYS, settled = true): Embassy {
+  const coordinator = !!c?.coords.has(me);
+  const resident = !!c?.members.has(me);
+  return {
+    me,
+    settled,
+    city: settled ? c : null,
+    runs: settled && (coordinator || (!!c?.inviters.has(me) && resident)),
+    resident,
+    log: LOG,
+    keys: coordinator ? keys : {},
+  };
+}

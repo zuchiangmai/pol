@@ -7,24 +7,20 @@
 // - the line breaks and indents between tags in V0.2's templates go: each sits between the children of a flex row, a
 //   grid or a block, where it draws nothing;
 // - each element's attributes are in the order of their names;
-// - a style is written one way, `name: value;` each (a string of HTML writes `flex:none`, React `flex: none;`).
+// - a style is written one way, as the page's CSSOM writes it back (a string of HTML says `flex:none`, React sets
+//   `flex: none` through the CSSOM, which a test's DOM keeps as its three longhands).
 //
 // Then each tag starts a line, as the other apps' kept screens do.
 
 const ELEMENT = 1;
 const TEXT = 3;
 
-/** A style attribute written one way. */
-const styled = (value: string): string =>
-  value
-    .split(";")
-    .map((d) => d.trim())
-    .filter(Boolean)
-    .map((d) => {
-      const i = d.indexOf(":");
-      return `${d.slice(0, i).trim()}: ${d.slice(i + 1).trim()};`;
-    })
-    .join(" ");
+/** A style attribute written one way: as the page's CSSOM writes it back. */
+function styled(value: string): string {
+  const probe = document.createElement("span");
+  probe.setAttribute("style", value);
+  return probe.style.cssText;
+}
 
 function tidy(node: Node): void {
   for (const child of [...node.childNodes]) {
