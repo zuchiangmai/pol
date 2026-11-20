@@ -1,9 +1,9 @@
-// The two renderers of an app's tree, driven the same way: the kernel's DOM
-// renderer as the shell drives it now (renderView into a box, redrawInto on
-// each redraw, `after` drawing again), and TreeView in a React root. A test
-// that runs against both shows the two do the same.
+// How the tests draw an app's tree: TreeView in a React root, drawn again
+// after each callback, as the shell's pages draw it. The kernel's DOM renderer
+// these tests also ran against is deleted; what it drew is kept in
+// kernel-drew.json (same-html.test.tsx, figures.test.tsx).
 
-import { redrawInto, renderView, type View } from "@pol/device";
+import type { View } from "@pol/device";
 import { act, useReducer } from "react";
 import { createRoot } from "react-dom/client";
 import { TreeView } from "../../src/tree/index.ts";
@@ -29,27 +29,6 @@ export interface Renderer {
 
 export const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-};
-
-export const dom: Renderer = {
-  name: "renderView",
-  async open(tree, report = () => {}) {
-    const box = document.createElement("div");
-    document.body.append(box);
-    const draw = (): void => redrawInto(box, [renderView(tree(), document, report, draw)]);
-    draw();
-    return {
-      box,
-      async act(fn) {
-        await fn();
-        await settle();
-      },
-      async redraw() {
-        draw();
-      },
-      close: () => box.remove(),
-    };
-  },
 };
 
 export const react: Renderer = {
@@ -84,14 +63,7 @@ export const react: Renderer = {
   },
 };
 
-export const RENDERERS: readonly Renderer[] = [dom, react];
-
-/** What the kernel's DOM renderer draws for a tree (see `shown`). */
-export function shownByDom(view: View): string {
-  const box = document.createElement("div");
-  box.append(renderView(view, document));
-  return shown(box);
-}
+export const RENDERERS: readonly Renderer[] = [react];
 
 /** What TreeView draws for a tree (see `shown`); what it throws as it renders is thrown here. */
 export async function shownByReact(view: View): Promise<string> {

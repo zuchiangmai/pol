@@ -196,7 +196,7 @@ const RULES: readonly Rule[] = [
     id: "render-view",
     item: "16",
     says: "renderView: a data tree drawn with the DOM; it is TreeView's (P5)",
-    applies: (path) => path !== "packages/device/src/render.ts",
+    applies: () => true,
     breaks: ({ text }) => /\brenderView\(|\bredrawInto\(/.test(text),
   },
   {

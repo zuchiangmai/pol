@@ -1,16 +1,19 @@
 // @vitest-environment happy-dom
 //
-// TreeView draws what the kernel's DOM renderer draws (packages/device
-// render.ts), for the same tree: the same tags, attributes, classes, roles
-// and tab stops, links' rel, SVG and CSS variables, and the same state in
-// each field. The trees: the kernel's own test's, and one for each of
-// @pol/app-kit's ui parts. A tree the kernel does not draw is refused by both
-// with the same error.
+// TreeView draws what the kernel's DOM renderer drew (packages/device
+// render.ts, deleted once nothing drew an app's tree with it): the same tags,
+// attributes, classes, roles and tab stops, links' rel, SVG and CSS
+// variables, and the same state in each field. kernel-drew.json is what that
+// renderer drew for each tree here, recorded from it before it went. The
+// trees: the kernel's own test's, and one for each of @pol/app-kit's ui
+// parts. A tree the kernel does not draw is refused with the words the kernel
+// refused it with.
 
 import { ui } from "@pol/app-kit";
-import { RenderError, renderView, type View, v } from "@pol/device";
+import { RenderError, type View, v } from "@pol/device";
 import { afterEach, describe, expect, test } from "vitest";
-import { shownByDom, shownByReact } from "./renderers.tsx";
+import drew from "./kernel-drew.json" with { type: "json" };
+import { shownByReact } from "./renderers.tsx";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -188,19 +191,20 @@ const KIT: Readonly<Record<keyof typeof ui, View>> = {
   ),
 };
 
-const sameFor = async (view: View): Promise<void> => {
-  expect(await shownByReact(view)).toBe(shownByDom(view));
+const sameAs = async (view: View, html: string | undefined): Promise<void> => {
+  expect(html).toBeDefined();
+  expect(await shownByReact(view)).toBe(html);
 };
 
 describe("the kernel's trees", () => {
-  for (const [name, view] of Object.entries(KERNEL)) test(name, () => sameFor(view));
+  for (const [name, view] of Object.entries(KERNEL)) test(name, () => sameAs(view, (drew.kernel as Record<string, string>)[name]));
 });
 
 describe("app-kit's ui parts", () => {
   test("there is a tree here for every part", () => {
     expect(Object.keys(KIT).sort()).toEqual(Object.keys(ui).sort());
   });
-  for (const [name, view] of Object.entries(KIT)) test(name, () => sameFor(view));
+  for (const [name, view] of Object.entries(KIT)) test(name, () => sameAs(view, (drew.kit as Record<string, string>)[name]));
 });
 
 // No workshop app's first page is here: 布告栏, 活动 and 广场, which drew one, hand the page a model now, and their
@@ -234,16 +238,11 @@ const REFUSED: Readonly<Record<string, View>> = {
 describe("trees the kernel does not draw", () => {
   for (const [name, view] of Object.entries(REFUSED)) {
     test(name, async () => {
-      let refused: unknown;
-      try {
-        renderView(view, document);
-      } catch (err) {
-        refused = err;
-      }
-      expect(refused).toBeInstanceOf(RenderError);
+      const said = (drew.refused as Record<string, string>)[name];
+      expect(said).toBeDefined();
       const shown = shownByReact(view);
       await expect(shown).rejects.toBeInstanceOf(RenderError);
-      await expect(shown).rejects.toMatchObject({ name: "RenderError", message: (refused as Error).message });
+      await expect(shown).rejects.toMatchObject({ name: "RenderError", message: said });
     });
   }
 });
