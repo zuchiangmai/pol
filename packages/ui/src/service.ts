@@ -1,6 +1,6 @@
 // The device's React layer, `ctx.ui` (zumind 0144), drawn through DeepSeek
 // Harness's slot registry and renderer on the root (`ctx.slots`,
-// `ctx.uiRenderer`: the interface kernel, kernel.ts), with dsh's store for
+// `ctx.uiRenderer`: the ui-renderer row, renderer.ts), with dsh's store for
 // what the layer itself shows. Apps hand it what they show through pol's own
 // door, `ctx.views` (packages/device views.ts).
 //
@@ -224,7 +224,7 @@ export class UiService extends Service {
       registry.register({ name: "city.overlay", id: "toast", order: 1000, inject: () => ({ hooks: { said } }) }, Toast),
     );
 
-    // The words (the interface kernel loads V0.2's language packs): when they arrive, or the language changes,
+    // The words (the locale row loads V0.2's language packs, locale.ts): when they arrive, or the language changes,
     // what is on the page is drawn afresh.
     const reworded = (): void => shown.set({ ...shown.getSnapshot(), words: shown.getSnapshot().words + 1 });
     globalThis.addEventListener?.("sibian:l10n", reworded);

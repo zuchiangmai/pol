@@ -21,7 +21,7 @@ export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
   device: DEVICE,
   // The device's page: the device's frame, and the rows that draw it (packages/bundle-page).
-  page: [...DEVICE, "ui-kernel", "ui"],
+  page: [...DEVICE, "ui-renderer", "ui"],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
 export interface Profile {

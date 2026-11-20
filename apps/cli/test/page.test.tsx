@@ -5,8 +5,8 @@
 // registry is the root's `slots`, and pol's door for apps is `views`; an
 // app's view is drawn and goes with the app; an entry registered with a
 // domain gets that domain's words, and new ones when the language changes;
-// the interface kernel is a required row; and the page starts with no
-// network at all (zumind 0143).
+// the row that puts dsh's renderer on the root is required; and the page
+// starts with no network at all (zumind 0143).
 
 import { createServer, type Server, type Socket } from "node:net";
 import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
@@ -158,11 +158,11 @@ test("an app cannot fill a slot no one opened; one the page opened takes it", as
   expect(ctx.get("views")?.drawOne("app.page", "nosy")).toBe("mine");
 });
 
-test("when the interface kernel's row does not come up, the page does not start", async () => {
+test("when the renderer's row does not come up, the page does not start", async () => {
   const broken = {
     ...MODULES,
-    "@pol/ui/kernel": async () => {
-      throw new Error("the kernel's code did not load");
+    "@pol/ui/renderer": async () => {
+      throw new Error("the renderer's code did not load");
     },
   };
   const failed = await boot(profiles.page, [layer(await silentHost())], { modules: broken }).then(
@@ -171,13 +171,15 @@ test("when the interface kernel's row does not come up, the page does not start"
   );
   expect(failed).toBeInstanceOf(BootError);
   const failures = (failed as BootError).failures;
-  expect(failures.find((f) => f.id === "ui-kernel")).toMatchObject({ required: true });
+  expect(failures.find((f) => f.id === "ui-renderer")).toMatchObject({ required: true });
   // The React layer waits for what the kernel would have given it.
   expect(failures.find((f) => f.id === "ui")).toMatchObject({ required: true, reason: "waiting for slots, uiRenderer" });
 });
 
 test("an entry registered with a domain gets its words, and new ones when the person picks another language", async () => {
   const { ctx } = await start();
+  const changes: number[] = [];
+  ctx.on("locale/change", (revision) => void changes.push(revision));
   const given: ((source: string) => string)[] = [];
   function Words({ t }: { t: (source: string) => string }): ReactNode {
     given.push(t);
@@ -201,6 +203,10 @@ test("an entry registered with a domain gets its words, and new ones when the pe
   expect(english).not.toBe("协调者");
   await vi.waitFor(() => expect(container.querySelector("#words")?.textContent).toBe(english));
   expect(given.at(-1)).not.toBe(first);
+  // The locale row said so, and binds the same words for whoever asks it.
+  expect(changes.length).toBeGreaterThan(0);
+  expect(ctx.get("locale")?.getSnapshot().revision).toBe(changes.at(-1));
+  expect(ctx.get("locale")?.bind("os")("协调者")).toBe(english);
 
   unmount?.();
   await applyLanguages(["zh-Hans"]);

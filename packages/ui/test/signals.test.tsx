@@ -10,7 +10,8 @@ import { Context } from "cordis";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { signalled, UiService, type ViewOs } from "../src/index.ts";
-import * as kernel from "../src/kernel.ts";
+import * as locale from "../src/locale.ts";
+import * as renderer from "../src/renderer.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -28,7 +29,8 @@ let root: Context;
 beforeEach(async () => {
   root = new Context();
   await root.plugin(ViewService);
-  await root.plugin(kernel);
+  await root.plugin(renderer);
+  await root.plugin(locale);
   await root.plugin(UiService);
 });
 

@@ -13,7 +13,8 @@ import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
-import * as kernel from "../src/kernel.ts";
+import * as locale from "../src/locale.ts";
+import * as renderer from "../src/renderer.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -129,7 +130,8 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
   });
   root.set("garden", { of: async (did: string) => ({ name: did === D || did === X ? `garden-${did.slice(-4)}` : null }) });
   await root.plugin(ViewService);
-  await root.plugin(kernel);
+  await root.plugin(renderer);
+  await root.plugin(locale);
   await root.plugin(UiService);
   const api = board([
     notice(standIn(A), 1, { archived: true }),

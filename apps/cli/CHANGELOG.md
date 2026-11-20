@@ -4,7 +4,7 @@
 
 ## 0.1.6 — 2026-11-20
 
-- 加 profile `page`（`base`、`device`、`page` 三层），设备页面起它；不画页面的地方仍起 `device`。新的组合测试 `test/page.test.tsx`：经装载器起 `page`，根上的 `slots` 是 dsh 的注册表；应用交的视图画出来，应用卸了就消失；没打开的位置不让放；界面内核那一行起不来时启动失败；登记时写了 `locale` 的组件换语言后拿到新的 `t`；断网照样起得来。
+- 加 profile `page`（`base`、`device`、`page` 三层），设备页面起它；不画页面的地方仍起 `device`。新的组合测试 `test/page.test.tsx`：经装载器起 `page`，根上的 `slots` 是 dsh 的注册表；应用交的视图画出来，应用卸了就消失；没打开的位置不让放；`ui-renderer` 那一行起不来时启动失败；登记时写了 `locale` 的组件换语言后拿到新的 `t`，`ctx.locale` 发 `locale/change`；断网照样起得来。
 
 ## 0.1.5 — 2026-11-20
 

@@ -10,7 +10,8 @@ import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
-import * as kernel from "../src/kernel.ts";
+import * as locale from "../src/locale.ts";
+import * as renderer from "../src/renderer.ts";
 
 // The words are V0.2's language packs, picked by the person's languages (v02/lib/i18n.js). These tests read the
 // source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
@@ -21,7 +22,8 @@ let root: Context;
 beforeEach(async () => {
   root = new Context();
   await root.plugin(ViewService);
-  await root.plugin(kernel);
+  await root.plugin(renderer);
+  await root.plugin(locale);
   await root.plugin(UiService);
 });
 

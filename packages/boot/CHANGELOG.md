@@ -4,7 +4,7 @@
 
 ## 0.2.6 — 2026-11-20
 
-- `TreeKind` 加 `page`：设备页面的必需名单是设备的名单加界面内核 `ui-kernel` 和 React 层 `ui`；设备名单里的 `slots` 改成 `views`。
+- `TreeKind` 加 `page`：设备页面的必需名单是设备的名单加 `ui-renderer` 和 React 层 `ui`；设备名单里的 `slots` 改成 `views`。
 
 ## 0.2.5 — 2026-11-19
 

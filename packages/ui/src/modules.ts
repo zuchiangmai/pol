@@ -5,6 +5,7 @@
 import type { ModuleTable } from "@pol/boot";
 
 export const uiModules = {
-  "@pol/ui/kernel": () => import("./kernel.ts"),
+  "@pol/ui/renderer": () => import("./renderer.ts"),
+  "@pol/ui/locale": () => import("./locale.ts"),
   "@pol/ui": async () => (await import("./service.ts")).UiService,
 } as const satisfies ModuleTable;

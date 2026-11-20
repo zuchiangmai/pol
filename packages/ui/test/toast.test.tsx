@@ -11,8 +11,9 @@ import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
-import * as kernel from "../src/kernel.ts";
+import * as locale from "../src/locale.ts";
 import { BAD_MS, CARRIED_MS, SAID_MS, type Said, type SaidStore, sayer } from "../src/overlay.tsx";
+import * as renderer from "../src/renderer.ts";
 
 // The words are V0.2's source words: the person here writes Simplified Chinese (as in ui.test.tsx).
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -131,7 +132,8 @@ test("the shell's moves reach the line: bad news stays across pages until its ti
   vi.useFakeTimers({ toFake: ["Date"] });
   const root = new Context();
   await root.plugin(ViewService);
-  await root.plugin(kernel);
+  await root.plugin(renderer);
+  await root.plugin(locale);
   await root.plugin(UiService);
   try {
     await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", board()) }, "bulletin"));
