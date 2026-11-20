@@ -4,17 +4,15 @@
 // happened, in V0.2's words.
 
 import { domain } from "@pol/ui/words";
-import type { OldIdentity } from "@pol/upgrade/device";
-import type { Outcome } from "./continuity.ts";
+import { labelOf, type OldEntry, type OldIdentity, type Outcome } from "@pol/upgrade/device";
 import { h, messageOf } from "./dom.ts";
 import "./identity.css";
-import { labelOf, type OldEntry } from "./old.ts";
 
 const tId = domain("pol-identity");
 const tKernel = domain("kernel");
 
 export interface ContinuePageEnv {
-  /** Continues as one of them (continuity.ts `continueOld`). */
+  /** Continues as one of them (wire.ts `continueWith`: the upgrade's steps, packages/upgrade model.ts). */
   readonly run: (old: OldIdentity) => Promise<Outcome>;
   /** Moves to another page of the shell. */
   readonly go: (path: string) => void;
@@ -58,7 +56,9 @@ export function outcomeText(outcome: Outcome): string {
         )
       : tId("本城说这个身份已在别的设备上升级过，但这台设备还没核对上。稍后再点一次，会沿用那个身份，不会新建第二个。");
   }
-  if (outcome.state === "moved") {
+  // Taken: the old identity has its did:zu already and this device's key does not sign for it. The way on is the
+  // same as for a key changed elsewhere, and so is the sentence until the upgrade's own view says it.
+  if (outcome.state === "moved" || outcome.state === "taken") {
     return tId(
       "这个身份已在别的设备上升级过，后来又换了签名钥匙，这台设备上的旧钥匙已经不能用了。请使用恢复密钥登录，或从已登录的设备连接。",
     );
@@ -100,8 +100,10 @@ export function continuePage(olds: readonly OldEntry[], env: ContinuePageEnv): H
       const outcome = await env.run(old);
       status.textContent = outcomeText(outcome);
       if (outcome.state === "done") {
+        // Someone with no name in the city gives one first, where a new identity does (/new, zumind 0161).
+        const on = outcome.needsName ? "/new" : "/";
         after.replaceChildren(
-          h("button", { class: "btn primary", onclick: () => env.go("/") }, tId("进入桌面")),
+          h("button", { class: "btn primary", onclick: () => env.go(on) }, tId("进入桌面")),
           h("button", { class: "btn", onclick: () => env.go("/passport") }, tId("去护照入城")),
         );
         after.hidden = false;

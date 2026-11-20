@@ -1,16 +1,17 @@
-// Which did:zu a V0.2 identity continues as (identity/continuity.ts): one old
-// identity is one person, on every device; nothing is made when that cannot be
-// told; a DID whose key was rotated elsewhere is not taken. Made-up keys only.
+// Which did:zu a V0.2 identity continues as (continuity.ts): one old identity
+// is one person, on every device; nothing is made when that cannot be told, or
+// when the city links the old identity to a DID of another key; a DID whose
+// key was rotated elsewhere is not taken. Made-up keys only.
 
 import type { Layer } from "@pol/boot";
 import { bundle } from "@pol/bundle-device";
 import type { HeldRecord } from "@pol/device";
-import { FROM_TYPE, identityOf } from "@pol/upgrade";
-import { type OldIdentity, WRITES } from "@pol/upgrade/device";
 import { Cid, DRISL, didOfGenesis, encode, type Header, type PlcOperation, secretKeySigner, toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
-import { type CarryResult, type ContinueEnv, choose, claimsOf, continueOld, type Found, zuPubOf } from "../src/identity/continuity.ts";
-import type { Held } from "../src/keys.ts";
+import { type CarryResult, type ContinueEnv, choose, claimsOf, continueOld, type Found, type Held, zuPubOf } from "../src/continuity.ts";
+import { type OldIdentity, TABLE_TYPE, WRITES } from "../src/device.ts";
+import { FROM_TYPE } from "../src/records.ts";
+import { identityOf } from "../src/v02.ts";
 
 const SEED = new Uint8Array(32).fill(7);
 const OLD_ID = "a".repeat(64);
@@ -44,6 +45,31 @@ test("with no answer from the city nothing is made; a link the host names but th
     choose(OLD_ID, PUB, { verified: [link("did:zu:y", 1, PUB, "b".repeat(64)), link("did:zu:z", 1, OTHER)], reached: true, claims: [] }),
   ).toEqual({
     kind: "new",
+  });
+});
+
+test("an old identity the city links to a DID of another key is taken: nothing is made, on any device", () => {
+  // The city names the key that signed the link that holds: another key's is someone else's did:zu for this device.
+  expect(choose(OLD_ID, PUB, { ...nothing, linked: { did: "did:zu:theirs", key: OTHER } })).toEqual({
+    kind: "taken",
+    did: "did:zu:theirs",
+  });
+  // This key's link, checked here: the same DID again, whatever the city's word.
+  expect(
+    choose(OLD_ID, PUB, { verified: [link("did:zu:mine", 5)], reached: true, claims: [], linked: { did: "did:zu:mine", key: PUB } }),
+  ).toEqual({ kind: "same", did: "did:zu:mine" });
+  // This key's link that this device has not checked yet waits; it is never made a second time.
+  expect(choose(OLD_ID, PUB, { ...nothing, linked: { did: "did:zu:mine", key: PUB } })).toEqual({ kind: "wait", why: "unchecked" });
+  // A host that names no key is read by the headers it holds: a link none of which this key signed is another's.
+  expect(choose(OLD_ID, PUB, { ...nothing, linked: { did: "did:zu:theirs" } })).toEqual({ kind: "taken", did: "did:zu:theirs" });
+  expect(choose(OLD_ID, PUB, { verified: [], reached: true, claims: ["did:zu:mine"], linked: { did: "did:zu:mine" } })).toEqual({
+    kind: "wait",
+    why: "unchecked",
+  });
+  // With no answer from the city nothing is said of it.
+  expect(choose(OLD_ID, PUB, { verified: [], reached: false, claims: [], linked: { did: "did:zu:theirs", key: OTHER } })).toEqual({
+    kind: "wait",
+    why: "offline",
   });
 });
 
@@ -115,6 +141,14 @@ test("a DID whose key was rotated elsewhere is not taken; with no answer from th
   expect(offline.kept).toEqual([]);
 });
 
+test("an old identity taken by another key's DID: no genesis, no keys kept, nothing carried", async () => {
+  const e = env({ ...nothing, linked: { did: "did:zu:theirs", key: OTHER } });
+  expect(await continueOld(v2, e)).toEqual({ state: "taken", did: "did:zu:theirs" });
+  expect(e.submitted).toEqual([]);
+  expect(e.kept).toEqual([]);
+  expect(e.carried).toEqual([]);
+});
+
 test("records that cannot be carried over now leave the identity kept and say why", async () => {
   const e = env(nothing);
   e.carry = async () => {
@@ -133,7 +167,10 @@ test("a keyring of version 1 signs in Zu with K1 derived from its recovery secre
   expect(secretKeySigner(e.kept[0]?.secret ?? new Uint8Array()).pub).toBe(pub);
 });
 
-test("the device bundle's upgrade row is granted exactly the types the upgrade writes", () => {
+test("the device bundle's upgrade row is granted exactly the types the upgrade writes, and its own table on the device", () => {
   const rows = (bundle as Layer).patches.flatMap((p) => (p.op === "insert" ? [p.row] : []));
-  expect(rows.find((r) => r.id === "upgrade")?.intercept).toEqual({ keys: { types: [...WRITES] } });
+  expect(rows.find((r) => r.id === "upgrade")?.intercept).toEqual({
+    keys: { types: [...WRITES] },
+    data: { read: [TABLE_TYPE], write: [TABLE_TYPE] },
+  });
 });

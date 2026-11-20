@@ -97,8 +97,9 @@ export const bundle = {
       },
     },
     // The upgrade from V0.2 on this device (packages/upgrade README.md "设备一面"): it signs, as the person, the
-    // two-way link and what they wrote in V0.2. The V0.2 city is read from the city's v02/roster. Its grant is
-    // the upgrade's WRITES (apps/web/test/identity-continuity.test.ts keeps the two lists the same).
+    // two-way link, their application to enter the city and what they wrote in V0.2, and keeps its table of steps
+    // on the device. The V0.2 city is read from the city's v02/roster. Its grant is the upgrade's WRITES and its
+    // TABLE_TYPE (packages/upgrade/test/continuity.test.ts keeps the lists the same).
     {
       op: "insert",
       row: {
@@ -109,6 +110,7 @@ export const bundle = {
           keys: {
             types: [
               "v02/from",
+              "city/role",
               "notice/post",
               "ev/event",
               "ev/join",
@@ -139,6 +141,7 @@ export const bundle = {
               "sola/account",
             ],
           },
+          data: { read: ["upgrade/steps"], write: ["upgrade/steps"] },
         },
       },
     },

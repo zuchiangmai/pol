@@ -2,6 +2,17 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.21 — 2026-11-20
+
+- 升级的对象层收进这个包（zumind 0134、整理/2026-11-20-升级插件-设计.md 第三、四、五节；只有对象层，界面下一次改）。
+- 旧版恢复密钥入口（`src/oldKey.ts` 的 `parseOldKey`）：认 `sibian-key-1:` 加 base58 的那一串，空白不算，前缀可以不写，也认 person-os 的备份码（`PC` 开头 52 个字）。认得出就给出和第 1 版钥匙库一样的旧身份（`keysOf` 照收），认不出给原因：`empty`、`not-old-key`、`checksum`。种子只在内存里，不存、不进日志。
+- 找旧身份和判断去向搬进来：`src/old.ts`（V0.2 的钥匙库）、`src/continuity.ts`（沿用 / 新建 / 等）原来在 `apps/web/src/identity/`，测试一起搬到 `test/continuity.test.ts`。旧钥匙和 did:zu 的纯函数（`keysOf`、`continueAs` 等）挪到 `src/identity.ts`，`@pol/upgrade/device` 照旧导出。
+- 一个旧身份只对应一个 did:zu。设备：新建以前先问城（`find` 读 `pol-upgrade/link/<旧身份号>`），城已经把这个旧身份连到别的钥匙签的 DID 上，结果是 `taken`，什么都不建；城的话在先，这把钥匙以前签过的连接不再挡在前面。主机：一条连接成立以后，别的 DID 再送同一个旧身份号的 `v02/from`，交付时就拒收（`deny`，在 `records/check` 里判）；同一个 DID 重送照收。`link` 的回答多了 `key`（成立的那条 `v02/from` 是哪把钥匙签的）。
+- 自动申请入城：连接被城认下以后，旧身份在名册上、本人还不是居民，设备以本人的钥匙签入城申请（`join`，`city/role`，和护照签的一样），不用去护照；本人自己离开过的、申请还在等的不再签。治理记录要主机当场回答，断网时不留，联网后自己签。这一行的授权多了 `city/role`。
+- 旧短名：城的话为准（`preview` 的 `handle`）。城说了谁接续这个旧身份以后，设备自己取回（`takeName`，等主机回答）；被别人在新版里先取走的、原来没有短名的，这一步等本人给一个名字（`setName`）。`carryOver` 多一个选项 `names: false`，名字只由这一步签。
+- 预检：`preview(旧身份号)` 和主机的 `GET /.well-known/pol-upgrade/person/<旧身份号>`：V0.2 里的名字、在不在名册上和角色、要重签几条（其中等别人的、等职位的各几条）、旧短名、连没连上和连到哪个 DID。访客也能问。
+- 一张步骤表（`src/model.ts`，`@pol/upgrade/model`；`ctx.upgrade.model(...)` 给出）：源 `getSnapshot` / `subscribe`（两次变化之间是同一个对象）和动作 `begin(old)`、`setName(name)`、`resume()`（做不了抛中文句子）。快照里是旧身份的号和名字、结果（`new`、`same`、`taken`、`wait`）和按序的几步：`identity`、`name`、`standing`、`records`，有 Social Layer 授权的人多一步 `intake`；每步 `{ state, detail, at }`。表存在本机（`ctx.data`，类型 `upgrade/steps`，这一行的授权里有），重开页面接着走；每一步重做结果不变；断网的那一步写 `offline`，连上以后自己接着做，城准入、还职位的记录一到也自己接着做。表里没有任何钥匙。
+
 ## 0.1.20 — 2026-11-20
 
 - 按本人的职务签授权和订阅之前，带 `{ force: true }` 读城：`ctx.city.refresh()` 现在不是每次都问主机，这一步要主机现在的状态。

@@ -28,7 +28,9 @@
 //      says so in a v02/link, which apps read (they cannot verify the old
 //      key's statement); when a person on the roster joins with such a
 //      link, the city admits them and gives them their roles back, once
-//      each (specs/city.md rule 2);
+//      each (specs/city.md rule 2). One old identity is one did:zu: once a
+//      link holds, a v02/from for the same old identity from another DID is
+//      not kept ("deny" at delivery, in records/check);
 //   7. the rest waits for its authors: GET /.well-known/pol-upgrade/v02/<id>
 //      gives a person's public V0.2 records, and those they refer to, for
 //      their own device to verify, convert and sign.
@@ -38,8 +40,12 @@
 //   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, the events it had
 //        deleted, and the Social Layer records it counted, from the roster:
 //        { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null, sola: [<record id>…] | null }
-//   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked:
-//        { state: "linked", did } | { state: "refused", code, why } | { state: "none" }
+//   GET /.well-known/pol-upgrade/link/<id> whether the old identity is linked, to which DID, and the Zu key
+//        the v02/from that holds was signed with:
+//        { state: "linked", did, key } | { state: "refused", code, why } | { state: "none" }
+//   GET /.well-known/pol-upgrade/person/<id> what the city knows of an old identity, for anyone who asks:
+//        { id, name: <V0.2's profile name> | null, member, roles, records, waiting, office,
+//          handle: { name, id, at } | null, link: <as above> }
 
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -144,6 +150,8 @@ function urgency(type: string): number {
   return 2;
 }
 
+/** The record a person takes a name with (packages/garden host.ts NAME_TYPE): the reading holds V0.2's short names in its shape. */
+const NAME_TYPE = "garden/name";
 /** A default install in the city's workshop (packages/device market.ts DEFAULT_TYPE): by the city, at the path of the app's ID. */
 const DEFAULT_TYPE = "app/default";
 /** The host's word for a record, or "same": its path holds this body already. */
@@ -536,10 +544,14 @@ export function apply(ctx: Context, config: Config): void {
 
   /** Why each old identity's links do not hold: the latest refused link's code, for those with none that holds. */
   let refusals = new Map<string, LinkRefusal>();
+  /** The Zu key each link that holds was signed with, by old identity: a device tells its own link from another's by it. */
+  let linkKeys = new Map<string, string>();
+  /** What V0.2 called each person, and the short name it gave them with the claim that holds it, from the city's reading. */
+  let known = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
 
   /** Each old identity's new DID, from the v02/from records written to the city that hold; the earliest when two claim one. */
   const successors = (): Map<string, string> => {
-    const found = new Map<string, { did: string; at: bigint; cid: string }>();
+    const found = new Map<string, { did: string; at: bigint; cid: string; key: string }>();
     const refused = new Map<string, { code: LinkRefusal; at: bigint }>();
     for (const store of storage.holders({ type: FROM_TYPE, to: cityDid })) {
       for (const { cid, header } of store.select({ type: FROM_TYPE, to: cityDid })) {
@@ -554,10 +566,11 @@ export function apply(ctx: Context, config: Config): void {
         const was = found.get(link.id);
         const at = BigInt(header.at);
         if (!was || at < was.at || (at === was.at && cid.toString() < was.cid))
-          found.set(link.id, { did: link.did, at, cid: cid.toString() });
+          found.set(link.id, { did: link.did, at, cid: cid.toString(), key: header.pub });
       }
     }
     refusals = new Map([...refused].filter(([id]) => !found.has(id)).map(([id, x]) => [id, x.code]));
+    linkKeys = new Map([...found].map(([id, x]) => [id, x.key]));
     return new Map([...found].map(([id, x]) => [id, x.did]));
   };
 
@@ -764,6 +777,17 @@ export function apply(ctx: Context, config: Config): void {
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
+    // What V0.2 called each person and the short name it gave them, for whoever asks before upgrading (person/<id>).
+    const said = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
+    for (const x of reading.done) {
+      const v02 = x.body.v02 as { id?: unknown; at?: unknown } | undefined;
+      if (x.type === "site/card" && typeof x.body.name === "string" && x.body.name !== "") {
+        said.set(x.author, { ...said.get(x.author), name: x.body.name });
+      } else if (x.type === NAME_TYPE && typeof v02?.id === "string" && typeof v02.at === "number") {
+        said.set(x.author, { ...said.get(x.author), handle: { name: x.key, id: v02.id, at: v02.at } });
+      }
+    }
+    known = said;
     // A device reads a set from the newest record back, and reads the readings by class or by kind (v02-ev/*):
     // within a class, what a first visit wants first is signed last, so the events come before their sign-ups.
     const ordered = [...reading.done].sort((x, y) => urgency(x.type) - urgency(y.type));
@@ -956,6 +980,26 @@ export function apply(ctx: Context, config: Config): void {
     });
   };
 
+  // One old identity, one did:zu. Decided here, in the step that keeps the record: once a link holds for an old
+  // identity, a v02/from for it from another DID is not kept. The DID that holds the link may deliver its own again.
+  // (Before, the second was kept and only the earliest linked; its DID had been made all the same.)
+  ctx.on("records/check", (header) => {
+    if (header.type !== FROM_TYPE || header.to !== cityDid || header.body === null) return undefined;
+    const linked = successors().get(header.key);
+    return linked !== undefined && linked !== header.by ? "deny" : undefined;
+  });
+
+  /** The city's word on an old identity's link. */
+  const linkWord = (
+    oldId: string,
+  ): { state: "linked"; did: string; key?: string } | { state: "refused"; code: LinkRefusal; why: string } | { state: "none" } => {
+    const did = successors().get(oldId);
+    const key = linkKeys.get(oldId);
+    if (did) return { state: "linked", did, ...(key === undefined ? {} : { key }) };
+    const code = refusals.get(oldId);
+    return code ? { state: "refused", code, why: LINK_WHY[code] } : { state: "none" };
+  };
+
   ctx.on("records/kept", (header) => {
     if (header.to !== cityDid || header.by === cityDid) return;
     const admits = header.type === FROM_TYPE || header.type === ROLE_TYPE;
@@ -988,11 +1032,25 @@ export function apply(ctx: Context, config: Config): void {
         });
       if (what === "link" && isId(arg)) {
         if (!corpus) return problem(503, "the upgrade is still reading");
-        const did = successors().get(arg);
-        if (did) return json({ state: "linked", did });
-        const code = refusals.get(arg);
-        if (code) return json({ state: "refused", code, why: LINK_WHY[code] });
-        return json({ state: "none" });
+        return json(linkWord(arg));
+      }
+      if (what === "person" && isId(arg)) {
+        // The counts are the report's, which the first run makes.
+        if (!corpus || !report) return problem(503, "the upgrade is still reading");
+        const link = linkWord(arg);
+        const row = report.people.find((p) => p.id === arg);
+        const said = known.get(arg);
+        return json({
+          id: arg,
+          name: said?.name ?? null,
+          member: memberRoles.has(arg),
+          roles: memberRoles.get(arg) ?? [],
+          records: (row?.convert ?? 0) + (row?.waiting ?? 0),
+          waiting: row?.waiting ?? 0,
+          office: row?.office ?? 0,
+          handle: said?.handle ?? null,
+          link,
+        });
       }
       return problem(404, "no such path");
     },

@@ -1,13 +1,12 @@
 // @vitest-environment happy-dom
 // The welcome that continues a V0.2 identity (identity/continue-page.ts), with
 // a made-up keyring of two identities: a picker, the one V0.2 had open first;
-// what happened is said on the page; a wait leaves the buttons to try again.
+// what happened is said on the page; a wait leaves the buttons to try again;
+// an old identity taken by another key's did:zu makes nothing here.
 
-import type { OldIdentity } from "@pol/upgrade/device";
+import { type OldEntry, type OldIdentity, type Outcome, ordered } from "@pol/upgrade/device";
 import { expect, test } from "vitest";
 import { continuePage, outcomeText } from "../src/identity/continue-page.ts";
-import type { Outcome } from "../src/identity/continuity.ts";
-import { type OldEntry, ordered } from "../src/identity/old.ts";
 
 const seed = (n: number) => ({ type: "seed", seed: new Uint8Array(32).fill(n) });
 const keyring: OldEntry[] = [
@@ -70,6 +69,28 @@ test("continued: what was carried over is said, and the way on is the desktop or
   const into = [...page.querySelectorAll("button")].find((b) => b.textContent === "进入桌面");
   into?.click();
   expect(went).toEqual(["/"]);
+});
+
+test("an old identity that has its did:zu already, on another key: nothing is made here, and the page says how to get to it", async () => {
+  const { page, pick, status } = mount([{ state: "taken", did: "did:zu:theirs" }]);
+  pick("甲")?.click();
+  await flush();
+  // Until the upgrade's own view says it, in the words for a key changed elsewhere: the way on is the same.
+  expect(status()).toContain("这个身份已在别的设备上升级过");
+  expect(status()).toContain("请使用恢复密钥登录，或从已登录的设备连接");
+  expect(status()).not.toContain("已升级：");
+  expect([...page.querySelectorAll("button")].some((b) => b.textContent === "进入桌面")).toBe(false);
+  expect(pick("甲")?.disabled).toBe(false);
+});
+
+test("continued with no name in the city: the way on leads to where a name is taken", async () => {
+  const { page, went, pick } = mount([
+    { state: "done", did: "did:zu:x", made: true, carried: { written: 1, same: 0, waiting: 0 }, needsName: true },
+  ]);
+  pick("甲")?.click();
+  await flush();
+  [...page.querySelectorAll("button")].find((b) => b.textContent === "进入桌面")?.click();
+  expect(went).toEqual(["/new"]);
 });
 
 test("one identity: a plain upgrade button; a failure is said and can be tried again", async () => {

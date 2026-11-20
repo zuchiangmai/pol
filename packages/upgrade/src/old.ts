@@ -3,7 +3,7 @@
 // store "meta" (the current one under "current"). Only read: the database is
 // opened only when it exists, nothing is written, nothing is deleted.
 
-import type { OldIdentity } from "@pol/upgrade/device";
+import type { OldIdentity } from "./identity.ts";
 
 /** An identity of V0.2's keyring, with what the page shows of it. */
 export interface OldEntry extends OldIdentity {

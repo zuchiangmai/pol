@@ -32,6 +32,7 @@ import {
 } from "@pol/device";
 import { uiModules } from "@pol/ui/modules";
 import { domain, onWords, appTitle as titleOf } from "@pol/ui/words";
+import { listOld } from "@pol/upgrade/device";
 import {
   type AuditEntry,
   authorize,
@@ -62,17 +63,15 @@ import { clockOf, mountCityStatus } from "./city-status.ts";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
-import { continueOld } from "./identity/continuity.ts";
 import { keyFlow } from "./identity/key-flow.ts";
 import { loadKit } from "./identity/kit.ts";
 import { type GiveEnv, givePanel, linkPanel, receivePanel } from "./identity/link-pages.ts";
 import { nameLine } from "./identity/me-name.ts";
-import { listOld } from "./identity/old.ts";
 import { recoverForm } from "./identity/recover-page.ts";
 import { signOut, signOutRefusal } from "./identity/recovery.ts";
 import { saveCard } from "./identity/save-card.ts";
 import { identityApi } from "./identity/settings-api.ts";
-import { catchUpAll, deviceEnv } from "./identity/wire.ts";
+import { continueWith, upgradeSteps } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { listNotes, readNotes, writeNote } from "./notes.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
@@ -446,8 +445,6 @@ await device.ctx.intercept("keys", { types: [NAME_TYPE] }).plugin({
 // The person on this device, for the kernel's keys service, whatever page opens first.
 const unlocked = await load();
 if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
-// What came from V0.2 and waited for others to upgrade is signed now, quietly (identity/wire.ts).
-if (unlocked) void catchUpAll(device.ctx, city, unlocked.did).catch((err: unknown) => device.ctx.logger("upgrade").debug(err));
 // 设置's 身份 (packages/ui/src/views/identity): the shell holds the keys and hands the view only what it shows and what
 // it may ask for (identity/settings-api.ts, zumind 0121), through a plugin of its own that fills V0.2's hall.section.
 const person = identityApi({
@@ -469,6 +466,10 @@ progress(0.9);
 
 const app = document.getElementById("app") as HTMLElement;
 const resolver = new DidResolver({ directory: DIRECTORY, dev: DEV, refreshMs: 0 });
+// The upgrade from V0.2 (packages/upgrade model.ts) goes on from where it stopped, quietly: what waited for the city,
+// for an office or for others to upgrade is done now, and again by itself when the city can be reached.
+const upgrading = upgradeSteps(device.ctx, { city, directory: DIRECTORY, resolver, save });
+void upgrading?.resume().catch((err: unknown) => device.ctx.logger("upgrade").debug(err));
 
 type Child = Node | string | false | undefined;
 function h<K extends keyof HTMLElementTagNameMap>(
@@ -764,11 +765,10 @@ async function welcome(token: number): Promise<void> {
     // the calendar and the archive without an identity.
     h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), ...appTiles(undefined), addTile()),
   );
-  // Identities V0.2 left on this origin continue as the same people (identity/continuity.ts).
+  // Identities V0.2 left on this origin continue as the same people (packages/upgrade continuity.ts).
   const olds = await listOld().catch(() => []);
   if (olds.length > 0) {
-    const env = deviceEnv(device.ctx, { city, directory: DIRECTORY, resolver, save });
-    show(token, desk, continuePage(olds, { run: (old) => continueOld(old, env), go, mark: sprite("p-seal") }));
+    show(token, desk, continuePage(olds, { run: (old) => continueWith(upgrading, old), go, mark: sprite("p-seal") }));
     return;
   }
   show(

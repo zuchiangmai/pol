@@ -459,6 +459,7 @@ V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 
 | 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |
 | 工坊与出品 | 已有：工坊（`packages/app-workshop`，`workshop.page`）只读；出品（`packages/app-push`，`push.page`）发布、发新版本、撤下；桌面上没有它的格子，本城居民从工坊顶栏的「发布应用」进（V0.2 的位置） |
 | 城的索引（`packages/city-index`，zumind 0153） | 已有：读目录的 `/export`、到城的网站核对、按名字和网址搜（`/cities`）；预览上开着。正式目录旁边还没有跑 |
+| 从 V0.2 升级（`packages/upgrade`，zumind 0134） | 已有：主机一面（封存、名册、准入、恢复角色、一个旧身份只收一个 DID 的连接）和设备的对象层：认出旧身份（钥匙库 `old.ts`、旧版恢复密钥 `oldKey.ts`）、查重（`continuity.ts`）、服务 `ctx.upgrade`、步骤表（`model.ts`：源加动作，表存在 `ctx.data`，断网停住、联网接着）。设备替本人签入城申请（`city/role`），断网时不留、联网后自己签。界面还是外壳的延续页（`apps/web/src/identity/continue-page.ts`），身份这一侧由外壳交给步骤表（`wire.ts`）；这个包自己的视图、旧版恢复密钥的输入框未做。细节见 `packages/upgrade/README.md` |
 | 检查脚本 | 已有：`scripts/check-entrypoints.ts`（只经 profile 启动），接进 `npm run verify` |
 | 目录照 dsh：`apps/` 只放载体 | 已有：`apps/cli`、`apps/web` |
 | 包按组分目录 | 包数超过 12 个时再做（第 7 步） |

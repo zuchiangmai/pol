@@ -2,7 +2,9 @@
 // made-up V0.2 city is archived under the city's signature, what V0.2 kept
 // back stays out, people on the roster who come with a two-way link are
 // admitted and get their roles back, someone not on it is not, and starting
-// the host again over the same data signs nothing new.
+// the host again over the same data signs nothing new. One old identity is one
+// did:zu: a second DID's link for it is refused at delivery. And the city says
+// what it knows of an old identity to anyone who asks, before they upgrade.
 
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -20,8 +22,11 @@ import {
   hasRole,
   ROLE_TYPE,
   randomRotationSecret,
+  randomSecretKey,
+  recordCid,
   rotationKey,
   type Signer,
+  secretKeySigner,
   signRecord,
   submitOperation,
   type ValueMap,
@@ -213,4 +218,100 @@ test("a V0.2 city is archived, its people admitted with their roles, and a secon
       .chain.map((r) => r.cid.toString()),
   ).toEqual(chain.chain.map((r) => r.cid.toString()));
   expect(host?.ctx.get("records")?.storage.existing(cityDid())?.select({ type: ARCHIVE_TYPE })).toHaveLength(first.archived.signed);
+}, 60_000);
+
+test("one old identity is one did:zu: another DID's link is refused at delivery; the city says what it knows of a person before they upgrade", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-upgrade-one-"));
+  ports = [await freePort(), await freePort()];
+  writeKeep(join(dir, "KEEP"), old);
+  mkdirSync(join(dir, "data"), { recursive: true });
+  writeFileSync(join(dir, "roster.json"), JSON.stringify(old.roster));
+  await start();
+  const first = await report();
+  const { founder, curator, resident, visitor } = old.people;
+  const person = async (id: string): Promise<Record<string, unknown>> =>
+    (await (await fetch(`${origin}/.well-known/pol-upgrade/person/${id}`)).json()) as Record<string, unknown>;
+  const linkOf = async (id: string): Promise<unknown> => (await fetch(`${origin}/.well-known/pol-upgrade/link/${id}`)).json();
+  const row = (id: string) => first.people.find((p) => p.id === id);
+
+  // Asked with no identity at all: the name V0.2 knew, the roster's word, the records to sign again, the old short name.
+  expect(await person(curator.id)).toEqual({
+    id: curator.id,
+    name: "策展人",
+    member: true,
+    roles: ["curator"],
+    records: (row(curator.id)?.convert ?? 0) + (row(curator.id)?.waiting ?? 0),
+    waiting: row(curator.id)?.waiting,
+    office: 0,
+    handle: { name: "curator", id: old.ids["handle-curator"], at: expect.any(Number) },
+    link: { state: "none" },
+  });
+  expect((await person(curator.id)).records).toBeGreaterThan(3);
+  // The resident asked for the curator's name first and was not given it: theirs is the one they got.
+  expect(await person(resident.id)).toMatchObject({
+    name: null,
+    member: true,
+    roles: [],
+    handle: { name: "resident", id: old.ids["handle-resident"] },
+  });
+  // The founder gave their name back; a visitor is not on the roster.
+  expect(await person(founder.id)).toMatchObject({ member: true, roles: ["coordinator"], handle: null });
+  expect(await person(visitor.id)).toMatchObject({ member: false, roles: [], handle: null, link: { state: "none" } });
+  // Someone V0.2 never knew: nothing, and no error.
+  expect(await person("f".repeat(64))).toEqual({
+    id: "f".repeat(64),
+    name: null,
+    member: false,
+    roles: [],
+    records: 0,
+    waiting: 0,
+    office: 0,
+    handle: null,
+    link: { state: "none" },
+  });
+  expect((await fetch(`${origin}/.well-known/pol-upgrade/person/not-an-id`)).status).toBe(404);
+
+  // The resident upgrades: the city links their old identity to that DID, and says with which key.
+  const did = await upgrade(resident);
+  const linked = { state: "linked", did, key: resident.signer.pub };
+  await vi.waitFor(async () => expect(await linkOf(resident.id)).toEqual(linked), { timeout: 10_000, interval: 50 });
+  expect((await person(resident.id)).link).toEqual(linked);
+
+  // A second did:zu for the same old identity, with a statement the old key really signed: its link is not kept.
+  const city = cityDid();
+  const other = secretKeySigner(randomSecretKey());
+  const second = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [other.pub] });
+  await submitOperation(directory, second.did, second.op);
+  const now = Date.now();
+  const body = fromBody(resident.id, await successorStatement(resident.signer, resident.id, second.did, now));
+  const header = await signRecord({ by: second.did, to: city, type: FROM_TYPE, key: resident.id, at: now, body: bodyCid(body) }, other);
+  expect(await send([{ header, body }])).toEqual(["deny"]);
+  const storage = host?.ctx.get("records")?.storage;
+  expect(storage?.existing(second.did)?.atPath(FROM_TYPE, resident.id) ?? []).toEqual([]);
+  expect(await linkOf(resident.id)).toEqual(linked);
+
+  // The DID that holds the link may deliver its own again: the same record, and one that follows it.
+  const [mine] = storage?.existing(did)?.atPath(FROM_TYPE, resident.id) ?? [];
+  expect(mine).toBeDefined();
+  const again = fromBody(resident.id, await successorStatement(resident.signer, resident.id, did, now + 1));
+  const next = await signRecord(
+    {
+      by: did,
+      to: city,
+      type: FROM_TYPE,
+      key: resident.id,
+      at: Number(mine?.header.at) + 1,
+      prev: [recordCid(mine?.header as Header)],
+      body: bodyCid(again),
+    },
+    resident.signer,
+  );
+  expect(await send([{ header: next, body: again }])).toEqual(["ok"]);
+  await vi.waitFor(async () => expect(await linkOf(resident.id)).toEqual(linked), { timeout: 10_000, interval: 50 });
+  // An old identity with no link that holds is anyone's first: the visitor's is kept.
+  const visitorDid = await upgrade(visitor);
+  await vi.waitFor(async () => expect(await linkOf(visitor.id)).toMatchObject({ state: "linked", did: visitorDid }), {
+    timeout: 10_000,
+    interval: 50,
+  });
 }, 60_000);

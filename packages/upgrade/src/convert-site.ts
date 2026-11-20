@@ -47,7 +47,7 @@ export const SITE_CONVERTED: readonly string[] = ["site/tree", "id/handle"];
 export const SITE_WRITES = ["site/page", "site/index", "garden/name", "pod/show", "pod/episode"] as const;
 
 /** V0.3's names (packages/garden host.ts NAME, RESERVED), and V0.2's reserved ones (server/names.py RESERVED). */
-const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
+export const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const RESERVED: ReadonlySet<string> = new Set([
   ...["admin", "city", "pol", "polis", "root", "www", "zu"],
   ...["administrator", "system", "official", "support", "help", "security", "operator", "moderator"],

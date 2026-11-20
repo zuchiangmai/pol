@@ -2,7 +2,9 @@
 // everyone's records verify and are archived, the did:webvh people's version
 // 3 records with them; people who moved to did:webvh are linked from the
 // did:webvh logs V0.2 kept and admitted; a device left behind on a rotated
-// key is refused, and says why.
+// key is refused, and says why; once the person is linked, that device is
+// told their old identity is taken, and a link it signs all the same is not
+// kept (one old identity, one did:zu).
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -28,7 +30,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { continueAs, type UpgradeService } from "../src/device.ts";
+import { choose, continueAs, type UpgradeService, zuPubOf } from "../src/device.ts";
 import type { Report } from "../src/host.ts";
 import { ARCHIVE_TYPE, FROM_TYPE, fromBody, readArchive, successorStatement } from "../src/records.ts";
 import { copyKeep, ids, type KeyringRole, keyrings, lines, oldIdentityOf, people, roster, signerOf, v02City } from "./v02city.ts";
@@ -190,13 +192,14 @@ test("people on did:webvh are linked from V0.2's logs and admitted; a device on 
     { timeout: 10_000, interval: 50 },
   );
   expect(cities().state(cityDid()).residents.has(stale)).toBe(false);
-  expect(await linkOf(people["webvh-a"])).toEqual({ state: "linked", did: a });
-  expect(await linkOf(people["webvh-b"])).toEqual({ state: "linked", did: b });
+  // With the key that signed the link, so a device can tell its own link from another's.
+  expect(await linkOf(people["webvh-a"])).toEqual({ state: "linked", did: a, key: signerOf("webvh-a").pub });
+  expect(await linkOf(people["webvh-b"])).toEqual({ state: "linked", did: b, key: signerOf("webvh-b").pub });
   expect(await linkOf(people["coordinator-a"])).toEqual({ state: "none" });
 }, 30_000);
 
 /** A person's device, as the device bundle boots it, its upgrade row reading the V0.2 city from the roster. */
-async function device(name: string, role: KeyringRole): Promise<{ upgrade: UpgradeService; did: string }> {
+async function device(name: string): Promise<{ app: App; upgrade: UpgradeService }> {
   const layer: Layer = {
     source: "test",
     patches: [
@@ -215,29 +218,45 @@ async function device(name: string, role: KeyringRole): Promise<{ upgrade: Upgra
     modules: { ...deviceModules, "@pol/upgrade/device": () => import("../src/device.ts") },
   });
   devices.push(app);
-  const old = await oldIdentityOf(role);
-  const c = await continueAs(old);
-  if (c.genesis) await submitOperation(directory, c.did, c.genesis);
-  app.ctx.get("keys")?.load({ did: c.did, signer: secretKeySigner(c.secret) });
   const upgrade = app.ctx.get("upgrade") as UpgradeService;
-  await upgrade.link(old, cityDid());
   await vi.waitFor(async () => expect(await upgrade.v02CityOf(cityDid())).toBe(v02City()), { timeout: 15_000, interval: 100 });
-  return { upgrade, did: c.did };
+  return { app, upgrade };
 }
 
-test("a device left behind on a rotated key signs none of the person's V0.2 records; the device on the current key does", async () => {
+test("once the person is linked: the device on the current key takes the same did:zu and signs their records; one left behind on a rotated key is told it is taken, and a link it signs is not kept", async () => {
   await report();
-  const stale = await device("stale", "webvh-b-before-rotation");
-  const refused = await stale.upgrade.carryOver(people["webvh-b"], cityDid(), lines());
-  expect(refused).toMatchObject({ written: 0, refused: "key-not-current" });
-  // The city's word on the person's links: refused for this device's key (or linked, through another device of theirs).
-  await vi.waitFor(async () => expect(["linked", "refused"]).toContain((await stale.upgrade.linkStatus(people["webvh-b"]))?.state), {
-    timeout: 10_000,
-    interval: 100,
-  });
-  const current = await device("current", "webvh-b");
+  const linked = (await linkOf(people["webvh-b"])) as { did: string };
+
+  // The device on the current key asks the city first, as the shell does: a checked link with this key, so the same DID again.
+  const current = await device("current");
+  const now = await oldIdentityOf("webvh-b");
+  const found = await current.upgrade.find(cityDid(), now.id, await zuPubOf(now));
+  expect(found).toMatchObject({ reached: true, linked: { did: linked.did, key: signerOf("webvh-b").pub } });
+  expect(choose(now.id, await zuPubOf(now), found)).toEqual({ kind: "same", did: linked.did });
+  const again = await continueAs(now, found.verified);
+  expect(again).toMatchObject({ did: linked.did });
+  expect(again.genesis).toBeUndefined();
+  current.app.ctx.get("keys")?.load({ did: again.did, signer: secretKeySigner(again.secret) });
+  // Its link is the one the city holds already: nothing new is signed for it.
+  expect(await current.upgrade.link(now, cityDid())).toBe(false);
   const carried = await current.upgrade.carryOver(people["webvh-b"], cityDid(), lines());
   expect(carried.refused).toBeUndefined();
   expect(carried.written).toBeGreaterThan(0);
   expect(new Set(carried.plan.done.map((c) => c.type))).toContain("arc/item");
+
+  // The device left behind asks too: the city links the old identity to a DID its key did not sign for. Nothing is made.
+  const stale = await device("stale");
+  const before = await oldIdentityOf("webvh-b-before-rotation");
+  const theirs = await stale.upgrade.find(cityDid(), before.id, await zuPubOf(before));
+  expect(choose(before.id, await zuPubOf(before), theirs)).toEqual({ kind: "taken", did: linked.did });
+
+  // Were it to make a did:zu all the same, the host keeps no second DID's link for the old identity: "deny" at delivery.
+  const made = await continueAs(before);
+  await submitOperation(directory, made.did, made.genesis as never);
+  stale.app.ctx.get("keys")?.load({ did: made.did, signer: secretKeySigner(made.secret) });
+  await expect(stale.upgrade.link(before, cityDid())).rejects.toMatchObject({ name: "RecordError", word: "deny" });
+  // Nothing of the person's is signed under it, and the city's word is still the first DID.
+  expect(await stale.upgrade.carryOver(people["webvh-b"], cityDid(), lines())).toMatchObject({ written: 0, refused: "not-a-link" });
+  expect(await stale.upgrade.linkStatus(people["webvh-b"])).toEqual({ state: "linked", did: linked.did, key: signerOf("webvh-b").pub });
+  expect(host?.ctx.get("records")?.storage.existing(made.did)?.atPath(FROM_TYPE, people["webvh-b"]) ?? []).toEqual([]);
 }, 60_000);
