@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Puts the committed HEAD of pol on https://polis2.exe.xyz, the second test city of one page, several cities
-# (zumind 0157). Its directory and city index are the preview's: the page is built with
-# VITE_DIRECTORY=https://polis.exe.xyz/directory. Each release gets its own directory; /srv/pol points to the
+# (zumind 0157). Its directory and city index are the test environment's: the page is built with
+# VITE_DIRECTORY=https://devplc.zuzalu.ink. Each release gets its own directory; /srv/pol points to the
 # current one, and /srv/pol-data stays across releases. Needs ssh to polis2.exe.xyz (README.md).
 set -euo pipefail
 
 HOST=polis2.exe.xyz
 SITE=https://polis2.exe.xyz
-DIRECTORY=https://polis.exe.xyz/directory
+DIRECTORY=https://devplc.zuzalu.ink
 NODE_VERSION=v22.23.4
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)

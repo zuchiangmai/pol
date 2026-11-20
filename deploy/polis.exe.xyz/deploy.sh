@@ -7,6 +7,8 @@ set -euo pipefail
 
 HOST=polis.exe.xyz
 SITE=https://polis.exe.xyz
+# The test environment's did:zu directory (deploy/devplc.zuzalu.ink), with the city index at /cities.
+DIRECTORY=https://devplc.zuzalu.ink
 NODE_VERSION=v22.23.4
 # The iroh relay: the version the device's iroh is built with, and the SHA-256
 # of the release's archives on GitHub (n0-computer/iroh, v1.3.0), as
@@ -26,7 +28,7 @@ release=/srv/pol-releases/$sha
 
 echo "== the page, built for $SITE"
 npm run build:market
-VITE_DIRECTORY="$SITE/directory" npx vite build apps/web --outDir dist --emptyOutDir
+VITE_DIRECTORY="$DIRECTORY" npx vite build apps/web --outDir dist --emptyOutDir
 
 echo "== release $sha"
 ssh "$HOST" "sudo mkdir -p /srv/pol-releases /srv/pol-data && sudo chown exedev:exedev /srv/pol-releases /srv/pol-data && rm -rf $release && mkdir -p $release"

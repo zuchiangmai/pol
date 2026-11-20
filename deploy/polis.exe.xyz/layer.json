@@ -2,29 +2,9 @@
   "source": "polis.exe.xyz",
   "patches": [
     {
-      "op": "config",
-      "id": "devdir",
-      "config": {
-        "port": 4101,
-        "hostname": "127.0.0.1",
-        "file": "/srv/pol-data/directory.jsonl"
-      }
-    },
-    {
       "op": "disabled",
-      "id": "city-index",
-      "disabled": false
-    },
-    {
-      "op": "config",
-      "id": "city-index",
-      "config": {
-        "directory": "http://127.0.0.1:4101",
-        "port": 4103,
-        "hostname": "127.0.0.1",
-        "file": "/srv/pol-data/cities.json",
-        "via": { "https://polis.exe.xyz": "http://127.0.0.1:4100" }
-      }
+      "id": "devdir",
+      "disabled": true
     },
     {
       "op": "config",
@@ -40,7 +20,7 @@
       "id": "did",
       "config": {
         "data": "/srv/pol-data",
-        "directory": "http://127.0.0.1:4101",
+        "directory": "https://devplc.zuzalu.ink",
         "dev": false
       }
     },

@@ -1,6 +1,6 @@
 # polis.exe.xyz
 
-pol 的公开预览：设备页面、主机、开发用的 did:zu 目录，同在 https://polis.exe.xyz 一个源下。机器在 exe.dev，名字 `polis`（exe.dev 的机器名至少 5 个字符，`pol` 建不了）。标签 `zuzalu`，另加 `seas4`：本机的 SSH 钥匙只认 `seas4`。
+pol 的公开预览：设备页面和主机，同在 https://polis.exe.xyz 一个源下；did:zu 目录和城的索引是测试环境的 https://devplc.zuzalu.ink（`deploy/devplc.zuzalu.ink/`）。机器在 exe.dev，名字 `polis`（exe.dev 的机器名至少 5 个字符，`pol` 建不了）。标签 `zuzalu`，另加 `seas4`：本机的 SSH 钥匙只认 `seas4`。
 
 ## 上线
 
@@ -31,8 +31,7 @@ deploy/polis.exe.xyz/deploy.sh
 | `/.well-known/` | 主机：`pol --profile dev --patch deploy/polis.exe.xyz/layer.json`，systemd 单元 `pol` |
 | `/.well-known/pol-near` | 主机的在地传输（`near` 一行）。nginx 把 exe.dev 代理给的 `X-Forwarded-For` 原样转过去：主机凭它的最后一段认设备在哪个网络。`/.well-known/pol-near/_access` 对外是 404，只有本机的中继直接问主机 |
 | `/relay`、`/ping` | 在地传输的 iroh 中继：systemd 单元 `pol-iroh-relay`，听 `127.0.0.1:3340`，配置是现在这一份的 `iroh-relay.toml`，每来一个端点先问主机的 `_access` |
-| `/directory/` | dev profile 里的内存目录 |
-| `/directory/cities` | 城的索引（`city-index` 一行，听 `127.0.0.1:4103`，zumind 0153）：读上面这个目录的 `/export`，到每座城的网站核对 `pol-city`，按名字和网址搜城；读到哪里记在 `/srv/pol-data/cities.json` |
+| `/directory/…` | 308 到 `https://devplc.zuzalu.ink/…`：2026-11-20 以前构建的页面还问这里，登记的身份照样进测试目录 |
 
 ## iroh 中继
 
@@ -40,6 +39,6 @@ deploy/polis.exe.xyz/deploy.sh
 
 ## 限制
 
-- 目录的每条操作记在 `/srv/pol-data/directory.jsonl`，服务重启时照原样核对后收回，身份不会丢。正式目录（plc.zuzalu.ink）不用在这里。
+- 2026-11-20 起主机和页面都用测试目录 https://devplc.zuzalu.ink，开发目录 `devdir` 和城的索引这一行关了。原来的目录里的每条操作（`/srv/pol-data/directory.jsonl`，留着没删）那天照原样送进了测试目录，身份都还在。正式目录（plc.zuzalu.ink）不用在这里。
 - `layer.json` 关了主机的 dev：不收 did:web:localhost，也没有 .localhost 句柄。
 - 主机运营一座城（`cities`）：钥匙在 `/srv/pol-data/city.json`，第一次启动时生成，跨版本保留。准入是 `open`：申请加入就准入，只为预览，正式的城不这样开；这是城的名片上入城方式的初始值，之后协调者在大使馆的「入城」里改。城名 `zutest` 和城任命的第一位协调者写在 `layer.json` 的 `name`、`appoint` 里（zumind 0141）；`appoint` 只任命，从名单里拿掉不会卸任。`name` 只给还没有名字的城起名；城有了名字以后，改名、简介和标志由协调者在大使馆的「城的资料」里改（`pol/card`，城再签一条 `pol/city`）。

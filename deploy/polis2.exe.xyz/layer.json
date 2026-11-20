@@ -20,7 +20,7 @@
       "id": "did",
       "config": {
         "data": "/srv/pol-data",
-        "directory": "https://polis.exe.xyz/directory",
+        "directory": "https://devplc.zuzalu.ink",
         "dev": false
       }
     },
