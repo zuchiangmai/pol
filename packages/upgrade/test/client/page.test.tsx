@@ -3,17 +3,18 @@
 // The upgrade's page as the device's page runs it (zumind 整理/2026-11-20-前端质量标准.md,
 // rule 22): the page profile through the loader, the upgrade row as the device
 // bundle has it, its table of steps asked for as the shell asks, and the React
-// layer drawing the row's guide with the view of this package. With no way to
-// the city at all (zumind 0143) the page opens, shows the identity V0.2 left,
-// and makes nothing; an old recovery key is read on its own page; and when the
-// row is unloaded its page is gone.
+// layer drawing the row's guide with the view of this package, in `main` at
+// the shell's /upgrade and /upgrade/key (packages/ui pages), under the frame
+// the renderer mounts as the page does. With no way to the city at all
+// (zumind 0143) the page opens, shows the identity V0.2 left, and makes
+// nothing; an old recovery key is read on its own page; and when the row is
+// unloaded its page is gone.
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/device";
-import type { Place } from "@pol/ui";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Held } from "../../src/continuity.ts";
@@ -84,10 +85,21 @@ async function start(): Promise<App> {
       { op: "config", id: "garden", config: { origin: nowhere } },
       { op: "config", id: "store", config: { directory: nowhere, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
-      // The rows whose code this test does not carry: the page stands without them.
-      ...["app-services", "app-log", "app-hall", "app-workshop", "app-push", "app-passport", "garden"].map(
-        (id) => ({ op: "disabled", id, disabled: true }) as const,
-      ),
+      // The rows whose code this test does not carry: the page stands without them. The shell's identity side
+      // (ui-identity, and the desktop and 日志 that wait for it) asks the upgrade row for its steps as it starts;
+      // here the test asks instead (steps below), with a side of its own.
+      ...[
+        "app-services",
+        "app-log",
+        "app-hall",
+        "app-workshop",
+        "app-push",
+        "app-passport",
+        "garden",
+        "ui-identity",
+        "ui-desk",
+        "ui-notes",
+      ].map((id) => ({ op: "disabled", id, disabled: true }) as const),
     ],
   };
   page = await boot(profiles.page, [layer], {
@@ -98,19 +110,21 @@ async function start(): Promise<App> {
       "@pol/upgrade/device": () => import("../../src/device.ts"),
     },
   });
-  // The page's addresses are the layout's: the shell registers /upgrade with it (apps/web shell/own-pages.ts), so the
-  // guide's way to its page is the shell's own address.
-  await page.ctx.plugin({
-    name: "shell.pages",
-    inject: ["layout"],
-    apply(ctx: Context) {
-      ctx.layout.page({ key: "upgrade", exact: ["/upgrade", "/upgrade/key"], title: () => undefined });
-    },
-  });
   return page;
 }
 
-/** Asks the row for its steps as the shell does (apps/web identity/wire.ts), with an identity side that keeps keys in memory. */
+/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
+function mounted(ctx: Context): HTMLElement {
+  const box = document.createElement("main");
+  document.body.append(box);
+  ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
+  return box;
+}
+
+/** Where the page is now. */
+const pathOf = (ctx: Context): string => ctx.layout.panelInfo.getSnapshot().path;
+
+/** Asks the row for its steps as the shell does (packages/client/ui-identity wire.ts), with an identity side that keeps keys in memory. */
 function steps(ctx: Context, olds: readonly OldEntry[]): { kept: Held[]; submitted: string[] } {
   const kept: Held[] = [];
   const submitted: string[] = [];
@@ -125,19 +139,17 @@ function steps(ctx: Context, olds: readonly OldEntry[]): { kept: Held[]; submitt
   return { kept, submitted };
 }
 
-function place(path: string): Place & { readonly went: string[] } {
-  const went: string[] = [];
-  return { path, went, go: (to) => went.push(`go:${to}`), to: (to) => went.push(`to:${to}`), home: () => went.push("home") };
-}
-
 const text = (el: Element | null | undefined): string => el?.textContent ?? "";
 
 test("the upgrade row shows its guide, the React layer draws it offline, nothing is made; unloading the row takes the page away", async () => {
   const { ctx, loader } = await start();
   const ui = ctx.get("ui");
-  // Until the shell asks for the steps there is nothing to show.
+  const box = mounted(ctx);
+  // Until the shell asks for the steps there is nothing to show at /upgrade.
   expect(ui?.has(GUIDE)).toBe(false);
-  expect(ui?.surface(GUIDE, place(""))).toBeUndefined();
+  ctx.layout.go("/upgrade");
+  await vi.waitFor(() => expect(box.querySelector(".pol-page")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector(".upg-name")).toBeNull();
 
   const side = steps(ctx, [ADA]);
   expect(ui?.has(GUIDE)).toBe(true);
@@ -149,9 +161,6 @@ test("the upgrade row shows its guide, the React layer draws it offline, nothing
       .map((s) => `${s.plugin} ${s.view}`),
   ).toContain("upgrade upgrade");
 
-  const at = place("");
-  const box = ui?.surface(GUIDE, at) as HTMLElement;
-  document.body.append(box);
   await vi.waitFor(() => expect(text(box.querySelector(".upg-name"))).toBe("Ada"), { timeout: 5000 });
   expect(text(box.querySelector(".v2bar h1"))).toBe("升级你的身份");
   expect(text(box.querySelector(".upg-sub"))).toBe("旧版");
@@ -172,13 +181,15 @@ test("the upgrade row shows its guide, the React layer draws it offline, nothing
   expect(box.querySelector("li.upg-row")).toBeNull();
   // The way back is the desktop.
   (box.querySelector(".v2bar .sq") as HTMLElement).click();
-  expect(at.went).toEqual(["to:/"]);
+  expect(pathOf(ctx)).toBe("/");
 
   // Unloading the row: its view is taken out of the page, and the shell is told there is none.
+  ctx.layout.go("/upgrade");
+  await vi.waitFor(() => expect(box.querySelector(".upg-name")).not.toBeNull(), { timeout: 5000 });
   await loader.update("upgrade", { disabled: true });
-  await vi.waitFor(() => expect(box.querySelector(".v2page")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".upg-name")).toBeNull());
   expect(ui?.has(GUIDE)).toBe(false);
-  expect(ui?.surface(GUIDE, place(""))).toBeUndefined();
+  expect(ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === GUIDE)).toBe(false);
   expect(
     ctx
       .get("views")
@@ -195,9 +206,8 @@ test("an old recovery key is read at /upgrade/key and leads to its identity's ca
   const read = parseOldKey(key);
   const id = "old" in read ? read.old.id : "";
 
-  const at = place("key");
-  const box = ui?.surface(GUIDE, at) as HTMLElement;
-  document.body.append(box);
+  const box = mounted(ctx);
+  ctx.layout.go("/upgrade/key");
   await vi.waitFor(() => expect(text(box.querySelector("h2"))).toBe("输入旧版的恢复密钥"), { timeout: 5000 });
   expect(text(box.querySelector(".v2bar h1"))).toBe("登录");
   const field = box.querySelector("input") as HTMLInputElement;
@@ -207,14 +217,13 @@ test("an old recovery key is read at /upgrade/key and leads to its identity's ca
   field.value = `${key.slice(0, -1)}${key.endsWith("2") ? "3" : "2"}`;
   submit();
   await vi.waitFor(() => expect(text(box.querySelector("[role=alert]"))).toBe("恢复密钥有一位字符不正确，请核对"));
-  expect(at.went).toEqual([]);
+  expect(pathOf(ctx)).toBe("/upgrade/key");
 
   field.value = key;
   submit();
   // The guide asks the shell for /upgrade, where the identity the key gave is on its card.
-  await vi.waitFor(() => expect(at.went).toEqual(["to:/upgrade"]));
+  await vi.waitFor(() => expect(pathOf(ctx)).toBe("/upgrade"));
   expect(field.value).toBe("");
-  ui?.surface(GUIDE, place(""));
   await vi.waitFor(() => expect(box.querySelector("section[data-old]")?.getAttribute("data-old")).toBe(id));
   expect(text(box.querySelector(".upg-name"))).toBe(`${id.slice(0, 8)}…`);
   expect(box.innerHTML).not.toContain(key.slice(13));

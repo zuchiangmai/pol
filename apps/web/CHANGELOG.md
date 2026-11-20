@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.54 — 2026-11-20
+
+- `src/main.ts` 只剩启动（约 150 行）：锁住页面、找出显示哪座城、起 `page` profile，最后照 dsh 的启动 `ctx.inject(["uiRenderer"], …mount(#app))` 把渲染器挂上 `<main id="app">`，整页是一棵 React 树（P1b，zumind 0160）。外壳手写 DOM 的各页原样搬进 `packages/client/` 的 `ui-identity`（身份各页、钥匙、升级接续、存储保留）、`ui-desk`（桌面、磁贴）、`ui-notes`（日志、找不到的页）、`ui-city`（城的面板、状态、顶栏、城的列表），设置、升级、护照、工坊、出品、`/@名字`、应用的数据树页搬进 `@pol/ui` 的 `src/pages/`；`identity/`、`shell/`、`city-status.ts`、`notes.ts`、`keys.ts` 和它们的测试跟着走。九处「整页重画」改成只让那一页重画。
+- `desk.css`：`#app:has(> #desk)` 这类子选择器改成认 `.dom-page`（手写的页外面有一层不占位置的盒子），顶栏 `.dom-page > .v2bar`；宽页由布局标在 `.pol-page[data-wide]` 上（`style.css`），`#app:focus` 挪成布局的 `.pol-page:focus`。样子不变。
+- `config.ts` 去掉 `NOTE_TYPE`（在 `ui-notes`）。测试：`shell-reserved-names` 从起好的 `page` profile 读登记的页；`upgrade-page` 经 `ctx.layout.entriesAt` 核对 `/upgrade`、`/upgrade/key`；`shell-words` 改读搬走以后的文件。
+
 ## 0.6.53 — 2026-11-20
 
 - 加载页不再只靠动画帧让开：`src/landing.ts` 的 `watchExit` 每 250 毫秒按钟问一次（`leaveByClock`），页面画好（或 pol 报没起来）以后，一秒没有帧就让开，有帧也最多再留四秒；有帧时照旧由帧画完落地。浏览器在后台的标签页、被遮住的窗口、Claude 应用的内置浏览器里会停发动画帧，计时器照走：负责人在内置浏览器里切换城时，桌面 2.7 秒已经画好，加载页停在半空，到 39 秒第一次来帧才落地。`quiet`（只铺底色）和 `run`（降落）两条出路都接上，帧和钟谁先判到谁做，只做一次。测试 `test/landing-exit.test.ts`。

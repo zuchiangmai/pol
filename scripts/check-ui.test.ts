@@ -1,6 +1,9 @@
 // check:ui (check-ui.ts) on a made-up repository: an interface plugin that
-// breaks the standard fails it; listed, it passes; an entry that breaks
-// nothing any more fails, and so does one main's list does not have.
+// breaks the standard fails it, a package under packages/client/ as much as
+// an app's src/client/; listed, it passes; an entry that breaks nothing any
+// more fails, and so does one main's list does not have, unless it says the
+// code moved from where main's list has it; and the list is never longer
+// than main's.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,9 +64,64 @@ test("what is listed passes; an entry that breaks nothing any more, or one main'
   rmSync(root, { recursive: true, force: true });
   expect(check(repo({ [PAGE]: CLEAN }, [listed]), [listed])).toEqual([expect.stringContaining("breaks it no more")]);
   rmSync(root, { recursive: true, force: true });
-  expect(check(repo({ [PAGE]: QUERY }, [listed]), [])).toEqual([expect.stringContaining("the list only shrinks")]);
+  expect(check(repo({ [PAGE]: QUERY }, [listed]), [])).toEqual([
+    expect.stringContaining("is not in origin/main's list; the list only shrinks"),
+    expect.stringContaining("1 entries, origin/main's has 0; the list only shrinks"),
+  ]);
   rmSync(root, { recursive: true, force: true });
   // A folder's entry covers what is in it.
   const folder: Exempt = { file: "market/board/src/client/", rule: "dom-query", why: "not rewritten yet" };
   expect(check(repo({ [PAGE]: QUERY }, [folder]), [folder])).toEqual([]);
+});
+
+test("a package under packages/client/ is an interface plugin: all of its src/ is checked as one", () => {
+  const found = check(
+    repo(
+      {
+        "packages/client/ui-x/src/picker.tsx": QUERY,
+        "packages/client/ui-x/src/index.ts": `import { useState } from "react";`,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(found).toEqual([expect.stringMatching(/^packages\/client\/ui-x\/src\/picker\.tsx: dom-query \(standard 6\)/)]);
+});
+
+test("a page drawn by hand is the shell's in packages/client/ as in apps/web; the look's row and a testing helper are not pages", () => {
+  const HAND = `export const page = () => document.createElement("div");`;
+  const found = check(
+    repo(
+      {
+        "apps/web/src/main.ts": HAND,
+        "packages/client/ui-x/src/page.ts": HAND,
+        "packages/client/ui-theme/src/index.ts": HAND,
+        "packages/client/ui-x/src/testing.ts": HAND,
+        "market/board/src/client/index.ts": HAND,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(found.filter((p) => p.includes("hand-dom")).map((p) => p.split(":")[0])).toEqual([
+    "apps/web/src/main.ts",
+    "packages/client/ui-x/src/page.ts",
+  ]);
+});
+
+test("code that moved keeps its entry by saying where it was; the list is never longer than main's", () => {
+  const MOVED = "packages/client/ui-x/src/picker.tsx";
+  const before: Exempt[] = [{ file: PAGE, rule: "dom-query", why: "not rewritten yet" }];
+  const moved: Exempt = { file: MOVED, rule: "dom-query", why: "not rewritten yet", was: PAGE };
+  expect(check(repo({ [MOVED]: QUERY }, [moved]), before)).toEqual([]);
+  rmSync(root, { recursive: true, force: true });
+  // Where it was must be main's entry for the same rule.
+  const elsewhere: Exempt = { ...moved, rule: "dom-query", was: "market/other/src/client/page.tsx" };
+  expect(check(repo({ [MOVED]: QUERY }, [elsewhere]), before)).toEqual([expect.stringContaining("the list only shrinks")]);
+  rmSync(root, { recursive: true, force: true });
+  // One file split in two may keep two entries from its one, as long as the list is not longer for it.
+  const second: Exempt = { file: "packages/client/ui-y/src/picker.tsx", rule: "dom-query", why: "not rewritten yet", was: [PAGE] };
+  expect(check(repo({ [MOVED]: QUERY, [second.file]: QUERY }, [moved, second]), before)).toEqual([
+    expect.stringContaining("2 entries, origin/main's has 1; the list only shrinks"),
+  ]);
 });

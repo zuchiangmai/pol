@@ -1,59 +1,86 @@
-// The upgrade's page in the shell (main.ts): the shell draws nothing of it
-// itself. It has the two addresses, asks the React layer for the view the
-// upgrade row shows (packages/upgrade), and leads there from the welcome and
-// from 登录, only while that row shows its page. main.ts starts the whole page
-// when it is loaded, so this reads its source; the addresses are read from the
-// table the shell registers with the layout (shell/own-pages.ts).
+// @vitest-environment happy-dom
+//
+// The upgrade's page in the shell: the shell draws nothing of it itself. Its
+// two addresses are a page the React layer registers (packages/ui pages),
+// drawn by the view the upgrade row shows (packages/upgrade) in `main`, and by
+// nothing when the row shows none; the address then leads nowhere. The
+// welcome and 登录 lead there only while that row shows its page
+// (packages/client/ui-identity pages.ts, read as source: those pages are drawn
+// by hand until P2 rewrites them).
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { RESERVED_NAMES } from "@pol/device";
-import { pageFor } from "@pol/ui-layout/routes";
+import { boot } from "@pol/boot";
+import { pageModules } from "@pol/bundle-page/modules";
+import { profiles } from "@pol/cli";
+import { deviceModules, RESERVED_NAMES } from "@pol/device";
+import { MISSING_PAGE } from "@pol/ui-layout";
 import { GUIDE } from "@pol/upgrade/device";
+import type { Context } from "cordis";
 import { expect, test } from "vitest";
-import { ownPages } from "../src/shell/own-pages.ts";
 
 const root = join(import.meta.dirname, "../../..");
-const main = readFileSync(join(root, "apps/web/src/main.ts"), "utf8");
-/** The source of one of main.ts's functions, up to the next one at the top level. */
-const fn = (name: string): string => new RegExp(`^async function ${name}\\(.*?^}`, "ms").exec(main)?.[0] ?? "";
+const pages = readFileSync(join(root, "packages/client/ui-identity/src/pages.ts"), "utf8");
+/** The source of one of the identity pages' functions, up to the end of its body. */
+const fn = (name: string): string => new RegExp(`^ {2}async function ${name}\\(.*?^ {2}}`, "ms").exec(pages)?.[0] ?? "";
 
-test("/upgrade and /upgrade/key are routes of their own, drawn by one function, and no app can be published under the name", () => {
-  // Each page's addresses as it registers them, and the function main.ts draws its key with.
-  const draws = Object.fromEntries([...main.matchAll(/^ {2}"?([a-z-]+)"?: (\w+),$/gm)].map((m) => [m[1] ?? "", m[2] ?? ""]));
-  const routes = Object.fromEntries(ownPages(() => []).flatMap((p) => (p.exact ?? []).map((a) => [a, draws[p.key] ?? ""])));
-  expect(routes["/upgrade"]).toBe("upgradePage");
-  expect(routes["/upgrade/key"]).toBe("upgradePage");
-  // Exact routes: an address under them that is not one of the two is not the upgrade's.
-  expect(pageFor("/upgrade/", routes, [], "none")).toBe("upgradePage");
-  expect(pageFor("/upgrade/key", routes, [], "none")).toBe("upgradePage");
-  expect(pageFor("/upgrade/else", routes, [], "none")).toBe("none");
-  expect(RESERVED_NAMES.has("upgrade")).toBe(true);
-});
+/** Nothing answers here: the page starts from what it holds. */
+const NOWHERE = "http://127.0.0.1:9";
+const OFFLINE = {
+  name: "offline",
+  apply(ctx: Context) {
+    ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  },
+};
 
-test("the page is the upgrade row's view, asked of the React layer by the name the row shows it under; with no such view the address leads nowhere", () => {
-  const page = fn("upgradePage");
-  expect(GUIDE).toBe("upgrade");
-  expect(page).toContain(`ui?.surface("${GUIDE}", { path: here().slice("/upgrade/".length)`);
-  expect(page).toContain("if (!surface) return missing(kit, here())(token);");
-  // The shell puts the React layer's box on the page and draws nothing else there.
-  expect(page).toContain("show(token, surface);");
-  expect(page).not.toMatch(/\bh\(/);
+test("/upgrade and /upgrade/key are drawn by the upgrade row's view, nothing else under them is, and no app can be published under the name", async () => {
+  const page = await boot(
+    profiles.page,
+    [
+      {
+        source: "test",
+        patches: [
+          { op: "config", id: "log", config: { level: 0 } },
+          { op: "insert", row: { id: "offline", name: "test-offline" } },
+          ...(["link", "host", "garden"] as const).map((id) => ({ op: "config", id, config: { origin: NOWHERE } }) as const),
+          ...(["store", "places"] as const).map((id) => ({ op: "config", id, config: { directory: NOWHERE, dev: true } }) as const),
+        ],
+      },
+    ],
+    { modules: { ...deviceModules, ...pageModules, "test-offline": async () => OFFLINE } },
+  );
+  try {
+    const layout = page.ctx.layout;
+    /** The entries of `main` that may draw an address, best first. */
+    const drawers = (address: string) => {
+      layout.go(address);
+      return layout.entriesAt(layout.panelInfo.getSnapshot());
+    };
+    expect(GUIDE).toBe("upgrade");
+    const missing = { key: MISSING_PAGE, sub: "" };
+    // The view under the row's name, at "" or "key"; with no such view in main the last one says nothing answers.
+    expect(drawers("/upgrade")).toEqual([{ key: GUIDE, sub: "" }, missing]);
+    expect(drawers("/upgrade/")).toEqual([{ key: GUIDE, sub: "" }, missing]);
+    expect(drawers("/upgrade/key")).toEqual([{ key: GUIDE, sub: "key" }, missing]);
+    // Exact addresses: one under them that is not one of the two is not the upgrade's.
+    expect(drawers("/upgrade/else")).toEqual([missing]);
+    expect(RESERVED_NAMES.has("upgrade")).toBe(true);
+  } finally {
+    await page.dispose();
+  }
 });
 
 test("the welcome leads to the page for someone V0.2 left an identity, 登录 has the old recovery key as a third way, both only while the row shows its page", () => {
   const welcome = fn("welcome");
-  expect(welcome).toContain('device.ctx.get("ui")?.has("upgrade")');
+  expect(welcome).toContain('ui()?.has("upgrade")');
   expect(welcome).toContain('layout.go("/upgrade", { replace: true })');
   // Coming back from the page is not led there again: the plain welcome has the other ways in.
   expect(welcome).toContain('at().from !== "/upgrade"');
-  expect(main).not.toContain("continue-page");
-  expect(main).not.toContain("continuePage");
+  expect(pages).not.toContain("continue-page");
+  expect(pages).not.toContain("continuePage");
 
   const receive = fn("receive");
-  expect(receive).toContain(
-    'device.ctx.get("ui")?.has("upgrade") && choice(tId("我有旧版的恢复密钥"), tId("从旧版迁移身份"), "/upgrade/key", false)',
-  );
+  expect(receive).toContain('ui()?.has("upgrade") && choice(tId("我有旧版的恢复密钥"), tId("从旧版迁移身份"), "/upgrade/key", false)');
   expect(receive.indexOf('"/recover"')).toBeLessThan(receive.indexOf('"/upgrade/key"'));
 });
 

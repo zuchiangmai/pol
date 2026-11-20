@@ -1,42 +1,63 @@
 // Where the page is, and the moves between pages, as dsh's `ui-layout` row
-// gives them (ARCHITECTURE.md "React 层"): the service `ctx.layout`.
+// gives them (ARCHITECTURE.md "React 层"): the service `ctx.layout`. The row
+// itself (client/index.ts) provides this service and occupies `root` with the
+// frame (client/frame.tsx), as dsh's AppFrame does.
 //
 // Taken from dsh: the service's name and its place (the layout row owns
 // navigation); `panelInfo`, a source of where the page is, which the row puts
 // on the root as the hook `usePanelInfo` (`ctx.slots.provideRoot`), with the
-// action `go`; and the page as a key, `activePanelId`, that the frame will
-// draw out of the keyed slot `main`.
+// actions `go` and `toast`; and the page as a key, `activePanelId`, that the
+// frame draws out of the keyed slot `main`.
 //
 // pol's own, because dsh's layout has none of it: dsh selects a panel by its
 // id and keeps no address, while pol's pages are addresses kept with the
 // History API (routes.ts), which people share and V0.2 left behind. So a page
 // registers its addresses (`page`), an effect of the plugin that registers
-// them, gone when it unloads; this service says which page an address is,
-// turns old addresses into pol's (addresses.ts), strips or keeps the shown
-// city's prefix (place.ts), keeps `{ from, y }` in each history entry
-// (back.ts), and takes the shell's same-origin links and the browser's back
+// them, gone when it unloads; this service says which page an address is and
+// which entries of `main` draw it (`entriesAt`), turns old addresses into
+// pol's (addresses.ts), strips or keeps the shown city's prefix (place.ts),
+// keeps `{ from, y }` in each history entry (back.ts), and takes the shell's
+// same-origin links, the views' way home (`data-home`) and the browser's back
 // and forward. An installed app's own page is at its short name or its ID
 // without registering anything: where it is follows the apps on the device.
-//
-// This row draws nothing and does not take `root` yet: until the frame is
-// React (P1b), apps/web main.ts draws each page by its key, and keeps the
-// title, the focus, what a screen reader is told and the scroll position.
+// A page that draws itself after it is put on the page (the shell's pages
+// drawn by hand, packages/ui dom-page.tsx) says so (`later`) and says when it
+// has drawn (`landed`): only then is the page scrolled, focused and named.
 
+import { cell } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type AppsService, cityInPath, RESERVED_NAMES } from "@pol/device";
 import type { Source } from "@pol/ui";
+import { domain, appTitle as titleOfApp } from "@pol/ui/words";
 import { type Context, Service } from "cordis";
-import { type Address, type AppAt, appAt, appBase, type Lead, leadOf } from "./addresses.ts";
+import { type Address, type AppAt, appAt, appBase, appTitle, type Lead, leadOf } from "./addresses.ts";
 import { arriving, back, cameFrom, leaving } from "./back.ts";
+import type { Missing, PanelInfo } from "./panel.ts";
 import { pathIn, pathOut } from "./place.ts";
 import { keepsInShell, legacyPath, pageFor, scrollOf } from "./routes.ts";
+import { type Said, type Sayer, sayer } from "./said.ts";
 import { VERSION } from "./version.ts";
+
+export type { Missing, PanelInfo } from "./panel.ts";
+
+const tShell = domain("pol-shell");
 
 declare module "cordis" {
   interface Context {
     layout: LayoutService;
   }
 }
+
+/** One entry of `main` that may draw an address, and the `sub` it is given there (the owner's share). */
+export interface Drawn {
+  readonly key: string;
+  readonly sub: string;
+}
+
+/** The entry of `main` that says no page answers an address (packages/client/ui-notes). */
+export const MISSING_PAGE = "shell.missing";
+/** The entry of `main` that draws an installed app with no page of its own in `main`: its data tree (packages/ui pages). */
+export const APP_PAGE = "shell.app";
 
 /** A page's addresses, as the page registers them (layout.page). */
 export interface PageSpec {
@@ -50,39 +71,26 @@ export interface PageSpec {
   readonly title: (path: string) => string | undefined;
   /** Whether the page is drawn wide. */
   readonly wide?: boolean;
+  /**
+   * Which entries of `main` draw the page at an address, the first one registered drawing it; by default the entry
+   * under the page's own key, given what follows the page's address. A page drawn by another plugin's view names it.
+   */
+  readonly draws?: (at: PanelInfo) => readonly Drawn[];
 }
 
-/** Why no page answers an address. */
-export type Missing =
-  /** One of V0.2's apps, not on this device: it may still come, or be installed from the workshop. */
-  | { readonly kind: "app"; readonly name: string; readonly title: string }
-  /** It carried something only V0.2 could read: an old invitation, a proof, the garden square. */
-  | { readonly kind: "gone" }
-  /** Nothing answers to it. */
-  | { readonly kind: "none" };
-
-/** Where the page is. The same object until the address, the pages or the apps change. Named after dsh's PanelInfo. */
-export interface PanelInfo {
-  /** The page the address is: a registered page's key, or an installed app's short name; null when nothing here answers it. */
-  readonly activePanelId: string | null;
-  /** The installed app whose own page the address is, by its ID; null for any other page. */
-  readonly app: string | null;
-  /** What follows the page's own address: the rest after a page's prefix or an app's base; "" at an exact page. */
-  readonly rest: string;
-  /** Why no page answers, when none does. */
-  readonly missing: Missing | null;
-  /** The path as the pages read it: without the shown city's prefix. */
-  readonly path: string;
-  readonly search: string;
-  readonly hash: string;
-  /** Where this page was opened from (a path of the shell's, with its search); undefined when it was opened from outside. */
-  readonly from: string | undefined;
-  /** One more for each move to a page: going to an address, back or forward. An address replaced in place is the same move. */
-  readonly move: number;
-  /** Whether that move came from another page of the shell; false for the page's first drawing. */
-  readonly moved: boolean;
-  /** Where the page is to be scrolled to once drawn: where it was left, going back to it; else the top. */
-  readonly y: number;
+/** What follows an app's base, as its page reads it: the parts after the base, each decoded ("notes/1"). */
+function appSub(rest: string): string {
+  return rest
+    .split("/")
+    .slice(1)
+    .map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    })
+    .join("/");
 }
 
 export interface GoOptions {
@@ -148,6 +156,10 @@ export class LayoutService extends Service {
 
   /** dsh's panelInfo: where the page is. The root's hook usePanelInfo reads it. */
   readonly panelInfo: Source<PanelInfo>;
+  /** The line at the foot of the page (said.ts), which the frame's toast entry reads. */
+  readonly said: Source<Said>;
+  /** The move (PanelInfo.move) whose page has last drawn: the frame scrolls, focuses and names a page once it has. */
+  readonly landing: Source<number>;
 
   // What changes is kept in one object: a service reached through another plugin's ctx is an object derived from
   // this one, and a field set there would not be set here.
@@ -157,12 +169,28 @@ export class LayoutService extends Service {
     readonly pages: PageSpec[];
     readonly listeners: Set<() => void>;
     snapshot: PanelInfo;
+    readonly sayer: Sayer;
+    readonly landing: ReturnType<typeof cell<number>>;
+    /** The entries of `main` that say themselves when they have drawn (later). */
+    readonly later: Map<string, number>;
   };
 
   constructor(ctx: Context, config: LayoutConfig = { prefix: "" }) {
     super(ctx, "layout");
-    const m: LayoutService["m"] = { prefix: config.prefix, pages: [], listeners: new Set(), snapshot: START };
+    const said = cell<Said>({ text: "", bad: false, show: false });
+    const m: LayoutService["m"] = {
+      prefix: config.prefix,
+      pages: [],
+      listeners: new Set(),
+      snapshot: START,
+      sayer: sayer(said),
+      landing: cell(-1),
+      later: new Map(),
+    };
     this.m = m;
+    this.said = { getSnapshot: said.getSnapshot, subscribe: said.subscribe };
+    this.landing = { getSnapshot: m.landing.getSnapshot, subscribe: m.landing.subscribe };
+    ctx.effect(() => () => m.sayer.stop(), "ui-layout.said");
     this.panelInfo = {
       getSnapshot: () => m.snapshot,
       subscribe: (listener) => {
@@ -171,6 +199,8 @@ export class LayoutService extends Service {
       },
     };
     if (typeof location === "undefined") return;
+    // Where a page was scrolled to is the layout's to restore (back.ts), not the browser's.
+    history.scrollRestoration = "manual";
 
     // An address that names a city the page does not show (one that is the page's own, or one that could not be found)
     // loses the name (zumind 0157). Only as the page opens: a link to another city's page loads the page there.
@@ -179,10 +209,18 @@ export class LayoutService extends Service {
     this.update(0, false, 0);
 
     const go = (address: string): void => this.go(address);
+    const toast = (text: string, bad = false): void => this.toast(text, bad);
     ctx.effect(() => {
       const onPop = (event: PopStateEvent): void => this.update(m.snapshot.move + 1, true, scrollOf(event.state));
       // A link to a page of the shell, in the shell or in what an app draws, moves without loading the page again.
       const onClick = (event: MouseEvent): void => {
+        if (event.defaultPrevented) return;
+        // A view's way back to the desktop is marked data-home (packages/ui README.md), as V0.2's views mark it.
+        if ((event.target as Element | null)?.closest?.("[data-home]")) {
+          event.preventDefault();
+          go("/");
+          return;
+        }
         const link = (event.target as Element | null)?.closest?.("a[href]");
         if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented) return;
         const click = {
@@ -212,8 +250,73 @@ export class LayoutService extends Service {
     ctx.on("internal/service", (name) => {
       if (name === "apps") again();
     });
-    // dsh's standard hook and action on the root: usePanelInfo, and go to move to an address.
-    ctx.slots.provideRoot({ hooks: { panelInfo: this.panelInfo }, props: { go } });
+    // dsh's standard hook and the actions on the root: usePanelInfo, go to move to an address, toast to say a line.
+    ctx.slots.provideRoot({ hooks: { panelInfo: this.panelInfo }, props: { go, toast } });
+  }
+
+  /** Says one line at the foot of the page; `bad` for bad news, which stays longer. */
+  toast(text: string, bad = false): void {
+    this.m.sayer.say(text, bad);
+  }
+
+  /**
+   * An entry of `main` that draws itself after it is put on the page (the shell's pages drawn by hand) says so, for
+   * as long as the calling plugin stays loaded: the frame then waits for its `landed` before it scrolls, focuses and
+   * names the page.
+   */
+  later(key: string): () => void {
+    const { later } = this.m;
+    return this.ctx.effect(() => {
+      later.set(key, (later.get(key) ?? 0) + 1);
+      return () => {
+        const n = (later.get(key) ?? 1) - 1;
+        if (n > 0) later.set(key, n);
+        else later.delete(key);
+      };
+    }, `layout.later(${key})`);
+  }
+
+  /** Whether the entry under `key` says itself when it has drawn (later). */
+  late(key: string): boolean {
+    return this.m.later.has(key);
+  }
+
+  /** The page of the move now on the page has drawn. Said again, it changes nothing. */
+  landed(): void {
+    this.m.landing.set(this.m.snapshot.move);
+  }
+
+  /**
+   * The entries of `main` that may draw the page at `info`, best first, the page that says nothing answers last: an
+   * installed app's own page, else its data tree; a registered page's (its `draws`, else its own key).
+   */
+  entriesAt(info: PanelInfo): readonly Drawn[] {
+    const missing: Drawn = { key: MISSING_PAGE, sub: "" };
+    if (info.missing !== null || info.activePanelId === null) return [missing];
+    if (info.app !== null) return [{ key: info.activePanelId, sub: appSub(info.rest) }, { key: APP_PAGE, sub: info.rest }, missing];
+    const spec = this.m.pages.find((page) => page.key === info.activePanelId);
+    if (!spec) return [missing];
+    return [...(spec.draws?.(info) ?? [{ key: spec.key, sub: info.rest }]), missing];
+  }
+
+  /** The name of the page at `info` in the person's words, for the tab and for screen readers; undefined: the city's own name. */
+  titleOf(info: PanelInfo): string | undefined {
+    const lost = info.missing;
+    if (lost?.kind === "app") return appTitle(lost.name);
+    if (lost?.kind === "gone") return tShell("旧版的地址");
+    if (lost !== null || info.activePanelId === null) return tShell("找不到这一页");
+    if (info.app !== null) {
+      const app = this.apps()?.find((a) => a.id === info.app);
+      return app ? titleOfApp(app.name, (app as { readonly title?: string }).title ?? app.name) : undefined;
+    }
+    return this.m.pages.find((page) => page.key === info.activePanelId)?.title(info.path);
+  }
+
+  /** Whether the page at `info` is drawn wide: an installed app's, or a page registered wide. */
+  wideAt(info: PanelInfo): boolean {
+    if (info.missing !== null) return false;
+    if (info.app !== null) return true;
+    return this.m.pages.find((page) => page.key === info.activePanelId)?.wide === true;
   }
 
   /**
@@ -379,6 +482,8 @@ export class LayoutService extends Service {
       y,
     };
     if (same(next, m.snapshot)) return;
+    // On another page, a confirmation said on the last one goes (said.ts).
+    if (next.move !== m.snapshot.move) m.sayer.moved();
     m.snapshot = next;
     for (const listener of [...m.listeners]) listener();
   }

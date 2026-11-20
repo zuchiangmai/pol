@@ -1,108 +1,8 @@
 [
   {
-    "file": "apps/web/src/city-status.ts",
-    "rule": "hand-dom",
-    "why": "城的面板和状态行是手写 DOM（含登录与注册那一轮的 lineOf、draw）；P2「城的面板和状态」用 React 重写（ui-city）"
-  },
-  {
-    "file": "apps/web/src/city-status.ts",
-    "rule": "web-page",
-    "why": "城的面板和状态；P2 搬进 ui-city"
-  },
-  {
     "file": "apps/web/src/config.ts",
     "rule": "web-page",
     "why": "页面的配置；P1 时看留在启动还是搬走"
-  },
-  {
-    "file": "apps/web/src/identity/dom.ts",
-    "rule": "hand-dom",
-    "why": "身份页的 DOM 小工具；P2「身份」重写后删"
-  },
-  {
-    "file": "apps/web/src/identity/dom.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/key-flow.ts",
-    "rule": "hand-dom",
-    "why": "登录与注册那一轮的恢复密钥三屏，手写 DOM；P2「身份」用 React 重写"
-  },
-  {
-    "file": "apps/web/src/identity/key-flow.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/kit.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/link-check.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/link-pages.ts",
-    "rule": "hand-dom",
-    "why": "登录与注册那一轮的扫码三步，手写 DOM；P2「身份」用 React 重写"
-  },
-  {
-    "file": "apps/web/src/identity/link-pages.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/me-name.ts",
-    "rule": "hand-dom",
-    "why": "「我」的名字，手写 DOM；P2「身份」用 React 重写"
-  },
-  {
-    "file": "apps/web/src/identity/me-name.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/recover-page.ts",
-    "rule": "hand-dom",
-    "why": "登录与注册那一轮的找回页，手写 DOM；P2「身份」用 React 重写"
-  },
-  {
-    "file": "apps/web/src/identity/recover-page.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/recovery.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/save-card.ts",
-    "rule": "hand-dom",
-    "why": "保存恢复密钥的卡片，手写 DOM；P2「桌面」用 React 重写"
-  },
-  {
-    "file": "apps/web/src/identity/save-card.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/settings-api.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/identity/wire.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
-    "file": "apps/web/src/keys.ts",
-    "rule": "web-page",
-    "why": "本机钥匙的保管；P2「身份」时搬进它的包"
   },
   {
     "file": "apps/web/src/landing.ts",
@@ -115,84 +15,65 @@
     "why": "落地页：V0.2 的降落动画，不用框架（计划第四节 4，长期例外），P1 时看放在载体还是自己的包"
   },
   {
-    "file": "apps/web/src/main.ts",
-    "rule": "ctx-ui",
-    "why": "外壳经 ctx.ui 把 React 层的盒子放上页面（surface、signals、oldPath）；P1 根换成 React、ui-layout 接手以后删"
-  },
-  {
-    "file": "apps/web/src/main.ts",
+    "file": "packages/client/ui-city/src/",
     "rule": "hand-dom",
-    "why": "外壳的页面是手写 DOM：桌面、欢迎和延续、便条、新建、接收和找回（含登录与注册那一轮：receive、receiveScan、recoverPage、create、nameHeld、keyPage，和 meSheet 一处）、交出、连接、登录；P1、P2 搬进 packages/client 并用 React 重写"
+    "why": "城的面板、状态词和外壳的顶栏、页面框（chrome.ts 的 h、barOf、pageOf）从 apps/web 原样搬来，手写 DOM，城的面板经过渡组件 @pol/ui/dom-page 放进 shell.overlay；P2「城的面板和状态」用 React 重写",
+    "was": ["apps/web/src/city-status.ts", "apps/web/src/main.ts"]
   },
   {
-    "file": "apps/web/src/main.ts",
+    "file": "packages/client/ui-city/src/chrome.ts",
     "rule": "render-view",
-    "why": "别人发布的应用的数据树（app.page、工坊、出品、个人页）还由 renderView 画；P5b 换成 TreeView"
+    "why": "城和人的徽记（sigilOf）还由 renderView 画，从 main.ts 搬来；P2 换成部件库的 React 部件",
+    "was": "apps/web/src/main.ts"
   },
   {
-    "file": "apps/web/src/notes.ts",
+    "file": "packages/client/ui-desk/src/",
     "rule": "hand-dom",
-    "why": "便条，手写 DOM；P2「便条和找不到的页」用 React 重写"
+    "why": "桌面（顶栏、磁贴、添加应用）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「桌面」用 React 重写",
+    "was": ["apps/web/src/shell/desk.ts", "apps/web/src/main.ts"]
   },
   {
-    "file": "apps/web/src/notes.ts",
-    "rule": "web-page",
-    "why": "便条；P2 搬进 ui-notes"
+    "file": "packages/client/ui-desk/src/index.ts",
+    "rule": "render-view",
+    "why": "应用放进 home.apps 的数据树还由 renderView 画，从 main.ts 搬来；P2「桌面」、P5b 换成 TreeView",
+    "was": "apps/web/src/main.ts"
   },
   {
-    "file": "apps/web/src/shell/cities.ts",
-    "rule": "web-page",
-    "why": "城的列表；P2 搬进 ui-city"
+    "file": "packages/client/ui-desk/src/index.ts",
+    "rule": "ctx-ui",
+    "why": "磁贴上的数和点经 ctx.ui 的 signals、onSignals 读，从 main.ts 搬来；P2「桌面」改成源",
+    "was": "apps/web/src/main.ts"
   },
   {
-    "file": "apps/web/src/shell/desk.ts",
+    "file": "packages/client/ui-identity/src/",
     "rule": "hand-dom",
-    "why": "桌面，手写 DOM；P2「桌面」用 React 重写"
+    "why": "身份各页（欢迎和延续、新建、接收和扫码、找回、交出、连接、登录、「我」、保存恢复密钥的卡片）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「身份」用 React 重写",
+    "was": [
+      "apps/web/src/identity/dom.ts",
+      "apps/web/src/identity/key-flow.ts",
+      "apps/web/src/identity/link-pages.ts",
+      "apps/web/src/identity/me-name.ts",
+      "apps/web/src/identity/recover-page.ts",
+      "apps/web/src/identity/save-card.ts",
+      "apps/web/src/main.ts"
+    ]
   },
   {
-    "file": "apps/web/src/shell/desk.ts",
-    "rule": "web-page",
-    "why": "桌面；P2 搬进 ui-desk"
+    "file": "packages/client/ui-identity/src/pages.ts",
+    "rule": "ctx-ui",
+    "why": "欢迎页和登录页经 ctx.ui.has(\"upgrade\") 看升级页在不在，从 main.ts 搬来；P2「身份」重写时去掉",
+    "was": "apps/web/src/main.ts"
   },
   {
-    "file": "apps/web/src/shell/installed.ts",
-    "rule": "web-page",
-    "why": "装了哪些应用；P2 搬进 ui-desk"
-  },
-  {
-    "file": "apps/web/src/shell/own-pages.ts",
-    "rule": "web-page",
-    "why": "外壳自己的各页向 ui-layout 登记地址（P1a）；P2 各页搬进 packages/client 时随页面走"
-  },
-  {
-    "file": "apps/web/src/shell/pages.ts",
+    "file": "packages/client/ui-notes/src/",
     "rule": "hand-dom",
-    "why": "找不到的页、旧版的地址、还没装的应用，手写 DOM；P2「便条和找不到的页」用 React 重写"
-  },
-  {
-    "file": "apps/web/src/shell/pages.ts",
-    "rule": "web-page",
-    "why": "找不到的页；P2 搬进 ui-notes"
-  },
-  {
-    "file": "apps/web/src/shell/tiles.ts",
-    "rule": "web-page",
-    "why": "磁贴；P2 搬进 ui-desk"
-  },
-  {
-    "file": "apps/web/src/shell/workshop.ts",
-    "rule": "web-page",
-    "why": "工坊的地址；P3 工坊自己的视图接手"
+    "why": "日志和找不到的页（旧版的地址、还没装的应用）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「便条和找不到的页」用 React 重写",
+    "was": ["apps/web/src/notes.ts", "apps/web/src/shell/pages.ts", "apps/web/src/main.ts"]
   },
   {
     "file": "packages/ui/src/index.ts",
     "rule": "view-os",
     "why": "@pol/ui 还导出 ViewOs 给没迁的视图和它们的测试，P6 删"
-  },
-  {
-    "file": "packages/ui/src/service.ts",
-    "rule": "root-entry",
-    "why": "UiService 暂时占着 root（根上的 main、shell.overlay 由它声明），P1 由 ui-layout 接手"
   },
   {
     "file": "packages/ui/src/service.ts",

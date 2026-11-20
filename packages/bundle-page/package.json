@@ -1,9 +1,9 @@
 {
   "name": "@pol/bundle-page",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
-  "description": "The pol-page bundle: the rows of the device's page on top of the device's, the interface kernel and the React layer.",
+  "description": "The pol-page bundle: the rows of the device's page on top of the device's: the renderer, the words, the look, the layout that occupies the root, the city, the React layer and the shell's pages.",
   "exports": {
     ".": "./src/index.ts",
     "./modules": "./src/modules.ts"
@@ -13,7 +13,11 @@
     "@pol-market/clock": "*",
     "@pol/boot": "*",
     "@pol/ui": "*",
+    "@pol/ui-city": "*",
+    "@pol/ui-desk": "*",
+    "@pol/ui-identity": "*",
     "@pol/ui-layout": "*",
+    "@pol/ui-notes": "*",
     "@pol/ui-theme": "*"
   }
 }

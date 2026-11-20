@@ -20,8 +20,10 @@ const DEVICE = ["keys", "services", "env", "confirm", "views", "data", "link", "
 export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
   device: DEVICE,
-  // The device's page: the device's frame, and the rows that draw it (packages/bundle-page).
-  page: [...DEVICE, "ui-renderer", "ui-layout", "ui"],
+  // The device's page: the device's frame, and the rows that draw it (packages/bundle-page), as dsh's
+  // requiredClientEntryNames are: the renderer, the words its entries are given, the layout that occupies `root`,
+  // the city its session scope is (the renderer draws nothing without one), and the React layer.
+  page: [...DEVICE, "ui-renderer", "locale", "ui-layout", "ui-city", "ui"],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
 export interface Profile {

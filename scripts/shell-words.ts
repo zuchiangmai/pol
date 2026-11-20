@@ -27,8 +27,16 @@ export const SOURCES = [
   "packages/ui/src/said",
   // The upgrade's guide, the view in the plugin's own package (pol's words, and the identity pages' sentences it keeps).
   "packages/upgrade/src/client",
-  // The bar's way back, which the layout keeps with the addresses (V0.2's words).
+  // The bar's way back, which the layout keeps with the addresses (V0.2's words); the page's name in the tab.
   "packages/client/ui-layout/src",
+  // The shell's pages, each a row of its own (P1b): the city, the identity pages, the desktop, 日志 and the page for
+  // an address that leads nowhere (pol's words, and V0.2's they keep).
+  "packages/client/ui-city/src",
+  "packages/client/ui-identity/src",
+  "packages/client/ui-desk/src",
+  "packages/client/ui-notes/src",
+  // The shell's pages the React layer draws with the views and the data trees.
+  "packages/ui/src/pages",
 ];
 
 export interface Said {

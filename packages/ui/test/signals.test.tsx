@@ -6,6 +6,7 @@
 
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
+import { type Framed, framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -25,12 +26,14 @@ vi.mock("../src/views/index.ts", () => {
 });
 
 let root: Context;
+let frame: Framed;
 
 beforeEach(async () => {
   root = new Context();
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
+  frame = await framed(root);
   await root.plugin(UiService);
 });
 
@@ -38,8 +41,6 @@ afterEach(async () => {
   await root.fiber.dispose();
   document.body.replaceChildren();
 });
-
-const place = { path: "", go: () => {}, to: () => {}, home: () => {} };
 
 test("a view's count and dot are kept under its app's name, told to the shell, and gone with the app", async () => {
   let told = 0;
@@ -64,8 +65,7 @@ test("a view's count and dot are kept under its app's name, told to the shell, a
     ),
   );
   await app;
-  const box = root.ui.surface("curate", place) as HTMLElement;
-  document.body.append(box);
+  frame.open("curate");
   await vi.waitFor(() => expect(root.ui.signals().get("curate")?.unread).toBe(true), { timeout: 5000 });
   expect(root.ui.signals().get("curate")).toEqual({ waiting: 33, label: "33 场待审核，还有更多更多更多更多更多", unread: true });
   expect(told).toBe(2);

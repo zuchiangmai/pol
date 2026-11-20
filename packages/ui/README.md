@@ -78,7 +78,7 @@ export function apply(ctx: Context): void {
 }
 ```
 
-- 登记进 `main`，键是应用的短名（dsh 的 `ui-layout` 的主区，按键分派）。叠在上面的东西登记进 `shell.overlay`。不往 `root` 登记。
+- 登记进 `main`，键是应用的短名（dsh 的 `ui-layout` 的主区，按键分派）。外壳自己的页的键是 `shell.<名>`；短名里没有点（`SHORT_NAME`），所以两种不会撞。叠在上面的东西登记进 `shell.overlay`。不往 `root` 登记：`root` 是布局插件 `ui-layout` 的，它的框架画 `main` 里这个地址的那一项。
 - `inject()` 返回的对象里，`hooks` 下的每个源变成组件的钩子 `use<名字>(选择器)`，其他成员原样给组件。
 - **浏览器能力放在 `apply` 里**（dsh 的「界面适配器」那一层）：`fetch`、`localStorage`、`navigator.connection`、`performance`、下载文件、剪贴板、相机和麦克风。做成源和动作交给组件。水钟的测网络、记这一次打开、导出、复制都在这里（`market/clock/src/client/index.ts`），组件只调 `probe()`、`exportJson()`。
 - 应用自己的位置（留给别的应用填的）在登记时的 `children` 里声明，名字 `<应用>.<位置>`，类型写进 `src/model.ts`（`SlotMap` 的声明合并）。声明了就得画，不画编译不过。
@@ -119,8 +119,8 @@ export function apply(ctx: Context): void {
 | 模型 | `@pol/app-kit/testing`：`start(应用)` 起一台测试设备，`device.model<模型>("<应用>")` 拿到模型，读源、调动作；`device.settle()` 等读完；`seed` 放记录，`online(false/true)` 断网和恢复；重读不问主机：`vi.spyOn(device.ctx.city, "refresh")` | `market/bulletin/test/board.test.ts`、`market/clock/test/log.test.ts` |
 | 组件 | `@pol/ui/testing`：`standardKit()` 给标准钩子，`hookOf(源或值)` 给自己的钩子；用 `react-dom/client` 画，假的动作记下被叫了什么 | `market/bulletin/test/page.test.tsx` |
 | 每一屏的对照 | 给每一屏存一份同样假数据下的 HTML（`test/screens/*.html`，数据在 `screens/data.ts`），画出来比，逐字相等；有意改样子时连快照一起改 | `market/bulletin/test/screens.test.tsx`、`market/clock/test/screens.test.tsx` |
-| 界面插件 | 在根上起 `ViewService`、渲染器、`locale`、`UiService`，应用经门交模型，插件起来、登记进 `main`；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
-| 组合 | 经装载器起 `page` profile，应用照工坊打包、以 `pol` 发布者装上：装上就画出来，卸掉就消失；断网时照样打开、能写、标出没送到的 | `apps/cli/test/samples.test.tsx` |
+| 界面插件 | 在根上起 `ViewService`、渲染器、`locale`，再用 `@pol/ui-layout/testing` 的 `framed(root)` 起布局的框架和城（会话作用域、`useCity`）并把渲染器挂上一个盒子，然后起 `UiService`；应用经门交模型，插件起来、登记进 `main`，`open("<应用>", sub)` 换到它画的页；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
+| 组合 | 经装载器起 `page` profile，把渲染器挂上一个盒子，应用照工坊打包、以 `pol` 发布者装上：`ctx.layout.go("/<短名>")` 就画出来，卸掉就消失；断网时照样打开、能写、标出没送到的 | `apps/cli/test/samples.test.tsx`、`apps/cli/test/root.test.tsx` |
 
 视图测试的文件开头写 `// @vitest-environment happy-dom`，语言钉成原文：`vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])))`。和时间有关的屏幕对照钉 `process.env.TZ = "UTC"`。
 
@@ -140,7 +140,9 @@ export function apply(ctx: Context): void {
 
 ## 还没迁的视图
 
-`packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `city.app`，拿 `{ os, api }`（`src/os.ts`）。根画一页时先看 `main` 里有没有这个应用，没有才画 `city.app` 里的旧视图。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
+`packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `main`，键是交出它的插件名（`app-hall`、`app-passport`、装上的应用的名字），外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；拿 `{ os, api }`（`src/os.ts`），`os.sheet(html)` 的弹纸放进 `shell.overlay`。外壳里由这些视图画的页（设置、「我」、升级、护照）在 `src/pages/` 登记地址，用 `draws` 说由 `main` 里哪一项画。一个应用迁完、自己登记进 `main` 以后，键照旧是它的短名，删掉旧视图就行，地址不用动。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
+
+外壳原来在 `apps/web` 里手写 DOM 的页（桌面、身份各页、日志、找不到的页、城的面板）在 `packages/client/` 的 `ui-desk`、`ui-identity`、`ui-notes`、`ui-city` 里，经这个包的过渡组件 `@pol/ui/dom-page` 挂进 `main`（P1b），P2 照这份说明重写。它们也在豁免表里，不照它写。
 
 ## 版本和提交
 

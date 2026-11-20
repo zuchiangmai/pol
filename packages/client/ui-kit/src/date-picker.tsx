@@ -81,6 +81,8 @@ export type DatePickerProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value
 export function DatePicker({ value, onChange, lang = "zh-Hans", timeZone, from, invalid, className, ...rest }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLInputElement>(null);
+  /* 弹出的月历；按 ↓ 时焦点进到它里面 */
+  const pop = useRef<HTMLDivElement>(null);
   /* 正在打的字；没在打时是 null，框里写 value 那一天 */
   const [draft, setDraft] = useState<string | null>(null);
   const [y, m, d] = partsOf(value);
@@ -125,17 +127,18 @@ export function DatePicker({ value, onChange, lang = "zh-Hans", timeZone, from, 
             } else if (e.key === "Escape" && draft !== null) setDraft(null);
             else if (e.key === "ArrowDown" && open) {
               e.preventDefault();
-              (
-                document.querySelector(
-                  ".ui-datepop .ui-cal-selected:not(.ui-cal-disabled) button, .ui-datepop .ui-cal-day:not(.ui-cal-outside):not(.ui-cal-disabled) button",
-                ) as HTMLElement | null
-              )?.focus();
+              pop.current
+                ?.querySelector<HTMLElement>(
+                  ".ui-cal-selected:not(.ui-cal-disabled) button, .ui-cal-day:not(.ui-cal-outside):not(.ui-cal-disabled) button",
+                )
+                ?.focus();
             }
           }}
           {...rest}
         />
       </PopoverAnchor>
       <PopoverContent
+        ref={pop}
         className="ui-datepop"
         aria-label={rest["aria-label"]}
         onOpenAutoFocus={(e) => e.preventDefault()}

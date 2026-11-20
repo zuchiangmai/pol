@@ -14,16 +14,16 @@
 import { backTitle } from "@pol/ui-layout/back";
 import { randomRotationSecret } from "@pol/zu";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { clockOf, lineOf, wordOf } from "../../../packages/client/ui-city/src/status.ts";
+import { tileMarks } from "../../../packages/client/ui-desk/src/tiles.ts";
+import { givePanel } from "../../../packages/client/ui-identity/src/link-pages.ts";
+import { nameLine } from "../../../packages/client/ui-identity/src/me-name.ts";
+import { recoverForm } from "../../../packages/client/ui-identity/src/recover-page.ts";
+import { saveCard } from "../../../packages/client/ui-identity/src/save-card.ts";
 import { bootL10n } from "../../../packages/ui/src/v02/l10n/load.js";
 // @ts-expect-error V0.2's language menu is plain JavaScript with no types; it is carried as it was (zumind 0144).
 import { chooseLang } from "../../../packages/ui/src/v02/l10n/pick.js";
 import { applyLanguages, onWords } from "../../../packages/ui/src/words.ts";
-import { clockOf, lineOf, wordOf } from "../src/city-status.ts";
-import { givePanel } from "../src/identity/link-pages.ts";
-import { nameLine } from "../src/identity/me-name.ts";
-import { recoverForm } from "../src/identity/recover-page.ts";
-import { saveCard } from "../src/identity/save-card.ts";
-import { tileMarks } from "../src/shell/tiles.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();

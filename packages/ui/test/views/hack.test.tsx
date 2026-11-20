@@ -11,23 +11,15 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 // The kernel's modules are loaded at run time and not named to the compiler: this folder is checked with
 // packages/ui/tsconfig.json, whose looser options packages/zu (reached through @pol/device) does not compile under.
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
-const [{ guarded }, { ViewService }, { UiService }, renderer, locale, { LayoutService }] = await Promise.all([
+const [{ guarded }, { ViewService }, { UiService }, renderer, locale, { framed }] = await Promise.all([
   load("@pol/boot/sandbox"),
   load("@pol/device"),
   load("../../src/index.ts"),
   load("../../src/renderer.ts"),
   load("../../src/locale.ts"),
-  // The page's addresses are the layout's (packages/client/ui-layout): V0.2's addresses become pol's there.
-  load("@pol/ui-layout"),
+  // The page's frame and addresses are the layout's (packages/client/ui-layout): V0.2's addresses become pol's there.
+  load("@pol/ui-layout/testing"),
 ]);
-
-/** Where the shell put the view (packages/ui service.ts Place). */
-interface Place {
-  readonly path: string;
-  go(path: string): void;
-  to(path: string): void;
-  home(): void;
-}
 
 // The source words: the person here reads Simplified Chinese (see ui.test.tsx).
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -38,13 +30,14 @@ const KITCHEN = "did:zu:team-a~a";
 const GARDEN = "did:zu:team-b~b";
 
 let root: Context;
+let frame: { readonly box: HTMLElement; open(key: string, sub?: string): void };
 
 beforeEach(async () => {
   root = new Context();
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
-  await root.plugin(LayoutService);
+  frame = await framed(root);
   await root.plugin(UiService);
 });
 
@@ -161,18 +154,13 @@ function hackApi() {
   return { api, calls };
 }
 
-function place(path: string): Place & { readonly went: string[] } {
-  const went: string[] = [];
-  return { path, went, go: (to) => went.push(`go:${to}`), to: (to) => went.push(`to:${to}`), home: () => went.push("home") };
-}
-
-async function open(api: HackApi, path: string): Promise<{ box: HTMLElement; at: ReturnType<typeof place> }> {
+/** The app shows its view, and the page is at `path` within it. */
+async function open(api: HackApi, path: string): Promise<{ box: HTMLElement }> {
   await root.plugin(guarded({ inject: ["views"], apply: (ctx: any) => void ctx.views.show("hack", api) }, "hack"));
-  const at = place(path);
-  const box = (root as any).ui.surface("hack", at) as HTMLElement;
-  document.body.append(box);
+  frame.open("hack", path);
+  const { box } = frame;
   await drawn(box, ".hk-top h1");
-  return { box, at };
+  return { box };
 }
 
 /** Types into a field as a person would: React hears the input event. */
@@ -221,7 +209,7 @@ test("the ranking lists the projects by place, and opens a judge's marks", async
 
 test("handing in a project reaches the api, and the page moves to it", async () => {
   const { api, calls } = hackApi();
-  const { box, at } = await open(api, `${EVENT}/submit`);
+  const { box } = await open(api, `${EVENT}/submit`);
   await drawn(box, "form.hk-form");
   expect(box.querySelector(".hk-title")?.textContent).toBe("提交项目");
   const [name, line] = [...box.querySelectorAll("form.hk-form input.field")] as HTMLInputElement[];
@@ -230,8 +218,8 @@ test("handing in a project reaches the api, and the page moves to it", async () 
   (box.querySelector("form.hk-form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(calls.submit).toHaveLength(1));
   expect(calls.submit[0]).toMatchObject({ title: "夜市地图", line: "摊位一目了然", team: [], links: [], files: [] });
-  // No apps service here: the shell sends the address to the workshop.
-  await vi.waitFor(() => expect(at.went).toEqual(["to:/workshop"]));
+  // No apps service here: the layout sends the address to the workshop.
+  await vi.waitFor(() => expect((root as any).layout.panelInfo.getSnapshot().path).toBe("/workshop"));
 });
 
 test("a judge marks a project, criterion by criterion, and saving reaches the api", async () => {

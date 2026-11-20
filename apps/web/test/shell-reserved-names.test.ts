@@ -2,20 +2,21 @@
 //
 // An installed app answers at /<short name> (ui-layout addresses.ts), so every
 // first part of an address that is someone else's is a reserved name
-// (packages/device market.ts RESERVED_NAMES): the shell's pages, as they
-// register with the layout, V0.2's pages that lead elsewhere, and what the
-// hosts answer outside the page. Read from where they are kept, so a new page
-// or a new location cannot slip past.
+// (packages/device market.ts RESERVED_NAMES): the shell's pages, as their
+// rows register them with the layout when the page profile starts, V0.2's
+// pages that lead elsewhere, and what the hosts answer outside the page. Read
+// from where they are kept, so a new page or a new location cannot slip past.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { RESERVED_NAMES, SHORT_NAME } from "@pol/device";
-import * as renderer from "@pol/ui/renderer";
-import { LayoutService, V02_PAGES } from "@pol/ui-layout";
+import { boot } from "@pol/boot";
+import { pageModules } from "@pol/bundle-page/modules";
+import { profiles } from "@pol/cli";
+import { deviceModules, RESERVED_NAMES, SHORT_NAME } from "@pol/device";
+import { V02_PAGES } from "@pol/ui-layout";
 import { V02_GONE } from "@pol/ui-layout/addresses";
-import { Context } from "cordis";
+import type { Context } from "cordis";
 import { expect, test } from "vitest";
-import { ownPages } from "../src/shell/own-pages.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
@@ -23,25 +24,46 @@ const read = (path: string): string => readFileSync(join(root, path), "utf8");
 const names = (parts: Iterable<string>): string[] => [...new Set(parts)].filter((part) => SHORT_NAME.test(part)).sort();
 const firsts = (source: string, pattern: RegExp): string[] => [...source.matchAll(pattern)].map((m) => m[1] ?? "");
 
+/** Nothing answers here: the page starts from what it holds. */
+const NOWHERE = "http://127.0.0.1:9";
+const OFFLINE = {
+  name: "offline",
+  apply(ctx: Context) {
+    ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  },
+};
+
 test("the shell's own pages are reserved: the names their addresses take, read from the layout's table", async () => {
-  const page = new Context();
-  await page.plugin(renderer);
-  await page.plugin(LayoutService);
-  await page.plugin({
-    name: "shell.pages",
-    inject: ["layout"],
-    apply(ctx: Context) {
-      for (const own of ownPages(() => [])) ctx.layout.page(own);
-    },
-  });
-  const layout = page.get("layout");
-  const taken = [...(layout?.names() ?? [])];
-  expect(taken).toContain("settings");
-  expect(taken).toContain("app");
-  expect(names(taken).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
-  // What the layout reserves is the kernel's list and the pages' own names.
-  for (const name of taken) expect(layout?.reserved(name)).toBe(true);
-  await page.fiber.dispose();
+  const page = await boot(
+    profiles.page,
+    [
+      {
+        source: "test",
+        patches: [
+          { op: "config", id: "log", config: { level: 0 } },
+          { op: "insert", row: { id: "offline", name: "test-offline" } },
+          ...(["link", "host", "garden"] as const).map((id) => ({ op: "config", id, config: { origin: NOWHERE } }) as const),
+          ...(["store", "places"] as const).map((id) => ({ op: "config", id, config: { directory: NOWHERE, dev: true } }) as const),
+        ],
+      },
+    ],
+    { modules: { ...deviceModules, ...pageModules, "test-offline": async () => OFFLINE } },
+  );
+  try {
+    const layout = page.ctx.get("layout");
+    // Each row of the shell registered its own: the desktop, 日志, the identity pages, the pages the React layer draws.
+    expect(layout?.pages().map((p) => p.key)).toEqual(
+      expect.arrayContaining(["shell.home", "shell.notes", "shell.new", "shell.login", "shell.settings", "shell.workshop", "shell.app"]),
+    );
+    const taken = [...(layout?.names() ?? [])];
+    expect(taken).toContain("settings");
+    expect(taken).toContain("app");
+    expect(names(taken).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
+    // What the layout reserves is the kernel's list and the pages' own names.
+    for (const name of taken) expect(layout?.reserved(name)).toBe(true);
+  } finally {
+    await page.dispose();
+  }
 });
 
 test("the pages V0.2 had that lead elsewhere are reserved", () => {

@@ -2,7 +2,8 @@
 //
 // The device's page as it starts (ARCHITECTURE.md "组合包与 profile"): the
 // page profile through the loader, with the page's module table. dsh's slot
-// registry is the root's `slots`, and pol's door for apps is `views`; an
+// registry is the root's `slots`, the layout's frame occupies its `root` and
+// declares `main` and `shell.overlay`, and pol's door for apps is `views`; an
 // app's view is drawn and goes with the app; an entry registered with a
 // domain gets that domain's words, and new ones when the language changes;
 // the row that puts dsh's renderer on the root is required; and the page
@@ -14,7 +15,6 @@ import { type App, BootError, boot, type Layer, REQUIRED } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
 import { deviceModules, ViewError } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { applyLanguages, domain } from "@pol/ui/words";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
@@ -89,8 +89,12 @@ const PLAZA: PlazaApi = {
   watch: () => () => {},
 };
 
-function place(): Place {
-  return { path: "", go: () => {}, to: () => {}, home: () => {} };
+/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
+function mounted(ctx: Context): HTMLElement {
+  const box = document.createElement("main");
+  document.body.append(box);
+  ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
+  return box;
 }
 
 test("the page profile starts its required rows: the root's slots are dsh's registry, and views is pol's door for apps", async () => {
@@ -98,14 +102,13 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
   for (const id of REQUIRED.page) {
     expect([...loader.entries()].find((entry) => entry.options.id === id)?.innerFiber, id).toBeDefined();
   }
-  // dsh's registry, with the slots the React layer's root declared on it.
+  // dsh's registry: its root is the layout's frame, which declares dsh's ui-layout's two places, the page by key and
+  // what lies over it; nothing else occupies the root.
   const slots = ctx.get("slots");
   expect(slots?.spec("root")).toMatchObject({ kind: "single", scope: "root" });
-  // dsh's ui-layout's two: the page by key, and what lies over it.
+  expect(slots?.entriesOfSlot("root")).toHaveLength(1);
   expect(slots?.spec("main")).toMatchObject({ kind: "keyed", scope: "root" });
   expect(slots?.spec("shell.overlay")).toMatchObject({ kind: "list", scope: "root" });
-  expect(slots?.spec("city.app")).toMatchObject({ kind: "keyed", scope: "root" });
-  expect(slots?.spec("city.overlay")).toMatchObject({ kind: "list", scope: "root" });
   expect(typeof ctx.get("uiRenderer")?.mount).toBe("function");
   expect(typeof ctx.get("views")?.show).toBe("function");
 });
@@ -116,9 +119,11 @@ test("a view that came with pol and was not rewritten yet is drawn on the page, 
   await app;
   const ui = ctx.get("ui");
   expect(ui?.has("plaza")).toBe(true);
-  const box = ui?.surface("plaza", place()) as HTMLElement;
-  document.body.append(box);
-  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBeNull(), { timeout: 5000 });
+  // A page of the shell that the view draws, as 设置 is drawn by app-hall's (PageSpec draws).
+  ctx.layout.page({ key: "zz.plaza", exact: ["/zz-plaza"], title: () => undefined, draws: () => [{ key: "plaza", sub: "" }] });
+  const box = mounted(ctx);
+  ctx.layout.go("/zz-plaza");
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root.v02 .pz-bar")).not.toBeNull(), { timeout: 5000 });
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".pz-bar")).toBeNull());
@@ -164,8 +169,9 @@ test("when the renderer's row does not come up, the page does not start", async 
   expect(failed).toBeInstanceOf(BootError);
   const failures = (failed as BootError).failures;
   expect(failures.find((f) => f.id === "ui-renderer")).toMatchObject({ required: true });
-  // The React layer waits for what the kernel would have given it.
-  expect(failures.find((f) => f.id === "ui")).toMatchObject({ required: true, reason: "waiting for slots, uiRenderer" });
+  // The layout and the React layer wait for the registry the renderer would have given them.
+  expect(failures.find((f) => f.id === "ui-layout")).toMatchObject({ required: true, reason: expect.stringContaining("slots") });
+  expect(failures.find((f) => f.id === "ui")).toMatchObject({ required: true, reason: expect.stringContaining("slots") });
 });
 
 test("an entry registered with a domain gets its words, and new ones when the person picks another language", async () => {
@@ -181,7 +187,7 @@ test("an entry registered with a domain gets its words, and new ones when the pe
     name: "words",
     inject: ["slots"],
     apply(c: Context) {
-      c.slots.inject("city.overlay", () => c.slots.register({ name: "city.overlay", id: "words", locale: "os" }, Words));
+      c.slots.inject("shell.overlay", () => c.slots.register({ name: "shell.overlay", id: "words", locale: "os" }, Words));
     },
   });
   const container = document.createElement("div");

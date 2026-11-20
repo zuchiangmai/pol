@@ -1,0 +1,24 @@
+{
+  "name": "@pol/ui-city",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The row ui-city of the device's page, after DeepSeek Harness's ui-session: the city the page shows as dsh's session scope, keyed by its DID, and useCity on the root; and, drawn by hand until they are rewritten, how the page stands with the city's host, the city's sheet and the shell's bar with the city's mark.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./chrome": "./src/chrome.ts",
+    "./cities": "./src/cities.ts",
+    "./status": "./src/status.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-layout": "*",
+    "@pol/ui-theme": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

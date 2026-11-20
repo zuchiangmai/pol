@@ -3,17 +3,19 @@
 export type {
   AppEntry,
   CityNow,
+  EntryProps,
   LinkNow,
   MainProps,
   Me,
   RenderSlot,
   RenderSlotOf,
   SlotRegistry,
+  SlotScopeAdapter,
   Source,
   SourceHook,
+  StandardSourceBinding,
   UiRenderer,
 } from "./dsh.ts";
 export { type AppSignal, type OsCity, type OsCityWindow, type OsRole, type SheetMount, shortName, signalled, type ViewOs } from "./os.ts";
-export type { Said } from "./overlay.tsx";
-export type { Shown } from "./root.tsx";
-export { type Place, UiService } from "./service.ts";
+export { UiService } from "./service.ts";
+export { sourceOf } from "./standard.ts";

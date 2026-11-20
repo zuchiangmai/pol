@@ -8,11 +8,11 @@
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
 import { applyLanguages } from "@pol/ui/words";
+import { framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
@@ -45,6 +45,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
+  const frame = await framed(root);
   await root.plugin(UiService);
   // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
@@ -60,9 +61,8 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("bulletin", model) }, "bulletin"));
   await app;
   await vi.waitFor(() => expect(root.ui.has("bulletin")).toBe(true));
-  const place: Place = { path: "", go: () => {}, to: () => {}, home: () => {} };
-  const box = root.ui.surface("bulletin", place) as HTMLElement;
-  document.body.append(box);
+  const { box } = frame;
+  frame.open("bulletin");
   await vi.waitFor(() => expect(box.querySelector(".bb-off")).not.toBeNull(), { timeout: 5000 });
   (box.querySelector(".bb-off") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
@@ -72,5 +72,5 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
   expect(root.ui.has("bulletin")).toBe(false);
-  expect(root.slots.entriesOfSlot("main")).toEqual([]);
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "bulletin")).toBe(false);
 });

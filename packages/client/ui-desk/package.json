@@ -1,0 +1,19 @@
+{
+  "name": "@pol/ui-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The row ui-desk of the device's page: the desktop, its top bar, the apps' tiles with what each app says on its own, and the card that reminds the person to save their recovery key, drawn by hand (moved as it was out of apps/web) until it is rewritten as components.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-city": "*",
+    "@pol/ui-identity": "*",
+    "@pol/ui-layout": "*",
+    "@pol/ui-theme": "*",
+    "cordis": "*"
+  }
+}

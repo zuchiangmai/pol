@@ -17,7 +17,11 @@ import { uiModules } from "@pol/ui/modules";
 export const pageModules = {
   ...uiModules,
   "@pol/ui-theme": () => import("@pol/ui-theme"),
-  "@pol/ui-layout": async () => (await import("@pol/ui-layout")).LayoutService,
+  "@pol/ui-layout/client": () => import("@pol/ui-layout/client"),
+  "@pol/ui-city": async () => (await import("@pol/ui-city")).UiCityService,
+  "@pol/ui-identity": async () => (await import("@pol/ui-identity")).UiIdentityService,
+  "@pol/ui-desk": () => import("@pol/ui-desk"),
+  "@pol/ui-notes": () => import("@pol/ui-notes"),
   "@pol/app-services/client": () => import("@pol/app-services/client"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),

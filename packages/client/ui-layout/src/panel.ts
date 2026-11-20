@@ -1,0 +1,36 @@
+// Where the page is, as ctx.layout says it (index.ts): types only, so the
+// React layer can name the standard hook usePanelInfo (packages/ui dsh.ts)
+// without loading the layout.
+
+/** Why no page answers an address. */
+export type Missing =
+  /** One of V0.2's apps, not on this device: it may still come, or be installed from the workshop. */
+  | { readonly kind: "app"; readonly name: string; readonly title: string }
+  /** It carried something only V0.2 could read: an old invitation, a proof, the garden square. */
+  | { readonly kind: "gone" }
+  /** Nothing answers to it. */
+  | { readonly kind: "none" };
+
+/** Where the page is. The same object until the address, the pages or the apps change. Named after dsh's PanelInfo. */
+export interface PanelInfo {
+  /** The page the address is: a registered page's key, or an installed app's short name; null when nothing here answers it. */
+  readonly activePanelId: string | null;
+  /** The installed app whose own page the address is, by its ID; null for any other page. */
+  readonly app: string | null;
+  /** What follows the page's own address: the rest after a page's prefix or an app's base; "" at an exact page. */
+  readonly rest: string;
+  /** Why no page answers, when none does. */
+  readonly missing: Missing | null;
+  /** The path as the pages read it: without the shown city's prefix. */
+  readonly path: string;
+  readonly search: string;
+  readonly hash: string;
+  /** Where this page was opened from (a path of the shell's, with its search); undefined when it was opened from outside. */
+  readonly from: string | undefined;
+  /** One more for each move to a page: going to an address, back or forward. An address replaced in place is the same move. */
+  readonly move: number;
+  /** Whether that move came from another page of the shell; false for the page's first drawing. */
+  readonly moved: boolean;
+  /** Where the page is to be scrolled to once drawn: where it was left, going back to it; else the top. */
+  readonly y: number;
+}

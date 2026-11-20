@@ -1,0 +1,205 @@
+// @vitest-environment happy-dom
+//
+// The page's one React tree, as the page starts it (apps/web main.ts): the
+// page profile through the loader, with no network at all (zumind 0143), and
+// the renderer mounted on <main id="app">. The layout's frame occupies the
+// root: the desktop is drawn, and the loading page is told; a move to another
+// page puts its name in the tab, says it to screen readers and moves focus to
+// it, and going back scrolls the page to where it was left; a new language
+// draws the page again without taking the tree down; a page drawn by hand is
+// drawn again on its own events, and nothing else is; a view that came with
+// pol (设置) and a data tree (工坊) are drawn in `main`; and when the city's
+// row, which the frame's session scope is, does not come up, the page does
+// not start. An app installed and removed: samples.test.tsx.
+
+import { createServer, type Server, type Socket } from "node:net";
+import { type App, BootError, boot, type Layer } from "@pol/boot";
+import { pageModules } from "@pol/bundle-page/modules";
+import { deviceModules } from "@pol/device";
+import { applyLanguages, domain } from "@pol/ui/words";
+import type { Context } from "cordis";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { profiles } from "../src/profiles.ts";
+
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+let page: App | undefined;
+let silent: Server | undefined;
+const sockets = new Set<Socket>();
+
+beforeEach(() => {
+  history.replaceState(null, "", "/");
+  window.scrollTo(0, 0);
+  document.title = "";
+  delete document.documentElement.dataset.polReady;
+});
+
+afterEach(async () => {
+  await page?.dispose();
+  page = undefined;
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+  for (const socket of sockets) socket.destroy();
+  await new Promise<void>((resolve) => (silent ? silent.close(() => resolve()) : resolve()));
+  silent = undefined;
+});
+
+/** A host that takes the connection and never answers, as a stuck relay does. */
+function silentHost(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    silent = createServer((socket) => sockets.add(socket)).listen(0, "127.0.0.1", () => {
+      const address = silent?.address();
+      if (typeof address === "object" && address !== null) resolve(`http://127.0.0.1:${address.port}`);
+      else reject(new Error("no port"));
+    });
+  });
+}
+
+/** The way out to the city's host goes nowhere: every request through ctx.link fails as a browser with no network fails it. */
+const OFFLINE = {
+  name: "offline",
+  apply(ctx: Context) {
+    ctx.on("link/fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  },
+};
+
+function layer(nowhere: string): Layer {
+  return {
+    source: "test",
+    patches: [
+      { op: "config", id: "log", config: { level: 0 } },
+      { op: "insert", row: { id: "offline", name: "test-offline" } },
+      { op: "config", id: "link", config: { origin: nowhere } },
+      { op: "config", id: "host", config: { origin: nowhere } },
+      { op: "config", id: "garden", config: { origin: nowhere } },
+      { op: "config", id: "store", config: { directory: nowhere, dev: true } },
+      { op: "config", id: "places", config: { directory: nowhere, dev: true } },
+      // The workshop's catalogue is not asked for in these tests.
+      { op: "config", id: "app-workshop", config: { catalog: `${nowhere}/market/index.json`, followAfterMs: 0 } },
+    ],
+  };
+}
+
+/** The page's module table, as apps/web main.ts has it: the shell's own core plugins too. */
+const MODULES = {
+  ...deviceModules,
+  ...pageModules,
+  "@pol/app-hall": () => import("@pol/app-hall"),
+  "@pol/app-workshop": () => import("@pol/app-workshop"),
+  "test-offline": async () => OFFLINE,
+};
+
+/** The page started at `address` with no network at all, and the renderer mounted on <main id="app">, as main.ts does. */
+async function open(address = "/"): Promise<{ ctx: Context; app: HTMLElement }> {
+  history.replaceState(null, "", address);
+  // What does not go through ctx.link fails as the browser's fetch would with no network.
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
+  const app = Object.assign(document.createElement("main"), { id: "app" });
+  document.body.append(app);
+  const { ctx } = page;
+  ctx.inject(["uiRenderer"], (c: Context) => {
+    c.effect(() => c.uiRenderer.mount(app), "page.mount");
+  });
+  return { ctx, app };
+}
+
+const tShell = domain("pol-shell");
+
+test("the page is one tree: the frame on the root, the desktop in main, the line at its foot over it, and the loading page told", async () => {
+  const { app } = await open("/");
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .dom-page #desk")).not.toBeNull(), { timeout: 5000 });
+  // Nobody on this device: the welcome stands over the desktop, with the ways in.
+  expect(app.querySelector(".welcome h2")?.textContent).toBe("欢迎来到本城");
+  expect(app.querySelector("#route-announcer")).not.toBeNull();
+  expect(app.querySelector("#toast")).not.toBeNull();
+  // Everything in the page is in the one container: nothing is drawn beside it but the widgets' own boxes.
+  expect(app.querySelectorAll(".pol-page")).toHaveLength(1);
+  await vi.waitFor(() => expect(document.documentElement.dataset.polReady).toBe("1"));
+  // The page is opened, not moved to: focus is not taken, nothing is said.
+  expect(document.activeElement).not.toBe(app.querySelector(".pol-page"));
+  expect(app.querySelector("#route-announcer")?.textContent).toBe("");
+});
+
+test("a move names the page in the tab, says it, moves focus to it; going back scrolls to where the page was left", async () => {
+  const { ctx, app } = await open("/");
+  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+  window.scrollTo(0, 240);
+
+  ctx.layout.go("/nothing-here");
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .v2page")).not.toBeNull());
+  expect(app.querySelector("#desk")).toBeNull();
+  const title = tShell("找不到这一页");
+  await vi.waitFor(() => expect(document.title).toContain(title));
+  expect(window.scrollY).toBe(0);
+  expect(document.activeElement).toBe(app.querySelector(".pol-page"));
+  await vi.waitFor(() => expect(app.querySelector("#route-announcer")?.textContent).toBe(document.title));
+
+  const back = new Promise<void>((resolve) => addEventListener("popstate", () => resolve(), { once: true }));
+  history.back();
+  await back;
+  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull());
+  // Scrolled once the page drawn by hand is there, not before.
+  await vi.waitFor(() => expect(window.scrollY).toBe(240));
+  expect(document.title).not.toContain(title);
+});
+
+test("a new language draws the page in new words and keeps the tree; a page drawn by hand is drawn again on its events alone", async () => {
+  const { ctx, app } = await open("/");
+  await vi.waitFor(() => expect(app.querySelector(".welcome h2")?.textContent).toBe("欢迎来到本城"), { timeout: 5000 });
+  const frame = app.querySelector(".pol-page");
+  const announcer = app.querySelector("#route-announcer");
+  try {
+    await applyLanguages(["en"]);
+    const english = domain("pol-shell")("欢迎来到本城");
+    expect(english).not.toBe("欢迎来到本城");
+    await vi.waitFor(() => expect(app.querySelector(".welcome h2")?.textContent).toBe(english));
+    expect(app.querySelector(".pol-page")).toBe(frame);
+    expect(app.querySelector("#route-announcer")).toBe(announcer);
+  } finally {
+    await applyLanguages(["zh-Hans"]);
+  }
+  await vi.waitFor(() => expect(app.querySelector(".welcome h2")?.textContent).toBe("欢迎来到本城"));
+
+  // The apps changed: the desktop is drawn again where it is; the frame and what lies over the page stay.
+  const desk = app.querySelector("#desk");
+  const toast = app.querySelector("#toast");
+  ctx.emit("apps/changed");
+  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBe(desk));
+  expect(app.querySelector(".pol-page")).toBe(frame);
+  expect(app.querySelector("#toast")).toBe(toast);
+  // A record arriving that the desktop does not read draws nothing again.
+  const now = app.querySelector("#desk");
+  ctx.emit("store/batch", []);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(app.querySelector("#desk")).toBe(now);
+});
+
+test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is its data tree under the shell's bar", async () => {
+  const { ctx, app } = await open("/settings");
+  await vi.waitFor(() => expect(app.querySelector(".pol-page[data-wide] > * .ui-root.v02")).not.toBeNull(), { timeout: 10_000 });
+  await vi.waitFor(() => expect(app.querySelector(".ui-root.v02")?.textContent).not.toBe(""), { timeout: 10_000 });
+
+  ctx.layout.go("/workshop");
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .dom-page > .v2bar")).not.toBeNull(), { timeout: 10_000 });
+  // The workshop says its own name under the bar; the bar's picture carries it.
+  expect(app.querySelector(`.v2bar [title="${domain("kiln")("工坊")}"]`)).not.toBeNull();
+  expect(app.querySelector(".ui-root.v02")).toBeNull();
+  // The workshop's tree, drawn by TreeView, below the bar.
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .dom-page + div")?.childElementCount).toBeGreaterThan(0), { timeout: 10_000 });
+});
+
+test("when the city's row does not come up, the page does not start: the frame's session scope is the city", async () => {
+  const broken = {
+    ...MODULES,
+    "@pol/ui-city": async () => {
+      throw new Error("the city's code did not load");
+    },
+  };
+  const failed = await boot(profiles.page, [layer(await silentHost())], { modules: broken }).then(
+    () => undefined,
+    (err: unknown) => err,
+  );
+  expect(failed).toBeInstanceOf(BootError);
+  expect((failed as BootError).failures.find((f) => f.id === "ui-city")).toMatchObject({ required: true });
+});

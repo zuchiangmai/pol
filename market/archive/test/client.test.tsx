@@ -12,11 +12,11 @@
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
 import { applyLanguages } from "@pol/ui/words";
+import { type Framed, framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -32,6 +32,7 @@ vi.hoisted(() => {
 });
 
 let root: Context | undefined;
+let frame: Framed | undefined;
 afterEach(async () => {
   await root?.fiber.dispose();
   root = undefined;
@@ -80,6 +81,7 @@ async function up(m: ArchiveModel) {
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
+  frame = await framed(root);
   await root.plugin(UiService);
   // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
@@ -94,9 +96,8 @@ async function up(m: ArchiveModel) {
 test("the plugin comes up with the app's model, draws the archive in main, says a refusal in the person's words, and goes with the app", async () => {
   const { model } = modelOf();
   const { app, face } = await up(model);
-  const place: Place = { path: "", go: () => {}, to: () => {}, home: () => {} };
-  const box = root?.ui.surface("archive", place) as HTMLElement;
-  document.body.append(box);
+  const box = frame?.box as HTMLElement;
+  frame?.open("archive");
   await vi.waitFor(() => expect(box.querySelector(".ar-shelf-row")).not.toBeNull(), { timeout: 5000 });
   expect([...box.querySelectorAll(".ar-shelf-t")].map((b) => b.textContent)).toEqual(["城邦夜谈：身份怎么带走", "城史"]);
   await expect(face.mark(data.TEXT, "hide")).rejects.toThrow("You don’t have permission");
@@ -104,7 +105,7 @@ test("the plugin comes up with the app's model, draws the archive in main, says 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".ar-frame")).toBeNull());
   expect(root?.ui.has("archive")).toBe(false);
-  expect(root?.slots.entriesOfSlot("main")).toEqual([]);
+  expect(root?.slots.entriesOfSlot("main").some((entry) => entry.options.key === "archive")).toBe(false);
 });
 
 /** A registry that takes the place an event's page leaves (活动's view declares it; here a stand-in does). */

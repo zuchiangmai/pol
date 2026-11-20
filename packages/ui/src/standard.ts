@@ -3,18 +3,18 @@
 // reading changed, made into sources. The kernel's services are not changed
 // for this (zumind 0160 plan 5.4); the React layer puts these on the root with
 // `ctx.slots.provideRoot` (service.ts), and every component gets `useMe`,
-// `useCity`, `useApps`, `useLink`, and the keyed `useName(did)` and
-// `useFile(cid, type)`.
+// `useApps`, `useLink`, and the keyed `useName(did)` and `useFile(cid, type)`.
+// `useCity` is ui-city's (packages/client/ui-city), made with `sourceOf`.
 //
 // Each source is read again only on the events of what it reads, and keeps
 // the same reference while the reading is the same: a record that arrives
 // does not draw again every component on the page.
 
 import { cell, type Source } from "@pol/app-kit";
-import type { AppsService, CityService, FileService, KeyService, LinkService, NameService } from "@pol/device";
+import type { AppsService, FileService, KeyService, LinkService, NameService } from "@pol/device";
 import { shortName } from "@pol/device";
 import type { Context, Events } from "cordis";
-import type { AppEntry, CityNow, LinkNow, Me } from "./dsh.ts";
+import type { AppEntry, LinkNow, Me } from "./dsh.ts";
 import { appTitle } from "./words.ts";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -49,21 +49,14 @@ export function sourceOf<T>(
   };
 }
 
-/** The four fixed sources of the standard kit. */
+/** The three fixed sources of the standard kit this layer gives. */
 export function standardSources(ctx: Context): {
   readonly me: Source<Me>;
-  readonly city: Source<CityNow>;
   readonly apps: Source<readonly AppEntry[]>;
   readonly link: Source<LinkNow>;
 } {
   const keys = (): KeyService | undefined => ctx.get("keys", false) as KeyService | undefined;
   const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded"]);
-  const city = sourceOf(ctx, (): CityNow => {
-    const now = (ctx.get("city", false) as CityService | undefined)?.now();
-    return now
-      ? { did: now.did, name: now.label, loaded: now.loaded, resident: now.resident, roles: now.roles }
-      : { did: "", name: "", loaded: true, resident: false, roles: [] };
-  }, ["city/changed", "keys/loaded"]);
   const apps = sourceOf(
     ctx,
     (): readonly AppEntry[] =>
@@ -77,7 +70,7 @@ export function standardSources(ctx: Context): {
     ["apps/changed", "locale/change"],
   );
   const link = sourceOf(ctx, (): LinkNow => (ctx.get("link", false) as LinkService | undefined)?.state ?? "down", ["link/state"]);
-  return { me, city, apps, link };
+  return { me, apps, link };
 }
 
 /**

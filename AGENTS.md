@@ -45,7 +45,7 @@ packages/      插件包，@pol/<名>
   pub/             公共数据的整理：在写给城的那些圈上跑 app-kit 的方法，整理出事实（缓存，不进日志；排序待定，zumind 0158）
   app-kit/         工坊应用的写法：类型、记录 schema、界面部件、测试设备
   ui/              设备的 React 层：dsh 的插槽注册表、渲染器、存储、标准钩子，和还没迁的 V0.2 视图
-  client/          界面插件，一个插件一个包，@pol/<名>（照 dsh 的 packages/client/）：ui-kit 部件库、ui-theme、ui-layout
+  client/          界面插件，一个插件一个包，@pol/<名>（照 dsh 的 packages/client/）：ui-kit 部件库、ui-theme、ui-layout（占 root）、ui-city，外壳的页 ui-identity、ui-desk、ui-notes
 market/        工坊里的应用的源码，@pol-market/<短名>；不随 pol 启动，工坊里直接能装（market/README.md）
   devdir/          开发用的 did:zu 目录
 deploy/        各台机器的上线文件（deploy/<机器>/README.md）

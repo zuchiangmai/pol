@@ -3,7 +3,8 @@
 // 「服务」's interface plugin on dsh's registry (client/index.ts): it comes up
 // once the model is provided, puts the section into hall.section once 设置
 // has declared it (here a stand-in for 设置's frame, which draws the place in
-// the side list and as the section shown), says what an action throws in the
+// the side list and as the section shown, and for the city's session scope,
+// which every page has: ui-city's, here bound to no city), says what an action throws in the
 // person's words (here English), and stops, its section with it, when the
 // model goes.
 
@@ -48,7 +49,14 @@ interface Frame {
   ): () => void;
   entriesOfSlot(name: "hall.section"): readonly { readonly options: { readonly id?: string }; readonly inject?: () => unknown }[];
   provideRoot(contribution: { readonly hooks: Readonly<Record<string, unknown>> }): () => void;
+  installScope(scope: "session", adapter: { readonly current: Still; readonly bindingSource: () => Still }): () => void;
 }
+
+/** A source that never changes. */
+type Still = { getSnapshot(): unknown; subscribe(listener: () => void): () => void };
+/** dsh's session scope with no city bound, as ui-city has it on a page that shows none. */
+const NO_CITY = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: { cityId: undefined } });
+const UNBOUND: Still = { getSnapshot: () => NO_CITY, subscribe: () => () => {} };
 
 /** 设置's frame as it draws the place: the side list's row, and the section shown (服务). */
 const stand = {
@@ -56,6 +64,7 @@ const stand = {
   inject: ["slots"],
   apply(ctx: Context) {
     const slots = ctx.slots as unknown as Frame;
+    slots.installScope("session", { current: UNBOUND, bindingSource: () => UNBOUND });
     slots.provideRoot({ hooks: { city: cell({ did: "did:zu:zutest", name: "zutest", loaded: true, resident: true, roles: [] }) } });
     slots.register({ name: "root", children: { "hall.section": { kind: "list", scope: "root" } } }, ({ renderSlot }) => (
       <div>

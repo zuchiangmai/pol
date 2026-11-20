@@ -13,6 +13,7 @@ import { ViewService } from "@pol/device";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
+import { framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
@@ -55,11 +56,12 @@ async function up(m: ClockModel): Promise<ClockFace> {
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
+  await framed(root);
   await root.plugin(UiService);
   await root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("clock", m) }, "clock"));
   await root.plugin(client);
   await vi.waitFor(() => expect(root?.ui.has("clock")).toBe(true));
-  const [entry] = root.slots.entriesOfSlot("main");
+  const entry = root.slots.entriesOfSlot("main").find((e) => e.options.key === "clock");
   return entry?.inject?.() as unknown as ClockFace;
 }
 

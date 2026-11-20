@@ -1,0 +1,9 @@
+/* The frame's own boxes (frame.tsx). The page is one column of the page's <main id="app">: the box around it takes
+   focus when the person moves to a page, with no ring around the whole page for that. A layer is a name for what is
+   inside it and takes no box of its own. */
+.pol-page:focus {
+  outline: none;
+}
+.pol-layer {
+  display: contents;
+}

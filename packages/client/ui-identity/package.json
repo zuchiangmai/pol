@@ -1,0 +1,22 @@
+{
+  "name": "@pol/ui-identity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The row ui-identity of the device's page: the keys this origin holds, loaded into the kernel as the page starts, and the pages that make, receive, hand over and recover an identity, drawn by hand (moved as they were out of apps/web) until they are rewritten as components.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "@pol/device": "*",
+    "@pol/garden": "*",
+    "@pol/ui": "*",
+    "@pol/ui-city": "*",
+    "@pol/ui-layout": "*",
+    "@pol/upgrade": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

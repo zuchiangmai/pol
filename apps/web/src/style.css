@@ -95,8 +95,9 @@ ul.records li {
   color: #c0392b;
 }
 
-/* The workshop and settings use the design's full width (apps/web/design/kiln-ui.html). */
-main.wide {
+/* The workshop and settings use the design's full width (apps/web/design/kiln-ui.html): the layout marks such a page
+   (packages/client/ui-layout frame.tsx). */
+#app:has(.pol-page[data-wide]) {
   max-width: 72rem;
 }
 
@@ -112,10 +113,6 @@ main.wide {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
-}
-/* The page takes focus when the person moves to it; no ring around the whole page for that. */
-#app:focus {
-  outline: none;
 }
 
 /* A link drawn as a button (an app's 打开, 出品's 在工坊查看): no underline, the button's own colours. */

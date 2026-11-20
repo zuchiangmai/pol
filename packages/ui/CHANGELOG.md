@@ -2,6 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.84 — 2026-11-21
+
+- `UiService` 不再占 `root`（P1b）：`root` 是 `ui-layout` 的框架。没迁的旧视图登记进 `main`，键是交出它的插件名，外面包一层 `.ui-root.v02`、换语言整个重挂；`os.sheet(html)` 的弹纸放进 `shell.overlay`（`sheet-host.tsx`）。去掉 `surface()`、`leave()`、`person()`、`Place`、`Shown`、`root.tsx`、`overlay.tsx`（提示条搬进 `ui-layout`），`city.app`、`city.overlay` 两个位置不再有。`os.go`、`os.toast` 走 `ctx.layout`。
+- 新出口 `@pol/ui/dom-page`：过渡组件 `DomPage` 和登记帮手 `domPage(ctx, …)`，把外壳手写 DOM 的页挂进 `main` 或 `shell.overlay`：每次换页从头画，它自己的事件来了原地重画、停在原来的滚动位置，画好以后告诉布局（`ctx.layout.later`、`landed`）。P2 重写完这些页就删。
+- 新目录 `src/pages/`：外壳里由旧视图和数据树画的页向 `ctx.layout` 登记地址并登记进 `main`：设置、「我」、设置的各节、升级两页、护照（地址里带邀请时先交给护照）、`/@名字`（声明 `shell.person`）、工坊（为某个应用而来、装好了就回去）、出品、应用的数据树页 `shell.app`；数据树用 `TreeView` 画，顶栏还是 `ui-city` 手写的。`workshop.ts` 从 `apps/web/src/shell/` 搬来。
+- 标准钩子去掉 `city`（`useCity` 是 `ui-city` 的）和 `toast`（`ui-layout` 的）；导出 `sourceOf`、`EntryProps`、`SlotScopeAdapter`、`StandardSourceBinding`；`GlobalStandardProps` 加 `usePanelInfo`；会话作用域的类型（`SlotScopeTargetMap`、`SessionStandardProps`）。`ui-renderer` 不再装那个永远不绑定的会话作用域（`ui-city` 装真的）。`@pol/ui/testing` 的 `standardKit` 带 `usePanelInfo`。
+
 ## 0.1.83 — 2026-11-21
 
 - 签名记录给 pol 签的每一类都配了词，不再有「其他」；没有词的类显示类名本身（zumind 0166）。

@@ -1,0 +1,85 @@
+// The row ui-layout, as dsh's ui-layout writes its browser half
+// (dsh-client-ui-layout src/client/index.ts): it provides ctx.layout (the
+// service, ../index.ts), and with one registration it occupies the built-in
+// `root` slot with the frame (frame.tsx), declaring the places every page
+// has: `main`, the page by key, and `shell.overlay`, what lies over it. The
+// line said at the foot of the page is one entry in that overlay (toast.tsx).
+// What touches the browser is here, not in the frame: the tab's title, the
+// scroll position, and telling the loading page (apps/web landing.ts, by
+// data-pol-ready on <html>) that the first page is drawn.
+
+import { cell } from "@pol/app-kit/source";
+import type { Context } from "cordis";
+import { type LayoutConfig, LayoutService } from "../index.ts";
+import { Frame, type FrameFace } from "./frame.tsx";
+import { Toast } from "./toast.tsx";
+
+export const name = "ui-layout";
+export const inject = ["slots"];
+export const Config = LayoutService.Config;
+
+/** The loading page lands and fades once the first page is drawn; 水钟 reads when that was (V0.2's mark, sibian:desk). */
+function ready(): void {
+  const root = document.documentElement;
+  root.dataset.polBoot = "1";
+  root.dataset.polReady = "1";
+  try {
+    if (performance.getEntriesByName("sibian:desk").length === 0) performance.mark("sibian:desk");
+  } catch {
+    // A browser without marks: 水钟 shows a dash for this moment.
+  }
+}
+
+/** The keys of the entries in `main` now, in one set to compare. */
+function keysIn(ctx: Context): ReadonlySet<string> {
+  return new Set(ctx.slots.entriesOfSlot("main").flatMap((entry) => (entry.options.key === undefined ? [] : [entry.options.key])));
+}
+
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((key) => b.has(key));
+
+/** Occupies `root` with the frame, for as long as `ctx`'s plugin stays loaded. */
+function occupy(ctx: Context): void {
+  const layout = ctx.layout;
+  const pages = cell<ReadonlySet<string>>(new Set());
+  let first = true;
+  const face: FrameFace = {
+    hooks: { pages, landing: layout.landing },
+    entriesAt: (info) => layout.entriesAt(info),
+    titleOf: (info) => layout.titleOf(info),
+    wideAt: (info) => layout.wideAt(info),
+    late: (key) => layout.late(key),
+    landed: () => layout.landed(),
+    named: (title) => {
+      if (document.title !== title) document.title = title;
+    },
+    arrived: (y) => {
+      window.scrollTo(0, y);
+      if (!first) return;
+      first = false;
+      ready();
+    },
+  };
+  ctx.slots.register(
+    {
+      name: "root",
+      locale: "pol-shell",
+      children: { main: { kind: "keyed", scope: "root" }, "shell.overlay": { kind: "list", scope: "root" } },
+      inject: () => face,
+    },
+    Frame,
+  );
+  const read = (): void => {
+    const keys = keysIn(ctx);
+    if (!sameSet(keys, pages.getSnapshot())) pages.set(keys);
+  };
+  read();
+  ctx.effect(() => ctx.slots.subscribe("main", read), "ui-layout.pages");
+  ctx.slots.inject("shell.overlay", () =>
+    ctx.slots.register({ name: "shell.overlay", id: "toast", order: 1000, inject: () => ({ hooks: { said: layout.said } }) }, Toast),
+  );
+}
+
+export async function apply(ctx: Context, config: LayoutConfig): Promise<void> {
+  await ctx.plugin(LayoutService, config);
+  ctx.inject(["layout"], occupy);
+}

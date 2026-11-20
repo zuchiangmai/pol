@@ -2,17 +2,18 @@
 //
 // The page's addresses as the page starts them (ARCHITECTURE.md "React 层"):
 // the page profile through the loader, with the page's module table, and
-// ctx.layout from the ui-layout row. Moving to a page and back, with where
-// it was scrolled to; old addresses turned into pol's; another city's
-// prefix; a page's addresses registered and gone with its plugin, and the
-// names they take reserved; the root's usePanelInfo and go; the ui-theme
-// row's sprites; and a start with no network (zumind 0143).
+// ctx.layout from the ui-layout row, with the shell's own pages registered by
+// their rows (shell.home, shell.notes, shell.push, shell.workshop). Moving to
+// a page and back, with where it was scrolled to; old addresses turned into
+// pol's; another city's prefix; a page's addresses registered and gone with
+// its plugin, and the names they take reserved; the root's usePanelInfo and
+// go; the ui-theme row's sprites; and a start with no network (zumind 0143).
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, BootError, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { deviceModules } from "@pol/device";
-import type { SourceHook } from "@pol/ui";
+import type { EntryProps } from "@pol/ui";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
@@ -83,7 +84,7 @@ async function start(address = "/", prefix = ""): Promise<App> {
   return page;
 }
 
-/** A plugin that registers pages as the shell's do: their addresses go with it. */
+/** A plugin that registers pages as the shell's rows do: their addresses go with it. */
 function pages(...specs: { key: string; exact?: string[]; prefixes?: string[] }[]) {
   return {
     name: "test.pages",
@@ -99,15 +100,14 @@ const popped = (): Promise<void> => new Promise((resolve) => addEventListener("p
 
 test("going to a page adds a history entry, and going back returns to where the page was left, scrolled as it was", async () => {
   const { ctx } = await start("/notes");
-  await ctx.plugin(pages({ key: "notes", exact: ["/notes"] }, { key: "push", exact: ["/push"] }));
-  expect(where(ctx)).toMatchObject({ activePanelId: "notes", path: "/notes", move: 0, moved: false, from: undefined });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.notes", path: "/notes", move: 0, moved: false, from: undefined });
   const told: PanelInfo[] = [];
   ctx.layout.panelInfo.subscribe(() => told.push(where(ctx)));
 
   window.scrollTo(0, 240);
   ctx.layout.go("/push");
   expect(location.pathname).toBe("/push");
-  expect(where(ctx)).toMatchObject({ activePanelId: "push", move: 1, moved: true, y: 0, from: "/notes" });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", move: 1, moved: true, y: 0, from: "/notes" });
   // The entry left keeps where it came from and where it was scrolled to.
   expect(told).toHaveLength(1);
 
@@ -115,7 +115,7 @@ test("going to a page adds a history entry, and going back returns to where the 
   ctx.layout.back();
   await back;
   expect(location.pathname).toBe("/notes");
-  expect(where(ctx)).toMatchObject({ activePanelId: "notes", move: 2, moved: true, y: 240 });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.notes", move: 2, moved: true, y: 240 });
   // Between two changes the source hands out the same object.
   expect(where(ctx)).toBe(where(ctx));
   expect(told).toHaveLength(2);
@@ -123,15 +123,13 @@ test("going to a page adds a history entry, and going back returns to where the 
 
 test("the bar's way back from a page opened straight from a link goes to the desktop", async () => {
   const { ctx } = await start("/push");
-  await ctx.plugin(pages({ key: "home", exact: ["/"] }, { key: "push", exact: ["/push"] }));
   ctx.layout.back();
   expect(location.pathname).toBe("/");
-  expect(where(ctx)).toMatchObject({ activePanelId: "home", from: "/push", moved: true });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.home", from: "/push", moved: true });
 });
 
 test("a same-origin link moves without loading the page; another city's, a new window's and the host's are the browser's", async () => {
   const { ctx } = await start("/");
-  await ctx.plugin(pages({ key: "home", exact: ["/"] }, { key: "workshop", exact: ["/workshop"], prefixes: ["/workshop/"] }));
   const link = (href: string, target = ""): HTMLAnchorElement => {
     const a = Object.assign(document.createElement("a"), { href, target });
     document.body.append(a);
@@ -151,7 +149,7 @@ test("a same-origin link moves without loading the page; another city's, a new w
 
   expect(clicked(link("/workshop/app/abc?x=1#k"))).toBe(true);
   expect(`${location.pathname}${location.search}${location.hash}`).toBe("/workshop/app/abc?x=1#k");
-  expect(where(ctx)).toMatchObject({ activePanelId: "workshop", rest: "app/abc", hash: "#k", move: 1 });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.workshop", rest: "app/abc", hash: "#k", move: 1 });
   expect(clicked(link("/did:zu:abcdefghijklmnopqrstuvwx/plaza"))).toBe(false);
   expect(clicked(link("/workshop", "_blank"))).toBe(false);
   expect(clicked(link("/.well-known/pol-city"))).toBe(false);
@@ -163,8 +161,7 @@ test("old addresses become pol's: #/ addresses, V0.2's pages, a computer's login
     const { ctx } = await start("/#/push");
     expect(location.pathname).toBe("/push");
     expect(location.hash).toBe("");
-    await ctx.plugin(pages({ key: "push", exact: ["/push"] }));
-    expect(where(ctx)).toMatchObject({ activePanelId: "push", path: "/push" });
+    expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", path: "/push" });
     await page?.dispose();
   }
   {
@@ -187,13 +184,10 @@ test("old addresses become pol's: #/ addresses, V0.2's pages, a computer's login
 
 test("another city's pages carry its prefix; the pages read their paths without it", async () => {
   const { ctx } = await start("/zuchiangmai.com/push?x=1", "/zuchiangmai.com");
-  await ctx.plugin(
-    pages({ key: "push", exact: ["/push"] }, { key: "notes", exact: ["/notes"] }, { key: "workshop", exact: ["/workshop"] }),
-  );
-  expect(where(ctx)).toMatchObject({ activePanelId: "push", path: "/push", search: "?x=1" });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", path: "/push", search: "?x=1" });
   ctx.layout.go("/notes");
   expect(location.pathname).toBe("/zuchiangmai.com/notes");
-  expect(where(ctx)).toMatchObject({ activePanelId: "notes", path: "/notes", from: "/push?x=1" });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.notes", path: "/notes", from: "/push?x=1" });
   // V0.2's addresses become pol's under the prefix too.
   ctx.layout.go("/kiln");
   expect(location.pathname).toBe("/zuchiangmai.com/workshop");
@@ -202,8 +196,7 @@ test("another city's pages carry its prefix; the pages read their paths without 
 test("an address that names a city the page does not show loses the name as the page opens", async () => {
   const { ctx } = await start("/did:zu:abcdefghijklmnopqrstuvwx/push#top");
   expect(`${location.pathname}${location.hash}`).toBe("/push#top");
-  await ctx.plugin(pages({ key: "push", exact: ["/push"] }));
-  expect(where(ctx)).toMatchObject({ activePanelId: "push", hash: "#top" });
+  expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", hash: "#top" });
 });
 
 test("a page's addresses go with the plugin that registered them: the address then leads nowhere", async () => {
@@ -212,11 +205,11 @@ test("a page's addresses go with the plugin that registered them: the address th
   const plugin = ctx.plugin(pages({ key: "zz", exact: ["/zz-test"], prefixes: ["/zz-test/"] }));
   await plugin;
   expect(where(ctx)).toMatchObject({ activePanelId: "zz", rest: "inside", missing: null });
-  expect(ctx.layout.pages().map((p) => p.key)).toEqual(["zz"]);
+  expect(ctx.layout.pages().map((p) => p.key)).toContain("zz");
 
   await plugin.dispose();
   expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "none" } });
-  expect(ctx.layout.pages()).toEqual([]);
+  expect(ctx.layout.pages().map((p) => p.key)).not.toContain("zz");
 });
 
 test("the names a page's addresses take are reserved: an app of that name is at its ID", async () => {
@@ -225,7 +218,7 @@ test("the names a page's addresses take are reserved: an app of that name is at 
   expect(ctx.layout.reserved("zz-test")).toBe(false);
   expect(ctx.layout.appBase(app)).toBe("/zz-test");
   await ctx.plugin(pages({ key: "zz", exact: ["/zz-test"] }));
-  expect([...ctx.layout.names()]).toEqual(["zz-test"]);
+  expect([...ctx.layout.names()]).toContain("zz-test");
   expect(ctx.layout.reserved("zz-test")).toBe(true);
   expect(ctx.layout.appBase(app)).toBe(`/app/${app.id}`);
   // The kernel's list is reserved whatever is registered.
@@ -240,16 +233,22 @@ test("an address two pages claim is refused, and so is a key registered twice", 
     (err: unknown) => err,
   );
   expect((twice as Error | undefined)?.message).toBe("b: /a is a's already");
-  expect(ctx.layout.pages().map((p) => p.key)).toEqual(["a"]);
+  const again = await ctx.plugin(pages({ key: "shell.home", exact: ["/zz-home"] })).then(
+    () => undefined,
+    (err: unknown) => err,
+  );
+  expect((again as Error | undefined)?.message).toBe("a page shell.home is registered already");
+  expect(ctx.layout.pages().map((p) => p.key)).toContain("a");
+  expect(ctx.layout.pages().map((p) => p.key)).not.toContain("b");
 });
 
 test("the root has usePanelInfo and go: a component reads where the page is and moves it", async () => {
-  const { ctx } = await start("/notes");
-  await ctx.plugin(pages({ key: "notes", exact: ["/notes"] }, { key: "push", exact: ["/push"] }));
-  function Where({ usePanelInfo, go }: { usePanelInfo: SourceHook<PanelInfo>; go: (address: string) => void }): ReactNode {
+  const { ctx } = await start("/zz-a");
+  await ctx.plugin(pages({ key: "zz-a", exact: ["/zz-a"] }, { key: "zz-b", exact: ["/zz-b"] }));
+  function Where({ usePanelInfo, go }: EntryProps<"shell.overlay", object>): ReactNode {
     const path = usePanelInfo((info) => info.path);
     return (
-      <button id="where" type="button" onClick={() => go("/push")}>
+      <button id="where" type="button" onClick={() => go("/zz-b")}>
         {path}
       </button>
     );
@@ -258,17 +257,16 @@ test("the root has usePanelInfo and go: a component reads where the page is and 
     name: "where",
     inject: ["slots"],
     apply(c: Context) {
-      // usePanelInfo and go are not in dsh's GlobalStandardProps here: the frame that declares them comes with P1b.
-      c.slots.inject("city.overlay", () => c.slots.register({ name: "city.overlay", id: "where" }, Where as never));
+      c.slots.inject("shell.overlay", () => c.slots.register({ name: "shell.overlay", id: "where" }, Where));
     },
   });
   const container = document.createElement("div");
   document.body.append(container);
   const unmount = ctx.get("uiRenderer")?.mount(container);
-  await vi.waitFor(() => expect(container.querySelector("#where")?.textContent).toBe("/notes"));
+  await vi.waitFor(() => expect(container.querySelector("#where")?.textContent).toBe("/zz-a"));
   (container.querySelector("#where") as HTMLButtonElement).click();
-  expect(location.pathname).toBe("/push");
-  await vi.waitFor(() => expect(container.querySelector("#where")?.textContent).toBe("/push"));
+  expect(location.pathname).toBe("/zz-b");
+  await vi.waitFor(() => expect(container.querySelector("#where")?.textContent).toBe("/zz-b"));
   unmount?.();
 });
 
@@ -291,7 +289,7 @@ test("with no network at all, the page starts with its layout and theme rows up"
 test("when the layout's row does not come up, the page does not start", async () => {
   const broken = {
     ...MODULES,
-    "@pol/ui-layout": async () => {
+    "@pol/ui-layout/client": async () => {
       throw new Error("the layout's code did not load");
     },
   };

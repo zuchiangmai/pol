@@ -1,55 +1,50 @@
 // The device's React layer, `ctx.ui` (zumind 0144), drawn through DeepSeek
 // Harness's slot registry and renderer on the root (`ctx.slots`,
 // `ctx.uiRenderer`: the ui-renderer row, renderer.ts), with dsh's store for
-// what the layer itself shows. Apps hand it what they show through pol's own
-// door, `ctx.views` (packages/device views.ts).
+// what the layer itself shows. The root is the layout's (packages/client
+// ui-layout); this layer fills its places with what apps show through pol's
+// own door, `ctx.views` (packages/device views.ts), until they register their
+// own interface plugins (packages/ui README.md).
 //
 // An app shows a view by name (ctx.views.show); when the app came with pol (a
 // row of pol's own tree, or an installed app pol published), a view of that
-// name that came with pol (src/views) is put into dsh's registry: the app's own page
-// into the keyed slot city.app under the app's name, any other view into the
-// place it names. It is taken out when the app unloads. The shell asks for
-// the one box all of it is drawn in (`surface`) and puts that box on the page.
+// name that came with pol (src/views) is put into dsh's registry: the app's
+// own page into `main` under the app's name, in V0.2's box (.ui-root.v02) and
+// drawn afresh when the words change, as V0.2 drew it; any other view into
+// the place it names. It is taken out when the app unloads. The shell's pages
+// these views and the apps' data trees draw are registered here too
+// (pages/index.tsx).
 //
 // A view is given `os` (os.ts): what V0.2's views asked of V0.2's handle,
-// answered here from pol's kernel services.
+// answered here from pol's kernel services; its sheets lie over the page in
+// `shell.overlay` (sheet-host.tsx).
 
 // V0.2's base styles first, then what pol adds to them: a view's own styles come after both and win where they speak.
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import { isModel, type Source, type Tile } from "@pol/app-kit";
+import { cell, isModel, type Source, type Tile } from "@pol/app-kit";
 import type { AppsService, CityService, CityView, FileService, KeyService, NameService, RecordClient, ViewService } from "@pol/device";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
+import { createElement, Fragment, type ReactNode } from "react";
+import type { SourceHook } from "./dsh.ts";
 import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
 import { shortName, signalled } from "./os.ts";
-import { type Said, type Sayer, SheetHost, sayer, Toast } from "./overlay.tsx";
-import { Root, type Shown } from "./root.tsx";
+import { registerPages } from "./pages/index.tsx";
 import { withSaid } from "./said/index.ts";
+import { SheetHost } from "./sheet-host.tsx";
 import { filesOf, namesOf, standardSources } from "./standard.ts";
 import { backdrop } from "./v02/lib/sheet-core.js";
 import { VERSION } from "./version.ts";
 import { VIEWS } from "./views/index.ts";
-import type { ViewComponent } from "./views/types.ts";
+import type { ViewComponent, ViewProps } from "./views/types.ts";
 import { appTitle } from "./words.ts";
 
 declare module "cordis" {
   interface Context {
     ui: UiService;
   }
-}
-
-/** Where the shell put the view, and how the view moves from there. */
-export interface Place {
-  /** Where the app is within itself. */
-  readonly path: string;
-  /** Moves within the app. */
-  go(path: string): void;
-  /** Moves to another page of the shell. */
-  to(path: string): void;
-  /** Back to the desktop. */
-  home(): void;
 }
 
 /** A view that came with pol, as it is put into dsh's registry: its place, the places it leaves, and its inject face. */
@@ -62,6 +57,17 @@ interface ViewRegistration {
   readonly inject: () => object;
 }
 
+/**
+ * An app's own page as V0.2 drew it: in V0.2's box (.ui-root.v02, the base styles it counts on, laid over the page),
+ * drawn afresh when the words change, as V0.2 drew its views (they take their words when they are drawn).
+ */
+function inV02Box(View: ViewComponent): ViewComponent {
+  return function V02Page(props: ViewProps<never>): ReactNode {
+    const words = (props as unknown as { readonly useWords: SourceHook<number> }).useWords((n) => n);
+    return createElement("div", { className: "ui-root v02" }, createElement(Fragment, { key: words }, createElement(View, props)));
+  };
+}
+
 /** dsh's registry as the views that came with pol meet it: by names known only at run time. */
 interface ViewRegistry {
   register(options: ViewRegistration, component: ViewComponent): () => void;
@@ -72,14 +78,13 @@ interface Entry {
   readonly plugin: string;
   readonly view: string;
   readonly api: object;
-  /** True for the app's own page (city.app); false for a view put into a place another view left open. */
+  /** True for the app's own page (in main); false for a view put into a place another view left open. */
   readonly page: boolean;
   /** For a view put into a place: the place's name. */
   readonly slot: string | undefined;
   readonly off: () => void;
 }
 
-const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
 /** How long a sheet takes to slide away (V0.2's style.css). */
 const SHEET_MS = 220;
 
@@ -118,37 +123,21 @@ function cityOf(view: CityView): OsCity | null {
 }
 
 export class UiService extends Service {
-  static readonly inject = ["slots", "uiRenderer", "views"];
+  static readonly inject = ["slots", "views", "layout"];
   static readonly about = { title: "界面", summary: "用 React 画随 pol 来的视图，照 DeepSeek Harness 的插槽与渲染器", version: VERSION };
 
   // What changes is kept in one object: a service reached through another
   // plugin's ctx is an object derived from this one, and a field set there would not be set here.
   private readonly m: {
-    /** Draws the root slot into a node; what it returns takes it away. */
-    readonly mount: (container: HTMLElement) => () => void;
-    readonly shown: ReturnType<typeof createSnapshotStore<Shown>>;
     readonly entries: Map<string, Entry>;
     /** What each app (by its name) told the desktop through os.waiting and os.unread. */
     readonly signals: ReturnType<typeof createSnapshotStore<ReadonlyMap<string, AppSignal>>>;
-    /** Where a V0.2 address leads on this device (ctx.layout oldPath); undefined when it is pol's own or nothing here answers to it. */
-    readonly address: (path: string) => string | undefined;
-    place: Place | undefined;
-    /** The line at the foot of the page (overlay.tsx). */
-    readonly said: Sayer;
-    /** The page last drawn in the box (an app's place or a resident's page): drawing another is a move. */
-    at: string | undefined;
-    root: HTMLElement | undefined;
-    portals: HTMLElement | undefined;
-    unmount: (() => void) | undefined;
   };
 
   constructor(ctx: Context) {
     super(ctx, "ui");
     const registry = ctx.slots;
-    const shown = createSnapshotStore<Shown>(NOWHERE, { flush: "sync" });
-    const said = createSnapshotStore<Said>({ text: "", bad: false, show: false }, { flush: "sync" });
     const signals = createSnapshotStore<ReadonlyMap<string, AppSignal>>(new Map(), { flush: "sync" });
-    const line = sayer(said);
     const signal = (plugin: string, said: Parameters<typeof signalled>[1]): void => {
       const now = signals.getSnapshot();
       const next = signalled(now.get(plugin), said);
@@ -156,66 +145,37 @@ export class UiService extends Service {
       if (was && was.waiting === next.waiting && was.label === next.label && was.unread === next.unread) return;
       signals.set(new Map(now).set(plugin, next));
     };
-    // The page's addresses are the layout's (packages/client/ui-layout): V0.2's views link by V0.2's addresses.
-    const layout = () => ctx.get("layout");
-    const m: UiService["m"] = {
-      mount: (container) => ctx.uiRenderer.mount(container),
-      shown,
-      entries: new Map(),
-      signals,
-      address: (path) => layout()?.oldPath(path),
-      place: undefined,
-      said: line,
-      at: undefined,
-      root: undefined,
-      portals: undefined,
-      unmount: undefined,
-    };
+    // The page's addresses and the line at its foot are the layout's (packages/client/ui-layout): V0.2's views link
+    // by V0.2's addresses, which it turns into pol's.
+    const layout = ctx.layout;
+    const m: UiService["m"] = { entries: new Map(), signals };
     this.m = m;
     const warn = (err: unknown): void => ctx.logger("ui").warn(err);
 
-    registry.register(
-      {
-        name: "root",
-        children: {
-          // dsh's ui-layout's two: the page (an app rewritten after dsh registers its own under its name) and what lies over it.
-          main: { kind: "keyed", scope: "root" },
-          "shell.overlay": { kind: "list", scope: "root" },
-          // The views that came with pol and were not rewritten yet, and what lies over them (their line, their sheets).
-          "city.app": { kind: "keyed", scope: "root" },
-          "city.overlay": { kind: "list", scope: "root" },
-          // A resident's public page (/@name): whichever app shows a reader for it (园地's garden.read).
-          "shell.person": { kind: "list", scope: "root" },
-        },
-        inject: () => ({ hooks: { shown } }),
-      },
-      Root,
-    );
-    registry.inject("city.overlay", () =>
-      registry.register({ name: "city.overlay", id: "toast", order: 1000, inject: () => ({ hooks: { said } }) }, Toast),
-    );
+    // The words: a view that came with pol is drawn afresh when they change (inV02Box).
+    const words = cell(0);
+    ctx.on("locale/change", (revision) => words.set(revision));
 
-    // The words (the locale row loads V0.2's language packs, locale.ts): when they arrive, or the language changes,
-    // what is on the page is drawn afresh.
-    const reworded = (): void => shown.set({ ...shown.getSnapshot(), words: shown.getSnapshot().words + 1 });
-    globalThis.addEventListener?.("sibian:l10n", reworded);
+    // Popovers and dialogs of V0.2's widgets open in a box of their own on the body, which carries V0.2's base
+    // styles too (v02/ui/host.ts).
+    ctx.effect(() => {
+      if (typeof document === "undefined") return () => {};
+      const portals = document.createElement("div");
+      portals.className = "ui-portals v02";
+      document.body.append(portals);
+      return () => portals.remove();
+    }, "ui.portals");
 
-    const toast = (text: string, bad = false): void => line.say(text, bad);
+    const toast = (text: string, bad = false): void => layout.toast(text, bad);
 
     // The standard kit every component is given (dsh.ts GlobalStandardProps): the kernel's readings as sources
-    // (standard.ts), and the action this layer owns, saying a line. Moving to an address (`go`) is ui-layout's.
+    // (standard.ts). The city is ui-city's; moving to an address (`go`) and saying a line (`toast`) are ui-layout's.
     registry.provideRoot({
       hooks: standardSources(ctx),
       keyedHooks: { name: namesOf(ctx), file: filesOf(ctx) },
-      props: { toast },
-    });
-    // An app's page in `main` comes or goes after the shell drew the app's address: the shell is asked to draw again
-    // (it listens to ctx.views), and then finds the page here (has) or draws what it draws for an app with none.
-    ctx.on("slots/changed", (key) => {
-      if (key === "main") (ctx.views as ViewService).refresh();
     });
 
-    // Sheets, as V0.2's overlay made them: the opener's HTML in a node kept here, one entry in city.overlay each.
+    // Sheets, as V0.2's overlay made them: the opener's HTML in a node kept here, one entry in shell.overlay each.
     const sheets = new Map<string, Set<() => void>>();
     let sheetCount = 0;
     const sheetFor =
@@ -246,8 +206,8 @@ export class UiService extends Service {
           if (onMount) stop = onMount(wrap.firstElementChild as HTMLElement, close);
         };
         const face = { node: wrap, first };
-        const off = registry.inject("city.overlay", () =>
-          registry.register({ name: "city.overlay", id, order: 100 + sheetCount, inject: () => face }, SheetHost),
+        const off = registry.inject("shell.overlay", () =>
+          registry.register({ name: "shell.overlay", id, order: 100 + sheetCount, inject: () => face }, SheetHost),
         );
         const dispose = (): void => {
           sheets.get(plugin)?.delete(dispose);
@@ -366,7 +326,7 @@ export class UiService extends Service {
       },
       toast,
       // An address nothing answers to is an app that is not installed, and leads to the workshop (ctx.layout addressOf).
-      go: (path) => m.place?.to(layout()?.addressOf(path) ?? path),
+      go: (path) => layout.go(layout.addressOf(path)),
       sheet: sheetFor(plugin),
       onBatch: (_patterns, listener) => {
         watchRecords();
@@ -381,7 +341,7 @@ export class UiService extends Service {
     });
 
     // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
-    // the app's own page into city.app under the app's name, any other into the place it names. It comes out with the app.
+    // the app's own page into `main` under the app's name, any other into the place it names. It comes out with the app.
     // A view's place and the places it leaves are named in its folder's index.ts, and its props are V0.2's (views/
     // types.ts, checked under the views' own settings): names and props the registry's checks cannot see, so the
     // views reach it through this one face, unchecked.
@@ -396,7 +356,6 @@ export class UiService extends Service {
         if (now.get(key)?.api === entry.api) continue;
         entry.off();
         m.entries.delete(key);
-        if (entry.page && shown.getSnapshot().plugin === entry.plugin) shown.set({ ...shown.getSnapshot(), plugin: "", path: "" });
         // An app that shows nothing here any more has nothing to say on its tile.
         if (![...m.entries.values()].some((e) => e.plugin === entry.plugin) && signals.getSnapshot().has(entry.plugin)) {
           const left = new Map(signals.getSnapshot());
@@ -414,17 +373,17 @@ export class UiService extends Service {
         }
         // The app's side of the view is its inject face, as in dsh: the view gets `os` and `api` as props. What the
         // api's methods throw is said in the person's words (said/index.ts).
-        const face = { os: osFor(s.plugin), api: withSaid(s.api, s.plugin) };
+        const face = { os: osFor(s.plugin), api: withSaid(s.api, s.plugin), ...(page ? { hooks: { words } } : {}) };
         const children = Object.fromEntries((view.places ?? []).map((name) => [name, { kind: "list", scope: "root" }] as const));
         const options: ViewRegistration = {
-          ...(page ? { name: "city.app", key: s.plugin } : { name: view.slot as string, id: key, order: view.order ?? 0 }),
+          ...(page ? { name: "main", key: s.plugin } : { name: view.slot as string, id: key, order: view.order ?? 0 }),
           ...(view.places?.length ? { children } : {}),
           inject: () => face,
         };
         let registered: (() => void) | undefined;
         let gone = false;
         view.load().then((component) => {
-          if (!gone) registered = views.inject(options.name, () => views.register(options, component));
+          if (!gone) registered = views.inject(options.name, () => views.register(options, page ? inV02Box(component) : component));
         }, warn);
         const off = (): void => {
           gone = true;
@@ -465,101 +424,26 @@ export class UiService extends Service {
 
     ctx.effect(
       () => () => {
-        line.stop();
-        globalThis.removeEventListener?.("sibian:l10n", reworded);
         unwatch?.();
         for (const entry of m.entries.values()) entry.off();
         for (const held of tiles.values()) held.off();
-        m.unmount?.();
-        m.root?.remove();
-        m.portals?.remove();
       },
-      "ui.root",
+      "ui.views",
     );
+
+    // The shell's pages these views and the apps' data trees draw: whether a reader of residents' pages is here
+    // is one of the things they read.
+    const readers = cell(false);
+    const readersNow = (): void => readers.set([...m.entries.values()].some((entry) => entry.slot === "shell.person"));
+    pol.watch(readersNow);
+    readersNow();
+    registerPages(ctx, readers);
   }
 
   /** Whether this app has a page here: its own entry in `main`, or a view that came with pol. */
   has(plugin: string): boolean {
     if (this.ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === plugin)) return true;
     return [...this.m.entries.values()].some((entry) => entry.page && entry.plugin === plugin);
-  }
-
-  /**
-   * The box the React layer is drawn in, showing this app's view at `place`;
-   * undefined when the app has no view here. The box is one and the same each
-   * time: the shell puts it on the page that shows the app.
-   */
-  surface(plugin: string, place: Place): HTMLElement | undefined {
-    const { m } = this;
-    if (!this.has(plugin)) return undefined;
-    m.place = place;
-    this.arrive(`${plugin}\u0000${place.path}`);
-    m.shown.set({ ...m.shown.getSnapshot(), plugin, path: place.path, person: "" });
-    return this.root();
-  }
-
-  /** Whether an app that came up on this device draws residents' public pages (a view in the place shell.person). */
-  hasPerson(): boolean {
-    return [...this.m.entries.values()].some((entry) => entry.slot === "shell.person");
-  }
-
-  /**
-   * The same box, showing a resident's public page: `sub` is their name and
-   * the page within their site ("name" or "name/page"). Undefined when no app
-   * here draws such pages; the shell then draws what it always drew.
-   */
-  person(sub: string, place: Place): HTMLElement | undefined {
-    const { m } = this;
-    if (!this.hasPerson()) return undefined;
-    m.place = place;
-    this.arrive(`@${sub}`);
-    m.shown.set({ ...m.shown.getSnapshot(), plugin: "", path: "", person: sub });
-    return this.root();
-  }
-
-  /**
-   * The box is to show `page`. Another page than the last one drawn is a move, and the line at the foot of the page
-   * is told. The shell leaves (leave) and draws the same page again on a redraw: that is not a move.
-   */
-  private arrive(page: string): void {
-    const { m } = this;
-    if (m.at === page) return;
-    m.at = page;
-    m.said.moved();
-  }
-
-  /** The one box, made and mounted the first time it is asked for. */
-  private root(): HTMLElement {
-    const { m } = this;
-    if (!m.root) {
-      const root = document.createElement("div");
-      root.className = "ui-root v02";
-      // V0.2's views mark their way back with data-home, and link to each other by V0.2's addresses.
-      root.addEventListener("click", (event) => {
-        if (!(event.target instanceof Element)) return;
-        if (event.target.closest("[data-home]")) {
-          event.preventDefault();
-          m.place?.home();
-          return;
-        }
-        const link = event.target.closest("a[href]");
-        if (!(link instanceof HTMLAnchorElement) || link.target !== "" || link.hasAttribute("download")) return;
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        const url = new URL(link.href, location.href);
-        if (url.origin !== location.origin) return;
-        const path = `${url.pathname}${url.search}${url.hash}`;
-        event.preventDefault();
-        m.place?.to(m.address(path) ?? path);
-      });
-      // Popovers and dialogs open in a box of their own on the body, which carries V0.2's base styles too (v02/ui/host.ts).
-      const portals = document.createElement("div");
-      portals.className = "ui-portals v02";
-      document.body.append(portals);
-      m.unmount = m.mount(root);
-      m.root = root;
-      m.portals = portals;
-    }
-    return m.root as HTMLElement;
   }
 
   /** What each app, by its name, told the desktop: how many things wait, the tile's line, whether something is unseen. */
@@ -570,10 +454,5 @@ export class UiService extends Service {
   /** Calls `listener` when an app's signal changes; what it returns stops it. */
   onSignals(listener: () => void): () => void {
     return this.m.signals.subscribe(listener);
-  }
-
-  /** The shell shows another page: no app's view is on it. */
-  leave(): void {
-    this.m.shown.set({ ...this.m.shown.getSnapshot(), plugin: "", path: "", person: "" });
   }
 }

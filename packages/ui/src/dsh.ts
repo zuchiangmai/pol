@@ -14,6 +14,7 @@ import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-store";
 import type * as Client from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {
   ComposedProps,
+  EntryKeyOf,
   GlobalStandardProps,
   KeyedSnapshotSelectorHook,
   PropsRenderFactories,
@@ -22,6 +23,7 @@ import type {
 } from "@deepseek-ai/dsh-client-ui-slots";
 import * as slots from "@deepseek-ai/dsh-client-ui-slots";
 import type { Source } from "@pol/app-kit/source";
+import type { PanelInfo } from "@pol/ui-layout/panel";
 import * as cordis from "cordis";
 import type { ReactNode } from "react";
 import * as react from "react";
@@ -30,34 +32,31 @@ import * as reactDom from "react-dom";
 import * as reactDomClient from "react-dom/client";
 
 export type { SlotRegistry, UiRendererService as UiRenderer } from "@deepseek-ai/dsh-client-ui-renderer/client";
-export type { LocaleFace, SlotScopeAdapter } from "@deepseek-ai/dsh-client-ui-slots";
+export type { LocaleFace, SlotScopeAdapter, StandardSourceBinding } from "@deepseek-ai/dsh-client-ui-slots";
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     /**
-     * A page, by key, as dsh's ui-layout dispatches its main area: an app's page under the app's short name. The
-     * owner says where in itself the app is (the part of the address after the app). The root draws an app's entry
-     * here first, and a view that came with pol and was not rewritten yet (city.app) when there is none.
+     * A page, by key, as dsh's ui-layout dispatches its main area (declared by the layout's frame, packages/client
+     * ui-layout): an app's page under the app's short name, a page of the shell under its key ("shell.home"). The
+     * owner says where in itself the page is (for an app, the part of the address after the app). Which entry draws
+     * an address is ctx.layout's (entriesAt).
      */
     main: { kind: "keyed"; scope: "root"; owner: { readonly sub: string } };
     /** What lies over every page, as dsh's ui-layout's overlay: a list, each entry drawn over the page. */
     "shell.overlay": { kind: "list"; scope: "root" };
-    /** A view that came with pol and was not rewritten yet, under its app's name; the owner says where in itself the app is. */
-    "city.app": { kind: "keyed"; scope: "root"; owner: { readonly sub: string } };
-    /** What lies over every page for those views: the line at its foot, the sheets made of HTML. */
-    "city.overlay": { kind: "list"; scope: "root" };
-    /** A resident's public page (/@name): their name, and the page within their site. */
+    /** A resident's public page (/@name): their name, and the page within their site (packages/ui pages.tsx declares it). */
     "shell.person": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
   }
   /**
-   * What every component is given, whatever it is registered into (dsh's global seat), put on the root by the
-   * React layer (service.ts, from standard.ts): who is here, the city, the apps, the way to the host, a person's
-   * name, a file to show; and two actions, to move to an address and to say a line at the foot of the page.
+   * What every component is given, whatever it is registered into (dsh's global seat): who is here, the apps, the
+   * way to the host, a person's name, a file to show (the React layer, service.ts from standard.ts); the city this
+   * page is in (ui-city); and two actions, to move to an address and to say a line at the foot of the page (ui-layout).
    */
   interface GlobalStandardProps {
     /** The person on this device. */
     useMe: SnapshotSelectorHook<Me>;
-    /** The city this page is in, as this device holds it. */
+    /** The city this page is in, as this device holds it. Given by ui-city. */
     useCity: SnapshotSelectorHook<CityNow>;
     /** The apps installed here, each with its name in the person's words. */
     useApps: SnapshotSelectorHook<readonly AppEntry[]>;
@@ -67,10 +66,24 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     useName: KeyedSnapshotSelectorHook<string>;
     /** An address an <img>, <audio> or <a> can show for a file (`useFile(cid, mediaType)`); undefined until it can be had. */
     useFile: (cid: string, type: string) => string | undefined;
+    /** Where the page is: the address, the page it is, the move it came by (dsh's usePanelInfo). Given by ui-layout. */
+    usePanelInfo: SnapshotSelectorHook<PanelInfo>;
     /** Moves to an address of this page, as a link in the page would: pol's (/workshop) or V0.2's (/events/abc). Given by ui-layout. */
     go: (address: string) => void;
-    /** Says one line at the foot of the page; `bad` for bad news, which stays longer. */
+    /** Says one line at the foot of the page; `bad` for bad news, which stays longer. Given by ui-layout. */
     toast: (text: string, bad?: boolean) => void;
+  }
+  /** The city a session-scoped area is bound to (ui-city): dsh's session is the city this page shows, by its DID. */
+  interface SlotScopeTargetMap {
+    session: string;
+  }
+  /** What a component in a session-scoped place is given (ui-city): the DID of the city it is bound to. */
+  interface SessionStandardProps {
+    cityId: string;
+  }
+  /** The same in a place where a city may be bound or not: undefined while none is. */
+  interface SessionMaybeStandardProps {
+    cityId: string | undefined;
   }
   /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (v02/lib/i18n.js `domain`). */
   interface LocaleNamespaceMap {
@@ -126,6 +139,17 @@ export type MainProps<Face extends object, Domain extends string | undefined = u
   never,
   Domain
 >;
+
+/**
+ * What a component registered into slot `K` is given: as MainProps, for any slot, with the children it declared
+ * (`Children`, drawn with renderSlot) and its `t` when the registration names a `locale`.
+ */
+export type EntryProps<
+  K extends keyof SlotMap & string,
+  Face extends object,
+  Children extends keyof SlotMap & string = never,
+  Domain extends string | undefined = undefined,
+> = ComposedProps<K, EntryKeyOf<K>, Children, undefined, Face, never, Domain>;
 
 /** What every registered component is given beside its own share: the standard kit, and the way to draw a component factory. */
 export type StandardKit = GlobalStandardProps & PropsRenderFactories;

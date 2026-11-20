@@ -22,8 +22,5 @@ export const HOST: string = location.origin;
 /** The city records written here are meant for. */
 export const CITY: string = import.meta.env.VITE_CITY ?? "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 
-/** A demonstration type, until record types are designed. */
-export const NOTE_TYPE = "pol/note";
-
 /** Plain HTTP and did:web:localhost are allowed in development. */
 export const DEV: boolean = import.meta.env.DEV;

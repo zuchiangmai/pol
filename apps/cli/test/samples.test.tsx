@@ -4,7 +4,8 @@
 // page runs them: the page profile through the loader with the page's module
 // table and the apps' interface plugins in it; each app built as the
 // workshop takes it, installed as pol's, run in its compartment. Installed,
-// its page is drawn; uninstalled, it is gone. With no network at all the page
+// its page is drawn at its address under the layout's frame, mounted as the
+// page mounts it; uninstalled, it is gone. With no network at all the page
 // opens, a notice is written, and it says it has not been sent.
 //
 // The city is a stand-in that says the person is its coordinator: who holds
@@ -16,7 +17,6 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { appSurface } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
 import { appId, type CityView, codeCid, deviceModules, type Listing, manifestOf } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -149,7 +149,13 @@ async function listing(name: string): Promise<Listing> {
   };
 }
 
-const place = (): Place => ({ path: "", go: () => {}, to: () => {}, home: () => {} });
+/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
+function mounted(ctx: Context): HTMLElement {
+  const box = document.createElement("main");
+  document.body.append(box);
+  ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
+  return box;
+}
 
 test("布告栏 installed with no network: its page is drawn, a notice is written and says it was not sent; uninstalled, it is gone", async () => {
   const { ctx, loader } = await start();
@@ -160,8 +166,10 @@ test("布告栏 installed with no network: its page is drawn, a notice is writte
   expect(apps?.installed(bulletin.id)?.error).toBeUndefined();
   const ui = ctx.get("ui");
   await vi.waitFor(() => expect(ui?.has("bulletin")).toBe(true));
-  const box = ui?.surface("bulletin", place()) as HTMLElement;
-  document.body.append(box);
+  const box = mounted(ctx);
+  // An installed app's page is at its short name.
+  ctx.layout.go("/bulletin");
+  expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", app: bulletin.id });
   await vi.waitFor(() => expect(box.querySelector(".bb-compose")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".bb-city")?.textContent).toBe("测试城");
   expect(box.querySelector(".bb-notes")?.textContent).toBe("暂无告示");
@@ -177,6 +185,8 @@ test("布告栏 installed with no network: its page is drawn, a notice is writte
 
   await apps?.uninstall(bulletin.id);
   await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
+  // Its address leads nowhere now: the page says so.
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .v2page")).not.toBeNull());
   expect(ui?.has("bulletin")).toBe(false);
   expect(loader.store[`app-${bulletin.id}-ui`]).toBeUndefined();
 }, 30_000);
@@ -190,8 +200,8 @@ test("水钟 installed with no network: its page is drawn from what this device 
   expect(apps?.installed(clock.id)?.error).toBeUndefined();
   const ui = ctx.get("ui");
   await vi.waitFor(() => expect(ui?.has("clock")).toBe(true));
-  const box = ui?.surface("clock", place()) as HTMLElement;
-  document.body.append(box);
+  const box = mounted(ctx);
+  ctx.layout.go("/clock");
   await vi.waitFor(() => expect(box.querySelector(".ck-head h1")?.textContent).toBe("水钟"), { timeout: 5000 });
   expect(box.querySelector(".ck .empty")?.textContent).toBe("暂无记录");
 

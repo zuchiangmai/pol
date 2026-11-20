@@ -4,7 +4,9 @@
 // the standard and is not rewritten yet is listed in check-ui-exempt.json:
 // which file (or folder, ending in /), which rule, and why. That list only
 // shrinks: an entry that origin/main's list does not have fails, and so does
-// an entry that no longer matches anything (take it out). Run by
+// an entry that no longer matches anything (take it out). Code that moved
+// says where it was (`was`): its entry is the one main's list has there, so a
+// move is not a new entry; and the list is never longer than main's. Run by
 // `npm run verify`.
 //
 //   node scripts/check-ui.ts
@@ -20,6 +22,8 @@ export interface Exempt {
   readonly file: string;
   readonly rule: string;
   readonly why: string;
+  /** Where the code was before it moved here: the files (or folders) under which main's list has it, for this rule. */
+  readonly was?: string | readonly string[];
 }
 
 interface Source {
@@ -39,12 +43,20 @@ interface Rule {
   readonly breaks: (source: Source) => boolean;
 }
 
-/** An interface plugin's folder: an app's or a core plugin's src/client/, or a package under packages/client/. */
+/** An interface plugin's folder: an app's or a core plugin's src/client/, or a package under packages/client/ (all of its src/ is its interface). */
 const inClient = (path: string): boolean => /^(market|packages)\/[^/]+\/src\/client\//.test(path) || path.startsWith("packages/client/");
 /** Where components are: the interface plugins, the views that came with pol and are not rewritten yet, the shell's pages. */
 const inUi = (path: string): boolean => inClient(path) || path.startsWith("packages/ui/src/views/") || path.startsWith("apps/web/src/");
 /** A component's file. */
 const component = (path: string): boolean => inUi(path) && /\.(tsx|jsx|js)$/.test(path);
+/**
+ * Where the shell's pages are: the carrier, and the shell's interface plugins (packages/client), whose pages came out
+ * of it. Not the look's row, which puts the page's sprites and colours in the document from its apply, as dsh's
+ * ui-theme puts its global styles; nor a package's testing helper, which makes a test a box to mount the page in.
+ */
+const shellPage = (path: string): boolean =>
+  path.startsWith("apps/web/src/") ||
+  (path.startsWith("packages/client/") && !path.startsWith("packages/client/ui-theme/") && !path.endsWith("/src/testing.ts"));
 /** The renderer's package: the one that joins ctx and React (dsh's ui-renderer). */
 const renderer = (path: string): boolean => path.startsWith("packages/ui/");
 /** An object layer: an app's or a core plugin's code that is not its interface. */
@@ -155,8 +167,8 @@ const RULES: readonly Rule[] = [
   {
     id: "hand-dom",
     item: "4",
-    says: "a page made by hand with the DOM in the shell (createElement, replaceChildren)",
-    applies: (path) => path.startsWith("apps/web/src/"),
+    says: "a page made by hand with the DOM in the shell (createElement, replaceChildren): React draws it",
+    applies: shellPage,
     breaks: ({ text }) => /document\.createElement\(|\.replaceChildren\(|\bh\(\s*["'`]/.test(text),
   },
   {
@@ -243,7 +255,9 @@ const covers = (entry: Exempt, path: string, rule: string): boolean =>
 export function check(root: string, before: readonly Exempt[] | undefined): string[] {
   const problems: string[] = [];
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];
-  const files = ["apps", "packages", "market"].flatMap((group) => packagesIn(root, group)).flatMap((dir) => sources(root, dir));
+  const files = ["apps", "packages", "packages/client", "market"]
+    .flatMap((group) => packagesIn(root, group))
+    .flatMap((dir) => sources(root, dir));
   const used = new Set<Exempt>();
   for (const source of files) {
     for (const rule of RULES) {
@@ -259,12 +273,17 @@ export function check(root: string, before: readonly Exempt[] | undefined): stri
     else if (!used.has(entry)) problems.push(`${EXEMPT_FILE}: ${entry.file} (${entry.rule}) breaks it no more: take the entry out`);
     if (entry.why.trim() === "") problems.push(`${EXEMPT_FILE}: ${entry.file} (${entry.rule}) says no why`);
   }
-  // The list only shrinks: what main's list does not have is not listed here. (No list on main: this is the first.)
+  // The list only shrinks: what main's list does not have is not listed here, unless it is code main's list has where it
+  // was before it moved; and it is no longer than main's. (No list on main: this is the first.)
   if (before) {
     for (const entry of exempt) {
-      if (!before.some((b) => b.file === entry.file && b.rule === entry.rule)) {
+      const places = [entry.file, ...(entry.was === undefined ? [] : typeof entry.was === "string" ? [entry.was] : entry.was)];
+      if (!before.some((b) => b.rule === entry.rule && places.includes(b.file))) {
         problems.push(`${EXEMPT_FILE}: ${entry.file} (${entry.rule}) is not in origin/main's list; the list only shrinks`);
       }
+    }
+    if (exempt.length > before.length) {
+      problems.push(`${EXEMPT_FILE}: ${exempt.length} entries, origin/main's has ${before.length}; the list only shrinks`);
     }
   }
   return problems;

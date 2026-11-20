@@ -57,9 +57,10 @@
   cursor: default;
 }
 
-/* The page under the desktop fills the window; the shell's narrow column is for its other pages. */
-#app:has(> #desk),
-#app:has(> .v2page) {
+/* The page under the desktop fills the window; the shell's narrow column is for its other pages. Each page drawn by
+   hand stands in its own box (.dom-page, packages/ui dom-page.tsx), which takes no box of its own. */
+#app:has(.dom-page > #desk),
+#app:has(.dom-page > .v2page) {
   max-width: none;
   margin: 0;
   padding: 0;
@@ -356,7 +357,7 @@ body:has(.save-remind) #desk .grid {
   flex: none;
   color: var(--ink);
 }
-#app > .v2bar {
+.dom-page > .v2bar {
   padding: env(safe-area-inset-top, 0px) 0 16px;
 }
 .v2bar h1 {
