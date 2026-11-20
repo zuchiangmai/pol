@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 //
 // 出品 as the device's page runs it: the page profile through the loader with
-// the page's module table, and 出品's interface row beside its row, with no
-// network at all. Its page is drawn in `main` at /push; a resident picks an
+// the page's module table, whose bundle carries 出品's interface row
+// (app-push-ui), with no network at all. Its page is drawn in `main` at /push; a resident picks an
 // app file and publishes it, which is kept on this device, and the page says
 // it is not sent yet; a new version too; unloading 出品's row takes the model
 // away, and the page and its address with it.
@@ -17,7 +17,6 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -89,7 +88,6 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "city", config: { city: CITY, label: "测试城" } },
       { op: "config", id: "sync", config: { city: CITY, firstReadMs: 0 } },
       { op: "config", id: "app-push", config: { city: CITY, label: "本城" } },
-      { op: "insert", row: { id: "app-push-ui", name: "@pol/app-push/client", inject: ["model.push"] } },
     ],
   };
 }
@@ -98,7 +96,13 @@ const bundle = (inject: string[], grants: object): string =>
   `(require) => ({ inject: ${JSON.stringify(inject)}, grants: ${JSON.stringify(grants)}, apply(ctx) {} })`;
 const MINUTES = bundle(["views"], { data: { read: ["minutes/note"], write: ["minutes/note"] } });
 
-const place = (): Place => ({ path: "", go: () => {}, to: () => {}, home: () => {} });
+/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
+function mounted(ctx: Context): HTMLElement {
+  const box = document.createElement("main");
+  document.body.append(box);
+  ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
+  return box;
+}
 
 /** The button whose text is `label`. */
 const button = (box: HTMLElement, label: string): HTMLButtonElement | undefined =>
@@ -134,12 +138,11 @@ test("with no network, 出品's page is drawn at /push, an app is published and 
   const { ctx, loader } = page;
   ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
 
+  const box = mounted(ctx);
   ctx.layout.go("/push");
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "push", path: "/push" });
-  const ui = ctx.get("ui");
-  await vi.waitFor(() => expect(ui?.has("push")).toBe(true));
-  const box = ui?.surface("push", place()) as HTMLElement;
-  document.body.append(box);
+  const pushPages = () => ctx.slots.entriesOfSlot("main").filter((e) => e.options.key === "push");
+  await vi.waitFor(() => expect(pushPages()).toHaveLength(1));
   await vi.waitFor(() => expect(box.querySelector(".push .empty b")?.textContent).toBe("你还没有发布应用"), { timeout: 5000 });
 
   (button(box, "新应用") as HTMLButtonElement).click();
@@ -165,6 +168,6 @@ test("with no network, 出品's page is drawn at /push, an app is published and 
   loader.remove("app-push");
   await loader.await();
   await vi.waitFor(() => expect(box.querySelector(".push")).toBeNull());
-  expect(ui?.has("push")).toBe(false);
+  expect(pushPages()).toHaveLength(0);
   expect(ctx.layout.panelInfo.getSnapshot().activePanelId).toBeNull();
 }, 30_000);

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.57 — 2026-11-21
+
+- 出品的样式 `src/push.css` 搬进 `@pol/app-push` 的界面插件（`src/client/push.css`，页面自己 `import`），`index.html` 不再加载它。
+
 ## 0.6.56 — 2026-11-21
 
 - `city.css`：城名旁的字多一种红色的（`.city-word.bad`，「身份未注册」）；`<html data-held>` 时记录上的标记显示「未发送」，和离线时一样。

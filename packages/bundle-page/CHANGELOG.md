@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.11 — 2026-11-21
+
+- 加出品的界面插件一行 `app-push-ui`（`@pol/app-push/client`）和它的模块；依赖加 `@pol/app-push`。
+
 ## 0.1.10 — 2026-11-21
 
 - 模块表 `pageModules` 加一项 `@pol-market/echo/client`（回声的界面插件）：名册装上回声时在它旁边加界面那一行。

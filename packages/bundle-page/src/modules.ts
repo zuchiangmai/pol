@@ -23,6 +23,7 @@ export const pageModules = {
   "@pol/ui-desk": () => import("@pol/ui-desk"),
   "@pol/ui-notes": () => import("@pol/ui-notes"),
   "@pol/app-services/client": () => import("@pol/app-services/client"),
+  "@pol/app-push/client": () => import("@pol/app-push/client"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
   "@pol-market/clock/client": () => import("@pol-market/clock/client"),

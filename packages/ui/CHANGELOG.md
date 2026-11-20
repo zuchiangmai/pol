@@ -5,6 +5,7 @@
 ## 0.1.90 — 2026-11-21
 
 - `@pol/ui/helpers` 多出 `defineStore`（dsh 的存储声明）：界面插件登记时的 `store` 用它声明，几个组件共用或要记住的界面状态（写了一半的字）放在里面。README 写到。
+- 删掉给出品留的过渡页 `src/pages/push.ts`（`shell.push`）和 `registerPages` 里那一行：出品的界面插件自己登记 `/push`。
 
 ## 0.1.89 — 2026-11-21
 

@@ -12,8 +12,9 @@
 // - An installed app with no page of its own, and the passport with no
 //   booklet, are data trees (ctx.views), drawn with TreeView under the shell's
 //   bar, which is still drawn by hand (ui-city's, through DomPage).
-// - 工坊 and 出品 are data trees too, each in a file of its own (workshop.ts,
-//   push.ts) that goes once that plugin registers its own page.
+// - 工坊 is a data tree too, in a file of its own (workshop.ts) that goes once
+//   that plugin registers its own page. 出品 registers its own (app-push's
+//   interface plugin).
 //
 // What these pages do besides drawing is here too, in the plugin: an
 // invitation in a passport address is handed to the passport once.
@@ -29,7 +30,6 @@ import { type Child, DomPage, type Page } from "../dom-page.tsx";
 import type { EntryProps } from "../dsh.ts";
 import { TreeView } from "../tree/tree-view.tsx";
 import { domain, appTitle as titleOf } from "../words.ts";
-import { pushPage } from "./push.ts";
 import type { ShellPages, TreePageOptions } from "./shell.ts";
 import { workshopPage } from "./workshop.ts";
 
@@ -306,9 +306,8 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
   ctx.effect(() => layout.panelInfo.subscribe(hand), "ui.pages.passport");
   hand();
 
-  // 工坊 and 出品, each until its own plugin registers its page: delete the line with its file.
+  // 工坊, until its own plugin registers its page: delete the line with its file.
   workshopPage(shell);
-  pushPage(shell);
 
   // An installed app's own page that is no view in `main`: the shell's bar (the way back, the app's name) over what
   // that one app put into app.page. The app is given where it is (`path`) and a way to move within itself (`go`).

@@ -1,5 +1,393 @@
-/* What 出品's React page adds to its styles (apps/web/src/push.css and kiln.css, which the page still loads):
-   the rows, chips, swatches, glyphs and the way back are buttons now, drawn as they were drawn as plain boxes. */
+/* 出品's page (apps/web/design/push-ui.html), on top of the workshop's styles (apps/web/src/kiln.css, which the
+   page still loads for both): only what the design adds or draws differently, under .push. Imported by the page
+   (page.tsx), so it is loaded with 出品's interface plugin. */
+.push {
+  --ok-bg: #e6f0e4;
+  --bad-bg: #f8e4e0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .push {
+    --ok-bg: #18301a;
+    --bad-bg: #371b17;
+  }
+}
+:root[data-theme="dark"] .push {
+  --ok-bg: #18301a;
+  --bad-bg: #371b17;
+}
+.push .where {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.push .tag {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  justify-self: start;
+}
+.push .tag.on {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.push .tag.down {
+  background: var(--bad-bg);
+  color: var(--danger);
+}
+.push .tag.off {
+  background: var(--gray-bg);
+  color: var(--muted);
+}
+.push .err {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+.push .err svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.push .ok {
+  color: var(--ok);
+}
+.push .bad {
+  color: var(--danger);
+}
+.push .none {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.push .btn.sm {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+.push a.btn {
+  text-decoration: none;
+  color: inherit;
+}
+.push .list {
+  display: flex;
+  flex-direction: column;
+  overflow-x: auto;
+}
+.push .li {
+  display: grid;
+  grid-template-columns: 40px minmax(150px, 1.4fr) 72px minmax(96px, 0.8fr) minmax(110px, auto) 28px;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.88rem;
+  min-width: 600px;
+  cursor: pointer;
+}
+.push .li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.push .li.head {
+  border-top: none;
+  padding: 0 0 6px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  cursor: default;
+}
+.push .li b {
+  font-weight: 600;
+  font-size: 0.94rem;
+}
+.push .li .sn {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.push .li .ver {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.push .li .when {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.push .li .go {
+  color: var(--muted);
+}
+.push .li .go svg {
+  width: 15px;
+  height: 15px;
+}
+.push .cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 40px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .push .cols {
+    grid-template-columns: 1fr;
+  }
+}
+.push .form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.push .form.narrow {
+  max-width: 640px;
+}
+.push .fld {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.push .fld > label,
+.push .cap {
+  font-size: 0.74rem;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  font-weight: 500;
+}
+.push .input {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 12px;
+  font-size: 0.9rem;
+  background: var(--raised);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.push .input input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  outline: none;
+}
+.push .input.mono input {
+  font-family: var(--mono);
+  font-size: 0.84rem;
+}
+.push .input:focus-within {
+  border-color: var(--accent);
+}
+.push .input .end {
+  margin-inline-start: auto;
+  font-family: var(--ui);
+  font-size: 0.76rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.push .input .end.ok {
+  color: var(--ok);
+}
+.push .input .end.bad {
+  color: var(--danger);
+}
+.push .hint {
+  font-size: 0.76rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.push .hint code {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+}
+.push .two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+}
+.push .picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.push .sw {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex: none;
+  cursor: pointer;
+}
+.push .sw.sel {
+  box-shadow:
+    0 0 0 2px var(--raised),
+    0 0 0 4px var(--ink);
+}
+.push .sw.blue {
+  background: #2e6fa6;
+}
+.push .sw.ink {
+  background: #24313d;
+}
+.push .sw.green {
+  background: #3e7b3b;
+}
+.push .sw.violet {
+  background: #5b4a9b;
+}
+.push .sw.clay {
+  background: #c8643c;
+}
+.push .sw.teal {
+  background: #1d7a78;
+}
+.push .sw.rose {
+  background: #a8475f;
+}
+.push .gl {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+}
+.push .gl svg {
+  width: 17px;
+  height: 17px;
+}
+.push .gl.sel {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: var(--bg);
+}
+.push .chip {
+  cursor: pointer;
+}
+.push .file {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+.push .file input {
+  display: none;
+}
+.push .file .fi {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.push .file .fi svg {
+  width: 17px;
+  height: 17px;
+}
+.push .file b {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 0.84rem;
+}
+.push .file .sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.push .formfoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+.push .side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 16px;
+}
+.push .card {
+  cursor: default;
+}
+.push .ver {
+  grid-template-columns: 72px 1fr auto auto;
+  min-width: 480px;
+}
+.push .ver .cid {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.push .ver .when {
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.push .hero .name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.push .empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+}
+.push .empty b {
+  font-size: 0.98rem;
+}
+@media (max-width: 640px) {
+  .push .side {
+    position: static;
+  }
+}
+
+/* The apps that came with pol, under the person's own list. */
+.push .bar.sub {
+  margin-top: 40px;
+}
+
+/* The city's pictures in the icon picker: each on its own ground. */
+.push .gl.pic {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  border: 0;
+  background: var(--c);
+}
+.push .gl.pic svg {
+  width: 36px;
+  height: 36px;
+}
+.push .gl.pic.sel {
+  background: var(--c);
+  box-shadow:
+    0 0 0 2px var(--raised),
+    0 0 0 4px var(--ink);
+}
+
+/* The rows, chips, swatches, glyphs and the way back are buttons, drawn as they were drawn as plain boxes. */
 .push button.li,
 .push button.crumb,
 .push button.chip,
