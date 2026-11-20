@@ -152,9 +152,14 @@ export function mountCityStatus(
   const lines = new Set<HTMLElement>();
   /** Nodes that have been on the page: one of them that is off the page again belongs to a page that was left. */
   const shown = new WeakSet<HTMLElement>();
+  /** What each line under a bar says now, so a status that changes nothing for it leaves it alone. */
+  const drawn = new Map<HTMLElement, string>();
   const left = (set: Set<HTMLElement>, node: HTMLElement): boolean => {
     if (node.isConnected) shown.add(node);
-    else if (shown.has(node)) set.delete(node);
+    else if (shown.has(node)) {
+      set.delete(node);
+      drawn.delete(node);
+    }
     return !node.isConnected && shown.has(node);
   };
   const sheet = el("dialog", "city-sheet");
@@ -386,7 +391,10 @@ export function mountCityStatus(
   const draw = (): void => {
     const status = read();
     const now = Date.now();
-    document.documentElement.dataset.link = status.link;
+    // Every write below is made only when it changes something: sync/status comes many times a second while the
+    // city is live, and a write of the same value still makes the browser restyle the page, which keeps hiding and
+    // showing the tooltip of whatever the pointer rests on (the workshop's picture in the bar flickered so).
+    if (document.documentElement.dataset.link !== status.link) document.documentElement.dataset.link = status.link;
     // Records on their way are worth a word only when they take a moment.
     if (status.pending === 0) pendingSince = undefined;
     else pendingSince ??= now;
@@ -400,13 +408,19 @@ export function mountCityStatus(
     const word = wordOf(status, waited);
     for (const node of words) {
       if (left(words, node)) continue;
-      node.hidden = word === undefined;
-      node.textContent = word?.text ?? "";
-      node.className = `city-word ${word?.tone ?? ""}`.trim();
+      const hidden = word === undefined;
+      const text = word?.text ?? "";
+      const className = `city-word ${word?.tone ?? ""}`.trim();
+      if (node.hidden !== hidden) node.hidden = hidden;
+      if (node.textContent !== text) node.textContent = text;
+      if (node.className !== className) node.className = className;
     }
     const line = lineOf(status, now);
     for (const node of lines) {
       if (left(lines, node)) continue;
+      const said = line ? `${line.text}\n${line.share ?? ""}` : "";
+      if (drawn.get(node) === said) continue;
+      drawn.set(node, said);
       node.hidden = line === undefined;
       node.replaceChildren();
       if (!line) continue;
