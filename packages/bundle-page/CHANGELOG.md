@@ -2,9 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.6 — 2026-11-21
+## 0.1.7 — 2026-11-21
 
 - `pol-page` 的 `ui-layout` 一行的模块换成 `@pol/ui-layout/client`（占 `root`）；加 `ui-city`、`ui-identity`（只授权 `garden/name`）、`ui-desk`、`ui-notes`（只授权 `pol/note`）四行和它们的模块（P1b）。
+
+## 0.1.6 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/events/client`（活动的界面插件）：名册装上活动时在它旁边加界面那一行。
 
 ## 0.1.5 — 2026-11-21
 

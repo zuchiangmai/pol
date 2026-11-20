@@ -1,0 +1,174 @@
+// 活动's page drawn as its registration draws it (src/client/index.ts), with
+// the face held in memory: the model's source a cell over the events given,
+// the names and the minute plain values, every action written down in `asked`
+// as it reaches the model, and what the page asks of the browser answered
+// here. A test gives only what it looks at.
+
+import { type Cell, cell } from "@pol/app-kit";
+import { shortName } from "@pol/ui";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/client/kit.ts";
+import { EventsPage } from "../src/client/page.tsx";
+import type { Ev, EvCity, EventsSnap } from "../src/model.ts";
+
+/** What a test sets about the person, the city and the device. */
+export interface Setting {
+  /** The person on this device; "" for nobody. */
+  readonly me: string;
+  readonly events: readonly Ev[];
+  readonly city?: EvCity | null;
+  readonly pref?: Readonly<Record<string, string>>;
+  /** What people are called; the others by the name written with them, or the end of their DID. */
+  readonly names?: Readonly<Record<string, string>>;
+  /** The page's time; the clock's now when not given. */
+  readonly now?: number;
+  readonly actions?: Partial<EventsActions>;
+  readonly device?: Partial<EventsDevice>;
+  readonly useFile?: EventsProps["useFile"];
+  readonly renderSlot?: EventsProps["renderSlot"];
+  readonly title?: string;
+}
+
+/** The page as drawn, and what reached the model and the root from it. */
+export interface Drawn {
+  readonly box: HTMLElement;
+  /** Each action as it reached the model: its name, then what it was given. */
+  readonly asked: [string, ...unknown[]][];
+  /** Where the page asked to go (go). */
+  readonly went: string[];
+  /** What the page said (toast), with `!` before a bad one. */
+  readonly said: string[];
+  readonly snap: Cell<EventsSnap>;
+  /** The model read an event again: the page hears of it. */
+  put(e: Ev): void;
+  /** Draws the page at another address, the same face. */
+  at(sub: string): Promise<void>;
+  unmount(): void;
+}
+
+const NO_SEEN = { since: 0, ids: {} } as const;
+const never = (): Promise<never> => new Promise<never>(() => {});
+
+/** The snapshot the model would hand for these events. */
+export function snapOf(s: Setting): EventsSnap {
+  return {
+    loaded: true,
+    me: s.me,
+    world: new Map(s.events.map((e) => [e.id, e])),
+    gone: new Set(),
+    city: s.city === undefined ? null : s.city,
+    pref: { when: "up", view: "list", f: "all", ...s.pref },
+    reviewSeen: NO_SEEN,
+    joinSeen: NO_SEEN,
+  };
+}
+
+/** Draws 活动 at `sub` with the setting given. */
+export async function draw(sub: string, s: Setting): Promise<Drawn> {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root: Root = createRoot(box);
+  const snap = cell<EventsSnap>(snapOf(s));
+  const asked: [string, ...unknown[]][] = [];
+  const went: string[] = [];
+  const said: string[] = [];
+  const nameOf: NameOf = (did, fallback) => s.names?.[did] ?? fallback ?? shortName(did);
+  const wrote =
+    <A extends unknown[], R>(name: string, then: (...args: A) => Promise<R>) =>
+    (...args: A): Promise<R> => {
+      asked.push([name, ...args.map((x) => (x !== null && typeof x === "object" && "id" in x ? (x as Ev).id : x))]);
+      return then(...args);
+    };
+  const actions: EventsActions = {
+    setPref: wrote("setPref", async (key: string, value: string) => {
+      const was = snap.getSnapshot();
+      snap.set({ ...was, pref: { ...was.pref, [key]: value } });
+    }),
+    look: async () => {},
+    create: wrote("create", never),
+    copy: wrote("copy", never),
+    edit: wrote("edit", never),
+    state: wrote("state", never),
+    setHosts: wrote("setHosts", never),
+    hostNow: wrote("hostNow", async () => false),
+    join: wrote("join", never),
+    leave: wrote("leave", never),
+    decide: wrote("decide", never),
+    checkIn: wrote("checkIn", never),
+    checkInMany: wrote("checkInMany", never),
+    undoCheck: wrote("undoCheck", never),
+    uncheck: wrote("uncheck", never),
+    uncheckMany: wrote("uncheckMany", never),
+    review: wrote("review", never),
+    ticket: async (e) => `os:ticket:${e.id}`,
+    readTicket: wrote("readTicket", never),
+    uploadCover: wrote("uploadCover", never),
+    covers: async () => [],
+    medals: wrote("medals", never),
+    badge: wrote("badge", never),
+    linkCard: wrote("linkCard", never),
+    places: async () => [],
+    importFrom: wrote("importFrom", never),
+    pushTo: wrote("pushTo", never),
+  };
+  for (const [name, fn] of Object.entries(s.actions ?? {})) {
+    (actions as unknown as Record<string, unknown>)[name] = wrote(name, fn as (...args: unknown[]) => Promise<unknown>);
+  }
+  const device: EventsDevice = {
+    wide: () => false,
+    publicUrl: (path) => new URL(path, "http://localhost:3000/").href,
+    copyText: async () => true,
+    canShare: () => false,
+    share: async () => {},
+    save: () => undefined,
+    picture: async (file) => ({ name: file.name, type: file.type, bytes: new Uint8Array() }),
+    preview: () => "blob:picked",
+    unpreview: () => {},
+    lens: () => () => {},
+    ours: (url) => url.startsWith("http://localhost:3000/"),
+    openOutside: () => {},
+    leavePeek: () => false,
+    onEscape: () => () => {},
+    query: () => "",
+    latest: (id) => snap.getSnapshot().world.get(id),
+    ...s.device,
+  };
+  const kit = standardKit({
+    useApps: hookOf([{ id: "pol/events", name: "events", title: s.title ?? "活动", publisher: "pol", enabled: true }]),
+    ...(s.useFile ? { useFile: s.useFile } : {}),
+    go: (to) => void went.push(to),
+    toast: (text, bad) => void said.push(`${bad ? "!" : ""}${text}`),
+  });
+  const page = (at: string) => (
+    <EventsPage
+      {...kit}
+      {...actions}
+      {...device}
+      sub={at}
+      useEvents={hookOf(snap)}
+      useNames={hookOf(nameOf)}
+      useClock={hookOf(s.now ?? Date.now())}
+      renderSlot={s.renderSlot ?? (() => null)}
+      t={domain("events")}
+    />
+  );
+  await act(async () => root.render(page(sub)));
+  return {
+    box,
+    asked,
+    went,
+    said,
+    snap,
+    put(e) {
+      const was = snap.getSnapshot();
+      act(() => snap.set({ ...was, world: new Map([...was.world, [e.id, e]]) }));
+    },
+    async at(next) {
+      await act(async () => root.render(page(next)));
+    },
+    unmount: () => act(() => root.unmount()),
+  };
+}

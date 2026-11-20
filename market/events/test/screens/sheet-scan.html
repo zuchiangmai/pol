@@ -1,0 +1,42 @@
+<div class="sheet-wrap">
+<div class="sheet" role="dialog" aria-modal="true">
+<h2>扫码</h2>
+     <div class="cam" data-state="idle">
+<video playsinline="" muted="">
+</video>
+    <div class="cam-idle">
+<button type="button" class="cam-go">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z">
+</path>
+<circle cx="12" cy="13" r="3.4">
+</circle>
+</svg>打开相机</button>
+<p class="cam-note">无法打开相机：浏览器未授权，或相机正被其他应用占用</p>
+</div>
+    <p class="cam-say" hidden="">正在打开相机…</p>
+    <button type="button" class="cam-flip" aria-label="切换摄像头" hidden="">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z">
+</path>
+<path d="M9 12.5a3 3 0 0 1 5.2-2M15 13.5a3 3 0 0 1-5.2 2">
+</path>
+<path d="M14.5 8.8v1.9h-1.9M9.5 17.2v-1.9h1.9">
+</path>
+</svg>
+</button>
+    <button type="button" class="cam-off" aria-label="关闭相机">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+<path d="M6 6l12 12M18 6 6 18">
+</path>
+</svg>
+</button>
+</div>
+     <div class="row" style="margin-top:14px">
+<input class="field grow" id="scanCode" placeholder="粘贴码" autocomplete="off">
+<button class="btn primary" data-ok="">确定</button>
+</div>
+     <p class="say bad" data-err="">
+</p>
+</div>
+</div>
