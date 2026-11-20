@@ -1,5 +1,11 @@
 # Social Layer
 
+## 0.1.15 — 2026-11-21
+
+- 照 dsh 式重写界面（P4）：应用交出模型（`model.sola`），两个源：活动、策展、大使馆里那几格读的 `layer`（本城的活动和应用的记录，只认在任的人签的），它自己的页读的 `board`；动作照旧。记录变了以后只读本机，不再每次问主机；第一次读才问。删掉数据树的页（`definePage`）。
+- 界面在 `src/client/`（`@pol-market/sola/client`）：自己的页登记进 `main`，七格照旧放进 `events.out`、`events.new`、`curate.review`、`curate.row`、`curate.place`、`curate.section`、`embassy.today`，属主给的 props 不变；八张纸改用部件库的 `Sheet`；读 Social Layer 公开接口（组、场地、标签、活动，读过的留一会儿）放在界面插件的 `apply` 里。每一屏的样子、文字、类名不变，只有标志的行内样式由 React 写出（`flex: none` 等）。
+- 去掉从来画不出来的「已删除 · 恢复」（城的日历没有回收站）和模型里不用的读法。
+
 ## 0.1.14 — 2026-11-20
 
 - `state`、`login` 回答里的 `account`，`pull` 回答里的 `events`，直接用说明给的类型，不再转成 `Record<string, unknown>`。行为不变。

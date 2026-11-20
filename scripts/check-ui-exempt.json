@@ -346,36 +346,6 @@
     "why": "播客的视图还没迁（P4 第一批）"
   },
   {
-    "file": "packages/ui/src/views/sola/",
-    "rule": "browser-in-component",
-    "why": "Social Layer 的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/sola/",
-    "rule": "inner-html",
-    "why": "Social Layer 的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/sola/",
-    "rule": "old-tick",
-    "why": "Social Layer 的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/sola/",
-    "rule": "self-subscribe",
-    "why": "Social Layer 的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/sola/",
-    "rule": "sheet-html",
-    "why": "Social Layer 的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/sola/",
-    "rule": "view-os",
-    "why": "Social Layer 的视图还没迁（P4 第二批）"
-  },
-  {
     "file": "packages/ui/src/views/tape/",
     "rule": "browser-in-component",
     "why": "录制的视图还没迁（P4 第一批）"

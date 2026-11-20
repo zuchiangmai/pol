@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.68 — 2026-11-21
+
+- 删掉旧约定 `views/sola`：Social Layer 的模型和类型在 `market/sola/src/model.ts`（P4）。
+
 ## 0.1.67 — 2026-11-21
 
 - 删掉旧约定 `views/sleep`：睡眠的模型和类型在 `market/sleep/src/model.ts`（P4）。

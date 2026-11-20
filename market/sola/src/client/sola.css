@@ -99,7 +99,6 @@ a.cu-tag { text-decoration: none; }
 .sl-ti svg { --sl-in: #FFFFFF; }
 
 /* 纸：连上、找组 */
-.sl-sheet-t { overflow-wrap: anywhere; }
 .sl-code { font-size: 22px; letter-spacing: .2em; text-align: center; }
 .sl-groups { max-height: 55vh; overflow: auto; margin-top: 10px; }
 ul.plain.sl-groups li { padding: 0; border: 0; }

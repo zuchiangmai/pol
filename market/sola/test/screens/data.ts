@@ -10,7 +10,7 @@
 // (whose events cannot be read). Social Layer's public interface is answered
 // by `answer`, from the same data.
 
-import type { SolaAccountRow, SolaBind, SolaEvent, SolaFollow, SolaGrant, SolaRule, SolaStatus } from "@pol/app-kit/views/sola";
+import type { SolaAccountRow, SolaBind, SolaEvent, SolaFollow, SolaGrant, SolaRule, SolaStatus } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 18, 12);
 const HOUR = 3_600_000;
