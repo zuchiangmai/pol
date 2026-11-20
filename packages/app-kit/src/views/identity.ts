@@ -32,8 +32,8 @@ export interface IdentityApi {
   /** The recovery key as the person saves it; only while it is unsaved. */
   recoveryKey(): string | undefined;
   /**
-   * Checks the key filled back from the password manager, or its last characters. On a match this device
-   * drops its copy and the state becomes "saved".
+   * Checks the whole key filled back from the password manager, pasted or typed (spaces and line breaks
+   * ignored). On a match this device drops its copy and the state becomes "saved".
    */
   confirm(typed: string): Promise<RecoveryCheck>;
   /** Why signing out is refused now (the recovery key's only copy is here); undefined when it is not. */

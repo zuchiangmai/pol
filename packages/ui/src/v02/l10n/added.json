@@ -596,6 +596,30 @@
    "s": "其他",
    "ctx": "最近签过的一条记录：本机没有哪个应用签这一类",
    "en": "Other"
+  },
+  {
+   "s": "{n} 座",
+   "en": "{n}"
+  },
+  {
+   "s": "新动静提示",
+   "en": "Dot for something new"
+  },
+  {
+   "s": "本机数据",
+   "en": "On this device"
+  },
+  {
+   "s": "离开这座城…",
+   "en": "Leave this city…"
+  },
+  {
+   "s": "再点一次：离开{name}",
+   "en": "Press again to leave {name}"
+  },
+  {
+   "s": "再点一次：离开{name}，这座城将没有协调者",
+   "en": "Press again to leave {name}; the city will have no coordinator"
   }
  ],
  "log": [

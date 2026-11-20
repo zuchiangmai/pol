@@ -166,7 +166,9 @@ export class FileService extends Service implements AppFacing {
     this.config = config;
     this.db = ctx.bail("files/db", config.name) ?? openFileDb(config.keep, config.name);
     this.opened = this.open();
-    ctx.on("link/state", (state) => {
+    ctx.on("link/state", (state, _was, origin) => {
+      // Another city's link (zumind 0157): not this one's business.
+      if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
       if (state === "up") this.drain();
     });
     // A record of this person reached the host: a file it refers to may be taken now.

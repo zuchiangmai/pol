@@ -142,6 +142,8 @@ export interface TestDevice {
   allShown(): readonly { readonly view: string; readonly api: object }[];
   /** Every call the app made to a city service, oldest first, including those that failed. */
   readonly calls: ServiceCall[];
+  /** Every query the app made of the store, oldest first: what a device would fetch for it (a set is named by a query). */
+  readonly queries: RecordQuery[];
   /** Gives the device a city service, or takes it away (undefined), as when the city turns it on or off. */
   serve(name: string, fake: FakeService | undefined): void;
 }
@@ -155,6 +157,10 @@ export interface AppModule {
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
+
+/** The types an app asked the store for that begin with `prefix` (`v02-`: the city's readings, kinds/v02.ts), each once, sorted. */
+export const typesAsked = (device: TestDevice, prefix: string): string[] =>
+  [...new Set(device.queries.map((q) => q.type ?? "").filter((type) => type.startsWith(prefix)))].sort();
 
 /** Starts an app on a test device. */
 export function start(app: AppModule, options: TestOptions = {}): TestDevice {
@@ -193,6 +199,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     resident: did === me ? resident : (options.residents ?? []).includes(did),
   });
   // Each person who signs on this device has a key of their own, made when they first sign.
+  const queries: RecordQuery[] = [];
   const signers = new Map<string, Signer>();
   const signerOf = (did: string): Signer => {
     const held = signers.get(did) ?? secretKeySigner(randomSecretKey());
@@ -256,8 +263,10 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       },
     },
     store: {
-      query: async (q: RecordQuery) =>
-        (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q)),
+      query: async (q: RecordQuery) => {
+        queries.push(q);
+        return (q.all ? [...paths.values()].flat().map((k) => k.held) : current()).filter((held) => matches(held, q));
+      },
       write: async (input: WriteInput) => {
         mayWrite(input.type);
         // A record that only counts with the host's word is not kept to wait: the kernel fails it, in these words.
@@ -387,6 +396,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     kept,
     files,
     calls,
+    queries,
     serve(name, fake) {
       if (fake) fakes.set(name, fake);
       else fakes.delete(name);

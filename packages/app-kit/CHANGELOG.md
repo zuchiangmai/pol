@@ -1,9 +1,37 @@
 # @pol/app-kit
 
-## 0.1.44 — 2026-11-20
+## 0.1.51 — 2026-11-20
 
 - 新增 `@pol/app-kit/envelope`：应用以本人身份签一份不写进城里的声明（签名信封）给城外的服务，记录头不带 body、key 是内容的 SHA-256，所以交给内核的记录里没有 CID（应用的打包里有自己的一份 Zu 代码，内核不认它的 CID）；以及打开、验一份信封。`views/health`、`views/health-desk` 的约定跟着改：健康的 `detach` 签信封、`openResult` 验结果；服务台只剩签名、备注和最近扫码。
 - `views/health` 不再有 `former()`（V0.2 的身份号）：健康不读 V0.2 留下的数据。新增 `views/health-backend`：健康和服务台共用的健康后端地址。
+
+## 0.1.50 — 2026-11-20
+
+- 城从 V0.2 带过来的读法按它代表的记录种类分开类型（zumind 0159）：读法的类型是那条记录的类型在类前面加 `v02-`（`ev/event` 的读法是 `v02-ev/event`），`asTypeOf`、`standsFor` 两头换；`AS_TYPE`（`v02/as`）没有了，正文里的 `type` 和记录头对不上的不读。`readV02(store, city, read, follow?)` 要调用的人写明读哪几种（`ev/*` 是一整类），只向主机取这几种和要跟的那几种的读法，问没取过的种类会报错；日历取 `v02-ev/*`，档案取 `v02-arc/item` 和它跟的 `v02-ev/event`，一个人的网站（`readSite`）取 `v02-site/card` 和 `v02-site/page`。活动的方法（`pub/events.ts`）的 `classes` 加上 `v02-ev`，版本 3。测试设备多了 `queries` 和 `typesAsked`：应用向记录库问过哪些类型。
+
+## 0.1.49 — 2026-11-20
+
+- `views/passport`：`pages()` 的次序里写明，这个网页所在的城排在住着的城最前。
+
+## 0.1.48 — 2026-11-20
+
+- `GardenReader.open` 多了可选的 `upload`：上传网页在主机上的地址和名片上的名字。
+
+## 0.1.47 — 2026-11-20
+
+- `readSite`：替身，或者城说接续了某个 V0.2 身份的 DID，自己还没签时显示城留着的名片和页面。
+
+## 0.1.46 — 2026-11-20
+
+- `HallApi` 多了 `cities`、`quiet`、`forgetCity`、`leave` 和 `HallCity`。
+
+## 0.1.45 — 2026-11-20
+
+- 新的视图约定 `views/passport`：护照交给视图的一份 `api`（持有人、每座城一页、丝带的位置、出示的码、入城、申请、扫到的码）。
+
+## 0.1.44 — 2026-11-20
+
+- `views/identity` 的 `confirm`：说明改成只核对完整的恢复密钥，不再认它的最后几位。
 
 ## 0.1.43 — 2026-11-20
 

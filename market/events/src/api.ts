@@ -301,7 +301,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
       Seen.list(ctx.store, q),
       Reviews.list(ctx.store, q),
       Trash.list(ctx.store, q),
-      readV02(ctx.store, city.did),
+      readV02(ctx.store, city.did, ["ev/*"]),
       IntakeGrants.list(ctx.store, q),
       loadMarks(),
     ]);

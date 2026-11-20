@@ -1,6 +1,6 @@
 // The device with and without its host (ARCHITECTURE.md "内核": device-link,
-// device-store, device-sync): a set is read once and then answered from the
-// device; what is written with no network is kept, shown, and delivered when
+// device-store, device-sync): a set is read once, newest first, the query
+// answering once the first page is here, and then answered from the device; what is written with no network is kept, shown, and delivered when
 // the host is back; what others write arrives by itself, fetched by its CID;
 // what was missed while away is found by comparing, not by reading everything
 // again.
@@ -31,13 +31,27 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const post = (key: string, at: number, text: string) => make(bob, { by: BOB, to: CITY, type: POST, key, at }, { text });
 
 test("a set is read from the host once, in pages, and then answered from the device, host or no host", async () => {
-  r = await rig();
+  // The pages after the first wait until the test lets them go.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  r = await rig({
+    intercept: async (call, url) => {
+      if (call === "GET zu-recs" && url.searchParams.has("from")) await held;
+      return undefined;
+    },
+  });
   await r.hostGets(
     await make(bob, { by: BOB, to: CITY, type: POST, key: "a", at: T }, { text: "one" }),
     await make(bob, { by: BOB, to: CITY, type: POST, key: "b", at: T + 1 }, { text: "two" }),
     await make(bob, { by: BOB, to: CITY, type: POST, key: "c", at: T + 2 }, { text: "three" }),
   );
-  expect(await texts()).toEqual(["three", "two", "one"]);
+  // Answers come newest first: the query answers with the first page, and the rest is read behind it.
+  expect(await texts()).toEqual(["three", "two"]);
+  release();
+  await vi.waitFor(async () => expect(await texts()).toEqual(["three", "two", "one"]));
+  await vi.waitFor(() => expect(r.device.sync.status().first).toBeUndefined());
   // Three records, two to a page.
   expect(count("GET zu-recs")).toBe(2);
   expect(await texts()).toEqual(["three", "two", "one"]);

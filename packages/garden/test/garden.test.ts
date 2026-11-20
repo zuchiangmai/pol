@@ -1,18 +1,36 @@
 // garden end to end: a host from the dev profile operating an open city, and
-// a device from the shipped profile. A resident takes a name with a signed
-// record and the host answers for it; the same name from someone else, or a
-// name from someone who is not a resident, is refused where the record is
-// kept; the page at /@name draws what that person signed; and a person over
+// a device from the shipped profile. A resident or a visitor takes a name
+// with a signed record and the host answers for it; the same name from
+// someone else is refused where the record is kept; the page at /@name draws what that person signed; and a person over
 // their quota has their next record refused.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { deviceModules, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
-import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
+import { deliver, type HostOptions, putBlob } from "@pol/host";
+import {
+  bodyCid,
+  Cid,
+  createGenesis,
+  fromHex,
+  type Header,
+  RAW,
+  ROLE_TYPE,
+  randomRotationSecret,
+  randomSecretKey,
+  rotationKey,
+  secretKeySigner,
+  sha256,
+  signRecord,
+  submitOperation,
+  toHex,
+  utf8,
+  type ValueMap,
+} from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -189,16 +207,13 @@ test("a resident takes a name; the host answers for it, refuses it to anyone els
   await granted(NAME, (s) => s.remove({ type: "garden/name", key: "bobby", to: city }));
   expect(await garden?.find("bobby")).toBeUndefined();
 
-  // Someone who is not a resident takes no name, and keeps records within the smaller quota.
+  // Someone who is not a resident takes a name too (zumind 0161), and keeps records within the smaller quota.
   const guest = await person();
   await signIn(guest, false);
-  await expect(take("guest")).rejects.toMatchObject({ word: "deny" });
-  await granted(NAME, (s) => s.write({ type: "site/page", key: "a", to: city, body: { title: "a", text: "b" } }));
-  expect(await garden?.mine()).toMatchObject({ resident: false, quota: 10_000_000 });
-  // Once admitted they take a name.
-  await signIn(guest);
   await take("guest");
   expect(await garden?.find("guest")).toBe(guest.did);
+  await granted(NAME, (s) => s.write({ type: "site/page", key: "a", to: city, body: { title: "a", text: "b" } }));
+  expect(await garden?.mine()).toMatchObject({ name: "guest", resident: false, quota: 10_000_000 });
 });
 
 test("a person over their quota has their next record refused, and can still remove", async () => {
@@ -213,4 +228,94 @@ test("a person over their quota has their next record refused, and can still rem
   });
   expect((await device.ctx.get("garden")?.mine())?.quota).toBe(1);
   await granted([ROLE_TYPE, ...NAME], (s) => s.remove({ type: "site/page", key: "a", to: city }));
+});
+
+// ---- what the city keeps from V0.2 (packages/upgrade): a name held for its owner, and an uploaded site
+
+/** Signs records as the city and keeps them on the host, as the upgrade does (packages/upgrade host.ts keepAsCity). */
+async function asCity(items: { type: string; key: string; body: ValueMap }[], blobs: Uint8Array[] = []): Promise<void> {
+  const keys = JSON.parse(readFileSync(join(dir, "city.json"), "utf8")) as { secret: string };
+  const signer = secretKeySigner(fromHex(keys.secret));
+  const opts: HostOptions = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    dev: true,
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+    check: (h, c) => host.ctx.bail("records/check", h, c),
+    kept: (h, c) => host.ctx.emit("records/kept", h, c),
+  };
+  const recs: Header[] = [];
+  const blocks: Record<string, ValueMap> = {};
+  let at = Date.now();
+  for (const item of items) {
+    const body = bodyCid(item.body);
+    recs.push(await signRecord({ by: city, to: city, type: item.type, key: item.key, at: at++, prev: [], body }, signer));
+    blocks[body.toString()] = item.body;
+  }
+  const stat = await deliver(opts, { recs, blocks });
+  expect(Object.values(stat).every((w) => w === "ok")).toBe(true);
+  for (const bytes of blobs) expect(await putBlob(opts, blobCid(bytes), new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored");
+}
+
+const blobCid = (bytes: Uint8Array): Cid => {
+  const out = new Uint8Array(36);
+  out.set([1, RAW, 0x12, 0x20]);
+  out.set(sha256(bytes), 4);
+  return Cid.fromBytes(out);
+};
+
+test("a V0.2 name leads to its owner's stand-in, then to the DID that continues them; nobody else takes it; their uploaded site is served sandboxed", async () => {
+  await start();
+  const old = "a".repeat(64);
+  const html = utf8("<!doctype html><title>mine</title><p>hello");
+  const cid = blobCid(html);
+  const file = {
+    hash: cid.toString(),
+    mime: "text/html",
+    size: html.length,
+    blob: { $type: "blob", ref: cid, mime: "text/html", size: html.length },
+  };
+  // A reading as the upgrade signs it (zumind 0159): of the type of the record it stands for, with `v02-` before the class.
+  const entry = (type: string, key: string, body: ValueMap, as = `v02-${type}`): { type: string; key: string; body: ValueMap } => ({
+    type: as,
+    key: toHex(sha256(utf8(`${old}\n${type}\n${key}`))),
+    body: { type, key, author: old, at: 1, from: ["b".repeat(64)], body: { ...body, v02: { id: "b".repeat(64), at: 1 } } },
+  });
+  // What is not read: an entry of the one type readings had before, and one whose body names another type than its
+  // header's stands for. Neither holds a name for anyone.
+  await asCity([entry("garden/name", "before", {}, "v02/as"), entry("garden/name", "crossed", {}, "v02-site/index")]);
+  const garden = device.ctx.get("garden");
+  expect(await garden?.find("before")).toBeUndefined();
+  expect(await garden?.find("crossed")).toBeUndefined();
+  await asCity(
+    [entry("garden/name", "olden", {}), entry("site/index", "site", { kind: "static", files: { "/index.html": file } })],
+    [html],
+  );
+  expect(await garden?.find("olden")).toBe(`did:v02:${old}`);
+  expect(await garden?.of(`did:v02:${old}`)).toMatchObject({ name: "olden" });
+
+  const res = await fetch(`${origin}/.well-known/pol-garden/site/olden/`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("text/html");
+  expect(res.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
+  expect(res.headers.get("content-security-policy")).not.toMatch(/allow-same-origin/);
+  expect(await res.text()).toContain("hello");
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/olden/nothing.css`)).status).toBe(404);
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/nobody/`)).status).toBe(404);
+
+  // Another resident cannot take it.
+  const bob = await person();
+  await signIn(bob);
+  await expect(take("olden")).rejects.toMatchObject({ word: "deny" });
+
+  // The city says who continues the old identity: the name leads there, and that person signs it before admission.
+  const ada = await person();
+  await asCity([{ type: "v02/link", key: old, body: { id: old, did: ada.did } }]);
+  expect(await garden?.find("olden")).toBe(ada.did);
+  expect(await garden?.of(ada.did)).toMatchObject({ name: "olden" });
+  await signIn(ada, false);
+  await take("olden");
+  expect(await garden?.find("olden")).toBe(ada.did);
+  // Their uploaded site is still served under the name: the city's copy stands until they sign their own.
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/olden/index.html`)).status).toBe(200);
 });

@@ -40,12 +40,9 @@ export function parseDiffFilter(params: URLSearchParams): Filter {
  * removed and those held back because their `at` is ahead of its clock (specs/sync.md "The Set").
  */
 export function diffSet(storage: Storage, filter: Filter): NegentropyStorage {
-  // One person's set is in their own store; a set of a city's public data is one range of the city's
-  // log; any other set across people is one range of the city-wide catalog.
-  if (filter.by === undefined) {
-    const log = storage.logFor(filter);
-    return NegentropyStorage.of(log ? log.items(filter) : storage.catalog.items(filter));
-  }
+  // One person's set, a city's own included, is in their own store; a set across people, such as a
+  // city's public data (zumind 0158), is one range of the city-wide catalog.
+  if (filter.by === undefined) return NegentropyStorage.of(storage.catalog.items(filter));
   const items: NegentropyItem[] = [];
   for (const item of storage.existing(filter.by)?.items(filter) ?? []) items.push(item);
   return NegentropyStorage.of(items);

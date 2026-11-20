@@ -4,7 +4,6 @@
 
 export * from "./auth.ts";
 export * from "./blobs.ts";
-export * from "./city-log.ts";
 export * from "./deliver.ts";
 export * from "./diff.ts";
 export * from "./endpoints.ts";
@@ -13,7 +12,6 @@ export * from "./http.ts";
 export * from "./live.ts";
 export * from "./near.ts";
 export * from "./person.ts";
-export * from "./pol-log.ts";
 export * from "./query.ts";
 export * from "./rasl.ts";
 export * from "./recs.ts";

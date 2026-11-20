@@ -50,14 +50,20 @@ test("otherwise one line: 离线 with how old what is here is, 正在连接…, 
 
 test("the line under a page's bar: nothing while the city is in reach and everything is here", () => {
   expect(lineOf({ link: "up", syncedAt: NOW, first: undefined }, NOW)).toBeUndefined();
+  // Records on their way move the line towards the city only once they have taken a moment; the word says how many.
+  expect(lineOf({ link: "up", syncedAt: NOW, first: undefined, pending: 2 }, NOW)).toBeUndefined();
+  expect(lineOf({ link: "up", syncedAt: NOW, first: undefined, pending: 2 }, NOW, true)).toEqual({ text: "", flow: "send" });
 });
 
 test("with no way to the city the line says how old what the page shows is", () => {
-  expect(lineOf({ link: "down", syncedAt: at("2026-11-18T21:24:00"), first: undefined }, NOW)).toEqual({ text: "更新于 今天 21:24" });
-  // A device that never agreed with the city has no time to give.
-  expect(lineOf({ link: "down", syncedAt: undefined, first: undefined }, NOW)).toBeUndefined();
+  expect(lineOf({ link: "down", syncedAt: at("2026-11-18T21:24:00"), first: undefined }, NOW)).toEqual({
+    text: "更新于 今天 21:24",
+    flow: "off",
+  });
+  // A device that never agreed with the city has no time to give: the line stands dashed, with no words.
+  expect(lineOf({ link: "down", syncedAt: undefined, first: undefined }, NOW)).toEqual({ text: "", flow: "off" });
 });
 
-test("while sets are read for the first time the line says how far the device is", () => {
-  expect(lineOf({ link: "up", syncedAt: undefined, first: { done: 3, of: 7 } }, NOW)).toEqual({ text: "正在载入 3/7", share: 3 / 7 });
+test("while sets are read for the first time the line says 同步中 and moves both ways", () => {
+  expect(lineOf({ link: "up", syncedAt: undefined, first: { done: 3, of: 7 } }, NOW)).toEqual({ text: "同步中", flow: "both" });
 });

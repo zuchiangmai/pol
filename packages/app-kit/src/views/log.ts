@@ -26,8 +26,9 @@ export interface LogRecord {
   /** The host's word for not keeping it; undefined when the host did not refuse it. */
   readonly refused: string | undefined;
   /**
-   * For an entry the city keeps from V0.2 in its author's place (v02/as, kinds/v02.ts): the type of the record it
-   * stands for (ev/event, tape/part…), which its author's device signs again once they upgrade. Undefined otherwise.
+   * For an entry the city keeps from V0.2 in its author's place (a reading, v02-ev/event, kinds/v02.ts): the type of
+   * the record it stands for (ev/event, tape/part…), which its author's device signs again once they upgrade.
+   * Undefined otherwise.
    */
   readonly stands?: string;
 }

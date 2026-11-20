@@ -5,7 +5,7 @@
 
 import { base64Encode, base64urlEncode, publicKeyOf, randomRotationSecret, randomSecretKey, toHex, toMultikey } from "@pol/zu";
 import { expect, test } from "vitest";
-import { recoveryText, TAIL } from "../src/identity/recovery.ts";
+import { recoveryText } from "../src/identity/recovery.ts";
 import { identityApi } from "../src/identity/settings-api.ts";
 import type { Held } from "../src/keys.ts";
 
@@ -59,7 +59,9 @@ test("while the key is only here it is unsaved and can be read; filled back, it 
   expect(await api.confirm("  ")).toBe("empty");
   expect(await api.confirm("p256:nothing")).toBe("no-match");
   expect(held()?.rotation).toBeDefined();
-  expect(await api.confirm(recoveryText(rotation).slice(-TAIL))).toBe("saved");
+  expect(await api.confirm(recoveryText(rotation).slice(-6))).toBe("no-match");
+  expect(held()?.rotation).toBeDefined();
+  expect(await api.confirm(` ${recoveryText(rotation)}\n`)).toBe("saved");
   expect(held()?.rotation).toBeUndefined();
   expect(held()?.saved).toBe(1794528000000);
   expect(held()?.secret).toEqual(start.secret);

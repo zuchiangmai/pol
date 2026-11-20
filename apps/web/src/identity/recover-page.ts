@@ -28,7 +28,7 @@ export function recoverForm(env: RecoverPageEnv): HTMLElement {
     name: "username",
     autocomplete: "username",
     class: "id-field",
-    placeholder: tId("身份号或句柄"),
+    placeholder: tId("句柄或身份号"),
     spellcheck: false,
   });
   account.setAttribute("aria-label", tKernel("账号"));
@@ -45,7 +45,7 @@ export function recoverForm(env: RecoverPageEnv): HTMLElement {
   key.setAttribute("autocapitalize", "off");
   const status = h("p", { class: "muted id-status" });
   status.setAttribute("aria-live", "polite");
-  const button = h("button", { class: "btn primary", type: "submit" }, tKernel("登录"));
+  const button = h("button", { class: "btn primary net", type: "submit" }, tKernel("登录"));
   const form = h(
     "form",
     {},

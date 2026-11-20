@@ -18,7 +18,7 @@
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import { AS_TYPE, Cards, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
+import { asTypeOf, Cards, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
 import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, SlotService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
@@ -76,7 +76,7 @@ interface Cardbook {
 const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), links: NO_LINKS };
 
 async function readCardbook(store: RecordClient, city: string): Promise<Cardbook> {
-  const [real, v02] = await Promise.all([Cards.list(store, { to: city, key: "card" }), readV02(store, city, [])]);
+  const [real, v02] = await Promise.all([Cards.list(store, { to: city, key: "card" }), readV02(store, city, ["site/card"])]);
   const own = new Map<string, string>();
   // Newest first: the first card of each DID is the one that stands.
   for (const c of real) if (!own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
@@ -306,8 +306,8 @@ export class UiService extends Service {
     // Names, in this order: the name on the person's own card (site/card, key "card"); the name on the card the
     // city keeps from their V0.2 identity (kinds/v02.ts: a stand-in's own, or the one the city's v02/link says a DID continues);
     // the name of their space in the city; else the short form. Asked once for each person and kept until a card,
-    // an archive entry, a link or a garden name changes; then every name is asked again and the views are told
-    // through os.circle.on.
+    // the city's reading of a V0.2 card (v02-site/card), a link or a garden name changes; then every name is asked
+    // again and the views are told through os.circle.on.
     const names = new Map<string, string | null>();
     const named = new Set<() => void>();
     let cards: Promise<Cardbook> | undefined;
@@ -324,7 +324,7 @@ export class UiService extends Service {
       const city = cityView()?.did ?? "";
       if (!store || city === "") return Promise.resolve(NO_CARDS);
       if (!unwatchNames) {
-        const offs = ["site/card", AS_TYPE, LINK_TYPE, "garden/name"].map((type) => store.watch({ type }, forget));
+        const offs = ["site/card", asTypeOf("site/card"), LINK_TYPE, "garden/name"].map((type) => store.watch({ type }, forget));
         unwatchNames = () => {
           for (const off of offs) off();
         };

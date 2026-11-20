@@ -198,21 +198,89 @@
   margin: 4px 0 0;
 }
 
-/* 登录: the recovery key, 或, the code; what else there is, in one line at the foot. */
-.id-or {
+/* 登录: two ways, side by side in a column, as Signal's 我可以用旧手机 / 我无法用旧手机; 新建身份 at the foot. */
+.id-choices {
+  display: grid;
+  gap: 10px;
+}
+.id-choice {
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised, #fff);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.id-choice:hover {
+  border-color: var(--accent);
+}
+.id-choice b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.id-choice span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.id-foot.center {
+  justify-content: center;
+  color: var(--muted);
+}
+/* The three steps under the code, as Signal numbers them. */
+.id-steps {
+  margin: 4px 0 8px;
+  padding-inline-start: 22px;
+  display: grid;
+  gap: 4px;
+}
+/* The recovery key shown to be saved, and what it is saved with. */
+.id-key {
+  font: 500 15px / 1.5 var(--mono, ui-monospace, monospace);
+  word-break: break-all;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised, #fff);
+  user-select: all;
+}
+.id-stack {
+  display: grid;
+  gap: 10px;
+}
+.id-stack > .btn {
+  width: 100%;
+}
+.id-name-field {
   display: flex;
   align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 13px;
-  margin: 16px 0;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised, #fff);
+  padding: 0 12px;
 }
-.id-or::before,
-.id-or::after {
-  content: "";
+.id-name-field > span {
+  color: var(--muted);
+  font-size: 16px;
+}
+.id-name-field > input {
   flex: 1;
-  height: 1px;
-  background: var(--line);
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  padding: 10px 0;
+  outline: none;
+}
+.id-name-field:focus-within {
+  border-color: var(--accent);
+}
+.id-ok {
+  color: var(--ok, #3e7b3b);
 }
 .id-foot {
   display: flex;

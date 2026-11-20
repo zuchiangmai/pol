@@ -1,8 +1,9 @@
 // The city-wide catalog (catalog.ts): what it answers must be what going
 // through every person's store answered, and it must come back whole after a
-// restart, a missing file, or a host that did not close it.
+// restart, a missing file, or a host that did not close it. A city's public
+// data is answered from it, the city's own records among them (zumind 0158).
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -16,10 +17,11 @@ import {
   recordCid,
   secretKeySigner,
   signRecord,
+  toHex,
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { diffSet, query, Storage } from "../src/index.ts";
+import { createHandler, diffSet, query, Storage, staticKeys } from "../src/index.ts";
 
 // RFC 8032 test key: public, never for real data. Storage does not verify, so one key signs for everyone.
 const key = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
@@ -112,6 +114,41 @@ describe("queries across people", () => {
     const fromStores = storage.stores().flatMap((s) => s.items({ to: CITY, type: "ev/join" }));
     const set = diffSet(storage, { to: CITY, type: "ev/join" });
     expect(set.size).toBe(fromStores.length);
+  });
+
+  test("a city's public data, the city's own records among them, is answered from the catalog with no `by` (zumind 0158)", async () => {
+    // The city is a user: it signs to itself like anyone, and its records are in its own store.
+    const card = await keep(storage, CITY, "pol/city", "card", T + 1);
+    const cityEvent = await keep(storage, CITY, "ev/event", "c1", T + 2);
+    const first = await keep(storage, person(0), "ev/event", "e0", T + 3);
+    const body: ValueMap = { k: "e0", by: person(0), v: 2 };
+    const second = await signRecord(
+      { by: person(0), to: CITY, type: "ev/event", key: "e0", at: T + 4, prev: [recordCid(first)], body: bodyCid(body) },
+      key,
+    );
+    storage.person(person(0)).put(recordCid(second), encode(second), second);
+    storage.person(person(0)).putBody(second.body as Cid, encode(body));
+    const signup = await keep(storage, person(1), "ev/join", "j", T + 5);
+    const idea = await keep(storage, person(2), "live/idea", "i", T + 6);
+    await keep(storage, person(2), "ev/event", "far", T + 7, OTHER);
+    // Written to no city: "" (an undefined `to` would take the default, CITY).
+    await keep(storage, person(3), "ev/event", "none", T + 8, "");
+
+    // With `all`: every record of the class written to the city, whoever wrote it, newest first.
+    expect(ids(pages(storage, { to: CITY, type: "ev/*", n: 2 }))).toEqual(recent([cityEvent, first, second, signup]));
+    // Without `all`: the record each path refers to now.
+    expect(ids(query(storage, { to: CITY, type: "ev/*" }).recs)).toEqual(recent([cityEvent, second, signup]));
+    expect(ids(pages(storage, { to: CITY, type: "live/idea" }))).toEqual(ids([idea]));
+    // The city's own records, asked of the city as of anyone.
+    expect(ids(pages(storage, { by: CITY }))).toEqual(recent([card, cityEvent]));
+    // Compared, the set is the same range, replaced records included: the city's and every person's.
+    const set = diffSet(storage, { to: CITY, type: "ev/*" });
+    const items = Array.from({ length: set.size }, (_, i) => toHex(set.id(i)));
+    expect(items.sort()).toEqual([cityEvent, first, second, signup].map((h) => toHex(recordCid(h).digest)).sort());
+    // The host keeps no log of the city beside the stores and the catalog, and hands none out.
+    expect(existsSync(join(root, "cities"))).toBe(false);
+    const res = await createHandler({ storage, keys: staticKeys({}) })(new Request(`http://host.test/.well-known/pol-log?to=${CITY}`));
+    expect(res.status).toBe(404);
   });
 
   test("a record by CID, whoever wrote it; a body by CID", async () => {

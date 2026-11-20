@@ -22,6 +22,7 @@ import {
   type Page,
   readArchive,
   readCalendar,
+  readV02,
   record,
   s,
   safeUrl,
@@ -54,9 +55,11 @@ export function apply(ctx: Ctx): void {
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     const now = ctx.clock.now();
+    // What the city keeps from V0.2 is read once, for the calendar and the archive both (kinds/v02.ts).
+    const v02 = await readV02(ctx.store, city.did, ["ev/*", "arc/item"]);
     const [calendar, archive, shows] = await Promise.all([
-      readCalendar(ctx.store, city),
-      readArchive(ctx.store, city),
+      readCalendar(ctx.store, city, v02),
+      readArchive(ctx.store, city, v02),
       Shows.list(ctx.store, { to: city.did }),
     ]);
     const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);

@@ -1,11 +1,12 @@
 {
   "name": "@pol/web",
-  "version": "0.6.38",
+  "version": "0.6.44",
   "private": true,
   "type": "module",
   "description": "The pages a person uses in the browser: making an identity, keeping its keys, writing records, and logging in elsewhere.",
   "dependencies": {
     "@pol/app-hall": "*",
+    "@pol/app-kit": "*",
     "@pol/app-log": "*",
     "@pol/app-passport": "*",
     "@pol/app-push": "*",

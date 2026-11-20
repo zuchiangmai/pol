@@ -4,17 +4,22 @@
 //
 // Passes, each of which can run again and then signs nothing new:
 //   1. read and verify KEEP/*.jsonl; nothing else in KEEP is opened, apart
-//      from KEEP/files/<sha-256> for files a public record names, and the
-//      did:webvh witness proofs and logs V0.2's server kept in
+//      from KEEP/files/<sha-256> for files a public record names,
+//      KEEP/sites/<id16>/<sha-256> for the files of a person's site and card
+//      the city's reading names (pass 5a), and the did:webvh witness proofs and logs V0.2's server kept in
 //      KEEP/did/<scid>.witness.json and KEEP/did/<scid>.log.jsonl;
 //   2. leave out what V0.2 did not give to everyone;
 //   3. archive the rest: one v02/record each, signed by the city, the files
 //      they name handed to the host's blobs;
 //   4. the roster, as v02/roster;
 //   5. the city's name, when the city has signed none;
-//   5a. the city's reading of its archive in V0.3's shapes: one v02/as each
-//      for every record an author would sign on upgrading, people named by
-//      stand-ins, so apps show the city as V0.2 did until authors sign;
+//   5a. the city's reading of its archive in V0.3's shapes: one record each
+//      for every record an author would sign on upgrading, of that record's
+//      type with `v02-` before the class (v02-ev/event; zumind 0159), people
+//      named by stand-ins, so apps show the city as V0.2 did until authors
+//      sign. A city imported while every reading had the type v02/as is
+//      moved: each old entry is removed once its reading is kept under its
+//      new type;
 //   5b. the apps V0.2 installed without a record, as app/default, where no
 //      one has signed one at that path;
 //   5c. a sola/skip for each Social Layer event V0.2's reviewers deleted or
@@ -49,6 +54,7 @@ import {
   fromHex,
   type Header,
   heldAt,
+  isType,
   nextAt,
   ROLE_TYPE,
   recordCid,
@@ -63,16 +69,18 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { authors, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
+import { blobRefsIn } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
 import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
-  AS_TYPE,
+  AS_BEFORE,
   appIdOf,
   archiveBody,
   asBody,
   asKey,
+  asTypeOf,
   blobCidOf,
   DID_TYPE,
   type DidFiles,
@@ -81,6 +89,7 @@ import {
   FROM_TYPE,
   filesIn,
   INLINE_MAX,
+  isAsType,
   type KeptFile,
   type KeyCheck,
   keyCheckOf,
@@ -124,8 +133,8 @@ const CITY_CARD_KEY = "card";
 /** A logo the city's card takes (packages/host cities.ts): a PNG, JPEG or WebP data: URL. */
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /**
- * How soon a first visit wants a kind of entry of the city's reading: the calendar, then names, then the archive,
- * then recordings. The sort is stable, so within a kind the order of the conversion stays.
+ * The order the city's readings are signed in, first to last: recordings, the archive, the rest, names, the events'
+ * other records, the events. The sort is stable, so within a kind the order of the conversion stays.
  */
 function urgency(type: string): number {
   if (type.startsWith("tape/")) return 0;
@@ -180,14 +189,16 @@ export interface Report {
   leftOut: Record<LeftOut, number>;
   left: (Omit<Left, "from"> & { id: string })[];
   archived: { signed: number; same: number; failed: number };
-  files: { stored: number; held: number; failed: number };
+  /** `missing`: a site's or a card's file V0.2's KEEP/sites does not hold (shown as no picture, no page). */
+  files: { stored: number; held: number; failed: number; missing: number };
   roster: "signed" | "same" | "failed";
   name: "signed" | "kept" | "none";
   /**
-   * The city's reading of its archive (v02/as): entries signed now, already
-   * there, not kept; held from an earlier run that this one did not compute
-   * (left as they are); by V0.3 type; how many events V0.2's calendar showed,
-   * and whether the roster said (without it every event is unlisted).
+   * The city's reading of its archive (v02-<class>/<kind>): entries signed
+   * now, already there, not kept; held from an earlier run that this one did
+   * not compute (left as they are); by the V0.3 type they stand for; how many
+   * events V0.2's calendar showed, and whether the roster said (without it
+   * every event is unlisted).
    */
   as: {
     signed: number;
@@ -197,6 +208,13 @@ export interface Report {
     byType: Record<string, number>;
     listed: number;
     listedKnown: boolean;
+    /**
+     * The entries of the one type every reading had before zumind 0159 (v02/as), for a city imported then: removed
+     * in this run; removed before it; of those removed in this run, the ones it did not compute, signed again as
+     * they were under their new type first (they count in `stale`); still standing, because their reading under its
+     * new type or their removal was not kept (the next run tries again). All 0 for a city imported since.
+     */
+    old: { removed: number; gone: number; carried: number; failed: number };
     /** How long the pass took, in milliseconds. */
     ms: number;
   };
@@ -288,6 +306,21 @@ export function readDidFiles(dir: string): DidFiles {
 function keptFile(dir: string, hash: string): number | undefined {
   if (!isId(hash)) return undefined;
   const path = join(dir, "files", hash);
+  try {
+    const st = statSync(path);
+    return st.isFile() ? st.size : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The kinds of the city's reading whose files V0.2 kept under KEEP/sites: a site, a card, a podcast. */
+const SITE_FILE_TYPES: ReadonlySet<string> = new Set(["site/index", "site/card", "pod/show", "pod/episode"]);
+
+/** The size of KEEP/sites/<id16>/<hash>: a file of a person's site or card, where V0.2 kept it. */
+function sitesFile(dir: string, author: string, hash: string): number | undefined {
+  if (!/^[0-9a-f]{64}$/.test(hash) || !/^[0-9a-f]{64}$/.test(author)) return undefined;
+  const path = join(dir, "sites", author.slice(0, 16), hash);
   try {
     const st = statSync(path);
     return st.isFile() ? st.size : undefined;
@@ -394,6 +427,95 @@ export function apply(ctx: Context, config: Config): void {
       });
     }
     return words;
+  };
+
+  /**
+   * Removes, as the city, what each of its paths refers to: a record with no body that follows the records current
+   * there, so the host discards their bodies (specs/record.md "Updating and Removing"). A path that refers to
+   * nothing is left alone ("same").
+   */
+  const removeAsCity = async (paths: readonly { type: string; key: string }[]): Promise<Word[]> => {
+    const words: Word[] = [];
+    for (let i = 0; i < paths.length; i += BATCH) {
+      const recs: Header[] = [];
+      const slots: number[] = [];
+      for (const [j, path] of paths.slice(i, i + BATCH).entries()) {
+        const { current, refersTo } = resolvePath(storage.existing(cityDid)?.atPath(path.type, path.key) ?? [], storage.lookup);
+        if (!refersTo) {
+          words[i + j] = "same";
+          continue;
+        }
+        const at = nextAt(
+          Date.now(),
+          current.map((r) => r.header.at),
+          lastAt,
+        );
+        lastAt = at;
+        const prev = current.map((r) => r.cid);
+        recs.push(await signRecord({ by: cityDid, to: cityDid, type: path.type, key: path.key, at, prev, body: null }, signer));
+        slots.push(i + j);
+      }
+      if (recs.length === 0) continue;
+      const stat = await deliver(hostOptions(), { recs, blocks: {} });
+      recs.forEach((h, n) => {
+        words[slots[n] as number] = stat[recordCid(h).toString()] ?? "bad";
+      });
+    }
+    return words;
+  };
+
+  /**
+   * The move from v02/as (zumind 0159), for a city imported while every reading had that one type. Each old entry
+   * that still stands is removed once its reading is kept under its new type. `kept` says so for the readings this
+   * run computed: an old entry and its reading have the same key. An old entry this run did not compute is first
+   * signed again as it is, under the type its body names, so it stays as an earlier run left it. One whose body does
+   * not read as an entry stood for nothing an app could read, and is removed. A second run finds nothing standing.
+   */
+  const moveOld = async (kept: ReadonlyMap<string, boolean>): Promise<Report["as"]["old"]> => {
+    const old = { removed: 0, gone: 0, carried: 0, failed: 0 };
+    const store = storage.existing(cityDid);
+    const keys = [...new Set((store?.select({ type: AS_BEFORE }) ?? []).map((r) => r.header.key))];
+    const remove: string[] = [];
+    const carry: { type: string; key: string; body: ValueMap }[] = [];
+    for (const key of keys) {
+      const { refersTo } = resolvePath(store?.atPath(AS_BEFORE, key) ?? [], storage.lookup);
+      if (!refersTo) {
+        old.gone++;
+        continue;
+      }
+      const computed = kept.get(key);
+      if (computed !== undefined) {
+        if (computed) remove.push(key);
+        else old.failed++;
+        continue;
+      }
+      const body = bodyAt(store, refersTo.header);
+      const type = typeof body?.type === "string" ? asTypeOf(body.type) : "";
+      if (body && isType(type)) carry.push({ type, key, body });
+      else remove.push(key);
+    }
+    const carried = await whileBusy(carry, keepAsCity);
+    carry.forEach((x, i) => {
+      if (carried[i] === "ok" || carried[i] === "same") {
+        old.carried++;
+        remove.push(x.key);
+      } else {
+        old.failed++;
+        log.warn("the old reading %s was not kept as %s: %s", x.key, x.type, carried[i]);
+      }
+    });
+    const removed = await whileBusy(
+      remove.map((key) => ({ type: AS_BEFORE, key })),
+      removeAsCity,
+    );
+    removed.forEach((w, i) => {
+      if (w === "ok") old.removed++;
+      else if (w !== "same") {
+        old.failed++;
+        log.warn("the old reading %s was not removed: %s", remove[i], w);
+      }
+    });
+    return old;
   };
 
   /** Signs a governance record as the city, after the chain's latest (specs/city.md "The Chain"); again when someone's came first. */
@@ -598,7 +720,7 @@ export function apply(ctx: Context, config: Config): void {
         log.warn("the V0.2 record %s was not archived: %s", items[i]?.key, w);
       }
     });
-    const files = { stored: 0, held: 0, failed: 0 };
+    const files = { stored: 0, held: 0, failed: 0, missing: 0 };
     for (const { file, bytes } of uploads.values()) {
       const stream = bytes
         ? new Blob([bytes.slice()]).stream()
@@ -642,10 +764,10 @@ export function apply(ctx: Context, config: Config): void {
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
-    // A device reads a set from the newest record back, and a first visit wants the calendar and people's names
-    // before a recording's parts: what is wanted first is signed last. (Recordings are most of the entries.)
+    // A device reads a set from the newest record back, and reads the readings by class or by kind (v02-ev/*):
+    // within a class, what a first visit wants first is signed last, so the events come before their sign-ups.
     const ordered = [...reading.done].sort((x, y) => urgency(x.type) - urgency(y.type));
-    const entries = ordered.map((x) => ({ type: AS_TYPE, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
+    const entries = ordered.map((x) => ({ type: asTypeOf(x.type), key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
     const asWords = await whileBusy(entries, keepAsCity);
     const as: Report["as"] = {
       signed: 0,
@@ -655,11 +777,15 @@ export function apply(ctx: Context, config: Config): void {
       byType: {},
       listed: entries.filter((x) => x.body.listed === true).length,
       listedKnown: roster.listed !== undefined,
+      old: { removed: 0, gone: 0, carried: 0, failed: 0 },
       ms: 0,
     };
+    /** Whether each reading computed now is kept under its type, by its key (the key says the type: asKey). */
+    const kept = new Map<string, boolean>();
     asWords.forEach((w, i) => {
       const x = ordered[i] as (typeof ordered)[number];
       as.byType[x.type] = (as.byType[x.type] ?? 0) + 1;
+      kept.set((entries[i] as (typeof entries)[number]).key, w === "same" || w === "ok");
       if (w === "same") as.same++;
       else if (w === "ok") as.signed++;
       else {
@@ -667,15 +793,49 @@ export function apply(ctx: Context, config: Config): void {
         log.warn("the reading of %s as %s was not kept: %s", x.from[0], x.type, w);
       }
     });
-    const computed = new Set(entries.map((x) => x.key));
-    for (const { header } of storage.existing(cityDid)?.select({ type: AS_TYPE }) ?? [])
-      if (header.by === cityDid && !computed.has(header.key)) as.stale++;
+    as.old = await moveOld(kept);
+    if (as.old.removed > 0 || as.old.failed > 0)
+      log.info(
+        "the readings of the type v02/as: %d removed, %d of them carried over, %d left",
+        as.old.removed,
+        as.old.carried,
+        as.old.failed,
+      );
+    // The readings an earlier run signed that this one did not compute, those just carried over among them.
+    const stale = new Set<string>();
+    for (const { header } of storage.existing(cityDid)?.select({}) ?? [])
+      if (isAsType(header.type) && header.by === cityDid && !kept.has(header.key)) stale.add(`${header.type}\n${header.key}`);
+    for (const path of stale) {
+      const [type = "", key = ""] = path.split("\n");
+      if (resolvePath(storage.existing(cityDid)?.atPath(type, key) ?? [], storage.lookup).refersTo) as.stale++;
+    }
     // Pictures V0.2 wrote into a record itself: the reading names them by CID, so the host keeps their bytes now.
     for (const { file, bytes } of inlinePictures(c, hidden).values()) {
       const got = await putBlob(hostOptions(), blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size);
       if (got === "stored") files.stored++;
       else if (got === "held") files.held++;
       else if (got !== "unreferred") files.failed++;
+    }
+    // A site's files and a card's picture: V0.2 kept them under KEEP/sites/<id16>/<sha-256>; the reading names them by CID.
+    for (const x of reading.done) {
+      if (!SITE_FILE_TYPES.has(x.type)) continue;
+      for (const file of blobRefsIn(x.body).values()) {
+        const size = sitesFile(from, x.author, file.hash);
+        if (size === undefined) {
+          files.missing++;
+          continue;
+        }
+        const stream = Readable.toWeb(
+          createReadStream(join(from, "sites", x.author.slice(0, 16), file.hash)),
+        ) as ReadableStream<Uint8Array>;
+        const got = await putBlob(hostOptions(), blobCidOf(file.hash), stream, size);
+        if (got === "stored") files.stored++;
+        else if (got === "held") files.held++;
+        else {
+          files.failed++;
+          log.warn("the site file %s of %s was not kept: %s", file.hash, x.author, got);
+        }
+      }
     }
     as.ms = Date.now() - asStarted;
     if (!roster.listed) log.warn("THE ROSTER HAS NO listed: V0.2's calendar is not known, so no event of the city's reading is listed");

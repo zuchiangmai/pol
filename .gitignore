@@ -6,3 +6,10 @@ coverage/
 .dev-data/
 .dev-data-plc/
 apps/web/public/market/
+
+# 健康和健康服务台的测试只放在本机，不进 git（负责人 2026-11-20）：提交前在本机跑 npx vitest run market/health market/health-desk packages/ui/test/views/health packages/ui/test/views/health.test.tsx packages/ui/test/views/health-desk.test.tsx
+/market/health/test/
+/market/health-desk/test/
+/packages/ui/test/views/health/
+/packages/ui/test/views/health.test.tsx
+/packages/ui/test/views/health-desk.test.tsx

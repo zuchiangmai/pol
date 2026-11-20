@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PassportApi, VisaPage } from "@pol/app-kit/views/passport";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { deviceModules, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
@@ -35,7 +36,7 @@ import {
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { CODE_MS, checkCode, PASSPORT_TYPE } from "../src/check.ts";
-import { waitsIn } from "../src/index.ts";
+import { inBooklet, waitsIn } from "../src/index.ts";
 import { invitationLink } from "../src/invite.ts";
 
 let dir: string;
@@ -217,6 +218,76 @@ test("an invitation's link is held as 待领签证, signs nothing, and 领取签
     error: expect.stringContaining("旧版"),
   });
   expect(await passport?.joinWith("hello")).toEqual({ error: "不是邀请码" });
+});
+
+test("the view is handed the booklet: an invitation held, the page of a resident with the day they came, and a page of the past once they leave", async () => {
+  const ada = await person();
+  const bob = await person();
+  await start([ada.did]);
+  await submitOperation(directory, ada.did, ada.op);
+  await submitOperation(directory, bob.did, bob.op);
+  const api = device.ctx
+    .get("slots")
+    ?.shown()
+    .find((s) => s.view === "passport")?.api as PassportApi | undefined;
+  if (!api) throw new Error("the passport showed no view");
+
+  device.ctx.get("keys")?.load(ada);
+  const sign = (who: string, ok: boolean) =>
+    granted([ROLE_TYPE], async (s) => {
+      const latest = (await readCity(s, city)).chain.at(-1)?.cid;
+      return s.write({
+        type: ROLE_TYPE,
+        key: `r-${Date.now()}`,
+        to: city,
+        body: { who, kind: "resident", ok },
+        prev: latest ? [latest] : [],
+      });
+    });
+  await sign(ada.did, true);
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.roles.get(ada.did)?.has("coordinator")).toBe(true), {
+    timeout: 5000,
+  });
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  await granted([INVITE_TYPE], (s) => s.write({ type: INVITE_TYPE, key: "inv-1", to: city, body: { hash: sha256(secret) } }));
+  const [held] = await store().query({ to: city, type: INVITE_TYPE, by: ada.did, key: "inv-1" });
+  const link = invitationLink(origin, { city, cid: String(held?.cid), secret: toHex(secret) });
+
+  // Bob takes the invitation: one page, held, and the view is told once to turn to it.
+  device.ctx.get("keys")?.load(bob);
+  let told = 0;
+  const off = api.watch(() => told++);
+  expect(await api.take(link)).toEqual({ kind: "city", city });
+  expect(api.holder().did).toBe(bob.did);
+  expect(api.pages().map((p) => [p.city, p.kind, p.here])).toEqual([[city, "held", true]]);
+  expect(api.now()).toBe(0);
+  expect(api.turnTo()).toBe(city);
+  expect(api.turnTo()).toBeUndefined();
+  expect(told).toBeGreaterThan(0);
+
+  // 入城 signs the join that carries it: he is a resident from the day the city admitted him, with no day of leaving.
+  const before = Date.now();
+  await api.claim(city);
+  await vi.waitFor(() => expect(api.pages()[0]?.kind).toBe("resident"));
+  const lived = api.pages()[0];
+  expect(lived?.coordinator).toBe(false);
+  expect(lived?.from).toBeGreaterThanOrEqual(before - 1000);
+  expect(lived?.until).toBeUndefined();
+  expect(lived?.error).toBe("");
+
+  // He leaves with a record of his own: the page is kept, in the past, with both days, and the ribbon lies after it.
+  await sign(bob.did, false);
+  await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(bob.did)).toBe(false));
+  await api.reload();
+  const left = api.pages()[0];
+  expect(left?.kind).toBe("past");
+  expect(left?.from).toBe(lived?.from);
+  expect(left?.until).toBeGreaterThanOrEqual(lived?.from ?? 0);
+  expect(api.now()).toBe(1);
+  off();
+
+  // Text that is no invitation and no code is refused with a reason.
+  expect(await api.take("hello")).toMatchObject({ kind: "no" });
 });
 
 test("the holder's page says 持照人 until the person has a name card, then their name, as V0.2's passport did", async () => {
@@ -442,4 +513,45 @@ test("a join waits while it is the person's latest word on the chain and they ar
   expect(waitsIn(town([], [record("did:zu:b", "did:zu:b", true), record("did:zu:b", "did:zu:b", false)]), "did:zu:b")).toBe(false);
   // Someone else's records about them are not their asking.
   expect(waitsIn(town([], [record("did:zu:c", "did:zu:b", true)]), "did:zu:b")).toBe(false);
+});
+
+test("the booklet's pages: the cities left first, the one left longest ago first; then where the person lives, the city this page is in before the others", () => {
+  const page = (city: string, kind: VisaPage["kind"], over: Partial<VisaPage> = {}): VisaPage => ({
+    city,
+    name: city,
+    about: "",
+    hue: 0,
+    kind,
+    coordinator: false,
+    here: false,
+    handle: "",
+    from: undefined,
+    until: undefined,
+    inviter: "",
+    busy: false,
+    error: "",
+    ...over,
+  });
+  const given = [
+    page("visited", "visit"),
+    page("lives-a", "resident"),
+    page("left-late", "past", { until: 200 }),
+    page("held", "held"),
+    page("lives-here", "resident", { here: true }),
+    page("left-early", "past", { until: 100 }),
+    page("lives-b", "resident"),
+    page("waits", "waiting"),
+  ];
+  expect(inBooklet(given).map((p) => p.city)).toEqual([
+    "left-early",
+    "left-late",
+    "lives-here",
+    "lives-a",
+    "lives-b",
+    "held",
+    "waits",
+    "visited",
+  ]);
+  // Being in a city moves its page only among those of its kind: a city visited stays after where the person lives.
+  expect(inBooklet([page("visited", "visit", { here: true }), page("lives", "resident")]).map((p) => p.city)).toEqual(["lives", "visited"]);
 });

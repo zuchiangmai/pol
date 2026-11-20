@@ -29,7 +29,6 @@ import {
   recoveryText,
   signOut,
   signOutRefusal,
-  TAIL,
   typedBack,
 } from "../src/identity/recovery.ts";
 
@@ -46,13 +45,13 @@ test("the recovery key reads back as it was written, spaces and line breaks asid
   expect(readRecoveryKey("")).toBeUndefined();
 });
 
-test("我已保存 takes the whole key, the key without its curve, or its last characters; nothing else", () => {
+test("我已保存 takes the whole key, spaces and line breaks ignored; no part of it confirms", () => {
   const text = recoveryText(rotation);
   expect(typedBack(text, rotation)).toBe(true);
-  expect(typedBack(` ${text.slice(5)} `, rotation)).toBe(true);
-  expect(typedBack(text.slice(-TAIL), rotation)).toBe(true);
-  expect(typedBack(text.slice(-TAIL - 1, -1), rotation)).toBe(false);
-  expect(typedBack(text.slice(-(TAIL - 1)), rotation)).toBe(false);
+  expect(typedBack(`  ${text.slice(0, 20)}\n${text.slice(20)} `, rotation)).toBe(true);
+  expect(typedBack(text.slice(-6), rotation)).toBe(false);
+  expect(typedBack(text.slice(5), rotation)).toBe(false);
+  expect(typedBack(text.slice(0, -1), rotation)).toBe(false);
   expect(typedBack("", rotation)).toBe(false);
   expect(typedBack(recoveryText({ curve: "p256", secret: randomRotationSecret("p256") }), rotation)).toBe(false);
 });

@@ -172,10 +172,10 @@ test("当面发送 and 当面接收 say they wait for a transport", async () => 
 
 test("an entry the city keeps from V0.2 says the type it stands for", async () => {
   const { store, api } = await device(KEYS());
-  // Bob stands for the city here: v02/as by the city, to the city (kinds/v02.ts).
+  // Bob stands for the city here: a reading by the city, to the city, of the type it stands for with v02- before it (kinds/v02.ts).
   const entry = await signed(
     bob,
-    { by: BOB, to: BOB, type: "v02/as", key: "as-1", at: T },
+    { by: BOB, to: BOB, type: "v02-ev/event", key: "as-1", at: T },
     {
       type: "ev/event",
       key: "talk",
@@ -186,11 +186,14 @@ test("an entry the city keeps from V0.2 says the type it stands for", async () =
     },
   );
   const note = await signed(alice, { by: ALICE, to: CITY, type: "note/text", key: "a", at: T + 1 }, { text: "你好" });
-  for (const r of [entry, note]) expect(await store.accept(r.header, r.body)).toBe("kept");
-  await settle(api, 2);
+  // One of the type every reading had before zumind 0159, still on a device that fetched it then: a record like any other.
+  const before = await signed(bob, { by: BOB, to: BOB, type: "v02/as", key: "as-0", at: T + 2 }, { type: "ev/event", key: "old" });
+  for (const r of [entry, note, before]) expect(await store.accept(r.header, r.body)).toBe("kept");
+  await settle(api, 3);
   expect(api.list().map((r) => [r.type, r.stands])).toEqual([
-    ["v02/as", "ev/event"],
+    ["v02-ev/event", "ev/event"],
     ["note/text", undefined],
+    ["v02/as", undefined],
   ]);
 });
 

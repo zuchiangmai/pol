@@ -113,7 +113,7 @@ export function archiveOf(
     const view = await ctx.city.refresh();
     const at = { to: view.did };
     // What the city keeps from V0.2 for the authors who have not signed it again (kinds/v02.ts), read-only.
-    const v02 = await readV02(ctx.store, view.did);
+    const v02 = await readV02(ctx.store, view.did, ["ev/*", "arc/*", "tape/*"]);
     const [channels, realItems, realFiles, connects, edits, sharers, marks, hides, realComments, calendar, takes, parts, texts, tapeMarks] =
       await Promise.all([
         Channels.list(ctx.store, at),

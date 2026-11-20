@@ -1,10 +1,15 @@
 // pub's core (zumind 0149): the cache of a city's public data organized into
-// facts. It folds the city's public log in the city's order (`seq`), keeps
-// the city's offices as the log goes (governance.ts), and hands each record to
-// the methods that read its class (app-kit's pub/: one shared copy of each
+// facts. It folds a city's public records in the order their `seq` gives,
+// keeps the city's offices as it goes (governance.ts), and hands each record
+// to the methods that read its class (app-kit's pub/: one shared copy of each
 // method, pure). The facts are not signed and not written to any log; anyone
 // with the same records works out the same facts, so they can be worked out
-// again from the log at any time.
+// again from the records at any time.
+//
+// The city's log that numbered the records (`seq`) and pol-log that handed it
+// out were dropped by zumind 0158. What orders the fold instead is open in
+// that decision; until it is settled the fold is left as it is, and nothing
+// feeds it yet.
 //
 // Records this device wrote that the city has not numbered yet are pending:
 // they are applied after every numbered record, to a copy, so that the
@@ -12,8 +17,8 @@
 // it comes in again through push at its place.
 //
 // What the fold does not see again: a body that comes after its record was
-// folded (the city's log fills it in later). The caller folds the log again
-// for that, as it does when a method's version changes.
+// folded. The caller folds the records again for that, as it does when a
+// method's version changes.
 
 import { type CityAt, classOf, type LogRecord, type Method } from "@pol/app-kit/pub";
 import { type Header, recordCid, type ValueMap } from "@pol/zu";
@@ -118,8 +123,8 @@ export function fold(city: string, methods: readonly AnyMethod[], records: Itera
 }
 
 /**
- * A record as the fold reads it, from its header (as pol-log or the device's
- * store gives it). `seq` is absent for a record the city has not numbered;
+ * A record as the fold reads it, from its header (as the device's store
+ * gives it). `seq` is absent for a record the city has not numbered;
  * `body` is undefined when it is not held.
  */
 export function logRecord(input: {

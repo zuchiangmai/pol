@@ -6,7 +6,9 @@
 // (or this class) written to this city", "the record with this CID, whoever
 // wrote it", and "who holds this body or this blob". So the catalog keeps a
 // copy of every header with the columns those questions name: to, type, the
-// type's class, key, at.
+// type's class, key, at. A city's public data is such a question: the records
+// written to the city in a type or a class, queried and compared as one range
+// (zumind 0158).
 //
 // Each index below makes one shape of question one contiguous range, already
 // in the order of query answers and of Negentropy items (at, then the CID):
@@ -21,7 +23,6 @@
 // the host did not close it cleanly, since a record might then be in a person
 // store and not here.
 
-import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import type { Cid, Header } from "@pol/zu";
 
@@ -72,31 +73,6 @@ export interface CatalogRow {
   header: Uint8Array;
 }
 
-/** A header with the columns a city's log keeps (city-log.ts). */
-export interface CatalogHead {
-  cid: Uint8Array;
-  by: string;
-  to: string | null;
-  type: string;
-  key: string;
-  at: bigint;
-  bodyCid: Uint8Array | null;
-  header: Uint8Array;
-}
-
-function headOf(r: Record<string, unknown>): CatalogHead {
-  return {
-    cid: r.cid as Uint8Array,
-    by: r.by_did as string,
-    to: (r.to_did as string | null) ?? null,
-    type: r.type as string,
-    key: r.key as string,
-    at: r.at as bigint,
-    bodyCid: (r.body_cid as Uint8Array | null) ?? null,
-    header: r.header as Uint8Array,
-  };
-}
-
 /** The class of a type, with its slash: "ev/" for "ev/event". */
 export function classOf(type: string): string {
   return type.slice(0, type.indexOf("/") + 1);
@@ -106,11 +82,6 @@ export class Catalog {
   private readonly db: DatabaseSync;
   /** Whether the catalog already held every record of the person stores when it was opened. */
   readonly whole: boolean;
-  /**
-   * Names this filling of the catalog: a new one each time it starts over. Within one generation
-   * a header's rowid is the order the host kept it, so `mark()` says how far a reader has come.
-   */
-  readonly generation: string;
   /** How often records of one city and type were added or got their body, since the catalog was opened. */
   private readonly versions = new Map<string, number>();
   private readonly stmts = new Map<string, StatementSync>();
@@ -130,12 +101,6 @@ export class Catalog {
       this.db.exec(SCHEMA);
       this.setMeta("layout", LAYOUT);
     }
-    let generation = this.whole ? meta("generation") : undefined;
-    if (generation === undefined) {
-      generation = randomUUID();
-      this.setMeta("generation", generation);
-    }
-    this.generation = generation;
     this.setMeta("state", "open");
   }
 
@@ -271,38 +236,6 @@ export class Catalog {
     const s = this.stmt(`select at, cid from heads where ${sql} and at >= 0`);
     s.setReadBigInts(true);
     return s.all(...args).map((r) => ({ timestamp: r.at as bigint, id: (r.cid as Uint8Array).subarray(4) }));
-  }
-
-  /** How far the catalog has come: the rowid of the header it kept last, 0 when it holds none. Rows are never deleted. */
-  mark(): bigint {
-    const s = this.stmt("select coalesce(max(rowid), 0) as m from heads");
-    s.setReadBigInts(true);
-    return (s.get()?.m as bigint | undefined) ?? 0n;
-  }
-
-  /** The headers kept after `mark`, in the order they were kept: what a city's log missed while it was closed. */
-  *since(mark: bigint): Generator<CatalogHead> {
-    const s = this.db.prepare("select cid, by_did, to_did, type, key, at, body_cid, header from heads where rowid > ? order by rowid");
-    s.setReadBigInts(true);
-    for (const r of s.iterate(mark)) yield headOf(r);
-  }
-
-  /** The headers written to `to` in these classes ("ev/"), oldest first (`at`, then the CID): for filling a city's log. */
-  *toCity(to: string, classes: readonly string[]): Generator<CatalogHead> {
-    if (classes.length === 0) return;
-    const s = this.db.prepare(
-      `select cid, by_did, to_did, type, key, at, body_cid, header from heads
-       where to_did = ? and cls in (${classes.map(() => "?").join(", ")}) order by at, cid`,
-    );
-    s.setReadBigInts(true);
-    for (const r of s.iterate(to, ...classes)) yield headOf(r);
-  }
-
-  /** The paths (writer, type, key) of a class that hold a record not written to `to`. */
-  pathsAwayFrom(to: string, cls: string): { by: string; type: string; key: string }[] {
-    return this.stmt("select distinct by_did, type, key from heads where cls = ? and (to_did is null or to_did <> ?)")
-      .all(cls, to)
-      .map((r) => ({ by: r.by_did as string, type: r.type as string, key: r.key as string }));
   }
 
   /** Runs `work` in one transaction: for filling a catalog from the person stores. */
