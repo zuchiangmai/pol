@@ -1,19 +1,18 @@
 // The device's side of continuing as a V0.2 identity. Finding the old
-// identity, choosing its did:zu and the steps after it are the upgrade
-// plugin's (packages/upgrade: old.ts, continuity.ts, model.ts). The shell
-// gives it the identity side it asks for (the directory and this origin's key
-// store, until identity is a plugin of its own) and the app roster's share.
+// identity, choosing its did:zu, the steps after it and the pages that show
+// them are the upgrade plugin's (packages/upgrade: old.ts, continuity.ts,
+// model.ts, src/client). The shell gives it the identity side it asks for (the
+// directory and this origin's key store, until identity is a plugin of its
+// own) and the app roster's share; asking for the steps is also what has the
+// plugin show its page (/upgrade).
 
 import { appId, identityOf } from "@pol/device";
-import { domain } from "@pol/ui/words";
-import { type OldIdentity, type Outcome, oldApps } from "@pol/upgrade/device";
-import { outcomeOf, type UpgradeModel } from "@pol/upgrade/model";
+import { oldApps } from "@pol/upgrade/device";
+import type { UpgradeModel } from "@pol/upgrade/model";
 import { type DidResolver, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import type { Held } from "../keys.ts";
 import { V02_APPS } from "../shell/addresses.ts";
-
-const tId = domain("pol-identity");
 
 /** The publisher of the apps that come with pol (packages/app-workshop POL). */
 const POL = "pol";
@@ -71,13 +70,4 @@ export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined 
     },
     apps: (oldId, lines) => carryApps(ctx, oldId, lines),
   });
-}
-
-/** Continues as `old` through the steps, and says what came of it in the words of the welcome (continue-page.ts). */
-export async function continueWith(steps: UpgradeModel | undefined, old: OldIdentity): Promise<Outcome> {
-  if (!steps) throw new Error(tId("这台设备没有升级用的插件"));
-  await steps.begin(old);
-  const outcome = outcomeOf(steps.getSnapshot());
-  if (!outcome) throw new Error("the upgrade's steps came to no outcome");
-  return outcome;
 }

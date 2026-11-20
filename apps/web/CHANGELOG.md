@@ -4,6 +4,9 @@
 
 ## 0.6.47 — 2026-11-20
 
+- 升级的页面换成升级插件自己的视图（`@pol/upgrade/client`）：`main.ts` 加 `upgradePage`（和 `hallPage` 同形，`ui.surface("upgrade", …)`）和路由 `/upgrade`、`/upgrade/key`；欢迎页在钥匙库里有旧身份时把地址换成 `/upgrade`，不再自己画延续页（从那一页点「返回桌面」回来的人看到普通的欢迎页）；登录页多第三项「我有旧版的恢复密钥 / 从旧版迁移身份」，到 `/upgrade/key`；恢复密钥三屏从升级的页面进来的，存完回到 `/upgrade`。后三处只在升级那一行交出页面时才有。
+- 删掉 `identity/continue-page.ts` 和它的测试、`identity/wire.ts` 的 `continueWith`：「在护照里申请入城时直接准入」「去护照入城」两句随它没有了（现在是设备自己申请）。`test/upgrade-page.test.ts` 卡住上面几处。
+
 - 页面把身份交给签名服务时带上开封钥匙（`identityOf`），并告诉 `roster` 行这页是哪座城的名册：在一台设备上装、卸、停用应用，本人的其他设备跟着变（zumind 0163）。
 
 ## 0.6.46 — 2026-11-20

@@ -1,6 +1,6 @@
 {
   "name": "@pol/upgrade",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "private": true,
   "type": "module",
   "description": "The upgrade from V0.2 (sibian-os) to V0.3: reads and verifies V0.2's signed records, archives them under the city's signature, admits V0.2's residents, and on each person's device links their old identity to their did:zu and re-signs what they wrote.",
@@ -8,14 +8,17 @@
     ".": "./src/index.ts",
     "./host": "./src/host.ts",
     "./device": "./src/device.ts",
-    "./model": "./src/model.ts"
+    "./model": "./src/model.ts",
+    "./client": "./src/client/index.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/host": "*",
+    "@pol/ui": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "react": "19.3.0"
   },
   "devDependencies": {
     "@pol-market/archive": "*",
@@ -24,6 +27,9 @@
     "@pol-market/garden": "*",
     "@pol-market/podcast": "*",
     "@pol/bundle-device": "*",
-    "@pol/device": "*"
+    "@pol/device": "*",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react-dom": "19.3.0"
   }
 }

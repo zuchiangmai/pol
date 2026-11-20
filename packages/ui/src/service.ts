@@ -114,7 +114,11 @@ const SHELL_PAGES: Readonly<Record<string, string>> = {
   log: "/settings/log",
 };
 /** The first part of the shell's own addresses: such a path is pol's already. */
-const POL_PAGES: ReadonlySet<string> = new Set(["app", "me", "notes", "new", "receive", "give", "login", "settings", "workshop", "push"]);
+const POL_PAGES: ReadonlySet<string> = new Set([
+  ...["app", "me", "notes", "new", "receive", "give", "recover", "login", "settings", "workshop", "push"],
+  // The upgrade's own page (packages/upgrade), which the shell draws at /upgrade.
+  "upgrade",
+]);
 /** The publisher of the apps that come with pol (packages/app-workshop POL). A resident's listing is published under their DID. */
 const POL = "pol";
 

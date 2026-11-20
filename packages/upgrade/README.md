@@ -82,9 +82,9 @@
 
 城签的只有这几样：`v02/record`、`v02/roster`、读法（`v02-<类>/<种>`，和对旧的 `v02/as` 的删除）、`v02/link`、`pol/city`、`app/default`、`sola/skip`、准入和名册上的角色（`city/role`）。
 
-### 设备一面（`@pol/upgrade/device`、`@pol/upgrade/model`）
+### 设备一面（`@pol/upgrade/device`、`@pol/upgrade/model`、`@pol/upgrade/client`）
 
-升级在设备上的全部都在这个包里（0134）：认出旧身份（`src/old.ts`、`src/oldKey.ts`）、判断去向（`src/continuity.ts`）、旧钥匙和 did:zu（`src/identity.ts`）、服务 `upgrade`（`src/device.ts`）、步骤表（`src/model.ts`）。`old.ts` 和 `continuity.ts` 原来在外壳的 `apps/web/src/identity/`。外壳只交出身份这一侧（目录、本站的钥匙库，`apps/web/src/identity/wire.ts`），等身份做成自己的插件以后由它交；界面现在还是外壳的延续页，下一次改成这个包自己的视图。
+升级在设备上的全部都在这个包里（0134）：认出旧身份（`src/old.ts`、`src/oldKey.ts`）、判断去向（`src/continuity.ts`）、旧钥匙和 did:zu（`src/identity.ts`）、服务 `upgrade`（`src/device.ts`）、步骤表（`src/model.ts`）、交给界面的那一份（`src/guide.ts`）和界面本身（`src/client/`，见下面「界面」）。`old.ts` 和 `continuity.ts` 原来在外壳的 `apps/web/src/identity/`。外壳只交出身份这一侧（目录、本站的钥匙库，`apps/web/src/identity/wire.ts`），等身份做成自己的插件以后由它交；外壳里不再有升级的页面。
 
 1. **认出旧身份。** 两个入口，之后是同一条路：
    - **钥匙库**（`listOld`、`findOld`）：这台设备上有 V0.2 的钥匙环（同一个域名，`sibian-os-keys`）。第 1 版钥匙环存的是恢复密钥 S，也就是开户的那把 K₀；第 2 版存的是签名钥匙 Kⱼ。
@@ -136,6 +136,42 @@
 - **每一步重做结果不变。** 每一步先看已经成立的（本机的钥匙、本机的记录、城的话），再决定做不做；跑两遍不多建身份、不多签一条。
 - **断网停住，联网接着。** 要城回答的那一步连不上时写 `offline`；连接回到「通」、城准入或还职位的治理记录到了本机，表自己再走一遍（服务听 `link/state` 和 `store/batch`，一批记录只走一遍）。城的话还在路上、又没有记录会来通知的（连接认没认、旧短名归没归，或者主机还在读 V0.2 的数据），隔一会儿再问，间隔从 1 秒加倍到 30 秒，连着问二十分钟左右还没有就停下，下次打开页面或连接、治理记录有变化时再问。
 - **入口越少越好，引导只有一条。** 钥匙库和旧版恢复密钥之后是同一张表。
+
+#### 界面
+
+升级的界面是这个包自己的 React 视图（前端质量标准第 1 条），在 `src/client/`，从 `@pol/upgrade/client` 导出 `UpgradeGuide`。它是一页，地址 `/upgrade`，旧版恢复密钥在 `/upgrade/key`。这一行没有桌面图标，工坊里也不列。
+
+**交给界面的是什么。** `src/guide.ts` 的 `upgradeGuide(步骤表, { olds })`，还是「源加动作」：
+
+- 源的快照是步骤表的快照原样，旁边多一项 `found`：本人可以接着做的旧身份，先是钥匙库里的（V0.2 当时开着的那个在前），再是旧版恢复密钥读出来的那一个（`typed`）。每项只有身份号、名字和城的预检（`preview`）；钥匙库读出来以前是 `undefined`。钥匙库在界面第一次订阅时才读，预检在这时问；城当时答不了的，以后每次有界面订阅时再问。打开页面不推步骤表：步骤表由外壳启动时的 `resume()` 接着走，连接恢复、治理记录到了自己再走。
+- 动作：`readKey(文字)`（读旧版恢复密钥，回身份号，或 `empty`、`wrong`）、`begin(身份号)`、`setName(名字)`。
+- 钥匙不过界面：快照里没有任何钥匙，`begin` 只收身份号，签名用的东西留在对象层。读出来的旧版恢复密钥只在内存里，关了页面就没有；这时步骤表停在 `why: "old-key"`，页面再要一次，读到同一个旧身份就自己接着走。
+
+**怎么挂上去。**
+
+1. 外壳启动时问这一行要步骤表（`apps/web/src/identity/wire.ts` 的 `upgradeSteps` 调 `ctx.upgrade.model(...)`）。服务在这时做出 `guide`，交给 React 层：`ctx.views.show("upgrade", guide)`。交的是这一行自己的一个小插件，名字也叫 `upgrade`（`device.ts` 的 `GUIDE`）：React 层按「交视图的插件的名字」认页面，而这一行自己的 fiber 是按类名叫的。卸掉这一行，小插件跟着卸，页面和下面两个入口一起消失。
+2. `packages/ui/src/views/upgrade/index.ts` 只有一句登记：视图名 `upgrade`，第一次用到时才加载 `@pol/upgrade/client`。React 层的收集器只扫 `packages/ui/src/views/*/index.ts`，所以入口放在那里；这一个文件按仓库根的严格设置检查（根 `tsconfig.json` 的 `files` 点了它）。
+3. 外壳画它：`apps/web/src/main.ts` 的 `upgradePage` 和 `hallPage` 同形，`ui.surface("upgrade", { path, … })`，路由 `/upgrade` 和 `/upgrade/key`；没有这个视图时这两个地址是「找不到这一页」。视图拿到 `{ os, api, sub }`：`api` 是上面的 `guide`，`sub` 是 `""` 或 `"key"`，换页只用 `os.go`。
+
+**从哪里进来。** 三处，都看 `ui.has("upgrade")`：
+
+- 这台设备上没有身份、钥匙库里有旧身份：欢迎页把地址换成 `/upgrade`（不多留一条历史）。从这一页点「返回桌面」回来的人看到的是普通的欢迎页。
+- 登录页的第三项「我有旧版的恢复密钥」到 `/upgrade/key`。
+- 中途离开以后直接打开 `/upgrade`。
+
+**画哪一屏只看地址和快照**（`src/client/guide.tsx` 的 `screenOf`），不看之前点过什么，所以换一天再打开，看到的就是升级停在哪：
+
+| 屏 | 什么时候 | 文件 |
+|---|---|---|
+| 输入旧版的恢复密钥 | `/upgrade/key`；或在 `/upgrade` 而这台设备上什么旧身份都没有；或步骤表在等旧钥匙（`old-key`） | `key.tsx` |
+| 升级你的身份 | 有旧身份、还没有结果，或结果是 `wait`（卡片下写原因）。一张卡片一个旧身份，各有自己的按钮 | `identity.tsx` |
+| 名字 | 结果是 `new`、`same`，名字那一步在等本人给（`none`、`taken`、`bad`） | `name.tsx` |
+| 正在迁移 → 迁移完成 | 结果是 `new`、`same`：一步一行，全做完时同一页换成「迁移完成」 | `migrate.tsx` |
+| 这个身份已经升级 | 结果是 `taken`：登录页的两种方式 | `taken.tsx` |
+
+新建了 did:zu（`identity` 的 `made`）而页面开着时，视图转到身份那一侧现有的恢复密钥三屏（`/new/key`），存完外壳回到 `/upgrade`。「进入桌面」一直能点，迁移在后台接着走。
+
+**规矩。** 组件只拿 props；订阅步骤表只有 `use-guide.ts` 一处；给人看的字都过 `t()`：延续页原有的句子留在 `pol-identity`，新句子在 `pol-upgrade`，V0.2 已有的词用 V0.2 的域；模型抛出来或写在某一步里的句子按 `upgrade` 域查（`packages/ui/src/v02/l10n/added.json`）。样式在 `upgrade.css`：页面、顶栏、按钮用外壳登录页的类，颜色、圆角、字体用城的变量；唯一不是变量的颜色是 Zuzalu 徽标的底色（`--upg-brand`），只用在进度和「迁移完成」的对勾上。徽标 `zuzalu.png` 原样显示，在「升级你的身份」和「迁移完成」各出现一次。动效只动 transform 和 opacity，全部写在 `prefers-reduced-motion: no-preference` 里：各块依次进来，状态变了弹一下，本人的印纹从卡片走到顶栏，重签的条数数上去，填错的密钥轻轻晃一下。
 
 ### 每一类
 
@@ -299,8 +335,10 @@ node packages/upgrade/scripts/fetch-public.mjs --origin <V0.2 的网址> --out <
 
 ## 没做的
 
-- ~~设备一面的界面入口和接线~~：已做（`apps/web/src/identity/`，@pol/web 0.6.7）。欢迎页先问本城有没有这个旧身份的 `v02/from`（同一把钥匙）：有就 `continueAs` 沿用；本城回答了没有才新建，创世操作先交给目录；连不上本城就不建，等联网。然后 `link`、`readOld` 加 `fromHost`、`carryOver`；每次打开再跑一次 `carryOver`。0.1.21 起找旧身份、判断去向和这几步的编排都在这个包里（步骤表），外壳只剩延续页。
-- 界面：步骤表还没有自己的视图。旧版恢复密钥入口（`parseOldKey`）还没有输入框；延续页只接了钥匙库，`taken` 借用「已在别的设备上升级过」那一句，页面上「在护照里申请入城时直接准入」那句还没改（现在是设备自己申请）。等这个包的 `src/client/`（前端质量标准第 1 条）。
+- ~~设备一面的界面入口和接线~~：已做（`apps/web/src/identity/`，@pol/web 0.6.7）。欢迎页先问本城有没有这个旧身份的 `v02/from`（同一把钥匙）：有就 `continueAs` 沿用；本城回答了没有才新建，创世操作先交给目录；连不上本城就不建，等联网。然后 `link`、`readOld` 加 `fromHost`、`carryOver`；每次打开再跑一次 `carryOver`。0.1.21 起找旧身份、判断去向和这几步的编排都在这个包里（步骤表）；0.1.22 起界面也在这个包里，外壳的延续页删了。
+- ~~界面：步骤表自己的视图、旧版恢复密钥的输入框~~：已做（0.1.22，`src/client/`，见「界面」）。
+- 城不是从 V0.2 升上来的时候（没有 V0.2 名册），这一行照样交出页面，登录页也有「我有旧版的恢复密钥」一项。设计里提过这种城什么都不登记，待负责人定；要做得先能在名册同步到本机以前知道这座城有没有 V0.2。
+- 步骤表在「你的记录」这一步里不报中间进度（`carryOver` 一次签完），所以页面上的条数只在这一步结束时数上去。
 - 手里只有旧版恢复密钥、而旧身份已经连到别的钥匙的 DID 上（在旧版里换过签名钥匙的人）：现在是 `taken`，引到新版的登录。要不要让他凭旧版恢复密钥认领那个新身份，待负责人定（设计第五节）。
 - 两台设备同时升级同一个旧身份：后到的那条连接被主机拒收，结果是 `taken`，但它的 did:zu 已经建了、钥匙已经留在那台设备上（没有连接的空身份），要本人退出。先送连接、主机收下再留钥匙能免掉，要身份那一侧配合。
 - 旧短名由城保留多久，待负责人定（设计第六节第 7 条）；现在一直留着。

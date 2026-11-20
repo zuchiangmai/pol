@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The shell in the person's language (@pol/ui/words): the desktop's pieces
-// (the welcome that continues a V0.2 identity, the card that asks for the
-// recovery key, a tile's marks, the bar's way back, the city's word and time)
+// (the card that asks for the recovery key, a tile's marks, the bar's way
+// back, the city's word and time)
 // and the identity pages (the recovery-key sign-in, handing an identity over,
 // the name line) come out in English for a person who reads English, and in
 // the source Chinese for one who reads Simplified Chinese. Picking a language
@@ -11,7 +11,6 @@
 // The language is pinned as packages/ui/test/ui.test.tsx pins it, before the
 // modules that read it are loaded: here English first.
 
-import type { OldEntry } from "@pol/upgrade/device";
 import { randomRotationSecret } from "@pol/zu";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { bootL10n } from "../../../packages/ui/src/v02/l10n/load.js";
@@ -19,7 +18,6 @@ import { bootL10n } from "../../../packages/ui/src/v02/l10n/load.js";
 import { chooseLang } from "../../../packages/ui/src/v02/l10n/pick.js";
 import { applyLanguages, onWords } from "../../../packages/ui/src/words.ts";
 import { clockOf, lineOf, wordOf } from "../src/city-status.ts";
-import { continuePage } from "../src/identity/continue-page.ts";
 import { givePanel } from "../src/identity/link-pages.ts";
 import { nameLine } from "../src/identity/me-name.ts";
 import { recoverForm } from "../src/identity/recover-page.ts";
@@ -32,8 +30,6 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
 });
 
-const seed = (n: number) => ({ type: "seed", seed: new Uint8Array(32).fill(n) });
-const old: OldEntry = { id: "a".repeat(64), v: 2, name: "Ada", created: 1, sign: { privateKey: seed(1) } };
 const rotation = { curve: "p256" as const, secret: randomRotationSecret("p256") };
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -41,7 +37,6 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 function draw(): HTMLElement {
   const page = document.createElement("main");
   page.append(
-    continuePage([old], { run: async () => ({ state: "wait", why: "offline" }), go: () => {} }),
     saveCard({ did: "did:zu:x", rotation }, async () => {}) as HTMLElement,
     recoverForm({
       log: async () => [],
@@ -75,16 +70,13 @@ afterEach(() => {
 
 test("a person who reads English gets the desktop and the identity pages in English", () => {
   const page = draw();
-  expect(buttons(page)).toEqual(
-    expect.arrayContaining(["Upgrade to the new version", "Create identity", "Show", "I’ve saved it", "Sign in", "Change in Garden"]),
-  );
-  expect(page.textContent).toContain("Upgrade your identity");
+  expect(buttons(page)).toEqual(expect.arrayContaining(["Show", "I’ve saved it", "Sign in", "Change in Garden"]));
   expect(page.textContent).toContain("Save your recovery key");
   expect(page.textContent).toContain("Name: …");
   expect([...page.querySelectorAll("input")].map((i) => i.placeholder)).toEqual(
     expect.arrayContaining(["Recovery key", "Handle or identity number", "Paste or type the whole recovery key"]),
   );
-  // Not one Han character is left in what the pages say (the person's own name, Ada, is not translated).
+  // Not one Han character is left in what the pages say.
   expect(page.textContent).not.toMatch(/\p{Script=Han}/u);
 
   expect(tileMarks("Curation", undefined, { waiting: 4, label: "", unread: true }).label).toContain("4 waiting");
@@ -116,8 +108,7 @@ test("picking a language draws the page again in it, with no reload, and <html l
   await applyLanguages(["zh-Hans"]);
   expect(redraw).toHaveBeenCalledTimes(1);
   expect(document.documentElement.lang).toBe("zh-Hans");
-  expect(page.textContent).toContain("升级你的身份");
-  expect(buttons(page)).toEqual(expect.arrayContaining(["升级到新版", "新建身份", "登录", "我已保存"]));
+  expect(buttons(page)).toEqual(expect.arrayContaining(["登录", "我已保存"]));
   expect(page.textContent).toContain("保存恢复密钥");
   expect(backTitle(null)).toBe("返回桌面");
   expect(clockOf(new Date(2026, 10, 16, 21, 10).getTime(), new Date(2026, 10, 18, 21, 40).getTime())).toBe("11月16日 21:10");
@@ -130,7 +121,7 @@ test("picking a language draws the page again in it, with no reload, and <html l
   await applyLanguages(["ar"]);
   expect(document.documentElement.lang).toBe("ar");
   expect(document.documentElement.dir).toBe("rtl");
-  expect(page.textContent).toContain("Upgrade your identity");
+  expect(page.textContent).toContain("Save your recovery key");
 
   // 设置 → 语言 picks through V0.2's language menu, which no longer reloads the page.
   chooseLang("en");
