@@ -336,3 +336,36 @@ test("the shown city's records are read from its host however late its city serv
   const got = await (app.ctx.get("store") as RecordClient).query({ to: a.did, type: "pol/note" });
   expect(got.map((r) => r.header.key)).toEqual(["there"]);
 }, 60_000);
+
+test("a batch of arriving records writes the kept cities once, not once a record", async () => {
+  const a = await city("甲城");
+  const b = await city("乙城");
+  const me = await person();
+  const other = await person();
+  const key = `pol.places.test-${n++}`;
+  const kept = new Map<string, string>();
+  let writes = 0;
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (k === key) writes += 1;
+      kept.set(k, v);
+    },
+  });
+  try {
+    const app = await device(a, a, me, { key });
+    places(app).add({ did: b.did, host: b.origin, standing: "resident" });
+    const before = writes;
+    const at = Date.now();
+    const headers = Array.from({ length: 50 }, (_, i) => ({ by: other.did, to: i % 2 === 0 ? a.did : b.did, at: at + i }));
+    app.ctx.emit("store/batch", headers as never);
+    expect(writes - before).toBe(1);
+    expect(places(app).get(b.did)?.fresh).toBe(true);
+    // My own records in another city light nothing and write nothing.
+    const still = writes;
+    app.ctx.emit("store/batch", [{ by: me.did, to: b.did, at: at + 100 }] as never);
+    expect(writes).toBe(still);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 60_000);
