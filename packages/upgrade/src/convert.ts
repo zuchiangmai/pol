@@ -383,10 +383,8 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     const b = bodyOf(r);
     const scope = typeof b.scope === "string" && ["public", "polis", "link"].includes(b.scope) ? b.scope : "public";
     if (b.polis !== ctx.city) continue;
-    // Deleted by the city's reviewers: V0.2 showed it nowhere, and neither does V0.3. Its author does not sign it again;
-    // the city's reading keeps it, off the calendar, with the deletion (zumind 0166).
-    const deleted = trashed(r.id);
-    if (deleted && !ctx.reading) continue;
+    // Deleted by the city's reviewers: V0.2 showed it nowhere, and neither does V0.3 (it stays in the archive).
+    if (trashed(r.id)) continue;
     // Only the author signs again, so only the author's own edits and states count (V0.2's ev.js `apply`, field by field).
     const own = (list: Kept[] | undefined): Kept[] => (list ?? []).filter((x) => x.author === r.author);
     const e = eventState(r, own(edits.get(r.id)));
@@ -472,14 +470,6 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     body.v02 = provenance(r, cut);
     events.set(r.id, r);
     add(r, r.author as string, "ev/event", keyOf(r.id), body);
-    if (deleted) {
-      // The deletion, as the reviewer who made it last: an ev/trash keyed by the event's ref (zumind 0166).
-      const last = [...(trash.get(r.id) ?? [])].reverse().find((x) => bodyOf(x).on === true) ?? trash.get(r.id)?.at(-1);
-      const did = ctx.successor(r.author as string);
-      if (last && last.author !== null && did) {
-        add(last, last.author, "ev/trash", v3ref(did, keyOf(r.id)), { on: true, v02: provenance(last, new Set()) });
-      }
-    }
   }
   /** The V0.3 ref of a carried event, or the V0.2 identity it waits for. */
   const eventRef = (id: string | undefined): { ref: string } | { needs: string } | undefined => {

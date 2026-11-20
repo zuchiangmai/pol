@@ -276,6 +276,28 @@ test("with no identity an invitation waits on its page, and the booklet is a gue
   await expect(model().code(undefined)).rejects.toThrow("没有身份");
 });
 
+test("with no identity, 入城 and 申请加入 go to the store, which asks for one and refuses: the page is told, and nothing is signed", async () => {
+  const ada = await person();
+  await start([ada.did]);
+  const asked: string[] = [];
+  device.ctx.on("store/no-identity", async (type) => void asked.push(type));
+  const roles = async (): Promise<number> => (await store().query({ to: city, type: ROLE_TYPE, all: true })).length;
+  const before = await roles();
+  const code = `${bodyCid({ hash: new Uint8Array(32) })}.${"cd".repeat(32)}`;
+  await device.ctx.get("passport")?.joinWith(`/join/${encodeURIComponent(city)}#${code}`);
+  await vi.waitFor(() => expect(visa()?.kind).toBe("held"));
+  // The passport does not turn them away itself: the store asks for an identity, then refuses, and the page says so.
+  await model().claim(city);
+  expect(asked).toEqual([ROLE_TYPE]);
+  expect(visa()).toMatchObject({ kind: "held", busy: false, error: "这台设备上还没有打开身份。" });
+  await model().ask(city, "");
+  expect(asked).toEqual([ROLE_TYPE, ROLE_TYPE]);
+  // The city's sheet asks through the passport, and is given the store's refusal.
+  await expect(device.ctx.get("passport")?.ask()).rejects.toMatchObject({ name: "RecordError", word: "auth" });
+  expect(asked).toEqual([ROLE_TYPE, ROLE_TYPE, ROLE_TYPE]);
+  expect(await roles()).toBe(before);
+});
+
 test("anyone checks a code by pol's rules: the signature, the time, and the city's chain as this device reads it; a scanned code opens 相遇", async () => {
   const ada = await person();
   const mal = await person();

@@ -1,8 +1,12 @@
 # @pol/app-kit
 
-## 0.1.81 — 2026-11-21
+## 0.1.82 — 2026-11-21
 
 - 删掉旧契约 `views/identity`（`IdentityApi`、`RecoveryState`、`RecoveryCheck`）：设置里的「身份」一节和它的数据都在 `@pol/ui-identity` 里了。
+
+## 0.1.81 — 2026-11-21
+
+- 类型总表（zumind 0168）：`types.ts` 的 `declareTypes`、`typeTable` 和 pol 自己的 `POL_TYPES`；每个应用声明自己的类型。城的读法跟着记录走的规则改成新名字（`live/answer`）。
 
 ## 0.1.80 — 2026-11-21
 

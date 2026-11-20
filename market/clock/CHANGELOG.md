@@ -1,5 +1,9 @@
 # 水钟
 
+## 0.1.7 — 2026-11-21
+
+- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+
 ## 0.1.6 — 2026-11-20
 
 - 「详细」和「数据」不再折叠，平铺成两节；导出、清空改成 `type="button"` 的按钮；`Chevron` 从 `@pol/ui-kit/chevron` 引，`fmt`、`PAGE_VERSION` 从 `@pol/ui/helpers` 引。

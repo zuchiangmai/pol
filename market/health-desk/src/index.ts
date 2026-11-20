@@ -12,6 +12,8 @@
 import type { AppContext, Grants } from "@pol/app-kit";
 import { deskOf, Notes, Recent, SIGNED } from "./desk.ts";
 
+export { types } from "./types.ts";
+
 export const name = "health-desk";
 export const inject = ["views", "city", "clock", "data", "keys"] as const;
 export const grants: Grants = {

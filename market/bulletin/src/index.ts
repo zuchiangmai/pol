@@ -10,6 +10,8 @@
 import { type AppContext, type Grants, type Infer, PAGE_SERVICES, record, s } from "@pol/app-kit";
 import { boardOf } from "./board.ts";
 
+export { types } from "./types.ts";
+
 export const name = "bulletin";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["notice/post"] } };

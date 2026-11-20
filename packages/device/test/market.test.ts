@@ -45,6 +45,7 @@ test("the manifest is read from the code: city services from inject, grants as e
     {
       services: ["llm", "stt"],
       grants: { data: { read: ["a/b"] } },
+      types: [],
     },
   );
   expect(manifestOf(`(require) => ({ inject: { required: ["svc.llm"], optional: ["svc.image"] }, apply() {} })`).services).toEqual([
@@ -167,4 +168,12 @@ test("an app is for the kinds of person its listing names: anyone when it names 
   // An inviter counts while living in the city, as V0.2 drew 大使馆 for an inviter who was a member.
   expect(forPerson(["coordinator", "inviter"], who(true, "inviter"))).toBe(true);
   expect(forPerson(["coordinator", "inviter"], who(false, "inviter"))).toBe(false);
+});
+
+test("the manifest reads the types an app declares as its own, and refuses a declaration with no word", () => {
+  const types = `[{ type: "note/text", word: "笔记", reach: "public", growth: "event" }]`;
+  expect(manifestOf(`(require) => ({ types: ${types}, apply() {} })`).types).toEqual([
+    { type: "note/text", word: "笔记", reach: "public", growth: "event" },
+  ]);
+  expect(() => manifestOf(`(require) => ({ types: [{ type: "note/text" }], apply() {} })`)).toThrow("a declared type needs");
 });

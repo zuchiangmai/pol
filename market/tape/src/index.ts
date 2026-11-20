@@ -10,6 +10,7 @@ import { PAGE_SERVICES } from "@pol/app-kit";
 import { deskOf } from "./desk.ts";
 
 export { Marks, Parts, Takes, Texts } from "./records.ts";
+export { types } from "./types.ts";
 
 export const name = "tape";
 // The city's speech-to-text service is optional: without it the recorder records, and says transcription is off.

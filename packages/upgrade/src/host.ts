@@ -297,7 +297,7 @@ export interface Report {
  */
 const DROPPED_FILE = "dropped.jsonl";
 /** What a person sealed for themself in V0.2: given to their own device (recordsOf), opened there (sealed-v02.ts). */
-const SEALED_OWN: ReadonlySet<string> = new Set(["id/sealed", "id/index"]);
+const SEALED_OWN: ReadonlySet<string> = new Set(["id/sealed"]);
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** Every line of V0.2's tag files, and nothing else in the folder. */

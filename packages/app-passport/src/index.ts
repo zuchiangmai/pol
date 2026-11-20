@@ -389,13 +389,14 @@ export function apply(ctx: Context, config: Config): void {
 
   /**
    * Joins a city: a city/role join after its latest governance record; with an invitation, listing it and carrying its
-   * secret. Signs nothing for a resident, and nothing without an invitation while a join of theirs waits.
+   * secret. Signs nothing for a resident, and nothing without an invitation while a join of theirs waits. With no
+   * identity here it is written all the same: the store asks the person for one, then refuses it with `auth` before
+   * anything is signed (store/no-identity, docs/前端质量标准.md 12), and that refusal is what the page is given.
    */
   async function join(city: string, inv: Invitation | undefined): Promise<void> {
-    const did = me();
-    if (!did) return;
     for (let attempt = 0; attempt < 2; attempt++) {
       const town = await readCity(ctx.store, city);
+      const did = me() ?? "";
       if (town.state.residents.has(did) || (!inv && waitsIn(town, did))) return;
       const latest = town.chain.at(-1)?.cid;
       const prev = [...(latest ? [latest] : []), ...(inv ? [Cid.parse(inv.cid)] : [])];
@@ -433,7 +434,7 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   async function ask(): Promise<Standing> {
-    if (config.city !== "" && me()) {
+    if (config.city !== "") {
       add(config.city);
       await askToJoin(config.city, undefined);
     }

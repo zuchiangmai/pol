@@ -12,6 +12,7 @@ import { isModel } from "@pol/app-kit";
 import { evaluateBundle } from "@pol/boot/sandbox";
 import { APP_ART, APP_ICONS, AUDIENCES, manifestOf } from "@pol/device";
 import { type AppModule, start } from "../packages/app-kit/src/testing.ts";
+import { POL_TYPES, type TypeDecl, typeTable } from "../packages/app-kit/src/types.ts";
 import { buildAll } from "./build-market.ts";
 
 // With names, only those apps: `node scripts/check-market.ts bulletin`.
@@ -19,6 +20,24 @@ const built = await buildAll(process.argv.slice(2));
 lockdown({ errorTaming: "unsafe", consoleTaming: "unsafe" });
 
 let failed = 0;
+// The table of types (zumind 0168): pol's own and what each app declares. A type two apps declare, and a type an app
+// is granted that nobody declares, fail the check. Run for some apps only, the others' declarations are not at hand.
+const whole = process.argv.length <= 2;
+const declared: Record<string, readonly TypeDecl[]> = { pol: POL_TYPES };
+for (const app of built) {
+  try {
+    declared[app.name] = manifestOf(app.code).types as unknown as TypeDecl[];
+  } catch {
+    // said below, where the app is checked
+  }
+}
+let table: ReturnType<typeof typeTable> | undefined;
+try {
+  table = typeTable(declared);
+} catch (err) {
+  failed += 1;
+  console.error(`BAD types: ${err instanceof Error ? err.message : String(err)}`);
+}
 for (const app of built) {
   try {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(app.name)) throw new Error(`"${app.name}" is not a short name`);
@@ -51,6 +70,14 @@ for (const app of built) {
       await device.text();
     }
     const types = (manifest.grants as { keys?: { types?: string[] } }).keys?.types ?? [];
+    const data = (manifest.grants as { data?: { read?: string[]; write?: string[] } }).data ?? {};
+    if (whole && table) {
+      const undeclared = [...new Set([...types, ...(data.read ?? []), ...(data.write ?? [])])].filter((type) => !table?.has(type));
+      if (undeclared.length > 0) throw new Error(`is granted ${undeclared.join(", ")}, which no app declares (src/types.ts)`);
+      // What is kept on the device is declared so, and nothing sealed or public is asked for as device data.
+      const wrong = [...new Set([...(data.read ?? []), ...(data.write ?? [])])].filter((type) => table?.get(type)?.reach !== "device");
+      if (wrong.length > 0) throw new Error(`keeps ${wrong.join(", ")} on the device, declared otherwise`);
+    }
     const kind = handed && isModel(handed.api) ? "hands its model" : "draws its page";
     console.log(`ok  ${app.name} ${app.version}  ${(app.code.length / 1024).toFixed(1)} KB  signs ${types.length} types  ${kind}`);
   } catch (err) {

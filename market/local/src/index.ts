@@ -13,6 +13,8 @@
 import type { AppContext, Grants } from "@pol/app-kit";
 import { historyOf } from "./history.ts";
 
+export { types } from "./types.ts";
+
 export const name = "local";
 export const inject = { required: ["views", "clock", "data", "random"], optional: ["near"] } as const;
 export const grants: Grants = {
