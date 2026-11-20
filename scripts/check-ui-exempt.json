@@ -326,21 +326,6 @@
     "why": "日志的视图还没迁（P3）"
   },
   {
-    "file": "packages/ui/src/views/passport/",
-    "rule": "imperative-dom",
-    "why": "护照的视图还没迁（P3「护照」）"
-  },
-  {
-    "file": "packages/ui/src/views/passport/",
-    "rule": "self-subscribe",
-    "why": "护照的视图还没迁（P3「护照」）"
-  },
-  {
-    "file": "packages/ui/src/views/passport/book.ts",
-    "rule": "imperative-dom",
-    "why": "护照的翻页引擎：命令式，把 React 画好的页 cloneNode 成一叠、挂指针和键盘；收在一个组件后面，只经 ref 拿自己的容器（计划第十二节「护照桌面版」）。P3「护照」评估能不能不 cloneNode"
-  },
-  {
     "file": "packages/ui/src/views/plaza/",
     "rule": "imperative-dom",
     "why": "广场的视图还没迁（P4 第一批）"

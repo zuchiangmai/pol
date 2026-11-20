@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.17 — 2026-11-21
+
+- 照 dsh 式重写（P3「护照」）。对象层交出模型 `model.passport`（`src/model.ts`）：两个源（本子：持有人、按次序的城页、过去的页数，记录、本人、网页记着的城变了就只读本机重读，没变的部分保持同一个引用；要翻到的页：取了邀请就问一次，直到本子说翻到了），五个动作（`code`、`claim`、`ask`、`take`、`turned`）。不再经门交 `api`，`holder()`、`pages()`、`now()` 不再每次现算，`turnTo()` 不再是读一次就清的读。
+- 本子由自己的界面插件 `@pol/app-passport/client` 画（`src/client/`），登记进 `main`，键是 `app-passport`；出示的卡、相遇、扫码三张弹纸改成部件库的 `Sheet`，印纹和二维码改成部件库的 `Sigil`、`Qr`；量本子的盒子和窗口、方向键、页名一行的滚轮、少动画、取景框放在插件里（`browser.ts`）。翻页引擎 `book.ts` 搬进来，只动本子自己的盒子，翻开改用 `onOpen`。每一屏的 HTML 和迁之前的快照逐字一样（`test/screens/`）。
+- 删掉 `passport.page` 数据树后备、只有它画的纪念章（`badges.ts`）和对象层手写 DOM 的扫码纸（`scan.ts`），清单里不再写 `slots`。
+
 ## 0.1.16 — 2026-11-20
 
 - pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。

@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.90 — 2026-11-21
+
+- 删掉护照的旧视图 `views/passport`（`view.tsx`、`book.ts`、`passport.css`）和它的测试：本子由 `@pol/app-passport/client` 照 dsh 式画（P3）。封皮上的徽 `views/passport/zuzalu-emblem.png` 留在原处，许可等负责人定。
+- 英文语言包 `pol-passport` 域删掉 11 句没人说的话（纪念章的导出、查验的一行话、粘贴别人的码、验证、领取签证的提示、驻留凭证），繁体包照 `scripts/hant-words.ts` 重写。
+
 ## 0.1.89 — 2026-11-21
 
 - 内核新说的四句有了英文和繁体：「身份未注册。这一步要先重新注册。」「正在 PLC 注册，请稍后再试。」「无法连接到 PLC。这一步需要联网。」「恢复密钥不匹配」（`said` 的 `POL_SAID`）；外壳的「身份未注册」「正在 PLC 注册」进了英文包和繁体包。
