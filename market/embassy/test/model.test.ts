@@ -1,11 +1,12 @@
-// What 大使馆 hands to V0.2's view (src/api.ts): the city read from the chain,
-// and the steps signed through it, by the rules of specs/city.md.
+// 大使馆's model (src/embassy.ts), driven as its interface plugin drives it:
+// the city read from the chain into one source, and the steps signed through
+// its actions, by the rules of specs/city.md.
 
 import { start, type TestDevice } from "@pol/app-kit/testing";
-import type { EmbassyApi } from "@pol/app-kit/views/embassy";
 import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8 } from "@pol/zu";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import * as embassy from "../src/index.ts";
+import type { Embassy, EmbassyCity, EmbassyModel } from "../src/model.ts";
 import { CITY, chained } from "./chain.ts";
 
 const [ADA, BOB, CY, DAN] = ["did:zu:ada", "did:zu:bob", "did:zu:cy", "did:zu:dan"] as const;
@@ -13,19 +14,43 @@ const [ADA, BOB, CY, DAN] = ["did:zu:ada", "did:zu:bob", "did:zu:cy", "did:zu:da
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
-/** The api the app showed, read again after what the test put on the chain. */
-async function apiOf(device: TestDevice): Promise<EmbassyApi> {
-  const api = device.shown()?.api as EmbassyApi;
-  expect(device.shown()?.view).toBe("embassy");
-  api.load();
+
+/** The model's actions, and its snapshot read as the page reads it. */
+type Look = EmbassyModel & {
+  now(): Embassy;
+  city(): EmbassyCity | null;
+  /** The city, when the person runs it. */
+  mine(): readonly EmbassyCity[];
+  log(): Embassy["log"];
+  keys(): Embassy["keys"];
+};
+
+/**
+ * The model the app handed the page, once what the test put on the chain has been read: the test device tells the
+ * app's watchers when what waited is delivered (`online(true)`), as a device does when records arrive. With `away`,
+ * the device stays as it is (no way to the city), and the app's first reading is the one waited for.
+ */
+async function apiOf(device: TestDevice, away = false): Promise<Look> {
+  const model = device.model<EmbassyModel>("embassy");
+  if (!away) device.online(true);
+  await device.settle();
   await settle();
-  return api;
+  const now = (): Embassy => model.sources.embassy.getSnapshot();
+  return {
+    ...model,
+    now,
+    city: () => now().city,
+    mine: () => (now().runs && now().city ? [now().city as EmbassyCity] : []),
+    log: () => now().log,
+    keys: () => now().keys,
+  };
 }
-const city = (api: EmbassyApi) => {
+const city = (api: Look): EmbassyCity => {
   const c = api.city();
   if (!c) throw new Error("no city read");
   return c;
 };
+const admitOf = (c: EmbassyCity, who: string) => c.admits.filter((a) => a.links[2] === who).at(-1);
 const signedBy = (device: TestDevice, type: string, by: string) => device.records(type).filter((r) => r.header.by === by);
 
 test("an inviter opens an invitation, the invited person joins with its code and is a resident, and the city says who let them in", async () => {
@@ -35,14 +60,16 @@ test("an inviter opens an invitation, the invited person joins with its code and
   chain.resident(BOB, "inviter");
   const api = await apiOf(device);
   expect(api.mine().map((c) => c.id)).toEqual([CITY]);
-  expect(api.standing()).toMatchObject({ resident: true, inviter: true, coordinator: false, invites: true });
+  expect(api.now()).toMatchObject({ me: BOB, settled: true, runs: true, resident: true });
+  expect(city(api).inviters.has(BOB)).toBe(true);
+  expect(city(api).coords.has(BOB)).toBe(false);
 
   const opened = await api.invite();
   const [made] = device.records(INVITE_TYPE);
   expect(made?.header).toMatchObject({ type: INVITE_TYPE, to: CITY, by: BOB });
   expect(opened.code).toMatch(new RegExp(`^${made?.cid}\\.[0-9a-f]{64}$`));
   const [inv] = city(api).invites;
-  expect(inv).toMatchObject({ by: BOB, n: 1, used: [], revoked: false, pending: false });
+  expect(inv).toMatchObject({ by: BOB, used: [], revoked: false, pending: false });
   // The secret stays on this device, so the link can be shown again.
   expect(await api.codeOf(inv as never)).toBe(opened.code);
 
@@ -53,11 +80,11 @@ test("an inviter opens an invitation, the invited person joins with its code and
   const c = city(api);
   expect(c.members.has(DAN)).toBe(true);
   expect(c.invites[0]?.used).toEqual([DAN]);
-  expect(api.admitOf(c, DAN)?.by).toBe(inv?.key);
-  expect(api.log(c).find((e) => e.type === "polis/admit" && e.by === DAN)).toMatchObject({ via: "link", kind: "gate" });
+  expect(admitOf(c, DAN)?.by).toBe(inv?.key);
+  expect(api.log().find((e) => e.type === "polis/admit" && e.by === DAN)).toMatchObject({ via: "link", kind: "gate" });
   // An invitation's opening is in the log too; the join it admitted is not listed twice.
-  expect(api.log(c).some((e) => e.type === "polis/invite" && e.by === BOB)).toBe(true);
-  expect(api.log(c).some((e) => e.type === "polis/join" && e.by === DAN)).toBe(false);
+  expect(api.log().some((e) => e.type === "polis/invite" && e.by === BOB)).toBe(true);
+  expect(api.log().some((e) => e.type === "polis/join" && e.by === DAN)).toBe(false);
 });
 
 test("a coordinator admits a waiting join: the person is a resident, admitted by her", async () => {
@@ -74,8 +101,8 @@ test("a coordinator admits a waiting join: the person is a resident, admitted by
   const c = city(api);
   expect(c.members.has(CY)).toBe(true);
   expect(c.pending).toEqual([]);
-  expect(api.admitOf(c, CY)).toMatchObject({ by: ADA, links: [CITY, join?.id, CY] });
-  expect(api.log(c)[0]).toMatchObject({ type: "polis/admit", by: ADA, who: CY });
+  expect(admitOf(c, CY)).toMatchObject({ by: ADA, links: [CITY, join?.id, CY] });
+  expect(api.log()[0]).toMatchObject({ type: "polis/admit", by: ADA, who: CY });
 });
 
 test("someone who holds no office is refused in the operation itself, and signs nothing", async () => {
@@ -130,7 +157,7 @@ test("an invitation is withdrawn by the one who opened it, not by another", asyn
   await api.revoke(mine as never);
   const c = city(api);
   expect(c.invites[0]).toMatchObject({ revoked: true, used: [] });
-  expect(api.log(c).some((e) => e.type === "polis/revoke" && e.by === BOB)).toBe(true);
+  expect(api.log().some((e) => e.type === "polis/revoke" && e.by === BOB)).toBe(true);
   expect(device.records(INVITE_TYPE)).toEqual([]);
 
   // A coordinator cannot remove someone else's record: pol says so.
@@ -180,7 +207,7 @@ test("a coordinator appoints and dismisses a curator and an inviter at once, and
   c = city(api);
   expect(c.curators.size).toBe(0);
   expect(c.curatorLog.get(BOB)?.map((s) => s.on)).toEqual([true, false]);
-  const log = api.log(c);
+  const log = api.log();
   expect(log.filter((e) => e.type === "polis/curator").map((e) => [e.who, e.on, e.by])).toEqual([
     [BOB, false, ADA],
     [BOB, true, ADA],
@@ -207,7 +234,7 @@ test("with two coordinators a proposal waits as a motion for the second vote, th
   expect(c.motions).toHaveLength(1);
   expect(c.motions[0]).toMatchObject({ kind: "coord", who: CY, on: true, by: ADA, n: 2, need: 2 });
   expect([...(c.motions[0]?.votes ?? [])]).toEqual([ADA]);
-  expect(api.log(c)[0]).toMatchObject({ type: "polis/coord", who: CY, on: true, pending: true });
+  expect(api.log()[0]).toMatchObject({ type: "polis/coord", who: CY, on: true, pending: true });
   // Who voted has no second vote.
   await expect(api.vote(CY, true)).rejects.toThrow();
 
@@ -220,14 +247,14 @@ test("with two coordinators a proposal waits as a motion for the second vote, th
   expect(c.motions).toEqual([]);
   // The office counts from the vote that passed it; it was opened by the first coordinator.
   expect(c.coordLog.get(CY)).toMatchObject([{ on: true, by: ADA }]);
-  const votes = bob.log(c).filter((e) => e.type === "polis/coord" && e.who === CY);
+  const votes = bob.log().filter((e) => e.type === "polis/coord" && e.who === CY);
   expect(votes.map((e) => [e.by, e.approve === true, e.pending === true])).toEqual([
     [BOB, true, false],
     [ADA, false, false],
   ]);
 });
 
-test("a person gives up an office and leaves on their own, and the log says so once", async () => {
+test("a person gives up an office, then leaves the city, and the log says so once", async () => {
   const device = start(embassy, { me: BOB });
   const chain = chained(device);
   chain.resident(ADA, "coordinator");
@@ -237,12 +264,13 @@ test("a person gives up an office and leaves on their own, and the log says so o
   expect(city(api).curators.has(BOB)).toBe(false);
   expect(signedBy(device, ROLE_TYPE, BOB).at(-1)?.body).toEqual({ who: BOB, kind: "curator", ok: false });
   device.tick(1000);
-  await api.leave();
+  chain.role(BOB, { who: BOB, kind: "resident", ok: false });
+  await apiOf(device);
   const c = city(api);
   expect(c.members.has(BOB)).toBe(false);
   expect(c.inviters.has(BOB)).toBe(false);
   expect(api.mine()).toEqual([]);
-  const log = api.log(c);
+  const log = api.log();
   expect(log[0]).toMatchObject({ type: "polis/leave", by: BOB });
   expect(log.filter((e) => e.type === "polis/inviter" && e.on === false)).toEqual([]);
   // Giving up an office one does not hold signs nothing.
@@ -261,7 +289,7 @@ test("a record the rules give no effect to changes nothing the view reads", asyn
   const c = city(api);
   expect(c.curators.size).toBe(0);
   expect(c.curatorLog.size).toBe(0);
-  expect(api.log(c).some((e) => e.type === "polis/curator")).toBe(false);
+  expect(api.log().some((e) => e.type === "polis/curator")).toBe(false);
 });
 
 const LOGO = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4";
@@ -289,7 +317,7 @@ test("a coordinator changes the city's card: it shows at once, the log says who,
   // Under 外观, as V0.2 filed them, each saying which of the name and the description it changed.
   expect(
     api
-      .log(city(api))
+      .log()
       .filter((e) => e.type === "polis/edit" || e.type === "polis/logo")
       .map((e) => [e.type, e.by, e.kind, e.on, e.fields]),
   ).toEqual([
@@ -351,7 +379,7 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   device.seed(CITY, { type: "pol/keys", key: "ai", to: CITY, body: { by: ADA, on: true } });
   await apiOf(device);
   // Under the keys' own filter (服务与密钥).
-  expect(api.log(city(api)).find((e) => e.type === "polis/keys")).toMatchObject({ by: ADA, what: "deepseek", on: true, kind: "server" });
+  expect(api.log().find((e) => e.type === "polis/keys")).toMatchObject({ by: ADA, what: "deepseek", on: true, kind: "server" });
 
   // Someone who holds no coordinator's office is told nothing about the keys, and cannot set one.
   device.as(BOB, []);
@@ -371,10 +399,10 @@ test("a coordinator says how joins are admitted, on the city's card; the log say
   await api.setAdmit("open");
   expect(signedBy(device, "pol/card", ADA)[0]?.body).toEqual({ admit: "open" });
   expect(city(api).admit).toBe("open");
-  expect(api.log(city(api)).find((e) => e.type === "pol/admit")).toMatchObject({ by: ADA, on: true, kind: "gate" });
+  expect(api.log().find((e) => e.type === "pol/admit")).toMatchObject({ by: ADA, on: true, kind: "gate" });
 });
 
-test("a coordinator takes the city off the public list and puts it back, on the city's card; the log says who; a short name is refused", async () => {
+test("a coordinator takes the city off the public list and puts it back, on the city's card; the log says who", async () => {
   const device = start(embassy, { me: ADA });
   const chain = chained(device);
   chain.resident(ADA, "coordinator");
@@ -384,10 +412,10 @@ test("a coordinator takes the city off the public list and puts it back, on the 
   // Listed by default (zumind 0153; V0.2 was the other way round).
   expect(city(api).open).toBe(true);
 
-  await api.setOpen({ on: false });
+  await api.setOpen(false);
   expect(signedBy(device, "pol/card", ADA)[0]?.body).toEqual({ listed: false });
   expect(city(api).open).toBe(false);
-  expect(api.log(city(api)).find((e) => e.type === "polis/open")).toMatchObject({ by: ADA, open: false, kind: "coord" });
+  expect(api.log().find((e) => e.type === "polis/open")).toMatchObject({ by: ADA, open: false, kind: "coord" });
 
   // The city's host signs it into the card: still off the list.
   const [ask] = signedBy(device, "pol/card", ADA);
@@ -398,18 +426,17 @@ test("a coordinator takes the city off the public list and puts it back, on the 
   // Offline, putting it back waits on the device and shows at once.
   device.online(false);
   device.tick(1000);
-  await api.setOpen({ on: true });
+  await api.setOpen(true);
   expect(city(api).open).toBe(true);
   const back = signedBy(device, "pol/card", ADA).find((r) => r.body?.listed === true);
   expect(back?.pending).toBe(true);
   device.online(true);
   await settle();
 
-  await expect(api.setOpen({ slug: "polis" })).rejects.toThrow(/^pol has no short names/);
   // Someone who holds no coordinator's office cannot.
   device.as(BOB, []);
   const other = await apiOf(device);
-  await expect(other.setOpen({ on: false })).rejects.toThrow("仅协调者可修改城的资料");
+  await expect(other.setOpen(false)).rejects.toThrow("仅协调者可修改城的资料");
   expect(signedBy(device, "pol/card", BOB)).toEqual([]);
 });
 
@@ -443,7 +470,7 @@ test("the log says what officers signed in 策展 and 本城的应用, each coun
   device.seed(BOB, { type: "app/default", key: own, to: CITY, body: { app: own, ok: true } });
   device.seed(CITY, { type: "app/default", key: own, to: CITY, body: { app: own, ok: true } });
   const api = await apiOf(device);
-  const log = api.log(city(api));
+  const log = api.log();
 
   expect(log.filter((e) => e.type === "polis/review").map((e) => [e.by, e.on, e.title, e.kind])).toEqual([
     [BOB, false, "读书会", "events"],
@@ -457,4 +484,41 @@ test("the log says what officers signed in 策展 and 本城的应用, each coun
     ]),
   );
   expect(log.filter((e) => e.kind === "apps")).toHaveLength(2);
+});
+
+test("a reading again reads this device alone, and keeps each part that did not change", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  const api = await apiOf(device);
+  const before = api.now();
+  const refresh = vi.spyOn(device.ctx.city, "refresh");
+  // A record that changes nothing the page reads: read again, from this device, and nothing new to draw.
+  device.seed(BOB, { type: "notice/post", key: "n1", to: CITY, body: { text: "周五停水" } });
+  await apiOf(device);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(api.now()).toBe(before);
+  // A join: the city is new, the log that did not change is the same.
+  chain.role(CY, { who: CY, kind: "resident", ok: true });
+  await apiOf(device);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(api.now().city).not.toBe(before.city);
+  expect(city(api).pending.map((j) => j.by)).toEqual([CY]);
+});
+
+test("opened with no way to the city, it shows what this device holds, and what is written waits on the device", async () => {
+  const device = start(embassy, { me: ADA, offline: true });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB);
+  const api = await apiOf(device, true);
+  expect(api.now()).toMatchObject({ settled: true, runs: true, resident: true });
+  expect([...city(api).members]).toEqual([ADA, BOB]);
+
+  await api.invite();
+  await api.edit("about", "做东西的人的城");
+  expect(city(api).invites[0]?.pending).toBe(true);
+  expect(city(api).about).toBe("做东西的人的城");
+  expect(signedBy(device, "pol/card", ADA)[0]?.pending).toBe(true);
 });

@@ -1,0 +1,253 @@
+// What 大使馆's two sides share (packages/ui/README.md): the object layer
+// (index.ts, embassy.ts) reads the city from its chain and hands the page
+// this model; the interface plugin (client/) draws it. Types only; neither
+// side imports the other's code.
+//
+// The city is read in the shape V0.2's embassy laid one out (residents, joins
+// waiting, invitations, who holds which office and since when, the open
+// proposals about coordinators, the city's log), built from pol's governance
+// chain (specs/city.md). Its name, description, logo, admission and whether it
+// is on the public list are its card (pol/city), which a coordinator changes
+// with a pol/card the city's host signs into it.
+//
+// 大使馆 leaves two places for other apps (registered with its page, as
+// `children`): embassy.today, a line in the coordinator's overview of what
+// waits, and embassy.apps, where the workshop lists the city's apps. Their
+// owner props are below; an app that fills one imports these types only.
+
+import type { Source } from "@pol/app-kit";
+
+declare module "cordis" {
+  interface Context {
+    /** 大使馆's model, provided by the door for the app (packages/device views.ts show). */
+    "model.embassy": EmbassyModel;
+  }
+}
+
+/** One governance record as the page reads it: a join waiting, or an admission. */
+export interface EmbassyRecord {
+  /** The record's CID as text. */
+  readonly id: string;
+  /** What it is, in V0.2's name: "polis/join" or "polis/admit". */
+  readonly type: string;
+  /**
+   * Who signed it. For an admission: the coordinator, the city's own DID (the operator), or, when an invitation let
+   * the person in, the invitation's `key`.
+   */
+  readonly by: string;
+  readonly at: number;
+  /** The city, the join, the person. */
+  readonly links: readonly string[];
+  /** Written on this device and not yet kept by the city's host. */
+  readonly pending: boolean;
+}
+
+/** An invitation (city/invite): it admits one person and stays until it is used or withdrawn (specs/city.md). */
+export interface EmbassyInvite {
+  /** The CID of the invitation as last signed. */
+  readonly id: string;
+  /** What an admission by this invitation names as its signer: the same CID. */
+  readonly key: string;
+  readonly by: string;
+  readonly at: number;
+  /** Who it let in. */
+  readonly used: readonly string[];
+  /** Withdrawn by its signer (its record removed). */
+  readonly revoked: boolean;
+  /** The removal, when withdrawn. */
+  readonly revokeRec: string;
+  readonly pending: boolean;
+}
+
+/** One change of an office: given (`on`) or ended, when, and who signed it. */
+export interface OfficeStep {
+  readonly id: string;
+  readonly at: number;
+  readonly by: string;
+  readonly on: boolean;
+}
+
+/** An open proposal about a coordinator (rule 5). */
+export interface EmbassyMotion {
+  /** The vote that opened it. */
+  readonly id: string;
+  readonly kind: "coord";
+  readonly who: string;
+  /** True to appoint, false to dismiss. */
+  readonly on: boolean;
+  /** Who opened it. */
+  readonly by: string;
+  readonly at: number;
+  /** When it closes: 14 days after it opened. */
+  readonly until: number;
+  /** Coordinators in office when it opened. */
+  readonly n: number;
+  /** Votes that pass it: n / 2 + 1, rounded down. */
+  readonly need: number;
+  readonly votes: ReadonlySet<string>;
+  /** pol's records carry no reason: empty. */
+  readonly why: string;
+}
+
+/** One line of the city's log (城志), in V0.2's words: `type` names what V0.2 would have signed for it. */
+export interface LogEntry {
+  readonly id: string;
+  readonly type: string;
+  readonly at: number;
+  readonly by: string;
+  /** The filter it falls under: gate, invite, coord, events, look, apps, server. */
+  readonly kind: string;
+  readonly who?: string;
+  readonly on?: boolean;
+  /** A proposal still open. */
+  readonly pending?: boolean;
+  /** A vote that joined a proposal someone else opened. */
+  readonly approve?: boolean;
+  /** An admission an invitation made: "link". */
+  readonly via?: string;
+  /** A key that changed: its kind (deepseek, soniox). */
+  readonly what?: string;
+  /** The city put on the public list (true) or taken off it (false): V0.2's polis/open. */
+  readonly open?: boolean;
+  /** A change of the city's card (V0.2's polis/edit): which of its name and description it changed. */
+  readonly fields?: readonly ("name" | "about")[];
+  /** A review of an event (V0.2's polis/review): the event's title; empty when its record is not held. */
+  readonly title?: string;
+  /** A default install or a takedown (V0.2's polis/default, polis/delist): the app's title; empty when no listing here names it. */
+  readonly name?: string;
+}
+
+/** The city, read from its chain. */
+export interface EmbassyCity {
+  /** The city's DID. */
+  readonly id: string;
+  readonly name: string;
+  /** When the first governance record was signed; 0 for a city with none. */
+  readonly at: number;
+  readonly about: string;
+  /** A data: URL; empty for none. */
+  readonly logo: string;
+  /** On the public list, as the city's card says (zumind 0153); true unless the card says `listed: false`. */
+  readonly open: boolean;
+  /** How joins are admitted, as the city's card says (open: at once; manual: by coordinators); empty while it says nothing. */
+  readonly admit: "open" | "manual" | "";
+  readonly members: ReadonlySet<string>;
+  readonly coords: ReadonlySet<string>;
+  readonly curators: ReadonlySet<string>;
+  readonly inviters: ReadonlySet<string>;
+  readonly coordLog: ReadonlyMap<string, readonly OfficeStep[]>;
+  readonly curatorLog: ReadonlyMap<string, readonly OfficeStep[]>;
+  readonly inviterLog: ReadonlyMap<string, readonly OfficeStep[]>;
+  /** The latest join of each person who is not a resident. */
+  readonly pending: readonly EmbassyRecord[];
+  /** Every admission that took effect, oldest first. */
+  readonly admits: readonly EmbassyRecord[];
+  /** Newest first. */
+  readonly invites: readonly EmbassyInvite[];
+  /** Open proposals about coordinators. */
+  readonly motions: readonly EmbassyMotion[];
+}
+
+/** One of the city's keyed services, as the host tells a coordinator (svc-kit.ts `state`); never the key. */
+export interface EmbassyKey {
+  /** ok, missing, invalid (refused by the provider), empty (no balance), unknown (not tried yet), unreachable (the host could not be asked). */
+  readonly state: "ok" | "missing" | "invalid" | "empty" | "unknown" | "unreachable";
+  /** When the provider last said so; 0 when it has not. */
+  readonly at: number;
+  /** city: set by a coordinator in 大使馆; host: the host's own; empty with no key. */
+  readonly from: "city" | "host" | "";
+}
+
+/** 大使馆 as the app last read it from the records on this device. A part that did not change keeps its reference. */
+export interface Embassy {
+  /** The person on this device; empty while no identity is unlocked. */
+  readonly me: string;
+  /** True once the app has read the city this page is in, or found the page in none. */
+  readonly settled: boolean;
+  /** The city this page is in; null before the first reading or when the page is in none. */
+  readonly city: EmbassyCity | null;
+  /** Whether the person runs the city: its coordinator, or a resident who invites. */
+  readonly runs: boolean;
+  /** Whether the person lives in the city. */
+  readonly resident: boolean;
+  /** The city's log, newest first. */
+  readonly log: readonly LogEntry[];
+  /**
+   * The city's keyed services as the host told this coordinator, by V0.2's key kind (deepseek: the ai service,
+   * soniox: stt); a kind is left out until its state is read, and all are for anyone who is not a coordinator.
+   */
+  readonly keys: Readonly<Record<string, EmbassyKey>>;
+}
+
+/** An invitation just opened: its record and the code the person invited takes to 护照, `<CID>.<secret in hex>`. */
+export interface Opened {
+  readonly key: string;
+  readonly code: string;
+}
+
+export interface EmbassyModel {
+  readonly sources: { readonly embassy: Source<Embassy> };
+
+  // ----- invitations and admission
+  /** Opens an invitation for one person: signs the hash of a fresh secret, and keeps the secret on this device to show again. */
+  invite(): Promise<Opened>;
+  /** The code of an invitation the person opened on this device; undefined when its secret is not kept here. */
+  codeOf(inv: EmbassyInvite): Promise<string | undefined>;
+  /** Withdraws an invitation the person signed (removes its record). */
+  revoke(inv: EmbassyInvite): Promise<void>;
+  /** A coordinator admits a waiting join. */
+  admit(join: EmbassyRecord): Promise<void>;
+
+  // ----- offices
+  /** A coordinator appoints a resident curator or inviter, or dismisses one (rule 4). */
+  appoint(who: string, kind: "curator" | "inviter", on: boolean): Promise<void>;
+  /** A coordinator's vote about another person's coordinator office (rule 5): opens a proposal, or joins the open one. */
+  vote(who: string, on: boolean, why?: string): Promise<void>;
+  /** The person gives up an office they hold (rule 6). */
+  resign(kind: "coordinator" | "curator" | "inviter"): Promise<void>;
+
+  // ----- the city's card and its host's services
+  /** Changes the city's name or description: a coordinator's pol/card, which the city's host signs into its card. */
+  edit(field: "name" | "about", value: string): Promise<void>;
+  /** Says how joins are admitted, on the city's card: "open", every join at once; "manual", coordinators admit. */
+  setAdmit(mode: "open" | "manual"): Promise<void>;
+  /** Changes the city's logo, a data: URL; an empty `src` removes it. */
+  logo(src: string): Promise<void>;
+  /** Puts the city on the public list or takes it off, on the city's card (zumind 0153). */
+  setOpen(on: boolean): Promise<void>;
+  /** Hands one of the city's API keys to the host; an empty value removes it. */
+  setKey(kind: string, value: string): Promise<void>;
+  /** Asks the host to test one of the city's keys now. */
+  probeKey(kind: string): Promise<void>;
+
+  // ----- what pol does not have: each throws an error that says it is not supported yet
+  /** Declines a join, with a reason. */
+  decline(join: EmbassyRecord, why: string): Promise<never>;
+  /** Issues a named visa for a person not here yet, until `until`. */
+  seat(name: string, until: number): Promise<never>;
+  /** Objects to a proposal, with a reason. */
+  object(motion: EmbassyMotion, why: string): Promise<never>;
+  /** Gives a resident another name in the city. */
+  rename(who: string, name: string): Promise<never>;
+  /** Moves a resident's place in the city to the identity of a waiting join. */
+  rekey(from: string, join: EmbassyRecord, why: string): Promise<never>;
+}
+
+/** What 大使馆's page gives an entry in embassy.today: the city it is the page of, by its DID. */
+export interface EmbassyTodayOwner {
+  readonly sub: string;
+}
+
+/** What 大使馆's page gives an entry in embassy.apps: the section it is drawn in. */
+export interface EmbassyAppsOwner {
+  readonly sub: "apps";
+}
+
+/**
+ * The places 大使馆 leaves, as dsh's SlotMap names a slot (dsh's SlotMap can be merged into only from @pol/ui, so
+ * they are named here): each a list on the root's scope, with the owner props above.
+ */
+export interface EmbassyPlaces {
+  "embassy.today": { kind: "list"; scope: "root"; owner: EmbassyTodayOwner };
+  "embassy.apps": { kind: "list"; scope: "root"; owner: EmbassyAppsOwner };
+}
