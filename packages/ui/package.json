@@ -33,7 +33,6 @@
     "@pol/device": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
-    "@pol/upgrade": "*",
     "@pol/zu": "*",
     "cordis": "*",
     "fflate": "0.8.3",
@@ -44,7 +43,6 @@
     "pptxtojson": "2.2.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "zod": "4.6.7",
     "zustand": "4.4.7"
   },
   "devDependencies": {
