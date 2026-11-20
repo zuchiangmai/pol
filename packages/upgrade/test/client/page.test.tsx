@@ -10,10 +10,10 @@
 
 import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
+import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/device";
 import type { Place } from "@pol/ui";
-import { uiModules } from "@pol/ui/modules";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Held } from "../../src/continuity.ts";
@@ -93,9 +93,18 @@ async function start(): Promise<App> {
   page = await boot(profiles.page, [layer], {
     modules: {
       ...deviceModules,
-      ...uiModules,
+      ...pageModules,
       "test-offline": async () => OFFLINE,
       "@pol/upgrade/device": () => import("../../src/device.ts"),
+    },
+  });
+  // The page's addresses are the layout's: the shell registers /upgrade with it (apps/web shell/own-pages.ts), so the
+  // guide's way to its page is the shell's own address.
+  await page.ctx.plugin({
+    name: "shell.pages",
+    inject: ["layout"],
+    apply(ctx: Context) {
+      ctx.layout.page({ key: "upgrade", exact: ["/upgrade", "/upgrade/key"], title: () => undefined });
     },
   });
   return page;

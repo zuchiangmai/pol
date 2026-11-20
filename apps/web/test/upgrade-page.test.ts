@@ -2,23 +2,26 @@
 // itself. It has the two addresses, asks the React layer for the view the
 // upgrade row shows (packages/upgrade), and leads there from the welcome and
 // from 登录, only while that row shows its page. main.ts starts the whole page
-// when it is loaded, so, as shell-reserved-names.test.ts does, this reads its
-// source.
+// when it is loaded, so this reads its source; the addresses are read from the
+// table the shell registers with the layout (shell/own-pages.ts).
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESERVED_NAMES } from "@pol/device";
+import { pageFor } from "@pol/ui-layout/routes";
 import { GUIDE } from "@pol/upgrade/device";
 import { expect, test } from "vitest";
-import { pageFor } from "../src/routes.ts";
+import { ownPages } from "../src/shell/own-pages.ts";
 
-const root = new URL("../../..", import.meta.url).pathname;
+const root = join(import.meta.dirname, "../../..");
 const main = readFileSync(join(root, "apps/web/src/main.ts"), "utf8");
 /** The source of one of main.ts's functions, up to the next one at the top level. */
 const fn = (name: string): string => new RegExp(`^async function ${name}\\(.*?^}`, "ms").exec(main)?.[0] ?? "";
 
 test("/upgrade and /upgrade/key are routes of their own, drawn by one function, and no app can be published under the name", () => {
-  const routes = Object.fromEntries([...main.matchAll(/^ {2}"(\/[a-z/]*)": \{ draw: (\w+),/gm)].map((m) => [m[1] ?? "", m[2] ?? ""]));
+  // Each page's addresses as it registers them, and the function main.ts draws its key with.
+  const draws = Object.fromEntries([...main.matchAll(/^ {2}"?([a-z-]+)"?: (\w+),$/gm)].map((m) => [m[1] ?? "", m[2] ?? ""]));
+  const routes = Object.fromEntries(ownPages(() => []).flatMap((p) => (p.exact ?? []).map((a) => [a, draws[p.key] ?? ""])));
   expect(routes["/upgrade"]).toBe("upgradePage");
   expect(routes["/upgrade/key"]).toBe("upgradePage");
   // Exact routes: an address under them that is not one of the two is not the upgrade's.
@@ -41,9 +44,9 @@ test("the page is the upgrade row's view, asked of the React layer by the name t
 test("the welcome leads to the page for someone V0.2 left an identity, 登录 has the old recovery key as a third way, both only while the row shows its page", () => {
   const welcome = fn("welcome");
   expect(welcome).toContain('device.ctx.get("ui")?.has("upgrade")');
-  expect(welcome).toContain('pathOut(PREFIX, "/upgrade")');
+  expect(welcome).toContain('layout.go("/upgrade", { replace: true })');
   // Coming back from the page is not led there again: the plain welcome has the other ways in.
-  expect(welcome).toContain('openedFrom(history.state) !== "/upgrade"');
+  expect(welcome).toContain('at().from !== "/upgrade"');
   expect(main).not.toContain("continue-page");
   expect(main).not.toContain("continuePage");
 
@@ -56,7 +59,7 @@ test("the welcome leads to the page for someone V0.2 left an identity, 登录 ha
 
 test("the recovery key's screens, opened by the upgrade's page for a did:zu made there, come back to it", () => {
   const page = fn("keyPage");
-  expect(page).toContain('const after = openedFrom(history.state) === "/upgrade" ? "/upgrade" : "/";');
+  expect(page).toContain('const after = at().from === "/upgrade" ? "/upgrade" : "/";');
   // Whether the key is saved there or was saved already.
   expect(page).toContain("done: () => go(after),");
   expect(page).toContain('if (!held || person.recovery() !== "unsaved") return go(after);');

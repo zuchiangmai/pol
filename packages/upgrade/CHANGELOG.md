@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.24 — 2026-11-20
+
+- 测试：起 `page` profile 的那份（`test/client/page.test.tsx`）模块表改用 `@pol/bundle-page/modules` 的 `pageModules`：`pol-page` 多了必需的 `ui-layout` 和 `ui-theme` 两行，`uiModules` 里没有它们。页面的地址归 `ctx.layout`，测试里照外壳那样登记 `/upgrade`（外壳自己的地址以前写死在 `UiService` 的 `POL_PAGES` 里）。代码没改。
+
 ## 0.1.23 — 2026-11-20
 
 - 导入 V0.2 时，`dropped.jsonl`（V0.2 删掉的档案的指纹）不再当成标签文件读，不再报成读不出的行；它列的记录照「已删除」不带过来。同一行在几个标签里只验一次签，验签在主机上分片做，导入时主机照常应答（真实数据上 15.2 秒降到 5.8 秒，最长卡 54 毫秒）。
