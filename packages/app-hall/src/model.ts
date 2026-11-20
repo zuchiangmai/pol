@@ -1,0 +1,157 @@
+// What 设置's two sides share (packages/ui/README.md): the object layer
+// (index.ts) counts what this device keeps and how it stands with the cities
+// the page keeps, and provides this model as the service `model.hall`; the
+// interface plugin (client/) draws it as 设置, V0.2's 市政厅, with the place
+// hall.section where others bring their sections: 身份 (the shell's, which
+// holds the keys) and 服务 (packages/app-services). Types only; neither side
+// imports the other's code.
+//
+// The interface language is the page's own business (V0.2's i18n.js keeps the
+// person's choice on this device), so it is not here: the interface plugin
+// reads and picks it in its apply.
+
+import type { Source } from "@pol/app-kit";
+
+declare module "cordis" {
+  interface Context {
+    /** 设置's model, provided by the plugin itself (it is a row of pol's own tree, with its real ctx). */
+    "model.hall": HallModel;
+  }
+}
+
+/** What this device keeps, counted from the kernel's stores. */
+export interface HallData {
+  /** Every record held, replaced and removed ones included. */
+  readonly records: number;
+  /** Of them, signed by the person on this device. */
+  readonly mine: number;
+  /** Written here and not kept by the city's host yet. */
+  readonly pending: number;
+  /** Written here and refused by the city's host. */
+  readonly refused: number;
+}
+
+/** The files records refer to that this device holds. */
+export interface HallFiles {
+  readonly kept: number;
+  /** Of them, not given to the city's host yet. */
+  readonly pending: number;
+}
+
+/** What reading again from the city's host did. */
+export interface HallRecovered {
+  /** Records held before, and after. */
+  readonly before: number;
+  readonly after: number;
+}
+
+/** The person's space on the city's host (garden, zumind 0140), in bytes. */
+export interface HallSpace {
+  readonly used: number;
+  readonly quota: number;
+}
+
+/** A record the person signed, newest first: its type and when. */
+export interface HallSigned {
+  readonly type: string;
+  readonly at: number;
+  /** The name of the app on this device that signs this type; absent when none does. */
+  readonly app?: string;
+  /** That app's short name, the domain its title is said in in the person's language (@pol/ui/words appTitle); absent for a resident's app, whose title is as they wrote it. */
+  readonly appName?: string;
+}
+
+/** How the person stands in a city. */
+export type HallStanding = "coordinator" | "curator" | "resident" | "waiting" | "visitor";
+
+/** A city the page keeps (ctx.places, zumind 0157), as 设置 › 城 lists it. */
+export interface HallCity {
+  readonly did: string;
+  /** Its name, or the end of its DID while it says none. */
+  readonly name: string;
+  /** What it says it is. */
+  readonly about?: string;
+  /** Its site, from its DID document. */
+  readonly host?: string;
+  /** How the person stands there; undefined while not known. */
+  readonly standing?: HallStanding;
+  /** The page's own city: its host serves the page. It is not removed. */
+  readonly own: boolean;
+  /** The city the page shows now. */
+  readonly shown: boolean;
+  /** No dot for it. */
+  readonly quiet: boolean;
+  /** Records written to it that this device holds. */
+  readonly records: number;
+  /** Whether this city has no coordinator besides the person. */
+  readonly lastCoordinator: boolean;
+}
+
+/** How many of the person's newest signed records 数据 shows. */
+export const SIGNED_SHOWN = 3;
+
+/** What the device keeps and how it stands with its cities, as 设置 last counted it. A part that did not change keeps its reference. */
+export interface Hall {
+  /** False until the device's records have been counted once: before that, the counts are not known, not zero. */
+  readonly settled: boolean;
+  readonly data: HallData;
+  /** The files records refer to that this device holds; undefined until they have been counted. */
+  readonly files: HallFiles | undefined;
+  /** The person's newest records signed on this device, newest first, at most SIGNED_SHOWN. */
+  readonly signed: readonly HallSigned[];
+  /** The person's space on the city's host; undefined until it is asked for (readSpace), and when it cannot be read (offline, no garden, no one here). */
+  readonly space: HallSpace | undefined;
+  /** The city's name, for saying who gives the space. */
+  readonly city: string;
+  /** The city's host, where records are read again from. */
+  readonly host: string;
+  /** The cities the page keeps, in the order of the city list; empty on a page that keeps none. */
+  readonly cities: readonly HallCity[];
+}
+
+export interface HallModel {
+  readonly sources: { readonly hall: Source<Hall> };
+  /**
+   * Reads again from the city's host: the person's own records, and every
+   * set this device has read before, compared with the host's. What the host
+   * has and this device lacks is fetched; what this device wrote and the host
+   * lacks is sent. Nothing on this device is deleted. Fails with what to say
+   * when the host cannot be reached.
+   */
+  recover(): Promise<HallRecovered>;
+  /** Asks the city's host for the person's space (数据 asks as it is shown); it goes into the source. */
+  readSpace(): Promise<void>;
+  /** Turns a city's dot off (quiet) or on. */
+  quiet(did: string, on: boolean): Promise<void>;
+  /** Takes off the list a city the person only visited; false for one they live in, the page's own or the shown. */
+  forgetCity(did: string): Promise<boolean>;
+  /** Leaves a city the person lives in (the passport signs it); fails with what to say when it cannot. */
+  leave(did: string): Promise<void>;
+}
+
+/**
+ * What 设置 gives each section it draws in hall.section: the section shown ("me" for 身份, "services" for 服务…),
+ * where it is drawn ("nav", the side list; "pane", the section), the part of the address inside the section (in the
+ * pane only), and where 设置 is. Its owners are V0.2's, so a section written either way fills it.
+ */
+export interface HallSectionOwner {
+  readonly section: string;
+  readonly place: "nav" | "pane";
+  readonly sub?: string;
+  readonly home: string;
+}
+
+/** The places 设置 leaves for others, and what each is given. */
+export interface HallPlaces {
+  /** A section of 设置: its row in the side list, and the section itself (身份 from the shell, 服务 from app-services). */
+  readonly "hall.section": HallSectionOwner;
+}
+
+// dsh's slot table, merged with 设置's place: a list on the root's scope, given what HallPlaces says. The module is
+// named by its path: dsh's packages are @pol/ui's dependency, and a plugin's own package does not resolve them
+// (packages/ui/package.json).
+declare module "../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
+  interface SlotMap {
+    "hall.section": { kind: "list"; scope: "root"; owner: HallPlaces["hall.section"] };
+  }
+}

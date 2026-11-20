@@ -1,25 +1,25 @@
 // 设置: V0.2's 市政厅 (hall). A plugin that came with pol, in the boot group,
-// so it uses the kernel's store, sync and files directly (zumind 0132). Its
-// page is V0.2's view, drawn by the React layer (packages/ui/src/views/hall),
-// which it hands an `api` (@pol/app-kit/views/hall) with ctx.views.show; the
-// shell shows it at /settings, a section at /settings/hall/<section>. The view
-// draws 语言, 数据 and 应用 itself and leaves V0.2's place hall.section for the
-// sections others bring: 身份 (the shell, which holds the keys) and 服务
+// so it runs with its real ctx and uses the kernel's store, sync and files
+// directly (zumind 0132). It provides its model itself, as a DeepSeek Harness
+// plugin provides its object layer's service: `model.hall` (model.ts), for as
+// long as it stays loaded. Its interface plugin (client/) injects that
+// service and draws 设置 at /settings, a section at /settings/hall/<section>:
+// 城, 语言, 数据 and 应用 itself, and the place hall.section for the sections
+// others bring, 身份 (the shell, which holds the keys) and 服务
 // (packages/app-services).
 //
-// The language is the page's: V0.2's i18n.js keeps the person's choice on
-// this device, and the view picks it there; picking one applies it at once,
-// with no reload (i18n.js applyPrefs, @pol/ui/words applyLanguages): the
-// packs it needs are loaded, the React layer and the shell draw again in the
-// new words, and these rows with them. What the plugin answers is what the
-// device keeps, and reading it all again from the city's host.
+// The model counts what the device keeps when it comes up and again whenever
+// records change here, reading this device alone; the person's space is asked
+// of the city's host only when 数据 asks for it (readSpace), and reading
+// everything again from the host only when the person asks (recover). A part
+// that did not change keeps its reference.
 
-import type { HallApi, HallCity, HallData, HallFiles, HallRecovered, HallSigned, HallSpace } from "@pol/app-kit/views/hall";
+import { cell } from "@pol/app-kit/source";
 import type { RecordClient } from "@pol/device";
-import { domain } from "@pol/ui/words";
 import { findBlobRefs } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
+import { type Hall, type HallCity, type HallData, type HallModel, type HallSigned, SIGNED_SHOWN } from "./model.ts";
 
 export const name = "app-hall";
 export const about = {
@@ -28,15 +28,13 @@ export const about = {
   version: pkg.version,
   home: "/settings",
 };
-export const inject = ["views", "store"];
+export const inject = ["store"];
 
-/** Where the sections are: the shell draws /settings/<name>/… with the plugin app-<name> (apps/web main.ts). */
+/** Where the sections are: the shell draws /settings/<name>/… with the plugin app-<name> (packages/ui pages). */
 export const HOME = "/settings/hall";
 
-// The plugin's words (packages/ui words.ts): pol's own, in pol-hall.
-const tPol = domain("pol-hall");
-
-const OFFLINE = "无法连接到本城，请联网后再试。";
+/** What an action that needs the city's host says when it cannot be reached: in source words, said by the interface plugin (pol-hall). */
+export const OFFLINE = "无法连接到本城，请联网后再试。";
 
 /** The record types a row's grant lets it sign: its `keys.types`, matched exactly by the kernel (packages/device keys.ts). */
 function signs(grants: Readonly<Record<string, unknown>>): readonly string[] {
@@ -65,106 +63,50 @@ function appFor<Row extends { readonly title: string; readonly signs: readonly s
   return best?.row;
 }
 
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+export function kept(was: Hall, next: Hall): Hall {
+  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+  const hall: Hall = {
+    settled: next.settled,
+    data: keep(was.data, next.data),
+    files: keep(was.files, next.files),
+    signed: keep(was.signed, next.signed),
+    space: keep(was.space, next.space),
+    city: next.city,
+    host: next.host,
+    cities: keep(was.cities, next.cities),
+  };
+  return (Object.keys(hall) as (keyof Hall)[]).every((k) => hall[k] === was[k]) ? was : hall;
+}
+
+const NOTHING: HallData = { records: 0, mine: 0, pending: 0, refused: 0 };
+
 export function apply(ctx: Context): void {
   const store: RecordClient = ctx.store;
-  const m = {
-    data: { records: 0, mine: 0, pending: 0, refused: 0 } as HallData,
-    /** Records held, by the city they are written to. */
-    byCity: new Map<string, number>(),
-    listeners: new Set<() => void>(),
-    reading: undefined as Promise<void> | undefined,
-    again: false,
-    /** The records have been counted once: before that, the counts are not known, not zero. */
-    counted: false,
-  };
   const me = (): string => ctx.get("keys")?.did() ?? "";
+  const hall = cell<Hall>({
+    settled: false,
+    data: NOTHING,
+    files: undefined,
+    signed: [],
+    space: undefined,
+    city: "",
+    host: "",
+    cities: [],
+  });
+  const put = (part: Partial<Hall>): void => hall.set(kept(hall.getSnapshot(), { ...hall.getSnapshot(), ...part }));
 
-  // The newest records the person signed here, read with the counts so the view has them as it draws.
-  let signed: HallSigned[] = [];
-  const count = async (): Promise<HallData> => {
-    const who = me();
-    const held = await store.query({ all: true });
-    signed = held
-      .filter((r) => who !== "" && r.header.by === who)
-      .map((r) => ({ type: r.header.type, at: Number(r.header.at) }))
-      .sort((a, b) => b.at - a.at)
-      .slice(0, 20);
-    const refused = store.refused();
-    m.byCity = new Map();
-    for (const r of held) if (r.header.to !== undefined) m.byCity.set(r.header.to, (m.byCity.get(r.header.to) ?? 0) + 1);
-    return {
-      records: held.length + refused.length,
-      mine: held.filter((r) => r.header.by === who).length + refused.filter((r) => r.entry.header.by === who).length,
-      pending: held.filter((r) => r.pending === true).length,
-      refused: refused.length,
-    };
-  };
-  // One count at a time, and once more when records changed during it.
-  const reload = (): Promise<void> => {
-    if (m.reading) {
-      m.again = true;
-      return m.reading;
-    }
-    m.reading = (async () => {
-      try {
-        do {
-          m.again = false;
-          m.data = await count();
-          m.counted = true;
-          for (const listener of [...m.listeners]) listener();
-        } while (m.again);
-      } catch (err) {
-        ctx.logger("app-hall").warn(err);
-      } finally {
-        m.reading = undefined;
-      }
-    })();
-    return m.reading;
-  };
+  /** Records held, by the city they are written to. */
+  let byCity = new Map<string, number>();
+  /** The person's newest signed records, before they are named by the app that signs them. */
+  let newest: HallSigned[] = [];
 
-  const files = async (): Promise<HallFiles> => {
-    const service = ctx.get("files");
-    if (!service) return { kept: 0, pending: 0 };
-    const cids = new Set<string>();
-    for (const r of await store.query({ all: true })) if (r.body) for (const ref of findBlobRefs(r.body)) cids.add(ref.ref.toString());
-    let kept = 0;
-    let pending = 0;
-    for (const cid of cids) {
-      const state = await service.state(cid);
-      if (state === "absent") continue;
-      kept += 1;
-      if (state === "pending") pending += 1;
-    }
-    return { kept, pending };
-  };
-
-  const recover = async (): Promise<HallRecovered> => {
-    const sync = ctx.get("sync");
-    if (!sync || ctx.get("link")?.state === "down") throw new Error(tPol(OFFLINE));
-    await reload();
-    const before = m.data.records;
-    const who = me();
-    // The person's own records are a set like any other: asked for once, it is read in full, and compared after that.
-    if (who !== "") await sync.want({ by: who });
-    await sync.now();
-    if (ctx.get("link")?.state === "down") throw new Error(tPol(OFFLINE));
-    await reload();
-    return { before, after: m.data.records };
-  };
-
-  const space = async (): Promise<HallSpace | undefined> => {
-    try {
-      const mine = await ctx.get("garden")?.mine();
-      return mine ? { used: mine.used, quota: mine.quota } : undefined;
-    } catch {
-      return undefined; // offline: the section says nothing about the space rather than something wrong
-    }
-  };
-
-  // Who signs what, read at each ask: apps come and go without a record changing.
+  // Who signs what, read as the records are counted and when the apps change: apps come and go without a record changing.
   const named = (list: readonly HallSigned[]): HallSigned[] => {
     const apps = ctx.get("apps");
-    // The short name its title is said in (the view says it in the person's language): an app that came with pol by
+    // The short name its title is said in (the page says it in the person's language): an app that came with pol by
     // its name, a plugin that came with pol by its row's id (app-passport: passport); a resident's app has none.
     const rows = [
       ...(apps?.list() ?? []).map((a) => ({ title: a.title, name: a.publisher === "pol" ? a.name : undefined, signs: signs(a.grants) })),
@@ -178,7 +120,7 @@ export function apply(ctx: Context): void {
     });
   };
 
-  // 设置 › 城 (zumind 0157): the page's cities, how the person stands in each, and leaving one.
+  // 设置 › 城 (zumind 0157): the page's cities, how the person stands in each, and how much of each this device holds.
   const cities = (): HallCity[] => {
     const places = ctx.get("places");
     const who = me();
@@ -193,46 +135,128 @@ export function apply(ctx: Context): void {
         own: p.own,
         shown: p.shown,
         quiet: p.quiet === true,
-        records: m.byCity.get(p.did) ?? 0,
+        records: byCity.get(p.did) ?? 0,
         lastCoordinator: who !== "" && holders.length === 1 && holders[0] === who,
       };
     });
   };
+
+  // What the city is called and where its host is: read as the records are counted, and when the city changes.
+  const where = (): Pick<Hall, "city" | "host"> => ({ city: ctx.get("city")?.now().label ?? "", host: ctx.get("link")?.origin ?? "" });
+
+  // Counts what this device holds: one query of the store, and the files its records refer to (this device's own word).
+  const count = async (): Promise<Partial<Hall>> => {
+    const who = me();
+    const held = await store.query({ all: true });
+    const refused = store.refused();
+    newest = held
+      .filter((r) => who !== "" && r.header.by === who)
+      .map((r) => ({ type: r.header.type, at: Number(r.header.at) }))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, SIGNED_SHOWN);
+    byCity = new Map();
+    for (const r of held) if (r.header.to !== undefined) byCity.set(r.header.to, (byCity.get(r.header.to) ?? 0) + 1);
+    const data: HallData = {
+      records: held.length + refused.length,
+      mine: held.filter((r) => r.header.by === who).length + refused.filter((r) => r.entry.header.by === who).length,
+      pending: held.filter((r) => r.pending === true).length,
+      refused: refused.length,
+    };
+    const service = ctx.get("files");
+    let files: Hall["files"];
+    if (service) {
+      const cids = new Set<string>();
+      for (const r of held) if (r.body) for (const ref of findBlobRefs(r.body)) cids.add(ref.ref.toString());
+      let have = 0;
+      let waiting = 0;
+      for (const cid of cids) {
+        const state = await service.state(cid);
+        if (state === "absent") continue;
+        have += 1;
+        if (state === "pending") waiting += 1;
+      }
+      files = { kept: have, pending: waiting };
+    } else files = { kept: 0, pending: 0 };
+    return { settled: true, data, files, signed: named(newest), cities: cities(), ...where() };
+  };
+
+  // One count at a time, and once more when records changed during it.
+  let reading: Promise<void> | undefined;
+  let again = false;
+  const reload = (): Promise<void> => {
+    if (reading) {
+      again = true;
+      return reading;
+    }
+    reading = (async () => {
+      try {
+        do {
+          again = false;
+          put(await count());
+        } while (again);
+      } catch (err) {
+        ctx.logger("app-hall").warn(err);
+      } finally {
+        reading = undefined;
+      }
+    })();
+    return reading;
+  };
+
+  // The person's space: asked of the city's host when 数据 asks for it, and again for the next person once asked.
+  let spaceAsked = false;
+  const readSpace = async (): Promise<void> => {
+    spaceAsked = true;
+    let space: Hall["space"];
+    try {
+      const mine = await ctx.get("garden")?.mine();
+      space = mine ? { used: mine.used, quota: mine.quota } : undefined;
+    } catch {
+      space = undefined; // offline: the section says nothing about the space rather than something wrong
+    }
+    put({ space });
+  };
+
+  const recover = async (): Promise<{ before: number; after: number }> => {
+    const sync = ctx.get("sync");
+    if (!sync || ctx.get("link")?.state === "down") throw new Error(OFFLINE);
+    await reload();
+    const before = hall.getSnapshot().data.records;
+    const who = me();
+    // The person's own records are a set like any other: asked for once, it is read in full, and compared after that.
+    if (who !== "") await sync.want({ by: who });
+    await sync.now();
+    if (ctx.get("link")?.state === "down") throw new Error(OFFLINE);
+    await reload();
+    return { before, after: hall.getSnapshot().data.records };
+  };
+
   const leave = async (did: string): Promise<void> => {
     // The passport signs the leaving (packages/app-passport `leave`): it is the plugin granted city/role.
     const passport = ctx.get("passport" as never) as { leave(city: string): Promise<void> } | undefined;
-    if (!passport) throw new Error(tPol(OFFLINE));
+    if (!passport) throw new Error(OFFLINE);
     await passport.leave(did);
     await ctx.get("places")?.cityOf(did)?.refresh();
     await reload();
   };
 
-  const api: HallApi = {
-    me,
-    city: () => ctx.get("city")?.now().label ?? "",
-    space,
-    signed: (n) => named(signed.slice(0, n)),
-    settled: () => m.counted,
-    apps: () => ctx.get("apps")?.list().length ?? 0,
-    host: () => ctx.get("link")?.origin ?? "",
-    data: () => m.data,
-    files,
+  const model: HallModel = {
+    sources: { hall },
     recover,
-    cities,
-    quiet: (did, on) => ctx.get("places")?.note(did, { quiet: on }),
-    forgetCity: (did) => ctx.get("places")?.remove(did) ?? false,
+    readSpace,
+    quiet: async (did, on) => ctx.get("places")?.note(did, { quiet: on }),
+    forgetCity: async (did) => ctx.get("places")?.remove(did) ?? false,
     leave,
-    watch: (changed) => {
-      m.listeners.add(changed);
-      return () => m.listeners.delete(changed);
-    },
   };
 
   void reload();
   store.watch({}, () => void reload());
-  ctx.on("keys/loaded", () => void reload());
-  ctx.on("places/changed", () => {
-    for (const listener of [...m.listeners]) listener();
+  ctx.on("keys/loaded", () => {
+    void reload();
+    if (spaceAsked) void readSpace();
   });
-  ctx.views.show("hall", api);
+  ctx.on("apps/changed", () => put({ signed: named(newest) }));
+  ctx.on("places/changed", () => put({ cities: cities() }));
+  ctx.on("city/changed", () => put({ cities: cities(), ...where() }));
+  ctx.provide("model.hall", model);
 }
