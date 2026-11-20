@@ -590,7 +590,7 @@
   filter: saturate(0.5);
 }
 
-/* 时间：一条线。长期的右端不封口，一直画出纸外；离开了的两头封口、画满 */
+/* 时间：一条线。长期的右端不封口，一直画到纸上的边框；离开了的两头封口、画满 */
 .pf-span {
   margin-top: calc(16 * var(--pf-u));
   display: flex;
@@ -623,7 +623,7 @@
   right: -1px;
 }
 .pf-open .pf-line {
-  margin-right: calc(-28 * var(--pf-u));
+  margin-right: calc(-18 * var(--pf-u));
   border-radius: 2px 0 0 2px;
 }
 .pf-ends {
