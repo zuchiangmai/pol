@@ -1,0 +1,472 @@
+/* 大使馆的样子：城的事在这里办，管城的人的控制台，橄榄绿（卫城图标的底色）做强调，等人处理的数用深陶土色。设计见 EMBASSY.md 和设计画布。
+   分成两半：办事是浅色；议事（.em.council）整块换成深色、标题用宋体，盖印的红做强调，一眼看得出进了另一扇门。
+   手机上三行：顶上回桌面、换城；中间这一区自己滚；底下一排区的键，拇指够得着。
+   宽的时候（@container app ≥ 720px）左边一列：回桌面、换城、几个区；右边这一区自己滚。
+   再宽（≥ 1040px），申请、居民点开一项时列表和那一项并排；窄的时候点开一项就只看那一项。 */
+.em { --em: #4B5A2A; --em-soft: color-mix(in srgb, #4B5A2A 12%, transparent); --em-card: #FFFFFF; --em-on: #FFFFFF; --em-attn: #A84F2B; --em-attn-on: #FFFFFF;
+  height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .em, :root:not([data-theme="light"]) .em-nocity { --em: #A9BE72; --em-card: var(--soft); --em-on: #0C1117; --em-attn: #E08A5E; --em-attn-on: #0C1117; } }
+:root[data-theme="dark"] .em, :root[data-theme="dark"] .em-nocity { --em: #A9BE72; --em-card: var(--soft); --em-on: #0C1117; --em-attn: #E08A5E; --em-attn-on: #0C1117; }
+/* 还没有城的那一页不在 .em 里面，建城的键也要这几样颜色 */
+.em-nocity { --em: #4B5A2A; --em-soft: color-mix(in srgb, #4B5A2A 12%, transparent); --em-on: #FFFFFF; }
+.em .grow { flex: 1; min-width: 0; }
+.em .mono { font-family: ui-monospace, Menlo, monospace; }
+
+/* ---------- 骨架 ---------- */
+.em-rail { display: none; }
+.em-phead { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px; }
+.em-switch { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px 4px 4px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.em-switch:hover { background: var(--em-soft); }
+/* pol: the city's name wraps, never cut (负责人：哪里都不截断) */
+.em-switch b { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.em-switch .sigil { border-radius: 9px; }
+.em-scroll { overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 4px 16px 28px; }
+.em-tabs { display: flex; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.em-tabs a { flex: 1 1 0; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--muted); font-size: 11.5px; font-weight: 500; text-decoration: none; }
+.em-tabs a.on { color: var(--em); font-weight: 700; }
+/* 底下一排的字：长的译名（Einstellungen、Мероприятия）不从词中间拆；窄屏上小半号，几个词的折成两行 */
+.em-tl { max-width: 100%; padding: 0 2px; box-sizing: border-box; text-align: center; line-height: 1.15; overflow-wrap: normal; }
+@container app (max-width: 419px) { .em-tabs a { font-size: 10.5px; } }
+.em-ti { position: relative; }
+.em-ti .em-badge { position: absolute; top: -6px; inset-inline-start: 14px; min-width: 18px; height: 18px; line-height: 18px; font-size: 11px; padding: 0 5px; }
+
+.em-brand { display: flex; align-items: center; gap: 10px; padding: 0 4px 10px; }
+.em-brand b { font-size: 20px; font-weight: 700; }
+.em-nav { display: flex; flex-direction: column; gap: 2px; }
+.em-nav a { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 500; }
+.em-nav a:hover { background: var(--soft); }
+.em-nav a.on { background: var(--em-soft); color: var(--em); font-weight: 700; }
+.em-cnt { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.em-net { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; font-size: 13px; color: var(--muted); }
+.em-net i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.em-net.off i { background: var(--clay); }
+
+@container app (min-width: 720px) {
+  .em { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .em-rail { display: flex; flex-direction: column; gap: 4px; padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 12px; border-inline-end: 1px solid var(--line); overflow: auto; }
+  .em-rail .em-switch { width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--em-card); }
+  .em-rail .em-switch b { display: block; font-size: 15px; }
+  .em-rail .em-switch span span { display: block; font-size: 12.5px; color: var(--muted); }
+  .em-phead, .em-tabs { display: none; }
+  .em-scroll { padding: calc(24px + env(safe-area-inset-top, 0px)) clamp(20px, 3.5cqi, 40px) 48px; }
+}
+
+/* 还没有城 */
+.em-nocity { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px; }
+.em-empty { margin: 20px 4px; color: var(--muted); display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.em-empty p { margin: 0; }
+
+/* ---------- 零件 ---------- */
+.em-head { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
+.em-head h1 { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
+.em-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* pol: narrow, the line under the title goes under it, whole, instead of being cut beside the buttons. */
+@container app (max-width: 719px) {
+  .em-head { flex-wrap: wrap; row-gap: 2px; }
+  .em-sub { order: 1; flex-basis: 100%; white-space: normal; overflow: visible; }
+}
+.em-b { height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--em-soft); color: var(--em); font: inherit; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none; cursor: pointer; }
+.em-b.primary { background: var(--em); color: var(--em-on); }
+.em-b.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink); }
+.em-b.sm { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 14px; }
+.em-b:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) { .em-b.sm { height: 40px; } }
+.em-hide { display: none; }
+@container app (min-width: 560px) { .em-hide { display: inline; } }
+
+.em-card { background: var(--em-card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
+.em-card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.em-card.em-flush { padding: 0; overflow: hidden; }
+.em-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.em-more { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--em); text-decoration: none; }
+.em-quiet { margin: 4px 0; color: var(--muted); font-size: 14px; }
+.em-plain { color: inherit; text-decoration: none; }
+
+.em-rows { list-style: none; margin: 0; padding: 0; }
+.em-rows > li { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.em-rows > li + li { border-top: 1px solid var(--line); }
+.em-rows.em-pad > li { padding: 10px 16px; }
+.em-rows b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-rows .m { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-rows > li.done { opacity: .55; }
+/* API 密钥：最近一次的错（供应商的原话）可以折行；窄屏上按钮换到下一行 */
+.em-keys .m.em-key-err { color: var(--em-attn, #B9472D); white-space: normal; overflow-wrap: anywhere; }
+@container app (max-width: 559px) { .em-keys > li { flex-wrap: wrap; } .em-keys > li > .grow { flex-basis: 100%; } }
+.em-rows .sigil, .em-who-big .sigil, .em-tr .sigil { border-radius: 10px; flex: none; }
+.em-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--em-soft); color: var(--em); display: grid; place-items: center; flex: none; }
+
+.em-tag { flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 12.5px; font-weight: 600; font-style: normal; white-space: nowrap; }
+.em-tag.on { background: var(--em-soft); color: var(--em); }
+.em-tag.solid { background: var(--em); color: var(--em-on); }
+.em-badge { min-width: 22px; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 11px; background: var(--em-attn, #A84F2B); color: var(--em-attn-on, #FFFFFF); font: 700 12.5px/22px system-ui, sans-serif; text-align: center; font-style: normal; }
+
+.em-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--soft); margin-bottom: 14px; max-width: 100%; overflow-x: auto; }
+.em-seg a { height: 34px; padding: 0 14px; border-radius: 9px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.em-seg a.on { background: var(--em-card); color: var(--ink); box-shadow: 0 1px 2px rgba(8, 16, 28, .12); }
+.em-seg i { font-style: normal; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.em-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.em-search { flex: 1 1 220px; max-width: 360px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--em-card); color: var(--muted); }
+.em-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); }
+.em-chips { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; }
+.em-chip { height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--em-card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
+.em-chip.on { border-color: var(--em); background: var(--em-soft); color: var(--em); }
+.em-chip i { font-style: normal; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.em-sort { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--em-card); color: var(--ink); font: inherit; }
+.em-fold { margin: 12px 0; display: inline-flex; align-items: center; gap: 6px; color: var(--em); font: inherit; font-weight: 600; background: none; border: 0; cursor: pointer; }
+.em-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* ---------- 今天 ---------- */
+.em-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.em-stat { display: flex; flex-direction: column; gap: 4px; }
+.em-stat > span { color: var(--muted); font-size: 13.5px; }
+.em-stat > b { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.em-stat > b.attn { color: var(--em-attn); }
+.em-stat > i { font-style: normal; color: var(--muted); font-size: 12.5px; }
+/* 一栏时也要 minmax(0, 1fr)：不然一行长的小字（不换行）把整格撑出屏幕 */
+.em-today { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@container app (min-width: 1000px) {
+  .em-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .em-today { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+}
+
+/* 「要处理」里别的应用放进来的行（根元素带 slot-row）：有了就不写「没有要处理的」 */
+.em-todo:has(.slot-row) > .em-quiet { display: none; }
+
+/* ---------- 列表和点开的那一项 ---------- */
+/* 一栏也写成 minmax(0, 1fr)：筛选的那一排标签太长时自己横着滑，不把整页撑宽 */
+.em-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.em-split:not([data-item=""]) > .em-listcol { display: none; }
+.em-split[data-item=""] > .em-detail { display: none; }
+.em-detail { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
+.em-back { display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; color: var(--em); font-weight: 600; text-decoration: none; }
+.em-back svg { width: 18px; height: 18px; }
+.em-dtop { display: flex; align-items: center; }
+.em-dtop .em-back { flex: 1; }
+.em-x { display: none; width: 34px; height: 34px; border-radius: 10px; place-items: center; color: var(--muted); background: var(--soft); }
+.em-who-big { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.em-who-big > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.em-who-big b { font-size: 21px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.em-who-big .mono { color: var(--muted); font-size: 12.5px; }
+.em-bio { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.em-dl .em-bio { display: block; margin-top: 4px; color: var(--muted); }
+/* 申请里写的：介绍自己、想来做什么 */
+.em-h4 { margin: 4px 0 -6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+/* 常用地点底下加一个 */
+.em-add { border-top: 1px solid var(--line); }
+.em-add .field { height: 40px; }
+.em-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.em-dl dt { color: var(--muted); }
+.em-dl dd { margin: 0; }
+.em-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+@container app (min-width: 1040px) {
+  .em-split:has(> .em-detail) { grid-template-columns: minmax(0, 1fr) 360px; }
+  .em-split:not([data-item=""]) > .em-listcol { display: block; }
+  .em-split[data-item=""] > .em-detail { display: flex; }
+  .em-detail { position: sticky; top: 0; }
+  .em-back { display: none; }
+  .em-x { display: grid; margin-inline-start: auto; }
+}
+
+/* 申请像收件箱 */
+.em-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: color-mix(in srgb, var(--soft) 55%, transparent); min-height: 54px; box-sizing: border-box; }
+.em-inbox > li { padding: 8px 16px; }
+.em-inbox > li.on { background: var(--em-soft); }
+.em-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.em input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--em); flex: none; }
+
+/* 居民：表格，只画看得见的那几十行（view.jsx 的 useWindow，一行 60px） */
+.em-th { display: none; }
+.em-tbody { position: relative; }
+.em-tr { position: absolute; left: 0; right: 0; height: 60px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.em-tr:hover { background: color-mix(in srgb, var(--soft) 60%, transparent); }
+.em-tr.on { background: var(--em-soft); }
+.em-tr .c-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.em-tr b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-tr .c-acct { display: none; font-size: 12px; color: var(--muted); }
+.em-tr .c-sub { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-tr .c-at, .em-tr .c-by { display: none; }
+@container app (min-width: 900px) {
+  .em-th, .em-tr { display: grid; grid-template-columns: minmax(0, 1.4fr) 136px 110px minmax(0, 1.3fr); gap: 12px; align-items: center; }
+  .em-tr .c-role { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+  .em-th { padding: 10px 16px; color: var(--muted); font-size: 12.5px; background: color-mix(in srgb, var(--soft) 55%, transparent); }
+  .em-tr .c-acct { display: block; }
+  .em-tr .c-sub { display: none; }
+  .em-tr .c-at { display: block; color: var(--muted); font-size: 13.5px; }
+  .em-tr .c-by { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13.5px; }
+  .em-tr .c-by .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ---------- 活动：策展人审 ---------- */
+.em .em-date { flex: none; width: 42px; height: 44px; box-sizing: border-box; border-radius: 11px; background: var(--em-soft); color: var(--em); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1.1; }
+.em-date small { font-size: 11px; font-weight: 600; }
+.em-date strong { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.em .em-date.big { width: 58px; height: 60px; border-radius: 15px; }
+.em-date.big small { font-size: 12.5px; }
+.em-date.big strong { font-size: 24px; }
+.em-when { color: var(--muted); font-size: 13.5px; }
+.em-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.em-inline .sigil { border-radius: 6px; flex: none; }
+.em-intro summary { cursor: pointer; color: var(--em); font-weight: 600; }
+.em-intro .em-bio { margin-top: 8px; max-height: 40vh; overflow: auto; }
+
+/* ---------- 城志 ---------- */
+.em-log { list-style: none; margin: 0; padding: 0 0 6px; }
+.em-log .em-day { padding: 12px 16px 4px; font-weight: 700; font-size: 14px; }
+.em-log li.on { background: var(--em-soft); }
+.em-logrow { width: 100%; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 20px; align-items: center; gap: 10px; padding: 10px 16px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.em-time { color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.em-what { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.em-what .sigil { border-radius: 8px; flex: none; }
+.em-what > span { min-width: 0; overflow-wrap: anywhere; }
+.em-seal { color: var(--ok); display: grid; place-items: center; }
+.em-rec { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 16px 10px 70px; padding: 10px 12px; border-radius: 12px; background: var(--em-card); border: 1px solid var(--line); font-size: 13px; }
+.em-rec dt { color: var(--muted); }
+.em-rec dd { margin: 0; overflow-wrap: anywhere; }
+.em-rec .ok { color: var(--ok); font-weight: 600; }
+@container app (max-width: 559px) { .em-logrow .em-tag { display: none; } .em-logrow { grid-template-columns: 44px minmax(0, 1fr) 20px; } .em-rec { margin-inline-start: 16px; } }
+
+/* ---------- 设置 ---------- */
+.em-set { display: grid; gap: 14px; align-items: start; }
+@container app (min-width: 1040px) { .em-set { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+.em-look { display: flex; gap: 16px; align-items: flex-start; }
+.em-cname { margin: 0; font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
+.em-about { margin: 6px 0 8px; line-height: 1.55; }
+.em-line { display: flex; align-items: center; gap: 12px; }
+.em-logo { flex: none; padding: 0; border: 0; background: none; border-radius: 18px; line-height: 0; cursor: pointer; }
+.em-logo .sigil { border-radius: 18px; }
+.em-logo:hover { box-shadow: 0 0 0 3px var(--em-soft); }
+
+/* ---------- 弹出的纸（画在应用外面，颜色不靠 .em 里的变量） ---------- */
+.em-pick { display: grid; gap: 8px; }
+.em-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 14px 16px; border-radius: 14px; border: 1.5px solid var(--line); background: none; font: inherit; color: var(--ink); text-align: start; cursor: pointer; }
+.em-pick button:hover { border-color: #4B5A2A; }
+.em-pick b { font-size: 17px; font-weight: 700; }
+.em-pick span { color: var(--muted); font-size: 14px; }
+.em-cities { max-height: 60vh; overflow: auto; margin-top: 10px; }
+ul.plain.em-cities li { padding: 0; border: 0; }
+.em-cityrow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+.em-cityrow:hover, .em-cityrow.on { background: var(--soft); }
+.em-cityrow:disabled { opacity: .45; cursor: default; background: none; }
+.em-cityrow .sigil { border-radius: 10px; flex: none; }
+.em-cityrow .grow { flex: 1; min-width: 0; }
+.em-cityrow b { display: block; font-weight: 600; }
+.em-cityrow span span { display: block; font-size: 13px; color: var(--muted); }
+/* 短名：输入框后面接着服务器的域名 */
+.em-slug { display: flex; align-items: center; gap: 6px; }
+.em-slug .field { flex: 1; min-width: 0; }
+.em-slug span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+
+/* 申请的人：城里认识 TA 的居民，几张脸叠着 */
+.em-known { display: flex; align-items: center; gap: 8px; }
+.em-faces { display: flex; flex: none; }
+.em-faces .sigil { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+.em-faces .sigil + .sigil { margin-left: -7px; }
+
+/* ---------- 相遇页上「准入」那一格（护照的纸上，颜色跟着纸走）：主动作是它就是一个大按钮，不是就退成一行 ---------- */
+.emm { --emm: #4B5A2A; --emm-on: #FFFFFF; --emm-soft: #E4ECCB; --emm-ink: #3A4720; display: flex; flex-direction: column; gap: 10px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .emm { --emm: #B7C98A; --emm-on: #1B2210; --emm-soft: rgba(183, 201, 138, .16); --emm-ink: #D6E3B5; } }
+:root[data-theme="dark"] .emm { --emm: #B7C98A; --emm-on: #1B2210; --emm-soft: rgba(183, 201, 138, .16); --emm-ink: #D6E3B5; }
+.emm:not(.lead) { flex-flow: row wrap; align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--pp-line, var(--line)); }
+.emm-city { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 12px 4px 5px; border-radius: 999px; background: var(--emm-soft); color: var(--emm-ink); font-size: 14px; font-weight: 700; }
+.emm-city :is(.sigil, img, svg) { border-radius: 50%; flex: none; }
+.emm:not(.lead) .emm-city, .emm:not(.lead) .emm-known { flex-basis: 100%; }
+.emm-known { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 14px; border-radius: 16px; background: color-mix(in srgb, var(--pp-paper, var(--bg)) 40%, #FFFFFF); box-shadow: 0 0 0 1px var(--pp-line, var(--line)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .emm-known { background: rgba(255, 255, 255, .04); } }
+:root[data-theme="dark"] .emm-known { background: rgba(255, 255, 255, .04); }
+.emm-faces { display: flex; flex: none; }
+.emm-faces .sigil { border-radius: 9px; box-shadow: 0 0 0 2px var(--pp-paper, var(--bg)); }
+.emm-faces .sigil + .sigil { margin-left: -8px; }
+.emm-known .grow { min-width: 0; display: flex; flex-direction: column; }
+.emm-known b { font-size: 15px; }
+.emm-known .grow span { font-size: 13px; color: var(--pp-soft, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.emm-main { height: 54px; border-radius: 16px; background: var(--emm); color: var(--emm-on); font-size: 17px; font-weight: 700; }
+.emm-side { height: 44px; padding: 0 18px; border-radius: 12px; color: var(--emm); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--emm); }
+.emm-main:disabled, .emm-side:disabled { opacity: .6; }
+.emm-to { font-size: 13px; color: var(--pp-soft, var(--muted)); }
+.emm.lead .emm-to { text-align: center; }
+
+/* ---------- 驻留计划 ---------- */
+/* 一期的头：回到几期的列表、名称和状态、日期名额、说明折着、改和链接 */
+.em-prog { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.em-prog h3 { margin: 2px 0 0; font-size: 20px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.em-prog .em-quiet { margin: 0; }
+.em .em-prog .em-back { display: inline-flex; }
+/* 建一期、改一期的那张纸（在 .em 外面） */
+.em-form { display: grid; gap: 10px; }
+.em-form > .meta { margin: 6px 0 -2px; }
+.em-form > .link { justify-self: start; }
+.em-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.em-two label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.em-qs { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.em-qs li { display: flex; align-items: center; gap: 8px; }
+.em-qs .field { flex: 1; min-width: 0; }
+.em-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; cursor: pointer; }
+
+/* ---------- 两扇门：办事 · 议事 ---------- */
+.em-serif { font-family: "Songti SC", "Noto Serif SC", "STSong", "Source Han Serif SC", serif; }
+.em-door { display: flex; gap: 4px; padding: 4px; margin: 2px 0 10px; border-radius: 14px; background: var(--soft); }
+.em-door a { flex: 1; height: 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-weight: 700; text-decoration: none; }
+.em-door a.on { background: var(--em-card); color: var(--ink); box-shadow: 0 1px 2px rgba(8, 16, 28, .12); }
+.em-door .em-badge { min-width: 20px; height: 20px; line-height: 20px; font-size: 11.5px; padding: 0 6px; }
+/* 议事：深色。系统是深色主题时再深一档，和办事那一半分得开 */
+.em.council { --bg: #191D1B; --ink: #EEF0EA; --muted: #A3ADA6; --line: #343C37; --soft: #2A302C; --em: #EEF0EA; --em-on: #191D1B; --em-soft: rgba(238, 240, 234, .1); --em-card: #222825; --em-attn: #B9472D; --em-attn-on: #FFFFFF;
+  background: var(--bg); color: var(--ink); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .em.council { --bg: #0E1210; --em-card: #181D1A; --soft: #232925; } }
+:root[data-theme="dark"] .em.council { --bg: #0E1210; --em-card: #181D1A; --soft: #232925; }
+.em.council .em-door a.on { background: var(--ink); color: var(--bg); }
+.em.council .em-nav a.on { background: var(--soft); color: var(--ink); }
+.em.council .em-head h1 { font-family: "Songti SC", "Noto Serif SC", "STSong", "Source Han Serif SC", serif; }
+.em .em-tag.seal { background: #B9472D; color: #FFFFFF; }
+.em .em-tag.light { background: var(--soft); color: var(--ink); }
+.em .em-tag.dark { background: #191D1B; color: #FFFFFF; text-decoration: none; }
+.em.council .em-tag.dark { background: var(--ink); color: var(--bg); }
+.em .em-tag.warn { background: #F6E7DF; color: #8A3E1F; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .em .em-tag.warn { background: rgba(224, 138, 94, .18); color: #F0B8A0; } }
+:root[data-theme="dark"] .em .em-tag.warn { background: rgba(224, 138, 94, .18); color: #F0B8A0; }
+.em .em-b.light { background: #EEF0EA; color: #191D1B; }
+.em .em-b.big { height: 48px; padding: 0 20px; border-radius: 13px; font-size: 15.5px; }
+.em kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, currentColor 16%, transparent); font: 700 11.5px/1 system-ui, sans-serif; }
+.em .em-back.show { display: inline-flex; margin-bottom: 8px; }
+/* 手机底下一排：去议事的那一键是深色的，在议事里头一键回办事 */
+.em-tabs a.door.dark { color: #FFFFFF; background: #191D1B; border-radius: 14px; margin: 6px 6px 0; }
+.em.council .em-tabs { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+.em.council .em-tabs a.on { color: var(--ink); }
+
+/* ---------- 今天：一个队列 ---------- */
+.em-kick { display: flex; align-items: center; gap: 6px; margin: 2px 0 -6px; font-size: 12.5px; font-weight: 800; letter-spacing: 1px; color: var(--muted); }
+.em-dark { --line: #343C37; --muted: #A3ADA6; --em-soft: #2A302C; --em: #EEF0EA; background: #191D1B; color: #EEF0EA; border-color: #191D1B; }
+.em-dark .em-ico { background: #2A302C; color: #EEF0EA; }
+.em-also { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 16px; background: var(--em-card); overflow: hidden; }
+.em-also a { display: flex; align-items: center; gap: 10px; padding: 12px 14px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.em-also a + a { border-top: 1px solid var(--line); }
+@container app (min-width: 720px) { .em-also { display: none; } }
+
+/* ---------- 入城：一条管线 ---------- */
+.em-label { font-size: 13px; font-weight: 700; color: var(--muted); }
+.em-lanes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@container app (min-width: 1240px) { .em-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container app (min-width: 900px) and (max-width: 1239px) { .em-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .em-lanes > .em-lane:last-child { grid-column: 1 / -1; } }
+.em-lane { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; background: color-mix(in srgb, var(--soft) 70%, transparent); min-width: 0; }
+.em-lane h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; min-height: 34px; }
+.em-lane h2 > i { font-style: normal; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.em-lane .em-quiet { margin: 6px 4px; }
+.em-lane .em-fold { margin: 2px 4px; text-decoration: none; }
+.em-k { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--em-card); color: inherit; text-decoration: none; min-width: 0; }
+a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
+.em-k-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.em-k-top .sigil { border-radius: 9px; flex: none; }
+.em-k-top .grow { min-width: 0; }
+.em-k b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-k .m { display: block; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-k-tags, .em-k-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---------- 逐个审 ---------- */
+.em-review { display: flex; flex-direction: column; gap: 14px; min-height: 100%; }
+.em-rhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.em-rhead .em-back { margin: 0; }
+.em-rhead > b { font-size: 18px; }
+.em-pips { display: inline-flex; align-items: center; gap: 4px; }
+.em-pips i { width: 26px; height: 6px; border-radius: 3px; background: var(--line); }
+.em-pips i.on { background: var(--em); }
+.em-pips b { margin-inline-start: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.em-rbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@container app (min-width: 900px) { .em-rbody { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); } }
+.em-rmain, .em-rside { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
+.em-rside h3 { margin: 0; }
+.em-rside .em-known { margin: 0; }
+.em-rfoot { position: sticky; bottom: -28px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: auto; padding: 14px 0 6px; background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
+.em-to { width: 100%; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- 居民：角色、谱系 ---------- */
+.em-rolelinks { display: flex; flex-wrap: wrap; gap: 6px; }
+.em-rolelinks a { text-decoration: none; }
+.em-tree { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.em-tree .em-h4 { margin: 0; }
+.em-up { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.em-up-step { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.em-node { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 4px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); background: var(--em-card); color: var(--ink); font-size: 13.5px; text-decoration: none; max-width: 100%; }
+.em-node .sigil { border-radius: 7px; flex: none; }
+.em-node span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-node i { font-style: normal; color: var(--muted); font-size: 12px; }
+.em-node.on { box-shadow: inset 0 0 0 2px var(--em); background: var(--em-soft); font-weight: 700; }
+.em-kids { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: 12px; padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
+.em-more-n { align-self: center; color: var(--muted); font-size: 13px; }
+
+/* ---------- 授权 ---------- */
+.em-grants { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@container app (min-width: 1040px) { .em-grants { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.em-grant h3 { flex-wrap: wrap; row-gap: 6px; }
+.em-caps { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.em-caps i { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 7px; background: var(--soft); color: var(--muted); }
+.em-gstat { display: flex; flex-direction: column; align-items: flex-end; flex: none; min-width: 52px; }
+.em-gstat b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.em-gstat span { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+@container app (max-width: 559px) { .em-gstat:not(:first-of-type) { display: none; } }
+
+/* ---------- 议案 ---------- */
+.em-motions { display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; }
+.em-motion { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
+.em-motion.mine { border-color: #7A4436; }
+.em-mtop { display: flex; align-items: center; gap: 8px; }
+.em-mhead { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.em-mhead .sigil { border-radius: 13px; flex: none; }
+.em-mhead b { display: block; font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.em-mhead .m { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.em-ico.big { width: 48px; height: 48px; border-radius: 13px; }
+.em-why { margin: 0; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--soft) 70%, transparent); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.em-voters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.em-voter { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 10px; background: var(--soft); color: var(--muted); font-size: 12.5px; }
+.em-voter .sigil { border-radius: 7px; flex: none; }
+.em-voter.yes { color: var(--ink); font-weight: 600; }
+.em-objs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.em-objs li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: rgba(185, 71, 45, .1); }
+.em-objs .sigil { border-radius: 7px; flex: none; }
+.em-objs .grow { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.em-objs .grow > span { flex-basis: 100%; overflow-wrap: anywhere; }
+.em-mfoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* ---------- 城规 ---------- */
+.em-charter { max-width: 780px; display: flex; flex-direction: column; }
+.em-charter header { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-bottom: 14px; }
+.em-charter h1 { margin: 0; font-size: 34px; letter-spacing: 1px; }
+.em-art { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+.em-art h3 { margin: 0; font-size: 15px; color: var(--muted); }
+.em-art b { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; }
+.em-art p { margin: 4px 0 0; line-height: 1.75; }
+.em-tier { font-style: normal; font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 7px; background: var(--soft); color: var(--muted); }
+.em-tier.half { background: #B9472D; color: #FFFFFF; }
+.em-tier.founder { background: #2A302C; color: #E9C987; }
+.em-tier.one { background: var(--em-soft); color: var(--em); }
+@container app (max-width: 559px) { .em-art { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- 确认的纸（画在应用外面，颜色不靠 .em 里的变量） ---------- */
+.em-sheet-who { display: flex; align-items: center; gap: 12px; }
+.em-sheet-who .sigil { border-radius: 12px; flex: none; }
+.em-sheet-who h2 { margin: 0; }
+.em-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--soft) 70%, transparent); font-size: 14px; }
+.em-facts dt { color: var(--muted); }
+.em-facts dd { margin: 0; overflow-wrap: anywhere; }
+.em-warn { color: #8A3E1F; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .em-warn { color: #F0B8A0; } }
+:root[data-theme="dark"] .em-warn { color: #F0B8A0; }
+.em-alt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: none; font: inherit; color: var(--ink); text-align: start; cursor: pointer; }
+.em-alt:hover { border-color: #4B5A2A; }
+.em-alt span { font-size: 13px; color: var(--muted); }
+.em-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.em-reasons button { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+/* 窄屏：「议事」那一块本来就都是等我表态的，小标记让给标题 */
+@container app (max-width: 559px) { .em-dark .em-tag.seal { display: none; } }
+
+/* pol: the workbench's groups (view.jsx GROUPS): a small title over each group in the left column, and on a phone's 全部 */
+.em-group { display: flex; flex-direction: column; gap: 2px; }
+.em-group + .em-group { margin-top: 10px; }
+.em-group-t { margin: 0; padding: 6px 12px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.em-all { display: flex; flex-direction: column; gap: 18px; padding: 16px; }
+.em-all h2.em-group-t { padding-inline: 4px; }
+.em-all .em-rows a { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--ink); text-decoration: none; }
+.em-all .em-rows a svg:last-child { width: 16px; height: 16px; color: var(--muted); }
+
+/* pol: how joins are admitted (work.jsx Admission) */
+.em-admit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
+.em-admit .em-quiet { margin: 0; }

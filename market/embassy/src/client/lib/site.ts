@@ -1,0 +1,72 @@
+// Where this page is, as the links it hands out say it (V0.2's lib/address.js):
+// the city's public address when the page has been told it, else the page's
+// own; and which scanned links are pol's own, opened here. It reads the
+// browser (location, localStorage, window.open), so only the interface
+// plugin's apply calls it.
+
+const KEY = "sibian:site";
+const ORIGIN = /^https?:\/\/[^/?#\s]+$/;
+
+interface Site {
+  readonly at: string;
+  readonly canonical: string;
+  readonly aliases: readonly string[];
+}
+
+const hereOrigin = (): string => (typeof location === "undefined" ? "" : location.origin);
+
+/** What this device was told of the page's public address, for this page's origin. */
+function known(): Site | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Site> | null;
+    if (v && v.at === hereOrigin() && typeof v.canonical === "string" && ORIGIN.test(v.canonical) && Array.isArray(v.aliases))
+      return v as Site;
+  } catch {
+    /* 读不到就用当前地址 */
+  }
+  return null;
+}
+
+/** The origin links to this city are written with: invitation links, their QR codes. */
+export const publicOrigin = (): string => known()?.canonical ?? hereOrigin();
+
+/** The host as the page names it (no https://). */
+export function shownHost(): string {
+  try {
+    return new URL(publicOrigin()).host;
+  } catch {
+    return "";
+  }
+}
+
+/** Whether a link is this page's: the page's origin, its public one, or one it was known by. */
+function ours(url: string): boolean {
+  let o: string;
+  try {
+    o = new URL(url).origin;
+  } catch {
+    return false;
+  }
+  if (o === hereOrigin()) return true;
+  const k = known();
+  return !!k && (o === k.canonical || k.aliases.includes(o));
+}
+
+/* 扫到的是城邦自己的链接（活动、现场、档案馆……）：在这台设备、这个身份里直接打开。同一个网站的在应用里换地址
+   （? 后面带的原样留着）；别的城邦网站（城自己的域名）开新标签页。认出来答要去的地址（这一页的）或 true（开在别处），不是城邦的链接答 false */
+const APP_LINK = /^\/(events|live|archive|passport|kiln|agora|garden|friends|embassy|clock|tape|health)(\/[^\s]*)?$/;
+export function openLink(code: string): string | boolean {
+  let u: URL;
+  try {
+    u = new URL(code.trim());
+  } catch {
+    return false;
+  }
+  const path = u.pathname.replace(/\/+$/, "");
+  const join = /^\/(?:passport\/)?join\/([0-9a-f]{16})$/.exec(path);
+  if (!/^https?:$/.test(u.protocol) || !(join || APP_LINK.test(path))) return false;
+  /* 邀请链接：钥匙在 # 后面，交给护照（/passport/join/<城>） */
+  if (ours(u.href)) return join ? `/passport/join/${join[1]}${u.hash}` : `${path}${u.search}`;
+  window.open(u.href, "_blank", "noopener");
+  return true;
+}

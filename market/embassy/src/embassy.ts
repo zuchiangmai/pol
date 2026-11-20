@@ -292,6 +292,9 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     rename: async () => {
       throw missing("record for a coordinator to name a resident");
     },
+    visa: async () => {
+      throw missing("visa code: residency is on the city's chain, read by anyone who holds it");
+    },
     rekey: async () => {
       throw missing("record for moving a resident to a new identity");
     },

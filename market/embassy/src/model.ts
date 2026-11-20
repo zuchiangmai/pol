@@ -229,6 +229,8 @@ export interface EmbassyModel {
   object(motion: EmbassyMotion, why: string): Promise<never>;
   /** Gives a resident another name in the city. */
   rename(who: string, name: string): Promise<never>;
+  /** Shows the code that says a resident lives here. */
+  visa(who: string): Promise<never>;
   /** Moves a resident's place in the city to the identity of a waiting join. */
   rekey(from: string, join: EmbassyRecord, why: string): Promise<never>;
 }
