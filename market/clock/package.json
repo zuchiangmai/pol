@@ -13,9 +13,13 @@
     "color": "teal"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
   },
   "devDependencies": {
-    "@pol/app-kit": "*"
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*"
   }
 }

@@ -9,7 +9,7 @@
 // starts with no network at all (zumind 0143).
 
 import { createServer, type Server, type Socket } from "node:net";
-import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
+import type { LocalApi } from "@pol/app-kit/views/local";
 import { type App, BootError, boot, type Layer, REQUIRED } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
@@ -80,25 +80,15 @@ async function start(): Promise<App> {
   return page;
 }
 
-/** A board as 布告栏 hands it over, kept in memory. */
-function board(): BulletinBoard {
-  const notices: BoardNotice[] = [
-    { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
-  ];
-  return {
-    me: "did:zu:me",
-    city: () => ({ id: "did:zu:city", name: "测试城" }),
-    can: () => false,
-    programs: () => [],
-    load: () => {},
-    count: () => 12,
-    notices: () => notices,
-    today: () => ({ from: Date.UTC(2026, 10, 18), to: Date.UTC(2026, 10, 19), events: [], joined: 1, posted: notices.length }),
-    watch: () => () => {},
-    post: async () => true,
-    takeDown: async () => true,
-  };
-}
+/** What 在地传输 hands its view, a view that came with pol and was not rewritten yet: nothing kept, nobody nearby. */
+const LOCAL: LocalApi = {
+  history: () => [],
+  note: async () => {
+    throw new Error("not in this test");
+  },
+  subscribe: () => () => {},
+  open: async () => new Promise(() => {}),
+};
 
 function place(): Place {
   return { path: "", go: () => {}, to: () => {}, home: () => {} };
@@ -112,25 +102,28 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
   // dsh's registry, with the slots the React layer's root declared on it.
   const slots = ctx.get("slots");
   expect(slots?.spec("root")).toMatchObject({ kind: "single", scope: "root" });
+  // dsh's ui-layout's two: the page by key, and what lies over it.
+  expect(slots?.spec("main")).toMatchObject({ kind: "keyed", scope: "root" });
+  expect(slots?.spec("shell.overlay")).toMatchObject({ kind: "list", scope: "root" });
   expect(slots?.spec("city.app")).toMatchObject({ kind: "keyed", scope: "root" });
   expect(slots?.spec("city.overlay")).toMatchObject({ kind: "list", scope: "root" });
   expect(typeof ctx.get("uiRenderer")?.mount).toBe("function");
   expect(typeof ctx.get("views")?.show).toBe("function");
 });
 
-test("an app's view is drawn on the page, and goes when the app unloads", async () => {
+test("a view that came with pol and was not rewritten yet is drawn on the page, and goes when the app unloads", async () => {
   const { ctx } = await start();
-  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("bulletin", board()) }, "bulletin"));
+  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("local", LOCAL) }, "local"));
   await app;
   const ui = ctx.get("ui");
-  expect(ui?.has("bulletin")).toBe(true);
-  const box = ui?.surface("bulletin", place()) as HTMLElement;
+  expect(ui?.has("local")).toBe(true);
+  const box = ui?.surface("local", place()) as HTMLElement;
   document.body.append(box);
-  await vi.waitFor(() => expect(box.querySelector(".bb-note p")?.textContent).toBe("周五停水"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
 
   await app.dispose();
-  await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
-  expect(ui?.has("bulletin")).toBe(false);
+  await vi.waitFor(() => expect(box.querySelector(".ld-top")).toBeNull());
+  expect(ui?.has("local")).toBe(false);
 });
 
 test("an app cannot fill a slot no one opened; one the page opened takes it", async () => {

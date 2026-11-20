@@ -9,6 +9,8 @@
     "./modules": "./src/modules.ts"
   },
   "dependencies": {
+    "@pol-market/bulletin": "*",
+    "@pol-market/clock": "*",
     "@pol/boot": "*",
     "@pol/ui": "*",
     "@pol/ui-layout": "*",

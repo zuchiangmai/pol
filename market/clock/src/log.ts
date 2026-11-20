@@ -1,12 +1,13 @@
-// The measurements 水钟's view takes (V0.2's clock records), kept on this
-// device only with ctx.data: never signed, never sent. They are kept as one
-// item, the whole list, as V0.2 kept them in its scratch area, so that
-// clearing really forgets them. Each measurement is kept as its JSON text:
-// a measurement carries fractions (a screen's pixel ratio, a link's speed),
-// which a Zu value does not. The app reads no further than `kind` and `at`.
+// 水钟's model: the measurements its interface takes (V0.2's clock records),
+// kept on this device only with ctx.data: never signed, never sent. They are
+// kept as one item, the whole list, as V0.2 kept them in its scratch area, so
+// that clearing really forgets them. Each measurement is kept as its JSON
+// text: a measurement carries fractions (a screen's pixel ratio, a link's
+// speed), which a Zu value does not. The app reads no further than `kind`
+// and `at`.
 
-import { type AppContext, local, s } from "@pol/app-kit";
-import { CLOCK_KEEP, type ClockEntry, type ClockLog } from "@pol/app-kit/views/clock";
+import { type AppContext, cell, local, s } from "@pol/app-kit";
+import { CLOCK_KEEP, type ClockEntry, type ClockModel } from "./model.ts";
 
 type Ctx = AppContext<"data">;
 
@@ -33,28 +34,24 @@ const parse = (text: string): ClockEntry | undefined => {
   }
 };
 
-export function logOf(ctx: Ctx): ClockLog {
-  const listeners = new Set<() => void>();
+export function logOf(ctx: Ctx): ClockModel {
+  const log = cell<readonly ClockEntry[]>([]);
   let texts: string[] = [];
-  let list: readonly ClockEntry[] = [];
   // The openings counted in this run, kept after a clear: one page is counted once (V0.2's __sibianClockTaken).
   const counted = new Set<number>();
 
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
-  };
   const set = (next: string[]): void => {
     texts = next.slice(-CLOCK_KEEP);
-    list = texts.map(parse).filter((e): e is ClockEntry => e !== undefined);
+    const list = texts.map(parse).filter((e): e is ClockEntry => e !== undefined);
     for (const e of list) if (e.kind === "boot") counted.add(e.at);
+    log.set(list);
   };
 
   // One change at a time, each after the device's copy has been read.
   let queue: Promise<unknown> = (async () => {
     const kept = await Log.list(ctx.data);
     const found = kept.find((item) => item.key === KEY);
-    set(found ? [...found.value.entries] : []);
-    say();
+    if (found) set([...found.value.entries]);
   })().catch(() => undefined);
   const turn = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(work);
@@ -65,18 +62,10 @@ export function logOf(ctx: Ctx): ClockLog {
     const kept = next.slice(-CLOCK_KEEP);
     await Log.put(ctx.data, KEY, { entries: kept });
     set(kept);
-    say();
   };
 
-  ctx.effect(() => () => listeners.clear(), "clock.log");
-
   return {
-    list: () => list,
-    has: (at) => counted.has(at),
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    sources: { log },
     add: (given) =>
       turn(async () => {
         const entry = entryOf(given);

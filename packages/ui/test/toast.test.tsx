@@ -3,12 +3,12 @@
 // The line said at the foot of the page (os.toast): a confirmation goes after a
 // moment and when the person moves to another page; bad news stays longer, across
 // pages. Its timing on its own with fake timers, then the shell's moves through
-// the box an app's view is drawn in.
+// the box an app's page is drawn in.
 
-import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
 import { Context } from "cordis";
+import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
 import * as locale from "../src/locale.ts";
@@ -103,25 +103,9 @@ test("a new line takes the place of the one up, with its own time", () => {
 
 // ---- through the box the shell shows ----
 
-function board(): BulletinBoard {
-  const notices: BoardNotice[] = [
-    { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
-  ];
-  return {
-    me: "did:zu:me",
-    city: () => ({ id: "did:zu:city", name: "测试城" }),
-    can: () => true,
-    programs: () => [],
-    load: () => {},
-    count: () => 12,
-    notices: () => notices,
-    today: () => ({ from: 0, to: 1, events: [], joined: 1, posted: 1 }),
-    watch: () => () => {},
-    post: async () => true,
-    takeDown: async () => {
-      throw new Error("没有网络");
-    },
-  };
+/** An app's page that says bad news at the foot of the page, as 布告栏's does when the city will not take a notice down. */
+function Page({ toast }: { toast: (text: string, bad?: boolean) => void }): ReactNode {
+  return <button type="button" id="off" onClick={() => toast("没有网络", true)} />;
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
@@ -136,13 +120,19 @@ test("the shell's moves reach the line: bad news stays across pages until its ti
   await root.plugin(locale);
   await root.plugin(UiService);
   try {
-    await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", board()) }, "bulletin"));
+    await root.plugin(
+      guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", { sources: {} }) }, "bulletin"),
+    );
+    await root.plugin({
+      name: "bulletin-ui",
+      inject: ["slots", "model.bulletin"],
+      apply: (ctx: Context) => void ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "bulletin" }, Page)),
+    });
+    await vi.waitFor(() => expect(root.ui.has("bulletin")).toBe(true));
     const box = root.ui.surface("bulletin", at("")) as HTMLElement;
     document.body.append(box);
-    await vi.waitFor(() => expect(box.querySelector(".bb-off")).not.toBeNull(), { timeout: 5000 });
-    (box.querySelector(".bb-off") as HTMLElement).click();
-    await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
-    (box.querySelector("[data-yes]") as HTMLElement).click();
+    await vi.waitFor(() => expect(box.querySelector("#off")).not.toBeNull(), { timeout: 5000 });
+    (box.querySelector("#off") as HTMLElement).click();
     const toast = (): Element | null => box.querySelector("#toast");
     await vi.waitFor(() => expect(toast()?.className).toBe("show bad"));
     expect(toast()?.textContent).toBe("没有网络");

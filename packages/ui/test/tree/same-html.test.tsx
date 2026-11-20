@@ -12,7 +12,6 @@ import { ui } from "@pol/app-kit";
 import { type AppModule, start, type TestDevice } from "@pol/app-kit/testing";
 import { RenderError, renderView, type View, v } from "@pol/device";
 import * as archive from "@pol-market/archive";
-import * as bulletin from "@pol-market/bulletin";
 import * as events from "@pol-market/events";
 import * as plaza from "@pol-market/plaza";
 import { afterEach, describe, expect, test } from "vitest";
@@ -222,24 +221,8 @@ async function firstPage(
   return device.open("");
 }
 
+// (布告栏 has no data page any more: it hands the page a model, and its interface is a React plugin, zumind 0160.)
 describe("workshop apps' first pages", () => {
-  test("布告栏, with a notice on it", async () => {
-    const view = await firstPage(
-      bulletin,
-      { me: "did:zu:ada", roles: ["coordinator"] },
-      {
-        use: async (device) => {
-          await device.click("写告示");
-          await device.fill("标题", "周五停水");
-          await device.fill("正文", "上午九点到十二点。");
-          await device.click("发布");
-        },
-      },
-    );
-    expect(shownByDom(view)).toContain("周五停水");
-    await sameFor(view);
-  });
-
   test("活动, with an event the host made", async () => {
     const view = await firstPage(
       events,

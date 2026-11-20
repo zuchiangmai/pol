@@ -1,15 +1,22 @@
 // @vitest-environment happy-dom
 //
 // The React layer as the device runs it: dsh's registry and renderer on
-// pol's Cordis, an app's board drawn by the view that came with pol, the
-// view following the app, and all of it gone when the app unloads.
+// pol's Cordis. An app's page registered in `main` (as an app rewritten after
+// dsh registers its own) is drawn first, and a view that came with pol and was
+// not rewritten yet (city.app) when there is none; a new language hands a
+// page in `main` a new `t` and leaves it mounted, while an old view is drawn
+// afresh. Every component gets the standard kit, each hook following only
+// what it reads. A model's tile goes on the app's tile, and all of it goes
+// when the app unloads.
 
-import type { BoardDay, BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
+import { cell, type Source, type Tile } from "@pol/app-kit";
+import type { LocalApi } from "@pol/app-kit/views/local";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import { Context } from "cordis";
+import { Context, Service } from "cordis";
+import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type Place, UiService } from "../src/index.ts";
+import { type MainProps, type Place, UiService } from "../src/index.ts";
 import * as locale from "../src/locale.ts";
 import * as renderer from "../src/renderer.ts";
 
@@ -35,195 +42,256 @@ afterEach(async () => {
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
 };
-/** A view's code is loaded when its app shows it: waits until the view has drawn into the box. */
-const drawn = (box: HTMLElement, selector: string): Promise<void> =>
-  vi.waitFor(() => expect(box.querySelector(selector)).not.toBeNull(), { timeout: 5000 });
-
-/** A board as 布告栏 would hand it over, kept in memory. */
-function board(
-  coordinator: boolean,
-  first: BoardNotice[] = [
-    { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
-  ],
-  day: Partial<BoardDay> = {},
-) {
-  const listeners = new Set<() => void>();
-  let notices: BoardNotice[] = first;
-  const say = (): void => {
-    for (const listener of listeners) listener();
-  };
-  const api: BulletinBoard = {
-    me: "did:zu:me",
-    city: () => ({ id: "did:zu:city", name: "测试城" }),
-    can: () => coordinator,
-    programs: () => [],
-    load: () => {},
-    count: () => 12,
-    notices: () => notices,
-    today: () => ({ from: Date.UTC(2026, 10, 18), to: Date.UTC(2026, 10, 19), events: [], joined: 1, posted: notices.length, ...day }),
-    watch(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    async post(text) {
-      notices = [
-        { id: `a~${notices.length + 1}`, by: "did:zu:me", at: Date.UTC(2026, 10, 18, 5), body: { text }, pending: true },
-        ...notices,
-      ];
-      say();
-      return true;
-    },
-    async takeDown(notice) {
-      notices = notices.filter((n) => n.id !== notice.id);
-      say();
-      return true;
-    },
-  };
-  return api;
-}
 
 function place(): Place & { readonly went: string[] } {
   const went: string[] = [];
   return { path: "", went, go: (path) => went.push(`go:${path}`), to: (path) => went.push(`to:${path}`), home: () => went.push("home") };
 }
 
-const show = (api: BulletinBoard, name = "bulletin") =>
-  root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", api) }, name));
+/** What 在地传输 hands its view (a view not rewritten yet): nothing kept, and nobody nearby. */
+const LOCAL: LocalApi = {
+  history: () => [],
+  note: async () => {
+    throw new Error("not in this test");
+  },
+  subscribe: () => () => {},
+  open: async () => new Promise(() => {}),
+};
 
-test("an app's board is drawn by the view that came with pol, and goes when the app unloads", async () => {
-  const app = show(board(false));
-  await app;
-  expect(root.ui.has("bulletin")).toBe(true);
-  const at = place();
-  const box = root.ui.surface("bulletin", at) as HTMLElement;
+/** An app that hands the page `model` under `name` (through the door, as an app in its compartment does). */
+const app = (name: string, model: object) =>
+  root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show(name, model) }, name));
+
+interface BoardFace {
+  readonly hooks: { readonly board: Source<readonly string[]> };
+}
+
+/** An interface plugin as an app's ./client is: it injects the app's model and registers its page in `main`. */
+function client(name: string, Page: (props: MainProps<BoardFace, "os">) => ReactNode) {
+  return {
+    name: `${name}-ui`,
+    inject: ["slots", `model.${name}`],
+    apply(ctx: Context) {
+      const model = ctx.get(`model.${name}` as "model.bulletin") as unknown as { sources: { board: Source<readonly string[]> } };
+      ctx.slots.inject("main", () =>
+        ctx.slots.register({ name: "main", key: name, locale: "os", inject: (): BoardFace => ({ hooks: model.sources }) }, Page),
+      );
+    },
+  };
+}
+
+/** What a component with no face of its own is given: the standard kit, and `t`. */
+type KitProps = MainProps<object, "os">;
+
+/** What the components below were drawn with, and how often: each test starts it afresh. */
+const seen = { mounted: 0, given: [] as unknown[], drawn: { apps: 0, name: 0 } };
+beforeEach(() => {
+  seen.mounted = 0;
+  seen.given = [];
+  seen.drawn = { apps: 0, name: 0 };
+});
+
+function BoardPage({ useBoard, sub }: MainProps<BoardFace, "os">): ReactNode {
+  return (
+    <p id="board" data-sub={sub}>
+      {useBoard((b) => b.join(" "))}
+    </p>
+  );
+}
+
+function WordsPage({ t }: MainProps<BoardFace, "os">): ReactNode {
+  useEffect(() => void seen.mounted++, []);
+  seen.given.push(t);
+  return <p id="main">{t("协调者")}</p>;
+}
+
+function Apps({ useApps }: KitProps): ReactNode {
+  seen.drawn.apps++;
+  return <p id="apps">{useApps((apps) => apps.map((a) => a.title).join(","))}</p>;
+}
+
+function Who({ useMe, useCity, useLink, useName, go, toast }: KitProps): ReactNode {
+  seen.drawn.name++;
+  return (
+    <>
+      <p id="who">
+        {useMe((m) => m.did)} {useCity((c) => c.name)} {useLink((l) => l)} {useName("did:zu:ada")} {useName("did:zu:abcdefghijkl")}
+      </p>
+      <button type="button" id="go" onClick={() => go("/events/abc")} />
+      <button type="button" id="say" onClick={() => toast("好了")} />
+    </>
+  );
+}
+
+test("an app's page in main is drawn when the shell shows the app, and goes, with its registration, when the app unloads", async () => {
+  const board = cell<readonly string[]>(["周五停水"]);
+  let heard = 0;
+  root.views.watch(() => heard++);
+  const running = app("board", { sources: { board } });
+  await running;
+  await root.plugin(client("board", BoardPage));
+  await settle();
+  expect(root.ui.has("board")).toBe(true);
+  // The page came after the shell may have drawn the app's address: the shell was asked to draw again.
+  expect(heard).toBeGreaterThan(1);
+  const at = { ...place(), path: "notes/1" };
+  const box = root.ui.surface("board", at) as HTMLElement;
   document.body.append(box);
-  await drawn(box, ".bb-top h1");
-  // V0.2's board: the app's name, the city, the three counts, the notice on its sheet, its signer by the end of their DID.
-  expect(box.querySelector(".bb-top h1")?.textContent).toBe("bulletin");
-  expect(box.querySelector(".bb-city")?.textContent).toBe("测试城");
-  expect([...box.querySelectorAll(".bb-stat b")].map((b) => b.textContent)).toEqual(["12", "1", "1"]);
-  expect(box.querySelector(".bb-note p")?.textContent).toBe("周五停水");
-  expect(box.querySelector(".bb-note footer span")?.textContent).toContain("…klmnop");
-  // Someone who holds no office gets no box to write in and no 撤回.
-  expect(box.querySelector(".bb-compose")).toBeNull();
-  expect(box.querySelector(".bb-off")).toBeNull();
+  await vi.waitFor(() => expect(box.querySelector("#board")?.textContent).toBe("周五停水"));
+  expect(box.querySelector("#board")?.getAttribute("data-sub")).toBe("notes/1");
+  board.set(["周五停水", "明天集市"]);
+  await vi.waitFor(() => expect(box.querySelector("#board")?.textContent).toBe("周五停水 明天集市"));
 
+  await running.dispose();
+  await settle();
+  expect(root.ui.has("board")).toBe(false);
+  expect(box.querySelector("#board")).toBeNull();
+  expect(root.slots.entriesOfSlot("main")).toEqual([]);
+});
+
+test("a page in main keeps its place across a new language and gets a new t; a view not rewritten yet is drawn afresh", async () => {
+  await app("board", { sources: { board: cell([]) } });
+  await root.plugin(client("board", WordsPage));
+  await settle();
+  const box = root.ui.surface("board", place()) as HTMLElement;
+  document.body.append(box);
+  await vi.waitFor(() => expect(box.querySelector("#main")).not.toBeNull());
+  const shown = box.querySelector("#main");
+  globalThis.dispatchEvent(new Event("sibian:l10n"));
+  await settle();
+  expect(seen.mounted).toBe(1);
+  expect(box.querySelector("#main")).toBe(shown);
+  expect(new Set(seen.given).size).toBeGreaterThan(1);
+
+  // The shell shows an app whose page is a view that came with pol: no entry in main, so city.app's, drawn afresh in new words.
+  await app("local", LOCAL);
+  root.ui.surface("local", place());
+  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector("#main")).toBeNull();
+  const old = box.querySelector(".ld-top");
+  globalThis.dispatchEvent(new Event("sibian:l10n"));
+  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBe(old));
+});
+
+/** Kernel services as the standard kit reads them, with what a test changes. */
+class Kernel extends Service {
+  me: string | undefined = "did:zu:me";
+  label = "测试城";
+  state: "up" | "down" = "up";
+  named = new Map<string, string>([["did:zu:ada", "阿达"]]);
+  installed = [{ id: "a1", name: "board", title: "告示板", publisher: "pol", enabled: true }];
+  constructor(ctx: Context) {
+    super(ctx, "kernel");
+    ctx.provide("keys", { did: () => this.me });
+    ctx.provide("city", { now: () => ({ did: "did:zu:city", label: this.label, me: this.me, resident: true, roles: [], loaded: true }) });
+    ctx.provide("apps", { list: () => this.installed });
+    ctx.provide("link", {
+      get state() {
+        return kernel.state;
+      },
+    });
+    ctx.provide("names", { of: (did: string) => this.named.get(did) });
+    const kernel = this;
+  }
+}
+
+test("every component gets the standard kit, and each hook follows only what it reads", async () => {
+  // The kernel's services first, as on the device: the layer reads them as it starts.
+  const kernel = new Context();
+  const k = new Kernel(kernel);
+  await kernel.plugin(ViewService);
+  await kernel.plugin(renderer);
+  await kernel.plugin(locale);
+  await kernel.plugin(UiService);
+  try {
+    const drawn = seen.drawn;
+    await kernel.plugin(
+      guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("board", { sources: { board: cell([]) } }) }, "board"),
+    );
+    await kernel.plugin({
+      name: "kit-ui",
+      inject: ["slots", "model.board"],
+      apply(ctx: Context) {
+        ctx.slots.inject("main", () =>
+          ctx.slots.register({ name: "main", key: "board", locale: "os" }, (p: KitProps) => (
+            <>
+              <Apps {...p} />
+              <Who {...p} />
+            </>
+          )),
+        );
+      },
+    });
+    const at = place();
+    const box = kernel.ui.surface("board", at) as HTMLElement;
+    document.body.append(box);
+    await vi.waitFor(() => expect(box.querySelector("#who")?.textContent).toBe("did:zu:me 测试城 up 阿达 …ghijkl"));
+    expect(box.querySelector("#apps")?.textContent).toBe("告示板");
+
+    // A name changes: what reads it is drawn again; what reads the apps is not.
+    const apps = drawn.apps;
+    k.named.set("did:zu:ada", "阿达达");
+    kernel.emit("names/changed", "did:zu:ada");
+    await vi.waitFor(() => expect(box.querySelector("#who")?.textContent).toContain("阿达达"));
+    // The way to the host, the person, the city: each said by its own event.
+    k.state = "down";
+    kernel.emit("link/state", "down", "up", "");
+    k.label = "新城";
+    kernel.emit("city/changed");
+    await vi.waitFor(() => expect(box.querySelector("#who")?.textContent).toBe("did:zu:me 新城 down 阿达达 …ghijkl"));
+    expect(drawn.apps).toBe(apps);
+    // A record that arrives, with nothing these read: nothing is drawn again.
+    const both = { ...drawn };
+    kernel.emit("store/batch", []);
+    kernel.emit("apps/changed");
+    await settle();
+    expect(drawn).toEqual(both);
+
+    (box.querySelector("#go") as HTMLElement).click();
+    expect(at.went).toEqual(["to:/events/abc"]);
+    (box.querySelector("#say") as HTMLElement).click();
+    await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("好了"));
+  } finally {
+    await kernel.fiber.dispose();
+  }
+});
+
+test("a model's tile goes on its app's tile while the app hands it, and comes off with the app", async () => {
+  const tile = cell<Tile>({ waiting: 2, label: "2 场待审核" });
+  const running = app("board", { sources: {}, tile });
+  await running;
+  expect(root.ui.signals().get("board")).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
+  let told = 0;
+  root.ui.onSignals(() => told++);
+  tile.set({ unread: true });
+  expect(root.ui.signals().get("board")).toEqual({ waiting: 0, label: "", unread: true });
+  expect(told).toBeGreaterThan(0);
+  await running.dispose();
+  expect(root.ui.signals().has("board")).toBe(false);
+});
+
+test("a view that came with pol and was not rewritten yet is drawn in city.app, and goes when its app unloads", async () => {
+  const running = app("local", LOCAL);
+  await running;
+  expect(root.ui.has("local")).toBe(true);
+  const at = place();
+  const box = root.ui.surface("local", at) as HTMLElement;
+  document.body.append(box);
+  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
   (box.querySelector("[data-home]") as HTMLElement).click();
   expect(at.went).toEqual(["home"]);
-
-  await app.dispose();
+  await running.dispose();
   await settle();
-  expect(root.ui.has("bulletin")).toBe(false);
-  expect(box.querySelector(".bb")).toBeNull();
+  expect(root.ui.has("local")).toBe(false);
+  expect(box.querySelector(".ld-top")).toBeNull();
 });
 
-test("a coordinator posts and takes down through the view; the view follows the app", async () => {
-  const api = board(true);
-  await show(api);
-  const box = root.ui.surface("bulletin", place()) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".bb-compose");
-
-  // The app's records change behind the view: the view draws again without being asked.
-  await api.post("明天集市照常");
-  await settle();
-  expect([...box.querySelectorAll(".bb-note p")].map((p) => p.textContent)).toEqual(["明天集市照常", "周五停水"]);
-  // Written here and not yet kept by the city: the sheet says so, in pol's words; the one the city has says nothing.
-  expect([...box.querySelectorAll(".bb-note")].map((note) => note.querySelector(".unsent")?.textContent ?? "")).toEqual([
-    "未发送正在发送",
-    "",
-  ]);
-
-  // 撤回 asks once more on the sheet before it is done.
-  (box.querySelector(".bb-note .bb-off") as HTMLElement).click();
-  await settle();
-  expect(box.querySelector(".bb-ask")?.textContent).toContain("撤回这条告示？");
-  (box.querySelector(".bb-ask [data-yes]") as HTMLElement).click();
-  await settle();
-  expect([...box.querySelectorAll(".bb-note p")].map((p) => p.textContent)).toEqual(["周五停水"]);
-});
-
-test("a day with no notice yet has no 今日告示 count over 暂无告示: the board says it once", async () => {
-  const api = board(false, []);
-  await show(api);
-  const box = root.ui.surface("bulletin", place()) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".bb-stats");
-  expect([...box.querySelectorAll(".bb-stat span")].map((s) => s.textContent)).toEqual(["居民", "今日入城"]);
-  expect(box.querySelector(".bb-notes")?.textContent).toBe("暂无告示");
-  expect(box.textContent).not.toContain("今日告示");
-});
-
-test("a day nobody joined on has no 今日入城 count: a 0 there says nothing", async () => {
-  await show(board(false, [], { joined: 0 }));
-  const box = root.ui.surface("bulletin", place()) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".bb-stats");
-  expect([...box.querySelectorAll(".bb-stat span")].map((s) => s.textContent)).toEqual(["居民"]);
-});
-
-test("今日活动 writes each event's time in its own zone, as 活动 does, with the zone only when the device's differs", async () => {
-  const from = Date.UTC(2026, 10, 18);
-  // 04:00 UTC is 18:00 in Kiritimati, 14 hours ahead of UTC.
-  const start = from + 4 * 3_600_000;
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const events = [
-    { id: "a~far", start, title: "远方", tz: "Pacific/Kiritimati" },
-    { id: "a~home", start, title: "本地", tz: here },
-    { id: "a~none", start, title: "无时区" },
-    { id: "a~odd", start, title: "怪时区", tz: "Mars/Olympus" },
-    { id: "a~on", start: from - 3_600_000, title: "通宵", tz: "Pacific/Kiritimati" },
-  ];
-  await show(board(false, [], { from, to: from + 86_400_000, events }));
-  const box = root.ui.surface("bulletin", place()) as HTMLElement;
-  document.body.append(box);
-  await drawn(box, ".bb-evs");
-  const times = [...box.querySelectorAll(".bb-evs time")].map((x) => x.textContent ?? "");
-  expect(times[0]).toBe("18:00 (GMT+14:00)");
-  // The device's own zone, no zone, a zone no one knows: the device's time, with no zone written.
-  const local = new Date(start);
-  const hm = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
-  expect(times.slice(1, 4)).toEqual([hm, hm, hm]);
-  expect(times[4]).toBe("进行中");
-});
-
-test("a view that came with pol is drawn only for an app pol published: another publisher's app showing 「clock」 gets no built-in page", async () => {
-  const SOMEONE = "did:zu:someone";
-  // What the roster says of the apps installed here (packages/device apps.ts): a resident's 水钟 under its own short
-  // name, a resident's app that took pol's short name, and pol's own.
-  const installed = [
-    { id: "a1", name: "water", publisher: SOMEONE, title: "水钟", enabled: true },
-    { id: "a2", name: "clock", publisher: SOMEONE, title: "水钟", enabled: true },
-  ];
-  root.provide("apps", { list: () => installed });
-  const showClock = (name: string) =>
-    root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("clock", {}) }, name));
-
-  const water = showClock("water");
-  await water;
-  expect(root.ui.has("water")).toBe(false);
-  expect(root.ui.surface("water", place())).toBeUndefined();
-  await water.dispose();
-
-  const borrowed = showClock("clock");
-  await borrowed;
-  expect(root.ui.has("clock")).toBe(false);
-  await borrowed.dispose();
-
-  // pol's 水钟, and a row of pol's own tree (no installed app goes by its name), are drawn with the view.
-  installed.splice(0, installed.length, { id: "a3", name: "clock", publisher: "pol", title: "水钟", enabled: true });
-  const own = showClock("clock");
-  await own;
-  expect(root.ui.has("clock")).toBe(true);
-  await own.dispose();
-  await show(board(false), "app-bulletin");
-  expect(root.ui.has("app-bulletin")).toBe(true);
-});
-
-test("an app whose view did not come with pol has no place here, and the box is one", async () => {
-  await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("unknown-view", {}) }, "other"));
+test("an app whose view did not come with pol and that registers no page has no place here, and the box is one", async () => {
+  await app("other", {});
   expect(root.ui.has("other")).toBe(false);
   expect(root.ui.surface("other", place())).toBeUndefined();
-  await show(board(false));
-  expect(root.ui.surface("bulletin", place())).toBe(root.ui.surface("bulletin", place()));
+  await app("board", { sources: { board: cell([]) } });
+  await root.plugin(client("board", () => <p />));
+  await settle();
+  expect(root.ui.surface("board", place())).toBe(root.ui.surface("board", place()));
 });

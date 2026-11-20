@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+//
+// 布告栏's interface plugin on dsh's registry (client/index.ts): it comes up
+// once the app hands its model, registers the app's page under its name in
+// `main`, says what an action throws in the person's words (here English),
+// and stops, its page with it, when the app unloads.
+
+import { cell } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import { ViewService } from "@pol/device";
+import type { Place } from "@pol/ui";
+import { UiService } from "@pol/ui";
+import * as locale from "@pol/ui/locale";
+import * as renderer from "@pol/ui/renderer";
+import { applyLanguages } from "@pol/ui/words";
+import { Context } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
+import * as client from "../src/client/index.ts";
+import type { Board, BulletinModel } from "../src/model.ts";
+
+vi.hoisted(() => {
+  globalThis.localStorage?.clear();
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+
+let root: Context;
+afterEach(async () => {
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+});
+
+const DAY = Date.UTC(2026, 10, 18);
+const BOARD: Board = {
+  city: { id: "did:zu:city", name: "测试城" },
+  can: true,
+  residents: 3,
+  notices: [{ id: "did:zu:ada~1", by: "did:zu:ada", at: DAY, body: { text: "周五停水" }, pending: false }],
+  programs: [],
+  today: { from: DAY, to: DAY + 86_400_000, events: [], joined: 0, posted: 1 },
+};
+
+test("the plugin comes up with the app's model, draws its page in main, says a refusal in the person's words, and goes with the app", async () => {
+  await applyLanguages(["en"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  await root.plugin(UiService);
+  // The plugin is there before the app: it waits for the model.
+  await root.plugin(client);
+  expect(root.ui.has("bulletin")).toBe(false);
+
+  const model: BulletinModel = {
+    sources: { board: cell(BOARD) },
+    post: async () => true,
+    takeDown: async () => {
+      throw new Error("仅协调者可张贴告示");
+    },
+  };
+  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("bulletin", model) }, "bulletin"));
+  await app;
+  await vi.waitFor(() => expect(root.ui.has("bulletin")).toBe(true));
+  const place: Place = { path: "", go: () => {}, to: () => {}, home: () => {} };
+  const box = root.ui.surface("bulletin", place) as HTMLElement;
+  document.body.append(box);
+  await vi.waitFor(() => expect(box.querySelector(".bb-off")).not.toBeNull(), { timeout: 5000 });
+  (box.querySelector(".bb-off") as HTMLElement).click();
+  await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
+  (box.querySelector("[data-yes]") as HTMLElement).click();
+  await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators can post notices"));
+
+  await app.dispose();
+  await vi.waitFor(() => expect(box.querySelector(".bb")).toBeNull());
+  expect(root.ui.has("bulletin")).toBe(false);
+  expect(root.slots.entriesOfSlot("main")).toEqual([]);
+});

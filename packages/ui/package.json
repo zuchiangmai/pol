@@ -7,6 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./locale": "./src/locale.ts",
+    "./kit": "./src/kit.tsx",
+    "./testing": "./src/testing.ts",
     "./renderer": "./src/renderer.ts",
     "./modules": "./src/modules.ts",
     "./v02/ui": "./src/v02/lib/ui.js",
@@ -26,6 +28,7 @@
     "@noble/curves": "2.4.0",
     "@pol/app-kit": "*",
     "@pol/boot": "*",
+    "@pol/device": "*",
     "@pol/ui-kit": "*",
     "@pol/upgrade": "*",
     "@pol/zu": "*",
@@ -42,7 +45,6 @@
     "zustand": "4.4.7"
   },
   "devDependencies": {
-    "@pol/device": "*",
     "@pol/ui-layout": "*",
     "@testing-library/react": "16.3.3",
     "@types/react": "19.3.0",

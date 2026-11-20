@@ -1,11 +1,12 @@
-// What 水钟 hands to its view: the measurements, kept on this device only,
-// at most CLOCK_KEEP, each page opening once, and forgotten on clear.
+// 水钟's model, driven as its interface plugin drives it: the measurements,
+// kept on this device only, at most CLOCK_KEEP, each page opening once, and
+// forgotten on clear; its log source the same list until it changes.
 
 import { start } from "@pol/app-kit/testing";
-import { CLOCK_KEEP, type ClockEntry, type ClockLog } from "@pol/app-kit/views/clock";
 import { expect, test } from "vitest";
 import * as clock from "../src/index.ts";
 import { entryOf, logOf } from "../src/log.ts";
+import { CLOCK_KEEP, type ClockEntry, type ClockModel } from "../src/model.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
 
@@ -13,10 +14,10 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-const logOn = (device: ReturnType<typeof start>): ClockLog => {
-  const shown = device.shown();
-  expect(shown?.view).toBe("clock");
-  return shown?.api as ClockLog;
+/** The model, with the reading of its log source as `list()`. */
+const logOn = (device: ReturnType<typeof start>) => {
+  const model = device.model<ClockModel>("clock");
+  return { ...model, list: () => model.sources.log.getSnapshot(), subscribe: model.sources.log.subscribe };
 };
 
 /** A device's ctx.data that already holds `kept`, for a run of the app that reads what an earlier one left. */
@@ -37,7 +38,7 @@ const boot = (at: number): ClockEntry => ({
   env: { screen: [390, 844, 2.625] },
 });
 
-test("a measurement is kept on the device, as it was given, and the view hears of it", async () => {
+test("a measurement is kept on the device, as it was given, and the page hears of it", async () => {
   const device = start(clock, { now: NOW });
   const log = logOn(device);
   expect(log.list()).toEqual([]);
@@ -51,18 +52,27 @@ test("a measurement is kept on the device, as it was given, and the view hears o
   expect(device.records()).toHaveLength(0);
   expect(device.kept.has("clock/log\u0000all")).toBe(true);
 
-  // Another run of the app on the same device reads what was kept.
+  // Another run of the app on the same device reads what was kept; the opening in it is counted already.
   const read = logOf(deviceWith(new Map(device.kept)) as never);
   await settle();
-  expect(read.list()).toHaveLength(2);
-  expect(read.has(NOW - 9000)).toBe(true);
+  expect(read.sources.log.getSnapshot()).toHaveLength(2);
+  expect(await read.add(boot(NOW - 9000))).toBe(false);
+});
+
+test("the log is the same list until a measurement is kept or the log is cleared", async () => {
+  const log = logOn(start(clock, { now: NOW }));
+  await settle();
+  const first = log.list();
+  expect(log.list()).toBe(first);
+  expect(await log.add({ kind: "probe", at: NOW, rtt: 42 })).toBe(true);
+  const next = log.list();
+  expect(next).not.toBe(first);
+  expect(log.list()).toBe(next);
 });
 
 test("one page opening is counted once, even after a clear", async () => {
   const log = logOn(start(clock, { now: NOW }));
-  expect(log.has(NOW)).toBe(false);
   expect(await log.add(boot(NOW))).toBe(true);
-  expect(log.has(NOW)).toBe(true);
   expect(await log.add(boot(NOW))).toBe(false);
   await log.clear();
   expect(log.list()).toEqual([]);
@@ -107,7 +117,7 @@ test("a kept list that is not the app's is read as empty, and what it cannot par
   ]);
   const log = logOf(deviceWith(kept) as never);
   await settle();
-  expect(log.list()).toEqual([{ kind: "probe", at: NOW }]);
+  expect(log.sources.log.getSnapshot()).toEqual([{ kind: "probe", at: NOW }]);
 });
 
 test("with no way to the city, measurements are kept all the same", async () => {

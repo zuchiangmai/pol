@@ -18,6 +18,7 @@
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
+import { isModel, type Source, type Tile } from "@pol/app-kit";
 import type { AppsService, CityService, CityView, FileService, KeyService, NameService, RecordClient, ViewService } from "@pol/device";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
@@ -26,6 +27,7 @@ import { shortName, signalled } from "./os.ts";
 import { type Said, type Sayer, SheetHost, sayer, Toast } from "./overlay.tsx";
 import { Root, type Shown } from "./root.tsx";
 import { withSaid } from "./said/index.ts";
+import { filesOf, namesOf, standardSources } from "./standard.ts";
 import { backdrop } from "./v02/lib/sheet-core.js";
 import { VERSION } from "./version.ts";
 import { VIEWS } from "./views/index.ts";
@@ -80,8 +82,6 @@ interface Entry {
 const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
 /** How long a sheet takes to slide away (V0.2's style.css). */
 const SHEET_MS = 220;
-/** The publisher of the apps that come with pol (packages/app-workshop POL). A resident's listing is published under their DID. */
-const POL = "pol";
 
 /** pol's view of the city in V0.2's shape (os.ts). */
 function cityOf(view: CityView): OsCity | null {
@@ -178,6 +178,10 @@ export class UiService extends Service {
       {
         name: "root",
         children: {
+          // dsh's ui-layout's two: the page (an app rewritten after dsh registers its own under its name) and what lies over it.
+          main: { kind: "keyed", scope: "root" },
+          "shell.overlay": { kind: "list", scope: "root" },
+          // The views that came with pol and were not rewritten yet, and what lies over them (their line, their sheets).
           "city.app": { kind: "keyed", scope: "root" },
           "city.overlay": { kind: "list", scope: "root" },
           // A resident's public page (/@name): whichever app shows a reader for it (园地's garden.read).
@@ -197,6 +201,19 @@ export class UiService extends Service {
     globalThis.addEventListener?.("sibian:l10n", reworded);
 
     const toast = (text: string, bad = false): void => line.say(text, bad);
+
+    // The standard kit every component is given (dsh.ts GlobalStandardProps): the kernel's readings as sources
+    // (standard.ts), and the action this layer owns, saying a line. Moving to an address (`go`) is ui-layout's.
+    registry.provideRoot({
+      hooks: standardSources(ctx),
+      keyedHooks: { name: namesOf(ctx), file: filesOf(ctx) },
+      props: { toast },
+    });
+    // An app's page in `main` comes or goes after the shell drew the app's address: the shell is asked to draw again
+    // (it listens to ctx.views), and then finds the page here (has) or draws what it draws for an app with none.
+    ctx.on("slots/changed", (key) => {
+      if (key === "main") (ctx.views as ViewService).refresh();
+    });
 
     // Sheets, as V0.2's overlay made them: the opener's HTML in a node kept here, one entry in city.overlay each.
     const sheets = new Map<string, Set<() => void>>();
@@ -371,13 +388,8 @@ export class UiService extends Service {
     const views = registry as unknown as ViewRegistry;
     const pol = ctx.views as ViewService;
     const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;
-    // A view that came with pol is drawn only for an app that came with pol: a row of pol's own tree (no installed
-    // app goes by the plugin's name), or an installed app pol published (packages/device apps.ts Installed.publisher,
-    // market.ts appId). A plugin is known here by its name only, the short name of an installed app, which apps by
-    // other publishers may share: when any running app of that name is not pol's, the view is not drawn with its api,
-    // whatever view it names, and the shell draws the app's own page.
-    const ours = (plugin: string): boolean =>
-      (apps()?.list() ?? []).filter((a) => a.name === plugin && a.enabled !== false).every((a) => a.publisher === POL);
+    // Only a row of pol's own tree or an app pol published hands anything to the page: the door refuses the rest
+    // (packages/device views.ts show).
     const sync = (): void => {
       const now = new Map(pol.shown().map((s) => [keyOf(s.plugin, s.view), s]));
       for (const [key, entry] of m.entries) {
@@ -394,7 +406,7 @@ export class UiService extends Service {
       }
       for (const [key, s] of now) {
         const view = VIEWS.get(s.view);
-        if (m.entries.has(key) || !view || !ours(s.plugin)) continue;
+        if (m.entries.has(key) || !view) continue;
         const page = view.slot === undefined;
         if (page && [...m.entries.values()].some((e) => e.page && e.plugin === s.plugin)) {
           ctx.logger("ui").warn(`${s.plugin} shows ${s.view} as its page, and has a page already`);
@@ -425,12 +437,39 @@ export class UiService extends Service {
     sync();
     pol.watch(sync);
 
+    // A model's tile (app-kit Model.tile): what it says goes on the app's desktop tile, as what an old view said
+    // through os.waiting and os.unread did. It is read for as long as the app hands its model.
+    const tiles = new Map<string, { readonly tile: Source<Tile>; readonly off: () => void }>();
+    const onTile = (plugin: string, said: Tile): void => {
+      signal(plugin, { waiting: said.waiting ?? 0, ...(said.label === undefined ? {} : { label: said.label }) });
+      signal(plugin, { unread: said.unread === true });
+    };
+    const syncTiles = (): void => {
+      const now = new Map<string, Source<Tile>>();
+      for (const s of pol.shown()) if (isModel(s.api) && s.api.tile) now.set(s.plugin, s.api.tile);
+      for (const [plugin, held] of tiles) {
+        if (now.get(plugin) === held.tile) continue;
+        held.off();
+        tiles.delete(plugin);
+        const left = new Map(signals.getSnapshot());
+        if (left.delete(plugin)) signals.set(left);
+      }
+      for (const [plugin, tile] of now) {
+        if (tiles.has(plugin)) continue;
+        onTile(plugin, tile.getSnapshot());
+        tiles.set(plugin, { tile, off: tile.subscribe(() => onTile(plugin, tile.getSnapshot())) });
+      }
+    };
+    syncTiles();
+    pol.watch(syncTiles);
+
     ctx.effect(
       () => () => {
         line.stop();
         globalThis.removeEventListener?.("sibian:l10n", reworded);
         unwatch?.();
         for (const entry of m.entries.values()) entry.off();
+        for (const held of tiles.values()) held.off();
         m.unmount?.();
         m.root?.remove();
         m.portals?.remove();
@@ -439,8 +478,9 @@ export class UiService extends Service {
     );
   }
 
-  /** Whether this app's page is a view that came with pol. */
+  /** Whether this app has a page here: its own entry in `main`, or a view that came with pol. */
   has(plugin: string): boolean {
+    if (this.ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === plugin)) return true;
     return [...this.m.entries.values()].some((entry) => entry.page && entry.plugin === plugin);
   }
 

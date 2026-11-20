@@ -3,22 +3,16 @@
 // What an app's methods throw, said in the person's language (src/said): the
 // api an app hands its view is handed on with its methods wrapped, and an
 // error's sentence is looked up in the app's own domain, then V0.2's "os",
-// V0.2's server replies, then pol's own. Through the shell, a view's toast says
-// the app's refusal in English for a person who reads English.
+// V0.2's server replies, then pol's own. (Through the page, 布告栏's refusal said
+// in English: market/bulletin/test/client.test.tsx.)
 //
 // The language is pinned before the modules that read it are loaded: English first.
 
 import { join } from "node:path";
 import { malformed, NOT_YET, notYet, refusal } from "@pol/app-kit";
-import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
-import { guarded } from "@pol/boot/sandbox";
-import { sentenceOf, ViewService } from "@pol/device";
-import { Context } from "cordis";
+import { sentenceOf } from "@pol/device";
 import { beforeAll, expect, test, vi } from "vitest";
 import { shellWords } from "../../../scripts/shell-words.ts";
-import { type Place, UiService } from "../src/index.ts";
-import * as locale from "../src/locale.ts";
-import * as renderer from "../src/renderer.ts";
 import { sayError, withSaid } from "../src/said/index.ts";
 import { bootL10n } from "../src/v02/l10n/load.js";
 import { applyLanguages } from "../src/words.ts";
@@ -146,46 +140,3 @@ test("pol's own sentences an error may carry are written out for their translati
 });
 
 // ---- through the shell ----
-
-function board(): BulletinBoard {
-  const notices: BoardNotice[] = [
-    { id: "a~1", by: "did:zu:abcdefghijklmnop", at: Date.UTC(2026, 10, 18, 4), body: { text: "周五停水" }, pending: false },
-  ];
-  return {
-    me: "did:zu:me",
-    city: () => ({ id: "did:zu:city", name: "测试城" }),
-    can: () => true,
-    programs: () => [],
-    load: () => {},
-    count: () => 12,
-    notices: () => notices,
-    today: () => ({ from: 0, to: 1, events: [], joined: 1, posted: 1 }),
-    watch: () => () => {},
-    post: async () => true,
-    takeDown: async () => {
-      throw new Error("仅协调者可张贴告示");
-    },
-  };
-}
-
-test("a view shows what the app threw in the person's language: 布告栏's refusal, in English", async () => {
-  const ctx = new Context();
-  await ctx.plugin(ViewService);
-  await ctx.plugin(renderer);
-  await ctx.plugin(locale);
-  await ctx.plugin(UiService);
-  try {
-    await ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("bulletin", board()) }, "bulletin"));
-    const place: Place = { path: "", go: () => {}, to: () => {}, home: () => {} };
-    const box = ctx.ui.surface("bulletin", place) as HTMLElement;
-    document.body.append(box);
-    await vi.waitFor(() => expect(box.querySelector(".bb-off")).not.toBeNull(), { timeout: 5000 });
-    (box.querySelector(".bb-off") as HTMLElement).click();
-    await vi.waitFor(() => expect(box.querySelector("[data-yes]")).not.toBeNull());
-    (box.querySelector("[data-yes]") as HTMLElement).click();
-    await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("Only coordinators can post notices"));
-  } finally {
-    await ctx.fiber.dispose();
-    document.body.replaceChildren();
-  }
-});

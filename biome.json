@@ -18,7 +18,9 @@
       "!apps/web/src/passport.css",
       "!apps/web/src/tokens.css",
       "!packages/ui/src/**/*.css",
-      "!packages/client/ui-kit/src/**/*.css"
+      "!packages/client/ui-kit/src/**/*.css",
+      "!market/*/src/client/**/*.css",
+      "!market/*/test/screens/*.html"
     ]
   },
   "formatter": {

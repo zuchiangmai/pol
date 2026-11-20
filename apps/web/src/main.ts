@@ -174,7 +174,7 @@ const cityName = (): string => cityShown || tShell("本城");
 /** What the city says it is, from its card: the host's word at first, the signed card once it is read; empty when it says nothing. */
 let cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about.trim() : "";
 progress(0.3);
-/** A moment of this opening, for 水钟 to read (V0.2's names: packages/ui/src/v02/lib/perf.js). Marked once. */
+/** A moment of this opening, for 水钟 to read (V0.2's names: market/clock/src/client/perf.ts). Marked once. */
 function moment(name: "boot" | "desk"): void {
   try {
     if (performance.getEntriesByName(`sibian:${name}`).length === 0) performance.mark(`sibian:${name}`);

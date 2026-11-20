@@ -10,6 +10,9 @@
 //   ui-layout    where the page is and the moves between pages: ctx.layout, the root's usePanelInfo and go;
 //                pages register their addresses with it (packages/client/ui-layout)
 //   ui           the React layer: what apps show, drawn in one box (packages/ui service.ts)
+//
+// The interface plugins of pol's apps have no row here: the roster adds one
+// beside an installed app's row, from the page's module table (modules.ts).
 
 import type { Layer } from "@pol/boot";
 

@@ -1,0 +1,147 @@
+// The standard kit's sources (dsh's GlobalStandardProps, declared in dsh.ts):
+// the kernel's services as they are read today, and the events that say a
+// reading changed, made into sources. The kernel's services are not changed
+// for this (zumind 0160 plan 5.4); the React layer puts these on the root with
+// `ctx.slots.provideRoot` (service.ts), and every component gets `useMe`,
+// `useCity`, `useApps`, `useLink`, and the keyed `useName(did)` and
+// `useFile(cid, type)`.
+//
+// Each source is read again only on the events of what it reads, and keeps
+// the same reference while the reading is the same: a record that arrives
+// does not draw again every component on the page.
+
+import { cell, type Source } from "@pol/app-kit";
+import type { AppsService, CityService, FileService, KeyService, LinkService, NameService } from "@pol/device";
+import { shortName } from "@pol/device";
+import type { Context, Events } from "cordis";
+import type { AppEntry, CityNow, LinkNow, Me } from "./dsh.ts";
+import { appTitle } from "./words.ts";
+
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A source over a reading: read now, and again when one of `events` happens; set only when the reading differs
+ * (`same`), so its snapshot is the same reference between changes. Listening is an effect of `ctx`'s fiber.
+ */
+export function sourceOf<T>(
+  ctx: Context,
+  read: () => T,
+  events: readonly (keyof Events)[],
+  same: (a: T, b: T) => boolean = sameJson,
+): Source<T> {
+  const value = cell(read());
+  const again = (): void => {
+    const next = read();
+    if (!same(next, value.getSnapshot())) value.set(next);
+  };
+  for (const event of events) ctx.on(event, again);
+  return { getSnapshot: value.getSnapshot, subscribe: value.subscribe };
+}
+
+/** The four fixed sources of the standard kit. */
+export function standardSources(ctx: Context): {
+  readonly me: Source<Me>;
+  readonly city: Source<CityNow>;
+  readonly apps: Source<readonly AppEntry[]>;
+  readonly link: Source<LinkNow>;
+} {
+  const keys = (): KeyService | undefined => ctx.get("keys") as KeyService | undefined;
+  const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded"]);
+  const city = sourceOf(ctx, (): CityNow => {
+    const now = (ctx.get("city") as CityService | undefined)?.now();
+    return now
+      ? { did: now.did, name: now.label, loaded: now.loaded, resident: now.resident, roles: now.roles }
+      : { did: "", name: "", loaded: true, resident: false, roles: [] };
+  }, ["city/changed", "keys/loaded"]);
+  const apps = sourceOf(
+    ctx,
+    (): readonly AppEntry[] =>
+      ((ctx.get("apps") as AppsService | undefined)?.list() ?? []).map((a) => ({
+        id: a.id,
+        name: a.name,
+        title: appTitle(a.name, a.title),
+        publisher: a.publisher,
+        enabled: a.enabled !== false,
+      })),
+    ["apps/changed", "locale/change"],
+  );
+  const link = sourceOf(ctx, (): LinkNow => (ctx.get("link") as LinkService | undefined)?.state ?? "down", ["link/state"]);
+  return { me, city, apps, link };
+}
+
+/**
+ * `useName(did)`: what a person is called (ctx.names), else the end of their DID. One source for each person asked
+ * for, the same while it lives (dsh asks a keyed resolver for that), told when ctx.names says that person's name changed.
+ */
+export function namesOf(ctx: Context): (did: string) => Source<string> {
+  const display = (did: string): string => (ctx.get("names") as NameService | undefined)?.of(did) ?? shortName(did);
+  const sources = new Map<string, ReturnType<typeof cell<string>>>();
+  ctx.on("names/changed", (did) => sources.get(did)?.set(display(did)));
+  return (did) => {
+    let source = sources.get(did);
+    if (!source) {
+      source = cell(display(did));
+      sources.set(did, source);
+    }
+    return source;
+  };
+}
+
+/**
+ * `useFile(cid, type)`: an address for a file, made from the bytes on this device (fetched from the host first when
+ * they are not here: ctx.files.show). The address is made when a component first listens and released when the
+ * last one stops; a file that could not be had is asked for again when ctx.files says it changed.
+ */
+export function filesOf(ctx: Context): (cid: string, type?: string) => Source<string | undefined> {
+  const files = (): FileService | undefined => ctx.get("files") as FileService | undefined;
+  const live = new Map<string, { readonly source: Source<string | undefined>; readonly retry: () => void }>();
+  ctx.on("files/changed", (cid) => {
+    for (const [key, held] of live) if (key.startsWith(`${cid}\u0000`)) held.retry();
+  });
+  return (cid, type = "application/octet-stream") => {
+    const key = `${cid}\u0000${type}`;
+    const held = live.get(key);
+    if (held) return held.source;
+    const url = cell<string | undefined>(undefined);
+    let listeners = 0;
+    let release: (() => void) | undefined;
+    let asking = false;
+    const ask = (): void => {
+      if (asking || release || listeners === 0) return;
+      asking = true;
+      void files()
+        ?.show(cid, type)
+        .then(
+          (shown) => {
+            if (!shown) return;
+            if (listeners === 0) return shown.release();
+            release = shown.release;
+            url.set(shown.url);
+          },
+          () => undefined,
+        )
+        .finally(() => {
+          asking = false;
+        });
+    };
+    const source: Source<string | undefined> = {
+      getSnapshot: url.getSnapshot,
+      subscribe(listener) {
+        listeners += 1;
+        const off = url.subscribe(listener);
+        ask();
+        return () => {
+          off();
+          listeners -= 1;
+          if (listeners > 0) return;
+          release?.();
+          release = undefined;
+          url.set(undefined);
+          live.delete(key);
+        };
+      },
+    };
+    live.set(key, { source, retry: ask });
+    return source;
+  };
+}

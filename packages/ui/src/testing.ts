@@ -1,8 +1,50 @@
-// For a view's test: an `os` that answers everything a view may ask (os.ts),
-// with nothing behind it. A test gives only the members it looks at; a member
-// added to ViewOs later is answered here and breaks no test.
+// For a view's test. A component registered after DeepSeek Harness is drawn
+// with the props its registration would give it: `hookOf` makes a selector
+// hook of a source (or of a plain value), as dsh's renderer does, and
+// `standardKit` is the standard kit with nothing behind it, each member a
+// test may give its own. A view that came with pol and was not rewritten yet
+// gets `standInOs`: an `os` that answers everything such a view may ask
+// (os.ts). A test gives only the members it looks at; a member added later is
+// answered here and breaks no test.
 
+import type { Source } from "@pol/app-kit/source";
+import { useSyncExternalStore } from "react";
+import type { SourceHook, StandardKit } from "./dsh.ts";
 import type { OsCity, ViewOs } from "./os.ts";
+
+const still = (): (() => void) => () => {};
+
+/** A selector hook over `source`, as dsh's renderer binds a source given in `inject().hooks`; a plain value never changes. */
+export function hookOf<T>(source: Source<T> | T): SourceHook<T> {
+  const s: Source<T> =
+    source !== null && typeof source === "object" && "getSnapshot" in source && "subscribe" in source
+      ? (source as Source<T>)
+      : { getSnapshot: () => source as T, subscribe: still };
+  return (pick) => pick(useSyncExternalStore(s.subscribe, s.getSnapshot));
+}
+
+/**
+ * The standard kit (dsh.ts GlobalStandardProps) as a view's test gives it: nobody here, no city, no apps; `over` for
+ * the rest. With it, `renderSlot` for a component that declared no places (dsh gives every component one).
+ */
+export function standardKit(over: Partial<StandardKit> = {}): StandardKit & { readonly renderSlot: object } {
+  return {
+    renderSlot: () => null,
+    useMe: hookOf({ did: undefined }),
+    useCity: hookOf({ did: "", name: "", loaded: true, resident: false, roles: [] }),
+    useApps: hookOf([]),
+    useLink: hookOf("up" as const),
+    useName: ((did: string, pick?: unknown) => {
+      const name = did.length > 10 ? `…${did.slice(-6)}` : did;
+      return typeof pick === "function" ? (pick as (v: string) => unknown)(name) : name;
+    }) as StandardKit["useName"],
+    useFile: () => undefined,
+    go: () => {},
+    toast: () => {},
+    renderFactorySlot: () => null,
+    ...over,
+  };
+}
 
 const none = (): (() => void) => () => {};
 

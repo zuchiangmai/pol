@@ -76,7 +76,7 @@ const t = (src: string, v: Record<string, unknown> = {}) => {
   document.title = name;
   document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", name);
 }
-/* 性能的时间标记：加载页开始画、让开（sibian:landing、sibian:landed，见 lib/perf.js） */
+/* 性能的时间标记：加载页开始画、让开（sibian:landing、sibian:landed，见 market/clock/src/client/perf.ts） */
 const mark = (name: string) => {
   try {
     performance.mark("sibian:" + name);

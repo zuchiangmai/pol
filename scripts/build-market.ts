@@ -29,7 +29,7 @@ export interface Built {
 
 const ROOT = join(import.meta.dirname, "..", "market");
 
-/** Bundles one app's src/index.ts and wraps it as a factory. */
+/** Bundles one app's src/index.ts (its object layer, not its interface in src/client/) and wraps it as a factory. */
 export async function buildApp(dir: string): Promise<Built> {
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
     version: string;
@@ -48,6 +48,9 @@ export async function buildApp(dir: string): Promise<Built> {
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
   const chunk = outputs.find((o) => o.type === "chunk");
   if (!chunk || outputs.length !== 1) throw new Error(`${dir}: expected one chunk`);
+  // An app's interface plugin (src/client/) came with pol and runs on the page: it is never in what the workshop takes.
+  const client = chunk.moduleIds.find((id) => id.startsWith(join(dir, "src", "client")));
+  if (client) throw new Error(`${dir}: its object layer imports ${client}, which is its interface's`);
   const code = `(require) => {\nconst module = { exports: {} };\nlet exports = module.exports;\n${chunk.code}\nreturn module.exports;\n}`;
   const { name = "", title = "", summary = "", category = "工具", icon = "a-sheet", color = "blue" } = pkg.pol;
   return {

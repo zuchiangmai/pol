@@ -1,10 +1,17 @@
-// What 布告栏 hands to the view that came with pol (V0.2's board): the city,
-// its notices, and today, read from the records on this device and kept in
-// memory, so the view never waits. The app's compartment has no clock, no
-// timer and no network; the time is ctx.clock's.
+// 布告栏's model: the city, its notices and today, read from the records on
+// this device into one source (model.ts Board), and the two things a
+// coordinator does. The app's compartment has no clock, no timer and no
+// network; the time is ctx.clock's.
+//
+// It reads when the app comes up, and again whenever records change here.
+// Only that first reading may ask the city's host for the city's chain
+// (ctx.city.refresh); a reading again reads this device alone
+// (ctx.city.settled): bringing it in line with the host is the sync service's
+// work. A part of the board that did not change keeps its reference, so a
+// component that picks it is not drawn again.
 
-import { type AppContext, type Item, newKey, type PAGE_SERVICES, type RecordType, readCalendar, readV02 } from "@pol/app-kit";
-import { type BoardCity, type BoardDay, type BoardNotice, type BulletinBoard, NOTICE_MAX } from "@pol/app-kit/views/bulletin";
+import { type AppContext, cell, type Item, newKey, type PAGE_SERVICES, type RecordType, readCalendar, readV02 } from "@pol/app-kit";
+import { type Board, type BoardDay, type BoardNotice, type BulletinModel, NOTICE_MAX } from "./model.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -29,25 +36,97 @@ export function textOf(body: NoticeBody): string {
   return [body.title ?? "", body.text].filter((part) => part.trim() !== "").join("\n");
 }
 
-interface Read {
-  readonly city: BoardCity;
-  readonly coordinators: ReadonlySet<string>;
-  readonly residents: number;
-  readonly notices: readonly BoardNotice[];
-  readonly events: BoardDay["events"];
-  readonly joined: number;
-  /** The record key of each notice shown, by the id the view knows it by. */
-  readonly keys: ReadonlyMap<string, string>;
+const EMPTY: Board = {
+  city: null,
+  can: false,
+  residents: 0,
+  notices: [],
+  programs: [],
+  today: { from: 0, to: 0, events: [], joined: 0, posted: 0 },
+};
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+export function kept(was: Board, next: Board): Board {
+  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+  const board: Board = {
+    city: keep(was.city, next.city),
+    can: next.can,
+    residents: next.residents,
+    notices: keep(was.notices, next.notices),
+    programs: keep(was.programs, next.programs),
+    today: keep(was.today, next.today),
+  };
+  return (Object.keys(board) as (keyof Board)[]).every((k) => board[k] === was[k]) ? was : board;
 }
 
-export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoard {
-  const listeners = new Set<() => void>();
-  let read: Read | undefined;
+export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinModel {
+  const board = cell(EMPTY);
+  /** The record key of each notice shown, by the id the board shows it under. */
+  let keys: ReadonlyMap<string, string> = new Map();
+  let coordinators: ReadonlySet<string> = new Set();
+  let opened = false;
   let reading = false;
   let again = false;
 
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
+  const read = async (): Promise<Board> => {
+    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
+    opened = true;
+    const now = ctx.clock.now();
+    const [from, to] = dayOf(now, ctx.clock.zone());
+    coordinators = new Set(view.holders.coordinator);
+    const v02 = await readV02(ctx.store, view.did, ["notice/post", "ev/*"]);
+    const [real, calendar, roles] = await Promise.all([
+      Notices.list(ctx.store, { to: view.did }),
+      readCalendar(ctx.store, view, v02),
+      ctx.store.query({ type: "city/role", to: view.did }),
+    ]);
+    // The notices V0.2 showed stay up, as the city keeps them (kinds/v02.ts), until their coordinator posts them again.
+    const shown = v02
+      .with(Notices, real)
+      .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
+      .sort((a, b) => b.at - a.at);
+    const ids = new Map<string, string>();
+    const notices = shown.map((n): BoardNotice => {
+      const id = `${n.by}~${n.key}`;
+      if (n.archived === true) return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: false, archived: true };
+      ids.set(id, n.key);
+      return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
+    });
+    keys = ids;
+    // Today's events: those that start today, and those that started before and have not ended.
+    const events = calendar
+      .filter((e) => e.standing === "on")
+      .filter((e) => (e.body.start >= from && e.body.start < to) || (e.body.start < from && (e.body.end ?? e.body.start) > now))
+      .map((e) => ({ id: e.ref, start: e.body.start, title: e.body.title, tz: e.body.tz ?? "" }));
+    // New residents today: each person once, by the earliest record in which someone else admitted them.
+    const residents = new Set(view.residents);
+    const first = new Map<string, number>();
+    for (const held of roles) {
+      const body = (held.body ?? {}) as { who?: unknown; kind?: unknown; ok?: unknown };
+      const who = typeof body.who === "string" ? body.who : undefined;
+      if (who === undefined || body.kind !== "resident" || body.ok !== true || held.header.by === who || !residents.has(who)) continue;
+      const at = Number(held.header.at);
+      const had = first.get(who);
+      if (had === undefined || at < had) first.set(who, at);
+    }
+    const today: BoardDay = {
+      from,
+      to,
+      events,
+      joined: [...first.values()].filter((at) => at >= from && at < to).length,
+      posted: notices.filter((n) => n.at >= from && n.at < to).length,
+    };
+    const me = view.me;
+    return {
+      city: { id: view.did, name: view.label },
+      can: me !== undefined && coordinators.has(me),
+      residents: view.residents.length,
+      notices,
+      programs: [],
+      today,
+    };
   };
 
   const load = async (): Promise<void> => {
@@ -58,58 +137,10 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoar
     }
     reading = true;
     try {
-      const view = await ctx.city.refresh();
-      const now = ctx.clock.now();
-      const [from, to] = dayOf(now, ctx.clock.zone());
-      const coordinators = new Set(view.holders.coordinator);
-      const v02 = await readV02(ctx.store, view.did, ["notice/post", "ev/*"]);
-      const [real, calendar, roles] = await Promise.all([
-        Notices.list(ctx.store, { to: view.did }),
-        readCalendar(ctx.store, view, v02),
-        ctx.store.query({ type: "city/role", to: view.did }),
-      ]);
-      // The notices V0.2 showed stay up, as the city keeps them (kinds/v02.ts), until their coordinator posts them again.
-      const all = v02.with(Notices, real);
-      const shown = all
-        .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
-        .sort((a, b) => b.at - a.at);
-      const keys = new Map<string, string>();
-      const notices = shown.map((n): BoardNotice => {
-        const id = `${n.by}~${n.key}`;
-        if (n.archived === true) return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: false, archived: true };
-        keys.set(id, n.key);
-        return { id, by: n.by, at: n.at, body: { text: textOf(n.body) }, pending: n.pending };
-      });
-      // Today's events: those that start today, and those that started before and have not ended.
-      const events = calendar
-        .filter((e) => e.standing === "on")
-        .filter((e) => (e.body.start >= from && e.body.start < to) || (e.body.start < from && (e.body.end ?? e.body.start) > now))
-        .map((e) => ({ id: e.ref, start: e.body.start, title: e.body.title, tz: e.body.tz ?? "" }));
-      // New residents today: each person once, by the earliest record in which someone else admitted them.
-      const residents = new Set(view.residents);
-      const first = new Map<string, number>();
-      for (const held of roles) {
-        const body = (held.body ?? {}) as { who?: unknown; kind?: unknown; ok?: unknown };
-        const who = typeof body.who === "string" ? body.who : undefined;
-        if (who === undefined || body.kind !== "resident" || body.ok !== true || held.header.by === who || !residents.has(who)) continue;
-        const at = Number(held.header.at);
-        const had = first.get(who);
-        if (had === undefined || at < had) first.set(who, at);
-      }
-      const joined = [...first.values()].filter((at) => at >= from && at < to).length;
-      read = {
-        city: { id: view.did, name: view.label },
-        coordinators,
-        residents: view.residents.length,
-        notices,
-        events,
-        joined,
-        keys,
-      };
+      board.set(kept(board.getSnapshot(), await read()));
     } finally {
       reading = false;
     }
-    say();
     if (again) {
       again = false;
       await load();
@@ -117,41 +148,18 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoar
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the view: read again.
+  // Records change behind the board: read again. Read now, as the app comes up.
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "bulletin.board");
+  reload();
 
   const mine = (): boolean => {
     const me = ctx.city.now().me;
-    return me !== undefined && read !== undefined && read.coordinators.has(me);
+    return me !== undefined && coordinators.has(me);
   };
 
   return {
-    get me() {
-      return ctx.city.now().me;
-    },
-    city: () => read?.city ?? null,
-    can: () => mine(),
-    programs: () => [],
-    load: reload,
-    count: () => read?.residents ?? 0,
-    notices: () => read?.notices ?? [],
-    today() {
-      const now = ctx.clock.now();
-      const [from, to] = dayOf(now, ctx.clock.zone());
-      const notices = read?.notices ?? [];
-      return {
-        from,
-        to,
-        events: read?.events ?? [],
-        joined: read?.joined ?? 0,
-        posted: notices.filter((n) => n.at >= from && n.at < to).length,
-      };
-    },
-    watch(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    sources: { board },
     async post(text) {
       const trimmed = text.trim();
       if (trimmed === "" || [...trimmed].length > NOTICE_MAX) return false;
@@ -160,8 +168,8 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoar
       await load();
       return true;
     },
-    async takeDown(notice) {
-      const key = read?.keys.get(notice.id);
+    async takeDown(id) {
+      const key = keys.get(id);
       if (key === undefined) return false;
       if (!mine()) throw new Error("仅协调者可张贴告示");
       await Notices.remove(ctx.store, { key, to: ctx.city.now().did });

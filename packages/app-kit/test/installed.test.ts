@@ -25,6 +25,7 @@ import {
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Board } from "../../../market/bulletin/src/model.ts";
 import { buildApp } from "../../../scripts/build-market.ts";
 
 /** The workshop's apps come with pol: their listings are pol's (packages/app-workshop), and only pol's apps hand a model to the page. */
@@ -143,7 +144,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("an installed app draws its own page from the city and the records, in its compartment", async () => {
+test("an installed app reads the city and the records in its compartment, and hands the page its model", async () => {
   const built = await buildApp(join(import.meta.dirname, "..", "..", "..", "market", "bulletin"));
   const manifest = manifestOf(built.code);
   expect(manifest.grants).toEqual({ keys: { types: ["notice/post"] } });
@@ -173,20 +174,20 @@ test("an installed app draws its own page from the city and the records, in its 
   // A notice signed by a resident who holds no office: on the host, and not on the board.
   await granted(["notice/post"], (s) => s.write({ type: "notice/post", key: "n1", to: city, body: { title: "不是协调者写的", text: "" } }));
 
-  const views = device.ctx.get("views");
-  const draw = (): string => text(views?.drawOne("app.page", built.name, { path: "", go: () => {} }));
-  draw();
-  await vi.waitFor(() => expect(draw()).toContain("1 位居民"));
-  expect(draw()).toContain("布告栏");
-  // The city may be read before the page's own reading ends (the app's board reads it too): wait for the page.
-  await vi.waitFor(() => expect(draw()).toContain("还没有告示。"));
-  expect(draw()).not.toContain("写告示");
+  // The app's model (market/bulletin model.ts), provided for it by the door: its board, read from what is here.
+  const board = (): Board | undefined =>
+    (device.ctx.get("model.bulletin") as { sources: { board: { getSnapshot(): Board } } } | undefined)?.sources.board.getSnapshot();
+  await vi.waitFor(() => expect(board()?.residents).toBe(1));
+  expect(board()?.city?.id).toBe(city);
+  expect(board()?.notices).toEqual([]);
+  expect(board()?.can).toBe(false);
 
   await granted(["notice/post"], (s) => s.remove({ type: "notice/post", key: "n1", to: city }));
   expect(await store().query({ to: city, type: "notice/post" })).toHaveLength(0);
 
   await apps?.uninstall(listing.id);
-  expect(views?.drawOne("app.page", built.name)).toBeUndefined();
+  await device.loader.await();
+  expect(device.ctx.get("model.bulletin")).toBeUndefined();
 });
 
 // Every workshop app, as a device runs it: in its compartment, behind the facade, with only the grants its
