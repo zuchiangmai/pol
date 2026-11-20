@@ -63,14 +63,16 @@ export const OPEN = event(`${HOST}~open`, "开幕夜", NOW - 30 * MIN, {
     { at: NOW + 20 * MIN, title: "自由交流", who: "" },
   ],
 });
-/** Tomorrow, with no place; the person records it. */
-export const CLOSE = event(`${HOST}~close`, "闭幕", NOW + DAY, { place: "", crew: [ME] });
+/** Tomorrow, with no place. */
+export const CLOSE = event(`${HOST}~close`, "闭幕", NOW + DAY, { place: "" });
 /** In three hours, hosted by the person. */
 export const TALK = event(`${ME}~talk`, "读书会", NOW + 3 * HOUR, { host: ME, hosts: [ME], place: "图书馆" });
+/** In two days; the person records it. */
+export const NIGHT = event(`${HOST}~night`, "夜谈", NOW + 2 * DAY, { place: "屋顶", crew: [ME] });
 /** Last week's: only the takes point at it. */
 export const WEEK = event(`${HOST}~week`, "周会", NOW - 7 * DAY);
 
-export const EVENTS: readonly Ev[] = [OPEN, CLOSE, TALK, WEEK];
+export const EVENTS: readonly Ev[] = [OPEN, CLOSE, TALK, NIGHT, WEEK];
 
 /** A take as the list of what the person recorded shows it. */
 export interface Take {

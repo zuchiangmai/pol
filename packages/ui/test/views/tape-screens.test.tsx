@@ -136,7 +136,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   // The person hosts the first event.
   hosting: () => screen({ candidates: [data.TALK, data.OPEN, data.CLOSE] }),
   // A visitor who records an event: kept on this device only, no city's line.
-  visitor: () => screen({ member: false, candidates: [data.CLOSE] }),
+  visitor: () => screen({ member: false, candidates: [data.NIGHT] }),
   // Nothing to record, nothing recorded.
   empty: () => screen({ candidates: [], takes: [] }),
   // Recording, where the city does not transcribe: its line in place of the words.
@@ -152,7 +152,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   // Stopped, being saved: the keys wait.
   saving: () => screen({ stt: true, rec: { ...busy, stt: "failed", why: "转写服务出错", closing: true } }),
   // A visitor recording: kept on this device only, nothing said where the words go.
-  "recording-visitor": () => screen({ member: false, rec: { ...data.REC, e: data.CLOSE } }),
+  "recording-visitor": () => screen({ member: false, rec: { ...data.REC, e: data.NIGHT } }),
 };
 
 for (const [name, draw] of Object.entries(SCREENS)) {
