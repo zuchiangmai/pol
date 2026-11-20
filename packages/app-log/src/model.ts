@@ -1,9 +1,19 @@
-// What 日志 hands to its view (ctx.views.show("log", log)). The view came
-// with pol and is V0.2's (packages/ui/src/views/log/); this is what it reads
-// and does. 日志 is a plugin that came with pol (packages/app-log): it reads
-// every record this device holds, checks them again, and writes and reads the
-// file a person keeps them in. Every reader answers at once, from what the
-// plugin has already read; `watch` says when the answers changed.
+// What 日志's two sides share (packages/ui/README.md): the object layer
+// (index.ts, book.ts) reads every record this device holds and provides this
+// model as the service `model.log`; the interface plugin (client/) draws it
+// at /settings/log. Types only; neither side imports the other's code.
+//
+// 日志 reads every record the store holds, checks them again, and writes and
+// reads the file a person keeps them in (README.md "文件").
+
+import type { Source } from "@pol/app-kit";
+
+declare module "cordis" {
+  interface Context {
+    /** 日志's model, provided by the plugin itself (it is a row of pol's own tree, with its real ctx). */
+    "model.log": LogModel;
+  }
+}
 
 /** One record this device holds, as the list shows it. */
 export interface LogRecord {
@@ -34,6 +44,25 @@ export interface LogStats {
   readonly mine: number;
   readonly pending: number;
   readonly refused: number;
+}
+
+/** The app on this device that signs a kind of record. */
+export interface LogSigner {
+  /** Its title, as its listing or its plugin gives it. */
+  readonly title: string;
+  /** The short name its title is said in in the person's language (@pol/ui/words appTitle); absent for a resident's app, whose title is as they wrote it. */
+  readonly name?: string;
+}
+
+/** The records as the plugin last read them from this device. A part that did not change keeps its reference. */
+export interface LogBook {
+  /** Every record this device holds, oldest first; refused ones included. */
+  readonly records: readonly LogRecord[];
+  /** The same records, by CID. */
+  readonly byId: ReadonlyMap<string, LogRecord>;
+  readonly stats: LogStats;
+  /** For each type held that an app here signs, that app: the list names a kind no word covers by it. */
+  readonly signers: Readonly<Record<string, LogSigner>>;
 }
 
 /** A record that did not pass, and why, in a word a person can read. */
@@ -71,44 +100,19 @@ export interface LogImport {
 /** Which records go into a file: all this device holds, or only those the person signed. */
 export type LogExportKind = "all" | "mine";
 
-/** Where the list is when the view leaves; it outlives the view, so coming back finds it as it was (V0.2's kept). */
-export interface LogKept {
-  type: string;
-  limit: number;
-  list: number;
-  frame: number;
-}
-
-/** The app on this device that signs a kind of record. */
-export interface LogSigner {
-  /** Its title, as its listing or its plugin gives it. */
-  readonly title: string;
-  /** The short name its title is said in in the person's language (@pol/ui/words appTitle); absent for a resident's app, whose title is as they wrote it. */
-  readonly name?: string;
-}
-
-export interface LogApi {
-  /** The DID of the person on this device; empty when none is unlocked. */
-  me(): string;
-  readonly kept: LogKept;
-  /** Every record this device holds, oldest first; refused ones included. */
-  list(): readonly LogRecord[];
-  get(id: string): LogRecord | undefined;
-  /** The record as data a person can read: its header and its body in the JSON form of the data model. */
-  json(id: string): unknown;
-  stats(): LogStats;
-  /** The app on this device that signs records of `type`, for the list to name a kind no word covers; undefined when none does. */
-  signer(type: string): LogSigner | undefined;
+export interface LogModel {
+  /** The records, read only while someone looks at them (a subscription), and again when they change meanwhile. */
+  readonly sources: { readonly book: Source<LogBook> };
+  /** The record as data a person can read: its header and its body in the JSON form of the data model; undefined when it is not held. */
+  json(id: string): Promise<unknown>;
   /** Checks every record again, as a record from elsewhere is checked: signature, the signer's key, `prev`, and the body against its CID. */
   check(): Promise<LogCheck>;
-  /** The file a person keeps: the signed bytes and the bodies (packages/app-log README). */
+  /** The file a person keeps: the signed bytes and the bodies (README.md "文件"). */
   exportText(kind: LogExportKind): Promise<string>;
-  /** Reads such a file: every record is checked before it is kept. Throws when the text is not such a file. */
+  /** Reads such a file: every record is checked before it is kept. Rejects when the text is not such a file. */
   importText(text: string): Promise<LogImport>;
-  /** Hands records to a device nearby (V0.2's 当面发送). Waits for a transport: it throws, saying so. */
+  /** Hands records to a device nearby (V0.2's 当面发送). Waits for a transport: it rejects, saying so. */
   give(): Promise<void>;
-  /** Takes records from a device nearby (V0.2's 当面接收). Waits for a transport: it throws, saying so. */
+  /** Takes records from a device nearby (V0.2's 当面接收). Waits for a transport: it rejects, saying so. */
   take(): Promise<void>;
-  /** Calls `changed` when the answers above changed; what it returns stops it. */
-  watch(changed: () => void): () => void;
 }

@@ -24,6 +24,8 @@
 //                model is (packages/app-passport client/)
 //   app-push-ui  出品 (/push): the interface plugin of the device's row app-push, up once its model.push is
 //                (packages/app-push client/)
+//   app-log-ui   日志 (/settings/log): the interface plugin of the device's row app-log, up once its model.log is
+//                (packages/app-log client/)
 //   app-workshop-ui
 //                工坊 at /workshop and 大使馆's 本城的应用: the interface plugin of the device's row app-workshop,
 //                up once that row's model is (packages/app-workshop client/)
@@ -50,5 +52,6 @@ export const bundle = {
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk/client" } },
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes", intercept: { keys: { types: ["pol/note"] } } } },
     { op: "insert", row: { id: "app-passport-ui", name: "@pol/app-passport/client" } },
+    { op: "insert", row: { id: "app-log-ui", name: "@pol/app-log/client" } },
   ],
 } as const satisfies Layer;

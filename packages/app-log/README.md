@@ -1,10 +1,10 @@
 # @pol/app-log：日志
 
-V0.2 的「日志」搬到 pol：这台设备存着的每一条签过名的记录。随 pol 来的插件（boot 组），直接用内核的 `ctx.store`；页面是 V0.2 的视图（`packages/ui/src/views/log/`），由 React 层画，经 `ctx.views.show("log", api)` 拿到 `api`（约定在 `packages/app-kit/src/views/log.ts`）。地址是 `/settings/log`，点开一条是 `/settings/log/<CID>`；从「设置 → 数据 → 记录」进来。
+V0.2 的「日志」搬到 pol：这台设备存着的每一条签过名的记录。随 pol 来的插件（boot 组），直接用内核的 `ctx.store`。照 dsh 式分两面（`packages/ui/README.md`）：对象层（`src/index.ts`、`src/book.ts`）提供模型 `model.log`（类型在 `src/model.ts`：一个源 `book`，和验证、导出、导入、当面递几个动作）；界面插件（`src/client/`，页面组合包里的 `app-log-ui` 一行）把页面登记进 `main`，键是 `app-log`，外壳的 `/settings/log` 画它。点开一条是 `/settings/log/<CID>`；从「设置 → 数据 → 记录」进来。读文件、下载、剪贴板在界面插件的 `apply` 里（`src/client/browser.ts`），导出与导入、粘贴、没通过的和没收下的、在框里不能下载时给人复制的，都是部件库的 `Sheet`。
 
 | 做什么 | 怎样做 |
 |---|---|
-| 列出 | `ctx.store.query({ all: true })`：被替换的、被撤掉的都在；再加上主机没收下的（`ctx.store.refused()`），旁边写主机的词。本机写的、主机还没收下的标「未送出 / 送出中」 |
+| 列出 | `ctx.store.query({ all: true })`：被替换的、被撤掉的都在；再加上主机没收下的（`ctx.store.refused()`），旁边写主机的词。本机写的、主机还没收下的标「未送出 / 送出中」。只在有人看（订阅了源）时读，读只读本机；看着的时候一批记录到了合成一次读 |
 | 重新逐条验证 | 每一条照 specs/record.md「Verifying a Record」从头验：签名、签名的钥匙是不是签名者的（和本机记录库用同一个目录）、`prev`、正文和它的 CID。读不到钥匙的（断网）单独数，不算没通过 |
 | 导出 | 下面的文件。「导出全部」是本机全部；「导出本人签名的记录」只要本人签的 |
 | 导入 | 只认下面的文件。每一条先验，验过才经 `ctx.store.accept` 收下；没收下的列出第几条、哪一条、为什么 |
