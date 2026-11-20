@@ -5,9 +5,10 @@
 
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { TICKET_CODE } from "@pol/app-kit/ticket";
-import type { Ev, EventsApi } from "@pol/app-kit/views/events";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
+import type { Ev, EventsModel } from "../src/model.ts";
+import { modelOn, one as only } from "./drive.ts";
 
 const CITY = "did:zu:city";
 const HOST = "did:zu:host";
@@ -17,25 +18,15 @@ const NOW = Date.UTC(2026, 10, 18, 12, 0);
 const at = (day: number, hour: number): number => Date.UTC(2026, 10, day, hour, 0);
 const body = (title: string) => ({ title, start: at(20, 19), end: at(20, 21), place: "天台", about: "" });
 
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-};
-
-/** A host's event k1 (and k2) that the guest and another person signed up for, read by the page's api. */
-async function door(): Promise<{ device: TestDevice; api: EventsApi; one: (key: string) => Ev }> {
+/** A host's event k1 (and k2) that the guest and another person signed up for, read by the model. */
+async function door(): Promise<{ device: TestDevice; api: EventsModel; one: (key: string) => Ev }> {
   const device = start(events, { me: GUEST, residents: [HOST, GUEST, OTHER], now: NOW });
   device.office("coordinator", [HOST]);
   device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
   device.seed(HOST, { type: "ev/event", key: "k2", to: CITY, at: NOW - 60_000, body: body("夜跑") });
   for (const who of [GUEST, OTHER]) device.seed(who, { type: "ev/join", key: `${HOST}~k1`, to: CITY, at: NOW - 50_000, body: {} });
-  const api = device.shown()?.api as EventsApi;
-  api.load();
-  await settle();
-  const one = (key: string): Ev => {
-    const e = api.world().get(`${HOST}~${key}`);
-    if (!e) throw new Error(`no event ${key}`);
-    return e;
-  };
+  const api = await modelOn(device);
+  const one = (key: string): Ev => only(api, `${HOST}~${key}`);
   return { device, api, one };
 }
 
