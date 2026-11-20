@@ -336,6 +336,10 @@
   color: var(--muted);
   font-size: 14px;
 }
+.me-sheet-card span span.me-unregistered {
+  color: var(--danger);
+  font-weight: 600;
+}
 .me-sheet-card i,
 .me-sheet-row i {
   margin-left: auto;

@@ -337,7 +337,7 @@ function register(ctx: Context): void {
 
   // ---- over the page
 
-  const meFace: MeFace = { hooks: { person: person.person, open: identity.meOpen }, close: () => identity.closeMe(), words };
+  const meFace: MeFace = { hooks: { person: person.person, open: identity.meOpen, ...netHooks }, close: () => identity.closeMe(), words };
   // Another page: 「我」's sheet was about the desktop.
   ctx.effect(() => layout.panelInfo.subscribe(() => identity.closeMe()), "ui-identity.me");
   ctx.slots.inject("shell.overlay", () =>
@@ -354,7 +354,8 @@ function register(ctx: Context): void {
   // ---- 设置's 身份
 
   const sectionFace: SectionFace = {
-    hooks: { person: person.person },
+    ...net,
+    hooks: { person: person.person, ...netHooks },
     recoveryKey: person.recoveryKey,
     confirm: person.confirm,
     signOutRefusal: person.signOutRefusal,

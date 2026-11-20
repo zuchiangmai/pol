@@ -94,7 +94,15 @@ test("a person who reads English gets the identity pages in English", async () =
     />,
   );
   const me = await draw(
-    <MeSheet {...standardKit()} usePerson={hookOf(person)} useOpen={hookOf(true)} close={() => {}} words={words} t={t} />,
+    <MeSheet
+      {...standardKit()}
+      usePerson={hookOf(person)}
+      useOpen={hookOf(true)}
+      useRegistration={hookOf({ state: "unregistered" as const })}
+      close={() => {}}
+      words={words}
+      t={t}
+    />,
   );
 
   for (const text of [card, recover, give, me]) expect(text.replace(/did:zu:\w+/g, "")).not.toMatch(/\p{Script=Han}/u);

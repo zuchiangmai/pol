@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { RegistrationStatus } from "@pol/device";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/ui/words";
 import { base64Encode, base64urlEncode, toHex } from "@pol/zu";
@@ -254,8 +255,16 @@ const login = (at: Asked): ReactNode => <LoginPage {...kit()} {...chrome} useAsk
 
 // ---- over the page
 
-const me = (person: Person | undefined): ReactNode => (
-  <MeSheet {...kit()} usePerson={hookOf(person)} useOpen={hookOf(true)} close={() => {}} words={words} t={t} />
+const me = (person: Person | undefined, state: RegistrationStatus["state"] = "registered"): ReactNode => (
+  <MeSheet
+    {...kit()}
+    usePerson={hookOf(person)}
+    useOpen={hookOf(true)}
+    useRegistration={hookOf({ state })}
+    close={() => {}}
+    words={words}
+    t={t}
+  />
 );
 
 const card = (): ReactNode => (
@@ -272,11 +281,13 @@ const cardBox = (box: HTMLElement): string => box.querySelector(".save-remind")?
 
 // ---- 设置's 身份
 
-function section(person: Person | undefined, sub = "", refusal?: string): ReactNode {
+function section(person: Person | undefined, sub = "", refusal?: string, state: RegistrationStatus["state"] = "registered"): ReactNode {
   return (
     <IdentitySection
       {...kit()}
       usePerson={hookOf(person)}
+      useRegistration={hookOf({ state })}
+      need={() => {}}
       recoveryKey={() => (person?.recovery === "unsaved" ? data.KEY : undefined)}
       confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
       signOutRefusal={() => refusal}
@@ -391,6 +402,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   me: () => draw(me(personOf(data.SAVED)), undefined, sheet),
   "me-unsaved": () => draw(me(personOf(data.UNSAVED)), undefined, sheet),
   "me-unnamed": () => draw(me(personOf(data.SAVED, null)), undefined, sheet),
+  // The directory lacks the identity: 身份未注册 under the name.
+  "me-unregistered": () => draw(me(personOf(data.SAVED), "unregistered"), undefined, sheet),
   // 保存恢复密钥的卡片
   card: () => draw(card(), undefined, cardBox),
   "card-shown": () => draw(card(), (box) => press(box, "显示"), cardBox),
@@ -410,6 +423,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   section: () => draw(section(personOf(data.UNSAVED)), undefined, inner),
   "section-saved": () => draw(section(personOf(data.SAVED)), undefined, inner),
   "section-elsewhere": () => draw(section(personOf(data.ELSEWHERE)), undefined, inner),
+  // The directory lacks the identity: PLC 注册 · 未注册 under the person's card.
+  "section-unregistered": () => draw(section(personOf(data.SAVED), "", undefined, "unregistered"), undefined, inner),
   "section-none": () => draw(section(undefined), undefined, inner),
   "section-leaving": () => draw(section(personOf(data.SAVED)), (box) => press(box, "从本机退出…"), inner),
   "section-refused": () =>

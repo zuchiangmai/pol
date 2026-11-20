@@ -1,5 +1,7 @@
-// 「我」's sheet, under the desktop's avatar: the person, a word when the
-// recovery key is not saved, 设置, and 连接新设备 (the viewfinder at /give, for
+// 「我」's sheet, under the desktop's avatar: the person (身份未注册 under their
+// name while the directory lacks their identity, as the owner's canvas
+// 「身份未注册：提示与恢复」 has it), a word when the recovery key is not
+// saved, 设置, and 连接新设备 (the viewfinder at /give, for
 // a home-screen app whose phone camera opens a browser that does not hold the
 // identity). The desktop's only way to 设置: it has no tile. Laid over the
 // page (shell.overlay) as the parts library's sheet; open while the desktop
@@ -10,20 +12,21 @@ import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import type { ReactNode } from "react";
 import type { Person } from "../model.ts";
-import type { Words } from "./page.tsx";
+import type { NetHooks, Words } from "./page.tsx";
 import "./identity.css";
 
 export interface MeFace {
-  readonly hooks: { readonly person: Source<Person | undefined>; readonly open: Source<boolean> };
+  readonly hooks: { readonly person: Source<Person | undefined>; readonly open: Source<boolean> } & NetHooks;
   readonly close: () => void;
   readonly words: Words;
 }
 
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
 
-export function MeSheet({ usePerson, useOpen, close, words, t }: MeProps): ReactNode {
+export function MeSheet({ usePerson, useOpen, useRegistration, close, words, t }: MeProps): ReactNode {
   const open = useOpen((o) => o);
   const person = usePerson((p) => p);
+  const unregistered = useRegistration((r) => r.state === "unregistered");
   if (!person) return null;
   const { did, name, recovery } = person;
   return (
@@ -41,7 +44,7 @@ export function MeSheet({ usePerson, useOpen, close, words, t }: MeProps): React
         {/* No name yet: the last six of the DID, as @pol/ui's shortName says it (zumind 0156). */}
         <span>
           <b>{name ?? `…${did.slice(-6)}`}</b>
-          <span>{t("找回方式、设备")}</span>
+          {unregistered ? <span className="me-unregistered">{words["pol-shell"]("身份未注册")}</span> : <span>{t("找回方式、设备")}</span>}
         </span>
         <i>›</i>
       </a>

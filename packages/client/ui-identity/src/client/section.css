@@ -41,6 +41,10 @@
 .me-warn {
   color: var(--danger);
 }
+.me-unregistered {
+  color: var(--danger);
+  font-weight: 600;
+}
 .me-key {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

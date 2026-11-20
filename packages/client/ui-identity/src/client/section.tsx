@@ -9,15 +9,19 @@
 // key is then filled back once to check, and the device drops its copy. Words
 // after Apple's settings: one primary button, a line under a group only where
 // a consequence is not plain; everything shown at once, nothing to unfold.
+// While the directory lacks the identity on this device, a row under the
+// person's card says so (PLC 注册 · 未注册) and asks for the recovery key, as
+// the owner's canvas 「身份未注册：提示与恢复」 has it.
 
 import type { MainProps, Source } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { Person, RecoveryCheck, RecoveryState } from "../model.ts";
+import type { Net, NetHooks } from "./page.tsx";
 import "./section.css";
 
-export interface SectionFace {
-  readonly hooks: { readonly person: Source<Person | undefined> };
+export interface SectionFace extends Net {
+  readonly hooks: { readonly person: Source<Person | undefined> } & NetHooks;
   readonly recoveryKey: () => string | undefined;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
   /** Why signing out is refused now; undefined when it is not. */
@@ -73,7 +77,8 @@ const Go = (): ReactNode => (
   </i>
 );
 
-function Overview({ person, base, signOutRefusal, signOut, copy, garden, toast, t }: Inner): ReactNode {
+function Overview({ person, base, signOutRefusal, signOut, copy, garden, toast, useRegistration, need, t }: Inner): ReactNode {
+  const unregistered = useRegistration((r) => r.state === "unregistered");
   const [leaving, setLeaving] = useState(false);
   const [said, setSaid] = useState("");
   const state = stateOf(person.recovery, t);
@@ -99,6 +104,17 @@ function Overview({ person, base, signOutRefusal, signOut, copy, garden, toast, 
           {t("编辑")}
         </button>
       </div>
+      {unregistered ? (
+        <ul className="plain set hl-rows">
+          <li>
+            <button type="button" className="me-row" onClick={need}>
+              <span className="grow">{t("PLC 注册")}</span>
+              <span className="meta me-unregistered">{t("未注册")}</span>
+              <Go />
+            </button>
+          </li>
+        </ul>
+      ) : null}
 
       <h3 className="hl-sub">{t("找回方式")}</h3>
       <ul className="plain set hl-rows">

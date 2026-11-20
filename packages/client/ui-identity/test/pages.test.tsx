@@ -5,8 +5,10 @@
 // key with the ways to keep it, the whole key filled back), where only the
 // right key ends it; the card over the desktop, which lets the key go only
 // when it is typed back whole; 新建身份, which makes nothing until the city
-// says the handle is free and says what went wrong; and 用恢复密钥登录, which
-// says what is missing before it asks anything.
+// says the handle is free and says what went wrong; 用恢复密钥登录, which
+// says what is missing before it asks anything; and 设置's 身份, which says
+// PLC 注册 · 未注册 only while the directory lacks the identity and asks for
+// the recovery key when pressed.
 
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/ui/words";
@@ -27,6 +29,7 @@ const { KeyPage } = await import("../src/client/key.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
 const { CreatePage } = await import("../src/client/create.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
+const { IdentitySection } = await import("../src/client/section.tsx");
 
 const t = domain("pol-identity");
 const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
@@ -315,4 +318,35 @@ test("用恢复密钥登录 says what is missing before it asks anything, emptie
   expect(calls).toEqual([`${DID} true`]);
   expect((box.querySelector('input[type="password"]') as HTMLInputElement).value).toBe("");
   expect(went).toEqual(["/"]);
+});
+
+test("设置's 身份 says PLC 注册 · 未注册 only while the directory lacks the identity, and asks for the recovery key when pressed", async () => {
+  const saved: Person = { ...unsaved, recovery: "saved" };
+  const section = (state: "registered" | "unregistered", need: () => void): ReactNode => (
+    <IdentitySection
+      {...standardKit()}
+      usePerson={hookOf(saved)}
+      useRegistration={hookOf({ state })}
+      need={need}
+      recoveryKey={() => undefined}
+      confirm={async () => "no-match"}
+      signOutRefusal={() => undefined}
+      signOut={async () => undefined}
+      copy={async () => true}
+      remember={() => {}}
+      garden={() => {}}
+      section="me"
+      place="pane"
+      sub=""
+      home="/settings/hall"
+      t={t}
+    />
+  );
+  const plc = (box: HTMLElement) => [...box.querySelectorAll("button")].find((b) => b.textContent?.startsWith("PLC 注册"));
+  expect(plc(await draw(section("registered", () => {})))).toBeUndefined();
+  const need = vi.fn();
+  const row = plc(await draw(section("unregistered", need)));
+  expect(row?.textContent).toBe("PLC 注册未注册›");
+  act(() => row?.click());
+  expect(need).toHaveBeenCalledTimes(1);
 });
