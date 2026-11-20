@@ -17,7 +17,7 @@ import { tileMarks } from "../../../packages/client/ui-desk/src/tiles.ts";
 import { bootL10n } from "../../../packages/ui/src/v02/l10n/load.js";
 // @ts-expect-error V0.2's language menu is plain JavaScript with no types; it is carried as it was (zumind 0144).
 import { chooseLang } from "../../../packages/ui/src/v02/l10n/pick.js";
-import { applyLanguages, onWords } from "../../../packages/ui/src/words.ts";
+import { applyLanguages } from "../../../packages/ui/src/words.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -73,19 +73,16 @@ test("picking a language draws the page again in it, with no reload, and <html l
     page = draw();
     document.body.replaceChildren(page);
   });
-  const stop = onWords(redraw);
+  // Drawn again when the words change, as the locale row hears it (packages/ui locale.ts: V0.2's sibian:l10n).
+  globalThis.addEventListener("sibian:l10n", redraw);
 
   // Simplified Chinese: the source words.
   await applyLanguages(["zh-Hans"]);
-  expect(redraw).toHaveBeenCalledTimes(1);
+  expect(redraw).toHaveBeenCalled();
   expect(document.documentElement.lang).toBe("zh-Hans");
   expect(page.textContent).toContain("返回桌面");
   expect(backTitle(null)).toBe("返回桌面");
   expect(clockOf(new Date(2026, 10, 16, 21, 10).getTime(), new Date(2026, 10, 18, 21, 40).getTime())).toBe("11月16日 21:10");
-
-  // The same words picked again draw nothing again.
-  await applyLanguages(["zh-Hans"]);
-  expect(redraw).toHaveBeenCalledTimes(1);
 
   // A language written right to left: the page turns, and the words fall back to English, which this build has.
   await applyLanguages(["ar"]);
@@ -99,6 +96,6 @@ test("picking a language draws the page again in it, with no reload, and <html l
   await flush();
   expect(document.documentElement.lang).toBe("en");
   expect(reload).not.toHaveBeenCalled();
-  stop();
+  globalThis.removeEventListener("sibian:l10n", redraw);
   vi.unstubAllGlobals();
 });

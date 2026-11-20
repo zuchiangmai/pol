@@ -393,7 +393,7 @@ Zu 记录是唯一的真相。
 - 门 `ctx.views`（`packages/device/src/views.ts`）：应用用 `show(名字, 模型)` 把模型交给页面，门在应用自己的纤程上把它提供成服务 `model.<名字>`（和城的服务 `svc.<名>` 同样的起名），应用卸了就没了。只有核心行和发布者是 `pol` 的应用能交，别的发布者的应用在 `show` 里被拒。别人发布的应用交数据树（`register(位置, 画数据树的函数)`），由内核画。dsh 没有这一样：它的插件拿真的 `ctx`，自己提供服务；pol 的应用在隔间里，不能提供服务（0132）。
 - 一个人叫什么是内核的 `ctx.names`（`packages/device/src/names.ts`）：本人的名片、城从 V0.2 带过来的名片、园地的名字；`names/changed` 说谁的名字变了。
 - 图不由应用画：页面的 sprite 里有线条图标（`packages/client/ui-theme/src/icons.ts`，名字以 `a-`、`i-` 开头）和 V0.2 的 24 张图（`art.ts`，以 `p-` 开头），由 `ui-theme` 一行放进页面，视图只能用 `icon` 标签按名字取。应用清单的 `icon` 写 `p-…` 时，桌面磁贴、工坊、应用页的顶栏都用这张图和它在 V0.2 的底色、字色；写 `a-…` 时用七种颜色之一。出品和工坊是 V0.2「工坊」的两半，用它那一块（柱廊，陶土色）。
-- 设备页面是单页应用，地址是路径（`/push`、`/workshop/app/<ID>`、`/app/<ID>/…`、`/@名字`），用 History API 换页，不重新加载、不重新启动设备的树；主机对所有路径回 `index.html`，`/.well-known/`、`/directory/` 留给主机和目录。地址和换页归 `ctx.layout`（`ui-layout` 一行，见「React 层」）：一页在它那里登记自己的地址，它答一个地址是哪一页；同源链接和浏览器的前进后退由它接住；旧的 `#/…` 地址、V0.2 的地址、应用的 ID 地址（它在短名上时）由它换成 pol 的（`packages/client/ui-layout/src/`）。换页时标签页标题换成「页面名 · 城名」，焦点移到页面，读屏软件念出页面名；后退回到原来的滚动位置。这几样是 `ui-layout` 的框架做的（`packages/client/ui-layout/src/client/frame.tsx`），在这一页画好以后做：React 画的页提交了就算画好，手写 DOM 的页自己说（`ctx.layout.later`、`landed`）。
+- 设备页面是单页应用，地址是路径（`/push`、`/workshop/app/<ID>`、`/app/<ID>/…`、`/@名字`），用 History API 换页，不重新加载、不重新启动设备的树；主机对所有路径回 `index.html`，`/.well-known/`、`/directory/` 留给主机和目录。地址和换页归 `ctx.layout`（`ui-layout` 一行，见「React 层」）：一页在它那里登记自己的地址，它答一个地址是哪一页；同源链接和浏览器的前进后退由它接住；旧的 `#/…` 地址、V0.2 的地址、应用的 ID 地址（它在短名上时）由它换成 pol 的（`packages/client/ui-layout/src/`）。换页时标签页标题换成「页面名 · 城名」，焦点移到页面，读屏软件念出页面名；后退回到原来的滚动位置。这几样是 `ui-layout` 的框架做的（`packages/client/ui-layout/src/client/frame.tsx`），在这一页画好以后做：React 把这一页提交了就算画好。
 
 ### React 层
 

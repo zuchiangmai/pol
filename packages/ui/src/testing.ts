@@ -2,15 +2,12 @@
 // with the props its registration would give it: `hookOf` makes a selector
 // hook of a source (or of a plain value), as dsh's renderer does, and
 // `standardKit` is the standard kit with nothing behind it, each member a
-// test may give its own. A view that came with pol and was not rewritten yet
-// gets `standInOs`: an `os` that answers everything such a view may ask
-// (os.ts). A test gives only the members it looks at; a member added later is
-// answered here and breaks no test.
+// test may give its own; a member added later is answered here and breaks no
+// test.
 
 import type { Source } from "@pol/app-kit/source";
 import { useSyncExternalStore } from "react";
 import type { SourceHook, StandardKit } from "./dsh.ts";
-import type { ViewOs } from "./os.ts";
 
 const still = (): (() => void) => () => {};
 
@@ -57,15 +54,6 @@ export function standardKit(over: Partial<StandardKit> = {}): StandardKit & { re
     go: () => {},
     toast: () => {},
     renderFactorySlot: () => null,
-    ...over,
-  };
-}
-
-export function standInOs(over: Partial<ViewOs> = {}): ViewOs {
-  return {
-    me: () => ({ id: "did:zu:me", name: "me" }),
-    toast: () => {},
-    go: () => {},
     ...over,
   };
 }

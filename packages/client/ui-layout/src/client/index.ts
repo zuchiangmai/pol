@@ -47,7 +47,6 @@ function occupy(ctx: Context): void {
     entriesAt: (info) => layout.entriesAt(info),
     titleOf: (info) => layout.titleOf(info),
     wideAt: (info) => layout.wideAt(info),
-    late: (key) => layout.late(key),
     landed: () => layout.landed(),
     named: (title) => {
       if (document.title !== title) document.title = title;

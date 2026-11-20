@@ -20,9 +20,7 @@
 // same-origin links, the views' way home (`data-home`) and the browser's back
 // and forward. An installed app's own page is at its short name or its ID
 // without registering anything: where it is follows the apps on the device.
-// A page that draws itself after it is put on the page (the shell's pages
-// drawn by hand, packages/ui dom-page.tsx) says so (`later`) and says when it
-// has drawn (`landed`): only then is the page scrolled, focused and named.
+// A page is scrolled, focused and named once React has drawn it (`landed`).
 
 import { cell } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
@@ -171,8 +169,6 @@ export class LayoutService extends Service {
     snapshot: PanelInfo;
     readonly sayer: Sayer;
     readonly landing: ReturnType<typeof cell<number>>;
-    /** The entries of `main` that say themselves when they have drawn (later). */
-    readonly later: Map<string, number>;
   };
 
   constructor(ctx: Context, config: LayoutConfig = { prefix: "" }) {
@@ -185,7 +181,6 @@ export class LayoutService extends Service {
       snapshot: START,
       sayer: sayer(said),
       landing: cell(-1),
-      later: new Map(),
     };
     this.m = m;
     this.said = { getSnapshot: said.getSnapshot, subscribe: said.subscribe };
@@ -257,28 +252,6 @@ export class LayoutService extends Service {
   /** Says one line at the foot of the page; `bad` for bad news, which stays longer. */
   toast(text: string, bad = false): void {
     this.m.sayer.say(text, bad);
-  }
-
-  /**
-   * An entry of `main` that draws itself after it is put on the page (the shell's pages drawn by hand) says so, for
-   * as long as the calling plugin stays loaded: the frame then waits for its `landed` before it scrolls, focuses and
-   * names the page.
-   */
-  later(key: string): () => void {
-    const { later } = this.m;
-    return this.ctx.effect(() => {
-      later.set(key, (later.get(key) ?? 0) + 1);
-      return () => {
-        const n = (later.get(key) ?? 1) - 1;
-        if (n > 0) later.set(key, n);
-        else later.delete(key);
-      };
-    }, `layout.later(${key})`);
-  }
-
-  /** Whether the entry under `key` says itself when it has drawn (later). */
-  late(key: string): boolean {
-    return this.m.later.has(key);
   }
 
   /** The page of the move now on the page has drawn. Said again, it changes nothing. */

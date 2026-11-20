@@ -20,11 +20,6 @@
     "why": "UiService 替没迁的视图做 os（osFor），P6 随最后一个旧视图删掉"
   },
   {
-    "file": "packages/ui/src/testing.ts",
-    "rule": "view-os",
-    "why": "standInOs：没迁的视图的测试用，P6 删"
-  },
-  {
     "file": "packages/ui/src/v02/lib/ui.js",
     "rule": "sheet-html",
     "why": "V0.2 的共用库：download 在框里时用 os.sheet 摆出内容让人复制；随部件库搬进 ui-kit（P1）时改成 Sheet"
