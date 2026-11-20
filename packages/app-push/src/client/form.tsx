@@ -320,7 +320,7 @@ export function draftOf(a: PushApp, next: boolean, code?: Code): Draft {
   };
 }
 
-export function NewForm(props: FormProps & { readonly me: string; readonly publish: PushProps["publish"] }): ReactNode {
+export function NewForm(props: FormProps & { readonly me: string | undefined; readonly publish: PushProps["publish"] }): ReactNode {
   const { useStore, actions, t, words, push, host, me, publish } = props;
   const d = useStore((s) => s.draft);
   const [busy, press] = usePress(actions.fail);
@@ -335,7 +335,7 @@ export function NewForm(props: FormProps & { readonly me: string; readonly publi
   const ready = d.code?.manifest;
   const formed = SHORT_NAME.test(d.name);
   const reserved = formed && RESERVED_NAMES.has(d.name);
-  const mineAlready = formed && !reserved ? push.apps.find((a) => a.id === appId(me, d.name)) : undefined;
+  const mineAlready = formed && !reserved && me !== undefined ? push.apps.find((a) => a.id === appId(me, d.name)) : undefined;
   const over = length(d.summary) > SUMMARY_MAX;
   const toList = (): void => actions.open({ kind: "list" });
   // Whether the name can be the app's address, and why not.

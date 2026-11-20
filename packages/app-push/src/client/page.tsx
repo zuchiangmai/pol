@@ -40,10 +40,16 @@ export function PushPage(props: PushProps): ReactNode {
 
 type Shown = PushProps & { readonly push: Push; readonly me: string | undefined };
 
+/**
+ * Whether the person may start a new app: a resident, or someone with no identity yet, whom the store asks for one
+ * when they publish (store/no-identity) and refuses until they have one; the form says so as it says any refusal.
+ */
+const mayPublish = ({ push, me }: Pick<Shown, "push" | "me">): boolean => push.resident || me === undefined;
+
 function Screen(props: Shown): ReactNode {
   const { useStore, push, me } = props;
   const screen = useStore((s) => s.screen);
-  if (screen.kind === "new" && push.resident && me !== undefined) return <NewForm {...props} me={me} />;
+  if (screen.kind === "new" && mayPublish(props)) return <NewForm {...props} me={me} />;
   if (screen.kind === "app" || screen.kind === "edit") {
     const a = push.apps.find((x) => x.id === screen.id);
     if (a && screen.kind === "edit" && a.status === "published") return <EditForm {...props} app={a} />;
@@ -77,8 +83,9 @@ function Bar({ push, t, words, children }: Pick<Shown, "push" | "t" | "words"> &
 
 function List(props: Shown): ReactNode {
   const { push, actions, t, words } = props;
+  const may = mayPublish(props);
   const openNew = (): void => {
-    if (push.resident) actions.start({ kind: "new" }, BLANK);
+    if (may) actions.start({ kind: "new" }, BLANK);
   };
   const here = push.label === "本城" ? t("本城") : push.label;
   const newButton = (can: boolean): ReactNode => (
@@ -90,10 +97,10 @@ function List(props: Shown): ReactNode {
   // The empty states carry their own 新应用 button.
   const bar = (
     <Bar push={push} t={t} words={words}>
-      {push.resident && push.apps.length > 0 ? newButton(true) : null}
+      {may && push.apps.length > 0 ? newButton(true) : null}
     </Bar>
   );
-  if (!push.resident && push.loaded && !push.error)
+  if (!may && push.loaded && !push.error)
     return (
       <>
         {bar}

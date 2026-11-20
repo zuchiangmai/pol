@@ -171,3 +171,38 @@ test("with no network, 出品's page is drawn at /push, an app is published and 
   expect(pushPages()).toHaveLength(0);
   expect(ctx.layout.panelInfo.getSnapshot().activePanelId).toBeNull();
 }, 30_000);
+
+test("with no identity on the device, 新应用 opens the form, and publishing goes to the store, which asks for one and refuses", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  page = await boot(profiles.page, [layer(await silentHost())], {
+    modules: {
+      ...deviceModules,
+      ...pageModules,
+      "test-offline": async () => OFFLINE,
+      "@pol/app-push": () => import("../src/index.ts"),
+      "@pol/app-push/client": () => import("../src/client/index.ts"),
+    },
+  });
+  const { ctx } = page;
+  const asked: string[] = [];
+  ctx.on("store/no-identity", (type) => {
+    asked.push(type);
+    return undefined;
+  });
+  const box = mounted(ctx);
+  ctx.layout.go("/push");
+  // Nothing of theirs to read yet: the list is empty, and a new app may be started.
+  await vi.waitFor(() => expect(box.querySelector(".push .empty b")?.textContent).toBe("你还没有发布应用"), { timeout: 5000 });
+  (button(box, "新应用") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('input[type="file"]')).not.toBeNull());
+  pick(box, "minutes-1.2.0.js", MINUTES);
+  await vi.waitFor(() => expect(box.querySelector(".file b")?.textContent).toBe("minutes-1.2.0.js"));
+  type(box, "名称", "会议纪要");
+  await vi.waitFor(() => expect(button(box, "发布")?.disabled).toBe(false));
+  (button(box, "发布") as HTMLButtonElement).click();
+
+  // The store asked for an identity before it refused; the form says why, as it says any refusal.
+  await vi.waitFor(() => expect(asked).toEqual(["app/listing"]), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".push .err")?.textContent).toBe("这台设备上还没有打开身份。"));
+  expect(await ctx.get("store")?.query({ to: CITY, type: "app/listing" })).toEqual([]);
+}, 30_000);

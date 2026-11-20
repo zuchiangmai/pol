@@ -16,7 +16,8 @@
 // Each action decides here, whatever the page shows: only a resident
 // publishes (0124), a reserved name is refused for a first version (0151), a
 // version is published once, and an app the city took down takes no new
-// version. A record is kept on this device first and sent when the city can
+// version. Someone with no identity is not stopped here: the action writes,
+// and the store, which asks them for one first (store/no-identity), refuses. A record is kept on this device first and sent when the city can
 // be reached, so publishing works offline; until the host keeps it the app
 // says it is pending.
 
@@ -234,19 +235,19 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
    * (name, summary, category, icon), and devices that have the app show them (apps.follow).
    */
   async function write(release: Release, first: boolean): Promise<void> {
-    const did = me();
-    if (!did) throw new PushError("no identity is unlocked on this device");
     await fresh();
-    if (!isResident()) throw new PushError(`only residents of ${city} publish to its workshop`);
+    // With no identity, nothing here is the person's yet: the store refuses the write itself.
+    const did = me();
+    if (did !== undefined && !isResident()) throw new PushError(`only residents of ${city} publish to its workshop`);
     if (!SHORT_NAME.test(release.name)) throw new PushError(`not a short name: ${release.name}`);
     // An app published under a reserved name before the list had it keeps its versions coming, at /app/<ID>.
     if (first && RESERVED_NAMES.has(release.name)) throw new PushError(`${release.name} is an address of the page's own`);
     if (!release.title.trim()) throw new PushError("an app has a name");
     if (!release.version.trim()) throw new PushError("a version has a number");
     if (length(release.summary.trim()) > SUMMARY_MAX) throw new PushError(`a summary is at most ${SUMMARY_MAX} characters`);
-    const existing = app(appId(did, release.name));
+    const existing = did === undefined ? undefined : app(appId(did, release.name));
     if (first && existing) throw new PushError(`${release.name} is published already; publish a new version of it`);
-    if (!first) {
+    if (!first && did !== undefined) {
       if (!existing) throw new PushError(`${release.name} is not published`);
       if (existing.status === "takenDown") throw new PushError(`${city} took ${release.name} down`);
       if (existing.status === "withdrawn") throw new PushError(`${release.name} is withdrawn`);
@@ -292,10 +293,9 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       }
     },
     async publish(next: NewApp) {
-      const did = me();
-      if (!did) throw new PushError("no identity is unlocked on this device");
       await write({ ...next, notes: "", manifest: manifestIn(next.code) }, true);
-      return appId(did, next.name);
+      // Written, so signed: the person who signed it is on the device.
+      return appId(me() ?? "", next.name);
     },
     async release(id: string, change: Change) {
       await fresh();
@@ -327,14 +327,13 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       );
     },
     async withdraw(id: string, ok: boolean) {
-      const did = me();
-      if (!did) throw new PushError("no identity is unlocked on this device");
       await fresh();
       const target = app(id);
       if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
       if (target.status === "takenDown") throw new PushError(`${city} took ${target.name} down`);
       if ((target.status === "withdrawn") === ok) return;
-      await ctx.store.write({ type: WITHDRAWAL_TYPE, key: target.name, to: city, body: withdrawalBody(did, target.name, ok) });
+      const body = withdrawalBody(target.latest.publisher, target.name, ok);
+      await ctx.store.write({ type: WITHDRAWAL_TYPE, key: target.name, to: city, body });
       await fresh();
     },
   };
