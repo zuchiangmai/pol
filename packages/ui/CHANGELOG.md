@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.81 — 2026-11-20
+
+- 删掉档案馆的旧视图 `views/archive`（和它的测试）：档案馆由 `@pol-market/archive/client` 照 dsh 式画（P4）。`test/tree/same-html.test.tsx` 不再画档案馆的数据树页（那一页删了）。
+
 ## 0.1.80 — 2026-11-20
 
 - 删掉设置里「服务」一节的旧视图 `views/services`（和它的测试）：这一节由 `@pol/app-services/client` 照 dsh 式画（P3）。

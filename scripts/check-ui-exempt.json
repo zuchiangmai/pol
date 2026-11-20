@@ -225,36 +225,6 @@
     "why": "助手的视图还没迁（P4 第三批）"
   },
   {
-    "file": "packages/ui/src/views/archive/",
-    "rule": "dom-query",
-    "why": "档案馆的视图还没迁（P4 第三批）"
-  },
-  {
-    "file": "packages/ui/src/views/archive/",
-    "rule": "imperative-dom",
-    "why": "档案馆的视图还没迁（P4 第三批）"
-  },
-  {
-    "file": "packages/ui/src/views/archive/",
-    "rule": "inner-html",
-    "why": "档案馆的视图还没迁（P4 第三批）"
-  },
-  {
-    "file": "packages/ui/src/views/archive/",
-    "rule": "old-tick",
-    "why": "档案馆的视图还没迁（P4 第三批）"
-  },
-  {
-    "file": "packages/ui/src/views/archive/",
-    "rule": "sheet-html",
-    "why": "档案馆的视图还没迁（P4 第三批）"
-  },
-  {
-    "file": "packages/ui/src/views/archive/",
-    "rule": "view-os",
-    "why": "档案馆的视图还没迁（P4 第三批）"
-  },
-  {
     "file": "packages/ui/src/views/curate/",
     "rule": "dangerous-html",
     "why": "策展的视图还没迁（P4 第二批）"

@@ -4,14 +4,13 @@
 // render.ts), for the same tree: the same tags, attributes, classes, roles
 // and tab stops, links' rel, SVG and CSS variables, and the same state in
 // each field. The trees: the kernel's own test's, one for each of
-// @pol/app-kit's ui parts, and the first page of four workshop apps as a
+// @pol/app-kit's ui parts, and the first page of a few workshop apps as a
 // person sees it after using it a little. A tree the kernel does not draw is
 // refused by both with the same error.
 
 import { ui } from "@pol/app-kit";
 import { type AppModule, start, type TestDevice } from "@pol/app-kit/testing";
 import { RenderError, renderView, type View, v } from "@pol/device";
-import * as archive from "@pol-market/archive";
 import * as events from "@pol-market/events";
 import * as plaza from "@pol-market/plaza";
 import { afterEach, describe, expect, test } from "vitest";
@@ -239,32 +238,6 @@ describe("workshop apps' first pages", () => {
       },
     );
     expect(shownByDom(view)).toContain("读书会");
-    await sameFor(view);
-  });
-
-  test("档案馆, with a link a curator added", async () => {
-    const residents = ["did:zu:ada", "did:zu:bob"];
-    const view = await firstPage(
-      archive,
-      { me: "did:zu:ada", roles: ["curator"], residents },
-      {
-        use: async (device) => {
-          device.seed("did:zu:ada", {
-            type: "ev/event",
-            key: "e1",
-            to: "did:zu:city",
-            body: { title: "开幕夜", start: 1, end: 2, place: "广场", about: "" },
-          });
-          await device.click("添加素材");
-          await device.fill("标题", "开幕回顾");
-          await device.fill("链接", "https://example.org/a");
-          await device.fill("活动", "did:zu:ada~e1");
-          await device.fill("标签", "回顾， 照片");
-          await device.click("添加");
-        },
-      },
-    );
-    expect(shownByDom(view)).toContain("开幕回顾");
     await sameFor(view);
   });
 

@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.59 — 2026-11-20
+
+- 删掉旧约定 `views/archive`：档案馆的模型类型在 `market/archive/src/model.ts`（P4）。
+
 ## 0.1.58 — 2026-11-20
 
 - `ctx["svc.shot"]` 带上主机 `shot` 服务（链接截图）说明的类型（`CityServices`、`AppServices` 各一行）；还没有应用用它。

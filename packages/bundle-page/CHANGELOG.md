@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.4 — 2026-11-20
+
+- 模块表 `pageModules` 加一项 `@pol-market/archive/client`（档案馆的界面插件）：名册装上档案馆时在它旁边加界面那一行。
+
 ## 0.1.3 — 2026-11-20
 
 - `pol-page` 加一行 `app-services-ui`（`@pol/app-services/client`，设置里的「服务」一节），模块表 `pageModules` 跟着加一项；它等设备那一行 `app-services` 交出模型才起来。
