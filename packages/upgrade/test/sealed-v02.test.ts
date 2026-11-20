@@ -39,25 +39,23 @@ async function line(who: ReturnType<typeof person>, type: string, body: unknown,
   return { tag: `me:${who.id.slice(0, 16)}`, raw: JSON.stringify(await signV3(who.signer, entry)) };
 }
 
-test("the person's own boxes open with their old key: whom they know, the names they gave, the installs, and where they wrote", async () => {
+test("the person's own boxes open with their old key: whom they know, the names they gave, and the installs", async () => {
   const me = person();
   const friend = person();
   const know = JSON.parse((await line(me, "link/know", {}, [friend.id], T0)).raw);
   const pet = JSON.parse((await line(me, "name/pet", { name: "老友" }, [friend.id], T0 + 1)).raw);
   const install = JSON.parse((await line(me, "os/install", { app: "events", shell: "sibian-os" }, [], T0 + 2)).raw);
-  const index = { v: 1, me: ["hub-a"], polis: ["polis:abc"] };
   const lines = [
     await line(me, "id/sealed", { box: await seal(me.seed, "self", [know, ""]) }, [], T0 + 10),
     await line(me, "id/sealed", { box: await seal(me.seed, "self", [pet, ""]) }, [], T0 + 11),
     await line(me, "id/sealed", { box: await seal(me.seed, "self", [install, ""]) }, [], T0 + 12),
+    // Their index of where they had written is not carried (zumind 0168): it opens nothing here.
     await line(me, "id/index", { box: await seal(me.seed, "index", { v: 1, me: [], polis: [] }) }, [], T0 + 20),
-    await line(me, "id/index", { box: await seal(me.seed, "index", index) }, [], T0 + 21),
   ];
   const got = await openOwn(me.old, lines);
-  expect([got.opened, got.failed]).toEqual([5, 0]);
-  // Whom they know and the names they gave, as V0.2 kept them; the newest index.
+  expect([got.opened, got.failed]).toEqual([3, 0]);
+  // Whom they know and the names they gave, as V0.2 kept them.
   expect(got.people.map((raw) => JSON.parse(raw).e.type).sort()).toEqual(["link/know", "name/pet"]);
-  expect(JSON.parse(got.where as string)).toEqual(index);
   // Every record inside goes on, the installs to the app roster.
   expect(got.inner.map((l) => JSON.parse(l.raw).e.type).sort()).toEqual(["link/know", "name/pet", "os/install"]);
 });

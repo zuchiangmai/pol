@@ -1,47 +1,28 @@
-// The V0.2 records V0.3 had no type for, carried as records of their own
-// (zumind 0166): the live room, topics, an event's steps and self check-ins,
-// invitations, the city's settings V0.2 kept as records, the early door
-// sites and the workshop's releases. Part of `convert`, called once with what
-// it has worked out of the city's events.
-//
-// Where V0.3 has the type, it is V0.3's: live/say, live/lean, live/hide,
-// arc/channel. Where it has none, the type is V0.2's own, with V0.3's body
-// conventions: refs to other records by `<did>~<key>`, people by DID (a
-// stand-in in the city's reading), integers only (a number that is no
-// integer is written as text, as specs/data-model.md says), and `v02`
-// naming the V0.2 record it stands for.
+// The V0.2 records V0.3 had no type for and that something in V0.3 will show,
+// carried as records (zumind 0166, 0168): the live room's thoughts, likes and
+// a host's marks, and topics. Part of `convert`, called once with what it has
+// worked out of the city's events. The types are V0.3's, declared by the apps
+// that own them (market/live, market/archive src/types.ts):
 //
 //   live/say      { event, text, ask?, named? }: a thought in the live room;
 //                 V0.2's questions (live/ask) are thoughts with `ask`
 //   live/lean     key: the thought's ref; {}: the latest of each person's
 //                 up and lean on a thought, when it is a like (V0.2's live.js:
 //                 an up not taken back, a lean of v 1; v -1 and 0 count as none)
-//   live/mark     key: the thought's ref; { to }: the latest mark of each
-//                 signer on a thought, as V0.2 kept it (open, done, hide, merge)
-//   live/hide     key: the thought's ref; {}: with a mark that hides (hide,
-//                 merge, as V0.2's live.js reads them); whose marks count is
-//                 judged where 现场 reads them
-//   live/poll     { event, q, opts }
-//   live/vote     key: the poll's ref; { poll, pick }: each person's latest
-//   live/round    { event, on }: a round opened or closed
-//   live/stage    { event, on }: who was on the stage
+//   live/hide     key: the thought's ref; {}: a host's latest mark on a
+//                 thought, when it hides it (V0.2's hide and merge)
+//   live/answer   key: the thought's ref; {}: when it says the thought was
+//                 answered (V0.2's done); whose marks count is judged where
+//                 现场 reads them
 //   arc/channel   { title, about?, status? }: a topic
-//   ev/step       { event, i }: the host moved the event to its i-th part
-//   ev/here       key: the event's ref; { event }: someone checked themself in
-//   polis/invite  { n, until, name?, event? }: an invitation V0.2 made; its
-//                 key was V0.2's and stays with V0.2, so it lets nobody in
-//   polis/open    { on, slug? }: whether the city was on V0.2's list of cities
-//   polis/home    { url }: where V0.2 said the city's server was
-//   door/site     { root, pages, style? }: a door site, before 园地
-//   app/release   { id, version, ... }: a workshop release, as V0.2 kept it
 //
-// And the history V0.3 does not replay (HISTORY): the city's governance as
-// V0.2 signed it (founding, applications, admissions, offices, votes) and
-// the public records of V0.2's identities (inceptions, did:webvh logs). V0.3
-// counts only its own chain (city/role), worked out from the roster; these
-// are kept in the city's reading alone, as they were: their body, and in
-// `v02.links` the V0.2 records and identities they named. Nothing in V0.3
-// acts on them.
+// What nothing in V0.3 reads stays in the archive alone (v02/record), from
+// which it can be carried whenever something comes to read it (zumind 0168):
+// the city's governance as V0.2 signed it, V0.2's identity records,
+// invitations (their keys were V0.2's), deleted events, the early live room
+// (polls, votes, rounds, the stage), an event's steps and self check-ins,
+// door sites, the workshop's releases, and where V0.2 said the city's server
+// and listing were.
 
 import type { Value, ValueMap } from "@pol/zu";
 import type { ConvertContext } from "./convert.ts";
@@ -60,74 +41,21 @@ export interface More {
 
 /** The types the records made here have, and the recordings' and archive's new ones (convert-tape.ts): the upgrade row signs them. */
 export const MORE_WRITES = [
-  "ev/trash",
   "arc/hide",
-  "tape/who",
-  "tape/tr",
-  "tape/flip",
+  "tape/speaker",
+  "tape/translation",
+  "tape/turn",
   "arc/deck",
-  "arc/qa",
+  "arc/question",
   "live/say",
   "live/lean",
   "live/hide",
-  "live/mark",
-  "live/poll",
-  "live/vote",
-  "live/round",
-  "live/stage",
+  "live/answer",
   "arc/channel",
-  "ev/step",
-  "ev/here",
-  "polis/invite",
-  "polis/open",
-  "polis/home",
-  "door/site",
-  "app/release",
 ] as const;
 
-/** V0.2's history, kept as it was in the city's reading (see above). */
-export const HISTORY: readonly string[] = [
-  "polis/found",
-  "polis/join",
-  "polis/admit",
-  "polis/coord",
-  "polis/curator",
-  "polis/inviter",
-  "polis/decline",
-  "polis/revoke",
-  "polis/approve",
-  "polis/veto",
-  "polis/object",
-  "polis/edit",
-  "polis/logo",
-  "polis/trash",
-  "id/inception",
-  "id/did",
-  "id/whois",
-  "id/rkeys",
-];
-
 /** The V0.2 types read here. */
-export const MORE_CONVERTED: readonly string[] = [
-  "live/say",
-  "live/ask",
-  "live/up",
-  "live/lean",
-  "live/mark",
-  "live/poll",
-  "live/vote",
-  "live/round",
-  "live/stage",
-  "arc/channel",
-  "ev/step",
-  "ev/here",
-  "polis/invite",
-  "polis/open",
-  "polis/home",
-  "door/site",
-  "app/release",
-  ...HISTORY,
-];
+export const MORE_CONVERTED: readonly string[] = ["live/say", "live/ask", "live/up", "live/lean", "live/mark", "arc/channel"];
 
 const keyOf = (id: string): string => `v02-${id}`;
 const v3ref = (did: string, key: string): string => `${did}~${key}`;
@@ -223,48 +151,13 @@ export function carryMore(m: More): void {
     if (b.off === true || (r.rec.e.type === "live/lean" && b.v !== 1)) continue;
     withRefs(r, "live/lean", [thoughtRef(linkOf(r, 1))], ([say]) => ({ key: say as string, body: { v02: provenance(r, new Set()) } }));
   }
-  // A host's marks: each signer's latest on a thought, as it was; one that hides is a live/hide too.
+  // A host's marks: each signer's latest on a thought. One that hides is a live/hide, one that says it was answered a
+  // live/answer; an open mark is neither.
   for (const r of latest(open(ofType(corpus, "live/mark")), (x) => `${x.author} ${linkOf(x, 1)}`)) {
     const to = bodyOf(r).to;
-    if (to !== "open" && to !== "done" && to !== "hide" && to !== "merge") continue;
-    withRefs(r, "live/mark", [thoughtRef(linkOf(r, 1))], ([say]) => ({ key: say as string, body: { to, v02: provenance(r, new Set()) } }));
-    if (to === "hide" || to === "merge") {
-      withRefs(r, "live/hide", [thoughtRef(linkOf(r, 1))], ([say]) => ({ key: say as string, body: { v02: provenance(r, new Set()) } }));
-    }
-  }
-  // Polls, votes, rounds and the stage: V0.2's early live room, as it was.
-  const polls = new Set<string>();
-  for (const r of open(ofType(corpus, "live/poll"))) {
-    const b = bodyOf(r);
-    const cut = new Set<string>();
-    const q = text(b.q, 400, "q", cut);
-    const opts = (Array.isArray(b.opts) ? b.opts : []).filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 200));
-    if (q === "") continue;
-    polls.add(r.id);
-    withRefs(r, "live/poll", [eventRef(linkOf(r, 0))], ([event]) => ({
-      key: keyOf(r.id),
-      body: { event: event as string, q, opts, v02: provenance(r, cut) },
-    }));
-  }
-  for (const r of latest(open(ofType(corpus, "live/vote")), (x) => `${x.author} ${linkOf(x, 1)}`)) {
-    const pick = bodyOf(r).pick;
-    const poll = linkOf(r, 1);
-    if (!Number.isSafeInteger(pick) || poll === undefined || !polls.has(poll)) continue;
-    withRefs(r, "live/vote", [refOf(poll)], ([pollRef]) => ({
-      key: pollRef as string,
-      body: { poll: pollRef as string, pick: pick as number, v02: provenance(r, new Set()) },
-    }));
-  }
-  for (const type of ["live/round", "live/stage"]) {
-    for (const r of open(ofType(corpus, type))) {
-      const cut = new Set<string>();
-      const on = zuValue(bodyOf(r).on, cut);
-      if (on === undefined) continue;
-      withRefs(r, type, [eventRef(linkOf(r, 0))], ([event]) => ({
-        key: keyOf(r.id),
-        body: { event: event as string, on, v02: provenance(r, cut) },
-      }));
-    }
+    const type = to === "hide" || to === "merge" ? "live/hide" : to === "done" ? "live/answer" : undefined;
+    if (type === undefined) continue;
+    withRefs(r, type, [thoughtRef(linkOf(r, 1))], ([say]) => ({ key: say as string, body: { v02: provenance(r, new Set()) } }));
   }
 
   // ------------------------------------------------------------ topics
@@ -281,98 +174,5 @@ export function carryMore(m: More): void {
     else if (b.status !== undefined) cut.add("status");
     body.v02 = provenance(r, cut);
     add(r, r.author as string, "arc/channel", keyOf(r.id), body);
-  }
-
-  // ------------------------------------------------------------ an event's steps and self check-ins
-  for (const r of open(ofType(corpus, "ev/step"))) {
-    const i = bodyOf(r).i;
-    if (!Number.isSafeInteger(i)) continue;
-    withRefs(r, "ev/step", [eventRef(linkOf(r, 0))], ([event]) => ({
-      key: keyOf(r.id),
-      body: { event: event as string, i: i as number, v02: provenance(r, new Set()) },
-    }));
-  }
-  for (const r of latest(open(ofType(corpus, "ev/here")), (x) => `${x.author} ${linkOf(x, 0)}`)) {
-    withRefs(r, "ev/here", [eventRef(linkOf(r, 0))], ([event]) => ({
-      key: event as string,
-      body: { event: event as string, v02: provenance(r, new Set()) },
-    }));
-  }
-
-  // ------------------------------------------------------------ the city's invitations and settings
-  for (const r of open(ofType(corpus, "polis/invite"))) {
-    if (linkOf(r, 0) !== ctx.city) continue;
-    const b = bodyOf(r);
-    const cut = new Set<string>();
-    const body: ValueMap = {};
-    if (Number.isSafeInteger(b.n)) body.n = b.n as number;
-    if (Number.isSafeInteger(b.until)) body.until = b.until as number;
-    const name = text(b.name, 80, "name", cut);
-    if (name !== "") body.name = name;
-    const about = linkOf(r, 1);
-    const ev = about === undefined ? undefined : eventRef(about);
-    if (ev && "ref" in ev) body.event = ev.ref;
-    else if (ev) cut.add("event");
-    body.v02 = provenance(r, cut);
-    add(r, r.author as string, "polis/invite", keyOf(r.id), body);
-  }
-  for (const r of latest(
-    open(ofType(corpus, "polis/open")).filter((x) => linkOf(x, 0) === ctx.city),
-    () => "open",
-  )) {
-    const b = bodyOf(r);
-    if (typeof b.on !== "boolean") continue;
-    const body: ValueMap = { on: b.on };
-    if (typeof b.slug === "string" && b.slug !== "") body.slug = b.slug.slice(0, 80);
-    body.v02 = provenance(r, new Set());
-    add(r, r.author as string, "polis/open", "open", body);
-  }
-  for (const r of open(ofType(corpus, "polis/home")).filter((x) => linkOf(x, 0) === ctx.city)) {
-    const url = typeof bodyOf(r).url === "string" ? (bodyOf(r).url as string).trim().slice(0, 500) : "";
-    if (url === "") continue;
-    add(r, r.author as string, "polis/home", keyOf(r.id), { url, v02: provenance(r, new Set()) });
-  }
-
-  // ------------------------------------------------------------ door sites and the workshop's releases
-  for (const r of latest(open(ofType(corpus, "door/site")), (x) => x.author ?? undefined)) {
-    const b = bodyOf(r);
-    const cut = new Set<string>();
-    const pages = zuValue(Array.isArray(b.pages) ? b.pages : [], cut);
-    const body: ValueMap = { root: typeof b.root === "string" ? b.root.slice(0, 200) : "", pages: pages ?? [] };
-    const style = zuValue(b.style, cut);
-    if (style !== undefined) body.style = style;
-    body.v02 = provenance(r, cut);
-    add(r, r.author as string, "door/site", "door", body);
-  }
-  // ------------------------------------------------------------ history, in the city's reading only
-  if (ctx.reading) {
-    for (const type of HISTORY) {
-      for (const r of open(ofType(corpus, type))) {
-        // A city's history is about that city: its founding is the city's id, the rest name it first. Another V0.2
-        // city's is not this one's.
-        if (type.startsWith("polis/") && r.id !== ctx.city && linkOf(r, 0) !== ctx.city) continue;
-        const cut = new Set<string>();
-        const kept = zuValue(bodyOf(r), cut);
-        const body: ValueMap =
-          kept !== null && typeof kept === "object" && !Array.isArray(kept) && !(kept instanceof Uint8Array)
-            ? { ...(kept as ValueMap) }
-            : {};
-        delete body.v02;
-        const v02 = provenance(r, cut);
-        if (r.rec.e.links.length > 0) v02.links = [...r.rec.e.links];
-        body.v02 = v02;
-        add(r, r.author as string, type, keyOf(r.id), body);
-      }
-    }
-  }
-
-  for (const r of open(ofType(corpus, "app/release"))) {
-    const cut = new Set<string>();
-    const kept = zuValue(bodyOf(r), cut);
-    if (kept === null || typeof kept !== "object" || Array.isArray(kept) || kept instanceof Uint8Array) continue;
-    const body = { ...(kept as ValueMap) };
-    delete body.v02;
-    body.v02 = provenance(r, cut);
-    add(r, r.author as string, "app/release", keyOf(r.id), body);
   }
 }

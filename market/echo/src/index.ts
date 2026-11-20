@@ -12,6 +12,8 @@
 import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { echoOf } from "./echo.ts";
 
+export { types } from "./types.ts";
+
 export const name = "echo";
 // The city's AI writes the web queries a coordinator previews; without it the rest works and says so.
 export const inject = { required: [...PAGE_SERVICES, "data"], optional: ["svc.ai"] } as const;

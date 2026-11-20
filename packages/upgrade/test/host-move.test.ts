@@ -213,9 +213,9 @@ test("a city imported with the types readings had before: one run moves every re
     body: wasBody(c),
     now: asBody(c, roster.listed),
   }));
-  // Readings of many classes, V0.2's history among them (zumind 0166).
+  // Readings of many classes.
   expect([...new Set(before.map((x) => x.stands.split("/")[0]))].sort()).toEqual(
-    expect.arrayContaining(["arc", "ev", "garden", "notice", "pod", "polis", "site", "tape"]),
+    expect.arrayContaining(["arc", "ev", "garden", "notice", "pod", "site", "tape"]),
   );
   // One an earlier run (before zumind 0159) signed as v02/as that no run computes now: an event of a V0.2 record
   // this KEEP does not hold.

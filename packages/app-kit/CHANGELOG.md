@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.81 — 2026-11-21
+
+- 类型总表（zumind 0168）：`types.ts` 的 `declareTypes`、`typeTable` 和 pol 自己的 `POL_TYPES`；每个应用声明自己的类型。城的读法跟着记录走的规则改成新名字（`live/answer`）。
+
 ## 0.1.80 — 2026-11-21
 
 - 删掉旧约定 `views/hack`（黑客松交给旧视图的 `api`）：负责人 2026-11-21 定黑客松不做了（zumind 0167）。`kinds/events.ts` 的注释不再列黑客松。
