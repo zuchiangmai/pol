@@ -4,10 +4,10 @@
 // curator or coordinator whose device sent an event signs sola/sent.
 
 import { type FakeService, failure, start, type TestDevice } from "@pol/app-kit/testing";
-import type { SolaApi } from "@pol/app-kit/views/sola";
 import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as sola from "../src/index.ts";
+import type { SolaModel } from "../src/model.ts";
 
 const CITY = "did:zu:city";
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
@@ -101,25 +101,27 @@ const talk = (title: string, extra: object = {}) => ({
   body: { title, start: NOW + DAY, end: NOW + DAY + 3_600_000, place: "Hall A", about: "", tz: "Asia/Bangkok", ...extra },
 });
 
-const layerOn = async (device: TestDevice): Promise<SolaApi> => {
-  const api = device.allShown().find((s) => s.view === "sola.out")?.api as SolaApi;
-  api.refresh();
+const layerOn = async (device: TestDevice): Promise<SolaModel> => {
+  const model = device.model<SolaModel>("sola");
+  await model.refresh();
   await settle();
-  return api;
+  return model;
 };
+/** What the model's parts read now. */
+const now = (model: SolaModel) => model.sources.layer.getSnapshot();
 const pushes = (device: TestDevice) => device.calls.filter((c) => c.call === "push" || c.call === "cancel");
 
 test("a coordinator signs the city in and out through the service; a curator may not; the status says the login", async () => {
   const { fake } = service();
   const device = city(ADA, ["coordinator"], fake);
   const api = await layerOn(device);
-  expect(api.served()).toBe(true);
-  expect(api.status(CITY)).toMatchObject({ on: true, here: true, broken: false, account: { id: "9", name: "city-account" } });
+  expect(now(api).served).toBe(true);
+  expect(now(api).status).toMatchObject({ on: true, here: true, broken: false, account: { id: "9", name: "city-account" } });
 
   await api.requestCode({ id: CITY }, " city@example.org ");
   expect(await api.login({ id: CITY }, "city@example.org", "123456")).toEqual({ account: { id: "9", name: "city-account" } });
   await api.logout({ id: CITY });
-  expect(api.status(CITY)?.broken).toBe(true);
+  expect(now(api).status?.broken).toBe(true);
   expect(device.calls.map((c) => [c.call, c.input])).toEqual([
     ["state", {}],
     ["code", { email: "city@example.org" }],
@@ -148,26 +150,26 @@ test("an approved event goes out from the device of the curator who approved it,
   ]);
   const sent = device.records("sola/sent");
   expect(sent.map((r) => [r.header.by, r.header.key])).toEqual([[CY, `${BOB}~talk`]]);
-  expect(api.status(CITY)?.events[`${BOB}~talk`]).toMatchObject({ state: "sent", id: "5", url: "https://sola.day/event/detail/5" });
+  expect(now(api).status?.events[`${BOB}~talk`]).toMatchObject({ state: "sent", id: "5", url: "https://sola.day/event/detail/5" });
 
   // Read again: nothing new to send.
-  api.refresh();
+  await api.refresh();
   await settle();
   expect(pushes(device)).toHaveLength(1);
 
   // The host changes it: the change goes to the same event there.
   device.tick(1000);
   device.seed(BOB, { ...talk("夜谈 · 改期"), at: NOW + 1000 });
-  api.refresh();
+  await api.refresh();
   await settle();
   expect(sl.pushed.at(-1)).toMatchObject({ group: "42", id: "5", event: { title: "夜谈 · 改期" } });
 
   // Cancelled: it is cancelled there.
   device.seed(BOB, { ...talk("夜谈 · 改期", { cancelled: true, state: "cancelled" }), at: NOW + 2000 });
-  api.refresh();
+  await api.refresh();
   await settle();
   expect(sl.cancelled).toEqual(["5"]);
-  expect(api.status(CITY)?.events[`${BOB}~talk`]).toMatchObject({ state: "cancelled", id: "5" });
+  expect(now(api).status?.events[`${BOB}~talk`]).toMatchObject({ state: "cancelled", id: "5" });
 });
 
 test("another reviewer's device leaves the event to its sender, and may send it by hand; a resident's sola/sent is not honoured", async () => {
@@ -178,9 +180,9 @@ test("another reviewer's device leaves the event to its sender, and may send it 
   device.seed(BOB, { type: "sola/sent", key: `${BOB}~talk`, to: CITY, at: NOW - 1000, body: { state: "sent", id: "666" } });
   const api = await layerOn(device);
   expect(pushes(device)).toEqual([]);
-  expect(api.status(CITY)?.events[`${BOB}~talk`]).toBeUndefined();
+  expect(now(api).status?.events[`${BOB}~talk`]).toBeUndefined();
 
-  const e = api.world().get(`${BOB}~talk`);
+  const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
   await api.retry(e);
   expect(sl.pushed).toHaveLength(1);
@@ -201,7 +203,7 @@ test("an event that came from V0.2 is not sent on a device's own account, since 
   expect(pushes(device)).toEqual([]);
   expect(device.records("sola/sent")).toEqual([]);
 
-  const e = api.world().get(`${BOB}~talk`);
+  const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
   await api.retry(e);
   expect(sl.pushed).toHaveLength(1);
@@ -209,7 +211,7 @@ test("an event that came from V0.2 is not sent on a device's own account, since 
   // Sent from here once, it is this city's on Social Layer like any other: a change follows on its own.
   device.tick(1000);
   device.seed(BOB, { ...talk("旧版里办的 · 改期", { v02: { id: "a".repeat(64), at: NOW - 9 * DAY } }), at: NOW + 1000 });
-  api.refresh();
+  await api.refresh();
   await settle();
   expect(sl.pushed.at(-1)).toMatchObject({ id: "5", event: { title: "旧版里办的 · 改期" } });
 });
@@ -221,18 +223,18 @@ test("a send Social Layer refused is signed as failed with its reason and waits 
   device.seed(BOB, { ...talk("夜谈"), at: NOW - 3000 });
   device.seed(CY, { type: "ev/review", key: `${BOB}~talk`, to: CITY, at: NOW - 2000, body: { ok: true } });
   const api = await layerOn(device);
-  expect(api.status(CITY)?.events[`${BOB}~talk`]).toMatchObject({ state: "failed", said: "Social Layer did not take it: venue is closed" });
+  expect(now(api).status?.events[`${BOB}~talk`]).toMatchObject({ state: "failed", said: "Social Layer did not take it: venue is closed" });
 
-  api.refresh();
+  await api.refresh();
   await settle();
   expect(sl.pushed).toEqual([]);
 
-  const e = api.world().get(`${BOB}~talk`);
+  const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
   await api.retry(e, true);
   expect(sl.pushed).toHaveLength(1);
   expect((sl.pushed[0]?.event as ValueMap | undefined)?.venue).toBeUndefined();
-  expect(api.status(CITY)?.events[`${BOB}~talk`]?.state).toBe("sent");
+  expect(now(api).status?.events[`${BOB}~talk`]?.state).toBe("sent");
 });
 
 test("with no network nothing is signed, and the next reading sends it", async () => {
@@ -243,11 +245,11 @@ test("with no network nothing is signed, and the next reading sends it", async (
   device.online(false);
   const api = await layerOn(device);
   expect(device.records("sola/sent")).toEqual([]);
-  const e = api.world().get(`${BOB}~talk`);
+  const e = now(api).events.get(`${BOB}~talk`);
   if (!e) throw new Error("no event");
   await expect(api.retry(e)).rejects.toThrow("没有联网。");
   device.online(true);
-  api.refresh();
+  await api.refresh();
   await settle();
   expect(sl.pushed).toHaveLength(1);
 });
@@ -291,9 +293,9 @@ test("an event a curator took off every app is cancelled on Social Layer by the 
   const api = await layerOn(device);
   expect(sl.pushed).toHaveLength(1);
   device.seed(CY, { type: "ev/trash", key: `${BOB}~talk`, to: CITY, at: NOW + 1000, body: { on: true } });
-  api.refresh();
+  await api.refresh();
   await settle();
-  expect(api.world().has(`${BOB}~talk`)).toBe(false);
+  expect(now(api).events.has(`${BOB}~talk`)).toBe(false);
   expect(sl.cancelled).toEqual(["5"]);
   expect(device.records("sola/sent").at(-1)?.body).toMatchObject({ state: "cancelled", id: "5" });
 });

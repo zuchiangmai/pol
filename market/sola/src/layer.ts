@@ -1,7 +1,14 @@
-// What Social Layer hands to the views that came with pol (V0.2's parts): the
-// city's calendar and the app's records, read from this device and kept in
-// memory so the views never wait. The compartment has no clock, no timer and
-// no network; the time is ctx.clock's.
+// The part of Social Layer's model its parts in other apps' pages read (the
+// source `layer`, model.ts SolaLayer) and the actions on the app's records
+// and the city's Social Layer service: the city's calendar and the app's
+// records, read from this device into one snapshot. The compartment has no
+// clock, no timer and no network; the time is ctx.clock's.
+//
+// It reads when the app comes up, and again whenever records change here.
+// Only that first reading may ask the city's host for the city's chain
+// (ctx.city.refresh); a reading again reads this device alone
+// (ctx.city.settled). A part of the snapshot that did not change keeps its
+// reference, so a component that picks it is not drawn again.
 //
 // Talking to Social Layer with the city's login goes through the city's sola
 // service (svc.sola: state, code, login, logout, push, cancel, pull). It is
@@ -31,6 +38,8 @@
 import {
   type AppContext,
   type CallInput,
+  type Cell,
+  cell,
   Edits,
   type EventBody,
   Events,
@@ -40,23 +49,24 @@ import {
   type Item,
   Joins,
   newestByReviewers,
-  notYet,
   type PAGE_SERVICES,
   Reviews,
   Seen,
+  type Source,
   Trash,
 } from "@pol/app-kit";
 import {
   FROM,
   SERVICE_MISSING,
   type SolaAccountRow,
-  type SolaApi,
   type SolaBind,
   type SolaCity,
   type SolaEvent,
   type SolaFollow,
   type SolaGrant,
   type SolaHost,
+  type SolaLayer,
+  type SolaModel,
   type SolaPicks,
   type SolaRemote,
   type SolaRule,
@@ -64,7 +74,7 @@ import {
   type SolaSent,
   type SolaSource,
   type SolaStatus,
-} from "@pol/app-kit/views/sola";
+} from "./model.ts";
 import { Accounts, Autos, Binds, Follows, HostState, Picks, Rules, Sent, Skips } from "./records.ts";
 
 /** The city's Social Layer service; the app does without it. */
@@ -274,6 +284,7 @@ interface Login {
 }
 
 const NO_RULE: SolaRule = { rec: "", policy: "auto", kind: "other", venues: {}, names: {} };
+const NO_PICKS: SolaPicks = { host: null, city: null, venue: null, kind: null };
 const groupOf = (id: string, b: { name?: string; nickname?: string }) => ({
   id,
   name: b.name ?? "",
@@ -287,9 +298,75 @@ function newest<T>(items: readonly Item<T>[], ok: (by: string) => boolean): Map<
   return out;
 }
 
-export function layerOf(ctx: Ctx): SolaApi {
-  const listeners = new Set<() => void>();
+/** The layer before the first reading. */
+export const EMPTY_LAYER: SolaLayer = {
+  city: null,
+  me: "",
+  reviewer: false,
+  coordinator: false,
+  reviewers: new Set(),
+  residents: [],
+  served: false,
+  events: new Map(),
+  bind: null,
+  rule: NO_RULE,
+  picks: new Map(),
+  follows: [],
+  skips: new Set(),
+  autos: new Map(),
+  accounts: [],
+  status: null,
+};
+
+/** A value as text, maps and sets as their entries: two values that read the same are the same. */
+const json = (value: unknown): string =>
+  JSON.stringify(value, (_, x: unknown) => (x instanceof Map ? [...x] : x instanceof Set ? [...x] : x)) ?? "";
+const same = (a: unknown, b: unknown): boolean => a === b || json(a) === json(b);
+
+/** `next`, its map's entries that read the same as in `was` kept as `was` had them; `was` itself when nothing changed. */
+function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): ReadonlyMap<string, V> {
+  const out = new Map<string, V>();
+  let changed = was.size !== next.size;
+  for (const [key, value] of next) {
+    const had = was.get(key);
+    const keep = had !== undefined && same(had, value);
+    out.set(key, keep ? had : value);
+    if (!keep) changed = true;
+  }
+  return changed ? out : was;
+}
+
+/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+export function keptLayer(was: SolaLayer, next: SolaLayer): SolaLayer {
+  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+  const layer: SolaLayer = {
+    city: keep(was.city, next.city),
+    me: next.me,
+    reviewer: next.reviewer,
+    coordinator: next.coordinator,
+    reviewers: keep(was.reviewers, next.reviewers),
+    residents: keep(was.residents, next.residents),
+    served: next.served,
+    events: keptMap(was.events, next.events),
+    bind: keep(was.bind, next.bind),
+    rule: keep(was.rule, next.rule),
+    picks: keptMap(was.picks, next.picks),
+    follows: keep(was.follows, next.follows),
+    skips: keep(was.skips, next.skips),
+    autos: keptMap(was.autos, next.autos),
+    accounts: keep(was.accounts, next.accounts),
+    status: keep(was.status, next.status),
+  };
+  return (Object.keys(layer) as (keyof SolaLayer)[]).every((k) => layer[k] === was[k]) ? was : layer;
+}
+
+/** The layer's source and the actions on the app's records and the city's Social Layer service. */
+export type LayerPart = Omit<SolaModel, "sources" | "save" | "choose"> & { readonly layer: Source<SolaLayer> };
+
+export function layerOf(ctx: Ctx): LayerPart {
+  const layer: Cell<SolaLayer> = cell(EMPTY_LAYER);
   let read: Read | undefined;
+  let opened = false;
   let reading = false;
   let again = false;
   let login: Login | undefined;
@@ -298,8 +375,77 @@ export function layerOf(ctx: Ctx): SolaApi {
   /** The events being sent now, by ref: one send of an event at a time. */
   const sending = new Set<string>();
 
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
+  const me = (): string => ctx.city.now().me ?? "";
+  const here = (cid: string): boolean => read !== undefined && cid === read.city.did;
+  const reviews = (cid: string, who: string = me()): boolean => here(cid) && who !== "" && (read?.reviewers.has(who) ?? false);
+  const manages = (cid: string, who: string = me()): boolean => here(cid) && who !== "" && (read?.coordinators.has(who) ?? false);
+  const bindOf = (cid: string): SolaBind | null => (here(cid) ? (read?.bind ?? null) : null);
+  const ruleOf = (cid: string): SolaRule => (here(cid) ? (read?.rule ?? NO_RULE) : NO_RULE);
+  const autos = (cid: string): ReadonlyMap<string, SolaGrant> => (here(cid) ? (read?.autos ?? new Map()) : new Map());
+  const picksOf = (r: Read, e: SolaEvent): SolaPicks => {
+    const out: { -readonly [K in keyof SolaPicks]: SolaPicks[K] } = { ...NO_PICKS };
+    for (const p of r.picks.get(e.id) ?? []) {
+      if (p.by === e.host) out.host = p.body.send;
+      if (e.polis === r.city.did && r.reviewers.has(p.by)) {
+        out.city = p.body.send;
+        if (typeof p.body.venue === "string") out.venue = p.body.venue;
+        if (typeof p.body.kind === "string") out.kind = p.body.kind;
+      }
+    }
+    return out;
+  };
+  const mustReview = (c: SolaCity): void => {
+    if (!reviews(c.id)) throw new Error(REVIEWERS_ONLY);
+  };
+  const mustManage = (c: SolaCity): void => {
+    if (!manages(c.id)) throw new Error(COORDINATORS_ONLY);
+  };
+  const mustServe = (): NonNullable<Ctx["svc.sola"]> => {
+    const sola = ctx["svc.sola"];
+    if (!sola) throw new Error(SERVICE_MISSING);
+    return sola;
+  };
+
+  /** The Social Layer accounts that made events taken in here, the busiest first, and the residents they are matched to. */
+  const accountsOf = (r: Read): SolaAccountRow[] => {
+    const by = new Map<string, { id: string; name: string; image: string; url: string; n: number; last: number }>();
+    for (const e of r.world.values()) {
+      if (e.src?.from !== FROM) continue;
+      const x = e.srcHosts.find((h) => h.own && h.id);
+      if (!x) continue;
+      const a = by.get(x.id) ?? { id: x.id, name: x.name, image: x.image, url: x.url, n: 0, last: Number.NEGATIVE_INFINITY };
+      a.n += 1;
+      if (e.start >= a.last) Object.assign(a, { name: x.name, image: x.image, url: x.url, last: e.start });
+      by.set(x.id, a);
+    }
+    return [...by.values()]
+      .map(({ last: _last, ...a }): SolaAccountRow => ({ ...a, who: r.links.get(a.id) ?? "" }))
+      .sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  };
+
+  /** What the parts read, from what was read. */
+  const snapshotOf = (r: Read): SolaLayer => {
+    const who = me();
+    const picks = new Map<string, SolaPicks>();
+    for (const e of r.world.values()) if (r.picks.has(e.id)) picks.set(e.id, picksOf(r, e));
+    return {
+      city: { id: r.city.did, name: r.city.label },
+      me: who,
+      reviewer: who !== "" && r.reviewers.has(who),
+      coordinator: who !== "" && r.coordinators.has(who),
+      reviewers: r.reviewers,
+      residents: [...r.city.residents],
+      served: ctx["svc.sola"] !== undefined,
+      events: r.world,
+      bind: r.bind,
+      rule: r.rule,
+      picks,
+      follows: r.follows,
+      skips: r.skips,
+      autos: r.autos,
+      accounts: accountsOf(r),
+      status: r.status,
+    };
   };
 
   const load = async (): Promise<void> => {
@@ -310,7 +456,8 @@ export function layerOf(ctx: Ctx): SolaApi {
     }
     reading = true;
     try {
-      const city = await ctx.city.refresh();
+      const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
+      opened = true;
       const to = city.did;
       const coordinators = new Set(city.holders.coordinator);
       const reviewers = new Set([...city.holders.coordinator, ...city.holders.curator]);
@@ -333,28 +480,44 @@ export function layerOf(ctx: Ctx): SolaApi {
         login = undefined;
         askLogin = true;
       }
-      const [held, joins, seen, edits, hostLists, trash, binds, rules, picks, follows, skips, autos, accounts, sent, hosts, reviewsSigned] =
-        await Promise.all([
-          Events.list(ctx.store, { to }),
-          Joins.list(ctx.store, { to }),
-          Seen.list(ctx.store, { to }),
-          Edits.list(ctx.store, { to }),
-          HostLists.list(ctx.store, { to }),
-          Trash.list(ctx.store, { to }),
-          Binds.list(ctx.store, { to, key: "bind" }),
-          Rules.list(ctx.store, { to, key: "rule" }),
-          Picks.list(ctx.store, { to }),
-          Follows.list(ctx.store, { to }),
-          Skips.list(ctx.store, { to }),
-          Autos.list(ctx.store, { to }),
-          Accounts.list(ctx.store, { to }),
-          Sent.list(ctx.store, { to }),
-          HostState.list(ctx.store, { to, by: to, key: "host" }),
-          Reviews.list(ctx.store, { to }),
-        ]);
-      // The calendar every app reads. The events a curator or coordinator took off every app are not in the views'
+      const [
+        held,
+        joins,
+        seen,
+        edits,
+        hostLists,
+        trash,
+        binds,
+        rules,
+        picks,
+        follows,
+        skips,
+        grants,
+        accounts,
+        sent,
+        hosts,
+        reviewsSigned,
+      ] = await Promise.all([
+        Events.list(ctx.store, { to }),
+        Joins.list(ctx.store, { to }),
+        Seen.list(ctx.store, { to }),
+        Edits.list(ctx.store, { to }),
+        HostLists.list(ctx.store, { to }),
+        Trash.list(ctx.store, { to }),
+        Binds.list(ctx.store, { to, key: "bind" }),
+        Rules.list(ctx.store, { to, key: "rule" }),
+        Picks.list(ctx.store, { to }),
+        Follows.list(ctx.store, { to }),
+        Skips.list(ctx.store, { to }),
+        Autos.list(ctx.store, { to }),
+        Accounts.list(ctx.store, { to }),
+        Sent.list(ctx.store, { to }),
+        HostState.list(ctx.store, { to, by: to, key: "host" }),
+        Reviews.list(ctx.store, { to }),
+      ]);
+      // The calendar every app reads. The events a curator or coordinator took off every app are not in the
       // world, but are kept aside, to be taken off Social Layer too.
-      const calendar = fold(city, held, joins, seen, reviewsSigned, { edits, hosts: hostLists, trash, keepBinned: true, grants: autos });
+      const calendar = fold(city, held, joins, seen, reviewsSigned, { edits, hosts: hostLists, trash, keepBinned: true, grants });
       const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
       const world = new Map<string, SolaEvent>();
       const binned: SolaEvent[] = [];
@@ -409,10 +572,10 @@ export function layerOf(ctx: Ctx): SolaApi {
         )
         .filter((f) => f.on);
 
-      const grants = new Map<string, SolaGrant>();
-      for (const [gid, g] of newestByReviewers(city, autos)) {
+      const granted = new Map<string, SolaGrant>();
+      for (const [gid, g] of newestByReviewers(city, grants)) {
         const on = g.body.on && typeof g.body.key === "string" && g.body.key !== "" && DAY.test(g.body.since ?? "");
-        grants.set(gid, {
+        granted.set(gid, {
           id: g.cid,
           by: g.by,
           at: g.at,
@@ -459,7 +622,7 @@ export function layerOf(ctx: Ctx): SolaApi {
         const had = acts.get(key);
         if (!had || at > had.at) acts.set(key, { by, at });
       };
-      for (const r of reviewsSigned) if (reviewers.has(r.by)) act(r.key, r.by, r.at);
+      for (const x of reviewsSigned) if (reviewers.has(x.by)) act(x.key, x.by, x.at);
       for (const p of picks) if (reviewers.has(p.by)) act(p.key, p.by, p.at);
       for (const x of trash) if (reviewers.has(x.by)) act(x.key, x.by, x.at);
       for (const e of [...world.values(), ...binned]) {
@@ -479,17 +642,17 @@ export function layerOf(ctx: Ctx): SolaApi {
         follows: followed,
         // The city's own skip (the upgrade's, for what V0.2's reviewers deleted or skipped) counts as a reviewer's.
         skips: new Set(newest(skips, (by) => reviewers.has(by) || by === to).keys()),
-        autos: grants,
+        autos: granted,
         links,
         status,
         sent: standing,
         senders,
         binned,
       };
+      layer.set(keptLayer(layer.getSnapshot(), snapshotOf(read)));
     } finally {
       reading = false;
     }
-    say();
     if (again) {
       again = false;
       await load();
@@ -499,29 +662,10 @@ export function layerOf(ctx: Ctx): SolaApi {
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the views: read again.
+  // Records change behind the parts: read again. Read now, as the app comes up.
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "sola.layer");
   reload();
-
-  const me = (): string => ctx.city.now().me ?? "";
-  const here = (cid: string): boolean => read !== undefined && cid === read.city.did;
-  const reviews = (cid: string, who: string = me()): boolean => here(cid) && who !== "" && (read?.reviewers.has(who) ?? false);
-  const manages = (cid: string, who: string = me()): boolean => here(cid) && who !== "" && (read?.coordinators.has(who) ?? false);
-  const isHost = (e: SolaEvent, who: string): boolean => who !== "" && (who === e.host || (e.src !== null && reviews(e.polis, who)));
-  const mustReview = (c: SolaCity): void => {
-    if (!reviews(c.id)) throw new Error(REVIEWERS_ONLY);
-  };
-  const mustManage = (c: SolaCity): void => {
-    if (!manages(c.id)) throw new Error(COORDINATORS_ONLY);
-  };
-  const autos = (cid: string): ReadonlyMap<string, SolaGrant> => (here(cid) ? (read?.autos ?? new Map()) : new Map());
-
-  const mustServe = (): NonNullable<Ctx["svc.sola"]> => {
-    const sola = ctx["svc.sola"];
-    if (!sola) throw new Error(SERVICE_MISSING);
-    return sola;
-  };
 
   /**
    * Does on Social Layer what the event wants (want): sends it, or the change to it, or takes it off; then signs where
@@ -531,10 +675,10 @@ export function layerOf(ctx: Ctx): SolaApi {
     const r = read;
     const sola = ctx["svc.sola"];
     if (!r || !sola || sending.has(e.id)) return false;
-    const b = api.bind(e.polis);
+    const b = bindOf(e.polis);
     if (!b) return false;
-    const rule = api.rule(e.polis);
-    const picks = api.picks(e);
+    const rule = ruleOf(e.polis);
+    const picks = picksOf(r, e);
     const was = r.sent.get(e.id);
     // An event that came from V0.2 (its record carries `v02`) was sent, or kept back, by V0.2 before the switch, and
     // pol holds no record of where it stands on Social Layer. A device does not send it on its own, or the group
@@ -607,11 +751,11 @@ export function layerOf(ctx: Ctx): SolaApi {
     if (!r || who === "" || !ctx["svc.sola"] || !r.reviewers.has(who)) return;
     let signed = false;
     for (const e of [...r.world.values(), ...r.binned]) {
-      if (r.senders.get(e.id) !== who || !api.bind(e.polis)) continue;
+      if (r.senders.get(e.id) !== who || !bindOf(e.polis)) continue;
       // A failure is signed too (and then waits for a hand); with no network nothing is.
       signed = (await send(e, "self").catch((err: { word?: string }) => err.word !== "offline" && err.word !== "timeout")) || signed;
     }
-    // What was signed is read again, so the views say where each event now stands.
+    // What was signed is read again, so the parts say where each event now stands.
     if (signed) await load();
   };
 
@@ -620,68 +764,11 @@ export function layerOf(ctx: Ctx): SolaApi {
   };
   const tagOk = (t: string): boolean => t.length >= 1 && t.length <= 60 && !/\p{Cc}/u.test(t);
 
-  const api: SolaApi = {
-    get me() {
-      return me();
-    },
-    world: () => read?.world ?? new Map(),
-    bind: (cid) => (here(cid) ? (read?.bind ?? null) : null),
-    rule: (cid) => (here(cid) ? (read?.rule ?? NO_RULE) : NO_RULE),
-    picks(e) {
-      const out: { -readonly [K in keyof SolaPicks]: SolaPicks[K] } = { host: null, city: null, venue: null, kind: null };
-      for (const p of read?.picks.get(e.id) ?? []) {
-        if (p.by === e.host) out.host = p.body.send;
-        if (reviews(e.polis, p.by)) {
-          out.city = p.body.send;
-          if (typeof p.body.venue === "string") out.venue = p.body.venue;
-          if (typeof p.body.kind === "string") out.kind = p.body.kind;
-        }
-      }
-      return out;
-    },
-    reviews,
-    manages,
-    follows: (cid) => (here(cid) ? (read?.follows ?? []) : []),
-    skips: (cid) => (here(cid) ? (read?.skips ?? new Set()) : new Set()),
-    autos,
-    binned: () => new Map(),
-    accounts(cid) {
-      if (!read || !here(cid)) return [];
-      const by = new Map<string, { id: string; name: string; image: string; url: string; n: number; last: number }>();
-      for (const e of read.world.values()) {
-        if (e.src?.from !== FROM) continue;
-        const x = e.srcHosts.find((h) => h.own && h.id);
-        if (!x) continue;
-        const a = by.get(x.id) ?? { id: x.id, name: x.name, image: x.image, url: x.url, n: 0, last: Number.NEGATIVE_INFINITY };
-        a.n += 1;
-        if (e.start >= a.last) Object.assign(a, { name: x.name, image: x.image, url: x.url, last: e.start });
-        by.set(x.id, a);
-      }
-      return [...by.values()]
-        .map(({ last: _last, ...a }): SolaAccountRow => ({ ...a, who: read?.links.get(a.id) ?? "" }))
-        .sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    },
-    status: (cid) => (here(cid) ? (read?.status ?? null) : null),
-    autoCovers(cid, e) {
-      const g = e.src?.gid ? autos(cid).get(e.src.gid) : undefined;
-      return !!g?.auto && g.auto.key === cid;
-    },
-    isHost,
-    placeKey,
-    online: () => true,
-    served: () => ctx["svc.sola"] !== undefined,
-    onChange(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    refresh: () => {
-      askLogin = true;
-      reload();
-    },
-
+  return {
+    layer,
     async setRule(c, patch) {
       mustReview(c);
-      const cur = api.rule(c.id);
+      const cur = ruleOf(c.id);
       const venues = patch.venues ?? cur.venues;
       const names = patch.names ?? cur.names;
       await Rules.put(ctx.store, {
@@ -726,7 +813,7 @@ export function layerOf(ctx: Ctx): SolaApi {
     },
     async unbindGroup(c) {
       mustManage(c);
-      const cur = api.bind(c.id);
+      const cur = bindOf(c.id);
       await Binds.put(ctx.store, { key: "bind", to: c.id, body: { group: cur?.group.id ?? "", on: false } });
       await load();
     },
@@ -777,6 +864,25 @@ export function layerOf(ctx: Ctx): SolaApi {
       }
       await load();
     },
+    async autoOn(c, f, settings) {
+      mustReview(c);
+      if (!DAY.test(settings.since)) throw new Error("请先填写起始日期");
+      // The taker is the city itself: its host signs what it takes in with the city's key (V0.2 wrote its server key's id).
+      await Autos.put(ctx.store, {
+        key: f.group.id,
+        to: c.id,
+        body: {
+          name: f.group.name,
+          nickname: f.group.nickname,
+          on: true,
+          key: c.id,
+          since: settings.since,
+          weekly: settings.weekly,
+          tags: [...new Set(settings.tags.filter(tagOk))].slice(0, 8),
+        },
+      });
+      await load();
+    },
     async autoOff(c, f) {
       mustReview(c);
       await putAuto(c, f, false);
@@ -791,9 +897,6 @@ export function layerOf(ctx: Ctx): SolaApi {
       mustReview(c);
       await Accounts.put(ctx.store, { key: a.id, to: c.id, body: { from: FROM, who: "", on: false } });
       await load();
-    },
-    restore: async () => {
-      throw notYet("events carry no bin yet: nothing to restore");
     },
 
     async requestCode(c, email) {
@@ -833,25 +936,9 @@ export function layerOf(ctx: Ctx): SolaApi {
       const got = await sola.call("pull", { group, ...(between ? { from: between.from, to: between.to } : {}) });
       return got.events.map((x) => remoteOf(x, group)).filter((x): x is SolaRemote => x !== undefined && here(c.id));
     },
-    async autoOn(c, f, settings) {
-      mustReview(c);
-      if (!DAY.test(settings.since)) throw new Error("请先填写起始日期");
-      // The taker is the city itself: its host signs what it takes in with the city's key (V0.2 wrote its server key's id).
-      await Autos.put(ctx.store, {
-        key: f.group.id,
-        to: c.id,
-        body: {
-          name: f.group.name,
-          nickname: f.group.nickname,
-          on: true,
-          key: c.id,
-          since: settings.since,
-          weekly: settings.weekly,
-          tags: [...new Set(settings.tags.filter(tagOk))].slice(0, 8),
-        },
-      });
+    async refresh() {
+      askLogin = true;
       await load();
     },
   };
-  return api;
 }
