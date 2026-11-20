@@ -4,14 +4,14 @@
 // is dsh's registry's locale face, so an entry registered with
 // `locale: "<domain>"` gets that domain's `t` (falling back, as dsh's does, to
 // the shared common words: V0.2's "os"), and a new one when the words change.
-// The words are V0.2's language packs (v02/lib/i18n.js `domain`, fifteen
+// The words are V0.2's language packs (locale/i18n.js `domain`, fifteen
 // languages by domain and source sentence), loaded here.
 
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import type { Context } from "cordis";
 import type { LocaleFace } from "./dsh.ts";
-import { bootL10n } from "./v02/l10n/load.js";
-import { domain, format, SOURCE } from "./v02/lib/i18n.js";
+import { domain, format, SOURCE } from "./locale/i18n.js";
+import { bootL10n } from "./locale/l10n/load.js";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {

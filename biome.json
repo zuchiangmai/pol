@@ -53,8 +53,12 @@
       "includes": [
         "packages/ui/src/v02/**/*.{js,jsx}",
         "packages/ui/src/views/*/**/*.{js,jsx}",
-        "packages/ui/src/v02/vendor/**",
-        "packages/ui/src/v02/l10n/**"
+        "packages/ui/src/locale/*.js",
+        "packages/ui/src/locale/l10n/**",
+        "packages/ui/src/qr/**/*.js",
+        "packages/ui/src/said/*.js",
+        "packages/ui/src/fresh.js",
+        "packages/ui/src/perm.js"
       ],
       "formatter": {
         "enabled": false

@@ -177,7 +177,7 @@
 
 新建了 did:zu（`identity` 的 `made`）而页面开着时，视图转到身份那一侧现有的恢复密钥三屏（`/new/key`），存完外壳回到 `/upgrade`。「进入桌面」一直能点，迁移在后台接着走。
 
-**规矩。** 组件只拿 props；步骤表只经登记给的钩子 `useGuide` 读；给人看的字都过 `t()`：延续页原有的句子留在 `pol-identity`，新句子在 `pol-upgrade`，V0.2 已有的词用 V0.2 的域；模型抛出来或写在某一步里的句子按 `upgrade` 域查（`packages/ui/src/v02/l10n/added.json`）。样式在 `upgrade.css`：页面、顶栏、按钮用外壳登录页的类，颜色、圆角、字体用城的变量；唯一不是变量的颜色是 Zuzalu 徽标的底色（`--upg-brand`），只用在进度和「迁移完成」的对勾上。徽标 `zuzalu.png` 原样显示，在「升级你的身份」和「迁移完成」各出现一次。动效只动 transform 和 opacity，全部写在 `prefers-reduced-motion: no-preference` 里：各块依次进来，状态变了弹一下，本人的印纹从卡片走到顶栏，重签的条数数上去，填错的密钥轻轻晃一下。
+**规矩。** 组件只拿 props；步骤表只经登记给的钩子 `useGuide` 读；给人看的字都过 `t()`：延续页原有的句子留在 `pol-identity`，新句子在 `pol-upgrade`，V0.2 已有的词用 V0.2 的域；模型抛出来或写在某一步里的句子按 `upgrade` 域查（`packages/ui/src/locale/l10n/added.json`）。样式在 `upgrade.css`：页面、顶栏、按钮用外壳登录页的类，颜色、圆角、字体用城的变量；唯一不是变量的颜色是 Zuzalu 徽标的底色（`--upg-brand`），只用在进度和「迁移完成」的对勾上。徽标 `zuzalu.png` 原样显示，在「升级你的身份」和「迁移完成」各出现一次。动效只动 transform 和 opacity，全部写在 `prefers-reduced-motion: no-preference` 里：各块依次进来，状态变了弹一下，本人的印纹从卡片走到顶栏，重签的条数数上去，填错的密钥轻轻晃一下。
 
 ### 每一类
 

@@ -8,7 +8,7 @@
 // The language is pinned before the modules that read it are loaded: Simplified Chinese first.
 
 import { expect, test, vi } from "vitest";
-import { fmt, format } from "../src/v02/lib/i18n.js";
+import { fmt, format } from "../src/locale/i18n.js";
 import { applyLanguages } from "../src/words.ts";
 
 vi.hoisted(() => {

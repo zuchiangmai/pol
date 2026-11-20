@@ -34,7 +34,7 @@ progress(0.1);
 hardenPage();
 // The page's files are kept by its service worker (public/sw.js), so it opens with no network. A page left open, or
 // an app on a phone's home screen brought back from the background, takes a new release at a calm moment, as V0.2
-// did (packages/ui/src/v02/lib/fresh.js).
+// did (packages/ui/src/fresh.js).
 if (!DEV && "serviceWorker" in navigator) {
   void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload() });

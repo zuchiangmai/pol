@@ -105,7 +105,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     /** The desktop's city button (ui-city): the city's mark and name, how the person stands there, the word; opens the city's sheet. */
     "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
   }
-  /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (v02/lib/i18n.js `domain`). */
+  /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (locale/i18n.js `domain`). */
   interface LocaleNamespaceMap {
     [domain: string]: string;
   }

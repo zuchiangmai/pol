@@ -13,9 +13,9 @@
 // picks another language; the locale row says when (locale/change), and a
 // component registered with a `locale` is drawn again with them.
 
-import { applyPrefs, clockOpts, dirOf, fmt, lang, type T, domain as v02Domain } from "./v02/lib/i18n.js";
+import { applyPrefs, clockOpts, dirOf, fmt, lang, type T, domain as v02Domain } from "./locale/i18n.js";
 
-export type { T, Values } from "./v02/lib/i18n.js";
+export type { T, Values } from "./locale/i18n.js";
 export { clockOpts, fmt, lang };
 
 /** The words of a domain. */

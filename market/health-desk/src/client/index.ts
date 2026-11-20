@@ -249,7 +249,7 @@ const publicUrl = (path: string): string => new URL(path, `${canonical()}/`).hre
 function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   let stop: (() => void) | undefined;
   let gone = false;
-  void import("@pol/ui/v02/ui").then(
+  void import("@pol/ui/qr").then(
     (ui) => {
       if (!gone) stop = ui.lens(box, onCode);
     },
@@ -280,7 +280,7 @@ export function apply(ctx: Context): void {
     names,
     lens,
     print: () => window.print(),
-    qr: async (text) => (await import("@pol/ui/v02/ui")).qr(text),
+    qr: async (text) => (await import("@pol/ui/qr")).qr(text),
     publicUrl,
   });
   ctx.effect(() => desk.dispose, "health-desk.desk");

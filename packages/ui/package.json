@@ -11,13 +11,13 @@
     "./testing": "./src/testing.ts",
     "./renderer": "./src/renderer.ts",
     "./modules": "./src/modules.ts",
-    "./v02/ui": "./src/v02/lib/ui.js",
+    "./qr": "./src/qr/index.js",
     "./before-lockdown": "./src/before-lockdown.ts",
     "./tree": "./src/tree/index.ts",
     "./words": "./src/words.ts",
     "./languages": "./src/languages.ts",
-    "./fresh": "./src/v02/lib/fresh.js",
-    "./perm": "./src/v02/lib/perm.js"
+    "./fresh": "./src/fresh.js",
+    "./perm": "./src/perm.js"
   },
   "dependencies": {
     "@aztec/sqlite3mc-wasm": "5.3.0",

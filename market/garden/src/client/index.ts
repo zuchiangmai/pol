@@ -12,7 +12,7 @@
 import { cell, refusal } from "@pol/app-kit";
 import type { FileService } from "@pol/device";
 import { withSaid } from "@pol/ui/helpers";
-import { qr as qrSvg } from "@pol/ui/v02/ui";
+import { qr as qrSvg } from "@pol/ui/qr";
 import type { Context } from "cordis";
 import type { Draft, SiteFile } from "../model.ts";
 import type { GardenFace, Imported, SvgNode } from "./face.ts";

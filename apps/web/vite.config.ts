@@ -57,7 +57,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         chunkFileNames: (chunk) =>
-          chunk.facadeModuleId?.includes("/v02/l10n/") ? "assets/l10n/[name]-[hash].js" : "assets/[name]-[hash].js",
+          chunk.facadeModuleId?.includes("/locale/l10n/") ? "assets/l10n/[name]-[hash].js" : "assets/[name]-[hash].js",
       },
     },
   },

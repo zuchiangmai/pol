@@ -13,8 +13,8 @@ import { malformed, NOT_YET, notYet, refusal } from "@pol/app-kit";
 import { sentenceOf } from "@pol/device";
 import { beforeAll, expect, test, vi } from "vitest";
 import { shellWords } from "../../../scripts/shell-words.ts";
+import { bootL10n } from "../src/locale/l10n/load.js";
 import { sayError, withSaid } from "../src/said/index.ts";
-import { bootL10n } from "../src/v02/l10n/load.js";
 import { applyLanguages } from "../src/words.ts";
 
 vi.hoisted(() => {

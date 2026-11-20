@@ -21,7 +21,7 @@ import { type MainProps, UiService } from "../src/index.ts";
 import * as locale from "../src/locale.ts";
 import * as renderer from "../src/renderer.ts";
 
-// The words are V0.2's language packs, picked by the person's languages (v02/lib/i18n.js). These tests read the
+// The words are V0.2's language packs, picked by the person's languages (locale/i18n.js). These tests read the
 // source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 

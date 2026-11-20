@@ -31,7 +31,7 @@ declare module "cordis" {
 
 export class UiService extends Service {
   static readonly inject = ["slots", "views", "layout"];
-  static readonly about = { title: "界面", summary: "照 DeepSeek Harness 的插槽与渲染器，给每个组件标准钩子，登记外壳的页", version: VERSION };
+  static readonly about = { title: "界面", summary: "用 React 画随 pol 来的视图，照 DeepSeek Harness 的插槽与渲染器", version: VERSION };
 
   // What changes is kept in one object: a service reached through another
   // plugin's ctx is an object derived from this one, and a field set there would not be set here.

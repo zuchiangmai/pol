@@ -3,7 +3,7 @@
    只在打开市政厅「语言」时算：要载全部原文（catalog.json）和各门语言的包。 */
 import { catalog, builtinPack, builtinLocales } from "./load.js";
 import SOURCES from "./packs.json";
-import { candidates } from "../lib/i18n.js";
+import { candidates } from "../i18n.js";
 
 /* 一门语言的内置包是谁翻的：author 是作者（人）翻的，machine 是机翻、等人校 */
 const sourceOf = (loc) => SOURCES[loc] || "machine";

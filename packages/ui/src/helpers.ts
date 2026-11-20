@@ -9,6 +9,6 @@
 //                (what several of them share, or what is to be kept, such as words typed halfway)
 
 export { defineStore } from "@deepseek-ai/dsh-client-store";
+export { fmt } from "./locale/i18n.js";
 export { withSaid } from "./said/index.ts";
-export { fmt } from "./v02/lib/i18n.js";
 export { VERSION as PAGE_VERSION } from "./version.ts";

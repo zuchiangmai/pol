@@ -12,7 +12,7 @@ import { applyLanguages, domain } from "@pol/ui/words";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { bootL10n } from "../../../ui/src/v02/l10n/load.js";
+import { bootL10n } from "../../../ui/src/locale/l10n/load.js";
 import type { Person } from "../src/model.ts";
 import { recoverModel } from "../src/recover.ts";
 

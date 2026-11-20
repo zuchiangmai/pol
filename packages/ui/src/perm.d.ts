@@ -1,5 +1,5 @@
 // The types of V0.2's plain words for what an app may do with records
-// (src/v02/lib/perm.js), as the workshop imports it: `@pol/ui/perm` is that
+// (src/perm.js), as the workshop imports it: `@pol/ui/perm` is that
 // one module, so its sentences are V0.2's, in V0.2's domain, and translated.
 
 declare module "@pol/ui/perm" {

@@ -12,7 +12,7 @@
 import { cell } from "@pol/app-kit";
 import { type NameService, shortName } from "@pol/device";
 import { withSaid } from "@pol/ui/helpers";
-import { lens } from "@pol/ui/v02/ui";
+import { lens } from "@pol/ui/qr";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
 import type { EmbassyPlaces } from "../model.ts";

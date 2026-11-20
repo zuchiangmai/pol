@@ -1,6 +1,6 @@
 /* 换语言：一个系统自己的下拉。头像菜单、邀请页、登录纸上都是它，市政厅「语言」也列这一份；点开就是各门语言用自己的话写的名字。
    列的是：跟着浏览器、仓库里带了的语言、社区有语言包的语言（语言服务经 knownLocales 告诉这里），再加上正在用的那门。 */
-import { domain, prefs, chosen, applyPrefs, canon, fmt, lang, PSEUDO, SOURCE } from "../lib/i18n.js";
+import { domain, prefs, chosen, applyPrefs, canon, fmt, lang, PSEUDO, SOURCE } from "../i18n.js";
 import { builtinLocales } from "./load.js";
 
 const t = domain("os");

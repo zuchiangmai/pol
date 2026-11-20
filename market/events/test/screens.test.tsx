@@ -10,7 +10,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { lens } from "@pol/ui/v02/ui";
+import { lens } from "@pol/ui/qr";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Drawn, draw } from "./face.tsx";
