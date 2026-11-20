@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.8 — 2026-11-21
+
+- 注释不再指着已删的 `packages/ui/src/views/hall/view.jsx`：放进 `hall.section` 的一节拿到什么，由设置（`packages/app-hall`）的 `HallSectionOwner` 声明。代码不变。
+
 ## 0.1.7 — 2026-11-21
 
 - 清单里去掉 `slots: ["settings.pages"]`（这个位置删了）；界面插件的测试在替身框架上补一个不绑定城的会话作用域，因为渲染器自己不再装（P1b，会话作用域是 `ui-city` 的）。

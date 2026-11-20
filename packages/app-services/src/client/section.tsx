@@ -25,10 +25,10 @@ export interface ServicesFace {
 }
 
 /**
- * What 设置 gives each section it draws in hall.section (packages/ui/src/views/hall/view.jsx): the section shown
+ * What 设置 gives each section it draws in hall.section (packages/app-hall/src/client/page.tsx): the section shown
  * ("me" for 身份, "services" for this one…), where it is drawn ("nav", the side list; "pane", the section), the part
- * of the address inside the section, and where 设置 is. The type is 设置's to declare; until 设置 declares it
- * (P3), it is written here as 设置 gives it, and only read.
+ * of the address inside the section, and where 设置 is. 设置 declares it (`HallSectionOwner`,
+ * packages/app-hall/src/model.ts); it is written here as 设置 gives it, and only read.
  */
 export interface HallSectionOwner {
   readonly section: string;
