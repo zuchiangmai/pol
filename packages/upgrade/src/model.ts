@@ -633,6 +633,16 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       set(t, "name", "done", { name: want.name, ...old });
     } catch (err) {
       const word = wordOf(err);
+      // The old short name turned down while the host's names still hold it for the old identity's stand-in (or for
+      // no one, or for them): the city has not yet signed who continues its owner (its v02/link comes a moment after
+      // the host takes the person's v02/from). Asked for again on the next pass, when the city admits them.
+      if (word === "deny" && want.from !== undefined && t.given === undefined) {
+        const holder = await deps.upgrade.holderOf(want.name).catch(() => STAND_IN);
+        if (holder === undefined || holder === t.did || holder.startsWith(STAND_IN)) {
+          set(t, "name", deps.online() ? "waiting" : "offline", { ...old, why: "link" });
+          return;
+        }
+      }
       if (word === "deny" || word === "bad") {
         if (t.given !== undefined) delete t.given;
         else t.lost = want.name;

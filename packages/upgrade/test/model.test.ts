@@ -474,6 +474,33 @@ test("an old identity the city links to another key's DID is taken: nothing is m
   expect(count(race, "join") + count(race, "name") + count(race, "carry")).toBe(0);
 });
 
+test("the old short name turned down while the city is still saying who continues its owner is asked for again, not lost", async () => {
+  // The host's two halves disagree for a moment: the upgrade holds the link as soon as the v02/from is kept, while
+  // the names follow the city's own v02/link, signed a moment later. The name asked for in between is turned down.
+  const w = world({ said: false });
+  const deps = depsOf(w);
+  let asked = 0;
+  const upgrade = deps.upgrade;
+  const model = upgradeModel({
+    ...deps,
+    upgrade: {
+      ...upgrade,
+      holderOf: async (name) => (asked++ === 0 && w.cityLink ? w.cityLink.did : upgrade.holderOf(name)),
+    },
+  });
+  await model.begin(OLD);
+  expect(count(w, "name")).toBe(0);
+  expect(stepOf(model.getSnapshot(), "name")).toMatchObject({ state: "waiting", detail: { old: "lin", why: "link" } });
+
+  // The city says who continues the old identity, admits them and gives their roles back: the name is theirs.
+  w.said = true;
+  admit(w, model);
+  await idle(model);
+  expect(stepOf(model.getSnapshot(), "name")).toMatchObject({ state: "done", detail: { name: "lin", old: "lin" } });
+  expect(w.names.get("lin")).toBe(w.me?.did);
+  expect(outcomeOf(model.getSnapshot())).not.toMatchObject({ needsName: true });
+});
+
 test("the old short name: carried when it is free, lost when someone took it, and none for someone who had none", async () => {
   // Carried: the first test. Lost: someone took it in V0.3 before the city kept it for its owner.
   const lost = world({ names: new Map([["lin", "did:zu:someone"]]) });
