@@ -85,6 +85,11 @@ declare module "cordis" {
      * they have been asked; the write is refused either way. Undefined refuses it at once.
      */
     "store/no-identity"(type: string): Promise<void> | undefined;
+    /**
+     * A record event: the host turned down a record whose write still waited for its word. The record is forgotten
+     * and the writer is told (RecordError); one whose write had gone on is told of by `sync/refused` instead.
+     */
+    "store/refused"(header: Header, word: string): void;
   }
 }
 
@@ -243,6 +248,8 @@ export class RecordClient extends Service implements AppFacing {
   private readonly resolver: DidResolver;
   /** The context this service was made in: its events belong to it, not to a caller. */
   private readonly home: Context;
+  /** Kernel only: the did:zu directory this device checks signatures against, as its row is configured. */
+  readonly directory: string;
   private readonly db: RecordDb;
   private readonly opened: Promise<void>;
   // What is held, in memory. One object, so that a call made for another
@@ -263,6 +270,7 @@ export class RecordClient extends Service implements AppFacing {
     super(ctx, "store");
     this.home = ctx;
     this.dev = config.dev;
+    this.directory = config.directory;
     this.resolver = new DidResolver({ directory: config.directory, dev: config.dev, refreshMs: 0 });
     this.db = ctx.bail("store/db", config.name) ?? openRecordDb(config.keep, config.name);
     this.opened = this.open();
@@ -792,6 +800,7 @@ export class RecordClient extends Service implements AppFacing {
     // "ok", "pending" (the host could not be reached; it gets the record later), or the host's word for refusing it.
     const word = await sync.send(entry.id, confirmed || header.type === ROLE_TYPE);
     if (word === "ok" || word === "pending") return;
+    this.home.emit("store/refused", header, word);
     await this.discard(entry.id);
     // `stale`: "software fetches the latest and signs again". The fetching is done here, so that whoever
     // signs again (the app, by the rules of its record type) reads the chain as the host has it now.

@@ -88,6 +88,15 @@ declare module "cordis" {
     "sync/status"(): void;
     /** A record event: the host would not keep a record written on this device. */
     "sync/refused"(header: Header, word: string): void;
+    /**
+     * A capability event: a plugin that knows the host would keep nothing this person signs now answers with a word
+     * for why (registration.ts: "unregistered", their identity is not in the directory, or "registering", it is being
+     * put back). The queue then waits, as it does with no way to the host, and nothing in it is refused meanwhile.
+     * Undefined lets the queue go.
+     */
+    "sync/held"(): string | undefined;
+    /** A run event: whoever held the queue has let it go, or holds it now: what waits goes on, and the status is told again. */
+    "sync/go"(): void;
   }
 }
 
@@ -183,6 +192,8 @@ export interface SyncStatus {
   readonly first: { readonly done: number; readonly of: number } | undefined;
   /** Records written here that the host has not kept yet. */
   readonly pending: number;
+  /** Why the queue waits though the host can be reached, when a plugin says so (`sync/held`); undefined when it does not wait. */
+  readonly held: string | undefined;
   readonly refused: readonly RefusedRecord[];
   /** Sets the host holds more of than one reading or comparison takes (`maxPages`): this device holds only part of them. */
   readonly cut: readonly SyncSet[];
@@ -316,6 +327,10 @@ export class SyncService extends Service {
       else if (state === "down") this.release("pending");
       this.home.emit("sync/status");
     });
+    ctx.on("sync/go", () => {
+      this.kick();
+      this.home.emit("sync/status");
+    });
     ctx.effect(() => {
       const timer = setInterval(() => this.kick(), config.tickMs);
       const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
@@ -419,6 +434,9 @@ export class SyncService extends Service {
     if (this.s.stopped) return must ? "offline" : "pending";
     this.home.emit("sync/status");
     if (this.home.link.state === "down") return must ? "offline" : "pending";
+    // Held: the record waits in the queue; one that only counts with the host's word is not written, and says why.
+    const held = this.held();
+    if (held !== undefined) return must ? held : "pending";
     const word = new Promise<string>((resolve) => this.s.waiting.set(id, resolve));
     this.drain();
     // A record that must have the host's word waits for it; any other goes on after a moment, still pending.
@@ -447,6 +465,7 @@ export class SyncService extends Service {
           ? Math.min(...runs.map((run) => run.syncedAt as number))
           : undefined,
       pending: store.pending().filter((e) => this.carries(e.header.to, true)).length,
+      held: this.held(),
       refused: store
         .refused()
         .filter(({ entry }) => this.carries(entry.header.to, true))
@@ -991,9 +1010,14 @@ export class SyncService extends Service {
 
   // --------------------------------------------------------------- queue
 
+  /** Why nothing is given to the host now, when a plugin says so (`sync/held`). */
+  private held(): string | undefined {
+    return this.home.bail("sync/held");
+  }
+
   /** Delivers what is waiting, in order, one loop at a time. */
   private drain(): void {
-    if (this.s.draining || this.s.stopped) return;
+    if (this.s.draining || this.s.stopped || this.held() !== undefined) return;
     this.s.draining = true;
     void this.deliverAll()
       .catch((err: unknown) => this.home.logger("sync").warn(err))
@@ -1013,7 +1037,8 @@ export class SyncService extends Service {
     for (;;) {
       // In the order they were written, this city's own; another city's records wait for that city's service.
       const queue = store.pending().filter((e) => this.carries(e.header.to, true));
-      if (queue.length === 0 || this.s.stopped) return;
+      // Held while this loop ran: what is left waits.
+      if (queue.length === 0 || this.s.stopped || this.held() !== undefined) return;
       const { batch, blocks } = await this.batchOf(queue);
       const said = await this.deliver(batch, blocks);
       let words: readonly (string | undefined)[];

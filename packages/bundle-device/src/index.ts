@@ -47,6 +47,8 @@ export const bundle = {
     // Local first: the store answers from this device; sync keeps it in line with the host.
     { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },
+    // The directory lost the person's identity: it is registered again, and nothing is sent until it is (registration.ts).
+    { op: "insert", row: { id: "registration", name: "@pol/device/registration" } },
     // Files for apps: kept here first, given to the host after the records that refer to them.
     { op: "insert", row: { id: "files", name: "@pol/device/files" } },
     // 同网: devices nearby see each other and hand each other bytes, end-to-end encrypted (packages/device near.ts).

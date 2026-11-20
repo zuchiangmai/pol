@@ -57,6 +57,9 @@ const STEPS: Readonly<Record<string, NextStep>> = {
   full: "you",
   big: "you",
   auth: "you",
+  // The queue is held (sync.ts `sync/held`): the person registers again, or the device is doing so now.
+  unregistered: "you",
+  registering: "wait",
   bad: "no",
   deny: "no",
   none: "no",
@@ -91,6 +94,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
   full: "你在本城的空间用完了。",
   big: "内容太大，本城不收。",
   auth: "要先登录。",
+  unregistered: "身份未注册。这一步要先重新注册。",
+  registering: "正在 PLC 注册，请稍后再试。",
   bad: "这一条不合格，本城不收。",
   deny: "本城不接受这一条。",
   none: "本城没有这一项。",

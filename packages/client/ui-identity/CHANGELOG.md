@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-21
+
+- 这个源还留着恢复密钥（本人没存到别处）时，内核问就给（`registration/recovery-key`，`wire.ts` 的 `lendRecoveryKey`）：目录丢了这个身份，设备用它自己重新注册。
+
 ## 0.1.1 — 2026-11-21
 
 - 没有身份时「需要时才问」（负责人 2026-11-20：「改成需要時才問」）：行 `ui-identity` 的模块换成 `@pol/ui-identity/client`，照 `ui-layout` 的写法先起服务、再登记界面。界面插件挂内核的能力事件 `store/no-identity`：人刚点过或按过键（10 秒内）时，写入因为没有身份被拒之前，先在 `shell.overlay` 打开一张 ui-kit 的弹纸（「欢迎来到本城」「这台设备上还没有身份。」，登录、新建身份），写入等它结束再拒；页面自己写的不问。新建身份、登录去各自的页，关掉、换页、卸掉这一行都结束这一问。弹纸是只拿 props 的组件（`src/client/ask.tsx`），开关是源（`src/client/asker.ts`）。桌面下的手写欢迎卡去掉：`welcome()` 改成 `toUpgrade()`，只剩把旧版留下身份的人带去升级页。测试 `test/ask.test.tsx`，屏幕 `test/screens/ask.html`。

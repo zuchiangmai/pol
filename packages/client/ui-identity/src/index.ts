@@ -29,7 +29,7 @@ import { type Held, type Keys, keysHere } from "./keys.ts";
 import { type IdentityConfig, type IdentityPages, identityPages } from "./pages.ts";
 import { type Identity, identityApi } from "./settings-api.ts";
 import { VERSION } from "./version.ts";
-import { upgradeSteps } from "./wire.ts";
+import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
 export type { Held } from "./keys.ts";
 
@@ -101,6 +101,9 @@ export class UiIdentityService extends Service {
     // city, for an office or for others to upgrade is done now, and again by itself when the city can be reached.
     const upgrading = upgradeSteps(ctx, { city: city.did, directory: config.directory, resolver, save });
     void upgrading?.resume().catch((err: unknown) => ctx.logger("upgrade").debug(err));
+    // The kernel asks for the recovery key when the directory has lost the identity (ctx.registration): while this
+    // origin still keeps it, the device registers the identity again by itself.
+    lendRecoveryKey(ctx, load);
 
     // At each move: 设置 reads the keys again for its 身份; the browser is asked to keep the storage once an
     // identity is here.

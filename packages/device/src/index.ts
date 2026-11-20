@@ -23,6 +23,7 @@ export * from "./random.ts";
 export * from "./reconcile.ts";
 export * from "./record-db.ts";
 export * from "./records.ts";
+export * from "./registration.ts";
 export * from "./render.ts";
 export * from "./sealed.ts";
 export * from "./self-key.ts";

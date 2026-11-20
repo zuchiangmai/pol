@@ -47,6 +47,18 @@ function carryApps(ctx: Context, oldId: string, lines: Parameters<typeof oldApps
   );
 }
 
+/**
+ * Answers the kernel when it asks for the recovery key of the identity on this device (ctx.registration: the
+ * directory lost the identity, and the two keys that made it register it again). This origin's key store has that
+ * key until the person has saved it elsewhere; after that the person gives it.
+ */
+export function lendRecoveryKey(ctx: Context, load: () => Promise<Held | undefined>): void {
+  ctx.on("registration/recovery-key", async (did) => {
+    const held = await load();
+    return held?.did === did ? held.rotation : undefined;
+  });
+}
+
 export interface Wiring {
   readonly city: string;
   readonly directory: string;
