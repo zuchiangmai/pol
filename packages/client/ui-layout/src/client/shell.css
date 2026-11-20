@@ -19,6 +19,22 @@
     flex-wrap: wrap;
     margin: 0.75rem 0;
   }
+  /* A button that reads as a link (V0.2's .link, packages/ui v02/style.css, which keeps it inside its box): the city's
+     blue, bold, underlined on hover; .danger in the danger colour. Only on a button: a link (<a>) keeps its own. */
+  button.link {
+    color: var(--soft-ink);
+    font-weight: 600;
+    cursor: pointer;
+    background: none;
+    padding: 0;
+    text-decoration: none;
+  }
+  button.link:hover {
+    text-decoration: underline;
+  }
+  button.link.danger {
+    color: var(--danger);
+  }
   .ok {
     color: var(--accent);
   }

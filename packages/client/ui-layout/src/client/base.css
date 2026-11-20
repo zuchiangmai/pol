@@ -36,6 +36,15 @@
     color: inherit;
     cursor: pointer;
   }
+  /* A button is drawn by the page that has it: no border, padding or ground of the browser's (V0.2's base did this
+     inside its box, packages/ui v02/style.css; the pages drawn outside it count on it too). The shell's own buttons
+     with no class, or .quiet, have their look below. */
+  button {
+    border: 0;
+    padding: 0;
+    background: none;
+    -webkit-tap-highlight-color: transparent;
+  }
   button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
