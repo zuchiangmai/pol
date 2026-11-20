@@ -28,6 +28,11 @@
   font: 13px var(--lg-mono);
   color: var(--muted);
 }
+/* pol: the page is no longer drawn in V0.2's box (.v02), whose base rule pushed the bar's buttons to its end */
+.lg .grow {
+  flex: 1;
+  min-width: 0;
+}
 .lg-check {
   height: 36px;
   padding: 0 14px;
