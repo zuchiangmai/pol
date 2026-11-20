@@ -1,0 +1,96 @@
+<div class="sv">
+<p class="sv-lead">为应用选择服务来源。未选择的，使用  的。</p>
+<h3 class="hl-sub">服务</h3>
+<ul class="plain set hl-rows">
+<li class="sv-row">
+<span class="grow">
+<b>AI</b>
+</span>
+<select class="sv-pick" aria-label="AI 的来源">
+<option value="">自动（127.0.0.1:8993）</option>
+<option value="city">127.0.0.1:8993</option>
+<option value="ai-own">自己的 AI</option>
+<option value="ollama">本机 · Ollama</option>
+</select>
+</li>
+<li class="sv-row">
+<span class="grow">
+<b>链接预览</b>
+</span>
+<select class="sv-pick" aria-label="链接预览 的来源">
+<option value="">自动</option>
+<option value="city">127.0.0.1:8993</option>
+</select>
+</li>
+<li class="sv-row">
+<span class="grow">
+<b>语音转写</b>
+<span class="sv-bad">没有来源，用到它的应用用不了</span>
+</span>
+<select class="sv-pick" aria-label="语音转写 的来源">
+<option value="">自动</option>
+</select>
+</li>
+</ul>
+<h3 class="hl-sub sv-head">
+<span class="grow">来源</span>
+<button type="button" class="sv-more" aria-label="导入 .env" aria-expanded="false">⋯</button>
+</h3>
+<div class="sv-cards">
+<section class="sv-card">
+<header>
+<b class="grow">127.0.0.1:8993</b>
+<span class="meta">城提供</span>
+</header>
+<p class="meta">AI、链接预览</p>
+</section>
+<section class="sv-card">
+<header>
+<b class="grow">自己的 AI</b>
+<span class="meta">应用</span>
+</header>
+<p class="meta">AI</p>
+<div class="sv-key">
+<code>OWN_AI_KEY</code>
+<span class="meta">未设置</span>
+<button type="button" class="link">更改</button>
+<span class="meta sv-where">只发往 api.example.com</span>
+</div>
+</section>
+<section class="sv-card">
+<header>
+<b class="grow">本机 · Ollama</b>
+<span class="meta">本机</span>
+</header>
+<p class="meta">AI</p>
+<div class="sv-key">
+<code>OLLAMA_TOKEN</code>
+<span class="meta">已设置</span>
+<button type="button" class="link">更改</button>
+<span class="meta sv-where">不发往任何网址</span>
+</div>
+<div class="sv-key">
+<code>OLLAMA_MODEL</code>
+<span class="meta">llama3.2</span>
+<button type="button" class="link">更改</button>
+</div>
+</section>
+<section class="sv-card">
+<header>
+<b class="grow">其他密钥</b>
+</header>
+<p class="meta">还没有来源用它们。</p>
+<div class="sv-key">
+<code>OLD_TOKEN</code>
+<span class="meta">abc</span>
+<button type="button" class="link">更改</button>
+</div>
+<div class="sv-key">
+<code>GITHUB_TOKEN</code>
+<span class="meta">已设置</span>
+<button type="button" class="link">更改</button>
+<span class="meta sv-where">不发往任何网址</span>
+</div>
+</section>
+</div>
+</div>
