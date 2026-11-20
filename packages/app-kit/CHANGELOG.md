@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.73 — 2026-11-21
+
+- 删掉 `views/plaza.ts`：广场照 dsh 式重写后，模型和它的类型在应用自己的 `market/plaza/src/model.ts`。
+
 ## 0.1.72 — 2026-11-21
 
 - 旧约定 `views/garden` 只留 `SITE_NAME`（身份的页和 `kinds/site.ts` 还从这里取）：园地的模型和类型在 `market/garden/src/model.ts`（P4）。

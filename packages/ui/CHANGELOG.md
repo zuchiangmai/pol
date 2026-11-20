@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.100 — 2026-11-21
+
+- 删掉广场的旧视图 `views/plaza`（墙、`lib/` 里的版面、时间和录音时长）和它的两个测试：广场由 `@pol-market/plaza/client` 照 dsh 式画（P4）。数据树的对照测试不再拿广场比（广场不交数据树了）。
+- React 层的测试（`ui.test.tsx`）用测试里写的一个旧视图代表「还没迁的视图」，不再借哪一个真的旧视图：它们一个个迁走，测的是这一层怎么挂旧视图。
+
 ## 0.1.99 — 2026-11-21
 
 - `dsh.ts` 声明 `ui-city` 的三个 Component Factory（`SlotFactoryMap`：`city.bar`、`city.line`、`city.button`），导出 `FactoryProps<名>`。

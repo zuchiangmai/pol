@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.18 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/plaza/client`（广场的界面插件）：名册装上广场时在它旁边加界面那一行。
+
 ## 0.1.17 — 2026-11-21
 
 - 模块表 `pageModules` 加一项 `@pol-market/garden/client`（园地的界面插件）：名册装上园地时在它旁边加界面那一行。

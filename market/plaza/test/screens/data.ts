@@ -1,9 +1,8 @@
-// The one set of made-up data 广场's screens are drawn with, before the view
-// was rewritten (V0.2's wall, packages/ui/src/views/plaza) and after
-// (src/client): each screen's HTML is kept in this folder, in the form
-// html.ts says, and the rewritten page must draw the same. Times are UTC;
-// the tests that draw these run with TZ=UTC, the source words (zh-Hans), and
-// the clock at NOW.
+// The one set of made-up data 广场's screens are drawn with: each screen's
+// HTML was kept in this folder from V0.2's wall before the page was rewritten
+// after DeepSeek Harness, in the form html.ts says, and the page in
+// src/client draws the same. Times are UTC; the test that draws these runs
+// with TZ=UTC, the source words (zh-Hans), and the minute at NOW.
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
