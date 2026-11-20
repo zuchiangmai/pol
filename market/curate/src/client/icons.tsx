@@ -1,0 +1,166 @@
+// 策展's drawn icons, as V0.2 drew them, and the box they sit in: a span that
+// takes no room (display: contents), so an icon inside is styled as if it
+// stood there itself (V0.2's Raw held these as SVG text).
+
+import { Sigil } from "@pol/ui-kit/figures";
+import type { ReactNode } from "react";
+
+/** A box that takes no room, around an icon or a sigil. */
+export function Raw({ children }: { readonly children: ReactNode }): ReactNode {
+  return <span style={{ display: "contents" }}>{children}</span>;
+}
+
+/** Someone's sigil, or a city's mark (pol's cities have no logo yet: the city's sigil), in its box. */
+export function Mark({ id, size }: { readonly id: string; readonly size: number }): ReactNode {
+  return (
+    <Raw>
+      <Sigil value={id} size={size} />
+    </Raw>
+  );
+}
+
+const PATHS = {
+  inbox: (
+    <>
+      <path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5" />
+      <path d="M5.5 5h13l2 8.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19v-5.5z" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </>
+  ),
+  pin: (
+    <>
+      <path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z" />
+      <circle cx="12" cy="10" r="2.6" />
+    </>
+  ),
+  log: (
+    <>
+      <path d="M7 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7" />
+      <path d="M7 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2" />
+      <path d="M9 9h7M9 13h7M9 17h4" />
+    </>
+  ),
+  down: <path d="m6 9 6 6 6-6" />,
+  up: <path d="m6 15 6-6 6 6" />,
+  link: (
+    <>
+      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+    </>
+  ),
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  x: <path d="M6 6l12 12M18 6 6 18" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  open: <path d="M7 17 17 7M9 7h8v8" />,
+  go: <path d="m9 6 6 6-6 6" />,
+  trash: <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5" />
+    </>
+  ),
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+/** One of 策展's line icons, `size` pixels square (20 when not given). */
+export function Ico({ name, size = 20 }: { readonly name: IconName; readonly size?: number }): ReactNode {
+  return (
+    <Raw>
+      <svg
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        style={{ flex: "none" }}
+      >
+        {PATHS[name]}
+      </svg>
+    </Raw>
+  );
+}
+
+/** A folded map: look a place up on a map. */
+export const MAP = (
+  <Raw>
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 4.5 3.5 6.5v13l5.5-2 6 2 5.5-2v-13l-5.5 2-6-2Z" />
+      <path d="M9 4.5v13M15 6.5v13" />
+    </svg>
+  </Raw>
+);
+
+/** Out to another site. */
+export const OUT = (
+  <svg
+    viewBox="0 0 24 24"
+    width="18"
+    height="18"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M7 17 17 7M9 7h8v8" />
+  </svg>
+);
+
+/** Copy. */
+export const COPY = (
+  <svg
+    viewBox="0 0 24 24"
+    width="20"
+    height="20"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+    <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
+  </svg>
+);
+
+/** 策展's own small picture (a frame), on 大使馆's today; the box it is drawn in is hidden from screen readers (fills.tsx). */
+export const FRAME = (
+  // biome-ignore lint/a11y/noSvgWithoutTitle: its box is aria-hidden, as V0.2 drew it
+  <svg
+    viewBox="0 0 24 24"
+    width="19"
+    height="19"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="4" y="5" width="16" height="13" rx="1.5" />
+    <path d="M4 15l4.5-4 3.5 3 2.5-2 5.5 4" />
+    <circle cx="15.5" cy="9" r="1.5" />
+  </svg>
+);

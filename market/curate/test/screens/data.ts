@@ -5,7 +5,7 @@
 // the city; the clock is fixed at AT. Times are UTC; the tests run with
 // TZ=UTC and the source words (zh-Hans).
 
-import type { CurateCity, CurateEvent, CurateLog } from "@pol/app-kit/views/curate";
+import type { CurateCity, CurateEvent, CurateLog, PictureRef } from "../../src/model.ts";
 
 export const AT = Date.UTC(2026, 10, 18, 4, 0);
 const HOUR = 3_600_000;
@@ -57,9 +57,6 @@ export function ev(host: string, title: string, start: number, over: Partial<Cur
     scope: "public",
     polis: CITY,
     state: "",
-    stateAt: 0,
-    agenda: [],
-    steps: [],
     cover: "",
     coverType: "",
     image: "",
@@ -168,6 +165,6 @@ export const LOG: readonly CurateLog[] = [
   { kind: "place", id: "p1", at: AT - 20 * DAY, by: ME, n: 2 },
 ];
 
-/** A picture's id: the file the city keeps (by its CID), or the picture of an event brought in. */
-export const coverOf = (e: CurateEvent): { cid: string; type: string } | { url: string } | null =>
+/** The picture of an event's cover: the file the city keeps (by its CID), or the picture of an event brought in. */
+export const coverOf = (e: CurateEvent): PictureRef | null =>
   e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;

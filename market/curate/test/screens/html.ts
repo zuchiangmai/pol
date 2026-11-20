@@ -4,7 +4,8 @@
 // things are written one way, and neither changes what a person sees:
 //
 // - React's ids (useId) are numbered by first appearance: the same tree reads the same whatever was drawn before;
-// - a style is written `name: value;` each (a string of HTML writes `flex:none`, React `flex: none;`).
+// - a style is written `name: value;` each (a string of HTML writes `flex:none`, React `flex: none;`), and `flex: none`
+//   as one (happy-dom, the tests' browser, spells what React sets out in its three longhands; a browser keeps it one).
 
 /** A style attribute written one way. */
 const styled = (value: string): string =>
@@ -16,7 +17,8 @@ const styled = (value: string): string =>
       const i = d.indexOf(":");
       return `${d.slice(0, i).trim()}: ${d.slice(i + 1).trim()};`;
     })
-    .join(" ");
+    .join(" ")
+    .replace("flex-grow: 0; flex-shrink: 0; flex-basis: auto;", "flex: none;");
 
 /** The HTML, in the kept form. */
 export function lines(html: string): string {

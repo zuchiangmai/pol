@@ -1,0 +1,200 @@
+/* 地点和记录两区。
+   地点：常用地点写着用过几次；主办们写过、还不是常用地点的列出来，一键加进来。每个地点都能去地图上找（sheets.tsx 的地图那张纸）。
+   记录：凭策展的权限签过的，按类别筛；只有一类时不摆筛选，条数写在标题旁（每个数只说一次） */
+
+import { fmt } from "@pol/ui/helpers";
+import { type ReactNode, useMemo, useState } from "react";
+import { type CurateLog, PLACE_MAX } from "../model.ts";
+import { Ico, MAP, Mark } from "./icons.tsx";
+import type { Kit } from "./kit.ts";
+import { mapLinks, placeCounts, placeKey } from "./lib/ev.ts";
+import { Head } from "./parts.tsx";
+
+/* ---------- 地点 ---------- */
+export function Places({ k }: { readonly k: Kit }): ReactNode {
+  const { t, c, evs } = k;
+  const [text, setText] = useState("");
+  const counts = useMemo(() => placeCounts(evs), [evs]);
+  const used = (p: string): number => counts.find((x) => x.key === placeKey(p))?.n || 0;
+  const more = counts.filter((x) => !c.places.some((p) => placeKey(p) === x.key)).slice(0, 8);
+  const add = k.run(async () => {
+    const v = text.trim();
+    if (!v) return;
+    await k.a.addPlace(v);
+    setText("");
+  });
+  const map = (p: string): ReactNode =>
+    mapLinks(p).length ? (
+      <button type="button" className="cu-b sm ghost" onClick={() => k.open({ kind: "map", place: p })}>
+        {MAP}
+        {t("地图")}
+      </button>
+    ) : null;
+  return (
+    <>
+      <Head title={t("地点", { $ctx: "策展的一区：这座城的常用地点" })} sub={t("新建活动时可从中选择")} />
+      <div className="cu-card cu-flush">
+        {c.places.length ? (
+          <ul className="cu-rows cu-pad">
+            {c.places.map((p) => (
+              <li key={p}>
+                <span className="cu-ico">
+                  <Ico name="pin" size={19} />
+                </span>
+                <span className="grow" dir="auto">
+                  <b>{p}</b>
+                  <span className="m">{used(p) ? t("已使用 {n} 次", { n: used(p) }) : t("尚未使用")}</span>
+                </span>
+                {k.renderSlot(
+                  "curate.place",
+                  k.owner(`place:${c.id}:${p}`, () => ({ sub: p, city: c.id })),
+                )}
+                {map(p)}
+                <button
+                  type="button"
+                  className="cu-b sm ghost"
+                  aria-label={t("移除「{place}」", { place: p })}
+                  onClick={k.run(() => k.a.removePlace(p))}
+                >
+                  <Ico name="x" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="cu-empty">{t("暂无常用地点")}</p>
+        )}
+        <form
+          className="cu-bar cu-add"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            void add();
+          }}
+        >
+          <input
+            className="field grow"
+            value={text}
+            maxLength={PLACE_MAX}
+            placeholder={t("添加地点")}
+            aria-label={t("添加地点")}
+            onChange={(ev) => setText(ev.target.value)}
+          />
+          <button type="submit" className="cu-b sm primary" disabled={!text.trim()}>
+            <Ico name="plus" size={16} />
+            {t("添加", { $ctx: "按钮：加一个常用地点" })}
+          </button>
+        </form>
+      </div>
+      {more.length ? (
+        <div className="cu-card">
+          <h3>{t("主办填写过的地点")}</h3>
+          <ul className="cu-rows">
+            {more.map((x) => (
+              <li key={x.key}>
+                <span className="grow" dir="auto">
+                  <b>{x.name}</b>
+                  <span className="m">{t("已填写 {n} 次", { n: x.n })}</span>
+                </span>
+                {map(x.name)}
+                <button type="button" className="cu-b sm" onClick={k.run(() => k.a.addPlace(x.name))}>
+                  {t("添加")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/* ---------- 记录 ---------- */
+type Kind = CurateLog["kind"];
+export function Log({ k, log }: { readonly k: Kit; readonly log: readonly CurateLog[] }): ReactNode {
+  const { t } = k;
+  const [f, setF] = useState<Kind | "all">("all");
+  const [limit, setLimit] = useState(200);
+  const KINDS: Readonly<Record<Kind, string>> = {
+    review: t("审核", { $ctx: "记录的类别：通过、驳回、撤回活动" }),
+    place: t("地点", { $ctx: "记录的类别：常用地点" }),
+    trash: t("删除与恢复"),
+  };
+  const text = (x: CurateLog): string =>
+    x.kind === "review"
+      ? x.ok
+        ? t("通过「{title}」", { title: x.title })
+        : x.off
+          ? x.why
+            ? t("撤回「{title}」：{why}", { title: x.title, why: x.why })
+            : t("撤回「{title}」", { title: x.title })
+          : x.why
+            ? t("驳回「{title}」：{why}", { title: x.title, why: x.why })
+            : t("驳回「{title}」", { title: x.title })
+      : x.kind === "place"
+        ? t("修改常用地点，现有 {n} 个", { n: x.n })
+        : x.on
+          ? t("删除「{title}」", { title: x.title })
+          : t("恢复「{title}」", { title: x.title });
+  const kinds = (Object.entries(KINDS) as [Kind, string][])
+    .map(([key, label]) => [key, label, log.filter((x) => x.kind === key).length] as const)
+    .filter(([, , n]) => n);
+  /* pol: each number once. With one kind there is nothing to pick between: no chips, the count by the title, no kind on each row */
+  const many = kinds.length > 1;
+  const shown = log.filter((x) => !many || f === "all" || x.kind === f);
+  const chips = [["all", t("全部"), log.length] as const, ...kinds];
+  return (
+    <>
+      <Head
+        title={t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" })}
+        sub={many || !log.length ? null : t("{n} 条", { n: log.length })}
+      />
+      {many ? (
+        <div className="cu-chips">
+          {chips.map(([key, label, n]) => (
+            <button
+              key={key}
+              type="button"
+              className={`cu-chip${f === key ? " on" : ""}`}
+              aria-pressed={f === key}
+              onClick={() => setF(key)}
+            >
+              {label}
+              <i>{fmt.number(n)}</i>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {shown.length ? (
+        <div className="cu-card cu-flush">
+          <ul className="cu-rows cu-pad">
+            {shown.slice(0, limit).map((x) => (
+              <li key={x.id}>
+                <Mark id={x.by} size={28} />
+                <span className="grow">
+                  <b>{k.nameOf(x.by)}</b>
+                  <span className="m cu-wrap" dir="auto">
+                    {text(x)}
+                  </span>
+                </span>
+                <span className="cu-logwhen">{fmt.ago(x.at)}</span>
+                {many && f === "all" ? <i className="cu-tag">{KINDS[x.kind]}</i> : null}
+                {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: kept as V0.2 drew it; its title says the same */}
+                <span className="cu-ok" title={t("签名已验证")} aria-label={t("签名已验证")}>
+                  <Ico name="check" size={16} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="cu-empty">{t("暂无记录")}</p>
+      )}
+      {shown.length > limit ? (
+        <button type="button" className="cu-fold" onClick={() => setLimit(limit + 200)}>
+          {t("再显示 {n} 条", { n: Math.min(200, shown.length - limit) })}
+          <Ico name="down" size={16} />
+        </button>
+      ) : null}
+    </>
+  );
+}
