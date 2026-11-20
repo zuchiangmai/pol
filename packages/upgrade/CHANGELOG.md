@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.18 — 2026-11-20
+
+- 播客搬过来：根以外的 `podcast` 地块转成 `pod/show`（键 `podcast`）和每集一条 `pod/episode`，封面和音频按 CID 写、带 `blob`，主机从 `KEEP/sites/` 交给 blobs。
+
 ## 0.1.17 — 2026-11-20
 
 - 园地搬过来：每个人根地块现在显示的那一版（`site/tree`）转成 `site/page` 和 `site/index`（园地的页、上传网页的文件），文件按 CID 写、带 `blob`；主机从 `KEEP/sites/<身份号前 16 位>/` 把字节交给 blobs，报告多了 `files.missing`。撤下的不搬，播客地块不转。

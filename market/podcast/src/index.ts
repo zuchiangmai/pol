@@ -34,6 +34,7 @@ import {
   PAGE_SERVICES,
   type Page,
   parseRef,
+  readV02,
   record,
   ref,
   s,
@@ -137,7 +138,15 @@ export function apply(ctx: Ctx): void {
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
-    const [shows, episodes] = await Promise.all([Shows.list(ctx.store, { to: city.did }), Episodes.list(ctx.store, { to: city.did })]);
+    const [own, ownEpisodes, v02] = await Promise.all([
+      Shows.list(ctx.store, { to: city.did }),
+      Episodes.list(ctx.store, { to: city.did }),
+      readV02(ctx.store, city.did, []),
+    ]);
+    // What the city keeps from V0.2 in its makers' place (packages/upgrade): their show and its episodes, by their
+    // stand-in, until they sign them again.
+    const shows = v02.with(Shows, own);
+    const episodes = v02.with(Episodes, ownEpisodes);
     page.set({ shows: shows.filter((x) => SLUG.test(x.key)), episodes });
   };
 

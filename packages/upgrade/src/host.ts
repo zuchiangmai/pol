@@ -299,6 +299,9 @@ function keptFile(dir: string, hash: string): number | undefined {
   }
 }
 
+/** The kinds of the city's reading whose files V0.2 kept under KEEP/sites: a site, a card, a podcast. */
+const SITE_FILE_TYPES: ReadonlySet<string> = new Set(["site/index", "site/card", "pod/show", "pod/episode"]);
+
 /** The size of KEEP/sites/<id16>/<hash>: a file of a person's site or card, where V0.2 kept it. */
 function sitesFile(dir: string, author: string, hash: string): number | undefined {
   if (!/^[0-9a-f]{64}$/.test(hash) || !/^[0-9a-f]{64}$/.test(author)) return undefined;
@@ -694,7 +697,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     // A site's files and a card's picture: V0.2 kept them under KEEP/sites/<id16>/<sha-256>; the reading names them by CID.
     for (const x of reading.done) {
-      if (x.type !== "site/index" && x.type !== "site/card") continue;
+      if (!SITE_FILE_TYPES.has(x.type)) continue;
       for (const file of blobRefsIn(x.body).values()) {
         const size = sitesFile(from, x.author, file.hash);
         if (size === undefined) {

@@ -9,6 +9,7 @@ import { Comments } from "@pol-market/archive";
 import { Notices } from "@pol-market/bulletin";
 import { Places } from "@pol-market/curate";
 import { Cards, Indexes, Pages } from "@pol-market/garden/records";
+import { Episodes, Shows } from "@pol-market/podcast";
 import { beforeAll, describe, expect, test } from "vitest";
 import { type Conversion, convert } from "../src/convert.ts";
 import { type Corpus, collect, type Line, withheld } from "../src/corpus.ts";
@@ -177,6 +178,8 @@ describe("the converters", () => {
       "site/page": Pages,
       "site/index": Indexes,
       "garden/name": Names,
+      "pod/show": Shows,
+      "pod/episode": Episodes,
     };
     expect(new Set(done.map((c) => c.type))).toEqual(new Set(Object.keys(schemas)));
     for (const c of done) {
@@ -281,6 +284,21 @@ describe("the converters", () => {
     const listed = (index.body.files as Record<string, ValueMap>)[`/media/${cid}`];
     expect(listed).toMatchObject({ hash: cid, mime: "image/png", blob: { ref: blobCidOf(photo) } });
     expect(index.body.v02).toMatchObject({ id: old.ids["tree-2"] });
+  });
+
+  test("a podcast: the show at its plot's key, each episode naming it by ref, the audio by CID", () => {
+    const done = plan(["curator"]).done.filter((c) => c.author === old.people.curator.id);
+    const [show] = of(done, "pod/show");
+    expect(show?.key).toBe("podcast");
+    expect(show?.body).toMatchObject({ title: "城里的声音", about: "一档播客", author: "策展人", lang: "zh", guid: "g-1" });
+    expect((show?.body.cover as ValueMap | undefined)?.path).toBe("/cover.png");
+    const [episode] = of(done, "pod/episode");
+    expect(episode?.key).toBe("v02-ep-1");
+    expect(episode?.body).toMatchObject({ show: `${didOf("curator")}~podcast`, title: "第一集", about: "开场", n: 1, dur: 2 });
+    const file = episode?.body.file as ValueMap;
+    expect(file).toMatchObject({ path: "/e/ep-1.m4a", mime: "audio/mp4", cid: blobCidOf(file.hash as string).toString() });
+    // The podcast plot is not the person's site.
+    expect(of(done, "site/index")).toHaveLength(1);
   });
 
   test("an uploaded site: its files by path; a site taken down is not carried", () => {

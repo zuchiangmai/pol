@@ -123,6 +123,8 @@ export const bundle = {
               "site/page",
               "site/index",
               "garden/name",
+              "pod/show",
+              "pod/episode",
               "tape/take",
               "tape/part",
               "tape/text",

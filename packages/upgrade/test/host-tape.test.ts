@@ -124,7 +124,7 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
   await start();
   const first = await report();
   // The picture of city.ts, the part's audio, and the picture written into its record.
-  expect(first.files).toEqual({ stored: 7, held: 0, failed: 0, missing: 0 }); // and city.ts's four of sites and cards
+  expect(first.files).toEqual({ stored: 9, held: 0, failed: 0, missing: 0 }); // and city.ts's six of sites, cards and a podcast
   expect(first.as.byType).toMatchObject({ "tape/take": 1, "tape/part": 2, "tape/text": 1, "arc/file": 1 });
   expect(first.as.failed).toBe(0);
 
@@ -154,6 +154,6 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
   await host?.dispose();
   await start();
   const second = await report(first.at);
-  expect(second.files).toEqual({ stored: 0, held: 7, failed: 0, missing: 0 });
+  expect(second.files).toEqual({ stored: 0, held: 9, failed: 0, missing: 0 });
   expect(second.as.signed).toBe(0);
 }, 60_000);
