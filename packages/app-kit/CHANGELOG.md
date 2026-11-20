@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.52 — 2026-11-20
+
+- `PAGE_SERVICES` 和 `AppContext` 里的插槽服务改名 `views`（`ctx.views.show`、`register`、`refresh`），`definePage` 和测试设备跟着改。
+
 ## 0.1.51 — 2026-11-20
 
 - 新增 `@pol/app-kit/envelope`：应用以本人身份签一份不写进城里的声明（签名信封）给城外的服务，记录头不带 body、key 是内容的 SHA-256，所以交给内核的记录里没有 CID（应用的打包里有自己的一份 Zu 代码，内核不认它的 CID）；以及打开、验一份信封。`views/health`、`views/health-desk` 的约定跟着改：健康的 `detach` 签信封、`openResult` 验结果；服务台只剩签名、备注和最近扫码。

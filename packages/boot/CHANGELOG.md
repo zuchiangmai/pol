@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.6 — 2026-11-20
+
+- `TreeKind` 加 `page`：设备页面的必需名单是设备的名单加界面内核 `ui-kernel` 和 React 层 `ui`；设备名单里的 `slots` 改成 `views`。
+
 ## 0.2.5 — 2026-11-19
 
 - 在 SES 之前去掉不是本 realm 做的 `Temporal`：Chrome 157 自带的 `Temporal` 连同它的类都属于另一个 realm，`lockdown()` 报「unexpected Temporal __proto__」，设备页面起不来。pol 不用 `Temporal`；正常的 `Temporal` 照旧交给 SES。

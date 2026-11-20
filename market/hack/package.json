@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/hack",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "description": "黑客松: an event's project submissions, judges' scores and the published ranking.",
