@@ -28,7 +28,7 @@ const olds = vi.hoisted(() => {
   return { list: [] as { id: string }[] };
 });
 vi.mock("@pol/upgrade/device", async (original) => ({ ...(await original<object>()), listOld: async () => olds.list }));
-vi.mock("@pol/ui/v02/ui", () => ({ lens: () => () => {} }));
+vi.mock("@pol/ui/qr", () => ({ lens: () => () => {} }));
 
 const CITY = "did:zu:citycitycitycitycity";
 

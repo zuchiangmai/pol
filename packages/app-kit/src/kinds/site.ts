@@ -24,8 +24,8 @@ export const Cards = record("site/card", CardBody);
 export const Pages = record("site/page", PageBody);
 export const Names = record("garden/name", s.object({}));
 
-// A name as the host takes it: kept with 园地's view types, so the view checks a name as typed by the same rule.
-export { SITE_NAME } from "../views/garden.ts";
+/** A name as the city's host takes it (garden/name; the site's address /@name): 2 to 32 of a-z, 0-9 and "-", not at either end. */
+export const SITE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 
 export interface Site {
   /** Their own card; until they sign one, the card the city keeps from their V0.2 identity (`archived`, kinds/v02.ts). */

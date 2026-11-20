@@ -38,8 +38,6 @@ export interface FrameFace {
   readonly entriesAt: (info: PanelInfo) => readonly Drawn[];
   readonly titleOf: (info: PanelInfo) => string | undefined;
   readonly wideAt: (info: PanelInfo) => boolean;
-  /** Whether the entry under a key says itself when it has drawn (ctx.layout later). */
-  readonly late: (key: string) => boolean;
   /** The page on the page has drawn. */
   readonly landed: () => void;
   /** Puts the page's name in the tab. */
@@ -59,7 +57,6 @@ export function Frame({
   entriesAt,
   titleOf,
   wideAt,
-  late,
   landed,
   named,
   arrived,
@@ -72,11 +69,11 @@ export function Frame({
   const shown = candidates.find((drawn) => pages.has(drawn.key)) ?? (candidates[candidates.length - 1] as Drawn);
   const page = useRef<HTMLDivElement>(null);
 
-  // A page drawn by React is there once committed; one that draws itself later says so itself (ctx.layout later).
+  // A page drawn by React is there once committed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each move and each entry that draws it
   useLayoutEffect(() => {
-    if (!late(shown.key)) landed();
-  }, [info.move, shown.key, late, landed]);
+    landed();
+  }, [info.move, shown.key, landed]);
 
   return (
     <>

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 //
 // What the person had stays through a redraw: the focus, the caret, how far
-// a part was scrolled, and the page a pager is on. The DOM renderer builds
-// new elements and carries these over by position (redrawInto); TreeView
-// keeps the elements, and with them the focus and the scroll, and puts in by
-// hand what React would not (a field's value, a pager's page). Each test
-// runs against both; what only TreeView does is said in its own tests.
+// a part was scrolled, and the page a pager is on. TreeView keeps the
+// elements, and with them the focus and the scroll, and puts in by hand what
+// React would not (a field's value, a pager's page). These tests ran against
+// the kernel's DOM renderer too until it was deleted, which built new elements
+// and carried these over by position; what only TreeView does is said in its
+// own tests.
 
 import { type View, v } from "@pol/device";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -224,7 +225,7 @@ describe("TreeView only", () => {
     expect(field.value).toBe("");
   });
 
-  test("keeps the focus on the field it was in when a line appears above it (the DOM renderer goes by position)", async () => {
+  test("keeps the focus on the field it was in when a line appears above it (the DOM renderer went by position)", async () => {
     let failed: string | undefined;
     const p = await react.open(() => [
       failed === undefined ? null : v("p", { class: "k-note bad" }, failed),

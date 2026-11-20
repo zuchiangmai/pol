@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 //
-// What the person does reaches the app the same way through either renderer
-// of its tree: the kernel's DOM renderer as the shell drives it now, and
-// TreeView. Each test runs against both. Events are dispatched as a browser
-// sends them (they bubble), which React needs and the DOM renderer does not.
+// What the person does reaches the app through TreeView, as it did through the
+// kernel's DOM renderer these tests ran against too until it was deleted.
+// Events are dispatched as a browser sends them (they bubble), which React
+// needs.
 
 import { v } from "@pol/device";
 import { afterEach, describe, expect, test, vi } from "vitest";

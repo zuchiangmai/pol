@@ -1,4 +1,4 @@
-// The types of V0.2's update prompt (src/v02/lib/fresh.js), as the shell
+// The types of V0.2's update prompt (src/fresh.js), as the shell
 // imports it: `@pol/ui/fresh` is that one module, so the holds V0.2's views
 // take (a recording in 录音) are the ones the prompt waits for.
 

@@ -12,8 +12,8 @@ import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { UiService } from "../src/index.ts";
 import * as locale from "../src/locale.ts";
-import { signalled } from "../src/os.ts";
 import * as renderer from "../src/renderer.ts";
+import { signalled } from "../src/tile.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 

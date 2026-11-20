@@ -105,7 +105,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     /** The desktop's city button (ui-city): the city's mark and name, how the person stands there, the word; opens the city's sheet. */
     "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
   }
-  /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (v02/lib/i18n.js `domain`). */
+  /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (locale/i18n.js `domain`). */
   interface LocaleNamespaceMap {
     [domain: string]: string;
   }
@@ -192,8 +192,8 @@ export type StandardKit = GlobalStandardProps & PropsRenderFactories;
 export type RenderSlotOf<S extends keyof SlotMap & string> = PropsRenderSlots<S>["renderSlot"];
 
 /**
- * What a view that came with pol (views/) draws the places it left with. Its places are named in its folder's
- * index.ts, data the compiler does not see, and its props are V0.2's: so this one is not narrowed to them.
+ * Draws a place by a name the compiler does not see: not narrowed to the places a registration declared (大使馆's
+ * page hands its own one, market/embassy client/face.ts).
  */
 export type RenderSlot = (name: string, owner?: object, options?: { entryKey?: string; fallback?: ReactNode }) => ReactNode;
 

@@ -7,7 +7,7 @@
 // Taiwan's words). Machine conversion, not a translation: a sentence is the
 // same sentence in other characters. The sources are pol's own sentences (the
 // pol-… domains), V0.2's catalogue (its domains) and
-// packages/ui/src/v02/l10n/added.json (what pol added to V0.2's views, with
+// packages/ui/src/locale/l10n/added.json (what pol added to V0.2's views, with
 // its English, which goes into the English pack).
 //
 //   node scripts/hant-words.ts           writes the packs
@@ -20,8 +20,8 @@ import { join } from "node:path";
 import { shellWords } from "./shell-words.ts";
 
 const root = new URL("..", import.meta.url).pathname;
-const packs = join(root, "packages/ui/src/v02/l10n/packs");
-const { hashId } = (await import("../packages/ui/src/v02/lib/i18n.js")) as { hashId: (src: string, ctx: string) => string };
+const packs = join(root, "packages/ui/src/locale/l10n/packs");
+const { hashId } = (await import("../packages/ui/src/locale/i18n.js")) as { hashId: (src: string, ctx: string) => string };
 const { Converter } = (await import("opencc-js")) as { Converter: (o: { from: string; to: string }) => (s: string) => string };
 
 // 签 here is nearly always to sign; OpenCC often gives 籤, which is right only in 標籤, 書籤 and the like.
@@ -35,7 +35,7 @@ const hk = (x: string): string => sign(cn2hk(x));
 interface Source {
   readonly s?: string;
 }
-const catalog = JSON.parse(readFileSync(join(root, "packages/ui/src/v02/l10n/catalog.json"), "utf8")) as Record<
+const catalog = JSON.parse(readFileSync(join(root, "packages/ui/src/locale/l10n/catalog.json"), "utf8")) as Record<
   string,
   Record<string, Source>
 >;
@@ -49,7 +49,7 @@ interface Added {
   readonly ctx?: string;
   readonly en: string;
 }
-const added = JSON.parse(readFileSync(join(root, "packages/ui/src/v02/l10n/added.json"), "utf8")) as Record<string, Added[]>;
+const added = JSON.parse(readFileSync(join(root, "packages/ui/src/locale/l10n/added.json"), "utf8")) as Record<string, Added[]>;
 
 /** Puts what pol added to V0.2's views into V0.2's domains of a pack: a new id at the end, a known one in its place. */
 function withAdded(pack: Pack, text: (x: Added) => string | undefined): void {

@@ -1,7 +1,7 @@
 /* 服务器（server/）回的话：出错时回 {"err": "中文的一句"}。认得的换成人选的语言，认不得的原样给。
    server/ 里加了新的一句，这里跟着加一行；带状态码的（「DeepSeek 出错了（500）」）先认前半句，码照原样接在后面。
    键是服务器的原话，所以每行都带 l10n-ignore；译文在 t() 里。只给界面上看得到的几处：运营者在本机 curl 的、查账的不在这里 */
-import { domain } from "./i18n.js";
+import { domain } from "../locale/i18n.js";
 
 const t = domain("os");
 

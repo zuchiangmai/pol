@@ -7,14 +7,14 @@
 //
 // A sentence is looked up, in this order, among the sentences of the app's own
 // domain (the app's name), of V0.2's shared domain "os", of V0.2's server
-// replies (v02/lib/said.js), and of pol's own below; the first that knows it
+// replies (said/server.js), and of pol's own below; the first that knows it
 // says it. Words the error carries (app-kit's refusal and notYet) are looked up
 // instead of the message. A message with no Chinese in it is left as it is: it
 // is a sentence in the person's words already, or another party's.
 
 import type { Words } from "@pol/app-kit";
-import { domain, format, SOURCE } from "../v02/lib/i18n.js";
-import { said as serverSaid } from "../v02/lib/said.js";
+import { domain, format, SOURCE } from "../locale/i18n.js";
+import { said as serverSaid } from "./server.js";
 
 const tS = domain("pol-said");
 const tOs = domain("os");

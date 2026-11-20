@@ -5,7 +5,7 @@
 // part-way, only takes the name. Whether a name is free is the city's to say;
 // while it cannot be asked, nothing is made: no identity without its name.
 
-import { SITE_NAME } from "@pol/app-kit/views/garden";
+import { SITE_NAME } from "@pol/app-kit";
 import { identityOf } from "@pol/device";
 import { domain } from "@pol/ui/words";
 import {

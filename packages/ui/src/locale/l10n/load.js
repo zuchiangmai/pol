@@ -4,7 +4,7 @@
    catalog.json 是全部原文和给译者看的说明，开机不载；覆盖度、导出待译、机翻时才按需取。
    挑好的译文 i18n.js 存在这台设备上，记着这一版语言包的指纹：开机先用存着的，语言包在后台载，到了再换一遍。
    pol: V0.2's community packs (setCommunity) and its boot check (l10nReady) had no caller here and went. */
-import { chain, resolve, use, packsFor, SOURCE } from "../lib/i18n.js";
+import { chain, resolve, use, packsFor, SOURCE } from "../i18n.js";
 import META from "./meta.json";
 import { VERSION } from "../../version.ts";
 

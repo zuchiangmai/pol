@@ -1,9 +1,9 @@
 // A record in the shape V0.2's views read (sibian-os src/lib/os.d.ts,
-// OsRecord), made from a record as pol's apps read it. For an app's logic to
-// hand a V0.2 view what it was written against; the app's own code reads
-// items (record.ts).
+// OsRecord), made from a record as pol's apps read it: 活动's model hands its
+// page records in this shape (market/events fold.ts, model.ts), as its page
+// was written against them. An app's own code reads items (record.ts).
 
-/** What is read of an item (record.ts `Item`). Said again here: a contract imports nothing from the kernel, so that the views' side of the type check can read it. */
+/** What is read of an item (record.ts `Item`). */
 interface Read<T> {
   readonly cid: string;
   readonly by: string;

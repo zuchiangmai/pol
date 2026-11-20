@@ -3,10 +3,10 @@
 // The React layer as the device runs it: dsh's registry and renderer on
 // pol's Cordis, under the layout's frame (packages/client/ui-layout). An
 // app's page registered in `main` (as an app rewritten after dsh registers
-// its own) is drawn there, and so is a view that came with pol and was not
-// rewritten yet, which this layer registers in `main` under its app's name; a
-// new language hands a page in `main` a new `t` and leaves it mounted, while
-// an old view is drawn afresh. Every component gets the standard kit, each
+// its own) is drawn there, and so is 健康's view, the one that came with pol
+// and is not rewritten (legacy-health), which this layer registers in `main`
+// under its app's name; a new language hands a page in `main` a new `t` and
+// leaves it mounted, while the old view is drawn afresh. Every component gets the standard kit, each
 // hook following only what it reads. A model's tile goes on the app's tile,
 // and all of it goes when the app unloads.
 
@@ -21,13 +21,13 @@ import { type MainProps, UiService } from "../src/index.ts";
 import * as locale from "../src/locale.ts";
 import * as renderer from "../src/renderer.ts";
 
-// The words are V0.2's language packs, picked by the person's languages (v02/lib/i18n.js). These tests read the
+// The words are V0.2's language packs, picked by the person's languages (locale/i18n.js). These tests read the
 // source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-// One view that came with pol and is not rewritten yet, standing in for whichever are left as the others are
-// rewritten: V0.2's way, given `os` and `api`, its way back to the desktop V0.2's button.
-vi.mock("../src/views/index.ts", () => {
+// 健康's view, stood in for (健康's own code is not drawn here): V0.2's way, given `os` and `api`, its way back to the
+// desktop V0.2's button.
+vi.mock("../src/views/health/index.ts", () => {
   function OldPage({ api }: { readonly api: { readonly title: string } }) {
     return (
       <div className="frame">
@@ -38,7 +38,7 @@ vi.mock("../src/views/index.ts", () => {
       </div>
     );
   }
-  return { VIEWS: new Map([["old", { load: async () => OldPage }]]) };
+  return { views: { health: { load: async () => OldPage } } };
 });
 
 let root: Context;
@@ -68,6 +68,9 @@ const OLD = { title: "示例" };
 /** An app that hands the page `model` under `name` (through the door, as an app in its compartment does). */
 const app = (name: string, model: object) =>
   root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show(name, model) }, name));
+/** An app named `name` that shows 健康's view. */
+const healthApp = (name: string, model: object) =>
+  root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("health", model) }, name));
 
 interface BoardFace {
   readonly hooks: { readonly board: Source<readonly string[]> };
@@ -153,7 +156,7 @@ test("an app's page in main is drawn when the shell shows the app, and goes, wit
   expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === "board")).toBe(false);
 });
 
-test("a page in main keeps its place across a new language and gets a new t; a view not rewritten yet is drawn afresh", async () => {
+test("a page in main keeps its place across a new language and gets a new t; 健康's old view is drawn afresh", async () => {
   await app("board", { sources: { board: cell([]) } });
   await root.plugin(client("board", WordsPage));
   await settle();
@@ -167,9 +170,9 @@ test("a page in main keeps its place across a new language and gets a new t; a v
   expect(box.querySelector("#main")).toBe(shown);
   expect(new Set(seen.given).size).toBeGreaterThan(1);
 
-  // An app whose page is a view that came with pol: this layer registers it in main under the app's name, in V0.2's
-  // box, drawn afresh in new words.
-  await app("old", OLD);
+  // An app whose page is 健康's view, the one that came with pol: this layer registers it in main under the app's name,
+  // in V0.2's box, drawn afresh in new words.
+  await healthApp("old", OLD);
   frame.open("old");
   await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .old-bar")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector("#main")).toBeNull();
@@ -278,10 +281,10 @@ test("a model's tile goes on its app's tile while the app hands it, and comes of
   expect(root.ui.tile("board").getSnapshot()).toBeUndefined();
 });
 
-test("a view that came with pol and was not rewritten yet is drawn in main under its app's name, and goes when its app unloads", async () => {
-  const running = app("old", OLD);
+test("健康's view, the one that came with pol and is not rewritten, is drawn in main under its app's name, and goes when its app unloads", async () => {
+  const running = healthApp("old", OLD);
   await running;
-  expect(root.ui.has("old")).toBe(true);
+  await vi.waitFor(() => expect(root.ui.has("old")).toBe(true));
   const { box } = frame;
   frame.open("old");
   await vi.waitFor(() => expect(box.querySelector(".old-bar")).not.toBeNull(), { timeout: 5000 });

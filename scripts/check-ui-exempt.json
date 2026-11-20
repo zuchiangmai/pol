@@ -2,32 +2,28 @@
   {
     "file": "apps/web/src/config.ts",
     "rule": "web-page",
-    "why": "页面的配置；P1 时看留在启动还是搬走"
+    "why": "长期例外：启动的配置（目录、城的索引、城、本页的主机），只有启动（main.ts）读；它是载体的一部分（计划第四节 9：apps/web 只放启动），不是页面"
   },
   {
     "file": "apps/web/src/landing.ts",
     "rule": "hand-dom",
-    "why": "落地页：V0.2 的降落动画，不用框架（计划第四节 4，长期例外）"
+    "why": "长期例外：落地页是 V0.2 的降落动画，在 React 树挂上之前就画（index.html 里先于 main.ts 载入的一段脚本），不用框架，手写 DOM（计划第四节 4）"
   },
   {
     "file": "apps/web/src/landing.ts",
     "rule": "web-page",
-    "why": "落地页：V0.2 的降落动画，不用框架（计划第四节 4，长期例外），P1 时看放在载体还是自己的包"
+    "why": "长期例外：落地页是 V0.2 的降落动画，在 React 树挂上之前就画（index.html 里先于 main.ts 载入的一段脚本），不用框架（计划第四节 4），所以留在载体"
   },
   {
-    "file": "packages/ui/src/service.ts",
+    "file": "packages/ui/src/legacy-health/",
     "rule": "view-os",
-    "why": "UiService 替没迁的视图做 os（osFor），P6 随最后一个旧视图删掉"
-  },
-  {
-    "file": "packages/ui/src/testing.ts",
-    "rule": "view-os",
-    "why": "standInOs：没迁的视图的测试用，P6 删"
+    "why": "健康：它的页还是随 pol 来的旧视图，经这一块拿 os（me、go、toast）和 api（legacy-health/index.ts 写明）；负责人 2026-11-20「健康（1.6 萬行），先不動」，健康重写时整块删",
+    "was": ["packages/ui/src/service.ts", "packages/ui/src/views/types.ts"]
   },
   {
     "file": "packages/ui/src/v02/lib/ui.js",
     "rule": "sheet-html",
-    "why": "V0.2 的共用库：download 在框里时用 os.sheet 摆出内容让人复制；随部件库搬进 ui-kit（P1）时改成 Sheet"
+    "why": "健康：v02/lib/ui.js 只剩健康用的 scan（扫码的纸拼成 HTML，经它拿到的 os.sheet 打开）和 writeClip；负责人 2026-11-20「健康（1.6 萬行），先不動」，随健康的旧视图（legacy-health）删"
   },
   {
     "file": "packages/ui/src/views/health/",
@@ -48,10 +44,5 @@
     "file": "packages/ui/src/views/health/",
     "rule": "view-os",
     "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"
-  },
-  {
-    "file": "packages/ui/src/views/types.ts",
-    "rule": "view-os",
-    "why": "没迁的视图的 props（os、api），P6 随 views/ 删掉"
   }
 ]

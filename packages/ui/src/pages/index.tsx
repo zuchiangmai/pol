@@ -157,7 +157,7 @@ function Handing(): ReactNode {
 }
 
 /** Registers the pages, for as long as `ctx`'s plugin (the React layer) stays loaded. */
-export function registerPages(ctx: Context, readers: Source<boolean>): void {
+export function registerPages(ctx: Context): void {
   const layout = ctx.layout;
   const views = ctx.views as ViewService;
   const apps = (): AppsService | undefined => ctx.get("apps") as AppsService | undefined;
@@ -374,6 +374,11 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     title: (path) => `@${personAt(path.slice(2)).name}`,
     wide: true,
   });
+  // Whether an app reads residents' pages: something is registered in the place this page leaves for it (园地's reader).
+  const readers = cell(false);
+  const readersNow = (): void => readers.set(ctx.slots.entriesOfSlot("shell.person").length > 0);
+  ctx.effect(() => ctx.slots.subscribe("shell.person", readersNow), "ui.pages.readers");
+  readersNow();
   const personTrees = treesOf(at("shell.person"), (info) => {
     const { name, slug } = personAt(info.rest);
     return drawn("person.page", { name: name.toLowerCase(), slug });

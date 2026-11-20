@@ -2,7 +2,7 @@
 // from the page's sprite, a QR code, and V0.2's sigil of an identity. TreeView
 // draws them where an app's tree has `icon`, `qr` and `sigil`; the shell's
 // own components use Icon, Qr and Sigil. Both draw the same SVG as the
-// kernel's DOM renderer (render.ts), from the same figures.
+// kernel's DOM renderer did, from the same figures (packages/device view.ts).
 
 import { type CheckedIcon, type CheckedQr, type CheckedSigil, iconHref, qrFigure, sigilFigure, sigilSize } from "@pol/device/view";
 import { type ReactElement, useMemo } from "react";

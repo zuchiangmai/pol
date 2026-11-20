@@ -2,17 +2,15 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.7 — 2026-11-21
+## 0.1.8 — 2026-11-21
 
 - 保存恢复密钥卡片里按钮的重置放进层 `base`：部件库 `kiln.css` 的 `.btn`（层 `parts`）照旧压过它，卡片的两个按钮回到原来的细边框和字号（上一版放在层外时它压过了 `.btn`）。
-
-## 0.1.6 — 2026-11-21
-
 - 保存恢复密钥卡片的规则放在 `identity.css` 开头、层外，和它原来在外壳样式里时一样：`.save-remind p` 照旧以权重压过 `.id-warn` 的颜色，本包同样重的规则在后面照旧赢。
+- 保存恢复密钥的卡片（`save-card.tsx`，`.save-remind*`）的样式搬进 `client/identity.css` 末尾的 `parts` 层（原来是外壳 `apps/web/desk.css` 的，样式搬家时暂放在 `@pol/ui-desk`）；说页面铺满窗口的注释改指 `@pol/ui-kit` 的 `page-bar.css`。
 
 ## 0.1.5 — 2026-11-21
 
-- 保存恢复密钥的卡片（`save-card.tsx`，`.save-remind*`）的样式搬进 `client/identity.css` 末尾的 `parts` 层（原来是外壳 `apps/web/desk.css` 的，样式搬家时暂放在 `@pol/ui-desk`）；说页面铺满窗口的注释改指 `@pol/ui-kit` 的 `page-bar.css`。
+- 取景框和二维码从 `@pol/ui/qr` 拿（原来 `@pol/ui/v02/ui`），自己那份 `v02-ui.d.ts` 删掉（类型在 `@pol/ui` 里）；城里名字的规则 `SITE_NAME` 从 `@pol/app-kit` 拿（`app-kit` 的 `views/garden.ts` 删了）。测试里的语言包路径跟着搬。
 
 ## 0.1.4 — 2026-11-21
 

@@ -6,11 +6,12 @@
 // own components; pol's other apps would too, were they not in compartments.
 //
 // What may be drawn, and what each element comes to, is the kernel's
-// checkView: TreeView takes and refuses the trees the DOM renderer
-// (render.ts) does, and draws the same HTML. A redraw is a render with the
-// app's new tree. React keeps the elements that are still there, and with
-// them the focus, the caret, how far each part is scrolled and where a pager
-// is; the rest of what render.ts and redrawInto do is done here by hand:
+// checkView: TreeView takes and refuses the trees the kernel's DOM renderer
+// did, and draws the HTML it drew (its tests hold it to what that renderer
+// drew, before it was deleted). A redraw is a render with the app's new tree.
+// React keeps the elements that are still there, and with them the focus, the
+// caret, how far each part is scrolled and where a pager is; the rest is done
+// here by hand:
 // fields are given the app's value without fighting an input method
 // (field.ts), and a pager turns to the page the app asks for (pager.ts).
 
@@ -47,7 +48,7 @@ interface Callbacks {
 const isList = (view: CheckedView): view is readonly CheckedView[] => Array.isArray(view);
 
 /**
- * One child as React elements. A redraw matches what was there by position, as the DOM renderer's redrawInto does;
+ * One child as React elements. A redraw matches what was there by position, as the DOM renderer's redrawInto did;
  * the tag is part of the key, so an element that becomes another one starts afresh, its state with it.
  */
 function draw(view: CheckedView, key: string, callbacks: Callbacks): ReactNode {

@@ -2,25 +2,22 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.117 — 2026-11-21
+## 0.1.118 — 2026-11-21
 
 - 别人发布的应用的数据树的样子（`.kit`、`.k-*`）从 `apps/web/src/kit.css` 搬进 `src/tree/kit.css`，由 `tree-view.tsx` 引入，层叠层 `parts`。
-
-## 0.1.116 — 2026-11-21
-
 - 手写页的盒子铺满窗口、它的顶栏贴着页边（`#app:has(.dom-page > .v2page)`、`.dom-page > .v2bar`）从 `apps/web/src/desk.css` 搬进 `dom-page.css` 的 `parts` 层。
-
-## 0.1.115 — 2026-11-21
-
 - 随 pol 来的视图开的弹纸（`os.sheet`）升起来的样子搬进 `src/sheet-host.css`，由 `sheet-host.tsx` 引入；一个居民的页（`/@名字`）上返回的一行（`a.back`）搬进 `src/pages/pages.css`。都在层叠层 `parts`，原来在 `apps/web` 的 `style.css`。
-
-## 0.1.114 — 2026-11-21
-
 - 外壳登记的页（等新版本的一行、应用的数据树页）画设计的 `.tag`、`.acts`、`.btn`：`pages/index.tsx` 引入 `@pol/ui-kit/kiln.css`。
+- V0.2 底样式（`v02/style.css`）里给普通元素的五条（字体、按钮还原、焦点、`code`、`box-sizing`）和 `v02.css` 的还原放进 `v02` 层：在页面的底样式（`base`）之上、部件（`parts`）和各视图自己的规则之下，和它们原来在外壳样式之后、只有元素权重时一样。`v02.css` 里还原按钮的两条只留还需要的 `border-radius: 0`、`opacity: 1`（别的由 V0.2 自己的按钮规则在同一层里给）。
 
 ## 0.1.113 — 2026-11-21
 
-- V0.2 底样式（`v02/style.css`）里给普通元素的五条（字体、按钮还原、焦点、`code`、`box-sizing`）和 `v02.css` 的还原放进 `v02` 层：在页面的底样式（`base`）之上、部件（`parts`）和各视图自己的规则之下，和它们原来在外壳样式之后、只有元素权重时一样。`v02.css` 里还原按钮的两条只留还需要的 `border-radius: 0`、`opacity: 1`（别的由 V0.2 自己的按钮规则在同一层里给）。
+- 拆掉迁移的过渡代码（P6b 第二段）。旧视图的通用宿主删掉：`UiService` 不再盯着门替每个应用登记旧视图、不再给 `os`，`src/os.ts`、`src/views/index.ts`（V0.2 视图的收集）、园地的占位 `views/garden` 删掉；`/@名字` 改问位置 `shell.person` 有没有登记（`pages/index.tsx`）。健康是唯一剩下的旧视图，外壳给它的旧办法收进 `src/legacy-health/`（登记进 `main`、`.ui-root.v02` 的盒子、换语言重挂、`os` 的 `me`、`go`、`toast`、`api` 的话翻成本人的语言），文件头写明只给健康、负责人 2026-11-20 说先不动、健康重写时整块删；健康拿到的东西和以前逐项相同（本机替身测试前后比过）。`views/types.ts` 只转出健康要的类型。磁贴的 `AppSignal`、`signalled` 搬到 `src/tile.ts`；根上的 `shortName` 改转出 `@pol/device` 的同名函数。`has()` 只看 `main` 里有没有这个应用名的登记。
+- `v02/` 里不是健康的搬出来：语言（`i18n.js` 和语言包 `l10n/`）到 `src/locale/`，服务器的回话到 `src/said/server.js`，记录种类的说法到 `src/perm.js`，换版本的提示到 `src/fresh.js`，二维码和取景框到 `src/qr/`（出口 `@pol/ui/qr` 顶替 `@pol/ui/v02/ui`，类型声明在 `src/qr.d.ts`）。`v02/` 只剩健康的库（`lib/ui.js` 的扫码纸和剪贴板、`address.js`、`frame.js`、`ui/` 的四个转出口）、给健康原样 import 的两个转发文件（`lib/i18n.js`、`lib/fresh.js`），和两张底样式（归样式）。
+- 删掉身份旧页和旧一节才用的：`onWords`、`v02/lib/live.jsx`、`v02/lib/sigil.js` 和对照它的测试。`testing` 的 `standInOs` 搬进 `legacy-health/testing.ts`（健康本机的测试还用它，`@pol/ui/testing` 照旧转出），`testing.ts` 不再提 `ViewOs`，豁免表少一行。
+- 语言包再删 55 句没有代码说的 pol 英文（`pol-identity` 54、`pol-shell` 1）。
+- 数据树的测试：内核画 DOM 的 `renderView` 删了，`test/tree/` 的对照改成比它删之前录下的 HTML（`kernel-drew.json`），原来两种画法都跑的测试只跑 `TreeView`。
+- 放宽的类型检查只罩健康和它的本机测试；`RenderSlot` 的说明改成它现在的用处。
 
 ## 0.1.112 — 2026-11-21
 

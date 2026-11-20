@@ -106,11 +106,11 @@ export function apply(ctx: Context): void {
 ## 弹层、文字、文件
 
 - **弹层**用部件库 `@pol/ui-kit`（`packages/client/ui-kit`）的 React 部件，开关是状态：`@pol/ui-kit/sheet` 的 `Sheet`（`open`、`onOpenChange`、`title`、`actions`）。水钟的「清空本机记录？」和导出的复制纸都是它（`market/clock/src/client/page.tsx` 的 `Clear`、`Copy`）。不写 `os.sheet(html)`。
-- **文字**都过 `t`。中文原文一个字不改，域名不改：15 门语言包按「域 + 原文」查。域里没有的句子，`t` 再查共用的词（V0.2 的 `os` 域，dsh 的 `common`）。新句子在 `packages/ui/src/v02/l10n/added.json` 补英文。换语言时组件拿到新的 `t`，树不卸，打了一半的字还在。
+- **文字**都过 `t`。中文原文一个字不改，域名不改：15 门语言包按「域 + 原文」查。域里没有的句子，`t` 再查共用的词（V0.2 的 `os` 域，dsh 的 `common`）。新句子在 `packages/ui/src/locale/l10n/added.json` 补英文。换语言时组件拿到新的 `t`，树不卸，打了一半的字还在。
 - **日期、数字**用 `@pol/ui/helpers` 的 `fmt`；活动的时间和时区用 `@pol/ui-kit/zone-picker` 的 `zoneSuffix`（布告栏的 `src/client/time.ts`）。
 - **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
 - **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。
-- **要等主机回答的按钮**（入城申请、管城的写入）：组件读 `useLink((link) => link === "down")`，离线时 `disabled`，字后面接「 · 要联网」（样子见 `ui-city` 的城的面板）。不用类名 `net`：那是还没迁的旧写法。
+- **要等主机回答的按钮**（入城申请、管城的写入）：组件读 `useLink((link) => link === "down")`，离线时 `disabled`，字后面接「 · 要联网」（样子见 `ui-city` 的城的面板）。不用类名 `net`。
 - **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
 
 部件从 `@pol/ui-kit` 引（一个部件一个出口，返回的箭头是 `@pol/ui-kit/chevron` 的 `Chevron`）；`@pol/ui/helpers` 是 React 层给界面插件的几样：`fmt`、`withSaid`、`PAGE_VERSION`、`defineStore`。
@@ -129,23 +129,23 @@ export function apply(ctx: Context): void {
 
 交回之前在自己的工作树里跑 `npm run verify`（格式、两套类型检查、启动入口、`check:ui`、`check:market`、全部测试），再在 `apps/web` 下 `npx vite build`。
 
-## 迁一个旧应用的七步
+## 把健康迁过来的七步
 
-旧写法：组件拿 `{ os, api }`，用 `useTick` 自己订阅，`os.sheet(html)` 拼弹纸，代码分在 `market/<应用>/`、`packages/app-kit/src/views/<应用>.ts`、`packages/ui/src/views/<应用>/` 三处。迁成上面的写法：
+旧写法只剩健康（负责人 2026-11-20 说先不动，什么时候迁等负责人说）：组件拿 `{ os, api }`，用自己的订阅，`os.sheet(html)` 拼弹纸，代码分在 `market/health/`、`packages/app-kit/src/views/health.ts`、`packages/ui/src/views/health/` 三处。别的应用都是照这七步迁成上面的写法的：
 
 1. **写 `src/model.ts`**：模型的源、动作、留出的位置的类型，和 `declare module "cordis"` 里的 `"model.<应用>"`。样板：`market/bulletin/src/model.ts`、`market/clock/src/model.ts`。
 2. **模型**：把「同步读法加 `watch`」改成源（`cell`），重读只读本机；删掉 `definePage` 数据页。`ctx.views.show` 交出模型。样板：`market/bulletin/src/board.ts`、`market/clock/src/log.ts`。
 3. **界面**：在 `src/client/` 里写成只拿 props 的 `.tsx`，`index.ts` 导出 `inject`、`apply`。标签、类名、文案照原来的；`os.sheet(html)` 和 `flows.js` 改成部件；`useTick`、`useFacts` 改成钩子；浏览器能力搬进 `apply`；样式文件原样搬过来，由画它的组件 `import`，用到的共用的类从部件库引入（`import "@pol/ui-kit/kiln.css"`），不往 `apps/web` 放（标准第 27、28 条）；在 `packages/bundle-page/src/modules.ts` 加一行。样板：`market/bulletin/src/client/`、`market/clock/src/client/`。
 4. **对照**：动手之前，先用旧视图给每一屏存一份 HTML（同一份假数据），迁之后比。弹纸从拼 HTML 改成部件，结构会变，比的是字和按钮。样板：`market/*/test/screens/`。
 5. **测试**：模型的测试驱动模型；视图的测试传假的源；界面插件的测试；组合测试里装、卸各一条，断网一条。样板见上一节。
-6. **删掉**它顶替的一切，在同一件工作里：`packages/ui/src/views/<应用>/` 和它的测试、`packages/app-kit/src/views/<应用>.ts`（旧约定）、没人再填也没人画的位置、没人用的样式和句子，和 `scripts/check-ui-exempt.json` 里这个应用的行（这张表只许减）。删掉的名字用 `git grep` 查一遍，文档里提到的一并改；明知留下的过渡代码写明由哪一件删（标准第 26 条）。做完一段就提交。
+6. **删掉**它顶替的一切，在同一件工作里：`packages/ui/src/views/health/` 和它的测试、外壳给它的旧办法（`packages/ui/src/legacy-health/`、`views/types.ts`，`v02/` 里只给它用的文件）、`packages/app-kit/src/views/`（旧约定）、没人再填也没人画的位置、没人用的样式和句子，和 `scripts/check-ui-exempt.json` 里健康的行（这张表只许减）。删掉的名字用 `git grep` 查一遍，文档里提到的一并改；明知留下的过渡代码写明由哪一件删（标准第 26 条）。做完一段就提交。
 7. **浏览器里看**：手机和电脑两种宽度、明暗两套各看一遍；装、卸各一次；换一次语言；断网打开。
 
-## 还没迁的视图
+## 健康
 
-`packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `main`，键是交出它的插件名（`app-log`、装上的应用的名字），外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；拿 `{ os, api }`（`src/os.ts`：`me`、`go`、`toast`）。外壳里由这些视图和迁完的插件画的页（设置、「我」、升级、护照）在 `src/pages/` 登记地址，用 `draws` 说由 `main` 里哪一项画（设置是 `app-hall` 的界面插件登记的那一项）。一个应用迁完、自己登记进 `main` 以后，键照旧是它的短名，删掉旧视图就行，地址不用动。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
+健康的页是 V0.2 搬来的视图（`src/views/health/`），外壳给它的旧办法收在 `src/legacy-health/`：盯着门，把视图登记进 `main`，键是它的应用名，外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；它拿 `{ os, api, sub }`（`os` 只有 `me`、`go`、`toast`）。它还要的库在 `src/v02/`（扫码纸、剪贴板、二维码、网址，部件的转出口），这一块按 `tsconfig.json` 那套放宽的设置查。它在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。健康的测试只放在本机，不进 git（负责人定的）。
 
-外壳原来在 `apps/web` 里手写 DOM 的页都已在 `packages/client/` 照这份说明重写：日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）、身份各页（`ui-identity`）。外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。
+外壳的页在 `packages/client/`：日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）、身份各页（`ui-identity`）。外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。核心插件的页（设置、日志、出品、工坊、护照、升级）在各自包的 `src/client/`，地址登记在 `src/pages/`，用 `draws` 说由 `main` 里哪一项画。
 
 ## 版本和提交
 

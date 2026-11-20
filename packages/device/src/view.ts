@@ -7,11 +7,10 @@
 //
 // This file is the half that touches no DOM: the types, `v`, and `checkView`,
 // which says whether a tree may be drawn and what each element of it comes
-// to. Renderers draw what `checkView` returns, so they take and refuse the
-// same trees: render.ts into DOM nodes, and @pol/ui's TreeView as React
-// elements. The figures (an icon's address, a QR code's path, a sigil's
-// cells), the guard around an app's callbacks and a pager's geometry are here
-// too, for the same reason.
+// to. @pol/ui's TreeView draws what `checkView` returns, as React elements
+// (the kernel's own DOM renderer, render.ts, is deleted). The figures (an
+// icon's address, a QR code's path, a sigil's cells), the guard around an
+// app's callbacks and a pager's geometry are here too, for the same reason.
 
 import { sha256, toHex } from "@pol/zu";
 import { encode as qrEncode } from "uqr";

@@ -1,8 +1,12 @@
 # @pol/app-kit
 
-## 0.1.83 — 2026-11-21
+## 0.1.84 — 2026-11-21
 
 - `ui.ts` 开头说部件的样子在哪的注释改指 `@pol/ui` 的 `src/tree/kit.css`。
+
+## 0.1.83 — 2026-11-21
+
+- `views/` 只剩健康的：`views/record.ts`（V0.2 视图形状的记录，活动的模型还在交给页面）搬到 `src/os-record.ts`，从 `@pol/app-kit` 根上导出；城里名字的规则 `SITE_NAME` 并进 `kinds/site.ts`（`views/garden.ts` 删）；健康后端的地址搬到 `src/health-backend.ts`（新出口 `./health-backend`），`views/health-backend.ts` 只为健康原样 import 转发；`views/envelope.ts` 照旧是信封的形状（健康要不带 Zu 代码地读它）。
 
 ## 0.1.82 — 2026-11-21
 

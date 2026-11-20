@@ -10,5 +10,5 @@
 - 位置：页面登记进 `main`，键是应用的短名（外壳自己的页才是 `shell.<名>`）；叠层登记进 `shell.overlay`。`root` 归布局插件（`@pol/ui-layout` 的 `Frame`）；`city.overlay` 已并进 `shell.overlay`，`city.app` 不再是位置；`shell.person` 还是，它是 `/@名字` 那一页留给读者的位置（P1b，`d6058c8`）。
 - 界面插件的测试照 `market/local/test/client.test.tsx`、`market/events/test/client.test.tsx` 写：`import { framed } from "@pol/ui-layout/testing"`；在 `await root.plugin(locale)` 之后、`await root.plugin(UiService)` 之前 `const frame = await framed(root)`；用 `const { box } = frame; frame.open("<应用>")`（子页 `frame.open("<应用>", "<sub>")`）拿盒子。`root.ui.surface()`、`person()`、`leave()` 和类型 `Place` 已删。数 `main` 里的键时滤掉 `shell.` 开头的；卸载后断言 `entriesOfSlot("main").some((e) => e.options.key === "<应用>")` 为 `false`。
 - `check:ui` 也扫 `packages/client/`；豁免表的条目可带 `was`（搬家不算新增），总行数不得多于 `main` 上的。
-- 别人发布的应用的数据树由 `packages/ui/src/pages/` 经 `TreeView` 画；不新加 `renderView`、`ctx.views.draw` 的调用。
+- 别人发布的应用的数据树由 `packages/ui/src/pages/` 经 `TreeView` 画；不新加 `ctx.views.draw` 的调用（内核画 DOM 的 `renderView` 已删）。
 - 健康（`market/health`）负责人说先不动：不迁，也不拿它当样板。

@@ -100,7 +100,7 @@ async function paste(): Promise<string | undefined> {
 function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   let stop: (() => void) | undefined;
   let gone = false;
-  void import("@pol/ui/v02/ui").then(
+  void import("@pol/ui/qr").then(
     (ui) => {
       if (!gone) stop = ui.lens(box, onCode);
     },

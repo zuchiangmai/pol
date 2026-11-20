@@ -23,9 +23,9 @@ import { profiles } from "../src/profiles.ts";
 // The person here reads the source words (Simplified Chinese) until a test picks another language.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-// One view that came with pol and is not rewritten yet, standing in for whichever are left as the others are
-// rewritten: V0.2's way, given `os` and `api`.
-vi.mock("../../../packages/ui/src/views/index.ts", () => {
+// 健康's view, the one that came with pol and is not rewritten (packages/ui legacy-health), stood in for: V0.2's way,
+// given `os` and `api`. 健康's own code is not drawn here.
+vi.mock("../../../packages/ui/src/views/health/index.ts", () => {
   function OldPage({ api }: { readonly api: { readonly title: string } }) {
     return (
       <div className="frame">
@@ -35,7 +35,7 @@ vi.mock("../../../packages/ui/src/views/index.ts", () => {
       </div>
     );
   }
-  return { VIEWS: new Map([["old", { load: async () => OldPage }]]) };
+  return { views: { health: { load: async () => OldPage } } };
 });
 
 let page: App | undefined;
@@ -94,7 +94,7 @@ async function start(): Promise<App> {
   return page;
 }
 
-/** What an app hands the view above, a view that came with pol and was not rewritten yet. */
+/** What 健康's app hands the view above. */
 const OLD = { title: "示例" };
 
 /** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
@@ -121,13 +121,13 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
   expect(typeof ctx.get("views")?.show).toBe("function");
 });
 
-test("a view that came with pol and was not rewritten yet is drawn on the page, and goes when the app unloads", async () => {
+test("健康's view, the one that came with pol and is not rewritten, is drawn on the page, and goes when the app unloads", async () => {
   const { ctx } = await start();
-  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("old", OLD) }, "old"));
+  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("health", OLD) }, "old"));
   await app;
   const ui = ctx.get("ui");
-  expect(ui?.has("old")).toBe(true);
-  // A page of the shell that the view draws, as 设置 is drawn by app-hall's (PageSpec draws).
+  await vi.waitFor(() => expect(ui?.has("old")).toBe(true));
+  // A page of the shell that the view draws, under the name of the app that shows it (PageSpec draws).
   ctx.layout.page({ key: "zz.old", exact: ["/zz-old"], title: () => undefined, draws: () => [{ key: "old", sub: "" }] });
   const box = mounted(ctx);
   ctx.layout.go("/zz-old");

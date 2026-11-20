@@ -1,12 +1,13 @@
 # 活动
 
-## 0.1.22 — 2026-11-21
+## 0.1.23 — 2026-11-21
 
 - 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+- 管理页的部件改为引入 `@pol/ui-theme/tokens.css`（部件库不再有自己的一份设计变量）。
 
 ## 0.1.21 — 2026-11-21
 
-- 管理页的部件改为引入 `@pol/ui-theme/tokens.css`（部件库不再有自己的一份设计变量）。
+- 取景框从 `@pol/ui/qr` 拿；V0.2 视图形状的记录 `OsRecord`、`osRecord` 从 `@pol/app-kit` 拿（原来 `@pol/app-kit/views/record`）。只改 import。
 
 ## 0.1.20 — 2026-11-21
 

@@ -9,6 +9,7 @@ export * from "./kinds/source.ts";
 export * from "./kinds/tape.ts";
 export * from "./kinds/v02.ts";
 export * from "./local.ts";
+export * from "./os-record.ts";
 export * from "./page.ts";
 export * from "./record.ts";
 export * from "./refusal.ts";

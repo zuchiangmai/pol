@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui-layout",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "description": "The row ui-layout of the device's page, after DeepSeek Harness's: it occupies root with the frame (the page by key in main, what lies over it in shell.overlay, the line at its foot), and ctx.layout says where the page is (the source usePanelInfo reads), which entry of main draws it, and moves between pages; pages register their addresses with it, and it turns V0.2's and older addresses into pol's.",
