@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.76 — 2026-11-20
+
+- 删掉旧约定 `views/tape`（`TapeApi`、`TR_LANGS`）：录制的模型和类型在 `market/tape/src/model.ts`（P4）。
+
 ## 0.1.75 — 2026-11-20
 
 - 删掉 `views/live.ts`：现场照 dsh 式重写后，模型和它的类型在应用自己的 `market/live/src/model.ts`。
