@@ -12,18 +12,24 @@
 //                identity: the v02/from that holds (the earliest, when two
 //                do). Apps cannot verify a v02/from themselves, so they read
 //                this (packages/app-kit kinds/v02.ts).
-//   v02-<class>/<kind>
+//   <class>/<kind>, the record's own type (zumind 0165)
 //                by the city, to the city; key: asKey(author, type, key). The
 //                city's reading of one V0.2 record in V0.3's shape: the record
-//                its author would sign on upgrading, with people named by
-//                stand-ins (did:v02:<V0.2 id>), for apps to show read-only
-//                until the author signs their own. Its type is that record's
-//                type with `v02-` before the class (asTypeOf; zumind 0159):
-//                v02-ev/event for ev/event, so a device fetches the readings
-//                of the kinds it shows and no others.
-//   v02/as       the one type every reading had before zumind 0159. A city
-//                imported then holds them; the next run signs each reading
-//                under its new type and removes the old record (host.ts).
+//                its author would sign on upgrading, of that record's own type
+//                (ev/event for an event), with people named by stand-ins
+//                (did:v02:<V0.2 id>), until the author signs their own. Its
+//                body is that record's body, whose `v02` says where it came
+//                from: { id, at, cut?, by, key, from, listed? }: the V0.2
+//                record's id and time, the author's V0.2 identity id, the key
+//                the author's record has, the V0.2 records it came from, and
+//                for an event whether V0.2's calendar showed it (asBody). That
+//                `by` is what marks a reading: no record its author signs has
+//                it.
+//   v02-<class>/<kind>, v02/as
+//                what readings were typed as before (zumind 0159; before that
+//                every reading was v02/as). A city imported then holds them;
+//                the next run signs each reading under its own type and
+//                removes the old record (host.ts).
 //
 // Each comes with the function that reads it back and says what holds, so a
 // view can tell an archived record (the city's word) from one its author
@@ -290,14 +296,18 @@ export function readRoster(body: ValueMap): Roster | undefined {
 
 // --------------------------------------------------- the city's reading
 
-/**
- * The type of the city's reading of a record of `type`: `v02-ev/event` for `ev/event` (packages/app-kit kinds/v02.ts
- * asTypeOf reads them back; a test holds the two together). A class has at most 32 characters (specs/path.md), so
- * the class of a converted record has at most 28.
- */
-export const asTypeOf = (type: string): string => `v02-${type}`;
-/** Whether a type is a reading's. */
-export const isAsType = (type: string): boolean => type.startsWith("v02-");
+/** The type a reading of a record of `type` had under zumind 0159 (`v02-ev/event` for `ev/event`): only read to move them (host.ts). */
+export const asTypeBefore = (type: string): string => `v02-${type}`;
+/** Whether a type is one readings had before zumind 0165: `v02-<class>/<kind>`. */
+export const isAsTypeBefore = (type: string): boolean => type.startsWith("v02-");
+/** The type a type of zumind 0159 stood for: `ev/event` for `v02-ev/event`; undefined for any other. */
+export const standsForBefore = (type: string): string | undefined => (isAsTypeBefore(type) ? type.slice(4) : undefined);
+
+/** Whether a body the city signed is a reading's (zumind 0165): its v02 names the author's V0.2 identity. */
+export function isReadingBody(body: ValueMap | undefined): boolean {
+  const v02 = body?.v02;
+  return v02 !== null && typeof v02 === "object" && !Array.isArray(v02) && typeof (v02 as ValueMap).by === "string";
+}
 
 /** How a person is named in a reading: their V0.2 id, whether or not they have upgraded, so entries do not change. */
 export const standIn = (oldId: string): string => `did:v02:${oldId}`;
@@ -306,23 +316,31 @@ export const standIn = (oldId: string): string => `did:v02:${oldId}`;
 export const asKey = (author: string, type: string, key: string): string => toHex(sha256(utf8(`${author}\n${type}\n${key}`)));
 
 /**
- * The body of a reading for a conversion made with stand-ins: the V0.3
- * type and key its author would sign, the V0.2 author and time, that body,
- * the V0.2 records it comes from, and for an event whether V0.2's calendar
- * showed it (`listed`; undefined when that is not known: then false).
+ * The body of a reading for a conversion made with stand-ins (zumind 0165): the body its author would sign, whose
+ * `v02` (the V0.2 id and time, and `cut` when there is one) also says the author's V0.2 identity id (`by`), the key
+ * the author's record has (`key`), the V0.2 records it comes from (`from`), and for an event whether V0.2's calendar
+ * showed it (`listed`; false when that is not known).
  */
 export function asBody(c: Conversion, listed?: ReadonlySet<string>): ValueMap {
-  const v02 = c.body.v02 as ValueMap | undefined;
-  const body: ValueMap = {
-    type: c.type,
-    key: c.key,
-    author: c.author,
-    at: typeof v02?.at === "number" ? v02.at : 0,
-    body: c.body,
-    from: [...c.from],
-  };
-  if (c.type === "ev/event") body.listed = listed?.has(c.from[0] as string) ?? false;
-  return body;
+  const was = (c.body.v02 as ValueMap | undefined) ?? {};
+  const v02: ValueMap = { ...was, by: c.author, key: c.key, from: [...c.from] };
+  if (c.type === "ev/event") v02.listed = listed?.has(c.from[0] as string) ?? false;
+  return { ...c.body, v02 };
+}
+
+/**
+ * A reading of zumind 0159 (type v02-<class>/<kind>, body { type, key, author, at, body, from, listed? }) as the
+ * reading of zumind 0165 has it: undefined when it does not read as one.
+ */
+export function asBodyFromBefore(body: ValueMap | undefined): { type: string; body: ValueMap } | undefined {
+  if (!body || typeof body.type !== "string" || typeof body.key !== "string" || typeof body.author !== "string") return undefined;
+  const inner = body.body;
+  if (inner === null || typeof inner !== "object" || Array.isArray(inner) || inner instanceof Uint8Array) return undefined;
+  const was = (inner as ValueMap).v02;
+  if (was === null || typeof was !== "object" || Array.isArray(was) || was instanceof Uint8Array) return undefined;
+  const v02: ValueMap = { ...(was as ValueMap), by: body.author, key: body.key, from: Array.isArray(body.from) ? body.from : [] };
+  if (typeof body.listed === "boolean") v02.listed = body.listed;
+  return { type: body.type, body: { ...(inner as ValueMap), v02 } };
 }
 
 // ---------------------------------------------------------- default apps

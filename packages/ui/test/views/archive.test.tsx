@@ -281,7 +281,7 @@ test("a picture is drawn from this device by its CID, through os.file, with V0.2
   expect(img.getAttribute("alt")).toBe("合影");
 });
 
-test("an item the city keeps from V0.2 is marked 旧版, says why it cannot be changed, and offers no editing, hiding or deleting", async () => {
+test("an item the city keeps from V0.2 shows as any item, unmarked (zumind 0165), and offers no editing, hiding or deleting", async () => {
   const { api } = archive();
   const world = api.world();
   const was = world.blocks.get(NOTE);
@@ -292,8 +292,7 @@ test("an item the city keeps from V0.2 is marked 旧版, says why it cannot be c
   const box = await draw(kept, `c/${EVENT}/b/${NOTE}`);
   await drawn(box, ".ar-bpage");
   const side = box.querySelector(".ar-bside") as HTMLElement;
-  expect(side.textContent).toContain("这件素材来自旧版，作者还没有升级，暂时不能修改、隐藏或删除。");
-  expect(side.querySelector(".ar-tag")?.textContent).toBe("旧版");
+  expect(box.textContent).not.toContain("旧版");
   // Not the person's to edit, hide or delete; its sharer cannot be changed either.
   expect(box.querySelector("[data-edit]")).toBeNull();
   expect(box.querySelector(".ar-state")).toBeNull();

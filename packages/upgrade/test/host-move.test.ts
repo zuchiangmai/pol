@@ -1,9 +1,11 @@
-// The move from v02/as (zumind 0159), through the shipped host profile: a
-// city imported while every reading had that one type. The first run signs
-// each reading under the type of the record it stands for and then removes
-// the old entry, so the host discards the old body; an old entry the run did
-// not compute is carried over as it was; the files the readings name stay.
-// The second run signs nothing. Made-up city, fresh keys.
+// The move to readings of the record's own type (zumind 0165), through the
+// shipped host profile: a city imported while readings had the types
+// v02-<class>/<kind> (zumind 0159), and before that v02/as. The first run
+// signs each reading under its record's own type, its body the author's with
+// v02 naming the author, and then removes the old entry, so the host
+// discards the old body; an old entry the run did not compute is carried
+// over as it was; the files the readings name stay. The second run signs
+// nothing. Made-up city, fresh keys.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -35,7 +37,17 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { convert } from "../src/convert.ts";
 import { collect, withheld } from "../src/corpus.ts";
 import { type Report, readKeep } from "../src/host.ts";
-import { AS_BEFORE, asBody, asKey, asTypeOf, blobCidOf, isAsType, parseRoster, standIn } from "../src/records.ts";
+import {
+  AS_BEFORE,
+  asBody,
+  asBodyFromBefore,
+  asKey,
+  asTypeBefore,
+  blobCidOf,
+  isReadingBody,
+  parseRoster,
+  standIn,
+} from "../src/records.ts";
 import { type Entry, fingerprint, signV3 } from "../src/v02.ts";
 import { type OldCity, oldCity, writeKeep } from "./city.ts";
 
@@ -110,12 +122,20 @@ const pathOf = (type: string, key: string) =>
 const readings = (): Map<string, string> => {
   const out = new Map<string, string>();
   for (const { header } of cityStore().select({})) {
-    if (!isAsType(header.type)) continue;
+    if (header.by !== cityDid() || header.type.startsWith("v02")) continue;
     const top = pathOf(header.type, header.key).refersTo;
-    if (top) out.set(`${header.type} ${header.key}`, String(top.header.body));
+    if (!top || top.header.body === null) continue;
+    const body = decode(cityStore().getBody(top.header.body) as Uint8Array) as ValueMap;
+    if (isReadingBody(body)) out.set(`${header.type} ${header.key}`, String(top.header.body));
   }
   return out;
 };
+/** Every record of the city of the types readings had before that still refers to something. */
+const oldStanding = (): number =>
+  cityStore()
+    .select({})
+    .filter(({ header }) => header.type === AS_BEFORE || header.type.startsWith("v02-"))
+    .filter(({ header }) => pathOf(header.type, header.key).refersTo !== null).length;
 
 beforeAll(async () => {
   old = await oldCity();
@@ -151,14 +171,15 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("a city imported with v02/as: one run moves every reading to its own type and removes the old; a second run changes nothing", async () => {
+test("a city imported with the types readings had before: one run moves every reading to its record's own type and removes the old; a second run changes nothing", async () => {
   // The city exists, and the upgrade has not run with this version: its row is off.
   await start(false);
   const city = cityDid();
   const keys = JSON.parse(readFileSync(join(dir, "city.json"), "utf8")) as { secret: string };
   const signer = secretKeySigner(fromHex(keys.secret));
 
-  // The readings as an import before zumind 0159 signed them: the same keys and bodies, all of the type v02/as.
+  // The readings as an import of zumind 0159 signed them: the same keys, of the types v02-<class>/<kind>, each body
+  // { type, key, author, at, body, from, listed? }.
   const corpus = collect(readKeep(join(dir, "KEEP")));
   const roster = parseRoster(old.roster);
   const plan = convert(corpus, {
@@ -172,27 +193,50 @@ test("a city imported with v02/as: one run moves every reading to its own type a
     ...(roster.items ? { items: roster.items } : {}),
     ...(roster.trashed ? { trashed: roster.trashed } : {}),
   });
-  const before = plan.done.map((c) => ({ stands: c.type, key: asKey(c.author, c.type, c.key), body: asBody(c, roster.listed) }));
+  const wasBody = (c: (typeof plan.done)[number]): ValueMap => {
+    const now = asBody(c, roster.listed);
+    const v02 = now.v02 as ValueMap;
+    return {
+      type: c.type,
+      key: c.key,
+      author: c.author,
+      at: v02.at as number,
+      body: c.body,
+      from: [...c.from],
+      ...(typeof v02.listed === "boolean" ? { listed: v02.listed } : {}),
+    };
+  };
+  const before = plan.done.map((c) => ({
+    type: asTypeBefore(c.type),
+    stands: c.type,
+    key: asKey(c.author, c.type, c.key),
+    body: wasBody(c),
+    now: asBody(c, roster.listed),
+  }));
   expect(new Set(before.map((x) => x.stands.split("/")[0]))).toEqual(new Set(["notice", "ev", "arc", "tape", "site", "garden", "pod"]));
-  // One an earlier run signed that no run computes now: an event of a V0.2 record this KEEP does not hold.
+  // One an earlier run (before zumind 0159) signed as v02/as that no run computes now: an event of a V0.2 record
+  // this KEEP does not hold.
   const event = before.find((x) => x.stands === "ev/event") as (typeof before)[number];
   const gone = "f".repeat(64);
+  const ghostBody = {
+    ...event.body,
+    key: `v02-${gone}`,
+    from: [gone],
+    body: { ...(event.body.body as ValueMap), title: "以前导入过的一场", v02: { id: gone, at: 1 } },
+  } as ValueMap;
   const ghost = {
+    type: AS_BEFORE,
     stands: "ev/event",
     key: asKey(String(event.body.author), "ev/event", `v02-${gone}`),
-    body: {
-      ...event.body,
-      key: `v02-${gone}`,
-      from: [gone],
-      body: { ...(event.body.body as ValueMap), title: "以前导入过的一场", v02: { id: gone, at: 1 } },
-    } as ValueMap,
+    body: ghostBody,
+    now: asBodyFromBefore(ghostBody)?.body as ValueMap,
   };
   // And one that never read as an entry: its body names no type.
-  const junk = { stands: "", key: "junk", body: { note: "no type" } as ValueMap };
+  const junk = { type: AS_BEFORE, stands: "", key: "junk", body: { note: "no type" } as ValueMap, now: undefined };
   const signed: { header: Header; body: ValueMap }[] = [];
   let at = Date.now() - 60_000;
   for (const x of [...before, ghost, junk]) {
-    const header = await signRecord({ by: city, to: city, type: AS_BEFORE, key: x.key, at: at++, body: bodyCid(x.body) }, signer);
+    const header = await signRecord({ by: city, to: city, type: x.type, key: x.key, at: at++, body: bodyCid(x.body) }, signer);
     signed.push({ header, body: x.body });
   }
   const blocks: ValueMap = {};
@@ -203,7 +247,7 @@ test("a city imported with v02/as: one run moves every reading to its own type a
   });
   const { stat } = decode(new Uint8Array(await res.arrayBuffer())) as { stat: Record<string, string> };
   expect(new Set(Object.values(stat))).toEqual(new Set(["ok"]));
-  expect(cityStore().select({ type: AS_BEFORE })).toHaveLength(before.length + 2);
+  expect(oldStanding()).toBe(before.length + 2);
   expect(readings().size).toBe(0);
   // The picture V0.2 wrote into its record is named by the old readings alone: the host holds its bytes for them.
   const put = await fetch(`${origin}/.well-known/zu-blob/${blobCidOf(pictureHash)}`, { method: "PUT", body: picture.slice() });
@@ -217,27 +261,28 @@ test("a city imported with v02/as: one run moves every reading to its own type a
   expect(first.as).toMatchObject({ signed: before.length, same: 0, failed: 0, stale: 1 });
   expect(first.as.old).toEqual({ removed: before.length + 2, gone: 0, carried: 1, failed: 0 });
 
-  // The new types hold the readings: every old entry that read, at the same key, with the same body.
-  const want = new Map([...before, ghost].map((x) => [`${asTypeOf(x.stands)} ${x.key}`, bodyCid(x.body).toString()]));
+  // The records' own types hold the readings: every old entry that read, at the same key, in the new shape.
+  const want = new Map([...before, ghost].map((x) => [`${x.stands} ${x.key}`, bodyCid(x.now as ValueMap).toString()]));
   expect(readings()).toEqual(want);
-  // As the apps read them back (packages/app-kit kinds/v02.ts): each an entry of the type its header's stands for.
-  for (const { cid, header } of cityStore().select({ type: "v02-ev/*" })) {
+  // As the apps read them back (packages/app-kit kinds/v02.ts): each an entry of its own type, by its author.
+  for (const { cid, header } of cityStore().select({ type: "ev/*" })) {
+    if (header.body === null) continue;
     const body = decode(cityStore().getBody(header.body as Cid) as Uint8Array);
-    expect(readEntry({ cid, header, body }, city)?.type).toBe(header.type.slice("v02-".length));
+    if (isReadingBody(body as ValueMap)) expect(readEntry({ cid, header, body }, city)?.type).toBe(header.type);
   }
-  expect(cityStore().select({ type: "v02-ev/*" }).length).toBeLessThan(want.size);
+  expect(oldStanding()).toBe(0);
 
   // Each old record is followed by a removal at its path, and the host has discarded its body.
   for (const { header, body } of signed) {
     const was = recordCid(header);
-    const { current, refersTo } = pathOf(AS_BEFORE, header.key);
+    const { current, refersTo } = pathOf(header.type, header.key);
     expect(refersTo).toBeNull();
     expect(current).toHaveLength(1);
     expect(current[0]?.header.body).toBeNull();
     expect(current[0]?.header.prev.map(String)).toEqual([was.toString()]);
     expect(cityStore().isGone(was)).toBe(true);
-    // The bytes stay only where a reading under its new type has the same body.
-    expect(cityStore().hasBody(bodyCid(body))).toBe(body !== junk.body);
+    // The old shape is no reading's body now: its bytes go.
+    expect(cityStore().hasBody(bodyCid(body))).toBe(false);
   }
   // The files the readings name are still held: the picture only readings name, and the part's audio.
   expect(blobSize(root, blobCidOf(pictureHash))).toBe(picture.length);

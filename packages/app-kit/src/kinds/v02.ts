@@ -1,21 +1,21 @@
 // What the city keeps from V0.2 in its authors' place, read as the records
 // its authors would sign (packages/upgrade README.md; the host signs them):
 //
-//   v02-<class>/<kind>
-//              the city's reading of one V0.2 record (zumind 0159): its type
-//              is the type of the record it stands for with `v02-` before
-//              the class, so the reading of ev/event is v02-ev/event, of
-//              tape/part v02-tape/part, and v02-ev/* is every reading of an
-//              ev/ record. By the city, to the city; key: opaque (never
-//              read). Body: { type, key, author, at, body, from, listed? }:
-//              the V0.3 type and key the author's record would have, the
-//              author's V0.2 identity id (64 hex), the V0.2 time, exactly
-//              the body the author's device would sign (it carries
-//              v02: { id, at, cut? }), the V0.2 record ids it came from,
-//              and, for ev/event only, whether V0.2 listed the event on the
-//              city's public calendar. The body's type must be the one the
-//              header's type stands for: an entry where they differ is not
-//              read.
+//   <class>/<kind>, the record's own type
+//              the city's reading of one V0.2 record (zumind 0165): a record
+//              of the type the author's would have (ev/event for an event),
+//              so a reader asks for the types it reads and gets the readings
+//              of those with them. By the city, to the city; key: opaque
+//              (never read). Body: exactly the body the author's device
+//              would sign, whose `v02` also says where it came from:
+//              { id, at, cut?, by, key, from, listed? }: the V0.2 record's id
+//              and time, the author's V0.2 identity id (64 hex), the key the
+//              author's record has, the V0.2 record ids it came from, and,
+//              for ev/event only, whether V0.2 listed the event on the city's
+//              public calendar. That `by` is what makes a record of the
+//              city's a reading (isReading): no record an author signs has
+//              it, and a record of the city's own, such as an event it took
+//              in from another platform, has none.
 //   v02/link   by the city, to the city; key: a V0.2 identity id; body
 //              { id, did }: the city has checked that this DID continues
 //              the old identity (the person's own v02/from, whose statement
@@ -43,9 +43,12 @@
 // counts here: the host verifies each v02/from and signs a v02/link for the
 // one that holds (the earliest, when two verify).
 //
-// A device fetches records by type, so a reader asks only for the readings
-// it reads (readV02's `read`): the calendar asks for v02-ev/*, a name for
-// v02-site/card, and neither fetches the recordings' transcripts.
+// A device fetches records by type, so a reader gets the readings of the
+// types it reads and no others (readV02's `read`): the calendar asks for
+// ev/*, a name for site/card, and neither fetches the recordings'
+// transcripts. A reading is no record of the city's own: Kind.list gives it
+// like any record, and `with` puts it in its author's place, so an app that
+// takes what it lists through `with` shows the city as V0.2 did.
 //
 // The reading itself is pure (v02ArchiveOf): readV02 queries the store for
 // it, and the shared events method (pub/events.ts) runs it on the records a
@@ -56,9 +59,6 @@ import type { Item, RecordType } from "../record.ts";
 import { type SourceName, sameSource } from "./source.ts";
 
 export const LINK_TYPE = "v02/link";
-/** A reading's type: this, then the type of the record it stands for. */
-const AS_PREFIX = "v02-";
-const AS = /^v02-([a-z][a-z0-9-]*\/[a-z0-9-]+)$/;
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
 /** The record types other records point at by ref, whose refs `here` follows. */
@@ -73,14 +73,6 @@ const KEYED_BY_REF = new Set(["ev/join", "ev/review", "ev/hosts", "ev/edit", "ev
 const REF_FIELDS = new Set(["event", "item", "take"]);
 const REF_LISTS = new Set(["from"]);
 
-/**
- * The type of the city's reading of a record of `type`: `v02-ev/event` for `ev/event`. A class written whole stays
- * whole: `v02-ev/*` for `ev/*`. (A type is a type only while its class has at most 32 characters, specs/path.md: so
- * the class of a record that has a reading has at most 28.)
- */
-export const asTypeOf = (type: string): string => `${AS_PREFIX}${type}`;
-/** The record type a reading's type stands for: `ev/event` for `v02-ev/event`; undefined for any other type. */
-export const standsFor = (type: string): string | undefined => AS.exec(type)?.[1];
 /** The class of a type: `ev` for `ev/event` and for `ev/*`. */
 const classOf = (type: string): string => type.slice(0, Math.max(0, type.indexOf("/")));
 /** Whether a list of types, and of classes written whole (`ev/*`), names a type. */
@@ -179,6 +171,16 @@ export interface V02Entry {
   readonly listed: boolean | undefined;
 }
 
+/** Whether a body is a reading's (zumind 0165): its v02 names the author's V0.2 identity. Only the city's counts. */
+export function isReadingBody(body: unknown): boolean {
+  const v02 = isMap(body) ? body.v02 : undefined;
+  return isMap(v02) && typeof v02.by === "string";
+}
+
+/** Whether a record is the city's reading of a V0.2 record, not a record of the city's own or anyone's. */
+export const isReading = (r: { readonly by: string; readonly body: unknown }, city: string): boolean =>
+  city !== "" && r.by === city && isReadingBody(r.body);
+
 /** The V0.2 record id a body says it was carried from (its v02.id); undefined for a body V0.3 made. */
 export function v02IdOf(body: unknown): string | undefined {
   const v02 = isMap(body) ? body.v02 : undefined;
@@ -186,23 +188,21 @@ export function v02IdOf(body: unknown): string | undefined {
 }
 
 /**
- * The entry a reading is (a record of a type `v02-<class>/<kind>`), when the city signed it to itself, its body
- * names the type its header's type stands for, and its envelope reads; undefined otherwise.
+ * The entry a reading is, when the city signed it to itself and its v02 reads (isReading); undefined otherwise.
  */
 export function readEntry(held: V02Held, city: string): V02Entry | undefined {
   const { header, body } = held;
-  const stands = standsFor(header.type);
-  if (stands === undefined || header.by !== city || header.to !== city || !isMap(body)) return undefined;
-  const { type, key, author, at, from, listed } = body;
-  const inner = body.body;
-  if (type !== stands || typeof key !== "string" || key === "") return undefined;
+  if (header.by !== city || header.to !== city || header.type === LINK_TYPE || !isMap(body) || !isMap(body.v02)) return undefined;
+  const { by: author, key, at, from, listed } = body.v02;
+  if (typeof key !== "string" || key === "") return undefined;
   if (typeof author !== "string" || !V02_ID.test(author)) return undefined;
-  if (typeof at !== "number" || !Number.isSafeInteger(at) || !isMap(inner)) return undefined;
+  if (typeof at !== "number" || !Number.isSafeInteger(at)) return undefined;
   if (from !== undefined && !(Array.isArray(from) && from.every((x) => typeof x === "string"))) return undefined;
-  const id = v02IdOf(inner);
+  const id = v02IdOf(body);
   if (id === undefined) return undefined;
+  const type = header.type;
   if (type === "ev/event" ? typeof listed !== "boolean" : listed !== undefined && typeof listed !== "boolean") return undefined;
-  return { cid: held.cid.toString(), type, key, author, at, body: inner, id, listed: typeof listed === "boolean" ? listed : undefined };
+  return { cid: held.cid.toString(), type, key, author, at, body, id, listed: typeof listed === "boolean" ? listed : undefined };
 }
 
 /** What the city keeps from V0.2, read once. */
@@ -251,6 +251,15 @@ function moveRefs(type: string, key: string, body: Record<string, unknown>, here
   return { key: KEYED_BY_REF.has(type) ? here(key) : key, body: out };
 }
 
+/** An item with the refs it holds, and its key when that is a ref, pointed at where their records are now. */
+function follows<T>(type: string, item: Item<T>, here: (ref: string) => string): Item<T> {
+  if (!isMap(item.body)) return item;
+  const at = moveRefs(type, item.key, item.body, here);
+  const same =
+    at.key === item.key && Object.entries(at.body).every(([field, value]) => value === (item.body as Record<string, unknown>)[field]);
+  return same ? item : { ...item, key: at.key, body: at.body as T };
+}
+
 /**
  * Reads what the city keeps from V0.2 (city: the city's DID). `read` names the record types whose readings the
  * caller reads: a type (`site/card`), or every type of a class (`ev/*`). `follow` names the types whose records
@@ -270,7 +279,7 @@ export async function readV02(
   const asked = all.filter((type) => type.endsWith("/*") || !all.includes(`${classOf(type)}/*`));
   const [vouched, ...sets] = await Promise.all([
     store.query({ type: LINK_TYPE, to: city, by: city }),
-    ...asked.map((type) => store.query({ type: asTypeOf(type), to: city, by: city })),
+    ...asked.map((type) => store.query({ type, to: city, by: city })),
   ]);
   const held = sets.flat();
   const kept = new Set<string>();
@@ -281,7 +290,10 @@ export async function readV02(
   const wanted = follow.filter((type) => kept.has(type));
   const reals = await Promise.all(wanted.map((type) => store.query({ type, to: city })));
   const real = new Map(
-    wanted.map((type, i) => [type, (reals[i] ?? []).map((h) => ({ by: h.header.by, key: h.header.key, body: h.body }))]),
+    wanted.map((type, i) => [
+      type,
+      (reals[i] ?? []).map((h) => ({ by: h.header.by, key: h.header.key, body: h.body })).filter((r) => !isReading(r, city)),
+    ]),
   );
   const archive = v02ArchiveOf([...held, ...vouched], real, city, follow);
   const fetched = (type: string): void => {
@@ -310,9 +322,9 @@ export async function readV02(
 }
 
 /**
- * The reading itself, from the records the city holds: its readings (v02-<class>/<kind>) and v02/link records
- * (`held`; others are left alone), and the real records of the types `follow` names (`real`, by type; a type missing
- * is read as having none).
+ * The reading itself, from the records the city holds: its readings (isReading) and v02/link records (`held`; others
+ * are left alone), and the real records of the types `follow` names (`real`, by type; a type missing is read as
+ * having none; a reading among them is left alone).
  * Pure: the same records give the same archive.
  */
 export function v02ArchiveOf(
@@ -326,10 +338,10 @@ export function v02ArchiveOf(
   let dropped = 0;
   const byType = new Map<string, V02Entry[]>();
   for (const h of held) {
-    if (standsFor(h.header.type) === undefined) continue;
+    if (!isReading({ by: h.header.by, body: h.body }, city)) continue;
     const e = readEntry(h, city);
     if (!e) {
-      if (h.header.by === city) dropped++;
+      dropped++;
       continue;
     }
     byType.set(e.type, [...(byType.get(e.type) ?? []), e]);
@@ -337,7 +349,8 @@ export function v02ArchiveOf(
 
   // The entries whose authors signed them again, by type: the real record's DID, by V0.2 id.
   // A card is the person's whatever they wrote on it: any card of their own at the same key takes the old one's place.
-  const again = (type: string, real: readonly RealRecord[]): Stands => {
+  const again = (type: string, all: readonly RealRecord[]): Stands => {
+    const real = all.filter((r) => !isReading(r, city));
     const at = new Map<string, string>();
     const gone = new Map<string, string>();
     const entries = byType.get(type) ?? [];
@@ -423,16 +436,18 @@ export function v02ArchiveOf(
     here,
     was: (ref) => [...(led.get(ref) ?? [])],
     of,
-    with<T>(kind: RecordType<T>, real: readonly Item<T>[]): Item<T>[] {
-      const stands = again(
-        kind.type,
-        real.filter((r) => r.archived !== true),
-      );
+    with<T>(kind: RecordType<T>, given: readonly Item<T>[]): Item<T>[] {
+      // What an app listed holds the readings too, as records of the city's: they are put in their authors' place.
+      const real = given.filter((r) => r.archived !== true && !isReading(r, city));
+      const stands = again(kind.type, real);
       const kept = of(kind).filter((e) => {
         const id = v02IdOf(e.body);
         return id === undefined || !stands.at.has(id);
       });
-      const shown = stands.gone.size === 0 ? real : real.filter((r) => !stands.gone.has(`${r.by}~${r.key}`));
+      const left = stands.gone.size === 0 ? real : real.filter((r) => !stands.gone.has(`${r.by}~${r.key}`));
+      // A record someone signed about an entry (a sign-up to an event the city keeps) follows it to where it is now,
+      // once its author signed it again.
+      const shown = moved.size === 0 ? left : left.map((r) => follows(kind.type, r, here));
       return [...shown, ...kept].sort((a, b) => b.at - a.at);
     },
     listedBefore(event) {

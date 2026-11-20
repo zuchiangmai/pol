@@ -22,8 +22,9 @@
 //   and their guests; a decline's reason is kept only for a decline.
 //
 // What the city keeps from V0.2 (kinds/v02.ts: its readings of ev/ records,
-// v02-ev/*, and v02/link) is read as readV02 reads it, through the same pure
-// reading (v02ArchiveOf):
+// which are ev/ records of the city's whose v02 names an author, and
+// v02/link) is read as readV02 reads it, through the same pure reading
+// (v02ArchiveOf):
 // - An entry counts only when the city signed it to itself. An archived event
 //   stands as V0.2 left it: on the calendar when V0.2 listed it, nobody's to
 //   edit, review or take off, its host list the archive's own. It gives way
@@ -79,11 +80,11 @@ import {
   Trash,
 } from "../kinds/events.ts";
 import {
+  isReadingBody,
   LINK_TYPE,
   type RealRecord,
   readEntry,
   standIn,
-  standsFor,
   type V02Archive,
   type V02Entry,
   type V02Held,
@@ -151,7 +152,7 @@ export interface EventsState {
   readonly grants: Set<string>;
   /** Facts read since their event last changed. */
   readonly cache: Map<string, EventFacts>;
-  /** The city's readings (v02-ev/*) and v02/link records, by path: what it keeps from V0.2, and who continues whom. */
+  /** The city's readings (of ev/ records) and v02/link records, by path: what it keeps from V0.2, and who continues whom. */
   readonly kept: Map<string, Path<Kept>>;
   /** The paths of records whose body says which V0.2 record they carry, by its id (v02.id). */
   readonly carried: Map<string, Set<string>>;
@@ -265,7 +266,7 @@ export interface EventFacts {
   readonly scope: "public" | "polis" | "link";
   /** Where it was taken in from, for an event from another platform. */
   readonly source: EventSource | undefined;
-  /** What the city keeps from V0.2 in its author's place (a v02-ev/event entry), its author has not signed again: nobody acts on it. */
+  /** What the city keeps from V0.2 in its author's place (its reading of an ev/event), its author has not signed again. */
   readonly archived?: true;
   /** For an archived event: whether V0.2 listed it on the city's calendar (it is on the calendar only then). */
   readonly listed?: boolean;
@@ -352,8 +353,7 @@ function keep(state: EventsState, rec: LogRecord, city: CityAt): void {
   if (rec.by !== city.did || rec.to !== city.did) return;
   const key = pathOf(rec);
   // A reading of a type that takes no part in an event's facts (ev/places) is left alone.
-  const stands = standsFor(rec.type);
-  if (stands !== undefined && !Object.hasOwn(ARCHIVED, stands)) return;
+  if (rec.type !== LINK_TYPE && !Object.hasOwn(ARCHIVED, rec.type)) return;
   const held: V02Held = {
     cid: { toString: () => rec.cid },
     header: { type: rec.type, by: rec.by, to: rec.to, key: rec.key, at: rec.at },
@@ -366,7 +366,9 @@ function keep(state: EventsState, rec: LogRecord, city: CityAt): void {
 function step(state: EventsState, rec: LogRecord, city: CityAt): void {
   state.city = city.did;
   if (rec.to !== undefined && rec.to !== city.did) return;
-  if (rec.type === LINK_TYPE || standsFor(rec.type) !== undefined) {
+  // A reading is a record of the city's whose v02 names an author (kinds/v02.ts); a later record at its path, a
+  // removal included, goes with it.
+  if (rec.type === LINK_TYPE || (rec.by === city.did && (isReadingBody(rec.body) || state.kept.has(pathOf(rec))))) {
     keep(state, rec, city);
     return;
   }
@@ -500,9 +502,10 @@ function clone(state: EventsState): EventsState {
 export const eventsMethod: Method<EventsState> = {
   name: "events",
   // 2: what the city keeps from V0.2 is read. 3: its readings are of the types v02-ev/* (zumind 0159), not v02/as.
-  version: 3,
-  // v02 for v02/link; v02-ev for the readings of ev/ records. The readings of other classes are never handed over.
-  classes: ["ev", "sola", "v02", "v02-ev"],
+  // 4: its readings are of their records' own types, ev/* (zumind 0165).
+  version: 4,
+  // v02 for v02/link; the readings of ev/ records come with ev. Those of other classes are never handed over.
+  classes: ["ev", "sola", "v02"],
   init: () => ({
     city: "",
     n: 0,

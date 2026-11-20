@@ -131,22 +131,13 @@ test("the kinds filter the list, with a count for each", async () => {
   expect(rows(box)).toHaveLength(4);
 });
 
-test("what the city keeps from V0.2 (a reading, v02-ev/event) is listed as the type it stands for, marked 旧版, and filtered by it", async () => {
+test("what the city keeps from V0.2 (a reading, of the record's own type) is listed as its type, unmarked (zumind 0165)", async () => {
   const CITY = "did:zu:city";
-  const box = await draw(
-    fakeApi([
-      ...RECORDS,
-      rec(4, "v02-ev/event", { by: CITY, stands: "ev/event" }),
-      rec(5, "v02-tape/part", { by: CITY, stands: "tape/part" }),
-      rec(6, "v02-tape/part", { by: CITY, stands: "tape/part" }),
-    ]),
-  );
-  expect(rows(box).slice(0, 3)).toEqual(["录制 旧版 ", "录制 旧版 ", "活动 旧版 "]);
+  const box = await draw(fakeApi([...RECORDS, rec(4, "ev/event", { by: CITY }), rec(5, "tape/part", { by: CITY }), rec(6, "tape/part", { by: CITY })]));
+  expect(rows(box).slice(0, 3)).toEqual(["录制 ", "录制 ", "活动 "]);
   const types = [...box.querySelectorAll(".lg-type")].map((b) => b.textContent);
-  expect(types).toHaveLength(5);
-  expect(types).toEqual(expect.arrayContaining(["全部7", "其他2", "布告栏2", "活动 旧版1", "录制 旧版2"]));
-  act(() => ([...box.querySelectorAll(".lg-type")].find((b) => b.textContent === "录制 旧版2") as HTMLElement).click());
-  expect(rows(box)).toEqual(["录制 旧版 ", "录制 旧版 "]);
+  expect(types).toEqual(expect.arrayContaining(["全部7", "活动1", "录制2"]));
+  expect(box.textContent).not.toContain("旧版");
 });
 
 test("a record opened: its type, CID, what it follows, and its data (the detail behind the list)", async () => {

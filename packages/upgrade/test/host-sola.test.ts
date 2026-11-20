@@ -14,7 +14,7 @@ import type CitiesService from "@pol/host/cities";
 import { decode, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { isAsType } from "../src/records.ts";
+import { isReadingBody } from "../src/records.ts";
 import { solaCity } from "./sola-city.ts";
 
 let dir: string;
@@ -94,13 +94,12 @@ test("the city skips what V0.2's reviewers deleted or skipped on Social Layer, o
   // The settings are the signers' to sign again: no reading of them by the city.
   expect(Object.keys(first.as.byType).filter((t) => t.startsWith("sola/"))).toEqual([]);
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
-  const readings = (store?.select({}) ?? []).filter(({ header }) => isAsType(header.type));
+  const readings = (store?.select({}) ?? [])
+    .filter(({ header }) => header.body !== null)
+    .map(({ header }) => ({ header, body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap }))
+    .filter(({ body }) => isReadingBody(body));
   expect(readings.length).toBeGreaterThan(0);
-  for (const { header } of readings) {
-    const body = decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap;
-    expect(header.type).not.toMatch(/^v02-sola\//);
-    expect(String(body.type)).not.toMatch(/^sola\//);
-  }
+  for (const { header } of readings) expect(header.type).not.toMatch(/^sola\//);
   // What waits for the two coordinators and the curator.
   const convertOf = (id: string): number => first.people.find((p) => p.id === id)?.convert ?? -1;
   expect(convertOf(made.who.b)).toBeGreaterThanOrEqual(2); // the grant and the rule

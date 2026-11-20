@@ -9,7 +9,7 @@ import type { CityView } from "@pol/device";
 import { describe, expect, test } from "vitest";
 import { type ConvertContext, convert } from "../src/convert.ts";
 import { collect, withheld } from "../src/corpus.ts";
-import { asBody, asKey, asTypeOf, LINK_TYPE, parseRoster, standIn } from "../src/records.ts";
+import { asBody, asKey, LINK_TYPE, parseRoster, standIn } from "../src/records.ts";
 import { ids, lines, people, roster, v02City } from "./v02city.ts";
 
 const CITY_DID = "did:zu:cccccccccccccccccccccccc";
@@ -35,11 +35,11 @@ const contextOf = (successor: (id: string) => string | undefined): ConvertContex
   ...(rosterOf.trashed ? { trashed: rosterOf.trashed } : {}),
 });
 
-/** The city's reading (pass 5a of the host): one record per record, of its type with `v02-` before it, every V0.2 identity standing in for itself. */
+/** The city's reading (pass 5a of the host): one record per record, of its own type (zumind 0165), every V0.2 identity standing in for itself. */
 function reading(): Row[] {
   const plan = convert(corpus, { ...contextOf(standIn), reading: true });
   return plan.done.map((c, i) => ({
-    type: asTypeOf(c.type),
+    type: c.type,
     by: CITY_DID,
     key: asKey(c.author, c.type, c.key),
     body: asBody(c, rosterOf.listed) as Record<string, unknown>,

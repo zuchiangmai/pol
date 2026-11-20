@@ -3,7 +3,7 @@
 // signs them again; then the host's own record takes their place.
 
 import { standIn } from "@pol/app-kit";
-import { start, type TestDevice, typesAsked } from "@pol/app-kit/testing";
+import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import type { EventsApi } from "@pol/app-kit/views/events";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
@@ -21,22 +21,21 @@ const settle = async (): Promise<void> => {
 };
 const body = (title: string) => ({ title, start: NOW + 86_400_000, end: NOW + 90_000_000, place: "天台", about: "" });
 
-/** A reading exactly as the contract says (its type the record's with `v02-` before it), signed by the city. */
+/** A reading exactly as the contract says (zumind 0165: of the record's own type, its v02 naming the author), signed by the city. */
 function archive(device: TestDevice, type: string, key: string, author: string, inner: object, id: string, listed?: boolean): void {
-  device.seed(CITY, {
-    type: `v02-${type}`,
-    key: `as-${id}`,
-    to: CITY,
-    body: {
-      type,
-      key,
+  device.seed(
+    CITY,
+    reading({
+      type: type,
+      key: `as-${id}`,
+      to: CITY,
+      as: key,
       author,
-      at: NOW - 86_400_000,
       body: { ...inner, v02: { id, at: NOW - 86_400_000 } },
       from: [id],
       ...(listed === undefined ? {} : { listed }),
-    },
-  });
+    }),
+  );
 }
 
 async function apiOn(device: TestDevice): Promise<EventsApi> {
@@ -46,7 +45,7 @@ async function apiOn(device: TestDevice): Promise<EventsApi> {
   return api;
 }
 
-test("an archived event is on the calendar with V0.2's sign-ups, and nobody joins, reviews or manages it", async () => {
+test("an archived event is on the calendar with V0.2's sign-ups; anyone signs up for it, and nobody reviews or manages it", async () => {
   const device = start(events, { me: ME, roles: ["coordinator"], residents: [ME], now: NOW });
   archive(device, "ev/event", "talk", A, body("旧版活动"), "e1", true);
   archive(device, "ev/event", "hidden", A, body("没上日历"), "e2", false);
@@ -57,15 +56,22 @@ test("an archived event is on the calendar with V0.2's sign-ups, and nobody join
   expect(e).toMatchObject({ archived: true, host: standIn(A), review: "ok", everListed: true });
   expect([...(e?.going.keys() ?? [])]).toEqual([standIn(B)]);
   if (!e) return;
-  await expect(api.join(e)).rejects.toThrow("旧版");
   await expect(api.review(e, false, "不行")).rejects.toThrow("旧版");
   await expect(api.setHosts(e, [ME])).rejects.toThrow("旧版");
   await expect(api.state(e, "cancelled")).rejects.toThrow("旧版");
   await expect(api.edit(e, { title: "改" })).rejects.toThrow("旧版");
-  expect(device.records("ev/join")).toEqual([]);
   expect(device.records("ev/review")).toEqual([]);
+  // A sign-up is the person's own (zumind 0165): to the event as the city keeps it, until its host signs it again.
+  await api.join(e);
+  expect(
+    device
+      .records("ev/join")
+      .filter((r) => r.header.by === ME)
+      .map((r) => r.header.key),
+  ).toEqual([OLD]);
+  expect([...(api.world().get(OLD)?.going.keys() ?? [])].sort()).toEqual([ME, standIn(B)].sort());
   // Of what the city keeps from V0.2, 活动 asks for the events' class alone: no recording's, item's or card's reading.
-  expect(typesAsked(device, "v02-")).toEqual(["v02-ev/*"]);
+  expect(readingsAsked(device, CITY)).toEqual(["ev/*"]);
 });
 
 test("once its host signs it again, the host's record takes its place and a real sign-up to it counts", async () => {

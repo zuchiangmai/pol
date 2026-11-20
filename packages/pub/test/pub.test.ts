@@ -261,22 +261,17 @@ describe("pending: written on this device, not numbered by the city yet", () => 
   });
 });
 
-describe("what the city keeps from V0.2 (its readings v02-ev/*, v02/link)", () => {
+describe("what the city keeps from V0.2 (its readings of ev/ records, v02/link)", () => {
   const OLD_HOST = "1".repeat(64);
   const OLD_GUEST = "2".repeat(64);
   const OLD_CUR = "3".repeat(64);
   const stand = (id: string) => `did:v02:${id}`;
   const KEPT = ref(stand(OLD_HOST), "talk");
-  /** A reading the city signed for an author who has not upgraded: its type is the record's with `v02-` before it. */
+  /** A reading the city signed for an author who has not upgraded (zumind 0165): of the record's own type, its v02 naming the author. */
   const kept = (log: ReturnType<typeof cityLog>, type: string, key: string, author: string, body: object, id: string, listed?: boolean) =>
-    log.add(`v02-${type}`, CITY, `as-${id}`, {
-      type,
-      key,
-      author,
-      at: T,
-      body: { ...body, v02: { id, at: T } },
-      from: [id],
-      ...(listed === undefined ? {} : { listed }),
+    log.add(type, CITY, `as-${id}`, {
+      ...body,
+      v02: { id, at: T, by: author, key, from: [id], ...(listed === undefined ? {} : { listed }) },
     });
 
   test("pushed one at a time, the archive gives what folding from scratch gives, and gives way to the records signed again", async () => {

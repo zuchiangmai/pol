@@ -275,18 +275,23 @@ test("a V0.2 name leads to its owner's stand-in, then to the DID that continues 
     size: html.length,
     blob: { $type: "blob", ref: cid, mime: "text/html", size: html.length },
   };
-  // A reading as the upgrade signs it (zumind 0159): of the type of the record it stands for, with `v02-` before the class.
-  const entry = (type: string, key: string, body: ValueMap, as = `v02-${type}`): { type: string; key: string; body: ValueMap } => ({
-    type: as,
+  // A reading as the upgrade signs it (zumind 0165): of the record's own type, its v02 naming the author and the key.
+  const entry = (type: string, key: string, body: ValueMap): { type: string; key: string; body: ValueMap } => ({
+    type,
     key: toHex(sha256(utf8(`${old}\n${type}\n${key}`))),
-    body: { type, key, author: old, at: 1, from: ["b".repeat(64)], body: { ...body, v02: { id: "b".repeat(64), at: 1 } } },
+    body: { ...body, v02: { id: "b".repeat(64), at: 1, by: old, key, from: ["b".repeat(64)] } },
   });
-  // What is not read: an entry of the one type readings had before, and one whose body names another type than its
-  // header's stands for. Neither holds a name for anyone.
-  await asCity([entry("garden/name", "before", {}, "v02/as"), entry("garden/name", "crossed", {}, "v02-site/index")]);
+  // What is not read: a reading of the types readings had before. It holds a name for nobody, and the city's
+  // readings, whose keys are no names, take none.
+  const before = (type: string, key: string): { type: string; key: string; body: ValueMap } => ({
+    type,
+    key: toHex(sha256(utf8(`${old}\n${type}\n${key}`))),
+    body: { type: "garden/name", key, author: old, at: 1, from: ["b".repeat(64)], body: { v02: { id: "b".repeat(64), at: 1 } } },
+  });
+  await asCity([before("v02/as", "before"), before("v02-garden/name", "earlier")]);
   const garden = device.ctx.get("garden");
   expect(await garden?.find("before")).toBeUndefined();
-  expect(await garden?.find("crossed")).toBeUndefined();
+  expect(await garden?.find("earlier")).toBeUndefined();
   await asCity(
     [entry("garden/name", "olden", {}), entry("site/index", "site", { kind: "static", files: { "/index.html": file } })],
     [html],

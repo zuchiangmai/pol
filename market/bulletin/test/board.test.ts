@@ -4,7 +4,7 @@
 // after the app starts: its first reading waits for the city first, so they
 // are there when it reads them.
 
-import { start, typesAsked } from "@pol/app-kit/testing";
+import { readingsAsked, start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { dayOf, textOf } from "../src/board.ts";
 import * as bulletin from "../src/index.ts";
@@ -46,7 +46,7 @@ test("the board is read from the records here: the city, today, the notices of t
   expect(board.notices.map((n) => n.body.text)).toEqual(["周五停水\n上午九点到十二点。"]);
   expect(board.today).toMatchObject({ joined: 1, posted: 1, events: [] });
   // Of what the city keeps from V0.2, the board asks for the notices and today's events: no recording, no item, no card.
-  expect(typesAsked(device, "v02-")).toEqual(["v02-ev/*", "v02-notice/post"]);
+  expect(readingsAsked(device, "did:zu:city")).toEqual(["ev/*", "notice/post"]);
 });
 
 test("reading again reads this device alone, and a board that did not change is the same board; a part that did not change is the same part", async () => {

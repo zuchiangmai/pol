@@ -1,7 +1,7 @@
 // The upgrade's reading of the archive and its default apps, through the
 // shipped profiles: the host (dev) with the upgrade row on, over a small
 // made-up V0.2 city with fresh keys, and a device with the workshop. The city
-// signs its reading (v02-ev/event…) once and again only what changed; it sets V0.2's
+// signs its reading (ev/event…, zumind 0165) once and again only what changed; it sets V0.2's
 // default apps that pol ships as app/default, and a device whose person has
 // installed nothing gets them through the workshop's applyDefaults. A path
 // someone else has set a default install at is left to them.
@@ -28,7 +28,7 @@ import {
 import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { asKey, isAsType } from "../src/records.ts";
+import { asKey, isReadingBody } from "../src/records.ts";
 import { type OldCity, oldCity, writeKeep } from "./city.ts";
 
 let dir: string;
@@ -143,17 +143,23 @@ async function report(): Promise<Report> {
 
 const cityDid = (): string => (host?.ctx.get("cities") as CitiesService | undefined)?.city() as string;
 
-/** The city's own records of a type, or its readings of every type (v02-<class>/<kind>), newest first, with their bodies. */
+/**
+ * The city's own records of a type, or its readings of every type (zumind 0165: of the record's own type, its v02
+ * naming the author), newest first, with their bodies.
+ */
 function cityRecords(type: string | "readings"): { type: string; key: string; body: ValueMap }[] {
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
-  const held =
-    type === "readings" ? (store?.select({}) ?? []).filter(({ header }) => isAsType(header.type)) : (store?.select({ type }) ?? []);
-  return held.map(({ header }) => ({
-    type: header.type,
-    key: header.key,
-    body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap,
-  }));
+  const all = (type === "readings" ? store?.select({}) : store?.select({ type })) ?? [];
+  const held = all
+    .filter(({ header }) => header.body !== null)
+    .map(({ header }) => ({
+      type: header.type,
+      key: header.key,
+      body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap,
+    }));
+  return type === "readings" ? held.filter((r) => isReadingBody(r.body)) : held;
 }
+const v02Of = (r: { body: ValueMap } | undefined): ValueMap | undefined => r?.body.v02 as ValueMap | undefined;
 
 async function startDevice(): Promise<string> {
   const city = cityDid();
@@ -219,18 +225,19 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   // The reading: people by stand-ins, the event unlisted while the roster does not say.
   const reading = cityRecords("readings");
   expect(reading).toHaveLength(first.as.signed);
-  // Each under the type of the record it stands for, and none under the one type readings had before.
-  for (const r of reading) expect(r.type).toBe(`v02-${String(r.body.type)}`);
+  // Each of the record's own type, and none of the types readings had before.
+  for (const r of reading) expect(r.type.startsWith("v02")).toBe(false);
   expect(cityRecords("v02/as")).toEqual([]);
+  expect(cityRecords("v02-ev/event")).toEqual([]);
   expect(first.as.old).toEqual({ removed: 0, gone: 0, carried: 0, failed: 0 });
   const curator = old.people.curator.id;
-  const event = reading.find((r) => r.body.type === "ev/event");
+  const event = reading.find((r) => r.type === "ev/event");
   expect(event?.key).toBe(asKey(curator, "ev/event", `v02-${old.ids.event}`));
-  expect(event?.body).toMatchObject({ author: curator, key: `v02-${old.ids.event}`, from: [old.ids.event], listed: false });
-  const join = reading.find((r) => r.body.type === "ev/join");
-  expect(join?.body).toMatchObject({ author: old.people.resident.id, key: `did:v02:${curator}~v02-${old.ids.event}` });
+  expect(v02Of(event)).toMatchObject({ by: curator, key: `v02-${old.ids.event}`, from: [old.ids.event], listed: false });
+  const join = reading.find((r) => r.type === "ev/join");
+  expect(v02Of(join)).toMatchObject({ by: old.people.resident.id, key: `did:v02:${curator}~v02-${old.ids.event}` });
   // Everyone's card with a name, member or not.
-  expect(reading.filter((r) => r.body.type === "site/card").map((r) => r.body.author)).toEqual([curator]);
+  expect(reading.filter((r) => r.type === "site/card").map((r) => v02Of(r)?.by)).toEqual([curator]);
 
   // V0.2's defaults that pol ships, as the city's default installs.
   const ids = (names: string[]) => names.map((n) => appId("pol", n)).sort();
@@ -258,7 +265,7 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   const second = await report();
   // Only the event's entry changed: now listed, at the same key.
   expect(second.as).toMatchObject({ signed: 1, same: first.as.signed - 1, failed: 0, stale: 0, listed: 1, listedKnown: true });
-  expect(cityRecords("v02-ev/event").find((r) => r.key === event?.key)?.body.listed).toBe(true);
+  expect(v02Of(cityRecords("ev/event").find((r) => r.key === event?.key))?.listed).toBe(true);
   expect(second.defaultsSkipped).toEqual(["plaza"]);
   expect(cityRecords("app/default")).toHaveLength(3);
 }, 60_000);

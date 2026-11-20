@@ -18,7 +18,7 @@
 //      `since` to the day after today; only the grant's tags when it has any;
 //   2. takes in, oldest first and at most `maxNew` a round, each one not
 //      taken before (an ev/event with this source by the city or a reviewer,
-//      deleted ones included; an archived V0.2 entry, v02-ev/event, is not one:
+//      deleted ones included; the city's reading of a V0.2 event is not one:
 //      the city takes the event in as its own record and follows it), not skipped (sola/skip, by a reviewer or by
 //      the city: the import signs one for each event V0.2's reviewers deleted or skipped), not one the city sent
 //      out itself (sola/sent, or, sent by V0.2, its link back names a V0.2 record the city keeps), not in a series
@@ -79,6 +79,12 @@ export interface Rec {
 }
 
 /** The records of one type written to `to`, what each path refers to now, newest first. */
+/** Whether a body is the city's reading of a V0.2 record: its v02 names the author's V0.2 identity (kinds/v02.ts). */
+const isReadingBody = (body: Record<string, unknown>): boolean => {
+  const v02 = body.v02;
+  return v02 !== null && typeof v02 === "object" && !Array.isArray(v02) && typeof (v02 as Record<string, unknown>).by === "string";
+};
+
 export function currentRecords(storage: Storage, to: string, type: string): Rec[] {
   const out: Rec[] = [];
   for (const store of storage.holders({ type, to })) {
@@ -90,6 +96,9 @@ export function currentRecords(storage: Storage, to: string, type: string): Rec[
       const bytes = store.getBody(top.header.body);
       const body = bytes && decode(bytes);
       if (!body || typeof body !== "object" || Array.isArray(body) || body instanceof Uint8Array) continue;
+      // The city's reading of a V0.2 record (its v02 names the author; packages/upgrade, zumind 0165) is its author's,
+      // not the city's: the intake and the sending take no part in it, as V0.2's archive.
+      if (top.header.by === to && isReadingBody(body as Record<string, unknown>)) continue;
       out.push({ cid: top.cid.toString(), by: top.header.by, key, at: Number(top.header.at), body: body as Record<string, unknown> });
     }
   }

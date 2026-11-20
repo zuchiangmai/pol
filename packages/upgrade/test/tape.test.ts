@@ -261,9 +261,10 @@ test("pictures and documents become arc/file with their bytes by CID; live quest
   expect(plan.done.some((x) => x.from.includes(ids.qa as string))).toBe(false);
 
   // Each becomes an entry of the city's reading.
-  const entries = plan.done.map((x) => asBody(x));
+  const entries = plan.done.map((x) => ({ type: x.type, body: asBody(x) }));
   expect(entries.filter((e) => e.type === "arc/file")).toHaveLength(3);
   expect(entries.filter((e) => e.type === "tape/part")).toHaveLength(2);
+  expect(entries.every((e) => typeof (e.body.v02 as ValueMap | undefined)?.by === "string")).toBe(true);
 });
 
 test("the recorder signs their own again; a take whose event's host has not upgraded names the event's stand-in", () => {

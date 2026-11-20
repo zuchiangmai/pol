@@ -1,18 +1,18 @@
 // What the dry run on a real city found dropped, and the city's reading of
-// its archive (v02-<class>/<kind>), on a small made-up city with fresh keys: no real
+// its archive (of each record's own type, zumind 0165), on a small made-up city with fresh keys: no real
 // people. An event taken in from another platform keeps where it came from
 // and who hosts it there; host lists and sign-up decisions come over; the
 // reading names people by stand-ins, so it is the same whoever has upgraded.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Decisions, Events, HostLists, asTypeOf as readAsTypeOf, readEntry, standsFor } from "@pol/app-kit";
+import { Decisions, Events, HostLists, isReading, readEntry } from "@pol/app-kit";
 import { appId } from "@pol/device";
 import { isType, randomSecretKey, secretKeySigner, type ValueMap } from "@pol/zu";
 import { beforeAll, describe, expect, test } from "vitest";
 import { type Conversion, convert } from "../src/convert.ts";
 import { collect, type Line, withheld } from "../src/corpus.ts";
-import { appIdOf, asBody, asKey, asTypeOf, defaultApps, isAsType, POL, POL_APPS, parseRoster, standIn } from "../src/records.ts";
+import { appIdOf, asBody, asKey, defaultApps, isReadingBody, POL, POL_APPS, parseRoster, standIn } from "../src/records.ts";
 import { type Entry, fingerprint, identityOf, signV3 } from "../src/v02.ts";
 
 const T0 = 1_760_000_000_000;
@@ -181,46 +181,39 @@ describe("the city's reading", () => {
     expect(plan.done.some((c) => c.type === "site/card" && c.author === guest.id)).toBe(true);
   });
 
-  test("an entry says its type, key, author, time and sources, and for an event whether V0.2 listed it", () => {
+  test("an entry is the author's body, its v02 saying the author, the key, the sources, and for an event whether V0.2 listed it", () => {
     const plan = reading();
     const ev = one(plan, "ev/event", "taken");
     const listed = new Set([ids.taken as string]);
+    const was = ev.body.v02 as ValueMap;
     expect(asBody(ev, listed)).toEqual({
-      type: "ev/event",
-      key: `v02-${ids.taken}`,
-      author: robot.id,
-      at: (ev.body.v02 as ValueMap).at,
-      body: ev.body,
-      from: [ids.taken],
-      listed: true,
+      ...ev.body,
+      v02: { ...was, by: robot.id, key: `v02-${ids.taken}`, from: [ids.taken], listed: true },
     });
-    expect(asBody(one(plan, "ev/event", "own"), listed).listed).toBe(false);
-    expect(asBody(ev).listed).toBe(false);
-    expect("listed" in asBody(one(plan, "ev/join", "join-guest"), listed)).toBe(false);
+    const v02 = (body: ValueMap): ValueMap => body.v02 as ValueMap;
+    expect(v02(asBody(one(plan, "ev/event", "own"), listed)).listed).toBe(false);
+    expect(v02(asBody(ev)).listed).toBe(false);
+    expect("listed" in v02(asBody(one(plan, "ev/join", "join-guest"), listed))).toBe(false);
   });
 
-  test("an entry's type is its record's with v02- before the class, as the apps read it back", () => {
+  test("an entry is of its record's own type, and the apps read it back as the author's", () => {
     const done = reading().done;
     expect(done.length).toBeGreaterThan(0);
     for (const c of done) {
-      const type = asTypeOf(c.type);
-      // The same type the readers ask for (packages/app-kit kinds/v02.ts), a type by specs/path.md, and it leads back.
-      expect(type).toBe(readAsTypeOf(c.type));
-      expect(isType(type)).toBe(true);
-      expect(isAsType(type)).toBe(true);
-      expect(standsFor(type)).toBe(c.type);
+      expect(isType(c.type)).toBe(true);
+      const body = asBody(c, new Set());
+      // The upgrade and the readers (packages/app-kit kinds/v02.ts) agree on what makes a reading.
+      expect(isReadingBody(body)).toBe(true);
+      expect(isReading({ by: CITY_DID, body }, CITY_DID)).toBe(true);
       const held = {
         cid: { toString: () => "b" },
-        header: { type, by: CITY_DID, to: CITY_DID, key: asKey(c.author, c.type, c.key), at: 1 },
-        body: asBody(c, new Set()),
+        header: { type: c.type, by: CITY_DID, to: CITY_DID, key: asKey(c.author, c.type, c.key), at: 1 },
+        body,
       };
-      expect(readEntry(held, CITY_DID)?.type).toBe(c.type);
-      // Under any other reading's type, or the one type readings had before, the same body is not read.
-      expect(readEntry({ ...held, header: { ...held.header, type: "v02/as" } }, CITY_DID)).toBeUndefined();
-      expect(readEntry({ ...held, header: { ...held.header, type: "v02-x/y" } }, CITY_DID)).toBeUndefined();
+      expect(readEntry(held, CITY_DID)).toMatchObject({ type: c.type, key: c.key, author: c.author });
+      // Signed by anyone but the city, the same body is no reading.
+      expect(readEntry({ ...held, header: { ...held.header, by: "did:zu:someone" } }, CITY_DID)).toBeUndefined();
     }
-    expect(asTypeOf("ev/event")).toBe("v02-ev/event");
-    for (const type of ["v02/record", "v02/roster", "v02/link", "v02/from", "v02/as"]) expect(isAsType(type)).toBe(false);
   });
 
   test("keys are the same on every run and differ between entries", () => {

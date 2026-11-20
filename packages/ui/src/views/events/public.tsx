@@ -12,7 +12,7 @@ import { cityMark, sigil } from "../../v02/lib/ui.js";
 import { phase, SCOPES, stamped } from "./lib/ev.js";
 import { mayRecord } from "./lib/tape.js";
 import { StatusBadge } from "./manage/ui.tsx";
-import { Agenda, Box, CAL, DOOR, FaceIcon, faceKey, faceName, facesOf, kickerOf, Medal, Old, Poster, REC, reviewOf, Tile, WhenWhere } from "./parts.tsx";
+import { Agenda, Box, CAL, DOOR, FaceIcon, faceKey, faceName, facesOf, kickerOf, Medal, Poster, REC, reviewOf, Tile, WhenWhere } from "./parts.tsx";
 import type { PageProps, Person } from "./types.ts";
 
 const t = domain("events");
@@ -146,24 +146,7 @@ function Doors({ api, e, m, role }: PageProps) {
 /* 报名那一块：会前、当天都是报名（签到由主办做，#372）；之后盖了章的出示。主办看到「你是主办」、审核到哪了和去管理页。
    #370 照 spec 换成随我的状态换样子的报名卡。首页右边的抽屉（drawer.tsx）给来的人摆的也是这一块 */
 export function Join({ api, e, m, now, run, role }: PageProps) {
-  /* pol: an event the city keeps from V0.2 (e.archived) is read-only until its host upgrades: V0.2's count, one line why,
-     and the way to where it came from when it was taken in from elsewhere */
-  if (e.archived)
-    return (
-      <Box head={e.going.size ? t("已报名 {n} 人", { n: e.going.size }) : t("报名", { $ctx: "标题：报名这一块，还没人报名的时候" })} right={<Old />}>
-        <p className="m">
-          {t("这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。")}
-          {e.src?.url ? (
-            <>
-              {" "}
-              <a className="link" href={e.src.url} target="_blank" rel="noopener">
-                {t("去来源页面", { $ctx: "链接：去这一场原来所在的平台" })}
-              </a>
-            </>
-          ) : null}
-        </p>
-      </Box>
-    );
+  /* pol: an event the city keeps from V0.2 is signed up for like any other (zumind 0165); only its host's tools wait */
   if (m === "cancelled") return null; // 标题上头已经写着「已取消」，不再摆一块说同一件事
   if (role === "host") {
     /* pol: a rejected or withdrawn event says the reviewer's reason to its hosts here too, not only in the list and 管理 */

@@ -14,7 +14,7 @@ import type CitiesService from "@pol/host/cities";
 import { base64Encode, decode, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { blobCidOf } from "../src/records.ts";
+import { blobCidOf, isReadingBody } from "../src/records.ts";
 import { type Entry, fingerprint, signV3 } from "../src/v02.ts";
 import { type OldCity, oldCity, writeKeep } from "./city.ts";
 
@@ -131,20 +131,21 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
   const cities = host?.ctx.get("cities") as CitiesService;
   const storage = host?.ctx.get("records")?.storage;
   const store = storage?.existing(cities.city() as string);
-  // The readings of the recording's records and of the archive's, each class under its own types.
-  const entries = [...(store?.select({ type: "v02-tape/*" }) ?? []), ...(store?.select({ type: "v02-arc/*" }) ?? [])].map(
-    ({ header }) => decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap,
-  );
+  // The readings of the recording's records and of the archive's, each of its record's own type (zumind 0165).
+  const entries = [...(store?.select({ type: "tape/*" }) ?? []), ...(store?.select({ type: "arc/*" }) ?? [])]
+    .filter(({ header }) => header.body !== null)
+    .map(({ header }) => ({ type: header.type, body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap }))
+    .filter((e) => isReadingBody(e.body));
   const parts = entries
     .filter((e) => e.type === "tape/part")
-    .map((e) => e.body as ValueMap)
+    .map((e) => e.body)
     .sort((a, b) => (a.n as number) - (b.n as number));
   expect(parts.map((p) => [p.file, p.blob !== undefined])).toEqual([
     [blobCidOf(audioHash).toString(), true],
     [blobCidOf(lostHash).toString(), false],
   ]);
-  const note = entries.find((e) => e.type === "arc/item" && String(e.key).startsWith("tape-"));
-  expect(((note?.body ?? {}) as ValueMap).title).toBe("录音 · 一场活动");
+  const note = entries.find((e) => e.type === "arc/item" && String((e.body.v02 as ValueMap).key).startsWith("tape-"));
+  expect(note?.body.title).toBe("录音 · 一场活动");
   // The host holds the bytes by CID: the kept ones, and not the one V0.2 did not keep.
   const root = storage?.root as string;
   expect(blobSize(root, blobCidOf(audioHash))).toBe(audio.length);

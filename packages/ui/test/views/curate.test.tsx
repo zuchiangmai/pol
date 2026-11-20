@@ -291,7 +291,7 @@ test("approving and sending back in the drawer reach the desk", async () => {
   expect(did).toEqual(["pass:读书会", "decline:读书会:和晚餐撞了"]);
 });
 
-test("the drawer ends with its actions, and an event kept from the old version says so in 活动's words", async () => {
+test("the drawer ends with its actions, and an event kept from the old version shows as any, unmarked (zumind 0165)", async () => {
   const soon = Date.now() + 2 * DAY;
   const { api } = desk([eventOf("旧茶会", soon, "ok", { archived: true })]);
   const { box } = await mount(api, `${CITY}/calendar/${HOST}~旧茶会`);
@@ -300,10 +300,7 @@ test("the drawer ends with its actions, and an event kept from the old version s
   // No line under the actions telling where a review goes.
   expect(drawer.textContent).not.toContain("发送至本城");
   expect(drawer.lastElementChild?.lastElementChild?.className).toBe("cu-actions");
-  // 旧版 carries the same explanation as 活动's tag, and the drawer says what it means for the review.
-  const tag = [...drawer.querySelectorAll(".cu-marks .cu-tag")].find((t) => t.textContent === "旧版");
-  expect(tag?.getAttribute("title")).toBe("本城从旧版保留下来的活动，主办升级后由主办自己接管");
-  expect(drawer.textContent).toContain("这场活动来自旧版，主办还没有升级，保持旧版的审核结果。");
+  expect(box.textContent).not.toContain("旧版");
 });
 
 test("the places section lists the usual places and adds one through the desk", async () => {

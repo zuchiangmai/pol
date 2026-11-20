@@ -5,6 +5,7 @@
 import type { HeldRecord, RecordQuery } from "@pol/device";
 import type { ValueMap } from "@pol/zu";
 import type { AppServices } from "./context.ts";
+import { isReadingBody } from "./kinds/v02.ts";
 import { malformed } from "./refusal.ts";
 import type { Schema } from "./schema.ts";
 
@@ -20,7 +21,7 @@ export interface Item<T> {
   /** True for a record written on this device that the city's host has not kept yet (see `ui.unsent`). */
   readonly pending: boolean;
   /**
-   * True for what the city keeps from V0.2 in its author's place (a reading, v02-<class>/<kind>, kinds/v02.ts):
+   * True for what the city keeps from V0.2 in its author's place (a reading, kinds/v02.ts; zumind 0165):
    * `by` is the author's stand-in `did:v02:<id>`, and nobody acts on it until the author signs it again.
    */
   readonly archived?: true;
@@ -34,7 +35,10 @@ export interface RecordType<T> {
   fits(body: unknown): body is T;
   /** The record as an item; undefined when it is of another type or its body does not fit. */
   parse(held: HeldRecord): Item<T> | undefined;
-  /** What each path refers to now, newest first. */
+  /**
+   * What each path refers to now, newest first. Of a query `to` a city, the city's readings of V0.2 records are left
+   * out: they are their authors', and readV02's `with` puts them in their authors' place (kinds/v02.ts).
+   */
   list(store: AppServices["store"], query?: Omit<RecordQuery, "type">): Promise<Item<T>[]>;
   /**
    * Writes the record at `key`; writing there again replaces it. With no
@@ -71,9 +75,10 @@ export function record<T>(type: string, schema: Schema<T>): RecordType<T> {
     parse,
     async list(store, query = {}) {
       const held = await store.query({ ...query, type });
+      const city = query.to;
       return held
         .map(parse)
-        .filter((item): item is Item<T> => item !== undefined)
+        .filter((item): item is Item<T> => item !== undefined && !(city !== undefined && item.by === city && isReadingBody(item.body)))
         .sort((a, b) => b.at - a.at);
     },
     async put(store, input) {

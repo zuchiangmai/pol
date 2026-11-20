@@ -321,17 +321,10 @@ function Tags({ e, review = false, ended = true }) {
   const st = e.review ? stateOf({ ...e, trash: null }) : null;
   return (
     <>
-      {e.archived ? <Old /> : null}
       {review && st ? <i className={"cu-tag cu-st " + st[0]}>{st[1]}</i> : null}
       {p === "cancelled" ? <i className="cu-tag">{t("已取消", { $ctx: "活动的状态" })}</i> : over(e) ? (ended ? <i className="cu-tag">{t("已结束", { $ctx: "活动的状态：结束了" })}</i> : null) : p === "live" ? <i className="cu-tag cu-st live">{t("进行中", { $ctx: "活动的状态" })}</i> : null}
     </>);
 }
-
-/* pol: the mark on what the city keeps from V0.2 for a host who has not upgraded yet */
-const Old = () => {
-  const why = t("本城从旧版保留下来的活动，主办升级后由主办自己接管");
-  return <i className="cu-tag" title={why}>{t("旧版", { $ctx: "小标记：本城从旧版保留下来的活动" })}</i>;
-};
 
 /* ---------- 抽屉：点开的那一场，每一区都是这一个。宽屏在列表右边，窄屏、手机上盖满。
    顶上一条：关上、复制链接（公开网址）、活动页面（带着 from，活动页的返回键回到这里）、上一场、下一场（照这一页现在列着的顺序）。
@@ -381,7 +374,6 @@ function Drawer({ os, api, c, run, e, list, base, section, owners, renderSlot })
           {e.review === "no" && e.why ? <><dt>{t("理由")}</dt><dd dir="auto">{e.why}</dd></> : null}
           {e.trash ? <><dt>{t("删除", { $ctx: "标题：谁、什么时候删除了这一场" })}</dt><dd>{os.name(e.trash.by)} · {when(e.trash.at)}</dd></> : null}
         </dl>
-        {e.archived ? <p className="cu-note src">{t("这场活动来自旧版，主办还没有升级，保持旧版的审核结果。")}</p> : null}
         {renderSlot ? <div className="cu-slot">{renderSlot("curate.review", owners("review:" + e.id + ":" + c.id, () => ({ sub: e.id, city: c.id })))}</div> : null}
         {e.about ? <section className="cu-about"><h3>{t("介绍")}</h3><p className="cu-bio" dir="auto">{e.about}</p></section> : null}
         <div className="cu-actions">

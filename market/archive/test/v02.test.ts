@@ -2,7 +2,7 @@
 // and comments show with the real, nobody hides or edits them, and a comment
 // on archived material stays with it when its author signs it again.
 
-import { start, type TestDevice, typesAsked } from "@pol/app-kit/testing";
+import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import type { ArchiveApi } from "@pol/app-kit/views/archive";
 import { expect, test } from "vitest";
 import * as archive from "../src/index.ts";
@@ -20,12 +20,10 @@ const settle = async (): Promise<void> => {
 };
 
 function kept(device: TestDevice, type: string, key: string, author: string, inner: object, id: string): void {
-  device.seed(CITY, {
-    type: `v02-${type}`,
-    key: `as-${id}`,
-    to: CITY,
-    body: { type, key, author, at: 1000, body: { ...inner, v02: { id, at: 1000 } }, from: [id] },
-  });
+  device.seed(
+    CITY,
+    reading({ type: type, key: `as-${id}`, to: CITY, as: key, author, body: { ...inner, v02: { id, at: 1000 } }, from: [id] }),
+  );
 }
 
 test("archived material is read-only, its V0.2 comments show, and a comment on it follows it when its author signs it again", async () => {
@@ -49,7 +47,7 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   await expect(api.edit("b", block.id, "title", "改")).rejects.toThrow();
   device.as(ME);
   await api.comment(block.id, "新评论");
-  expect(device.records("arc/comment")[0]?.body).toEqual({ item: OLD, text: "新评论" });
+  expect(device.records("arc/comment").find((r) => r.header.by === ME)?.body).toEqual({ item: OLD, text: "新评论" });
 
   // Its author upgrades and signs it again: the archived one gives way, both comments stay with the new record.
   device.seed(CITY, { type: "v02/link", key: A, to: CITY, body: { id: A, did: AUTHOR } });
@@ -66,7 +64,7 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   const id = [...now.blocks.values()][0]?.id ?? "";
   expect(now.comments.get(id)?.map((c) => c.body.text)).toEqual(["旧评论", "新评论"]);
   // Of what the city keeps from V0.2, 档案馆 asks for the archive, the recordings and the events, a class each: no card, no notice.
-  expect(typesAsked(device, "v02-")).toEqual(["v02-arc/*", "v02-ev/*", "v02-tape/*"]);
+  expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "tape/*"]);
 });
 
 test("an archived recording plays from its take's files and transcript, archived files read, and both give way to their authors", async () => {
@@ -74,20 +72,19 @@ test("an archived recording plays from its take's files and transcript, archived
   const ev = `did:v02:${B}~v02-e1`;
   const take = `did:v02:${A}~v02-t1`;
   const cid = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
-  device.seed(CITY, {
-    type: "v02-ev/event",
-    key: "as-e1",
-    to: CITY,
-    body: {
+  device.seed(
+    CITY,
+    reading({
       type: "ev/event",
-      key: "v02-e1",
+      key: "as-e1",
+      to: CITY,
+      as: "v02-e1",
       author: B,
-      at: 1000,
       listed: true,
       body: { title: "开幕夜", start: 1, end: 2, place: "广场", about: "", tz: "UTC", v02: { id: "e1", at: 1000 } },
       from: ["e1"],
-    },
-  });
+    }),
+  );
   kept(device, "tape/take", "v02-t1", A, { event: ev, title: "开幕夜", start: 0, end: 360_000 }, "t1");
   kept(device, "tape/part", "v02-t1-p0", A, { take, n: 0, file: cid, size: 5, t0: 0, dur: 300_000, mime: "audio/webm", lv: "19" }, "p0");
   kept(device, "tape/text", "v02-x1", A, { take, segs: [{ t: 1000, d: 900, sp: "1", text: "开场" }], tr: "Opening" }, "x1");

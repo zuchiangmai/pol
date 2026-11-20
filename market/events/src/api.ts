@@ -379,7 +379,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     if (!x) throw new Error("未找到活动");
     return x;
   };
-  /** The event as it is now, when someone may act on it: not one the city keeps from V0.2. */
+  /** The event as it is now, when its hosts or reviewers may act on it: not one the city keeps from V0.2 for its host. */
   const open = (e: Ev): Ev => {
     const x = fresh(e);
     if (x.archived === true) throw new Error(ARCHIVED);
@@ -585,7 +585,8 @@ export function eventsOf(ctx: Ctx): EventsApi {
     },
     async join(e) {
       mustMe();
-      const x = open(e);
+      // One the city keeps from V0.2 is signed up for like any other (zumind 0165): the sign-up is the person's own.
+      const x = fresh(e);
       const at = now();
       if (x.state === "cancelled") throw new Error("活动已取消");
       if (over(x, at)) throw new Error("活动已结束");
@@ -598,7 +599,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     },
     async leave(e) {
       mustMe();
-      open(e);
+      fresh(e);
       await Joins.remove(ctx.store, { key: e.id, to: e.polis });
       await load();
     },
@@ -659,7 +660,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     },
 
     async ticket(e) {
-      open(e);
+      fresh(e);
       // Signed now and never written: the QR carries it (zumind 0142: no dialog).
       return mintTicket((input, body) => ctx.keys.sign(input, body), mustMe(), e.polis, e.id, now());
     },

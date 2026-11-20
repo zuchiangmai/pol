@@ -210,12 +210,9 @@ function BlockCell({ os, api, b, pick, on, chan }) {
   return (
     <a className={"ar-cell ar-block k-" + b.kind + (pick ? " picking" : "") + (on ? " on" : "") + (b.state === "hide" ? " hid" : "")} href={blockHref(b.id, chan)} onClick={toggle} aria-pressed={pick ? !!on : undefined}>
       <div className="ar-box">{box}{b.state === "hide" ? <span className="ar-hid">{t("已隐藏")}</span> : null}{pick ? <span className="ar-check" aria-hidden="true" /> : null}</div>
-      <div className="ar-cap">{name ? <span className="t">{name}</span> : null}<span className="h">{b.private ? <Mine /> : null}{b.archived ? <Old /> : null}{api.sharerName(b.sharer) + " · " + ago(b.at)}<Unsent pending={!!b.pending} /></span></div>
+      <div className="ar-cap">{name ? <span className="t">{name}</span> : null}<span className="h">{b.private ? <Mine /> : null}{api.sharerName(b.sharer) + " · " + ago(b.at)}<Unsent pending={!!b.pending} /></span></div>
     </a>);
 }
-
-/* pol: the mark on what the city keeps from V0.2 for an author who has not upgraded yet (b.archived) */
-const Old = () => { const why = t("本城从旧版保留下来的内容，作者升级后由作者自己接管"); return <small className="ar-tag" title={why}>{t("旧版", { $ctx: "小标记：本城从旧版保留下来的素材、评论" })}</small>; };
 
 /* 不公开的小记号 */
 const Mine = () => <span className="ar-mine" title={t("不公开")}><Raw html={ICON.lock} /><span className="sr">{t("不公开")}</span></span>;
@@ -356,7 +353,6 @@ function Block({ os, api, w, id, inChan, back }) {
         {api.canMark(w, b, "drop") ? <button type="button" className="ar-drop" onClick={() => api.askDrop(b.id, back)}>{t("删除…")}</button> : null}
       </div> : null}
       {b.private ? <p className="ar-who"><Mine />{mine ? t("仅本人和协调者可见") : t("仅作者和协调者可见")}</p> : null}
-      {b.archived ? <p className="ar-who"><Old />{t("这件素材来自旧版，作者还没有升级，暂时不能修改、隐藏或删除。")}</p> : null}
       <div className="ar-btns"><button className="btn" onClick={() => api.connect(b.id)}>{t("添加到…", { $ctx: "按钮：把这件素材添加到别的活动或专题" })}</button>
         {b.kind === "audio" && minutesIn && (api.aiOn(w, minutesIn) || api.aiOff(w, minutesIn)) ? <button className="btn" onClick={() => api.makeMinutes(minutesIn, [b.id])}>{t("生成纪要")}</button> : null}</div>
       {b.kind === "audio" ? <DeckList {...{ api, b, w }} /> : null}
@@ -370,7 +366,7 @@ function Block({ os, api, w, id, inChan, back }) {
         return c ? <a key={c.id} className={"ar-in vis-" + visOf(c)} href={"/archive/c/" + c.id}><b>{c.title || t("未命名")}</b><span>{c.byName || os.name(c.by)}</span></a> : null;
       })}</div> : <p className="ar-none-s">{t("未添加到活动或专题")}</p>}
       <h3 className="ar-side-h">{t("评论")}<span className="ar-sec-n">{talk.length ? fmt.number(talk.length) : ""}</span></h3>
-      {talk.map((r) => <div key={r.id} className="ar-comment"><Raw html={sigil(r.by, 28)} /><div><div className="ar-comment-h"><a href={"/archive/u/" + r.by}>{os.name(r.by)}</a><span>{ago(r.at)}</span>{r.archived ? <Old /> : null}</div><p>{r.body.text}</p><Unsent pending={!!r.pending} /></div></div>)}
+      {talk.map((r) => <div key={r.id} className="ar-comment"><Raw html={sigil(r.by, 28)} /><div><div className="ar-comment-h"><a href={"/archive/u/" + r.by}>{os.name(r.by)}</a><span>{ago(r.at)}</span></div><p>{r.body.text}</p><Unsent pending={!!r.pending} /></div></div>)}
       {canTalk ? <Say onSay={say} /> : null}
     </aside></div>);
 }

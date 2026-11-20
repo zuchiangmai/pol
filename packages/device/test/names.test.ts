@@ -29,13 +29,13 @@ afterEach(async () => {
   await root.fiber.dispose();
 });
 
-/** A reading exactly as the contract says (its type the record's with `v02-` before it), signed by the city. */
+/** A reading exactly as the contract says (zumind 0165: of the record's own type, its v02 naming the author), signed by the city. */
 const archived = (type: string, key: string, author: string, body: Record<string, unknown>, id: string): Row => ({
-  type: `v02-${type}`,
+  type,
   by: CITY,
   key: `as-${id}`,
   at: 10,
-  body: { type, key, author, at: 5, body: { ...body, v02: { id, at: 5 } }, from: [id] },
+  body: { ...body, v02: { id, at: 5, by: author, key, from: [id] } },
 });
 const card = (name: string) => ({ name, bio: "", links: [] });
 
@@ -50,7 +50,7 @@ function storeOf(rows: Row[]) {
       for (const w of watchers) if (w.type === undefined || w.type === row.type) w.fn();
     },
     async query(q: { type?: string; by?: string; to?: string; key?: string }) {
-      asked.push(q.type ?? "");
+      asked.push(q.by === CITY ? `city:${q.type ?? ""}` : (q.type ?? ""));
       return rows
         .filter(
           (r) =>
@@ -96,7 +96,7 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
   await vi.waitFor(() => expect(people.map((did) => names.of(did))).toEqual(["老阿", "老贝", "小丙", "garden-ened", undefined]));
   expect([...changed].sort()).toEqual([standIn(A), X, C, D].sort());
   // Of what the city keeps from V0.2, a name asks for the cards and the links alone.
-  expect([...new Set(store.asked.filter((type) => type.startsWith("v02")))].sort()).toEqual(["v02-site/card", "v02/link"]);
+  expect([...new Set(store.asked.filter((type) => type.startsWith("city:")))].sort()).toEqual(["city:site/card", "city:v02/link"]);
 });
 
 test("a card that arrives is looked up again: the old name stands meanwhile, and only the name that changed is told", async () => {

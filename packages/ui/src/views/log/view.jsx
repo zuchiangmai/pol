@@ -39,11 +39,11 @@ export function LogView({ os, sub, api }) {
   const setType = (v) => { kept.type = v; setTypeS(v); };
   const setLimit = (v) => { kept.limit = v; setLimitS(v); };
 
-  /* pol: a record's kind in people's words (wordOf, asked once per type); a reading of an old one (v02-ev/event) by the kind it stands for */
+  /* pol: a record's kind in people's words (wordOf, asked once per type) */
   const kindOf = useMemo(() => {
     const words = new Map();
     const word = (type) => { if (!words.has(type)) words.set(type, wordOf(api, type)); return words.get(type); };
-    return (r) => (r.stands ? OLD + word(r.stands) : word(r.type));
+    return (r) => word(r.type);
   }, [tick]);
   const { all, counts } = useMemo(() => {
     const all = api.list().map((r) => [r.id, r]);
@@ -98,13 +98,7 @@ export function LogView({ os, sub, api }) {
   );
 }
 
-/* pol: an entry the city keeps from V0.2 in its author's place (a reading: v02-ev/event, v02-tape/part) is listed as
-   the type it stands for, marked 旧版: ev/event 旧版, tape/part 旧版. Its author's device signs that record again once
-   they upgrade (kinds/v02.ts). */
-const OLD = "v02-:";
-const Kind = ({ kind }) => (kind.startsWith(OLD)
-  ? <>{kind.slice(OLD.length)} <span className="lg-old">{t("旧版", { $ctx: "日志：本城替还没升级的作者保留的旧版内容" })}</span></>
-  : kind);
+const Kind = ({ kind }) => kind;
 /* pol: a kind as people say it: V0.2's word for it (v02/lib/perm.js), else the title of the app here that signs it, in
    the person's language (api.signer, appTitle, as 设置's 数据 says it), else 其他; never a type or its prefix */
 function wordOf(api, type) {

@@ -1,7 +1,7 @@
 // The events the city keeps from V0.2 (kinds/v02.ts) in 策展: as V0.2 left
 // them, listed, with no review, taking off or host change.
 
-import { start, type TestDevice, typesAsked } from "@pol/app-kit/testing";
+import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import type { CurateDesk } from "@pol/app-kit/views/curate";
 import { expect, test } from "vitest";
 import * as curate from "../src/index.ts";
@@ -17,20 +17,19 @@ const settle = async (): Promise<void> => {
 };
 
 function archive(device: TestDevice, type: string, key: string, inner: object, id: string, listed?: boolean): void {
-  device.seed(CITY, {
-    type: `v02-${type}`,
-    key: `as-${id}`,
-    to: CITY,
-    body: {
-      type,
-      key,
+  device.seed(
+    CITY,
+    reading({
+      type: type,
+      key: `as-${id}`,
+      to: CITY,
+      as: key,
       author: A,
-      at: NOW - 1000,
       body: { ...inner, v02: { id, at: NOW - 1000 } },
       from: [id],
       ...(listed === undefined ? {} : { listed }),
-    },
-  });
+    }),
+  );
 }
 
 test("an archived event shows as V0.2 listed it, and no review, taking off or host change reaches it", async () => {
@@ -58,5 +57,5 @@ test("an archived event shows as V0.2 listed it, and no review, taking off or ho
   expect(device.records("ev/review")).toEqual([]);
   expect(device.records("ev/trash")).toEqual([]);
   // Of what the city keeps from V0.2, 策展 asks for the events' class alone (the usual places are of it).
-  expect(typesAsked(device, "v02-")).toEqual(["v02-ev/*"]);
+  expect(readingsAsked(device, CITY)).toEqual(["ev/*"]);
 });

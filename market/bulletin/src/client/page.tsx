@@ -205,12 +205,6 @@ function Note({
           {name} · {fmt.stamp(r.at)}
         </span>
         <Unsent pending={r.pending} />
-        {r.archived ? (
-          /* pol: a notice the city keeps from V0.2 for a coordinator who has not upgraded yet: marked, and nobody takes it down */
-          <span className="chip sm" title={t("本城从旧版保留下来的告示，发布的协调者升级后由本人接管")}>
-            {t("旧版", { $ctx: "小标记：本城从旧版保留下来的告示" })}
-          </span>
-        ) : null}
         {can && !r.archived && !asking ? (
           <button type="button" className="bb-off" onClick={() => setAsking(true)}>
             {t("撤回")}

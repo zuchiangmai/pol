@@ -166,9 +166,52 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-/** The types an app asked the store for that begin with `prefix` (`v02-`: the city's readings, kinds/v02.ts), each once, sorted. */
+/** The types an app asked the store for that begin with `prefix`, each once, sorted. */
 export const typesAsked = (device: TestDevice, prefix: string): string[] =>
   [...new Set(device.queries.map((q) => q.type ?? "").filter((type) => type.startsWith(prefix)))].sort();
+
+/**
+ * The types an app asked for the city's readings of (kinds/v02.ts): the queries of what the city signed to itself,
+ * its v02/link records left out, each type once, sorted.
+ */
+export const readingsAsked = (device: TestDevice, city: string): string[] =>
+  [...new Set(device.queries.filter((q) => q.by === city && q.to === city && q.type !== "v02/link").map((q) => q.type ?? ""))].sort();
+
+/** A reading as a test writes it: the record's type, the key the author's record has, the author, the V0.2 time. */
+export interface ReadingInput {
+  readonly type: string;
+  /** The reading's own key (opaque: never read). */
+  readonly key: string;
+  readonly to: string;
+  readonly at?: number;
+  /** The key the author's record has. */
+  readonly as: string;
+  /** The author's V0.2 identity id. */
+  readonly author: string;
+  /** The body the author would sign, its v02 holding the V0.2 id and time. */
+  readonly body: Readonly<Record<string, unknown>>;
+  readonly from?: readonly string[];
+  readonly listed?: boolean;
+}
+
+/** The record the city signs for a reading (kinds/v02.ts, zumind 0165), for `device.seed(city, …)`. */
+export function reading(r: ReadingInput): WriteInput {
+  const was = (r.body.v02 ?? {}) as Readonly<Record<string, unknown>>;
+  const v02 = {
+    ...was,
+    by: r.author,
+    key: r.as,
+    from: [...(r.from ?? (typeof was.id === "string" ? [was.id] : []))],
+    ...(r.listed === undefined ? {} : { listed: r.listed }),
+  };
+  return {
+    type: r.type,
+    key: r.key,
+    to: r.to,
+    ...(r.at === undefined ? {} : { at: r.at }),
+    body: { ...r.body, v02 } as unknown as WriteInput["body"],
+  };
+}
 
 /** Starts an app on a test device. */
 export function start(app: AppModule, options: TestOptions = {}): TestDevice {

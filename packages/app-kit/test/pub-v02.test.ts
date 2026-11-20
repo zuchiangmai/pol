@@ -101,7 +101,10 @@ function fold(records: readonly LogRecord[], city: CityView = view()): EventsSta
   return state;
 }
 
-/** A reading exactly as the contract says (its type the record's with `v02-` before it), signed by `by` (the city unless a test says otherwise). */
+/**
+ * A reading exactly as the contract says (zumind 0165): of the record's own type, its body the author's whose v02
+ * names the author and the key, signed by `by` (the city unless a test says otherwise).
+ */
 const entry = (
   type: string,
   key: string,
@@ -109,17 +112,19 @@ const entry = (
   body: Record<string, unknown>,
   more: { id: string; listed?: boolean; by?: string; at?: number },
 ): Row => ({
-  type: `v02-${type}`,
+  type,
   by: more.by ?? CITY,
   key: `as-${more.id}`,
   body: {
-    type,
-    key,
-    author,
-    at: more.at ?? 500,
-    body: { ...body, v02: { id: more.id, at: more.at ?? 500 } },
-    from: [more.id],
-    ...(more.listed === undefined ? {} : { listed: more.listed }),
+    ...body,
+    v02: {
+      id: more.id,
+      at: more.at ?? 500,
+      by: author,
+      key,
+      from: [more.id],
+      ...(more.listed === undefined ? {} : { listed: more.listed }),
+    },
   },
 });
 const event = (title: string, extra: Record<string, unknown> = {}) => ({
@@ -328,13 +333,16 @@ describe("archived events and the archive's sign-ups, decisions, check-ins, host
     expect(facts(state, OLD).signups).toEqual([]);
   });
 
-  test("the method reads the readings of the events' class alone; one of the old type v02/as, or whose body names another type, is not read", () => {
-    // The engine hands a method the records of its classes: v02-ev for the readings, v02 for the links.
-    expect(eventsMethod.classes).toEqual(["ev", "sola", "v02", "v02-ev"]);
-    const before: Row = { ...entry("ev/event", "old", A, event("旧类型"), { id: "e3", listed: true }), type: "v02/as" };
-    const part: Row = { ...entry("ev/event", "part", A, event("头说录音"), { id: "e4", listed: true }), type: "v02-tape/part" };
-    const asJoin: Row = { ...entry("ev/event", "fake", A, event("头说报名"), { id: "e5", listed: true }), type: "v02-ev/join" };
-    const state = fold(logOf([oldEvent, before, part, asJoin]));
+  test("the method reads the readings of the events' class alone; one of the types readings had before is not read", () => {
+    // The engine hands a method the records of its classes: the readings come with ev, the links with v02.
+    expect(eventsMethod.classes).toEqual(["ev", "sola", "v02"]);
+    const was = (type: string, id: string): Row => ({
+      type,
+      by: CITY,
+      key: `as-${id}`,
+      body: { type: "ev/event", key: id, author: A, at: 500, body: { ...event("旧类型"), v02: { id, at: 500 } }, from: [id], listed: true },
+    });
+    const state = fold(logOf([oldEvent, was("v02/as", "e3"), was("v02-ev/event", "e4")]));
     expect(allEvents(state).map((f) => f.ref)).toEqual([OLD]);
   });
 
@@ -343,7 +351,8 @@ describe("archived events and the archive's sign-ups, decisions, check-ins, host
     const join = records[1] as LogRecord;
     const removal: LogRecord = { ...join, seq: 3, cid: "bcidzz", body: null, prev: [join.cid] };
     expect(facts(fold([...records, removal]), OLD).signups).toEqual([]);
-    const moved = { ...(join.body as Record<string, unknown>), at: PAST };
+    const body = join.body as Record<string, unknown>;
+    const moved = { ...body, v02: { ...(body.v02 as Record<string, unknown>), at: PAST } };
     const resigned: LogRecord = { ...join, seq: 3, cid: "bcidyy", body: moved, prev: [join.cid] };
     expect(facts(fold([...records, resigned]), OLD).signups.map((x) => x.at)).toEqual([PAST]);
   });

@@ -46,7 +46,6 @@ interface State {
 const takeRef = (take: Take): string => ref(take.by, take.key);
 
 /** Said on a take the city keeps from V0.2 for a recorder who has not signed it again. */
-export const ARCHIVED = "这次录制来自旧版，录制的人还没有升级，暂时不能修改";
 
 export function apply(ctx: Ctx): void {
   ctx.views.show("tape", deckOf(ctx));
@@ -174,7 +173,6 @@ export function apply(ctx: Ctx): void {
             disabled: page.busy,
           }),
       },
-      take.archived === true && ui.note(`${ARCHIVED}。`),
       ui.stats(ui.stat(mmss(length(take)), running ? "进行中" : "时长"), ui.stat(marks.length, "标记")),
       ui.facts(["录制", ui.who(take.by)], ["开始", moment(take.body.start, ctx.clock.zone())]),
       mine &&
@@ -211,12 +209,7 @@ export function apply(ctx: Ctx): void {
         ui.row({
           title: t.body.title,
           sub: [eventName(page, t), " · ", ui.who(t.by)],
-          end:
-            t.archived === true
-              ? [ui.chip("旧版"), " ", mmss(length(t))]
-              : t.body.end === undefined
-                ? ui.chip("进行中", "accent")
-                : mmss(length(t)),
+          end: t.body.end === undefined && t.archived !== true ? ui.chip("进行中", "accent") : mmss(length(t)),
           onClick: () => page.go(`t/${takeRef(t)}`),
         }),
       ),

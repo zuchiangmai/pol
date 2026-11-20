@@ -12,7 +12,6 @@
 // records from a file, each checked first as a record from anywhere else is
 // (specs/record.md "Verifying a Record"), through the store's own `accept`.
 
-import { standsFor } from "@pol/app-kit";
 import type {
   LogApi,
   LogCheck,
@@ -87,8 +86,6 @@ function signs(grants: Readonly<Record<string, unknown>>): readonly string[] {
 }
 
 function recordOf(header: Header, pending: boolean, refused: string | undefined): LogRecord {
-  // A reading the city keeps from V0.2 (v02-ev/event) stands for the type its own type names (kinds/v02.ts).
-  const stands = standsFor(header.type);
   return {
     id: recordCid(header).toString(),
     type: header.type,
@@ -100,7 +97,6 @@ function recordOf(header: Header, pending: boolean, refused: string | undefined)
     removal: header.body === null,
     pending,
     refused,
-    ...(stands === undefined ? {} : { stands }),
   };
 }
 

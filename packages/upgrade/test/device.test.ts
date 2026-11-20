@@ -158,18 +158,20 @@ test("a person continues offline; their records reach the city later and the cit
   ]);
   apps.push(host);
   const storage = host.ctx.get("records")?.storage;
-  await vi.waitFor(
-    () =>
-      expect(
-        storage
-          ?.existing(continued.did)
-          ?.select({})
-          .map((r) => r.header.type)
-          .sort(),
-        // Their name is refused while they are not admitted yet: the city's reading holds it for them (garden host.ts).
-      ).toEqual([FROM_TYPE, "arc/item", "site/index"].sort()),
-    { timeout: 20_000, interval: 100 },
-  );
+  const theirs = (): string[] =>
+    (
+      storage
+        ?.existing(continued.did)
+        ?.select({})
+        .map((r) => r.header.type) ?? []
+    ).sort();
+  // Their name is refused while they are not admitted yet: the city's reading holds it for them (garden host.ts). The
+  // host answers while it imports, so a name that arrives before the reading is signed is free, and is theirs.
+  await vi.waitFor(() => expect(theirs().filter((type) => type !== "garden/name")).toEqual([FROM_TYPE, "arc/item", "site/index"].sort()), {
+    timeout: 20_000,
+    interval: 100,
+  });
+  const nameEarly = theirs().includes("garden/name");
 
   // What the host keeps for them is what this browser had: carrying it over again writes nothing.
   await vi.waitFor(async () => expect((await fetch(`${origin}/.well-known/pol-upgrade/report`)).status).toBe(200), {
@@ -178,8 +180,8 @@ test("a person continues offline; their records reach the city later and the cit
   });
   const fromHost = await upgrade.fromHost(resident.id);
   expect(fromHost.length).toBeGreaterThan(0);
-  // Only their name is new: the host turned it down before the city knew them, and takes it now (garden host.ts).
-  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(1);
+  // Only their name is new, when the host turned it down before the city knew them; it takes it now (garden host.ts).
+  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(nameEarly ? 0 : 1);
 
   // They join, as the passport does; the city admits them from the roster.
   await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({

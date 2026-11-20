@@ -1,9 +1,9 @@
-// What a device fetches of the city's reading (zumind 0159), through the
-// shipped profiles: a host with the upgrade row on over a made-up V0.2 city
-// that holds a recording, and a device that reads the calendar and then a
-// person's site. The readings are of the type of the record each stands for
-// (v02-ev/event, v02-tape/part), so the device holds those of the events'
-// class, then the cards and the pages, and never the recording's.
+// What a device fetches of the city's reading (zumind 0159, 0165), through
+// the shipped profiles: a host with the upgrade row on over a made-up V0.2
+// city that holds a recording, and a device that reads the calendar and then
+// a person's site. The readings are of the record's own type (ev/event,
+// tape/part), so the device holds those of the events' class, then the cards
+// and the pages, and never the recording's.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -14,9 +14,10 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { type CityService, deviceModules, type RecordClient } from "@pol/device";
 import type CitiesService from "@pol/host/cities";
+import { decode, type ValueMap } from "@pol/zu";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { isAsType } from "../src/records.ts";
+import { isReadingBody } from "../src/records.ts";
 import { type Entry, fingerprint, signV3 } from "../src/v02.ts";
 import { type OldCity, oldCity, writeKeep } from "./city.ts";
 
@@ -100,12 +101,14 @@ test("a device that reads the calendar fetches the readings of the events' class
     { timeout: 15_000, interval: 50 },
   );
   const city = cityDid();
+  const cityStore = host?.ctx.get("records")?.storage.existing(city);
   const onHost = new Set(
-    (host?.ctx.get("records")?.storage.existing(city)?.select({}) ?? []).map((r) => r.header.type).filter((type) => isAsType(type)),
+    (cityStore?.select({}) ?? [])
+      .filter((r) => r.header.body !== null)
+      .filter((r) => isReadingBody(decode(cityStore?.getBody(r.header.body as never) as Uint8Array) as ValueMap))
+      .map((r) => r.header.type),
   );
-  expect([...onHost].sort()).toEqual(
-    expect.arrayContaining(["v02-ev/event", "v02-ev/join", "v02-site/card", "v02-tape/part", "v02-tape/take", "v02-tape/text"]),
-  );
+  expect([...onHost].sort()).toEqual(expect.arrayContaining(["ev/event", "ev/join", "site/card", "tape/part", "tape/take", "tape/text"]));
 
   const layer: Layer = {
     source: "test",
@@ -128,20 +131,20 @@ test("a device that reads the calendar fetches the readings of the events' class
   const view = await (device.ctx.get("city") as CityService).refresh();
   /** The types of the city's readings this device holds; a query that names neither a writer nor a type fetches nothing. */
   const held = async (): Promise<string[]> =>
-    [...new Set((await store.query({})).map((r) => r.header.type).filter((type) => isAsType(type)))].sort();
+    [...new Set((await store.query({})).filter((r) => r.header.by === city && isReadingBody(r.body)).map((r) => r.header.type))].sort();
   expect(await held()).toEqual([]);
 
   // The calendar: every reading of the events' class the host holds, and nothing of the recording, the archive or the cards.
   await readCalendar(store, view);
-  const events = [...onHost].filter((type) => type.startsWith("v02-ev/")).sort();
+  const events = [...onHost].filter((type) => type.startsWith("ev/")).sort();
   await vi.waitFor(async () => expect(await held()).toEqual(events), { timeout: 10_000, interval: 50 });
-  expect(store.sets().map((set) => set.type)).toContain("v02-ev/*");
+  expect(store.sets().map((set) => set.type)).toContain("ev/*");
 
   // A person's site: the cards and the pages come too; still no recording, no list of a site's files, no name, no podcast.
   await readSite(store, city, "did:zu:someone");
-  const site = [...onHost].filter((type) => type === "v02-site/card" || type === "v02-site/page");
-  expect(site).toContain("v02-site/card");
+  const site = [...onHost].filter((type) => type === "site/card" || type === "site/page");
+  expect(site).toContain("site/card");
   await vi.waitFor(async () => expect(await held()).toEqual([...events, ...site].sort()), { timeout: 10_000, interval: 50 });
-  const others = ["v02-tape/", "v02-arc/", "v02-site/index", "v02-garden/", "v02-pod/"];
+  const others = ["tape/", "arc/", "site/index", "garden/", "pod/"];
   expect((await held()).some((type) => others.some((other) => type.startsWith(other)))).toBe(false);
 }, 60_000);

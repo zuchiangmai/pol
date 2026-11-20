@@ -48,7 +48,7 @@ import {
   weekStart,
 } from "./lib/ev.js";
 import { statusOf } from "./manage/ui.tsx";
-import { Count, FaceIcon, faceKey, faceName, facesOf, LISTED, NEXT, Old, PIN, Poster, REVIEW, rejected, reviewOf, STATUS, tone } from "./parts.tsx";
+import { Count, FaceIcon, faceKey, faceName, facesOf, LISTED, NEXT, PIN, Poster, REVIEW, rejected, reviewOf, STATUS, tone } from "./parts.tsx";
 import type { Ev, EventsApi, PageProps } from "./types.ts";
 
 const t = domain("events");
@@ -472,7 +472,6 @@ function Card({
         ...(e.plan != null ? [t("计划 {n} 人", { n: e.plan })] : []),
       ].join(" · ");
   const tags = [
-    e.archived && <Old key="o" />,
     fresh && (
       <span key="n" className="ev-tag new">
         {t("新", { $ctx: "小标记：城里审过这一场，结果你还没看过" })}
