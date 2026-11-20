@@ -110,7 +110,7 @@ export class UiIdentityService extends Service {
       save,
       forget,
       name: async () => (await ctx.get("garden")?.mine())?.name ?? null,
-      left: () => ctx.layout.go("/"),
+      left: () => this.leave(),
     });
     const person = this.person;
 
@@ -198,6 +198,16 @@ export class UiIdentityService extends Service {
   /** The keys this origin holds; undefined with no identity here. */
   load(): Promise<Held | undefined> {
     return this.m.keys.load();
+  }
+
+  /**
+   * After signing out: the page leaves for the desktop as nobody's and is loaded afresh, so nothing of the person who
+   * left stays in it (the kernel's signer, what was read with their key, their apps and offices), as a device the next
+   * person uses needs. Without a page that can reload (a test), it only leaves for the desktop.
+   */
+  leave(): void {
+    this.ctx.layout.go("/", { replace: true });
+    globalThis.location?.reload();
   }
 
   /** Opens 「我」's sheet (the desktop's avatar). */

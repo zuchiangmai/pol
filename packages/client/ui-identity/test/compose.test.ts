@@ -9,9 +9,11 @@
 // the city, its recovery key saved, and the device is at its desktop. Another
 // device logs in with that recovery key: the first device's key stops
 // counting. A third device logs in by the code a device that holds the
-// identity reads: both say the same number, and it takes the key. With no
-// network, nothing is made, not half an identity. Unloading the row takes its
-// pages away. Made-up keys only.
+// identity reads: both say the same number, and it takes the key, and the
+// standard kit's useMe and useApps follow at once (the desktop needs no
+// refresh). Signing out loads the page afresh, so nothing of the person stays
+// on a shared device. With no network, nothing is made, not half an identity.
+// Unloading the row takes its pages away. Made-up keys only.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -26,6 +28,7 @@ import { deviceModules } from "@pol/device";
 import { DidResolver, publicKeyOf, toMultikey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { standardSources } from "../../../ui/src/standard.ts";
 import type { UiIdentityService } from "../src/index.ts";
 
 const apps: App[] = [];
@@ -207,7 +210,16 @@ test("two devices: the new one shows a code, the other reads it, both say the sa
 
   await vi.waitFor(() => expect(receiving.receiving.getSnapshot().step).toBe("compare"), { timeout: 10_000 });
   expect(receiving.receiving.getSnapshot()).toMatchObject({ number: sent.number, did });
+  // What the desktop reads, subscribed to before the key is taken.
+  const kit = standardSources(fresh.ctx);
+  const heard = vi.fn();
+  kit.me.subscribe(heard);
+  kit.apps.subscribe(() => {});
+  expect(kit.me.getSnapshot().did).toBeUndefined();
   expect(await receiving.yes()).toBe(true);
+  expect(heard).toHaveBeenCalled();
+  expect(kit.me.getSnapshot().did).toBe(did);
+  await vi.waitFor(() => expect(kit.apps.getSnapshot()).toEqual(standardSources(fresh.ctx).apps.getSnapshot()));
   expect(fresh.identity().person.person.getSnapshot()?.did).toBe(did);
   expect(fresh.ctx.get("keys")?.did()).toBe(did);
   // The same signing key on both: linking stops no device.
@@ -215,6 +227,23 @@ test("two devices: the new one shows a code, the other reads it, both say the sa
   expect(toMultikey(publicKeyOf(held?.secret as Uint8Array))).toBe(holder.identity().person.person.getSnapshot()?.publicKey);
   left();
   stop();
+}, 30_000);
+
+test("signing out forgets the keys here and loads the page afresh at the desktop, so nothing of the person stays", async () => {
+  const { ctx, identity } = await device();
+  const me = identity();
+  await me.create.make("dee");
+  expect(await me.person.confirm(me.person.recoveryKey() as string)).toBe("saved");
+  const reload = vi.spyOn(globalThis.location, "reload").mockImplementation(() => {});
+  try {
+    expect(await me.person.signOut()).toBeUndefined();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(await me.load()).toBeUndefined();
+    expect(me.person.person.getSnapshot()).toBeUndefined();
+    expect(ctx.layout.panelInfo.getSnapshot().path).toBe("/");
+  } finally {
+    reload.mockRestore();
+  }
 }, 30_000);
 
 test("with no network a new identity says the city cannot be asked, and nothing is made", async () => {

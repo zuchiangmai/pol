@@ -58,6 +58,10 @@ const PAGES = {
   login: "shell.login",
 } as const;
 
+/** These pages' addresses: a way in that began on one of them ends at the desktop, not back on it. */
+const ADDRESSES = ["/new", "/new/key", "/receive", "/receive/scan", "/recover", "/give", "/link", "/login"];
+const ours = (from: string): boolean => ADDRESSES.includes(from.split(/[?#]/)[0] ?? "");
+
 /**
  * dsh's registry as this plugin meets hall.section. 设置 declares the place when it registers (its `children`) and
  * merges its type into dsh's SlotMap (packages/app-hall/src/model.ts); this package does not depend on 设置's, so the
@@ -153,8 +157,12 @@ function register(ctx: Context): void {
 
   const ready = { new: cell(false), key: cell(false), give: cell(false) };
   const asked = cell<Asked>({ step: "opening" });
-  /** Where 恢复密钥 leads once done: back to the upgrade's page when it was opened from there, else the desktop. */
+  /**
+   * Where 恢复密钥 leads once done: back to the upgrade's page when it was opened from there; else to the page 新建身份
+   * was opened from (a write that asked for an identity there), unless that was one of these pages; else the desktop.
+   */
   let after = "/";
+  let madeFrom = "/";
   /** The login page's opener and the identity it may be given, while the page is open. */
   let giving: { readonly to: Window; readonly origin: string; readonly did: string; readonly secret: Uint8Array } | undefined;
 
@@ -209,6 +217,7 @@ function register(ctx: Context): void {
     switch (at.activePanelId) {
       case PAGES.new:
         ready.new.set(false);
+        madeFrom = at.from !== undefined && !ours(at.from) ? at.from : "/";
         void create.opening().then((lead) => {
           if (!still()) return;
           if (lead) layout.go(lead);
@@ -218,7 +227,7 @@ function register(ctx: Context): void {
       case PAGES.key:
         ready.key.set(false);
         // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
-        after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : "/";
+        after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : at.from === "/new" ? madeFrom : "/";
         void person.readKeys().then(() => {
           if (!still()) return;
           if (person.person.getSnapshot()?.recovery !== "unsaved") layout.go(after);
