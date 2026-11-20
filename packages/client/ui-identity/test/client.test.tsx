@@ -159,7 +159,8 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   go("/receive");
   await vi.waitFor(() => expect(box.textContent).toContain("我有旧版的恢复密钥"));
   const choices = [...box.querySelectorAll(".id-choice b")].map((b) => b.textContent);
-  expect(choices).toEqual(["我可以用已登录的设备", "我无法用已登录的设备", "我有旧版的恢复密钥"]);
+  // No city's host here: the first way, which needs the city, says so.
+  expect(choices).toEqual(["我可以用已登录的设备 · 要联网", "我无法用已登录的设备", "我有旧版的恢复密钥"]);
   go("/");
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
   // Back from the upgrade's page: the desktop, not the upgrade's page again.

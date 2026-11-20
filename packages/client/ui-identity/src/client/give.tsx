@@ -151,11 +151,11 @@ function Viewfinder({
 }
 
 export function GivePage(props: GiveProps): ReactNode {
-  const { useReady, usePanelInfo } = props;
+  const { useReady, usePanelInfo, renderFactorySlot, back, t } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage title={props.t("连接新设备")} usePanelInfo={usePanelInfo} back={props.back}>
+    <IdentityPage title={t("连接新设备")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Give key={move} {...props} /> : null}
     </IdentityPage>
   );
@@ -183,7 +183,7 @@ function Give({ useGiving, useSaid, take, allow, cancel, lens, go, words, t }: G
 
 /** /link: the same question as the viewfinder's; without an identity here, where it is. */
 export function LinkPage(props: GiveProps): ReactNode {
-  const { useGiving, useCity, usePanelInfo, back, allow, cancel, appName, go, words, t } = props;
+  const { useGiving, useCity, usePanelInfo, renderFactorySlot, back, allow, cancel, appName, go, words, t } = props;
   const at = useGiving((g) => g);
   const city = cityName(
     useCity((c) => c.name),
@@ -191,7 +191,7 @@ export function LinkPage(props: GiveProps): ReactNode {
   );
   const app = appName() || city;
   return (
-    <IdentityPage title={t("连接新设备")} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={t("连接新设备")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="id-link">
         {at.step === "cut" ? (
           <>

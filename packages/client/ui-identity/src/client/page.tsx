@@ -1,15 +1,16 @@
 // The frame every identity page stands in: the parts library's shell page
-// (@pol/ui-kit/page-bar) with its bar (the way back, the seal, the page's
-// name) and the page's body under it. The places for the city's mark and the
-// city's line are the city's row's to fill (ui-city's factories city.bar and
-// city.line); until that row draws them, they are empty here, as on 日志.
+// (@pol/ui-kit/page-bar) under the city's bar and the city's line, which the
+// city's row draws as dsh Component Factories (ui-city's city.bar: the way
+// back, the seal, the page's name and the city's mark; city.line: how the way
+// to the city stands). Without that row the bar is the plain one, so the page
+// keeps its way back.
 //
 // Also what the row's registrations share (index.ts): the words of V0.2's
 // domains the pages say beside the identity's own (`t`, pol-identity), bound
 // by the locale so their translations apply; and the way back.
 
 import type { RegistrationStatus } from "@pol/device";
-import type { Source, SourceHook } from "@pol/ui";
+import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import type { PanelInfo } from "@pol/ui-layout";
 import { backTitle } from "@pol/ui-layout/back";
@@ -37,8 +38,8 @@ export interface Chrome {
 }
 
 /**
- * What a button that needs the city's answer is given (city.css .net): it is off while the city cannot be reached
- * (the standard kit's useLink), and while the directory has lost the identity on this device it asks for the
+ * What a button that needs the city's answer is given: it is off while the city cannot be reached and says so (the
+ * standard kit's useLink, `needsCity`), and while the directory has lost the identity on this device it asks for the
  * recovery key instead (ctx.registration).
  */
 // A type, not an interface: a registration's hooks are read as a record of sources.
@@ -50,17 +51,31 @@ export interface Net {
   readonly need: () => void;
 }
 
+/** A button's words while it needs the city's answer: ` · 要联网` after them while the city cannot be reached. */
+export const needsCity = (label: string, down: boolean, words: Words): string =>
+  down ? `${label} · ${words["pol-shell"]("要联网")}` : label;
+
 /** The city's name as the pages say it: 本城 while it has none. */
 export const cityName = (name: string, words: Words): string => name || words["pol-shell"]("本城");
 
 export interface IdentityPageProps {
   readonly title: string;
+  /** The standard kit's way to draw a component factory (dsh), for the city's bar and line. */
+  readonly renderFactorySlot: MainProps<object>["renderFactorySlot"];
   readonly usePanelInfo: SourceHook<PanelInfo>;
   readonly back: () => void;
   readonly children?: ReactNode;
 }
 
-export function IdentityPage({ title, usePanelInfo, back, children }: IdentityPageProps): ReactNode {
+export function IdentityPage({ title, renderFactorySlot, usePanelInfo, back, children }: IdentityPageProps): ReactNode {
   const label = usePanelInfo((info) => backTitle(info));
-  return <ShellPage bar={<PageBar title={title} picture={<Picture art="seal" />} back={{ label, go: back }} />}>{children}</ShellPage>;
+  const plain = <PageBar title={title} picture={<Picture art="seal" />} back={{ label, go: back }} />;
+  return (
+    <ShellPage
+      bar={renderFactorySlot("city.bar", { title, picture: { art: "seal" } }, { fallback: plain })}
+      line={renderFactorySlot("city.line", {})}
+    >
+      {children}
+    </ShellPage>
+  );
 }

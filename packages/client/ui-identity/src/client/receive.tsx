@@ -13,7 +13,7 @@ import type { MainProps, Source } from "@pol/ui";
 import { Qr } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Receiving } from "../model.ts";
-import { type Chrome, cityName, IdentityPage, type Net, type NetHooks, type Words } from "./page.tsx";
+import { type Chrome, cityName, IdentityPage, type Net, type NetHooks, needsCity, type Words } from "./page.tsx";
 
 // ---- 登录
 
@@ -24,27 +24,28 @@ export interface ReceiveFace extends Chrome, Net {
 
 export type ReceiveProps = MainProps<ReceiveFace, "pol-identity">;
 
-function Choice({ title, line, net, onClick }: { title: string; line: string; net?: boolean; onClick: () => void }): ReactNode {
-  // A way that needs the city's answer is off while the city cannot be reached, and says so (city.css .net).
+function Choice({ title, line, down = false, onClick }: { title: string; line: string; down?: boolean; onClick: () => void }): ReactNode {
   return (
-    <button className={net === undefined ? "id-choice" : "id-choice net"} type="button" disabled={net === false} onClick={onClick}>
+    <button className="id-choice" type="button" disabled={down} onClick={onClick}>
       <b>{title}</b>
       <span>{line}</span>
     </button>
   );
 }
 
-export function ReceivePage({ useUpgradable, useLink, useRegistration, need, usePanelInfo, back, go, words, t }: ReceiveProps): ReactNode {
+export function ReceivePage(props: ReceiveProps): ReactNode {
+  const { useUpgradable, useLink, useRegistration, need, usePanelInfo, renderFactorySlot, back, go, words, t } = props;
   const upgradable = useUpgradable((on) => on);
-  const up = useLink((link) => link !== "down");
+  // The first way needs the city's answer: off while the city cannot be reached, and it says so.
+  const down = useLink((link) => link === "down");
   const unregistered = useRegistration((r) => r.state === "unregistered");
   return (
-    <IdentityPage title={words.kernel("登录")} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div className="id-choices">
         <Choice
-          title={t("我可以用已登录的设备")}
+          title={needsCity(t("我可以用已登录的设备"), down, words)}
           line={t("用已登录的设备扫描二维码，快速登录")}
-          net={up}
+          down={down}
           onClick={() => (unregistered ? need() : go("/receive/scan"))}
         />
         <Choice title={t("我无法用已登录的设备")} line={words.kernel("使用恢复密钥登录")} onClick={() => go("/recover")} />
@@ -209,11 +210,11 @@ function Step({ at, props }: { at: Receiving; props: ScanProps }): ReactNode {
 }
 
 export function ScanPage(props: ScanProps): ReactNode {
-  const { useReceiving, useSaid, usePanelInfo, back, words, t } = props;
+  const { useReceiving, useSaid, usePanelInfo, renderFactorySlot, back, words, t } = props;
   const at = useReceiving((r) => r);
   const said = useSaid((s) => s);
   return (
-    <IdentityPage title={words.kernel("登录")} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <div>
         <div className="id-link">
           <Step at={at} props={props} />

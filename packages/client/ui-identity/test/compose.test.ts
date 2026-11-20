@@ -98,9 +98,8 @@ beforeAll(async () => {
 }, 40_000);
 
 afterAll(async () => {
-  // The city's hand-drawn status (packages/client/ui-city status.ts) draws again on timers it does not clear when it
-  // unloads; they run out while what was written reaches the host. Its rewrite (P2, the city's sheet and status)
-  // replaces them.
+  // What the devices wrote is still on its way to the host for a moment: stopping the host under it resets those
+  // connections (ECONNRESET in the log), so the writes are let reach it first.
   await new Promise((resolve) => setTimeout(resolve, 2000));
   for (const app of apps.reverse()) await app.dispose();
   host?.kill();

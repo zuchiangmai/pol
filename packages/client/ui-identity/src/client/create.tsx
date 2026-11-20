@@ -1,14 +1,14 @@
 // 新建身份 (/new): a handle, then the identity (create.ts). Whether the handle
 // is free is asked of the city a moment after the person stops typing; the
 // button goes on only for a handle the city said is free. While the city
-// cannot be asked the button stays off (it says 要联网 then, city.css .net):
+// cannot be asked the button stays off and says 要联网 (page.tsx needsCity):
 // nothing is made without its name. A device that holds an identity with no
 // name yet, left here part-way, only takes the name (继续).
 
 import type { MainProps, Source } from "@pol/ui";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { MakeFailure, NameCheck, Person } from "../model.ts";
-import { type Chrome, IdentityPage, type Net, type NetHooks } from "./page.tsx";
+import { type Chrome, IdentityPage, type Net, type NetHooks, needsCity } from "./page.tsx";
 
 /** How long after the last key the city is asked whether the handle is free. */
 const ASK_MS = 350;
@@ -62,12 +62,12 @@ function line(said: Said, t: T): { readonly text: string; readonly tone: string 
 }
 
 export function CreatePage(props: CreateProps): ReactNode {
-  const { usePerson, useReady, usePanelInfo, back, words, t } = props;
+  const { usePerson, useReady, usePanelInfo, renderFactorySlot, back, words, t } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   const held = usePerson((p) => p !== undefined);
   return (
-    <IdentityPage title={words.kernel("新建身份")} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={words.kernel("新建身份")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Form key={move} {...props} held={held} t={t} /> : null}
     </IdentityPage>
   );
@@ -85,7 +85,7 @@ function Form({
   words,
   t,
 }: CreateProps & { readonly held: boolean }): ReactNode {
-  // The button needs the city's answer: off while the city cannot be reached (city.css .net says 要联网 then).
+  // The button needs the city's answer: off while the city cannot be reached, and it says so.
   const down = useLink((link) => link === "down");
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const [name, setName] = useState("");
@@ -169,8 +169,8 @@ function Form({
       <p className={tone} aria-live="polite">
         {text}
       </p>
-      <button className="btn primary net" type="submit" disabled={!ok || down}>
-        {made ? t("继续") : words.identity("新建")}
+      <button className="btn primary" type="submit" disabled={!ok || down}>
+        {needsCity(made ? t("继续") : words.identity("新建"), down, words)}
       </button>
     </form>
   );

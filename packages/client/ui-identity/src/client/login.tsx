@@ -20,10 +20,10 @@ export interface LoginFace extends Chrome {
 export type LoginProps = MainProps<LoginFace, "pol-identity">;
 
 export function LoginPage(props: LoginProps): ReactNode {
-  const { useAsked, give, refuse, usePanelInfo, back, words, t } = props;
+  const { useAsked, give, refuse, usePanelInfo, renderFactorySlot, back, words, t } = props;
   const at = useAsked((a) => a);
   return (
-    <IdentityPage title={words.kernel("登录")} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {at.step === "alone" ? <p className="muted">{t("这一页由要登录的网站打开。")}</p> : null}
       {at.step === "none" ? <p className="muted">{t("这台设备上的这个网站没有身份。")}</p> : null}
       {at.step === "waiting" ? <p className="muted">{t("等待请求…")}</p> : null}

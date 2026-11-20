@@ -8,7 +8,7 @@
 import type { MainProps } from "@pol/ui";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { RecoverCheck } from "../recover.ts";
-import { type Chrome, IdentityPage, type Net, type NetHooks, type Words } from "./page.tsx";
+import { type Chrome, IdentityPage, type Net, type NetHooks, needsCity, type Words } from "./page.tsx";
 
 export interface RecoverFace extends Chrome, Net {
   readonly hooks: NetHooks;
@@ -77,8 +77,8 @@ function Form({ check, recover, go, useLink, useRegistration, need, words, t }: 
       />
       <p className="muted">{t("用恢复密钥登录后，这个身份在其他设备上会停用，之后从这台设备重新连接。")}</p>
       <div className="row">
-        <button className="btn primary net" type="submit" disabled={busy || down}>
-          {words.kernel("登录")}
+        <button className="btn primary" type="submit" disabled={busy || down}>
+          {needsCity(words.kernel("登录"), down, words)}
         </button>
       </div>
       <p className="muted id-status" aria-live="polite">
@@ -89,10 +89,10 @@ function Form({ check, recover, go, useLink, useRegistration, need, words, t }: 
 }
 
 export function RecoverPage(props: RecoverProps): ReactNode {
-  const { usePanelInfo, back, words, t } = props;
+  const { usePanelInfo, renderFactorySlot, back, words, t } = props;
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage title={words.kernel("登录")} usePanelInfo={usePanelInfo} back={back}>
+    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       <h2>{t("输入你的恢复密钥")}</h2>
       <p className="muted">{t("恢复密钥是恢复身份的必要密钥。")}</p>
       <Form key={move} {...props} />

@@ -3,9 +3,11 @@
 // Each identity screen, step and failure as the components draw it, under the
 // made-up data in screens/data.ts given as sources and actions: a change to
 // how a screen looks shows here, and its kept HTML is changed with it, on
-// purpose. A page is kept as its title and its body (the bar above it is the
-// same on every page, and kept once, page-bar.html); a sheet or a card as
-// itself. No spelling of the signing key is on any of them.
+// purpose. A page is kept as its title and its body; a sheet or a card as
+// itself. The bar above a page is the city's row's (ui-city's factory
+// city.bar, asked with the seal and the page's name, as the last test here
+// checks); drawn here as with that row away, the plain bar, kept once
+// (page-bar.html). No spelling of the signing key is on any of them.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,8 +36,12 @@ const { MeSheet } = await import("../src/client/me.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
 
+/** What the pages asked of the city's row's factories, in order: each one's name and props. */
+const asked: [string, unknown][] = [];
+
 afterEach(() => {
   document.body.replaceChildren();
+  asked.length = 0;
 });
 
 const t = domain("pol-identity");
@@ -53,9 +59,10 @@ const personOf = (held: typeof data.UNSAVED | undefined, name: string | null = d
     recovery: held.rotation ? "unsaved" : held.saved !== undefined ? "saved" : "elsewhere",
   };
 
-/** The standard kit as the page has it here: this city, the page at a key, opened from the desktop's link. */
-function kit(key: string | null = null) {
+/** The standard kit as the page has it here: this city, the page at a key, opened from the desktop's link; the city reached unless `down`. */
+function kit(key: string | null = null, down = false) {
   const standard = standardKit({
+    useLink: hookOf(down ? ("down" as const) : ("up" as const)),
     useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: [] }),
     usePanelInfo: hookOf({
       activePanelId: key,
@@ -70,6 +77,11 @@ function kit(key: string | null = null) {
       moved: true,
       y: 0,
     }),
+    // The city's row away: each factory draws its fallback.
+    renderFactorySlot: (name, props, options) => {
+      asked.push([name, props]);
+      return options?.fallback ?? null;
+    },
   });
   // What `main` gives a page as its owner: the address after the page's own (none here).
   return { ...standard, sub: "" };
@@ -129,10 +141,10 @@ const fill = (root: ParentNode, selector: string, value: string): void => {
 
 // ---- the pages
 
-function create(over: { held?: boolean; check?: NameCheck; make?: () => Promise<string> } = {}): ReactNode {
+function create(over: { held?: boolean; check?: NameCheck; make?: () => Promise<string>; down?: boolean } = {}): ReactNode {
   return (
     <CreatePage
-      {...kit()}
+      {...kit(null, over.down)}
       {...chrome}
       usePerson={hookOf(over.held ? personOf(data.UNSAVED) : undefined)}
       useReady={hookOf(true)}
@@ -200,8 +212,8 @@ const compare = (over: Partial<Extract<Receiving, { step: "compare" }>> = {}): R
 });
 
 const recover = recoverModel({ log: never, submit: never, resolveName: never, keep: never });
-function recovering(then: () => Promise<void>): ReactNode {
-  return <RecoverPage {...kit()} {...chrome} check={recover.check} recover={then} t={t} />;
+function recovering(then: () => Promise<void>, down = false): ReactNode {
+  return <RecoverPage {...kit(null, down)} {...chrome} check={recover.check} recover={then} t={t} />;
 }
 const recoverWith = (account: string, key: string) => (box: HTMLElement) => {
   fill(box, 'input[type="text"]', account);
@@ -295,6 +307,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "new-making": () => draw(create(), sent(data.NAME)),
   "new-failed": () => draw(create({ make: failed({ made: false, word: undefined, why: data.WHY }) }), sent(data.NAME)),
   "new-refused": () => draw(create({ make: failed({ made: true, word: "deny", why: "deny" }) }), sent(data.NAME)),
+  "new-offline": () => draw(create({ check: "unknown", down: true }), typed(data.NAME)),
   // 恢复密钥
   "key-learn": () => draw(key()),
   "key-record": () => draw(key(), (box) => press(box, "查看恢复密钥")),
@@ -330,6 +343,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   // 登录
   receive: () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(true)} t={t} />),
   "receive-plain": () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(false)} t={t} />),
+  "receive-offline": () => draw(<ReceivePage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} t={t} />),
   // 用手机扫码登录
   scan: () => draw(scan({ step: "code", url: data.CODE, until: NOW + 5 * 60_000 })),
   "scan-expired": () => draw(scan({ step: "expired" })),
@@ -341,6 +355,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "scan-refused": () => draw(scan(compare({ taking: true, refused: true }))),
   // 用恢复密钥登录
   recover: () => draw(recovering(never)),
+  "recover-offline": () => draw(recovering(never, true)),
   "recover-no-key": () => draw(recovering(never), recoverWith("", "")),
   "recover-bad-key": () => draw(recovering(never), recoverWith("", "p256:wrong")),
   "recover-no-account": () => draw(recovering(never), recoverWith("", data.KEY)),
@@ -428,3 +443,17 @@ for (const [name, drawn] of Object.entries(SCREENS)) {
     expect(html).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
   });
 }
+
+test("every identity page stands under the city's bar, with the seal and the page's name, and the city's line", async () => {
+  const pages = ["new", "key-learn", "receive", "scan", "recover", "give", "link-confirm", "login-alone"];
+  for (const name of pages) {
+    asked.length = 0;
+    const html = (await SCREENS[name]?.()) ?? "";
+    const title = /<h1>(.*?)<\/h1>/.exec(html)?.[1];
+    expect(title, name).toBeTruthy();
+    expect(asked, name).toEqual([
+      ["city.bar", { title, picture: { art: "seal" } }],
+      ["city.line", {}],
+    ]);
+  }
+});

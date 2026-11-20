@@ -208,7 +208,7 @@
   font: inherit;
   cursor: pointer;
 }
-.id-choice:hover {
+.id-choice:hover:not(:disabled) {
   border-color: var(--accent);
 }
 .id-choice b {

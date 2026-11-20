@@ -35,11 +35,11 @@ export type KeyProps = MainProps<KeyFace, "pol-identity">;
 type Step = "learn" | "record" | "check";
 
 export function KeyPage(props: KeyProps): ReactNode {
-  const { useReady, usePanelInfo, words } = props;
+  const { useReady, usePanelInfo, renderFactorySlot, back, words } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage title={words.kernel("恢复密钥")} usePanelInfo={props.usePanelInfo} back={props.back}>
+    <IdentityPage title={words.kernel("恢复密钥")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Flow key={move} {...props} /> : null}
     </IdentityPage>
   );
