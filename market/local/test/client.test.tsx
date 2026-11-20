@@ -14,10 +14,10 @@ import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
+import { framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Head, pack, unpack } from "../src/client/frame.ts";
@@ -80,8 +80,6 @@ function modelOf({ sends = "direct" as string | Error } = {}) {
   return { model, noted, placed, sent, asked, closed: () => closed, how: () => asked.at(-1) as LocalOpen };
 }
 
-const place = (): Place => ({ path: "", go: () => {}, to: () => {}, home: () => {} });
-
 /** The page's layer with `keys` saying who is on this device, the app handing `m` through the door, and the plugin. */
 async function up(m: LocalModel, keys: { did(): string | undefined }) {
   root = new Context();
@@ -89,14 +87,15 @@ async function up(m: LocalModel, keys: { did(): string | undefined }) {
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
+  const frame = await framed(root);
   await root.plugin(UiService);
   await root.plugin(client);
   expect(root.ui.has("local")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("local", m) }, "local"));
   await app;
   await vi.waitFor(() => expect(root?.ui.has("local")).toBe(true));
-  const box = root.ui.surface("local", place()) as HTMLElement;
-  document.body.append(box);
+  const { box } = frame;
+  frame.open("local");
   await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
   return { app, box };
 }
@@ -104,14 +103,15 @@ async function up(m: LocalModel, keys: { did(): string | undefined }) {
 test("the plugin comes up with the app's model, draws the page in main, puts it on 同网 while shown, and goes with the app", async () => {
   const fake = modelOf();
   const { app, box } = await up(fake.model, { did: () => ME });
-  expect(root?.slots.entriesOfSlot("main").map((e) => e.options.key)).toEqual(["local"]);
+  // Beside the shell's own pages (shell.*), the app's page under its name.
+  expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["local"]);
   await vi.waitFor(() => expect(box.querySelector("[data-people]")?.textContent).toBe("同一网络中暂无他人"));
   expect(fake.asked.map((how) => how.topic)).toEqual(["local"]);
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".ld")).toBeNull());
   expect(root?.ui.has("local")).toBe(false);
-  expect(root?.slots.entriesOfSlot("main")).toEqual([]);
+  expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "local")).toBe(false);
   expect(fake.closed()).toBe(1);
 });
 
