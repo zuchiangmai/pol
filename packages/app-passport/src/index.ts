@@ -109,6 +109,12 @@ export interface Passport {
    * join of theirs waits. Resolves to how they stand then; fails with what to say when the join cannot be signed.
    */
   ask(): Promise<Standing>;
+  /**
+   * Leaves a city the person lives in (specs/city.md "Residents": a record of their own that says they leave; it
+   * takes effect at once and ends every office they hold there). Signs nothing where they do not live. It needs the
+   * city's host, as every governance record does: fails with what to say when it cannot be reached.
+   */
+  leave(city: string): Promise<void>;
 }
 
 /**
@@ -211,7 +217,9 @@ export function apply(ctx: Context, config: Config): void {
   async function load(): Promise<void> {
     loading = true;
     const did = me();
-    // Every city the person has signed a join to is a page of the booklet, as in V0.2.
+    // Every city the person has signed a join to is a page of the booklet, as in V0.2, and so is every city the page
+    // keeps that they live in or wait for (ctx.places, zumind 0157).
+    for (const place of ctx.get("places")?.list() ?? []) if (place.standing !== undefined && place.standing !== "visitor") add(place.did);
     if (did) {
       try {
         for (const r of await ctx.store.query({ by: did, type: ROLE_TYPE, all: true })) {
@@ -423,7 +431,27 @@ export function apply(ctx: Context, config: Config): void {
     return taken;
   }
 
-  ctx.provide("passport", { joinWith, standing, ask } satisfies Passport);
+  async function leave(city: string): Promise<void> {
+    const did = me();
+    if (!did) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const town = await readCity(ctx.store, city);
+      if (!town.state.residents.has(did)) return;
+      const latest = town.chain.at(-1)?.cid;
+      const body: ValueMap = { who: did, kind: "resident", ok: false };
+      try {
+        await ctx.store.write({ type: ROLE_TYPE, key: `leave-${Date.now()}`, to: city, body, prev: latest ? [latest] : [] });
+        await load();
+        refresh();
+        return;
+      } catch (err) {
+        // The chain moved on in between (specs/city.md "The Chain"): read the latest and sign again, once.
+        if (!(err instanceof Error && "word" in err && err.word === "stale") || attempt > 0) throw err;
+      }
+    }
+  }
+
+  ctx.provide("passport", { joinWith, standing, ask, leave } satisfies Passport);
 
   /** V0.2's 扫码: an invitation is taken, a 身份码 is checked and opens 相遇; anything else is said under the field. */
   function scan(title = tPassport("扫码")): void {

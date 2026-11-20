@@ -5257,7 +5257,13 @@
   "0nz4u3fthci": "Language and data",
   "0weexcgwm5g": "The interface language, and how far each language is translated",
   "1m7w1kochit": "This device keeps {n, plural, one {# record} other {# records}}",
-  "19lov6ar847": "Can’t connect to the city. Try again when you’re online."
+  "19lov6ar847": "Can’t connect to the city. Try again when you’re online.",
+  "1p3ie270qi8": "{n}",
+  "250x3s58n4r": "Dot for something new",
+  "0dcdex7g6w5": "On this device",
+  "0v46uhqj2zy": "Leave this city…",
+  "12kf68bomr8": "Press again to leave {name}",
+  "1yaqo5ev8ka": "Press again to leave {name}; the city will have no coordinator"
  },
  "pol-identity": {
   "1ydbw6fmdka": "Comes along: ",
