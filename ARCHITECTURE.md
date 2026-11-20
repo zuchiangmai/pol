@@ -89,7 +89,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `device` 的 `VariableStore` | 变量库 | `ctx.env` |
 | `device-apps` | 名册：默认装加本人装卸 | `ctx.apps` |
 | `device` 的 `roster` | 本人对应用的选择跟着人走：把名册里本人选过的（装、卸、停、同意的许可）合成一条封给本人的记录（`me/box`，`sealed.ts`），别的设备收到后照着做（0163） | 无（函数插件，用 `ctx.apps`、`ctx.store`、`ctx.keys`） |
-| `device` 的 `RegistrationService` | 目录（PLC）里还有没有这台设备的身份：页面打开、钥匙解开、重新连上主机、主机对本人的一条记录回 `bad` 时问一次目录。没有了就重新注册：did:zu 是创世操作签名后的哈希，签名是确定性的，恢复密钥加这台设备的 Zu 钥匙算出同一条操作（`@pol/zu` 的 `genesisOf`）；设备还留着恢复密钥时自己做（`registering`），没有时等本人给（`unregistered`，`register`）。没注册好之前按住队列（`sync/held`），之前被回 `bad` 的重新排回去 | `ctx.registration` |
+| `device` 的 `RegistrationService` | 目录（PLC）里还有没有这台设备的身份：页面打开、钥匙解开、重新连上主机、主机对本人的一条记录回 `bad` 时问一次目录。没有了就重新注册：did:zu 是创世操作签名后的哈希，签名是确定性的，恢复密钥加这台设备的 Zu 钥匙算出同一条操作（`@pol/zu` 的 `genesisOf`）；设备还留着恢复密钥时自己做（`registering`），没有时等本人给（`unregistered`，`register`）。没注册好之前按住队列（`sync/held`），之前被回 `bad` 的重新排回去。给界面的：`status()`、`source`（同一个状态做成的源，界面插件原样放进 `hooks`）、`register`、`need` | `ctx.registration` |
 | `device` 的 `ViewService` | 应用把界面交给页面的门：把 `api` 交给随 pol 来的视图（`show`），或把数据树放进外壳打开的插槽（`register`）。按旧版 pol 打的应用包还写着它原来的名字 `slots`，装载时拒绝，写明它要由发布者重新打包 | `ctx.views` |
 | `device` 的 `CityService` | 应用看城的唯一窗口：在哪座城、本人的职务、谁任什么职 | `ctx.city` |
 | `device` 的 `ClockService` | 时间；隔间里没有时钟 | `ctx.clock` |

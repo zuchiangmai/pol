@@ -33,6 +33,7 @@
 // the host keeps then is not this service's to say yet.
 
 import { refusal } from "@pol/app-kit";
+import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { genesisOf, type PlcOperation, recordCid, rotationKey, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -198,6 +199,18 @@ export class RegistrationService extends Service {
   status(): RegistrationStatus {
     return this.w.status;
   }
+
+  /**
+   * The same as a source (app-kit Source), for an interface plugin to hand its components as it is
+   * (`inject: () => ({ hooks: { registration: ctx.registration.source } })` gives them `useRegistration`).
+   */
+  readonly source: Source<RegistrationStatus> = {
+    getSnapshot: () => this.w.status,
+    subscribe: (listener) => {
+      const off = this.home.on("registration/status", listener);
+      return () => void off();
+    },
+  };
 
   /**
    * Asks the directory about the identity on this device, and puts it back when it is missing and the device holds
