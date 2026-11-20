@@ -27,24 +27,6 @@
     "was": "apps/web/src/main.ts"
   },
   {
-    "file": "packages/client/ui-desk/src/",
-    "rule": "hand-dom",
-    "why": "桌面（顶栏、磁贴、添加应用）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「桌面」用 React 重写",
-    "was": ["apps/web/src/shell/desk.ts", "apps/web/src/main.ts"]
-  },
-  {
-    "file": "packages/client/ui-desk/src/index.ts",
-    "rule": "render-view",
-    "why": "应用放进 home.apps 的数据树还由 renderView 画，从 main.ts 搬来；P2「桌面」、P5b 换成 TreeView",
-    "was": "apps/web/src/main.ts"
-  },
-  {
-    "file": "packages/client/ui-desk/src/index.ts",
-    "rule": "ctx-ui",
-    "why": "磁贴上的数和点经 ctx.ui 的 signals、onSignals 读，从 main.ts 搬来；P2「桌面」改成源",
-    "was": "apps/web/src/main.ts"
-  },
-  {
     "file": "packages/client/ui-identity/src/",
     "rule": "hand-dom",
     "why": "身份各页（欢迎和延续、新建、接收和扫码、找回、交出、连接、登录、「我」、保存恢复密钥的卡片）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「身份」用 React 重写",

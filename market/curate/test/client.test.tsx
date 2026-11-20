@@ -93,13 +93,13 @@ test("the plugin comes up with the app's model, draws 策展 in main, says a ref
   expect(box.querySelector(".cu-rail .cu-switch b")?.textContent).toBe(data.CITY_NAME);
   await expect(face.pass([data.READING])).rejects.toThrow(/^Only coordinators and curators can/);
   // The tile's count is the model's, on the desktop's tile while the app hands it.
-  expect(root?.ui.signals().get("curate")?.waiting).toBe(3);
+  expect(root?.ui.tile("curate").getSnapshot()?.waiting).toBe(3);
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".cu")).toBeNull());
   expect(root?.ui.has("curate")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "curate")).toBe(false);
-  expect(root?.ui.signals().has("curate")).toBe(false);
+  expect(root?.ui.tile("curate").getSnapshot()).toBeUndefined();
 });
 
 /** A registry another app fills 策展's places with, and declares its own in. */

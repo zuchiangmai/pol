@@ -49,7 +49,7 @@ export const APPS: readonly DeskApp[] = [
   // Installed and turned off: no tile.
   app("plaza", "广场", "p-orchestra", "blue", { enabled: false }),
   // Its listing says it has no tile: opened from another app's page.
-  app("hack", "黑客松", "p-theatre", "ink", { desk: false }),
+  app("live", "现场", "p-theatre", "ink", { desk: false }),
 ];
 
 /** What each app says on its tile, by its name. */

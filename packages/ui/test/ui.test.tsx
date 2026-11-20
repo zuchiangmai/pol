@@ -268,14 +268,14 @@ test("a model's tile goes on its app's tile while the app hands it, and comes of
   const tile = cell<Tile>({ waiting: 2, label: "2 场待审核" });
   const running = app("board", { sources: {}, tile });
   await running;
-  expect(root.ui.signals().get("board")).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
+  expect(root.ui.tile("board").getSnapshot()).toEqual({ waiting: 2, label: "2 场待审核", unread: false });
   let told = 0;
-  root.ui.onSignals(() => told++);
+  root.ui.tile("board").subscribe(() => told++);
   tile.set({ unread: true });
-  expect(root.ui.signals().get("board")).toEqual({ waiting: 0, label: "", unread: true });
+  expect(root.ui.tile("board").getSnapshot()).toEqual({ waiting: 0, label: "", unread: true });
   expect(told).toBeGreaterThan(0);
   await running.dispose();
-  expect(root.ui.signals().has("board")).toBe(false);
+  expect(root.ui.tile("board").getSnapshot()).toBeUndefined();
 });
 
 test("a view that came with pol and was not rewritten yet is drawn in main under its app's name, and goes when its app unloads", async () => {

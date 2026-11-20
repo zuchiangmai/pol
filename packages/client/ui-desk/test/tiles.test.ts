@@ -71,7 +71,7 @@ test("the tiles V0.2 drew only for the people who run the city follow the person
 });
 
 test("the apps V0.2 kept off the desktop say so in their package.json, and have no tile here either", () => {
-  expect(["hack", "live", "sola", "tape"].map((name) => hasTile(shipped(name)))).toEqual([false, false, false, false]);
+  expect(["live", "sola", "tape"].map((name) => hasTile(shipped(name)))).toEqual([false, false, false]);
   expect(["events", "archive", "plaza", "health"].map((name) => hasTile(shipped(name)))).toEqual([true, true, true, true]);
   expect(hasTile({})).toBe(true);
 });

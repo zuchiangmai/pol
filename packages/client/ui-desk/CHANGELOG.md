@@ -2,6 +2,14 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-21
+
+- 桌面照 dsh 式重写（P2，zumind 0160）：界面插件在 `src/client/`（行的模块 `@pol/ui-desk/client`），页面是只拿 props 的组件，登记进 `main`，键照旧 `shell.home`，地址 `/`。数据只以源到组件：标准钩子 `useApps`（装着哪些应用、名字）、`useCity`（本人在城里的身份，给谁用的磁贴等城读到再画）、`useMe`、`useTile`（应用在磁贴上说的话，按应用分开）；这一行自己的两个源在 `src/desk.ts`：各应用的图标、颜色、出没出错、给谁用、有没有磁贴（没变的应用保持同一个对象），和别人发布的应用放进 `home.apps` 的数据树（只在桌面显示、有人登录时画，用 `TreeView` 画；画不了的树写成出了什么错，不拖垮整个桌面）。都只读本机。
+- 顶栏中间是 `ui-city` 的组件工厂 `city.button`（`renderFactorySlot("city.button", {})`），桌面不 import 它，它不在时那里什么都不画、本人的印记照样靠右。顶栏末端本人的印记照旧由桌面画（`useMe`），按下请 `ui-identity` 打开关于本人的弹纸（`openMe`，它还没有时用 `meSheet(did)`）；保存恢复密钥的卡片改由 `ui-identity` 自己叠在页面上，桌面不再画。桌面不再调 `ui-city` 的服务，也不再自己把钥匙装进内核。城按钮本身的样子从桌面的样式里删掉（在 `ui-city` 的 `city.css`），桌面只管它在顶栏里的摆法。过渡：V0.2 留下身份的人打开桌面时还由桌面请 `ui-identity` 带去升级页（`toUpgrade`），P2「身份」接手后删。
+- 有意改的样子（`test/screens/` 同一提交里改）：每块磁贴加 `type="button"`；印记按钮也加 `type="button"`；城按钮由 `ui-city` 画，它的 `type="button"` 写在最前；不给这个人的磁贴不再画成 `hidden` 的按钮，干脆不画；保存恢复密钥的卡片不在桌面的 HTML 里了（`ui-identity` 叠在页面上）。
+- 删掉：手写 DOM 的 `src/index.ts`（`home`、`top`、`tile`、`appTiles`、`addTile`、`slotBox`，`DomPage`、`renderView`、`ctx.ui` 的调用）、`src/marks.ts`、`src/tiles.css`；`apps/web/src/desk.css` 里只有桌面用的规则搬进 `src/client/desk.css`。应用的图标和颜色的换算搬成 `src/mark.ts`（不碰 DOM）。豁免表里桌面的三行删掉。
+- 测试：对象层 `test/desk.test.ts`，组件 `test/page.test.tsx`（假的源；一个应用的数变了只有它的磁贴重画），界面插件 `test/client.test.tsx`（布局框架下登记、`useTile`、城按钮、`home.apps`、卸载），每一屏 `test/screens.test.tsx`；组合测试在 `apps/cli/test/desk.test.tsx`。
+
 ## 0.1.1 — 2026-11-21
 
 - 没有身份时桌面就是访客的桌面，上面不盖欢迎层；要签东西时由 `ui-identity` 问（负责人 2026-11-20：「改成需要時才問」）。旧版留下身份的人照旧先去升级页（`identity.toUpgrade()`）。

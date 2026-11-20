@@ -69,6 +69,8 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     useName: KeyedSnapshotSelectorHook<string>;
     /** An address an <img>, <audio> or <a> can show for a file (`useFile(cid, mediaType)`); undefined until it can be had. */
     useFile: (cid: string, type: string) => string | undefined;
+    /** What an app says on its desktop tile (`useTile(app's name)`): a count, its line, a dot; undefined when it says nothing. */
+    useTile: KeyedSnapshotSelectorHook<TileNow>;
     /** Where the page is: the address, the page it is, the move it came by (dsh's usePanelInfo). Given by ui-layout. */
     usePanelInfo: SnapshotSelectorHook<PanelInfo>;
     /** Moves to an address of this page, as a link in the page would: pol's (/workshop) or V0.2's (/events/abc). Given by ui-layout. */
@@ -132,6 +134,17 @@ export interface AppEntry {
   readonly title: string;
   readonly publisher: string;
   readonly enabled: boolean;
+}
+
+/**
+ * What an app says on its desktop tile: how many things wait for the person (`waiting`, with the tile's own line
+ * `label`), and whether something is not yet seen (`unread`). From the app's model (its `tile` source), or from what a
+ * view not rewritten yet told V0.2's os (os.waiting, os.unread).
+ */
+export interface TileNow {
+  readonly waiting: number;
+  readonly label: string;
+  readonly unread: boolean;
 }
 
 /** How the way to the city's host stands (packages/device link.ts). */

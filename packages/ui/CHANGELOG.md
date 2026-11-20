@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.102 — 2026-11-21
+
+- 标准钩子加按键的 `useTile(应用名)`：一个应用在桌面磁贴上说的话（`TileNow`：`waiting`、`label`、`unread`），来自它的模型的 `tile` 源，或还没迁的视图经 `os.waiting`、`os.unread` 说的；每个应用一个源，别的应用说了新的，它的快照不变。`UiService` 去掉只有桌面用的 `signals()`、`onSignals()`，换成 `tile(name)`（就是这个源）。`@pol/ui/testing` 的 `standardKit` 给 `useTile` 默认值（什么都没说）。
+- 一个应用既有模型的 `tile` 又有旧视图经 `os.waiting`、`os.unread` 说的话时，磁贴以模型的为准，旧视图说的不进；应用卸了，它的 `useTile` 回到 `undefined`（`test/signals.test.tsx`）。等助手、策展迁成模型，`UiService` 里从 `os.waiting`、`os.unread` 进来的那一半由 P6 删。
+
 ## 0.1.101 — 2026-11-21
 
 - 语言包去掉睡眠的域 `sleep`（V0.2 的原文目录 `catalog.json`、`meta.json`、`added.json` 和 15 门语言包）：负责人 2026-11-21 定睡眠不做了（zumind 0167），没有别的代码说这个域的句子。记录种类的说法（`perm.js`、`os` 域的「睡眠」）留着：`sleep/*` 记录还在。

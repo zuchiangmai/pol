@@ -15,6 +15,7 @@ export type {
   Source,
   SourceHook,
   StandardSourceBinding,
+  TileNow,
   UiRenderer,
 } from "./dsh.ts";
 export { type AppSignal, type OsCity, type OsCityWindow, type OsRole, type SheetMount, shortName, signalled, type ViewOs } from "./os.ts";
