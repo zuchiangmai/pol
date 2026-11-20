@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.106 — 2026-11-21
+
+- 删掉日志的旧视图 `views/log`（`view.jsx`、`flows.js` 的三张拼 HTML 的纸、`page.js`、样式）和它的测试：日志由 `@pol/app-log/client` 照 dsh 式画（P3），样式搬到那里。`@pol/ui/perm` 的类型加上 `kindOf`（一类记录说成一个词），日志的界面插件用它。`added.json` 去掉日志里没人再说的「旧版」（0165 以后不画旧版标记）；`hant-words.ts` 不删没有来源的条目，英文和繁体包里的那一条留着。
+
 ## 0.1.105 — 2026-11-20
 
 - 删掉录制的旧视图 `views/tape`（它的页、`flows.js`、`lib/ev.js`、`lib/tape.js`）和它的测试：录制由 `@pol-market/tape/client` 照 dsh 式画（P4），样式 `tape.css` 搬进它自己的包。

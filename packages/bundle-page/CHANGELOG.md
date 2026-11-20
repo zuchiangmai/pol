@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.23 — 2026-11-21
+
+- 加一行 `app-log-ui`（`@pol/app-log/client`，日志的界面插件，等设备那一行 `app-log` 交出 `model.log` 才起来），模块表加上它。
+
 ## 0.1.22 — 2026-11-20
 
 - 模块表 `pageModules` 加一项 `@pol-market/tape/client`（录制的界面插件）：名册装上录制时在它旁边加界面那一行。

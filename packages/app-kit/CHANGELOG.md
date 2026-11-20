@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.77 — 2026-11-21
+
+- 删掉旧约定 `views/log`（`LogApi` 和它的类型）：日志的模型和类型在 `packages/app-log/src/model.ts`（P3）。
+
 ## 0.1.76 — 2026-11-20
 
 - 删掉旧约定 `views/tape`（`TapeApi`、`TR_LANGS`）：录制的模型和类型在 `market/tape/src/model.ts`（P4）。
