@@ -152,6 +152,21 @@ test("text and links work with no way to the city: what is written waits on the 
   expect(world().blocks.get(id)?.pending).toBe(false);
 });
 
+test("opened with no way to the city, the archive shows what this device holds and takes what is written, marked unsent", async () => {
+  const device = start(archive, { me: ADA, residents, now, offline: true });
+  device.seed(BOB, { type: "arc/item", key: "n1", to: CITY, body: { kind: "note", title: "上回的笔记", text: "上回的笔记\n正文" } });
+  const model = device.model<ArchiveModel>("archive");
+  await device.settle();
+  const w = model.sources.archive.getSnapshot();
+  expect(w.read).toBe(true);
+  expect(w.blocks.get(idOf(`${BOB}~n1`))).toMatchObject({ title: "上回的笔记", pending: false, may: { see: true } });
+  const topic = await model.newChannel("断网时建的");
+  const id = await model.addItem(topic, { kind: "text", body: "断网时写的" });
+  const now_ = model.sources.archive.getSnapshot();
+  expect(now_.chans.get(topic)?.pending).toBe(true);
+  expect(now_.blocks.get(id)).toMatchObject({ pending: true, body: "断网时写的" });
+});
+
 test("who may hide and delete: the author, the city's coordinators, the event's host hides; others' marks do not count", async () => {
   const { device, model, world, read } = open(ADA);
   await read();
