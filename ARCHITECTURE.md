@@ -71,7 +71,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `host-blobs` | 文件 | `ctx.blobs` |
 | `host-did` | 解析 DID | `ctx.did` |
 | `host-auth` | 请求认证与通行证 | `ctx.auth` |
-| `host-cities` | 城的钥匙、居民、协调者、城的名字，都从记录算；运营者在配置里写的名字和第一位协调者，由城签成记录（0141）；打开它运营的城的日志，公共类照配置 `public` | `ctx.cities` |
+| `host-cities` | 城的钥匙、居民、协调者、城的名字，都从记录算；运营者在配置里写的名字和第一位协调者，由城签成记录（0141）；打开它运营的城的日志，公共类照配置 `public`；城的 DID 文档里 `pol` 服务的地址和 zu:// 句柄照配置的 `endpoint`、`handle`，每次启动比一次，不一样就以城的轮换钥匙签一条更新，目录连不上不挡启动、加倍间隔再问；`zu-did` 对城的句柄回城的 DID（0157） | `ctx.cities` |
 | `host` 的 `SvcRegistry` | 服务注册表；每座城一份 | `ctx.svc` |
 
 ### 设备

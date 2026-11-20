@@ -33,9 +33,19 @@
 // own log (city-log.ts): the records written to the city whose class is one
 // of `public`. This row opens the log while it is loaded; a different list
 // fills the log again.
+//
+// A page keeps a city by its DID and finds its host through the directory
+// (zumind 0157): the city's DID document says the host's address (`endpoint`,
+// the `pol` entry) and the city's handle (`handle`, zu://<handle>). The
+// genesis carries both; on every start the city's latest operation is compared
+// with the config and, where they differ, the city signs one update with its
+// rotation key (city-did.ts). A directory that cannot be reached does not hold
+// the start: the host asks again later, waiting longer each time. While the
+// row is loaded, zu-did answers the city's DID for its handle.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
 import {
   bodyCid,
@@ -51,7 +61,9 @@ import {
   hasRole,
   INVITE_TYPE,
   type Invitation,
+  isHandle,
   nextAt,
+  normalizeHandle,
   type OfficeTerm,
   officeTerms,
   orderChain,
@@ -72,6 +84,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { alignCityDocument, DirectoryBusy } from "../city-did.ts";
 import { CLASS_NAME } from "../city-log.ts";
 import { deliver, type Stat } from "../deliver.ts";
 import type { PersonStore } from "../person.ts";
@@ -91,6 +104,8 @@ export interface CitiesConfig {
   readonly create: boolean;
   /** The origin of the city's domain, for its `pol` entry. */
   readonly endpoint: string | undefined;
+  /** The city's handle, such as polis.exe.xyz, lowercase: zu://<handle> in its DID document, and answered at zu-did. */
+  readonly handle: string | undefined;
   /** "open": the city admits every join at once; "manual": coordinators admit. The card's while it says none; coordinators change it after. */
   readonly admit: string;
   /** What the operator calls the city while it has no name; after that coordinators rename it (pol/card). Empty: no name from the config. */
@@ -132,6 +147,23 @@ function classes(fallback: readonly string[]): Field<string[]> {
     return v;
   };
 }
+
+/** A handle (specs/map.md), such as polis.exe.xyz; written lowercase, as a zu:// URI carries it. */
+function handle(): Field<string> {
+  const text = field.string();
+  return (value) => {
+    const v = text(value);
+    if (!isHandle(v)) throw new ConfigIssue(`${JSON.stringify(v)} is not a handle such as "polis.exe.xyz"`);
+    return normalizeHandle(v);
+  };
+}
+
+/** The first wait before asking an unreachable directory again, and the longest: each wait doubles the one before. */
+const DIRECTORY_RETRY_MS = 200;
+const DIRECTORY_RETRY_MAX_MS = 5 * 60_000;
+
+/** How the city's DID document was brought in line with the config (city-did.ts). */
+export type DocumentOutcome = "same" | "updated" | "refused" | "closed";
 
 /** The city's own record of what it is called (pol's type, zumind 0110): by the city, to the city, key "card". */
 export const CITY_CARD_TYPE = "pol/city";
@@ -226,6 +258,7 @@ export default class CitiesService extends Service {
     keyFile: field.optional(field.string()),
     create: field.boolean(false),
     endpoint: field.optional(field.string()),
+    handle: field.optional(handle()),
     admit: field.string("manual"),
     name: field.string(""),
     appoint: field.strings([]),
@@ -247,6 +280,8 @@ export default class CitiesService extends Service {
    */
   private readonly worked = new Map<string, Worked>();
   private closed = false;
+  /** How bringing the city's DID document in line ended; pending while the directory is asked again. */
+  private documented: Promise<DocumentOutcome> = Promise.resolve("same");
 
   constructor(
     ctx: Context,
@@ -254,6 +289,7 @@ export default class CitiesService extends Service {
       keyFile: undefined,
       create: false,
       endpoint: undefined,
+      handle: undefined,
       admit: "manual",
       name: "",
       appoint: [],
@@ -313,12 +349,70 @@ export default class CitiesService extends Service {
         },
       });
     }
+    const did = this.ctx.get("did");
+    if (did && this.config.handle !== undefined) yield did.handles.hold(this.config.handle, keys.did);
     this.ctx.logger("cities").info("operating %s (admission: %s)", keys.did, this.config.admit);
+    const stop = new AbortController();
     yield () => {
       this.closed = true;
+      stop.abort();
     };
     void this.queue(() => this.nameAtStart());
     if (this.config.appoint.length > 0) void this.queue(() => this.appointAtStart());
+    if (did)
+      this.documented = this.keepDocument(did.directory, keys, stop.signal).catch((err: unknown) => {
+        // Such as a rotation key in the key file that is not one.
+        const message = err instanceof Error ? err.message : String(err);
+        this.ctx.logger("cities").warn("the city's DID document was not brought in line with the config: %s", message);
+        return "refused" as const;
+      });
+  }
+
+  /**
+   * Brings the city's DID document in line with the config (city-did.ts): one
+   * update when they differ, nothing when they match. While the directory
+   * cannot be reached, asks again after DIRECTORY_RETRY_MS, doubling up to
+   * DIRECTORY_RETRY_MAX_MS, until it answers or the row is unloaded.
+   */
+  private async keepDocument(directory: string, keys: CityKeys, stop: AbortSignal): Promise<DocumentOutcome> {
+    const log = this.ctx.logger("cities");
+    const wish = { endpoint: this.config.endpoint, handle: this.config.handle };
+    if (wish.endpoint === undefined && wish.handle === undefined) return "same";
+    if (keys.rotation?.secret === undefined) {
+      log.warn("the city's key file has no rotation key: its DID document is left as it is");
+      return "refused";
+    }
+    const rotation = rotationKey(keys.rotation.curve, fromHex(keys.rotation.secret));
+    for (let wait = DIRECTORY_RETRY_MS; !this.closed; wait = Math.min(wait * 2, DIRECTORY_RETRY_MAX_MS)) {
+      try {
+        const sent = await alignCityDocument({ directory, did: keys.did, rotation, wish, stop });
+        if (!sent) return "same";
+        log.info(
+          "the city's DID document now gives %s",
+          [
+            ...(sent.changes.services ? [`the host ${wish.endpoint}`] : []),
+            ...(sent.changes.alsoKnownAs ? [`the handle ${wish.handle}`] : []),
+          ].join(" and "),
+        );
+        return "updated";
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (this.closed) break;
+        if (!(err instanceof DirectoryBusy)) {
+          log.warn("the city's DID document was not brought in line with the config: %s", message);
+          return "refused";
+        }
+        log.warn("the directory could not be reached to check the city's DID document (%s); asking again in %d ms", message, wait);
+        // Ended early when the row is unloaded.
+        await sleep(wait, undefined, { signal: stop }).catch(() => undefined);
+      }
+    }
+    return "closed";
+  }
+
+  /** How bringing the city's DID document in line with the config ended at this start; pending while the directory is asked again. */
+  documentSettled(): Promise<DocumentOutcome> {
+    return this.documented;
   }
 
   /** The card of the city this host operates: the pol/city record its path refers to now. */
@@ -493,6 +587,7 @@ export default class CitiesService extends Service {
     const { did: city, op } = await createGenesis({
       rotation: rotationKey("p256", rotationSecret),
       zuKeys: [secretKeySigner(secret).pub],
+      handles: this.config.handle === undefined ? [] : [this.config.handle],
       services,
     });
     // The directory may be starting too, as in the dev profile: try again for a few seconds.
