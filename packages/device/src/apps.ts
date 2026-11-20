@@ -294,7 +294,7 @@ export class AppsService extends Service {
       desk: listing.desk,
       enabled,
     };
-    if (this.installed(app.id)) this.unmount(app.id);
+    if (this.installed(app.id)) await this.unmount(app.id);
     this.waiting.delete(app.id);
     this.roster.apps = [...this.roster.apps.filter((a) => a.id !== app.id), app];
     this.roster.removed = this.roster.removed.filter((id) => id !== app.id);
@@ -316,7 +316,7 @@ export class AppsService extends Service {
     this.write();
     if (chosen) this.home.emit("apps/chosen");
     if (enabled) await this.mount({ ...app, enabled });
-    else this.unmount(id);
+    else await this.unmount(id);
   }
 
   async uninstall(id: string): Promise<void> {
@@ -330,7 +330,8 @@ export class AppsService extends Service {
   private drop(id: string): boolean {
     const app = this.installed(id);
     if (!app) return false;
-    this.unmount(id);
+    // Nothing starts it again here: what is gone goes on unloading by itself.
+    void this.unmount(id);
     this.roster.apps = this.roster.apps.filter((a) => a.id !== id);
     if (app.byDefault && !this.roster.removed.includes(id)) this.roster.removed.push(id);
     this.errors.delete(id);
@@ -393,7 +394,7 @@ export class AppsService extends Service {
         enabled: choice.enabled !== false,
       };
       if (JSON.stringify(next) === JSON.stringify(here)) continue;
-      this.unmount(id);
+      await this.unmount(id);
       this.roster.apps = this.roster.apps.map((a) => (a.id === id ? next : a));
       if (next.enabled) await this.mount(next);
     }
@@ -590,11 +591,26 @@ export class AppsService extends Service {
     else if (!entry?.innerFiber && !this.errors.has(app.id)) this.errors.set(app.id, "did not load");
   }
 
-  /** Takes the app's row away, and then its interface's: the interface has stopped by itself already, its model gone. */
-  private unmount(id: string): void {
+  /**
+   * Takes the app's row away, and then its interface's. The loader takes a row out at once and leaves its plugins to
+   * unload; what this returns settles once they have. A newer version's rows have the same plugin names: started
+   * before the older ones are gone, the newer app would show its view while the older one still does (the door lets a
+   * plugin show a view once) and provide its model beside the older one's. So whatever starts the app again waits.
+   */
+  private unmount(id: string): Promise<void> {
     const loader = this.loader;
-    if (loader?.store[rowId(id)]) loader.remove(rowId(id));
-    if (loader?.store[clientRowId(id)]) loader.remove(clientRowId(id));
+    if (!loader) return Promise.resolve();
+    const unloading: Promise<unknown>[] = [];
+    for (const row of [rowId(id), clientRowId(id)]) {
+      const entry = loader.store[row];
+      if (!entry) continue;
+      // The plugin the loader disposes: the row's outer fiber when it has one (a grant), which takes the inner one with it.
+      const fiber = entry.outerFiber ?? entry.innerFiber;
+      loader.remove(row);
+      // A plugin that failed has nothing more to unload; what it threw was kept when it came up (collect).
+      if (fiber) unloading.push(fiber.await().catch(() => undefined));
+    }
+    return Promise.all(unloading).then(() => undefined);
   }
 
   private read(): Roster {

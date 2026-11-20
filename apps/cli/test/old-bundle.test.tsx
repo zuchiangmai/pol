@@ -10,8 +10,11 @@
 // opening. The roster takes the newer package and the page draws the new
 // interface, with no reload. A newer package that asks for more than the
 // person agreed to waits for them: the page says so, with the way to the
-// workshop's card. An app not rewritten yet (an older package, no interface
-// row) is drawn by the React layer's old view, as before.
+// workshop's card. An app that follows a newer version while its page is
+// open: the older version's rows are gone before the newer ones start (the
+// same plugin names, one showing each), so nothing throws. An app not
+// rewritten yet (an older package, no interface row) is drawn by the React
+// layer's old view, as before.
 
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
@@ -196,6 +199,15 @@ test("an app's older package beside its new interface: no error, the interface w
   await apps?.follow([bulletin]);
   await loader.await();
   expect(apps?.installed(bulletin.id)).toMatchObject({ version: bulletin.version, error: undefined });
+  // The older package's showing went before the newer one showed: one showing, the new model's, which is provided.
+  const model = ctx.get("model.bulletin");
+  expect(model).toBeDefined();
+  expect(
+    ctx
+      .get("views")
+      ?.shown()
+      .filter((s) => s.view === "bulletin"),
+  ).toEqual([{ plugin: "bulletin", view: "bulletin", api: model }]);
   await vi.waitFor(() => expect(box.querySelector(".pol-page .bb-compose")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".pol-page .kit")).toBeNull();
 }, 30_000);
@@ -222,6 +234,38 @@ test("a newer package that asks for more than the person agreed to waits for the
   expect(way.textContent).toBe(tOs("前往工坊"));
   way.click();
   expect(ctx.layout.panelInfo.getSnapshot().path).toBe(`/workshop/app/${bulletin.id}`);
+}, 30_000);
+
+test("an app that follows a newer version while its page is open: no error, the newer model drawn, the older one's service and showing gone", async () => {
+  const { ctx, loader } = await start();
+  const apps = ctx.get("apps");
+  const bulletin = await listing("bulletin");
+  await apps?.install(bulletin, CITY, bulletin.grants);
+  await loader.await();
+  const box = mounted(ctx);
+  ctx.layout.go("/bulletin");
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .bb-compose")).not.toBeNull(), { timeout: 5000 });
+  const before = ctx.get("model.bulletin");
+  expect(before).toBeDefined();
+
+  // The same app at a newer version that asks for nothing more: the roster takes it while the page is open. Its
+  // plugin has the same name as the older one's, which shows the same view: the older one is gone first.
+  const code = `${bulletin.code}\n// newer`;
+  const newer: Listing = { ...bulletin, code, cid: codeCid(code), version: "9.9.9" };
+  await apps?.follow([newer]);
+  await loader.await();
+  expect(apps?.installed(bulletin.id)).toMatchObject({ version: "9.9.9", error: undefined });
+  const after = ctx.get("model.bulletin");
+  expect(after).toBeDefined();
+  expect(after).not.toBe(before);
+  expect(
+    ctx
+      .get("views")
+      ?.shown()
+      .filter((s) => s.view === "bulletin"),
+  ).toEqual([{ plugin: "bulletin", view: "bulletin", api: after }]);
+  expect(ctx.slots.entriesOfSlot("main").filter((e) => e.options.key === "bulletin")).toHaveLength(1);
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .bb-compose")).not.toBeNull(), { timeout: 5000 });
 }, 30_000);
 
 test("an app not rewritten yet, an older package with no interface row, is drawn by the React layer's view as before", async () => {
