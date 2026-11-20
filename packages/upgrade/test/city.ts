@@ -33,6 +33,8 @@ export interface OldCity {
   readonly ids: Record<string, string>;
   /** sha-256 hex → the file's bytes. */
   readonly files: Map<string, Uint8Array>;
+  /** The files of people's sites and cards, as V0.2 kept them under KEEP/sites/<id16>/<sha-256>. */
+  readonly sites: Map<string, { readonly owner: string; readonly bytes: Uint8Array }>;
   readonly roster: unknown;
 }
 
@@ -54,6 +56,7 @@ export async function oldCity(): Promise<OldCity> {
   const tags = new Map<string, string[]>();
   const ids: Record<string, string> = {};
   const files = new Map<string, Uint8Array>();
+  const sites = new Map<string, { owner: string; bytes: Uint8Array }>();
   const keep = (tag: string, rec: Rec): void => {
     // As server/state.py writes a line: json.dumps(ensure_ascii=False, separators=(",", ":")).
     tags.set(tag, [...(tags.get(tag) ?? []), JSON.stringify(rec)]);
@@ -135,6 +138,66 @@ export async function oldCity(): Promise<OldCity> {
       { type: "links", title: "主页", links: [{ title: "主页", url: "https://example.org/me" }] },
     ],
   });
+  // Names, on each person's me: tag: the resident asks for the curator's and is not given it; the founder gives one back.
+  await put(`me:${people.curator.id.slice(0, 16)}`, "handle-curator", people.curator, "id/handle", { name: "curator" });
+  await put(`me:${people.resident.id.slice(0, 16)}`, "handle-taken", people.resident, "id/handle", { name: "curator" });
+  await put(`me:${people.resident.id.slice(0, 16)}`, "handle-resident", people.resident, "id/handle", { name: "resident" });
+  await put(`me:${people.founder.id.slice(0, 16)}`, "handle-founder", people.founder, "id/handle", { name: "founder" });
+  await put(`me:${people.founder.id.slice(0, 16)}`, "handle-gone", people.founder, "id/handle", { name: "" });
+
+  // Sites. The curator's garden, published twice (the second replaces the first), with a picture and an avatar of
+  // their own; the resident's uploaded site; the founder's site, taken down.
+  const keepSite = (owner: OldPerson, text: string): { hash: string; size: number } => {
+    const bytes = utf8(text);
+    const h = toHex(sha256(bytes));
+    sites.set(h, { owner: owner.id, bytes });
+    return { hash: h, size: bytes.length };
+  };
+  const photo = keepSite(people.curator, "a picture on the curator's page");
+  const face = keepSite(people.curator, "the curator's face");
+  const garden = (title: string) => ({
+    plot: "",
+    kind: "garden",
+    files: { [`/media/${photo.hash}`]: { hash: photo.hash, mime: "image/png", size: photo.size } },
+    site: {
+      root: "home1",
+      pages: [
+        {
+          id: "home1",
+          title: "",
+          blocks: [
+            { id: "b1", type: "heading", props: { level: 1 }, content: [{ text: title }] },
+            { id: "b2", type: "image", props: { media: photo.hash, w: 640.4, h: 320 } },
+            { id: "b3", type: "pageLink", props: { pageId: "about1" } },
+          ],
+        },
+        { id: "about1", title: "关于", blocks: [{ id: "c1", type: "paragraph", content: [{ text: "一段话" }] }] },
+      ],
+      style: { theme: "polis" },
+    },
+  });
+  const first = await put(st, "tree-1", people.curator, "site/tree", garden("旧的"));
+  await put(st, "tree-2", people.curator, "site/tree", garden("你好"), [first]);
+  const index = keepSite(people.resident, "<!doctype html><title>mine</title>");
+  const style = keepSite(people.resident, "body { color: red }");
+  await put(`site:${people.resident.id.slice(0, 16)}`, "tree-static", people.resident, "site/tree", {
+    plot: "",
+    kind: "static",
+    files: {
+      "/index.html": { hash: index.hash, mime: "text/html", size: index.size },
+      "/style.css": { hash: style.hash, mime: "text/css", size: style.size },
+    },
+  });
+  await put(`site:${people.founder.id.slice(0, 16)}`, "tree-off", people.founder, "site/tree", { plot: "", off: true });
+  await put(st, "card-2", people.curator, "site/card", {
+    v: 1,
+    avatar: { file: { hash: face.hash, mime: "image/webp", size: face.size } },
+    direction: "做活动",
+    blocks: [
+      { type: "text", title: "最近在做", text: "测试" },
+      { type: "links", title: "主页", links: [{ title: "主页", url: "https://example.org/me" }] },
+    ],
+  });
   await put(`me:${people.resident.id.slice(0, 16)}`, "sealed", people.resident, "link/know", {}, [people.curator.id]);
 
   // A line whose signature does not verify: refused, not archived.
@@ -154,7 +217,7 @@ export async function oldCity(): Promise<OldCity> {
       { id: people.resident.id, roles: [] },
     ],
   };
-  return { city, people, tags, ids, files, roster };
+  return { city, people, tags, ids, files, sites, roster };
 }
 
 /** Writes the city as V0.2's KEEP folder; also a secret file the upgrade must not open. */
@@ -162,5 +225,9 @@ export function writeKeep(dir: string, city: OldCity): void {
   mkdirSync(join(dir, "files"), { recursive: true });
   for (const [tag, lines] of city.tags) writeFileSync(join(dir, `${encodeURIComponent(tag)}.jsonl`), lines.map((l) => `${l}\n`).join(""));
   for (const [hash, bytes] of city.files) writeFileSync(join(dir, "files", hash), bytes);
+  for (const [hash, { owner, bytes }] of city.sites) {
+    mkdirSync(join(dir, "sites", owner.slice(0, 16)), { recursive: true });
+    writeFileSync(join(dir, "sites", owner.slice(0, 16), hash), bytes);
+  }
   writeFileSync(join(dir, "deepseek.key"), "not a real key\n");
 }

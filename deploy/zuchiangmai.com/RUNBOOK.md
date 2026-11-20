@@ -40,6 +40,13 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    ```
 
    查：最后打出的 JSON 里 `lines`、`distinct` 不是 0；`byType` 里有 `ev/event`、`polis/sola` 这些类型；`heldBack` 是 V0.2 不给来访的人看的条数。它只打条数和类型名，不打内容。
+   再取园地网站和名片的文件（V0.2 给任何来访的人，按 `/sites/<身份号前 16 位>/<指纹>` 取，核过指纹才写）：
+
+   ```sh
+   node packages/upgrade/scripts/fetch-sites.mjs --origin https://zuchiangmai.com --keep <空跑目录>/KEEP
+   ```
+
+   查：打出的 JSON 里 `failed`、`mismatched` 是 0；`missing` 是 V0.2 自己也没有的文件。
 2. 【运营者】用**现在的** `export-roster.mjs` 导出名册（同「导入 V0.2 的数据」第 2 步，只是 `--keep` 指着 `<空跑目录>/KEEP`）：
 
    ```sh
@@ -156,7 +163,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 3. 【运营者】把导入用的副本和名册放到机器上，给服务用户读（只拷记录、文件和 did:webvh 的见证，不拷 V0.2 的钥匙）：
 
    ```sh
-   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/data/ /srv/pol-upgrade/v02/'
+   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="sites/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/data/ /srv/pol-upgrade/v02/'
    scp roster.json <PROD_SSH_HOST>:/tmp/roster.json
    ssh <PROD_SSH_HOST> 'sudo mv /tmp/roster.json /srv/pol-upgrade/roster.json && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade && sudo chmod -R go-rwx /srv/pol-upgrade'
    ```

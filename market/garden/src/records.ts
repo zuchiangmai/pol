@@ -8,7 +8,9 @@
 //               exact title (V0.2 allows an empty one for the home page and
 //               up to 200 characters), and `home` on the home page.
 //   site/card   key "card". Adds the avatar: a drawn one (style, seed) or a
-//               picture of the person's own (a file).
+//               picture of the person's own (a file); and what V0.2's card
+//               had besides (its direction, its blocks of text and links),
+//               which a card carried over from V0.2 keeps and signs again.
 //   site/index  key "site": one published version of the whole site, its
 //               home page, its pages in the contents' order (each by the CID
 //               of the page record it was published with), its style and
@@ -60,7 +62,19 @@ const Avatar: Schema<AvatarRecord> = {
   },
 };
 const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
-const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array(LinkBody, 8), avatar: s.optional(Avatar) });
+/** V0.2's card blocks (lib/card-core.ts): text { title, text } and links { title, links }. */
+const cardBlocks: Schema<readonly Readonly<Record<string, unknown>>[]> = {
+  is: (x): x is readonly Readonly<Record<string, unknown>>[] =>
+    Array.isArray(x) && x.length <= 20 && x.every((b) => isObj(b) && (b.type === "text" || b.type === "links")),
+};
+const CardBody = s.object({
+  name: s.text(40),
+  bio: s.string(400),
+  links: s.array(LinkBody, 8),
+  avatar: s.optional(Avatar),
+  direction: s.optional(s.string(200)),
+  blocks: s.optional(cardBlocks),
+});
 export type CardRecord = Infer<typeof CardBody>;
 export const Cards = record("site/card", CardBody);
 

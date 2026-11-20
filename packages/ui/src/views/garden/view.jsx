@@ -1515,7 +1515,8 @@ function Person({ api, owner, name, rest, tick }) {
   /* 我自己的、仅自己可见了的上传网页：服务器不再照路径给，按指纹取回来看，标明仅自己可见 */
   if (!rest[0] && hidden?.body.kind === "static") return <PlotFrame api={api} owner={owner} files={hidden.body.files} title={"/@" + name} mine />;
   if (rest[0] && plots.get(rest[0]) === "static") return <PlotFrame api={api} owner={owner} src={"/@" + name + "/" + rest[0] + "/" + rest.slice(1).join("/")} title={"/@" + name + "/" + rest[0]} />;
-  if (plots.get("") === "static") return <PlotFrame api={api} owner={owner} src={"/@" + name + "/" + rest.join("/")} title={"/@" + name} mine={owner.slice(0, 16) === api.short} />;
+  /* pol 的主机把上传网页放在 /.well-known/pol-garden/site/<名字>/ 下（packages/garden host.ts），每个回应都带 sandbox */
+  if (plots.get("") === "static") return <PlotFrame api={api} owner={owner} src={"/.well-known/pol-garden/site/" + encodeURIComponent(name) + "/" + rest.map(encodeURIComponent).join("/")} title={"/@" + name} mine={owner.slice(0, 16) === api.short} />;
   return <Reader api={api} gardenKey={owner} pageId={rest[0] || ""} tick={tick} base={"/@" + name} />;
 }
 

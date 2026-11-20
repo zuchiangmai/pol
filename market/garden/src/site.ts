@@ -16,7 +16,17 @@
 // meanwhile (pol's duty, not the app's: nothing here refuses for want of a
 // network).
 
-import { type AppContext, type Item, notYet as kitNotYet, Names, type PAGE_SERVICES, refusal, SITE_NAME, type Space } from "@pol/app-kit";
+import {
+  type AppContext,
+  type Item,
+  notYet as kitNotYet,
+  Names,
+  type PAGE_SERVICES,
+  readV02,
+  refusal,
+  SITE_NAME,
+  type Space,
+} from "@pol/app-kit";
 import type {
   Block,
   CardDraft,
@@ -184,17 +194,24 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
 
   const readOnce = async (): Promise<void> => {
     const view = await ctx.city.refresh();
-    const [cards, indexes, pages, space, names] = await Promise.all([
+    const [ownCards, ownIndexes, ownPages, space, names, v02] = await Promise.all([
       Cards.list(ctx.store, { to: view.did, key: "card" }),
       Indexes.list(ctx.store, { to: view.did, key: "site", all: true }),
       Pages.list(ctx.store, { to: view.did, all: true }),
       // The host may run without garden: the site is still written, only the name and the quota are missing.
       ctx.garden.mine().catch(() => undefined),
       view.me === undefined ? Promise.resolve([]) : Names.list(ctx.store, { to: view.did, by: view.me }),
+      readV02(ctx.store, view.did, []),
     ]);
+    // What the city keeps from V0.2 in its authors' place (packages/upgrade): a site and a card each author had, read
+    // as theirs until they sign it again, under the DID that continues them (or their stand-in, until they upgrade).
+    const cards = v02.with(Cards, ownCards).filter((c) => c.key === "card");
+    const indexes = v02.with(Indexes, ownIndexes).filter((i) => i.key === "site");
+    const pages = v02.with(Pages, ownPages);
     type Building = { card: Item<CardRecord> | undefined; indexes: Item<IndexRecord>[]; pages: Map<string, Item<PageRecord>[]> };
     const people = new Map<string, Building>();
-    const of = (did: string): Building => {
+    const of = (signer: string): Building => {
+      const did = v02.links.did(signer);
       const had = people.get(did);
       if (had) return had;
       const made: Building = { card: undefined, indexes: [], pages: new Map() };
@@ -455,7 +472,12 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
     const name = (draft.profile.name.trim() || plain(heading?.content).trim() || had?.name || handle()).slice(0, 40);
     const bio = (draft.profile.bio.trim() || had?.bio || "").slice(0, 400);
     const avatar = (draft.card.avatar ?? had?.avatar) as CardRecord["avatar"];
-    return { name, bio, links: had?.links ?? [], ...(avatar ? { avatar } : {}) };
+    // What V0.2's card had besides is kept as it was: 园地 does not edit it yet.
+    const kept = {
+      ...(had?.direction !== undefined ? { direction: had.direction } : {}),
+      ...(had?.blocks !== undefined ? { blocks: had.blocks } : {}),
+    };
+    return { name, bio, links: had?.links ?? [], ...(avatar ? { avatar } : {}), ...kept };
   };
   const cardChanged = (): boolean => {
     const had = personOf(me()).card?.body;

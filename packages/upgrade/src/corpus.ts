@@ -107,6 +107,11 @@ const SELF_TYPES: ReadonlySet<string> = new Set([
   "os/grant",
   "os/revoke",
 ]);
+/**
+ * Kept on the author's own tag, but public all the same: V0.2 answered anyone
+ * who asked which name a person holds (/hub/_name, the /@name address).
+ */
+const SHOWN_FROM_SELF: ReadonlySet<string> = new Set(["id/handle"]);
 /** Kinds V0.2 never held back, whatever their body says (server/hold.py CORE). */
 const CORE = ["ev/", "polis/", "id/", "os/"];
 
@@ -124,7 +129,8 @@ export function withheld(corpus: Corpus, items?: ReadonlyMap<string, ItemVerdict
   for (const r of corpus.records.values()) {
     const { type } = r.rec.e;
     if (type === "arc/block") blocks.set(r.id, r);
-    if (SELF_TYPES.has(type) || type.startsWith("health/") || r.tags.every((t) => t.startsWith("me:"))) out.set(r.id, "self");
+    if (SELF_TYPES.has(type) || type.startsWith("health/") || (!SHOWN_FROM_SELF.has(type) && r.tags.every((t) => t.startsWith("me:"))))
+      out.set(r.id, "self");
     else if (!CORE.some((c) => type.startsWith(c)) && bodyOf(r).hold !== undefined) out.set(r.id, "held");
   }
 
