@@ -1,0 +1,120 @@
+<dialog class="city-sheet" aria-label="切换城" open="">
+<span class="city-sheet-grip">
+</span>
+<div class="city-sheet-head">
+<h2>城</h2>
+</div>
+<div class="city-sheet-cities">
+<ul class="city-list">
+<li>
+<div class="city-pick on" aria-current="true">
+<svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
+<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(94 40% 88%)">
+</rect>
+<g fill="hsl(94 50% 30%)" shape-rendering="crispEdges">
+<rect x="2" y="2" width="1" height="1">
+</rect>
+<rect x="0" y="4" width="1" height="1">
+</rect>
+<rect x="4" y="4" width="1" height="1">
+</rect>
+<rect x="1" y="4" width="1" height="1">
+</rect>
+<rect x="3" y="4" width="1" height="1">
+</rect>
+</g>
+</svg>
+<span class="grow">测试城<span class="city-about">在清迈的一座城，欢迎来访</span>
+</span>
+<span class="chip">居民</span>
+<span class="city-check">✓</span>
+</div>
+</li>
+<li>
+<button class="city-pick" type="button">
+<svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
+<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(338 40% 88%)">
+</rect>
+<g fill="hsl(338 50% 30%)" shape-rendering="crispEdges">
+<rect x="1" y="0" width="1" height="1">
+</rect>
+<rect x="3" y="0" width="1" height="1">
+</rect>
+<rect x="0" y="1" width="1" height="1">
+</rect>
+<rect x="4" y="1" width="1" height="1">
+</rect>
+</g>
+</svg>
+<span class="grow">清迈</span>
+<span class="chip">居民</span>
+</button>
+</li>
+<li>
+<button class="city-pick" type="button">
+<svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
+<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(141 40% 88%)">
+</rect>
+<g fill="hsl(141 50% 30%)" shape-rendering="crispEdges">
+<rect x="0" y="0" width="1" height="1">
+</rect>
+<rect x="4" y="0" width="1" height="1">
+</rect>
+<rect x="1" y="0" width="1" height="1">
+</rect>
+<rect x="3" y="0" width="1" height="1">
+</rect>
+<rect x="2" y="0" width="1" height="1">
+</rect>
+<rect x="0" y="1" width="1" height="1">
+</rect>
+<rect x="4" y="1" width="1" height="1">
+</rect>
+<rect x="1" y="1" width="1" height="1">
+</rect>
+<rect x="3" y="1" width="1" height="1">
+</rect>
+<rect x="2" y="1" width="1" height="1">
+</rect>
+<rect x="0" y="2" width="1" height="1">
+</rect>
+<rect x="4" y="2" width="1" height="1">
+</rect>
+<rect x="1" y="2" width="1" height="1">
+</rect>
+<rect x="3" y="2" width="1" height="1">
+</rect>
+<rect x="2" y="2" width="1" height="1">
+</rect>
+<rect x="0" y="3" width="1" height="1">
+</rect>
+<rect x="4" y="3" width="1" height="1">
+</rect>
+<rect x="0" y="4" width="1" height="1">
+</rect>
+<rect x="4" y="4" width="1" height="1">
+</rect>
+<rect x="1" y="4" width="1" height="1">
+</rect>
+<rect x="3" y="4" width="1" height="1">
+</rect>
+<rect x="2" y="4" width="1" height="1">
+</rect>
+</g>
+</svg>
+<span class="grow">大理</span>
+<span class="chip">参观</span>
+</button>
+<button class="link city-drop" type="button" aria-label="从列表中移除 大理">×</button>
+</li>
+</ul>
+<form class="city-add">
+<input type="search" autocomplete="off" placeholder="城的名字或网址" aria-label="城的名字或网址">
+<button class="btn" type="submit">前往</button>
+</form>
+<p class="city-add-wrong">这个网址不是一座城</p>
+<ul class="city-list city-found" hidden="">
+</ul>
+</div>
+<button class="city-sheet-ok" type="button">确定</button>
+</dialog>
