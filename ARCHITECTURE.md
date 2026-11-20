@@ -318,7 +318,7 @@ zumind 0157。页面显示哪座城由地址定：页面自己的城（主机给
 
 ### 城的索引：按名字和网址找城
 
-目录（`https://plc.zuzalu.ink`，did:plc 的 fork）只按 DID 查文档、给出全部操作（`/export`），不存城的名字，也不搜（zumind 0016）。按名字找城的是目录旁边的另一个程序 `@pol/city-index`（zumind 0153），照 Bluesky 在 PLC 目录之外由 AppView 答 `app.bsky.actor.searchActors` 的分法：
+目录（正式 `https://plc.zuzalu.ink`、测试 `https://devplc.zuzalu.ink`，did:plc 的 fork）只按 DID 查文档、给出全部操作（`/export`），不存城的名字，也不搜（zumind 0016）。按名字找城的是目录旁边的另一个程序 `@pol/city-index`（zumind 0153），照 Bluesky 在 PLC 目录之外由 AppView 答 `app.bsky.actor.searchActors` 的分法：
 
 | 步 | 做什么 |
 |---|---|
