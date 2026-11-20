@@ -15,6 +15,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./client": "./src/client/index.ts",
     "./records": "./src/records.ts"
   },
   "devDependencies": {

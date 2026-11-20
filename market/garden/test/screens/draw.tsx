@@ -1,0 +1,209 @@
+// Draws 园地's page as its registration would, over the made-up data of
+// data.ts: the standard kit, the plugin's face with a model kept in memory and
+// made-up browser actions that say what they were asked, `t` for 园地's words.
+// For the screens and the page's tests; they pin the words to the source
+// (zh-Hans) and TZ to UTC.
+
+import { type Cell, cell } from "@pol/app-kit";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { GardenFace } from "../../src/client/face.ts";
+import { GardenPage } from "../../src/client/page.tsx";
+import { ReadPage } from "../../src/client/read.tsx";
+import type { Draft, Garden, GardenView, Opened, Published, Shown, Tree } from "../../src/model.ts";
+import * as data from "./data.ts";
+
+let roots: Root[] = [];
+/** Takes away what was drawn. */
+export async function unmount(): Promise<void> {
+  for (const root of roots) await act(async () => root.unmount());
+  roots = [];
+}
+
+export interface Shape {
+  readonly draft?: Draft;
+  readonly pub?: Published | null;
+  readonly shown?: Shown;
+  readonly hosted?: boolean;
+  readonly read?: boolean;
+  readonly mine?: Partial<GardenView>;
+  readonly uploads?: readonly Tree[];
+  readonly handle?: string;
+}
+
+const NONE: Shown = { kind: "", off: false, hidden: null };
+
+/** The snapshot the model would hand over, over `shape`. */
+export function gardenOf(shape: Shape): Garden {
+  const pub = shape.pub ?? null;
+  const me: GardenView = { status: "ok", owner: data.ME, site: null, card: null, profile: {}, plots: new Map(), ...shape.mine };
+  return {
+    me: data.ME,
+    short: data.ME,
+    read: shape.read ?? true,
+    handle: shape.handle ?? "ada",
+    hosted: shape.hosted ?? true,
+    busy: false,
+    shown: shape.shown ?? NONE,
+    pub,
+    mine: pub,
+    versions: data.VERSIONS,
+    uploads: shape.uploads ?? [],
+    lastUpload: shape.uploads?.[0] ?? null,
+    cardChanged: false,
+    sent: new Set(pub ? [pub.id] : []),
+    proofs: data.PROOFS,
+    people: new Map([[data.ME, me]]),
+    types: new Map(),
+    looking: new Set(),
+    canLook: true,
+    pref: { open: {} },
+  };
+}
+
+/** What the plugin hands the page, over `shape`: a model in memory, browser actions that say what they were asked. */
+export function faceOf(shape: Shape, asked: unknown[][] = []) {
+  const drafts: Cell<Draft> = cell(shape.draft ?? (data.DRAFT as unknown as Draft));
+  const garden: Cell<Garden> = cell(gardenOf(shape));
+  const note =
+    (name: string, answer: unknown = undefined) =>
+    async (...args: unknown[]) => {
+      asked.push([name, ...args]);
+      return answer;
+    };
+  const face: Omit<GardenFace, "hooks"> = {
+    async change(fn) {
+      asked.push(["change"]);
+      const d = drafts.getSnapshot();
+      drafts.set({ ...fn(d), rev: d.rev + 1 });
+    },
+    setHere: async () => {},
+    undo: async () => false,
+    redo: async () => false,
+    swapIn: note("swapIn") as GardenFace["swapIn"],
+    clearDraft: note("clearDraft") as GardenFace["clearDraft"],
+    useVersion: note("useVersion", true) as GardenFace["useVersion"],
+    takeTheirs: note("takeTheirs") as GardenFace["takeTheirs"],
+    templateWords: note("templateWords") as GardenFace["templateWords"],
+    setPref: note("setPref") as GardenFace["setPref"],
+    startGuide: note("startGuide") as GardenFace["startGuide"],
+    async publish() {
+      asked.push(["publish"]);
+      return { status: "done" as const };
+    },
+    send: note("send", true) as GardenFace["send"],
+    unpublish: note("unpublish", true) as GardenFace["unpublish"],
+    reshow: note("reshow") as GardenFace["reshow"],
+    showForm: note("showForm") as GardenFace["showForm"],
+    takeName: note("takeName") as GardenFace["takeName"],
+    resolve: async () => ({ kind: "" as const, id: "" }),
+    fillCard: note("fillCard") as GardenFace["fillCard"],
+    imageFrom: async () => {
+      throw new Error("no");
+    },
+    uploadSite: async () => {
+      throw new Error("no");
+    },
+    draftNow: () => drafts.getSnapshot(),
+    gardenNow: () => garden.getSnapshot(),
+    pick: note("pick", []) as GardenFace["pick"],
+    pickFolder: note("pickFolder", []) as GardenFace["pickFolder"],
+    shrink: async () => ({ src: data.PNG, w: 4, h: 3 }),
+    keepFile: note("keepFile", data.PHOTO) as GardenFace["keepFile"],
+    keepOriginal: async () => null,
+    siteFiles: async () => [],
+    readImport: async () => ({ draft: drafts.getSnapshot(), skipped: [] }),
+    staticPreview: async () => {
+      throw new Error("no");
+    },
+    dataUrl: async () => "",
+    copy: note("copy") as GardenFace["copy"],
+    copyBlocks: note("copyBlocks") as GardenFace["copyBlocks"],
+    download: (...args) => void asked.push(["download", ...args]),
+    // A QR code of the size the library makes, as data React draws.
+    qr: async () => ({ tag: "svg", attrs: { viewBox: "0 0 27 27" }, kids: [] }),
+    canShare: false,
+    share: note("share") as GardenFace["share"],
+    open: (...args) => void asked.push(["open", ...args]),
+    openAfter: (...args) => void asked.push(["openAfter", ...args]),
+    origin: "http://localhost:3000",
+    host: "localhost:3000",
+    mac: typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform),
+    arrive: () => () => {},
+  };
+  return { face, drafts, garden };
+}
+
+/** Lets what the page does a little later be done. */
+export const settle = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+};
+
+export const kit = () =>
+  standardKit({
+    useCity: hookOf({ did: data.CITY, name: "本城", loaded: true, resident: true, roles: [] }),
+    useFile: (cid: string) => (cid ? data.fileUrl(cid) : undefined),
+  });
+
+/** 园地's page at `sub`, as its registration draws it; what the test then does to it. */
+export async function page(
+  sub: string,
+  shape: Shape = {},
+  then?: (box: HTMLElement) => void | Promise<void>,
+  asked?: unknown[][],
+): Promise<HTMLElement> {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  const { face, drafts, garden } = faceOf(shape, asked);
+  const props = {
+    ...kit(),
+    ...face,
+    useDraft: hookOf(drafts),
+    useGarden: hookOf(garden),
+    useKeyboard: hookOf(0),
+    sub,
+    t: domain("garden"),
+  };
+  await act(async () => root.render(createElement(GardenPage, props as never)));
+  await settle();
+  if (then) {
+    await act(async () => then(box));
+    await settle();
+  }
+  return box;
+}
+
+/** A visitor's page at /@<sub>. */
+export async function reader(sub: string, opened: Opened | Error | "never"): Promise<HTMLElement> {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  const open = (name: string): Promise<Opened> => {
+    if (opened === "never") return new Promise(() => {});
+    if (opened instanceof Error) return Promise.reject(opened);
+    return Promise.resolve(name === "ada" ? opened : { owner: undefined, site: null });
+  };
+  const props = { sub, open, useFile: (cid: string) => data.fileUrl(cid), t: domain("os") };
+  await act(async () => root.render(createElement(ReadPage, props)));
+  await settle();
+  return box;
+}
+
+export const click = async (at: ParentNode, selector: string): Promise<void> => {
+  const el = at.querySelector(selector) as HTMLElement | null;
+  if (!el) throw new Error(`nothing at ${selector}`);
+  await act(async () => el.click());
+  await settle();
+};
+/** Clicks the button or link whose words are `text`. */
+export const press = async (at: ParentNode, text: string): Promise<void> => {
+  const el = [...at.querySelectorAll<HTMLElement>("button, a")].find((x) => (x.textContent ?? "").trim() === text);
+  if (!el) throw new Error(`no button ${text}`);
+  await act(async () => el.click());
+  await settle();
+};
