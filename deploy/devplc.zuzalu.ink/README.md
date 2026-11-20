@@ -15,6 +15,6 @@
 | 一个源 | nginx 听 8000：`/cities` 给索引（索引自己答 `Access-Control-Allow-Origin: *`，各测试城的页面从自己的源来问），其余给目录。平台的代理给 https |
 | 上线 | `deploy/devplc.zuzalu.ink/deploy.sh`：送 pol 的 HEAD，目录按 `PLC_COMMIT` 在机器上克隆、构建一次；`/srv/pol`、`/srv/plc` 指向在跑的那一份，数据库跨版本保留 |
 
-本机的钥匙要能 ssh 到 devplc 才跑得了 `deploy.sh`。机器建好那天（2026-11-20）进不去，和 polis2 一样，第一次是经平台的 HTTPS API 在机器里执行 `remote.sh` 装上的。
+本机的钥匙要能 ssh 到 devplc 才跑得了 `deploy.sh`：机器带标签 `zuzalu`，用只限这个标签的钥匙（见 `deploy/dev.zuchiangmai.com/README.md`）。机器建好那天（2026-11-20）还没有这把钥匙，第一次是经平台的 HTTPS API 在机器里执行 `remote.sh` 装上的。
 
 测试目录里的身份只在测试环境里有，正式目录里查不到；反过来也一样。
