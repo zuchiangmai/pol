@@ -5,6 +5,7 @@
 ## 0.1.81 — 2026-11-20
 
 - 删掉档案馆的旧视图 `views/archive`（和它的测试）：档案馆由 `@pol-market/archive/client` 照 dsh 式画（P4）。`test/tree/same-html.test.tsx` 不再画档案馆的数据树页（那一页删了）。
+- `v02/l10n/added.json` 的 `archive` 域删掉三句没人用的：「旧版」小标记和两句旧版说明（zumind 0165 以后界面不画）。生成的语言包不动（`scripts/hant-words.ts` 不删没有来源的条目）。
 
 ## 0.1.80 — 2026-11-20
 
