@@ -319,7 +319,7 @@ export function layerOf(ctx: Ctx): SolaApi {
         askLogin = false;
         login = await sola.call("state", {}).then(
           (st): Login => {
-            const a = st.account as Record<string, unknown> | undefined;
+            const a = st.account;
             return {
               on: st.on === true,
               broken: st.broken === true,
@@ -805,7 +805,7 @@ export function layerOf(ctx: Ctx): SolaApi {
       const sola = mustServe();
       mustManage(c);
       const got = await sola.call("login", { email: email.trim(), code: code.trim() });
-      const a = got.account as Record<string, unknown> | undefined;
+      const a = got.account;
       const account = a ? { id: String(a.id ?? ""), name: String(a.name ?? "") } : null;
       login = { on: true, broken: false, account };
       askLogin = true;
@@ -831,9 +831,7 @@ export function layerOf(ctx: Ctx): SolaApi {
       const sola = mustServe();
       if (!SID.test(group)) throw new Error("Social Layer 群组链接不正确");
       const got = await sola.call("pull", { group, ...(between ? { from: between.from, to: between.to } : {}) });
-      return (Array.isArray(got.events) ? got.events : [])
-        .map((x) => remoteOf(x as Record<string, unknown>, group))
-        .filter((x): x is SolaRemote => x !== undefined && here(c.id));
+      return got.events.map((x) => remoteOf(x, group)).filter((x): x is SolaRemote => x !== undefined && here(c.id));
     },
     async autoOn(c, f, settings) {
       mustReview(c);

@@ -1,7 +1,7 @@
 // The city's services the archive asks of its host (packages/host/SERVICES.md):
 // a link's card (svc.link), the design assistant (svc.ai: AI tidy, posters,
 // minutes) and speech to text (svc.stt). Each is optional for the archive: the
-// bridge is read afresh at every use (`get`), and undefined is a city that does
+// service is read afresh at every use, and undefined is a city that does
 // not run it now, for which the page shows V0.2's "not enabled" state.
 //
 // The design assistant's prompts and the checks of its answers are V0.2's
@@ -11,7 +11,7 @@
 // pol's ai takes text only), and fetching a card's picture (the link service
 // gives the picture's address, and nothing fetches it for the person).
 
-import { notYet, type ServiceBridge } from "@pol/app-kit";
+import { type AppServices, notYet } from "@pol/app-kit";
 import type { BlobRef, ValueMap } from "@pol/zu";
 
 /** What the page at a link says of itself. The picture is the address the page names; nothing fetches it. */
@@ -275,20 +275,21 @@ export function tidyClean(got: Map_, p: Map_): { items: Map_[] } {
 
 // ---------------------------------------------------------------- the services
 
-/** The archive's way to the city's services. `bridge` reads ctx["svc.<name>"] at each use; `resident` says whether the person lives in `city`. */
+/** The archive's way to the city's services. `svc` is the app's ctx, read at each use; `here` says who the person is and whether they live in the city. */
 export function servicesOf(
-  bridge: (name: "svc.ai" | "svc.link" | "svc.stt") => ServiceBridge | undefined,
+  /** The services, read when used: an optional one comes and goes while the app runs. */
+  svc: Partial<Pick<AppServices, "svc.ai" | "svc.link" | "svc.stt">>,
   here: () => { readonly did: string; readonly resident: boolean },
 ): ArchiveServices {
   const ask = async (messages: { role: string; content: string }[], max: number, think: boolean): Promise<Map_> => {
-    const ai = bridge("svc.ai");
+    const ai = svc["svc.ai"];
     if (!ai) throw new Error(NO_AI);
-    const answer = await ai.call("chat", { messages: messages as unknown as ValueMap[], json: true, max, think });
-    return aiJson(String(answer.text ?? ""), answer.cut === true);
+    const answer = await ai.call("chat", { messages, json: true, max, think });
+    return aiJson(answer.text, answer.cut);
   };
   return {
     async card(url) {
-      const link = bridge("svc.link");
+      const link = svc["svc.link"];
       if (!link) return null;
       const got = await link.call("card", { url });
       const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
@@ -302,7 +303,7 @@ export function servicesOf(
     },
     policy(city) {
       const view = here();
-      return { on: bridge("svc.ai") !== undefined && city !== "" && city === view.did && view.resident, vision: false };
+      return { on: svc["svc.ai"] !== undefined && city !== "" && city === view.did && view.resident, vision: false };
     },
     async design(payload) {
       const p = isMap(payload) ? payload : {};
@@ -316,15 +317,15 @@ export function servicesOf(
     async translate() {
       throw notYet(NO_TAPES);
     },
-    transcribing: () => bridge("svc.stt") !== undefined && here().resident,
+    transcribing: () => svc["svc.stt"] !== undefined && here().resident,
     async transcribe(recording) {
-      const stt = bridge("svc.stt");
+      const stt = svc["svc.stt"];
       if (!stt) throw new Error(NO_STT);
       const { job } = await stt.call("start", { ref: recording.ref, mime: recording.mime });
       return String(job);
     },
     async transcript(job) {
-      const stt = bridge("svc.stt");
+      const stt = svc["svc.stt"];
       if (!stt) throw new Error(NO_STT);
       const got = await stt.call("get", { job });
       return {

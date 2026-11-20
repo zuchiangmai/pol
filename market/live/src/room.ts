@@ -426,7 +426,7 @@ export function roomOf(ctx: Ctx): LiveRoom {
           max: OUT_TOKENS,
           think: false,
         });
-        const answer = answerOf(typeof got.text === "string" ? got.text : "");
+        const answer = answerOf(got.text);
         const body = answer ? merge(viewOf(e), answer, sent, out.length, ctx.clock.now()) : undefined;
         if (body) {
           const { agree, ...rest } = body;

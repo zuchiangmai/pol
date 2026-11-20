@@ -356,7 +356,7 @@ export function echoOf(ctx: Ctx): EchoApi {
       const others = [...(read?.titles ?? [])].filter(([id]) => id !== e.id).map(([, title]) => title);
       const messages = suggestPrompt(e, plan.terms ?? [], read?.speakers.get(e.id) ?? [], others);
       const answer = await ai.call("chat", { messages, max: 800, think: true });
-      return queriesOf(typeof answer.text === "string" ? answer.text : "");
+      return queriesOf(answer.text);
     },
     addLink: needsService,
     saveSettings: needsService,

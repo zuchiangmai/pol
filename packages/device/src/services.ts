@@ -11,7 +11,7 @@
 // before installing it; there is one circle of plugins (0131).
 
 import { appSurface } from "@pol/boot/sandbox";
-import type { Cid, Description, ValueMap } from "@pol/zu";
+import { argsOf, type Cid, type Description, retOf, type ValueMap, valueProblem } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import { LinkError } from "./link.ts";
 import { VERSION } from "./version.ts";
@@ -50,6 +50,29 @@ export interface SvcBridge {
   /** The description, when the source has it. */
   readonly description: Description | undefined;
   call(call: string, input: ValueMap): Promise<ValueMap>;
+}
+
+/**
+ * A call through a source that has its description, checked against it on both sides (specs/svc.md "A Call"): an
+ * input that does not follow `args` fails with `bad` before anything is sent, and an output that does not follow
+ * `ret` fails with `broken`, since the source is wrong. So what reaches an app has the shape the description states,
+ * whichever source answered, and the types an app is written against (app-kit CityServices) hold. A source without
+ * its description, or a call the description does not have, is passed on as it is: the source answers for it.
+ */
+export async function checkedCall(service: string, bridge: SvcBridge, call: string, input: ValueMap): Promise<ValueMap> {
+  const d = bridge.description;
+  const known = d !== undefined && Object.hasOwn(d.calls, call);
+  if (known) {
+    const bad = valueProblem(argsOf(d, call), input);
+    if (bad) throw new ServiceError(service, call, "bad", 0, `${service}/${call}: ${bad}`);
+  }
+  const output = await bridge.call(call, input);
+  if (known) {
+    const wrong = valueProblem(retOf(d, call), output, "output");
+    if (wrong)
+      throw new ServiceError(service, call, "broken", 0, `${service}/${call} gave an output its description does not allow: ${wrong}`);
+  }
+  return output;
 }
 
 export type SourceKind = "city" | "local" | "app";
@@ -166,7 +189,7 @@ export class ServiceTable extends Service {
       name: bridge.name,
       spec: bridge.spec,
       description: bridge.description,
-      call: (call, input) => bridge.call(call, input),
+      call: (call, input) => checkedCall(name, bridge, call, input),
       [appSurface]: ["call"],
     };
     const fiber = this.home.plugin({

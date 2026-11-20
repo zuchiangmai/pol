@@ -194,10 +194,7 @@ test("speech to text: started with the recording's blob reference, then asked af
   const stt: FakeService = async (call, input) =>
     call === "start" ? { job: "j1" } : input.job === "j1" ? { done: true, text: "大家好", tokens: [] } : { done: false };
   const { device } = open({ services: { stt } });
-  const services = servicesOf(
-    (name) => (device.ctx as unknown as Record<string, never>)[name],
-    () => ({ did: CITY, resident: true }),
-  );
+  const services = servicesOf(device.ctx as unknown as Parameters<typeof servicesOf>[0], () => ({ did: CITY, resident: true }));
   expect(services.transcribing()).toBe(true);
   // A recording another app kept (the archive keeps none of its own).
   const recording = blobRef(new Uint8Array([1, 2, 3]), "audio/webm");

@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.14 — 2026-11-20
+
+- `state`、`login` 回答里的 `account`，`pull` 回答里的 `events`，直接用说明给的类型，不再转成 `Record<string, unknown>`。行为不变。
+
 ## 0.1.13 — 2026-11-20
 
 - 发往 Social Layer 的活动（`outgoing`）写成 `svc.sola` 的 `push` 要的类型；行为不变。

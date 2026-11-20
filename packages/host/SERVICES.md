@@ -37,7 +37,7 @@ type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入�
 
 - 整数是 `number | bigint`：DRISL 里超过 2^53 的整数解出来是 bigint。时间、计数都在 number 的范围里，要算时先 `Number(x)`。
 - 只要 ai、stt 都有的 `state`、`key` 两个调用时，用 `KeyedService`（大使馆这样问两种服务的钥匙）。
-- 类型只管本地代码。城的服务也可能来自本人选的别的来源，那边回答什么由它的说明定；主机每次调用照旧按说明核对输入和输出。
+- 两头都按说明核对：主机收到调用时核对输入、交出回答前核对输出；设备的服务表（`checkedCall`）在发出前核对输入（不合的回 `bad`，不发请求），收到回答后核对输出（不合的回 `broken`：是来源错了）。所以不管服务来自城还是本人选的别的来源，到应用手里的回答都合它声明的说明，应用不用再自己查必填字段。来源没给说明、或调的是说明里没有的调用时，原样转交。
 
 **加一种服务**：说明写成 `export const description = service({ ... })`（`@pol/zu`），加载模块时就核对它是不是说明；provider 写成 `provider(description, { 调用名: async (input, ctx) => 输出 }, allows)`（`src/svc.ts`），少一个调用、多一个说明里没有的调用、回答不合 `ret`，类型检查都不过。几份说明共用的一段（如 `svc-kit.ts` 的 `STATE_CALL`）写成 `as const satisfies CallShape`，不然字面形状会丢。给应用用的，在 `packages/app-kit/src/context.ts` 的 `CityServices` 和 `AppServices` 各加一行。
 

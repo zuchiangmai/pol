@@ -1,10 +1,10 @@
 // The service table: where `svc.<name>` comes from, and what happens to the
 // plugins that use it when the source changes or goes away.
 
-import { descriptionCid } from "@pol/zu";
+import { descriptionCid, service, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ServiceTable, type Source, type SvcBridge } from "../src/index.ts";
+import { checkedCall, ServiceError, ServiceTable, type Source, type SvcBridge } from "../src/index.ts";
 
 function source(id: string, kind: Source["kind"]): Source {
   const bridge: SvcBridge = {
@@ -142,4 +142,78 @@ test("one source cannot offer the same service twice", async () => {
   );
   await expect(again).rejects.toThrow(/source city already offers llm/);
   expect(device.services.list()[0]?.sources).toHaveLength(1);
+});
+
+// checkedCall: what reaches an app follows the description, whichever source answered.
+
+const echo = service({
+  $type: "svc",
+  v: 1,
+  name: "echo",
+  calls: {
+    say: {
+      args: { type: "map", req: ["text"], fields: { text: { type: "string" } } },
+      ret: { type: "map", req: ["text"], fields: { text: { type: "string" } } },
+    },
+  },
+});
+
+function echoing(answer: ValueMap): SvcBridge & { sent: ValueMap[] } {
+  const sent: ValueMap[] = [];
+  return {
+    name: "echo",
+    spec: descriptionCid(echo),
+    description: echo,
+    sent,
+    async call(_call, input) {
+      sent.push(input);
+      return answer;
+    },
+  };
+}
+
+test("checkedCall passes an input and an output that follow the description", async () => {
+  const b = echoing({ text: "hi", extra: 1 });
+  expect(await checkedCall("echo", b, "say", { text: "hi" })).toEqual({ text: "hi", extra: 1 });
+});
+
+test("checkedCall refuses an input that does not follow args with bad, without sending it", async () => {
+  const b = echoing({ text: "hi" });
+  await expect(checkedCall("echo", b, "say", { text: 1 })).rejects.toMatchObject({ word: "bad", step: "no", service: "echo", call: "say" });
+  expect(b.sent).toEqual([]);
+});
+
+test("checkedCall refuses an output that does not follow ret with broken: the source is wrong", async () => {
+  const b = echoing({ txt: "hi" });
+  const err = await checkedCall("echo", b, "say", { text: "hi" }).catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(ServiceError);
+  expect(err).toMatchObject({ word: "broken", step: "bug" });
+  expect((err as ServiceError).detail).toMatch(/output.text is missing/);
+});
+
+test("checkedCall passes on what a source without its description, or a call it does not describe, answers", async () => {
+  expect(await checkedCall("echo", { ...echoing({ any: true }), description: undefined }, "say", { text: 1 })).toEqual({ any: true });
+  expect(await checkedCall("echo", echoing({ any: true }), "shout", {})).toEqual({ any: true });
+});
+
+test("the table's svc.<name> checks the output of its source", async () => {
+  const got: unknown[] = [];
+  await device.plugin({
+    name: "offer-echo",
+    inject: ["services"],
+    apply(ctx: Context) {
+      ctx.services.offer("echo", { id: "city", kind: "city", label: "city", bridge: echoing({ wrong: true }) });
+    },
+  });
+  await device.services.settled();
+  await device.plugin({
+    name: "uses-echo",
+    inject: ["svc.echo"],
+    async apply(ctx: Context) {
+      got.push(
+        await (ctx as unknown as { "svc.echo": SvcBridge })["svc.echo"].call("say", { text: "hi" }).catch((e: ServiceError) => e.word),
+      );
+    },
+  });
+  await vi.waitFor(() => expect(got).toEqual(["broken"]));
 });

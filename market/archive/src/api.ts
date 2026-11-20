@@ -91,10 +91,7 @@ const clean = <T extends object>(body: T): Clean<T> =>
 export function archiveOf(
   ctx: Ctx,
   files: ArchiveFiles = filesOf(ctx.files),
-  services: ArchiveServices = servicesOf(
-    (name) => ctx[name],
-    () => ctx.city.now(),
-  ),
+  services: ArchiveServices = servicesOf(ctx, () => ctx.city.now()),
 ): ArchiveApi & { readonly ready: Promise<void> } {
   const listeners = new Set<() => void>();
   let world: World = EMPTY;
