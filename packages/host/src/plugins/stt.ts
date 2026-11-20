@@ -15,10 +15,10 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
-import { Cid, type Description, RAW, type ValueMap } from "@pol/zu";
+import { Cid, RAW, service, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { openBlob } from "../blobs.ts";
-import { type Provider, SvcFailure } from "../svc.ts";
+import { type Provider, provider, SvcFailure } from "../svc.ts";
 import {
   Allowance,
   asFailure,
@@ -79,7 +79,7 @@ export const Config = fields<Config>({
   keepMs: field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000),
 });
 
-export const description: Description = {
+export const description = service({
   $type: "svc",
   v: 1,
   name: "stt",
@@ -130,7 +130,7 @@ export const description: Description = {
     state: STATE_CALL,
     key: KEY_CALL,
   },
-};
+});
 
 export interface Token {
   text: string;
@@ -279,17 +279,15 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
   const runningFor = (asker: string) => [...jobs.values()].some((j) => j.asker === asker && !j.done);
   const running = () => [...jobs.values()].filter((j) => !j.done).length;
 
-  return {
+  const calls = provider(
     description,
-    allows: (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
-    async call(call, input, ctx) {
-      const asker = ctx.asker ?? "";
-      if (call === "state") {
+    {
+      async state(input, ctx) {
         if (!is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
         if (input.check === true) await opts.probe?.();
         return { ...keys.get(), provider: transcriber.provider, model: transcriber.model };
-      }
-      if (call === "key") {
+      },
+      async key(input, ctx) {
         const k = {
           service: "stt",
           keys,
@@ -302,57 +300,66 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
           provider: transcriber.provider,
           model: transcriber.model,
         };
-      }
-      prune();
-      if (call === "get") {
-        const job = jobs.get(input.job as string);
+      },
+      async get(input, ctx) {
+        const asker = ctx.asker ?? "";
+        prune();
+        const job = jobs.get(input.job);
         if (!job || job.asker !== asker) throw new SvcFailure("gone");
         if (!job.done) return { done: false };
         if (job.failed !== undefined) return { done: true, failed: job.failed };
         const tokens = job.tokens ?? [];
-        return { done: true, text: textOf(tokens), tokens: tokens as unknown as ValueMap[] };
-      }
-      const key = keys.need(transcriber.provider);
-      let audio: Uint8Array | undefined;
-      if (input.ref instanceof Cid) {
-        if (input.ref.codec !== RAW) throw new SvcFailure("bad", "ref is the CID of a blob");
-        audio = await opts.read(input.ref, config.maxBytes);
-        if (!audio) throw new SvcFailure("gone");
-      } else if (input.audio instanceof Uint8Array) {
-        audio = input.audio;
-      } else {
-        throw new SvcFailure("bad", "give ref or audio");
-      }
-      if (audio.length === 0) throw new SvcFailure("bad", "the recording is empty");
-      if (audio.length > config.maxBytes) throw new SvcFailure("big", `a recording is at most ${config.maxBytes} bytes`);
-      if (runningFor(asker)) throw new SvcFailure("busy", "your last recording is still being transcribed; wait for it");
-      if (running() >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
-      day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
+        return { done: true, text: textOf(tokens), tokens };
+      },
+      async start(input, ctx) {
+        const asker = ctx.asker ?? "";
+        prune();
+        const key = keys.need(transcriber.provider);
+        let audio: Uint8Array | undefined;
+        if (input.ref instanceof Cid) {
+          if (input.ref.codec !== RAW) throw new SvcFailure("bad", "ref is the CID of a blob");
+          audio = await opts.read(input.ref, config.maxBytes);
+          if (!audio) throw new SvcFailure("gone");
+        } else if (input.audio instanceof Uint8Array) {
+          audio = input.audio;
+        } else {
+          throw new SvcFailure("bad", "give ref or audio");
+        }
+        if (audio.length === 0) throw new SvcFailure("bad", "the recording is empty");
+        if (audio.length > config.maxBytes) throw new SvcFailure("big", `a recording is at most ${config.maxBytes} bytes`);
+        if (runningFor(asker)) throw new SvcFailure("busy", "your last recording is still being transcribed; wait for it");
+        if (running() >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
+        day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
 
-      const id = randomBytes(12).toString("hex");
-      const job: Job = { asker, done: false, at: now() };
-      jobs.set(id, job);
-      const langs = typeof input.lang === "string" && input.lang !== "" ? [input.lang] : config.langs;
-      const mime = typeof input.mime === "string" && input.mime !== "" ? input.mime : "application/octet-stream";
-      const task = transcriber
-        .transcribe(audio, mime, langs, key)
-        .then(
-          (tokens) => {
-            keys.worked();
-            job.tokens = tokens;
-          },
-          (err: unknown) => {
-            job.failed = asFailure(err, keys).message;
-          },
-        )
-        .finally(() => {
-          job.done = true;
-          job.at = now();
-          work.delete(task);
-        });
-      work.add(task);
-      return { job: id };
+        const id = randomBytes(12).toString("hex");
+        const job: Job = { asker, done: false, at: now() };
+        jobs.set(id, job);
+        const langs = typeof input.lang === "string" && input.lang !== "" ? [input.lang] : config.langs;
+        const mime = typeof input.mime === "string" && input.mime !== "" ? input.mime : "application/octet-stream";
+        const task = transcriber
+          .transcribe(audio, mime, langs, key)
+          .then(
+            (tokens) => {
+              keys.worked();
+              job.tokens = tokens;
+            },
+            (err: unknown) => {
+              job.failed = asFailure(err, keys).message;
+            },
+          )
+          .finally(() => {
+            job.done = true;
+            job.at = now();
+            work.delete(task);
+          });
+        work.add(task);
+        return { job: id };
+      },
     },
+    (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+  );
+  return {
+    ...calls,
     async idle() {
       await Promise.all([...work]);
     },

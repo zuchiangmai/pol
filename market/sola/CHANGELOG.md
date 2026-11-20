@@ -1,5 +1,9 @@
 # Social Layer
 
+## 0.1.13 — 2026-11-20
+
+- 发往 Social Layer 的活动（`outgoing`）写成 `svc.sola` 的 `push` 要的类型；行为不变。
+
 ## 0.1.12 — 2026-11-20
 
 - 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。

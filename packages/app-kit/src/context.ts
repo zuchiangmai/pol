@@ -14,7 +14,13 @@ import type {
   ServiceError,
   ViewService,
 } from "@pol/device";
-import type { ValueMap } from "@pol/zu";
+import type { description as ai } from "@pol/host/ai";
+import type { description as feed } from "@pol/host/feed";
+import type { description as geo } from "@pol/host/geo";
+import type { description as link } from "@pol/host/link";
+import type { description as sola } from "@pol/host/sola";
+import type { description as stt } from "@pol/host/stt";
+import type { Args, CallName, Ret, ServiceClient, ValueMap } from "@pol/zu";
 
 export interface AppServices {
   readonly views: Pick<ViewService, "register" | "refresh" | "show">;
@@ -42,15 +48,48 @@ export interface AppServices {
     mine(): Promise<Space | undefined>;
   };
   /**
-   * A service of the city's host (ai, stt, link, geo, feed, sola: packages/host/SERVICES.md), or of another
-   * source the person chose. `call` answers with the output map, or rejects with a ServiceFailure.
+   * The city's services that come with pol (packages/host/SERVICES.md), typed by their descriptions: a call or a
+   * field the description does not have does not compile. `call` answers with the output map, or rejects with a
+   * ServiceFailure.
    */
+  readonly "svc.ai": ServiceClient<CityServices["svc.ai"]>;
+  readonly "svc.stt": ServiceClient<CityServices["svc.stt"]>;
+  readonly "svc.link": ServiceClient<CityServices["svc.link"]>;
+  readonly "svc.geo": ServiceClient<CityServices["svc.geo"]>;
+  readonly "svc.feed": ServiceClient<CityServices["svc.feed"]>;
+  readonly "svc.sola": ServiceClient<CityServices["svc.sola"]>;
+  /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
 }
 
 /** What an app gets for `svc.<name>`: calls, nothing else. */
 export interface ServiceBridge {
   call(call: string, input: ValueMap): Promise<ValueMap>;
+}
+
+/** The descriptions of the city's services that come with pol, by the name an app injects. */
+export interface CityServices {
+  readonly "svc.ai": typeof ai;
+  readonly "svc.stt": typeof stt;
+  readonly "svc.link": typeof link;
+  readonly "svc.geo": typeof geo;
+  readonly "svc.feed": typeof feed;
+  readonly "svc.sola": typeof sola;
+}
+
+/** The input of a call of one of these services, as `ctx[service].call(call, input)` takes it. */
+export type CallInput<K extends keyof CityServices, C extends CallName<CityServices[K]>> = Args<CityServices[K], C>;
+
+/** The output of a call of one of these services. */
+export type CallOutput<K extends keyof CityServices, C extends CallName<CityServices[K]>> = Ret<CityServices[K], C>;
+
+/**
+ * A service with a provider key (ai, stt): the `state` and `key` calls all of them have (packages/host svc-kit.ts),
+ * so that one piece of code can ask any of them.
+ */
+export interface KeyedService {
+  call(call: "state", input: CallInput<"svc.ai", "state">): Promise<CallOutput<"svc.ai", "state">>;
+  call(call: "key", input: CallInput<"svc.ai", "key">): Promise<CallOutput<"svc.ai", "key">>;
 }
 
 /**

@@ -13,9 +13,9 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { field, fields } from "@pol/boot/config";
-import type { Description } from "@pol/zu";
+import { service } from "@pol/zu";
 import type { Context } from "cordis";
-import { type Provider, SvcFailure } from "../svc.ts";
+import { type Provider, provider, SvcFailure } from "../svc.ts";
 import { Allowance, isWho, operatedCity, type Who, whoField } from "./svc-kit.ts";
 
 export const name = "link";
@@ -43,7 +43,7 @@ export const Config = fields<Config>({
   cacheMs: field.integer(0, 86_400_000, 600_000),
 });
 
-export const description: Description = {
+export const description = service({
   $type: "svc",
   v: 1,
   name: "link",
@@ -70,7 +70,7 @@ export const description: Description = {
       },
     },
   },
-};
+});
 
 export interface Card {
   url: string;
@@ -339,32 +339,34 @@ export function linkProvider(opts: LinkOptions): Provider {
   const minute = new Allowance(60_000, now);
   const cache = new Map<string, { card: Card; at: number }>();
   let running = 0;
-  return {
+  return provider(
     description,
-    allows: (asker) => is(asker, config.who),
-    async call(_call, input, ctx) {
-      const url = checkUrl(input.url as string);
-      if (!url) throw new SvcFailure("bad", "not an http or https URL of at most 2000 characters");
-      const key = url.toString();
-      const hit = cache.get(key);
-      if (hit && now() - hit.at < config.cacheMs) {
-        cache.delete(key);
-        cache.set(key, hit);
-        return { ...hit.card };
-      }
-      minute.take([`p:${ctx.asker ?? ""}`, config.perMinute]);
-      if (running >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
-      running++;
-      try {
-        const card = cardOfFetched(await fetcher(key, { maxBytes: config.maxBytes, timeoutMs: config.timeoutMs }));
-        cache.set(key, { card, at: now() });
-        if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
-        return { ...card };
-      } finally {
-        running--;
-      }
+    {
+      async card(input, ctx) {
+        const url = checkUrl(input.url);
+        if (!url) throw new SvcFailure("bad", "not an http or https URL of at most 2000 characters");
+        const key = url.toString();
+        const hit = cache.get(key);
+        if (hit && now() - hit.at < config.cacheMs) {
+          cache.delete(key);
+          cache.set(key, hit);
+          return { ...hit.card };
+        }
+        minute.take([`p:${ctx.asker ?? ""}`, config.perMinute]);
+        if (running >= config.running) throw new SvcFailure("busy", "this service is busy; try again shortly");
+        running++;
+        try {
+          const card = cardOfFetched(await fetcher(key, { maxBytes: config.maxBytes, timeoutMs: config.timeoutMs }));
+          cache.set(key, { card, at: now() });
+          if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
+          return { ...card };
+        } finally {
+          running--;
+        }
+      },
     },
-  };
+    (asker) => is(asker, config.who),
+  );
 }
 
 export function apply(ctx: Context, config: Config): void {

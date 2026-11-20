@@ -12,9 +12,9 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
-import type { Description, ValueMap } from "@pol/zu";
+import { type FieldShape, service, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
-import { type Provider, SvcFailure } from "../svc.ts";
+import { type Provider, provider, SvcFailure } from "../svc.ts";
 import {
   Allowance,
   asFailure,
@@ -78,7 +78,7 @@ export const Config = fields<Config>({
   timeoutMs: field.integer(1_000, 3_600_000, 300_000),
 });
 
-const MESSAGE: ValueMap = {
+const MESSAGE = {
   type: "map",
   req: ["role"],
   fields: {
@@ -87,9 +87,9 @@ const MESSAGE: ValueMap = {
     tool_calls: { type: "any", doc: "An assistant message's tool calls, as the last answer gave them in `calls`." },
     tool_call_id: { type: "string", doc: "A tool message: the call it answers." },
   },
-};
+} as const satisfies FieldShape;
 
-export const description: Description = {
+export const description = service({
   $type: "svc",
   v: 1,
   name: "ai",
@@ -123,7 +123,7 @@ export const description: Description = {
     state: STATE_CALL,
     key: KEY_CALL,
   },
-};
+});
 
 const ROLES: ReadonlySet<string> = new Set(["system", "user", "assistant", "tool"]);
 
@@ -258,17 +258,15 @@ export function aiProvider(opts: AiOptions): Provider {
   const now = opts.now ?? Date.now;
   const day = new Allowance(86_400_000, now);
   const running = new Running(config.running);
-  return {
+  return provider(
     description,
-    // Without a key only coordinators see the service, so they can ask for its state.
-    allows: (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
-    async call(call, input, ctx) {
-      if (call === "state") {
+    {
+      async state(input, ctx) {
         if (!is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
         if (input.check === true) await opts.probe?.();
         return { ...keys.get(), provider: completer.provider, model: completer.model };
-      }
-      if (call === "key") {
+      },
+      async key(input, ctx) {
         const k = {
           service: "ai",
           keys,
@@ -281,37 +279,45 @@ export function aiProvider(opts: AiOptions): Provider {
           provider: completer.provider,
           model: completer.model,
         };
-      }
-      const key = keys.need(completer.provider);
-      const asker = ctx.asker ?? "";
-      const messages = messagesOf(input, config);
-      const max = input.max === undefined ? config.defaultTokens : Number(input.max);
-      if (max < 1 || max > config.maxTokens) throw new SvcFailure("bad", `max is from 1 to ${config.maxTokens}`);
-      const tools = Array.isArray(input.tools) ? (plain(input.tools) as unknown[]) : undefined;
-      return running.run(asker, async () => {
-        day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
-        try {
-          const answer = await completer.chat(
-            {
-              messages,
-              json: input.json === true,
-              maxTokens: max,
-              think: input.think === true,
-              ...(tools ? { tools } : {}),
-              user: createHash("sha256").update(`${city}${asker}`).digest("hex").slice(0, 16),
-            },
-            key,
-          );
-          keys.worked();
-          const out: ValueMap = { text: answer.text, model: answer.model, tokens: answer.tokens, cut: answer.cut };
-          if (answer.calls) out.calls = answer.calls as ValueMap[];
-          return out;
-        } catch (err) {
-          throw asFailure(err, keys);
-        }
-      });
+      },
+      async chat(input, ctx) {
+        const key = keys.need(completer.provider);
+        const asker = ctx.asker ?? "";
+        const messages = messagesOf(input, config);
+        const max = input.max === undefined ? config.defaultTokens : Number(input.max);
+        if (max < 1 || max > config.maxTokens) throw new SvcFailure("bad", `max is from 1 to ${config.maxTokens}`);
+        const tools = Array.isArray(input.tools) ? (plain(input.tools) as unknown[]) : undefined;
+        return running.run(asker, async () => {
+          day.take([`p:${asker}`, config.perDay], ["city", config.cityPerDay]);
+          try {
+            const answer = await completer.chat(
+              {
+                messages,
+                json: input.json === true,
+                maxTokens: max,
+                think: input.think === true,
+                ...(tools ? { tools } : {}),
+                user: createHash("sha256").update(`${city}${asker}`).digest("hex").slice(0, 16),
+              },
+              key,
+            );
+            keys.worked();
+            return {
+              text: answer.text,
+              model: answer.model,
+              tokens: answer.tokens,
+              cut: answer.cut,
+              ...(answer.calls ? { calls: answer.calls as ValueMap[] } : {}),
+            };
+          } catch (err) {
+            throw asFailure(err, keys);
+          }
+        });
+      },
     },
-  };
+    // Without a key only coordinators see the service, so they can ask for its state.
+    (asker) => (keys.key === undefined ? is(asker, "coordinator") : is(asker, config.who)),
+  );
 }
 
 export function apply(ctx: Context, config: Config): void {

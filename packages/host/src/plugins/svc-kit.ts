@@ -22,7 +22,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigIssue, field } from "@pol/boot/config";
-import { hasRole, type Role, type ValueMap } from "@pol/zu";
+import { type CallShape, hasRole, type Role, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { SvcFailure } from "../svc.ts";
 
@@ -126,7 +126,7 @@ export class KeyState {
 }
 
 /** The `state` call every keyed service has: for coordinators, never the key itself. */
-export const STATE_CALL: ValueMap = {
+export const STATE_CALL = {
   doc: "Says whether this service's provider key is set and works. For coordinators.",
   args: {
     type: "map",
@@ -143,14 +143,14 @@ export const STATE_CALL: ValueMap = {
       model: { type: "string" },
     },
   },
-};
+} as const satisfies CallShape;
 
 /** The `key` call every keyed service has: for coordinators; it never answers the key. */
-export const KEY_CALL: ValueMap = {
+export const KEY_CALL = {
   doc: "Sets the city's own key for this service's provider, kept by the host only and tried at once; an empty key goes back to the host's own. For coordinators.",
   args: { type: "map", req: ["key"], fields: { key: { type: "string" } } },
-  ret: STATE_CALL.ret as ValueMap,
-};
+  ret: STATE_CALL.ret,
+} as const satisfies CallShape;
 
 /** Where the keys coordinators set are kept. */
 export interface KeyStore {
@@ -220,7 +220,12 @@ export interface KeyCall {
 }
 
 /** Answers a `key` call: for a coordinator, keeps or clears the city's own key, tries it, and answers its state. */
-export async function setKey(k: KeyCall, input: ValueMap, asker: string | undefined, coordinator: boolean): Promise<ValueMap> {
+export async function setKey(
+  k: KeyCall,
+  input: ValueMap,
+  asker: string | undefined,
+  coordinator: boolean,
+): Promise<ReturnType<KeyState["get"]>> {
   if (!coordinator || asker === undefined) throw new SvcFailure("deny", "only coordinators set the city's keys");
   if (!k.store) throw new SvcFailure("busy", "this host keeps no keys for the city");
   const key = keyOf(input);

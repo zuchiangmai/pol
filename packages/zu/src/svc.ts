@@ -4,6 +4,7 @@
 // turning a description into JSON Schema for AI (zumind 0095), and calling a
 // host's services with fetch.
 
+import type { BlobRef } from "./blob.ts";
 import { Cid, DRISL } from "./cid.ts";
 import { decode, encode, type Value, type ValueMap } from "./drisl.ts";
 
@@ -153,6 +154,136 @@ export function argsOf(d: Description, call: string): FieldDescription {
 /** The output a call gives back: its `ret`, or an empty map. */
 export function retOf(d: Description, call: string): FieldDescription {
   return ((d.calls[call] as CallDescription | undefined)?.ret as FieldDescription | undefined) ?? EMPTY_MAP;
+}
+
+// ------------------------------------------------------- types from a description
+//
+// After AT Protocol's lex-cli (bluesky-social/atproto, packages/lex-cli), which writes TypeScript types from Lexicon
+// documents. Here the types are read from the description itself: written with `service()`, a description keeps its
+// literal shape, and the input and output of each call follow from it. There is no generated file to keep in step,
+// and the description stays the one the host states by CID. The checks above still run on every call: a type says
+// what this code sends and expects, not what another host or device sends.
+
+/** A field description as written in code: readonly, so that literals fit. */
+export type FieldShape =
+  | { readonly type: "boolean" | "integer" | "string" | "bytes" | "link" | "blob" | "any"; readonly doc?: string }
+  | { readonly type: "list"; readonly items?: FieldShape; readonly doc?: string }
+  | {
+      readonly type: "map";
+      readonly fields?: { readonly [name: string]: FieldShape };
+      readonly req?: readonly string[];
+      readonly doc?: string;
+    };
+
+/** The `args` or `ret` of a call: always a map. */
+export type MapShape = Extract<FieldShape, { readonly type: "map" }>;
+
+/** A call as written in code. */
+export interface CallShape {
+  readonly doc?: string;
+  readonly args?: MapShape;
+  readonly ret?: MapShape;
+  readonly errs?: { readonly [word: string]: string };
+}
+
+/**
+ * A description as written in code. A part written apart from it, to be shared by several (as the `state` call of
+ * keyed services), keeps its literal shape with `as const satisfies CallShape` (or `FieldShape`).
+ */
+export interface ServiceShape {
+  readonly $type: "svc";
+  readonly v: 1;
+  readonly name: string;
+  readonly doc?: string;
+  readonly calls: { readonly [call: string]: CallShape };
+}
+
+declare const SHAPE: unique symbol;
+
+/** A description that carries its literal shape for the type checker; at run time it is the description alone. */
+export type TypedDescription<S extends ServiceShape = ServiceShape> = Description & { readonly [SHAPE]?: S };
+
+/**
+ * A description, checked once when the module loads, typed by its literal shape. A description that is not one
+ * throws here rather than when a host loads it.
+ */
+export function service<const S extends ServiceShape>(shape: S): TypedDescription<S> {
+  const problem = descriptionProblem(shape as unknown as Value);
+  if (problem) throw new Error(`service ${shape.name}: not a description: ${problem}`);
+  return shape as unknown as TypedDescription<S>;
+}
+
+/** The shape a description was written with: from `service()`, or a literal shape itself. */
+type ShapeOf<S> = S extends { readonly [SHAPE]?: infer T } ? Exclude<T, undefined> : S;
+
+type Flat<T> = { [K in keyof T]: T[K] } & {};
+
+type FieldsOf<F> = F extends { readonly fields: infer P extends { readonly [name: string]: FieldShape } } ? P : Record<never, never>;
+type ReqOf<F> = F extends { readonly req: infer R extends readonly string[] } ? R[number] : never;
+
+/** A map's value: the names in `req` are required, other described fields optional, fields not described absent. */
+type MapValue<F> = Flat<
+  { -readonly [K in Extract<keyof FieldsOf<F>, ReqOf<F>>]: FieldValue<FieldsOf<F>[K]> } & {
+    -readonly [K in Exclude<keyof FieldsOf<F>, ReqOf<F>>]?: FieldValue<FieldsOf<F>[K]>;
+  } & { -readonly [K in Exclude<ReqOf<F>, keyof FieldsOf<F>>]: Value }
+>;
+
+/**
+ * The value a field description admits, as `valueProblem` reads it. An integer is a number, or a bigint beyond what a
+ * number holds exactly (as `decode` gives it back); `any` is any value of the data model.
+ */
+export type FieldValue<F> = F extends { readonly type: "boolean" }
+  ? boolean
+  : F extends { readonly type: "integer" }
+    ? number | bigint
+    : F extends { readonly type: "string" }
+      ? string
+      : F extends { readonly type: "bytes" }
+        ? Uint8Array
+        : F extends { readonly type: "link" }
+          ? Cid
+          : F extends { readonly type: "blob" }
+            ? BlobRef
+            : F extends { readonly type: "list"; readonly items: infer I }
+              ? FieldValue<I>[]
+              : F extends { readonly type: "list" }
+                ? Value[]
+                : F extends { readonly type: "map" }
+                  ? MapValue<F>
+                  : Value;
+
+type CallsOf<S> = ShapeOf<S> extends { readonly calls: infer C } ? C : never;
+
+/** The names of a service's calls. */
+export type CallName<S> = Extract<keyof CallsOf<S>, string>;
+
+type CallOf<S, C extends string> = C extends keyof CallsOf<S> ? CallsOf<S>[C] : never;
+
+/** A call that takes or gives nothing: an empty map, and no field in it. */
+export type EmptyMap = { [name: string]: never };
+
+/** The input of a call: its `args`, or an empty map. */
+export type Args<S, C extends CallName<S>> = CallOf<S, C> extends { readonly args: infer A } ? FieldValue<A> : EmptyMap;
+
+/** The output of a call: its `ret`, or an empty map. */
+export type Ret<S, C extends CallName<S>> = CallOf<S, C> extends { readonly ret: infer R } ? FieldValue<R> : EmptyMap;
+
+/** The words a call may fail with: the common ones and its own `errs`. */
+export type ErrWord<S, C extends CallName<S>> =
+  | keyof typeof COMMON_ERRORS
+  | (CallOf<S, C> extends { readonly errs: infer E } ? Extract<keyof E, string> : never);
+
+type Intersect<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
+
+/**
+ * `call` as one overload for each call of the description. Overloads, not one generic signature, so that a client
+ * of a service is also a client of any service that has some of its calls (as KeyedService in app-kit).
+ */
+export type CallFunction<S> = Intersect<{ [C in CallName<S>]: (call: C, input: Args<S, C>) => Promise<Ret<S, C>> }[CallName<S>]>;
+
+/** A service as its user calls it: only the calls of its description, with their input and output. */
+export interface ServiceClient<S> {
+  readonly call: CallFunction<S>;
 }
 
 // ------------------------------------------------------- changing a description

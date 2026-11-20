@@ -10,7 +10,7 @@
 // waits on the device (an invitation), or is refused at once (a governance
 // record, which counts only once the host has put it on the chain).
 
-import { type AppContext, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
+import { type AppContext, type KeyedService, newKey, notYet, type PAGE_SERVICES } from "@pol/app-kit";
 import type { EmbassyApi, EmbassyCity, EmbassyInvite, EmbassyKey, Standing } from "@pol/app-kit/views/embassy";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, sha256, toHex } from "@pol/zu";
 import { ASK_TYPE, changeOf, readCard, readKeyChanges } from "./card.ts";
@@ -131,7 +131,7 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
   let keysAt = Number.NEGATIVE_INFINITY;
   const bridgeOf = (kind: string) => {
     const service = KINDS[kind as keyof typeof KINDS];
-    const bridge = service ? ctx[service] : undefined;
+    const bridge: KeyedService | undefined = service ? ctx[service] : undefined;
     if (!bridge) throw new Error("此主机未提供该服务");
     return bridge;
   };
@@ -144,7 +144,7 @@ export function embassyOf(ctx: Ctx): EmbassyApi {
     const next: Record<string, EmbassyKey> = {};
     await Promise.all(
       Object.entries(KINDS).map(async ([kind, service]) => {
-        const bridge = ctx[service];
+        const bridge: KeyedService | undefined = ctx[service];
         if (!bridge) return;
         try {
           next[kind] = keyOf(await bridge.call("state", kind === check ? { check: true } : {}));

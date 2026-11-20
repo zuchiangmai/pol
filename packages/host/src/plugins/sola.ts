@@ -26,9 +26,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
-import { type Description, heldAt, type ValueMap } from "@pol/zu";
+import { type FieldShape, heldAt, service, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
-import { type Provider, SvcFailure } from "../svc.ts";
+import { type Provider, provider, SvcFailure } from "../svc.ts";
 import { currentRecords, fileIntakeStore, intake, type SolaReader } from "./sola-intake.ts";
 import { asObject, isWho, operatedCity, ProviderError, providerJson, timedFetch, type Who, whoField } from "./svc-kit.ts";
 
@@ -81,8 +81,12 @@ export const KINDS: readonly string[] = [
   "wellness",
 ];
 
-const ACCOUNT: ValueMap = { type: "map", req: ["id", "name"], fields: { id: { type: "string" }, name: { type: "string" } } };
-const EVENT_OUT: ValueMap = {
+const ACCOUNT = {
+  type: "map",
+  req: ["id", "name"],
+  fields: { id: { type: "string" }, name: { type: "string" } },
+} as const satisfies FieldShape;
+const EVENT_OUT = {
   type: "map",
   req: ["id", "title", "about", "start", "tz", "place", "url", "image"],
   fields: {
@@ -97,10 +101,10 @@ const EVENT_OUT: ValueMap = {
     image: { type: "string" },
     status: { type: "string" },
   },
-};
+} as const satisfies FieldShape;
 const REFUSED = { refused: "Social Layer did not take the request; text says why." };
 
-export const description: Description = {
+export const description = service({
   $type: "svc",
   v: 1,
   name: "sola",
@@ -174,7 +178,7 @@ export const description: Description = {
       errs: REFUSED,
     },
   },
-};
+});
 
 export interface Account {
   id: string;
@@ -420,67 +424,68 @@ export function solaProvider(opts: SolaOptions): Provider {
     const c = credentials.read();
     if (c) credentials.write({ ...c, broken: true });
   };
-  return {
+  const calls = provider(
     description,
-    allows: (asker) => is(asker, config.who) || is(asker, "coordinator"),
-    async call(call, input, ctx) {
-      try {
-        switch (call) {
-          case "state": {
-            const c = credentials.read();
-            return c ? { on: true, broken: c.broken, account: { ...c.account } } : { on: false, broken: false };
-          }
-          case "code": {
-            need(ctx.asker, "coordinator");
-            if (!EMAIL.test(input.email as string)) throw new SvcFailure("bad", "not an email");
-            await api.requestCode(input.email as string);
-            return {};
-          }
-          case "login": {
-            need(ctx.asker, "coordinator");
-            if (!EMAIL.test(input.email as string)) throw new SvcFailure("bad", "not an email");
-            if (!CODE.test(input.code as string)) throw new SvcFailure("bad", "not a code");
-            const { token: t, account } = await api.verifyCode(input.email as string, input.code as string);
-            credentials.write({ token: t, account, at: now(), broken: false });
-            return { account: { ...account } };
-          }
-          case "logout": {
-            need(ctx.asker, "coordinator");
-            credentials.write(undefined);
-            return {};
-          }
-          case "push": {
-            need(ctx.asker, "coordinator", "curator");
-            const group = input.group as string;
-            if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
-            const id = typeof input.id === "string" && input.id !== "" ? input.id : undefined;
-            const event = solaEvent(input.event as ValueMap, id === undefined ? group : undefined);
-            const t = token();
-            const done = id === undefined ? await api.create(t, event) : await api.update(t, id, event);
-            return { id: done.id, url: `${config.web.replace(/\/$/, "")}/event/detail/${done.id}`, status: done.status };
-          }
-          case "cancel": {
-            need(ctx.asker, "coordinator", "curator");
-            await api.cancel(token(), input.id as string);
-            return {};
-          }
-          default: {
-            need(ctx.asker, config.who, "coordinator");
-            const group = input.group as string;
-            if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
-            const from = input.from === undefined ? undefined : Number(input.from);
-            const to = input.to === undefined ? undefined : Number(input.to);
-            if ((from === undefined) !== (to === undefined) || (from !== undefined && to !== undefined && to < from))
-              throw new SvcFailure("bad", "give from and to together, from first");
-            const events = await api.list({ group, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
-            return { events: events.map((e) => ({ ...e })) };
-          }
-        }
-      } catch (err) {
-        // Only a call made with the token can find it refused.
-        throw failure(err, call === "push" || call === "cancel" ? broken : undefined);
-      }
+    {
+      async state() {
+        const c = credentials.read();
+        return c ? { on: true, broken: c.broken, account: { ...c.account } } : { on: false, broken: false };
+      },
+      async code(input, ctx) {
+        need(ctx.asker, "coordinator");
+        if (!EMAIL.test(input.email)) throw new SvcFailure("bad", "not an email");
+        await api.requestCode(input.email);
+        return {};
+      },
+      async login(input, ctx) {
+        need(ctx.asker, "coordinator");
+        if (!EMAIL.test(input.email)) throw new SvcFailure("bad", "not an email");
+        if (!CODE.test(input.code)) throw new SvcFailure("bad", "not a code");
+        const { token: t, account } = await api.verifyCode(input.email, input.code);
+        credentials.write({ token: t, account, at: now(), broken: false });
+        return { account: { ...account } };
+      },
+      async logout(_input, ctx) {
+        need(ctx.asker, "coordinator");
+        credentials.write(undefined);
+        return {};
+      },
+      async push(input, ctx) {
+        need(ctx.asker, "coordinator", "curator");
+        const group = input.group;
+        if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
+        const id = typeof input.id === "string" && input.id !== "" ? input.id : undefined;
+        const event = solaEvent(input.event, id === undefined ? group : undefined);
+        const t = token();
+        const done = id === undefined ? await api.create(t, event) : await api.update(t, id, event);
+        return { id: done.id, url: `${config.web.replace(/\/$/, "")}/event/detail/${done.id}`, status: done.status };
+      },
+      async cancel(input, ctx) {
+        need(ctx.asker, "coordinator", "curator");
+        await api.cancel(token(), input.id);
+        return {};
+      },
+      async pull(input, ctx) {
+        need(ctx.asker, config.who, "coordinator");
+        const group = input.group;
+        if (!GROUP.test(group)) throw new SvcFailure("bad", "not a group id");
+        const from = input.from === undefined ? undefined : Number(input.from);
+        const to = input.to === undefined ? undefined : Number(input.to);
+        if ((from === undefined) !== (to === undefined) || (from !== undefined && to !== undefined && to < from))
+          throw new SvcFailure("bad", "give from and to together, from first");
+        const events = await api.list({ group, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
+        return { events: events.map((e) => ({ ...e })) };
+      },
     },
+    (asker) => is(asker, config.who) || is(asker, "coordinator"),
+  );
+  return {
+    ...calls,
+    // Only a call made with the token can find it refused.
+    call: (call, input, ctx) =>
+      calls.call(call, input, ctx).catch((err: unknown) => {
+        throw failure(err, call === "push" || call === "cancel" ? broken : undefined);
+      }),
   };
 }
 

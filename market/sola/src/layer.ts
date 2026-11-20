@@ -30,6 +30,7 @@
 
 import {
   type AppContext,
+  type CallInput,
   Edits,
   type EventBody,
   Events,
@@ -190,7 +191,10 @@ export function want(e: SolaEvent, rule: SolaRule, picks: SolaPicks): "publish" 
 }
 
 /** The event as the service's push takes it (SERVICES.md: sola/push). */
-export function outgoing(e: SolaEvent, kind: string, venue: string | undefined): Record<string, string | number> {
+/** An event as the sola service's push call takes it. */
+export type Outgoing = CallInput<"svc.sola", "push">["event"];
+
+export function outgoing(e: SolaEvent, kind: string, venue: string | undefined): Outgoing {
   return {
     title: e.title,
     about: e.about,
@@ -203,7 +207,7 @@ export function outgoing(e: SolaEvent, kind: string, venue: string | undefined):
 }
 
 /** A short mark of what was sent: a send is repeated when the event is no longer what was sent. */
-export function markOf(out: Record<string, string | number>): string {
+export function markOf(out: Outgoing): string {
   let h = 0;
   for (const ch of JSON.stringify(out)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
   return h.toString(36);

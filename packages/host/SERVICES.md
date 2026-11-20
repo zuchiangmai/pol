@@ -24,6 +24,25 @@ async function tidy(ctx, note) {
 | `feed` | `await ctx["svc.feed"].call("url", { show: by + "~" + slug })` |
 | `sola` | `await ctx["svc.sola"].call("pull", { group })` |
 
+## 类型
+
+六种服务的 `ctx["svc.<名>"]` 都带着各自说明的类型（`@pol/app-kit` 的 `CityServices`）：调用名、必填字段、字段类型写错，或者写了说明里没有的字段，`npm run typecheck` 就不过；回答也有类型，不用 `as`。做法照 AT Protocol 的 lex-cli（从 Lexicon 生成 TypeScript 类型），只是不生成文件：类型直接从说明读。
+
+```ts
+import type { CallInput, CallOutput } from "@pol/app-kit";
+
+const got = await ctx["svc.geo"].call("find", { q }); // got.items: { label: string; place: string }[]
+type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入，要单独写类型时用
+```
+
+- 整数是 `number | bigint`：DRISL 里超过 2^53 的整数解出来是 bigint。时间、计数都在 number 的范围里，要算时先 `Number(x)`。
+- 只要 ai、stt 都有的 `state`、`key` 两个调用时，用 `KeyedService`（大使馆这样问两种服务的钥匙）。
+- 类型只管本地代码。城的服务也可能来自本人选的别的来源，那边回答什么由它的说明定；主机每次调用照旧按说明核对输入和输出。
+
+**加一种服务**：说明写成 `export const description = service({ ... })`（`@pol/zu`），加载模块时就核对它是不是说明；provider 写成 `provider(description, { 调用名: async (input, ctx) => 输出 }, allows)`（`src/svc.ts`），少一个调用、多一个说明里没有的调用、回答不合 `ret`，类型检查都不过。几份说明共用的一段（如 `svc-kit.ts` 的 `STATE_CALL`）写成 `as const satisfies CallShape`，不然字面形状会丢。给应用用的，在 `packages/app-kit/src/context.ts` 的 `CityServices` 和 `AppServices` 各加一行。
+
+## 规矩
+
 - 写在 `inject` 里的服务都是必需的：城没开这项服务，应用就不启动，并说缺哪一项。可有可无的不写进 `inject`，用到时再看城有没有。
 - 时间是毫秒的整数。DRISL 没有小数。
 - 文件不放进调用：先作为 blob 交给主机，再在输入里写它的 CID（`stt` 的 `ref`）。很短的录音可以直接放进 `audio`，不超过主机收的请求大小（默认 8 MiB）。

@@ -9,12 +9,13 @@
 // The compartment has no timer and no clock of its own: reminders come due on
 // the view's side, and the time is ctx.clock's.
 
-import { type AppContext, type Happening, local, notYet, type PAGE_SERVICES, readCalendar, s } from "@pol/app-kit";
+import { type AppContext, type CallInput, type Happening, local, notYet, type PAGE_SERVICES, readCalendar, s } from "@pol/app-kit";
 import { AIDE_KEEP, AIDE_REMINDERS, type AideApi, type AideEvent, type AideReminder, type AideThread } from "@pol/app-kit/views/aide";
-import type { ValueMap } from "@pol/zu";
 import { ANSWER_TOKENS, clean, messageOf, roleOf, system } from "./model.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.ai">;
+/** What the ai service's chat call takes; the aide's messages carry fields it does not describe, which it ignores. */
+type Chat = CallInput<"svc.ai", "chat">;
 
 /** Said when the city does not run its AI (V0.2's words: 本城尚未启用助手). */
 export const NO_AI = "本城尚未启用助手";
@@ -193,8 +194,8 @@ export function assistOf(ctx: Ctx): AideApi {
         city.me === undefined ? undefined : { coordinator: city.holders.coordinator.includes(city.me), resident: city.resident },
       );
       const answer = await ai.call("chat", {
-        messages: [{ role: "system", content: system(request, city.label, role) }, ...messages] as unknown as ValueMap[],
-        ...(tools.length > 0 ? { tools: tools as unknown as ValueMap[] } : {}),
+        messages: [{ role: "system", content: system(request, city.label, role) }, ...messages] as unknown as Chat["messages"],
+        ...(tools.length > 0 ? { tools: tools as unknown as NonNullable<Chat["tools"]> } : {}),
         max: ANSWER_TOKENS,
         think: false,
       });

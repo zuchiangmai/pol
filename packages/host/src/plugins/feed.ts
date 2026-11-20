@@ -15,11 +15,11 @@
 
 import { createHash } from "node:crypto";
 import { field, fields } from "@pol/boot/config";
-import { type Cid, type Description, decode, isDid, resolvePath, type ValueMap } from "@pol/zu";
+import { type Cid, decode, isDid, resolvePath, service, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { CORS, problem } from "../respond.ts";
 import type { Storage } from "../storage.ts";
-import { type Provider, SvcFailure } from "../svc.ts";
+import { type Provider, provider, SvcFailure } from "../svc.ts";
 import { asObject, operatedCity } from "./svc-kit.ts";
 
 export const name = "feed";
@@ -45,7 +45,7 @@ export const Config = fields<Config>({
   maxEpisodes: field.integer(1, 10_000, 500),
 });
 
-export const description: Description = {
+export const description = service({
   $type: "svc",
   v: 1,
   name: "feed",
@@ -64,7 +64,7 @@ export const description: Description = {
       },
     },
   },
-};
+});
 
 export interface Show {
   did: string;
@@ -265,15 +265,14 @@ export function answerFeed(req: Request, rest: string, opts: FeedOptions): Respo
 
 /** The feed service's zu-svc side: where a show's feed is. */
 export function feedProvider(config: Config): Provider {
-  return {
-    description,
-    async call(_call, input) {
-      const ref = input.show as string;
+  return provider(description, {
+    async url(input) {
+      const ref = input.show;
       if (!parseShow(ref)) throw new SvcFailure("bad", "show is <did>~<slug>");
       const path = feedPath(ref);
       return { path, url: config.origin ? `${config.origin.replace(/\/$/, "")}${path}` : path };
     },
-  };
+  });
 }
 
 export function apply(ctx: Context, config: Config): void {

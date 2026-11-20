@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.8 — 2026-11-20
+
+- 从服务的说明推出类型（照 AT Protocol 的 lex-cli 从 Lexicon 生成 TypeScript 类型的做法，这里不生成文件，直接从说明读）：`service({...})` 写一份说明，加载模块时就核对它是不是说明，并留下它的字面形状；`Args<说明, 调用名>`、`Ret<说明, 调用名>` 是一个调用的输入和输出，`CallName`、`ErrWord` 是调用名和它可能回的词；`ServiceClient<说明>` 的 `call` 每个调用一个重载，调用名、必填字段、字段类型、说明里没有的字段写错，类型检查就不过。整数是 `number | bigint`，和 `decode` 给回的一样。几份说明共用的一段写成 `as const satisfies CallShape`（或 `FieldShape`）。每次调用照旧按说明核对输入和输出：类型只管本地代码。
+
 ## 0.1.7 — 2026-11-20
 
 - 修：`DidResolver` 把传进来的 `fetch` 当成自己的方法调用，浏览器自己的 `fetch` 这样调用会报「Illegal invocation」，查不了 DID。页面启动前按地址找别的城（apps/web shell/place.ts 经 findCity）因此总是找不到，退回本站的城。现在传进来的 `fetch` 当普通函数调用。

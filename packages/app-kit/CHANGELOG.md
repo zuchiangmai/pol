@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.53 — 2026-11-20
+
+- 应用拿到的 `ctx["svc.ai"]`、`svc.stt`、`svc.link`、`svc.geo`、`svc.feed`、`svc.sola` 带上了各自说明的类型：调用名、字段写错，类型检查就不过；回答有类型。别的服务照旧是不带类型的 `ServiceBridge`。新增 `CityServices`、`CallInput<服务, 调用>`、`CallOutput<服务, 调用>`，和 `KeyedService`（ai、stt 都有的 `state`、`key` 两个调用）。只 `import type` 主机的说明，打包里没有主机的代码。
+
 ## 0.1.52 — 2026-11-20
 
 - `PAGE_SERVICES` 和 `AppContext` 里的插槽服务改名 `views`（`ctx.views.show`、`register`、`refresh`），`definePage` 和测试设备跟着改。

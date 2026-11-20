@@ -8,9 +8,9 @@
 //   geo/find  { q, lang? } → { items: [{ label, place }] }
 
 import { field, fields } from "@pol/boot/config";
-import type { Description, ValueMap } from "@pol/zu";
+import { service } from "@pol/zu";
 import type { Context } from "cordis";
-import { type Provider, SvcFailure } from "../svc.ts";
+import { type Provider, provider, SvcFailure } from "../svc.ts";
 import { Allowance, asFailure, asObject, isWho, operatedCity, providerJson, timedFetch, type Who, whoField } from "./svc-kit.ts";
 
 export const name = "geo";
@@ -38,7 +38,7 @@ export const Config = fields<Config>({
   cacheMs: field.integer(0, 86_400_000, 600_000),
 });
 
-export const description: Description = {
+export const description = service({
   $type: "svc",
   v: 1,
   name: "geo",
@@ -73,7 +73,7 @@ export const description: Description = {
       },
     },
   },
-};
+});
 
 export interface Place {
   label: string;
@@ -141,29 +141,31 @@ export function geoProvider(opts: GeoOptions): Provider {
   const now = opts.now ?? Date.now;
   const minute = new Allowance(60_000, now);
   const cache = new Map<string, { items: Place[]; at: number }>();
-  return {
+  return provider(
     description,
-    allows: (asker) => is(asker, config.who),
-    async call(_call, input, ctx) {
-      const q = (input.q as string).replace(/\s+/g, " ").trim();
-      if (q.length < 2 || q.length > 100) throw new SvcFailure("bad", "a query has 2 to 100 characters");
-      const lang = typeof input.lang === "string" && LANGS.has(input.lang) ? input.lang : undefined;
-      const key = `${q.toLowerCase()}\n${lang ?? ""}`;
-      const hit = cache.get(key);
-      if (hit && now() - hit.at < config.cacheMs) return { items: hit.items as unknown as ValueMap[] };
-      minute.take(ctx.asker === undefined ? ["anonymous", config.anonymousPerMinute] : [`p:${ctx.asker}`, config.perMinute]);
-      let items: Place[];
-      try {
-        items = await finder(q, lang, config.limit);
-      } catch (err) {
-        throw asFailure(err);
-      }
-      // A provider's failure is not kept: the next query asks again.
-      cache.set(key, { items, at: now() });
-      if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
-      return { items: items as unknown as ValueMap[] };
+    {
+      async find(input, ctx) {
+        const q = input.q.replace(/\s+/g, " ").trim();
+        if (q.length < 2 || q.length > 100) throw new SvcFailure("bad", "a query has 2 to 100 characters");
+        const lang = typeof input.lang === "string" && LANGS.has(input.lang) ? input.lang : undefined;
+        const key = `${q.toLowerCase()}\n${lang ?? ""}`;
+        const hit = cache.get(key);
+        if (hit && now() - hit.at < config.cacheMs) return { items: hit.items };
+        minute.take(ctx.asker === undefined ? ["anonymous", config.anonymousPerMinute] : [`p:${ctx.asker}`, config.perMinute]);
+        let items: Place[];
+        try {
+          items = await finder(q, lang, config.limit);
+        } catch (err) {
+          throw asFailure(err);
+        }
+        // A provider's failure is not kept: the next query asks again.
+        cache.set(key, { items, at: now() });
+        if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
+        return { items };
+      },
     },
-  };
+    (asker) => is(asker, config.who),
+  );
 }
 
 export function apply(ctx: Context, config: Config): void {

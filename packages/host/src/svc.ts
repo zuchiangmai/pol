@@ -5,7 +5,9 @@
 // specified yet, so the host's own code loads them.
 
 import {
+  type Args,
   argsOf,
+  type CallName,
   COMMON_ERRORS,
   type Description,
   decode,
@@ -14,7 +16,9 @@ import {
   isCallName,
   isServiceName,
   NonceStore,
+  type Ret,
   retOf,
+  type TypedDescription,
   type Value,
   type ValueMap,
   valueProblem,
@@ -44,6 +48,36 @@ export interface Provider {
   /** Whether this asker may call the service. Default: anyone. Without a statement, `asker` is undefined. */
   allows?(asker: string | undefined): boolean;
   call(call: string, input: ValueMap, ctx: CallContext): Promise<ValueMap>;
+}
+
+/**
+ * One function for each call of a description, typed by it. The type checker refuses a missing call, a call the
+ * description does not have, and an output it does not allow. The input reaching a function has been checked
+ * against the call's `args` already (svcCall); its output is checked against `ret` after.
+ */
+export type Handlers<S extends TypedDescription> = {
+  readonly [C in CallName<S>]: (input: Args<S, C>, ctx: CallContext) => Promise<Ret<S, C>>;
+};
+
+/** A provider made of one function for each call. */
+export function provider<S extends TypedDescription>(
+  description: S,
+  handlers: Handlers<S>,
+  allows?: (asker: string | undefined) => boolean,
+): Provider {
+  const table = handlers as unknown as Readonly<Record<string, (input: ValueMap, ctx: CallContext) => Promise<ValueMap>>>;
+  for (const call of Object.keys(description.calls)) {
+    if (typeof table[call] !== "function") throw new Error(`service ${description.name}: no function for the call ${call}`);
+  }
+  return {
+    description,
+    ...(allows ? { allows } : {}),
+    call(call, input, ctx) {
+      const fn = Object.hasOwn(table, call) ? table[call] : undefined;
+      if (!fn) return Promise.reject(new SvcFailure("none"));
+      return fn(input, ctx);
+    },
+  };
 }
 
 /** The services a host has loaded, for each city it runs. */
