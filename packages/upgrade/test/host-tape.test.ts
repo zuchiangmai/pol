@@ -14,7 +14,7 @@ import type CitiesService from "@pol/host/cities";
 import { base64Encode, decode, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { AS_TYPE, blobCidOf } from "../src/records.ts";
+import { blobCidOf } from "../src/records.ts";
 import { type Entry, fingerprint, signV3 } from "../src/v02.ts";
 import { type OldCity, oldCity, writeKeep } from "./city.ts";
 
@@ -131,7 +131,8 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
   const cities = host?.ctx.get("cities") as CitiesService;
   const storage = host?.ctx.get("records")?.storage;
   const store = storage?.existing(cities.city() as string);
-  const entries = (store?.select({ type: AS_TYPE }) ?? []).map(
+  // The readings of the recording's records and of the archive's, each class under its own types.
+  const entries = [...(store?.select({ type: "v02-tape/*" }) ?? []), ...(store?.select({ type: "v02-arc/*" }) ?? [])].map(
     ({ header }) => decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap,
   );
   const parts = entries

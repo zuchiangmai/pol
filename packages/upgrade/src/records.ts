@@ -12,11 +12,15 @@
 //                identity: the v02/from that holds (the earliest, when two
 //                do). Apps cannot verify a v02/from themselves, so they read
 //                this (packages/app-kit kinds/v02.ts).
-//   v02/as       by the city, to the city; key: asKey(author, type, key). The
+//   v02-<class>/<kind>
+//                by the city, to the city; key: asKey(author, type, key). The
 //                city's reading of one V0.2 record in V0.3's shape: the record
 //                its author would sign on upgrading, with people named by
 //                stand-ins (did:v02:<V0.2 id>), for apps to show read-only
-//                until the author signs their own.
+//                until the author signs their own. Its type is that record's
+//                type with `v02-` before the class (asTypeOf; zumind 0159):
+//                v02-ev/event for ev/event, so a device fetches the readings
+//                of the kinds it shows and no others.
 //
 // Each comes with the function that reads it back and says what holds, so a
 // view can tell an archived record (the city's word) from one its author
@@ -31,7 +35,6 @@ import { type Candidate, type DidRefusal, didKey, LOG_MAX, mergeWitness } from "
 export const ARCHIVE_TYPE = "v02/record";
 export const ROSTER_TYPE = "v02/roster";
 export const FROM_TYPE = "v02/from";
-export const AS_TYPE = "v02/as";
 export const LINK_TYPE = "v02/link";
 /** The V0.2 type of the statement an old key signs, naming the new DID. */
 export const SUCCESSOR = "id/successor";
@@ -282,14 +285,23 @@ export function readRoster(body: ValueMap): Roster | undefined {
 
 // --------------------------------------------------- the city's reading
 
-/** How a person is named in a v02/as entry: their V0.2 id, whether or not they have upgraded, so entries do not change. */
+/**
+ * The type of the city's reading of a record of `type`: `v02-ev/event` for `ev/event` (packages/app-kit kinds/v02.ts
+ * asTypeOf reads them back; a test holds the two together). A class has at most 32 characters (specs/path.md), so
+ * the class of a converted record has at most 28.
+ */
+export const asTypeOf = (type: string): string => `v02-${type}`;
+/** Whether a type is a reading's. */
+export const isAsType = (type: string): boolean => type.startsWith("v02-");
+
+/** How a person is named in a reading: their V0.2 id, whether or not they have upgraded, so entries do not change. */
 export const standIn = (oldId: string): string => `did:v02:${oldId}`;
 
-/** The key of a v02/as entry: one per author, V0.3 type and V0.3 key. Readers do not parse it. */
+/** The key of a reading: one per author, V0.3 type and V0.3 key. Readers do not parse it. */
 export const asKey = (author: string, type: string, key: string): string => toHex(sha256(utf8(`${author}\n${type}\n${key}`)));
 
 /**
- * The body of a v02/as entry for a conversion made with stand-ins: the V0.3
+ * The body of a reading for a conversion made with stand-ins: the V0.3
  * type and key its author would sign, the V0.2 author and time, that body,
  * the V0.2 records it comes from, and for an event whether V0.2's calendar
  * showed it (`listed`; undefined when that is not known: then false).

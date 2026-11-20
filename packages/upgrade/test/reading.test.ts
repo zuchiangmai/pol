@@ -1,18 +1,18 @@
 // What the dry run on a real city found dropped, and the city's reading of
-// its archive (v02/as), on a small made-up city with fresh keys: no real
+// its archive (v02-<class>/<kind>), on a small made-up city with fresh keys: no real
 // people. An event taken in from another platform keeps where it came from
 // and who hosts it there; host lists and sign-up decisions come over; the
 // reading names people by stand-ins, so it is the same whoever has upgraded.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Decisions, Events, HostLists } from "@pol/app-kit";
+import { Decisions, Events, HostLists, asTypeOf as readAsTypeOf, readEntry, standsFor } from "@pol/app-kit";
 import { appId } from "@pol/device";
-import { randomSecretKey, secretKeySigner, type ValueMap } from "@pol/zu";
+import { isType, randomSecretKey, secretKeySigner, type ValueMap } from "@pol/zu";
 import { beforeAll, describe, expect, test } from "vitest";
 import { type Conversion, convert } from "../src/convert.ts";
 import { collect, type Line, withheld } from "../src/corpus.ts";
-import { appIdOf, asBody, asKey, defaultApps, POL, POL_APPS, parseRoster, standIn } from "../src/records.ts";
+import { appIdOf, asBody, asKey, asTypeOf, defaultApps, isAsType, POL, POL_APPS, parseRoster, standIn } from "../src/records.ts";
 import { type Entry, fingerprint, identityOf, signV3 } from "../src/v02.ts";
 
 const T0 = 1_760_000_000_000;
@@ -197,6 +197,30 @@ describe("the city's reading", () => {
     expect(asBody(one(plan, "ev/event", "own"), listed).listed).toBe(false);
     expect(asBody(ev).listed).toBe(false);
     expect("listed" in asBody(one(plan, "ev/join", "join-guest"), listed)).toBe(false);
+  });
+
+  test("an entry's type is its record's with v02- before the class, as the apps read it back", () => {
+    const done = reading().done;
+    expect(done.length).toBeGreaterThan(0);
+    for (const c of done) {
+      const type = asTypeOf(c.type);
+      // The same type the readers ask for (packages/app-kit kinds/v02.ts), a type by specs/path.md, and it leads back.
+      expect(type).toBe(readAsTypeOf(c.type));
+      expect(isType(type)).toBe(true);
+      expect(isAsType(type)).toBe(true);
+      expect(standsFor(type)).toBe(c.type);
+      const held = {
+        cid: { toString: () => "b" },
+        header: { type, by: CITY_DID, to: CITY_DID, key: asKey(c.author, c.type, c.key), at: 1 },
+        body: asBody(c, new Set()),
+      };
+      expect(readEntry(held, CITY_DID)?.type).toBe(c.type);
+      // Under any other reading's type, or the one type readings had before, the same body is not read.
+      expect(readEntry({ ...held, header: { ...held.header, type: "v02/as" } }, CITY_DID)).toBeUndefined();
+      expect(readEntry({ ...held, header: { ...held.header, type: "v02-x/y" } }, CITY_DID)).toBeUndefined();
+    }
+    expect(asTypeOf("ev/event")).toBe("v02-ev/event");
+    for (const type of ["v02/record", "v02/roster", "v02/link", "v02/from", "v02/as"]) expect(isAsType(type)).toBe(false);
   });
 
   test("keys are the same on every run and differ between entries", () => {

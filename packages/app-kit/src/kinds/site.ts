@@ -45,7 +45,7 @@ export async function readSite(store: AppServices["store"], city: string, did: s
   const own = cards.find((c) => c.by === did);
   let card = own;
   if (!own) {
-    const v02 = await readV02(store, city, []);
+    const v02 = await readV02(store, city, ["site/card"]);
     const old = v02.links.old(did);
     card = old === undefined ? undefined : v02.of(Cards).find((c) => c.by === standIn(old));
   }

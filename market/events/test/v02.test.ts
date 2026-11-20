@@ -3,7 +3,7 @@
 // signs them again; then the host's own record takes their place.
 
 import { standIn } from "@pol/app-kit";
-import { start, type TestDevice } from "@pol/app-kit/testing";
+import { start, type TestDevice, typesAsked } from "@pol/app-kit/testing";
 import type { EventsApi } from "@pol/app-kit/views/events";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
@@ -21,10 +21,10 @@ const settle = async (): Promise<void> => {
 };
 const body = (title: string) => ({ title, start: NOW + 86_400_000, end: NOW + 90_000_000, place: "天台", about: "" });
 
-/** A v02/as entry exactly as the contract says, signed by the city. */
+/** A reading exactly as the contract says (its type the record's with `v02-` before it), signed by the city. */
 function archive(device: TestDevice, type: string, key: string, author: string, inner: object, id: string, listed?: boolean): void {
   device.seed(CITY, {
-    type: "v02/as",
+    type: `v02-${type}`,
     key: `as-${id}`,
     to: CITY,
     body: {
@@ -64,6 +64,8 @@ test("an archived event is on the calendar with V0.2's sign-ups, and nobody join
   await expect(api.edit(e, { title: "改" })).rejects.toThrow("旧版");
   expect(device.records("ev/join")).toEqual([]);
   expect(device.records("ev/review")).toEqual([]);
+  // Of what the city keeps from V0.2, 活动 asks for the events' class alone: no recording's, item's or card's reading.
+  expect(typesAsked(device, "v02-")).toEqual(["v02-ev/*"]);
 });
 
 test("once its host signs it again, the host's record takes its place and a real sign-up to it counts", async () => {

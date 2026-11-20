@@ -4,7 +4,21 @@
 
 import type { CityView } from "@pol/device";
 import { expect, test } from "vitest";
-import { type AppServices, Cards, Events, readArchive, readCalendar, readV02, standIn } from "../src/index.ts";
+import {
+  type AppServices,
+  asTypeOf,
+  Cards,
+  Events,
+  Joins,
+  Materials,
+  readArchive,
+  readCalendar,
+  readEntry,
+  readSite,
+  readV02,
+  standIn,
+  standsFor,
+} from "../src/index.ts";
 
 const CITY = "did:zu:city";
 const A = "a".repeat(64);
@@ -32,10 +46,12 @@ interface Row {
   readonly at?: number;
 }
 
-/** A store that answers by type, by and to from these rows. */
-function storeOf(rows: readonly Row[]): AppServices["store"] {
-  const query = async (q: { type?: string; by?: string; to?: string; key?: string }) =>
-    rows
+/** A store that answers by type (or a class written whole, `ev/*`), by and to from these rows; `asked` takes the type of each query made. */
+function storeOf(rows: readonly Row[], asked: string[] = []): AppServices["store"] {
+  const query = async (q: { type?: string; by?: string; to?: string; key?: string }) => {
+    const type = q.type ?? "";
+    asked.push(type);
+    return rows
       .map((row, i) => ({
         cid: { toString: () => `cid-${i}` },
         header: { type: row.type, by: row.by, key: row.key, at: row.at ?? 1000 + i, to: CITY },
@@ -43,15 +59,16 @@ function storeOf(rows: readonly Row[]): AppServices["store"] {
       }))
       .filter(
         (r) =>
-          r.header.type === q.type &&
+          (type.endsWith("/*") ? r.header.type.startsWith(type.slice(0, -1)) : r.header.type === type) &&
           (q.by === undefined || r.header.by === q.by) &&
           (q.to === undefined || r.header.to === q.to) &&
           (q.key === undefined || r.header.key === q.key),
       );
+  };
   return { query } as unknown as AppServices["store"];
 }
 
-/** A v02/as entry exactly as the contract says, signed by `by` (the city unless a test says otherwise). */
+/** A reading exactly as the contract says (its type the record's with `v02-` before it), signed by `by` (the city unless a test says otherwise). */
 const entry = (
   type: string,
   key: string,
@@ -59,7 +76,7 @@ const entry = (
   body: Record<string, unknown>,
   more: { id: string; listed?: boolean; by?: string },
 ): Row => ({
-  type: "v02/as",
+  type: `v02-${type}`,
   by: more.by ?? CITY,
   key: `as-${more.id}`,
   body: {
@@ -85,6 +102,89 @@ const from = (did: string, id: string, by = CITY): Row => ({ type: "v02/link", b
 const oldEvent = entry("ev/event", "talk", A, event("旧活动"), { id: "e1", listed: true });
 const oldJoin = entry("ev/join", `${standIn(A)}~talk`, B, {}, { id: "j1" });
 
+test("a reading's type is the type of the record it stands for with v02- before the class, and back", () => {
+  expect(asTypeOf("ev/event")).toBe("v02-ev/event");
+  expect(asTypeOf("tape/part")).toBe("v02-tape/part");
+  expect(asTypeOf("arc/item")).toBe("v02-arc/item");
+  expect(asTypeOf("site/card")).toBe("v02-site/card");
+  // Every reading of a class is asked for as the class written whole.
+  expect(asTypeOf("ev/*")).toBe("v02-ev/*");
+  expect(standsFor("v02-ev/event")).toBe("ev/event");
+  expect(standsFor("v02-health-desk/note")).toBe("health-desk/note");
+  // The upgrade's other types, the one type readings had before, and a record's own type are no reading's.
+  for (const type of ["v02/as", "v02/record", "v02/roster", "v02/link", "v02/from", "ev/event", "v02-/event", "v02-3d/model"])
+    expect(standsFor(type)).toBeUndefined();
+});
+
+test("a reading whose body names another type than its header's stands for is dropped, and one of the old type v02/as is not read", async () => {
+  const good = entry("ev/event", "talk", A, event("旧活动"), { id: "e1", listed: true });
+  // Signed as the reading of a sign-up, saying inside that it is an event; and the other way round.
+  const asJoin: Row = { ...entry("ev/event", "fake", A, event("头说报名，正文说活动"), { id: "e2", listed: true }), type: "v02-ev/join" };
+  const asEvent: Row = { ...entry("ev/join", `${standIn(A)}~talk`, B, {}, { id: "j2" }), type: "v02-ev/event" };
+  const before: Row = { ...entry("ev/event", "old", A, event("旧类型"), { id: "e3", listed: true }), type: "v02/as" };
+  const held = (row: Row) => ({
+    cid: { toString: () => "cid" },
+    header: { type: row.type, by: row.by, to: CITY, key: row.key, at: 1 },
+    body: row.body,
+  });
+  expect(readEntry(held(good), CITY)?.type).toBe("ev/event");
+  for (const row of [asJoin, asEvent, before]) expect(readEntry(held(row), CITY)).toBeUndefined();
+
+  const asked: string[] = [];
+  const v02 = await readV02(storeOf([good, asJoin, asEvent, before], asked), CITY, ["ev/*"]);
+  expect(v02.of(Events).map((e) => e.key)).toEqual(["talk"]);
+  expect(v02.of(Joins)).toEqual([]);
+  // The two whose header and body disagree are counted; the old type is never asked for.
+  expect(v02.dropped).toBe(2);
+  expect(asked).not.toContain("v02/as");
+});
+
+test("a reader asks for the readings of the classes and kinds it names, and for no others", async () => {
+  const rows = [
+    entry("ev/event", "talk", A, event("旧活动"), { id: "e1", listed: true }),
+    entry("ev/join", `${standIn(A)}~talk`, B, {}, { id: "j1" }),
+    entry("arc/item", "notes", B, { kind: "note", title: "旧笔记" }, { id: "i1" }),
+    entry("tape/text", "t1", B, { take: `${standIn(B)}~take`, n: 0, text: "文字稿" }, { id: "t1" }),
+    entry("site/card", "card", A, { name: "老阿", bio: "", links: [] }, { id: "c1" }),
+  ];
+  const asks = async (run: (store: AppServices["store"]) => Promise<unknown>): Promise<string[]> => {
+    const asked: string[] = [];
+    await run(storeOf(rows, asked));
+    return asked.filter((type) => type.startsWith("v02")).sort();
+  };
+
+  // The calendar: every reading of the events' class in one query, and who continues whom. No recording, item or card.
+  expect(await asks((store) => readCalendar(store, city))).toEqual(["v02-ev/*", "v02/link"]);
+  // A person's card: the cards alone.
+  expect(await asks((store) => readSite(store, CITY, X))).toEqual(["v02-site/card", "v02/link"]);
+  // The archive's items point at events and at each other: the items, and the events they follow.
+  expect(await asks((store) => readArchive(store, city))).toEqual(["v02-arc/item", "v02-ev/event", "v02/link"]);
+  // A kind whose class is named whole is not asked for a second time; kinds of a class not named whole are asked one by one.
+  expect(await asks((store) => readV02(store, CITY, ["ev/*", "ev/event", "tape/take", "tape/mark"]))).toEqual([
+    "v02-ev/*",
+    "v02-tape/mark",
+    "v02-tape/take",
+    "v02/link",
+  ]);
+
+  // What was read holds only what was asked for, and says so when asked for more.
+  const v02 = await readV02(storeOf(rows), CITY, ["ev/*"]);
+  expect(v02.of(Events).map((e) => e.key)).toEqual(["talk"]);
+  expect(() => v02.of(Materials)).toThrow("readV02 was not asked for the readings of arc/item");
+  expect(() => v02.with(Cards, [])).toThrow("readV02 was not asked for the readings of site/card");
+});
+
+test("the real records are asked for only of the types followed, and only when the city keeps entries of them", async () => {
+  const item = entry("arc/item", "notes", B, { kind: "note", title: "旧笔记" }, { id: "i1" });
+  const asked: string[] = [];
+  await readV02(storeOf([oldEvent, item], asked), CITY, ["ev/*", "arc/item", "tape/take"]);
+  // Followed unless said: ev/event, arc/item and tape/take, as named. The city keeps no take, so takes are not asked for.
+  expect(asked.filter((type) => !type.startsWith("v02")).sort()).toEqual(["arc/item", "ev/event"]);
+  const none: string[] = [];
+  await readV02(storeOf([oldEvent, item], none), CITY, ["ev/*", "arc/item"], []);
+  expect(none.filter((type) => !type.startsWith("v02"))).toEqual([]);
+});
+
 test("an archived event V0.2 listed is on the calendar, read-only, with V0.2's sign-ups; one it did not list is not", async () => {
   const unlisted = entry("ev/event", "draft", A, event("没上日历"), { id: "e2", listed: false });
   const cal = await readCalendar(storeOf([oldEvent, unlisted, oldJoin]), city);
@@ -98,7 +198,7 @@ test("an entry not signed by the city is ignored, and one that does not read is 
   const store = storeOf([oldEvent, forged, noList, badBody]);
   const cal = await readCalendar(store, city);
   expect(cal.map((e) => e.key)).toEqual(["talk"]);
-  const v02 = await readV02(store, CITY);
+  const v02 = await readV02(store, CITY, ["ev/*"]);
   v02.of(Events);
   expect(v02.dropped).toBe(2);
 });
@@ -133,7 +233,7 @@ test("archived material shows with the real, its event followed to where that ev
 
 test("an archived card reads as its author's card", async () => {
   const card = entry("site/card", "card", A, { name: "老阿", bio: "", links: [] }, { id: "c1" });
-  const v02 = await readV02(storeOf([card]), CITY, []);
+  const v02 = await readV02(storeOf([card]), CITY, ["site/card"]);
   expect(v02.of(Cards).map((c) => [c.by, c.body.name])).toEqual([[standIn(A), "老阿"]]);
   expect(v02.links.old(X)).toBeUndefined();
 });
@@ -142,7 +242,7 @@ test("any card of their own takes the place of the archived card, with or withou
   const card = entry("site/card", "card", A, { name: "老阿", bio: "", links: [] }, { id: "c1" });
   const own: Row = { type: "site/card", by: X, key: "card", body: { name: "新阿", bio: "", links: [] } };
   const store = storeOf([card, from(X, A), own]);
-  const v02 = await readV02(store, CITY, []);
+  const v02 = await readV02(store, CITY, ["site/card"]);
   const real = await Cards.list(store, { to: CITY, key: "card" });
   expect(v02.with(Cards, real).map((c) => [c.by, c.body.name])).toEqual([[X, "新阿"]]);
 });
@@ -152,7 +252,7 @@ test("only the city's word links an old identity to a DID: a link signed by anyo
   // A stranger says they continue A, and signs A's event again: the entry stays, and the stranger's record is their own.
   const cal = await readCalendar(storeOf([oldEvent, from(STRANGER, A, STRANGER), again]), city);
   expect(cal.filter((e) => e.archived).map((e) => e.ref)).toEqual([`${standIn(A)}~talk`]);
-  const v02 = await readV02(storeOf([from(STRANGER, A, STRANGER)]), CITY);
+  const v02 = await readV02(storeOf([from(STRANGER, A, STRANGER)]), CITY, ["ev/*"]);
   expect(v02.links.did(standIn(A))).toBe(standIn(A));
   expect(v02.links.old(STRANGER)).toBeUndefined();
 });
@@ -209,11 +309,11 @@ test("what pointed at an event V0.2 took in from elsewhere counts for the city's
   const grant: Row = { type: "sola/auto", by: CURATOR, key: "g1", body: { on: true, key: CITY }, at: 2000 };
 
   // Before the city takes it in, everything is where V0.2 left it.
-  const before = await readV02(storeOf([kept, join, item]), CITY);
+  const before = await readV02(storeOf([kept, join, item]), CITY, ["ev/*", "arc/item"]);
   expect([before.here(old), before.was(now), before.was(old)]).toEqual([old, [], []]);
 
   const store = storeOf([kept, join, item, own, grant]);
-  const v02 = await readV02(store, CITY);
+  const v02 = await readV02(store, CITY, ["ev/*", "arc/item"]);
   // A ref to the kept event leads to the city's record; the kept ref and V0.2's id of the event led there.
   expect(v02.here(old)).toBe(now);
   expect(v02.was(now)).toEqual([old, "e7"]);
@@ -243,7 +343,7 @@ test("whoever took the event in by hand in V0.2 and signed it again gives way to
   // The city took the same one in: one event, the city's; the kept ref, V0.2's id and the person's ref led there.
   const rows = [byHand, from(X, A), again, own, grant];
   expect(await refs(rows)).toEqual([[now, "on"]]);
-  const v02 = await readV02(storeOf(rows), CITY);
+  const v02 = await readV02(storeOf(rows), CITY, ["ev/*"]);
   expect([v02.here(old), v02.here(`${X}~sl-78`)]).toEqual([now, now]);
   expect([...v02.was(now)].sort()).toEqual([old, `${X}~sl-78`, "e8"].sort());
   // A stranger's record that copies the source and the V0.2 id is a record of its own, as before: it takes no place.

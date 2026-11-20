@@ -168,7 +168,7 @@ export function echoOf(ctx: Ctx): EchoApi {
       const zone = ctx.clock.zone();
       const coordinators = new Set(view.holders.coordinator);
       // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts).
-      const v02 = await readV02(ctx.store, to);
+      const v02 = await readV02(ctx.store, to, ["ev/*", "arc/item"]);
       const [realEvents, realJoins, seen, reviews, edits, realHosts, archive, files, cats, plans, prefs, kept, grants] = await Promise.all([
         Events.list(ctx.store, { to }),
         Joins.list(ctx.store, { to }),

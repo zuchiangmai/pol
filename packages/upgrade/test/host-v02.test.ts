@@ -30,7 +30,7 @@ import {
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { continueAs, type UpgradeService } from "../src/device.ts";
 import type { Report } from "../src/host.ts";
-import { ARCHIVE_TYPE, AS_TYPE, FROM_TYPE, fromBody, readArchive, successorStatement } from "../src/records.ts";
+import { ARCHIVE_TYPE, FROM_TYPE, fromBody, readArchive, successorStatement } from "../src/records.ts";
 import { copyKeep, ids, type KeyringRole, keyrings, lines, oldIdentityOf, people, roster, signerOf, v02City } from "./v02city.ts";
 
 let dir: string;
@@ -161,9 +161,10 @@ test("the city's reading lists the events V0.2's own calendar showed, and sets V
   const first = await report();
   expect(first.as).toMatchObject({ failed: 0, listedKnown: true, listed: (roster().listed as string[]).length });
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
-  const events = (store?.select({ type: AS_TYPE }) ?? [])
-    .map(({ header }) => decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap)
-    .filter((b) => b.type === "ev/event");
+  const events = (store?.select({ type: "v02-ev/event" }) ?? []).map(
+    ({ header }) => decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap,
+  );
+  expect(events.every((b) => b.type === "ev/event")).toBe(true);
   const listed = events.filter((b) => b.listed === true).map((b) => (b.from as string[])[0]);
   expect(listed.sort()).toEqual([...(roster().listed as string[])].sort());
   // The event still waiting for a reviewer in V0.2 is in the reading, not on the calendar.

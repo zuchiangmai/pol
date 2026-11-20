@@ -12,6 +12,7 @@
 // records from a file, each checked first as a record from anywhere else is
 // (specs/record.md "Verifying a Record"), through the store's own `accept`.
 
+import { standsFor } from "@pol/app-kit";
 import type {
   LogApi,
   LogCheck,
@@ -85,14 +86,9 @@ function signs(grants: Readonly<Record<string, unknown>>): readonly string[] {
   return Array.isArray(types) ? types.filter((x): x is string => typeof x === "string") : [];
 }
 
-/** The type a v02/as entry stands for (kinds/v02.ts): what its body says it is. */
-function standsFor(header: Header, body: ValueMap | undefined): string | undefined {
-  const type = header.type === "v02/as" ? body?.type : undefined;
-  return typeof type === "string" && type !== "" ? type : undefined;
-}
-
-function recordOf(header: Header, pending: boolean, refused: string | undefined, body?: ValueMap): LogRecord {
-  const stands = standsFor(header, body);
+function recordOf(header: Header, pending: boolean, refused: string | undefined): LogRecord {
+  // A reading the city keeps from V0.2 (v02-ev/event) stands for the type its own type names (kinds/v02.ts).
+  const stands = standsFor(header.type);
   return {
     id: recordCid(header).toString(),
     type: header.type,
@@ -145,11 +141,11 @@ export function apply(ctx: Context): void {
     m.dirty = false;
     const held = new Map<string, Held>();
     for (const r of await store.query({ all: true })) {
-      held.set(r.cid.toString(), { record: recordOf(r.header, r.pending === true, undefined, r.body), header: r.header, body: r.body });
+      held.set(r.cid.toString(), { record: recordOf(r.header, r.pending === true, undefined), header: r.header, body: r.body });
     }
     for (const { entry, word } of store.refused()) {
       const body = await store.bodyOf(entry);
-      held.set(entry.id, { record: recordOf(entry.header, false, word, body), header: entry.header, body });
+      held.set(entry.id, { record: recordOf(entry.header, false, word), header: entry.header, body });
     }
     m.held = held;
     m.order = [...held.values()].map((h) => h.record).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));

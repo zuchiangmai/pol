@@ -12,9 +12,11 @@
 //      they name handed to the host's blobs;
 //   4. the roster, as v02/roster;
 //   5. the city's name, when the city has signed none;
-//   5a. the city's reading of its archive in V0.3's shapes: one v02/as each
-//      for every record an author would sign on upgrading, people named by
-//      stand-ins, so apps show the city as V0.2 did until authors sign;
+//   5a. the city's reading of its archive in V0.3's shapes: one record each
+//      for every record an author would sign on upgrading, of that record's
+//      type with `v02-` before the class (v02-ev/event; zumind 0159), people
+//      named by stand-ins, so apps show the city as V0.2 did until authors
+//      sign;
 //   5b. the apps V0.2 installed without a record, as app/default, where no
 //      one has signed one at that path;
 //   5c. a sola/skip for each Social Layer event V0.2's reviewers deleted or
@@ -68,11 +70,11 @@ import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
-  AS_TYPE,
   appIdOf,
   archiveBody,
   asBody,
   asKey,
+  asTypeOf,
   blobCidOf,
   DID_TYPE,
   type DidFiles,
@@ -81,6 +83,7 @@ import {
   FROM_TYPE,
   filesIn,
   INLINE_MAX,
+  isAsType,
   type KeptFile,
   type KeyCheck,
   keyCheckOf,
@@ -124,8 +127,8 @@ const CITY_CARD_KEY = "card";
 /** A logo the city's card takes (packages/host cities.ts): a PNG, JPEG or WebP data: URL. */
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 /**
- * How soon a first visit wants a kind of entry of the city's reading: the calendar, then names, then the archive,
- * then recordings. The sort is stable, so within a kind the order of the conversion stays.
+ * The order the city's readings are signed in, first to last: recordings, the archive, the rest, names, the events'
+ * other records, the events. The sort is stable, so within a kind the order of the conversion stays.
  */
 function urgency(type: string): number {
   if (type.startsWith("tape/")) return 0;
@@ -184,10 +187,11 @@ export interface Report {
   roster: "signed" | "same" | "failed";
   name: "signed" | "kept" | "none";
   /**
-   * The city's reading of its archive (v02/as): entries signed now, already
-   * there, not kept; held from an earlier run that this one did not compute
-   * (left as they are); by V0.3 type; how many events V0.2's calendar showed,
-   * and whether the roster said (without it every event is unlisted).
+   * The city's reading of its archive (v02-<class>/<kind>): entries signed
+   * now, already there, not kept; held from an earlier run that this one did
+   * not compute (left as they are); by the V0.3 type they stand for; how many
+   * events V0.2's calendar showed, and whether the roster said (without it
+   * every event is unlisted).
    */
   as: {
     signed: number;
@@ -642,10 +646,10 @@ export function apply(ctx: Context, config: Config): void {
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
-    // A device reads a set from the newest record back, and a first visit wants the calendar and people's names
-    // before a recording's parts: what is wanted first is signed last. (Recordings are most of the entries.)
+    // A device reads a set from the newest record back, and reads the readings by class or by kind (v02-ev/*):
+    // within a class, what a first visit wants first is signed last, so the events come before their sign-ups.
     const ordered = [...reading.done].sort((x, y) => urgency(x.type) - urgency(y.type));
-    const entries = ordered.map((x) => ({ type: AS_TYPE, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
+    const entries = ordered.map((x) => ({ type: asTypeOf(x.type), key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
     const asWords = await whileBusy(entries, keepAsCity);
     const as: Report["as"] = {
       signed: 0,
@@ -657,9 +661,12 @@ export function apply(ctx: Context, config: Config): void {
       listedKnown: roster.listed !== undefined,
       ms: 0,
     };
+    /** Whether each reading computed now is kept under its type, by its key (the key says the type: asKey). */
+    const kept = new Map<string, boolean>();
     asWords.forEach((w, i) => {
       const x = ordered[i] as (typeof ordered)[number];
       as.byType[x.type] = (as.byType[x.type] ?? 0) + 1;
+      kept.set((entries[i] as (typeof entries)[number]).key, w === "same" || w === "ok");
       if (w === "same") as.same++;
       else if (w === "ok") as.signed++;
       else {
@@ -667,9 +674,14 @@ export function apply(ctx: Context, config: Config): void {
         log.warn("the reading of %s as %s was not kept: %s", x.from[0], x.type, w);
       }
     });
-    const computed = new Set(entries.map((x) => x.key));
-    for (const { header } of storage.existing(cityDid)?.select({ type: AS_TYPE }) ?? [])
-      if (header.by === cityDid && !computed.has(header.key)) as.stale++;
+    // The readings an earlier run signed that this one did not compute.
+    const stale = new Set<string>();
+    for (const { header } of storage.existing(cityDid)?.select({}) ?? [])
+      if (isAsType(header.type) && header.by === cityDid && !kept.has(header.key)) stale.add(`${header.type}\n${header.key}`);
+    for (const path of stale) {
+      const [type = "", key = ""] = path.split("\n");
+      if (resolvePath(storage.existing(cityDid)?.atPath(type, key) ?? [], storage.lookup).refersTo) as.stale++;
+    }
     // Pictures V0.2 wrote into a record itself: the reading names them by CID, so the host keeps their bytes now.
     for (const { file, bytes } of inlinePictures(c, hidden).values()) {
       const got = await putBlob(hostOptions(), blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size);

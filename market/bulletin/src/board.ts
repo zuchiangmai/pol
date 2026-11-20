@@ -62,7 +62,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinBoar
       const now = ctx.clock.now();
       const [from, to] = dayOf(now, ctx.clock.zone());
       const coordinators = new Set(view.holders.coordinator);
-      const v02 = await readV02(ctx.store, view.did);
+      const v02 = await readV02(ctx.store, view.did, ["notice/post", "ev/*"]);
       const [real, calendar, roles] = await Promise.all([
         Notices.list(ctx.store, { to: view.did }),
         readCalendar(ctx.store, view, v02),

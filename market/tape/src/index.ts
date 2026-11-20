@@ -55,7 +55,7 @@ export function apply(ctx: Ctx): void {
     const city = await ctx.city.refresh();
     const to = city.did;
     // What the city keeps from V0.2 (kinds/v02.ts): takes of recorders who have not signed theirs again, read-only.
-    const v02 = await readV02(ctx.store, to);
+    const v02 = await readV02(ctx.store, to, ["ev/*", "tape/take", "tape/mark"]);
     const [takes, marks, events, mine] = await Promise.all([
       Takes.list(ctx.store, { to }),
       Marks.list(ctx.store, { to }),

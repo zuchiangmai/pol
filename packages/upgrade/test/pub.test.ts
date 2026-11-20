@@ -4,12 +4,12 @@
 // after some did and their devices signed their records again.
 
 import { type AppServices, readCalendar } from "@pol/app-kit";
-import { eventFacts, eventsMethod, happenings, type LogRecord } from "@pol/app-kit/pub";
+import { classOf, eventFacts, eventsMethod, happenings, type LogRecord } from "@pol/app-kit/pub";
 import type { CityView } from "@pol/device";
 import { describe, expect, test } from "vitest";
 import { type ConvertContext, convert } from "../src/convert.ts";
 import { collect, withheld } from "../src/corpus.ts";
-import { AS_TYPE, asBody, asKey, LINK_TYPE, parseRoster, standIn } from "../src/records.ts";
+import { asBody, asKey, asTypeOf, LINK_TYPE, parseRoster, standIn } from "../src/records.ts";
 import { ids, lines, people, roster, v02City } from "./v02city.ts";
 
 const CITY_DID = "did:zu:cccccccccccccccccccccccc";
@@ -35,11 +35,11 @@ const contextOf = (successor: (id: string) => string | undefined): ConvertContex
   ...(rosterOf.trashed ? { trashed: rosterOf.trashed } : {}),
 });
 
-/** The city's reading (pass 5a of the host): one v02/as per record, every V0.2 identity standing in for itself. */
+/** The city's reading (pass 5a of the host): one record per record, of its type with `v02-` before it, every V0.2 identity standing in for itself. */
 function reading(): Row[] {
   const plan = convert(corpus, { ...contextOf(standIn), reading: true });
   return plan.done.map((c, i) => ({
-    type: AS_TYPE,
+    type: asTypeOf(c.type),
     by: CITY_DID,
     key: asKey(c.author, c.type, c.key),
     body: asBody(c, rosterOf.listed) as Record<string, unknown>,
@@ -67,9 +67,11 @@ function upgraded(dids: Readonly<Record<string, string>>): Row[] {
 
 const cidOf = (i: number): string => `bfix${String(i).padStart(6, "0")}`;
 
+/** A store that answers by type (or a class written whole, `ev/*`), by and to from these rows. */
 function storeOf(rows: readonly Row[]): AppServices["store"] {
-  const query = async (q: { type?: string; by?: string; to?: string; key?: string }) =>
-    rows
+  const query = async (q: { type?: string; by?: string; to?: string; key?: string }) => {
+    const type = q.type ?? "";
+    return rows
       .map((row, i) => ({
         cid: { toString: () => cidOf(i) },
         header: { type: row.type, by: row.by, key: row.key, at: row.at, to: CITY_DID },
@@ -77,11 +79,12 @@ function storeOf(rows: readonly Row[]): AppServices["store"] {
       }))
       .filter(
         (r) =>
-          r.header.type === q.type &&
+          (type.endsWith("/*") ? r.header.type.startsWith(type.slice(0, -1)) : r.header.type === type) &&
           (q.by === undefined || r.header.by === q.by) &&
           (q.to === undefined || r.header.to === q.to) &&
           (q.key === undefined || r.header.key === q.key),
       );
+  };
   return { query } as unknown as AppServices["store"];
 }
 
@@ -111,7 +114,8 @@ function fold(rows: readonly Row[]) {
       prev: [],
       body: row.body,
     };
-    eventsMethod.step(state, rec, at);
+    // As the engine hands them over (packages/pub core.ts): the records of the method's classes, and no others.
+    if (eventsMethod.classes.includes(classOf(rec.type))) eventsMethod.step(state, rec, at);
   });
   return state;
 }

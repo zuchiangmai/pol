@@ -45,7 +45,7 @@ export interface ConvertContext {
   readonly trashed?: ReadonlySet<string>;
   /** The city's Social Layer records V0.2 counted (the roster's `sola`): convert-sola.ts. */
   readonly sola?: ReadonlySet<string>;
-  /** The city's reading of its archive (v02/as): settings, which count only from a person in office, are left out. */
+  /** The city's reading of its archive (v02-<class>/<kind>): settings, which count only from a person in office, are left out. */
   readonly reading?: boolean;
   /** The size of a file V0.2 kept (KEEP/files/<sha-256>), by its hash; without it no file is known to be kept. */
   readonly kept?: (hash: string) => number | undefined;

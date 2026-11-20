@@ -18,6 +18,7 @@ import {
   type Page,
   readArchive,
   readCalendar,
+  readV02,
   ui,
 } from "@pol/app-kit";
 import { echoOf } from "./echo.ts";
@@ -56,7 +57,9 @@ export function apply(ctx: Ctx): void {
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();
     if (!city.roles.includes("coordinator")) return;
-    const [events, items] = await Promise.all([readCalendar(ctx.store, city), readArchive(ctx.store, city)]);
+    // What the city keeps from V0.2 is read once, for the calendar and the archive both (kinds/v02.ts).
+    const v02 = await readV02(ctx.store, city.did, ["ev/*", "arc/item"]);
+    const [events, items] = await Promise.all([readCalendar(ctx.store, city, v02), readArchive(ctx.store, city, v02)]);
     page.set({ events: events.filter((e) => e.standing === "on").reverse(), items });
   };
 
