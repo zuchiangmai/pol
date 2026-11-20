@@ -217,9 +217,19 @@ export class DidResolver {
     return false;
   }
 
-  /** Whether `pub` is a Zu signing key in the current DID document of `did` (specs/auth.md: removed keys do not authenticate). */
+  /**
+   * Whether `pub` is a Zu signing key in the current DID document of `did` (specs/auth.md: removed keys do not
+   * authenticate). A DID the directory has no document for has no keys: false, so a statement it signs does not pass
+   * (401), where a directory that cannot be reached still throws.
+   */
   async isCurrentKey(did: string, pub: string): Promise<boolean> {
-    let cached = await this.cached(did, false);
+    let cached: Cached;
+    try {
+      cached = await this.cached(did, false);
+    } catch (err) {
+      if (err instanceof ResolveError && err.failure === "not-found") return false;
+      throw err;
+    }
     if (cached.history.identity.keys.includes(pub)) return true;
     if (this.now() - cached.fetchedAt >= this.refresh) {
       cached = await this.cached(did, true);

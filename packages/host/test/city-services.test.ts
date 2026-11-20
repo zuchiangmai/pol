@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, audit, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import { Cid, callService, listServices, RAW } from "@pol/zu";
+import { authorize, Cid, callService, fromHex, listServices, RAW, secretKeySigner } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { currentRecords } from "../src/plugins/sola-intake.ts";
 
@@ -63,6 +63,16 @@ test("the rows are off in pol-host: a city turns a service on in its patch", asy
       ?.services.of(city)
       .map((p) => p.description.name),
   ).toEqual([]);
+});
+
+test("a statement signed as a DID the directory does not know is refused with 401, as one that does not pass", async () => {
+  const city = await start([{ op: "disabled", id: "geo", disabled: false }]);
+  // The preview's case: a browser keeps an identity the city's directory has never held (it answers 404).
+  const stranger = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
+  const url = `${origin}/.well-known/zu-svc?to=${city}`;
+  const res = await fetch(url, { headers: { authorization: await authorize("did:zu:ewvi7nxzyoun6zhxrhs64oiz", origin, stranger) } });
+  expect(res.status).toBe(401);
+  expect(res.headers.get("www-authenticate")).toBe("Zu");
 });
 
 test("ai with a key, open to anyone: listed and called through zu-svc; its state is for coordinators", async () => {

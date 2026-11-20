@@ -81,6 +81,13 @@ describe("DidResolver", () => {
     expect(net.calls).toHaveLength(2);
   });
 
+  test("a DID the directory has no log for has no current key; a directory that cannot be reached still throws", async () => {
+    const none = new DidResolver({ fetch: network({}).fetch });
+    expect(await none.isCurrentKey(ALICE, T1)).toBe(false);
+    const down = network({ [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: 503 });
+    await expect(new DidResolver({ fetch: down.fetch }).isCurrentKey(ALICE, T1)).rejects.toBeInstanceOf(ResolveError);
+  });
+
   test("by default, a log whose signatures do not check is not used", async () => {
     const net = network({ [`https://plc.zuzalu.ink/${ALICE}/log/audit`]: replaced.log });
     await expect(new DidResolver({ fetch: net.fetch }).identity(ALICE)).rejects.toMatchObject({
