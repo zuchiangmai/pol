@@ -9,4 +9,4 @@
 | 页面 | 构建时 `VITE_DIRECTORY=https://devplc.zuzalu.ink`；同网中继不在这里 |
 | 上线 | `deploy/polis2.exe.xyz/deploy.sh`，和预览的一样：只送 HEAD，每次一个发布目录，`/srv/pol-data` 留着 |
 
-本机的 exe.dev 钥匙要能 ssh 到 polis2 才跑得了 deploy.sh。机器建好那天（2026-11-20）钥匙进不去（「Access denied for VM」），第一次是经 exe.dev 的 HTTPS API 在机器里执行 `remote.sh` 装上的。
+本机的 exe.dev 钥匙要能 ssh 到 polis2 才跑得了 deploy.sh：机器带标签 `zuzalu`，用只限这个标签的钥匙（见 `deploy/dev.zuchiangmai.com/README.md`）。机器建好那天（2026-11-20）还没有这把钥匙，前两次是经 exe.dev 的 HTTPS API 在机器里执行 `remote.sh` 装上的。
