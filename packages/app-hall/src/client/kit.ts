@@ -63,7 +63,7 @@ export interface Dump {
 export interface HallFace {
   readonly hooks: { readonly hall: Source<Hall>; readonly languages: Source<Languages>; readonly kept: Source<Kept | null> };
   /** V0.2's shared words (城, the standings, the copy sheet), 工坊's (设置) and 服务's (服务): said where V0.2 said them. */
-  readonly words: { readonly os: Say; readonly kiln: Say; readonly services: Say };
+  readonly words: { readonly os: Say; readonly kiln: Say; readonly "pol-services": Say };
   /** A signed record's name: the app that signs its kind, in the person's language; else its kind's word. */
   readonly named: (record: HallSigned) => string;
   readonly recover: HallModel["recover"];

@@ -142,7 +142,7 @@ export function apply(ctx: Context): void {
   const words = {
     os: ctx.locale.bind("os") as Say,
     kiln: ctx.locale.bind("kiln") as Say,
-    services: ctx.locale.bind("pol-services") as Say,
+    "pol-services": ctx.locale.bind("pol-services") as Say,
   };
   const face: HallFace = {
     hooks: { hall: model.sources.hall, languages: langs, kept },

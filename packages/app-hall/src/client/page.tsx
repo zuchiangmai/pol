@@ -62,7 +62,9 @@ const before = (t: T, words: Words): readonly Section[] => [
 ];
 const after = (t: T): readonly Section[] => [["apps", t("应用"), "#C8643C"]];
 const namesOf = (t: T, words: Words): Readonly<Record<string, string>> =>
-  Object.fromEntries([["me", t("身份")], ["services", words.services("服务")], ...before(t, words), ...after(t)].map(([k, n]) => [k, n]));
+  Object.fromEntries(
+    [["me", t("身份")], ["services", words["pol-services"]("服务")], ...before(t, words), ...after(t)].map(([k, n]) => [k, n]),
+  );
 
 function Glyph({ k, c }: { readonly k: string; readonly c: string }): ReactNode {
   return (

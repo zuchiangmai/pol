@@ -76,7 +76,7 @@ async function draw(
   const places: HallSectionOwner[] = [];
   const { hall = HALL, kept = { persisted: false, can: true }, ...actions } = over;
   const face: Omit<HallFace, "hooks"> = {
-    words: { os: domain("os"), kiln: domain("kiln"), services: domain("pol-services") },
+    words: { os: domain("os"), kiln: domain("kiln"), "pol-services": domain("pol-services") },
     named: (r) => r.app ?? r.type,
     recover: async () => {
       calls.push("recover");

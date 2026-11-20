@@ -79,7 +79,7 @@ async function open({ sub = "", me = true, settled = true, sent = false, space =
     cities,
   };
   const face: Omit<HallFace, "hooks"> = {
-    words: { os: domain("os"), kiln: domain("kiln"), services: domain("pol-services") },
+    words: { os: domain("os"), kiln: domain("kiln"), "pol-services": domain("pol-services") },
     named: (r) => (r.app && r.appName ? appTitle(r.appName, r.app) : r.app) || kindOf(r.type),
     recover: async () => ({ before: 12, after: 15 }),
     readSpace: async () => {},
