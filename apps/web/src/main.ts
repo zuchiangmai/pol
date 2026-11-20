@@ -891,6 +891,24 @@ const nameRefused = (err: unknown): string => {
 };
 
 /**
+ * Waits until the city says the name is this person's. A new identity's records can be queued before its link to the
+ * city is up, and then `write` returns before the host has its word; a name someone else took first is refused there.
+ * Gives up waiting after a few seconds: the record is on its way, and the name shows once it arrives.
+ */
+async function nameHeld(name: string, did: string): Promise<void> {
+  const garden = device.ctx.get("garden");
+  if (!garden) return;
+  for (let i = 0; i < 12; i++) {
+    const holder = await garden.find(name).catch(() => undefined);
+    if (holder === did) break;
+    if (holder !== undefined) throw Object.assign(new Error(tId("这个句柄已被使用，请换一个。")), { word: "deny" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  // What garden read of this person while the name was on its way is from before.
+  garden.forget(did);
+}
+
+/**
  * 新建身份: a handle, then the identity. The handle is the person's name in this city (garden/name, which anyone may
  * take, zumind 0161), so the identity is readable from its first moment; then the recovery key is saved (/key).
  * A device that already holds an identity with no name, left here part-way, only takes the name.
@@ -997,6 +1015,7 @@ async function create(token: number): Promise<void> {
       if (!nameStore) throw new Error(tId("无法取句柄"));
       // The host's word is waited for: a name someone else took first is refused here, not later.
       await nameStore.write({ type: NAME_TYPE, key: name, to: city, body: {}, confirmed: true });
+      await nameHeld(name, me.did);
       await person.refresh();
       go(person.recovery() === "unsaved" ? "/new/key" : "/");
     } catch (err) {
