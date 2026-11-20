@@ -32,6 +32,8 @@ let dir: string;
 let directory: string;
 let dirPort: number;
 const apps: App[] = [];
+/** The host that runs the directory now; the next city started runs it when none does. */
+let directoryHost: App | undefined;
 let n = 0;
 
 function freePort(): Promise<number> {
@@ -55,7 +57,7 @@ async function city(name: string, port?: number, data?: string): Promise<City> {
   const at = port ?? (await freePort());
   const folder = data ?? join(dir, `city-${n++}`);
   const origin = `http://127.0.0.1:${at}`;
-  const runsDirectory = apps.length === 0;
+  const runsDirectory = directoryHost === undefined || !apps.includes(directoryHost);
   const app = await boot(profiles.dev, [
     {
       source: "test",
@@ -72,6 +74,7 @@ async function city(name: string, port?: number, data?: string): Promise<City> {
     },
   ]);
   apps.push(app);
+  if (runsDirectory) directoryHost = app;
   return { did: app.ctx.get("cities")?.city() as string, origin, data: folder, app };
 }
 
@@ -136,6 +139,7 @@ async function held(at: City, by: string, type: string): Promise<string[]> {
 }
 
 beforeEach(async () => {
+  directoryHost = undefined;
   dir = mkdtempSync(join(tmpdir(), "pol-places-"));
   dirPort = await freePort();
   directory = `http://127.0.0.1:${dirPort}`;
@@ -261,7 +265,8 @@ test("with no network at all, the device starts with the cities it kept; once th
     await write(app, { type: "pol/note", key: "later", to: b.did, body: { text: "乙" } });
     expect(places(app).get(b.did)?.pending).toBe(1);
 
-    // The directory and both hosts come back on their own ports and data: what waited reaches 乙城.
+    // The directory and both hosts come back on their own ports and data (甲城's host runs the directory again): what
+    // waited reaches 乙城.
     const a2 = await city("甲城", Number(new URL(a.origin).port), a.data);
     const b2 = await city("乙城", Number(new URL(b.origin).port), b.data);
     expect([a2.did, b2.did]).toEqual([a.did, b.did]);
