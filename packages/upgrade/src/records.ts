@@ -21,6 +21,9 @@
 //                type with `v02-` before the class (asTypeOf; zumind 0159):
 //                v02-ev/event for ev/event, so a device fetches the readings
 //                of the kinds it shows and no others.
+//   v02/as       the one type every reading had before zumind 0159. A city
+//                imported then holds them; the next run signs each reading
+//                under its new type and removes the old record (host.ts).
 //
 // Each comes with the function that reads it back and says what holds, so a
 // view can tell an archived record (the city's word) from one its author
@@ -35,6 +38,8 @@ import { type Candidate, type DidRefusal, didKey, LOG_MAX, mergeWitness } from "
 export const ARCHIVE_TYPE = "v02/record";
 export const ROSTER_TYPE = "v02/roster";
 export const FROM_TYPE = "v02/from";
+/** The type every reading had before zumind 0159: only read to move what a city imported then (host.ts). */
+export const AS_BEFORE = "v02/as";
 export const LINK_TYPE = "v02/link";
 /** The V0.2 type of the statement an old key signs, naming the new DID. */
 export const SUCCESSOR = "id/successor";

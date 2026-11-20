@@ -222,6 +222,7 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   // Each under the type of the record it stands for, and none under the one type readings had before.
   for (const r of reading) expect(r.type).toBe(`v02-${String(r.body.type)}`);
   expect(cityRecords("v02/as")).toEqual([]);
+  expect(first.as.old).toEqual({ removed: 0, gone: 0, carried: 0, failed: 0 });
   const curator = old.people.curator.id;
   const event = reading.find((r) => r.body.type === "ev/event");
   expect(event?.key).toBe(asKey(curator, "ev/event", `v02-${old.ids.event}`));

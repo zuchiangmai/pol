@@ -16,7 +16,9 @@
 //      for every record an author would sign on upgrading, of that record's
 //      type with `v02-` before the class (v02-ev/event; zumind 0159), people
 //      named by stand-ins, so apps show the city as V0.2 did until authors
-//      sign;
+//      sign. A city imported while every reading had the type v02/as is
+//      moved: each old entry is removed once its reading is kept under its
+//      new type;
 //   5b. the apps V0.2 installed without a record, as app/default, where no
 //      one has signed one at that path;
 //   5c. a sola/skip for each Social Layer event V0.2's reviewers deleted or
@@ -51,6 +53,7 @@ import {
   fromHex,
   type Header,
   heldAt,
+  isType,
   nextAt,
   ROLE_TYPE,
   recordCid,
@@ -70,6 +73,7 @@ import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
+  AS_BEFORE,
   appIdOf,
   archiveBody,
   asBody,
@@ -201,6 +205,13 @@ export interface Report {
     byType: Record<string, number>;
     listed: number;
     listedKnown: boolean;
+    /**
+     * The entries of the one type every reading had before zumind 0159 (v02/as), for a city imported then: removed
+     * in this run; removed before it; of those removed in this run, the ones it did not compute, signed again as
+     * they were under their new type first (they count in `stale`); still standing, because their reading under its
+     * new type or their removal was not kept (the next run tries again). All 0 for a city imported since.
+     */
+    old: { removed: number; gone: number; carried: number; failed: number };
     /** How long the pass took, in milliseconds. */
     ms: number;
   };
@@ -398,6 +409,95 @@ export function apply(ctx: Context, config: Config): void {
       });
     }
     return words;
+  };
+
+  /**
+   * Removes, as the city, what each of its paths refers to: a record with no body that follows the records current
+   * there, so the host discards their bodies (specs/record.md "Updating and Removing"). A path that refers to
+   * nothing is left alone ("same").
+   */
+  const removeAsCity = async (paths: readonly { type: string; key: string }[]): Promise<Word[]> => {
+    const words: Word[] = [];
+    for (let i = 0; i < paths.length; i += BATCH) {
+      const recs: Header[] = [];
+      const slots: number[] = [];
+      for (const [j, path] of paths.slice(i, i + BATCH).entries()) {
+        const { current, refersTo } = resolvePath(storage.existing(cityDid)?.atPath(path.type, path.key) ?? [], storage.lookup);
+        if (!refersTo) {
+          words[i + j] = "same";
+          continue;
+        }
+        const at = nextAt(
+          Date.now(),
+          current.map((r) => r.header.at),
+          lastAt,
+        );
+        lastAt = at;
+        const prev = current.map((r) => r.cid);
+        recs.push(await signRecord({ by: cityDid, to: cityDid, type: path.type, key: path.key, at, prev, body: null }, signer));
+        slots.push(i + j);
+      }
+      if (recs.length === 0) continue;
+      const stat = await deliver(hostOptions(), { recs, blocks: {} });
+      recs.forEach((h, n) => {
+        words[slots[n] as number] = stat[recordCid(h).toString()] ?? "bad";
+      });
+    }
+    return words;
+  };
+
+  /**
+   * The move from v02/as (zumind 0159), for a city imported while every reading had that one type. Each old entry
+   * that still stands is removed once its reading is kept under its new type. `kept` says so for the readings this
+   * run computed: an old entry and its reading have the same key. An old entry this run did not compute is first
+   * signed again as it is, under the type its body names, so it stays as an earlier run left it. One whose body does
+   * not read as an entry stood for nothing an app could read, and is removed. A second run finds nothing standing.
+   */
+  const moveOld = async (kept: ReadonlyMap<string, boolean>): Promise<Report["as"]["old"]> => {
+    const old = { removed: 0, gone: 0, carried: 0, failed: 0 };
+    const store = storage.existing(cityDid);
+    const keys = [...new Set((store?.select({ type: AS_BEFORE }) ?? []).map((r) => r.header.key))];
+    const remove: string[] = [];
+    const carry: { type: string; key: string; body: ValueMap }[] = [];
+    for (const key of keys) {
+      const { refersTo } = resolvePath(store?.atPath(AS_BEFORE, key) ?? [], storage.lookup);
+      if (!refersTo) {
+        old.gone++;
+        continue;
+      }
+      const computed = kept.get(key);
+      if (computed !== undefined) {
+        if (computed) remove.push(key);
+        else old.failed++;
+        continue;
+      }
+      const body = bodyAt(store, refersTo.header);
+      const type = typeof body?.type === "string" ? asTypeOf(body.type) : "";
+      if (body && isType(type)) carry.push({ type, key, body });
+      else remove.push(key);
+    }
+    const carried = await whileBusy(carry, keepAsCity);
+    carry.forEach((x, i) => {
+      if (carried[i] === "ok" || carried[i] === "same") {
+        old.carried++;
+        remove.push(x.key);
+      } else {
+        old.failed++;
+        log.warn("the old reading %s was not kept as %s: %s", x.key, x.type, carried[i]);
+      }
+    });
+    const removed = await whileBusy(
+      remove.map((key) => ({ type: AS_BEFORE, key })),
+      removeAsCity,
+    );
+    removed.forEach((w, i) => {
+      if (w === "ok") old.removed++;
+      else if (w !== "same") {
+        old.failed++;
+        log.warn("the old reading %s was not removed: %s", remove[i], w);
+      }
+    });
+    return old;
   };
 
   /** Signs a governance record as the city, after the chain's latest (specs/city.md "The Chain"); again when someone's came first. */
@@ -659,6 +759,7 @@ export function apply(ctx: Context, config: Config): void {
       byType: {},
       listed: entries.filter((x) => x.body.listed === true).length,
       listedKnown: roster.listed !== undefined,
+      old: { removed: 0, gone: 0, carried: 0, failed: 0 },
       ms: 0,
     };
     /** Whether each reading computed now is kept under its type, by its key (the key says the type: asKey). */
@@ -674,7 +775,15 @@ export function apply(ctx: Context, config: Config): void {
         log.warn("the reading of %s as %s was not kept: %s", x.from[0], x.type, w);
       }
     });
-    // The readings an earlier run signed that this one did not compute.
+    as.old = await moveOld(kept);
+    if (as.old.removed > 0 || as.old.failed > 0)
+      log.info(
+        "the readings of the type v02/as: %d removed, %d of them carried over, %d left",
+        as.old.removed,
+        as.old.carried,
+        as.old.failed,
+      );
+    // The readings an earlier run signed that this one did not compute, those just carried over among them.
     const stale = new Set<string>();
     for (const { header } of storage.existing(cityDid)?.select({}) ?? [])
       if (isAsType(header.type) && header.by === cityDid && !kept.has(header.key)) stale.add(`${header.type}\n${header.key}`);
