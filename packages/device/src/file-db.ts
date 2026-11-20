@@ -93,7 +93,12 @@ export class IndexedFileDb implements FileDb {
       if (!db.objectStoreNames.contains(FILES)) db.createObjectStore(FILES, { keyPath: "cid" });
       if (!db.objectStoreNames.contains(BYTES)) db.createObjectStore(BYTES);
     };
-    this.db = done(open);
+    // Another page deleting or upgrading this database waits until every connection to it is closed. This one
+    // closes when asked, so that a page left open cannot hold every later open of the database up for good.
+    this.db = done(open).then((db) => {
+      db.onversionchange = () => db.close();
+      return db;
+    });
     this.channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`pol-files:${name}`) : undefined;
   }
 
