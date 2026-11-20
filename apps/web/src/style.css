@@ -37,7 +37,7 @@ p {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
-/* The shell's own buttons: unclassed, or .quiet. An app's buttons carry the design's classes (.btn, .pp-btn, .chip …) and keep kiln.css's reset. */
+/* The shell's own buttons: unclassed, or .quiet. An app's buttons carry the design's classes (.btn, .chip …) and keep kiln.css's reset. */
 button:not([class]),
 button.quiet {
   font: inherit;
@@ -231,30 +231,6 @@ dialog.pol-confirm .foot {
     animation: none;
   }
 }
-/* The code as text under the QR, for someone who pastes it instead of scanning: one tap selects all of it. */
-.pp-code-text {
-  width: min(280px, 72vw);
-  margin: 4px 0 0;
-  font-size: 10px;
-  line-height: 1.4;
-  opacity: 0.6;
-  word-break: break-all;
-  user-select: all;
-  max-height: 4.2em;
-  overflow: hidden;
-}
-.pp-code-acts .link {
-  color: inherit;
-  background: none;
-  border: 0;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 6px;
-}
-/* The kernel draws a QR in currentColor; on the code card's white square it is the passport's navy. */
-.pp-code-qr {
-  color: #1d3b6a;
-}
 /* The settings nav: an item that goes somewhere is a link, drawn as the design's .snav span. */
 .snav a {
   padding: 7px 12px;
@@ -267,8 +243,8 @@ dialog.pol-confirm .foot {
   color: var(--ink);
 }
 
-/* A full-window app (V0.2's .frame): the passport covers the page and brings its own way home.
-   The container named app is what passport.css's wide-screen rules (the open booklet, the arrows) ask about. */
+/* A full-window app (V0.2's .frame): it covers the page and brings its own way home (.home). The container named
+   app is what an app's wide-screen rules ask about (@container app). */
 .frame {
   position: fixed;
   inset: 0;
@@ -296,19 +272,6 @@ dialog.pol-confirm .foot {
   background: color-mix(in srgb, currentColor 12%, transparent);
   color: inherit;
 }
-.pp-bar .pp-icon {
-  width: 40px;
-  height: 40px;
-  flex: none;
-}
-.pp-flip {
-  border: 0;
-  cursor: pointer;
-}
-.pp-flip svg {
-  width: 22px;
-  height: 22px;
-}
 
 /* The shell's way back on a page an app fills: the design's crumb, not a browser-blue link. */
 a.back {
@@ -325,10 +288,6 @@ a.back:hover {
 a.back svg {
   width: 14px;
   height: 14px;
-}
-/* V0.2 put 扫码 at the right of the bar; until there is a scanner, the place is kept empty so the title stays centred. */
-.pp-bar .pp-icon:empty {
-  visibility: hidden;
 }
 /* kiln.css hides the settings nav on a narrow screen, but its base .snav rule comes after the media rule and wins; say it again last. */
 @media (max-width: 760px) {
@@ -375,8 +334,7 @@ ul.records li .meta {
 
 /* A language written right to left (<html dir="rtl">, packages/ui words.ts): the arrows that point back and on turn round. */
 [dir="rtl"] .v2bar > .sq svg,
-[dir="rtl"] .crumb svg,
-[dir="rtl"] .pp-bar .home svg {
+[dir="rtl"] .crumb svg {
   transform: scaleX(-1);
 }
 
