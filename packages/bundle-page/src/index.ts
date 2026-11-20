@@ -19,6 +19,9 @@
 //   app-services-ui
 //                设置's 服务 section: the interface plugin of the device's row app-services, up once that
 //                row's model is (packages/app-services client/)
+//   app-passport-ui
+//                护照's booklet: the interface plugin of the device's row app-passport, up once that row's
+//                model is (packages/app-passport client/)
 //
 // The page mounts the renderer on <main id="app"> once these are up (apps/web main.ts). The interface plugins of
 // the apps installed from the workshop have no row here: the roster adds one beside an installed app's row, from
@@ -39,5 +42,6 @@ export const bundle = {
     { op: "insert", row: { id: "ui-identity", name: "@pol/ui-identity/client", intercept: { keys: { types: ["garden/name"] } } } },
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk" } },
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes", intercept: { keys: { types: ["pol/note"] } } } },
+    { op: "insert", row: { id: "app-passport-ui", name: "@pol/app-passport/client" } },
   ],
 } as const satisfies Layer;
