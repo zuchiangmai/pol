@@ -81,6 +81,6 @@ export function askWhenNeeded(ctx: Context): void {
   };
   const face: AskFace = { hooks: { asking }, make: to("/new"), login: to("/receive"), close: end };
   ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register({ name: "shell.overlay", id: "identity.ask", locale: "pol-shell", inject: () => face }, AskIdentity),
+    ctx.slots.register({ name: "shell.overlay", id: "identity.ask", locale: "pol-identity", inject: () => face }, AskIdentity),
   );
 }

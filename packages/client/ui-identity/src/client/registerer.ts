@@ -71,6 +71,6 @@ export function registerWhenMissing(ctx: Context): void {
     },
   };
   ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register({ name: "shell.overlay", id: "identity.register", locale: "pol-shell", inject: () => face }, RegisterAgain),
+    ctx.slots.register({ name: "shell.overlay", id: "identity.register", locale: "pol-identity", inject: () => face }, RegisterAgain),
   );
 }

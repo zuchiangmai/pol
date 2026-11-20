@@ -1,0 +1,243 @@
+// @vitest-environment happy-dom
+//
+// ui-identity's row on dsh's registry, under the layout's frame
+// (client/index.ts): each page at its address in `main`; 「我」's sheet over
+// the page while the desktop asks for it, gone on another page; the card over
+// the desktop while the recovery key's only copy is here; the old version's
+// way in (someone V0.2 left an identity for goes from the desktop to the
+// upgrade's page, 登录 offers the old recovery key, 恢复密钥 returns there),
+// only while the upgrade's page is on this device; 设置's 身份 in the place
+// 设置 leaves; the login page answering its opener; and all of it gone when
+// the row unloads. The keys are held in memory (the page has no IndexedDB
+// here), V0.2's keyring and the viewfinder stand in.
+
+import { ViewService } from "@pol/device";
+import * as locale from "@pol/ui/locale";
+import * as renderer from "@pol/ui/renderer";
+import { framed } from "@pol/ui-layout/testing";
+import { keyMessage, loginRequest, READY, randomRotationSecret, randomSecretKey, readKeyMessage } from "@pol/zu";
+import { Context } from "cordis";
+import { createElement, type ReactNode } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import * as client from "../src/client/index.ts";
+import type { UiIdentityService } from "../src/index.ts";
+
+const olds = vi.hoisted(() => {
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+  return { list: [] as { id: string }[] };
+});
+vi.mock("@pol/upgrade/device", async (original) => ({ ...(await original<object>()), listOld: async () => olds.list }));
+vi.mock("@pol/ui/v02/ui", () => ({ lens: () => () => {} }));
+
+const CITY = "did:zu:citycitycitycitycity";
+
+let root: Context;
+afterEach(async () => {
+  olds.list = [];
+  vi.unstubAllGlobals();
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+});
+
+/** The page with the row on it, and a stand-in desktop at "/" (ui-desk's key) and 设置 declaring hall.section. */
+async function page(over: { upgrade?: boolean } = {}) {
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  const frame = await framed(root, { city: CITY, label: "测试城" });
+  root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
+  root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
+  if (over.upgrade) {
+    root.layout.page({ key: "test.upgrade", exact: ["/upgrade"], title: () => undefined, draws: () => [{ key: "upgrade", sub: "" }] });
+    root.slots.register({ name: "main", key: "upgrade" }, () => createElement("p", { id: "upgrade" }, "升级"));
+  }
+  root.slots.register(
+    { name: "main", key: "test.hall", children: { "hall.section": { kind: "list", scope: "root" } } } as never,
+    (({ renderSlot }: { renderSlot: (name: string, owner: object) => ReactNode }) =>
+      createElement(
+        "div",
+        { id: "hall" },
+        renderSlot("hall.section", { section: "me", place: "pane", sub: "", home: "/settings/hall" }),
+      )) as never,
+  );
+  const row = root.plugin(client, { directory: "https://directory.test", dev: false, host: "https://city.test" });
+  await row;
+  const identity = (): UiIdentityService => root.uiIdentity;
+  const go = (address: string) => root.layout.go(address);
+  const at = () => root.layout.panelInfo.getSnapshot();
+  const title = () => frame.box.querySelector(".v2bar h1")?.textContent;
+  return { frame, row, identity, go, at, title, box: frame.box };
+}
+
+const held = (rotation = true) => ({
+  did: "did:zu:bc57kuynij5us2z5llvflxqm",
+  secret: randomSecretKey(),
+  ...(rotation ? { rotation: { curve: "p256" as const, secret: randomRotationSecret("p256") } } : {}),
+});
+
+test("each page is at its address in main, under its name, and goes with the row", async () => {
+  // The relay is waited on and does not answer: a code stays on the page.
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const { go, title, box, row } = await page();
+  for (const [address, name] of [
+    ["/new", "新建身份"],
+    ["/receive", "登录"],
+    ["/receive/scan", "登录"],
+    ["/recover", "登录"],
+    // The host sends a phone that read a code here with its room; without one the address is /give.
+    ["/link?room=abc", "连接新设备"],
+    ["/login", "登录"],
+  ] as const) {
+    go(address);
+    await vi.waitFor(() => expect(title()).toBe(name));
+  }
+  // The scan page's code is there at once.
+  go("/receive/scan");
+  await vi.waitFor(() => expect(box.querySelector(".id-qr svg")).not.toBeNull());
+  expect(document.title).toContain("登录");
+
+  await row.dispose();
+  await vi.waitFor(() => expect(box.querySelector(".v2page")).toBeNull());
+  expect(root.slots.entriesOfSlot("main").some((e) => String(e.options.key).startsWith("shell.new"))).toBe(false);
+  expect(root.layout.pages().some((p) => p.key === "shell.receive")).toBe(false);
+  expect(root.slots.entriesOfSlot("shell.overlay").some((e) => String(e.options.id).startsWith("identity."))).toBe(false);
+});
+
+test("pages with nothing to do lead on: /give and /new/key with no identity go to the desktop; /new with a named one to the recovery key", async () => {
+  const { go, at, identity } = await page();
+  go("/give");
+  await vi.waitFor(() => expect(at().path).toBe("/"));
+  go("/new/key");
+  await vi.waitFor(() => expect(at().path).toBe("/"));
+  // An identity whose key is saved: 恢复密钥 has nothing to show either.
+  await identity().person.refresh();
+  expect(identity().person.person.getSnapshot()).toBeUndefined();
+});
+
+test("「我」's sheet opens over the page when the desktop asks, leads away and closes, and closes on another page", async () => {
+  const { go, identity, at } = await page();
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save(held(true));
+  await identity().person.refresh();
+  go("/");
+  identity().openMe();
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet .ui-sheet-title")?.textContent).toBe("身份"));
+  expect(document.querySelector(".me-sheet-save")?.textContent).toContain("恢复密钥还没保存");
+  (document.querySelector('.ui-sheet a[href="/give"]') as HTMLElement).click();
+  await vi.waitFor(() => expect(at().path).toBe("/give"));
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
+  // The desktop's hand-drawn avatar still calls meSheet until ui-desk is rewritten.
+  identity().meSheet("did:zu:x");
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).not.toBeNull());
+  go("/receive");
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
+});
+
+test("the card asks for the recovery key over the desktop while its only copy is here, and goes once it is typed back", async () => {
+  const { go, identity, box } = await page();
+  const me = held(true);
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save(me);
+  go("/receive");
+  go("/");
+  await vi.waitFor(() => expect(box.querySelector(".save-remind")).not.toBeNull());
+  go("/receive");
+  await vi.waitFor(() => expect(box.querySelector(".save-remind")).toBeNull());
+  go("/");
+  await vi.waitFor(() => expect(box.querySelector(".save-remind")).not.toBeNull());
+  const key = identity().person.recoveryKey() as string;
+  expect(await identity().person.confirm(key)).toBe("saved");
+  await vi.waitFor(() => expect(box.querySelector(".save-remind")).toBeNull());
+});
+
+test("someone V0.2 left an identity for goes from the desktop to the upgrade's page, once; 登录 offers the old recovery key; 恢复密钥 returns there", async () => {
+  olds.list = [{ id: "old" }];
+  const { go, at, identity, box } = await page({ upgrade: true });
+  await identity().olds();
+  go("/receive");
+  await vi.waitFor(() => expect(box.textContent).toContain("我有旧版的恢复密钥"));
+  const choices = [...box.querySelectorAll(".id-choice b")].map((b) => b.textContent);
+  expect(choices).toEqual(["我可以用已登录的设备", "我无法用已登录的设备", "我有旧版的恢复密钥"]);
+  go("/");
+  await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
+  // Back from the upgrade's page: the desktop, not the upgrade's page again.
+  go("/");
+  await vi.waitFor(() => expect(box.querySelector("#desk")).not.toBeNull());
+  expect(at().path).toBe("/");
+
+  // A did:zu the upgrade made: its recovery key's screens go back to the upgrade's page once done.
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save(held(true));
+  go("/upgrade");
+  go("/new/key");
+  await vi.waitFor(() => expect(box.textContent).toContain("查看恢复密钥"));
+  (box.querySelector(".id-stack .btn.primary") as HTMLElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".id-key")).not.toBeNull());
+  const key = box.querySelector(".id-key")?.textContent ?? "";
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "下一步")?.click();
+  await vi.waitFor(() => expect(box.querySelector('input[autocomplete="current-password"]')).not.toBeNull());
+  (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
+  box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
+});
+
+test("without the upgrade's page on this device, nobody is led there and 登录 has two ways", async () => {
+  olds.list = [{ id: "old" }];
+  const { go, at, box } = await page();
+  go("/receive");
+  await vi.waitFor(() => expect(box.querySelectorAll(".id-choice")).toHaveLength(2));
+  go("/");
+  await vi.waitFor(() => expect(box.querySelector("#desk")).not.toBeNull());
+  expect(at().path).toBe("/");
+});
+
+test("设置's 身份 is in the place 设置 leaves, with nothing to unfold, and goes with the row", async () => {
+  const { identity, box, frame, row } = await page();
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save(held(false));
+  await identity().person.refresh();
+  frame.open("test.hall");
+  await vi.waitFor(() => expect(box.querySelector("#hall .me-card")).not.toBeNull());
+  expect([...box.querySelectorAll("#hall .me-key code")].map((c) => c.textContent)).toEqual([
+    "did:zu:bc57kuynij5us2z5llvflxqm",
+    identity().person.person.getSnapshot()?.publicKey,
+  ]);
+  expect(box.querySelector("#hall [aria-expanded]")).toBeNull();
+  expect(box.querySelector('#hall a[href="/settings/hall/me/key"]')?.textContent).toBe("恢复密钥不在本机›");
+  await row.dispose();
+  await vi.waitFor(() => expect(box.querySelector("#hall .me-card")).toBeNull());
+});
+
+test("the login page: alone, it says who opens it; opened, it gives this identity to the origin the browser reports, on 交出", async () => {
+  const { go, identity, box } = await page();
+  go("/login");
+  await vi.waitFor(() => expect(box.textContent).toContain("这一页由要登录的网站打开。"));
+
+  const me = held(false);
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save(me);
+  const said: { data: unknown; origin: string }[] = [];
+  const opener = { postMessage: (data: unknown, origin: string) => void said.push({ data, origin }) };
+  const close = vi.fn();
+  vi.stubGlobal("opener", opener);
+  vi.stubGlobal("close", close);
+  go("/receive");
+  go("/login");
+  await vi.waitFor(() => expect(said).toEqual([{ data: READY, origin: "*" }]));
+  expect(box.textContent).toContain("等待请求…");
+  // A message from anyone else, or not a request, is not heard.
+  window.dispatchEvent(new MessageEvent("message", { data: loginRequest(), origin: "https://other.test", source: window as never }));
+  window.dispatchEvent(
+    new MessageEvent("message", { data: keyMessage(me.did, me.secret), origin: "https://other.test", source: opener as never }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(box.textContent).toContain("等待请求…");
+  window.dispatchEvent(new MessageEvent("message", { data: loginRequest(), origin: "https://other.test", source: opener as never }));
+  await vi.waitFor(() => expect(box.textContent).toContain("把这个身份交给 https://other.test？"));
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "交出")?.click();
+  expect(said).toHaveLength(2);
+  expect(said[1]?.origin).toBe("https://other.test");
+  expect(readKeyMessage(said[1]?.data as Uint8Array)?.did).toBe(me.did);
+  expect(close).toHaveBeenCalledTimes(1);
+});

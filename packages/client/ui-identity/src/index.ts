@@ -1,37 +1,51 @@
-// ui-identity's object layer, the service `uiIdentity`: the person on this
-// device and the pages that make, receive, hand over and recover an identity
-// (zumind 0160 plan: ui-identity). The row is client/index.ts, which starts
-// this service and lays the ask for an identity over the page (client/ask.tsx).
-// Moved as they were out of apps/web main.ts and identity/ (P1b): the pages
-// are drawn by hand (pages.ts) and put in `main` through the shell's
-// transitional component (@pol/ui/dom-page) until P2 rewrites them.
+// ui-identity's object layer, the service `uiIdentity` (zumind 0160 plan:
+// ui-identity): the keys this origin holds (keys.ts) and the models the
+// identity pages are drawn from, each a source and actions: the person on this
+// device and where their recovery key is (person.ts), 新建身份 (create.ts),
+// receiving and handing over an identity between devices (link.ts), and
+// 使用恢复密钥登录 (recover.ts). It goes on with the upgrade from V0.2 where
+// it stopped (wire.ts). No React here: the row is client/index.ts, which
+// starts this service and registers the pages, the sheets and 设置's 身份
+// (client/), and puts what touches the browser beyond the keys (the camera,
+// the clipboard, the opener of the login page) in its apply.
 //
-// The row holds the keys this origin keeps (keys.ts) and loads them into the
-// kernel's keys service as the page starts, before any page is drawn; it
-// hands 设置's 身份 only what it shows and may ask for (settings-api.ts,
-// zumind 0121); it goes on with the upgrade from V0.2 where it stopped
-// (wire.ts); and it asks the browser to keep this origin's storage once an
-// identity is here (keeper.ts). Its row is granted the person's name in the
-// city (garden/name) and nothing else (packages/bundle-page).
+// What reaches the outside is here: the keys in IndexedDB, the directory,
+// the relay between devices, the city's names. The row is granted the
+// person's name in the city (garden/name) and nothing else
+// (packages/bundle-page).
 
+import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
+import type { RecordClient } from "@pol/device";
 import { identityOf } from "@pol/device";
 import type {} from "@pol/garden/device";
-import type {} from "@pol/ui";
-import { domPage, type Page } from "@pol/ui/dom-page";
 import { domain } from "@pol/ui/words";
 import type { UiCityService } from "@pol/ui-city";
 import type {} from "@pol/ui-layout";
-import { DidResolver } from "@pol/zu";
+import { listOld } from "@pol/upgrade/device";
+import {
+  type AuditEntry,
+  DidResolver,
+  keyBelongs,
+  newLoginCode,
+  postSealed,
+  readKeyMessage,
+  resolveHandle,
+  submitOperation,
+  waitForSealed,
+} from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { storageKeeper } from "./keeper.ts";
+import { type CreateModel, createModel, unlockWith } from "./create.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
-import { type IdentityConfig, type IdentityPages, identityPages } from "./pages.ts";
-import { type Identity, identityApi } from "./settings-api.ts";
+import { type Giver, giver, type Receiver, receiver } from "./link.ts";
+import type { IdentityConfig } from "./model.ts";
+import { type PersonModel, personModel } from "./person.ts";
+import { type RecoverModel, recoverModel } from "./recover.ts";
 import { VERSION } from "./version.ts";
 import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
 export type { Held } from "./keys.ts";
+export type { IdentityConfig, Person } from "./model.ts";
 
 declare module "cordis" {
   interface Context {
@@ -40,13 +54,12 @@ declare module "cordis" {
 }
 
 const tId = domain("pol-identity");
-const tKernel = domain("kernel");
 
-/** The pages of `main` that show 设置, where 身份 is a section: opening one reads the keys again for it. */
-const SETTINGS = new Set(["shell.settings", "shell.me", "shell.settings-section"]);
+/** How long another city's host has to say its name before the question says only its site. */
+const CITY_MS = 3000;
 
 export class UiIdentityService extends Service {
-  static readonly inject = ["slots", "layout", "uiCity", "views"];
+  static readonly inject = ["uiCity", "layout", "slots"];
   static readonly Config = fields<IdentityConfig>({
     directory: field.string("http://127.0.0.1:4101"),
     dev: field.boolean(false),
@@ -54,97 +67,203 @@ export class UiIdentityService extends Service {
   });
   static readonly about = { title: "身份", summary: "本机的身份：新建、登录、交出、连接、找回", version: VERSION };
 
-  /** 设置's 身份, the shell's side (settings-api.ts). */
-  readonly person: Identity;
-  private readonly pages: IdentityPages;
-  private readonly keys: Keys;
+  /** The person on this device and where their recovery key is. */
+  readonly person: PersonModel;
+  /** 新建身份. */
+  readonly create: CreateModel;
+  /** 登录 with a device that holds the identity: this device's code. */
+  readonly receiver: Receiver;
+  /** 连接新设备: the identity handed to a new device's code. */
+  readonly giver: Giver;
+  /** 使用恢复密钥登录. */
+  readonly recover: RecoverModel;
+  /** Whether 「我」's sheet is open (the desktop's avatar opens it). */
+  readonly meOpen: Source<boolean>;
+  /** The config, with the page's own origin as `host`. */
+  readonly config: IdentityConfig;
+
+  // What changes is kept in one object: a service reached through another plugin's ctx is an object derived from
+  // this one, and a field set there would not be set here.
+  private readonly m: {
+    readonly keys: Keys;
+    readonly me: Cell<boolean>;
+    /** Whether V0.2 left an identity on this origin, as last read. */
+    olds: boolean;
+  };
 
   constructor(ctx: Context, config: IdentityConfig) {
     super(ctx, "uiIdentity");
-    const layout = ctx.layout;
     const city = ctx.uiCity as UiCityService;
     const host = config.host || (typeof location === "undefined" ? "" : location.origin);
-    const resolver = new DidResolver({ directory: config.directory, dev: config.dev, refreshMs: 0 });
+    this.config = { ...config, host };
+    const { directory, dev } = config;
+    const resolver = new DidResolver({ directory, dev, refreshMs: 0 });
     const keys = keysHere();
-    this.keys = keys;
+    const me = cell(false);
+    this.m = { keys, me, olds: false };
+    this.meOpen = { getSnapshot: me.getSnapshot, subscribe: me.subscribe };
     const { load, save, forget } = keys;
-    this.person = identityApi({
+    const unlock = (did: string, secret: Uint8Array): void => unlockWith(ctx.get("keys"))(did, secret);
+
+    this.person = personModel({
       load,
       save,
       forget,
       name: async () => (await ctx.get("garden")?.mine())?.name ?? null,
-      left: () => layout.go("/"),
+      left: () => ctx.layout.go("/"),
     });
     const person = this.person;
-    this.pages = identityPages({ ctx, layout, city, config: { ...config, host }, person, resolver, keys });
 
-    // 设置's 身份 (packages/ui/src/views/identity), which fills V0.2's hall.section.
-    ctx.views.show("identity.section", person);
-    void person.refresh();
+    this.create = createModel({
+      load,
+      save,
+      person,
+      garden: () => ctx.get("garden"),
+      write: () => {
+        const store = ctx.get("store") as RecordClient | undefined;
+        return store ? (record) => store.write(record) : undefined;
+      },
+      unlock,
+      city: city.did,
+      config: this.config,
+    });
 
-    // The pages, each at its addresses, drawn again when the city's name is read.
-    const pages = this.pages;
-    const own = (key: string, exact: string, title: () => string, draw: (page: Page) => Promise<void>): void => {
-      layout.page({ key, exact: [exact], title });
-      domPage(ctx, { key, draw, again: ["ui-city/named"] });
-    };
-    own("shell.new", "/new", () => tKernel("新建身份"), pages.create);
-    own("shell.receive", "/receive", () => tKernel("登录"), pages.receive);
-    own("shell.give", "/give", () => tId("连接新设备"), pages.give);
-    own("shell.receive-scan", "/receive/scan", () => tKernel("登录"), pages.receiveScan);
-    own("shell.recover", "/recover", () => tKernel("登录"), pages.recoverPage);
-    own("shell.new-key", "/new/key", () => tKernel("恢复密钥"), pages.keyPage);
-    own("shell.link", "/link", () => tId("连接新设备"), pages.linkPage);
-    own("shell.login", "/login", () => tKernel("登录"), pages.loginPage);
+    this.receiver = receiver({
+      newCode: () => newLoginCode(host),
+      wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
+      // The checks of login.md "Receiving the Key": the key's public half is one of the DID's signing keys now.
+      accept: async (bytes) => {
+        const msg = readKeyMessage(bytes);
+        if (!msg || !(await keyBelongs(msg, (did, pub) => resolver.isCurrentKey(did, pub)))) return false;
+        await save({ did: msg.did, secret: msg.key });
+        unlock(msg.did, msg.key);
+        await person.refresh();
+        return true;
+      },
+      current: async () => (await load())?.did,
+    });
+
+    this.giver = giver({
+      held: load,
+      post: (roomUrl, sealed) => postSealed(roomUrl, sealed),
+      name: async () => (await ctx.get("garden")?.mine())?.name ?? undefined,
+      cityOf: (origin) => (origin === host ? Promise.resolve(city.shown() || undefined) : cityAt(origin)),
+    });
+
+    // A name with no dot is a name in this city (garden/name), as 保存恢复密钥 files the key under it; else a handle.
+    const handleOrigin = (handle: string): string =>
+      dev && handle.endsWith(".localhost") ? `http://${handle}:${location.port}` : `https://${handle}`;
+    const handleFetch: typeof fetch = (input, init) =>
+      fetch(
+        String(input).replace(/^https?:\/\/([^/]+\.localhost)\//, (_m, name: string) => `${handleOrigin(name)}/`),
+        init,
+      );
+    this.recover = recoverModel({
+      log: async (did) => {
+        const res = await fetch(`${directory.replace(/\/$/, "")}/${did}/log/audit`);
+        if (!res.ok) throw new Error(res.status === 404 ? tId("目录里没有这个身份") : tId("目录回答 {status}", { status: res.status }));
+        return (await res.json()) as AuditEntry[];
+      },
+      submit: (did, op) => submitOperation(directory, did, op),
+      resolveName: async (handle) =>
+        handle.includes(".") ? resolveHandle(handle, { fetch: handleFetch, dev }) : ((await ctx.get("garden")?.find(handle)) ?? undefined),
+      keep: async (held) => {
+        await save(held);
+        unlock(held.did, held.secret);
+        await person.refresh();
+      },
+    });
 
     // The upgrade from V0.2 (packages/upgrade model.ts) goes on from where it stopped, quietly: what waited for the
     // city, for an office or for others to upgrade is done now, and again by itself when the city can be reached.
-    const upgrading = upgradeSteps(ctx, { city: city.did, directory: config.directory, resolver, save });
+    const upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, save });
     void upgrading?.resume().catch((err: unknown) => ctx.logger("upgrade").debug(err));
     // The kernel asks for the recovery key when the directory has lost the identity (ctx.registration): while this
     // origin still keeps it, the device registers the identity again by itself.
     lendRecoveryKey(ctx, load);
-
-    // At each move: 设置 reads the keys again for its 身份; the browser is asked to keep the storage once an
-    // identity is here.
-    const keeper = storageKeeper();
-    let seen = -1;
-    const moved = (): void => {
-      const at = layout.panelInfo.getSnapshot();
-      if (at.move === seen) return;
-      seen = at.move;
-      if (at.activePanelId !== null && SETTINGS.has(at.activePanelId)) void person.refresh();
-      if (!keeper.asked()) void load().then((held) => keeper.held(held !== undefined));
-    };
-    ctx.effect(() => layout.panelInfo.subscribe(moved), "ui-identity.moves");
-    moved();
   }
 
-  /** The person on this device, for the kernel's keys service, whatever page opens first: the row is up once it is. */
+  /**
+   * The person on this device, for the kernel's keys service, whatever page opens first: the row is up once it is.
+   * Whether V0.2 left an identity here is read too, so the desktop knows at once where someone with none goes.
+   */
   async [Service.init](): Promise<void> {
-    const unlocked = await this.keys.load();
+    const unlocked = await this.m.keys.load();
     if (unlocked) this.ctx.get("keys")?.load(identityOf(unlocked.did, unlocked.secret));
+    await Promise.all([this.person.refresh(), this.readOlds()]);
   }
 
   /** The keys this origin holds; undefined with no identity here. */
   load(): Promise<Held | undefined> {
-    return this.keys.load();
+    return this.m.keys.load();
   }
 
-  /** With no identity here, takes someone V0.2 left an identity for to the upgrade's page; true when it did. */
-  toUpgrade(): Promise<boolean> {
-    return this.pages.toUpgrade();
+  /** Opens 「我」's sheet (the desktop's avatar). */
+  openMe(): void {
+    this.m.me.set(true);
   }
 
-  /** Opens the sheet under the avatar. */
-  meSheet(did: string): void {
-    this.pages.meSheet(did);
+  /** Closes 「我」's sheet. */
+  closeMe(): void {
+    this.m.me.set(false);
   }
 
-  /** The card at the bottom of the desktop until the recovery key is saved; `done` once it is. */
-  saveRemind(held: Held, done: () => void): HTMLElement | undefined {
-    return this.pages.saveRemind(held, done);
+  /**
+   * Whether V0.2 left an identity on this origin, as last read; read again in the background, `then` told when the
+   * answer changed.
+   */
+  olds(then?: () => void): boolean {
+    const was = this.m.olds;
+    void this.readOlds().then(() => {
+      if (this.m.olds !== was) then?.();
+    });
+    return was;
   }
+
+  /**
+   * With no identity here, takes someone V0.2 left an identity for to the upgrade's page, in place of the desktop:
+   * the address becomes its address, with no entry of its own, so going back leaves it, and someone who came back
+   * from it gets the desktop. Only while the upgrade's page is on this device: its row shows it in `main`. True when
+   * the person was taken there.
+   */
+  toUpgrade(): boolean {
+    const layout = this.ctx.layout;
+    if (this.person.person.getSnapshot() !== undefined || !this.m.olds || !upgradePage(this.ctx)) return false;
+    if (layout.panelInfo.getSnapshot().from === "/upgrade") return false;
+    layout.go("/upgrade", { replace: true });
+    return true;
+  }
+
+  /**
+   * The card the desktop drew at its foot until the recovery key was saved: this row lays it over the desktop itself
+   * now (client/save-card.tsx). Kept, drawing nothing, for ui-desk's hand-drawn desktop until its rewrite (P2 桌面)
+   * drops the call.
+   */
+  saveRemind(_held: Held, _done: () => void): undefined {
+    return undefined;
+  }
+
+  /** Opens 「我」's sheet: ui-desk's hand-drawn desktop calls it so until its rewrite (P2 桌面) calls openMe. */
+  meSheet(_did: string): void {
+    this.openMe();
+  }
+
+  private async readOlds(): Promise<void> {
+    this.m.olds = (await listOld().catch(() => [])).length > 0;
+  }
+}
+
+/** The upgrade's page is drawn by the entry its row shows in `main` under the row's name (packages/upgrade GUIDE). */
+export const UPGRADE = "upgrade";
+
+/** Whether the upgrade's page is on this device: its row shows it in `main`. */
+export const upgradePage = (ctx: Context): boolean => ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === UPGRADE);
+
+/** Another city's name, as its host's pol-city says it; undefined when it does not say in time. */
+async function cityAt(origin: string): Promise<string | undefined> {
+  const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(CITY_MS) }).catch(() => undefined);
+  const body = res?.ok ? ((await res.json().catch(() => undefined)) as { name?: unknown } | undefined) : undefined;
+  return typeof body?.name === "string" && body.name !== "" ? body.name : undefined;
 }
 
 export default UiIdentityService;
