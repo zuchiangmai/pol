@@ -21,10 +21,11 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { Context } from "cordis";
-import { CityService, KeyService, LinkService, MemoryDb, RecordClient, type RecordDb, SyncService } from "../src/index.ts";
+import { CityService, KeyService, LinkService, MemoryDb, RecordClient, type RecordDb, SyncService, selfKey } from "../src/index.ts";
 
 // RFC 8032 test keys: public, never for real data.
-export const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
+const ALICE_SECRET = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+export const alice = secretKeySigner(ALICE_SECRET);
 export const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
 /** The city signs as a user like anyone (zumind 0158). */
 export const city = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
@@ -90,6 +91,8 @@ export interface Rig {
   granted<T>(types: readonly string[], fn: (store: RecordClient) => Promise<T>): Promise<T>;
   /** Starts another device on the same database and the same host, as the page opened again; the first is stopped. */
   reopen(): Promise<Context>;
+  /** Starts one more device of the same person on the same host, with a database of its own; the first goes on running. */
+  another(): Promise<Context>;
   stop(): Promise<void>;
 }
 
@@ -196,7 +199,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       return new Response(out.body, { status: out.status, headers });
     };
 
-  const start = async (): Promise<Context> => {
+  const others: Context[] = [];
+  const start = async (kept: RecordDb = db): Promise<Context> => {
     const device = new Context();
     device.on("link/fetch", (request) => {
       const url = new URL(request.url);
@@ -212,9 +216,10 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       return (async () => (await options.intercept?.(call, url, answer, sent)) ?? answer())().then(breakable).then(dressed(request));
     });
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
-    device.on("store/db", () => db);
+    device.on("store/db", () => kept);
     await device.plugin(KeyService, { sensitive: [] });
-    device.keys.load({ did: ALICE, signer: alice });
+    // Each device derives the key that seals from the same signing key, as the person's devices do.
+    device.keys.load({ did: ALICE, signer: alice, self: selfKey(ALICE_SECRET) });
     await device.plugin(LinkService, LINK);
     await device.plugin(RecordClient, STORE);
     if (options.city) await device.plugin(CityService, { city: CITY, label: "本城", freshMs: options.freshMs ?? 5_000 });
@@ -258,7 +263,13 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       device = await start();
       return device;
     },
+    async another() {
+      const other = await start(new MemoryDb());
+      others.push(other);
+      return other;
+    },
     async stop() {
+      for (const other of others) await other.fiber.dispose();
       await device.fiber.dispose();
       storage.close();
       rmSync(root, { recursive: true, force: true });

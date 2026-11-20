@@ -1,0 +1,80 @@
+// A person's own private records (zumind 0163): what only they read, and what
+// follows them to each of their devices. A slot is one path of the person's
+// own records, type id/sealed, written to nobody. Its body is `{ v: 1, box }`:
+// the value, sealed with the person's self key (self-key.ts) and bound to the
+// path. Its key is worked out from the slot's name with the same key, so the
+// path does not say what the slot is for. Outside the person's devices a slot
+// is a record that changes: who signed it, when, and how many kibibytes.
+//
+// A sealed record is an ordinary record: signed here, kept here first, given
+// to the person's host when it can be reached, and kept in line with the host
+// as any set is (sync.ts). So it is written with no network, and it is on the
+// person's other devices as soon as they hear of it.
+//
+// Reading gives every version held, not only the one the path refers to. Two
+// devices that wrote at the same time leave two versions that neither
+// replaces; whoever reads puts them together as the slot's content allows,
+// and writes the result after both (records.ts `sign`: `prev` names every
+// current record of the path).
+
+import { decode, encode, utf8, type Value, type ValueMap } from "@pol/zu";
+import type { Context } from "cordis";
+
+export const SEALED_TYPE = "id/sealed";
+
+export interface Slot {
+  /** What each version held here says, the newest first; a version this person's key does not open is left out. */
+  read(): Promise<ValueMap[]>;
+  /** Seals `value` and signs it as the newest version, after every version known here. */
+  write(value: ValueMap): Promise<void>;
+  /** Calls `changed` when a sealed record of the person arrives or is written, for as long as the caller stays loaded. */
+  watch(changed: () => void): () => void;
+}
+
+function isMap(v: Value | undefined): v is ValueMap {
+  return v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array);
+}
+
+/**
+ * The person's slot with this name. `ctx` is the caller's own context: its row must let it sign id/sealed. With no
+ * identity on the device, or one that cannot seal, a slot reads as empty and refuses to be written.
+ */
+export function sealedSlot(ctx: Context, name: string): Slot {
+  const place = async (): Promise<{ did: string; key: string; bound: Uint8Array } | undefined> => {
+    const keys = ctx.get("keys");
+    const did = keys?.did();
+    if (!keys || did === undefined || !keys.seals()) return undefined;
+    const key = await keys.slotOf(name);
+    return { did, key, bound: utf8(`${did}\n${SEALED_TYPE}\n${key}`) };
+  };
+  return {
+    async read() {
+      const at = await place();
+      const store = ctx.get("store");
+      if (!at || !store) return [];
+      const out: ValueMap[] = [];
+      for (const held of await store.query({ by: at.did, type: SEALED_TYPE, key: at.key, all: true })) {
+        const box = held.body?.box;
+        if (held.header.to !== undefined || !(box instanceof Uint8Array)) continue;
+        const plain = await ctx.keys.openOwn(box, at.bound);
+        if (!plain) continue;
+        try {
+          const value = decode(plain);
+          if (isMap(value)) out.push(value);
+        } catch {
+          // sealed by this person and not a value: nothing this device wrote
+        }
+      }
+      return out;
+    },
+    async write(value) {
+      const at = await place();
+      if (!at) throw new Error("this device cannot seal for the person");
+      const box = await ctx.keys.sealOwn(encode(value), at.bound);
+      await ctx.store.write({ type: SEALED_TYPE, key: at.key, body: { v: 1, box } });
+    },
+    watch(changed) {
+      return ctx.store.watch({ type: SEALED_TYPE }, changed);
+    },
+  };
+}

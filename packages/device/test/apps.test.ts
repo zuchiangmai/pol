@@ -7,7 +7,7 @@
 
 import { boot, type Profile } from "@pol/boot";
 import { afterEach, expect, test } from "vitest";
-import type { AppsService } from "../src/apps.ts";
+import type { AppsService, Choice } from "../src/apps.ts";
 import { appId, deviceModules, type Listing } from "../src/index.ts";
 
 const PUBLISHER = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -49,16 +49,37 @@ afterEach(async () => {
   stop = undefined;
 });
 
-async function device(): Promise<{ apps: AppsService; intercept: () => unknown; changed: () => number }> {
+async function device(): Promise<{
+  apps: AppsService;
+  intercept: () => unknown;
+  changed: () => number;
+  /** How often the person chose on this device (apps/chosen), and how often apps were left waiting for their listings (apps/carried). */
+  chosen: () => number;
+  carried: () => number;
+}> {
   const running = await boot(profile, [], { modules: deviceModules });
   stop = running.dispose;
   await running.loader.await();
   const apps = running.ctx.get("apps") as AppsService;
   let changes = 0;
+  let choices = 0;
+  let carries = 0;
   running.ctx.on("apps/changed", () => {
     changes++;
   });
-  return { apps, intercept: () => running.loader.store[`app-${ID}`]?.options.intercept, changed: () => changes };
+  running.ctx.on("apps/chosen", () => {
+    choices++;
+  });
+  running.ctx.on("apps/carried", () => {
+    carries++;
+  });
+  return {
+    apps,
+    intercept: () => running.loader.store[`app-${ID}`]?.options.intercept,
+    changed: () => changes,
+    chosen: () => choices,
+    carried: () => carries,
+  };
 }
 
 const DATA = { data: { read: ["aide/thread"], write: ["aide/thread"] } };
@@ -200,4 +221,109 @@ test("an app built for an older pol does not run and says why, instead of waitin
   // Its publisher builds it again: the new version runs, and the line goes.
   await apps.follow([version("0.1.1")]);
   expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", error: undefined });
+});
+
+// What the person chose follows them to their other devices (zumind 0163): the roster keeps each choice with when
+// it was made, and takes what was chosen elsewhere.
+
+test("what the person does is kept as their choice, with when; what the city does is not", async () => {
+  const { apps, chosen } = await device();
+  const OTHER = "other-app-id";
+  const other: Listing = { ...version("1.0.0"), id: OTHER, name: "live", title: "现场", cid: "cid-live" };
+  // A default the person never touched is no choice: each device works it out.
+  await apps.applyDefaults(CITY, [other], new Set([OTHER]));
+  expect(apps.choices()).toEqual({});
+  expect(chosen()).toBe(0);
+
+  await apps.install(version("0.1.1", DATA, ["llm"]), CITY, DATA);
+  const installed = apps.choices()[ID] as Choice;
+  expect(installed).toMatchObject({ on: true, enabled: true, city: CITY, listing: "cid-0.1.1", grants: DATA, services: ["llm"] });
+  expect(chosen()).toBe(1);
+
+  await apps.setEnabled(ID, false);
+  const off = apps.choices()[ID] as Choice;
+  expect(off).toMatchObject({ on: true, enabled: false });
+  expect(off.at).toBeGreaterThan(installed.at);
+
+  // The city takes the default down: it stops here, and that is not the person's choice.
+  await apps.setEnabled(OTHER, false, false);
+  expect(apps.installed(OTHER)).toMatchObject({ enabled: false });
+  expect(apps.choices()[OTHER]).toBeUndefined();
+  expect(chosen()).toBe(2);
+
+  // Following the publisher is not a choice either: the choice still names what was agreed to.
+  await apps.setEnabled(ID, true);
+  await apps.follow([version("0.1.2", {}, ["llm"])]);
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2" });
+  expect(apps.choices()[ID]).toMatchObject({ listing: "cid-0.1.1" });
+  expect(chosen()).toBe(3);
+
+  await apps.uninstall(ID);
+  const gone = apps.choices()[ID] as Choice;
+  expect(gone.on).toBe(false);
+  expect(gone.at).toBeGreaterThan(off.at);
+  expect(chosen()).toBe(4);
+});
+
+test("what they chose on another device is taken here, and is not said again", async () => {
+  const { apps, chosen, carried, intercept } = await device();
+  const T = 1794528000000;
+  // Installed elsewhere: it waits for its listing, and comes with what they agreed to there.
+  await apps.adopt({ [ID]: { at: T, on: true, enabled: true, city: CITY, listing: "cid-0.1.1", grants: DATA, services: ["llm"] } });
+  expect(apps.installed(ID)).toBeUndefined();
+  expect(carried()).toBe(1);
+  await apps.applyDefaults(CITY, [version("0.1.1", { ...DATA, files: { read: true } }, ["llm"])], new Set());
+  expect(apps.installed(ID)).toMatchObject({ byDefault: false, enabled: true, grants: DATA, listing: "cid-0.1.1" });
+  expect(intercept()).toEqual(DATA);
+
+  // An older choice changes nothing.
+  await apps.adopt({ [ID]: { at: T - 1, on: false } });
+  expect(apps.installed(ID)).toBeDefined();
+
+  // Turned off elsewhere: off here. Agreed to more elsewhere: agreed here, and the newer version is taken.
+  await apps.adopt({ [ID]: { at: T + 1, on: true, enabled: false, city: CITY, listing: "cid-0.1.1", grants: DATA, services: ["llm"] } });
+  expect(apps.installed(ID)).toMatchObject({ enabled: false });
+  const MORE = { ...DATA, files: { read: true } };
+  await apps.follow([version("0.1.2", MORE, ["llm"])]);
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.1", waiting: { version: "0.1.2" } });
+  await apps.adopt({ [ID]: { at: T + 2, on: true, enabled: true, city: CITY, listing: "cid-0.1.2", grants: MORE, services: ["llm"] } });
+  expect(apps.installed(ID)).toMatchObject({ enabled: true, grants: MORE });
+  await apps.follow([version("0.1.2", MORE, ["llm"])]);
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.2", waiting: undefined });
+
+  // Taken off elsewhere: taken off here, and it does not come back as a default.
+  await apps.adopt({ [ID]: { at: T + 3, on: false } });
+  expect(apps.installed(ID)).toBeUndefined();
+  await apps.applyDefaults(CITY, [version("0.1.2", MORE, ["llm"])], new Set([ID]));
+  expect(apps.installed(ID)).toBeUndefined();
+
+  // None of it was chosen on this device.
+  expect(chosen()).toBe(0);
+  expect(apps.choices()[ID]).toEqual({ at: T + 3, on: false });
+});
+
+test("a newer version that asks for more than they agreed to anywhere is not installed here", async () => {
+  const { apps } = await device();
+  const T = 1794528000000;
+  await apps.adopt({ [ID]: { at: T, on: true, enabled: true, city: CITY, listing: "cid-0.1.1", grants: {}, services: [] } });
+  await apps.applyDefaults(CITY, [version("0.1.2", DATA)], new Set());
+  expect(apps.installed(ID)).toBeUndefined();
+  // A newer version that asks for no more is taken with what was agreed to.
+  await apps.applyDefaults(CITY, [version("0.1.3", {})], new Set());
+  expect(apps.installed(ID)).toMatchObject({ version: "0.1.3", grants: {} });
+});
+
+test("what was carried from V0.2 is the person's choice too, and goes to their other devices", async () => {
+  const { apps, chosen } = await device();
+  const OTHER = "other-app-id";
+  await apps.carry([ID], [OTHER]);
+  expect(apps.choices()[ID]).toMatchObject({ on: true });
+  expect(apps.choices()[ID]?.listing).toBeUndefined();
+  expect(apps.choices()[OTHER]).toMatchObject({ on: false });
+  expect(chosen()).toBe(1);
+  // Another device takes it as it was carried: with what the listing asks for, as a default does.
+  const { apps: laptop } = await device();
+  await laptop.adopt(apps.choices());
+  await laptop.applyDefaults(CITY, [version("0.1.1", DATA)], new Set([OTHER]));
+  expect(laptop.installed(ID)).toMatchObject({ byDefault: false, grants: DATA });
 });

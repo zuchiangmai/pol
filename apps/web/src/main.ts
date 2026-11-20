@@ -21,6 +21,7 @@ import {
   type CityStanding,
   cityInPath,
   deviceModules,
+  identityOf,
   isPicture,
   type PlacesService,
   type RecordClient,
@@ -203,6 +204,7 @@ const device = await boot(
         { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
         // Each city has its own apps (zumind 0157); the page's own city keeps the roster it always had.
         { op: "config", id: "apps", config: { key: shown ? `pol.apps.${city}` : "pol.apps" } },
+        { op: "config", id: "roster", config: { part: city } },
         { op: "config", id: "places", config: { home: ownCity, current: city, directory: DIRECTORY, dev: DEV } },
         // The page's sync keeps the shown city in line, told so at once: it may start before the city's row is up.
         { op: "config", id: "sync", config: { city } },
@@ -444,7 +446,7 @@ await device.ctx.intercept("keys", { types: [NAME_TYPE] }).plugin({
 });
 // The person on this device, for the kernel's keys service, whatever page opens first.
 const unlocked = await load();
-if (unlocked) device.ctx.get("keys")?.load({ did: unlocked.did, signer: secretKeySigner(unlocked.secret) });
+if (unlocked) device.ctx.get("keys")?.load(identityOf(unlocked.did, unlocked.secret));
 // 设置's 身份 (packages/ui/src/views/identity): the shell holds the keys and hands the view only what it shows and what
 // it may ask for (identity/settings-api.ts, zumind 0121), through a plugin of its own that fills V0.2's hall.section.
 const person = identityApi({
@@ -739,7 +741,7 @@ function v2page(title: string, art: ArtName, ...children: Child[]): HTMLElement 
 async function home(token: number): Promise<void> {
   const held = await load();
   if (!held) return welcome(token);
-  device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
+  device.ctx.get("keys")?.load(identityOf(held.did, held.secret));
   show(
     token,
     h(
@@ -1011,7 +1013,7 @@ async function create(token: number): Promise<void> {
         }
         me = { did, secret, rotation: { curve: "p256", secret: rotationSecret } };
         await save(me);
-        device.ctx.get("keys")?.load({ did, signer: secretKeySigner(secret) });
+        device.ctx.get("keys")?.load(identityOf(did, secret));
         await person.refresh();
       }
       if (!nameStore) throw new Error(tId("无法取句柄"));
@@ -1147,7 +1149,7 @@ function recoverPart(): HTMLElement {
         : ((await device.ctx.get("garden")?.find(handle)) ?? undefined),
     keep: async (held) => {
       await save(held);
-      device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
+      device.ctx.get("keys")?.load(identityOf(held.did, held.secret));
     },
     go,
   });

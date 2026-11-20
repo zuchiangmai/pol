@@ -332,7 +332,7 @@ export function apply(ctx: Context, config: Config): void {
       // The design's rule: what the city takes down stops on every device that has it, and says why.
       if (city === home) {
         for (const app of ctx.apps.list()) {
-          if (app.city === home && app.enabled && s.market.takenDown.has(app.id)) await ctx.apps.setEnabled(app.id, false);
+          if (app.city === home && app.enabled && s.market.takenDown.has(app.id)) await ctx.apps.setEnabled(app.id, false, false);
         }
       }
       if (city === home) await ctx.apps.applyDefaults(home, s.market.listings, s.market.defaults);

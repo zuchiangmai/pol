@@ -6,9 +6,13 @@
 // publisher's newer listing (0108) when what the person agreed to covers what
 // the new version asks for (covers.ts); otherwise the version installed goes
 // on running and the newer one waits for the person to agree. What goes wrong with an app is kept
-// against it, to show where it happens (0127). The roster stays on this
-// device (0121): in localStorage where there is one, in memory otherwise.
-// It also lists the rows that came with pol, for the workshop's 已装.
+// against it, to show where it happens (0127). The roster is kept on this
+// device: in localStorage where there is one, in memory otherwise. What the
+// person chose in it (installed, took off, turned off, agreed to) is kept
+// beside it with when they chose, and follows them to their other devices,
+// sealed (roster.ts, zumind 0163); `adopt` takes what they chose elsewhere.
+// A default the person never touched is no choice, and is worked out on each
+// device. It also lists the rows that came with pol, for the workshop's 已装.
 
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -26,8 +30,14 @@ declare module "cordis" {
   interface Events {
     /** A running event: the list of installed apps changed, or what one of them is called or drawn with. */
     "apps/changed"(): void;
-    /** What the person had on the desktop this one replaces was handed over (AppsService.carry): the workshop reads its listings again. */
+    /**
+     * Apps wait for their listings: what the person had on the desktop this one replaces was handed over
+     * (AppsService.carry), or they installed one on another device (AppsService.adopt). The workshop reads its
+     * listings again.
+     */
     "apps/carried"(): void;
+    /** The person chose on this device: installed, took off, turned on or off, or agreed to a newer version. */
+    "apps/chosen"(): void;
   }
 }
 
@@ -56,6 +66,41 @@ export interface Installed {
   readonly desk?: boolean;
   /** Off: installed, not running. */
   readonly enabled: boolean;
+}
+
+/**
+ * What the person chose for one app, as it follows them to their other devices (roster.ts, zumind 0163). An app
+ * that is here because the city sets it as a default, and that the person never touched, has none.
+ */
+export interface Choice {
+  /** When the person chose, by the clock of the device they chose on. */
+  readonly at: number;
+  /** Installed, or taken off. */
+  readonly on: boolean;
+  /** False: installed and turned off. */
+  readonly enabled?: boolean;
+  /** The city whose workshop it came from. */
+  readonly city?: string;
+  /** The listing agreed to; absent: the listing as it is next seen, with what it asks for (carry). */
+  readonly listing?: string;
+  /** What the person agreed to, with `listing`. */
+  readonly grants?: Readonly<Record<string, unknown>>;
+  readonly services?: readonly string[];
+}
+
+/** Whether choice `a` stands over `b` for the same app: the later one; of two made in the same millisecond, always the same one. */
+export function later(a: Choice, b: Choice): boolean {
+  return a.at !== b.at ? a.at > b.at : JSON.stringify(a) > JSON.stringify(b);
+}
+
+/** For each app the later of the two choices: the same whichever side is given first, and however often. */
+export function mergeChoices(a: Readonly<Record<string, Choice>>, b: Readonly<Record<string, Choice>>): Record<string, Choice> {
+  const out: Record<string, Choice> = { ...a };
+  for (const [id, choice] of Object.entries(b)) {
+    const held = out[id];
+    if (!held || later(choice, held)) out[id] = choice;
+  }
+  return out;
 }
 
 export interface AppStatus extends Installed {
@@ -101,6 +146,8 @@ interface Roster {
   removed: string[];
   /** Apps the person had on the desktop this one replaces (carry): installed when their listing is next seen. */
   wanted: string[];
+  /** What the person chose, by app (Choice); absent in a roster kept before choices were. */
+  chosen: Record<string, Choice>;
 }
 
 export interface AppsConfig {
@@ -123,7 +170,7 @@ export class AppsService extends Service {
   static readonly Config = fields<AppsConfig>({ key: field.string("pol.apps") });
 
   private readonly key: string;
-  private roster: Roster = { apps: [], removed: [], wanted: [] };
+  private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly errors = new Map<string, string>();
   /** Newer listings that ask for more, by app: read again at every follow, not kept across starts. */
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
@@ -182,7 +229,7 @@ export class AppsService extends Service {
 
   /** Installs a listing with the grants the person agreed to; installing it again replaces it. */
   async install(listing: Listing, city: string, grants: Readonly<Record<string, unknown>>, byDefault = false): Promise<void> {
-    await this.put(listing, city, grants, listing.services, byDefault, true);
+    await this.put(listing, city, grants, listing.services, byDefault, true, !byDefault);
   }
 
   /** Takes the newer version that waits for the person, with what it asks for: the person agreed, on the workshop's page. */
@@ -190,10 +237,10 @@ export class AppsService extends Service {
     const app = this.roster.apps.find((a) => a.id === id);
     const waiting = this.waiting.get(id);
     if (!app || !waiting) return;
-    await this.put(waiting.listing, app.city, waiting.listing.grants, waiting.listing.services, app.byDefault, app.enabled);
+    await this.put(waiting.listing, app.city, waiting.listing.grants, waiting.listing.services, app.byDefault, app.enabled, true);
   }
 
-  /** Installs or replaces an app; an app that is off stays off. */
+  /** Installs or replaces an app; an app that is off stays off. `chosen`: the person did it, on this device, now. */
   private async put(
     listing: Listing,
     city: string,
@@ -201,6 +248,7 @@ export class AppsService extends Service {
     services: readonly string[],
     byDefault: boolean,
     enabled: boolean,
+    chosen = false,
   ): Promise<void> {
     const app: Installed = {
       id: listing.id,
@@ -224,29 +272,108 @@ export class AppsService extends Service {
     this.waiting.delete(app.id);
     this.roster.apps = [...this.roster.apps.filter((a) => a.id !== app.id), app];
     this.roster.removed = this.roster.removed.filter((id) => id !== app.id);
+    if (chosen) this.mark(app.id);
     this.write();
+    if (chosen) this.home.emit("apps/chosen");
     if (enabled) await this.mount(app);
   }
 
-  /** Turns an installed app on or off; off keeps it installed and stops it. */
-  async setEnabled(id: string, enabled: boolean): Promise<void> {
+  /**
+   * Turns an installed app on or off; off keeps it installed and stops it. `chosen` is false when it is not the
+   * person who turns it off but the city taking the app down: each device works that out, and it is no choice.
+   */
+  async setEnabled(id: string, enabled: boolean, chosen = true): Promise<void> {
     const app = this.roster.apps.find((a) => a.id === id);
     if (!app || app.enabled === enabled) return;
     this.roster.apps = this.roster.apps.map((a) => (a.id === id ? { ...a, enabled } : a));
+    if (chosen) this.mark(id);
     this.write();
+    if (chosen) this.home.emit("apps/chosen");
     if (enabled) await this.mount({ ...app, enabled });
     else this.unmount(id);
   }
 
   async uninstall(id: string): Promise<void> {
+    if (!this.drop(id)) return;
+    this.mark(id);
+    this.write();
+    this.home.emit("apps/chosen");
+  }
+
+  /** Takes an app off this device; false when it was not here. */
+  private drop(id: string): boolean {
     const app = this.installed(id);
-    if (!app) return;
+    if (!app) return false;
     this.unmount(id);
     this.roster.apps = this.roster.apps.filter((a) => a.id !== id);
-    if (app.byDefault) this.roster.removed.push(id);
+    if (app.byDefault && !this.roster.removed.includes(id)) this.roster.removed.push(id);
     this.errors.delete(id);
     this.waiting.delete(id);
+    return true;
+  }
+
+  /** What the person chose, by app: what follows them to their other devices (roster.ts). */
+  choices(): Readonly<Record<string, Choice>> {
+    return this.roster.chosen;
+  }
+
+  /** Keeps what the person just chose for an app, as it stands here now, with the time. `on` is for an app that is not here. */
+  private mark(id: string, on?: boolean): void {
+    const app = this.roster.apps.find((a) => a.id === id);
+    // Later than the choice it replaces, whatever this device's clock says.
+    const at = Math.max(Date.now(), (this.roster.chosen[id]?.at ?? 0) + 1);
+    const choice: Choice = app
+      ? {
+          at,
+          on: true,
+          enabled: app.enabled,
+          city: app.city,
+          listing: app.listing,
+          grants: app.grants,
+          services: [...(app.services ?? [])],
+        }
+      : { at, on: on ?? false };
+    this.roster.chosen = { ...this.roster.chosen, [id]: choice };
+  }
+
+  /**
+   * Takes what the person chose on their other devices (roster.ts): for each app the later choice stands. One
+   * they took off is taken off here; one they turned off or agreed more to is so here; one they installed is
+   * installed when its listing is next seen (applyDefaults). Nothing here is a choice made on this device, so
+   * nothing is said to the other devices again.
+   */
+  async adopt(theirs: Readonly<Record<string, Choice>>): Promise<void> {
+    let changed = false;
+    let waits = false;
+    for (const [id, choice] of Object.entries(theirs)) {
+      const mine = this.roster.chosen[id];
+      if (mine && !later(choice, mine)) continue;
+      this.roster.chosen = { ...this.roster.chosen, [id]: choice };
+      changed = true;
+      if (!choice.on) {
+        this.drop(id);
+        this.roster.wanted = this.roster.wanted.filter((x) => x !== id);
+        continue;
+      }
+      const here = this.roster.apps.find((a) => a.id === id);
+      if (!here) {
+        waits = true;
+        continue;
+      }
+      // A city default goes on taking what each version asks for (next); any other runs with what the person agreed to.
+      const next: Installed = {
+        ...here,
+        ...(here.byDefault ? {} : { grants: choice.grants ?? here.grants, ...(choice.services ? { services: [...choice.services] } : {}) }),
+        enabled: choice.enabled !== false,
+      };
+      if (JSON.stringify(next) === JSON.stringify(here)) continue;
+      this.unmount(id);
+      this.roster.apps = this.roster.apps.map((a) => (a.id === id ? next : a));
+      if (next.enabled) await this.mount(next);
+    }
+    if (!changed) return;
     this.write();
+    if (waits) this.home.emit("apps/carried");
   }
 
   /**
@@ -306,14 +433,19 @@ export class AppsService extends Service {
   }
 
   /**
-   * The city's default installs that are not here and that the person did not uninstall, and the apps the person
-   * had on the desktop this one replaces (carry). They get what they ask for.
+   * The apps the person chose that are not here yet (on another device, adopt; or on the desktop this one
+   * replaces, carry), and the city's default installs that are not here and that the person did not take off.
+   * One chosen with a listing gets what the person agreed to; the others get what they ask for.
    */
   async applyDefaults(city: string, listings: readonly Listing[], defaults: ReadonlySet<string>): Promise<void> {
     for (const listing of listings) {
       const wanted = this.roster.wanted.includes(listing.id);
+      const choice = this.roster.chosen[listing.id];
       if (!this.installed(listing.id)) {
-        if (wanted) await this.install(listing, city, listing.grants, false);
+        if (choice?.on === true) await this.take(listing, city, choice, defaults.has(listing.id));
+        else if (choice?.on === false) {
+          // taken off by the person, here or on another device: a default is not installed again
+        } else if (wanted) await this.put(listing, city, listing.grants, listing.services, false, true);
         else if (defaults.has(listing.id) && !this.roster.removed.includes(listing.id))
           await this.install(listing, city, listing.grants, true);
       }
@@ -325,23 +457,55 @@ export class AppsService extends Service {
   }
 
   /**
+   * Installs an app the person chose elsewhere. The version they agreed to, or a newer one that asks for no more,
+   * runs with what they agreed to. A newer one that asks for more is not installed here: nobody agreed to it, and
+   * it waits on the device that has the app until the person agrees there, which is a choice that comes here too.
+   * A choice that names no listing (carried from V0.2) takes the listing with what it asks for, as a default does;
+   * so does a city default the person turned off, which stays a default.
+   */
+  private async take(listing: Listing, city: string, choice: Choice, byDefault: boolean): Promise<void> {
+    if (byDefault) {
+      await this.put(listing, city, listing.grants, listing.services, true, choice.enabled !== false);
+      return;
+    }
+    const grants = choice.grants ?? listing.grants;
+    const services = choice.services ?? listing.services;
+    if (choice.listing !== undefined && choice.listing !== listing.cid) {
+      if (Object.keys(grantsBeyond(grants, listing.grants)).length > 0 || servicesBeyond(services, listing.services).length > 0) return;
+    }
+    await this.put(listing, choice.city ?? city, grants, services, false, choice.enabled !== false);
+  }
+
+  /**
    * What the person had on the desktop this one replaces (V0.2, read by the upgrade from their own install and
    * uninstall records), by app id: the apps they installed are installed when their listing is next seen, with
    * what they ask for, as a default install is; the ones they took off are not installed as defaults, and one
    * that came as a default already is taken off again.
    */
   async carry(kept: readonly string[], removed: readonly string[]): Promise<void> {
+    let chose = false;
     for (const id of removed) {
       if (kept.includes(id)) continue;
       const here = this.installed(id);
-      if (here?.byDefault) await this.uninstall(id);
+      if (here?.byDefault) this.drop(id);
       else if (!here && !this.roster.removed.includes(id)) this.roster.removed.push(id);
+      // What they chose in V0.2 is their choice here too, unless they installed it again since.
+      if ((!here || here.byDefault) && this.roster.chosen[id]?.on !== false) {
+        this.mark(id, false);
+        chose = true;
+      }
     }
     for (const id of kept) {
-      if (!this.installed(id) && !this.roster.wanted.includes(id)) this.roster.wanted.push(id);
+      if (this.installed(id)) continue;
+      if (!this.roster.wanted.includes(id)) this.roster.wanted.push(id);
+      if (this.roster.chosen[id]?.on !== true) {
+        this.mark(id, true);
+        chose = true;
+      }
     }
     this.write();
     this.home.emit("apps/carried");
+    if (chose) this.home.emit("apps/chosen");
   }
 
   private component(id: string): unknown {
@@ -403,11 +567,30 @@ export class AppsService extends Service {
     const text = storage()?.getItem(this.key);
     if (!text) return this.roster;
     const parsed = JSON.parse(text) as Partial<Roster>;
-    return {
-      apps: Array.isArray(parsed.apps) ? parsed.apps : [],
-      removed: Array.isArray(parsed.removed) ? parsed.removed : [],
-      wanted: Array.isArray(parsed.wanted) ? parsed.wanted : [],
-    };
+    const apps: Installed[] = Array.isArray(parsed.apps) ? parsed.apps : [];
+    const removed: string[] = Array.isArray(parsed.removed) ? parsed.removed : [];
+    const wanted: string[] = Array.isArray(parsed.wanted) ? parsed.wanted : [];
+    if (parsed.chosen !== null && typeof parsed.chosen === "object" && !Array.isArray(parsed.chosen)) {
+      return { apps, removed, wanted, chosen: parsed.chosen };
+    }
+    // A roster kept before choices were: what it shows the person chose counts as chosen at the earliest time, so
+    // that anything they chose since, on any device, stands over it.
+    const chosen: Record<string, Choice> = {};
+    for (const id of [...removed]) chosen[id] = { at: 1, on: false };
+    for (const id of wanted) chosen[id] = { at: 1, on: true };
+    for (const a of apps) {
+      if (a.byDefault) continue;
+      chosen[a.id] = {
+        at: 1,
+        on: true,
+        enabled: a.enabled,
+        city: a.city,
+        listing: a.listing,
+        grants: a.grants,
+        services: [...(a.services ?? [])],
+      };
+    }
+    return { apps, removed, wanted, chosen };
   }
 
   private write(): void {

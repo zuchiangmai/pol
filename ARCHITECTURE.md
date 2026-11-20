@@ -88,6 +88,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `device` 的 `ServiceTable` | 服务表 | `ctx.services` |
 | `device` 的 `VariableStore` | 变量库 | `ctx.env` |
 | `device-apps` | 名册：默认装加本人装卸 | `ctx.apps` |
+| `device` 的 `roster` | 本人对应用的选择跟着人走：把名册里本人选过的（装、卸、停、同意的许可）合成一条封给本人的记录（`id/sealed`，`sealed.ts`），别的设备收到后照着做（0163） | 无（函数插件，用 `ctx.apps`、`ctx.store`、`ctx.keys`） |
 | `device` 的 `ViewService` | 应用把界面交给页面的门：把 `api` 交给随 pol 来的视图（`show`），或把数据树放进外壳打开的插槽（`register`）。按旧版 pol 打的应用包还写着它原来的名字 `slots`，装载时拒绝，写明它要由发布者重新打包 | `ctx.views` |
 | `device` 的 `CityService` | 应用看城的唯一窗口：在哪座城、本人的职务、谁任什么职 | `ctx.city` |
 | `device` 的 `ClockService` | 时间；隔间里没有时钟 | `ctx.clock` |
@@ -338,6 +339,8 @@ Zu 记录是唯一的真相。
 **投影。** 投影服务把记录折叠成视图。应用就是视图（0024）：它读记录，算出自己的状态。
 
 本机的配置和变量不是记录：本人的 patch 和变量库只存在本机（0121）。
+
+本人的私人数据是记录，但只有本人读得到（0163）：类型 `id/sealed`，本人签名，不写给任何人，正文用从签名钥匙派生的钥匙加密（`packages/device` 的 `self-key.ts`、`sealed.ts`），键也由这把钥匙算出。它照普通记录同步，所以跟着人到每台设备。封存和开封只在签名服务里（`sealOwn`、`openOwn`、`slotOf`），不在 `appSurface`，应用碰不到。现在用它的只有应用名册（`roster.ts`）。主机和旁人看得到的是：这个人有这样一条记录、什么时候改过、有几个 1 KiB。
 
 ## 事件
 

@@ -4,11 +4,11 @@
 // gives it the identity side it asks for (the directory and this origin's key
 // store, until identity is a plugin of its own) and the app roster's share.
 
-import { appId } from "@pol/device";
+import { appId, identityOf } from "@pol/device";
 import { domain } from "@pol/ui/words";
 import { type OldIdentity, type Outcome, oldApps } from "@pol/upgrade/device";
 import { outcomeOf, type UpgradeModel } from "@pol/upgrade/model";
-import { type DidResolver, secretKeySigner, submitOperation } from "@pol/zu";
+import { type DidResolver, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import type { Held } from "../keys.ts";
 import { V02_APPS } from "../shell/addresses.ts";
@@ -67,7 +67,7 @@ export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined 
     isCurrentKey: (did, pub) => w.resolver.isCurrentKey(did, pub),
     async keep(held) {
       await w.save(held);
-      ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
+      ctx.get("keys")?.load(identityOf(held.did, held.secret));
     },
     apps: (oldId, lines) => carryApps(ctx, oldId, lines),
   });

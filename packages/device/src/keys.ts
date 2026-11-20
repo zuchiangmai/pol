@@ -11,7 +11,10 @@
 //   - the signed header, or a KeyError saying why not;
 //   - the log of what was signed (`signed`);
 //   - for the kernel only, an authentication statement for one request to
-//     the city's host (`authorize`, specs/auth.md), without a dialog.
+//     the city's host (`authorize`, specs/auth.md), without a dialog;
+//   - for the kernel only, bytes sealed for the person alone and opened again
+//     (`sealOwn`, `openOwn`, `slotOf`; self-key.ts): the key that seals stays
+//     here as the signer does.
 //
 // Each signature is decided here, in the operation that makes it:
 //   - the record is the person's;
@@ -25,9 +28,10 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
-import { authorize, bodyCid, type Header, type RecordInput, type Signer, signRecord, type ValueMap } from "@pol/zu";
+import { authorize, bodyCid, type Header, type RecordInput, type Signer, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
+import { type SelfKey, selfKey } from "./self-key.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -49,6 +53,13 @@ export interface KeyServiceConfig {
 export interface Identity {
   readonly did: string;
   readonly signer: Signer;
+  /** The key that seals what only this person reads (self-key.ts); without it nothing is sealed or opened here. */
+  readonly self?: SelfKey;
+}
+
+/** The person whose Zu signing key has these 32 secret bytes, as the page gives them to the keys service: they sign with it and seal with what it gives. */
+export function identityOf(did: string, secretKey: Uint8Array): Identity {
+  return { did, signer: secretKeySigner(secretKey), self: selfKey(secretKey) };
 }
 
 /**
@@ -176,6 +187,36 @@ export class KeyService extends Service implements AppFacing {
     const identity = this.identity;
     if (!identity) return undefined;
     return authorize(identity.did, url, identity.signer);
+  }
+
+  /**
+   * Kernel only: seals bytes for the person alone, to be kept at `bound` (self-key.ts). Apps never reach this
+   * (it is not in appSurface): what a person seals for themselves is read by the kernel, not by what they install.
+   */
+  async sealOwn(plain: Uint8Array, bound: Uint8Array): Promise<Uint8Array> {
+    return this.own().seal(plain, bound);
+  }
+
+  /** Kernel only: what was sealed at `bound`; undefined when this person's key did not seal it. */
+  async openOwn(sealed: Uint8Array, bound: Uint8Array): Promise<Uint8Array | undefined> {
+    return this.own().open(sealed, bound);
+  }
+
+  /** Kernel only: the record key of the person's slot with this name; it does not give the name away. */
+  async slotOf(name: string): Promise<string> {
+    return this.own().slot(name);
+  }
+
+  /** Whether this device can seal and open for the person: their keys are loaded, with the key that seals. */
+  seals(): boolean {
+    return this.identity?.self !== undefined;
+  }
+
+  private own(): SelfKey {
+    const identity = this.identity;
+    if (!identity) throw new KeyError("the keys are locked");
+    if (!identity.self) throw new KeyError("this device holds no key to seal with");
+    return identity.self;
   }
 
   /** What the type's form says of this record; nothing when the type has no form. */

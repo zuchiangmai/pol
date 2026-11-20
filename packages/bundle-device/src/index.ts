@@ -62,6 +62,12 @@ export const bundle = {
       row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "本城" } },
     },
     { op: "insert", row: { id: "apps", name: "@pol/device/apps", config: { key: "pol.apps" } } },
+    // What the person chose among apps follows them to their other devices, in one sealed record of their own
+    // (packages/device roster.ts, zumind 0163); the page says which city's roster this is.
+    {
+      op: "insert",
+      row: { id: "roster", name: "@pol/device/roster", config: { part: "" }, intercept: { keys: { types: ["id/sealed"] } } },
+    },
     // The cities this page keeps and where each one is (zumind 0157). The page names its own city and the one it
     // shows; with neither, as in a test, it keeps nothing and carries nothing.
     { op: "insert", row: { id: "places", name: "@pol/device/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
