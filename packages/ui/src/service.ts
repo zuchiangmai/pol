@@ -154,9 +154,9 @@ export class UiService extends Service {
 
     // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
     // the app's own page into `main` under the app's name, any other into the place it names. It comes out with the app.
-    // A view's place and the places it leaves are named in its folder's index.ts, and its props are V0.2's (views/
-    // types.ts, checked under the views' own settings): names and props the registry's checks cannot see, so the
-    // views reach it through this one face, unchecked.
+    // A view's place and the places it leaves are named in its folder's index.ts, and its props are V0.2's
+    // (views/types.ts): names and props the registry's checks cannot see, so the views reach it through this one face,
+    // unchecked.
     const views = registry as unknown as ViewRegistry;
     const pol = ctx.views as ViewService;
     const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;

@@ -31,5 +31,5 @@
     "scripts",
     "vitest.config.ts"
   ],
-  "exclude": ["packages/ui/src/v02", "packages/ui/src/views/*/**", "packages/ui/test/views"]
+  "exclude": ["packages/ui/src/v02/js.d.ts", "packages/ui/src/views/health", "packages/ui/src/views/identity", "packages/ui/test/views"]
 }
