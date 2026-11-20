@@ -76,9 +76,9 @@ const INVITER = (t: T): readonly Section[] => [
 /* What used to be 议事 (and the addresses of its old settings and allies) */
 const SIDE = new Set(["council", "coords", "foundations", "charter", "settings", "allies"]);
 const ALL = "all";
-/* 入城的几页：管线、逐个审、全部邀请（以前的 visas、links 也是） */
+/* The pages of 入城: the way in, the one-by-one review, every invitation (and the older visas and links) */
 const GATE = new Set(["gate", "review", "invites", "visas", "links"]);
-/* 以前活动一区的几页：搬到策展以后，打开时转到策展的同一页 */
+/* The pages of the events section there was: opened, they go to the same page in 策展, where they are now */
 const EVT: Readonly<Record<string, string>> = { events: "inbox", listed: "calendar", returned: "returned", places: "places" };
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -93,7 +93,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const names = useNames((n) => n);
   const online = useOnline((o) => o);
   const here = useCity((x) => x.did);
-  /* 城的服务说我当协调者（或住在城里的邀请人）的城：两边对不上，不下「没有城」的结论 */
+  /* The city the city service says the person runs: while the two disagree, the page does not say there is no city */
   const theirs = useCity((x) => (x.roles.includes("coordinator") || (x.roles.includes("inviter") && x.resident) ? x.did : ""));
   // The app's name as the city calls it, as on its tile.
   const title = useApps((apps) => apps.find((a) => a.name === "embassy")?.title ?? "embassy");
@@ -104,12 +104,12 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const wait = !c && (differ || !settled);
   const [sheet, setSheet] = useState<Open | null>(null);
   const close = useCallback(() => setSheet(null), []);
-  /* 以前活动一区的几页转到策展的同一页 */
+  /* The events section's old pages go to the same page in 策展 */
   useEffect(() => {
     const to = EVT[section];
     if (cid && to) go(`/curate/${cid}/${to}${item ? `/${item}` : ""}`);
   }, [cid, section, item, go]);
-  /* 地址指着的城落定了还不是我管的：回到大使馆的首页 */
+  /* The address names a city that, once read, the person does not run: back to the embassy's first page */
   useEffect(() => {
     if (cid && !c && !wait) go("/embassy");
   }, [cid, c, wait, go]);
@@ -287,7 +287,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   );
 }
 
-/* 没有我管的城：还在等数据时写「正在打开…」；别的人（从地址直接打开的）一句话 */
+/* No city the person runs: 「正在打开…」 while the city is still being read; else one line for whoever opened the address */
 function NoCity({ t, wait }: { readonly t: T; readonly wait: boolean }): ReactNode {
   return (
     <div className="frame">

@@ -1,6 +1,7 @@
-// 议事：立城之本的事，整块换成深色，和办事分开。议案（协调者的任免：要提议那一刻一半的协调者同意，写着谁同意了、谁还没表态）、
-// 协调者（现任；提名、卸任都从这里起，先看清此人再签）、服务与密钥（本城主机上的服务和它们的密钥）、
-// 城规（这座城现在照着哪些规矩运转，照真在用的数写出来）。Each is given the page's desk (face.ts Desk) and nothing else.
+// What the city stands on: 议案 (proposals about coordinators, which half of the coordinators in office when one opened
+// must agree to, with who agreed and who has not said), 协调者 (those in office; a nomination or a dismissal starts
+// here, after a look at the person), 服务与密钥 (the services the city's host runs, and their keys), and 城规 (the
+// rules the city runs by, with the numbers in use now). Each is given the page's desk (face.ts Desk) and nothing else.
 
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
@@ -13,7 +14,7 @@ import { undecided } from "./work.tsx";
 
 const SEP = " · ";
 
-/* ---------- 议案 ---------- */
+/* ---------- 议案: the open proposals ---------- */
 export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, me, open, props } = desk;
   const now = Date.now();
@@ -134,7 +135,7 @@ export function Motions({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 协调者：现任；提名、卸任从这里起（先到确认页） ---------- */
+/* ---------- 协调者: those in office; a nomination or a dismissal starts here, on a sheet that asks first ---------- */
 export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, me, open } = desk;
   const all = stewardsOf(c);
@@ -189,9 +190,10 @@ export function Coords({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 服务与密钥：本城主机上的服务和它们的密钥 ---------- */
-/* 钥匙那一格：别的应用里「〈城〉还没开〈功能〉 · 去配 ›」点过来（地址是 …/foundations/keys，以前的 …/settings/keys 也转到这里），滚到这一格。
-   配了的每一把旁边一个小标记：主机测的状态；测过的写检测的时间。「检测」让主机当场再测这一把 */
+/* ---------- 服务与密钥: the services the city's host runs, and their keys ---------- */
+/* The keys' card: another app's line that a feature is not on yet leads here (…/foundations/keys, and the older
+   …/settings/keys), scrolled to it. Each key set has a mark of what the host found when it tried it, and when;
+   「检测」 has the host try it again now. */
 const TONE: Readonly<Record<string, string>> = { ok: " on", low: " warn", empty: " seal", invalid: " seal" };
 
 function KeysCard({ desk, keyed }: { readonly desk: Desk; readonly keyed: boolean }): ReactNode {
@@ -274,7 +276,7 @@ export function Foundations({ desk, keyed }: { readonly desk: Desk; readonly key
   );
 }
 
-/* ---------- 城规：按真在用的数写出来，全城可见 ---------- */
+/* ---------- 城规: the rules with the numbers in use now, for everyone in the city ---------- */
 /* The city's rules as pol runs them: specs/city.md, with the threshold worked out for the coordinators in office now. */
 type Tier = "half" | "one" | "self" | "all";
 function charterOf(t: T, c: EmbassyCity): readonly { readonly tier: Tier; readonly title: string; readonly text: string }[] {

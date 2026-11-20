@@ -294,23 +294,23 @@ export const hostOf = (u: string): string => {
 /** The start of a DID, in fours: what a person's account reads as. */
 export const acct = (id: string): string => id.slice(0, 16).replace(/(.{4})(?=.)/g, "$1 ");
 export const DAYMS = 864e5;
-/* 入城几天（今天进来的算 0 天） */
+/* Days since someone came in (0 for today) */
 export const daysSince = (at: number, now = Date.now()): number => Math.max(0, Math.floor((now - at) / DAYMS));
-/* 入城几天，一句话：今天进来的说「今天」，不说 0 天 */
+/* Days since someone came in, said: 「今天」 for today, never 0 天 */
 export const sinceText = (t: T, at: number, now = Date.now()): string => {
   const n = daysSince(at, now);
   return n ? t("{n} 天", { n }) : t("今天");
 };
-/* 还剩几天（不足一天算一天） */
+/* Days left (a part of a day counts as one) */
 export const daysLeft = (until: number, now = Date.now()): number => Math.max(1, Math.ceil((until - now) / DAYMS));
 
-/* 这个人怎么进来的，一句话；最早就在城里的人没有谁准入，空着 */
+/* How someone came in, in one line; none for those the city had before its records say who let them in */
 export function viaLine(t: T, names: Names, p: Pick<Resident, "via">): string {
   if (p.via.kind === "found") return "";
   if (p.via.kind === "link") return t("经 {who} 的邀请链接", { who: names.of(p.via.by) });
   return t("{who} 准入", { who: names.of(p.via.by) });
 }
-/* 一个人在这座城里的角色：协调者，另外可能是策展人、邀请人 */
+/* A person's offices in the city: coordinator, curator, inviter */
 export const roles = (t: T, p: Pick<Resident, "role" | "curator" | "inviter">): string[] => [
   ...(p.role === "coord" ? [t("协调者")] : []),
   ...(p.curator ? [t("策展人")] : []),
@@ -328,13 +328,13 @@ export const RoleTags = ({ t, p }: { readonly t: T; readonly p: Resident }): Rea
 export const viaTag = (t: T, k: string): string =>
   k === "link" ? t("链接", { $ctx: "居民怎么进来的：凭邀请链接" }) : t("申请", { $ctx: "居民怎么进来的：申请以后被准入" });
 
-/* 一条议案的标题：任命、卸任协调者 */
+/* A proposal's title: to appoint or to dismiss a coordinator */
 export const motionTitle = (t: T, names: Names, m: Pick<EmbassyMotion, "who" | "on">): string =>
   m.on
     ? t("任命 {who} 为协调者", { who: names.of(m.who) })
     : t("{who} 卸任协调者", { who: names.of(m.who), $ctx: "议案的标题：让这位协调者卸任" });
 
-/* ---------- 城志的一句话 ---------- */
+/* ---------- A line of the city's log ---------- */
 export function logText(t: T, names: Names, e: LogEntry): string {
   const who = names.of(e.who ?? "");
   switch (e.type) {
@@ -379,7 +379,7 @@ export function logText(t: T, names: Names, e: LogEntry): string {
     case "polis/default":
       if (!e.name) return e.on ? t("将一个应用设为本城的默认安装") : t("取消一个应用的默认安装");
       return e.on ? t("将「{name}」设为本城的默认安装", { name: e.name }) : t("取消「{name}」的默认安装", { name: e.name });
-    /* 同意和并进别人提议里的那一票都是 e.approve（market/embassy city.ts 的 logOf） */
+    /* A vote that agreed, or joined someone else's proposal, is e.approve (city.ts logOf) */
     case "polis/coord":
       return e.approve
         ? e.on
@@ -417,7 +417,7 @@ export const KINDS = (t: T): readonly (readonly [string, string])[] => [
   ["server", t("服务与密钥", { $ctx: "大使馆的一区：本城主机上的 AI、转写服务和它们的密钥" })],
 ];
 
-/* ---------- 城的钥匙 ---------- */
+/* ---------- The city's keys ---------- */
 /** The city's keyed services, by V0.2's key kind: the provider's name, and what the key does for the city. */
 export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> => ({
   deepseek: [
@@ -428,7 +428,7 @@ export const KEYS = (t: T): Readonly<Record<string, readonly [string, string]>> 
   ],
   soniox: ["Soniox", t("转写", { $ctx: "城的钥匙：Soniox 的钥匙替这座城做的事，录音时把声音转成文字" })],
 });
-/* 状态的小标记：配密钥那一页、概览的待办用 */
+/* A key's state as a mark: on the keys' card and in the overview's 待处理 */
 export const keyMark = (t: T, state: string): string =>
   ({
     ok: t("可用", { $ctx: "API 密钥的状态：检测过，能用" }),
@@ -438,7 +438,7 @@ export const keyMark = (t: T, state: string): string =>
     unreachable: t("检测失败", { $ctx: "API 密钥的状态：这一次没能连上服务商检测" }),
     unknown: t("未检测", { $ctx: "API 密钥的状态：还没有检测过" }),
   })[state] ?? "";
-/* 用不了的一把，一句话：城的名字、服务商 */
+/* A key that cannot be used, in one line: the city, the provider */
 export function keyLine(t: T, city: string, kind: string, state: string): string {
   const name = ({ deepseek: "DeepSeek", soniox: "Soniox" } as Readonly<Record<string, string>>)[kind] ?? kind;
   if (state === "empty")

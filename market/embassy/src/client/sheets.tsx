@@ -389,7 +389,7 @@ function CitySheet(s: SheetProps & { readonly mine: readonly EmbassyCity[] }): R
   );
 }
 
-/* 扫码：有相机就用相机（V0.2 的取景框，界面插件的 apply 开它）；没有，或者不想开，就把码粘进来。pol has no application codes: a link of pol still opens */
+/* Scanning: the camera where there is one (V0.2's viewfinder, opened by the plugin's apply), else the code pasted in. pol has no application codes: a link of pol still opens */
 function ScanSheet(s: SheetProps): ReactNode {
   const { t, close, props } = s;
   const { lens } = props;

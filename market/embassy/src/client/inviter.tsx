@@ -1,5 +1,6 @@
-// 邀请人那一份：住在城里、被任命为邀请人、不是协调者的人，大使馆里只看到自己的——开邀请链接、自己开的还能不能用、撤回自己开的、
-// 凭自己的邀请进来的人；再加一页城规。别的（申请、居民名单、授权、议案）都不给（邀请人只能开邀请、撤回自己开的）。
+// The embassy of an inviter who lives in the city and is not a coordinator: their own invitations only (opening one,
+// whether theirs still let someone in, withdrawing theirs), the people who came in by them, and 城规. Nothing else
+// (joins, the residents, offices, proposals): an inviter opens invitations and withdraws their own, and that is all.
 
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";

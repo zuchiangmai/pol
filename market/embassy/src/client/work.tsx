@@ -1,5 +1,6 @@
-// 办事：一位协调者签了就算的那些事。概览（一个队列：议案里等我表态的放最上面，再是要处理的事）、入城（一条管线：待审核 →
-// 待领取 → 落脚，审的时候一次一人）、居民（名单、点开一位看谱系）、授权（邀请人、策展人）、城的资料、城志。
+// The work one coordinator's signature settles: 概览 (one queue: the proposals waiting for the person's word first, then
+// what waits), 入城 (one way in: joins to review, invitations open, newcomers; reviewed one at a time), 居民 (the list;
+// one resident opened shows their lineage), 授权 (inviters and curators), 城的资料, and 城志.
 // Each section is given the page's desk (face.ts Desk) and nothing else.
 
 import { fmt } from "@pol/ui/helpers";
@@ -37,10 +38,10 @@ import {
 } from "./parts.tsx";
 import { showInvite, terms } from "./sheets.tsx";
 
-/* ---------- 概览：一个队列 ---------- */
-/* 议案里等我表态的（我是协调者、还没投过的）：概览最上面那一块、左栏「议案」上的数都用它 */
+/* ---------- 概览: one queue ---------- */
+/* The proposals waiting for the person's word (a coordinator who has not voted): the top of 概览, and the count on 议案 */
 export const myMotions = (c: EmbassyCity, me: string): EmbassyMotion[] => motionsOf(c).filter((m) => !m.votes.has(me));
-/* 还没表态的协调者：「你」写在最前面 */
+/* The coordinators who have not said yet: 「你」 first */
 export function undecided(t: T, names: Names, c: EmbassyCity, m: EmbassyMotion, me: string): string[] {
   const xs = stewardsOf(c).filter((w) => !m.votes.has(w));
   return [
@@ -97,7 +98,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
   const week = people.filter((p) => now - p.at < 7 * DAY).length;
   const oldest = c.pending.reduce((m, j) => Math.min(m, j.at), Number.POSITIVE_INFINITY);
   const motions = myMotions(c, me);
-  /* 城的钥匙没配：一把一行，点「配置」到城的服务与密钥那一格（只有协调者配得了）。还没问到的不列 */
+  /* A key not set: one line each, 「配置」 leading to the keys' card (only a coordinator sets one). A kind not read yet is left out */
   const keys = keyStatus(held);
   const kinds = Object.entries(KEYS(t));
   const todo: Todo[] = [
@@ -124,7 +125,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
         act: t("配置"),
         href: `${base}/foundations/keys`,
       })),
-    /* 配了、主机测出用不了（余额已用完、密钥无效）的：一把一行 */
+    /* A key set that the host found cannot be used (no balance, refused): one line each */
     ...kinds
       .filter(([k]) => keys[k] === true && (held[k]?.state === "empty" || held[k]?.state === "invalid"))
       .map(([k, [, use]]) => ({
@@ -185,7 +186,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
             </>
           ) : null}
           <span className="em-kick">{t("待处理", { $ctx: "大使馆概览：等协调者处理的事" })}</span>
-          {/* 别的应用放进来的事（策展：几场等审；Social Layer：连接断了）画在自己的几行后面；它们的根元素带 slot-row，有了就不写「暂无待办」 */}
+          {/* What other apps put here (策展: events to review; Social Layer: a broken link) comes after the page's own lines */}
           <Card className="em-todo">
             {todo.length ? (
               <ul className="em-rows">
@@ -283,7 +284,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 入城：一条管线 ---------- */
+/* ---------- 入城: one way in ---------- */
 /* pol: no 驻留 or 待领签证 source (pol has no residencies and no named visas) */
 const SOURCES = (t: T): readonly (readonly [string, string])[] => [
   ["", t("全部")],
@@ -482,7 +483,7 @@ export function Pipeline({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 逐个审核：一次一人，看完准入、拒绝或跳过，自动换下一位 ---------- */
+/* ---------- 逐个审核: one join at a time, admitted, declined or skipped, and on to the next ---------- */
 const REASONS = (t: T): string[] => [t("资料不足"), t("与本城方向不符"), t("名额已满")];
 
 export function Review({ desk, item }: { readonly desk: Desk; readonly item: string }): ReactNode {
@@ -497,7 +498,7 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   const go = (x: typeof j | undefined): void => {
     if (x && x.id !== j?.id) props.go(`/embassy/${c.id}/review/${x.id}`);
   };
-  /* 签着的时候不再签第二条（连按两下 A） */
+  /* While one admission is being signed, a second press (A twice) signs nothing */
   const busy = useRef(false);
   const admit = run(async () => {
     if (busy.current || !j) return;
@@ -511,7 +512,7 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   const decline = (): void => {
     if (j) open({ kind: "decline", join: j, reasons: REASONS(t) });
   };
-  /* 键盘：A 准入、R 拒绝、J 跳过（输入框里、弹出的纸开着的时候不算） */
+  /* Keys: A admits, R declines, J skips (not in a field, not while a sheet is open) */
   const heard = useRef<(e: KeyboardEvent) => void>(() => {});
   heard.current = (e) => {
     const target = e.target as Element | null;
@@ -597,7 +598,7 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
   );
 }
 
-/* ---------- 全部邀请：邀请链接，连同用过、撤回的 ---------- */
+/* ---------- 全部邀请: the invitation links, those used or withdrawn too ---------- */
 /* pol: no named visas, so no 待领签证 tab and no tab bar: the invitation links, those used or withdrawn below their line */
 export function Invites({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, base, open } = desk;
@@ -676,7 +677,7 @@ function Links({ desk, links }: { readonly desk: Desk; readonly links: readonly 
   );
 }
 
-/* ---------- 居民：搜、筛、排，几千行也只画看得见的那几十行；点开一位看谱系 ---------- */
+/* ---------- 居民: searched, filtered, sorted; of thousands only the rows in sight are drawn; one opened shows their lineage ---------- */
 const ROW = 60;
 /** The rows of a long list the scroller shows, and ten more each side; asked again as the page scrolls or resizes. */
 function useWindow(ref: RefObject<HTMLElement | null>, scroller: Desk["scroller"], count: number): readonly [number, number] {
@@ -835,7 +836,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
   );
 }
 
-/* 一位居民：名字（协调者能替 TA 改）、角色（点了去授权、议案里管）、怎么进来的、谱系（谁带进来的、TA 又带进来谁） */
+/* One resident: their name (a coordinator may give another), their offices (each leading to where it is given), how they came in, and their lineage (who brought them, whom they brought) */
 function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; readonly tree: Lineage }): ReactNode {
   const { c, t, names, base, steward, props, open, run } = desk;
   const me = p.id === desk.me;
@@ -970,7 +971,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
   );
 }
 
-/* ---------- 授权：邀请人、策展人（一位协调者即可；协调者的任免在议案） ---------- */
+/* ---------- 授权: inviters and curators (one coordinator settles it; coordinators are a proposal's) ---------- */
 export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, names, base, run, open, props } = desk;
   const g = useMemo(() => grants(c), [c]);
@@ -1082,7 +1083,7 @@ export function Grants({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 城的资料：名称、简介、标志，公开不公开 ---------- */
+/* ---------- 城的资料: the name, the description, the logo, and whether the city is listed ---------- */
 export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
   const { c, t, open, props } = desk;
   const save =
@@ -1136,8 +1137,7 @@ export function Profile({ desk }: { readonly desk: Desk }): ReactNode {
   );
 }
 
-/* ---------- 城志：签过名的操作按时间排 ---------- */
-/* 城志里在别的应用里做的事：点开写着是在哪个应用里 */
+/* ---------- 城志: what was signed, newest first ---------- */
 export function Log({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, names, props } = desk;
   const [kind, setKind] = useState("");

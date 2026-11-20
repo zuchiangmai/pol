@@ -22,7 +22,7 @@ function known(): Site | null {
     if (v && v.at === hereOrigin() && typeof v.canonical === "string" && ORIGIN.test(v.canonical) && Array.isArray(v.aliases))
       return v as Site;
   } catch {
-    /* 读不到就用当前地址 */
+    /* Unreadable: the page's own address */
   }
   return null;
 }
@@ -52,8 +52,9 @@ function ours(url: string): boolean {
   return !!k && (o === k.canonical || k.aliases.includes(o));
 }
 
-/* 扫到的是城邦自己的链接（活动、现场、档案馆……）：在这台设备、这个身份里直接打开。同一个网站的在应用里换地址
-   （? 后面带的原样留着）；别的城邦网站（城自己的域名）开新标签页。认出来答要去的地址（这一页的）或 true（开在别处），不是城邦的链接答 false */
+/* A scanned link of pol's own (an event, a live room, the archive…) opens here, on this device, as this person: one of
+   this site moves within the page (what follows ? kept); one of another city's site opens in a new tab. Answers the
+   address to go to here, or true when it was opened elsewhere; false for a link that is not pol's. */
 const APP_LINK = /^\/(events|live|archive|passport|kiln|agora|garden|friends|embassy|clock|tape|health)(\/[^\s]*)?$/;
 export function openLink(code: string): string | boolean {
   let u: URL;
@@ -65,7 +66,7 @@ export function openLink(code: string): string | boolean {
   const path = u.pathname.replace(/\/+$/, "");
   const join = /^\/(?:passport\/)?join\/([0-9a-f]{16})$/.exec(path);
   if (!/^https?:$/.test(u.protocol) || !(join || APP_LINK.test(path))) return false;
-  /* 邀请链接：钥匙在 # 后面，交给护照（/passport/join/<城>） */
+  /* An invitation link: its key after #, for 护照 (/passport/join/<city>) */
   if (ours(u.href)) return join ? `/passport/join/${join[1]}${u.hash}` : `${path}${u.search}`;
   window.open(u.href, "_blank", "noopener");
   return true;
