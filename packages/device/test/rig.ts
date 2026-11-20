@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHandler, deliver, endpoints, type HandlerOptions, LiveBus, polLog, Storage, staticKeys } from "@pol/host";
+import { createHandler, deliver, type HandlerOptions, LiveBus, Storage, staticKeys } from "@pol/host";
 import {
   bodyCid,
   decode,
@@ -26,11 +26,13 @@ import { CityService, KeyService, LinkService, MemoryDb, RecordClient, type Reco
 // RFC 8032 test keys: public, never for real data.
 export const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 export const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
+/** The city signs as a user like anyone (zumind 0158). */
+export const city = secretKeySigner(fromHex("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"));
 export const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 export const BOB = "did:zu:bobbobbobbobbobbobbobbob";
 export const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 export const T = 1794528000000;
-const KEYS: Record<string, string[]> = { [ALICE]: [alice.pub], [BOB]: [bob.pub] };
+const KEYS: Record<string, string[]> = { [ALICE]: [alice.pub], [BOB]: [bob.pub], [CITY]: [city.pub] };
 
 export const LINK = {
   origin: "http://host.test",
@@ -51,8 +53,6 @@ export const SYNC = {
   live: true,
   liveJitterMs: 0,
   liveQuietMs: 2_000,
-  logCompareMs: 86_400_000,
-  logKeep: "all" as "all" | "sets",
 };
 export const STORE = { directory: "http://directory.test", dev: false, keep: "memory", name: "test" };
 
@@ -103,10 +103,8 @@ export interface RigOptions {
   readonly offline?: boolean;
   /** No sync service: the store alone. */
   readonly storeOnly?: boolean;
-  /** The device is in CITY (ctx.city), so it asks the host for the city's log. */
+  /** The device is in CITY: ctx.city is there. */
   readonly city?: boolean;
-  /** The host keeps CITY's log with these public classes and answers pol-log; the device is in CITY. */
-  readonly log?: readonly string[];
   /**
    * Runs as a request reaches the host, which `answer` lets answer: a response
    * given back is the answer, undefined lets the host answer as usual.
@@ -126,9 +124,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     ...(options.accepts ? { accepts: options.accepts } : {}),
     ...(options.check ? { check: options.check } : {}),
   };
-  // A host that keeps the city's log answers pol-log; any other answers 404, as a host without the endpoint does.
-  if (options.log) storage.openCityLog(CITY, options.log);
-  const handler = createHandler(opts, options.log ? [...endpoints, polLog] : endpoints);
+  const handler = createHandler(opts);
   const calls: string[] = [];
   const urls: URL[] = [];
   const tried: string[] = [];
@@ -209,7 +205,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     device.keys.load({ did: ALICE, signer: alice });
     await device.plugin(LinkService, LINK);
     await device.plugin(RecordClient, STORE);
-    if (options.city || options.log) await device.plugin(CityService, { city: CITY, label: "本城" });
+    if (options.city) await device.plugin(CityService, { city: CITY, label: "本城" });
     if (!options.storeOnly) await device.plugin(SyncService, { ...SYNC, ...options.sync });
     return device;
   };
