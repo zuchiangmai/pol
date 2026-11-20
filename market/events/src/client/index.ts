@@ -33,8 +33,6 @@ const PLACES = {
   "events.curate": { kind: "list", scope: "root" },
   "events.out": { kind: "list", scope: "root" },
   "events.new": { kind: "list", scope: "root" },
-  "events.hack": { kind: "list", scope: "root" },
-  "events.prep": { kind: "list", scope: "root" },
 } as const;
 
 /** The minute: the page draws again as one passes, for what is under way, today, over. */

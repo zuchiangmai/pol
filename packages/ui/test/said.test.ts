@@ -38,11 +38,8 @@ function desk() {
       get me() {
         return "did:zu:me";
       },
-      score: async () => {
-        calls.push("score");
-        throw new Error("仅评委可评分");
-      },
       addPlace: async () => {
+        calls.push("addPlace");
         throw refusal("常用地点最多 {n} 个", { n: 30 });
       },
       setKey: async () => {
@@ -83,19 +80,18 @@ const failed = async (p: Promise<unknown>): Promise<Error & Record<string, unkno
 
 test("an app's sentence is said in the person's language, from its own domain, V0.2's os, or V0.2's server replies", async () => {
   const { api, calls } = desk();
-  const seen = withSaid(api, "hack");
-  expect((await failed(seen.score())).message).toBe("Only judges can score");
-  expect(calls).toEqual(["score"]);
   // A sentence with values is looked up as written, and filled in the person's language.
-  expect((await failed(withSaid(api, "curate").addPlace())).message).toBe("At most 30 usual places");
+  const seen = withSaid(api, "curate");
+  expect((await failed(seen.addPlace())).message).toBe("At most 30 usual places");
+  expect(calls).toEqual(["addPlace"]);
   expect((await failed(withSaid(api, "embassy").setKey())).message).toBe("Only coordinators can set up keys");
   // V0.2's server words (said.js) for what the archive's AI step says as V0.2's server did.
   expect((await failed(withSaid(api, "archive").tidy())).message).toBe("Couldn’t parse the request");
 
   await applyLanguages(["zh-Hant"]);
-  expect((await failed(seen.score())).message).toBe("僅評委可評分");
+  expect((await failed(seen.addPlace())).message).toBe("常用地點最多 30 個");
   await applyLanguages(["zh-Hans"]);
-  expect((await failed(seen.score())).message).toBe("仅评委可评分");
+  expect((await failed(seen.addPlace())).message).toBe("常用地点最多 30 个");
   expect((await failed(withSaid(api, "archive").tidy())).message).toBe("无法解析请求");
   await applyLanguages(["en"]);
 });
@@ -121,7 +117,7 @@ test("what is not done yet is said as pol's sentence; what the error carries sta
 
 test("the api is the app's: fields read through, results come back, a method read twice is the same function", async () => {
   const { api } = desk();
-  const seen = withSaid(api, "hack");
+  const seen = withSaid(api, "curate");
   expect(seen.me).toBe("did:zu:me");
   expect(await seen.ok()).toBe(7);
   expect(seen.watch).toBe(seen.watch);
@@ -129,8 +125,8 @@ test("the api is the app's: fields read through, results come back, a method rea
   seen.watch(() => told.push("changed"));
   expect(told).toEqual(["changed"]);
   // Taken off the api, a method still works on its app.
-  const { score } = seen;
-  expect((await failed(score())).message).toBe("Only judges can score");
+  const { addPlace } = seen;
+  expect((await failed(addPlace())).message).toBe("At most 30 usual places");
 });
 
 test("pol's own sentences an error may carry are written out for their translations: the kernel's and app-kit's", () => {

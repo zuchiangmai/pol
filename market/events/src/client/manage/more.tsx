@@ -1,8 +1,7 @@
 /* 管理 · 更多（spec #350 的 B6）：复制活动；取消、结束以前恢复；删除（ev/state 的 removed，不能恢复）。
    复制是一行按钮，去新建页（events/new/copy/<一场>），表上照这一场填好，按发布（或提交审核）才建（见 new.tsx）。
    删除只给还没发布过（Ev 的 everListed：属于城、还在待审核或已退回、没进过日历）、名单上没人（已报名、待审批、签了到的，未通过的不算）的；
-   发布过的只能取消，结束以前能恢复。取消、删除先问一句（部件库的 AlertDialog）。这只是界面上给不给，折叠和服务器的规矩不变。
-   黑客松不再从这里进（负责人 2026-11-06），hack 应用和它的记录照旧 */
+   发布过的只能取消，结束以前能恢复。取消、删除先问一句（部件库的 AlertDialog）。这只是界面上给不给，折叠和服务器的规矩不变。 */
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Ban, CopyPlus, RotateCcw, Trash2 } from "lucide-react";

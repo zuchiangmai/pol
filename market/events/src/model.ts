@@ -39,10 +39,6 @@ export interface EventsPlaces {
   readonly "events.out": { readonly sub: string };
   /** On the new page: where else it will be published, for the city picked, who sees it and whether it is reviewed (Social Layer). */
   readonly "events.new": { readonly sub: string; readonly scope: string; readonly review: boolean };
-  /** A hackathon's own part of an event (黑客松); V0.2 stopped drawing it on the event's page. */
-  readonly "events.hack": { readonly sub: string };
-  /** A hackathon's preparation (黑客松); V0.2 stopped drawing it on the event's page. */
-  readonly "events.prep": { readonly sub: string };
 }
 
 /** The names of the places 活动 leaves. */
@@ -60,8 +56,6 @@ declare module "../../../packages/ui/node_modules/@deepseek-ai/dsh-client-ui-slo
     "events.curate": { kind: "list"; scope: "root"; owner: EventsPlaces["events.curate"] };
     "events.out": { kind: "list"; scope: "root"; owner: EventsPlaces["events.out"] };
     "events.new": { kind: "list"; scope: "root"; owner: EventsPlaces["events.new"] };
-    "events.hack": { kind: "list"; scope: "root"; owner: EventsPlaces["events.hack"] };
-    "events.prep": { kind: "list"; scope: "root"; owner: EventsPlaces["events.prep"] };
   }
 }
 

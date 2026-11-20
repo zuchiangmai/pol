@@ -82,31 +82,6 @@
     "why": "助手的视图还没迁（P4 第三批）"
   },
   {
-    "file": "packages/ui/src/views/hack/",
-    "rule": "dangerous-html",
-    "why": "黑客松的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/hack/",
-    "rule": "imperative-dom",
-    "why": "黑客松的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/hack/",
-    "rule": "inner-html",
-    "why": "黑客松的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/hack/",
-    "rule": "old-tick",
-    "why": "黑客松的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/hack/",
-    "rule": "sheet-html",
-    "why": "黑客松的视图还没迁（P4 第二批）"
-  },
-  {
     "file": "packages/ui/src/views/health/",
     "rule": "dangerous-html",
     "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"

@@ -40,7 +40,6 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["embassy", "大使馆"],
   ["events", "活动"],
   ["garden", "园地"],
-  ["hack", "黑客松"],
   ["health", "健康"],
   ["health-desk", "健康服务台"],
   ["live", "现场"],

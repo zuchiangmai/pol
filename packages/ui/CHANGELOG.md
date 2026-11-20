@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.110 — 2026-11-21
+
+- 删掉黑客松的旧视图 `views/hack/`（页面、活动页里的两块、文稿阅读）和它的测试：负责人 2026-11-21 定黑客松不做了（zumind 0167）。语言包去掉域 `hack`（`catalog.json`、`meta.json`、`added.json` 和 15 门语言包，繁体由 `scripts/hant-words.ts` 重新生成）。`test/said.test.ts` 改拿策展的句子试。记录种类的说法（`perm.js` 的「黑客松」）留着：`hack/*` 记录还在。
+
 ## 0.1.109 — 2026-11-21
 
 - 删掉设置（市政厅）的旧视图 `views/hall/` 和它的测试：设置的界面现在是 `@pol/app-hall/client`。

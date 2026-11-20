@@ -1,5 +1,5 @@
 // The record types of a city's events, shared by every app that reads the
-// calendar (活动, 策展, 广场, 现场, 黑客松, 录制, 回声…). One definition, so
+// calendar (活动, 策展, 广场, 现场, 录制, 回声…). One definition, so
 // apps agree on what an event is without importing one another's code.
 //
 //   ev/event   by its host, to the city; key: the event's own key

@@ -804,12 +804,6 @@
    "en": "Details"
   }
  ],
- "hack": [
-  {
-   "s": "每项须为 1–5 分",
-   "en": "Each score must be 1–5"
-  }
- ],
  "tape": [
   {
    "s": "这段录音不是你录制的",

@@ -282,7 +282,7 @@ test("my events: one the person signed up for is under 你的活动 with their s
   }
 });
 
-test("an event's page leaves its places to other apps with the event's id; 黑客松's two are not drawn, as in V0.2", async () => {
+test("an event's page leaves its places to other apps with the event's id", async () => {
   const asked: [string, unknown][] = [];
   const renderSlot = ((name: string, owner: unknown) => {
     asked.push([name, owner]);
@@ -294,9 +294,6 @@ test("an event's page leaves its places to other apps with the event's id; 黑�
   for (const name of ["events.live", "events.materials", "events.echo", "events.out", "events.curate"]) {
     expect(places.get(name)).toEqual({ sub: TEA });
   }
-  // V0.2 stopped drawing events.hack and events.prep on the event page (2026-11-06): 黑客松 is not entered from 活动.
-  expect(places.has("events.hack")).toBe(false);
-  expect(places.has("events.prep")).toBe(false);
 });
 
 test("a host edits through the edit page, and the change reaches the model; someone else sees the public page", async () => {

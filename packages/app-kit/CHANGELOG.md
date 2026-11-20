@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.80 — 2026-11-21
+
+- 删掉旧约定 `views/hack`（黑客松交给旧视图的 `api`）：负责人 2026-11-21 定黑客松不做了（zumind 0167）。`kinds/events.ts` 的注释不再列黑客松。
+
 ## 0.1.79 — 2026-11-21
 
 - 删掉旧约定 `views/hall.ts`（`HallApi` 等）：设置照 dsh 式重写后，模型和它的类型在 `packages/app-hall/src/model.ts`。
