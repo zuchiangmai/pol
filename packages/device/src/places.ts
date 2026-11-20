@@ -272,8 +272,9 @@ export class PlacesService extends Service {
     // The shown city is looked at from now on.
     if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: Date.now() } : c));
     this.save();
-    // Records arriving for a city: the shown one is seen as they come; another one may light its dot.
-    ctx.on("store/changed", (header) => this.arrived(header.to, header.by, Number(header.at)));
+    // Records arriving for a city, a batch at a time: the shown one is seen as they come; another one may light its
+    // dot. One write of the list for a batch, not one for each record (a first reading brings thousands).
+    ctx.on("store/batch", (headers) => this.arrived(headers));
   }
 
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {
@@ -438,20 +439,35 @@ export class PlacesService extends Service {
     return city.heard > (city.seen ?? city.since);
   }
 
-  /** A record written to a kept city reached this device: seen at once in the shown city, heard of in another. */
-  private arrived(to: string | undefined, by: string, at: number): void {
-    if (to === undefined || !Number.isFinite(at)) return;
-    const city = this.s.kept.find((c) => c.did === to);
-    if (!city) return;
+  /** Records written to kept cities reached this device: seen at once in the shown city, heard of in another. */
+  private arrived(headers: readonly { readonly to?: string; readonly by: string; readonly at: number | bigint }[]): void {
     const me = this.ctx.get("keys")?.did();
-    let next: KeptCity | undefined;
-    if (to === this.shown) next = { ...city, seen: Math.max(Date.now(), at) };
-    else if (by !== me && at > (city.heard ?? 0)) next = { ...city, heard: at };
-    if (!next) return;
-    const was = this.fresh(city);
-    this.s.kept = this.s.kept.map((c) => (c.did === to ? (next as KeptCity) : c));
-    this.save();
-    if (this.fresh(next) !== was) this.home.emit("places/changed");
+    const latest = new Map<string, number>();
+    for (const header of headers) {
+      const at = Number(header.at);
+      if (header.to === undefined || !Number.isFinite(at)) continue;
+      // The shown city is seen whoever wrote; another city lights only for someone else's record.
+      if (header.to !== this.shown && header.by === me) continue;
+      latest.set(header.to, Math.max(latest.get(header.to) ?? 0, at));
+    }
+    if (latest.size === 0) return;
+    let changed = false;
+    let lit = false;
+    this.s.kept = this.s.kept.map((city) => {
+      const at = latest.get(city.did);
+      if (at === undefined) return city;
+      if (city.did === this.shown) {
+        changed = true;
+        return { ...city, seen: Math.max(Date.now(), at) };
+      }
+      if (at <= (city.heard ?? 0)) return city;
+      const next = { ...city, heard: at };
+      changed = true;
+      if (this.fresh(next) !== this.fresh(city)) lit = true;
+      return next;
+    });
+    if (changed) this.save();
+    if (lit) this.home.emit("places/changed");
   }
 
   /** Every kept city looked up in the directory again; one that moved is followed. */
