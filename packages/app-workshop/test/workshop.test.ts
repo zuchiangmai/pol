@@ -19,6 +19,7 @@ import {
   appId,
   deviceModules,
   LISTING_TYPE,
+  type Listing,
   listingBody,
   marketOf,
   type RecordClient,
@@ -486,6 +487,55 @@ test("an app that comes with pol as a default is the city's default until the ci
   const events = appId("pol", "events");
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(events)?.byDefault).toBe(true), { timeout: 4000 });
   expect(await store().query({ to: city, type: "app/default" })).toEqual([]);
+});
+
+test("an app pol published that the page's catalogue no longer lists goes from the device once the workshop reads it, as no choice of the person's", async () => {
+  const apps = device.ctx.get("apps");
+  const shippedOnce = (name: string, title: string): Listing => ({
+    id: appId("pol", name),
+    cid: `cid-${name}`,
+    publisher: "pol",
+    name,
+    title,
+    summary: "",
+    version: "0.1.0",
+    notes: "",
+    code: bundle(["views"], {}),
+    grants: {},
+    services: [],
+    category: "工具",
+    icon: "a-sheet",
+    color: "blue",
+    for: [],
+    desk: true,
+    at: 0,
+  });
+  // Before pol stopped shipping them (zumind 0167): 睡眠 came as a default, 友人 the person installed.
+  await apps?.install(shippedOnce("sleep", "睡眠"), city, {}, true);
+  await apps?.install(shippedOnce("friends", "友人"), city, {});
+  const choices = apps?.choices();
+  served = [
+    {
+      name: "events",
+      title: "活动",
+      summary: "城里的活动",
+      version: "1.0.0",
+      category: "活动",
+      icon: "a-cal",
+      color: "blue",
+      default: true,
+    },
+  ];
+  const shell = new FakeShell();
+  shell.open("");
+  await shell.shows("城里的活动");
+  await vi.waitFor(() => expect(apps?.installed(appId("pol", "events"))).toBeDefined(), { timeout: 4000 });
+  expect(apps?.installed(appId("pol", "sleep"))).toBeUndefined();
+  expect(apps?.installed(appId("pol", "friends"))).toBeUndefined();
+  expect(apps?.choices()).toEqual(choices);
+  click(shell.draw(), "已装 1");
+  expect(text(shell.draw())).not.toContain("睡眠");
+  expect(text(shell.draw())).not.toContain("友人");
 });
 
 test("the apps for the people who run the city are not offered to anyone else, as in V0.2: their catalogue entry says whom they are for", async () => {

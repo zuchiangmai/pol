@@ -12,7 +12,9 @@
 // beside it with when they chose, and follows them to their other devices,
 // sealed (roster.ts, zumind 0163); `adopt` takes what they chose elsewhere.
 // A default the person never touched is no choice, and is worked out on each
-// device. It also lists the rows that came with pol, for the workshop's 已装.
+// device. An app pol published that pol's catalogue no longer lists goes
+// from the device (`retire`), as no choice either. It also lists the rows
+// that came with pol, for the workshop's 已装.
 //
 // An app pol published may have an interface plugin that came with the page
 // (packages/ui/README.md: its package's `./client`). Beside the app's row the
@@ -418,6 +420,26 @@ export class AppsService extends Service {
         this.write();
       }
     }
+  }
+
+  /**
+   * Takes off this device each app pol published that pol's catalogue, as the page serves it now, does not list
+   * (`listed`, by ID; packages/app-workshop reads the catalogue): pol no longer ships it (zumind 0167), so this page
+   * has nothing to draw it with, and its tile would open onto nothing. It goes as a takedown stops an app: it is no
+   * choice of the person's, so nothing is kept for it and nothing is said to their other devices, each of which reads
+   * its own page's catalogue. What they chose stays, and a default is not marked as taken off: should a catalogue
+   * list the app again, it comes back as it was.
+   */
+  retire(listed: ReadonlySet<string>): void {
+    const gone = new Set(this.roster.apps.filter((a) => a.publisher === POL && !listed.has(a.id)).map((a) => a.id));
+    if (gone.size === 0) return;
+    for (const id of gone) {
+      this.unmount(id);
+      this.errors.delete(id);
+      this.waiting.delete(id);
+    }
+    this.roster.apps = this.roster.apps.filter((a) => !gone.has(a.id));
+    this.write();
   }
 
   /** An installed app takes whom its newest listing says it is for, and whether it has a tile, when they differ. */

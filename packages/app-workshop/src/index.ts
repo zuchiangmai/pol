@@ -263,6 +263,11 @@ export function apply(ctx: Context, config: Config): void {
   let shipped: Listing[] | undefined;
   /** The apps that come with pol as default installs (their catalogue entry says `default`), by ID. */
   const shippedDefaults = new Set<string>();
+  /**
+   * Every app the page's catalogue lists, by ID, the code of each read or not; undefined until the catalogue itself
+   * was read. An app pol published that it does not list is taken off this device (ctx.apps.retire, zumind 0167).
+   */
+  let catalogued: ReadonlySet<string> | undefined;
   /** Reads the page's catalogue and each app's code, and reads each manifest from the code itself, as 出品 does (0135). */
   async function readShipped(): Promise<Listing[]> {
     if (!config.catalog) return [];
@@ -270,6 +275,14 @@ export function apply(ctx: Context, config: Config): void {
     const res = await fetch(index);
     const entries: unknown = res.ok ? await res.json() : [];
     if (!Array.isArray(entries)) return [];
+    if (res.ok) {
+      catalogued = new Set(
+        entries.flatMap((entry: unknown) => {
+          const name = (entry as { name?: unknown } | null)?.name;
+          return typeof name === "string" ? [appId(POL, name)] : [];
+        }),
+      );
+    }
     const read = async (entry: Record<string, unknown>): Promise<Listing | undefined> => {
       const { name, title, summary, version, category, icon, color } = entry;
       if (![name, title, summary, version, category, icon, color].every((x) => typeof x === "string")) return undefined;
@@ -323,6 +336,8 @@ export function apply(ctx: Context, config: Config): void {
       // The apps that came with pol stand in the home city's workshop beside what residents published; the city can take one down as any other.
       // A catalogue that could not be read is read again at the next load, not taken for an empty one.
       if (city === home && shipped === undefined) shipped = await readShipped().catch(() => undefined);
+      // What pol no longer ships goes from this device: there is nothing here to draw it with.
+      if (city === home && catalogued) ctx.apps.retire(catalogued);
       const own = city === home ? (shipped ?? []).filter((l) => !market.takenDown.has(l.id)) : [];
       // V0.2's default apps come with pol as defaults in every city (V0.2: a manifest's `default`), until the city says
       // one is not (app/default `ok: false`). Nothing is signed for them, as V0.2 signed nothing.

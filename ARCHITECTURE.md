@@ -209,7 +209,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 ## 工坊应用
 
-工坊里的应用的源码在 `market/<短名>/`，写法见 [market/README.md](market/README.md)。它们不随 pol 启动：`npm run build:market` 把每个应用连同工具包（`packages/app-kit`）打成一段脚本，页面在 `/market/` 提供这些脚本，工坊把它们和居民发布的应用列在一起（制作者写「随 pol」），本人装了才运行。没有人替它们签发布记录：代码和 pol 自己的代码来自同一个页面。城可以按应用 ID 下架其中一个。
+工坊里的应用的源码在 `market/<短名>/`，写法见 [market/README.md](market/README.md)。它们不随 pol 启动：`npm run build:market` 把每个应用连同工具包（`packages/app-kit`）打成一段脚本，页面在 `/market/` 提供这些脚本，工坊把它们和居民发布的应用列在一起（制作者写「随 pol」），本人装了才运行。没有人替它们签发布记录：代码和 pol 自己的代码来自同一个页面。城可以按应用 ID 下架其中一个。pol 不再发布的应用（`market/` 里删掉了，页面的目录 `/market/index.json` 不再列出），工坊读到目录时交给名册从设备上拿掉（`apps.ts` 的 `retire`，0167）：和下架一样不算本人的选择，不记、不同步；目录没读到时不动。
 
 一个应用最多三部分，各自发布：
 
