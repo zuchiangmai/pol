@@ -164,7 +164,3 @@ export function said(text) {
   if (m && Object.hasOwn(SAID, m[1])) return t("{why}（{code}）", { why: SAID[m[1]](), code: m[2], $note: "服务器说的一句话，后面是 HTTP 状态码" });
   return s;
 }
-
-/* 短名（server/names.py 的 why_not）为什么不能用：GET /hub/_name 回的 why，说法和服务器拒收时回的话一样 */
-export const whyName = (why) => (why === "taken" ? t("此短名已被占用") : why === "held" ? t("此短名刚被释放，暂不可用")
-  : why === "city" ? t("仅此服务器所属城的居民可设置短名", { $note: "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里要短名" }) : t("此短名不可用"));

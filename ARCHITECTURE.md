@@ -440,7 +440,7 @@ Zu 记录是唯一的真相。
 
 **界面插件的行。** 名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`（`packages/device/src/apps.ts`），名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`：应用交出模型，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。这一行只在页面的模块表里有这个界面插件时加（`packages/bundle-page/src/modules.ts`，`PolLoader.has`），所以命令行和测试设备的树不加。启动审计不把只在等 `model.*` 的行算作没起来。不把每个应用的界面行都写进组合包：装载器先导入行的模块、再等行上的 `inject`（`vendor/cordis-loader` 的 `entry.ts`），写进组合包就会在每次启动时载入所有应用的界面。
 
-**还没迁的视图。** `packages/ui/src/views/` 下还有 V0.2 搬来、没照 dsh 式重写的视图：`UiService` 盯着门（`ctx.views.shown()`），替应用把视图登记进 `main`（键是交出它的插件名，外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂）或它说的位置，给它 `{ os, api }`（`src/os.ts`：剩下的视图只问外壳 `me`、`go`、`toast` 三样）；它们的位置写在各自的 `index.ts` 里，经 `service.ts` 里一个不核对的面登记。V0.2 的视图要的东西在 `packages/ui/src/v02/`：底样式（收在 `.v02` 这个盒子里）、`useTick`、日期的写法、部件库（`v02/ui/`）。它们登记在 `scripts/check-ui-exempt.json` 里，一个一个迁（zumind 计划第六节）。
+**还没迁的视图。** `packages/ui/src/views/` 下还有 V0.2 搬来、没照 dsh 式重写的视图：`UiService` 盯着门（`ctx.views.shown()`），替应用把视图登记进 `main`（键是交出它的插件名，外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂）或它说的位置，给它 `{ os, api }`（`src/os.ts`：剩下的视图只问外壳 `me`、`go`、`toast` 三样）；它们的位置写在各自的 `index.ts` 里，经 `service.ts` 里一个不核对的面登记。V0.2 的视图要的东西在 `packages/ui/src/v02/`：底样式（收在 `.v02` 这个盒子里）、日期的写法、部件库（`v02/ui/`）。它们登记在 `scripts/check-ui-exempt.json` 里，一个一个迁（zumind 计划第六节）。
 
 别人发布的应用不变：交数据树，由 `view.ts` 画。页面不画视图的地方（测试设备），应用自己的 `app.page` 照旧。
 
