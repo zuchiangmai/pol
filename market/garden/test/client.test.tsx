@@ -7,6 +7,7 @@
 // unloads. With no network the page opens on the app's own model, shows what
 // the person published last, takes what they write, and says what is not sent.
 
+import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
@@ -152,4 +153,32 @@ test("with no network, the page opens on the app's own model: what was published
   await act(async () => yes.click());
   await vi.waitFor(() => expect(m.sources.garden.getSnapshot().pub?.pending).toBe(true));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-top .unsent")).not.toBeNull());
+});
+
+test("the guided tour lies over the page while the editor is open, says each step at its target, and is finished for this device", async () => {
+  const { model } = modelOf();
+  const finished: string[] = [];
+  const guide = cell("editor upload");
+  const toured = {
+    ...model,
+    sources: { ...model.sources, guide },
+    finishGuide: async (mode: string) => {
+      finished.push(mode);
+      guide.set("upload");
+    },
+  } as GardenModel;
+  // The page has a size here: each target is somewhere on it.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 80, 300, 60));
+  const { frame } = await up(toured);
+  // Not on 园地's page: nothing over the desktop.
+  expect(document.querySelector(".dr-guide-tip")).toBeNull();
+  frame.open("garden", "edit");
+  await vi.waitFor(() => expect(document.querySelector(".dr-guide-tip [role=status]")?.textContent).toContain("在这里写内容"), {
+    timeout: 5000,
+  });
+  await act(async () => (document.querySelector(".dr-guide-tip .btn.primary") as HTMLElement).click());
+  await vi.waitFor(() => expect(document.querySelector(".dr-guide-tip [role=status]")?.textContent).toContain("切换编辑器和上传的页面"));
+  await act(async () => (document.querySelector(".dr-guide-tip .link") as HTMLElement).click());
+  expect(finished).toEqual(["editor"]);
+  await vi.waitFor(() => expect(document.querySelector(".dr-guide-tip")).toBeNull());
 });
