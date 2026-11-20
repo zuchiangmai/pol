@@ -1,20 +1,27 @@
-// What 录制 hands to the view that came with pol (V0.2's recorder): the
-// events this person may record, their takes, and the actions that write a
-// take's records. All read from the records on this device and kept in
-// memory, so the view never waits. The microphone and the recorder are the
-// page's; the app's compartment has no clock, no timer and no network, and its
-// time is ctx.clock's.
+// 录制's model: the city's calendar and the person's takes, read from the
+// records on this device into one source (model.ts TapeDesk), and the actions
+// that write a take's records. The microphone and the recorder are the
+// interface plugin's (client/); the app's compartment has no clock, no timer
+// and no network, and its time is ctx.clock's.
+//
+// It reads when the app comes up, and again whenever records change here or
+// a file reaches the city's host. Only that first reading may ask the host for
+// the city's chain (ctx.city.refresh); a reading again reads this device alone
+// (ctx.city.settled): bringing it in line with the host is the sync service's
+// work. A part of the desk that did not change keeps its reference.
 //
 // Each five-minute file is kept on this device at once (ctx.files) and its
 // tape/part record holds the blob reference, so the city's host takes the file
 // once the record has reached it. The city's speech-to-text service (svc.stt,
-// optional) transcribes a file the host holds: the page hands it a part and
+// optional) transcribes a file the host holds: the recorder hands it a part and
 // asks again until it is done, and the sentences become a tape/text record.
 // V0.2's live captions came from a key for the provider's stream; the city's
-// service gives none, so there are no live captions, only each part's text.
+// service gives none, so there are no live captions, only each part's text,
+// and nothing is translated.
 
 import {
   type AppContext,
+  cell,
   FileMaterials,
   type Happening,
   Materials,
@@ -25,13 +32,10 @@ import {
   ref,
   type ServiceBridge,
 } from "@pol/app-kit";
-import { type TapeApi, type TapeEvent, type TapeHeard, type TapeSeg, type TapeTake, TR_LANGS } from "@pol/app-kit/views/tape";
+import type { TapeDesk, TapeEvent, TapeHeard, TapeModel, TapeSeg, TapeTake } from "./model.ts";
 import { archiveKey, type Mark, Marks, mmss, type Part, Parts, type Take, Takes, Texts } from "./records.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.stt">;
-
-/** Where the caption language is kept on this device (ctx.data). */
-export const SETTING = "tape/setting";
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.stt">;
 
 /** Said when the city does not run speech-to-text (V0.2's words for a city with it off). */
 export const NO_STT = "本城尚未启用转写";
@@ -76,15 +80,13 @@ export function sentencesOf(tokens: readonly Token[], n: number, t0: number): Ta
     .filter((x) => x.text !== "");
 }
 
-const trLang = (v: unknown): string => (typeof v === "string" && TR_LANGS.includes(v) ? v : "");
-
 /** Where a host has taken the event: started, ended, cancelled, or not yet ("" before it starts). */
 function stateOf(h: Happening): TapeEvent["state"] {
   if (h.body.cancelled === true || h.body.state === "cancelled") return "cancelled";
   return h.body.state === "live" || h.body.state === "ended" ? h.body.state : "";
 }
 
-/** A calendar event in the shape V0.2's views read. */
+/** A calendar event as the recorder reads it. */
 export function eventOf(h: Happening, city: string): TapeEvent {
   return {
     id: h.ref,
@@ -98,40 +100,120 @@ export function eventOf(h: Happening, city: string): TapeEvent {
     crew: h.body.crew ?? [],
     mods: h.body.mods ?? [],
     agenda: (h.body.agenda ?? []).map((a) => ({ at: a.at, title: a.title, who: a.who })),
-    // V0.2's 下一环节 presses: pol's events do not record them.
-    steps: [],
     state: stateOf(h),
-    stateAt: 0,
     polis: city,
   };
 }
 
+/** What the desk was read from, kept for the actions. */
 interface Read {
-  readonly me: string;
-  readonly resident: boolean;
-  readonly world: ReadonlyMap<string, TapeEvent>;
-  /** Where each event stands on the calendar, by ref. */
-  readonly standing: ReadonlyMap<string, Happening["standing"]>;
   /** This person's takes, by ref. */
   readonly takes: ReadonlyMap<string, Take>;
   readonly parts: readonly Part[];
-  /** Whether each of this person's parts is in a file the city's host holds, by the part's record key. */
-  readonly delivered: ReadonlyMap<string, boolean>;
   readonly marks: readonly Mark[];
-  /** Keys of this person's archive items. */
-  readonly archived: ReadonlySet<string>;
-  readonly tr: string;
+  /** The refs of the events this person may record. */
+  readonly recordable: ReadonlySet<string>;
 }
 
-export function deckOf(ctx: Ctx): TapeApi {
-  const listeners = new Set<() => void>();
+const EMPTY: TapeDesk = { me: "", city: "", resident: false, stt: false, events: new Map(), candidates: [], takes: [] };
+
+const same = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(a, (_, v: unknown) => (v instanceof Map ? [...v] : v)) ===
+  JSON.stringify(b, (_, v: unknown) => (v instanceof Map ? [...v] : v));
+
+/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+export function kept(was: TapeDesk, next: TapeDesk): TapeDesk {
+  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+  const desk: TapeDesk = {
+    me: next.me,
+    city: next.city,
+    resident: next.resident,
+    stt: next.stt,
+    events: keep(was.events, next.events),
+    candidates: keep(was.candidates, next.candidates),
+    takes: keep(was.takes, next.takes),
+  };
+  return (Object.keys(desk) as (keyof TapeDesk)[]).every((k) => desk[k] === was[k]) ? was : desk;
+}
+
+export function deskOf(ctx: Ctx): TapeModel {
+  const desk = cell(EMPTY);
   let read: Read | undefined;
+  let opened = false;
   /** The reading under way, and the one that waits for it to end. */
   let running: Promise<void> | undefined;
   let queued: Promise<void> | undefined;
 
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
+  const readOnce = async (): Promise<void> => {
+    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
+    opened = true;
+    const to = view.did;
+    const me = view.me ?? "";
+    // Nobody on this device yet: no takes are theirs, and the host is asked nothing in nobody's name.
+    const mine = { to, by: me };
+    const own = <T>(list: (query: typeof mine) => Promise<T[]>): Promise<T[]> => (me === "" ? Promise.resolve([]) : list(mine));
+    const [calendar, takes, parts, marks, items] = await Promise.all([
+      readCalendar(ctx.store, view),
+      own((q) => Takes.list(ctx.store, q)),
+      own((q) => Parts.list(ctx.store, q)),
+      own((q) => Marks.list(ctx.store, q)),
+      own((q) => Materials.list(ctx.store, q)),
+    ]);
+    const states = await Promise.all(
+      parts.map((p): Promise<string> => (p.body.blob === undefined ? Promise.resolve("absent") : ctx.files.state(p.body.file))),
+    );
+    // A part with no blob reference has no file behind it; one kept here and not yet taken (or refused) is not there.
+    const delivered = new Set(
+      parts.filter((p, i) => p.body.blob !== undefined && states[i] !== "pending" && states[i] !== "refused").map((p) => p.key),
+    );
+    const archived = new Set(items.map((i) => i.key));
+    const events = calendar.map((h) => eventOf(h, to));
+    const standing = new Map(calendar.map((h) => [h.ref, h.standing]));
+    /**
+     * Who may record an event (V0.2's mayRecord): its host and recorders, whenever they like, and any resident of
+     * the city once it is on the calendar. A cancelled one is not recorded.
+     */
+    const recordable = (e: TapeEvent): boolean =>
+      e.state !== "cancelled" &&
+      ((me !== "" && (e.hosts.includes(me) || e.crew.includes(me))) || (view.resident && standing.get(e.id) === "on"));
+    const partsOf = (take: string): Part[] => parts.filter((p) => p.body.take === take);
+    const lengthOf = (take: Take, id: string): number => {
+      const of = partsOf(id);
+      if (of.length > 0) return Math.max(...of.map((p) => p.body.t0 + p.body.dur));
+      return take.body.end === undefined ? 0 : take.body.end - take.body.start;
+    };
+    const byRef = new Map(takes.map((t) => [ref(t.by, t.key), t]));
+    const list = [...byRef]
+      .map(
+        ([id, t]): TapeTake => ({
+          id,
+          event: t.body.event,
+          at: t.body.start,
+          dur: lengthOf(t, id),
+          left: partsOf(id).filter((p) => !delivered.has(p.key)).length,
+          sent: partsOf(id)
+            .filter((p) => delivered.has(p.key))
+            .reduce((sum, p) => sum + p.body.dur, 0),
+          block: archived.has(archiveKey(t.key)) ? ref(t.by, archiveKey(t.key)) : "",
+          pending: t.pending,
+        }),
+      )
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 20);
+    const candidates = events.filter(recordable);
+    read = { takes: byRef, parts, marks, recordable: new Set(candidates.map((e) => e.id)) };
+    desk.set(
+      kept(desk.getSnapshot(), {
+        me,
+        city: to,
+        resident: view.resident,
+        // The service transcribes what the city's host holds: only where the files are kept there.
+        stt: ctx["svc.stt"] !== undefined,
+        events: new Map(events.map((e) => [e.id, e])),
+        candidates,
+        takes: list,
+      }),
+    );
   };
 
   // One reading at a time; a change that comes meanwhile is read once more after it, and whoever asked for that
@@ -150,68 +232,17 @@ export function deckOf(ctx: Ctx): TapeApi {
     });
     return running;
   };
-  const readOnce = async (): Promise<void> => {
-    {
-      const view = await ctx.city.refresh();
-      const to = view.did;
-      const me = view.me ?? "";
-      // Nobody on this device yet: no takes are theirs, and the host is asked nothing in nobody's name.
-      const mine = { to, by: me };
-      const own = <T>(list: (query: typeof mine) => Promise<T[]>): Promise<T[]> => (me === "" ? Promise.resolve([]) : list(mine));
-      const [calendar, takes, parts, marks, items, setting] = await Promise.all([
-        readCalendar(ctx.store, view),
-        own((q) => Takes.list(ctx.store, q)),
-        own((q) => Parts.list(ctx.store, q)),
-        own((q) => Marks.list(ctx.store, q)),
-        own((q) => Materials.list(ctx.store, q)),
-        ctx.data.read(SETTING),
-      ]);
-      const states = await Promise.all(
-        parts.map((p): Promise<string> => (p.body.blob === undefined ? Promise.resolve("absent") : ctx.files.state(p.body.file))),
-      );
-      read = {
-        me,
-        resident: view.resident,
-        world: new Map(calendar.map((h) => [h.ref, eventOf(h, to)])),
-        standing: new Map(calendar.map((h) => [h.ref, h.standing])),
-        takes: new Map(takes.map((t) => [ref(t.by, t.key), t])),
-        parts,
-        // A part with no blob reference has no file behind it; one kept here and not yet taken (or refused) is not there.
-        delivered: new Map(parts.map((p, i) => [p.key, p.body.blob !== undefined && states[i] !== "pending" && states[i] !== "refused"])),
-        marks,
-        archived: new Set(items.map((i) => i.key)),
-        tr: trLang(setting.find((s) => s.key === "tr")?.value.lang),
-      };
-    }
-    say();
-  };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the view: read again.
+  // Records change behind the desk: read again. Read now, as the app comes up.
   const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "tape.deck");
+  ctx.effect(() => stop, "tape.desk");
   // A file reached the city's host, or was refused: the counts of what is left change.
   const unwatch = ctx.files.watch(reload);
   ctx.effect(() => unwatch, "tape.files");
   reload();
 
   const me = (): string => ctx.city.now().me ?? "";
-  const isHost = (e: TapeEvent): boolean => me() !== "" && e.hosts.includes(me());
-  /**
-   * Who may record an event (V0.2's mayRecord): its host and recorders, whenever they like, and any resident of
-   * the city once it is on the calendar. A cancelled one is not recorded.
-   */
-  const recordable = (e: TapeEvent): boolean =>
-    e.state !== "cancelled" && (isHost(e) || e.crew.includes(me()) || (ctx.city.now().resident && read?.standing.get(e.id) === "on"));
-
-  const candidates = (): TapeEvent[] => {
-    const now = ctx.clock.now();
-    const mineFirst = (e: TapeEvent): number => Number(isHost(e) || e.crew.includes(me()));
-    return [...(read?.world.values() ?? [])]
-      .filter(recordable)
-      .sort((a, b) => mineFirst(b) - mineFirst(a) || Math.abs(a.start - now) - Math.abs(b.start - now) || a.start - b.start);
-  };
-
   /** The person's own take, by ref; throws when it is someone else's or unknown. */
   const own = (take: string): Take => {
     const found = read?.takes.get(take);
@@ -219,66 +250,21 @@ export function deckOf(ctx: Ctx): TapeApi {
     return found;
   };
   const partsOf = (take: string): Part[] => (read?.parts ?? []).filter((p) => p.body.take === take);
-  const delivered = (p: Part): boolean => read?.delivered.get(p.key) === true;
   const stt = (): ServiceBridge | undefined => ctx["svc.stt"];
-  const lengthOf = (take: Take, id: string): number => {
-    const parts = partsOf(id);
-    if (parts.length > 0) return Math.max(...parts.map((p) => p.body.t0 + p.body.dur));
-    return take.body.end === undefined ? 0 : take.body.end - take.body.start;
-  };
 
   return {
-    get me() {
-      return me();
-    },
-    world: () => read?.world ?? new Map(),
-    candidates,
-    takes() {
-      const list = [...(read?.takes ?? [])]
-        .filter(([, t]) => t.by === me())
-        .map(
-          ([id, t]): TapeTake => ({
-            id,
-            event: t.body.event,
-            at: t.body.start,
-            dur: lengthOf(t, id),
-            left: partsOf(id).filter((p) => !delivered(p)).length,
-            block: read?.archived.has(archiveKey(t.key)) ? ref(t.by, archiveKey(t.key)) : "",
-            pending: t.pending,
-          }),
-        );
-      return list.sort((a, b) => b.at - a.at).slice(0, 20);
-    },
-    storable: (e) => e.polis === ctx.city.now().did && ctx.city.now().resident,
-    moderates: (e) => isHost(e) || e.mods.includes(me()),
-    // The service transcribes what the city's host holds: only where the files are kept there.
-    sttOn: (e) => stt() !== undefined && e.polis === ctx.city.now().did && ctx.city.now().resident,
-    translates: () => false,
-    sent: (take) =>
-      partsOf(take)
-        .filter(delivered)
-        .reduce((sum, p) => sum + p.body.dur, 0),
-    trTo: () => read?.tr ?? "",
-    async setTr(lang) {
-      await ctx.data.write(SETTING, "tr", { lang: trLang(lang) });
-      await load();
-    },
-    watch(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    sources: { desk },
 
     async begin(event, take) {
       if (read === undefined) await load();
-      const e = read?.world.get(event);
-      if (e === undefined || !recordable(e)) throw new Error("你不能为这场活动录音");
+      const e = desk.getSnapshot().events.get(event);
+      if (e === undefined || !read?.recordable.has(event)) throw new Error("你不能为这场活动录音");
       const now = ctx.clock.now();
       const key = newKey(now, event);
-      const tr = trLang(take.tr);
       await Takes.put(ctx.store, {
         key,
         to: ctx.city.now().did,
-        body: { event, title: e.title, start: now, ...(take.mime === "" ? {} : { mime: take.mime.slice(0, 60) }), ...(tr ? { tr } : {}) },
+        body: { event, title: e.title, start: now, ...(take.mime === "" ? {} : { mime: take.mime.slice(0, 60) }) },
       });
       await load();
       return ref(me(), key);
@@ -287,24 +273,24 @@ export function deckOf(ctx: Ctx): TapeApi {
       const t = own(take);
       const mime = part.mime.slice(0, 60);
       // Kept on this device at once; the record names it, and the host takes the file once it holds the record.
-      const kept = await ctx.files.put(bytes, mime === "" ? "audio/webm" : mime);
+      const file = await ctx.files.put(bytes, mime === "" ? "audio/webm" : mime);
       await Parts.put(ctx.store, {
         key: `${t.key}-p${part.n}`,
         to: ctx.city.now().did,
         body: {
           take,
           n: part.n,
-          file: kept.cid,
-          size: kept.size,
+          file: file.cid,
+          size: file.size,
           t0: part.t0,
           dur: part.dur,
-          mime: kept.type.slice(0, 60),
+          mime: file.type.slice(0, 60),
           lv: part.lv.replace(/[^0-9]/g, "").slice(0, 3600),
-          blob: kept.ref,
+          blob: file.ref,
         },
       });
       await load();
-      return kept.cid;
+      return file.cid;
     },
     async mark(take, t) {
       own(take);
@@ -342,18 +328,18 @@ export function deckOf(ctx: Ctx): TapeApi {
     },
     async photo(take, picture) {
       const t = own(take);
-      const kept = await ctx.files.put(picture.bytes, picture.type);
+      const file = await ctx.files.put(picture.bytes, picture.type);
       const now = ctx.clock.now();
       const key = newKey(now, picture.title);
       // The blob reference rides along so the city's host takes the picture (the shared arc/file names it by CID alone).
       const body = {
         kind: "image" as const,
         title: picture.title.trim().slice(0, 120) || t.body.title,
-        file: { cid: kept.cid, type: kept.type.slice(0, 120), size: kept.size },
+        file: { cid: file.cid, type: file.type.slice(0, 120), size: file.size },
         w: Math.round(picture.w),
         h: Math.round(picture.h),
         event: t.body.event,
-        blob: kept.ref,
+        blob: file.ref,
       };
       await FileMaterials.put(ctx.store, { key, to: ctx.city.now().did, body });
       return ref(me(), key);

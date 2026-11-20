@@ -2,13 +2,14 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.106 — 2026-11-21
+## 0.1.107 — 2026-11-20
 
 - 删掉 P1b 给工坊留的过渡页 `src/pages/workshop.ts`（`shell.workshop`）和它的测试：工坊的界面插件自己登记 `/workshop`。
-
-## 0.1.105 — 2026-11-21
-
 - 大使馆「本城的应用」的视图（`views/city-apps`）搬进工坊自己的包（`@pol/app-workshop/client`），这里删掉，测试跟着搬。
+
+## 0.1.105 — 2026-11-20
+
+- 删掉录制的旧视图 `views/tape`（它的页、`flows.js`、`lib/ev.js`、`lib/tape.js`）和它的测试：录制由 `@pol-market/tape/client` 照 dsh 式画（P4），样式 `tape.css` 搬进它自己的包。
 
 ## 0.1.104 — 2026-11-20
 

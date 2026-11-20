@@ -1,8 +1,12 @@
 # @pol/app-kit
 
-## 0.1.76 — 2026-11-21
+## 0.1.77 — 2026-11-20
 
 - 删掉 `views/city-apps`：大使馆「本城的应用」改由工坊的模型（`@pol/app-workshop` 的 `model.ts`）和它的界面插件给。
+
+## 0.1.76 — 2026-11-20
+
+- 删掉旧约定 `views/tape`（`TapeApi`、`TR_LANGS`）：录制的模型和类型在 `market/tape/src/model.ts`（P4）。
 
 ## 0.1.75 — 2026-11-20
 

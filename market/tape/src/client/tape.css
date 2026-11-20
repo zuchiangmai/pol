@@ -37,9 +37,8 @@
 .tp-home .tp-takes { order: 3; padding: 0 16px calc(20px + env(safe-area-inset-bottom, 0px)); }
 .tp-for { font-size: 14px; color: var(--mut); text-align: center; }
 .tp-to { font-size: 12.5px; color: var(--dim); text-align: center; line-height: 1.6; }
-/* 城还没开转写的那一行（lib/city-off.js）：暗底上用这里的灰，去配的链接跟着字色 */
+/* 城还没开转写的那一行：暗底上用这里的灰 */
 .tp .city-off { margin: 0; font-size: 13.5px; color: var(--mut); text-align: center; }
-.tp .city-off .link { color: var(--ink); }
 
 /* 红键：没在录是一个圆，录着是一个方块 */
 .tp-rec { width: 132px; height: 132px; border-radius: 50%; border: 4px solid #3A2124; display: grid; place-items: center; background: transparent; }
@@ -68,12 +67,10 @@
 .tp-text { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 16px 16px 0; font-size: 16px; line-height: 1.55; overflow: hidden; }
 .tp-text p { margin: 0; color: #B9BCC2; }
 .tp-text p.old { color: var(--dim); }
-.tp-text p.now { color: var(--dim); }
 .tp-text b { display: block; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .tp-quiet { color: var(--dim); text-align: center; }
-/* 转写停了的原因：标记底下一行，后面跟「重试」 */
+/* 转写停了的原因：标记底下一行，停了的后面跟「重试」 */
 .tp-why { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13.5px; color: #F2C14E; }
-.tp-why-a { display: inline-flex; align-items: center; min-height: 32px; color: #F2C14E; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .tp-why-b { min-height: 32px; padding: 0 12px; border-radius: 999px; background: #33291A; color: #F2C14E; font: inherit; font-weight: 700; }
 /* 手机上一栏排下来：这一场、标记、计时、电平、字幕（占满中间）、三个键、去向；控制那一栏拆开来排 */
 .tp-live { height: 100%; gap: 12px; padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
@@ -100,14 +97,6 @@
   .tp-text { order: 1; font-size: 20px; }
   .tp-live .tp-to { margin-top: auto; text-align: left; }
 }
-
-/* 字幕译成：红键底下一格小的下拉 */
-.tp-tr { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; opacity: .8; }
-.tp-tr select { font: inherit; color: inherit; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; padding: 6px 10px; min-height: 36px; }
-/* 在录时的译文：原文下面，另一种颜色 */
-.tp-trs { margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .15); }
-.tp-text .tp-trs p { color: #F2C14E; opacity: .7; }
-.tp-text .tp-trs p.now { color: #F2C14E; opacity: 1; }
 
 /* 录的时候：流程单讲到哪一段 */
 .tp-seg { display: block; margin-top: 4px; font-size: 14px; color: #E8DDD0; }

@@ -1,19 +1,27 @@
-// What 录制 hands to its view (ctx.views.show("tape", api)). The view came
-// with pol and is V0.2's (packages/ui/src/views/tape/); this is what V0.2's
-// index.js gave it, less what only the page can do (the microphone, the
-// recorder, the connection to the speech-to-text provider), which the view
-// does itself and records through the actions here. Every reader answers at
-// once, from what the app has already read; `watch` says when the answers
-// changed.
+// What 录制's two sides share (packages/ui/README.md): the object layer
+// (index.ts, desk.ts) reads the city's calendar and the person's takes into
+// one source and records what the recorder hands it; the interface plugin
+// (client/) holds the microphone, the recorder, the meter and the camera, all
+// of which touch the page, and draws. Types only; neither side imports the
+// other's code.
 
-/** One step of an event's running order (V0.2's agenda, the shared events kind's `agenda`). */
+import type { Source } from "@pol/app-kit";
+
+declare module "cordis" {
+  interface Context {
+    /** 录制's model, provided by the door for the app (packages/device views.ts show). */
+    "model.tape": TapeModel;
+  }
+}
+
+/** One step of an event's running order (the shared events kind's `agenda`). */
 export interface TapeStep {
   readonly at: number;
   readonly title: string;
   readonly who: string;
 }
 
-/** An event, in the shape V0.2's views read (lib/ev.js), filled from pol's calendar. */
+/** An event on the city's calendar, as the recorder reads it. */
 export interface TapeEvent {
   /** The event's ref (`<host>~<key>`). */
   readonly id: string;
@@ -29,10 +37,8 @@ export interface TapeEvent {
   readonly crew: readonly string[];
   readonly mods: readonly string[];
   readonly agenda: readonly TapeStep[];
-  readonly steps: readonly { readonly i: number; readonly at: number }[];
   /** Started, ended or cancelled by a host; otherwise "". */
   readonly state: "" | "live" | "ended" | "cancelled";
-  readonly stateAt: number;
   /** The city it belongs to. */
   readonly polis: string;
 }
@@ -48,13 +54,36 @@ export interface TapeTake {
   readonly dur: number;
   /** Parts whose file has not reached the city's host (ctx.files' state). */
   readonly left: number;
+  /** How much of it, in milliseconds, is in files the city's host holds. */
+  readonly sent: number;
   /** The archive item it was put in as, by ref; "" before it was. */
   readonly block: string;
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
 }
 
-/** One file of a take, as the page hands it over: V0.2 cuts a take every five minutes into files that play on their own. */
+/** The recorder's desk, as the app last read it from the records on this device. A part that did not change keeps its reference. */
+export interface TapeDesk {
+  /** The person on this device; "" when no identity is unlocked. */
+  readonly me: string;
+  /** The city this page is in, by DID; "" for none. */
+  readonly city: string;
+  /** Whether the person lives there. */
+  readonly resident: boolean;
+  /** Whether the city runs speech-to-text (svc.stt): it writes down the files its host keeps. */
+  readonly stt: boolean;
+  /** Every event on the city's calendar, by ref. */
+  readonly events: ReadonlyMap<string, TapeEvent>;
+  /**
+   * The events this person may record, in the calendar's order: those they host or record, whenever they like,
+   * and any on the calendar once they live in the city; none cancelled.
+   */
+  readonly candidates: readonly TapeEvent[];
+  /** This person's takes, newest first, at most twenty. */
+  readonly takes: readonly TapeTake[];
+}
+
+/** One file of a take, as the recorder hands it over: it cuts a take every five minutes into files that play on their own. */
 export interface TapePart {
   readonly n: number;
   /** Where it starts in the take, and how long it is, in milliseconds. */
@@ -81,40 +110,24 @@ export interface TapeHeard {
   readonly segs: readonly TapeSeg[];
 }
 
-export interface TapeApi {
-  /** The person on this device; "" when no identity is unlocked. */
-  readonly me: string;
-  /** Every event on the city's calendar, by ref. */
-  world(): ReadonlyMap<string, TapeEvent>;
-  /** The events this person may record: their own first, then those nearest now. */
-  candidates(): readonly TapeEvent[];
-  /** This person's takes, newest first, at most twenty. */
-  takes(): readonly TapeTake[];
-  /** Whether the city's host keeps this event's recordings (it belongs to the city and the person lives there). */
-  storable(event: TapeEvent): boolean;
-  /** Whether the person runs the event's live page (its host or a moderator). */
-  moderates(event: TapeEvent): boolean;
-  /**
-   * Whether the city's speech-to-text service writes this event's parts down: the city runs it and keeps the files.
-   * It transcribes a kept file; it gives no key for live captions, so captions come a part at a time.
-   */
-  sttOn(event: TapeEvent): boolean;
-  /** Whether the transcript can be translated. The city's service does not translate: false. */
-  translates(): boolean;
-  /** The language the captions are translated into; "" for none. Kept on this device. */
-  trTo(): string;
-  setTr(lang: string): Promise<void>;
-  watch(listener: () => void): () => void;
+/** A photo taken during a take, made small on the page. */
+export interface TapePicture {
+  readonly bytes: Uint8Array;
+  readonly type: string;
+  readonly w: number;
+  readonly h: number;
+  readonly title: string;
+}
 
+export interface TapeModel {
+  readonly sources: { readonly desk: Source<TapeDesk> };
   /** Starts a take of the event; resolves to the take's ref. */
-  begin(event: string, take: { readonly mime: string; readonly tr?: string }): Promise<string>;
+  begin(event: string, take: { readonly mime: string }): Promise<string>;
   /**
    * Keeps one file of the take on this device at once and records it, its blob reference in the tape/part record;
    * the file goes to the city's host after the record. Resolves to the file's CID.
    */
   part(take: string, part: TapePart, bytes: Uint8Array): Promise<string>;
-  /** How much of the take, in milliseconds, is in files the city's host holds. */
-  sent(take: string): number;
   /** Marks a moment, `t` milliseconds into the take. */
   mark(take: string, t: number): Promise<void>;
   /**
@@ -126,13 +139,7 @@ export interface TapeApi {
   /** Asks once how far the job has come; when it is done, records the part's sentences (tape/text) and gives them. */
   heard(take: string, n: number, job: string): Promise<TapeHeard>;
   /** Keeps a photo taken during the take on this device and puts it into the archive, with the event; resolves to its ref. */
-  photo(
-    take: string,
-    picture: { readonly bytes: Uint8Array; readonly type: string; readonly w: number; readonly h: number; readonly title: string },
-  ): Promise<string>;
+  photo(take: string, picture: TapePicture): Promise<string>;
   /** Ends the take, `dur` milliseconds long, and puts it into the archive; resolves to the archive item's ref. */
   end(take: string, dur: number): Promise<string>;
 }
-
-/** The languages the captions can be translated into (V0.2's TR_LANGS). */
-export const TR_LANGS: readonly string[] = ["en", "zh", "ja", "ko", "th", "vi", "id", "hi", "es", "fr", "de", "pt", "ru"];
