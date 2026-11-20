@@ -145,3 +145,25 @@ test("with freshMs 0 every refresh asks the host, and with a host that cannot be
   for (let i = 0; i < 3; i++) expect((await city.refresh()).loaded).toBe(true);
   expect(syncs).toBe(3);
 });
+
+test("settled answers once what arrived is folded, and asks the host nothing; each fold says the city changed", async () => {
+  let asked = 0;
+  const { ctx, city } = device({
+    now: async () => {
+      asked += 1;
+    },
+  });
+  let changed = 0;
+  ctx.on("city/changed", () => {
+    changed += 1;
+  });
+  // A batch with a governance record: the fold starts as the store tells of it, before any app reads again.
+  ctx.emit("store/batch", [{ type: "city/role", to: CITY }] as never);
+  const view = await city.settled();
+  expect(view.loaded).toBe(true);
+  expect(asked).toBe(0);
+  expect(changed).toBe(1);
+  await city.refresh();
+  expect(asked).toBe(1);
+  expect(changed).toBe(2);
+});

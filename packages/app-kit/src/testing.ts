@@ -23,6 +23,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import type { AppContext, AppServices, Grants, Inject, ServiceBridge, ServiceFailure, Space } from "./context.ts";
+import type { Model } from "./source.ts";
 
 /** A city service as a test fakes it: the output, or a rejection (see `failure`). */
 export type FakeService = (call: string, input: ValueMap) => Promise<ValueMap>;
@@ -140,6 +141,13 @@ export interface TestDevice {
   shown(): { readonly view: string; readonly api: object } | undefined;
   /** Every view the app showed with ctx.views.show, in the order it showed them (`shown` is the last). */
   allShown(): readonly { readonly view: string; readonly api: object }[];
+  /**
+   * The model the app handed the page under `name` (ctx.views.show(name, model)), to be driven as its interface plugin
+   * drives it: read its sources, call its actions. Throws when the app handed none under that name.
+   */
+  model<M extends object = Model>(name: string): M;
+  /** Waits until the work started so far (a reading, a write and the reading after it) has run its course. */
+  settle(): Promise<void>;
   /** Every call the app made to a city service, oldest first, including those that failed. */
   readonly calls: ServiceCall[];
   /** Every query the app made of the store, oldest first: what a device would fetch for it (a set is named by a query). */
@@ -289,7 +297,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
         return () => void watchers.delete(heard);
       },
     },
-    city: { now: view, refresh: async () => view() },
+    city: { now: view, refresh: async () => view(), settled: async () => view() },
     clock: { now: () => now, zone: () => options.zone ?? 0 },
     garden: {
       find: async (name: string) => names.get(name),
@@ -481,5 +489,11 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     path: () => where,
     shown: () => shown,
     allShown: () => allShown,
+    model<M extends object>(name: string): M {
+      const handed = allShown.findLast((s) => s.view === name);
+      if (!handed) throw new Error(`the app handed no model under ${name}`);
+      return handed.api as M;
+    },
+    settle,
   };
 }

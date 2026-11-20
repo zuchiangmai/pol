@@ -5,7 +5,8 @@
 // the new version asks for. Booted through the loader with the device's
 // module table.
 
-import { boot, type Profile } from "@pol/boot";
+import { type App, audit, boot, type Profile } from "@pol/boot";
+import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
 import type { AppsService, Choice } from "../src/apps.ts";
 import { appId, deviceModules, type Listing } from "../src/index.ts";
@@ -326,4 +327,84 @@ test("what was carried from V0.2 is the person's choice too, and goes to their o
   await laptop.adopt(apps.choices());
   await laptop.applyDefaults(CITY, [version("0.1.1", DATA)], new Set([OTHER]));
   expect(laptop.installed(ID)).toMatchObject({ byDefault: false, grants: DATA });
+});
+
+// An app pol published and its interface plugin (apps.ts): the roster adds the interface's row beside the app's,
+// waiting for the app's model; the interface's code is loaded only for an app installed here.
+const BOARD = appId("pol", "board");
+
+function board(publisher = "pol"): Listing {
+  return {
+    ...version("0.1.0"),
+    id: appId(publisher, "board"),
+    cid: `cid-board-${publisher}`,
+    publisher,
+    name: "board",
+    code: `(require) => ({ name: "board", inject: ["views"], apply(ctx) { ctx.views.show("board", { sources: {} }); } })`,
+  };
+}
+
+async function withInterface(): Promise<{ apps: AppsService; running: App; seen: { loads: number; up: number; down: number } }> {
+  const seen = { loads: 0, up: 0, down: 0 };
+  const client = {
+    inject: ["model.board"],
+    apply(ctx: Context) {
+      seen.up += 1;
+      ctx.effect(() => () => {
+        seen.down += 1;
+      });
+    },
+  };
+  const running = await boot({ ...profile, layers: [{ source: "test", patches: [...(profile.layers[0]?.patches ?? []), VIEWS] }] }, [], {
+    modules: {
+      ...deviceModules,
+      "@pol-market/board/client": async () => {
+        seen.loads += 1;
+        return client;
+      },
+    },
+  });
+  stop = running.dispose;
+  return { apps: running.ctx.get("apps") as AppsService, running, seen };
+}
+const VIEWS = { op: "insert", row: { id: "views", name: "@pol/device/views" } } as const;
+
+test("an app pol published comes with its interface: loaded only when installed, up with the app's model, gone with the app", async () => {
+  const { apps, running, seen } = await withInterface();
+  expect(seen.loads).toBe(0);
+
+  await apps.install(board(), CITY, {});
+  await running.loader.await();
+  // (The loader asks the module table again when the row's inject is met, vendor/cordis-loader entry.ts: the page's
+  // table answers both from one import.)
+  expect(seen.loads).toBeGreaterThan(0);
+  expect(seen).toMatchObject({ up: 1, down: 0 });
+  expect(running.loader.store[`app-${BOARD}-ui`]?.options).toMatchObject({ name: "@pol-market/board/client", inject: ["model.board"] });
+  // The workshop's 已装 lists what came with pol: an app's interface is the app's, not one of them.
+  expect(apps.shipped().map((row) => row.name)).not.toContain("@pol-market/board/client");
+  // The start's check does not count a row that waits for an app's model.
+  expect(await audit(running.loader, [])).toEqual([]);
+
+  // The app's own row goes: its model goes with it, and its interface stops by itself.
+  await running.loader.remove(`app-${BOARD}`);
+  await running.loader.await();
+  expect(seen.down).toBe(1);
+  expect(await audit(running.loader, [])).toEqual([]);
+
+  await apps.uninstall(BOARD);
+  expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
+});
+
+test("an app another publisher put in the workshop gets no interface of pol's, nor does a tree without the interface's code", async () => {
+  const { apps, running, seen } = await withInterface();
+  await apps.install(board(PUBLISHER), CITY, {});
+  await running.loader.await();
+  expect(seen.loads).toBe(0);
+  expect(running.loader.store[`app-${appId(PUBLISHER, "board")}-ui`]).toBeUndefined();
+  await stop?.();
+
+  const { apps: plain } = await device();
+  await plain.install(board(), CITY, {});
+  expect(plain.installed(BOARD)?.error).toBeUndefined();
+  expect(Object.keys((plain as unknown as { loader: { store: object } }).loader.store)).not.toContain(`app-${BOARD}-ui`);
 });

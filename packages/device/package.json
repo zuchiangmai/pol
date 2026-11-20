@@ -10,6 +10,7 @@
     "./view": "./src/view.ts"
   },
   "dependencies": {
+    "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/zu": "*",
     "cordis": "*",

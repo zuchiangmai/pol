@@ -64,7 +64,7 @@ async function screen(shape: Shape, then?: (box: HTMLElement) => void): Promise<
     name: (did) => data.NAMES[did] ?? `…${did.slice(-6)}`,
     city: { ready: () => shape.ready ?? true },
   });
-  await act(async () => root.render(<BulletinView os={os} api={board(shape)} sub="" renderSlot={() => null} />));
+  await act(async () => root.render(<BulletinView os={os} api={board(shape)} />));
   if (then) await act(async () => then(box));
   const html = lines(box.innerHTML);
   act(() => root.unmount());

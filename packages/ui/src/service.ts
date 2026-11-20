@@ -18,8 +18,7 @@
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import { asTypeOf, Cards, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
-import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, ViewService } from "@pol/device";
+import type { AppsService, CityService, CityView, FileService, KeyService, NameService, RecordClient, ViewService } from "@pol/device";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
 import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
@@ -76,30 +75,6 @@ interface Entry {
   /** For a view put into a place: the place's name. */
   readonly slot: string | undefined;
   readonly off: () => void;
-}
-
-/** The space a person keeps on the city's host (packages/garden), as far as a name goes. */
-interface Spaces {
-  of(did: string): Promise<{ readonly name: string | null }>;
-}
-
-/** The names on the city's cards: each DID's own, and those the city keeps from V0.2 by stand-in. */
-interface Cardbook {
-  readonly own: ReadonlyMap<string, string>;
-  readonly old: ReadonlyMap<string, string>;
-  readonly links: V02Links;
-}
-const NO_CARDS: Cardbook = { own: new Map(), old: new Map(), links: NO_LINKS };
-
-async function readCardbook(store: RecordClient, city: string): Promise<Cardbook> {
-  const [real, v02] = await Promise.all([Cards.list(store, { to: city, key: "card" }), readV02(store, city, ["site/card"])]);
-  const own = new Map<string, string>();
-  // Newest first: the first card of each DID is the one that stands.
-  for (const c of real) if (!own.has(c.by) && c.body.name.trim() !== "") own.set(c.by, c.body.name.trim());
-  const old = new Map<string, string>();
-  for (const c of v02.of(Cards).sort((a, b) => b.at - a.at))
-    if (!old.has(c.by) && c.body.name.trim() !== "") old.set(c.by, c.body.name.trim());
-  return { own, old, links: v02.links };
 }
 
 const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
@@ -301,69 +276,10 @@ export class UiService extends Service {
       });
     };
 
-    // Names, in this order: the name on the person's own card (site/card, key "card"); the name on the card the
-    // city keeps from their V0.2 identity (kinds/v02.ts: a stand-in's own, or the one the city's v02/link says a DID continues);
-    // the name of their space in the city; else the short form. Asked once for each person and kept until a card,
-    // the city's reading of a V0.2 card (v02-site/card), a link or a garden name changes; then every name is asked
-    // again and the views are told through os.circle.on.
-    const names = new Map<string, string | null>();
-    const named = new Set<() => void>();
-    let cards: Promise<Cardbook> | undefined;
-    let cardsFor = "";
-    let unwatchNames: (() => void) | undefined;
-    const forget = (): void => {
-      cards = undefined;
-      if (names.size === 0) return;
-      names.clear();
-      tell(named);
-    };
-    const cardbook = (): Promise<Cardbook> => {
-      const store = ctx.get("store") as RecordClient | undefined;
-      const city = cityView()?.did ?? "";
-      if (!store || city === "") return Promise.resolve(NO_CARDS);
-      if (!unwatchNames) {
-        const offs = ["site/card", asTypeOf("site/card"), LINK_TYPE, "garden/name"].map((type) => store.watch({ type }, forget));
-        unwatchNames = () => {
-          for (const off of offs) off();
-        };
-      }
-      if (cards && cardsFor === city) return cards;
-      cardsFor = city;
-      cards = readCardbook(store, city).catch(() => NO_CARDS);
-      return cards;
-    };
-    const lookUp = async (did: string): Promise<string | null> => {
-      const book = await cardbook();
-      const now = book.links.did(did);
-      const own = book.own.get(now) ?? book.own.get(did);
-      if (own) return own;
-      const old = oldIdOf(did) ?? book.links.old(did);
-      const kept = old === undefined ? undefined : book.old.get(standIn(old));
-      if (kept) return kept;
-      if (isStandIn(now)) return null;
-      const spaces = ctx.get("garden") as Spaces | undefined;
-      return (await spaces?.of(now))?.name ?? null;
-    };
-    const nameOf = (did: string, fallback?: string): string => {
-      // The city signs too (an admission in an open city, its appointments, what it took in from elsewhere): it is
-      // called by its name, not by the tail of its DID.
-      const here = cityView();
-      if (here && did !== "" && did === here.did && here.label !== "") return here.label;
-      if (!names.has(did)) {
-        names.set(did, null);
-        lookUp(did).then(
-          (name) => {
-            if (!name || names.get(did) === name) return;
-            names.set(did, name);
-            tell(named);
-          },
-          () => names.delete(did),
-        );
-      }
+    // Names are the kernel's (ctx.names, packages/device names.ts): known, or the short form of the DID meanwhile.
+    const nameOf = (did: string, fallback?: string): string =>
       // An empty fallback (a card with no name on it) says nothing: the short form of the DID, as for no fallback.
-      return names.get(did) ?? (fallback || shortName(did));
-    };
-    ctx.effect(() => () => unwatchNames?.(), "ui.names");
+      (ctx.get("names") as NameService | undefined)?.of(did) ?? (fallback || shortName(did));
 
     const apps = (): AppsService | undefined => ctx.get("apps") as AppsService | undefined;
 
@@ -442,12 +358,7 @@ export class UiService extends Service {
       versionOf: () => version,
       file: async (cid, type) => (ctx.get("files") as FileService | undefined)?.show(cid, type),
       city: cityWindow,
-      circle: {
-        on: (listener) => {
-          named.add(listener);
-          return () => named.delete(listener);
-        },
-      },
+      circle: { on: (listener) => ctx.on("names/changed", () => listener()) },
       waiting: (n, label) => signal(plugin, { waiting: n, ...(label === undefined ? {} : { label }) }),
       unread: (on) => signal(plugin, { unread: on }),
     });

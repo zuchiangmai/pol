@@ -83,26 +83,38 @@ export async function boot(profile: Profile, overlays: readonly Layer[] = [], op
   return { ctx, loader, composition, dispose: async () => void (await ctx.fiber.dispose()) };
 }
 
-/** Every enabled row that is not active, required or not. */
+/** The services an app's model is provided as (packages/device views.ts): a row waiting for one waits for its app. */
+const MODEL = "model.";
+
+/**
+ * Every enabled row that is not active, required or not. A row that waits only for apps' models is not one: it is
+ * an app's interface (dsh's way, an interface plugin injects its object layer's service), and it comes up with its
+ * app; what went wrong with the app is the app's own row's to say.
+ */
 export async function audit(loader: PolLoader, required: readonly string[]): Promise<Failure[]> {
   const failures: Failure[] = [];
   for (const entry of loader.entries()) {
     if (entry.options.group || entry.options.disabled) continue;
     if (entry.innerFiber?.state === ACTIVE) continue;
-    failures.push({ id: entry.options.id, required: required.includes(entry.options.id), reason: await reasonOf(entry, loader) });
+    const error: unknown = await entry.innerFiber?.await().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    const missing = missingFor(entry, loader);
+    if (!(error instanceof Error) && missing.length > 0 && missing.every((name) => name.startsWith(MODEL))) continue;
+    failures.push({ id: entry.options.id, required: required.includes(entry.options.id), reason: reasonOf(entry, error, missing) });
   }
   return failures;
 }
 
-async function reasonOf(entry: Entry, loader: PolLoader): Promise<string> {
-  const error: unknown = await entry.innerFiber?.await().then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-  if (error instanceof Error) return error.message;
-  // What the row declares, and what its plugin declares in its own `inject`.
+/** What the row declares, and what its plugin declares in its own `inject`, that the tree does not have. */
+function missingFor(entry: Entry, loader: PolLoader): string[] {
   const declared = new Set([...Object.keys(entry.inject), ...Object.keys(entry.innerFiber?.inject ?? {})]);
-  const missing = [...declared].filter((name) => loader.ctx.get(name) === undefined);
+  return [...declared].filter((name) => loader.ctx.get(name) === undefined);
+}
+
+function reasonOf(entry: Entry, error: unknown, missing: readonly string[]): string {
+  if (error instanceof Error) return error.message;
   if (missing.length > 0) return `waiting for ${missing.join(", ")}`;
   return entry.innerFiber ? "not active" : "did not load; see the log";
 }

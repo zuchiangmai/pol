@@ -71,6 +71,10 @@ declare module "cordis" {
   interface Context {
     city: CityService;
   }
+  interface Events {
+    /** A run event: what `ctx.city.now()` answers may have changed (the city's chain was folded again). */
+    "city/changed"(): void;
+  }
 }
 
 export interface CityConfig {
@@ -133,7 +137,7 @@ export class CityService extends Service implements AppFacing {
     freshMs: field.integer(0, 3_600_000, 5_000),
   });
 
-  readonly [appSurface] = ["now", "refresh"];
+  readonly [appSurface] = ["now", "refresh", "settled"];
   private readonly config: CityConfig;
   private held: City | undefined;
   /** The city's chain being brought in line with its host, while it is; a second refresh waits on the same one. */
@@ -147,8 +151,12 @@ export class CityService extends Service implements AppFacing {
   /** The governance records and invitations this device told of, by CID: one told of again has not come, its delivery or its body has. */
   private readonly told = new Set<string>();
 
+  /** The context this service was made in: its events belong to it, not to a caller. */
+  private readonly home: Context;
+
   constructor(ctx: Context, config: CityConfig) {
     super(ctx, "city");
+    this.home = ctx;
     this.config = config;
     // A governance record or an invitation that arrives (or is written here) changes who holds what. It is folded
     // as it arrives, also before any refresh: on a new device a set's records come page by page while the device
@@ -226,6 +234,17 @@ export class CityService extends Service implements AppFacing {
     return this.now();
   }
 
+  /**
+   * The city as this device holds it, once what has arrived here is folded, asking the host nothing. A model reads
+   * again with this when its records change: a governance record that came in the same batch is folded first
+   * (the store tells this service of a batch before it tells the apps' watchers), and aligning with the host is
+   * the sync service's work, not a reading's.
+   */
+  async settled(): Promise<CityView> {
+    await this.folding;
+    return this.now();
+  }
+
   /** Whether the chain is to be brought in line with its host before the next answer. */
   private due(): boolean {
     return this.alignedAt === undefined || this.moved || Date.now() - this.alignedAt >= this.config.freshMs;
@@ -235,7 +254,9 @@ export class CityService extends Service implements AppFacing {
     this.folding = this.folding.then(
       async () => {
         const store = this.ctx.get("store");
-        if (store && this.config.city !== "") this.held = await readCity(store, this.config.city);
+        if (!store || this.config.city === "") return;
+        this.held = await readCity(store, this.config.city);
+        this.home.emit("city/changed");
       },
       () => undefined,
     );

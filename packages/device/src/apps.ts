@@ -13,6 +13,17 @@
 // sealed (roster.ts, zumind 0163); `adopt` takes what they chose elsewhere.
 // A default the person never touched is no choice, and is worked out on each
 // device. It also lists the rows that came with pol, for the workshop's 已装.
+//
+// An app pol published may have an interface plugin that came with the page
+// (packages/ui/README.md: its package's `./client`). Beside the app's row the
+// roster adds that plugin's row, which injects the app's model (`model.<name>`,
+// packages/device views.ts): it comes up once the app hands its model, goes
+// when the app goes, and its code is loaded only for an app installed here.
+// DeepSeek Harness's roster lists the client plugins its host built; pol's
+// apps are installed at run time, so the roster adds the row when it adds the
+// app's. (The loader imports a row's module before it waits for the row's
+// `inject`, vendor/cordis-loader entry.ts: a row kept in the page's bundle
+// for every app would load every app's interface at each start.)
 
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -160,6 +171,11 @@ export class AppsError extends Error {
 }
 
 const PREFIX = "@app/";
+/** The publisher of the apps that come with pol (packages/app-workshop POL). */
+const POL = "pol";
+/** The interface plugin of an app pol published, as its package exports it (packages/ui/README.md). */
+const clientOf = (name: string): string => `@pol-market/${name}/client`;
+const CLIENT = /^@pol-market\/[a-z0-9-]+\/client$/;
 
 /** The modules every app may import. */
 const SHARED = { "@pol/view": { v } };
@@ -206,7 +222,7 @@ export class AppsService extends Service {
   /** The rows that came with pol, kernel services and boot-group apps, in the tree's order: to read, not to change. */
   shipped(): Shipped[] {
     return Object.values(this.loader?.store ?? {})
-      .filter((entry) => !entry.options.group && !entry.options.name.startsWith(PREFIX))
+      .filter((entry) => !entry.options.group && !entry.options.name.startsWith(PREFIX) && !CLIENT.test(entry.options.name))
       .map((entry) => {
         const said = this.loader?.describe(entry.options.name);
         return {
@@ -540,6 +556,12 @@ export class AppsService extends Service {
       // The loader keeps a given id (ensureId); its type leaves id out.
       const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants } };
       await loader.create(row);
+      // Its interface, when pol published it and this tree has one for it: the row waits for the app's model.
+      const client = clientOf(app.name);
+      if (app.publisher === POL && loader.has(client)) {
+        const ui = { id: clientRowId(app.id), name: client, inject: [`model.${app.name}`] };
+        await loader.create(ui);
+      }
       return true;
     } catch (err) {
       this.errors.set(app.id, err instanceof Error ? err.message : String(err));
@@ -558,9 +580,11 @@ export class AppsService extends Service {
     else if (!entry?.innerFiber && !this.errors.has(app.id)) this.errors.set(app.id, "did not load");
   }
 
+  /** Takes the app's row away, and then its interface's: the interface has stopped by itself already, its model gone. */
   private unmount(id: string): void {
     const loader = this.loader;
     if (loader?.store[rowId(id)]) loader.remove(rowId(id));
+    if (loader?.store[clientRowId(id)]) loader.remove(clientRowId(id));
   }
 
   private read(): Roster {
@@ -601,6 +625,10 @@ export class AppsService extends Service {
 
 function rowId(id: string): string {
   return `app-${id}`;
+}
+
+function clientRowId(id: string): string {
+  return `app-${id}-ui`;
 }
 
 function storage(): Storage | undefined {

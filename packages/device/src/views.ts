@@ -1,15 +1,23 @@
 // The door through which apps hand the device's pages what they show
-// (ARCHITECTURE.md "插槽与界面"), `ctx.views`: an app hands a view that came
-// with pol what it reads and does (show), or puts a data tree into a slot the
-// shell opened (register). The root's `slots` is dsh's registry (packages/ui).
-// The shell's slots are opened by configuration, as the service starts, so
-// no app can come too early; apps fill only open slots (dsh: declaration is
-// authorization). A registration is an effect of the app, gone when the app
-// unloads.
+// (ARCHITECTURE.md "插槽与界面"), `ctx.views`: an app hands its model to the
+// page (show), or puts a data tree into a slot the shell opened (register).
+// The root's `slots` is dsh's registry (packages/ui). The shell's slots are
+// opened by configuration, as the service starts, so no app can come too
+// early; apps fill only open slots (dsh: declaration is authorization). A
+// registration is an effect of the app, gone when the app unloads.
+//
+// `show` is the one piece of the way from model to page that DeepSeek Harness
+// has no need of: a dsh plugin is given its real ctx and provides its object
+// layer's service itself. A workshop app runs in its compartment behind the
+// facade (zumind 0132) and cannot provide a service, so the door provides
+// `model.<name>` for it, on the app's own fiber (named as the city's services
+// are, `svc.<name>`). From there on the way is dsh's: the app's interface
+// plugin injects that service, and goes when it goes.
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
+import type { AppsService } from "./apps.ts";
 import { VERSION } from "./version.ts";
 import type { View } from "./view.ts";
 
@@ -18,6 +26,11 @@ declare module "cordis" {
     views: ViewService;
   }
 }
+
+/** The publisher of the apps that come with pol (packages/app-workshop POL); a resident's listing is published under their DID. */
+const POL = "pol";
+/** The name of the loader's rows for installed apps (packages/device apps.ts). */
+const APP_ROW = "@app/";
 
 /** What an app registers: props in, a view out. */
 export type SlotComponent = (props: Readonly<Record<string, unknown>>) => View;
@@ -32,8 +45,8 @@ export interface Drawn {
 }
 
 /**
- * What an app hands to a view that came with pol (packages/ui): the view's
- * name, and what it reads and does. The view draws; the app keeps the records.
+ * What an app handed the page (show), for the views that came with pol and were not rewritten yet (packages/ui):
+ * the name, and the model, their `api`. The view draws; the app keeps the records.
  */
 export interface Shown {
   readonly plugin: string;
@@ -88,23 +101,43 @@ export class ViewService extends Service implements AppFacing {
   }
 
   /**
-   * Hands a view that came with pol what it reads and does, for as long as
-   * the calling plugin stays loaded. An app shows each of its views once: its
-   * own page, and any it puts into a place another app's view left open.
-   * Where no page draws views, the app's own app.page is drawn as before.
+   * Hands the page the calling plugin's model under `name`, for as long as the plugin stays loaded: it is provided
+   * as the service `model.<name>`, on the plugin's own fiber, so it goes when the plugin unloads. Only a row of pol's
+   * own tree, or an installed app pol published, may: an app another publisher put in the workshop is refused here,
+   * as a model is drawn by an interface plugin that came with pol and trusts what it is handed. An app shows each
+   * name once. A view that came with pol and was not rewritten yet (packages/ui src/views) is handed the same
+   * model, as its `api` (shown); where no page draws views, the app's own app.page is drawn as before.
    */
-  show(view: string, api: object): () => void {
+  show(name: string, model: object): () => void {
     const plugin = this.ctx.fiber.name;
-    const key = `${plugin}\u0000${view}`;
-    return this.ctx.effect(() => {
-      if (this.handed.has(key)) throw new ViewError(`${plugin} shows ${view} already`);
-      this.handed.set(key, { plugin, view, api });
+    const publisher = this.publisherOf();
+    if (publisher !== undefined && publisher !== POL) {
+      throw new ViewError(`${plugin} is published by ${publisher}: only pol's own apps hand a model to the page`);
+    }
+    const key = `${plugin}\u0000${name}`;
+    if (this.handed.has(key)) throw new ViewError(`${plugin} shows ${name} already`);
+    const provided = this.ctx.provide(`model.${name}`, model);
+    const handed = this.ctx.effect(() => {
+      this.handed.set(key, { plugin, view: name, api: model });
       this.notify();
       return () => {
         this.handed.delete(key);
         this.notify();
       };
-    }, `views.show(${view})`);
+    }, `views.show(${name})`);
+    return () => {
+      handed();
+      provided();
+    };
+  }
+
+  /** The publisher of the installed app the caller is (a row @app/<id>); undefined for a row of pol's own tree. */
+  private publisherOf(): string | undefined {
+    const row = this.ctx.fiber.entry?.options.name;
+    if (!row?.startsWith(APP_ROW)) return undefined;
+    const apps = this.ctx.get("apps") as AppsService | undefined;
+    // An installed app whose roster is gone is no one's to vouch for.
+    return apps?.installed(row.slice(APP_ROW.length))?.publisher ?? "an unknown publisher";
   }
 
   /** Kernel only: what each plugin handed to a view, in the order they came. */

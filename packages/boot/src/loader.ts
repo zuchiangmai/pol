@@ -70,6 +70,15 @@ export class PolLoader extends Loader {
     return () => this.providers.delete(prefix);
   }
 
+  /**
+   * Whether a row naming `name` has code in this tree's module table. A tree that resolves the Node way has no
+   * table and answers false: nothing in it is added by whether a module is there (the roster's interface rows,
+   * packages/device apps.ts, are for the page's tree).
+   */
+  has(name: string): boolean {
+    return this.modules !== undefined && Object.hasOwn(this.modules, name);
+  }
+
   /** What the module a row names says about itself; nothing before it was imported, or for a provider's modules. */
   describe(name: string): Described | undefined {
     return this.described.get(name);

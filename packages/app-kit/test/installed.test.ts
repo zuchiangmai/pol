@@ -27,6 +27,9 @@ import { type Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildApp } from "../../../scripts/build-market.ts";
 
+/** The workshop's apps come with pol: their listings are pol's (packages/app-workshop), and only pol's apps hand a model to the page. */
+const POL = "pol";
+
 let dir: string;
 let host: App;
 let device: App;
@@ -145,9 +148,9 @@ test("an installed app draws its own page from the city and the records, in its 
   const manifest = manifestOf(built.code);
   expect(manifest.grants).toEqual({ keys: { types: ["notice/post"] } });
   const listing: Listing = {
-    id: appId(me.did, built.name),
+    id: appId(POL, built.name),
     cid: codeCid(built.code),
-    publisher: me.did,
+    publisher: POL,
     name: built.name,
     title: built.title,
     summary: built.summary,
@@ -202,9 +205,9 @@ test.each(APPS)("%s comes up in its compartment with the grants it asks for, and
   const built = await buildApp(join(MARKET, name));
   const manifest = manifestOf(built.code);
   const listing: Listing = {
-    id: appId(me.did, built.name),
+    id: appId(POL, built.name),
     cid: codeCid(built.code),
-    publisher: me.did,
+    publisher: POL,
     name: built.name,
     title: built.title,
     summary: built.summary,
