@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+//
+// 现场's page and boxes, given made-up sources and actions that say what they
+// were asked (screens/face.ts): the list waits for the first reading before it
+// says nothing is on; writing, liking, hiding and restoring reach the model by
+// the event's ref, and what an action throws is said at the foot of the page;
+// a room shown is followed, and let go; a host writes 想法 before the event and
+// puts the room into the archive after it.
+
+import { cell } from "@pol/app-kit";
+import { hookOf } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { act, createElement, type FunctionComponent } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Live } from "../src/model.ts";
+import * as data from "./screens/data.ts";
+import { faceOf, kit, liveOf } from "./screens/face.ts";
+
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+
+const { LivePage } = await import("../src/client/page.tsx");
+const { LiveSays, LiveRecap } = await import("../src/client/boxes.tsx");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let mounted: Root | undefined;
+beforeEach(() => vi.setSystemTime(data.NOW));
+afterEach(() => {
+  if (mounted) act(() => mounted?.unmount());
+  mounted = undefined;
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+};
+
+/** Draws `C` at `sub` with `over` laid over the made-up face; what it was asked, and what it toasted. */
+async function draw(C: unknown, sub: string, over: Record<string, unknown> = {}, shape: data.Shape = {}) {
+  const asked: unknown[][] = [];
+  const toasts: [string, boolean | undefined][] = [];
+  const box = document.createElement("div");
+  document.body.append(box);
+  mounted = createRoot(box);
+  const props = {
+    ...kit(),
+    ...faceOf(liveOf(shape), asked),
+    toast: (text: string, bad?: boolean) => void toasts.push([text, bad]),
+    sub,
+    t: domain("live"),
+    ...over,
+  };
+  await act(async () => mounted?.render(createElement(C as FunctionComponent<Record<string, unknown>>, props)));
+  await settle();
+  return { box, asked, toasts };
+}
+
+const press = async (el: Element | null | undefined): Promise<void> => {
+  if (!el) throw new Error("nothing to press");
+  await act(async () => (el as HTMLElement).click());
+  await settle();
+};
+
+/** Types into a field React holds the value of. */
+async function type(field: HTMLTextAreaElement | HTMLInputElement, value: string): Promise<void> {
+  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const submit = async (form: Element | null): Promise<void> => {
+  await act(async () => void form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await settle();
+};
+
+test("on a cold load the list waits for the first reading before it says nothing is on", async () => {
+  const live = cell<Live>(liveOf({ read: false }));
+  const { box } = await draw(LivePage, "", { useLive: hookOf(live) });
+  expect(box.querySelector(".lv-empty")?.textContent).toBe("正在载入…");
+  // Read, with nothing on: now it says so.
+  await act(async () => live.set(liveOf({ none: true })));
+  expect(box.querySelector(".lv-empty")?.textContent).toBe("当前没有进行中的活动");
+});
+
+test("an event's thoughts: liking one and writing one reach the model by the event's ref, and the slip is cleared", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id);
+  const bob = [...box.querySelectorAll(".lv-slip")].find((s) => s.querySelector("p")?.textContent === "后半场留给提问");
+  await press(bob?.querySelector(".lv-like"));
+  expect(asked).toContainEqual(["like", data.TALK.id, `${data.BOB}~t2bbbbbb`, true]);
+  // Liked already: pressed again, it is taken back.
+  const ada = [...box.querySelectorAll(".lv-slip")].find((s) => s.querySelector("p")?.textContent === "先讲问题，再讲方案");
+  await press(ada?.querySelector(".lv-like.on"));
+  expect(asked).toContainEqual(["like", data.TALK.id, `${data.ADA}~t1aaaaaa`, false]);
+
+  const field = box.querySelector(".lv-tx") as HTMLTextAreaElement;
+  await type(field, "后半场留给提问");
+  expect(box.querySelector(".lv-dock")?.classList.contains("open")).toBe(true);
+  await submit(box.querySelector(".lv-dock"));
+  expect(asked).toContainEqual(["say", data.TALK.id, "后半场留给提问"]);
+  expect((box.querySelector(".lv-tx") as HTMLTextAreaElement).value).toBe("");
+});
+
+test("what writing throws is said at the foot of the page, and what was written stays", async () => {
+  const say = async (): Promise<never> => {
+    throw new Error("仅本城居民可发表想法");
+  };
+  const { box, toasts } = await draw(LivePage, data.TALK.id, { say });
+  await type(box.querySelector(".lv-tx") as HTMLTextAreaElement, "我也说一句");
+  await submit(box.querySelector(".lv-dock"));
+  expect(toasts).toEqual([["仅本城居民可发表想法", true]]);
+  expect((box.querySelector(".lv-tx") as HTMLTextAreaElement).value).toBe("我也说一句");
+});
+
+test("those who moderate the event hide a thought and restore a hidden one", async () => {
+  const { box, asked } = await draw(LivePage, data.TALK.id, {}, { me: data.HOST });
+  const bob = [...box.querySelectorAll(".lv-feed .lv-slip")].find((s) => s.querySelector("p")?.textContent === "后半场留给提问");
+  await press([...(bob?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "隐藏"));
+  expect(asked).toContainEqual(["hide", data.TALK.id, `${data.BOB}~t2bbbbbb`]);
+  await press(box.querySelector(".lv-hid-h button"));
+  await press([...box.querySelectorAll(".lv-hid button")].find((b) => b.textContent === "恢复"));
+  expect(asked).toContainEqual(["restore", data.TALK.id, `${data.CAROL}~t5eeeeee`]);
+});
+
+test("a room shown is followed while either of its pages is open, and let go after", async () => {
+  const { asked } = await draw(LivePage, `${data.TALK.id}/all`);
+  expect(asked).toEqual([["follow", data.TALK.id]]);
+  act(() => mounted?.unmount());
+  mounted = undefined;
+  expect(asked).toEqual([
+    ["follow", data.TALK.id],
+    ["unfollow", data.TALK.id],
+  ]);
+  // The list follows nothing.
+  const list = await draw(LivePage, "");
+  expect(list.asked).toEqual([]);
+});
+
+test("a host writes 想法 before the event; a failed one comes back to the field; × hides one", async () => {
+  const { box, asked } = await draw(LiveSays, data.SEEDED.id);
+  const field = box.querySelector(".lv-seeds input") as HTMLInputElement;
+  await type(field, "先听大家的");
+  await submit(box.querySelector("[data-add]"));
+  expect(asked).toContainEqual(["seed", data.SEEDED.id, "先听大家的"]);
+  expect(field.value).toBe("");
+  await press(box.querySelector('[data-drop$="s1hhhhhh"]'));
+  expect(asked).toContainEqual(["hide", data.SEEDED.id, `${data.ME}~s1hhhhhh`]);
+
+  mounted && act(() => mounted?.unmount());
+  const seed = async (): Promise<never> => {
+    throw new Error("仅主办可执行此操作");
+  };
+  const failed = await draw(LiveSays, data.SEEDED.id, { seed });
+  const again = failed.box.querySelector(".lv-seeds input") as HTMLInputElement;
+  await type(again, "先听大家的");
+  await submit(failed.box.querySelector("[data-add]"));
+  expect(again.value).toBe("先听大家的");
+  expect(failed.toasts).toEqual([["仅主办可执行此操作", true]]);
+});
+
+test("after the event a host puts the picked thoughts and the whole room into the archive", async () => {
+  const picked: unknown[][] = [];
+  const collect = async (...args: unknown[]): Promise<number> => {
+    picked.push(args);
+    return 2;
+  };
+  const { box, toasts } = await draw(LiveRecap, data.PAST.id, { collect }, { me: data.HOST });
+  await press(box.querySelector("[data-collect]"));
+  const sheet = document.body.querySelector(".ui-sheet");
+  // Untick the less liked thought: the whole room and the most liked one go in.
+  const ada = [...(sheet?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((i) => i.value === `${data.ADA}~p1ffffff`);
+  await press(ada);
+  await press([...(sheet?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入"));
+  expect(picked).toEqual([[data.PAST.id, [`${data.BOB}~p2gggggg`], true]]);
+  expect(toasts).toEqual([["已收入档案馆 2 件", undefined]]);
+  expect(document.body.querySelector(".ui-sheet")).toBeNull();
+});
+
+test("the sheet says to pick one when nothing is picked, and what the model throws", async () => {
+  const picked: unknown[][] = [];
+  const collect = async (...args: unknown[]): Promise<number> => {
+    picked.push(args);
+    throw new Error("仅主办可执行此操作");
+  };
+  const { box } = await draw(LiveRecap, data.PAST.id, { collect }, { me: data.HOST });
+  await press(box.querySelector("[data-collect]"));
+  const sheet = () => document.body.querySelector(".ui-sheet");
+  for (const input of [...(sheet()?.querySelectorAll<HTMLInputElement>("input:checked") ?? [])]) await press(input);
+  const take = () => [...(sheet()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "收入");
+  await press(take());
+  expect(sheet()?.querySelector(".say.bad")?.textContent).toBe("至少选择一项");
+  expect(picked).toEqual([]);
+  await press([...(sheet()?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((i) => i.value === "map"));
+  await press(take());
+  expect(picked).toEqual([[data.PAST.id, [], true]]);
+  expect(sheet()?.querySelector(".say.bad")?.textContent).toBe("仅主办可执行此操作");
+});

@@ -152,31 +152,6 @@
     "why": "设置里身份一节的视图还没迁（P2「身份」）"
   },
   {
-    "file": "packages/ui/src/views/live/",
-    "rule": "imperative-dom",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "inner-html",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "old-tick",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "self-subscribe",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "sheet-html",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
     "file": "packages/ui/src/views/log/",
     "rule": "dangerous-html",
     "why": "日志的视图还没迁（P3）"

@@ -23,7 +23,7 @@ export const Hides = record("live/hide", s.object({}));
 //   live/view  by a host or moderator of the event; key: the event's ref; body: the event's ref, when it was
 //              made (t), how many thoughts were out (n), the views and the thought the room agrees on
 //
-// It counts only when its signer moderates the event (room.ts's moderates); the newest that counts is drawn.
+// It counts only when its signer moderates the event (live.ts's moderates); the newest that counts is drawn.
 const ViewPart = s.object({ id: s.int(), name: s.text(16), say: s.string(80), slot: s.int(), of: s.array(s.string(8), 200) });
 const ViewBody = s.object({
   event: s.string(600),
@@ -34,10 +34,3 @@ const ViewBody = s.object({
 });
 export type ViewBody = Infer<typeof ViewBody>;
 export const Views = record("live/view", ViewBody);
-
-// 录制's records, read only to tell whether someone records the event now (V0.2's onAir). They are 录制's own
-// (market/tape/src/records.ts); these are the fields 现场 reads, and a record with more fits them.
-const TakeBody = s.object({ event: s.string(600), start: s.int(), end: s.optional(s.int()) });
-const PartBody = s.object({ take: s.string(600), t0: s.int(), dur: s.int() });
-export const Takes = record("tape/take", TakeBody);
-export const Parts = record("tape/part", PartBody);

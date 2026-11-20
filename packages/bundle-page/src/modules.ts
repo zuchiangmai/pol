@@ -35,6 +35,7 @@ export const pageModules = {
   "@pol-market/events/client": () => import("@pol-market/events/client"),
   "@pol-market/garden/client": () => import("@pol-market/garden/client"),
   "@pol-market/health-desk/client": () => import("@pol-market/health-desk/client"),
+  "@pol-market/live/client": () => import("@pol-market/live/client"),
   "@pol-market/local/client": () => import("@pol-market/local/client"),
   "@pol-market/plaza/client": () => import("@pol-market/plaza/client"),
   "@pol-market/sola/client": () => import("@pol-market/sola/client"),

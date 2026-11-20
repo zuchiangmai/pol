@@ -93,13 +93,6 @@
 .lv-dock.open .lv-tx { grid-column: 1 / -1; height: auto; min-height: 64px; max-height: 40vh; field-sizing: content; }
 .lv-dock.open .lv-line { display: flex; }
 
-/* 字幕：最上面一行，右边一个换原文、译文的小键 */
-.lv-cap { display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: var(--lv-ink); color: var(--lv-on-ink); font-size: 15px; line-height: 1.45; }
-.lv-cap + .lv-bar { padding-top: 14px; }
-.lv-cap p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lv-cap.off p { font-size: 13px; opacity: .75; }
-.lv-cap .lv-btn { color: var(--lv-on-ink); border-color: color-mix(in srgb, var(--lv-on-ink) 35%, transparent); }
-
 /* 进行中的几场 */
 .lv-list { padding: 10px 16px 20px; display: grid; gap: 10px; }
 .lv-card { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 6px; background: var(--lv-slip); box-shadow: 0 1px 0 var(--lv-rule); color: var(--lv-ink); text-decoration: none; }
