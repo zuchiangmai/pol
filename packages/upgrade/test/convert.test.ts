@@ -3,11 +3,12 @@
 // types, and the converters, whose bodies are checked against V0.3's own
 // schemas.
 
-import { Cards, Events, Joins, Materials, Reviews, Seen } from "@pol/app-kit";
+import { Events, Joins, Materials, Names, Reviews, Seen } from "@pol/app-kit";
 import { bodyCid, Cid, type Header, randomSecretKey, secretKeySigner, sha256, signRecord, toHex, type ValueMap } from "@pol/zu";
 import { Comments } from "@pol-market/archive";
 import { Notices } from "@pol-market/bulletin";
 import { Places } from "@pol-market/curate";
+import { Cards, Indexes, Pages } from "@pol-market/garden/records";
 import { beforeAll, describe, expect, test } from "vitest";
 import { type Conversion, convert } from "../src/convert.ts";
 import { type Corpus, collect, type Line, withheld } from "../src/corpus.ts";
@@ -36,6 +37,10 @@ const didOf = (role: string): string =>
 
 let old: OldCity;
 let corpus: Corpus;
+
+/** A block's text runs, joined. */
+const plain = (block: ValueMap | undefined): string =>
+  ((block?.content as { text: string }[] | undefined) ?? []).map((r) => r.text).join("");
 
 const lines = (city: OldCity): Line[] => [...city.tags].flatMap(([tag, list]) => list.map((raw) => ({ tag, raw })));
 
@@ -169,6 +174,9 @@ describe("the converters", () => {
       "arc/item": Materials,
       "arc/comment": Comments,
       "site/card": Cards,
+      "site/page": Pages,
+      "site/index": Indexes,
+      "garden/name": Names,
     };
     expect(new Set(done.map((c) => c.type))).toEqual(new Set(Object.keys(schemas)));
     for (const c of done) {
@@ -222,11 +230,67 @@ describe("the converters", () => {
     expect(of(done, "arc/comment")[0]?.body.item).toBe(`${didOf("resident")}~v02-${old.ids["item-link"]}`);
   });
 
-  test("a card: the profile's name and bio, the links of the V0.2 card; the rest is said to be cut", () => {
+  test("a card: the profile's name and bio, the links of the V0.2 card, its avatar, direction and blocks", () => {
     const [card] = of(plan(["curator"]).done, "site/card");
     if (!card) throw new Error("no card");
-    expect(card.body).toMatchObject({ name: "策展人", bio: "管活动", links: [{ label: "主页", url: "https://example.org/me" }] });
-    expect((card.body.v02 as ValueMap).cut).toEqual(["blocks"]);
+    expect(card.body).toMatchObject({
+      name: "策展人",
+      bio: "管活动",
+      links: [{ label: "主页", url: "https://example.org/me" }],
+      direction: "做活动",
+      blocks: [
+        { type: "text", title: "最近在做", text: "测试" },
+        { type: "links", title: "主页", links: [{ title: "主页", url: "https://example.org/me" }] },
+      ],
+    });
+    const avatar = (card.body.avatar as { file: ValueMap }).file;
+    const face = [...old.sites].find(([, f]) => new TextDecoder().decode(f.bytes) === "the curator's face")?.[0] as string;
+    expect(avatar.hash).toBe(blobCidOf(face).toString());
+    expect((avatar.blob as ValueMap).ref).toEqual(blobCidOf(face));
+    expect((card.body.v02 as ValueMap).cut).toBeUndefined();
+  });
+
+  test("names: first come first served, one a person, a name given back is gone", () => {
+    const { done } = plan(["founder", "curator", "resident"]);
+    expect(of(done, "garden/name").map((n) => [n.author, n.key])).toEqual(
+      expect.arrayContaining([
+        [old.people.curator.id, "curator"],
+        [old.people.resident.id, "resident"],
+      ]),
+    );
+    expect(of(done, "garden/name")).toHaveLength(2);
+    expect(withheld(corpus).has(old.ids["handle-curator"] as string)).toBe(false);
+  });
+
+  test("a garden: the version shown, each page with its blocks, an index naming them, pictures by CID", () => {
+    const done = plan(["curator"]).done.filter((c) => c.author === old.people.curator.id);
+    const pages = of(done, "site/page");
+    expect(pages.map((p) => [p.key, p.body.title, p.body.order, p.body.home])).toEqual([
+      ["home1", "策展人", 0, true],
+      ["about1", "关于", 1, undefined],
+    ]);
+    const home = pages[0]?.body.blocks as ValueMap[];
+    expect(plain(home[0])).toBe("你好"); // the second version, not the first
+    const photo = [...old.sites].find(([, f]) => new TextDecoder().decode(f.bytes).startsWith("a picture"))?.[0] as string;
+    const cid = blobCidOf(photo).toString();
+    expect(home[1]?.props).toMatchObject({ media: cid, w: 640 });
+    expect(pages[0]?.body.text).toBe("# 你好\n\n\n\n关于");
+    const [index] = of(done, "site/index");
+    if (!index) throw new Error("no index");
+    expect(index.body).toMatchObject({ kind: "garden", root: "home1", pages: ["home1", "about1"], style: { theme: "polis" } });
+    const listed = (index.body.files as Record<string, ValueMap>)[`/media/${cid}`];
+    expect(listed).toMatchObject({ hash: cid, mime: "image/png", blob: { ref: blobCidOf(photo) } });
+    expect(index.body.v02).toMatchObject({ id: old.ids["tree-2"] });
+  });
+
+  test("an uploaded site: its files by path; a site taken down is not carried", () => {
+    const { done } = plan(["resident", "founder"]);
+    expect(of(done, "site/index").filter((c) => c.author === old.people.founder.id)).toEqual([]);
+    const [index, ...rest] = of(done, "site/index").filter((c) => c.author === old.people.resident.id);
+    expect(rest).toEqual([]);
+    expect(index?.body.kind).toBe("static");
+    expect(Object.keys(index?.body.files as ValueMap).sort()).toEqual(["/index.html", "/style.css"]);
+    expect(of(done, "site/page").filter((c) => c.author !== old.people.curator.id)).toEqual([]);
   });
 
   test("one person's plan is the part of everyone's that is theirs", () => {

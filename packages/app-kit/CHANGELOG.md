@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.47 — 2026-11-20
+
+- `readSite`：替身，或者城说接续了某个 V0.2 身份的 DID，自己还没签时显示城留着的名片和页面。
+
 ## 0.1.46 — 2026-11-20
 
 - `HallApi` 多了 `cities`、`quiet`、`forgetCity`、`leave` 和 `HallCity`。

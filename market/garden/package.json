@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/garden",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "type": "module",
   "description": "园地: a person's own site. A card and pages, signed by their writer and written to the city.",
@@ -13,7 +13,8 @@
     "color": "green"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./records": "./src/records.ts"
   },
   "devDependencies": {
     "@pol/app-kit": "*"

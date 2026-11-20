@@ -146,7 +146,8 @@ test("a V0.2 city is archived, its people admitted with their roles, and a secon
   expect(first.refused.map((r) => r.verdict)).toEqual(["signature"]);
   expect(first.withheld).toEqual({ self: 1, held: 1, private: 1, dropped: 1, undecided: 0 });
   expect(first.archived).toEqual({ signed: first.records - 4, same: 0, failed: 0 });
-  expect(first.files).toEqual({ stored: 1, held: 0, failed: 0 });
+  // The archive's picture, and four of people's sites and cards (KEEP/sites): a page's picture, an avatar, two files of an uploaded site.
+  expect(first.files).toEqual({ stored: 5, held: 0, failed: 0, missing: 0 });
   expect(first.roster).toBe("signed");
   expect(first.name).toBe("signed");
   // The city's card carries V0.2's description with its name.
@@ -204,7 +205,7 @@ test("a V0.2 city is archived, its people admitted with their roles, and a secon
   expect(second.archived).toEqual({ signed: 0, same: first.archived.signed, failed: 0 });
   expect(second.roster).toBe("same");
   expect(second.name).toBe("kept");
-  expect(second.files).toEqual({ stored: 0, held: 1, failed: 0 });
+  expect(second.files).toEqual({ stored: 0, held: 5, failed: 0, missing: 0 });
   expect(second.people.find((p) => p.id === old.people.resident.id)?.did).toBe(resident);
   expect(
     cities()
