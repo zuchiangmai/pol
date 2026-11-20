@@ -1,6 +1,6 @@
 // The parts every workshop app's page is drawn from. An app draws plain data
 // (packages/device view.ts) and brings no styles: the page's own stylesheet
-// (apps/web/src/kit.css) dresses these classes, so apps look like one system
+// (@pol/ui src/tree/kit.css) dresses these classes, so apps look like one system
 // and an app cannot dress an element any other way.
 
 import type { Tag, View, ViewElement, ViewProps } from "@pol/device";

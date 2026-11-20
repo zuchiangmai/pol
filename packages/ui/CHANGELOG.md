@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.115 — 2026-11-21
+
+- 别人发布的应用的数据树的样子（`.kit`、`.k-*`）从 `apps/web/src/kit.css` 搬进 `src/tree/kit.css`，由 `tree-view.tsx` 引入，层叠层 `parts`。
+
 ## 0.1.114 — 2026-11-21
 
 - 手写页的盒子铺满窗口、它的顶栏贴着页边（`#app:has(.dom-page > .v2page)`、`.dom-page > .v2bar`）从 `apps/web/src/desk.css` 搬进 `dom-page.css` 的 `parts` 层。

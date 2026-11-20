@@ -19,6 +19,7 @@ import { createElement, Fragment, type KeyboardEvent, type ReactNode, type Synth
 import { useField } from "./field.ts";
 import { drawIcon, drawQr, drawSigil } from "./figures.tsx";
 import { usePager } from "./pager.ts";
+import "./kit.css";
 
 export interface TreeViewProps {
   /** What the app drew. */

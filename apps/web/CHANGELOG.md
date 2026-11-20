@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.70 — 2026-11-21
+
+- 删掉 `src/kit.css`：别人发布的应用的数据树的样子在 `@pol/ui` 的 `src/tree/kit.css`；`index.html` 少一张样式表。
+
 ## 0.6.69 — 2026-11-21
 
 - 删掉 `src/desk.css`：外壳的页和顶栏的样子在 `@pol/ui-kit/page-bar.css`，手写页的盒子在 `@pol/ui` 的 `dom-page.css`，保存恢复密钥的卡片暂在 `@pol/ui-desk`；`index.html` 少一张样式表。

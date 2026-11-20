@@ -1,10 +1,10 @@
-/* In the page's layers (tokens, base, parts: below every package's own rules, whatever order the sheets arrive in). */
-
+/* What an app published by someone else draws (packages/app-kit ui.ts), on its own page (/app/<id>), drawn by TreeView
+   (tree-view.tsx) inside the page's .kit box. An app brings no styles: these classes are its whole vocabulary. Colours,
+   sizes and spacing are the city's variables (@pol/ui-theme tokens.css) only. In the layer parts, as when they were the
+   shell's; what a record waits for and a button that needs the city (.unsent, .net) are @pol/ui-city's. */
 @layer tokens, base, v02, parts;
+
 @layer parts {
-  /* What workshop apps draw (packages/app-kit ui.ts), on an app's own page (/app/<id>).
-   An app brings no styles: these classes are its whole vocabulary. Colors, sizes and
-   spacing come from tokens.css only. */
   .kit {
     font: var(--ui-text-md) / var(--ui-leading) var(--ui-font);
     color: var(--ui-ink);
