@@ -67,14 +67,22 @@ ssh "$HOST" bash -s <<'REMOTE'
 set -euo pipefail
 stamp=$(date -u +%Y%m%d-%H%M%S)
 sudo systemctl stop pol.service
-sudo mv /srv/pol-data "/srv/pol-data.reset-$stamp"
-sudo mkdir -p /srv/pol-data
-sudo chown exedev:exedev /srv/pol-data
-# Each copy is the size of the city (about 2 GB) on a 25 GB disk: keep the one just made.
-for old in /srv/pol-data.reset-*; do
-  [ "$old" = "/srv/pol-data.reset-$stamp" ] || sudo rm -rf -- "$old"
-done
-echo "set aside: /srv/pol-data.reset-$stamp"
+if ! sudo test -f /srv/pol-data/city.json; then
+  # No city here: an earlier run set the city's data aside and stopped before deploy.sh made the new one. That copy
+  # is the one to keep; setting this empty directory aside would have it removed below (2026-11-20 22:41 it was).
+  echo "set aside already: $(ls -d /srv/pol-data.reset-* 2>/dev/null | tail -n 1)"
+  sudo mkdir -p /srv/pol-data
+  sudo chown exedev:exedev /srv/pol-data
+else
+  sudo mv /srv/pol-data "/srv/pol-data.reset-$stamp"
+  sudo mkdir -p /srv/pol-data
+  sudo chown exedev:exedev /srv/pol-data
+  # Each copy is the size of the city (about 2 GB) on a 25 GB disk: keep the one just made.
+  for old in /srv/pol-data.reset-*; do
+    [ "$old" = "/srv/pol-data.reset-$stamp" ] || sudo rm -rf -- "$old"
+  done
+  echo "set aside: /srv/pol-data.reset-$stamp"
+fi
 REMOTE
 
 # The service is stopped from here until deploy.sh starts it on the empty directory, where it
