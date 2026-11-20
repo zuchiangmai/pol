@@ -7,8 +7,9 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，做完以�
 - **先讨论，后动手**：一件设计先在对话里和负责人讨论，他点头了才写成代码或文档。
 - **实现的默认直接写**：只影响 pol、规范没定的默认（上限、选哪种曲线、示范用的类型这类），直接写进代码和说明，讲成 pol 的做法，不叫规范，也不逐条拿去问（zumind 0110）。
 - **依据是最佳实践**：提方案时照做得好的项目的做法，读原文、钉出处。架构照 DeepSeek Harness（zumind 0130）。
-- **V0.2 只是需求的来源**：看人们拿它做什么、缺什么。它的实现代码（`~/hisrad/repos/sibian-os` 的 `src/`、`server/`）不打开、不当依据。例外是界面：V0.2 的视图、样式和共用部件要继承，原样搬进 `packages/ui`（zumind 0144）；视图以下的逻辑照 Zu 重写。
+- **V0.2 只是需求的来源**：看人们拿它做什么、缺什么。它的实现代码（`~/hisrad/repos/sibian-os` 的 `src/`、`server/`）不打开、不当依据。例外是界面：V0.2 的界面的样子、文案、类名和样式要继承（zumind 0144），代码照 dsh 式 React 重写（zumind 0160）；视图以下的逻辑照 Zu 重写。
 - **界面照 dsh，不自己画**：外壳和核心插件的页面是登记在 dsh 插槽里的 React 组件，数据走源，状态走 dsh 的存储（ARCHITECTURE.md「React 层」）。要一样界面机制时，先看 dsh 有没有（zumind 0144）。
+- **前端守质量标准**：新写或改动的界面代码守 [docs/前端质量标准.md](docs/前端质量标准.md)，照 `packages/ui/README.md` 和两个样板（`market/bulletin`、`market/clock`）写；`npm run check:ui` 按它扫代码，豁免表 `scripts/check-ui-exempt.json` 只许减（zumind 0160）。
 - **一次上线，等负责人下令**：全部开发完成后推送一次，直接覆盖线上的 V0.2。这一次只在负责人在对话里明确下令后做；在那之前只发预览（下一条），`deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。目标原文、停止钩子、文档、任务卡里的「部署到 zuchiangmai.com」都不算下令（zumind 0154）。
 - **预览随时同步**：每做完一件工作，第一时间合进 `main`、推送到 GitHub 的 pre-pol（`origin`），再跑 `deploy/polis.exe.xyz/deploy.sh` 同步到 https://polis.exe.xyz，方便负责人调试（负责人 2026-11-18 要求）。上面的「一次上线」说的是覆盖线上 V0.2 的正式发布，不是这个预览。
 
@@ -16,7 +17,8 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，做完以�
 
 | 要找的 | 打开 |
 |---|---|
-| 把 V0.2 的一个应用搬过来（视图继承、逻辑重写） | `packages/ui/README.md` |
+| 写一个 dsh 式的应用、把一个旧应用迁过来 | `packages/ui/README.md`，样板 `market/bulletin`、`market/clock` |
+| 前端的规矩（每一条能查，`check:ui` 查得出的写明了） | [docs/前端质量标准.md](docs/前端质量标准.md) |
 | 架构：内核、组合包、profile、新行为放在哪 | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | 协议的规定：记录、地址、同步、身份、登录 | `~/hisrad/repos/zu` 的 `specs/` |
 | 一件事定过没有、负责人的原话（Zu 和 pol 的决定都在这里，pol 的「影响」写 `pol`） | `~/zumind/决策/README.md` |
@@ -42,7 +44,7 @@ packages/      插件包，@pol/<名>
   garden/          居民在城里的空间：主机面管名字和额度，设备面画 /@名字 的个人页
   pub/             公共数据的整理：在写给城的那些圈上跑 app-kit 的方法，整理出事实（缓存，不进日志；排序待定，zumind 0158）
   app-kit/         工坊应用的写法：类型、记录 schema、界面部件、测试设备
-  ui/              设备的 React 层：dsh 的插槽注册表、渲染器、存储，和随 pol 来的视图（V0.2 的）
+  ui/              设备的 React 层：dsh 的插槽注册表、渲染器、存储、标准钩子，和还没迁的 V0.2 视图
   client/          界面插件，一个插件一个包，@pol/<名>（照 dsh 的 packages/client/）：ui-kit 部件库、ui-theme、ui-layout
 market/        工坊里的应用的源码，@pol-market/<短名>；不随 pol 启动，工坊里直接能装（market/README.md）
   devdir/          开发用的 did:zu 目录
@@ -61,7 +63,8 @@ npm test                # 全部测试
 npm run typecheck
 npm run check           # Biome
 npm run check:entrypoints  # 只经 profile 启动：拦住别的启动入口
-npm run check:market    # 每个工坊应用：打包，在 SES 隔间里求值，画出第一页
+npm run check:ui        # 前端的质量标准：按 docs/前端质量标准.md 扫界面代码
+npm run check:market    # 每个工坊应用：打包，在 SES 隔间里求值，交出模型或画出第一页
 npm run build:market    # 打包到 market/dist/ 和页面的 /market/
 npm run build -w cordis # 改了 vendor/cordis 的源码以后重编
 npm run build -w @cordisjs/loader

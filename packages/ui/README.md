@@ -1,148 +1,153 @@
-# @pol/ui：把 V0.2 的一个应用搬过来
+# @pol/ui：写一个 dsh 式的应用
 
-设备的 React 层（`ctx.ui`，zumind 0144）。界面照 DeepSeek Harness（dsh）画：它的插槽注册表、React 渲染器、状态存储。V0.2（sibian-os）的视图原样继承，底下的逻辑按 pol 的办法重写。
+设备页面的 React 层（zumind 0144、0160）。界面照 DeepSeek Harness（dsh）写：一棵 React 树管整页，每一块界面是登记在 dsh 插槽里、只拿 props 的组件，数据只以「源」到达组件。dsh 有现成做法的照它的，dsh 没有的才写 pol 自己的，并在代码旁写明 dsh 为什么没有。
 
-这份文档给搬应用的人看。读完它，再读 `market/bulletin/`、`packages/app-kit/src/views/bulletin.ts`、`packages/ui/src/views/bulletin/`：布告栏是搬好的样板。
+这份说明给写一个应用、或把一个旧应用迁成这种写法的人看。规矩在 [docs/前端质量标准.md](../../docs/前端质量标准.md)，`npm run check:ui` 按它扫代码。两个样板照着抄：
 
-## 一个应用分三处
+- **布告栏** `market/bulletin/`：记录、表单、没送到的标记。
+- **水钟** `market/clock/`：浏览器能力放在界面插件的 `apply` 里，弹纸用部件库的 `Sheet`。
 
-| 放哪 | 是什么 | 语言 |
-|---|---|---|
-| `packages/app-kit/src/views/<应用>.ts` | 约定：应用交给视图的那一份 `api` 的类型。别处用 `@pol/app-kit/views/<应用>` 引入 | 严格 TypeScript |
-| `market/<应用>/src/` | 逻辑：读写 Zu 记录，算出视图要的数据，`ctx.views.show("<视图名>", api)` | 严格 TypeScript，跑在隔间里 |
-| `packages/ui/src/views/<应用>/` | 视图：V0.2 的那几个文件，加一个 `index.ts` | V0.2 原来的扩展名 |
+下面每一步都写了在样板里对应的文件。
 
-三处都按文件夹自己收集，不用到别处登记。**只动自己应用的这三处**，外加 `packages/ui/test/views/<应用>.test.tsx`。
+## 一个应用的包长什么样
 
-## 视图这一侧
+一个应用一个包，两面：对象层在 `src/`，界面在 `src/client/`。照 dsh 的包的形状（它的 `./client` 出口）。
 
-1. 从 `/Users/kant/Zuzalu/sibian-os/.claude/worktrees/v02-ref/src/apps/<应用>/` 把视图文件和样式原样拷进 `packages/ui/src/views/<应用>/`。扩展名不改（`.jsx` 还是 `.jsx`），文案不改，类名不改，结构不改。
-2. 改引入路径：`../../lib/X` 改成 `../../v02/lib/X`，`../../ui/X` 改成 `../../v02/ui/X`。`v02/` 里有 V0.2 的部件库（`v02/ui/`：按钮、弹纸、选择器、日期、时区……）和共用库（`v02/lib/`：`i18n.js`、`live.jsx`、`ui.js`、`frame.js`、`address.js`、`city-off.js`、`said.js`、`image.js`、`stamp.js`、`sigil.js`、`avatar.ts`、`art.js`、`perf.js`、`brands.js`、`perm.js`、`strip.js`、`fresh.js`、`inapp.js`、`json.js`、`outside.js`、`where.js`、`select.js`、`sign.js` 里不签名的那几样）。
-3. 样式在视图模块里直接 `import "./<应用>.css"`。V0.2 的 `stylesheet(ctx, url)` 和 `later()` 不要了：按需加载由 `index.ts` 的 `load` 做。
-4. 写 `index.ts`：
+```
+market/<应用>/
+  package.json        清单（pol 字段）；exports 有 "." 和 "./client"
+  src/
+    index.ts          对象层：在隔间里跑，读写记录，ctx.views.show("<应用>", 模型)
+    model.ts          两面共用的类型：模型、快照；Context 上的 "model.<应用>"
+    board.ts          模型本身：源和动作（水钟是 log.ts）
+    client/
+      index.ts        界面插件：只导出 inject、apply
+      page.tsx        只拿 props 的组件
+      <应用>.css       样式，照原来的
+  test/
+```
 
-   ```ts
-   import type { Views } from "../types.ts";
+| 哪一面 | 跑在哪 | 能做什么 | 样板 |
+|---|---|---|---|
+| 对象层 `src/` | 应用自己的 SES 隔间（0132），拿门面 | 读写记录、存本机数据、调城的服务；没有 DOM、网络、时钟 | `market/bulletin/src/index.ts`、`board.ts` |
+| 共用的类型 `src/model.ts` | 只是类型（和一两个两面都要的常数） | 两面只靠它；不互相引用代码 | `market/bulletin/src/model.ts` |
+| 界面插件 `src/client/` | 页面里，受信的代码，随 pol 发布 | 登记组件、接浏览器的能力 | `market/bulletin/src/client/index.ts`、`market/clock/src/client/index.ts` |
 
-   export const views: Views = {
-     // 应用自己的整页：不写 slot
-     clock: { load: async () => (await import("./view.jsx")).ClockView },
-     // 放进别的视图留的位置：写 slot（那个视图在 places 里声明的名字）和 order
-     // "clock.badge": { slot: "hall.tiles", order: 20, load: async () => (await import("./badge.jsx")).Badge },
-   };
-   ```
+- `npm run build:market` 只打 `src/index.ts`：界面那一面不进应用包，进了就报错（`scripts/build-market.ts`）。
+- 界面插件随页面发布：在 `packages/bundle-page/src/modules.ts` 加一行 `"@pol-market/<应用>/client": () => import("@pol-market/<应用>/client")`。
+- 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/device/src/apps.ts`）。应用起来、交出模型，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的界面代码也不下载。（装载器先导入行的模块、再等行上的 `inject`，`vendor/cordis-loader` 的 `entry.ts`；所以不把每个应用的界面行都放进组合包。）
+- 发布者不是 `pol` 的应用不能交模型：门在 `show` 里拒绝（`packages/device/src/views.ts`）。别人发布的应用照旧交数据树（`ctx.views.register("app.page", …)`），由内核画。
 
-   视图名全仓库唯一。整页的视图名就用应用名。视图要留位置给别的应用，就在自己那一项写 `places: ["<应用>.<位置>"]`，在组件里用 `renderSlot("<应用>.<位置>", {})` 画出来。
-5. 视图组件拿到 `{ os, api, sub, renderSlot }`：`sub` 是地址里应用后面那一截；`api` 是应用交来的；`os` 见下。
-6. V0.2 的应用专用库（只这个应用的视图用的 `src/lib/*.js`）拷进自己的文件夹（`packages/ui/src/views/<应用>/lib/`）。**不要改 `packages/ui/src/v02/`**，也不要往里加文件：缺什么写在交回的报告里。
+## 模型怎么写
 
-### `os`：视图问壳要的
-
-`packages/ui/src/os.ts` 的 `ViewOs`，成员名和答案照 V0.2 的 `OsHandle`：
-
-`app`、`manifest`、`me()`、`name(did, fallback)`、`who(did)`、`seat(did)`、`title()`、`toast(text, bad)`、`go(path)`、`sheet(html, onMount, opts)`、`onBatch(patterns, fn)`、`versionOf(patterns)`、`city`（`now()`、`ready()`、`on(fn)`、`list()`、`get()`、`role(who)`、`can(what, who)`、`members()`、`count()`……）、`circle.on(fn)`。
-
-- `os.go("events/abc")` 是 V0.2 的地址去掉开头的斜线：到装着的 events 应用的 `abc`；没装就去工坊。视图里的 `<a href="/events/abc">` 不用自己接：壳接住同站的链接，按同一条规则走。
-- `os.sheet` 是 V0.2 的底部弹纸，用法不变。
-- `os.city.now()` 是 V0.2 的 `CityView` 形状，由 pol 的 `ctx.city` 填；pol 还不知道的（简介、标志、待领签证、钥匙状态）是空的。
-
-**`os` 上没有的**：`query`、`get`、`record`、`append`、`on`、`take`、`scratch`、`account`、`box`、`detach`、`present`、`meetKey`、`didOf`、`card`、`need`、`view`、`fill`、`offer`、`act`。视图里用到这些的地方，改成调 `api` 上的一个方法，那个方法在逻辑那一侧实现。
-
-## V0.2 的 `index.js` 一分为二
-
-V0.2 的 `index.js` 里混着两种东西：
-
-- **记录的事**（`os.query`、`os.append`、`os.on`、`os.get`、`os.record`、算权限、折叠出列表）→ 进 `market/<应用>/src/`，经 `api` 露出来。
-- **界面的事**（`os.sheet(html, onMount)` 画的纸、碰 DOM、选文件、开相机、`fetch` 第三方、`localStorage`、定时器、`navigator`、`performance`）→ 留在视图这一侧，拷进 `packages/ui/src/views/<应用>/`（比如 `flows.js`），拿 `os` 和 `api` 干活。纸里的 HTML、按钮、文案原样留着。
-
-## 逻辑这一侧（隔间里）
-
-- 隔间里没有 DOM，没有 `fetch`，没有定时器，`Date.now()`、`Math.random()` 不可用。时间用 `ctx.clock.now()`，随机用 `ctx.random.bytes()`。
-- `api` 的形状照 V0.2 那个应用交给视图的那一份：**读的方法同步**，从内存里答（视图在渲染时直接调）；**做的方法异步**；一个 `watch(fn)` 或 `subscribe(fn)`，数据变了就叫，返回取消函数。
-- 数据先全读进内存，`ctx.store.watch({}, reload)` 变了再读；一次只跑一趟读，中途又变了就读完再读一趟（见 `market/bulletin/src/board.ts`）。
-- 记录用 `record(type, schema)`（`@pol/app-kit`）。已有的记录类型和形状不要改；V0.2 有而 pol 还没有的字段、类型，按 pol 现有的写法加，并在清单的 `grants` 里补上。
-- 视图要 V0.2 的记录形状（`{ id, type, by, links, body, at }`）时，用 `@pol/app-kit/views/record` 的 `osRecord(type, item, links)`。
-- V0.2 的 `os.scratch`（只在本机、不同步的草稿和设置）对应 `ctx.data`（`read(type)`、`write(type, key, value)`、`remove(type, key)`）：留在这台设备上，下次打开还在，不发给任何人。Zu 的值没有小数，带小数的整块存成 JSON 文本。
-- 约定文件（`packages/app-kit/src/views/<应用>.ts`）只写普通的类型，不从 `@pol/device`、`@pol/zu` 引入：视图那一侧的类型检查读不了它们。
-- 一条记录还没送到本城：`item.pending`。交给视图，视图用 `packages/ui/src/v02/unsent.tsx` 的 `<Unsent pending />` 标在那一条上。断网时写的东西先留在本机、联上再送，这是 pol 的本分，逻辑里不要因为断网就拒绝写。
-- 原来的 `definePage` 数据页留着不动（没有 React 层的地方还用它），不再往里加东西。
-- 用到的服务写在应用的 `inject` 里；清单（`package.json` 的 `pol`）不改 `name`。
-
-### 文件
-
-位元组经 `ctx.files`（在 `inject` 里写 `files`，清单的 `grants` 里写 `files: { write: ["image/*"] }`）：
-
-- 逻辑里 `const kept = await ctx.files.put(bytes, type)`，立刻存进本机，不等网络；把 `kept.ref` 原样写进记录的内容，记录送到本城以后文件才跟着送。`ctx.files.state(cid)` 是 `pending`、`sent`、`refused`、`absent`。
-- 视图把选好的文件读成 `Uint8Array` 交给 `api` 上的一个方法；缩图、读尺寸这类要 DOM 的事在视图这一侧做（`v02/lib/image.js`）。
-- 视图显示一个文件：`packages/ui/src/v02/file.tsx` 的 `<FileImage os={os} cid={cid} type={type} />`，或 `useFile(os, cid, type)` 拿一个地址给 `<audio>`、`<a>`。底下是 `os.file(cid, type)`。
-
-### 城的服务
-
-AI、语音转写、链接卡片、地理、播客的订阅地址、Social Layer 是城的主机上的服务（`packages/host/SERVICES.md` 有每一种的调用和回答）。逻辑经 `ctx["svc.<名>"].call(调用名, 输入)` 调，回答是一个 map；谁在问由内核替本人签好，逻辑里不碰登录。
-
-- 没有它整个应用就没意义的（助手离不开 `ai`），写进 `inject`：城没开这项服务，应用不启动，工坊在安装前就写「本城未加载…」。
-- 只是其中一个按钮要它的（档案馆的「AI 整理」），写进 `optional`：`inject: { required: [...PAGE_SERVICES, "data"], optional: ["svc.ai"] }`，类型写 `AppContext<必需的, "svc.ai">`。每次用时读 `ctx["svc.ai"]`，是 `undefined` 就是本城现在没有：`api` 上给一个同步的 `canTidy()`，视图照 V0.2 画「本城尚未启用…」，不画按钮。不要把它存在变量里留着用，城开关服务时它会换。
-- 失败时 `call` 抛出带 `word` 的错（同 `err`），`message` 是给人看的句子：`offline`（没联网）、`auth`（要先登录）、`none`（本城没有这一项）、`full`（今天的用量用完了）、`busy`（服务商忙或没配钥匙）等。应用自己留着失败的样子：把 `message` 交给视图显示，按钮还能再按。内核不替服务调用重试，断网时立刻失败。
+模型交给界面的只有两样：**源**和**动作**（`@pol/app-kit` 的 `Model`）。
 
 ```ts
-export const inject = { required: [...PAGE_SERVICES, "data"], optional: ["svc.ai"] } as const;
-type Ctx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
-
-function tidyApi(ctx: Ctx) {
-  return {
-    canTidy: () => ctx["svc.ai"] !== undefined,
-    async tidy(note: string): Promise<{ text?: string; failed?: string }> {
-      const ai = ctx["svc.ai"];
-      if (!ai) return { failed: "本城尚未启用 AI" };
-      try {
-        const { text } = await ai.call("chat", { messages: [{ role: "user", content: `整理成三条要点：${note}` }] });
-        return { text: String(text) };
-      } catch (err) {
-        return { failed: err instanceof Error ? err.message : String(err) };
-      }
-    },
-  };
+// market/bulletin/src/model.ts
+export interface BulletinModel {
+  readonly sources: { readonly board: Source<Board> };
+  post(text: string): Promise<boolean>;
+  takeDown(id: string): Promise<boolean>;
 }
 ```
 
-测试里给假的服务：`start(app, { services: { ai: async (call, input) => ({ text: "…" }) } })`；`device.calls` 是应用调过的每一次，`device.serve("ai", undefined)` 把服务拿走，假的服务里 `throw failure("full")` 演主机说不（`failure` 也从 `@pol/app-kit/testing` 来）。没给的服务：写在 `inject` 里的调用时抛 `none`，写在 `optional` 里的是 `undefined`。
+- **源**用 `@pol/app-kit` 的 `cell(初值)`：`set` 时值没变就不通知；两次变化之间 `getSnapshot()` 是同一个引用。它不依赖别的，隔间里能用。
+- **快照里没变的部分保持同一个引用**，组件用选择器取，没变就不重画。布告栏用 `kept(旧, 新)` 逐部分比，全没变就不 `set`（`market/bulletin/src/board.ts`）。
+- **读记录**走 `ctx.store`，读进内存折成快照。一次只跑一趟读，中途又变了就读完再读一趟（`reading`、`again`）。
+- **重读只读本机**：记录变了（`ctx.store.watch`）引起的重读，城的状态用 `ctx.city.settled()`，不向主机发请求；只有应用起来时的第一趟读可以用 `ctx.city.refresh()`。和主机对齐是同步服务的事。
+- **动作**是异步函数。做不了就抛错，句子用中文原文（`refusal(…)` 或 `new Error("仅协调者可张贴告示")`），由界面插件包一层翻译（`withSaid`）。
+- **本地优先**：断网时照样能写，记录先存本机，没送到的带 `pending`，界面标「未发送」。不要因为断网就拒绝写。
+- **磁贴**上的数和点由模型的 `tile` 源给（`{ waiting, label, unread }`），没有就不写；React 层把它放到桌面的磁贴上。
+- 交出去：`ctx.views.show("<应用>", 模型)`。门在应用自己的纤程上把它提供成 Cordis 服务 `model.<应用>`（和城的服务 `svc.<名>` 同样的起名），应用卸了就没了。
 
-### 现在还没有的
+## 界面插件怎么写
 
-下面几样内核和主机还在做。用到的地方，**界面原样留着**，`api` 上的方法照约定写出来，实现里抛 `@pol/app-kit` 的 `notYet("files are not carried yet")`：括号里的话留给读代码的人，本人读到的是「暂不支持此操作」。并写进报告。不要造假数据，不要悄悄删掉入口。
+界面插件是普通的 Cordis 插件，照 dsh 的写法：`./client` 出口只导出 `inject` 和 `apply`（命名导出，不加默认导出）。
 
-- 人的资料卡（头像、简介）、认识的人（`os.circle` 的大部分）。
-- V0.2 服务器上还没搬到城的服务里的几样：网页截图、按链接代取图片、AI 画纪念章。
-- 应用之间的能力调用（`os.offer`、`os.act`）、化名（`os.alias`）、给自己看的盒子（`os.box`）。
+```ts
+// market/bulletin/src/client/index.ts
+export const inject = ["slots", "model.bulletin"];
 
-## 文字
+export function apply(ctx: Context): void {
+  const model = ctx["model.bulletin"];
+  const actions = withSaid({ post: model.post, takeDown: model.takeDown }, "bulletin");
+  const face = (): BulletinFace => ({ hooks: model.sources, post: actions.post, takeDown: actions.takeDown });
+  ctx.slots.inject("main", () =>
+    ctx.slots.register({ name: "main", key: "bulletin", locale: "bulletin", inject: face }, BulletinPage),
+  );
+}
+```
 
-`t("中文原文")` 一个字都不要改，`domain("<应用>")` 的域名也不改：15 门语言包按「域 + 原文」查译文，改了就查不到。新加的句子可以直接写，没有译文时显示原文。
+- 登记进 `main`，键是应用的短名（dsh 的 `ui-layout` 的主区，按键分派）。叠在上面的东西登记进 `shell.overlay`。不往 `root` 登记。
+- `inject()` 返回的对象里，`hooks` 下的每个源变成组件的钩子 `use<名字>(选择器)`，其他成员原样给组件。
+- **浏览器能力放在 `apply` 里**（dsh 的「界面适配器」那一层）：`fetch`、`localStorage`、`navigator.connection`、`performance`、下载文件、剪贴板、相机和麦克风。做成源和动作交给组件。水钟的测网络、记这一次打开、导出、复制都在这里（`market/clock/src/client/index.ts`），组件只调 `probe()`、`exportJson()`。
+- 应用自己的位置（留给别的应用填的）在登记时的 `children` 里声明，名字 `<应用>.<位置>`，类型写进 `src/model.ts`（`SlotMap` 的声明合并）。声明了就得画，不画编译不过。
 
-逻辑那一侧没有语言包：`api` 的方法抛错时写中文原文，`throw new Error("仅评委可评分")`；句子里有值的用 `@pol/app-kit` 的 `refusal("常用地点最多 {n} 个", { n })`。视图拿到的 `api` 是壳包过一层的（`src/said/`）：抛出来的话先按应用自己的域、再按 `os`、V0.2 服务器的回话、pol 自己的话（`pol-said`）查译文，视图照旧显示 `x.message`。不在 V0.2 语言包里的新句子要在 `src/v02/l10n/added.json` 里补英文。不要抛英文、记录种类、「pol has no …」给人看。
+## 组件能拿到哪些 props
 
-## 测试和检查
+组件是只拿 props 的函数组件，`.tsx`，过仓库根的严格设置。props 的类型不手写，用 `@pol/ui` 的 `MainProps<登记的 inject 返回的类型, "<域>">`（dsh 的 `ComposedProps`）：
 
-- 逻辑：`market/<应用>/test/*.test.ts`，用 `@pol/app-kit/testing`。
-- 视图：`packages/ui/test/views/<应用>.test.tsx`，开头写 `// @vitest-environment happy-dom`；语言钉成原文，照 `packages/ui/test/ui.test.tsx` 的 `vi.hoisted` 那一行。直接画视图组件（从 `VIEWS.get("<视图名>")` 取，用 `react-dom/client`），`os` 用 `packages/ui/src/testing.ts` 的 `standInOs({ … })`，只给测试要看的那几样；不要引入 `UiService`、`@pol/device`。至少测：画得出来、主要的读法对、一个主要动作走到了 `api`。
-- 交回之前在自己的工作树里跑，全过才算完：
+| 哪一份 | 有什么 | 谁给 |
+|---|---|---|
+| 标准钩子和动作 | `useMe`（本机的人）、`useCity`（这座城）、`useApps`（装着的应用，名字已按本人的语言）、`useLink`（到主机的路）；按键的 `useName(did)`、`useFile(cid, 媒体类型)`；动作 `go(地址)`、`toast(句子, 坏消息?)` | React 层经 `ctx.slots.provideRoot`（`packages/ui/src/standard.ts`），每个组件都有 |
+| 位置的主人给的 | `sub`：地址里应用后面那一截 | 根 |
+| 自己的源和动作 | `useBoard(选择器)`；`post`、`takeDown` | 登记时的 `inject` |
+| 文字 | `t` | 登记时的 `locale` |
+| 界面状态 | `useStore`、`actions` | 登记时的 `store`（要的才写） |
+| 画子位置 | `renderSlot` | 登记时的 `children`（声明了的才有） |
 
-  ```
-  npx biome check --write market/<应用> packages/app-kit/src/views packages/ui/src/views/<应用> packages/ui/test/views
-  npm run typecheck
-  npx vitest run market/<应用> packages/ui packages/app-kit
-  npm run build:market && npm run check:market
-  ( cd apps/web && npx vite build )
-  ```
+- 钩子按要读的东西分：一条记录变了，只有读它的组件重画。不要在组件里 `useEffect` 订阅、`watch`、`onBatch`，也不要用 `useSyncExternalStore`（只在 `@pol/ui` 里）。
+- 组件里不出现 `ctx`、服务对象、`os`；不查页面（要一个节点用 `ref`）；不拼 HTML。
+- 子组件照样只拿 props：父组件把钩子、动作、`t` 往下传（`market/bulletin/src/client/page.tsx` 的 `BoardPart`、`Note`）。
+- 返回桌面的按钮：`<button type="button" className="home" data-home aria-label={t("返回桌面")}><Chevron /></button>`，根接住 `data-home`。页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`。
 
-- 继承来的代码（`packages/ui/src/v02/`、`packages/ui/src/views/*/`）有自己的规矩：`.js`、`.jsx` 不格式化、不检查类型；`.ts`、`.tsx` 用 `packages/ui/tsconfig.json`（严格，但没有 `noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`），从 `.js` 引入的东西当 `any`。约定和逻辑用仓库根的严格设置。
+## 弹层、文字、文件
+
+- **弹层**用部件库（现在在 `packages/ui/src/v02/ui/`，之后是 `@pol/ui-kit`）的 React 部件，开关是状态：`@pol/ui/kit` 的 `Sheet`（`open`、`onOpenChange`、`title`、`actions`）。水钟的「清空本机记录？」和导出的复制纸都是它（`market/clock/src/client/page.tsx` 的 `Clear`、`Copy`）。不写 `os.sheet(html)`。
+- **文字**都过 `t`。中文原文一个字不改，域名不改：15 门语言包按「域 + 原文」查。域里没有的句子，`t` 再查共用的词（V0.2 的 `os` 域，dsh 的 `common`）。新句子在 `packages/ui/src/v02/l10n/added.json` 补英文。换语言时组件拿到新的 `t`，树不卸，打了一半的字还在。
+- **日期、数字**用 `@pol/ui/kit` 的 `fmt`；活动的时间和时区用 `zoneSuffix`（布告栏的 `src/client/time.ts`）。
+- **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
+- **没送到的记录**：`@pol/ui/kit` 的 `<Unsent pending={…} />`。
+- **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
+
+`@pol/ui/kit` 是这一期给界面插件的入口（`Sheet`、`Unsent`、`Chevron`、`fmt`、`zoneSuffix`、`withSaid`、`PAGE_VERSION`），转出部件库（现在在 `packages/ui/src/v02/ui/`，之后是 `@pol/ui-kit`）和 React 层的几样；部件库搬家以后，样板的引入统一换过去。
+
+## 测试怎么写
+
+| 测什么 | 怎么测 | 样板 |
+|---|---|---|
+| 模型 | `@pol/app-kit/testing`：`start(应用)` 起一台测试设备，`device.model<模型>("<应用>")` 拿到模型，读源、调动作；`device.settle()` 等读完；`seed` 放记录，`online(false/true)` 断网和恢复；重读不问主机：`vi.spyOn(device.ctx.city, "refresh")` | `market/bulletin/test/board.test.ts`、`market/clock/test/log.test.ts` |
+| 组件 | `@pol/ui/testing`：`standardKit()` 给标准钩子，`hookOf(源或值)` 给自己的钩子；用 `react-dom/client` 画，假的动作记下被叫了什么 | `market/bulletin/test/page.test.tsx` |
+| 每一屏和旧的一样 | 迁之前给每一屏存一份同样假数据下的 HTML（`test/screens/*.html`，数据在 `screens/data.ts`），迁之后画出来比，逐字相等 | `market/bulletin/test/screens.test.tsx`、`market/clock/test/screens.test.tsx` |
+| 界面插件 | 在根上起 `ViewService`、渲染器、`locale`、`UiService`，应用经门交模型，插件起来、登记进 `main`；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
+| 组合 | 经装载器起 `page` profile，应用照工坊打包、以 `pol` 发布者装上：装上就画出来，卸掉就消失；断网时照样打开、能写、标出没送到的 | `apps/cli/test/samples.test.tsx` |
+
+视图测试的文件开头写 `// @vitest-environment happy-dom`，语言钉成原文：`vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])))`。和时间有关的屏幕对照钉 `process.env.TZ = "UTC"`。
+
+交回之前在自己的工作树里跑 `npm run verify`（格式、两套类型检查、启动入口、`check:ui`、`check:market`、全部测试），再在 `apps/web` 下 `npx vite build`。
+
+## 迁一个旧应用的七步
+
+旧写法：组件拿 `{ os, api }`，用 `useTick` 自己订阅，`os.sheet(html)` 拼弹纸，代码分在 `market/<应用>/`、`packages/app-kit/src/views/<应用>.ts`、`packages/ui/src/views/<应用>/` 三处。迁成上面的写法：
+
+1. **写 `src/model.ts`**：模型的源、动作、留出的位置的类型，和 `declare module "cordis"` 里的 `"model.<应用>"`。样板：`market/bulletin/src/model.ts`、`market/clock/src/model.ts`。
+2. **模型**：把「同步读法加 `watch`」改成源（`cell`），重读只读本机；删掉 `definePage` 数据页。`ctx.views.show` 交出模型。样板：`market/bulletin/src/board.ts`、`market/clock/src/log.ts`。
+3. **界面**：在 `src/client/` 里写成只拿 props 的 `.tsx`，`index.ts` 导出 `inject`、`apply`。标签、类名、文案照原来的；`os.sheet(html)` 和 `flows.js` 改成部件；`useTick`、`useFacts` 改成钩子；浏览器能力搬进 `apply`；样式文件原样搬过来；在 `packages/bundle-page/src/modules.ts` 加一行。样板：`market/bulletin/src/client/`、`market/clock/src/client/`。
+4. **对照**：动手之前，先用旧视图给每一屏存一份 HTML（同一份假数据），迁之后比。弹纸从拼 HTML 改成部件，结构会变，比的是字和按钮。样板：`market/*/test/screens/`。
+5. **测试**：模型的测试驱动模型；视图的测试传假的源；界面插件的测试；组合测试里装、卸各一条，断网一条。样板见上一节。
+6. **删掉**旧的：`packages/ui/src/views/<应用>/`、`packages/app-kit/src/views/<应用>.ts`，和 `scripts/check-ui-exempt.json` 里这个应用的行（这张表只许减）。
+7. **浏览器里看**：手机和电脑两种宽度、明暗两套各看一遍；装、卸各一次；换一次语言；断网打开。
+
+## 还没迁的视图
+
+`packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `city.app`，拿 `{ os, api }`（`src/os.ts`）。根画一页时先看 `main` 里有没有这个应用，没有才画 `city.app` 里的旧视图。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
 
 ## 版本和提交
 
-- 应用自己的版本只加最后一位（`market/<应用>/package.json`），`CHANGELOG.md` 加一条。
-- 提交信息是英文的一句话，说清做了什么。不加署名行。只提交到自己的分支，不推送，不部署，不碰主检出。
-- 要新的 npm 包：用 V0.2 `package.json` 里的同一个版本，精确版本装进 `@pol/ui`（`npm install -w @pol/ui --save-exact <包>@<版本>`），并写进报告。
+- 改了哪个包，哪个包的版本升最后一位，`CHANGELOG.md` 顶上记一条（0138）。应用的版本在 `market/<应用>/package.json`。
+- 提交信息是英文的一句话，说清做了什么。不加署名行。
+- 要新的 npm 包：精确版本装进用它的包，并写进报告。
 
 ## 交回的报告
 
-写清四件事：做到了什么（哪些屏、哪些动作和 V0.2 一样）；哪些没做到、为什么；用到了哪些「现在还没有的」；动了自己三处以外的哪些文件（应该没有）。
+写清：做到了什么、怎么核对的；没核对的；动了自己范围以外的哪些文件。
