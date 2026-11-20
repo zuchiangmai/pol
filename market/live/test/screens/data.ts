@@ -22,7 +22,7 @@ export const ME = "did:zu:mememememememememe";
 export const HOST = "did:zu:hosthosthosthosthost";
 export const ADA = "did:zu:adaadaadaadaadaada";
 export const BOB = "did:zu:bobbobbobbobbobbobbo";
-const CAROL = "did:zu:carolcarolcarolcaro";
+export const CAROL = "did:zu:carolcarolcarolcaro";
 
 /** Names the device knows; anyone else is called by the end of their DID. */
 export const NAMES: Readonly<Record<string, string>> = { [HOST]: "主办方", [ADA]: "阿达", [BOB]: "鲍勃", [ME]: "我" };
@@ -168,6 +168,9 @@ export function stateOf(e: LiveEvent, shape: Shape = {}): LiveState {
   const says = shape.quiet ? [] : (SAYS.get(e.id) ?? []);
   return { says: new Map(says.map((x) => [x.id, x])) };
 }
+
+/** One event's thoughts, hidden or not. */
+export const thoughtsOf = (e: LiveEvent, shape: Shape = {}): readonly Thought[] => (shape.quiet ? [] : (SAYS.get(e.id) ?? []));
 
 /** The checked summary of the room; null when there is none. */
 export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {

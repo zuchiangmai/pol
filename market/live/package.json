@@ -15,7 +15,8 @@
     "desk": false
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
   },
   "devDependencies": {
     "@pol/app-kit": "*"
