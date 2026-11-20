@@ -1,6 +1,6 @@
 {
   "name": "@pol/pub",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "pub: a cache of a city's public data organized into facts. It folds the city's public log in the city's order, keeps the city's offices as the log goes, and runs app-kit's shared methods on each record; nothing it works out is signed or written to a log.",
