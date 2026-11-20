@@ -37,7 +37,10 @@ export function apply(ctx: Context): void {
   const recorder = recorderOf({
     model: actions,
     desk: model.sources.desk,
-    say: (text, bad) => ctx.layout.toast(text, bad),
+    say: (text, bad) => {
+      // A take ended as the plugin goes is kept all the same; its line is said only while the page's layout is there.
+      ctx.get("layout", false)?.toast(text, bad);
+    },
     t: ctx.locale.bind("tape") as Say,
   });
   ctx.effect(() => recorder.dispose, "tape.recorder");
