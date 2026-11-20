@@ -19,7 +19,7 @@ export const WORDS: CityWords = {
   os: domain("os"),
   kernel: domain("kernel"),
   passport: domain("passport"),
-  polPassport: domain("pol-passport"),
+  "pol-passport": domain("pol-passport"),
 };
 /** The shell's own words, as the locale binds them for the parts (pol-shell, then V0.2's shared ones). */
 export const T = domain("pol-shell");

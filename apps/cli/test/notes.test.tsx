@@ -132,7 +132,9 @@ test("with no network a note written at /notes is in the list at once and says i
   (app.querySelector(".v2page .acts button") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(app.querySelector(".records li div")?.textContent).toBe("断网时写的"), { timeout: 5000 });
   expect(app.querySelector(".records .unsent")?.textContent).toContain("未发送");
-  expect((app.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+  // The box is emptied once the write has resolved, which may come after the list has the note (the store tells the
+  // list first when the page is busy).
+  await vi.waitFor(() => expect((app.querySelector("textarea") as HTMLTextAreaElement).value).toBe(""));
   expect(await ctx.get("store")?.query({ type: "pol/note", by: ME })).toMatchObject([{ body: { text: "断网时写的" }, pending: true }]);
 
   // The row unloaded: 日志's address leads nowhere, and nothing draws it.

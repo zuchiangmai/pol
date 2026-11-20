@@ -88,7 +88,7 @@ export function CitySheetView(props: CitySheetProps): ReactNode {
         <p className="city-sheet-note">{note}</p>
       )}
       <Cities {...props} />
-      {waiting ? <p className="city-sheet-note">{words.polPassport("申请已发送，等待协调者准入")}</p> : null}
+      {waiting ? <p className="city-sheet-note">{words["pol-passport"]("申请已发送，等待协调者准入")}</p> : null}
     </Sheet>
   );
 }

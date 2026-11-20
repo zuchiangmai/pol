@@ -27,7 +27,7 @@ export function apply(ctx: Context): void {
     os: domain("os"),
     kernel: domain("kernel"),
     passport: domain("passport"),
-    polPassport: domain("pol-passport"),
+    "pol-passport": domain("pol-passport"),
   };
   const mark: CityMarkFace = {
     hooks: { mark: model.sources.mark },

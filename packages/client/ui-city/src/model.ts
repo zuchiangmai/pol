@@ -137,7 +137,7 @@ export interface CityWords {
   readonly os: Say;
   readonly kernel: Say;
   readonly passport: Say;
-  readonly polPassport: Say;
+  readonly "pol-passport": Say;
 }
 
 /** What the factories city.bar, city.line and city.button are handed (client/index.ts): the mark, and the two moves. */
