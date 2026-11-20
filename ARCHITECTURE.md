@@ -389,7 +389,7 @@ Zu 记录是唯一的真相。
 | `@deepseek-ai/dsh-client-ui-renderer` | 把插槽接到 React 上。全程序只有这一处把 `ctx` 和 React 连起来 |
 | `@deepseek-ai/dsh-client-store` | 放在 React 之外的状态存储（Zustand 加 Immer），只给「取快照」和「订阅」 |
 
-它们要的 Cordis 给的是 pol 自己收的那一份（`packages/ui/src/dsh.ts`）。dsh 的基础部件和停靠布局还没有接。
+它们要的 Cordis 给的是 pol 自己收的那一份（`packages/ui/src/dsh.ts`，全仓库只有这个文件引入 dsh 的包）。类型也用 dsh 自己的：两份 tsconfig 把 `@deepseek-ai/cordis` 指到 `vendor/cordis`，所以 `ctx.slots` 的类型就是 dsh 的 `SlotRegistry`，pol 的插槽经声明合并进 dsh 的 `SlotMap`（`dsh.ts`），登记时插槽名、子插槽、注入面和组件的 props 都由编译器核对。随 pol 来的 V0.2 视图例外：它们的位置写在各自的 `index.ts` 里，props 是 V0.2 的，经 `service.ts` 里一个不核对的面登记。dsh 的基础部件和停靠布局还没有接。
 
 规矩照 dsh：
 

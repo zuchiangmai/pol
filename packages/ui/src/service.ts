@@ -29,6 +29,7 @@ import { withSaid } from "./said/index.ts";
 import { backdrop } from "./v02/lib/sheet-core.js";
 import { VERSION } from "./version.ts";
 import { VIEWS } from "./views/index.ts";
+import type { ViewComponent } from "./views/types.ts";
 import { appTitle } from "./words.ts";
 
 declare module "cordis" {
@@ -47,6 +48,22 @@ export interface Place {
   to(path: string): void;
   /** Back to the desktop. */
   home(): void;
+}
+
+/** A view that came with pol, as it is put into dsh's registry: its place, the places it leaves, and its inject face. */
+interface ViewRegistration {
+  readonly name: string;
+  readonly key?: string;
+  readonly id?: string;
+  readonly order?: number;
+  readonly children?: Readonly<Record<string, { readonly kind: "list"; readonly scope: "root" }>>;
+  readonly inject: () => object;
+}
+
+/** dsh's registry as the views that came with pol meet it: by names known only at run time. */
+interface ViewRegistry {
+  register(options: ViewRegistration, component: ViewComponent): () => void;
+  inject(slot: string, callback: () => () => void): () => void;
 }
 
 interface Entry {
@@ -201,10 +218,10 @@ export class UiService extends Service {
         },
         inject: () => ({ hooks: { shown } }),
       },
-      Root as never,
+      Root,
     );
     registry.inject("city.overlay", () =>
-      registry.register({ name: "city.overlay", id: "toast", order: 1000, inject: () => ({ hooks: { said } }) }, Toast as never),
+      registry.register({ name: "city.overlay", id: "toast", order: 1000, inject: () => ({ hooks: { said } }) }, Toast),
     );
 
     // The words (the interface kernel loads V0.2's language packs): when they arrive, or the language changes,
@@ -246,7 +263,7 @@ export class UiService extends Service {
         };
         const face = { node: wrap, first };
         const off = registry.inject("city.overlay", () =>
-          registry.register({ name: "city.overlay", id, order: 100 + sheetCount, inject: () => face }, SheetHost as never),
+          registry.register({ name: "city.overlay", id, order: 100 + sheetCount, inject: () => face }, SheetHost),
         );
         const dispose = (): void => {
           sheets.get(plugin)?.delete(dispose);
@@ -465,6 +482,10 @@ export class UiService extends Service {
 
     // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
     // the app's own page into city.app under the app's name, any other into the place it names. It comes out with the app.
+    // A view's place and the places it leaves are named in its folder's index.ts, and its props are V0.2's (views/
+    // types.ts, checked under the views' own settings): names and props the registry's checks cannot see, so the
+    // views reach it through this one face, unchecked.
+    const views = registry as unknown as ViewRegistry;
     const pol = ctx.views as ViewService;
     const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;
     // A view that came with pol is drawn only for an app that came with pol: a row of pol's own tree (no installed
@@ -500,7 +521,7 @@ export class UiService extends Service {
         // api's methods throw is said in the person's words (said/index.ts).
         const face = { os: osFor(s.plugin), api: withSaid(s.api, s.plugin) };
         const children = Object.fromEntries((view.places ?? []).map((name) => [name, { kind: "list", scope: "root" }] as const));
-        const options = {
+        const options: ViewRegistration = {
           ...(page ? { name: "city.app", key: s.plugin } : { name: view.slot as string, id: key, order: view.order ?? 0 }),
           ...(view.places?.length ? { children } : {}),
           inject: () => face,
@@ -508,7 +529,7 @@ export class UiService extends Service {
         let registered: (() => void) | undefined;
         let gone = false;
         view.load().then((component) => {
-          if (!gone) registered = registry.inject(options.name, () => registry.register(options, component as never));
+          if (!gone) registered = views.inject(options.name, () => views.register(options, component));
         }, warn);
         const off = (): void => {
           gone = true;

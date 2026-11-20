@@ -4,15 +4,36 @@
 // for React, the slot registry and Cordis. pol has no such table, so this file
 // stands in for it once: it takes the factory and gives it pol's own modules.
 // The Cordis it gets is pol's (vendor/cordis), not dsh's fork (zumind 0109).
+//
+// The types are dsh's own: the tsconfigs map `@deepseek-ai/cordis` to pol's
+// Cordis, so `ctx.slots` is dsh's SlotRegistry and `ctx.uiRenderer` its mount
+// face, and pol's slots merge into dsh's SlotMap here. This is the one file
+// in pol that imports dsh's packages.
 
+import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-store";
+import type * as Client from "@deepseek-ai/dsh-client-ui-renderer/client";
+import type { PropsRenderSlots, SlotMap } from "@deepseek-ai/dsh-client-ui-slots";
 import * as slots from "@deepseek-ai/dsh-client-ui-slots";
-import type { Context } from "cordis";
 import * as cordis from "cordis";
 import type { ReactNode } from "react";
 import * as react from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as reactDom from "react-dom";
 import * as reactDomClient from "react-dom/client";
+
+export type { SlotRegistry, UiRendererService as UiRenderer } from "@deepseek-ai/dsh-client-ui-renderer/client";
+export type { LocaleFace, SlotScopeAdapter } from "@deepseek-ai/dsh-client-ui-slots";
+
+declare module "@deepseek-ai/dsh-client-ui-slots" {
+  interface SlotMap {
+    /** An app's own page, under the app's name; the owner says where in itself the app is. */
+    "city.app": { kind: "keyed"; scope: "root"; owner: { readonly sub: string } };
+    /** What lies over every page: the line at its foot, the sheets. */
+    "city.overlay": { kind: "list"; scope: "root" };
+    /** A resident's public page (/@name): their name, and the page within their site. */
+    "shell.person": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
+  }
+}
 
 /** A source as dsh's renderer binds one to a component's hook: a snapshot, and word that it changed. */
 export interface Source<T> {
@@ -21,59 +42,16 @@ export interface Source<T> {
 }
 
 /** The hook a component gets for a source named in `inject().hooks`: `use<Name>(pick)`. */
-export type SourceHook<T> = <R>(pick: (value: T) => R) => R;
+export type SourceHook<T> = SnapshotSelectorHook<T>;
 
-/** What a component with declared children draws them with. */
-export type RenderSlot = (name: string, owner?: object, options?: { entryKey?: string; fallback?: ReactNode }) => ReactNode;
+/** What a component that declared these children draws them with. */
+export type RenderSlotOf<S extends keyof SlotMap & string> = PropsRenderSlots<S>["renderSlot"];
 
 /**
- * dsh's slot registry, as far as pol uses it. Its own types check every slot
- * against a table merged in by declaration; pol's slots are few and named
- * here, so the registry is used through this narrower face.
+ * What a view that came with pol (views/) draws the places it left with. Its places are named in its folder's
+ * index.ts, data the compiler does not see, and its props are V0.2's: so this one is not narrowed to them.
  */
-export interface Registry {
-  register(
-    options: {
-      readonly name: string;
-      readonly key?: string;
-      readonly id?: string;
-      readonly order?: number;
-      readonly children?: Readonly<Record<string, { readonly kind: string; readonly scope: string }>>;
-      readonly inject?: () => object;
-    },
-    component: (props: never) => ReactNode,
-  ): () => void;
-  /** Runs `callback` once `slot` is declared, and again whenever it is declared anew. */
-  inject(slot: string, callback: () => () => void): () => void;
-  /** Says what a scope other than the root is bound to. dsh's renderer wraps the whole tree in its session scope. */
-  installScope(scope: "session", adapter: { readonly current: Source<object>; bindingSource(): Source<object> }): void;
-  /** Installs the words: an entry registered with `locale` gets that domain's `t`, anew whenever the revision moves. */
-  installLocale(face: LocaleFace): void;
-  /** Calls `listener` when an entry crashes while drawing; what it returns stops that. */
-  onEntryError(
-    listener: (
-      key: string,
-      registration: { readonly registrant?: string | undefined },
-      error: unknown,
-      info: { abdicated: boolean },
-    ) => void,
-  ): () => void;
-}
-
-/** The words, as dsh's renderer reads them: a domain's `t`, and a revision that moves when the words change. */
-export interface LocaleFace extends Source<{ readonly revision: number }> {
-  bind(domain: string): (source: string, values?: Readonly<Record<string, unknown>>) => string;
-}
-
-export interface UiRenderer {
-  /** Draws the registered root into `container`; what it returns takes it away. */
-  mount(container: HTMLElement): () => void;
-}
-
-interface DshRenderer {
-  /** Provides `slots` (the registry) and `uiRenderer` on the context it is given. */
-  apply(ctx: Context): void;
-}
+export type RenderSlot = (name: string, owner?: object, options?: { entryKey?: string; fallback?: ReactNode }) => ReactNode;
 
 interface Registration {
   readonly id: string;
@@ -111,8 +89,8 @@ try {
 }
 if (!taken) throw new Error("dsh's renderer did not register itself");
 
-/** dsh's renderer plugin. */
+/** dsh's renderer plugin: `apply(ctx)` provides `slots` (the registry) and `uiRenderer` on the context it is given. */
 export const renderer = taken.factory((specifier) => {
   if (Object.hasOwn(given, specifier)) return given[specifier];
   throw new Error(`dsh's renderer asked for ${specifier}, which pol does not give it`);
-}) as DshRenderer;
+}) as typeof Client;

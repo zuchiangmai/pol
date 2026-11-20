@@ -8,17 +8,10 @@
 
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import type { Context } from "cordis";
-import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
+import { renderer, type SlotScopeAdapter } from "./dsh.ts";
 import { bootL10n } from "./v02/l10n/load.js";
 import { domain } from "./v02/lib/i18n.js";
 import { VERSION } from "./version.ts";
-
-declare module "cordis" {
-  interface Context {
-    slots: Registry;
-    uiRenderer: UiRenderer;
-  }
-}
 
 export const name = "ui-kernel";
 export const inject: string[] = [];
@@ -29,12 +22,13 @@ const WORDS = "sibian:l10n";
 // dsh's renderer wraps everything in its session scope. A city has no session in dsh's sense, so the scope is
 // always unbound, as in V0.2 (sibian-os src/system/scope.js): slots work, and a session-scoped place gets nothing.
 const ABSENT = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: {} });
-const UNBOUND = { getSnapshot: () => ABSENT, subscribe: () => () => {} };
+const UNBOUND: SlotScopeAdapter["current"] = { getSnapshot: () => ABSENT, subscribe: () => () => {} };
 
 export function apply(ctx: Context): void {
   renderer.apply(ctx);
   // Not strictly: this plugin's own fiber is still starting, and a strict get answers only for a fiber that has started.
-  const slots = ctx.get("slots", false) as Registry;
+  const slots = ctx.get("slots", false);
+  if (!slots) throw new Error("dsh's renderer did not provide slots");
   const log = ctx.logger("ui");
   slots.installScope("session", { current: UNBOUND, bindingSource: () => UNBOUND });
 

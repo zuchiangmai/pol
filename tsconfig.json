@@ -16,7 +16,8 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": { "@deepseek-ai/cordis": ["./vendor/cordis/lib/index.d.ts"] }
   },
   "include": [
     "apps/*/src",

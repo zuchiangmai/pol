@@ -4,7 +4,7 @@
 // what it shows through a hook the renderer made from a source.
 
 import { Fragment, type ReactNode } from "react";
-import type { RenderSlot, SourceHook } from "./dsh.ts";
+import type { RenderSlotOf, SourceHook } from "./dsh.ts";
 
 /** Which app's view is on the page, and where in itself that app is. No app: an empty name. */
 export interface Shown {
@@ -16,7 +16,10 @@ export interface Shown {
   readonly words: number;
 }
 
-export function Root({ useShown, renderSlot }: { useShown: SourceHook<Shown>; renderSlot: RenderSlot }): ReactNode {
+/** The slots the root declares and draws. */
+export type RootSlots = "city.app" | "city.overlay" | "shell.person";
+
+export function Root({ useShown, renderSlot }: { useShown: SourceHook<Shown>; renderSlot: RenderSlotOf<RootSlots> }): ReactNode {
   const shown = useShown((value) => value);
   return (
     <>

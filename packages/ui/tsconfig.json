@@ -12,7 +12,8 @@
     "strict": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "types": ["vite/client", "node"]
+    "types": ["vite/client", "node"],
+    "paths": { "@deepseek-ai/cordis": ["../../vendor/cordis/lib/index.d.ts"] }
   },
   "include": ["src/env.d.ts", "src/v02", "src/views", "test/views"]
 }
