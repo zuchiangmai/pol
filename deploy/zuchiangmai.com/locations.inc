@@ -11,7 +11,7 @@
 # redirects never sends "http" here; one that sets no header is not
 # affected.
 if ($http_x_forwarded_proto = "http") {
-    return 301 https://zuchiangmai.com$request_uri;
+    return 301 https://$host$request_uri;
 }
 
 # Redirects (/log, a directory without its slash) say only the path. nginx

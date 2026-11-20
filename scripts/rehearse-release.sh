@@ -165,6 +165,7 @@ coordinator=$(cd "$root" && "$node_bin" scripts/release-smoke.ts identity "$tmp/
 cat >"$tmp/values.env" <<EOF
 # Throwaway values for the rehearsal; the operator's real ones live outside the repository.
 DID_DIRECTORY=$directory
+SITE=https://zuchiangmai.com
 CITY_NAME=rehearsal
 FIRST_COORDINATOR_DID=$coordinator
 EOF

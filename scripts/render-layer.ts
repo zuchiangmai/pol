@@ -1,10 +1,12 @@
 // Fills the placeholders of a deployment's layer (deploy/<machine>/layer.json)
 // with the operator's values, and prints the layer pol starts with.
 //
-//   node scripts/render-layer.ts <layer.json> <values.env> [--local] [--create-city]
+//   node scripts/render-layer.ts <layer.json> <values.env> [--local] [--create-city] [--site <origin>]
 //        [--port <n>] [--data <dir>] [--origin <url>] [--devdir <port>]
 //
-// A placeholder is a whole JSON string "<NAME>". The values file has lines
+// A placeholder is a whole JSON string "<NAME>", or <SITE> at the start of a
+// string ("<SITE>/login"): the site's origin, from --site or else the values
+// file's SITE. The values file has lines
 // NAME=value (blank lines and # comments are skipped); it is the operator's,
 // kept outside the repository. A value standing for a list item (an entry of
 // `appoint`) may hold several, separated by commas, or none (empty). Every placeholder must
@@ -36,6 +38,8 @@ import { parseArgs } from "node:util";
 import { parseLayer } from "@pol/boot";
 
 const PLACEHOLDER = /^<([A-Z][A-Z0-9_]*)>$/;
+/** The site's origin; it may start a string, with a path after it. */
+const SITE = "<SITE>";
 
 function readValues(file: string): Map<string, string> {
   const values = new Map<string, string>();
@@ -72,6 +76,8 @@ function shapeProblem(name: string, value: string, local: boolean): string | und
     }
     case "FIRST_COORDINATOR_DID":
       return value.split(",").every((did) => /^did:zu:[a-z2-7]{24}$/.test(did.trim())) ? undefined : "must be did:zu DIDs, comma-separated";
+    case "SITE":
+      return /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(value) ? undefined : "must be an origin (scheme, host, port)";
     case "CITY_NAME":
       return value.length <= 64 ? undefined : "is longer than 64 characters";
     case "V02_CITY":
@@ -86,6 +92,16 @@ function shapeProblem(name: string, value: string, local: boolean): string | und
 
 function render(value: unknown, values: Map<string, string>, local: boolean, missing: Set<string>): unknown {
   if (typeof value === "string") {
+    if (value.startsWith(SITE)) {
+      const site = values.get("SITE");
+      if (site === undefined) {
+        missing.add("SITE");
+        return value;
+      }
+      const problem = shapeProblem("SITE", site, local);
+      if (problem !== undefined) throw new Error(`SITE ${problem}`);
+      return site + value.slice(SITE.length);
+    }
     const name = PLACEHOLDER.exec(value)?.[1];
     if (name === undefined) return value;
     const filled = values.get(name);
@@ -162,6 +178,7 @@ function main(): void {
     options: {
       local: { type: "boolean" },
       "create-city": { type: "boolean" },
+      site: { type: "string" },
       port: { type: "string" },
       data: { type: "string" },
       origin: { type: "string" },
@@ -171,19 +188,20 @@ function main(): void {
   const [layerFile, valuesFile] = positionals;
   if (layerFile === undefined || valuesFile === undefined) {
     console.error(
-      "usage: render-layer.ts <layer.json> <values.env> [--local] [--create-city] [--port <n>] [--data <dir>] [--origin <url>] [--devdir <port>]",
+      "usage: render-layer.ts <layer.json> <values.env> [--local] [--create-city] [--site <origin>] [--port <n>] [--data <dir>] [--origin <url>] [--devdir <port>]",
     );
     process.exit(2);
   }
   const missing = new Set<string>();
   const values = readValues(valuesFile);
+  if (flags.site !== undefined) values.set("SITE", flags.site);
   const layer = solaPatches(importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values), values);
   let out = render(layer, values, flags.local === true, missing) as {
     source: string;
     patches: Patch[];
   };
   if (missing.size > 0) throw new Error(`no value for ${[...missing].join(", ")} in ${valuesFile}`);
-  if (JSON.stringify(out).match(/"<[A-Z][A-Z0-9_]*>"/)) throw new Error("a placeholder is left in the layer");
+  if (JSON.stringify(out).match(/"<[A-Z][A-Z0-9_]*>/)) throw new Error("a placeholder is left in the layer");
 
   const data = flags.data;
   if (data !== undefined) {

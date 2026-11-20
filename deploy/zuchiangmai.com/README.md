@@ -81,14 +81,14 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<DID_DIRECTORY>` | 正式 did:zu 目录的 https 源；页面构建和主机都用它 | `layer.json`、页面构建 |
 | `<CITY_NAME>` | 城的名字，主机以城的名义签（zumind 0141 的 polis，或负责人另定） | `layer.json` |
 | `<FIRST_COORDINATOR_DID>` | 第一位协调者的 did:zu，可多个，逗号隔开。身份要在正式目录里：本人在 V0.3 上线后升级或新建才有，所以第一次上线可以留空（`FIRST_COORDINATOR_DID=`，任命名单为空），本人有了 DID 再填上，跑 `deploy.sh --layer-only` | `layer.json` |
-| `<V02_DATA_DIR>` | V0.2 落盘目录的绝对路径（仓库里默认是服务用户家目录下的 `hub-data`） | `deploy.sh --first` |
+| `<V02_DATA_DIR>` | V0.2 落盘目录的绝对路径（仓库里默认是服务用户家目录下的 `hub-data`）。从没跑过 V0.2 的机器（替身）空着，第一次上线用 `deploy.sh --fresh` | `deploy.sh --first` |
 | `<V02_UNITS>` | V0.2 的 systemd 单元，空格隔开（仓库里是 `site.service iroh-relay.service`）。V0.2 的 `iroh-relay.service` 在跑而不在这里时，`deploy.sh --first` 不往下走：它占着新中继要的 `127.0.0.1:3340` | `deploy.sh --first`、`rollback.sh --to-v02` |
 | `IROH_RELAY_BIN`（可空） | 机器上 V0.2 自己的 iroh-relay，如 `/home/<SERVICE_USER>/bin/iroh-relay`。是 1.3.0 就拷到 `/usr/local/bin/iroh-relay`，不下载；空着、不在、版本不对，就从 GitHub 下载 1.3.0，SHA-256 对不上就停 | `deploy.sh` |
 | `<V02_IMPORT_KEEP>` | 导入用的 V0.2 数据副本（机器上，服务用户读得到；RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/v02`） | `layer.json` 的 `upgrade` 一行 |
 | `<V02_CITY>` | V0.2 城号（64 位十六进制，`export-roster.mjs` 打出的 `city`） | 同上 |
 | `<V02_ROSTER>` | `export-roster.mjs` 导出的名册，放在机器上的路径 | 同上 |
 | `SOLA_INTAKE` | `on` 时打开城的 Social Layer 一行（`sola`）和它的自动收入；空着（默认）或 `off` 时这一行照 `pol-host` 组合包关着。不要钥匙。渲染数据副本（`--data`：侧端口、`--import-dry-run`）时自动收入总是关着 | `layer.json` 的 `sola` 一行 |
-| `SITE`（可不写） | 最后查的公网地址。正式上线不写，就是 `https://zuchiangmai.com`；在替身机器上演练时写替身的地址（如 `http://<替身>:8000`），脚本就不去问真的域名 | `deploy.sh`、`rollback.sh` |
+| `SITE`（可不写） | 网站的源。正式上线不写，就是 `https://zuchiangmai.com`；替身机器写自己的（测试环境的 `https://dev.zuchiangmai.com`，见 `deploy/dev.zuchiangmai.com/`）。层里主机认的来源、登录页、城的地址（DID 文档里的 `pol` 服务）都是它（`layer.json` 写作 `<SITE>`，`render-layer.ts --site`），最后查的公网地址也是它，脚本就不去问真的域名 | `layer.json`、`deploy.sh`、`rollback.sh` |
 
 导入用的名册必须是这一次上线的检出里的 `packages/upgrade/scripts/export-roster.mjs` 导出的：旧的导出没有 `listed`、`defaults`、`trashed`、`sola`，日历会是空的（报告的 `as.listedKnown`、`defaultsKnown`、`skips.known` 是 `false`）。上线前可以先拿 V0.2 的公开记录在自己的机器上空跑一遍（RUNBOOK「上线前：用公开记录空跑一遍」，`packages/upgrade/scripts/fetch-public.mjs`）。
 

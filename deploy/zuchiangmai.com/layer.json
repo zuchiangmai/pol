@@ -7,7 +7,7 @@
       "config": {
         "port": 4100,
         "hostname": "127.0.0.1",
-        "origins": ["https://zuchiangmai.com"]
+        "origins": ["<SITE>"]
       }
     },
     {
@@ -30,7 +30,7 @@
       "op": "config",
       "id": "auth",
       "config": {
-        "loginPage": "https://zuchiangmai.com/login"
+        "loginPage": "<SITE>/login"
       }
     },
     {
@@ -39,7 +39,7 @@
       "config": {
         "keyFile": "/srv/pol-data/city.json",
         "create": false,
-        "endpoint": "https://zuchiangmai.com",
+        "endpoint": "<SITE>",
         "admit": "manual",
         "name": "<CITY_NAME>",
         "appoint": ["<FIRST_COORDINATOR_DID>"]

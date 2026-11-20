@@ -4,6 +4,7 @@
 # (RUNBOOK.md says when, and with which flags).
 #
 #   deploy.sh [--dry-run] [--first] [--create-city]
+#   deploy.sh [--dry-run] --fresh --create-city
 #   deploy.sh [--dry-run] --layer-only
 #   deploy.sh [--dry-run] --import-dry-run
 #
@@ -12,6 +13,10 @@
 #   --first        the release that replaces V0.2: before the switch V0.2's
 #                  services are stopped and disabled and its data directory is
 #                  backed up (backup.sh); V0.2's data is only read
+#   --fresh        the first release on a machine where V0.2 never ran (a
+#                  stand-in, such as the test environment's dev.zuchiangmai.com):
+#                  as --first, with no V0.2 to stop or back up; refused when
+#                  V0.2's site.service or iroh-relay.service runs there
 #   --create-city  the city's keys are made (once, on the first release):
 #                  refused when /srv/pol-data/city.json exists already
 #   --layer-only   no new release: the live release's layer is rendered again
@@ -55,26 +60,31 @@
 #      refusing an endpoint nobody holds, then the public address
 set -euo pipefail
 
-dry=0 first=0 create=0 layer_only=0 import_dry=0
+dry=0 first=0 fresh=0 create=0 layer_only=0 import_dry=0
 for arg in "$@"; do
   case "$arg" in
   --dry-run) dry=1 ;;
   --first) first=1 ;;
+  --fresh) fresh=1 ;;
   --create-city) create=1 ;;
   --layer-only) layer_only=1 ;;
   --import-dry-run) import_dry=1 ;;
   *)
-    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] | [--dry-run] --layer-only | [--dry-run] --import-dry-run" >&2
+    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] | [--dry-run] --fresh --create-city | [--dry-run] --layer-only | [--dry-run] --import-dry-run" >&2
     exit 2
     ;;
   esac
 done
 
-if [ "$import_dry" = 1 ] && [ "$first$create$layer_only" != 000 ]; then
+if [ "$first$fresh" = 11 ]; then
+  echo "deploy: --first replaces V0.2, --fresh is a machine without it; not both" >&2
+  exit 2
+fi
+if [ "$import_dry" = 1 ] && [ "$first$fresh$create$layer_only" != 0000 ]; then
   echo "deploy: --import-dry-run goes with no other flag but --dry-run" >&2
   exit 2
 fi
-if [ "$layer_only" = 1 ] && [ "$first$create" != 00 ]; then
+if [ "$layer_only" = 1 ] && [ "$first$fresh$create" != 000 ]; then
   echo "deploy: --layer-only changes the live release's layer only; it goes with no other flag but --dry-run" >&2
   exit 2
 fi
@@ -118,9 +128,10 @@ V02_UNITS=$(value V02_UNITS)
 # copied to /usr/local/bin when it is IROH_VERSION, so that nothing is
 # downloaded. Empty, or another version: the release from GitHub.
 IROH_RELAY_BIN=$(value IROH_RELAY_BIN)
-# The public address checked after the switch. Production leaves SITE out; a
-# rehearsal on a stand-in machine sets the stand-in's address, so that it never
-# asks the real one.
+# The site's origin. Production leaves SITE out; a stand-in (the test
+# environment's dev.zuchiangmai.com, a rehearsal) sets its own: the layer's
+# origins, login page and the city's address are it, and it is the public
+# address checked after the switch, so that the real one is never asked.
 SITE=$(value SITE)
 SITE=${SITE:-https://zuchiangmai.com}
 [[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
@@ -149,7 +160,7 @@ echo "== release $sha ($(git log -1 --format=%s))"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/pol-deploy.XXXXXX")
 # Only this run's staging directory: the built page and the rendered files.
 trap 'rm -rf "$stage"' EXIT
-render() { node scripts/render-layer.ts "$here/layer.json" "$values" "$@"; }
+render() { node scripts/render-layer.ts "$here/layer.json" "$values" --site "$SITE" "$@"; }
 render >"$stage/layer.rendered.json"
 render --port 4190 --data /srv/pol-smoke --origin http://127.0.0.1:8090 >"$stage/layer.smoke.json"
 render --create-city --port 4190 >"$stage/layer.create.json"
@@ -173,6 +184,7 @@ remote_env=(
   "V02_DATA_DIR=$(printf %q "$V02_DATA_DIR")"
   "V02_UNITS=$(printf %q "$V02_UNITS")"
   "FIRST=$first"
+  "FRESH=$fresh"
   "CREATE=$create"
   # With the import's values filled, every smoke check also asks for its report:
   # a host whose upgrade row failed to start still answers everything else.
@@ -282,8 +294,14 @@ fi
 if [ "$CREATE" = 0 ] && ! sudo test -f /srv/pol-data/city.json; then
   echo "no city at /srv/pol-data/city.json: the first release makes it with --create-city" >&2; exit 1
 fi
-if [ "$FIRST" = 1 ]; then
-  [ ! -e /etc/nginx/sites-enabled/pol ] || { echo "--first, but V0.3 is live already (/etc/nginx/sites-enabled/pol)" >&2; exit 1; }
+if [ "$FIRST" = 1 ] || [ "$FRESH" = 1 ]; then
+  [ ! -e /etc/nginx/sites-enabled/pol ] || { echo "a first release, but V0.3 is live already (/etc/nginx/sites-enabled/pol)" >&2; exit 1; }
+fi
+if [ "$FRESH" = 1 ]; then
+  for unit in site.service iroh-relay.service; do
+    if systemctl is-active --quiet "$unit"; then echo "--fresh, but V0.2's $unit runs here: the release that replaces V0.2 is --first" >&2; exit 1; fi
+  done
+elif [ "$FIRST" = 1 ]; then
   sudo test -d "$V02_DATA_DIR" || { echo "no V0.2 data directory at $V02_DATA_DIR" >&2; exit 1; }
   for unit in $V02_UNITS; do systemctl is-active --quiet "$unit" || echo "note: $unit is not active"; done
   # V0.2's relay listens on 127.0.0.1:3340, which pol-iroh-relay takes over: it must be stopped with V0.2.
@@ -294,7 +312,7 @@ if [ "$FIRST" = 1 ]; then
     esac
   fi
 else
-  [ -e /etc/nginx/sites-enabled/pol ] || { echo "V0.3 is not live yet: the release that replaces V0.2 is deploy.sh --first" >&2; exit 1; }
+  [ -e /etc/nginx/sites-enabled/pol ] || { echo "V0.3 is not live yet: the release that replaces V0.2 is deploy.sh --first (--fresh on a machine without V0.2)" >&2; exit 1; }
 fi
 sudo mkdir -p /srv/pol-releases /srv/pol-data /srv/pol-backups
 sudo chown "$(id -un)": /srv/pol-releases
