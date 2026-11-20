@@ -19,6 +19,17 @@
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
+.lg-bar h1,
+.lg-sum,
+.lg-check {
+  white-space: nowrap;
+}
+/* On a phone the bar's words and buttons fit on one line with a little less room between them. */
+@media (max-width: 420px) {
+  .lg-bar {
+    gap: 8px;
+  }
+}
 .lg-bar h1 {
   margin: 0 0 0 2px;
   font-size: 22px;
