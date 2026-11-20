@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.6 — 2026-11-21
+
+- 保存恢复密钥卡片的规则放在 `identity.css` 开头、层外，和它原来在外壳样式里时一样：`.save-remind p` 照旧以权重压过 `.id-warn` 的颜色，本包同样重的规则在后面照旧赢。
+
 ## 0.1.5 — 2026-11-21
 
 - 保存恢复密钥的卡片（`save-card.tsx`，`.save-remind*`）的样式搬进 `client/identity.css` 末尾的 `parts` 层（原来是外壳 `apps/web/desk.css` 的，样式搬家时暂放在 `@pol/ui-desk`）；说页面铺满窗口的注释改指 `@pol/ui-kit` 的 `page-bar.css`。
