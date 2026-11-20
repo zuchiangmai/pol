@@ -1,0 +1,87 @@
+/* The workshop's page on top of the design's styles (apps/web/src/kiln.css): what is pressed is a link or a
+   button, which kiln.css drew as a plain box, so they are drawn as that box was. */
+
+/* The tabs are links to their addresses; the span inside is drawn as before. */
+.seg a {
+  display: inline-flex;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+}
+.seg a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A card leads to its app's page: the link in its title covers the card, and its button stands above that. */
+.card {
+  position: relative;
+}
+.card h4 a {
+  color: inherit;
+  text-decoration: none;
+}
+.card h4 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.card h4 a:focus-visible {
+  outline: none;
+}
+.card:has(h4 a:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.card .foot .btn {
+  position: relative;
+  z-index: 1;
+}
+
+/* A row of 已装 leads to its page: the name and the line under it, as the box that was pressed before. */
+.item > a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The way back at the top of a page, and an app's switch, are buttons drawn as the design's boxes. */
+.crumb,
+button.switch {
+  border: 0;
+  padding: 0;
+  background-color: transparent;
+}
+button.switch {
+  background-color: var(--accent);
+}
+button.switch.off {
+  background-color: var(--line);
+}
+
+/* The city switcher, over the page (@pol/ui-kit's Popover): the design's .pop, at the width of its longest line. */
+.ui-popover.ws-pop {
+  min-width: 260px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
+  font-family: var(--ui);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.ws-pop .o {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+.ws-pop .o.on {
+  background: var(--soft);
+}
+.ws-pop > .btn {
+  align-self: stretch;
+}

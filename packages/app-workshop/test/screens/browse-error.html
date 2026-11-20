@@ -2,7 +2,7 @@
 <div class="bar">
 <div class="apptitle">工坊</div>
 <div class="acts">
-<button class="btn">
+<button type="button" class="btn" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
 <span class="crest">
 </span>Zuzalu ChiangMai<svg aria-hidden="true">
 <use href="#i-down">
@@ -13,16 +13,20 @@
 </div>
 <div class="toolbar">
 <div class="seg">
-<span class="on" role="button" tabindex="0">浏览</span>
-<span class="" role="button" tabindex="0">已装 <span class="num">4</span>
+<a href="/workshop" aria-current="page">
+<span class="on">浏览</span>
+</a>
+<a href="/workshop/installed">
+<span class="">已装 <span class="num">4</span>
 </span>
+</a>
 </div>
 <label class="search">
 <svg aria-hidden="true">
 <use href="#i-search">
 </use>
 </svg>
-<input placeholder="搜索应用或作者">
+<input placeholder="搜索应用或作者" value="">
 </label>
 </div>
 <div class="err">

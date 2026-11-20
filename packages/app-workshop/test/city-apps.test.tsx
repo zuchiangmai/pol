@@ -1,0 +1,112 @@
+// @vitest-environment happy-dom
+//
+// 大使馆's 本城的应用 as the workshop puts it into embassy.apps: each app in the
+// city's workshop on one row with two switches, 默认安装 and 下架, those taken
+// down included. Only a coordinator turns them; a taken-down app cannot be a
+// default install; what an action throws is said on the list.
+
+import { cell } from "@pol/app-kit";
+import { hookOf } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Market } from "../src/model.ts";
+import * as data from "./screens/data.ts";
+
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+const { CityApps } = await import("../src/client/city-apps.tsx");
+
+const roots: Root[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+});
+
+const market = (coordinator: boolean): Market => ({
+  city: data.CITY,
+  read: true,
+  loading: false,
+  error: undefined,
+  unreachable: false,
+  listings: [data.EVENTS],
+  defaults: new Set([data.EVENTS.id]),
+  takenDown: new Set([data.CAST.id]),
+  down: [data.CAST],
+  optional: new Map(),
+  standing: { resident: true, roles: new Set(coordinator ? ["coordinator"] : []) },
+  coordinator,
+  names: new Map(),
+});
+
+async function draw(coordinator: boolean, refuse = false) {
+  const source = cell(market(coordinator));
+  const calls: string[] = [];
+  const flip = (what: "default" | "down") => async (id: string, on: boolean) => {
+    calls.push(`${what} ${id} ${on}`);
+    if (refuse) throw new Error("要先登录。");
+    const was = source.getSnapshot();
+    const set = (s: ReadonlySet<string>) => new Set(on ? [...s, id] : [...s].filter((x) => x !== id));
+    source.set(what === "default" ? { ...was, defaults: set(was.defaults) } : { ...was, takenDown: set(was.takenDown) });
+  };
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  await act(async () =>
+    root.render(
+      <CityApps
+        sub="apps"
+        useMarket={hookOf(source)}
+        say={domain}
+        setDefault={flip("default")}
+        setDown={flip("down")}
+        t={domain("pol-embassy")}
+      />,
+    ),
+  );
+  return { box, calls };
+}
+
+const switches = (box: HTMLElement) =>
+  [...box.querySelectorAll("li")].map((li) => [
+    li.querySelector("b")?.textContent,
+    ...[...li.querySelectorAll<HTMLInputElement>("input[role=switch]")].map(
+      (s) => `${s.checked ? "on" : "off"}${s.disabled ? " locked" : ""}`,
+    ),
+  ]);
+
+test("each app with its two switches; a taken-down app cannot be a default install", async () => {
+  const { box } = await draw(true);
+  expect(switches(box)).toEqual([
+    ["活动", "on", "off"],
+    ["播客", "off locked", "on"],
+  ]);
+});
+
+test("a coordinator turns them: the city stops installing 活动 for everyone, and puts 播客 back", async () => {
+  const { box, calls } = await draw(true);
+  const inputs = (i: number) => [...(box.querySelectorAll("li")[i]?.querySelectorAll("input") ?? [])] as HTMLInputElement[];
+  await act(async () => inputs(0)[0]?.click());
+  await act(async () => inputs(1)[1]?.click());
+  expect(calls).toEqual([`default ${data.EVENTS.id} false`, `down ${data.CAST.id} false`]);
+  expect(switches(box)).toEqual([
+    ["活动", "off", "off"],
+    ["播客", "off", "off"],
+  ]);
+});
+
+test("someone who holds no coordinator's office sees the switches and cannot turn them", async () => {
+  const { box } = await draw(false);
+  expect(switches(box)).toEqual([
+    ["活动", "on locked", "off locked"],
+    ["播客", "off locked", "on locked"],
+  ]);
+});
+
+test("what a refused action throws is said on the list", async () => {
+  const { box } = await draw(true, true);
+  await act(async () => (box.querySelector("li input") as HTMLInputElement).click());
+  expect(box.querySelector("[role=alert]")?.textContent).toBe("要先登录。");
+});

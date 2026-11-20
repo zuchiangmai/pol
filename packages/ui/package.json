@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui",
-  "version": "0.1.104",
+  "version": "0.1.105",
   "private": true,
   "type": "module",
   "description": "The device's React layer, after DeepSeek Harness: its slot registry, its React renderer and its store, the standard kit, the one component the shell's pages drawn by hand are put on the page with, and the views that came with pol.",

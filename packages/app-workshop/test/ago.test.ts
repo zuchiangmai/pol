@@ -2,8 +2,8 @@
 // The language is pinned as packages/ui/test/ui.test.tsx pins it, before the modules that read it are loaded.
 
 import { expect, test, vi } from "vitest";
-import { applyLanguages } from "../../ui/src/words.ts";
-import { ago } from "../src/ago.ts";
+import { applyLanguages, domain } from "../../ui/src/words.ts";
+import { ago as agoOf } from "../src/client/words.tsx";
 
 // The words are the person's (@pol/ui/words); these read the source words, so the person reads Simplified Chinese.
 vi.hoisted(() => {
@@ -12,6 +12,7 @@ vi.hoisted(() => {
 });
 
 const NOW = Date.UTC(2026, 10, 19, 8, 0, 0);
+const ago = (at: number, now: number): string => agoOf(domain, at, now);
 
 // A space where a digit meets Chinese (packages/ui i18n.js), as the comment on V0.2's fmt.ago writes it.
 test("says how long ago in the person's words, as V0.2 said it", () => {

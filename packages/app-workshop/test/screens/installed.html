@@ -2,14 +2,14 @@
 <div class="bar">
 <div class="apptitle">工坊</div>
 <div class="acts">
-<button class="btn">
+<button type="button" class="btn" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
 <span class="crest">
 </span>Zuzalu ChiangMai<svg aria-hidden="true">
 <use href="#i-down">
 </use>
 </svg>
 </button>
-<a class="btn" href="http://localhost:3000/push" rel="noopener noreferrer">
+<a class="btn" href="/push">
 <svg aria-hidden="true">
 <use href="#i-plus">
 </use>
@@ -18,9 +18,13 @@
 </div>
 <div class="toolbar">
 <div class="seg">
-<span class="" role="button" tabindex="0">浏览</span>
-<span class="on" role="button" tabindex="0">已装 <span class="num">4</span>
+<a href="/workshop">
+<span class="">浏览</span>
+</a>
+<a href="/workshop/installed" aria-current="page">
+<span class="on">已装 <span class="num">4</span>
 </span>
+</a>
 </div>
 </div>
 <div class="attention">
@@ -36,7 +40,7 @@
 <div class="sub">
 <span class="tag orange">新版本</span>0.1.2 多要了授权，等你同意</div>
 </div>
-<button class="btn">查看</button>
+<button type="button" class="btn">查看</button>
 </div>
 </div>
 <div class="groups">
@@ -49,12 +53,12 @@
 </use>
 </svg>
 </span>
-<div role="button" tabindex="0">
+<a href="/workshop/events">
 <b>活动</b>
 <div class="sub">1.0.0 · Zuzalu ChiangMai 工坊</div>
-</div>
-<span class="switch" title="停用" role="button" tabindex="0">
-</span>
+</a>
+<button type="button" class="switch" role="switch" aria-checked="true" title="停用">
+</button>
 </div>
 </div>
 <div class="group">
@@ -66,12 +70,12 @@
 </use>
 </svg>
 </span>
-<div role="button" tabindex="0">
+<a href="/workshop/app/piyrcg474rssc3fvlvih64xpwl">
 <b>助手</b>
 <div class="sub">0.1.1 · Zuzalu ChiangMai 工坊</div>
-</div>
-<span class="switch" title="停用" role="button" tabindex="0">
-</span>
+</a>
+<button type="button" class="switch" role="switch" aria-checked="true" title="停用">
+</button>
 </div>
 <div class="item">
 <span class="ic sm green">
@@ -80,14 +84,14 @@
 </use>
 </svg>
 </span>
-<div role="button" tabindex="0">
+<a href="/workshop/app/ohymfy4iyob5gul5qz7xg23oxw">
 <b>播客</b>
 <div class="err">
 <svg aria-hidden="true">
 <use href="#i-alert">
 </use>
 </svg>已在本城下架</div>
-</div>
+</a>
 <span class="switch off locked" title="已在本城下架">
 </span>
 </div>
@@ -98,36 +102,86 @@
 </use>
 </svg>
 </span>
-<div role="button" tabindex="0">
+<a href="/workshop/app/eawmmj2qoi5ctkspank6273wdr">
 <b>笔记</b>
 <div class="sub">1.0.0 · Zuzalu ChiangMai 工坊</div>
-</div>
-<span class="switch off" title="启用" role="button" tabindex="0">
-</span>
+</a>
+<button type="button" class="switch off" role="switch" aria-checked="false" title="启用">
+</button>
 </div>
 </div>
 <div class="group">
-<div class="item fold" role="button" tabindex="0">
+<h5>系统</h5>
+<div class="item">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#i-key">
+</use>
+</svg>
+</span>
+<a href="/workshop/installed/keys">
+<b>签名</b>
+<div class="sub">0.3.1 · <code>keys</code>
+</div>
+</a>
+</div>
+<div class="item">
 <span class="ic sm blue">
 <svg aria-hidden="true">
 <use href="#a-sheet">
 </use>
 </svg>
 </span>
-<div>
-<b>系统</b>
+<a href="/workshop/installed/views">
+<b>插槽</b>
+<div class="sub">0.3.1 · <code>views</code>
+</div>
+</a>
+</div>
+<div class="item">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#i-key">
+</use>
+</svg>
+</span>
+<a href="/workshop/installed/app-workshop">
+<b>工坊</b>
+<div class="sub">0.3.1 · <code>app-workshop</code>
+</div>
+</a>
+</div>
+<div class="item">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#a-sheet">
+</use>
+</svg>
+</span>
+<a href="/workshop/installed/upgrade">
+<b>升级</b>
 <div class="err">
 <svg aria-hidden="true">
 <use href="#i-alert">
 </use>
 </svg>没有运行</div>
+</a>
 </div>
-<span class="end">
+<div class="item">
+<span class="ic sm blue">
 <svg aria-hidden="true">
-<use href="#i-down">
+<use href="#a-sheet">
 </use>
 </svg>
 </span>
+<a href="/workshop/installed/odd">
+<b>
+<code>odd</code>
+</b>
+<div class="sub">
+<code>odd</code>
+</div>
+</a>
 </div>
 </div>
 </div>

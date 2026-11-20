@@ -22,6 +22,8 @@ export interface Shape {
   /** Reading the listings fails with this. */
   readonly error?: string;
   readonly me?: string | undefined;
+  /** The page serves a catalogue of the apps that came with pol, which cannot be fetched. */
+  readonly unreachable?: boolean;
 }
 
 /** What the replaced readCity, marketOf and readSite answer from. */
@@ -125,7 +127,7 @@ export function fake(shape: Shape = {}): Fake {
   return {
     ctx: ctx as unknown as Context,
     store,
-    config: { city, label: data.LABEL, catalog: "", followAfterMs: 0 },
+    config: { city, label: data.LABEL, catalog: shape.unreachable ? "http://page.invalid/market/index.json" : "", followAfterMs: 0 },
     emit(event, ...args) {
       for (const fn of listeners.get(event) ?? []) fn(...args);
     },

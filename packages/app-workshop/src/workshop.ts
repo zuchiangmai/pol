@@ -1,0 +1,344 @@
+// 工坊's model: the workshop of the city shown, read from the records on this
+// device into one source (model.ts Market), what this device has into
+// another (Device), the cities the switcher offers into a third (Cities),
+// and the things a person does here.
+//
+// A reading reads this device alone: the city's app/* records (a
+// projection), its chain (readCity) and the names on publishers' cards
+// (readSite). It runs when the device is up a moment (followAfterMs), when the
+// page is opened and the last reading is a while old (open), when another
+// city is picked (visit), and a moment after the last of the city's app/*,
+// city/* or site/* records changed here. Only the first three may fetch the
+// catalogue of the apps that came with pol from the page (catalog.ts), and
+// only until it has been had: a change of records reads nothing but this
+// device, and bringing it in line with the host is the sync service's work.
+//
+// After each reading of the home city the apps installed here follow their
+// listings (0108), what the city takes down stops on this device, and the
+// city's defaults are installed (ctx.apps; all of it on this device). One
+// reading at a time; a change that comes meanwhile is read once more after it.
+
+import { cell, readSite } from "@pol/app-kit";
+import { type City, DEFAULT_TYPE, type Listing, marketOf, readCity, TAKEDOWN_TYPE } from "@pol/device";
+import { hasRole } from "@pol/zu";
+import type { Context } from "cordis";
+import { optionalOf, readShipped, type Shipped } from "./catalog.ts";
+import { type Cities, type Device, type Market, POL, type Standing, type WorkshopModel } from "./model.ts";
+
+export interface WorkshopConfig {
+  readonly city: string;
+  readonly label: string;
+  readonly catalog: string;
+  readonly followAfterMs: number;
+}
+
+/** How long a reading stays fresh: opening the page within it reads nothing. */
+const FRESH_MS = 10_000;
+/** How long after the last change of records the city is read again. */
+const SETTLE_MS = 150;
+
+const EMPTY: Market = {
+  city: "",
+  read: false,
+  loading: false,
+  error: undefined,
+  unreachable: false,
+  listings: [],
+  defaults: new Set(),
+  takenDown: new Set(),
+  down: [],
+  optional: new Map(),
+  standing: undefined,
+  coordinator: false,
+  names: new Map(),
+};
+
+const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+const sameList = (a: readonly Listing[], b: readonly Listing[]): boolean => a.length === b.length && a.every((l, i) => l.cid === b[i]?.cid);
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
+const sameMap = <V>(a: ReadonlyMap<string, V>, b: ReadonlyMap<string, V>, eq: (x: V, y: V) => boolean): boolean =>
+  a.size === b.size && [...a].every(([k, v]) => b.has(k) && eq(v, b.get(k) as V));
+const sameStrings = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+const sameStanding = (a: Standing | undefined, b: Standing | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.resident === b.resident && sameSet(a.roles, b.roles));
+
+/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+export function keptMarket(was: Market, next: Market): Market {
+  const market: Market = {
+    city: next.city,
+    read: next.read,
+    loading: next.loading,
+    error: next.error,
+    unreachable: next.unreachable,
+    listings: sameList(was.listings, next.listings) ? was.listings : next.listings,
+    defaults: sameSet(was.defaults, next.defaults) ? was.defaults : next.defaults,
+    takenDown: sameSet(was.takenDown, next.takenDown) ? was.takenDown : next.takenDown,
+    down: sameList(was.down, next.down) ? was.down : next.down,
+    optional: sameMap(was.optional, next.optional, sameStrings) ? was.optional : next.optional,
+    standing: sameStanding(was.standing, next.standing) ? was.standing : next.standing,
+    coordinator: next.coordinator,
+    names: sameMap(was.names, next.names, (x, y) => x === y) ? was.names : next.names,
+  };
+  return (Object.keys(market) as (keyof Market)[]).every((k) => market[k] === was[k]) ? was : market;
+}
+
+/** What an installed app's status says, but its code: two readings that say the same are the same. */
+const said = (value: unknown): string => JSON.stringify(value, (key, v) => (key === "code" ? undefined : v));
+
+export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel {
+  const home = config.city;
+  // A reading or a signature may finish after the plugin is unloaded: then nothing is set.
+  let live = true;
+  ctx.effect(
+    () => () => {
+      live = false;
+    },
+    "workshop live",
+  );
+  const cities = cell<Cities>({ home, label: config.label, shown: home, known: home ? [home] : [] });
+  const market = cell<Market>(EMPTY);
+  const deviceNow = (): Device => ({
+    apps: ctx.apps.list(),
+    shipped: ctx.apps.shipped(),
+    services: new Set(
+      ctx.services
+        .list()
+        .filter((x) => x.active !== undefined)
+        .map((x) => x.name),
+    ),
+  });
+  const device = cell<Device>(deviceNow());
+  /** Reads what this device has again; the same object when nothing changed. */
+  const looked = (): void => {
+    if (!live) return;
+    const was = device.getSnapshot();
+    const now = deviceNow();
+    const next: Device = {
+      apps: said(was.apps) === said(now.apps) ? was.apps : now.apps,
+      shipped: said(was.shipped) === said(now.shipped) ? was.shipped : now.shipped,
+      services: sameSet(was.services, now.services) ? was.services : now.services,
+    };
+    if (next.apps !== was.apps || next.shipped !== was.shipped || next.services !== was.services) device.set(next);
+  };
+
+  const put = (next: Market): void => {
+    if (live) market.set(keptMarket(market.getSnapshot(), next));
+  };
+  const say = (error: string | undefined): void => put({ ...market.getSnapshot(), error });
+
+  const me = (): string | undefined => ctx.get("keys")?.did();
+  const projection = (city: string): string => `listings:${city}`;
+  const defined = new Set<string>();
+  /** The city services an app can do without, by listing CID: read once from its code. */
+  const optionals = new Map<string, readonly string[]>();
+  /** The apps that came with pol, once the page's catalogue has been read; undefined until then, or when reading it failed. */
+  let shipped: Shipped | undefined;
+  /** Fetching the catalogue failed the last time it was tried. */
+  let unreachable = false;
+  let town: City | undefined;
+  /** When a reading that may fetch the catalogue last finished: opening the page within FRESH_MS of it reads nothing. */
+  let openedAt = 0;
+  let reading = false;
+  let again: { catalogue: boolean } | undefined;
+
+  const standingOf = (): Standing | undefined => {
+    const did = me();
+    const state = town?.state;
+    return did === undefined || state === undefined
+      ? undefined
+      : { resident: state.residents.has(did), roles: state.roles.get(did) ?? new Set<string>() };
+  };
+  const isCoordinator = (): boolean => {
+    const did = me();
+    return did !== undefined && town !== undefined && hasRole(town.state, did, "coordinator");
+  };
+
+  /** The names on the cards of those who published these listings, read from this device. */
+  async function namesOf(city: string, listings: readonly Listing[]): Promise<ReadonlyMap<string, string>> {
+    const publishers = [...new Set(listings.map((l) => l.publisher).filter((p) => p !== POL))];
+    const got = await Promise.all(
+      publishers.map(async (did) => {
+        try {
+          const site = await readSite(ctx.store, city, did);
+          return [did, site.card?.body.name.trim() ?? ""] as const;
+        } catch {
+          return [did, ""] as const;
+        }
+      }),
+    );
+    return new Map(got.filter(([, name]) => name !== ""));
+  }
+
+  async function readOnce(catalogue: boolean): Promise<void> {
+    const city = cities.getSnapshot().shown;
+    if (!city) return;
+    put({ ...market.getSnapshot(), loading: true, error: undefined });
+    try {
+      if (!defined.has(city)) {
+        ctx.projections.define(projection(city), { query: { to: city, type: "app/*" }, fold: (records) => records });
+        defined.add(city);
+      }
+      const [records, read] = await Promise.all([
+        ctx.projections.value<Parameters<typeof marketOf>[1]>(projection(city)),
+        readCity(ctx.store, city),
+      ]);
+      if (city !== cities.getSnapshot().shown) return;
+      town = read;
+      const held = marketOf(city, records, read.state);
+      // The apps that came with pol stand in the home city's workshop beside what residents published; the city can
+      // take one down as any other. A catalogue that could not be read is read again the next time one may be, not
+      // taken for an empty one.
+      if (city === home && shipped === undefined && catalogue) {
+        shipped = await readShipped(config.catalog).catch(() => undefined);
+        unreachable = shipped === undefined;
+      }
+      // What pol no longer ships goes from this device: there is nothing here to draw it with. No choice of the
+      // person's, so nothing of it goes to their other devices (ctx.apps.retire).
+      if (city === home && shipped?.catalogued) ctx.apps.retire(shipped.catalogued);
+      const ours = city === home ? (shipped?.listings ?? []) : [];
+      const own = ours.filter((l) => !held.takenDown.has(l.id));
+      // V0.2's default apps come with pol as defaults in every city, until the city says one is not (app/default
+      // `ok: false`). Nothing is signed for them, as V0.2 signed nothing.
+      const builtIn = own.filter((l) => shipped?.defaults.has(l.id) && !held.notDefault.has(l.id)).map((l) => l.id);
+      const listings = [...own, ...held.listings];
+      const defaults = new Set([...held.defaults, ...builtIn]);
+      for (const l of listings) if (l.services.length > 0 && !optionals.has(l.cid)) optionals.set(l.cid, optionalOf(l.code));
+      put({
+        city,
+        read: true,
+        loading: true,
+        error: undefined,
+        unreachable: city === home && unreachable,
+        listings,
+        defaults,
+        takenDown: held.takenDown,
+        down: [...ours.filter((l) => held.takenDown.has(l.id)), ...held.down],
+        optional: new Map(listings.filter((l) => optionals.has(l.cid)).map((l) => [l.cid, optionals.get(l.cid) ?? []])),
+        standing: standingOf(),
+        coordinator: isCoordinator(),
+        names: await namesOf(city, listings),
+      });
+      await ctx.apps.follow(listings);
+      // The design's rule: what the city takes down stops on every device that has it, and says why.
+      if (city === home) {
+        for (const app of ctx.apps.list()) {
+          if (app.city === home && app.enabled && held.takenDown.has(app.id)) await ctx.apps.setEnabled(app.id, false, false);
+        }
+        await ctx.apps.applyDefaults(home, listings, defaults);
+      }
+    } catch (err) {
+      put({ ...market.getSnapshot(), read: true, error: message(err) });
+    } finally {
+      if (catalogue) openedAt = Date.now();
+      put({ ...market.getSnapshot(), loading: false });
+      looked();
+    }
+  }
+
+  /** Reads the city shown; with `catalogue`, the catalogue too while it has not been had. */
+  async function read(catalogue: boolean): Promise<void> {
+    if (reading) {
+      again = { catalogue: catalogue || (again?.catalogue ?? false) };
+      return;
+    }
+    reading = true;
+    try {
+      await readOnce(catalogue);
+    } finally {
+      reading = false;
+    }
+    const next = again;
+    again = undefined;
+    if (next && live) await read(next.catalogue);
+  }
+  const reread = (): void => void read(false);
+
+  // A city's app/*, city/* and site/* records that change on this device (出品 wrote one, one arrived from the
+  // city's host, a resident named themselves) are read a moment after the last of them.
+  let due: ReturnType<typeof setTimeout> | undefined;
+  ctx.on("store/changed", (header) => {
+    if (header.to !== cities.getSnapshot().shown) return;
+    if (!(header.type.startsWith("app/") || header.type.startsWith("city/") || header.type.startsWith("site/"))) return;
+    clearTimeout(due);
+    due = setTimeout(() => {
+      due = undefined;
+      reread();
+    }, SETTLE_MS);
+  });
+  ctx.effect(() => () => clearTimeout(due), "workshop follow");
+  // The upgrade handed over what the person had in V0.2 (ctx.apps.carry): the listings are read again now, so those apps are installed.
+  ctx.on("apps/carried", () => void read(true));
+  // Another person on this device: what they are in the city is read again.
+  ctx.on("keys/loaded", reread);
+  // What this device has changes with the apps installed and with the city services provided.
+  ctx.on("apps/changed", looked);
+  ctx.on("apps/chosen", looked);
+  ctx.on("internal/service", looked);
+
+  // The apps on this device follow their publishers from the start, not only once the workshop's page is opened:
+  // a moment after the device is up the market is read once, in the background.
+  if (config.followAfterMs > 0) {
+    const first = setTimeout(() => void read(true), config.followAfterMs);
+    ctx.effect(() => () => clearTimeout(first), "workshop first follow");
+  }
+
+  async function act(fn: () => Promise<string | undefined>): Promise<void> {
+    let error: string | undefined;
+    try {
+      error = await fn();
+    } catch (err) {
+      error = message(err);
+    }
+    say(error);
+    looked();
+  }
+
+  const listing = (id: string): Listing | undefined => market.getSnapshot().listings.find((l) => l.id === id);
+
+  async function sign(type: string, id: string, ok: boolean): Promise<void> {
+    const city = cities.getSnapshot().shown;
+    await ctx.store.write({ type, key: id, to: city, body: { app: id, ok } });
+    ctx.projections.refresh(projection(city));
+    await read(false);
+  }
+
+  return {
+    sources: { cities, market, device },
+    async open() {
+      looked();
+      if (Date.now() - openedAt <= FRESH_MS) return;
+      await read(true);
+    },
+    async visit(city) {
+      const now = cities.getSnapshot();
+      if (city === now.shown && market.getSnapshot().city === city) return;
+      cities.set({ ...now, shown: city, known: now.known.includes(city) ? now.known : [...now.known, city] });
+      await read(true);
+    },
+    install: (id) =>
+      act(async () => {
+        const l = listing(id);
+        if (!l) return undefined;
+        await ctx.apps.install(l, cities.getSnapshot().shown, l.grants);
+        return ctx.apps.installed(l.id)?.error;
+      }),
+    uninstall: (id) =>
+      act(async () => {
+        await ctx.apps.uninstall(id);
+        return undefined;
+      }),
+    setEnabled: (id, on) =>
+      act(async () => {
+        await ctx.apps.setEnabled(id, on);
+        return undefined;
+      }),
+    update: (id) =>
+      act(async () => {
+        await ctx.apps.update(id);
+        return ctx.apps.installed(id)?.error;
+      }),
+    setDefault: (id, on) => sign(DEFAULT_TYPE, id, on),
+    setDown: (id, on) => sign(TAKEDOWN_TYPE, id, on),
+  };
+}

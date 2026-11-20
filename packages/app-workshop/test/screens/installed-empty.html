@@ -2,14 +2,14 @@
 <div class="bar">
 <div class="apptitle">工坊</div>
 <div class="acts">
-<button class="btn">
+<button type="button" class="btn" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
 <span class="crest">
 </span>Zuzalu ChiangMai<svg aria-hidden="true">
 <use href="#i-down">
 </use>
 </svg>
 </button>
-<a class="btn" href="http://localhost:3000/push" rel="noopener noreferrer">
+<a class="btn" href="/push">
 <svg aria-hidden="true">
 <use href="#i-plus">
 </use>
@@ -18,9 +18,13 @@
 </div>
 <div class="toolbar">
 <div class="seg">
-<span class="" role="button" tabindex="0">浏览</span>
-<span class="on" role="button" tabindex="0">已装 <span class="num">0</span>
+<a href="/workshop">
+<span class="">浏览</span>
+</a>
+<a href="/workshop/installed" aria-current="page">
+<span class="on">已装 <span class="num">0</span>
 </span>
+</a>
 </div>
 </div>
 <div class="groups">
@@ -29,27 +33,77 @@
 <p class="empty">还没有。</p>
 </div>
 <div class="group">
-<div class="item fold" role="button" tabindex="0">
+<h5>系统</h5>
+<div class="item">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#i-key">
+</use>
+</svg>
+</span>
+<a href="/workshop/installed/keys">
+<b>签名</b>
+<div class="sub">0.3.1 · <code>keys</code>
+</div>
+</a>
+</div>
+<div class="item">
 <span class="ic sm blue">
 <svg aria-hidden="true">
 <use href="#a-sheet">
 </use>
 </svg>
 </span>
-<div>
-<b>系统</b>
+<a href="/workshop/installed/views">
+<b>插槽</b>
+<div class="sub">0.3.1 · <code>views</code>
+</div>
+</a>
+</div>
+<div class="item">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#i-key">
+</use>
+</svg>
+</span>
+<a href="/workshop/installed/app-workshop">
+<b>工坊</b>
+<div class="sub">0.3.1 · <code>app-workshop</code>
+</div>
+</a>
+</div>
+<div class="item">
+<span class="ic sm blue">
+<svg aria-hidden="true">
+<use href="#a-sheet">
+</use>
+</svg>
+</span>
+<a href="/workshop/installed/upgrade">
+<b>升级</b>
 <div class="err">
 <svg aria-hidden="true">
 <use href="#i-alert">
 </use>
 </svg>没有运行</div>
+</a>
 </div>
-<span class="end">
+<div class="item">
+<span class="ic sm blue">
 <svg aria-hidden="true">
-<use href="#i-down">
+<use href="#a-sheet">
 </use>
 </svg>
 </span>
+<a href="/workshop/installed/odd">
+<b>
+<code>odd</code>
+</b>
+<div class="sub">
+<code>odd</code>
+</div>
+</a>
 </div>
 </div>
 </div>

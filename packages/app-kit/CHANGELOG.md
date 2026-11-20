@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.76 — 2026-11-21
+
+- 删掉 `views/city-apps`：大使馆「本城的应用」改由工坊的模型（`@pol/app-workshop` 的 `model.ts`）和它的界面插件给。
+
 ## 0.1.75 — 2026-11-20
 
 - 删掉 `views/live.ts`：现场照 dsh 式重写后，模型和它的类型在应用自己的 `market/live/src/model.ts`。

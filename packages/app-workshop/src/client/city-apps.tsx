@@ -1,0 +1,104 @@
+// 大使馆's 本城的应用: each app in the city's workshop on one row, with two
+// switches a coordinator turns: whether the city installs it for everyone
+// (默认安装) and whether it is taken down here (下架). A taken-down app is
+// installed for no one, so its 默认安装 cannot be on. The workshop puts it into
+// the place 大使馆 leaves for it, embassy.apps (index.ts).
+//
+// The words of `t`: pol-embassy.
+
+import type { Source, SourceHook } from "@pol/ui";
+import type { T } from "@pol/ui/words";
+import { type ReactNode, useState } from "react";
+import type { Market, WorkshopModel } from "../model.ts";
+import { type Say, summaryOf, titleOf } from "./words.tsx";
+import "./city-apps.css";
+
+/** What the workshop's entry in embassy.apps is handed (index.ts). */
+export interface CityAppsFace {
+  readonly hooks: { readonly market: Source<Market> };
+  readonly say: Say;
+  readonly setDefault: WorkshopModel["setDefault"];
+  readonly setDown: WorkshopModel["setDown"];
+}
+
+/**
+ * What the entry is given. 大使馆 is not rewritten yet: its old view declares embassy.apps at run time (packages/ui
+ * views/embassy index.ts), so dsh's SlotMap does not name the place and these props are written out here; the
+ * owner gives `sub`.
+ */
+export interface CityAppsProps extends Omit<CityAppsFace, "hooks"> {
+  readonly sub: string;
+  readonly useMarket: SourceHook<Market>;
+  readonly t: T;
+}
+
+export function CityApps({ useMarket, say, setDefault, setDown, t }: CityAppsProps): ReactNode {
+  const listings = useMarket((m) => m.listings);
+  const down = useMarket((m) => m.down);
+  const defaults = useMarket((m) => m.defaults);
+  const takenDown = useMarket((m) => m.takenDown);
+  const may = useMarket((m) => m.coordinator);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  // Every app in the city's workshop, those taken down included, in the workshop's order.
+  const apps = [...listings, ...down].map((l) => ({
+    id: l.id,
+    title: titleOf(say, l),
+    summary: summaryOf(say, l),
+    byDefault: defaults.has(l.id),
+    down: takenDown.has(l.id),
+  }));
+  const flip = (id: string, what: "default" | "down", on: boolean) => async () => {
+    setBusy(`${id} ${what}`);
+    setError("");
+    try {
+      await (what === "default" ? setDefault(id, on) : setDown(id, on));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  if (apps.length === 0) return <p className="em-quiet">{t("工坊里还没有应用。")}</p>;
+  return (
+    <>
+      {error ? (
+        <p className="say bad" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <ul className="em-rows ca-list">
+        {apps.map((a) => (
+          <li key={a.id}>
+            <span className="grow">
+              <b>{a.title}</b>
+              {a.summary ? <span className="m">{a.summary}</span> : null}
+            </span>
+            <label className="ca-switch">
+              <span>{t("默认安装", { $ctx: "开关：本城给每个人装上这个应用" })}</span>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={a.byDefault && !a.down}
+                checked={a.byDefault && !a.down}
+                disabled={!may || a.down || busy !== ""}
+                onChange={flip(a.id, "default", !a.byDefault)}
+              />
+            </label>
+            <label className="ca-switch">
+              <span>{t("下架", { $ctx: "开关：把这个应用从本城撤下" })}</span>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={a.down}
+                checked={a.down}
+                disabled={!may || busy !== ""}
+                onChange={flip(a.id, "down", !a.down)}
+              />
+            </label>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

@@ -2,9 +2,12 @@
 // every `const tX = domain("…")` in a file, and every call `tX("…")` of it;
 // and in an interface plugin (a src/client/ folder, or a package under
 // packages/client/, all of whose src/ is its interface) that registers with
-// `locale: "pol-…"`, every call `t("…")` of the `t` its components are given,
-// and every `words.<domain>("…")` or `words["pol-…"]("…")` of the other
-// domains it hands them.
+// `locale: "pol-…"`, every call `t("…")` of the `t` its components are given
+// (a component registered with another locale says which in a line of its own:
+// // The words of `t`: pol-embassy.), every `words.<domain>("…")` or
+// `words["pol-…"]("…")` of the other domains it hands them, and of the words of
+// another domain it is handed as `say`: `const tKiln = say("kiln")`, or
+// `say("kiln")("…")` at once.
 // The shell's test (apps/web/test/words-catalog.test.ts) checks them against
 // V0.2's catalogue and the English pack; scripts/hant-words.ts writes their
 // Traditional Chinese.
@@ -23,8 +26,8 @@ export const SOURCES = [
   "packages/app-workshop/src",
   // 设置's 身份, which came with pol as a view of its own (pol's words, not V0.2's).
   "packages/ui/src/views/identity",
-  // 大使馆's 本城的应用, which the workshop shows (pol's words).
-  "packages/ui/src/views/city-apps",
+  // 护照's booklet, the view packages/app-passport shows (pol's words, and V0.2's passport sentences).
+  "packages/ui/src/views/passport",
   // What the kernel and app-kit say when something is not done, as the views say an app's error (pol's words).
   "packages/ui/src/said",
   // The upgrade's guide, the view in the plugin's own package (pol's words, and the identity pages' sentences it keeps).
@@ -84,8 +87,13 @@ export function shellWords(root: string, sources: readonly string[] = SOURCES): 
     const domains = new Map<string, string>();
     const locale = given.get(pluginOf(path) ?? "");
     if (locale) domains.set("t", locale);
-    for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = domain\(${STRING}\)`, "g")))
+    const own = /^\s*\/\/ The words of `t`: ([\w-]+)\.$/m.exec(text)?.[1];
+    if (own) domains.set("t", own);
+    for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = (?:domain|say)\(${STRING}\)`, "g")))
       domains.set(m[1] ?? "", unquote(m[2] ?? ""));
+    // Said at once in the words handed in, say("kiln")("…"): the call's name is the whole of say("kiln").
+    for (const [, named = ""] of text.matchAll(new RegExp(String.raw`\bsay\(${STRING}\)\(`, "g")))
+      domains.set(`say\\(${JSON.stringify(named)}\\)`, unquote(named));
     const contexts = new Map<string, string>();
     for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = \{ \$ctx: ${STRING} \}`, "g")))
       contexts.set(m[1] ?? "", unquote(m[2] ?? ""));

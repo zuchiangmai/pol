@@ -1,0 +1,122 @@
+// What every part of the workshop's page is given (page.tsx, rows.tsx), and
+// the few small parts and hooks they share.
+//
+// The words of `t`: pol-workshop.
+
+import type { Audience, Listing } from "@pol/device";
+import { forPerson, isPicture } from "@pol/device";
+import type { MainProps, Source } from "@pol/ui";
+import { Icon } from "@pol/ui-kit/figures";
+import type { PanelInfo } from "@pol/ui-layout";
+import type { ReactNode } from "react";
+import type { Cities, Device, Market, WorkshopModel } from "../model.ts";
+import { type Say, short, spaced } from "./words.tsx";
+
+/** What the workshop's registration hands its page (index.ts): the sources, the actions, and the ways to move. */
+export interface WorkshopFace {
+  readonly hooks: {
+    readonly cities: Source<Cities>;
+    readonly market: Source<Market>;
+    readonly device: Source<Device>;
+    /** Where the page is (ctx.layout's panelInfo). */
+    readonly at: Source<PanelInfo>;
+  };
+  /** The words of a domain: V0.2's sentences in V0.2's domains. */
+  readonly say: Say;
+  /** Moves to another page of the workshop, `path` as address.ts's inWorkshop gives it. */
+  readonly move: (path: string) => void;
+  /** Back to one of `lists`: a step back in history when the page was opened from one, so it is as it was left; else to the first. */
+  readonly back: (lists: readonly string[]) => void;
+  readonly visit: WorkshopModel["visit"];
+  readonly install: WorkshopModel["install"];
+  readonly uninstall: WorkshopModel["uninstall"];
+  readonly setEnabled: WorkshopModel["setEnabled"];
+  readonly update: WorkshopModel["update"];
+}
+
+export type WorkshopProps = MainProps<WorkshopFace, "pol-workshop">;
+type T = WorkshopProps["t"];
+
+/** What every part of the page is handed down. */
+export interface Parts {
+  readonly useCities: WorkshopProps["useCities"];
+  readonly useMarket: WorkshopProps["useMarket"];
+  readonly useDevice: WorkshopProps["useDevice"];
+  readonly say: Say;
+  readonly t: T;
+  readonly move: WorkshopFace["move"];
+  readonly back: WorkshopFace["back"];
+  readonly visit: WorkshopFace["visit"];
+  readonly install: WorkshopFace["install"];
+  readonly uninstall: WorkshopFace["uninstall"];
+  readonly setEnabled: WorkshopFace["setEnabled"];
+  readonly update: WorkshopFace["update"];
+}
+
+/** A picture stands on its own ground (the page's art); an icon on the listing's color. */
+export function AppIcon({
+  app,
+  size = "",
+}: {
+  readonly app: { readonly icon: string; readonly color: string };
+  readonly size?: string;
+}): ReactNode {
+  return (
+    <span className={`ic ${size} ${isPicture(app.icon) ? `pic ${app.icon}` : app.color}`.replace(/ +/g, " ").trim()}>
+      <Icon name={app.icon} />
+    </span>
+  );
+}
+
+export function Err({ text }: { readonly text: string | undefined }): ReactNode {
+  return text ? (
+    <div className="err">
+      <Icon name="i-alert" />
+      {text}
+    </div>
+  ) : null;
+}
+
+/** The way back at the top of a page, as the design draws it. */
+export function Crumb({ to, onClick }: { readonly to: string; readonly onClick: () => void }): ReactNode {
+  return (
+    <button type="button" className="crumb" onClick={onClick}>
+      <Icon name="i-left" />
+      {to}
+    </button>
+  );
+}
+
+/** A city's name: the home city's as people say it, another's DID cut short. */
+export const useLabel = (useCities: Parts["useCities"]): ((city: string) => string) => {
+  const home = useCities((c) => c.home);
+  const label = useCities((c) => c.label);
+  return (city) => (city === home ? label : short(city));
+};
+
+/**
+ * Whether the workshop offers an app to the person: one whose listing names whom it is for (`for`: 大使馆, 策展,
+ * 回声) only to them; the desktop draws its tile by the same rule. Before the city has been read, such an app is
+ * offered to nobody.
+ */
+export const useMayUse = (useMarket: Parts["useMarket"]): ((app: { readonly for?: readonly Audience[] }) => boolean) => {
+  const standing = useMarket((m) => m.standing);
+  return (app) => forPerson(app.for ?? [], standing);
+};
+
+/** The city services an app cannot run without that the city has not loaded; one it can do without does not stop it. */
+export const useMissing = (useMarket: Parts["useMarket"], useDevice: Parts["useDevice"]): ((l: Listing) => string[]) => {
+  const optional = useMarket((m) => m.optional);
+  const active = useDevice((d) => d.services);
+  return (l) => {
+    const missing = l.services.filter((svc) => !active.has(svc));
+    const can = optional.get(l.cid) ?? [];
+    return missing.filter((svc) => !can.includes(svc));
+  };
+};
+
+/** A city's workshop, as the 来源 fact and 已装 name it. */
+export const useWorkshopOf = (useCities: Parts["useCities"], t: T): ((city: string) => string) => {
+  const label = useLabel(useCities);
+  return (city) => spaced(t("{city}工坊", { city: label(city) }));
+};

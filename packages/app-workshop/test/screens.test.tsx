@@ -5,13 +5,16 @@
 // a change to how a screen looks shows here, and its kept HTML is changed
 // with it, on purpose.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CityAppsApi } from "@pol/app-kit/views/city-apps";
-import { renderView, type View } from "@pol/device";
-import { act, type FunctionComponent } from "react";
+import { cell } from "@pol/app-kit";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import type { PanelInfo } from "@pol/ui-layout";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { WorkshopModel } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { type Fake, fake, type Shape } from "./screens/fake.ts";
 
@@ -34,7 +37,9 @@ vi.mock("@pol/app-kit", async (importOriginal) => {
   return { ...real, readSite: async (store: { site(did: string): unknown }, _city: string, did: string) => store.site(did) };
 });
 
-const workshop = await import("../src/index.ts");
+const { workshopOf } = await import("../src/workshop.ts");
+const { WorkshopPage } = await import("../src/client/page.tsx");
+const { CityApps } = await import("../src/client/city-apps.tsx");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
@@ -53,75 +58,122 @@ const settle = async (): Promise<void> => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
+/** Where the page is, as ui-layout says it: at /workshop/<path>. */
+const at = (path: string): PanelInfo => ({
+  activePanelId: "workshop",
+  app: null,
+  rest: path,
+  missing: null,
+  path: path === "" ? "/workshop" : `/workshop/${path}`,
+  search: "",
+  hash: "",
+  from: undefined,
+  move: 1,
+  moved: false,
+  y: 0,
+});
+
 interface Page {
   readonly box: HTMLElement;
   readonly fake: Fake;
-  /** Draws the page again at the same address. */
-  draw(): void;
-  click(selector: string, has?: string): void;
-  type(selector: string, text: string): void;
+  readonly model: WorkshopModel;
+  close(): void;
+  click(selector: string, has?: string): Promise<void>;
+  type(selector: string, text: string): Promise<void>;
 }
 
-async function open(shape: Shape, path: string): Promise<Page> {
+const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+async function open(shape: Shape, path: string, draw: (model: WorkshopModel) => ReactNode = page(path)): Promise<Page> {
   const f = fake(shape);
-  workshop.apply(f.ctx, f.config);
+  const model = workshopOf(f.ctx, f.config);
   const box = document.createElement("div");
   document.body.append(box);
-  const page: Page = {
+  const root = createRoot(box);
+  await act(async () => root.render(draw(model)));
+  await act(async () => {
+    void model.open();
+    await settle();
+  });
+  const p: Page = {
     box,
     fake: f,
-    draw() {
-      const draw = f.drawn.get("workshop.page");
-      const view = draw?.({ path, from: undefined, go: () => {}, back: () => {} }) as View;
-      box.replaceChildren(renderView(view, document, (err) => console.error(err)));
+    model,
+    close() {
+      act(() => root.unmount());
+      f.dispose();
     },
-    click(selector, has = "") {
-      const el = [...box.querySelectorAll<HTMLElement>(selector)].find((e) => (e.textContent ?? "").includes(has));
-      if (!el) throw new Error(`nothing at ${selector} with ${has}: ${box.innerHTML}`);
-      el.click();
-      page.draw();
+    async click(selector, has = "") {
+      const el = [...document.body.querySelectorAll<HTMLElement>(selector)].find((e) => (e.textContent ?? "").includes(has));
+      if (!el) throw new Error(`nothing at ${selector} with ${has}: ${document.body.innerHTML}`);
+      await act(async () => {
+        el.click();
+        await settle();
+      });
     },
-    type(selector, text) {
-      const el = box.querySelector<HTMLInputElement>(selector);
+    async type(selector, text) {
+      const el = document.body.querySelector<HTMLInputElement>(selector);
       if (!el) throw new Error(`no field at ${selector}`);
-      el.value = text;
-      el.dispatchEvent(new Event("input"));
-      page.draw();
+      await act(async () => {
+        setValue?.call(el, text);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
     },
   };
-  // Drawn, read, drawn again: the names on residents' cards are read once a page asks for them.
-  for (let i = 0; i < 3; i++) {
-    page.draw();
-    await settle();
-  }
-  page.draw();
-  return page;
+  return p;
 }
 
+/** The workshop's page at `path`, drawn with the model's sources as its registration would hand them. */
+const page =
+  (path: string) =>
+  (model: WorkshopModel): ReactNode => (
+    <WorkshopPage
+      {...standardKit()}
+      sub=""
+      useAt={hookOf(cell(at(path)))}
+      useCities={hookOf(model.sources.cities)}
+      useMarket={hookOf(model.sources.market)}
+      useDevice={hookOf(model.sources.device)}
+      say={domain}
+      t={domain("pol-workshop")}
+      move={() => {}}
+      back={() => {}}
+      visit={model.visit}
+      install={model.install}
+      uninstall={model.uninstall}
+      setEnabled={model.setEnabled}
+      update={model.update}
+    />
+  );
+
 async function screen(shape: Shape, path: string, then?: (page: Page) => Promise<void> | void): Promise<string> {
-  const page = await open(shape, path);
+  const p = await open(shape, path);
   if (then) {
-    await then(page);
-    await settle();
-    page.draw();
+    await then(p);
+    await act(settle);
   }
-  const html = lines(page.box.innerHTML);
-  page.fake.dispose();
+  // What lies over the page (the city switcher) is drawn after it, at the end of the document.
+  // Radix numbers what it draws by how many it drew before: the number says nothing of the screen.
+  const over = [...document.body.children].filter((e) => e !== p.box).map((e) => e.outerHTML);
+  const html = lines([p.box.innerHTML, ...over].join("").replace(/radix-_r_[0-9a-z]+_/g, "radix-id"));
+  p.close();
   return html;
 }
 
 /** 大使馆's 本城的应用, the list the workshop puts into embassy.apps. */
 async function cityApps(shape: Shape): Promise<string> {
-  const page = await open(shape, "");
-  const { views } = await import("../../ui/src/views/city-apps/index.ts");
-  const List = (await views["city-apps.list"]?.load()) as unknown as FunctionComponent<{ api: CityAppsApi }>;
-  const box = document.createElement("div");
-  document.body.append(box);
-  const root = createRoot(box);
-  await act(async () => root.render(<List api={page.fake.shown.get("city-apps.list") as CityAppsApi} />));
-  const html = lines(box.innerHTML);
-  act(() => root.unmount());
-  page.fake.dispose();
+  const p = await open(shape, "", (model) => (
+    <CityApps
+      sub="apps"
+      useMarket={hookOf(model.sources.market)}
+      say={domain}
+      setDefault={model.setDefault}
+      setDown={model.setDown}
+      t={domain("pol-embassy")}
+    />
+  ));
+  const html = lines(p.box.innerHTML);
+  p.close();
   return html;
 }
 
@@ -134,27 +186,32 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "browse-reading": () => screen({ loading: true }, ""),
   "browse-error": () => screen({ error: "读不到本城的应用" }, ""),
   "browse-coordinator": () => screen({ coordinator: true }, ""),
+  "browse-unreachable": async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    try {
+      return await screen({ unreachable: true }, "");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
   "no-city": () => screen({ city: "" }, ""),
   switcher: () => screen({}, "", (p) => p.click(".bar .acts .btn", data.LABEL)),
   visiting: () =>
     screen({}, "", async (p) => {
-      p.click(".bar .acts .btn", data.LABEL);
-      p.type(".pop .field input", data.OTHER);
-      p.click(".pop .btn", "前往");
-      await settle();
+      await p.click(".bar .acts .btn", data.LABEL);
+      await p.type(".pop .field input", data.OTHER);
+      await p.click(".pop .btn", "前往");
     }),
   app: () => screen({}, aide),
   "app-not-installed": () => screen({ apps: data.APPS.filter((a) => a.id !== data.NOTES.id) }, `app/${data.NOTES.id}`),
   "app-cannot": () => screen({}, `app/${data.MINUTES.id}`),
   "app-grants": () => screen({}, `app/${data.MEMO_APP.id}`),
-  "app-grants-open": () => screen({}, `app/${data.MEMO_APP.id}`, (p) => p.click(".r.sum")),
   "app-coordinator": () => screen({ coordinator: true }, `app/${data.MEMO_APP.id}`),
   "app-shipped": () => screen({}, "events"),
   "app-for-coordinators": () => screen({ coordinator: true }, `app/${data.EMBASSY.id}`),
   nowhere: () => screen({}, "app/nothing"),
   "nowhere-reading": () => screen({ loading: true }, "app/nothing"),
   installed: () => screen({}, "installed"),
-  "installed-system": () => screen({}, "installed", (p) => p.click(".item.fold")),
   "installed-empty": () => screen({ apps: [] }, "installed"),
   part: () => screen({}, "installed/app-workshop"),
   "part-stopped": () => screen({}, "installed/upgrade"),
@@ -167,7 +224,8 @@ for (const [name, draw] of Object.entries(SCREENS)) {
   test(`the workshop's screen ${name} is as kept`, async () => {
     const file = join(import.meta.dirname, "screens", `${name}.html`);
     const html = await draw();
-    if (!existsSync(file)) writeFileSync(file, html);
+    // A screen changed on purpose is kept anew with POL_KEEP_SCREENS=1, and the change goes in with the code.
+    if (process.env.POL_KEEP_SCREENS === "1") writeFileSync(file, html);
     expect(html).toBe(readFileSync(file, "utf8"));
   });
 }
