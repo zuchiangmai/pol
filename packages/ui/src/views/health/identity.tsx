@@ -16,7 +16,7 @@ export const failText = (code: string): string => {
     case "network":
       return t("无法连接服务台");
     case "denied":
-      return t("写入许可已撤回，请在应用卡上恢复");
+      return t("健康更新后需要你重新允许签名，请在工坊的健康页面授权后重试");
     case "unconfigured":
       return t("服务台尚未配置");
     case "clock":
@@ -27,6 +27,16 @@ export const failText = (code: string): string => {
       return t("登记失败，请稍后重试");
   }
 };
+
+/** 签名许可被拒（denied）时的「去授权」：应用更新后要的新许可默认没给，到工坊里这个应用的页面去给 */
+export function GrantButton({ deps, code }: { deps: Pick<Deps, "os">; code: string }) {
+  if (code !== "denied") return null;
+  return (
+    <Button variant="primary" onClick={() => deps.os.go("workshop/health")}>
+      {t("去授权")}
+    </Button>
+  );
+}
 
 export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => void; back: () => void }) {
   const [st, setSt] = useState<State>({ s: "working" });
@@ -49,6 +59,7 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
       {st.s === "fail" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
+          <GrantButton deps={deps} code={st.code} />
           {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("重试")}</Button> : null}
         </div>
       ) : null}

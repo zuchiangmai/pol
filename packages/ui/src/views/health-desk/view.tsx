@@ -127,7 +127,10 @@ export function DeskView({ os, api, deps }: { os: DeskOs; api: HealthDeskApi; de
   if (gate.k === "loading") body = <Plain title={os.title()} text={t("正在读取…")} />;
   else if (gate.k === "noaccess" || revoked)
     body = <Plain title={os.title()} text={t("此账号不是服务人员，无法使用服务台。请联系管理员授权")} retry={retry} uid={me} />;
-  else if (gate.k === "error") body = <Plain title={os.title()} text={failText(gate.code)} retry={retry} />;
+  else if (gate.k === "error")
+    body = (
+      <Plain title={os.title()} text={failText(gate.code)} retry={retry} {...(gate.code === "denied" ? { grant: () => os.go("workshop/health-desk") } : {})} />
+    );
   else if (c) body = <Screens c={c} screen={screen} err={err} />;
 
   return (
@@ -161,7 +164,8 @@ function Screens({ c, screen, err }: { c: Ctx; screen: Screen; err: string | nul
 }
 
 /** 没有权限、没配置、出错、读取中：一页一句话。人人都能装这个应用，权限由后端把关。 */
-function Plain({ title, text, retry, uid }: { title: string; text: string; retry?: () => void; uid?: string }) {
+/** grant：签名许可被拒时的「去授权」，到工坊里服务台的页面 */
+function Plain({ title, text, retry, uid, grant }: { title: string; text: string; retry?: () => void; uid?: string; grant?: () => void }) {
   return (
     <>
       <header className="dk-bar">
@@ -176,6 +180,7 @@ function Plain({ title, text, retry, uid }: { title: string; text: string; retry
             <code>{uid}</code>
           </fieldset>
         ) : null}
+        {grant ? <Button onClick={grant}>{t("去授权")}</Button> : null}
         {retry ? (
           <Button variant="ghost" onClick={retry}>
             {t("重新检查")}

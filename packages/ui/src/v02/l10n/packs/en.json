@@ -3474,7 +3474,9 @@
   "0x5sgutse4l": "The other tab is working on your data. It will let go when it’s done, and this tab will carry on.",
   "2cbx1a3goj6": "The other tab isn’t answering. Find it and close it, and this tab will carry on.",
   "0j1pmpxvh7q": "Now in use in another tab",
-  "20oop689ijz": "To carry on here, tap Use here."
+  "20oop689ijz": "To carry on here, tap Use here.",
+  "1oju73uisc3": "Health needs your permission to sign again after its update. Grant it on Health’s page in the workshop, then try again.",
+  "17g6zxj0jrv": "Grant permission"
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
@@ -3627,7 +3629,9 @@
   "1cdmn5poym6": "This ID code is not the same identity as the current customer. After a phone change, the customer must first restore their original identity on the new phone before results can be reissued",
   "0flb1mrmnvt": "This room is already checked in; checkout is still {when}. To change it, check out first and check in again",
   "06ibiu46jf3": "Both roles have the same permissions; only admins can manage the list",
-  "0ioby7addc2": "Search metric name or code"
+  "0ioby7addc2": "Search metric name or code",
+  "0znnbtkc82m": "The health desk needs your permission to sign again after its update. Grant it on the health desk’s page in the workshop.",
+  "17g6zxj0jrv": "Grant permission"
  },
  "host": {
   "1pv51ige2ua": "Hosting",
