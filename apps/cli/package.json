@@ -1,6 +1,6 @@
 {
   "name": "@pol/cli",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "The pol command and the profiles shipped with it. Only a profile starts pol.",
