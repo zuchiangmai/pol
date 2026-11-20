@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+//
+// 活动's interface plugin on dsh's registry (client/index.ts): it comes up
+// once the app hands its model, registers the app's page under its name in
+// `main` with the nine places it leaves for other apps, says what an action
+// throws in the person's words (here English), and goes, its entries and
+// what fills its places with it, when the app unloads. What it does on the
+// page's side (apply): the address it gives others is the city's, as its door
+// last told this device.
+
+import { cell } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import { ViewService } from "@pol/device";
+import type { Place } from "@pol/ui";
+import { UiService } from "@pol/ui";
+import * as locale from "@pol/ui/locale";
+import * as renderer from "@pol/ui/renderer";
+import { applyLanguages } from "@pol/ui/words";
+import { Context } from "cordis";
+import { createElement, type ReactNode } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import * as client from "../src/client/index.ts";
+import type { EventsFace } from "../src/client/kit.ts";
+import type { Ev, EventsModel, EventsSnap } from "../src/model.ts";
+import * as data from "./screens/data.ts";
+
+vi.hoisted(() => {
+  globalThis.localStorage?.clear();
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+
+let root: Context | undefined;
+afterEach(async () => {
+  await root?.fiber.dispose();
+  root = undefined;
+  localStorage.removeItem("sibian:site");
+  document.body.replaceChildren();
+});
+
+const PLACES = [
+  "events.live",
+  "events.echo",
+  "events.says",
+  "events.materials",
+  "events.curate",
+  "events.out",
+  "events.new",
+  "events.hack",
+  "events.prep",
+];
+
+/** A model as 活动 hands it over, kept in memory; joining is refused as the app refuses it. */
+function modelOf(): EventsModel {
+  const snap: EventsSnap = {
+    loaded: true,
+    me: data.ME,
+    world: new Map(data.EVENTS.map((e) => [e.id, e])),
+    gone: new Set(),
+    city: { id: data.CITY, name: data.CITY_NAME, members: new Set(data.RESIDENTS), member: true, reviewer: false },
+    pref: { when: "up", view: "list", f: "all" },
+    reviewSeen: { since: 0, ids: {} },
+    joinSeen: { since: 0, ids: {} },
+  };
+  const no = async (): Promise<never> => {
+    throw new Error("仅主办可执行此操作");
+  };
+  return {
+    sources: { events: cell(snap) },
+    tile: cell({}),
+    setPref: async () => {},
+    look: async () => {},
+    create: no,
+    copy: no,
+    edit: no,
+    state: no,
+    setHosts: no,
+    hostNow: async () => false,
+    join: async () => {
+      throw new Error("活动已开始，报名已截止");
+    },
+    leave: no,
+    decide: no,
+    checkIn: no,
+    checkInMany: no,
+    undoCheck: no,
+    uncheck: no,
+    uncheckMany: no,
+    review: no,
+    ticket: no,
+    readTicket: no,
+    uploadCover: no,
+    covers: async () => [],
+    medals: no,
+    badge: no,
+    linkCard: no,
+    places: async () => [],
+    importFrom: no,
+    pushTo: no,
+  };
+}
+
+/** The page's layer, the app handing `m` through the door, and the plugin. */
+async function up(m: EventsModel) {
+  await applyLanguages(["en"]);
+  root = new Context();
+  await root.plugin(ViewService);
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  await root.plugin(UiService);
+  // The plugin is there before the app: it waits for the model.
+  await root.plugin(client);
+  expect(root.ui.has("events")).toBe(false);
+  const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("events", m) }, "events"));
+  await app;
+  await vi.waitFor(() => expect(root?.ui.has("events")).toBe(true));
+  const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "events");
+  return { app, face: entry?.inject?.() as unknown as EventsFace };
+}
+
+test("the plugin comes up with the app's model, draws 活动 in main, says a refusal in the person's words, and goes with the app", async () => {
+  const { app, face } = await up(modelOf());
+  const place: Place = { path: "", go: () => {}, to: () => {}, home: () => {} };
+  const box = root?.ui.surface("events", place) as HTMLElement;
+  document.body.append(box);
+  await vi.waitFor(() => expect(box.querySelector(".ev-appbar")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector(".ev-city")?.textContent).toBe(data.CITY_NAME);
+  const tea = face.latest(data.TEA) as Ev;
+  await expect(face.join(tea)).rejects.toThrow("The event has started, so sign-up is closed");
+
+  await app.dispose();
+  await vi.waitFor(() => expect(box.querySelector(".ev-app")).toBeNull());
+  expect(root?.ui.has("events")).toBe(false);
+  expect(root?.slots.entriesOfSlot("main")).toEqual([]);
+});
+
+/** A registry another app fills 活动's places with. */
+interface AnyPlace {
+  register(options: object, component: unknown): () => void;
+  inject(name: string, callback: () => () => void): () => void;
+  entriesOfSlot(name: string): readonly { readonly options: { readonly id?: string } }[];
+}
+
+test("another app's block goes into each place 活动 leaves once 活动's page is there, and leaves with it", async () => {
+  const { app } = await up(modelOf());
+  const slots = root?.slots as unknown as AnyPlace;
+  const Block = ({ sub }: { readonly sub: string }): ReactNode => createElement("p", null, sub);
+  for (const name of PLACES) slots.inject(name, () => slots.register({ name, id: "other" }, Block));
+  for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name).map((e) => e.options.id)).toEqual(["other"]));
+  await app.dispose();
+  for (const name of PLACES) await vi.waitFor(() => expect(slots.entriesOfSlot(name)).toEqual([]));
+});
+
+test("the address given to others is the city's, as its door last told this device; another site's address is not taken for it", async () => {
+  const { face } = await up(modelOf());
+  expect(face.publicUrl(`/events/${data.RUN}`)).toBe(`${location.origin}/events/${data.RUN}`);
+  localStorage.setItem(
+    "sibian:site",
+    JSON.stringify({ at: location.origin, canonical: "https://city.example", aliases: ["https://old.example"] }),
+  );
+  expect(face.publicUrl(`/events/${data.RUN}`)).toBe(`https://city.example/events/${data.RUN}`);
+  expect(face.ours("https://old.example/events/x")).toBe(true);
+  expect(face.ours(`${location.origin}/events/x`)).toBe(true);
+  expect(face.ours("https://elsewhere.example/events/x")).toBe(false);
+});

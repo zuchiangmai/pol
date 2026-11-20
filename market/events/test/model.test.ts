@@ -85,3 +85,16 @@ test("the tile counts the sign-ups waiting in the person's events that are not o
   await arrive(device);
   expect(model.tile.getSnapshot()).toEqual({ waiting: 0, unread: false });
 });
+
+test("with no way to the city, the page opens on what this device holds, and a sign-up and a new event are written, marked unsent (zumind 0143)", async () => {
+  const device = start(events, { me: GUEST, residents: [HOST, GUEST], now: NOW, offline: true });
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
+  const model = await modelOn(device);
+  expect(snapOf(model).loaded).toBe(true);
+  expect(one(model, `${HOST}~k1`)).toMatchObject({ title: "读书会", pending: false });
+
+  await model.join(one(model, `${HOST}~k1`));
+  expect(one(model, `${HOST}~k1`).going.get(GUEST)?.pending).toBe(true);
+  const id = await model.create({ title: "夜跑", start: at(21, 19), end: at(21, 21) });
+  expect(one(model, id)).toMatchObject({ title: "夜跑", pending: true });
+});

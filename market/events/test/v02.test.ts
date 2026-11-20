@@ -61,6 +61,12 @@ test("an archived event is on the calendar with V0.2's sign-ups; anyone signs up
       .map((r) => r.header.key),
   ).toEqual([OLD]);
   expect([...(snapOf(api).world.get(OLD)?.going.keys() ?? [])].sort()).toEqual([ME, standIn(B)].sort());
+  // Its ticket shows at the door, and the person may leave it again.
+  const going = snapOf(api).world.get(OLD);
+  if (!going) return;
+  expect(await api.ticket(going)).toMatch(/^os:ticket:/);
+  await api.leave(going);
+  expect([...(snapOf(api).world.get(OLD)?.going.keys() ?? [])]).toEqual([standIn(B)]);
   // Of what the city keeps from V0.2, 活动 asks for the events' class alone: no recording's, item's or card's reading.
   expect(readingsAsked(device, CITY)).toEqual(["ev/*"]);
 });
