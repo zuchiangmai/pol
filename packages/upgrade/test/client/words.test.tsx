@@ -9,9 +9,9 @@ import { applyLanguages } from "@pol/ui/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import { UpgradeGuide } from "../../src/client/index.ts";
+import { UpgradeGuide } from "../../src/client/guide.tsx";
 import type { GuideSnapshot } from "../../src/guide.ts";
-import { fakeGuide, LOGAN, OLD_ID, steps, UNDER_WAY } from "./fake.ts";
+import { fakeGuide, LOGAN, OLD_ID, propsOf, steps, UNDER_WAY } from "./fake.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,7 +33,7 @@ async function draw(first: Partial<GuideSnapshot>, sub = ""): Promise<HTMLElemen
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  act(() => root.render(<UpgradeGuide os={{ go: () => {} }} api={fakeGuide(first)} sub={sub} />));
+  act(() => root.render(<UpgradeGuide {...propsOf(fakeGuide(first))} go={() => {}} sub={sub} />));
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
   });

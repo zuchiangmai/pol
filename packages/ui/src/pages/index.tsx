@@ -4,9 +4,9 @@
 // apps/web main.ts drew them before (P1b).
 //
 // - 设置 (/settings, /settings/<section>/…, /me), 护照 (/passport) and the
-//   upgrade (/upgrade, /upgrade/key) are drawn by the views those plugins
-//   show, which this layer registers in `main` under the plugin's name
-//   (service.ts): the page says which one, at which `sub` (PageSpec draws).
+//   upgrade (/upgrade, /upgrade/key) are drawn by those plugins' interface
+//   plugins, each registered in `main` under the plugin's name: the page says
+//   which one, at which `sub` (PageSpec draws).
 // - A resident's page (/@name) is whichever app shows a reader for it (the
 //   place shell.person this page declares), else the data tree garden draws.
 // - An installed app with no page of its own, and the passport with no
@@ -259,8 +259,8 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     },
   });
 
-  // 升级你的身份: the view packages/upgrade shows (its src/client), and its old recovery key. With the upgrade row
-  // unloaded there is no such view, and the address says so.
+  // 升级你的身份: the guide packages/upgrade's interface plugin registers (its src/client), and its old recovery key.
+  // With the upgrade row unloaded there is no such page, and the address says so.
   page({ key: "shell.upgrade", exact: ["/upgrade"], title: () => tId("升级你的身份"), wide: true, draws: by("upgrade") });
   page({ key: "shell.upgrade-key", exact: ["/upgrade/key"], title: () => tKernel("登录"), wide: true, draws: by("upgrade", "key") });
 

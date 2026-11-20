@@ -3,8 +3,9 @@
 // The upgrade's page as the device's page runs it (zumind 整理/2026-11-20-前端质量标准.md,
 // rule 22): the page profile through the loader, the upgrade row as the device
 // bundle has it, its table of steps asked for as the shell asks, and the React
-// layer drawing the row's guide with the view of this package, in `main` at
-// the shell's /upgrade and /upgrade/key (packages/ui pages), under the frame
+// row's guide provided as model.upgrade and drawn by this package's interface
+// plugin (the bundle's row upgrade-ui), in `main` at the shell's /upgrade and
+// /upgrade/key (packages/ui pages), under the frame
 // the renderer mounts as the page does. With no way to the city at all
 // (zumind 0143) the page opens, shows the identity V0.2 left, and makes
 // nothing; an old recovery key is read on its own page; and when the row is
@@ -141,7 +142,7 @@ function steps(ctx: Context, olds: readonly OldEntry[]): { kept: Held[]; submitt
 
 const text = (el: Element | null | undefined): string => el?.textContent ?? "";
 
-test("the upgrade row shows its guide, the React layer draws it offline, nothing is made; unloading the row takes the page away", async () => {
+test("the upgrade row provides its guide, its interface plugin draws it offline, nothing is made; unloading the row takes the page away", async () => {
   const { ctx, loader } = await start();
   const ui = ctx.get("ui");
   const box = mounted(ctx);
@@ -152,14 +153,9 @@ test("the upgrade row shows its guide, the React layer draws it offline, nothing
   expect(box.querySelector(".upg-name")).toBeNull();
 
   const side = steps(ctx, [ADA]);
-  expect(ui?.has(GUIDE)).toBe(true);
-  // Shown by a plugin of the row's own, under the name the shell asks for.
-  expect(
-    ctx
-      .get("views")
-      ?.shown()
-      .map((s) => `${s.plugin} ${s.view}`),
-  ).toContain("upgrade upgrade");
+  // Provided by a plugin of the row's own; its interface plugin comes up with it, under the name the shell asks for.
+  expect(ctx.get("model.upgrade")).toBeDefined();
+  await vi.waitFor(() => expect(ui?.has(GUIDE)).toBe(true));
 
   await vi.waitFor(() => expect(text(box.querySelector(".upg-name"))).toBe("Ada"), { timeout: 5000 });
   expect(text(box.querySelector(".v2bar h1"))).toBe("升级你的身份");
@@ -183,25 +179,19 @@ test("the upgrade row shows its guide, the React layer draws it offline, nothing
   (box.querySelector(".v2bar .sq") as HTMLElement).click();
   expect(pathOf(ctx)).toBe("/");
 
-  // Unloading the row: its view is taken out of the page, and the shell is told there is none.
+  // Unloading the row: its guide goes, its interface plugin with it, and the shell is told there is no page.
   ctx.layout.go("/upgrade");
   await vi.waitFor(() => expect(box.querySelector(".upg-name")).not.toBeNull(), { timeout: 5000 });
   await loader.update("upgrade", { disabled: true });
   await vi.waitFor(() => expect(box.querySelector(".upg-name")).toBeNull());
   expect(ui?.has(GUIDE)).toBe(false);
   expect(ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === GUIDE)).toBe(false);
-  expect(
-    ctx
-      .get("views")
-      ?.shown()
-      .some((s) => s.view === GUIDE),
-  ).toBe(false);
+  expect(ctx.get("model.upgrade")).toBeUndefined();
 });
 
 test("an old recovery key is read at /upgrade/key and leads to its identity's card; the key is not kept in the page", async () => {
   const { ctx } = await start();
   steps(ctx, []);
-  const ui = ctx.get("ui");
   const key = keyStringOf(SEED);
   const read = parseOldKey(key);
   const id = "old" in read ? read.old.id : "";

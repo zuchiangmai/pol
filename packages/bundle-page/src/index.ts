@@ -31,6 +31,8 @@
 //   app-workshop-ui
 //                工坊 at /workshop and 大使馆's 本城的应用: the interface plugin of the device's row app-workshop,
 //                up once that row's model is (packages/app-workshop client/)
+//   upgrade-ui   升级你的身份 (/upgrade, /upgrade/key): the interface plugin of the device's row upgrade, up once
+//                that row provides its guide, model.upgrade (packages/upgrade client/)
 //
 // The page mounts the renderer on <main id="app"> once these are up (apps/web main.ts). The interface plugins of
 // the apps installed from the workshop have no row here: the roster adds one beside an installed app's row, from
@@ -56,5 +58,6 @@ export const bundle = {
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes", intercept: { keys: { types: ["pol/note"] } } } },
     { op: "insert", row: { id: "app-passport-ui", name: "@pol/app-passport/client" } },
     { op: "insert", row: { id: "app-log-ui", name: "@pol/app-log/client" } },
+    { op: "insert", row: { id: "upgrade-ui", name: "@pol/upgrade/client" } },
   ],
 } as const satisfies Layer;

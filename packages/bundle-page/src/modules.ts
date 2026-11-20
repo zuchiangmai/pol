@@ -5,9 +5,9 @@
 // lazily. The React layer's own three come from @pol/ui.
 //
 // With them, the interface plugins the page carries: 设置, its 服务 section,
-// 护照's booklet, 出品 and 工坊, whose rows are in the bundle (each comes up
-// with the device's row whose model it draws: app-hall, app-services,
-// app-passport, app-push, app-workshop), and those of the apps pol
+// 护照's booklet, 出品, 工坊 and the upgrade's guide, whose rows are in the
+// bundle (each comes up with the device's row whose model it draws: app-hall,
+// app-services, app-passport, app-push, app-workshop, upgrade), and those of the apps pol
 // publishes. An app's interface row is not in the
 // bundle: the roster adds it when it adds the app's (packages/device
 // apps.ts), so an app's interface code is loaded only for an app installed
@@ -30,6 +30,7 @@ export const pageModules = {
   "@pol/app-push/client": () => import("@pol/app-push/client"),
   "@pol/app-log/client": () => import("@pol/app-log/client"),
   "@pol/app-workshop/client": () => import("@pol/app-workshop/client"),
+  "@pol/upgrade/client": () => import("@pol/upgrade/client"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
   "@pol-market/clock/client": () => import("@pol-market/clock/client"),

@@ -27,9 +27,9 @@
 //      an office (the city gives it back once they have joined), and are
 //      signed then.
 //   4. `model` (model.ts): the one table of steps these make, kept on the
-//      device (ctx.data) and run again by itself. With it the row shows its
-//      guide (guide.ts) to the React layer, ctx.views.show("upgrade", …): the
-//      interface in src/client, which the shell draws at /upgrade.
+//      device (ctx.data) and run again by itself. With it the row provides its
+//      guide (guide.ts) as the service model.upgrade, which its interface
+//      plugin (src/client) draws in `main` at the shell's /upgrade.
 
 import { field, fields } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
@@ -42,7 +42,7 @@ import { MORE_WRITES } from "./convert-more.ts";
 import { SITE_WRITES } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, SOLA_WRITES, settled } from "./convert-sola.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
-import { type GuideApi, type UpgradeGuideModel, upgradeGuide } from "./guide.ts";
+import { GUIDE, type GuideApi, guideModel, type UpgradeGuideModel, upgradeGuide } from "./guide.ts";
 import { keysOf, type OldIdentity } from "./identity.ts";
 import { type LinkAnswer, type ModelHooks, type Preview, type Standing, type Table, type UpgradeModel, upgradeModel } from "./model.ts";
 import { listOld } from "./old.ts";
@@ -163,8 +163,8 @@ export interface UpgradeConfig {
   readonly v02City: string;
 }
 
-/** The view the row shows its guide under, and the name of the plugin that shows it: what the shell asks the React layer for. */
-export const GUIDE = "upgrade";
+/** The name the row's guide goes by (guide.ts). */
+export { GUIDE };
 
 /** The record a person takes a name in the city with (packages/garden host.ts NAME_TYPE; its key is the name). */
 export const NAME_TYPE = "garden/name";
@@ -289,7 +289,7 @@ export class UpgradeService extends Service {
     model: UpgradeModel | undefined;
     /** What the interface reads and does (guide.ts), made with the table. */
     guide: UpgradeGuideModel | undefined;
-    /** Hands the React layer the guide (ctx.views.show), once the plugin that shows it is up; undefined where no page draws views. */
+    /** Provides the guide as model.upgrade, once the plugin that provides it is up. */
     show: ((guide: GuideApi) => void) | undefined;
     /** The tables of a device with no data row, for as long as the page runs. */
     readonly tables: Map<string, Table>;
@@ -344,16 +344,19 @@ export class UpgradeService extends Service {
       },
       "upgrade model",
     );
-    // The guide is shown by a plugin of this row's own, under the name the shell's /upgrade draws from main
-    // (packages/ui pages/index.tsx): a view is known by the name of the plugin that shows it, and this row's own fiber is
-    // named after its class. It is up before the shell asks for the steps, so the guide shows the moment it is made;
-    // where no page draws views (no ctx.views) it never starts, and nothing is shown.
+    // The guide is provided by a plugin of this row's own, as the service model.upgrade its interface plugin injects
+    // (src/client): a model is provided on the fiber of the plugin that makes it, so it goes when the row unloads. The
+    // plugin is up before the shell asks for the steps, so the guide is there the moment it is made; a guide made
+    // again takes the place of the one before.
     const w = this.w;
     ctx.plugin({
       name: GUIDE,
-      inject: ["views"],
       apply(own: Context) {
-        const show = (guide: GuideApi): void => void own.views.show(GUIDE, guide);
+        let provided: (() => void) | undefined;
+        const show = (guide: GuideApi): void => {
+          provided?.();
+          provided = own.provide("model.upgrade", guideModel(guide));
+        };
         w.show = show;
         if (w.guide) show(w.guide);
         own.effect(
@@ -773,7 +776,7 @@ export class UpgradeService extends Service {
    * The table of steps of this device's upgrade in a city, and what runs it (model.ts): one for the service, made
    * when the identity side first asks. The table is kept with ctx.data under this row's grant, so a reload goes on
    * from where it stopped; with no data row it lasts as long as the page. With the table the row makes its guide
-   * (guide.ts) and shows it to the React layer, which draws the upgrade's page with it (src/client).
+   * (guide.ts) and provides it as model.upgrade, which its interface plugin draws the upgrade's page with (src/client).
    */
   model(side: ModelSide): UpgradeModel {
     const w = this.w;

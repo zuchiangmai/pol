@@ -31,6 +31,5 @@
     "scripts",
     "vitest.config.ts"
   ],
-  "exclude": ["packages/ui/src/v02", "packages/ui/src/views/*/**", "packages/ui/test/views"],
-  "files": ["packages/ui/src/views/upgrade/index.ts"]
+  "exclude": ["packages/ui/src/v02", "packages/ui/src/views/*/**", "packages/ui/test/views"]
 }

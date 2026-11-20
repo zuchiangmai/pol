@@ -444,7 +444,7 @@ Zu 记录是唯一的真相。
 
 别人发布的应用不变：交数据树，由 `view.ts` 画。页面不画视图的地方（测试设备），应用自己的 `app.page` 照旧。
 
-**视图在插件自己的包里。** 新写的界面照前端质量标准第 1 条放在自己包的 `src/client/`，是严格的 `.tsx`，只拿 props，对象层交给它的是「源加动作」。第一个是升级（`packages/upgrade/src/client/`，`@pol/upgrade/client`）：`packages/ui/src/views/upgrade/index.ts` 只留一句按需加载的登记（收集器只扫那个目录；这个文件由根 `tsconfig.json` 的 `files` 归进严格的那一套检查），外壳的 `/upgrade`、`/upgrade/key` 由 React 层登记（`packages/ui/src/pages/index.tsx`，`draws` 指到 `main` 里的 `upgrade`）。
+**视图在插件自己的包里。** 新写的界面照前端质量标准第 1 条放在自己包的 `src/client/`，是严格的 `.tsx`，只拿 props，对象层交给它的是「源加动作」。第一个是升级（`packages/upgrade/src/client/`，`@pol/upgrade/client`，组合包 `pol-page` 的行 `upgrade-ui`）：它的行把步骤表做成的 `guide` 提供成服务 `model.upgrade`，界面插件把页登记进 `main`，键是 `upgrade`；外壳的 `/upgrade`、`/upgrade/key` 由 React 层登记（`packages/ui/src/pages/index.tsx`，`draws` 指到 `main` 里的 `upgrade`）。
 
 迁成 dsh 式的应用：布告栏、水钟（两个样板）。
 
@@ -495,7 +495,7 @@ Zu 记录是唯一的真相。
 | 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |
 | 工坊与出品 | 已有：工坊（`packages/app-workshop`，模型 `model.workshop`，界面 `@pol/app-workshop/client`）只读；出品（`packages/app-push`：对象层提供模型 `model.push`，界面插件 `./client` 登记进 `main`，地址 `/push`）发布、发新版本、撤下；桌面上没有它的格子，本城居民从工坊顶栏的「发布应用」进（V0.2 的位置） |
 | 城的索引（`packages/city-index`，zumind 0153） | 已有：读目录的 `/export`、到城的网站核对、按名字和网址搜（`/cities`）；预览上开着。正式目录旁边还没有跑 |
-| 从 V0.2 升级（`packages/upgrade`，zumind 0134） | 已有：主机一面（封存、名册、准入、恢复角色、一个旧身份只收一个 DID 的连接）和设备的对象层：认出旧身份（钥匙库 `old.ts`、旧版恢复密钥 `oldKey.ts`）、查重（`continuity.ts`）、服务 `ctx.upgrade`、步骤表（`model.ts`：源加动作，表存在 `ctx.data`，断网停住、联网接着）。设备替本人签入城申请（`city/role`），断网时不留、联网后自己签。界面是这个包自己的 React 视图（`packages/upgrade/src/client/`，`@pol/upgrade/client`）：服务把步骤表和可接续的旧身份做成一份「源加动作」（`guide.ts`），由自己名为 `upgrade` 的小插件 `ctx.views.show("upgrade", …)` 交给 React 层；`packages/ui/src/views/upgrade/index.ts` 只是按需加载的入口，React 层在 `/upgrade`、`/upgrade/key` 把它画进 `main`，欢迎页（钥匙库里有旧身份时）和登录页的「我有旧版的恢复密钥」通到这里，卸掉这一行三处一起消失。身份这一侧由 `ui-identity` 交给步骤表（`packages/client/ui-identity/src/wire.ts`）。细节见 `packages/upgrade/README.md` |
+| 从 V0.2 升级（`packages/upgrade`，zumind 0134） | 已有：主机一面（封存、名册、准入、恢复角色、一个旧身份只收一个 DID 的连接）和设备的对象层：认出旧身份（钥匙库 `old.ts`、旧版恢复密钥 `oldKey.ts`）、查重（`continuity.ts`）、服务 `ctx.upgrade`、步骤表（`model.ts`：源加动作，表存在 `ctx.data`，断网停住、联网接着）。设备替本人签入城申请（`city/role`），断网时不留、联网后自己签。界面是这个包自己的界面插件（`packages/upgrade/src/client/`，`@pol/upgrade/client`，`pol-page` 的行 `upgrade-ui`）：服务把步骤表和可接续的旧身份做成一份「源加动作」（`guide.ts`），由自己名为 `upgrade` 的小插件提供成服务 `model.upgrade`，界面插件把它登记进 `main`，外壳在 `/upgrade`、`/upgrade/key` 画它，欢迎页（钥匙库里有旧身份时）和登录页的「我有旧版的恢复密钥」通到这里，卸掉这一行三处一起消失。身份这一侧由 `ui-identity` 交给步骤表（`packages/client/ui-identity/src/wire.ts`）。细节见 `packages/upgrade/README.md` |
 | 检查脚本 | 已有：`scripts/check-entrypoints.ts`（只经 profile 启动），接进 `npm run verify` |
 | 目录照 dsh：`apps/` 只放载体 | 已有：`apps/cli`、`apps/web` |
 | 包按组分目录 | 包数超过 12 个时再做（第 7 步） |
