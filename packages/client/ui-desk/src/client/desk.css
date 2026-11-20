@@ -217,6 +217,21 @@
   display: none;
 }
 
+/* A tile of an app with a plain icon carries .app (ui-desk mark.ts), and had the design's box for 工坊's page with it
+   (@pol/ui-kit kiln.css, now only div.app): kept here, in the layer it came from, so the tile does not change. */
+@layer parts {
+  #desk .tile.app {
+    padding: 24px 26px 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  @media (max-width: 640px) {
+    #desk .tile.app {
+      padding: 18px 16px 22px;
+    }
+  }
+}
 /* The desktop makes room at its foot while the card is over it: outside the layers, so it wins over the desktop's own
    spacing of its grid by its weight. */
 body:has(.save-remind) #desk .grid {

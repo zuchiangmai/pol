@@ -8,7 +8,8 @@
 @layer tokens, base, v02, parts;
 
 @layer parts {
-  .app {
+  /* 工坊's and 出品's page. Only that box: a page bar's mark and a desktop tile of an app with a plain icon are .app too. */
+  div.app {
     padding: 24px 26px 30px;
     display: flex;
     flex-direction: column;
@@ -439,7 +440,7 @@
     flex: none;
   }
   @media (max-width: 640px) {
-    .app {
+    div.app {
       padding: 18px 16px 22px;
     }
   }
