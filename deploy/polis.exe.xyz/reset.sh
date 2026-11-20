@@ -70,7 +70,9 @@ sudo mv /srv/pol-data "/srv/pol-data.reset-$stamp"
 sudo mkdir -p /srv/pol-data
 sudo chown exedev:exedev /srv/pol-data
 # Each copy is the size of the city (about 2 GB) on a 25 GB disk: keep the one just made.
-ls -1d /srv/pol-data.reset-* | grep -vxF "/srv/pol-data.reset-$stamp" | while read -r old; do sudo rm -rf -- "$old"; done
+for old in /srv/pol-data.reset-*; do
+  [ "$old" = "/srv/pol-data.reset-$stamp" ] || sudo rm -rf -- "$old"
+done
 echo "set aside: /srv/pol-data.reset-$stamp"
 REMOTE
 
