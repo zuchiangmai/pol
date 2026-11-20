@@ -20,8 +20,10 @@ import { appTitle } from "./words.ts";
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * A source over a reading: read now, and again when one of `events` happens; set only when the reading differs
- * (`same`), so its snapshot is the same reference between changes. Listening is an effect of `ctx`'s fiber.
+ * A source over a reading: read now, again when one of `events` happens, and again when a component starts listening;
+ * set only when the reading differs (`same`), so its snapshot is the same reference between changes. Listening is an
+ * effect of `ctx`'s fiber. The services read are read as they are, also while they are still starting (not
+ * strictly): this layer may come up while the kernel's rows are finishing theirs.
  */
 export function sourceOf<T>(
   ctx: Context,
@@ -35,7 +37,16 @@ export function sourceOf<T>(
     if (!same(next, value.getSnapshot())) value.set(next);
   };
   for (const event of events) ctx.on(event, again);
-  return { getSnapshot: value.getSnapshot, subscribe: value.subscribe };
+  return {
+    getSnapshot: value.getSnapshot,
+    // Read again as a component starts listening: a service that was still coming up when this source was made
+    // (the roster, which starts the installed apps first) has said nothing since.
+    subscribe(listener) {
+      const off = value.subscribe(listener);
+      again();
+      return off;
+    },
+  };
 }
 
 /** The four fixed sources of the standard kit. */
@@ -45,10 +56,10 @@ export function standardSources(ctx: Context): {
   readonly apps: Source<readonly AppEntry[]>;
   readonly link: Source<LinkNow>;
 } {
-  const keys = (): KeyService | undefined => ctx.get("keys") as KeyService | undefined;
+  const keys = (): KeyService | undefined => ctx.get("keys", false) as KeyService | undefined;
   const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded"]);
   const city = sourceOf(ctx, (): CityNow => {
-    const now = (ctx.get("city") as CityService | undefined)?.now();
+    const now = (ctx.get("city", false) as CityService | undefined)?.now();
     return now
       ? { did: now.did, name: now.label, loaded: now.loaded, resident: now.resident, roles: now.roles }
       : { did: "", name: "", loaded: true, resident: false, roles: [] };
@@ -56,7 +67,7 @@ export function standardSources(ctx: Context): {
   const apps = sourceOf(
     ctx,
     (): readonly AppEntry[] =>
-      ((ctx.get("apps") as AppsService | undefined)?.list() ?? []).map((a) => ({
+      ((ctx.get("apps", false) as AppsService | undefined)?.list() ?? []).map((a) => ({
         id: a.id,
         name: a.name,
         title: appTitle(a.name, a.title),
@@ -65,7 +76,7 @@ export function standardSources(ctx: Context): {
       })),
     ["apps/changed", "locale/change"],
   );
-  const link = sourceOf(ctx, (): LinkNow => (ctx.get("link") as LinkService | undefined)?.state ?? "down", ["link/state"]);
+  const link = sourceOf(ctx, (): LinkNow => (ctx.get("link", false) as LinkService | undefined)?.state ?? "down", ["link/state"]);
   return { me, city, apps, link };
 }
 
@@ -74,7 +85,7 @@ export function standardSources(ctx: Context): {
  * for, the same while it lives (dsh asks a keyed resolver for that), told when ctx.names says that person's name changed.
  */
 export function namesOf(ctx: Context): (did: string) => Source<string> {
-  const display = (did: string): string => (ctx.get("names") as NameService | undefined)?.of(did) ?? shortName(did);
+  const display = (did: string): string => (ctx.get("names", false) as NameService | undefined)?.of(did) ?? shortName(did);
   const sources = new Map<string, ReturnType<typeof cell<string>>>();
   ctx.on("names/changed", (did) => sources.get(did)?.set(display(did)));
   return (did) => {
@@ -93,7 +104,7 @@ export function namesOf(ctx: Context): (did: string) => Source<string> {
  * last one stops; a file that could not be had is asked for again when ctx.files says it changed.
  */
 export function filesOf(ctx: Context): (cid: string, type?: string) => Source<string | undefined> {
-  const files = (): FileService | undefined => ctx.get("files") as FileService | undefined;
+  const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
   const live = new Map<string, { readonly source: Source<string | undefined>; readonly retry: () => void }>();
   ctx.on("files/changed", (cid) => {
     for (const [key, held] of live) if (key.startsWith(`${cid}\u0000`)) held.retry();
