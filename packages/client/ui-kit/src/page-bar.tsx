@@ -10,9 +10,9 @@
 // city's row draws itself (ui-city's factory city.bar), which can be this one
 // with the city's mark in its place.
 //
-// The look is the shell's (apps/web desk.css .v2page, .v2bar, .dot); this
-// module adds only that a page drawn by React under the bar fills the window,
-// as one drawn by hand did (page-bar.css).
+// The look is V0.2's (.v2page, .v2bar, .dot: page-bar.css beside this file,
+// after the design's button, kiln.css), and a page drawn by React under the
+// bar fills the window, as one drawn by hand did.
 
 import type { ReactNode } from "react";
 import { Icon } from "./figures.tsx";

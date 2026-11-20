@@ -3,3 +3,19 @@
 .dom-page {
   display: contents;
 }
+
+/* In the layer parts (@pol/ui-theme tokens.css), as when they were the shell's (apps/web desk.css). */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  /* A page under V0.2's bar fills the window; the shell's narrow column is for its other pages. Each page drawn by
+     hand stands in its own box (.dom-page), which takes no box of its own, and its bar sits on the page's edge. */
+  #app:has(.dom-page > .v2page) {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .dom-page > .v2bar {
+    padding: env(safe-area-inset-top, 0px) 0 16px;
+  }
+}

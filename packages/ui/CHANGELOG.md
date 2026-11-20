@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.114 — 2026-11-21
+
+- 手写页的盒子铺满窗口、它的顶栏贴着页边（`#app:has(.dom-page > .v2page)`、`.dom-page > .v2bar`）从 `apps/web/src/desk.css` 搬进 `dom-page.css` 的 `parts` 层。
+
 ## 0.1.113 — 2026-11-21
 
 - 随 pol 来的视图开的弹纸（`os.sheet`）升起来的样子搬进 `src/sheet-host.css`，由 `sheet-host.tsx` 引入；一个居民的页（`/@名字`）上返回的一行（`a.back`）搬进 `src/pages/pages.css`。都在层叠层 `parts`，原来在 `apps/web` 的 `style.css`。

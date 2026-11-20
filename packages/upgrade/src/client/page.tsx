@@ -1,11 +1,13 @@
 // A page of the guide under the shell's own bar: the way back, the seal that
 // stands for identity, the page's name; and, once the person has an identity
-// here, their mark at the end. The markup and class names are those the shell
-// draws 登录 with (apps/web main.ts `bar`, `v2page`), so its styles apply.
+// here, their mark at the end. The markup and class names are those of the
+// shell's page bar (@pol/ui-kit page-bar.css: `.v2page`, `.v2bar`), so its
+// styles apply.
 
 import { Icon } from "@pol/ui/tree";
 import type { CSSProperties, ReactNode } from "react";
 import "@pol/ui-kit/kiln.css";
+import "@pol/ui-kit/page-bar.css";
 import "./upgrade.css";
 
 export interface PageProps {

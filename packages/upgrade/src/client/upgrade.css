@@ -1,7 +1,8 @@
 /* The upgrade's guide (the views beside this file). The page, its bar and its buttons are the shell's own
-   (apps/web desk.css .v2page, .v2bar, .btn; identity.css .id-choice, .id-stack), so these pages look like 登录's.
+   (@pol/ui-kit page-bar.css .v2page, .v2bar and kiln.css .btn, which the page imports; ui-identity's identity.css
+   .id-choice, .id-stack), so these pages look like 登录's.
    What is here is the guide's own: the card of an old identity, the list of steps, the progress, and the motion.
-   Colours, radii and fonts are the city's tokens (apps/web tokens.css), which follow light and dark by themselves.
+   Colours, radii and fonts are the city's variables (@pol/ui-theme tokens.css), which follow light and dark by themselves.
    The one colour that is not a token is Zuzalu's green, the ground of its emblem (zuzalu.png): it is the progress
    and the tick of a finished upgrade, nothing else. */
 

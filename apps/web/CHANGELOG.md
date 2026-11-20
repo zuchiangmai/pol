@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.69 — 2026-11-21
+
+- 删掉 `src/desk.css`：外壳的页和顶栏的样子在 `@pol/ui-kit/page-bar.css`，手写页的盒子在 `@pol/ui` 的 `dom-page.css`，保存恢复密钥的卡片暂在 `@pol/ui-desk`；`index.html` 少一张样式表。
+
 ## 0.6.68 — 2026-11-21
 
 - 删掉 `src/style.css`：底样式和外壳给每一页的在 `@pol/ui-layout`，弹纸在 `@pol/ui`，日志的列表在 `@pol/ui-notes`，工坊设计加的几条在 `@pol/ui-kit` 和 `@pol/app-workshop`，没人用的（`.box`、`.sheet-dim`、设置旧导航的 `.snav a`）删掉；`index.html` 少一张样式表。

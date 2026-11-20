@@ -360,7 +360,7 @@
   display: none;
 }
 
-/* ---- a page's bar (city.bar, the parts library's PageBar; its look is the shell's, apps/web desk.css .v2bar) ---- */
+/* ---- a page's bar (city.bar, the parts library's PageBar; its look is @pol/ui-kit page-bar.css .v2bar) ---- */
 /* In the shell's column (a page of data trees) the bar stands flush with the page's text; atop a page of its own, inset. */
 :not(.v2page) > .v2bar {
   padding: env(safe-area-inset-top, 0px) 0 16px;

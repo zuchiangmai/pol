@@ -1,6 +1,6 @@
 {
   "name": "@pol/upgrade",
-  "version": "0.1.37",
+  "version": "0.1.38",
   "private": true,
   "type": "module",
   "description": "The upgrade from V0.2 (sibian-os) to V0.3: reads and verifies V0.2's signed records, archives them under the city's signature, admits V0.2's residents, and on each person's device links their old identity to their did:zu and re-signs what they wrote.",
