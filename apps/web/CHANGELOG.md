@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.56 — 2026-11-21
+
+- `city.css`：城名旁的字多一种红色的（`.city-word.bad`，「身份未注册」）；`<html data-held>` 时记录上的标记显示「未发送」，和离线时一样。
+
 ## 0.6.55 — 2026-11-21
 
 - 去掉 `desk.css` 里欢迎层（`.welcome`）的样式和测试 `test/welcome-layer.test.ts`：没有身份的人不再看到盖住整页的欢迎层（`ui-identity` 改成需要时才问）。`test/upgrade-page.test.ts` 改读 `toUpgrade`。

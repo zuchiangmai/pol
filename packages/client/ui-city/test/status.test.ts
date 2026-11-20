@@ -28,6 +28,23 @@ test("records on their way get a word only once they have taken a moment", () =>
   expect(wordOf({ link: "up", pending: 2 }, true)).toEqual({ text: "正在发送 2 项", tone: "busy" });
 });
 
+test("an identity the directory does not have is said instead of what waits; putting it back, only once it takes a moment", () => {
+  // Nothing is on its way while the queue is held, however many records wait.
+  expect(wordOf({ link: "up", pending: 3, held: "unregistered" }, false)).toEqual({ text: "身份未注册", tone: "bad" });
+  expect(wordOf({ link: "up", pending: 0, held: "unregistered" }, true)).toEqual({ text: "身份未注册", tone: "bad" });
+  expect(wordOf({ link: "up", pending: 3, held: "registering" }, false)).toBeUndefined();
+  expect(wordOf({ link: "up", pending: 3, held: "registering" }, true)).toEqual({ text: "正在 PLC 注册", tone: "busy" });
+  // With no way to the city, that is what is said: the directory cannot be asked either.
+  expect(wordOf({ link: "down", pending: 3, held: "unregistered" }, true)).toEqual({ text: "离线", tone: "quiet" });
+
+  expect(noteOf({ link: "up", syncedAt: NOW, pending: 3, held: "unregistered" }, NOW)).toBe("身份未注册 · 3 项未发送");
+  expect(noteOf({ link: "up", syncedAt: NOW, pending: 0, held: "unregistered" }, NOW)).toBe("身份未注册");
+  expect(noteOf({ link: "up", syncedAt: NOW, pending: 2, held: "registering" }, NOW)).toBe("2 项未发送");
+  expect(noteOf({ link: "down", syncedAt: undefined, pending: 2, held: "unregistered" }, NOW)).toBe("离线 · 2 项未发送");
+  // The line does not move towards the city: nothing is being sent.
+  expect(lineOf({ link: "up", syncedAt: NOW, first: undefined, pending: 2, held: "unregistered" }, NOW, true)).toBeUndefined();
+});
+
 test("a time is said as a person says it on that day", () => {
   expect(clockOf(at("2026-11-18T21:24:00"), NOW)).toBe("今天 21:24");
   expect(clockOf(at("2026-11-17T09:05:00"), NOW)).toBe("昨天 9:05");

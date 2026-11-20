@@ -8,7 +8,17 @@ import type { Context } from "cordis";
 import { expect, test } from "vitest";
 import { mountCityStatus } from "../src/status.ts";
 
-const UP: SyncStatus = { link: "up", live: true, syncing: false, syncedAt: 1, first: undefined, pending: 0, refused: [], cut: [] };
+const UP: SyncStatus = {
+  link: "up",
+  live: true,
+  syncing: false,
+  syncedAt: 1,
+  first: undefined,
+  held: undefined,
+  pending: 0,
+  refused: [],
+  cut: [],
+};
 
 function fake(): { ctx: Context; emit(status: SyncStatus): void } {
   let status = UP;

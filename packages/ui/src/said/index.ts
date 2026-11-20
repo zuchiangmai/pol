@@ -41,6 +41,11 @@ export const POL_SAID = (): readonly string[] => [
   tS("本城没有这一项。"),
   tS("这里出了问题。"),
   tS("无法连接到本城。这一步需要联网。"),
+  // The person's identity is not in the directory (packages/device registration.ts, link.ts).
+  tS("身份未注册。这一步要先重新注册。"),
+  tS("正在 PLC 注册，请稍后再试。"),
+  tS("无法连接到 PLC。这一步需要联网。"),
+  tS("恢复密钥不匹配"),
   tS("暂不支持当面传递，请使用导出和导入。"),
 ];
 

@@ -5720,7 +5720,9 @@
   "193cwl7wasg": "There's no identity on this device yet.",
   "1fhwvlfc8l1": "Create identity",
   "146un1lurzi": "Sign in",
-  "2eeicfmxjla": "Close"
+  "2eeicfmxjla": "Close",
+  "03kpfjzyyoj": "Identity not registered",
+  "0tv0hahix3y": "Registering with PLC"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",
@@ -6223,7 +6225,11 @@
   "1exypwu9uqd": "The city doesn’t offer this.",
   "02edouy4zdj": "Something went wrong here.",
   "1vr0f8tnzk7": "Can’t connect to the city. This step needs a connection.",
-  "14ntos0qylv": "Handing over in person isn’t supported yet. Use export and import."
+  "14ntos0qylv": "Handing over in person isn’t supported yet. Use export and import.",
+  "1g1ehpt89ty": "This identity isn’t registered. Register it again first.",
+  "2ckqj41iwva": "Registering with PLC. Try again in a moment.",
+  "1atkhjvuxrj": "Can’t connect to PLC. This step needs a connection.",
+  "14mdtmvt3h4": "The recovery key doesn’t match"
  },
  "pol-upgrade": {
   "0qjvwwf3qtl": "Enter your old recovery key",

@@ -34,15 +34,23 @@ const tOs = domain("os");
 
 export interface CityWord {
   readonly text: string;
-  readonly tone: "quiet" | "busy";
+  /** `bad`: something only the person can put right. */
+  readonly tone: "quiet" | "busy" | "bad";
 }
 
 /**
  * The word beside the city's mark; undefined when there is nothing a person needs to know.
  * `waited`: the records on their way have been so for a moment (most are gone before anyone could read a word).
  */
-export function wordOf(status: Pick<SyncStatus, "link" | "pending">, waited: boolean): CityWord | undefined {
+export function wordOf(
+  status: Pick<SyncStatus, "link" | "pending"> & Partial<Pick<SyncStatus, "held">>,
+  waited: boolean,
+): CityWord | undefined {
   if (status.link === "down") return { text: tPassport("离线"), tone: "quiet" };
+  // The directory does not have the person's identity (ctx.registration): nothing they write is sent until it is
+  // registered again, so that is what is said, not how many records wait.
+  if (status.held === "unregistered") return { text: tShell("身份未注册"), tone: "bad" };
+  if (status.held === "registering") return waited ? { text: tShell("正在 PLC 注册"), tone: "busy" } : undefined;
   if (status.pending > 0 && waited) return { text: tShell("正在发送 {n, number} 项", { n: status.pending }), tone: "busy" };
   return undefined;
 }
@@ -67,10 +75,14 @@ const updatedAt = (syncedAt: number, now: number): string => tShell("更新于 {
  * What the city's sheet says about the link; undefined when all is as it should be, which is most of the time.
  * One line: 离线 with how old what is here is, 正在连接…, and what has not been sent.
  */
-export function noteOf(status: Pick<SyncStatus, "link" | "syncedAt" | "pending">, now: number): string | undefined {
+export function noteOf(
+  status: Pick<SyncStatus, "link" | "syncedAt" | "pending"> & Partial<Pick<SyncStatus, "held">>,
+  now: number,
+): string | undefined {
   const parts: string[] = [];
   if (status.link === "down") parts.push(tPassport("离线"), ...(status.syncedAt === undefined ? [] : [updatedAt(status.syncedAt, now)]));
   else if (status.link === "retrying") parts.push(tShell("正在连接…"));
+  if (status.link !== "down" && status.held === "unregistered") parts.push(tShell("身份未注册"));
   if (status.pending > 0) parts.push(tShell("{n, number} 项未发送", { n: status.pending }));
   return parts.length ? parts.join(" · ") : undefined;
 }
@@ -85,14 +97,15 @@ export type Flow = "both" | "send" | "done" | "off";
 
 /** The line under a page's bar; undefined when the page is as new as the city and nothing is on its way. */
 export function lineOf(
-  status: Pick<SyncStatus, "link" | "syncedAt" | "first"> & Partial<Pick<SyncStatus, "pending">>,
+  status: Pick<SyncStatus, "link" | "syncedAt" | "first"> & Partial<Pick<SyncStatus, "pending" | "held">>,
   now: number,
   waited = false,
 ): { readonly text: string; readonly flow: Flow } | undefined {
   if (status.link === "down") return { text: status.syncedAt === undefined ? "" : updatedAt(status.syncedAt, now), flow: "off" };
   // The word beside the city's mark already says how many records are on their way; the line only moves.
   if (status.first) return { text: tShell("同步中"), flow: "both" };
-  if ((status.pending ?? 0) > 0 && waited) return { text: "", flow: "send" };
+  // Held (the person's identity is not in the directory): nothing is on its way.
+  if ((status.pending ?? 0) > 0 && waited && status.held === undefined) return { text: "", flow: "send" };
   return undefined;
 }
 
@@ -172,7 +185,17 @@ export function mountCityStatus(
 ): CityStatus {
   const sync = ctx.get("sync");
   const read = (): SyncStatus =>
-    sync?.status() ?? { link: "up", live: false, syncing: false, syncedAt: undefined, first: undefined, pending: 0, refused: [], cut: [] };
+    sync?.status() ?? {
+      link: "up",
+      live: false,
+      syncing: false,
+      syncedAt: undefined,
+      first: undefined,
+      pending: 0,
+      held: undefined,
+      refused: [],
+      cut: [],
+    };
 
   const words = new Set<HTMLElement>();
   const lines = new Set<HTMLElement>();
@@ -432,11 +455,19 @@ export function mountCityStatus(
     // city is live, and a write of the same value still makes the browser restyle the page, which keeps hiding and
     // showing the tooltip of whatever the pointer rests on (the workshop's picture in the bar flickered so).
     if (document.documentElement.dataset.link !== status.link) document.documentElement.dataset.link = status.link;
+    // Held: what the person wrote is not on its way, and the mark on each record says so (city.css).
+    const held = status.held ?? "";
+    if ((document.documentElement.dataset.held ?? "") !== held) {
+      if (held === "") delete document.documentElement.dataset.held;
+      else document.documentElement.dataset.held = held;
+    }
     // Records on their way are worth a word only when they take a moment.
-    if (status.pending === 0) pendingSince = undefined;
+    // Registering again is worth a word on the same terms.
+    const busy = status.pending > 0 || status.held === "registering";
+    if (!busy) pendingSince = undefined;
     else pendingSince ??= now;
     const waited = status.link === "down" || (pendingSince !== undefined && now - pendingSince >= 1500);
-    if (status.pending > 0 && !waited && again === undefined) {
+    if (busy && !waited && again === undefined) {
       again = setTimeout(() => {
         again = undefined;
         draw();
