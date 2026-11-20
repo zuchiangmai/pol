@@ -226,28 +226,16 @@ export class UiIdentityService extends Service {
    * With no identity here, takes someone V0.2 left an identity for to the upgrade's page, in place of the desktop:
    * the address becomes its address, with no entry of its own, so going back leaves it, and someone who came back
    * from it gets the desktop. Only while the upgrade's page is on this device: its row shows it in `main`. True when
-   * the person was taken there.
+   * the person was taken there. A promise, as the desktop (ui-desk) awaits it.
    */
-  toUpgrade(): boolean {
+  async toUpgrade(): Promise<boolean> {
     const layout = this.ctx.layout;
     if (this.person.person.getSnapshot() !== undefined || !this.m.olds || !upgradePage(this.ctx)) return false;
-    if (layout.panelInfo.getSnapshot().from === "/upgrade") return false;
+    // Only from the desktop, and not back to where the person just came from: asked twice, it goes once.
+    const at = layout.panelInfo.getSnapshot();
+    if (at.activePanelId !== DESK || at.from === "/upgrade") return false;
     layout.go("/upgrade", { replace: true });
     return true;
-  }
-
-  /**
-   * The card the desktop drew at its foot until the recovery key was saved: this row lays it over the desktop itself
-   * now (client/save-card.tsx). Kept, drawing nothing, for ui-desk's hand-drawn desktop until its rewrite (P2 桌面)
-   * drops the call.
-   */
-  saveRemind(_held: Held, _done: () => void): undefined {
-    return undefined;
-  }
-
-  /** Opens 「我」's sheet: ui-desk's hand-drawn desktop calls it so until its rewrite (P2 桌面) calls openMe. */
-  meSheet(_did: string): void {
-    this.openMe();
   }
 
   private async readOlds(): Promise<void> {
@@ -257,6 +245,9 @@ export class UiIdentityService extends Service {
 
 /** The upgrade's page is drawn by the entry its row shows in `main` under the row's name (packages/upgrade GUIDE). */
 export const UPGRADE = "upgrade";
+
+/** The desktop's key in `main` (packages/client/ui-desk). */
+const DESK = "shell.home";
 
 /** Whether the upgrade's page is on this device: its row shows it in `main`. */
 export const upgradePage = (ctx: Context): boolean => ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === UPGRADE);

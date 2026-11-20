@@ -5,7 +5,7 @@
 // page (shell.overlay) as the parts library's sheet; open while the desktop
 // says so (ctx.uiIdentity.openMe), and each row closes it as it leads away.
 
-import type { EntryProps, Source, SourceHook } from "@pol/ui";
+import type { EntryProps, Source } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import type { ReactNode } from "react";
@@ -20,32 +20,6 @@ export interface MeFace {
 }
 
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
-
-/** What the person's mark at the end of the desktop's top is handed (the desktop's place home.me). */
-export interface MeButtonFace {
-  readonly hooks: { readonly person: Source<Person | undefined> };
-  /** Opens 「我」's sheet. */
-  readonly openMe: () => void;
-  readonly words: Words;
-}
-
-/** The props it is drawn with: the desktop's place is typed by the desktop, so these are written out (client/index.ts). */
-export interface MeButtonProps {
-  readonly usePerson: SourceHook<Person | undefined>;
-  readonly openMe: () => void;
-  readonly words: Words;
-}
-
-/** The person's mark at the end of the desktop's top; it opens 「我」's sheet. Nothing while no one is here. */
-export function MeButton({ usePerson, openMe, words }: MeButtonProps): ReactNode {
-  const did = usePerson((p) => p?.did);
-  if (did === undefined) return null;
-  return (
-    <button type="button" className="me-btn" title={words.hall("身份")} aria-label={words.hall("身份")} onClick={openMe}>
-      <Sigil value={did} size={44} />
-    </button>
-  );
-}
 
 export function MeSheet({ usePerson, useOpen, close, words, t }: MeProps): ReactNode {
   const open = useOpen((o) => o);

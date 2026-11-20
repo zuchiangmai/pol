@@ -128,11 +128,6 @@ test("「我」's sheet opens over the page when the desktop asks, leads away an
   (document.querySelector('.ui-sheet a[href="/give"]') as HTMLElement).click();
   await vi.waitFor(() => expect(at().path).toBe("/give"));
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
-  // The desktop's hand-drawn avatar still calls meSheet until ui-desk is rewritten.
-  identity().meSheet("did:zu:x");
-  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).not.toBeNull());
-  go("/receive");
-  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")).toBeNull());
 });
 
 test("the card asks for the recovery key over the desktop while its only copy is here, and goes once it is typed back", async () => {
@@ -163,6 +158,10 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   expect(choices).toEqual(["我可以用已登录的设备 · 要联网", "我无法用已登录的设备", "我有旧版的恢复密钥"]);
   go("/");
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
+  // Asked again once there, as the desktop (ui-desk) asks too as it opens: nobody is taken anywhere twice.
+  const move = at().move;
+  expect(await identity().toUpgrade()).toBe(false);
+  expect(at().move).toBe(move);
   // Back from the upgrade's page: the desktop, not the upgrade's page again.
   go("/");
   await vi.waitFor(() => expect(box.querySelector("#desk")).not.toBeNull());
@@ -242,36 +241,6 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   expect(said[1]?.origin).toBe("https://other.test");
   expect(readKeyMessage(said[1]?.data as Uint8Array)?.did).toBe(me.did);
   expect(close).toHaveBeenCalledTimes(1);
-});
-
-test("a desktop that leaves places for them gets the person's mark and the card in them, and none over it", async () => {
-  const { go, identity, box, frame } = await page();
-  // The rewritten desktop (packages/client/ui-desk) declares home.me and home.card when it registers.
-  root.slots.register(
-    {
-      name: "main",
-      key: "test.desk",
-      children: { "home.me": { kind: "list", scope: "root" }, "home.card": { kind: "list", scope: "root" } },
-    } as never,
-    (({ renderSlot }: { renderSlot: (name: string, owner: object) => ReactNode }) =>
-      createElement(
-        "div",
-        { id: "desk2" },
-        createElement("div", { className: "me-slot" }, renderSlot("home.me", {})),
-        renderSlot("home.card", {}),
-      )) as never,
-  );
-  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
-  await keys.m.keys.save(held(true));
-  await identity().person.refresh();
-  go("/");
-  frame.open("test.desk");
-  await vi.waitFor(() => expect(box.querySelector("#desk2 .me-slot .me-btn")).not.toBeNull());
-  expect(box.querySelector("#desk2 .me-btn")?.getAttribute("aria-label")).toBe("身份");
-  expect(box.querySelectorAll(".save-remind")).toHaveLength(1);
-  expect(box.querySelector("#desk2 .save-remind")).not.toBeNull();
-  (box.querySelector("#desk2 .me-btn") as HTMLElement).click();
-  await vi.waitFor(() => expect(document.querySelector(".ui-sheet .ui-sheet-title")?.textContent).toBe("身份"));
 });
 
 test("a page opened at its address, as the page loads, begins its visit: 新建身份's form is there", async () => {

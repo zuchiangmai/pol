@@ -261,8 +261,6 @@ const me = (person: Person | undefined): ReactNode => (
 const card = (): ReactNode => (
   <SaveCard
     {...kit("shell.home")}
-    useInDesk={hookOf(false)}
-    where="overlay"
     words={words}
     usePerson={hookOf(personOf(data.UNSAVED))}
     recoveryKey={() => data.KEY}

@@ -61,8 +61,6 @@ test("a person who reads English gets the identity pages in English", async () =
     <SaveCard
       {...standardKit({ usePanelInfo: hookOf({ ...at, activePanelId: "shell.home" }) })}
       usePerson={hookOf(person)}
-      useInDesk={hookOf(false)}
-      where="overlay"
       recoveryKey={() => "p256:key"}
       confirm={async () => "no-match"}
       words={words}

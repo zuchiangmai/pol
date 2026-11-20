@@ -2,9 +2,8 @@
 // .save-remind): 保存恢复密钥. The key shows only on 显示; 我已保存 asks for the
 // whole key back, filled in from the password manager, pasted or typed, before
 // this device lets the key go (person.ts confirm). Drawn while this device
-// holds the key's only copy: in the place the desktop leaves for it
-// (home.card), or, on a desktop that leaves none, over the desktop
-// (shell.overlay) while the page is the desktop.
+// holds the key's only copy, over the desktop (shell.overlay) while the page
+// is the desktop: the desktop (ui-desk) leaves the card to this row.
 
 import type { EntryProps, Source } from "@pol/ui";
 import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -17,10 +16,7 @@ import "./identity.css";
 export const HOME = "shell.home";
 
 export interface SaveCardFace {
-  /** `inDesk`: the desktop draws the card in its own place (home.card), so the one over it is not drawn. */
-  readonly hooks: { readonly person: Source<Person | undefined>; readonly inDesk: Source<boolean> };
-  /** Where this registration draws it: in the desktop's place, or over the desktop (shell.overlay). */
-  readonly where: "desk" | "overlay";
+  readonly hooks: { readonly person: Source<Person | undefined> };
   /** The recovery key as the person saves it; undefined once this device no longer holds it. */
   readonly recoveryKey: () => string | undefined;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
@@ -30,12 +26,10 @@ export interface SaveCardFace {
 export type SaveCardProps = EntryProps<"shell.overlay", SaveCardFace, never, "pol-identity">;
 
 export function SaveCard(props: SaveCardProps): ReactNode {
-  const { usePerson, usePanelInfo, useInDesk, where } = props;
+  const { usePerson, usePanelInfo } = props;
   const home = usePanelInfo((info) => info.activePanelId === HOME);
-  const inDesk = useInDesk((on) => on);
   const did = usePerson((p) => (p?.recovery === "unsaved" ? p.did : undefined));
-  const here = where === "desk" || (home && !inDesk);
-  if (!here || did === undefined) return null;
+  if (!home || did === undefined) return null;
   return <Card key={did} {...props} did={did} />;
 }
 

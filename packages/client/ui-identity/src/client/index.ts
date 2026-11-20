@@ -35,7 +35,7 @@ import { type CreateFace, CreatePage } from "./create.tsx";
 import { type GiveFace, GivePage, LinkPage } from "./give.tsx";
 import { type KeyFace, KeyPage } from "./key.tsx";
 import { type LoginFace, LoginPage } from "./login.tsx";
-import { MeButton, type MeButtonFace, type MeFace, MeSheet } from "./me.tsx";
+import { type MeFace, MeSheet } from "./me.tsx";
 import type { Chrome, Net, NetHooks, Say, Words } from "./page.tsx";
 import { type ReceiveFace, ReceivePage, type ScanFace, ScanPage } from "./receive.tsx";
 import { type RecoverFace, RecoverPage } from "./recover.tsx";
@@ -75,20 +75,6 @@ interface HallSection {
       readonly inject: () => SectionFace;
     },
     component: (props: SectionProps) => ReactNode,
-  ): () => void;
-}
-
-/**
- * The places the desktop leaves for the identity (packages/client/ui-desk): the person's mark at the end of its top,
- * which opens 「我」's sheet, and the card under it that asks for the recovery key. Their types are the desktop's to
- * declare (its @pol/ui-desk/places); this package does not depend on the desktop's, so the places are named here with
- * the registrations made in them. A desktop that declares neither (the one drawn by hand) gets the card over it instead.
- */
-interface DeskPlaces {
-  inject(slot: "home.me" | "home.card", callback: () => () => void): () => void;
-  register(
-    options: { readonly name: "home.me" | "home.card"; readonly id: string; readonly locale: string; readonly inject: () => object },
-    component: (props: never) => ReactNode,
   ): () => void;
 }
 
@@ -210,7 +196,7 @@ function register(ctx: Context): void {
   const arrive = (): void => {
     const at = layout.panelInfo.getSnapshot();
     // Someone with no identity at the desktop, whom V0.2 left one: the upgrade's page in the desktop's place.
-    if (at.activePanelId === HOME) identity.toUpgrade();
+    void identity.toUpgrade();
     const visit = `${at.move} ${at.activePanelId}`;
     if (visit === seen) return;
     seen = visit;
@@ -273,12 +259,12 @@ function register(ctx: Context): void {
     () =>
       ctx.slots.subscribe("main", () => {
         upgradable.set(upgradePage(ctx));
-        if (layout.panelInfo.getSnapshot().activePanelId === HOME) identity.toUpgrade();
+        void identity.toUpgrade();
       }),
     "ui-identity.upgrade",
   );
   // V0.2's identities are read again in the background; one found later leads there too.
-  if (layout.panelInfo.getSnapshot().activePanelId === HOME) identity.olds(() => identity.toUpgrade());
+  if (layout.panelInfo.getSnapshot().activePanelId === HOME) identity.olds(() => void identity.toUpgrade());
   arrive();
 
   // ---- the pages
@@ -358,29 +344,11 @@ function register(ctx: Context): void {
   ctx.slots.inject("shell.overlay", () =>
     ctx.slots.register({ name: "shell.overlay", id: "identity.me", locale, inject: () => meFace }, MeSheet),
   );
-  // The card: in the desktop's place for it once the desktop leaves one, else over the desktop.
-  const desk = ctx.slots as unknown as DeskPlaces;
-  const inDesk = cell(false);
-  const card = (where: "desk" | "overlay"): SaveCardFace => ({
-    hooks: { person: person.person, inDesk },
-    where,
-    recoveryKey: person.recoveryKey,
-    confirm: person.confirm,
-    words,
-  });
+  // The card over the desktop: the desktop leaves it to this row (ui-desk).
+  const card: SaveCardFace = { hooks: { person: person.person }, recoveryKey: person.recoveryKey, confirm: person.confirm, words };
   ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card("overlay") }, SaveCard),
+    ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card }, SaveCard),
   );
-  desk.inject("home.card", () => {
-    inDesk.set(true);
-    const off = desk.register({ name: "home.card", id: "identity.save", locale, inject: () => card("desk") }, SaveCard);
-    return () => {
-      off();
-      inDesk.set(false);
-    };
-  });
-  const meButton: MeButtonFace = { hooks: { person: person.person }, openMe: () => identity.openMe(), words };
-  desk.inject("home.me", () => desk.register({ name: "home.me", id: "identity.me", locale, inject: () => meButton }, MeButton));
   askWhenNeeded(ctx, words);
   ctx.inject(["registration"], (inner) => registerWhenMissing(inner, words));
 

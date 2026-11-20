@@ -172,8 +172,6 @@ const card = (device: ReturnType<typeof keeping>, page = "shell.home", person: P
   return (
     <SaveCard
       {...standardKit()}
-      useInDesk={hookOf(false)}
-      where="overlay"
       words={words}
       usePanelInfo={hookOf({ ...at, activePanelId: page })}
       usePerson={hookOf(person)}
