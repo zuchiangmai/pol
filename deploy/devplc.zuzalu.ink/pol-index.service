@@ -1,0 +1,14 @@
+[Unit]
+Description=pol city index beside the test did:zu directory at https://devplc.zuzalu.ink/cities
+After=network-online.target plc.service
+Wants=network-online.target
+
+[Service]
+User=exedev
+WorkingDirectory=/srv/pol
+ExecStart=/usr/bin/env node apps/cli/src/main.ts --profile dev --patch deploy/devplc.zuzalu.ink/layer.json
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

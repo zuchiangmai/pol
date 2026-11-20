@@ -1,0 +1,19 @@
+[Unit]
+Description=did:zu directory (did-method-zu server) for the test environment at https://devplc.zuzalu.ink
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=exedev
+WorkingDirectory=/srv/plc/packages/server/service
+# The database credentials (written once on the machine by remote.sh, never in the repository) and PLC_VERSION.
+EnvironmentFile=/etc/plc.env
+EnvironmentFile=/etc/plc-version.env
+Environment=PORT=3000 NODE_ENV=production ENABLE_MIGRATIONS=true
+ExecStart=/usr/local/bin/node --enable-source-maps --import=@did-plc/server/telemetry index.js
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

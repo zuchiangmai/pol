@@ -1,0 +1,27 @@
+{
+  "source": "devplc.zuzalu.ink",
+  "patches": [
+    { "op": "disabled", "id": "http", "disabled": true },
+    { "op": "disabled", "id": "did", "disabled": true },
+    { "op": "disabled", "id": "auth", "disabled": true },
+    { "op": "disabled", "id": "records", "disabled": true },
+    { "op": "disabled", "id": "sync", "disabled": true },
+    { "op": "disabled", "id": "blobs", "disabled": true },
+    { "op": "disabled", "id": "cities", "disabled": true },
+    { "op": "disabled", "id": "svc", "disabled": true },
+    { "op": "disabled", "id": "near", "disabled": true },
+    { "op": "disabled", "id": "devdir", "disabled": true },
+    { "op": "disabled", "id": "garden", "disabled": true },
+    { "op": "disabled", "id": "city-index", "disabled": false },
+    {
+      "op": "config",
+      "id": "city-index",
+      "config": {
+        "directory": "http://127.0.0.1:3000",
+        "port": 4103,
+        "hostname": "127.0.0.1",
+        "file": "/srv/pol-data/cities.json"
+      }
+    }
+  ]
+}
