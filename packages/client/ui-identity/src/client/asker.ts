@@ -16,11 +16,12 @@ import type {} from "@pol/ui";
 import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { type AskFace, AskIdentity } from "./ask.tsx";
+import type { Words } from "./page.tsx";
 
 /** How long after the person's tap or key a write that needs an identity is still theirs. */
 export const GESTURE_MS = 10_000;
 
-export function askWhenNeeded(ctx: Context): void {
+export function askWhenNeeded(ctx: Context, words: Words): void {
   const layout = ctx.layout as LayoutService;
   const asking = cell(false);
   let ended: (() => void) | undefined;
@@ -79,8 +80,8 @@ export function askWhenNeeded(ctx: Context): void {
     end();
     layout.go(path);
   };
-  const face: AskFace = { hooks: { asking }, make: to("/new"), login: to("/receive"), close: end };
+  const face: AskFace = { hooks: { asking }, make: to("/new"), login: to("/receive"), close: end, words };
   ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register({ name: "shell.overlay", id: "identity.ask", locale: "pol-shell", inject: () => face }, AskIdentity),
+    ctx.slots.register({ name: "shell.overlay", id: "identity.ask", locale: "pol-identity", inject: () => face }, AskIdentity),
   );
 }

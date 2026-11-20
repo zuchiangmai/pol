@@ -274,7 +274,7 @@ test("an app pol published that the page's catalogue no longer lists goes from t
     desk: true,
     at: 0,
   });
-  // Before pol stopped shipping them (zumind 0167): 睡眠 came as a default, 友人 the person installed.
+  // Before pol stopped shipping them (zumind 0168): 睡眠 came as a default, 友人 the person installed.
   await apps?.install(shippedOnce("sleep", "睡眠"), city, {}, true);
   await apps?.install(shippedOnce("friends", "友人"), city, {});
   const choices = apps?.choices();

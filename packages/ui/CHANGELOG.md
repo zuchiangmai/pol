@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.111 — 2026-11-21
+
+- 设置里「身份」一节的旧视图（`src/views/identity/`）和它的测试删掉：这一节由 `@pol/ui-identity` 照新写法登记进 `hall.section`。`hall` 的注释改指那里。语言包：`pol-identity` 加「关闭」的英文；`pol-shell` 里两张纸原来用的「登录」「新建身份」「关闭」「恢复密钥」「这台设备上还没有身份。」和「我」那一行用不到的「名字：…」等句子删掉（现在照原来的域说），繁体包照 `scripts/hant-words.ts` 重写。README 改说身份各页已重写。`pol-identity` 加「PLC 注册」「未注册」的英文（设置里身份一节「身份未注册」时的那一行），繁体照 `scripts/hant-words.ts` 生成。
+- 删掉过渡组件 `DomPage`（`src/dom-page.tsx`、`dom-page.css`、出口 `./dom-page`）：外壳的页（桌面、身份各页）都已照 dsh 式重写，没有页再用它（ARCHITECTURE.md 说它随最后一个手写的页删）。
+
 ## 0.1.110 — 2026-11-21
 
 - 删掉黑客松的旧视图 `views/hack/`（页面、活动页里的两块、文稿阅读）和它的测试：负责人 2026-11-21 定黑客松不做了（zumind 0167）。语言包去掉域 `hack`（`catalog.json`、`meta.json`、`added.json` 和 15 门语言包，繁体由 `scripts/hant-words.ts` 重新生成）。`test/said.test.ts` 改拿策展的句子试。记录种类的说法（`perm.js` 的「黑客松」）留着：`hack/*` 记录还在。

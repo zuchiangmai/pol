@@ -29,12 +29,6 @@
     ]
   },
   {
-    "file": "packages/client/ui-identity/src/pages.ts",
-    "rule": "ctx-ui",
-    "why": "欢迎页和登录页经 ctx.ui.has(\"upgrade\") 看升级页在不在，从 main.ts 搬来；P2「身份」重写时去掉",
-    "was": "apps/web/src/main.ts"
-  },
-  {
     "file": "packages/ui/src/index.ts",
     "rule": "view-os",
     "why": "@pol/ui 还导出 ViewOs 给没迁的视图和它们的测试，P6 删"
@@ -78,16 +72,6 @@
     "file": "packages/ui/src/views/health/",
     "rule": "view-os",
     "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"
-  },
-  {
-    "file": "packages/ui/src/views/identity/",
-    "rule": "self-subscribe",
-    "why": "设置里身份一节的视图还没迁（P2「身份」）"
-  },
-  {
-    "file": "packages/ui/src/views/identity/",
-    "rule": "view-os",
-    "why": "设置里身份一节的视图还没迁（P2「身份」）"
   },
   {
     "file": "packages/ui/src/views/types.ts",

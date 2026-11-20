@@ -1,7 +1,6 @@
-/* A page of the shell under its bar (page-bar.tsx ShellPage) fills the window, as one drawn by hand did (apps/web
-   desk.css, #app:has(.dom-page > .v2page)); the shell's other pages stay in its narrow column. How the page and its
-   bar look (.v2page, .v2bar, .dot) is in apps/web desk.css. The renderer puts each slot's entries in a box of its
-   own that takes no room (data-slot, display: contents). */
+/* A page of the shell under its bar (page-bar.tsx ShellPage) fills the window; the shell's other pages stay in its
+   narrow column. How the page and its bar look (.v2page, .v2bar, .dot) is in apps/web desk.css. The renderer puts
+   each slot's entries in a box of its own that takes no room (data-slot, display: contents). */
 #app:has(.pol-page > [data-slot="main"] > .v2page) {
   max-width: none;
   margin: 0;

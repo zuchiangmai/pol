@@ -435,7 +435,7 @@ export class AppsService extends Service {
 
   /**
    * Takes off this device each app pol published that pol's catalogue, as the page serves it now, does not list
-   * (`listed`, by ID; packages/app-workshop reads the catalogue): pol no longer ships it (zumind 0167), so this page
+   * (`listed`, by ID; packages/app-workshop reads the catalogue): pol no longer ships it (zumind 0168), so this page
    * has nothing to draw it with, and its tile would open onto nothing. It goes as a takedown stops an app: it is no
    * choice of the person's, so nothing is kept for it and nothing is said to their other devices, each of which reads
    * its own page's catalogue. What they chose stays, and a default is not marked as taken off: should a catalogue

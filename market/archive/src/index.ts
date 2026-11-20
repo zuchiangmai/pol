@@ -16,6 +16,8 @@ import { type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { archiveOf, type Ctx } from "./archive.ts";
 import { Comments } from "./records.ts";
 
+export { types } from "./types.ts";
+
 export { Comments };
 export const name = "archive";
 // Files are needed (pictures, documents); each city service only for its own button: a link's card, the design

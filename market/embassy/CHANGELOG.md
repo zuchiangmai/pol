@@ -1,5 +1,9 @@
 # 大使馆
 
+## 0.1.16 — 2026-11-21
+
+- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+
 ## 0.1.15 — 2026-11-21
 
 - 照 DeepSeek Harness 的写法重写（zumind 0160）：应用交给页面的是模型（`src/model.ts`、`src/embassy.ts`）——一个源（这座城、本人在城里的身份、城志、主机说的密钥状态）和各个动作；记录变了只读本机重读，没变的部分保持同一个引用。界面是随 pol 发布的界面插件 `@pol-market/embassy/client`：只拿 props 的 React 组件登记进 `main`，留给别的应用的两个位置 `embassy.today`、`embassy.apps` 在登记时声明，类型写在模型里；拼 HTML 的弹纸改成部件库的 `Sheet`；碰浏览器的事（对外的地址、复制和分享链接、导出名单、缩小城的标志、扫码的取景框、键盘）放在插件的 `apply` 里。每一屏的样子、文字、按钮和原来一样（`test/screens/`）。

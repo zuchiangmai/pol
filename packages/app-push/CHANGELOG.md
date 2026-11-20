@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.14 — 2026-11-21
+
+- 手写的清单带上空的 `types`。
+
 ## 0.1.13 — 2026-11-20
 
 - 出品照 dsh 式重写成一个包两面（zumind 0160）：对象层在 `src/`（`model.ts` 写类型，`push.ts` 是模型），只出一个源 `push` 和动作 `inspect`、`publish`、`release`、`withdraw`，提供成服务 `model.push`；界面在 `src/client/`，只拿 props 的 React 组件登记进 `main`（键 `push`），地址 `/push` 向 `ctx.layout` 登记，表单写了一半的字放登记时的 `store`。数据树的页和 `ctx.views.register("push.page", …)` 删掉；配置的 `refresh` 去掉（记录变了就重读，只读本机）。

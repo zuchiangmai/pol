@@ -9,7 +9,8 @@
 //               names they gave people (name/pet), and what they installed,
 //               turned off and agreed to (os/*). Purpose "self".
 //   id/index    { box }: where they had written (their cities and events),
-//               sealed whole again on every change. Purpose "index".
+//               sealed whole again on every change. Not carried (zumind 0168):
+//               V0.3 keeps a person's records by person, and reads no index.
 // A box is base64url(iv) "." base64url(AES-GCM ciphertext) of the JSON; its
 // key is HKDF-SHA-256 of the person's V0.2 secret S, salt "sibian-box-1",
 // info the purpose (keyring version 1 holds S; version 2 keeps these keys'
@@ -18,10 +19,9 @@
 // What comes out is kept in the person's own sealed records (me/box,
 // packages/device sealed.ts), each slot a list of what V0.2 had, so nothing is
 // lost and nobody else can read it:
-//   v02/people  the V0.2 records of whom they know and the names they gave,
+//   people      the V0.2 records of whom they know and the names they gave,
 //               as V0.2 kept them, with the cards sealed beside them
-//   v02/where   the newest index, as V0.2 kept it
-//   v02/own     the rest of what V0.2 showed to them alone: their own
+//   own         the rest of what V0.2 showed to them alone: their own
 //               records on their own tag (their did:webvh log, inception,
 //               backup key fingerprints, profile there) and the archive items
 //               they kept private, as V0.2 kept them
@@ -38,8 +38,6 @@ export interface OpenedOwn {
   readonly inner: readonly Line[];
   /** The records of whom they know and the names they gave, as V0.2 kept them (JSON). */
   readonly people: readonly string[];
-  /** The newest index, as V0.2 kept it (JSON); undefined when there was none to open. */
-  readonly where: string | undefined;
   /** Their own records V0.2 showed to them alone, besides the sealed ones (JSON). */
   readonly own: readonly string[];
   /** How many boxes opened, and how many did not (sealed by another key, or changed). */
@@ -90,7 +88,6 @@ export async function openOwn(old: OldIdentity, lines: readonly Line[]): Promise
     .filter((r) => held.get(r.id) === "self" || held.get(r.id) === "private")
     .map((r) => r.raw);
   const sealed = own.filter((r) => r.rec.e.type === "id/sealed");
-  const indexes = own.filter((r) => r.rec.e.type === "id/index").sort((a, b) => b.rec.e.at - a.rec.e.at);
   let opened = 0;
   let failed = 0;
   const inner: Line[] = [];
@@ -108,16 +105,5 @@ export async function openOwn(old: OldIdentity, lines: readonly Line[]): Promise
   // Only records that verify count, as everywhere in the upgrade: a box holds what its sealer put in it.
   const checked = [...collect(inner).records.values()];
   const people = checked.filter((r) => PEOPLE.has(r.rec.e.type)).map((r) => r.raw);
-  let where: string | undefined;
-  const index = indexes.length > 0 ? await oldBoxKey(old, "index") : undefined;
-  for (const r of indexes) {
-    const got = index ? await unsealV02(index, (r.rec.e.body as ValueMap | undefined)?.box) : undefined;
-    if (got === undefined) {
-      failed++;
-      continue;
-    }
-    opened++;
-    where ??= JSON.stringify(got);
-  }
-  return { inner: checked.map((r) => ({ tag: "", raw: r.raw })), people, where, own: alone, opened, failed };
+  return { inner: checked.map((r) => ({ tag: "", raw: r.raw })), people, own: alone, opened, failed };
 }

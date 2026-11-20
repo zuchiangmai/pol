@@ -463,9 +463,8 @@ export class UpgradeService extends Service {
       if (newest && JSON.stringify(newest) === JSON.stringify(value)) return;
       await slot.write(value);
     };
-    if (got.people.length > 0) await keep("v02/people", { v: 1, from: old.id, records: [...got.people] });
-    if (got.where !== undefined) await keep("v02/where", { v: 1, from: old.id, index: got.where });
-    if (got.own.length > 0) await keep("v02/own", { v: 1, from: old.id, records: [...got.own] });
+    if (got.people.length > 0) await keep("people", { v: 1, from: old.id, records: [...got.people] });
+    if (got.own.length > 0) await keep("own", { v: 1, from: old.id, records: [...got.own] });
     return got;
   }
 

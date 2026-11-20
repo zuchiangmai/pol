@@ -303,7 +303,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
       const l = target.latest;
       const code = change.code ?? l.code;
-      const manifest = change.code === undefined ? { services: l.services, grants: l.grants } : manifestIn(change.code);
+      const manifest = change.code === undefined ? { services: l.services, grants: l.grants, types: [] } : manifestIn(change.code);
       const details = code === l.code && change.version.trim() === l.version;
       // The details alone keep what the version said of itself; a new version keeps whom the app is for and its tile.
       const notes = details ? l.notes : change.notes;

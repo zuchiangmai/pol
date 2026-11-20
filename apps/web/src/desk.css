@@ -48,14 +48,6 @@
   cursor: default;
 }
 
-/* A page under V0.2's bar fills the window; the shell's narrow column is for its other pages. Each page drawn by
-   hand stands in its own box (.dom-page, packages/ui dom-page.tsx), which takes no box of its own. */
-#app:has(.dom-page > .v2page) {
-  max-width: none;
-  margin: 0;
-  padding: 0;
-}
-
 /* ---- the reminder to save the recovery key: at the bottom, centred ---- */
 .save-remind {
   position: fixed;
@@ -123,9 +115,6 @@ body:has(.save-remind) #desk .grid {
   padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px;
   flex: none;
   color: var(--ink);
-}
-.dom-page > .v2bar {
-  padding: env(safe-area-inset-top, 0px) 0 16px;
 }
 .v2bar h1 {
   margin: 0;
