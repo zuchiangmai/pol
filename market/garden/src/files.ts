@@ -1,9 +1,9 @@
-// Every byte 园地 keeps or reads goes through here: a picture in a page, a
+// Every byte 园地 keeps goes through here: a picture in a page, a
 // cover, an avatar of the person's own, a video. They are the device's file
 // service (ctx.files): a file is kept on this device at once, and given to the
 // city's host after a record that refers to it, so a version of the site lists
-// each file with the blob reference `keep` gave (records.ts). The editor reads
-// a file's bytes here; a visitor's page shows one by its CID (os.file).
+// each file with the blob reference `keep` gave (records.ts). The page shows a
+// file by its CID through the device (useFile).
 
 import type { AppServices } from "@pol/app-kit";
 import type { BlobRef } from "@pol/zu";
@@ -28,8 +28,6 @@ export const NO_UPLOAD =
 export interface Files {
   /** Keeps `bytes` (of MIME type `type`) on this device, to be delivered to the city's host with the records that refer to them. */
   keep(bytes: Uint8Array, type: string): Promise<KeptFile>;
-  /** The bytes of a file kept here, or fetched from the city's host; undefined when neither has it now. */
-  read(cid: string): Promise<Uint8Array | undefined>;
   state(cid: string): Promise<FileState>;
   /** Calls `changed` with a file's CID whenever how it stands changes. */
   watch(changed: (cid: string) => void): () => void;
@@ -42,7 +40,6 @@ export function filesOf(service: AppServices["files"]): Files {
       const kept = await service.put(bytes, type);
       return { cid: kept.cid, size: kept.size, type: kept.type, blob: kept.ref };
     },
-    read: (cid) => service.read(cid),
     state: (cid) => service.state(cid),
     watch: (changed) => service.watch(changed),
   };

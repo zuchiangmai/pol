@@ -23,12 +23,12 @@
 // the file. Records written before files were carried have none.
 
 import { blobSchema, type Infer, record, type Schema, s } from "@pol/app-kit";
-import type { Block } from "@pol/app-kit/views/garden";
 import type { BlobRef } from "@pol/zu";
+import type { Block } from "./model.ts";
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
-/** Blocks as V0.2 shapes them: an id, a kind, and the rest as that kind has it (cleaned before signing, model.ts cleanBlock). */
+/** Blocks as V0.2 shapes them: an id, a kind, and the rest as that kind has it (cleaned before signing, draft.ts cleanBlock). */
 const blocks: Schema<readonly Block[]> = {
   is: (x): x is readonly Block[] =>
     Array.isArray(x) && x.length <= 2000 && x.every((b) => isObj(b) && typeof b.id === "string" && typeof b.type === "string"),

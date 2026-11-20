@@ -1,342 +1,344 @@
-// A site as V0.2's editor models it (lib/garden.js), the part the logic needs:
-// a tree of pages, each a list of blocks; a page owns a subpage when a
-// pageLink block in its body points at it, so the body's order is the
-// contents' order. Everything here is pure: cleaning a block or a style before
-// it is signed, the pages reachable from the home page, a new site's template,
-// a published version made back into a draft, and a page's plain text (what
-// a reader that knows no blocks shows). The editing itself (split, paste,
-// move...) is the view's (packages/ui/src/views/garden/lib/garden.js).
+// What 园地's two sides share (packages/ui/README.md): the object layer
+// (index.ts, site.ts) hands the page this model, and the interface plugin
+// (client/) draws it. Types only; neither side imports the other's code.
+//
+// The model's sources: the person's draft, kept on this device until they
+// publish (a page editor in the manner of Notion: a tree of pages, each a list
+// of blocks); what they and others published, read from the records on this
+// device; and which parts of the guided tour this device has not shown yet.
+// Its actions change the draft, publish it, take it down, show a version
+// again, take a name in the city, keep a file, ask the city's link service
+// for a link's card, and open someone's site by their name for the visitor's
+// page at /@name.
 
-import type { Block, Draft, Page, Profile, Run, SiteStyle, TemplateWords } from "@pol/app-kit/views/garden";
-import { cleanColors, FONTS, RETIRED, THEME } from "./themes.ts";
+import type { Source } from "@pol/app-kit";
 
-type Obj = Record<string, unknown>;
-
-export const LIMIT = {
-  pages: 300,
-  blocks: 2000,
-  title: 200,
-  text: 20000,
-  runs: 500,
-  url: 2000,
-  caption: 500,
-  desc: 400,
-  site: 80,
-  indent: 4,
-  rows: 40,
-  cols: 10,
-  cell: 1000,
-} as const;
-
-export const TEXT = ["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "toggle", "codeBlock"];
-export const PROOF = ["stamps", "cities", "channels", "programs"];
-const KINDS = [...TEXT, "image", "video", "pageLink", "divider", "bookmark", "table", ...PROOF];
-
-const obj = (x: unknown): Obj => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Obj) : {});
-export const isText = (b: { readonly type?: unknown } | undefined): boolean => typeof b?.type === "string" && TEXT.includes(b.type);
-export const isHex64 = (s: unknown): boolean => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
-/** A file's name in a page: the CID the file service gave (V0.2: its SHA-256, still read). */
-export const isMedia = (s: unknown): s is string => isHex64(s) || (typeof s === "string" && /^b[a-z2-7]{40,100}$/.test(s));
-/** A page's or a block's id: 1 to 16 of a-z and 0-9, and not a name Object.prototype has. */
-export const isName = (s: unknown): s is string => typeof s === "string" && /^[0-9a-z]{1,16}$/.test(s) && !(s in Object.prototype);
-
-export function pageOf(site: { readonly pages: Readonly<Record<string, Page>> }, id: unknown): Page | undefined {
-  return isName(id) && Object.hasOwn(site.pages, id) ? site.pages[id] : undefined;
-}
-
-// ---- text ----
-
-const STYLES = ["bold", "italic", "strike", "code"] as const;
-
-export const plain = (runs: readonly Run[] | undefined): string => (runs ?? []).map((r) => r.text).join("");
-
-/** Links: http(s) and mailto out of the city; the city's own addresses; someone's /@name[/page]. */
-export function cleanHref(u: unknown): string {
-  const s = String(u ?? "").trim();
-  if (s.length > LIMIT.url) return "";
-  if (/^(https?:\/\/|mailto:)[^\s<>"]+$/i.test(s)) return s;
-  if (/^\/(garden|events|archive|kiln|agora|polis|passport|friends)(\/[0-9a-z]+)*$/.test(s)) return s;
-  if (/^\/@[a-z0-9-]{1,32}(\/[0-9a-z]{1,16})?$/.test(s)) return s;
-  return "";
-}
-
-const run = (text: string, from: Obj): Run => {
-  const r: Record<string, unknown> = { text };
-  for (const k of STYLES) if (from[k]) r[k] = true;
-  const href = cleanHref(from.href);
-  if (href) r.href = href;
-  return r as unknown as Run;
-};
-const sameStyle = (a: Obj, b: Obj): boolean => STYLES.every((k) => !!a[k] === !!b[k]) && (a.href ?? "") === (b.href ?? "");
-
-/** Joins neighbouring runs of the same style and drops empty ones. */
-export function normRuns(runs: readonly unknown[]): Run[] {
-  const out: Obj[] = [];
-  for (const raw of runs) {
-    const r = obj(raw);
-    if (typeof r.text !== "string" || r.text === "") continue;
-    const last = out[out.length - 1];
-    if (last && sameStyle(last, r)) last.text = `${String(last.text)}${r.text}`;
-    else out.push(run(r.text, r) as unknown as Obj);
+declare module "cordis" {
+  interface Context {
+    /** 园地's model, provided by the door for the app (packages/device views.ts show). */
+    "model.garden": GardenModel;
   }
-  return out as unknown as Run[];
 }
 
-// ---- blocks ----
+// ---- the draft: V0.2's page tree, kept on this device until it is signed ----
 
-const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
-const dim = (n: unknown): number => (Number.isInteger(n) && (n as number) > 0 && (n as number) < 100000 ? (n as number) : 0);
-export const indentOf = (b: { readonly indent?: unknown } | undefined): number =>
-  Number.isInteger(b?.indent) && (b?.indent as number) > 0 ? Math.min(b?.indent as number, LIMIT.indent) : 0;
-const isImageSrc = (src: unknown): boolean =>
-  typeof src === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(src);
-
-function cleanImage(p: unknown): Obj | null {
-  const props = obj(p);
-  const orig = isMedia(props.orig) ? { orig: props.orig } : {};
-  if (isMedia(props.media)) return { media: props.media, w: dim(props.w), h: dim(props.h), ...orig };
-  if (isImageSrc(props.src)) return { src: props.src, w: dim(props.w), h: dim(props.h), ...orig };
-  return null;
+/** A run of text with one style (V0.2 lib/garden.js). Styles are written only when true. */
+export interface Run {
+  readonly text: string;
+  readonly bold?: true;
+  readonly italic?: true;
+  readonly strike?: true;
+  readonly code?: true;
+  readonly href?: string;
 }
-
-/** A bookmark's props without its picture. */
-export const bare = (props: Obj): Obj => {
-  const { src: _src, media: _media, w: _w, h: _h, ...rest } = props;
-  return rest;
-};
-
-/** A block as it may be kept: known kinds, fields and lengths only; anything else is null. Every block signed passes here. */
-export function cleanBlock(raw: unknown, newId: () => string): Block | null {
-  const b = obj(raw);
-  if (typeof b.type !== "string" || !KINDS.includes(b.type)) return null;
-  const id = isName(b.id) ? b.id : newId();
-  const n = indentOf(b as { indent?: unknown });
-  const out = (x: Obj): Block => ({ id, type: b.type as string, ...x, ...(n > 0 ? { indent: n } : {}) }) as Block;
-  const props = obj(b.props);
-  if (isText(b as { type: string })) {
-    const given = (Array.isArray(b.content) ? b.content : []).slice(0, LIMIT.runs).filter((r) => typeof obj(r).text === "string");
-    let content = normRuns(given.map((r) => ({ ...obj(r), text: String(obj(r).text).slice(0, LIMIT.text) })));
-    if (b.type === "codeBlock") content = normRuns(content.map((r) => ({ text: r.text })));
-    if (b.type === "heading") return out({ props: { level: [1, 2, 3].includes(props.level as number) ? props.level : 2 }, content });
-    if (b.type === "checkListItem") return out({ props: { checked: props.checked === true }, content });
-    return out({ content });
-  }
-  if (b.type === "divider" || PROOF.includes(b.type)) return out({});
-  if (b.type === "pageLink") return isName(props.pageId) ? out({ props: { pageId: props.pageId } }) : null;
-  if (b.type === "video") {
-    if (isMedia(props.media)) return out({ props: { media: props.media, w: dim(props.w), h: dim(props.h) } });
-    const url = cleanHref(props.url);
-    return /^https?:/i.test(url) ? out({ props: { url } }) : null;
-  }
-  if (b.type === "bookmark") {
-    const url = cleanHref(props.url);
-    if (!url) return null;
-    const desc = str(props.desc, LIMIT.desc);
-    const site = str(props.site, LIMIT.site);
-    const { orig: _orig, ...pic } = cleanImage(props) ?? {};
-    return out({ props: { url, title: str(props.title, LIMIT.title), ...(desc ? { desc } : {}), ...(site ? { site } : {}), ...pic } });
-  }
-  if (b.type === "table") {
-    const rows = (Array.isArray(props.rows) ? props.rows : [])
-      .slice(0, LIMIT.rows)
-      .map((r) => (Array.isArray(r) ? r : []).slice(0, LIMIT.cols).map((c) => str(c, LIMIT.cell)));
-    if (rows.length === 0) return null;
-    const cols = Math.max(1, ...rows.map((r) => r.length));
-    return out({ props: { rows: rows.map((r) => [...r, ...Array<string>(cols - r.length).fill("")]), head: props.head === true } });
-  }
-  const img = cleanImage(props);
-  return img ? out({ props: { ...img, caption: str(props.caption, LIMIT.caption) } }) : null;
-}
-
-const ACCENTS: Readonly<Record<string, string>> = { ink: "", clay: "", sea: "", olive: "", plum: "", ochre: "" };
-
-/** A style as it may be kept: a known theme (a retired one reads as polis), cleaned colours, a font, a cover. */
-export function cleanStyle(raw: unknown): SiteStyle {
-  const s = obj(raw);
-  const out: Record<string, unknown> = {};
-  const theme =
-    typeof s.theme === "string" && Object.hasOwn(THEME, s.theme)
-      ? s.theme
-      : typeof s.theme === "string" && RETIRED.has(s.theme)
-        ? "polis"
-        : "paper";
-  if (theme !== "paper") out.theme = theme;
-  if (typeof s.accent === "string" && Object.hasOwn(ACCENTS, s.accent) && s.accent !== "ink") out.accent = s.accent;
-  const colors = cleanColors(s.colors, theme);
-  if (colors) out.colors = colors;
-  if (typeof s.font === "string" && FONTS.has(s.font) && s.font !== THEME[theme]?.font) out.font = s.font;
-  const cover = cleanImage(s.cover);
-  if (cover) out.cover = cover;
-  return out as SiteStyle;
-}
-
-// ---- the page tree ----
-
-export const childIds = (page: Page | undefined): string[] =>
-  (page?.blocks ?? []).filter((b) => b.type === "pageLink").map((b) => String(obj(b.props).pageId));
-
-/** The pages reachable from the home page, in the contents' order; a page linked twice counts at the first. */
-export function order(site: { readonly root: string; readonly pages: Readonly<Record<string, Page>> }): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  const visit = (id: string): void => {
-    if (seen.has(id) || !pageOf(site, id)) return;
-    seen.add(id);
-    out.push(id);
-    for (const c of childIds(site.pages[id])) visit(c);
-  };
-  visit(site.root);
-  return out;
-}
-
-/** Drops the pages no longer reachable: a page whose link was deleted is no longer part of the site. */
-export function prune<D extends { readonly root: string; readonly pages: Readonly<Record<string, Page>> }>(d: D): D {
-  const keep = new Set(order(d));
-  if (keep.size === Object.keys(d.pages).length) return d;
-  return { ...d, pages: Object.fromEntries(Object.entries(d.pages).filter(([id]) => keep.has(id))) };
-}
-
-export interface Snapshot {
-  readonly root: string;
-  readonly pages: readonly (Page & { readonly id: string })[];
-  readonly style?: SiteStyle;
-}
-
-/** What is published of a draft: the reachable pages in order, each block cleaned; the style's chosen parts. */
-export function snapshot(d: Pick<Draft, "root" | "pages" | "style">, newId: () => string): Snapshot {
-  const style = cleanStyle(d.style);
-  return {
-    root: d.root,
-    pages: order(d).map((id) => {
-      const page = d.pages[id] as Page;
-      return {
-        id,
-        title: String(page.title ?? "").slice(0, LIMIT.title),
-        blocks: page.blocks
-          .map((b) => cleanBlock(b, newId))
-          .filter((b): b is Block => b !== null)
-          .slice(0, LIMIT.blocks),
-      };
-    }),
-    ...(Object.keys(style).length > 0 ? { style } : {}),
-  };
-}
-
-/** The words a new site starts with. V0.2 had them translated; the logic has no language packs, so these are its source words, until the view gives them in the person's language (GardenApi.templateWords). */
-export const WORDS: TemplateWords = { doing: "最近在做", about: "关于" };
 
 /**
- * A new site (V0.2 template): the home page has no title, its name is the
- * card's; it starts with the avatar (when there is one) and the name as a
- * heading, the bio, "最近在做", and a link to a second page, "关于".
+ * One block of a page. `type` is one of V0.2's kinds: paragraph, heading,
+ * bulletListItem, numberedListItem, checkListItem, quote, toggle, codeBlock,
+ * image, video, pageLink, divider, bookmark, table, stamps, cities,
+ * channels, programs. Text blocks have `content`; the rest have `props`.
+ * An image in a draft has `src` (a data: URL on this device); once published
+ * it has `media`, the CID the file service gave for it.
  */
-export function template(
-  profile: Profile,
-  newId: (n?: number) => string,
-  avatar: Block | null = null,
-  words: TemplateWords = WORDS,
-): Draft {
-  const block = (type: string, extra: Obj = {}): Block => ({ id: newId(6), type, ...extra }) as Block;
-  const para = (text = ""): Block => block("paragraph", { content: text ? [{ text }] : [] });
-  const root = newId();
-  const about = newId();
-  const name = profile.name.trim();
-  const head = [...(avatar ? [avatar] : []), ...(name ? [block("heading", { props: { level: 1 }, content: [{ text: name }] })] : [])];
-  return {
-    v: 2,
-    root,
-    rev: 0,
-    pubRev: null,
-    based: null,
-    style: { theme: "polis" },
-    pages: {
-      [root]: {
-        title: "",
-        blocks: [
-          ...head,
-          para(profile.bio),
-          block("heading", { props: { level: 2 }, content: [{ text: words.doing }] }),
-          para(),
-          block("pageLink", { props: { pageId: about } }),
-          para(),
-        ],
-      },
-      [about]: { title: words.about, blocks: [para()] },
-    },
-    profile: { name: profile.name, bio: profile.bio },
-    card: {},
-    meta: { base: {} },
+export interface Block {
+  readonly id: string;
+  readonly type: string;
+  readonly indent?: number;
+  readonly content?: readonly Run[];
+  readonly props?: Readonly<Record<string, unknown>>;
+}
+
+export interface Page {
+  readonly title: string;
+  readonly blocks: readonly Block[];
+}
+
+/** A picture by where it is: on this device (`src`) or kept by the file service (`media`). */
+export interface Picture {
+  readonly src?: string;
+  readonly media?: string;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** How a site looks: one of five themes, three colours, a heading font, a cover on the home page. */
+export interface SiteStyle {
+  readonly theme?: string;
+  readonly accent?: string;
+  readonly colors?: { readonly bg?: string; readonly ink?: string; readonly accent?: string };
+  readonly font?: string;
+  readonly cover?: Picture;
+}
+
+/** A drawn avatar (a DiceBear style and seed) or a picture of the person's own. */
+export type Avatar =
+  | { readonly style: string; readonly seed: string }
+  | { readonly file: { readonly hash: string; readonly mime: string; readonly size: number } };
+
+/** The person's card as drafted: only the avatar is drafted here; what else V0.2's card had stays as the card record has it. */
+export interface CardDraft {
+  readonly avatar?: Avatar;
+  readonly direction?: string;
+  readonly blocks?: readonly unknown[];
+  readonly show?: number | readonly number[];
+}
+
+export interface Profile {
+  readonly name: string;
+  readonly bio: string;
+}
+
+/** The words a new site starts with: the heading of what the person is doing now, and the title of its second page. */
+export interface TemplateWords {
+  readonly doing: string;
+  readonly about: string;
+}
+
+/** V0.2's draft v2 (lib/draft-core.ts). Kept with ctx.data on this device only; publishing signs it. */
+export interface Draft {
+  readonly v: 2;
+  readonly root: string;
+  readonly pages: Readonly<Record<string, Page>>;
+  readonly style: SiteStyle;
+  /** How many times it was changed. */
+  readonly rev: number;
+  /** `rev` when it was last published; null: never. */
+  readonly pubRev: number | null;
+  /** The published version (`Published.id`) this draft goes on from. */
+  readonly based: string | null;
+  readonly profile: Profile;
+  readonly card: CardDraft;
+  readonly meta: {
+    readonly ghost?: true;
+    readonly converted?: true;
+    readonly base: { readonly tree?: string; readonly card?: string; readonly profile?: string };
   };
 }
 
-/** A draft not changed since it was made from the template. */
-export const untouched = (d: Draft): boolean => d.rev === 0 && d.pubRev === null && d.based === null;
+/** Where the caret was, as the page reports it (setHere) and is given back on undo. */
+export type Where = unknown;
 
-/** A draft as kept on the device, or one handed in (imported): undefined unless it has the shape of one. */
-export function draftFrom(x: unknown): Draft | undefined {
-  const d = obj(x);
-  const pages = obj(d.pages);
-  if ((d.v !== 1 && d.v !== 2) || typeof d.root !== "string" || !Object.hasOwn(pages, d.root)) return undefined;
-  for (const page of Object.values(pages)) if (!Array.isArray(obj(page).blocks)) return undefined;
-  const profile = obj(d.profile);
-  const meta = obj(d.meta);
-  return {
-    v: 2,
-    root: d.root,
-    pages: pages as Record<string, Page>,
-    style: obj(d.style) as SiteStyle,
-    rev: typeof d.rev === "number" ? d.rev : 0,
-    pubRev: typeof d.pubRev === "number" ? d.pubRev : null,
-    based: typeof d.based === "string" ? d.based : null,
-    profile: { name: typeof profile.name === "string" ? profile.name : "", bio: typeof profile.bio === "string" ? profile.bio : "" },
-    card: obj(d.card),
-    meta: {
-      ...(meta.ghost === true ? { ghost: true } : {}),
-      ...(meta.converted === true ? { converted: true } : {}),
-      base: obj(meta.base),
-    },
-  } as Draft;
+// ---- what is published ----
+
+export interface Proofs {
+  readonly stamps: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly start: number;
+    readonly tz?: string;
+    readonly host: string;
+    readonly hostName: string;
+  }[];
+  readonly cities: readonly { readonly id: string; readonly name: string }[];
+  readonly channels: readonly { readonly id: string; readonly title: string }[];
+  readonly programs: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly city: string;
+    readonly from: number;
+    readonly to: number;
+  }[];
 }
 
-/** A page's plain text: one line a block, lists and headings with their marks (V0.2 blocksText); what a reader that knows no blocks shows. */
-export function blocksText(blocks: readonly Block[], pageTitle: (id: string) => string): string {
-  let num = 0;
-  const line = (b: Block): string => {
-    num = b.type === "numberedListItem" ? num + 1 : 0;
-    const pad = "  ".repeat(indentOf(b));
-    const x = isText(b) ? plain(b.content) : "";
-    const props = obj(b.props);
-    switch (b.type) {
-      case "heading":
-        return `${pad}${"#".repeat(Number(props.level ?? 2))} ${x}`;
-      case "bulletListItem":
-        return `${pad}- ${x}`;
-      case "numberedListItem":
-        return `${pad}${num}. ${x}`;
-      case "checkListItem":
-        return `${pad}${props.checked ? "[x] " : "[ ] "}${x}`;
-      case "quote":
-        return `${pad}> ${x}`;
-      case "codeBlock":
-        return `\`\`\`\n${x}\n\`\`\``;
-      case "divider":
-        return "---";
-      case "pageLink":
-        return pad + pageTitle(String(props.pageId));
-      case "video":
-      case "bookmark":
-        return pad + String(props.url ?? "");
-      case "table":
-        return (props.rows as string[][]).map((r) => `| ${r.join(" | ")} |`).join("\n");
-      case "image":
-        return pad + String(props.caption ?? "");
-      default:
-        return isText(b) ? pad + x : "";
-    }
+/** A file a published version lists. */
+export interface FileRef {
+  readonly hash: string;
+  readonly mime: string;
+  readonly size: number;
+}
+
+/** One published version of a site, as V0.2's lib/garden.js siteOf gave it. */
+export interface Published {
+  /** The version: the CID of its site/index record. */
+  readonly id: string;
+  readonly at: number;
+  readonly by: string;
+  readonly plot: "";
+  readonly prev: string;
+  readonly off?: false;
+  readonly root: string;
+  readonly pages: Readonly<Record<string, Page>>;
+  readonly style: SiteStyle;
+  readonly cites: readonly string[];
+  readonly files: Readonly<Record<string, FileRef>>;
+  /** The name on its owner's card. */
+  readonly name: string;
+  readonly proofs: Proofs;
+  readonly versions: number;
+  readonly forks: number;
+  /** Written on this device and not yet kept by the city's host. */
+  readonly pending: boolean;
+}
+
+/** A version taken down: only its owner still sees what it was. */
+export interface Unpublished {
+  readonly id: string;
+  readonly at: number;
+  readonly by: string;
+  readonly off: true;
+  readonly pending: boolean;
+}
+
+/** A version as the history sheet lists it. */
+export interface Version {
+  readonly id: string;
+  readonly at: number;
+  readonly kind: "garden";
+  readonly off: boolean;
+  readonly title: string;
+}
+
+/** A site/index record as V0.2's views know a version (`site/tree`): enough to tell which form is shown and to show it again. */
+export interface Tree {
+  readonly id: string;
+  readonly at: number;
+  readonly body: { readonly kind: "garden" | "static"; readonly off?: boolean; readonly files?: Readonly<Record<string, FileRef>> };
+}
+
+/** Which form is shown to visitors, and, taken down, the version shown before. */
+export interface Shown {
+  readonly kind: "" | "garden" | "static";
+  readonly off: boolean;
+  readonly hidden: Tree | null;
+}
+
+/** Someone's garden as the person's page reads it. */
+export interface GardenView {
+  readonly status: "loading" | "ok";
+  readonly owner: string;
+  readonly site: Published | Unpublished | null;
+  readonly card: { readonly id: string; readonly body: { readonly name: string; readonly bio: string; readonly avatar?: Avatar } } | null;
+  readonly profile: { readonly name?: string; readonly bio?: string };
+  /** Plots (sites) under the person and the kind of each; "" is the garden itself. */
+  readonly plots: ReadonlyMap<string, "garden" | "static">;
+  readonly hidden?: Tree | null;
+}
+
+/** Who a name in /@name is. */
+export interface Named {
+  readonly kind: "person" | "offline" | "";
+  readonly id: string;
+}
+
+/** What publishing came to (V0.2 publish.ts). */
+export interface PublishResult {
+  readonly status: "done" | "partial" | "refused";
+  readonly reason?: string;
+}
+
+/** The site at /@name, as a visitor's page opens it. */
+export interface Opened {
+  /** Who holds the name; undefined when no one does. */
+  readonly owner: string | undefined;
+  readonly site: Published | Unpublished | null;
+  /** An uploaded site (V0.2's 上传网页): where the city's host serves its files, and the name on its owner's card. */
+  readonly upload?: { readonly src: string; readonly name: string };
+}
+
+/** A file of an uploaded site: its path in the site, its bytes, its type. */
+export interface SiteFile {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+  readonly type: string;
+}
+
+/** The parts of the guided tour: one for the editor, one for the uploaded page. */
+export type GuideMode = "editor" | "upload";
+
+/** What the person and the city's garden are now, as the app last read them from this device. A part that did not change keeps its reference. */
+export interface Garden {
+  /** The person on this device (a DID); empty with no identity unlocked. */
+  readonly me: string;
+  /** What the person's site is called in addresses when they have no name: their DID. */
+  readonly short: string;
+  /** Whether the person's records have been read once. */
+  readonly read: boolean;
+  /** The person's name in the city (/@name); "" with none. A person publishes only with one: it is the site's address. */
+  readonly handle: string;
+  /** Whether the person may publish here: a resident of the city. */
+  readonly hosted: boolean;
+  /** Publishing is under way. */
+  readonly busy: boolean;
+  readonly shown: Shown;
+  /** The last version published from the editor, not taken down. */
+  readonly pub: Published | null;
+  /** The newest version the person signed. */
+  readonly mine: Published | Unpublished | null;
+  /** Every version, newest first. */
+  readonly versions: readonly Version[];
+  /** The uploaded sites the person published, newest first, and the newest. */
+  readonly uploads: readonly Tree[];
+  readonly lastUpload: Tree | null;
+  /** Whether publishing would sign a new card. */
+  readonly cardChanged: boolean;
+  /** The versions signed (every one: pol delivers what was written here by itself; one not delivered says so, Published.pending). */
+  readonly sent: ReadonlySet<string>;
+  /** What the proof blocks show for the person. */
+  readonly proofs: Proofs;
+  /** Each person whose garden was read, the person on this device among them. */
+  readonly people: ReadonlyMap<string, GardenView>;
+  /** The media type of each file known, by CID. */
+  readonly types: ReadonlyMap<string, string>;
+  /** Bookmark blocks whose card is being asked for. */
+  readonly looking: ReadonlySet<string>;
+  /** Whether a link's card can be asked for: a resident, in a city that runs the link service. */
+  readonly canLook: boolean;
+  /** This device's settings (folded blocks, opened pages, hints closed, the AI tool picked). */
+  readonly pref: Readonly<Record<string, unknown>>;
+}
+
+export interface GardenModel {
+  readonly sources: {
+    readonly draft: Source<Draft>;
+    readonly garden: Source<Garden>;
+    /** The parts of the tour still to be shown on this device, space-separated ("editor upload"). */
+    readonly guide: Source<string>;
   };
-  return blocks
-    .filter((b) => b.type !== "paragraph" || plain(b.content).length > 0)
-    .map((b, i) => (i > 0 && (b.type === "paragraph" || !isText(b)) && b.type !== "divider" ? "\n" : "") + line(b))
-    .filter((l) => l.trim() !== "")
-    .join("\n");
+  /** Changes the draft at once; changes with the same `key` within a second are one step of undo. */
+  change(fn: (draft: Draft) => Draft, key?: string): Promise<void>;
+  /** Where the caret is, asked at each step of undo, and given back when that step is undone. */
+  setHere(where: (() => Where) | null): Promise<void>;
+  undo(onWhere?: (where: Where) => void): Promise<boolean>;
+  redo(onWhere?: (where: Where) => void): Promise<boolean>;
+  /** Puts another draft in (imported), on top of the one published; undo brings this one back. Refuses what is not a draft. */
+  swapIn(next: unknown): Promise<void>;
+  /** Back to the last version published, or to a new site's template. */
+  clearDraft(): Promise<void>;
+  /** Puts a version's content into the draft; publishing it makes it the newest. */
+  useVersion(id: string): Promise<boolean>;
+  /** Another device published, and this one changed the draft too: take that version; this one's changes stay in undo. */
+  takeTheirs(): Promise<void>;
+  /** The words a new site's template starts with, in the person's language; a draft untouched since it was made from the template is made again with them. */
+  templateWords(words: TemplateWords): Promise<void>;
+  setPref(key: string, value: unknown): Promise<void>;
+  startGuide(): Promise<void>;
+  finishGuide(mode: GuideMode): Promise<void>;
+
+  /** Reads again what is published, from this device. */
+  load(): Promise<void>;
+  /** Signs the draft: its pages, the site's index and, when it changed, the card. Throws in source words. */
+  publish(): Promise<PublishResult>;
+  /** pol delivers what waits by itself: reads again and says whether every version is kept. */
+  send(): Promise<boolean>;
+  /** Takes the site down: a version that says off, and its pages removed. */
+  unpublish(plot?: string): Promise<boolean>;
+  /** Shows again a version taken down. */
+  reshow(id: string): Promise<void>;
+  showForm(kind: "garden" | "static"): Promise<void>;
+  /** Takes a name in the city (garden/name, first come first served); the city's host has to say yes, so it needs the network. */
+  takeName(name: string): Promise<void>;
+  /** Who holds a name: the person, someone, no one, or the city's host could not be asked. */
+  resolve(name: string): Promise<Named>;
+
+  /** Keeps a file's bytes on this device at once and returns the name a page refers to it by (a CID). */
+  keep(bytes: Uint8Array, type: string): Promise<string>;
+  /** A bookmark's title, summary and site name from the link service. No picture: nothing fetches it for the person. */
+  fillCard(id: string, url: string, again?: boolean): Promise<void>;
+  /** A picture taken from a link: refused (the link service names a picture, nothing fetches its bytes). */
+  imageFrom(url: string): Promise<{ readonly src: string; readonly w: number; readonly h: number }>;
+  /** Publishes a folder of files as the site, or with `plot` as another site under the name: refused, the city's host does not serve one. */
+  uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
+
+  /** The site at /@name, read from this device once the city's host said who holds the name. Rejects when it cannot be asked. */
+  open(name: string): Promise<Opened>;
 }
