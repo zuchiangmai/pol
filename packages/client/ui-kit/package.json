@@ -1,0 +1,45 @@
+{
+  "name": "@pol/ui-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "pol's widget library: V0.2's eighteen widgets on Radix with their styles and design tokens, the mark of a record not sent yet, and the icon, QR code and sigil the kernel draws. One module per widget, so a page loads only the styles of what it uses.",
+  "exports": {
+    "./alert-dialog": "./src/alert-dialog.tsx",
+    "./avatar-art": "./src/avatar-art.ts",
+    "./avatar": "./src/avatar.tsx",
+    "./bulk-bar": "./src/bulk-bar.tsx",
+    "./button": "./src/button.tsx",
+    "./calendar": "./src/calendar.tsx",
+    "./combobox": "./src/combobox.tsx",
+    "./date-picker": "./src/date-picker.tsx",
+    "./field": "./src/field.tsx",
+    "./figures": "./src/figures.tsx",
+    "./host": "./src/host.ts",
+    "./input": "./src/input.tsx",
+    "./menu": "./src/menu.tsx",
+    "./popover": "./src/popover.tsx",
+    "./select": "./src/select.tsx",
+    "./sheet": "./src/sheet.tsx",
+    "./switch": "./src/switch.tsx",
+    "./tag-input": "./src/tag-input.tsx",
+    "./textarea": "./src/textarea.tsx",
+    "./time-picker": "./src/time-picker.tsx",
+    "./unsent": "./src/unsent.tsx",
+    "./zone-country": "./src/zone-country.ts",
+    "./zone-picker": "./src/zone-picker.tsx",
+    "./*.css": "./src/*.css"
+  },
+  "dependencies": {
+    "@dicebear/core": "10.7.0",
+    "@pol/device": "*",
+    "cmdk": "1.1.1",
+    "lucide-react": "1.50.0",
+    "radix-ui": "1.6.7",
+    "react": "19.3.0",
+    "react-day-picker": "9.14.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0"
+  }
+}

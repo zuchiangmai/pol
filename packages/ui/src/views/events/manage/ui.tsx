@@ -3,8 +3,8 @@
 import { ChevronRight } from "lucide-react";
 import { type AnchorHTMLAttributes, type ReactNode, useId } from "react";
 import { domain } from "../../../v02/lib/i18n.js";
-import "../../../v02/ui/button.css";
-import "../../../v02/ui/tokens.css";
+import "@pol/ui-kit/button.css";
+import "@pol/ui-kit/tokens.css";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 import type { Ev } from "../types.ts";
 
