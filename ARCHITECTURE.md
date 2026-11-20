@@ -381,7 +381,7 @@ Zu 记录是唯一的真相。
 
 ### React 层
 
-设备的界面照 DeepSeek Harness 画（zumind 0144）：`packages/ui`，服务 `ctx.ui`。不自己写的三样直接用 dsh 的包，版本钉死（0.1.7-rc.1，V0.2 线上跑的那一版）：
+设备的界面照 DeepSeek Harness 画（zumind 0144）：`packages/ui`，服务 `ctx.ui`。不自己写的三样直接用 dsh 的包，版本钉死（0.2.2-rc.5，npm 的 `next` 标签；V0.2 线上跑的是 0.1.7-rc.1，两版 pol 用到的接口相同）：
 
 | dsh 的包 | 是什么 |
 |---|---|
