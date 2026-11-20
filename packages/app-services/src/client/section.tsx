@@ -40,7 +40,6 @@ export interface HallSectionOwner {
 /** What the section is given: the standard kit, its face's hooks and actions, `t`, and 设置's owner props. */
 export type ServicesProps = Omit<MainProps<ServicesFace, "pol-services">, "sub"> & HallSectionOwner;
 type T = ServicesProps["t"];
-type UseServices = ServicesProps["useServices"];
 type Actions = Pick<ServicesProps, "choose" | "setKey" | "importEnv">;
 
 /** The services pol's hosts and devices offer, said as people say them; another keeps its own name. */
@@ -102,12 +101,7 @@ function Pane({
   setKey,
   importEnv,
   t,
-}: Actions & {
-  readonly list: readonly ServiceRow[];
-  readonly useServices: UseServices;
-  readonly useCity: ServicesProps["useCity"];
-  readonly t: T;
-}): ReactNode {
+}: Actions & Pick<ServicesProps, "useServices" | "useCity" | "t"> & { readonly list: readonly ServiceRow[] }): ReactNode {
   // The page is in no city when the city's DID is empty: then there is no name to say.
   const city = useCity((c) => (c.did ? c.name : ""));
   const cards = useServices((s) => s.cards);
