@@ -24,6 +24,8 @@ export const SOURCES = [
   "packages/ui/src/views/city-apps",
   // What the kernel and app-kit say when something is not done, as the views say an app's error (pol's words).
   "packages/ui/src/said",
+  // The upgrade's guide, the view in the plugin's own package (pol's words, and the identity pages' sentences it keeps).
+  "packages/upgrade/src/client",
 ];
 
 export interface Said {

@@ -15,5 +15,6 @@
     "types": ["vite/client", "node"],
     "paths": { "@deepseek-ai/cordis": ["../../vendor/cordis/lib/index.d.ts"] }
   },
-  "include": ["src/env.d.ts", "src/v02", "src/views", "test/views"]
+  "include": ["src/env.d.ts", "src/v02", "src/views", "test/views"],
+  "exclude": ["src/views/upgrade"]
 }

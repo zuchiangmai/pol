@@ -5505,7 +5505,9 @@
   "1z914qx9dd0": "No identity yet?",
   "2fdeka3qf3j": "Enter your recovery key",
   "0yc3ymlb81s": "Your recovery key is required to restore your identity.",
-  "2bbelp3zdye": "Continue"
+  "2bbelp3zdye": "Continue",
+  "1lk03kcp537": "I have a recovery key from the old version",
+  "1yadrflcgrz": "Move your identity over from the old version"
  },
  "pol-passport": {
   "2045kluj72y": "Exporting needs the city to issue the credential: pol’s cities don’t issue Open Badges credentials for badges yet",
@@ -6204,5 +6206,36 @@
   "02edouy4zdj": "Something went wrong here.",
   "1vr0f8tnzk7": "Can’t connect to the city. This step needs a connection.",
   "14ntos0qylv": "Handing over in person isn’t supported yet. Use export and import."
+ },
+ "pol-upgrade": {
+  "0qjvwwf3qtl": "Enter your old recovery key",
+  "0czwq5x8x4r": "A recovery key from the old version begins with sibian-key-1:",
+  "0cci0gixkn4": "Recovery key from the old version",
+  "0dmb2s1p4xj": "Old version",
+  "0yeiffxe2h8": "Role",
+  "1wvwglue4ol": "Your records",
+  "0cqnp6v4b3a": "{n}",
+  "1y05h3qkr2b": "After the upgrade you’re the same person in the new version.",
+  "1vw1elzxnoy": "This identity is already upgraded",
+  "0wh2opu8v46": "The old version’s identity “{name}” was upgraded to the new version on another device. Sign in to the new identity.",
+  "28dtvslbc0i": "Moving your data",
+  "1xlehzv3wbx": "Move complete",
+  "1pxomdtrs5l": "Progress of the move",
+  "14ia2njbsz1": "Your signing key is the same",
+  "1vyag3r3s07": "Created",
+  "0qs17gjsegt": "Waiting for the city",
+  "0tlre82qc29": "Signing again {a} / {b}",
+  "1eympw79sr9": "{b} signed again",
+  "1r5bmjdx4ii": "Restored",
+  "1pem2qdqvp0": "Offline. Continues when you’re online",
+  "16leqemixin": "You can leave this page. The move continues in the background."
+ },
+ "upgrade": {
+  "0rkn7ab3czm": "This device already has another identity. Sign out of it first, then upgrade with your identity from the old version.",
+  "0e4ijcnud8k": "Your new identity isn’t ready yet, so a handle can’t be taken for now.",
+  "0zvai7gopwh": "You already have a handle.",
+  "1gcaj9lth3z": "2 to 32 characters: lowercase letters, digits, -",
+  "1smvkce21n3": "This handle is taken. Choose another.",
+  "10ehnufskot": "This handle can't be used. Choose another."
  }
 }

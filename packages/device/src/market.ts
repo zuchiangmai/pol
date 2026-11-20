@@ -29,7 +29,7 @@ export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
  */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set([
   // The page's own (apps/web main.ts).
-  ...["app", "me", "notes", "new", "receive", "give", "recover", "link", "login", "settings", "workshop", "passport", "push"],
+  ...["app", "me", "notes", "new", "receive", "give", "recover", "upgrade", "link", "login", "settings", "workshop", "passport", "push"],
   // V0.2's that lead somewhere else (apps/web shell/addresses.ts, packages/ui SHELL_PAGES).
   ...["join", "visit", "kiln", "agora", "polis", "hall", "identity", "log", "proof", "square"],
   // What the hosts answer outside the page (deploy/*/nginx.conf, deploy/zuchiangmai.com/locations.inc).

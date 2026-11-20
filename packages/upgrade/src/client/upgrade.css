@@ -1,0 +1,459 @@
+/* The upgrade's guide (the views beside this file). The page, its bar and its buttons are the shell's own
+   (apps/web desk.css .v2page, .v2bar, .btn; identity.css .id-choice, .id-stack), so these pages look like 登录's.
+   What is here is the guide's own: the card of an old identity, the list of steps, the progress, and the motion.
+   Colours, radii and fonts are the city's tokens (apps/web tokens.css), which follow light and dark by themselves.
+   The one colour that is not a token is Zuzalu's green, the ground of its emblem (zuzalu.png): it is the progress
+   and the tick of a finished upgrade, nothing else. */
+
+.upg {
+  --upg-brand: #0a7c66;
+  --upg-track: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  /* A spring, for what arrives (a status, the tick), and a softer one for what travels (a row, the person's mark). */
+  --upg-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --upg-spring-dur: 620ms;
+  --upg-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --upg-soft-dur: 700ms;
+}
+/* Where the browser takes linear(), the two springs themselves: a damped oscillation, sampled (stiffness 170,
+   damping 19; and 120, 20, which does not overshoot). */
+@supports (transition-timing-function: linear(0, 1)) {
+  .upg {
+    --upg-spring: linear(
+      0,
+      0.043,
+      0.147,
+      0.281,
+      0.423,
+      0.558,
+      0.679,
+      0.781,
+      0.862,
+      0.925,
+      0.97,
+      1.001,
+      1.02,
+      1.031,
+      1.035,
+      1.035,
+      1.032,
+      1.028,
+      1.023,
+      1.018,
+      1.013,
+      1.009,
+      1.006,
+      1.004,
+      1.002,
+      1
+    );
+    --upg-spring-dur: 780ms;
+    --upg-soft: linear(
+      0,
+      0.017,
+      0.062,
+      0.124,
+      0.196,
+      0.272,
+      0.35,
+      0.425,
+      0.496,
+      0.562,
+      0.623,
+      0.678,
+      0.726,
+      0.769,
+      0.806,
+      0.839,
+      0.867,
+      0.89,
+      0.911,
+      0.928,
+      0.942,
+      0.954,
+      0.963,
+      0.971,
+      0.978,
+      0.983,
+      0.987,
+      0.991,
+      0.993,
+      0.995,
+      0.997,
+      0.998,
+      1
+    );
+    --upg-soft-dur: 580ms;
+  }
+}
+
+/* ---- the page ---- */
+.upg .body > h2:first-child,
+.upg .body > form > h2:first-child {
+  margin-top: 14px;
+}
+.upg .upg-line {
+  margin: 0 0 10px;
+  color: var(--ui-muted);
+  font-size: 14.5px;
+  line-height: var(--ui-leading);
+}
+.upg .upg-wide {
+  width: 100%;
+}
+/* What is said under several cards, after the last one's button. */
+.upg .body > section + .upg-line {
+  margin-top: 14px;
+}
+.upg .body > section + section {
+  margin-top: 18px;
+}
+/* The person's mark at the end of the bar. */
+.upg .upg-barslot {
+  margin-inline-start: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+.upg .upg-mark {
+  display: block;
+  line-height: 0;
+}
+.upg .upg-mark svg {
+  display: block;
+}
+.upg .upg-mark-card svg {
+  border-radius: 12px;
+}
+.upg .upg-mark-bar svg {
+  border-radius: 6px;
+}
+
+/* ---- Zuzalu's emblem, as it is ---- */
+.upg .upg-crest {
+  display: grid;
+  place-items: center;
+  padding: 6px 0 4px;
+}
+.upg .upg-emb {
+  display: block;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+}
+
+/* ---- the old recovery key ---- */
+.upg .upg-field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  height: var(--ui-control-h);
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-ink);
+  font: 16px var(--ui-font-mono);
+  outline: none;
+}
+.upg .upg-field:focus {
+  border-color: var(--ui-accent);
+}
+.upg .upg-field[aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}
+.upg .upg-said:empty {
+  display: none;
+}
+.upg .upg-said {
+  margin: 0;
+  color: var(--ui-danger);
+  font-size: 13.5px;
+  line-height: var(--ui-leading);
+}
+.upg .upg-status {
+  margin: 10px 2px 0;
+  color: var(--ui-muted);
+  font-size: 13.5px;
+  line-height: var(--ui-leading);
+}
+.upg .upg-status.bad {
+  color: var(--ui-danger);
+}
+
+/* ---- an old identity's card, and the list of steps ---- */
+.upg .upg-card {
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+}
+.upg .upg-who {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 16px;
+}
+.upg .upg-who .upg-mark {
+  flex: none;
+}
+.upg .upg-name {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.upg .upg-sub {
+  color: var(--ui-muted);
+  font-size: 13.5px;
+}
+.upg .upg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 13px 16px;
+  border-top: 1px solid var(--ui-line);
+  font-size: 15.5px;
+}
+.upg .upg-rows > .upg-row:first-child {
+  border-top: 0;
+}
+.upg .upg-row small {
+  display: block;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+.upg .upg-val {
+  color: var(--ui-muted);
+  font-size: 14.5px;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.upg .upg-stat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 26px;
+  flex: none;
+}
+.upg .upg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-full);
+  padding: 2px 11px;
+  color: var(--ui-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.upg .upg-pill.ok {
+  border-color: var(--ui-ok);
+  color: var(--ui-ok);
+}
+.upg .upg-doing {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ui-soft-ink);
+  font-size: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.upg .upg-off {
+  color: var(--ui-clay);
+  font-size: 14px;
+  white-space: nowrap;
+}
+/* A step that failed says why in a sentence: it takes the row's whole width, under the step's name. */
+.upg .upg-row.failed {
+  flex-wrap: wrap;
+}
+.upg .upg-row.failed .upg-stat {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+}
+.upg .upg-bad {
+  color: var(--ui-danger);
+  font-size: 13.5px;
+  line-height: var(--ui-leading);
+  overflow-wrap: anywhere;
+}
+.upg .upg-spin {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  box-sizing: border-box;
+  margin-inline-end: 3px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--upg-brand) 22%, transparent);
+  border-top-color: var(--upg-brand);
+}
+.upg .upg-doing .upg-spin {
+  margin-inline-end: 7px;
+}
+.upg .upg-note {
+  min-height: 21px;
+  margin: 12px 2px 14px;
+  color: var(--ui-muted);
+  font-size: 13.5px;
+  line-height: var(--ui-leading);
+}
+
+/* ---- 正在迁移: the heading, its tick once everything is done, and the progress, one part a step ---- */
+.upg .upg-mh {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.upg .upg-tick {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--upg-brand);
+  color: var(--ui-on-accent);
+}
+.upg .upg-tick svg {
+  width: 12px;
+  height: 12px;
+}
+.upg .upg-segs {
+  display: flex;
+  gap: 4px;
+  margin: 10px 0 0;
+}
+.upg .upg-seg {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--upg-track);
+  overflow: hidden;
+}
+.upg .upg-fill {
+  display: block;
+  height: 100%;
+  background: var(--upg-brand);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+[dir="rtl"] .upg .upg-fill {
+  transform-origin: 100% 50%;
+}
+/* Done: the parts are one line (its own ground, so no seam shows where two parts meet). */
+.upg .upg-segs.done {
+  gap: 0;
+  border-radius: 3px;
+  background: var(--upg-brand);
+}
+.upg .upg-segs.done .upg-seg {
+  border-radius: 0;
+}
+.upg .upg-segs.done .upg-seg:first-child {
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+}
+.upg .upg-segs.done .upg-seg:last-child {
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+
+/* ---- motion: transforms and opacity only, and none of it for someone who asked the system for less ---- */
+@media (prefers-reduced-motion: no-preference) {
+  /* What a screen holds comes in one after another (--upg-i is its place in the order). */
+  .upg .upg-in {
+    animation: upg-rise var(--upg-soft-dur) var(--upg-soft) both;
+    animation-delay: calc(60ms + var(--upg-i, 0) * 45ms);
+  }
+  /* A status that changed, the tick, the emblem of a finished upgrade. */
+  .upg .upg-pop {
+    animation: upg-pop var(--upg-spring-dur) var(--upg-spring) both;
+  }
+  /* A key that is not one. */
+  .upg .upg-shake {
+    animation: upg-shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+  /* The person's mark, from where it was drawn last (mark.tsx sets --upg-fx, --upg-fy, --upg-fs). */
+  .upg .upg-mark.upg-fly {
+    position: relative;
+    z-index: 6;
+    transform-origin: 0 0;
+    animation: upg-fly var(--upg-soft-dur) var(--upg-soft) both;
+  }
+  .upg .upg-spin {
+    animation: upg-spin 0.8s linear infinite;
+  }
+  .upg .upg-fill {
+    transition: transform 0.3s linear;
+  }
+  /* The step being done now: a glint runs along its part. */
+  .upg .upg-seg.live::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--upg-brand) 55%, transparent), transparent);
+    animation: upg-glint 1.3s linear infinite;
+  }
+}
+@keyframes upg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes upg-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes upg-shake {
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(1px);
+  }
+}
+@keyframes upg-fly {
+  from {
+    transform: translate(var(--upg-fx, 0), var(--upg-fy, 0)) scale(var(--upg-fs, 1));
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes upg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes upg-glint {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}

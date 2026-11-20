@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.72 — 2026-11-20
+
+- 登记升级的视图：`src/views/upgrade/index.ts` 只有一句，按需加载 `@pol/upgrade/client`（视图在升级插件自己的包里）。这个文件按仓库根的严格设置检查：根 `tsconfig.json` 的 `files` 点了它，本包的 `tsconfig.json` 排除它。
+- `os.go` 认 `upgrade` 和 `recover` 是外壳自己的地址（`POL_PAGES`）：以前 `os.go("recover")` 会被当成没装的应用送去工坊。
+- 词：`pol-upgrade` 域（升级界面的新句子，英文在 `en.json`）、`pol-identity` 加登录页第三项的两句；`added.json` 加 `upgrade` 域，是升级的步骤表抛出来的六句（三句新的，三句和新建身份页同文）。繁体由 `scripts/hant-words.ts` 重新生成；`scripts/shell-words.ts` 的来源多了 `packages/upgrade/src/client`。
+
 ## 0.1.71 — 2026-11-20
 
 - dsh 三包升到 0.2.2-rc.5（`next` 标签）。照 dsh 的名字和分工新加两行。`@pol/ui/renderer`（行 `ui-renderer`）：在根上挂 dsh 的渲染器，`ctx.slots` 是 dsh 的插槽注册表、`ctx.uiRenderer` 是挂载面；装没有会话的作用域；条目崩了记一行日志。`@pol/ui/locale`（行 `locale`）：服务 `ctx.locale`，`bind(域)` 是 V0.2 的 `domain(域)`，语言包由它载入，到了或换语言时 `revision` 加一、发 `locale/change`；装成 dsh 的语言面，登记时写 `locale: "<域>"` 的组件拿到 `t`。`UiService` 不再 `ctx.isolate("slots")`，改为 inject `slots`、`uiRenderer`、`views`，对外的方法不变。类型改用 dsh 自己的（两份 tsconfig 把 `@deepseek-ai/cordis` 指到 pol 的 Cordis），去掉窄接口和根、提示条、弹纸登记处的 `as never`。新出口 `@pol/ui/modules`（`uiModules`）。

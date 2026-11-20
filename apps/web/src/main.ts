@@ -63,7 +63,6 @@ import { ART_SPRITE, ART_STYLE, type ArtName } from "./art.ts";
 import { clockOf, mountCityStatus } from "./city-status.ts";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
-import { continuePage } from "./identity/continue-page.ts";
 import { keyFlow } from "./identity/key-flow.ts";
 import { loadKit } from "./identity/kit.ts";
 import { type GiveEnv, givePanel, linkPanel, receivePanel } from "./identity/link-pages.ts";
@@ -72,7 +71,7 @@ import { recoverForm } from "./identity/recover-page.ts";
 import { signOut, signOutRefusal } from "./identity/recovery.ts";
 import { saveCard } from "./identity/save-card.ts";
 import { identityApi } from "./identity/settings-api.ts";
-import { continueWith, upgradeSteps } from "./identity/wire.ts";
+import { upgradeSteps } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { listNotes, readNotes, writeNote } from "./notes.ts";
 import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
@@ -767,11 +766,14 @@ async function welcome(token: number): Promise<void> {
     // the calendar and the archive without an identity.
     h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), ...appTiles(undefined), addTile()),
   );
-  // Identities V0.2 left on this origin continue as the same people (packages/upgrade continuity.ts).
+  // Identities V0.2 left on this origin continue as the same people: the upgrade's own page (packages/upgrade
+  // src/client) stands in the welcome's place. The address becomes its address, with no entry of its own, so going
+  // back leaves it; someone who came back from that page gets the welcome below, with the other ways in. With the
+  // upgrade row unloaded there is no such page, and the welcome below is all there is.
   const olds = await listOld().catch(() => []);
-  if (olds.length > 0) {
-    show(token, desk, continuePage(olds, { run: (old) => continueWith(upgrading, old), go, mark: sprite("p-seal") }));
-    return;
+  if (olds.length > 0 && device.ctx.get("ui")?.has("upgrade") && openedFrom(history.state) !== "/upgrade") {
+    history.replaceState(history.state, "", pathOut(PREFIX, "/upgrade"));
+    return route({ moved: false, y: 0 });
   }
   show(
     token,
@@ -1039,7 +1041,9 @@ async function create(token: number): Promise<void> {
 async function keyPage(token: number): Promise<void> {
   await person.refresh();
   const held = await load();
-  if (!held || person.recovery() !== "unsaved") return go("/");
+  // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
+  const after = openedFrom(history.state) === "/upgrade" ? "/upgrade" : "/";
+  if (!held || person.recovery() !== "unsaved") return go(after);
   const name = await device.ctx
     .get("garden")
     ?.mine()
@@ -1054,7 +1058,7 @@ async function keyPage(token: number): Promise<void> {
         key: () => person.recoveryKey(),
         account: name ?? held.did,
         confirm: (typed) => person.confirm(typed),
-        done: () => go("/"),
+        done: () => go(after),
       }),
     ),
   );
@@ -1093,6 +1097,8 @@ async function receive(token: number): Promise<void> {
         { class: "id-choices" },
         choice(tId("我可以用已登录的设备"), tId("用已登录的设备扫描二维码，快速登录"), "/receive/scan", true),
         choice(tId("我无法用已登录的设备"), tKernel("使用恢复密钥登录"), "/recover", false),
+        // The upgrade's way in for someone whose browser has no V0.2 keyring; there with the upgrade row, gone with it.
+        device.ctx.get("ui")?.has("upgrade") && choice(tId("我有旧版的恢复密钥"), tId("从旧版迁移身份"), "/upgrade/key", false),
       ),
       h(
         "p",
@@ -1288,6 +1294,19 @@ async function hallPage(token: number, path: string): Promise<void> {
 }
 const settings = (token: number): Promise<void> => hallPage(token, "");
 /**
+ * 升级你的身份: the upgrade from V0.2, drawn by the React layer for packages/upgrade (its src/client), at /upgrade; the
+ * old recovery key at /upgrade/key. With the upgrade row unloaded there is no such page.
+ */
+async function upgradePage(token: number): Promise<void> {
+  const ui = device.ctx.get("ui");
+  const within = (sub: string): void => go(`/upgrade${sub ? `/${sub}` : ""}`);
+  const surface = ui?.surface("upgrade", { path: here().slice("/upgrade/".length), go: within, to: go, home: () => go("/") });
+  if (!surface) return missing(kit, here())(token);
+  leave = () => ui?.leave();
+  app.className = "wide";
+  show(token, surface);
+}
+/**
  * An installed app's own page, /<short name>/<path> or /app/<id>/<path>
  * (shell/addresses.ts appBase): the shell's bar (the way back, the app's
  * name) over what that one app put into app.page. The app is given where it
@@ -1453,6 +1472,8 @@ const routes: Record<string, Route<Draw>> = {
   "/receive/scan": { draw: receiveScan, title: named(() => tKernel("登录")) },
   "/recover": { draw: recoverPage, title: named(() => tKernel("登录")) },
   "/new/key": { draw: keyPage, title: named(() => tKernel("恢复密钥")) },
+  "/upgrade": { draw: upgradePage, title: named(() => tId("升级你的身份")) },
+  "/upgrade/key": { draw: upgradePage, title: named(() => tKernel("登录")) },
   "/link": { draw: linkPage, title: named(() => tId("连接新设备")) },
   "/login": { draw: loginPage, title: named(() => tKernel("登录")) },
   "/settings": { draw: settings, title: named(() => tKiln("设置")) },

@@ -837,5 +837,31 @@
    "s": "Apple 健康",
    "en": "Apple Health"
   }
+ ],
+ "upgrade": [
+  {
+   "s": "这台设备上已经有别的身份。请先退出这个身份，再用旧版的身份升级。",
+   "en": "This device already has another identity. Sign out of it first, then upgrade with your identity from the old version."
+  },
+  {
+   "s": "新版的身份还没有建好，暂时不能取句柄。",
+   "en": "Your new identity isn’t ready yet, so a handle can’t be taken for now."
+  },
+  {
+   "s": "你已经有句柄了。",
+   "en": "You already have a handle."
+  },
+  {
+   "s": "2 到 32 位：小写字母、数字、-",
+   "en": "2 to 32 characters: lowercase letters, digits, -"
+  },
+  {
+   "s": "这个句柄已被使用，请换一个。",
+   "en": "This handle is taken. Choose another."
+  },
+  {
+   "s": "这个句柄不能使用，请换一个。",
+   "en": "This handle can't be used. Choose another."
+  }
  ]
 }
