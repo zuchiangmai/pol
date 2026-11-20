@@ -6,9 +6,20 @@
 // leads; /workshop/app/<ID> for any). The layout keeps the history (ctx.layout go,
 // back.ts), so a page can be linked, and both the browser's back button and
 // the page's own way back return to the list where it was scrolled to.
-// Nothing here touches the DOM.
+//
+// 工坊 itself (/workshop) for now: the data tree packages/app-workshop draws
+// into workshop.page, under the shell's bar (workshopPage). Transitional
+// (P1b): this file goes, with its test (test/pages-workshop.test.ts) and its
+// one line in index.tsx, once 工坊's own interface plugin registers its page in
+// `main` and its addresses with ctx.layout (feat/ui-workshop).
 
+import type { AppsService } from "@pol/device";
+import type { PanelInfo } from "@pol/ui-layout";
 import { cameFrom } from "@pol/ui-layout/back";
+import { domain } from "../words.ts";
+import type { ShellPages } from "./shell.ts";
+
+const tKiln = domain("kiln");
 
 export interface WorkshopAt {
   /** Where in the workshop the address is: what follows /workshop/, each part decoded; "" for the list. */
@@ -72,4 +83,44 @@ export function cameForApp(
   if (from === undefined) return undefined;
   const name = appOf(from);
   return name !== undefined && !has(name) ? name : undefined;
+}
+
+/**
+ * 工坊's pages under /workshop, drawn by its data tree under the shell's bar. The workshop opened from the address of
+ * one of V0.2's apps that is not here (ui-notes' 前往工坊) goes back there once that app is installed.
+ */
+export function workshopPage(shell: ShellPages): void {
+  const { ctx, layout } = shell;
+  shell.page({ key: "shell.workshop", exact: ["/workshop"], prefixes: ["/workshop/"], title: () => tKiln("工坊"), wide: true });
+  shell.treePage("shell.workshop", {
+    slot: "workshop.page",
+    trees: (at: PanelInfo) => shell.drawn("workshop.page", { ...workshopAt(at.path, at, (address) => layout.go(address)) }),
+    // 工坊 and 出品 are the two halves of V0.2's 工坊: both stand under its picture, on its ground.
+    head: shell.headOf(
+      () => tKiln("工坊"),
+      (city) => city.dot("stoa", "kiln"),
+    ),
+  });
+
+  const has = (name: string): boolean => ((ctx.get("apps") as AppsService | undefined)?.list() ?? []).some((a) => a.name === name);
+  const v02AppAt = (address: string): string | undefined => {
+    const lead = layout.lead(address);
+    return lead.kind === "app" ? lead.name : undefined;
+  };
+  let wanted: { readonly name: string; readonly move: number } | undefined;
+  let seen = -1;
+  const arrive = (): void => {
+    const at = layout.panelInfo.getSnapshot();
+    if (at.move === seen) return;
+    seen = at.move;
+    const name = at.activePanelId === "shell.workshop" ? cameForApp(at.from, v02AppAt, has) : undefined;
+    wanted = name === undefined ? undefined : { name, move: at.move };
+  };
+  ctx.effect(() => layout.panelInfo.subscribe(arrive), "ui.pages.workshop");
+  arrive();
+  ctx.on("apps/changed", () => {
+    if (wanted === undefined || !has(wanted.name) || layout.panelInfo.getSnapshot().move !== wanted.move) return;
+    wanted = undefined;
+    history.back();
+  });
 }

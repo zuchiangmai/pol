@@ -9,14 +9,14 @@
 //   (service.ts): the page says which one, at which `sub` (PageSpec draws).
 // - A resident's page (/@name) is whichever app shows a reader for it (the
 //   place shell.person this page declares), else the data tree garden draws.
-// - 工坊, 出品, an installed app with no page of its own, and the passport
-//   with no booklet are data trees (ctx.views), drawn with TreeView under the
-//   shell's bar, which is still drawn by hand (ui-city's, through DomPage).
+// - An installed app with no page of its own, and the passport with no
+//   booklet, are data trees (ctx.views), drawn with TreeView under the shell's
+//   bar, which is still drawn by hand (ui-city's, through DomPage).
+// - 工坊 and 出品 are data trees too, each in a file of its own (workshop.ts,
+//   push.ts) that goes once that plugin registers its own page.
 //
 // What these pages do besides drawing is here too, in the plugin: an
-// invitation in a passport address is handed to the passport once; the
-// workshop opened from the address of an app not here goes back there once
-// that app is installed.
+// invitation in a passport address is handed to the passport once.
 
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppsService, ServiceTable, View, ViewService } from "@pol/device";
@@ -29,7 +29,9 @@ import { type Child, DomPage, type Page } from "../dom-page.tsx";
 import type { EntryProps } from "../dsh.ts";
 import { TreeView } from "../tree/tree-view.tsx";
 import { domain, appTitle as titleOf } from "../words.ts";
-import { cameForApp, workshopAt } from "./workshop.ts";
+import { pushPage } from "./push.ts";
+import type { ShellPages, TreePageOptions } from "./shell.ts";
+import { workshopPage } from "./workshop.ts";
 
 const tShell = domain("pol-shell");
 const tId = domain("pol-identity");
@@ -219,10 +221,18 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
       info.activePanelId === key;
 
   const page = (spec: PageSpec): void => void layout.page(spec);
-  const entry = (key: string, face: TreeFace): void =>
-    void ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key, inject: () => face }, TreePage));
   const report = (slot: string) => (err: unknown) => ctx.logger(slot).warn(err);
   const drawn = (slot: string, props: Readonly<Record<string, unknown>> = {}): View[] => views.draw(slot, props).map((d) => d.view);
+  const treePage = (key: string, options: TreePageOptions): void => {
+    const face: TreeFace = {
+      hooks: { trees: treesOf(options.shown ?? at(key), options.trees), words },
+      head: options.head,
+      kit: options.kit ?? false,
+      report: report(options.slot),
+      after,
+    };
+    ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key, inject: () => face }, TreePage));
+  };
   /** The shell's bar over a page that says its own name under it, the city's line beneath. */
   const headOf =
     (title: () => string, dot: (c: UiCityService) => HTMLElement): (() => readonly Child[]) =>
@@ -230,6 +240,7 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
       const c = city();
       return c ? [c.bar(title(), dot(c), false), c.status.line()] : [];
     };
+  const shell: ShellPages = { ctx, layout, page, treePage, headOf, drawn };
 
   // 设置 and its sections, and 身份 in it, as in V0.2's 市政厅: the view packages/app-hall shows (app-hall).
   page({ key: "shell.me", exact: ["/me"], title: () => tHall("身份"), wide: true, draws: by("app-hall", "me") });
@@ -272,15 +283,10 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
           ],
   });
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "shell.passport-handing" }, Handing));
-  entry("shell.passport-book", {
-    hooks: {
-      trees: treesOf(at("shell.passport"), (info) => drawn("passport.page", { ...passportAt({ pathname: info.path, hash: info.hash }) })),
-      words,
-    },
-    head: undefined,
-    kit: false,
-    report: report("passport.page"),
-    after,
+  treePage("shell.passport-book", {
+    slot: "passport.page",
+    shown: at("shell.passport"),
+    trees: (info) => drawn("passport.page", { ...passportAt({ pathname: info.path, hash: info.hash }) }),
   });
   // An invitation in the address is handed to the passport once (it holds it and turns to that city's page; it
   // signs nothing by itself). The address then is the passport's own, so going back does not hand it over again.
@@ -300,57 +306,9 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
   ctx.effect(() => layout.panelInfo.subscribe(hand), "ui.pages.passport");
   hand();
 
-  // 工坊 and 出品 are the two halves of V0.2's 工坊: both stand under its picture, on its ground. The workshop's pages
-  // have their own addresses under /workshop/ (workshop.ts): it is told where it is, and moves with go.
-  const workshopHead = headOf(
-    () => tKiln("工坊"),
-    (c) => c.dot("stoa", "kiln"),
-  );
-  page({ key: "shell.workshop", exact: ["/workshop"], prefixes: ["/workshop/"], title: () => tKiln("工坊"), wide: true });
-  entry("shell.workshop", {
-    hooks: {
-      trees: treesOf(at("shell.workshop"), (info) => drawn("workshop.page", { ...workshopAt(info.path, info, go, layout) })),
-      words,
-    },
-    head: workshopHead,
-    kit: false,
-    report: report("workshop.page"),
-    after,
-  });
-  page({ key: "shell.push", exact: ["/push"], title: () => tShell("出品"), wide: true });
-  entry("shell.push", {
-    hooks: { trees: treesOf(at("shell.push"), () => drawn("push.page")), words },
-    head: headOf(
-      () => tShell("出品"),
-      (c) => c.dot("stoa", "kiln"),
-    ),
-    kit: false,
-    report: report("push.page"),
-    after,
-  });
-  // The workshop opened from the address of one of V0.2's apps that is not here (ui-notes' 前往工坊) goes back there
-  // once that app is installed.
-  const has = (name: string): boolean => (apps()?.list() ?? []).some((a) => a.name === name);
-  const v02AppAt = (address: string): string | undefined => {
-    const lead = layout.lead(address);
-    return lead.kind === "app" ? lead.name : undefined;
-  };
-  let wanted: { readonly name: string; readonly move: number } | undefined;
-  let seen = -1;
-  const arrive = (): void => {
-    const at = layout.panelInfo.getSnapshot();
-    if (at.move === seen) return;
-    seen = at.move;
-    const name = at.activePanelId === "shell.workshop" ? cameForApp(at.from, v02AppAt, has) : undefined;
-    wanted = name === undefined ? undefined : { name, move: at.move };
-  };
-  ctx.effect(() => layout.panelInfo.subscribe(arrive), "ui.pages.workshop");
-  arrive();
-  ctx.on("apps/changed", () => {
-    if (wanted === undefined || !has(wanted.name) || layout.panelInfo.getSnapshot().move !== wanted.move) return;
-    wanted = undefined;
-    history.back();
-  });
+  // 工坊 and 出品, each until its own plugin registers its page: delete the line with its file.
+  workshopPage(shell);
+  pushPage(shell);
 
   // An installed app's own page that is no view in `main`: the shell's bar (the way back, the app's name) over what
   // that one app put into app.page. The app is given where it is (`path`) and a way to move within itself (`go`).
@@ -376,8 +334,10 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     const why = installed?.error === undefined ? undefined : failedLine(installed.error);
     return [why ?? (installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。"))];
   };
-  entry(APP_PAGE, {
-    hooks: { trees: treesOf((info) => info.app !== null || info.activePanelId === APP_PAGE, appTree), words },
+  treePage(APP_PAGE, {
+    slot: "app.page",
+    shown: (info) => info.app !== null || info.activePanelId === APP_PAGE,
+    trees: appTree,
     head: () => {
       const c = city();
       const installed = installedAt(layout.panelInfo.getSnapshot());
@@ -387,8 +347,6 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
       return [c.bar(title, c.appDot(installed), false), c.status.line()];
     },
     kit: true,
-    report: report("app.page"),
-    after,
   });
 
   // A resident's page, /@name or /@name/<page>: what an app here draws for that name (园地's reader), else garden's tree.
