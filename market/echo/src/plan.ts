@@ -4,7 +4,7 @@
 // speakers, terms and introduction, and the answer's queries, each once, at
 // most eight. Pure: asking is echo.ts's, through the city's AI service.
 
-import type { EchoEvent } from "@pol/app-kit/views/echo";
+import type { EchoEvent } from "./model.ts";
 
 /** V0.2's limits: a query's length, the terms kept, and the queries given back. */
 const TERM_MAX = 60;

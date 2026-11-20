@@ -1,9 +1,9 @@
 // 回声's numbers, each by V0.2's definition (sibian-os src/lib/echo.js and
 // the tally of src/lib/ev.js).
 
-import type { EchoPoint } from "@pol/app-kit/views/echo";
 import { expect, test } from "vitest";
 import { by7, dayOf, points, rowOf, seatsOf, sizeOf, summary, wedgeOf, whoOf } from "../src/metrics.ts";
+import type { EchoPoint } from "../src/model.ts";
 
 const START = Date.UTC(2026, 10, 17, 19, 0);
 const DAY = 86_400_000;

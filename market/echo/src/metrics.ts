@@ -4,7 +4,7 @@
 // (the viewer's: the compartment has no time zone database; the page counts
 // days in the event's own zone, V0.2's lib/echo.js dayOf).
 
-import type { EchoEvent, EchoHeard, EchoPoint, EchoSeats, EchoSummary, EchoWho } from "@pol/app-kit/views/echo";
+import type { EchoEvent, EchoHeard, EchoPoint, EchoSeats, EchoSummary, EchoWho } from "./model.ts";
 
 const DAY = 86_400_000;
 

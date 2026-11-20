@@ -1,8 +1,16 @@
-// What 回声 hands to the view that came with pol (V0.2's echo): the city's
-// events that have started, each with its first row (who signed up, who the
-// host saw there) and its echoes, read from the records on this device and
-// kept in memory, so the view never waits. The app's compartment has no
-// clock, no timer and no network; the time is ctx.clock's.
+// 回声's model: the city's events that have started, each with its first row
+// (who signed up, who the host saw there) and its echoes, the archive's
+// channels, and the app's own records, read from the records on this device
+// into one source (model.ts Echo), and what the person chose for the page
+// into another. The app's compartment has no clock, no timer and no network;
+// the time is ctx.clock's.
+//
+// It reads when the app comes up, and again whenever records change here.
+// Only that first reading may ask the city's host for the city's chain
+// (ctx.city.refresh); a reading again reads this device alone
+// (ctx.city.settled): bringing it in line with the host is the sync service's
+// work. A part that did not change keeps its reference, so a component that
+// picks it is not drawn again.
 //
 // The app's own records: echo/cat (an event's category) and echo/plan (what
 // to listen for), each by a coordinator, to the city, keyed by the event's
@@ -18,6 +26,7 @@
 import {
   type AppContext,
   calendar,
+  cell,
   checkedIn,
   Edits,
   Events,
@@ -43,19 +52,19 @@ import {
   Seen,
   s,
 } from "@pol/app-kit";
+import { by7, type Heard, points, seatsOf, summary } from "./metrics.ts";
 import {
   CAT_MAX,
-  type EchoApi,
-  type EchoArchive,
-  type EchoCity,
+  type Echo,
+  type EchoCover,
+  type EchoDetail,
   type EchoEvent,
-  type EchoEventData,
   type EchoModel,
   type EchoPlan,
   type EchoPref,
+  type EchoTheatre,
   NOTE_MAX,
-} from "@pol/app-kit/views/echo";
-import { by7, dayOf, type Heard, points, seatsOf, summary } from "./metrics.ts";
+} from "./model.ts";
 import { queriesOf, suggestPrompt } from "./plan.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.ai">;
@@ -80,28 +89,62 @@ const Notes = local("echo/note", s.object({ text: s.string(NOTE_MAX) }));
 export const NO_SERVICE = "listening outside the city needs the city's echo service, which pol does not have yet";
 /** Said when the city does not run its AI. */
 export const NO_AI = "本城尚未启用 AI";
+/** Said when someone who does not hold the coordinator office asks. */
+export const NOT_STEWARD = "回声仅限本城协调者使用";
 
-interface Read {
-  readonly city: EchoCity;
-  readonly coordinators: ReadonlySet<string>;
-  /** Events that have started and stand on the calendar, newest first. */
-  readonly events: readonly EchoEvent[];
-  readonly models: ReadonlyMap<string, EchoModel>;
-  readonly archive: EchoArchive;
-  readonly plans: ReadonlyMap<string, EchoPlan>;
-  /** Each event's cover picture, by the event's ref. */
-  readonly covers: ReadonlyMap<string, { readonly cid: string; readonly type: string }>;
-  /** The title of every event of the city, by ref (V0.2's sibling titles). */
-  readonly titles: ReadonlyMap<string, string>;
-  /** Each event's speakers, from its run sheet (V0.2's speakers). */
-  readonly speakers: ReadonlyMap<string, readonly string[]>;
+const EMPTY: Echo = {
+  city: null,
+  steward: false,
+  events: [],
+  theatres: new Map(),
+  details: new Map(),
+  archive: { chans: new Map(), blocks: new Map() },
+  covers: new Map(),
+  service: null,
+  jobs: new Map(),
+};
+
+const json = (x: unknown): string => JSON.stringify(x, (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+const same = (a: unknown, b: unknown): boolean => json(a) === json(b);
+const keep = <T>(was: T, next: T): T => (same(was, next) ? was : next);
+
+/** `next`, each entry that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): ReadonlyMap<string, V> {
+  const out = new Map<string, V>();
+  let changed = was.size !== next.size;
+  const before = [...was.keys()];
+  let i = 0;
+  for (const [key, value] of next) {
+    const old = was.get(key);
+    const kept = old !== undefined && same(old, value) ? old : value;
+    if (kept !== old || before[i] !== key) changed = true;
+    out.set(key, kept);
+    i += 1;
+  }
+  return changed ? out : was;
+}
+
+/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+export function kept(was: Echo, next: Echo): Echo {
+  const echo: Echo = {
+    city: keep(was.city, next.city),
+    steward: next.steward,
+    events: keep(was.events, next.events),
+    theatres: keptMap(was.theatres, next.theatres),
+    details: keptMap(was.details, next.details),
+    archive: keep(was.archive, next.archive),
+    covers: keep(was.covers, next.covers),
+    service: keep(was.service, next.service),
+    jobs: keep(was.jobs, next.jobs),
+  };
+  return (Object.keys(echo) as (keyof Echo)[]).every((k) => echo[k] === was[k]) ? was : echo;
 }
 
 /**
  * The event's cover: a picture file the event names itself (`coverFile`, a blob reference, which the events app
  * writes; the shared kind does not list it yet), or the archive's picture its `cover` names by ref (V0.2's way).
  */
-function coverOf(h: Happening, pictures: ReadonlyMap<string, { cid: string; type: string }>): { cid: string; type: string } | undefined {
+function coverOf(h: Happening, pictures: ReadonlyMap<string, EchoCover>): EchoCover | undefined {
   const file = (h.body as { coverFile?: unknown }).coverFile;
   if (file !== null && typeof file === "object") {
     const blob = file as { $type?: unknown; ref?: unknown; mime?: unknown };
@@ -112,7 +155,7 @@ function coverOf(h: Happening, pictures: ReadonlyMap<string, { cid: string; type
   return h.body.cover ? pictures.get(h.body.cover) : undefined;
 }
 
-/** An event as V0.2's view reads it. */
+/** An event as the page reads it. */
 function shown(h: Happening, city: string, cover = ""): EchoEvent {
   return {
     id: h.ref,
@@ -142,16 +185,130 @@ function newest<T>(items: readonly Item<T>[], inOffice: ReadonlySet<string>): Ma
   return out;
 }
 
-export function echoOf(ctx: Ctx): EchoApi {
-  const listeners = new Set<() => void>();
-  let read: Read | undefined;
+export function echoOf(ctx: Ctx): EchoModel {
+  const echo = cell(EMPTY);
+  const pref = cell<EchoPref>({ view: "wall", intro: false });
+  /** The title of every event of the city, by ref (V0.2's sibling titles), and each event's speakers (its run sheet). */
+  let titles: ReadonlyMap<string, string> = new Map();
+  let speakers: ReadonlyMap<string, readonly string[]> = new Map();
+  let opened = false;
   let reading = false;
   let again = false;
-  let pref: EchoPref = { view: "wall", intro: false };
-  const notes = new Map<string, string>();
 
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
+  const read = async (): Promise<Echo> => {
+    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
+    opened = true;
+    const to = view.did;
+    const now = ctx.clock.now();
+    const zone = ctx.clock.zone();
+    const coordinators = new Set(view.holders.coordinator);
+    // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts).
+    const v02 = await readV02(ctx.store, to, ["ev/*", "arc/item"]);
+    const [realEvents, realJoins, seen, reviews, edits, realHosts, archive, files, cats, plans, prefs, notes, grants] = await Promise.all([
+      Events.list(ctx.store, { to }),
+      Joins.list(ctx.store, { to }),
+      Seen.list(ctx.store, { to }),
+      Reviews.list(ctx.store, { to }),
+      Edits.list(ctx.store, { to }),
+      HostLists.list(ctx.store, { to }),
+      readArchive(ctx.store, view, v02),
+      FileMaterials.list(ctx.store, { to }),
+      Cats.list(ctx.store, { to }),
+      Plans.list(ctx.store, { to }),
+      Prefs.list(ctx.data),
+      Notes.list(ctx.data),
+      IntakeGrants.list(ctx.store, { to }),
+    ]);
+    const chosen = prefs.find((p) => p.key === to)?.value;
+    if (chosen) pref.set(keep(pref.getSnapshot(), chosen));
+    const noteOf = new Map(notes.map((n) => [n.key, n.value.text]));
+    const catOf = newest(cats, coordinators);
+    const planOf = newest(plans, coordinators);
+    // The events that have started and stand on the calendar (V0.2: started, not cancelled), newest first.
+    const events = v02.with(Events, realEvents);
+    const joins = v02.with(Joins, realJoins);
+    const hosts = v02.with(HostLists, realHosts);
+    const all = calendar(view, events, joins, seen, reviews, {
+      edits,
+      hosts,
+      links: v02.links,
+      listedBefore: (event) => v02.listedBefore(event),
+      grants,
+    });
+    const on = all.filter((h) => h.standing === "on" && h.body.start <= now).sort((a, b) => b.body.start - a.body.start);
+    // Each event's channel in the archive: the items that belong to it.
+    const chans = new Map<string, { list: { block: string }[] }>();
+    const blocks = new Map<string, { url?: string | undefined }>();
+    for (const item of archive) {
+      const id = ref(item.by, item.key);
+      blocks.set(id, { url: item.body.url });
+      if (item.body.event === undefined) continue;
+      const chan = chans.get(item.body.event) ?? { list: [] };
+      chan.list.push({ block: id });
+      chans.set(item.body.event, chan);
+    }
+    // Who a host checked in, and how (scanned or by hand): each host's word as the events kind reads it.
+    const reviewers = reviewersOf(view);
+    const byRef = new Map(events.map((x) => [ref(x.by, x.key), x]));
+    const checks = (h: Happening): { who: string; how?: "scan" | "manual" | undefined }[] => {
+      const item = byRef.get(h.ref);
+      if (!item) return h.seen.map((who) => ({ who }));
+      return [...checkedIn(item, seen, hostsOf(item, hosts, reviewers)).values()].map((x) => ({ who: x.body.who, how: x.body.how }));
+    };
+    const pictures = new Map(
+      files.filter((f) => f.body.kind === "image").map((f) => [ref(f.by, f.key), { cid: f.body.file.cid, type: f.body.file.type }]),
+    );
+    const covers = new Map<string, EchoCover>();
+    const theatres = new Map<string, EchoTheatre>();
+    const details = new Map<string, EchoDetail>();
+    const list = on.map((h) => {
+      const cover = coverOf(h, pictures);
+      if (cover) covers.set(h.ref, cover);
+      const e = shown(h, to, cover?.cid ?? "");
+      // In the city, V0.2 counted residents taking the event's material further: connecting it to their own
+      // channels, commenting, collecting the whole event. pol's archive records none of these yet: none.
+      const city: Heard[] = [];
+      // Heard outside: only the echo service hears, and pol has none yet.
+      const heard: Heard[] = [];
+      const pts = points(e, city, heard, zone);
+      const mine = joins.filter((j) => j.key === h.ref);
+      theatres.set(e.id, {
+        e,
+        seats: seatsOf(e.start, mine, checks(h)),
+        pts,
+        sum: summary(pts),
+        s7: by7(pts),
+        heard: false,
+        cat: catOf.get(h.ref)?.cat ?? "",
+      });
+      const plan = planOf.get(h.ref);
+      details.set(e.id, {
+        ...(plan ? { plan: { ...plan } } : {}),
+        note: noteOf.get(h.ref) ?? "",
+        items: [],
+        runs: [],
+        themes: [],
+        calls: [],
+      });
+      return e;
+    });
+    titles = new Map(all.map((h) => [h.ref, h.body.title]));
+    speakers = new Map(
+      on.map((h) => [h.ref, [...new Set((h.body.agenda ?? []).map((a) => a.who.trim().slice(0, 40)).filter((x) => x !== ""))].slice(0, 6)]),
+    );
+    const me = view.me;
+    return {
+      city: { id: to, name: view.label },
+      steward: me !== undefined && view.roles.includes("coordinator"),
+      events: list,
+      theatres,
+      details,
+      archive: { chans, blocks },
+      covers,
+      // No echo service: nothing it said of the city or of a listening.
+      service: null,
+      jobs: new Map(),
+    };
   };
 
   const load = async (): Promise<void> => {
@@ -162,110 +319,10 @@ export function echoOf(ctx: Ctx): EchoApi {
     }
     reading = true;
     try {
-      const view = await ctx.city.refresh();
-      const to = view.did;
-      const now = ctx.clock.now();
-      const zone = ctx.clock.zone();
-      const coordinators = new Set(view.holders.coordinator);
-      // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts).
-      const v02 = await readV02(ctx.store, to, ["ev/*", "arc/item"]);
-      const [realEvents, realJoins, seen, reviews, edits, realHosts, archive, files, cats, plans, prefs, kept, grants] = await Promise.all([
-        Events.list(ctx.store, { to }),
-        Joins.list(ctx.store, { to }),
-        Seen.list(ctx.store, { to }),
-        Reviews.list(ctx.store, { to }),
-        Edits.list(ctx.store, { to }),
-        HostLists.list(ctx.store, { to }),
-        readArchive(ctx.store, view, v02),
-        FileMaterials.list(ctx.store, { to }),
-        Cats.list(ctx.store, { to }),
-        Plans.list(ctx.store, { to }),
-        Prefs.list(ctx.data),
-        Notes.list(ctx.data),
-        IntakeGrants.list(ctx.store, { to }),
-      ]);
-      const pref0 = prefs.find((p) => p.key === to)?.value;
-      if (pref0) pref = pref0;
-      for (const n of kept) notes.set(n.key, n.value.text);
-      const catOf = newest(cats, coordinators);
-      const planOf = newest(plans, coordinators);
-      // The events that have started and stand on the calendar (V0.2: started, not cancelled), newest first.
-      const events = v02.with(Events, realEvents);
-      const joins = v02.with(Joins, realJoins);
-      const hosts = v02.with(HostLists, realHosts);
-      const all = calendar(view, events, joins, seen, reviews, {
-        edits,
-        hosts,
-        links: v02.links,
-        listedBefore: (event) => v02.listedBefore(event),
-        grants,
-      });
-      const on = all.filter((h) => h.standing === "on" && h.body.start <= now).sort((a, b) => b.body.start - a.body.start);
-      // Each event's channel in the archive: the items that belong to it.
-      const chans = new Map<string, { list: { block: string }[] }>();
-      const blocks = new Map<string, { url?: string | undefined }>();
-      for (const item of archive) {
-        const id = ref(item.by, item.key);
-        blocks.set(id, { url: item.body.url });
-        if (item.body.event === undefined) continue;
-        const chan = chans.get(item.body.event) ?? { list: [] };
-        chan.list.push({ block: id });
-        chans.set(item.body.event, chan);
-      }
-      // Who a host checked in, and how (scanned or by hand): each host's word as the events kind reads it.
-      const reviewers = reviewersOf(view);
-      const byRef = new Map(events.map((x) => [ref(x.by, x.key), x]));
-      const checks = (h: Happening): { who: string; how?: "scan" | "manual" | undefined }[] => {
-        const item = byRef.get(h.ref);
-        if (!item) return h.seen.map((who) => ({ who }));
-        return [...checkedIn(item, seen, hostsOf(item, hosts, reviewers)).values()].map((x) => ({ who: x.body.who, how: x.body.how }));
-      };
-      const pictures = new Map(
-        files.filter((f) => f.body.kind === "image").map((f) => [ref(f.by, f.key), { cid: f.body.file.cid, type: f.body.file.type }]),
-      );
-      const covers = new Map<string, { cid: string; type: string }>();
-      const models = new Map<string, EchoModel>();
-      const list = on.map((h) => {
-        const cover = coverOf(h, pictures);
-        if (cover) covers.set(h.ref, cover);
-        const e = shown(h, to, cover?.cid ?? "");
-        // In the city, V0.2 counted residents taking the event's material further: connecting it to their own
-        // channels, commenting, collecting the whole event. pol's archive records none of these yet: none.
-        const city: Heard[] = [];
-        // Heard outside: only the echo service hears, and pol has none yet.
-        const heard: Heard[] = [];
-        const pts = points(e, city, heard, zone);
-        const mine = joins.filter((j) => j.key === h.ref);
-        models.set(e.id, {
-          e,
-          seats: seatsOf(e.start, mine, checks(h)),
-          pts,
-          sum: summary(pts),
-          heard: false,
-          cat: catOf.get(h.ref)?.cat ?? "",
-        });
-        return e;
-      });
-      read = {
-        city: { id: to, name: view.label },
-        coordinators,
-        events: list,
-        models,
-        archive: { chans, blocks },
-        plans: new Map([...planOf].map(([key, plan]) => [key, { ...plan }])),
-        covers,
-        titles: new Map(all.map((h) => [h.ref, h.body.title])),
-        speakers: new Map(
-          on.map((h) => [
-            h.ref,
-            [...new Set((h.body.agenda ?? []).map((a) => a.who.trim().slice(0, 40)).filter((x) => x !== ""))].slice(0, 6),
-          ]),
-        ),
-      };
+      echo.set(kept(echo.getSnapshot(), await read()));
     } finally {
       reading = false;
     }
-    say();
     if (again) {
       again = false;
       await load();
@@ -273,62 +330,54 @@ export function echoOf(ctx: Ctx): EchoApi {
   };
   const reload = (): void => void load().catch(() => undefined);
 
-  // Records change behind the view: read again.
+  // Records change behind the page: read again. Read now, as the app comes up.
   const stop = ctx.store.watch({}, reload);
-  ctx.effect(() => stop, "echo.view");
+  ctx.effect(() => stop, "echo.model");
+  reload();
 
-  const mine = (city?: string): boolean => {
+  /** The event as last read, for a coordinator of its city now; refused for anyone else. */
+  const mine = (id: string): EchoEvent => {
     const now = ctx.city.now();
-    return now.me !== undefined && (city === undefined || city === now.did) && now.roles.includes("coordinator");
+    if (now.me === undefined || !now.roles.includes("coordinator")) throw new Error(NOT_STEWARD);
+    const e = echo.getSnapshot().events.find((x) => x.id === id);
+    if (!e) throw new Error(`回声 has read no event ${id}`);
+    if (e.polis !== now.did) throw new Error(NOT_STEWARD);
+    return e;
   };
-  const guard = (e: EchoEvent): void => {
-    if (!mine(e.polis)) throw new Error("回声仅限本城协调者使用");
-  };
-  const empty: EchoArchive = { chans: new Map(), blocks: new Map() };
-  const blank = (e: EchoEvent): EchoModel => {
-    const pts = points(e, [], [], ctx.clock.zone());
-    return { e, seats: seatsOf(e.start, [], []), pts, sum: summary(pts), heard: false, cat: "" };
-  };
-  const find = (id: string): EchoEvent | null => read?.events.find((e) => e.id === id) ?? null;
   const needsService = async (): Promise<never> => {
     throw notYet(NO_SERVICE);
   };
 
   return {
-    get me() {
-      return ctx.city.now().me ?? "";
+    sources: { echo, pref },
+    async setPref(key, value) {
+      const next = { ...pref.getSnapshot(), [key]: value };
+      pref.set(next);
+      await Prefs.put(ctx.data, ctx.city.now().did, next);
     },
-    get pref() {
-      return pref;
+    async setCat(id, cat) {
+      const e = mine(id);
+      await Cats.put(ctx.store, { key: e.id, to: e.polis, body: { cat: cat.trim().slice(0, CAT_MAX) } });
+      await load();
     },
-    setPref(key, value) {
-      pref = { ...pref, [key]: value };
-      const city = ctx.city.now().did;
-      void Prefs.put(ctx.data, city, pref).catch(() => undefined);
-      say();
+    async note(id, text) {
+      const e = mine(id);
+      await Notes.put(ctx.data, e.id, { text: text.slice(0, NOTE_MAX) });
+      await load();
     },
-    here: () => read?.city ?? null,
-    steward: (city) => mine(city),
-    eventsIn: (city) => (read?.city.id === city ? read.events : []),
-    model: (e) => read?.models.get(e.id) ?? blank(e),
-    by7: (m) => by7(m.pts),
-    arch: () => read?.archive ?? empty,
-    dayOf: (at, e) => dayOf(at, e.start, ctx.clock.zone()),
-    // No echo service: nothing it said of the city or of a listening.
-    city: () => null,
-    job: () => null,
-    event(id): EchoEventData | null {
-      if (find(id) === null) return null;
-      return {
-        view: { plan: read?.plans.get(id), note: notes.get(id) ?? "", items: [], runs: [], themes: [], calls: [] },
-        at: ctx.clock.now(),
-      };
+    async keep(id, items, hide) {
+      const e = mine(id);
+      for (const it of items) {
+        if (it.url === undefined) continue;
+        const title = (it.title || it.text || it.url).slice(0, 120);
+        const key = newKey(ctx.clock.now(), it.url);
+        await Materials.put(ctx.store, { key, to: e.polis, body: { kind: "link", title, url: it.url, event: e.id } });
+        if (hide) await Hidden.put(ctx.store, { key: ref(ctx.city.now().me ?? "", key), to: e.polis, body: {} });
+      }
+      await load();
     },
-    find,
-    loadCity: () => load(),
-    loadEvent: () => load(),
-    async listen(e, plan) {
-      guard(e);
+    async listen(id, plan: EchoPlan) {
+      const e = mine(id);
       // The plan is the coordinator's decision of what to listen for: kept, so the sheet opens with it again.
       await Plans.put(ctx.store, {
         key: e.id,
@@ -347,47 +396,17 @@ export function echoOf(ctx: Ctx): EchoApi {
     },
     stop: needsService,
     verdict: needsService,
-    aiOn: () => ctx["svc.ai"] !== undefined,
-    async suggest(e, plan) {
-      guard(e);
+    async suggest(id, terms) {
+      const e = mine(id);
       if (e.scope === "link") throw new Error("仅限持链接者的活动不统计");
       const ai = ctx["svc.ai"];
       if (!ai) throw new Error(NO_AI);
-      const others = [...(read?.titles ?? [])].filter(([id]) => id !== e.id).map(([, title]) => title);
-      const messages = suggestPrompt(e, plan.terms ?? [], read?.speakers.get(e.id) ?? [], others);
+      const others = [...titles].filter(([key]) => key !== e.id).map(([, title]) => title);
+      const messages = suggestPrompt(e, terms, speakers.get(e.id) ?? [], others);
       const answer = await ai.call("chat", { messages, max: 800, think: true });
       return queriesOf(answer.text);
     },
     addLink: needsService,
     saveSettings: needsService,
-    // V0.2: Hacker News, Bluesky and Mastodon need no key, so a city can always listen somewhere.
-    canHear: () => true,
-    coverOf: (e) => read?.covers.get(e.id) ?? null,
-    async note(e, text) {
-      guard(e);
-      await Notes.put(ctx.data, e.id, { text: text.slice(0, NOTE_MAX) });
-      notes.set(e.id, text.slice(0, NOTE_MAX));
-      say();
-    },
-    async setCat(e, cat) {
-      guard(e);
-      await Cats.put(ctx.store, { key: e.id, to: e.polis, body: { cat: cat.trim().slice(0, CAT_MAX) } });
-      await load();
-    },
-    async keep(e, items, hide) {
-      guard(e);
-      for (const it of items) {
-        if (it.url === undefined) continue;
-        const title = (it.title || it.text || it.url).slice(0, 120);
-        const key = newKey(ctx.clock.now(), it.url);
-        await Materials.put(ctx.store, { key, to: e.polis, body: { kind: "link", title, url: it.url, event: e.id } });
-        if (hide) await Hidden.put(ctx.store, { key: ref(ctx.city.now().me ?? "", key), to: e.polis, body: {} });
-      }
-      await load();
-    },
-    onChange(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
   };
 }
