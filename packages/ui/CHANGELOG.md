@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.82 — 2026-11-21
+
+- 删掉在地传输的旧视图 `views/local`（V0.2 的 `flows.js`、`view.jsx`、样式、`lib/geohash.js`）和它的测试：在地传输由 `@pol-market/local/client` 照 dsh 式画（P4）。`test/ui.test.tsx` 里「还没迁的旧视图」的例子换成广场。
+
 ## 0.1.81 — 2026-11-20
 
 - 删掉档案馆的旧视图 `views/archive`（和它的测试）：档案馆由 `@pol-market/archive/client` 照 dsh 式画（P4）。`test/tree/same-html.test.tsx` 不再画档案馆的数据树页（那一页删了）。

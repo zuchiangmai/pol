@@ -10,7 +10,7 @@
 // when the app unloads.
 
 import { cell, type Source, type Tile } from "@pol/app-kit";
-import type { LocalApi } from "@pol/app-kit/views/local";
+import type { PlazaApi } from "@pol/app-kit/views/plaza";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
 import { Context, Service } from "cordis";
@@ -48,14 +48,13 @@ function place(): Place & { readonly went: string[] } {
   return { path: "", went, go: (path) => went.push(`go:${path}`), to: (path) => went.push(`to:${path}`), home: () => went.push("home") };
 }
 
-/** What 在地传输 hands its view (a view not rewritten yet): nothing kept, and nobody nearby. */
-const LOCAL: LocalApi = {
-  history: () => [],
-  note: async () => {
-    throw new Error("not in this test");
-  },
-  subscribe: () => () => {},
-  open: async () => new Promise(() => {}),
+/** What 广场 hands its view (a view not rewritten yet): no city read yet, nothing coming up, nothing presented. */
+const PLAZA: PlazaApi = {
+  me: "",
+  view: () => ({ city: null, soon: [], bands: [], marks: new Map(), mine: false }),
+  show: async () => false,
+  open: () => () => {},
+  watch: () => () => {},
 };
 
 /** An app that hands the page `model` under `name` (through the door, as an app in its compartment does). */
@@ -164,13 +163,13 @@ test("a page in main keeps its place across a new language and gets a new t; a v
   expect(new Set(seen.given).size).toBeGreaterThan(1);
 
   // The shell shows an app whose page is a view that came with pol: no entry in main, so city.app's, drawn afresh in new words.
-  await app("local", LOCAL);
-  root.ui.surface("local", place());
-  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
+  await app("plaza", PLAZA);
+  root.ui.surface("plaza", place());
+  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector("#main")).toBeNull();
-  const old = box.querySelector(".ld-top");
+  const old = box.querySelector(".pz-bar");
   globalThis.dispatchEvent(new Event("sibian:l10n"));
-  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBe(old));
+  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBe(old));
 });
 
 /** Kernel services as the standard kit reads them, with what a test changes. */
@@ -274,19 +273,19 @@ test("a model's tile goes on its app's tile while the app hands it, and comes of
 });
 
 test("a view that came with pol and was not rewritten yet is drawn in city.app, and goes when its app unloads", async () => {
-  const running = app("local", LOCAL);
+  const running = app("plaza", PLAZA);
   await running;
-  expect(root.ui.has("local")).toBe(true);
+  expect(root.ui.has("plaza")).toBe(true);
   const at = place();
-  const box = root.ui.surface("local", at) as HTMLElement;
+  const box = root.ui.surface("plaza", at) as HTMLElement;
   document.body.append(box);
-  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBeNull(), { timeout: 5000 });
   (box.querySelector("[data-home]") as HTMLElement).click();
   expect(at.went).toEqual(["home"]);
   await running.dispose();
   await settle();
-  expect(root.ui.has("local")).toBe(false);
-  expect(box.querySelector(".ld-top")).toBeNull();
+  expect(root.ui.has("plaza")).toBe(false);
+  expect(box.querySelector(".pz-bar")).toBeNull();
 });
 
 test("an app whose view did not come with pol and that registers no page has no place here, and the box is one", async () => {

@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.60 — 2026-11-21
+
+- 删掉旧约定 `views/local`：在地传输的模型类型在 `market/local/src/model.ts`（P4）。
+
 ## 0.1.59 — 2026-11-20
 
 - 删掉旧约定 `views/archive`：档案馆的模型类型在 `market/archive/src/model.ts`（P4）。

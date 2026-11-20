@@ -9,7 +9,7 @@
 // starts with no network at all (zumind 0143).
 
 import { createServer, type Server, type Socket } from "node:net";
-import type { LocalApi } from "@pol/app-kit/views/local";
+import type { PlazaApi } from "@pol/app-kit/views/plaza";
 import { type App, BootError, boot, type Layer, REQUIRED } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
@@ -80,14 +80,13 @@ async function start(): Promise<App> {
   return page;
 }
 
-/** What 在地传输 hands its view, a view that came with pol and was not rewritten yet: nothing kept, nobody nearby. */
-const LOCAL: LocalApi = {
-  history: () => [],
-  note: async () => {
-    throw new Error("not in this test");
-  },
-  subscribe: () => () => {},
-  open: async () => new Promise(() => {}),
+/** What 广场 hands its view, a view that came with pol and was not rewritten yet: no city read yet, nothing coming up. */
+const PLAZA: PlazaApi = {
+  me: "",
+  view: () => ({ city: null, soon: [], bands: [], marks: new Map(), mine: false }),
+  show: async () => false,
+  open: () => () => {},
+  watch: () => () => {},
 };
 
 function place(): Place {
@@ -113,17 +112,17 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
 
 test("a view that came with pol and was not rewritten yet is drawn on the page, and goes when the app unloads", async () => {
   const { ctx } = await start();
-  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("local", LOCAL) }, "local"));
+  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("plaza", PLAZA) }, "plaza"));
   await app;
   const ui = ctx.get("ui");
-  expect(ui?.has("local")).toBe(true);
-  const box = ui?.surface("local", place()) as HTMLElement;
+  expect(ui?.has("plaza")).toBe(true);
+  const box = ui?.surface("plaza", place()) as HTMLElement;
   document.body.append(box);
-  await vi.waitFor(() => expect(box.querySelector(".ld-top")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBeNull(), { timeout: 5000 });
 
   await app.dispose();
-  await vi.waitFor(() => expect(box.querySelector(".ld-top")).toBeNull());
-  expect(ui?.has("local")).toBe(false);
+  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).toBeNull());
+  expect(ui?.has("plaza")).toBe(false);
 });
 
 test("an app cannot fill a slot no one opened; one the page opened takes it", async () => {
