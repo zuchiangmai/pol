@@ -6,6 +6,9 @@
 // the bar does not know what that is. Every shell page that is drawn under
 // such a bar draws it with these, given props and nothing else: the words
 // are the page's, the way back is the layout's (ui-layout backTitle, back).
+// ShellPage takes the bar as a node, so a page may put there the bar the
+// city's row draws itself (ui-city's factory city.bar), which can be this one
+// with the city's mark in its place.
 //
 // The look is the shell's (apps/web desk.css .v2page, .v2bar, .dot); this
 // module adds only that a page drawn by React under the bar fills the window,
@@ -45,17 +48,22 @@ export function PageBar({ title, picture, named = true, back, city }: PageBarPro
   );
 }
 
-export interface ShellPageProps extends PageBarProps {
+export interface ShellPageProps {
+  /**
+   * The bar at the top: a PageBar, or the bar the city's row draws with the city's mark at its end once the page
+   * draws that one (ui-city's factory city.bar, `renderFactorySlot("city.bar", …)`).
+   */
+  readonly bar: ReactNode;
   /** The place at the top of the body for the line that says how the way to the city stands, which the city's row draws. */
   readonly line?: ReactNode;
   readonly children?: ReactNode;
 }
 
-/** A page of the shell: the bar, then the page's body in the shell's column. */
-export function ShellPage({ line, children, ...bar }: ShellPageProps): ReactNode {
+/** A page of the shell: its bar, then the page's body in the shell's column. */
+export function ShellPage({ bar, line, children }: ShellPageProps): ReactNode {
   return (
     <div className="v2page">
-      <PageBar {...bar} />
+      {bar}
       <div className="body">
         {line}
         {children}

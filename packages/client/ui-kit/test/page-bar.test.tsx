@@ -23,10 +23,14 @@ test("the way back says what it does and does it; the name is said in the bar, a
   let backs = 0;
   const box = draw(
     <ShellPage
-      title="日志"
-      picture={<Picture art="stele" />}
-      back={{ label: "返回桌面", go: () => void backs++ }}
-      city={<b className="mark">城</b>}
+      bar={
+        <PageBar
+          title="日志"
+          picture={<Picture art="stele" />}
+          back={{ label: "返回桌面", go: () => void backs++ }}
+          city={<b className="mark">城</b>}
+        />
+      }
       line={<p className="line">更新于 今天 9:05</p>}
     >
       <h2>写一条</h2>

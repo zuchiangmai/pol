@@ -11,7 +11,7 @@
 // store's (useStore, actions), the layout's way back, and the words.
 
 import { clockOf } from "@pol/ui-city/status";
-import { Picture, ShellPage } from "@pol/ui-kit/page-bar";
+import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import { backTitle } from "@pol/ui-layout/back";
 import { type ReactNode, useEffect, useState } from "react";
 import type { NotesProps } from "./face.ts";
@@ -25,7 +25,7 @@ export function NotesPage(props: NotesProps): ReactNode {
   const backLabel = usePanelInfo((info) => backTitle(info));
   if (by === undefined) return <Away go={go} />;
   return (
-    <ShellPage title={words.log("日志")} picture={<Picture art="stele" />} back={{ label: backLabel, go: back }}>
+    <ShellPage bar={<PageBar title={words.log("日志")} picture={<Picture art="stele" />} back={{ label: backLabel, go: back }} />}>
       <Compose {...props} />
       <h2>{t("我写的")}</h2>
       <List {...props} />
