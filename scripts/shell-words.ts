@@ -1,7 +1,8 @@
 // The sentences pol's own code says, read from the source as a script would:
 // every `const tX = domain("…")` in a file, and every call `tX("…")` of it;
 // and in an interface plugin (a src/client/ folder) that registers with
-// `locale: "pol-…"`, every call `t("…")` of the `t` its components are given.
+// `locale: "pol-…"`, every call `t("…")` of the `t` its components are given,
+// and every `words["pol-…"]("…")` of the domain it names.
 // The shell's test (apps/web/test/words-catalog.test.ts) checks them against
 // V0.2's catalogue and the English pack; scripts/hant-words.ts writes their
 // Traditional Chinese.
@@ -84,6 +85,16 @@ export function shellWords(root: string, sources: readonly string[] = SOURCES): 
     for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = \{ \$ctx: ${STRING} \}`, "g")))
       contexts.set(m[1] ?? "", unquote(m[2] ?? ""));
     const out: Said[] = [];
+    for (const m of text.matchAll(new RegExp(String.raw`\bwords\["(pol-[\w-]+)"\]\(\s*${STRING}\s*(?:,\s*(\{[^}]*\}))?`, "g"))) {
+      const inline = new RegExp(String.raw`\$ctx: ${STRING}`).exec(m[3] ?? "");
+      const line = text.slice(0, m.index).split("\n").length;
+      out.push({
+        where: `${relative(root, path)}:${line}`,
+        domain: m[1] ?? "",
+        src: unquote(m[2] ?? ""),
+        ctx: inline ? unquote(inline[1] ?? "") : "",
+      });
+    }
     for (const [name, domain] of domains) {
       const call = new RegExp(String.raw`\b${name}\(\s*(?:${STRING}|([A-Z_]+))\s*(?:,\s*(\{[^}]*\}|[A-Z_]+))?`, "g");
       for (const m of text.matchAll(call)) {

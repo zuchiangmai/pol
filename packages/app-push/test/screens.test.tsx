@@ -1,218 +1,155 @@
 // @vitest-environment happy-dom
 //
 // 出品's page draws each screen as kept in screens/, under the made-up data in
-// screens/data.ts: a change to how a screen looks shows here, and its kept
-// HTML is changed with it, on purpose. These are the screens of the page as
-// a data tree (push.page), kept before it is rewritten as React.
+// screens/data.ts given as sources: a change to how a screen looks shows
+// here, and its kept HTML is changed with it, on purpose. The screen and the
+// form are set through the page's store, as the person's presses set them.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { renderView, type View, type ViewElement } from "@pol/device";
-import type { Context } from "cordis";
+import { manifestOf } from "@pol/device";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Code, Push, PushApp } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
-  Object.defineProperty(globalThis.navigator, "languages", { value: ["zh-Hans"], configurable: true });
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-/** What the made-up city says: whether the person lives in it, and the apps they published. */
-const town = { resident: true, apps: data.APPS as readonly unknown[], fails: false };
-
-vi.mock("@pol/device", async (original) => ({
-  ...(await original<typeof import("@pol/device")>()),
-  readCity: async () => {
-    if (town.fails) throw new Error("the city's records could not be read");
-    return { state: { residents: new Set(town.resident ? [data.ME] : []) } };
-  },
-  marketOf: () => ({ takenDown: new Set(), withdrawn: new Set() }),
-  publishedBy: () => town.apps,
-}));
-
-const { apply } = await import("../src/index.ts");
+const { PushPage } = await import("../src/client/page.tsx");
+const { BLANK, pushStore } = await import("../src/client/draft.ts");
+const { draftOf } = await import("../src/client/form.tsx");
+const { DOMAINS } = await import("../src/client/face.ts");
+const { describe: said } = await import("@pol/ui/perm");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(data.NOW);
-  vi.stubGlobal("location", { host: data.HOST, href: `https://${data.HOST}/push` });
-  vi.stubGlobal("fetch", async (url: string | URL) => {
-    const at = String(url);
-    if (at.endsWith("index.json")) return new Response(JSON.stringify([data.SHIPPED]));
-    return new Response(data.ALMANAC);
-  });
-  town.resident = true;
-  town.apps = data.APPS;
-  town.fails = false;
 });
-
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
+  document.body.replaceChildren();
 });
 
-interface Page {
-  draw(): View;
-  /** Waits for what the page reads, and draws. */
-  settle(): Promise<View>;
-}
+const apps: readonly PushApp[] = data.APPS.map((a) => ({ ...a, pending: false }));
 
-function start(city = data.CITY): Page {
-  let page: (() => View) | undefined;
-  const keys = { did: () => data.ME, describe: () => () => {} };
-  const ctx = {
-    effect: () => () => {},
-    on: () => () => {},
-    get: (name: string) => (name === "keys" ? keys : undefined),
-    keys,
-    views: {
-      refresh: () => {},
-      register: (_slot: string, draw: () => View) => {
-        page = draw;
-      },
-    },
-    projections: { define: () => () => {}, value: async () => [] },
-    store: {
-      query: async (q: { type: string }) => (q.type === "site/card" ? [{ header: { by: data.ME }, body: { name: data.MY_NAME } }] : []),
-      write: async () => {},
-    },
-    services: { list: () => data.SERVICES },
-  } as unknown as Context;
-  apply(ctx, { city, label: "本城", refresh: 3_600_000, catalog: "/market/index.json" } as Parameters<typeof apply>[1]);
-  const draw = (): View => (page as () => View)();
+function push(over: Partial<Push> = {}): Push {
   return {
-    draw,
-    async settle() {
-      draw();
-      for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-      return draw();
-    },
+    city: data.CITY,
+    label: "本城",
+    loaded: true,
+    resident: true,
+    myName: data.MY_NAME,
+    apps,
+    services: ["llm"],
+    error: undefined,
+    ...over,
   };
 }
 
-function html(view: View): string {
-  const box = document.createElement("div");
-  box.append(renderView(view, document));
-  return lines(box.innerHTML);
-}
-
-// ---- pressing and typing in the tree ----
-
-function elements(view: View, out: ViewElement[] = []): ViewElement[] {
-  if (Array.isArray(view)) for (const child of view as readonly View[]) elements(child, out);
-  else if (view !== null && typeof view === "object") {
-    const element = view as ViewElement;
-    out.push(element);
-    elements(element.children as View, out);
+const code = (file: string, text: string): Code => {
+  let manifest: Code["manifest"];
+  try {
+    manifest = manifestOf(text);
+  } catch {
+    manifest = undefined;
   }
-  return out;
-}
-
-function text(view: View): string {
-  if (Array.isArray(view)) return (view as readonly View[]).map(text).join("");
-  if (typeof view === "string" || typeof view === "number") return String(view);
-  if (view !== null && typeof view === "object") return text((view as ViewElement).children as View);
-  return "";
-}
-
-function click(view: View, label: string): void {
-  const target = elements(view).find((e) => e.props.onClick && (text(e) === label || e.props.title === label));
-  if (!target?.props.onClick) throw new Error(`nothing to click called ${label}: ${text(view)}`);
-  target.props.onClick();
-}
-
-function pick(view: View, file: string, code: string): void {
-  const input = elements(view).find((e) => e.props.type === "file");
-  input?.props.onFile?.({ name: file, size: code.length, text: code });
-}
-
-function type(view: View, label: string, value: string): void {
-  const field = elements(view).find((e) => e.props.class === "fld" && text(e.children[0] as View) === label);
-  const input = field && elements(field.children as View).find((e) => e.tag === "input");
-  if (!input?.props.onInput) throw new Error(`no field ${label}`);
-  input.props.onInput(value);
-}
-
-const openApp = async (page: Page, name: string): Promise<View> => {
-  const row = elements(await page.settle()).find((e) => e.props.class === "li" && text(e).includes(name));
-  row?.props.onClick?.();
-  return page.draw();
+  return { file, size: text.length, text, manifest };
 };
 
+type Store = ReturnType<ReturnType<typeof pushStore>["create"]>;
+
+async function screen(state: Push, then?: (store: Store) => void): Promise<string> {
+  const store = pushStore().create();
+  then?.(store);
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const words = Object.fromEntries(DOMAINS.map((d) => [d, domain(d)]));
+  await act(async () =>
+    root.render(
+      <PushPage
+        {...standardKit({ useMe: hookOf({ did: data.ME }) })}
+        sub=""
+        usePush={hookOf(state)}
+        useStore={hookOf(store)}
+        actions={store.actions}
+        words={words as never}
+        describe={said}
+        host={data.HOST}
+        readFile={async () => code("a.js", data.MINUTES)}
+        publish={async () => data.MINUTES_APP.id}
+        release={async () => {}}
+        withdraw={async () => {}}
+        t={domain("pol-push")}
+      />,
+    ),
+  );
+  const html = lines(box.innerHTML);
+  act(() => root.unmount());
+  return html;
+}
+
+const minutes = apps[0] as PushApp;
+
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
-  "no-city": async () => html(await start("").settle()),
-  reading: async () => html(start().draw()),
-  visitor: async () => {
-    town.resident = false;
-    return html(await start().settle());
-  },
-  "list-empty": async () => {
-    town.apps = [];
-    return html(await start().settle());
-  },
-  list: async () => html(await start().settle()),
-  "read-failed": async () => {
-    town.fails = true;
-    return html(await start().settle());
-  },
-  "new-empty": async () => {
-    const page = start();
-    click(await page.settle(), "新应用");
-    return html(page.draw());
-  },
-  "new-file": async () => {
-    const page = start();
-    click(await page.settle(), "新应用");
-    pick(page.draw(), "minutes2-1.0.0.js", data.MINUTES);
-    type(page.draw(), "名称", "会议纪要");
-    type(page.draw(), "简介", "录音转写");
-    return html(page.draw());
-  },
-  "new-not-an-app": async () => {
-    const page = start();
-    click(await page.settle(), "新应用");
-    pick(page.draw(), "notes.zip", "PK\u0003\u0004 not a bundle");
-    return html(page.draw());
-  },
-  "new-name-taken": async () => {
-    const page = start();
-    click(await page.settle(), "新应用");
-    pick(page.draw(), "minutes-2.0.0.js", data.MINUTES);
-    type(page.draw(), "名称", "会议纪要");
-    type(page.draw(), "简介", "录".repeat(41));
-    return html(page.draw());
-  },
-  "new-refused": async () => {
-    const page = start();
-    click(await page.settle(), "新应用");
-    pick(page.draw(), "settings-1.0.0.js", data.MINUTES);
-    type(page.draw(), "名称", "设置");
-    click(page.draw(), "发布");
-    return html(await page.settle());
-  },
-  app: async () => html(await openApp(start(), "minutes")),
-  "app-more": async () => {
-    const page = start();
-    click(await openApp(page, "minutes"), "更多");
-    return html(page.draw());
-  },
-  "app-withdrawn": async () => html(await openApp(start(), "tape")),
-  "app-taken-down": async () => html(await openApp(start(), "quiz")),
-  edit: async () => {
-    const page = start();
-    click(await openApp(page, "minutes"), "编辑");
-    return html(page.draw());
-  },
-  "new-version": async () => {
-    const page = start();
-    click(await openApp(page, "minutes"), "发新版本");
-    pick(page.draw(), "minutes-1.3.0.js", data.MINUTES_NEXT);
-    type(page.draw(), "更新说明", "纪要可配图");
-    return html(page.draw());
-  },
+  "no-city": () => screen(push({ city: "" })),
+  reading: () => screen(push({ loaded: false, resident: false, apps: [] })),
+  visitor: () => screen(push({ resident: false, apps: [] })),
+  "list-empty": () => screen(push({ apps: [] })),
+  list: () => screen(push()),
+  "read-failed": () => screen(push({ resident: false, apps: [], error: "the city's records could not be read" })),
+  "new-empty": () => screen(push(), (s) => s.actions.start({ kind: "new" }, BLANK)),
+  "new-file": () =>
+    screen(push(), (s) => {
+      s.actions.start({ kind: "new" }, BLANK);
+      s.actions.write({
+        code: code("minutes2-1.0.0.js", data.MINUTES),
+        name: "minutes2",
+        version: "1.0.0",
+        title: "会议纪要",
+        summary: "录音转写",
+      });
+    }),
+  "new-not-an-app": () =>
+    screen(push(), (s) => {
+      s.actions.start({ kind: "new" }, BLANK);
+      s.actions.write({ code: code("notes.zip", "PK\u0003\u0004 not a bundle") });
+    }),
+  "new-name-taken": () =>
+    screen(push(), (s) => {
+      s.actions.start({ kind: "new" }, BLANK);
+      s.actions.write({
+        code: code("minutes-2.0.0.js", data.MINUTES),
+        name: "minutes",
+        version: "2.0.0",
+        title: "会议纪要",
+        summary: "录".repeat(41),
+      });
+    }),
+  "new-refused": () =>
+    screen(push(), (s) => {
+      s.actions.start({ kind: "new" }, BLANK);
+      s.actions.write({ code: code("settings-1.0.0.js", data.MINUTES), name: "settings", version: "1.0.0", title: "设置" });
+      s.actions.fail("settings is an address of the page's own");
+    }),
+  app: () => screen(push(), (s) => s.actions.open({ kind: "app", id: minutes.id })),
+  "app-withdrawn": () => screen(push(), (s) => s.actions.open({ kind: "app", id: data.TAPE_APP.id })),
+  "app-taken-down": () => screen(push(), (s) => s.actions.open({ kind: "app", id: data.QUIZ_APP.id })),
+  edit: () => screen(push(), (s) => s.actions.start({ kind: "edit", id: minutes.id }, draftOf(minutes, false))),
+  "new-version": () =>
+    screen(push(), (s) => {
+      s.actions.start({ kind: "edit", id: minutes.id }, draftOf(minutes, true, code("minutes-1.3.0.js", data.MINUTES_NEXT)));
+      s.actions.write({ notes: "纪要可配图" });
+    }),
+  "app-unsent": () => screen(push({ apps: [{ ...minutes, pending: true }] }), (s) => s.actions.open({ kind: "app", id: minutes.id })),
 };
 
 for (const [name, draw] of Object.entries(SCREENS)) {

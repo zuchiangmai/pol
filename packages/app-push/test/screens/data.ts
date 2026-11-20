@@ -1,7 +1,6 @@
 // The made-up data every screen of 出品 is drawn under (screens.test.tsx): one
 // resident with three apps of their own (one published, in two versions, one
-// withdrawn, one the city took down), one app that came with pol and is not
-// in their workshop yet, and the city's services. Times are fixed against NOW.
+// withdrawn, one the city took down), and the city's services. Times are fixed against NOW.
 
 import { appId, type Listing, type PublishedApp, type PublishedStatus } from "@pol/device";
 
@@ -94,18 +93,6 @@ export const QUIZ_APP = app("takenDown", [
   }),
 ]);
 export const APPS: readonly PublishedApp[] = [MINUTES_APP, QUIZ_APP, TAPE_APP];
-
-/** One app that came with pol, as the page's catalogue lists it, and its code. */
-export const SHIPPED = {
-  name: "almanac",
-  title: "历书",
-  summary: "每天一条",
-  version: "0.1.0",
-  category: "工具",
-  icon: "a-cal",
-  color: "teal",
-};
-export const ALMANAC = bundle(["views", "store"], { keys: { types: ["almanac/day"] } });
 
 /** The city's services as the service table lists them: llm is loaded here, image is not. */
 export const SERVICES = [{ name: "llm", sources: [], chosen: undefined, active: "llm-host" }];

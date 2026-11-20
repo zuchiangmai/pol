@@ -1,9 +1,9 @@
 <div class="app push">
-<div class="crumb" role="button" tabindex="0">
+<button type="button" class="crumb">
 <svg aria-hidden="true">
 <use href="#i-left">
 </use>
-</svg>出品</div>
+</svg>出品</button>
 <div class="cols">
 <div class="form">
 <div class="fld">
@@ -17,14 +17,14 @@
 </span>
 <div>
 <b>notes.zip</b>
-<div class="err">
+<div class="err" role="alert">
 <svg aria-hidden="true">
 <use href="#i-alert">
 </use>
 </svg>这不是 pol 应用文件。请选择打包好的应用文件（.js）。</div>
 </div>
 <span class="btn sm">更换</span>
-<input type="file" accept=".js,.mjs,.cjs,text/javascript">
+<input accept=".js,.mjs,.cjs,text/javascript" type="file">
 </label>
 </div>
 </div>
@@ -44,8 +44,8 @@
 </div>
 </div>
 <div class="formfoot">
-<button class="btn ghost">取消</button>
-<button class="btn accent" disabled="">
+<button type="button" class="btn ghost">取消</button>
+<button type="button" class="btn accent" disabled="">
 <svg aria-hidden="true">
 <use href="#i-up">
 </use>

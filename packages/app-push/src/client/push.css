@@ -1,0 +1,74 @@
+/* What 出品's React page adds to its styles (apps/web/src/push.css and kiln.css, which the page still loads):
+   the rows, chips, swatches, glyphs and the way back are buttons now, drawn as they were drawn as plain boxes. */
+.push button.li,
+.push button.crumb,
+.push button.chip,
+.push button.sw,
+.push button.gl {
+  margin: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+}
+.push button.li {
+  width: 100%;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.push button.li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.push .li .name {
+  display: flex;
+  flex-direction: column;
+}
+.push .state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.push button.crumb {
+  font-size: 0.82rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.push button.chip {
+  font-size: 0.8rem;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.push button.chip.on {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.push button.gl {
+  border: 1px solid var(--line);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.push button.gl.sel {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: var(--bg);
+}
+.push button.gl.pic {
+  border: 0;
+  background: var(--c);
+}
+.push .apptitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.push .apptitle .home {
+  border: 0;
+  padding: 0;
+}

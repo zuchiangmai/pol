@@ -93,7 +93,7 @@ export function apply(ctx: Context): void {
 | 位置的主人给的 | `sub`：地址里应用后面那一截 | 根 |
 | 自己的源和动作 | `useBoard(选择器)`；`post`、`takeDown` | 登记时的 `inject` |
 | 文字 | `t` | 登记时的 `locale` |
-| 界面状态 | `useStore`、`actions` | 登记时的 `store`（要的才写） |
+| 界面状态 | `useStore`、`actions` | 登记时的 `store`（要的才写；在 `apply` 里用 `@pol/ui/helpers` 的 `defineStore` 声明，不放在模块级；样板 `packages/app-push/src/client/draft.ts`） |
 | 画子位置 | `renderSlot` | 登记时的 `children`（声明了的才有） |
 
 - 钩子按要读的东西分：一条记录变了，只有读它的组件重画。不要在组件里 `useEffect` 订阅、`watch`、`onBatch`，也不要用 `useSyncExternalStore`（只在 `@pol/ui` 里）。
@@ -110,7 +110,7 @@ export function apply(ctx: Context): void {
 - **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。
 - **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
 
-部件从 `@pol/ui-kit` 引（一个部件一个出口，返回的箭头是 `@pol/ui-kit/chevron` 的 `Chevron`）；`@pol/ui/helpers` 是 React 层给界面插件的几样：`fmt`、`withSaid`、`PAGE_VERSION`。
+部件从 `@pol/ui-kit` 引（一个部件一个出口，返回的箭头是 `@pol/ui-kit/chevron` 的 `Chevron`）；`@pol/ui/helpers` 是 React 层给界面插件的几样：`fmt`、`withSaid`、`PAGE_VERSION`、`defineStore`。
 
 ## 测试怎么写
 
