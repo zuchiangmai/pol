@@ -7,6 +7,7 @@ import {
   checkLog,
   createGenesis,
   didOfGenesis,
+  genesisOf,
   keyHistory,
   operationCid,
   type PlcOperation,
@@ -118,6 +119,21 @@ describe("making a did:zu", () => {
     expect(checkLog(did, log)).toEqual({ ok: true });
     expect(readDidDocument(renderDocument(did, op), did)).toEqual({ did, keys: [zuKey], handles: ["alice.4seas.example"], services: {} });
     expect(keyHistory(did, log).identity.keys).toEqual([zuKey]);
+  });
+
+  test("the same two keys make the same genesis and the same DID again; another key makes neither", async () => {
+    for (const curve of ["p256", "k256"] as const) {
+      const secret = randomRotationSecret(curve);
+      const { did, op } = await createGenesis({ rotation: rotationKey(curve, secret), zuKeys: [zuKey] });
+      // Nothing of the first time is kept: the keys alone give the operation the directory took.
+      expect(await genesisOf(did, rotationKey(curve, secret), zuKey)).toEqual(op);
+      expect(await genesisOf(did, rotationKey(curve, randomRotationSecret(curve)), zuKey)).toBeUndefined();
+      expect(await genesisOf(did, rotationKey(curve, secret), toMultikey(publicKeyOf(randomSecretKey())))).toBeUndefined();
+    }
+    // A genesis that named a handle is not one these two keys give.
+    const rot = randomRotationSecret("p256");
+    const named = await createGenesis({ rotation: rotationKey("p256", rot), zuKeys: [zuKey], handles: ["alice.4seas.example"] });
+    expect(await genesisOf(named.did, rotationKey("p256", rot), zuKey)).toBeUndefined();
   });
 
   test("an update replaces the Zu signing key; the old one counts until the update was recorded", async () => {

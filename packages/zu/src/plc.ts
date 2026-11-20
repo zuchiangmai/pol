@@ -207,6 +207,17 @@ export async function createGenesis(input: GenesisInput): Promise<{ did: string;
   return { did: didOfGenesis(op), op };
 }
 
+/**
+ * The genesis that made `did` out of these two keys: the rotation key that signed it and the one Zu key it names,
+ * with no handle and no service, as a device makes an identity. The signature is deterministic, so the same keys
+ * give the same operation and the same DID again, with nothing kept from the first time. Undefined when they give
+ * another DID: another key, or a genesis that named more than these.
+ */
+export async function genesisOf(did: string, rotation: RotationKey, zuKey: string): Promise<PlcOperation | undefined> {
+  const made = await createGenesis({ rotation, zuKeys: [zuKey] });
+  return made.did === did ? made.op : undefined;
+}
+
 /** An update: the previous operation's data with changes, pointing at it, signed by one of its rotation keys. */
 export async function updateOperation(
   previous: PlcOperation,
