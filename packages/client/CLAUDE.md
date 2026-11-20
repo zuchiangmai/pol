@@ -9,4 +9,5 @@
 - dsh 的包只在 `@pol/ui` 里 `import`（`check:ui`：`dsh-import`）。只有布局插件往 `root` 登记；页面登记进 `main`，叠在上面的进 `shell.overlay`（`city.overlay` 已并进来，`city.app` 不再是位置）。
 - 别人发布的应用的数据树由 `packages/ui/src/pages/` 经 `TreeView` 画；不新加 `renderView`、`ctx.views.draw` 的调用。
 - 给每个组件一样东西用 `ctx.slots.provideRoot`，类型并进 `GlobalStandardProps`（`packages/ui/src/dsh.ts`）。
+- 样式：一个包画的类，样式在这个包里，由画它们的组件 `import "./x.css"`。几个包都画的放一处，用的包各自引入，不复制：设计变量 `ui-theme` 的 `tokens.css`；页面给普通元素的底样式和外壳给每一页的 `ui-layout` 的 `base.css`、`shell.css`（框架引入）；工坊设计里共用的类 `ui-kit` 的 `kiln.css`，外壳的页的顶栏的样子 `ui-kit` 的 `page-bar.css`。共用的规则在层叠层里，次序 `tokens, base, v02, parts`，带层的样式表开头都写这一行；包自己的规则不进层，不论样式表到达的先后都压过层里的（`docs/前端质量标准.md` 第 27、28 条）。不往 `apps/web` 放样式。
 - 规矩：`docs/前端质量标准.md`。写法：`packages/ui/README.md`。样板：`market/bulletin`、`market/clock` 的 `src/client/`。

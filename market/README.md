@@ -53,7 +53,7 @@ export const types = declareTypes([
 ## 规矩
 
 1. **隔间里没有** `fetch`、`document`、`crypto`、`Date.now()`、`Math.random()`。时间问 `ctx.clock`；要不可预测的字节（密文）在 `inject` 里加 `"random"`，问 `ctx.random.bytes(n)`；新记录的键用 `newKey(now, 一段文字)`。
-2. **界面只用 `ui.ts` 的部件**和它导出的 `v`。标签只有 `packages/device/src/view.ts` 的 `TAGS` 那些，没有图片。`class` 只写 `k-` 开头、`apps/web/src/kit.css` 里有的。缺部件就报告，不自己造样式。
+2. **界面只用 `ui.ts` 的部件**和它导出的 `v`。标签只有 `packages/device/src/view.ts` 的 `TAGS` 那些，没有图片。`class` 只写 `k-` 开头、`packages/ui/src/tree/kit.css` 里有的。缺部件就报告，不自己造样式。
 3. **持久的状态都是记录**。页面上的状态只放草稿、筛选这类。只属于本人、不该公开的（健康的读数这类）用 `local`，不签成记录。
 4. **职权在读的地方判**。谁都能签任何种类的记录，所以只显示在任的人签的：协调者、策展人从 `ctx.city.now().holders` 取，主办是活动记录的签名人。按钮藏起来不算拦住，读的时候要过滤。
 5. **应用之间不互相引用代码**。要读别的应用的记录，用 `kinds/` 里共用的定义；那里没有的种类归签它的那个应用自己定义。

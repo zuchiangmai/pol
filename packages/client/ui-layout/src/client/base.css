@@ -50,6 +50,8 @@
     background: var(--bg);
     color: var(--fg);
   }
+  /* Meant for the page's <main id="app">; the apps that draw a <main> of their own (策展's, 大使馆's …) have its width
+     too, so it is not scoped to #app. */
   main {
     max-width: 40rem;
     margin: 0 auto;

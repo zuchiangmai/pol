@@ -125,3 +125,29 @@ test("code that moved keeps its entry by saying where it was; the list is never 
     expect.stringContaining("2 entries, origin/main's has 1; the list only shrinks"),
   ]);
 });
+
+test("a style sheet in apps/web, or a stylesheet its page links, fails; a package's own sheet and the page's inline style pass", () => {
+  const found = check(
+    repo(
+      {
+        "apps/web/src/main.ts": "export {};",
+        "apps/web/src/page.css": ".x { color: red; }",
+        "apps/web/index.html": '<head><style>#landing { inset: 0; }</style><link rel="stylesheet" href="/src/page.css" /></head>',
+        "market/board/src/client/board.css": ".board { color: red; }",
+        [PAGE]: CLEAN,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(found).toEqual([
+    expect.stringMatching(/^apps\/web\/index\.html: web-style \(standard 27\)/),
+    expect.stringMatching(/^apps\/web\/src\/page\.css: web-style \(standard 27\)/),
+  ]);
+  rmSync(root, { recursive: true, force: true });
+  const clean = repo(
+    { "apps/web/src/main.ts": "export {};", "apps/web/index.html": "<head><style>#landing { inset: 0; }</style></head>" },
+    [],
+  );
+  expect(check(clean, [])).toEqual([]);
+});

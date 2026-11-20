@@ -30,6 +30,8 @@ interface Source {
   /** Relative to the repository, with forward slashes. */
   readonly path: string;
   readonly text: string;
+  /** A style sheet or the page's HTML, which only the rules on where styles are (`styles`) read. */
+  readonly style?: boolean;
 }
 
 interface Rule {
@@ -41,6 +43,8 @@ interface Rule {
   readonly applies: (path: string) => boolean;
   /** Whether the file breaks it. */
   readonly breaks: (source: Source) => boolean;
+  /** It reads the style sheets and the page's HTML (and only those); the other rules read code. */
+  readonly styles?: boolean;
 }
 
 /** An interface plugin's folder: an app's or a core plugin's src/client/, or a package under packages/client/ (all of its src/ is its interface). */
@@ -165,6 +169,14 @@ const RULES: readonly Rule[] = [
     breaks: ({ path }) => path !== "apps/web/src/main.ts",
   },
   {
+    id: "web-style",
+    item: "27",
+    says: "apps/web holds no page style: a package's styles are imported by its own interface, shared ones from @pol/ui-kit, @pol/ui-layout or @pol/ui-theme",
+    styles: true,
+    applies: (path) => path === "apps/web/index.html" || (path.startsWith("apps/web/src/") && path.endsWith(".css")),
+    breaks: ({ path, text }) => path.endsWith(".css") || /<link\b[^>]*rel=["']?stylesheet/i.test(text),
+  },
+  {
     id: "hand-dom",
     item: "4",
     says: "a page made by hand with the DOM in the shell (createElement, replaceChildren): React draws it",
@@ -227,6 +239,19 @@ function sources(root: string, dir: string, out: Source[] = []): Source[] {
   return out;
 }
 
+/** The carrier's style sheets and its page, which the rules on where styles are read. */
+function styleSources(root: string): Source[] {
+  const out: Source[] = [];
+  const page = join(root, "apps/web/index.html");
+  if (statSync(page, { throwIfNoEntry: false })?.isFile())
+    out.push({ path: "apps/web/index.html", text: readFileSync(page, "utf8"), style: true });
+  const src = join(root, "apps/web/src");
+  if (!statSync(src, { throwIfNoEntry: false })?.isDirectory()) return out;
+  for (const name of readdirSync(src))
+    if (name.endsWith(".css")) out.push({ path: `apps/web/src/${name}`, text: readFileSync(join(src, name), "utf8"), style: true });
+  return out;
+}
+
 function packagesIn(root: string, group: string): string[] {
   if (!statSync(join(root, group), { throwIfNoEntry: false })?.isDirectory()) return [];
   return readdirSync(join(root, group))
@@ -257,11 +282,12 @@ export function check(root: string, before: readonly Exempt[] | undefined): stri
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];
   const files = ["apps", "packages", "packages/client", "market"]
     .flatMap((group) => packagesIn(root, group))
-    .flatMap((dir) => sources(root, dir));
+    .flatMap((dir) => sources(root, dir))
+    .concat(styleSources(root));
   const used = new Set<Exempt>();
   for (const source of files) {
     for (const rule of RULES) {
-      if (!rule.applies(source.path) || !rule.breaks(source)) continue;
+      if (rule.styles !== source.style || !rule.applies(source.path) || !rule.breaks(source)) continue;
       // A file's own entry first, then its folder's.
       const entry = exempt.find((e) => e.rule === rule.id && e.file === source.path) ?? exempt.find((e) => covers(e, source.path, rule.id));
       if (entry) used.add(entry);
