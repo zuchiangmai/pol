@@ -2,13 +2,12 @@
 //
 // 策展's screens as V0.2's view draws them, under the made-up data in
 // market/curate/test/screens/data.ts: the HTML of each page is kept in that
-// folder (SCREENS=write writes it), so that the view rewritten after
-// DeepSeek Harness can be held to the same HTML. A sheet is kept as the HTML
-// the sheet held once it was mounted (V0.2's os.sheet and its onMount): of
-// those, the rewritten view is held to the words and the buttons. What other
-// apps put into 策展's places is drawn as a mark naming the place and what
-// 策展 gives it there. React's ids (useId) are numbered in the order they
-// appear.
+// folder in the form screens/html.ts says (SCREENS=write writes it), so that
+// the view rewritten after DeepSeek Harness can be held to the same HTML. A
+// sheet is kept as the HTML the sheet held once it was mounted (V0.2's
+// os.sheet and its onMount): of those, the rewritten view is held to the
+// words and the buttons. What other apps put into 策展's places is drawn as a
+// mark naming the place and what 策展 gives it there.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +16,7 @@ import { act, createElement, type FunctionComponent, type ReactNode } from "reac
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as data from "../../../../market/curate/test/screens/data.ts";
+import { lines } from "../../../../market/curate/test/screens/html.ts";
 import { shortName } from "../../src/os.ts";
 import { standInOs } from "../../src/testing.ts";
 import { views } from "../../src/views/curate/index.ts";
@@ -28,20 +28,6 @@ vi.hoisted(() => {
 });
 
 const DIR = join(import.meta.dirname, "../../../../market/curate/test/screens");
-
-/** One tag a line, React's ids numbered by first appearance: the same tree reads the same whatever was drawn before. */
-function lines(html: string): string {
-  const ids = new Map<string, string>();
-  const named = html.replace(/«r[0-9a-z]+»|_r_[0-9a-z]+_/g, (id) => {
-    let n = ids.get(id);
-    if (n === undefined) {
-      n = `«id${ids.size}»`;
-      ids.set(id, n);
-    }
-    return n;
-  });
-  return `${named.replace(/></g, ">\n<")}\n`;
-}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: data.AT });
