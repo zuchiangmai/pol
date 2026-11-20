@@ -500,12 +500,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
     if (!isHost(x)) throw new Error("仅主办可执行此操作");
     return x;
   };
-  const mustMe = (): string => {
-    const who = me();
-    if (who === "") throw new Error("请先登录");
-    return who;
-  };
-
   /** Writes the event as a host leaves it: the first host rewrites the event, a co-host signs their own edit. */
   const write = async (e: Ev, body: EventBody): Promise<void> => {
     if (me() === e.host) await Events.put(ctx.store, { key: e.key, to: e.polis, body });
@@ -535,13 +529,14 @@ export function eventsOf(ctx: Ctx): EventsModel {
     void ctx.data.write(MARKS, key, marks[key] as unknown as ValueMap).catch(() => undefined);
   };
 
+  // Written with no check of who is here first: with no identity the store asks the person for one, then refuses
+  // (store/no-identity, docs/前端质量标准.md 12), and that refusal is what the page is given.
   const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
-    const who = mustMe();
     const at = now();
     const body = bodyFor(fields, undefined, at, await coverFile(fields.cover));
     const key = newKey(at, body.title);
     await Events.put(ctx.store, { key, to: to(), body });
-    return { id: ref(who, key), key };
+    return { id: ref(me(), key), key };
   };
 
   const check = async (e: Ev, who: string, undo: boolean, how: "manual" | "scan" = "manual"): Promise<void> => {
@@ -637,8 +632,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
     },
     async setHosts(e, hosts) {
       const x = open(e);
-      const who = mustMe();
-      if (!(who === x.host && isHost(x)) && !reviewer()) throw new Error("仅首位主办、本城策展人和协调者可修改主办名单");
+      if (!(me() === x.host && isHost(x)) && !reviewer()) throw new Error("仅首位主办、本城策展人和协调者可修改主办名单");
       await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: [...new Set(hosts)] } });
       await load();
     },
@@ -650,7 +644,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       return x !== undefined && isHost(x);
     },
     async join(e) {
-      mustMe();
       // One the city keeps from V0.2 is signed up for like any other (zumind 0165): the sign-up is the person's own.
       const x = fresh(e);
       const at = now();
@@ -664,7 +657,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
       await load();
     },
     async leave(e) {
-      mustMe();
       fresh(e);
       await Joins.remove(ctx.store, { key: e.id, to: e.polis });
       await load();
@@ -727,8 +719,11 @@ export function eventsOf(ctx: Ctx): EventsModel {
 
     async ticket(e) {
       fresh(e);
-      // Signed now and never written: the QR carries it (zumind 0142: no dialog).
-      return mintTicket((input, body) => ctx.keys.sign(input, body), mustMe(), e.polis, e.id, now());
+      // Signed now and never written: the QR carries it (zumind 0142: no dialog). It is no write, so the store asks no
+      // one for an identity: it is said here that one is needed.
+      const who = me();
+      if (who === "") throw new Error("请先登录");
+      return mintTicket((input, body) => ctx.keys.sign(input, body), who, e.polis, e.id, now());
     },
     async readTicket(e, code) {
       return verifyTicket(code, { city: e.polis, event: e.id, now: now() }, (header) => ctx.store.verify(header));
@@ -799,7 +794,6 @@ export function eventsOf(ctx: Ctx): EventsModel {
     },
     async importFrom(source, url) {
       if (source !== "sola") notYet("calendars");
-      const who = mustMe();
       const sola = ctx["svc.sola"];
       if (!sola) throw new Error(NOT_RUN.sola);
       const group = groupOfUrl(url);
@@ -821,7 +815,7 @@ export function eventsOf(ctx: Ctx): EventsModel {
         const key = `sola-${body.src.id}`;
         await Events.put(ctx.store, { key, to: city, body });
         have.add(body.src.id);
-        taken.push(ref(who, key));
+        taken.push(ref(me(), key));
       }
       await load();
       return taken;

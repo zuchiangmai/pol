@@ -259,7 +259,12 @@ export class NearService extends Service implements AppFacing {
     }
     if (this.s.stopped) throw new NearError("gone", "the near service has stopped", "同网已经停了。");
     const me = this.home.keys.did();
-    if (me === undefined) throw new NearError("auth", "the keys are locked", "要先有身份。");
+    if (me === undefined) {
+      // Sending or taking nearby is done as the person: they are asked for an identity first, where the page can ask,
+      // as the store asks before it refuses a write (records.ts).
+      await this.home.bail("store/no-identity", `near/${role}`)?.catch(() => {});
+      throw new NearError("auth", "the keys are locked", "要先有身份。");
+    }
     const city = this.home.city.now().did;
     if (city === "") throw new NearError("none", "this page is in no city", "这一页不在任何一座城里。");
     const onPeers = typeof how.onPeers === "function" ? how.onPeers : () => {};

@@ -80,9 +80,10 @@ declare module "cordis" {
     /** A capability event: a plugin that keeps records another way gives its database; undefined leaves it to `keep`. */
     "store/db"(name: string): RecordDb | undefined;
     /**
-     * A capability event: a record of this type is to be written and there is no identity on this device. A plugin
-     * that can ask the person to make one or log in (the page's identity row) answers with a promise that settles once
-     * they have been asked; the write is refused either way. Undefined refuses it at once.
+     * A capability event: a record of this type is to be written and there is no identity on this device (or, with
+     * `near/<role>`, a nearby session is to be opened: near.ts). A plugin that can ask the person to make one or log
+     * in (the page's identity row) answers with a promise that settles once they have been asked; what was to be done
+     * is refused either way. Undefined refuses it at once.
      */
     "store/no-identity"(type: string): Promise<void> | undefined;
     /**

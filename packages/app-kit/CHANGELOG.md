@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.71 — 2026-11-21
+
+- 测试用的设备（`testing.ts`）在没人登录时（`me: ""`、`as("")`）照内核那样拒绝写入和删除：`word` 是 `auth`，句子是「这台设备上还没有打开身份。」，先记一次「问过身份」（`askedForIdentity`）。应用的测试因此能看出自己有没有先挡「没有身份」（质量标准第 12 条）。
+
 ## 0.1.70 — 2026-11-21
 
 - 删掉旧约定 `views/curate` 和只为它留着的 `views/events`（`PictureRef`）：策展的模型和类型在 `market/curate/src/model.ts`（P4）。

@@ -175,7 +175,7 @@ afterEach(async () => {
   rigs = [];
 });
 
-async function device(options: { offline?: boolean; config?: Partial<NearConfig> } = {}): Promise<Rig> {
+async function device(options: { offline?: boolean; nobody?: boolean; config?: Partial<NearConfig> } = {}): Promise<Rig> {
   const log: string[] = [];
   const host = new FakeHost(log);
   const nodes: FakeNode[] = [];
@@ -206,7 +206,7 @@ async function device(options: { offline?: boolean; config?: Partial<NearConfig>
     return Promise.resolve(module);
   });
   await ctx.plugin(KeyService, { sensitive: [] });
-  ctx.keys.load({ did: ALICE, signer: alice });
+  if (!options.nobody) ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.plugin(LinkService, LINK);
   await ctx.plugin(RecordClient, STORE);
   await ctx.plugin(CityService, { city: CITY, label: "本城", freshMs: 5_000 });
@@ -537,6 +537,17 @@ test("no app opens 同网 without a grant for the topic, and the facade offers a
   expect(r.loads()).toBe(0);
   expect(r.host.posts).toEqual([]);
   expect(() => (granted.near as unknown as { peerOf: unknown }).peerOf).toThrow("does not offer peerOf");
+});
+
+test("with no identity here, opening asks the person for one first (store/no-identity), then fails with auth; nothing starts", async () => {
+  const r = await device({ nobody: true });
+  const asked: string[] = [];
+  r.ctx.on("store/no-identity", async (what) => void asked.push(what));
+  const { near } = await app(r.ctx, ["local"]);
+  await expect(near.open("give", { topic: "local" })).rejects.toMatchObject({ name: "NearError", word: "auth" });
+  expect(asked).toEqual(["near/give"]);
+  expect(r.loads()).toBe(0);
+  expect(r.host.posts).toEqual([]);
 });
 
 test("offline, opening fails at once with the link's word, and no endpoint starts", async () => {

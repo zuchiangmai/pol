@@ -8,6 +8,10 @@
 // `calls`. A service the app needs and the test did not give rejects with `none`, as a call does when the city
 // does not run it; one the app can do without is undefined. While offline, every call rejects with `offline`.
 // The device's 同网 (`near`) is a fake the test gives too; without one the device has none.
+//
+// With nobody signed in (`me: ""`, `as("")`), a write or a removal is refused as the kernel refuses it: word
+// `auth`, after the page has asked the person for an identity (packages/device records.ts store/no-identity). The
+// asks are counted in `askedForIdentity`.
 
 import type { CityView, FileState, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
 import {
@@ -101,8 +105,10 @@ interface Kept {
 
 export interface TestDevice {
   readonly ctx: AppContext;
-  /** Signs in as someone else, as if another person opened the page. */
+  /** Signs in as someone else, as if another person opened the page; "" is nobody. */
   as(did: string, roles?: readonly Role[], resident?: boolean): void;
+  /** How many times a write by nobody had the page ask for an identity (store/no-identity), as the kernel does. */
+  readonly askedForIdentity: number;
   /** Says who else holds an office in the city, besides the person signed in. */
   office(role: Role, dids: readonly string[]): void;
   /**
@@ -284,8 +290,14 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       .map((versions) => versions.at(-1) as Kept)
       .filter((k) => !k.removed)
       .map((k) => k.held);
+  let asked = 0;
   const mayWrite = (type: string): void => {
     if (!types.has(type)) throw new Error(`the app may not sign ${type}: it is not in its grants`);
+    // Nobody here: the kernel asks the person for an identity, then refuses (packages/device records.ts).
+    if (me === "") {
+      asked += 1;
+      throw Object.assign(new Error("这台设备上还没有打开身份。"), { name: "RecordError", word: "auth" });
+    }
   };
   const view = (): CityView => ({
     did: city,
@@ -451,6 +463,9 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     serve(name, fake) {
       if (fake) fakes.set(name, fake);
       else fakes.delete(name);
+    },
+    get askedForIdentity() {
+      return asked;
     },
     as(did, r = [], isResident = true) {
       me = did;

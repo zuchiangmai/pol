@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.43 — 2026-11-21
+
+- 在地传输（`near.ts`）没有身份时，开一个收或递之前也先问人：发能力事件 `store/no-identity`（带 `near/take` 或 `near/give`），问过再以 `auth` 拒绝，和记录库拒绝写入之前一样（负责人 2026-11-20：「改成需要時才問」）。`store/no-identity` 的说明跟着改。测试 `test/near.test.ts` 加一条。
+
 ## 0.3.42 — 2026-11-21
 
 - `ctx.registration.source`：身份在目录里怎么样的那个状态做成的源（`getSnapshot`、`subscribe`，两次变化之间是同一个对象）。界面插件登记时原样放进 `hooks`（`hooks: { registration: ctx.registration.source }`），组件就有 `useRegistration`，不用各自再包一次（前端升级的统筹会话提的，城名旁的字、设置里的一行、头像处的小字三处都要读它）。
