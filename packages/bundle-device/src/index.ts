@@ -62,6 +62,9 @@ export const bundle = {
       row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "本城" } },
     },
     { op: "insert", row: { id: "apps", name: "@pol/device/apps", config: { key: "pol.apps" } } },
+    // The cities this page keeps and where each one is (zumind 0157). The page names its own city and the one it
+    // shows; with neither, as in a test, it keeps nothing and carries nothing.
+    { op: "insert", row: { id: "places", name: "@pol/device/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
     // 日志 and 设置's 语言 and 数据, V0.2's pages drawn by the React layer; the shell shows them under /settings/.
     { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },

@@ -114,6 +114,12 @@ export interface SyncConfig {
    * to say (specs/sync.md "New Records").
    */
   readonly liveQuietMs: number;
+  /**
+   * The city this service keeps in line, by DID: a page that keeps several cities (zumind 0157) runs one of these for
+   * each, and each carries only its own city's records (`places` says which: PlacesService.carrier). Empty: the city
+   * of `ctx.city`, as on a page of one city.
+   */
+  readonly city: string;
 }
 
 /** A set of records, named as a query names it (specs/sync.md "The Set"). */
@@ -238,6 +244,7 @@ export class SyncService extends Service {
     live: field.boolean(true),
     liveJitterMs: field.integer(0, 60_000, 250),
     liveQuietMs: field.integer(100, 3_600_000, 45_000),
+    city: field.string(""),
   });
 
   private readonly config: SyncConfig;
@@ -268,7 +275,9 @@ export class SyncService extends Service {
     super(ctx, "sync");
     this.home = ctx;
     this.config = config;
-    ctx.on("link/state", (state) => {
+    ctx.on("link/state", (state, _was, origin) => {
+      // A page that keeps several cities has a link for each (zumind 0157); only this one's own counts here.
+      if (origin !== undefined && origin !== this.home.link.origin) return;
       if (state === "up") this.kick();
       else if (state === "down") this.release("pending");
       this.home.emit("sync/status");
@@ -287,6 +296,8 @@ export class SyncService extends Service {
           // the row in which device 0.3.15 to 0.3.23 noted how far it had read its city's log is such a row
           // (zumind 0158 dropped that log). It is left where it is and not read.
           if (by === undefined && type === undefined) continue;
+          // Another city's set is kept in line by that city's own service (zumind 0157).
+          if (!this.carries(to, false)) continue;
           this.s.runs.set(id, {
             id,
             set: { ...(by === undefined ? {} : { by }), ...(to === undefined ? {} : { to }), ...(type === undefined ? {} : { type }) },
@@ -310,6 +321,23 @@ export class SyncService extends Service {
         this.release("pending");
       };
     }, "sync");
+    // The page's places (zumind 0157) send this city's records here; this service is gone with its row.
+    ctx.effect(() => ctx.get("places")?.attach(this.city(), "sync", this) ?? (() => undefined), "sync places");
+  }
+
+  /** The DID of the city this service keeps in line: its config's, else the page's (ctx.city); empty when none. */
+  private city(): string {
+    return this.config.city || (this.home.get("city")?.now().did ?? "");
+  }
+
+  /**
+   * Whether this service carries a record or a set written to `to` (none: a person's own): on a page of one city,
+   * everything; on one that keeps several, what the page's places give to this service's city.
+   */
+  private carries(to: string | undefined, write: boolean): boolean {
+    const places = this.home.get("places");
+    // A page that shows no city (a test, a page not yet told) carries everything, as a page of one city does.
+    return places === undefined || places.shown === "" || places.carrier(to, write) === this.city();
   }
 
   // ------------------------------------------------------- for the store
@@ -380,8 +408,11 @@ export class SyncService extends Service {
         runs.length > 0 && runs.every((run) => run.syncedAt !== undefined)
           ? Math.min(...runs.map((run) => run.syncedAt as number))
           : undefined,
-      pending: store.pending().length,
-      refused: store.refused().map(({ entry, word }) => ({
+      pending: store.pending().filter((e) => this.carries(e.header.to, true)).length,
+      refused: store
+        .refused()
+        .filter(({ entry }) => this.carries(entry.header.to, true))
+        .map(({ entry, word }) => ({
         cid: entry.id,
         type: entry.header.type,
         key: entry.header.key,
@@ -893,7 +924,8 @@ export class SyncService extends Service {
     const store = this.home.store;
     await store.ready();
     for (;;) {
-      const next = store.pending()[0];
+      // In the order they were written, this city's own; another city's records wait for that city's service.
+      const next = store.pending().find((e) => this.carries(e.header.to, true));
       if (!next || this.s.stopped) return;
       const word = await this.deliver(next);
       if (word === "pending") {

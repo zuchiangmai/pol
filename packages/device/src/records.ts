@@ -227,7 +227,7 @@ export class RecordClient extends Service implements AppFacing {
    */
   async query(q: RecordQuery): Promise<HeldRecord[]> {
     await this.opened;
-    await this.ctx.get("sync")?.want(q);
+    await this.syncFor(q.to, false)?.want(q);
     const out: HeldRecord[] = [];
     for (const e of this.local(q)) {
       const body = await this.bodyOf(e);
@@ -483,6 +483,13 @@ export class RecordClient extends Service implements AppFacing {
     const keys = this.ctx.get("keys");
     const by = keys?.did();
     if (!keys || by === undefined) throw new RecordError("auth", "no identity is unlocked on this device", "这台设备上还没有打开身份。");
+    // An app writes to the city it runs in, or to none (zumind 0157): one installed from another city's workshop
+    // does not write, with the person's key, to a city the page is not showing. The kernel's own rows may.
+    const places = this.home.get("places");
+    const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
+    if (places && places.shown !== "" && input.to !== undefined && input.to !== places.shown && typeof caller === "string" && caller.startsWith("@app/")) {
+      throw new RecordError("deny", `${caller} runs in ${places.shown} and may not write to ${input.to}`, "应用只能写给它所在的城。");
+    }
     const atPath = (this.m.paths.get(`${by}\u0000${input.type}\u0000${input.key}`) ?? []).filter(acts);
     const prev = sortPrev([...(input.prev ?? []), ...resolvePath(atPath, this.lookup).current.map((r) => r.cid)]);
     const prevAts = prev.map((cid) => this.lookup(cid.toString())?.at).filter((at) => at !== undefined);
@@ -546,7 +553,7 @@ export class RecordClient extends Service implements AppFacing {
     await this.opened;
     const entry = await this.keep(header, body, "pending");
     this.home.emit("store/written", header);
-    const sync = this.ctx.get("sync");
+    const sync = this.syncFor(header.to, true);
     if (!sync) return;
     // "ok", "pending" (the host could not be reached; it gets the record later), or the host's word for refusing it.
     const word = await sync.send(entry.id, confirmed || header.type === ROLE_TYPE);
@@ -565,6 +572,18 @@ export class RecordClient extends Service implements AppFacing {
       );
     }
     throw new RecordError(word, `the host did not keep the ${header.type} record: ${word}`);
+  }
+
+  /**
+   * The service that keeps the records written to `to` in line with their host. On a page that keeps several cities
+   * (zumind 0157) each city has its own, and the page's places say which carries what: a city's records go to that
+   * city, a person's own to the page's own city. A city kept with no service of its own here has none: its records
+   * wait on this device. On a page of one city, the one service there is.
+   */
+  private syncFor(to: string | undefined, write: boolean): Context["sync"] | undefined {
+    const places = this.home.get("places");
+    if (!places || places.shown === "") return this.ctx.get("sync");
+    return places.syncOf(places.carrier(to, write));
   }
 
   private local(q: RecordQuery): Entry[] {
