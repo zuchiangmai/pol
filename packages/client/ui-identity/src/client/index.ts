@@ -59,10 +59,9 @@ const PAGES = {
 } as const;
 
 /**
- * dsh's registry as this plugin meets hall.section. 设置 declares the place when it registers (its `children`), and
- * the place's type is 设置's to merge into dsh's SlotMap, which only @pol/ui can do today; 设置 has not been
- * rewritten yet (P3). Until it is, the place is named here, with the one registration made in it (as 服务's is,
- * packages/app-services/src/client/index.ts).
+ * dsh's registry as this plugin meets hall.section. 设置 declares the place when it registers (its `children`) and
+ * merges its type into dsh's SlotMap (packages/app-hall/src/model.ts); this package does not depend on 设置's, so the
+ * place is named here, with the one registration made in it (as 服务's is, packages/app-services/src/client/index.ts).
  */
 interface HallSection {
   inject(slot: "hall.section", callback: () => () => void): () => void;
