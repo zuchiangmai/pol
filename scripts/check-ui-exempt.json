@@ -120,41 +120,6 @@
     "why": "友人的视图还没迁（P4 第一批）"
   },
   {
-    "file": "packages/ui/src/views/garden/",
-    "rule": "dangerous-html",
-    "why": "园地的视图还没迁（P4 第三批）；富文本的 dangerouslySetInnerHTML 能不能作为写明净化办法的长期例外，待负责人定（计划第十节问题 4）"
-  },
-  {
-    "file": "packages/ui/src/views/garden/",
-    "rule": "dom-query",
-    "why": "园地的视图还没迁（P4 第三批）；富文本的 dangerouslySetInnerHTML 能不能作为写明净化办法的长期例外，待负责人定（计划第十节问题 4）"
-  },
-  {
-    "file": "packages/ui/src/views/garden/",
-    "rule": "imperative-dom",
-    "why": "园地的视图还没迁（P4 第三批）；富文本的 dangerouslySetInnerHTML 能不能作为写明净化办法的长期例外，待负责人定（计划第十节问题 4）"
-  },
-  {
-    "file": "packages/ui/src/views/garden/",
-    "rule": "inner-html",
-    "why": "园地的视图还没迁（P4 第三批）；富文本的 dangerouslySetInnerHTML 能不能作为写明净化办法的长期例外，待负责人定（计划第十节问题 4）"
-  },
-  {
-    "file": "packages/ui/src/views/garden/",
-    "rule": "old-tick",
-    "why": "园地的视图还没迁（P4 第三批）；富文本的 dangerouslySetInnerHTML 能不能作为写明净化办法的长期例外，待负责人定（计划第十节问题 4）"
-  },
-  {
-    "file": "packages/ui/src/views/garden/",
-    "rule": "sheet-html",
-    "why": "园地的视图还没迁（P4 第三批）；富文本的 dangerouslySetInnerHTML 能不能作为写明净化办法的长期例外，待负责人定（计划第十节问题 4）"
-  },
-  {
-    "file": "packages/ui/src/views/garden/",
-    "rule": "view-os",
-    "why": "园地的视图还没迁（P4 第三批）；富文本的 dangerouslySetInnerHTML 能不能作为写明净化办法的长期例外，待负责人定（计划第十节问题 4）"
-  },
-  {
     "file": "packages/ui/src/views/hack/",
     "rule": "dangerous-html",
     "why": "黑客松的视图还没迁（P4 第二批）"

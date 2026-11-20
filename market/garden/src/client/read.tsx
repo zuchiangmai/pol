@@ -7,6 +7,8 @@ import type { T } from "./face.ts";
 import { pageOf } from "./lib/blocks.ts";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
 import { PLOT_SANDBOX } from "./upload.tsx";
+import "./read.css";
+import "./themes.css";
 
 /** What the visitor's page is handed: who holds a name, and what they published. */
 export interface ReadFace {

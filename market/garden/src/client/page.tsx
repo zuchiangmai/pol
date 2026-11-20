@@ -11,6 +11,9 @@ import { pageOf } from "./lib/blocks.ts";
 import { Choose, Person, StartEditing, viewOf } from "./mine.tsx";
 import { Gate, noHost, Sheets } from "./sheets.tsx";
 import { Upload } from "./upload.tsx";
+import "./read.css";
+import "./themes.css";
+import "./garden.css";
 
 export function GardenPage(props: GardenProps): ReactNode {
   const { sub, t, go, toast, useDraft, useGarden, useCity, useFile, useKeyboard, arrive } = props;

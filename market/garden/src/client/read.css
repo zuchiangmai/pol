@@ -49,9 +49,7 @@ body.dr-read-frame { margin: 0; }
 .dr-read-frame { container: garden / inline-size; }
 .frame.dr-read-frame { container-name: app garden; }
 .dr-read-frame, .dr-read-frame *, .dr-read-frame *::before, .dr-read-frame *::after { box-sizing: border-box; }
-/* 名片下面的一行（住的城、到过的场……）和页尾的上一位、下一位（带名字） */
-.dr-trail-bottom { display: flex; gap: 10px; justify-content: space-between; padding: 18px 0 6px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
-.dr-trail-bottom .dr-trail-step b { margin-left: 4px; }
+
 .dr-read { font-family: var(--t-body, var(--font-hei)); -webkit-font-smoothing: antialiased; }
 .dr { font-family: var(--font-hei); -webkit-font-smoothing: antialiased; }
 /* 中文和英文、数字之间自动空一点（浏览器排版做的，不改字）：编辑器和访客页一样 */
@@ -133,7 +131,7 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 /* 预览图：跟着字的高度裁，不把卡片撑高 */
 .dr-bm-pic { position: relative; flex: none; width: min(30%, 220px); min-height: 96px; border-left: 1px solid var(--dr-rule); background: var(--dr-hover); }
 .dr-bm-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
-/* 认得的平台（lib/brands.js）：卡片最前面是它的图标 */
+/* 认得的平台（lib/brands.ts）：卡片最前面是它的图标 */
 .dr-bookmark .dr-brand-ico { flex: none; width: 36px; height: 36px; align-self: center; margin-inline-start: 14px; }
 .dr-brand .dr-bm-text { padding-inline-start: 12px; }
 .dr-table { flex: 1; min-width: 0; overflow-x: auto; margin: .6em 0; }
@@ -155,28 +153,6 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 .dr-check dt { color: var(--dr-gray); }
 .dr-check dd { margin: 0; font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; word-break: break-all; color: var(--dr-ink); }
 
-/* 播客的节目页（read.js 的 drawPod）：封面在左、字在右，窄屏上下排；每一集一个播放器 */
-.dr-pod { display: flex; gap: 24px; align-items: flex-start; margin-bottom: 36px; }
-.dr-pod-cover { width: 180px; height: 180px; flex: none; border-radius: 10px; object-fit: cover; background: var(--dr-hover); }
-.dr-pod-text { min-width: 0; flex: 1; }
-.dr-pod h1 { font-family: var(--dr-head, inherit); font-size: 1.8em; line-height: 1.25; margin: 0 0 .2em; }
-.dr-pod-by { margin: 0 0 .8em; color: var(--dr-gray); font-size: 15px; }
-.dr-pod-about { margin: 0 0 1em; white-space: pre-line; }
-.dr-pod-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--dr-gray); }
-.dr-pod-sub code { font-family: var(--font-mono); font-size: 13px; background: var(--dr-code); color: var(--dr-ink); padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
-.dr-pod-copy { font: inherit; font-size: 13px; color: var(--dr-ink); background: var(--dr-hover); border: 0; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
-.dr-eps { list-style: none; margin: 0; padding: 0; }
-.dr-ep { padding: 20px 0; border-top: 1px solid var(--dr-rule); }
-.dr-ep h2 { font-family: var(--dr-head, inherit); font-size: 1.2em; line-height: 1.35; margin: 0 0 .2em; }
-.dr-ep-meta { margin: 0 0 .6em; color: var(--dr-gray); font-size: 14px; }
-.dr-ep audio { width: 100%; }
-.dr-ep-notes { margin: .6em 0 0; white-space: pre-line; }
-.dr-pod-none { color: var(--dr-gray); }
-@media (max-width: 560px) {
-  .dr-pod { flex-direction: column; }
-  .dr-pod-cover { width: 140px; height: 140px; }
-}
-
 /* ---------- 名片（园地首页最上面，访客页和编辑器同一套；颜色跟主题走） ---------- */
 /* 从广场点进来的：返回广场、上一位、下一位 */
 .dr-trail { display: flex; align-items: center; gap: 16px; font-size: 14px; margin-bottom: 8px; }
@@ -185,39 +161,8 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 .dr-trail-back { margin-inline-end: auto; }
 .dr-trail [aria-disabled="true"] { color: var(--dr-soft); }
 .dr-card { display: flex; gap: 16px; align-items: flex-start; margin: 0 0 28px; padding: 16px; border: 1px solid var(--dr-rule); border-radius: 12px; }
-.dr-card-avatar { width: 64px; height: 64px; flex: none; border-radius: 50%; background: var(--dr-hover); object-fit: cover; }
-.dr-card-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; }
-.dr-card-name { font-family: var(--dr-head, inherit); font-size: 1.4em; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
-.dr-card-bio, .dr-card-direction { margin: 0; color: var(--dr-gray); overflow-wrap: anywhere; }
-.dr-card-q { margin: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; white-space: pre-line; }
-.dr-card-q > span:first-child { font-size: 13px; color: var(--dr-gray); }
-.dr-card-links { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.dr-card-links a { color: var(--dr-tint, var(--dr-accent)); overflow-wrap: anywhere; }
-/* 编辑器里的名片：格子是共享组件（src/ui），这里只排位置 */
-.dr-card-edit .dr-card-row { display: flex; align-items: flex-start; gap: 6px; }
-.dr-card-edit .dr-card-row > .ui-field { flex: 1; min-width: 0; }
-.dr-card-dot { flex: none; width: 8px; height: 8px; margin-top: 18px; border-radius: 50%; background: var(--dr-tint, var(--dr-accent)); }
+
 .dr-card-hint { margin: 0; font-size: 13px; color: var(--dr-gray); }
-.dr-card-warn { margin: 0; font-size: 13px; color: var(--dr-danger); }
-.dr-card-direction-wrap { position: relative; }
-.dr-card-picks { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
-.dr-card-picks button { font: inherit; font-size: 13px; color: var(--dr-ink); background: var(--dr-hover); border: 0; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
-.dr-card-n { color: var(--dr-gray); }
-.dr-card-edit .dr-card-links { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
-.dr-card-blocks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
-.dr-card-block { display: flex; flex-direction: column; gap: 6px; background: var(--dr-bg); }
-/* 一块的头：把手、标题、星标、上移、下移、删除。窄的时候（手机）标题和把手占一行，按钮折到下一行靠右 */
-.dr-card-block-head { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: 2px; }
-.dr-card-block-head > .ui-field { flex: 1 1 160px; min-width: 0; }
-.dr-card-block-head > .ui-button { padding: 0 10px; }
-.dr-card-star { font: inherit; font-size: 18px; line-height: 1; color: var(--dr-gray); background: transparent; border: 0; padding: 10px 6px; cursor: pointer; }
-.dr-card-star[aria-pressed="true"] { color: var(--dr-tint, var(--dr-accent)); }
-.dr-card-link { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 6px; align-items: start; }
-.dr-card-grip { font: inherit; color: var(--dr-gray); background: transparent; border: 0; padding: 10px 2px; cursor: grab; touch-action: none; }
-@media (max-width: 600px) {
-  .dr-card-link { grid-template-columns: minmax(0, 1fr) auto; }
-  .dr-card-link > .ui-field:nth-of-type(2) { grid-column: 1; }
-}
 
 /* An uploaded site in a frame (garden.css .dr-plot, for the visitor's page) */
 .dr-read-page.dr-plot { display: flex; flex-direction: column; min-height: 100vh; }

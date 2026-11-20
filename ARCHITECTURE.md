@@ -282,8 +282,8 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | 面 | 行 | 做什么 |
 |---|---|---|
 | 主机 | `@pol/garden/host` | 居民签一条 `garden/name`（键是名字）取名，主机在 `records/check` 里判：名字合法、签的人是居民、没被别人占；一人一个，撤掉记录就放回。数每个人存了多少记录，超了额度的回「full」：居民按 `quota`（默认 200 MB），非居民按 `guestQuota`（默认 10 MB，zumind 0140）。撤回照收。接口 `/.well-known/pol-garden/name/<名字>`、`…/of/<DID>` |
-| 设备 | `@pol/garden/device`（boot 组） | `ctx.garden`：按名字找人、看一个人的空间，应用可调。往 `person.page` 画个人页：这个人签的名片和页面 |
-| 应用 | `market/garden`（园地） | 写名片和页面，取名字，看地址和用量 |
+| 设备 | `@pol/garden/device`（boot 组） | `ctx.garden`：按名字找人、看一个人的空间，应用可调。没装园地时往 `person.page` 放一句「未找到园地」 |
+| 应用 | `market/garden`（园地） | 块式编辑器写自己的网站，签名发布，取名字；界面插件（`src/client/`）画编辑器和 `/@名字` 的访客页（填外壳留的位置 `shell.person`） |
 
 页面认 `/@名字`，不登录也能看。名字由主机按记录到达的先后定，名字表是主机自己的话，和句柄表一样；配了 `domain` 就同时发成句柄 `<名字>.<domain>`。文件（`blobs/`）全主机按 CID 只存一份，还没算进每个人的用量。
 

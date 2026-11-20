@@ -1,4 +1,4 @@
-/* 园地的主题（名字、一句话、默认的颜色在 src/lib/garden-themes.js）。
+/* 园地的主题（名字、一句话、默认的颜色在 lib/themes.ts）。
    版式按园地所在的那一框排，不按整个窗口：宽用容器单位（cqw），宽窄两排用 @container garden（.dr-read-frame 就是这个容器，read.css）；
    一屏多高用 --dr-vh、--dr-svh（访客页、城里读的时候就是窗口的 1vh、1svh）。
    这样访客页、城里读、编辑器的预览，同一片园地在同样宽的框里排出来一样。data-theme 落在最外面那一层（访客页的 body、城里读的那一格、阅读副本的 body）。

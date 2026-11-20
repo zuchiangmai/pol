@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.72 — 2026-11-21
+
+- 旧约定 `views/garden` 只留 `SITE_NAME`（身份的页和 `kinds/site.ts` 还从这里取）：园地的模型和类型在 `market/garden/src/model.ts`（P4）。
+
 ## 0.1.71 — 2026-11-21
 
 - 测试用的设备（`testing.ts`）在没人登录时（`me: ""`、`as("")`）照内核那样拒绝写入和删除：`word` 是 `auth`，句子是「这台设备上还没有打开身份。」，先记一次「问过身份」（`askedForIdentity`）。应用的测试因此能看出自己有没有先挡「没有身份」（质量标准第 12 条）。

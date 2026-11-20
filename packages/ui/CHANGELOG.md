@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.98 — 2026-11-21
+
+- 删掉园地的旧视图 `views/garden`（编辑器、访客页、`flows.js` 的十二张拼 HTML 的纸、引导、名字那一行、导入导出、样式）和它的两份测试：园地由 `@pol-market/garden/client` 照 dsh 式画（P4）。`views/garden/index.ts` 只留一项 `garden.read`，什么都不画，是告诉外壳园地画 `/@名字`（外壳的 `readers` 只数旧视图），外壳自己看位置 `shell.person` 有没有人填以后删。没人再用的 `v02/lib/brands.js` 一起删（认平台搬进园地）。语言包不动：它说的句子新的界面照旧说。
+
 ## 0.1.97 — 2026-11-21
 
 - 删掉策展的旧视图 `views/curate`（它的页、`flows.js` 的三张拼 HTML 的纸、主办那张、`fills.jsx` 放进活动和大使馆的两行、只为磁贴计数的 `curate.tile`）和它的测试：策展由 `@pol-market/curate/client` 照 dsh 式画（P4），磁贴上的数由它的模型给。`added.json` 删掉策展两句没人说的（「旧版」小标记和它的说明，zumind 0165 以后不画）。

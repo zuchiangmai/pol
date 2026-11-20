@@ -1,6 +1,6 @@
 // A site's themes (V0.2 lib/garden-themes.js): five, each with its own
 // colours and heading font; the names and descriptions are the view's
-// (packages/ui/src/views/garden/lib/garden-themes.js), this is what the logic
+// (client/lib/themes.ts), this is what the logic
 // needs to clean a style before it is signed. Colours are #rrggbb only, and
 // text stays readable on its background (WCAG contrast 4.5 for body text).
 

@@ -1,5 +1,5 @@
 /* 园地的编辑器。照 Notion：白纸、一栏、灰色的目录，左边悬着每一块的「+」和把手。
-   配色、访客看到的样子、编辑器和访客页都有的块（图片、视频、子页面、代码、表格……）在 src/garden/read.css，先加载那一份。
+   配色、访客看到的样子、编辑器和访客页都有的块（图片、视频、子页面、代码、表格……）在 read.css，先加载那一份。
    只作用在 .dr 里面（和它弹出来的纸），不碰这座城别处的样子。 */
 .dr-frame { background: var(--dr-bg); color: var(--dr-ink); }
 .dr a { color: inherit; }
@@ -156,10 +156,7 @@
 /* 发布栏：有要发的才出来，贴着底边 */
 .dr-pub { position: sticky; bottom: 0; z-index: 2; flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--dr-rule); background: color-mix(in srgb, var(--dr-bg) 92%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .dr-chip { flex: none; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--dr-brand) 24%, transparent); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.dr-offline { background: var(--dr-hover); color: var(--dr-gray); }
-.dr-sync { background: var(--dr-hover); color: var(--dr-gray); font-weight: 500; border: 0; font-family: inherit; }
-.dr-sync.bad { background: color-mix(in srgb, var(--dr-danger) 16%, transparent); color: var(--dr-danger); cursor: pointer; }
-.dr-where { flex: 1; min-width: 0; font-size: 13px; color: var(--dr-gray); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 .dr-btn { flex: none; height: 32px; padding: 0 14px; border-radius: 6px; background: var(--dr-hover); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .dr-btn.primary { background: var(--dr-accent); color: #FFFFFF; }
 .dr-btn:disabled { opacity: .5; cursor: default; }
@@ -289,95 +286,15 @@
 .dr-color { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dr-gray); }
 .dr-color input { width: 30px; height: 30px; padding: 0; border: 1px solid var(--dr-rule); border-radius: 6px; background: none; cursor: pointer; }
 
-/* ---------- 友人那一页上「TA 的园地」：一张小卡，上沿一道园地的颜色写着地址 ---------- */
-.gdf-h { margin: 26px 4px 10px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }
-.gdf { display: flex; flex-direction: column; border-radius: 18px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: inherit; text-decoration: none; }
-.gdf-band { display: flex; align-items: flex-end; min-height: 52px; box-sizing: border-box; padding: 10px 14px; background: #3B2A0C; color: #D8A444; font-size: 12.5px; font-weight: 700; letter-spacing: .06em; }
-.gdf-body { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 14px; }
-.gdf-body b { font-size: 16px; font-weight: 600; }
-.gdf-body span { font-size: 14px; line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
 /* ---------- 城里读一片园地：园地画在里面那一层（主题落在它上面、至少一屏高），外面是城的底色 ---------- */
 .dr-reader { background: var(--bg); }
 .dr-reader > .dr-read-frame { min-height: 100%; }
-
-
-/* ---------- 选头像（components/AvatarPicker.tsx）：上面一张大的是选中的，下面一格格候选，选中的描一圈 ---------- */
-.dr-avatar-now { display: grid; place-items: center; margin: 4px 0 18px; }
-.dr-avatar-now .ui-avatar, .dr-avatar-choice .ui-avatar { display: block; border-radius: 50%; background: var(--dr-hover); }
-.dr-avatar-now .ui-avatar { box-shadow: 0 0 0 1px var(--dr-rule); }
-.dr-avatar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px 8px; justify-items: center; }
-@media (max-width: 440px) { .dr-avatar-grid { grid-template-columns: repeat(4, 1fr); } }
-.dr-avatar-choice { position: relative; padding: 3px; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: box-shadow .12s; }
-.dr-avatar-choice:hover { box-shadow: 0 0 0 2px var(--dr-rule); }
-/* 原生的单选框看不见（键盘、读屏照用），选中的整格描一圈 */
-.dr-avatar-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.dr-avatar-choice:has(input:checked) { box-shadow: 0 0 0 2px var(--dr-tint, var(--dr-accent)); }
-.dr-avatar-choice:has(input:focus-visible) { outline: 2px solid var(--dr-tint, var(--dr-accent)); outline-offset: 2px; }
-.dr-avatar-tag { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 16px; white-space: nowrap; background: var(--dr-bg); color: var(--dr-gray); box-shadow: 0 0 0 1px var(--dr-rule); }
-.dr-avatar-more { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 18px; }
-/* 「上传照片」是我们自己的按钮（字跟着城邦的语言走），原生的文件框盖在上面、看不见 */
-.dr-avatar-upload { position: relative; overflow: hidden; cursor: pointer; }
-.dr-avatar-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.dr-avatar-upload[aria-disabled] { opacity: .6; pointer-events: none; }
-
-/* ---------- 编辑名片（components/CardEditor.tsx）：照正文的块，字都没有框，指到或点进去才有一层淡底；
-   每块左边悬着把手，右边的上移、下移、删除指到才出来，标了星的那颗一直亮着 ---------- */
-.dr-card-edit .ui-field-box { min-height: 0; padding: 4px 8px; border-color: transparent; border-radius: 6px; background: transparent; color: var(--dr-ink); }
-.dr-card-edit .ui-field-box:hover:not(:disabled) { border-color: transparent; background: var(--dr-hover); }
-.dr-card-edit .ui-field-box:focus-visible { outline: none; border-color: transparent; background: var(--dr-hover); box-shadow: inset 0 0 0 1px var(--dr-rule); }
-.dr-card-edit .ui-field-box[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--dr-danger); }
-.dr-card-edit .ui-field-box::placeholder { color: var(--dr-soft); }
-.dr-card-edit textarea.ui-field-box { min-height: 0; resize: none; field-sizing: content; }
-.dr-card-edit .ui-field { gap: 2px; }
-/* 字体只写 var(--dr-head)：没有主题时它不存在，这一条作废、照常继承（写进 font 简写里带 inherit 会让整条作废） */
-.dr-card-edit .dr-card-name.ui-field-box { font-size: 1.4em; font-weight: 700; line-height: 1.25; font-family: var(--dr-head); }
-.dr-card-edit .dr-card-bio.ui-field-box { color: var(--dr-ink); }
-.dr-card-edit .dr-card-direction.ui-field-box { color: var(--dr-gray); }
-.dr-card-edit .dr-card-blocks { gap: 6px; margin-top: 4px; }
-.dr-card-edit .dr-card-block { position: relative; gap: 0; border-radius: 6px; }
-.dr-card-edit .dr-card-block-head { flex-wrap: nowrap; align-items: center; gap: 0; }
-.dr-card-edit .dr-card-block-title.ui-field-box { font-size: 13px; font-weight: 600; color: var(--dr-gray); }
-.dr-card-edit .dr-card-grip { position: absolute; left: -26px; top: 4px; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; border-radius: 4px; color: var(--dr-soft); opacity: 0; transition: opacity .12s; }
-.dr-card-edit .dr-card-grip svg { width: 14px; height: 14px; }
-.dr-card-edit .dr-card-grip:hover { background: var(--dr-hover); color: var(--dr-ink); }
-.dr-card-edit .dr-card-star, .dr-card-tools button, .dr-card-x { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--dr-soft); cursor: pointer; }
-.dr-card-edit .dr-card-star svg, .dr-card-tools svg, .dr-card-x svg { width: 15px; height: 15px; }
-.dr-card-edit .dr-card-star:hover, .dr-card-tools button:hover:not(:disabled), .dr-card-x:hover { background: var(--dr-hover); color: var(--dr-ink); }
-.dr-card-tools { display: flex; }
-.dr-card-tools button:disabled { opacity: .35; cursor: default; }
-/* 平时藏着，指到这一块、焦点在里面才出来；标了星的星一直在 */
-.dr-card-edit .dr-card-grip, .dr-card-tools, .dr-card-edit .dr-card-star[aria-pressed="false"], .dr-card-x { opacity: 0; transition: opacity .12s; }
-.dr-card-block:hover .dr-card-grip, .dr-card-block:focus-within .dr-card-grip, .dr-card-block:hover .dr-card-tools, .dr-card-block:focus-within .dr-card-tools,
-.dr-card-block:hover .dr-card-star, .dr-card-block:focus-within .dr-card-star, .dr-card-link:hover .dr-card-x, .dr-card-link:focus-within .dr-card-x { opacity: 1; }
-.dr-card-edit .dr-card-star[aria-pressed="true"] { color: var(--dr-tint, var(--dr-accent)); }
-@media (hover: none) { .dr-card-edit .dr-card-grip, .dr-card-tools, .dr-card-edit .dr-card-star, .dr-card-x { opacity: .7; } .dr-card-edit .dr-card-grip { position: static; } }
-.dr-card-edit .dr-card-link { gap: 2px; align-items: center; }
-.dr-card-edit .dr-card-add { justify-content: flex-start; align-self: flex-start; gap: 4px; padding: 0 8px; min-height: 30px; font-size: 14px; font-weight: 400; color: var(--dr-gray); }
-.dr-card-edit .dr-card-add svg { width: 14px; height: 14px; }
-.dr-card-edit .dr-card-add:hover { color: var(--dr-ink); background: var(--dr-hover); }
 
 /* 「移动到…」：上面搜索框，下面页面按层级缩进 */
 .dr-pick { min-width: 260px; max-height: 360px; }
 .dr-pick-q { box-sizing: border-box; width: 100%; margin: 0 0 6px; padding: 6px 8px; border: 1px solid var(--dr-rule); border-radius: 6px; background: var(--dr-bg); color: var(--dr-ink); font: inherit; font-size: 14px; outline: none; }
 .dr-pick-q:focus { border-color: var(--dr-tint, var(--dr-accent)); }
 .dr-pick-none { margin: 6px 8px; font-size: 13px; color: var(--dr-gray); }
-/* 「在广场显示」：一个小开关（星 + 字），开着的一直亮，关着的指到这一块才出来；最后一块关不掉、满 3 块别的开不了（disabled） */
-.dr-card-edit .dr-card-star { width: auto; gap: 4px; padding: 0 8px; grid-auto-flow: column; border-radius: 999px; font-size: 12px; white-space: nowrap; }
-.dr-card-edit .dr-card-star svg { width: 13px; height: 13px; }
-.dr-card-edit .dr-card-star[aria-pressed="true"] { background: color-mix(in srgb, var(--dr-tint, var(--dr-accent)) 12%, transparent); }
-.dr-card-edit .dr-card-star:disabled { cursor: default; }
-.dr-card-edit .dr-card-star[aria-pressed="false"]:disabled { opacity: .45; }
-/* 广场上的卡片预览：和广场的一张一样排（名字、方向，下面是开着的几块） */
-.dr-card-preview { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--dr-rule); }
-.dr-card-mini { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--dr-rule); border-radius: 10px; max-width: 320px; }
-.dr-card-mini-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.dr-card-mini-who .ui-avatar { border-radius: 50%; background: var(--dr-hover); }
-.dr-card-mini-who b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dr-card-mini-dir { margin-left: auto; padding: 0 8px; border: 1px solid var(--dr-rule); border-radius: 999px; font-size: 12px; color: var(--dr-gray); white-space: nowrap; }
-.dr-card-mini-qa { display: flex; flex-direction: column; min-width: 0; }
-.dr-card-mini-qa small { font-size: 12px; color: var(--dr-gray); }
-.dr-card-mini-qa span { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 /* 第一次打开园地：用编辑器做 / 上传做好的页面（#295） */
 .dr-choose { display: flex; flex-direction: column; justify-content: center; gap: 12px; max-width: 320px; margin: 0 auto; min-height: 60vh; }
@@ -458,7 +375,7 @@ button.dr-mine { background: none; border: 0; padding: 0; font: inherit; font-si
 .dr-upload-saved .dr-plot-frame { width: 100%; height: 55vh; min-height: 320px; }
 
 .dr-upload-selection { position: relative; }
-.dr-upload-icon { position: absolute; pointer-events: none; width: 24px; height: 24px; top: 20px; inset-inline-start: calc(50% - 12px); color: var(--dr-gray); }
+
 .dr-upload-workspace .dr-upload-drop { padding-top: 56px; border-color: var(--dr-rule); }
 .dr-upload-drop .links { justify-content: center; }
 
