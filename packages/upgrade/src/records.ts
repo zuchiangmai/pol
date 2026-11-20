@@ -364,7 +364,6 @@ export const POL_APPS: readonly string[] = [
   "local",
   "plaza",
   "podcast",
-  "sleep",
   "sola",
   "tape",
 ];

@@ -844,16 +844,6 @@
    "en": "Copy my code"
   }
  ],
- "sleep": [
-  {
-   "s": "平均 {time}",
-   "en": "Average {time}"
-  },
-  {
-   "s": "Apple 健康",
-   "en": "Apple Health"
-  }
- ],
  "upgrade": [
   {
    "s": "这台设备上已经有别的身份。请先退出这个身份，再用旧版的身份升级。",

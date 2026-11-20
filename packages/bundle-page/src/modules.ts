@@ -37,6 +37,5 @@ export const pageModules = {
   "@pol-market/health-desk/client": () => import("@pol-market/health-desk/client"),
   "@pol-market/local/client": () => import("@pol-market/local/client"),
   "@pol-market/plaza/client": () => import("@pol-market/plaza/client"),
-  "@pol-market/sleep/client": () => import("@pol-market/sleep/client"),
   "@pol-market/sola/client": () => import("@pol-market/sola/client"),
 } as const satisfies ModuleTable;

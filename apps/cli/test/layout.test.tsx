@@ -179,8 +179,11 @@ test("old addresses become pol's: #/ addresses, V0.2's pages, a computer's login
     ctx.layout.go("/link#s.abc");
     expect(`${location.pathname}${location.hash}`).toBe("/give#s.abc");
     // One of V0.2's apps that is not on this device: no page answers, and why is said.
+    ctx.layout.go("/tape/take");
+    expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "app", name: "tape", title: "录制" } });
+    // An app pol no longer has (zumind 0167): nothing answers at its old address.
     ctx.layout.go("/sleep/share");
-    expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "app", name: "sleep", title: "睡眠" } });
+    expect(where(ctx)).toMatchObject({ activePanelId: null, missing: { kind: "none" } });
     ctx.layout.go("/square");
     expect(where(ctx).missing).toEqual({ kind: "gone" });
     ctx.layout.go("/nothing-here");

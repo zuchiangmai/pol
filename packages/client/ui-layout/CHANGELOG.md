@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-21
+
+- V0.2 应用的旧地址表 `V02_APPS` 去掉睡眠（`sleep`）：负责人 2026-11-21 定睡眠不做了（zumind 0167），`/sleep/…` 现在答「找不到这一页」（`none`），不再是「未安装，去工坊」。
+
 ## 0.1.1 — 2026-11-20
 
 - 行的模块换成 `@pol/ui-layout/client`，照 dsh 的 `ui-layout` 的浏览器一半：提供 `ctx.layout`，并且只有它往 `root` 登记框架（`client/frame.tsx`，dsh 的 `AppFrame`），声明 `main`（按键分派的页）和 `shell.overlay`（叠在上面的一列）；提示条是 `shell.overlay` 里的一项（`said.ts`、`client/toast.tsx`，从 `@pol/ui` 搬来），`toast` 和 `go`、`usePanelInfo` 一起放在根上（P1b）。

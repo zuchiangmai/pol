@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.34 — 2026-11-21
+
+- `POL_APPS`（随 pol 来的 V0.2 应用）去掉睡眠：负责人 2026-11-21 定睡眠不做了（zumind 0167），城的 V0.2 默认应用里有它的，升级时算「V0.3 没有这个应用」，不再签它的 `app/default`。读、转 V0.2 记录的部分不动。
+
 ## 0.1.33 — 2026-11-21
 
 - `README.md` 和 `device.ts` 的注释改指 P1b 以后的位置：身份这一侧由 `packages/client/ui-identity/src/wire.ts` 交出，`/upgrade`、`/upgrade/key` 由 React 层登记（`packages/ui/src/pages/index.tsx`），画的是 `main` 里键为 `upgrade` 的那一项。

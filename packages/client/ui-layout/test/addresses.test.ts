@@ -45,10 +45,10 @@ const moved = (path: string): string | undefined => {
   return name === "events" ? `/app/${EVENTS}${tail}` : undefined;
 };
 
-// 健康 and 活动 are on this device and 睡眠 is not, all as they came with pol (appId("pol", name)).
+// 健康 and 活动 are on this device and 录制 is not, all as they came with pol (appId("pol", name)).
 const HEALTH = "kjgul7cvwd46av3srsqlfwfwoo";
 const EVENTS = "srdsd5yrnb6csixzlocpeb7ghq";
-const SLEEP = "jieripk3ql77zkjg4cm4rsk6b4";
+const TAPE = "duiz6b2m6kyr772nkssslmybr4";
 const pol = (id: string, name: string): AppAt => ({ id, name, publisher: "pol", byDefault: true });
 const APPS: readonly AppAt[] = [pol(HEALTH, "health"), pol(EVENTS, "events")];
 
@@ -122,7 +122,9 @@ test("V0.2's renamed pages lead to their new names", () => {
 });
 
 test("a V0.2 app that is not on this device waits for it; an address nothing answers is said so", () => {
-  expect(lead("/sleep/share#x")).toEqual({ kind: "app", name: "sleep", title: "睡眠" });
+  expect(lead("/tape/take#x")).toEqual({ kind: "app", name: "tape", title: "录制" });
+  // An app pol no longer has (zumind 0167): nothing answers at its old address.
+  expect(lead("/sleep/share#x")).toEqual({ kind: "none" });
   expect(lead("/friends")).toEqual({ kind: "app", name: "friends", title: "友人" });
   expect(lead("/nothing-here")).toEqual({ kind: "none" });
   expect(lead("/index.php")).toEqual({ kind: "none" });
@@ -189,15 +191,15 @@ test("of two apps with one short name that nothing tells apart, neither is at th
 
 test("with no apps service there is nothing to install from: an ID's address is left to the app page", () => {
   const without = (address: string): Lead => leadOf(new URL(address, "https://zuchiangmai.com"), drawn, moved, undefined);
-  expect(without(`/app/${SLEEP}/x`)).toEqual({ kind: "here" });
+  expect(without(`/app/${TAPE}/x`)).toEqual({ kind: "here" });
   expect(without("/health/add")).toEqual({ kind: "app", name: "health", title: "健康" });
 });
 
 test("an app's own address on a device without it is its page in the workshop, where it is installed", () => {
-  expect(lead(`/app/${SLEEP}`)).toEqual({ kind: "to", address: `/workshop/app/${SLEEP}` });
-  expect(lead(`/app/${SLEEP}/`)).toEqual({ kind: "to", address: `/workshop/app/${SLEEP}` });
+  expect(lead(`/app/${TAPE}`)).toEqual({ kind: "to", address: `/workshop/app/${TAPE}` });
+  expect(lead(`/app/${TAPE}/`)).toEqual({ kind: "to", address: `/workshop/app/${TAPE}` });
   // What follows the ID is the app's own, and the workshop's page takes the ID alone.
-  expect(lead(`/app/${SLEEP}/share/today?from=x#top`)).toEqual({ kind: "to", address: `/workshop/app/${SLEEP}` });
+  expect(lead(`/app/${TAPE}/share/today?from=x#top`)).toEqual({ kind: "to", address: `/workshop/app/${TAPE}` });
   // What is no app's ID is left to the app page, which says no such app is here.
   expect(lead("/app/garden")).toEqual({ kind: "here" });
   expect(lead("/app/")).toEqual({ kind: "here" });
