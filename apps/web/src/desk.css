@@ -236,11 +236,14 @@
   display: none;
 }
 
-/* ---- someone with no identity on this device ---- */
+/* ---- someone with no identity on this device ----
+   Over the desktop, under the loading page (#landing, z-index 40 in index.html): the loading page lands and fades
+   first, and the welcome is what it fades to (landing.ts has no welcome state). It takes the desktop's colours, not
+   the loading page's night. */
 .welcome {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: 35;
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
@@ -249,15 +252,6 @@
   padding: 24px 16px;
   overflow: auto;
   color: var(--ink);
-}
-html[data-landing-night="true"] .welcome {
-  --bg: #0c1117;
-  --ink: #e6edf3;
-  --muted: #93a1ae;
-  --soft: #15202b;
-  --soft-ink: #8fc1ea;
-  --accent: #5fa3db;
-  background: rgba(8, 13, 20, 0.58);
 }
 .welcome .inner {
   max-width: 440px;
