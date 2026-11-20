@@ -7,9 +7,14 @@
 // V0.2, behind `Transcriber`. V0.2's limits: 40 recordings a person a day,
 // 200 a city a day, one running for each person, four in all.
 //
+// Soniox documents no balance in its API, so the key is probed with the list
+// of its models, which costs nothing and needs the key: GET <base>/v1/models
+// (https://docs.soniox.com/stt/api-reference/models/get_models). A 402 from a
+// real call still marks the key empty.
+//
 //   stt/start  { ref? | audio?, mime?, lang? } → { job }
 //   stt/get    { job } → { done, failed?, text?, tokens? }
-//   stt/state  {} → { key, at, from, provider, model }    (coordinators)
+//   stt/state  { check? } → svc-kit.ts STATE_CALL           (coordinators)
 //   stt/key    { key } → as stt/state                      (coordinators: the city's own key, svc-kit.ts)
 
 import { randomBytes } from "node:crypto";
@@ -22,22 +27,22 @@ import {
   Allowance,
   asFailure,
   asObject,
-  cityKeys,
-  followKey,
+  bearerProber,
   int,
   isWho,
   KEY_CALL,
-  KeyState,
+  type KeyState,
   type KeyStore,
+  keyCalls,
   operatedCity,
+  type Prober,
   ProviderError,
-  probeKey,
+  probeMsField,
   providerJson,
-  readKey,
   STATE_CALL,
-  setKey,
   timedFetch,
   type Who,
+  watchKey,
   whoField,
 } from "./svc-kit.ts";
 
@@ -62,6 +67,8 @@ export interface Config {
   readonly pollMs: number;
   /** How long a finished job's text is kept for `get`. */
   readonly keepMs: number;
+  /** How often the host asks Soniox about the key on its own; 0: only when a coordinator asks. */
+  readonly probeMs: number;
 }
 
 export const Config = fields<Config>({
@@ -77,6 +84,7 @@ export const Config = fields<Config>({
   waitMs: field.integer(1_000, 86_400_000, 1_800_000),
   pollMs: field.integer(10, 60_000, 3_000),
   keepMs: field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000),
+  probeMs: probeMsField(),
 });
 
 export const description = service({
@@ -233,6 +241,11 @@ export function soniox(
   };
 }
 
+/** Soniox's list of models (GET <base>/v1/models): a 2xx says the key works; Soniox tells no balance there. */
+export function sonioxProber(base: string, fetcher: typeof fetch = fetch): Prober {
+  return bearerProber("Soniox", `${base.replace(/\/$/, "")}/v1/models`, fetcher);
+}
+
 interface Job {
   asker: string;
   done: boolean;
@@ -251,7 +264,7 @@ export interface SttOptions {
   now?: () => number;
   /** Where the city's own key is kept; without one, the `key` call is refused. */
   store?: KeyStore;
-  /** Asks the provider whether the key in use works (probeKey). */
+  /** Asks the provider about the key in use (svc-kit.ts KeyProbe). */
   probe?: () => Promise<void>;
   /** Says who changed the city's key, for the city's log. */
   noted?: (by: string, on: boolean) => void;
@@ -282,25 +295,16 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
   const calls = provider(
     description,
     {
-      async state(input, ctx) {
-        if (!is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
-        if (input.check === true) await opts.probe?.();
-        return { ...keys.get(), provider: transcriber.provider, model: transcriber.model };
-      },
-      async key(input, ctx) {
-        const k = {
-          service: "stt",
-          keys,
-          store: opts.store,
-          ...(opts.probe ? { probe: opts.probe } : {}),
-          ...(opts.noted ? { noted: opts.noted } : {}),
-        };
-        return {
-          ...(await setKey(k, input, ctx.asker, is(ctx.asker, "coordinator"))),
-          provider: transcriber.provider,
-          model: transcriber.model,
-        };
-      },
+      ...keyCalls({
+        service: "stt",
+        keys,
+        store: opts.store,
+        provider: transcriber.provider,
+        model: transcriber.model,
+        is,
+        ...(opts.probe ? { probe: opts.probe } : {}),
+        ...(opts.noted ? { noted: opts.noted } : {}),
+      }),
       async get(input, ctx) {
         const asker = ctx.asker ?? "";
         prune();
@@ -368,12 +372,14 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
 
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
-  const keys = new KeyState(readKey(config.keyEnv));
   const root = ctx.records.storage.root;
-  const store = cityKeys(root, city);
-  keys.setOwn(store.read(name));
-  followKey(ctx, name, keys, store);
-  if (keys.key === undefined) ctx.logger(name).warn("no key in %s: only coordinators see the service, to read its state", config.keyEnv);
+  const { keys, store, probe } = watchKey(ctx, name, {
+    keyEnv: config.keyEnv,
+    probeMs: config.probeMs,
+    prober: sonioxProber(config.base),
+    root,
+    city,
+  });
   ctx.svc.provide(
     city,
     sttProvider({
@@ -392,7 +398,7 @@ export function apply(ctx: Context, config: Config): void {
       },
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,
-      probe: () => probeKey(keys, "Soniox", `${config.base.replace(/\/$/, "")}/v1/models`, fetch, 15_000),
+      probe: () => probe.now(),
       noted: (by, on) => void ctx.cities.put("pol/keys", name, { by, on }),
     }),
   );

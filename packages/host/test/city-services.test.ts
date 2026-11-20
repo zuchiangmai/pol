@@ -4,13 +4,14 @@
 // a fake in each service's own test.
 
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, audit, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/cli";
 import { authorize, Cid, callService, fromHex, listServices, RAW, secretKeySigner } from "@pol/zu";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { currentRecords } from "../src/plugins/sola-intake.ts";
 
 let dir: string;
@@ -79,7 +80,7 @@ test("ai with a key, open to anyone: listed and called through zu-svc; its state
   process.env.POL_TEST_AI_KEY = "sk-test-not-real";
   const city = await start([
     { op: "disabled", id: "ai", disabled: false },
-    { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY", who: "anyone" } },
+    { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY", who: "anyone", probeMs: 0 } },
   ]);
   expect(
     host?.ctx
@@ -94,17 +95,52 @@ test("ai with a key, open to anyone: listed and called through zu-svc; its state
 test("ai without a key: not listed for anyone but coordinators", async () => {
   await start([
     { op: "disabled", id: "ai", disabled: false },
-    { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY" } },
+    { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY", probeMs: 0 } },
   ]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
   await expect(callService(origin, "ai", "chat", { messages: [] })).rejects.toMatchObject({ status: 401 });
+});
+
+test("ai asks its provider about the key as it loads, with the key from the environment; probeMs 0 does not", async () => {
+  const asked: string[] = [];
+  const provider = createHttpServer((req, res) => {
+    asked.push(`${req.method} ${req.url} ${req.headers.authorization === "Bearer sk-test-not-real" ? "key" : "no key"}`);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ is_available: true, balance_infos: [{ currency: "USD", total_balance: "3.50" }] }));
+  });
+  await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
+  try {
+    const address = provider.address();
+    const base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+    process.env.POL_TEST_AI_KEY = "sk-test-not-real";
+    const city = await start([
+      { op: "disabled", id: "ai", disabled: false },
+      { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY", base } },
+    ]);
+    await vi.waitFor(() => expect(asked).toEqual(["GET /user/balance key"]));
+    const ai = host?.ctx.get("svc")?.services.get(city, "ai");
+    // The state is for coordinators; no one here holds that office.
+    await expect(ai?.call("state", {}, { to: city })).rejects.toMatchObject({ word: "deny" });
+    await host?.dispose();
+    host = undefined;
+    rmSync(dir, { recursive: true, force: true });
+
+    await start([
+      { op: "disabled", id: "ai", disabled: false },
+      { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY", base, probeMs: 0 } },
+    ]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(asked).toHaveLength(1);
+  } finally {
+    provider.close();
+  }
 });
 
 test("stt reads blobs from the host's own store: one it does not hold is gone", async () => {
   process.env.POL_TEST_STT_KEY = "snx-test-not-real";
   await start([
     { op: "disabled", id: "stt", disabled: false },
-    { op: "config", id: "stt", config: { keyEnv: "POL_TEST_STT_KEY", who: "anyone" } },
+    { op: "config", id: "stt", config: { keyEnv: "POL_TEST_STT_KEY", who: "anyone", probeMs: 0 } },
   ]);
   expect(Object.keys((await listServices(origin)).svcs)).toEqual(["stt"]);
   const ref = Cid.of(RAW, new TextEncoder().encode("not held"));

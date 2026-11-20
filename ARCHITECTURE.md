@@ -252,8 +252,8 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 | 服务 | 谁能调 | 请求 | 回答 | 配置字段 |
 |---|---|---|---|---|
-| `ai` | 居民（`who`）；`state` 只给协调者 | `chat { messages: [{ role, content, tool_calls?, tool_call_id? }], json?, max?, think?, tools? }` | `{ text, calls?, model, tokens, cut }` | `base`、`model`（默认 DeepSeek、`deepseek-flash`，同 V0.2）、`keyEnv`（`DEEPSEEK_API_KEY`）、`who`、`perDay`（30）、`cityPerDay`（200）、`maxTokens`、`defaultTokens`、`maxChars`（80000）、`maxMessages`（60）、`running`（4）、`timeoutMs` |
-| `stt` | 居民；`get` 只给开始这件活的人 | `start { ref?: CID \| audio?: bytes, mime?, lang? }`；`get { job }` | `{ job }`；`{ done, failed?, text?, tokens?: [{ text, start, end, speaker? }] }`（毫秒） | `base`、`model`（Soniox、`stt-async-v5`）、`keyEnv`（`SONIOX_API_KEY`）、`who`、`langs`（zh、en）、`perDay`（40）、`cityPerDay`（200）、`running`（4）、`maxBytes`、`waitMs`、`pollMs`、`keepMs` |
+| `ai` | 居民（`who`）；`state` 只给协调者 | `chat { messages: [{ role, content, tool_calls?, tool_call_id? }], json?, max?, think?, tools? }` | `{ text, calls?, model, tokens, cut }` | `base`、`model`（默认 DeepSeek、`deepseek-flash`，同 V0.2）、`keyEnv`（`DEEPSEEK_API_KEY`）、`who`、`perDay`（30）、`cityPerDay`（200）、`maxTokens`、`defaultTokens`、`maxChars`（80000）、`maxMessages`（60）、`running`（4）、`timeoutMs`、`probeMs`（1 小时） |
+| `stt` | 居民；`get` 只给开始这件活的人 | `start { ref?: CID \| audio?: bytes, mime?, lang? }`；`get { job }` | `{ job }`；`{ done, failed?, text?, tokens?: [{ text, start, end, speaker? }] }`（毫秒） | `base`、`model`（Soniox、`stt-async-v5`）、`keyEnv`（`SONIOX_API_KEY`）、`who`、`langs`（zh、en）、`perDay`（40）、`cityPerDay`（200）、`running`（4）、`maxBytes`、`waitMs`、`pollMs`、`keepMs`、`probeMs`（1 小时） |
 | `link` | 居民 | `card { url }` | `{ url, kind, title, desc, site, image }` | `who`、`perMinute`（30）、`running`（6）、`maxBytes`（512 KB）、`timeoutMs`（15 秒）、`cacheMs`（10 分钟） |
 | `shot` | 居民；`get` 只给开始这件活的人 | `start { url, width?, height?, full? }`；`get { job }` | `{ job }`；`{ done, err?, failed?, ref?: CID, mime?, size?, width?, height?, url?, at? }`（图是主机的 blob） | `browser`（无头浏览器的路径，打开时必填）、`sandbox`（开）、`who`、`perMinute`（5）、`perDay`（60）、`cityPerDay`（600）、`running`（2）、`width`×`height`（1280×800）、`maxWidth`、`maxHeight`、`fullMax`（8000）、`format`（jpeg）、`quality`（80）、`maxBytes`（4 MB）、`netBytes`（64 MB）、`timeoutMs`（30 秒）、`settleMs`、`cacheMs`（6 小时）、`keepMs`（1 天） |
 | `geo` | 任何人 | `find { q, lang? }` | `{ items: [{ label, place }] }` | `base`（Photon）、`who`、`perMinute`（60）、`anonymousPerMinute`（600）、`limit`（6）、`timeoutMs`、`cacheMs` |
@@ -261,13 +261,15 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `sola` | `state`、`pull`：居民；`code`、`login`、`logout`：协调者；`push`、`cancel`：协调者和策展人 | `code { email }`、`login { email, code }`、`push { group, event: { title, start, end?, about?, tz?, kind?, url?, venue?, image? }, id? }`、`cancel { id }`、`pull { group, from?, to? }` | `state`：`{ on, broken, account? }`；`login`：`{ account }`；`push`：`{ id, url, status }`；`pull`：`{ events }` | `base`、`web`、`who`、`timeoutMs`、`auto`（自动收入，默认关）、`pullMs`（10 分钟）、`maxNew`（60） |
 
 - **钥匙**：服务商的钥匙从主机的环境变量读，变量名是这一行的 `keyEnv`。配置会被 `pol --dump` 打印，环境变量不会。钥匙不从记录读，不进日志，不出现在回答里。城自己的钥匙（协调者在大使馆配的，或升级从 V0.2 带过来的）存在主机数据目录的 `svc-keys/<城>.json`（`svc-kit.ts` 的 `cityKeys`，只有主机能读），有就先用它。别的插件改了这个文件里某一项服务的钥匙，发运行事件 `svc/key`（只带服务名），那一行当场换上，不等重启。
-- **没有钥匙**：服务照样加载，但只列给协调者；`state` 回 `missing`，别的调用回 `busy` 并说没配钥匙。居民的设备上这项服务不出现，「服务」页显示不可用。服务商拒了钥匙（401）记成 `invalid`，没有余额（402）记成 `empty`。
+- **没有钥匙**：服务照样加载，但只列给协调者；`state` 回 `missing`，别的调用回 `busy` 并说没配钥匙。居民的设备上这项服务不出现，「服务」页显示不可用。
+- **钥匙的状态**：要钥匙的服务都有 `state`（协调者）和 `key` 两个调用，回答是同一个形状，定义在 `svc-kit.ts`（`STATE_CALL`、`KeyReport`）：`key` 是一个词：`ok`、`missing`、`invalid`（服务商拒了，401、403）、`empty`（没有余额，402，或服务商说付不了）、`unknown`（还没问过）、`unreachable`（上次问时连不上；已经是 `invalid`、`empty` 的不改）；`at` 是服务商上次这样说的时刻；`from` 是 `city`（城自己的）、`host`（主机环境变量）或空；`provider`、`model`；`probed` 是主机上次自己去问的时刻；`balance` 是服务商说的余额，十进制数字写成字符串（`"110.00"`：数据模型没有浮点数，服务商自己的写法原样留着），`currency` 是 ISO 4217 的三个字母；`failed { word, status, at }` 是上次失败的调用或探测：svc.md 的词、服务商的 HTTP 状态（连不上是 0）、时刻。回答里没有钥匙，也没有钥匙的前缀或指纹：状态挂在正在用的钥匙旁边，换钥匙就从头记起，用不着说它属于哪把钥匙。真的调用遇到 401、402 照样改这个状态。
+- **探测**：每一行只给出「怎么问自己的服务商」（`Prober`：`ai` 问 DeepSeek 的余额 `GET /user/balance`，`stt` 问 Soniox 的模型表 `GET /v1/models`，Soniox 的接口不给余额），什么时候问由 `svc-kit.ts` 的 `KeyProbe` 管：这一行加载时、城的钥匙换了时（`key` 调用、`svc/key` 事件）、协调者要查时（`state { check: true }`），和每 `probeMs`（默认 1 小时，上下浮动十分之一；`0` 是不自己问，只在协调者要查时问；不足一分钟的在加载时报错）。一次探测最多 15 秒，同时只有一次，不挡居民的调用；这一行卸下，计时器跟着撤。日志只写服务商和状态码。几种服务的状态由设备一个一个问（大使馆就是这样），主机不另给一张总表。
 - **用量**：按人按天、按城按天，记在内存里，主机重启就清零，和 V0.2 一样。超了回 `full`；服务商连不上、太忙、出错回 `busy`。
 - **Social Layer 的登录**：令牌存在主机的数据目录 `sola/<城>.json`，只有主机能读。
 - **Social Layer 的自动收入**（`src/plugins/sola-intake.ts`，V0.2 的 `solaauto.py`）：`auto` 打开时，主机每 `pullMs` 一轮，对能审的人交给本城的每个组（算数的 `sola/auto` 里最新的一条开着、`key` 是本城的 DID，且本城还订着这个组：算数的 `sola/follow` 里最新的一条开着），读 Social Layer 的公开列表（不用钥匙），以城的钥匙签 `ev/event`（城写给城，键 `sola-<那边的编号>`），那边改了、取消了跟着改，每轮的结果签进 `sola/host`。这是主机替城签的第三样，和开放准入、城的名字同类：签的是能审的人定下的事。授权和订阅按签的那一刻判（zumind 0152）：签的时候签名人是策展人或协调者，才算数；「那一刻」看城的治理链上 `at` 不晚于这一条的那些记录叠出来的职位（`@pol/zu` 的 `officeTerms`、`heldAt`；主机读 `ctx.cities.terms`，设备读 `ctx.city` 视图的 `terms`，`kinds/events.ts` 的 `reviewerAt`）。之后卸任不影响它，直到签的时候能审的人签一条更新的把它关掉，或者授权人撤回；签的时候不能审的人签的，以后被任命也不算。看到的样子存在 `sola/<城>.intake.json`。授权关掉、本城不再订这个组时不再签，收进来的那几场也不再进日历（`kinds/events.ts` 的 `takenInNow`）；授权人卸任不算。把城的活动送出去仍由能审的人的设备做。
 - **设备一面**：见「能力 seam」的「应用怎样调一种服务」。
 - **链接截图**（`shot`，V0.2 的 `shot.py`）：每张图起一个无头浏览器（`src/shot-chrome.ts`，经 DevTools 协议的管道驱动），它只能经本机的一道闸出网（`src/shot-gate.ts`，127.0.0.1 上的 HTTP 代理）：闸对每一个请求只放 80、443 端口和公网地址，连的是查过的地址。图存成 blob，没有记录引用的过 `keepMs` 丢掉。
-- **还缺的**：按链接代取图片、AI 画纪念章（OpenRouter）、钥匙余额的定时探测没有搬过来。
+- **还缺的**：按链接代取图片、AI 画纪念章（OpenRouter）没有搬过来。
 
 ### garden：居民在城里的空间
 

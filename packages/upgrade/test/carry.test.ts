@@ -145,9 +145,9 @@ test("on the host: the city's keys and login carried before the passes, ai follo
           { op: "config", id: "records", config: { data } },
           { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, admit: "manual" } },
           // No key in the environment: the service is open to anyone only once the city has its own.
-          { op: "config", id: "ai", config: { keyEnv: "POL_TEST_NO_SUCH_KEY", who: "anyone" } },
+          { op: "config", id: "ai", config: { keyEnv: "POL_TEST_NO_SUCH_KEY", who: "anyone", probeMs: 0 } },
           { op: "disabled", id: "ai", disabled: false },
-          { op: "config", id: "stt", config: { keyEnv: "POL_TEST_NO_SUCH_KEY", who: "anyone" } },
+          { op: "config", id: "stt", config: { keyEnv: "POL_TEST_NO_SUCH_KEY", who: "anyone", probeMs: 0 } },
           { op: "disabled", id: "stt", disabled: false },
           { op: "disabled", id: "sola", disabled: false },
           {

@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.25 — 2026-11-21
+
+- 要钥匙的服务（`ai`、`stt`）的 `state`、`key` 回答同一个形状（`svc-kit.ts` 的 `STATE_CALL`、`KeyReport`），原来的 `key`、`at`、`from`、`provider`、`model` 照旧，多了 `probed`（主机上次自己去问的时刻）、`balance`（服务商说的余额，十进制字符串）、`currency`（ISO 4217）、`failed { word, status, at }`（上次失败的调用或探测）；`key` 多一个词 `unreachable`（问的时候连不上服务商，不把好钥匙改成 `invalid`）。不带钥匙、前缀或指纹。
+- 钥匙的探测：每一行给出 `Prober`（`ai` 问 DeepSeek 的 `GET /user/balance`，`stt` 问 Soniox 的 `GET /v1/models`），`KeyProbe` 在加载时、钥匙换了时、协调者 `state { check: true }` 时和每 `probeMs` 问一次（新配置字段，默认 1 小时，上下浮动十分之一，`0` 是只在协调者要查时问，不足一分钟的加载时报错）；一次最多 15 秒，同时只有一次，不挡居民的调用，卸下这一行计时器就撤。原来的 `probeKey` 由它代替。
+
 ## 0.2.24 — 2026-11-20
 
 - 新的城的服务 `shot`（`src/plugins/shot.ts`）：给链接的页面拍一张图，做链接卡片的封面（V0.2 的 `shot.py`）。`shot/start { url, width?, height?, full? } → { job }`，`shot/get { job } → { done, err?, failed?, ref?, mime?, size?, width?, height?, url?, at? }`；图存成主机的 blob，按 CID 交出（`ref`），`rasl` 当场就能取；没有记录引用的图过 `keepMs`（1 天）丢掉，在 `<数据目录>/shot/` 每张图一个记号，重启照样算。同一个网址、同一尺寸 `cacheMs`（6 小时）内直接给上一张，不算用量。默认给居民，每人每分钟 5 张、每天 60 张，全城每天 600 张，全城同时 2 个浏览器、每人 1 个。

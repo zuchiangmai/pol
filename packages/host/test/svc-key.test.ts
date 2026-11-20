@@ -26,7 +26,7 @@ test("a service follows the key another plugin writes for it, and stops once unl
   const store = cityKeys(dir, "did:zu:cccccccccccccccccccccccc");
   const keys = new KeyState(undefined);
   const fiber = await root.plugin({ name: "follower", apply: (ctx: Context) => followKey(ctx, "ai", keys, store) });
-  expect(keys.get()).toEqual({ key: "missing", at: 0, from: "" });
+  expect(keys.get()).toEqual({ key: "missing", at: 0, from: "", probed: 0 });
 
   store.write("stt", "sk-other");
   root.emit("svc/key", "stt");
@@ -35,7 +35,7 @@ test("a service follows the key another plugin writes for it, and stops once unl
   store.write("ai", "sk-city");
   root.emit("svc/key", "ai");
   expect(keys.key).toBe("sk-city");
-  expect(keys.get()).toEqual({ key: "unknown", at: 0, from: "city" });
+  expect(keys.get()).toEqual({ key: "unknown", at: 0, from: "city", probed: 0 });
   expect(statSync(join(dir, "svc-keys", "did_zu_cccccccccccccccccccccccc.json")).mode & 0o777).toBe(0o600);
 
   await fiber.dispose();

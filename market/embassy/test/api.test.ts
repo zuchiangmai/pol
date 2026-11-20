@@ -327,6 +327,9 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
       },
       stt: async (call, input) => {
         asked.push(["stt", call, input]);
+        // The host could not reach Soniox when asked to check (svc-kit.ts: a word of its own, the probe's time).
+        if ((input as { check?: boolean }).check)
+          return { key: "unreachable", at: 9, from: "host", probed: 9, provider: "Soniox", model: "x" };
         return { key: "unknown", at: 0, from: "host", provider: "Soniox", model: "x" };
       },
     },
@@ -343,6 +346,7 @@ test("a coordinator reads the state of the city's keyed services, sets a key the
   expect(asked).toContainEqual(["ai", "key", { key: "sk-city" }]);
   await api.probeKey("soniox");
   expect(asked.at(-1)).toEqual(["stt", "state", { check: true }]);
+  expect(api.keys().soniox).toEqual({ state: "unreachable", at: 9, from: "host" });
   // The city logs who changed which key (pol/keys, signed by the city's host), never the key.
   device.seed(CITY, { type: "pol/keys", key: "ai", to: CITY, body: { by: ADA, on: true } });
   await apiOf(device);
