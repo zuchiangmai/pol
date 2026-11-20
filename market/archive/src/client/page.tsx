@@ -1,0 +1,483 @@
+/* 档案馆的页面。记录变了、换了城，只重画变了的那几块；添加框里写了一半的字、评论、搜索框里的字、正在改的标题都留着。
+   首页是一张列表（home.tsx）：有素材的活动和这座城的专题同一种行，按月分组，顶上搜索素材和转写稿。
+   一场活动、一个专题是同一种页面（这里的 Channel 画页头，sections.tsx 按种类分节）。一件素材（block.tsx）、一个人的页面（person.tsx）照旧。
+   样子照这座城别的应用：同一条顶栏、同一套按钮和分段、同一种卡片。
+   Every component here is given props and nothing else: the archive, how the person looks and what people are called
+   as hooks (useArchive, usePref, useNames), the standard kit (useApps, useFile, go, toast), the actions, and `t` for
+   档案馆's words. The five sheets and the add sheet are opened and closed by this page's state. */
+import { Chevron } from "@pol/ui-kit/chevron";
+import { zoneSuffix } from "@pol/ui-kit/zone-picker";
+import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Archive, Block, Chan } from "../model.ts";
+import { type AddApi, AddSheet } from "./add.tsx";
+import { cityFor, designOf } from "./ai.ts";
+import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
+import type { ArchiveFace, ArchiveProps, Names, T } from "./face.ts";
+import { Home, KindIcon } from "./home.tsx";
+import { hourOf, wall, weekday, zoneOk } from "./lib/ev.ts";
+import { CityMark, DateTile, Editable, Meta, PlusIcon } from "./parts.tsx";
+import { Person } from "./person.tsx";
+import { ChanBody } from "./sections.tsx";
+import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
+import { type TidyApi, TidyFooter } from "./tidy.tsx";
+import "./archive.css";
+
+const ID = /^[0-9a-f]{64}$/;
+const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
+
+const TopicTile = (): ReactNode => (
+  <span className="ar-datetile topic">
+    <KindIcon k="shelf" />
+  </span>
+);
+
+export function ArchivePage(props: ArchiveProps): ReactNode {
+  const { useArchive, usePref, useNames, useApps, useFile, go, toast, sub, t } = props;
+  const w = useArchive((a) => a);
+  const pref = usePref((p) => p);
+  const names = useNames((n) => n);
+  // The app's name as the city calls it, as on its tile.
+  const title = useApps((apps) => apps.find((a) => a.name === "archive")?.title ?? "archive");
+  const parts = (sub || "").split("/");
+  /* 像 Are.na：从一场活动、一个专题里点开一件素材，是在那一页里看它 */
+  const inChan = parts[0] === "c" && parts[2] === "b" && ID.test(parts[1] ?? "") ? (parts[1] ?? "") : "";
+  const kind = inChan ? "b" : (parts[0] ?? "");
+  const id = inChan ? (parts[3] ?? "") : (parts[1] ?? "");
+  /* 最上一层是首页：左上角回桌面。再往里一层（一场、一件、一个人），左上角是返回 */
+  const root = !kind;
+  /* 换了一页：从顶上看起（回到原来滚到的地方是外壳的事） */
+  const frame = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (frame.current) frame.current.scrollTop = 0;
+  }, [sub]);
+
+  /* 返回：点进来的，退一步回到原处（滚到的地方还在）；直接打开的（分享来的链接），换成上一级 */
+  const back = (): void => {
+    if (props.came()) {
+      props.back();
+      return;
+    }
+    const first = kind === "b" ? w.blocks.get(id)?.in[0]?.chan : "";
+    go(inChan ? `/archive/c/${inChan}` : first ? `/archive/c/${first}` : "/archive");
+  };
+  const backRef = useRef(back);
+  backRef.current = back;
+
+  /* 开着的纸：添加素材（托盘在纸里），或者五张纸里的一张 */
+  const [adding, setAdding] = useState<{ readonly dest: string; readonly n: number } | null>(null);
+  const [sheet, setSheet] = useState<SheetAsk | null>(null);
+  const over = useRef(false);
+  over.current = !!adding || !!sheet;
+  const ask: Ask = (s) => setSheet(s);
+
+  /* Esc：在输入框里不交给桌面（不然一按就回了桌面，写了一半的字也没了）：搜索框里有字照常清空，别的停下不写；
+     里面一层退一步，像 Are.na 关掉一件素材；最上一层才交给桌面回桌面。纸开着时由纸自己管 */
+  const rootRef = useRef(root);
+  rootRef.current = root;
+  const { keys } = props;
+  useEffect(
+    () =>
+      keys((e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || over.current) return;
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest(".ui-sheet")) return;
+        const field = target?.closest("input, textarea, select, [contenteditable]");
+        if (field) {
+          e.stopPropagation();
+          if (!(field instanceof HTMLInputElement && field.type === "search" && field.value) && field instanceof HTMLElement) field.blur();
+          return;
+        }
+        if (rootRef.current) return;
+        e.preventDefault();
+        backRef.current();
+      }),
+    [keys],
+  );
+  /* 点的正是刚才来的那一页（素材页上那个频道、频道页上的作者）：当成返回，回到原处，历史也不越叠越长 */
+  const toFrom = (e: MouseEvent<HTMLDivElement>): void => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+    const from = props.came();
+    if (a && !a.getAttribute("target") && from && a.getAttribute("href") === from) {
+      e.preventDefault();
+      props.back();
+    }
+  };
+
+  /* 「选择」的时候底边是选择那一条，「添加素材」那个粘在底边的键让开 */
+  const [picking, setPicking] = useState(false);
+  const minutesOk: MinutesOk = (chanId) => {
+    const d = designOf(w, chanId, t);
+    return d.on || d.off !== null;
+  };
+  /* 每一页按地址起 key：换到别的活动、专题、素材，整页重来，不把上一页正在改的字段带过去 */
+  const c = w.here;
+  const onNew = (): void => ask({ kind: "channel" });
+  const page =
+    kind === "c" ? (
+      <Channel
+        key={`c/${id}`}
+        w={w}
+        id={id}
+        names={names}
+        ask={ask}
+        setPicking={setPicking}
+        minutesOk={minutesOk}
+        face={props}
+        useFile={useFile}
+        t={t}
+      />
+    ) : kind === "b" ? (
+      <BlockPage
+        key={`b/${id}`}
+        w={w}
+        id={id}
+        inChan={inChan}
+        names={names}
+        back={back}
+        ask={ask}
+        minutesOk={minutesOk}
+        face={props}
+        go={go}
+        toast={toast}
+        useFile={useFile}
+        t={t}
+      />
+    ) : kind === "u" ? (
+      <Person
+        key={`u/${id}`}
+        w={w}
+        id={id}
+        pref={pref}
+        setPref={(k, v) => void props.setPref(k, v).catch(() => undefined)}
+        onNew={onNew}
+        names={names}
+        useFile={useFile}
+        t={t}
+      />
+    ) : (
+      <Home key="home" w={w} canNew={!c || !!c.member} typed={props.typed} onNew={onNew} useFile={useFile} t={t} />
+    );
+  /* 「添加素材」（#489 的那张纸）：首页、活动页、专题页上都有，能往某处添加的人才有；
+     在一场、一个专题里点的，去处就是这里（能往这里添加的话）。电脑上在顶栏右边，手机上粘在底边。一件素材的页上没有 */
+  const chan = kind === "c" ? w.chans.get(id) : undefined;
+  const addHere = chan?.may.add ? chan.id : undefined;
+  const canAddSome = w.dests.some((d) => d.open);
+  const add =
+    kind !== "b" && kind !== "u" && (addHere || canAddSome)
+      ? () => setAdding((was) => ({ dest: addHere ?? "", n: (was?.n ?? 0) + 1 }))
+      : null;
+  /* 顶栏和别的应用一样：左上角、应用名、在哪座城，右边是这里最常做的事。应用名不是链接：点标题不会把人送回首页 */
+  /* 顶栏放不下（窄屏、长的语言）时，「添加素材」只留加号：量实际宽度，不按语言猜 */
+  const bar = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const b = bar.current;
+    if (!b) return undefined;
+    /* 先让每一样都按本来的宽度排（measure），放不下才收起「添加素材」的字；应用名和城名宁可不截断 */
+    const fit = (): void => {
+      b.classList.remove("tight");
+      b.classList.add("measure");
+      const tight = b.scrollWidth > b.clientWidth + 1;
+      b.classList.remove("measure");
+      b.classList.toggle("tight", tight);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [c?.id, c?.name, root, !!add]);
+
+  const addApi: AddApi = useMemo(
+    () => ({
+      dests: (keep) => w.dests.filter((d) => d.open || d.id === keep),
+      have: (chanId) => {
+        const x = w.chans.get(chanId);
+        if (!x) return [];
+        return x.list
+          .map((k) => (k.block !== undefined ? w.blocks.get(k.block) : undefined))
+          .filter((b): b is Block => !!b && b.kind === "link" && b.may.see)
+          .map((b) => b.url);
+      },
+      card: props.card,
+      addItem: props.add,
+      me: w.me,
+      people: (chanId) => {
+        const x = w.chans.get(chanId);
+        return named([...new Set([w.me, ...(x && x.city !== "" ? w.residents : [])].filter((p) => p !== ""))], w.me, names);
+      },
+      sharerName: (s) => sharerName(s, names),
+      preview: props.preview,
+      unpreview: props.unpreview,
+    }),
+    [w, names, props.card, props.add, props.preview, props.unpreview],
+  );
+  const tidyApi: TidyApi = {
+    on: pref.tidy !== false,
+    setOn: (on) => void props.setPref("tidy", on).catch(() => undefined),
+    able: (dest) => {
+      const city = cityFor(w, dest);
+      return city !== "" && w.residents.includes(w.me) && city === w.ai;
+    },
+    run: (dest, items, texts, ok) => props.tidy(cityFor(w, dest), items, texts, ok),
+    firstPage: props.firstPage,
+  };
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on a link inside the archive, heard on its way up
+    <div className="frame ar-frame" ref={frame} onClick={toFrom}>
+      <header className="ar-bar" ref={bar}>
+        {root ? (
+          <button type="button" className="home" data-home="" aria-label={t("返回桌面")}>
+            <Chevron />
+          </button>
+        ) : (
+          <button type="button" className="home ghost" aria-label={t("返回", { $ctx: "按钮：回到上一页" })} onClick={back}>
+            <Chevron />
+          </button>
+        )}
+        <h1>{title}</h1>
+        {c ? (
+          <span className="ar-city">
+            <CityMark c={c} size={18} />
+            {c.name}
+          </span>
+        ) : null}
+        <span className="grow" />
+        {add ? (
+          <button type="button" className="ar-add-b" data-add={addHere || ""} onClick={add}>
+            <PlusIcon />
+            <span>{t("添加素材")}</span>
+          </button>
+        ) : null}
+      </header>
+      <div className={add && !picking ? "ar has-fab" : "ar"}>
+        {page}
+        {add && !picking ? (
+          <div className="ar-fab">
+            <button type="button" className="btn primary" data-add={addHere || ""} onClick={add}>
+              <PlusIcon />
+              {t("添加素材")}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {adding ? (
+        <AddSheet
+          key={adding.n}
+          api={addApi}
+          dest={adding.dest}
+          onClose={() => setAdding(null)}
+          onSee={(to) => {
+            setAdding(null);
+            go(`/archive/c/${to}`);
+          }}
+          footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
+          t={t}
+        />
+      ) : null}
+      <Sheets open={sheet} w={w} names={names} face={props} close={() => setSheet(null)} go={go} toast={toast} t={t} />
+    </div>
+  );
+}
+
+/* 仅协调者可添加的专题里能放整场活动、整个专题：手上有这样的专题时，页上多一个「收入专题」 */
+const setsOf = (w: Archive): Chan[] => [...w.chans.values()].filter((x) => x.kind === "set" && x.may.add);
+
+/* 一场活动、一个专题（同一种页面）。页头：日期小块（专题是记号）、名称、一行（活动：周几、时刻、地点；专题：「专题」、谁能添加、主人）；
+   活动的长简介不摆在这里（去「活动页面」看），专题的简介照旧，主人能改。下面按种类分节（sections.tsx）。
+   「选择」（制作海报、生成纪要）、已隐藏、不公开的锁、主人改名改简介、改谁能添加、「收入专题」都在 */
+function Channel({
+  w,
+  id,
+  names,
+  ask,
+  setPicking,
+  minutesOk,
+  face,
+  useFile,
+  t,
+}: {
+  readonly w: Archive;
+  readonly id: string;
+  readonly names: Names;
+  readonly ask: Ask;
+  readonly setPicking: (on: boolean) => void;
+  readonly minutesOk: MinutesOk;
+  readonly face: Pick<ArchiveFace, "edit" | "setStatus"> & Pick<ArchiveProps, "toast">;
+  readonly useFile: ArchiveProps["useFile"];
+  readonly t: T;
+}): ReactNode {
+  /* 选：选几件素材做成海报、纪要。null 是没在选 */
+  const [sel, setSelState] = useState<ReadonlySet<string> | null>(null);
+  const setSel = (v: ReadonlySet<string> | null): void => {
+    setSelState(v);
+    setPicking(!!v);
+  };
+  useEffect(() => () => setPicking(false), []);
+  const c = w.chans.get(id);
+  if (!c) return <p className="ar-none">{ID.test(id) ? t("正在载入…") : t("活动或专题不存在")}</p>;
+  const e = c.kind === "event" ? c.ev : undefined;
+  const mine = c.by === w.me && !e;
+  const add = c.may.add;
+  const save =
+    (key: string) =>
+    async (v: string): Promise<boolean | string> => {
+      try {
+        await face.edit("c", c.id, key, v);
+        return true;
+      } catch (x) {
+        return said(x);
+      }
+    };
+  const run = (fn: () => Promise<void>) => async (): Promise<void> => {
+    try {
+      await fn();
+    } catch (x) {
+      face.toast(said(x), true);
+    }
+  };
+  const inSets = c.in.map((x) => w.chans.get(x.chan)).filter((s): s is Chan => !!s);
+  const pick = sel
+    ? (bid: string) => {
+        const n = new Set(sel);
+        if (n.has(bid)) n.delete(bid);
+        else n.add(bid);
+        setSel(n);
+      }
+    : undefined;
+  const blocks = c.list.map((x) => (x.block !== undefined ? w.blocks.get(x.block) : undefined)).filter((b): b is Block => !!b && b.may.see);
+  const hidden = blocks.filter((b) => b.state === "hide").length;
+  const who = c.kind === "set" ? t("仅协调者可添加") : c.status === "open" ? t("所有人可添加") : t("仅创建者可添加");
+  const title = mine ? (
+    <Editable
+      as="span"
+      className="ar-title-in"
+      data-edit="title"
+      value={c.title}
+      onSave={save("title")}
+      ph={t("专题名称")}
+      max={80}
+      t={t}
+    />
+  ) : (
+    c.title || t("未命名")
+  );
+  /* 活动：周几、时刻（活动所在地的）、地点. The time is in the event's zone, followed by (GMT…) when the device's differs, as 活动 writes it */
+  const at = e ? wall(e.start, e.tz) : null;
+  const meta = (
+    <Meta
+      items={
+        e && at
+          ? [
+              `${weekday(at.wd)} ${hourOf(at)}${zoneOk(e.tz) ? zoneSuffix(e.tz, e.start) : ""}`,
+              e.place || null,
+              hidden ? <span className="ar-hid-n">{t("已隐藏 {n}", { n: hidden })}</span> : null,
+            ]
+          : [
+              t("专题"),
+              who,
+              <a href={`/archive/u/${c.by}`}>{names.of(c.by)}</a>,
+              hidden ? <span className="ar-hid-n">{t("已隐藏 {n}", { n: hidden })}</span> : null,
+            ]
+      }
+    />
+  );
+  const about = e ? null : mine ? (
+    <Editable
+      as="p"
+      className="ar-about"
+      data-edit="about"
+      value={c.about}
+      onSave={save("about")}
+      ph={t("专题简介")}
+      max={400}
+      multi
+      t={t}
+    />
+  ) : c.about ? (
+    <p className="ar-about">{c.about}</p>
+  ) : null;
+  const has = blocks.length || c.list.some((x) => x.sub);
+  return (
+    <>
+      <header className="ar-ev-head">
+        {e ? <DateTile e={e} /> : <TopicTile />}
+        <div className="ar-ev-main">
+          <h2 className="ar-title">{title}</h2>
+          <div className="ar-ev-meta">{meta}</div>
+          {inSets.length ? (
+            <div className="ar-ev-meta">
+              {t("收入于")}{" "}
+              {inSets.map((s, i) => (
+                <Fragment key={s.id}>
+                  {i ? t("、", { $ctx: "并列的几个名字之间的分隔号" }) : ""}
+                  <a href={`/archive/c/${s.id}`}>{s.title}</a>
+                </Fragment>
+              ))}
+            </div>
+          ) : null}
+          {about}
+        </div>
+        <div className="ar-ev-act">
+          {e ? (
+            <a className="btn" href={`/events/${c.id}`}>
+              {t("活动页面")}
+            </a>
+          ) : null}
+          {c.kind === "channel" && mine ? (
+            // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more
+            <button className="btn" onClick={run(() => face.setStatus(c.id, c.status === "open" ? "closed" : "open"))}>
+              {c.status === "open" ? t("改为仅本人可添加") : t("改为所有人可添加")}
+            </button>
+          ) : null}
+          {c.kind !== "set" && setsOf(w).length ? (
+            // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
+            <button className="btn" onClick={() => ask({ kind: "connect", target: c.id })}>
+              {t("收入专题")}
+            </button>
+          ) : null}
+          {add && blocks.length ? (
+            // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
+            <button className={`btn${sel ? " on" : ""}`} aria-pressed={!!sel} onClick={() => setSel(sel ? null : new Set())}>
+              {t("选择", { $ctx: "按钮：挑几件素材做成海报、纪要" })}
+            </button>
+          ) : null}
+        </div>
+      </header>
+      <ChanBody w={w} c={c} pick={pick} sel={sel} useFile={useFile} t={t} />
+      {has ? null : <p className="ar-none">{e ? t("本场活动暂无内容") : t("此专题暂无内容")}</p>}
+      {sel ? (
+        <div className="ar-selbar">
+          <span>{t("已选 {n}", { n: sel.size })}</span>
+          <button
+            type="button"
+            className="ar-selgo"
+            disabled={!sel.size}
+            onClick={() => {
+              ask({ kind: "poster", chan: c.id, ids: [...sel] });
+              setSel(null);
+            }}
+          >
+            {t("制作海报")}
+          </button>
+          {minutesOk(c.id) ? (
+            <button
+              type="button"
+              className="ar-selgo"
+              disabled={!sel.size}
+              onClick={() => {
+                ask({ kind: "minutes", chan: c.id, ids: [...sel] });
+                setSel(null);
+              }}
+            >
+              {t("生成纪要")}
+            </button>
+          ) : null}
+          <button type="button" className="ar-selno" onClick={() => setSel(null)}>
+            {t("取消")}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}

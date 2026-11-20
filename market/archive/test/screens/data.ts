@@ -8,7 +8,7 @@
 // upgraded. Who may do what to each is said here as well (MAY, MAY_CHAN), as
 // the app works it out from the city's offices.
 
-import type { ArcBlock, ArcChan, ArcComment, ArcConn, ArcEvent, ArcTape } from "@pol/app-kit/views/archive";
+import type { ArcBlock, ArcChan, ArcComment, ArcConn, ArcEvent, ArcTape } from "../../src/model.ts";
 
 export const NOW = Date.UTC(2026, 10, 18, 12);
 const HOUR = 3_600_000;

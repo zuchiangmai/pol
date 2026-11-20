@@ -1,0 +1,79 @@
+// What 档案馆's registrations hand their components (index.ts): the model's
+// sources as hooks, the model's actions with their refusals said in the
+// person's words, and what the page does on its side, which touches the
+// browser and so is done in the plugin's apply (reading a file, making a
+// picture small, opening a document, a picture's address, the keys of the
+// page, going back in history). Types only.
+
+import type { MainProps, Source } from "@pol/ui";
+import type { Archive, ArchiveModel, ArchivePref, ArcSharer, Block } from "../model.ts";
+import type { Deck } from "./lib/deck.ts";
+import type { Card, IntakeItem } from "./lib/intake.ts";
+import type { TidyItem, TidyResult } from "./lib/tidy.ts";
+
+/** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
+export interface Names {
+  of(did: string): string;
+}
+
+/** An address a picture or a file can be shown by, made from the bytes on this device; let go with `release`. */
+export interface Shown {
+  readonly url: string;
+  release(): void;
+}
+
+export interface ArchiveFace {
+  readonly hooks: { readonly archive: Source<Archive>; readonly pref: Source<ArchivePref>; readonly names: Source<Names> };
+
+  // The model's actions (model.ts), saying what they throw in the person's words.
+  readonly setPref: ArchiveModel["setPref"];
+  readonly newChannel: ArchiveModel["newChannel"];
+  readonly connect: ArchiveModel["connect"];
+  readonly edit: ArchiveModel["edit"];
+  readonly setStatus: ArchiveModel["setStatus"];
+  readonly comment: ArchiveModel["comment"];
+  readonly mark: ArchiveModel["mark"];
+  readonly design: ArchiveModel["design"];
+  /** A link of the person's own with no card yet: asks for its card once; says nothing when there is none. */
+  fillCard(id: string): Promise<void>;
+
+  // What the page does with the model.
+  /** Adds one item of the add sheet's tray: a file read and checked, a picture made small, a link with its card. Its id. */
+  add(chanId: string, item: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string>;
+  /** Adds a text made on the page (minutes), from the blocks it was made of. */
+  addText(chanId: string, title: string, body: string, from: readonly string[], priv: boolean): Promise<string>;
+  /** Adds what a canvas shows (a poster) as a picture, from the blocks it was made of. */
+  addCanvas(chanId: string, canvas: HTMLCanvasElement, title: string, from: readonly string[], priv: boolean): Promise<string>;
+  /** A link's card, asked once a page for each address; null when there is none. */
+  card(url: string): Promise<Card | null>;
+  /** A document block's file, opened to draw its pages. */
+  openDeck(b: Block): Promise<Deck>;
+  /** The words on a file's first page; "" when none can be read. */
+  firstPage(file: File): Promise<string>;
+  /** AI 整理: what the city's design assistant says of the items (titles in the person's language, generic ones, files' names). */
+  tidy(polis: string, items: readonly TidyItem[], texts: ReadonlyMap<string, string>, ok: () => boolean): Promise<TidyResult | null>;
+  /** An address to show a file by; undefined when no one has it. */
+  fileUrl(cid: string, type: string): Promise<Shown | undefined>;
+  /** Whether no one has a file: neither this device nor the city's host. */
+  missing(cid: string, type: string): Promise<boolean>;
+  /** A picture chosen on this device, shown before it is added; let go with `unpreview`. */
+  preview(file: File): string;
+  unpreview(url: string): void;
+  /** Saves what a canvas shows as a PNG file named `name`. */
+  savePng(canvas: HTMLCanvasElement, name: string): void;
+
+  // The page around the archive.
+  /** Hears the page's keys (Esc, the arrows) until what it returns is called. */
+  keys(heard: (e: KeyboardEvent) => void): () => void;
+  /** The address this page was opened from, when it was opened from another of the shell's pages. */
+  came(): string | undefined;
+  /** One step back in history, to the page this one was opened from. */
+  back(): void;
+  /** Where in a recording the address says to stop (its ?t=, in seconds); 0 for none. */
+  at(): number;
+  /** What was typed in the search box, kept while the page is open. */
+  readonly typed: { get(): string; set(text: string): void };
+}
+
+export type ArchiveProps = MainProps<ArchiveFace, "archive">;
+export type T = ArchiveProps["t"];

@@ -19,6 +19,7 @@ export const pageModules = {
   "@pol/ui-theme": () => import("@pol/ui-theme"),
   "@pol/ui-layout": async () => (await import("@pol/ui-layout")).LayoutService,
   "@pol/app-services/client": () => import("@pol/app-services/client"),
+  "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
   "@pol-market/clock/client": () => import("@pol-market/clock/client"),
 } as const satisfies ModuleTable;

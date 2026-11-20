@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+//
+// 档案馆's page, given made-up sources and actions: what a person does on it
+// reaches the actions as the plugin hands them over. An item of the add
+// sheet goes to the place it was opened from; 添加 counts what the typed text
+// would add; 不公开 is off until turned on; a block's visibility, a comment,
+// deleting after asking, a new topic, each goes to its action.
+
+import { act } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as data from "./screens/data.ts";
+
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+
+const { click, page, settle, type, unmount } = await import("./screens/draw.tsx");
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(data.NOW);
+});
+afterEach(async () => {
+  await unmount();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+const added = (asked: unknown[][]) => asked.filter((a) => a[0] === "add");
+
+/** Opens the add sheet from the topic's page. */
+async function addSheet(asked: unknown[][]): Promise<HTMLTextAreaElement> {
+  await page(`c/${data.TOPIC}`, {}, (box) => click(box, ".ar-add-b"), asked);
+  await vi.waitFor(() => expect(document.querySelector(".aa-in")).not.toBeNull());
+  return document.querySelector(".aa-in") as HTMLTextAreaElement;
+}
+
+test("the shelf's rows lead to their pages at the archive's addresses", async () => {
+  const box = await page("");
+  expect([...box.querySelectorAll(".ar-shelf-row")].map((r) => r.getAttribute("href"))).toEqual([
+    `/archive/c/${data.EVENT}`,
+    `/archive/c/${data.TOPIC}`,
+  ]);
+  // Someone who may add somewhere has 添加素材.
+  expect(box.querySelector(".ar-add-b")).not.toBeNull();
+});
+
+test("text typed in the add sheet shows 添加 at once, without Enter, and pressing it adds what was typed into the topic it was opened from", async () => {
+  const asked: unknown[][] = [];
+  const input = await addSheet(asked);
+  expect(document.querySelector(".aa-go")).toBeNull();
+  await act(async () => type(input, "https://example.org/walkthrough 开幕夜的流程"));
+  const go = document.querySelector(".aa-go") as HTMLButtonElement;
+  expect(go.textContent).toBe("添加 2 件");
+  await act(async () => go.click());
+  await settle();
+  expect(added(asked).map((a) => [a[1], (a[2] as { kind: string }).kind, a[3]])).toEqual([
+    [data.TOPIC, "link", false],
+    [data.TOPIC, "text", false],
+  ]);
+  expect(added(asked)[1]?.[2]).toMatchObject({ body: "开幕夜的流程" });
+});
+
+test("不公开 is a switch, off by default: items are added public unless it is turned on", async () => {
+  const asked: unknown[][] = [];
+  await addSheet(asked);
+  const priv = document.querySelector("#aa-priv") as HTMLElement;
+  expect(priv.getAttribute("role")).toBe("switch");
+  expect(priv.getAttribute("aria-checked")).toBe("false");
+  await act(async () => priv.click());
+  expect(priv.getAttribute("aria-checked")).toBe("true");
+  await act(async () => type(document.querySelector(".aa-in") as HTMLTextAreaElement, "只给协调者看"));
+  await act(async () => (document.querySelector(".aa-go") as HTMLElement).click());
+  await settle();
+  expect(added(asked).at(-1)?.slice(0, 4)).toMatchObject(["add", data.TOPIC, { kind: "text", body: "只给协调者看" }, true]);
+});
+
+test("on a block of her own: hide it, comment on it, delete it after asking, and go back to where it was", async () => {
+  const asked: unknown[][] = [];
+  const box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, asked);
+  const seg = [...box.querySelectorAll(".ar-state button")].map((b) => b.textContent);
+  expect(seg).toEqual(["公开", "隐藏", "不公开", "删除…"]);
+  await act(async () => (box.querySelectorAll(".ar-state button")[1] as HTMLElement).click());
+  expect(asked.at(-1)).toEqual(["mark", data.TEXT, "hide"]);
+
+  const say = box.querySelector(".ar-say") as HTMLElement;
+  say.textContent = "写得好";
+  await act(async () => say.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(asked.at(-1)).toEqual(["comment", data.TEXT, "写得好"]);
+
+  await act(async () => click(box, ".ar-drop"));
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("删除此素材？");
+  await act(async () => click(sheet, "[data-yes]"));
+  await settle();
+  expect(asked.at(-1)).toEqual(["mark", data.TEXT, "drop"]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+});
+
+test("a new topic is made from the person's page, and the page moves to it", async () => {
+  const asked: unknown[][] = [];
+  const went: string[] = [];
+  await page(`u/${data.ME}`, {}, (box) => click(box, ".ar-new"), asked, { go: (to: string) => void went.push(to) });
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  // Nothing typed: it says so and makes nothing.
+  await act(async () => click(sheet, "[data-yes]"));
+  expect(sheet.querySelector(".say.bad")?.textContent).toBe("请填写名称");
+  await act(async () => type(sheet.querySelector("input.field") as HTMLInputElement, "读书"));
+  await act(async () => click(sheet, "[data-yes]"));
+  await settle();
+  expect(asked.at(-1)).toEqual(["newChannel", "读书", false]);
+  expect(went).toEqual([`/archive/c/${data.TOPIC}`]);
+});
+
+test("a block opened from an event goes back to the event when the page was not opened from another", async () => {
+  const went: string[] = [];
+  const box = await page(`c/${data.EVENT}/b/${data.LINK}`, {}, undefined, [], { go: (to: string) => void went.push(to) });
+  await act(async () => click(box, ".ar-bar .home"));
+  expect(went).toEqual([`/archive/c/${data.EVENT}`]);
+});
