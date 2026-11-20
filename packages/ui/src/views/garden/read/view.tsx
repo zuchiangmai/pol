@@ -21,6 +21,8 @@ const t = domain("os");
 const GARDEN = (): string => t("园地", { $ctx: "应用名：园地，一个人的网站" });
 
 type Opened = Awaited<ReturnType<GardenReader["open"]>>;
+/** What a frame around an uploaded site lets it do (view.jsx PlotFrame): scripts and forms, never this page's origin. */
+const PLOT_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
 
 /** The theme's attributes, as React props: data-theme, data-font, data-accent, and the chosen colours as a style. */
 function themed(style: Published["style"]): Record<string, unknown> {
@@ -100,6 +102,28 @@ export function ReadView({ os, api, sub }: { readonly os: Pick<ViewOs, "file">; 
   if (!got) return none(t("打开中…"));
   if (got.error !== undefined) return none(t("无法连接"));
   if (!got.owner) return none(t("未找到园地"));
+  if (got.upload) {
+    // An uploaded site, in a frame as V0.2's PlotFrame showed one: the host sandboxes every answer, the frame once more.
+    const rest = String(sub || "")
+      .replace(/^@/, "")
+      .split("/")
+      .slice(1)
+      .map(encodeURIComponent)
+      .join("/");
+    return (
+      <div className="dr-read-page dr-plot">
+        <header className="dr-rhead">
+          <span className="dr-site" dir="auto">
+            {got.upload.name || GARDEN()}
+          </span>
+          <a className="dr-city" href="/">
+            {t("城", { $ctx: "访客页右上角的链接：回到这个应用（城）的首页" })}
+          </a>
+        </header>
+        <iframe className="dr-plot-frame" src={got.upload.src + rest} title={`/@${name}`} sandbox={PLOT_SANDBOX} referrerPolicy="no-referrer" />
+      </div>
+    );
+  }
   const site = got.site;
   if (!site) return none(t("此园地暂无内容"));
   if (site.off)

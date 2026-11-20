@@ -874,6 +874,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
       await opening;
       const p = personOf(owner);
       const head = headOf(p);
+      // An uploaded site is served by the city's host under the name, each answer sandboxed (packages/garden host.ts).
+      if (head && !head.body.off && head.body.kind === "static")
+        return { owner, site: null, upload: { src: `/.well-known/pol-garden/site/${encodeURIComponent(name)}/`, name: cardName(p) } };
       return { owner, site: head ? versionOf(p, owner, head) : null };
     },
   };
