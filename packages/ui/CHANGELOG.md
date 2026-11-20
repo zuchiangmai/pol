@@ -8,6 +8,9 @@
 - 新出口 `@pol/ui/dom-page`：过渡组件 `DomPage` 和登记帮手 `domPage(ctx, …)`，把外壳手写 DOM 的页挂进 `main` 或 `shell.overlay`：每次换页从头画，它自己的事件来了原地重画、停在原来的滚动位置，画好以后告诉布局（`ctx.layout.later`、`landed`）。P2 重写完这些页就删。
 - 新目录 `src/pages/`：外壳里由旧视图和数据树画的页向 `ctx.layout` 登记地址并登记进 `main`：设置、「我」、设置的各节、升级两页、护照（地址里带邀请时先交给护照）、`/@名字`（声明 `shell.person`）、工坊（为某个应用而来、装好了就回去）、出品、应用的数据树页 `shell.app`；数据树用 `TreeView` 画，顶栏还是 `ui-city` 手写的。`workshop.ts` 从 `apps/web/src/shell/` 搬来。
 - 标准钩子去掉 `city`（`useCity` 是 `ui-city` 的）和 `toast`（`ui-layout` 的）；导出 `sourceOf`、`EntryProps`、`SlotScopeAdapter`、`StandardSourceBinding`；`GlobalStandardProps` 加 `usePanelInfo`；会话作用域的类型（`SlotScopeTargetMap`、`SessionStandardProps`）。`ui-renderer` 不再装那个永远不绑定的会话作用域（`ui-city` 装真的）。`@pol/ui/testing` 的 `standardKit` 带 `usePanelInfo`。
+- 活动、策展的 `events.tile`、`curate.tile`（磁贴上的数和点）登记进 `shell.overlay`：原来的 `city.overlay` 删了，它们挂不上，桌面就没有待审核数。
+- 工坊、出品这两页的临时登记各在自己的文件里（`src/pages/workshop.ts`、`src/pages/push.ts`），`registerPages` 里各一行，那两个插件自己登记以后整块删。
+- `v02/lib/live.jsx`、`ui.js` 的注释改说 `main`、`shell.overlay`；`failedLine` 不再导出。
 
 ## 0.1.83 — 2026-11-21
 

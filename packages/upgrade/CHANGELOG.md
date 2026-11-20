@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.33 — 2026-11-21
+
+- `README.md` 和 `device.ts` 的注释改指 P1b 以后的位置：身份这一侧由 `packages/client/ui-identity/src/wire.ts` 交出，`/upgrade`、`/upgrade/key` 由 React 层登记（`packages/ui/src/pages/index.tsx`），画的是 `main` 里键为 `upgrade` 的那一项。
+
 ## 0.1.32 — 2026-11-21
 
 - 城的读法只带本城的治理过程：本城的建城记录和以本城为第一个链接的记录，别的 V0.2 城的不带（zumind 0166）。

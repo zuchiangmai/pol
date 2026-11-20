@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.7 — 2026-11-21
+
+- 清单里去掉 `slots: ["settings.pages"]`（这个位置删了）；界面插件的测试在替身框架上补一个不绑定城的会话作用域，因为渲染器自己不再装（P1b，会话作用域是 `ui-city` 的）。
+
 ## 0.1.6 — 2026-11-20
 
 - 照 dsh 式重写成两面（P3）：对象层自己提供模型 `model.services`（`src/model.ts`、`src/table.ts`）：一个源 `services`（`rows`、`cards`、`loose`，没变的部分保持同一个引用）和三个动作 `choose`、`setKey`、`importEnv`；在本人做的改动生效后、一项服务来了或走了（`svc.<名>`）时、有组件开始听时，只读本机重读。不再经门 `ctx.views.show("services.section", api)`。
