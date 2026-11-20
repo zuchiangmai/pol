@@ -20,7 +20,7 @@ const tKernel = domain("kernel");
 export interface KeyFlowEnv {
   /** The recovery key as the person saves it; undefined once this device no longer holds it. */
   readonly key: () => string | undefined;
-  /** What the password manager files the key under, and what 登录 asks for with it: the name, else the DID. */
+  /** What the password manager files the key under, and what 登录 asks for with it: the DID. */
   readonly account: string;
   /** Checks the key filled back and, when it is the one, lets this device's copy go. */
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
@@ -28,16 +28,33 @@ export interface KeyFlowEnv {
   readonly done: () => void;
 }
 
-/** Stores the key in the browser's password manager where it offers that; false where it does not (Safari, Firefox). */
-async function storeCredential(account: string, key: string): Promise<boolean> {
-  const Credential = (globalThis as { PasswordCredential?: new (d: { id: string; password: string }) => Credential }).PasswordCredential;
-  if (!Credential || !navigator.credentials?.store) return false;
-  try {
-    await navigator.credentials.store(new Credential({ id: account, password: key }));
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * The fields a password manager saves from: the DID as the username, the key as a new password. Out of sight but
+ * not display:none, which some managers skip. They are filled in, never typed, so they take no focus.
+ */
+function credentialFields(account: string, key: string | undefined): HTMLElement[] {
+  const user = h("input", {
+    type: "text",
+    name: "username",
+    autocomplete: "username",
+    value: account,
+    readOnly: true,
+    tabIndex: -1,
+    class: "visually-hidden",
+  });
+  user.setAttribute("aria-hidden", "true");
+  if (key === undefined) return [user];
+  const pass = h("input", {
+    type: "password",
+    name: "password",
+    autocomplete: "new-password",
+    value: key,
+    readOnly: true,
+    tabIndex: -1,
+    class: "visually-hidden",
+  });
+  pass.setAttribute("aria-hidden", "true");
+  return [user, pass];
 }
 
 export function keyFlow(env: KeyFlowEnv): HTMLElement {
@@ -68,35 +85,32 @@ export function keyFlow(env: KeyFlowEnv): HTMLElement {
         said.textContent = tId("无法复制，请手动选择密钥。");
       }
     };
-    fill(
+    // 保存到密码管理器 sends a form with the DID and the key and moves on: a browser offers to save a password when a
+    // form holding one is sent and leaves the page (Safari, Chrome, Firefox, and the managers that fill them alike).
+    // Nothing on the page can tell whether the person saved it, so nothing says it was; the check after does.
+    const form = h(
+      "form",
+      { class: "id-stack" },
       h("h2", {}, tId("保存你的恢复密钥")),
       h("p", { class: "muted" }, tId("这是恢复身份时所需的密钥，请保存在安全的地方。")),
       h("p", { class: "muted" }, tId("账号 {account}", { account: env.account })),
+      ...credentialFields(env.account, key),
       h("p", { class: "id-key" }, key),
       h("button", { class: "btn", type: "button", onclick: () => void copy() }, tId("复制到剪贴板")),
-      h(
-        "button",
-        {
-          class: "btn",
-          type: "button",
-          onclick: async () => {
-            if (await storeCredential(env.account, key)) said.textContent = tId("已保存到密码管理器");
-            else {
-              await copy();
-              said.textContent = tId("这个浏览器不能直接保存。密钥已复制，请粘贴到密码管理器。");
-            }
-          },
-        },
-        tId("保存到密码管理器"),
-      ),
+      h("button", { class: "btn", type: "submit" }, tId("保存到密码管理器")),
       said,
       h("button", { class: "btn primary", type: "button", onclick: check }, tKernel("下一步")),
     );
+    form.onsubmit = (e: Event) => {
+      e.preventDefault();
+      check();
+    };
+    fill(form);
   };
 
   const check = (): void => {
     // A username the password manager can match, and the key as a password, so it fills the key back.
-    const user = h("input", { type: "text", name: "username", autocomplete: "username", value: env.account, readOnly: true, hidden: true });
+    const [user] = credentialFields(env.account, undefined);
     const typed = h("input", {
       type: "password",
       name: "password",

@@ -44,10 +44,12 @@ export interface IdentityScreenProps {
   readonly waits?: { readonly id: string; readonly unchecked: boolean };
   /** Begins as one of them (the model's `begin`). */
   readonly begin: (id: string) => Promise<void>;
+  /** The new did:zu is being registered in the PLC directory (the identity step's `registering`). */
+  readonly registering?: boolean;
   readonly flight: FlightRef;
 }
 
-export function IdentityScreen({ people, waits, begin, flight }: IdentityScreenProps): ReactNode {
+export function IdentityScreen({ people, waits, begin, registering = false, flight }: IdentityScreenProps): ReactNode {
   const [starting, setStarting] = useState<string | undefined>(undefined);
   const [failed, setFailed] = useState<{ readonly id: string; readonly why: string } | undefined>(undefined);
   const single = people.length === 1;
@@ -65,7 +67,8 @@ export function IdentityScreen({ people, waits, begin, flight }: IdentityScreenP
   };
 
   const status = (id: string): ReactNode => {
-    if (starting === id) return <p className="upg-status">{tId("正在查本城有没有这个身份的升级记录…")}</p>;
+    if (starting === id)
+      return <p className="upg-status">{registering ? t("正在 PLC 注册…") : tId("正在查本城有没有这个身份的升级记录…")}</p>;
     if (failed?.id === id) return <p className="upg-status bad">{tId("没有升级成功：{why}", { why: failed.why })}</p>;
     if (waits?.id !== id) return null;
     return (

@@ -641,3 +641,13 @@ test("the key of an old identity is asked of whoever holds it, never of the tabl
   expect(model.getSnapshot().old).toEqual({ id: OLD.id, name: "阿林" });
   expect(stepOf(model.getSnapshot(), "identity")?.state).toBe("done");
 });
+
+test("while the PLC directory has the new did:zu's genesis, the identity step says it is registering; after, it does not", async () => {
+  const w = world({ said: false });
+  const model = upgradeModel(depsOf(w));
+  const during: unknown[] = [];
+  w.onSubmit = () => during.push(stepOf(model.getSnapshot(), "identity"));
+  await model.begin(OLD);
+  expect(during).toEqual([expect.objectContaining({ state: "running", detail: { registering: true } })]);
+  expect(stepOf(model.getSnapshot(), "identity")?.detail.registering).toBeUndefined();
+});

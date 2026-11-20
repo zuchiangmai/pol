@@ -1036,11 +1036,6 @@ async function keyPage(token: number): Promise<void> {
   // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
   const after = at().from === "/upgrade" ? "/upgrade" : "/";
   if (!held || person.recovery() !== "unsaved") return go(after);
-  const name = await device.ctx
-    .get("garden")
-    ?.mine()
-    .then((space) => space?.name ?? undefined)
-    .catch(() => undefined);
   show(
     token,
     v2page(
@@ -1048,7 +1043,8 @@ async function keyPage(token: number): Promise<void> {
       "seal",
       keyFlow({
         key: () => person.recoveryKey(),
-        account: name ?? held.did,
+        // The password manager files the key under the DID, the one name of the person that never changes.
+        account: held.did,
         confirm: (typed) => person.confirm(typed),
         done: () => go(after),
       }),

@@ -8,6 +8,7 @@ import { expect, test } from "vitest";
 import { keyFlow } from "../src/identity/key-flow.ts";
 
 const KEY = "p256:Q7vT2mXe9KdL0sPaR4uWnB8cYhF3jZgE1oVxAtMq6iN";
+const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
 
 const flush = async (n = 5) => {
   for (let i = 0; i < n; i++) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -23,7 +24,7 @@ test("what it is, then the key under the person's name, then the whole key back;
   let done = 0;
   const box = keyFlow({
     key: () => held,
-    account: "lin",
+    account: DID,
     confirm: async (typed) => {
       if (typed.trim() === "") return "empty";
       if (typed.replace(/\s+/g, "") !== held) return "no-match";
@@ -39,12 +40,12 @@ test("what it is, then the key under the person's name, then the whole key back;
   expect(box.textContent).not.toContain(KEY);
   press(box, "查看恢复密钥");
   expect(box.querySelector(".id-key")?.textContent).toBe(KEY);
-  expect(box.textContent).toContain("账号 lin");
+  expect(box.textContent).toContain(`账号 ${DID}`);
   press(box, "下一步");
 
   const form = box.querySelector("form") as HTMLFormElement;
   const typed = form.querySelector('input[type="password"]') as HTMLInputElement;
-  expect((form.querySelector('input[name="username"]') as HTMLInputElement).value).toBe("lin");
+  expect((form.querySelector('input[name="username"]') as HTMLInputElement).value).toBe(DID);
   form.requestSubmit();
   await flush();
   expect(box.textContent).toContain("请填入恢复密钥");
@@ -66,7 +67,23 @@ test("what it is, then the key under the person's name, then the whole key back;
 
 test("a device that no longer holds the key goes straight on", () => {
   let done = 0;
-  const box = keyFlow({ key: () => undefined, account: "lin", confirm: async () => "saved", done: () => done++ });
+  const box = keyFlow({ key: () => undefined, account: DID, confirm: async () => "saved", done: () => done++ });
   press(box, "查看恢复密钥");
   expect(done).toBe(1);
+});
+
+test("保存到密码管理器 sends a form with the DID and the key, then goes on to the check; it never says it saved", () => {
+  const box = keyFlow({ key: () => KEY, account: DID, confirm: async () => "saved", done: () => {} });
+  document.body.replaceChildren(box);
+  press(box, "查看恢复密钥");
+  const form = box.querySelector("form") as HTMLFormElement;
+  // What a password manager saves from: a username and a new password, in the form that is sent.
+  expect((form.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(DID);
+  expect((form.querySelector('input[type="password"][autocomplete="new-password"]') as HTMLInputElement).value).toBe(KEY);
+  const save = [...form.querySelectorAll("button")].find((b) => b.textContent === "保存到密码管理器") as HTMLButtonElement;
+  expect(save.type).toBe("submit");
+  save.click();
+  // The form left the page, which is when the browser offers to save; the check fills the key back.
+  expect(box.textContent).toContain("确认你的恢复密钥");
+  expect(box.textContent).not.toContain("已保存到密码管理器");
 });

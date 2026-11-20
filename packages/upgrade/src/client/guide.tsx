@@ -124,6 +124,7 @@ export function UpgradeGuide({ os, api, sub }: UpgradeGuideProps): ReactNode {
           people={screen.people}
           {...(old && snapshot.outcome === "wait" ? { waits: { id: old.id, unchecked } } : {})}
           begin={(id) => api.begin(id)}
+          registering={identity?.state === "running" && identity.detail.registering === true}
           flight={flight}
         />
       </Page>

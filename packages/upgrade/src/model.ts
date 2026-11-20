@@ -107,6 +107,8 @@ export interface IdentityDetail {
   readonly did?: string;
   /** A new did:zu was made here: its recovery key is on this device, to be saved (the identity side's screens). */
   readonly made?: boolean;
+  /** While running: a new did:zu's genesis is with the PLC directory, which has not taken it yet. */
+  readonly registering?: boolean;
   /**
    * Why it is not done: `offline`, the city cannot be asked; `unchecked`, the city names a link this device has not
    * checked yet; `other-key`, the city links the old identity to `did`, by a key that is not this device's; `moved`,
@@ -473,12 +475,21 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
         set(t, "identity", "waiting", { why: "old-key" });
         return false;
       }
-      set(t, "identity", "running", t.steps.identity?.detail ?? {});
+      // What the last pass said, but not that the directory has the genesis: a page loaded again asks it afresh.
+      const { registering: _, ...was } = t.steps.identity?.detail ?? {};
+      set(t, "identity", "running", was);
       let settled: Settled;
       try {
         settled = await settle(old, {
           find: (oldId, pub) => deps.upgrade.find(oldId, pub),
-          submit: (did, op) => deps.submit(did, op),
+          submit: async (did, op) => {
+            set(t, "identity", "running", { registering: true });
+            try {
+              await deps.submit(did, op);
+            } finally {
+              set(t, "identity", "running", {});
+            }
+          },
           isCurrentKey: (did, pub) => deps.isCurrentKey(did, pub),
           keep: (held) => deps.keep(held),
         });

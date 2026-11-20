@@ -711,3 +711,22 @@ test("nothing on any screen folds away, and every button and field has a name", 
     }
   }
 });
+
+test("while the new did:zu is registered in the PLC directory, the card and the row say so", async () => {
+  const begin = (): Promise<void> => new Promise<void>(() => {});
+  const fake = fakeGuide({ found: [LOGAN] }, { begin });
+  const { box } = await draw(fake);
+  await click(box.querySelector("button.btn.primary") as HTMLButtonElement);
+  await act(async () => fake.set({ old: UNDER_WAY, steps: steps({ identity: { state: "running", detail: { registering: true } } }) }));
+  expect(text(box.querySelector(".upg-status"))).toBe("正在 PLC 注册…");
+
+  const row = fakeGuide({
+    found: [LOGAN],
+    old: UNDER_WAY,
+    outcome: "new",
+    steps: steps({ identity: { state: "running", detail: { registering: true } } }),
+  });
+  const drawn = await draw(row);
+  expect(rows(drawn.box)[0]).toBe("身份号签名用的钥匙没有变|正在 PLC 注册");
+  expect(drawn.box.querySelector('li[data-step="identity"] .upg-spin')).not.toBeNull();
+});

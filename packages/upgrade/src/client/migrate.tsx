@@ -75,7 +75,12 @@ function shownOf(step: Step, count: number): Shown {
   if (step.state === "offline") return { kind: "off" };
   const done = step.state === "done";
   const waits = step.state === "running" ? "run" : "wait";
-  if (step.id === "identity") return done ? { kind: "done", text: t("已建立") } : { kind: waits, text: tOs("等待中") };
+  if (step.id === "identity") {
+    if (done) return { kind: "done", text: t("已建立") };
+    return step.state === "running" && step.detail.registering
+      ? { kind: "run", text: t("正在 PLC 注册") }
+      : { kind: waits, text: tOs("等待中") };
+  }
   if (step.id === "name") {
     return done && step.detail.name !== undefined ? { kind: "done", text: `@${step.detail.name}` } : { kind: waits, text: tOs("等待中") };
   }
