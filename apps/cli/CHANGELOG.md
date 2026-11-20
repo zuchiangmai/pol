@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.8 — 2026-11-20
+
+- 组合测试 `test/samples.test.tsx`：布告栏、水钟经装载器装上、卸掉、断网写（P0b）。
+
 ## 0.1.7 — 2026-11-20
 
 - 新的组合测试 `test/layout.test.tsx`：经装载器起 `page` profile，换页和后退（滚动位置）、同源链接、旧地址和城的前缀、登记了地址的插件卸了地址就对不到页、保留名、根上的 `usePanelInfo` 和 `go`、`ui-theme` 的 sprite、断网启动、`ui-layout` 起不来就不启动。`test/page.test.tsx` 的模块表改用 `pageModules`。

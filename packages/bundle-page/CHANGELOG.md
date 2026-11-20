@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-20
+
+- 新出口 `@pol/bundle-page/modules`：页面带着的、pol 发布的应用的界面插件（布告栏、水钟），给模块表（P0b）。
+
 ## 0.1.1 — 2026-11-20
 
 - `pol-page` 加两行，照 dsh 的名字：`ui-theme`（`@pol/ui-theme`）和 `ui-layout`（`@pol/ui-layout`）。新出口 `@pol/bundle-page/modules`：`pol-page` 各行的模块表 `pageModules`（含 `@pol/ui/modules` 的 `uiModules`），页面和测试都用它。

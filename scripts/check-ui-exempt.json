@@ -25,16 +25,6 @@
     "why": "线条图标；P1 搬进 ui-theme"
   },
   {
-    "file": "apps/web/src/identity/continue-page.ts",
-    "rule": "hand-dom",
-    "why": "延续页，手写 DOM；升级插件的界面（packages/upgrade/src/client）接手后删，P2「身份」"
-  },
-  {
-    "file": "apps/web/src/identity/continue-page.ts",
-    "rule": "web-page",
-    "why": "身份页的部件；P2「身份」搬进 ui-identity"
-  },
-  {
     "file": "apps/web/src/identity/dom.ts",
     "rule": "hand-dom",
     "why": "身份页的 DOM 小工具；P2「身份」重写后删"
@@ -688,5 +678,15 @@
     "file": "packages/ui/src/views/types.ts",
     "rule": "view-os",
     "why": "没迁的视图的 props（os、api），P6 随 views/ 删掉"
+  },
+  {
+    "file": "packages/upgrade/src/client/guide.tsx",
+    "rule": "view-os",
+    "why": "升级插件的界面写在 P0b 之前：经 packages/ui/src/views/upgrade 的旧登记拿 os，自己用 useSyncExternalStore 订阅；改成登记进 main、数据走 inject().hooks 后删这两行（升级插件的会话）"
+  },
+  {
+    "file": "packages/upgrade/src/client/use-guide.ts",
+    "rule": "sync-store",
+    "why": "升级插件的界面写在 P0b 之前：经 packages/ui/src/views/upgrade 的旧登记拿 os，自己用 useSyncExternalStore 订阅；改成登记进 main、数据走 inject().hooks 后删这两行（升级插件的会话）"
   }
 ]

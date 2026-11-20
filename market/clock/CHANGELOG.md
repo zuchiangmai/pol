@@ -1,5 +1,9 @@
 # 水钟
 
+## 0.1.5 — 2026-11-20
+
+- 照 dsh 式重写成两面的包：模型（`src/log.ts`）和界面插件（`src/client/`：记这一次打开、测网络、导出、复制都在 `apply` 里，弹纸用部件库的 `Sheet`）；测量从 V0.2 的 `perf.js` 搬进 `src/client/perf.ts`；删掉 `definePage` 数据页和 `clock/open`（P0b，zumind 0160）。
+
 ## 0.1.4 — 2026-11-20
 
 - 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。

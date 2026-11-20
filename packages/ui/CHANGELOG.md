@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.74 — 2026-11-20
+
+- 根上声明 dsh 的 `main` 和 `shell.overlay`，先画 `main` 里应用自己的页面，没有再画旧视图；`provideRoot` 给每个组件标准钩子（`useMe`、`useCity`、`useApps`、`useLink`、`useName`、`useFile`、`toast`；`go` 是 ui-layout 的）；模型的 `tile` 放上磁贴；名字改用 `ctx.names`；`locale` 的 `t` 找不到时查共用的 `os` 域；新出口 `@pol/ui/kit`、`@pol/ui/testing`；`MainProps`；布告栏、水钟的旧视图和 `perf.js` 删掉；写法说明改写成「写一个 dsh 式的应用」（P0b）。
+
 ## 0.1.73 — 2026-11-20
 
 - 部件库搬到 `@pol/ui-kit`（`packages/client/ui-kit`）：`src/v02/ui/` 的 18 个部件、`host.ts`、`zone-country.ts`，`src/v02/unsent.tsx`，`src/tree/figures.tsx`，和头像部件要的 `src/v02/lib/avatar.ts`、`src/v02/garden/avatars/notionists.json`；旧路径各留一个只转出口的文件，没迁的视图不用改。`radix-ui`、`cmdk`、`react-day-picker`、`@dicebear/core` 随部件挪到 `@pol/ui-kit`。`UiService` 的地址换算（V0.2 的地址、`os.go` 去不了的地方去工坊）挪到 `ctx.layout`，`UiService` 改成问它，`oldPath()` 去掉。活动的管理页两行样式引入改指 `@pol/ui-kit`（CSS 没有只转出口的写法）。黑客松视图的测试里加上 `ui-layout` 一行。

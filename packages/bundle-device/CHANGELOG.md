@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.18 — 2026-11-20
+
+- 加一行 `names`（`@pol/device/names`，`ctx.names`）（P0b）。
+
 ## 0.2.17 — 2026-11-20
 
 - 设备多一行 `roster`（`@pol/device/roster`），许可是签 `id/sealed`：本人对应用的选择跟着人走（zumind 0163）。

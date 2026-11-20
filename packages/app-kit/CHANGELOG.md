@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.54 — 2026-11-20
+
+- `Source`、`cell`、`Model`、`Tile`、`isSource`、`isModel`（`src/source.ts`，也从 `@pol/app-kit/source` 单独出）：模型交给界面的源，两次变化之间是同一个引用；隔间里能用。`ctx.city` 多了 `settled`（只读本机）。测试设备多了 `model(名字)`、`settle()`，能驱动模型。删掉 `views/bulletin`、`views/clock` 两份旧约定（P0b，zumind 0160）。
+
 ## 0.1.53 — 2026-11-20
 
 - 应用拿到的 `ctx["svc.ai"]`、`svc.stt`、`svc.link`、`svc.geo`、`svc.feed`、`svc.sola` 带上了各自说明的类型：调用名、字段写错，类型检查就不过；回答有类型。别的服务照旧是不带类型的 `ServiceBridge`。新增 `CityServices`、`CallInput<服务, 调用>`、`CallOutput<服务, 调用>`，和 `KeyedService`（ai、stt 都有的 `state`、`key` 两个调用）。只 `import type` 主机的说明，打包里没有主机的代码。
