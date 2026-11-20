@@ -9,7 +9,6 @@ import {
   type Cid,
   type CityState,
   cityState,
-  equalBytes,
   type GovernanceRecord,
   hasRole,
   INVITE_TYPE,
@@ -22,7 +21,6 @@ import {
   parseRoleBody,
   ROLE_TYPE,
   type Role,
-  sha256,
 } from "@pol/zu";
 
 export interface Town {
@@ -32,8 +30,6 @@ export interface Town {
   /** The city/invite records current now, whoever signed them. */
   readonly invitations: readonly Invitation[];
 }
-
-export const ROLES: readonly Role[] = ["coordinator", "curator", "inviter"];
 
 /** Reads the chain and the invitations from the city's host and folds them (specs/city.md "Working Out the State"). */
 export async function readTown(store: AppServices["store"], did: string): Promise<Town> {
@@ -50,8 +46,6 @@ export async function readTown(store: AppServices["store"], did: string): Promis
   const { chain } = orderChain(records);
   return { did, chain, state: cityState(did, chain, invitations), invitations };
 }
-
-export const rolesOf = (town: Town, did: string): Role[] => ROLES.filter((role) => hasRole(town.state, did, role));
 
 export const holders = (town: Town, role: Role): string[] => [...town.state.roles].filter(([, held]) => held.has(role)).map(([did]) => did);
 
@@ -75,16 +69,6 @@ export const openProposals = (town: Town, now: number): Proposal[] => town.state
 
 /** How many votes pass a proposal: n / 2 + 1, rounded down. */
 export const needed = (proposal: Proposal): number => Math.floor(proposal.n / 2) + 1;
-
-/** Invitations whose signer holds the office now and that no join on the chain has used. */
-export function outstanding(town: Town): Invitation[] {
-  const spent = (inv: Invitation): boolean =>
-    town.chain.some(({ header, body }) => {
-      if (!body?.code || body.kind !== "resident" || !body.ok || header.by !== body.who) return false;
-      return header.prev.some((cid) => String(cid) === String(inv.cid)) && equalBytes(sha256(body.code), inv.hash);
-    });
-  return town.invitations.filter((inv) => inv.header.to === town.did && mayInvite(town, inv.header.by) && !spent(inv));
-}
 
 /** A governance record the rules let `me` sign now: its body, and the records it acts on (listed in `prev` after the chain's last). */
 export interface Signing {
@@ -133,7 +117,3 @@ export const resign =
   (kind: Role): Act =>
   (town, me) =>
     hasRole(town.state, me, kind) ? { body: { who: me, kind, ok: false }, acts: [] } : undefined;
-
-/** Rule 3: a resident leaves with a record of their own. */
-export const leave: Act = (town, me) =>
-  town.state.residents.has(me) ? { body: { who: me, kind: "resident", ok: false }, acts: [] } : undefined;

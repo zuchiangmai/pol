@@ -1,23 +1,15 @@
-// The city as V0.2's embassy views read it (@pol/app-kit/views/embassy),
-// built from the chain and the invitations this app reads (town.ts) and what
-// happened on the chain (history.ts). Who is a resident and who holds what is
+// The city as 大使馆's page reads it (model.ts EmbassyCity), built from the
+// chain and the invitations this app reads (town.ts) and what happened on the
+// chain (history.ts). Who is a resident and who holds what is
 // cityState's answer; history only says since when and by whom. The log also
 // says what the city's officers signed in other apps (elsewhere.ts).
 
 import type { AppServices } from "@pol/app-kit";
-import {
-  type EmbassyCity,
-  type EmbassyInvite,
-  type EmbassyMotion,
-  type EmbassyRecord,
-  FOREVER,
-  type LogEntry,
-  type OfficeStep,
-} from "@pol/app-kit/views/embassy";
 import { heldAt, INVITE_TYPE, type OfficeTerm, officeTerms, PROPOSAL_MS, type Role } from "@pol/zu";
 import { type CardRead, cardNow, type KeyChange } from "./card.ts";
 import type { Elsewhere } from "./elsewhere.ts";
 import { type History, historyOf } from "./history.ts";
+import type { EmbassyCity, EmbassyInvite, EmbassyMotion, EmbassyRecord, LogEntry, OfficeStep } from "./model.ts";
 import { holders, needed, openProposals, type Town, waiting } from "./town.ts";
 
 /** Every version of each invitation path, oldest first: what was opened, and what was withdrawn since. */
@@ -51,11 +43,9 @@ export async function readInvites(store: AppServices["store"], did: string): Pro
     .sort((a, b) => a.at - b.at);
 }
 
-const NONE = new Map<string, never>();
-const NO_ONE = new Set<string>();
 const NOTHING_ELSEWHERE: Elsewhere = { reviews: [], apps: [] };
 
-/** What the views get from a reading: the city, and its log. */
+/** What a reading gives the page: the city, and its log. */
 export interface Read {
   readonly city: EmbassyCity;
   readonly log: readonly LogEntry[];
@@ -94,10 +84,8 @@ export function cityOf(
     by: who,
     at,
     links: [did, cid, who],
-    body: {},
     pending: pendingOf.get(cid) ?? false,
   });
-  const joins = history.joins.map((j) => joinRecord(j.cid.toString(), j.header.by, Number(j.header.at)));
   const pending = waiting(town).map((j) => joinRecord(j.cid.toString(), j.header.by, Number(j.header.at)));
   const admits: EmbassyRecord[] = known
     ? history.admitted.map((a) => ({
@@ -106,7 +94,6 @@ export function cityOf(
         by: a.by,
         at: a.at,
         links: [did, a.join, a.who],
-        body: {},
         pending: pendingOf.get(a.id) ?? false,
       }))
     : [];
@@ -133,13 +120,9 @@ export function cityOf(
       key: signed.cid,
       by: signed.by,
       at: signed.at,
-      n: 1,
-      until: FOREVER,
       used: usedBy.get(signed.cid) ?? [],
       revoked: removal !== undefined,
       revokeRec: removal?.cid ?? "",
-      name: undefined,
-      claimed: undefined,
       pending: (removal ?? signed).pending,
     });
   }
@@ -170,15 +153,10 @@ export function cityOf(
     id: did,
     name: shown?.name || label,
     at: Number(town.chain[0]?.header.at ?? 0),
-    founder: "",
-    founderOn: false,
     about: shown?.about ?? "",
     logo: shown?.logo ?? "",
-    home: "",
-    slug: "",
     // On the public list unless the card says otherwise (zumind 0153: the owner's choice; V0.2 kept a city off its door until a coordinator put it on).
     open: shown?.listed ?? true,
-    applyNote: "",
     admit: shown?.admit ?? "",
     members: town.state.residents,
     coords,
@@ -188,16 +166,9 @@ export function cityOf(
     curatorLog: stepsOf("curator"),
     inviterLog: stepsOf("inviter"),
     pending,
-    joins,
     admits,
     invites: inviteList,
     motions,
-    programs: NONE,
-    reviews: [],
-    rekeys: [],
-    rekeyed: NO_ONE,
-    allies: NONE,
-    names: NONE,
   };
   const terms = known ? officeTerms(did, town.chain, town.invitations) : [];
   return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card, keyChanges, elsewhere, terms) : [], history };
@@ -257,7 +228,7 @@ function logOf(
     out.push(entry);
   }
   for (const inv of invites) {
-    out.push({ id: inv.id, type: "polis/invite", at: inv.at, by: inv.by, kind: "invite", n: inv.n });
+    out.push({ id: inv.id, type: "polis/invite", at: inv.at, by: inv.by, kind: "invite" });
     if (inv.revoked) out.push({ id: inv.revokeRec, type: "polis/revoke", at: withdrawn.get(inv.id) ?? inv.at, by: inv.by, kind: "invite" });
   }
   // Words for the city's card, as V0.2 logged polis/edit, polis/logo and polis/open; its name, description and logo under 外观, as V0.2 filed them.
