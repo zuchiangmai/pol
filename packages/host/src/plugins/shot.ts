@@ -18,12 +18,11 @@
 //   shot/get    { job } → { done, err?, failed?, ref?, mime?, size?, width?, height?, url?, at? }
 
 import { randomBytes } from "node:crypto";
-import { accessSync, constants, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
-import { Cid, RAW, service } from "@pol/zu";
+import { type Cid, service } from "@pol/zu";
 import type { Context } from "cordis";
-import { blobPath, blobSize, referrers } from "../blobs.ts";
+import { type MadeBlobs, madeBlobs } from "../blobs.ts";
 import { type Browser, chrome, type Format, ShotFailed } from "../shot-chrome.ts";
 import { checkedAddress, type GateOptions, GateRefusal, openGate } from "../shot-gate.ts";
 import type { Storage } from "../storage.ts";
@@ -162,57 +161,12 @@ export interface Shot {
   at: number;
 }
 
-/** Where pictures are kept: as blobs, each with a note of when it was taken. */
-export interface ShotStore {
-  put(bytes: Uint8Array, at: number): Cid;
-  has(cid: Cid): boolean;
-  /** Discards the pictures taken before `before` that no record refers to. */
-  sweep(before: number): void;
-}
+/** Where pictures are kept: as blobs, each with a note of when it was taken (blobs.ts madeBlobs). */
+export type ShotStore = MadeBlobs;
 
 /** The host's blobs, with a marker per picture in <root>/shot/. */
 export function blobShots(storage: Storage): ShotStore {
-  const marks = join(storage.root, "shot");
-  return {
-    put(bytes, at) {
-      const cid = Cid.of(RAW, bytes);
-      const path = blobPath(storage.root, cid);
-      if (blobSize(storage.root, cid) === undefined) {
-        const tmpDir = join(storage.root, "blobs", "tmp");
-        mkdirSync(tmpDir, { recursive: true });
-        const tmp = join(tmpDir, randomBytes(16).toString("hex"));
-        writeFileSync(tmp, bytes, { flag: "wx" });
-        mkdirSync(dirname(path), { recursive: true });
-        renameSync(tmp, path);
-      }
-      mkdirSync(marks, { recursive: true });
-      writeFileSync(join(marks, cid.toString()), String(at));
-      return cid;
-    },
-    has: (cid) => blobSize(storage.root, cid) !== undefined,
-    sweep(before) {
-      let names: string[];
-      try {
-        names = readdirSync(marks);
-      } catch {
-        return;
-      }
-      for (const n of names) {
-        const mark = join(marks, n);
-        const at = statSync(mark, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-        if (at >= before) continue;
-        let cid: Cid;
-        try {
-          cid = Cid.parse(n);
-        } catch {
-          rmSync(mark, { force: true });
-          continue;
-        }
-        if (referrers(storage, cid).length === 0) rmSync(blobPath(storage.root, cid), { force: true });
-        rmSync(mark, { force: true });
-      }
-    },
-  };
+  return madeBlobs(storage, "shot");
 }
 
 interface Job {

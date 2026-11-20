@@ -1,6 +1,6 @@
 {
   "name": "@pol/bundle-host",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "The pol-host bundle: the host kernel's rows.",

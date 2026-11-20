@@ -207,7 +207,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    | `defaults`（城签成默认安装的应用）、`defaultsNone`（V0.2 默认装着、pol 没有的） | `defaults` 里有 `events`；`defaultsNone` 是大厅、身份、服务这些外壳自己做的 | `defaults` 是空的 |
    | `cityNotCarried`（V0.2 的城说过、V0.3 没处放的：`about`、`logo`、`home`、`open`） | 负责人知道这几样不搬（城的介绍、标志只在封存里） | 负责人要它们在 V0.3 里显示：先定怎么放 |
    | `skips`（城替 V0.2 的审核人签的 Social Layer 跳过：删掉的 `deleted`、跳过的 `skipped`、其中连系列一起的 `series`） | `failed` 是 0；`deleted` 和 V0.2 策展里删掉的、从 Social Layer 收进来的场数对得上 | `failed` 不是 0 |
-   | `serviceKeys`（城的 API 密钥：`ai` 是 V0.2 的 DeepSeek，`stt` 是 Soniox，`openrouter`、`justoneapi` 还没有服务读，先存着）每一项 `carried`（带过来了）、`kept`（V0.3 这边已经有一把，没动）、`none`（V0.2 没有） | V0.2 大使馆里配过的那几把是 `carried` 或 `kept` | `null`（没写 `V02_CITY_KEYS`），或 V0.2 配过的一把是 `none` |
+   | `serviceKeys`（城的 API 密钥：`ai` 是 V0.2 的 DeepSeek，`stt` 是 Soniox，`openrouter` 是画纪念章的 `art`，`justoneapi` 还没有服务读，先存着）每一项 `carried`（带过来了）、`kept`（V0.3 这边已经有一把，没动）、`none`（V0.2 没有） | V0.2 大使馆里配过的那几把是 `carried` 或 `kept` | `null`（没写 `V02_CITY_KEYS`），或 V0.2 配过的一把是 `none` |
    | `solaLogin`（城在 Social Layer 的登录） | `carried` 或 `kept` | `null`（没写 `V02_SOLA_CRED`），而 V0.2 登录过 |
 
    查：负责人点头，说「去」。
@@ -219,7 +219,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 
    查：`curl -s https://zuchiangmai.com/.well-known/pol-upgrade/report` 的 `records`、`archived.signed`、`withheld`、`leftOut`、`as.listed`、`defaults`、`skips` 和演练的那份一样（第一次跑，`archived.same` 是 0）。日志里 `[upgrade] V0.2: …`。以后主机每次启动都会再读一遍，签的是 0（`archived.same` 等于上一次的 `signed`，`as.same` 等于上一次的 `as.signed`，`skips.same` 等于上一次的 `skips.signed`）。
    查：用无痕窗口打开 https://zuchiangmai.com 的活动日历，场数和 V0.2 这一天的一样，每一场标着「旧版」。
-   查：报告的 `serviceKeys`、`solaLogin` 和演练的那份一样。第一位协调者升级、拿回角色以后，在大使馆「城的根基」的「API 密钥」里，DeepSeek、Soniox 每一把按「检测」，标记是「可用」（「密钥无效」「余额已用完」：到服务商那边查这把钥匙，或者协调者在这里「更换」）；策展 → Social Layer 写着已登录，账户是 V0.2 登录的那一个。
+   查：报告的 `serviceKeys`、`solaLogin` 和演练的那份一样。第一位协调者升级、拿回角色以后，在大使馆「城的根基」的「API 密钥」里，DeepSeek、Soniox 每一把按「检测」，标记是「可用」（「密钥无效」「余额已用完」：到服务商那边查这把钥匙，或者协调者在这里「更换」）。OpenRouter 那把（`art`）大使馆还没有那一格，看主机的日志：`ssh <PROD_SSH_HOST> 'sudo journalctl -u pol --since "10 min ago" | grep -E "\[art\]|OpenRouter"'` 里没有 `OpenRouter answered 401`、`answered 402`、`could not be reached`，也没有 `no key in OPENROUTER_API_KEY`（主机加载 `art` 时就问一次，以后每小时一次）；策展 → Social Layer 写着已登录，账户是 V0.2 登录的那一个。
 7. 【负责人】告诉居民（下面「通知居民的话」的升级那一段）：用原来那台设备（V0.2 里用的浏览器）打开 zuchiangmai.com，按「升级」；升级完在「护照」里申请入城，城照名册自动准入，原来的协调者、策展人、邀请人角色几秒内回来。他在 V0.2 写的告示、活动、报名、素材、名片由他自己的设备重签；指着别人的（报名别人的活动、评别人的素材）等那个人也升级了再补上，每次打开页面都会补。
    查：一位居民升级后，`curl -s https://zuchiangmai.com/.well-known/pol-upgrade/link/<他的 V0.2 身份号>` 是 `{"state":"linked",…}`；是 `refused` 的，`code` 说明为什么（`packages/upgrade/README.md`「升级的回答」，比如 `key-not-current`：他用的是换钥匙以前的旧设备，要换现在那台）。
 

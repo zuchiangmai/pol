@@ -54,6 +54,7 @@ afterEach(async () => {
   host = undefined;
   rmSync(dir, { recursive: true, force: true });
   delete process.env.POL_TEST_AI_KEY;
+  delete process.env.POL_TEST_ART_KEY;
 });
 
 test("the rows are off in pol-host: a city turns a service on in its patch", async () => {
@@ -133,6 +134,45 @@ test("ai asks its provider about the key as it loads, with the key from the envi
     expect(asked).toHaveLength(1);
   } finally {
     provider.close();
+  }
+});
+
+test("art through the loader: a round drawn by a stand-in for OpenRouter, each picture read back at rasl; the row turned off takes it away", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 7]);
+  const asked: string[] = [];
+  const openrouter = createHttpServer((req, res) => {
+    asked.push(`${req.method} ${req.url}`);
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/api/v1/key") res.end(JSON.stringify({ data: { limit: 10, limit_remaining: 4.25, usage: 5.75 } }));
+    else res.end(JSON.stringify({ created: 1, data: [{ b64_json: png.toString("base64"), media_type: "image/png" }] }));
+  });
+  await new Promise<void>((r) => openrouter.listen(0, "127.0.0.1", r));
+  try {
+    const address = openrouter.address();
+    const base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}/api/v1`;
+    process.env.POL_TEST_ART_KEY = "or-test-not-real";
+    const city = await start([
+      { op: "disabled", id: "art", disabled: false },
+      { op: "config", id: "art", config: { keyEnv: "POL_TEST_ART_KEY", who: "anyone", base } },
+    ]);
+    expect(Object.keys((await listServices(origin)).svcs)).toEqual(["art"]);
+    await vi.waitFor(() => expect(asked).toContain("GET /api/v1/key"));
+    const { job } = await callService(origin, "art", "start", { prompt: "a lighthouse", n: 2 });
+    let got: Record<string, unknown> = {};
+    await vi.waitFor(async () => {
+      got = await callService(origin, "art", "get", { job: String(job) });
+      expect(got.done).toBe(true);
+    });
+    expect(got).toMatchObject({ drawn: 2, model: "google/gemini-2.5-flash-image" });
+    const [first] = got.pictures as { ref: Cid; mime: string }[];
+    const res = await fetch(`${origin}/.well-known/rasl/${first?.ref}`);
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(png);
+    expect(asked.filter((a) => a === "POST /api/v1/images")).toHaveLength(2);
+
+    await host?.loader.update("art", { disabled: true });
+    expect(host?.ctx.get("svc")?.services.get(city, "art")).toBeUndefined();
+  } finally {
+    openrouter.close();
   }
 });
 

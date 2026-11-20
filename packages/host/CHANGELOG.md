@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.26 — 2026-11-21
+
+- 新的一行 `art`（`@pol/host/art`）：照一句话画图，先给活动的纪念章用。`start { prompt, n?, aspect? }` 开始一轮（最多 4 张），`get { job }` 问画到哪了，每张图是主机存的 blob（`{ ref, mime, size }`，在 `/.well-known/rasl/<CID>` 取），没有记录引用的一天后删掉（`<数据目录>/art/` 每张图一个标记，记着画的时刻）。服务商是 OpenRouter 的图片接口（`POST /images`，默认模型 `google/gemini-2.5-flash-image`），在 `Illustrator` 后面；只收 PNG、JPEG、WebP（看开头的字节）。钥匙是城的 `openrouter`，没有就用 `OPENROUTER_API_KEY`；`state`、`key` 和探测照 `ai`、`stt`，探测问 `GET /key`（钥匙自己的额度，美元）。居民能调；额度按张数：一人一天 12 张，全城 80 张，一人同时一轮，全城两轮。默认关。
+- `shot` 存图、过期删图的那一段搬进 `blobs.ts`，成了 `madeBlobs(存储, 标记目录)`，`shot`、`art` 共用；标记里写的时刻现在当真（没有或读不出时照旧看文件的修改时刻）。
+- `Allowance.takeMany(n, …)`：一次取 n 次用量，不够就一次都不取。`watchKey` 多一项 `keyName`（城的钥匙存在哪个名下，默认是服务名）。钥匙探测失败的日志改记成 warn。
+
 ## 0.2.25 — 2026-11-21
 
 - 要钥匙的服务（`ai`、`stt`）的 `state`、`key` 回答同一个形状（`svc-kit.ts` 的 `STATE_CALL`、`KeyReport`），原来的 `key`、`at`、`from`、`provider`、`model` 照旧，多了 `probed`（主机上次自己去问的时刻）、`balance`（服务商说的余额，十进制字符串）、`currency`（ISO 4217）、`failed { word, status, at }`（上次失败的调用或探测）；`key` 多一个词 `unreachable`（问的时候连不上服务商，不把好钥匙改成 `invalid`）。不带钥匙、前缀或指纹。

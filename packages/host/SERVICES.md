@@ -1,6 +1,6 @@
 # 从应用里调城的服务
 
-城的主机上有七种服务：`ai`、`stt`、`link`、`shot`、`geo`、`feed`、`sola`。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)「城的服务」；准确的形状写在各自的说明里（`src/plugins/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
+城的主机上有八种服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`feed`、`sola`。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)「城的服务」；准确的形状写在各自的说明里（`src/plugins/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
 
 ## 写法
 
@@ -19,6 +19,7 @@ async function tidy(ctx, note) {
 |---|---|
 | `ai` | `await ctx["svc.ai"].call("chat", { messages, json: true })` |
 | `stt` | `const { job } = await ctx["svc.stt"].call("start", { ref: cid })`，之后 `await ctx["svc.stt"].call("get", { job })` 直到 `done` |
+| `art` | `const { job } = await ctx["svc.art"].call("start", { prompt, n: 4 })`，之后 `get { job }` 直到 `done`，每张图按 `ref` 用 `ctx.files.read(ref)` 取 |
 | `link` | `await ctx["svc.link"].call("card", { url })` |
 | `shot` | `const { job } = await ctx["svc.shot"].call("start", { url })`，之后 `await ctx["svc.shot"].call("get", { job })` 直到 `done`；图的 CID 是 `ref` |
 | `geo` | `await ctx["svc.geo"].call("find", { q })` |

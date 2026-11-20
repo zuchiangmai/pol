@@ -1,4 +1,4 @@
-// What the city's services (ai, stt, link, geo, feed, sola) share: who may
+// What the city's services (ai, stt, art, link, geo, feed, sola) share: who may
 // call them, how much each asker may use, how a provider's API key is read
 // and how its state is told, and how a provider's failure becomes one of
 // svc.md's words. Not a row of its own; each service imports it.
@@ -455,20 +455,22 @@ export interface KeyWatch {
 }
 
 /**
- * Looks after the key of `service` for the row in `ctx`: the environment's key and the city's own, followed when
- * another plugin changes it, and asked about on load, on a change and every probeMs while the row is loaded.
+ * Looks after the key of `service` for the row in `ctx`: the environment's key and the city's own (kept under
+ * `keyName`, the service's name by default), followed when another plugin changes it, and asked about on load, on
+ * a change and every probeMs while the row is loaded.
  */
 export function watchKey(
   ctx: Context,
   service: string,
-  o: { keyEnv: string; probeMs: number; prober: Prober; root: string; city: string },
+  o: { keyEnv: string; probeMs: number; prober: Prober; root: string; city: string; keyName?: string },
 ): KeyWatch {
+  const keyName = o.keyName ?? service;
   const keys = new KeyState(readKey(o.keyEnv));
   const store = cityKeys(o.root, o.city);
-  keys.setOwn(store.read(service));
+  keys.setOwn(store.read(keyName));
   const log = ctx.logger(service);
-  const probe = new KeyProbe(keys, o.prober, { probeMs: o.probeMs, log: (line) => log.info(line) });
-  followKey(ctx, service, keys, store, () => probe.changed());
+  const probe = new KeyProbe(keys, o.prober, { probeMs: o.probeMs, log: (line) => log.warn(line) });
+  followKey(ctx, keyName, keys, store, () => probe.changed());
   ctx.effect(() => probe.start(), `${service} key probe`);
   if (keys.key === undefined) log.warn("no key in %s: only coordinators see the service, to read its state", o.keyEnv);
   return { keys, store, probe };
@@ -547,15 +549,20 @@ export class Allowance {
 
   /** Takes one use for each of `takers`, each against its limit; `full` when any is used up, and then none is taken. */
   take(...takers: readonly (readonly [who: string, max: number])[]): void {
+    this.takeMany(1, ...takers);
+  }
+
+  /** Takes `n` uses for each of `takers` at once; `full` when any has fewer than `n` left, and then none is taken. */
+  takeMany(n: number, ...takers: readonly (readonly [who: string, max: number])[]): void {
     const window = Math.floor(this.now() / this.windowMs);
     if (window !== this.window) {
       this.window = window;
       this.used.clear();
     }
     for (const [who, max] of takers) {
-      if ((this.used.get(who) ?? 0) >= max) throw new SvcFailure("full", "the allowance for this period is used up; try again later");
+      if ((this.used.get(who) ?? 0) + n > max) throw new SvcFailure("full", "the allowance for this period is used up; try again later");
     }
-    for (const [who] of takers) this.used.set(who, (this.used.get(who) ?? 0) + 1);
+    for (const [who] of takers) this.used.set(who, (this.used.get(who) ?? 0) + n);
   }
 }
 

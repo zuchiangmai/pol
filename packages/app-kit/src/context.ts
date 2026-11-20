@@ -15,6 +15,7 @@ import type {
   ViewService,
 } from "@pol/device";
 import type { description as ai } from "@pol/host/ai";
+import type { description as art } from "@pol/host/art";
 import type { description as feed } from "@pol/host/feed";
 import type { description as geo } from "@pol/host/geo";
 import type { description as link } from "@pol/host/link";
@@ -61,6 +62,7 @@ export interface AppServices {
   readonly "svc.feed": ServiceClient<CityServices["svc.feed"]>;
   readonly "svc.sola": ServiceClient<CityServices["svc.sola"]>;
   readonly "svc.shot": ServiceClient<CityServices["svc.shot"]>;
+  readonly "svc.art": ServiceClient<CityServices["svc.art"]>;
   /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
 }
@@ -79,6 +81,7 @@ export interface CityServices {
   readonly "svc.feed": typeof feed;
   readonly "svc.sola": typeof sola;
   readonly "svc.shot": typeof shot;
+  readonly "svc.art": typeof art;
 }
 
 /** The input of a call of one of these services, as `ctx[service].call(call, input)` takes it. */
