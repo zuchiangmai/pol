@@ -3,6 +3,7 @@
 - 先读写法说明 `packages/ui/README.md` 和两个样板 `market/bulletin`、`market/clock`；规矩是 `docs/前端质量标准.md`。
 - 一个应用一个包，两面：`src/` 是对象层，在隔间里跑（没有 DOM、网络、时钟）；`src/client/` 是界面，随页面发布。`npm run build:market` 只打 `src/index.ts`，界面进了应用包就报错。
 - 模型只出源（`@pol/app-kit` 的 `cell`）和动作（异步函数，句子用中文原文），用 `ctx.views.show("<应用>", 模型)` 交出。记录变了引起的重读只读本机：城的状态用 `ctx.city.settled()`，不向主机发请求。
+- 要写记录的动作不自己先挡「没有身份」：不写 `if (!me) throw "请先登录"`、`mustMe()` 这一类，直接写。记录库在拒绝之前先发 `store/no-identity`，页面问人新建身份或登录，再以 `auth` 拒绝，模型把这个拒绝照常抛给界面（负责人 2026-11-20：「改成需要時才問」；质量标准第 12 条）。只读、不写的动作不在此列。重写时去掉的先挡，没人再用的句子连语言包一起删。
 - 界面插件的 `src/client/index.ts` 只导出 `inject`、`apply`；组件是只拿 props 的 `.tsx`。`npm run check:ui` 会查（`js-in-client`、`dom-query`、`self-subscribe`、`browser-in-component`、`react-in-object` 等）。
 - 新的界面插件在 `packages/bundle-page/src/modules.ts` 加一行。
 - 位置：页面登记进 `main`，键是应用的短名（外壳自己的页才是 `shell.<名>`）；叠层登记进 `shell.overlay`。`root` 归布局插件（`@pol/ui-layout` 的 `Frame`）；`city.overlay` 已并进 `shell.overlay`，`city.app` 不再是位置；`shell.person` 还是，它是 `/@名字` 那一页留给读者的位置（P1b，`d6058c8`）。
