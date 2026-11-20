@@ -40,15 +40,44 @@ export interface Corpus {
 
 /** Reads every line: verifies, drops what does not hold, keeps each record once. */
 export function collect(lines: Iterable<Line>): Corpus {
+  const c = collector();
+  for (const line of lines) c.add(line);
+  return c.done();
+}
+
+/**
+ * The same as collect, giving the event loop a turn every `sliceMs` or so: a host that imports a whole city at
+ * start goes on answering meanwhile (verifying every line of a city takes seconds).
+ */
+export async function collectSliced(lines: Iterable<Line>, sliceMs = 50): Promise<Corpus> {
+  const c = collector();
+  let since = performance.now();
+  for (const line of lines) {
+    c.add(line);
+    if (performance.now() - since >= sliceMs) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      since = performance.now();
+    }
+  }
+  return c.done();
+}
+
+function collector(): { add(line: Line): void; done(): Corpus } {
   const found = new Map<string, { best: Signed; tags: Set<string> }>();
   const refused: Refused[] = [];
-  for (const { tag, raw } of lines) {
+  // V0.2 kept a record on each tag it was posted to: the same line, verified once.
+  const verdicts = new Map<string, ReturnType<typeof read>>();
+  const add = ({ tag, raw }: Line): void => {
     const text = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
-    if (text.trim() === "") continue;
-    const got = read(text);
+    if (text.trim() === "") return;
+    let got = verdicts.get(text);
+    if (got === undefined) {
+      got = read(text);
+      verdicts.set(text, got);
+    }
     if (typeof got === "string") {
       refused.push({ tag, verdict: got, start: text.slice(0, 80) });
-      continue;
+      return;
     }
     const held = found.get(got.id);
     if (!held) found.set(got.id, { best: got, tags: new Set([tag]) });
@@ -56,7 +85,11 @@ export function collect(lines: Iterable<Line>): Corpus {
       held.tags.add(tag);
       if (got.raw < held.best.raw) held.best = got;
     }
-  }
+  };
+  return { add, done: () => sorted(found, refused) };
+}
+
+function sorted(found: Map<string, { best: Signed; tags: Set<string> }>, refused: Refused[]): Corpus {
   const records = new Map<string, Kept>();
   for (const id of [...found.keys()].sort()) {
     const { best, tags } = found.get(id) as { best: Signed; tags: Set<string> };
@@ -121,9 +154,15 @@ const CORE = ["ev/", "polis/", "id/", "os/"];
  * was dropped or is private. Without it, only the author's own marks are
  * judged here (V0.2 always lets an author mark their item); a drop by anyone
  * else depends on offices V0.2 judged at the time, and is "undecided": left
- * out, leaning to withholding.
+ * out, leaning to withholding. `dropped` is the ids V0.2 kept of what it
+ * deleted (KEEP/dropped.jsonl): such a record is left out, and so is what
+ * follows an archive item that is.
  */
-export function withheld(corpus: Corpus, items?: ReadonlyMap<string, ItemVerdict>): Map<string, Withheld> {
+export function withheld(
+  corpus: Corpus,
+  items?: ReadonlyMap<string, ItemVerdict>,
+  dropped: ReadonlySet<string> = new Set(),
+): Map<string, Withheld> {
   const out = new Map<string, Withheld>();
   const blocks = new Map<string, Kept>();
   for (const r of corpus.records.values()) {
@@ -138,7 +177,10 @@ export function withheld(corpus: Corpus, items?: ReadonlyMap<string, ItemVerdict
   // and no mark followed; once dropped, by its author or a coordinator, it is gone.
   const hidden = new Map<string, Withheld>();
   const marks = ofType(corpus, "arc/mark");
+  // What V0.2 deleted and still kept a record of (KEEP/dropped.jsonl): gone, however it came back.
+  for (const id of dropped) if (corpus.records.has(id)) hidden.set(id, "dropped");
   for (const [id, block] of blocks) {
+    if (hidden.has(id)) continue;
     const verdict = items?.get(id);
     if (verdict) {
       if (verdict.state === "drop") hidden.set(id, "dropped");

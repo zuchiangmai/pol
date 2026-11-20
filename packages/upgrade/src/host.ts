@@ -78,7 +78,7 @@ import { authors, type ConvertContext, convert, type Left, type LeftOut, type Pl
 import { blobRefsIn } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
 import { inlinePictures } from "./convert-tape.ts";
-import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
+import { bodyOf, type Corpus, collectSliced, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
 import {
   ARCHIVE_TYPE,
   AS_BEFORE,
@@ -258,17 +258,36 @@ export interface Report {
   }[];
 }
 
+/**
+ * V0.2's list of what was deleted from the archive (KEEP/dropped.jsonl): one id a line, kept so that what was
+ * deleted is not taken again from whoever posts it back. It is no tag file.
+ */
+const DROPPED_FILE = "dropped.jsonl";
+const HEX64 = /^[0-9a-f]{64}$/;
+
 /** Every line of V0.2's tag files, and nothing else in the folder. */
 export function readKeep(dir: string): Line[] {
   const lines: Line[] = [];
   for (const file of readdirSync(dir).sort()) {
-    if (!file.endsWith(".jsonl")) continue;
+    if (!file.endsWith(".jsonl") || file === DROPPED_FILE) continue;
     const path = join(dir, file);
     if (!statSync(path).isFile()) continue;
     const tag = decodeURIComponent(file.slice(0, -".jsonl".length));
     for (const raw of readFileSync(path, "utf8").split("\n")) if (raw.trim() !== "") lines.push({ tag, raw });
   }
   return lines;
+}
+
+/** The ids of the records V0.2 deleted from the archive (DROPPED_FILE); empty when there is no such file. */
+export function readDropped(dir: string): Set<string> {
+  const path = join(dir, DROPPED_FILE);
+  if (!existsSync(path) || !statSync(path).isFile()) return new Set();
+  return new Set(
+    readFileSync(path, "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => HEX64.test(line)),
+  );
 }
 
 const SCID_FILE = /^([1-9A-HJ-NP-Za-km-z]{46})\.(witness\.json|log\.jsonl)$/;
@@ -700,11 +719,11 @@ export function apply(ctx: Context, config: Config): void {
 
   const run = async (): Promise<void> => {
     const started = Date.now();
-    // Passes 1 and 2.
-    const c = collect(readKeep(from));
+    // Passes 1 and 2, sliced: verifying every line takes seconds, and the host goes on answering meanwhile.
+    const c = await collectSliced(readKeep(from));
     corpus = c;
     keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
-    hidden = withheld(c, roster.items);
+    hidden = withheld(c, roster.items, readDropped(from));
     const counts: Record<Withheld, number> = { self: 0, held: 0, private: 0, dropped: 0, undecided: 0 };
     for (const why of hidden.values()) counts[why]++;
 

@@ -3,11 +3,15 @@
 // to hide one of curator-a's, which V0.2's arc.js does not count (markable);
 // resident-a keeps a private note. What is left out is said, with why.
 
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { type ConvertContext, convert } from "../src/convert.ts";
-import { collect, withheld } from "../src/corpus.ts";
+import { collect, collectSliced, withheld } from "../src/corpus.ts";
+import { readDropped, readKeep } from "../src/host.ts";
 import { parseRoster } from "../src/records.ts";
-import { ids, lines, people, roster, v02City } from "./v02city.ts";
+import { FIXTURE, ids, lines, people, roster, v02City } from "./v02city.ts";
 
 const corpus = collect(lines());
 const CITY_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -64,4 +68,38 @@ describe("without them (a roster exported before items were)", () => {
     expect(out.has(ids["item-hidden"] as string)).toBe(false);
     expect(out.has(ids["item-other"] as string)).toBe(false);
   });
+});
+
+describe("what V0.2 deleted (KEEP/dropped.jsonl)", () => {
+  test("is no tag file: its lines are not read as records, so none is refused", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-keep-"));
+    try {
+      cpSync(join(FIXTURE, "KEEP"), dir, { recursive: true });
+      const item = ids["item-other"] as string;
+      writeFileSync(join(dir, "dropped.jsonl"), `${item}\nnot an id\n`);
+      const read = readKeep(dir);
+      expect(read).toHaveLength(lines().length);
+      expect(read.some((l) => l.tag === "dropped")).toBe(false);
+      expect(collect(read).refused).toEqual(collect(lines()).refused);
+      // The item it names is left out as deleted, and what follows it with it.
+      const dropped = readDropped(dir);
+      expect([...dropped]).toEqual([item]);
+      const out = withheld(collect(read), parseRoster(roster()).items, dropped);
+      expect(out.get(item)).toBe("dropped");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a folder without the file deletes nothing", () => {
+    expect(readDropped(join(FIXTURE, "KEEP")).size).toBe(0);
+  });
+});
+
+test("collecting in slices gives what collecting at once gives, a line seen on several tags verified once", async () => {
+  const at = collect(lines());
+  const sliced = await collectSliced(lines(), 0);
+  expect([...sliced.records.keys()]).toEqual([...at.records.keys()]);
+  expect([...sliced.records.values()].map((r) => r.tags)).toEqual([...at.records.values()].map((r) => r.tags));
+  expect(sliced.refused).toEqual(at.refused);
 });
