@@ -3,11 +3,11 @@
 // not run.
 
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
-import type { ArchiveApi, ArcWorld } from "@pol/app-kit/views/archive";
 import { blobRef } from "@pol/zu";
 import { expect, test } from "vitest";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
+import type { Archive, ArchiveModel } from "../src/model.ts";
 import { servicesOf } from "../src/services.ts";
 
 const CITY = "did:zu:city";
@@ -18,10 +18,6 @@ const now = Date.UTC(2026, 10, 18, 12, 0);
 const EVENT = idOf(`${HOST}~e1`);
 const PNG = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
 const PDF = new Uint8Array([37, 80, 68, 70, 45, 49]);
-
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-};
 
 function open(options: { offline?: boolean; services?: Record<string, FakeService>; me?: string } = {}) {
   const device = start(archive, { me: options.me ?? ADA, residents: [HOST, ADA, COORD], now, ...options });
@@ -35,18 +31,20 @@ function open(options: { offline?: boolean; services?: Record<string, FakeServic
   });
   // A coordinator put it on the calendar.
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
-  const api = device.shown()?.api as ArchiveApi;
-  return { device, api };
+  const api = device.model<ArchiveModel>("archive");
+  /** Reads the records again, as a change to them would have it: the test device says they changed when it goes online. */
+  const read = async (): Promise<Archive> => {
+    device.online(true);
+    await device.settle();
+    return api.sources.archive.getSnapshot();
+  };
+  const world = (): Archive => api.sources.archive.getSnapshot();
+  return { device, api, read, world };
 }
-const read = async (api: ArchiveApi): Promise<ArcWorld> => {
-  api.load();
-  await settle();
-  return api.world();
-};
 
 test("a picture is kept on the device, its record refers to it with a blob reference, and the block shows it by its CID", async () => {
-  const { device, api } = open();
-  await read(api);
+  const { device, api, read } = open();
+  await read();
   const id = await api.addItem(EVENT, { kind: "image", title: "合影", picture: { bytes: PNG, type: "image/png", w: 4, h: 3 } });
   const [cid, file] = [...device.files][0] ?? [];
   expect(file?.type).toBe("image/png");
@@ -54,7 +52,7 @@ test("a picture is kept on the device, its record refers to it with a blob refer
   expect(body.file.cid).toBe(cid);
   expect(body.file.blob).toMatchObject({ $type: "blob", mime: "image/png", size: PNG.length });
   expect(String((body.file.blob as unknown as { ref: unknown }).ref)).toBe(cid);
-  const b = (await read(api)).blocks.get(id);
+  const b = (await read()).blocks.get(id);
   expect(b?.pic).toBe(cid);
   expect(b?.picType).toBe("image/png");
   expect([b?.w, b?.h]).toEqual([4, 3]);
@@ -63,22 +61,23 @@ test("a picture is kept on the device, its record refers to it with a blob refer
 });
 
 test("offline, a picture is kept and its record waits with it: the block is unsent until both reach the city", async () => {
-  const { device, api } = open({ offline: true });
-  await read(api);
+  const { device, api, read, world } = open();
+  await read();
+  device.online(false);
   const id = await api.addItem(EVENT, { kind: "image", picture: { bytes: PNG, type: "image/png", w: 1, h: 1 } });
   expect([...device.files.values()][0]?.state).toBe("pending");
   expect(device.records("arc/file")[0]?.pending).toBe(true);
-  expect(api.world().blocks.get(id)?.pending).toBe(true);
-  expect(api.world().blocks.get(id)?.pic).not.toBe("");
+  expect(world().blocks.get(id)?.pending).toBe(true);
+  expect(world().blocks.get(id)?.pic).not.toBe("");
   device.online(true);
-  await settle();
+  await device.settle();
   expect([...device.files.values()][0]?.state).toBe("sent");
-  expect(api.world().blocks.get(id)?.pending).toBe(false);
+  expect(world().blocks.get(id)?.pending).toBe(false);
 });
 
 test("a document goes into an event with its first page as the cover; elsewhere only pictures go", async () => {
-  const { device, api } = open();
-  await read(api);
+  const { device, api, read, world } = open();
+  await read();
   const id = await api.addItem(EVENT, {
     kind: "file",
     bytes: PDF,
@@ -88,7 +87,7 @@ test("a document goes into an event with its first page as the cover; elsewhere 
     picture: { bytes: PNG, type: "image/webp", w: 640, h: 360 },
   });
   expect(device.files.size).toBe(2);
-  const b = api.world().blocks.get(id);
+  const b = world().blocks.get(id);
   expect(b?.title).toBe("slides");
   expect(b?.files?.[0]).toMatchObject({ type: "application/pdf", name: "slides.pdf", size: PDF.length });
   expect(b?.pages).toBe(12);
@@ -106,29 +105,28 @@ test("a link's card comes from the city's link service; without it there is none
     site: "Example",
     image: "https://example.org/a.png",
   });
-  const { device, api } = open({ services: { link } });
-  await read(api);
-  expect(api.canCard()).toBe(true);
+  const { device, api, read } = open({ services: { link } });
+  expect((await read()).cards).toBe(true);
   expect(await api.card("https://example.org/a")).toEqual({ title: "Opening night", desc: "What happened", site: "Example" });
   expect(device.calls.at(-1)).toMatchObject({ service: "link", call: "card", input: { url: "https://example.org/a" } });
 
   const id = await api.addItem(EVENT, { kind: "link", url: "https://example.org/a" });
-  const b = api.world().blocks.get(id);
-  if (!b) throw new Error("no block");
-  await api.fillCard(b);
-  const filled = (await read(api)).blocks.get(id);
+  await api.fillCard(id);
+  const filled = (await read()).blocks.get(id);
   expect([filled?.title, filled?.desc, filled?.site]).toEqual(["Opening night", "What happened", "Example"]);
 
   device.serve("link", undefined);
-  expect(api.canCard()).toBe(false);
+  expect((await read()).cards).toBe(false);
   expect(await api.card("https://example.org/b")).toBeNull();
 });
 
 test("the design assistant is on only while the city runs it, for a resident; minutes go with V0.2's prompt and come back checked", async () => {
   const ai: FakeService = async () => ({ text: '```json\n{"title": "纪要", "text": "一、开场"}\n```', model: "m", tokens: 10, cut: false });
-  const { device, api } = open({ services: { ai } });
-  const w = await read(api);
-  expect(api.aiPolicy(w, EVENT)).toEqual({ on: true, vision: false });
+  const { device, api, read } = open({ services: { ai } });
+  // On for the city the person lives in: the city of the event.
+  const w = await read();
+  expect(w.ai).toBe(CITY);
+  expect(w.chans.get(EVENT)?.city).toBe(CITY);
   const got = await api.design({ v: 1, mode: "minutes", materials: [{ id: "m1", kind: "text", name: "笔记", text: "开场" }] });
   expect(got).toEqual({ title: "纪要", text: "一、开场" });
   const call = device.calls.at(-1);
@@ -143,8 +141,7 @@ test("the design assistant is on only while the city runs it, for a resident; mi
   await expect(api.design({ v: 1, mode: "poster", materials: [] })).rejects.toThrow(failure("full").message);
 
   device.serve("ai", undefined);
-  expect(api.aiPolicy(api.world(), EVENT)).toEqual({ on: false, vision: false });
-  expect(api.tidyOn(api.world(), EVENT)).toBe(false);
+  expect((await read()).ai).toBe("");
   await expect(api.design({ v: 1, mode: "minutes" })).rejects.toThrow("本城尚未启用设计助手");
 });
 
@@ -163,8 +160,8 @@ test("AI tidy keeps only what was asked for, as V0.2's server checked it", async
     tokens: 1,
     cut: false,
   });
-  const { device, api } = open({ services: { ai } });
-  await read(api);
+  const { device, api, read } = open({ services: { ai } });
+  await read();
   const payload = {
     v: 1,
     mode: "tidy",

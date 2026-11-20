@@ -1,19 +1,28 @@
-// What 档案馆 hands to the view that came with pol (V0.2's archive): the
-// world folded from the city's records (fold.ts), kept in memory so the view
-// never waits, and the actions, each deciding in itself who may do it. The
+// 档案馆's model: the world folded from the city's records (fold.ts), with
+// what the person may do to each channel and block, read into one source
+// (model.ts Archive), how this device remembers the person looks at it
+// (pref), and the actions, each deciding in itself who may do it. The
 // compartment has no clock, no timer and no network: time is ctx.clock's,
 // bytes go through files.ts (ctx.files), the city's services through
 // services.ts (svc.link, svc.ai, svc.stt, each optional).
+//
+// It reads when the app comes up, and again whenever records change here or
+// a file reaches the city's host. Only that first reading may ask the city's
+// host for the city's chain (ctx.city.refresh); a reading again reads this
+// device alone (ctx.city.settled): bringing it in line with the host is the
+// sync service's work. A channel or a block that did not change keeps its
+// reference, and the archive itself when nothing did, so a component that
+// picks one is not drawn again.
 
 import {
   type AppContext,
+  cell,
   FileMaterials,
   Hidden,
   Marks,
   type Material,
   Materials,
   newKey,
-  notYet,
   type PAGE_SERVICES,
   Parts,
   readCalendar,
@@ -22,18 +31,6 @@ import {
   TapeMarks,
   Texts,
 } from "@pol/app-kit";
-import type {
-  ArcBlock,
-  ArcCard,
-  ArcChan,
-  ArcDest,
-  ArchiveApi,
-  ArcMarkTo,
-  ArcNewItem,
-  ArcPolicy,
-  ArcSharer,
-  ArcWorld,
-} from "@pol/app-kit/views/archive";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
@@ -51,13 +48,27 @@ import {
   type World,
   zoneName,
 } from "./fold.ts";
+import type {
+  ArcBlock,
+  ArcCard,
+  ArcChan,
+  ArcDest,
+  Archive,
+  ArchiveModel,
+  ArchivePref,
+  ArcMarkTo,
+  ArcNewItem,
+  ArcSharer,
+  Block,
+  Chan,
+} from "./model.ts";
 import { Channels, Comments, Connects, type Edit, Edits, Prefs, Sharers } from "./records.ts";
 import { type ArchiveServices, servicesOf } from "./services.ts";
 
 /** The services the archive cannot do without, and those a city may not run (a button each). */
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt">;
 
-const EMPTY: World = {
+const EMPTY_WORLD: World = {
   chans: new Map(),
   blocks: new Map(),
   conns: new Map(),
@@ -69,6 +80,22 @@ const EMPTY: World = {
   tapes: new Map(),
 };
 
+const EMPTY: Archive = {
+  read: false,
+  me: "",
+  here: null,
+  residents: [],
+  chans: new Map(),
+  blocks: new Map(),
+  conns: new Map(),
+  comments: new Map(),
+  cities: new Map(),
+  tapes: new Map(),
+  dests: [],
+  ai: "",
+  cards: false,
+};
+
 /** The words a refusal says (V0.2's where it had them). */
 export const NO = {
   add: "无法添加到此处",
@@ -78,7 +105,6 @@ export const NO = {
   talk: "此处不可评论",
   empty: "请先输入内容",
   gone: "素材不存在",
-  tape: "recordings are not carried yet",
 } as const;
 
 /** A body with nothing undefined in it: what a record may hold. */
@@ -88,26 +114,147 @@ type Clean<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } &
 const clean = <T extends object>(body: T): Clean<T> =>
   Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) as Clean<T>;
 
+/** Whether two readings are the same: plain data, arrays, maps and sets, compared by what they hold. */
+export function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (a instanceof Map) {
+    if (!(b instanceof Map) || a.size !== b.size) return false;
+    for (const [k, v] of a) if (!b.has(k) || !same(v, b.get(k))) return false;
+    return true;
+  }
+  if (a instanceof Set) {
+    if (!(b instanceof Set) || a.size !== b.size) return false;
+    for (const v of a) if (!b.has(v)) return false;
+    return true;
+  }
+  if (a instanceof Uint8Array || b instanceof Map || b instanceof Set) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** `next`'s map, each entry that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+function keptMap<K, V>(was: ReadonlyMap<K, V>, next: ReadonlyMap<K, V>): ReadonlyMap<K, V> {
+  let changed = was.size !== next.size;
+  const out = new Map<K, V>();
+  for (const [k, v] of next) {
+    const old = was.get(k);
+    if (old !== undefined && same(old, v)) out.set(k, old);
+    else {
+      out.set(k, v);
+      changed = true;
+    }
+  }
+  return changed ? out : was;
+}
+
+/** `next`, with each part that reads the same as in `was` kept as `was` had it; `was` itself when nothing changed. */
+export function kept(was: Archive, next: Archive): Archive {
+  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
+  const archive: Archive = {
+    read: next.read,
+    me: next.me,
+    here: keep(was.here, next.here),
+    residents: keep(was.residents, next.residents),
+    chans: keptMap(was.chans, next.chans),
+    blocks: keptMap(was.blocks, next.blocks),
+    conns: keptMap(was.conns, next.conns),
+    comments: keptMap(was.comments, next.comments),
+    cities: keptMap(was.cities, next.cities),
+    tapes: keptMap(was.tapes, next.tapes),
+    dests: keep(was.dests, next.dests),
+    ai: next.ai,
+    cards: next.cards,
+  };
+  return (Object.keys(archive) as (keyof Archive)[]).every((k) => archive[k] === was[k]) ? was : archive;
+}
+
+/** What the person may do with each channel and block of `w`, and where they may add: the archive the page draws. */
+export function archiveFrom(
+  w: World,
+  me: string,
+  here: Archive["here"],
+  services: { readonly ai: boolean; readonly cards: boolean },
+): Archive {
+  const resident = w.city.residents.includes(me);
+  const fileOk = (c: ArcChan): boolean => {
+    if (c.kind !== "event" || c.city === "" || !canAdd(w, c, me)) return false;
+    return resident || !!c.ev?.going.has(me) || !!c.ev?.here.has(me);
+  };
+  const chans = new Map<string, Chan>();
+  for (const c of w.chans.values()) chans.set(c.id, { ...c, may: { add: canAdd(w, c, me), file: fileOk(c) } });
+  const blocks = new Map<string, Block>();
+  for (const b of w.blocks.values()) {
+    const inCity = homes(w, b).length > 0 || b.in.some((k) => w.chans.get(k.chan)?.city !== "");
+    const may = {
+      see: visible(w, b, me),
+      talk: mayTalk(w, b, me),
+      share: canShare(w, b, me),
+      open: markable(w, b, me, "open"),
+      hide: markable(w, b, me, "hide"),
+      drop: markable(w, b, me, "drop"),
+      mine: markable(w, b, me, "mine"),
+    };
+    blocks.set(b.id, { ...b, may, inCity });
+  }
+  // Where the person may add: an event of this city on the calendar, open to the city, not cancelled; a topic of this
+  // city, or their own. The others they may add to are offered only from their own page (`open: false`).
+  const city = w.city.did;
+  const offered = (c: Chan): boolean =>
+    c.kind === "event"
+      ? !!c.ev && c.ev.scope !== "link" && (c.ev.review === "" || c.ev.review === "ok") && c.ev.state !== "cancelled" && c.city === city
+      : c.city === city || c.by === me;
+  const all = [...chans.values()].filter((c) => c.may.add);
+  const evs = all.filter((c) => c.kind === "event").sort((a, b) => (b.ev?.start ?? 0) - (a.ev?.start ?? 0));
+  const tops = all.filter((c) => c.kind !== "event").sort((a, b) => b.updated - a.updated);
+  const dests: ArcDest[] = [...evs, ...tops].map((c) => ({
+    id: c.id,
+    kind: c.kind === "event" ? "event" : "topic",
+    title: c.title,
+    ...(c.kind === "event" && c.ev ? { start: c.ev.start, tz: c.ev.tz } : {}),
+    files: c.may.file,
+    open: offered(c),
+  }));
+  return {
+    read: true,
+    me,
+    here,
+    residents: w.city.residents,
+    chans,
+    blocks,
+    conns: w.conns,
+    comments: w.comments,
+    cities: w.cities,
+    tapes: w.tapes,
+    dests,
+    ai: services.ai && here?.member ? here.id : "",
+    cards: services.cards,
+  };
+}
+
 export function archiveOf(
   ctx: Ctx,
   files: ArchiveFiles = filesOf(ctx.files),
   services: ArchiveServices = servicesOf(ctx, () => ctx.city.now()),
-): ArchiveApi & { readonly ready: Promise<void> } {
-  const listeners = new Set<() => void>();
-  let world: World = EMPTY;
+): ArchiveModel {
+  const archive = cell(EMPTY);
+  const pref = cell<ArchivePref>({});
+  let world: World = EMPTY_WORLD;
+  let opened = false;
   /** The reading under way; a change heard meanwhile (`again`) is read once more before it ends. */
   let reading: Promise<void> | undefined;
   let again = false;
-  const pref: Record<string, unknown> = {};
 
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
-  };
   const me = (): string => ctx.city.now().me ?? "";
   const to = (): string => ctx.city.now().did;
 
   const readOnce = async (): Promise<void> => {
-    const view = await ctx.city.refresh();
+    // Only the first reading asks the city's host; after it, this device's records and what it holds of the city.
+    const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
+    opened = true;
     const at = { to: view.did };
     // What the city keeps from V0.2 for the authors who have not signed it again (kinds/v02.ts), read-only.
     const v02 = await readV02(ctx.store, view.did, ["ev/*", "arc/*", "tape/*"]);
@@ -156,6 +303,10 @@ export function archiveOf(
       here: v02.here,
       who: (did) => v02.links.did(did),
     });
+    const now = ctx.city.now();
+    const here = now.did === "" ? null : { id: now.did, name: now.label, member: now.resident, steward: now.roles.includes("coordinator") };
+    const next = archiveFrom(world, now.me ?? "", here, { ai: ctx["svc.ai"] !== undefined, cards: ctx["svc.link"] !== undefined });
+    archive.set(kept(archive.getSnapshot(), next));
   };
   /** Reads again; whoever waits for it waits for every change heard meanwhile too. */
   const load = (): Promise<void> => {
@@ -168,7 +319,6 @@ export function archiveOf(
         do {
           again = false;
           await readOnce();
-          say();
         } while (again);
       } finally {
         reading = undefined;
@@ -181,15 +331,15 @@ export function archiveOf(
   const readPref = async (): Promise<void> => {
     const kept = await Prefs.list(ctx.data);
     const mine = kept.find((x) => x.key === "pref")?.value;
-    if (mine?.person !== undefined) pref.person = mine.person;
-    if (mine?.tidy !== undefined) pref.tidy = mine.tidy;
+    pref.set(clean({ person: mine?.person, tidy: mine?.tidy }));
   };
 
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "archive.world");
   // A file reaching the city's host takes its block's unsent mark away.
   ctx.effect(() => files.watch(reload), "archive.files");
-  const ready = Promise.all([load(), readPref().catch(() => undefined)]).then(() => say());
+  reload();
+  void readPref().catch(() => undefined);
 
   // ---------- reading ----------
   const chanOf = (id: string): ArcChan => {
@@ -202,38 +352,11 @@ export function archiveOf(
     if (!b) throw new Error(NO.gone);
     return b;
   };
-  const w = (x: ArcWorld): World => x as World;
   const resident = (who: string): boolean => world.city.residents.includes(who);
-  const fileOk = (chanId: string, x: World = world): boolean => {
-    const c = x.chans.get(chanId);
-    if (c?.kind !== "event" || c.city === "" || !canAdd(x, c, me())) return false;
+  const fileOk = (chanId: string): boolean => {
+    const c = world.chans.get(chanId);
+    if (c?.kind !== "event" || c.city === "" || !canAdd(world, c, me())) return false;
     return resident(me()) || !!c.ev?.going.has(me()) || !!c.ev?.here.has(me());
-  };
-  const dests = (x: ArcWorld, keep = ""): ArcDest[] => {
-    const wx = w(x);
-    const here = wx.city.did;
-    const ok = (c: ArcChan): boolean =>
-      canAdd(wx, c, me()) &&
-      (c.id === keep ||
-        (c.kind === "event"
-          ? !!c.ev && c.ev.scope !== "link" && (c.ev.review === "" || c.ev.review === "ok") && c.ev.state !== "cancelled" && c.city === here
-          : c.city === here || c.by === me()));
-    const all = [...wx.chans.values()].filter(ok);
-    const evs = all.filter((c) => c.kind === "event").sort((a, b) => (b.ev?.start ?? 0) - (a.ev?.start ?? 0));
-    const tops = all.filter((c) => c.kind !== "event").sort((a, b) => b.updated - a.updated);
-    return [...evs, ...tops].map((c) => ({
-      id: c.id,
-      kind: c.kind === "event" ? "event" : "topic",
-      title: c.title || "未命名",
-      ...(c.kind === "event" && c.ev ? { start: c.ev.start, tz: c.ev.tz } : {}),
-      files: fileOk(c.id, wx),
-    }));
-  };
-  const policyOf = (city: string): ArcPolicy | undefined => (city === "" ? undefined : services.policy(city));
-  const cityFor = (x: World, chanId: string): string => {
-    const c = x.chans.get(chanId);
-    if (c && c.city !== "") return c.city;
-    return resident(me()) ? x.city.did : "";
   };
 
   // ---------- writing ----------
@@ -257,73 +380,21 @@ export function archiveOf(
     return mine[0]?.body ?? {};
   };
 
-  const api: ArchiveApi & { readonly ready: Promise<void> } = {
-    ready,
-    get me() {
-      return me();
-    },
-    pref,
-    setPref(key, value) {
-      pref[key] = value;
-      void Prefs.put(
+  const model: ArchiveModel = {
+    sources: { archive, pref },
+
+    async setPref(key, value) {
+      const next = clean({ ...pref.getSnapshot(), [key]: value });
+      pref.set(next);
+      await Prefs.put(
         ctx.data,
         "pref",
         clean({
-          person: typeof pref.person === "string" ? pref.person : undefined,
-          tidy: typeof pref.tidy === "boolean" ? pref.tidy : undefined,
+          person: typeof next.person === "string" ? next.person : undefined,
+          tidy: typeof next.tidy === "boolean" ? next.tidy : undefined,
         }),
-      ).catch(() => undefined);
+      );
     },
-    world: () => world,
-    here() {
-      const view = ctx.city.now();
-      if (view.did === "") return null;
-      return { id: view.did, name: view.label, member: view.resident, steward: view.roles.includes("coordinator") };
-    },
-    load: reload,
-    watch(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-
-    canAdd: (c, x) => canAdd(w(x), c, me()),
-    canAddSome: (x) => dests(x).length > 0,
-    canTalk: (x, b) => mayTalk(w(x), b, me()),
-    seen: (x, b) => !!b && visible(w(x), b, me()),
-    canMark: (x, b, what = "open") => !!b && markable(w(x), b, me(), what),
-    canShare: (x, b) => !!b && canShare(w(x), b, me()),
-    canFile: (chanId, x) => fileOk(chanId, x ? w(x) : world),
-    localOnly: () => false,
-    dests,
-    have(chanId, x) {
-      const wx = w(x);
-      const c = wx.chans.get(chanId);
-      if (!c) return [];
-      return c.list
-        .map((k) => (k.block !== undefined ? wx.blocks.get(k.block) : undefined))
-        .filter((b): b is ArcBlock => !!b && b.kind === "link" && visible(wx, b, me()))
-        .map((b) => b.url);
-    },
-    people(x, chanId) {
-      const c = w(x).chans.get(chanId);
-      return [...new Set([me(), ...(c && c.city !== "" ? w(x).city.residents : [])].filter((id) => id !== ""))];
-    },
-    peopleOf(x, b) {
-      const inCity = homes(w(x), b).length > 0 || b.in.some((k) => w(x).chans.get(k.chan)?.city !== "");
-      return [...new Set([me(), b.by, ...(inCity ? w(x).city.residents : [])].filter((id) => id !== ""))];
-    },
-    aiPolicy: (x, chanId) => policyOf(cityFor(w(x), chanId)),
-    tidyOn(x, chanId) {
-      const city = cityFor(w(x), chanId);
-      return city !== "" && resident(me()) && policyOf(city)?.on === true;
-    },
-
-    // A take of 录制's, with its files, marks and transcript, as V0.2's player reads it.
-    tapeOf: (take, x) => w(x ?? world).tapes.get(take) ?? null,
-    decksOf: () => [],
-    flipFor: () => null,
-    versionsOf: () => [],
-    canDeck: () => false,
 
     async newChannel(title, set = false) {
       const view = ctx.city.now();
@@ -470,7 +541,7 @@ export function archiveOf(
       await load();
     },
 
-    setStatus: (id, status) => api.edit("c", id, "status", status),
+    setStatus: (id, status) => model.edit("c", id, "status", status),
 
     async comment(id, text) {
       const b = blockOf(id);
@@ -497,8 +568,9 @@ export function archiveOf(
       await load();
     },
 
-    async fillCard(b) {
-      if (b.kind !== "link" || b.by !== me() || b.pic !== "" || b.desc !== "") return;
+    async fillCard(id) {
+      const b = world.blocks.get(id);
+      if (b?.kind !== "link" || b.by !== me() || b.pic !== "" || b.desc !== "") return;
       const card = await services.card(b.url).catch(() => null);
       if (!card) return;
       const auto = b.title === "" || b.title === linkTitle(b.url);
@@ -514,7 +586,6 @@ export function archiveOf(
       await load();
     },
 
-    canCard: () => ctx["svc.link"] !== undefined,
     async card(url): Promise<ArcCard | null> {
       const got = await services.card(url).catch(() => null);
       if (!got) return null;
@@ -522,9 +593,6 @@ export function archiveOf(
     },
     readFile: (cid) => files.read(cid),
     design: (payload) => services.design(payload),
-    async saveFlip() {
-      throw notYet(NO.tape);
-    },
   };
-  return api;
+  return model;
 }

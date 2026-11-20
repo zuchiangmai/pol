@@ -3,9 +3,9 @@
 // on archived material stays with it when its author signs it again.
 
 import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
-import type { ArchiveApi } from "@pol/app-kit/views/archive";
 import { expect, test } from "vitest";
 import * as archive from "../src/index.ts";
+import type { Archive, ArchiveModel } from "../src/model.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:ada";
@@ -15,9 +15,13 @@ const A = "a".repeat(64);
 const B = "b".repeat(64);
 const OLD = `did:v02:${A}~n1`;
 
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-};
+/** Reads the records again, as a change to them would have it: the test device says they changed when it goes online. */
+async function read(device: TestDevice): Promise<Archive> {
+  device.online(true);
+  await device.settle();
+  await device.settle();
+  return device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+}
 
 function kept(device: TestDevice, type: string, key: string, author: string, inner: object, id: string): void {
   device.seed(
@@ -31,21 +35,20 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   device.office("coordinator", [COORD]);
   kept(device, "arc/item", "n1", A, { kind: "note", title: "旧笔记", text: "旧的内容" }, "i1");
   kept(device, "arc/comment", "c1", B, { item: OLD, text: "旧评论" }, "k1");
-  const api = device.allShown().find((s) => s.view === "archive")?.api as ArchiveApi & { ready: Promise<void> };
-  await api.ready;
-  await settle();
-  const w = api.world();
+  const api = device.model<ArchiveModel>("archive");
+  const w = await read(device);
   const block = [...w.blocks.values()].find((b) => b.ref === OLD);
   expect(block).toMatchObject({ archived: true, by: `did:v02:${A}`, title: "旧笔记" });
   if (!block) return;
   expect(w.comments.get(block.id)?.map((c) => [c.body.text, c.archived])).toEqual([["旧评论", true]]);
   // Nobody hides, deletes, edits it or changes its sharer; a resident may still talk about it.
   device.as(COORD, ["coordinator"]);
-  expect(api.canMark(w, block, "hide")).toBe(false);
-  expect(api.canShare(w, block)).toBe(false);
+  const coord = (await read(device)).blocks.get(block.id);
+  expect(coord?.may).toMatchObject({ hide: false, drop: false, share: false, talk: true });
   await expect(api.mark(block.id, "drop")).rejects.toThrow();
   await expect(api.edit("b", block.id, "title", "改")).rejects.toThrow();
   device.as(ME);
+  await read(device);
   await api.comment(block.id, "新评论");
   expect(device.records("arc/comment").find((r) => r.header.by === ME)?.body).toEqual({ item: OLD, text: "新评论" });
 
@@ -57,9 +60,7 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
     to: CITY,
     body: { kind: "note", title: "旧笔记", text: "旧的内容", v02: { id: "i1", at: 1000 } },
   });
-  api.load();
-  await settle();
-  const now = api.world();
+  const now = await read(device);
   expect([...now.blocks.values()].map((b) => [b.ref, b.archived])).toEqual([[`${AUTHOR}~n1`, undefined]]);
   const id = [...now.blocks.values()][0]?.id ?? "";
   expect(now.comments.get(id)?.map((c) => c.body.text)).toEqual(["旧评论", "新评论"]);
@@ -100,13 +101,10 @@ test("an archived recording plays from its take's files and transcript, archived
     "f1",
   );
   kept(device, "arc/file", "v02-f2", A, { kind: "image", title: "图片", file: { cid, type: "image/png", size: 5 }, w: 4, h: 3 }, "f2");
-  const api = device.allShown().find((s) => s.view === "archive")?.api as ArchiveApi & { ready: Promise<void> };
-  await api.ready;
-  await settle();
-  const w = api.world();
+  const w = await read(device);
   const audio = [...w.blocks.values()].find((b) => b.kind === "audio");
   expect(audio).toMatchObject({ archived: true, take, dur: 300_000, title: "录音 · 开幕夜" });
-  const tp = api.tapeOf(take, w);
+  const tp = w.tapes.get(take);
   expect(tp).toMatchObject({ id: take, archived: true, dur: 300_000, marks: [65_000], trText: [{ t: 1000, text: "Opening" }] });
   expect(tp?.parts.map((p) => [p.n, p.file])).toEqual([[0, cid]]);
   expect(tp?.segs.map((s) => [s.t, s.sp, s.text])).toEqual([[1000, "1", "开场"]]);
@@ -119,7 +117,7 @@ test("an archived recording plays from its take's files and transcript, archived
   const chan = [...w.chans.values()].find((c) => c.kind === "event");
   expect(chan?.list.map((x) => x.block).sort()).toEqual([audio?.id, files.find((b) => b.kind === "file")?.id].sort());
   device.as(COORD, ["coordinator"]);
-  if (audio) expect(api.canMark(w, audio, "hide")).toBe(false);
+  if (audio) expect((await read(device)).blocks.get(audio.id)?.may.hide).toBe(false);
 
   // The recorder signs the take, its file, transcript and note again: they are theirs, and it still plays.
   device.as(ME);
@@ -143,12 +141,10 @@ test("an archived recording plays from its take's files and transcript, archived
     to: CITY,
     body: { kind: "note", title: "录音 · 开幕夜", text: "时长 06:00", event: ev, tags: ["录制"], v02: { id: "b1", at: 1000 } },
   });
-  api.load();
-  await settle();
-  const now = api.world();
+  const now = await read(device);
   const signed = [...now.blocks.values()].find((b) => b.kind === "audio");
   expect(signed).toMatchObject({ by: AUTHOR, take: mine });
   expect(signed?.archived).toBeUndefined();
   // The transcript they have not signed yet still shows, by the take it now belongs to.
-  expect(api.tapeOf(mine, now)?.segs.map((s) => s.text)).toEqual(["开场"]);
+  expect(now.tapes.get(mine)?.segs.map((s) => s.text)).toEqual(["开场"]);
 });

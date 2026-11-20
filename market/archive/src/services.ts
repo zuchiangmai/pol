@@ -12,7 +12,7 @@
 // gives the picture's address, and nothing fetches it for the person).
 
 import { type AppServices, notYet } from "@pol/app-kit";
-import type { BlobRef, ValueMap } from "@pol/zu";
+import type { BlobRef } from "@pol/zu";
 
 /** What the page at a link says of itself. The picture is the address the page names; nothing fetches it. */
 export interface LinkCard {

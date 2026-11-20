@@ -1,12 +1,15 @@
-// What 档案馆 hands to the view that came with pol (V0.2's archive): the world
-// folded from the city's records, answered at once, and actions that decide
-// in themselves who may do them.
+// 档案馆's model, driven as its interface plugin drives it: the world folded
+// from the city's records, with what the person may do to each channel and
+// block, read into one source; and actions that decide in themselves who may
+// do them. Records are seeded right after the app starts: its first reading
+// waits for the city first, so they are there when it reads them.
 
 import { start } from "@pol/app-kit/testing";
-import type { ArchiveApi, ArcWorld } from "@pol/app-kit/views/archive";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
+import type { Archive, ArchiveModel } from "../src/model.ts";
+import { Prefs } from "../src/records.ts";
 import { sha256 } from "../src/sha.ts";
 
 const CITY = "did:zu:city";
@@ -18,31 +21,33 @@ const residents = [HOST, ADA, BOB, COORD];
 const now = Date.UTC(2026, 10, 18, 12, 0);
 const event = { title: "开幕夜", start: now - 86_400_000, end: now - 80_000_000, place: "广场", about: "" };
 
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-};
-
-function open(me: string, roles: ("coordinator" | "curator")[] = [], options: { offline?: boolean } = {}) {
+function open(me: string, roles: ("coordinator" | "curator")[] = [], options: { offline?: boolean; resident?: boolean } = {}) {
   const device = start(archive, { me, roles, residents, now, ...options });
   device.office("coordinator", [COORD]);
   device.seed(HOST, { type: "ev/event", key: "e1", to: CITY, at: now - 100_000_000, body: event });
   // A coordinator put it on the calendar.
   device.seed(COORD, { type: "ev/review", key: `${HOST}~e1`, to: CITY, at: now - 99_000_000, body: { ok: true } });
-  const api = device.shown()?.api as ArchiveApi;
-  expect(device.shown()?.view).toBe("archive");
-  return { device, api };
+  const model = device.model<ArchiveModel>("archive");
+  /** The archive as the app holds it now. */
+  const world = (): Archive => model.sources.archive.getSnapshot();
+  /** Reads the records again, as a change to them would have it: the test device says they changed when it goes online. */
+  const read = async (): Promise<Archive> => {
+    device.online(true);
+    await device.settle();
+    return world();
+  };
+  return { device, model, world, read };
 }
-const read = async (api: ArchiveApi): Promise<ArcWorld> => {
-  api.load();
-  await settle();
-  return api.world();
-};
+// The first reading asks the city as the app comes up, before the test has said who holds which office: each test reads
+// once more (read) before it looks.
 const EVENT = idOf(`${HOST}~e1`);
 
-test("the same api draws the archive's page and its block on an event's page", () => {
-  const { device, api } = open(ADA);
-  expect(device.allShown().map((s) => s.view)).toEqual(["archive.materials", "archive"]);
-  expect(device.allShown()[0]?.api).toBe(api);
+test("the app hands one model, under its own name: the archive's page and its block on an event's page draw from it", () => {
+  const { device, model } = open(ADA);
+  expect(device.allShown().map((s) => s.view)).toEqual(["archive"]);
+  expect(device.shown()?.api).toBe(model);
+  // Before anything is read: nothing to show.
+  expect(model.sources.archive.getSnapshot()).toMatchObject({ read: false, chans: new Map(), dests: [] });
 });
 
 test("ids are the SHA-256 of a record's ref", () => {
@@ -51,18 +56,18 @@ test("ids are the SHA-256 of a record's ref", () => {
   expect(sha256("档案馆")).toBe("b5b2e23bb1c4648c6dc968761109e58ec2c1e6ef82484f2b147dd8678f1407a3");
 });
 
-test("a resident adds a text and a link to the city's event; the event's channel holds them, the shelf and sections read them", async () => {
-  const { device, api } = open(ADA);
-  let w = await read(api);
+test("a resident adds a text and a link to the city's event; the event's channel holds them, and says she may add there", async () => {
+  const { model, world, read, device } = open(ADA);
+  await read();
+  let w = world();
   const ev = w.chans.get(EVENT);
   expect(ev?.kind).toBe("event");
   expect(ev?.title).toBe("开幕夜");
-  if (!ev) return;
-  expect(api.canAdd(ev, w)).toBe(true);
-  expect(api.dests(w).map((d) => d.id)).toContain(EVENT);
+  expect(ev?.may).toEqual({ add: true, file: true });
+  expect(w.dests.find((d) => d.id === EVENT)).toMatchObject({ kind: "event", title: "开幕夜", files: true, open: true });
 
-  const note = await api.addItem(EVENT, { kind: "text", body: "会议笔记\n第二段" });
-  const link = await api.addItem(EVENT, { kind: "link", url: "https://example.org/opening-night", tr: "开幕的回顾" });
+  const note = await model.addItem(EVENT, { kind: "text", body: "会议笔记\n第二段" });
+  const link = await model.addItem(EVENT, { kind: "link", url: "https://example.org/opening-night", tr: "开幕的回顾" });
   // An item for an event is an arc/item with its `event`, as the other apps read it; no arc/connect is needed.
   const items = device.records("arc/item").map((r) => r.body);
   expect(items).toEqual([
@@ -71,7 +76,7 @@ test("a resident adds a text and a link to the city's event; the event's channel
   ]);
   expect(device.records("arc/connect")).toHaveLength(0);
 
-  w = api.world();
+  w = world();
   const chan = w.chans.get(EVENT);
   expect(chan?.list.map((x) => x.block)).toEqual(expect.arrayContaining([note, link]));
   const b = w.blocks.get(link);
@@ -81,151 +86,165 @@ test("a resident adds a text and a link to the city's event; the event's channel
     body: "开幕的回顾",
     url: "https://example.org/opening-night",
     state: "open",
+    inCity: true,
   });
+  expect(b?.may).toEqual({ see: true, talk: true, share: true, open: true, hide: true, drop: true, mine: true });
   expect(w.blocks.get(note)).toMatchObject({ kind: "text", title: "会议笔记", body: "会议笔记\n第二段" });
   expect(b?.in.map((x) => x.chan)).toEqual([EVENT]);
-  expect(api.have(EVENT, w)).toEqual(["https://example.org/opening-night"]);
 
   // A topic of her own, and the note placed into it too: an arc/connect.
-  const topic = await api.newChannel("城史");
-  await api.connect(topic, note, true);
-  w = api.world();
-  expect(w.chans.get(topic)).toMatchObject({ kind: "channel", status: "open", title: "城史", city: CITY });
+  const topic = await model.newChannel("城史");
+  await model.connect(topic, note, true);
+  w = world();
+  expect(w.chans.get(topic)).toMatchObject({ kind: "channel", status: "open", title: "城史", city: CITY, may: { add: true, file: false } });
   expect(
     w.blocks
       .get(note)
       ?.in.map((x) => x.chan)
       .sort(),
   ).toEqual([EVENT, topic].sort());
+  // Events first, then topics.
+  expect(w.dests.map((d) => [d.id, d.kind])).toEqual([
+    [EVENT, "event"],
+    [topic, "topic"],
+  ]);
   // Renamed by its owner; another resident may not.
-  await api.edit("c", topic, "title", "本城的历史");
-  expect(api.world().chans.get(topic)?.title).toBe("本城的历史");
+  await model.edit("c", topic, "title", "本城的历史");
+  expect(world().chans.get(topic)?.title).toBe("本城的历史");
   device.as(BOB);
-  await expect(api.edit("c", topic, "title", "我的")).rejects.toThrow("仅作者可修改");
+  await expect(model.edit("c", topic, "title", "我的")).rejects.toThrow("仅作者可修改");
   // A set only a coordinator makes.
-  await expect(api.newChannel("精选", true)).rejects.toThrow("仅协调者可设置");
+  await expect(model.newChannel("精选", true)).rejects.toThrow("仅协调者可设置");
+});
+
+test("a reading again reads this device only, and what did not change keeps its reference", async () => {
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const id = await model.addItem(EVENT, { kind: "text", body: "笔记" });
+  const before = world();
+  const refresh = vi.spyOn(device.ctx.city, "refresh");
+  const settled = vi.spyOn(device.ctx.city, "settled");
+  let changes = 0;
+  model.sources.archive.subscribe(() => changes++);
+  expect(await read()).toBe(before);
+  expect(changes).toBe(0);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(settled).toHaveBeenCalled();
+
+  // A second item: the first keeps its reference, the event's channel does not.
+  await model.addItem(EVENT, { kind: "text", body: "第二条" });
+  const after = world();
+  expect(after).not.toBe(before);
+  expect(after.blocks.get(id)).toBe(before.blocks.get(id));
+  expect(after.chans.get(EVENT)).not.toBe(before.chans.get(EVENT));
+  expect(refresh).not.toHaveBeenCalled();
 });
 
 test("text and links work with no way to the city: what is written waits on the device and says so", async () => {
-  const { device, api } = open(ADA, [], { offline: true });
-  await read(api);
-  const id = await api.addItem(EVENT, { kind: "text", body: "断网时写的" });
+  const { device, model, world, read } = open(ADA);
+  await read();
+  device.online(false);
+  const id = await model.addItem(EVENT, { kind: "text", body: "断网时写的" });
   expect(device.records("arc/item")[0]?.pending).toBe(true);
-  expect(api.world().blocks.get(id)?.pending).toBe(true);
+  expect(world().blocks.get(id)?.pending).toBe(true);
   device.online(true);
-  await settle();
-  expect(api.world().blocks.get(id)?.pending).toBe(false);
+  await device.settle();
+  expect(world().blocks.get(id)?.pending).toBe(false);
 });
 
 test("who may hide and delete: the author, the city's coordinators, the event's host hides; others' marks do not count", async () => {
-  const { device, api } = open(ADA);
-  await read(api);
-  const id = await api.addItem(EVENT, { kind: "text", body: "笔记" });
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const id = await model.addItem(EVENT, { kind: "text", body: "笔记" });
   const ref = `${ADA}~${device.records("arc/item")[0]?.header.key}`;
-  let w = api.world();
-  const b = w.blocks.get(id);
-  if (!b) throw new Error("no block");
-  expect(api.canMark(w, b, "hide")).toBe(true);
-  expect(api.canMark(w, b, "drop")).toBe(true);
-  expect(api.canMark(w, b, "mine")).toBe(true);
+  expect(world().blocks.get(id)?.may).toMatchObject({ hide: true, drop: true, mine: true });
 
   // Someone with no standing signs a hide and a delete: neither counts.
   device.seed(BOB, { type: "arc/mark", key: ref, to: CITY, at: now + 1, body: { to: "drop" } });
   device.seed(BOB, { type: "arc/hide", key: ref, to: CITY, at: now + 2, body: {} });
-  w = await read(api);
+  let w = await read();
   expect(w.blocks.get(id)?.state).toBe("open");
 
-  // Bob may neither hide nor delete it through the api.
+  // Bob may neither hide nor delete it.
   device.as(BOB);
-  w = await read(api);
-  const seen = w.blocks.get(id);
-  if (!seen) throw new Error("no block");
-  expect(api.canMark(w, seen, "hide")).toBe(false);
-  await expect(api.mark(id, "hide")).rejects.toThrow("没有权限");
+  w = await read();
+  expect(w.blocks.get(id)?.may).toMatchObject({ see: true, hide: false, drop: false, mine: false, share: false });
+  await expect(model.mark(id, "hide")).rejects.toThrow("没有权限");
 
   // The event's host hides it, but may not delete it; hidden, Bob no longer sees it, the host does.
   device.as(HOST);
-  w = await read(api);
-  const forHost = w.blocks.get(id);
-  if (!forHost) throw new Error("no block");
-  expect(api.canMark(w, forHost, "drop")).toBe(false);
-  await api.mark(id, "hide");
-  w = api.world();
-  expect(w.blocks.get(id)?.state).toBe("hide");
-  expect(api.seen(w, w.blocks.get(id) as never)).toBe(true);
+  w = await read();
+  expect(w.blocks.get(id)?.may).toMatchObject({ hide: true, drop: false });
+  await model.mark(id, "hide");
+  w = world();
+  expect(w.blocks.get(id)).toMatchObject({ state: "hide", may: { see: true } });
   device.as(BOB);
-  w = await read(api);
-  expect(api.seen(w, w.blocks.get(id) as never)).toBe(false);
+  w = await read();
+  expect(w.blocks.get(id)?.may.see).toBe(false);
 
   // A coordinator of the city deletes it: no one sees it.
   device.as(COORD, ["coordinator"]);
-  w = await read(api);
-  await api.mark(id, "drop");
-  w = api.world();
-  expect(w.blocks.get(id)?.state).toBe("drop");
-  expect(api.seen(w, w.blocks.get(id) as never)).toBe(false);
+  await read();
+  await model.mark(id, "drop");
+  w = world();
+  expect(w.blocks.get(id)).toMatchObject({ state: "drop", may: { see: false } });
 });
 
 test("an author deletes her own item: the record goes; she makes another private, seen only by her and coordinators", async () => {
-  const { device, api } = open(ADA);
-  await read(api);
-  const gone = await api.addItem(EVENT, { kind: "text", body: "要删的" });
-  await api.mark(gone, "drop");
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const gone = await model.addItem(EVENT, { kind: "text", body: "要删的" });
+  await model.mark(gone, "drop");
   expect(device.records("arc/item")).toHaveLength(0);
-  expect(api.world().blocks.has(gone)).toBe(false);
+  expect(world().blocks.has(gone)).toBe(false);
 
-  const mine = await api.addItem(EVENT, { kind: "link", url: "https://example.org/p" }, true);
-  let w = api.world();
-  expect(w.blocks.get(mine)?.private).toBe(true);
+  const mine = await model.addItem(EVENT, { kind: "link", url: "https://example.org/p" }, true);
+  expect(world().blocks.get(mine)?.private).toBe(true);
   device.as(BOB);
-  w = await read(api);
-  expect(api.seen(w, w.blocks.get(mine) as never)).toBe(false);
+  expect((await read()).blocks.get(mine)?.may.see).toBe(false);
   device.as(COORD, ["coordinator"]);
-  w = await read(api);
-  expect(api.seen(w, w.blocks.get(mine) as never)).toBe(true);
+  expect((await read()).blocks.get(mine)?.may.see).toBe(true);
   // Opened again by its author.
   device.as(ADA);
-  await read(api);
-  await api.mark(mine, "open");
+  await read();
+  await model.mark(mine, "open");
   device.as(BOB);
-  w = await read(api);
-  expect(api.seen(w, w.blocks.get(mine) as never)).toBe(true);
+  expect((await read()).blocks.get(mine)?.may.see).toBe(true);
 });
 
 test("the sharer: set when adding, changed by the author or a coordinator, not by anyone else", async () => {
-  const { device, api } = open(ADA);
-  await read(api);
-  const id = await api.addItem(EVENT, { kind: "text", body: "讲座笔记" }, false, { who: "一位讲者", url: "https://example.org/speaker" });
-  let w = api.world();
-  expect(w.blocks.get(id)?.sharer).toEqual({ who: "一位讲者", url: "https://example.org/speaker" });
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const id = await model.addItem(EVENT, { kind: "text", body: "讲座笔记" }, false, { who: "一位讲者", url: "https://example.org/speaker" });
+  expect(world().blocks.get(id)?.sharer).toEqual({ who: "一位讲者", url: "https://example.org/speaker" });
   // Herself as the sharer is written as nothing: the adder is the sharer.
-  const own = await api.addItem(EVENT, { kind: "text", body: "自己的" }, false, { by: ADA });
-  expect(api.world().blocks.get(own)?.sharer).toEqual({ by: ADA });
+  const own = await model.addItem(EVENT, { kind: "text", body: "自己的" }, false, { by: ADA });
+  expect(world().blocks.get(own)?.sharer).toEqual({ by: ADA });
 
   device.as(BOB);
-  w = await read(api);
-  expect(api.canShare(w, w.blocks.get(id) as never)).toBe(false);
-  await expect(api.edit("b", id, "sharer", { by: BOB })).rejects.toThrow("没有权限");
+  let w = await read();
+  expect(w.blocks.get(id)?.may.share).toBe(false);
+  await expect(model.edit("b", id, "sharer", { by: BOB })).rejects.toThrow("没有权限");
   // A sharer record from someone without the standing does not count.
   device.seed(BOB, { type: "arc/sharer", key: w.blocks.get(id)?.ref ?? "", to: CITY, at: now + 5, body: { sharer: { by: BOB } } });
-  w = await read(api);
+  w = await read();
   expect(w.blocks.get(id)?.sharer).toEqual({ who: "一位讲者", url: "https://example.org/speaker" });
 
   device.as(COORD, ["coordinator"]);
-  w = await read(api);
-  expect(api.canShare(w, w.blocks.get(id) as never)).toBe(true);
-  await api.edit("b", id, "sharer", { by: BOB });
-  expect(api.world().blocks.get(id)?.sharer).toEqual({ by: BOB });
+  w = await read();
+  expect(w.blocks.get(id)?.may.share).toBe(true);
+  await model.edit("b", id, "sharer", { by: BOB });
+  expect(world().blocks.get(id)?.sharer).toEqual({ by: BOB });
 });
 
 test("comments and edits: from those who may, and an author's own title and text", async () => {
-  const { device, api } = open(ADA);
-  await read(api);
-  const id = await api.addItem(EVENT, { kind: "text", body: "初稿" });
-  await api.edit("b", id, "body", "定稿");
-  await api.edit("b", id, "title", "会议纪要");
-  expect(api.world().blocks.get(id)).toMatchObject({ title: "会议纪要", body: "定稿" });
-  await api.comment(id, "写得清楚");
+  const { device, model, world, read } = open(ADA);
+  await read();
+  const id = await model.addItem(EVENT, { kind: "text", body: "初稿" });
+  await model.edit("b", id, "body", "定稿");
+  await model.edit("b", id, "title", "会议纪要");
+  expect(world().blocks.get(id)).toMatchObject({ title: "会议纪要", body: "定稿" });
+  await model.comment(id, "写得清楚");
   device.seed("did:zu:stranger", {
     type: "arc/comment",
     key: "c9",
@@ -233,11 +252,52 @@ test("comments and edits: from those who may, and an author's own title and text
     at: now + 9,
     body: { item: `${ADA}~${device.records("arc/item")[0]?.header.key}`, text: "外人的话" },
   });
-  const w = await read(api);
+  const w = await read();
   expect(w.comments.get(id)?.map((c) => c.body.text)).toEqual(["写得清楚"]);
   device.as(BOB);
-  await read(api);
-  await expect(api.edit("b", id, "body", "改别人的")).rejects.toThrow("仅作者可修改");
+  await read();
+  await expect(model.edit("b", id, "body", "改别人的")).rejects.toThrow("仅作者可修改");
+});
+
+test("a hide from someone without the standing is not honoured, and a link that is not http(s) keeps no address", async () => {
+  const { device, world } = open(BOB);
+  device.seed(ADA, {
+    type: "arc/item",
+    key: "n1",
+    to: CITY,
+    body: { kind: "note", title: "会议笔记", text: "第一段\n\n第二段", event: `${HOST}~e1` },
+  });
+  device.seed("did:zu:mallory", { type: "arc/hide", key: `${ADA}~n1`, to: CITY, body: {} });
+  device.seed(ADA, { type: "arc/item", key: "l1", to: CITY, body: { kind: "link", title: "坏链接", url: "javascript:alert(1)" } });
+  await device.settle();
+  const w = world();
+  const note = w.blocks.get(idOf(`${ADA}~n1`));
+  expect(note).toMatchObject({ state: "open", may: { see: true, talk: true, hide: false, drop: false } });
+  expect(w.blocks.get(idOf(`${ADA}~l1`))?.url).toBe("");
+});
+
+test("someone who is not a resident reads, but may neither add to the city's event nor comment", async () => {
+  const { device, model, world } = open("did:zu:guest", [], { resident: false });
+  device.seed(ADA, { type: "arc/item", key: "n1", to: CITY, body: { kind: "note", title: "会议笔记", text: "正文", event: `${HOST}~e1` } });
+  await device.settle();
+  const w = world();
+  expect(w.blocks.get(idOf(`${ADA}~n1`))?.may).toMatchObject({ see: true, talk: false });
+  expect(w.chans.get(EVENT)?.may.add).toBe(false);
+  expect(w.dests).toEqual([]);
+  await expect(model.addItem(EVENT, { kind: "text", body: "外人" })).rejects.toThrow("无法添加到此处");
+  await expect(model.comment(idOf(`${ADA}~n1`), "外人的话")).rejects.toThrow("此处不可评论");
+});
+
+test("how the person looks is remembered on this device", async () => {
+  const { device, model } = open(ADA);
+  await device.settle();
+  expect(model.sources.pref.getSnapshot()).toEqual({});
+  await model.setPref("person", "blocks");
+  await model.setPref("tidy", false);
+  expect(model.sources.pref.getSnapshot()).toEqual({ person: "blocks", tidy: false });
+  // Kept in the device's data, where the next opening of the app reads it.
+  const kept = await Prefs.list((device.ctx as unknown as { data: Parameters<typeof Prefs.list>[0] }).data);
+  expect(kept.find((x) => x.key === "pref")?.value).toEqual({ person: "blocks", tidy: false });
 });
 
 test("an event's dates are drawn in its own zone, as 活动 draws them; in the person's when its host named none", async () => {
@@ -247,7 +307,8 @@ test("an event's dates are drawn in its own zone, as 活动 draws them; in the p
   device.seed(HOST, { type: "ev/event", key: "e2", to: CITY, at: now - 100_000_000, body: { ...event, title: "无时区" } });
   for (const key of ["e1", "e2"])
     device.seed(COORD, { type: "ev/review", key: `${HOST}~${key}`, to: CITY, at: now - 99_000_000, body: { ok: true } });
-  const w = await read(device.shown()?.api as ArchiveApi);
+  await device.settle();
+  const w = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
   expect(w.chans.get(EVENT)?.ev?.tz).toBe("Asia/Bangkok");
   // The person's zone, eight hours ahead of UTC.
   expect(w.chans.get(idOf(`${HOST}~e2`))?.ev?.tz).toBe("Etc/GMT-8");

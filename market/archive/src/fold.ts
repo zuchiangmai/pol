@@ -37,7 +37,7 @@ import type {
   ArcTapePart,
   ArcTapeSeg,
   ArcWorld,
-} from "@pol/app-kit/views/archive";
+} from "./model.ts";
 import type { Edit } from "./records.ts";
 import { sha256 } from "./sha.ts";
 
