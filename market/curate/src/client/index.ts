@@ -83,11 +83,10 @@ const device: CurateDevice = {
 };
 
 /**
- * dsh's registry as this plugin meets embassy.today. 大使馆 declares the place when it registers (its `children`),
- * and the place's type is 大使馆's to merge into dsh's SlotMap; 大使馆 is not rewritten yet (P4), and the place is its
- * view's that came with pol (packages/ui views/embassy, its `places`), named there and not in dsh's SlotMap. Until it
- * declares the place in its own model, the one entry goes in through a registry that takes any name, as the React
- * layer registers those views.
+ * dsh's registry as this plugin meets embassy.today. 大使馆 declares the place when it registers (its `children`)
+ * and names it in its own model (market/embassy model.ts EmbassyPlaces, given the city as `sub`), but does not merge
+ * it into dsh's SlotMap, which only @pol/ui can merge into. Until it does, the one entry goes in through a registry
+ * that takes any name, as Social Layer's entries in the same place go in.
  */
 interface AnyPlace {
   inject(name: string, register: () => () => void): () => void;
