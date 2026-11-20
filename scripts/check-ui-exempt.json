@@ -271,16 +271,6 @@
     "why": "设置（市政厅）的视图还没迁（P3）"
   },
   {
-    "file": "packages/ui/src/views/health-desk/",
-    "rule": "imperative-dom",
-    "why": "健康服务台的视图还没迁（P4 第三批）"
-  },
-  {
-    "file": "packages/ui/src/views/health-desk/",
-    "rule": "view-os",
-    "why": "健康服务台的视图还没迁（P4 第三批）"
-  },
-  {
     "file": "packages/ui/src/views/health/",
     "rule": "dangerous-html",
     "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"

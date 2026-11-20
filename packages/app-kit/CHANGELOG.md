@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.64 — 2026-11-21
+
+- 删掉旧约定 `views/health-desk`：健康服务台的模型和类型在 `market/health-desk/src/model.ts`（P4）。`views/health-backend`、`views/envelope` 留着，健康也用。
+
 ## 0.1.63 — 2026-11-21
 
 - 旧约定 `views/events` 只留 `PictureRef` 一个类型（策展的旧约定 `views/curate` 还用它，策展重写时删）：活动的模型和它留出的位置的类型在 `market/events/src/model.ts`（P4）。

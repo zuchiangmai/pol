@@ -701,10 +701,6 @@
  ],
  "health-desk": [
   {
-   "s": "两种角色权限相同，仅管理员可管理名单",
-   "en": "Both roles have the same permissions; only admins can manage the list"
-  },
-  {
    "s": "搜索指标名称或编号",
    "en": "Search metric name or code"
   },

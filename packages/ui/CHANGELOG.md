@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.87 — 2026-11-21
+
+- 删掉健康服务台的旧视图 `views/health-desk`：健康服务台由 `@pol-market/health-desk/client` 照 dsh 式画（P4）。
+- `v02/l10n/added.json` 的 `health-desk` 域删掉一句没人用的「两种角色权限相同，仅管理员可管理名单」（页面说的是后面带「；名单只存于后端」的那一句）。生成的语言包不动（`scripts/hant-words.ts` 不删没有来源的条目）。
+
 ## 0.1.86 — 2026-11-21
 
 - 英文语言包的 `pol-shell` 加「新建身份」「登录」「关闭」三句（没有身份时那张弹纸用的字，译法和 `kernel`、`os` 里的相同），繁体包照 `scripts/hant-words.ts` 重写。
