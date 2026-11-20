@@ -10,9 +10,13 @@
 //   ui-layout    where the page is and the moves between pages: ctx.layout, the root's usePanelInfo and go;
 //                pages register their addresses with it (packages/client/ui-layout)
 //   ui           the React layer: what apps show, drawn in one box (packages/ui service.ts)
+//   app-services-ui
+//                设置's 服务 section: the interface plugin of the device's row app-services, up once that
+//                row's model is (packages/app-services client/)
 //
-// The interface plugins of pol's apps have no row here: the roster adds one
-// beside an installed app's row, from the page's module table (modules.ts).
+// The interface plugins of the apps installed from the workshop have no row
+// here: the roster adds one beside an installed app's row, from the page's
+// module table (modules.ts).
 
 import type { Layer } from "@pol/boot";
 
@@ -24,5 +28,6 @@ export const bundle = {
     { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout" } },
     { op: "insert", row: { id: "ui", name: "@pol/ui" } },
+    { op: "insert", row: { id: "app-services-ui", name: "@pol/app-services/client" } },
   ],
 } as const satisfies Layer;
