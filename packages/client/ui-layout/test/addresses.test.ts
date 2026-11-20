@@ -128,6 +128,7 @@ test("a V0.2 app that is not on this device waits for it; an address nothing ans
   expect(lead("/friends")).toEqual({ kind: "none" });
   expect(lead("/hack")).toEqual({ kind: "none" });
   expect(lead("/aide")).toEqual({ kind: "none" });
+  expect(lead("/podcast/s/x")).toEqual({ kind: "none" });
   expect(lead("/nothing-here")).toEqual({ kind: "none" });
   expect(lead("/index.php")).toEqual({ kind: "none" });
 });

@@ -44,7 +44,6 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["live", "现场"],
   ["local", "在地传输"],
   ["plaza", "广场"],
-  ["podcast", "播客"],
   ["sola", "Social Layer"],
   ["tape", "录制"],
 ]);

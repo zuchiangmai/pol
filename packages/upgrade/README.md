@@ -46,7 +46,7 @@
 | `pod/show`、`pod/episode` | `v02-pod/show`、`v02-pod/episode` |
 | `notice/post` | `v02-notice/post` |
 
-理由：设备按类型向主机要记录（zumind 0158），应用要哪几种就取哪几种。活动应用取 `v02-ev/*`，名字只取 `v02-site/card`，园地取 `v02-site/*`，播客取 `v02-pod/*`，都不用把录制的文字稿取回来；主机的园地（`packages/garden/src/host.ts`）只读 `v02-garden/name` 和 `v02-site/index`。Zu 的类可以带连字符、最多 32 个字符（`specs/path.md`「Type Syntax」），所以有读法的记录，类最多 28 个字符。
+理由：设备按类型向主机要记录（zumind 0158），应用要哪几种就取哪几种。活动应用取 `v02-ev/*`，名字只取 `v02-site/card`，园地取 `v02-site/*`，都不用把录制的文字稿取回来；主机的园地（`packages/garden/src/host.ts`）只读 `v02-garden/name` 和 `v02-site/index`。Zu 的类可以带连字符、最多 32 个字符（`specs/path.md`「Type Syntax」），所以有读法的记录，类最多 28 个字符。
 
 读法的其余不变：城签、写给城、键不透明、正文照旧。封存 `v02/record`、名册 `v02/roster`、接续 `v02/link` 不变。
 

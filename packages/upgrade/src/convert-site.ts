@@ -14,10 +14,11 @@
 //            style and the files the pages show;
 //   static   a site/index of kind static: the uploaded site's files by path.
 //
-// The podcast plot ("podcast", V0.2's lib/podcast.js) becomes 播客's records:
-// a pod/show at the key "podcast" (its title, about, host, language,
-// category, cover…) and a pod/episode for each episode (key v02-<guid>),
-// naming the show by its ref and its audio by CID with the file's blob.
+// The podcast plot ("podcast", V0.2's lib/podcast.js) becomes a show's
+// records, which the host's feed service reads: a pod/show at the key
+// "podcast" (its title, about, host, language, category, cover…) and a
+// pod/episode for each episode (key v02-<guid>), naming the show by its ref
+// and its audio by CID with the file's blob.
 //
 // A file is named by its CID from here on (V0.3's 园地 names a page's pictures
 // so; V0.2's SHA-256 is the CID's digest), and a version lists each with its
@@ -315,11 +316,11 @@ export function blobRefsIn(value: unknown, out: Map<string, { hash: string; size
   return out;
 }
 
-/** V0.2's podcast plot (src/lib/podcast.js), and 播客's key for a person's show (market/podcast show.ts PLOT). */
+/** V0.2's podcast plot (src/lib/podcast.js), and the key of a person's show. */
 const PODCAST = "podcast";
 const LANG = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
-/** A file of a version by its path, as 播客 keeps one (FileAt): the path, V0.2's hash, its CID and blob. */
+/** A file of a version by its path, as a show keeps one: the path, V0.2's hash, its CID and blob. */
 function fileAt(files: unknown, path: unknown): ValueMap | undefined {
   if (typeof path !== "string" || !isMap(files)) return undefined;
   const f = files[path];

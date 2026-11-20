@@ -25,7 +25,6 @@
     "@pol-market/bulletin": "*",
     "@pol-market/curate": "*",
     "@pol-market/garden": "*",
-    "@pol-market/podcast": "*",
     "@pol/bundle-device": "*",
     "@pol/bundle-page": "*",
     "@pol/device": "*",

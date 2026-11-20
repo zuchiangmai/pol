@@ -9,7 +9,6 @@ import { Comments } from "@pol-market/archive";
 import { Notices } from "@pol-market/bulletin";
 import { Places } from "@pol-market/curate";
 import { Cards, Indexes, Pages } from "@pol-market/garden/records";
-import { Episodes, Shows } from "@pol-market/podcast";
 import { beforeAll, describe, expect, test } from "vitest";
 import { type Conversion, convert } from "../src/convert.ts";
 import { type Corpus, collect, type Line, withheld } from "../src/corpus.ts";
@@ -28,6 +27,7 @@ import {
   successorStatement,
 } from "../src/records.ts";
 import { type OldCity, oldCity } from "./city.ts";
+import { Episodes, Shows } from "./pod.ts";
 
 const CITY_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const didOf = (role: string): string =>

@@ -6,6 +6,7 @@
 
 - `POL_APPS` 去掉黑客松（`hack`）：负责人 2026-11-21 定黑客松不做了（zumind 0167），城的 V0.2 默认应用里有它的，升级时算「V0.3 没有这个应用」。读、转 V0.2 记录的部分和 `old-apps.ts` 的 `ADOPT` 不动。
 - `POL_APPS` 也去掉助手（`aide`）。V0.2 的 `os/install`、`os/uninstall` 照旧读。
+- `POL_APPS` 也去掉播客（`podcast`）。V0.2 的播客地块照旧转成 `pod/show`、`pod/episode`（主机的 `feed` 服务读它们）；测试核对转出来的正文用的形状从删掉的 `@pol-market/podcast` 搬进 `test/pod.ts`，开发依赖去掉它。`README.md` 不再说播客取 `v02-pod/*`。
 
 ## 0.1.34 — 2026-11-21
 
