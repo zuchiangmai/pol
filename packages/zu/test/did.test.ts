@@ -1,5 +1,15 @@
 import { describe, expect, test } from "vitest";
-import { type AuditEntry, DidResolver, fromHex, keyHistory, ResolveError, readDidDocument, wasKeyAt, zuFragment } from "../src/index.ts";
+import {
+  type AuditEntry,
+  cityHost,
+  DidResolver,
+  fromHex,
+  keyHistory,
+  ResolveError,
+  readDidDocument,
+  wasKeyAt,
+  zuFragment,
+} from "../src/index.ts";
 import { vector } from "./vectors.ts";
 
 const v = vector("did.json");
@@ -13,7 +23,8 @@ describe("vectors/did.json: fragments", () => {
 describe("vectors/did.json: reading DID documents", () => {
   for (const c of v.documents.valid) {
     test(c.name, () => {
-      expect(readDidDocument(c.document, c.did)).toEqual({ did: c.did, keys: c.keys, handles: c.handles });
+      const { did, keys, handles } = readDidDocument(c.document, c.did);
+      expect({ did, keys, handles }).toEqual({ did: c.did, keys: c.keys, handles: c.handles });
     });
   }
   for (const c of v.documents.invalid) {
@@ -134,8 +145,79 @@ describe("DidResolver", () => {
   });
 
   test("wasKeyAt on its own", () => {
-    const h = { identity: { did: ALICE, keys: [T2], handles: [] }, removedAt: new Map([[T1, 100]]) };
+    const h = { identity: { did: ALICE, keys: [T2], handles: [], services: {} }, removedAt: new Map([[T1, 100]]) };
     expect(wasKeyAt(h, T1, 100n)).toBe(true);
     expect(wasKeyAt(h, T1, 101)).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------ services (zumind 0117, 0157)
+
+describe("services: where a city's host is", () => {
+  const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+  const op = (services: unknown, prev: string | null = null) => ({
+    type: "plc_operation",
+    rotationKeys: [],
+    verificationMethods: {},
+    alsoKnownAs: ["zu://zuchiangmai.com"],
+    services,
+    prev,
+  });
+  const entry = (operation: Record<string, unknown>, cid: string, createdAt: string): AuditEntry => ({
+    did: CITY,
+    operation,
+    cid,
+    nullified: false,
+    createdAt,
+  });
+
+  test("the latest operation's services count: a city that moved is found at its new host", () => {
+    const log = [
+      entry(op({ pol: { type: "city", endpoint: "https://old.example" } }), "c1", "2026-11-01T00:00:00Z"),
+      entry(
+        op({ pol: { type: "city", endpoint: "https://zuchiangmai.com" }, ai: { type: "llm", endpoint: "https://ai.example" } }, "c1"),
+        "c2",
+        "2026-11-02T00:00:00Z",
+      ),
+    ];
+    const h = keyHistory(CITY, log);
+    expect(h.identity.services).toEqual({
+      pol: { type: "city", endpoint: "https://zuchiangmai.com" },
+      ai: { type: "llm", endpoint: "https://ai.example" },
+    });
+    expect(cityHost(h.identity)).toBe("https://zuchiangmai.com");
+  });
+
+  test("a tombstone leaves no services; a pol service that is not a city's is no city host", () => {
+    const gone = keyHistory(CITY, [
+      entry(op({ pol: { type: "city", endpoint: "https://zuchiangmai.com" } }), "c1", "2026-11-01T00:00:00Z"),
+      entry({ type: "plc_tombstone", prev: "c1" }, "c2", "2026-11-02T00:00:00Z"),
+    ]);
+    expect(gone.identity.services).toEqual({});
+    expect(cityHost(gone.identity)).toBeUndefined();
+    expect(cityHost({ services: { pol: { type: "host", endpoint: "https://h.example" } } })).toBeUndefined();
+    // Entries that are not a service with a type and an endpoint are left out.
+    expect(keyHistory(CITY, [entry(op({ a: "x", b: { type: 1 }, c: null }), "c1", "2026-11-01T00:00:00Z")]).identity.services).toEqual({});
+  });
+
+  test("a DID document's service list: by the name after #, the first of a name counts", () => {
+    const id = readDidDocument(
+      {
+        id: CITY,
+        service: [
+          { id: "#pol", type: "city", serviceEndpoint: "https://zuchiangmai.com" },
+          { id: `${CITY}#ai`, type: "llm", serviceEndpoint: "https://ai.example" },
+          { id: "#pol", type: "city", serviceEndpoint: "https://second.example" },
+          { id: "did:zu:someoneelse#x", type: "y", serviceEndpoint: "https://z.example" },
+          { id: "#map", type: "z", serviceEndpoint: { many: true } },
+        ],
+      },
+      CITY,
+    );
+    expect(id.services).toEqual({
+      pol: { type: "city", endpoint: "https://zuchiangmai.com" },
+      ai: { type: "llm", endpoint: "https://ai.example" },
+    });
+    expect(cityHost(id)).toBe("https://zuchiangmai.com");
   });
 });

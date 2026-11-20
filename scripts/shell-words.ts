@@ -18,6 +18,8 @@ export const SOURCES = [
   // 设置's sections that came with pol as views of their own (pol's words, not V0.2's).
   "packages/ui/src/views/identity",
   "packages/ui/src/views/services",
+  // 护照's booklet, the view packages/app-passport shows (pol's words, and V0.2's passport sentences).
+  "packages/ui/src/views/passport",
   // 大使馆's 本城的应用, which the workshop shows (pol's words).
   "packages/ui/src/views/city-apps",
   // What the kernel and app-kit say when something is not done, as the views say an app's error (pol's words).

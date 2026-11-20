@@ -4,7 +4,10 @@
 // empty page; apps/web/src/passport.css); underneath, a visa is residence
 // worked out from the city's chain, and a code is a signed pol/passport record
 // that anyone can check against the signer's DID document. It belongs to the
-// boot group (real ctx, zumind 0132) and draws through passport.page.
+// boot group (real ctx, zumind 0132). Its page is a view that came with pol
+// (packages/ui/src/views/passport, a booklet turned sideways with a ribbon at
+// "now"), handed an `api` (@pol/app-kit/views/passport) with ctx.slots.show;
+// where the React layer is not there, it draws through passport.page as before.
 //
 // An invitation comes as a link, its QR or its code (invite.ts). The shell
 // hands one from the address to `ctx.passport.joinWith`; the 扫码 sheet
@@ -19,10 +22,24 @@
 // `join` reads the city's chain and decides there.
 
 import { readSite } from "@pol/app-kit";
+import type { Met, PassportApi, Took, VisaPage } from "@pol/app-kit/views/passport";
 import { field, fields } from "@pol/boot/config";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity, type View, v } from "@pol/device";
 import { domain, fmt } from "@pol/ui/words";
-import { base64urlEncode, bodyCid, Cid, encode, fromHex, hasRole, INVITE_TYPE, ROLE_TYPE, type ValueMap } from "@pol/zu";
+import {
+  base64urlEncode,
+  bodyCid,
+  Cid,
+  CityFold,
+  type Invitation as CityInvitation,
+  encode,
+  fromHex,
+  hasRole,
+  INVITE_TYPE,
+  parseInviteBody,
+  ROLE_TYPE,
+  type ValueMap,
+} from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { type Badge, openBadge, readBadges, stampDate } from "./badges.ts";
@@ -37,6 +54,9 @@ export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 export const name = "app-passport";
 export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "/passport" };
 export const inject = ["slots", "store", "keys"];
+
+/** The record a resident takes a name in a city with (packages/garden; its key is the name). Read here, never written. */
+const GARDEN_NAME = "garden/name";
 
 /** While it is shown, the code is signed again this often (V0.2's REDO); the bar under it runs this long. */
 export const REDO_MS = 30_000;
@@ -89,6 +109,12 @@ export interface Passport {
    * join of theirs waits. Resolves to how they stand then; fails with what to say when the join cannot be signed.
    */
   ask(): Promise<Standing>;
+  /**
+   * Leaves a city the person lives in (specs/city.md "Residents": a record of their own that says they leave; it
+   * takes effect at once and ends every office they hold there). Signs nothing where they do not live. It needs the
+   * city's host, as every governance record does: fails with what to say when it cannot be reached.
+   */
+  leave(city: string): Promise<void>;
 }
 
 /**
@@ -164,6 +190,18 @@ export function apply(ctx: Context, config: Config): void {
   let loadedAt = 0;
   /** The holder's name: the one on their card in the home city, or on the card the city keeps from their V0.2 identity. */
   let named = "";
+  /** When the person became a resident of each city and, once they left, when: the city's chain applied a record at a time. */
+  const terms = new Map<string, { readonly from: number | undefined; readonly until: number | undefined }>();
+  /** The name the person took in each city (garden/name); none while they took none. */
+  const handles = new Map<string, string>();
+  /** The city the view should turn to: an invitation was just taken for it. */
+  let wanted: string | undefined;
+  /** The view hears of every change the page is drawn again for. */
+  const listeners = new Set<() => void>();
+  const refresh = (): void => {
+    ctx.slots.refresh();
+    for (const listener of [...listeners]) listener();
+  };
 
   const me = (): string | undefined => ctx.keys.did();
   // The default label is the source word 本城, said in the person's words; a city's own name is said as it is.
@@ -179,7 +217,9 @@ export function apply(ctx: Context, config: Config): void {
   async function load(): Promise<void> {
     loading = true;
     const did = me();
-    // Every city the person has signed a join to is a page of the booklet, as in V0.2.
+    // Every city the person has signed a join to is a page of the booklet, as in V0.2, and so is every city the page
+    // keeps that they live in or wait for (ctx.places, zumind 0157).
+    for (const place of ctx.get("places")?.list() ?? []) if (place.standing !== undefined && place.standing !== "visitor") add(place.did);
     if (did) {
       try {
         for (const r of await ctx.store.query({ by: did, type: ROLE_TYPE, all: true })) {
@@ -208,6 +248,8 @@ export function apply(ctx: Context, config: Config): void {
           towns.set(city, town);
           errors.delete(city);
           if (did) {
+            terms.set(city, await residenceOf(city, town, did));
+            handles.set(city, await handleIn(city, did));
             const reviewers = new Set([...town.state.roles].filter(([, r]) => r.has("curator") || r.has("coordinator")).map(([w]) => w));
             badges.set(city, await readBadges(ctx.store, did, city, reviewers));
           }
@@ -226,7 +268,7 @@ export function apply(ctx: Context, config: Config): void {
     );
     loading = false;
     loadedAt = Date.now();
-    ctx.slots.refresh();
+    refresh();
   }
 
   /** What a city's card says (pol/city, key "card", signed by the city): its name and description, empty while it says none. */
@@ -242,6 +284,45 @@ export function apply(ctx: Context, config: Config): void {
   async function nameIn(city: string, did: string): Promise<string> {
     try {
       return (await readSite(ctx.store, city, did)).card?.body.name ?? "";
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * When `did` became a resident of a city and when they left: the chain applied one record at a time (as
+   * officeTerms does for offices), each change noted at the `at` of the record that made it. The last stay counts.
+   */
+  async function residenceOf(city: string, town: City, did: string): Promise<{ from: number | undefined; until: number | undefined }> {
+    const invitations: CityInvitation[] = [];
+    for (const r of await ctx.store.query({ to: city, type: INVITE_TYPE })) {
+      const hash = r.body && parseInviteBody(r.body);
+      if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+    }
+    const fold = new CityFold(city);
+    let at = Number.NEGATIVE_INFINITY;
+    let from: number | undefined;
+    let until: number | undefined;
+    let was = false;
+    for (const record of town.chain) {
+      fold.apply(record, invitations);
+      at = Math.max(at, Number(record.header.at));
+      const is = fold.residents.has(did);
+      if (is && !was) {
+        from = at;
+        until = undefined;
+      } else if (!is && was) until = at;
+      was = is;
+    }
+    return { from, until };
+  }
+
+  /** The name a person took in a city: their latest garden/name there that is not given back; empty with none. */
+  async function handleIn(city: string, did: string): Promise<string> {
+    try {
+      const taken = (await ctx.store.query({ by: did, to: city, type: GARDEN_NAME })).filter((r) => r.header.by === did && r.body);
+      taken.sort((a, b) => Number(b.header.at) - Number(a.header.at));
+      return taken[0]?.header.key ?? "";
     } catch {
       return "";
     }
@@ -286,7 +367,7 @@ export function apply(ctx: Context, config: Config): void {
   async function askToJoin(city: string, inv: Invitation | undefined): Promise<void> {
     if (asking.has(city)) return;
     asking.add(city);
-    ctx.slots.refresh();
+    refresh();
     try {
       await join(city, inv);
       await waitForAdmission(city);
@@ -345,11 +426,32 @@ export function apply(ctx: Context, config: Config): void {
         : { city: inv.city, state: "resident" };
     if ("state" in taken && taken.state === "resident") told = inv.city;
     page = Math.max(0, pageOf(inv.city));
-    ctx.slots.refresh();
+    wanted = inv.city;
+    refresh();
     return taken;
   }
 
-  ctx.provide("passport", { joinWith, standing, ask } satisfies Passport);
+  async function leave(city: string): Promise<void> {
+    const did = me();
+    if (!did) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const town = await readCity(ctx.store, city);
+      if (!town.state.residents.has(did)) return;
+      const latest = town.chain.at(-1)?.cid;
+      const body: ValueMap = { who: did, kind: "resident", ok: false };
+      try {
+        await ctx.store.write({ type: ROLE_TYPE, key: `leave-${Date.now()}`, to: city, body, prev: latest ? [latest] : [] });
+        await load();
+        refresh();
+        return;
+      } catch (err) {
+        // The chain moved on in between (specs/city.md "The Chain"): read the latest and sign again, once.
+        if (!(err instanceof Error && "word" in err && err.word === "stale") || attempt > 0) throw err;
+      }
+    }
+  }
+
+  ctx.provide("passport", { joinWith, standing, ask, leave } satisfies Passport);
 
   /** V0.2's 扫码: an invitation is taken, a 身份码 is checked and opens 相遇; anything else is said under the field. */
   function scan(title = tPassport("扫码")): void {
@@ -364,7 +466,7 @@ export function apply(ctx: Context, config: Config): void {
       const got = await check(text);
       if (!got.ok) return whyNotChecked(got.why);
       met = got;
-      ctx.slots.refresh();
+      refresh();
       return true;
     });
   }
@@ -405,7 +507,7 @@ export function apply(ctx: Context, config: Config): void {
       } catch (err) {
         onError(message(err));
       }
-      ctx.slots.refresh();
+      refresh();
     };
   }
 
@@ -417,7 +519,7 @@ export function apply(ctx: Context, config: Config): void {
       void code(city).then(
         (text) => {
           if (shown?.city === city) shown = { city, text };
-          ctx.slots.refresh();
+          refresh();
         },
         () => {},
       );
@@ -430,6 +532,106 @@ export function apply(ctx: Context, config: Config): void {
     shown = undefined;
   }
   ctx.effect(() => close, "passport code timer");
+
+  // ---- the view's api (packages/ui/src/views/passport) ----
+
+  /** A city's page as the view draws it: how the person stands there, read from what `load` last read. */
+  function visaPage(city: string, did: string | undefined): VisaPage {
+    const town = towns.get(city);
+    const resident = did !== undefined && (town?.state.residents.has(did) ?? false);
+    const term = terms.get(city);
+    const inv = resident ? undefined : held.get(city);
+    const waiting = !resident && !inv && did !== undefined && town !== undefined && waitsIn(town, did);
+    // They lived here and left, and have not asked again: the page is kept, with its days.
+    const past = !resident && !inv && !waiting && term?.from !== undefined && term.until !== undefined;
+    return {
+      city,
+      name: label(city),
+      about: cards.get(city)?.about ?? "",
+      hue: hue(city),
+      kind: resident ? "resident" : inv ? "held" : waiting ? "waiting" : past ? "past" : "visit",
+      // Of a city they left, the offices they hold now say nothing: the seal says 居民.
+      coordinator: resident && did !== undefined && town !== undefined && hasRole(town.state, did, "coordinator"),
+      here: city === config.city,
+      handle: handles.get(city) ?? "",
+      from: resident || past ? term?.from : undefined,
+      until: past ? term?.until : undefined,
+      inviter: inviters.get(city) ?? "",
+      busy: asking.has(city),
+      error: errors.get(city) ?? "",
+    };
+  }
+
+  /** The city pages in the booklet's order: those left (longest ago first), where they live, invitations, joins waiting, the city visited. */
+  function visaPages(): VisaPage[] {
+    const did = me();
+    const all = (did ? cities : [...held.keys()]).map((c) => visaPage(c, did));
+    const rank = { past: 0, resident: 1, held: 2, waiting: 3, visit: 4 } as const;
+    return all
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => rank[a.p.kind] - rank[b.p.kind] || (a.p.kind === "past" ? (a.p.until ?? 0) - (b.p.until ?? 0) : a.i - b.i))
+      .map(({ p }) => p);
+  }
+
+  /** A scanned or pasted code: an invitation is held on its city's page, a person's code is checked (V0.2's 扫码). */
+  async function take(input: string): Promise<Took> {
+    const text = input.trim();
+    if (text.startsWith("os:ticket:")) return { kind: "no", why: tEvents("此码应由主办扫描") };
+    if (text.startsWith("pol:meet:")) return { kind: "no", why: tPol("这是友人的码，请在「友人」中扫描") };
+    const taken = await joinWith(text);
+    if (!("error" in taken)) return { kind: "city", city: taken.city };
+    if (taken.error !== whyNot("kind")) return { kind: "no", why: taken.error };
+    const got = await check(text);
+    if (!got.ok) return { kind: "no", why: whyNotChecked(got.why) };
+    const seen: Met = {
+      who: got.who,
+      name: got.city ? await nameIn(got.city.city, got.who) : "",
+      at: got.at,
+      city: got.city?.city ?? "",
+      cityName: got.city ? label(got.city.city) : "",
+      standing: got.city?.standing ?? "",
+    };
+    return { kind: "met", met: seen };
+  }
+
+  /** A step pressed in the view: what goes wrong is said on the city's page, and the view is told either way. */
+  const pressed = async (city: string, fn: () => Promise<void>): Promise<void> => {
+    errors.delete(city);
+    try {
+      await fn();
+    } catch (err) {
+      errors.set(city, message(err));
+    }
+    refresh();
+  };
+
+  const api: PassportApi = {
+    holder: () => ({ did: me(), name: named }),
+    pages: visaPages,
+    now: () => visaPages().filter((p) => p.kind === "past").length,
+    turnTo: () => {
+      const city = wanted;
+      wanted = undefined;
+      return city;
+    },
+    redoMs: REDO_MS,
+    code,
+    claim: (city) => pressed(city, () => askToJoin(city, held.get(city))),
+    ask: (city, invitation) =>
+      pressed(city, async () => {
+        invite = invitation.trim();
+        await askToJoin(city, typed(city));
+      }),
+    take,
+    reload: async () => {
+      if (!loading) await load();
+    },
+    watch: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  ctx.slots.show("passport", api);
 
   // ---- pages ----
 

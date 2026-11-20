@@ -23,6 +23,25 @@
   border-radius: var(--ui-radius-full);
   background: var(--ui-raised);
 }
+/* Something new in another city (zumind 0157): a clay dot where the word would be. */
+#desk .city-btn .city-word.dot,
+.city-word.dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ui-clay);
+}
+.city-fresh {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: var(--ui-clay);
+  vertical-align: middle;
+}
 
 /* ---- the mark at the end of a page's bar: the city's sigil, and the word when there is one ---- */
 .city-mark {

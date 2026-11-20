@@ -17,6 +17,23 @@ export interface Identity {
   keys: string[];
   /** Claimed handles, the first being the primary one. Claimed is not confirmed (specs/map.md). */
   handles: string[];
+  /**
+   * The services the document names, by name: a city's host is the one named `pol` of type `city` (zumind 0117),
+   * which `cityHost` reads.
+   */
+  services: Record<string, DidService>;
+}
+
+/** A service a DID document names: its type and where it is. */
+export interface DidService {
+  type: string;
+  endpoint: string;
+}
+
+/** Where a city's host is, as the city's DID document says (zumind 0117, 0157): its `pol` service of type `city`. */
+export function cityHost(identity: Pick<Identity, "services">): string | undefined {
+  const pol = identity.services.pol;
+  return pol?.type === "city" ? pol.endpoint : undefined;
 }
 
 /** The fragment of a verificationMethod id, relative ("#zu") or qualified ("did:…#zu"), for this DID only. */
@@ -62,7 +79,15 @@ export function readDidDocument(doc: unknown, did: string): Identity {
     const h = claimedHandle(uri);
     if (h && !handles.includes(h)) handles.push(h);
   }
-  return { did, keys, handles };
+  const services: Record<string, DidService> = {};
+  for (const entry of Array.isArray(d.service) ? d.service : []) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const e = entry as Record<string, unknown>;
+    const name = typeof e.id === "string" ? fragmentOf(e.id, did) : undefined;
+    if (name === undefined || typeof e.type !== "string" || typeof e.serviceEndpoint !== "string") continue;
+    services[name] ??= { type: e.type, endpoint: e.serviceEndpoint };
+  }
+  return { did, keys, handles, services };
 }
 
 // ------------------------------------------------- did:zu key history
@@ -99,6 +124,18 @@ function opKeys(op: Record<string, unknown>): string[] {
   return keys;
 }
 
+/** The services an operation gives the DID, by name (specs/did-zu.md: `services`, each with a `type` and an `endpoint`). */
+function opServices(op: Record<string, unknown>): Record<string, DidService> {
+  const out: Record<string, DidService> = {};
+  if (op.type !== "plc_operation" || typeof op.services !== "object" || op.services === null) return out;
+  for (const [name, value] of Object.entries(op.services as Record<string, unknown>)) {
+    if (typeof value !== "object" || value === null) continue;
+    const { type, endpoint } = value as Record<string, unknown>;
+    if (typeof type === "string" && typeof endpoint === "string") out[name] = { type, endpoint };
+  }
+  return out;
+}
+
 function opHandles(op: Record<string, unknown>): string[] {
   const out: string[] = [];
   for (const uri of Array.isArray(op.alsoKnownAs) ? op.alsoKnownAs : []) {
@@ -119,6 +156,7 @@ export function keyHistory(did: string, log: readonly AuditEntry[]): KeyHistory 
   const valid = log.filter((e) => e.did === did && !e.nullified);
   let keys: string[] = [];
   let handles: string[] = [];
+  let services: Record<string, DidService> = {};
   let active = valid.length > 0;
   const removedAt = new Map<string, number>();
   for (const entry of valid) {
@@ -129,9 +167,10 @@ export function keyHistory(did: string, log: readonly AuditEntry[]): KeyHistory 
     for (const k of next) removedAt.delete(k);
     keys = next;
     handles = entry.operation.type === "plc_tombstone" ? [] : opHandles(entry.operation);
+    services = opServices(entry.operation);
     active = entry.operation.type !== "plc_tombstone";
   }
-  return { identity: { did, keys, handles }, active, removedAt };
+  return { identity: { did, keys, handles, services }, active, removedAt };
 }
 
 /**

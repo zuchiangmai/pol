@@ -35,6 +35,20 @@ test("zu-did answers the DID of the handle the request was sent to, as plain tex
   expect((await handler(new Request("http://bob.pol.test/.well-known/zu-did"))).status).toBe(404);
 });
 
+test("a held handle is answered before the file's, not kept in it, and gone once let go", async () => {
+  const CITY = "did:zu:cccccccccccccccccccccccc";
+  handles.set("polis.test", ALICE);
+  const release = handles.hold("Polis.Test", CITY);
+  expect(() => handles.hold("polis.test", ALICE)).toThrow(/already held/);
+  expect(() => handles.hold("not a handle", CITY)).toThrow(/not a handle/);
+  const handler = createHandler({ storage, keys: staticKeys({}), handles });
+  expect(await (await handler(new Request("http://polis.test/.well-known/zu-did"))).text()).toBe(CITY);
+  release();
+  expect(await (await handler(new Request("http://polis.test/.well-known/zu-did"))).text()).toBe(ALICE);
+  handles.remove("polis.test");
+  expect((await handler(new Request("http://polis.test/.well-known/zu-did"))).status).toBe(404);
+});
+
 test("a request with a valid statement is made for its DID; without one, for nobody; a bad one is refused", async () => {
   const opts = { isCurrentKey: staticKeys({ [ALICE]: [alice.pub] }).isCurrentKey, nonces: new NonceStore() };
   const url = "https://pol.4seas.example/.well-known/zu-svc";

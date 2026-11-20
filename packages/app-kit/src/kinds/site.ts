@@ -12,7 +12,7 @@
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
-import { readV02, standIn } from "./v02.ts";
+import { isStandIn, readV02, standIn } from "./v02.ts";
 
 const LinkBody = s.object({ label: s.text(40), url: s.string(2000) });
 const CardBody = s.object({ name: s.text(40), bio: s.string(400), links: s.array(LinkBody, 8) });
@@ -38,19 +38,20 @@ const LAST = Number.MAX_SAFE_INTEGER;
 
 /** What one person signed for their site in a city. */
 export async function readSite(store: AppServices["store"], city: string, did: string): Promise<Site> {
-  const [cards, pages] = await Promise.all([
+  const [cards, pages, v02] = await Promise.all([
     Cards.list(store, { to: city, by: did, key: "card" }),
     Pages.list(store, { to: city, by: did }),
+    readV02(store, city, []),
   ]);
+  // Until they sign their own, what the city keeps from their V0.2 identity: by their stand-in, or the identity
+  // the city says this DID continues (a name held for someone who has not upgraded leads to their stand-in).
+  const old = isStandIn(did) ? did : v02.links.old(did) === undefined ? undefined : standIn(v02.links.old(did) as string);
   const own = cards.find((c) => c.by === did);
-  let card = own;
-  if (!own) {
-    const v02 = await readV02(store, city, []);
-    const old = v02.links.old(did);
-    card = old === undefined ? undefined : v02.of(Cards).find((c) => c.by === standIn(old));
-  }
+  const card = own ?? (old === undefined ? undefined : v02.of(Cards).find((c) => c.by === old));
+  const mine = pages.filter((p) => p.by === did);
+  const kept = mine.length > 0 || old === undefined ? [] : v02.of(Pages).filter((p) => p.by === old);
   return {
     card,
-    pages: pages.filter((p) => p.by === did).sort((a, b) => (a.body.order ?? LAST) - (b.body.order ?? LAST) || b.at - a.at),
+    pages: [...mine, ...kept].sort((a, b) => (a.body.order ?? LAST) - (b.body.order ?? LAST) || b.at - a.at),
   };
 }

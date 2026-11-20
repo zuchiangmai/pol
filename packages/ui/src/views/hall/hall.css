@@ -101,3 +101,32 @@ ul.plain.hl-packs li { display: flex; align-items: center; gap: 8px; min-height:
 .hl-switch.on i { transform: translateX(20px); }
 .hl-switch:disabled { cursor: default; }
 .hl-rows .meta.bad { color: var(--danger); }
+
+/* 城 (zumind 0157): the cities the page keeps, a row each, and one city's head. */
+.hl-city {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.hl-city .grow {
+  flex: 1;
+  min-width: 0;
+}
+.hl-sig {
+  display: inline-grid;
+  flex: none;
+}
+.hl-cityhead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 16px;
+  text-align: center;
+}
+.hl-cityhead b {
+  font-size: 18px;
+}

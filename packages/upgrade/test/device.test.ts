@@ -126,11 +126,11 @@ test("a person continues offline; their records reach the city later and the cit
   expect(await upgrade.link(oldIdentity, city)).toBe(true);
   const lines = [...old.tags].flatMap(([tag, list]) => list.map((raw) => ({ tag, raw })));
   const first = await upgrade.carryOver(resident.id, city, lines);
-  expect(first.written).toBe(1); // the link they added; their join waits for the event's host
+  expect(first.written).toBe(3); // the link they added, their name and their uploaded site; their join waits for the event's host
   expect(first.plan.waiting.map((w) => w.type)).toEqual(["ev/join"]);
   const store = phone.ctx.get("store") as RecordClient;
   const mine = await store.query({ by: continued.did });
-  expect(mine.map((r) => r.header.type).sort()).toEqual([FROM_TYPE, "arc/item"].sort());
+  expect(mine.map((r) => r.header.type).sort()).toEqual([FROM_TYPE, "arc/item", "garden/name", "site/index"].sort());
   expect(mine.every((r) => r.pending)).toBe(true);
   // Again: nothing new.
   expect(await upgrade.link(oldIdentity, city)).toBe(false);
@@ -166,7 +166,8 @@ test("a person continues offline; their records reach the city later and the cit
           ?.select({})
           .map((r) => r.header.type)
           .sort(),
-      ).toEqual([FROM_TYPE, "arc/item"].sort()),
+        // Their name is refused while they are not admitted yet: the city's reading holds it for them (garden host.ts).
+      ).toEqual([FROM_TYPE, "arc/item", "site/index"].sort()),
     { timeout: 20_000, interval: 100 },
   );
 
@@ -177,7 +178,8 @@ test("a person continues offline; their records reach the city later and the cit
   });
   const fromHost = await upgrade.fromHost(resident.id);
   expect(fromHost.length).toBeGreaterThan(0);
-  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(0);
+  // Only their name is new: the host turned it down before the city knew them, and takes it now (garden host.ts).
+  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(1);
 
   // They join, as the passport does; the city admits them from the roster.
   await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({

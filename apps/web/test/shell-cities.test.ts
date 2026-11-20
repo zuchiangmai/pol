@@ -152,7 +152,8 @@ test("with no way to the city index (offline) a name finds nothing, and nothing 
 test("the sheet lists this city with how the person stands in it, the others to switch to, and a visitor's 申请加入", async () => {
   const went: string[] = [];
   let visiting = true;
-  const others = [city("https://zuchiangmai.com", "Zuzalu ChiangMai")];
+  // Kept by DID (zumind 0157): a city visited, which leaves the list with ×.
+  const others = [{ did: "did:zu:cm", name: "Zuzalu ChiangMai" }];
   const status = mountCityStatus(
     new Context(),
     { name: () => "zutest", sigil: () => document.createElement("i"), about: () => "在清迈的一座城，欢迎来访" },
@@ -162,15 +163,16 @@ test("the sheet lists this city with how the person stands in it, the others to 
       visiting: () => visiting,
       waiting: () => false,
       known: () => others,
+      fresh: () => false,
       sigil: () => document.createElement("i"),
-      go: (origin) => went.push(`go ${origin}`),
+      go: (did) => went.push(`go ${did}`),
       add: async (address) => {
         went.push(`add ${address}`);
         return address === "zuchiangmai.com";
       },
       search: async () => undefined,
       pick: (found) => went.push(`pick ${found.origin}`),
-      forget: (origin) => went.push(`forget ${origin}`),
+      forget: (did) => went.push(`forget ${did}`),
       apply: async () => void went.push("apply"),
     },
   );
@@ -182,7 +184,7 @@ test("the sheet lists this city with how the person stands in it, the others to 
   expect(sheet.querySelector(".city-sheet-note")).toBeNull();
   expect(sheet.textContent).not.toMatch(/连|对齐|送出/);
   // This city with what its card says it is under its name, whole.
-  expect(rows()).toEqual(["zutest在清迈的一座城，欢迎来访参观✓", "Zuzalu ChiangMaizuchiangmai.com"]);
+  expect(rows()).toEqual(["zutest在清迈的一座城，欢迎来访参观✓", "Zuzalu ChiangMai"]);
   expect(sheet.querySelector(".city-pick.on .city-about")?.textContent).toBe("在清迈的一座城，欢迎来访");
   // A visitor's one main action is asking to join; 确定 is then the plain one.
   const buttons = [...sheet.querySelectorAll(".city-sheet-ok")];
@@ -204,7 +206,7 @@ test("the sheet lists this city with how the person stands in it, the others to 
   await vi.waitFor(() => expect((sheet.querySelector(".city-add-wrong") as HTMLElement).hidden).toBe(false));
   // Removed from the list.
   (sheet.querySelector(".city-drop") as HTMLButtonElement).click();
-  expect(went).toEqual(["apply", "go https://zuchiangmai.com", "add example.com", "forget https://zuchiangmai.com"]);
+  expect(went).toEqual(["apply", "go did:zu:cm", "add example.com", "forget did:zu:cm"]);
   // A coordinator here has no 申请加入.
   visiting = false;
   status.open();
@@ -225,6 +227,7 @@ test("a visitor's 申请加入 signs at once and is pressed once; then the sheet
       visiting: () => true,
       waiting: () => waiting,
       known: () => [],
+      fresh: () => false,
       sigil: () => document.createElement("i"),
       go: () => undefined,
       add: async () => true,
@@ -301,8 +304,9 @@ function sheetOf(search: CityPlaces["search"], went: string[]) {
       visiting: () => false,
       waiting: () => false,
       known: () => [],
+      fresh: () => false,
       sigil: () => document.createElement("i"),
-      go: (origin) => went.push(`go ${origin}`),
+      go: (did) => went.push(`go ${did}`),
       add: async (address) => {
         went.push(`add ${address}`);
         return true;
@@ -401,4 +405,45 @@ test("an answer that comes after a later question is dropped, and 前往 with on
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(sheet.wrong().hidden).toBe(true);
   expect(went).toEqual([]);
+});
+
+test("a city the person lives in stays on the list with how they stand there; one with something new has a dot, and so has the mark", () => {
+  const ctx = new Context();
+  let news = true;
+  const status = mountCityStatus(
+    ctx,
+    { name: () => "zutest", sigil: () => document.createElement("i") },
+    {
+      here: () => "did:zu:6",
+      role: () => "协调者",
+      visiting: () => false,
+      waiting: () => false,
+      known: () => [
+        { did: "did:zu:cm", name: "清迈", role: "居民", member: true, fresh: news },
+        { did: "did:zu:dl", name: "大理", role: "参观" },
+      ],
+      fresh: () => news,
+      sigil: () => document.createElement("i"),
+      go: () => undefined,
+      add: async () => true,
+      search: async () => undefined,
+      pick: () => undefined,
+      forget: () => undefined,
+      apply: async () => undefined,
+    },
+  );
+  const word = status.word();
+  document.body.append(word);
+  expect([word.hidden, word.className, word.getAttribute("aria-label")]).toEqual([false, "city-word dot", "有新消息"]);
+  status.open();
+  const sheet = [...document.querySelectorAll(".city-sheet")].at(-1) as HTMLDialogElement;
+  const items = [...sheet.querySelectorAll(".city-sheet-cities .city-list > li")].slice(1);
+  expect(items.map((li) => [li.textContent, li.querySelector(".city-fresh") !== null, li.querySelector(".city-drop") !== null])).toEqual([
+    ["清迈居民", true, false],
+    ["大理参观×", false, true],
+  ]);
+  // Seen: the dot goes when the page's cities say so.
+  news = false;
+  ctx.emit("places/changed");
+  expect(word.hidden).toBe(true);
 });

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.6 — 2026-11-20
+
+- `Identity` 多了 `services`：DID 文档里的服务，按名字（文档的 `service` 列表、did:zu 最新一条操作的 `services`）；`cityHost` 读出城的主机（`pol` 服务、类型 `city`，zumind 0117、0157）。
+
 ## 0.1.5 — 2026-11-20
 
 - `DidResolver.isCurrentKey`：目录里查不到的 DID（404、410）没有任何密钥，回 `false`，用它签的认证声明就不通过，主机回 401。以前这里抛 `ResolveError`，主机回 500「internal error」：预览站上一个浏览器留着目录里没有的身份，它每次带声明问 `zu-svc` 都得到 500。目录连不上时照旧抛错。

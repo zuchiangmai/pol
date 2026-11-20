@@ -4,8 +4,9 @@
 //
 // Passes, each of which can run again and then signs nothing new:
 //   1. read and verify KEEP/*.jsonl; nothing else in KEEP is opened, apart
-//      from KEEP/files/<sha-256> for files a public record names, and the
-//      did:webvh witness proofs and logs V0.2's server kept in
+//      from KEEP/files/<sha-256> for files a public record names,
+//      KEEP/sites/<id16>/<sha-256> for the files of a person's site and card
+//      the city's reading names (pass 5a), and the did:webvh witness proofs and logs V0.2's server kept in
 //      KEEP/did/<scid>.witness.json and KEEP/did/<scid>.log.jsonl;
 //   2. leave out what V0.2 did not give to everyone;
 //   3. archive the rest: one v02/record each, signed by the city, the files
@@ -63,6 +64,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { authors, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
+import { blobRefsIn } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
 import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collect, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
@@ -180,7 +182,8 @@ export interface Report {
   leftOut: Record<LeftOut, number>;
   left: (Omit<Left, "from"> & { id: string })[];
   archived: { signed: number; same: number; failed: number };
-  files: { stored: number; held: number; failed: number };
+  /** `missing`: a site's or a card's file V0.2's KEEP/sites does not hold (shown as no picture, no page). */
+  files: { stored: number; held: number; failed: number; missing: number };
   roster: "signed" | "same" | "failed";
   name: "signed" | "kept" | "none";
   /**
@@ -288,6 +291,18 @@ export function readDidFiles(dir: string): DidFiles {
 function keptFile(dir: string, hash: string): number | undefined {
   if (!isId(hash)) return undefined;
   const path = join(dir, "files", hash);
+  try {
+    const st = statSync(path);
+    return st.isFile() ? st.size : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The size of KEEP/sites/<id16>/<hash>: a file of a person's site or card, where V0.2 kept it. */
+function sitesFile(dir: string, author: string, hash: string): number | undefined {
+  if (!/^[0-9a-f]{64}$/.test(hash) || !/^[0-9a-f]{64}$/.test(author)) return undefined;
+  const path = join(dir, "sites", author.slice(0, 16), hash);
   try {
     const st = statSync(path);
     return st.isFile() ? st.size : undefined;
@@ -598,7 +613,7 @@ export function apply(ctx: Context, config: Config): void {
         log.warn("the V0.2 record %s was not archived: %s", items[i]?.key, w);
       }
     });
-    const files = { stored: 0, held: 0, failed: 0 };
+    const files = { stored: 0, held: 0, failed: 0, missing: 0 };
     for (const { file, bytes } of uploads.values()) {
       const stream = bytes
         ? new Blob([bytes.slice()]).stream()
@@ -676,6 +691,27 @@ export function apply(ctx: Context, config: Config): void {
       if (got === "stored") files.stored++;
       else if (got === "held") files.held++;
       else if (got !== "unreferred") files.failed++;
+    }
+    // A site's files and a card's picture: V0.2 kept them under KEEP/sites/<id16>/<sha-256>; the reading names them by CID.
+    for (const x of reading.done) {
+      if (x.type !== "site/index" && x.type !== "site/card") continue;
+      for (const file of blobRefsIn(x.body).values()) {
+        const size = sitesFile(from, x.author, file.hash);
+        if (size === undefined) {
+          files.missing++;
+          continue;
+        }
+        const stream = Readable.toWeb(
+          createReadStream(join(from, "sites", x.author.slice(0, 16), file.hash)),
+        ) as ReadableStream<Uint8Array>;
+        const got = await putBlob(hostOptions(), blobCidOf(file.hash), stream, size);
+        if (got === "stored") files.stored++;
+        else if (got === "held") files.held++;
+        else {
+          files.failed++;
+          log.warn("the site file %s of %s was not kept: %s", file.hash, x.author, got);
+        }
+      }
     }
     as.ms = Date.now() - asStarted;
     if (!roster.listed) log.warn("THE ROSTER HAS NO listed: V0.2's calendar is not known, so no event of the city's reading is listed");

@@ -53,6 +53,7 @@ export const SYNC = {
   live: true,
   liveJitterMs: 0,
   liveQuietMs: 2_000,
+  city: "",
 };
 export const STORE = { directory: "http://directory.test", dev: false, keep: "memory", name: "test" };
 

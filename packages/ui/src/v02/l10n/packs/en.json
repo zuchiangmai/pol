@@ -2851,7 +2851,13 @@
   "0qiedmjmd4q": "{n} not sent",
   "0d6hhrdkiwt": "{n} rejected",
   "19xcxg7q8f3": "{n} files not sent",
-  "0mfxl03at3h": "Other"
+  "0mfxl03at3h": "Other",
+  "1p3ie270qi8": "{n}",
+  "250x3s58n4r": "Dot for something new",
+  "0dcdex7g6w5": "On this device",
+  "0v46uhqj2zy": "Leave this city…",
+  "12kf68bomr8": "Press again to leave {name}",
+  "1yaqo5ev8ka": "Press again to leave {name}; the city will have no coordinator"
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -5458,7 +5464,18 @@
   "08ghsbmzm0b": "This is an invite link from the old version and no longer works. Ask whoever invited you for a new one.",
   "0cxgh47l8v2": "Not an invite code",
   "16nrbzu7h6c": "Request sent. Waiting for a coordinator to admit you.",
-  "1oou8srfw14": "Page {n}"
+  "1oou8srfw14": "Page {n}",
+  "2fo1svqp9bn": "Passport, turn the pages left and right",
+  "0c1et9ejlo1": "Back to now",
+  "14qgt00h18v": "Tap to open",
+  "0es02kbbvb2": "Holder",
+  "00unyw0wyw7": "Show",
+  "0b73ga6q914": "Since {date}",
+  "0fmhnyl2yf9": "Ongoing",
+  "1x9dg32z3eh": "{n} days",
+  "1lce4blmm6k": "Enter",
+  "0zxr0xtirc0": "A new page",
+  "1up8jgy2w8e": "Open an invitation link, or scan an invitation code"
  },
  "pol-push": {
   "05q6p6ft1wv": "Published",

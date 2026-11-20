@@ -134,6 +134,8 @@ export class CityService extends Service implements AppFacing {
         header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE);
       if (headers.some(governs)) void this.fold().catch(() => undefined);
     });
+    // On a page that keeps several cities (zumind 0157), the page's places read how the person stands in each here.
+    ctx.effect(() => ctx.get("places")?.attach(config.city, "city", this) ?? (() => undefined), "city places");
   }
 
   /** The city as last read. */
