@@ -135,7 +135,7 @@ export function apply(ctx: Context): void {
 3. **界面**：在 `src/client/` 里写成只拿 props 的 `.tsx`，`index.ts` 导出 `inject`、`apply`。标签、类名、文案照原来的；`os.sheet(html)` 和 `flows.js` 改成部件；`useTick`、`useFacts` 改成钩子；浏览器能力搬进 `apply`；样式文件原样搬过来；在 `packages/bundle-page/src/modules.ts` 加一行。样板：`market/bulletin/src/client/`、`market/clock/src/client/`。
 4. **对照**：动手之前，先用旧视图给每一屏存一份 HTML（同一份假数据），迁之后比。弹纸从拼 HTML 改成部件，结构会变，比的是字和按钮。样板：`market/*/test/screens/`。
 5. **测试**：模型的测试驱动模型；视图的测试传假的源；界面插件的测试；组合测试里装、卸各一条，断网一条。样板见上一节。
-6. **删掉**旧的：`packages/ui/src/views/<应用>/`、`packages/app-kit/src/views/<应用>.ts`，和 `scripts/check-ui-exempt.json` 里这个应用的行（这张表只许减）。
+6. **删掉**它顶替的一切，在同一件工作里：`packages/ui/src/views/<应用>/` 和它的测试、`packages/app-kit/src/views/<应用>.ts`（旧约定）、没人再填也没人画的位置、没人用的样式和句子，和 `scripts/check-ui-exempt.json` 里这个应用的行（这张表只许减）。删掉的名字用 `git grep` 查一遍，文档里提到的一并改；明知留下的过渡代码写明由哪一件删（标准第 26 条）。做完一段就提交。
 7. **浏览器里看**：手机和电脑两种宽度、明暗两套各看一遍；装、卸各一次；换一次语言；断网打开。
 
 ## 还没迁的视图
