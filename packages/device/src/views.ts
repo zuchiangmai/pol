@@ -135,7 +135,9 @@ export class ViewService extends Service implements AppFacing {
   private publisherOf(): string | undefined {
     const row = this.ctx.fiber.entry?.options.name;
     if (!row?.startsWith(APP_ROW)) return undefined;
-    const apps = this.ctx.get("apps") as AppsService | undefined;
+    // Not strictly: an app the roster starts while the roster itself comes up shows before the roster's fiber has
+    // started, and a strict get answers only for a fiber that has started.
+    const apps = this.ctx.get("apps", false) as AppsService | undefined;
     // An installed app whose roster is gone is no one's to vouch for.
     return apps?.installed(row.slice(APP_ROW.length))?.publisher ?? "an unknown publisher";
   }

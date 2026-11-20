@@ -4,7 +4,7 @@
 import { boot, type Profile } from "@pol/boot";
 import { guarded, SandboxError } from "@pol/boot/sandbox";
 import { Context } from "cordis";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AppsService } from "../src/apps.ts";
 import { appId, deviceModules, type Listing, ViewService, v } from "../src/index.ts";
 
@@ -208,5 +208,33 @@ test("an installed app pol published hands its model; one another publisher put 
     expect(running.ctx.get("model.board")).toBeUndefined();
   } finally {
     await running.dispose();
+  }
+});
+
+test("an app pol published that the roster starts as it comes up hands its model too", async () => {
+  // A device that had the app installed before: the roster reads it from this device's storage and starts it during
+  // its own start, before the roster's service is up.
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
+  vi.stubGlobal("localStorage", storage);
+  try {
+    const first = await boot(doorProfile, [], { modules: deviceModules });
+    await (first.ctx.get("apps") as AppsService).install(showing("pol"), CITY, {});
+    await first.dispose();
+
+    const again = await boot(doorProfile, [], { modules: deviceModules });
+    try {
+      await again.loader.await();
+      expect((again.ctx.get("apps") as AppsService).installed(appId("pol", "board"))?.error).toBeUndefined();
+      expect(again.ctx.get("model.board")).toEqual({ sources: {} });
+    } finally {
+      await again.dispose();
+    }
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
