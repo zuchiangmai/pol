@@ -89,5 +89,5 @@ export const HISTORY = [
 export const PICTURE = { who: CAT, name: "Cat", file: "猫.png", type: "image/png", bytes: [137, 80, 78, 71], via: "direct" } as const;
 export const PICTURE_URL = "blob:https://pol.invalid/picture";
 
-/** Where the device is, when a test gives it a place: its geohash cell of 7 is w4rqnzb. */
+/** Where the device is, when a test gives it a place: its geohash cell of 7 is w4rqqbr. */
 export const SPOT = { latitude: 13.7563, longitude: 100.5018 } as const;

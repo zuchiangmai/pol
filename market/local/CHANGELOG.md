@@ -1,5 +1,10 @@
 # 在地传输
 
+## 0.1.6 — 2026-11-20
+
+- 照 dsh 式重写成两面的包：模型（`src/model.ts`、`src/history.ts`：收发记录是源 `history`，动作 `note`、`open`）和界面插件（`src/client/`，登记进 `main`，键 `local`）。页面是只拿 props 的 `.tsx`；挂上同网、口令和定位、读挑的文件、存收到的文件、复制都在插件的 `apply` 里（`src/client/nearby.ts`），交给页面一个源 `nearby` 和几个动作；写文字的弹纸改用部件库的 `Sheet`。删掉 `definePage` 数据页。每一屏的 HTML 和原来逐字相同（`test/screens/`）。
+- 页面开着时有人刚解开身份，页面就挂上同网，不用再开一次。
+
 ## 0.1.5 — 2026-11-20
 
 - 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。
