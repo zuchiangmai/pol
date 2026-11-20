@@ -28,7 +28,7 @@ async function device(): Promise<{ ctx: Context; store: RecordClient; api: HallA
   await ctx.plugin(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(ViewService, { open: ["settings.pages"] });
+  await ctx.plugin(ViewService);
   await ctx.plugin(hall);
   const shown = ctx.views.shown().find((s) => s.view === "hall");
   expect(shown?.plugin).toBe("app-hall");
@@ -71,7 +71,7 @@ test("数据 is not known until the records are counted once: the view says noth
     refused: () => [],
     watch: () => () => {},
   } as never);
-  await ctx.plugin(ViewService, { open: ["settings.pages"] });
+  await ctx.plugin(ViewService);
   await ctx.plugin(hall);
   const api = ctx.views.shown().find((s) => s.view === "hall")?.api as HallApi;
   expect(api.settled()).toBe(false);

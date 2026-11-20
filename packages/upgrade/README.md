@@ -90,7 +90,7 @@
 
 ### 设备一面（`@pol/upgrade/device`、`@pol/upgrade/model`、`@pol/upgrade/client`）
 
-升级在设备上的全部都在这个包里（0134）：认出旧身份（`src/old.ts`、`src/oldKey.ts`）、判断去向（`src/continuity.ts`）、旧钥匙和 did:zu（`src/identity.ts`）、服务 `upgrade`（`src/device.ts`）、步骤表（`src/model.ts`）、交给界面的那一份（`src/guide.ts`）和界面本身（`src/client/`，见下面「界面」）。`old.ts` 和 `continuity.ts` 原来在外壳的 `apps/web/src/identity/`。外壳只交出身份这一侧（目录、本站的钥匙库，`apps/web/src/identity/wire.ts`），等身份做成自己的插件以后由它交；外壳里不再有升级的页面。
+升级在设备上的全部都在这个包里（0134）：认出旧身份（`src/old.ts`、`src/oldKey.ts`）、判断去向（`src/continuity.ts`）、旧钥匙和 did:zu（`src/identity.ts`）、服务 `upgrade`（`src/device.ts`）、步骤表（`src/model.ts`）、交给界面的那一份（`src/guide.ts`）和界面本身（`src/client/`，见下面「界面」）。`old.ts` 和 `continuity.ts` 原来在外壳的 `apps/web/src/identity/`。身份这一侧（目录、本站的钥匙库）由外壳的身份插件交出（`packages/client/ui-identity/src/wire.ts`）；外壳里不再有升级的页面。
 
 1. **认出旧身份。** 两个入口，之后是同一条路：
    - **钥匙库**（`listOld`、`findOld`）：这台设备上有 V0.2 的钥匙环（同一个域名，`sibian-os-keys`）。第 1 版钥匙环存的是恢复密钥 S，也就是开户的那把 K₀；第 2 版存的是签名钥匙 Kⱼ。
@@ -155,9 +155,9 @@
 
 **怎么挂上去。**
 
-1. 外壳启动时问这一行要步骤表（`apps/web/src/identity/wire.ts` 的 `upgradeSteps` 调 `ctx.upgrade.model(...)`）。服务在这时做出 `guide`，交给 React 层：`ctx.views.show("upgrade", guide)`。交的是这一行自己的一个小插件，名字也叫 `upgrade`（`device.ts` 的 `GUIDE`）：React 层按「交视图的插件的名字」认页面，而这一行自己的 fiber 是按类名叫的。卸掉这一行，小插件跟着卸，页面和下面两个入口一起消失。
+1. 外壳的身份插件起来时问这一行要步骤表（`packages/client/ui-identity/src/wire.ts` 的 `upgradeSteps` 调 `ctx.upgrade.model(...)`）。服务在这时做出 `guide`，交给 React 层：`ctx.views.show("upgrade", guide)`。交的是这一行自己的一个小插件，名字也叫 `upgrade`（`device.ts` 的 `GUIDE`）：React 层按「交视图的插件的名字」认页面，而这一行自己的 fiber 是按类名叫的。卸掉这一行，小插件跟着卸，页面和下面两个入口一起消失。
 2. `packages/ui/src/views/upgrade/index.ts` 只有一句登记：视图名 `upgrade`，第一次用到时才加载 `@pol/upgrade/client`。React 层的收集器只扫 `packages/ui/src/views/*/index.ts`，所以入口放在那里；这一个文件按仓库根的严格设置检查（根 `tsconfig.json` 的 `files` 点了它）。
-3. 外壳画它：`apps/web/src/main.ts` 的 `upgradePage` 和 `hallPage` 同形，`ui.surface("upgrade", { path, … })`，路由 `/upgrade` 和 `/upgrade/key`；没有这个视图时这两个地址是「找不到这一页」。视图拿到 `{ os, api, sub }`：`api` 是上面的 `guide`，`sub` 是 `""` 或 `"key"`，换页只用 `os.go`。
+3. React 层画它：`packages/ui/src/pages/index.tsx` 登记地址 `/upgrade` 和 `/upgrade/key`，由 `main` 里键为 `upgrade` 的那一项画（`PageSpec.draws`）；没有这个视图时这两个地址是「找不到这一页」。视图拿到 `{ os, api, sub }`：`api` 是上面的 `guide`，`sub` 是 `""` 或 `"key"`，换页只用 `os.go`。
 
 **从哪里进来。** 三处，都看 `ui.has("upgrade")`：
 

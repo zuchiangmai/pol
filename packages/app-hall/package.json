@@ -7,9 +7,6 @@
   "pol": {
     "title": "语言与数据",
     "role": "boot",
-    "slots": [
-      "settings.pages"
-    ],
     "views": [
       "hall"
     ]

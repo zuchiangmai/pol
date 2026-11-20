@@ -1,4 +1,4 @@
-/* 应用用 React 画界面时用的几样东西。应用经 os.view(组件, { react: true }) 把组件直接放进 city.app 插槽，
+/* 应用用 React 画界面时用的几样东西。应用经 os.view(组件, { react: true }) 把组件直接放进 main 插槽（键是应用名），
    组件拿到 { os, sub, renderSlot }：sub 是地址里应用名后面那一截；renderSlot(名字) 画出别的应用放进这一页的东西（子插槽）。
    记录变了只重画变了的那几块，输入框里写了一半的字、光标、滚动位置都还在。
 

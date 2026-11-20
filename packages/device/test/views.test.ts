@@ -13,7 +13,7 @@ let root: Context;
 beforeEach(async () => {
   root = new Context();
   await root.plugin(ViewService);
-  root.views.open("settings.pages");
+  root.views.open("home.apps");
 });
 
 afterEach(async () => {
@@ -27,15 +27,15 @@ test("an app fills an open slot; the shell draws it; the registration ends with 
     guarded(
       {
         inject: ["views"],
-        apply: (ctx: Context) => void ctx.views.register("settings.pages", (props) => v("p", {}, `hi ${String(props.name)}`)),
+        apply: (ctx: Context) => void ctx.views.register("home.apps", (props) => v("p", {}, `hi ${String(props.name)}`)),
       },
       "hello",
     ),
   );
   await app;
-  expect(root.views.draw("settings.pages", { name: "Ana" })).toEqual([{ plugin: "hello", view: v("p", {}, "hi Ana") }]);
+  expect(root.views.draw("home.apps", { name: "Ana" })).toEqual([{ plugin: "hello", view: v("p", {}, "hi Ana") }]);
   await app.dispose();
-  expect(root.views.draw("settings.pages")).toEqual([]);
+  expect(root.views.draw("home.apps")).toEqual([]);
   expect(changes).toBe(2);
 });
 
@@ -49,7 +49,7 @@ test("a slot no one opened cannot be filled, and an app can neither open nor dra
           for (const act of [
             () => ctx.views.register("home.secret", () => "x"),
             () => ctx.views.open("home.secret"),
-            () => ctx.views.draw("settings.pages"),
+            () => ctx.views.draw("home.apps"),
           ]) {
             try {
               act();
@@ -72,14 +72,14 @@ test("a component that throws draws what it threw", async () => {
       {
         inject: ["views"],
         apply: (ctx: Context) =>
-          void ctx.views.register("settings.pages", () => {
+          void ctx.views.register("home.apps", () => {
             throw new Error("no data");
           }),
       },
       "broken",
     ),
   );
-  expect(root.views.draw("settings.pages")).toEqual([{ plugin: "broken", view: "broken: no data" }]);
+  expect(root.views.draw("home.apps")).toEqual([{ plugin: "broken", view: "broken: no data" }]);
 });
 
 test("an app hands a view what it reads and does; the kernel sees it; it ends with the app", async () => {

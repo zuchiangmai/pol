@@ -6,10 +6,7 @@
   "description": "「服务」: the device's settings page for its service table and variable store (zumind 0128, 0129).",
   "pol": {
     "title": "服务",
-    "role": "boot",
-    "slots": [
-      "settings.pages"
-    ]
+    "role": "boot"
   },
   "exports": {
     ".": "./src/index.ts",

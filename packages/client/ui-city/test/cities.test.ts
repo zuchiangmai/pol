@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 //
-// The cities the city's sheet lists to switch to (shell/cities.ts and the
-// sheet in city-status.ts): an address a person types read as a site, the
+// The cities the city's sheet lists to switch to (cities.ts and the sheet in
+// status.ts): an address a person types read as a site, the
 // sites this device remembers (newest first, never this one, at most twenty),
 // the site a person came from, the cities the city index finds by name, and
 // the sheet that lists this city with how the person stands in it and what it

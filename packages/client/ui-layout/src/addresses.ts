@@ -4,7 +4,7 @@
 // to its page in the passport, an app's address to the installed app of that
 // name, V0.2's renamed pages to their new names. What follows the # stays as
 // it was: an invitation's key is there, and it is never sent to the host. What
-// nothing answers is said to be so (apps/web shell/pages.ts), never drawn as the desktop.
+// nothing answers is said to be so (packages/client/ui-notes missing.ts), never drawn as the desktop.
 // Nothing here touches the DOM.
 
 import { RESERVED_NAMES } from "@pol/device";

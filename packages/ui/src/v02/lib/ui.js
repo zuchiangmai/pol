@@ -1,5 +1,5 @@
 /* 几个到处用的小东西：转义、下载、二维码、扫码、行内编辑。
-   提示条和弹出的纸不在这里画：它们是 city.overlay 插槽里的东西（src/system/overlay.tsx），
+   提示条和弹出的纸不在这里画：它们是 shell.overlay 插槽里的东西（提示条在 packages/client/ui-layout，弹纸在 src/sheet-host.tsx），
    经应用自己的 os.toast、os.sheet 出来。下面要弹纸的几个函数都把 os 当第一个参数传进来。 */
 import { toString as qrSvg } from "../vendor/qrcode.js";
 import { domain } from "./i18n.js";

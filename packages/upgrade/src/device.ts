@@ -344,8 +344,8 @@ export class UpgradeService extends Service {
       },
       "upgrade model",
     );
-    // The guide is shown by a plugin of this row's own, under the name the shell asks the React layer for (apps/web
-    // main.ts `upgradePage`): a view is known by the name of the plugin that shows it, and this row's own fiber is
+    // The guide is shown by a plugin of this row's own, under the name the shell's /upgrade draws from main
+    // (packages/ui pages/index.tsx): a view is known by the name of the plugin that shows it, and this row's own fiber is
     // named after its class. It is up before the shell asks for the steps, so the guide shows the moment it is made;
     // where no page draws views (no ctx.views) it never starts, and nothing is shown.
     const w = this.w;

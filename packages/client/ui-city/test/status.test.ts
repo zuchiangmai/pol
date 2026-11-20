@@ -1,4 +1,4 @@
-// What the shell says about the way to the city (city-status.ts): a word beside the city's mark,
+// What the shell says about the way to the city (status.ts): a word beside the city's mark,
 // the line under a page's bar, and the times in them. Most of the time it says nothing.
 // The person here reads Simplified Chinese, the source words; the times follow the language (shell-words.test.ts).
 

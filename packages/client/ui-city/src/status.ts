@@ -97,7 +97,7 @@ export function lineOf(
 }
 
 /**
- * The cities the sheet lists to switch to (shell/cities.ts), as V0.2's switcher did: this one with how the person
+ * The cities the sheet lists to switch to (cities.ts), as V0.2's switcher did: this one with how the person
  * stands in it, the other cities' sites this device knows, and a way to find another by its name or its address.
  */
 /** Another city this device keeps (ctx.places, zumind 0157), as the sheet lists it. */
