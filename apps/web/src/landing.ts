@@ -1070,14 +1070,85 @@ const bright = (hex: string) => {
   return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150;
 };
 
+// The way out by the clock. This page is drawn in animation frames and decides in them when to land; a browser may
+// give no frame for a long time while its timers still run: a tab in the background, a covered window, an embedded
+// browser that paints only when it must. In the Claude app's browser on 2026-11-20 the desktop was drawn at 2.7 s and
+// this page left at 39 s, when the first frame came. So whether it leaves is also asked on a timer; the frames still
+// draw the landing whenever they come.
+
+/** No frame for this long: the browser has stopped giving them. They come every 16 ms; a busy page skips a few. */
+const STALLED_MS = 1000;
+/**
+ * The longest this page stays once the page under it is drawn. In frames it lands within about 3 s of that (run: at
+ * least 1.6 s on the screen, then a landing of at most 1.4 s), so this never cuts a landing that frames are drawing.
+ */
+const AT_MOST_MS = 4000;
+
+/** What this page knows at one moment, all times as performance.now() gives them. */
+export interface ExitState {
+  /** When the page under it was first seen drawn (data-pol-ready); undefined while it is not. */
+  readonly readyAt: number | undefined;
+  /** pol said it did not start (data-pol-boot is "failed"). */
+  readonly failed: boolean;
+  /** When this page last drew a frame; when it started, before any frame. */
+  readonly lastFrameAt: number;
+  readonly now: number;
+}
+
+/**
+ * Whether this page leaves now, without waiting for another frame. Never before the page under it is drawn or pol has
+ * failed; after that, once frames have stopped, and in any case AT_MOST_MS after the page is drawn, so that a slow
+ * trickle of frames cannot keep it up either.
+ */
+export function leaveByClock(s: ExitState): boolean {
+  const stalled = s.now - s.lastFrameAt > STALLED_MS;
+  // A failed start is left to the frames while they come: they clear the way within half a second and start again.
+  if (s.failed) return stalled;
+  if (s.readyAt === undefined) return false;
+  return stalled || s.now - s.readyAt > AT_MOST_MS;
+}
+
+/** Asks leaveByClock four times a second until it says yes, then calls `leave` once; the returned function stops asking. */
+function watchExit(
+  signals: { ready: () => boolean; failed: () => boolean; lastFrameAt: () => number },
+  leave: (failed: boolean) => void,
+): () => void {
+  let readyAt: number | undefined;
+  const timer = setInterval(() => {
+    const now = performance.now();
+    if (readyAt === undefined && signals.ready()) readyAt = now;
+    const failed = signals.failed();
+    if (!leaveByClock({ readyAt, failed, lastFrameAt: signals.lastFrameAt(), now })) return;
+    clearInterval(timer);
+    leave(failed);
+  }, 250);
+  return () => clearInterval(timer);
+}
+
 function quiet(el: HTMLElement, color: string) {
   el.innerHTML = "";
   el.style.background = color;
   el.setAttribute("aria-label", t("正在打开"));
   let deskAt = 0,
     startAt = 0,
-    told = false;
+    told = false,
+    left = false,
+    lastFrameAt = performance.now();
+  // Leaving: decided in a frame, or by the clock when frames stopped (watchExit); whichever comes first, once.
+  const finish = (failed: boolean) => {
+    if (left) return;
+    left = true;
+    unwatch();
+    if (failed) retryOnce();
+    else booted();
+    el.classList.add("gone");
+    mark("landed");
+    setTimeout(() => el.remove(), 400);
+  };
+  const unwatch = watchExit({ ready: polReady, failed: polFailed, lastFrameAt: () => lastFrameAt }, finish);
   const check = (now: number) => {
+    if (left) return;
+    lastFrameAt = performance.now();
     const failed = polFailed();
     if (!deskAt && polReady()) deskAt = now;
     const done = failed || (deskAt && now - deskAt > 400);
@@ -1095,11 +1166,7 @@ function quiet(el: HTMLElement, color: string) {
       requestAnimationFrame(check);
       return;
     }
-    if (failed) retryOnce();
-    else if (deskAt) booted();
-    el.classList.add("gone");
-    mark("landed");
-    setTimeout(() => el.remove(), 400);
+    finish(failed);
   };
   requestAnimationFrame(check);
 }
@@ -1187,6 +1254,7 @@ function run(host: HTMLElement, fly: boolean) {
   /* 画的时候出了错（旧手机上要不到画布、内存不够）：这一页自己让开。它盖着整个页面、收走点击，
      停在那里的话，底下的城邦照常开起来了人也碰不到 */
   function frame(now: number) {
+    lastFrameAt = performance.now();
     try {
       draw(now);
     } catch (e) {
@@ -1391,8 +1459,25 @@ function run(host: HTMLElement, fly: boolean) {
     raf = requestAnimationFrame(frame);
   }
 
+  // Leaving when frames stopped (watchExit): as the frames do, a drawn page clears the retry mark and a failed start is
+  // tried once more, unless the frames already did.
+  let lastFrameAt = performance.now();
+  const unwatch = watchExit(
+    {
+      ready: fly ? () => performance.now() - start > 700 : polReady,
+      failed: fly ? () => false : polFailed,
+      lastFrameAt: () => lastFrameAt,
+    },
+    (failed) => {
+      if (failed) {
+        if (!failedAt) retryOnce();
+      } else if (!fly && lastState !== "ready") booted();
+      stop();
+    },
+  );
   let raf = requestAnimationFrame(frame);
   function stop() {
+    unwatch();
     if (!host.isConnected) return;
     cancelAnimationFrame(raf);
     removeEventListener("resize", onResize);
