@@ -83,7 +83,10 @@ test("a view's count and dot are kept under its app's name, told to the shell, a
 test("a tile's view lies over every page: it counts while no page of its app is shown, and goes with the app", async () => {
   const app = root.plugin(
     guarded(
-      { inject: ["views"], apply: (ctx: Context) => void ctx.views.show("probe.tile", { say: (os: ViewOs) => os.waiting?.(2, "2 人待审批") }) },
+      {
+        inject: ["views"],
+        apply: (ctx: Context) => void ctx.views.show("probe.tile", { say: (os: ViewOs) => os.waiting?.(2, "2 人待审批") }),
+      },
       "events",
     ),
   );
