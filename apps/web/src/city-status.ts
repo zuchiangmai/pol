@@ -7,9 +7,10 @@
 // records are on their way (「正在发送 2 项」). Pressing the mark opens the
 // city's sheet, which lists the cities to switch to and finds another by its
 // name or address; it says how the link stands only when something is not as
-// it should be. Under a page's bar, one
-// line says how old what the page shows is while the city cannot be reached
-// (「更新于 今天 21:24」), or how far a first read is. What one record waits
+// it should be. Under a page's bar, a thin line moves while the device and
+// the city fill in each other's records (「同步中」 on a first read), stands
+// dashed while the city cannot be reached (「更新于 今天 21:24」), and is
+// gone the rest of the time. What one record waits
 // for is said on that record, in the page that lists it.
 //
 // The sheet also introduces the city (what its card says it is, under its
@@ -72,17 +73,24 @@ export function noteOf(status: Pick<SyncStatus, "link" | "syncedAt" | "pending">
   return parts.length ? parts.join(" · ") : undefined;
 }
 
-/** The line under a page's bar; undefined when the page is as new as the city and nothing is being read for the first time. */
+/**
+ * How the line under a page's bar moves: `both`, two lights crossing, while the device and the city compare and fill
+ * in each other's records (sync.md, set reconciliation); `send`, one light towards the city, while records of the
+ * person's are on their way; `done`, green for a moment once a first read is over; `off`, a still dashed line with no
+ * way to the city.
+ */
+export type Flow = "both" | "send" | "done" | "off";
+
+/** The line under a page's bar; undefined when the page is as new as the city and nothing is on its way. */
 export function lineOf(
-  status: Pick<SyncStatus, "link" | "syncedAt" | "first">,
+  status: Pick<SyncStatus, "link" | "syncedAt" | "first"> & Partial<Pick<SyncStatus, "pending">>,
   now: number,
-): { readonly text: string; readonly share?: number } | undefined {
-  if (status.first)
-    return {
-      text: tShell("正在载入 {done, number}/{of, number}", { done: status.first.done, of: status.first.of }),
-      share: status.first.done / Math.max(1, status.first.of),
-    };
-  if (status.link === "down" && status.syncedAt !== undefined) return { text: updatedAt(status.syncedAt, now) };
+  waited = false,
+): { readonly text: string; readonly flow: Flow } | undefined {
+  if (status.link === "down") return { text: status.syncedAt === undefined ? "" : updatedAt(status.syncedAt, now), flow: "off" };
+  // The word beside the city's mark already says how many records are on their way; the line only moves.
+  if (status.first) return { text: tShell("同步中"), flow: "both" };
+  if ((status.pending ?? 0) > 0 && waited) return { text: "", flow: "send" };
   return undefined;
 }
 
@@ -185,6 +193,10 @@ export function mountCityStatus(
 
   let pendingSince: number | undefined;
   let again: ReturnType<typeof setTimeout> | undefined;
+  /** A first read was under way when the status was last drawn; until when its end shows green. */
+  let wasFirst = false;
+  let doneUntil = 0;
+  let doneTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The sheet's field keeps what was typed while the sheet is redrawn (the status changes under it), and so do the answers. */
   let typed = "";
@@ -439,21 +451,25 @@ export function mountCityStatus(
       if (word?.tone === "dot") node.setAttribute("aria-label", tOs("有新消息"));
       else node.removeAttribute("aria-label");
     }
-    const line = lineOf(status, now);
+    // A first read that has just ended shows green for a moment, then the line goes (nothing to say).
+    if (status.first) wasFirst = true;
+    else if (wasFirst && status.link !== "down") {
+      wasFirst = false;
+      doneUntil = now + 1200;
+      clearTimeout(doneTimer);
+      doneTimer = setTimeout(draw, 1250);
+    }
+    const line = lineOf(status, now, waited) ?? (now < doneUntil ? { text: "", flow: "done" as const } : undefined);
     for (const node of lines) {
       if (left(lines, node)) continue;
-      const said = line ? `${line.text}\n${line.share ?? ""}` : "";
+      const said = line ? `${line.text}\n${line.flow}` : "";
       if (drawn.get(node) === said) continue;
       drawn.set(node, said);
       node.hidden = line === undefined;
       node.replaceChildren();
       if (!line) continue;
-      node.append(el("span", "", line.text));
-      if (line.share !== undefined) {
-        const bar = el("i", "city-line-bar");
-        bar.style.setProperty("--p", String(line.share));
-        node.append(bar);
-      }
+      if (line.text !== "") node.append(el("span", "", line.text));
+      node.append(el("i", `city-line-bar ${line.flow}`));
     }
     if (sheet.open) drawSheet(status);
   };

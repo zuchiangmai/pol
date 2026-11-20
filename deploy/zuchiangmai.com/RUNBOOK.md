@@ -137,14 +137,14 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 
    查：最后的冒烟每行 `ok`。协调者在页面上申请入城后，城自动准入并任命他（几秒内）；协调者在管城的页面里看得到自己是协调者。
 8a. 【第一位协调者】核对默认安装。城的默认应用是城签的 `app/default` 记录（`packages/device/src/market.ts`），每台设备开机约两秒后照着装上，没有身份的访客也一样。导入时城已经照 V0.2 自带的默认应用签好了 pol 也有的那几个（报告的 `defaults`，见「导入 V0.2 的数据」第 5 步），不用再一个个设。
-   查：工坊「已装」里出现「本城默认」一组，报告 `defaults` 里的应用都在；用无痕窗口打开一场活动的地址 `https://zuchiangmai.com/events/<一场>`，几秒内看到这一场。报告的 `defaults` 里没有 **园地**（`garden`）或 **布告栏**（`bulletin`）时（V0.2 的 `/@名字` 是外壳自己画的，园地、布告栏不在它的默认应用里），协调者照旧手动设：在「工坊」点进应用页 → 右上角「⋯」→「设为默认安装」；设完打开 `https://zuchiangmai.com/@<协调者的名字>` 看到园地的个人页。
+   查：工坊「已装」里出现「本城默认」一组，报告 `defaults` 里的应用都在；用无痕窗口打开一场活动的地址 `https://zuchiangmai.com/events/<一场>`，几秒内看到这一场。**园地**随 pol 默认安装（它的清单写了 `default`，V0.2 的 `/@名字` 人人都看得到），城不用签。报告的 `defaults` 里没有 **布告栏**（`bulletin`）时，协调者照旧手动设：在「工坊」点进应用页 → 右上角「⋯」→「设为默认安装」；设完打开 `https://zuchiangmai.com/@<协调者的名字>` 看到园地的个人页。
 9. 【运营者】看一小时：`ssh <PROD_SSH_HOST> 'journalctl -u pol -u pol-iroh-relay -f'` 和 nginx 的 `error.log`。
    查：没有反复重启（`systemctl show pol pol-iroh-relay -p NRestarts` 都是 0），没有成片的 5xx。
 10. 【负责人】发「已完成」通知（下面那段的最后一句换成「已经升级完成」）。
 
 ## 导入 V0.2 的数据
 
-把 V0.2 城里的记录封存到 V0.3、签名册、让居民升级后拿回身份和角色（`packages/upgrade/README.md`）。只往 `/srv/pol-data` 里加城签的记录：`v02/record`（原样封存）、`v02/roster`、`v02/as`（城对封存的读法：V0.2 第二天显示的样子）、`pol/city`（城还没有名字时）、`app/default`（V0.2 的默认应用）、`sola/skip`（V0.2 的审核人删掉、跳过的 Social Layer 活动），和居民来升级时的 `v02/link`、准入、角色（`city/role`）。V0.2 的落盘目录和它的备份只读，从不写。
+把 V0.2 城里的记录封存到 V0.3、签名册、让居民升级后拿回身份和角色（`packages/upgrade/README.md`）。只往 `/srv/pol-data` 里加城签的记录：`v02/record`（原样封存）、`v02/roster`、`v02-<类>/<种>`（城对封存的读法：V0.2 第二天显示的样子；类型是它代表的记录的类型在类前面加 `v02-`，如 `v02-ev/event`，zumind 0159）、`pol/city`（城还没有名字时）、`app/default`（V0.2 的默认应用）、`sola/skip`（V0.2 的审核人删掉、跳过的 Social Layer 活动），和居民来升级时的 `v02/link`、准入、角色（`city/role`）。V0.2 的落盘目录和它的备份只读，从不写。
 
 第二天早上居民看到的：V0.2 当天显示的都在——日历上的活动（连同 Social Layer 收进来的）、告示、素材、名片、报名，标着「旧版」、只读，谁都改不了，直到作者自己升级、由他的设备重签，那一条就换成他签的、能改了。城不替任何人签他自己的东西。
 
@@ -213,7 +213,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    查：一位居民升级后，`curl -s https://zuchiangmai.com/.well-known/pol-upgrade/link/<他的 V0.2 身份号>` 是 `{"state":"linked",…}`；是 `refused` 的，`code` 说明为什么（`packages/upgrade/README.md`「升级的回答」，比如 `key-not-current`：他用的是换钥匙以前的旧设备，要换现在那台）。
 
 8. 【运营者】名册或副本后来改了（比如第 2 步先用了旧的导出，或者负责人发现名册上少了人，重新导出了）：把新的 `roster.json` 照第 3 步放到机器上原来的路径，再 `deploy/zuchiangmai.com/deploy.sh --layer-only`（主机重启，导入再跑一遍）。
-   查：新的报告里 `archived.signed` 是 0（封存不变）；`as.signed` 是这一次变了的条数（同一个键上换成新的），`as.stale` 是以前签过、这一次没算出来的（留着不删）；`as.listedKnown`、`defaultsKnown`、`skips.known` 是 `true`。已经准入的人不受影响；名册上新加的人下次申请入城时准入。
+   查：新的报告里 `archived.signed` 是 0（封存不变）；`as.signed` 是这一次变了的条数（同一个键上换成新的），`as.stale` 是以前签过、这一次没算出来的（留着不删）；`as.old` 四个数都是 0（正式站第一次导入就是新类型，没有旧的 `v02/as` 要搬）；`as.listedKnown`、`defaultsKnown`、`skips.known` 是 `true`。已经准入的人不受影响；名册上新加的人下次申请入城时准入。
 
 导入的回滚：导入只往 `/srv/pol-data` 加城签的记录，V0.2 的数据从没被写过，回 V0.2（`rollback.sh --to-v02`）照旧。只想停下导入：把值文件里三个 `V02_` 清空，`deploy.sh --layer-only`，`upgrade` 这一行就关了，不再准入新来的人；已经签了的记录不删（记录只追加），留着无害。导入的副本 `/srv/pol-upgrade` 等 V0.3 稳定后再删（**待负责人定**），里面没有钥匙。
 

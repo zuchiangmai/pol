@@ -1,7 +1,7 @@
 // What 广场 hands to the view that came with pol (V0.2's wall): read from the
 // records, answered at once, and changed only by someone in office.
 
-import { start } from "@pol/app-kit/testing";
+import { start, typesAsked } from "@pol/app-kit/testing";
 import type { PlazaApi } from "@pol/app-kit/views/plaza";
 import { expect, test } from "vitest";
 import { snip } from "../src/feed.ts";
@@ -65,6 +65,9 @@ test("the wall answers at once, from what it has read: the city, what is coming,
   await settle();
   close();
   expect(changes).toBeGreaterThan(0);
+  // Of what the city keeps from V0.2, the wall asks for the events, the archive's items, and the takes with their
+  // parts (how long each runs): no transcript, no card.
+  expect(typesAsked(device, "v02-")).toEqual(["v02-arc/item", "v02-ev/*", "v02-tape/part", "v02-tape/take"]);
 
   const state = api.view();
   // The same answer while nothing changed: the view does not draw again for nothing.

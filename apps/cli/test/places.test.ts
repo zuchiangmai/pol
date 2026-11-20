@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type App, boot } from "@pol/boot";
+import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules, findCity, type PlacesService, type RecordClient } from "@pol/device";
 import {
   createGenesis,
@@ -89,7 +89,7 @@ async function person(): Promise<Person> {
 }
 
 /** A device showing `shown`, whose own city is `own`, with the person unlocked. */
-async function device(own: City, shown: City, me: Person, more: object = {}): Promise<App> {
+async function device(own: City, shown: City, me: Person, more: object = {}, extra: Layer["patches"] = []): Promise<App> {
   const app = await boot(
     profiles.device,
     [
@@ -105,6 +105,7 @@ async function device(own: City, shown: City, me: Person, more: object = {}): Pr
           { op: "config", id: "city", config: { city: shown.did, label: "" } },
           { op: "config", id: "store", config: { directory, dev: true, keep: "memory", name: `device-${n++}` } },
           { op: "config", id: "places", config: { home: own.did, current: shown.did, directory, dev: true, findMs: 0, ...more } },
+          ...extra,
         ],
       },
     ],
@@ -319,4 +320,19 @@ test("a city that moves to another host is followed: the directory names the new
   expect(places(app).get(b.did)?.host).toBe(moved);
   await write(app, { type: "pol/note", key: "after-move", to: b.did, body: { text: "乙" } });
   await vi.waitFor(async () => expect(await held(b2, me.did, "pol/note")).toEqual(["after-move"]), { timeout: 15_000, interval: 200 });
+}, 60_000);
+
+test("the shown city's records are read from its host however late its city service comes: a new visitor sees them at once", async () => {
+  const a = await city("甲城");
+  const me = await person();
+  const other = await person();
+  // Someone else's records in 甲城, on its host.
+  const theirs = await device(a, a, other);
+  await write(theirs, { type: "pol/note", key: "there", to: a.did, body: { text: "甲" } });
+  await vi.waitFor(async () => expect(await held(a, other.did, "pol/note")).toEqual(["there"]), { timeout: 15_000 });
+  // A new device whose city service is not up when its sync starts (in a browser the modules load in any order):
+  // the query still reads the shown city's host the first time.
+  const app = await device(a, a, me, {}, [{ op: "disabled", id: "city", disabled: true }]);
+  const got = await (app.ctx.get("store") as RecordClient).query({ to: a.did, type: "pol/note" });
+  expect(got.map((r) => r.header.key)).toEqual(["there"]);
 }, 60_000);

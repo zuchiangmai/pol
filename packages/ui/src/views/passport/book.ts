@@ -12,6 +12,10 @@
 const STRIPS = 16;
 /** How far, in degrees, the spine end trails the free edge at the middle of a turn. */
 const BEND = 46;
+/** How far, in degrees, a leaf's free edge lifts under a pointer that is about to turn it. */
+const LIFT = 12;
+/** How long, in milliseconds, the first leaf of a far turn is ahead of the last: the leaves between go close together. */
+const RIFFLE = 640;
 
 export interface BookOptions {
   /** Two pages lie open side by side; a leaf's back is a page too. */
@@ -27,6 +31,11 @@ export interface Book {
   last(): number;
   /** Turns to `target` leaves turned. With a small `gap` the leaves go almost together, as a booklet opened at its ribbon. */
   go(target: number, gap?: number): void;
+  /**
+   * Lifts the free edge of the leaf a turn onward (`dir` 1) or back (-1) would move, or with `on` false lays it
+   * down again: a pointer rests on what turns it. The cover is stiff and does not lift.
+   */
+  peek(dir: 1 | -1, on: boolean): void;
   /** Sets where the booklet is with no turning, as after its pages were drawn again. */
   set(turned: number): void;
   /** React drew the leaves again: read them and lay them as they were. */
@@ -48,6 +57,8 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
   let turned = 0;
   let busy = 0;
   let dead = false;
+  /** The frame of a leaf's edge lifting or lying down again (peek); undefined when none is. */
+  let lift: number | undefined;
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   // The view may say the last turn is one sooner (data-last): a booklet lying open whose last leaf has a blank back.
@@ -197,12 +208,44 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     options.onTurn(turned);
   }
 
-  function go(target: number, gap = 150): void {
+  function settle(): void {
+    if (lift === undefined) return;
+    cancelAnimationFrame(lift);
+    lift = undefined;
+  }
+
+  function peek(dir: 1 | -1, on: boolean): void {
+    if (busy || drag || still) return;
+    const i = dir > 0 ? turned : turned - 1;
+    if (i < 1 || i >= els.length || (dir > 0 && turned >= last())) return;
+    const flat = dir > 0 ? 0 : -180;
+    const to = on ? flat - dir * LIFT : flat;
+    const from = angle[i] ?? flat;
+    const t0 = performance.now();
+    settle();
+    const frame = (t: number): void => {
+      if (dead) return;
+      const k = Math.min(1, (t - t0) / 260);
+      setAngle(i, from + (to - from) * out(k), on ? dir : -dir);
+      lift = k < 1 ? requestAnimationFrame(frame) : undefined;
+    };
+    lift = requestAnimationFrame(frame);
+  }
+
+  function go(target: number, wanted = 150): void {
     const to = Math.max(0, Math.min(last(), target));
-    if (busy || to === turned) return;
+    if (busy) return;
+    settle();
+    if (to === turned) {
+      // A lifted edge lies down again.
+      rest();
+      return;
+    }
     const onward = to > turned;
     const n = Math.abs(to - turned);
-    const ms = still ? 0 : gap < 100 ? 880 : n > 1 ? 600 : 760;
+    // Far away, the leaves go closer together: the whole turn takes a little over a second however many they are.
+    const gap = n > 1 ? Math.min(wanted, RIFFLE / (n - 1)) : wanted;
+    const ms = still ? 0 : wanted < 100 ? 880 : n > 1 ? 600 : 760;
     let left = n;
     for (let k = 0; k < n; k++) {
       const i = onward ? turned + k : turned - 1 - k;
@@ -211,7 +254,7 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
         () => {
           timers.delete(timer);
           busy--;
-          tween(i, onward ? -180 : 0, ms * (i === 0 && gap >= 100 ? 1.3 : 1), inOut, () => {
+          tween(i, onward ? -180 : 0, ms * (i === 0 && wanted >= 100 ? 1.3 : 1), inOut, () => {
             if (--left) return;
             turned = to;
             rest();
@@ -230,6 +273,7 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
 
   const down = (e: PointerEvent): void => {
     if (busy || (e.target as Element | null)?.closest("button, a, input, textarea, select, label")) return;
+    settle();
     drag = { x: e.clientX, dir: 0, i: 0, block: false, lx: e.clientX, lt: performance.now(), v: 0, p: 0 };
     try {
       root.setPointerCapture(e.pointerId);
@@ -311,6 +355,7 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     turned: () => turned,
     last,
     go,
+    peek,
     set(t) {
       turned = Math.max(0, Math.min(last(), t));
       if (!busy) rest();
@@ -318,6 +363,7 @@ export function createBook(root: HTMLElement, options: BookOptions): Book {
     sync,
     destroy() {
       dead = true;
+      settle();
       for (const timer of timers) clearTimeout(timer);
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("pointermove", move);

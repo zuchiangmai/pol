@@ -38,9 +38,9 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A v02/as entry exactly as the contract says, signed by the city. */
+/** A reading exactly as the contract says (its type the record's with `v02-` before it), signed by the city. */
 const archived = (type: string, key: string, author: string, body: Record<string, unknown>, id: string): Row => ({
-  type: "v02/as",
+  type: `v02-${type}`,
   by: CITY,
   key: `as-${id}`,
   at: 10,
@@ -50,13 +50,17 @@ const card = (name: string) => ({ name, bio: "", links: [] });
 
 function storeOf(rows: Row[]) {
   const watchers = new Set<{ type?: string; fn: () => void }>();
+  /** The type of each query made. */
+  const asked: string[] = [];
   return {
     rows,
+    asked,
     add(row: Row) {
       rows.push(row);
       for (const w of watchers) if (w.type === undefined || w.type === row.type) w.fn();
     },
     async query(q: { type?: string; by?: string; to?: string; key?: string }) {
+      asked.push(q.type ?? "");
       return rows
         .filter(
           (r) =>
@@ -139,6 +143,8 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
   document.body.append(box);
   const who = () => [...box.querySelectorAll(".bb-note footer > span:first-child")].map((s) => (s.textContent ?? "").split(" · ")[0]);
   await vi.waitFor(() => expect(who()).toEqual(["老阿", "老贝", "小丙", "garden-ened", "…eeeeee", "测试城"]), { timeout: 3000 });
+  // Of what the city keeps from V0.2, a name asks for the cards and the links alone: no event's or recording's reading.
+  expect([...new Set(store.asked.filter((type) => type.startsWith("v02")))].sort()).toEqual(["v02-site/card", "v02/link"]);
 
   // The notices the city keeps from V0.2 carry the mark and no 撤回; the others can be taken down.
   const notes = [...box.querySelectorAll(".bb-note")];

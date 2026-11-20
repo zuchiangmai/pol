@@ -14,7 +14,7 @@ import type CitiesService from "@pol/host/cities";
 import { base64Encode, decode, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { AS_TYPE, blobCidOf } from "../src/records.ts";
+import { blobCidOf } from "../src/records.ts";
 import { type Entry, fingerprint, signV3 } from "../src/v02.ts";
 import { type OldCity, oldCity, writeKeep } from "./city.ts";
 
@@ -124,14 +124,15 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
   await start();
   const first = await report();
   // The picture of city.ts, the part's audio, and the picture written into its record.
-  expect(first.files).toEqual({ stored: 7, held: 0, failed: 0, missing: 0 }); // and city.ts's four of sites and cards
+  expect(first.files).toEqual({ stored: 9, held: 0, failed: 0, missing: 0 }); // and city.ts's six of sites, cards and a podcast
   expect(first.as.byType).toMatchObject({ "tape/take": 1, "tape/part": 2, "tape/text": 1, "arc/file": 1 });
   expect(first.as.failed).toBe(0);
 
   const cities = host?.ctx.get("cities") as CitiesService;
   const storage = host?.ctx.get("records")?.storage;
   const store = storage?.existing(cities.city() as string);
-  const entries = (store?.select({ type: AS_TYPE }) ?? []).map(
+  // The readings of the recording's records and of the archive's, each class under its own types.
+  const entries = [...(store?.select({ type: "v02-tape/*" }) ?? []), ...(store?.select({ type: "v02-arc/*" }) ?? [])].map(
     ({ header }) => decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap,
   );
   const parts = entries
@@ -154,6 +155,6 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
   await host?.dispose();
   await start();
   const second = await report(first.at);
-  expect(second.files).toEqual({ stored: 0, held: 7, failed: 0, missing: 0 });
+  expect(second.files).toEqual({ stored: 0, held: 9, failed: 0, missing: 0 });
   expect(second.as.signed).toBe(0);
 }, 60_000);

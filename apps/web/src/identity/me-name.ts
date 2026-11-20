@@ -28,7 +28,7 @@ export function nameLine(env: NameEnv): HTMLElement {
   void env.mine().then(
     (space) => {
       if (!space) text.textContent = tId("名字：无法读取");
-      else if (space.name === null) text.textContent = tId("名字：还没有。居民可以在园地里取一个，先到先得。");
+      else if (space.name === null) text.textContent = tId("名字：还没有。可以在园地里取一个，先到先得。");
       else text.replaceChildren(tId("名字："), h("a", { href: `/@${space.name}` }, `@${space.name}`));
     },
     () => {

@@ -21,8 +21,8 @@
 // packages/host sola-intake.ts). So the device signs a grant or a follow
 // again only once its signer holds the office again (BY_OFFICE, device.ts).
 //
-// These are settings, so the city does not read them for anyone (no v02/as,
-// `reading`): an archived grant must never switch the intake on.
+// These are settings, so the city does not read them for anyone (no reading
+// of them, `reading`): an archived grant must never switch the intake on.
 
 import type { ValueMap } from "@pol/zu";
 import type { ConvertContext } from "./convert.ts";

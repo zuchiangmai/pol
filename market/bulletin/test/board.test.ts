@@ -1,7 +1,7 @@
 // What 布告栏 hands to the view that came with pol (V0.2's board): read from
 // the records, answered at once, and changed only by someone in office.
 
-import { start } from "@pol/app-kit/testing";
+import { start, typesAsked } from "@pol/app-kit/testing";
 import type { BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { expect, test } from "vitest";
 import { dayOf, textOf } from "../src/board.ts";
@@ -54,6 +54,8 @@ test("the board answers at once, from what it has read: the city, today, the not
   // A notice with a title reads as V0.2's board shows it: the title on a line above the text. The one signed by no one in office is not there.
   expect(board.notices(city).map((n) => n.body.text)).toEqual(["周五停水\n上午九点到十二点。"]);
   expect(board.today(city)).toMatchObject({ joined: 1, posted: 1, events: [] });
+  // Of what the city keeps from V0.2, the board asks for the notices and today's events: no recording, no item, no card.
+  expect(typesAsked(device, "v02-")).toEqual(["v02-ev/*", "v02-notice/post"]);
 });
 
 test("a coordinator posts the text alone and takes it down; a resident does neither", async () => {

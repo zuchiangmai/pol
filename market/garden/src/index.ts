@@ -2,7 +2,7 @@
 //
 //   site/card   by its owner; key "card": a name, a bio, a few links
 //   site/page   by its owner; key: the page's slug (a-z, 0-9, "-")
-//   garden/name by a resident; key: the name they take. The city's host decides
+//   garden/name by anyone, visitor or resident (zumind 0161); key: the name they take. The city's host decides
 //               who holds a name; with one, the site is at /@name.
 //
 // There is no office here: a site is whatever its owner signed, so a card or
@@ -127,7 +127,7 @@ export function apply(ctx: Ctx): void {
 
   const takeName = (page: Page<State>): void =>
     page.run(async () => {
-      // The first resident to ask gets the name, and the city's host decides who was first: this record needs its word.
+      // The first to ask gets the name, and the city's host decides who was first: this record needs its word.
       await Names.put(ctx.store, { key: page.state.wanted, to: ctx.city.now().did, body: {}, confirmed: true });
       page.set({ wanted: "" });
       await load(page);
@@ -144,12 +144,12 @@ export function apply(ctx: Ctx): void {
             ui.field(
               "名字",
               ui.input(wanted, (text) => page.set({ wanted: text.trim().toLowerCase() }), { placeholder: "2 到 32 位：小写字母、数字、-" }),
-              space.resident ? "取了名字，园地就在 /@名字。先到先得，一人一个。" : "居民才能取名字。",
+              "取了名字，园地就在 /@名字。先到先得，一人一个。",
             ),
             ui.actions(
               ui.button("取名", () => takeName(page), {
                 tone: "accent",
-                disabled: page.busy || !space.resident || !SITE_NAME.test(wanted),
+                disabled: page.busy || !SITE_NAME.test(wanted),
                 net: true,
               }),
             ),

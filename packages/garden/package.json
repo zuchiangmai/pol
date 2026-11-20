@@ -1,6 +1,6 @@
 {
   "name": "@pol/garden",
-  "version": "0.1.6",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "description": "garden: each resident's own space in a city. On the host it gives out names (/@name), counts what each person keeps and holds them to a quota; on the device it finds a person by name and draws their page.",

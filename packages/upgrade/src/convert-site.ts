@@ -14,6 +14,11 @@
 //            style and the files the pages show;
 //   static   a site/index of kind static: the uploaded site's files by path.
 //
+// The podcast plot ("podcast", V0.2's lib/podcast.js) becomes 播客's records:
+// a pod/show at the key "podcast" (its title, about, host, language,
+// category, cover…) and a pod/episode for each episode (key v02-<guid>),
+// naming the show by its ref and its audio by CID with the file's blob.
+//
 // A file is named by its CID from here on (V0.3's 园地 names a page's pictures
 // so; V0.2's SHA-256 is the CID's digest), and a version lists each with its
 // blob reference, which is what lets the city's host keep the bytes V0.2
@@ -34,12 +39,12 @@
 import type { ValueMap } from "@pol/zu";
 import type { ConvertContext } from "./convert.ts";
 import { bodyOf, byTime, type Corpus, type Kept, ofType } from "./corpus.ts";
-import { blobCidOf, blobRefOf } from "./records.ts";
+import { blobCidOf, blobRefOf, standIn } from "./records.ts";
 
 /** The V0.2 types read here, besides id/profile and site/card (convert.ts). */
 export const SITE_CONVERTED: readonly string[] = ["site/tree", "id/handle"];
 /** The V0.3 types a person signs for their site and name. */
-export const SITE_WRITES = ["site/page", "site/index", "garden/name"] as const;
+export const SITE_WRITES = ["site/page", "site/index", "garden/name", "pod/show", "pod/episode"] as const;
 
 /** V0.3's names (packages/garden host.ts NAME, RESERVED), and V0.2's reserved ones (server/names.py RESERVED). */
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
@@ -189,10 +194,16 @@ export function carrySites(c: SiteCarrying): void {
 
   // ---- sites: the root plot of each person, as V0.2 shows it now
   const trees = new Map<string, Kept[]>();
+  const shows = new Map<string, Kept[]>();
   for (const r of open(ofType(corpus, "site/tree"))) {
     const b = bodyOf(r);
-    if ((typeof b.plot === "string" ? b.plot : "") !== "") continue;
-    trees.set(r.author as string, [...(trees.get(r.author as string) ?? []), r]);
+    const plot = typeof b.plot === "string" ? b.plot : "";
+    const into = plot === "" ? trees : plot === PODCAST ? shows : undefined;
+    into?.set(r.author as string, [...(into.get(r.author as string) ?? []), r]);
+  }
+  for (const [author, list] of shows) {
+    const r = currentTree(list);
+    if (r && only(author) && bodyOf(r).off !== true && bodyOf(r).kind === "podcast") carryShow(c, author, r);
   }
   for (const [author, list] of trees) {
     if (!only(author)) continue;
@@ -302,4 +313,78 @@ export function blobRefsIn(value: unknown, out: Map<string, { hash: string; size
     for (const x of Object.values(value)) blobRefsIn(x, out);
   }
   return out;
+}
+
+/** V0.2's podcast plot (src/lib/podcast.js), and 播客's key for a person's show (market/podcast show.ts PLOT). */
+const PODCAST = "podcast";
+const LANG = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+
+/** A file of a version by its path, as 播客 keeps one (FileAt): the path, V0.2's hash, its CID and blob. */
+function fileAt(files: unknown, path: unknown): ValueMap | undefined {
+  if (typeof path !== "string" || !isMap(files)) return undefined;
+  const f = files[path];
+  if (!isMap(f) || typeof f.hash !== "string" || !HEX.test(f.hash) || typeof f.mime !== "string") return undefined;
+  const size = typeof f.size === "number" && Number.isSafeInteger(f.size) && f.size > 0 ? f.size : 0;
+  if (size === 0) return undefined;
+  return {
+    path: path.slice(0, 300),
+    hash: f.hash,
+    mime: f.mime,
+    size,
+    cid: cidOf(f.hash),
+    blob: blobRefOf({ hash: f.hash, mime: f.mime, size }),
+  };
+}
+
+/** A podcast plot: the show, then each episode, the show named by its ref under whoever signs it. */
+function carryShow(c: SiteCarrying, author: string, r: Kept): void {
+  const b = bodyOf(r);
+  const show = isMap(b.show) ? b.show : {};
+  const cut = new Set<string>();
+  const str = (v: unknown, max: number, field: string): string => {
+    const x = typeof v === "string" ? v.trim() : "";
+    if (x.length > max) cut.add(field);
+    return x.slice(0, max);
+  };
+  const title = str(show.title, 80, "title") || "播客";
+  const cover = fileAt(b.files, show.cover);
+  const lang = typeof show.lang === "string" && LANG.test(show.lang) ? show.lang : "";
+  const body: ValueMap = {
+    title,
+    about: str(show.about, 2000, "about"),
+    ...(str(show.author, 200, "author") ? { author: str(show.author, 200, "author") } : {}),
+    ...(str(show.email, 254, "email") ? { email: str(show.email, 254, "email") } : {}),
+    ...(lang ? { lang } : {}),
+    ...(str(show.category, 40, "category") ? { category: str(show.category, 40, "category") } : {}),
+    ...(typeof show.explicit === "boolean" ? { explicit: show.explicit } : {}),
+    ...(cover ? { cover } : {}),
+    ...(str(show.guid, 100, "guid") ? { guid: str(show.guid, 100, "guid") } : {}),
+  };
+  c.add(r, author, "pod/show", PODCAST, { ...body, v02: c.provenance(r, cut) });
+  const did = c.ctx.successor(author) ?? standIn(author);
+  const whole = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : undefined);
+  for (const e of Array.isArray(b.episodes) ? b.episodes.filter(isMap) : []) {
+    const guid = typeof e.guid === "string" && /^[A-Za-z0-9-]{1,80}$/.test(e.guid) ? e.guid : "";
+    const at = whole(e.at);
+    const ecut = new Set<string>();
+    const name = typeof e.title === "string" ? e.title.trim() : "";
+    if (guid === "" || at === undefined || name === "") continue;
+    const file = fileAt(b.files, e.file);
+    if (e.file !== undefined && !file) ecut.add("file");
+    const type = e.type === "full" || e.type === "trailer" || e.type === "bonus" ? e.type : undefined;
+    const notes = typeof e.notes === "string" ? e.notes : "";
+    if (notes.length > 4000) ecut.add("notes");
+    c.add(r, author, "pod/episode", `v02-${guid}`, {
+      show: `${did}~${PODCAST}`,
+      title: name.slice(0, 120),
+      about: notes.slice(0, 4000),
+      at,
+      ...(whole(e.dur) !== undefined ? { dur: whole(e.dur) as number } : {}),
+      ...(whole(e.n) !== undefined ? { n: whole(e.n) as number } : {}),
+      ...(whole(e.season) !== undefined ? { season: whole(e.season) as number } : {}),
+      ...(type ? { type } : {}),
+      ...(file ? { file } : {}),
+      v02: c.provenance(r, ecut),
+    });
+  }
 }

@@ -20,8 +20,8 @@ export interface Item<T> {
   /** True for a record written on this device that the city's host has not kept yet (see `ui.unsent`). */
   readonly pending: boolean;
   /**
-   * True for what the city keeps from V0.2 in its author's place (a v02/as entry, kinds/v02.ts): `by` is the
-   * author's stand-in `did:v02:<id>`, and nobody acts on it until the author signs it again.
+   * True for what the city keeps from V0.2 in its author's place (a reading, v02-<class>/<kind>, kinds/v02.ts):
+   * `by` is the author's stand-in `did:v02:<id>`, and nobody acts on it until the author signs it again.
    */
   readonly archived?: true;
   /** For an archived event: whether V0.2 showed it on the city's public calendar at the cut-over. */

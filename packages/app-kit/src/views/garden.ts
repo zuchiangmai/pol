@@ -366,9 +366,13 @@ export interface GardenApi {
  */
 export interface GardenReader {
   /** The site at /@name: who holds the name and what they published. Rejects when the city's host cannot be asked who holds it. */
-  open(
-    name: string,
-  ): Promise<{ readonly owner: string | undefined; readonly site: Published | Unpublished | null; readonly error?: string }>;
+  open(name: string): Promise<{
+    readonly owner: string | undefined;
+    readonly site: Published | Unpublished | null;
+    readonly error?: string;
+    /** An uploaded site (V0.2's 上传网页): where the city's host serves its files, and the name on its owner's card. */
+    readonly upload?: { readonly src: string; readonly name: string };
+  }>;
 }
 
 /**

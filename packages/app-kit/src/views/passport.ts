@@ -71,8 +71,9 @@ export interface PassportApi {
   holder(): Holder;
   /**
    * The city pages in the booklet's order: the cities left first (the one
-   * left longest ago first), then where the person lives, then invitations
-   * held, joins waiting, and the city being visited.
+   * left longest ago first), then where the person lives (the city this page
+   * of the device is in before the others, so the booklet opens at it), then
+   * invitations held, joins waiting, and the city being visited.
    */
   pages(): readonly VisaPage[];
   /** How many of `pages()` are in the past: the ribbon lies before the page at this index. */

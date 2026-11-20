@@ -5,8 +5,11 @@
 // page; the ribbon's mark in the dots stands before the first page that is not
 // in the past. A page of the past keeps its days and has no button; where the
 // person lives the button is 出示, on an invitation it is 入城. A guest gets
-// the two ways in. (How the leaves turn is book.ts; its one rule that is a
-// decision, when a leaf let go of turns over, is tested here by itself.)
+// the two ways in. On a wide screen the booklet lies open: the holder's page
+// inside the cover, two pages a leaf, an arrow at each side, and under it the
+// pages' names in place of the dots. (How the leaves turn is book.ts; its one
+// rule that is a decision, when a leaf let go of turns over, is tested here by
+// itself.)
 
 import type { PassportApi, VisaPage } from "@pol/app-kit/views/passport";
 import { act } from "react";
@@ -14,7 +17,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ViewOs } from "../../src/os.ts";
 import { settles } from "../../src/views/passport/book.ts";
-import { PassportView } from "../../src/views/passport/view.tsx";
+import { PassportView, widePage } from "../../src/views/passport/view.tsx";
 
 // The words are V0.2's language packs; these tests read the source words (as in ui.test.tsx).
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -73,6 +76,16 @@ const draw = (api: PassportApi): HTMLElement => {
   const os = { sheet: () => () => {}, toast: () => {}, city: { now: () => null } } as unknown as ViewOs;
   act(() => root.render(<PassportView os={os} api={api} sub="" renderSlot={() => null} />));
   return box;
+};
+
+/** Draws it on a wide screen. happy-dom lays nothing out, so the view's box is told how wide it is. */
+const drawWide = (api: PassportApi): HTMLElement => {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1440 });
+  try {
+    return draw(api);
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+  }
 };
 
 /** The flat front of each leaf, in the booklet's order (a phone's width: one page a leaf). */
@@ -152,4 +165,59 @@ test("a leaf let go of turns over when dragged a third of the way or flicked onw
   expect(settles(0.1, -0.8, 1)).toBe(true);
   expect(settles(0.1, 0.8, 1)).toBe(false);
   expect(settles(0.1, 0.8, -1)).toBe(true);
+});
+
+test("lying open, the holder's page is inside the cover and each leaf after it carries two pages", () => {
+  const box = drawWide(passport());
+  expect(box.querySelector(".ppf")?.className).toContain("pf-wide");
+  const leaves = [...box.querySelectorAll<HTMLElement>(".pf-leaf")];
+  const title = (face: Element | null | undefined): string => face?.querySelector("h3")?.textContent ?? "";
+  expect(title(leaves[0]?.querySelector(".pf-fb > .pf-ep > .pf-me"))).toBe("林夏");
+  expect(leaves.slice(1).map((leaf) => [title(leaf.querySelector(".pf-ff > .pf-face")), title(leaf.querySelector(".pf-fb > .pf-face"))])).toEqual([
+    ["山中城", "宁曼城"],
+    ["海边村", "清溪镇"],
+    ["", ""],
+  ]);
+  expect(leaves[3]?.querySelector(".pf-ff")?.textContent).toContain("新的一页");
+  // The blank page's back is no page: the last leaf is not turned.
+  expect(box.querySelector<HTMLElement>(".pf-book")?.dataset.last).toBe("3");
+});
+
+test("lying open, the names under the booklet are a group for each pair of facing pages, without the blank page; the ribbon's mark stands before the first that is not past", () => {
+  const box = drawWide(passport());
+  expect(box.querySelector(".pf-dots")).toBeNull();
+  const row = [...(box.querySelector(".pf-idx > .pf-row")?.children ?? [])];
+  expect(row.map((el) => (el.className === "pf-rb" ? "丝带" : [...el.querySelectorAll("button")].map((b) => b.textContent).join(" ")))).toEqual([
+    "持有人 山中城",
+    "丝带",
+    "宁曼城 海边村",
+    "清溪镇",
+  ]);
+  const name = (text: string): HTMLButtonElement =>
+    [...box.querySelectorAll<HTMLButtonElement>(".pf-nm")].find((b) => b.textContent === text) as HTMLButtonElement;
+  expect(name("山中城").className).toContain("pf-old");
+  expect(name("清溪镇").className).toContain("pf-alert");
+  // A name turns the booklet to its pages; at the last of them the arrow onward is off.
+  const [back, onward] = [...box.querySelectorAll<HTMLButtonElement>(".pf-nav")];
+  expect(back?.disabled).toBe(true);
+  act(() => name("清溪镇").click());
+  expect(box.querySelector(".pf-pair.pf-on")?.textContent).toBe("清溪镇");
+  expect(back?.disabled).toBe(false);
+  expect(onward?.disabled).toBe(true);
+});
+
+test("lying open with one pair of pages to name, the names are not shown; the blank page then faces the inside of the back cover", () => {
+  const box = drawWide(passport({}, [CITIES[1] as VisaPage]));
+  expect(box.querySelector(".pf-idx")?.className).toContain("pf-none");
+  expect(box.querySelectorAll(".pf-leaf")).toHaveLength(2);
+  expect(box.querySelector<HTMLElement>(".pf-book")?.dataset.last).toBe("2");
+});
+
+test("lying open, a page is as high as the window leaves room for, between 380 and 660, and leaves room for the arrows", () => {
+  expect(widePage(1440, 900)).toBe(451);
+  expect(widePage(1280, 720)).toBe(338);
+  // A short window: the page is no lower than 380.
+  expect(widePage(1440, 500)).toBe(268);
+  // A narrow one: the arrows at the sides keep their room.
+  expect(widePage(760, 900)).toBe(264);
 });

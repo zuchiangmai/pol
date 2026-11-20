@@ -319,9 +319,13 @@ export class PlacesService extends Service {
     return to ?? (write ? this.own : this.shown);
   }
 
-  /** The sync that keeps the city in line on this page; undefined when none runs for it here. */
+  /**
+   * The sync that keeps the city in line on this page; undefined when none runs for it here. The shown city's is the
+   * page's own sync row, whether or not it has said it is there: in a browser the rows come up in any order, and a
+   * sync that started before the city service did may not know its city yet.
+   */
   syncOf(did: string): SyncService | undefined {
-    return this.s.syncs.get(did);
+    return this.s.syncs.get(did) ?? (did !== "" && did === this.shown ? this.home.get("sync") : undefined);
   }
 
   /** The city's state as this page works it out; undefined when nothing on this page reads it. */

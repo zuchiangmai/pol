@@ -449,8 +449,8 @@ test("an event the city holds only as an archived V0.2 entry is taken in as the 
     from: "v02",
     body: { title: `Old ${sid}`, start: NOW, end: NOW + 1, place: "", about: "", src: { from: "Social Layer", id: sid, gid: "77" } },
   });
-  s.sign(CITY, "v02/as", "a101", archived("101"));
-  s.sign(CITY, "v02/as", "a102", archived("102"));
+  s.sign(CITY, "v02-ev/event", "a101", archived("101"));
+  s.sign(CITY, "v02-ev/event", "a102", archived("102"));
   // 102 was taken in by the city and then deleted here.
   s.sign(CITY, "ev/event", "sola-102", {
     title: "x",

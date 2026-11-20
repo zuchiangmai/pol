@@ -21,7 +21,7 @@ deploy/polis.exe.xyz/deploy.sh
 | `/sw.js`、`/precache.json` | | 每次问 |
 | 其余（首页、`/@名字` 这类页面） | 回首页 | 每次问 |
 
-脚本、样式、JSON 用 gzip 压。
+脚本、样式、JSON 和主机回答查询的 CBOR（`application/cbor`，`zu-recs` 的记录）用 gzip 压；按 CID 取的文件和 `zu-diff` 的回答（`application/octet-stream`）不压。
 
 ## 机器上是什么
 

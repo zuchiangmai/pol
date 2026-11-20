@@ -10,6 +10,7 @@
 
 // First: what must be evaluated before the page is locked down (hardenPage below).
 import "@pol/ui/before-lockdown";
+import { SITE_NAME } from "@pol/app-kit/views/garden";
 import type { Standing } from "@pol/app-passport";
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
@@ -37,7 +38,6 @@ import {
   DidResolver,
   keyBelongs,
   keyMessage,
-  loginRequest,
   newLoginCode,
   postSealed,
   publicKeyOf,
@@ -61,6 +61,7 @@ import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
+import { keyFlow } from "./identity/key-flow.ts";
 import { loadKit } from "./identity/kit.ts";
 import { type GiveEnv, givePanel, linkPanel, receivePanel } from "./identity/link-pages.ts";
 import { nameLine } from "./identity/me-name.ts";
@@ -202,6 +203,8 @@ const device = await boot(
         // Each city has its own apps (zumind 0157); the page's own city keeps the roster it always had.
         { op: "config", id: "apps", config: { key: shown ? `pol.apps.${city}` : "pol.apps" } },
         { op: "config", id: "places", config: { home: ownCity, current: city, directory: DIRECTORY, dev: DEV } },
+        // The page's sync keeps the shown city in line, told so at once: it may start before the city's row is up.
+        { op: "config", id: "sync", config: { city } },
         // The market is read once a moment after the start, so the apps on this device take their publishers' new versions and pictures.
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
@@ -428,6 +431,16 @@ await device.ctx.intercept("keys", { types: [NOTE_TYPE] }).plugin({
   inject: ["store"],
   apply(ctx: Context) {
     noteStore = ctx.store;
+  },
+});
+// 新建身份 takes the person's name in the city (garden/name) through a plugin of its own, granted that type alone.
+const NAME_TYPE = "garden/name";
+let nameStore: RecordClient | undefined;
+await device.ctx.intercept("keys", { types: [NAME_TYPE] }).plugin({
+  name: "shell.name",
+  inject: ["store"],
+  apply(ctx: Context) {
+    nameStore = ctx.store;
   },
 });
 // The person on this device, for the kernel's keys service, whatever page opens first.
@@ -664,7 +677,8 @@ function meSheet(did: string): void {
       "a",
       { class: "me-sheet-card", href: "/settings/hall/me", onclick: close },
       sigilOf(did, 56),
-      h("span", {}, h("b", {}, name ?? tId("还没有名字")), h("span", {}, tId("找回方式、设备"))),
+      // No name yet: the last six of the DID, as @pol/ui's shortName says it (zumind 0156).
+      h("span", {}, h("b", {}, name ?? `…${did.slice(-6)}`), h("span", {}, tId("找回方式、设备"))),
       h("i", {}, "›"),
     ),
     person.recovery() === "unsaved" &&
@@ -768,7 +782,7 @@ async function welcome(token: number): Promise<void> {
         { class: "inner" },
         h("div", { class: "mark" }, sprite("p-seal")),
         h("h2", {}, tShell("欢迎来到本城")),
-        h("p", { class: "w-l" }, tShell("这台设备上还没有身份。新建一个，或者从另一台设备登录。")),
+        h("p", { class: "w-l" }, tShell("这台设备上还没有身份。")),
         h(
           "div",
           { class: "acts" },
@@ -870,38 +884,178 @@ async function notes(token: number): Promise<void> {
   else unwatch();
 }
 
+/** What the host said of a name the person asked for, in words that say what to do. */
+const nameRefused = (err: unknown): string => {
+  const word = (err as { word?: unknown } | null)?.word;
+  if (word === "deny") return tId("这个句柄已被使用，请换一个。");
+  if (word === "bad") return tId("这个句柄不能使用，请换一个。");
+  return tId("没有取到句柄：{why}", { why: err instanceof Error ? err.message : String(err) });
+};
+
+/**
+ * Waits until the city says the name is this person's. A new identity's records can be queued before its link to the
+ * city is up, and then `write` returns before the host has its word; a name someone else took first is refused there.
+ * Gives up waiting after a few seconds: the record is on its way, and the name shows once it arrives.
+ */
+async function nameHeld(name: string, did: string): Promise<void> {
+  const garden = device.ctx.get("garden");
+  if (!garden) return;
+  for (let i = 0; i < 12; i++) {
+    const holder = await garden.find(name).catch(() => undefined);
+    if (holder === did) break;
+    if (holder !== undefined) throw Object.assign(new Error(tId("这个句柄已被使用，请换一个。")), { word: "deny" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  // What garden read of this person while the name was on its way is from before.
+  garden.forget(did);
+}
+
+/**
+ * 新建身份: a handle, then the identity. The handle is the person's name in this city (garden/name, which anyone may
+ * take, zumind 0161), so the identity is readable from its first moment; then the recovery key is saved (/key).
+ * A device that already holds an identity with no name, left here part-way, only takes the name.
+ */
 async function create(token: number): Promise<void> {
-  const handle = h("input", {
-    placeholder: DEV ? tId("句柄，可不填，例如 {example}", { example: "alice.localhost" }) : tId("句柄，可不填"),
+  const held = await load();
+  const named = held
+    ? await device.ctx
+        .get("garden")
+        ?.mine()
+        .catch(() => undefined)
+    : undefined;
+  if (held && named?.name) return go(person.recovery() === "unsaved" ? "/new/key" : "/");
+  const input = h("input", {
+    id: "new-handle",
+    type: "text",
+    name: "username",
+    autocomplete: "username",
+    autocapitalize: "off",
+    spellcheck: false,
+    placeholder: tId("例如 lin"),
   });
-  const status = h("p", { class: "muted" });
-  const button = h("button", { class: "btn primary" }, tIdentity("新建"));
-  button.onclick = async () => {
+  input.setAttribute("aria-label", tId("句柄"));
+  const hint = tId("别人可以用句柄找到你。");
+  const say = h("p", { class: "muted" }, hint);
+  say.setAttribute("aria-live", "polite");
+  const button = h("button", { class: "btn primary net", type: "submit", disabled: true }, held ? tId("继续") : tIdentity("新建"));
+  const free = new Set<string>();
+  let asked = 0;
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  const wanted = (): string => input.value.trim().toLowerCase();
+  // Whether the name is free is the city's to say; while it cannot be asked, the host decides when it is taken.
+  input.oninput = () => {
+    clearTimeout(typing);
+    const n = ++asked;
+    const name = wanted();
     button.disabled = true;
-    status.textContent = tId("正在建立…");
-    try {
-      const secret = randomSecretKey();
-      const rotationSecret = randomRotationSecret("p256");
-      const name = handle.value.trim().toLowerCase();
-      const { did, op } = await createGenesis({
-        rotation: rotationKey("p256", rotationSecret),
-        zuKeys: [toMultikey(publicKeyOf(secret))],
-        handles: name ? [name] : [],
-      });
-      await submitOperation(DIRECTORY, did, op);
-      if (name && DEV) {
-        // development only: the dev host lets a DID take a .localhost handle on its word
-        const url = `${HOST}/.well-known/dev-handle`;
-        await fetch(url, { method: "POST", body: name, headers: { authorization: await authorize(did, url, secretKeySigner(secret)) } });
+    say.className = "muted";
+    if (name !== "" && !SITE_NAME.test(name)) {
+      say.textContent = tId("2 到 32 位：小写字母、数字、-");
+      return;
+    }
+    say.textContent = hint;
+    if (name === "") return;
+    typing = setTimeout(async () => {
+      const holder = await device.ctx
+        .get("garden")
+        ?.find(name)
+        .catch(() => null);
+      if (n !== asked) return;
+      if (holder === null) return; // the city cannot be asked: the button says 要联网
+      if (holder !== undefined && holder !== held?.did) {
+        say.textContent = tId("这个句柄已被使用，请换一个。");
+        return;
       }
-      await save({ did, secret, rotation: { curve: "p256", secret: rotationSecret } });
-      go("/");
-    } catch (err) {
-      status.textContent = tId("没有建成：{why}", { why: (err as Error).message });
+      free.add(name);
+      say.textContent = tId("可以使用");
+      say.className = "id-ok";
       button.disabled = false;
+    }, 350);
+  };
+  const form = h(
+    "form",
+    { class: "id-stack" },
+    h("label", { htmlFor: "new-handle" }, tId("句柄")),
+    h("div", { class: "id-name-field" }, h("span", {}, "@"), input),
+    say,
+    button,
+  );
+  form.onsubmit = async (e: Event) => {
+    e.preventDefault();
+    const name = wanted();
+    if (!free.has(name)) return;
+    button.disabled = true;
+    input.disabled = true;
+    say.className = "muted";
+    say.textContent = tId("正在建立…");
+    try {
+      let me = await load();
+      if (!me) {
+        const secret = randomSecretKey();
+        const rotationSecret = randomRotationSecret("p256");
+        const devHandle = `${name}.localhost`;
+        const { did, op } = await createGenesis({
+          rotation: rotationKey("p256", rotationSecret),
+          zuKeys: [toMultikey(publicKeyOf(secret))],
+          handles: DEV ? [devHandle] : [],
+        });
+        await submitOperation(DIRECTORY, did, op);
+        if (DEV) {
+          // development only: the dev host lets a DID take a .localhost handle on its word
+          const url = `${HOST}/.well-known/dev-handle`;
+          await fetch(url, {
+            method: "POST",
+            body: devHandle,
+            headers: { authorization: await authorize(did, url, secretKeySigner(secret)) },
+          });
+        }
+        me = { did, secret, rotation: { curve: "p256", secret: rotationSecret } };
+        await save(me);
+        device.ctx.get("keys")?.load({ did, signer: secretKeySigner(secret) });
+        await person.refresh();
+      }
+      if (!nameStore) throw new Error(tId("无法取句柄"));
+      // The host's word is waited for: a name someone else took first is refused here, not later.
+      await nameStore.write({ type: NAME_TYPE, key: name, to: city, body: {}, confirmed: true });
+      await nameHeld(name, me.did);
+      await person.refresh();
+      go(person.recovery() === "unsaved" ? "/new/key" : "/");
+    } catch (err) {
+      const made = (await load()) !== undefined;
+      say.className = "id-warn";
+      say.textContent = made ? nameRefused(err) : tId("没有建成：{why}", { why: (err as Error).message });
+      button.textContent = made ? tId("继续") : tIdentity("新建");
+      input.disabled = false;
+      free.delete(name);
+      input.focus();
     }
   };
-  show(token, v2page(tKernel("新建身份"), "seal", handle, h("div", { class: "row" }, button), status));
+  show(token, v2page(tKernel("新建身份"), "seal", form));
+}
+
+/** /new/key: 保存恢复密钥 in three screens (identity/key-flow.ts); nothing to do once it is saved or held elsewhere. */
+async function keyPage(token: number): Promise<void> {
+  await person.refresh();
+  const held = await load();
+  if (!held || person.recovery() !== "unsaved") return go("/");
+  const name = await device.ctx
+    .get("garden")
+    ?.mine()
+    .then((space) => space?.name ?? undefined)
+    .catch(() => undefined);
+  show(
+    token,
+    v2page(
+      tKernel("恢复密钥"),
+      "seal",
+      keyFlow({
+        key: () => person.recoveryKey(),
+        account: name ?? held.did,
+        confirm: (typed) => person.confirm(typed),
+        done: () => go("/"),
+      }),
+    ),
+  );
 }
 
 /** Keeps a key that arrived, after the checks of login.md "Receiving the Key". */
@@ -915,73 +1069,64 @@ async function receiveKey(bytes: Uint8Array, status: HTMLElement): Promise<void>
   go("/");
 }
 
+/**
+ * 登录, as Signal's welcome asks it (我可以用旧手机 / 我无法用旧手机): with a device that holds the identity, which
+ * stops no device, or with the recovery key, which stops the others. Both are on the page at once; 新建身份 at the foot.
+ */
 async function receive(token: number): Promise<void> {
-  const status = h("p", { class: "muted" });
-  const handle = h("input", { placeholder: DEV ? tId("句柄，例如 {example}", { example: "alice.localhost" }) : tId("句柄") });
-  const sameDevice = h("button", { class: "btn primary" }, tId("打开登录页"));
-  sameDevice.onclick = async () => {
-    const name = handle.value.trim().toLowerCase();
-    const res = await fetch(`${handleOrigin(name)}/.well-known/zu-login`).catch(() => undefined);
-    if (!res?.ok) {
-      status.textContent = tId("找不到这个句柄的登录页。");
-      return;
-    }
-    const loginUrl = (await res.text()).trim();
-    const loginOrigin = new URL(loginUrl).origin;
-    const win = window.open(loginUrl, "zu-login", "popup,width=480,height=640");
-    status.textContent = tId("请在弹出的窗口里确认。");
-    const onMessage = async (e: MessageEvent) => {
-      if (e.origin !== loginOrigin || e.source !== win) return;
-      if (e.data === READY) {
-        win?.postMessage(loginRequest(), loginOrigin);
-        return;
-      }
-      if (e.data instanceof Uint8Array) {
-        window.removeEventListener("message", onMessage);
-        await receiveKey(e.data, status);
-      }
-    };
-    window.addEventListener("message", onMessage);
-  };
-
-  // 登录 on one screen, as V0.2's (approved 2026-11-14): the recovery key, 或, the code a phone's camera reads
-  // (identity/link-pages.ts). Signing in here with another city's identity is a line at the foot, opened when asked.
-  const other = h(
-    "div",
-    { class: "id-other", hidden: true },
-    h("h2", {}, tId("用其他城的身份登录")),
-    handle,
-    h("div", { class: "row" }, sameDevice),
-  );
-  const scan = h("button", { class: "btn", type: "button" }, tId("用手机扫码登录"));
-  scan.onclick = () => {
-    const panel = receivePanel({
-      kit: loadKit,
-      newCode: () => newLoginCode(HOST),
-      wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
-      accept: (bytes) => receiveKey(bytes, status),
-      current: async () => (await load())?.did,
-    });
-    leave = panel.stop;
-    const back = h("button", { class: "link", type: "button", onclick: () => void route({ moved: false, y: 0 }) }, tKernel("返回"));
-    show(token, v2page(tKernel("登录"), "seal", panel.el, h("div", { class: "id-foot" }, back), status));
-  };
-  const more = h("button", { class: "link", type: "button" }, tId("用其他城的身份登录…"));
-  more.onclick = () => {
-    other.hidden = false;
-    more.hidden = true;
-  };
+  const choice = (title: string, line: string, path: string, net: boolean): HTMLElement =>
+    h(
+      "button",
+      { class: net ? "id-choice net" : "id-choice", type: "button", onclick: () => go(path) },
+      h("b", {}, title),
+      h("span", {}, line),
+    );
   show(
     token,
     v2page(
       tKernel("登录"),
       "seal",
+      h(
+        "div",
+        { class: "id-choices" },
+        choice(tId("我可以用已登录的设备"), tId("用已登录的设备扫描二维码，快速登录"), "/receive/scan", true),
+        choice(tId("我无法用已登录的设备"), tKernel("使用恢复密钥登录"), "/recover", false),
+      ),
+      h(
+        "p",
+        { class: "id-foot center" },
+        tId("还没有身份？"),
+        h("button", { class: "link", type: "button", onclick: () => go("/new") }, tKernel("新建身份")),
+      ),
+    ),
+  );
+}
+
+/** 登录 with a device that holds the identity: this device's code, read by that one (identity/link-pages.ts). */
+async function receiveScan(token: number): Promise<void> {
+  const status = h("p", { class: "muted" });
+  const panel = receivePanel({
+    kit: loadKit,
+    newCode: () => newLoginCode(HOST),
+    wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
+    accept: (bytes) => receiveKey(bytes, status),
+    current: async () => (await load())?.did,
+    city: cityName(),
+  });
+  leave = panel.stop;
+  show(token, v2page(tKernel("登录"), "seal", panel.el, status));
+}
+
+/** 登录 with the recovery key, under Signal's words for the screen (EnterAepScreen). */
+async function recoverPage(token: number): Promise<void> {
+  show(
+    token,
+    v2page(
+      tKernel("登录"),
+      "seal",
+      h("h2", {}, tId("输入你的恢复密钥")),
+      h("p", { class: "muted" }, tId("恢复密钥是恢复身份的必要密钥。")),
       recoverPart(),
-      h("p", { class: "id-or" }, tId("或")),
-      scan,
-      h("div", { class: "id-foot" }, h("button", { class: "link", type: "button", onclick: () => go("/new") }, tKernel("新建身份")), more),
-      other,
-      status,
     ),
   );
 }
@@ -995,7 +1140,11 @@ function recoverPart(): HTMLElement {
       return (await res.json()) as AuditEntry[];
     },
     submit: (did, op) => submitOperation(DIRECTORY, did, op),
-    resolveName: (handle) => resolveHandle(handle, { fetch: handleFetch, dev: DEV }),
+    // A name with no dot is a name in this city (garden/name), as 保存恢复密钥 files the key under it; else a handle.
+    resolveName: async (handle) =>
+      handle.includes(".")
+        ? resolveHandle(handle, { fetch: handleFetch, dev: DEV })
+        : ((await device.ctx.get("garden")?.find(handle)) ?? undefined),
     keep: async (held) => {
       await save(held);
       device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
@@ -1299,7 +1448,9 @@ const routes: Record<string, Route<Draw>> = {
   "/new": { draw: create, title: named(() => tKernel("新建身份")) },
   "/receive": { draw: receive, title: named(() => tKernel("登录")) },
   "/give": { draw: give, title: named(() => tId("连接新设备")) },
-  "/recover": { draw: receive, title: named(() => tKernel("登录")) },
+  "/receive/scan": { draw: receiveScan, title: named(() => tKernel("登录")) },
+  "/recover": { draw: recoverPage, title: named(() => tKernel("登录")) },
+  "/new/key": { draw: keyPage, title: named(() => tKernel("恢复密钥")) },
   "/link": { draw: linkPage, title: named(() => tId("连接新设备")) },
   "/login": { draw: loginPage, title: named(() => tKernel("登录")) },
   "/settings": { draw: settings, title: named(() => tKiln("设置")) },

@@ -131,14 +131,14 @@ test("the kinds filter the list, with a count for each", async () => {
   expect(rows(box)).toHaveLength(4);
 });
 
-test("what the city keeps from V0.2 (v02/as) is listed as the type it stands for, marked 旧版, and filtered by it", async () => {
+test("what the city keeps from V0.2 (a reading, v02-ev/event) is listed as the type it stands for, marked 旧版, and filtered by it", async () => {
   const CITY = "did:zu:city";
   const box = await draw(
     fakeApi([
       ...RECORDS,
-      rec(4, "v02/as", { by: CITY, stands: "ev/event" }),
-      rec(5, "v02/as", { by: CITY, stands: "tape/part" }),
-      rec(6, "v02/as", { by: CITY, stands: "tape/part" }),
+      rec(4, "v02-ev/event", { by: CITY, stands: "ev/event" }),
+      rec(5, "v02-tape/part", { by: CITY, stands: "tape/part" }),
+      rec(6, "v02-tape/part", { by: CITY, stands: "tape/part" }),
     ]),
   );
   expect(rows(box).slice(0, 3)).toEqual(["录制 旧版 ", "录制 旧版 ", "活动 旧版 "]);

@@ -101,14 +101,15 @@ export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "
 /**
  * The archive as people see it: everything added, less what someone in office hid. Newest first. What the city
  * keeps from V0.2 (kinds/v02.ts) is in it until its author adds it again, marked `archived`: nobody hides it, and its
- * event is the ref of where that event is now. `v02` is that archive when the caller has read it already.
+ * event is the ref of where that event is now. `v02` is that archive when the caller has read it already, with the
+ * readings of arc/item, following ev/event and arc/item (readV02's `read` and `follow`).
  */
 export async function readArchive(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Item<Material>[]> {
   const [real, hidden, marks, old] = await Promise.all([
     Materials.list(store, { to: city.did }),
     Hidden.list(store, { to: city.did }),
     Marks.list(store, { to: city.did }),
-    v02 ?? readV02(store, city.did),
+    v02 ?? readV02(store, city.did, ["arc/item"], ["ev/event", "arc/item"]),
   ]);
   // An item put into an event the city kept from V0.2 follows it to the record its host signed again.
   const items = old.with(Materials, real).map((item): Item<Material> => {

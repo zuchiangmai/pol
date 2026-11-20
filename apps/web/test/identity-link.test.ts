@@ -57,12 +57,17 @@ test("a phone's camera opens /link: it asks before anything is handed over, both
       accepted.push(bytes);
     },
     current: async () => "did:zu:someoneelse",
+    city: "Zuzalu ChiangMai",
   });
   document.body.replaceChildren(receiving.el);
   await flush();
-  // The code at once, one line, and the time it has left.
+  // The code at once, Signal's three steps under it, and the time it has left.
   expect(receiving.el.textContent).toContain("用手机扫码登录");
-  expect(receiving.el.textContent).toContain("用已登录的手机打开相机，对准此码。");
+  expect([...receiving.el.querySelectorAll(".id-steps li")].map((li) => li.textContent)).toEqual([
+    "在已登录的设备上打开「Zuzalu ChiangMai」",
+    "点头像，再点「连接新设备」；或者用手机相机",
+    "扫描此二维码",
+  ]);
   expect(receiving.el.textContent).toContain("5:00 后失效");
   expect(receiving.el.querySelector(".id-qr svg")).not.toBeNull();
   expect(codes[0]).toMatch(/^https:\/\/city\.test\/\.well-known\/zu-relay\/[0-9a-f]{32}#/);

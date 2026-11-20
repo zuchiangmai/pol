@@ -1,4 +1,4 @@
-import { start } from "@pol/app-kit/testing";
+import { start, typesAsked } from "@pol/app-kit/testing";
 import type { View, ViewElement } from "@pol/device";
 import { expect, test } from "vitest";
 import * as podcast from "../src/index.ts";
@@ -97,4 +97,42 @@ test("an audio address that is not http(s) is not drawn as a link", async () => 
   const view = await device.open(`s/${SHOW}`);
   expect(await device.text()).toContain("坏地址的一集");
   expect(hrefs(view)).toEqual([]);
+});
+
+test("a show the city keeps from V0.2 is listed from the city's readings of the podcast's records, and of no other class", async () => {
+  const device = start(podcast, { me: "did:zu:bob" });
+  const old = "a".repeat(64);
+  const show = `did:v02:${old}~podcast`;
+  // As the city keeps them for a maker who has not upgraded (kinds/v02.ts): one reading for each record, of the
+  // record's type with v02- before the class, by the city, to the city.
+  const kept = (type: string, key: string, body: object, id: string): void =>
+    device.seed(CITY, {
+      type: `v02-${type}`,
+      key: `as-${id}`,
+      to: CITY,
+      body: { type, key, author: old, at: 1000, body: { ...body, v02: { id, at: 1000 } }, from: [id] },
+    });
+  kept("pod/show", "podcast", { title: "旧节目", about: "V0.2 的播客。" }, "s1");
+  kept("pod/episode", "v02-e1", { show, title: "旧的一集", about: "", audio: "https://example.org/old.mp3", at: 1000 }, "e1");
+  // One whose header says another type than its body is not read.
+  device.seed(CITY, {
+    type: "v02-pod/episode",
+    key: "as-x",
+    to: CITY,
+    body: {
+      type: "pod/show",
+      key: "crossed",
+      author: old,
+      at: 1000,
+      body: { title: "错位", about: "", v02: { id: "x", at: 1000 } },
+      from: ["x"],
+    },
+  });
+  await device.open();
+  const home = await device.text();
+  expect(home).toContain("旧节目");
+  expect(home).toContain("1 集");
+  expect(home).not.toContain("错位");
+  // 播客 asks for the readings of the podcast's class in one query: no event's, no recording's.
+  expect(typesAsked(device, "v02-")).toEqual(["v02-pod/*"]);
 });

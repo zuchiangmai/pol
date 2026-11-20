@@ -201,7 +201,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
       // The host may run without garden: the site is still written, only the name and the quota are missing.
       ctx.garden.mine().catch(() => undefined),
       view.me === undefined ? Promise.resolve([]) : Names.list(ctx.store, { to: view.did, by: view.me }),
-      readV02(ctx.store, view.did, []),
+      readV02(ctx.store, view.did, ["site/*"]),
     ]);
     // What the city keeps from V0.2 in its authors' place (packages/upgrade): a site and a card each author had, read
     // as theirs until they sign it again, under the DID that continues them (or their stand-in, until they upgrade).
@@ -874,6 +874,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenApi & { readonly reader:
       await opening;
       const p = personOf(owner);
       const head = headOf(p);
+      // An uploaded site is served by the city's host under the name, each answer sandboxed (packages/garden host.ts).
+      if (head && !head.body.off && head.body.kind === "static")
+        return { owner, site: null, upload: { src: `/.well-known/pol-garden/site/${encodeURIComponent(name)}/`, name: cardName(p) } };
       return { owner, site: head ? versionOf(p, owner, head) : null };
     },
   };

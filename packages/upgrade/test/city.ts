@@ -188,6 +188,18 @@ export async function oldCity(): Promise<OldCity> {
       "/style.css": { hash: style.hash, mime: "text/css", size: style.size },
     },
   });
+  const cover = keepSite(people.curator, "the show's cover");
+  const voice = keepSite(people.curator, "an episode's audio");
+  await put(st, "tree-podcast", people.curator, "site/tree", {
+    plot: "podcast",
+    kind: "podcast",
+    files: {
+      "/cover.png": { hash: cover.hash, mime: "image/png", size: cover.size },
+      "/e/ep-1.m4a": { hash: voice.hash, mime: "audio/mp4", size: voice.size },
+    },
+    show: { cover: "/cover.png", title: "城里的声音", about: "一档播客", author: "策展人", lang: "zh", explicit: false, guid: "g-1" },
+    episodes: [{ guid: "ep-1", title: "第一集", notes: "开场", at: T0 + 5, n: 1, season: 1, file: "/e/ep-1.m4a", dur: 2.4 }],
+  });
   await put(`site:${people.founder.id.slice(0, 16)}`, "tree-off", people.founder, "site/tree", { plot: "", off: true });
   await put(st, "card-2", people.curator, "site/card", {
     v: 1,

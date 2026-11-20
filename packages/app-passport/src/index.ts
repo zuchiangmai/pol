@@ -157,6 +157,26 @@ interface Shown {
   readonly text: string;
 }
 
+/**
+ * The city pages in the booklet's order: the cities left first, the one left
+ * longest ago first; then where the person lives, invitations held, joins
+ * waiting, the city visited. Among those of one kind the city this page of
+ * the device is in comes first, so the booklet, which opens at the first page
+ * that is not in the past, opens at where the person is; the others keep the
+ * order they were given in.
+ */
+export function inBooklet(pages: readonly VisaPage[]): VisaPage[] {
+  const rank = { past: 0, resident: 1, held: 2, waiting: 3, visit: 4 } as const;
+  return pages
+    .map((p, i) => ({ p, i }))
+    .sort(
+      (a, b) =>
+        rank[a.p.kind] - rank[b.p.kind] ||
+        (a.p.kind === "past" ? (a.p.until ?? 0) - (b.p.until ?? 0) : Number(b.p.here) - Number(a.p.here) || a.i - b.i),
+    )
+    .map(({ p }) => p);
+}
+
 export function apply(ctx: Context, config: Config): void {
   // The cities in the booklet: the one the page is in, those the person has asked to join, and those an invitation names.
   const cities: string[] = config.city ? [config.city] : [];
@@ -565,12 +585,7 @@ export function apply(ctx: Context, config: Config): void {
   /** The city pages in the booklet's order: those left (longest ago first), where they live, invitations, joins waiting, the city visited. */
   function visaPages(): VisaPage[] {
     const did = me();
-    const all = (did ? cities : [...held.keys()]).map((c) => visaPage(c, did));
-    const rank = { past: 0, resident: 1, held: 2, waiting: 3, visit: 4 } as const;
-    return all
-      .map((p, i) => ({ p, i }))
-      .sort((a, b) => rank[a.p.kind] - rank[b.p.kind] || (a.p.kind === "past" ? (a.p.until ?? 0) - (b.p.until ?? 0) : a.i - b.i))
-      .map(({ p }) => p);
+    return inBooklet((did ? cities : [...held.keys()]).map((c) => visaPage(c, did)));
   }
 
   /** A scanned or pasted code: an invitation is held on its city's page, a person's code is checked (V0.2's 扫码). */
