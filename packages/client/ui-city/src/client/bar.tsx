@@ -3,9 +3,10 @@
 // draws one with `renderFactorySlot(name, props)` and needs nothing of the
 // city's itself.
 //
-// - city.bar: a page's bar. The way back (to the desktop, or one step back
-//   when the page was opened from another of the shell's pages), the page's
-//   picture and its name, and at its end the city's mark.
+// - city.bar: a page's bar, the parts library's PageBar: the way back (to
+//   the desktop, or one step back when the page was opened from another of
+//   the shell's pages), the page's picture and its name, and in the place at
+//   its end the city's mark.
 // - city.line: the line under a page's bar.
 // - city.button: the desktop's city button: the city's sigil and name, 参观
 //   or 待准入 while the person is not a resident, the word, and the arrow
@@ -13,9 +14,10 @@
 
 import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { cameFrom } from "@pol/ui-layout/back";
 import type { ReactNode } from "react";
-import { Line, Mark, Picture, useWordPress, Word } from "./parts.tsx";
+import { BarImage, Line, Mark, useWordPress, Word } from "./parts.tsx";
 
 export function CityBar({
   title,
@@ -35,14 +37,13 @@ export function CityBar({
   const name = useCity((c) => c.name) || t("本城");
   const backTitle = fromShell ? words.os("返回") : words.os("返回桌面");
   return (
-    <div className="v2bar">
-      <button type="button" className="sq dark" title={backTitle} aria-label={backTitle} onClick={back}>
-        <Icon name="i-left" />
-      </button>
-      <Picture picture={picture} title={named ? undefined : title} />
-      {named ? <h1>{title}</h1> : null}
-      <Mark useMark={useMark} did={did} name={name} open={open} need={need} words={words} />
-    </div>
+    <PageBar
+      title={title}
+      picture={<BarImage picture={picture} title={named ? undefined : title} />}
+      named={named}
+      back={{ label: backTitle, go: back }}
+      city={<Mark useMark={useMark} did={did} name={name} open={open} need={need} words={words} />}
+    />
   );
 }
 

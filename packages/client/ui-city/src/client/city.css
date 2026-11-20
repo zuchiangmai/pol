@@ -1,5 +1,5 @@
 /* The city's parts (packages/client/ui-city src/client): the word beside the city's mark, the mark at the end of a
-   page's bar and the bar itself, the desktop's city button, the line under a page's bar, and the city's sheet.
+   page's bar, the desktop's city button, the line under a page's bar, and the city's sheet.
    Nothing here is shown while there is nothing to say. */
 
 /* ---- the word beside the mark ---- */
@@ -360,80 +360,8 @@
   display: none;
 }
 
-/* ---- a page's bar (city.bar): the way back, the page's picture and name, the city's mark at its end ---- */
-.v2bar {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 12px;
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px;
-  flex: none;
-  color: var(--ink);
-  font:
-    400 16px / 1.55 system-ui,
-    -apple-system,
-    "PingFang SC",
-    "Noto Sans SC",
-    "Microsoft YaHei",
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
+/* ---- a page's bar (city.bar, the parts library's PageBar; its look is the shell's, apps/web desk.css .v2bar) ---- */
 /* In the shell's column (a page of data trees) the bar stands flush with the page's text; atop a page of its own, inset. */
 :not(.v2page) > .v2bar {
   padding: env(safe-area-inset-top, 0px) 0 16px;
-}
-:where(.v2bar) button {
-  font: inherit;
-  color: inherit;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  background: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.v2bar h1 {
-  margin: 0;
-  min-width: 0;
-  font-size: 18px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.v2bar .sq {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.v2bar .sq svg {
-  width: 22px;
-  height: 22px;
-}
-.v2bar .sq.dark {
-  background: var(--ink);
-  color: var(--bg);
-}
-.v2bar .dot {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--c);
-  color: var(--l);
-  position: relative;
-  flex: none;
-}
-.v2bar .dot svg {
-  position: absolute;
-  inset: 3px;
-  width: 34px;
-  height: 34px;
-}
-/* An app with a plain icon: the icon is smaller on its ground than a picture is. */
-.v2bar .dot.app svg {
-  inset: 9px;
-  width: 22px;
-  height: 22px;
 }

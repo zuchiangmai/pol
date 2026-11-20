@@ -5,6 +5,7 @@
 
 import type { SourceHook } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { Picture } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, type Ref, useRef } from "react";
 import type { BarPicture, CityLine, CityMark, CityWord, CityWords } from "../model.ts";
 import { markClass, markColors, markIcon, NO_MARK } from "./marks.ts";
@@ -39,13 +40,18 @@ export function Line({ line }: { readonly line: CityLine | undefined }): ReactNo
   );
 }
 
-/** The small square with a picture at the start of a page's bar; `title` when the picture stands for the page's name. */
-export function Picture({ picture, title }: { readonly picture: BarPicture; readonly title: string | undefined }): ReactNode {
+/**
+ * The picture at the start of a page's bar: one of the city's pictures (the parts library's Picture), or an installed
+ * app's own mark, as on its tile; `title` when the picture stands for the page's name.
+ */
+export function BarImage({ picture, title }: { readonly picture: BarPicture; readonly title: string | undefined }): ReactNode {
   if ("art" in picture) {
     return (
-      <span className={`dot p-${picture.art} ${picture.ground ?? ""}`.trim()} title={title}>
-        <Icon name={`p-${picture.art}`} />
-      </span>
+      <Picture
+        art={picture.art}
+        {...(title === undefined ? {} : { title })}
+        {...(picture.ground === undefined ? {} : { ground: picture.ground })}
+      />
     );
   }
   const app = picture.app;
