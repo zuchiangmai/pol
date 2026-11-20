@@ -14,5 +14,10 @@
     "@pol/bundle-device": "*",
     "@pol/bundle-host": "*",
     "@pol/bundle-page": "*"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*"
   }
 }

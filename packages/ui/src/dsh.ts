@@ -33,6 +33,10 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     /** A resident's public page (/@name): their name, and the page within their site. */
     "shell.person": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
   }
+  /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (v02/lib/i18n.js `domain`). */
+  interface LocaleNamespaceMap {
+    [domain: string]: string;
+  }
 }
 
 /** A source as dsh's renderer binds one to a component's hook: a snapshot, and word that it changed. */
