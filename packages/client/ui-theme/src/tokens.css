@@ -1,0 +1,198 @@
+/* The city's design variables, one set for every page (ADR 0007 step 3), light and dark: the system's scheme, unless
+   <html data-theme> says light or dark. Three sets of names for one palette: the city's (--ui-*, what new parts use),
+   the workshop design's (--bg, --ink, --muted …, apps/web/design/kiln-ui.html, which the pages written after it read)
+   and the shell's (--fg, and --bg, --muted, --line, --accent pointed at the city's), with the page's colour scheme and
+   font. The row ui-theme puts them on the page (index.ts); a package whose parts read them imports this file too
+   (@pol/ui-theme/tokens.css), and the page has it once.
+
+   The page's own styles are in cascade layers, in this order: these variables (tokens); the element defaults every
+   page stands on (base, @pol/ui-layout); V0.2's element defaults inside its box (v02, @pol/ui v02); the parts several
+   pages draw (parts: @pol/ui-kit kiln.css and page-bar.css, @pol/ui-layout shell.css, …). A package's own rules are in
+   no layer, so they win over all of these whatever order the sheets arrive in. Every sheet with a layer names the
+   order first, so the first of them to arrive fixes it (docs/前端质量标准.md 27). */
+@layer tokens, base, v02, parts;
+
+@layer tokens {
+  :root {
+    --ui-bg: #f7f6f2;
+    --ui-raised: #ffffff;
+    --ui-ink: #14202b;
+    --ui-muted: #5f6b75;
+    --ui-line: #e3e1da;
+    --ui-soft: #eceff2;
+    --ui-soft-ink: #1f5f8b;
+    --ui-accent: #2e6fa6;
+    --ui-on-accent: #ffffff;
+    --ui-clay: #c8643c;
+    --ui-danger: #b3402e;
+    --ui-on-danger: #ffffff;
+    --ui-ok: #3e7b3b;
+    --ui-hover: color-mix(in srgb, var(--ui-ink) 6%, transparent);
+    --ui-overlay: rgb(8 16 28 / 38%);
+    --ui-focus: var(--ui-accent);
+
+    --ui-font: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    --ui-font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --ui-text-xs: 12px;
+    --ui-text-sm: 14px;
+    --ui-text-md: 16px;
+    --ui-text-lg: 18px;
+    --ui-text-xl: 22px;
+    --ui-text-2xl: 28px;
+    --ui-leading: 1.55;
+
+    --ui-space-1: 4px;
+    --ui-space-2: 8px;
+    --ui-space-3: 12px;
+    --ui-space-4: 16px;
+    --ui-space-5: 20px;
+    --ui-space-6: 24px;
+    --ui-space-8: 32px;
+
+    --ui-radius-sm: 8px;
+    --ui-radius-md: 10px;
+    --ui-radius-lg: 12px;
+    --ui-radius-xl: 24px;
+    --ui-radius-full: 999px;
+
+    --ui-shadow-1: 0 1px 2px rgb(8 16 28 / 8%);
+    --ui-shadow-2: 0 8px 28px rgb(8 16 28 / 16%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 8%, transparent);
+    --ui-shadow-3: 0 24px 64px rgb(8 16 28 / 24%);
+
+    --ui-control-h: 44px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ui-bg: #0c1117;
+      --ui-raised: #15202b;
+      --ui-ink: #e6edf3;
+      --ui-muted: #93a1ae;
+      --ui-line: #1e2833;
+      --ui-soft: #15202b;
+      --ui-soft-ink: #8fc1ea;
+      --ui-accent: #5fa3db;
+      --ui-on-accent: #0c1117;
+      --ui-clay: #e08a5e;
+      --ui-danger: #f08a78;
+      --ui-on-danger: #0c1117;
+      --ui-ok: #8cc98a;
+      --ui-hover: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+      --ui-overlay: rgb(0 0 0 / 56%);
+      --ui-focus: var(--ui-accent);
+      --ui-shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+      --ui-shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 10%, transparent);
+      --ui-shadow-3: 0 24px 64px rgb(0 0 0 / 60%);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ui-bg: #0c1117;
+    --ui-raised: #15202b;
+    --ui-ink: #e6edf3;
+    --ui-muted: #93a1ae;
+    --ui-line: #1e2833;
+    --ui-soft: #15202b;
+    --ui-soft-ink: #8fc1ea;
+    --ui-accent: #5fa3db;
+    --ui-on-accent: #0c1117;
+    --ui-clay: #e08a5e;
+    --ui-danger: #f08a78;
+    --ui-on-danger: #0c1117;
+    --ui-ok: #8cc98a;
+    --ui-hover: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+    --ui-overlay: rgb(0 0 0 / 56%);
+    --ui-focus: var(--ui-accent);
+    --ui-shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+    --ui-shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 10%, transparent);
+    --ui-shadow-3: 0 24px 64px rgb(0 0 0 / 60%);
+  }
+
+  /* The workshop design's names (kiln). */
+  :root {
+    --bg: #f7f6f2;
+    --raised: #ffffff;
+    --ink: #14202b;
+    --muted: #5f6b75;
+    --line: #e3e1da;
+    --soft: #eceff2;
+    --soft-ink: #1f5f8b;
+    --accent: #2e6fa6;
+    --on-accent: #ffffff;
+    --clay: #c8643c;
+    --danger: #b3402e;
+    --ok: #3e7b3b;
+    --yellow: #946c08;
+    --yellow-bg: #f6ecd2;
+    --orange: #b4542f;
+    --orange-bg: #f7e3d8;
+    --gray-bg: #ecebe6;
+    --shot: #f1efe9;
+    --shadow-1: 0 1px 2px rgb(8 16 28 / 8%);
+    --shadow-2: 0 8px 28px rgb(8 16 28 / 12%), 0 0 0 1px rgb(20 32 43 / 6%);
+    --shadow-3: 0 28px 70px rgb(8 16 28 / 18%), 0 0 0 1px rgb(20 32 43 / 6%);
+    --ui: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    --serif: "Noto Serif SC", "Songti SC", "STSong", serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0c1117;
+      --raised: #15202b;
+      --ink: #e6edf3;
+      --muted: #93a1ae;
+      --line: #1e2833;
+      --soft: #182634;
+      --soft-ink: #8fc1ea;
+      --accent: #5fa3db;
+      --on-accent: #0c1117;
+      --clay: #e08a5e;
+      --danger: #f08a78;
+      --ok: #8cc98a;
+      --yellow: #e3c063;
+      --yellow-bg: #2c2512;
+      --orange: #ec9a74;
+      --orange-bg: #33201a;
+      --gray-bg: #1c252f;
+      --shot: #111a23;
+      --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+      --shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px rgb(230 237 243 / 8%);
+      --shadow-3: 0 28px 70px rgb(0 0 0 / 60%), 0 0 0 1px rgb(230 237 243 / 8%);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0c1117;
+    --raised: #15202b;
+    --ink: #e6edf3;
+    --muted: #93a1ae;
+    --line: #1e2833;
+    --soft: #182634;
+    --soft-ink: #8fc1ea;
+    --accent: #5fa3db;
+    --on-accent: #0c1117;
+    --clay: #e08a5e;
+    --danger: #f08a78;
+    --ok: #8cc98a;
+    --yellow: #e3c063;
+    --yellow-bg: #2c2512;
+    --orange: #ec9a74;
+    --orange-bg: #33201a;
+    --gray-bg: #1c252f;
+    --shot: #111a23;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px rgb(230 237 243 / 8%);
+    --shadow-3: 0 28px 70px rgb(0 0 0 / 60%), 0 0 0 1px rgb(230 237 243 / 8%);
+    color-scheme: dark;
+  }
+
+  /* The shell's names, and the page's colour scheme and font. */
+  :root {
+    color-scheme: light dark;
+    /* The city's variables (above), light and dark, under the names the shell's pages use. */
+    --fg: var(--ui-ink);
+    --bg: var(--ui-bg);
+    --muted: var(--ui-muted);
+    --line: var(--ui-line);
+    --accent: var(--ui-accent);
+    font-family: var(--ui-font, system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif);
+  }
+}

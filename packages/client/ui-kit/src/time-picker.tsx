@@ -7,7 +7,7 @@ import { Command } from "cmdk";
 import { type InputHTMLAttributes, useRef, useState } from "react";
 import { given } from "./given.ts";
 import { Popover, PopoverAnchor, PopoverContent } from "./popover.tsx";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./time-picker.css";
 
 const two = (n: number) => String(n).padStart(2, "0");

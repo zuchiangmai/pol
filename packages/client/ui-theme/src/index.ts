@@ -3,7 +3,7 @@
 // `theme/change` event says when that changes. As in dsh, the service only
 // senses and tells; it paints nothing. What it senses is pol's own: the
 // system's colour scheme, unless `<html data-theme>` says light or dark (the
-// rule the style sheets follow, apps/web tokens.css).
+// rule the style sheets follow, tokens.css).
 //
 // dsh's row also puts its icon sprite in the document; so does this one, with
 // pol's: the design's icons (icons.ts) and V0.2's pictures (art.ts), with the
@@ -11,9 +11,12 @@
 //
 // dsh's theme registry (themes plugins register, token overrides, font sizes,
 // a settings form) is not taken: pol's palette is V0.2's style sheets, which
-// stay as they are, and pol has no setting for it.
+// stay as they are, and pol has no setting for it. Its variables are this
+// package's tokens.css, on the page from this module on, as dsh's ui-theme
+// puts its global styles.
 
 import type { Context } from "cordis";
+import "./tokens.css";
 import { ART_SPRITE, ART_STYLE } from "./art.ts";
 import { SPRITE } from "./icons.ts";
 import { VERSION } from "./version.ts";

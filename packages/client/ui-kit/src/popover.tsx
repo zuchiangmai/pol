@@ -4,7 +4,7 @@
    放在弹出的纸（sheet.tsx）里的浮层挂进那张纸（PortalHost）：纸把焦点关在自己里面，挂在外面的浮层里的框拿不到焦点 */
 import { Popover as Radix } from "radix-ui";
 import { type ComponentProps, createContext, useContext } from "react";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./popover.css";
 import { scopeHost } from "./host.ts";
 

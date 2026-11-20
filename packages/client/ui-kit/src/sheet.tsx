@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import { PortalHost } from "./popover.tsx";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./sheet.css";
 import { scopeHost } from "./host.ts";
 

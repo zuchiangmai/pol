@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import { type AnchorHTMLAttributes, type ReactNode, useId } from "react";
 import "@pol/ui-kit/button.css";
-import "@pol/ui-kit/tokens.css";
+import "@pol/ui-theme/tokens.css";
 import type { Ev } from "../../model.ts";
 import type { T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";

@@ -8,7 +8,7 @@ import { Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Combobox, type ComboboxItem } from "./combobox.tsx";
 import { countryOf } from "./zone-country.ts";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./zone-picker.css";
 
 /* 浏览器给的有些还是改名以前的旧名（CLDR 的，Asia/Calcutta），换成 IANA 现在的名字 */

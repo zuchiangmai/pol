@@ -6,7 +6,7 @@
 import { Command } from "cmdk";
 import { type ReactNode, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover.tsx";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./combobox.css";
 
 /* 按钮下面至少要留这么多（px），浮层才放得下 */

@@ -7,7 +7,7 @@
    以后给菜单加收起的动画，这里要改成等动画结束 */
 import { DropdownMenu } from "radix-ui";
 import type { ReactElement, ReactNode } from "react";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./menu.css";
 import { given } from "./given.ts";
 import { scopeHost } from "./host.ts";

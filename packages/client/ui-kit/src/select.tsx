@@ -6,7 +6,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { Select as Radix } from "radix-ui";
 import { type ComponentProps, type ReactNode, useContext } from "react";
 import { PortalHost } from "./popover.tsx";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./select.css";
 import { scopeHost } from "./host.ts";
 

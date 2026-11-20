@@ -3,7 +3,7 @@
    给 trigger 就由它打开（asChild）；也可以由用的人管开关（open、onOpenChange）。按下动作就收起，再叫 onAction */
 import { AlertDialog as Dialog } from "radix-ui";
 import type { ReactNode } from "react";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./button.css";
 import "./alert-dialog.css";
 import { given } from "./given.ts";

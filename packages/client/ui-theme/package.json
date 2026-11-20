@@ -1,13 +1,14 @@
 {
   "name": "@pol/ui-theme",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "The row ui-theme of the device's page, after DeepSeek Harness's: ctx.theme says whether the page is light or dark and tells when it changes, and the page's icon and picture sprites are put in the document.",
+  "description": "The row ui-theme of the device's page, after DeepSeek Harness's: ctx.theme says whether the page is light or dark and tells when it changes, the page's icon and picture sprites are put in the document, and the city's design variables (tokens.css) are on the page.",
   "exports": {
     ".": "./src/index.ts",
     "./icons": "./src/icons.ts",
-    "./art": "./src/art.ts"
+    "./art": "./src/art.ts",
+    "./tokens.css": "./src/tokens.css"
   },
   "dependencies": {
     "cordis": "*"

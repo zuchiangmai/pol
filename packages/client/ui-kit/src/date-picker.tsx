@@ -8,7 +8,7 @@ import { TZDate } from "react-day-picker";
 import { Calendar } from "./calendar.tsx";
 import { given } from "./given.ts";
 import { Popover, PopoverAnchor, PopoverContent } from "./popover.tsx";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./date-picker.css";
 
 const two = (n: number) => String(n).padStart(2, "0");

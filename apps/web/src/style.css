@@ -1,17 +1,5 @@
 /* In the page's layers (tokens, base, parts: below every package's own rules, whatever order the sheets arrive in). */
 @layer tokens, base, v02, parts;
-@layer tokens {
-  :root {
-    color-scheme: light dark;
-    /* The city's tokens (src/tokens.css), light and dark, under the names this page uses. */
-    --fg: var(--ui-ink);
-    --bg: var(--ui-bg);
-    --muted: var(--ui-muted);
-    --line: var(--ui-line);
-    --accent: var(--ui-accent);
-    font-family: var(--ui-font, system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif);
-  }
-}
 @layer base {
   body {
     margin: 0;

@@ -5,7 +5,7 @@
    中文输入法选字时的回车不算。框的样子由用的人加 className，前面的图标给 icon */
 import { X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./tag-input.css";
 
 /* 单子最多列几项 */

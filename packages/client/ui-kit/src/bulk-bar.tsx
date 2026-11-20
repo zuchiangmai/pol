@@ -2,7 +2,7 @@
    label 是「已选 3 人」这样的一句，children 是几个 Button，onClear 是「取消选择」；extra 放一句补充（比如「选中这一格全部 150 人」的链接） */
 import type { ReactNode } from "react";
 import { Button } from "./button.tsx";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./bulk-bar.css";
 
 export type BulkBarProps = {

@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { type DayButtonProps, DayPicker, type DayPickerProps, type Locale } from "react-day-picker";
 import { de, enUS, es, fr, hi, id, ja, ko, pt, ru, th, vi, zhCN, zhHK, zhTW } from "react-day-picker/locale";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./calendar.css";
 
 const LOCALES: Record<string, Locale> = { de, en: enUS, es, fr, hi, id, ja, ko, pt, ru, th, vi };

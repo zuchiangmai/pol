@@ -2,7 +2,7 @@
    名字给 aria-label 或外面的 <label>；开着是强调色 */
 import { Switch as Radix } from "radix-ui";
 import type { ComponentProps } from "react";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./switch.css";
 
 export function Switch({ className, ...props }: ComponentProps<typeof Radix.Root>) {

@@ -1,6 +1,6 @@
 /* 输入框、多行输入外面那一层：标签、出错的那行字，用 aria 连到框上 */
 import { cloneElement, type ReactElement, useId } from "react";
-import "./tokens.css";
+import "@pol/ui-theme/tokens.css";
 import "./field.css";
 
 export type FieldProps = { label?: string | undefined; error?: string | undefined };
