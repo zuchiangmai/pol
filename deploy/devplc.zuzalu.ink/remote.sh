@@ -61,13 +61,15 @@ echo "PLC_VERSION=${PLC_COMMIT:0:12}" | sudo tee /etc/plc-version.env >/dev/null
 (cd "$RELEASE" && npm ci --omit=dev --no-audit --no-fund)
 sudo ln -sfn "$RELEASE" /srv/pol
 
-sudo cp "$RELEASE/deploy/devplc.zuzalu.ink/plc.service" /etc/systemd/system/plc.service
-sudo cp "$RELEASE/deploy/devplc.zuzalu.ink/pol-index.service" /etc/systemd/system/pol-index.service
+for unit in plc plc-sequencer pol-index; do
+  sudo cp "$RELEASE/deploy/devplc.zuzalu.ink/$unit.service" "/etc/systemd/system/$unit.service"
+done
 sudo systemctl daemon-reload
-sudo systemctl enable plc pol-index
+sudo systemctl enable plc plc-sequencer pol-index
 sudo systemctl restart plc
 for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3000/_health 2>/dev/null && break; sleep 1; done
-sudo systemctl restart pol-index
+# The server migrates the database when it starts; the sequencer comes after.
+sudo systemctl restart plc-sequencer pol-index
 
 sudo cp "$RELEASE/deploy/devplc.zuzalu.ink/nginx.conf" /etc/nginx/sites-available/devplc
 sudo ln -sfn /etc/nginx/sites-available/devplc /etc/nginx/sites-enabled/devplc
@@ -76,7 +78,7 @@ sudo nginx -t
 sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/cities 2>/dev/null && break; sleep 1; done
-systemctl --no-pager --lines=4 status plc pol-index || true
+systemctl --no-pager --lines=4 status plc plc-sequencer pol-index || true
 
 cd /srv/pol-releases
 ls -1t | { grep -vxF "$(basename "$RELEASE")" || true; } | tail -n +2 | while read -r old; do rm -rf -- "/srv/pol-releases/$old"; done

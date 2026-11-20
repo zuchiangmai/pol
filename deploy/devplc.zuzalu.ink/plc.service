@@ -10,7 +10,7 @@ WorkingDirectory=/srv/plc/packages/server/service
 # The database credentials (written once on the machine by remote.sh, never in the repository) and PLC_VERSION.
 EnvironmentFile=/etc/plc.env
 EnvironmentFile=/etc/plc-version.env
-Environment=PORT=3000 NODE_ENV=production ENABLE_MIGRATIONS=true
+Environment=PORT=3000 NODE_ENV=production ENABLE_MIGRATIONS=true LOG_ENABLED=true LOG_LEVEL=warn
 ExecStart=/usr/local/bin/node --enable-source-maps --import=@did-plc/server/telemetry index.js
 Restart=always
 RestartSec=2

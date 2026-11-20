@@ -1,0 +1,16 @@
+[Unit]
+Description=Sequencer of the test did:zu directory: numbers each operation, which /export?after=<seq> and the city index read
+After=network-online.target postgresql.service plc.service
+Requires=postgresql.service
+
+[Service]
+User=exedev
+WorkingDirectory=/srv/plc/packages/server/service
+EnvironmentFile=/etc/plc.env
+Environment=NODE_ENV=production LOG_ENABLED=true LOG_LEVEL=warn
+ExecStart=/usr/local/bin/node --enable-source-maps --import=@did-plc/server/telemetry sequencer.js
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

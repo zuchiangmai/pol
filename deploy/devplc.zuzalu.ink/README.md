@@ -10,7 +10,7 @@
 
 | 事 | 怎么 |
 |---|---|
-| 目录 | did-method-zu 的目录服务器（`packages/server/service`），钉在 `deploy.sh` 的 `PLC_COMMIT`，和正式目录是同一个软件；数据在机器上的 PostgreSQL（库和角色都叫 `plc`，密码第一次装时在机器上生成，只在 `/etc/plc.env`），听 `127.0.0.1:3000` |
+| 目录 | did-method-zu 的目录服务器（`packages/server/service`），钉在 `deploy.sh` 的 `PLC_COMMIT`，和正式目录是同一个软件；数据在机器上的 PostgreSQL（库和角色都叫 `plc`，密码第一次装时在机器上生成，只在 `/etc/plc.env`），听 `127.0.0.1:3000`；旁边的 `plc-sequencer` 给每条操作编号（`sequencer.js`），`/export?after=<编号>` 和城的索引都靠这个编号，不跑它索引就什么也读不到 |
 | 城的索引 | pol 的 `city-index`（zumind 0153），`pol --profile dev --patch deploy/devplc.zuzalu.ink/layer.json`：这一层把 dev profile 的其他行都关了，只跑索引；从 `127.0.0.1:3000/export` 读，听 `127.0.0.1:4103`，读到哪里记在 `/srv/pol-data/cities.json` |
 | 一个源 | nginx 听 8000：`/cities` 给索引（索引自己答 `Access-Control-Allow-Origin: *`，各测试城的页面从自己的源来问），其余给目录。平台的代理给 https |
 | 上线 | `deploy/devplc.zuzalu.ink/deploy.sh`：送 pol 的 HEAD，目录按 `PLC_COMMIT` 在机器上克隆、构建一次；`/srv/pol`、`/srv/plc` 指向在跑的那一份，数据库跨版本保留 |
