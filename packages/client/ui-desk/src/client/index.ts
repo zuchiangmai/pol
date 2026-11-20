@@ -21,12 +21,9 @@ export const inject = ["slots", "layout", "views", "locale"];
 /** The desktop's key in `main`: a page of the shell's own. */
 export const DESK = "shell.home";
 
-/** What the row asks of ui-identity's service: the person's sheet (openMe); and, until that row is rewritten, the rest (below). */
+/** What the row asks of ui-identity's service: the sheet about the person. */
 interface IdentityNow {
-  openMe?(): void;
-  meSheet?(did: string): void;
-  load(): Promise<unknown>;
-  toUpgrade(): Promise<boolean>;
+  openMe(): void;
 }
 
 export function apply(ctx: Context): void {
@@ -51,13 +48,7 @@ export function apply(ctx: Context): void {
       const app = (ctx.get("apps") as AppsService | undefined)?.installed(id);
       if (app) layout.go(layout.appBase(app));
     },
-    openMe: () => {
-      const identity = ctx.get("uiIdentity") as IdentityNow | undefined;
-      // ui-identity's openMe once its row is rewritten (P2「身份」); meSheet(did) is what it has until then.
-      if (identity?.openMe) return identity.openMe();
-      const me = did();
-      if (me !== undefined) identity?.meSheet?.(me);
-    },
+    openMe: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.openMe(),
     report: (err) => ctx.logger(HOME_APPS).warn(err),
     after: widgets.after,
   };
@@ -73,23 +64,4 @@ export function apply(ctx: Context): void {
       DeskPage,
     ),
   );
-
-  // Transitional, until P2「身份」rewrites ui-identity, which then does this from its own row and deletes this block:
-  // with no identity on this device, someone V0.2 left an identity for is taken to the upgrade's page as the
-  // desktop opens, as the desktop drawn by hand asked ui-identity to (toUpgrade).
-  ctx.inject(["uiIdentity"], (inner) => {
-    const identity = inner.get("uiIdentity") as IdentityNow;
-    let asked = -1;
-    const upgrade = (): void => {
-      const at = layout.panelInfo.getSnapshot();
-      if (at.activePanelId !== DESK || at.move === asked) return;
-      asked = at.move;
-      void (async () => {
-        if (await identity.load()) return;
-        await identity.toUpgrade();
-      })().catch((err: unknown) => inner.logger("ui-desk").debug(err));
-    };
-    inner.effect(() => layout.panelInfo.subscribe(upgrade), "ui-desk.upgrade");
-    upgrade();
-  });
 }

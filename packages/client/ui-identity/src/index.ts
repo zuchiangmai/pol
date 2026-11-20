@@ -226,9 +226,9 @@ export class UiIdentityService extends Service {
    * With no identity here, takes someone V0.2 left an identity for to the upgrade's page, in place of the desktop:
    * the address becomes its address, with no entry of its own, so going back leaves it, and someone who came back
    * from it gets the desktop. Only while the upgrade's page is on this device: its row shows it in `main`. True when
-   * the person was taken there. A promise, as the desktop (ui-desk) awaits it.
+   * the person was taken there.
    */
-  async toUpgrade(): Promise<boolean> {
+  toUpgrade(): boolean {
     const layout = this.ctx.layout;
     if (this.person.person.getSnapshot() !== undefined || !this.m.olds || !upgradePage(this.ctx)) return false;
     // Only from the desktop, and not back to where the person just came from: asked twice, it goes once.

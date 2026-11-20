@@ -158,9 +158,9 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   expect(choices).toEqual(["我可以用已登录的设备 · 要联网", "我无法用已登录的设备", "我有旧版的恢复密钥"]);
   go("/");
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
-  // Asked again once there, as the desktop (ui-desk) asks too as it opens: nobody is taken anywhere twice.
+  // Asked again once there: nobody is taken anywhere twice.
   const move = at().move;
-  expect(await identity().toUpgrade()).toBe(false);
+  expect(identity().toUpgrade()).toBe(false);
   expect(at().move).toBe(move);
   // Back from the upgrade's page: the desktop, not the upgrade's page again.
   go("/");

@@ -196,7 +196,7 @@ function register(ctx: Context): void {
   const arrive = (): void => {
     const at = layout.panelInfo.getSnapshot();
     // Someone with no identity at the desktop, whom V0.2 left one: the upgrade's page in the desktop's place.
-    void identity.toUpgrade();
+    identity.toUpgrade();
     const visit = `${at.move} ${at.activePanelId}`;
     if (visit === seen) return;
     seen = visit;
@@ -259,12 +259,12 @@ function register(ctx: Context): void {
     () =>
       ctx.slots.subscribe("main", () => {
         upgradable.set(upgradePage(ctx));
-        void identity.toUpgrade();
+        identity.toUpgrade();
       }),
     "ui-identity.upgrade",
   );
   // V0.2's identities are read again in the background; one found later leads there too.
-  if (layout.panelInfo.getSnapshot().activePanelId === HOME) identity.olds(() => void identity.toUpgrade());
+  if (layout.panelInfo.getSnapshot().activePanelId === HOME) identity.olds(() => identity.toUpgrade());
   arrive();
 
   // ---- the pages
