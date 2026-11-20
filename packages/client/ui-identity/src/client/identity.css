@@ -3,8 +3,9 @@
 
 /* ---- the card that asks for the recovery key, over the desktop (save-card.tsx) ---- */
 /* V0.2's save-remind.css, as the shell had it (apps/web desk.css): first in this sheet, so the rules after it win a
-   tie, as when it came before. Its buttons are the design's (@pol/ui-kit kiln.css); :where() keeps its plain buttons
-   at an element's weight. */
+   tie, as when it came before. Its buttons are the design's (@pol/ui-kit kiln.css, layer parts). */
+@layer tokens, base, v02, parts;
+
 .save-remind {
   font:
     400 16px / 1.55 system-ui,
@@ -15,14 +16,18 @@
     sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-:where(.save-remind) button {
-  font: inherit;
-  color: inherit;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  background: none;
-  -webkit-tap-highlight-color: transparent;
+/* Its buttons put back to plain at the page's base, so the design's .btn (layer parts) wins over it, as it did by
+   weight when both sheets were the shell's. */
+@layer base {
+  :where(.save-remind) button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    background: none;
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 .save-remind .btn {
   height: 44px;
