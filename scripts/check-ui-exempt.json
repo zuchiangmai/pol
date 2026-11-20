@@ -1,10 +1,5 @@
 [
   {
-    "file": "apps/web/src/art.ts",
-    "rule": "web-page",
-    "why": "V0.2 的 24 张图；P1 搬进 ui-theme"
-  },
-  {
     "file": "apps/web/src/city-status.ts",
     "rule": "hand-dom",
     "why": "城的面板和状态行是手写 DOM（含登录与注册那一轮的 lineOf、draw）；P2「城的面板和状态」用 React 重写（ui-city）"
@@ -18,11 +13,6 @@
     "file": "apps/web/src/config.ts",
     "rule": "web-page",
     "why": "页面的配置；P1 时看留在启动还是搬走"
-  },
-  {
-    "file": "apps/web/src/icons.ts",
-    "rule": "web-page",
-    "why": "线条图标；P1 搬进 ui-theme"
   },
   {
     "file": "apps/web/src/identity/dom.ts",
@@ -150,21 +140,6 @@
     "why": "便条；P2 搬进 ui-notes"
   },
   {
-    "file": "apps/web/src/routes.ts",
-    "rule": "web-page",
-    "why": "地址和页面；P1 搬进 ui-layout"
-  },
-  {
-    "file": "apps/web/src/shell/addresses.ts",
-    "rule": "web-page",
-    "why": "旧地址换算；P1 搬进 ui-layout"
-  },
-  {
-    "file": "apps/web/src/shell/back.ts",
-    "rule": "web-page",
-    "why": "后退；P1 搬进 ui-layout"
-  },
-  {
     "file": "apps/web/src/shell/cities.ts",
     "rule": "web-page",
     "why": "城的列表；P2 搬进 ui-city"
@@ -185,6 +160,11 @@
     "why": "装了哪些应用；P2 搬进 ui-desk"
   },
   {
+    "file": "apps/web/src/shell/own-pages.ts",
+    "rule": "web-page",
+    "why": "外壳自己的各页向 ui-layout 登记地址（P1a）；P2 各页搬进 packages/client 时随页面走"
+  },
+  {
     "file": "apps/web/src/shell/pages.ts",
     "rule": "hand-dom",
     "why": "找不到的页、旧版的地址、还没装的应用，手写 DOM；P2「便条和找不到的页」用 React 重写"
@@ -193,11 +173,6 @@
     "file": "apps/web/src/shell/pages.ts",
     "rule": "web-page",
     "why": "找不到的页；P2 搬进 ui-notes"
-  },
-  {
-    "file": "apps/web/src/shell/place.ts",
-    "rule": "web-page",
-    "why": "按地址认城；P1 搬进 ui-layout、ui-city"
   },
   {
     "file": "apps/web/src/shell/tiles.ts",

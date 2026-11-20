@@ -203,6 +203,9 @@ test("every component gets the standard kit, and each hook follows only what it 
   await kernel.plugin(renderer);
   await kernel.plugin(locale);
   await kernel.plugin(UiService);
+  // `go` is ui-layout's (packages/client/ui-layout): here, one that says where it was asked to go.
+  const went: string[] = [];
+  kernel.slots.provideRoot({ props: { go: (address: string) => void went.push(address) } });
   try {
     const drawn = seen.drawn;
     await kernel.plugin(
@@ -248,7 +251,7 @@ test("every component gets the standard kit, and each hook follows only what it 
     expect(drawn).toEqual(both);
 
     (box.querySelector("#go") as HTMLElement).click();
-    expect(at.went).toEqual(["to:/events/abc"]);
+    expect(went).toEqual(["/events/abc"]);
     (box.querySelector("#say") as HTMLElement).click();
     await vi.waitFor(() => expect(box.querySelector("#toast")?.textContent).toBe("好了"));
   } finally {
