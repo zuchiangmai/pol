@@ -2956,8 +2956,7 @@
   "1yprzcofej2": "Sem unidade",
   "20u0jh74cwy": "Alguns já têm um valor neste dia",
   "1jserpg3dm0": "A unidade impressa é {unit}, diferente da deste indicador. Confirme no original antes de escolher",
-  "0q7ez82n5i0": "O código de identidade muda quando troca de telemóvel. Para que a equipa reemita os resultados ainda não recebidos no telemóvel antigo, leve primeiro a sua identidade ZU para o novo",
-  "0xqupmiyh3q": "Registre neste dispositivo seu peso, pressão arterial, glicemia, frequência cardíaca e outros dados de saúde: digite à mão, importe do Apple Saúde ou fotografe um exame de laboratório para lê-lo (feito no próprio dispositivo). Os dados ficam criptografados neste dispositivo, não na nuvem; é possível fazer backup com senha ou exportar como planilha."
+  "0q7ez82n5i0": "O código de identidade muda quando troca de telemóvel. Para que a equipa reemita os resultados ainda não recebidos no telemóvel antigo, leve primeiro a sua identidade ZU para o novo"
  },
  "health-desk": {
   "1p39z4q6400": "Hospedado · {name}",
