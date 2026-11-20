@@ -6,6 +6,9 @@
 import { renderView, type WriteInput } from "@pol/device";
 import { type AppModule, start } from "../../../packages/app-kit/src/testing.ts";
 import { SPRITE } from "@pol/ui-theme/icons";
+// The page's variables and the data trees' look, where they live (the page's own sheets are its packages').
+import "@pol/ui-theme/tokens.css";
+import "../../../packages/ui/src/tree/kit.css";
 
 const apps = import.meta.glob<AppModule>("../../../market/*/src/index.ts", { eager: true });
 const packages = import.meta.glob<{ version: string; pol: { name: string; title: string; summary: string } }>("../../../market/*/package.json", {
