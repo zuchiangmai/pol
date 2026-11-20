@@ -11,11 +11,11 @@
 import { cell } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
 import { applyLanguages } from "@pol/ui/words";
+import { framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -106,6 +106,7 @@ async function up(m: EventsModel) {
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
+  const frame = await framed(root);
   await root.plugin(UiService);
   // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
@@ -114,14 +115,13 @@ async function up(m: EventsModel) {
   await app;
   await vi.waitFor(() => expect(root?.ui.has("events")).toBe(true));
   const [entry] = root.slots.entriesOfSlot("main").filter((e) => e.options.key === "events");
-  return { app, face: entry?.inject?.() as unknown as EventsFace };
+  return { app, frame, face: entry?.inject?.() as unknown as EventsFace };
 }
 
 test("the plugin comes up with the app's model, draws 活动 in main, says a refusal in the person's words, and goes with the app", async () => {
-  const { app, face } = await up(modelOf());
-  const place: Place = { path: "", go: () => {}, to: () => {}, home: () => {} };
-  const box = root?.ui.surface("events", place) as HTMLElement;
-  document.body.append(box);
+  const { app, face, frame } = await up(modelOf());
+  const { box } = frame;
+  frame.open("events");
   await vi.waitFor(() => expect(box.querySelector(".ev-appbar")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".ev-city")?.textContent).toBe(data.CITY_NAME);
   const tea = face.latest(data.TEA) as Ev;
@@ -130,7 +130,7 @@ test("the plugin comes up with the app's model, draws 活动 in main, says a ref
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".ev-app")).toBeNull());
   expect(root?.ui.has("events")).toBe(false);
-  expect(root?.slots.entriesOfSlot("main")).toEqual([]);
+  expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "events")).toBe(false);
 });
 
 /** A registry another app fills 活动's places with. */
