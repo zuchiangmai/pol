@@ -1,16 +1,17 @@
-// garden on the device: `ctx.garden`, and a person's page at /@name.
+// garden on the device: `ctx.garden`, and what /@name says with no app to draw it.
 //
 // The service asks the city's host (packages/garden host.ts) who holds a name
 // and what a person keeps there; an app may ask too (appSurface), so 园地 can
 // show the person their own name and space without a network of its own.
-// The page is what the shell draws for /@name (the person.page slot): the
-// card and pages that person signed, read and checked like any records. It
-// needs no identity on this device: anyone with the address can read it.
+// A person's page at /@name is 园地's to draw (its interface plugin fills the
+// place the shell leaves there, shell.person). Where 园地 is not installed,
+// the shell draws the data tree in person.page, and this says there is no
+// garden to find; the shell is to say it itself (ui-notes' page for an address
+// nothing answers), and then this goes with the slot.
 
-import { type Card, type Item, readSite, SITE_NAME, type Site, type SitePage, ui } from "@pol/app-kit";
+import { ui } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
-import type { View } from "@pol/device";
 import { domain } from "@pol/ui/words";
 import { type Context, Service } from "cordis";
 import pkg from "../package.json" with { type: "json" };
@@ -27,16 +28,9 @@ declare module "cordis" {
 export interface GardenConfig {
   /** The origin of the city's host. */
   readonly origin: string;
-  /** The city whose residents' pages are drawn. */
+  /** The city and its name: no longer read here (a person's page is 园地's); kept while the layers that set them do. */
   readonly city: string;
   readonly label: string;
-}
-
-interface Found {
-  did: string | undefined;
-  site: Site | undefined;
-  error: string | undefined;
-  loading: boolean;
 }
 
 /** How long a person's space is taken as the host last said it; a failure, how long before the host is asked again. */
@@ -44,14 +38,13 @@ const SPACE_MS = 30_000;
 const FAILED_MS = 10_000;
 
 export default class GardenClient extends Service implements AppFacing {
-  static readonly inject = ["views", "store"];
+  static readonly inject = ["views"];
   static readonly about = { title: "园地", summary: "每位居民在城里的空间：名字、个人页、用量", version: pkg.version };
 
   static readonly Config = fields<GardenConfig>({ origin: field.string(""), city: field.string(""), label: field.string("本城") });
 
   readonly [appSurface] = ["find", "of", "mine"];
   private readonly config: GardenConfig;
-  private readonly found = new Map<string, Found>();
   /**
    * Each person's space as the host last said it, for SPACE_MS (a failure for FAILED_MS): the shell and 设置 ask on
    * every redraw, and a new device redraws on every record it takes in. A name taken or changed forgets it at once.
@@ -61,7 +54,8 @@ export default class GardenClient extends Service implements AppFacing {
   constructor(ctx: Context, config: GardenConfig) {
     super(ctx, "garden");
     this.config = config;
-    ctx.views.register("person.page", (props) => this.page(String(props.name ?? ""), typeof props.slug === "string" ? props.slug : ""));
+    // Said as V0.2's reader at /@name said it (os: 未找到园地), so its translations apply.
+    ctx.views.register("person.page", (props) => ui.page({ title: `@${String(props.name ?? "")}` }, ui.empty(domain("os")("未找到园地"))));
     // A name taken or let go changes what the host says of that person's space.
     ctx.on("store/changed", (header) => {
       if (header.type.startsWith("garden/")) this.spaces.delete(header.by);
@@ -110,64 +104,5 @@ export default class GardenClient extends Service implements AppFacing {
   async mine(): Promise<Space | undefined> {
     const did = this.ctx.get("keys")?.did();
     return did === undefined ? undefined : this.of(did);
-  }
-
-  // ---- the page at /@name ----
-
-  private load(name: string): Found {
-    const held = this.found.get(name);
-    if (held) return held;
-    const entry: Found = { did: undefined, site: undefined, error: undefined, loading: true };
-    this.found.set(name, entry);
-    const views = this.ctx.views;
-    void (async () => {
-      try {
-        // What is not a name (/@ alone, /@did:zu:…) names no one: the host is not asked.
-        entry.did = SITE_NAME.test(name) ? await this.find(name) : undefined;
-        if (entry.did !== undefined) entry.site = await readSite(this.ctx.store, this.config.city, entry.did);
-      } catch (err) {
-        entry.error = err instanceof Error ? err.message : String(err);
-      } finally {
-        entry.loading = false;
-        views.refresh();
-      }
-    })();
-    return entry;
-  }
-
-  private page(name: string, slug: string): View {
-    const entry = this.load(name);
-    const title = `@${name}`;
-    if (entry.loading) return ui.page({ title }, ui.empty("正在读取…"));
-    if (entry.error !== undefined) return ui.page({ title }, ui.note(entry.error, "bad"));
-    // Said as V0.2's reader at /@name said it (os: 未找到园地), so its translations apply.
-    if (entry.did === undefined) return ui.page({ title }, ui.empty(domain("os")("未找到园地")));
-    const { card, pages } = entry.site ?? { card: undefined, pages: [] };
-    const open = pages.find((p) => p.key === slug);
-    if (open) return this.onePage(name, card, open);
-    return ui.page(
-      { title: card?.body.name ?? title, sub: `${title} · ${this.config.label}` },
-      ui.card({
-        meta: ui.who(entry.did),
-        body: [
-          card?.body.bio ? ui.prose(card.body.bio) : null,
-          card && card.body.links.length > 0 ? ui.list(...card.body.links.map((l) => ui.row({ title: ui.link(l.label, l.url) }))) : null,
-          !card && pages.length === 0 ? "还没有写什么。" : null,
-        ],
-      }),
-      pages.length > 0 &&
-        ui.section(
-          "页面",
-          ui.list(...pages.map((p) => ui.row({ title: ui.v("a", { href: `/@${name}/${p.key}` }, p.body.title), sub: p.key }))),
-        ),
-    );
-  }
-
-  private onePage(name: string, card: Item<Card> | undefined, page: Item<SitePage>): View {
-    return ui.page(
-      { title: page.body.title, sub: `${card?.body.name ?? `@${name}`}` },
-      ui.prose(page.body.text),
-      ui.v("p", {}, ui.v("a", { href: `/@${name}` }, `回到 @${name}`)),
-    );
   }
 }

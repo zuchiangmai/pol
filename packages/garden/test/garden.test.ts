@@ -1,8 +1,8 @@
 // garden end to end: a host from the dev profile operating an open city, and
 // a device from the shipped profile. A resident or a visitor takes a name
 // with a signed record and the host answers for it; the same name from
-// someone else is refused where the record is kept; the page at /@name draws what that person signed; and a person over
-// their quota has their next record refused.
+// someone else is refused where the record is kept; with no 园地 on the device the page at /@name says there is no
+// garden; and a person over their quota has their next record refused.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -157,7 +157,7 @@ afterEach(async () => {
 const NAME = ["garden/name", "site/card", "site/page"] as const;
 const take = (name: string): Promise<unknown> => granted(NAME, (s) => s.write({ type: "garden/name", key: name, to: city, body: {} }));
 
-test("a resident takes a name; the host answers for it, refuses it to anyone else, and the page at /@name draws what they signed", async () => {
+test("a resident takes a name; the host answers for it and refuses it to anyone else; with no 园地 here, /@name finds no garden", async () => {
   await start();
   const ada = await person();
   await signIn(ada);
@@ -179,16 +179,11 @@ test("a resident takes a name; the host answers for it, refuses it to anyone els
     });
     await s.write({ type: "site/page", key: "tomato", to: city, body: { title: "番茄日记", text: "第一周，发芽了。" } });
   });
+  // The page at /@name is 园地's to draw; with no 园地 here, the slot the shell draws says there is no garden, for any name.
   const views = device.ctx.get("views");
-  const draw = (slug = ""): string => text(views?.draw("person.page", { name: "ada", slug }).map((d) => d.view) ?? []);
-  draw();
-  await vi.waitFor(() => expect(draw()).toContain("阿达"));
-  expect(draw()).toContain("种番茄。");
-  expect(draw()).toContain("番茄日记");
-  expect(draw("tomato")).toContain("第一周，发芽了。");
-  const nobody = (): string => text(views?.draw("person.page", { name: "nobody", slug: "" }).map((d) => d.view) ?? []);
-  nobody();
-  await vi.waitFor(() => expect(nobody()).toContain("未找到园地"));
+  const draw = (name: string): string => text(views?.draw("person.page", { name, slug: "" }).map((d) => d.view) ?? []);
+  expect(draw("ada")).toContain("未找到园地");
+  expect(draw("nobody")).toContain("未找到园地");
 
   // The same name from another resident is refused where the record is kept, and the name stays hers.
   const bob = await person();
