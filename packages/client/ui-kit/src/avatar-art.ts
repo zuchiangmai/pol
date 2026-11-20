@@ -1,4 +1,4 @@
-/* 头像（设计稿第三部分 2.6）：DiceBear 按风格和种子在浏览器里画一张 SVG，同一个种子永远同一张。浏览器、公开页、广场共用（经 card-core 的 avatarOf）。
+/* 头像（设计稿第三部分 2.6）：DiceBear 按风格和种子在浏览器里画一张 SVG，同一个种子永远同一张。浏览器、公开页、广场共用。
    不调用 DiceBear 的在线接口：库（@dicebear/core）版本锁死，风格定义文件复制在 avatars/（@dicebear/styles 10.6.0，CC0，作者 Zoish）。
    升级库或换风格文件，大家的头像会集体「变脸」，当成一次视觉改动来做：test/avatar.test.ts 的快照会先报出来。
    风格白名单 v1 只有 notionists（名片的 CardBody、服务器的 card_ok 也只收它）。
@@ -7,8 +7,8 @@
 import { Avatar, Style } from "@dicebear/core";
 import notionists from "./avatars/notionists.json?raw";
 
-// What a card says of its avatar, as far as drawing it goes: the card's own schema is V0.2's card-core
-// (packages/ui src/v02/lib/card-core.ts `Avatar`), which the views keep; the widgets do not import the views.
+// What a card says of its avatar, as far as drawing it goes (V0.2's card-core `Avatar`; 园地 keeps the card's own
+// schema, market/garden/src/model.ts `Avatar`).
 /** An avatar on a card: DiceBear's style and seed, or an uploaded picture by its hash. */
 export type AvatarChoice = { readonly style: string; readonly seed: string } | { readonly file: { readonly hash: string } };
 

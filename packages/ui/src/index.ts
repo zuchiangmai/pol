@@ -18,6 +18,6 @@ export type {
   TileNow,
   UiRenderer,
 } from "./dsh.ts";
-export { type AppSignal, type OsCity, type OsCityWindow, type OsRole, type SheetMount, shortName, signalled, type ViewOs } from "./os.ts";
+export { shortName, type ViewOs } from "./os.ts";
 export { UiService } from "./service.ts";
 export { sourceOf } from "./standard.ts";

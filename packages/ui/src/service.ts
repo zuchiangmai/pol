@@ -159,7 +159,7 @@ export class UiService extends Service {
     ctx.on("locale/change", (revision) => words.set(revision));
 
     // Popovers and dialogs of V0.2's widgets open in a box of their own on the body, which carries V0.2's base
-    // styles too (v02/ui/host.ts).
+    // styles too (@pol/ui-kit host.ts).
     ctx.effect(() => {
       if (typeof document === "undefined") return () => {};
       const portals = document.createElement("div");

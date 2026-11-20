@@ -12,7 +12,8 @@ import { type Framed, framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { signalled, UiService, type ViewOs } from "../src/index.ts";
+import { UiService, type ViewOs } from "../src/index.ts";
+import { signalled } from "../src/os.ts";
 import * as locale from "../src/locale.ts";
 import * as renderer from "../src/renderer.ts";
 

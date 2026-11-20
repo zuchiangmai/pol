@@ -319,33 +319,6 @@ export function packsFor(chainList) {
   return stop < 0 ? [...chainList] : chainList.slice(0, stop);
 }
 
-/* 第一次来（这台设备上还没存过译文）时开机要载哪几门语言包：结果和 packsFor(chainOf(语言们)) 一样，只列 have 里有的。
-   它不用这个文件里别的东西，构建时原样写进 index.html 的 head（vite.config.ts 的 bootWave）：HTML 一到就开始下语言包，
-   不用等主包下完、跑起来才发现要它。和 chainOf 对得上由 test/i18n.test.mjs 钉着 */
-export function firstPacks(langs, have) {
-  const out = [], add = (l) => { if (have.includes(l) && !out.includes(l)) out.push(l); };
-  let hant = false;
-  for (const tag of langs) {
-    let l;
-    try { l = new Intl.Locale(tag); } catch (e) { continue; }
-    if (l.language === "zh") {
-      const m = l.maximize();
-      if (m.script !== "Hant") return out;
-      if (m.region && m.region !== "TW") add("zh-Hant-" + m.region);
-      if (m.region === "MO") add("zh-Hant-HK");
-      add("zh-Hant");
-      hant = true;
-      continue;
-    }
-    if (l.script && l.region) add(`${l.language}-${l.script}-${l.region}`);
-    if (l.script) add(`${l.language}-${l.script}`);
-    if (l.region) add(`${l.language}-${l.region}`);
-    add(l.language);
-  }
-  if (!hant) add("en");
-  return out;
-}
-
 /* ---------- 现在用着的译文 ---------- */
 let DICT = new Map(), CACHED_REV = "";
 
@@ -428,9 +401,6 @@ export function domain(d) {
 
 /* 清单里的名字、介绍：和界面上的字同一套，上下文是 manifest.name / manifest.about */
 export const named = (m) => (m?.id && m.name ? domain(m.id)(m.name, { $ctx: "manifest.name" }) : m?.name || "");
-/* 在一座城里叫什么：这座城的协调者起的名字（lib/polis.js 的 polis/appname，城的视图上的 apps）在前，没起就是清单里的名字。
-   c 是 os.city.now() 给的那种城（没有城是 null）。内核的确认框不用它，照旧写原名 */
-export const namedIn = (m, c) => (m?.id && c?.apps?.get?.(m.id)) || named(m);
 export const about = (m) => (m?.id && m.about ? domain(m.id)(m.about, { $ctx: "manifest.about" }) : m?.about || "");
 
 /* ---------- 按当前语言排日期、数字、相对时间、列表 ---------- */

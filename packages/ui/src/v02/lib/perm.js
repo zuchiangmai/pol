@@ -40,19 +40,6 @@ export function describe(type, mode) {
   return { text: mode === "read" ? d.read : d.write, code: type, hot: !!(d.hot || (mode === "write" && d.hotWrite)), own: false };
 }
 
-/* 一个清单能碰什么：同一句话的合在一起（ev/join、ev/here 都是「以你的名义办活动、报名、签到」），敏感的排前面 */
-export function reach(manifest = {}) {
-  const rows = new Map();
-  for (const [mode, list] of [["read", manifest.reads], ["write", manifest.writes]]) {
-    for (const t of list || []) {
-      const x = describe(t, mode), k = mode + "|" + x.text;
-      const was = rows.get(k);
-      rows.set(k, was ? { ...was, code: was.code + " " + t, types: [...was.types, t] } : { mode, ...x, types: [t] });
-    }
-  }
-  return [...rows.values()].sort((a, b) => b.hot - a.hot || (a.mode === "read" ? -1 : 1));
-}
-
 /* 一条记录属于哪一类，说成一个词：活动、认识的人、城……应用自己起的类型就用它的前缀 */
 const NAMES = () => ({ "*": t("记录"), id: t("资料"), name: t("备注名"), link: t("友人"), polis: t("城"), ev: t("活动"), arc: t("档案馆"), site: t("网站"), garden: t("设计助手"), os: t("应用"), app: t("发布"),
   /* pol: every class pol signs has its word, so no record of pol is 其他 */
@@ -60,18 +47,3 @@ const NAMES = () => ({ "*": t("记录"), id: t("资料"), name: t("备注名"), 
 /* pol 把 V0.2 的 polis/* 叫作 city/*（入城、角色、邀请）：说成同一个词 */
 const ALIAS = { city: "polis" };
 export const kindOf = (type) => { const p = String(type).split("/")[0]; return NAMES()[ALIAS[p] || p] || p; };
-/* 两类是不是碰到同一块：同一个前缀（ev/join 和 ev/* 是一块），或者有一边是 * */
-export const sameDomain = (a, b) => a === "*" || b === "*" || String(a).split("/")[0] === String(b).split("/")[0];
-
-export const ICON = {
-  read: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
-  write: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/></svg>',
-};
-
-/* 画成一张小表：眼睛是读，笔是写；敏感的标一个小记号；类型原样放在后面，小字，给想核对的人 */
-export function reachHtml(manifest, esc) {
-  const rows = reach(manifest);
-  if (!rows.length) return `<p class="meta">${t("不读取也不写入任何记录", K)}</p>`;
-  return `<ul class="plain reach">${rows.map((r) => `<li class="${r.hot ? "hot" : ""}"><span class="reach-i">${ICON[r.mode]}</span>
-    <span class="grow">${esc(r.text)} <code class="reach-code">${esc(r.code)}</code></span>${r.hot ? `<span class="chip warn">${t("敏感", K)}</span>` : ""}</li>`).join("")}</ul>`;
-}
