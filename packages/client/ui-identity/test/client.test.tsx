@@ -124,6 +124,8 @@ test("「我」's sheet opens over the page when the desktop asks, leads away an
   go("/");
   identity().openMe();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet .ui-sheet-title")?.textContent).toBe("身份"));
+  // The keyboard is in the sheet once it opens (the parts library's sheet keeps focus in it).
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet")?.contains(document.activeElement)).toBe(true));
   expect(document.querySelector(".me-sheet-save")?.textContent).toContain("恢复密钥还没保存");
   (document.querySelector('.ui-sheet a[href="/give"]') as HTMLElement).click();
   await vi.waitFor(() => expect(at().path).toBe("/give"));
@@ -241,6 +243,26 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   expect(said[1]?.origin).toBe("https://other.test");
   expect(readKeyMessage(said[1]?.data as Uint8Array)?.did).toBe(me.did);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("新建身份 opened from another page (a write there asked for an identity) ends back on that page once the key is saved", async () => {
+  const { go, at, identity, box } = await page();
+  root.layout.page({ key: "test.event", exact: ["/event"], title: () => "活动" });
+  root.slots.register({ name: "main", key: "test.event" }, () => createElement("p", { id: "event" }, "活动"));
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save(held(true));
+  go("/event");
+  go("/new");
+  go("/new/key");
+  await vi.waitFor(() => expect(box.textContent).toContain("查看恢复密钥"));
+  (box.querySelector(".id-stack .btn.primary") as HTMLElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".id-key")).not.toBeNull());
+  const key = box.querySelector(".id-key")?.textContent ?? "";
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "下一步")?.click();
+  await vi.waitFor(() => expect(box.querySelector('input[autocomplete="current-password"]')).not.toBeNull());
+  (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
+  box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(at().path).toBe("/event"));
 });
 
 test("a page opened at its address, as the page loads, begins its visit: 新建身份's form is there", async () => {
