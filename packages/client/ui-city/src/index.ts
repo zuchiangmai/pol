@@ -19,11 +19,6 @@
 // is here, in the row (dsh's interface adapter): the city index and other
 // cities' sites (fetch), this site's storage, and loading the page again at
 // another city's address.
-//
-// For the shell's pages still drawn by hand until P2 rewrites them (ui-desk,
-// ui-identity, ui-notes), the service keeps `page`, `status`, `label`,
-// `shown`, `about` and `waits` (chrome.ts), and says `ui-city/standing` and
-// `ui-city/named`; they go with chrome.ts once those pages are React.
 
 import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
@@ -38,13 +33,9 @@ import {
   type SyncService,
 } from "@pol/device";
 import { type CityNow, type SlotScopeAdapter, type StandardSourceBinding, sourceOf } from "@pol/ui";
-import { domain } from "@pol/ui/words";
 import type {} from "@pol/ui-layout";
-import { backTitle } from "@pol/ui-layout/back";
-import type { ArtName } from "@pol/ui-theme/art";
 import { ROLE_TYPE } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { type Child, type CityStatus, pageOf, sigilOf, statusOf } from "./chrome.ts";
 import { cameFrom, cityAtSite, knownCities, originOf, readCityAbout, searchCities } from "./cities.ts";
 import * as client from "./client/index.ts";
 import type { CityModel } from "./model.ts";
@@ -57,15 +48,10 @@ declare module "cordis" {
     uiCity: UiCityService;
   }
   interface Events {
-    /** How the person stands in the city changed: an office came or went, a join was signed or let in. */
-    "ui-city/standing"(): void;
-    /** What the city is called or says it is changed: its own signed card was read. */
+    /** What the city is called or says it is changed: its own signed card was read (useCity reads it again). */
     "ui-city/named"(): void;
   }
 }
-
-const tShell = domain("pol-shell");
-const tOs = domain("os");
 
 /** How the person stands in this city as the passport works it out (packages/app-passport `standing`). */
 type Standing = "none" | "visitor" | "waiting" | "resident";
@@ -117,8 +103,6 @@ export class UiCityService extends Service {
   readonly model: CityModel;
   /** The city as components read it (useCity). */
   readonly city: Source<CityNow>;
-  /** For the pages drawn by hand (chrome.ts): the word and the line as nodes, and the sheet. Goes with chrome.ts. */
-  readonly status: CityStatus;
 
   // What changes is kept in one object: a service reached through another plugin's ctx is an object derived from
   // this one, and a field set there would not be set here.
@@ -220,9 +204,9 @@ export class UiCityService extends Service {
         const passport = ctx.get("passport") as { ask(): Promise<Standing> } | undefined;
         if (!passport) return ctx.layout.go("/passport");
         m.standing = await passport.ask();
-        // The join is signed; the desktop's top reads the city again for the person's place in it, when it can.
+        // The join is signed; the city is read again for the person's place in it, when it can.
         await (ctx.get("city") as CityService | undefined)?.refresh().catch(() => undefined);
-        ctx.emit("ui-city/standing");
+        model.again();
       },
     });
     this.model = model;
@@ -230,12 +214,10 @@ export class UiCityService extends Service {
     for (const event of ["sync/status", "link/state", "places/changed", "city/changed", "keys/loaded", "locale/change"] as const) {
       ctx.on(event, () => model.again());
     }
-    this.status = statusOf(model.sources.mark, model.open, model.need, () => tOs("有新消息"));
     // The way to the city's host on the page's root (<html data-link>, and data-held while the queue is held: the
-    // directory lacks the person's identity), for what only needs a style and is not rewritten yet: @pol/ui-kit's
-    // Unsent (未发送 or 正在发送) and the buttons still marked `net` (app-kit's data trees, ui-identity), which say
-    // 要联网 while the city cannot be reached (apps/web city.css). The React parts read useLink. This goes once those
-    // read useLink too. Each write only when it changes something: sync/status comes many times a second.
+    // directory lacks the person's identity), for the one part that only needs a style: @pol/ui-kit's Unsent, which
+    // says 未发送 or 正在发送 on a record (apps/web city.css). The city's own parts read useLink. This goes once Unsent
+    // reads useLink too. Each write only when it changes something: sync/status comes many times a second.
     const linked = (): void => {
       if (typeof document === "undefined") return;
       const status = (ctx.get("sync") as SyncService | undefined)?.status();
@@ -254,9 +236,8 @@ export class UiCityService extends Service {
     // The city's sheet and the factories other pages draw (client/).
     ctx.plugin(client);
 
-    // How the person stands here, read again when the person or the city's governance records change: the sheet and
-    // the desktop's top say it again when it changed, and the desktop is drawn again when an office came or went, so
-    // the tiles for it come and go while it is open (ui-desk listens to ui-city/standing).
+    // How the person stands here, read again when the person or the city's governance records change: the city's
+    // mark, the desktop's city button and the sheet say it again when it changed (the desktop's tiles follow useCity).
     const readOffices = async (): Promise<string | undefined> => {
       const did = (ctx.get("keys") as KeyService | undefined)?.did();
       const store = ctx.get("store") as RecordClient | undefined;
@@ -286,7 +267,6 @@ export class UiCityService extends Service {
       if (now === m.standing && !moved) return;
       m.standing = now;
       model.again();
-      ctx.emit("ui-city/standing");
     };
     // Once the records that are arriving together have arrived: a city's chain comes in many governance records at a time.
     let soon: ReturnType<typeof setTimeout> | undefined;
@@ -339,53 +319,16 @@ export class UiCityService extends Service {
       m.about = about;
       // The page's cities keep what each one is called (zumind 0157); the page's own city is also kept for the next start.
       places()?.note(city, { ...(m.shown ? { name: m.shown } : {}), ...(m.about ? { about: m.about } : {}) });
+      model.again();
+      ctx.emit("ui-city/named");
       if (config.other) return;
       try {
         site?.setItem(CITY_KEPT, JSON.stringify({ did: city, name: m.shown || undefined, about: m.about || undefined }));
       } catch {
         // no storage: read again next time
       }
-      model.again();
-      ctx.emit("ui-city/named");
     };
     void confirm().catch((err: unknown) => ctx.logger("city").warn(err));
-  }
-
-  /** The city's name as the shell says it, in the person's words when the city has no name. */
-  label(): string {
-    return this.m.shown || tShell("本城");
-  }
-
-  /** The city's name as the shell shows it: empty while the city has none. */
-  shown(): string {
-    return this.m.shown;
-  }
-
-  /** What the city says it is; empty when it says nothing. */
-  about(): string {
-    return this.m.about;
-  }
-
-  /** The person has asked to join this city and is not admitted yet. */
-  waits(): boolean {
-    return this.m.standing === "waiting" && (this.ctx.get("city", false) as CityService | undefined)?.now().resident !== true;
-  }
-
-  /** For the pages drawn by hand: a page the desktop opens, under V0.2's bar, the city's line at the top of its body (chrome.ts). */
-  page(title: string, art: ArtName, ...children: Child[]): HTMLElement {
-    const layout = this.ctx.layout;
-    return pageOf(
-      {
-        backTitle: () => backTitle(layout.panelInfo.getSnapshot()),
-        back: () => layout.back(),
-        cityName: () => this.label(),
-        citySigil: (size) => sigilOf(this.did, size),
-        status: this.status,
-      },
-      title,
-      art,
-      ...children,
-    );
   }
 }
 

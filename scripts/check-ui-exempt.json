@@ -15,18 +15,6 @@
     "why": "落地页：V0.2 的降落动画，不用框架（计划第四节 4，长期例外），P1 时看放在载体还是自己的包"
   },
   {
-    "file": "packages/client/ui-city/src/chrome.ts",
-    "rule": "hand-dom",
-    "why": "过渡：ui-desk、ui-identity、ui-notes 还手写的页用的 DOM 帮手（h、sprite）和 V0.2 的页面框（pageOf，经服务的 page、status），从城的模型画；城自己的部分已是 React（client/）。这三个包重写完，删这个文件和这一行",
-    "was": ["packages/client/ui-city/src/", "apps/web/src/city-status.ts", "apps/web/src/main.ts"]
-  },
-  {
-    "file": "packages/client/ui-city/src/chrome.ts",
-    "rule": "render-view",
-    "why": "过渡：还手写的页（ui-desk、ui-identity、ui-notes）用的徽记 sigilOf 由 renderView 画；城自己的部分用部件库的 Sigil。这三个包重写完，随 chrome.ts 删",
-    "was": "apps/web/src/main.ts"
-  },
-  {
     "file": "packages/client/ui-identity/src/",
     "rule": "hand-dom",
     "why": "身份各页（欢迎和延续、新建、接收和扫码、找回、交出、连接、登录、「我」、保存恢复密钥的卡片）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「身份」用 React 重写",
