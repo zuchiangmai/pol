@@ -446,7 +446,7 @@ const randomPair = (): Style => {
   };
 };
 
-/* 挑人：记录员从报了名、签了到的人、这座城的居民里挑（pol：还没有友人、待领签证），最多 8 个；
+/* 挑人：记录员从报了名、签了到的人、这座城的居民里挑（pol：没有友人，还没有待领签证），最多 8 个；
    报名：主办把人加进名单（guests），自己报了名的只标一个「已报名」；多一块批量加：贴一串名字，找得到的一次加进去，找不到的列出来。
    列出来的照 lib/people.ts：已在名单上的在前、最多 30 个，重名的名字后面带灰的身份号前几位 */
 function People({ k, close, id, which }: Props & { readonly id: string; readonly which: "crew" | "guests" }): ReactNode {
