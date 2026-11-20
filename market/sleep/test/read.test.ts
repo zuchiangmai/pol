@@ -15,7 +15,7 @@ import { columnsOf, open } from "../src/client/lib/sqlite.ts";
 const MIN = 60_000;
 
 /** A zip of `files`, each stored or deflated, as an export's would be (no checksums: the reader does not read them). */
-function zip(files: readonly { readonly name: string; readonly bytes: Uint8Array; readonly deflate?: boolean }[]): Uint8Array {
+function zip(files: readonly { readonly name: string; readonly bytes: Uint8Array; readonly deflate?: boolean }[]): Uint8Array<ArrayBuffer> {
   const parts: Uint8Array[] = [];
   const dir: Uint8Array[] = [];
   let at = 0;

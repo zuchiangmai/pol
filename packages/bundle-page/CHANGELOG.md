@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.12 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/sleep/client`（睡眠的界面插件）：名册装上睡眠时在它旁边加界面那一行。
+
 ## 0.1.11 — 2026-11-21
 
 - 加一行 `app-passport-ui`（`@pol/app-passport/client`，护照的界面插件），模块表加同名一项：设备的 `app-passport` 交出模型以后它起来，把本子登记进 `main`。

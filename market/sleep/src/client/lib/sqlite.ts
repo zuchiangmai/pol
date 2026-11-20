@@ -25,7 +25,7 @@ interface Columns {
   readonly defaults: SqlValue[];
 }
 
-const MAGIC = "SQLite format 3\0";
+const MAGIC = "SQLite format 3\u0000";
 
 /* 记录头里的 varint 和页上的一样，只是在一段单独的字节上 */
 function varintAt(bytes: Uint8Array, p: number): [number, number] {
