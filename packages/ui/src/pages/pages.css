@@ -1,0 +1,22 @@
+/* The shell's way back on a page drawn from someone else's data (index.tsx: a resident's page, /@name): the design's
+   crumb, not a browser-blue link. In the layer parts (@pol/ui-theme tokens.css), as when it was the shell's. */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  /* The shell's way back on a page an app fills: the design's crumb, not a browser-blue link. */
+  a.back {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 0.82rem;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  a.back:hover {
+    color: var(--ink);
+  }
+  a.back svg {
+    width: 14px;
+    height: 14px;
+  }
+}

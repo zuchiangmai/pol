@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.113 — 2026-11-21
+
+- 随 pol 来的视图开的弹纸（`os.sheet`）升起来的样子搬进 `src/sheet-host.css`，由 `sheet-host.tsx` 引入；一个居民的页（`/@名字`）上返回的一行（`a.back`）搬进 `src/pages/pages.css`。都在层叠层 `parts`，原来在 `apps/web` 的 `style.css`。
+
 ## 0.1.112 — 2026-11-21
 
 - 外壳登记的页（等新版本的一行、应用的数据树页）画设计的 `.tag`、`.acts`、`.btn`：`pages/index.tsx` 引入 `@pol/ui-kit/kiln.css`。

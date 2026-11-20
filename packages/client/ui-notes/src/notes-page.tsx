@@ -17,6 +17,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { NotesProps } from "./face.ts";
 import type { NoteRow } from "./notes.ts";
 import "@pol/ui-kit/kiln.css";
+import "./notes.css";
 
 type T = NotesProps["t"];
 

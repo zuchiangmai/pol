@@ -23,7 +23,7 @@ market/<应用>/
     client/
       index.ts        界面插件：只导出 inject、apply
       page.tsx        只拿 props 的组件
-      <应用>.css       样式，照原来的
+      <应用>.css       这个应用自己的样式，由 page.tsx import（不进层叠层）
   test/
 ```
 
@@ -135,7 +135,7 @@ export function apply(ctx: Context): void {
 
 1. **写 `src/model.ts`**：模型的源、动作、留出的位置的类型，和 `declare module "cordis"` 里的 `"model.<应用>"`。样板：`market/bulletin/src/model.ts`、`market/clock/src/model.ts`。
 2. **模型**：把「同步读法加 `watch`」改成源（`cell`），重读只读本机；删掉 `definePage` 数据页。`ctx.views.show` 交出模型。样板：`market/bulletin/src/board.ts`、`market/clock/src/log.ts`。
-3. **界面**：在 `src/client/` 里写成只拿 props 的 `.tsx`，`index.ts` 导出 `inject`、`apply`。标签、类名、文案照原来的；`os.sheet(html)` 和 `flows.js` 改成部件；`useTick`、`useFacts` 改成钩子；浏览器能力搬进 `apply`；样式文件原样搬过来；在 `packages/bundle-page/src/modules.ts` 加一行。样板：`market/bulletin/src/client/`、`market/clock/src/client/`。
+3. **界面**：在 `src/client/` 里写成只拿 props 的 `.tsx`，`index.ts` 导出 `inject`、`apply`。标签、类名、文案照原来的；`os.sheet(html)` 和 `flows.js` 改成部件；`useTick`、`useFacts` 改成钩子；浏览器能力搬进 `apply`；样式文件原样搬过来，由画它的组件 `import`，用到的共用的类从部件库引入（`import "@pol/ui-kit/kiln.css"`），不往 `apps/web` 放（标准第 27、28 条）；在 `packages/bundle-page/src/modules.ts` 加一行。样板：`market/bulletin/src/client/`、`market/clock/src/client/`。
 4. **对照**：动手之前，先用旧视图给每一屏存一份 HTML（同一份假数据），迁之后比。弹纸从拼 HTML 改成部件，结构会变，比的是字和按钮。样板：`market/*/test/screens/`。
 5. **测试**：模型的测试驱动模型；视图的测试传假的源；界面插件的测试；组合测试里装、卸各一条，断网一条。样板见上一节。
 6. **删掉**它顶替的一切，在同一件工作里：`packages/ui/src/views/<应用>/` 和它的测试、`packages/app-kit/src/views/<应用>.ts`（旧约定）、没人再填也没人画的位置、没人用的样式和句子，和 `scripts/check-ui-exempt.json` 里这个应用的行（这张表只许减）。删掉的名字用 `git grep` 查一遍，文档里提到的一并改；明知留下的过渡代码写明由哪一件删（标准第 26 条）。做完一段就提交。

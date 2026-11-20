@@ -1,0 +1,128 @@
+/* What the shell gives every page, in the layer parts (@pol/ui-theme tokens.css): the width of a wide page, the
+   route announcer's hidden text, the box of an app that fills the window and its way home, the kernel's own dialog
+   (packages/device confirm.ts, opened on <body>), and the small classes the shell's pages share (.muted, .mono, .row,
+   .ok, .bad). The frame puts them on the page (frame.tsx), so a page needs no import for them. */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  .muted {
+    color: var(--muted);
+  }
+  .mono {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+  }
+  .row {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin: 0.75rem 0;
+  }
+  .ok {
+    color: var(--accent);
+  }
+  .bad {
+    color: #c0392b;
+  }
+
+  /* The workshop and settings use the design's full width (apps/web/design/kiln-ui.html): the layout marks such a page
+     (packages/client/ui-layout frame.tsx). */
+  #app:has(.pol-page[data-wide]) {
+    max-width: 72rem;
+  }
+
+  /* Heard by screen readers, not seen: the route announcer. */
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* The kernel's confirm dialog (packages/device/src/confirm.ts), as the design's .confirm card; its buttons are the
+     design's (@pol/ui-kit kiln.css). */
+  dialog.pol-confirm {
+    width: min(360px, 92vw);
+    border: 0;
+    border-radius: 16px;
+    padding: 22px;
+    background: var(--ui-raised);
+    color: var(--ui-ink);
+    box-shadow:
+      0 24px 64px rgb(8 16 28 / 24%),
+      0 0 0 1px color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  }
+  dialog.pol-confirm::backdrop {
+    background: var(--ui-overlay, rgb(8 16 28 / 38%));
+  }
+  dialog.pol-confirm p {
+    margin: 0 0 18px;
+    line-height: 1.6;
+  }
+  dialog.pol-confirm h4 {
+    margin: 0 0 14px;
+    font-size: 16px;
+  }
+  dialog.pol-confirm dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 16px;
+    margin: 0 0 14px;
+    font-size: 13px;
+  }
+  dialog.pol-confirm dt {
+    color: var(--ui-muted);
+  }
+  dialog.pol-confirm dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  dialog.pol-confirm small {
+    display: block;
+    margin: 0 0 18px;
+    color: var(--ui-muted);
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+  }
+  dialog.pol-confirm .foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* A full-window app (V0.2's .frame): it covers the page and brings its own way home (.home). The container named
+     app is what an app's wide-screen rules ask about (@container app). */
+  .frame {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    overflow: auto;
+    container: app / inline-size;
+    overscroll-behavior: contain;
+    background: var(--bg);
+  }
+  .home {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .home svg {
+    width: 22px;
+    height: 22px;
+  }
+  .home.ghost {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: inherit;
+  }
+}

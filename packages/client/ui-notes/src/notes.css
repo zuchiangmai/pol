@@ -1,0 +1,23 @@
+/* 日志's list of notes (notes-page.tsx): one record a row, with its time and, at the end, the word when it waits or
+   was not kept (.unsent, .unkept: @pol/ui-city). In the layer parts (@pol/ui-theme tokens.css), as when they were the
+   shell's. */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  ul.records {
+    list-style: none;
+    padding: 0;
+  }
+  ul.records li {
+    border-top: 1px solid var(--line);
+    padding: 0.75rem 0;
+  }
+
+  /* Under a record in a list: its time, and at the end a word when it waits or was not kept (city.css). */
+  ul.records li .meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+  }
+}

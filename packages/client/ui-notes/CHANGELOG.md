@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-21
+
+- 日志一行一条的列表（`ul.records`）的样式搬进 `src/notes.css`，由 `notes-page.tsx` 引入，层叠层 `parts`；原来在 `apps/web` 的 `style.css`。
+
 ## 0.1.2 — 2026-11-21
 
 - 日志和找不到的页的按钮是设计的 `.btn`、`.acts`：两页引入 `@pol/ui-kit/kiln.css`。

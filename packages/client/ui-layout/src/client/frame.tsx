@@ -5,10 +5,11 @@
 // ctx.layout's (entriesAt); the frame draws the first one registered.
 //
 // dsh's frame has three columns and a session title; pol's page is one column
-// (V0.2's look; the page's element defaults are base.css beside this file),
-// so what is kept of dsh is the split of the work: the frame owns the main
-// area and the overlay and subscribes
-// only to where the page is and which pages there are; the page's name goes
+// (V0.2's look; the page's element defaults are base.css beside this file,
+// what the shell gives every page is shell.css, and the kernel's dialog's
+// buttons are the design's, @pol/ui-kit kiln.css), so what is kept of dsh is
+// the split of the work: the frame owns the main area and the overlay and
+// subscribes only to where the page is and which pages there are; the page's name goes
 // in the tab from a component of its own beside it (dsh's DocumentTitle), so
 // what only the name reads draws only that. pol's own, because dsh moves
 // between panels without a history: once a move's page has drawn (layout
@@ -23,6 +24,7 @@ import type { Drawn, PanelInfo } from "../index.ts";
 import { documentTitle } from "../routes.ts";
 import "@pol/ui-kit/kiln.css";
 import "./base.css";
+import "./shell.css";
 import "./frame.css";
 
 /** What the layout row hands its frame (client/index.ts). */

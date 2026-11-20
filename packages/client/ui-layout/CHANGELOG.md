@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.7 — 2026-11-21
+
+- 外壳给每一页的样式搬进 `src/client/shell.css`（层叠层 `parts`，框架引入）：宽页的宽度、读屏用的隐藏字、铺满窗口的应用的框 `.frame` 和回桌面的钮 `.home`、内核的确认框、`.muted`、`.mono`、`.row`、`.ok`、`.bad`。原来在 `apps/web` 的 `style.css`。
+
 ## 0.1.6 — 2026-11-21
 
 - 框架引入 `@pol/ui-kit/kiln.css`：内核的确认框（`packages/device` 的 `confirm.ts`）的按钮是设计的 `.btn`。

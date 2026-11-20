@@ -1,0 +1,63 @@
+/* A sheet a view that came with pol opens with HTML (os.sheet; sheet-host.tsx puts it on the page in a box of V0.2's,
+   .dom-view.v02): from the bottom on a phone, floating in the middle on a wide screen, rising in as it opens. V0.2's
+   own rules for it (v02/style.css) are outside any layer and win over these where both say something; these give it
+   the rise. In the layer parts (@pol/ui-theme tokens.css). */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  .sheet-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .sheet {
+    position: relative;
+    background: var(--bg);
+    width: min(520px, 100%);
+    max-height: 88dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 28px 28px 0 0;
+    padding: 30px 22px calc(22px + env(safe-area-inset-bottom, 0px));
+    animation: sheet-in 0.22s ease-out;
+  }
+  .sheet::before {
+    content: "";
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    width: 36px;
+    height: 5px;
+    margin-left: -18px;
+    border-radius: 3px;
+    background: var(--line);
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(24px);
+      opacity: 0.6;
+    }
+  }
+  @media (min-width: 760px) and (min-height: 560px) {
+    .sheet-wrap {
+      align-items: center;
+      padding: 24px;
+    }
+    .sheet {
+      border-radius: 24px;
+      max-height: 84vh;
+      padding: 26px 24px 22px;
+    }
+    .sheet::before {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sheet {
+      animation: none;
+    }
+  }
+}

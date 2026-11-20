@@ -3,9 +3,11 @@
 // `shell.overlay` each. The sheet's DOM is made by whoever opens it and kept
 // by them; the component only puts that node on the page and takes it off,
 // so a redraw loses nothing typed into it. Its look is V0.2's (.sheet-wrap,
-// held inside .v02), so it stands in a layer of that name that takes no box.
+// held inside .v02; and how it rises, sheet-host.css), so it stands in a
+// layer of that name that takes no box.
 
 import { type ReactNode, useLayoutEffect, useRef } from "react";
+import "./sheet-host.css";
 
 /** One sheet: its node, and what to do the first time the node is on the page. */
 export interface SheetFace {

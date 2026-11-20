@@ -7,3 +7,13 @@
   margin: 0;
   padding: 0;
 }
+
+/* In the layer parts (@pol/ui-theme tokens.css), as when it was the shell's. */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  /* A language written right to left (<html dir="rtl">, packages/ui words.ts): the bar's arrow back turns round. */
+  [dir="rtl"] .v2bar > .sq svg {
+    transform: scaleX(-1);
+  }
+}
