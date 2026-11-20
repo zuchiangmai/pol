@@ -118,7 +118,11 @@ async function device(own: City, shown: City, me: Person, more: object = {}): Pr
 const places = (app: App): PlacesService => app.ctx.get("places") as PlacesService;
 
 /** Writes a record as a plugin granted its type (`name` names the plugin, as a row would). */
-async function write(app: App, input: { type: string; key: string; to?: string; body: Record<string, string> }, name = "tester"): Promise<Header> {
+async function write(
+  app: App,
+  input: { type: string; key: string; to?: string; body: Record<string, string> },
+  name = "tester",
+): Promise<Header> {
   let out!: Promise<Header>;
   await app.ctx.intercept("keys", { types: [input.type] }).plugin({
     name,
@@ -260,7 +264,12 @@ test("with no network at all, the device starts with the cities it kept; once th
     const app = await device(a, a, me, { key });
     expect(Date.now() - started).toBeLessThan(5_000);
     await vi.waitFor(() => expect(places(app).syncOf(b.did)).toBeDefined(), { timeout: 10_000 });
-    expect(places(app).list().map((p) => p.did).sort()).toEqual([a.did, b.did].sort());
+    expect(
+      places(app)
+        .list()
+        .map((p) => p.did)
+        .sort(),
+    ).toEqual([a.did, b.did].sort());
     // Written with no network: it waits on this device.
     await write(app, { type: "pol/note", key: "later", to: b.did, body: { text: "乙" } });
     expect(places(app).get(b.did)?.pending).toBe(1);
@@ -297,7 +306,11 @@ test("a city that moves to another host is followed: the directory names the new
   await submitOperation(
     directory,
     b.did,
-    await updateOperation(last, { services: { pol: { type: "city", endpoint: moved } } }, rotationKey("p256", fromHex(keys.rotation.secret))),
+    await updateOperation(
+      last,
+      { services: { pol: { type: "city", endpoint: moved } } },
+      rotationKey("p256", fromHex(keys.rotation.secret)),
+    ),
   );
   const b2 = await city("乙城", port, b.data);
   expect(b2.did).toBe(b.did);

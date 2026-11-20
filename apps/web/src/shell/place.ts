@@ -26,7 +26,7 @@ export interface ShownCity {
 export interface WhereOptions {
   readonly directory: string;
   readonly dev: boolean;
-  readonly storage?: Pick<Storage, "getItem" | "setItem">;
+  readonly storage?: Pick<Storage, "getItem" | "setItem"> | undefined;
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
 }
@@ -42,12 +42,15 @@ export async function shownCity(path: string, own: string, options: WhereOptions
   const kept: KeptCity[] = readPlaces(options.storage, PLACES_KEY);
   const did = named.ref.startsWith("did:")
     ? named.ref
-    : (kept.find((c) => c.handle === named.ref)?.did ?? (await didOfRef(named.ref, { dev: options.dev, ...(options.fetch ? { fetch: options.fetch } : {}) })));
+    : (kept.find((c) => c.handle === named.ref)?.did ??
+      (await didOfRef(named.ref, { dev: options.dev, ...(options.fetch ? { fetch: options.fetch } : {}) })));
   if (did === undefined || did === own) return undefined;
   const before = kept.find((c) => c.did === did);
   const waited = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), options.timeoutMs ?? 4000));
   const found = await Promise.race([
-    findCity(did, { directory: options.directory, dev: options.dev, ...(options.fetch ? { fetch: options.fetch } : {}) }).catch(() => undefined),
+    findCity(did, { directory: options.directory, dev: options.dev, ...(options.fetch ? { fetch: options.fetch } : {}) }).catch(
+      () => undefined,
+    ),
     waited,
   ]);
   const host = found?.host ?? before?.host;

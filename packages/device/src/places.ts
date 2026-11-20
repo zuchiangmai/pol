@@ -267,7 +267,8 @@ export class PlacesService extends Service {
     this.config = config;
     this.resolver = new DidResolver({ directory: config.directory, dev: config.dev, refreshMs: 0 });
     this.s.kept = readPlaces(storage(), config.key);
-    for (const did of [this.own, this.shown]) if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: Date.now() });
+    for (const did of [this.own, this.shown])
+      if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: Date.now() });
     // The shown city is looked at from now on.
     if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: Date.now() } : c));
     this.save();

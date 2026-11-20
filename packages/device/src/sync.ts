@@ -413,12 +413,12 @@ export class SyncService extends Service {
         .refused()
         .filter(({ entry }) => this.carries(entry.header.to, true))
         .map(({ entry, word }) => ({
-        cid: entry.id,
-        type: entry.header.type,
-        key: entry.header.key,
-        at: Number(entry.header.at),
-        word,
-      })),
+          cid: entry.id,
+          type: entry.header.type,
+          key: entry.header.key,
+          at: Number(entry.header.at),
+          word,
+        })),
       cut: runs.filter((run) => run.cut).map((run) => run.set),
     };
   }

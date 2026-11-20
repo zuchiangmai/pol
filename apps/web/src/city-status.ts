@@ -20,7 +20,7 @@
 import type { SyncStatus } from "@pol/device";
 import { clockOpts, domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
-import { type FoundCity, type KnownCity, originOf } from "./shell/cities.ts";
+import { type FoundCity, originOf } from "./shell/cities.ts";
 
 const tShell = domain("pol-shell");
 const tPassport = domain("passport");
@@ -90,6 +90,18 @@ export function lineOf(
  * The cities the sheet lists to switch to (shell/cities.ts), as V0.2's switcher did: this one with how the person
  * stands in it, the other cities' sites this device knows, and a way to find another by its name or its address.
  */
+/** Another city this device keeps (ctx.places, zumind 0157), as the sheet lists it. */
+export interface OtherCity {
+  readonly did: string;
+  readonly name: string;
+  /** How the person stands there (协调者, 居民, 待准入, 参观…), when known. */
+  readonly role?: string;
+  /** Something new there since the person last looked. */
+  readonly fresh?: boolean;
+  /** The person lives there or waits to: it leaves the list only when they leave the city. */
+  readonly member?: boolean;
+}
+
 export interface CityPlaces {
   /** This city's DID. */
   here(): string;
@@ -99,18 +111,20 @@ export interface CityPlaces {
   visiting(): boolean;
   /** The person has asked to join and a coordinator has not admitted them yet. */
   waiting(): boolean;
-  /** The other cities' sites this device knows, newest first. */
-  known(): readonly KnownCity[];
+  /** The other cities this device keeps, in the order of the city list. */
+  known(): readonly OtherCity[];
+  /** Something new in a city the person is not looking at. */
+  fresh(): boolean;
   sigil(did: string, size: number): Node;
-  /** Goes to a city's site. */
-  go(origin: string): void;
+  /** Shows a city on this page. */
+  go(did: string): void;
   /** Goes to the city at a typed address; resolves to false when the address is no city's site. */
   add(address: string): Promise<boolean>;
   /** The cities the city index finds for a name, best first; undefined when the index cannot be reached. */
   search(q: string): Promise<readonly FoundCity[] | undefined>;
   /** Goes to a city the index found. */
   pick(found: FoundCity): void;
-  forget(origin: string): void;
+  forget(did: string): void;
   /** Asks to join this city: signs the join. Resolves once it is signed; fails with what to say when it cannot be. */
   apply(): Promise<void>;
 }
@@ -247,20 +261,27 @@ export function mountCityStatus(
     hereRow.append(city.sigil(32), nameOf(), ...(role ? [el("span", "chip", role)] : []), el("span", "city-check", "✓"));
     here.append(hereRow);
     list.append(here);
+    // The other cities kept here, as V0.2 listed them: how the person stands in each, a dot where something is new.
+    // Only a city the person merely visited leaves the list with ×; one they live in or wait for stays until they leave it.
     for (const other of places.known()) {
       const li = el("li", "");
       const pick = el("button", "city-pick");
       pick.type = "button";
-      pick.append(places.sigil(other.did, 32), el("span", "grow", other.name), el("span", "city-site", new URL(other.origin).host));
-      pick.onclick = () => places.go(other.origin);
-      const drop = el("button", "link city-drop", "×");
-      drop.type = "button";
-      drop.setAttribute("aria-label", tOs("从列表中移除 {name}", { name: other.name }));
-      drop.onclick = () => {
-        places.forget(other.origin);
-        li.remove();
-      };
-      li.append(pick, drop);
+      const name = el("span", "grow", other.name);
+      if (other.fresh) name.append(el("i", "city-fresh"));
+      pick.append(places.sigil(other.did, 32), name, ...(other.role ? [el("span", "chip", other.role)] : []));
+      pick.onclick = () => places.go(other.did);
+      li.append(pick);
+      if (!other.member) {
+        const drop = el("button", "link city-drop", "×");
+        drop.type = "button";
+        drop.setAttribute("aria-label", tOs("从列表中移除 {name}", { name: other.name }));
+        drop.onclick = () => {
+          places.forget(other.did);
+          li.remove();
+        };
+        li.append(drop);
+      }
       list.append(li);
     }
     // Another city, by its name (the city index finds it as it is typed) or by its site's address.
@@ -405,7 +426,8 @@ export function mountCityStatus(
         draw();
       }, 1600);
     }
-    const word = wordOf(status, waited);
+    // With nothing to say of this city, a dot says that another city has something new (zumind 0157).
+    const word = wordOf(status, waited) ?? (places?.fresh() ? { text: "", tone: "dot" } : undefined);
     for (const node of words) {
       if (left(words, node)) continue;
       const hidden = word === undefined;
@@ -414,6 +436,8 @@ export function mountCityStatus(
       if (node.hidden !== hidden) node.hidden = hidden;
       if (node.textContent !== text) node.textContent = text;
       if (node.className !== className) node.className = className;
+      if (word?.tone === "dot") node.setAttribute("aria-label", tOs("有新消息"));
+      else node.removeAttribute("aria-label");
     }
     const line = lineOf(status, now);
     for (const node of lines) {
@@ -436,6 +460,7 @@ export function mountCityStatus(
 
   ctx.on("sync/status", draw);
   ctx.on("link/state", draw);
+  ctx.on("places/changed", draw);
   // A button that needs the city's answer is not pressed while the city cannot be reached.
   document.addEventListener(
     "click",

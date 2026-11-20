@@ -487,7 +487,14 @@ export class RecordClient extends Service implements AppFacing {
     // does not write, with the person's key, to a city the page is not showing. The kernel's own rows may.
     const places = this.home.get("places");
     const caller = (this.ctx as { fiber?: { name?: unknown } }).fiber?.name;
-    if (places && places.shown !== "" && input.to !== undefined && input.to !== places.shown && typeof caller === "string" && caller.startsWith("@app/")) {
+    if (
+      places &&
+      places.shown !== "" &&
+      input.to !== undefined &&
+      input.to !== places.shown &&
+      typeof caller === "string" &&
+      caller.startsWith("@app/")
+    ) {
       throw new RecordError("deny", `${caller} runs in ${places.shown} and may not write to ${input.to}`, "应用只能写给它所在的城。");
     }
     const atPath = (this.m.paths.get(`${by}\u0000${input.type}\u0000${input.key}`) ?? []).filter(acts);

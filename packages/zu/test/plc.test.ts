@@ -116,7 +116,7 @@ describe("making a did:zu", () => {
 
     const log: AuditEntry[] = [{ did, operation: op, cid: operationCid(op), nullified: false, createdAt: "2026-11-16T00:00:00.000Z" }];
     expect(checkLog(did, log)).toEqual({ ok: true });
-    expect(readDidDocument(renderDocument(did, op), did)).toEqual({ did, keys: [zuKey], handles: ["alice.4seas.example"] });
+    expect(readDidDocument(renderDocument(did, op), did)).toEqual({ did, keys: [zuKey], handles: ["alice.4seas.example"], services: {} });
     expect(keyHistory(did, log).identity.keys).toEqual([zuKey]);
   });
 
