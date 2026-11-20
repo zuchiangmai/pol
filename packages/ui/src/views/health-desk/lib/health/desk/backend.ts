@@ -1,4 +1,4 @@
-/* 服务台连的后端（协议 4）：和健康同一个（@pol/app-kit/views/health-backend），开发构建也是它；
+/* 服务台连的后端（协议 4）：和健康同一个（@pol/app-kit/views/health-backend，按页面所在的网站选），开发构建也是它；
    本机联调可用 VITE_HEALTH_BACKEND 改。后端只回应它 CORS 名单里的来源。 */
 import { HEALTH_BACKEND } from "@pol/app-kit/views/health-backend";
 import type { Net } from "./desk.ts";

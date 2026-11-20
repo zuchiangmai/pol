@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.55 — 2026-11-20
+
+- `views/health-backend`：健康后端按页面所在的网站选：`zuchiangmai.com`、`www.zuchiangmai.com` 连 `https://api-health.4seas.xyz`，别的网站（预览站、本机）连 `https://api-dev-health.4seas.xyz`（`healthBackendFor`）。原来的 `api-dev-mirobody.4seas.xyz` 已停用。
+
 ## 0.1.54 — 2026-11-20
 
 - `Source`、`cell`、`Model`、`Tile`、`isSource`、`isModel`（`src/source.ts`，也从 `@pol/app-kit/source` 单独出）：模型交给界面的源，两次变化之间是同一个引用；隔间里能用。`ctx.city` 多了 `settled`（只读本机）。测试设备多了 `model(名字)`、`settle()`，能驱动模型。删掉 `views/bulletin`、`views/clock` 两份旧约定（P0b，zumind 0160）。

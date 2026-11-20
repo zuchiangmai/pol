@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.76 — 2026-11-20
+
+- 健康、健康服务台：后端按页面所在的网站选（`@pol/app-kit/views/health-backend`），zuchiangmai.com 连正式后端，别的网站连开发后端；`VITE_HEALTH_BACKEND` 照旧能改。
+
 ## 0.1.75 — 2026-11-20
 
 - `@pol/ui/kit` 改名 `@pol/ui/helpers`（`fmt`、`withSaid`、`PAGE_VERSION`）；`Chevron` 搬到 `@pol/ui-kit/chevron`。README 和质量标准改成：界面照 dsh 式 React 和质量标准设计，V0.2 不当依据（负责人 2026-11-20）。
