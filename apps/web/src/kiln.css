@@ -1,43 +1,6 @@
 /* In the page's layers (tokens, base, parts: below every package's own rules, whatever order the sheets arrive in). */
 
 @layer tokens, base, v02, parts;
-@layer base {
-* {
-  box-sizing: border-box;
-}
-body {
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--ui);
-  font-size: 15px;
-  line-height: 1.6;
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-}
-p {
-  margin: 0;
-}
-h1,
-h2,
-h3,
-h4,
-h5 {
-  margin: 0;
-  text-wrap: balance;
-}
-button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-svg {
-  display: block;
-}
-}
 @layer parts {
 .app {
   padding: 24px 26px 30px;

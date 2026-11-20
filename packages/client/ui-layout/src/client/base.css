@@ -1,0 +1,109 @@
+/* The page's element defaults (layer base): what every page of the device stands on, the workshop design's
+   (apps/web/design/kiln-ui.html) and then the shell's own for its pages with no class of their own (a plain button,
+   a field). They name plain elements and stay unscoped: the page's portals (popovers, sheets) and the kernel's dialog
+   open on <body>, outside the frame, and every page counts on them. In the layer, every other rule wins over them,
+   whatever order the sheets arrive in; inside V0.2's box some are put back (@pol/ui v02.css, layer v02). The frame
+   puts them on the page (frame.tsx). */
+@layer tokens, base, v02, parts;
+
+@layer base {
+  /* ---- the workshop design's ---- */
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--ui);
+    font-size: 15px;
+    line-height: 1.6;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  p {
+    margin: 0;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5 {
+    margin: 0;
+    text-wrap: balance;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  svg {
+    display: block;
+  }
+
+  /* ---- the shell's ---- */
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  main {
+    max-width: 40rem;
+    margin: 0 auto;
+    padding: 2rem 1rem 4rem;
+  }
+  h1 {
+    font-size: 1.5rem;
+    margin: 0 0 1.5rem;
+  }
+  h2 {
+    font-size: 1rem;
+    margin: 2rem 0 0.75rem;
+  }
+  p {
+    line-height: 1.6;
+  }
+  /* The shell's own buttons: unclassed, or .quiet. An app's buttons carry the design's classes (.btn, .chip …) and
+     keep the design's plain button (above). */
+  button:not([class]),
+  button.quiet {
+    font: inherit;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--bg);
+    cursor: pointer;
+  }
+  button.quiet {
+    background: transparent;
+    color: var(--accent);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  input,
+  textarea {
+    font: inherit;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: transparent;
+    color: inherit;
+  }
+
+  /* On a phone, Safari zooms the whole page in when a field whose text is under 16px takes the focus, and leaves it
+     zoomed in. The shell's own pages set some fields smaller (the workshop's search); on a touch screen a field's text
+     is never under 16px. V0.2's views are left as they are: their fields are 16px already. */
+  @media (hover: none) and (pointer: coarse) {
+    :is(input, textarea, select):not(.v02 *) {
+      font-size: max(16px, 1em) !important;
+    }
+  }
+}

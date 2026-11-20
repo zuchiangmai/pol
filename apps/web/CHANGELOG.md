@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.66 — 2026-11-21
+
+- `kiln.css`、`style.css` 里给普通元素的底样式搬进 `@pol/ui-layout` 的 `base.css`。
+
 ## 0.6.65 — 2026-11-21
 
 - 删掉 `src/tokens.css`，`kiln.css`、`style.css` 里给 `:root` 的变量、明暗和字体也拿走：都在 `@pol/ui-theme` 的 `tokens.css` 里，由它的行引入；`index.html` 少一张样式表。
