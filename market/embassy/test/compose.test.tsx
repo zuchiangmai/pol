@@ -5,7 +5,8 @@
 // module table and its interface plugin in it; the app built as the workshop
 // takes it, installed as pol's, run in its compartment. Installed with no
 // network at all, its page opens on what this device holds; uninstalled, it
-// is gone, and its interface row with it.
+// is gone, and its interface row with it. The page is drawn at its address
+// under the layout's frame, mounted as the page mounts it.
 //
 // The city is a stand-in for the kernel's that says the person is its
 // coordinator; this device holds none of the city's records yet.
@@ -16,7 +17,6 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { appSurface } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
 import { appId, type CityView, codeCid, deviceModules, type Listing, manifestOf } from "@pol/device";
-import type { Place } from "@pol/ui";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -149,7 +149,13 @@ async function listing(name: string): Promise<Listing> {
   };
 }
 
-const place = (): Place => ({ path: "", go: () => {}, to: () => {}, home: () => {} });
+/** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
+function mounted(ctx: Context): HTMLElement {
+  const box = document.createElement("main");
+  document.body.append(box);
+  ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
+  return box;
+}
 
 test("大使馆 installed with no network: its page opens on what this device holds; uninstalled, it is gone", async () => {
   const { ctx, loader } = await start();
@@ -161,8 +167,9 @@ test("大使馆 installed with no network: its page opens on what this device ho
   expect(loader.store[`app-${embassy.id}-ui`]).toBeDefined();
   const ui = ctx.get("ui");
   await vi.waitFor(() => expect(ui?.has("embassy")).toBe(true));
-  const box = ui?.surface("embassy", place()) as HTMLElement;
-  document.body.append(box);
+  const box = mounted(ctx);
+  // An installed app's page is at its short name.
+  ctx.layout.go("/embassy");
   // The city's service says the person is its coordinator, and this device holds no record of it yet: the page waits
   // for the records rather than tell them they run no city.
   await vi.waitFor(() => expect(box.querySelector(".em-nocity .em-empty")?.textContent).toBe("正在打开…"), { timeout: 5000 });
