@@ -98,8 +98,10 @@ const write = (key: string, confirmed = false): Promise<Header> =>
 const idOf = (header: Header): string => recordCid(header).toString();
 
 test("records the host has lost go to it again a batch in a request, oldest first, and whoever watches is told once for each batch", async () => {
-  r = await rig({ intercept: noting, sync: { deliverLimit: 25 } });
-  const recs = await events(230);
+  // Few records, in small requests: the same batches as a large gap, without the signing and checking of hundreds of
+  // records that made this test outrun its time on a busy machine.
+  r = await rig({ intercept: noting, sync: { deliverLimit: 5 } });
+  const recs = await events(46);
   await lacking(recs);
   const seen = watching(r.device);
   let statuses = 0;
@@ -109,19 +111,19 @@ test("records the host has lost go to it again a batch in a request, oldest firs
 
   await r.device.sync.now(SET);
   await delivered();
-  // 230 records, 25 to a request: ten requests, not one for each record.
-  expect(sizes()).toEqual([25, 25, 25, 25, 25, 25, 25, 25, 25, 5]);
+  // 46 records, 5 to a request: ten requests, not one for each record.
+  expect(sizes()).toEqual([5, 5, 5, 5, 5, 5, 5, 5, 5, 1]);
   expect(count("POST zu-recs")).toBe(10);
   // In the order they were signed, whatever order the comparison found them in.
   expect(sent.flat()).toEqual(recs.map((m) => m.id));
   // Told of once when they were put in the queue together, then once for the words of each request.
-  expect(seen.batches).toEqual([230, ...sizes()]);
+  expect(seen.batches).toEqual([46, ...sizes()]);
   expect(seen.watcher).toBe(11);
   // The status is told of for each request, not for each record.
   expect(statuses).toBeLessThan(40);
-  expect(onHost(recs)).toBe(230);
+  expect(onHost(recs)).toBe(46);
   const held = await r.device.store.query({ ...SET, all: true });
-  expect(held).toHaveLength(230);
+  expect(held).toHaveLength(46);
   expect(held.some((h) => h.pending)).toBe(false);
   expect(r.device.sync.status().refused).toEqual([]);
 

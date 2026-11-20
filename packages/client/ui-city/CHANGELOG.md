@@ -2,17 +2,22 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.6 — 2026-11-21
+## 0.1.7 — 2026-11-21
 
 - 一条记录等着什么（`.unsent`、`.unkept`）和还标 `net` 的按钮，照 `<html data-link>`、`data-held`（这个包管）怎么说，从 `apps/web/src/city.css` 搬进 `src/client/city.css` 开头的 `parts` 层；画它们的是部件库的 `Unsent`、日志、签名记录、数据树、`ui-identity` 和升级页。
 
-## 0.1.5 — 2026-11-21
+## 0.1.6 — 2026-11-21
 
 - `city.css` 里说顶栏的样子在哪的注释改指 `@pol/ui-kit/page-bar.css`。
 
-## 0.1.4 — 2026-11-21
+## 0.1.5 — 2026-11-21
 
 - 城的面板里的按钮和标签是设计的 `.btn`、`.chip`：界面引入 `@pol/ui-kit/kiln.css`。
+
+## 0.1.4 — 2026-11-21
+
+- 删掉过渡代码：`src/chrome.ts`（`h`、`sprite`、`sigilOf`、`markOf`、`colorInto`、`statusOf`、`pageOf`）和出口 `./chrome`，服务上的 `status`、`page`、`label`、`shown`、`about`、`waits`，事件 `ui-city/standing`，豁免表里它的两行，快照 `page`。桌面、身份、便条都已改画 `city.button`、`city.bar`、`city.line`，没有包再用它们。这个提交要在 `feat/ui-identity` 合进 main 以后合。
+- 城签的名字读到以后，看别的城时也马上换上（原来只有本站的城会，别的城要等下一次变化）。
 
 ## 0.1.3 — 2026-11-21
 

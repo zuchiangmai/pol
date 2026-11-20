@@ -2,13 +2,17 @@
 
 这个包自己管版本，和别的包无关。
 
-## 0.1.38 — 2026-11-21
+## 0.1.39 — 2026-11-21
 
 - 升级页画外壳的页和顶栏（`.v2page`、`.v2bar`）：引入 `@pol/ui-kit/page-bar.css`；样式表开头的说明指到新的地方。
 
-## 0.1.37 — 2026-11-21
+## 0.1.38 — 2026-11-21
 
 - 升级页的按钮是设计的 `.btn`：页面引入 `@pol/ui-kit/kiln.css`。
+
+## 0.1.37 — 2026-11-21
+
+- 升级的引导成了自己的界面插件，照 DeepSeek Harness 的插件提供对象层服务的做法：这一行把 `guide` 提供成服务 `model.upgrade`（`guide.ts` 的 `GuideModel`、`guideModel`：快照是源 `guide`，加 `readKey`、`begin`、`setName`），`src/client/index.ts` 导出 `inject`、`apply`，把页登记进 `main`，键照旧是 `upgrade`（`GUIDE` 搬进 `guide.ts`，`device.ts` 照旧导出）。页拿钩子 `useGuide`、三个动作、标准的 `go(地址)` 和 `sub`；外面照旧包 V0.2 的盒子 `.ui-root.v02`，换语言整个重画。不再经 `ctx.views.show` 交给 React 层，不再拿 `os`，`use-guide.ts`（自己用 `useSyncExternalStore` 订阅）删掉，豁免表少两行。去的地址照旧（`/`、`/new/key`、`/receive`、`/receive/scan`、`/recover`、`/upgrade`、`/upgrade/key`），只是直接写外壳的地址，不再经旧地址换算。测试跟着改：`test/client/fake.ts` 的 `propsOf` 把假的引导做成登记给的那几样；组合测试等界面插件起来。
 
 ## 0.1.36 — 2026-11-21
 

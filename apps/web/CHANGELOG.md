@@ -2,45 +2,54 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
-## 0.6.72 — 2026-11-21
+## 0.6.75 — 2026-11-21
 
 - 工坊应用的样稿页（`design/market-ui.html`）不再链 `src/` 里已经没有的两张样式表，改由它的模块引入 `@pol/ui-theme/tokens.css` 和 `@pol/ui` 的 `src/tree/kit.css`。
 
-## 0.6.71 — 2026-11-21
+## 0.6.74 — 2026-11-21
 
 - 删掉 `src/city.css`（搬进 `@pol/ui-city`）：`src/` 不再有样式表，`index.html` 不链样式表，只留落地页内联的那一段；它给落地页那一行字补上 `line-height: 1.6`，那是原来的样式表在脚本之前就给它的，所以落地页在 React 起来之前的样子不变。
 
-## 0.6.70 — 2026-11-21
+## 0.6.73 — 2026-11-21
 
 - 删掉 `src/kit.css`：别人发布的应用的数据树的样子在 `@pol/ui` 的 `src/tree/kit.css`；`index.html` 少一张样式表。
 
-## 0.6.69 — 2026-11-21
+## 0.6.72 — 2026-11-21
 
 - 删掉 `src/desk.css`：外壳的页和顶栏的样子在 `@pol/ui-kit/page-bar.css`，手写页的盒子在 `@pol/ui` 的 `dom-page.css`，保存恢复密钥的卡片暂在 `@pol/ui-desk`；`index.html` 少一张样式表。
 
-## 0.6.68 — 2026-11-21
+## 0.6.71 — 2026-11-21
 
 - 删掉 `src/style.css`：底样式和外壳给每一页的在 `@pol/ui-layout`，弹纸在 `@pol/ui`，日志的列表在 `@pol/ui-notes`，工坊设计加的几条在 `@pol/ui-kit` 和 `@pol/app-workshop`，没人用的（`.box`、`.sheet-dim`、设置旧导航的 `.snav a`）删掉；`index.html` 少一张样式表。
 
-## 0.6.67 — 2026-11-21
+## 0.6.70 — 2026-11-21
 
 - 删掉 `src/kiln.css`：几个包共用的设计类在 `@pol/ui-kit/kiln.css`，只有工坊、出品画的在它们自己的样式里，没人画的（截图条、选择框、样例的设置页和选择行、`.count`、`.tag.gray`/`.yellow`、`.item.fold`、`textarea.code`、`.top h1`，和被 `style.css` 的同名规则盖住的 `.ok`）删掉；`index.html` 少一张样式表。
 
-## 0.6.66 — 2026-11-21
+## 0.6.69 — 2026-11-21
 
 - `kiln.css`、`style.css` 里给普通元素的底样式搬进 `@pol/ui-layout` 的 `base.css`。
 
-## 0.6.65 — 2026-11-21
+## 0.6.68 — 2026-11-21
 
 - 删掉 `src/tokens.css`，`kiln.css`、`style.css` 里给 `:root` 的变量、明暗和字体也拿走：都在 `@pol/ui-theme` 的 `tokens.css` 里，由它的行引入；`index.html` 少一张样式表。
 
-## 0.6.64 — 2026-11-21
+## 0.6.67 — 2026-11-21
 
 - `src/` 的几张样式表就地分进层叠层（`@layer tokens, base, v02, parts`）：设计变量在 `tokens`，给普通元素的底样式在 `base`，类的规则在 `parts`；各包自己的样式不在层里，所以不论样式表到达的先后都压过这些，和它们在 `index.html` 最先加载时一样。是搬进各包之前的一步，每一屏的计算样式逐项不变（对照 264 张截图）。`desk.css` 里桌面给卡片让位的一条留在层外，靠权重压过桌面自己的间距。
 
-## 0.6.63 — 2026-11-21
+## 0.6.66 — 2026-11-21
 
 - 删掉没人用的 `src/passport.css`（1511 行，护照现在画 `.ppf`、`.pf-*`，样式在 `@pol/app-passport` 里；`.pp-*` 没有任何代码再画）和 `style.css` 里同样只给 `.pp-*` 的几条，`index.html` 少一张样式表。
+
+## 0.6.65 — 2026-11-21
+
+- `city.css` 删掉类名 `net` 的规则：要联网的按钮都读 `useLink` 了。只剩记录上的「未发送」标记，靠 `<html data-link>`、`data-held`。
+
+## 0.6.63 — 2026-11-21
+
+- `desk.css` 删掉只给手写的页的盒子（`.dom-page`）的两条规则（铺满窗口、顶栏的上边距）：过渡组件 `DomPage` 已删，React 画的页由 `@pol/ui-kit` 的 `page-bar.css` 铺满窗口。
+- 测试跟着身份各页的重写改：`test/shell-words.test.ts` 不再画身份的手写页（它们的英文在 `@pol/ui-identity` 的 `test/words.test.tsx`），`test/upgrade-page.test.ts` 去掉读 `pages.ts` 源码的两条（桌面和登录通到升级页、恢复密钥回到升级页，改在 `@pol/ui-identity` 的 `test/client.test.tsx` 里经界面插件测）。
 
 ## 0.6.62 — 2026-11-21
 

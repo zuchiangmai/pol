@@ -10,10 +10,10 @@ import { Sigil } from "@pol/ui/tree";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { UpgradeGuide } from "../../src/client/index.ts";
+import { UpgradeGuide } from "../../src/client/guide.tsx";
 import type { GuideApi } from "../../src/guide.ts";
 import type { Preview } from "../../src/model.ts";
-import { fakeGuide, LOGAN, OLD_ID, OTHER_ID, preview, steps, UNDER_WAY } from "./fake.ts";
+import { fakeGuide, LOGAN, OLD_ID, OTHER_ID, preview, propsOf, steps, UNDER_WAY } from "./fake.ts";
 
 // The words are picked by the person's languages; these tests read the source words.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -47,9 +47,9 @@ async function draw(api: GuideApi, sub = ""): Promise<Drawn> {
   const root = createRoot(box);
   roots.push(root);
   const went: string[] = [];
-  const os = { go: (path: string) => void went.push(path) };
+  const go = (address: string): void => void went.push(address);
   const at = async (where: string): Promise<void> => {
-    act(() => root.render(<UpgradeGuide os={os} api={api} sub={where} />));
+    act(() => root.render(<UpgradeGuide {...propsOf(api)} go={go} sub={where} />));
     await settle();
   };
   await at(sub);
@@ -125,7 +125,7 @@ test("an empty key and a wrong one are said in the product's words, the wrong on
   field.value = "sibian-key-1:good";
   await submit(form);
   expect(fake.calls.filter((c) => c.startsWith("readKey"))).toEqual(["readKey ", "readKey sibian-key-1:goof", "readKey sibian-key-1:good"]);
-  expect(went).toEqual(["upgrade"]);
+  expect(went).toEqual(["/upgrade"]);
   expect(field.value).toBe("");
 });
 
@@ -133,12 +133,12 @@ test("the way back from the key page is 登录; from every other page, the deskt
   const key = await draw(fakeGuide(), "key");
   expect(key.box.querySelector(".v2bar .sq")?.getAttribute("aria-label")).toBe("返回");
   await click(key.box.querySelector(".v2bar .sq"));
-  expect(key.went).toEqual(["receive"]);
+  expect(key.went).toEqual(["/receive"]);
 
   const card = await draw(fakeGuide({ found: [LOGAN] }));
   expect(card.box.querySelector(".v2bar .sq")?.getAttribute("aria-label")).toBe("返回桌面");
   await click(card.box.querySelector(".v2bar .sq"));
-  expect(card.went).toEqual([""]);
+  expect(card.went).toEqual(["/"]);
 });
 
 // ------------------------------------------------------- 升级你的身份
@@ -219,7 +219,7 @@ test("an identity read from an old recovery key is the one shown, whatever else 
   expect(text(box.querySelector(".upg-name"))).toBe("bbbbbbbb…");
   expect(box.querySelector(".v2bar .sq")?.getAttribute("aria-label")).toBe("返回");
   await click(box.querySelector(".v2bar .sq"));
-  expect(went).toEqual(["upgrade/key"]);
+  expect(went).toEqual(["/upgrade/key"]);
 });
 
 test("with nothing of V0.2 in this browser the page asks for the old recovery key; until the keyring is read it draws no screen", async () => {
@@ -252,7 +252,7 @@ test("an upgrade that stopped for want of the old key, which is never kept, asks
   expect(text(box.querySelector("h2"))).toBe("输入旧版的恢复密钥");
   (box.querySelector("input") as HTMLInputElement).value = "sibian-key-1:good";
   await submit(box.querySelector("form"));
-  expect(went).toEqual(["upgrade"]);
+  expect(went).toEqual(["/upgrade"]);
   expect(text(box.querySelector("h2"))).toBe("正在迁移");
 });
 
@@ -305,11 +305,11 @@ test("a did:zu made while the page is open leads to the recovery key's three scr
   const fake = fakeGuide({ found: [LOGAN] }, { begin: (_id, f) => f.set({ old: UNDER_WAY, outcome: "new", steps: made }) });
   const first = await draw(fake);
   await click(first.box.querySelector("button.btn.primary"));
-  expect(first.went).toEqual(["new/key"]);
+  expect(first.went).toEqual(["/new/key"]);
   // The steps go on meanwhile, and the page does not ask again.
   act(() => fake.set({ steps: steps({ identity: { detail: { made: true } } }) }));
   await settle();
-  expect(first.went).toEqual(["new/key"]);
+  expect(first.went).toEqual(["/new/key"]);
 
   // Back from the key's screens, or on a later day: the page opens on the steps.
   const later = await draw(fake);
@@ -410,7 +410,7 @@ test("正在迁移: one row a step, each as it stands, the progress, and 进入�
   expect(desk.className).not.toContain("primary");
   expect(desk.disabled).toBe(false);
   await click(desk);
-  expect(went).toEqual([""]);
+  expect(went).toEqual(["/"]);
 
   // The city confirms; a row changes by itself.
   act(() =>
@@ -577,7 +577,7 @@ test("这个身份已经升级: the old identity by its name, and 登录's two w
   expect(box.querySelector("button.btn")).toBeNull();
   await click(choices[0]);
   await click(choices[1]);
-  expect(went).toEqual(["receive/scan", "recover"]);
+  expect(went).toEqual(["/receive/scan", "/recover"]);
   expect(fake.calls.filter((c) => c.startsWith("begin"))).toEqual([]);
 });
 
@@ -674,13 +674,14 @@ test("the guide follows its model in one place, asks nothing of it by opening, a
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
-  act(() => root.render(<UpgradeGuide os={{ go: () => {} }} api={fake} sub="" />));
+  const go = (): void => {};
+  act(() => root.render(<UpgradeGuide {...propsOf(fake)} go={go} sub="" />));
   await settle();
   expect(fake.followers()).toBe(1);
   // Opening the page starts nothing: the steps go on by themselves, whether it is open or not.
   expect(fake.calls).toEqual([]);
   // Moving within the page is the same guide, still following once.
-  act(() => root.render(<UpgradeGuide os={{ go: () => {} }} api={fake} sub="key" />));
+  act(() => root.render(<UpgradeGuide {...propsOf(fake)} go={go} sub="key" />));
   await settle();
   expect(fake.followers()).toBe(1);
   expect(fake.calls).toEqual([]);

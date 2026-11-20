@@ -6,12 +6,15 @@
 // and what they did is not done.
 //
 // Given props and nothing else: whether it is open (useAsking), the two ways
-// in and the close, as actions (asker.ts), and `t` for the shell's words.
+// in and the close, as actions (asker.ts), and `t` for the identity's words;
+// the welcome's line and the two ways in keep the domains they are
+// translated in.
 
 import type { EntryProps, Source } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import type { ReactNode } from "react";
+import type { Words } from "./page.tsx";
 
 /** What the ask's registration hands it (asker.ts). */
 export interface AskFace {
@@ -22,11 +25,12 @@ export interface AskFace {
   readonly login: () => void;
   /** Closed with neither. */
   readonly close: () => void;
+  readonly words: Words;
 }
 
-export type AskProps = EntryProps<"shell.overlay", AskFace, never, "pol-shell">;
+export type AskProps = EntryProps<"shell.overlay", AskFace, never, "pol-identity">;
 
-export function AskIdentity({ useAsking, make, login, close, t }: AskProps): ReactNode {
+export function AskIdentity({ useAsking, make, login, close, words, t }: AskProps): ReactNode {
   const open = useAsking((asking) => asking);
   return (
     <Sheet
@@ -34,14 +38,14 @@ export function AskIdentity({ useAsking, make, login, close, t }: AskProps): Rea
       onOpenChange={(next) => {
         if (!next) close();
       }}
-      title={t("欢迎来到本城")}
+      title={words["pol-shell"]("欢迎来到本城")}
       description={t("这台设备上还没有身份。")}
       closeLabel={t("关闭")}
       actions={
         <>
-          <Button onClick={login}>{t("登录")}</Button>
+          <Button onClick={login}>{words.kernel("登录")}</Button>
           <Button variant="primary" onClick={make}>
-            {t("新建身份")}
+            {words.kernel("新建身份")}
           </Button>
         </>
       }

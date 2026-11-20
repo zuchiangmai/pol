@@ -145,7 +145,7 @@
 
 #### 界面
 
-升级的界面是这个包自己的 React 视图（前端质量标准第 1 条），在 `src/client/`，从 `@pol/upgrade/client` 导出 `UpgradeGuide`。它是一页，地址 `/upgrade`，旧版恢复密钥在 `/upgrade/key`。这一行没有桌面图标，工坊里也不列。
+升级的界面是这个包自己的界面插件（前端质量标准第 1 条），在 `src/client/`：`@pol/upgrade/client` 导出 `inject`、`apply`，是组合包 `pol-page` 里的行 `upgrade-ui`。它是一页，地址 `/upgrade`，旧版恢复密钥在 `/upgrade/key`。这一行没有桌面图标，工坊里也不列。
 
 **交给界面的是什么。** `src/guide.ts` 的 `upgradeGuide(步骤表, { olds })`，还是「源加动作」：
 
@@ -155,9 +155,9 @@
 
 **怎么挂上去。**
 
-1. 外壳的身份插件起来时问这一行要步骤表（`packages/client/ui-identity/src/wire.ts` 的 `upgradeSteps` 调 `ctx.upgrade.model(...)`）。服务在这时做出 `guide`，交给 React 层：`ctx.views.show("upgrade", guide)`。交的是这一行自己的一个小插件，名字也叫 `upgrade`（`device.ts` 的 `GUIDE`）：React 层按「交视图的插件的名字」认页面，而这一行自己的 fiber 是按类名叫的。卸掉这一行，小插件跟着卸，页面和下面两个入口一起消失。
-2. `packages/ui/src/views/upgrade/index.ts` 只有一句登记：视图名 `upgrade`，第一次用到时才加载 `@pol/upgrade/client`。React 层的收集器只扫 `packages/ui/src/views/*/index.ts`，所以入口放在那里；这一个文件按仓库根的严格设置检查（根 `tsconfig.json` 的 `files` 点了它）。
-3. React 层画它：`packages/ui/src/pages/index.tsx` 登记地址 `/upgrade` 和 `/upgrade/key`，由 `main` 里键为 `upgrade` 的那一项画（`PageSpec.draws`）；没有这个视图时这两个地址是「找不到这一页」。视图拿到 `{ os, api, sub }`：`api` 是上面的 `guide`，`sub` 是 `""` 或 `"key"`，换页只用 `os.go`。
+1. 外壳的身份插件起来时问这一行要步骤表（`packages/client/ui-identity/src/wire.ts` 的 `upgradeSteps` 调 `ctx.upgrade.model(...)`）。服务在这时做出 `guide`，由这一行自己的一个小插件（名字叫 `upgrade`，`guide.ts` 的 `GUIDE`）提供成服务 `model.upgrade`（`guideModel`：快照是源 `guide`，加 `readKey`、`begin`、`setName` 三个动作），照 DeepSeek Harness 的插件提供对象层服务的做法。卸掉这一行，小插件跟着卸，服务没了，界面插件自己停，页面和下面两个入口一起消失。
+2. 界面插件（`src/client/index.ts`）`inject` 这个服务，把页登记进 `main`，键是 `upgrade`。页外面包一层 V0.2 的盒子 `.ui-root.v02`（页面的底样式在里面），换语言整个重画，和它还是旧视图时一样。
+3. 外壳画它：`packages/ui/src/pages/index.tsx` 登记地址 `/upgrade` 和 `/upgrade/key`，由 `main` 里键为 `upgrade` 的那一项画（`PageSpec.draws`）；没有这一项时这两个地址是「找不到这一页」。页拿到钩子 `useGuide`（快照）、三个动作、标准的 `go(地址)` 和 `sub`（`""` 或 `"key"`）。
 
 **从哪里进来。** 三处，都看 `ui.has("upgrade")`：
 
@@ -177,7 +177,7 @@
 
 新建了 did:zu（`identity` 的 `made`）而页面开着时，视图转到身份那一侧现有的恢复密钥三屏（`/new/key`），存完外壳回到 `/upgrade`。「进入桌面」一直能点，迁移在后台接着走。
 
-**规矩。** 组件只拿 props；订阅步骤表只有 `use-guide.ts` 一处；给人看的字都过 `t()`：延续页原有的句子留在 `pol-identity`，新句子在 `pol-upgrade`，V0.2 已有的词用 V0.2 的域；模型抛出来或写在某一步里的句子按 `upgrade` 域查（`packages/ui/src/v02/l10n/added.json`）。样式在 `upgrade.css`：页面、顶栏、按钮用外壳登录页的类，颜色、圆角、字体用城的变量；唯一不是变量的颜色是 Zuzalu 徽标的底色（`--upg-brand`），只用在进度和「迁移完成」的对勾上。徽标 `zuzalu.png` 原样显示，在「升级你的身份」和「迁移完成」各出现一次。动效只动 transform 和 opacity，全部写在 `prefers-reduced-motion: no-preference` 里：各块依次进来，状态变了弹一下，本人的印纹从卡片走到顶栏，重签的条数数上去，填错的密钥轻轻晃一下。
+**规矩。** 组件只拿 props；步骤表只经登记给的钩子 `useGuide` 读；给人看的字都过 `t()`：延续页原有的句子留在 `pol-identity`，新句子在 `pol-upgrade`，V0.2 已有的词用 V0.2 的域；模型抛出来或写在某一步里的句子按 `upgrade` 域查（`packages/ui/src/v02/l10n/added.json`）。样式在 `upgrade.css`：页面、顶栏、按钮用外壳登录页的类，颜色、圆角、字体用城的变量；唯一不是变量的颜色是 Zuzalu 徽标的底色（`--upg-brand`），只用在进度和「迁移完成」的对勾上。徽标 `zuzalu.png` 原样显示，在「升级你的身份」和「迁移完成」各出现一次。动效只动 transform 和 opacity，全部写在 `prefers-reduced-motion: no-preference` 里：各块依次进来，状态变了弹一下，本人的印纹从卡片走到顶栏，重签的条数数上去，填错的密钥轻轻晃一下。
 
 ### 每一类
 

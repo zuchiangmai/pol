@@ -319,35 +319,8 @@ export function packsFor(chainList) {
   return stop < 0 ? [...chainList] : chainList.slice(0, stop);
 }
 
-/* 第一次来（这台设备上还没存过译文）时开机要载哪几门语言包：结果和 packsFor(chainOf(语言们)) 一样，只列 have 里有的。
-   它不用这个文件里别的东西，构建时原样写进 index.html 的 head（vite.config.ts 的 bootWave）：HTML 一到就开始下语言包，
-   不用等主包下完、跑起来才发现要它。和 chainOf 对得上由 test/i18n.test.mjs 钉着 */
-export function firstPacks(langs, have) {
-  const out = [], add = (l) => { if (have.includes(l) && !out.includes(l)) out.push(l); };
-  let hant = false;
-  for (const tag of langs) {
-    let l;
-    try { l = new Intl.Locale(tag); } catch (e) { continue; }
-    if (l.language === "zh") {
-      const m = l.maximize();
-      if (m.script !== "Hant") return out;
-      if (m.region && m.region !== "TW") add("zh-Hant-" + m.region);
-      if (m.region === "MO") add("zh-Hant-HK");
-      add("zh-Hant");
-      hant = true;
-      continue;
-    }
-    if (l.script && l.region) add(`${l.language}-${l.script}-${l.region}`);
-    if (l.script) add(`${l.language}-${l.script}`);
-    if (l.region) add(`${l.language}-${l.region}`);
-    add(l.language);
-  }
-  if (!hant) add("en");
-  return out;
-}
-
 /* ---------- 现在用着的译文 ---------- */
-let DICT = new Map(), CACHED_REV = "";
+let DICT = new Map();
 
 /* 装上挑好的译文，顺手记在这台设备上：下次打开不等网络、不等语言包，直接用。
    rev 是挑的时候那一版内置语言包的指纹（l10n/load.js）：下次开机对得上，就不等语言包 */
@@ -361,7 +334,6 @@ export function use(dict, { save = true, rev = "" } = {}) {
        各存一小份，省得它们为了一个数、几句话把整本译文都解析一遍（慢手机上各要好几毫秒，挡着第一帧） */
     store.set(CACHE + "-rev", rev);
     store.set(CACHE + "-os", JSON.stringify(plain.os || {}));
-    CACHED_REV = rev;
   }
   page();
   /* 开场页是内联的，引用不了这个模块：发个事件让它重读这台设备上的那份 */
@@ -372,13 +344,10 @@ function fromCache() {
   try {
     const c = JSON.parse(store.get(CACHE) || "null");
     if (!c || c.chain !== CHAIN.join(",")) return;
-    CACHED_REV = typeof c.rev === "string" ? c.rev : "";
     DICT = new Map(Object.entries(c.dict).map(([d, m]) => [d, new Map(Object.entries(m).map(([id, [text, loc, stale, tier]]) => [id, { text, loc, stale: !!stale, tier }]))]));
   } catch (e) { /* 坏了就等语言包 */ }
 }
 fromCache();
-/* 存在这台设备上的译文是哪一版语言包挑出来的（没有存着的就是空串） */
-export const cachedRev = () => CACHED_REV;
 
 /* pol：换语言不刷新页面。记下选择（setPrefs），重算回退链，再载这条链要的语言包、挑译文（l10n/load.js 的 bootL10n）；
    挑好了 use() 改 <html lang dir>、发 sibian:l10n，页面照新的字重画。语言包没载上就先用原文，不留上一门语言的字 */
@@ -426,12 +395,6 @@ export function domain(d) {
   return t;
 }
 
-/* 清单里的名字、介绍：和界面上的字同一套，上下文是 manifest.name / manifest.about */
-export const named = (m) => (m?.id && m.name ? domain(m.id)(m.name, { $ctx: "manifest.name" }) : m?.name || "");
-/* 在一座城里叫什么：这座城的协调者起的名字（lib/polis.js 的 polis/appname，城的视图上的 apps）在前，没起就是清单里的名字。
-   c 是 os.city.now() 给的那种城（没有城是 null）。内核的确认框不用它，照旧写原名 */
-export const namedIn = (m, c) => (m?.id && c?.apps?.get?.(m.id)) || named(m);
-export const about = (m) => (m?.id && m.about ? domain(m.id)(m.about, { $ctx: "manifest.about" }) : m?.about || "");
 
 /* ---------- 按当前语言排日期、数字、相对时间、列表 ---------- */
 export const fmt = {
@@ -474,4 +437,3 @@ export const fmt = {
 };
 
 /* 一长串字四个一组：账号 1fc8 6bdc c78a 64b1，恢复密钥也这样 */
-export const groups = (s, n = 4) => String(s).replace(new RegExp(`(.{${n}})(?=.)`, "g"), "$1 ");

@@ -1,8 +1,12 @@
 # @pol/app-kit
 
-## 0.1.82 — 2026-11-21
+## 0.1.83 — 2026-11-21
 
 - `ui.ts` 开头说部件的样子在哪的注释改指 `@pol/ui` 的 `src/tree/kit.css`。
+
+## 0.1.82 — 2026-11-21
+
+- 删掉旧契约 `views/identity`（`IdentityApi`、`RecoveryState`、`RecoveryCheck`）：设置里的「身份」一节和它的数据都在 `@pol/ui-identity` 里了。
 
 ## 0.1.81 — 2026-11-21
 

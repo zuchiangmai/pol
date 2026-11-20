@@ -15,43 +15,6 @@
     "why": "落地页：V0.2 的降落动画，不用框架（计划第四节 4，长期例外），P1 时看放在载体还是自己的包"
   },
   {
-    "file": "packages/client/ui-city/src/chrome.ts",
-    "rule": "hand-dom",
-    "why": "过渡：ui-desk、ui-identity、ui-notes 还手写的页用的 DOM 帮手（h、sprite）和 V0.2 的页面框（pageOf，经服务的 page、status），从城的模型画；城自己的部分已是 React（client/）。这三个包重写完，删这个文件和这一行",
-    "was": ["packages/client/ui-city/src/", "apps/web/src/city-status.ts", "apps/web/src/main.ts"]
-  },
-  {
-    "file": "packages/client/ui-city/src/chrome.ts",
-    "rule": "render-view",
-    "why": "过渡：还手写的页（ui-desk、ui-identity、ui-notes）用的徽记 sigilOf 由 renderView 画；城自己的部分用部件库的 Sigil。这三个包重写完，随 chrome.ts 删",
-    "was": "apps/web/src/main.ts"
-  },
-  {
-    "file": "packages/client/ui-identity/src/",
-    "rule": "hand-dom",
-    "why": "身份各页（欢迎和延续、新建、接收和扫码、找回、交出、连接、登录、「我」、保存恢复密钥的卡片）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「身份」用 React 重写",
-    "was": [
-      "apps/web/src/identity/dom.ts",
-      "apps/web/src/identity/key-flow.ts",
-      "apps/web/src/identity/link-pages.ts",
-      "apps/web/src/identity/me-name.ts",
-      "apps/web/src/identity/recover-page.ts",
-      "apps/web/src/identity/save-card.ts",
-      "apps/web/src/main.ts"
-    ]
-  },
-  {
-    "file": "packages/client/ui-identity/src/pages.ts",
-    "rule": "ctx-ui",
-    "why": "欢迎页和登录页经 ctx.ui.has(\"upgrade\") 看升级页在不在，从 main.ts 搬来；P2「身份」重写时去掉",
-    "was": "apps/web/src/main.ts"
-  },
-  {
-    "file": "packages/ui/src/index.ts",
-    "rule": "view-os",
-    "why": "@pol/ui 还导出 ViewOs 给没迁的视图和它们的测试，P6 删"
-  },
-  {
     "file": "packages/ui/src/service.ts",
     "rule": "view-os",
     "why": "UiService 替没迁的视图做 os（osFor），P6 随最后一个旧视图删掉"
@@ -60,11 +23,6 @@
     "file": "packages/ui/src/testing.ts",
     "rule": "view-os",
     "why": "standInOs：没迁的视图的测试用，P6 删"
-  },
-  {
-    "file": "packages/ui/src/v02/file.tsx",
-    "rule": "view-os",
-    "why": "V0.2 的 FileImage 拿 os 取文件；迁移后用标准钩子 useFile，P6 删"
   },
   {
     "file": "packages/ui/src/v02/lib/ui.js",
@@ -92,28 +50,8 @@
     "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"
   },
   {
-    "file": "packages/ui/src/views/identity/",
-    "rule": "self-subscribe",
-    "why": "设置里身份一节的视图还没迁（P2「身份」）"
-  },
-  {
-    "file": "packages/ui/src/views/identity/",
-    "rule": "view-os",
-    "why": "设置里身份一节的视图还没迁（P2「身份」）"
-  },
-  {
     "file": "packages/ui/src/views/types.ts",
     "rule": "view-os",
     "why": "没迁的视图的 props（os、api），P6 随 views/ 删掉"
-  },
-  {
-    "file": "packages/upgrade/src/client/guide.tsx",
-    "rule": "view-os",
-    "why": "升级插件的界面写在 P0b 之前：经 packages/ui/src/views/upgrade 的旧登记拿 os，自己用 useSyncExternalStore 订阅；改成登记进 main、数据走 inject().hooks 后删这两行（升级插件的会话）"
-  },
-  {
-    "file": "packages/upgrade/src/client/use-guide.ts",
-    "rule": "sync-store",
-    "why": "升级插件的界面写在 P0b 之前：经 packages/ui/src/views/upgrade 的旧登记拿 os，自己用 useSyncExternalStore 订阅；改成登记进 main、数据走 inject().hooks 后删这两行（升级插件的会话）"
   }
 ]

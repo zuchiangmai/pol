@@ -2956,8 +2956,7 @@
   "1yprzcofej2": "Sans unité",
   "20u0jh74cwy": "Certains ont déjà une valeur ce jour-là",
   "1jserpg3dm0": "L'unité imprimée est {unit}, différente de celle de cet indicateur. Vérifiez l'original avant de choisir",
-  "0q7ez82n5i0": "Le code d'identité change quand vous changez de téléphone. Pour que le personnel réémette les résultats non reçus sur l'ancien téléphone, transférez d'abord votre identité ZU sur le nouveau",
-  "0xqupmiyh3q": "Enregistrez sur cet appareil votre poids, votre tension, votre glycémie, votre fréquence cardiaque et d’autres données de santé : saisie manuelle, import depuis Santé d’Apple, ou photo d’un bilan de laboratoire pour le lire (traitement sur l’appareil). Les données sont chiffrées et stockées sur cet appareil, pas dans le cloud ; sauvegarde protégée par mot de passe et export en tableur possibles."
+  "0q7ez82n5i0": "Le code d'identité change quand vous changez de téléphone. Pour que le personnel réémette les résultats non reçus sur l'ancien téléphone, transférez d'abord votre identité ZU sur le nouveau"
  },
  "health-desk": {
   "1p39z4q6400": "Séjour en cours · {name}",

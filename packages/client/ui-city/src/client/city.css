@@ -3,10 +3,9 @@
    Nothing here is shown while there is nothing to say. */
 
 /* ---- how the way to the city stands, on what other packages draw ---- */
-/* What one record waits for (.unsent: @pol/ui-kit's Unsent, 日志's notes, app-kit's data trees; .unkept: 日志, 签名记录)
-   and a button still marked `net` (app-kit's data trees, ui-identity, the upgrade's guide), by how the way to the city
-   stands (<html data-link>, data-held, which this package keeps). In the layer parts (@pol/ui-theme tokens.css), as
-   when they were the shell's (apps/web city.css). They go once what they style reads useLink. */
+/* What one record waits for (.unsent: @pol/ui-kit's Unsent, 日志's notes, app-kit's data trees; .unkept: 日志, 签名记录),
+   by how the way to the city stands (<html data-link>, data-held, which this package keeps). In the layer parts
+   (@pol/ui-theme tokens.css), as when they were the shell's (apps/web city.css). They go once Unsent reads useLink. */
 @layer tokens, base, v02, parts;
 
 @layer parts {
@@ -36,19 +35,6 @@
     font-weight: 600;
     white-space: nowrap;
     color: #a34a25;
-  }
-
-  /* ---- a button that needs the city's answer (class `net`): while the city cannot be reached it says so and is not pressed ---- */
-  html[data-link="down"] .net {
-    pointer-events: none;
-    background: var(--ui-soft);
-    color: var(--ui-muted);
-    border-color: transparent;
-    box-shadow: none;
-    cursor: default;
-  }
-  html[data-link="down"] .net::after {
-    content: " · 要联网";
   }
 }
 

@@ -2,25 +2,39 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.115 — 2026-11-21
+## 0.1.117 — 2026-11-21
 
 - 别人发布的应用的数据树的样子（`.kit`、`.k-*`）从 `apps/web/src/kit.css` 搬进 `src/tree/kit.css`，由 `tree-view.tsx` 引入，层叠层 `parts`。
 
-## 0.1.114 — 2026-11-21
+## 0.1.116 — 2026-11-21
 
 - 手写页的盒子铺满窗口、它的顶栏贴着页边（`#app:has(.dom-page > .v2page)`、`.dom-page > .v2bar`）从 `apps/web/src/desk.css` 搬进 `dom-page.css` 的 `parts` 层。
 
-## 0.1.113 — 2026-11-21
+## 0.1.115 — 2026-11-21
 
 - 随 pol 来的视图开的弹纸（`os.sheet`）升起来的样子搬进 `src/sheet-host.css`，由 `sheet-host.tsx` 引入；一个居民的页（`/@名字`）上返回的一行（`a.back`）搬进 `src/pages/pages.css`。都在层叠层 `parts`，原来在 `apps/web` 的 `style.css`。
 
-## 0.1.112 — 2026-11-21
+## 0.1.114 — 2026-11-21
 
 - 外壳登记的页（等新版本的一行、应用的数据树页）画设计的 `.tag`、`.acts`、`.btn`：`pages/index.tsx` 引入 `@pol/ui-kit/kiln.css`。
 
-## 0.1.111 — 2026-11-21
+## 0.1.113 — 2026-11-21
 
 - V0.2 底样式（`v02/style.css`）里给普通元素的五条（字体、按钮还原、焦点、`code`、`box-sizing`）和 `v02.css` 的还原放进 `v02` 层：在页面的底样式（`base`）之上、部件（`parts`）和各视图自己的规则之下，和它们原来在外壳样式之后、只有元素权重时一样。`v02.css` 里还原按钮的两条只留还需要的 `border-radius: 0`、`opacity: 1`（别的由 V0.2 自己的按钮规则在同一层里给）。
+
+## 0.1.112 — 2026-11-21
+
+- 删掉没人用的 V0.2 共用代码（P6b）：`v02/lib/` 的 `art.js`、`avatar.ts`、`card-core.ts`、`city-off.js`、`image.js`、`inapp.js`、`json.js`、`keygate.js`、`outside.js`、`sign.js`、`stamp.js`、`where.js`；`v02/file.tsx`（`useFile(os)`、`FileImage`）和 `v02/unsent.tsx`；`v02/ui/` 里只转部件库出口、没人引的 16 个（留下健康引的 `alert-dialog`、`button`、`input`、`sheet`）。`lib/ui.js` 去掉没人调的 `short`、`when`、`download`、`stylesheet`、`qrIn`、`openLink`、行内编辑（`bindEdits`、`bindEdit`、`bindSay` 和挂在文档上的 `pointerdown` 监听）、`MAP_ICON`、`openMap` 和 `sigil`、`cityMark` 的转出口，剩 `qr`、`lens`、`scan`、`writeClip`；`i18n.js` 去掉 `firstPacks`、`namedIn`；`perm.js` 去掉 `reach`、`reachHtml`、`sameDomain`、`ICON`；`address.js` 去掉 `learn`、`shownHost`、`ours`、`hereHostname`（剩 `publicUrl`，只有健康用）。`lib/live.jsx` 只剩设置里身份的旧一节用的 `Raw`：`useTick`、`useFacts`、`Editable`、`later` 没人用，连同只给它们用的 `select.js`、`reload.js`、`placed.ts` 删掉；`frame.js` 只剩健康用的 `CHEVRON`；`i18n.js` 再去掉 `named`、`about`、`groups`、`cachedRev`，`l10n/load.js` 去掉 `l10nReady` 和社区语言包的 `setCommunity`，`said.js` 去掉 `whyName`。根上不再转出 `AppSignal`、`OsCity`、`OsCityWindow`、`OsRole`、`SheetMount`、`ViewOs` 和 `signalled`；`testing` 去掉 `EMPTY_CITY`。依赖去掉 `zod`（只给删掉的 `card-core.ts`）和 `@pol/upgrade`（见下）。
+- 旧视图的 `os` 只剩 `me`、`go`、`toast`：还挂在这一层的旧视图（健康、设置里身份的旧一节、园地的占位）只问这三样。删掉城的窗口（`city`）、记录（`onBatch`、`versionOf`）、文件（`file`）、名字（`name`、`who`、`seat`）、应用名（`title`、`manifest`、`app`）、`circle`、磁贴的 `waiting`、`unread`，和拼 HTML 的弹纸宿主（`os.sheet`、`src/sheet-host.tsx`、`v02/lib/sheet-core.js`）：没有视图调它们。磁贴（`useTile`）只说模型的 `tile`。`testing` 的 `standInOs` 跟着只给这三样。豁免表少 `v02/file.tsx` 一行。
+- 升级的引导不再由这一层当旧视图登记：删掉 `views/upgrade/index.ts`，引导是 `@pol/upgrade` 自己的界面插件了（行 `upgrade-ui`）。根上不再转出 `ViewOs`，豁免表少 `src/index.ts` 一行。
+- `pages/`：删掉没人读的 `ShellPages`、`headOf`（工坊、出品的临时登记删掉以后留下的）。
+- 语言包：删掉 35 句已经没有代码说的 pol 自己的英文（`pol-hall` 3、`pol-push` 6、`pol-services` 5、`pol-shell` 16、`pol-workshop` 5：中文原句在仓库和身份重写的分支里都找不到了），和 `added.json` 里 5 句没有代码说的（布告栏 1、健康 3、播客 1）连同各语言包里的译文。`pol-identity` 里的等身份的重写合进来以后再算。
+- 放宽的那一套类型检查（`tsconfig.json`）只罩健康、设置里身份的旧一节和它的测试；V0.2 的旁注类型（`*.d.ts`）、健康经它引部件库的四个转出口、语言包的类型和园地的占位改按仓库根的严格设置查。
+
+## 0.1.111 — 2026-11-21
+
+- 设置里「身份」一节的旧视图（`src/views/identity/`）和它的测试删掉：这一节由 `@pol/ui-identity` 照新写法登记进 `hall.section`。`hall` 的注释改指那里。语言包：`pol-identity` 加「关闭」的英文；`pol-shell` 里两张纸原来用的「登录」「新建身份」「关闭」「恢复密钥」「这台设备上还没有身份。」和「我」那一行用不到的「名字：…」等句子删掉（现在照原来的域说），繁体包照 `scripts/hant-words.ts` 重写。README 改说身份各页已重写。`pol-identity` 加「PLC 注册」「未注册」的英文（设置里身份一节「身份未注册」时的那一行），繁体照 `scripts/hant-words.ts` 生成。
+- 删掉过渡组件 `DomPage`（`src/dom-page.tsx`、`dom-page.css`、出口 `./dom-page`）：外壳的页（桌面、身份各页）都已照 dsh 式重写，没有页再用它（ARCHITECTURE.md 说它随最后一个手写的页删）。
 
 ## 0.1.110 — 2026-11-21
 

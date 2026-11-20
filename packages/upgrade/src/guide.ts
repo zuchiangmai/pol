@@ -1,5 +1,7 @@
 // The guide's model: what the upgrade's interface (src/client) reads and does,
-// handed to it by the device row (device.ts `model`, ctx.views.show). It is the
+// provided by the device row as the service model.upgrade (device.ts `model`,
+// `guideModel` below), as a DeepSeek Harness plugin provides its object
+// layer's service. It is the
 // table of steps (model.ts) and, beside it, the old identities the person may
 // go on as: V0.2's keyring in this browser (old.ts), and the one an old
 // recovery key gave (oldKey.ts), each with what the city knows of it
@@ -12,6 +14,7 @@
 // signs for it stays here. A recovery key the person typed is held in memory
 // only, for as long as the page.
 
+import type { Source } from "@pol/app-kit/source";
 import type { OldIdentity } from "./identity.ts";
 import { type Preview, type Snapshot, stepOf, type UpgradeModel } from "./model.ts";
 import type { OldEntry } from "./old.ts";
@@ -54,6 +57,36 @@ export interface GuideApi {
   begin(id: string): Promise<void>;
   /** Gives the name the name step asks for (the table's `setName`). */
   setName(name: string): Promise<void>;
+}
+
+/** The name the row's guide goes by: its interface plugin's key in `main`, which the shell's /upgrade draws, and the plugin that provides it. */
+export const GUIDE = "upgrade";
+
+/**
+ * The guide as its interface plugin is given it (src/client): the snapshot as a source, and the three actions. The
+ * service model.upgrade, provided by the device row while the guide is made (device.ts).
+ */
+export interface GuideModel {
+  readonly sources: { readonly guide: Source<GuideSnapshot> };
+  readKey(text: string): Promise<KeyRead>;
+  begin(id: string): Promise<void>;
+  setName(name: string): Promise<void>;
+}
+
+declare module "cordis" {
+  interface Context {
+    "model.upgrade": GuideModel;
+  }
+}
+
+/** The guide in the shape its interface plugin is given. */
+export function guideModel(guide: GuideApi): GuideModel {
+  return {
+    sources: { guide: { getSnapshot: guide.getSnapshot, subscribe: guide.subscribe } },
+    readKey: (text) => guide.readKey(text),
+    begin: (id) => guide.begin(id),
+    setName: (name) => guide.setName(name),
+  };
 }
 
 export interface GuideDeps {

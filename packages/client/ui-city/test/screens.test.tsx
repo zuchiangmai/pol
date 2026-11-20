@@ -3,10 +3,9 @@
 // Each of the city's screens as its parts draw it, under the made-up data in
 // screens/data.ts, read by the city's model from a made-up device: the word
 // beside the city's mark, the line under a page's bar, the bar (city.bar),
-// the desktop's city button (city.button), the city's sheet in each of its
-// states, and a page still drawn by hand under V0.2's bar (chrome.ts, until
-// the pages that use it are React). A change to how a screen looks shows
-// here, and its kept HTML is changed with it, on purpose. The sheet is the
+// the desktop's city button (city.button), and the city's sheet in each of
+// its states. A change to how a screen looks shows here, and its kept HTML is
+// changed with it, on purpose. The sheet is the
 // parts library's Sheet: what Radix names it by (its ids) is left out.
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -15,7 +14,6 @@ import { cell } from "@pol/app-kit";
 import type { SyncStatus } from "@pol/device";
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { h, pageOf, sigilOf, statusOf } from "../src/chrome.ts";
 import { CityBar, CityButton } from "../src/client/bar.tsx";
 import { Line, Word } from "../src/client/parts.tsx";
 import { CitySheetView } from "../src/client/sheet.tsx";
@@ -122,18 +120,6 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   bar: () => bar("便条", { art: "tholos" }, true),
   "bar-unnamed": () => bar("工坊", { art: "stoa", ground: "kiln" }, false, data.DOWN),
   "bar-app": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false),
-  page: async () => {
-    const m = settled(data.FIRST);
-    const status = statusOf(m.sources.mark, m.open, m.need, () => WORDS.os("有新消息"));
-    const env = {
-      backTitle: () => WORDS.os("返回桌面"),
-      back: () => undefined,
-      cityName: () => data.HERE.name,
-      citySigil: (size: number) => sigilOf(data.HERE.did, size),
-      status,
-    };
-    return lines(pageOf(env, "便条", "tholos", h("p", {}, "……")).outerHTML);
-  },
   "desk-visitor": () => desk(false),
   "desk-waiting": () => desk(true),
   "sheet-visitor": () => sheet(model().model),

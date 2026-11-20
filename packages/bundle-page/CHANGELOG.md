@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.26 — 2026-11-21
+
+- 加升级引导的界面插件一行 `upgrade-ui`（`@pol/upgrade/client`，跟着设备的 `upgrade` 行提供的 `model.upgrade` 起）和模块表的一项。
+
 ## 0.1.25 — 2026-11-21
 
 - 加设置的界面插件一行 `app-hall-ui`（`@pol/app-hall/client`）和它的模块。
