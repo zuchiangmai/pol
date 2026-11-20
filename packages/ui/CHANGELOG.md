@@ -6,6 +6,7 @@
 
 - 删掉设置（市政厅）的旧视图 `views/hall/` 和它的测试：设置的界面现在是 `@pol/app-hall/client`。
 - 新出口 `@pol/ui/languages`：这个网页的语言（能选的、选了的、回退顺序、选一门、各门的覆盖度、待译文本），给设置的界面插件在 `apply` 里用；`v02/l10n` 补 `coverage.d.ts`，`load.d.ts` 补 `catalog`、`builtinPack`。
+- `added.json` 删掉设置一句没人说的「其他」（最近签过的一条记录，本机没有哪个应用签这一类）：zumind 0166 以后这一类按类别的词说，不说「其他」。
 
 ## 0.1.108 — 2026-11-21
 
