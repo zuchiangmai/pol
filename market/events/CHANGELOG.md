@@ -1,5 +1,9 @@
 # 活动
 
+## 0.1.21 — 2026-11-21
+
+- 取景框从 `@pol/ui/qr` 拿；V0.2 视图形状的记录 `OsRecord`、`osRecord` 从 `@pol/app-kit` 拿（原来 `@pol/app-kit/views/record`）。只改 import。
+
 ## 0.1.20 — 2026-11-21
 
 - 声明自己的记录类型（`src/types.ts`，zumind 0168）。

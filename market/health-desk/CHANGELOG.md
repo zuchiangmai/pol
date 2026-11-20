@@ -1,5 +1,9 @@
 # 健康服务台
 
+## 0.1.8 — 2026-11-21
+
+- 取景框和二维码从 `@pol/ui/qr` 拿；健康后端的地址从 `@pol/app-kit/health-backend` 拿。只改 import。
+
 ## 0.1.7 — 2026-11-21
 
 - 声明自己的记录类型（`src/types.ts`，zumind 0168）。

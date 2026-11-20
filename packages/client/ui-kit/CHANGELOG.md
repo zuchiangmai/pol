@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.6 — 2026-11-21
+
+- `figures.tsx` 的注释不再指已删的 `render.ts`。只改注释。
+
 ## 0.1.5 — 2026-11-21
 
 - `avatar-art.ts` 的注释不再指 `packages/ui` 已删的 `card-core.ts`，改指园地自己的 `Avatar`（`market/garden/src/model.ts`）。只改注释。

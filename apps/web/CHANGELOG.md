@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.66 — 2026-11-21
+
+- 测试里语言的模块跟着搬到 `packages/ui/src/locale/`；`shell-words.test.ts` 改听 `sibian:l10n`（`@pol/ui` 的 `onWords` 删了），「同样的话再选一次不重画」那一条随它去掉。构建时语言包分块的路径改成 `/locale/l10n/`。删掉开发用的样稿页 `design/market-ui.{html,ts}`：它用内核的 `renderView` 画每个工坊应用的数据树，现在应用交模型，只剩健康画得出来。
+
 ## 0.6.65 — 2026-11-21
 
 - `city.css` 删掉类名 `net` 的规则：要联网的按钮都读 `useLink` 了。只剩记录上的「未发送」标记，靠 `<html data-link>`、`data-held`。
