@@ -233,7 +233,7 @@ test("最近签过的 names the app that signs each kind, never a record type's 
   ];
   const box = await draw({ ...fakeApi(), signed: (n: number) => signed.slice(0, n) }, "data");
   const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
-  expect(rows.slice(4)).toEqual([expect.stringMatching(/^黑客松/), expect.stringMatching(/^活动/), expect.stringMatching(/^其他\d/), "全部签名记录…"]);
+  expect(rows.slice(4)).toEqual([expect.stringMatching(/^黑客松/), expect.stringMatching(/^活动/), expect.stringMatching(/^播客\d/), "全部签名记录…"]);
 });
 
 test("最近签过的 says the app's name in the person's language, as the workshop does; a resident's app as they wrote it", async () => {

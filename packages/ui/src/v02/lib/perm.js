@@ -54,7 +54,9 @@ export function reach(manifest = {}) {
 }
 
 /* 一条记录属于哪一类，说成一个词：活动、认识的人、城……应用自己起的类型就用它的前缀 */
-const NAMES = () => ({ "*": t("记录"), id: t("资料"), name: t("备注名"), link: t("友人"), polis: t("城"), ev: t("活动"), arc: t("档案馆"), site: t("网站"), garden: t("设计助手"), os: t("应用"), app: t("发布") });
+const NAMES = () => ({ "*": t("记录"), id: t("资料"), name: t("备注名"), link: t("友人"), polis: t("城"), ev: t("活动"), arc: t("档案馆"), site: t("网站"), garden: t("设计助手"), os: t("应用"), app: t("发布"),
+  /* pol: every class pol signs has its word, so no record of pol is 其他 */
+  tape: t("录制"), live: t("现场"), notice: t("布告栏"), pod: t("播客"), sola: t("Social Layer"), v02: t("升级"), pol: t("城"), health: t("健康"), hack: t("黑客松"), sleep: t("睡眠"), near: t("在地传输"), aide: t("助手"), me: t("私人"), door: t("网站"), clock: t("水钟"), echo: t("回声"), desk: t("桌面") });
 /* pol 把 V0.2 的 polis/* 叫作 city/*（入城、角色、邀请）：说成同一个词 */
 const ALIAS = { city: "polis" };
 export const kindOf = (type) => { const p = String(type).split("/")[0]; return NAMES()[ALIAS[p] || p] || p; };

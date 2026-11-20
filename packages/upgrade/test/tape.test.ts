@@ -186,9 +186,16 @@ test("a take converts to what V0.2 displayed, its files named by CID, what V0.3 
     end: expect.any(Number),
     mime: "audio/webm",
     tr: "en",
-    v02: { id: ids.take, at: expect.any(Number), cut: ["cap", "names", "translations"] },
+    v02: { id: ids.take, at: expect.any(Number), cut: ["cap"] },
   });
   expect(Takes.fits(take.body)).toBe(true);
+  // Speaker names and translations by sentence are records of their own (zumind 0166), about the take.
+  const whos = plan.done.filter((x) => x.type === "tape/who");
+  expect(whos.length).toBeGreaterThan(0);
+  for (const w of whos) expect(w.body).toMatchObject({ take: takeRef, sp: expect.any(String), name: expect.any(String) });
+  const trs = plan.done.filter((x) => x.type === "tape/tr");
+  expect(trs.length).toBeGreaterThan(0);
+  for (const tr of trs) expect(tr.body).toMatchObject({ take: takeRef, lang: expect.any(String), segs: expect.any(Array) });
 
   // The recorder's parts only, the first of each number; the bytes by CID, a blob only where V0.2 kept them.
   const parts = plan.done.filter((x) => x.type === "tape/part").sort((a, b) => (a.body.n as number) - (b.body.n as number));
@@ -227,7 +234,7 @@ test("a take converts to what V0.2 displayed, its files named by CID, what V0.3 
   });
 });
 
-test("pictures and documents become arc/file with their bytes by CID; live questions stay archived only", () => {
+test("pictures and documents become arc/file with their bytes by CID; live questions become arc/qa", () => {
   const plan = convert(collect(lines), context(standIn));
   const files = plan.done.filter((x) => x.type === "arc/file");
   expect(new Set(files.map((x) => x.from[0]))).toEqual(new Set([ids.file, ids.image, ids.inline]));
@@ -258,7 +265,9 @@ test("pictures and documents become arc/file with their bytes by CID; live quest
   });
   expect(((file?.file ?? {}) as ValueMap).blob).toBeDefined();
   expect(((file?.cover ?? {}) as ValueMap).blob).toBeUndefined();
-  expect(plan.done.some((x) => x.from.includes(ids.qa as string))).toBe(false);
+  // A live question is a record of its own (zumind 0166).
+  const qa = plan.done.find((x) => x.from.includes(ids.qa as string));
+  expect(qa).toMatchObject({ type: "arc/qa", body: { done: expect.any(Boolean), ups: expect.any(Number) } });
 
   // Each becomes an entry of the city's reading.
   const entries = plan.done.map((x) => ({ type: x.type, body: asBody(x) }));

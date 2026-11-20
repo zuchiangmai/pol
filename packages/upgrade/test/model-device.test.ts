@@ -132,9 +132,12 @@ test("begun with no way to the city, nothing is made; the host comes up and ever
     .chain(r.city)
     .chain.filter((x) => x.header.by === firstDid);
   expect(joins.map((x) => x.body)).toEqual([{ who: firstDid, kind: "resident", ok: true }]);
-  // Their link and their uploaded site are signed again; their sign-up waits for the event's host to upgrade.
-  expect(stepOf(done, "records")?.detail).toMatchObject({ written: 2, total: 3, waiting: 1 });
-  await vi.waitFor(() => expect(typesOf(firstDid)).toEqual([ROLE_TYPE, FROM_TYPE, "arc/item", "garden/name", "site/index"].sort()), wait);
+  // Their link, their uploaded site and their link-only event are signed again; their sign-up waits for the event's host.
+  expect(stepOf(done, "records")?.detail).toMatchObject({ written: 3, total: 4, waiting: 1 });
+  await vi.waitFor(
+    () => expect(typesOf(firstDid)).toEqual([ROLE_TYPE, FROM_TYPE, "arc/item", "ev/event", "garden/name", "site/index"].sort()),
+    wait,
+  );
 }, 90_000);
 
 /** A snapshot without what looking again changes: how many records the last pass signed, and when that count last moved. */
@@ -207,7 +210,7 @@ test("a second device with only the old recovery key continues as the same did:z
   // Everything else stands as the first device left it: nothing is signed a second time.
   expect(states(laptop.model)).toEqual(["identity done", "name done", "standing done", "records done"]);
   expect(stepOf(s, "name")?.detail).toMatchObject({ name: "resident" });
-  expect(stepOf(s, "records")?.detail).toMatchObject({ written: 2, total: 3, waiting: 1, last: 0 });
+  expect(stepOf(s, "records")?.detail).toMatchObject({ written: 3, total: 4, waiting: 1, last: 0 });
   expect(host.ctx.get("records")?.storage.existing(firstDid)?.select({}).length).toBe(held);
   // The typed key is nowhere on the device.
   expect(laptop.ownData()).toEqual([`${TABLE_TYPE} ${r.city}`]);

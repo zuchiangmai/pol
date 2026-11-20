@@ -202,9 +202,11 @@ describe("the converters", () => {
   });
 
   test("events: the author's edits count, another's do not; no end is three hours; cuts are said", () => {
-    const [event, ...rest] = of(plan(["curator"]).done, "ev/event");
+    const all = of(plan(["curator"]).done, "ev/event");
+    const event = all.find((e) => e.body.scope === undefined);
     if (!event) throw new Error("no event");
-    expect(rest).toEqual([]); // the link-only event stays archived only
+    // The link-only event comes over too, saying who V0.2 showed it to (zumind 0166).
+    expect(all.filter((e) => e !== event).map((e) => e.body.scope)).toEqual(["link"]);
     expect(event.body.place).toBe("花园");
     expect((event.body.title as string).length).toBe(80);
     expect((event.body.end as number) - (event.body.start as number)).toBe(3 * 3_600_000);

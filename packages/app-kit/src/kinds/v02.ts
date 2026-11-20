@@ -62,15 +62,15 @@ export const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
 /** The record types other records point at by ref, whose refs `here` follows. */
-const REFERRED = ["ev/event", "arc/item", "tape/take"] as const;
+const REFERRED = ["ev/event", "arc/item", "tape/take", "live/say", "live/poll", "arc/deck"] as const;
 /** The type whose entries the city itself can sign again: an event taken in from another platform. */
 const EVENT = "ev/event";
 /** Types whose entry gives way to any record its author signs at the same key, whether or not it says v02.id. */
 const WHOLE_PATH = new Set(["site/card"]);
 /** Types whose key is the ref of the record they speak of (kinds/events.ts). */
-const KEYED_BY_REF = new Set(["ev/join", "ev/review", "ev/hosts", "ev/edit", "ev/trash"]);
+const KEYED_BY_REF = new Set(["ev/join", "ev/review", "ev/hosts", "ev/edit", "ev/trash", "ev/here", "live/lean", "live/hide", "live/vote"]);
 /** Fields of a body that hold a ref, or a list of refs. */
-const REF_FIELDS = new Set(["event", "item", "take"]);
+const REF_FIELDS = new Set(["event", "item", "take", "poll", "deck"]);
 const REF_LISTS = new Set(["from"]);
 
 /** The class of a type: `ev` for `ev/event` and for `ev/*`. */

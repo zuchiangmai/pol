@@ -169,9 +169,10 @@ function Data({ os, api, tick }) {
   /* pol: before the first count, the rows that depend on it say … (as 语言 does while it reads), not 0 条 or 已是最新 */
   const known = api.settled();
   /* pol: a signed record is named by the app that signs its kind, in the person's language as the workshop says it
-     (appTitle); V0.2's word for the kind otherwise; never the type's prefix */
+     (appTitle); the kind's word otherwise (perm.js: every class pol signs has one), and a class no word names as
+     itself, never as 其他 (zumind 0166) */
   const app = (r) => (r.app && r.appName ? appTitle(r.appName, r.app) : r.app);
-  const kind = (r) => { const k = kindOf(r.type); return app(r) || (k === String(r.type).split("/")[0] ? t("其他", { $ctx: "最近签过的一条记录：本机没有哪个应用签这一类" }) : k); };
+  const kind = (r) => app(r) || kindOf(r.type);
   return (
     <>
       {space ? <>

@@ -641,6 +641,66 @@
   {
    "s": "以你的身份修改城的名称、简介和标志",
    "en": "Change the city’s name, description and logo as you"
+  },
+  {
+   "s": "录制",
+   "en": "Recordings"
+  },
+  {
+   "s": "现场",
+   "en": "Live"
+  },
+  {
+   "s": "布告栏",
+   "en": "Notices"
+  },
+  {
+   "s": "播客",
+   "en": "Podcasts"
+  },
+  {
+   "s": "Social Layer",
+   "en": "Social Layer"
+  },
+  {
+   "s": "升级",
+   "en": "Upgrade"
+  },
+  {
+   "s": "健康",
+   "en": "Health"
+  },
+  {
+   "s": "黑客松",
+   "en": "Hackathon"
+  },
+  {
+   "s": "睡眠",
+   "en": "Sleep"
+  },
+  {
+   "s": "在地传输",
+   "en": "Nearby"
+  },
+  {
+   "s": "助手",
+   "en": "Assistant"
+  },
+  {
+   "s": "私人",
+   "en": "Private"
+  },
+  {
+   "s": "水钟",
+   "en": "Clock"
+  },
+  {
+   "s": "回声",
+   "en": "Echo"
+  },
+  {
+   "s": "桌面",
+   "en": "Desktop"
   }
  ],
  "echo": [

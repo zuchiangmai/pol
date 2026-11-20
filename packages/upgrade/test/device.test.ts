@@ -126,11 +126,12 @@ test("a person continues offline; their records reach the city later and the cit
   expect(await upgrade.link(oldIdentity, city)).toBe(true);
   const lines = [...old.tags].flatMap(([tag, list]) => list.map((raw) => ({ tag, raw })));
   const first = await upgrade.carryOver(resident.id, city, lines);
-  expect(first.written).toBe(3); // the link they added, their name and their uploaded site; their join waits for the event's host
+  // The link they added, their name, their uploaded site and their link-only event; their join waits for the event's host.
+  expect(first.written).toBe(4);
   expect(first.plan.waiting.map((w) => w.type)).toEqual(["ev/join"]);
   const store = phone.ctx.get("store") as RecordClient;
   const mine = await store.query({ by: continued.did });
-  expect(mine.map((r) => r.header.type).sort()).toEqual([FROM_TYPE, "arc/item", "garden/name", "site/index"].sort());
+  expect(mine.map((r) => r.header.type).sort()).toEqual([FROM_TYPE, "arc/item", "ev/event", "garden/name", "site/index"].sort());
   expect(mine.every((r) => r.pending)).toBe(true);
   // Again: nothing new.
   expect(await upgrade.link(oldIdentity, city)).toBe(false);
@@ -167,10 +168,13 @@ test("a person continues offline; their records reach the city later and the cit
     ).sort();
   // Their name is refused while they are not admitted yet: the city's reading holds it for them (garden host.ts). The
   // host answers while it imports, so a name that arrives before the reading is signed is free, and is theirs.
-  await vi.waitFor(() => expect(theirs().filter((type) => type !== "garden/name")).toEqual([FROM_TYPE, "arc/item", "site/index"].sort()), {
-    timeout: 20_000,
-    interval: 100,
-  });
+  await vi.waitFor(
+    () => expect(theirs().filter((type) => type !== "garden/name")).toEqual([FROM_TYPE, "arc/item", "ev/event", "site/index"].sort()),
+    {
+      timeout: 20_000,
+      interval: 100,
+    },
+  );
   const nameEarly = theirs().includes("garden/name");
 
   // What the host keeps for them is what this browser had: carrying it over again writes nothing.

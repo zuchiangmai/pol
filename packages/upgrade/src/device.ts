@@ -33,10 +33,12 @@
 
 import { field, fields } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
+import { sealedSlot } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { claimsOf, type Found, type IdentitySide } from "./continuity.ts";
 import { type Conversion, type ConvertContext, convert, type Plan } from "./convert.ts";
+import { MORE_WRITES } from "./convert-more.ts";
 import { SITE_WRITES } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, SOLA_WRITES, settled } from "./convert-sola.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
@@ -60,6 +62,7 @@ import {
   readRoster,
   successorStatement,
 } from "./records.ts";
+import { type OpenedOwn, openOwn } from "./sealed-v02.ts";
 
 export * from "./continuity.ts";
 export * from "./identity.ts";
@@ -191,6 +194,10 @@ export const WRITES = [
   "tape/mark",
   "arc/file",
   ...SOLA_WRITES,
+  // What V0.3 had no type for before (convert-more.ts, convert-tape.ts; zumind 0166).
+  ...MORE_WRITES,
+  // What they sealed for themself in V0.2, sealed again for them alone (sealed-v02.ts).
+  "me/box",
 ] as const;
 
 /** Settings: a V0.2 one is not signed over a word already at its path (the person's own, or anyone's made in V0.3). */
@@ -439,6 +446,27 @@ export class UpgradeService extends Service {
         if (waiting.list.size === 0 && w.forOffice.get(city) === waiting) w.forOffice.delete(city);
       })
       .catch((err: unknown) => this.own.debug(err));
+  }
+
+  /**
+   * Opens what the person sealed for themself in V0.2 among `lines` (sealed-v02.ts) and keeps it in their own sealed
+   * records (me/box), one slot for whom they know and the names they gave, one for where they had written; a slot
+   * that already holds the same is not written again. Gives what was opened, the installs inside for the roster.
+   */
+  async carryOwn(old: OldIdentity, lines: readonly Line[]): Promise<OpenedOwn> {
+    const got = await openOwn(old, lines);
+    const keys = this.ctx.get("keys");
+    if (!keys?.seals()) return got;
+    const keep = async (name: string, value: ValueMap): Promise<void> => {
+      const slot = sealedSlot(this.ctx, name);
+      const [newest] = await slot.read();
+      if (newest && JSON.stringify(newest) === JSON.stringify(value)) return;
+      await slot.write(value);
+    };
+    if (got.people.length > 0) await keep("v02/people", { v: 1, from: old.id, records: [...got.people] });
+    if (got.where !== undefined) await keep("v02/where", { v: 1, from: old.id, index: got.where });
+    if (got.own.length > 0) await keep("v02/own", { v: 1, from: old.id, records: [...got.own] });
+    return got;
   }
 
   /**
@@ -780,6 +808,7 @@ export class UpgradeService extends Service {
         takeName: (name, from) => this.takeName(city, name, from),
         fromHost: (oldId) => this.fromHost(oldId),
         carryOver: (oldId, lines) => this.carryOver(oldId, city, lines, { names: false }),
+        carryOwn: (old, lines) => this.carryOwn(old, lines),
       },
       table: {
         async load() {

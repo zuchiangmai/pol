@@ -107,8 +107,8 @@ test("every record, newest first, its kind in people's words; one not sent and o
   // Its own title: 日志 is the notes app.
   expect(box.querySelector(".lg-bar h1")?.textContent).toBe("签名记录");
   expect(box.querySelector(".lg-sum")?.textContent).toBe("4 条");
-  // A kind is said by the app here that signs it; one no app signs is 其他. No type, no fingerprint in the list.
-  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["布告栏", "其他", "布告栏", "其他"]);
+  // A kind is said by the app here that signs it; a class no word and no app names is shown as itself, never 其他.
+  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["布告栏", "note", "布告栏", "note"]);
   expect(box.querySelector(".lg-row .lg-id")).toBeNull();
   expect(box.querySelector(".lg-list")?.textContent).not.toMatch(/note\/|notice\//);
   expect(box.querySelector(".lg-list")?.textContent).not.toContain("dddddddd");
@@ -123,10 +123,10 @@ test("every record, newest first, its kind in people's words; one not sent and o
 test("the kinds filter the list, with a count for each", async () => {
   const box = await draw(fakeApi());
   const types = [...box.querySelectorAll(".lg-type")];
-  expect(types.map((b) => b.textContent)).toEqual(["全部4", ...["其他2", "布告栏2"].sort((a, b) => a.localeCompare(b))]);
-  const other = types.find((b) => b.textContent === "其他2") as HTMLElement;
+  expect(types.map((b) => b.textContent)).toEqual(["全部4", ...["note2", "布告栏2"].sort((a, b) => a.localeCompare(b))]);
+  const other = types.find((b) => b.textContent === "note2") as HTMLElement;
   act(() => other.click());
-  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["其他", "其他"]);
+  expect(rows(box).map((t) => t.split(" ")[0])).toEqual(["note", "note"]);
   act(() => (box.querySelector(".lg-type") as HTMLElement).click());
   expect(rows(box)).toHaveLength(4);
 });

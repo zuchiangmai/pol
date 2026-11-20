@@ -260,6 +260,8 @@ export interface UpgradeOps {
   fromHost(oldId: string): Promise<Line[]>;
   /** `carryOver` without the name, which the name step takes. */
   carryOver(oldId: string, lines: readonly Line[]): Promise<Carried>;
+  /** What the person sealed for themself in V0.2, opened with their old key and kept sealed again (sealed-v02.ts). */
+  carryOwn?(old: OldIdentity, lines: readonly Line[]): Promise<{ readonly inner: readonly Line[] }>;
 }
 
 /** What the shell may give besides the identity side. */
@@ -706,8 +708,12 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     let carried: Carried;
     try {
       const kept = await deps.readOld(t.old.id);
-      deps.apps?.(t.old.id, kept);
-      carried = await deps.upgrade.carryOver(t.old.id, [...kept, ...(await deps.upgrade.fromHost(t.old.id))]);
+      const lines = [...kept, ...(await deps.upgrade.fromHost(t.old.id))];
+      // What they sealed for themself (zumind 0166): only with their old key at hand, and never in the way of the rest.
+      const old = deps.upgrade.carryOwn ? await keysFor(t) : undefined;
+      const own = old ? await deps.upgrade.carryOwn?.(old, lines).catch((err: unknown) => deps.debug?.(err)) : undefined;
+      deps.apps?.(t.old.id, [...kept, ...(own?.inner ?? [])]);
+      carried = await deps.upgrade.carryOver(t.old.id, lines);
     } catch (err) {
       // Which V0.2 city this was is read from the city's roster, which a device that never reached the city lacks.
       set(t, "records", deps.online() ? "failed" : "offline", { ...before, error: messageOf(err) });

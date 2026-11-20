@@ -217,7 +217,8 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   const first = await report();
   expect(first.as).toMatchObject({ failed: 0, stale: 0, same: 0, listed: 0, listedKnown: false });
   expect(first.as.signed).toBeGreaterThan(0);
-  expect(first.as.byType["ev/event"]).toBe(1);
+  // The public event and the resident's link-only one (zumind 0166: it comes over with its scope).
+  expect(first.as.byType["ev/event"]).toBe(2);
   expect(first.defaults).toEqual(["events", "archive", "bulletin"]);
   expect(first.defaultsNone).toEqual(["hall", "x0123456789ab"]);
   expect(first.cityNotCarried).toEqual([]);
@@ -231,7 +232,7 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   expect(cityRecords("v02-ev/event")).toEqual([]);
   expect(first.as.old).toEqual({ removed: 0, gone: 0, carried: 0, failed: 0 });
   const curator = old.people.curator.id;
-  const event = reading.find((r) => r.type === "ev/event");
+  const event = reading.find((r) => r.type === "ev/event" && v02Of(r)?.by === curator);
   expect(event?.key).toBe(asKey(curator, "ev/event", `v02-${old.ids.event}`));
   expect(v02Of(event)).toMatchObject({ by: curator, key: `v02-${old.ids.event}`, from: [old.ids.event], listed: false });
   const join = reading.find((r) => r.type === "ev/join");

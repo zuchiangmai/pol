@@ -22,7 +22,6 @@ import "./log.css";
 
 const t = domain("log");
 const tOs = domain("os");
-const tHall = domain("hall");
 
 const HOME = "/settings/log";
 const when = (at) => (at ? fmt.stamp(at) : t("身份创建", { $ctx: "日志的时间一栏：开户记录没有时间，写这个" }));
@@ -100,13 +99,15 @@ export function LogView({ os, sub, api }) {
 
 const Kind = ({ kind }) => kind;
 /* pol: a kind as people say it: V0.2's word for it (v02/lib/perm.js), else the title of the app here that signs it, in
-   the person's language (api.signer, appTitle, as 设置's 数据 says it), else 其他; never a type or its prefix */
+   the person's language (api.signer, appTitle, as 设置's 数据 says it); every class pol signs has a word (perm.js NAMES), and
+   one that none names, an app's own class, is shown as itself, never as 其他 */
 function wordOf(api, type) {
   const k = kindWord(type);
   if (k !== String(type).split("/")[0]) return k;
   const app = api.signer(type);
   if (app) return app.name ? appTitle(app.name, app.title) : app.title;
-  return tHall("其他", { $ctx: "最近签过的一条记录：本机没有哪个应用签这一类" });
+  /* pol: a class no word and no app here names is shown as itself: no record is put under 其他 */
+  return String(type).split("/")[0];
 }
 
 /* A record the city would not keep: the word, and the host's word for why */

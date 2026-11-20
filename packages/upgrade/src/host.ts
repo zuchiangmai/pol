@@ -36,7 +36,8 @@
 //      link holds, a v02/from for the same old identity from another DID is
 //      not kept ("deny" at delivery, in records/check);
 //   7. the rest waits for its authors: GET /.well-known/pol-upgrade/v02/<id>
-//      gives a person's public V0.2 records, and those they refer to, for
+//      gives a person's public V0.2 records, those they refer to, and what
+//      they sealed for themself (only their device opens it), for
 //      their own device to verify, convert and sign.
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
@@ -295,6 +296,8 @@ export interface Report {
  * deleted is not taken again from whoever posts it back. It is no tag file.
  */
 const DROPPED_FILE = "dropped.jsonl";
+/** What a person sealed for themself in V0.2: given to their own device (recordsOf), opened there (sealed-v02.ts). */
+const SEALED_OWN: ReadonlySet<string> = new Set(["id/sealed", "id/index"]);
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** Every line of V0.2's tag files, and nothing else in the folder. */
@@ -1029,7 +1032,10 @@ export function apply(ctx: Context, config: Config): void {
       log.warn("the roster has no items: V0.2's verdict on archive items marked by others is not known (%d undecided)", leftOut.undecided);
   };
 
-  /** A person's public V0.2 records, and the ones they refer to, for their own device to check and convert. */
+  /**
+   * A person's public V0.2 records, and the ones they refer to, for their own device to check and convert; and the
+   * records they sealed for themself (id/sealed, id/index), which only their device opens.
+   */
   const recordsOf = (oldId: string): { raw: string; tags: string[] }[] => {
     const c = corpus;
     if (!c) return [];
@@ -1039,8 +1045,11 @@ export function apply(ctx: Context, config: Config): void {
       if (r && !hidden.has(r.id)) picked.add(r.id);
     };
     for (const r of c.records.values()) {
-      if (r.author !== oldId || hidden.has(r.id)) continue;
-      pick(r.id);
+      if (r.author !== oldId) continue;
+      // What they sealed for themself is theirs too: ciphertext only their device opens (sealed-v02.ts), as V0.2's
+      // relays gave it to anyone who asked.
+      if (hidden.has(r.id) && !(hidden.get(r.id) === "self" && SEALED_OWN.has(r.rec.e.type))) continue;
+      picked.add(r.id);
       // One step out: the event a join names, the item a comment names; the event a review names.
       for (const link of r.rec.e.links) pick(link);
     }

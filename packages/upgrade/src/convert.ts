@@ -13,6 +13,7 @@
 // until they have upgraded it waits, and says for whom.
 
 import type { ValueMap } from "@pol/zu";
+import { carryMore, MORE_CONVERTED } from "./convert-more.ts";
 import { avatarOf, cardBlocksOf, carrySites, SITE_CONVERTED } from "./convert-site.ts";
 import { convertSola, SOLA_CONVERTED } from "./convert-sola.ts";
 import { carryTapesAndFiles, TAPE_TYPES } from "./convert-tape.ts";
@@ -116,6 +117,7 @@ export const CONVERTED: readonly string[] = [
   ...SITE_CONVERTED,
   ...SOLA_CONVERTED,
   ...TAPE_TYPES,
+  ...MORE_CONVERTED,
 ];
 
 const HOUR = 3_600_000;
@@ -380,9 +382,11 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   for (const r of open(ofType(corpus, "ev/event"))) {
     const b = bodyOf(r);
     const scope = typeof b.scope === "string" && ["public", "polis", "link"].includes(b.scope) ? b.scope : "public";
-    if (b.polis !== ctx.city || scope !== "public") continue;
-    // Deleted by the city's reviewers: V0.2 showed it nowhere, and neither does V0.3.
-    if (trashed(r.id)) continue;
+    if (b.polis !== ctx.city) continue;
+    // Deleted by the city's reviewers: V0.2 showed it nowhere, and neither does V0.3. Its author does not sign it again;
+    // the city's reading keeps it, off the calendar, with the deletion (zumind 0166).
+    const deleted = trashed(r.id);
+    if (deleted && !ctx.reading) continue;
     // Only the author signs again, so only the author's own edits and states count (V0.2's ev.js `apply`, field by field).
     const own = (list: Kept[] | undefined): Kept[] => (list ?? []).filter((x) => x.author === r.author);
     const e = eventState(r, own(edits.get(r.id)));
@@ -463,9 +467,19 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       if (e.image !== "") body.image = e.image;
     }
     if (body.state !== undefined && stateFrom !== "") body.stateFrom = stateFrom;
+    // Who V0.2 showed it to: residents only (polis) or those with its link; V0.3's events say it the same way.
+    if (scope !== "public") body.scope = scope;
     body.v02 = provenance(r, cut);
     events.set(r.id, r);
     add(r, r.author as string, "ev/event", keyOf(r.id), body);
+    if (deleted) {
+      // The deletion, as the reviewer who made it last: an ev/trash keyed by the event's ref (zumind 0166).
+      const last = [...(trash.get(r.id) ?? [])].reverse().find((x) => bodyOf(x).on === true) ?? trash.get(r.id)?.at(-1);
+      const did = ctx.successor(r.author as string);
+      if (last && last.author !== null && did) {
+        add(last, last.author, "ev/trash", v3ref(did, keyOf(r.id)), { on: true, v02: provenance(last, new Set()) });
+      }
+    }
   }
   /** The V0.3 ref of a carried event, or the V0.2 identity it waits for. */
   const eventRef = (id: string | undefined): { ref: string } | { needs: string } | undefined => {
@@ -476,6 +490,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   };
 
   convertSola(corpus, ctx, { open, add, wait, eventRef, provenance });
+  carryMore({ corpus, ctx, open, add, wait, eventRef, provenance });
 
   // Joins: the latest of each person's join and leave of an event.
   const going = groups(open([...ofType(corpus, "ev/join"), ...ofType(corpus, "ev/leave")]), (r) =>
