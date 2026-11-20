@@ -2,14 +2,15 @@
 # Puts https://polis.exe.xyz back to the start of the upgrade rehearsal, on the committed HEAD:
 # a city just created, V0.2's data imported, and no one upgraded yet.
 #
-#   deploy/polis.exe.xyz/reset.sh               the city's data only
-#   deploy/polis.exe.xyz/reset.sh --directory   also empties the test directory (devplc.zuzalu.ink)
+#   deploy/polis.exe.xyz/reset.sh                    the city's data and the test directory (devplc.zuzalu.ink)
+#   deploy/polis.exe.xyz/reset.sh --keep-directory   the city's data only
 #
 # What is kept: V0.2's data and the roster (/srv/pol-upgrade), the rehearsal's layer
 # (pol.service.d/rehearsal.conf), and the data just set aside, as /srv/pol-data.reset-<time>
 # (the newest one only; older backups under other names are not touched).
-# --directory removes every identity and city the test directory holds, those of the other
+# Emptying the test directory removes every identity and city it holds, those of the other
 # test sites too (polis2.exe.xyz, dev.zuchiangmai.com): they must then be reset as well.
+# --keep-directory leaves it, and with it the cities of earlier rounds in the city index.
 set -euo pipefail
 
 HOST=polis.exe.xyz
@@ -17,10 +18,10 @@ SITE=https://polis.exe.xyz
 DIRECTORY_HOST=devplc.exe.xyz
 DIRECTORY=https://devplc.zuzalu.ink
 
-directory=false
+directory=true
 for arg in "$@"; do
   case "$arg" in
-  --directory) directory=true ;;
+  --keep-directory) directory=false ;;
   *) echo "reset: unknown argument $arg" >&2; exit 1 ;;
   esac
 done
