@@ -358,6 +358,11 @@ export function fileCredentials(dir: string, city: string): CredentialStore {
   };
 }
 
+/** The city's Social Layer login as the host keeps it: `<root>/sola/<city>.json`, `root` being the records row's data folder. */
+export function solaCredentials(root: string, city: string): CredentialStore {
+  return fileCredentials(join(root, "sola"), city);
+}
+
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const CODE = /^\w{4,12}$/;
 const GROUP = /^[\w.:-]{1,80}$/;
@@ -493,7 +498,7 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const api = solaApi(config.base, config.web, config.timeoutMs);
   const folder = join(ctx.records.storage.root, "sola");
-  const credentials = fileCredentials(folder, city);
+  const credentials = solaCredentials(ctx.records.storage.root, city);
   ctx.svc.provide(city, solaProvider({ config, api, credentials, is: (asker, who) => isWho(ctx, city, asker, who) }));
   if (!config.auto) return;
   const logger = ctx.logger("sola");

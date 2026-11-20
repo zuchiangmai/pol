@@ -21,7 +21,7 @@
    查：`git log -1 origin/main` 就是这个提交；预览首页、`/.well-known/zu-svc` 都 200。
 2. 【开发者】在干净的检出里跑 `scripts/rehearse-release.sh`。
    查：最后一行是 `rehearsal passed; nothing left behind`。
-3. 【运营者】答 README「要问运营者的」七条，答案交给负责人；照 `values.example.env` 填 `~/.config/pol/zuchiangmai.com.env`。`FIRST_COORDINATOR_DID` 先留空（协调者上线后才有 did:zu）；`V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER` 也先留空（导入在切换之后，见「导入 V0.2 的数据」），三个都空时 `upgrade` 这一行是关着的。`SOLA_INTAKE` 先留空（`sola` 一行关着），导入以后再开，见「Social Layer 的自动收入」。`IROH_RELAY_BIN` 写机器上 V0.2 自己的 iroh-relay（一般是 `/home/<SERVICE_USER>/bin/iroh-relay`），`V02_UNITS` 里要有 `iroh-relay.service`（README「运营者要填的值」）。在自己的机器上准备一份 sibian-os 的检出，切到 V0.2 线上跑的那个提交（`git -C <检出> checkout <提交>`），导出名册要用。
+3. 【运营者】答 README「要问运营者的」七条，答案交给负责人；照 `values.example.env` 填 `~/.config/pol/zuchiangmai.com.env`。`FIRST_COORDINATOR_DID` 先留空（协调者上线后才有 did:zu）；`V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER` 也先留空（导入在切换之后，见「导入 V0.2 的数据」），三个都空时 `upgrade` 这一行是关着的；`V02_CITY_KEYS`、`V02_SOLA_CRED` 跟着它们，也先留空。`SOLA_INTAKE` 先留空（`sola` 一行关着），导入以后再开，见「Social Layer 的自动收入」。`IROH_RELAY_BIN` 写机器上 V0.2 自己的 iroh-relay（一般是 `/home/<SERVICE_USER>/bin/iroh-relay`），`V02_UNITS` 里要有 `iroh-relay.service`（README「运营者要填的值」）。在自己的机器上准备一份 sibian-os 的检出，切到 V0.2 线上跑的那个提交（`git -C <检出> checkout <提交>`），导出名册要用。
    查：`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env` 打出渲染好的层，没有报错。
 4. 【运营者】确认机器：SSH 进得去、`sudo -n true` 不问密码、服务用户存在、`/srv` 所在的盘空间大于 V0.2 落盘目录的两倍、80 端口没被占（装 nginx 时它的默认站点先起在 80）。
    查：`ssh <PROD_SSH_HOST> 'sudo -n true && df -h /srv && sudo du -sh <V02_DATA_DIR>'`。
@@ -144,7 +144,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 
 ## 导入 V0.2 的数据
 
-把 V0.2 城里的记录封存到 V0.3、签名册、让居民升级后拿回身份和角色（`packages/upgrade/README.md`）。只往 `/srv/pol-data` 里加城签的记录：`v02/record`（原样封存）、`v02/roster`、`v02-<类>/<种>`（城对封存的读法：V0.2 第二天显示的样子；类型是它代表的记录的类型在类前面加 `v02-`，如 `v02-ev/event`，zumind 0159）、`pol/city`（城还没有名字时）、`app/default`（V0.2 的默认应用）、`sola/skip`（V0.2 的审核人删掉、跳过的 Social Layer 活动），和居民来升级时的 `v02/link`、准入、角色（`city/role`）。V0.2 的落盘目录和它的备份只读，从不写。
+把 V0.2 城里的记录封存到 V0.3、签名册、让居民升级后拿回身份和角色（`packages/upgrade/README.md`）。只往 `/srv/pol-data` 里加城签的记录：`v02/record`（原样封存）、`v02/roster`、`v02-<类>/<种>`（城对封存的读法：V0.2 第二天显示的样子；类型是它代表的记录的类型在类前面加 `v02-`，如 `v02-ev/event`，zumind 0159）、`pol/city`（城还没有名字时）、`app/default`（V0.2 的默认应用）、`sola/skip`（V0.2 的审核人删掉、跳过的 Social Layer 活动），和居民来升级时的 `v02/link`、准入、角色（`city/role`）。不进记录、只进主机自己的数据目录的两样：城的 API 密钥（V0.2 的 `cities/<城号>.json`，进 `svc-keys/<城的 DID>.json`）和城在 Social Layer 的登录（V0.2 的 `sola/<城号>.cred.json`，进 `sola/<城的 DID>.json`），各由一个值打开（`V02_CITY_KEYS`、`V02_SOLA_CRED`），只在 V0.3 这边还没有时带过来，协调者以后在 V0.3 里换的不会被盖掉，报告里只写带没带（`serviceKeys`、`solaLogin`），不写钥匙。V0.2 的落盘目录和它的备份只读，从不写。
 
 第二天早上居民看到的：V0.2 当天显示的都在——日历上的活动（连同 Social Layer 收进来的）、告示、素材、名片、报名，标着「旧版」、只读，谁都改不了，直到作者自己升级、由他的设备重签，那一条就换成他签的、能改了。城不替任何人签他自己的东西。
 
@@ -169,8 +169,16 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    ```
 
    值文件里写上 `V02_IMPORT_KEEP=/srv/pol-upgrade/v02`、`V02_CITY=<城号>`、`V02_ROSTER=/srv/pol-upgrade/roster.json`。
+
+   城的 API 密钥和 Social Layer 登录另放一处，只给服务用户读（上面那份副本里没有它们；`<城号>` 就是 `V02_CITY`）：
+
+   ```sh
+   ssh <PROD_SSH_HOST> 'sudo install -d -m 0700 /srv/pol-upgrade/secrets && sudo install -m 0600 /srv/pol-backups/v02-<时间>/data/cities/<城号>.json /srv/pol-upgrade/secrets/city-keys.json && sudo install -m 0600 /srv/pol-backups/v02-<时间>/data/sola/<城号>.cred.json /srv/pol-upgrade/secrets/sola.cred.json && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade/secrets'
+   ```
+
+   值文件里再写 `V02_CITY_KEYS=/srv/pol-upgrade/secrets/city-keys.json`、`V02_SOLA_CRED=/srv/pol-upgrade/secrets/sola.cred.json`。V0.2 没存哪一个（城没配过钥匙、没登录过 Social Layer），就不拷那一个，值留空。两个值只在三个 `V02_` 都填了时才收；写了的文件不在，`upgrade` 一行启动时就报错（`upgrade: no V0.2 city key file at …`），不往下导。
    源是备份里的 `data/`：备份目录本身只有 `data/`、`MANIFEST.sha256`、`ABOUT`，从它拷，`--exclude="*"` 会把 `data/` 整个排除，什么也拷不过来。
-   查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02 /srv/pol-upgrade/v02/did'` 里有 V0.2 的 `*.jsonl` 和 `did/*.witness.json`，没有 `witness.key`、`city.key`；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A6 '"upgrade"'` 打出这三个值。
+   查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02 /srv/pol-upgrade/v02/did'` 里有 V0.2 的 `*.jsonl` 和 `did/*.witness.json`，没有 `witness.key`、`city.key`；`ssh <PROD_SSH_HOST> 'sudo ls -l /srv/pol-upgrade/secrets'` 里两个文件都是 `-rw-------`、归服务用户；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A8 '"upgrade"'` 打出这三个值，`keys`、`sola` 是上面两个路径。
 4. 【运营者】先在数据的副本上演一遍：
 
    ```sh
@@ -199,6 +207,8 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    | `defaults`（城签成默认安装的应用）、`defaultsNone`（V0.2 默认装着、pol 没有的） | `defaults` 里有 `events`；`defaultsNone` 是大厅、身份、服务这些外壳自己做的 | `defaults` 是空的 |
    | `cityNotCarried`（V0.2 的城说过、V0.3 没处放的：`about`、`logo`、`home`、`open`） | 负责人知道这几样不搬（城的介绍、标志只在封存里） | 负责人要它们在 V0.3 里显示：先定怎么放 |
    | `skips`（城替 V0.2 的审核人签的 Social Layer 跳过：删掉的 `deleted`、跳过的 `skipped`、其中连系列一起的 `series`） | `failed` 是 0；`deleted` 和 V0.2 策展里删掉的、从 Social Layer 收进来的场数对得上 | `failed` 不是 0 |
+   | `serviceKeys`（城的 API 密钥：`ai` 是 V0.2 的 DeepSeek，`stt` 是 Soniox，`openrouter`、`justoneapi` 还没有服务读，先存着）每一项 `carried`（带过来了）、`kept`（V0.3 这边已经有一把，没动）、`none`（V0.2 没有） | V0.2 大使馆里配过的那几把是 `carried` 或 `kept` | `null`（没写 `V02_CITY_KEYS`），或 V0.2 配过的一把是 `none` |
+   | `solaLogin`（城在 Social Layer 的登录） | `carried` 或 `kept` | `null`（没写 `V02_SOLA_CRED`），而 V0.2 登录过 |
 
    查：负责人点头，说「去」。
 6. 【运营者】真的导入：值文件就是第 3 步填好的那份，
@@ -209,13 +219,14 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 
    查：`curl -s https://zuchiangmai.com/.well-known/pol-upgrade/report` 的 `records`、`archived.signed`、`withheld`、`leftOut`、`as.listed`、`defaults`、`skips` 和演练的那份一样（第一次跑，`archived.same` 是 0）。日志里 `[upgrade] V0.2: …`。以后主机每次启动都会再读一遍，签的是 0（`archived.same` 等于上一次的 `signed`，`as.same` 等于上一次的 `as.signed`，`skips.same` 等于上一次的 `skips.signed`）。
    查：用无痕窗口打开 https://zuchiangmai.com 的活动日历，场数和 V0.2 这一天的一样，每一场标着「旧版」。
+   查：报告的 `serviceKeys`、`solaLogin` 和演练的那份一样。第一位协调者升级、拿回角色以后，在大使馆「城的根基」的「API 密钥」里，DeepSeek、Soniox 每一把按「检测」，标记是「可用」（「密钥无效」「余额已用完」：到服务商那边查这把钥匙，或者协调者在这里「更换」）；策展 → Social Layer 写着已登录，账户是 V0.2 登录的那一个。
 7. 【负责人】告诉居民（下面「通知居民的话」的升级那一段）：用原来那台设备（V0.2 里用的浏览器）打开 zuchiangmai.com，按「升级」；升级完在「护照」里申请入城，城照名册自动准入，原来的协调者、策展人、邀请人角色几秒内回来。他在 V0.2 写的告示、活动、报名、素材、名片由他自己的设备重签；指着别人的（报名别人的活动、评别人的素材）等那个人也升级了再补上，每次打开页面都会补。
    查：一位居民升级后，`curl -s https://zuchiangmai.com/.well-known/pol-upgrade/link/<他的 V0.2 身份号>` 是 `{"state":"linked",…}`；是 `refused` 的，`code` 说明为什么（`packages/upgrade/README.md`「升级的回答」，比如 `key-not-current`：他用的是换钥匙以前的旧设备，要换现在那台）。
 
 8. 【运营者】名册或副本后来改了（比如第 2 步先用了旧的导出，或者负责人发现名册上少了人，重新导出了）：把新的 `roster.json` 照第 3 步放到机器上原来的路径，再 `deploy/zuchiangmai.com/deploy.sh --layer-only`（主机重启，导入再跑一遍）。
    查：新的报告里 `archived.signed` 是 0（封存不变）；`as.signed` 是这一次变了的条数（同一个键上换成新的），`as.stale` 是以前签过、这一次没算出来的（留着不删）；`as.old` 四个数都是 0（正式站第一次导入就是新类型，没有旧的 `v02/as` 要搬）；`as.listedKnown`、`defaultsKnown`、`skips.known` 是 `true`。已经准入的人不受影响；名册上新加的人下次申请入城时准入。
 
-导入的回滚：导入只往 `/srv/pol-data` 加城签的记录，V0.2 的数据从没被写过，回 V0.2（`rollback.sh --to-v02`）照旧。只想停下导入：把值文件里三个 `V02_` 清空，`deploy.sh --layer-only`，`upgrade` 这一行就关了，不再准入新来的人；已经签了的记录不删（记录只追加），留着无害。导入的副本 `/srv/pol-upgrade` 等 V0.3 稳定后再删（**待负责人定**），里面没有钥匙。
+导入的回滚：导入只往 `/srv/pol-data` 加城签的记录（和主机自己的 `svc-keys/`、`sola/` 里带过来的钥匙、登录），V0.2 的数据从没被写过，回 V0.2（`rollback.sh --to-v02`）照旧。只想停下导入：把值文件里五个 `V02_`（`V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`、`V02_CITY_KEYS`、`V02_SOLA_CRED`）清空，`deploy.sh --layer-only`，`upgrade` 这一行就关了，不再准入新来的人；已经签了的记录不删（记录只追加），留着无害。导入的副本 `/srv/pol-upgrade` 等 V0.3 稳定后再删（**待负责人定**）；除了 `secrets/` 里的城的 API 密钥和 Social Layer 登录，里面没有钥匙。`secrets/` 在报告是 `carried` 或 `kept` 以后就可以删：主机每次启动看到 V0.3 已有，就不再读它带过来的东西；删了以后把 `V02_CITY_KEYS`、`V02_SOLA_CRED` 清空再 `deploy.sh --layer-only`，不然 `upgrade` 一行启动时报文件不在。
 
 ## Social Layer 的自动收入
 
@@ -228,7 +239,7 @@ V0.2 的服务器每 10 分钟把一个订着的 Social Layer 组的新活动收
    收完以后会变的：这些场不再标「旧版」，可以报名、可以由在任的人管理；V0.2 的旧活动链接、V0.2 里的报名、放进这一场的档案和录音都跟到城签的这一条上。**不要为了「试一下」把授权关掉**：关掉以后城收的这些场等审核，从日历上下来，重新打开才回来。
 3. 【任何一位协调者或策展人】那一位一直不来升级、或者已经卸任（名册上没有他的角色，城不会还给他，报告里他那一行的 `office` 一直不是 0）：自己在 策展 → Social Layer →「收入」里订这个组、打开「自动收入」（起始日期写 V0.2 原来的那一天，每周重复、标签照原来的）。打开的人以后卸任，自动收入照旧跑，直到在任的人关掉它。
    查：同上。
-4. 发出去（城通过的活动也发到 Social Layer）：V0.2 在 Social Layer 的登录不搬（凭证只在 V0.2 的服务器上），连着哪个组（`sola/bind`）由连它的协调者升级后重签。要接着发，协调者在策展里重新登录一次。V0.2 发出去过哪些场次记在它服务器的 `sola/` 下，不在记录里，导入不读；所以**从 V0.2 来的活动（封存着的，和作者升级后重签的），设备不会自己再发一遍**，免得那个组里同一场出现两份。在 V0.3 里新办的活动照常自己发。从 V0.2 来的某一场确实没发过、现在要发：协调者或策展人在策展里点这一场的「重新发送」，发过这一次以后它的改动、取消照常跟过去。这一场在 V0.2 时已经发过、后来在 V0.3 里改了时间地点的：到 Social Layer 上手工改，或者先在那边删掉旧的再点「重新发送」。
+4. 发出去（城通过的活动也发到 Social Layer）：V0.2 在 Social Layer 的登录由导入带过来（写了 `V02_SOLA_CRED`，报告 `solaLogin` 是 `carried`），`sola` 一行开着就用它；没带过来、或者 Social Layer 不认了（策展里写登录失效），协调者在策展里重新登录一次。连着哪个组（`sola/bind`）由连它的协调者升级后重签。V0.2 发出去过哪些场次记在它服务器的 `sola/` 下，不在记录里，导入不读；所以**从 V0.2 来的活动（封存着的，和作者升级后重签的），设备不会自己再发一遍**，免得那个组里同一场出现两份。在 V0.3 里新办的活动照常自己发。从 V0.2 来的某一场确实没发过、现在要发：协调者或策展人在策展里点这一场的「重新发送」，发过这一次以后它的改动、取消照常跟过去。这一场在 V0.2 时已经发过、后来在 V0.3 里改了时间地点的：到 Social Layer 上手工改，或者先在那边删掉旧的再点「重新发送」。
 
 ## 以后每次上线
 

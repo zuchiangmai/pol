@@ -52,7 +52,9 @@
         "from": "<V02_IMPORT_KEEP>",
         "city": "<V02_CITY>",
         "roster": "<V02_ROSTER>",
-        "keyFile": "/srv/pol-data/city.json"
+        "keyFile": "/srv/pol-data/city.json",
+        "keys": "<V02_CITY_KEYS>",
+        "sola": "<V02_SOLA_CRED>"
       }
     },
     {
@@ -75,6 +77,31 @@
     {
       "op": "disabled",
       "id": "near",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "ai",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "stt",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "link",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "geo",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "feed",
       "disabled": false
     },
     {

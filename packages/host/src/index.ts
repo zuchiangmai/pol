@@ -12,6 +12,9 @@ export * from "./http.ts";
 export * from "./live.ts";
 export * from "./near.ts";
 export * from "./person.ts";
+// The city's Social Layer login and own keys, which the upgrade from V0.2 carries V0.2's into (packages/upgrade carry.ts).
+export { type Account, type CredentialStore, type Credentials, solaCredentials } from "./plugins/sola.ts";
+export { cityKeys, type KeyStore } from "./plugins/svc-kit.ts";
 export * from "./query.ts";
 export * from "./rasl.ts";
 export * from "./recs.ts";

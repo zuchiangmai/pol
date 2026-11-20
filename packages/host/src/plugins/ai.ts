@@ -10,7 +10,6 @@
 //   ai/key    { key } → as ai/state                       (coordinators: the city's own key, svc-kit.ts)
 
 import { createHash } from "node:crypto";
-import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { type FieldShape, service, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
@@ -19,7 +18,8 @@ import {
   Allowance,
   asFailure,
   asObject,
-  fileKeys,
+  cityKeys,
+  followKey,
   int,
   isWho,
   KEY_CALL,
@@ -323,8 +323,9 @@ export function aiProvider(opts: AiOptions): Provider {
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const keys = new KeyState(readKey(config.keyEnv));
-  const store = fileKeys(join(ctx.records.storage.root, "svc-keys"), city);
+  const store = cityKeys(ctx.records.storage.root, city);
   keys.setOwn(store.read(name));
+  followKey(ctx, name, keys, store);
   if (keys.key === undefined) ctx.logger(name).warn("no key in %s: only coordinators see the service, to read its state", config.keyEnv);
   ctx.svc.provide(
     city,

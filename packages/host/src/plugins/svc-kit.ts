@@ -185,6 +185,28 @@ export function fileKeys(dir: string, city: string): KeyStore {
   };
 }
 
+/**
+ * The city's own keys as the host keeps them: `<root>/svc-keys/<city>.json`, `root` being the records row's data
+ * folder. One object, each service's key under the service's name; names no service reads are kept as they are.
+ */
+export function cityKeys(root: string, city: string): KeyStore {
+  return fileKeys(join(root, "svc-keys"), city);
+}
+
+declare module "cordis" {
+  interface Events {
+    /** A run event: something other than the service changed the city's own key for `service` in cityKeys. Never carries the key. */
+    "svc/key"(service: string): void;
+  }
+}
+
+/** Follows the city's key for `service` when another plugin changes it in `store` (the "svc/key" event). */
+export function followKey(ctx: Context, service: string, keys: KeyState, store: KeyStore): void {
+  ctx.on("svc/key", (changed) => {
+    if (changed === service) keys.setOwn(store.read(service));
+  });
+}
+
 /** A key as a coordinator pastes it: no spaces inside, at most 500 characters; undefined for an empty one. */
 export function keyOf(input: ValueMap): string | undefined {
   const key = typeof input.key === "string" ? input.key.trim() : undefined;

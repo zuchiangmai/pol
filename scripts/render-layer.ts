@@ -18,6 +18,11 @@
 // V02_IMPORT_KEEP, V02_CITY and V02_ROSTER are all empty or absent, the
 // layer's patches for that row are left out and the row stays off, as the
 // host bundle ships it. Filled, all three must be, with their shapes.
+// Two more are optional within it, each on its own: V02_CITY_KEYS (V0.2's
+// cities/<id>.json, the city's provider keys) and V02_SOLA_CRED (V0.2's
+// sola/<id>.cred.json, the city's Social Layer login). Empty or absent, the
+// row's `keys` or `sola` is empty and that is not carried; filled, an
+// absolute path. Either without the import is refused.
 //
 // The city's Social Layer row (`sola`, with its automatic intake) is on only
 // when SOLA_INTAKE is "on"; empty, absent or "off" leaves its patches out and
@@ -84,6 +89,8 @@ function shapeProblem(name: string, value: string, local: boolean): string | und
       return /^[0-9a-f]{64}$/.test(value) ? undefined : "must be a V0.2 city id, 64 lowercase hex digits";
     case "V02_IMPORT_KEEP":
     case "V02_ROSTER":
+    case "V02_CITY_KEYS":
+    case "V02_SOLA_CRED":
       return /^\/[A-Za-z0-9/._-]+$/.test(value) && !value.endsWith("/") ? undefined : "must be an absolute path";
     default:
       return undefined;
@@ -105,6 +112,7 @@ function render(value: unknown, values: Map<string, string>, local: boolean, mis
     const name = PLACEHOLDER.exec(value)?.[1];
     if (name === undefined) return value;
     const filled = values.get(name);
+    if (OPTIONAL.includes(name) && (filled ?? "") === "") return "";
     if (filled === undefined) {
       missing.add(name);
       return value;
@@ -137,11 +145,16 @@ const DATA = "/srv/pol-data";
 /** The values that turn on the import of V0.2's data; all or none. */
 const IMPORT = ["V02_IMPORT_KEEP", "V02_CITY", "V02_ROSTER"];
 
+/** The import's optional values, each on its own: empty or absent renders as an empty string. */
+const OPTIONAL = ["V02_CITY_KEYS", "V02_SOLA_CRED"];
+
 /** Leaves out the `upgrade` row's patches when no import value is given; refuses a half-given set. */
 function importPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
   const given = IMPORT.filter((name) => (values.get(name) ?? "") !== "");
   if (given.length === IMPORT.length) return layer;
   if (given.length > 0) throw new Error(`the import of V0.2's data needs all of ${IMPORT.join(", ")}; only ${given.join(", ")} given`);
+  const extra = OPTIONAL.filter((name) => (values.get(name) ?? "") !== "");
+  if (extra.length > 0) throw new Error(`${extra.join(", ")} needs the import of V0.2's data (${IMPORT.join(", ")})`);
   return { ...layer, patches: layer.patches.filter((p) => p.id !== "upgrade") };
 }
 

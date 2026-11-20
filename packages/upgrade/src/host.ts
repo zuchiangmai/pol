@@ -2,6 +2,10 @@
 // signs as the city only what is the city's to say. Nothing runs unless the
 // operator turns the row on and says where V0.2's data is.
 //
+// Before the passes, when the row names them (`keys`, `sola`): the city's own
+// provider keys and Social Layer login V0.2 kept, carried into the host's
+// stores where the host holds none for the city (carry.ts).
+//
 // Passes, each of which can run again and then signs nothing new:
 //   1. read and verify KEEP/*.jsonl; nothing else in KEEP is opened, apart
 //      from KEEP/files/<sha-256> for files a public record names,
@@ -51,7 +55,18 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, sta
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { field, fields } from "@pol/boot/config";
-import { CORS, deliver, type HostOptions, type PersonStore, problem, putBlob, type Stat } from "@pol/host";
+import {
+  CORS,
+  type Credentials,
+  cityKeys,
+  deliver,
+  type HostOptions,
+  type PersonStore,
+  problem,
+  putBlob,
+  type Stat,
+  solaCredentials,
+} from "@pol/host";
 import type CitiesService from "@pol/host/cities";
 import {
   bodyCid,
@@ -74,6 +89,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import type { Context } from "cordis";
+import { type Carried, carryKeys, carrySola, readOldKeys, readOldSola } from "./carry.ts";
 import { authors, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
 import { blobRefsIn } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
@@ -125,6 +141,10 @@ export interface Config {
   readonly roster: string;
   /** The city's key file: the one the cities row operates the city with. */
   readonly keyFile: string;
+  /** V0.2's cities/<city id>.json, the city's own provider keys, to carry into the host's (carry.ts); empty: not carried. */
+  readonly keys: string;
+  /** V0.2's sola/<city id>.cred.json, the city's Social Layer login, to carry into the host's (carry.ts); empty: not carried. */
+  readonly sola: string;
 }
 
 export const Config = fields<Config>({
@@ -132,6 +152,8 @@ export const Config = fields<Config>({
   city: field.string(),
   roster: field.string(),
   keyFile: field.string(),
+  keys: field.string(""),
+  sola: field.string(""),
 });
 
 /** The city's own record of its name (packages/host cities.ts). */
@@ -234,6 +256,14 @@ export interface Report {
   defaultsSkipped: string[];
   defaultsNone: string[];
   defaultsKnown: boolean;
+  /**
+   * The city's own provider keys from V0.2 (carry.ts), by the name the host keeps each under (ai, stt, and openrouter
+   * and justoneapi, which no service reads yet): carried, kept (the host held another) or none (V0.2 had none). Null
+   * when the row's `keys` is empty. Never a key.
+   */
+  serviceKeys: Record<string, Carried> | null;
+  /** The city's Social Layer login from V0.2 (carry.ts): carried or kept; null when the row's `sola` is empty. Never the token. */
+  solaLogin: Carried | null;
   /** What V0.2's city said about itself that V0.3 has no place for (pol/city carries a name, description and logo). */
   cityNotCarried: string[];
   /**
@@ -381,6 +411,11 @@ export function apply(ctx: Context, config: Config): void {
   if (typeof keys.did !== "string" || typeof keys.secret !== "string") throw new Error("upgrade: the key file has no did and secret");
   const cityDid = keys.did;
   const signer: Signer = secretKeySigner(fromHex(keys.secret));
+  // What V0.2 kept for the city outside its records; read now, so a wrong path fails as the row loads.
+  const oldKeys = config.keys === "" ? undefined : readOldKeys(resolve(config.keys));
+  const oldSola: Credentials | undefined = config.sola === "" ? undefined : readOldSola(resolve(config.sola));
+  if (oldKeys && oldKeys.unknown.length > 0)
+    log.warn("the V0.2 city key file names what no service reads: %s; not carried", oldKeys.unknown.join(", "));
 
   const storage = ctx.records.storage;
   const out = join(storage.root, "upgrade");
@@ -392,6 +427,8 @@ export function apply(ctx: Context, config: Config): void {
   let keyCheck: KeyCheck = keyCheckOf(new Map());
   let hidden: Map<string, Withheld> = new Map();
   let report: Report | undefined;
+  let serviceKeys: Report["serviceKeys"] = null;
+  let solaLogin: Report["solaLogin"] = null;
   let lastAt = 0;
   let work: Promise<void> = Promise.resolve();
   let closed = false;
@@ -720,6 +757,23 @@ export function apply(ctx: Context, config: Config): void {
     return [...(lostLogo ? ["logo"] : []), ...(said("polis/home") ? ["home"] : []), ...(said("polis/open") ? ["open"] : [])];
   };
 
+  /**
+   * The city's keys and Social Layer login from V0.2, where the host holds none for the city yet; a service whose
+   * key was written here follows it at once ("svc/key"). Says which way each went, never a key or the token.
+   */
+  const carryOver = (): void => {
+    if (oldKeys) {
+      const { words, written } = carryKeys(cityKeys(storage.root, cityDid), oldKeys.keys);
+      serviceKeys = words;
+      for (const service of written) ctx.emit("svc/key", service);
+      log.info("the city's keys from V0.2: %s", JSON.stringify(words));
+    }
+    if (oldSola) {
+      solaLogin = carrySola(solaCredentials(storage.root, cityDid), oldSola);
+      log.info("the city's Social Layer login from V0.2: %s", solaLogin);
+    }
+  };
+
   const run = async (): Promise<void> => {
     const started = Date.now();
     // Passes 1 and 2, sliced: verifying every line takes seconds, and the host goes on answering meanwhile.
@@ -955,6 +1009,8 @@ export function apply(ctx: Context, config: Config): void {
       defaultsSkipped: skipped,
       defaultsNone: apps.none,
       defaultsKnown: roster.defaults !== undefined,
+      serviceKeys,
+      solaLogin,
       cityNotCarried: notCarried(c),
       skips,
       people,
@@ -1088,6 +1144,7 @@ export function apply(ctx: Context, config: Config): void {
         await cities.settled();
         if (cities.city() !== cityDid)
           throw new Error(`the key file is of ${cityDid}, but this host operates ${cities.city() ?? "no city"}`);
+        carryOver();
         await run();
       }),
     0,

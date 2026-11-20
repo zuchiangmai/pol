@@ -244,6 +244,14 @@ if (cd "$root" && "$node_bin" scripts/render-layer.ts "$deploy/layer.json" "$tmp
   die "a half-filled import was not refused"
 fi
 echo "ok   a half-filled import is refused"
+{
+  cat "$tmp/values.env"
+  echo "V02_CITY_KEYS=$tmp/v02-import/keys.json"
+} >"$tmp/values.keys-alone.env"
+if (cd "$root" && "$node_bin" scripts/render-layer.ts "$deploy/layer.json" "$tmp/values.keys-alone.env" --local >/dev/null 2>&1); then
+  die "V02_CITY_KEYS without the import was not refused"
+fi
+echo "ok   the city's V0.2 keys or login without the import are refused"
 cp -a "$tmp/data" "$tmp/data-import"
 (cd "$root" && "$node_bin" scripts/render-layer.ts "$deploy/layer.json" "$tmp/values.import.env" --local \
   --port "$side_host_port" --data "$tmp/data-import") >"$tmp/layer.import.json"

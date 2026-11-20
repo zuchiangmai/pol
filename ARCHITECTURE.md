@@ -259,7 +259,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `feed` | 任何人；订阅地址公开 | `url { show: "<did>~<slug>" }`；`GET /.well-known/pol-feed/<did>~<slug>.xml` | `{ path, url }`；RSS 2.0 | `origin`、`language`（zh-cn）、`maxEpisodes`（500） |
 | `sola` | `state`、`pull`：居民；`code`、`login`、`logout`：协调者；`push`、`cancel`：协调者和策展人 | `code { email }`、`login { email, code }`、`push { group, event: { title, start, end?, about?, tz?, kind?, url?, venue?, image? }, id? }`、`cancel { id }`、`pull { group, from?, to? }` | `state`：`{ on, broken, account? }`；`login`：`{ account }`；`push`：`{ id, url, status }`；`pull`：`{ events }` | `base`、`web`、`who`、`timeoutMs`、`auto`（自动收入，默认关）、`pullMs`（10 分钟）、`maxNew`（60） |
 
-- **钥匙**：服务商的钥匙从主机的环境变量读，变量名是这一行的 `keyEnv`。配置会被 `pol --dump` 打印，环境变量不会。钥匙不从记录读，不进日志，不出现在回答里。
+- **钥匙**：服务商的钥匙从主机的环境变量读，变量名是这一行的 `keyEnv`。配置会被 `pol --dump` 打印，环境变量不会。钥匙不从记录读，不进日志，不出现在回答里。城自己的钥匙（协调者在大使馆配的，或升级从 V0.2 带过来的）存在主机数据目录的 `svc-keys/<城>.json`（`svc-kit.ts` 的 `cityKeys`，只有主机能读），有就先用它。别的插件改了这个文件里某一项服务的钥匙，发运行事件 `svc/key`（只带服务名），那一行当场换上，不等重启。
 - **没有钥匙**：服务照样加载，但只列给协调者；`state` 回 `missing`，别的调用回 `busy` 并说没配钥匙。居民的设备上这项服务不出现，「服务」页显示不可用。服务商拒了钥匙（401）记成 `invalid`，没有余额（402）记成 `empty`。
 - **用量**：按人按天、按城按天，记在内存里，主机重启就清零，和 V0.2 一样。超了回 `full`；服务商连不上、太忙、出错回 `busy`。
 - **Social Layer 的登录**：令牌存在主机的数据目录 `sola/<城>.json`，只有主机能读。

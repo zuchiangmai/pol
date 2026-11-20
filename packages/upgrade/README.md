@@ -58,6 +58,12 @@
 
 按顺序分几遍，每遍都可以重跑：
 
+0. **城的钥匙和 Social Layer 登录**（`src/carry.ts`；各由一个配置字段打开，空着就不带）。V0.2 把这两样存在落盘目录里，不在记录里：
+   - `keys`：V0.2 的 `cities/<城号>.json`，城自己的服务商钥匙 `{ deepseek?, soniox?, openrouter?, justoneapi? }`。DeepSeek 存成 `ai` 读的那一项，Soniox 存成 `stt` 的；OpenRouter、justoneapi 还没有服务读，照原名存着，等以后的服务。存进主机的 `svc-keys/<城的 DID>.json`（`@pol/host` 的 `cityKeys`，`0600`），和协调者在大使馆配的同一处；某一项主机那边已经有了就不动，所以协调者在 V0.3 里换过的不会被盖掉，重跑什么也不改。带过来的一项当场生效：发 `svc/key`，那一行的服务换上它，不等重启。
+   - `sola`：V0.2 的 `sola/<城号>.cred.json`，城在 Social Layer 的登录。存成主机 `sola` 一行的样子（`sola/<城的 DID>.json`：`{ token, account: { id, name }, at, broken: false }`，`name` 取 V0.2 的 `name`，没有就取 `nickname`，`at` 是秒的换成毫秒；V0.2 的 `by`、`host` 没处放），只在主机还没登录这座城时带。和 `keys` 分开开：演练的站不该拿着真的登录（会把测试的活动发出去），正式站要。
+
+   写了路径而文件不在、不是 JSON、里面的值不是钥匙（有空格或过 500 字），这一行加载时就报错，只说是哪个服务商，不说值。钥匙和令牌不进日志、不进记录、不出现在回答里；报告的 `serviceKeys` 按主机存的名字写每一项 `carried`（主机存的就是 V0.2 的这一把，这一次或以前带的）、`kept`（主机已有另一把）、`none`（V0.2 没有），`solaLogin` 写 `carried` 或 `kept`；字段空着时是 `null`。
+
 1. **读和验。** 读 `KEEP/*.jsonl`，每行照 V0.2 的规矩验（JCS、第 2 版 Ed25519、第 3 版 `eddsa-jcs-2022`），按编号去重，记下每条在哪几个标签上。验不过的不搬，记进报告。
 2. **分出不公开的。** V0.2 服务器不给别人看的，V0.3 也不公开（V0.3 没有非公开记录，0029）：
    - `me:` 标签上的（短名 `id/handle` 除外：V0.2 对谁都答一个人叫什么，`/hub/_name`、`/@名字`）、`id/sealed`、`id/index`、只给自己的几种（`link/know`、`name/pet`、`os/*`）、`site/draft`、`health/*`；
@@ -320,13 +326,13 @@ node packages/upgrade/scripts/fetch-public.mjs --origin <V0.2 的网址> --out <
 默认不跑。`pol-host` 组合包里有一行 `upgrade`，是关着的；运营者在城的 patch 里打开并写配置：
 
 ```json
-{ "op": "config", "id": "upgrade", "config": { "from": "/srv/v02/KEEP", "city": "<V0.2 城号>", "roster": "/srv/v02/roster.json", "keyFile": "<和 cities 一行同一个城的钥匙文件>" } }
+{ "op": "config", "id": "upgrade", "config": { "from": "/srv/v02/KEEP", "city": "<V0.2 城号>", "roster": "/srv/v02/roster.json", "keyFile": "<和 cities 一行同一个城的钥匙文件>", "keys": "<可空：V0.2 的 cities/<城号>.json>", "sola": "<可空：V0.2 的 sola/<城号>.cred.json>" } }
 { "op": "disabled", "id": "upgrade", "disabled": false }
 ```
 
-正式机器（`deploy/zuchiangmai.com`）上这两条在 `layer.json` 里，值是 `V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`，三个都空着时这一行关着；`deploy.sh --import-dry-run` 先在数据副本上演一遍，上线当天怎么做见那里的 RUNBOOK「导入 V0.2 的数据」。`scripts/rehearse-release.sh` 用 `test/fixtures/v02-city` 演一遍这一行。
+正式机器（`deploy/zuchiangmai.com`）上这两条在 `layer.json` 里，值是 `V02_IMPORT_KEEP`、`V02_CITY`、`V02_ROSTER`，三个都空着时这一行关着；`keys`、`sola` 是 `V02_CITY_KEYS`、`V02_SOLA_CRED`，各自可空；`deploy.sh --import-dry-run` 先在数据副本上演一遍，上线当天怎么做见那里的 RUNBOOK「导入 V0.2 的数据」。`scripts/rehearse-release.sh` 用 `test/fixtures/v02-city` 演一遍这一行。
 
-报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：每一遍签了几条、跳过几条、不公开的按原因各几条（`withheld`）、验不过的有哪些（`refused`）、名册有没有带 V0.2 对素材的判定（`itemVerdicts`）、不转给作者重签的素材按原因各几件（`leftOut`）和每一件（`left`）；城的读法（`as`：签了、本来就有、没收下、以前有这次没算出来的 `stale`，按它代表的类型的条数 `byType`（键是 `ev/event` 这样的类型），日历上的活动 `listed`，名册说没说 `listedKnown`，这一遍的毫秒 `ms`；0159 以前的 `v02/as` 搬了多少在 `old`：这一次删掉的 `removed`、以前就删了的 `gone`、其中这一遍没算出来、先原样签到新类型下的 `carried`、新类型下没收下或删除没收下所以还留着的 `failed`，0159 以后才导入的城四个都是 0）；默认应用（`defaults`，其中别人设过的 `defaultsSkipped`，pol 没有的 `defaultsNone`，名册说没说 `defaultsKnown`）；V0.2 城说过、V0.3 没处放的（`cityNotCarried`）；城替 V0.2 的审核人签的 Social Layer 跳过（`skips`：删掉的 `deleted`、跳过的 `skipped`、其中带系列的 `series`，签了、本来就有、没收下各几条，名册说没说 V0.2 算数的是哪几条 `known`）；每个人一行（`people`：名册上的角色 `roles`、接续他的 `did`、连不上的原因 `refused`、他的设备要签的 `convert`、等别人升级的 `waiting`，和其中等他拿回策展人或协调者职位的授权、订阅 `office`）。`people` 在有人连上、入城、拿回角色、签了授权或订阅时重算一遍，不等下次启动。`/.well-known/pol-upgrade/items` 交出名册里的 `items`、`trashed` 和 `sola`，设备转换时用。
+报告写在主机数据目录的 `upgrade/report.json`，也在 `/.well-known/pol-upgrade/report` 读得到：城的服务商钥匙和 Social Layer 登录带没带（`serviceKeys`、`solaLogin`，主机一面第 0 步，从不写钥匙）；每一遍签了几条、跳过几条、不公开的按原因各几条（`withheld`）、验不过的有哪些（`refused`）、名册有没有带 V0.2 对素材的判定（`itemVerdicts`）、不转给作者重签的素材按原因各几件（`leftOut`）和每一件（`left`）；城的读法（`as`：签了、本来就有、没收下、以前有这次没算出来的 `stale`，按它代表的类型的条数 `byType`（键是 `ev/event` 这样的类型），日历上的活动 `listed`，名册说没说 `listedKnown`，这一遍的毫秒 `ms`；0159 以前的 `v02/as` 搬了多少在 `old`：这一次删掉的 `removed`、以前就删了的 `gone`、其中这一遍没算出来、先原样签到新类型下的 `carried`、新类型下没收下或删除没收下所以还留着的 `failed`，0159 以后才导入的城四个都是 0）；默认应用（`defaults`，其中别人设过的 `defaultsSkipped`，pol 没有的 `defaultsNone`，名册说没说 `defaultsKnown`）；V0.2 城说过、V0.3 没处放的（`cityNotCarried`）；城替 V0.2 的审核人签的 Social Layer 跳过（`skips`：删掉的 `deleted`、跳过的 `skipped`、其中带系列的 `series`，签了、本来就有、没收下各几条，名册说没说 V0.2 算数的是哪几条 `known`）；每个人一行（`people`：名册上的角色 `roles`、接续他的 `did`、连不上的原因 `refused`、他的设备要签的 `convert`、等别人升级的 `waiting`，和其中等他拿回策展人或协调者职位的授权、订阅 `office`）。`people` 在有人连上、入城、拿回角色、签了授权或订阅时重算一遍，不等下次启动。`/.well-known/pol-upgrade/items` 交出名册里的 `items`、`trashed` 和 `sola`，设备转换时用。
 
 ## 断网时能不能用（0143）
 

@@ -13,7 +13,6 @@
 //   stt/key    { key } → as stt/state                      (coordinators: the city's own key, svc-kit.ts)
 
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { Cid, RAW, service, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
@@ -23,7 +22,8 @@ import {
   Allowance,
   asFailure,
   asObject,
-  fileKeys,
+  cityKeys,
+  followKey,
   int,
   isWho,
   KEY_CALL,
@@ -370,8 +370,9 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const keys = new KeyState(readKey(config.keyEnv));
   const root = ctx.records.storage.root;
-  const store = fileKeys(join(root, "svc-keys"), city);
+  const store = cityKeys(root, city);
   keys.setOwn(store.read(name));
+  followKey(ctx, name, keys, store);
   if (keys.key === undefined) ctx.logger(name).warn("no key in %s: only coordinators see the service, to read its state", config.keyEnv);
   ctx.svc.provide(
     city,
