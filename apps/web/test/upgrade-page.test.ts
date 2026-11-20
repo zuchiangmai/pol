@@ -4,7 +4,7 @@
 // two addresses are a page the React layer registers (packages/ui pages),
 // drawn by the view the upgrade row shows (packages/upgrade) in `main`, and by
 // nothing when the row shows none; the address then leads nowhere. The
-// welcome and 登录 lead there only while that row shows its page
+// desktop and 登录 lead there only while that row shows its page
 // (packages/client/ui-identity pages.ts, read as source: those pages are drawn
 // by hand until P2 rewrites them).
 
@@ -70,12 +70,12 @@ test("/upgrade and /upgrade/key are drawn by the upgrade row's view, nothing els
   }
 });
 
-test("the welcome leads to the page for someone V0.2 left an identity, 登录 has the old recovery key as a third way, both only while the row shows its page", () => {
-  const welcome = fn("welcome");
-  expect(welcome).toContain('ui()?.has("upgrade")');
-  expect(welcome).toContain('layout.go("/upgrade", { replace: true })');
-  // Coming back from the page is not led there again: the plain welcome has the other ways in.
-  expect(welcome).toContain('at().from !== "/upgrade"');
+test("the desktop leads to the page someone V0.2 left an identity for, 登录 has the old recovery key as a third way, both only while the row shows its page", () => {
+  const toUpgrade = fn("toUpgrade");
+  expect(toUpgrade).toContain('!ui()?.has("upgrade")');
+  expect(toUpgrade).toContain('layout.go("/upgrade", { replace: true })');
+  // Coming back from the page is not led there again: the visitor's desktop is drawn instead.
+  expect(toUpgrade).toContain('at().from === "/upgrade"');
   expect(pages).not.toContain("continue-page");
   expect(pages).not.toContain("continuePage");
 

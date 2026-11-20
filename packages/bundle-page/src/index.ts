@@ -12,7 +12,8 @@
 //   ui-city      the city the page shows as dsh's session scope, useCity, the city's sheet (packages/client/ui-city)
 //   ui           the React layer: the standard kit, and what apps show through the door, in main and its places
 //                (packages/ui service.ts)
-//   ui-identity  the keys this origin holds and the identity pages; granted the person's name in the city alone
+//   ui-identity  the keys this origin holds and the identity pages, and the sheet that asks someone with no identity
+//                for one when something they do is to be signed; granted the person's name in the city alone
 //   ui-desk      the desktop
 //   ui-notes     日志 and the page for an address that leads nowhere; granted the notes' type alone
 //   app-services-ui
@@ -35,7 +36,7 @@ export const bundle = {
     { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },
     { op: "insert", row: { id: "ui", name: "@pol/ui" } },
     { op: "insert", row: { id: "app-services-ui", name: "@pol/app-services/client" } },
-    { op: "insert", row: { id: "ui-identity", name: "@pol/ui-identity", intercept: { keys: { types: ["garden/name"] } } } },
+    { op: "insert", row: { id: "ui-identity", name: "@pol/ui-identity/client", intercept: { keys: { types: ["garden/name"] } } } },
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk" } },
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes", intercept: { keys: { types: ["pol/note"] } } } },
   ],

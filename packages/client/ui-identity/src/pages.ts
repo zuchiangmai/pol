@@ -2,7 +2,7 @@
 // drawn by hand until P2 rewrites them as components: 新建身份 (with the
 // recovery key after it), 登录 (with a device that holds the identity, or the
 // recovery key), 连接新设备 from either side, the login page another origin
-// opens, the welcome under the desktop, and the sheet under the avatar. Each
+// opens, the way to the upgrade's page, and the sheet under the avatar. Each
 // is given its box through the shell's transitional component
 // (@pol/ui/dom-page: `page.show`, `page.hold`), where main.ts had `show(token)`.
 
@@ -90,8 +90,8 @@ export interface IdentityPages {
   readonly give: (page: Page) => Promise<void>;
   readonly linkPage: (page: Page) => Promise<void>;
   readonly loginPage: (page: Page) => Promise<void>;
-  /** The welcome under the desktop with the ways in; undefined when the person was taken to the upgrade's page instead. */
-  readonly welcome: () => Promise<HTMLElement | undefined>;
+  /** With no identity here, takes someone V0.2 left an identity for to the upgrade's page; true when it did. */
+  readonly toUpgrade: () => Promise<boolean>;
   /** The sheet under the avatar. */
   readonly meSheet: (did: string) => void;
   /** The card at the bottom of the desktop until the recovery key is saved; `done` once it is. */
@@ -178,34 +178,18 @@ export function identityPages(env: IdentityEnv): IdentityPages {
     });
   }
 
-  /** No identity on this device: under the desktop, V0.2's welcome with the ways in. */
-  async function welcome(): Promise<HTMLElement | undefined> {
-    // Identities V0.2 left on this origin continue as the same people: the upgrade's own page (packages/upgrade
-    // src/client) stands in the welcome's place. The address becomes its address, with no entry of its own, so going
-    // back leaves it; someone who came back from that page gets the welcome below, with the other ways in. With the
-    // upgrade row unloaded there is no such page, and the welcome below is all there is.
+  /**
+   * No identity on this device, at the desktop: identities V0.2 left on this origin continue as the same people, so
+   * the upgrade's own page (packages/upgrade src/client) is opened in the desktop's place. The address becomes its
+   * address, with no entry of its own, so going back leaves it, and someone who came back from it gets the desktop.
+   * With the upgrade row unloaded there is no such page. True when the person was taken there. Anyone else reads the
+   * city as a visitor, and is asked for an identity when something they do is to be signed (client/ask.tsx).
+   */
+  async function toUpgrade(): Promise<boolean> {
     const olds = await listOld().catch(() => []);
-    if (olds.length > 0 && ui()?.has("upgrade") && at().from !== "/upgrade") {
-      layout.go("/upgrade", { replace: true });
-      return undefined;
-    }
-    return h(
-      "div",
-      { class: "welcome" },
-      h(
-        "div",
-        { class: "inner" },
-        h("div", { class: "mark" }, sprite("p-seal")),
-        h("h2", {}, tShell("欢迎来到本城")),
-        h("p", { class: "w-l" }, tShell("这台设备上还没有身份。")),
-        h(
-          "div",
-          { class: "acts" },
-          h("button", { class: "btn primary", onclick: () => go("/new") }, tKernel("新建身份")),
-          h("button", { class: "btn", onclick: () => go("/receive") }, tKernel("登录")),
-        ),
-      ),
-    );
+    if (olds.length === 0 || !ui()?.has("upgrade") || at().from === "/upgrade") return false;
+    layout.go("/upgrade", { replace: true });
+    return true;
   }
 
   /** What the host said of a name the person asked for, in words that say what to do. */
@@ -556,5 +540,5 @@ export function identityPages(env: IdentityEnv): IdentityPages {
     opener.postMessage(READY, "*");
   }
 
-  return { create, keyPage, receive, receiveScan, recoverPage, give, linkPage, loginPage, welcome, meSheet, saveRemind };
+  return { create, keyPage, receive, receiveScan, recoverPage, give, linkPage, loginPage, toUpgrade, meSheet, saveRemind };
 }

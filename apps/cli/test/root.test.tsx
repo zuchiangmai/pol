@@ -3,7 +3,9 @@
 // The page's one React tree, as the page starts it (apps/web main.ts): the
 // page profile through the loader, with no network at all (zumind 0143), and
 // the renderer mounted on <main id="app">. The layout's frame occupies the
-// root: the desktop is drawn, and the loading page is told; a move to another
+// root: the desktop is drawn (a visitor's, with nothing over it, when nobody
+// is here: a write they start asks them for an identity), and the loading
+// page is told; a move to another
 // page puts its name in the tab, says it to screen readers and moves focus to
 // it, and going back scrolls the page to where it was left; a new language
 // draws the page again without taking the tree down; a page drawn by hand is
@@ -109,8 +111,9 @@ const tShell = domain("pol-shell");
 test("the page is one tree: the frame on the root, the desktop in main, the line at its foot over it, and the loading page told", async () => {
   const { app } = await open("/");
   await vi.waitFor(() => expect(app.querySelector(".pol-page .dom-page #desk")).not.toBeNull(), { timeout: 5000 });
-  // Nobody on this device: the welcome stands over the desktop, with the ways in.
-  expect(app.querySelector(".welcome h2")?.textContent).toBe("欢迎来到本城");
+  // Nobody on this device: a visitor's desktop, with nothing over it (asked for an identity only when it is needed).
+  expect(app.querySelector(".welcome")).toBeNull();
+  expect(document.querySelector(".ui-sheet")).toBeNull();
   expect(app.querySelector("#route-announcer")).not.toBeNull();
   expect(app.querySelector("#toast")).not.toBeNull();
   // Everything in the page is in the one container: nothing is drawn beside it but the widgets' own boxes.
@@ -146,20 +149,21 @@ test("a move names the page in the tab, says it, moves focus to it; going back s
 
 test("a new language draws the page in new words and keeps the tree; a page drawn by hand is drawn again on its events alone", async () => {
   const { ctx, app } = await open("/");
-  await vi.waitFor(() => expect(app.querySelector(".welcome h2")?.textContent).toBe("欢迎来到本城"), { timeout: 5000 });
+  const passport = (): string | null | undefined => app.querySelector("#desk .tile.p-passport span")?.textContent;
+  await vi.waitFor(() => expect(passport()).toBe("护照"), { timeout: 5000 });
   const frame = app.querySelector(".pol-page");
   const announcer = app.querySelector("#route-announcer");
   try {
     await applyLanguages(["en"]);
-    const english = domain("pol-shell")("欢迎来到本城");
-    expect(english).not.toBe("欢迎来到本城");
-    await vi.waitFor(() => expect(app.querySelector(".welcome h2")?.textContent).toBe(english));
+    const english = domain("passport")("护照");
+    expect(english).not.toBe("护照");
+    await vi.waitFor(() => expect(passport()).toBe(english));
     expect(app.querySelector(".pol-page")).toBe(frame);
     expect(app.querySelector("#route-announcer")).toBe(announcer);
   } finally {
     await applyLanguages(["zh-Hans"]);
   }
-  await vi.waitFor(() => expect(app.querySelector(".welcome h2")?.textContent).toBe("欢迎来到本城"));
+  await vi.waitFor(() => expect(passport()).toBe("护照"));
 
   // The apps changed: the desktop is drawn again where it is; the frame and what lies over the page stay.
   const desk = app.querySelector("#desk");
@@ -173,6 +177,41 @@ test("a new language draws the page in new words and keeps the tree; a page draw
   ctx.emit("store/batch", []);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(app.querySelector("#desk")).toBe(now);
+});
+
+test("nobody here: a write the person starts asks them for an identity over the page, and is refused once they answer; one the page makes alone asks no one", async () => {
+  const { ctx, app } = await open("/");
+  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+  const note = (): Promise<unknown> => ctx.store.write({ type: "pol/note", key: "k", body: { text: "你好" } }).catch((err: unknown) => err);
+  const sheet = (): Element | null => document.querySelector(".ui-sheet");
+  const press = (selector: string): void => {
+    const target = sheet()?.querySelector(selector);
+    if (!(target instanceof HTMLElement)) throw new Error(`nothing to press at ${selector}`);
+    target.click();
+  };
+
+  // Not after a tap of the person's: refused at once, nothing over the page.
+  expect(await note()).toMatchObject({ name: "RecordError", word: "auth" });
+  expect(sheet()).toBeNull();
+
+  // Right after one: asked, with the ways in; the write waits until they answer.
+  app.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  const waiting = note();
+  await vi.waitFor(() => expect(sheet()?.querySelector(".ui-sheet-title")?.textContent).toBe("欢迎来到本城"));
+  const ways = [...(sheet()?.querySelectorAll(".ui-sheet-actions button") ?? [])].map((b) => b.textContent);
+  expect(ways).toEqual(["登录", "新建身份"]);
+  press(".ui-sheet-close");
+  expect(await waiting).toMatchObject({ name: "RecordError", word: "auth" });
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+
+  // 新建身份 leads to its page.
+  app.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  const again = note();
+  await vi.waitFor(() => expect(sheet()?.querySelector('[data-variant="primary"]')).toBeTruthy());
+  press('[data-variant="primary"]');
+  expect(await again).toMatchObject({ word: "auth" });
+  await vi.waitFor(() => expect(location.pathname).toBe("/new"));
+  await vi.waitFor(() => expect(sheet()).toBeNull());
 });
 
 test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is its data tree under the shell's bar", async () => {

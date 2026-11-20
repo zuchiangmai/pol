@@ -2,8 +2,8 @@
 // top bar, a tile for each app installed and running, the passport's tile and
 // the workshop's +, what apps put into home.apps, and the card that reminds
 // the person to save their recovery key (zumind 0160 plan: ui-desk). With no
-// identity on this device the desktop stands under the welcome
-// (ui-identity's). Moved as it was out of apps/web main.ts (P1b): drawn by
+// identity on this device it is a visitor's desktop, with nothing over it.
+// Moved as it was out of apps/web main.ts (P1b): drawn by
 // hand and put in `main` through the shell's transitional component
 // (@pol/ui/dom-page) until P2 rewrites it as components.
 //
@@ -155,7 +155,7 @@ export function apply(ctx: Context): void {
 
   async function home(page: Page): Promise<void> {
     const held = await identity.load();
-    if (!held) return welcome(page);
+    if (!held) return visitor(page);
     ctx.get("keys")?.load(identityOf(held.did, held.secret));
     page.show(
       h(
@@ -171,19 +171,23 @@ export function apply(ctx: Context): void {
     );
   }
 
-  /** No identity on this device: the desktop under V0.2's welcome, with the ways in. */
-  async function welcome(page: Page): Promise<void> {
-    const desk = h(
-      "div",
-      { id: "desk" },
-      top(undefined),
-      // The city's default apps are here before anyone signs in, as a first visit to V0.2 showed them: a visitor reads
-      // the calendar and the archive without an identity.
-      h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), ...appTiles(undefined), addTile()),
+  /**
+   * No identity on this device: the desktop as a visitor has it, with nothing over it (owner 2026-11-20, 「改成需要時才問」).
+   * They are asked for an identity when something they do is to be signed (ui-identity's ask); someone V0.2 left an
+   * identity for is taken to the upgrade's page instead.
+   */
+  async function visitor(page: Page): Promise<void> {
+    if (await identity.toUpgrade()) return;
+    page.show(
+      h(
+        "div",
+        { id: "desk" },
+        top(undefined),
+        // The city's default apps are here before anyone signs in: a visitor reads the calendar and the archive
+        // without an identity.
+        h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), ...appTiles(undefined), addTile()),
+      ),
     );
-    const card = await identity.welcome();
-    if (!card) return;
-    page.show(desk, card);
   }
 
   layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });

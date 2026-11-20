@@ -1,9 +1,9 @@
 /* The home page as V0.2 drew it (sibian-os src/style.css, save-remind.css): the desktop — the
    city at the top, the person on the right, a grid of app tiles in each app's own colours, the
-   last tile 「添加应用」 — the welcome for someone with no identity yet, the reminder to save the
+   last tile 「添加应用」 — the reminder to save the
    recovery key, and V0.2's page bar for the pages the desktop opens. V0.2's class names (.grid,
    .tile, .bar, .btn) are also the workshop design's, so every rule here sits under the desktop's
-   own containers (#desk, .welcome, .save-remind, .v2page, .v2bar). */
+   own containers (#desk, .save-remind, .v2page, .v2bar). */
 
 :root {
   --gap: clamp(12px, 1.3vw, 24px);
@@ -11,7 +11,6 @@
 }
 
 #desk,
-.welcome,
 .save-remind,
 .v2page,
 .v2bar {
@@ -25,7 +24,7 @@
   -webkit-font-smoothing: antialiased;
 }
 /* :where() keeps this reset at an element's weight, so the rules below (.sq.dark, .tile …) win over it. */
-:where(#desk, .welcome, .save-remind, .v2page, .v2bar) button {
+:where(#desk, .save-remind, .v2page, .v2bar) button {
   font: inherit;
   color: inherit;
   border: 0;
@@ -34,7 +33,7 @@
   background: none;
   -webkit-tap-highlight-color: transparent;
 }
-:is(#desk, .welcome, .save-remind, .v2page) .btn {
+:is(#desk, .save-remind, .v2page) .btn {
   height: 44px;
   padding: 0 16px;
   border-radius: 10px;
@@ -43,16 +42,16 @@
   font-weight: 600;
   white-space: nowrap;
 }
-:is(#desk, .welcome, .save-remind, .v2page) .btn.primary {
+:is(#desk, .save-remind, .v2page) .btn.primary {
   background: var(--accent);
   color: var(--on-accent);
 }
-:is(#desk, .welcome, .save-remind, .v2page) .btn.danger {
+:is(#desk, .save-remind, .v2page) .btn.danger {
   background: transparent;
   color: var(--danger);
   border: 1px solid currentColor;
 }
-:is(#desk, .welcome, .save-remind, .v2page) .btn:disabled {
+:is(#desk, .save-remind, .v2page) .btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -235,58 +234,6 @@
 #desk .widgets:empty,
 #desk .widgets > div:empty {
   display: none;
-}
-
-/* ---- someone with no identity on this device ----
-   Over the desktop, under the loading page (#landing, z-index 40 in index.html): the loading page lands and fades
-   first, and the welcome is what it fades to (landing.ts has no welcome state). It takes the desktop's colours, not
-   the loading page's night. */
-.welcome {
-  position: fixed;
-  inset: 0;
-  z-index: 35;
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
-  display: grid;
-  place-items: center;
-  padding: 24px 16px;
-  overflow: auto;
-  color: var(--ink);
-}
-.welcome .inner {
-  max-width: 440px;
-  text-align: center;
-}
-.welcome .mark {
-  width: 112px;
-  height: 112px;
-  border-radius: 32px;
-  background: #12263a;
-  position: relative;
-  margin: 0 auto 28px;
-}
-.welcome .mark svg {
-  position: absolute;
-  inset: 14px;
-  width: calc(100% - 28px);
-  height: calc(100% - 28px);
-}
-.welcome h2 {
-  margin: 0 0 8px;
-  font-size: 26px;
-}
-.welcome .w-l {
-  margin: 0 0 20px;
-  color: var(--muted);
-  font-size: 15px;
-}
-.welcome .acts {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin-bottom: 12px;
 }
 
 /* ---- the reminder to save the recovery key: at the bottom, centred ---- */

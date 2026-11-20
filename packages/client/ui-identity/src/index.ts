@@ -1,5 +1,7 @@
-// The row ui-identity: the person on this device and the pages that make,
-// receive, hand over and recover an identity (zumind 0160 plan: ui-identity).
+// ui-identity's object layer, the service `uiIdentity`: the person on this
+// device and the pages that make, receive, hand over and recover an identity
+// (zumind 0160 plan: ui-identity). The row is client/index.ts, which starts
+// this service and lays the ask for an identity over the page (client/ask.tsx).
 // Moved as they were out of apps/web main.ts and identity/ (P1b): the pages
 // are drawn by hand (pages.ts) and put in `main` through the shell's
 // transitional component (@pol/ui/dom-page) until P2 rewrites them.
@@ -126,9 +128,9 @@ export class UiIdentityService extends Service {
     return this.keys.load();
   }
 
-  /** The welcome under the desktop with the ways in; undefined when the person was taken to the upgrade's page instead. */
-  welcome(): Promise<HTMLElement | undefined> {
-    return this.pages.welcome();
+  /** With no identity here, takes someone V0.2 left an identity for to the upgrade's page; true when it did. */
+  toUpgrade(): Promise<boolean> {
+    return this.pages.toUpgrade();
   }
 
   /** Opens the sheet under the avatar. */

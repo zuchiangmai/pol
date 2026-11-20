@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.1 — 2026-11-21
+
+- 没有身份时「需要时才问」（负责人 2026-11-20：「改成需要時才問」）：行 `ui-identity` 的模块换成 `@pol/ui-identity/client`，照 `ui-layout` 的写法先起服务、再登记界面。界面插件挂内核的能力事件 `store/no-identity`：人刚点过或按过键（10 秒内）时，写入因为没有身份被拒之前，先在 `shell.overlay` 打开一张 ui-kit 的弹纸（「欢迎来到本城」「这台设备上还没有身份。」，登录、新建身份），写入等它结束再拒；页面自己写的不问。新建身份、登录去各自的页，关掉、换页、卸掉这一行都结束这一问。弹纸是只拿 props 的组件（`src/client/ask.tsx`），开关是源（`src/client/asker.ts`）。桌面下的手写欢迎卡去掉：`welcome()` 改成 `toUpgrade()`，只剩把旧版留下身份的人带去升级页。测试 `test/ask.test.tsx`，屏幕 `test/screens/ask.html`。
+
 ## 0.1.0 — 2026-11-20
 
 - 新包。行 `ui-identity`（授权只有 `garden/name` 一种记录），服务 `ctx.uiIdentity`：本机保管的钥匙（`keys.ts`，原 `apps/web/src/keys.ts`；页面没有 IndexedDB 时放在内存里，和设备的记录库 `auto` 一样，钥匙库归这个服务所有，不是模块级的），页面起来时就装进内核的 `keys`（`Service.init`，在画任何一页之前）；设置里的「身份」一节的外壳一面（`settings-api.ts`）；接着做 V0.2 的升级（`wire.ts`）；有身份以后请浏览器保留本站的存储（`keeper.ts`，原 `shell/installed.ts` 的一半）。

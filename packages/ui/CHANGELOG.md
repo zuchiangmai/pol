@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.86 — 2026-11-21
+
+- 英文语言包的 `pol-shell` 加「新建身份」「登录」「关闭」三句（没有身份时那张弹纸用的字，译法和 `kernel`、`os` 里的相同），繁体包照 `scripts/hant-words.ts` 重写。
+
 ## 0.1.85 — 2026-11-21
 
 - `UiService` 不再占 `root`（P1b）：`root` 是 `ui-layout` 的框架。没迁的旧视图登记进 `main`，键是交出它的插件名，外面包一层 `.ui-root.v02`、换语言整个重挂；`os.sheet(html)` 的弹纸放进 `shell.overlay`（`sheet-host.tsx`）。去掉 `surface()`、`leave()`、`person()`、`Place`、`Shown`、`root.tsx`、`overlay.tsx`（提示条搬进 `ui-layout`），`city.app`、`city.overlay` 两个位置不再有。`os.go`、`os.toast` 走 `ctx.layout`。
