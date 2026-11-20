@@ -16,13 +16,19 @@ import * as renderer from "../src/renderer.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-// One view, the probe: it says what its api asks it to say.
+// One view, the probe: it says what its api asks it to say; as an app's page, or over every page as the apps' tiles
+// are (活动's events.tile), which count while another page is shown.
 vi.mock("../src/views/index.ts", () => {
   function Probe({ os, api }: { readonly os: ViewOs; readonly api: { readonly say: (os: ViewOs) => void } }) {
     useEffect(() => api.say(os), [os, api]);
     return <p className="probe">probe</p>;
   }
-  return { VIEWS: new Map([["probe", { load: async () => Probe }]]) };
+  return {
+    VIEWS: new Map([
+      ["probe", { load: async () => Probe }],
+      ["probe.tile", { slot: "shell.overlay", order: 900, load: async () => Probe }],
+    ]),
+  };
 });
 
 let root: Context;
@@ -72,6 +78,23 @@ test("a view's count and dot are kept under its app's name, told to the shell, a
 
   await app.dispose();
   await vi.waitFor(() => expect(root.ui.signals().has("curate")).toBe(false));
+});
+
+test("a tile's view lies over every page: it counts while no page of its app is shown, and goes with the app", async () => {
+  const app = root.plugin(
+    guarded(
+      { inject: ["views"], apply: (ctx: Context) => void ctx.views.show("probe.tile", { say: (os: ViewOs) => os.waiting?.(2, "2 人待审批") }) },
+      "events",
+    ),
+  );
+  await app;
+  // The page shown is another app's; the tile is in the overlay all the same.
+  frame.open("elsewhere");
+  await vi.waitFor(() => expect(root.ui.signals().get("events")?.waiting).toBe(2), { timeout: 5000 });
+  expect(root.slots.entriesOfSlot("shell.overlay").some((entry) => entry.options.id === "events\u0000probe.tile")).toBe(true);
+  await app.dispose();
+  await vi.waitFor(() => expect(root.ui.signals().has("events")).toBe(false));
+  expect(root.slots.entriesOfSlot("shell.overlay").some((entry) => entry.options.id === "events\u0000probe.tile")).toBe(false);
 });
 
 test("a count that is no count is none, and saying the same again changes nothing", () => {

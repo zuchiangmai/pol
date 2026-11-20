@@ -11,5 +11,5 @@ export const views: Views = {
   "curate.links": { slot: "events.curate", order: 10, load: async () => (await import("./fills.jsx")).EventLinks },
   "curate.today": { slot: "embassy.today", order: 10, load: async () => (await import("./fills.jsx")).TodayRow },
   // The tile's count (V0.2's os.waiting: events waiting for review), kept up while other pages are shown; it draws nothing.
-  "curate.tile": { slot: "city.overlay", order: 901, load: async () => (await import("./tile.tsx")).CurateTile as ViewComponent },
+  "curate.tile": { slot: "shell.overlay", order: 901, load: async () => (await import("./tile.tsx")).CurateTile as ViewComponent },
 };

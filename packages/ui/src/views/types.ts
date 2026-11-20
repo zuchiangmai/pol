@@ -20,8 +20,9 @@ export type ViewComponent = (props: ViewProps<never>) => ReactNode;
 export interface ViewEntry {
   /**
    * Where the view goes. Left out: the app's own page (dsh's keyed slot
-   * city.app, under the app's name). Otherwise a place another view left for
-   * others, such as "events.event".
+   * main, under the app's name). Otherwise a place another view left for
+   * others, such as "events.event", or what lies over every page
+   * ("shell.overlay").
    */
   readonly slot?: string;
   /** Its place among the others in a shared slot; lower comes first. */

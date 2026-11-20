@@ -11,5 +11,5 @@ export const views: Views = {
     load: async () => (await import("./root.jsx")).EventsRoot,
   },
   // The tile's count and dot (V0.2's os.waiting and os.unread), kept up while other pages are shown; it draws nothing.
-  "events.tile": { slot: "city.overlay", order: 900, load: async () => (await import("./tile.tsx")).EventsTile as ViewComponent },
+  "events.tile": { slot: "shell.overlay", order: 900, load: async () => (await import("./tile.tsx")).EventsTile as ViewComponent },
 };
