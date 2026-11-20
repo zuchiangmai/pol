@@ -47,5 +47,5 @@ sudo systemctl restart pol
 for _ in $(seq 1 40); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done
 systemctl --no-pager --lines=8 status pol || true
 cd /srv/pol-releases
-ls -1t | grep -vxF "$(basename "$RELEASE")" | tail -n +2 | while read -r old; do rm -rf -- "/srv/pol-releases/$old"; done
+ls -1t | { grep -vxF "$(basename "$RELEASE")" || true; } | tail -n +2 | while read -r old; do rm -rf -- "/srv/pol-releases/$old"; done
 echo "releases kept: $(ls -1 /srv/pol-releases | tr '\n' ' ')"

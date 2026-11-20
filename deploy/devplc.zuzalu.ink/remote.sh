@@ -79,8 +79,8 @@ for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/cities 2>/
 systemctl --no-pager --lines=4 status plc pol-index || true
 
 cd /srv/pol-releases
-ls -1t | grep -vxF "$(basename "$RELEASE")" | tail -n +2 | while read -r old; do rm -rf -- "/srv/pol-releases/$old"; done
+ls -1t | { grep -vxF "$(basename "$RELEASE")" || true; } | tail -n +2 | while read -r old; do rm -rf -- "/srv/pol-releases/$old"; done
 cd /srv/plc-releases
-ls -1t | grep -vxF "$PLC_COMMIT" | tail -n +2 | while read -r old; do rm -rf -- "/srv/plc-releases/$old"; done
+ls -1t | { grep -vxF "$PLC_COMMIT" || true; } | tail -n +2 | while read -r old; do rm -rf -- "/srv/plc-releases/$old"; done
 echo "pol releases kept: $(ls -1 /srv/pol-releases | tr '\n' ' ')"
 echo "directory releases kept: $(ls -1 /srv/plc-releases | tr '\n' ' ')"

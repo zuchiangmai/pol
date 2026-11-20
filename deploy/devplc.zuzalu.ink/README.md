@@ -12,7 +12,7 @@
 |---|---|
 | 目录 | did-method-zu 的目录服务器（`packages/server/service`），钉在 `deploy.sh` 的 `PLC_COMMIT`，和正式目录是同一个软件；数据在机器上的 PostgreSQL（库和角色都叫 `plc`，密码第一次装时在机器上生成，只在 `/etc/plc.env`），听 `127.0.0.1:3000` |
 | 城的索引 | pol 的 `city-index`（zumind 0153），`pol --profile dev --patch deploy/devplc.zuzalu.ink/layer.json`：这一层把 dev profile 的其他行都关了，只跑索引；从 `127.0.0.1:3000/export` 读，听 `127.0.0.1:4103`，读到哪里记在 `/srv/pol-data/cities.json` |
-| 一个源 | nginx 听 8000：`/cities` 给索引（带 `Access-Control-Allow-Origin: *`，各测试城的页面从自己的源来问），其余给目录。平台的代理给 https |
+| 一个源 | nginx 听 8000：`/cities` 给索引（索引自己答 `Access-Control-Allow-Origin: *`，各测试城的页面从自己的源来问），其余给目录。平台的代理给 https |
 | 上线 | `deploy/devplc.zuzalu.ink/deploy.sh`：送 pol 的 HEAD，目录按 `PLC_COMMIT` 在机器上克隆、构建一次；`/srv/pol`、`/srv/plc` 指向在跑的那一份，数据库跨版本保留 |
 
 本机的钥匙要能 ssh 到 devplc 才跑得了 `deploy.sh`。机器建好那天（2026-11-20）进不去，和 polis2 一样，第一次是经平台的 HTTPS API 在机器里执行 `remote.sh` 装上的。
