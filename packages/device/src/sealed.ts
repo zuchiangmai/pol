@@ -1,10 +1,15 @@
 // A person's own private records (zumind 0163): what only they read, and what
 // follows them to each of their devices. A slot is one path of the person's
-// own records, type id/sealed, written to nobody. Its body is `{ v: 1, box }`:
+// own records, type me/box, written to nobody. Its body is `{ v: 1, box }`:
 // the value, sealed with the person's self key (self-key.ts) and bound to the
 // path. Its key is worked out from the slot's name with the same key, so the
 // path does not say what the slot is for. Outside the person's devices a slot
 // is a record that changes: who signed it, when, and how many kibibytes.
+//
+// The type is in the clear, so it says no more than that (zumind 0164): the
+// class `me` holds only what a person seals for themselves, apart from the
+// public classes (an app watching `id/*` or `app/*` is not woken by it), and
+// every slot, whatever it is for, is the one type me/box.
 //
 // A sealed record is an ordinary record: signed here, kept here first, given
 // to the person's host when it can be reached, and kept in line with the host
@@ -20,7 +25,7 @@
 import { decode, encode, utf8, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 
-export const SEALED_TYPE = "id/sealed";
+export const SEALED_TYPE = "me/box";
 
 export interface Slot {
   /** What each version held here says, the newest first; a version this person's key does not open is left out. */
@@ -36,7 +41,7 @@ function isMap(v: Value | undefined): v is ValueMap {
 }
 
 /**
- * The person's slot with this name. `ctx` is the caller's own context: its row must let it sign id/sealed. With no
+ * The person's slot with this name. `ctx` is the caller's own context: its row must let it sign me/box. With no
  * identity on the device, or one that cannot seal, a slot reads as empty and refuses to be written.
  */
 export function sealedSlot(ctx: Context, name: string): Slot {

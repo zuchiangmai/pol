@@ -68,7 +68,7 @@ export const bundle = {
     // (packages/device roster.ts, zumind 0163); the page says which city's roster this is.
     {
       op: "insert",
-      row: { id: "roster", name: "@pol/device/roster", config: { part: "" }, intercept: { keys: { types: ["id/sealed"] } } },
+      row: { id: "roster", name: "@pol/device/roster", config: { part: "" }, intercept: { keys: { types: ["me/box"] } } },
     },
     // The cities this page keeps and where each one is (zumind 0157). The page names its own city and the one it
     // shows; with neither, as in a test, it keeps nothing and carries nothing.

@@ -9,7 +9,7 @@ import { selfKey } from "../src/index.ts";
 // RFC 8032 test keys: public, never for real data.
 const ALICE = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
 const BOB = fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
-const HERE = utf8("did:zu:alice\nid/sealed\nslot");
+const HERE = utf8("did:zu:alice\nme/box\nslot");
 
 test("another device with the same signing key opens what this one sealed, and names the slot the same", async () => {
   const phone = selfKey(ALICE);
@@ -23,7 +23,7 @@ test("another person's key does not open it, nor does it open at another path, n
   const mine = selfKey(ALICE);
   const sealed = await mine.seal(utf8("three apps"), HERE);
   expect(await selfKey(BOB).open(sealed, HERE)).toBeUndefined();
-  expect(await mine.open(sealed, utf8("did:zu:alice\nid/sealed\nother"))).toBeUndefined();
+  expect(await mine.open(sealed, utf8("did:zu:alice\nme/box\nother"))).toBeUndefined();
   const changed = sealed.slice();
   changed[changed.length - 1] = (changed[changed.length - 1] ?? 0) ^ 1;
   expect(await mine.open(changed, HERE)).toBeUndefined();
