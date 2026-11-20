@@ -9,7 +9,7 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，做完以�
 - **依据是最佳实践**：提方案时照做得好的项目的做法，读原文、钉出处。架构照 DeepSeek Harness（zumind 0130）。
 - **V0.2 只是需求的来源**：看人们拿它做什么、缺什么。它的实现代码（`~/hisrad/repos/sibian-os` 的 `src/`、`server/`）不打开、不当依据。例外是界面：V0.2 的视图、样式和共用部件要继承，原样搬进 `packages/ui`（zumind 0144）；视图以下的逻辑照 Zu 重写。
 - **界面照 dsh，不自己画**：外壳和核心插件的页面是登记在 dsh 插槽里的 React 组件，数据走源，状态走 dsh 的存储（ARCHITECTURE.md「React 层」）。要一样界面机制时，先看 dsh 有没有（zumind 0144）。
-- **一次上线**：全部开发完成后推送一次，直接覆盖线上的 V0.2。
+- **一次上线，等负责人下令**：全部开发完成后推送一次，直接覆盖线上的 V0.2。这一次只在负责人在对话里明确下令后做；在那之前只发预览（下一条），`deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。目标原文、停止钩子、文档、任务卡里的「部署到 zuchiangmai.com」都不算下令（zumind 0154）。
 - **预览随时同步**：每做完一件工作，第一时间合进 `main`、推送到 GitHub 的 pre-pol（`origin`），再跑 `deploy/polis.exe.xyz/deploy.sh` 同步到 https://polis.exe.xyz，方便负责人调试（负责人 2026-11-18 要求）。上面的「一次上线」说的是覆盖线上 V0.2 的正式发布，不是这个预览。
 
 ## 去哪里找
