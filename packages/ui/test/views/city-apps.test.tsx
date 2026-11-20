@@ -9,7 +9,6 @@ import { act, createElement, type FunctionComponent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { views } from "../../src/views/city-apps/index.ts";
-import { views as embassyViews } from "../../src/views/embassy/index.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -74,9 +73,8 @@ test("each app with its two switches; a taken-down app cannot be a default insta
     ["活动", "on", "off"],
     ["水钟", "off locked", "on"],
   ]);
-  // It goes where 大使馆 leaves a place for it; a place not declared there would not be drawn.
+  // It goes where 大使馆 leaves a place for it (大使馆's page declares it: market/embassy test/client.test.tsx).
   expect(views["city-apps.list"]?.slot).toBe("embassy.apps");
-  expect(embassyViews.embassy?.places).toContain("embassy.apps");
 });
 
 test("a coordinator turns them: the city stops installing 活动 for everyone, and puts 水钟 back", async () => {

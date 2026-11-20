@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.94 — 2026-11-21
+
+- 删掉大使馆的旧视图 `views/embassy/` 和它的测试：大使馆的界面现在是应用自己的界面插件（`@pol-market/embassy/client`）。「本城的应用」的测试不再读旧视图声明的位置。
+
 ## 0.1.93 — 2026-11-21
 
 - 删掉 Social Layer 的旧视图 `views/sola`（它自己的页、放进活动、策展、大使馆的七格、`flows.js` 的八张拼 HTML 的纸）和它的测试：Social Layer 由 `@pol-market/sola/client` 照 dsh 式画（P4）。语言包不动：它说的句子新的界面照旧说。

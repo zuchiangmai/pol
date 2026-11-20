@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.69 — 2026-11-21
+
+- 删掉 `views/embassy.ts`：大使馆照 dsh 式重写后，模型和它的类型在应用自己的 `market/embassy/src/model.ts`。
+
 ## 0.1.68 — 2026-11-21
 
 - 删掉旧约定 `views/sola`：Social Layer 的模型和类型在 `market/sola/src/model.ts`（P4）。

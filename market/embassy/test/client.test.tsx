@@ -99,7 +99,7 @@ test("the plugin comes up with the app's model, draws its page in main, says a r
   expect(root.slots.entriesOfSlot("main")).toEqual([]);
 });
 
-test("the overview draws what another app puts into embassy.today, given the city, and the place goes with the app", async () => {
+test("the overview draws what another app puts into embassy.today, given the city, 本城的应用 what it puts into embassy.apps, and the places go with the app", async () => {
   root = new Context();
   await root.plugin(ViewService);
   await root.plugin(renderer);
@@ -118,6 +118,12 @@ test("the overview draws what another app puts into embassy.today, given the cit
   const box = root.ui.surface("embassy", { path: "", go: () => {}, to: () => {}, home: () => {} }) as HTMLElement;
   document.body.append(box);
   await vi.waitFor(() => expect(box.querySelector(".em-todo .slot-row")?.textContent).toBe(`waiting in ${data.CITY}`), { timeout: 5000 });
+  // 本城的应用 is the workshop's list, in the other place: drawn in its section.
+  places.inject("embassy.apps", () =>
+    places.register({ name: "embassy.apps", id: "list" }, ({ sub }: { sub: string }) => createElement("p", { className: "apps-row" }, sub)),
+  );
+  const apps = root.ui.surface("embassy", { path: `${data.CITY}/apps`, go: () => {}, to: () => {}, home: () => {} }) as HTMLElement;
+  await vi.waitFor(() => expect(apps.querySelector(".em-set .apps-row")?.textContent).toBe("apps"), { timeout: 5000 });
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".slot-row")).toBeNull());
 });

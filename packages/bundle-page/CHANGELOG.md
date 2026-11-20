@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.14 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/embassy/client`：大使馆照 dsh 式重写后的界面插件，随页面发布。
+
 ## 0.1.13 — 2026-11-21
 
 - 模块表 `pageModules` 加一项 `@pol-market/sola/client`（Social Layer 的界面插件）：名册装上 Social Layer 时在它旁边加界面那一行。
