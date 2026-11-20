@@ -405,6 +405,138 @@
    "s": "记录健康数据，导入 Apple 健康，加密存于本机",
    "ctx": "manifest.about",
    "en": "Record health data and import Apple Health, encrypted on this device"
+  },
+  {
+   "s": "确定删除？",
+   "en": "Delete for good?"
+  },
+  {
+   "s": "删除后无法恢复。之前导出的备份里仍有这些数据",
+   "en": "This can’t be undone. Backups exported earlier still hold this data."
+  },
+  {
+   "s": "确定删除",
+   "en": "Delete for good"
+  },
+  {
+   "s": "{n, number} 次",
+   "en": "{n, plural, one {# time} other {# times}}"
+  },
+  {
+   "s": "{n, number} 项",
+   "en": "{n, plural, one {# measure} other {# measures}}"
+  },
+  {
+   "s": "WHOOP 每次同步会重新获取最近几天的数据，只能全部删除",
+   "en": "Each WHOOP sync fetches the last few days again, so WHOOP data can only be deleted all at once."
+  },
+  {
+   "s": "删除全部并断开",
+   "en": "Delete all and disconnect"
+  },
+  {
+   "s": "删除全部",
+   "en": "Delete all"
+  },
+  {
+   "s": "删除这一次",
+   "en": "Delete this time"
+  },
+  {
+   "s": "共 {n, number} 条",
+   "en": "{n, plural, one {# entry} other {# entries}}"
+  },
+  {
+   "s": "只显示最新的 {n, number} 条",
+   "en": "Showing the newest {n, number}"
+  },
+  {
+   "s": "删除这一次的数据？",
+   "en": "Delete the data added this time?"
+  },
+  {
+   "s": "将删除 {n, number} 条数据",
+   "en": "{n, plural, one {# entry} other {# entries}} will be deleted."
+  },
+  {
+   "s": "删除「{name}」的全部数据？",
+   "en": "Delete all data from {name}?"
+  },
+  {
+   "s": "将删除 {n, number} 次同步的数据，并断开 WHOOP",
+   "en": "Data from {n, plural, one {# sync} other {# syncs}} will be deleted, and WHOOP disconnected."
+  },
+  {
+   "s": "将删除 {n, number} 次添加的数据",
+   "en": "Data added {n, plural, one {# time} other {# times}} will be deleted."
+  },
+  {
+   "s": "查看与删除",
+   "en": "View and delete"
+  },
+  {
+   "s": "管理数据",
+   "en": "Manage data"
+  },
+  {
+   "s": "在此管理您已添加的数据",
+   "en": "Manage the data you have added here."
+  },
+  {
+   "s": "暂未开通",
+   "en": "Not available yet"
+  },
+  {
+   "s": "已同步 {at}",
+   "en": "Synced {at}"
+  },
+  {
+   "s": "本城暂未开通 WHOOP 连接，开通后可以在这里连接",
+   "en": "This city doesn’t offer WHOOP connections yet. Once it does, you can connect here."
+  },
+  {
+   "s": "已导入 {at}",
+   "en": "Imported {at}"
+  },
+  {
+   "s": "未导入",
+   "en": "Not imported"
+  },
+  {
+   "s": "正在请求…",
+   "en": "Asking…"
+  },
+  {
+   "s": "在这里使用",
+   "en": "Use here"
+  },
+  {
+   "s": "同一时间只能在一个标签页中使用健康。点「在这里使用」，另一个标签页会让出",
+   "en": "Health can be used in one tab at a time. Tap Use here and the other tab will let go."
+  },
+  {
+   "s": "另一个标签页正在处理数据，处理完会让出，这里随后自动继续",
+   "en": "The other tab is working on your data. It will let go when it’s done, and this tab will carry on."
+  },
+  {
+   "s": "另一个标签页没有回应，请找到并关闭它，这里会自动继续",
+   "en": "The other tab isn’t answering. Find it and close it, and this tab will carry on."
+  },
+  {
+   "s": "已在另一个标签页继续使用",
+   "en": "Now in use in another tab"
+  },
+  {
+   "s": "要在这里继续，点「在这里使用」",
+   "en": "To carry on here, tap Use here."
+  },
+  {
+   "s": "健康更新后需要你重新允许签名，请在工坊的健康页面授权后重试",
+   "en": "Health needs your permission to sign again after its update. Grant it on Health’s page in the workshop, then try again."
+  },
+  {
+   "s": "去授权",
+   "en": "Grant permission"
   }
  ],
  "hall": [
@@ -542,6 +674,14 @@
   {
    "s": "搜索指标名称或编号",
    "en": "Search metric name or code"
+  },
+  {
+   "s": "健康服务台更新后需要你重新允许签名，请在工坊的健康服务台页面授权",
+   "en": "The health desk needs your permission to sign again after its update. Grant it on the health desk’s page in the workshop."
+  },
+  {
+   "s": "去授权",
+   "en": "Grant permission"
   }
  ],
  "live": [

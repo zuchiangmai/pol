@@ -124,7 +124,16 @@ export function WhoopRow({ deps, changed, stamp, dbReady = true }: { deps: Deps;
   const copy = async () => deps.os.toast((await deps.copy(deps.whoopRedirect).catch(() => false)) ? t("已复制") : t("复制失败，请手动复制"));
 
   const on = status?.state === "connected";
-  const value = !status ? null : on ? t("已连接") : status.state === "reauth" ? t("需重新连接") : t("未连接");
+  /* 连着的写上次同步的时间：一眼看得出同步到了哪天 */
+  const value = !status
+    ? null
+    : on
+      ? status.lastSync
+        ? t("已同步 {at}", { at: fmt.stamp(status.lastSync) })
+        : t("已连接")
+      : status.state === "reauth"
+        ? t("需重新连接")
+        : t("未连接");
   return (
     <>
       <RowButton

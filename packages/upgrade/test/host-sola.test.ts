@@ -1,7 +1,7 @@
 // The host's import of a V0.2 city with a Social Layer setup (sola-city.ts):
 // the city signs one sola/skip for each Social Layer event V0.2's reviewers
 // deleted or skipped, says so in the report, signs nothing of the settings
-// itself (no v02/as of them: they wait for their signers), hands V0.2's
+// itself (no reading of them: they wait for their signers), hands V0.2's
 // verdict on them to devices, and a second run signs nothing new.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import type CitiesService from "@pol/host/cities";
 import { decode, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { AS_TYPE } from "../src/records.ts";
+import { isAsType } from "../src/records.ts";
 import { solaCity } from "./sola-city.ts";
 
 let dir: string;
@@ -94,8 +94,11 @@ test("the city skips what V0.2's reviewers deleted or skipped on Social Layer, o
   // The settings are the signers' to sign again: no reading of them by the city.
   expect(Object.keys(first.as.byType).filter((t) => t.startsWith("sola/"))).toEqual([]);
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
-  for (const { header } of store?.select({ type: AS_TYPE }) ?? []) {
+  const readings = (store?.select({}) ?? []).filter(({ header }) => isAsType(header.type));
+  expect(readings.length).toBeGreaterThan(0);
+  for (const { header } of readings) {
     const body = decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap;
+    expect(header.type).not.toMatch(/^v02-sola\//);
     expect(String(body.type)).not.toMatch(/^sola\//);
   }
   // What waits for the two coordinators and the curator.

@@ -18,7 +18,7 @@
 //      `since` to the day after today; only the grant's tags when it has any;
 //   2. takes in, oldest first and at most `maxNew` a round, each one not
 //      taken before (an ev/event with this source by the city or a reviewer,
-//      deleted ones included; an archived V0.2 entry, v02/as, is not one:
+//      deleted ones included; an archived V0.2 entry, v02-ev/event, is not one:
 //      the city takes the event in as its own record and follows it), not skipped (sola/skip, by a reviewer or by
 //      the city: the import signs one for each event V0.2's reviewers deleted or skipped), not one the city sent
 //      out itself (sola/sent, or, sent by V0.2, its link back names a V0.2 record the city keeps), not in a series

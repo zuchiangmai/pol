@@ -432,7 +432,7 @@ export function calendar(
 /**
  * Reads the city's calendar from its host. An event a curator or coordinator took off every app is not on it. The
  * events the city keeps from V0.2 (kinds/v02.ts) are on it as V0.2 listed them, with V0.2's sign-ups; `v02` is that
- * archive when the caller has read it already.
+ * archive when the caller has read it already, with the readings of ev/* (readV02's `read`).
  */
 export async function readCalendar(store: AppServices["store"], city: CityView, v02?: V02Archive): Promise<Happening[]> {
   const to = city.did;
@@ -444,7 +444,7 @@ export async function readCalendar(store: AppServices["store"], city: CityView, 
     Edits.list(store, { to }),
     HostLists.list(store, { to }),
     Trash.list(store, { to }),
-    v02 ?? readV02(store, to),
+    v02 ?? readV02(store, to, ["ev/*"]),
     IntakeGrants.list(store, { to }),
   ]);
   return calendar(city, old.with(Events, events), old.with(Joins, joins), seen, reviews, {

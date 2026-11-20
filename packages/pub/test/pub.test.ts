@@ -261,15 +261,15 @@ describe("pending: written on this device, not numbered by the city yet", () => 
   });
 });
 
-describe("what the city keeps from V0.2 (v02/as, v02/link)", () => {
+describe("what the city keeps from V0.2 (its readings v02-ev/*, v02/link)", () => {
   const OLD_HOST = "1".repeat(64);
   const OLD_GUEST = "2".repeat(64);
   const OLD_CUR = "3".repeat(64);
   const stand = (id: string) => `did:v02:${id}`;
   const KEPT = ref(stand(OLD_HOST), "talk");
-  /** A v02/as entry the city signed for an author who has not upgraded. */
+  /** A reading the city signed for an author who has not upgraded: its type is the record's with `v02-` before it. */
   const kept = (log: ReturnType<typeof cityLog>, type: string, key: string, author: string, body: object, id: string, listed?: boolean) =>
-    log.add("v02/as", CITY, `as-${id}`, {
+    log.add(`v02-${type}`, CITY, `as-${id}`, {
       type,
       key,
       author,
@@ -284,6 +284,8 @@ describe("what the city keeps from V0.2 (v02/as, v02/link)", () => {
     kept(log, "ev/event", "talk", OLD_HOST, event("Talk", T + 10 * DAY), "e1", true);
     kept(log, "ev/join", KEPT, OLD_GUEST, {}, "j1");
     kept(log, "ev/review", KEPT, OLD_CUR, { ok: false }, "r1");
+    // A recording's reading is of another class: the engine never hands it to the events method.
+    kept(log, "tape/part", "t1-p0", OLD_HOST, { take: ref(stand(OLD_HOST), "t1"), n: 0 }, "p1");
     // V0.2's curator upgraded as CUR and was made curator again: their V0.2 review still decides nothing.
     log.add("v02/link", CITY, OLD_CUR, { id: OLD_CUR, did: CUR });
     await log.role(COORD, { who: CUR, kind: "curator", ok: true });

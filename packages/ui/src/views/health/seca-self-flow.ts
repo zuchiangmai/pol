@@ -148,7 +148,7 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
         if (!r.ok) return r;
         pk = r.pk;
       }
-      const r = await d.keys.post<{ ticket?: unknown }>("/h/1/seca", "health/seca", { op: "start", idp, pk }, { retryOn: ["auth", "unknown"] });
+      const r = await d.keys.post<{ ticket?: unknown }>("/h/1/seca", "health/seca", { op: "start", idp, pk }, { retryOn: ["unknown"] });
       if (!r.ok) return r;
       const ticket = r.body.ticket;
       if (typeof ticket !== "string" || !TICKET.test(ticket)) return { ok: false, code: "server" };

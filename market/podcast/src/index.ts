@@ -141,7 +141,7 @@ export function apply(ctx: Ctx): void {
     const [own, ownEpisodes, v02] = await Promise.all([
       Shows.list(ctx.store, { to: city.did }),
       Episodes.list(ctx.store, { to: city.did }),
-      readV02(ctx.store, city.did, []),
+      readV02(ctx.store, city.did, ["pod/*"]),
     ]);
     // What the city keeps from V0.2 in its makers' place (packages/upgrade): their show and its episodes, by their
     // stand-in, until they sign them again.

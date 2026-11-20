@@ -5,25 +5,23 @@ import { AlertDialog } from "../../v02/ui/alert-dialog.tsx";
 import { Button } from "../../v02/ui/button.tsx";
 import type { Ctx } from "./ctx.ts";
 import type { Staff } from "./lib/health/desk/desk.ts";
-import { staffFromPass } from "./lib/health/desk/pass.ts";
 import { Group, Header, Note, Row } from "./parts.tsx";
 import { scanOnce } from "./scan.ts";
 import { failText } from "./text.ts";
 
 const t = domain("health-desk");
 
+/** 后端验护照码不过时说的话（协议 4.6）：bad 不是护照码或是本人的，clock 过期，auth 验不过；别的照常 */
 function passText(code: string): string {
   switch (code) {
-    case "kind":
+    case "bad":
       return t("此码不是护照码");
-    case "read":
-      return t("无法读取");
-    case "stale":
+    case "clock":
       return t("此码已过期，请对方刷新后再扫");
-    case "self":
-      return t("此码为你本人的码");
-    default:
+    case "auth":
       return t("码中的记录未通过验证");
+    default:
+      return failText(code);
   }
 }
 
@@ -42,13 +40,13 @@ export function StaffScreen({ c }: { c: Ctx }) {
       dead = true;
     };
   }, [c.desk]);
-  const nameOf = (uid: string) => c.os.name(uid, uid.slice(0, 8));
+  /* pol: the list names DIDs, so a person is shown by their name, else the start of their DID */
+  const nameOf = (did: string) => c.os.name(did, did.slice(0, 16));
   const add = () =>
     scanOnce(c.os, t("添加授权使用者"), t("请对方出示护照码"), async (code) => {
-      const p = await staffFromPass(c.os, code, c.now());
-      if (!p.ok) return passText(p.code);
-      const r = await c.act(`staff+${p.uid}`, (o) => c.desk.staffAdd(p.uid, o));
-      if (!r.ok) return failText(r.code);
+      if (!code.trim()) return t("无法读取");
+      const r = await c.act(`staff+${code}`, (o) => c.desk.staffAddPass(code.trim(), o));
+      if (!r.ok) return passText(r.code);
       setList(r.body);
       return true;
     });
@@ -87,8 +85,7 @@ export function StaffScreen({ c }: { c: Ctx }) {
               {t("扫护照添加")}
             </Button>
           </div>
-          {/* pol: the list is desk/staff records a coordinator signs to the city; no backend is named */}
-          <Note>{t("两种角色权限相同，仅管理员可管理名单")}</Note>
+          <Note>{t("两种角色权限相同，仅管理员可管理名单；名单只存于后端")}</Note>
         </>
       )}
       {drop ? (

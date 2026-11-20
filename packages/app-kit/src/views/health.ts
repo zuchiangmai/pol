@@ -1,35 +1,18 @@
+import type { Envelope } from "./envelope.ts";
+
 // What 健康 hands to its view (ctx.slots.show("health", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/health/): an encrypted SQLite
 // database in this browser's private file system, its workers, the lab report
 // reader. All of that stays on the view's side. What V0.2's view took from the
 // kernel (sibian-os src/lib/health/os.ts: me, box, scratch, detach) is here,
-// in plain shapes, with the results the city's desk sends the person.
+// in plain shapes. Requests to the health backend are signed here as the
+// person (signed envelopes, @pol/app-kit/envelope) and sent by the view; the
+// results a desk or a lab sends come through the backend's inbox, sealed to
+// the person's key, and a staff member's signature in one is checked here.
 //
 // Every reader answers at once, from what the app has already read; `watch`
 // says when the answers changed. Nothing here carries a health value: the
 // health values stay in the view's database.
-
-/**
- * A result a desk sent to the person: a health/result record to the person's
- * DID, its key the submission's id (a UUIDv7), its body `{ ct }` and nothing
- * else. `ct` is sealed to the person's X25519 key with V0.2's HPKE (base mode,
- * X25519, HKDF-SHA256, AES-128-GCM, info "sibian-health-1"): the encapsulated
- * key (32 bytes), then the ciphertext, base64url. Only the person can open it.
- * Inside is V0.2's result, `{v: 1, id, uid, src: "staff:<device>", at, tz,
- * obs, sig: {by}}`, which counts only when `sig.by` is `by`, the record's
- * signer. The public key itself is never in a record: the desk has it from
- * the person's code (SBH1:<UID>:<PK>).
- */
-export interface HealthResult {
-  /** The record's key: the submission's id. */
-  readonly id: string;
-  /** Who signed the record: the desk's staff. */
-  readonly by: string;
-  readonly at: number;
-  readonly ct: string;
-  /** True once the view has kept it in the person's database (`took`). */
-  readonly received: boolean;
-}
 
 export interface HealthApi {
   /** The person's DID; undefined before the device has an identity. */
@@ -50,26 +33,23 @@ export interface HealthApi {
     get(key: string): Promise<string | undefined>;
     set(key: string, json: string | undefined): Promise<void>;
   };
+
   /**
-   * Who the person was under V0.2, as the upgrade said in their own v02/from
-   * record (V0.2's identity id, 64 hex characters). Undefined: not known, or
-   * the person linked several V0.2 identities; the view then looks for one V0.2
-   * health database on this origin, or the identity V0.2 had in use.
+   * V0.2's os.detach: a statement for the health backend, signed as the person
+   * and never written: a signed envelope of `type` (health/key, health/self,
+   * health/seca) over `body`. Rejects when the person has no identity yet or
+   * the type is not one of those.
    */
-  former(): Promise<string | undefined>;
-  /** Results addressed to the person, oldest first. */
-  results(): readonly HealthResult[];
-  /** Notes on this device that a result is kept in the person's database, so it is not opened again. Signs nothing. */
-  took(result: string): Promise<void>;
+  detach(type: string, body: Record<string, unknown>): Promise<Envelope>;
   /**
-   * V0.2's os.detach: a statement signed for the lab's backend and not kept.
-   * pol signs only records; this rejects with a clear error.
+   * Opens a staff member's health/result envelope from a result and checks
+   * its signature against their DID document. "bad": not one; "unverified":
+   * the signature does not hold, or the signer's keys could not be read now.
    */
-  detach(type: string, body: Record<string, unknown>): Promise<never>;
+  openResult(
+    env: unknown,
+  ): Promise<{ readonly ok: true; readonly by: string; readonly h: string } | { readonly ok: false; readonly why: "bad" | "unverified" }>;
   /** Reads again. */
   load(): void;
   watch(listener: () => void): () => void;
 }
-
-/** The ciphertext a result may carry, base64url, at most (V0.2's MAX_CT, 8 MiB decoded). */
-export const RESULT_MAX = 11_200_000;

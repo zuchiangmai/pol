@@ -70,8 +70,7 @@ export function Manual({ deps, saved, changed }: { deps: Deps; saved: () => void
   return (
     <div className="h-page h-form">
       {metric ? <TopBar title={t("记录")} back="page" onBack={unpick} /> : <TopBar title={t("记录")} />}
-      {/* pol: the lab-report reader only when the host serves its model files (deps.offers) */}
-      {metric || !deps.offers.models ? null : (
+      {metric ? null : (
         <>
           <ReportImport deps={deps} changed={changed} onBusy={setReading} />
           {reading ? null : <p className="h-or">{t("或手动填写")}</p>}

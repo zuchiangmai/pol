@@ -300,7 +300,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaApi {
     try {
       const city = await ctx.city.refresh();
       // What the city keeps from V0.2 is read once, for the calendar and the archive both (kinds/v02.ts).
-      const v02 = await readV02(ctx.store, city.did);
+      const v02 = await readV02(ctx.store, city.did, ["ev/*", "arc/item", "tape/take", "tape/part"]);
       const [calendar, archive, files, shows, takes, parts] = await Promise.all([
         readCalendar(ctx.store, city, v02),
         readArchive(ctx.store, city, v02),

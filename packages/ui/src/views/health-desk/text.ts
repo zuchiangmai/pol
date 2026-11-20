@@ -11,7 +11,7 @@ export function failText(code: string, context = ""): string {
     case "server":
       return t("服务器回应异常");
     case "denied":
-      return t("签名许可已收回");
+      return t("健康服务台更新后需要你重新允许签名，请在工坊的健康服务台页面授权");
     case "clock":
       return t("设备时间有误，请校正时间");
     case "auth":

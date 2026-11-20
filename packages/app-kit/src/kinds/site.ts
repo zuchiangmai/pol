@@ -41,7 +41,7 @@ export async function readSite(store: AppServices["store"], city: string, did: s
   const [cards, pages, v02] = await Promise.all([
     Cards.list(store, { to: city, by: did, key: "card" }),
     Pages.list(store, { to: city, by: did }),
-    readV02(store, city, []),
+    readV02(store, city, ["site/card", "site/page"]),
   ]);
   // Until they sign their own, what the city keeps from their V0.2 identity: by their stand-in, or the identity
   // the city says this DID continues (a name held for someone who has not upgraded leads to their stand-in).

@@ -4,6 +4,14 @@
 // http(s) addresses; anything else fails as it is drawn. Three tags the
 // kernel draws itself: `icon` (one of the page's icons), `qr` (a QR code of a
 // string) and `sigil` (V0.2's 5×5 mark of an identity), as SVG it builds.
+//
+// This file is the half that touches no DOM: the types, `v`, and `checkView`,
+// which says whether a tree may be drawn and what each element of it comes
+// to. Renderers draw what `checkView` returns, so they take and refuse the
+// same trees: render.ts into DOM nodes, and @pol/ui's TreeView as React
+// elements. The figures (an icon's address, a QR code's path, a sigil's
+// cells), the guard around an app's callbacks and a pager's geometry are here
+// too, for the same reason.
 
 import { sha256, toHex } from "@pol/zu";
 import { encode as qrEncode } from "uqr";
@@ -55,6 +63,9 @@ export const TAGS = [
 ] as const;
 
 export type Tag = (typeof TAGS)[number];
+
+/** The tags drawn as the HTML element of the same name; `icon`, `qr` and `sigil` are drawn by the kernel as SVG. */
+export type HtmlTag = Exclude<Tag, "icon" | "qr" | "sigil">;
 
 export interface ViewProps {
   readonly class?: string;
@@ -124,354 +135,179 @@ export class RenderError extends Error {
   override name = "RenderError";
 }
 
-const ALLOWED_TAGS: ReadonlySet<string> = new Set(TAGS);
+// ------------------------------------------------------------------ a checked tree
 
-/**
- * Draws a view into DOM nodes. `report` receives what an app's callback
- * throws or rejects with, so one broken button does not break the page;
- * `after` runs once a callback has finished, for the shell to draw again.
- */
-export function renderView(view: View, doc: Document, report: (err: unknown) => void = () => {}, after: () => void = () => {}): Node {
-  if (view === null || view === undefined || typeof view === "boolean") return doc.createTextNode("");
-  if (typeof view === "string" || typeof view === "number") return doc.createTextNode(String(view));
-  if (Array.isArray(view)) {
-    const fragment = doc.createDocumentFragment();
-    for (const child of view as readonly View[]) fragment.append(renderView(child, doc, report, after));
-    return fragment;
-  }
-  const element = view as ViewElement;
-  if (!ALLOWED_TAGS.has(element.tag)) throw new RenderError(`the renderer does not draw <${String(element.tag)}>`);
-  if (element.tag === "icon") return drawIcon(element, doc);
-  if (element.tag === "qr") return drawQr(element, doc);
-  if (element.tag === "sigil") return drawSigil(element, doc);
-  const node = doc.createElement(element.tag);
-  // `then` runs once the callback is done. Typing does not draw again by itself, so a field is not replaced under
-  // every keystroke; an app whose page follows the text asks to be drawn (slots.refresh), and redrawInto keeps the caret.
-  const guard =
-    <A extends unknown[]>(fn: (...args: A) => unknown, then: () => void = after) =>
-    (...args: A): void => {
-      try {
-        void Promise.resolve(fn(...args)).then(then, (err: unknown) => {
-          report(err);
-          then();
-        });
-      } catch (err) {
-        report(err);
-        then();
-      }
-    };
-  for (const [name, value] of Object.entries(element.props)) {
-    if (value === undefined) continue;
-    switch (name) {
-      case "class":
-        node.className = String(value);
-        break;
-      case "title":
-      case "placeholder":
-        node.setAttribute(name, String(value));
-        break;
-      case "href":
-        if (element.tag !== "a") throw new RenderError(`<${element.tag}> takes no href`);
-        node.setAttribute("href", safeHref(String(value), doc));
-        node.setAttribute("rel", "noopener noreferrer");
-        break;
-      case "value":
-        (node as HTMLInputElement).value = String(value);
-        break;
-      case "type":
-        if (element.tag !== "input") throw new RenderError(`<${element.tag}> takes no type`);
-        node.setAttribute("type", String(value));
-        break;
-      case "accept":
-        if (element.props.type !== "file") throw new RenderError(`<${element.tag}> takes no accept`);
-        node.setAttribute("accept", String(value));
-        break;
-      case "checked":
-        (node as HTMLInputElement).checked = Boolean(value);
-        break;
-      case "disabled":
-        (node as HTMLButtonElement).disabled = Boolean(value);
-        break;
-      case "onClick": {
-        // The innermost handler takes the click: an app has no event to stop it on,
-        // and a button inside a clickable card means the button.
-        const onClick = guard(value as () => void);
-        node.addEventListener("click", (event) => {
-          event.stopPropagation();
-          onClick();
-        });
-        if (!NATIVE.has(element.tag)) {
-          // Something clickable that is not a button is still reached and pressed from the keyboard.
-          node.setAttribute("role", "button");
-          node.tabIndex = 0;
-          node.addEventListener("keydown", (event) => {
-            const { key } = event as KeyboardEvent;
-            if (key !== "Enter" && key !== " ") return;
-            event.preventDefault();
-            event.stopPropagation();
-            onClick();
-          });
-        }
-        break;
-      }
-      case "onInput": {
-        // While an input method composes (pinyin, kana), the text in the field is not yet what the person means,
-        // and a redraw then would end the composition: the app hears the text once it is composed.
-        const onInput = guard(value as (text: string) => void, () => {});
-        const send = (): void => onInput((node as HTMLInputElement).value);
-        node.addEventListener("input", (event) => {
-          if (!(event as InputEvent).isComposing) send();
-        });
-        node.addEventListener("compositionend", send);
-        break;
-      }
-      case "onToggle": {
-        const onToggle = guard(value as (checked: boolean) => void);
-        node.addEventListener("change", () => onToggle((node as HTMLInputElement).checked));
-        break;
-      }
-      case "onFile": {
-        if (element.props.type !== "file") throw new RenderError(`<${element.tag}> takes no onFile`);
-        const onFile = guard(value as (file: PickedFile) => void);
-        node.addEventListener("change", () => {
-          const file = (node as HTMLInputElement).files?.[0];
-          if (!file) return;
-          void file.text().then(
-            (text) => onFile({ name: file.name, size: file.size, text }),
-            (err: unknown) => report(err),
-          );
-          // The same file picked again is a change too.
-          (node as HTMLInputElement).value = "";
-        });
-        break;
-      }
-      case "size":
-        throw new RenderError(`<${element.tag}> takes no size`);
-      case "pager":
-        makePager(node, value as Pager, guard);
-        break;
-      case "vars":
-        for (const [key, number] of Object.entries(value as Record<string, unknown>)) {
-          if (!VAR_NAME.test(key)) throw new RenderError(`not a CSS variable name: ${key}`);
-          if (typeof number !== "number" || !Number.isFinite(number)) throw new RenderError(`${key} takes a number`);
-          node.style.setProperty(key, String(number));
-        }
-        break;
-      default:
-        throw new RenderError(`<${element.tag}> takes no ${name}`);
-    }
-  }
-  for (const child of element.children) node.append(renderView(child, doc, report, after));
-  // A select shows the option its value names, and the options are only there now.
-  if (element.tag === "select" && element.props.value !== undefined) (node as HTMLSelectElement).value = String(element.props.value);
-  return node;
+/** A tree that may be drawn: text, nothing (null, false, undefined), checked elements, and lists of them. */
+export type CheckedView = string | null | CheckedNode | readonly CheckedView[];
+
+export type CheckedNode = CheckedElement | CheckedIcon | CheckedQr | CheckedSigil;
+
+/** An HTML element: its properties checked, in the order the app gave them, and its children. */
+export interface CheckedElement {
+  readonly kind: "element";
+  readonly tag: HtmlTag;
+  readonly props: readonly CheckedProp[];
+  readonly children: readonly CheckedView[];
+  /**
+   * It takes a click and the browser does not let the keyboard reach and press it (it is not a button, a link or a
+   * field): a renderer makes it a button for the keyboard and for screen readers.
+   */
+  readonly pressable: boolean;
 }
 
+/** One property of an element, as it is drawn: an address resolved, text as text, a CSS variable's number as text. */
+export type CheckedProp =
+  | { readonly name: "class" | "title" | "placeholder" | "type" | "accept" | "value"; readonly value: string }
+  /** An http(s) address, resolved against the page's; a renderer adds rel="noopener noreferrer". */
+  | { readonly name: "href"; readonly value: string }
+  | { readonly name: "checked" | "disabled"; readonly value: boolean }
+  | { readonly name: "onClick"; readonly value: () => unknown }
+  | { readonly name: "onInput"; readonly value: (text: string) => unknown }
+  | { readonly name: "onToggle"; readonly value: (checked: boolean) => unknown }
+  | { readonly name: "onFile"; readonly value: (file: PickedFile) => unknown }
+  | { readonly name: "pager"; readonly value: Pager }
+  | { readonly name: "vars"; readonly value: readonly (readonly [name: string, value: string])[] };
+
+export interface CheckedIcon {
+  readonly kind: "icon";
+  /** Where `<use>` points: `#` and the icon's name. */
+  readonly href: string;
+  readonly class: string | undefined;
+}
+
+export interface CheckedQr {
+  readonly kind: "qr";
+  readonly class: string | undefined;
+  readonly figure: QrFigure;
+}
+
+export interface CheckedSigil {
+  readonly kind: "sigil";
+  /** The classes it is drawn with: always `sigil`, then the app's. */
+  readonly class: string;
+  /** Its width and height in pixels. */
+  readonly size: number;
+  readonly figure: SigilFigure;
+}
+
+const ALLOWED_TAGS: ReadonlySet<string> = new Set(TAGS);
 const VAR_NAME = /^--[a-z][a-z0-9-]*$/;
 /** Tags the browser already lets the keyboard reach and press. */
 const NATIVE: ReadonlySet<string> = new Set(["button", "a", "input", "textarea", "label", "select"]);
 const ICON_NAME = /^[aip]-[a-z]+$/;
-const SVG = "http://www.w3.org/2000/svg";
 
 /**
- * An icon (a-, i-) or a picture (p-) from the page's own sprite: `<use>` can only point inside the page, and only
- * to a name of this form.
+ * Checks a tree an app drew and says what each element comes to, or throws a RenderError for the first thing in it
+ * (an element's properties, then its children, in order) that the renderer does not draw. `base` is the address
+ * relative links are read against: the page's.
  */
-function drawIcon(element: ViewElement, doc: Document): Node {
-  const { name, class: className, ...rest } = element.props;
-  if (Object.keys(rest).length > 0) throw new RenderError(`<icon> takes only name and class`);
-  if (name === undefined || !ICON_NAME.test(name)) throw new RenderError(`not an icon name: ${String(name)}`);
-  const svg = doc.createElementNS(SVG, "svg");
-  if (className !== undefined) svg.setAttribute("class", className);
-  svg.setAttribute("aria-hidden", "true");
-  const use = doc.createElementNS(SVG, "use");
-  use.setAttribute("href", `#${name}`);
-  svg.append(use);
-  return svg;
+export function checkView(view: View, base: string): CheckedView {
+  if (view === null || view === undefined || typeof view === "boolean") return null;
+  if (typeof view === "string" || typeof view === "number") return String(view);
+  if (Array.isArray(view)) {
+    const list: CheckedView[] = [];
+    for (const child of view as readonly View[]) list.push(checkView(child, base));
+    return list;
+  }
+  return checkElement(view as ViewElement, base);
 }
 
-/** A QR code of `value`: one path of dark squares, built here; nothing the app passes becomes markup. */
-function drawQr(element: ViewElement, doc: Document): Node {
+function checkElement(element: ViewElement, base: string): CheckedNode {
+  if (!ALLOWED_TAGS.has(element.tag)) throw new RenderError(`the renderer does not draw <${String(element.tag)}>`);
+  if (element.tag === "icon") return checkIcon(element);
+  if (element.tag === "qr") return checkQr(element);
+  if (element.tag === "sigil") return checkSigil(element);
+  const tag = element.tag;
+  const props: CheckedProp[] = [];
+  for (const [name, value] of Object.entries(element.props)) {
+    if (value === undefined) continue;
+    switch (name) {
+      case "class":
+      case "title":
+      case "placeholder":
+      case "value":
+        props.push({ name, value: String(value) });
+        break;
+      case "href":
+        if (tag !== "a") throw new RenderError(`<${tag}> takes no href`);
+        props.push({ name, value: safeHref(String(value), base) });
+        break;
+      case "type":
+        if (tag !== "input") throw new RenderError(`<${tag}> takes no type`);
+        props.push({ name, value: String(value) });
+        break;
+      case "accept":
+        if (element.props.type !== "file") throw new RenderError(`<${tag}> takes no accept`);
+        props.push({ name, value: String(value) });
+        break;
+      case "checked":
+      case "disabled":
+        props.push({ name, value: Boolean(value) });
+        break;
+      case "onClick":
+        props.push({ name, value: value as () => unknown });
+        break;
+      case "onInput":
+        props.push({ name, value: value as (text: string) => unknown });
+        break;
+      case "onToggle":
+        props.push({ name, value: value as (checked: boolean) => unknown });
+        break;
+      case "onFile":
+        if (element.props.type !== "file") throw new RenderError(`<${tag}> takes no onFile`);
+        props.push({ name, value: value as (file: PickedFile) => unknown });
+        break;
+      case "size":
+        throw new RenderError(`<${tag}> takes no size`);
+      case "pager":
+        props.push({ name, value: value as Pager });
+        break;
+      case "vars": {
+        const vars: [string, string][] = [];
+        for (const [key, number] of Object.entries(value as Record<string, unknown>)) {
+          if (!VAR_NAME.test(key)) throw new RenderError(`not a CSS variable name: ${key}`);
+          if (typeof number !== "number" || !Number.isFinite(number)) throw new RenderError(`${key} takes a number`);
+          vars.push([key, String(number)]);
+        }
+        props.push({ name, value: vars });
+        break;
+      }
+      default:
+        throw new RenderError(`<${tag}> takes no ${name}`);
+    }
+  }
+  const children: CheckedView[] = [];
+  for (const child of element.children) children.push(checkView(child, base));
+  const pressable = !NATIVE.has(tag) && props.some((prop) => prop.name === "onClick");
+  return { kind: "element", tag, props, children, pressable };
+}
+
+function checkIcon(element: ViewElement): CheckedIcon {
+  const { name, class: className, ...rest } = element.props;
+  if (Object.keys(rest).length > 0) throw new RenderError(`<icon> takes only name and class`);
+  return { kind: "icon", href: iconHref(name), class: className === undefined ? undefined : String(className) };
+}
+
+function checkQr(element: ViewElement): CheckedQr {
   const { value, class: className, ...rest } = element.props;
   if (Object.keys(rest).length > 0) throw new RenderError(`<qr> takes only value and class`);
   if (typeof value !== "string") throw new RenderError("<qr> takes a value to encode");
-  let data: boolean[][];
-  try {
-    ({ data } = qrEncode(value, { ecc: "L", border: 0 }));
-  } catch {
-    throw new RenderError(`too long for a QR code: ${value.length} characters`);
-  }
-  let d = "";
-  data.forEach((row, y) => {
-    row.forEach((dark, x) => {
-      if (dark) d += `M${x} ${y}h1v1h-1z`;
-    });
-  });
-  const svg = doc.createElementNS(SVG, "svg");
-  if (className !== undefined) svg.setAttribute("class", className);
-  svg.setAttribute("viewBox", `0 0 ${data.length} ${data.length}`);
-  svg.setAttribute("shape-rendering", "crispEdges");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "QR");
-  const path = doc.createElementNS(SVG, "path");
-  path.setAttribute("d", d);
-  path.setAttribute("fill", "currentColor");
-  svg.append(path);
-  return svg;
+  return { kind: "qr", class: className === undefined ? undefined : String(className), figure: qrFigure(value) };
 }
 
-/** V0.2's mark of an identity: a 5×5 pattern, mirrored, from the hash of `value`; the same person looks the same everywhere. */
-function drawSigil(element: ViewElement, doc: Document): Node {
+function checkSigil(element: ViewElement): CheckedSigil {
   const { value, size, class: className, ...rest } = element.props;
   if (Object.keys(rest).length > 0) throw new RenderError(`<sigil> takes only value, size and class`);
   if (typeof value !== "string") throw new RenderError("<sigil> takes a value");
-  const px = size ?? 36;
-  if (!Number.isFinite(px) || px <= 0) throw new RenderError("<sigil> takes a size in pixels");
-  const bytes = sha256(new TextEncoder().encode(value));
-  const hex = toHex(bytes);
-  const b = (i: number): number => Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0;
-  const hue = Math.round((b(0) / 256) * 360);
-  const svg = doc.createElementNS(SVG, "svg");
-  svg.setAttribute("class", className === undefined ? "sigil" : `sigil ${className}`);
-  svg.setAttribute("viewBox", "-1 -1 7 7");
-  svg.setAttribute("width", String(px));
-  svg.setAttribute("height", String(px));
-  svg.setAttribute("aria-hidden", "true");
-  const ground = doc.createElementNS(SVG, "rect");
-  for (const [k, v] of [
-    ["x", "-1"],
-    ["y", "-1"],
-    ["width", "7"],
-    ["height", "7"],
-    ["rx", "1.2"],
-    ["fill", `hsl(${hue} 40% 88%)`],
-  ])
-    ground.setAttribute(k as string, v as string);
-  const cells = doc.createElementNS(SVG, "g");
-  cells.setAttribute("fill", `hsl(${hue} 50% 30%)`);
-  cells.setAttribute("shape-rendering", "crispEdges");
-  const cell = (x: number, y: number): void => {
-    const r = doc.createElementNS(SVG, "rect");
-    for (const [k, v] of [
-      ["x", x],
-      ["y", y],
-      ["width", 1],
-      ["height", 1],
-    ] as const)
-      r.setAttribute(k, String(v));
-    cells.append(r);
-  };
-  for (let y = 0; y < 5; y++) {
-    for (let x = 0; x < 3; x++) {
-      if (b(1 + y * 3 + x) & 1) {
-        cell(x, y);
-        if (x < 2) cell(4 - x, y);
-      }
-    }
-  }
-  svg.append(ground, cells);
-  return svg;
-}
-
-/** A pager's state lives on its own element (AGENTS.md: shared state has an owner); a redraw hands it to the new element. */
-const PAGER = Symbol("pol.pager");
-
-interface PagerState {
-  readonly page: number;
-  readonly per: number;
-  readonly onPage: (page: number, per: number) => void;
-  /** When the person last moved it by hand; a redraw then does not pull it back. */
-  movedAt: number;
-}
-
-type PagerElement = Element & { [PAGER]?: PagerState };
-
-const pagerOf = (el: Element): PagerState | undefined => (el as PagerElement)[PAGER];
-
-function makePager(
-  node: HTMLElement,
-  pager: Pager,
-  guard: <A extends unknown[]>(fn: (...args: A) => unknown) => (...args: A) => void,
-): void {
-  const state: PagerState = { page: pager.page, per: pager.per, onPage: guard(pager.onPage), movedAt: 0 };
-  (node as PagerElement)[PAGER] = state;
-  node.tabIndex = 0;
-  for (const kind of ["wheel", "touchstart", "pointerdown"])
-    node.addEventListener(
-      kind,
-      () => {
-        state.movedAt = Date.now();
-      },
-      { passive: true },
-    );
-  let settle: ReturnType<typeof setTimeout> | undefined;
-  node.addEventListener("scroll", () => {
-    clearTimeout(settle);
-    settle = setTimeout(() => {
-      // A redraw may have replaced this element meanwhile; a detached one measures nothing.
-      if (!node.isConnected) return;
-      const at = whereIs(node);
-      if (at.page !== pager.page || at.per !== pager.per) state.onPage(at.page, at.per);
-    }, 120);
-  });
-  node.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    state.movedAt = Date.now();
-    node.scrollBy({ left: (event.key === "ArrowRight" ? 1 : -1) * node.clientWidth, behavior: "smooth" });
-  });
-}
-
-/** The first child at least half in view, and how many children fit across. */
-function whereIs(node: Element): { page: number; per: number } {
-  const box = node.getBoundingClientRect();
-  const children = [...node.children];
-  const width = children[0]?.getBoundingClientRect().width ?? 0;
-  const per = width > 0 ? Math.max(1, Math.round(box.width / width)) : 1;
-  const page = children.findIndex((child) => {
-    const r = child.getBoundingClientRect();
-    const seen = Math.min(r.right, box.right) - Math.max(r.left, box.left);
-    return r.width > 0 && seen >= r.width / 2;
-  });
-  return { page: Math.max(0, page), per };
-}
-
-/**
- * After a redraw: go on to the page the app asked for (a redraw may have cut
- * the last move short), or tell the app how many pages fit now. While the
- * person is moving it by hand, leave it: its scroll tells the app where it is.
- */
-function placePagers(box: Element, before: ReadonlyMap<string, number>): void {
-  for (const node of box.querySelectorAll("*")) {
-    const pager = pagerOf(node);
-    if (!pager) continue;
-    const movedAt = before.get(pathOf(box, node).join("/"));
-    if (movedAt !== undefined) pager.movedAt = movedAt;
-    const at = whereIs(node);
-    const el = node as HTMLElement;
-    if (pager.page !== at.page && Date.now() - pager.movedAt >= 800) {
-      const fresh = movedAt === undefined;
-      node.children[pager.page]?.scrollIntoView({ behavior: fresh ? "instant" : "smooth", block: "nearest", inline: "start" });
-      // Snapping comes back once the move has stopped; on the way it would pull the page back to where it was.
-      let back: ReturnType<typeof setTimeout> | undefined;
-      const snap = (): void => {
-        clearTimeout(back);
-        el.style.removeProperty("scroll-snap-type");
-      };
-      el.addEventListener("scrollend", snap, { once: true });
-      back = setTimeout(snap, 900);
-      continue;
-    }
-    el.style.removeProperty("scroll-snap-type");
-    if (pager.page === at.page && pager.per !== at.per) pager.onPage(at.page, at.per);
-  }
+  const px = sigilSize(size);
+  return { kind: "sigil", class: className === undefined ? "sigil" : `sigil ${className}`, size: px, figure: sigilFigure(value) };
 }
 
 /** Only http(s) addresses, relative ones included; never javascript:, data: or the like. */
-function safeHref(href: string, doc: Document): string {
+function safeHref(href: string, base: string): string {
   let url: URL;
   try {
-    url = new URL(href, doc.baseURI);
+    url = new URL(href, base);
   } catch {
     throw new RenderError(`not an address: ${href}`);
   }
@@ -479,65 +315,114 @@ function safeHref(href: string, doc: Document): string {
   return url.href;
 }
 
+// ------------------------------------------------------------------ figures
+
 /**
- * Puts freshly drawn nodes in `box` in place of what was there, keeping what
- * the person had: how far each part was scrolled (a passport's pages, a long
- * list), and which field had the caret. A redraw builds new nodes, so both
- * carry over by position: the element at the same child path.
+ * Where an icon (a-, i-) or a picture (p-) from the page's own sprite is: `<use>` can only point inside the page, and
+ * only to a name of this form.
  */
-export function redrawInto(box: Element, nodes: readonly Node[]): void {
-  const scrolled: [path: number[], left: number, top: number][] = [];
-  for (const el of box.querySelectorAll("*")) {
-    if (el.scrollLeft !== 0 || el.scrollTop !== 0) scrolled.push([pathOf(box, el), el.scrollLeft, el.scrollTop]);
-  }
-  const active = box.ownerDocument.activeElement;
-  const focused = active && active !== box && box.contains(active) ? pathOf(box, active) : undefined;
-  const caret = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? caretOf(active) : undefined;
-  // Each pager's hand-moved time, by position, for the element that takes its place.
-  const pages = new Map<string, number>();
-  for (const el of box.querySelectorAll("*")) {
-    const pager = pagerOf(el);
-    if (pager) pages.set(pathOf(box, el).join("/"), pager.movedAt);
-  }
+export function iconHref(name: unknown): string {
+  if (typeof name !== "string" || !ICON_NAME.test(name)) throw new RenderError(`not an icon name: ${String(name)}`);
+  return `#${name}`;
+}
 
-  box.replaceChildren(...nodes);
+/** A QR code: `size` modules across, and one path of its dark squares, each a unit square. */
+export interface QrFigure {
+  readonly size: number;
+  readonly path: string;
+}
 
-  for (const [path, left, top] of scrolled) {
-    const el = at(box, path);
-    // Put a pager back where it was without snapping: a snap now would cut short a move a redraw is carrying on.
-    if (el && pagerOf(el)) (el as HTMLElement).style.setProperty("scroll-snap-type", "none");
-    el?.scrollTo({ left, top, behavior: "instant" });
+/** A QR code of `value`, built here; nothing the app passes becomes markup. */
+export function qrFigure(value: string): QrFigure {
+  let data: boolean[][];
+  try {
+    ({ data } = qrEncode(value, { ecc: "L", border: 0 }));
+  } catch {
+    throw new RenderError(`too long for a QR code: ${value.length} characters`);
   }
-  placePagers(box, pages);
-  const again = focused && at(box, focused);
-  if (again instanceof HTMLElement) {
-    again.focus({ preventScroll: true });
-    if (caret && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
-      again.setSelectionRange(caret[0], caret[1]);
+  let path = "";
+  data.forEach((row, y) => {
+    row.forEach((dark, x) => {
+      if (dark) path += `M${x} ${y}h1v1h-1z`;
+    });
+  });
+  return { size: data.length, path };
+}
+
+/** V0.2's mark of an identity: its two colours, and the cells of its 5×5 pattern, mirrored, left to right, top to bottom. */
+export interface SigilFigure {
+  readonly ground: string;
+  readonly ink: string;
+  readonly cells: readonly (readonly [x: number, y: number])[];
+}
+
+/** The sigil of `value`, from its hash: the same person looks the same everywhere. */
+export function sigilFigure(value: string): SigilFigure {
+  const hex = toHex(sha256(new TextEncoder().encode(value)));
+  const b = (i: number): number => Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0;
+  const hue = Math.round((b(0) / 256) * 360);
+  const cells: [number, number][] = [];
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < 3; x++) {
+      if (b(1 + y * 3 + x) & 1) {
+        cells.push([x, y]);
+        if (x < 2) cells.push([4 - x, y]);
+      }
     }
   }
+  return { ground: `hsl(${hue} 40% 88%)`, ink: `hsl(${hue} 50% 30%)`, cells };
 }
 
-function pathOf(box: Element, el: Element): number[] {
-  const path: number[] = [];
-  for (let node: Element = el; node !== box && node.parentElement; node = node.parentElement) {
-    path.unshift(Array.prototype.indexOf.call(node.parentElement.children, node));
-  }
-  return path;
+/** A sigil's width and height in pixels: 36 when not given. */
+export function sigilSize(size: number | undefined): number {
+  const px = size ?? 36;
+  if (!Number.isFinite(px) || px <= 0) throw new RenderError("<sigil> takes a size in pixels");
+  return px;
 }
 
-function at(box: Element, path: readonly number[]): Element | undefined {
-  let node: Element | undefined = box;
-  for (const i of path) node = node?.children[i];
-  return node;
+// ------------------------------------------------------------------ what renderers share
+
+/**
+ * An app's callback as a renderer calls it: what it throws or rejects with goes to `report`, so one broken button does
+ * not break the page, and `then` runs once it has finished, for the shell to draw again.
+ */
+export function guard<A extends unknown[]>(
+  fn: (...args: A) => unknown,
+  report: (err: unknown) => void,
+  then: () => void,
+): (...args: A) => void {
+  return (...args) => {
+    try {
+      void Promise.resolve(fn(...args)).then(then, (err: unknown) => {
+        report(err);
+        then();
+      });
+    } catch (err) {
+      report(err);
+      then();
+    }
+  };
 }
 
-/** The selection in a field, where the field has one (a checkbox does not). */
-function caretOf(field: HTMLInputElement | HTMLTextAreaElement): [number, number] | undefined {
-  try {
-    const { selectionStart, selectionEnd } = field;
-    return selectionStart === null || selectionEnd === null ? undefined : [selectionStart, selectionEnd];
-  } catch {
-    return undefined;
-  }
+/** How long a pager's scrolling has to rest before it says where it is. */
+export const PAGER_SETTLE_MS = 120;
+/** For this long after the person moved a pager by hand, a redraw does not pull it to the app's page. */
+export const PAGER_HAND_MS = 800;
+
+/** A box as a renderer measures it across the page. */
+export interface Span {
+  readonly left: number;
+  readonly right: number;
+  readonly width: number;
+}
+
+/** Where a pager is: the first page at least half in view, and how many pages fit across. */
+export function pagerAt(box: Span, pages: readonly Span[]): { page: number; per: number } {
+  const width = pages[0]?.width ?? 0;
+  const per = width > 0 ? Math.max(1, Math.round(box.width / width)) : 1;
+  const page = pages.findIndex((r) => {
+    const seen = Math.min(r.right, box.right) - Math.max(r.left, box.left);
+    return r.width > 0 && seen >= r.width / 2;
+  });
+  return { page: Math.max(0, page), per };
 }

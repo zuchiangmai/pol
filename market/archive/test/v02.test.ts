@@ -2,7 +2,7 @@
 // and comments show with the real, nobody hides or edits them, and a comment
 // on archived material stays with it when its author signs it again.
 
-import { start, type TestDevice } from "@pol/app-kit/testing";
+import { start, type TestDevice, typesAsked } from "@pol/app-kit/testing";
 import type { ArchiveApi } from "@pol/app-kit/views/archive";
 import { expect, test } from "vitest";
 import * as archive from "../src/index.ts";
@@ -21,7 +21,7 @@ const settle = async (): Promise<void> => {
 
 function kept(device: TestDevice, type: string, key: string, author: string, inner: object, id: string): void {
   device.seed(CITY, {
-    type: "v02/as",
+    type: `v02-${type}`,
     key: `as-${id}`,
     to: CITY,
     body: { type, key, author, at: 1000, body: { ...inner, v02: { id, at: 1000 } }, from: [id] },
@@ -65,6 +65,8 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   expect([...now.blocks.values()].map((b) => [b.ref, b.archived])).toEqual([[`${AUTHOR}~n1`, undefined]]);
   const id = [...now.blocks.values()][0]?.id ?? "";
   expect(now.comments.get(id)?.map((c) => c.body.text)).toEqual(["旧评论", "新评论"]);
+  // Of what the city keeps from V0.2, 档案馆 asks for the archive, the recordings and the events, a class each: no card, no notice.
+  expect(typesAsked(device, "v02-")).toEqual(["v02-arc/*", "v02-ev/*", "v02-tape/*"]);
 });
 
 test("an archived recording plays from its take's files and transcript, archived files read, and both give way to their authors", async () => {
@@ -73,7 +75,7 @@ test("an archived recording plays from its take's files and transcript, archived
   const take = `did:v02:${A}~v02-t1`;
   const cid = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
   device.seed(CITY, {
-    type: "v02/as",
+    type: "v02-ev/event",
     key: "as-e1",
     to: CITY,
     body: {

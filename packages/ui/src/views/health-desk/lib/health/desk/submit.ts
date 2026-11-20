@@ -1,16 +1,17 @@
-/* 手动提交（开发指导 M2 的 health-desk）：把服务人员填的几行指标组成结果文件，
-   封给顾客的公钥，查大小，交给 desk.submit。明文只在这个浏览器里；应用和本城只看到密文。
-   id = uuidv7()，src = "staff:" + 设备。V0.2 在文件里放 sig = { rec: os.detach("health/result", { h }) }；
-   pol 没有分离签名：sig = { by: 服务人员的 DID }，装着密文的那条 health/result 记录由服务人员签名，
-   收件的一方核对记录的签名人就是 sig.by（别人拿这份密文去重签，sig.by 对不上）。
+/* 手动提交（开发指导 M2 的 health-desk，协议 2.1）：把服务人员填的几行指标组成结果文件，用服务人员的身份签名，
+   封给顾客的公钥，查大小，交给 desk.submit 发出。明文只在这个浏览器里；后端只看到 ct。
+   id = uuidv7()，src = "staff:" + 设备；h = sha256(JCS(去掉 sig 的 doc))；sig = { env: 签名信封 health/result { h } }（api.detach）。
    不放界面文字：只返回代码，由应用翻成话。 */
+
+import type { Envelope } from "@pol/app-kit/views/envelope";
+import { b64url, bytesOf, sha256 } from "../../../../../v02/lib/sign.js";
 import { CATALOG, type CatalogRow } from "../metrics/catalog.data.ts";
 import { allowedUnits } from "../metrics/units.ts";
 import { hpkeSeal } from "../proto/hpke.ts";
 import { decodeIdentity } from "../proto/qr.ts";
 import { uuidv7 } from "../uuidv7.ts";
 
-/** V0.2 的上限 8 MiB（协议 2.2）；pol 的上限由应用给（api.maxCt），封之前先自己查 */
+/** ct 解码后上限 8 MiB（协议 2.2）；封之前先自己查 */
 export const MAX_CT = 8 * 1024 * 1024;
 const INFO = new TextEncoder().encode("sibian-health-1");
 /** 一次最多提交几行指标 */
@@ -91,8 +92,8 @@ export function findMetrics(query: string, limit = 40, all: readonly CatalogRow[
 }
 
 export type SubmitFailure = "qr" | "empty" | "denied" | "toobig";
-/** ct：enc（32 字节）接 AES-GCM 的密文 */
-export type Built = { ok: true; id: string; ct: Uint8Array; bytes: number; uid: string } | { ok: false; code: SubmitFailure };
+/** ct：b64url(enc（32 字节）‖ AES-GCM 的密文) */
+export type Built = { ok: true; id: string; ct: string; bytes: number; uid: string } | { ok: false; code: SubmitFailure };
 
 export interface BuildOptions {
   qr: string;
@@ -104,17 +105,22 @@ export interface BuildOptions {
   max?: number;
 }
 
-/** 组文件、封给 qr 上的公钥。超过上限返回 toobig，什么都没交出去。 */
-export async function buildSubmission(os: { me(): { id: string } }, o: BuildOptions): Promise<Built> {
+/** 组文件、签名、封给 qr 上的公钥。超过上限返回 toobig，此时已经签过 health/result 但没有发任何请求。 */
+export async function buildSubmission(sign: (type: string, body: Record<string, unknown>) => Promise<Envelope>, o: BuildOptions): Promise<Built> {
   const who = decodeIdentity(o.qr);
   if (!who) return { ok: false, code: "qr" };
   if (!o.obs.length) return { ok: false, code: "empty" };
   const at = o.at ?? Date.now();
   const id = uuidv7();
   const bare = { v: 1, id, uid: who.uid, src: `staff:${o.device}`, at, tz: -new Date(at).getTimezoneOffset(), obs: o.obs };
-  const by = os.me().id;
-  if (!by) return { ok: false, code: "denied" };
-  const plain = new TextEncoder().encode(JSON.stringify({ ...bare, sig: { by } }));
+  const h = await sha256(bytesOf(bare));
+  let env: Envelope;
+  try {
+    env = await sign("health/result", { h });
+  } catch {
+    return { ok: false, code: "denied" };
+  }
+  const plain = new TextEncoder().encode(JSON.stringify({ ...bare, sig: { env } }));
   const max = o.max ?? MAX_CT;
   /* enc 32 字节 + AES-GCM 的 16 字节校验：不用先封再量 */
   if (32 + plain.length + 16 > max) return { ok: false, code: "toobig" };
@@ -123,5 +129,5 @@ export async function buildSubmission(os: { me(): { id: string } }, o: BuildOpti
   joined.set(sealed.enc);
   joined.set(sealed.ct, sealed.enc.length);
   if (joined.length > max) return { ok: false, code: "toobig" };
-  return { ok: true, id, ct: joined, bytes: joined.length, uid: who.uid };
+  return { ok: true, id, ct: b64url(joined), bytes: joined.length, uid: who.uid };
 }

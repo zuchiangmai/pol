@@ -117,7 +117,7 @@ export function deskOf(ctx: Ctx): CurateDesk {
         Trash.list(ctx.store, { to }),
         history(ctx, Trash, to),
         Places.list(ctx.store, { to, key: "list" }),
-        readV02(ctx.store, to),
+        readV02(ctx.store, to, ["ev/*"]),
         IntakeGrants.list(ctx.store, { to }),
       ]);
       // With what the city keeps from V0.2 for the hosts who have not signed it again (kinds/v02.ts): as V0.2 left it.

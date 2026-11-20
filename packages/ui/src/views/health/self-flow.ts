@@ -40,7 +40,7 @@ export async function requestSelfCode(keys: Pick<KeyStore, "registeredPk" | "reg
     if (!r.ok) return r;
     pk = r.pk;
   }
-  const r = await keys.post<{ code?: unknown; until?: unknown }>("/h/1/self", "health/self", { device, pk }, { retryOn: ["auth", "unknown"] });
+  const r = await keys.post<{ code?: unknown; until?: unknown }>("/h/1/self", "health/self", { device, pk }, { retryOn: ["unknown"] });
   if (!r.ok) return r;
   const { code, until } = r.body;
   if (typeof code !== "string" || !/^\d{6}$/.test(code) || typeof until !== "number") return { ok: false, code: "server" };

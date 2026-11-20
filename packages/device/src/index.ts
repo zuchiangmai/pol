@@ -22,6 +22,7 @@ export * from "./random.ts";
 export * from "./reconcile.ts";
 export * from "./record-db.ts";
 export * from "./records.ts";
+export * from "./render.ts";
 export * from "./services.ts";
 export * from "./slots.ts";
 export * from "./sync.ts";

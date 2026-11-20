@@ -2,7 +2,7 @@
 // kept on this device only, what is published read from the records, and
 // publishing, which signs the pages, the site's index and the card.
 
-import { start, type TestDevice } from "@pol/app-kit/testing";
+import { start, type TestDevice, typesAsked } from "@pol/app-kit/testing";
 import type { Draft, GardenApi, GardenReader, Published } from "@pol/app-kit/views/garden";
 import { expect, test } from "vitest";
 import * as garden from "../src/index.ts";
@@ -373,6 +373,40 @@ test("someone's garden is read from what they signed, and a name leads to them",
   expect(ada.plots.get("")).toBe("garden");
   expect(reader.gardenOf("did:zu:mallory").site).toBeNull();
   expect(await reader.resolve("nobody")).toEqual({ kind: "", id: "" });
+});
+
+test("a site the city keeps from V0.2 is read from the city's readings of the site's records, and of no other class", async () => {
+  // Ada's site as she would sign it.
+  const device = start(garden, { me: "did:zu:ada", residents: ["did:zu:ada"] });
+  const api = await apiOn(device);
+  await named(device);
+  api.setProfile({ name: "阿达", bio: "" });
+  await api.publish();
+
+  // The same records as the city keeps them for a V0.2 identity that has not upgraded (kinds/v02.ts): one reading for
+  // each, of the record's type with v02- before the class, by the city, to the city.
+  const old = "a".repeat(64);
+  const bob = start(garden, { me: "did:zu:bob", residents: ["did:zu:bob"] });
+  let n = 0;
+  for (const { header, body } of device.records()) {
+    if (!header.type.startsWith("site/")) continue;
+    const id = `r${n++}`;
+    const at = Number(header.at);
+    bob.seed(CITY, {
+      type: `v02-${header.type}`,
+      key: `as-${id}`,
+      to: CITY,
+      at,
+      body: { type: header.type, key: header.key, author: old, at, body: { ...body, v02: { id, at } }, from: [id] },
+    });
+  }
+  expect(n).toBeGreaterThanOrEqual(3);
+  const reader = await apiOn(bob);
+  const kept = reader.gardenOf(`did:v02:${old}`);
+  expect(kept.status).toBe("ok");
+  expect(kept.site && !kept.site.off && kept.site.name).toBe("阿达");
+  // 园地 asks for the readings of the site's class in one query: no event's, no recording's.
+  expect(typesAsked(bob, "v02-")).toEqual(["v02-site/*"]);
 });
 
 test("a theme is kept as chosen and cleaned when it is signed: a retired one reads as polis, unreadable text is made readable", async () => {

@@ -2,7 +2,7 @@
    通用的量用通用码（x:fat_mass_index 这类），别的设备也能用；只有 seca 自己的算法（TBS 评分、BCC 分型、随年龄的 SMM、
    不依赖 BMI 的分段肌肉、z 分数）用 x:seca/…。
    体重、身高、BMI、体脂率、骨骼肌、腰围、电阻沿用目录里已有的码。
-   码表和 zuchiangmaiApp 的 backend/src/seca/csv.ts 一一对应，两边要一起改。 */
+   码表和后端的 seca 导出解析一一对应，两边要一起改。 */
 import type { CatalogRow } from "./catalog.data.ts";
 
 export const BODY_METRICS: readonly CatalogRow[] = [

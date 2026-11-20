@@ -57,10 +57,11 @@ interface Row {
   readonly prev?: readonly string[];
 }
 
-/** A store that answers by type, by and to from these rows (the rows of app-kit's v02.test.ts). */
+/** A store that answers by type (or a class written whole, `ev/*`), by and to from these rows (the rows of app-kit's v02.test.ts). */
 function storeOf(rows: readonly Row[]): AppServices["store"] {
-  const query = async (q: { type?: string; by?: string; to?: string; key?: string }) =>
-    rows
+  const query = async (q: { type?: string; by?: string; to?: string; key?: string }) => {
+    const type = q.type ?? "";
+    return rows
       .map((row, i) => ({
         cid: { toString: () => cidOf(i) },
         header: { type: row.type, by: row.by, key: row.key, at: row.at ?? 1000 + i, to: CITY },
@@ -69,11 +70,12 @@ function storeOf(rows: readonly Row[]): AppServices["store"] {
       .filter(
         (r) =>
           r.body !== null &&
-          r.header.type === q.type &&
+          (type.endsWith("/*") ? r.header.type.startsWith(type.slice(0, -1)) : r.header.type === type) &&
           (q.by === undefined || r.header.by === q.by) &&
           (q.to === undefined || r.header.to === q.to) &&
           (q.key === undefined || r.header.key === q.key),
       );
+  };
   return { query } as unknown as AppServices["store"];
 }
 
@@ -99,7 +101,7 @@ function fold(records: readonly LogRecord[], city: CityView = view()): EventsSta
   return state;
 }
 
-/** A v02/as entry exactly as the contract says, signed by `by` (the city unless a test says otherwise). */
+/** A reading exactly as the contract says (its type the record's with `v02-` before it), signed by `by` (the city unless a test says otherwise). */
 const entry = (
   type: string,
   key: string,
@@ -107,7 +109,7 @@ const entry = (
   body: Record<string, unknown>,
   more: { id: string; listed?: boolean; by?: string; at?: number },
 ): Row => ({
-  type: "v02/as",
+  type: `v02-${type}`,
   by: more.by ?? CITY,
   key: `as-${more.id}`,
   body: {
@@ -324,6 +326,16 @@ describe("archived events and the archive's sign-ups, decisions, check-ins, host
     const forged = entry("ev/join", OLD, C, {}, { id: "j9", by: STRANGER });
     const state = fold(logOf([oldEvent, forged]));
     expect(facts(state, OLD).signups).toEqual([]);
+  });
+
+  test("the method reads the readings of the events' class alone; one of the old type v02/as, or whose body names another type, is not read", () => {
+    // The engine hands a method the records of its classes: v02-ev for the readings, v02 for the links.
+    expect(eventsMethod.classes).toEqual(["ev", "sola", "v02", "v02-ev"]);
+    const before: Row = { ...entry("ev/event", "old", A, event("旧类型"), { id: "e3", listed: true }), type: "v02/as" };
+    const part: Row = { ...entry("ev/event", "part", A, event("头说录音"), { id: "e4", listed: true }), type: "v02-tape/part" };
+    const asJoin: Row = { ...entry("ev/event", "fake", A, event("头说报名"), { id: "e5", listed: true }), type: "v02-ev/join" };
+    const state = fold(logOf([oldEvent, before, part, asJoin]));
+    expect(allEvents(state).map((f) => f.ref)).toEqual([OLD]);
   });
 
   test("an entry the city removed is gone, and one it signed again at its path is read as signed again", () => {

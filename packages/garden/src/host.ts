@@ -17,8 +17,10 @@
 // is always taken: it is how space comes back. Files (blobs/) are kept once
 // per CID for the whole host and are not counted yet.
 //
-// Names from V0.2. The city's reading of V0.2 (packages/upgrade: v02/as
-// entries the city signs) holds each V0.2 resident's name for them: until
+// Names from V0.2. The city's reading of V0.2 (packages/upgrade: entries the
+// city signs, each of the type of the record it stands for with `v02-` before
+// the class: v02-garden/name, v02-site/index; zumind 0159) holds each V0.2
+// resident's name for them: until
 // they upgrade, the name leads to their stand-in did:v02:<id>, whose site the
 // city keeps; once the city says which DID continues them (v02/link), to that
 // DID, whether or not their own garden/name has reached the host yet. Nobody
@@ -48,8 +50,15 @@ export const inject = ["http", "records", "cities", "did"];
 export const NAME_TYPE = "garden/name";
 /** A name: 2 to 32 of a-z, 0-9 and "-", starting and ending with a letter or a digit, so it is one label of a handle. */
 export const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
-/** The city's reading of V0.2 and its word on who continues whom (packages/app-kit kinds/v02.ts). */
-const AS_TYPE = "v02/as";
+/** An uploaded site's list of files (market/garden records.ts). */
+const SITE_TYPE = "site/index";
+/**
+ * The city's readings of V0.2 that this host reads, by the type each stands for, and its word on who continues whom
+ * (packages/app-kit kinds/v02.ts). A reading's body names the type its own type stands for; one that names another
+ * is not read.
+ */
+const AS_NAME = `v02-${NAME_TYPE}`;
+const AS_SITE = `v02-${SITE_TYPE}`;
 const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
@@ -144,16 +153,22 @@ export function apply(ctx: Context, config: Config): void {
       }
       for (const [old, did] of out.links) if (!out.olds.has(did)) out.olds.set(did, old);
       const siteAt = new Map<string, number>();
-      for (const { header } of store.select({ type: AS_TYPE })) {
-        if (header.by !== c || header.to !== c) continue;
-        const b = bodyOf(store, header);
-        if (!b || typeof b.author !== "string" || !V02_ID.test(b.author) || !isMap(b.body)) continue;
-        if (b.type === NAME_TYPE && typeof b.key === "string" && NAME.test(b.key) && !RESERVED.has(b.key)) out.names.set(b.key, b.author);
-        if (b.type === "site/index" && b.key === "site") {
-          const at = typeof b.at === "number" ? b.at : 0;
-          if ((siteAt.get(b.author) ?? -1) >= at) continue;
-          siteAt.set(b.author, at);
-          out.sites.set(b.author, b.body);
+      for (const [as, type] of [
+        [AS_NAME, NAME_TYPE],
+        [AS_SITE, SITE_TYPE],
+      ] as const) {
+        for (const { header } of store.select({ type: as })) {
+          if (header.by !== c || header.to !== c) continue;
+          const b = bodyOf(store, header);
+          if (!b || b.type !== type || typeof b.author !== "string" || !V02_ID.test(b.author) || !isMap(b.body)) continue;
+          if (type === NAME_TYPE) {
+            if (typeof b.key === "string" && NAME.test(b.key) && !RESERVED.has(b.key)) out.names.set(b.key, b.author);
+          } else if (b.key === "site") {
+            const at = typeof b.at === "number" ? b.at : 0;
+            if ((siteAt.get(b.author) ?? -1) >= at) continue;
+            siteAt.set(b.author, at);
+            out.sites.set(b.author, b.body);
+          }
         }
       }
     }
@@ -217,7 +232,7 @@ export function apply(ctx: Context, config: Config): void {
   });
 
   ctx.on("records/kept", (header) => {
-    if ((header.type === AS_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
+    if ((header.type === AS_NAME || header.type === AS_SITE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
     if (header.type !== NAME_TYPE || header.to !== city()) return;
     if (header.body === null) {
       if (taken(header.key) === header.by) release(header.key);

@@ -1,7 +1,7 @@
 /* 更多：一组一组的行，每行一个入口，右边是当前状态；细节和表单收在点开的纸里（用户 2026-11-18：WHOOP 只要一行）。
    个人资料；「数据来源」（WHOOP、Apple 健康、化验单拍照→「记录」页、检测室扫码）；「备份与导出」（备份、CSV）。
    文字照实说明哪个加密、哪个是明文（需求 7）。 */
-import { DatabaseBackup, FileSpreadsheet, QrCode, Scale, ScanText, ShieldCheck } from "lucide-react";
+import { DatabaseBackup, FileSpreadsheet, History, QrCode, Scale, ScanText, ShieldCheck } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
@@ -181,6 +181,20 @@ export function More({
   dbReady?: boolean;
 }) {
   const [past, setPast] = useState(0);
+  /* 每种设备最近一次进来的时间（数据来源），写在设备那一行上 */
+  const [last, setLast] = useState<Record<string, number | null> | null>(null);
+  useEffect(() => {
+    if (!dbReady) return;
+    let live = true;
+    void stamp;
+    deps.db.rpc.sources().then(
+      (list) => live && setLast(Object.fromEntries(list.map((s) => [s.connector, s.last]))),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps, dbReady, stamp]);
   /* 纸挂在健康这一格里：健康的样式只在 .health 里有效 */
 
   useEffect(() => {
@@ -215,26 +229,23 @@ export function More({
       <h3 className="h-sect" id="h-more-src">
         {t("数据来源")}
       </h3>
-      {/* pol: a source whose service the host does not offer (deps.offers) has no row; it gets one when it can be used */}
       <ul className="h-rows" aria-labelledby="h-more-src">
-        {deps.offers.whoop ? (
-          <li>
-            <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
-          </li>
-        ) : null}
         <li>
-          <AppleRow deps={deps} changed={changed} dbReady={dbReady} />
+          <RowButton icon={<History />} label={t("管理数据")} value={t("查看与删除")} onClick={() => deps.os.go("health/sources")} />
         </li>
-        {deps.offers.models ? (
-          <li>
-            <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.os.go("health/add")} />
-          </li>
-        ) : null}
-        {deps.offers.lab ? (
-          <li>
-            <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={scan} />
-          </li>
-        ) : null}
+        {/* Every device health can take data from is listed, with how far it has synced */}
+        <li>
+          <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
+        </li>
+        <li>
+          <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
+        </li>
+        <li>
+          <RowButton icon={<ScanText />} label={t("化验单拍照")} value={t("拍照或选择文件")} onClick={() => deps.os.go("health/add")} />
+        </li>
+        <li>
+          <RowButton icon={<QrCode />} label={t("检测室")} value={t("扫设备码")} onClick={scan} />
+        </li>
       </ul>
 
       <h3 className="h-sect" id="h-more-out">

@@ -2,7 +2,7 @@
 // records, answered at once, changed only by a coordinator in office; what
 // needs the city's echo service fails saying so.
 
-import { start } from "@pol/app-kit/testing";
+import { start, typesAsked } from "@pol/app-kit/testing";
 import type { EchoApi } from "@pol/app-kit/views/echo";
 import { expect, test } from "vitest";
 import { NO_AI, NO_SERVICE } from "../src/echo.ts";
@@ -72,6 +72,8 @@ test("the same api draws the echo page and its block on an event's page", async 
   const { device, api } = await opened();
   expect(device.allShown().map((s) => s.view)).toEqual(["echo.event", "echo"]);
   expect(device.allShown()[0]?.api).toBe(api);
+  // Of what the city keeps from V0.2, 回声 asks for the events and the archive's items: no recording, no card.
+  expect(typesAsked(device, "v02-")).toEqual(["v02-arc/item", "v02-ev/*"]);
 });
 
 test("the city's started events, each with its first row by V0.2's definitions", async () => {

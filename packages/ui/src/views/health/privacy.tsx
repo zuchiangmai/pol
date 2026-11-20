@@ -11,8 +11,7 @@ import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
-/** pol: offers says which services the host has (deps.offers); a line about one it does not offer is left out. */
-export function Privacy({ back, offers }: { back: () => void; offers: Deps["offers"] }) {
+export function Privacy({ back }: { back: () => void }) {
   const sections: [string, string[]][] = [
     [
       t("数据存放"),
@@ -25,11 +24,11 @@ export function Privacy({ back, offers }: { back: () => void; offers: Deps["offe
       t("隐私保护"),
       [
         t("健康应用非常重视你的隐私。"),
-        ...(offers.models ? [t("化验单识别完全在本机完成，照片不会上传。首次使用需下载识别模型。")] : []),
+        t("化验单识别完全在本机完成，照片不会上传。首次使用需下载识别模型。"),
         t(
           "检测室的结果加密传送（部分 PDF 文件虽然未加密，但也通过随机的文件名让外部用户无法获取），只有你的设备能打开。检测室会记录你使用过的设备和日期，供服务人员查看。",
         ),
-        ...(offers.whoop ? [t("连接 WHOOP 后，同步的数据经服务器转发，不会保存。")] : []),
+        t("连接 WHOOP 后，同步的数据经服务器转发，不会保存。"),
       ],
     ],
     [t("后续版本"), [t("后续会推出 macOS、Windows、Android 和 iOS 版。"), t("这些版本会提供 MCP 服务：AI 助手只能在你审核并允许的权限内读取健康数据。")]],

@@ -2,7 +2,7 @@
    文件几十 MB、解压后近 1 GB：导入时用 longOp 挡住新版自动重载，并提示保持页面打开。 */
 import { Heart } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { domain } from "../../v02/lib/i18n.js";
+import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import { Sheet } from "../../v02/ui/sheet";
 import type { AppleImportResult } from "./db/handlers.ts";
@@ -49,7 +49,8 @@ function useRun(key: object): [State, (s: State) => void] {
   return [state, set];
 }
 
-export function AppleRow({ deps, changed, dbReady = true }: { deps: Deps; changed: () => void; dbReady?: boolean }) {
+/** last：上次导入的时间（数据来源里 Apple 健康最新的一次），没在导入时写在行上；null 是没导入过，undefined 是还不知道（库没开、还没读到） */
+export function AppleRow({ deps, changed, dbReady = true, last }: { deps: Deps; changed: () => void; dbReady?: boolean; last?: number | null }) {
   const host = useSheetHost();
   const [state, setState] = useRun(deps.db);
   useEffect(
@@ -93,7 +94,11 @@ export function AppleRow({ deps, changed, dbReady = true }: { deps: Deps; change
         ? t("新增 {n, number} 条", { n: state.r.added })
         : state.s === "fail"
           ? t("导入失败")
-          : null;
+          : last === undefined
+            ? null
+            : last !== null
+              ? t("已导入 {at}", { at: fmt.stamp(last) })
+              : t("未导入");
   return (
     <>
       <RowButton

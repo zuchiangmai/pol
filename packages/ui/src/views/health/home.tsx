@@ -4,11 +4,12 @@
    体重、身高、BMI 照常在卡上（取最新的一次），报告里其余的值不在卡上重复。
    顶上：身份码、记录；横幅：新结果、待确认、丢弃份数、第一次启用的提示。 */
 import { AppWindow, ChevronDown, FlaskConical, Footprints, HeartPulse, LockKeyhole, Moon, PersonStanding, QrCode, Shapes } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { domain, fmt, locale } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
-import { type Category, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
+import type { TakeState } from "./db/handoff.ts";
+import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, resultText } from "./names.ts";
 import { Banner, TopBar } from "./parts.tsx";
 import { SecaReportRow } from "./seca.tsx";
@@ -259,7 +260,8 @@ export function Home(p: HomeProps) {
       {view === "ready" && !p.rows && p.readFailed ? (
         <Notice title={t("无法读取数据")} body={t("请重试，仍失败时请刷新页面")} action={<Button onClick={p.onReload}>{t("重试")}</Button>} />
       ) : null}
-      {view === "busy" ? <Busy onRetry={p.onRetry} trying={p.trying} /> : null}
+      {view === "busy" ? <Busy /> : null}
+      {view === "away" ? <Away /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
         <Notice title={t("无法打开本机数据库")} body={t("请重试，仍失败时请刷新页面")} action={<RetryButton onRetry={p.onRetry} trying={p.trying} />} />
@@ -414,16 +416,49 @@ export function Wait() {
   );
 }
 
-/** 数据库被另一个标签页占着：整页说清楚为什么、怎么办，并且会自动重试（别的标签页一关就能用） */
-export function Busy({ onRetry, trying }: { onRetry: () => void; trying?: boolean }) {
+/** 「在这里使用」（db/handoff.ts）：app.tsx 给，被占着、让出了的两页用 */
+export const TakeCtx = createContext<{ state: TakeState; take: () => void }>({ state: "idle", take: () => {} });
+
+function TakeButton() {
+  const { state, take } = useContext(TakeCtx);
+  return (
+    <Button disabled={state === "asking"} onClick={take}>
+      {state === "asking" ? t("正在请求…") : t("在这里使用")}
+    </Button>
+  );
+}
+
+/** 数据库被另一个标签页占着：整页说清楚为什么、怎么办；点「在这里使用」请它让出，它一关这里也会自动继续 */
+export function Busy() {
+  const { state } = useContext(TakeCtx);
+  const body =
+    state === "waiting"
+      ? t("另一个标签页正在处理数据，处理完会让出，这里随后自动继续")
+      : state === "silent"
+        ? t("另一个标签页没有回应，请找到并关闭它，这里会自动继续")
+        : t("同一时间只能在一个标签页中使用健康。点「在这里使用」，另一个标签页会让出");
   return (
     <div className="h-hold" data-tone="warn">
       <span className="h-hold-ico" aria-hidden="true">
         <AppWindow />
       </span>
       <p className="h-hold-t">{t("已在另一个标签页打开")}</p>
-      <p className="h-hold-b">{t("同一时间只能在一个标签页中使用健康。关闭另一个标签页后，这里会自动继续")}</p>
-      <RetryButton onRetry={onRetry} trying={trying} />
+      <p className="h-hold-b">{body}</p>
+      {state === "waiting" ? null : <TakeButton />}
+    </div>
+  );
+}
+
+/** 这一页把库让给了另一个标签页 */
+export function Away() {
+  return (
+    <div className="h-hold">
+      <span className="h-hold-ico" aria-hidden="true">
+        <AppWindow />
+      </span>
+      <p className="h-hold-t">{t("已在另一个标签页继续使用")}</p>
+      <p className="h-hold-b">{t("要在这里继续，点「在这里使用」")}</p>
+      <TakeButton />
     </div>
   );
 }
@@ -450,19 +485,7 @@ function RetryButton({ onRetry, trying }: { onRetry: () => void; trying?: boolea
 
 /** 要用数据库的页面（记录、待确认、更多……）库开不了时整页的样子，和看板上说的一样：被别的标签页占着、浏览器不让存、打不开。
     back 不给就不放返回（记录、更多：底部导航在） */
-export function DbPage({
-  view,
-  onRetry,
-  trying,
-  back,
-  title,
-}: {
-  view: "busy" | "nostore" | "broken" | "damaged";
-  onRetry: () => void;
-  trying?: boolean;
-  back?: () => void;
-  title?: string;
-}) {
+export function DbPage({ view, onRetry, trying, back, title }: { view: DbShut; onRetry: () => void; trying?: boolean; back?: () => void; title?: string }) {
   return (
     <div className="h-page">
       {back ? <TopBar title={title ?? t("健康")} back="page" onBack={back} /> : <TopBar title={title ?? t("健康")} />}
@@ -472,10 +495,11 @@ export function DbPage({
 }
 
 /** 库开不了时说的话（DbPage 和「更多」顶上共用） */
-export function DbNotice({ view, onRetry, trying }: { view: "busy" | "nostore" | "broken" | "damaged"; onRetry: () => void; trying?: boolean }) {
+export function DbNotice({ view, onRetry, trying }: { view: DbShut; onRetry: () => void; trying?: boolean }) {
   return (
     <>
-      {view === "busy" ? <Busy onRetry={onRetry} trying={trying} /> : null}
+      {view === "busy" ? <Busy /> : null}
+      {view === "away" ? <Away /> : null}
       {view === "nostore" ? <Notice title={t("此浏览器无法使用本机存储")} body={t("无痕模式或部分浏览器不支持，应用未启用")} /> : null}
       {view === "broken" ? (
         <Notice title={t("无法打开本机数据库")} body={t("请重试，仍失败时请刷新页面")} action={<RetryButton onRetry={onRetry} trying={trying} />} />

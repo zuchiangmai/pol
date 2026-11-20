@@ -1,7 +1,7 @@
 // The upgrade's reading of the archive and its default apps, through the
 // shipped profiles: the host (dev) with the upgrade row on, over a small
 // made-up V0.2 city with fresh keys, and a device with the workshop. The city
-// signs its reading (v02/as) once and again only what changed; it sets V0.2's
+// signs its reading (v02-ev/event…) once and again only what changed; it sets V0.2's
 // default apps that pol ships as app/default, and a device whose person has
 // installed nothing gets them through the workshop's applyDefaults. A path
 // someone else has set a default install at is left to them.
@@ -28,7 +28,7 @@ import {
 import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
-import { AS_TYPE, asKey } from "../src/records.ts";
+import { asKey, isAsType } from "../src/records.ts";
 import { type OldCity, oldCity, writeKeep } from "./city.ts";
 
 let dir: string;
@@ -143,10 +143,13 @@ async function report(): Promise<Report> {
 
 const cityDid = (): string => (host?.ctx.get("cities") as CitiesService | undefined)?.city() as string;
 
-/** The city's own records of a type, with their bodies. */
-function cityRecords(type: string): { key: string; body: ValueMap }[] {
+/** The city's own records of a type, or its readings of every type (v02-<class>/<kind>), newest first, with their bodies. */
+function cityRecords(type: string | "readings"): { type: string; key: string; body: ValueMap }[] {
   const store = host?.ctx.get("records")?.storage.existing(cityDid());
-  return (store?.select({ type }) ?? []).map(({ header }) => ({
+  const held =
+    type === "readings" ? (store?.select({}) ?? []).filter(({ header }) => isAsType(header.type)) : (store?.select({ type }) ?? []);
+  return held.map(({ header }) => ({
+    type: header.type,
     key: header.key,
     body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap,
   }));
@@ -214,8 +217,12 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   expect(first.cityNotCarried).toEqual([]);
 
   // The reading: people by stand-ins, the event unlisted while the roster does not say.
-  const reading = cityRecords(AS_TYPE);
+  const reading = cityRecords("readings");
   expect(reading).toHaveLength(first.as.signed);
+  // Each under the type of the record it stands for, and none under the one type readings had before.
+  for (const r of reading) expect(r.type).toBe(`v02-${String(r.body.type)}`);
+  expect(cityRecords("v02/as")).toEqual([]);
+  expect(first.as.old).toEqual({ removed: 0, gone: 0, carried: 0, failed: 0 });
   const curator = old.people.curator.id;
   const event = reading.find((r) => r.body.type === "ev/event");
   expect(event?.key).toBe(asKey(curator, "ev/event", `v02-${old.ids.event}`));
@@ -251,7 +258,7 @@ test("the city's reading and V0.2's default apps: signed once, a person with no 
   const second = await report();
   // Only the event's entry changed: now listed, at the same key.
   expect(second.as).toMatchObject({ signed: 1, same: first.as.signed - 1, failed: 0, stale: 0, listed: 1, listedKnown: true });
-  expect(cityRecords(AS_TYPE).find((r) => r.key === event?.key)?.body.listed).toBe(true);
+  expect(cityRecords("v02-ev/event").find((r) => r.key === event?.key)?.body.listed).toBe(true);
   expect(second.defaultsSkipped).toEqual(["plaza"]);
   expect(cityRecords("app/default")).toHaveLength(3);
 }, 60_000);

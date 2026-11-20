@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import type { Deps } from "./deps.ts";
-import { failText } from "./identity.tsx";
+import { failText, GrantButton } from "./identity.tsx";
 import { Confirm, TopBar } from "./parts.tsx";
 import { ethnicityLabel } from "./personal.tsx";
 import { isComplete } from "./profile.ts";
@@ -210,6 +210,7 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
             ))}
           </fieldset>
           {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
+          {st.err ? <GrantButton deps={deps} code={st.err} /> : null}
           <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)()}>
             {t("保存")}
           </Button>
@@ -221,6 +222,7 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
           {st.s === "ready" && st.note === "replaced" ? <p className="h-notice-t">{t("你在别处重新开始了检测，这次等待已结束")}</p> : null}
           {st.s === "ready" && (st.note === "failed" || st.note === "error") ? <p className="h-notice-t">{t("未能取到这次的结果")}</p> : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
+          {st.s === "ready" && st.err ? <GrantButton deps={deps} code={st.err} /> : null}
           <section className="h-card">
             <h2>{t("接下来")}</h2>
             <ol className="h-steps">

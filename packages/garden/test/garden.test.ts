@@ -275,16 +275,22 @@ test("a V0.2 name leads to its owner's stand-in, then to the DID that continues 
     size: html.length,
     blob: { $type: "blob", ref: cid, mime: "text/html", size: html.length },
   };
-  const entry = (type: string, key: string, body: ValueMap): { type: string; key: string; body: ValueMap } => ({
-    type: "v02/as",
+  // A reading as the upgrade signs it (zumind 0159): of the type of the record it stands for, with `v02-` before the class.
+  const entry = (type: string, key: string, body: ValueMap, as = `v02-${type}`): { type: string; key: string; body: ValueMap } => ({
+    type: as,
     key: toHex(sha256(utf8(`${old}\n${type}\n${key}`))),
     body: { type, key, author: old, at: 1, from: ["b".repeat(64)], body: { ...body, v02: { id: "b".repeat(64), at: 1 } } },
   });
+  // What is not read: an entry of the one type readings had before, and one whose body names another type than its
+  // header's stands for. Neither holds a name for anyone.
+  await asCity([entry("garden/name", "before", {}, "v02/as"), entry("garden/name", "crossed", {}, "v02-site/index")]);
+  const garden = device.ctx.get("garden");
+  expect(await garden?.find("before")).toBeUndefined();
+  expect(await garden?.find("crossed")).toBeUndefined();
   await asCity(
     [entry("garden/name", "olden", {}), entry("site/index", "site", { kind: "static", files: { "/index.html": file } })],
     [html],
   );
-  const garden = device.ctx.get("garden");
   expect(await garden?.find("olden")).toBe(`did:v02:${old}`);
   expect(await garden?.of(`did:v02:${old}`)).toMatchObject({ name: "olden" });
 

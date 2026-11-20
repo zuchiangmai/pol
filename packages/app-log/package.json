@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-log",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "日志: every signed record this device holds, checked again, written to a file a person keeps and read back from one. V0.2's log page, drawn by the React layer.",

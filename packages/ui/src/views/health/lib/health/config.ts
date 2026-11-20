@@ -3,6 +3,7 @@
    公钥清单是信任根，改它本来就该过审核）。换后端域名或换网关钥匙，改 PROD 的一行再发一版。
    现在填的是测试值（开发指导 D5 还没定），正式上线前换成正式后端和正式网关的 did:key，并按 scripts/origin-rules.mjs 的规则登记 ALLOW。
    没有检测室公钥清单时（未配置）收件循环不发任何请求，也不会丢弃任何东西。 */
+import { HEALTH_BACKEND } from "@pol/app-kit/views/health-backend";
 import { isEd25519Key } from "../v02/did.js";
 import type { LabKey } from "./proto/result.ts";
 
@@ -21,9 +22,7 @@ const make = (base: string, labKeys: LabKey[]): HealthConfig => ({ base, aud: ho
 /** 本机开发：后端 `HEALTH_HOST=localhost:8787`，网关用 `edge-node keygen` 生成钥匙后把 did:key 填进来 */
 export const DEV: HealthConfig = make("http://localhost:8787", []);
 /** 生产（现为测试值）：后端 + 一台检测室网关的签名公钥（`edge-node did <钥匙文件>` 打印的 did:key）。 */
-export const PROD: HealthConfig | null = make("https://api-dev-mirobody.4seas.xyz", [
-  { key: "did:key:z6MkmpEvQWbkRbSWwtJyRbKK1qH4jCneVsuFt9knU8ZCdDsq", may: ["lab"] },
-]);
+export const PROD: HealthConfig | null = make(HEALTH_BACKEND, [{ key: "did:key:z6MkmpEvQWbkRbSWwtJyRbKK1qH4jCneVsuFt9knU8ZCdDsq", may: ["lab"] }]);
 
 export const isConfigured = (c: HealthConfig | null): c is HealthConfig => !!c && c.labKeys.length > 0 && /^https?:\/\//.test(c.base);
 

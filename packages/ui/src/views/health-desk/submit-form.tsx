@@ -41,7 +41,7 @@ export function SubmitScreen({ c, qr, uid }: { c: Ctx; qr: string; uid: string }
   const [err, setErr] = useState<{ code: string; row?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   /* 网络错误后重试：同一份内容沿用已签好、封好的那一份，不另生成 id */
-  const prepared = useRef<{ key: string; built: { id: string; ct: Uint8Array } } | null>(null);
+  const prepared = useRef<{ key: string; built: { id: string; ct: string } } | null>(null);
   const set = (i: number, patch: Partial<Entry>) => setRows((all) => all.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const devices = c.board?.devices ?? [];
   /* 只有一台设备时不用再点一次 */
@@ -58,7 +58,7 @@ export function SubmitScreen({ c, qr, uid }: { c: Ctx; qr: string; uid: string }
       const key = JSON.stringify([chosen, parsed.obs, qr]);
       let built = prepared.current?.key === key ? prepared.current.built : null;
       if (!built) {
-        const b = await buildSubmission(c.os, { qr, device: chosen, obs: parsed.obs, ...(c.maxCt ? { max: c.maxCt } : {}) });
+        const b = await buildSubmission(c.sign, { qr, device: chosen, obs: parsed.obs, ...(c.maxCt ? { max: c.maxCt } : {}) });
         if (!b.ok) return c.fail(b.code);
         built = b;
         prepared.current = { key, built: b };

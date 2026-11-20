@@ -2,6 +2,7 @@
 // used, in V0.2's shapes. In pol they are made in deps.ts from the shell's
 // `os` and the app's `api`; nothing here reaches a kernel.
 
+import type { Envelope } from "@pol/app-kit/views/envelope";
 import type { Rec } from "./types.ts";
 
 /** A box only this person and this app can open (V0.2: BoxApi). */
@@ -17,6 +18,7 @@ export interface OsHandle {
   /** A person's DID log, when one is known; pol has none to give: null. */
   didOf(who: string, did?: string): Promise<{ log: unknown; witness: unknown; assert?: Set<string>; [k: string]: unknown } | null>;
   box?: BoxApi;
-  detach?(type: string, body?: any): Promise<Rec>;
+  /** pol: a signed envelope (api.detach) */
+  detach?(type: string, body?: any): Promise<Envelope>;
   scratch: { get(k: string): Promise<any>; set(k: string, v: any): Promise<unknown> } | null;
 }
