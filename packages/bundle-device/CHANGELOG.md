@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.14 — 2026-11-20
+
+- `upgrade` 一行的授权加上 `pod/show`、`pod/episode`。
+
 ## 0.2.13 — 2026-11-20
 
 - `upgrade` 一行的授权加上 `site/page`、`site/index`、`garden/name`。

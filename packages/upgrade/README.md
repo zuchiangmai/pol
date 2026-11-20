@@ -89,7 +89,8 @@
 | `tape/take` + 录的人的 `tape/part`、`tape/text`、`tape/fix`、`tape/mark`、`tape/end`；能补转写的人的 `tape/text` | `tape/take`、`tape/part`（键 `<录音键>-p<n>`）、`tape/text`、`tape/mark`；录音素材（`arc/block` 的 `audio`）是 `arc/item` 笔记，键 `tape-<录音键>`，和录制收入档案馆的一样 | 本人（录的人） | 照 V0.2 的 `lib/tape.js` `tape` 读：只认录的人签的段、标记、改字、录完；转写另认 V0.2 `mayFill` 的人（这一场的主办、记录员，名册上的协调者）补的，同一时刻录的人的为准；改字按时刻换掉那一句，改空了的那句不显示。每一条 V0.2 的 `tape/text` 还显示着句子的，转成一条 `tape/text`（太大的分几条），录的时候的字幕译文 `tr` 跟着它。标题是 V0.2 录制列表上写的：这一场的标题。只录属于本城、搬过来的活动；那一场的主办还没升级，`event` 写替身的引用（`did:v02:<身份号>~v02-<编号>`），读的人照 `here` 换。录音素材隐藏、不公开、删掉的，整段录音都不搬。段的文件按 CID 写，`KEEP/files` 有它时带 `blob`。V0.3 放不下的剪掉、记在录音的 `v02.cut`：`cap`（实时字幕的钥匙）、`names`（说话人的名字，`tape/who`）、`translations`（逐句译文，`tape/tr`）、`flips`（图文稿的翻页，图文稿不搬） |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
 | `id/profile` + `site/card` | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、链接块里最多 8 条链接；V0.2 名片的头像（自己的图按 CID 写、带 `blob`）、方向（`direction`）、全部格子（`blocks`：文字和链接）放在各自的字段里，园地再发布时照带 |
-| `site/tree`（根地块现在显示的那一版：没被换掉的里最新的，撤下的不搬） | 园地：每页一条 `site/page`（键是页的编号，块照 V0.2，另有纯文字），再一条 `site/index`（键 `site`，`kind: "garden"`，页的顺序、主题、页里的图）；上传网页：一条 `site/index`（`kind: "static"`，文件按路径） | 本人 | 文件一律按 CID 写（V0.2 的 SHA-256 就是 CID 的摘要），版本里列的带 `blob`；主机从 `KEEP/sites/<身份号前 16 位>/` 把字节交给 blobs（报告的 `files.missing` 是那里没有的）。别的地块（播客）不转。person-os 文档（`document`）不带，记 `document` |
+| `site/tree`（根地块现在显示的那一版：没被换掉的里最新的，撤下的不搬） | 园地：每页一条 `site/page`（键是页的编号，块照 V0.2，另有纯文字），再一条 `site/index`（键 `site`，`kind: "garden"`，页的顺序、主题、页里的图）；上传网页：一条 `site/index`（`kind: "static"`，文件按路径） | 本人 | 文件一律按 CID 写（V0.2 的 SHA-256 就是 CID 的摘要），版本里列的带 `blob`；主机从 `KEEP/sites/<身份号前 16 位>/` 把字节交给 blobs（报告的 `files.missing` 是那里没有的）。播客地块见下一行，别的地块不转。person-os 文档（`document`）不带，记 `document` |
+| `site/tree` 的播客地块（`podcast`，现在显示的那一版） | `pod/show`（键 `podcast`：标题、介绍、主播、语言、分类、封面……）和每集一条 `pod/episode`（键 `v02-<guid>`，`show` 是节目的引用） | 本人 | 封面、音频按 CID 写、带 `blob`，字节同上取自 `KEEP/sites/`；单集的 `audio` 地址不写（要等城的 feed 服务给主机的地址），播放走文件 |
 | `id/handle` | `garden/name`（键是名字，正文 `{}`） | 本人 | 照 V0.2 的顺序重放：先到先得，一人一个，空名字是放掉；V0.3 不收的名字（一个字、保留的）不搬。城的读法替还没升级的人占着这个名字，garden 主机认它（`packages/garden` 的 host.ts） |
 | `polis/sola`（自动收入的授权） | `sola/auto`（键是组的编号） | 本人（开启或关掉的人），等他拿回策展人或协调者的职位才签（设备一面第 5 步） | 开着的（照 V0.2 的 `autoOf`：有钥匙、有起始日期）`key` 写 V0.3 城的 DID：V0.2 交给服务器的那把钥匙，现在由城的主机接手；起始日期、每周重复的收不收、标签、组的名字照旧。V0.2 服务器的地址 `host` 不带，记在 `v02.cut`。关掉的是 `{ on: false }` |
 | `sola/follow` | `sola/follow`（键是组的编号） | 本人，等他拿回策展人或协调者的职位才签（设备一面第 5 步） | `on` 照 V0.2（没写 `false` 就是订着）；标签过 60 字的去掉，记 `tags` |
@@ -110,7 +111,6 @@ Social Layer 的这几种是设置（`src/convert-sola.ts`）：
 | V0.2 | 为什么 |
 |---|---|
 | `tape/who`、`tape/tr`、`tape/flip`、`tape/ask` | 说话人名字、逐句译文、图文稿翻页、补转写的请求：V0.3 的 `tape/*` 没有位置（见上面录音一行的 `v02.cut`） |
-| `site/tree` 的播客地块 | 播客单集的音频在 V0.2 的 `/sites/` 下，V0.3 的单集只收 http(s) 地址；播客应用还不读城的读法 |
 | `link/know`、`name/pet`（友人、备注名） | V0.2 是封给自己的，V0.3 的 `link/know` 是公开记录；公不公开要负责人定 |
 | `live/*`（现场） | 化名签的不能重签到本人名下；V0.3 的 `live/say` 还没有化名 |
 | `hack/*`（黑客松） | 分数是暂扣的；项目的形状不同 |
