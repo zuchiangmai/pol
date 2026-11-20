@@ -1,4 +1,4 @@
-// What the city's services (ai, stt, link, geo, feed, sola) share: who may
+// What the city's services (ai, stt, art, link, geo, feed, sola) share: who may
 // call them, how much each asker may use, how a provider's API key is read
 // and how its state is told, and how a provider's failure becomes one of
 // svc.md's words. Not a row of its own; each service imports it.
@@ -18,6 +18,19 @@
 // missing; everyone else sees no such service, so the device's service table
 // shows it as not available (packages/app-services). Its other calls fail
 // with `busy` and a sentence that says no key is configured.
+//
+// One shape for every keyed service (STATE_CALL, KeyReport): the key's
+// standing in one word, where the key comes from, the balance when the
+// provider tells one, when the host last asked and when it last failed. It
+// carries no key, no prefix and no fingerprint: the state is kept beside the
+// key in use and starts over whenever the key changes, so nothing has to say
+// which key it belongs to.
+//
+// Probing. Each keyed service supplies a Prober, how to ask its provider about
+// a key with a request that costs nothing. KeyProbe here asks on load, when
+// the city's key changes, when a coordinator asks for a check, and every
+// `probeMs` (with a tenth either way of jitter); a probe has a deadline, runs
+// apart from residents' calls and stops with the plugin.
 
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +76,71 @@ export function readKey(name: string, env: NodeJS.ProcessEnv = process.env): str
   return value ? value : undefined;
 }
 
-export type KeyWord = "ok" | "missing" | "invalid" | "empty" | "unknown";
+/**
+ * A key's standing: ok (the provider took it), missing (none is configured), invalid (refused: 401 or 403),
+ * empty (the account has no balance: 402, or the provider says so), unknown (not asked yet), unreachable (the
+ * provider could not be reached when last asked; a key known to be invalid or empty stays so).
+ */
+export type KeyWord = "ok" | "missing" | "invalid" | "empty" | "unknown" | "unreachable";
+
+export const KEY_WORDS: readonly KeyWord[] = ["ok", "missing", "invalid", "empty", "unknown", "unreachable"];
+
+/** The last failure of a call or a probe: svc.md's word the call failed with, and the provider's status (0: not reached). */
+export interface KeyFailure {
+  word: string;
+  status: number;
+  at: number;
+}
+
+/** What every keyed service says about its key (STATE_CALL's output, without provider and model). Never the key. */
+export interface KeyReport {
+  key: KeyWord;
+  /** When the provider last said what `key` says, in milliseconds; 0 when it has not. */
+  at: number;
+  from: "city" | "host" | "";
+  /** When the host last asked the provider about the key on its own; 0 when it has not. */
+  probed: number;
+  /** What is left on the account as the provider tells it, a decimal number in a string. */
+  balance?: string;
+  /** ISO 4217 code of the balance's currency. */
+  currency?: string;
+  failed?: KeyFailure;
+}
+
+/** What a provider says when asked about a key: whether the account can pay, and its balance when it tells one. */
+export interface ProbeAnswer {
+  /** The provider says the account has nothing left to spend. */
+  readonly empty?: boolean;
+  /** A decimal number, such as "110.00" (balanceOf). */
+  readonly balance?: string;
+  readonly currency?: string;
+}
+
+/** How one provider is asked about a key, with a request that costs nothing. Throws ProviderError when it says no. */
+export interface Prober {
+  readonly provider: string;
+  probe(key: string, ms: number): Promise<ProbeAnswer>;
+}
+
+/**
+ * A provider's balance as a decimal string, or undefined when it is not a number. Kept as a string because the
+ * data model has no floats (svc.md "Field Descriptions"), and a provider's own decimal ("110.00") is kept as it
+ * said it; a JSON number is written with at most six decimals.
+ */
+export function balanceOf(v: unknown): string | undefined {
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) return undefined;
+    const s = v.toFixed(6).replace(/\.?0+$/, "");
+    return s === "-0" ? "0" : s;
+  }
+  if (typeof v === "string" && /^-?\d{1,18}(\.\d{1,12})?$/.test(v.trim())) return v.trim();
+  return undefined;
+}
+
+/** A currency code as ISO 4217 writes it, or undefined. */
+export function currencyOf(v: unknown): string | undefined {
+  return typeof v === "string" && /^[A-Za-z]{3}$/.test(v) ? v.toUpperCase() : undefined;
+}
 
 /** What a service knows about its key: set or not, and what the provider said about it last. */
 export class KeyState {
@@ -74,6 +151,9 @@ export class KeyState {
   private readonly now: () => number;
   private word: KeyWord;
   private at = 0;
+  private probedAt = 0;
+  private balance: { balance: string; currency?: string } | undefined;
+  private failure: KeyFailure | undefined;
 
   constructor(key: string | undefined, now: () => number = Date.now) {
     this.env = key;
@@ -96,6 +176,9 @@ export class KeyState {
     this.own = key;
     this.word = this.key === undefined ? "missing" : "unknown";
     this.at = 0;
+    this.probedAt = 0;
+    this.balance = undefined;
+    this.failure = undefined;
   }
 
   /** The key, or a `busy` failure that says none is configured. */
@@ -109,14 +192,40 @@ export class KeyState {
     this.set("ok");
   }
 
-  /** The provider refused the key (401) or the account has no balance (402). */
-  failed(status: number): void {
+  /**
+   * A call or a probe failed at the provider with `status` (0: not reached), and the caller heard `word`. A refused
+   * key (401, 403) is invalid, an account with no balance (402) empty; a provider not reached makes an ok or
+   * unknown key unreachable; any other status leaves the standing as it was.
+   */
+  failed(status: number, word = "busy"): void {
+    this.failure = { word, status, at: this.now() };
     if (status === 401 || status === 403) this.set("invalid");
     else if (status === 402) this.set("empty");
+    else if (status === 0 && (this.word === "ok" || this.word === "unknown" || this.word === "unreachable")) this.set("unreachable");
   }
 
-  get(): { key: KeyWord; at: number; from: "city" | "host" | "" } {
-    return { key: this.word, at: this.at, from: this.from };
+  /** The host is asking the provider about the key now. */
+  probing(): void {
+    this.probedAt = this.now();
+  }
+
+  /** The provider answered a probe: the key works, and the account can pay or not. */
+  told(answer: ProbeAnswer): void {
+    const balance = balanceOf(answer.balance);
+    const currency = currencyOf(answer.currency);
+    this.balance = balance === undefined ? undefined : { balance, ...(currency ? { currency } : {}) };
+    this.set(answer.empty === true ? "empty" : "ok");
+  }
+
+  get(): KeyReport {
+    return {
+      key: this.word,
+      at: this.at,
+      from: this.from,
+      probed: this.probedAt,
+      ...(this.balance ?? {}),
+      ...(this.failure ? { failed: { ...this.failure } } : {}),
+    };
   }
 
   private set(word: KeyWord): void {
@@ -127,7 +236,7 @@ export class KeyState {
 
 /** The `state` call every keyed service has: for coordinators, never the key itself. */
 export const STATE_CALL = {
-  doc: "Says whether this service's provider key is set and works. For coordinators.",
+  doc: "Says whether this service's provider key is set and works, and what the provider last said about it. For coordinators.",
   args: {
     type: "map",
     fields: { check: { type: "boolean", doc: "Ask the provider now, with a request that costs nothing, before answering." } },
@@ -136,11 +245,33 @@ export const STATE_CALL = {
     type: "map",
     req: ["key", "provider"],
     fields: {
-      key: { type: "string", doc: "ok, missing, invalid (refused by the provider), empty (no balance) or unknown (not used yet)." },
-      at: { type: "integer", doc: "When the provider last said so, in milliseconds; 0 when it has not." },
+      key: {
+        type: "string",
+        doc: "ok, missing, invalid (refused by the provider), empty (no balance), unknown (not asked yet) or unreachable (the provider could not be reached when last asked).",
+      },
+      at: { type: "integer", doc: "When the provider last said what key says, in milliseconds; 0 when it has not." },
       from: { type: "string", doc: "city (set by a coordinator), host (the host's environment), or empty with no key." },
       provider: { type: "string" },
       model: { type: "string" },
+      probed: {
+        type: "integer",
+        doc: "When the host last asked the provider about the key on its own, in milliseconds; 0 when it has not.",
+      },
+      balance: {
+        type: "string",
+        doc: "What is left on the account as the provider last told it, a decimal number such as 110.00; absent when it tells none.",
+      },
+      currency: { type: "string", doc: "The balance's currency, an ISO 4217 code such as CNY or USD." },
+      failed: {
+        type: "map",
+        req: ["word", "status", "at"],
+        doc: "The last call or probe that failed at the provider.",
+        fields: {
+          word: { type: "string", doc: "svc.md's word the call failed with, such as busy." },
+          status: { type: "integer", doc: "The provider's HTTP status; 0 when it could not be reached." },
+          at: { type: "integer", doc: "When, in milliseconds." },
+        },
+      },
     },
   },
 } as const satisfies CallShape;
@@ -200,10 +331,15 @@ declare module "cordis" {
   }
 }
 
-/** Follows the city's key for `service` when another plugin changes it in `store` (the "svc/key" event). */
-export function followKey(ctx: Context, service: string, keys: KeyState, store: KeyStore): void {
-  ctx.on("svc/key", (changed) => {
-    if (changed === service) keys.setOwn(store.read(service));
+/**
+ * Follows the city's key for `service` when another plugin changes it in `store` (the "svc/key" event), and calls
+ * `changed` after.
+ */
+export function followKey(ctx: Context, service: string, keys: KeyState, store: KeyStore, changed?: () => void): void {
+  ctx.on("svc/key", (name) => {
+    if (name !== service) return;
+    keys.setOwn(store.read(service));
+    changed?.();
   });
 }
 
@@ -216,18 +352,128 @@ export function keyOf(input: ValueMap): string | undefined {
   return key;
 }
 
+/** How long one probe may take. */
+export const PROBE_TIMEOUT_MS = 15_000;
+
+/** A row's `probeMs` field: 0 (no probing on its own), or at least a minute; an hour by default. */
+export function probeMsField(fallback = 3_600_000): (value: unknown) => number {
+  const read = field.integer(0, 7 * 86_400_000, fallback);
+  return (value) => {
+    const v = read(value);
+    if (v !== 0 && v < 60_000) throw new ConfigIssue("must be 0 (off) or at least 60000 (a minute)");
+    return v;
+  };
+}
+
 /**
- * Asks the provider whether a key works, with a request that costs nothing (a list of its models): the key's
- * state follows the answer. A provider that cannot be reached, or answers something else, leaves it unknown.
+ * Asks a provider about the key in use and keeps what it said in the key's state. One probe at a time: asking
+ * while one runs waits for that one. An answer about a key that was changed meanwhile is dropped.
  */
-export async function probeKey(keys: KeyState, provider: string, url: string, fetcher: typeof fetch, ms: number): Promise<void> {
-  const key = keys.key;
-  if (key === undefined) return;
-  const res = await timedFetch(provider, fetcher, url, { headers: { authorization: `Bearer ${key}` } }, ms).catch(() => undefined);
-  if (!res) return;
-  await res.body?.cancel().catch(() => undefined);
-  if (res.ok) keys.worked();
-  else keys.failed(res.status);
+export class KeyProbe {
+  private readonly keys: KeyState;
+  private readonly prober: Prober;
+  private readonly probeMs: number;
+  private readonly timeoutMs: number;
+  private readonly random: () => number;
+  private readonly log: (line: string) => void;
+  private running: Promise<void> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private stopped = true;
+
+  constructor(
+    keys: KeyState,
+    prober: Prober,
+    opts: { probeMs: number; timeoutMs?: number; random?: () => number; log?: (line: string) => void },
+  ) {
+    this.keys = keys;
+    this.prober = prober;
+    this.probeMs = opts.probeMs;
+    this.timeoutMs = opts.timeoutMs ?? PROBE_TIMEOUT_MS;
+    this.random = opts.random ?? Math.random;
+    this.log = opts.log ?? (() => {});
+  }
+
+  /** Asks now, or waits for the probe already running. Never throws. */
+  now(): Promise<void> {
+    this.running ??= this.once().finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  /** Asks now and then every probeMs, a tenth either way; the answer stops it. probeMs 0 never starts. */
+  start(): () => void {
+    if (this.probeMs > 0) {
+      this.stopped = false;
+      this.schedule(0);
+    }
+    return () => {
+      this.stopped = true;
+      if (this.timer !== undefined) clearTimeout(this.timer);
+      this.timer = undefined;
+    };
+  }
+
+  /** Asks soon after the key changed, when it runs on its own. */
+  changed(): void {
+    if (!this.stopped) this.schedule(0);
+  }
+
+  private schedule(ms: number): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.now().finally(() => {
+        if (!this.stopped && this.timer === undefined) this.schedule(Math.round(this.probeMs * (0.9 + 0.2 * this.random())));
+      });
+    }, ms);
+    this.timer.unref?.();
+  }
+
+  private async once(): Promise<void> {
+    const key = this.keys.key;
+    if (key === undefined) return;
+    this.keys.probing();
+    try {
+      const answer = await this.prober.probe(key, this.timeoutMs);
+      if (this.keys.key !== key) return;
+      this.keys.told(answer);
+    } catch (err) {
+      if (this.keys.key !== key) return;
+      const status = err instanceof ProviderError ? err.status : 502;
+      this.keys.failed(status, asFailure(err).word);
+      this.log(`${this.prober.provider} ${status === 0 ? "could not be reached" : `answered ${status}`} when asked about the key`);
+    }
+  }
+}
+
+/** The pieces of a keyed service's row that look after its key: the state, where the city's key is kept, the probe. */
+export interface KeyWatch {
+  readonly keys: KeyState;
+  readonly store: KeyStore;
+  readonly probe: KeyProbe;
+}
+
+/**
+ * Looks after the key of `service` for the row in `ctx`: the environment's key and the city's own (kept under
+ * `keyName`, the service's name by default), followed when another plugin changes it, and asked about on load, on
+ * a change and every probeMs while the row is loaded.
+ */
+export function watchKey(
+  ctx: Context,
+  service: string,
+  o: { keyEnv: string; probeMs: number; prober: Prober; root: string; city: string; keyName?: string },
+): KeyWatch {
+  const keyName = o.keyName ?? service;
+  const keys = new KeyState(readKey(o.keyEnv));
+  const store = cityKeys(o.root, o.city);
+  keys.setOwn(store.read(keyName));
+  const log = ctx.logger(service);
+  const probe = new KeyProbe(keys, o.prober, { probeMs: o.probeMs, log: (line) => log.warn(line) });
+  followKey(ctx, keyName, keys, store, () => probe.changed());
+  ctx.effect(() => probe.start(), `${service} key probe`);
+  if (keys.key === undefined) log.warn("no key in %s: only coordinators see the service, to read its state", o.keyEnv);
+  return { keys, store, probe };
 }
 
 /** What a keyed service needs to answer a `key` call. */
@@ -235,19 +481,14 @@ export interface KeyCall {
   readonly service: string;
   readonly keys: KeyState;
   readonly store: KeyStore | undefined;
-  /** Tries the key in use (probeKey); none leaves its state unknown. */
+  /** Asks the provider about the key in use (KeyProbe); none leaves its state unknown. */
   readonly probe?: () => Promise<void>;
   /** Says who changed the city's key, and whether one is set now, for the city's log. */
   readonly noted?: (by: string, on: boolean) => void;
 }
 
 /** Answers a `key` call: for a coordinator, keeps or clears the city's own key, tries it, and answers its state. */
-export async function setKey(
-  k: KeyCall,
-  input: ValueMap,
-  asker: string | undefined,
-  coordinator: boolean,
-): Promise<ReturnType<KeyState["get"]>> {
+export async function setKey(k: KeyCall, input: ValueMap, asker: string | undefined, coordinator: boolean): Promise<KeyReport> {
   if (!coordinator || asker === undefined) throw new SvcFailure("deny", "only coordinators set the city's keys");
   if (!k.store) throw new SvcFailure("busy", "this host keeps no keys for the city");
   const key = keyOf(input);
@@ -256,6 +497,42 @@ export async function setKey(
   k.noted?.(asker, key !== undefined);
   await k.probe?.();
   return k.keys.get();
+}
+
+/** The `state` and `key` calls of a keyed service, answered alike by every one of them. */
+export function keyCalls(
+  k: KeyCall & { readonly provider: string; readonly model: string; is(asker: string | undefined, who: Who): boolean },
+): {
+  state(input: ValueMap, ctx: { asker?: string }): Promise<KeyReport & { provider: string; model: string }>;
+  key(input: ValueMap, ctx: { asker?: string }): Promise<KeyReport & { provider: string; model: string }>;
+} {
+  const about = { provider: k.provider, model: k.model };
+  return {
+    async state(input, ctx) {
+      if (!k.is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
+      if (input.check === true) await k.probe?.();
+      return { ...k.keys.get(), ...about };
+    },
+    async key(input, ctx) {
+      return { ...(await setKey(k, input, ctx.asker, k.is(ctx.asker, "coordinator"))), ...about };
+    },
+  };
+}
+
+/** A prober that asks `url` with the key as a bearer token, and reads the answer with `read`; a 2xx with no reading is ok. */
+export function bearerProber(
+  provider: string,
+  url: string,
+  fetcher: typeof fetch,
+  read: (answer: unknown) => ProbeAnswer = () => ({}),
+): Prober {
+  return {
+    provider,
+    async probe(key, ms) {
+      const res = await timedFetch(provider, fetcher, url, { headers: { authorization: `Bearer ${key}` } }, ms);
+      return read(await providerJson(provider, res));
+    },
+  };
 }
 
 /** Counts uses per asker and per city in windows of a fixed length (a day, a minute). Kept in memory, as V0.2 did. */
@@ -272,15 +549,20 @@ export class Allowance {
 
   /** Takes one use for each of `takers`, each against its limit; `full` when any is used up, and then none is taken. */
   take(...takers: readonly (readonly [who: string, max: number])[]): void {
+    this.takeMany(1, ...takers);
+  }
+
+  /** Takes `n` uses for each of `takers` at once; `full` when any has fewer than `n` left, and then none is taken. */
+  takeMany(n: number, ...takers: readonly (readonly [who: string, max: number])[]): void {
     const window = Math.floor(this.now() / this.windowMs);
     if (window !== this.window) {
       this.window = window;
       this.used.clear();
     }
     for (const [who, max] of takers) {
-      if ((this.used.get(who) ?? 0) >= max) throw new SvcFailure("full", "the allowance for this period is used up; try again later");
+      if ((this.used.get(who) ?? 0) + n > max) throw new SvcFailure("full", "the allowance for this period is used up; try again later");
     }
-    for (const [who] of takers) this.used.set(who, (this.used.get(who) ?? 0) + 1);
+    for (const [who] of takers) this.used.set(who, (this.used.get(who) ?? 0) + n);
   }
 }
 
@@ -335,7 +617,12 @@ export class ProviderError extends Error {
 export function asFailure(err: unknown, keys?: KeyState): SvcFailure {
   if (err instanceof SvcFailure) return err;
   if (!(err instanceof ProviderError)) return new SvcFailure("busy", "the provider failed");
-  keys?.failed(err.status);
+  const failure = providerFailure(err);
+  keys?.failed(err.status, failure.word);
+  return failure;
+}
+
+function providerFailure(err: ProviderError): SvcFailure {
   const p = err.provider;
   switch (err.status) {
     case 0:

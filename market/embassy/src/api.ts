@@ -23,7 +23,7 @@ const KINDS = { deepseek: "svc.ai", soniox: "svc.stt" } as const;
 export const KEYED = ["svc.ai", "svc.stt"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", (typeof KEYED)[number]>;
 
-const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown"]);
+const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
 /** A service's `state` answer as the view reads it (svc-kit.ts); never the key. */
 const keyOf = (got: Record<string, unknown>): EmbassyKey => ({
   state: typeof got.key === "string" && WORDS.has(got.key) ? (got.key as EmbassyKey["state"]) : "unknown",

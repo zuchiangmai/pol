@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { type AiOptions, aiProvider, type Completer, Config, deepseek } from "../src/plugins/ai.ts";
-import { fileKeys, KeyState, type KeyStore, probeKey, type Who } from "../src/plugins/svc-kit.ts";
+import { fileKeys, KeyState, type KeyStore, type Who } from "../src/plugins/svc-kit.ts";
 import { SvcFailure } from "../src/svc.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -97,6 +97,7 @@ test("without a key: listed only for coordinators, state says missing, a call sa
     key: "missing",
     at: 0,
     from: "",
+    probed: 0,
     provider: "Fake",
     model: "fake-1",
   });
@@ -137,7 +138,7 @@ test("DeepSeek: the request V0.2 sent, the answer read back, a refused key marke
   });
   expect(sent[1]?.body).toMatchObject({ reasoning_effort: "low" });
   expect(sent[1]?.body.thinking).toBeUndefined();
-  expect(keys.get()).toEqual({ key: "ok", at: 5, from: "host" });
+  expect(keys.get()).toEqual({ key: "ok", at: 5, from: "host", probed: 0 });
 
   const refused = await p.call("chat", hi, { asker: COORD, to: CITY }).catch((e: SvcFailure) => e);
   expect(refused).toBeInstanceOf(SvcFailure);
@@ -145,6 +146,7 @@ test("DeepSeek: the request V0.2 sent, the answer read back, a refused key marke
   expect((refused as SvcFailure).message).toContain("refused this city's key (401)");
   expect((refused as SvcFailure).message).not.toContain("sk-secret");
   expect(keys.get().key).toBe("invalid");
+  expect(keys.get().failed).toEqual({ word: "busy", status: 401, at: 5 });
 
   const down = await p.call("chat", hi, { asker: COORD, to: CITY }).catch((e: SvcFailure) => e);
   expect((down as SvcFailure).message).toBe("cannot reach DeepSeek");
@@ -219,7 +221,7 @@ test("an empty key goes back to the host's own, and the state says where the key
   expect(await words(provider().call("key", { key: "sk-x" }, { asker: COORD, to: CITY }))).toBe("busy");
 });
 
-test("the city's keys are kept in a file only the host reads, and a key is tried with a request that costs nothing", async () => {
+test("the city's keys are kept in a file only the host reads", () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-keys-"));
   try {
     const store = fileKeys(join(dir, "svc-keys"), CITY);
@@ -233,20 +235,4 @@ test("the city's keys are kept in a file only the host reads, and a key is tried
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-
-  const asked: [string, string][] = [];
-  const answers = [new Response("{}", { status: 200 }), new Response("{}", { status: 401 }), new Response("{}", { status: 500 })];
-  const fetcher = (async (url: string, init: RequestInit) => {
-    asked.push([url, new Headers(init.headers).get("authorization") ?? ""]);
-    return answers.shift() as Response;
-  }) as typeof fetch;
-  const keys = new KeyState("sk-probe", () => 9);
-  await probeKey(keys, "DeepSeek", "https://api.deepseek.com/models", fetcher, 1000);
-  expect(keys.get()).toMatchObject({ key: "ok", at: 9 });
-  await probeKey(keys, "DeepSeek", "https://api.deepseek.com/models", fetcher, 1000);
-  expect(keys.get().key).toBe("invalid");
-  // An answer that says nothing about the key leaves what was known.
-  await probeKey(keys, "DeepSeek", "https://api.deepseek.com/models", fetcher, 1000);
-  expect(keys.get().key).toBe("invalid");
-  expect(asked[0]).toEqual(["https://api.deepseek.com/models", "Bearer sk-probe"]);
 });

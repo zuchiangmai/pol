@@ -8,10 +8,10 @@
 // catalog (catalog.ts) says whose stores to ask.
 
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type Cid, equalBytes, resolvePath, toHex } from "@pol/zu";
+import { Cid, equalBytes, RAW, resolvePath, toHex } from "@pol/zu";
 import type { HostOptions } from "./deliver.ts";
 import type { PersonStore } from "./person.ts";
 import type { Storage } from "./storage.ts";
@@ -182,4 +182,69 @@ export async function openBlob(root: string, cid: Cid): Promise<{ size: number; 
     await file.close();
     throw err;
   }
+}
+
+/** Blobs the host makes itself (a service's pictures), each with a note of when it was made. */
+export interface MadeBlobs {
+  put(bytes: Uint8Array, at: number): Cid;
+  has(cid: Cid): boolean;
+  /** Discards the blobs made before `before` that no record refers to. */
+  sweep(before: number): void;
+}
+
+/**
+ * The host's blobs, with a marker per blob in <root>/<marks>/ that holds when it was made. A record that refers to
+ * one keeps it as any blob is kept; one no record refers to is discarded by the first sweep past its time.
+ */
+export function madeBlobs(storage: Storage, marks: string): MadeBlobs {
+  const dir = join(storage.root, marks);
+  const madeAt = (mark: string): number => {
+    const at = Number(readFileSync(mark, "utf8"));
+    return Number.isFinite(at) && at > 0 ? at : (statSync(mark, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+  };
+  return {
+    put(bytes, at) {
+      const cid = Cid.of(RAW, bytes);
+      const path = blobPath(storage.root, cid);
+      if (blobSize(storage.root, cid) === undefined) {
+        const tmpDir = join(storage.root, "blobs", "tmp");
+        mkdirSync(tmpDir, { recursive: true });
+        const tmp = join(tmpDir, randomBytes(16).toString("hex"));
+        writeFileSync(tmp, bytes, { flag: "wx" });
+        mkdirSync(dirname(path), { recursive: true });
+        renameSync(tmp, path);
+      }
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, cid.toString()), String(at));
+      return cid;
+    },
+    has: (cid) => blobSize(storage.root, cid) !== undefined,
+    sweep(before) {
+      let names: string[];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const n of names) {
+        const mark = join(dir, n);
+        let at: number;
+        try {
+          at = madeAt(mark);
+        } catch {
+          continue;
+        }
+        if (at >= before) continue;
+        let cid: Cid;
+        try {
+          cid = Cid.parse(n);
+        } catch {
+          rmSync(mark, { force: true });
+          continue;
+        }
+        if (referrers(storage, cid).length === 0) rmSync(blobPath(storage.root, cid), { force: true });
+        rmSync(mark, { force: true });
+      }
+    },
+  };
 }

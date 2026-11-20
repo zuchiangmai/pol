@@ -5,9 +5,13 @@
 // the host's environment (svc-kit.ts); limits are V0.2's: 30 calls a person a
 // day, 200 a city a day, one call at a time for each person, four in all.
 //
+// The key is probed with DeepSeek's balance, which costs nothing:
+// GET <base>/user/balance → { is_available, balance_infos: [{ currency,
+// total_balance, … }] } (https://api-docs.deepseek.com/api/get-user-balance).
+//
 //   ai/chat   { messages, json?, max?, think?, tools? } → { text, calls?, model, tokens, cut }
-//   ai/state  {} → { key, at, from, provider, model }    (coordinators)
-//   ai/key    { key } → as ai/state                       (coordinators: the city's own key, svc-kit.ts)
+//   ai/state  { check? } → svc-kit.ts STATE_CALL            (coordinators)
+//   ai/key    { key } → as ai/state                         (coordinators: the city's own key, svc-kit.ts)
 
 import { createHash } from "node:crypto";
 import { field, fields } from "@pol/boot/config";
@@ -18,23 +22,23 @@ import {
   Allowance,
   asFailure,
   asObject,
-  cityKeys,
-  followKey,
+  bearerProber,
   int,
   isWho,
   KEY_CALL,
-  KeyState,
+  type KeyState,
   type KeyStore,
+  keyCalls,
   operatedCity,
+  type Prober,
   ProviderError,
-  probeKey,
+  probeMsField,
   providerJson,
   Running,
-  readKey,
   STATE_CALL,
-  setKey,
   timedFetch,
   type Who,
+  watchKey,
   whoField,
 } from "./svc-kit.ts";
 
@@ -61,6 +65,8 @@ export interface Config {
   /** Calls running at once for the whole city. */
   readonly running: number;
   readonly timeoutMs: number;
+  /** How often the host asks DeepSeek about the key on its own; 0: only when a coordinator asks. */
+  readonly probeMs: number;
 }
 
 export const Config = fields<Config>({
@@ -76,6 +82,7 @@ export const Config = fields<Config>({
   maxMessages: field.integer(1, 1_000, 60),
   running: field.integer(1, 1_000, 4),
   timeoutMs: field.integer(1_000, 3_600_000, 300_000),
+  probeMs: probeMsField(),
 });
 
 const MESSAGE = {
@@ -211,6 +218,19 @@ export function deepseek(base: string, model: string, timeoutMs: number, fetcher
   };
 }
 
+/** DeepSeek's balance (GET <base>/user/balance): is_available false is empty; the first balance with its currency. */
+export function deepseekProber(base: string, fetcher: typeof fetch = fetch): Prober {
+  return bearerProber("DeepSeek", `${base.replace(/\/$/, "")}/user/balance`, fetcher, (answer) => {
+    const o = asObject(answer);
+    const info = asObject((o?.balance_infos as unknown[] | undefined)?.[0]);
+    return {
+      ...(o?.is_available === false ? { empty: true } : {}),
+      ...(info && typeof info.total_balance === "string" ? { balance: info.total_balance } : {}),
+      ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
+    };
+  });
+}
+
 export interface AiOptions {
   config: Config;
   city: string;
@@ -221,7 +241,7 @@ export interface AiOptions {
   now?: () => number;
   /** Where the city's own key is kept; without one, the `key` call is refused. */
   store?: KeyStore;
-  /** Asks the provider whether the key in use works (probeKey). */
+  /** Asks the provider about the key in use (svc-kit.ts KeyProbe). */
   probe?: () => Promise<void>;
   /** Says who changed the city's key, for the city's log. */
   noted?: (by: string, on: boolean) => void;
@@ -261,25 +281,16 @@ export function aiProvider(opts: AiOptions): Provider {
   return provider(
     description,
     {
-      async state(input, ctx) {
-        if (!is(ctx.asker, "coordinator")) throw new SvcFailure("deny", "only coordinators see a service's key state");
-        if (input.check === true) await opts.probe?.();
-        return { ...keys.get(), provider: completer.provider, model: completer.model };
-      },
-      async key(input, ctx) {
-        const k = {
-          service: "ai",
-          keys,
-          store: opts.store,
-          ...(opts.probe ? { probe: opts.probe } : {}),
-          ...(opts.noted ? { noted: opts.noted } : {}),
-        };
-        return {
-          ...(await setKey(k, input, ctx.asker, is(ctx.asker, "coordinator"))),
-          provider: completer.provider,
-          model: completer.model,
-        };
-      },
+      ...keyCalls({
+        service: "ai",
+        keys,
+        store: opts.store,
+        provider: completer.provider,
+        model: completer.model,
+        is,
+        ...(opts.probe ? { probe: opts.probe } : {}),
+        ...(opts.noted ? { noted: opts.noted } : {}),
+      }),
       async chat(input, ctx) {
         const key = keys.need(completer.provider);
         const asker = ctx.asker ?? "";
@@ -322,11 +333,13 @@ export function aiProvider(opts: AiOptions): Provider {
 
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
-  const keys = new KeyState(readKey(config.keyEnv));
-  const store = cityKeys(ctx.records.storage.root, city);
-  keys.setOwn(store.read(name));
-  followKey(ctx, name, keys, store);
-  if (keys.key === undefined) ctx.logger(name).warn("no key in %s: only coordinators see the service, to read its state", config.keyEnv);
+  const { keys, store, probe } = watchKey(ctx, name, {
+    keyEnv: config.keyEnv,
+    probeMs: config.probeMs,
+    prober: deepseekProber(config.base),
+    root: ctx.records.storage.root,
+    city,
+  });
   ctx.svc.provide(
     city,
     aiProvider({
@@ -336,7 +349,7 @@ export function apply(ctx: Context, config: Config): void {
       completer: deepseek(config.base, config.model, config.timeoutMs),
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,
-      probe: () => probeKey(keys, "DeepSeek", `${config.base.replace(/\/$/, "")}/models`, fetch, 15_000),
+      probe: () => probe.now(),
       noted: (by, on) => void ctx.cities.put("pol/keys", name, { by, on }),
     }),
   );
