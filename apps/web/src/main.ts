@@ -203,6 +203,8 @@ const device = await boot(
         // Each city has its own apps (zumind 0157); the page's own city keeps the roster it always had.
         { op: "config", id: "apps", config: { key: shown ? `pol.apps.${city}` : "pol.apps" } },
         { op: "config", id: "places", config: { home: ownCity, current: city, directory: DIRECTORY, dev: DEV } },
+        // The page's sync keeps the shown city in line, told so at once: it may start before the city's row is up.
+        { op: "config", id: "sync", config: { city } },
         // The market is read once a moment after the start, so the apps on this device take their publishers' new versions and pictures.
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },

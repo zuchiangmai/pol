@@ -331,9 +331,9 @@ export class SyncService extends Service {
     ctx.effect(() => ctx.get("places")?.attach(this.city(), "sync", this) ?? (() => undefined), "sync places");
   }
 
-  /** The DID of the city this service keeps in line: its config's, else the page's (ctx.city); empty when none. */
+  /** The DID of the city this service keeps in line: its config's, else the shown city's (ctx.places, ctx.city); empty when none. */
   private city(): string {
-    return this.config.city || (this.home.get("city")?.now().did ?? "");
+    return this.config.city || this.home.get("places")?.shown || (this.home.get("city")?.now().did ?? "");
   }
 
   /**
@@ -342,8 +342,12 @@ export class SyncService extends Service {
    */
   private carries(to: string | undefined, write: boolean): boolean {
     const places = this.home.get("places");
-    // A page that shows no city (a test, a page not yet told) carries everything, as a page of one city does.
-    return places === undefined || places.shown === "" || places.carrier(to, write) === this.city();
+    if (places && places.shown !== "") return places.carrier(to, write) === this.city();
+    // No places yet (in a browser it may come up after this row) or a page that shows no city. A service told its
+    // city carries that city's records and, to read, the sets of no city; a person's own records wait for the places
+    // to say where they go. One told nothing carries everything, as on a page of one city.
+    if (this.config.city === "") return true;
+    return to === undefined ? !write : to === this.config.city;
   }
 
   // ------------------------------------------------------- for the store
