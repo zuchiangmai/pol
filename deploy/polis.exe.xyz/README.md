@@ -12,6 +12,20 @@ deploy/polis.exe.xyz/deploy.sh
 
 新一份的 `site/assets/` 里另外放上一份自己构建的文件（照它的 `precache.json`，只往回一份）：上线前打开的页面还会要它那一版的脚本。
 
+## 重置成演练的起点
+
+```bash
+deploy/polis.exe.xyz/reset.sh
+```
+
+把预览放回升级演练的起点，代码是 `main` 上最新的一份：城刚建好，V0.2 的数据导入完，还没有人迁移。它先核对 HEAD 就是 `origin/main`，停主机，把 `/srv/pol-data` 改名成 `/srv/pol-data.reset-<时间>`（只留最新的一份），再跑 `deploy.sh`；主机在空目录上启动，新建城，导入 `/srv/pol-upgrade` 里的 V0.2 数据，最后打印导入报告，有失败就以非零退出。
+
+`/srv/pol-upgrade`（V0.2 的数据和名册）和演练用的那一层（`pol.service.d/rehearsal.conf`）不动。每次重置，城是新的 did:zu。
+
+加 `--directory`，连测试目录 devplc.zuzalu.ink 一起清空（先备份到那台机器的 `/srv/plc-backups`）。测试目录是几个测试站共用的：清空以后 polis2.exe.xyz、dev.zuchiangmai.com 的城和身份也没了，要各自重置。不加这个参数，目录里留着上一轮登记的身份，不影响新一轮演练。
+
+浏览器里上一轮留下的身份不归脚本管：重置以后，在浏览器里清掉 polis.exe.xyz 的网站数据，或者开无痕窗口。
+
 ## 文件怎么送
 
 | 路径 | 缺了 | 缓存 |
