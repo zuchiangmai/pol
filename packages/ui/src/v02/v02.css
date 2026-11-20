@@ -3,19 +3,24 @@
    .ui-root is the box the views are drawn in, laid over the shell's page; .ui-portals is the box on the body that
    popovers and dialogs open in. Both carry .v02, the name V0.2's base rules are held inside.
 
-   The page around the box has rules of its own for plain elements (main, h1, p, button, input). Inside the box those
-   are put back to what V0.2's views count on, under :where(), which weighs nothing: every rule of a view wins over
-   them, as it did in V0.2. */
+   The page has defaults of its own for plain elements (main, h1, p, button, input: @pol/ui-layout base.css, in the
+   layer base). Inside the box they are put back to what V0.2's views count on, in the layer v02 above it (with
+   V0.2's own element rules, style.css): over the page's defaults whatever they weigh, and under every part and every
+   rule of a view, as they were when they came after the page's sheets and weighed an element's. */
+@layer tokens, base, v02, parts;
+
 .ui-root { position: fixed; inset: 0; z-index: 5; }
 .ui-portals { position: static; background: none; }
 
-:where(.v02) main { max-width: none; margin: 0; padding: 0; }
-:where(.v02) h1 { font-size: 2em; margin: 0.67em 0; text-wrap: wrap; }
-:where(.v02) h2 { font-size: 1.5em; margin: 0.83em 0; text-wrap: wrap; }
-:where(.v02) p { margin: 1em 0; line-height: inherit; }
-:where(.v02) :is(input, textarea) { width: auto; padding: revert; border: revert; border-radius: revert; background: revert; }
-:where(.v02) button:disabled { opacity: 1; cursor: pointer; }
-:where(.v02) svg { color: inherit; }
-/* The page gives a button with no class its own look (button:not([class])); a view's plain button is V0.2's bare one.
-   This weighs exactly as much as the page's rule and comes after it, and a view's rule for its own button comes later still. */
-:where(.v02) button:not([class]) { border: 0; padding: 0; border-radius: 0; background: none; color: inherit; }
+@layer v02 {
+  :where(.v02) main { max-width: none; margin: 0; padding: 0; }
+  :where(.v02) h1 { font-size: 2em; margin: 0.67em 0; text-wrap: wrap; }
+  :where(.v02) h2 { font-size: 1.5em; margin: 0.83em 0; text-wrap: wrap; }
+  :where(.v02) p { margin: 1em 0; line-height: inherit; }
+  :where(.v02) :is(input, textarea) { width: auto; padding: revert; border: revert; border-radius: revert; background: revert; }
+  /* V0.2's plain button (style.css) is not dimmed when disabled, and keeps its pointer. */
+  :where(.v02) button:disabled { opacity: 1; }
+  :where(.v02) svg { color: inherit; }
+  /* The page rounds a button with no class (button:not([class])); V0.2's plain button, bare otherwise (style.css), is square. */
+  :where(.v02) button:not([class]) { border-radius: 0; }
+}

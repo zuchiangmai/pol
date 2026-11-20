@@ -2,6 +2,11 @@
    (.ui-root) and the box their popovers open in (.ui-portals). Made from that file by rule: `:root` and `body` became
    .v02; every other selector got `:where(.v02)` in front, which weighs nothing, so a view's own rule still wins over
    a base rule exactly as it did in V0.2. Change V0.2's rules here only to follow V0.2; what pol adds is in v02.css. */
+/* Its rules on plain elements (font, buttons put back to plain, focus, code) are in the layer v02: over the page's
+   own element defaults (@pol/ui-layout base.css, layer base) and under every part and page rule, as they were when
+   this sheet came after the page's and its weight was an element's. The layers' order is the page's
+   (@pol/ui-theme tokens.css); this sheet may arrive first, so it says the order too. */
+@layer tokens, base, v02, parts;
 /* 城邦：大理石的底，墨蓝的字，爱琴海的蓝做强调，陶土做点缀。 */
 .v02 {
   --bg: #F7F6F2; --ink: #14202B; --muted: #5F6B75; --line: #E3E1DA; --soft: #ECEFF2; --soft-ink: #1F5F8B;
@@ -32,12 +37,12 @@
   --j-k: #E6EDF3; --j-s: #9BD49A; --j-n: #F2A36B; --j-b: #C9A2F0; --j-did: #F08A78; --j-method: #8FC1EA; --j-id: #D9B86C;
   color-scheme: dark;
 }
-:where(.v02), :where(.v02) * { box-sizing: border-box; }
+@layer v02 { :where(.v02), :where(.v02) * { box-sizing: border-box; } }
 :where(.v02) [hidden] { display: none !important; }
 .v02 { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
-:where(.v02) button, :where(.v02) input, :where(.v02) textarea, :where(.v02) select { font: inherit; color: inherit; }
-:where(.v02) button { border: 0; padding: 0; cursor: pointer; background: none; -webkit-tap-highlight-color: transparent; }
-:where(.v02) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@layer v02 { :where(.v02) button, :where(.v02) input, :where(.v02) textarea, :where(.v02) select { font: inherit; color: inherit; } }
+@layer v02 { :where(.v02) button { border: 0; padding: 0; cursor: pointer; background: none; -webkit-tap-highlight-color: transparent; } }
+@layer v02 { :where(.v02) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } }
 /* 插槽里的原生 DOM 界面（src/lib/dom-view.tsx）只是一层壳，不占布局 */
 :where(.v02) .dom-view, :where(.v02) .lp { display: contents; }
 /* 桌面：顶上正中是城名（点开换城），右边是头像；下面是这座城的一圈建筑，最后一格是「+」。
@@ -383,7 +388,7 @@ body.split .v02 { --pane-w: min(46vw, 640px); }
 :where(.v02) table.rt td[data-state="2"] { color: var(--ok); }
 :where(.v02) table.rt td[data-state="0"], :where(.v02) table.rt td[data-state="1"] { color: var(--clay); }
 :where(.v02) table.rt td[data-state="3"] { color: var(--danger); }
-:where(.v02) code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; background: var(--soft); border-radius: 5px; padding: 1px 5px; }
+@layer v02 { :where(.v02) code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; background: var(--soft); border-radius: 5px; padding: 1px 5px; } }
 /* 工坊里的应用：一个铺满这一页的隔离框（src/system/sandbox.js） */
 :where(.v02) .body:has(> .dom-view > iframe.sandboxed) { padding: 0; }
 :where(.v02) iframe.sandboxed { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }

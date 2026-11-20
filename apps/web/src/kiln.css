@@ -1,3 +1,7 @@
+/* In the page's layers (tokens, base, parts: below every package's own rules, whatever order the sheets arrive in). */
+
+@layer tokens, base, v02, parts;
+@layer tokens {
 /* The approved workshop design (apps/web/design/kiln-ui.html), without its demo frame: the part 工坊 shares with
    出品 and with the views drawn on it. What only 工坊's page draws is its own (packages/app-workshop
    src/client/workshop.css). Its colors are the city's tokens (src/tokens.css). */
@@ -78,6 +82,8 @@
   --shadow-3: 0 28px 70px rgb(0 0 0 / 60%), 0 0 0 1px rgb(230 237 243 / 8%);
   color-scheme: dark;
 }
+}
+@layer base {
 * {
   box-sizing: border-box;
 }
@@ -113,6 +119,8 @@ button:focus-visible {
 svg {
   display: block;
 }
+}
+@layer parts {
 .app {
   padding: 24px 26px 30px;
   display: flex;
@@ -997,4 +1005,5 @@ textarea.code {
 .ic.pic svg {
   width: 86%;
   height: 86%;
+}
 }

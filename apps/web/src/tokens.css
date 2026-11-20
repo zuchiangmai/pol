@@ -1,3 +1,7 @@
+/* In the page's layers (tokens, base, parts: below every package's own rules, whatever order the sheets arrive in). */
+
+@layer tokens, base, v02, parts;
+@layer tokens {
 /* 设计变量：全城邦一份（ADR 0007 第 3 步）。共享组件（src/ui/）的外观只用这里的变量，不写死颜色。
    颜色照 src/style.css 的城邦底色收出来（大理石的底、墨蓝的字、爱琴海的蓝、陶土）；字号、间距、圆角、阴影从各应用的 CSS 里常用的几档收出来。
    亮暗两套，切换的规矩和 style.css 一样：跟系统走，:root[data-theme] 写了 light、dark 就照写的。 */
@@ -92,4 +96,5 @@
   --ui-shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
   --ui-shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 10%, transparent);
   --ui-shadow-3: 0 24px 64px rgb(0 0 0 / 60%);
+}
 }
