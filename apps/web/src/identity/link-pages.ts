@@ -65,6 +65,8 @@ export interface ReceiveEnv {
   readonly accept: (bytes: Uint8Array) => Promise<void>;
   /** The identity this device holds now, which taking the key replaces (login.md "Implementation Notes"). */
   readonly current?: () => Promise<string | undefined>;
+  /** The city's name, said in the first step. */
+  readonly city?: string;
   readonly now?: () => number;
 }
 
@@ -105,7 +107,14 @@ export function receivePanel(env: ReceiveEnv): Panel {
       box,
       h("h2", {}, tId("用手机扫码登录")),
       qrBox,
-      h("p", { class: "id-lead" }, tId("用已登录的手机打开相机，对准此码。")),
+      // Three steps, as Signal's QuickRestoreQRScreen says them.
+      h(
+        "ol",
+        { class: "id-steps" },
+        h("li", {}, env.city ? tId("在已登录的设备上打开「{city}」", { city: env.city }) : tId("在已登录的设备上打开本城")),
+        h("li", {}, tId("点头像，再点「连接新设备」；或者用手机相机")),
+        h("li", {}, tId("扫描此二维码")),
+      ),
       h("p", { class: "id-left" }, h("span", { class: "id-bar" }, bar), left),
       row(button(tId("复制链接"), false, () => void copy(code.url, copied))),
       copied,

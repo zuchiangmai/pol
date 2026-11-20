@@ -1,7 +1,9 @@
 // garden on the host: each resident's own space in the city this host runs.
 //
-// Names. A resident takes a name by signing a garden/name record to the city
-// (key: the name, body {}); removing it gives the name back. The host decides
+// Names. Anyone takes a name by signing a garden/name record to the city
+// (key: the name, body {}), a visitor as well as a resident, so a new
+// identity is readable from its first moment (zumind 0161); removing it gives
+// the name back. The host decides
 // in `records/check`, in the order records reach it: a name is free, or it is
 // the signer's already. One name per person: taking another lets the first
 // go. The table is this host's word for who a name is, as its handle table is
@@ -210,7 +212,7 @@ export function apply(ctx: Context, config: Config): void {
     // The name V0.2 gave this person is theirs to sign as soon as the city knows them, admitted yet or not.
     const theirs = read().names.get(header.key);
     if (taken(header.key) === undefined && theirs !== undefined && nowOf(theirs) === header.by) return undefined;
-    if (!resident(header.by)) return "deny";
+    // Anyone may take a free name, a visitor as well as a resident (zumind 0161); a V0.2 name stays its owner's.
     return held === undefined || held === header.by ? undefined : "deny";
   });
 
