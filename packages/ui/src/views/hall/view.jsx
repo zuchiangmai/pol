@@ -262,7 +262,7 @@ function City({ api, c }) {
         <li><span>{t("新动静提示")}</span>
           <button type="button" role="switch" className={"hl-switch" + (c.quiet ? "" : " on")} aria-checked={!c.quiet} aria-label={t("新动静提示")}
             disabled={c.shown} onClick={() => api.quiet(c.did, !c.quiet)}><i /></button></li>
-        <li><span>{t("本机数据")}</span><a className="link" href="/settings/log">{t("{n} 条", { n: c.records })} ›</a></li>
+        <li><span>{t("本机数据")}</span><a className="link" href="/settings/log">{api.settled() ? t("{n} 条", { n: c.records }) : "…"} ›</a></li>
       </ul>
       {lives ? (
         <ul className="plain set hl-rows">
