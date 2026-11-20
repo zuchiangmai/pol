@@ -30,7 +30,4 @@ export const grants: Grants = {
 
 export function apply(ctx: Ctx): void {
   ctx.views.show("garden", gardenOf(ctx, filesOf(ctx.files)));
-  // The shell draws /@name when an app shows a reader there (packages/ui UiService hasPerson, which counts only the views
-  // that came with pol): this one says so. The reader itself is the interface plugin's (client/index.ts), from the model.
-  ctx.views.show("garden.read", { sources: {} });
 }

@@ -235,13 +235,8 @@ export class UiService extends Service {
       "ui.views",
     );
 
-    // The shell's pages these views and the apps' data trees draw: whether a reader of residents' pages is here
-    // is one of the things they read.
-    const readers = cell(false);
-    const readersNow = (): void => readers.set([...m.entries.values()].some((entry) => entry.slot === "shell.person"));
-    pol.watch(readersNow);
-    readersNow();
-    registerPages(ctx, readers);
+    // The shell's pages the apps' data trees and the plugins' own pages draw.
+    registerPages(ctx);
   }
 
   /** Whether this app has a page here: its own entry in `main`, or a view that came with pol. */

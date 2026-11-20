@@ -65,7 +65,6 @@ async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>;
         inject: ["views"],
         apply: (c: Context) => {
           c.views.show("garden", m);
-          c.views.show("garden.read", { sources: {} });
         },
       },
       "garden",
