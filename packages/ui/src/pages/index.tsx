@@ -26,7 +26,7 @@ import { Fragment, type ReactNode } from "react";
 import type { EntryProps } from "../dsh.ts";
 import { TreeView } from "../tree/tree-view.tsx";
 import { domain, appTitle as titleOf } from "../words.ts";
-import type { ShellPages, TreePageOptions } from "./shell.ts";
+import type { TreePageOptions } from "./shell.ts";
 
 const tShell = domain("pol-shell");
 const tId = domain("pol-identity");
@@ -237,9 +237,6 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     };
     ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key, inject: () => face }, TreePage));
   };
-  /** The shell's bar over a page that says its own name under it (the picture stands for the name), the city's line beneath. */
-  const headOf = (title: () => string, picture: CityBarProps["picture"]) => (): CityBarProps => ({ title: title(), picture, named: false });
-  const shell: ShellPages = { ctx, layout, page, treePage, headOf, drawn };
 
   // 设置 and its sections, and 身份 in it, as in V0.2's 市政厅: the view packages/app-hall shows (app-hall).
   page({ key: "shell.me", exact: ["/me"], title: () => tHall("身份"), wide: true, draws: by("app-hall", "me") });

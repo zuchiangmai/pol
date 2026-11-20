@@ -1,11 +1,9 @@
-// What the shell's pages registered by the React layer share (index.tsx
-// registerPages hands it to the pages that live in a file of their own, so
-// each can go with its file once its plugin draws its own page).
+// What a page of data trees the React layer registers is given (index.tsx
+// treePage).
 
 import type { View } from "@pol/device";
-import type { BarPicture, CityBarProps } from "@pol/ui-city/model";
-import type { LayoutService, PageSpec, PanelInfo } from "@pol/ui-layout";
-import type { Context } from "cordis";
+import type { CityBarProps } from "@pol/ui-city/model";
+import type { PanelInfo } from "@pol/ui-layout";
 
 /** A page of data trees in `main` (TreePage). */
 export interface TreePageOptions {
@@ -19,18 +17,4 @@ export interface TreePageOptions {
   readonly head?: (at: PanelInfo) => CityBarProps;
   /** The box around the trees carries the kit's class (an app's page). */
   readonly kit?: boolean;
-}
-
-export interface ShellPages {
-  /** The React layer's context: the pages' registrations go with it. */
-  readonly ctx: Context;
-  readonly layout: LayoutService;
-  /** Registers a page's addresses. */
-  page(spec: PageSpec): void;
-  /** Registers a page of data trees in `main` under `key`. */
-  treePage(key: string, options: TreePageOptions): void;
-  /** The shell's bar over a page that says its own name under it, the city's line beneath. */
-  headOf(title: () => string, picture: BarPicture): (at: PanelInfo) => CityBarProps;
-  /** The trees apps put into `slot`, given `props`. */
-  drawn(slot: string, props?: Readonly<Record<string, unknown>>): View[];
 }
