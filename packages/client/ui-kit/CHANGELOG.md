@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.4 — 2026-11-21
+
+- `avatar-art.ts` 的注释不再指 `packages/ui` 已删的 `card-core.ts`，改指园地自己的 `Avatar`（`market/garden/src/model.ts`）。只改注释。
+
 ## 0.1.3 — 2026-11-21
 
 - 新出口 `./page-bar`：外壳的页的顶栏 `PageBar`（返回、图、名字，尾上留给城的标记的位置 `city`）、顶栏下的页 `ShellPage`（顶栏作为一个节点给它：`PageBar`，或 `ui-city` 自己画的带城标记的顶栏 `city.bar`；正文最上面留给城的那一行的位置 `line`）、城的图 `Picture`。只拿 props；城的标记和那一行由 `ui-city` 画，页面把它给的放进这两个位置。样子照外壳原来的（`apps/web` 的 `desk.css`：`.v2page`、`.v2bar`、`.dot`）；`page-bar.css` 只让 React 画的这种页像原来手写的一样铺满窗口。原来每一页经 `ui-city` 的 `chrome.ts` 手拼一遍（P2，`ui-notes` 先用）。

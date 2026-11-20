@@ -2,6 +2,15 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.111 — 2026-11-21
+
+- 删掉没人用的 V0.2 共用代码（P6b）：`v02/lib/` 的 `art.js`、`avatar.ts`、`card-core.ts`、`city-off.js`、`image.js`、`inapp.js`、`json.js`、`keygate.js`、`outside.js`、`sign.js`、`stamp.js`、`where.js`；`v02/file.tsx`（`useFile(os)`、`FileImage`）和 `v02/unsent.tsx`；`v02/ui/` 里只转部件库出口、没人引的 16 个（留下健康引的 `alert-dialog`、`button`、`input`、`sheet`）。`lib/ui.js` 去掉没人调的 `short`、`when`、`download`、`stylesheet`、`qrIn`、`openLink`、行内编辑（`bindEdits`、`bindEdit`、`bindSay` 和挂在文档上的 `pointerdown` 监听）、`MAP_ICON`、`openMap` 和 `sigil`、`cityMark` 的转出口，剩 `qr`、`lens`、`scan`、`writeClip`；`i18n.js` 去掉 `firstPacks`、`namedIn`；`perm.js` 去掉 `reach`、`reachHtml`、`sameDomain`、`ICON`；`address.js` 去掉 `learn`、`shownHost`、`ours`、`hereHostname`（剩 `publicUrl`，只有健康用）。根上不再转出 `AppSignal`、`OsCity`、`OsCityWindow`、`OsRole`、`SheetMount`、`ViewOs` 和 `signalled`；`testing` 去掉 `EMPTY_CITY`。依赖去掉 `zod`（只给删掉的 `card-core.ts`）和 `@pol/upgrade`（见下）。
+- 旧视图的 `os` 只剩 `me`、`go`、`toast`：还挂在这一层的旧视图（健康、设置里身份的旧一节、园地的占位）只问这三样。删掉城的窗口（`city`）、记录（`onBatch`、`versionOf`）、文件（`file`）、名字（`name`、`who`、`seat`）、应用名（`title`、`manifest`、`app`）、`circle`、磁贴的 `waiting`、`unread`，和拼 HTML 的弹纸宿主（`os.sheet`、`src/sheet-host.tsx`、`v02/lib/sheet-core.js`）：没有视图调它们。磁贴（`useTile`）只说模型的 `tile`。`testing` 的 `standInOs` 跟着只给这三样。豁免表少 `v02/file.tsx` 一行。
+- 升级的引导不再由这一层当旧视图登记：删掉 `views/upgrade/index.ts`，引导是 `@pol/upgrade` 自己的界面插件了（行 `upgrade-ui`）。根上不再转出 `ViewOs`，豁免表少 `src/index.ts` 一行。
+- `pages/`：删掉没人读的 `ShellPages`、`headOf`（工坊、出品的临时登记删掉以后留下的）。
+- 语言包：删掉 35 句已经没有代码说的 pol 自己的英文（`pol-hall` 3、`pol-push` 6、`pol-services` 5、`pol-shell` 16、`pol-workshop` 5：中文原句在仓库和身份重写的分支里都找不到了），和 `added.json` 里 5 句没有代码说的（布告栏 1、健康 3、播客 1）连同各语言包里的译文。`pol-identity` 里的等身份的重写合进来以后再算。
+- 放宽的那一套类型检查（`tsconfig.json`）只罩健康、设置里身份的旧一节和它的测试；V0.2 的旁注类型（`*.d.ts`）、健康经它引部件库的四个转出口、语言包的类型和园地的占位改按仓库根的严格设置查。
+
 ## 0.1.110 — 2026-11-21
 
 - 删掉黑客松的旧视图 `views/hack/`（页面、活动页里的两块、文稿阅读）和它的测试：负责人 2026-11-21 定黑客松不做了（zumind 0167）。语言包去掉域 `hack`（`catalog.json`、`meta.json`、`added.json` 和 15 门语言包，繁体由 `scripts/hant-words.ts` 重新生成）。`test/said.test.ts` 改拿策展的句子试。记录种类的说法（`perm.js` 的「黑客松」）留着：`hack/*` 记录还在。
