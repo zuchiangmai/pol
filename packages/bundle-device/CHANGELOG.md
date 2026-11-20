@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.12 — 2026-11-20
+
+- 加一行 `places`（`@pol/device/places`）。
+
 ## 0.2.11 — 2026-11-19
 
 - 新增行 `near`（`@pol/device/near`，同网）：授权只有 `keys.types: ["near/card"]`，签它自己的名片。应用要用，自己那一行另要 `near.topics`。

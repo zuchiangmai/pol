@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.46 — 2026-11-20
+
+- `HallApi` 多了 `cities`、`quiet`、`forgetCity`、`leave` 和 `HallCity`。
+
 ## 0.1.45 — 2026-11-20
 
 - 新的视图约定 `views/passport`：护照交给视图的一份 `api`（持有人、每座城一页、丝带的位置、出示的码、入城、申请、扫到的码）。
