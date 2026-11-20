@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.46 — 2026-11-20
+
+- 城从 V0.2 带过来的读法按它代表的记录种类分开类型（zumind 0159）：读法的类型是那条记录的类型在类前面加 `v02-`（`ev/event` 的读法是 `v02-ev/event`），`asTypeOf`、`standsFor` 两头换；`AS_TYPE`（`v02/as`）没有了，正文里的 `type` 和记录头对不上的不读。`readV02(store, city, read, follow?)` 要调用的人写明读哪几种（`ev/*` 是一整类），只向主机取这几种和要跟的那几种的读法，问没取过的种类会报错；日历取 `v02-ev/*`，档案取 `v02-arc/item` 和它跟的 `v02-ev/event`，名片取 `v02-site/card`。活动的方法（`pub/events.ts`）的 `classes` 加上 `v02-ev`，版本 3。测试设备多了 `queries` 和 `typesAsked`：应用向记录库问过哪些类型。
+
 ## 0.1.45 — 2026-11-20
 
 - 新的视图约定 `views/passport`：护照交给视图的一份 `api`（持有人、每座城一页、丝带的位置、出示的码、入城、申请、扫到的码）。
