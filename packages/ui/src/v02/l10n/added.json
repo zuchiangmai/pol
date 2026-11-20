@@ -34,15 +34,6 @@
  ],
  "curate": [
   {
-   "s": "本城从旧版保留下来的活动，主办升级后由主办自己接管",
-   "en": "An event the city kept from the old version. Its host takes it over once they upgrade."
-  },
-  {
-   "s": "旧版",
-   "ctx": "小标记：本城从旧版保留下来的活动",
-   "en": "Old version"
-  },
-  {
    "s": "这场活动来自旧版，主办还没有升级，保持旧版的审核结果。",
    "en": "This event is from the old version. Its host hasn’t upgraded yet, so the old version’s review stands."
   },

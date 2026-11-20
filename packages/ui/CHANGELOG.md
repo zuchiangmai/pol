@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.97 — 2026-11-21
+
+- 删掉策展的旧视图 `views/curate`（它的页、`flows.js` 的三张拼 HTML 的纸、主办那张、`fills.jsx` 放进活动和大使馆的两行、只为磁贴计数的 `curate.tile`）和它的测试：策展由 `@pol-market/curate/client` 照 dsh 式画（P4），磁贴上的数由它的模型给。`added.json` 删掉策展两句没人说的（「旧版」小标记和它的说明，zumind 0165 以后不画）。
+
 ## 0.1.96 — 2026-11-21
 
 - `@pol/ui/helpers` 多出 `defineStore`（dsh 的存储声明）：界面插件登记时的 `store` 用它声明，几个组件共用或要记住的界面状态（写了一半的字）放在里面。README 写到；外壳的页的说明改成 `ui-notes` 已重写、顶栏用 `@pol/ui-kit/page-bar`。

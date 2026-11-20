@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.70 — 2026-11-21
+
+- 删掉旧约定 `views/curate` 和只为它留着的 `views/events`（`PictureRef`）：策展的模型和类型在 `market/curate/src/model.ts`（P4）。
+
 ## 0.1.69 — 2026-11-21
 
 - 删掉 `views/embassy.ts`：大使馆照 dsh 式重写后，模型和它的类型在应用自己的 `market/embassy/src/model.ts`。

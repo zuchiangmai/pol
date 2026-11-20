@@ -38,7 +38,7 @@ type Props = { readonly k: Kit; readonly close: () => void };
 /** A sheet of the page: open while it is drawn, closed by its 关闭, Esc or a press outside. */
 function Paper({ k, close, title, children }: Props & { readonly title: string; readonly children: ReactNode }): ReactNode {
   return (
-    <Sheet open onOpenChange={(on) => (on ? undefined : close())} title={title} closeLabel={k.t("关闭")}>
+    <Sheet open onOpenChange={(on) => (on ? undefined : close())} title={title} closeLabel={k.t("关闭")} className="cu-sheet">
       {children}
     </Sheet>
   );

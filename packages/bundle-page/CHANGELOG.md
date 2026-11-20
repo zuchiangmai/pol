@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.16 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/curate/client`（策展的界面插件）：名册装上策展时在它旁边加界面那一行。
+
 ## 0.1.15 — 2026-11-21
 
 - 加出品的界面插件一行 `app-push-ui`（`@pol/app-push/client`）和它的模块；依赖加 `@pol/app-push`。

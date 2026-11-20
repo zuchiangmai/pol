@@ -2,11 +2,11 @@
    骨架和大使馆一样：手机上顶上回桌面、换城，中间这一区自己滚，底下一排区的键；
    宽的时候（@container app ≥ 720px）左边一列：回桌面、换城、几个区；再宽（≥ 1040px）列表和点开的那一场并排。
    插件放进来的几格（Social Layer 的一区、审一场里的几行、日历上的小标记）也用这里的 cu- 这一套，看起来是一个应用。 */
-.cu, .cu-nocity, .cu-fill { --cu: #4A3A7A; --cu-soft: color-mix(in srgb, #4A3A7A 12%, transparent); --cu-card: #FFFFFF; --cu-on: #FFFFFF; --cu-attn: #B3402E; --cu-attn-on: #FFFFFF; --cu-warn: #7A5410; --cu-warn-soft: #F6EBD5;
+.cu, .cu-nocity { --cu: #4A3A7A; --cu-soft: color-mix(in srgb, #4A3A7A 12%, transparent); --cu-card: #FFFFFF; --cu-on: #FFFFFF; --cu-attn: #B3402E; --cu-attn-on: #FFFFFF; --cu-warn: #7A5410; --cu-warn-soft: #F6EBD5;
   /* 状态的颜色，全应用一套（负责人 2026-11-09）：黄 待审核、绿 已发布、红 已驳回、橙 已撤回、实心蓝 进行中；灰的用 --soft、--muted */
   --cu-wait: #7A5410; --cu-wait-soft: #F8EDC8; --cu-pass: #1D6B3E; --cu-pass-soft: #DCEFE2; --cu-no: #A8321F; --cu-no-soft: #F9E0DA; --cu-off: #A04A0C; --cu-off-soft: #FCE6D3; --cu-live: #2F62D9; --cu-live-on: #FFFFFF; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.cu, .cu-nocity, .cu-fill) { --cu: #B7A6E8; --cu-card: var(--soft); --cu-on: #0C1117; --cu-attn: #F08A78; --cu-attn-on: #0C1117; --cu-warn: #E9C27A; --cu-warn-soft: color-mix(in srgb, #E9C27A 16%, transparent); --cu-wait: #EBC56E; --cu-wait-soft: color-mix(in srgb, #EBC56E 16%, transparent); --cu-pass: #74CF98; --cu-pass-soft: color-mix(in srgb, #74CF98 15%, transparent); --cu-no: #F08A78; --cu-no-soft: color-mix(in srgb, #F08A78 15%, transparent); --cu-off: #F2A766; --cu-off-soft: color-mix(in srgb, #F2A766 15%, transparent); --cu-live: #4C7EF0; --cu-live-on: #FFFFFF; } }
-:root[data-theme="dark"] :is(.cu, .cu-nocity, .cu-fill) { --cu: #B7A6E8; --cu-card: var(--soft); --cu-on: #0C1117; --cu-attn: #F08A78; --cu-attn-on: #0C1117; --cu-warn: #E9C27A; --cu-warn-soft: color-mix(in srgb, #E9C27A 16%, transparent); --cu-wait: #EBC56E; --cu-wait-soft: color-mix(in srgb, #EBC56E 16%, transparent); --cu-pass: #74CF98; --cu-pass-soft: color-mix(in srgb, #74CF98 15%, transparent); --cu-no: #F08A78; --cu-no-soft: color-mix(in srgb, #F08A78 15%, transparent); --cu-off: #F2A766; --cu-off-soft: color-mix(in srgb, #F2A766 15%, transparent); --cu-live: #4C7EF0; --cu-live-on: #FFFFFF; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.cu, .cu-nocity) { --cu: #B7A6E8; --cu-card: var(--soft); --cu-on: #0C1117; --cu-attn: #F08A78; --cu-attn-on: #0C1117; --cu-warn: #E9C27A; --cu-warn-soft: color-mix(in srgb, #E9C27A 16%, transparent); --cu-wait: #EBC56E; --cu-wait-soft: color-mix(in srgb, #EBC56E 16%, transparent); --cu-pass: #74CF98; --cu-pass-soft: color-mix(in srgb, #74CF98 15%, transparent); --cu-no: #F08A78; --cu-no-soft: color-mix(in srgb, #F08A78 15%, transparent); --cu-off: #F2A766; --cu-off-soft: color-mix(in srgb, #F2A766 15%, transparent); --cu-live: #4C7EF0; --cu-live-on: #FFFFFF; } }
+:root[data-theme="dark"] :is(.cu, .cu-nocity) { --cu: #B7A6E8; --cu-card: var(--soft); --cu-on: #0C1117; --cu-attn: #F08A78; --cu-attn-on: #0C1117; --cu-warn: #E9C27A; --cu-warn-soft: color-mix(in srgb, #E9C27A 16%, transparent); --cu-wait: #EBC56E; --cu-wait-soft: color-mix(in srgb, #EBC56E 16%, transparent); --cu-pass: #74CF98; --cu-pass-soft: color-mix(in srgb, #74CF98 15%, transparent); --cu-no: #F08A78; --cu-no-soft: color-mix(in srgb, #F08A78 15%, transparent); --cu-off: #F2A766; --cu-off-soft: color-mix(in srgb, #F2A766 15%, transparent); --cu-live: #4C7EF0; --cu-live-on: #FFFFFF; }
 .cu { position: relative; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 .cu .grow { flex: 1; min-width: 0; }
 .cu .mono, .cu-people .mono { font-family: ui-monospace, Menlo, monospace; }
@@ -67,7 +67,6 @@
 .cu-card + .cu-card { margin-top: 14px; }
 .cu-card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .cu-card.cu-flush { padding: 0; overflow: hidden; }
-.cu-more { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 14px; font-weight: 600; color: var(--cu); text-decoration: none; }
 .cu-quiet { color: var(--muted); }
 .cu-plain { color: inherit; text-decoration: none; }
 
@@ -210,10 +209,8 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 .cu-date small { font-size: 11px; font-weight: 600; }
 .cu-date strong { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* 纸：换城、挑活动管理者 */
-.cu-sheet-t { overflow-wrap: anywhere; }
-.cu-check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 15px; cursor: pointer; }
-.cu-check input { flex: none; width: 18px; height: 18px; accent-color: #4A3A7A; }
+/* 纸：驳回、删除、换城、添加主办；纸的标题（一场活动的名字）折行，不截断 */
+.cu-sheet .ui-sheet-title { overflow-wrap: anywhere; }
 .cu-people { max-height: 60vh; overflow: auto; margin-top: 10px; }
 ul.plain.cu-people li { padding: 0; border: 0; }
 .cu-person { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }

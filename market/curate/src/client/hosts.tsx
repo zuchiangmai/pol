@@ -45,7 +45,7 @@ export function Hosts({ k, e }: { readonly k: Kit; readonly e: CurateEvent }): R
           </button>
         )}
       </div>
-      <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")}>
+      <Sheet open={adding} onOpenChange={setAdding} title={t("添加主办")} closeLabel={t("关闭")} className="cu-sheet">
         <Picker k={k} e={e} add={(who) => void set([...hosts, who])()} done={() => setAdding(false)} />
       </Sheet>
     </div>
