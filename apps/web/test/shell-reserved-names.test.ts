@@ -40,7 +40,18 @@ test("the pages V0.2 had that lead elsewhere are reserved", () => {
 
 test("what the hosts answer outside the page is reserved", () => {
   const found: string[] = [];
+  const pageless: string[] = [];
   for (const host of readdirSync(join(root, "deploy"))) {
+    // Only a host that serves the page has apps at /<short name>; one that serves none (the test environment's
+    // directory, deploy/devplc.zuzalu.ink) answers its own addresses without taking a name from any app.
+    let conf = "";
+    try {
+      conf = read(`deploy/${host}/nginx.conf`);
+    } catch {}
+    if (conf !== "" && !/^\s*root \/srv\/pol\/site;/m.test(conf)) {
+      pageless.push(host);
+      continue;
+    }
     for (const file of ["nginx.conf", "locations.inc"]) {
       let text: string;
       try {
@@ -57,6 +68,7 @@ test("what the hosts answer outside the page is reserved", () => {
   }
   expect(found).toContain("market");
   expect(found).toContain("watcher");
+  expect(pageless).toContain("devplc.zuzalu.ink");
   expect(names(found).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
 });
 
