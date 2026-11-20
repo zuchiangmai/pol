@@ -7,7 +7,7 @@ import { Context, type FiberState } from "cordis";
 import { type ModuleTable, PolLoader } from "./loader.ts";
 import { type Composition, compose, type Layer } from "./rows.ts";
 
-export type TreeKind = "host" | "device";
+export type TreeKind = "host" | "device" | "page";
 
 /**
  * The rows that make a usable tree. Fixed here, not in a profile: the software
@@ -15,9 +15,13 @@ export type TreeKind = "host" | "device";
  * listed row that is missing or disabled does not stop the start; one that is
  * enabled and does not activate does.
  */
+const DEVICE = ["keys", "services", "env", "confirm", "views", "data", "link", "store", "sync", "files", "projections", "apps"] as const;
+
 export const REQUIRED = {
   host: ["http", "did", "auth", "records", "sync", "blobs", "cities", "svc"],
-  device: ["keys", "services", "env", "confirm", "views", "data", "link", "store", "sync", "files", "projections", "apps"],
+  device: DEVICE,
+  // The device's page: the device's frame, and the rows that draw it (packages/bundle-page).
+  page: [...DEVICE, "ui-kernel", "ui"],
 } as const satisfies Record<TreeKind, readonly string[]>;
 
 export interface Profile {

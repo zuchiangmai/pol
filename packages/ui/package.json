@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./kernel": "./src/kernel.ts",
+    "./modules": "./src/modules.ts",
     "./v02/ui": "./src/v02/lib/ui.js",
     "./before-lockdown": "./src/before-lockdown.ts",
     "./tree": "./src/tree/index.ts",

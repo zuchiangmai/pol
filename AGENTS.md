@@ -38,7 +38,7 @@ packages/      插件包，@pol/<名>
   device/          设备内核
   boot/            启动器、装载器、隔间与门面
   app-services/    「服务」：设备的服务表与变量库的设置页（boot 组）
-  bundle-*/        组合包：base、host、dev、device
+  bundle-*/        组合包：base、host、dev、device、page
   garden/          居民在城里的空间：主机面管名字和额度，设备面画 /@名字 的个人页
   pub/             公共数据的整理：在写给城的那些圈上跑 app-kit 的方法，整理出事实（缓存，不进日志；排序待定，zumind 0158）
   app-kit/         工坊应用的写法：类型、记录 schema、界面部件、测试设备
