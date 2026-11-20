@@ -210,7 +210,10 @@ test("with no network: an app installed gets its tile, what its model says follo
   expect([...box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "计数", "添加应用"]);
   expect(tileOf(box, "计数")?.getAttribute("aria-label")).toBe("计数：1 项待办");
 
-  // The model says one more: its tile says so, and nothing else on the desktop is touched.
+  // The model says one more: its tile says so, and nothing else on the desktop is touched. The frame says the page's
+  // name a moment after a move lands (ui-layout frame.tsx Arrival): that is waited for first, so what is watched is
+  // only what the model's word changes.
+  await vi.waitFor(() => expect(box.querySelector("#route-announcer")?.textContent).not.toBe(""));
   const changed = new Set<Node>();
   const grid = box.querySelector("#desk .grid") as HTMLElement;
   const watching = new MutationObserver((records) => {
