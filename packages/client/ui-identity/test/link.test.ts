@@ -1,14 +1,13 @@
-// @vitest-environment happy-dom
-// 连接新设备 (identity/link-check.ts, link-pages.ts): the code and the number
-// both devices show. The new device shows its code at once with the time it
-// has left; the page a phone's camera opens (/link) asks before it seals and
-// sends the key, and both show six digits; the new device takes the key only on
-// 一致. Made-up keys through a stand-in relay; no camera, no network.
+// 连接新设备 (link-check.ts, link.ts): the code and the number both devices
+// show. The new device shows its code at once with the time it has left; the
+// device that holds the identity asks before it seals and sends the key, and
+// both show six digits; the new device takes the key only on 一致. Made-up
+// keys through a stand-in relay; no camera, no network.
 
 import { keyMessage, newLoginCode, randomSecretKey, readKeyMessage, readLoginCode, sealKey } from "@pol/zu";
 import { expect, test } from "vitest";
+import { CODE_MS, type GiveEnv, giver, receiver } from "../src/link.ts";
 import { checkNumber, epkOf, spaced } from "../src/link-check.ts";
-import { givePanel, linkPanel, receivePanel } from "../src/link-pages.ts";
 
 const flush = async (n = 20) => {
   for (let i = 0; i < n; i++) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -20,150 +19,194 @@ test("both sides work out the same six digits; another sealer's key gives other 
   const a = await sealKey(code.url, msg);
   const b = await sealKey(code.url, msg);
   const epkA = epkOf(a.sealed) as Uint8Array;
-  const giver = checkNumber(readLoginCode(code.url).publicKey, epkA);
-  expect(giver).toMatch(/^\d{6}$/);
-  expect(checkNumber(code.publicKey, epkA)).toBe(giver);
-  expect(checkNumber(code.publicKey, epkOf(b.sealed) as Uint8Array)).not.toBe(giver);
+  const giverNumber = checkNumber(readLoginCode(code.url).publicKey, epkA);
+  expect(giverNumber).toMatch(/^\d{6}$/);
+  expect(checkNumber(code.publicKey, epkA)).toBe(giverNumber);
+  expect(checkNumber(code.publicKey, epkOf(b.sealed) as Uint8Array)).not.toBe(giverNumber);
   expect(spaced("012345")).toBe("012 345");
   expect(epkOf(new Uint8Array([1, 2, 3]))).toBeUndefined();
 });
 
-test("a phone's camera opens /link: it asks before anything is handed over, both show one number, the key is taken on 一致", async () => {
-  const secret = randomSecretKey();
-  const did = `did:zu:${"a".repeat(24)}`;
-  const relay = new Map<string, Uint8Array>();
-  const accepted: Uint8Array[] = [];
-  const codes: string[] = [];
-  const kit = async () => ({
-    qr: async (text: string) => {
-      codes.push(text);
-      return `<svg data-text="${text.length}"></svg>`;
-    },
-    lens: () => () => {},
-  });
-
-  const receiving = receivePanel({
-    kit,
-    newCode: () => newLoginCode("https://city.test"),
-    wait: async (roomUrl) => {
+/** A relay between two devices in one test: a room each code names. */
+function relay() {
+  const rooms = new Map<string, Uint8Array>();
+  return {
+    rooms,
+    wait: async (roomUrl: string) => {
       for (let i = 0; i < 200; i++) {
-        const got = relay.get(roomUrl);
+        const got = rooms.get(roomUrl);
         if (got) return got;
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       return undefined;
     },
+  };
+}
+
+const holding = (did: string, secret: Uint8Array, over: Partial<GiveEnv> = {}): GiveEnv => ({
+  held: async () => ({ did, secret }),
+  post: async () => {},
+  name: async () => "试用居民",
+  cityOf: async (origin) => (origin === "https://city.test" ? "zutest" : undefined),
+  ...over,
+});
+
+test("a phone's camera opens /link: it asks before anything is handed over, both show one number, the key is taken on 一致", async () => {
+  const secret = randomSecretKey();
+  const did = `did:zu:${"a".repeat(24)}`;
+  const { rooms, wait } = relay();
+  const accepted: Uint8Array[] = [];
+  const NOW = Date.UTC(2026, 10, 18);
+
+  const receiving = receiver({
+    newCode: () => newLoginCode("https://city.test"),
+    wait,
     accept: async (bytes) => {
-      accepted.push(bytes);
+      accepted.push(new Uint8Array(bytes));
+      return true;
     },
     current: async () => "did:zu:someoneelse",
-    city: "Zuzalu ChiangMai",
+    now: () => NOW,
   });
-  document.body.replaceChildren(receiving.el);
+  const stop = receiving.start();
   await flush();
-  // The code at once, Signal's three steps under it, and the time it has left.
-  expect(receiving.el.textContent).toContain("用手机扫码登录");
-  expect([...receiving.el.querySelectorAll(".id-steps li")].map((li) => li.textContent)).toEqual([
-    "在已登录的设备上打开「Zuzalu ChiangMai」",
-    "点头像，再点「连接新设备」；或者用手机相机",
-    "扫描此二维码",
-  ]);
-  expect(receiving.el.textContent).toContain("5:00 后失效");
-  expect(receiving.el.querySelector(".id-qr svg")).not.toBeNull();
-  expect(codes[0]).toMatch(/^https:\/\/city\.test\/\.well-known\/zu-relay\/[0-9a-f]{32}#/);
+  // The code at once, with the time it has left.
+  const shown = receiving.receiving.getSnapshot();
+  if (shown.step !== "code") throw new Error(`no code: ${shown.step}`);
+  expect(shown.until - NOW).toBe(CODE_MS);
+  expect(shown.url).toMatch(/^https:\/\/city\.test\/\.well-known\/zu-relay\/[0-9a-f]{32}#/);
 
-  let done = 0;
-  const opened = linkPanel({
-    code: codes[0] as string,
-    give: {
-      did,
-      secret,
-      post: async (roomUrl, sealed) => void relay.set(roomUrl, sealed),
-      name: async () => "试用居民",
-      cityOf: async (origin) => (origin === "https://city.test" ? "zutest" : undefined),
-      done: () => void done++,
-    },
-    city: "zutest",
-    appName: "城",
-  });
-  document.body.append(opened.el);
+  const giving = giver(holding(did, secret, { post: async (roomUrl, sealed) => void rooms.set(roomUrl, new Uint8Array(sealed)) }));
+  const left = giving.start(shown.url);
   await flush();
-  expect(opened.el.textContent).toContain("让新设备登录「试用居民」？");
-  expect(opened.el.textContent).toContain("zutest");
-  expect(opened.el.textContent).toContain("city.test");
-  expect(relay.size).toBe(0); // opening the page hands nothing over
-  [...opened.el.querySelectorAll("button")].find((b) => b.textContent === "允许")?.click();
+  expect(giving.giving.getSnapshot()).toEqual({ step: "confirm", name: "试用居民", city: "zutest", site: "city.test", sending: false });
+  expect(rooms.size).toBe(0); // opening the page hands nothing over
+  await giving.allow();
+  const sent = giving.giving.getSnapshot();
+  if (sent.step !== "sent") throw new Error(`not sent: ${sent.step}`);
+  expect(sent.number).toMatch(/^\d{3} \d{3}$/);
+
   await flush(60);
-  expect(opened.el.textContent).toContain("核对数字");
-  const giverNumber = opened.el.querySelector(".id-code")?.textContent;
-  expect(giverNumber).toMatch(/^\d{3} \d{3}$/);
-
-  expect(receiving.el.textContent).toContain("登录这台设备");
-  expect(receiving.el.querySelector(".id-code")?.textContent).toBe(giverNumber);
-  expect(receiving.el.textContent).toContain(did);
-  expect(receiving.el.textContent).toContain("这台设备上现在的身份会被替换。");
+  const compare = receiving.receiving.getSnapshot();
+  expect(compare).toEqual({ step: "compare", number: sent.number, did, replaces: true, taking: false, refused: false });
   expect(accepted).toEqual([]);
-  [...receiving.el.querySelectorAll("button")].find((b) => b.textContent === "一致，登录")?.click();
-  await flush();
+  expect(await receiving.yes()).toBe(true);
   expect(accepted).toHaveLength(1);
   expect(readKeyMessage(accepted[0] as Uint8Array)?.key).toEqual(secret);
-  [...opened.el.querySelectorAll("button")].find((b) => b.textContent === "完成")?.click();
-  expect(done).toBe(1);
-  receiving.stop();
+  left();
+  stop();
+});
+
+test("不一致 takes nothing; a key that does not check out against the directory is refused, and the page says so", async () => {
+  const secret = randomSecretKey();
+  const { rooms, wait } = relay();
+  let checks = true;
+  const receiving = receiver({
+    newCode: () => newLoginCode("https://city.test"),
+    wait,
+    accept: async () => checks,
+    current: async () => undefined,
+  });
+  const take = async () => {
+    receiving.start();
+    await flush();
+    const at = receiving.receiving.getSnapshot();
+    if (at.step !== "code") throw new Error("no code");
+    const giving = giver(holding("did:zu:x", secret, { post: async (roomUrl, sealed) => void rooms.set(roomUrl, new Uint8Array(sealed)) }));
+    giving.start(at.url);
+    await flush();
+    await giving.allow();
+    await flush(60);
+  };
+  await take();
+  expect(receiving.receiving.getSnapshot()).toMatchObject({ step: "compare", replaces: false });
+  receiving.no();
+  expect(receiving.receiving.getSnapshot()).toEqual({ step: "cancelled" });
+  expect(await receiving.yes()).toBe(false);
+
+  checks = false;
+  await take();
+  expect(await receiving.yes()).toBe(false);
+  expect(receiving.receiving.getSnapshot()).toMatchObject({ step: "compare", taking: true, refused: true });
 });
 
 test("the viewfinder refuses what is not a code, and 取消 hands nothing over", async () => {
-  let hit: (code: string) => void = () => {};
-  let done = 0;
   const posted: string[] = [];
-  const giving = givePanel({
-    kit: async () => ({
-      lens: (_box: HTMLElement, onHit: (code: string) => void) => {
-        hit = onHit;
-        return () => {};
-      },
+  const giving = giver(
+    holding("did:zu:x", randomSecretKey(), {
+      name: async () => undefined,
+      cityOf: async () => undefined,
+      post: async (roomUrl) => void posted.push(roomUrl),
     }),
-    did: "did:zu:x",
-    secret: randomSecretKey(),
-    post: async (roomUrl) => void posted.push(roomUrl),
-    name: async () => undefined,
-    cityOf: async () => undefined,
-    done: () => void done++,
-  });
-  document.body.replaceChildren(giving.el);
+  );
+  giving.start();
+  expect(giving.giving.getSnapshot()).toEqual({ step: "scan" });
+  expect(giving.take("https://city.test/somewhere")).toBe(false);
+  expect(giving.take((await newLoginCode("https://city.test")).url)).toBe(true);
   await flush();
-  hit("https://city.test/somewhere");
-  await flush();
-  expect(giving.el.textContent).toContain("此码无效");
-  hit((await newLoginCode("https://city.test")).url);
-  await flush();
-  expect(giving.el.textContent).toContain("让新设备登录你的身份？");
-  [...giving.el.querySelectorAll("button")].find((b) => b.textContent === "取消")?.click();
-  expect(done).toBe(1);
+  expect(giving.giving.getSnapshot()).toEqual({ step: "confirm", name: undefined, city: undefined, site: "city.test", sending: false });
+  giving.cancel();
+  await giving.allow();
   expect(posted).toEqual([]);
+});
+
+test("a code used already, and a relay that fails, say so after 允许", async () => {
+  const code = (await newLoginCode("https://city.test")).url;
+  const used = giver(holding("did:zu:x", randomSecretKey(), { post: async () => Promise.reject(new Error("this code was used already")) }));
+  used.start(code);
+  await flush();
+  await used.allow();
+  expect(used.giving.getSnapshot()).toEqual({ step: "used" });
+  const failed = giver(holding("did:zu:x", randomSecretKey(), { post: async () => Promise.reject(new Error("the relay answered 500")) }));
+  failed.start(code);
+  await flush();
+  await failed.allow();
+  expect(failed.giving.getSnapshot()).toEqual({ step: "failed", why: "the relay answered 500", answered: true });
 });
 
 test("/link on a browser without the identity says where it is; a link cut short says so", async () => {
   const code = (await newLoginCode("https://city.test")).url;
-  const none = linkPanel({ code, give: undefined, city: "zutest", appName: "城" });
-  expect(none.el.textContent).toContain("这台设备还没有登录");
-  expect(none.el.textContent).toContain("请用已登录 zutest 的手机扫描这个码。");
-  expect(none.el.textContent).toContain("已把「城」添加到主屏幕？");
-  // It names the avatar's row as 设置 names it: one action, one name.
-  expect(none.el.textContent).toContain("再点「连接新设备」。");
-  const cut = linkPanel({ code: "https://city.test/.well-known/zu-relay/abc", give: undefined, city: "zutest", appName: "城" });
-  expect(cut.el.textContent).toContain("这个链接不完整");
+  const none = giver(holding("did:zu:x", randomSecretKey(), { held: async () => undefined }));
+  none.start(code);
+  await flush();
+  expect(none.giving.getSnapshot()).toEqual({ step: "none" });
+  none.start("https://city.test/.well-known/zu-relay/abc");
+  expect(none.giving.getSnapshot()).toEqual({ step: "cut" });
 });
 
-test("a code nobody scans in time says so and offers a new one", async () => {
-  const receiving = receivePanel({
-    kit: async () => ({ qr: async () => "<svg></svg>" }),
+test("a code nobody reads in time expires, and a new one can be made; leaving stops the wait", async () => {
+  let waits = 0;
+  const receiving = receiver({
     newCode: () => newLoginCode("https://city.test"),
-    wait: async () => undefined,
-    accept: async () => {},
+    wait: async () => {
+      waits++;
+      return undefined;
+    },
+    accept: async () => true,
+    current: async () => undefined,
   });
-  document.body.replaceChildren(receiving.el);
+  const stop = receiving.start();
   await flush();
-  expect(receiving.el.textContent).toContain("码已过期");
-  expect([...receiving.el.querySelectorAll("button")].map((b) => b.textContent)).toContain("重新生成");
+  expect(receiving.receiving.getSnapshot()).toEqual({ step: "expired" });
+  receiving.again();
+  await flush();
+  expect(waits).toBe(2);
+  expect(receiving.receiving.getSnapshot()).toEqual({ step: "expired" });
+
+  let signal: AbortSignal | undefined;
+  const leaving = receiver({
+    newCode: () => newLoginCode("https://city.test"),
+    wait: (_room, s) => {
+      signal = s;
+      return new Promise(() => {});
+    },
+    accept: async () => true,
+    current: async () => undefined,
+  });
+  const leave = leaving.start();
+  await flush();
+  expect(signal?.aborted).toBe(false);
+  leave();
+  stop();
+  expect(signal?.aborted).toBe(true);
 });

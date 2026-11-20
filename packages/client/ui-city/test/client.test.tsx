@@ -5,7 +5,7 @@
 // `renderFactorySlot`, and needs nothing of the city's; the city's mark opens
 // the city's sheet over the page; a status that changes nothing writes
 // nothing to the page, one that does shows; the root says how the way to the
-// city stands (<html data-link>) for what is not rewritten yet; and when the
+// city stands (<html data-link>) for the mark on a record not sent yet; and when the
 // row unloads, the sheet goes and the page draws the factories' fallback.
 
 import { cell } from "@pol/app-kit";

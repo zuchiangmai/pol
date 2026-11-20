@@ -445,7 +445,7 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
   const write = actions.write;
   const version = d.version.trim();
   const code = d.code?.text ?? l.code;
-  const manifest: Manifest | undefined = d.code ? d.code.manifest : { services: l.services, grants: l.grants };
+  const manifest: Manifest | undefined = d.code ? d.code.manifest : { services: l.services, grants: l.grants, types: [] };
   // The same code at the current number changes the details only; anything else is a new version.
   const details = code === l.code && version === l.version;
   const repeated = !details && a.versions.some((x) => x.version === version);

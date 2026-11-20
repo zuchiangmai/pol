@@ -17,6 +17,8 @@
 import { type AppContext, type Grants, PAGE_SERVICES, record, s } from "@pol/app-kit";
 import { plazaOf } from "./feed.ts";
 
+export { types } from "./types.ts";
+
 export const name = "plaza";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["plaza/show"] } };

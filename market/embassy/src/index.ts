@@ -24,6 +24,8 @@ import { INVITE_TYPE, ROLE_TYPE } from "@pol/zu";
 import { ASK_TYPE } from "./card.ts";
 import { embassyOf, KEYED, SECRET_TYPE } from "./embassy.ts";
 
+export { types } from "./types.ts";
+
 export const name = "embassy";
 // The city's keyed services, for a coordinator's 服务与密钥 (embassy.ts `keys`): absent where the host offers none.
 export const inject = { required: [...PAGE_SERVICES, "random", "data"], optional: KEYED } as const;

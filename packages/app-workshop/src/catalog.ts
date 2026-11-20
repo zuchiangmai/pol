@@ -14,7 +14,7 @@ export interface Shipped {
   /**
    * Every app the catalogue lists, by ID, its code read or not; undefined when the catalogue itself was not had (no
    * address, a refused request, not a list). An app pol published that it does not list goes from this device
-   * (ctx.apps.retire, zumind 0167).
+   * (ctx.apps.retire, zumind 0168).
    */
   readonly catalogued?: ReadonlySet<string>;
 }

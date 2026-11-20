@@ -1,0 +1,472 @@
+// @vitest-environment happy-dom
+//
+// Each identity screen, step and failure as the components draw it, under the
+// made-up data in screens/data.ts given as sources and actions: a change to
+// how a screen looks shows here, and its kept HTML is changed with it, on
+// purpose. A page is kept as its title and its body; a sheet or a card as
+// itself. The bar above a page is the city's row's (ui-city's factory
+// city.bar, asked with the seal and the page's name, as the last test here
+// checks); drawn here as with that row away, the plain bar, kept once
+// (page-bar.html). No spelling of the signing key is on any of them.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { RegistrationStatus } from "@pol/device";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { base64Encode, base64urlEncode, toHex } from "@pol/zu";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Asked, Giving, MakeFailure, NameCheck, Person, Receiving, RecoveryCheck } from "../src/model.ts";
+import { recoverModel } from "../src/recover.ts";
+import * as data from "./screens/data.ts";
+
+vi.hoisted(() => {
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+});
+
+const { CreatePage } = await import("../src/client/create.tsx");
+const { KeyPage } = await import("../src/client/key.tsx");
+const { ReceivePage, ScanPage } = await import("../src/client/receive.tsx");
+const { RecoverPage } = await import("../src/client/recover.tsx");
+const { GivePage, LinkPage } = await import("../src/client/give.tsx");
+const { LoginPage } = await import("../src/client/login.tsx");
+const { MeSheet } = await import("../src/client/me.tsx");
+const { SaveCard } = await import("../src/client/save-card.tsx");
+const { IdentitySection } = await import("../src/client/section.tsx");
+
+/** What the pages asked of the city's row's factories, in order: each one's name and props. */
+const asked: [string, unknown][] = [];
+
+afterEach(() => {
+  document.body.replaceChildren();
+  asked.length = 0;
+});
+
+const t = domain("pol-identity");
+const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
+const flush = async (n = 10): Promise<void> => {
+  for (let i = 0; i < n; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+const never = <T,>(): Promise<T> => new Promise<T>(() => {});
+
+const personOf = (held: typeof data.UNSAVED | undefined, name: string | null = data.NAME): Person | undefined =>
+  held && {
+    did: held.did,
+    name,
+    publicKey: data.PUBLIC_KEY,
+    recovery: held.rotation ? "unsaved" : held.saved !== undefined ? "saved" : "elsewhere",
+  };
+
+/** The standard kit as the page has it here: this city, the page at a key, opened from the desktop's link; the city reached unless `down`. */
+function kit(key: string | null = null, down = false) {
+  const standard = standardKit({
+    useLink: hookOf(down ? ("down" as const) : ("up" as const)),
+    useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident: true, roles: [] }),
+    usePanelInfo: hookOf({
+      activePanelId: key,
+      app: null,
+      rest: "",
+      missing: null,
+      path: "/",
+      search: "",
+      hash: "",
+      from: undefined,
+      move: 1,
+      moved: true,
+      y: 0,
+    }),
+    // The city's row away: each factory draws its fallback.
+    renderFactorySlot: (name, props, options) => {
+      asked.push([name, props]);
+      return options?.fallback ?? null;
+    },
+  });
+  // What `main` gives a page as its owner: the address after the page's own (none here).
+  return { ...standard, sub: "" };
+}
+/** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
+const words = {
+  kernel: domain("kernel"),
+  identity: domain("identity"),
+  hall: domain("hall"),
+  kiln: domain("kiln"),
+  health: domain("health"),
+  "pol-shell": domain("pol-shell"),
+};
+const chrome = { back: () => {}, words, need: () => {}, useRegistration: hookOf({ state: "registered" as const }) };
+
+/** Draws `node` in a box; `then` acts on it; what is kept is `pick` of the box (the page's title and body by default). */
+async function draw(
+  node: ReactNode,
+  then?: (box: HTMLElement) => Promise<void> | void,
+  pick: (box: HTMLElement) => string = page,
+): Promise<string> {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  await act(async () => root.render(node));
+  await act(async () => flush());
+  if (then) await act(async () => then(box));
+  await act(async () => flush());
+  const html = lines(pick(box));
+  act(() => root.unmount());
+  return html;
+}
+/** A page as kept: its title, and its body. */
+const page = (box: HTMLElement): string =>
+  `<section class="v2page"><h1>${box.querySelector(".v2bar h1")?.textContent ?? ""}</h1><div class="body">${box.querySelector(".body")?.innerHTML ?? ""}</div></section>`;
+const bar = (box: HTMLElement): string => box.querySelector(".v2bar")?.outerHTML ?? "";
+const sheet = (): string => document.querySelector(".ui-sheet")?.outerHTML ?? "";
+const inner = (box: HTMLElement): string => box.innerHTML;
+
+const press = (root: ParentNode, label: string): void => {
+  const button = [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  if (!button) throw new Error(`no button ${label}`);
+  button.click();
+};
+const submit = (root: ParentNode): void => {
+  root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+};
+/** Types into a field React holds, as a person would. */
+function typeInto(input: HTMLInputElement | null, value: string): void {
+  if (!input) throw new Error("no field");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+const fill = (root: ParentNode, selector: string, value: string): void => {
+  (root.querySelector(selector) as HTMLInputElement).value = value;
+};
+
+// ---- the pages
+
+function create(over: { held?: boolean; check?: NameCheck; make?: () => Promise<string>; down?: boolean } = {}): ReactNode {
+  return (
+    <CreatePage
+      {...kit(null, over.down)}
+      {...chrome}
+      usePerson={hookOf(over.held ? personOf(data.UNSAVED) : undefined)}
+      useReady={hookOf(true)}
+      isHandle={(name: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)}
+      check={async () => over.check ?? "free"}
+      make={over.make ?? (() => never())}
+      t={t}
+    />
+  );
+}
+const typed = (name: string) => async (box: HTMLElement) => {
+  typeInto(box.querySelector("input"), name);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await flush();
+};
+const sent = (name: string) => async (box: HTMLElement) => {
+  await typed(name)(box);
+  submit(box);
+  await flush();
+};
+const failed = (failure: MakeFailure) => () => Promise.reject(Object.assign(new Error(failure.why), failure));
+
+function key(over: { copy?: boolean; confirm?: (typed: string) => Promise<RecoveryCheck> } = {}): ReactNode {
+  return (
+    <KeyPage
+      {...kit()}
+      {...chrome}
+      usePerson={hookOf(personOf(data.UNSAVED))}
+      useReady={hookOf(true)}
+      recoveryKey={() => data.KEY}
+      confirm={over.confirm ?? (async (typed: string) => (typed.trim() === "" ? "empty" : "no-match"))}
+      done={() => {}}
+      copy={async () => over.copy ?? true}
+      paste={async () => undefined}
+      t={t}
+    />
+  );
+}
+
+const NOW = Date.UTC(2026, 10, 18);
+function scan(at: Receiving, said = ""): ReactNode {
+  return (
+    <ScanPage
+      {...kit()}
+      {...chrome}
+      useReceiving={hookOf(at)}
+      useSaid={hookOf(said)}
+      again={() => {}}
+      yes={async () => true}
+      no={() => {}}
+      copy={async () => true}
+      now={() => NOW}
+      t={t}
+    />
+  );
+}
+const compare = (over: Partial<Extract<Receiving, { step: "compare" }>> = {}): Receiving => ({
+  step: "compare",
+  number: data.NUMBER,
+  did: data.DID,
+  replaces: false,
+  taking: false,
+  refused: false,
+  ...over,
+});
+
+const recover = recoverModel({ log: never, submit: never, resolveName: never, keep: never });
+function recovering(then: () => Promise<void>, down = false): ReactNode {
+  return <RecoverPage {...kit(null, down)} {...chrome} check={recover.check} recover={then} t={t} />;
+}
+const recoverWith = (account: string, key: string) => (box: HTMLElement) => {
+  fill(box, 'input[type="text"]', account);
+  fill(box, 'input[type="password"]', key);
+  submit(box);
+};
+
+function giving(
+  at: Giving,
+  over: { said?: string; take?: (code: string) => boolean; lens?: (onCode: (code: string) => void) => void } = {},
+) {
+  const face = {
+    ...chrome,
+    useGiving: hookOf(at),
+    useSaid: hookOf(over.said ?? ""),
+    useReady: hookOf(true),
+    take: over.take ?? (() => true),
+    allow: async () => {},
+    cancel: () => {},
+    lens: (_box: HTMLElement, onCode: (code: string) => void) => {
+      over.lens?.(onCode);
+      return () => {};
+    },
+    appName: () => undefined,
+    t,
+  };
+  return { give: <GivePage {...kit()} {...face} />, link: <LinkPage {...kit()} {...face} /> };
+}
+const confirmAt = (name: string | undefined, city: string | undefined): Giving => ({
+  step: "confirm",
+  name,
+  city,
+  site: "city.test",
+  sending: false,
+});
+
+const login = (at: Asked): ReactNode => <LoginPage {...kit()} {...chrome} useAsked={hookOf(at)} give={() => {}} refuse={() => {}} t={t} />;
+
+// ---- over the page
+
+const me = (person: Person | undefined, state: RegistrationStatus["state"] = "registered"): ReactNode => (
+  <MeSheet
+    {...kit()}
+    usePerson={hookOf(person)}
+    useOpen={hookOf(true)}
+    useRegistration={hookOf({ state })}
+    close={() => {}}
+    words={words}
+    t={t}
+  />
+);
+
+const card = (): ReactNode => (
+  <SaveCard
+    {...kit("shell.home")}
+    words={words}
+    usePerson={hookOf(personOf(data.UNSAVED))}
+    recoveryKey={() => data.KEY}
+    confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
+    t={t}
+  />
+);
+const cardBox = (box: HTMLElement): string => box.querySelector(".save-remind")?.outerHTML ?? "";
+
+// ---- 设置's 身份
+
+function section(person: Person | undefined, sub = "", refusal?: string, state: RegistrationStatus["state"] = "registered"): ReactNode {
+  return (
+    <IdentitySection
+      {...kit()}
+      usePerson={hookOf(person)}
+      useRegistration={hookOf({ state })}
+      need={() => {}}
+      recoveryKey={() => (person?.recovery === "unsaved" ? data.KEY : undefined)}
+      confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
+      signOutRefusal={() => refusal}
+      signOut={async () => undefined}
+      copy={async () => true}
+      remember={() => {}}
+      garden={() => {}}
+      section="me"
+      place="pane"
+      sub={sub}
+      home="/settings/hall"
+      t={t}
+    />
+  );
+}
+
+const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
+  // The bar every identity page stands under.
+  "page-bar": () => draw(create(), undefined, bar),
+  // 新建身份
+  new: () => draw(create()),
+  "new-continue": () => draw(create({ held: true })),
+  "new-bad": () => draw(create(), typed("A!")),
+  "new-taken": () => draw(create({ check: "taken" }), typed(data.NAME)),
+  "new-free": () => draw(create(), typed(data.NAME)),
+  "new-making": () => draw(create(), sent(data.NAME)),
+  "new-failed": () => draw(create({ make: failed({ made: false, word: undefined, why: data.WHY }) }), sent(data.NAME)),
+  "new-refused": () => draw(create({ make: failed({ made: true, word: "deny", why: "deny" }) }), sent(data.NAME)),
+  "new-offline": () => draw(create({ check: "unknown", down: true }), typed(data.NAME)),
+  // 恢复密钥
+  "key-learn": () => draw(key()),
+  "key-record": () => draw(key(), (box) => press(box, "查看恢复密钥")),
+  "key-copied": () =>
+    draw(key(), async (box) => {
+      press(box, "查看恢复密钥");
+      await flush();
+      press(box, "复制到剪贴板");
+    }),
+  "key-check": () =>
+    draw(key(), async (box) => {
+      press(box, "查看恢复密钥");
+      await flush();
+      press(box, "下一步");
+    }),
+  "key-check-empty": () =>
+    draw(key(), async (box) => {
+      press(box, "查看恢复密钥");
+      await flush();
+      press(box, "下一步");
+      await flush();
+      submit(box);
+    }),
+  "key-check-wrong": () =>
+    draw(key(), async (box) => {
+      press(box, "查看恢复密钥");
+      await flush();
+      press(box, "下一步");
+      await flush();
+      fill(box, 'input[type="password"][autocomplete="current-password"]', "p256:wrong");
+      submit(box);
+    }),
+  // 登录
+  receive: () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(true)} t={t} />),
+  "receive-plain": () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(false)} t={t} />),
+  "receive-offline": () => draw(<ReceivePage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} t={t} />),
+  // 用手机扫码登录
+  scan: () => draw(scan({ step: "code", url: data.CODE, until: NOW + 5 * 60_000 })),
+  "scan-expired": () => draw(scan({ step: "expired" })),
+  "scan-unreadable": () => draw(scan({ step: "unreadable" })),
+  "scan-compare": () => draw(scan(compare({ replaces: true }))),
+  "scan-compare-same": () => draw(scan(compare())),
+  "scan-cancelled": () => draw(scan({ step: "cancelled" })),
+  "scan-failed": () => draw(scan(compare({ taking: true }), data.WHY)),
+  "scan-refused": () => draw(scan(compare({ taking: true, refused: true }))),
+  // 用恢复密钥登录
+  recover: () => draw(recovering(never)),
+  "recover-offline": () => draw(recovering(never, true)),
+  "recover-no-key": () => draw(recovering(never), recoverWith("", "")),
+  "recover-bad-key": () => draw(recovering(never), recoverWith("", "p256:wrong")),
+  "recover-no-account": () => draw(recovering(never), recoverWith("", data.KEY)),
+  "recover-busy": () => draw(recovering(never), recoverWith(data.DID, data.KEY)),
+  "recover-failed": () =>
+    draw(
+      recovering(async () => Promise.reject(new TypeError(data.WHY))),
+      recoverWith(data.DID, data.KEY),
+    ),
+  // 连接新设备：取景框
+  give: () => draw(giving({ step: "scan" }).give),
+  "give-invalid": () => {
+    let hit: (code: string) => void = () => {};
+    const lens = (onCode: (code: string) => void): void => {
+      hit = onCode;
+    };
+    return draw(giving({ step: "scan" }, { take: () => false, lens }).give, () => hit(`${data.HOST}/somewhere`));
+  },
+  "give-confirm": () => draw(giving(confirmAt(data.NAME, data.CITY_NAME)).give),
+  "give-confirm-plain": () => draw(giving(confirmAt(undefined, undefined)).give),
+  "give-sent": () => draw(giving({ step: "sent", number: data.NUMBER }).give),
+  "give-used": () => draw(giving({ step: "used" }).give),
+  "give-failed": () => draw(giving({ step: "failed", why: data.WHY, answered: true }).give),
+  // 连接新设备：手机相机打开的 /link
+  "link-cut": () => draw(giving({ step: "cut" }).link),
+  "link-none": () => draw(giving({ step: "none" }).link),
+  "link-confirm": () => draw(giving(confirmAt(data.NAME, data.CITY_NAME)).link),
+  "link-failed": () => draw(giving({ step: "failed", why: data.WHY, answered: false }).link),
+  // 登录的弹出页
+  "login-alone": () => draw(login({ step: "alone" })),
+  "login-none": () => draw(login({ step: "none" })),
+  "login-waiting": () => draw(login({ step: "waiting" })),
+  "login-asked": () => draw(login({ step: "asked", origin: data.OTHER_SITE, did: data.DID })),
+  // 「我」的弹纸
+  me: () => draw(me(personOf(data.SAVED)), undefined, sheet),
+  "me-unsaved": () => draw(me(personOf(data.UNSAVED)), undefined, sheet),
+  "me-unnamed": () => draw(me(personOf(data.SAVED, null)), undefined, sheet),
+  // The directory lacks the identity: 身份未注册 under the name.
+  "me-unregistered": () => draw(me(personOf(data.SAVED), "unregistered"), undefined, sheet),
+  // 保存恢复密钥的卡片
+  card: () => draw(card(), undefined, cardBox),
+  "card-shown": () => draw(card(), (box) => press(box, "显示"), cardBox),
+  "card-back": () => draw(card(), (box) => press(box, "我已保存"), cardBox),
+  "card-wrong": () =>
+    draw(
+      card(),
+      async (box) => {
+        press(box, "我已保存");
+        await flush();
+        fill(box, 'input[type="password"]', "abcdef");
+        submit(box);
+      },
+      cardBox,
+    ),
+  // 设置里的「身份」
+  section: () => draw(section(personOf(data.UNSAVED)), undefined, inner),
+  "section-saved": () => draw(section(personOf(data.SAVED)), undefined, inner),
+  "section-elsewhere": () => draw(section(personOf(data.ELSEWHERE)), undefined, inner),
+  // The directory lacks the identity: PLC 注册 · 未注册 under the person's card.
+  "section-unregistered": () => draw(section(personOf(data.SAVED), "", undefined, "unregistered"), undefined, inner),
+  "section-none": () => draw(section(undefined), undefined, inner),
+  "section-leaving": () => draw(section(personOf(data.SAVED)), (box) => press(box, "从本机退出…"), inner),
+  "section-refused": () =>
+    draw(section(personOf(data.UNSAVED), "", "本机未保存恢复密钥，请勿从本机退出"), (box) => press(box, "从本机退出…"), inner),
+  "section-key": () => draw(section(personOf(data.UNSAVED), "key"), undefined, inner),
+  "section-key-shown": () => draw(section(personOf(data.UNSAVED), "key"), (box) => press(box, "显示恢复密钥"), inner),
+  "section-key-saved": () => draw(section(personOf(data.SAVED), "key"), undefined, inner),
+  "section-key-elsewhere": () => draw(section(personOf(data.ELSEWHERE), "key"), undefined, inner),
+  "section-check": () => draw(section(personOf(data.UNSAVED), "key/check"), undefined, inner),
+  "section-check-wrong": () =>
+    draw(
+      section(personOf(data.UNSAVED), "key/check"),
+      (box) => {
+        fill(box, 'input[type="password"]', "p256:wrong");
+        submit(box);
+      },
+      inner,
+    ),
+};
+
+/** The signing key in its usual spellings: none is on any screen. */
+const SPELLINGS = [toHex(data.SECRET), base64Encode(data.SECRET), base64urlEncode(data.SECRET)];
+
+for (const [name, drawn] of Object.entries(SCREENS)) {
+  test(`the identity screen ${name} is as kept, with no spelling of the signing key`, async () => {
+    const html = await drawn();
+    for (const spelled of SPELLINGS) expect(html).not.toContain(spelled);
+    if (process.env.KEEP_SCREENS) (await import("node:fs")).writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), html);
+    expect(html).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
+  });
+}
+
+test("every identity page stands under the city's bar, with the seal and the page's name, and the city's line", async () => {
+  const pages = ["new", "key-learn", "receive", "scan", "recover", "give", "link-confirm", "login-alone"];
+  for (const name of pages) {
+    asked.length = 0;
+    const html = (await SCREENS[name]?.()) ?? "";
+    const title = /<h1>(.*?)<\/h1>/.exec(html)?.[1];
+    expect(title, name).toBeTruthy();
+    expect(asked, name).toEqual([
+      ["city.bar", { title, picture: { art: "seal" } }],
+      ["city.line", {}],
+    ]);
+  }
+});

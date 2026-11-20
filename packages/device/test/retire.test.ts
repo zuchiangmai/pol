@@ -1,4 +1,4 @@
-// The apps pol no longer ships (apps.ts retire, zumind 0167). pol's catalogue,
+// The apps pol no longer ships (apps.ts retire, zumind 0168). pol's catalogue,
 // as the page serves it, stops listing an app pol published (友人 and 睡眠 on
 // 2026-11-21, then 黑客松, 助手 and 播客); a device that has it, as a city default or as the person's
 // choice, takes it off when the workshop next reads the catalogue: its row and

@@ -1,7 +1,6 @@
-/* What one record waits for, said on that record, and the buttons still marked `net`, by how the way to the city
-   stands (<html data-link>, data-held, which packages/client/ui-city keeps). The city's own parts have their styles
-   in that package (src/client/city.css). The rules here go once what they style reads useLink: @pol/ui-kit's Unsent,
-   and the buttons marked `net` (app-kit's data trees, ui-identity). */
+/* What one record waits for, said on that record (@pol/ui-kit's Unsent), by how the way to the city stands
+   (<html data-link>, data-held, which packages/client/ui-city keeps). The city's own parts have their styles in that
+   package (src/client/city.css). These rules go once Unsent reads useLink. */
 
 /* ---- what one record waits for, said on that record ---- */
 /* A record written here that the city has not kept yet: 未发送 while the city cannot be reached or the queue is held
@@ -29,17 +28,4 @@ html[data-held] .unsent .on {
   font-weight: 600;
   white-space: nowrap;
   color: #a34a25;
-}
-
-/* ---- a button that needs the city's answer (class `net`): while the city cannot be reached it says so and is not pressed ---- */
-html[data-link="down"] .net {
-  pointer-events: none;
-  background: var(--ui-soft);
-  color: var(--ui-muted);
-  border-color: transparent;
-  box-shadow: none;
-  cursor: default;
-}
-html[data-link="down"] .net::after {
-  content: " · 要联网";
 }

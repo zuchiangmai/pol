@@ -30,6 +30,8 @@ import {
 } from "@pol/app-kit";
 import { healthOf, SIGNED } from "./space.ts";
 
+export { types } from "./types.ts";
+
 export const name = "health";
 export const inject = [...PAGE_SERVICES, "data", "random", "keys"] as const;
 export const grants: Grants = {

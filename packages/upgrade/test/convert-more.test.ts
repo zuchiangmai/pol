@@ -76,27 +76,19 @@ test("only a like is a lean: one taken back, or a lean V0.2 counts as none, is n
   expect(of("live/lean").map((c) => c.from[0])).toEqual([ids.up]);
 });
 
-test("a host's marks come over as they were; the ones that hide are live/hide too", () => {
-  expect(
-    of("live/mark")
-      .map((c) => c.body.to)
-      .sort(),
-  ).toEqual(["done", "merge"]);
+test("a host's marks: one that hides is live/hide, one that says answered is live/answer", () => {
   expect(of("live/hide").map((c) => c.from[0])).toEqual([ids["mark-merge"]]);
+  expect(of("live/answer").map((c) => c.from[0])).toEqual([ids["mark-done"]]);
+  expect(of("live/mark")).toEqual([]);
 });
 
 test("a number that is no integer is written as text, and said", () => {
-  const [stage] = of("live/stage");
-  expect(stage?.body.on).toBe("1.5");
-  expect((stage?.body.v02 as { cut?: string[] } | undefined)?.cut).toEqual(["numbers"]);
   const cut = new Set<string>();
   expect(zuValue({ a: [1, 2.5, "x", null] }, cut)).toEqual({ a: [1, "2.5", "x", null] });
   expect([...cut]).toEqual(["numbers"]);
 });
 
-test("the city's history is this city's only: its founding and what names it, not another V0.2 city's", () => {
-  expect(of("polis/found").map((c) => c.from[0])).toEqual([city]);
-  expect(of("polis/join").map((c) => c.from[0])).toEqual([ids.join]);
-  expect(of("polis/join")[0]?.body.v02).toMatchObject({ links: [city] });
+test("what nothing in V0.3 reads stays in the archive: the city's history and the early live room are not carried", () => {
+  for (const type of ["polis/found", "polis/join", "live/stage"]) expect(of(type)).toEqual([]);
   expect(done.some((c) => c.from.includes(other))).toBe(false);
 });

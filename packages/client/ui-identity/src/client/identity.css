@@ -1,0 +1,377 @@
+/* The identity pages (client/): the recovery key typed back, the QR code and the camera of 连接新设备, 「我」's
+   sheet and the card over the desktop. */
+
+/* An identity page fills the window, as the shell's pages do (desk.css .v2page); the page's narrow column is for
+   others. */
+#app:has(.pol-page .v2page) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v2page .id-status {
+  white-space: pre-line;
+}
+
+.id-field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 16px;
+}
+.id-warn {
+  color: #b42318;
+}
+
+/* The short number both devices show (V0.2: .k-code). */
+.id-code {
+  font: 600 34px / 1.1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  text-align: center;
+  margin: 12px 0;
+}
+
+/* A code is read dark on light, in either theme: the parts library's Qr paints in the box's colour. */
+.id-qr {
+  width: min(260px, 70vw);
+  margin: 14px auto;
+  background: #ffffff;
+  color: #0c1117;
+  border-radius: 20px;
+  padding: 12px;
+}
+.id-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* V0.2's viewfinder (packages/ui/src/v02/lib/ui.js `lens` draws into it). */
+.id-cam.cam {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: #0c1117;
+  border-radius: 18px;
+  overflow: hidden;
+  margin-top: 12px;
+  display: grid;
+  place-items: center;
+  max-width: 420px;
+}
+.id-cam.cam video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.id-cam.cam[data-state="idle"] video {
+  visibility: hidden;
+}
+.id-cam .cam-idle {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 0 20px;
+  text-align: center;
+  color: #e6edf3;
+}
+.id-cam.cam[data-state="on"] .cam-idle {
+  display: none;
+}
+.id-cam .cam-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0c1117;
+  font-weight: 600;
+  border: 0;
+}
+.id-cam .cam-go svg,
+.id-cam .cam-off svg,
+.id-cam .cam-flip svg {
+  width: 20px;
+  height: 20px;
+}
+.id-cam .cam-note,
+.id-cam .cam-say {
+  position: relative;
+  margin: 0;
+  font-size: 13px;
+  color: #c9d4de;
+}
+.id-cam .cam-off,
+.id-cam .cam-flip {
+  position: absolute;
+  inset-block-start: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(12, 17, 23, 0.6);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+.id-cam .cam-off {
+  inset-inline-end: 10px;
+}
+.id-cam .cam-flip {
+  inset-inline-end: 54px;
+}
+.id-cam.cam[data-state="idle"] .cam-off {
+  display: none;
+}
+
+/* 连接新设备 after Apple's patterns: one line under the code, the time it has left, which city and site, one hint. */
+.id-link .id-lead {
+  text-align: center;
+  margin: 4px 0 8px;
+}
+.id-left {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 10px;
+}
+.id-bar {
+  display: block;
+  width: 96px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.id-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 1s linear;
+}
+.id-rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 12px 0 16px;
+  background: var(--soft);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.id-rows dt,
+.id-rows dd {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.id-rows dt:first-of-type,
+.id-rows dd:first-of-type {
+  border-top: 0;
+}
+.id-rows dd {
+  text-align: end;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.id-hint {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.id-hint p {
+  margin: 4px 0 0;
+}
+
+/* 登录: two ways, side by side in a column, as Signal's 我可以用旧手机 / 我无法用旧手机; 新建身份 at the foot. */
+.id-choices {
+  display: grid;
+  gap: 10px;
+}
+.id-choice {
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised, #fff);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.id-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.id-choice b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.id-choice span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.id-foot.center {
+  justify-content: center;
+  color: var(--muted);
+}
+/* The three steps under the code, as Signal numbers them. */
+.id-steps {
+  margin: 4px 0 8px;
+  padding-inline-start: 22px;
+  display: grid;
+  gap: 4px;
+}
+/* The recovery key shown to be saved, and what it is saved with. */
+.id-key {
+  font: 500 15px / 1.5 var(--mono, ui-monospace, monospace);
+  word-break: break-all;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised, #fff);
+  user-select: all;
+}
+.id-stack {
+  display: grid;
+  gap: 10px;
+}
+.id-stack > .btn {
+  width: 100%;
+}
+.id-name-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised, #fff);
+  padding: 0 12px;
+}
+.id-name-field > span {
+  color: var(--muted);
+  font-size: 16px;
+}
+.id-name-field > input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  padding: 10px 0;
+  outline: none;
+}
+.id-name-field:focus-within {
+  border-color: var(--accent);
+}
+.id-ok {
+  color: var(--ok, #3e7b3b);
+}
+.id-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 18px 0 0;
+}
+.id-foot .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  height: auto;
+  color: var(--soft-ink, var(--accent));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* Each screen of 连接新设备 reads like one of Apple's alerts: the title and its line centred, the buttons
+   sharing the width, the one that goes on at the right. */
+.id-link > h2,
+.id-link > p.muted,
+.id-link > p.mono,
+.id-link > .id-lead {
+  text-align: center;
+}
+.id-link > .row {
+  display: flex;
+  gap: 10px;
+}
+.id-link > .row > .btn {
+  flex: 1 1 0;
+}
+
+/* 「我」's sheet under the avatar (me.tsx), the parts library's sheet: the person, then the rows. */
+.ui-sheet.me-sheet {
+  display: grid;
+  gap: 14px;
+}
+.me-sheet-card,
+.me-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+  color: inherit;
+  text-decoration: none;
+}
+.me-sheet-card > span {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.me-sheet-card b {
+  font-size: 18px;
+}
+.me-sheet-card span span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.me-sheet-card span span.me-unregistered {
+  color: var(--danger);
+  font-weight: 600;
+}
+.me-sheet-card i,
+.me-sheet-row i {
+  margin-left: auto;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 20px;
+}
+.me-sheet-save {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.me-sheet-save p {
+  margin: 0 0 6px;
+  color: var(--muted);
+}
+.me-sheet-rows {
+  display: grid;
+  gap: 1px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.me-sheet-rows .me-sheet-row {
+  border-radius: 0;
+  min-height: 44px;
+  padding-block: 0;
+}
+/* A row's picture before its word, in the word's colour (设置, 连接新设备). */
+.me-sheet-row > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}

@@ -15,6 +15,8 @@
 import { type AppContext, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { eventsOf, MARKS, OPTIONAL, PREF } from "./api.ts";
 
+export { types } from "./types.ts";
+
 export const name = "events";
 // Link cards, place suggestions and Social Layer are the city's, and only some of the page needs them.
 // `keys` signs door tickets, which are never written (app-kit/ticket.ts).

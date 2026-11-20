@@ -2,9 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.4 — 2026-11-21
+## 0.1.5 — 2026-11-21
 
 - `avatar-art.ts` 的注释不再指 `packages/ui` 已删的 `card-core.ts`，改指园地自己的 `Avatar`（`market/garden/src/model.ts`）。只改注释。
+
+## 0.1.4 — 2026-11-21
+
+- `page-bar.css` 的注释不再提手写的页的盒子（`.dom-page`）：过渡组件 `DomPage` 已删，规则不变。
 
 ## 0.1.3 — 2026-11-21
 

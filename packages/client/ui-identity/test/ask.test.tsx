@@ -30,6 +30,16 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** V0.2's domains the row says beside its own, as it binds them (client/index.ts). */
+const words = {
+  kernel: domain("kernel"),
+  identity: domain("identity"),
+  hall: domain("hall"),
+  kiln: domain("kiln"),
+  health: domain("health"),
+  "pol-shell": domain("pol-shell"),
+};
+
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 
 test("the sheet's screen is as kept: the welcome's words, 登录 and 新建身份, and a way to close it", async () => {
@@ -39,7 +49,15 @@ test("the sheet's screen is as kept: the welcome's words, 登录 and 新建身�
   const nothing = (): void => {};
   await act(async () =>
     root.render(
-      <AskIdentity {...standardKit()} useAsking={hookOf(true)} make={nothing} login={nothing} close={nothing} t={domain("pol-shell")} />,
+      <AskIdentity
+        {...standardKit()}
+        useAsking={hookOf(true)}
+        make={nothing}
+        login={nothing}
+        close={nothing}
+        words={words}
+        t={domain("pol-identity")}
+      />,
     ),
   );
   // The sheet is drawn in its own layer at the end of the body (ui-kit's Sheet).
@@ -63,7 +81,7 @@ async function page(): Promise<{ root: Context; ask: Context; asked: () => Promi
     inject: ["slots", "layout"],
     apply(ctx: Context) {
       ask = ctx;
-      askWhenNeeded(ctx);
+      askWhenNeeded(ctx, words);
     },
   });
   return { root, ask, asked: () => root.bail("store/no-identity", "pol/note") };

@@ -2,9 +2,13 @@
 
 这个包自己管版本，和别的包无关。
 
-## 0.1.36 — 2026-11-21
+## 0.1.37 — 2026-11-21
 
 - 升级的引导成了自己的界面插件，照 DeepSeek Harness 的插件提供对象层服务的做法：这一行把 `guide` 提供成服务 `model.upgrade`（`guide.ts` 的 `GuideModel`、`guideModel`：快照是源 `guide`，加 `readKey`、`begin`、`setName`），`src/client/index.ts` 导出 `inject`、`apply`，把页登记进 `main`，键照旧是 `upgrade`（`GUIDE` 搬进 `guide.ts`，`device.ts` 照旧导出）。页拿钩子 `useGuide`、三个动作、标准的 `go(地址)` 和 `sub`；外面照旧包 V0.2 的盒子 `.ui-root.v02`，换语言整个重画。不再经 `ctx.views.show` 交给 React 层，不再拿 `os`，`use-guide.ts`（自己用 `useSyncExternalStore` 订阅）删掉，豁免表少两行。去的地址照旧（`/`、`/new/key`、`/receive`、`/receive/scan`、`/recover`、`/upgrade`、`/upgrade/key`），只是直接写外壳的地址，不再经旧地址换算。测试跟着改：`test/client/fake.ts` 的 `propsOf` 把假的引导做成登记给的那几样；组合测试等界面插件起来。
+
+## 0.1.36 — 2026-11-21
+
+- 旧城只转 V0.3 里有东西读的（zumind 0168）：治理和身份的旧记录、旧邀请、被删掉的活动、早期现场玩法、议程进度、自己签到、门口网站、旧应用包不再转，留在封存里。改名：`tape/translation`、`tape/speaker`、`tape/turn`、`arc/question`，现场的标记拆成 `live/hide`、`live/answer`。个人索引不带；`me/box` 的格子叫 `people`、`own`。
 
 ## 0.1.35 — 2026-11-21
 

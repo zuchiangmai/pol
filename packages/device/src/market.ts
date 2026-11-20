@@ -321,6 +321,8 @@ export function codeCid(code: string): string {
 export interface Manifest {
   readonly services: readonly string[];
   readonly grants: Readonly<Record<string, unknown>>;
+  /** The record types the app declares as its own (packages/app-kit types.ts, zumind 0168): each a type and what it is called. */
+  readonly types: readonly { readonly type: string; readonly word: string; readonly reach: string; readonly growth: string }[];
 }
 
 export class ManifestError extends Error {
@@ -336,15 +338,24 @@ export function manifestOf(code: string): Manifest {
     throw new ManifestError(err instanceof Error ? err.message : String(err));
   }
   // A plugin is a function, or an object with apply (as the compartment's facade takes them).
-  const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown } | null;
+  const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown; types?: unknown } | null;
   const isPlugin = typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function");
   if (!isPlugin || plugin === null) throw new ManifestError("the bundle does not export a plugin");
   const old = outdated(plugin.inject);
   if (old !== undefined) throw new ManifestError(`the bundle ${old}`);
   const grants = plugin.grants ?? {};
   if (grants === null || typeof grants !== "object" || Array.isArray(grants)) throw new ManifestError("grants is not an object");
+  const declared: unknown = plugin.types ?? [];
+  if (!Array.isArray(declared)) throw new ManifestError("types is not a list");
+  const types = (JSON.parse(JSON.stringify(declared)) as unknown[]).map((d) => {
+    const x = (d ?? {}) as Record<string, unknown>;
+    if (typeof x.type !== "string" || typeof x.word !== "string" || typeof x.reach !== "string" || typeof x.growth !== "string") {
+      throw new ManifestError("a declared type needs type, word, reach and growth");
+    }
+    return { ...x, type: x.type, word: x.word, reach: x.reach, growth: x.growth };
+  });
   // A plain copy: what the compartment made stays there.
-  return { services: servicesOf(plugin.inject), grants: JSON.parse(JSON.stringify(grants)) as Record<string, unknown> };
+  return { services: servicesOf(plugin.inject), grants: JSON.parse(JSON.stringify(grants)) as Record<string, unknown>, types };
 }
 
 /**

@@ -1,5 +1,9 @@
 # 在地传输
 
+## 0.1.7 — 2026-11-21
+
+- 声明自己的记录类型（`src/types.ts`，zumind 0168）。
+
 ## 0.1.6 — 2026-11-20
 
 - 照 dsh 式重写成两面的包：模型（`src/model.ts`、`src/history.ts`：收发记录是源 `history`，动作 `note`、`open`）和界面插件（`src/client/`，登记进 `main`，键 `local`）。页面是只拿 props 的 `.tsx`；挂上同网、口令和定位、读挑的文件、存收到的文件、复制都在插件的 `apply` 里（`src/client/nearby.ts`），交给页面一个源 `nearby` 和几个动作；写文字的弹纸改用部件库的 `Sheet`。删掉 `definePage` 数据页。每一屏的 HTML 和原来逐字相同（`test/screens/`）。

@@ -32,6 +32,16 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** V0.2's domains the row says beside its own, as it binds them (client/index.ts). */
+const words = {
+  kernel: domain("kernel"),
+  identity: domain("identity"),
+  hall: domain("hall"),
+  kiln: domain("kiln"),
+  health: domain("health"),
+  "pol-shell": domain("pol-shell"),
+};
+
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 const KEY = recoveryText({ curve: "p256", secret: randomRotationSecret("p256") });
 
@@ -43,7 +53,14 @@ test("the sheet's screen is as kept: one line of what is wrong, the recovery key
   const open: Registering = { open: true, busy: false, error: undefined, did: "did:zu:ewvi7nxzyoun6zhxrhs64oiz" };
   await act(async () =>
     root.render(
-      <RegisterAgain {...standardKit()} useRegistering={hookOf(open)} register={nothing} later={nothing} t={domain("pol-shell")} />,
+      <RegisterAgain
+        {...standardKit()}
+        useRegistering={hookOf(open)}
+        register={nothing}
+        later={nothing}
+        words={words}
+        t={domain("pol-identity")}
+      />,
     ),
   );
   // The sheet is drawn in its own layer at the end of the body (ui-kit's Sheet). React's ids differ from run to run.
@@ -106,7 +123,7 @@ async function page(state: RegistrationState = "unregistered"): Promise<{ root: 
     inject: ["slots", "registration"],
     apply(ctx: Context) {
       row = ctx;
-      registerWhenMissing(ctx);
+      registerWhenMissing(ctx, words);
     },
   });
   return { root, row, kernel };

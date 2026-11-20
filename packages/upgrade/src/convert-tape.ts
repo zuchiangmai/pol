@@ -13,12 +13,12 @@
 //   cap           the take's key for live captions (nothing reads it in V0.3).
 // Speaker names, translations by sentence and a slide deck's page turns are
 // records of their own, of V0.2's types (zumind 0166):
-//   tape/who      { take, sp, name }: what one speaker of the take is called;
+//   tape/speaker  { take, sp, name }: what one speaker of the take is called;
 //                 the recorder's, the newest for each speaker;
-//   tape/tr       { take, lang, segs: [{ of, t, text }] }: one language's
+//   tape/translation { take, lang, segs: [{ of, t, text }] }: one language's
 //                 sentences, each at the moment of the sentence it translates;
 //                 by whoever may fill the transcript in (mayFill), as V0.2 read it;
-//   tape/flip     { take, deck, src, flips: [[t, page]], end }: when the
+//   tape/turn     { take, deck, src, flips: [[t, page]], end }: when the
 //                 deck (arc/deck) turned to which page over the take.
 // Each V0.2 tape/text that still shows sentences becomes one tape/text, so the
 // transcript V0.2 displayed is the union of them. A take V0.2 put into the
@@ -33,7 +33,7 @@
 // (zumind 0166), by the same rules:
 //   arc/deck      { title, take?, pages, files: [{ cid, name?, size, type, blob? }],
 //                 cover?, event?, sharer? }: a deck's pages as files, the take it goes with;
-//   arc/qa        { title, text, ups, done, event? }: a question asked live, its
+//   arc/question  { title, text, ups, done, event? }: a question asked live, its
 //                 upvotes and whether it was answered.
 
 import { base64Decode, sha256, toHex, type ValueMap } from "@pol/zu";
@@ -414,7 +414,7 @@ export function carryTapesAndFiles(c: Carrying): void {
     for (const [sp, r] of [...whos].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const whoCut = new Set<string>();
       const name = text(bodyOf(r).name, 40, "name", whoCut);
-      c.add(r, by, "tape/who", `${takeKey}-who-${sp}`, { take: takeRef, sp, name, v02: provenance(r, whoCut) });
+      c.add(r, by, "tape/speaker", `${takeKey}-speaker-${sp}`, { take: takeRef, sp, name, v02: provenance(r, whoCut) });
     }
 
     // Translations by sentence, as V0.2 kept them: one record a V0.2 record, split where it would not fit.
@@ -443,7 +443,7 @@ export function carryTapesAndFiles(c: Carrying): void {
       }
       chunks.forEach((segsOf, i) => {
         const key = i === 0 ? keyOf(r.id) : `${keyOf(r.id)}-${i + 1}`;
-        c.add(r, r.author as string, "tape/tr", key, { take: takeRef, lang, segs: segsOf, v02: provenance(r, new Set()) });
+        c.add(r, r.author as string, "tape/translation", key, { take: takeRef, lang, segs: segsOf, v02: provenance(r, new Set()) });
       });
     }
 
@@ -466,7 +466,7 @@ export function carryTapesAndFiles(c: Carrying): void {
       const end = num(b.end);
       if (end !== undefined) body.end = Math.round(end);
       body.v02 = provenance(r, flipCut);
-      c.add(r, r.author as string, "tape/flip", keyOf(r.id), body);
+      c.add(r, r.author as string, "tape/turn", keyOf(r.id), body);
     }
 
     // The take in the archive: the note 录制 writes for a finished take.
@@ -542,7 +542,7 @@ export function carryTapesAndFiles(c: Carrying): void {
       const sharer = sharerOf(r, f.sharer, cut);
       if (sharer) body.sharer = sharer;
     } else {
-      type = "arc/qa";
+      type = "arc/question";
       body = {
         title: text(f.title, 200, "title", cut),
         text: text(f.body, 4000, "text", cut),

@@ -32,6 +32,24 @@ market/<短名>/
 | `kinds/events.ts`、`kinds/archive.ts` | 几个应用共用的记录种类：活动、报名、签到、审核；档案 |
 | `testing.ts` | 测试用的假设备：`start(app, {...})`，按按钮上的字点、按标签填 |
 
+## 声明类型
+
+应用定义的每一种记录类型，在 `src/types.ts` 里声明一行，从入口导出 `types`（zumind 0168，写法见 `packages/app-kit/src/types.ts`）：
+
+```ts
+export const types = declareTypes([
+  { type: "note/text", word: "笔记", reach: "public", growth: "event" },
+]);
+```
+
+- `word`：给人看的词，签名记录里按它分类。
+- `reach`：`public` 公开；`self` 只本人读（封好的）；`device` 只存在本机（`ctx.data`），不成记录。
+- `growth`：`state` 同一个位置只留最新的一条；`event` 发生一次记一条。能从记录算出来的东西不成记录。
+- 一种类型只归一个应用。要签别的应用的类型，在 `grants` 里写明；不用再声明。
+- 改格式：只加可选字段；意思变了开新类型；类型不改名。
+
+`npm run check:market` 卡住：被授权的类型没有应用声明、两个应用声明同一种、存在本机的没声明成 `device`，都不过。
+
 ## 规矩
 
 1. **隔间里没有** `fetch`、`document`、`crypto`、`Date.now()`、`Math.random()`。时间问 `ctx.clock`；要不可预测的字节（密文）在 `inject` 里加 `"random"`，问 `ctx.random.bytes(n)`；新记录的键用 `newKey(now, 一段文字)`。
