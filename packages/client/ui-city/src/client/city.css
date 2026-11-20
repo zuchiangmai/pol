@@ -148,8 +148,10 @@
 .city-sheet .ui-sheet-error {
   margin: 0;
 }
+/* Its buttons one under another, each the sheet's width: the main one first, 确定 the plain one under it. */
 .city-sheet .ui-sheet-actions {
   display: grid;
+  justify-content: stretch;
   gap: 4px;
   margin: 0;
 }
