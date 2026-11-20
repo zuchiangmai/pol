@@ -91,6 +91,9 @@ function stable(v: unknown): string {
 export function apply(ctx: Context, config: Config): void {
   const slot = sealedSlot(ctx, SLOT);
   const log = ctx.logger("roster");
+  /** The whole this page signed last, and whether the host turned it down as it was written (records.ts `commit`). */
+  let signed: string | undefined;
+  let refusedAtOnce = false;
 
   /** Takes what the person's other devices chose, then writes what this one holds beyond the newest version. */
   const settle = async (): Promise<void> => {
@@ -103,8 +106,21 @@ export function apply(ctx: Context, config: Config): void {
     await ctx.apps.adopt(all[config.part] ?? {});
     const mine = mergeChoices(all[config.part] ?? {}, ctx.apps.choices());
     if (Object.keys(mine).length > 0) all[config.part] = mine;
-    if (Object.keys(all).length === 0 || stable(all) === stable(versions[0] ?? {})) return;
-    await slot.write({ v: 1, apps: all as unknown as ValueMap });
+    const whole = stable(all);
+    if (Object.keys(all).length === 0 || whole === stable(versions[0] ?? {})) return;
+    // The host turned this same whole down: a version it refused answers no query, so without this the slot looks
+    // behind again and the same whole is signed again, every few seconds for as long as the host refuses. It goes
+    // again with the next choice made here, or when the page is opened again. "stale" asks for exactly that.
+    if (whole === signed && (refusedAtOnce || ((await slot.refused()) ?? "stale") !== "stale")) return;
+    signed = whole;
+    refusedAtOnce = false;
+    try {
+      await slot.write({ v: 1, apps: all as unknown as ValueMap });
+    } catch (err) {
+      const word = (err as { word?: unknown } | null)?.word;
+      refusedAtOnce = typeof word === "string" && word !== "stale";
+      throw err;
+    }
   };
 
   // One at a time, in order: a choice made while the last one is being written is written after it.

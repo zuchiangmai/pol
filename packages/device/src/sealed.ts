@@ -34,6 +34,11 @@ export interface Slot {
   write(value: ValueMap): Promise<void>;
   /** Calls `changed` when a sealed record of the person arrives or is written, for as long as the caller stays loaded. */
   watch(changed: () => void): () => void;
+  /**
+   * The host's word for the newest version written here, when it turned that version down and no version held here
+   * is newer; undefined otherwise. A version turned down answers no query (records.ts), so `read` does not show it.
+   */
+  refused(): Promise<string | undefined>;
 }
 
 function isMap(v: Value | undefined): v is ValueMap {
@@ -80,6 +85,21 @@ export function sealedSlot(ctx: Context, name: string): Slot {
     },
     watch(changed) {
       return ctx.store.watch({ type: SEALED_TYPE }, changed);
+    },
+    async refused() {
+      const at = await place();
+      const store = ctx.get("store");
+      if (!at || !store) return undefined;
+      let newest: { at: bigint; word: string } | undefined;
+      for (const { entry, word } of store.refused()) {
+        const h = entry.header;
+        if (h.by !== at.did || h.type !== SEALED_TYPE || h.key !== at.key || h.to !== undefined) continue;
+        if (!newest || BigInt(h.at) > newest.at) newest = { at: BigInt(h.at), word };
+      }
+      if (!newest) return undefined;
+      const since = newest.at;
+      const held = await store.query({ by: at.did, type: SEALED_TYPE, key: at.key, all: true });
+      return held.some((r) => BigInt(r.header.at) > since) ? undefined : newest.word;
     },
   };
 }

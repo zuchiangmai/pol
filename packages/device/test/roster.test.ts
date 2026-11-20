@@ -126,6 +126,39 @@ test("with no network a choice is made all the same; two devices that chose mean
   expect(await versions()).toBe(settled);
 });
 
+/** How many deliveries reached the host. */
+function deliveries(): { count: () => number; intercept: NonNullable<RigOptions["intercept"]> } {
+  let n = 0;
+  return {
+    count: () => n,
+    intercept: (call) => {
+      if (call === "POST zu-recs") n++;
+      return undefined;
+    },
+  };
+}
+
+for (const [when, sync] of [
+  ["at once", {}],
+  ["after the write has gone on", { settleMs: 0 }],
+] as const) {
+  test(`a version the host turns down ${when} is not signed again and again; the next choice is`, async () => {
+    const wire = deliveries();
+    r = await rig({ intercept: wire.intercept, sync, check: (h) => (h.type === SEALED_TYPE ? "bad" : undefined) });
+    const phone = await withRoster(r.device);
+
+    phone.choose(AIDE, on(T));
+    await vi.waitFor(() => expect(wire.count()).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(wire.count()).toBe(1);
+
+    phone.choose(NOTES, on(T + 1));
+    await vi.waitFor(() => expect(wire.count()).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(wire.count()).toBe(2);
+  });
+}
+
 test("a device on which the person chose nothing signs nothing", async () => {
   r = await rig();
   await withRoster(r.device);
