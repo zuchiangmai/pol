@@ -1,0 +1,129 @@
+// What Social Layer's parts share: its mark and the arrow out, where an
+// event stands on Social Layer, a button's work with the page kept from a
+// second press, and reading the layer for one city (a part given another
+// city draws nothing, as the app reads one).
+
+import { type ReactNode, useState } from "react";
+import type { SolaBind, SolaEvent, SolaLayer, SolaPicks, SolaRule, SolaStatus } from "../model.ts";
+import type { T } from "./face.ts";
+
+/** Social Layer's mark: a dark square, its colour the text's (no logo of theirs). */
+export function Mark({ size = 20 }: { readonly size?: number }): ReactNode {
+  return (
+    <span style={{ display: "contents" }}>
+      <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" style={{ flex: "none" }}>
+        <rect x="1" y="1" width="18" height="18" rx="4.5" fill="currentColor" />
+        <path d="M5 8.5 10 6l5 2.5-5 2.5z" style={{ fill: "var(--sl-in, #fff)" }} />
+        <path d="M5 11.5l5 2.5 5-2.5" fill="none" style={{ stroke: "var(--sl-in, #fff)" }} strokeWidth="1.4" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
+/** The arrow of a link that leaves for Social Layer. */
+export function Open(): ReactNode {
+  return (
+    <span style={{ display: "contents" }}>
+      <svg
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M7 17 17 7M9 7h8v8" />
+      </svg>
+    </span>
+  );
+}
+
+const NO_RULE: SolaRule = { rec: "", policy: "auto", kind: "other", venues: {}, names: {} };
+const NO_PICKS: SolaPicks = { host: null, city: null, venue: null, kind: null };
+
+/** Whether the layer was read for the city `cid`. */
+export const here = (l: SolaLayer, cid: string | undefined): boolean => cid !== undefined && l.city !== null && l.city.id === cid;
+export const bindOf = (l: SolaLayer, cid: string | undefined): SolaBind | null => (here(l, cid) ? l.bind : null);
+export const ruleOf = (l: SolaLayer, cid: string | undefined): SolaRule => (here(l, cid) ? l.rule : NO_RULE);
+export const statusAt = (l: SolaLayer, cid: string | undefined): SolaStatus | null => (here(l, cid) ? l.status : null);
+export const picksOf = (l: SolaLayer, e: SolaEvent): SolaPicks => l.picks.get(e.id) ?? NO_PICKS;
+/** Whether the person may review in `cid`: a coordinator or a curator. */
+export const reviews = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.reviewer;
+/** Whether the person is a coordinator of `cid`. */
+export const manages = (l: SolaLayer, cid: string | undefined): boolean => here(l, cid) && l.coordinator;
+/** Whether the person is the event's host: its own, or one taken in from Social Layer as a reviewer. */
+export const hosts = (l: SolaLayer, e: SolaEvent): boolean => l.me !== "" && (l.me === e.host || (e.src !== null && reviews(l, e.polis)));
+
+/** Where an event stands on Social Layer, as a tag says it. */
+export interface Standing {
+  readonly key: string;
+  readonly label: string;
+  readonly cls: string;
+  readonly url?: string;
+  readonly at?: number;
+  readonly why?: string;
+  readonly sent?: boolean;
+}
+
+/**
+ * Where an event stands on Social Layer: what was sent says it; one not sent is worked out from the records
+ * (waiting for review, the host or the city keeps it, queued). Null for one that does not go there at all.
+ */
+export function statusOf(l: SolaLayer, e: SolaEvent | undefined, t: T): Standing | null {
+  if (!e?.polis || e.src || e.scope !== "public" || !bindOf(l, e.polis)) return null;
+  const x = statusAt(l, e.polis)?.events[e.id];
+  const r = ruleOf(l, e.polis);
+  const p = picksOf(l, e);
+  const LABEL: Readonly<Record<string, readonly [string, string]>> = {
+    sent: [t("已发送"), "ok"],
+    queued: [t("排队中"), "soft"],
+    pending: [t("Social Layer 审核中"), "warn"],
+    unlisted: [t("已撤回"), ""],
+    cancelled: [t("Social Layer 上已取消"), ""],
+    failed: [t("发送失败"), "bad"],
+  };
+  const shown = x ? LABEL[x.state] : undefined;
+  if (x && shown) {
+    const why = x.why === "auth" ? t("连接已断开") : x.why === "later" ? t("稍后将重试") : x.said || t("Social Layer 拒绝接收");
+    return {
+      key: x.state,
+      label: shown[0],
+      cls: shown[1],
+      url: x.url || "",
+      at: x.at || 0,
+      why: x.state === "failed" || x.why === "later" ? why : "",
+      sent: x.state === "sent" || x.state === "pending",
+    };
+  }
+  if (e.state === "cancelled") return null;
+  if (p.host === false) return { key: "hostoff", label: t("主办不发送"), cls: "" };
+  if (r.policy === "off" || !(p.city ?? r.policy === "auto"))
+    return { key: "cityoff", label: t("不发送", { $ctx: "小标记：这一场不发到 Social Layer" }), cls: "" };
+  if (e.review !== "ok") return { key: "wait", label: t("待审核通过"), cls: "" };
+  return { key: "queued", label: t("排队中"), cls: "soft" };
+}
+
+/** A button's work: one at a time; what it throws is said at the foot of the page. */
+export function useRun(
+  toast: (text: string, bad?: boolean) => void,
+): readonly [(fn: () => Promise<unknown>) => () => Promise<void>, boolean] {
+  const [busy, setBusy] = useState(false);
+  const run = (fn: () => Promise<unknown>) => async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch (x) {
+      toast(said(x), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return [run, busy] as const;
+}
+
+/** What an action threw, as the person reads it (the plugin said it in their words). */
+export const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
