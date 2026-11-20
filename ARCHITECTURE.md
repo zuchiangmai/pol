@@ -248,13 +248,14 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 
 ### 城的服务
 
-能力 5 到 7 落在主机上：六种服务，各是 `pol-host` 里的一行（`packages/host/src/plugins/`），默认关，城的 patch 打开哪一行，就加载哪一种（`{ op: "disabled", id: "ai", disabled: false }`）。每一种都经 `zu-svc` 列出、调用，只为配置里的 `who` 列出；协调者另外总能看到要钥匙的服务，去读它的 `state`。应用怎么调，见 `packages/host/SERVICES.md`。
+能力 5 到 7 落在主机上：七种服务，各是 `pol-host` 里的一行（`packages/host/src/plugins/`），默认关，城的 patch 打开哪一行，就加载哪一种（`{ op: "disabled", id: "ai", disabled: false }`）。每一种都经 `zu-svc` 列出、调用，只为配置里的 `who` 列出；协调者另外总能看到要钥匙的服务，去读它的 `state`。应用怎么调，见 `packages/host/SERVICES.md`。
 
 | 服务 | 谁能调 | 请求 | 回答 | 配置字段 |
 |---|---|---|---|---|
 | `ai` | 居民（`who`）；`state` 只给协调者 | `chat { messages: [{ role, content, tool_calls?, tool_call_id? }], json?, max?, think?, tools? }` | `{ text, calls?, model, tokens, cut }` | `base`、`model`（默认 DeepSeek、`deepseek-flash`，同 V0.2）、`keyEnv`（`DEEPSEEK_API_KEY`）、`who`、`perDay`（30）、`cityPerDay`（200）、`maxTokens`、`defaultTokens`、`maxChars`（80000）、`maxMessages`（60）、`running`（4）、`timeoutMs` |
 | `stt` | 居民；`get` 只给开始这件活的人 | `start { ref?: CID \| audio?: bytes, mime?, lang? }`；`get { job }` | `{ job }`；`{ done, failed?, text?, tokens?: [{ text, start, end, speaker? }] }`（毫秒） | `base`、`model`（Soniox、`stt-async-v5`）、`keyEnv`（`SONIOX_API_KEY`）、`who`、`langs`（zh、en）、`perDay`（40）、`cityPerDay`（200）、`running`（4）、`maxBytes`、`waitMs`、`pollMs`、`keepMs` |
 | `link` | 居民 | `card { url }` | `{ url, kind, title, desc, site, image }` | `who`、`perMinute`（30）、`running`（6）、`maxBytes`（512 KB）、`timeoutMs`（15 秒）、`cacheMs`（10 分钟） |
+| `shot` | 居民；`get` 只给开始这件活的人 | `start { url, width?, height?, full? }`；`get { job }` | `{ job }`；`{ done, err?, failed?, ref?: CID, mime?, size?, width?, height?, url?, at? }`（图是主机的 blob） | `browser`（无头浏览器的路径，打开时必填）、`sandbox`（开）、`who`、`perMinute`（5）、`perDay`（60）、`cityPerDay`（600）、`running`（2）、`width`×`height`（1280×800）、`maxWidth`、`maxHeight`、`fullMax`（8000）、`format`（jpeg）、`quality`（80）、`maxBytes`（4 MB）、`netBytes`（64 MB）、`timeoutMs`（30 秒）、`settleMs`、`cacheMs`（6 小时）、`keepMs`（1 天） |
 | `geo` | 任何人 | `find { q, lang? }` | `{ items: [{ label, place }] }` | `base`（Photon）、`who`、`perMinute`（60）、`anonymousPerMinute`（600）、`limit`（6）、`timeoutMs`、`cacheMs` |
 | `feed` | 任何人；订阅地址公开 | `url { show: "<did>~<slug>" }`；`GET /.well-known/pol-feed/<did>~<slug>.xml` | `{ path, url }`；RSS 2.0 | `origin`、`language`（zh-cn）、`maxEpisodes`（500） |
 | `sola` | `state`、`pull`：居民；`code`、`login`、`logout`：协调者；`push`、`cancel`：协调者和策展人 | `code { email }`、`login { email, code }`、`push { group, event: { title, start, end?, about?, tz?, kind?, url?, venue?, image? }, id? }`、`cancel { id }`、`pull { group, from?, to? }` | `state`：`{ on, broken, account? }`；`login`：`{ account }`；`push`：`{ id, url, status }`；`pull`：`{ events }` | `base`、`web`、`who`、`timeoutMs`、`auto`（自动收入，默认关）、`pullMs`（10 分钟）、`maxNew`（60） |
@@ -265,7 +266,8 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 - **Social Layer 的登录**：令牌存在主机的数据目录 `sola/<城>.json`，只有主机能读。
 - **Social Layer 的自动收入**（`src/plugins/sola-intake.ts`，V0.2 的 `solaauto.py`）：`auto` 打开时，主机每 `pullMs` 一轮，对能审的人交给本城的每个组（算数的 `sola/auto` 里最新的一条开着、`key` 是本城的 DID，且本城还订着这个组：算数的 `sola/follow` 里最新的一条开着），读 Social Layer 的公开列表（不用钥匙），以城的钥匙签 `ev/event`（城写给城，键 `sola-<那边的编号>`），那边改了、取消了跟着改，每轮的结果签进 `sola/host`。这是主机替城签的第三样，和开放准入、城的名字同类：签的是能审的人定下的事。授权和订阅按签的那一刻判（zumind 0152）：签的时候签名人是策展人或协调者，才算数；「那一刻」看城的治理链上 `at` 不晚于这一条的那些记录叠出来的职位（`@pol/zu` 的 `officeTerms`、`heldAt`；主机读 `ctx.cities.terms`，设备读 `ctx.city` 视图的 `terms`，`kinds/events.ts` 的 `reviewerAt`）。之后卸任不影响它，直到签的时候能审的人签一条更新的把它关掉，或者授权人撤回；签的时候不能审的人签的，以后被任命也不算。看到的样子存在 `sola/<城>.intake.json`。授权关掉、本城不再订这个组时不再签，收进来的那几场也不再进日历（`kinds/events.ts` 的 `takenInNow`）；授权人卸任不算。把城的活动送出去仍由能审的人的设备做。
 - **设备一面**：见「能力 seam」的「应用怎样调一种服务」。
-- **还缺的**：V0.2 的截图（`shot.py`，要无头浏览器）、按链接代取图片、AI 画纪念章（OpenRouter）、钥匙余额的定时探测没有搬过来。
+- **链接截图**（`shot`，V0.2 的 `shot.py`）：每张图起一个无头浏览器（`src/shot-chrome.ts`，经 DevTools 协议的管道驱动），它只能经本机的一道闸出网（`src/shot-gate.ts`，127.0.0.1 上的 HTTP 代理）：闸对每一个请求只放 80、443 端口和公网地址，连的是查过的地址。图存成 blob，没有记录引用的过 `keepMs` 丢掉。
+- **还缺的**：按链接代取图片、AI 画纪念章（OpenRouter）、钥匙余额的定时探测没有搬过来。
 
 ### garden：居民在城里的空间
 
@@ -370,7 +372,7 @@ Zu 记录是唯一的真相。
 |---|---|
 | 要 | `inject` 里写 `svc.<名>`：城没有这项服务时应用不启动，工坊在安装前写「本城未加载…」。可有可无的写进 `optional`，应用读 `ctx["svc.<名>"]`，`undefined` 就是现在没有，按钮不画或画成「本城尚未启用」；工坊从代码读出 `optional`，城没有这项服务也让装，服务一栏写「可选服务」 |
 | 调 | `ctx["svc.<名>"].call(调用名, 输入)`，回答是 map。服务表提供的桥只有 `call` 列在 `appSurface`，隔间里的应用看不到来源、说明和别的 |
-| 类型 | 随 pol 来的六种服务（ai、stt、link、geo、feed、sola），`ctx["svc.<名>"]` 的类型从它的说明来（`@pol/zu` 的 `service()`、`ServiceClient`，`app-kit` 的 `CityServices`）：调用名、字段写错，类型检查就不过。主机一面用 `provider(说明, { 调用名: 函数 })`，少一个调用也不过。主机和设备每次调用都按说明核对输入和输出（设备一面是服务表的 `checkedCall`：输入不合回 `bad`、不发请求，回答不合回 `broken`），所以到应用手里的回答合来源声明的说明 |
+| 类型 | 随 pol 来的七种服务（ai、stt、link、shot、geo、feed、sola），`ctx["svc.<名>"]` 的类型从它的说明来（`@pol/zu` 的 `service()`、`ServiceClient`，`app-kit` 的 `CityServices`）：调用名、字段写错，类型检查就不过。主机一面用 `provider(说明, { 调用名: 函数 })`，少一个调用也不过。主机和设备每次调用都按说明核对输入和输出（设备一面是服务表的 `checkedCall`：输入不合回 `bad`、不发请求，回答不合回 `broken`），所以到应用手里的回答合来源声明的说明 |
 | 授权 | 只有 `inject`，不另写行的 `intercept`：门面只给 `inject` 里写了的服务，工坊在应用页列出应用要的 `svc.<名>`；按「安装」就装上，不再弹卡片要本人同意（zumind 0150）。一种服务里没有更细的分别要本人点头（不像签名分记录种类），谁能调哪一个调用，由城的主机按声明判 |
 | 谁在问 | 本人已知时，`HostLink` 读列表和每一次调用都带认证声明（specs/auth.md）：内核的 `ctx.keys.authorize` 以本人的钥匙签，不弹框（0142），不进签名日志，应用拿不到。规范规定一份声明只用于一次请求，主机记着用过的 nonce，所以每次调用都签一份新的，不缓存。本人还没登录时不带声明：只给居民的服务不列出，已列出的回 401 |
 | 列表什么时候读 | 设备启动时（不等它）、本人登录或换人时、`ctx.link` 回到「通」时、一次调用回 `none` 时 |
@@ -470,7 +472,7 @@ Zu 记录是唯一的真相。
 | 设备的服务表、变量库、连主机 | 已有（`packages/device`） |
 | 设备的出口、本机记录库、同步（`ctx.link`、`ctx.store`、`ctx.sync`） | 已有：本机优先，记录存 IndexedDB；城的公共数据和别的集合一样按圈读、比差别（「城的公共数据」，0158）；文件由 `ctx.files` 另外排队上传（「文件」）；一台设备只和一台主机对齐 |
 | 主机的服务注册表 | 已有（`packages/host` 的 `SvcRegistry`） |
-| 城的服务（ai、stt、link、geo、feed、sola） | 已有主机一面（`packages/host/src/plugins/`，「城的服务」）；默认关，由城的 patch 打开。设备一面已有：隔间里的应用经 `svc.<名>` 调，调用带本人的认证声明（「应用怎样调一种服务」）。工坊从代码读出 `optional` 里的服务，城没有时照样让装 |
+| 城的服务（ai、stt、link、shot、geo、feed、sola） | 已有主机一面（`packages/host/src/plugins/`，「城的服务」）；默认关，由城的 patch 打开。设备一面已有：隔间里的应用经 `svc.<名>` 调，调用带本人的认证声明（「应用怎样调一种服务」）。工坊从代码读出 `optional` 里的服务，城没有时照样让装 |
 | 装载器、启动器、组合包、profile | 已有（`vendor/cordis-loader`，V1–V3；`packages/boot`；`packages/bundle-*`；`apps/cli`）；主机、设备两个 profile 都经它启动 |
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
 | 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；只有 `cap/grant` 每次要本人确认；`city/role`、`app/listing`、`app/withdrawal` 不弹确认框，后果重的几步由应用在页面里多问一次（0142）；确认框的标题和条目按记录种类登记（`ctx.keys.describe`，只有启动组的插件能登记，0137），从正在签的记录和内容读出，调用方不能给；没登记的种类显示内核的固定句；底下仍写明是哪个插件、哪种记录 |

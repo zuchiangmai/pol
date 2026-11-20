@@ -97,6 +97,20 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 
 三个 `V02_` 都空着（或不写）时，`upgrade` 一行不进渲染好的层，照 `pol-host` 组合包关着；填就三个都填，只填一部分会报错。`V02_CITY_KEYS`、`V02_SOLA_CRED` 各自可空，只在三个都填了时才收。导入怎么做、什么时候做见 RUNBOOK「导入 V0.2 的数据」；`deploy.sh --import-dry-run` 在数据副本上先演一遍。
 
+### 链接截图（`shot`，可选，`layer.json` 里没有打开）
+
+`shot` 一行（`packages/host/src/plugins/shot.ts`）要机器上有无头浏览器，`layer.json` 不开它：生产机器上浏览器在哪还没核对过。V0.2 的机器上有一份，多半在 `/home/<SERVICE_USER>/headless/chrome-headless-shell-linux64/`。`pol.service` 有 `ProtectHome=yes`，主机看不到 `/home`，所以先把整个文件夹拷到 `/opt/chrome-headless-shell-linux64/`（root 所有，服务用户能读能执行），以服务用户跑一次 `/opt/chrome-headless-shell-linux64/chrome-headless-shell --version` 确认。要开时，在 `layer.json` 的 `patches` 末尾加两条，再 `deploy.sh --layer-only`：
+
+```json
+{ "op": "config", "id": "shot", "config": { "browser": "/opt/chrome-headless-shell-linux64/chrome-headless-shell" } },
+{ "op": "disabled", "id": "shot", "disabled": false }
+```
+
+- 路径没写、文件不在或不能执行，主机加载这一行时报错，并说要设什么；别的行照常。
+- 浏览器的沙箱默认开着，它要非特权用户命名空间。`pol.service` 现在的 `RestrictNamespaces=yes` 不给，浏览器会起不来（日志里是浏览器的话）。两条路，由负责人定：放宽这一项（`RestrictNamespaces=user pid net`，Ubuntu 24.04 起还要 AppArmor 允许：`sysctl kernel.apparmor_restrict_unprivileged_userns`），或者这一行写 `"sandbox": false`，只靠闸和进程上限。
+- 图写进 `/srv/pol-data/blobs/`，截图的记号在 `/srv/pol-data/shot/`；浏览器的一次性配置目录建在系统临时目录（`PrivateTmp` 下），用完就删。
+- 机器的 DNS 若把域名解析到 `198.18.0.0/15` 这类保留地址（一些代理的 fake-ip 模式），闸会全部拒绝：它只放公网地址。
+
 `scripts/render-layer.ts` 把 `layer.json` 里整串是 `<名字>` 的值换掉，缺一个、形状不对（目录不是 https、DID 不是 did:zu）就报错，不出文件；渲染好的层再经 `parseLayer` 校验。
 
 ## V0.2 的地址

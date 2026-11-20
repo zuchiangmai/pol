@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.24 — 2026-11-20
+
+- 新的城的服务 `shot`（`src/plugins/shot.ts`）：给链接的页面拍一张图，做链接卡片的封面（V0.2 的 `shot.py`）。`shot/start { url, width?, height?, full? } → { job }`，`shot/get { job } → { done, err?, failed?, ref?, mime?, size?, width?, height?, url?, at? }`；图存成主机的 blob，按 CID 交出（`ref`），`rasl` 当场就能取；没有记录引用的图过 `keepMs`（1 天）丢掉，在 `<数据目录>/shot/` 每张图一个记号，重启照样算。同一个网址、同一尺寸 `cacheMs`（6 小时）内直接给上一张，不算用量。默认给居民，每人每分钟 5 张、每天 60 张，全城每天 600 张，全城同时 2 个浏览器、每人 1 个。
+- 浏览器是机器上的 chrome-headless-shell（或 Chrome、Chromium），路径写在这一行的 `browser`；这一行打开时没写、文件不在或不能执行，加载时报错并说要设什么。每张图起一个浏览器进程：一次性的配置目录、不给主机的环境变量、沙箱开着（`sandbox: false` 才关）、禁下载、禁新窗口、对话框一律取消、固定的用户代理；超过 `timeoutMs`（30 秒）连同整个进程组一起杀掉。经 Chrome DevTools Protocol 的管道驱动，不加依赖。
+- 网络只经本机的一道闸（`src/shot-gate.ts`，一个只听 127.0.0.1 的 HTTP 代理）：浏览器的代理指向它，回环地址也不绕过，浏览器自己不解析域名，关掉 QUIC 和不经代理的 WebRTC UDP。闸对每一个请求（页面、每一次跳转、每个子资源、框架、fetch、WebSocket）只放 80、443 端口，解析出的每个地址都得在公网上，连的就是查过的那个地址（防 DNS 重绑定）；拒的请求直接断开，不给页面。一张图经闸的总字节有上限（`netBytes`，64 MB）。
+
 ## 0.2.23 — 2026-11-20
 
 - 城自己的钥匙有了一处可以从外面读写的地方：`cityKeys(数据目录, 城)`（`svc-keys/<城>.json`）和 `solaCredentials(数据目录, 城)`（`sola/<城>.json`）从包的入口导出，给升级把 V0.2 的钥匙和 Social Layer 登录带过来。别的插件改了城的某一项钥匙，发运行事件 `svc/key`（只带服务名），`ai`、`stt` 当场换上，不等重启。

@@ -4,7 +4,8 @@
 // internet (checked at every redirect, and the connection goes to the address
 // that was checked), at most five redirects, the first 512 KB of a page, six
 // fetches at once, 30 cards a person a minute, a card kept ten minutes. No
-// headless browser: V0.2's screenshots (shot.py) are not carried over. No key.
+// headless browser here: a picture of the page is the shot service's (shot.ts).
+// No key.
 //
 //   link/card  { url } → { url, kind, title, desc, site, image }
 

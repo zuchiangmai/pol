@@ -122,6 +122,30 @@ test("link and geo need no key: listed for whom their rows allow", async () => {
   await expect(callService(origin, "geo", "find", { q: "x" })).rejects.toMatchObject({ err: "bad", status: 400 });
 });
 
+test("shot: on without a browser it fails at load and says what to set; with one it is listed for residents", async () => {
+  await start([{ op: "disabled", id: "shot", disabled: false }]);
+  const failures = await audit((host as unknown as App).loader, []);
+  expect(failures.map((f) => [f.id, f.reason])).toEqual([["shot", expect.stringMatching(/set browser to the path/)]]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  await host?.dispose();
+  host = undefined;
+  rmSync(dir, { recursive: true, force: true });
+  // Any executable file passes the load-time check; nothing here starts it.
+  const city = await start([
+    { op: "config", id: "shot", config: { browser: process.execPath } },
+    { op: "disabled", id: "shot", disabled: false },
+  ]);
+  expect(await audit((host as unknown as App).loader, [])).toEqual([]);
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  expect(
+    (host as unknown as App).ctx
+      .get("svc")
+      ?.services.of(city)
+      .map((p) => p.description.name),
+  ).toEqual(["shot"]);
+  await expect(callService(origin, "shot", "start", { url: "http://10.0.0.1/" })).rejects.toMatchObject({ status: 401 });
+});
+
 test("feed mounts its public path and lists where a show's feed is", async () => {
   const city = await start([{ op: "disabled", id: "feed", disabled: false }]);
   expect(host?.ctx.get("http")?.paths()).toContain("pol-feed/");

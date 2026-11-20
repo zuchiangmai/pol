@@ -25,6 +25,8 @@ export const bundle = {
     { op: "insert", row: { id: "geo", name: "@pol/host/geo", config: {}, disabled: true } },
     { op: "insert", row: { id: "feed", name: "@pol/host/feed", config: {}, disabled: true } },
     { op: "insert", row: { id: "sola", name: "@pol/host/sola", config: {}, disabled: true } },
+    // Link screenshots: needs a headless browser on the machine, named by the row's browser.
+    { op: "insert", row: { id: "shot", name: "@pol/host/shot", config: {}, disabled: true } },
     // Same-network transfer (在地传输): who sees whom, and the pass for the iroh relay. Off until a layer turns it on.
     { op: "insert", row: { id: "near", name: "@pol/host/near", config: {}, disabled: true } },
     // The upgrade from V0.2 (packages/upgrade): off until the operator's patch turns it on and says where V0.2's data is.
