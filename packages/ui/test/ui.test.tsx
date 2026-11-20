@@ -11,7 +11,6 @@
 // and all of it goes when the app unloads.
 
 import { cell, type Source, type Tile } from "@pol/app-kit";
-import type { PlazaApi } from "@pol/app-kit/views/plaza";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
 import { type Framed, framed } from "@pol/ui-layout/testing";
@@ -25,6 +24,22 @@ import * as renderer from "../src/renderer.ts";
 // The words are V0.2's language packs, picked by the person's languages (v02/lib/i18n.js). These tests read the
 // source words, so the person here writes Simplified Chinese; set before the modules that read it are loaded.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+// One view that came with pol and is not rewritten yet, standing in for whichever are left as the others are
+// rewritten: V0.2's way, given `os` and `api`, its way back to the desktop V0.2's button.
+vi.mock("../src/views/index.ts", () => {
+  function OldPage({ api }: { readonly api: { readonly title: string } }) {
+    return (
+      <div className="frame">
+        <header className="old-bar">
+          <button type="button" data-home aria-label="返回桌面" />
+          <h1>{api.title}</h1>
+        </header>
+      </div>
+    );
+  }
+  return { VIEWS: new Map([["old", { load: async () => OldPage }]]) };
+});
 
 let root: Context;
 let frame: Framed;
@@ -47,14 +62,8 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
 };
 
-/** What 广场 hands its view (a view not rewritten yet): no city read yet, nothing coming up, nothing presented. */
-const PLAZA: PlazaApi = {
-  me: "",
-  view: () => ({ city: null, soon: [], bands: [], marks: new Map(), mine: false }),
-  show: async () => false,
-  open: () => () => {},
-  watch: () => () => {},
-};
+/** What an app hands the view above (a view not rewritten yet). */
+const OLD = { title: "示例" };
 
 /** An app that hands the page `model` under `name` (through the door, as an app in its compartment does). */
 const app = (name: string, model: object) =>
@@ -160,13 +169,13 @@ test("a page in main keeps its place across a new language and gets a new t; a v
 
   // An app whose page is a view that came with pol: this layer registers it in main under the app's name, in V0.2's
   // box, drawn afresh in new words.
-  await app("plaza", PLAZA);
-  frame.open("plaza");
-  await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .pz-bar")).not.toBeNull(), { timeout: 5000 });
+  await app("old", OLD);
+  frame.open("old");
+  await vi.waitFor(() => expect(box.querySelector(".ui-root.v02 .old-bar")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector("#main")).toBeNull();
-  const old = box.querySelector(".pz-bar");
+  const old = box.querySelector(".old-bar");
   globalThis.dispatchEvent(new Event("sibian:l10n"));
-  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBe(old));
+  await vi.waitFor(() => expect(box.querySelector(".old-bar")).not.toBe(old));
 });
 
 /** Kernel services as the standard kit reads them, with what a test changes. */
@@ -270,21 +279,21 @@ test("a model's tile goes on its app's tile while the app hands it, and comes of
 });
 
 test("a view that came with pol and was not rewritten yet is drawn in main under its app's name, and goes when its app unloads", async () => {
-  const running = app("plaza", PLAZA);
+  const running = app("old", OLD);
   await running;
-  expect(root.ui.has("plaza")).toBe(true);
+  expect(root.ui.has("old")).toBe(true);
   const { box } = frame;
-  frame.open("plaza");
-  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBeNull(), { timeout: 5000 });
+  frame.open("old");
+  await vi.waitFor(() => expect(box.querySelector(".old-bar")).not.toBeNull(), { timeout: 5000 });
   // Its way back to the desktop is the layout's.
   (box.querySelector("[data-home]") as HTMLElement).click();
   expect(root.layout.panelInfo.getSnapshot().path).toBe("/");
-  frame.open("plaza");
-  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).not.toBeNull(), { timeout: 5000 });
+  frame.open("old");
+  await vi.waitFor(() => expect(box.querySelector(".old-bar")).not.toBeNull(), { timeout: 5000 });
   await running.dispose();
   await settle();
-  expect(root.ui.has("plaza")).toBe(false);
-  expect(box.querySelector(".pz-bar")).toBeNull();
+  expect(root.ui.has("old")).toBe(false);
+  expect(box.querySelector(".old-bar")).toBeNull();
 });
 
 test("an app whose view did not come with pol and that registers no page has nothing in main", async () => {

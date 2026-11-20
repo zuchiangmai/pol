@@ -10,7 +10,6 @@
 // starts with no network at all (zumind 0143).
 
 import { createServer, type Server, type Socket } from "node:net";
-import type { PlazaApi } from "@pol/app-kit/views/plaza";
 import { type App, BootError, boot, type Layer, REQUIRED } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
@@ -23,6 +22,21 @@ import { profiles } from "../src/profiles.ts";
 
 // The person here reads the source words (Simplified Chinese) until a test picks another language.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+// One view that came with pol and is not rewritten yet, standing in for whichever are left as the others are
+// rewritten: V0.2's way, given `os` and `api`.
+vi.mock("../../../packages/ui/src/views/index.ts", () => {
+  function OldPage({ api }: { readonly api: { readonly title: string } }) {
+    return (
+      <div className="frame">
+        <header className="old-bar">
+          <h1>{api.title}</h1>
+        </header>
+      </div>
+    );
+  }
+  return { VIEWS: new Map([["old", { load: async () => OldPage }]]) };
+});
 
 let page: App | undefined;
 let silent: Server | undefined;
@@ -80,14 +94,8 @@ async function start(): Promise<App> {
   return page;
 }
 
-/** What 广场 hands its view, a view that came with pol and was not rewritten yet: no city read yet, nothing coming up. */
-const PLAZA: PlazaApi = {
-  me: "",
-  view: () => ({ city: null, soon: [], bands: [], marks: new Map(), mine: false }),
-  show: async () => false,
-  open: () => () => {},
-  watch: () => () => {},
-};
+/** What an app hands the view above, a view that came with pol and was not rewritten yet. */
+const OLD = { title: "示例" };
 
 /** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
 function mounted(ctx: Context): HTMLElement {
@@ -115,19 +123,19 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
 
 test("a view that came with pol and was not rewritten yet is drawn on the page, and goes when the app unloads", async () => {
   const { ctx } = await start();
-  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("plaza", PLAZA) }, "plaza"));
+  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("old", OLD) }, "old"));
   await app;
   const ui = ctx.get("ui");
-  expect(ui?.has("plaza")).toBe(true);
+  expect(ui?.has("old")).toBe(true);
   // A page of the shell that the view draws, as 设置 is drawn by app-hall's (PageSpec draws).
-  ctx.layout.page({ key: "zz.plaza", exact: ["/zz-plaza"], title: () => undefined, draws: () => [{ key: "plaza", sub: "" }] });
+  ctx.layout.page({ key: "zz.old", exact: ["/zz-old"], title: () => undefined, draws: () => [{ key: "old", sub: "" }] });
   const box = mounted(ctx);
-  ctx.layout.go("/zz-plaza");
-  await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root.v02 .pz-bar")).not.toBeNull(), { timeout: 5000 });
+  ctx.layout.go("/zz-old");
+  await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root.v02 .old-bar")).not.toBeNull(), { timeout: 5000 });
 
   await app.dispose();
-  await vi.waitFor(() => expect(box.querySelector(".pz-bar")).toBeNull());
-  expect(ui?.has("plaza")).toBe(false);
+  await vi.waitFor(() => expect(box.querySelector(".old-bar")).toBeNull());
+  expect(ui?.has("old")).toBe(false);
 });
 
 test("an app cannot fill a slot no one opened; one the page opened takes it", async () => {

@@ -1,9 +1,9 @@
 /* 广场的样子（#462）：一整块点阵的平地，上面是一面墙——一场活动一段，左边一条日期脊，
-   右边是这一场留下的素材，按各自的原比例等高成行（高度由 view.tsx 算，这里只管长相）。
-   素材各有各的样子：图片和海报是图；图文稿、文件是封面那一页加页数，后面露两页纸边；录音是深色块加时长；
-   链接是预览图加标题、网站；问答、文字直接是字，底下渐隐。
+   右边是这一场留下的素材，按各自的原比例等高成行（高度由 wall.ts 算，这里只管长相）。
+   素材各有各的样子：图片和海报是图；文件是封面那一页加页数，后面露两页纸边；录音是深色块加时长；
+   链接是预览图加标题、网站；文字直接是字，底下渐隐。
    左上角浮着一条白底的栏，底下「接下来」横着几场；能审活动的人多一行「选择活动」，点开是靠右（窄的时候盖满）的一张纸。
-   宽的时候（@container app ≥ 860px，和 view.tsx 的 WIDE 同一个数）日期脊在左边、粘住；窄的时候日期是一行。 */
+   宽的时候（@container app ≥ 860px，和 page.tsx 的 WIDE 同一个数）日期脊在左边、粘住；窄的时候日期是一行。 */
 .pz-frame { --pz-scene: #EFECE4; --pz-grid: #D9D5CA; --pz-card: #FFFFFF; --pz-tape: #14202B; --pz-on-tape: #F4F2EC;
   --pz-scrim: rgb(12 18 26 / 76%); --pz-on-scrim: #FFFFFF;
   --pz-shadow: 0 1px 2px rgb(8 16 28 / 12%), 0 8px 22px rgb(8 16 28 / 9%);
@@ -63,7 +63,7 @@
 /* 墙：一场一段 */
 .pz-wall { margin-top: 30px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 44px; }
 .pz-band { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-/* 量墙有多宽的那一条（view.tsx 的 useWall）：和每一段同一套分栏，高度是 0，不占地方 */
+/* 量墙有多宽的那一条（page.tsx 的 useWall）：和每一段同一套分栏，高度是 0，不占地方 */
 .pz-gauge { height: 0; margin: 0; gap: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .pz-when { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
 .pz-when b { font-size: 15px; font-weight: 700; line-height: 1.2; }
@@ -88,7 +88,7 @@
 .pz-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pz-tag { position: absolute; inset-inline-start: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 2px 9px; border-radius: 999px; background: var(--pz-scrim);
   color: var(--pz-on-scrim); font-size: 12px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
-/* 图文稿、文件、叠在一起的链接：后面露出两页纸边 */
+/* 文件、叠在一起的链接：后面露出两页纸边 */
 .pz-stack { box-shadow: 3px 3px 0 -.5px var(--pz-card), 3px 3px 0 .5px var(--line), 6px 6px 0 -.5px var(--pz-card), 6px 6px 0 .5px var(--line), var(--pz-shadow); }
 .pz-audio { display: flex; flex-direction: column; justify-content: space-between; padding: 12px 14px; background: var(--pz-tape); color: var(--pz-on-tape); }
 .pz-audio .pz-lab { font-size: 12px; font-weight: 600; opacity: .72; }
