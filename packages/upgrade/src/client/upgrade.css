@@ -129,6 +129,10 @@
 .upg .upg-mark-bar svg {
   border-radius: 6px;
 }
+/* The mark it was where it came from: drawn only while it fades (the motion below). */
+.upg .upg-was {
+  display: none;
+}
 
 /* ---- Zuzalu's emblem, as it is ---- */
 .upg .upg-crest {
@@ -387,6 +391,13 @@
     transform-origin: 0 0;
     animation: upg-fly var(--upg-soft-dur) var(--upg-soft) both;
   }
+  /* It lands as the new identity's mark: the old identity's lies over it and is gone by the time it is there. */
+  .upg .upg-mark.upg-fly .upg-was {
+    display: block;
+    position: absolute;
+    inset: 0;
+    animation: upg-fade var(--upg-soft-dur) ease-in both;
+  }
   .upg .upg-spin {
     animation: upg-spin 0.8s linear infinite;
   }
@@ -442,6 +453,14 @@
   }
   to {
     transform: none;
+  }
+}
+@keyframes upg-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 @keyframes upg-spin {

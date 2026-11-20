@@ -6,6 +6,7 @@
 // (zumind 0143): nothing made while the city cannot say, and a step with no
 // way to the city saying that it goes on later.
 
+import { Sigil } from "@pol/ui/tree";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -64,6 +65,18 @@ const submit = async (form: Element | null): Promise<void> => {
   act(() => void (form as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   await settle();
 };
+/** The sigil drawn from `value` at `size`, as the page holds it. */
+function sigilOf(value: string, size: number): string {
+  const box = document.createElement("div");
+  const root = createRoot(box);
+  act(() => root.render(<Sigil value={value} size={size} />));
+  const html = box.innerHTML;
+  act(() => root.unmount());
+  return html;
+}
+/** The stand-in the city writes Logan's old identity as, and the did:zu the fake's steps continue it as. */
+const OLD_MARK = `did:v02:${OLD_ID}`;
+const NEW_MARK = "did:zu:new";
 /** The rows of the list of steps: each step's name and how it stands. */
 const rows = (box: HTMLElement): string[] =>
   [...box.querySelectorAll("li.upg-row")].map((li) => `${text(li.firstElementChild)}|${text(li.querySelector(".upg-stat"))}`);
@@ -593,10 +606,67 @@ test("the person's mark travels from the card to the end of the bar when the ste
   expect(mark.style.getPropertyValue("--upg-fx")).toBe("-288px");
   expect(mark.style.getPropertyValue("--upg-fy")).toBe("180px");
   expect(Number(mark.style.getPropertyValue("--upg-fs"))).toBeCloseTo(56 / 24);
+  // It lands as the did:zu's mark, the old identity's fading over it until it is there.
+  expect(mark.firstElementChild?.outerHTML).toBe(sigilOf(NEW_MARK, 24));
+  const was = mark.querySelector(".upg-was") as HTMLElement;
+  expect(was.getAttribute("aria-hidden")).toBe("true");
+  expect(was.innerHTML).toBe(sigilOf(OLD_MARK, 24));
+  act(() => void was.dispatchEvent(new Event("animationend", { bubbles: true })));
+  expect(mark.querySelector(".upg-was")).toBeNull();
+  expect(mark.innerHTML).toBe(sigilOf(NEW_MARK, 24));
 
   // Opened on the steps, the mark is simply there.
   const later = await draw(fake);
   expect(later.box.querySelector(".v2bar .upg-mark-bar")?.className).not.toContain("upg-fly");
+  expect(later.box.querySelector(".upg-was")).toBeNull();
+});
+
+test("the mark is the old identity's on the card, and the did:zu's once the old identity has one: on 正在迁移, 迁移完成 and 名字", async () => {
+  expect(sigilOf(NEW_MARK, 24)).not.toBe(sigilOf(OLD_MARK, 24));
+  const bar = (box: HTMLElement): string => box.querySelector(".v2bar .upg-mark-bar")?.innerHTML ?? "";
+
+  // Before any did:zu: the card, with the mark the city's pages draw beside what this person wrote in V0.2.
+  const card = await draw(fakeGuide({ found: [LOGAN] }));
+  expect(card.box.querySelector(".upg-who .upg-mark-card")?.innerHTML).toBe(sigilOf(OLD_MARK, 56));
+
+  const fake = fakeGuide({ found: [LOGAN], old: UNDER_WAY, outcome: "new", steps: steps({ records: { state: "running" } }) });
+  const { box } = await draw(fake);
+  expect(text(box.querySelector("h2"))).toBe("正在迁移");
+  expect(bar(box)).toBe(sigilOf(NEW_MARK, 24));
+  act(() => fake.set({ steps: steps() }));
+  expect(text(box.querySelector("h2"))).toBe("迁移完成");
+  expect(bar(box)).toBe(sigilOf(NEW_MARK, 24));
+
+  // The did:zu another device made with this key, continued here.
+  const same = steps({ identity: { detail: { did: "did:zu:other" } }, name: { state: "waiting", detail: { why: "none" } } });
+  const named = await draw(fakeGuide({ found: [LOGAN], old: UNDER_WAY, outcome: "same", steps: same }));
+  expect(named.box.querySelector("form.id-stack")).not.toBeNull();
+  expect(bar(named.box)).toBe(sigilOf("did:zu:other", 24));
+
+  // The steps are under way and the identity step has no did:zu yet: still the old identity's.
+  const early = steps({ standing: { state: "waiting" }, records: { state: "waiting" } }).map((s) =>
+    s.id === "identity" ? { ...s, state: "running" as const, detail: {} } : s,
+  );
+  const before = await draw(fakeGuide({ found: [LOGAN], old: UNDER_WAY, outcome: "new", steps: early }));
+  expect(bar(before.box)).toBe(sigilOf(OLD_MARK, 24));
+});
+
+test("someone who asked for less motion sees the new mark at once, with nothing fading over it", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const size = this.classList.contains("upg-mark-card") ? 56 : this.classList.contains("upg-mark-bar") ? 24 : 0;
+    const left = this.classList.contains("upg-mark-bar") ? 320 : 32;
+    return { left, top: 20, width: size, height: size, right: left + size, bottom: 20 + size, x: left, y: 20, toJSON: () => ({}) };
+  });
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query }));
+  try {
+    const fake = fakeGuide({ found: [LOGAN] }, { begin: (_id, f) => f.set({ old: UNDER_WAY, outcome: "same", steps: steps() }) });
+    const { box } = await draw(fake);
+    await click(box.querySelector("button.btn.primary"));
+    expect(box.querySelector(".upg-was")).toBeNull();
+    expect(box.querySelector(".v2bar .upg-mark-bar")?.innerHTML).toBe(sigilOf(NEW_MARK, 24));
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("the guide follows its model in one place, asks nothing of it by opening, and lets go when it leaves", async () => {

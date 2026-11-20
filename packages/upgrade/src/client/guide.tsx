@@ -96,7 +96,9 @@ export function UpgradeGuide({ os, api, sub }: UpgradeGuideProps): ReactNode {
   const home = { label: tOs("返回桌面"), go: () => go("") };
   const title = tId("升级你的身份");
   const old = snapshot.old;
-  const mark = old ? <PersonMark value={markOf(old.id)} size={24} slot="bar" flight={flight} /> : undefined;
+  // Once the old identity has its did:zu the person's mark is that DID's, the one the desktop draws; the card of
+  // 升级你的身份, before there is one, shows the old identity's.
+  const mark = old ? <PersonMark value={identity?.detail.did ?? markOf(old.id)} size={24} slot="bar" flight={flight} /> : undefined;
 
   if (screen.at === "key") {
     const read = (text: string) => api.readKey(text);
