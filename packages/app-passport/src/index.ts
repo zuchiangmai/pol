@@ -502,7 +502,6 @@ export function apply(ctx: Context, config: Config): void {
   async function take(input: string): Promise<Took> {
     const text = input.trim();
     if (text.startsWith("os:ticket:")) return { kind: "no", why: tEvents("此码应由主办扫描") };
-    if (text.startsWith("pol:meet:")) return { kind: "no", why: tPol("这是友人的码，请在「友人」中扫描") };
     const taken = await joinWith(text);
     if (!("error" in taken)) return { kind: "city", city: taken.city };
     if (taken.error !== whyNot("kind")) return { kind: "no", why: taken.error };

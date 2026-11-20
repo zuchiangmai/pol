@@ -1,6 +1,6 @@
 // What an app keeps on this device only, through ctx.data: sealed with the
-// space's key, never sent anywhere. For what is the person's alone (a night's
-// sleep, a health reading, a pet name for a friend).
+// space's key, never sent anywhere. For what is the person's alone (a health
+// reading).
 
 import type { ValueMap } from "@pol/zu";
 import type { AppServices } from "./context.ts";

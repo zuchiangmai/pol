@@ -838,12 +838,6 @@
    "en": "This part has no audio file"
   }
  ],
- "friends": [
-  {
-   "s": "复制我的码",
-   "en": "Copy my code"
-  }
- ],
  "upgrade": [
   {
    "s": "这台设备上已经有别的身份。请先退出这个身份，再用旧版的身份升级。",

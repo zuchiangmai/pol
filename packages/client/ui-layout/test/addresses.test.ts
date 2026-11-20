@@ -125,7 +125,7 @@ test("a V0.2 app that is not on this device waits for it; an address nothing ans
   expect(lead("/tape/take#x")).toEqual({ kind: "app", name: "tape", title: "录制" });
   // An app pol no longer has (zumind 0167): nothing answers at its old address.
   expect(lead("/sleep/share#x")).toEqual({ kind: "none" });
-  expect(lead("/friends")).toEqual({ kind: "app", name: "friends", title: "友人" });
+  expect(lead("/friends")).toEqual({ kind: "none" });
   expect(lead("/nothing-here")).toEqual({ kind: "none" });
   expect(lead("/index.php")).toEqual({ kind: "none" });
 });

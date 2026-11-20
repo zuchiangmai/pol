@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.74 — 2026-11-21
+
+- 删掉旧约定 `views/friends`（友人交给旧视图的 `api`、相遇码）：负责人 2026-11-21 定友人不做了（zumind 0167）。`local.ts` 的注释不再拿睡眠和友人的备注名举例。
+
 ## 0.1.73 — 2026-11-21
 
 - 删掉 `views/plaza.ts`：广场照 dsh 式重写后，模型和它的类型在应用自己的 `market/plaza/src/model.ts`。
