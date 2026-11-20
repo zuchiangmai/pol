@@ -273,7 +273,7 @@ function CheckPage({ api, me, base }: { api: IdentityApi; me: IdentityMe; base: 
         type="password"
         name="password"
         autoComplete="current-password"
-        placeholder={t("恢复密钥，或它的最后 {n} 位", { n: 6 })}
+        placeholder={t("粘贴或输入完整的恢复密钥")}
         aria-label={t("恢复密钥")}
         spellCheck={false}
       />

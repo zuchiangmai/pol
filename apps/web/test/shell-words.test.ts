@@ -82,7 +82,7 @@ test("a person who reads English gets the desktop and the identity pages in Engl
   expect(page.textContent).toContain("Save your recovery key");
   expect(page.textContent).toContain("Name: …");
   expect([...page.querySelectorAll("input")].map((i) => i.placeholder)).toEqual(
-    expect.arrayContaining(["Recovery key", "Identity number or handle", "Recovery key, or its last 6 characters"]),
+    expect.arrayContaining(["Recovery key", "Identity number or handle", "Paste or type the whole recovery key"]),
   );
   // Not one Han character is left in what the pages say (the person's own name, Ada, is not translated).
   expect(page.textContent).not.toMatch(/\p{Script=Han}/u);
