@@ -1,7 +1,8 @@
-// The device's React layer, `ctx.ui` (zumind 0144): DeepSeek Harness's slot
-// registry and React renderer, with its store for what the layer itself
-// shows. pol's own door for apps is `views` (packages/device views.ts); dsh's
-// registry still lives in a context of its own here, where `slots` means dsh's.
+// The device's React layer, `ctx.ui` (zumind 0144), drawn through DeepSeek
+// Harness's slot registry and renderer on the root (`ctx.slots`,
+// `ctx.uiRenderer`: the interface kernel, kernel.ts), with dsh's store for
+// what the layer itself shows. Apps hand it what they show through pol's own
+// door, `ctx.views` (packages/device views.ts).
 //
 // An app shows a view by name (ctx.views.show); when the app came with pol (a
 // row of pol's own tree, or an installed app pol published), a view of that
@@ -20,13 +21,11 @@ import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import { asTypeOf, Cards, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
 import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, ViewService } from "@pol/device";
 import { type Context, Service } from "cordis";
-import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
 import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
 import { shortName, signalled } from "./os.ts";
 import { type Said, type Sayer, SheetHost, sayer, Toast } from "./overlay.tsx";
 import { Root, type Shown } from "./root.tsx";
 import { withSaid } from "./said/index.ts";
-import { bootL10n } from "./v02/l10n/load.js";
 import { backdrop } from "./v02/lib/sheet-core.js";
 import { VERSION } from "./version.ts";
 import { VIEWS } from "./views/index.ts";
@@ -86,10 +85,6 @@ async function readCardbook(store: RecordClient, city: string): Promise<Cardbook
 }
 
 const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
-// dsh's renderer wraps everything in its session scope. A city has no session in dsh's sense, so the scope is
-// always unbound, as in V0.2 (sibian-os src/system/scope.js): slots work, and a session-scoped place gets nothing.
-const ABSENT = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: {} });
-const UNBOUND = { getSnapshot: () => ABSENT, subscribe: () => () => {} };
 /** How long a sheet takes to slide away (V0.2's style.css). */
 const SHEET_MS = 220;
 /** V0.2's pages that are the shell's own pages in pol. */
@@ -141,13 +136,14 @@ function cityOf(view: CityView): OsCity | null {
 }
 
 export class UiService extends Service {
-  static readonly inject = ["views"];
+  static readonly inject = ["slots", "uiRenderer", "views"];
   static readonly about = { title: "界面", summary: "用 React 画随 pol 来的视图，照 DeepSeek Harness 的插槽与渲染器", version: VERSION };
 
   // What changes is kept in one object: a service reached through another
   // plugin's ctx is an object derived from this one, and a field set there would not be set here.
   private readonly m: {
-    readonly inner: Context;
+    /** Draws the root slot into a node; what it returns takes it away. */
+    readonly mount: (container: HTMLElement) => () => void;
     readonly shown: ReturnType<typeof createSnapshotStore<Shown>>;
     readonly entries: Map<string, Entry>;
     /** What each app (by its name) told the desktop through os.waiting and os.unread. */
@@ -166,11 +162,7 @@ export class UiService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, "ui");
-    // dsh's registry is a service named `slots`: in this context the name means dsh's.
-    const inner = ctx.isolate("slots");
-    renderer.apply(inner);
-    // Not strictly: this service's own fiber is still starting, and a strict get answers only for a fiber that has started.
-    const registry = inner.get("slots", false) as unknown as Registry;
+    const registry = ctx.slots;
     const shown = createSnapshotStore<Shown>(NOWHERE, { flush: "sync" });
     const said = createSnapshotStore<Said>({ text: "", bad: false, show: false }, { flush: "sync" });
     const signals = createSnapshotStore<ReadonlyMap<string, AppSignal>>(new Map(), { flush: "sync" });
@@ -183,7 +175,7 @@ export class UiService extends Service {
       signals.set(new Map(now).set(plugin, next));
     };
     const m: UiService["m"] = {
-      inner,
+      mount: (container) => ctx.uiRenderer.mount(container),
       shown,
       entries: new Map(),
       signals,
@@ -198,7 +190,6 @@ export class UiService extends Service {
     this.m = m;
     const warn = (err: unknown): void => ctx.logger("ui").warn(err);
 
-    registry.installScope("session", { current: UNBOUND, bindingSource: () => UNBOUND });
     registry.register(
       {
         name: "root",
@@ -216,11 +207,10 @@ export class UiService extends Service {
       registry.register({ name: "city.overlay", id: "toast", order: 1000, inject: () => ({ hooks: { said } }) }, Toast as never),
     );
 
-    // The words: V0.2's language packs, picked by the person's languages. When they arrive, or the language
-    // changes, what is on the page is drawn afresh.
+    // The words (the interface kernel loads V0.2's language packs): when they arrive, or the language changes,
+    // what is on the page is drawn afresh.
     const reworded = (): void => shown.set({ ...shown.getSnapshot(), words: shown.getSnapshot().words + 1 });
     globalThis.addEventListener?.("sibian:l10n", reworded);
-    bootL10n().catch(warn);
 
     const toast = (text: string, bad = false): void => line.say(text, bad);
 
@@ -621,7 +611,7 @@ export class UiService extends Service {
       const portals = document.createElement("div");
       portals.className = "ui-portals v02";
       document.body.append(portals);
-      m.unmount = (m.inner.get("uiRenderer", false) as UiRenderer).mount(root);
+      m.unmount = m.mount(root);
       m.root = root;
       m.portals = portals;
     }

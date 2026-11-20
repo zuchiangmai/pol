@@ -11,7 +11,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 // The kernel's modules are loaded at run time and not named to the compiler: this folder is checked with
 // packages/ui/tsconfig.json, whose looser options packages/zu (reached through @pol/device) does not compile under.
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
-const [{ guarded }, { ViewService }, { UiService }] = await Promise.all([load("@pol/boot/sandbox"), load("@pol/device"), load("../../src/index.ts")]);
+const [{ guarded }, { ViewService }, { UiService }, kernel] = await Promise.all([
+  load("@pol/boot/sandbox"),
+  load("@pol/device"),
+  load("../../src/index.ts"),
+  load("../../src/kernel.ts"),
+]);
 
 /** Where the shell put the view (packages/ui service.ts Place). */
 interface Place {
@@ -34,6 +39,7 @@ let root: Context;
 beforeEach(async () => {
   root = new Context();
   await root.plugin(ViewService);
+  await root.plugin(kernel);
   await root.plugin(UiService);
 });
 

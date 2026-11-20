@@ -17,6 +17,7 @@ import { Context } from "cordis";
 import { beforeAll, expect, test, vi } from "vitest";
 import { shellWords } from "../../../scripts/shell-words.ts";
 import { type Place, UiService } from "../src/index.ts";
+import * as kernel from "../src/kernel.ts";
 import { sayError, withSaid } from "../src/said/index.ts";
 import { bootL10n } from "../src/v02/l10n/load.js";
 import { applyLanguages } from "../src/words.ts";
@@ -169,6 +170,7 @@ function board(): BulletinBoard {
 test("a view shows what the app threw in the person's language: 布告栏's refusal, in English", async () => {
   const ctx = new Context();
   await ctx.plugin(ViewService);
+  await ctx.plugin(kernel);
   await ctx.plugin(UiService);
   try {
     await ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("bulletin", board()) }, "bulletin"));

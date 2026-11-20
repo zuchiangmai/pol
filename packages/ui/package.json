@@ -6,6 +6,7 @@
   "description": "The device's React layer, after DeepSeek Harness: its slot registry, its React renderer and its store, and the views that came with pol.",
   "exports": {
     ".": "./src/index.ts",
+    "./kernel": "./src/kernel.ts",
     "./v02/ui": "./src/v02/lib/ui.js",
     "./before-lockdown": "./src/before-lockdown.ts",
     "./tree": "./src/tree/index.ts",

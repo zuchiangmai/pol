@@ -209,7 +209,8 @@ const device = await boot(
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
-        // The React layer. It is this page's row for now: the device profile's other users draw no page.
+        // The React layer. Its rows are this page's for now: the device profile's other users draw no page.
+        { op: "insert", row: { id: "ui-kernel", name: "@pol/ui/kernel" } },
         { op: "insert", row: { id: "ui", name: "@pol/ui" } },
       ],
     },
@@ -225,6 +226,7 @@ const device = await boot(
       "@pol/app-passport": () => import("@pol/app-passport"),
       "@pol/garden/device": () => import("@pol/garden/device"),
       "@pol/upgrade/device": () => import("@pol/upgrade/device"),
+      "@pol/ui/kernel": () => import("@pol/ui/kernel"),
       "@pol/ui": async () => (await import("@pol/ui")).UiService,
     },
   },

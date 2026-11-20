@@ -47,6 +47,22 @@ export interface Registry {
   inject(slot: string, callback: () => () => void): () => void;
   /** Says what a scope other than the root is bound to. dsh's renderer wraps the whole tree in its session scope. */
   installScope(scope: "session", adapter: { readonly current: Source<object>; bindingSource(): Source<object> }): void;
+  /** Installs the words: an entry registered with `locale` gets that domain's `t`, anew whenever the revision moves. */
+  installLocale(face: LocaleFace): void;
+  /** Calls `listener` when an entry crashes while drawing; what it returns stops that. */
+  onEntryError(
+    listener: (
+      key: string,
+      registration: { readonly registrant?: string | undefined },
+      error: unknown,
+      info: { abdicated: boolean },
+    ) => void,
+  ): () => void;
+}
+
+/** The words, as dsh's renderer reads them: a domain's `t`, and a revision that moves when the words change. */
+export interface LocaleFace extends Source<{ readonly revision: number }> {
+  bind(domain: string): (source: string, values?: Readonly<Record<string, unknown>>) => string;
 }
 
 export interface UiRenderer {
