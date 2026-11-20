@@ -18,7 +18,7 @@ import { profiles } from "@pol/cli";
 import { appId, deviceModules, LISTING_TYPE, type Listing, listingBody, type RecordClient, readCity } from "@pol/device";
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Market, WorkshopModel } from "../src/model.ts";
 
 // The page reads the person's words (@pol/ui/words); these tests read the source words, so the person reads Simplified Chinese.
@@ -35,6 +35,8 @@ let me: string;
 /** The page's catalogue of the apps that came with pol (market/dist), as the page serves it: empty unless a test fills it. */
 let catalog: Server;
 let served: Record<string, string | boolean | string[]>[] = [];
+/** How long after the device is up its workshop first reads the market by itself; 0, the plugin's default, for never. */
+let followAfterMs = 0;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -63,7 +65,6 @@ const store = (): RecordClient => device.ctx.get("store") as RecordClient;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-workshop-"));
   const [hostPort, dirPort, catalogPort] = [await freePort(), await freePort(), await freePort()];
-  served = [];
   catalog = createHttpServer((req, res) => {
     const name = /^\/market\/([a-z-]+)\.js$/.exec(req.url ?? "")?.[1];
     if (req.url === "/market/index.json") res.end(JSON.stringify(served));
@@ -101,7 +102,7 @@ beforeEach(async () => {
       {
         op: "config",
         id: "app-workshop",
-        config: { city, label: "Zuzalu ChiangMai", catalog: `http://127.0.0.1:${catalogPort}/market/index.json` },
+        config: { city, label: "Zuzalu ChiangMai", catalog: `http://127.0.0.1:${catalogPort}/market/index.json`, followAfterMs },
       },
     ],
   };
@@ -132,6 +133,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  served = [];
   await device.dispose();
   await host.dispose();
   await new Promise((resolve) => catalog.close(resolve));
@@ -373,4 +375,58 @@ test("taking an app off, and turning one off and on, reach the apps on this devi
       .sources.device.getSnapshot()
       .apps.some((a) => a.id === id),
   ).toBe(false);
+});
+
+test("an app that came with pol is installed with what it asks for, and the catalogue is read once", async () => {
+  served = [{ name: "events", title: "活动", summary: "城里的活动", version: "1.0.0", category: "活动", icon: "a-cal", color: "blue" }];
+  const m = await opened((x) => x.listings.length === 1);
+  const events = appId("pol", "events");
+  await model().install(events);
+  expect(device.ctx.get("apps")?.installed(events)).toMatchObject({ publisher: "pol", grants: m.listings[0]?.grants, error: undefined });
+});
+
+test("a device that opens no page of the workshop does not read the market by itself, records changing or not", async () => {
+  await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(market().read).toBe(false);
+  expect(market().listings).toEqual([]);
+});
+
+describe("on a device whose page has the workshop follow from the start", () => {
+  beforeAll(() => {
+    followAfterMs = 50;
+    // Served before the device is up: the first reading comes on its own.
+    served = [
+      {
+        name: "events",
+        title: "活动",
+        summary: "城里的活动",
+        version: "1.0.0",
+        category: "活动",
+        icon: "a-cal",
+        color: "blue",
+        default: true,
+      },
+    ];
+  });
+  afterAll(() => {
+    followAfterMs = 0;
+  });
+
+  test("the market is read a moment after the device is up, with no page of the workshop opened, and installed apps follow it", async () => {
+    served = [
+      {
+        name: "events",
+        title: "活动",
+        summary: "城里的活动",
+        version: "1.0.0",
+        category: "活动",
+        icon: "a-cal",
+        color: "blue",
+        default: true,
+      },
+    ];
+    await vi.waitFor(() => expect(market().listings.map((l) => l.name)).toEqual(["events"]), { timeout: 4000 });
+    await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(appId("pol", "events"))?.byDefault).toBe(true), { timeout: 4000 });
+  });
 });

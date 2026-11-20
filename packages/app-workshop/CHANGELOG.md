@@ -2,6 +2,13 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.31 — 2026-11-21
+
+- 照 dsh 式重写成一个包两面（zumind 0160）。对象层 `src/`：模型（`model.ts` 写类型，`workshop.ts`）只交三个源（`cities`、`market`、`device`，两次变化之间是同一个引用）和动作（`open`、`visit`、`install`、`uninstall`、`setEnabled`、`update`、`setDefault`、`setDown`），这一行自己提供成服务 `model.workshop`。记录变了引起的重读只读本机，而且只在工坊读过一次以后（没开过工坊页、也没设 `followAfterMs` 的设备照旧不自己读市场）；取随 pol 来的应用目录只在打开页面、换城、开机后的那一次和 `apps/carried` 时做，取到为止。安装、卸载、下架、默认安装、切换城的行为和授权不变。
+- 界面 `src/client/`（`@pol/app-workshop/client`，只导出 `inject`、`apply`）：只拿 props 的 `.tsx`，登记进 `main`（键 `workshop`），`/workshop`、`/workshop/…` 向 `ctx.layout` 登记；应用页的后退、为了某个没装的旧版应用而来、装好后回去，照旧。数据树的页和 `workshop.page` 删掉。
+- 大使馆的「本城的应用」并进来（`client/city-apps.tsx`），照新写法登记进 `embassy.apps`，位置的名字和属主给的 props 不改；`packages/ui` 的 `views/city-apps` 和 `@pol/app-kit/views/city-apps` 删掉。
+- 有意改了样子（`test/screens/` 同一个提交里改）：按钮都写 `type="button"`；可点的不再是带 `role="button"` 的 `div`、`span`、`article`：页签是到两个地址的链接，卡片的标题是到应用页的链接（盖住整张卡片），已装的一行是链接，返回和开关是按钮；应用页「权限」那一行和已装的「系统」不再点开收起，直接摊开（「系统」成了和「本城默认」「自行安装」一样的一组）；切换城的那一块改成部件库的浮层，贴着按钮弹出；随 pol 来的应用目录取不到时，浏览页写「无法连接到本城。这一步需要联网。」。
+
 ## 0.2.30 — 2026-11-21
 
 - 照 dsh 式重写成一个包两面（zumind 0160）。对象层 `src/`：模型（`model.ts` 写类型，`workshop.ts`）只交三个源（`cities`、`market`、`device`，两次变化之间是同一个引用）和动作（`open`、`visit`、`install`、`uninstall`、`setEnabled`、`update`、`setDefault`、`setDown`），这一行自己提供成服务 `model.workshop`。记录变了引起的重读只读本机；取随 pol 来的应用目录只在打开页面、换城、开机后的那一次和 `apps/carried` 时做，取到为止。安装、卸载、下架、默认安装、切换城的行为和授权不变；0.2.29 的「目录里不再列出的 pol 应用从设备上拿掉」搬进模型（`catalog.ts` 交出目录列出的 ID，读完目录后 `ctx.apps.retire`），测试改成驱动模型。

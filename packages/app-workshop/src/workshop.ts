@@ -257,8 +257,10 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   // A city's app/*, city/* and site/* records that change on this device (出品 wrote one, one arrived from the
   // city's host, a resident named themselves) are read a moment after the last of them.
   let due: ReturnType<typeof setTimeout> | undefined;
+  // Only once the workshop has been read (its page opened, or the device following from the start): a device that
+  // opens no page of it does not read the market by itself.
   ctx.on("store/changed", (header) => {
-    if (header.to !== cities.getSnapshot().shown) return;
+    if (!market.getSnapshot().read || header.to !== cities.getSnapshot().shown) return;
     if (!(header.type.startsWith("app/") || header.type.startsWith("city/") || header.type.startsWith("site/"))) return;
     clearTimeout(due);
     due = setTimeout(() => {
@@ -270,7 +272,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   // The upgrade handed over what the person had in V0.2 (ctx.apps.carry): the listings are read again now, so those apps are installed.
   ctx.on("apps/carried", () => void read(true));
   // Another person on this device: what they are in the city is read again.
-  ctx.on("keys/loaded", reread);
+  ctx.on("keys/loaded", () => {
+    if (market.getSnapshot().read) reread();
+  });
   // What this device has changes with the apps installed and with the city services provided.
   ctx.on("apps/changed", looked);
   ctx.on("apps/chosen", looked);
