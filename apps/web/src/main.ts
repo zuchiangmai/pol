@@ -261,10 +261,29 @@ const cityStatus = mountCityStatus(
     },
   },
 );
-/** Reads how the person stands here again; the sheet and the desktop's top say it again when it changed. */
+/**
+ * The offices the person holds in this city, as the desktop's tiles last went by them (some tiles are for an office,
+ * shell/tiles.ts); undefined until first read.
+ */
+let offices: string | undefined;
+/** The person's offices in this city in one word to compare; undefined with nobody signed in. */
+async function readOffices(): Promise<string | undefined> {
+  const did = device.ctx.get("keys")?.did();
+  const store = device.ctx.get("store");
+  if (did === undefined || !store) return undefined;
+  const town = await readCity(store, city);
+  return [...(town.state.roles.get(did) ?? [])].sort().join(" ");
+}
+/**
+ * Reads how the person stands here again; the sheet and the desktop's top say it again when it changed, and the
+ * desktop is drawn again when an office came or went, so the tiles for it come and go while it is open.
+ */
 async function readStanding(): Promise<void> {
-  const now = await device.ctx.get("passport")?.standing();
-  if (now === standing) return;
+  const [now, held] = await Promise.all([device.ctx.get("passport")?.standing(), readOffices()]);
+  // The first reading is what the desktop was drawn by: its tiles read the city themselves (appTiles).
+  const moved = offices !== undefined && held !== offices;
+  offices = held;
+  if (now === standing && !moved) return;
   standing = now;
   cityStatus.refresh();
   if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
@@ -606,15 +625,9 @@ async function home(token: number): Promise<void> {
       "div",
       { id: "desk" },
       top(held.did),
-      h(
-        "div",
-        { class: "grid" },
-        tile(tPassport("护照"), "passport", "/passport"),
-        tile(tLog("日志"), "stele", "/notes"),
-        tile(tShell("出品"), "stoa", "/push", "kiln"),
-        ...appTiles(held.did),
-        addTile(),
-      ),
+      // As in V0.2, the shell's own tile is the passport alone: 日志 is in 设置, and 出品 is reached from the
+      // workshop's 发布应用, which only residents see (packages/app-workshop bar).
+      h("div", { class: "grid" }, tile(tPassport("护照"), "passport", "/passport"), ...appTiles(held.did), addTile()),
       h("section", { class: "widgets" }, slotBox("home.apps", token)),
     ),
     saveRemind(held),

@@ -434,6 +434,9 @@ export function apply(ctx: Context, config: Config): void {
   const err = (text: string | undefined): View => text && v("div", { class: "err" }, icon("i-alert"), text);
 
   function bar(): View {
+    // V0.2's 发布应用 at the bar's end: 出品 has no tile on the desktop, and it publishes only a resident's apps, only
+    // to the home city's workshop (zumind 0124), so it is offered there and to them.
+    const publishes = s.city === home && mayUse({ for: ["resident"] });
     return v(
       "div",
       { class: "bar" },
@@ -453,6 +456,7 @@ export function apply(ctx: Context, config: Config): void {
           label(s.city),
           icon("i-down"),
         ),
+        publishes && v("a", { class: "btn", href: "/push" }, icon("i-plus"), tKiln("发布应用", { $note: "把自己做的应用发到本城的工坊" })),
       ),
     );
   }
