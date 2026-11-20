@@ -5,4 +5,7 @@
 - 模型只出源（`@pol/app-kit` 的 `cell`）和动作（异步函数，句子用中文原文），用 `ctx.views.show("<应用>", 模型)` 交出。记录变了引起的重读只读本机：城的状态用 `ctx.city.settled()`，不向主机发请求。
 - 界面插件的 `src/client/index.ts` 只导出 `inject`、`apply`；组件是只拿 props 的 `.tsx`。`npm run check:ui` 会查（`js-in-client`、`dom-query`、`self-subscribe`、`browser-in-component`、`react-in-object` 等）。
 - 新的界面插件在 `packages/bundle-page/src/modules.ts` 加一行。
+- 位置：页面登记进 `main`，键是应用的短名（外壳自己的页才是 `shell.<名>`）；叠层登记进 `shell.overlay`。`root` 归布局插件（`@pol/ui-layout` 的 `Frame`）；`city.overlay` 已并进 `shell.overlay`，`city.app`、`shell.person` 不再是位置（P1b，`d6058c8`）。
+- 界面插件的测试照 `market/local/test/client.test.tsx`、`market/events/test/client.test.tsx` 写：`import { framed } from "@pol/ui-layout/testing"`；在 `await root.plugin(locale)` 之后、`await root.plugin(UiService)` 之前 `const frame = await framed(root)`；用 `const { box } = frame; frame.open("<应用>")`（子页 `frame.open("<应用>", "<sub>")`）拿盒子。`root.ui.surface()`、`person()`、`leave()` 和类型 `Place` 已删。数 `main` 里的键时滤掉 `shell.` 开头的；卸载后断言 `entriesOfSlot("main").some((e) => e.options.key === "<应用>")` 为 `false`。
+- `check:ui` 也扫 `packages/client/`；豁免表的条目可带 `was`（搬家不算新增），总行数不得多于 `main` 上的。
 - 健康（`market/health`）负责人说先不动：不迁，也不拿它当样板。
