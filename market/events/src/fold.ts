@@ -20,6 +20,8 @@ import {
   hostAt,
   hostsOf,
   type Item,
+  type OsRecord,
+  osRecord,
   ref,
   reviewersOf,
   type SeenBody,
@@ -27,7 +29,6 @@ import {
   takenInNow,
   type V02Links,
 } from "@pol/app-kit";
-import { type OsRecord, osRecord } from "@pol/app-kit";
 import type { CityView } from "@pol/device";
 import type { Ev, EvAgendaPart, EvCheck, EvReview, EvSource, EvSrcHost, EvState, Person, PersonLog } from "./model.ts";
 

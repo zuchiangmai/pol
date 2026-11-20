@@ -11,8 +11,7 @@
 // names and what each is given are V0.2's, so an app written either way can
 // fill them. An app that fills one imports these types only.
 
-import type { Source, Tile } from "@pol/app-kit";
-import type { OsRecord } from "@pol/app-kit";
+import type { OsRecord, Source, Tile } from "@pol/app-kit";
 
 export type { OsRecord };
 
