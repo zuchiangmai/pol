@@ -2,9 +2,10 @@
 // registry and the model the door provides for the app (packages/device
 // views.ts show), registers 现场's page under its name in `main`, and its
 // boxes in the places other apps leave for it, each under the name V0.2
-// filled: 想法 and the recap on an event's page (events.says, events.live, 活动
-// market/events model.ts), and a line in 策展 (curate.review). When the app
-// unloads, the model goes, this plugin stops, and its registrations with it.
+// filled: 想法 and the recap on an event's page (events.says, events.live;
+// 活动's market/events model.ts), and a line in 策展 (curate.review; its
+// market/curate model.ts). When the app unloads, the model goes, this plugin
+// stops, and its registrations with it.
 //
 // What needs a timer or the page is here, in `apply`, not in a component
 // (dsh's interface adapter; zumind 0160): the time, told again every half
@@ -30,16 +31,6 @@ const TICK = 30_000;
 /** While a room is shown: how often to ask whether to poke or look; once it says it is summarising, how soon to look again. */
 const POLL = 10_000;
 const BUSY = 5_000;
-
-/**
- * A registry that takes any place's name: 策展's place is left by its view that came with pol and is not rewritten yet
- * (its `places`), named there and not in dsh's SlotMap, so this entry goes in through it, as the React layer registers
- * that view's. Once 策展 declares its places in its own model, this is the typed register (market/curate).
- */
-interface AnyPlace {
-  inject(name: string, register: () => () => void): () => void;
-  register(options: object, component: unknown): () => void;
-}
 
 /**
  * Keeps the summary of event `id`'s room fresh while it is shown, until what it returns is called. Only while the
@@ -124,8 +115,8 @@ export function apply(ctx: Context): void {
   ctx.slots.inject("events.live", () =>
     ctx.slots.register({ name: "events.live", id: "live", order: 10, locale: "live", inject: () => face }, LiveRecap),
   );
-  const places = ctx.slots as unknown as AnyPlace;
-  places.inject("curate.review", () =>
-    places.register({ name: "curate.review", id: "live", order: 10, locale: "live", inject: () => face }, LiveReview),
+  // 策展's page of one event leaves curate.review (market/curate model.ts CuratePlaces).
+  ctx.slots.inject("curate.review", () =>
+    ctx.slots.register({ name: "curate.review", id: "live", order: 10, locale: "live", inject: () => face }, LiveReview),
   );
 }

@@ -337,3 +337,13 @@ test("with no way to the city, a thought is kept on the device and shown as not 
   await device.settle();
   expect(roomOf(model).open[0]?.pending).toBe(false);
 });
+
+test("someone with no identity here reads the room, and a like goes to the store, which asks for one and refuses it", async () => {
+  const { device, model } = room("", []);
+  device.seed(GUEST, { type: "live/say", key: "s1", to: CITY, body: { event: EVENT, text: "先讲问题" } });
+  await device.settle();
+  expect(roomOf(model).open.map((x) => x.text)).toEqual(["先讲问题"]);
+  await expect(model.like(EVENT, ref(GUEST, "s1"), true)).rejects.toMatchObject({ word: "auth" });
+  expect(device.askedForIdentity).toBe(1);
+  expect(device.records("live/lean")).toHaveLength(0);
+});

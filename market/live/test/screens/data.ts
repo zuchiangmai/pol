@@ -9,8 +9,7 @@
 // the city's line when no summary is made are here so that every part of the
 // page is held to what it drew.
 
-import type { LiveEvent, LiveState, Thought, ViewDoc } from "@pol/app-kit/views/live";
-import { place } from "../../src/place.ts";
+import type { LiveEvent, Thought, ViewDoc } from "../../src/model.ts";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -36,11 +35,8 @@ const ev = (over: Partial<LiveEvent> & Pick<LiveEvent, "id" | "title" | "start">
   scope: "public",
   review: "ok",
   state: "",
-  stateAt: 0,
   hosts: [HOST],
   mods: [],
-  agenda: [],
-  steps: [],
   going: new Set(),
   here: new Set(),
   ...over,
@@ -82,13 +78,10 @@ const thought = (
   over: Partial<Thought> & Pick<Thought, "id" | "by" | "at" | "text">,
   likes: readonly string[] = [],
 ): Thought => ({
-  named: true,
   likes: new Set(likes),
   ups: likes.length,
   state: "open",
   anon: !(e.hosts.includes(over.by) || e.mods.includes(over.by)),
-  marked: false,
-  muted: false,
   pending: false,
   ...over,
 });
@@ -103,7 +96,6 @@ const T5 = thought(TALK, {
   at: NOW - 30 * MIN,
   text: "周末二手市集，欢迎来摆摊",
   state: "hide",
-  marked: true,
 });
 
 const P1 = thought(PAST, { id: `${ADA}~p1ffffff`, by: ADA, at: NOW - 4 * HOUR, text: "早市可以改到周六" }, [BOB]);
@@ -163,12 +155,6 @@ export interface Shape {
   readonly none?: boolean;
 }
 
-/** One event's thoughts, as V0.2's fold gave them. */
-export function stateOf(e: LiveEvent, shape: Shape = {}): LiveState {
-  const says = shape.quiet ? [] : (SAYS.get(e.id) ?? []);
-  return { says: new Map(says.map((x) => [x.id, x])) };
-}
-
 /** One event's thoughts, hidden or not. */
 export const thoughtsOf = (e: LiveEvent, shape: Shape = {}): readonly Thought[] => (shape.quiet ? [] : (SAYS.get(e.id) ?? []));
 
@@ -177,14 +163,6 @@ export function viewOf(e: LiveEvent, shape: Shape = {}): ViewDoc | null {
   if (shape.bare || shape.quiet) return null;
   return e.id === TALK.id ? TALK_VIEW : e.id === PAST.id ? PAST_VIEW : null;
 }
-
-/** Who sits where, from the likes, at once (the app's place.ts). */
-export const placedOf = (e: LiveEvent, s: LiveState, shape: Shape = {}) =>
-  place(
-    [...s.says.values()].filter((x) => x.state === "open"),
-    viewOf(e, shape),
-    { here: e.here.size, me: shape.me ?? ME },
-  );
 
 /** The events of the city, by id. */
 export const worldOf = (shape: Shape = {}): ReadonlyMap<string, LiveEvent> =>
