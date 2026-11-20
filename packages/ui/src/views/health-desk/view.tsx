@@ -1,6 +1,7 @@
-/* 健康服务台：检测室服务人员的受理与录入（需求 2、协议 4）。V0.2 的 view.tsx，原样留着；
-   V0.2 向后端登记、列名单、取看板，pol 里由应用（market/health-desk）从记录读好交来（api）：
-   不是服务人员的只显示「无权限」。顾客备注只存在这台设备上，不联网。 */
+/* 健康服务台：检测室服务人员的受理与录入（需求 2、协议 4）。V0.2 的 view.tsx：列名单、取看板、各个动作都发给后端，
+   每个请求由应用以服务人员的身份签名（api.detach）。不是服务人员的只显示「无权限」。顾客备注只存在这台设备上，不联网。 */
+
+import type { Envelope } from "@pol/app-kit/views/envelope";
 import type { HealthDeskApi } from "@pol/app-kit/views/health-desk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { home } from "../../v02/lib/frame.js";
@@ -10,7 +11,8 @@ import { Button } from "../../v02/ui/button.tsx";
 import { BoardScreen, CodesScreen, PendingScreen, RunningScreen } from "./board.tsx";
 import type { Ctx, Deps, DeskOs, Screen } from "./ctx.ts";
 import { CheckInScreen, CustomerScreen, ReissueScreen } from "./customer.tsx";
-import { deskOver } from "./lib/health/desk/desk.ts";
+import { backendNet } from "./lib/health/desk/backend.ts";
+import { createDesk } from "./lib/health/desk/desk.ts";
 import { createNotes } from "./lib/health/desk/notes.ts";
 import { createRecent } from "./lib/health/desk/recent.ts";
 import { Note } from "./parts.tsx";
@@ -23,15 +25,18 @@ const t = domain("health-desk");
 const POLL_MS = 5000;
 
 export function DeskView({ os, api, deps }: { os: DeskOs; api: HealthDeskApi; deps?: Deps }) {
-  const desk = useMemo(() => deskOver(api), [api]);
+  const sign = useCallback((type: string, body: Record<string, unknown>) => api.detach(type, body), [api]);
+  const desk = useMemo(() => createDesk(sign, deps?.net ?? backendNet()), [sign, deps?.net]);
   const notes = useMemo(() => createNotes(api), [api]);
   const recent = useMemo(() => createRecent(api), [api]);
   const me = os.me().id;
   const [attempt, setAttempt] = useState(0);
   const [revoked, setRevoked] = useState(false);
-  const gate = useGate(api, attempt);
+  const gate = useGate(desk, me, attempt);
   const ready = gate.k === "ready" && !revoked;
-  const { board, at: boardAt, err, refresh } = useBoard(api, ready, deps?.pollMs ?? POLL_MS);
+  const { board, at: boardAt, err, refresh } = useBoard(desk, ready, deps?.pollMs ?? POLL_MS, () => setRevoked(true));
+  /* 网络出错时签好的请求：同一个动作下次原样重发（V0.2） */
+  const retries = useRef(new Map<string, Envelope>());
   const [screen, setScreen] = useState<Screen>({ k: "board" });
   const [map, setMap] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -63,7 +68,8 @@ export function DeskView({ os, api, deps }: { os: DeskOs; api: HealthDeskApi; de
       boardAt,
       admin: gate.k === "ready" && gate.admin,
       now,
-      maxCt: deps?.maxCt ?? api.maxCt,
+      maxCt: deps?.maxCt,
+      sign,
       label: (uid) => map[uid]?.trim() || t("顾客 ·· {tail}", { tail: uid.slice(-4) }),
       noteOf: (uid) => map[uid] ?? "",
       setNote(uid, text) {
@@ -89,11 +95,20 @@ export function DeskView({ os, api, deps }: { os: DeskOs; api: HealthDeskApi; de
         if (code === "auth") setRevoked(true);
       },
       refresh: () => void refresh(),
-      async act(_key, run) {
-        return run({});
+      async act(key, run) {
+        const signed = retries.current.get(key);
+        let r = await run(signed ? { signed } : {});
+        /* 时间差太大的旧签名不能再用：丢掉重签 */
+        if (!r.ok && r.code === "clock" && signed) {
+          retries.current.delete(key);
+          r = await run({});
+        }
+        if (!r.ok && r.code === "network" && r.signed) retries.current.set(key, r.signed);
+        else retries.current.delete(key);
+        return r;
       },
     };
-  }, [os, api, desk, notes, recent, board, boardAt, gate, map, want, refresh, deps?.maxCt, now]);
+  }, [os, desk, sign, notes, recent, board, boardAt, gate, map, want, refresh, deps?.maxCt, now]);
 
   // 看板每次更新，把正在用的顾客的备注读出来
   const uids = board ? [...board.devices, ...board.rooms].flatMap((l) => (l.open ? [l.open.uid] : [])) : [];
@@ -107,7 +122,7 @@ export function DeskView({ os, api, deps }: { os: DeskOs; api: HealthDeskApi; de
   };
 
   // pol: the page is called by the app's name (健康服务台) whatever it says, the refusal included (V0.2 headed that
-  // one 无权限, which its line says again); there is no backend address to configure (DeskGate).
+  // one 无权限, which its line says again); the backend is always the one in lib/health/desk/backend.ts.
   let body: React.ReactNode;
   if (gate.k === "loading") body = <Plain title={os.title()} text={t("正在读取…")} />;
   else if (gate.k === "noaccess" || revoked)

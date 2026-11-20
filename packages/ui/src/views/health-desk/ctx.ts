@@ -1,6 +1,6 @@
 /* 服务台各页共用的类型：当前页、上下文。不放界面文字。 */
 import type { ViewOs } from "../../os.ts";
-import type { Board, Desk, Result, Session, Who } from "./lib/health/desk/desk.ts";
+import type { Board, Desk, Result, Retry, Session, Sign, Who } from "./lib/health/desk/desk.ts";
 import type { Notes } from "./lib/health/desk/notes.ts";
 import type { Recent } from "./lib/health/desk/recent.ts";
 
@@ -19,10 +19,11 @@ export type Screen =
   | { k: "submit"; qr: string; uid: string };
 
 export interface Deps {
-  /** 测试注入：时钟、刷新间隔、密文上限 */
+  /** 测试注入：时钟、刷新间隔、密文上限、后端 */
   now?: () => number;
   pollMs?: number;
   maxCt?: number;
+  net?: import("./lib/health/desk/desk.ts").Net;
 }
 
 export interface Ctx {
@@ -53,6 +54,8 @@ export interface Ctx {
   fail(code: string, context?: string): void;
   /** 立刻刷新看板 */
   refresh(): void;
-  /** 做一个动作。V0.2 在网络出错时记下签好的请求重发；pol 的记录先存在本机、由内核送出，没有要重发的 */
-  act<T>(key: string, run: (o: { signed?: unknown }) => Promise<Result<T>>): Promise<Result<T>>;
+  /** 做一个动作：网络出错时记下签好的请求，下次同一个动作原样重发（V0.2） */
+  act<T>(key: string, run: (o: Retry) => Promise<Result<T>>): Promise<Result<T>>;
+  /** 以服务人员身份签一份信封（api.detach）：提交结果里的 health/result */
+  sign: Sign;
 }

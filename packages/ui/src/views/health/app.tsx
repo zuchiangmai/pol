@@ -17,12 +17,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
+import { createHandoff, type Handoff, type TakeState } from "./db/handoff.ts";
 import type { Deps, ViewOs } from "./deps.ts";
-import { DbNotice, DbPage, Home, Notice } from "./home.tsx";
+import { DbNotice, DbPage, Home, Notice, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
 import { Manual } from "./manual.tsx";
-import { dbView } from "./model.ts";
+import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
 import { SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
@@ -36,6 +37,7 @@ import { SecaSelf } from "./seca-self.tsx";
 import { SelfService } from "./self.tsx";
 import { deviceOf, secaDeviceOf } from "./self-flow.ts";
 import { Share } from "./share.tsx";
+import { SourcePage, SourcesPage } from "./sources.tsx";
 import { abandonedText, WhoopReturn } from "./whoop.tsx";
 
 const t = domain("health");
@@ -49,7 +51,7 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   /* 被占着、打不开时会自动或手动再试，试的那一下状态是 opening：页面照样按上次的失败显示，
      不然「更多」顶上的说明一闪一闪、下面的行跟着上下跳，点错行 */
   const raw = dbView(status);
-  const lastFail = useRef<"busy" | "nostore" | "broken" | "damaged" | null>(null);
+  const lastFail = useRef<DbShut | null>(null);
   if (raw === "ready") lastFail.current = null;
   else if (raw !== "opening") lastFail.current = raw;
   const view = raw === "opening" && lastFail.current ? lastFail.current : raw;
@@ -93,6 +95,19 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
     void deps.db.open();
     return () => deps.db.close();
   }, [deps]);
+
+  /* 让库（db/handoff.ts）：别的标签页请这一页让出时让；被占着、让出了时「在这里使用」请对方让 */
+  const [handoff, setHandoff] = useState<Handoff | null>(null);
+  useEffect(() => {
+    const h = createHandoff({ db: deps.db, channel: deps.channel() });
+    setHandoff(h);
+    return () => h.stop();
+  }, [deps]);
+  const takeState = useSyncExternalStore<TakeState>(
+    useCallback((fn) => handoff?.subscribe(fn) ?? (() => {}), [handoff]),
+    () => handoff?.state() ?? "idle",
+  );
+  const take = useCallback(() => void handoff?.take(), [handoff]);
 
   const refresh = useCallback(() => setVersion((n) => n + 1), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is how a refresh asks for a new reading
@@ -173,12 +188,10 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   const nameOf = useCallback((id: string) => id.slice(0, 8), []);
   const device = deviceOf(sub);
   const secaDevice = secaDeviceOf(sub);
-  /* pol: a device's code leads here from the phone's camera too; without the lab service the device takes no one */
-  const closedDevice = (device !== null || secaDevice !== null) && !deps.offers.lab;
   /* seca 自助检测的保底：点了开始以后关了页面，下次打开健康应用（库开好时）再取一次结果；在检测页上由检测页自己取 */
   const onSecaPage = secaDevice !== null;
   useEffect(() => {
-    if (!ready || onSecaPage || !deps.offers.lab) return;
+    if (!ready || onSecaPage) return;
     let live = true;
     void (async () => {
       if (!(await deps.seca.pending())) return;
@@ -195,7 +208,7 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   /* WHOOP：库开好时同步一次（sync 自己看离上次够不够 1 小时）。授权跳回来的那一页自己同步 */
   const onWhoopPage = sub === "whoop";
   useEffect(() => {
-    if (!ready || onWhoopPage || !deps.offers.whoop) return;
+    if (!ready || onWhoopPage) return;
     let live = true;
     void deps.whoop
       .sync()
@@ -220,8 +233,17 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
 
   let page: React.ReactNode;
   let at: Tab | null = null;
-  const needsDb = sub === "add" || sub === "review" || sub === "more" || sub === "seca" || sub === "whoop" || sub === "share" || sub === "profile";
-  if (needsDb && (view === "busy" || view === "nostore" || view === "broken" || view === "damaged")) {
+  const needsDb =
+    sub === "add" ||
+    sub === "review" ||
+    sub === "more" ||
+    sub === "seca" ||
+    sub === "whoop" ||
+    sub === "share" ||
+    sub === "profile" ||
+    sub === "sources" ||
+    sub.startsWith("sources/");
+  if (needsDb && view !== "opening" && view !== "ready") {
     /* 记录、更多照样是底部导航的一页：不放返回，导航在 */
     if (sub === "add" || sub === "more") at = sub;
     /* 更多：页照样摆出来，说明放在最上面（开源许可、检测室不用库）；记录没有返回：标题写这一页的名字，看得出在哪 */
@@ -239,26 +261,30 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
   else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
-  else if (sub === "privacy") page = <Privacy back={toMore} offers={deps.offers} />;
-  else if (closedDevice)
-    page = (
-      <div className="h-page">
-        <TopBar title={device ? t("自助检测") : t("身体成分检测")} back="page" onBack={up} />
-        <Notice title={t("此设备暂不开放自助")} />
-      </div>
-    );
+  else if (sub === "privacy") page = <Privacy back={toMore} />;
   else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
   else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} />;
   else if (sub === "add") {
     at = "add";
     page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} />;
   } else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
+  else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
+  else if (sub.startsWith("sources/"))
+    page = (
+      <SourcePage
+        deps={deps}
+        ready={ready}
+        connector={decodeURIComponent(sub.slice("sources/".length))}
+        back={() => os.go("health/sources")}
+        changed={refresh}
+      />
+    );
   else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
   else if (sub === "more") {
     at = "more";
-    page = <More deps={deps} changed={refresh} stamp={version} />;
+    page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} />;
   } else {
     at = "home";
     page = (
@@ -294,13 +320,15 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   return (
     <div className="frame health" data-db={view} ref={setRoot}>
       <SheetHost.Provider value={root}>
-        <div className="h-shell">
-          <SideNav at={at} go={go} />
-          <div className="h-body">{page}</div>
-        </div>
-        {/* 看板等库开好再放导航（开不了时那一页只说原因）；记录、更多没有返回，导航一直在，才走得出去 */}
-        {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
-        {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
+        <TakeCtx.Provider value={{ state: takeState, take }}>
+          <div className="h-shell">
+            <SideNav at={at} go={go} />
+            <div className="h-body">{page}</div>
+          </div>
+          {/* 看板等库开好再放导航（开不了时那一页只说原因）；记录、更多没有返回，导航一直在，才走得出去 */}
+          {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
+          {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
+        </TakeCtx.Provider>
       </SheetHost.Provider>
     </div>
   );

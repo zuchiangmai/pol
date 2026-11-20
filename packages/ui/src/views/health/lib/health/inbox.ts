@@ -7,12 +7,15 @@ import { unb64url } from "../v02/sign.js";
 import type { HealthOs } from "./os.ts";
 import { hpkeOpen } from "./proto/hpke.ts";
 import { type Net, readReply } from "./proto/request.ts";
-import { checkResult, type LabKey } from "./proto/result.ts";
+import { checkResult, type LabKey, type ResultContext } from "./proto/result.ts";
 import type { KeyStore } from "./store/keys.ts";
 
 const INFO = new TextEncoder().encode("sibian-health-1");
 /* 解码后上限 8 MiB（协议 2.2） */
 const MAX_CT = 8 * 1024 * 1024;
+
+/** pol: how long a result that cannot be checked yet holds the inbox before it is dropped */
+export const LATER_MS = 24 * 3_600_000;
 
 /** saved：新入库；seen：这个 id 已入过库（含擦除留下的墓碑），跳过。 */
 export type Ingest = (doc: Record<string, unknown>, plain: Uint8Array) => Promise<"saved" | "seen">;
@@ -24,6 +27,23 @@ export interface InboxDeps {
   /** App 内建的检测室公钥清单 */
   labKeys: LabKey[];
   ingest: Ingest;
+  /** pol: the ids a result may be addressed to (doc.uid): the one in the person's code (pol: the SHA-256 of their
+      DID, not os.me().id). Absent: os.me().id only, as in V0.2. */
+  uids?: () => Promise<string[]>;
+  /** pol: the clock for LATER_MS (tests give their own) */
+  now?: () => number;
+  /** pol: opens a staff member's signed envelope in a result and checks it (api.openResult) */
+  openStaff: ResultContext["openStaff"];
+}
+
+/** The uid a result names, read before it is checked; null when it names none. */
+function uidIn(plain: Uint8Array): string | null {
+  try {
+    const d = JSON.parse(new TextDecoder().decode(plain)) as { uid?: unknown } | null;
+    return typeof d?.uid === "string" ? d.uid : null;
+  } catch {
+    return null;
+  }
 }
 
 export type Phase = "idle" | "fetching" | "opening" | "verifying" | "saving" | "done";
@@ -72,11 +92,8 @@ export function createInbox(deps: InboxDeps): Inbox {
     const sk = pk ? await keys.secret() : null;
     if (!deps.labKeys.length) return { ...out, status: "unconfigured" };
     if (!pk || !sk) return { ...out, status: "nokey" };
-    const ctx = {
-      me: os.me().id,
-      labKeys: deps.labKeys,
-      assertOf: async (by: string, did?: string) => (await os.didOf(by, did))?.assert ?? null,
-    };
+    const ctx: ResultContext = { me: os.me().id, labKeys: deps.labKeys, openStaff: deps.openStaff };
+    const mine = new Set((deps.uids ? await deps.uids() : [ctx.me]).filter(Boolean).map((u) => u.toLowerCase()));
     let reregistered = false;
     let total = 0;
     let index = 0;
@@ -122,13 +139,17 @@ export function createInbox(deps: InboxDeps): Inbox {
         emit("verifying", index, total);
         let verdict: Awaited<ReturnType<typeof checkResult>>;
         try {
-          verdict = await checkResult(plain, ctx);
+          const named = uidIn(plain);
+          /* pol: with uids given, those are the only ids taken (an empty one is none); os.me().id (the DID) is never a result's uid */
+          verdict = await checkResult(plain, { ...ctx, me: named && mine.has(named.toLowerCase()) ? named : deps.uids ? "\u0000none" : ctx.me });
         } catch {
-          /* 查不到签名人（os.didOf 抛错）：和 later 一样，不当作处理完 */
+          /* 验签的一方抛错：和 later 一样，不当作处理完 */
           verdict = { ok: false, later: true };
         }
         if (!verdict.ok) {
-          if ("later" in verdict) return { ...out, status: "stalled" };
+          /* pol: one that cannot be checked for more than a day is dropped, so it does not hold back what comes after it
+             until the backend deletes the lot (7 days). seq is the backend's milliseconds × 1000 (protocol 0) */
+          if ("later" in verdict && (deps.now ?? Date.now)() - item.seq / 1000 < LATER_MS) return { ...out, status: "stalled" };
           await drop(item.seq);
           continue;
         }

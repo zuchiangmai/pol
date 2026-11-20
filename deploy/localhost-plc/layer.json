@@ -1,0 +1,13 @@
+{
+  "source": "localhost-plc",
+  "patches": [
+    { "op": "disabled", "id": "devdir", "disabled": true },
+    { "op": "config", "id": "did", "config": { "data": ".dev-data-plc", "directory": "https://plc.zuzalu.ink", "dev": true } },
+    { "op": "config", "id": "records", "config": { "data": ".dev-data-plc" } },
+    {
+      "op": "config",
+      "id": "cities",
+      "config": { "keyFile": ".dev-data-plc/city.json", "create": true, "endpoint": "http://localhost:4102", "admit": "open" }
+    }
+  ]
+}

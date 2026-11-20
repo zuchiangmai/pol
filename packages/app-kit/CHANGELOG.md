@@ -1,5 +1,10 @@
 # @pol/app-kit
 
+## 0.1.44 — 2026-11-20
+
+- 新增 `@pol/app-kit/envelope`：应用以本人身份签一份不写进城里的声明（签名信封）给城外的服务，记录头不带 body、key 是内容的 SHA-256，所以交给内核的记录里没有 CID（应用的打包里有自己的一份 Zu 代码，内核不认它的 CID）；以及打开、验一份信封。`views/health`、`views/health-desk` 的约定跟着改：健康的 `detach` 签信封、`openResult` 验结果；服务台只剩签名、备注和最近扫码。
+- `views/health` 不再有 `former()`（V0.2 的身份号）：健康不读 V0.2 留下的数据。新增 `views/health-backend`：健康和服务台共用的健康后端地址。
+
 ## 0.1.43 — 2026-11-20
 
 - 大使馆城志条目可带 `fields`；设置的签名记录带 `appName`；签名记录接口加 `signer`。

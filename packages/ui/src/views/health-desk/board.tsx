@@ -1,4 +1,4 @@
-/* 看板、开始后的页、待认领、设备码。pol 加的一处：本城还没收下的场次，在那一行上标「未送出」（v02/unsent.tsx）。 */
+/* 看板、开始后的页、待认领、设备码。 */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { publicUrl } from "../../v02/lib/address.js";
 import { domain, fmt } from "../../v02/lib/i18n.js";
@@ -6,7 +6,6 @@ import { Raw } from "../../v02/lib/live.jsx";
 import { qr } from "../../v02/lib/ui.js";
 import { AlertDialog } from "../../v02/ui/alert-dialog.tsx";
 import { Button } from "../../v02/ui/button.tsx";
-import { Unsent } from "../../v02/unsent.tsx";
 import type { Ctx } from "./ctx.ts";
 import type { BoardLine, Session } from "./lib/health/desk/desk.ts";
 import { deviceCodePath, selfDevices } from "./lib/health/desk/model.ts";
@@ -29,7 +28,7 @@ function Line({ c, l, room, ask }: { c: Ctx; l: BoardLine; room?: boolean; ask: 
         o ? (
           <>
             <span>{room ? t("入住中 · {name}", { name: c.label(o.uid) }) : t("检测中 · {name}", { name: c.label(o.uid) })}</span>{" "}
-            <span>{room ? t("退房 {time}", { time: fmt.stamp(o.until) }) : t("到 {time}", { time: fmt.time(o.until) })}</span> <Unsent pending={o.pending} />
+            <span>{room ? t("退房 {time}", { time: fmt.stamp(o.until) }) : t("到 {time}", { time: fmt.time(o.until) })}</span>
           </>
         ) : (
           <>

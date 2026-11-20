@@ -163,9 +163,13 @@ export const sourceKind = (r: Pick<LatestRow, "connector">): SourceKind =>
   r.connector === "lab" || r.connector === "staff" || r.connector === "manual" || r.connector === "room" ? r.connector : "other";
 
 /** 对话框和横幅用的开库状态 */
-export type DbView = "opening" | "ready" | "busy" | "nostore" | "broken" | "damaged";
+/** away：库让给了另一个标签页（db/handoff.ts） */
+export type DbView = "opening" | "ready" | "busy" | "away" | "nostore" | "broken" | "damaged";
+/** 库开不了时要整页说明的那几种 */
+export type DbShut = Exclude<DbView, "opening" | "ready">;
 export function dbView(s: { state: string; code?: string }): DbView {
   if (s.state === "ready") return "ready";
+  if (s.state === "away") return "away";
   if (s.state === "fail") return s.code === "busy" ? "busy" : s.code === "nostore" ? "nostore" : s.code === "damaged" ? "damaged" : "broken";
   return "opening";
 }

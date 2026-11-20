@@ -17,7 +17,8 @@ export interface WorkerLike {
 
 /** busy 另一个标签页已打开；nostore 没有 OPFS；open 开库失败；crash worker 自己崩了；key 草稿区的库密钥解不开 */
 export type DbFail = FailCode | "crash" | "key";
-export type DbStatus = { state: "idle" } | { state: "opening" } | { state: "ready"; first: boolean } | { state: "fail"; code: DbFail };
+/** away：让给了另一个标签页（handoff.ts），这里不再自动重开 */
+export type DbStatus = { state: "idle" } | { state: "opening" } | { state: "ready"; first: boolean } | { state: "fail"; code: DbFail } | { state: "away" };
 
 export interface DbDeps {
   os: Pick<HealthOs, "me" | "scratch" | "box">;
@@ -36,8 +37,12 @@ export interface DbClient {
   /** 开库。重复调用拿到同一次的结果；失败后再调用会重新起一个 worker（比如另一个标签页关了） */
   open(): Promise<DbStatus>;
   close(): void;
-  /** 长事务：期间挡住新版自动重载 */
+  /** 长事务：期间挡住新版自动重载，也不让出库 */
   longOp<T>(fn: () => Promise<T>): Promise<T>;
+  /** 有长事务在跑 */
+  working(): boolean;
+  /** 让给另一个标签页：等长事务都跑完，收掉 worker（锁和文件随之放开），状态记成 away */
+  yieldTo(): Promise<void>;
   /** 长操作（导入 Apple 健康）的进度 */
   onProgress(fn: (p: { op: string; done: number; total: number }) => void): () => void;
 }
@@ -72,6 +77,16 @@ export function createDbClient(deps: DbDeps): DbClient {
   const set = (s: DbStatus) => {
     status = s;
     for (const fn of subs) fn(s);
+  };
+  /* 在跑的长事务，和等它们跑完的人（yieldTo） */
+  let running = 0;
+  const idle: (() => void)[] = [];
+  const shut = () => {
+    gen++;
+    worker?.terminate();
+    worker = null;
+    caller.failAll("closed");
+    opening = null;
   };
   const caller = createCaller((m: Wire, transfer) => {
     if (!worker) throw new RpcError("closed");
@@ -172,20 +187,25 @@ export function createDbClient(deps: DbDeps): DbClient {
       return opening;
     },
     close() {
-      gen++;
-      worker?.terminate();
-      worker = null;
-      caller.failAll("closed");
-      opening = null;
+      shut();
       set({ state: "idle" });
     },
     async longOp(fn) {
       const release = (deps.hold ?? hold)();
+      running++;
       try {
         return await fn();
       } finally {
+        running--;
+        if (!running) for (const done of idle.splice(0)) done();
         release();
       }
+    },
+    working: () => running > 0,
+    async yieldTo() {
+      while (running) await new Promise<void>((done) => idle.push(done));
+      shut();
+      set({ state: "away" });
     },
   };
 }

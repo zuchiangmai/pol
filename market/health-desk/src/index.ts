@@ -1,8 +1,7 @@
 // 健康服务台: for a lab's staff. Where the page draws views (packages/ui), the
-// desk is V0.2's, handed what desk.ts reads and does: who is staff (the
-// city's coordinators, and those a coordinator lets in), the test room's
-// places and sessions as records, a submission sealed in the page and handed
-// to the person as a record addressed to them. Elsewhere it is the page below:
+// desk is V0.2's and talks to the health backend, as in V0.2; desk.ts gives it
+// the staff member's signatures (health/desk, health/result, signed and never
+// written), and the notes and recent codes kept on this device. Elsewhere it is the page below:
 // a customer shows their identity code (their DID); the staff take them in,
 // which keeps a desk/visit item (who, when, a note) on this device only,
 // through ctx.data. That page signs no record.
@@ -21,12 +20,12 @@ import {
   ui,
   v,
 } from "@pol/app-kit";
-import { deskOf, Notes, Recent, Results, Sessions, StaffGrants, Stops } from "./desk.ts";
+import { deskOf, Notes, Recent, SIGNED } from "./desk.ts";
 
 export const name = "health-desk";
-export const inject = [...PAGE_SERVICES, "data"] as const;
+export const inject = [...PAGE_SERVICES, "data", "keys"] as const;
 export const grants: Grants = {
-  keys: { types: [StaffGrants.type, Sessions.type, Stops.type, Results.type] },
+  keys: { types: [...SIGNED] },
   data: { read: ["desk/visit", Notes.type, Recent.type], write: ["desk/visit", Notes.type, Recent.type] },
 };
 

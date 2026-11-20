@@ -91,24 +91,3 @@ export function boxOf(seed: () => Promise<Uint8Array>): BoxApi {
     openFile: async (bytes) => openFile((await get()).files, new Uint8Array(bytes)),
   };
 }
-
-/** A box that opens with the first of several that can, and seals with the first. */
-export function either(first: BoxApi, ...rest: BoxApi[]): BoxApi {
-  const tryAll = async <T>(fn: (b: BoxApi) => Promise<T>): Promise<T> => {
-    let err: unknown;
-    for (const b of [first, ...rest]) {
-      try {
-        return await fn(b);
-      } catch (e) {
-        err = e;
-      }
-    }
-    throw err;
-  };
-  return {
-    seal: (value) => first.seal(value),
-    open: (sealed) => tryAll((b) => b.open(sealed)),
-    sealFile: (bytes) => first.sealFile(bytes),
-    openFile: (bytes) => tryAll((b) => b.openFile(bytes)),
-  };
-}

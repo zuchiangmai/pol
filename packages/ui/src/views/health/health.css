@@ -107,6 +107,15 @@
   .h-rowbtn-v { color: var(--muted); font-variant-numeric: tabular-nums; text-align: end; }
   .h-rowbtn > svg { inline-size: 18px; block-size: 18px; color: var(--muted); flex: none; }
   .h-unset { opacity: .7; }
+  /* 数据来源：一次添加里有的数据（sources.tsx），一行一条：名字、值、时间 */
+  /* 一次一行：时间不折行，设备名太长时截断 */
+  .h-src .h-rowbtn-l { flex: none; white-space: nowrap; }
+  .h-src .h-rowbtn-v { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .h-batch { list-style: none; margin: 8px 0 0; padding: 0; }
+  .h-batch-i { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0; border-block-start: 1px solid var(--line); font-size: 14px; }
+  .h-batch-i > span:nth-child(2) { font-weight: 500; font-variant-numeric: tabular-nums; text-align: end; }
+  .h-batch-i > .h-m { grid-column: 1 / -1; }
+  .h-more > .ui-button[data-variant="danger"] { align-self: flex-start; margin: 4px; }
   /* 开源许可：一行一个组件（名字、许可证、版权行），许可证全文点开才展开 */
   .h-lic-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 18px; }
   .h-rows li + li .h-lic-row { padding-inline-start: 0; }

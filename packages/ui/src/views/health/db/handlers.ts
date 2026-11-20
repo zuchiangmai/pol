@@ -3,6 +3,7 @@
    不放界面文字：只返回代码和数据。 */
 
 import type { ExportRow } from "../export-csv.ts";
+import { batchesOf, eraseBatch, eraseConnector, previewBatch, sourceSummaries } from "../lib/health/db/batches.ts";
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
@@ -487,6 +488,31 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       if (imp.status !== "review") throw new HealthDbError("import_state", imp.status);
       erase(db, a.importId, { now: now() });
       return {};
+    },
+
+    /** 数据来源：每种来源有几次、最近一次是什么时候（lib/health/db/batches.ts） */
+    sources() {
+      return sourceSummaries(db);
+    },
+
+    /** 一种来源的每一次，新的在前 */
+    batches(a: { connector: string }) {
+      return batchesOf(db, a.connector);
+    },
+
+    /** 一次里现在有什么：条数和最新的几条 */
+    batch(a: { importId: number; limit?: number }) {
+      return previewBatch(db, a.importId, a.limit);
+    },
+
+    /** 删除一次：行、全文、日聚合都删，导入留作墓碑 */
+    eraseBatch(a: { importId: number }) {
+      return eraseBatch(db, a.importId, { now: now() });
+    },
+
+    /** 删除一种来源的全部 */
+    eraseSource(a: { connector: string }) {
+      return eraseConnector(db, a.connector, { now: now() });
     },
 
     counts(): Counts {
