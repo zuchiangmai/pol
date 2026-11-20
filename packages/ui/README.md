@@ -93,7 +93,7 @@ export function apply(ctx: Context): void {
 | 位置的主人给的 | `sub`：地址里应用后面那一截 | 根 |
 | 自己的源和动作 | `useBoard(选择器)`；`post`、`takeDown` | 登记时的 `inject` |
 | 文字 | `t` | 登记时的 `locale` |
-| 界面状态 | `useStore`、`actions` | 登记时的 `store`（要的才写；在 `apply` 里用 `@pol/ui/helpers` 的 `defineStore` 声明，不放在模块级；样板 `packages/client/ui-notes/src/draft.ts`） |
+| 界面状态 | `useStore`、`actions` | 登记时的 `store`（要的才写；在 `apply` 里用 `@pol/ui/helpers` 的 `defineStore` 声明，不放在模块级；样板 `packages/client/ui-notes/src/draft.ts`、`packages/app-push/src/client/draft.ts`） |
 | 画子位置 | `renderSlot` | 登记时的 `children`（声明了的才有） |
 
 - 钩子按要读的东西分：一条记录变了，只有读它的组件重画。不要在组件里 `useEffect` 订阅、`watch`、`onBatch`，也不要用 `useSyncExternalStore`（只在 `@pol/ui` 里）。

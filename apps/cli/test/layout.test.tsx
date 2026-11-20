@@ -3,7 +3,7 @@
 // The page's addresses as the page starts them (ARCHITECTURE.md "React 层"):
 // the page profile through the loader, with the page's module table, and
 // ctx.layout from the ui-layout row, with the shell's own pages registered by
-// their rows (shell.home, shell.notes, shell.push, shell.workshop). Moving to
+// their rows (shell.home, shell.notes, shell.workshop, and 出品's push). Moving to
 // a page and back, with where it was scrolled to; old addresses turned into
 // pol's; another city's prefix; a page's addresses registered and gone with
 // its plugin, and the names they take reserved; the root's usePanelInfo and
@@ -75,7 +75,13 @@ function layer(nowhere: string, prefix = ""): Layer {
   };
 }
 
-const MODULES = { ...deviceModules, ...pageModules, "test-offline": async () => OFFLINE };
+// 出品's row, whose page (/push) these tests move to: its interface row is the page bundle's.
+const MODULES = {
+  ...deviceModules,
+  ...pageModules,
+  "test-offline": async () => OFFLINE,
+  "@pol/app-push": () => import("@pol/app-push"),
+};
 
 /** Starts the page profile at `address` with nothing answering on the network. */
 async function start(address = "/", prefix = ""): Promise<App> {
@@ -107,7 +113,7 @@ test("going to a page adds a history entry, and going back returns to where the 
   window.scrollTo(0, 240);
   ctx.layout.go("/push");
   expect(location.pathname).toBe("/push");
-  expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", move: 1, moved: true, y: 0, from: "/notes" });
+  expect(where(ctx)).toMatchObject({ activePanelId: "push", move: 1, moved: true, y: 0, from: "/notes" });
   // The entry left keeps where it came from and where it was scrolled to.
   expect(told).toHaveLength(1);
 
@@ -161,7 +167,7 @@ test("old addresses become pol's: #/ addresses, V0.2's pages, a computer's login
     const { ctx } = await start("/#/push");
     expect(location.pathname).toBe("/push");
     expect(location.hash).toBe("");
-    expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", path: "/push" });
+    expect(where(ctx)).toMatchObject({ activePanelId: "push", path: "/push" });
     await page?.dispose();
   }
   {
@@ -184,7 +190,7 @@ test("old addresses become pol's: #/ addresses, V0.2's pages, a computer's login
 
 test("another city's pages carry its prefix; the pages read their paths without it", async () => {
   const { ctx } = await start("/zuchiangmai.com/push?x=1", "/zuchiangmai.com");
-  expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", path: "/push", search: "?x=1" });
+  expect(where(ctx)).toMatchObject({ activePanelId: "push", path: "/push", search: "?x=1" });
   ctx.layout.go("/notes");
   expect(location.pathname).toBe("/zuchiangmai.com/notes");
   expect(where(ctx)).toMatchObject({ activePanelId: "shell.notes", path: "/notes", from: "/push?x=1" });
@@ -196,7 +202,7 @@ test("another city's pages carry its prefix; the pages read their paths without 
 test("an address that names a city the page does not show loses the name as the page opens", async () => {
   const { ctx } = await start("/did:zu:abcdefghijklmnopqrstuvwx/push#top");
   expect(`${location.pathname}${location.hash}`).toBe("/push#top");
-  expect(where(ctx)).toMatchObject({ activePanelId: "shell.push", hash: "#top" });
+  expect(where(ctx)).toMatchObject({ activePanelId: "push", hash: "#top" });
 });
 
 test("a page's addresses go with the plugin that registered them: the address then leads nowhere", async () => {

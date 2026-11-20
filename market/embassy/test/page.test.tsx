@@ -1,0 +1,245 @@
+// @vitest-environment happy-dom
+//
+// 大使馆's page given made-up sources (screens/draw.tsx): what a coordinator,
+// an inviter and a resident are shown, the steps that reach the model's
+// actions and the ones asked once more on a sheet, the places it leaves for
+// other apps, and the old addresses it still opens.
+
+import { afterEach, expect, test, vi } from "vitest";
+import * as data from "./screens/data.ts";
+import { button, click, draw, settle, sheet, unmount } from "./screens/draw.tsx";
+
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+afterEach(async () => {
+  await unmount();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+const texts = (box: ParentNode, selector: string): string[] => [...box.querySelectorAll(selector)].map((n) => n.textContent ?? "");
+const { CITY } = data;
+
+test("a coordinator's embassy opens on its overview: the residents, the joins waiting, and every section in its group", async () => {
+  const { box, places } = await draw();
+  expect(box.querySelector(".em-head h1")?.textContent).toBe("概览");
+  expect(box.querySelector(".em-brand b")?.textContent).toBe("大使馆");
+  expect(box.querySelector(".em-switch b")?.textContent).toBe("祖城");
+  expect(texts(box, ".em-stat span")).toEqual(["居民", "待审核"]);
+  expect(texts(box, ".em-stat b")).toEqual(["5", "2"]);
+  expect(box.querySelector(".em-todo")?.textContent).toContain("2 份入城申请");
+  // The keys: Soniox's not set, DeepSeek's refused by the provider.
+  expect(box.querySelector(".em-todo")?.textContent).toContain("Soniox 密钥未配置");
+  expect(box.querySelector(".em-todo")?.textContent).toContain("祖城：DeepSeek API 密钥无效");
+  expect(texts(box, ".em-rail .em-group-t")).toEqual(["人", "城", "主机", "记录"]);
+  expect(texts(box, ".em-tabs .em-tl")).toEqual(["概览", "入城", "居民", "全部"]);
+  // Other apps put their lines into 待处理: the place is drawn with the city it is the page of.
+  expect(places).toContainEqual(["embassy.today", { sub: CITY }]);
+});
+
+test("本城的应用 is the workshop's, drawn in the place left for it", async () => {
+  const { places } = await draw({ sub: `${CITY}/apps` });
+  expect(places).toEqual([["embassy.apps", { sub: "apps" }]]);
+});
+
+test("a resident who holds no office is told the embassy is for coordinators and inviters", async () => {
+  const { box } = await draw({ me: data.EVE });
+  expect(box.querySelector(".em-empty")?.textContent).toBe("仅协调者和邀请人可访问");
+  expect(box.querySelector(".em-rail")).toBeNull();
+});
+
+test("an invitation link is opened at once for one person, and its sheet gives one way to copy it and no raw identifiers", async () => {
+  const copied: string[] = [];
+  const { box, asked } = await draw({
+    over: {
+      copy: async (text: string) => {
+        copied.push(text);
+        return true;
+      },
+    },
+  });
+  await click(box.querySelector(".em-head .em-b.primary"));
+  await click((await sheet()).querySelector('[data-k="link"]'));
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet [data-copy]")).not.toBeNull());
+  expect(asked).toEqual(["invite"]);
+  const shown = await sheet();
+  expect(shown.querySelector(".ui-sheet-title")?.textContent).toBe("邀请链接");
+  expect(shown.querySelector("[data-line]")?.textContent).toBe("尚未使用");
+  for (const raw of [CITY, encodeURIComponent(CITY), "inv-5", "cd".repeat(32), "/join/"]) expect(shown.textContent).not.toContain(raw);
+  expect(shown.querySelectorAll("[data-copy]")).toHaveLength(1);
+  await click(shown.querySelector("[data-copy]"));
+  expect(copied).toEqual([`${location.origin}/join/${encodeURIComponent(CITY)}#inv-5.${"cd".repeat(32)}`]);
+});
+
+test("what pol lacks is still offered, and its sheet says it is not supported", async () => {
+  const { box } = await draw({ sub: `${CITY}/review` });
+  await click(button(box, ".em-rfoot button", "拒绝"));
+  await click((await sheet()).querySelector("[data-yes]"));
+  expect((await sheet()).querySelector("[data-err]")?.textContent).toBe("暂不支持此操作");
+});
+
+test("the one-by-one review admits the oldest join first, by its button and by A", async () => {
+  let heard: (e: KeyboardEvent) => void = () => {};
+  const { box, asked } = await draw({
+    sub: `${CITY}/review`,
+    over: {
+      keys: (h: (e: KeyboardEvent) => void) => {
+        heard = h;
+        return () => {};
+      },
+    },
+  });
+  expect(box.querySelector(".em-who-big b")?.textContent).toBe("钮二");
+  await click(box.querySelector(".em-rfoot .em-b.primary"));
+  expect(asked).toEqual([`admit join-${data.NEW2}`]);
+  heard(new KeyboardEvent("keydown", { key: "a" }));
+  await settle();
+  expect(asked).toEqual([`admit join-${data.NEW2}`, `admit join-${data.NEW2}`]);
+});
+
+test("the council shows the open proposal with its votes, and agreeing to it is a vote the model signs", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/council` });
+  expect(box.querySelector(".em-head .em-sub")?.textContent).toBe("2 位协调者 · 新提议需 2 票");
+  expect(box.querySelector(".em-motion .em-serif")?.textContent).toBe("任命 叶伊 为协调者");
+  expect(box.querySelector(".em-motion .em-pips b")?.textContent).toBe("1 / 2");
+  expect(box.querySelector(".em-motion")?.textContent).toContain("待你表态");
+  await click(button(box, ".em-mfoot button", "同意"));
+  expect((await sheet()).textContent).toContain("已有 1 / 2 票");
+  await click((await sheet()).querySelector("[data-yes]"));
+  expect(asked).toEqual([`vote ${data.EVE} true`]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+});
+
+test("nominating picks a resident, then asks before the vote", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/coords` });
+  await click(button(box, ".em-head button", "提名协调者"));
+  // Those who may be nominated first; the coordinators are there, and cannot be picked.
+  const picks = (await sheet()).querySelectorAll("[data-who]");
+  expect([...picks].map((b) => [b.getAttribute("data-who"), (b as HTMLButtonElement).disabled])).toEqual([
+    [data.CAL, false],
+    [data.EVE, false],
+    [data.DEE, false],
+    [data.BEA, true],
+  ]);
+  await click((await sheet()).querySelector(`[data-who="${data.DEE}"]`));
+  expect((await sheet()).querySelector(".ui-sheet-title")?.textContent).toBe("提名 邓迪 为协调者？");
+  await click((await sheet()).querySelector("[data-yes]"));
+  expect(asked).toEqual([`vote ${data.DEE} true `]);
+});
+
+test("the charter says pol's rules, with the threshold for the coordinators in office", async () => {
+  const { box } = await draw({ sub: `${CITY}/charter` });
+  expect(box.querySelector(".em-charter h1")?.textContent).toBe("祖城 · 城规");
+  expect(box.querySelector(".em-art p")?.textContent).toContain("现有 2 位协调者，需 2 票");
+});
+
+test("on the grants page a coordinator dismisses an inviter at once", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/grants` });
+  const row = box.querySelector(".em-grant .em-rows li") as HTMLElement;
+  expect(row.textContent).toContain("任命");
+  await click(row.querySelector("button"));
+  expect(asked).toEqual([`appoint ${data.CAL} inviter false`]);
+});
+
+test("an inviter who is not a coordinator sees only the invitations and the charter", async () => {
+  const { box } = await draw({ me: data.CAL });
+  expect(box.querySelector(".em-head h1")?.textContent).toBe("邀请");
+  expect(texts(box, ".em-nav a span.grow")).toEqual(["邀请", "城规"]);
+  // The invitation he opened let 邓迪 in; the one he opened today is open.
+  expect(texts(box, ".em-stat b")).toEqual(["1", "1"]);
+  expect(box.querySelector(".em-rows .unsent")).not.toBeNull();
+});
+
+test("入城 says how joins are admitted and changes it with one press", async () => {
+  const { box, asked } = await draw({ sub: `${CITY}/gate` });
+  expect(texts(box, ".em-admit .em-chip")).toEqual(["逐个审核", "直接入城"]);
+  expect(box.querySelector(".em-admit .em-chip.on")?.textContent).toBe("逐个审核");
+  expect(texts(box, ".em-tools .em-chip")).toEqual(["全部", "申请2", "邀请链接2"]);
+  await click(box.querySelectorAll(".em-admit .em-chip")[1]);
+  expect(asked).toEqual(["setAdmit open"]);
+});
+
+test("城的资料: taking the city off the public list asks first; closing the sheet signs nothing", async () => {
+  const first = await draw({ sub: `${CITY}/profile` });
+  const row = (box: HTMLElement) =>
+    [...box.querySelectorAll(".em-rows li")].find((li) => li.textContent?.includes("公开本城")) as HTMLElement;
+  expect(row(first.box).querySelector(".em-tag")?.textContent).toBe("已公开");
+  await click(row(first.box).querySelector("button"));
+  expect((await sheet()).textContent).toContain("本城将不再列在服务器门口");
+  await click((await sheet()).querySelector("[data-close]"));
+  expect(first.asked).toEqual([]);
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  await click(row(first.box).querySelector("button"));
+  await click((await sheet()).querySelector("[data-yes]"));
+  expect(first.asked).toEqual(["setOpen false"]);
+});
+
+test("the city's description is saved once per value, however the pause and leaving the field overlap", async () => {
+  const saved: string[] = [];
+  let finish: () => void = () => {};
+  const { box } = await draw({
+    sub: `${CITY}/profile`,
+    over: {
+      edit: (field: string, value: string) => {
+        saved.push(`${field}:${value}`);
+        return new Promise<void>((done) => {
+          finish = done;
+        });
+      },
+    },
+  });
+  const about = box.querySelector(".em-about") as HTMLElement;
+  const type = (text: string): void => {
+    about.textContent = text;
+    about.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  type("做东西的人");
+  await vi.waitFor(() => expect(saved).toEqual(["about:做东西的人"]), { timeout: 2000 });
+  about.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  finish();
+  await settle();
+  about.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  await settle();
+  expect(saved).toEqual(["about:做东西的人"]);
+});
+
+test("someone who came in today is said to have come in 今天, not 0 天", async () => {
+  const today = () => {
+    const c = data.city();
+    return { ...c, admits: c.admits.map((a) => (a.links[2] === data.DEE ? { ...a, at: data.NOW } : a)) };
+  };
+  const { box } = await draw({ city: today, sub: `${CITY}/gate` });
+  const lane = [...box.querySelectorAll(".em-lane")].find((l) => l.querySelector("h2")?.textContent?.startsWith("落脚")) as HTMLElement;
+  expect(texts(lane, ".em-k .m")).toContain("今天 · 经 陈卡 的邀请链接");
+  expect(lane.textContent).not.toContain("0 天");
+});
+
+test("城志's filters are what pol logs, and a filter shows its lines only", async () => {
+  const { box } = await draw({ sub: `${CITY}/log` });
+  expect(texts(box, ".em-tools .em-chip")).toEqual(["全部", "入城", "邀请", "协调者", "活动", "外观", "应用", "服务与密钥"]);
+  await click(button(box, ".em-tools .em-chip", "外观"));
+  expect(texts(box, ".em-logrow .em-what")).toEqual(["林安 修改城的简介"]);
+});
+
+test("an old address opens where its page is now", async () => {
+  expect((await draw({ sub: `${CITY}/events/abc` })).went).toEqual([`/curate/${CITY}/inbox/abc`]);
+  await unmount();
+  // A city that is not the one this person runs: back to the embassy's first page.
+  expect((await draw({ sub: "did:zu:another" })).went).toEqual(["/embassy"]);
+  await unmount();
+  // settings/keys is 服务与密钥, scrolled to the keys.
+  const { box } = await draw({ sub: `${CITY}/settings/keys` });
+  expect(box.querySelector(".em-head h1")?.textContent).toBe("服务与密钥");
+  expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("服务与密钥");
+});
+
+test("with no way to the city the page opens on what this device holds and says it is offline", async () => {
+  const { box } = await draw({ offline: true });
+  expect(box.querySelector(".em-net.off")?.textContent).toBe("离线");
+  expect(box.querySelector(".em-phead .em-tag")?.textContent).toBe("离线");
+  expect(texts(box, ".em-stat b")).toEqual(["5", "2"]);
+});

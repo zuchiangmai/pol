@@ -1,0 +1,162 @@
+// The made-up city every kept screen of 大使馆 is drawn from: two
+// coordinators, an inviter, a curator and a resident, two joins waiting, four
+// invitations (one used, one open, one withdrawn, one not sent yet), one open
+// proposal, the city's two keyed services, and a log over three days. The
+// clock stands at NOW; the page's zone is UTC.
+
+import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyKey, EmbassyRecord, LogEntry } from "../../src/model.ts";
+
+export const NOW = Date.UTC(2026, 10, 20, 10, 0);
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+export const T0 = NOW - 60 * DAY;
+
+export const CITY = "did:zu:cityzuzalu";
+export const [ADA, BEA, CAL, DEE, EVE, NEW1, NEW2] = [
+  "did:zu:adacoordinator",
+  "did:zu:beacoordinator",
+  "did:zu:calinviter001",
+  "did:zu:deecurator001",
+  "did:zu:everesident01",
+  "did:zu:newcomer00001",
+  "did:zu:newcomer00002",
+] as const;
+
+/** What each person is called on this device. */
+export const NAMES: Readonly<Record<string, string>> = {
+  [ADA]: "林安",
+  [BEA]: "白蓓",
+  [CAL]: "陈卡",
+  [DEE]: "邓迪",
+  [EVE]: "叶伊",
+  [NEW1]: "牛一",
+  [NEW2]: "钮二",
+};
+
+/** A person's name as the page says it: their own, else the end of their DID. */
+export const nameOf = (did: string): string => NAMES[did] ?? `…${did.slice(-6)}`;
+
+const admit = (who: string, by: string, at: number): EmbassyRecord => ({
+  id: `admit-${who}`,
+  type: "polis/admit",
+  by,
+  at,
+  links: [CITY, `join-${who}`, who],
+  pending: false,
+});
+
+const join = (who: string, at: number): EmbassyRecord => ({
+  id: `join-${who}`,
+  type: "polis/join",
+  by: who,
+  at,
+  links: [CITY, `join-${who}`, who],
+  pending: false,
+});
+
+const invite = (id: string, by: string, at: number, over: Partial<EmbassyInvite> = {}): EmbassyInvite => ({
+  id,
+  key: id,
+  by,
+  at,
+  used: [],
+  revoked: false,
+  revokeRec: "",
+  pending: false,
+  ...over,
+});
+
+/** The city as the app hands it over. */
+export function city(): EmbassyCity {
+  return {
+    id: CITY,
+    name: "祖城",
+    at: T0,
+    about: "做东西的人的城",
+    logo: "",
+    open: true,
+    admit: "manual",
+    members: new Set([ADA, BEA, CAL, DEE, EVE]),
+    coords: new Set([ADA, BEA]),
+    curators: new Set([DEE]),
+    inviters: new Set([CAL]),
+    coordLog: new Map([
+      [ADA, [{ id: "c-ada", at: T0, by: CITY, on: true }]],
+      [BEA, [{ id: "c-bea", at: T0 + 2 * DAY, by: ADA, on: true }]],
+    ]),
+    curatorLog: new Map([[DEE, [{ id: "u-dee", at: NOW - 2 * DAY, by: ADA, on: true }]]]),
+    inviterLog: new Map([[CAL, [{ id: "i-cal", at: T0 + DAY, by: ADA, on: true }]]]),
+    pending: [join(NEW1, NOW - DAY), join(NEW2, NOW - 2 * DAY - 3 * HOUR)],
+    admits: [
+      admit(ADA, CITY, T0),
+      admit(BEA, ADA, T0 + 2 * DAY),
+      admit(CAL, ADA, T0 + DAY),
+      admit(DEE, "inv-1", NOW - 3 * DAY),
+      admit(EVE, BEA, NOW - 40 * DAY),
+    ],
+    invites: [
+      invite("inv-1", CAL, NOW - 5 * DAY, { used: [DEE] }),
+      invite("inv-2", ADA, NOW - 4 * DAY),
+      invite("inv-3", ADA, NOW - 6 * DAY, { revoked: true, revokeRec: "rm-3" }),
+      invite("inv-4", CAL, NOW - 2 * HOUR, { pending: true }),
+    ],
+    motions: [
+      {
+        id: "vote-1",
+        kind: "coord",
+        who: EVE,
+        on: true,
+        by: BEA,
+        at: NOW - DAY,
+        until: NOW + 13 * DAY,
+        n: 2,
+        need: 2,
+        votes: new Set([BEA]),
+        why: "",
+      },
+    ],
+  };
+}
+
+/** The same city with nothing waiting: no join, no open invitation, no proposal. */
+export function quiet(): EmbassyCity {
+  const c = city();
+  return { ...c, pending: [], invites: c.invites.filter((i) => i.used.length > 0), motions: [] };
+}
+
+/** The city's log, newest first. */
+export const LOG: readonly LogEntry[] = [
+  { id: "log-1", type: "polis/coord", at: NOW - HOUR, by: BEA, kind: "coord", who: EVE, on: true, pending: true },
+  { id: "log-2", type: "polis/edit", at: NOW - 2 * HOUR, by: ADA, kind: "look", fields: ["about"] },
+  { id: "log-3", type: "pol/admit", at: NOW - 3 * HOUR, by: ADA, kind: "gate", on: false },
+  { id: "log-4", type: "polis/invite", at: NOW - DAY - HOUR, by: CAL, kind: "invite" },
+  { id: "log-5", type: "polis/keys", at: NOW - DAY - 2 * HOUR, by: ADA, kind: "server", what: "deepseek", on: true },
+  { id: "log-6", type: "polis/curator", at: NOW - 2 * DAY, by: ADA, kind: "coord", who: DEE, on: true },
+  { id: "log-7", type: "polis/admit", at: NOW - 3 * DAY, by: DEE, kind: "gate", who: DEE, via: "link" },
+  { id: "log-8", type: "polis/review", at: NOW - 4 * DAY, by: DEE, kind: "events", on: false, title: "读书会" },
+  { id: "log-9", type: "polis/default", at: NOW - 5 * DAY, by: ADA, kind: "apps", on: true, name: "布告栏" },
+];
+
+/** What the city's host said of its two keyed services: DeepSeek's key refused by the provider, Soniox's not set. */
+export const KEYS: Readonly<Record<string, EmbassyKey>> = {
+  deepseek: { state: "invalid", at: NOW - 5 * HOUR, from: "city" },
+  soniox: { state: "missing", at: 0, from: "" },
+};
+
+/** The code of the open invitation ADA opened on this device. */
+export const CODE = `inv-2.${"ab".repeat(32)}`;
+
+/** The model's snapshot over the made-up city, as `me` reads it. */
+export function embassy(me: string, c: EmbassyCity | null = city(), keys: Embassy["keys"] = KEYS, settled = true): Embassy {
+  const coordinator = !!c?.coords.has(me);
+  const resident = !!c?.members.has(me);
+  return {
+    me,
+    settled,
+    city: settled ? c : null,
+    runs: settled && (coordinator || (!!c?.inviters.has(me) && resident)),
+    resident,
+    log: LOG,
+    keys: coordinator ? keys : {},
+  };
+}

@@ -22,6 +22,8 @@
 //   app-passport-ui
 //                护照's booklet: the interface plugin of the device's row app-passport, up once that row's
 //                model is (packages/app-passport client/)
+//   app-push-ui  出品 (/push): the interface plugin of the device's row app-push, up once its model.push is
+//                (packages/app-push client/)
 //
 // The page mounts the renderer on <main id="app"> once these are up (apps/web main.ts). The interface plugins of
 // the apps installed from the workshop have no row here: the roster adds one beside an installed app's row, from
@@ -39,6 +41,7 @@ export const bundle = {
     { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },
     { op: "insert", row: { id: "ui", name: "@pol/ui" } },
     { op: "insert", row: { id: "app-services-ui", name: "@pol/app-services/client" } },
+    { op: "insert", row: { id: "app-push-ui", name: "@pol/app-push/client" } },
     { op: "insert", row: { id: "ui-identity", name: "@pol/ui-identity/client", intercept: { keys: { types: ["garden/name"] } } } },
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk" } },
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes", intercept: { keys: { types: ["pol/note"] } } } },

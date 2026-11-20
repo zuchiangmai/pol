@@ -218,3 +218,23 @@ test("a directory that cannot be asked is asked again soon, then less and less o
   expect(againIn(6)).toBe(300_000);
   expect(againIn(1_000)).toBe(300_000);
 });
+
+test("the status as a source: the same snapshot until it changes, and word of each change until the listener lets go", async () => {
+  const s = await start();
+  r = s.r;
+  await vi.waitFor(() => expect(s.state()).toBe("unregistered"));
+  const source = s.device.registration.source;
+  expect(source.getSnapshot()).toBe(s.device.registration.status());
+  expect(source.getSnapshot()).toBe(source.getSnapshot());
+  let told = 0;
+  const off = source.subscribe(() => told++);
+  await s.device.registration.register(RECOVERY);
+  // registering, then registered
+  expect(told).toBe(2);
+  expect(source.getSnapshot()).toEqual({ state: "registered" });
+  off();
+  s.directory.known.clear();
+  await s.device.registration.check();
+  expect(s.state()).toBe("unregistered");
+  expect(told).toBe(2);
+});

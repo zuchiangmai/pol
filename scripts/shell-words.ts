@@ -3,7 +3,8 @@
 // and in an interface plugin (a src/client/ folder, or a package under
 // packages/client/, all of whose src/ is its interface) that registers with
 // `locale: "pol-…"`, every call `t("…")` of the `t` its components are given,
-// and every `words.<domain>("…")` of the other domains it hands them.
+// and every `words.<domain>("…")` or `words["pol-…"]("…")` of the other
+// domains it hands them.
 // The shell's test (apps/web/test/words-catalog.test.ts) checks them against
 // V0.2's catalogue and the English pack; scripts/hant-words.ts writes their
 // Traditional Chinese.
@@ -89,17 +90,19 @@ export function shellWords(root: string, sources: readonly string[] = SOURCES): 
     for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = \{ \$ctx: ${STRING} \}`, "g")))
       contexts.set(m[1] ?? "", unquote(m[2] ?? ""));
     const out: Said[] = [];
-    // The words of another domain an interface plugin hands its components, by that domain's name (words.os("返回桌面")).
-    for (const m of text.matchAll(new RegExp(String.raw`\bwords\.(\w+)\(\s*${STRING}\s*(?:,\s*(\{[^}]*\}))?`, "g"))) {
-      const inline = new RegExp(String.raw`\$ctx: ${STRING}`).exec(m[3] ?? "");
-      const line = text.slice(0, m.index).split("\n").length;
-      out.push({
-        where: `${relative(root, path)}:${line}`,
-        domain: m[1] ?? "",
-        src: unquote(m[2] ?? ""),
-        ctx: inline ? unquote(inline[1] ?? "") : "",
-      });
-    }
+    // The words of another domain an interface plugin hands its components, by that domain's name:
+    // words.os("返回桌面"), or words["pol-push"]("…") where the name is not an identifier.
+    for (const named of [String.raw`\bwords\.(\w+)`, String.raw`\bwords\["(pol-[\w-]+)"\]`])
+      for (const m of text.matchAll(new RegExp(String.raw`${named}\(\s*${STRING}\s*(?:,\s*(\{[^}]*\}))?`, "g"))) {
+        const inline = new RegExp(String.raw`\$ctx: ${STRING}`).exec(m[3] ?? "");
+        const line = text.slice(0, m.index).split("\n").length;
+        out.push({
+          where: `${relative(root, path)}:${line}`,
+          domain: m[1] ?? "",
+          src: unquote(m[2] ?? ""),
+          ctx: inline ? unquote(inline[1] ?? "") : "",
+        });
+      }
     for (const [name, domain] of domains) {
       const call = new RegExp(String.raw`\b${name}\(\s*(?:${STRING}|([A-Z_]+))\s*(?:,\s*(\{[^}]*\}|[A-Z_]+))?`, "g");
       for (const m of text.matchAll(call)) {
