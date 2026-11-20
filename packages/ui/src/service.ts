@@ -1,42 +1,27 @@
 // The device's React layer, `ctx.ui` (zumind 0144), drawn through DeepSeek
 // Harness's slot registry and renderer on the root (`ctx.slots`,
 // `ctx.uiRenderer`: the ui-renderer row, renderer.ts), with dsh's store for
-// what the layer itself shows. The root is the layout's (packages/client
-// ui-layout); this layer fills its places with what apps show through pol's
-// own door, `ctx.views` (packages/device views.ts), until they register their
-// own interface plugins (packages/ui README.md).
-//
-// An app shows a view by name (ctx.views.show); when the app came with pol (a
-// row of pol's own tree, or an installed app pol published), a view of that
-// name that came with pol (src/views) is put into dsh's registry: the app's
-// own page into `main` under the app's name, in V0.2's box (.ui-root.v02) and
-// drawn afresh when the words change, as V0.2 drew it; any other view into
-// the place it names. It is taken out when the app unloads. The shell's pages
-// these views and the apps' data trees draw are registered here too
-// (pages/index.tsx).
-//
-// A view is given `os` (os.ts): the three things the views left ask of the
-// shell, answered from pol's kernel services: who the person is, moving to an
-// address, and saying a line at the foot of the page.
+// what the layer itself keeps. The root is the layout's (packages/client
+// ui-layout). This layer gives every component the standard kit (dsh.ts
+// GlobalStandardProps: standard.ts, and what each app says on its desktop
+// tile), registers the shell's pages that the apps' data trees and the
+// plugins' own pages draw (pages/index.tsx), and draws 健康's page, the one
+// view that came with pol and is not rewritten (legacy-health).
 
-// V0.2's base styles first, then what pol adds to them: a view's own styles come after both and win where they speak.
+// V0.2's base styles first, then what pol adds to them: a page's own styles come after both and win where they speak.
+// The pages drawn in V0.2's box (.ui-root.v02: 设置, the upgrade's guide, a resident's page, 健康) are drawn with them.
 import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
-import { cell, isModel, type Source, type Tile } from "@pol/app-kit";
-import type { KeyService, NameService, ViewService } from "@pol/device";
+import { isModel, type Source, type Tile } from "@pol/app-kit";
+import type { ViewService } from "@pol/device";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
-import { createElement, Fragment, type ReactNode } from "react";
-import type { SourceHook } from "./dsh.ts";
-import type { AppSignal, ViewOs } from "./os.ts";
-import { shortName, signalled } from "./os.ts";
+import { showHealth } from "./legacy-health/index.ts";
 import { registerPages } from "./pages/index.tsx";
-import { withSaid } from "./said/index.ts";
 import { filesOf, namesOf, standardSources } from "./standard.ts";
+import { type AppSignal, signalled } from "./tile.ts";
 import { VERSION } from "./version.ts";
-import { VIEWS } from "./views/index.ts";
-import type { ViewComponent, ViewProps } from "./views/types.ts";
 
 declare module "cordis" {
   interface Context {
@@ -44,52 +29,13 @@ declare module "cordis" {
   }
 }
 
-/** A view that came with pol, as it is put into dsh's registry: its place, the places it leaves, and its inject face. */
-interface ViewRegistration {
-  readonly name: string;
-  readonly key?: string;
-  readonly id?: string;
-  readonly order?: number;
-  readonly children?: Readonly<Record<string, { readonly kind: "list"; readonly scope: "root" }>>;
-  readonly inject: () => object;
-}
-
-/**
- * An app's own page as V0.2 drew it: in V0.2's box (.ui-root.v02, the base styles it counts on, laid over the page),
- * drawn afresh when the words change, as V0.2 drew its views (they take their words when they are drawn).
- */
-function inV02Box(View: ViewComponent): ViewComponent {
-  return function V02Page(props: ViewProps<never>): ReactNode {
-    const words = (props as unknown as { readonly useWords: SourceHook<number> }).useWords((n) => n);
-    return createElement("div", { className: "ui-root v02" }, createElement(Fragment, { key: words }, createElement(View, props)));
-  };
-}
-
-/** dsh's registry as the views that came with pol meet it: by names known only at run time. */
-interface ViewRegistry {
-  register(options: ViewRegistration, component: ViewComponent): () => void;
-  inject(slot: string, callback: () => () => void): () => void;
-}
-
-interface Entry {
-  readonly plugin: string;
-  readonly view: string;
-  readonly api: object;
-  /** True for the app's own page (in main); false for a view put into a place another view left open. */
-  readonly page: boolean;
-  /** For a view put into a place: the place's name. */
-  readonly slot: string | undefined;
-  readonly off: () => void;
-}
-
 export class UiService extends Service {
   static readonly inject = ["slots", "views", "layout"];
-  static readonly about = { title: "界面", summary: "用 React 画随 pol 来的视图，照 DeepSeek Harness 的插槽与渲染器", version: VERSION };
+  static readonly about = { title: "界面", summary: "照 DeepSeek Harness 的插槽与渲染器，给每个组件标准钩子，登记外壳的页", version: VERSION };
 
   // What changes is kept in one object: a service reached through another
   // plugin's ctx is an object derived from this one, and a field set there would not be set here.
   private readonly m: {
-    readonly entries: Map<string, Entry>;
     /** What each app (by its name) says on its desktop tile: what its model's tile says. */
     readonly signals: ReturnType<typeof createSnapshotStore<ReadonlyMap<string, AppSignal>>>;
     /** One source for each app whose tile is asked for (useTile), the same while the layer lives. */
@@ -107,16 +53,7 @@ export class UiService extends Service {
       if (was && was.waiting === next.waiting && was.label === next.label && was.unread === next.unread) return;
       signals.set(new Map(now).set(plugin, next));
     };
-    // The page's addresses and the line at its foot are the layout's (packages/client/ui-layout): V0.2's views link
-    // by V0.2's addresses, which it turns into pol's.
-    const layout = ctx.layout;
-    const m: UiService["m"] = { entries: new Map(), signals, tiles: new Map() };
-    this.m = m;
-    const warn = (err: unknown): void => ctx.logger("ui").warn(err);
-
-    // The words: a view that came with pol is drawn afresh when they change (inV02Box).
-    const words = cell(0);
-    ctx.on("locale/change", (revision) => words.set(revision));
+    this.m = { signals, tiles: new Map() };
 
     // Popovers and dialogs of V0.2's widgets open in a box of their own on the body, which carries V0.2's base
     // styles too (@pol/ui-kit host.ts).
@@ -128,8 +65,6 @@ export class UiService extends Service {
       return () => portals.remove();
     }, "ui.portals");
 
-    const toast = (text: string, bad = false): void => layout.toast(text, bad);
-
     // The standard kit every component is given (dsh.ts GlobalStandardProps): the kernel's readings as sources
     // (standard.ts), and what each app says on its tile (useTile). The city is ui-city's; moving to an address (`go`)
     // and saying a line (`toast`) are ui-layout's.
@@ -138,68 +73,7 @@ export class UiService extends Service {
       keyedHooks: { name: namesOf(ctx), file: filesOf(ctx), tile: (name) => this.tile(name) },
     });
 
-    // Names are the kernel's (ctx.names, packages/device names.ts): known, or the short form of the DID meanwhile.
-    const nameOf = (did: string): string => (ctx.get("names") as NameService | undefined)?.of(did) ?? shortName(did);
-
-    // What a view asks of the shell (os.ts). Records are the app's side.
-    const osFor = (): ViewOs => ({
-      me: () => {
-        const did = (ctx.get("keys") as KeyService | undefined)?.did() ?? "";
-        return { id: did, name: did === "" ? "" : nameOf(did) };
-      },
-      toast,
-      // An address nothing answers to is an app that is not installed, and leads to the workshop (ctx.layout addressOf).
-      go: (path) => layout.go(layout.addressOf(path)),
-    });
-
-    // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
-    // the app's own page into `main` under the app's name, any other into the place it names. It comes out with the app.
-    // A view's place and the places it leaves are named in its folder's index.ts, and its props are V0.2's
-    // (views/types.ts): names and props the registry's checks cannot see, so the views reach it through this one face,
-    // unchecked.
-    const views = registry as unknown as ViewRegistry;
     const pol = ctx.views as ViewService;
-    const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;
-    // Only a row of pol's own tree or an app pol published hands anything to the page: the door refuses the rest
-    // (packages/device views.ts show).
-    const sync = (): void => {
-      const now = new Map(pol.shown().map((s) => [keyOf(s.plugin, s.view), s]));
-      for (const [key, entry] of m.entries) {
-        if (now.get(key)?.api === entry.api) continue;
-        entry.off();
-        m.entries.delete(key);
-      }
-      for (const [key, s] of now) {
-        const view = VIEWS.get(s.view);
-        if (m.entries.has(key) || !view) continue;
-        const page = view.slot === undefined;
-        if (page && [...m.entries.values()].some((e) => e.page && e.plugin === s.plugin)) {
-          ctx.logger("ui").warn(`${s.plugin} shows ${s.view} as its page, and has a page already`);
-          continue;
-        }
-        // The app's side of the view is its inject face, as in dsh: the view gets `os` and `api` as props. What the
-        // api's methods throw is said in the person's words (said/index.ts).
-        const face = { os: osFor(), api: withSaid(s.api, s.plugin), ...(page ? { hooks: { words } } : {}) };
-        const children = Object.fromEntries((view.places ?? []).map((name) => [name, { kind: "list", scope: "root" }] as const));
-        const options: ViewRegistration = {
-          ...(page ? { name: "main", key: s.plugin } : { name: view.slot as string, id: key, order: view.order ?? 0 }),
-          ...(view.places?.length ? { children } : {}),
-          inject: () => face,
-        };
-        let registered: (() => void) | undefined;
-        let gone = false;
-        view.load().then((component) => {
-          if (!gone) registered = views.inject(options.name, () => views.register(options, page ? inV02Box(component) : component));
-        }, warn);
-        const off = (): void => {
-          gone = true;
-          registered?.();
-        };
-        m.entries.set(key, { plugin: s.plugin, view: s.view, api: s.api, page, slot: view.slot, off });
-      }
-    };
-    sync();
-    pol.watch(sync);
 
     // A model's tile (app-kit Model.tile): what it says goes on the app's desktop tile. It is read for as long as the
     // app hands its model.
@@ -229,20 +103,19 @@ export class UiService extends Service {
 
     ctx.effect(
       () => () => {
-        for (const entry of m.entries.values()) entry.off();
         for (const held of tiles.values()) held.off();
       },
-      "ui.views",
+      "ui.tiles",
     );
 
-    // The shell's pages the apps' data trees and the plugins' own pages draw.
+    // The shell's pages the apps' data trees and the plugins' own pages draw, and 健康's.
     registerPages(ctx);
+    showHealth(ctx);
   }
 
-  /** Whether this app has a page here: its own entry in `main`, or a view that came with pol. */
+  /** Whether this app has a page here: an entry in `main` under its name. */
   has(plugin: string): boolean {
-    if (this.ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === plugin)) return true;
-    return [...this.m.entries.values()].some((entry) => entry.page && entry.plugin === plugin);
+    return this.ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === plugin);
   }
 
   /**

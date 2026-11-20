@@ -182,14 +182,14 @@ const RULES: readonly Rule[] = [
     id: "sheet-html",
     item: "9",
     says: "os.sheet(html): a sheet made of HTML; use the parts library's Sheet",
-    applies: (path) => !path.startsWith("packages/ui/src/os.ts"),
+    applies: () => true,
     breaks: ({ text }) => /\bos\.sheet\(|\.sheet\(\s*`/.test(text),
   },
   {
     id: "view-os",
     item: "6",
     says: "a view given `os` (ViewOs): the shell's handle in a component's props",
-    applies: (path) => path !== "packages/ui/src/os.ts",
+    applies: () => true,
     breaks: ({ text }) => /\bViewOs\b|\bosFor\(/.test(text),
   },
   {
