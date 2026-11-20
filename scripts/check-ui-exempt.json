@@ -65,12 +65,6 @@
     "was": "apps/web/src/main.ts"
   },
   {
-    "file": "packages/client/ui-notes/src/",
-    "rule": "hand-dom",
-    "why": "日志和找不到的页（旧版的地址、还没装的应用）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「便条和找不到的页」用 React 重写",
-    "was": ["apps/web/src/notes.ts", "apps/web/src/shell/pages.ts", "apps/web/src/main.ts"]
-  },
-  {
     "file": "packages/ui/src/index.ts",
     "rule": "view-os",
     "why": "@pol/ui 还导出 ViewOs 给没迁的视图和它们的测试，P6 删"

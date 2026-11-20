@@ -21,7 +21,6 @@
       "!packages/client/ui-kit/src/**/*.css",
       "!market/*/src/client/**/*.css",
       "!market/*/test/screens/*.html",
-      "!market/*/test/screens/*.html",
       "!packages/*/test/screens/*.html",
       "!packages/client/*/test/screens/*.html"
     ]

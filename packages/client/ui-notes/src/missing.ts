@@ -1,102 +1,96 @@
-// The pages for an address that leads nowhere yet (ui-layout addresses.ts): one nothing
-// answers to, one that carried what only V0.2 could read, and one of V0.2's
-// apps that is not on this device. Each says so in a line and gives a way on;
-// none falls back to the desktop in silence.
+// The wait at the address of one of V0.2's apps that is not on this device
+// (ui-layout addresses.ts), as one source for its page (missing-page.tsx):
+// which app the address names, whether it is here now, whether it may still
+// come by itself, and whether it has been waited for long enough. Which apps
+// are here is known on the device, so an app that will not come by itself is
+// missing at once; only a city default, on a device that has taken none of
+// the city's defaults yet, may still arrive (the city's default installs come
+// a moment after the start), and the page waits for it APP_WAIT_MS from the
+// move to the address. Once the app is here, the layout answers the address
+// with the app's own page (it reads the apps on the device), so the page
+// that waits is gone by itself.
+//
+// The timer is here, beside the page's registration, not in a component.
 
-import { appId } from "@pol/device";
-import { domain } from "@pol/ui/words";
-
-const tShell = domain("pol-shell");
-const tOs = domain("os");
-
-/** What these pages are lent (index.ts kitOf: the box the shell's transitional component gives a page). */
-export interface Kit {
-  /** Draws the page for this route, unless the person has moved on. */
-  show(token: number, ...children: Node[]): void;
-  /** A page under V0.2's bar, with the bar's way back. */
-  page(title: string, ...children: Node[]): HTMLElement;
-  go(path: string): void;
-  /** Keeps something open until the next route, which stops it. */
-  hold(stop: () => void): void;
-  /** Watches the apps on this device; what it returns stops watching. */
-  onApps(listener: () => void): () => void;
-  /** Whether an app of this V0.2 name is on this device now. */
-  has(name: string): boolean;
-  /** Whether an app of this V0.2 name, not on this device, may still come by itself (a default install). */
-  coming(name: string): boolean;
-  /** Draws the page at the address again. */
-  again(): void;
-}
+import { cell, type Source } from "@pol/app-kit/source";
+import type { PanelInfo } from "@pol/ui-layout";
+import { V02_DEFAULTS } from "@pol/ui-layout/addresses";
 
 /** How long a V0.2 app's address waits for an app that may still come by itself (the city's default installs come a moment after the start). */
 export const APP_WAIT_MS = 12_000;
 
-const line = (text: string, cls = "muted"): HTMLElement =>
-  Object.assign(document.createElement("p"), { className: cls, textContent: text });
-function button(text: string, onclick: () => void, primary = true): HTMLElement {
-  const b = Object.assign(document.createElement("button"), { className: primary ? "btn primary" : "btn", textContent: text, onclick });
-  const row = Object.assign(document.createElement("div"), { className: "acts" });
-  row.append(b);
-  return row;
+export interface AppWait {
+  /** The V0.2 app the page's address names and this device does not have; undefined at any other address. */
+  readonly name: string | undefined;
+  /** An app of that name is on this device now: the layout draws it in this page's place. */
+  readonly installed: boolean;
+  /** It may still come by itself: a city default, on a device that had taken none of the city's defaults when the page came to the address. */
+  readonly coming: boolean;
+  /** It has been waited for APP_WAIT_MS since the page came to the address. */
+  readonly waited: boolean;
 }
 
-/** An address nothing here answers to. */
-export function missing(kit: Kit, path: string): (token: number) => Promise<void> {
-  return async (token) => {
-    kit.show(
-      token,
-      kit.page(
-        tShell("找不到这一页"),
-        line(tShell("这里没有「{path}」这一页。", { path })),
-        button(tOs("返回桌面"), () => kit.go("/")),
-      ),
-    );
+/** An app on this device, as far as the wait asks. */
+export interface AppHere {
+  readonly name: string;
+  /** It came as one of the city's defaults. */
+  readonly byDefault?: boolean;
+}
+
+export interface AppWaitEnv {
+  /** Where the page is (ctx.layout panelInfo). */
+  readonly at: Source<Pick<PanelInfo, "missing" | "move">>;
+  /** The apps on this device now. */
+  apps(): readonly AppHere[];
+  /** Hears the apps on this device change; what it returns stops it. */
+  onApps(listener: () => void): () => void;
+  /** How long to wait for an app that may still come; APP_WAIT_MS unless a test says. */
+  readonly waitMs?: number;
+}
+
+const NONE: AppWait = { name: undefined, installed: false, coming: false, waited: false };
+
+/** The wait, from now until `stop`. */
+export function appWait(env: AppWaitEnv): { readonly source: Source<AppWait>; stop(): void } {
+  const wait = cell<AppWait>(NONE);
+  const waitMs = env.waitMs ?? APP_WAIT_MS;
+  /** The move the wait is for: a new move to the address waits afresh. */
+  let move = -1;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const has = (name: string): boolean => env.apps().some((a) => a.name === name);
+  const update = (patch: Partial<AppWait>): void => {
+    const was = wait.getSnapshot();
+    if ((Object.keys(patch) as (keyof AppWait)[]).some((k) => patch[k] !== was[k])) wait.set({ ...was, ...patch });
   };
-}
 
-/** A V0.2 link whose content V0.2 alone could read (deploy/zuchiangmai.com/v02-gone.html says the same). */
-export function gone(kit: Kit): (token: number) => Promise<void> {
-  return async (token) => {
-    kit.show(
-      token,
-      kit.page(
-        tShell("旧版的地址"),
-        line(tShell("这个地址是城邦旧版（V0.2）的。旧版的邀请链接、城的地址、证明页这类链接，里面带的东西新版读不了。"), ""),
-        line(
-          tShell("你在旧版里的身份和记录还在你自己的设备上：用原来那台设备打开首页，按提示升级就能接着用。邀请请向邀请你的人重新要一条。"),
-        ),
-        button(tOs("返回桌面"), () => kit.go("/")),
-      ),
-    );
+  const arrived = (): void => {
+    const { missing, move: now } = env.at.getSnapshot();
+    const name = missing?.kind === "app" ? missing.name : undefined;
+    if (name === wait.getSnapshot().name && (name === undefined || now === move)) return;
+    clearTimeout(timer);
+    timer = undefined;
+    move = now;
+    if (name === undefined) {
+      wait.set(NONE);
+      return;
+    }
+    const coming = V02_DEFAULTS.has(name) && !env.apps().some((a) => a.byDefault === true);
+    wait.set({ name, installed: has(name), coming, waited: false });
+    if (coming) timer = setTimeout(() => update({ waited: true }), waitMs);
   };
-}
 
-/**
- * One of V0.2's apps at its old address, not on this device. Which apps are
- * here is known on the device: an app that will not come by itself is said to
- * be missing at once, with the way to its card in the workshop, as V0.2 did
- * (未安装此应用, 前往工坊). Only a city default on a device that has not taken
- * the city's defaults yet may still arrive: until then the page says it is
- * opening, and says the app is missing after a while with none. Whenever the
- * app arrives, the address is drawn again, now as the app.
- */
-export function appComing(kit: Kit, name: string, title: string, waitMs = APP_WAIT_MS): (token: number) => Promise<void> {
-  return async (token) => {
-    const missingHere = (): HTMLElement =>
-      kit.page(
-        title,
-        line(tOs("未安装此应用")),
-        button(tOs("前往工坊"), () => kit.go(`/workshop/app/${appId("pol", name)}`)),
-      );
-    const stopApps = kit.onApps(() => {
-      if (kit.has(name)) kit.again();
-    });
-    const coming = kit.coming(name);
-    const timer = coming ? setTimeout(() => kit.show(token, missingHere()), waitMs) : undefined;
-    kit.hold(() => {
-      stopApps();
+  const stopAt = env.at.subscribe(arrived);
+  const stopApps = env.onApps(() => {
+    const { name } = wait.getSnapshot();
+    if (name !== undefined) update({ installed: has(name) });
+  });
+  arrived();
+  return {
+    source: { getSnapshot: wait.getSnapshot, subscribe: wait.subscribe },
+    stop() {
       clearTimeout(timer);
-    });
-    kit.show(token, coming ? kit.page(title, line(tOs("正在打开…"))) : missingHere());
+      stopAt();
+      stopApps();
+    },
   };
 }

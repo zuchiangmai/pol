@@ -428,13 +428,13 @@ Zu 记录是唯一的真相。
 
 | 包 | 行 | 做什么 |
 |---|---|---|
-| `@pol/ui-kit` | （不是行） | 部件库：V0.2 的 18 个部件（Radix 打底）和它们的样式、设计变量，「未送出」的标记 `Unsent`，内核画的 `Icon`、`Qr`、`Sigil`。一个部件一个出口，页面只载用到的样式。`packages/ui/src/v02/ui/` 等旧路径只转出口，没迁的视图照旧引 |
+| `@pol/ui-kit` | （不是行） | 部件库：V0.2 的 18 个部件（Radix 打底）和它们的样式、设计变量，「未送出」的标记 `Unsent`，外壳的页的顶栏 `page-bar`（`PageBar`、`ShellPage`、`Picture`；城的标记和那一行是留给 `ui-city` 填的两个位置），内核画的 `Icon`、`Qr`、`Sigil`。一个部件一个出口，页面只载用到的样式。`packages/ui/src/v02/ui/` 等旧路径只转出口，没迁的视图照旧引 |
 | `@pol/ui-theme` | `ui-theme` | 照 dsh 的 `ui-theme`：`ctx.theme.getTheme()` 说现在是明还是暗（跟着系统，`<html data-theme>` 写了 `light`、`dark` 就照写的），变了发 `theme/change`；把图标和图的 sprite、图的底色放进页面。样式表还是 `index.html` 里那八张 |
 | `@pol/ui-layout` | `ui-layout` | 照 dsh 的 `ui-layout` 的名字和分工，实现是 pol 的（dsh 的要它的会话和主机）。行的模块是 `@pol/ui-layout/client`：提供服务 `ctx.layout`，并且只有它往 `root` 登记，框架（`client/frame.tsx`，dsh 的 `AppFrame`）声明 `main` 和 `shell.overlay`，提示条是 `shell.overlay` 里的一项。`panelInfo` 是一个源：现在在哪（去掉城的前缀的路径、查询、`#`、对到的页的键 `activePanelId` 和后面那一截 `rest`、从哪里打开、第几次换页、回来时的滚动位置）；经 `ctx.slots.provideRoot` 成为根上的钩子 `usePanelInfo` 和动作 `go`、`toast`。`go(地址, { replace })`、`back()`；`history.state` 里记 `{ from, y }`。页面用 `page({ key, exact, prefixes, title, wide, draws })` 登记地址，是登记它的插件的副作用；`draws` 说这一页由 `main` 里哪个条目画、给它什么 `sub`（设置由 `app-hall` 的视图画），不写就是这一页自己的键。装着的应用在短名或 `/app/<ID>` 上，不用登记：它的键是短名，没有自己的页就画数据树（`shell.app`）；找不到的地址画 `shell.missing`。保留名是内核的 `RESERVED_NAMES` 加登记的页占的第一段（0151） |
 | `@pol/ui-city` | `ui-city` | 照 dsh 的 `ui-session`：把这一页显示的城装成 dsh 的会话作用域（`ctx.slots.installScope("session", …)`），键是城的 DID；一次页面加载只显示一座城（0157，换城是整页重新加载），所以只绑定一次。根上的 `useCity`（外壳显示的城名：主机的话，核过签名以后换成城签的）。城的面板、状态词、外壳的顶栏，本人在城里的身份，城签的名字和说明，都从 `apps/web` 原样搬来，手写 DOM，城的面板经 `@pol/ui/dom-page` 放进 `shell.overlay`（P2 重写） |
 | `@pol/ui-identity` | `ui-identity` | 本机的身份：钥匙（IndexedDB，页面没有它时在内存里）在任何一页画之前装进内核的 `keys`；欢迎和延续、新建、接收和扫码、找回、交出、连接、登录、「我」的弹纸、保存恢复密钥的卡片；设置里的「身份」一节。行上只授权 `garden/name`。各页从 `apps/web` 原样搬来，经 `@pol/ui/dom-page` 登记进 `main`（P2 重写） |
 | `@pol/ui-desk` | `ui-desk` | 桌面 `/`：顶栏、磁贴、添加应用、`home.apps`；没有身份时盖着欢迎层。从 `apps/web` 原样搬来，经 `@pol/ui/dom-page` 登记进 `main`，只在应用、磁贴、身份、城名、语言变了时原地重画（P2 重写） |
-| `@pol/ui-notes` | `ui-notes` | 日志 `/notes`（行上只授权 `pol/note`），和找不到的页、旧版的地址、还没装的应用（`shell.missing`）。从 `apps/web` 原样搬来，经 `@pol/ui/dom-page` 登记进 `main`（P2 重写） |
+| `@pol/ui-notes` | `ui-notes` | 日志 `/notes`（行上只授权 `pol/note`），和找不到的页、旧版的地址、还没装的应用（`shell.missing`）。照 dsh 式写（P2）：两页是只拿 props 的组件，登记进 `main`；日志的模型（便条的源，读只读本机，`ctx.store.watch` 只看 `pol/note`；写一条的动作，断网照样写、标出没送到的）和旧应用地址上的等待（装着没有、还会不会自己来、等够了没有，`APP_WAIT_MS`）是源，在行的 `apply` 旁边；写了一半的字在登记时声明的 `store` 里。页的顶栏用部件库的 `@pol/ui-kit/page-bar` |
 
 **手写 DOM 的页怎样挂进 `main`。** dsh 没有这一样，因为它的页都是组件。P1b 把外壳原来在 `apps/web/src/main.ts` 里手写 DOM 的页原样搬进上面几个包，经一个过渡组件 `DomPage`（`@pol/ui/dom-page`）挂进 `main`：组件给一个盒子，页面照原来的写法往里画（`show`、`hold`、`again`），每次换页到它从头画，它自己的事件（语言、它的插件说的几样）来了原地重画，页面别处不动。P2 把这些页照 dsh 式重写，这个文件随最后一个手写的页删掉；它们在 `scripts/check-ui-exempt.json` 里（`hand-dom`）。
 
@@ -480,7 +480,7 @@ Zu 记录是唯一的真相。
 
 | 部分 | 状态 |
 |---|---|
-| React 层（`packages/ui`，zumind 0144） | 已有：dsh（0.2.2-rc.5）的插槽注册表、渲染器、存储接在 pol 的 Cordis 上，由 `ui-renderer` 一行挂在根上（`ctx.slots`、`ctx.uiRenderer`），类型用 dsh 自己的；`lockdown()` 之后 React 19 能跑，开发版和构建版都在浏览器里试过。模型成为服务（`ctx.views.show` → `model.<应用>`）、界面插件的行由名册加、根上的 `main` 和 `shell.overlay`、标准钩子（`provideRoot`）、`ctx.names`、`check:ui` 和它的豁免表已有（P0b）。照 dsh 式重写的应用：布告栏、水钟；外壳的页面、核心插件、其余 18 个应用还是原来的写法，在豁免表里；健康先不动（负责人 2026-11-20）。`locale` 一行装了 dsh 的语言面，新写法的页面换语言时树不卸，V0.2 的视图还是卸了重画；dsh 的基础部件和停靠布局没有接；`ui-kit`、`ui-theme`、`ui-layout` 已有（P1a）；P1b 起整页是一棵 React 树：`ui-layout` 占 `root`，`ui-city` 是会话作用域，外壳的页搬进 `ui-identity`、`ui-desk`、`ui-notes`、`ui-city`，还是手写 DOM，经过渡组件挂进 `main`（P2 重写）；这一层的行在组合包 `pol-page` 里 |
+| React 层（`packages/ui`，zumind 0144） | 已有：dsh（0.2.2-rc.5）的插槽注册表、渲染器、存储接在 pol 的 Cordis 上，由 `ui-renderer` 一行挂在根上（`ctx.slots`、`ctx.uiRenderer`），类型用 dsh 自己的；`lockdown()` 之后 React 19 能跑，开发版和构建版都在浏览器里试过。模型成为服务（`ctx.views.show` → `model.<应用>`）、界面插件的行由名册加、根上的 `main` 和 `shell.overlay`、标准钩子（`provideRoot`）、`ctx.names`、`check:ui` 和它的豁免表已有（P0b）。照 dsh 式重写的应用：布告栏、水钟；外壳的页面、核心插件、其余 18 个应用还是原来的写法，在豁免表里；健康先不动（负责人 2026-11-20）。`locale` 一行装了 dsh 的语言面，新写法的页面换语言时树不卸，V0.2 的视图还是卸了重画；dsh 的基础部件和停靠布局没有接；`ui-kit`、`ui-theme`、`ui-layout` 已有（P1a）；P1b 起整页是一棵 React 树：`ui-layout` 占 `root`，`ui-city` 是会话作用域，外壳的页搬进 `ui-identity`、`ui-desk`、`ui-notes`、`ui-city`，经过渡组件挂进 `main`；P2 照 dsh 式重写，`ui-notes` 已重写，其余还是手写 DOM；这一层的行在组合包 `pol-page` 里 |
 | 工坊应用（`market/`、`packages/app-kit`） | 已有：应用自己的页面（`app.page`）和桌面图标、`ctx.city`、`ctx.clock`、`ctx.random`、`ctx.store.remove`、工具包、打包与隔间检查（`npm run check:market`）、工坊直接列出随 pol 来的应用。20 个应用各 0.1.0，只做了靠记录的功能；在等的能力见「能力的先后顺序」 |
 | `vendor/cordis`（核心） | 已有 |
 | 设备的服务表、变量库、连主机 | 已有（`packages/device`） |

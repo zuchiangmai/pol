@@ -1,7 +1,9 @@
 // The sentences pol's own code says, read from the source as a script would:
 // every `const tX = domain("…")` in a file, and every call `tX("…")` of it;
-// and in an interface plugin (a src/client/ folder) that registers with
-// `locale: "pol-…"`, every call `t("…")` of the `t` its components are given.
+// and in an interface plugin (a src/client/ folder, or a package under
+// packages/client/, all of whose src/ is its interface) that registers with
+// `locale: "pol-…"`, every call `t("…")` of the `t` its components are given,
+// and every `words.<domain>("…")` of the other domains it hands them.
 // The shell's test (apps/web/test/words-catalog.test.ts) checks them against
 // V0.2's catalogue and the English pack; scripts/hant-words.ts writes their
 // Traditional Chinese.
@@ -45,6 +47,10 @@ export interface Said {
   readonly ctx: string;
 }
 
+/** The interface plugin a file is in: its src/client/ folder, or the src/ of a package under packages/client/. */
+const pluginOf = (path: string): string | undefined =>
+  /^(.*\/src\/client)\//.exec(path)?.[1] ?? /^(.*\/packages\/client\/[^/]+\/src)\//.exec(path)?.[1];
+
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -68,14 +74,14 @@ export function shellWords(root: string, sources: readonly string[] = SOURCES): 
   // An interface plugin's components are given `t` for the domain its registration names (dsh's `locale`).
   const given = new Map<string, string>();
   for (const path of paths) {
-    const client = /^(.*\/src\/client)\//.exec(path)?.[1];
+    const client = pluginOf(path);
     const named = new RegExp(String.raw`\blocale: ${STRING}`).exec(readFileSync(path, "utf8"))?.[1];
     if (client && named?.startsWith("pol-")) given.set(client, unquote(named));
   }
   const said = (path: string): Said[] => {
     const text = readFileSync(path, "utf8");
     const domains = new Map<string, string>();
-    const locale = given.get(/^(.*\/src\/client)\//.exec(path)?.[1] ?? "");
+    const locale = given.get(pluginOf(path) ?? "");
     if (locale) domains.set("t", locale);
     for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = domain\(${STRING}\)`, "g")))
       domains.set(m[1] ?? "", unquote(m[2] ?? ""));
@@ -83,6 +89,17 @@ export function shellWords(root: string, sources: readonly string[] = SOURCES): 
     for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = \{ \$ctx: ${STRING} \}`, "g")))
       contexts.set(m[1] ?? "", unquote(m[2] ?? ""));
     const out: Said[] = [];
+    // The words of another domain an interface plugin hands its components, by that domain's name (words.os("返回桌面")).
+    for (const m of text.matchAll(new RegExp(String.raw`\bwords\.(\w+)\(\s*${STRING}\s*(?:,\s*(\{[^}]*\}))?`, "g"))) {
+      const inline = new RegExp(String.raw`\$ctx: ${STRING}`).exec(m[3] ?? "");
+      const line = text.slice(0, m.index).split("\n").length;
+      out.push({
+        where: `${relative(root, path)}:${line}`,
+        domain: m[1] ?? "",
+        src: unquote(m[2] ?? ""),
+        ctx: inline ? unquote(inline[1] ?? "") : "",
+      });
+    }
     for (const [name, domain] of domains) {
       const call = new RegExp(String.raw`\b${name}\(\s*(?:${STRING}|([A-Z_]+))\s*(?:,\s*(\{[^}]*\}|[A-Z_]+))?`, "g");
       for (const m of text.matchAll(call)) {

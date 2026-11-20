@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.94 — 2026-11-21
+
+- `@pol/ui/helpers` 多出 `defineStore`（dsh 的存储声明）：界面插件登记时的 `store` 用它声明，几个组件共用或要记住的界面状态（写了一半的字）放在里面。README 写到；外壳的页的说明改成 `ui-notes` 已重写、顶栏用 `@pol/ui-kit/page-bar`。
+
 ## 0.1.93 — 2026-11-21
 
 - 删掉 Social Layer 的旧视图 `views/sola`（它自己的页、放进活动、策展、大使馆的七格、`flows.js` 的八张拼 HTML 的纸）和它的测试：Social Layer 由 `@pol-market/sola/client` 照 dsh 式画（P4）。语言包不动：它说的句子新的界面照旧说。

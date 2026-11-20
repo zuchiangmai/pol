@@ -1,19 +1,22 @@
 {
   "name": "@pol/ui-notes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "The row ui-notes of the device's page: 日志, the notes the person signs, and the page for an address that leads nowhere yet, drawn by hand (moved as they were out of apps/web) until they are rewritten as components.",
+  "description": "The row ui-notes of the device's page, an interface plugin after DeepSeek Harness's: 日志, the notes the person signs, and the page for an address that leads nowhere yet, as props-only components in main, with the notes' model and the wait at an old app's address beside them.",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@pol/app-kit": "*",
     "@pol/device": "*",
     "@pol/ui": "*",
     "@pol/ui-city": "*",
     "@pol/ui-identity": "*",
+    "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

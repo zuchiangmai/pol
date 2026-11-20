@@ -1,0 +1,80 @@
+// The page for an address that leads nowhere yet (the layout's shell.missing,
+// drawn when no page answers an address): one nothing answers to, one that
+// carried what only V0.2 could read, and one of V0.2's apps that is not on
+// this device. Each says so in a line and gives a way on; none falls back to
+// the desktop in silence.
+//
+// For an old app's address the page says it is opening while the app may
+// still come by itself, and that it is not installed, with the way to its
+// card in the workshop, once it will not (V0.2's 未安装此应用, 前往工坊).
+// When it was waited for and whether it came are the wait's (missing.ts,
+// useAppWait); once it is here, the layout draws the app in this page's place.
+//
+// Every component here is given props and nothing else: where the page is
+// (usePanelInfo), the wait, the layout's way back and `go`, and the words.
+
+import { appId } from "@pol/device";
+import { Picture, ShellPage } from "@pol/ui-kit/page-bar";
+import { appTitle } from "@pol/ui-layout/addresses";
+import { backTitle } from "@pol/ui-layout/back";
+import type { ReactNode } from "react";
+import type { MissingProps } from "./face.ts";
+
+export function MissingPage(props: MissingProps): ReactNode {
+  const { usePanelInfo, back, go, words, t } = props;
+  const missing = usePanelInfo((info) => info.missing);
+  const path = usePanelInfo((info) => info.path);
+  const backLabel = usePanelInfo((info) => backTitle(info));
+  const bar = { picture: <Picture art="tholos" />, back: { label: backLabel, go: back } };
+  const home = <Way label={words.os("返回桌面")} go={() => go("/")} />;
+  if (missing?.kind === "app") return <AppComing {...props} name={missing.name} bar={bar} />;
+  if (missing?.kind === "gone") {
+    // deploy/zuchiangmai.com/v02-gone.html says the same.
+    return (
+      <ShellPage title={t("旧版的地址")} {...bar}>
+        <p>{t("这个地址是城邦旧版（V0.2）的。旧版的邀请链接、城的地址、证明页这类链接，里面带的东西新版读不了。")}</p>
+        <p className="muted">
+          {t("你在旧版里的身份和记录还在你自己的设备上：用原来那台设备打开首页，按提示升级就能接着用。邀请请向邀请你的人重新要一条。")}
+        </p>
+        {home}
+      </ShellPage>
+    );
+  }
+  return (
+    <ShellPage title={t("找不到这一页")} {...bar}>
+      <p className="muted">{t("这里没有「{path}」这一页。", { path })}</p>
+      {home}
+    </ShellPage>
+  );
+}
+
+type Bar = Pick<Parameters<typeof ShellPage>[0], "picture" | "back">;
+
+/** One of V0.2's apps at its old address, not on this device: opening while it may still come, else missing. */
+function AppComing({ useAppWait, go, words, name, bar }: MissingProps & { readonly name: string; readonly bar: Bar }): ReactNode {
+  // Until the wait has caught up with this address (the same moment), and while the app is here or may come, it is opening.
+  const opening = useAppWait((w) => w.name !== name || w.installed || (w.coming && !w.waited));
+  return (
+    <ShellPage title={appTitle(name)} {...bar}>
+      {opening ? (
+        <p className="muted">{words.os("正在打开…")}</p>
+      ) : (
+        <>
+          <p className="muted">{words.os("未安装此应用")}</p>
+          <Way label={words.os("前往工坊")} go={() => go(`/workshop/app/${appId("pol", name)}`)} />
+        </>
+      )}
+    </ShellPage>
+  );
+}
+
+/** The one way on from the page, a button in its own row. */
+function Way({ label, go }: { readonly label: string; readonly go: () => void }): ReactNode {
+  return (
+    <div className="acts">
+      <button type="button" className="btn primary" onClick={go}>
+        {label}
+      </button>
+    </div>
+  );
+}
