@@ -2515,7 +2515,13 @@
   "0qiedmjmd4q": "{n} 條未發送",
   "0d6hhrdkiwt": "{n} 條被拒絕",
   "19xcxg7q8f3": "{n} 個文件未發送",
-  "0mfxl03at3h": "其他"
+  "0mfxl03at3h": "其他",
+  "1p3ie270qi8": "{n} 座",
+  "250x3s58n4r": "新動靜提示",
+  "0dcdex7g6w5": "本機數據",
+  "0v46uhqj2zy": "離開這座城…",
+  "12kf68bomr8": "再點一次：離開{name}",
+  "1yaqo5ev8ka": "再點一次：離開{name}，這座城將沒有協調者"
  },
  "health": {
   "0j8620owc2x": "更多",

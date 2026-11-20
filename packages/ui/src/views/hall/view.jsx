@@ -30,7 +30,6 @@ const t = domain("hall");
 const tKiln = domain("kiln");
 const tServices = domain("pol-services");
 const tOs = domain("os");
-const tPol = domain("pol-hall");
 
 /* 分区：图标是一块有颜色的小方砖，像手机设置里那样一眼分得开 */
 const GLYPH = {
@@ -104,7 +103,7 @@ function Nav({ os, api, tick, shown, renderSlot, navOwner }) {
   const apps = useMemo(() => api.apps(), [tick]);
   /* pol: until the records are counted once the number is not known; nothing is said rather than 0 条 */
   const kept = useMemo(() => api.cities().length, [tick]);
-  const peek = { cities: kept ? tPol("{n} 座", { n: kept }) : "", lang: fmt.language(lang(), lang()), data: api.settled() ? t("{n} 条", { n: size }) : "", apps: t("{n} 个", { n: apps }) };
+  const peek = { cities: kept ? t("{n} 座", { n: kept }) : "", lang: fmt.language(lang(), lang()), data: api.settled() ? t("{n} 条", { n: size }) : "", apps: t("{n} 个", { n: apps }) };
   const item = ([k, n, c]) => (
     <a key={k} className={"hl-item" + (shown === k ? " on" : "")} href={HOME + "/" + k}><Glyph k={k} c={c} /><span className="grow">{n}</span><span className="hl-peek">{peek[k]}</span><i className="hl-go">›</i></a>);
   return (
@@ -250,7 +249,7 @@ function City({ api, c }) {
     setBusy(true); setErr("");
     try { await api.leave(c.did); setSure(false); } catch (e) { setErr(e.message || String(e)); } finally { setBusy(false); }
   };
-  const again = c.lastCoordinator ? tPol("再点一次：离开{name}，这座城将没有协调者", { name: c.name }) : tPol("再点一次：离开{name}", { name: c.name });
+  const again = c.lastCoordinator ? t("再点一次：离开{name}，这座城将没有协调者", { name: c.name }) : t("再点一次：离开{name}", { name: c.name });
   return (
     <>
       <div className="hl-cityhead">
@@ -260,14 +259,14 @@ function City({ api, c }) {
         {c.host ? <a className="link" href={c.host} target="_blank" rel="noopener">{new URL(c.host).host} ↗</a> : null}
       </div>
       <ul className="plain set hl-rows">
-        <li><span>{tPol("新动静提示")}</span>
-          <button type="button" role="switch" className={"hl-switch" + (c.quiet ? "" : " on")} aria-checked={!c.quiet} aria-label={tPol("新动静提示")}
+        <li><span>{t("新动静提示")}</span>
+          <button type="button" role="switch" className={"hl-switch" + (c.quiet ? "" : " on")} aria-checked={!c.quiet} aria-label={t("新动静提示")}
             disabled={c.shown} onClick={() => api.quiet(c.did, !c.quiet)}><i /></button></li>
-        <li><span>{tPol("本机数据")}</span><a className="link" href="/settings/log">{t("{n} 条", { n: c.records })} ›</a></li>
+        <li><span>{t("本机数据")}</span><a className="link" href="/settings/log">{t("{n} 条", { n: c.records })} ›</a></li>
       </ul>
       {lives ? (
         <ul className="plain set hl-rows">
-          <li><button type="button" className="link bad" disabled={busy} onClick={leave}>{sure ? again : tPol("离开这座城…")}</button></li>
+          <li><button type="button" className="link bad" disabled={busy} onClick={leave}>{sure ? again : t("离开这座城…")}</button></li>
         </ul>
       ) : !c.own && !c.shown && c.standing !== "waiting" ? (
         <ul className="plain set hl-rows">

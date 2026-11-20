@@ -2851,7 +2851,13 @@
   "0qiedmjmd4q": "{n} not sent",
   "0d6hhrdkiwt": "{n} rejected",
   "19xcxg7q8f3": "{n} files not sent",
-  "0mfxl03at3h": "Other"
+  "0mfxl03at3h": "Other",
+  "1p3ie270qi8": "{n}",
+  "250x3s58n4r": "Dot for something new",
+  "0dcdex7g6w5": "On this device",
+  "0v46uhqj2zy": "Leave this city…",
+  "12kf68bomr8": "Press again to leave {name}",
+  "1yaqo5ev8ka": "Press again to leave {name}; the city will have no coordinator"
  },
  "health": {
   "0kx9a1lqsgj": "Trend over {n, number} measurements",
@@ -5257,13 +5263,7 @@
   "0nz4u3fthci": "Language and data",
   "0weexcgwm5g": "The interface language, and how far each language is translated",
   "1m7w1kochit": "This device keeps {n, plural, one {# record} other {# records}}",
-  "19lov6ar847": "Can’t connect to the city. Try again when you’re online.",
-  "1p3ie270qi8": "{n}",
-  "250x3s58n4r": "Dot for something new",
-  "0dcdex7g6w5": "On this device",
-  "0v46uhqj2zy": "Leave this city…",
-  "12kf68bomr8": "Press again to leave {name}",
-  "1yaqo5ev8ka": "Press again to leave {name}; the city will have no coordinator"
+  "19lov6ar847": "Can’t connect to the city. Try again when you’re online."
  },
  "pol-identity": {
   "1ydbw6fmdka": "Comes along: ",
