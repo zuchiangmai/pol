@@ -1,19 +1,19 @@
 {
   "name": "@pol/ui-desk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
-  "description": "The row ui-desk of the device's page: the desktop, its top bar, the apps' tiles with what each app says on its own, and the card that reminds the person to save their recovery key, drawn by hand (moved as it was out of apps/web) until it is rewritten as components.",
+  "description": "The row ui-desk of the device's page, after DeepSeek Harness: the desktop at \"/\" as a page of props-only components in main, the tiles of the apps installed with what each app says on its own, what apps published by others draw into home.apps, the person's mark, which opens the sheet about them, and in its top the city's button, ui-city's Component Factory city.button.",
   "exports": {
-    ".": "./src/index.ts"
+    "./client": "./src/client/index.ts"
   },
   "dependencies": {
+    "@pol/app-kit": "*",
     "@pol/device": "*",
     "@pol/ui": "*",
-    "@pol/ui-city": "*",
-    "@pol/ui-identity": "*",
+    "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
-    "@pol/ui-theme": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

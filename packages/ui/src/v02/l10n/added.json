@@ -718,10 +718,6 @@
    "en": "Another host hid this. Only they can restore it."
   },
   {
-   "s": "暂不支持匿名发表",
-   "en": "Anonymous posts aren’t available yet."
-  },
-  {
    "s": "正在载入…",
    "en": "Loading…"
   }
@@ -836,22 +832,6 @@
   {
    "s": "这一段没有录音文件",
    "en": "This part has no audio file"
-  }
- ],
- "friends": [
-  {
-   "s": "复制我的码",
-   "en": "Copy my code"
-  }
- ],
- "sleep": [
-  {
-   "s": "平均 {time}",
-   "en": "Average {time}"
-  },
-  {
-   "s": "Apple 健康",
-   "en": "Apple Health"
   }
  ],
  "upgrade": [

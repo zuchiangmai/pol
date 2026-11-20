@@ -39,7 +39,6 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["echo", "回声"],
   ["embassy", "大使馆"],
   ["events", "活动"],
-  ["friends", "友人"],
   ["garden", "园地"],
   ["hack", "黑客松"],
   ["health", "健康"],
@@ -48,7 +47,6 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
   ["local", "在地传输"],
   ["plaza", "广场"],
   ["podcast", "播客"],
-  ["sleep", "睡眠"],
   ["sola", "Social Layer"],
   ["tape", "录制"],
 ]);

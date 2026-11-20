@@ -132,6 +132,8 @@ export class UiService extends Service {
     readonly entries: Map<string, Entry>;
     /** What each app (by its name) told the desktop through os.waiting and os.unread. */
     readonly signals: ReturnType<typeof createSnapshotStore<ReadonlyMap<string, AppSignal>>>;
+    /** One source for each app whose tile is asked for (useTile), the same while the layer lives. */
+    readonly tiles: Map<string, Source<AppSignal | undefined>>;
   };
 
   constructor(ctx: Context) {
@@ -148,7 +150,7 @@ export class UiService extends Service {
     // The page's addresses and the line at its foot are the layout's (packages/client/ui-layout): V0.2's views link
     // by V0.2's addresses, which it turns into pol's.
     const layout = ctx.layout;
-    const m: UiService["m"] = { entries: new Map(), signals };
+    const m: UiService["m"] = { entries: new Map(), signals, tiles: new Map() };
     this.m = m;
     const warn = (err: unknown): void => ctx.logger("ui").warn(err);
 
@@ -169,10 +171,11 @@ export class UiService extends Service {
     const toast = (text: string, bad = false): void => layout.toast(text, bad);
 
     // The standard kit every component is given (dsh.ts GlobalStandardProps): the kernel's readings as sources
-    // (standard.ts). The city is ui-city's; moving to an address (`go`) and saying a line (`toast`) are ui-layout's.
+    // (standard.ts), and what each app says on its tile (useTile). The city is ui-city's; moving to an address (`go`)
+    // and saying a line (`toast`) are ui-layout's.
     registry.provideRoot({
       hooks: standardSources(ctx),
-      keyedHooks: { name: namesOf(ctx), file: filesOf(ctx) },
+      keyedHooks: { name: namesOf(ctx), file: filesOf(ctx), tile: (name) => this.tile(name) },
     });
 
     // Sheets, as V0.2's overlay made them: the opener's HTML in a node kept here, one entry in shell.overlay each.
@@ -336,8 +339,13 @@ export class UiService extends Service {
       file: async (cid, type) => (ctx.get("files") as FileService | undefined)?.show(cid, type),
       city: cityWindow,
       circle: { on: (listener) => ctx.on("names/changed", () => listener()) },
-      waiting: (n, label) => signal(plugin, { waiting: n, ...(label === undefined ? {} : { label }) }),
-      unread: (on) => signal(plugin, { unread: on }),
+      // An app whose model has a tile says on it what the model says: what a view of its says through os is not heard.
+      waiting: (n, label) => {
+        if (!tiles.has(plugin)) signal(plugin, { waiting: n, ...(label === undefined ? {} : { label }) });
+      },
+      unread: (on) => {
+        if (!tiles.has(plugin)) signal(plugin, { unread: on });
+      },
     });
 
     // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
@@ -446,13 +454,18 @@ export class UiService extends Service {
     return [...this.m.entries.values()].some((entry) => entry.page && entry.plugin === plugin);
   }
 
-  /** What each app, by its name, told the desktop: how many things wait, the tile's line, whether something is unseen. */
-  signals(): ReadonlyMap<string, AppSignal> {
-    return this.m.signals.getSnapshot();
-  }
-
-  /** Calls `listener` when an app's signal changes; what it returns stops it. */
-  onSignals(listener: () => void): () => void {
-    return this.m.signals.subscribe(listener);
+  /**
+   * What the app `name` says on its desktop tile (the root's useTile): how many things wait, the tile's line, whether
+   * something is unseen; undefined while it says nothing. Its snapshot stays the same object while that app says
+   * nothing new, whatever the others say.
+   */
+  tile(name: string): Source<AppSignal | undefined> {
+    const { signals, tiles } = this.m;
+    let source = tiles.get(name);
+    if (!source) {
+      source = { getSnapshot: () => signals.getSnapshot().get(name), subscribe: (listener) => signals.subscribe(listener) };
+      tiles.set(name, source);
+    }
+    return source;
   }
 }

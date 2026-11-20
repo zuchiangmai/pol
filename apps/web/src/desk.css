@@ -1,16 +1,8 @@
-/* The home page as V0.2 drew it (sibian-os src/style.css, save-remind.css): the desktop — the
-   city at the top, the person on the right, a grid of app tiles in each app's own colours, the
-   last tile 「添加应用」 — the reminder to save the
-   recovery key, and V0.2's page bar for the pages the desktop opens. V0.2's class names (.grid,
-   .tile, .bar, .btn) are also the workshop design's, so every rule here sits under the desktop's
-   own containers (#desk, .save-remind, .v2page, .v2bar). */
+/* What the shell's pages drawn by hand around the desktop look like, as V0.2 drew them (sibian-os src/style.css,
+   save-remind.css): the reminder to save the recovery key, and V0.2's page bar for the pages the desktop opens. The
+   desktop itself is ui-desk's (packages/client/ui-desk). V0.2's class names (.bar, .btn) are also the workshop
+   design's, so every rule here sits under its own containers (.save-remind, .v2page, .v2bar). */
 
-:root {
-  --gap: clamp(12px, 1.3vw, 24px);
-  --r: clamp(24px, 2.2vw, 36px);
-}
-
-#desk,
 .save-remind,
 .v2page,
 .v2bar {
@@ -23,8 +15,8 @@
     sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-/* :where() keeps this reset at an element's weight, so the rules below (.sq.dark, .tile …) win over it. */
-:where(#desk, .save-remind, .v2page, .v2bar) button {
+/* :where() keeps this reset at an element's weight, so the rules below (.sq.dark …) win over it. */
+:where(.save-remind, .v2page, .v2bar) button {
   font: inherit;
   color: inherit;
   border: 0;
@@ -33,7 +25,7 @@
   background: none;
   -webkit-tap-highlight-color: transparent;
 }
-:is(#desk, .save-remind, .v2page) .btn {
+:is(.save-remind, .v2page) .btn {
   height: 44px;
   padding: 0 16px;
   border-radius: 10px;
@@ -42,198 +34,26 @@
   font-weight: 600;
   white-space: nowrap;
 }
-:is(#desk, .save-remind, .v2page) .btn.primary {
+:is(.save-remind, .v2page) .btn.primary {
   background: var(--accent);
   color: var(--on-accent);
 }
-:is(#desk, .save-remind, .v2page) .btn.danger {
+:is(.save-remind, .v2page) .btn.danger {
   background: transparent;
   color: var(--danger);
   border: 1px solid currentColor;
 }
-:is(#desk, .save-remind, .v2page) .btn:disabled {
+:is(.save-remind, .v2page) .btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-/* The page under the desktop fills the window; the shell's narrow column is for its other pages. Each page drawn by
+/* A page under V0.2's bar fills the window; the shell's narrow column is for its other pages. Each page drawn by
    hand stands in its own box (.dom-page, packages/ui dom-page.tsx), which takes no box of its own. */
-#app:has(.dom-page > #desk),
 #app:has(.dom-page > .v2page) {
   max-width: none;
   margin: 0;
   padding: 0;
-}
-
-/* ---- the desktop ---- */
-#desk {
-  min-height: 100vh;
-  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh is the fallback where svh is not known */
-  min-height: 100svh;
-  background: var(--bg);
-  color: var(--ink);
-}
-#desk .top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(1160px, 100% - 32px);
-  margin: 0 auto;
-  padding-top: calc(28px + env(safe-area-inset-top, 0px));
-}
-/* The room at the left that keeps the city in the middle, as wide as the person's mark at the right. When the
-   city's name and the words beside it need the room, this is given up first. */
-#desk .top::before {
-  content: "";
-  flex: 0 1000 44px;
-}
-#desk .top .city-btn {
-  flex: 0 1 auto;
-  margin-inline: auto;
-}
-#desk .top .me-slot {
-  display: flex;
-  flex: none;
-  width: 44px;
-}
-#desk .city-btn {
-  height: 44px;
-  min-width: 0;
-  padding: 0 8px 0 6px;
-  border-radius: 12px;
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  transition: background 0.15s;
-}
-#desk .city-btn:hover {
-  background: var(--soft);
-}
-#desk .city-btn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#desk .city-btn .city-sig svg {
-  display: block;
-  border-radius: 8px;
-}
-#desk .city-btn .chev {
-  color: var(--muted);
-}
-#desk .city-btn .chev svg {
-  width: 18px;
-  height: 18px;
-  display: block;
-}
-#desk .city-btn .city-visit {
-  flex: none;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0;
-  display: inline-block;
-  padding: 3px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  color: var(--muted);
-}
-#desk .city-btn .city-visit[hidden] {
-  display: none;
-}
-#desk .me-btn {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-}
-#desk .me-btn .sigil {
-  display: block;
-  width: 44px;
-  height: 44px;
-}
-#desk .grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--gap);
-  width: min(1160px, 100% - 32px);
-  margin: clamp(24px, 4vw, 48px) auto 96px;
-}
-@media (max-width: 760px) {
-  #desk .grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-@media (max-width: 420px) {
-  #desk .grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-#desk .tile {
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: var(--r);
-  background: var(--c);
-  color: var(--l);
-  text-align: start;
-  transition:
-    transform 0.15s,
-    opacity 0.2s;
-  -webkit-touch-callout: none;
-  user-select: none;
-  container-type: inline-size;
-}
-#desk .tile:hover {
-  transform: scale(1.015);
-}
-#desk .tile:active {
-  transform: scale(0.985);
-}
-#desk .tile svg {
-  position: absolute;
-  left: 50%;
-  top: 45%;
-  width: 60%;
-  height: 60%;
-  transform: translate(-50%, -50%);
-}
-#desk .tile span {
-  position: absolute;
-  inset-inline-start: 12%;
-  bottom: 12%;
-  font-size: clamp(15px, 1.35vw, 18px);
-  font-weight: 600;
-}
-#desk .tile.add {
-  background: none;
-  color: var(--muted);
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 16%, transparent);
-}
-#desk .tile.add:hover {
-  color: var(--ink);
-  background: var(--soft);
-}
-#desk .tile.add svg {
-  width: 26%;
-  height: 26%;
-}
-/* What installed apps draw on the home page (the home.apps slot), under the tiles. */
-#desk .widgets {
-  width: min(1160px, 100% - 32px);
-  margin: -64px auto 96px;
-  display: grid;
-  gap: 12px;
-}
-#desk .widgets:empty,
-#desk .widgets > div:empty {
-  display: none;
 }
 
 /* ---- the reminder to save the recovery key: at the bottom, centred ---- */

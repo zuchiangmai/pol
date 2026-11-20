@@ -27,24 +27,6 @@
     "was": "apps/web/src/main.ts"
   },
   {
-    "file": "packages/client/ui-desk/src/",
-    "rule": "hand-dom",
-    "why": "桌面（顶栏、磁贴、添加应用）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「桌面」用 React 重写",
-    "was": ["apps/web/src/shell/desk.ts", "apps/web/src/main.ts"]
-  },
-  {
-    "file": "packages/client/ui-desk/src/index.ts",
-    "rule": "render-view",
-    "why": "应用放进 home.apps 的数据树还由 renderView 画，从 main.ts 搬来；P2「桌面」、P5b 换成 TreeView",
-    "was": "apps/web/src/main.ts"
-  },
-  {
-    "file": "packages/client/ui-desk/src/index.ts",
-    "rule": "ctx-ui",
-    "why": "磁贴上的数和点经 ctx.ui 的 signals、onSignals 读，从 main.ts 搬来；P2「桌面」改成源",
-    "was": "apps/web/src/main.ts"
-  },
-  {
     "file": "packages/client/ui-identity/src/",
     "rule": "hand-dom",
     "why": "身份各页（欢迎和延续、新建、接收和扫码、找回、交出、连接、登录、「我」、保存恢复密钥的卡片）从 apps/web 原样搬来，手写 DOM，经过渡组件 @pol/ui/dom-page 挂进 main；P2「身份」用 React 重写",
@@ -100,26 +82,6 @@
     "why": "助手的视图还没迁（P4 第三批）"
   },
   {
-    "file": "packages/ui/src/views/friends/",
-    "rule": "imperative-dom",
-    "why": "友人的视图还没迁（P4 第一批）"
-  },
-  {
-    "file": "packages/ui/src/views/friends/",
-    "rule": "old-tick",
-    "why": "友人的视图还没迁（P4 第一批）"
-  },
-  {
-    "file": "packages/ui/src/views/friends/",
-    "rule": "sheet-html",
-    "why": "友人的视图还没迁（P4 第一批）"
-  },
-  {
-    "file": "packages/ui/src/views/friends/",
-    "rule": "view-os",
-    "why": "友人的视图还没迁（P4 第一批）"
-  },
-  {
     "file": "packages/ui/src/views/hack/",
     "rule": "dangerous-html",
     "why": "黑客松的视图还没迁（P4 第二批）"
@@ -190,31 +152,6 @@
     "why": "设置里身份一节的视图还没迁（P2「身份」）"
   },
   {
-    "file": "packages/ui/src/views/live/",
-    "rule": "imperative-dom",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "inner-html",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "old-tick",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "self-subscribe",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/live/",
-    "rule": "sheet-html",
-    "why": "现场的视图还没迁（P4 第二批）"
-  },
-  {
     "file": "packages/ui/src/views/log/",
     "rule": "dangerous-html",
     "why": "日志的视图还没迁（P3）"
@@ -233,16 +170,6 @@
     "file": "packages/ui/src/views/log/",
     "rule": "sheet-html",
     "why": "日志的视图还没迁（P3）"
-  },
-  {
-    "file": "packages/ui/src/views/plaza/",
-    "rule": "imperative-dom",
-    "why": "广场的视图还没迁（P4 第一批）"
-  },
-  {
-    "file": "packages/ui/src/views/plaza/",
-    "rule": "view-os",
-    "why": "广场的视图还没迁（P4 第一批）"
   },
   {
     "file": "packages/ui/src/views/podcast/",

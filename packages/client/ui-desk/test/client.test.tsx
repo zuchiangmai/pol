@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+//
+// The desktop's interface plugin on dsh's registry (src/client/index.ts),
+// under the layout's frame with the React layer: it registers "/" and its
+// page under shell.home in `main`; a model's tile reaches its app's tile
+// through the root's useTile; the city's button, ui-city's factory, stands in
+// the desktop's top; what an app draws into home.apps is drawn, and drawn
+// again after its callback; a tile opens its app's page; and when the row
+// unloads, its page and its address go with it.
+
+import { type Cell, cell, type Tile } from "@pol/app-kit";
+import { guarded } from "@pol/boot/sandbox";
+import { type AppStatus, ViewService, v } from "@pol/device";
+import { UiService } from "@pol/ui";
+import * as locale from "@pol/ui/locale";
+import * as renderer from "@pol/ui/renderer";
+import { MISSING_PAGE } from "@pol/ui-layout";
+import { type Framed, framed } from "@pol/ui-layout/testing";
+import { Context, type Fiber } from "cordis";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as desk from "../src/client/index.ts";
+
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+const ME = "did:zu:ada-0000000001";
+
+const status = (name: string, title: string, icon: string): AppStatus =>
+  ({ id: `id-${name}`, name, title, publisher: "pol", byDefault: true, icon, color: "rose", enabled: true, error: undefined }) as AppStatus;
+
+let root: Context;
+let frame: Framed;
+let row: Fiber;
+let apps: AppStatus[];
+
+beforeEach(async () => {
+  apps = [status("events", "活动", "p-theatre"), status("archive", "档案馆", "p-shelves")];
+  root = new Context();
+  await root.plugin(ViewService, { open: ["home.apps"] });
+  await root.plugin(renderer);
+  await root.plugin(locale);
+  root.provide("apps");
+  root.set("apps", { list: () => apps, installed: (id: string) => apps.find((a) => a.id === id) });
+  root.provide("keys");
+  root.set("keys", { did: () => ME });
+  frame = await framed(root, { city: "did:zu:city", label: "测试城" });
+  await root.plugin(UiService);
+  row = root.plugin(desk);
+  await row;
+});
+
+afterEach(async () => {
+  await root.fiber.dispose();
+  document.body.replaceChildren();
+});
+
+const tile = (name: string): HTMLButtonElement | null =>
+  [...frame.box.querySelectorAll<HTMLButtonElement>("#desk .grid .tile")].find((t) => t.querySelector("span")?.textContent === name) ??
+  null;
+
+test("the row registers the desktop at / and its page under shell.home in main; its tiles open their apps", async () => {
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === desk.DESK)).toBe(true);
+  root.layout.go("/");
+  expect(root.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "shell.home" });
+  await vi.waitFor(() => expect(tile("活动")).not.toBeNull(), { timeout: 5000 });
+  expect([...frame.box.querySelectorAll("#desk .grid .tile span")].map((s) => s.textContent)).toEqual([
+    "护照",
+    "活动",
+    "档案馆",
+    "添加应用",
+  ]);
+
+  (tile("活动") as HTMLButtonElement).click();
+  expect(root.layout.panelInfo.getSnapshot().path).toBe("/events");
+});
+
+test("what a model says on its tile reaches its app's tile through useTile, and goes with the app", async () => {
+  const said: Cell<Tile> = cell<Tile>({ waiting: 2, label: "2 人待审批" });
+  const running = root.plugin(
+    guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("events", { sources: {}, tile: said }) }, "events"),
+  );
+  await running;
+  root.layout.go("/");
+  await vi.waitFor(() => expect(tile("活动")?.querySelector(".tile-count")?.textContent).toBe("2"), { timeout: 5000 });
+  expect(tile("活动")?.getAttribute("aria-label")).toBe("活动：2 人待审批");
+  const archive = tile("档案馆");
+
+  said.set({ unread: true });
+  await vi.waitFor(() => expect(tile("活动")?.querySelector(".tile-dot")).not.toBeNull());
+  expect(tile("档案馆")).toBe(archive);
+
+  await running.dispose();
+  await vi.waitFor(() => expect(tile("活动")?.querySelector(".tile-dot")).toBeNull());
+});
+
+test("the city's button, ui-city's Component Factory, stands in the desktop's top", async () => {
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk .top > .city-btn span")?.textContent).toBe("测试城"), { timeout: 5000 });
+  expect(frame.box.querySelector("#desk .top > .city-btn + .me-slot")).not.toBeNull();
+});
+
+test("what an app draws into home.apps is drawn on the desktop, and drawn again after its callback", async () => {
+  let presses = 0;
+  await root.plugin({
+    name: "counter",
+    inject: ["views"],
+    apply: (c: Context) =>
+      void c.views.register("home.apps", () =>
+        v(
+          "button",
+          {
+            class: "press",
+            onClick: () => {
+              presses += 1;
+            },
+          },
+          `按了 ${presses} 次`,
+        ),
+      ),
+  });
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk .widgets .press")?.textContent).toBe("按了 0 次"), { timeout: 5000 });
+  (frame.box.querySelector("#desk .widgets .press") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk .widgets .press")?.textContent).toBe("按了 1 次"));
+});
+
+test("when the row unloads, the desktop, its entry in main and its address go", async () => {
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk")).not.toBeNull(), { timeout: 5000 });
+  await row.dispose();
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk")).toBeNull());
+  expect(root.slots.entriesOfSlot("main").some((entry) => entry.options.key === desk.DESK)).toBe(false);
+  expect(root.layout.entriesAt(root.layout.panelInfo.getSnapshot())).toEqual([{ key: MISSING_PAGE, sub: "" }]);
+});

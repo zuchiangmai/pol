@@ -57,7 +57,7 @@ export interface BulletinModel {
 - **重读只读本机**：记录变了（`ctx.store.watch`）引起的重读，城的状态用 `ctx.city.settled()`，不向主机发请求；只有应用起来时的第一趟读可以用 `ctx.city.refresh()`。和主机对齐是同步服务的事。
 - **动作**是异步函数。做不了就抛错，句子用中文原文（`refusal(…)` 或 `new Error("仅协调者可张贴告示")`），由界面插件包一层翻译（`withSaid`）。
 - **本地优先**：断网时照样能写，记录先存本机，没送到的带 `pending`，界面标「未发送」。不要因为断网就拒绝写。
-- **磁贴**上的数和点由模型的 `tile` 源给（`{ waiting, label, unread }`），没有就不写；React 层把它放到桌面的磁贴上。
+- **磁贴**上的数和点由模型的 `tile` 源给（`{ waiting, label, unread }`），没有就不写；React 层把它做成根上按应用名的钩子 `useTile`，桌面的磁贴读它。
 - 交出去：`ctx.views.show("<应用>", 模型)`。门在应用自己的纤程上把它提供成 Cordis 服务 `model.<应用>`（和城的服务 `svc.<名>` 同样的起名），应用卸了就没了。
 - 界面插件拿到的 `model.<应用>` 一定是新形状的：门只把有 `sources` 的模型提供成服务（`@pol/app-kit` 的 `isModel`），应用的旧包交的旧 `api` 不提供，界面插件就等着，页面说「正在打开…」，名册跟到新包以后自己换成新界面。逻辑和界面分开发布，改模型的形状时旧界面、旧包会和新的一方短暂并存：新加的字段要能缺省。
 
@@ -90,7 +90,7 @@ export function apply(ctx: Context): void {
 
 | 哪一份 | 有什么 | 谁给 |
 |---|---|---|
-| 标准钩子和动作 | `useMe`（本机的人）、`useCity`（这座城）、`useApps`（装着的应用，名字已按本人的语言）、`useLink`（到主机的路）；按键的 `useName(did)`、`useFile(cid, 媒体类型)`；动作 `go(地址)`、`toast(句子, 坏消息?)` | React 层经 `ctx.slots.provideRoot`（`packages/ui/src/standard.ts`），每个组件都有 |
+| 标准钩子和动作 | `useMe`（本机的人）、`useCity`（这座城）、`useApps`（装着的应用，名字已按本人的语言）、`useLink`（到主机的路）；按键的 `useName(did)`、`useFile(cid, 媒体类型)`、`useTile(应用名)`（这个应用在桌面磁贴上说的话）；动作 `go(地址)`、`toast(句子, 坏消息?)` | React 层经 `ctx.slots.provideRoot`（`packages/ui/src/standard.ts`），每个组件都有 |
 | 位置的主人给的 | `sub`：地址里应用后面那一截 | 根 |
 | 自己的源和动作 | `useBoard(选择器)`；`post`、`takeDown` | 登记时的 `inject` |
 | 文字 | `t` | 登记时的 `locale` |
@@ -145,7 +145,7 @@ export function apply(ctx: Context): void {
 
 `packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `main`，键是交出它的插件名（`app-hall`、`app-passport`、装上的应用的名字），外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；拿 `{ os, api }`（`src/os.ts`），`os.sheet(html)` 的弹纸放进 `shell.overlay`。外壳里由这些视图画的页（设置、「我」、升级、护照）在 `src/pages/` 登记地址，用 `draws` 说由 `main` 里哪一项画。一个应用迁完、自己登记进 `main` 以后，键照旧是它的短名，删掉旧视图就行，地址不用动。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
 
-外壳原来在 `apps/web` 里手写 DOM 的页（桌面、身份各页）在 `packages/client/` 的 `ui-desk`、`ui-identity` 里，经这个包的过渡组件 `@pol/ui/dom-page` 挂进 `main`（P1b），P2 照这份说明重写。它们也在豁免表里，不照它写。日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）已经重写：外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。
+外壳原来在 `apps/web` 里手写 DOM 的页（身份各页）在 `packages/client/` 的 `ui-identity` 里，经这个包的过渡组件 `@pol/ui/dom-page` 挂进 `main`（P1b），P2 照这份说明重写。它们也在豁免表里，不照它写。日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）已经重写：外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。
 
 ## 版本和提交
 

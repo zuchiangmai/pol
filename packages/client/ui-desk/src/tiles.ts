@@ -50,7 +50,7 @@ export interface OnDesk {
 
 /**
  * False for an app whose listing says it has no tile (`"desk": false`, V0.2's `desktop: false`): it is opened from
- * another app's page or fills a place in one (现场, 录制, 黑客松 from an event; Social Layer inside 活动, 策展, 大使馆).
+ * another app's page or fills a place in one (现场, 录制 from an event; Social Layer inside 活动, 策展, 大使馆).
  */
 export const hasTile = (app: OnDesk): boolean => app.desk !== false;
 

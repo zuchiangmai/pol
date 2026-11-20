@@ -8,8 +8,9 @@
 // page is told; a move to another
 // page puts its name in the tab, says it to screen readers and moves focus to
 // it, and going back scrolls the page to where it was left; a new language
-// draws the page again without taking the tree down; a page drawn by hand is
-// drawn again on its own events, and nothing else is; a view that came with
+// draws the page again without taking the tree down; the desktop keeps its
+// nodes when the apps change, and a record it does not read draws nothing
+// again; a view that came with
 // pol (设置) and a data tree (工坊) are drawn in `main`; and when the city's
 // row, which the frame's session scope is, does not come up, the page does
 // not start. An app installed and removed: samples.test.tsx.
@@ -110,7 +111,7 @@ const tShell = domain("pol-shell");
 
 test("the page is one tree: the frame on the root, the desktop in main, the line at its foot over it, and the loading page told", async () => {
   const { app } = await open("/");
-  await vi.waitFor(() => expect(app.querySelector(".pol-page .dom-page #desk")).not.toBeNull(), { timeout: 5000 });
+  await vi.waitFor(() => expect(app.querySelector(".pol-page #desk .tile.add")).not.toBeNull(), { timeout: 5000 });
   // Nobody on this device: a visitor's desktop, with nothing over it (asked for an identity only when it is needed).
   expect(app.querySelector(".welcome")).toBeNull();
   expect(document.querySelector(".ui-sheet")).toBeNull();
@@ -142,17 +143,18 @@ test("a move names the page in the tab, says it, moves focus to it; going back s
   history.back();
   await back;
   await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBeNull());
-  // Scrolled once the page drawn by hand is there, not before.
+  // Scrolled once the desktop is there, not before.
   await vi.waitFor(() => expect(window.scrollY).toBe(240));
   expect(document.title).not.toContain(title);
 });
 
-test("a new language draws the page in new words and keeps the tree; a page drawn by hand is drawn again on its events alone", async () => {
+test("a new language draws the page in new words and keeps the tree; the desktop keeps its nodes when the apps change", async () => {
   const { ctx, app } = await open("/");
   const passport = (): string | null | undefined => app.querySelector("#desk .tile.p-passport span")?.textContent;
   await vi.waitFor(() => expect(passport()).toBe("护照"), { timeout: 5000 });
   const frame = app.querySelector(".pol-page");
   const announcer = app.querySelector("#route-announcer");
+  const desk = app.querySelector("#desk");
   try {
     await applyLanguages(["en"]);
     const english = domain("passport")("护照");
@@ -160,23 +162,24 @@ test("a new language draws the page in new words and keeps the tree; a page draw
     await vi.waitFor(() => expect(passport()).toBe(english));
     expect(app.querySelector(".pol-page")).toBe(frame);
     expect(app.querySelector("#route-announcer")).toBe(announcer);
+    expect(app.querySelector("#desk")).toBe(desk);
   } finally {
     await applyLanguages(["zh-Hans"]);
   }
   await vi.waitFor(() => expect(passport()).toBe("护照"));
 
-  // The apps changed: the desktop is drawn again where it is; the frame and what lies over the page stay.
-  const desk = app.querySelector("#desk");
+  // The apps changed: the desktop reads them again where it is, its nodes and the frame and the overlay with it.
+  const grid = app.querySelector("#desk .grid");
   const toast = app.querySelector("#toast");
   ctx.emit("apps/changed");
-  await vi.waitFor(() => expect(app.querySelector("#desk")).not.toBe(desk));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(app.querySelector("#desk .grid")).toBe(grid);
   expect(app.querySelector(".pol-page")).toBe(frame);
   expect(app.querySelector("#toast")).toBe(toast);
   // A record arriving that the desktop does not read draws nothing again.
-  const now = app.querySelector("#desk");
   ctx.emit("store/batch", []);
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(app.querySelector("#desk")).toBe(now);
+  expect(app.querySelector("#desk")).toBe(desk);
 });
 
 test("nobody here: a write the person starts asks them for an identity over the page, and is refused once they answer; one the page makes alone asks no one", async () => {

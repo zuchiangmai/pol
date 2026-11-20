@@ -123,7 +123,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `/@<名字>` | 人名下的园地页 | 照常：页面画 `/@名字` |
 | `/@<名字>/<地块>/…` | 园地的地块、播客的节目页、代码网站 | 页面（画这个人的页；V0.2 地块的内容没有搬过来） |
 | `/@<名字>/<地块>/feed.xml` | 播客订阅 | `503`，`Retry-After: 86400`：播客应用遇到 404、410 会退订，503 只是暂时不在。等 V0.3 的播客应用出 feed（**待负责人定**） |
-| `/events/<编号>` 和其他内置应用 `/<应用>/…`（aide、archive、bulletin、clock、curate、echo、embassy、events、friends、garden、hack、health、health-desk、live、local、plaza、podcast、sleep、sola、tape） | 活动页等应用页 | 页面：换成装着的同名应用 `/app/<id>/…`，后面的路径、`?`、`#` 都留着；还没装的，等城的默认安装一会儿，再不来就说「未安装此应用」、给去工坊的路（`packages/client/ui-layout/src/addresses.ts`） |
+| `/events/<编号>` 和其他内置应用 `/<应用>/…`（aide、archive、bulletin、clock、curate、echo、embassy、events、garden、hack、health、health-desk、live、local、plaza、podcast、sola、tape） | 活动页等应用页 | 页面：换成装着的同名应用 `/app/<id>/…`，后面的路径、`?`、`#` 都留着；还没装的，等城的默认安装一会儿，再不来就说「未安装此应用」、给去工坊的路（`packages/client/ui-layout/src/addresses.ts`）。友人、睡眠（`/friends`、`/sleep`）不做了（zumind 0167），答「找不到这一页」 |
 | `/identity`、`/kiln`、`/hall`、`/polis`、`/agora`、`/link` | V0.2 的身份、工坊、大厅、大使馆和工坊的旧名、电脑的登录码 | 页面：换成 `/me`、`/workshop`、`/settings`、大使馆、`/workshop`、`/give`（`#` 留着）；`/kiln/<应用>` 是工坊里这个应用的页 `/workshop/<应用>` |
 | `/log` | V0.2 的日志 | `302` 到 `/notes` |
 | `/join/<城>#<钥匙>`、`/passport/join/<城>#<钥匙>` | 邀请链接 | 页面：护照的加入页 `/passport/join/<城>`，`#` 后的邀请码交给护照。城不是 DID 的（V0.2 的邀请）由页面说「这个地址是城邦旧版（V0.2）的」 |

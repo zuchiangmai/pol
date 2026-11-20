@@ -2,6 +2,22 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.21 — 2026-11-20
+
+- `pol-page` 的 `ui-desk` 一行的模块换成 `@pol/ui-desk/client`（桌面照 dsh 式重写以后的界面插件），模块表跟着换。
+
+## 0.1.20 — 2026-11-20
+
+- 模块表 `pageModules` 加一项 `@pol-market/live/client`（现场的界面插件）：名册装上现场时在它旁边加界面那一行。
+
+## 0.1.19 — 2026-11-21
+
+- 模块表 `pageModules` 去掉 `@pol-market/sleep/client`：负责人 2026-11-21 定睡眠不做了（zumind 0167），它的界面插件随应用一起删掉。
+
+## 0.1.18 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/plaza/client`（广场的界面插件）：名册装上广场时在它旁边加界面那一行。
+
 ## 0.1.17 — 2026-11-21
 
 - 模块表 `pageModules` 加一项 `@pol-market/garden/client`（园地的界面插件）：名册装上园地时在它旁边加界面那一行。

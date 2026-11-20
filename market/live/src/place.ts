@@ -1,10 +1,38 @@
 // Who sits where in the room, and when to ask the city's AI again: V0.2's
-// pure computation (sibian-os src/lib/live-views.ts), the same records giving
-// the same answer on every device. The summary itself (which views there are,
-// which thoughts each rests on) is the city's; this places people by their
-// likes at once, without waiting for it.
+// pure computation (sibian-os src/lib/live.js, src/lib/live-views.ts), the
+// same records giving the same answer on every device. The summary itself
+// (which views there are, which thoughts each rests on) is the city's; this
+// places people by their likes at once, without waiting for it.
 
-import { type Placed, type SeatKey, seatOrder, type Thought, tailOf, UNDECIDED, type ViewDoc } from "@pol/app-kit/views/live";
+import { type Placed, type SeatKey, type Thought, UNDECIDED, type View, type ViewDoc } from "./model.ts";
+
+/** How a view names a thought: the last 8 characters of its id. */
+export const tailOf = (id: string): string => id.slice(-8);
+
+/** Newest first. */
+export const byNew = (a: Thought, b: Thought): number => b.at - a.at || (a.id < b.id ? 1 : -1);
+
+/** The views from left to right on the seats: the first leftmost, the second rightmost, the rest between. */
+export function seatOrder<T extends { readonly id: number }>(views: readonly T[]): T[] {
+  const v = [...views].sort((a, b) => a.id - b.id);
+  const [first, second, ...rest] = v;
+  return first === undefined || second === undefined ? v : [first, ...rest, second];
+}
+
+/** The open thoughts a view rests on, most liked first, then the earlier. */
+export function thoughtsOf(says: Iterable<Thought>, v: View): Thought[] {
+  const mine = new Set(v.of);
+  return [...says]
+    .filter((x) => x.state !== "hide" && mine.has(tailOf(x.id)))
+    .sort((a, b) => b.ups - a.ups || a.at - b.at || (a.id < b.id ? -1 : 1));
+}
+
+/** The thought the room agrees on; null when hidden, missing, or there is no summary. */
+export function agreed(says: Iterable<Thought>, view: ViewDoc | null): Thought | null {
+  if (!view?.agree) return null;
+  for (const x of says) if (x.state !== "hide" && tailOf(x.id) === view.agree) return x;
+  return null;
+}
 
 /** How many thoughts before there is anything to summarise (V0.2's POKE_MIN). */
 export const POKE_MIN = 3;

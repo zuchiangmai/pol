@@ -1040,7 +1040,6 @@ const COLORS = new Map([
   ["passport", "#1D3B6A"],
   ["embassy", "#4B5A2A"],
   ["events", "#4E1F2B"],
-  ["friends", "#1F6F6B"],
   ["archive", "#E8DCC2"],
   ["garden", "#D8A444"],
   ["kiln", "#C8643C"],

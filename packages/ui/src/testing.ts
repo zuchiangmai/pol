@@ -39,6 +39,8 @@ export function standardKit(over: Partial<StandardKit> = {}): StandardKit & { re
       return typeof pick === "function" ? (pick as (v: string) => unknown)(name) : name;
     }) as StandardKit["useName"],
     useFile: () => undefined,
+    useTile: ((_name: string, pick?: unknown) =>
+      typeof pick === "function" ? (pick as (v: undefined) => unknown)(undefined) : undefined) as StandardKit["useTile"],
     usePanelInfo: hookOf({
       activePanelId: null,
       app: null,
