@@ -36,6 +36,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type Conversion, type ConvertContext, convert, type Plan } from "./convert.ts";
+import { SITE_WRITES } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, SOLA_WRITES, settled } from "./convert-sola.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
 import {
@@ -209,6 +210,15 @@ export interface Carried {
    * shows in its own words; linkStatus gives the city's own word).
    */
   readonly refused?: LinkRefusal;
+  /** Records the city's host turned down (its word, such as "deny"): the rest are written all the same. */
+  readonly turnedDown?: readonly { readonly type: string; readonly key: string; readonly word: string }[];
+}
+
+/** The host's word when it turned a record down (the device's RecordError); undefined for any other failure. */
+function hostWord(err: unknown): string | undefined {
+  if (!(err instanceof Error) || err.name !== "RecordError") return undefined;
+  const word = (err as Error & { word?: unknown }).word;
+  return typeof word === "string" && word !== "offline" ? word : undefined;
 }
 
 export interface UpgradeConfig {
@@ -233,6 +243,8 @@ export const WRITES = [
   "arc/item",
   "arc/comment",
   "site/card",
+  // A person's site and name (convert-site.ts).
+  ...SITE_WRITES,
   // Recordings and the archive's files (convert-tape.ts): the recorder and the sharer sign theirs again.
   "tape/take",
   "tape/part",
@@ -527,6 +539,7 @@ export class UpgradeService extends Service {
     const forOffice: Conversion[] = [];
     const seen = this.w.roleChanges;
     const office = gated.length > 0 ? await this.office(cityDid) : undefined;
+    const turnedDown: { type: string; key: string; word: string }[] = [];
     for (const c of plan.done) {
       if (BY_OFFICE.has(c.type)) {
         const word = await this.byOffice(c, office);
@@ -541,13 +554,20 @@ export class UpgradeService extends Service {
         same++;
         continue;
       }
-      if (await this.put(c.type, c.key, c.to, c.body)) written++;
-      else same++;
+      try {
+        if (await this.put(c.type, c.key, c.to, c.body)) written++;
+        else same++;
+      } catch (err) {
+        // One record the host will not keep (a name while the person is not admitted yet) does not stop the rest.
+        const word = hostWord(err);
+        if (word === undefined) throw err;
+        turnedDown.push({ type: c.type, key: c.key, word });
+      }
     }
     this.note(cityDid, gated, forOffice);
     // The city may have given the office back while this ran.
     if (forOffice.length > 0 && this.w.roleChanges !== seen) this.soon(cityDid);
-    return { written, same, plan, forOffice };
+    return { written, same, plan, forOffice, ...(turnedDown.length > 0 ? { turnedDown } : {}) };
   }
 }
 

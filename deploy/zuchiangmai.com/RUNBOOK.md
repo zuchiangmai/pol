@@ -40,6 +40,13 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    ```
 
    查：最后打出的 JSON 里 `lines`、`distinct` 不是 0；`byType` 里有 `ev/event`、`polis/sola` 这些类型；`heldBack` 是 V0.2 不给来访的人看的条数。它只打条数和类型名，不打内容。
+   再取园地网站和名片的文件（V0.2 给任何来访的人，按 `/sites/<身份号前 16 位>/<指纹>` 取，核过指纹才写）：
+
+   ```sh
+   node packages/upgrade/scripts/fetch-sites.mjs --origin https://zuchiangmai.com --keep <空跑目录>/KEEP
+   ```
+
+   查：打出的 JSON 里 `failed`、`mismatched` 是 0；`missing` 是 V0.2 自己也没有的文件。
 2. 【运营者】用**现在的** `export-roster.mjs` 导出名册（同「导入 V0.2 的数据」第 2 步，只是 `--keep` 指着 `<空跑目录>/KEEP`）：
 
    ```sh
@@ -130,7 +137,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 
    查：最后的冒烟每行 `ok`。协调者在页面上申请入城后，城自动准入并任命他（几秒内）；协调者在管城的页面里看得到自己是协调者。
 8a. 【第一位协调者】核对默认安装。城的默认应用是城签的 `app/default` 记录（`packages/device/src/market.ts`），每台设备开机约两秒后照着装上，没有身份的访客也一样。导入时城已经照 V0.2 自带的默认应用签好了 pol 也有的那几个（报告的 `defaults`，见「导入 V0.2 的数据」第 5 步），不用再一个个设。
-   查：工坊「已装」里出现「本城默认」一组，报告 `defaults` 里的应用都在；用无痕窗口打开一场活动的地址 `https://zuchiangmai.com/events/<一场>`，几秒内看到这一场。报告的 `defaults` 里没有 **园地**（`garden`）或 **布告栏**（`bulletin`）时（V0.2 的 `/@名字` 是外壳自己画的，园地、布告栏不在它的默认应用里），协调者照旧手动设：在「工坊」点进应用页 → 右上角「⋯」→「设为默认安装」；设完打开 `https://zuchiangmai.com/@<协调者的名字>` 看到园地的个人页。
+   查：工坊「已装」里出现「本城默认」一组，报告 `defaults` 里的应用都在；用无痕窗口打开一场活动的地址 `https://zuchiangmai.com/events/<一场>`，几秒内看到这一场。**园地**随 pol 默认安装（它的清单写了 `default`，V0.2 的 `/@名字` 人人都看得到），城不用签。报告的 `defaults` 里没有 **布告栏**（`bulletin`）时，协调者照旧手动设：在「工坊」点进应用页 → 右上角「⋯」→「设为默认安装」；设完打开 `https://zuchiangmai.com/@<协调者的名字>` 看到园地的个人页。
 9. 【运营者】看一小时：`ssh <PROD_SSH_HOST> 'journalctl -u pol -u pol-iroh-relay -f'` 和 nginx 的 `error.log`。
    查：没有反复重启（`systemctl show pol pol-iroh-relay -p NRestarts` 都是 0），没有成片的 5xx。
 10. 【负责人】发「已完成」通知（下面那段的最后一句换成「已经升级完成」）。
@@ -156,7 +163,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 3. 【运营者】把导入用的副本和名册放到机器上，给服务用户读（只拷记录、文件和 did:webvh 的见证，不拷 V0.2 的钥匙）：
 
    ```sh
-   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/data/ /srv/pol-upgrade/v02/'
+   ssh <PROD_SSH_HOST> 'sudo mkdir -p /srv/pol-upgrade/v02 && sudo rsync -a --include="*.jsonl" --include="files/***" --include="sites/***" --include="did/" --include="did/*.witness.json" --include="did/*.log.jsonl" --exclude="*" /srv/pol-backups/v02-<时间>/data/ /srv/pol-upgrade/v02/'
    scp roster.json <PROD_SSH_HOST>:/tmp/roster.json
    ssh <PROD_SSH_HOST> 'sudo mv /tmp/roster.json /srv/pol-upgrade/roster.json && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade && sudo chmod -R go-rwx /srv/pol-upgrade'
    ```

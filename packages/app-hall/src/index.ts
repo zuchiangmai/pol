@@ -14,7 +14,7 @@
 // new words, and these rows with them. What the plugin answers is what the
 // device keeps, and reading it all again from the city's host.
 
-import type { HallApi, HallData, HallFiles, HallRecovered, HallSigned, HallSpace } from "@pol/app-kit/views/hall";
+import type { HallApi, HallCity, HallData, HallFiles, HallRecovered, HallSigned, HallSpace } from "@pol/app-kit/views/hall";
 import type { RecordClient } from "@pol/device";
 import { domain } from "@pol/ui/words";
 import { findBlobRefs } from "@pol/zu";
@@ -69,6 +69,8 @@ export function apply(ctx: Context): void {
   const store: RecordClient = ctx.store;
   const m = {
     data: { records: 0, mine: 0, pending: 0, refused: 0 } as HallData,
+    /** Records held, by the city they are written to. */
+    byCity: new Map<string, number>(),
     listeners: new Set<() => void>(),
     reading: undefined as Promise<void> | undefined,
     again: false,
@@ -88,6 +90,8 @@ export function apply(ctx: Context): void {
       .sort((a, b) => b.at - a.at)
       .slice(0, 20);
     const refused = store.refused();
+    m.byCity = new Map();
+    for (const r of held) if (r.header.to !== undefined) m.byCity.set(r.header.to, (m.byCity.get(r.header.to) ?? 0) + 1);
     return {
       records: held.length + refused.length,
       mine: held.filter((r) => r.header.by === who).length + refused.filter((r) => r.entry.header.by === who).length,
@@ -174,6 +178,35 @@ export function apply(ctx: Context): void {
     });
   };
 
+  // 设置 › 城 (zumind 0157): the page's cities, how the person stands in each, and leaving one.
+  const cities = (): HallCity[] => {
+    const places = ctx.get("places");
+    const who = me();
+    return (places?.list() ?? []).map((p) => {
+      const holders = places?.cityOf(p.did)?.now().holders.coordinator ?? [];
+      return {
+        did: p.did,
+        name: p.name || p.handle || `…${p.did.slice(-6)}`,
+        ...(p.about === undefined ? {} : { about: p.about }),
+        ...(p.host === undefined ? {} : { host: p.host }),
+        ...(p.standing === undefined ? {} : { standing: p.standing }),
+        own: p.own,
+        shown: p.shown,
+        quiet: p.quiet === true,
+        records: m.byCity.get(p.did) ?? 0,
+        lastCoordinator: who !== "" && holders.length === 1 && holders[0] === who,
+      };
+    });
+  };
+  const leave = async (did: string): Promise<void> => {
+    // The passport signs the leaving (packages/app-passport `leave`): it is the plugin granted city/role.
+    const passport = ctx.get("passport" as never) as { leave(city: string): Promise<void> } | undefined;
+    if (!passport) throw new Error(tPol(OFFLINE));
+    await passport.leave(did);
+    await ctx.get("places")?.cityOf(did)?.refresh();
+    await reload();
+  };
+
   const api: HallApi = {
     me,
     city: () => ctx.get("city")?.now().label ?? "",
@@ -185,6 +218,10 @@ export function apply(ctx: Context): void {
     data: () => m.data,
     files,
     recover,
+    cities,
+    quiet: (did, on) => ctx.get("places")?.note(did, { quiet: on }),
+    forgetCity: (did) => ctx.get("places")?.remove(did) ?? false,
+    leave,
     watch: (changed) => {
       m.listeners.add(changed);
       return () => m.listeners.delete(changed);
@@ -194,5 +231,8 @@ export function apply(ctx: Context): void {
   void reload();
   store.watch({}, () => void reload());
   ctx.on("keys/loaded", () => void reload());
+  ctx.on("places/changed", () => {
+    for (const listener of [...m.listeners]) listener();
+  });
   ctx.slots.show("hall", api);
 }

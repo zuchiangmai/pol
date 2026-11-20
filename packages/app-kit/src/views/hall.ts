@@ -46,6 +46,29 @@ export interface HallSigned {
   readonly appName?: string;
 }
 
+/** A city the page keeps (ctx.places, zumind 0157), as 设置 › 城 lists it. */
+export interface HallCity {
+  readonly did: string;
+  /** Its name, or the end of its DID while it says none. */
+  readonly name: string;
+  /** What it says it is. */
+  readonly about?: string;
+  /** Its site, from its DID document. */
+  readonly host?: string;
+  /** How the person stands there; undefined while not known. */
+  readonly standing?: "coordinator" | "curator" | "resident" | "waiting" | "visitor";
+  /** The page's own city: its host serves the page. It is not removed. */
+  readonly own: boolean;
+  /** The city the page shows now. */
+  readonly shown: boolean;
+  /** No dot for it. */
+  readonly quiet: boolean;
+  /** Records written to it that this device holds. */
+  readonly records: number;
+  /** Whether this city has no coordinator besides the person. */
+  readonly lastCoordinator: boolean;
+}
+
 export interface HallApi {
   /** The DID of the person on this device; empty when none is unlocked. */
   me(): string;
@@ -71,6 +94,14 @@ export interface HallApi {
    * cannot be reached.
    */
   recover(): Promise<HallRecovered>;
+  /** The cities the page keeps, in the order of the city list; empty on a page that keeps none. */
+  cities(): readonly HallCity[];
+  /** Turns a city's dot off (quiet) or on. */
+  quiet(did: string, on: boolean): void;
+  /** Takes off the list a city the person only visited; false for one they live in, the page's own or the shown. */
+  forgetCity(did: string): boolean;
+  /** Leaves a city the person lives in (the passport signs it); fails with what to say when it cannot. */
+  leave(did: string): Promise<void>;
   /** Calls `changed` when the answers above changed; what it returns stops it. */
   watch(changed: () => void): () => void;
 }

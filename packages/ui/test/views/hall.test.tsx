@@ -7,7 +7,7 @@
 // everything reached the city, and the newest signed records; 应用 leads to
 // the workshop.
 
-import type { HallApi } from "@pol/app-kit/views/hall";
+import type { HallApi, HallCity } from "@pol/app-kit/views/hall";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -35,10 +35,36 @@ const settle = async (): Promise<void> => {
 
 const T = 1794528000000;
 
-function fakeApi(): HallApi & { readonly calls: string[] } {
+const KEPT: HallCity[] = [
+  { did: "did:zu:zutest", name: "zutest", standing: "coordinator", own: true, shown: true, quiet: false, records: 40, lastCoordinator: false },
+  {
+    did: "did:zu:chiangmai",
+    name: "清迈",
+    about: "Zuzalu 在清迈的城",
+    host: "https://zuchiangmai.com",
+    standing: "resident",
+    own: false,
+    shown: false,
+    quiet: false,
+    records: 4210,
+    lastCoordinator: false,
+  },
+  { did: "did:zu:dali", name: "大理", standing: "visitor", own: false, shown: false, quiet: true, records: 0, lastCoordinator: false },
+];
+
+function fakeApi(cities: HallCity[] = KEPT): HallApi & { readonly calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
+    cities: () => cities,
+    quiet: (did, on) => void calls.push(`quiet ${did} ${on}`),
+    forgetCity: (did) => {
+      calls.push(`forget ${did}`);
+      return true;
+    },
+    leave: async (did) => {
+      calls.push(`leave ${did}`);
+    },
     me: () => "did:zu:me",
     city: () => "zutest",
     space: async () => ({ used: 2 * 1048576, quota: 10 * 1048576 }),
@@ -99,12 +125,14 @@ test("the side has the name card, then 语言, 数据 and 应用 with what is in
   expect(box.querySelector(".hl-me")?.getAttribute("href")).toBe("/settings/hall/me");
   expect(box.querySelector(".hl-me")?.textContent).toContain("找回方式、设备");
   expect([...box.querySelectorAll(".hl-item")].map((a) => a.getAttribute("href"))).toEqual([
+    "/settings/hall/cities",
     "/settings/hall/lang",
     "/settings/hall/data",
     "/settings/hall/apps",
   ]);
-  expect([...box.querySelectorAll(".hl-item .grow")].map((n) => n.textContent)).toEqual(["语言", "数据", "应用"]);
-  expect([...box.querySelectorAll(".hl-peek")].map((n) => n.textContent).slice(1)).toEqual(["12 条", "7 个"]);
+  expect([...box.querySelectorAll(".hl-item .grow")].map((n) => n.textContent)).toEqual(["城", "语言", "数据", "应用"]);
+  const peeks = [...box.querySelectorAll(".hl-peek")].map((n) => n.textContent);
+  expect([peeks[0], ...peeks.slice(2)]).toEqual(["3 座", "12 条", "7 个"]);
   // With nothing chosen the pane is 身份, which the shell's view draws into the place.
   expect(box.querySelector(".hl-head h2")?.textContent).toBe("身份");
   expect(places).toContainEqual(["hall.section", { section: "me", place: "pane", sub: "", home: "/settings/hall" }]);
@@ -246,4 +274,46 @@ test("应用 says how many are installed and leads to the workshop", async () =>
   const box = await draw(fakeApi(), "apps");
   expect(box.querySelector(".hl-rows li")?.textContent).toBe("已装 7 个应用打开工坊 ›");
   expect(box.querySelector('.hl-rows a[href="/workshop"]')).not.toBeNull();
+});
+
+test("城 lists the page's cities as the city's sheet does, with how the person stands in each (zumind 0157)", async () => {
+  const box = await draw(fakeApi(), "cities");
+  expect(box.querySelector(".hl-head h2")?.textContent).toBe("城");
+  expect([...box.querySelectorAll(".hl-city")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    ["zutest协调者›", "/settings/hall/cities/did%3Azu%3Azutest"],
+    ["清迈居民›", "/settings/hall/cities/did%3Azu%3Achiangmai"],
+    ["大理参观›", "/settings/hall/cities/did%3Azu%3Adali"],
+  ]);
+});
+
+test("a city the person lives in: its dot can be turned off, and leaving it is pressed twice", async () => {
+  const api = fakeApi();
+  const box = await draw(api, "cities/did%3Azu%3Achiangmai");
+  expect(box.querySelector(".hl-cityhead")?.textContent).toBe("清迈Zuzalu 在清迈的城zuchiangmai.com ↗");
+  const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);
+  expect(rows).toEqual(["新动静提示", "本机数据4210 条 ›", "离开这座城…"]);
+  act(() => (box.querySelector('[role="switch"]') as HTMLButtonElement).click());
+  const leave = () => [...box.querySelectorAll("button.bad")].at(-1) as HTMLButtonElement;
+  act(() => leave().click());
+  expect(leave().textContent).toBe("再点一次：离开清迈");
+  expect(api.calls).toEqual(["quiet did:zu:chiangmai true"]);
+  await act(async () => leave().click());
+  expect(api.calls).toEqual(["quiet did:zu:chiangmai true", "leave did:zu:chiangmai"]);
+});
+
+test("the last coordinator is told the city will have none; a city only visited is taken off the list instead", async () => {
+  const last: HallCity = { ...(KEPT[1] as HallCity), standing: "coordinator", lastCoordinator: true };
+  const box = await draw(fakeApi([last]), "cities/did%3Azu%3Achiangmai");
+  const leave = () => [...box.querySelectorAll("button.bad")].at(-1) as HTMLButtonElement;
+  act(() => leave().click());
+  expect(leave().textContent).toBe("再点一次：离开清迈，这座城将没有协调者");
+  const api = fakeApi();
+  const visited = await draw(api, "cities/did%3Azu%3Adali");
+  const drop = [...visited.querySelectorAll("button.bad")].at(-1) as HTMLButtonElement;
+  expect(drop.textContent).toBe("从列表中移除 大理");
+  act(() => drop.click());
+  expect(api.calls).toEqual(["forget did:zu:dali"]);
+  // The page's own city is neither left from here nor taken off: it is where the page comes from.
+  const own = await draw(fakeApi(), "cities/did%3Azu%3Azutest");
+  expect(own.querySelector("button.bad")?.textContent).toBe("离开这座城…");
 });

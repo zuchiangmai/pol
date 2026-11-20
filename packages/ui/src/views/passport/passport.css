@@ -1,22 +1,26 @@
 /* 护照：一本横着翻的小册子。封皮是 Zuzalu 的深绿，烫金的是 Zuzalu 的徽；内页纸色；红只用在章上。
-   手机上一次一页，宽的时候（.pf-wide）摊开左右两页。一条丝带夹在「现在」：它左边是离开了的城。
+   手机上一次一页，宽的时候（.pf-wide）摊开左右两页、跟着窗口放大：持有人印在封皮内侧，两边是翻页的箭头，下面是页名。
+   一条丝带夹在「现在」：它左边是离开了的城。本子和页上的长度都乘 --pf-u（页宽的一份），本子放大时字和章跟着放大。
    每一个类名都带 pf-：外壳和 V0.2 的底样式里有同名的类（sheet、card、mark、seg……）。 */
 .ppf {
   --pf-scr: #eceae4; --pf-surface: #ffffff; --pf-ink: #14202b; --pf-muted: #6b7480; --pf-line: #dedbd2;
   --pf-card: #19473f; --pf-on-card: #f5f7f2; --pf-cover: #19473f; --pf-endp: #235a50; --pf-gold: #ffe5a4;
   --pf-paper: #f8f4ea; --pf-p-ink: #1c2530; --pf-p-soft: #746f61; --pf-p-line: rgb(28 37 48 / 11%); --pf-p-chip: rgb(28 37 48 / 7%);
   --pf-seal: #b0432f; --pf-seal-old: #8b6b4a; --pf-paper-old: #efe3c9; --pf-ribbon: #c7a03c; --pf-ok: #2f7d4f;
-  --pf-W: min(288px, calc(100vw - 44px)); --pf-H: calc(var(--pf-W) * 1.4167);
+  --pf-glow: #f7f6f2; --pf-shade: rgb(10 18 30 / 34%);
+  --pf-W: min(288px, calc(100vw - 44px)); --pf-H: calc(var(--pf-W) * 1.4167); --pf-u: calc(var(--pf-W) / 288);
   position: relative; min-height: min(100dvh, 880px); display: flex; flex-direction: column; overflow: hidden;
   background: var(--pf-scr); color: var(--pf-ink); font-size: 15px; line-height: 1.4;
 }
-.ppf.pf-wide { --pf-W: 320px; }
+/* 宽的时候页宽由视图按窗口的高算好写在元素上（view.tsx 的 widePage）；这里的 320 是算出来之前的 */
+.ppf.pf-wide { --pf-W: 320px; --pf-u: calc(var(--pf-W) / 320); background: radial-gradient(ellipse 56% 62% at 50% 50%, var(--pf-glow), var(--pf-scr) 82%); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .ppf {
     --pf-scr: #0e131b; --pf-surface: #171d27; --pf-ink: #e8ecf2; --pf-muted: #8a94a3; --pf-line: #232b37;
     --pf-card: #206b5e; --pf-endp: #1f5148;
     --pf-paper: #1f2733; --pf-p-ink: #e6edf3; --pf-p-soft: #98a3b1; --pf-p-line: rgb(230 237 243 / 11%); --pf-p-chip: rgb(230 237 243 / 8%);
     --pf-seal: #fc9575; --pf-seal-old: #b79c7e; --pf-paper-old: #28282a; --pf-ribbon: #d9b24c; --pf-ok: #6cc495;
+    --pf-glow: #141b26; --pf-shade: rgb(0 0 0 / 60%);
   }
 }
 :root[data-theme="dark"] .ppf {
@@ -24,11 +28,13 @@
   --pf-card: #206b5e; --pf-endp: #1f5148;
   --pf-paper: #1f2733; --pf-p-ink: #e6edf3; --pf-p-soft: #98a3b1; --pf-p-line: rgb(230 237 243 / 11%); --pf-p-chip: rgb(230 237 243 / 8%);
   --pf-seal: #fc9575; --pf-seal-old: #b79c7e; --pf-paper-old: #28282a; --pf-ribbon: #d9b24c; --pf-ok: #6cc495;
+    --pf-glow: #141b26; --pf-shade: rgb(0 0 0 / 60%);
 }
 .ppf *, .ppf *::before, .ppf *::after { box-sizing: border-box; }
 .ppf button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; text-align: inherit; }
 .ppf a { color: inherit; text-decoration: none; }
-.ppf h3, .ppf p, .ppf dl, .ppf dd { margin: 0; }
+/* 归零不带权重：页上各行自己的间距（.pf-hdl、.pf-facts、.pf-mrz……）要压得过它 */
+.ppf :where(h3, p, dl, dd) { margin: 0; }
 .ppf button:focus-visible, .ppf a:focus-visible, .pf-book:focus-visible { outline: 2px solid var(--pf-card); outline-offset: 3px; }
 
 .pf-hd { flex: none; height: 52px; padding: calc(6px + env(safe-area-inset-top, 0px)) 14px 0; display: flex; align-items: center; justify-content: space-between; }
@@ -45,16 +51,16 @@
 .pf-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* 一本：页宽 --pf-W，书脊在 --pf-sx。手机上只看右页，宽的时候左右两页 */
-.pf-book { --pf-sx: 0px; --open: 0; position: relative; width: var(--pf-W); height: var(--pf-H); perspective: 1700px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; }
+.pf-book { --pf-sx: 0px; --open: 0; position: relative; width: var(--pf-W); height: var(--pf-H); perspective: calc(1700 * var(--pf-u)); touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; }
 .pf-wide .pf-book { --pf-sx: var(--pf-W); width: calc(var(--pf-W) * 2); }
-.pf-board { position: absolute; left: var(--pf-sx); top: -4px; width: calc(var(--pf-W) + 4px); height: calc(var(--pf-H) + 8px); border-radius: 4px 18px 18px 4px; background: var(--pf-endp); box-shadow: 0 24px 38px -16px rgb(10 18 30 / 48%); }
-.pf-board::after { content: ""; position: absolute; left: 0; top: 4px; width: calc(100% - 4px); height: calc(100% - 8px); border-radius: 4px 16px 16px 4px; background: var(--pf-paper);
-  box-shadow: 1.5px 0 0 0 color-mix(in srgb, var(--pf-paper) 86%, #000), 3px 0 0 0 color-mix(in srgb, var(--pf-paper) 78%, #000); }
+.pf-board { position: absolute; left: var(--pf-sx); top: calc(-4 * var(--pf-u)); width: calc(var(--pf-W) + calc(4 * var(--pf-u))); height: calc(var(--pf-H) + calc(8 * var(--pf-u))); border-radius: calc(4 * var(--pf-u)) calc(18 * var(--pf-u)) calc(18 * var(--pf-u)) calc(4 * var(--pf-u)); background: var(--pf-endp); box-shadow: 0 calc(24 * var(--pf-u)) calc(38 * var(--pf-u)) calc(-16 * var(--pf-u)) rgb(10 18 30 / 48%); }
+.pf-board::after { content: ""; position: absolute; left: 0; top: calc(4 * var(--pf-u)); width: calc(100% - calc(4 * var(--pf-u))); height: calc(100% - calc(8 * var(--pf-u))); border-radius: calc(4 * var(--pf-u)) calc(16 * var(--pf-u)) calc(16 * var(--pf-u)) calc(4 * var(--pf-u)); background: var(--pf-paper);
+  box-shadow: 1.5px 0 0 0 color-mix(in srgb, var(--pf-paper) 86%, #000), calc(3 * var(--pf-u)) 0 0 0 color-mix(in srgb, var(--pf-paper) 78%, #000); }
 .pf-wide .pf-board::after { display: none; }
-.pf-gutter { position: absolute; top: 0; height: 100%; pointer-events: none; z-index: 400; opacity: var(--open); left: 0; width: 20px; background: linear-gradient(90deg, rgb(0 0 0 / 16%), transparent); }
-.pf-wide .pf-gutter { left: calc(var(--pf-W) - 26px); width: 52px; background: linear-gradient(90deg, transparent, rgb(0 0 0 / 15%) 50%, transparent); }
+.pf-gutter { position: absolute; top: 0; height: 100%; pointer-events: none; z-index: 400; opacity: var(--open); left: 0; width: calc(20 * var(--pf-u)); background: linear-gradient(90deg, rgb(0 0 0 / 16%), transparent); }
+.pf-wide .pf-gutter { left: calc(var(--pf-W) - calc(26 * var(--pf-u))); width: calc(52 * var(--pf-u)); background: linear-gradient(90deg, transparent, rgb(0 0 0 / 15%) 50%, transparent); }
 .pf-leaf { position: absolute; left: var(--pf-sx); top: 0; width: var(--pf-W); height: var(--pf-H); transform-style: preserve-3d; }
-.pf-leaf.pf-cvl { top: -4px; width: calc(var(--pf-W) + 4px); height: calc(var(--pf-H) + 8px); }
+.pf-leaf.pf-cvl { top: calc(-4 * var(--pf-u)); width: calc(var(--pf-W) + calc(4 * var(--pf-u))); height: calc(var(--pf-H) + calc(8 * var(--pf-u))); }
 .pf-flat { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .pf-flat.pf-fb { left: -100%; }
 .pf-leaf.pf-turned .pf-ff, .pf-leaf:not(.pf-turned) .pf-fb, .pf-leaf.pf-flip .pf-flat { visibility: hidden; }
@@ -69,83 +75,114 @@
 .pf-fb .pf-cast { background: linear-gradient(270deg, transparent var(--e, 0%), rgb(0 0 0 / 28%) var(--e, 0%), transparent calc(var(--e, 0%) + 24%)); }
 
 /* 丝带：夹在「现在」。翻到那一面时躺在书脊上；别的时候夹在页里，只露出本子下面的一截，点它回到现在 */
-.pf-ribbon { position: absolute; z-index: 150; top: -6px; left: calc(var(--pf-sx) + 12px); width: 12px; height: calc(var(--pf-H) + 46px); transition: left .45s cubic-bezier(.3, .8, .3, 1);
+.pf-ribbon { position: absolute; z-index: 150; top: calc(-6 * var(--pf-u)); left: calc(var(--pf-sx) + calc(12 * var(--pf-u))); width: calc(12 * var(--pf-u)); height: calc(var(--pf-H) + calc(46 * var(--pf-u))); transition: left .45s cubic-bezier(.3, .8, .3, 1);
   background: linear-gradient(90deg, color-mix(in srgb, var(--pf-ribbon) 80%, #000), var(--pf-ribbon) 45%, color-mix(in srgb, var(--pf-ribbon) 86%, #fff)) !important;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 7px), 0 100%); }
-.pf-wide .pf-ribbon { left: calc(var(--pf-sx) - 6px); }
-.pf-ribbon.pf-ahead, .pf-ribbon.pf-behind { clip-path: polygon(0 calc(var(--pf-H) + 9px), 100% calc(var(--pf-H) + 9px), 100% 100%, 50% calc(100% - 7px), 0 100%); }
-.pf-ribbon.pf-ahead { left: calc(var(--pf-sx) + 44px); }
-.pf-ribbon.pf-behind { left: calc(var(--pf-sx) + 3px); }
-.pf-wide .pf-ribbon.pf-ahead { left: calc(var(--pf-sx) + 50px); }
-.pf-wide .pf-ribbon.pf-behind { left: calc(var(--pf-sx) - 62px); }
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - calc(7 * var(--pf-u))), 0 100%); }
+.pf-wide .pf-ribbon { left: calc(var(--pf-sx) - calc(4 * var(--pf-u))); width: calc(8 * var(--pf-u)); height: calc(var(--pf-H) + calc(36 * var(--pf-u))); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - calc(5 * var(--pf-u))), 0 100%); }
+.pf-wide .pf-ribbon.pf-ahead, .pf-wide .pf-ribbon.pf-behind { clip-path: polygon(0 calc(var(--pf-H) + calc(9 * var(--pf-u))), 100% calc(var(--pf-H) + calc(9 * var(--pf-u))), 100% 100%, 50% calc(100% - calc(5 * var(--pf-u))), 0 100%); }
+.pf-ribbon.pf-ahead, .pf-ribbon.pf-behind { clip-path: polygon(0 calc(var(--pf-H) + calc(9 * var(--pf-u))), 100% calc(var(--pf-H) + calc(9 * var(--pf-u))), 100% 100%, 50% calc(100% - calc(7 * var(--pf-u))), 0 100%); }
+.pf-ribbon.pf-ahead { left: calc(var(--pf-sx) + calc(44 * var(--pf-u))); }
+.pf-ribbon.pf-behind { left: calc(var(--pf-sx) + calc(3 * var(--pf-u))); }
+.pf-wide .pf-ribbon.pf-ahead { left: calc(var(--pf-sx) + calc(52 * var(--pf-u))); }
+.pf-wide .pf-ribbon.pf-behind { left: calc(var(--pf-sx) - calc(60 * var(--pf-u))); }
 
 /* 页面 */
-.pf-face { position: absolute; inset: 0; border-radius: 4px 16px 16px 4px; overflow: hidden; }
-.pf-fb .pf-face, .pf-sk .pf-face { border-radius: 16px 4px 4px 16px; }
-.pf-cvl .pf-face { border-radius: 4px 18px 18px 4px; }
-.pf-cvl .pf-fb .pf-face, .pf-cvl .pf-sk .pf-face { border-radius: 18px 4px 4px 18px; }
+.pf-face { position: absolute; inset: 0; border-radius: calc(4 * var(--pf-u)) calc(16 * var(--pf-u)) calc(16 * var(--pf-u)) calc(4 * var(--pf-u)); overflow: hidden; }
+.pf-fb .pf-face, .pf-sk .pf-face { border-radius: calc(16 * var(--pf-u)) calc(4 * var(--pf-u)) calc(4 * var(--pf-u)) calc(16 * var(--pf-u)); }
+.pf-cvl .pf-face { border-radius: calc(4 * var(--pf-u)) calc(18 * var(--pf-u)) calc(18 * var(--pf-u)) calc(4 * var(--pf-u)); }
+.pf-cvl .pf-fb .pf-face, .pf-cvl .pf-sk .pf-face { border-radius: calc(18 * var(--pf-u)) calc(4 * var(--pf-u)) calc(4 * var(--pf-u)) calc(18 * var(--pf-u)); }
 .pf-bk { background: color-mix(in srgb, var(--pf-paper) 95%, #000); }
-.pf-ep { background-color: var(--pf-endp); display: grid; place-items: center; background-image: radial-gradient(rgb(255 255 255 / 5%) 1px, transparent 1.3px); background-size: 6px 6px; }
+.pf-ep { background-color: var(--pf-endp); display: grid; place-items: center; background-image: radial-gradient(rgb(255 255 255 / 5%) 1px, transparent 1.3px); background-size: calc(6 * var(--pf-u)) calc(6 * var(--pf-u)); }
 .pf-emb { display: block; -webkit-mask: url("./zuzalu-emblem.png") center / contain no-repeat; mask: url("./zuzalu-emblem.png") center / contain no-repeat; }
-.pf-ep .pf-emb { width: 40%; aspect-ratio: 1; background: var(--pf-gold); opacity: .22; }
-.pf-cv { background-color: var(--pf-cover); color: var(--pf-gold); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 46px 24px 30px;
-  background-image: radial-gradient(rgb(255 255 255 / 5%) 1px, transparent 1.3px); background-size: 6px 6px; box-shadow: inset 10px 0 0 rgb(0 0 0 / 14%); }
-.pf-zu { font-size: 14px; font-weight: 600; letter-spacing: .6em; text-indent: .6em; }
-.pf-cv .pf-emb { width: 60%; aspect-ratio: 1; background: linear-gradient(45deg, #f2de4b, #d9e5b7); margin-bottom: 10px; }
-.pf-hint { font-size: 12px; letter-spacing: .24em; text-indent: .24em; opacity: .6; }
+.pf-cv { background-color: var(--pf-cover); color: var(--pf-gold); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(46 * var(--pf-u)) calc(24 * var(--pf-u)) calc(30 * var(--pf-u));
+  background-image: radial-gradient(rgb(255 255 255 / 5%) 1px, transparent 1.3px); background-size: calc(6 * var(--pf-u)) calc(6 * var(--pf-u)); box-shadow: inset calc(10 * var(--pf-u)) 0 0 rgb(0 0 0 / 14%); }
+.pf-zu { font-size: calc(14 * var(--pf-u)); font-weight: 600; letter-spacing: .6em; text-indent: .6em; }
+.pf-cv .pf-emb { width: 60%; aspect-ratio: 1; background: linear-gradient(45deg, #f2de4b, #d9e5b7); margin-bottom: calc(10 * var(--pf-u)); }
+.pf-hint { font-size: calc(12 * var(--pf-u)); letter-spacing: .24em; text-indent: .24em; opacity: .6; }
 .pf-pg { --h: 160; --fresh-bg: color-mix(in srgb, var(--pf-paper) 94%, hsl(var(--h) 60% 52%)); --old-bg: color-mix(in srgb, var(--pf-paper-old) 94%, hsl(var(--h) 30% 45%));
-  background-color: var(--fresh-bg); color: var(--pf-p-ink); padding: 28px 28px 22px; display: flex; flex-direction: column; }
-.pf-pg.pf-me, .pf-pg.pf-blank, .pf-pg.pf-filler { background-color: var(--pf-paper); }
-.pf-pg::after { content: ""; position: absolute; inset: 10px; border: 1px solid var(--pf-p-line); border-radius: 2px 9px 9px 2px; pointer-events: none; }
-.pf-fb .pf-pg::after, .pf-sk .pf-pg::after { border-radius: 9px 2px 2px 9px; }
-.pf-filler .pf-emb { width: 40%; aspect-ratio: 1; margin: auto; background: var(--pf-p-ink); opacity: .06; }
-.pf-k { font-size: 11.5px; letter-spacing: .36em; color: var(--pf-p-soft); font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+  background-color: var(--fresh-bg); color: var(--pf-p-ink); padding: calc(28 * var(--pf-u)) calc(28 * var(--pf-u)) calc(22 * var(--pf-u)); display: flex; flex-direction: column; }
+.pf-pg.pf-me, .pf-pg.pf-blank { background-color: var(--pf-paper); }
+.pf-pg::after { content: ""; position: absolute; inset: calc(10 * var(--pf-u)); border: 1px solid var(--pf-p-line); border-radius: 2px calc(9 * var(--pf-u)) calc(9 * var(--pf-u)) 2px; pointer-events: none; }
+.pf-fb .pf-pg::after, .pf-sk .pf-pg::after { border-radius: calc(9 * var(--pf-u)) 2px 2px calc(9 * var(--pf-u)); }
+.pf-k { font-size: calc(11.5 * var(--pf-u)); letter-spacing: .36em; color: var(--pf-p-soft); font-weight: 600; display: flex; align-items: baseline; gap: calc(8 * var(--pf-u)); }
 .pf-here { letter-spacing: .04em; font-weight: 600; color: var(--pf-p-ink); opacity: .7; }
-.pf-pg h3 { font-family: "Noto Serif SC", "Songti SC", "STSong", serif; font-weight: 600; font-size: 32px; letter-spacing: .03em; line-height: 1.2; margin-top: 16px; overflow-wrap: anywhere; }
+.pf-pg h3 { font-family: "Noto Serif SC", "Songti SC", "STSong", serif; font-weight: 600; font-size: calc(32 * var(--pf-u)); letter-spacing: .03em; line-height: 1.2; margin-top: calc(16 * var(--pf-u)); overflow-wrap: anywhere; }
 .pf-pg h3.pf-none { color: var(--pf-p-soft); font-weight: 500; }
-.pf-hdl { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 15px; margin-top: 8px; overflow-wrap: anywhere; }
-.pf-ln { font-size: 14.5px; color: var(--pf-p-soft); margin-top: 6px; line-height: 1.65; overflow-wrap: anywhere; }
+.pf-hdl { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(15 * var(--pf-u)); margin-top: calc(8 * var(--pf-u)); overflow-wrap: anywhere; }
+.pf-ln { font-size: calc(14.5 * var(--pf-u)); color: var(--pf-p-soft); margin-top: calc(6 * var(--pf-u)); line-height: 1.65; overflow-wrap: anywhere; }
 .pf-bad { color: var(--pf-seal); }
-.pf-photo { margin-top: 22px; width: 92px; height: 110px; border-radius: 14px; background: var(--pf-p-chip); display: grid; place-items: center; }
-.pf-photo svg { border-radius: 12px; }
-.pf-facts { display: flex; gap: 30px; margin-top: 18px; }
-.pf-facts dt { font-size: 10.5px; letter-spacing: .2em; color: var(--pf-p-soft); }
-.pf-facts dd { font-size: 15px; font-weight: 600; margin-top: 1px; font-variant-numeric: tabular-nums; }
-.pf-mrz { margin-top: 12px; font: 8.6px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--pf-p-soft); opacity: .8; white-space: nowrap; overflow: hidden; }
-.pf-mark { margin-top: 30px; width: 62px; height: 62px; border-radius: 50%; overflow: hidden; display: block; }
-.pf-mark svg { display: block; }
+.pf-photo { margin-top: calc(22 * var(--pf-u)); width: calc(92 * var(--pf-u)); height: calc(110 * var(--pf-u)); border-radius: calc(14 * var(--pf-u)); background: var(--pf-p-chip); display: grid; place-items: center; }
+.pf-photo svg { width: calc(84 * var(--pf-u)); height: calc(84 * var(--pf-u)); border-radius: calc(12 * var(--pf-u)); }
+.pf-facts { display: flex; gap: calc(30 * var(--pf-u)); margin-top: calc(18 * var(--pf-u)); }
+.pf-facts dt { font-size: calc(10.5 * var(--pf-u)); letter-spacing: .2em; color: var(--pf-p-soft); }
+.pf-facts dd { font-size: calc(15 * var(--pf-u)); font-weight: 600; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.pf-mrz { margin-top: calc(12 * var(--pf-u)); font: calc(8.6 * var(--pf-u))/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--pf-p-soft); opacity: .8; white-space: nowrap; overflow: hidden; }
+.pf-mark { margin-top: calc(30 * var(--pf-u)); width: calc(62 * var(--pf-u)); height: calc(62 * var(--pf-u)); border-radius: 50%; overflow: hidden; display: block; }
+.pf-mark svg { display: block; width: 100%; height: 100%; }
 .pf-past .pf-mark { filter: saturate(.5); }
 
 /* 时间：一条线。长期的右端不封口，一直画出纸外；离开了的两头封口、画满 */
-.pf-span { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; color: var(--pf-p-soft); }
-.pf-line { position: relative; display: block; height: 3px; border-radius: 2px; background: var(--pf-p-ink); }
-.pf-line::before, .pf-done .pf-line::after { content: ""; position: absolute; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--pf-p-ink); }
+.pf-span { margin-top: calc(16 * var(--pf-u)); display: flex; flex-direction: column; gap: calc(8 * var(--pf-u)); font-size: calc(11.5 * var(--pf-u)); color: var(--pf-p-soft); }
+.pf-line { position: relative; display: block; height: calc(3 * var(--pf-u)); border-radius: 2px; background: var(--pf-p-ink); }
+.pf-line::before, .pf-done .pf-line::after { content: ""; position: absolute; top: calc(-3 * var(--pf-u)); width: calc(9 * var(--pf-u)); height: calc(9 * var(--pf-u)); border-radius: 50%; background: var(--pf-p-ink); }
 .pf-line::before { left: -1px; }
 .pf-done .pf-line::after { right: -1px; }
-.pf-open .pf-line { margin-right: -28px; border-radius: 2px 0 0 2px; }
-.pf-ends { display: flex; justify-content: space-between; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pf-open .pf-line { margin-right: calc(-28 * var(--pf-u)); border-radius: 2px 0 0 2px; }
+.pf-ends { display: flex; justify-content: space-between; gap: calc(4 * var(--pf-u)); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* 离开了的那一页：纸旧一点，红印变成旧墨 */
 .pf-pg.pf-past { background-color: var(--old-bg); }
-.pf-seal { position: absolute; right: 28px; bottom: 74px; padding: 7px 14px 8px; border: 4px double var(--pf-seal); border-radius: 10px; color: var(--pf-seal);
-  font-family: "Noto Serif SC", "Songti SC", "STSong", serif; font-weight: 600; font-size: 22px; letter-spacing: .24em; text-indent: .24em; transform: rotate(-10deg); opacity: .86; pointer-events: none; }
+.pf-seal { position: absolute; right: calc(28 * var(--pf-u)); bottom: calc(74 * var(--pf-u)); padding: calc(7 * var(--pf-u)) calc(14 * var(--pf-u)) calc(8 * var(--pf-u)); border: calc(4 * var(--pf-u)) double var(--pf-seal); border-radius: calc(10 * var(--pf-u)); color: var(--pf-seal);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif; font-weight: 600; font-size: calc(22 * var(--pf-u)); letter-spacing: .24em; text-indent: .24em; transform: rotate(-10deg); opacity: .86; pointer-events: none; }
 .pf-past .pf-seal { border-color: var(--pf-seal-old); color: var(--pf-seal-old); }
-.pf-seal.pf-ghost { border: 2px dashed var(--pf-p-soft); color: var(--pf-p-soft); opacity: .5; font-size: 19px; }
+.pf-seal.pf-ghost { border: 2px dashed var(--pf-p-soft); color: var(--pf-p-soft); opacity: .5; font-size: calc(19 * var(--pf-u)); }
 .pf-seal.pf-okay { border-color: var(--pf-ok); color: var(--pf-ok); }
 .pf-seal.pf-thunk { animation: pf-thunk .55s cubic-bezier(.2, .9, .3, 1.25) both; }
 @keyframes pf-thunk { 0% { transform: rotate(-10deg) scale(2.5); opacity: 0; } 55% { opacity: 1; } 100% { transform: rotate(-10deg) scale(1); opacity: .86; } }
-.pf-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; min-height: 40px; position: relative; z-index: 1; }
-.pf-pn { margin-left: auto; font-size: 11px; color: var(--pf-p-soft); font-variant-numeric: tabular-nums; }
+.pf-foot { margin-top: auto; display: flex; align-items: center; gap: calc(10 * var(--pf-u)); min-height: calc(40 * var(--pf-u)); position: relative; z-index: 1; }
+.pf-pn { margin-left: auto; font-size: calc(11 * var(--pf-u)); color: var(--pf-p-soft); font-variant-numeric: tabular-nums; }
 .pf-fb .pf-foot, .pf-sk .pf-foot { flex-direction: row-reverse; }
 .pf-fb .pf-pn, .pf-sk .pf-pn { margin-left: 0; margin-right: auto; }
-.ppf .pf-btn { height: 40px; padding: 0 16px; border-radius: 12px; background: var(--pf-card); color: var(--pf-on-card); font-weight: 600; font-size: 14.5px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.ppf .pf-btn { height: calc(40 * var(--pf-u)); padding: 0 calc(16 * var(--pf-u)); border-radius: calc(12 * var(--pf-u)); background: var(--pf-card); color: var(--pf-on-card); font-weight: 600; font-size: calc(14.5 * var(--pf-u)); display: inline-flex; align-items: center; justify-content: center; gap: calc(7 * var(--pf-u)); }
 .ppf .pf-btn:disabled { opacity: .55; cursor: default; }
-.pf-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pf-btn svg { width: calc(17 * var(--pf-u)); height: calc(17 * var(--pf-u)); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ppf .pf-btn.pf-plain { background: none; color: var(--pf-p-ink); box-shadow: inset 0 0 0 1px var(--pf-p-line); }
-.pf-field { margin-top: 12px; height: 40px; width: 100%; border: 0; border-radius: 12px; padding: 0 12px; font: inherit; font-size: 14px; color: var(--pf-p-ink); background: var(--pf-p-chip); position: relative; z-index: 1; }
-.pf-cen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: var(--pf-p-soft); font-size: 14px; }
-.pf-cen b { font-family: "Noto Serif SC", "Songti SC", "STSong", serif; font-weight: 600; font-size: 20px; color: var(--pf-p-ink); letter-spacing: .06em; }
-.pf-plus { width: 58px; height: 58px; border-radius: 50%; border: 1.5px dashed currentColor; display: grid; place-items: center; font-size: 28px; font-weight: 300; margin-bottom: 6px; }
-.pf-col { display: flex; flex-direction: column; gap: 8px; margin-top: auto; position: relative; z-index: 1; }
+.pf-field { margin-top: calc(12 * var(--pf-u)); height: calc(40 * var(--pf-u)); width: 100%; border: 0; border-radius: calc(12 * var(--pf-u)); padding: 0 calc(12 * var(--pf-u)); font: inherit; font-size: calc(14 * var(--pf-u)); color: var(--pf-p-ink); background: var(--pf-p-chip); position: relative; z-index: 1; }
+.pf-cen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(10 * var(--pf-u)); text-align: center; color: var(--pf-p-soft); font-size: calc(14 * var(--pf-u)); }
+.pf-cen b { font-family: "Noto Serif SC", "Songti SC", "STSong", serif; font-weight: 600; font-size: calc(20 * var(--pf-u)); color: var(--pf-p-ink); letter-spacing: .06em; }
+.pf-plus { width: calc(58 * var(--pf-u)); height: calc(58 * var(--pf-u)); border-radius: 50%; border: 1.5px dashed currentColor; display: grid; place-items: center; font-size: calc(28 * var(--pf-u)); font-weight: 300; margin-bottom: calc(6 * var(--pf-u)); }
+.pf-col { display: flex; flex-direction: column; gap: calc(8 * var(--pf-u)); margin-top: auto; position: relative; z-index: 1; }
+
+/* 宽的时候：本子摊开，两边是翻页的箭头，下面是页名 */
+.pf-wide .pf-hd { height: 60px; padding: 0 20px; }
+.pf-ic { transition: background .2s; }
+.pf-wide .pf-ic:hover { background: rgb(127 127 127 / 14%); }
+.pf-wide .pf-mid { min-height: calc(var(--pf-H) + 100px); grid-template-columns: 52px auto 52px; column-gap: 40px; place-content: center; }
+.ppf .pf-nav { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; color: var(--pf-muted); box-shadow: inset 0 0 0 1px var(--pf-line); transition: background .2s, color .2s, opacity .25s; }
+.ppf .pf-nav:hover { background: var(--pf-surface); color: var(--pf-ink); box-shadow: inset 0 0 0 1px var(--pf-line), 0 4px 14px -6px var(--pf-shade); }
+.ppf .pf-nav:disabled { opacity: 0; pointer-events: none; }
+.pf-nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pf-nav.pf-next svg { transform: scaleX(-1); }
+/* 页名：一个跨页一组，摊开的这组托起来；只占一行，放不下就横着滚，两头淡出。丝带的记号隔开从前和现在 */
+.pf-idx { position: relative; flex: none; display: flex; align-items: center; min-height: 46px; margin: 0 24px calc(32px + env(safe-area-inset-bottom, 0px)); overflow-x: auto; scrollbar-width: none; }
+.pf-idx::-webkit-scrollbar { display: none; }
+.pf-idx.pf-none { visibility: hidden; }
+.pf-idx.pf-over { -webkit-mask: linear-gradient(90deg, transparent, #000 64px, #000 calc(100% - 64px), transparent); mask: linear-gradient(90deg, transparent, #000 64px, #000 calc(100% - 64px), transparent); }
+.pf-row { flex: none; display: flex; align-items: center; gap: 6px; margin: 0 auto; padding: 0 64px; }
+.pf-pair { flex: none; display: flex; align-items: center; padding: 4px; border-radius: 13px; transition: background .3s, box-shadow .3s; }
+.pf-pair.pf-on { background: var(--pf-surface); box-shadow: 0 1px 3px rgb(0 0 0 / 13%), 0 0 0 1px rgb(0 0 0 / 3%); }
+.ppf .pf-nm { height: 34px; padding: 0 14px; border-radius: 10px; font-size: 15px; color: var(--pf-muted); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; transition: color .2s; }
+.ppf .pf-nm:hover, .ppf .pf-on .pf-nm { color: var(--pf-ink); }
+.pf-on .pf-nm { font-weight: 600; }
+.ppf .pf-nm.pf-old { color: var(--pf-seal-old); }
+.pf-nm.pf-alert::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--pf-seal); }
+.pf-idx .pf-rb { flex: none; width: 7px; height: 20px; margin: 0 4px; border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 4px), 0 100%); }
+/* 摊开的本子：落在桌上的影子跟着封皮翻开往左长；右边垫着封底的内侧；持有人那一页贴在封皮内侧，四周露一圈封皮的边 */
+.pf-ground { position: absolute; pointer-events: none; top: calc(var(--pf-H) - calc(26 * var(--pf-u))); height: calc(44 * var(--pf-u)); left: calc(var(--pf-sx) - var(--pf-W) * var(--open) + calc(14 * var(--pf-u))); width: calc(var(--pf-W) * (1 + var(--open)) - calc(28 * var(--pf-u))); border-radius: 50%; background: var(--pf-shade); filter: blur(16px); }
+.pf-ground::after { content: ""; position: absolute; inset: -10px -30px -34px; border-radius: 50%; background: var(--pf-shade); opacity: .5; filter: blur(30px); }
+.pf-wide .pf-board { box-shadow: none; display: grid; place-items: center; background-image: radial-gradient(rgb(255 255 255 / 5%) 1px, transparent 1.3px); background-size: calc(6 * var(--pf-u)) calc(6 * var(--pf-u)); }
+.pf-board .pf-emb { width: 40%; aspect-ratio: 1; background: var(--pf-gold); opacity: .22; }
+.pf-ep > .pf-pg { inset: calc(4 * var(--pf-u)) 0 calc(4 * var(--pf-u)) calc(4 * var(--pf-u)); }
+.pf-me .pf-foot { flex-direction: row; }
 
 /* 盖在上面的：出示的卡、扫到的人 */
 .ppf .pf-veil { position: absolute; inset: 0; z-index: 500; background: rgb(8 14 24 / 46%); animation: pf-in .25s both; }
@@ -164,9 +201,12 @@
 .pf-tick { height: 2px; border-radius: 1px; background: rgb(255 255 255 / 16%); overflow: hidden; }
 .pf-tick i { display: block; height: 100%; background: rgb(255 255 255 / 70%); animation: pf-tick linear both; }
 @keyframes pf-tick { from { width: 100%; } to { width: 0; } }
-.pf-sheet.pf-met { width: 288px; display: flex; flex-direction: column; gap: 16px; }
+.pf-sheet.pf-met { --pf-u: 1px; width: 288px; display: flex; flex-direction: column; gap: 16px; }
 .pf-metpage { position: relative; width: 288px; height: 408px; filter: drop-shadow(0 24px 30px rgb(0 0 0 / 40%)); }
 .ppf .pf-big { height: 52px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 16px; background: var(--pf-card); color: var(--pf-on-card); }
+.pf-wide .pf-sheet.pf-code { width: 400px; }
+.pf-wide .pf-card { padding: 28px; gap: 24px; }
+.pf-wide .pf-qr { width: 244px; height: 244px; padding: 16px; border-radius: 20px; }
 @media (prefers-reduced-motion: reduce) {
   .pf-tick i, .pf-seal.pf-thunk, .ppf .pf-veil, .pf-sheet { animation: none; }
   .pf-ribbon { transition: none; }

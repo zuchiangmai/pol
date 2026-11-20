@@ -37,8 +37,11 @@ declare module "cordis" {
      * to `fetch`.
      */
     "link/fetch"(request: Request): Promise<Response> | undefined;
-    /** A run event: the link's state changed. */
-    "link/state"(state: LinkState, was: LinkState): void;
+    /**
+     * A run event: the link's state changed. `origin` says whose: a page that keeps several cities (zumind 0157) has
+     * a link for each, and a listener reads only its own.
+     */
+    "link/state"(state: LinkState, was: LinkState, origin: string): void;
   }
 }
 
@@ -333,7 +336,7 @@ export class LinkService extends Service {
     const was = this.s.state;
     if (was === next) return;
     this.s.state = next;
-    this.home.emit("link/state", next, was);
+    this.home.emit("link/state", next, was, this.origin);
   }
 
   /** While the link is not up, one loop asks the host a small question, further and further apart. */

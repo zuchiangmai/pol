@@ -82,7 +82,7 @@ test("make a DID, sign on one device, read and check on another, add a device", 
   await submitOperation(directory, did, op);
 
   const doc = await (await fetch(`${directory}/${did}`)).json();
-  expect(readDidDocument(doc, did)).toEqual({ did, keys: [deviceA.pub], handles: ["alice.pol.test"] });
+  expect(readDidDocument(doc, did)).toEqual({ did, keys: [deviceA.pub], handles: ["alice.pol.test"], services: {} });
 
   // Device A writes an event for the city and delivers it.
   const body = { title: "读书会", starts: 1794614400000 };

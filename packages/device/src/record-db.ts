@@ -37,19 +37,38 @@ export interface StoredSet {
   readonly from?: string;
 }
 
+/** What keeping a batch of records changes: all of it is kept, or none of it. */
+export interface StoredBatch {
+  readonly records: readonly StoredRecord[];
+  /** The bodies to keep, each under its CID. */
+  readonly bodies: readonly (readonly [cid: string, bytes: Uint8Array])[];
+  /** The CIDs of the bodies to discard. */
+  readonly dropped: readonly string[];
+}
+
 export interface RecordDb {
   /** Every header and every set. Bodies are read one by one, when a query gives them out. */
   load(): Promise<{ records: StoredRecord[]; sets: StoredSet[] }>;
   putRecord(record: StoredRecord): Promise<void>;
+  /**
+   * Keeps the headers and bodies of a batch and discards the bodies it drops, as one change: it resolves once all
+   * of it is kept, and when it rejects none of it is.
+   */
+  putAll(batch: StoredBatch): Promise<void>;
   deleteRecord(cid: string): Promise<void>;
   /** One header, for a record another page of this device has just kept. */
   record(cid: string): Promise<StoredRecord | undefined>;
   putBody(cid: string, bytes: Uint8Array): Promise<void>;
   body(cid: string): Promise<Uint8Array | undefined>;
+  /** Which of these bodies are kept, without reading their bytes. */
+  bodiesHeld(cids: readonly string[]): Promise<Set<string>>;
   deleteBody(cid: string): Promise<void>;
   putSet(set: StoredSet): Promise<void>;
-  /** Tells of records that another page on this device kept or dropped. Returns the way to stop. */
-  watch(changed: (cid: string) => void): () => void;
+  /**
+   * Tells of records that another page on this device kept or dropped: those of one batch together, a single
+   * record alone. Returns the way to stop.
+   */
+  watch(changed: (cids: readonly string[]) => void): () => void;
   close(): void;
 }
 
@@ -64,6 +83,11 @@ export class MemoryDb implements RecordDb {
   async putRecord(record: StoredRecord): Promise<void> {
     this.records.set(record.cid, record);
   }
+  async putAll(batch: StoredBatch): Promise<void> {
+    for (const [cid, bytes] of batch.bodies) this.bodies.set(cid, bytes);
+    for (const cid of batch.dropped) this.bodies.delete(cid);
+    for (const record of batch.records) this.records.set(record.cid, record);
+  }
   async deleteRecord(cid: string): Promise<void> {
     this.records.delete(cid);
   }
@@ -75,6 +99,9 @@ export class MemoryDb implements RecordDb {
   }
   async body(cid: string): Promise<Uint8Array | undefined> {
     return this.bodies.get(cid);
+  }
+  async bodiesHeld(cids: readonly string[]): Promise<Set<string>> {
+    return new Set(cids.filter((cid) => this.bodies.has(cid)));
   }
   async deleteBody(cid: string): Promise<void> {
     this.bodies.delete(cid);
@@ -101,8 +128,9 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
 
 /**
  * IndexedDB, one database per name. Pages of the same origin share it; each
- * tells the others which record it kept or dropped over a BroadcastChannel,
- * so that two open tabs show the same records.
+ * tells the others which records it kept or dropped over a BroadcastChannel,
+ * so that two open tabs show the same records. A single record is told as its
+ * CID, the records of a batch as one list of theirs.
  */
 export class IndexedDb implements RecordDb {
   private readonly db: Promise<IDBDatabase>;
@@ -135,6 +163,28 @@ export class IndexedDb implements RecordDb {
     await done((await this.store(RECORDS, "readwrite")).put(record));
     this.channel?.postMessage(record.cid);
   }
+  async putAll(batch: StoredBatch): Promise<void> {
+    // One transaction over both stores: IndexedDB commits all of its writes or none of them.
+    const tx = (await this.db).transaction([RECORDS, BODIES], "readwrite");
+    const committed = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+    });
+    try {
+      const bodies = tx.objectStore(BODIES);
+      for (const [cid, bytes] of batch.bodies) bodies.put(bytes, cid);
+      for (const cid of batch.dropped) bodies.delete(cid);
+      const records = tx.objectStore(RECORDS);
+      for (const record of batch.records) records.put(record);
+    } catch (err) {
+      // A write that could not be asked for: the ones asked for before it are not kept either.
+      committed.catch(() => undefined);
+      tx.abort();
+      throw err;
+    }
+    await committed;
+    if (batch.records.length > 0) this.channel?.postMessage(batch.records.map((record) => record.cid));
+  }
   async deleteRecord(cid: string): Promise<void> {
     await done((await this.store(RECORDS, "readwrite")).delete(cid));
     this.channel?.postMessage(cid);
@@ -148,17 +198,24 @@ export class IndexedDb implements RecordDb {
   async body(cid: string): Promise<Uint8Array | undefined> {
     return done((await this.store(BODIES, "readonly")).get(cid) as IDBRequest<Uint8Array | undefined>);
   }
+  async bodiesHeld(cids: readonly string[]): Promise<Set<string>> {
+    const bodies = await this.store(BODIES, "readonly");
+    const keys = await Promise.all(cids.map((cid) => done(bodies.getKey(cid))));
+    return new Set(cids.filter((_, i) => keys[i] !== undefined));
+  }
   async deleteBody(cid: string): Promise<void> {
     await done((await this.store(BODIES, "readwrite")).delete(cid));
   }
   async putSet(set: StoredSet): Promise<void> {
     await done((await this.store(SETS, "readwrite")).put(set));
   }
-  watch(changed: (cid: string) => void): () => void {
+  watch(changed: (cids: readonly string[]) => void): () => void {
     const channel = this.channel;
     if (!channel) return () => {};
     const heard = (event: MessageEvent): void => {
-      if (typeof event.data === "string") changed(event.data);
+      const data: unknown = event.data;
+      if (typeof data === "string") changed([data]);
+      else if (Array.isArray(data) && data.every((cid) => typeof cid === "string")) changed(data);
     };
     channel.addEventListener("message", heard);
     return () => channel.removeEventListener("message", heard);

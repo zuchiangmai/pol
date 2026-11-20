@@ -173,7 +173,7 @@ test("a city imported with v02/as: one run moves every reading to its own type a
     ...(roster.trashed ? { trashed: roster.trashed } : {}),
   });
   const before = plan.done.map((c) => ({ stands: c.type, key: asKey(c.author, c.type, c.key), body: asBody(c, roster.listed) }));
-  expect(new Set(before.map((x) => x.stands.split("/")[0]))).toEqual(new Set(["notice", "ev", "arc", "tape", "site"]));
+  expect(new Set(before.map((x) => x.stands.split("/")[0]))).toEqual(new Set(["notice", "ev", "arc", "tape", "site", "garden", "pod"]));
   // One an earlier run signed that no run computes now: an event of a V0.2 record this KEEP does not hold.
   const event = before.find((x) => x.stands === "ev/event") as (typeof before)[number];
   const gone = "f".repeat(64);

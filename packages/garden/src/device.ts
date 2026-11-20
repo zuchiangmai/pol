@@ -68,6 +68,15 @@ export default class GardenClient extends Service implements AppFacing {
     });
   }
 
+  /**
+   * Forgets what the host last said of a person's space. A name is kept on the device before the host has its
+   * word, and a question asked in between is answered from before; whoever waited for that word (新建身份) calls
+   * this once it came. Not for apps: they read through `mine`.
+   */
+  forget(did: string): void {
+    this.spaces.delete(did);
+  }
+
   /** The DID that holds a name in this city; undefined when no one does. */
   async find(name: string): Promise<string | undefined> {
     const res = await this.ask(`/.well-known/pol-garden/name/${encodeURIComponent(name.toLowerCase())}`);

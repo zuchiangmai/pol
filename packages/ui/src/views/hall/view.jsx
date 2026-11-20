@@ -9,7 +9,10 @@
    whether everything reached the city (records and files), reading again from it, keeping it when the browser clears
    space, and the newest signed records.
    应用 leads to the workshop. 高级 is not carried over yet. The plugin is packages/app-hall; its api
-   (@pol/app-kit/views/hall) answers what the device keeps. */
+   (@pol/app-kit/views/hall) answers what the device keeps.
+   城 (zumind 0157) lists the cities the page keeps, as the city's sheet does and in its order; a city's page turns
+   its dot off, says how much of it this device holds, and leaves it (pressed twice; the passport signs it) or, for a
+   city only visited, takes it off the list. */
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CHEVRON } from "../../v02/lib/frame.js";
 import { useTick } from "../../v02/lib/live.jsx";
@@ -26,15 +29,17 @@ import "./hall.css";
 const t = domain("hall");
 const tKiln = domain("kiln");
 const tServices = domain("pol-services");
+const tOs = domain("os");
 
 /* 分区：图标是一块有颜色的小方砖，像手机设置里那样一眼分得开 */
 const GLYPH = {
+  cities: '<path d="M4 20V9.5l5-3V20M9 20V4l6 3.5V20M15 20v-8.5l5 2V20M3 20h18"/>',
   data: '<path d="M5 6.5c0-1.4 3.1-2.5 7-2.5s7 1.1 7 2.5-3.1 2.5-7 2.5-7-1.1-7-2.5Z"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
   lang: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5M12 3.5C9.6 5.9 8.4 8.7 8.4 12s1.2 6.1 3.6 8.5"/>',
   apps: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
 };
 /* 语言、数据在 hall.section 带来的「服务」之前，应用在它之后（V0.2：语言、数据、连接、应用） */
-const BEFORE = () => [["lang", t("语言"), "#7B4FA3"], ["data", t("数据"), "#2E6FA6"]];
+const BEFORE = () => [["cities", tOs("城"), "#3E7B3B"], ["lang", t("语言"), "#7B4FA3"], ["data", t("数据"), "#2E6FA6"]];
 const AFTER = () => [["apps", t("应用"), "#C8643C"]];
 const NAMES = () => Object.fromEntries([["me", t("身份")], ["services", tServices("服务")], ...BEFORE(), ...AFTER()].map(([k, n]) => [k, n]));
 const HOME = "/settings/hall";
@@ -69,6 +74,7 @@ export function HallView({ os, sub, api, renderSlot }) {
   const body = shown === "lang" ? <Lang os={os} />
     : shown === "data" ? <Data os={os} api={api} tick={tick} />
     : shown === "apps" ? <Apps api={api} tick={tick} />
+    : shown === "cities" ? <Cities api={api} tick={tick} inner={inner} />
     : shown === "services" && renderSlot ? renderSlot("hall.section", paneOwner)
     : null;
   return (
@@ -96,7 +102,8 @@ function Nav({ os, api, tick, shown, renderSlot, navOwner }) {
   const size = useMemo(() => api.data().records, [tick]);
   const apps = useMemo(() => api.apps(), [tick]);
   /* pol: until the records are counted once the number is not known; nothing is said rather than 0 条 */
-  const peek = { lang: fmt.language(lang(), lang()), data: api.settled() ? t("{n} 条", { n: size }) : "", apps: t("{n} 个", { n: apps }) };
+  const kept = useMemo(() => api.cities().length, [tick]);
+  const peek = { cities: kept ? t("{n} 座", { n: kept }) : "", lang: fmt.language(lang(), lang()), data: api.settled() ? t("{n} 条", { n: size }) : "", apps: t("{n} 个", { n: apps }) };
   const item = ([k, n, c]) => (
     <a key={k} className={"hl-item" + (shown === k ? " on" : "")} href={HOME + "/" + k}><Glyph k={k} c={c} /><span className="grow">{n}</span><span className="hl-peek">{peek[k]}</span><i className="hl-go">›</i></a>);
   return (
@@ -207,6 +214,68 @@ function recoverSheet(os, api) {
         } catch (e) { err.textContent = e.message || t("找回失败"); go.disabled = false; }
       };
     });
+}
+
+/* ---------- 城：这个网页记着的城（zumind 0157），和城的面板同一张列表、同一个顺序；点进去是那一座 ---------- */
+const STANDING = () => ({ coordinator: tOs("协调者"), curator: tOs("策展人"), resident: tOs("居民"), waiting: tOs("待准入"), visitor: tOs("参观") });
+
+function Cities({ api, tick, inner }) {
+  const list = useMemo(() => api.cities(), [tick]);
+  const one = inner ? list.find((c) => c.did === decodeURIComponent(inner)) : undefined;
+  if (one) return <City api={api} c={one} />;
+  return (
+    <ul className="plain set hl-rows hl-cities">
+      {list.map((c) => (
+        <li key={c.did}>
+          <a className="hl-city" href={HOME + "/cities/" + encodeURIComponent(c.did)}>
+            <span className="hl-sig" dangerouslySetInnerHTML={{ __html: sigil(c.did, 28) }} />
+            <span className="grow">{c.name}</span>
+            {c.standing ? <span className="chip sm">{STANDING()[c.standing]}</span> : null}
+            <i className="hl-go">›</i>
+          </a>
+        </li>))}
+    </ul>
+  );
+}
+
+/* One city: its dot, what this device holds of it, and leaving it (pressed twice) or taking it off the list. */
+function City({ api, c }) {
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const lives = c.standing === "resident" || c.standing === "coordinator" || c.standing === "curator";
+  const leave = async () => {
+    if (!sure) { setSure(true); return; }
+    setBusy(true); setErr("");
+    try { await api.leave(c.did); setSure(false); } catch (e) { setErr(e.message || String(e)); } finally { setBusy(false); }
+  };
+  const again = c.lastCoordinator ? t("再点一次：离开{name}，这座城将没有协调者", { name: c.name }) : t("再点一次：离开{name}", { name: c.name });
+  return (
+    <>
+      <div className="hl-cityhead">
+        <span dangerouslySetInnerHTML={{ __html: sigil(c.did, 48) }} />
+        <b>{c.name}</b>
+        {c.about ? <span className="meta">{c.about}</span> : null}
+        {c.host ? <a className="link" href={c.host} target="_blank" rel="noopener">{new URL(c.host).host} ↗</a> : null}
+      </div>
+      <ul className="plain set hl-rows">
+        <li><span>{t("新动静提示")}</span>
+          <button type="button" role="switch" className={"hl-switch" + (c.quiet ? "" : " on")} aria-checked={!c.quiet} aria-label={t("新动静提示")}
+            disabled={c.shown} onClick={() => api.quiet(c.did, !c.quiet)}><i /></button></li>
+        <li><span>{t("本机数据")}</span><a className="link" href="/settings/log">{api.settled() ? t("{n} 条", { n: c.records }) : "…"} ›</a></li>
+      </ul>
+      {lives ? (
+        <ul className="plain set hl-rows">
+          <li><button type="button" className="link bad" disabled={busy} onClick={leave}>{sure ? again : t("离开这座城…")}</button></li>
+        </ul>
+      ) : !c.own && !c.shown && c.standing !== "waiting" ? (
+        <ul className="plain set hl-rows">
+          <li><button type="button" className="link bad" onClick={() => api.forgetCity(c.did)}>{tOs("从列表中移除 {name}", { name: c.name })}</button></li>
+        </ul>
+      ) : null}
+      {err ? <p className="say bad">{err}</p> : null}
+    </>
+  );
 }
 
 /* ---------- 应用：装和卸在工坊里 ---------- */

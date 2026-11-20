@@ -60,7 +60,9 @@ export class HostLink extends Service {
     this.s = { reading: Promise.resolve(), stopped: false };
     const again = (): void => void this.refresh().catch((err: unknown) => this.home.logger("host").debug(err));
     ctx.on("keys/loaded", again);
-    ctx.on("link/state", (state) => {
+    ctx.on("link/state", (state, _was, origin) => {
+      // Another city's link (zumind 0157): not this one's business.
+      if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
       if (state === "up") again();
     });
     ctx.effect(() => {

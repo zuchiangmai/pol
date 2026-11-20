@@ -28,15 +28,29 @@ function device(sync: { now(q: object): Promise<void> }): { ctx: Context; city: 
 test("a governance record that arrives is folded at once, before any refresh: the city is loaded", async () => {
   const { ctx, city } = device({ now: () => new Promise<void>(() => {}) });
   expect(city.now().loaded).toBe(false);
-  ctx.emit("store/changed", { type: "city/role", to: CITY } as never);
+  ctx.emit("store/batch", [{ type: "city/role", to: CITY }] as never);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(city.now().loaded).toBe(true);
   // A record for another city, or of another kind, changes nothing here.
   const other = device({ now: async () => {} });
-  other.ctx.emit("store/changed", { type: "city/role", to: "did:zu:other" } as never);
-  other.ctx.emit("store/changed", { type: "ev/event", to: CITY } as never);
+  other.ctx.emit("store/batch", [{ type: "city/role", to: "did:zu:other" }] as never);
+  other.ctx.emit("store/batch", [{ type: "ev/event", to: CITY }] as never);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(other.city.now().loaded).toBe(false);
+});
+
+test("the governance records that arrive together are folded once, not once for each", async () => {
+  const { ctx, city, queried } = device({ now: () => new Promise<void>(() => {}) });
+  ctx.emit("store/batch", [
+    { type: "city/role", to: CITY },
+    { type: "city/role", to: CITY },
+    { type: "ev/event", to: CITY },
+    { type: "city/role", to: CITY },
+  ] as never);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(city.now().loaded).toBe(true);
+  // One fold reads the chain and the invitations.
+  expect(queried()).toBe(2);
 });
 
 test("refresh answers with what this device holds once the host has had its time, and two refreshes share one sync", async () => {

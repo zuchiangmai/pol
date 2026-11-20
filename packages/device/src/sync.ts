@@ -18,6 +18,12 @@
 // hints, so the sets are also compared when a stream opens and again after it
 // was interrupted, as specs/sync.md asks.
 //
+// Records that come together are kept together: a page of an answer, or the
+// records one round of a comparison fetches by CID, go to the store as one
+// batch (records.ts), which keeps them in one write and tells the device of
+// them once. So a set of thousands of records is read in as many steps as it
+// has pages, and a page that draws from the store draws once for each.
+//
 // A first reading goes newest first, as answers are ordered: once its first
 // page is kept, the query that asked for the set answers, and the rest is
 // read behind it, page by page. Where it stands is kept with the set after
@@ -52,7 +58,6 @@ import {
   type LiveEvent,
   liveEvents,
   liveUrl,
-  ResolveError,
   recordCid,
   recordCidOfId,
   type Value,
@@ -60,7 +65,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { LinkError, type LinkState, wordOfStatus } from "./link.ts";
-import type { Entry, RecordQuery } from "./records.ts";
+import type { Arrival, Entry, RecordQuery } from "./records.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {
@@ -93,11 +98,12 @@ export interface SyncConfig {
    */
   readonly maxPages: number;
   /**
-   * How many missing records are fetched by CID at a time after a comparison;
-   * a set this device holds nothing of is read with queries instead when more
-   * are missing. When more events than this come while earlier ones are still
-   * being followed, the sets they name are compared instead of fetching each
-   * record.
+   * How many missing records are fetched by CID at a time after a comparison,
+   * and kept together; a set this device holds nothing of is read with
+   * queries instead when more are missing. The bodies that did not come with
+   * their records are fetched as many at a time, at least one. When more
+   * events than this come while earlier ones are still being followed, the
+   * sets they name are compared instead of fetching each record.
    */
   readonly fetchLimit: number;
   /** Listen to the host's stream of new records. */
@@ -114,6 +120,12 @@ export interface SyncConfig {
    * to say (specs/sync.md "New Records").
    */
   readonly liveQuietMs: number;
+  /**
+   * The city this service keeps in line, by DID: a page that keeps several cities (zumind 0157) runs one of these for
+   * each, and each carries only its own city's records (`places` says which: PlacesService.carrier). Empty: the city
+   * of `ctx.city`, as on a page of one city.
+   */
+  readonly city: string;
 }
 
 /** A set of records, named as a query names it (specs/sync.md "The Set"). */
@@ -238,6 +250,7 @@ export class SyncService extends Service {
     live: field.boolean(true),
     liveJitterMs: field.integer(0, 60_000, 250),
     liveQuietMs: field.integer(100, 3_600_000, 45_000),
+    city: field.string(""),
   });
 
   private readonly config: SyncConfig;
@@ -268,7 +281,9 @@ export class SyncService extends Service {
     super(ctx, "sync");
     this.home = ctx;
     this.config = config;
-    ctx.on("link/state", (state) => {
+    ctx.on("link/state", (state, _was, origin) => {
+      // A page that keeps several cities has a link for each (zumind 0157); only this one's own counts here.
+      if (origin !== undefined && origin !== this.home.link.origin) return;
       if (state === "up") this.kick();
       else if (state === "down") this.release("pending");
       this.home.emit("sync/status");
@@ -287,6 +302,8 @@ export class SyncService extends Service {
           // the row in which device 0.3.15 to 0.3.23 noted how far it had read its city's log is such a row
           // (zumind 0158 dropped that log). It is left where it is and not read.
           if (by === undefined && type === undefined) continue;
+          // Another city's set is kept in line by that city's own service (zumind 0157).
+          if (!this.carries(to, false)) continue;
           this.s.runs.set(id, {
             id,
             set: { ...(by === undefined ? {} : { by }), ...(to === undefined ? {} : { to }), ...(type === undefined ? {} : { type }) },
@@ -310,6 +327,27 @@ export class SyncService extends Service {
         this.release("pending");
       };
     }, "sync");
+    // The page's places (zumind 0157) send this city's records here; this service is gone with its row.
+    ctx.effect(() => ctx.get("places")?.attach(this.city(), "sync", this) ?? (() => undefined), "sync places");
+  }
+
+  /** The DID of the city this service keeps in line: its config's, else the shown city's (ctx.places, ctx.city); empty when none. */
+  private city(): string {
+    return this.config.city || this.home.get("places")?.shown || (this.home.get("city")?.now().did ?? "");
+  }
+
+  /**
+   * Whether this service carries a record or a set written to `to` (none: a person's own): on a page of one city,
+   * everything; on one that keeps several, what the page's places give to this service's city.
+   */
+  private carries(to: string | undefined, write: boolean): boolean {
+    const places = this.home.get("places");
+    if (places && places.shown !== "") return places.carrier(to, write) === this.city();
+    // No places yet (in a browser it may come up after this row) or a page that shows no city. A service told its
+    // city carries that city's records and, to read, the sets of no city; a person's own records wait for the places
+    // to say where they go. One told nothing carries everything, as on a page of one city.
+    if (this.config.city === "") return true;
+    return to === undefined ? !write : to === this.config.city;
   }
 
   // ------------------------------------------------------- for the store
@@ -380,14 +418,17 @@ export class SyncService extends Service {
         runs.length > 0 && runs.every((run) => run.syncedAt !== undefined)
           ? Math.min(...runs.map((run) => run.syncedAt as number))
           : undefined,
-      pending: store.pending().length,
-      refused: store.refused().map(({ entry, word }) => ({
-        cid: entry.id,
-        type: entry.header.type,
-        key: entry.header.key,
-        at: Number(entry.header.at),
-        word,
-      })),
+      pending: store.pending().filter((e) => this.carries(e.header.to, true)).length,
+      refused: store
+        .refused()
+        .filter(({ entry }) => this.carries(entry.header.to, true))
+        .map(({ entry, word }) => ({
+          cid: entry.id,
+          type: entry.header.type,
+          key: entry.header.key,
+          at: Number(entry.header.at),
+          word,
+        })),
       cut: runs.filter((run) => run.cut).map((run) => run.set),
     };
   }
@@ -547,7 +588,7 @@ export class SyncService extends Service {
       if (!isMap(answer) || !Array.isArray(answer.recs))
         throw new LinkError("broken", res.status, "the answer to a query is not a map with `recs`");
       const blocks = isMap(answer.blocks) ? answer.blocks : {};
-      whole = (await this.takeAll(answer.recs, blocks)) && whole;
+      whole = (await this.takeAll(answer.recs, blocks)).every((settled) => settled) && whole;
       more = typeof answer.next === "string";
       // Where the first reading stands, while every page so far was taken whole: a record that could not be
       // checked is read again.
@@ -598,7 +639,7 @@ export class SyncService extends Service {
     let given = false;
     let whole = true;
     for (let i = 0; i < need.length; i += batch) {
-      const got = await Promise.all(need.slice(i, i + batch).map((id) => this.fetch(recordCidOfId(id))));
+      const got = await this.fetchAll(need.slice(i, i + batch).map((id) => recordCidOfId(id)));
       if (got.some((one) => one !== "none")) given = true;
       // A host that gives none of them by CID: the set is read with queries instead. One the host
       // no longer gives, among others it does give, is left out.
@@ -654,61 +695,104 @@ export class SyncService extends Service {
    * way. "none" when the host does not give it, false when it could not be
    * checked now. A record already being fetched is not asked for twice.
    */
-  private fetch(cid: Cid): Promise<boolean | "none"> {
-    const id = cid.toString();
-    const going = this.s.fetching.get(id);
-    if (going) return going;
-    const work = this.fetchNow(cid).finally(() => this.s.fetching.delete(id));
-    this.s.fetching.set(id, work);
-    return work;
-  }
-
-  private async fetchNow(cid: Cid): Promise<boolean | "none"> {
-    const bytes = await this.rasl(cid);
-    if (!bytes) return "none";
-    let value: Value;
-    try {
-      value = decode(bytes);
-    } catch {
-      return true;
-    }
-    return this.takeAll([value], {});
+  private async fetch(cid: Cid): Promise<boolean | "none"> {
+    const [one] = await this.fetchAll([cid]);
+    return one as boolean | "none";
   }
 
   /**
-   * Checks records from the host and keeps them, then fetches the bodies that
-   * did not come along. False when one could not be checked now and has to be
-   * asked for again.
+   * Fetches records by their CIDs and keeps them together, as one batch; their
+   * bodies are fetched the same way. For each, in the order given: "none"
+   * when the host does not give it, false when it could not be checked now.
+   * A record already being fetched is not asked for twice: its answer is the
+   * one that fetch gives.
    */
-  private async takeAll(values: readonly Value[], blocks: ValueMap): Promise<boolean> {
+  private fetchAll(cids: readonly Cid[]): Promise<(boolean | "none")[]> {
+    const fresh = new Map<string, Cid>();
+    for (const cid of cids) if (!this.s.fetching.has(cid.toString())) fresh.set(cid.toString(), cid);
+    if (fresh.size > 0) {
+      const work = this.fetchNow([...fresh.values()]);
+      for (const [i, id] of [...fresh.keys()].entries()) {
+        const one: Promise<boolean | "none"> = work
+          .then((got) => got[i] as boolean | "none")
+          .finally(() => {
+            if (this.s.fetching.get(id) === one) this.s.fetching.delete(id);
+          });
+        this.s.fetching.set(id, one);
+      }
+    }
+    return Promise.all(cids.map((cid) => this.s.fetching.get(cid.toString()) as Promise<boolean | "none">));
+  }
+
+  private async fetchNow(cids: readonly Cid[]): Promise<(boolean | "none")[]> {
+    const got = await Promise.allSettled(cids.map((cid) => this.rasl(cid)));
+    const out: (boolean | "none")[] = cids.map(() => true);
+    const values: Value[] = [];
+    const from: number[] = [];
+    for (const [i, one] of got.entries()) {
+      if (one.status === "rejected") continue;
+      if (!one.value) {
+        out[i] = "none";
+        continue;
+      }
+      try {
+        values.push(decode(one.value));
+        from.push(i);
+      } catch {
+        // Not DRISL: there is no record to keep, and the host gives the same bytes when asked again.
+      }
+    }
+    const settled = await this.takeAll(values, {});
+    for (const [k, i] of from.entries()) out[i] = settled[k] as boolean;
+    // What the host gave is kept; one it could not be asked for fails the fetch, as it does alone.
+    for (const one of got) if (one.status === "rejected") throw one.reason;
+    return out;
+  }
+
+  /**
+   * Checks records from the host and keeps them together, as one batch, then
+   * fetches the bodies that did not come along and keeps those together too.
+   * For each value, in the order given: false when it could not be checked
+   * now and has to be asked for again.
+   */
+  private async takeAll(values: readonly Value[], blocks: ValueMap): Promise<boolean[]> {
     const store = this.home.store;
-    let whole = true;
-    const bare: Header[] = [];
-    for (const value of values) {
+    const settled = values.map(() => true);
+    const arrivals: Arrival[] = [];
+    const from: number[] = [];
+    for (const [i, value] of values.entries()) {
       const header = asHeader(value);
       if (typeof header === "string") continue;
       const block = header.body === null ? undefined : blocks[header.body.toString()];
-      try {
-        await store.accept(header, isMap(block) ? block : undefined);
-      } catch (err) {
-        if (err instanceof ResolveError && err.failure === "unavailable") {
-          whole = false;
-          continue;
-        }
-        throw err;
-      }
-      if (header.body !== null && !isMap(block)) bare.push(header);
+      arrivals.push(isMap(block) ? { header, body: block } : { header });
+      from.push(i);
     }
+    const taken = await store.acceptAll(arrivals);
+    for (const [k, i] of from.entries()) settled[i] = taken[k] !== "later";
     // "Software that receives none fetches the bodies by CID" (specs/query.md). Not for a record a held
-    // removal follows: its body is discarded everywhere. The headers of the page are all here first, so a
-    // removal later in the page counts.
-    for (const header of bare) {
+    // removal follows: its body is discarded everywhere. The headers of the batch are all here first, so a
+    // removal later in the page counts. A body two records name is fetched once.
+    const bare: Header[] = [];
+    const named = new Set<string>();
+    for (const [k, { header, body }] of arrivals.entries()) {
+      if (header.body === null || body !== undefined || taken[k] === "later") continue;
       const id = recordCid(header).toString();
-      if (!store.has(id) || store.isRemoved(id) || (await store.hasBody(id))) continue;
-      const body = await this.body(header);
-      if (body) await store.keepBody(header, body);
+      if (!store.has(id) || store.isRemoved(id) || named.has(header.body.toString()) || (await store.hasBody(id))) continue;
+      named.add(header.body.toString());
+      bare.push(header);
     }
-    return whole;
+    const lot = Math.max(1, this.config.fetchLimit);
+    for (let i = 0; i < bare.length; i += lot) {
+      const headers = bare.slice(i, i + lot);
+      const got = await Promise.allSettled(headers.map((header) => this.body(header)));
+      const bodies: Arrival[] = [];
+      for (const [k, one] of got.entries()) {
+        if (one.status === "fulfilled" && one.value) bodies.push({ header: headers[k] as Header, body: one.value });
+      }
+      await store.keepBodies(bodies);
+      for (const one of got) if (one.status === "rejected") throw one.reason;
+    }
+    return settled;
   }
 
   // ------------------------------------------------------------- streams
@@ -893,7 +977,8 @@ export class SyncService extends Service {
     const store = this.home.store;
     await store.ready();
     for (;;) {
-      const next = store.pending()[0];
+      // In the order they were written, this city's own; another city's records wait for that city's service.
+      const next = store.pending().find((e) => this.carries(e.header.to, true));
       if (!next || this.s.stopped) return;
       const word = await this.deliver(next);
       if (word === "pending") {

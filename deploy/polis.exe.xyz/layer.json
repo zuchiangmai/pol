@@ -65,6 +65,7 @@
         "keyFile": "/srv/pol-data/city.json",
         "create": true,
         "endpoint": "https://polis.exe.xyz",
+        "handle": "polis.exe.xyz",
         "admit": "open",
         "name": "zutest",
         "appoint": ["did:zu:i5hilfxbny3dllvofikb7v44"]

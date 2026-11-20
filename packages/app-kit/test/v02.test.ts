@@ -155,8 +155,8 @@ test("a reader asks for the readings of the classes and kinds it names, and for 
 
   // The calendar: every reading of the events' class in one query, and who continues whom. No recording, item or card.
   expect(await asks((store) => readCalendar(store, city))).toEqual(["v02-ev/*", "v02/link"]);
-  // A person's card: the cards alone.
-  expect(await asks((store) => readSite(store, CITY, X))).toEqual(["v02-site/card", "v02/link"]);
+  // A person's site: the cards and the pages, and not the lists of an uploaded site's files (site/index).
+  expect(await asks((store) => readSite(store, CITY, X))).toEqual(["v02-site/card", "v02-site/page", "v02/link"]);
   // The archive's items point at events and at each other: the items, and the events they follow.
   expect(await asks((store) => readArchive(store, city))).toEqual(["v02-arc/item", "v02-ev/event", "v02/link"]);
   // A kind whose class is named whole is not asked for a second time; kinds of a class not named whole are asked one by one.

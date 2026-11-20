@@ -10,11 +10,25 @@
 
 // First: what must be evaluated before the page is locked down (hardenPage below).
 import "@pol/ui/before-lockdown";
+import { SITE_NAME } from "@pol/app-kit/views/garden";
 import type { Standing } from "@pol/app-passport";
 import { boot } from "@pol/boot";
 import { hardenPage } from "@pol/boot/sandbox/page";
 import { profiles } from "@pol/cli";
-import { appId, deviceModules, isPicture, type RecordClient, readCity, readCityName, redrawInto, renderView, v } from "@pol/device";
+import {
+  appId,
+  type CityStanding,
+  cityInPath,
+  deviceModules,
+  isPicture,
+  type PlacesService,
+  type RecordClient,
+  readCity,
+  readCityName,
+  redrawInto,
+  renderView,
+  v,
+} from "@pol/device";
 import { domain, onWords, appTitle as titleOf } from "@pol/ui/words";
 import {
   type AuditEntry,
@@ -24,7 +38,6 @@ import {
   DidResolver,
   keyBelongs,
   keyMessage,
-  loginRequest,
   newLoginCode,
   postSealed,
   publicKeyOf,
@@ -48,6 +61,7 @@ import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST, NOTE_TYPE } from "./config.ts";
 import { SPRITE } from "./icons.ts";
 import { continuePage } from "./identity/continue-page.ts";
 import { continueOld } from "./identity/continuity.ts";
+import { keyFlow } from "./identity/key-flow.ts";
 import { loadKit } from "./identity/kit.ts";
 import { type GiveEnv, givePanel, linkPanel, receivePanel } from "./identity/link-pages.ts";
 import { nameLine } from "./identity/me-name.ts";
@@ -76,6 +90,7 @@ import {
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
 import { appComing, cameForApp, gone, type Kit, missing } from "./shell/pages.ts";
+import { pathIn, pathOut, shownCity } from "./shell/place.ts";
 import { failedLine, forSome, hasTile, type OnDesk, tileFor, tileMarks } from "./shell/tiles.ts";
 import { workshopAt } from "./shell/workshop.ts";
 
@@ -127,14 +142,42 @@ if (typeof asked?.did === "string") {
   }
 }
 const running = typeof asked?.did === "string" ? asked : lastSeen();
-const city = typeof running?.did === "string" ? running.did : CITY;
-const cityLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
+/** The page's own city: the one whose host serves the page. */
+const ownCity = typeof running?.did === "string" ? running.did : CITY;
+// Another city the address names (zumind 0157): its pages carry it first, /zuchiangmai.com/… or /did:zu:…/. It is
+// found through the did:zu directory, or as this device found it last; an address that names the page's own city,
+// or one that cannot be found, shows the page's own city and loses the name.
+const shown = await shownCity(location.pathname, ownCity, {
+  directory: DIRECTORY,
+  dev: DEV,
+  storage: ((): Storage | undefined => {
+    try {
+      return globalThis.localStorage;
+    } catch {
+      return undefined;
+    }
+  })(),
+});
+{
+  const named = shown ? undefined : cityInPath(location.pathname);
+  if (named) history.replaceState(history.state, "", named.rest + location.search + location.hash);
+}
+/** The start of the shown city's page addresses; empty for the page's own city. */
+const PREFIX = shown?.prefix ?? "";
+/** The path as the shell's pages read it: without the shown city's prefix (shell/place.ts). */
+const here = (): string => pathIn(PREFIX, location.pathname);
+/** The city the page shows. */
+const city = shown?.did ?? ownCity;
+/** Where the shown city's host is: the page's own host, or another city's, as its DID document says. */
+const cityHost = shown?.host ?? HOST;
+const ownLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
+const cityLabel = shown ? shown.name || "本城" : ownLabel;
 /** The name the shell shows: the host's word at first, the city's signed name once it is checked; empty while the city has none. */
 let cityShown = cityLabel === "本城" ? "" : cityLabel;
 /** The city's name as the shell says it, in the person's words when the city has no name. */
 const cityName = (): string => cityShown || tShell("本城");
 /** What the city says it is, from its card: the host's word at first, the signed card once it is read; empty when it says nothing. */
-let cityAbout = typeof running?.about === "string" ? running.about.trim() : "";
+let cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about.trim() : "";
 progress(0.3);
 /** A moment of this opening, for 水钟 to read (V0.2's names: packages/ui/src/v02/lib/perf.js). Marked once. */
 function moment(name: "boot" | "desk"): void {
@@ -152,11 +195,16 @@ const device = await boot(
     {
       source: "page",
       patches: [
-        { op: "config", id: "host", config: { origin: HOST, city } },
-        { op: "config", id: "link", config: { origin: HOST } },
+        { op: "config", id: "host", config: { origin: cityHost, city } },
+        { op: "config", id: "link", config: { origin: cityHost } },
         { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV } },
         { op: "config", id: "city", config: { city, label: cityLabel } },
-        { op: "config", id: "garden", config: { origin: HOST, city, label: cityLabel } },
+        { op: "config", id: "garden", config: { origin: cityHost, city, label: cityLabel } },
+        // Each city has its own apps (zumind 0157); the page's own city keeps the roster it always had.
+        { op: "config", id: "apps", config: { key: shown ? `pol.apps.${city}` : "pol.apps" } },
+        { op: "config", id: "places", config: { home: ownCity, current: city, directory: DIRECTORY, dev: DEV } },
+        // The page's sync keeps the shown city in line, told so at once: it may start before the city's row is up.
+        { op: "config", id: "sync", config: { city } },
         // The market is read once a moment after the start, so the apps on this device take their publishers' new versions and pictures.
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
@@ -207,6 +255,23 @@ const siteStorage = ((): Storage | undefined => {
 let standing: Standing | undefined;
 /** The person has asked to join this city and is not admitted yet. */
 const waitsHere = (): boolean => standing === "waiting" && device.ctx.get("city")?.now().resident !== true;
+/** The cities this page keeps (ctx.places, zumind 0157). */
+const places = (): PlacesService | undefined => device.ctx.get("places");
+/** How the person stands in a city, in V0.2's words for its switcher. */
+const standingWord = (s: CityStanding | undefined): string | undefined =>
+  s === "coordinator"
+    ? tOs("协调者")
+    : s === "curator"
+      ? tOs("策展人")
+      : s === "resident"
+        ? tOs("居民")
+        : s === "waiting"
+          ? tOs("待准入")
+          : s === "visitor"
+            ? tOs("参观")
+            : undefined;
+/** Shows another city: its pages on this site; the page loads again there and lands in it, as V0.2 replayed its landing. */
+const showCity = (did: string): void => location.assign(places()?.addressOf(did, "/") ?? "/");
 const cityStatus = mountCityStatus(
   device.ctx,
   { name: cityName, sigil: (size) => sigilOf(city, size), about: () => cityAbout },
@@ -226,27 +291,46 @@ const cityStatus = mountCityStatus(
       return view?.me !== undefined && view.loaded && !view.resident;
     },
     waiting: waitsHere,
-    known: () => knownCities(siteStorage),
+    known: () =>
+      (places()?.list() ?? [])
+        .filter((p) => !p.shown)
+        .map((p) => {
+          const role = standingWord(p.standing);
+          return {
+            did: p.did,
+            name: p.name || p.handle || `…${p.did.slice(-6)}`,
+            ...(role === undefined ? {} : { role }),
+            fresh: p.fresh,
+            member: p.own || (p.standing !== undefined && p.standing !== "visitor"),
+          };
+        }),
+    fresh: () =>
+      places()
+        ?.list()
+        .some((p) => p.fresh) ?? false,
     sigil: (did, size) => sigilOf(did, size),
-    go: (origin) => location.assign(switchTo(origin, location.origin)),
+    go: showCity,
+    // A city by its site's address: the site says its DID (pol-city), the page keeps the city by it and shows it.
     add: async (address) => {
       const origin = originOf(address);
       if (origin === undefined) return false;
-      if (origin === location.origin) return true;
+      if (origin === cityHost) return true;
       const there = await cityAtSite(origin);
       if (!there) return false;
-      rememberCity(siteStorage, there, location.origin);
-      location.assign(switchTo(origin, location.origin));
+      if (there.did !== city) {
+        places()?.add({ did: there.did, host: origin, name: there.name });
+        showCity(there.did);
+      }
       return true;
     },
     // A city by its name: the city index beside the directory finds it (zumind 0153).
     search: (q) => searchCities(CITY_INDEX, q),
     pick: (found) => {
-      if (found.origin === location.origin) return;
-      rememberCity(siteStorage, { origin: found.origin, did: found.did, name: found.name }, location.origin);
-      location.assign(switchTo(found.origin, location.origin));
+      if (found.did === city) return;
+      places()?.add({ did: found.did, host: found.origin, name: found.name });
+      showCity(found.did);
     },
-    forget: (origin) => forgetCity(siteStorage, origin),
+    forget: (did) => void places()?.remove(did),
     // The passport signs the join, as its own 申请加入 does (packages/app-passport `ask`); with no passport, it is opened.
     apply: async () => {
       const passport = device.ctx.get("passport");
@@ -257,7 +341,7 @@ const cityStatus = mountCityStatus(
         .get("city")
         ?.refresh()
         .catch(() => undefined);
-      if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
+      if (here() === "/") void route({ moved: false, y: window.scrollY });
     },
   },
 );
@@ -283,10 +367,23 @@ async function readStanding(): Promise<void> {
   // The first reading is what the desktop was drawn by: its tiles read the city themselves (appTiles).
   const moved = offices !== undefined && held !== offices;
   offices = held;
+  const view = device.ctx.get("city")?.now();
+  if (view?.me !== undefined && view.loaded) {
+    const kind: CityStanding = view.roles.includes("coordinator")
+      ? "coordinator"
+      : view.roles.includes("curator")
+        ? "curator"
+        : view.resident
+          ? "resident"
+          : now === "waiting"
+            ? "waiting"
+            : "visitor";
+    places()?.note(city, { standing: kind });
+  }
   if (now === standing && !moved) return;
   standing = now;
   cityStatus.refresh();
-  if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
+  if (here() === "/") void route({ moved: false, y: window.scrollY });
 }
 /** Once the records that are arriving together have arrived: a city's chain comes in many governance records at a time. */
 let standingSoon: ReturnType<typeof setTimeout> | undefined;
@@ -308,8 +405,20 @@ device.ctx.on("store/changed", (header) => {
     url.searchParams.delete("from");
     history.replaceState(history.state, "", url.pathname + url.search + url.hash);
     void cityAtSite(from).then((there) => {
-      if (there) rememberCity(siteStorage, there, location.origin);
+      if (there && there.did !== city) places()?.add({ did: there.did, host: from, name: there.name });
     });
+  }
+}
+// The cities an older page kept by their sites (shell/cities.ts, pol.cities) are kept by their DIDs from now on.
+{
+  const older = knownCities(siteStorage);
+  for (const c of older) if (c.did !== city && !places()?.get(c.did)) places()?.add({ did: c.did, host: c.origin, name: c.name });
+  if (older.length > 0) {
+    try {
+      siteStorage?.removeItem("pol.cities");
+    } catch {
+      // kept: carried again next time, which changes nothing
+    }
   }
 }
 // 日志 is the shell's own page; it writes one type of record, through a plugin of its own that is granted that type.
@@ -322,6 +431,16 @@ await device.ctx.intercept("keys", { types: [NOTE_TYPE] }).plugin({
   inject: ["store"],
   apply(ctx: Context) {
     noteStore = ctx.store;
+  },
+});
+// 新建身份 takes the person's name in the city (garden/name) through a plugin of its own, granted that type alone.
+const NAME_TYPE = "garden/name";
+let nameStore: RecordClient | undefined;
+await device.ctx.intercept("keys", { types: [NAME_TYPE] }).plugin({
+  name: "shell.name",
+  inject: ["store"],
+  apply(ctx: Context) {
+    nameStore = ctx.store;
   },
 });
 // The person on this device, for the kernel's keys service, whatever page opens first.
@@ -385,10 +504,10 @@ function show(token: number, ...children: Child[]): void {
 
 /** Moves to a page of the shell: a new history entry, drawn without loading the page again (routes.ts). */
 function go(path: string): void {
-  if (path !== location.pathname + location.search) {
+  if (path !== here() + location.search) {
     // The page being left keeps where it was scrolled to, for going back to it.
     history.replaceState(leaving(history.state, window.scrollY), "");
-    history.pushState(arriving(location.pathname + location.search), "", path);
+    history.pushState(arriving(here() + location.search), "", pathOut(PREFIX, path));
   }
   void route({ moved: true, y: 0 });
 }
@@ -558,7 +677,8 @@ function meSheet(did: string): void {
       "a",
       { class: "me-sheet-card", href: "/settings/hall/me", onclick: close },
       sigilOf(did, 56),
-      h("span", {}, h("b", {}, name ?? tId("还没有名字")), h("span", {}, tId("找回方式、设备"))),
+      // No name yet: the last six of the DID, as @pol/ui's shortName says it (zumind 0156).
+      h("span", {}, h("b", {}, name ?? `…${did.slice(-6)}`), h("span", {}, tId("找回方式、设备"))),
       h("i", {}, "›"),
     ),
     person.recovery() === "unsaved" &&
@@ -662,7 +782,7 @@ async function welcome(token: number): Promise<void> {
         { class: "inner" },
         h("div", { class: "mark" }, sprite("p-seal")),
         h("h2", {}, tShell("欢迎来到本城")),
-        h("p", { class: "w-l" }, tShell("这台设备上还没有身份。新建一个，或者从另一台设备登录。")),
+        h("p", { class: "w-l" }, tShell("这台设备上还没有身份。")),
         h(
           "div",
           { class: "acts" },
@@ -764,38 +884,178 @@ async function notes(token: number): Promise<void> {
   else unwatch();
 }
 
+/** What the host said of a name the person asked for, in words that say what to do. */
+const nameRefused = (err: unknown): string => {
+  const word = (err as { word?: unknown } | null)?.word;
+  if (word === "deny") return tId("这个句柄已被使用，请换一个。");
+  if (word === "bad") return tId("这个句柄不能使用，请换一个。");
+  return tId("没有取到句柄：{why}", { why: err instanceof Error ? err.message : String(err) });
+};
+
+/**
+ * Waits until the city says the name is this person's. A new identity's records can be queued before its link to the
+ * city is up, and then `write` returns before the host has its word; a name someone else took first is refused there.
+ * Gives up waiting after a few seconds: the record is on its way, and the name shows once it arrives.
+ */
+async function nameHeld(name: string, did: string): Promise<void> {
+  const garden = device.ctx.get("garden");
+  if (!garden) return;
+  for (let i = 0; i < 12; i++) {
+    const holder = await garden.find(name).catch(() => undefined);
+    if (holder === did) break;
+    if (holder !== undefined) throw Object.assign(new Error(tId("这个句柄已被使用，请换一个。")), { word: "deny" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  // What garden read of this person while the name was on its way is from before.
+  garden.forget(did);
+}
+
+/**
+ * 新建身份: a handle, then the identity. The handle is the person's name in this city (garden/name, which anyone may
+ * take, zumind 0161), so the identity is readable from its first moment; then the recovery key is saved (/key).
+ * A device that already holds an identity with no name, left here part-way, only takes the name.
+ */
 async function create(token: number): Promise<void> {
-  const handle = h("input", {
-    placeholder: DEV ? tId("句柄，可不填，例如 {example}", { example: "alice.localhost" }) : tId("句柄，可不填"),
+  const held = await load();
+  const named = held
+    ? await device.ctx
+        .get("garden")
+        ?.mine()
+        .catch(() => undefined)
+    : undefined;
+  if (held && named?.name) return go(person.recovery() === "unsaved" ? "/new/key" : "/");
+  const input = h("input", {
+    id: "new-handle",
+    type: "text",
+    name: "username",
+    autocomplete: "username",
+    autocapitalize: "off",
+    spellcheck: false,
+    placeholder: tId("例如 lin"),
   });
-  const status = h("p", { class: "muted" });
-  const button = h("button", { class: "btn primary" }, tIdentity("新建"));
-  button.onclick = async () => {
+  input.setAttribute("aria-label", tId("句柄"));
+  const hint = tId("别人可以用句柄找到你。");
+  const say = h("p", { class: "muted" }, hint);
+  say.setAttribute("aria-live", "polite");
+  const button = h("button", { class: "btn primary net", type: "submit", disabled: true }, held ? tId("继续") : tIdentity("新建"));
+  const free = new Set<string>();
+  let asked = 0;
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  const wanted = (): string => input.value.trim().toLowerCase();
+  // Whether the name is free is the city's to say; while it cannot be asked, the host decides when it is taken.
+  input.oninput = () => {
+    clearTimeout(typing);
+    const n = ++asked;
+    const name = wanted();
     button.disabled = true;
-    status.textContent = tId("正在建立…");
-    try {
-      const secret = randomSecretKey();
-      const rotationSecret = randomRotationSecret("p256");
-      const name = handle.value.trim().toLowerCase();
-      const { did, op } = await createGenesis({
-        rotation: rotationKey("p256", rotationSecret),
-        zuKeys: [toMultikey(publicKeyOf(secret))],
-        handles: name ? [name] : [],
-      });
-      await submitOperation(DIRECTORY, did, op);
-      if (name && DEV) {
-        // development only: the dev host lets a DID take a .localhost handle on its word
-        const url = `${HOST}/.well-known/dev-handle`;
-        await fetch(url, { method: "POST", body: name, headers: { authorization: await authorize(did, url, secretKeySigner(secret)) } });
+    say.className = "muted";
+    if (name !== "" && !SITE_NAME.test(name)) {
+      say.textContent = tId("2 到 32 位：小写字母、数字、-");
+      return;
+    }
+    say.textContent = hint;
+    if (name === "") return;
+    typing = setTimeout(async () => {
+      const holder = await device.ctx
+        .get("garden")
+        ?.find(name)
+        .catch(() => null);
+      if (n !== asked) return;
+      if (holder === null) return; // the city cannot be asked: the button says 要联网
+      if (holder !== undefined && holder !== held?.did) {
+        say.textContent = tId("这个句柄已被使用，请换一个。");
+        return;
       }
-      await save({ did, secret, rotation: { curve: "p256", secret: rotationSecret } });
-      go("/");
-    } catch (err) {
-      status.textContent = tId("没有建成：{why}", { why: (err as Error).message });
+      free.add(name);
+      say.textContent = tId("可以使用");
+      say.className = "id-ok";
       button.disabled = false;
+    }, 350);
+  };
+  const form = h(
+    "form",
+    { class: "id-stack" },
+    h("label", { htmlFor: "new-handle" }, tId("句柄")),
+    h("div", { class: "id-name-field" }, h("span", {}, "@"), input),
+    say,
+    button,
+  );
+  form.onsubmit = async (e: Event) => {
+    e.preventDefault();
+    const name = wanted();
+    if (!free.has(name)) return;
+    button.disabled = true;
+    input.disabled = true;
+    say.className = "muted";
+    say.textContent = tId("正在建立…");
+    try {
+      let me = await load();
+      if (!me) {
+        const secret = randomSecretKey();
+        const rotationSecret = randomRotationSecret("p256");
+        const devHandle = `${name}.localhost`;
+        const { did, op } = await createGenesis({
+          rotation: rotationKey("p256", rotationSecret),
+          zuKeys: [toMultikey(publicKeyOf(secret))],
+          handles: DEV ? [devHandle] : [],
+        });
+        await submitOperation(DIRECTORY, did, op);
+        if (DEV) {
+          // development only: the dev host lets a DID take a .localhost handle on its word
+          const url = `${HOST}/.well-known/dev-handle`;
+          await fetch(url, {
+            method: "POST",
+            body: devHandle,
+            headers: { authorization: await authorize(did, url, secretKeySigner(secret)) },
+          });
+        }
+        me = { did, secret, rotation: { curve: "p256", secret: rotationSecret } };
+        await save(me);
+        device.ctx.get("keys")?.load({ did, signer: secretKeySigner(secret) });
+        await person.refresh();
+      }
+      if (!nameStore) throw new Error(tId("无法取句柄"));
+      // The host's word is waited for: a name someone else took first is refused here, not later.
+      await nameStore.write({ type: NAME_TYPE, key: name, to: city, body: {}, confirmed: true });
+      await nameHeld(name, me.did);
+      await person.refresh();
+      go(person.recovery() === "unsaved" ? "/new/key" : "/");
+    } catch (err) {
+      const made = (await load()) !== undefined;
+      say.className = "id-warn";
+      say.textContent = made ? nameRefused(err) : tId("没有建成：{why}", { why: (err as Error).message });
+      button.textContent = made ? tId("继续") : tIdentity("新建");
+      input.disabled = false;
+      free.delete(name);
+      input.focus();
     }
   };
-  show(token, v2page(tKernel("新建身份"), "seal", handle, h("div", { class: "row" }, button), status));
+  show(token, v2page(tKernel("新建身份"), "seal", form));
+}
+
+/** /new/key: 保存恢复密钥 in three screens (identity/key-flow.ts); nothing to do once it is saved or held elsewhere. */
+async function keyPage(token: number): Promise<void> {
+  await person.refresh();
+  const held = await load();
+  if (!held || person.recovery() !== "unsaved") return go("/");
+  const name = await device.ctx
+    .get("garden")
+    ?.mine()
+    .then((space) => space?.name ?? undefined)
+    .catch(() => undefined);
+  show(
+    token,
+    v2page(
+      tKernel("恢复密钥"),
+      "seal",
+      keyFlow({
+        key: () => person.recoveryKey(),
+        account: name ?? held.did,
+        confirm: (typed) => person.confirm(typed),
+        done: () => go("/"),
+      }),
+    ),
+  );
 }
 
 /** Keeps a key that arrived, after the checks of login.md "Receiving the Key". */
@@ -809,73 +1069,64 @@ async function receiveKey(bytes: Uint8Array, status: HTMLElement): Promise<void>
   go("/");
 }
 
+/**
+ * 登录, as Signal's welcome asks it (我可以用旧手机 / 我无法用旧手机): with a device that holds the identity, which
+ * stops no device, or with the recovery key, which stops the others. Both are on the page at once; 新建身份 at the foot.
+ */
 async function receive(token: number): Promise<void> {
-  const status = h("p", { class: "muted" });
-  const handle = h("input", { placeholder: DEV ? tId("句柄，例如 {example}", { example: "alice.localhost" }) : tId("句柄") });
-  const sameDevice = h("button", { class: "btn primary" }, tId("打开登录页"));
-  sameDevice.onclick = async () => {
-    const name = handle.value.trim().toLowerCase();
-    const res = await fetch(`${handleOrigin(name)}/.well-known/zu-login`).catch(() => undefined);
-    if (!res?.ok) {
-      status.textContent = tId("找不到这个句柄的登录页。");
-      return;
-    }
-    const loginUrl = (await res.text()).trim();
-    const loginOrigin = new URL(loginUrl).origin;
-    const win = window.open(loginUrl, "zu-login", "popup,width=480,height=640");
-    status.textContent = tId("请在弹出的窗口里确认。");
-    const onMessage = async (e: MessageEvent) => {
-      if (e.origin !== loginOrigin || e.source !== win) return;
-      if (e.data === READY) {
-        win?.postMessage(loginRequest(), loginOrigin);
-        return;
-      }
-      if (e.data instanceof Uint8Array) {
-        window.removeEventListener("message", onMessage);
-        await receiveKey(e.data, status);
-      }
-    };
-    window.addEventListener("message", onMessage);
-  };
-
-  // 登录 on one screen, as V0.2's (approved 2026-11-14): the recovery key, 或, the code a phone's camera reads
-  // (identity/link-pages.ts). Signing in here with another city's identity is a line at the foot, opened when asked.
-  const other = h(
-    "div",
-    { class: "id-other", hidden: true },
-    h("h2", {}, tId("用其他城的身份登录")),
-    handle,
-    h("div", { class: "row" }, sameDevice),
-  );
-  const scan = h("button", { class: "btn", type: "button" }, tId("用手机扫码登录"));
-  scan.onclick = () => {
-    const panel = receivePanel({
-      kit: loadKit,
-      newCode: () => newLoginCode(HOST),
-      wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
-      accept: (bytes) => receiveKey(bytes, status),
-      current: async () => (await load())?.did,
-    });
-    leave = panel.stop;
-    const back = h("button", { class: "link", type: "button", onclick: () => void route({ moved: false, y: 0 }) }, tKernel("返回"));
-    show(token, v2page(tKernel("登录"), "seal", panel.el, h("div", { class: "id-foot" }, back), status));
-  };
-  const more = h("button", { class: "link", type: "button" }, tId("用其他城的身份登录…"));
-  more.onclick = () => {
-    other.hidden = false;
-    more.hidden = true;
-  };
+  const choice = (title: string, line: string, path: string, net: boolean): HTMLElement =>
+    h(
+      "button",
+      { class: net ? "id-choice net" : "id-choice", type: "button", onclick: () => go(path) },
+      h("b", {}, title),
+      h("span", {}, line),
+    );
   show(
     token,
     v2page(
       tKernel("登录"),
       "seal",
+      h(
+        "div",
+        { class: "id-choices" },
+        choice(tId("我可以用已登录的设备"), tId("用已登录的设备扫描二维码，快速登录"), "/receive/scan", true),
+        choice(tId("我无法用已登录的设备"), tKernel("使用恢复密钥登录"), "/recover", false),
+      ),
+      h(
+        "p",
+        { class: "id-foot center" },
+        tId("还没有身份？"),
+        h("button", { class: "link", type: "button", onclick: () => go("/new") }, tKernel("新建身份")),
+      ),
+    ),
+  );
+}
+
+/** 登录 with a device that holds the identity: this device's code, read by that one (identity/link-pages.ts). */
+async function receiveScan(token: number): Promise<void> {
+  const status = h("p", { class: "muted" });
+  const panel = receivePanel({
+    kit: loadKit,
+    newCode: () => newLoginCode(HOST),
+    wait: (roomUrl, signal) => waitForSealed(roomUrl, { signal }),
+    accept: (bytes) => receiveKey(bytes, status),
+    current: async () => (await load())?.did,
+    city: cityName(),
+  });
+  leave = panel.stop;
+  show(token, v2page(tKernel("登录"), "seal", panel.el, status));
+}
+
+/** 登录 with the recovery key, under Signal's words for the screen (EnterAepScreen). */
+async function recoverPage(token: number): Promise<void> {
+  show(
+    token,
+    v2page(
+      tKernel("登录"),
+      "seal",
+      h("h2", {}, tId("输入你的恢复密钥")),
+      h("p", { class: "muted" }, tId("恢复密钥是恢复身份的必要密钥。")),
       recoverPart(),
-      h("p", { class: "id-or" }, tId("或")),
-      scan,
-      h("div", { class: "id-foot" }, h("button", { class: "link", type: "button", onclick: () => go("/new") }, tKernel("新建身份")), more),
-      other,
-      status,
     ),
   );
 }
@@ -889,7 +1140,11 @@ function recoverPart(): HTMLElement {
       return (await res.json()) as AuditEntry[];
     },
     submit: (did, op) => submitOperation(DIRECTORY, did, op),
-    resolveName: (handle) => resolveHandle(handle, { fetch: handleFetch, dev: DEV }),
+    // A name with no dot is a name in this city (garden/name), as 保存恢复密钥 files the key under it; else a handle.
+    resolveName: async (handle) =>
+      handle.includes(".")
+        ? resolveHandle(handle, { fetch: handleFetch, dev: DEV })
+        : ((await device.ctx.get("garden")?.find(handle)) ?? undefined),
     keep: async (held) => {
       await save(held);
       device.ctx.get("keys")?.load({ did: held.did, signer: secretKeySigner(held.secret) });
@@ -1024,7 +1279,7 @@ async function hallPage(token: number, path: string): Promise<void> {
   const ui = device.ctx.get("ui");
   const within = (sub: string): void => go(`/settings/hall${sub ? `/${sub}` : ""}`);
   const surface = ui?.surface("app-hall", { path, go: within, to: go, home: () => go("/") });
-  if (!surface) return missing(kit, location.pathname)(token);
+  if (!surface) return missing(kit, here())(token);
   leave = () => ui?.leave();
   app.className = "wide";
   show(token, surface);
@@ -1038,9 +1293,9 @@ const settings = (token: number): Promise<void> => hallPage(token, "");
  */
 async function appPage(token: number): Promise<void> {
   const apps = installedApps();
-  const at = appAt(location.pathname, apps);
+  const at = appAt(here(), apps);
   const installed = at?.app;
-  const base = installed ? appBase(installed, apps) : `/app/${location.pathname.slice("/app/".length).split("/")[0] ?? ""}`;
+  const base = installed ? appBase(installed, apps) : `/app/${here().slice("/app/".length).split("/")[0] ?? ""}`;
   app.className = "wide";
   const box = h("div", { class: "kit" });
   const report = (err: unknown): void => device.ctx.logger("app.page").warn(err);
@@ -1079,7 +1334,7 @@ async function appPage(token: number): Promise<void> {
 
 /** /settings/<name>/…: the page the plugin app-<name> shows through the React layer (日志, 语言与数据); 设置 when it shows none. */
 async function settingsPage(token: number): Promise<void> {
-  const [name = "", ...rest] = location.pathname.slice("/settings/".length).split("/");
+  const [name = "", ...rest] = here().slice("/settings/".length).split("/");
   const ui = device.ctx.get("ui");
   const within = (path: string): void => go(`/settings/${name}${path ? `/${path}` : ""}`);
   const surface = ui?.surface(`app-${name}`, { path: rest.map(decodeURIComponent).join("/"), go: within, to: go, home: () => go("/") });
@@ -1091,7 +1346,7 @@ async function settingsPage(token: number): Promise<void> {
 
 /** A resident's page, /@name or /@name/<page>: what garden draws for that name. Read by anyone, signed in or not. */
 async function personPage(token: number): Promise<void> {
-  const [name = "", slug = ""] = location.pathname.slice(2).split("/").map(decodeURIComponent);
+  const [name = "", slug = ""] = here().slice(2).split("/").map(decodeURIComponent);
   app.className = "wide";
   // Where an app on this device draws residents' pages (园地's reader, V0.2's published garden), it draws this one.
   const ui = device.ctx.get("ui");
@@ -1127,7 +1382,7 @@ const workshopPage = slotPage(
   "workshop.page",
   (box) => [bar(tKiln("工坊"), dotOf("stoa", "kiln"), false), cityStatus.line(), box],
   true,
-  () => ({ ...workshopAt(location.pathname, history.state, go) }),
+  () => ({ ...workshopAt(here(), history.state, go) }),
 );
 /** Which of V0.2's apps an address of the shell leads to while that app is not on this device (shell/addresses.ts). */
 const v02AppAt = (address: string): string | undefined => {
@@ -1164,9 +1419,9 @@ const passport = async (token: number): Promise<void> => {
   if (passportAt(location).invite) {
     await device.ctx
       .get("passport")
-      ?.joinWith(`${location.pathname}${location.hash}`)
+      ?.joinWith(`${here()}${location.hash}`)
       .catch((err: unknown) => device.ctx.logger("passport").warn(err));
-    history.replaceState(history.state, "", "/passport");
+    history.replaceState(history.state, "", pathOut(PREFIX, "/passport"));
   }
   // The booklet is a view that came with pol (packages/ui/src/views/passport): the React layer draws it, with its own way home.
   const ui = device.ctx.get("ui");
@@ -1193,7 +1448,9 @@ const routes: Record<string, Route<Draw>> = {
   "/new": { draw: create, title: named(() => tKernel("新建身份")) },
   "/receive": { draw: receive, title: named(() => tKernel("登录")) },
   "/give": { draw: give, title: named(() => tId("连接新设备")) },
-  "/recover": { draw: receive, title: named(() => tKernel("登录")) },
+  "/receive/scan": { draw: receiveScan, title: named(() => tKernel("登录")) },
+  "/recover": { draw: recoverPage, title: named(() => tKernel("登录")) },
+  "/new/key": { draw: keyPage, title: named(() => tKernel("恢复密钥")) },
   "/link": { draw: linkPage, title: named(() => tId("连接新设备")) },
   "/login": { draw: loginPage, title: named(() => tKernel("登录")) },
   "/settings": { draw: settings, title: named(() => tKiln("设置")) },
@@ -1240,7 +1497,7 @@ const kit: Kit = {
 const keeper = storageKeeper();
 // A count or a dot an app put on its tile shows on the desktop at once.
 device.ctx.get("ui")?.onSignals(() => {
-  if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
+  if (here() === "/") void route({ moved: false, y: window.scrollY });
 });
 
 // Screen readers hear the new page's name (as Gatsby's route announcer does), and focus starts at
@@ -1265,7 +1522,7 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
   leave = undefined;
   // An address from before the paths (#/push) is the same page at its path (/push).
   const old = legacyPath(location.hash);
-  if (old !== undefined) history.replaceState(history.state, "", old);
+  if (old !== undefined) history.replaceState(history.state, "", pathOut(PREFIX, old));
   // A V0.2 address (/events/…, /join/<city>#<key>, /kiln/…) is the same thing at pol's address, with its # kept;
   // one that leads nowhere yet gets a page that says so (shell/addresses.ts, shell/pages.ts).
   const lead = leadOf(
@@ -1275,17 +1532,17 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
     // With no apps service there is nothing to install from: the app's page says it is not here.
     device.ctx.get("apps")?.list(),
   );
-  if (lead.kind === "to") history.replaceState(history.state, "", lead.address);
+  if (lead.kind === "to") history.replaceState(history.state, "", pathOut(PREFIX, lead.address));
   const page: Route<Draw> =
     lead.kind === "app"
       ? { draw: appComing(kit, lead.name, appTitle(lead.name)), title: named(() => appTitle(lead.name)) }
       : lead.kind === "gone"
         ? { draw: gone(kit), title: named(() => tShell("旧版的地址")) }
-        : (pageAt(location.pathname) ?? {
-            draw: missing(kit, location.pathname),
+        : (pageAt(here()) ?? {
+            draw: missing(kit, here()),
             title: named(() => tShell("找不到这一页")),
           });
-  const title = documentTitle(page.title(location.pathname), cityName());
+  const title = documentTitle(page.title(here()), cityName());
   document.title = title;
   await page.draw(token);
   if (token !== current) return;
@@ -1315,6 +1572,9 @@ document.addEventListener(
     };
     const href = new URL(link.href);
     if (!keepsInShell(href, new URL(location.href), click)) return;
+    // A page of another city opens that city: the page loads again there (zumind 0157).
+    const named = cityInPath(href.pathname);
+    if (named && `/${href.pathname.split("/")[1]}` !== PREFIX) return;
     event.preventDefault();
     // What follows the # goes along: an invitation's key is there (shell/addresses.ts).
     go(href.pathname + href.search + href.hash);
@@ -1328,7 +1588,7 @@ onWords(() => void route({ moved: false, y: window.scrollY }));
 // The desktop's tiles are the installed apps: when one is installed, removed, or takes a new name or picture, the desktop is drawn again.
 
 device.ctx.on("apps/changed", () => {
-  if (location.pathname === "/") void route({ moved: false, y: window.scrollY });
+  if (here() === "/") void route({ moved: false, y: window.scrollY });
 });
 
 /**
@@ -1344,6 +1604,9 @@ async function confirmCityName(): Promise<void> {
   if (name === cityShown && about === cityAbout) return;
   cityShown = name;
   cityAbout = about;
+  // The page's cities keep what each one is called (zumind 0157); the page's own city is also kept for the next start.
+  device.ctx.get("places")?.note(city, { ...(cityShown ? { name: cityShown } : {}), ...(cityAbout ? { about: cityAbout } : {}) });
+  if (shown) return;
   try {
     localStorage.setItem(CITY_KEPT, JSON.stringify({ did: city, name: cityShown || undefined, about: cityAbout || undefined }));
   } catch {

@@ -13,6 +13,7 @@
 // until they have upgraded it waits, and says for whom.
 
 import type { ValueMap } from "@pol/zu";
+import { avatarOf, cardBlocksOf, carrySites, SITE_CONVERTED } from "./convert-site.ts";
 import { convertSola, SOLA_CONVERTED } from "./convert-sola.ts";
 import { carryTapesAndFiles, TAPE_TYPES } from "./convert-tape.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
@@ -112,6 +113,7 @@ export const CONVERTED: readonly string[] = [
   "arc/comment",
   "id/profile",
   "site/card",
+  ...SITE_CONVERTED,
   ...SOLA_CONVERTED,
   ...TAPE_TYPES,
 ];
@@ -721,10 +723,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     const cb = card ? bodyOf(card) : {};
     for (const block of Array.isArray(cb.blocks) ? cb.blocks : []) {
       const bl = (block ?? {}) as Record<string, unknown>;
-      if (bl.type !== "links") {
-        cut.add("blocks");
-        continue;
-      }
+      if (bl.type !== "links") continue;
       for (const l of Array.isArray(bl.links) ? bl.links : []) {
         const x = (l ?? {}) as Record<string, unknown>;
         const url = typeof x.url === "string" ? x.url.trim() : "";
@@ -734,17 +733,43 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
         else links.push({ label, url });
       }
     }
-    if (cb.avatar !== undefined) cut.add("avatar");
+    // The rest of V0.2's card rides in fields of its own: the avatar, the direction, its blocks as they were.
+    const avatar = avatarOf(cb.avatar);
+    if (cb.avatar !== undefined && avatar === undefined) cut.add("avatar");
+    const blocks = cardBlocksOf(cb.blocks, cut);
+    const direction = typeof cb.direction === "string" ? cb.direction.trim().slice(0, 200) : "";
     const from = card ? [profile.id, card.id] : [profile.id];
     add(
       profile,
       author,
       "site/card",
       "card",
-      { name, bio: text(bodyOf(profile).bio, 400, "bio", cut), links, v02: provenance(profile, cut) },
+      {
+        name,
+        bio: text(bodyOf(profile).bio, 400, "bio", cut),
+        links,
+        ...(avatar ? { avatar } : {}),
+        ...(direction !== "" ? { direction } : {}),
+        ...(blocks.length > 0 ? { blocks } : {}),
+        v02: provenance(profile, cut),
+      },
       from,
     );
   }
+
+  // ---------------------------------------------------------------- sites and names (convert-site.ts)
+  carrySites({
+    corpus,
+    ctx,
+    open,
+    add,
+    provenance,
+    nameOf: (author) => {
+      const p = profiles.get(author)?.at(-1);
+      const n = p ? bodyOf(p).name : undefined;
+      return typeof n === "string" ? n.trim().slice(0, 40) : "";
+    },
+  });
 
   const order = (a: { author: string; type: string; from: readonly string[] }, b: typeof a): number =>
     a.author.localeCompare(b.author) || a.type.localeCompare(b.type) || (a.from[0] ?? "").localeCompare(b.from[0] ?? "");
