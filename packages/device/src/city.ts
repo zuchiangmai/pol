@@ -10,6 +10,7 @@ import {
   type CityState,
   cityState,
   type GovernanceRecord,
+  type Header,
   INVITE_TYPE,
   type Invitation,
   type OfficeTerm,
@@ -126,10 +127,12 @@ export class CityService extends Service implements AppFacing {
     this.config = config;
     // A governance record or an invitation that arrives (or is written here) changes who holds what. It is folded
     // as it arrives, also before any refresh: on a new device a set's records come page by page while the device
-    // reads its sets for the first time, and every app reads who holds what from here.
-    ctx.on("store/changed", (header) => {
-      if (header.to !== this.config.city) return;
-      if (header.type === ROLE_TYPE || header.type === INVITE_TYPE) void this.fold().catch(() => undefined);
+    // reads its sets for the first time, and every app reads who holds what from here. A fold reads the whole
+    // chain, so it runs once for the records that came together (store/batch), not once for each of them.
+    ctx.on("store/batch", (headers) => {
+      const governs = (header: Header): boolean =>
+        header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE);
+      if (headers.some(governs)) void this.fold().catch(() => undefined);
     });
   }
 
@@ -160,7 +163,7 @@ export class CityService extends Service implements AppFacing {
    * Brings the city's chain in line with its host, when the host can be reached, and works out the state again.
    * It waits for the host at most REFRESH_WAIT_MS: on a new device the sets are still being read for the first
    * time, which can take a while, and an app that reads on every change should not show nothing meanwhile. What this device
-   * holds is folded first; what arrives later is folded as it arrives (the store/changed listener), and apps read
+   * holds is folded first; what arrives later is folded as it arrives (the store/batch listener), and apps read
    * again when the store tells them of it.
    */
   async refresh(): Promise<CityView> {
