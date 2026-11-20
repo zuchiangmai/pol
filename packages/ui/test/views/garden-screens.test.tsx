@@ -138,9 +138,10 @@ function app(shape: Shape) {
     reshow: async () => {},
     showForm: async () => {},
     keep: async () => data.PHOTO,
-    media: (hash: string) => data.fileUrl(hash),
+    // A picture by its CID, as the app's media() answered once read; nothing for a block with none.
+    media: (hash: string) => (hash ? data.fileUrl(hash) : ""),
     want: () => {},
-    fileUrl: (_owner: string, hash: string) => data.fileUrl(hash),
+    fileUrl: (_owner: string, hash: string) => (hash ? data.fileUrl(hash) : ""),
     canLook: () => true,
     looking: () => false,
     fillCard: async () => {},
