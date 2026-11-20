@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.49 — 2026-11-20
+
+- 外壳不再自己管地址：路由表改成向 `ctx.layout` 登记（`src/shell/own-pages.ts`，一页一个键），`route()` 听 `ctx.layout` 的源、按它答的键画页；`go()`、`here()`、同源链接的拦截、`popstate`、`#/…` 和 V0.2 的旧地址、`/app/<ID>` 换短名、城的前缀都交给 `ctx.layout`。页面的样子和行为不变：仍由 `main.ts` 手写 DOM 画，标题、焦点、朗读、后退的滚动位置照旧在这里。另一座城的页面上，旧地址和邀请的地址现在也认得（以前带前缀的地址不换算）。`routes.ts`、`shell/addresses.ts`、`shell/back.ts`、`shell/place.ts` 和它们的测试搬进 `@pol/ui-layout`；`icons.ts`、`art.ts` 和放 sprite 的三行搬进 `@pol/ui-theme`。模块表改用 `@pol/bundle-page/modules` 的 `pageModules`。保留名的测试改成从 `ctx.layout` 的登记表读。
+
 ## 0.6.47 — 2026-11-20
 
 - 升级的页面换成升级插件自己的视图（`@pol/upgrade/client`）：`main.ts` 加 `upgradePage`（和 `hallPage` 同形，`ui.surface("upgrade", …)`）和路由 `/upgrade`、`/upgrade/key`；欢迎页在钥匙库里有旧身份时把地址换成 `/upgrade`，不再自己画延续页（从那一页点「返回桌面」回来的人看到普通的欢迎页）；登录页多第三项「我有旧版的恢复密钥 / 从旧版迁移身份」，到 `/upgrade/key`；恢复密钥三屏从升级的页面进来的，存完回到 `/upgrade`。后三处只在升级那一行交出页面时才有。

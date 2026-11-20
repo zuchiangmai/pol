@@ -1300,7 +1300,7 @@ async function upgradePage(token: number): Promise<void> {
 }
 /**
  * An installed app's own page, /<short name>/<path> or /app/<id>/<path>
- * (shell/addresses.ts appBase): the shell's bar (the way back, the app's
+ * (ctx.layout appBase): the shell's bar (the way back, the app's
  * name) over what that one app put into app.page. The app is given where it
  * is (`path`) and a way to move within itself (`go`).
  */
@@ -1412,7 +1412,7 @@ const workshop = async (token: number): Promise<void> => {
 };
 const push = slotPage("push.page", (box) => [bar(tShell("出品"), dotOf("stoa", "kiln"), false), cityStatus.line(), box], true);
 // The passport fills the window, as in V0.2, and has its own way home in its bar.
-// At /passport/join/<city>#<code> and /passport/visit/<city> it is given the invitation or the city (shell/addresses.ts).
+// At /passport/join/<city>#<code> and /passport/visit/<city> it is given the invitation or the city (ui-layout addresses.ts).
 const passportPage = slotPage(
   "passport.page",
   (box) => [box],

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.7 — 2026-11-20
+
+- 新的组合测试 `test/layout.test.tsx`：经装载器起 `page` profile，换页和后退（滚动位置）、同源链接、旧地址和城的前缀、登记了地址的插件卸了地址就对不到页、保留名、根上的 `usePanelInfo` 和 `go`、`ui-theme` 的 sprite、断网启动、`ui-layout` 起不来就不启动。`test/page.test.tsx` 的模块表改用 `pageModules`。
+
 ## 0.1.6 — 2026-11-20
 
 - 加 profile `page`（`base`、`device`、`page` 三层），设备页面起它；不画页面的地方仍起 `device`。新的组合测试 `test/page.test.tsx`：经装载器起 `page`，根上的 `slots` 是 dsh 的注册表；应用交的视图画出来，应用卸了就消失；没打开的位置不让放；`ui-renderer` 那一行起不来时启动失败；登记时写了 `locale` 的组件换语言后拿到新的 `t`，`ctx.locale` 发 `locale/change`；断网照样起得来。

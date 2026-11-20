@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.73 — 2026-11-20
+
+- 部件库搬到 `@pol/ui-kit`（`packages/client/ui-kit`）：`src/v02/ui/` 的 18 个部件、`host.ts`、`zone-country.ts`，`src/v02/unsent.tsx`，`src/tree/figures.tsx`，和头像部件要的 `src/v02/lib/avatar.ts`、`src/v02/garden/avatars/notionists.json`；旧路径各留一个只转出口的文件，没迁的视图不用改。`radix-ui`、`cmdk`、`react-day-picker`、`@dicebear/core` 随部件挪到 `@pol/ui-kit`。`UiService` 的地址换算（V0.2 的地址、`os.go` 去不了的地方去工坊）挪到 `ctx.layout`，`UiService` 改成问它，`oldPath()` 去掉。活动的管理页两行样式引入改指 `@pol/ui-kit`（CSS 没有只转出口的写法）。黑客松视图的测试里加上 `ui-layout` 一行。
+
 ## 0.1.72 — 2026-11-20
 
 - 登记升级的视图：`src/views/upgrade/index.ts` 只有一句，按需加载 `@pol/upgrade/client`（视图在升级插件自己的包里）。这个文件按仓库根的严格设置检查：根 `tsconfig.json` 的 `files` 点了它，本包的 `tsconfig.json` 排除它。
