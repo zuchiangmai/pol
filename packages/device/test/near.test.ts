@@ -209,7 +209,7 @@ async function device(options: { offline?: boolean; config?: Partial<NearConfig>
   ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.plugin(LinkService, LINK);
   await ctx.plugin(RecordClient, STORE);
-  await ctx.plugin(CityService, { city: CITY, label: "本城" });
+  await ctx.plugin(CityService, { city: CITY, label: "本城", freshMs: 5_000 });
   const near = ctx.intercept("keys", { types: ["near/card"] }).plugin(NearService, { ...CONFIG, ...options.config });
   await near;
   const r: Rig = {

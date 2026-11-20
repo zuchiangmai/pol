@@ -20,6 +20,7 @@ import {
   parseRoleBody,
   ROLE_TYPE,
   type Role,
+  recordCid,
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { RecordClient } from "./records.ts";
@@ -76,6 +77,20 @@ export interface CityConfig {
   /** The DID of the city this page is in; empty when it is in none. */
   readonly city: string;
   readonly label: string;
+  /**
+   * How long, in milliseconds, the city's chain counts as in line with its host after `refresh()` brought it in
+   * line: a refresh within that time answers from what this device holds, unless a governance record or an
+   * invitation has come since, or the caller asks for the host (`force`). 0: every refresh asks the host.
+   */
+  readonly freshMs: number;
+}
+
+export interface RefreshOptions {
+  /**
+   * Bring the chain in line with the host now, however lately that was done: for a caller that is about to act on
+   * what the host holds (who holds an office now), not for one that draws.
+   */
+  readonly force?: boolean;
 }
 
 /** What an app may know of where it runs: the city, the person, and who holds which office. Plain data. */
@@ -112,7 +127,11 @@ export const REFRESH_WAIT_MS = 2000;
 export class CityService extends Service implements AppFacing {
   static readonly about = { title: "城", summary: "告诉应用现在在哪座城、本人是什么角色", version: VERSION };
 
-  static readonly Config = fields<CityConfig>({ city: field.string(""), label: field.string("本城") });
+  static readonly Config = fields<CityConfig>({
+    city: field.string(""),
+    label: field.string("本城"),
+    freshMs: field.integer(0, 3_600_000, 5_000),
+  });
 
   readonly [appSurface] = ["now", "refresh"];
   private readonly config: CityConfig;
@@ -121,6 +140,12 @@ export class CityService extends Service implements AppFacing {
   private syncing: Promise<void> | undefined;
   /** Folds run one after another, so the last one asked for reads the newest records and is the one that stands. */
   private folding: Promise<void> = Promise.resolve();
+  /** When the chain was last brought in line with its host, or the host could not be asked; undefined before the first time. */
+  private alignedAt: number | undefined;
+  /** A governance record or an invitation has come since then: one that arrived, or one written here. */
+  private moved = false;
+  /** The governance records and invitations this device told of, by CID: one told of again has not come, its delivery or its body has. */
+  private readonly told = new Set<string>();
 
   constructor(ctx: Context, config: CityConfig) {
     super(ctx, "city");
@@ -132,7 +157,15 @@ export class CityService extends Service implements AppFacing {
     ctx.on("store/batch", (headers) => {
       const governs = (header: Header): boolean =>
         header.to === this.config.city && (header.type === ROLE_TYPE || header.type === INVITE_TYPE);
-      if (headers.some(governs)) void this.fold().catch(() => undefined);
+      const governing = headers.filter(governs);
+      if (governing.length === 0) return;
+      for (const header of governing) {
+        const id = recordCid(header).toString();
+        if (this.told.has(id)) continue;
+        this.told.add(id);
+        this.moved = true;
+      }
+      void this.fold().catch(() => undefined);
     });
     // On a page that keeps several cities (zumind 0157), the page's places read how the person stands in each here.
     ctx.effect(() => ctx.get("places")?.attach(config.city, "city", this) ?? (() => undefined), "city places");
@@ -162,18 +195,27 @@ export class CityService extends Service implements AppFacing {
   }
 
   /**
-   * Brings the city's chain in line with its host, when the host can be reached, and works out the state again.
+   * Works out the city's state again from what this device holds, after bringing its chain in line with its host
+   * when that is due and the host can be reached. It is due when it was not done for `freshMs`, when a governance
+   * record or an invitation has come since (one the person wrote here too, which the host may have answered with
+   * records of its own), and when the caller says `force`. Between those the chain is kept in line by ctx.sync,
+   * as every set is, and what arrives is folded as it arrives: an app that reads on every change of the store does
+   * not ask the host on every change.
+   *
    * It waits for the host at most REFRESH_WAIT_MS: on a new device the sets are still being read for the first
-   * time, which can take a while, and an app that reads on every change should not show nothing meanwhile. What this device
-   * holds is folded first; what arrives later is folded as it arrives (the store/batch listener), and apps read
-   * again when the store tells them of it.
+   * time, which can take a while, and an app that reads on every change should not show nothing meanwhile. What
+   * this device holds is folded first; what arrives later is folded as it arrives (the store/batch listener), and
+   * apps read again when the store tells them of it.
    */
-  async refresh(): Promise<CityView> {
+  async refresh(options: RefreshOptions = {}): Promise<CityView> {
     if (this.config.city !== "") {
       const sync = this.ctx.get("sync");
-      if (sync) {
+      if (sync && (options.force === true || this.syncing !== undefined || this.due())) {
         this.syncing ??= sync.now({ to: this.config.city, type: "city/*" }).finally(() => {
           this.syncing = undefined;
+          // What this brought was told of while it ran: it has not come since.
+          this.alignedAt = Date.now();
+          this.moved = false;
         });
         const caught = this.syncing.catch(() => undefined);
         await Promise.race([caught, new Promise<void>((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))]);
@@ -182,6 +224,11 @@ export class CityService extends Service implements AppFacing {
       await this.fold();
     }
     return this.now();
+  }
+
+  /** Whether the chain is to be brought in line with its host before the next answer. */
+  private due(): boolean {
+    return this.alignedAt === undefined || this.moved || Date.now() - this.alignedAt >= this.config.freshMs;
   }
 
   private fold(): Promise<void> {

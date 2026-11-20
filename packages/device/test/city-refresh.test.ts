@@ -2,6 +2,9 @@
 // before the host's whole log has been copied, so ctx.city works out who holds
 // what from the records as they arrive, and refresh() answers with what is here
 // once the host has had REFRESH_WAIT_MS, instead of waiting for the whole copy.
+// And as apps read it on every change of the store: refresh() asks the host
+// for the chain when that is due (freshMs, a governance record that came, a
+// caller that says `force`), not every time it is called.
 
 import { Context } from "cordis";
 import { expect, test } from "vitest";
@@ -9,7 +12,7 @@ import { CityService, REFRESH_WAIT_MS } from "../src/city.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 
-function device(sync: { now(q: object): Promise<void> }): { ctx: Context; city: CityService; queried: () => number } {
+function device(sync: { now(q: object): Promise<void> }, freshMs = 5_000): { ctx: Context; city: CityService; queried: () => number } {
   const ctx = new Context();
   let queries = 0;
   ctx.provide("store");
@@ -21,7 +24,7 @@ function device(sync: { now(q: object): Promise<void> }): { ctx: Context; city: 
     },
   });
   ctx.set("sync", sync);
-  const city = new CityService(ctx, { city: CITY, label: "城" });
+  const city = new CityService(ctx, { city: CITY, label: "城", freshMs });
   return { ctx, city, queried: () => queries };
 }
 
@@ -83,4 +86,62 @@ test("with a host that answers, refresh waits for it and folds again", async () 
   expect(view.loaded).toBe(true);
   // Folded once, after the host, reading the chain and the invitations.
   expect(queried()).toBe(2);
+});
+
+test("a burst of refreshes asks the host once; it is asked again when forced, when a governance record has come, and after freshMs", async () => {
+  let syncs = 0;
+  const { ctx, city } = device(
+    {
+      now: async () => {
+        syncs += 1;
+      },
+    },
+    400,
+  );
+  // An app that reads the city on every change of the store, many changes in a row and at once.
+  for (let i = 0; i < 20; i++) await city.refresh();
+  await Promise.all(Array.from({ length: 20 }, () => city.refresh()));
+  expect(syncs).toBe(1);
+
+  // A caller that is about to act on what the host holds.
+  expect((await city.refresh({ force: true })).loaded).toBe(true);
+  expect(syncs).toBe(2);
+  await city.refresh();
+  expect(syncs).toBe(2);
+
+  // A governance record arrives, or the person writes one: the host may hold more that follows it.
+  const role = { type: "city/role", to: CITY, key: "a" };
+  ctx.emit("store/batch", [role] as never);
+  await city.refresh();
+  expect(syncs).toBe(3);
+  // The same record told of again (its delivery was settled, its body came) has not come again.
+  ctx.emit("store/batch", [role] as never);
+  await city.refresh();
+  expect(syncs).toBe(3);
+  // A record that does not govern this city changes nothing here.
+  ctx.emit("store/batch", [
+    { type: "ev/event", to: CITY, key: "b" },
+    { type: "city/role", to: "did:zu:other", key: "c" },
+  ] as never);
+  await city.refresh();
+  expect(syncs).toBe(3);
+
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  await city.refresh();
+  expect(syncs).toBe(4);
+});
+
+test("with freshMs 0 every refresh asks the host, and with a host that cannot be asked the device still answers", async () => {
+  let syncs = 0;
+  const { city } = device(
+    {
+      now: async () => {
+        syncs += 1;
+        throw new Error("the host cannot be reached");
+      },
+    },
+    0,
+  );
+  for (let i = 0; i < 3; i++) expect((await city.refresh()).loaded).toBe(true);
+  expect(syncs).toBe(3);
 });

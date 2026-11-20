@@ -20,7 +20,9 @@
 // A record written here carries how its delivery stands: "pending" until the
 // host has kept it; "refused:<word>" when the host would not keep it. A
 // refused record answers no query; ctx.sync lists it, so that the person sees
-// it and decides.
+// it and decides. The records that are put in the queue together, or that
+// one request gave to the host, change how they stand together: one write,
+// and the rest of the device is told once for them all.
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
@@ -69,7 +71,8 @@ declare module "cordis" {
     "store/changed"(header: Header): void;
     /**
      * A record event: what queries answer has changed around these records, which changed together (a page of an
-     * answer, or one record alone). Sent once for them all, after `store/changed` was sent for each.
+     * answer, the records one request gave to the host, or one record alone). Sent once for them all, after
+     * `store/changed` was sent for each.
      */
     "store/batch"(headers: readonly Header[]): void;
     /** A capability event: a plugin that knows a signer's keys another way answers with a promise of yes or no; undefined leaves it to the directory. */
@@ -246,6 +249,7 @@ export class RecordClient extends Service implements AppFacing {
     watchers: new Set<Watcher>(),
     /** Records a host gave that did not check. */
     rejected: 0,
+    /** The number the record queued last on this page got (`stamp`). */
     serial: 0,
   };
 
@@ -446,23 +450,29 @@ export class RecordClient extends Service implements AppFacing {
   }
 
   /** Puts a held record in the queue for the host: one the host turns out to lack, or a refused one the person sends again. */
-  async queue(id: string): Promise<void> {
-    const e = this.m.held.get(id);
-    if (!e || e.delivery === "pending") return;
-    e.delivery = "pending";
-    e.queued = this.stamp();
-    await this.persist(e);
-    this.changed([e.header]);
+  queue(id: string): Promise<void> {
+    return this.queueAll([id]);
+  }
+
+  /**
+   * Puts held records in the queue for the host, behind what waits there, in the order given: one write for them
+   * all, and whoever watches is told once. One that waits already keeps its place.
+   */
+  queueAll(ids: readonly string[]): Promise<void> {
+    return this.mark(ids.map((id) => [id, "pending"]));
   }
 
   /** The host's word for a record that was waiting: "ok" takes it out of the queue; any other word marks it refused. */
-  async settle(id: string, word: string): Promise<void> {
-    const e = this.m.held.get(id);
-    if (!e) return;
-    e.delivery = word === "ok" ? undefined : `refused:${word}`;
-    e.queued = undefined;
-    await this.persist(e);
-    this.changed([e.header]);
+  settle(id: string, word: string): Promise<void> {
+    return this.settleAll([[id, word]]);
+  }
+
+  /**
+   * The host's words for records that were waiting and were given to it in one request, each under its CID: one
+   * write for them all, and whoever watches is told once.
+   */
+  settleAll(words: readonly (readonly [id: string, word: string])[]): Promise<void> {
+    return this.mark(words.map(([id, word]) => [id, word === "ok" ? undefined : `refused:${word}`]));
   }
 
   /** Forgets a record written here: one the host refused at once, or a refused one the person lets go. */
@@ -845,8 +855,31 @@ export class RecordClient extends Service implements AppFacing {
     };
   }
 
-  private persist(e: Entry): Promise<void> {
-    return this.db.putRecord(this.stored(e));
+  /**
+   * Changes how the delivery of held records stands, as one batch: one write for them all, then whoever watches is
+   * told once. A record that stands so already is left as it is, so one that waits keeps its place in the queue. A
+   * write that fails leaves them all as they stood, and nobody is told.
+   */
+  private async mark(changes: readonly (readonly [id: string, delivery: string | undefined])[]): Promise<void> {
+    const was = new Map<Entry, readonly [delivery: string | undefined, queued: number | undefined]>();
+    for (const [id, delivery] of changes) {
+      const e = this.m.held.get(id);
+      if (!e || e.delivery === delivery) continue;
+      if (!was.has(e)) was.set(e, [e.delivery, e.queued]);
+      e.delivery = delivery;
+      e.queued = delivery === "pending" ? this.stamp() : undefined;
+    }
+    if (was.size === 0) return;
+    try {
+      await this.db.putAll({ records: [...was.keys()].map((e) => this.stored(e)), bodies: [], dropped: [] });
+    } catch (err) {
+      for (const [e, [delivery, queued]] of was) {
+        e.delivery = delivery;
+        e.queued = queued;
+      }
+      throw err;
+    }
+    this.changed([...was.keys()].map((e) => e.header));
   }
 
   /** Whether a held record names this body; `except` is a record that no longer counts. */
@@ -864,10 +897,13 @@ export class RecordClient extends Service implements AppFacing {
     await this.db.deleteBody(id);
   }
 
-  /** A number that grows with each record queued, across the visits of one device. */
+  /**
+   * A number that grows with each record queued, across the visits of one device: the clock in microseconds, or
+   * one more than the last when many are queued within the same moment, so that a batch keeps its order.
+   */
   private stamp(): number {
-    this.m.serial += 1;
-    return Date.now() * 1000 + (this.m.serial % 1000);
+    this.m.serial = Math.max(Date.now() * 1000, this.m.serial + 1);
+    return this.m.serial;
   }
 
   /**

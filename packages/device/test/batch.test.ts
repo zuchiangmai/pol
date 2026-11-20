@@ -340,6 +340,52 @@ test("a batch whose write fails is not kept in part: nothing of it is held, nobo
   expect(await texts(device)).toHaveLength(12);
 });
 
+test("in IndexedDB the records queued together, and those settled together, are one transaction each and told of once; a write that fails leaves them as they stood", async () => {
+  const idb = new FakeIndexedDb();
+  vi.stubGlobal("indexedDB", idb);
+  const device = await onIndexedDb("queue");
+  const recs = await events(40);
+  await device.store.acceptAll(arrivals(recs));
+  const ids = recs.map((m) => m.id);
+  const seen = watching(device);
+  const one = [{ mode: "readwrite", stores: ["records", "bodies"] }];
+
+  let before = idb.transactions.length;
+  await device.store.queueAll(ids);
+  expect(idb.writesSince(before)).toEqual(one);
+  expect(seen).toEqual({ watcher: 1, changed: 40, batches: [40] });
+  // They wait in the order given, however many were queued in the same moment.
+  expect(device.store.pending().map((e) => e.id)).toEqual(ids);
+  // Queued again: each keeps its place, nothing is written and nobody is told.
+  before = idb.transactions.length;
+  await device.store.queueAll([...ids].reverse());
+  expect(idb.writesSince(before)).toEqual([]);
+  expect(device.store.pending().map((e) => e.id)).toEqual(ids);
+  expect(seen.batches).toEqual([40]);
+
+  // The host's words for them all, in a write that fails: they still wait, and nobody is told.
+  const words = ids.map((id, i) => [id, i === 3 ? "deny" : "ok"] as const);
+  idb.failNextWrite = true;
+  await expect(device.store.settleAll(words)).rejects.toThrow("aborted");
+  expect(device.store.pending().map((e) => e.id)).toEqual(ids);
+  expect(device.store.refused()).toEqual([]);
+  expect(seen.batches).toEqual([40]);
+
+  before = idb.transactions.length;
+  await device.store.settleAll(words);
+  expect(idb.writesSince(before)).toEqual(one);
+  expect(seen).toEqual({ watcher: 2, changed: 80, batches: [40, 40] });
+  expect(device.store.pending()).toEqual([]);
+  expect(device.store.refused().map(({ entry, word }) => [entry.id, word])).toEqual([[ids[3], "deny"]]);
+  await device.fiber.dispose();
+
+  // A store opened on the same database reads how each of them stands.
+  const again = await onIndexedDb("queue");
+  expect(again.store.pending()).toEqual([]);
+  expect(again.store.refused().map(({ entry, word }) => [entry.id, word])).toEqual([[ids[3], "deny"]]);
+  expect(await texts(again)).toHaveLength(39);
+});
+
 test("another page of the device hears of a batch once and reads all of it", async () => {
   vi.stubGlobal("indexedDB", new FakeIndexedDb());
   const one = await onIndexedDb("tabs");

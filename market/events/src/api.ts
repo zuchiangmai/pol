@@ -578,7 +578,7 @@ export function eventsOf(ctx: Ctx): EventsApi {
     },
     async hostNow(e) {
       // Asked before signing up on a host-only address: what the host holds is fetched first, then read.
-      await ctx.city.refresh();
+      await ctx.city.refresh({ force: true });
       await load();
       const x = read?.world.get(e.id);
       return x !== undefined && isHost(x);

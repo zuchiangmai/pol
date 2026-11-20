@@ -348,7 +348,8 @@ export class UpgradeService extends Service {
   private async office(cityDid: string): Promise<Office | undefined> {
     const city = this.own.city();
     if (!city || city.now().did !== cityDid) return undefined;
-    const view = await city.refresh().catch(() => city.now());
+    // Asked of the host now (`force`): what is signed next counts by the office the person holds.
+    const view = await city.refresh({ force: true }).catch(() => city.now());
     const terms = view.terms;
     if (!view.loaded || terms === undefined) return undefined;
     const me = this.me();

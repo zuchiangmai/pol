@@ -50,6 +50,8 @@ export const SYNC = {
   page: 2,
   maxPages: 1_000,
   fetchLimit: 64,
+  deliverLimit: 100,
+  deliverBytes: 512 * 1024,
   live: true,
   liveJitterMs: 0,
   liveQuietMs: 2_000,
@@ -106,11 +108,19 @@ export interface RigOptions {
   readonly storeOnly?: boolean;
   /** The device is in CITY: ctx.city is there. */
   readonly city?: boolean;
+  /** How long ctx.city takes its chain for in line with the host (CityConfig.freshMs); 5 seconds when left out. */
+  readonly freshMs?: number;
   /**
    * Runs as a request reaches the host, which `answer` lets answer: a response
-   * given back is the answer, undefined lets the host answer as usual.
+   * given back is the answer, undefined lets the host answer as usual. `request`
+   * is a copy of what was sent, to read its body from.
    */
-  readonly intercept?: (call: string, url: URL, answer: () => Promise<Response>) => Response | undefined | Promise<Response | undefined>;
+  readonly intercept?: (
+    call: string,
+    url: URL,
+    answer: () => Promise<Response>,
+    request: Request,
+  ) => Response | undefined | Promise<Response | undefined>;
   readonly sync?: Partial<typeof SYNC>;
 }
 
@@ -198,7 +208,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       calls.push(call);
       urls.push(url);
       const answer = (): Promise<Response> => handler(request);
-      return (async () => (await options.intercept?.(call, url, answer)) ?? answer())().then(breakable).then(dressed(request));
+      const sent = options.intercept ? request.clone() : request;
+      return (async () => (await options.intercept?.(call, url, answer, sent)) ?? answer())().then(breakable).then(dressed(request));
     });
     device.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
     device.on("store/db", () => db);
@@ -206,7 +217,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     device.keys.load({ did: ALICE, signer: alice });
     await device.plugin(LinkService, LINK);
     await device.plugin(RecordClient, STORE);
-    if (options.city) await device.plugin(CityService, { city: CITY, label: "本城" });
+    if (options.city) await device.plugin(CityService, { city: CITY, label: "本城", freshMs: options.freshMs ?? 5_000 });
     if (!options.storeOnly) await device.plugin(SyncService, { ...SYNC, ...options.sync });
     return device;
   };

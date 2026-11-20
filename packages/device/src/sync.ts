@@ -45,11 +45,22 @@
 // (specs/record.md). What the host answers settles it: `ok` takes it out of
 // the queue; `busy`, or no answer, leaves it there; any other word marks it
 // refused, for the person to see.
+//
+// What waits goes to the host together: one request carries the records at
+// the front of the queue, in their order, up to `deliverLimit` of them and
+// `deliverBytes` of headers and bodies ("the headers of the records
+// delivered", a list; the host answers a word for each and takes them in the
+// order given). The words of one request are kept in one write and told of
+// once, as a page from the host is. So a queue of thousands (a host that lost
+// records this device took for delivered) goes out in as many steps as it has
+// such batches, and a page that draws from the store draws once for each. A
+// record written alone is a batch of one, answered as it was before.
 
 import { field, fields } from "@pol/boot/config";
 import {
   asHeader,
   Cid,
+  compareRecent,
   DiffRequestError,
   decode,
   diffWithHost,
@@ -106,6 +117,18 @@ export interface SyncConfig {
    * sets they name are compared instead of fetching each record.
    */
   readonly fetchLimit: number;
+  /**
+   * How many waiting records one request gives to the host at most. Their words are kept together and told of
+   * once. After a request that failed as a whole, the next carries half as many; each one that is answered
+   * doubles it again, up to this.
+   */
+  readonly deliverLimit: number;
+  /**
+   * How many bytes of headers and bodies one such request carries at most; a record that is larger alone goes
+   * alone. The default, 512 KiB, is half of what a proxy in front of a host commonly lets through (nginx: 1 MiB)
+   * and a sixteenth of what a pol host takes in one request (8 MiB).
+   */
+  readonly deliverBytes: number;
   /** Listen to the host's stream of new records. */
   readonly live: boolean;
   /**
@@ -247,6 +270,8 @@ export class SyncService extends Service {
     page: field.integer(1, 10_000, 100),
     maxPages: field.integer(1, 1_000_000, 1_000),
     fetchLimit: field.integer(0, 100_000, 64),
+    deliverLimit: field.integer(1, 10_000, 100),
+    deliverBytes: field.integer(1, 1_073_741_824, 512 * 1024),
     live: field.boolean(true),
     liveJitterMs: field.integer(0, 60_000, 250),
     liveQuietMs: field.integer(100, 3_600_000, 45_000),
@@ -271,6 +296,8 @@ export class SyncService extends Service {
     /** Records being fetched by CID now, so that a hint and a comparison that want the same one ask for it once. */
     fetching: new Map<string, Promise<boolean | "none">>(),
     draining: false,
+    /** How many records the next request to the host may carry: `deliverLimit`, or fewer after one that failed as a whole. */
+    lot: 1,
     stopped: false,
     /** No stream is opened before this time: streams that keep ending are opened further and further apart. */
     liveAfter: 0,
@@ -281,6 +308,7 @@ export class SyncService extends Service {
     super(ctx, "sync");
     this.home = ctx;
     this.config = config;
+    this.s.lot = config.deliverLimit;
     ctx.on("link/state", (state, _was, origin) => {
       // A page that keeps several cities has a link for each (zumind 0157); only this one's own counts here.
       if (origin !== undefined && origin !== this.home.link.origin) return;
@@ -622,16 +650,18 @@ export class SyncService extends Service {
       if (err instanceof DiffRequestError) throw new LinkError(wordOfStatus(err.status, true), err.status, err.message);
       throw err;
     }
-    // What the host lacks of what this device took for delivered: it goes to the host again.
-    let queued = false;
+    // What the host lacks of what this device took for delivered goes to the host again: queued together, oldest
+    // first, which is the order the records were signed in and the order a city's governance records follow one
+    // another in (the host takes each only after the one before it).
+    const lacked: Entry[] = [];
     for (const id of diff.have) {
-      const cid = recordCidOfId(id).toString();
-      if (store.entry(cid)?.delivery === undefined) {
-        await store.queue(cid);
-        queued = true;
-      }
+      const e = store.entry(recordCidOfId(id).toString());
+      if (e && e.delivery === undefined) lacked.push(e);
     }
-    if (queued) this.drain();
+    if (lacked.length > 0) {
+      await store.queueAll(lacked.sort((a, b) => compareRecent(b, a)).map((e) => e.id));
+      this.drain();
+    }
     const batch = this.config.fetchLimit;
     if (diff.need.length > batch && (items.length === 0 || batch === 0)) return this.read(run);
     const most = this.config.maxPages * this.config.page;
@@ -973,58 +1003,121 @@ export class SyncService extends Service {
       });
   }
 
+  /**
+   * Gives the host what waits, a batch in a request, until nothing waits or the host cannot take more now. The
+   * words of a request settle its records together: one write, and the device is told once for them all.
+   */
   private async deliverAll(): Promise<void> {
     const store = this.home.store;
     await store.ready();
     for (;;) {
       // In the order they were written, this city's own; another city's records wait for that city's service.
-      const next = store.pending().find((e) => this.carries(e.header.to, true));
-      if (!next || this.s.stopped) return;
-      const word = await this.deliver(next);
-      if (word === "pending") {
-        // The host cannot take it now: everything behind it waits too.
+      const queue = store.pending().filter((e) => this.carries(e.header.to, true));
+      if (queue.length === 0 || this.s.stopped) return;
+      const { batch, blocks } = await this.batchOf(queue);
+      const said = await this.deliver(batch, blocks);
+      let words: readonly (string | undefined)[];
+      if (said instanceof LinkError) {
+        // The request got no answer of the host's. Several records in it: none of them is to blame alone, so none
+        // is settled, and the next request carries half as many. One record in it: the failure is that record's.
+        if (batch.length > 1 && (said.step !== "wait" || said.word === "timeout")) this.s.lot = Math.ceil(batch.length / 2);
+        if (said.step !== "wait" && batch.length > 1) continue;
+        words = [said.step === "wait" ? "pending" : said.word];
+      } else {
+        words = said;
+        this.s.lot = Math.min(this.config.deliverLimit, this.s.lot * 2);
+      }
+      // The host cannot take a record now: it and everything behind it wait, whatever the host said of those. A
+      // record behind the first that the host gave no word for was not looked at: it leads the next request.
+      const stop = words.findIndex((word, i) => word === "pending" || (word === undefined && i > 0));
+      // A host that answers for part of a request gets as much in the next.
+      if (stop > 0 && words[stop] === undefined) this.s.lot = stop;
+      const settled = (stop < 0 ? batch : batch.slice(0, stop)).map((e, i) => ({ e, word: words[i] ?? "bad" }));
+      await store.settleAll(settled.map(({ e, word }) => [e.id, word]));
+      const kept: Header[] = [];
+      for (const { e, word } of settled) {
+        // A write that still waits for this word forgets a refused record itself and says so; one that
+        // had gone on, or was written while the host could not be reached, leaves it for the person.
+        const waiting = this.s.waiting.get(e.id);
+        waiting?.(word);
+        if (word === "ok") kept.push(e.header);
+        else if (!waiting) this.home.emit("sync/refused", e.header, word);
+      }
+      this.delivered(kept);
+      if (settled.length > 0) this.home.emit("sync/status");
+      if (stop >= 0 && words[stop] === "pending") {
         this.release("pending");
         return;
       }
-      await store.settle(next.id, word);
-      // A write that still waits for this word forgets a refused record itself and says so; one that
-      // had gone on, or was written while the host could not be reached, leaves it for the person.
-      const waiting = this.s.waiting.get(next.id);
-      waiting?.(word);
-      if (word === "ok") this.delivered(next.header);
-      else if (!waiting) this.home.emit("sync/refused", next.header, word);
-      this.home.emit("sync/status");
     }
   }
 
-  private async deliver(e: Entry): Promise<string> {
-    const body = await this.home.store.bodyOf(e);
-    const blocks: ValueMap = body && e.header.body ? { [e.header.body.toString()]: body } : {};
+  /**
+   * The records the next request gives to the host, from the front of the queue, with the bodies this device
+   * holds for them: as many as the request may carry (`lot`) and as `deliverBytes` lets through, and at least one.
+   */
+  private async batchOf(queue: readonly Entry[]): Promise<{ batch: Entry[]; blocks: ValueMap }> {
+    const batch: Entry[] = [];
+    const blocks: ValueMap = {};
+    let bytes = 0;
+    for (const e of queue) {
+      if (batch.length >= this.s.lot) break;
+      const body = await this.home.store.bodyOf(e);
+      const id = e.header.body?.toString();
+      // A body two records of the batch name is carried once.
+      const carried = body !== undefined && id !== undefined && !Object.hasOwn(blocks, id);
+      const size = encode(e.header).length + (carried ? encode(body).length : 0);
+      if (batch.length > 0 && bytes + size > this.config.deliverBytes) break;
+      batch.push(e);
+      if (carried) blocks[id] = body;
+      bytes += size;
+    }
+    return { batch, blocks };
+  }
+
+  /**
+   * Gives records to the host in one request (specs/record.md "Delivering"). The host's word for each, in the
+   * order given: "ok", "pending" when the host cannot take it now, its word for refusing it, or undefined when the
+   * answer has none for it. A request that got no answer of the host's gives the LinkError that says why.
+   */
+  private async deliver(batch: readonly Entry[], blocks: ValueMap): Promise<(string | undefined)[] | LinkError> {
+    let answer: Value;
     try {
       const res = await this.home.link.request(
         "/.well-known/zu-recs",
-        { method: "POST", headers: { "content-type": "application/cbor" }, body: encode({ recs: [e.header], blocks }).slice() },
+        {
+          method: "POST",
+          headers: { "content-type": "application/cbor" },
+          body: encode({ recs: batch.map((e) => e.header), blocks }).slice(),
+        },
         // Not tried again here: what is not delivered stays in the queue, and the queue goes on when the link is up.
         { retry: false, always: true },
       );
-      const answer = decode(new Uint8Array(await res.arrayBuffer()));
-      const word = isMap(answer) && isMap(answer.stat) ? answer.stat[recordCid(e.header).toString()] : undefined;
-      if (typeof word !== "string") return "bad";
+      answer = decode(new Uint8Array(await res.arrayBuffer()));
+    } catch (err) {
+      if (!(err instanceof LinkError)) throw err;
+      return err;
+    }
+    const stat = isMap(answer) && isMap(answer.stat) ? answer.stat : {};
+    return batch.map((e) => {
+      const word = stat[e.id];
+      if (typeof word !== "string") return undefined;
       // `want`: the host holds the header and wants a body this device does not have to give. The header is delivered.
       if (word === "want") return "ok";
       // `busy`: "software may deliver it again later".
       return word === "busy" ? "pending" : word;
-    } catch (err) {
-      if (!(err instanceof LinkError)) throw err;
-      return err.step === "wait" ? "pending" : err.word;
-    }
+    });
   }
 
-  /** The host kept a record of this device and may have answered it with records of its own (a city admits a join). */
-  private delivered(header: Header): void {
-    const record: SyncSet = { by: header.by, type: header.type, ...(header.to === undefined ? {} : { to: header.to }) };
+  /**
+   * The host kept records of this device and may have answered them with records of its own (a city admits a
+   * join): each set that holds one of them and no stream watches is compared once more, once for them all.
+   */
+  private delivered(headers: readonly Header[]): void {
+    if (headers.length === 0) return;
+    const records: SyncSet[] = headers.map((h) => ({ by: h.by, type: h.type, ...(h.to === undefined ? {} : { to: h.to }) }));
     for (const run of this.s.runs.values()) {
-      if (run.syncedAt !== undefined && covers(run.set, record) && !this.watched(run.set)) this.rerun(run);
+      if (run.syncedAt !== undefined && !this.watched(run.set) && records.some((record) => covers(run.set, record))) this.rerun(run);
     }
   }
 

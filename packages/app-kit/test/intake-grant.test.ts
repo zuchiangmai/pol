@@ -39,7 +39,7 @@ async function offline(): Promise<Context> {
     probe: "/.well-known/zu-svc",
   });
   await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(CityService, { city: CITY, label: "本城" });
+  await ctx.plugin(CityService, { city: CITY, label: "本城", freshMs: 5_000 });
   device = ctx;
   return ctx;
 }
