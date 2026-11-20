@@ -4,7 +4,7 @@
 
 ## 0.1.98 — 2026-11-21
 
-- 删掉园地的旧视图 `views/garden`（编辑器、访客页、`flows.js` 的十二张拼 HTML 的纸、引导、名字那一行、导入导出、样式）和它的两份测试：园地由 `@pol-market/garden/client` 照 dsh 式画（P4）。`views/garden/index.ts` 只留一项 `garden.read`，什么都不画，是告诉外壳园地画 `/@名字`（外壳的 `readers` 只数旧视图），外壳自己看位置 `shell.person` 有没有人填以后删。没人再用的 `v02/lib/brands.js` 一起删（认平台搬进园地）。语言包不动：它说的句子新的界面照旧说。
+- 删掉园地的旧视图 `views/garden`（编辑器、访客页、`flows.js` 的十二张拼 HTML 的纸、引导、名字那一行、导入导出、样式）和它的两份测试：园地由 `@pol-market/garden/client` 照 dsh 式画（P4）。`views/garden/index.ts` 只留一项 `garden.read`，什么都不画，是告诉外壳园地画 `/@名字`（外壳的 `readers` 只数旧视图），外壳自己看位置 `shell.person` 有没有人填以后删。没人再用的 `v02/lib/brands.js` 一起删（认平台搬进园地）。语言包里只去掉园地没人再说的「请先解锁身份」（`added.json` 和英文、繁体包；园地不再自己先挡「没有身份」），别的句子新的界面照旧说。
 
 ## 0.1.97 — 2026-11-21
 

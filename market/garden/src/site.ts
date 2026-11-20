@@ -20,6 +20,10 @@
 // to the city these are kept here and delivered later, marked pending
 // meanwhile (pol's duty, not the app's: nothing here refuses for want of a
 // network).
+//
+// Nothing here refuses for want of an identity either: a write goes to the
+// store, which asks the person for one first (store/no-identity) and refuses
+// until they have it. Only a resident publishes or takes a name (hosted).
 
 import {
   type AppContext,
@@ -750,7 +754,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const publish = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
-    if (me() === "") throw new Error("请先解锁身份");
     if (!hosted()) throw noHost();
     // The site is at /@name: with no name it would have no address.
     if (handle() === "") throw new Error(NO_NAME);
@@ -985,7 +988,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     },
     async takeName(name) {
       // The first to ask gets the name, and the city's host decides who was first: this record needs its word.
-      if (me() === "") throw new Error("请先解锁身份");
       if (!hosted()) throw noHost();
       if (!SITE_NAME.test(name)) throw new Error("网站名只限小写字母、数字和连字符");
       await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
