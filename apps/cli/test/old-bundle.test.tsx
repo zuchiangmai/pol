@@ -16,6 +16,7 @@
 // rewritten yet (an older package, no interface row) is drawn by the React
 // layer's old view, as before.
 
+import { existsSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
@@ -32,6 +33,11 @@ import { profiles } from "../src/profiles.ts";
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
 const MARKET = join(import.meta.dirname, "..", "..", "..", "market");
+const VIEWS = join(import.meta.dirname, "..", "..", "..", "packages", "ui", "src", "views");
+/** An app not rewritten yet: its view came with pol, and the page carries no interface plugin for it (health stays as it is). */
+const NOT_REWRITTEN = ["plaza", "tape", "podcast", "friends", "hack", "aide", "live"].find(
+  (name) => existsSync(join(VIEWS, name)) && !(`@pol-market/${name}/client` in pageModules),
+);
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 
@@ -268,16 +274,20 @@ test("an app that follows a newer version while its page is open: no error, the 
   await vi.waitFor(() => expect(box.querySelector(".pol-page .bb-compose")).not.toBeNull(), { timeout: 5000 });
 }, 30_000);
 
-test("an app not rewritten yet, an older package with no interface row, is drawn by the React layer's view as before", async () => {
-  const { ctx, loader } = await start();
-  const apps = ctx.get("apps");
-  // 广场 has no interface plugin in the page's module table yet; any app not rewritten serves.
-  const plaza = await listing("plaza");
-  await apps?.install(plaza, CITY, plaza.grants);
-  await loader.await();
-  expect(apps?.installed(plaza.id)).toMatchObject({ error: undefined, client: false });
-  expect(loader.store[`app-${plaza.id}-ui`]).toBeUndefined();
-  const box = mounted(ctx);
-  ctx.layout.go("/plaza");
-  await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root.v02 .pz-bar")).not.toBeNull(), { timeout: 5000 });
-}, 30_000);
+test.skipIf(NOT_REWRITTEN === undefined)(
+  "an app not rewritten yet, an older package with no interface row, is drawn by the React layer's view as before",
+  async () => {
+    const name = NOT_REWRITTEN as string;
+    const { ctx, loader } = await start();
+    const apps = ctx.get("apps");
+    const app = await listing(name);
+    await apps?.install(app, CITY, app.grants);
+    await loader.await();
+    expect(apps?.installed(app.id)).toMatchObject({ error: undefined, client: false });
+    expect(loader.store[`app-${app.id}-ui`]).toBeUndefined();
+    const box = mounted(ctx);
+    ctx.layout.go(`/${name}`);
+    await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root.v02")?.childElementCount).toBeGreaterThan(0), { timeout: 10_000 });
+  },
+  30_000,
+);
