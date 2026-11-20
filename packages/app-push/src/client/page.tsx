@@ -21,6 +21,7 @@ import { BLANK } from "./draft.ts";
 import type { PushProps } from "./face.ts";
 import { Crumb, draftOf, EditForm, NewForm } from "./form.tsx";
 import { AppIcon, Err, Tag } from "./parts.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./push.css";
 
 export type { PushFace, PushProps } from "./face.ts";

@@ -13,6 +13,7 @@ import type { SolaBoardEvent, SolaBoardRead } from "../model.ts";
 import { said } from "./common.tsx";
 import type { SolaProps, T } from "./face.ts";
 import { clock, dayLabel, wall } from "./lib/ev.ts";
+import "@pol/ui-kit/kiln.css";
 import "./sola.css";
 
 /** Whether a zone is named and Intl knows it: an event's zone is what its host wrote. */

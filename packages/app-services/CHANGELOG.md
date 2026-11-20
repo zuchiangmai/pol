@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.9 — 2026-11-21
+
+- 服务一节画设计的 `.btn` 和 `.field` 里的输入框：引入 `@pol/ui-kit/kiln.css`。
+
 ## 0.1.8 — 2026-11-21
 
 - 注释不再指着已删的 `packages/ui/src/views/hall/view.jsx`：放进 `hall.section` 的一节拿到什么，由设置（`packages/app-hall`）的 `HallSectionOwner` 声明。代码不变。

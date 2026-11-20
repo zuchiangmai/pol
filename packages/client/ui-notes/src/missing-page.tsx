@@ -19,6 +19,7 @@ import { appTitle } from "@pol/ui-layout/addresses";
 import { backTitle } from "@pol/ui-layout/back";
 import type { ReactNode } from "react";
 import type { MissingProps } from "./face.ts";
+import "@pol/ui-kit/kiln.css";
 
 export function MissingPage(props: MissingProps): ReactNode {
   const { usePanelInfo, back, go, words, t } = props;

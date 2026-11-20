@@ -20,6 +20,7 @@ import { Person } from "./person.tsx";
 import { ChanBody } from "./sections.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { type TidyApi, TidyFooter } from "./tidy.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./archive.css";
 
 const ID = /^[0-9a-f]{64}$/;

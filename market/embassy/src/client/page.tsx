@@ -25,6 +25,7 @@ import { isSteward } from "./lib/polis.ts";
 import { Card, CityMark, Head, Ico, type IconName } from "./parts.tsx";
 import { type Open, roleOf, Sheets } from "./sheets.tsx";
 import { Grants, Invites, Log, myMotions, People, Pipeline, Profile, Review, Today } from "./work.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./embassy.css";
 
 interface Section {

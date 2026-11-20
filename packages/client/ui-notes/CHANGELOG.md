@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-21
+
+- 日志和找不到的页的按钮是设计的 `.btn`、`.acts`：两页引入 `@pol/ui-kit/kiln.css`。
+
 ## 0.1.1 — 2026-11-21
 
 - 照 dsh 式重写（P2）：日志（`/notes`）和找不到的页（`shell.missing`：找不到这一页、旧版的地址、还没装的旧应用）是只拿 props 的组件（`notes-page.tsx`、`missing-page.tsx`），经 `ctx.slots.register` 登记进 `main`，不再经过渡组件 `@pol/ui/dom-page`，包里没有手写 DOM；豁免表里这个包的一行删掉。

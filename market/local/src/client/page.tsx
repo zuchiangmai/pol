@@ -12,6 +12,7 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ButtonHTMLAttributes, type FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { LocalEntry, LocalPeer } from "../model.ts";
+import "@pol/ui-kit/kiln.css";
 import "./local.css";
 import { MAX_MB, type Nearby, type Sent, type Spot } from "./nearby.ts";
 

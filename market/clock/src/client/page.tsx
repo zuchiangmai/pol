@@ -12,6 +12,7 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { ClockEntry, ClockModel } from "../model.ts";
+import "@pol/ui-kit/kiln.css";
 import "./clock.css";
 import { type Boot, type Check, GROUPS, type Group, type Part, type Probe, spread } from "./perf.ts";
 

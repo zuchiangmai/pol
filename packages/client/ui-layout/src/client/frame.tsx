@@ -21,6 +21,7 @@ import type { EntryProps, Source, SourceHook } from "@pol/ui";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Drawn, PanelInfo } from "../index.ts";
 import { documentTitle } from "../routes.ts";
+import "@pol/ui-kit/kiln.css";
 import "./base.css";
 import "./frame.css";
 

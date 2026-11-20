@@ -27,6 +27,7 @@ import type { EntryProps } from "../dsh.ts";
 import { TreeView } from "../tree/tree-view.tsx";
 import { domain, appTitle as titleOf } from "../words.ts";
 import type { ShellPages, TreePageOptions } from "./shell.ts";
+import "@pol/ui-kit/kiln.css";
 
 const tShell = domain("pol-shell");
 const tId = domain("pol-identity");

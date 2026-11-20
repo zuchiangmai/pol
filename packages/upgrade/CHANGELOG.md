@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.37 — 2026-11-21
+
+- 升级页的按钮是设计的 `.btn`：页面引入 `@pol/ui-kit/kiln.css`。
+
 ## 0.1.36 — 2026-11-21
 
 - 旧城只转 V0.3 里有东西读的（zumind 0168）：治理和身份的旧记录、旧邀请、被删掉的活动、早期现场玩法、议程进度、自己签到、门口网站、旧应用包不再转，留在封存里。改名：`tape/translation`、`tape/speaker`、`tape/turn`、`arc/question`，现场的标记拆成 `live/hide`、`live/answer`。个人索引不带；`me/box` 的格子叫 `people`、`own`。

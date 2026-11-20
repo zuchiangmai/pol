@@ -20,6 +20,7 @@ import { GEO } from "./lib/theatre.ts";
 import { CityMark, Mini, markOf, Tag } from "./parts.tsx";
 import { Settings } from "./sheets.tsx";
 import { Table } from "./table.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./echo.css";
 
 const DAY = 86_400_000;

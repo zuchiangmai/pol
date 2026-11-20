@@ -16,6 +16,7 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Booklet, Met, PassportModel, VisaPage, Wanted } from "../model.ts";
 import { type Book, createBook } from "./book.ts";
+import "@pol/ui-kit/kiln.css";
 import "./passport.css";
 import { CodeSheet, Contents, MetSheet, ScanSheet } from "./sheets.tsx";
 

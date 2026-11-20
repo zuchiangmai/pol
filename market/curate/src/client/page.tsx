@@ -17,6 +17,7 @@ import { binned, type CurateProps, cityEvents, type Kit, reviewed, type T } from
 import { Calendar, Inbox, Trash } from "./lists.tsx";
 import { Log, Places } from "./more.tsx";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./curate.css";
 
 const SECTIONS = (t: T): { readonly key: string; readonly icon: IconName; readonly label: string }[] => [

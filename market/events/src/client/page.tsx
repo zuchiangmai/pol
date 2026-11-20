@@ -22,6 +22,7 @@ import { Home } from "./home.tsx";
 import { CHEVRON, PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
 import { cityOf, curates, type EventsProps, type Kit } from "./kit.ts";
 import { type SheetSpec, Sheets } from "./sheets.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./events.css";
 
 /* pol: an event's id is its ref, <host DID>~<key> (V0.2: a 64-hex fingerprint) */

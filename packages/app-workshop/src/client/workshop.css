@@ -1,5 +1,295 @@
-/* The workshop's page on top of the design's styles it shares with 出品 (apps/web/src/kiln.css). What is
-   pressed is a link or a button, which kiln.css drew as a plain box, so they are drawn as that box was. */
+/* The workshop's page on top of the design's styles it shares with 出品 (@pol/ui-kit kiln.css, which the page imports
+   first). What is pressed is a link or a button, which the design drew as a plain box, so they are drawn as that box was. */
+/* The workshop design's classes only 工坊 draws (they were the shared apps/web kiln.css), in the layer parts as the
+   ones it shares with 出品 are (@pol/ui-kit kiln.css): its own rules below win over them. */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .num {
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .search {
+    flex: 1 1 220px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 0.86rem;
+  }
+  .search svg {
+    width: 15px;
+    height: 15px;
+  }
+  .card .foot {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+  }
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .mark svg {
+    width: 13px;
+    height: 13px;
+  }
+  .mark.default {
+    color: var(--soft-ink);
+    background: var(--soft);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+  .mark.block {
+    color: var(--danger);
+  }
+  .hero .tagline {
+    font-size: 1rem;
+    color: var(--muted);
+  }
+  /* The line that sums up what an app may do, over the rows of it, folded until it is pressed. */
+  .r.sum {
+    cursor: pointer;
+  }
+  .r.sum .who {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    color: var(--accent);
+  }
+  .r.sum .who svg {
+    width: 14px;
+    height: 14px;
+  }
+  .avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--soft);
+    color: var(--soft-ink);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    flex: none;
+  }
+  /* 安装确认 */
+  .confirm {
+    width: min(360px, 100%);
+    background: var(--raised);
+    border-radius: 16px;
+    box-shadow: var(--shadow-3);
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .confirm .head {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .confirm h4 {
+    font-size: 1rem;
+  }
+  .confirm .foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  /* In 应用页's columns a group's heading is also a .cols h5 (@pol/ui-kit kiln.css), which it came after in one sheet:
+     there it weighs more, so it wins whichever sheet arrives first. */
+  .group h5,
+  .cols .group h5 {
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+  .item {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 14px;
+    align-items: center;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .item b {
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+  .item .sub {
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .item > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .item .end {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+  .item .end svg {
+    width: 14px;
+    height: 14px;
+  }
+  .switch {
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: var(--accent);
+    position: relative;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--raised);
+    box-shadow: var(--shadow-1);
+  }
+  .switch.off {
+    background: var(--line);
+  }
+  .switch.off::after {
+    right: auto;
+    left: 3px;
+  }
+  .pop {
+    background: var(--raised);
+    border-radius: 14px;
+    box-shadow: var(--shadow-2);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+  }
+  .pop .h {
+    font-size: 0.7rem;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    padding: 8px 10px 4px;
+  }
+  .pop .o {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    font-size: 0.88rem;
+  }
+  .pop .o.on {
+    background: var(--soft);
+    color: var(--soft-ink);
+    font-weight: 600;
+  }
+  .pop .o .end {
+    margin-left: auto;
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .pop .o svg {
+    width: 15px;
+    height: 15px;
+  }
+  .pop .o .chk {
+    margin-left: 8px;
+  }
+  .pop hr {
+    border: none;
+    border-top: 1px solid var(--line);
+    margin: 6px 4px;
+  }
+  .pop .field {
+    margin: 4px 6px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--bg);
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  @media (max-width: 640px) {
+    /* On a phone the app's buttons stand on a line of their own: the main one first, the coordinator's menu last. */
+    .hero .acts .more {
+      order: 1;
+    }
+    /* On a phone the install card (and the one to agree to an update) opens over the page at the bottom of the screen,
+       as the design's dialog does: drawn in place, under a tall header, it opened below the fold and the tap on
+       安装 seemed to do nothing. */
+    .confirm {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      width: auto;
+      max-height: 75vh;
+      overflow-y: auto;
+      z-index: 40;
+    }
+  }
+  /* What the pages add to the design: real inputs inside its static shapes. */
+  .search input {
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    flex: 1;
+    outline: none;
+    min-width: 0;
+  }
+  .mark svg {
+    width: 14px;
+    height: 14px;
+  }
+  /* The app page's left column: 介绍, 更新记录, each its own block, as the design spaces them. */
+  .cols > .main {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    min-width: 0;
+  }
+  .avatar .sigil {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+  }
+  .switch.locked {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  /* The install card opens under the 安装 button that asked for it, on the right. */
+  .hero + .confirm {
+    margin-inline-start: auto;
+  }
+}
 
 /* The tabs are links to their addresses; the span inside is drawn as before. */
 .seg a {

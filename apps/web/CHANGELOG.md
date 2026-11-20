@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.67 — 2026-11-21
+
+- 删掉 `src/kiln.css`：几个包共用的设计类在 `@pol/ui-kit/kiln.css`，只有工坊、出品画的在它们自己的样式里，没人画的（截图条、选择框、样例的设置页和选择行、`.count`、`.tag.gray`/`.yellow`、`.item.fold`、`textarea.code`、`.top h1`，和被 `style.css` 的同名规则盖住的 `.ok`）删掉；`index.html` 少一张样式表。
+
 ## 0.6.66 — 2026-11-21
 
 - `kiln.css`、`style.css` 里给普通元素的底样式搬进 `@pol/ui-layout` 的 `base.css`。

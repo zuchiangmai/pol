@@ -5,6 +5,7 @@
 
 import { Icon } from "@pol/ui/tree";
 import type { CSSProperties, ReactNode } from "react";
+import "@pol/ui-kit/kiln.css";
 import "./upgrade.css";
 
 export interface PageProps {

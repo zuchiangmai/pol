@@ -23,6 +23,7 @@ import type { LiveProps, T } from "./face.ts";
 import { going, isHost, listed, moderates, over } from "./lib/ev.ts";
 import { slotClass } from "./lib/seats.ts";
 import { Back, Mini, Off, type Run, runner, Seats, Slip } from "./parts.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./live.css";
 
 // pol: an event's id is its ref (<host DID>~<key>), not V0.2's 64-hex fingerprint.

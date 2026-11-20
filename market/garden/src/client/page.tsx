@@ -11,6 +11,7 @@ import { pageOf } from "./lib/blocks.ts";
 import { Choose, Person, StartEditing, viewOf } from "./mine.tsx";
 import { Gate, noHost, Sheets } from "./sheets.tsx";
 import { Upload } from "./upload.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./read.css";
 import "./themes.css";
 import "./garden.css";

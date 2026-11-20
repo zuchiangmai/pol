@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.4 — 2026-11-21
+
+- 城的面板里的按钮和标签是设计的 `.btn`、`.chip`：界面引入 `@pol/ui-kit/kiln.css`。
+
 ## 0.1.3 — 2026-11-21
 
 - 照 dsh 式重写（P2「城的面板和状态」）。对象层：模型 `src/state.ts` 把 `sync/status`、`link/state`、`ctx.places`、本人在城里的身份、搜城、入城申请折成两个源（`mark`：城名旁的字、顶栏下那条线、参观或待准入；`sheet`：城的面板）和面板的动作（去一座城、移除、按名字或网址找、前往、申请加入）；快照没变就不通知，没变的部分保持同一个引用（`sync/status` 每秒来很多次）。类型在 `src/model.ts`，只装类型，`@pol/ui` 的类型检查也读它。`status.ts` 只剩纯函数（`wordOf`、`clockOf`、`noteOf`、`lineOf`）。

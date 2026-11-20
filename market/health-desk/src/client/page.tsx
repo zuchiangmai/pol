@@ -13,6 +13,7 @@ import { Bar, Note } from "./parts.tsx";
 import { StaffScreen } from "./staff.tsx";
 import { SubmitScreen } from "./submit-form.tsx";
 import { failText } from "./text.ts";
+import "@pol/ui-kit/kiln.css";
 import "./health-desk.css";
 
 export function DeskPage(p: DeskProps): ReactNode {

@@ -16,6 +16,7 @@
 
 import type { ReactNode } from "react";
 import { Icon } from "./figures.tsx";
+import "./kiln.css";
 import "./page-bar.css";
 
 export interface PageBarProps {

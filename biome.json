@@ -14,7 +14,6 @@
       "!apps/web/public/market",
       "!apps/web/public/near",
       "!apps/web/design",
-      "!apps/web/src/kiln.css",
       "!packages/ui/src/**/*.css",
       "!packages/client/ui-kit/src/**/*.css",
       "!market/*/src/client/**/*.css",

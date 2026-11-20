@@ -17,6 +17,7 @@ import type { LogImport, LogRecord, LogStats } from "../model.ts";
 import { type Dump, type LogProps, PAGE } from "./face.ts";
 import { jsonNodes } from "./json.tsx";
 import { type Choice, CopySheet, type Line, LinesSheet, MenuSheet, PasteSheet } from "./sheets.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./log.css";
 
 export type { LogFace, LogProps } from "./face.ts";

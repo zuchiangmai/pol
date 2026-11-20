@@ -17,6 +17,7 @@ import type { UiCityService } from "../index.ts";
 import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords } from "../model.ts";
 import { CityBar, CityButton, CityLine } from "./bar.tsx";
 import { CitySheetView } from "./sheet.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./city.css";
 
 export const inject = ["slots", "layout", "uiCity"];

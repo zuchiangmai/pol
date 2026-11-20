@@ -14,6 +14,7 @@
 import type { MainProps, Source } from "@pol/ui";
 import { type CSSProperties, type FormEvent, type ReactNode, useState } from "react";
 import type { ServiceRow, ServiceSource, Services, ServicesModel, SourceCard, SourceKey } from "../model.ts";
+import "@pol/ui-kit/kiln.css";
 import "./services.css";
 
 /** What the section's registration hands it (index.ts): the table, and the three actions. */

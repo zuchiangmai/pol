@@ -25,6 +25,7 @@ import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
 import { markClass, markColors, markIcon } from "../mark.ts";
 import { hasTile, tileFor, tileMarks } from "../tiles.ts";
+import "@pol/ui-kit/kiln.css";
 import "./desk.css";
 
 /** One domain's words, as the locale binds it: a source sentence in, the person's words out. */

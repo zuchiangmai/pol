@@ -1,5 +1,9 @@
 # 策展
 
+## 0.1.14 — 2026-11-21
+
+- 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。
+
 ## 0.1.13 — 2026-11-21
 
 - 测试 `test/client.test.tsx` 读磁贴上的数改经 `ui.tile("curate")`：`@pol/ui` 把 `signals()` 换成了按应用名的源（根上的 `useTile`）。应用本身不变。

@@ -23,6 +23,7 @@ import { type HallCity, type HallSectionOwner, HOME } from "../model.ts";
 import { Data } from "./data.tsx";
 import type { HallProps, T } from "./kit.ts";
 import { Lang } from "./lang.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./hall.css";
 
 type Words = HallProps["words"];

@@ -25,6 +25,7 @@ import { addressOf, inWorkshop, pageOf, placeOf } from "./address.ts";
 import { AppIcon, Crumb, Err, type Parts, useLabel, useMayUse, useMissing, useWorkshopOf, type WorkshopProps } from "./parts.tsx";
 import { Rows, Services, UpdateCard, usesAny } from "./rows.tsx";
 import { ago, partSummary, pluginName, serviceTitle, spaced, summaryOf, titleOf } from "./words.tsx";
+import "@pol/ui-kit/kiln.css";
 import "./workshop.css";
 
 export type { WorkshopFace, WorkshopProps } from "./parts.tsx";

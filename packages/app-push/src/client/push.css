@@ -1,6 +1,33 @@
-/* 出品's page (apps/web/design/push-ui.html), on top of the workshop's styles (apps/web/src/kiln.css, which the
-   page still loads for both): only what the design adds or draws differently, under .push. Imported by the page
-   (page.tsx), so it is loaded with 出品's interface plugin. */
+/* 出品's page (apps/web/design/push-ui.html), on top of the workshop design's styles it shares with 工坊 (@pol/ui-kit
+   kiln.css, which the page imports first): only what the design adds or draws differently, under .push. Imported by
+   the page (page.tsx), so it is loaded with 出品's interface plugin. */
+/* The workshop design's classes only 出品 draws (they were the shared apps/web kiln.css), in the layer parts as the
+   ones it shares with 工坊 are (@pol/ui-kit kiln.css): its own rules below win over them. */
+@layer tokens, base, v02, parts;
+
+@layer parts {
+  .chips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .fact .v.mono {
+    font-family: var(--mono);
+    font-weight: 400;
+    font-size: 0.82rem;
+  }
+  .state {
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  .state.ok {
+    color: var(--ok);
+  }
+  .state.bad {
+    color: var(--danger);
+  }
+}
+
 .push {
   --ok-bg: #e6f0e4;
   --bad-bg: #f8e4e0;
