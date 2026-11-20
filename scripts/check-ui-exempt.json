@@ -72,16 +72,6 @@
     "why": "V0.2 的共用库：download 在框里时用 os.sheet 摆出内容让人复制；随部件库搬进 ui-kit（P1）时改成 Sheet"
   },
   {
-    "file": "packages/ui/src/views/aide/",
-    "rule": "imperative-dom",
-    "why": "助手的视图还没迁（P4 第三批）"
-  },
-  {
-    "file": "packages/ui/src/views/aide/",
-    "rule": "inner-html",
-    "why": "助手的视图还没迁（P4 第三批）"
-  },
-  {
     "file": "packages/ui/src/views/health/",
     "rule": "dangerous-html",
     "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"

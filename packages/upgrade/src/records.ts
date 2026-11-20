@@ -347,7 +347,6 @@ export function asBodyFromBefore(body: ValueMap | undefined): { type: string; bo
 
 /** V0.2's apps that came over with pol (market/<name>, the same names), by V0.2 id. */
 export const POL_APPS: readonly string[] = [
-  "aide",
   "archive",
   "bulletin",
   "clock",

@@ -31,7 +31,6 @@ export type Lead =
 
 /** The apps V0.2 had at a path of their own (/events/…), by that name, with what people call them; pol's are in market/. */
 export const V02_APPS: ReadonlyMap<string, string> = new Map([
-  ["aide", "助手"],
   ["archive", "档案馆"],
   ["bulletin", "布告栏"],
   ["clock", "水钟"],
