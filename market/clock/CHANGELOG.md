@@ -1,5 +1,9 @@
 # 水钟
 
+## 0.1.6 — 2026-11-20
+
+- 「详细」和「数据」不再折叠，平铺成两节；导出、清空改成 `type="button"` 的按钮；`Chevron` 从 `@pol/ui-kit/chevron` 引，`fmt`、`PAGE_VERSION` 从 `@pol/ui/helpers` 引。
+
 ## 0.1.5 — 2026-11-20
 
 - 照 dsh 式重写成两面的包：模型（`src/log.ts`）和界面插件（`src/client/`：记这一次打开、测网络、导出、复制都在 `apply` 里，弹纸用部件库的 `Sheet`）；测量从 V0.2 的 `perf.js` 搬进 `src/client/perf.ts`；删掉 `definePage` 数据页和 `clock/open`（P0b，zumind 0160）。

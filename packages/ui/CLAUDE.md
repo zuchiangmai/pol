@@ -3,5 +3,5 @@
 - 全仓库只有这里 `import` dsh 的包（`@deepseek-ai/dsh-client-*`），`useSyncExternalStore` 也只在这里。`npm run check:ui` 会查（`dsh-import`、`sync-store`）。
 - `src/views/` 和 `src/v02/` 是旧写法（`src/v02/ui/` 只转 `@pol/ui-kit` 的出口）：组件收 `{ os, api }`、`useTick`、`os.sheet(html)`、`.jsx`。不要照着写，也不要往 `src/views/` 加新视图；它们在 `scripts/check-ui-exempt.json` 里等着迁，那张表只许减。
 - 新的应用界面写在应用自己的包里（`market/<应用>/src/client/`），登记进 `main`。样板：`market/bulletin`、`market/clock` 的 `src/client/`。
-- 界面插件从这里拿的：类型从 `@pol/ui`（`MainProps`、`Source`），`Chevron`、`fmt`、`withSaid` 从 `@pol/ui/kit`，测试用的从 `@pol/ui/testing`；部件从 `@pol/ui-kit`。
+- 界面插件从这里拿的：类型从 `@pol/ui`（`MainProps`、`Source`），`fmt`、`withSaid` 从 `@pol/ui/helpers`，测试用的从 `@pol/ui/testing`；部件从 `@pol/ui-kit`。
 - 写法说明是本目录的 `README.md`，规矩是 `docs/前端质量标准.md`。

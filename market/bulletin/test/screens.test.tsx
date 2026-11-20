@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 //
-// 布告栏's page draws each screen as V0.2's view drew it: the HTML kept in
-// screens/ was taken from that view under the made-up data in screens/data.ts
-// (before it was rewritten), and the page, given the same data as sources,
-// draws the same HTML.
+// 布告栏's page draws each screen as kept in screens/, under the made-up data
+// in screens/data.ts given as sources: a change to how a screen looks shows
+// here, and its kept HTML is changed with it, on purpose.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -87,7 +86,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 };
 
 for (const [name, draw] of Object.entries(SCREENS)) {
-  test(`布告栏's screen ${name} is V0.2's`, async () => {
+  test(`布告栏's screen ${name} is as kept`, async () => {
     expect(await draw()).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
   });
 }

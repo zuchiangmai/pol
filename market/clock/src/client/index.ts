@@ -7,19 +7,18 @@
 // download, the clipboard. The page is given them as a source (`probing`) and
 // actions, and draws.
 //
-// What is pol's, not V0.2's:
 // - This opening is measured once the plugin is up, which is once the app is
-//   up, at each opening of the page: V0.2 measured each opening as the clock
-//   came up. One page is counted once (the app knows the openings it was given).
+//   up, at each opening of the page. One page is counted once (the app knows
+//   the openings it was given).
 // - The build is the version of the page (@pol/ui's), the revision its language
 //   packs are cached by.
 // - The network test asks pol's page and host: the round trip is
 //   /.well-known/pol-city (the host's smallest answer), the bulletin board is
-//   the city's notice/post records from /.well-known/zu-recs (V0.2: /hub/ev:board).
+//   the city's notice/post records from /.well-known/zu-recs.
 
 import { cell } from "@pol/app-kit";
 import type { CityService } from "@pol/device";
-import { PAGE_VERSION } from "@pol/ui/kit";
+import { PAGE_VERSION } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { ClockEntry, ClockModel } from "../model.ts";
 import { type ClockFace, ClockPage, type Dump } from "./page.tsx";

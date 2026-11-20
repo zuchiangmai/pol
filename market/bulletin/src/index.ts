@@ -14,7 +14,7 @@ export const name = "bulletin";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["notice/post"] } };
 
-// V0.2's board writes a notice as its text alone; one written with a title (pol's earlier page) shows it above the text.
+// A notice is its text; one written with a title (by the city's earlier software) shows it above the text.
 const NoticeBody = s.object({ title: s.optional(s.text(80)), text: s.string(4000), pinned: s.optional(s.boolean()) });
 export type Notice = Infer<typeof NoticeBody>;
 export const Notices = record("notice/post", NoticeBody);

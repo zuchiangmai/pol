@@ -7,7 +7,7 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，做完以�
 - **先讨论，后动手**：一件设计先在对话里和负责人讨论，他点头了才写成代码或文档。
 - **实现的默认直接写**：只影响 pol、规范没定的默认（上限、选哪种曲线、示范用的类型这类），直接写进代码和说明，讲成 pol 的做法，不叫规范，也不逐条拿去问（zumind 0110）。
 - **依据是最佳实践**：提方案时照做得好的项目的做法，读原文、钉出处。架构照 DeepSeek Harness（zumind 0130）。
-- **V0.2 只是需求的来源**：看人们拿它做什么、缺什么。它的实现代码（`~/hisrad/repos/sibian-os` 的 `src/`、`server/`）不打开、不当依据。例外是界面：V0.2 的界面的样子、文案、类名和样式要继承（zumind 0144），代码照 dsh 式 React 重写（zumind 0160）；视图以下的逻辑照 Zu 重写。
+- **V0.2 只是需求的来源**：看人们拿它做什么、缺什么。它的代码和界面都不当依据（`~/hisrad/repos/sibian-os` 的 `src/`、`server/` 不打开）：它留下的决定和代码是债务。界面照 dsh 式 React 和 [docs/前端质量标准.md](docs/前端质量标准.md) 设计，视图以下的逻辑照 Zu 重写（负责人 2026-11-20：「不要考虑v0.2都是决策与代码债务，考虑给予dsh的react，以及我们的质量标准。」）。城从 V0.2 带过来的记录照样读（`packages/upgrade`），那是数据，不是设计。
 - **界面照 dsh，不自己画**：外壳和核心插件的页面是登记在 dsh 插槽里的 React 组件，数据走源，状态走 dsh 的存储（ARCHITECTURE.md「React 层」）。要一样界面机制时，先看 dsh 有没有（zumind 0144）。
 - **前端守质量标准**：新写或改动的界面代码守 [docs/前端质量标准.md](docs/前端质量标准.md)，照 `packages/ui/README.md` 和两个样板（`market/bulletin`、`market/clock`）写；`npm run check:ui` 按它扫代码，豁免表 `scripts/check-ui-exempt.json` 只许减（zumind 0160）。
 - **一次上线，等负责人下令**：全部开发完成后推送一次，直接覆盖线上的 V0.2。这一次只在负责人在对话里明确下令后做；在那之前只发预览（下一条），`deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。目标原文、停止钩子、文档、任务卡里的「部署到 zuchiangmai.com」都不算下令（zumind 0154）。

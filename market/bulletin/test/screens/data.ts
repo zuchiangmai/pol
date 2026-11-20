@@ -1,7 +1,5 @@
-// The one set of made-up data 布告栏's screens are drawn with, before the view
-// was rewritten (V0.2's view, packages/ui/src/views/bulletin) and after
-// (src/client): each screen's HTML is kept in this folder, and the rewritten
-// view must draw the same. Times are UTC; the tests that draw these run with
+// The one set of made-up data 布告栏's screens are drawn with: each
+// screen's HTML is kept in this folder. Times are UTC; the tests that draw these run with
 // TZ=UTC and the source words (zh-Hans).
 
 export const CITY = { id: "did:zu:city", name: "测试城" } as const;

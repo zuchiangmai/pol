@@ -1,7 +1,5 @@
-// The one set of made-up data 水钟's screens are drawn with, before the view
-// was rewritten (V0.2's view, packages/ui/src/views/clock) and after
-// (src/client): each screen's HTML is kept in this folder, and the rewritten
-// view must draw the same. A page opening is given as the browser's raw
+// The one set of made-up data 水钟's screens are drawn with: each
+// screen's HTML is kept in this folder. A page opening is given as the browser's raw
 // measures; the tests sum each one up as the clock does. Times are UTC; the
 // tests run with TZ=UTC and the source words (zh-Hans).
 

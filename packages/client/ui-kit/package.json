@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "pol's widget library: V0.2's eighteen widgets on Radix with their styles and design tokens, the mark of a record not sent yet, and the icon, QR code and sigil the kernel draws. One module per widget, so a page loads only the styles of what it uses.",
@@ -11,6 +11,7 @@
     "./bulk-bar": "./src/bulk-bar.tsx",
     "./button": "./src/button.tsx",
     "./calendar": "./src/calendar.tsx",
+    "./chevron": "./src/chevron.tsx",
     "./combobox": "./src/combobox.tsx",
     "./date-picker": "./src/date-picker.tsx",
     "./field": "./src/field.tsx",

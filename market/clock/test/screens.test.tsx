@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 //
-// 水钟's page draws each screen as V0.2's view drew it: the HTML kept in
-// screens/ was taken from that view under the made-up data in screens/data.ts
-// (before it was rewritten), and the page, given the same data as sources,
-// draws the same HTML. The two sheets were V0.2's HTML handed to its sheet;
-// they are the parts library's Sheet now (its frame, its title), with V0.2's
-// words, buttons and classes inside: those are held to what V0.2 said.
+// 水钟's page draws each screen as kept in screens/, under the made-up data
+// in screens/data.ts given as sources: a change to how a screen looks shows
+// here, and its kept HTML is changed with it, on purpose. The two sheets are
+// the parts library's Sheet (its frame, its title): of them, the words and the
+// buttons are held to what is kept.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -76,30 +75,30 @@ const page = async (list: readonly ClockEntry[], options?: { probing?: boolean }
   return html;
 };
 
-test("水钟's screen empty is V0.2's", async () => {
+test("水钟's screen empty is as kept", async () => {
   expect(await page([])).toBe(kept("empty"));
 });
 
-test("水钟's screen one is V0.2's", async () => {
+test("水钟's screen one is as kept", async () => {
   expect(await page([third as ClockEntry])).toBe(kept("one"));
 });
 
-test("水钟's screen full is V0.2's", async () => {
+test("水钟's screen full is as kept", async () => {
   expect(await page(ALL)).toBe(kept("full"));
 });
 
-test("水钟's screen probing is V0.2's", async () => {
+test("水钟's screen probing is as kept", async () => {
   expect(await page(ALL, { probing: true })).toBe(kept("probing"));
 });
 
-/** The text of what V0.2 handed its sheet, and of the sheet now: the words and the buttons, in order. */
+/** The text of a sheet: the words and the buttons, in order. */
 const textOf = (html: string): string => {
   const box = document.createElement("div");
   box.innerHTML = html;
   return (box.textContent ?? "").replace(/\s+/g, "");
 };
 
-test("清空 asks on a sheet, with V0.2's words and buttons, and clears only on 清空", async () => {
+test("清空 asks on a sheet, with the words and buttons kept, and clears only on 清空", async () => {
   const { box, asked } = await draw(ALL);
   await act(async () => (box.querySelector(".ck-data .danger") as HTMLElement).click());
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;
@@ -116,7 +115,7 @@ test("清空 asks on a sheet, with V0.2's words and buttons, and clears only on 
   expect(document.querySelector(".ui-sheet")).toBeNull();
 });
 
-test("in a frame the export is shown on a sheet to copy, as V0.2 showed it", async () => {
+test("in a frame the export is shown on a sheet to copy", async () => {
   const { box } = await draw([third as ClockEntry], { framed: true });
   await act(async () => (box.querySelector(".ck-data .link") as HTMLElement).click());
   const sheet = document.querySelector(".ui-sheet") as HTMLElement;

@@ -1,5 +1,4 @@
-// 布告栏's page, V0.2's board (sibian-os src/apps/bulletin/view.jsx) drawn
-// as it was: three counts and today's events at the top, the open residency
+// 布告栏's page: three counts and today's events at the top, the open residency
 // programmes, and below them the coordinators' notices, one sheet each,
 // newest first. A coordinator also has a box to write in and a 撤回 on each
 // sheet, asked once more before it is done. One thing is pol's: a notice the
@@ -13,7 +12,8 @@
 // actions, and `t` for 布告栏's words.
 
 import type { MainProps, Source } from "@pol/ui";
-import { Chevron, fmt } from "@pol/ui/kit";
+import { fmt } from "@pol/ui/helpers";
+import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type Board, type BoardCity, type BoardNotice, type BoardProgram, type BulletinModel, NOTICE_MAX } from "../model.ts";

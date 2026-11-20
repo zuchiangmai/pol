@@ -5,7 +5,7 @@
 // in `main` once the root has declared it; when the app unloads, the model
 // goes, this plugin stops, and the registration with it.
 
-import { withSaid } from "@pol/ui/kit";
+import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { type BulletinFace, BulletinPage } from "./page.tsx";
 

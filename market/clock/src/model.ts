@@ -12,11 +12,11 @@ declare module "cordis" {
   }
 }
 
-/** The most measurements kept (V0.2's KEEP). */
+/** The most measurements kept. */
 export const CLOCK_KEEP = 400;
 
 /**
- * One measurement, in V0.2's shape (client/perf.ts): a page opening ("boot") or a network test ("probe"). The app
+ * One measurement, as client/perf.ts sums it up: a page opening ("boot") or a network test ("probe"). The app
  * keeps it as it was given and reads no further than `kind` and `at`.
  */
 export interface ClockEntry {

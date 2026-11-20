@@ -7,7 +7,8 @@
    The two sheets (清空 asks first; a file the page may not download is shown to copy) are the parts library's Sheet. */
 
 import type { MainProps, Source } from "@pol/ui";
-import { Chevron, fmt } from "@pol/ui/kit";
+import { fmt } from "@pol/ui/helpers";
+import { Chevron } from "@pol/ui-kit/chevron";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { ClockEntry, ClockModel } from "../model.ts";
@@ -232,16 +233,16 @@ function Device({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   );
 }
 
-/* pol: what a developer reads, under one fold: this opening's timeline and budget marks, its requests, the device */
+/* What a developer reads, laid out flat: this opening's timeline and budget marks, its requests, the device */
 function More({ r, t }: { readonly r: Boot; readonly t: T }): ReactNode {
   return (
-    <details className="ck-fold ck-more">
-      <summary>{t("详细")}</summary>
+    <section className="ck-past ck-more">
+      <h2>{t("详细")}</h2>
       <Timeline r={r} t={t} />
       <Checks budget={r.budget} t={t} />
       <Requests r={r} t={t} />
       <Device r={r} t={t} />
-    </details>
+    </section>
   );
 }
 
@@ -376,24 +377,20 @@ export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, expo
         ) : null}
 
         {list.length ? (
-          <details className="ck-fold ck-data">
-            <summary>{t("数据")}</summary>
-            {/* V0.2's markup, kept as it was: no form around these, so a button with no type does nothing more */}
+          <section className="ck-past ck-data">
+            <h2>{t("数据")}</h2>
             <div className="links">
-              {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above) */}
-              <button className="link" onClick={() => setDump(exportJson())}>
+              <button type="button" className="link" onClick={() => setDump(exportJson())}>
                 JSON
               </button>
-              {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above) */}
-              <button className="link" onClick={() => setDump(exportCsv())}>
+              <button type="button" className="link" onClick={() => setDump(exportCsv())}>
                 CSV
               </button>
-              {/* biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above) */}
-              <button className="link danger" onClick={() => setAsking(true)}>
+              <button type="button" className="link danger" onClick={() => setAsking(true)}>
                 {t("清空")}
               </button>
             </div>
-          </details>
+          </section>
         ) : null}
       </div>
       <Clear open={asking} onOpenChange={setAsking} clear={clear} t={t} />
@@ -402,7 +399,7 @@ export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, expo
   );
 }
 
-/** 清空 asks first (V0.2's sheet, word for word): the measures go only on 清空. */
+/** 清空 asks first: the measures go only on 清空. */
 function Clear({
   open,
   onOpenChange,
@@ -440,7 +437,7 @@ function Clear({
   );
 }
 
-/** A file the page may not download (it is in a frame), shown to copy (V0.2's lib/ui.js download, word for word: its words are the shared ones). */
+/** A file the page may not download (it is in a frame), shown to copy (its words are the shared ones). */
 function Copy({
   dump,
   onClose,
@@ -489,7 +486,7 @@ function Copy({
         </div>
       }
     >
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: V0.2's markup, kept: a long text that scrolls, reached by keyboard */}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text that scrolls is reached by keyboard */}
       <pre ref={pre} className="dump" tabIndex={0}>
         {dump?.text}
       </pre>

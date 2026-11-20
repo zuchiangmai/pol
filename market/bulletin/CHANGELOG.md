@@ -1,5 +1,9 @@
 # 布告栏
 
+## 0.1.9 — 2026-11-20
+
+- `Chevron` 从 `@pol/ui-kit/chevron` 引，`fmt`、`withSaid` 从 `@pol/ui/helpers` 引；注释只写布告栏自己做什么，不再对照 V0.2。
+
 ## 0.1.8 — 2026-11-20
 
 - 照 dsh 式重写成两面的包：模型（`src/board.ts`，源加动作，重读只读本机）和界面插件（`src/client/`，登记进 `main`）；画出来的每一屏和 V0.2 的视图逐字一样；删掉 `definePage` 数据页（P0b，zumind 0160）。

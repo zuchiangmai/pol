@@ -1,10 +1,9 @@
-// When an event starts, as 活动 writes it (V0.2's events library, which
-// 布告栏's view took it from): the wall time in the event's own zone, the time
+// When an event starts, as 活动 writes it: the wall time in the event's own zone, the time
 // of day as the person's language writes it (19:30, 下午7:30, 7:30 PM), and
 // the zone after it when the device's differs at that moment. An event with
 // no zone, or one Intl does not know, is drawn in the device's.
 
-import { fmt } from "@pol/ui/kit";
+import { fmt } from "@pol/ui/helpers";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 
 interface Wall {

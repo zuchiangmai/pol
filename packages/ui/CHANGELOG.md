@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.75 — 2026-11-20
+
+- `@pol/ui/kit` 改名 `@pol/ui/helpers`（`fmt`、`withSaid`、`PAGE_VERSION`）；`Chevron` 搬到 `@pol/ui-kit/chevron`。README 和质量标准改成：界面照 dsh 式 React 和质量标准设计，V0.2 不当依据（负责人 2026-11-20）。
+
 ## 0.1.74 — 2026-11-20
 
 - 根上声明 dsh 的 `main` 和 `shell.overlay`，先画 `main` 里应用自己的页面，没有再画旧视图；`provideRoot` 给每个组件标准钩子（`useMe`、`useCity`、`useApps`、`useLink`、`useName`、`useFile`、`toast`；`go` 是 ui-layout 的）；模型的 `tile` 放上磁贴；名字改用 `ctx.names`；`locale` 的 `t` 找不到时查共用的 `os` 域；新出口 `@pol/ui/kit`、`@pol/ui/testing`；`MainProps`；布告栏、水钟的旧视图和 `perf.js` 删掉；写法说明改写成「写一个 dsh 式的应用」（P0b）。

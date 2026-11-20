@@ -53,14 +53,7 @@
 .ck-checks li.bad { background: color-mix(in srgb, var(--ck-bad) 12%, transparent); color: var(--ck-bad); }
 .ck-checks li.bad::before { opacity: 1; }
 
-/* 折着的细节 */
-.ck-fold { border-top: 1px solid var(--line); padding-top: 10px; }
-.ck-fold summary { cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; list-style: none; }
-.ck-fold summary::-webkit-details-marker { display: none; }
-.ck-fold summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: transform .15s; }
-.ck-fold[open] summary::after { transform: rotate(90deg); }
-/* pol: 「详细」 holds the timeline, the budget marks, the requests and the device, one part under another */
-.ck-more[open] > summary { margin-bottom: 12px; }
+/* 「详细」: the timeline, the budget marks, the requests and the device, one part under another */
 .ck-more > * + * { margin-top: 14px; }
 .ck-part h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 600; }
 .ck-part h3 span { color: var(--muted); font: 500 12.5px var(--ck-mono); }
@@ -106,8 +99,7 @@
 .ck-data .links { margin-top: 10px; display: flex; gap: 18px; }
 .ck-data .danger { color: var(--ck-bad); }
 
-/* pol: with the details folded, this opening is a few lines; wide, the page stays one column, 720px, centred, so no
-   side is left empty. The header still runs edge to edge. */
+/* Wide, the page stays one column, 720px, centred, so no side is left empty. The header still runs edge to edge. */
 @container app (min-width: 820px) {
   .ck { grid-template-columns: minmax(0, 720px); justify-content: center; padding-left: 28px; padding-right: 28px; }
   .ck-head { margin: 0 calc((720px - 100cqi) / 2); padding-left: calc((100cqi - 720px) / 2); padding-right: calc((100cqi - 720px) / 2); }

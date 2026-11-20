@@ -15,7 +15,7 @@ import { type Board, type BoardDay, type BoardNotice, type BulletinModel, NOTICE
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
-/** A notice as 布告栏 keeps it. V0.2's board writes only the text. */
+/** A notice as 布告栏 keeps it. The board writes only the text. */
 export interface NoticeBody {
   readonly title?: string | undefined;
   readonly text: string;
@@ -31,7 +31,7 @@ export function dayOf(now: number, zone: number): readonly [from: number, to: nu
   return [from, from + DAY];
 }
 
-/** The text V0.2's board shows for a notice: the title, when it has one, on a line above the text. */
+/** The text the board shows for a notice: the title, when it has one, on a line above the text. */
 export function textOf(body: NoticeBody): string {
   return [body.title ?? "", body.text].filter((part) => part.trim() !== "").join("\n");
 }

@@ -12,7 +12,7 @@ declare module "cordis" {
   }
 }
 
-/** The longest notice, in code points (V0.2's NOTICE_MAX). */
+/** The longest notice, in code points. */
 export const NOTICE_MAX = 1000;
 
 export interface BoardCity {
