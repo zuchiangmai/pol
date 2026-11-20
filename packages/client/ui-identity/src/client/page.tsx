@@ -1,58 +1,66 @@
-// The frame every identity page stands in: the bar (back, the page's
-// picture, its name, the city's mark that opens the city's sheet) and the
-// page's body under it, in the classes the shell's pages have (desk.css
-// .v2page, .v2bar). Given props and nothing else: the standard kit's
-// usePanelInfo (which way back is) and useCity (the city's mark and name),
-// and the actions back and openCity.
+// The frame every identity page stands in: the parts library's shell page
+// (@pol/ui-kit/page-bar) with its bar (the way back, the seal, the page's
+// name) and the page's body under it. The places for the city's mark and the
+// city's line are the city's row's to fill (ui-city's factories city.bar and
+// city.line); until that row draws them, they are empty here, as on 日志.
+//
+// Also what the row's registrations share (index.ts): the words of V0.2's
+// domains the pages say beside the identity's own (`t`, pol-identity), bound
+// by the locale so their translations apply; and the way back.
 
-import type { CityNow, SourceHook } from "@pol/ui";
-import { Icon, Sigil } from "@pol/ui-kit/figures";
+import type { RegistrationStatus } from "@pol/device";
+import type { Source, SourceHook } from "@pol/ui";
+import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import type { PanelInfo } from "@pol/ui-layout";
 import { backTitle } from "@pol/ui-layout/back";
 import type { ReactNode } from "react";
 import "./identity.css";
 
-/** What the bar needs: where the page is and the city, from the standard kit; going back and opening the city's sheet. */
-export interface Chrome {
-  readonly usePanelInfo: SourceHook<PanelInfo>;
-  readonly useCity: SourceHook<CityNow>;
-  /** One step back when the page was opened from another of the shell's pages, else the desktop. */
-  readonly back: () => void;
-  /** Opens the city's sheet: how the way to the city stands, the other cities. */
-  readonly openCity: () => void;
-  /** The city's name as the shell says it, 本城 while it has none. */
-  readonly cityLabel: (shown: string) => string;
+/** One domain's words, as the locale binds it: a source sentence in, the person's words out. */
+export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
+
+/** The V0.2 domains whose sentences the identity pages say, and the shell's own (pol-shell). */
+export interface Words {
+  readonly kernel: Say;
+  readonly identity: Say;
+  readonly hall: Say;
+  readonly kiln: Say;
+  readonly health: Say;
+  readonly "pol-shell": Say;
 }
 
-export interface IdentityPageProps extends Chrome {
+/** What every identity page is handed beside its own: the way back, and the words. */
+export interface Chrome {
+  /** One step back when the page was opened from another of the shell's pages, else the desktop (ctx.layout back). */
+  readonly back: () => void;
+  readonly words: Words;
+}
+
+/**
+ * What a button that needs the city's answer is given (city.css .net): it is off while the city cannot be reached
+ * (the standard kit's useLink), and while the directory has lost the identity on this device it asks for the
+ * recovery key instead (ctx.registration).
+ */
+// A type, not an interface: a registration's hooks are read as a record of sources.
+export type NetHooks = {
+  readonly registration: Source<RegistrationStatus>;
+};
+export interface Net {
+  /** Asks for the recovery key, to register the identity again (ctx.registration need). */
+  readonly need: () => void;
+}
+
+/** The city's name as the pages say it: 本城 while it has none. */
+export const cityName = (name: string, words: Words): string => name || words["pol-shell"]("本城");
+
+export interface IdentityPageProps {
   readonly title: string;
+  readonly usePanelInfo: SourceHook<PanelInfo>;
+  readonly back: () => void;
   readonly children?: ReactNode;
 }
 
-export function IdentityPage({ title, usePanelInfo, useCity, back, openCity, cityLabel, children }: IdentityPageProps): ReactNode {
-  const from = usePanelInfo((info) => info.from);
-  const city = useCity((now) => now.did);
-  const name = cityLabel(useCity((now) => now.name));
-  const way = backTitle({ from });
-  return (
-    <div className="v2page">
-      <div className="v2bar">
-        <button type="button" className="sq dark" title={way} aria-label={way} onClick={back}>
-          <Icon name="i-left" />
-        </button>
-        <span className="dot p-seal">
-          <Icon name="p-seal" />
-        </span>
-        <h1>{title}</h1>
-        {/* The city's name is said in words a screen reader reads (an aria-label would hide what else the mark says). */}
-        <button type="button" className="city-mark" title={name} onClick={openCity}>
-          <i>
-            <Sigil value={city} size={24} />
-          </i>
-          <span className="visually-hidden">{name}</span>
-        </button>
-      </div>
-      <div className="body">{children}</div>
-    </div>
-  );
+export function IdentityPage({ title, usePanelInfo, back, children }: IdentityPageProps): ReactNode {
+  const label = usePanelInfo((info) => backTitle(info));
+  return <ShellPage bar={<PageBar title={title} picture={<Picture art="seal" />} back={{ label, go: back }} />}>{children}</ShellPage>;
 }

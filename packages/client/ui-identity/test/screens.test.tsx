@@ -74,7 +74,16 @@ function kit(key: string | null = null) {
   // What `main` gives a page as its owner: the address after the page's own (none here).
   return { ...standard, sub: "" };
 }
-const chrome = { back: () => {}, openCity: () => {}, cityLabel: (shown: string) => shown || "本城" };
+/** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
+const words = {
+  kernel: domain("kernel"),
+  identity: domain("identity"),
+  hall: domain("hall"),
+  kiln: domain("kiln"),
+  health: domain("health"),
+  "pol-shell": domain("pol-shell"),
+};
+const chrome = { back: () => {}, words, need: () => {}, useRegistration: hookOf({ state: "registered" as const }) };
 
 /** Draws `node` in a box; `then` acts on it; what is kept is `pick` of the box (the page's title and body by default). */
 async function draw(
@@ -234,12 +243,15 @@ const login = (at: Asked): ReactNode => <LoginPage {...kit()} {...chrome} useAsk
 // ---- over the page
 
 const me = (person: Person | undefined): ReactNode => (
-  <MeSheet {...kit()} usePerson={hookOf(person)} useOpen={hookOf(true)} close={() => {}} t={t} />
+  <MeSheet {...kit()} usePerson={hookOf(person)} useOpen={hookOf(true)} close={() => {}} words={words} t={t} />
 );
 
 const card = (): ReactNode => (
   <SaveCard
     {...kit("shell.home")}
+    useInDesk={hookOf(false)}
+    where="overlay"
+    words={words}
     usePerson={hookOf(personOf(data.UNSAVED))}
     recoveryKey={() => data.KEY}
     confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}

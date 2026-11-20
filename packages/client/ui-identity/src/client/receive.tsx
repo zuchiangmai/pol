@@ -10,49 +10,50 @@
 // key is taken only on 一致.
 
 import type { MainProps, Source } from "@pol/ui";
-import { domain } from "@pol/ui/words";
 import { Qr } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Receiving } from "../model.ts";
-import { type Chrome, IdentityPage } from "./page.tsx";
-
-const tKernel = domain("kernel");
-const tHealth = domain("health");
+import { type Chrome, cityName, IdentityPage, type Net, type NetHooks, type Words } from "./page.tsx";
 
 // ---- 登录
 
-export interface ReceiveFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
+export interface ReceiveFace extends Chrome, Net {
   /** Whether the upgrade's page is on this device (its row shows it), for the old version's recovery key. */
-  readonly hooks: { readonly upgradable: Source<boolean> };
+  readonly hooks: { readonly upgradable: Source<boolean> } & NetHooks;
 }
 
 export type ReceiveProps = MainProps<ReceiveFace, "pol-identity">;
 
-function Choice({ title, line, net, onClick }: { title: string; line: string; net: boolean; onClick: () => void }): ReactNode {
+function Choice({ title, line, net, onClick }: { title: string; line: string; net?: boolean; onClick: () => void }): ReactNode {
+  // A way that needs the city's answer is off while the city cannot be reached, and says so (city.css .net).
   return (
-    <button className={net ? "id-choice net" : "id-choice"} type="button" onClick={onClick}>
+    <button className={net === undefined ? "id-choice" : "id-choice net"} type="button" disabled={net === false} onClick={onClick}>
       <b>{title}</b>
       <span>{line}</span>
     </button>
   );
 }
 
-export function ReceivePage(props: ReceiveProps): ReactNode {
-  const { useUpgradable, go, t } = props;
+export function ReceivePage({ useUpgradable, useLink, useRegistration, need, usePanelInfo, back, go, words, t }: ReceiveProps): ReactNode {
   const upgradable = useUpgradable((on) => on);
+  const up = useLink((link) => link !== "down");
+  const unregistered = useRegistration((r) => r.state === "unregistered");
   return (
-    <IdentityPage {...props} title={tKernel("登录")}>
+    <IdentityPage title={words.kernel("登录")} usePanelInfo={usePanelInfo} back={back}>
       <div className="id-choices">
-        <Choice title={t("我可以用已登录的设备")} line={t("用已登录的设备扫描二维码，快速登录")} net onClick={() => go("/receive/scan")} />
-        <Choice title={t("我无法用已登录的设备")} line={tKernel("使用恢复密钥登录")} net={false} onClick={() => go("/recover")} />
-        {upgradable ? (
-          <Choice title={t("我有旧版的恢复密钥")} line={t("从旧版迁移身份")} net={false} onClick={() => go("/upgrade/key")} />
-        ) : null}
+        <Choice
+          title={t("我可以用已登录的设备")}
+          line={t("用已登录的设备扫描二维码，快速登录")}
+          net={up}
+          onClick={() => (unregistered ? need() : go("/receive/scan"))}
+        />
+        <Choice title={t("我无法用已登录的设备")} line={words.kernel("使用恢复密钥登录")} onClick={() => go("/recover")} />
+        {upgradable ? <Choice title={t("我有旧版的恢复密钥")} line={t("从旧版迁移身份")} onClick={() => go("/upgrade/key")} /> : null}
       </div>
       <p className="id-foot center">
         {t("还没有身份？")}
         <button className="link" type="button" onClick={() => go("/new")}>
-          {tKernel("新建身份")}
+          {words.kernel("新建身份")}
         </button>
       </p>
     </IdentityPage>
@@ -69,7 +70,7 @@ const clock = (ms: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export interface ScanFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
+export interface ScanFace extends Chrome {
   readonly hooks: { readonly receiving: Source<Receiving>; readonly said: Source<string> };
   /** A new code. */
   readonly again: () => void;
@@ -85,32 +86,28 @@ export interface ScanFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
 export type ScanProps = MainProps<ScanFace, "pol-identity">;
 type T = ScanProps["t"];
 
-function Again({ again, t }: { again: () => void; t: T }): ReactNode {
+function Again({ again, words }: { again: () => void; words: Words }): ReactNode {
   return (
     <div className="row">
       <button className="btn primary" type="button" onClick={again}>
-        {tKernel("重新生成")}
+        {words.kernel("重新生成")}
       </button>
     </div>
   );
 }
 
+interface CodeProps {
+  readonly url: string;
+  readonly until: number;
+  readonly now: () => number;
+  readonly copy: ScanFace["copy"];
+  readonly city: string;
+  readonly words: Words;
+  readonly t: T;
+}
+
 /** The code, its three steps, and the time it has left, said each second. */
-function Code({
-  url,
-  until,
-  now,
-  copy,
-  city,
-  t,
-}: {
-  url: string;
-  until: number;
-  now: () => number;
-  copy: ScanFace["copy"];
-  city: string;
-  t: T;
-}): ReactNode {
+function Code({ url, until, now, copy, city, words, t }: CodeProps): ReactNode {
   const [, tick] = useState(0);
   const [copied, setCopied] = useState("");
   useEffect(() => {
@@ -119,7 +116,7 @@ function Code({
   }, []);
   const ms = until - now();
   const share = Math.max(0, Math.min(100, (ms / CODE_MS) * 100));
-  const take = async (): Promise<void> => setCopied((await copy(url)) ? tKernel("已复制") : tHealth("复制失败，请手动复制"));
+  const take = async (): Promise<void> => setCopied((await copy(url)) ? words.kernel("已复制") : words.health("复制失败，请手动复制"));
   return (
     <>
       <h2>{t("用手机扫码登录")}</h2>
@@ -149,18 +146,21 @@ function Code({
 }
 
 function Step({ at, props }: { at: Receiving; props: ScanProps }): ReactNode {
-  const { again, yes, no, copy, now, go, cityLabel, useCity, t } = props;
-  const city = cityLabel(useCity((c) => c.name));
+  const { again, yes, no, copy, now, go, useCity, words, t } = props;
+  const city = cityName(
+    useCity((c) => c.name),
+    words,
+  );
   switch (at.step) {
     case "starting":
       return null;
     case "code":
-      return <Code url={at.url} until={at.until} now={now} copy={copy} city={city} t={t} />;
+      return <Code url={at.url} until={at.until} now={now} copy={copy} city={city} words={words} t={t} />;
     case "expired":
       return (
         <>
           <h2>{t("码已过期")}</h2>
-          <Again again={again} t={t} />
+          <Again again={again} words={words} />
         </>
       );
     case "unreadable":
@@ -168,7 +168,7 @@ function Step({ at, props }: { at: Receiving; props: ScanProps }): ReactNode {
         <>
           <h2>{t("无法登录")}</h2>
           <p className="muted">{t("收到的信息无法验证。请重新扫码。")}</p>
-          <Again again={again} t={t} />
+          <Again again={again} words={words} />
         </>
       );
     case "cancelled":
@@ -176,7 +176,7 @@ function Step({ at, props }: { at: Receiving; props: ScanProps }): ReactNode {
         <>
           <h2>{t("为安全起见，已取消登录")}</h2>
           <p className="muted">{t("数字不一致。请重新生成码再试。")}</p>
-          <Again again={again} t={t} />
+          <Again again={again} words={words} />
         </>
       );
     case "compare":
@@ -190,7 +190,7 @@ function Step({ at, props }: { at: Receiving; props: ScanProps }): ReactNode {
           {at.replaces ? <p className="id-warn">{t("这台设备上现在的身份会被替换。")}</p> : null}
           <div className="row">
             <button className="btn" type="button" disabled={at.taking} onClick={no}>
-              {tKernel("不一致")}
+              {words.kernel("不一致")}
             </button>
             <button
               className="btn primary"
@@ -209,11 +209,11 @@ function Step({ at, props }: { at: Receiving; props: ScanProps }): ReactNode {
 }
 
 export function ScanPage(props: ScanProps): ReactNode {
-  const { useReceiving, useSaid, t } = props;
+  const { useReceiving, useSaid, usePanelInfo, back, words, t } = props;
   const at = useReceiving((r) => r);
   const said = useSaid((s) => s);
   return (
-    <IdentityPage {...props} title={tKernel("登录")}>
+    <IdentityPage title={words.kernel("登录")} usePanelInfo={usePanelInfo} back={back}>
       <div>
         <div className="id-link">
           <Step at={at} props={props} />

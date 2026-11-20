@@ -8,14 +8,11 @@
 // the avatar's sheet), are called 连接新设备: one action, one name.
 
 import type { MainProps, Source } from "@pol/ui";
-import { domain } from "@pol/ui/words";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import type { Giving } from "../model.ts";
-import { type Chrome, IdentityPage } from "./page.tsx";
+import { type Chrome, cityName, IdentityPage, type Words } from "./page.tsx";
 
-const tKernel = domain("kernel");
-
-export interface GiveFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
+export interface GiveFace extends Chrome {
   readonly hooks: { readonly giving: Source<Giving>; readonly said: Source<string>; readonly ready: Source<boolean> };
   /** A code the viewfinder read: true once one is taken; false for what is not a code. */
   readonly take: (code: string) => boolean;
@@ -48,12 +45,14 @@ function Answer({
   allow,
   cancel,
   go,
+  words,
   t,
 }: {
   at: Giving;
   allow: () => Promise<void>;
   cancel: () => void;
   go: (address: string) => void;
+  words: Words;
   t: T;
 }): ReactNode {
   const done = (): void => go("/");
@@ -83,7 +82,7 @@ function Answer({
                 done();
               }}
             >
-              {tKernel("取消")}
+              {words.kernel("取消")}
             </button>
             <button className="btn primary" type="button" disabled={at.sending} onClick={() => void allow()}>
               {t("允许")}
@@ -156,13 +155,13 @@ export function GivePage(props: GiveProps): ReactNode {
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage {...props} title={props.t("连接新设备")}>
+    <IdentityPage title={props.t("连接新设备")} usePanelInfo={usePanelInfo} back={props.back}>
       {ready ? <Give key={move} {...props} /> : null}
     </IdentityPage>
   );
 }
 
-function Give({ useGiving, useSaid, take, allow, cancel, lens, go, t }: GiveProps): ReactNode {
+function Give({ useGiving, useSaid, take, allow, cancel, lens, go, words, t }: GiveProps): ReactNode {
   const at = useGiving((g) => g);
   const said = useSaid((s) => s);
   const [invalid, setInvalid] = useState(false);
@@ -172,11 +171,11 @@ function Give({ useGiving, useSaid, take, allow, cancel, lens, go, t }: GiveProp
         {at.step === "scan" ? (
           <Viewfinder take={take} lens={lens} onInvalid={setInvalid} t={t} />
         ) : (
-          <Answer at={at} allow={allow} cancel={cancel} go={go} t={t} />
+          <Answer at={at} allow={allow} cancel={cancel} go={go} words={words} t={t} />
         )}
       </div>
       <p className="muted id-status" aria-live="polite">
-        {invalid ? tKernel("此码无效") : said}
+        {invalid ? words.kernel("此码无效") : said}
       </p>
     </div>
   );
@@ -184,12 +183,15 @@ function Give({ useGiving, useSaid, take, allow, cancel, lens, go, t }: GiveProp
 
 /** /link: the same question as the viewfinder's; without an identity here, where it is. */
 export function LinkPage(props: GiveProps): ReactNode {
-  const { useGiving, useCity, allow, cancel, appName, cityLabel, go, t } = props;
+  const { useGiving, useCity, usePanelInfo, back, allow, cancel, appName, go, words, t } = props;
   const at = useGiving((g) => g);
-  const city = cityLabel(useCity((c) => c.name));
+  const city = cityName(
+    useCity((c) => c.name),
+    words,
+  );
   const app = appName() || city;
   return (
-    <IdentityPage {...props} title={t("连接新设备")}>
+    <IdentityPage title={t("连接新设备")} usePanelInfo={usePanelInfo} back={back}>
       <div className="id-link">
         {at.step === "cut" ? (
           <>
@@ -206,7 +208,7 @@ export function LinkPage(props: GiveProps): ReactNode {
             </div>
           </>
         ) : (
-          <Answer at={at} allow={allow} cancel={cancel} go={go} t={t} />
+          <Answer at={at} allow={allow} cancel={cancel} go={go} words={words} t={t} />
         )}
       </div>
     </IdentityPage>

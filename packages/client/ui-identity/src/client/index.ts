@@ -20,8 +20,8 @@
 // page's visit begins when the person moves to it and ends when they leave:
 // what it holds open (a code's wait, the opener's messages) is stopped then.
 
-import { cell } from "@pol/app-kit/source";
-import { domain } from "@pol/ui/words";
+import { cell, type Source } from "@pol/app-kit/source";
+import type { RegistrationStatus } from "@pol/device";
 import type { LayoutService } from "@pol/ui-layout";
 import { keyMessage, READY, readLoginRequest } from "@pol/zu";
 import type { Context } from "cordis";
@@ -35,8 +35,8 @@ import { type CreateFace, CreatePage } from "./create.tsx";
 import { type GiveFace, GivePage, LinkPage } from "./give.tsx";
 import { type KeyFace, KeyPage } from "./key.tsx";
 import { type LoginFace, LoginPage } from "./login.tsx";
-import { type MeFace, MeSheet } from "./me.tsx";
-import type { Chrome } from "./page.tsx";
+import { MeButton, type MeButtonFace, type MeFace, MeSheet } from "./me.tsx";
+import type { Chrome, Net, NetHooks, Say, Words } from "./page.tsx";
 import { type ReceiveFace, ReceivePage, type ScanFace, ScanPage } from "./receive.tsx";
 import { type RecoverFace, RecoverPage } from "./recover.tsx";
 import { registerWhenMissing } from "./registerer.ts";
@@ -45,10 +45,6 @@ import { IdentitySection, type SectionFace, type SectionProps } from "./section.
 
 export const name = "ui-identity";
 export const Config = Identity.Config;
-
-const tShell = domain("pol-shell");
-const tKernel = domain("kernel");
-const tId = domain("pol-identity");
 
 /** The pages, by their key in `main` (the shell's own pages are shell.<名>). */
 const PAGES = {
@@ -79,6 +75,20 @@ interface HallSection {
       readonly inject: () => SectionFace;
     },
     component: (props: SectionProps) => ReactNode,
+  ): () => void;
+}
+
+/**
+ * The places the desktop leaves for the identity (packages/client/ui-desk): the person's mark at the end of its top,
+ * which opens 「我」's sheet, and the card under it that asks for the recovery key. Their types are the desktop's to
+ * declare (its @pol/ui-desk/places); this package does not depend on the desktop's, so the places are named here with
+ * the registrations made in them. A desktop that declares neither (the one drawn by hand) gets the card over it instead.
+ */
+interface DeskPlaces {
+  inject(slot: "home.me" | "home.card", callback: () => () => void): () => void;
+  register(
+    options: { readonly name: "home.me" | "home.card"; readonly id: string; readonly locale: string; readonly inject: () => object },
+    component: (props: never) => ReactNode,
   ): () => void;
 }
 
@@ -137,12 +147,22 @@ function register(ctx: Context): void {
   const layout = ctx.layout as LayoutService;
   const { person, create, receiver, giver, recover } = identity;
   const host = identity.config.host;
-
-  const chrome: Omit<Chrome, "usePanelInfo" | "useCity"> = {
-    back: () => layout.back(),
-    openCity: () => ctx.uiCity.status.open(),
-    cityLabel: (shown) => shown || tShell("本城"),
+  // The identity's own words are each registration's `t` (its locale, pol-identity); V0.2's domains beside them.
+  const bind = (domain: string): Say => ctx.locale.bind(domain) as Say;
+  const t = bind("pol-identity");
+  const words: Words = {
+    kernel: bind("kernel"),
+    identity: bind("identity"),
+    hall: bind("hall"),
+    kiln: bind("kiln"),
+    health: bind("health"),
+    "pol-shell": bind("pol-shell"),
   };
+  const chrome: Chrome = { back: () => layout.back(), words };
+  // A button that needs the city's answer: while the directory has lost the identity, it asks for the recovery key.
+  const UNKNOWN: Source<RegistrationStatus> = { getSnapshot: () => ({ state: "unknown" }), subscribe: () => () => {} };
+  const netHooks: NetHooks = { registration: ctx.get("registration")?.source ?? UNKNOWN };
+  const net: Net = { need: () => ctx.get("registration")?.need() };
 
   // ---- each page's visit
 
@@ -263,7 +283,8 @@ function register(ctx: Context): void {
 
   const createFace: CreateFace = {
     ...chrome,
-    hooks: { person: person.person, ready: ready.new },
+    ...net,
+    hooks: { person: person.person, ready: ready.new, ...netHooks },
     isHandle,
     check: create.check,
     make: create.make,
@@ -277,7 +298,7 @@ function register(ctx: Context): void {
     copy,
     paste,
   };
-  const receiveFace: ReceiveFace = { ...chrome, hooks: { upgradable } };
+  const receiveFace: ReceiveFace = { ...chrome, ...net, hooks: { upgradable, ...netHooks } };
   const scanFace: ScanFace = {
     ...chrome,
     hooks: { receiving: receiver.receiving, said: receiver.said },
@@ -287,7 +308,7 @@ function register(ctx: Context): void {
     copy,
     now: Date.now,
   };
-  const recoverFace: RecoverFace = { ...chrome, check: recover.check, recover: recover.recover };
+  const recoverFace: RecoverFace = { ...chrome, ...net, hooks: netHooks, check: recover.check, recover: recover.recover };
   const giveFace: GiveFace = {
     ...chrome,
     hooks: { giving: giver.giving, said: giver.said, ready: ready.give },
@@ -309,14 +330,14 @@ function register(ctx: Context): void {
     refuse: () => globalThis.close(),
   };
   const at = (key: string, exact: string, title: () => string): void => void layout.page({ key, exact: [exact], title });
-  at(PAGES.new, "/new", () => tKernel("新建身份"));
-  at(PAGES.receive, "/receive", () => tKernel("登录"));
-  at(PAGES.give, "/give", () => tId("连接新设备"));
-  at(PAGES.scan, "/receive/scan", () => tKernel("登录"));
-  at(PAGES.recover, "/recover", () => tKernel("登录"));
-  at(PAGES.key, "/new/key", () => tKernel("恢复密钥"));
-  at(PAGES.link, "/link", () => tId("连接新设备"));
-  at(PAGES.login, "/login", () => tKernel("登录"));
+  at(PAGES.new, "/new", () => words.kernel("新建身份"));
+  at(PAGES.receive, "/receive", () => words.kernel("登录"));
+  at(PAGES.give, "/give", () => t("连接新设备"));
+  at(PAGES.scan, "/receive/scan", () => words.kernel("登录"));
+  at(PAGES.recover, "/recover", () => words.kernel("登录"));
+  at(PAGES.key, "/new/key", () => words.kernel("恢复密钥"));
+  at(PAGES.link, "/link", () => t("连接新设备"));
+  at(PAGES.login, "/login", () => words.kernel("登录"));
   const locale = "pol-identity";
   ctx.slots.register({ name: "main", key: PAGES.new, locale, inject: () => createFace }, CreatePage);
   ctx.slots.register({ name: "main", key: PAGES.receive, locale, inject: () => receiveFace }, ReceivePage);
@@ -329,17 +350,37 @@ function register(ctx: Context): void {
 
   // ---- over the page
 
-  const meFace: MeFace = { hooks: { person: person.person, open: identity.meOpen }, close: () => identity.closeMe() };
-  const cardFace: SaveCardFace = { hooks: { person: person.person }, recoveryKey: person.recoveryKey, confirm: person.confirm };
+  const meFace: MeFace = { hooks: { person: person.person, open: identity.meOpen }, close: () => identity.closeMe(), words };
   // Another page: 「我」's sheet was about the desktop.
   ctx.effect(() => layout.panelInfo.subscribe(() => identity.closeMe()), "ui-identity.me");
   ctx.slots.inject("shell.overlay", () =>
     ctx.slots.register({ name: "shell.overlay", id: "identity.me", locale, inject: () => meFace }, MeSheet),
   );
+  // The card: in the desktop's place for it once the desktop leaves one, else over the desktop.
+  const desk = ctx.slots as unknown as DeskPlaces;
+  const inDesk = cell(false);
+  const card = (where: "desk" | "overlay"): SaveCardFace => ({
+    hooks: { person: person.person, inDesk },
+    where,
+    recoveryKey: person.recoveryKey,
+    confirm: person.confirm,
+    words,
+  });
   ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => cardFace }, SaveCard),
+    ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card("overlay") }, SaveCard),
   );
-  askWhenNeeded(ctx);
+  desk.inject("home.card", () => {
+    inDesk.set(true);
+    const off = desk.register({ name: "home.card", id: "identity.save", locale, inject: () => card("desk") }, SaveCard);
+    return () => {
+      off();
+      inDesk.set(false);
+    };
+  });
+  const meButton: MeButtonFace = { hooks: { person: person.person }, openMe: () => identity.openMe(), words };
+  desk.inject("home.me", () => desk.register({ name: "home.me", id: "identity.me", locale, inject: () => meButton }, MeButton));
+  askWhenNeeded(ctx, words);
+  ctx.inject(["registration"], (inner) => registerWhenMissing(inner, words));
 
   // ---- 设置's 身份
 
@@ -362,6 +403,5 @@ function register(ctx: Context): void {
 
 export async function apply(ctx: Context, config: IdentityConfig): Promise<void> {
   await ctx.plugin(Identity, config);
-  ctx.inject(["slots", "layout", "uiIdentity", "uiCity"], register);
-  ctx.inject(["slots", "registration"], registerWhenMissing);
+  ctx.inject(["slots", "layout", "locale", "uiIdentity"], register);
 }

@@ -12,15 +12,12 @@
 // back leaves the page, and it starts again from the first screen.
 
 import type { MainProps, Source } from "@pol/ui";
-import { domain } from "@pol/ui/words";
 import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { Person, RecoveryCheck } from "../model.ts";
 import { NO_MATCH } from "../recovery.ts";
 import { type Chrome, IdentityPage } from "./page.tsx";
 
-const tKernel = domain("kernel");
-
-export interface KeyFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
+export interface KeyFace extends Chrome {
   readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> };
   /** The recovery key as the person saves it; undefined once this device no longer holds it. */
   readonly recoveryKey: () => string | undefined;
@@ -38,11 +35,11 @@ export type KeyProps = MainProps<KeyFace, "pol-identity">;
 type Step = "learn" | "record" | "check";
 
 export function KeyPage(props: KeyProps): ReactNode {
-  const { useReady, usePanelInfo } = props;
+  const { useReady, usePanelInfo, words } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage {...props} title={tKernel("恢复密钥")}>
+    <IdentityPage title={words.kernel("恢复密钥")} usePanelInfo={props.usePanelInfo} back={props.back}>
       {ready ? <Flow key={move} {...props} /> : null}
     </IdentityPage>
   );
@@ -109,12 +106,13 @@ function Record({
   copy,
   account,
   onNext,
+  words,
   t,
 }: KeyProps & { readonly account: string; readonly onNext: () => void }): ReactNode {
   const key = recoveryKey() ?? "";
   const [said, setSaid] = useState("");
   const take = async (): Promise<void> => {
-    setSaid((await copy(key)) ? tKernel("已复制") : t("无法复制，请手动选择密钥。"));
+    setSaid((await copy(key)) ? words.kernel("已复制") : t("无法复制，请手动选择密钥。"));
   };
   // 保存到密码管理器 sends a form with the DID and the key and moves on: a browser offers to save a password when a
   // form holding one is sent and leaves the page (Safari, Chrome, Firefox, and the managers that fill them alike).
@@ -141,7 +139,7 @@ function Record({
           {said}
         </p>
         <button className="btn primary" type="button" onClick={onNext}>
-          {tKernel("下一步")}
+          {words.kernel("下一步")}
         </button>
       </form>
     </div>
@@ -154,6 +152,7 @@ function Check({
   paste,
   account,
   onAgain,
+  words,
   t,
 }: KeyProps & { readonly account: string; readonly onAgain: () => void }): ReactNode {
   const field = useRef<HTMLInputElement>(null);
@@ -174,7 +173,7 @@ function Check({
       if (field.current) field.current.value = "";
       return done();
     }
-    setSaid(result === "empty" ? tKernel("请填入恢复密钥") : tKernel(NO_MATCH));
+    setSaid(result === "empty" ? words.kernel("请填入恢复密钥") : words.kernel(NO_MATCH));
   };
   return (
     <div className="id-stack">
@@ -191,7 +190,7 @@ function Check({
           className="id-field"
           placeholder={t("粘贴或输入完整的恢复密钥")}
           spellCheck={false}
-          aria-label={tKernel("恢复密钥")}
+          aria-label={words.kernel("恢复密钥")}
           autoCapitalize="off"
         />
         <button className="btn" type="button" onClick={() => void fill()}>
@@ -201,7 +200,7 @@ function Check({
           {said}
         </p>
         <button className="btn primary" type="submit" disabled={busy}>
-          {tKernel("确认")}
+          {words.kernel("确认")}
         </button>
         <button className="link" type="button" onClick={onAgain}>
           {t("再次查看密钥")}

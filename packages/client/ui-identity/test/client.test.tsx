@@ -12,6 +12,7 @@
 // here), V0.2's keyring and the viewfinder stand in.
 
 import { ViewService } from "@pol/device";
+import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
 import { framed } from "@pol/ui-layout/testing";
@@ -46,12 +47,12 @@ async function page(over: { upgrade?: boolean } = {}) {
   await root.plugin(renderer);
   await root.plugin(locale);
   const frame = await framed(root, { city: CITY, label: "测试城" });
+  // The React layer: the standard kit (useLink), and the addresses of the pages it draws (/upgrade among them).
+  await root.plugin(UiService);
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
   root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
-  if (over.upgrade) {
-    root.layout.page({ key: "test.upgrade", exact: ["/upgrade"], title: () => undefined, draws: () => [{ key: "upgrade", sub: "" }] });
-    root.slots.register({ name: "main", key: "upgrade" }, () => createElement("p", { id: "upgrade" }, "升级"));
-  }
+  // The upgrade's page, as its row shows it in main under the row's name (packages/upgrade GUIDE).
+  if (over.upgrade) root.slots.register({ name: "main", key: "upgrade" }, () => createElement("p", { id: "upgrade" }, "升级"));
   root.slots.register(
     { name: "main", key: "test.hall", children: { "hall.section": { kind: "list", scope: "root" } } } as never,
     (({ renderSlot }: { renderSlot: (name: string, owner: object) => ReactNode }) =>
@@ -240,4 +241,34 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   expect(said[1]?.origin).toBe("https://other.test");
   expect(readKeyMessage(said[1]?.data as Uint8Array)?.did).toBe(me.did);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("a desktop that leaves places for them gets the person's mark and the card in them, and none over it", async () => {
+  const { go, identity, box, frame } = await page();
+  // The rewritten desktop (packages/client/ui-desk) declares home.me and home.card when it registers.
+  root.slots.register(
+    {
+      name: "main",
+      key: "test.desk",
+      children: { "home.me": { kind: "list", scope: "root" }, "home.card": { kind: "list", scope: "root" } },
+    } as never,
+    (({ renderSlot }: { renderSlot: (name: string, owner: object) => ReactNode }) =>
+      createElement(
+        "div",
+        { id: "desk2" },
+        createElement("div", { className: "me-slot" }, renderSlot("home.me", {})),
+        renderSlot("home.card", {}),
+      )) as never,
+  );
+  const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
+  await keys.m.keys.save(held(true));
+  await identity().person.refresh();
+  go("/");
+  frame.open("test.desk");
+  await vi.waitFor(() => expect(box.querySelector("#desk2 .me-slot .me-btn")).not.toBeNull());
+  expect(box.querySelector("#desk2 .me-btn")?.getAttribute("aria-label")).toBe("身份");
+  expect(box.querySelectorAll(".save-remind")).toHaveLength(1);
+  expect(box.querySelector("#desk2 .save-remind")).not.toBeNull();
+  (box.querySelector("#desk2 .me-btn") as HTMLElement).click();
+  await vi.waitFor(() => expect(document.querySelector(".ui-sheet .ui-sheet-title")?.textContent).toBe("身份"));
 });

@@ -21,9 +21,10 @@ import type {} from "@pol/ui";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { NO_MATCH, readRecoveryKey } from "../recovery.ts";
+import type { Words } from "./page.tsx";
 import { RegisterAgain, type RegisterFace, type Registering } from "./register.tsx";
 
-export function registerWhenMissing(ctx: Context): void {
+export function registerWhenMissing(ctx: Context, words: Words): void {
   const registration = ctx.registration;
   const did = (): string | undefined => ctx.get("keys")?.did();
   const closed = (): Registering => ({ open: false, busy: false, error: undefined, did: did() });
@@ -58,6 +59,7 @@ export function registerWhenMissing(ctx: Context): void {
   );
   const face: RegisterFace = {
     hooks: { registering },
+    words,
     register(text) {
       registering.set({ open: true, busy: true, error: undefined, did: did() });
       said.register(text).then(

@@ -6,19 +6,15 @@
 // name yet, left here part-way, only takes the name (继续).
 
 import type { MainProps, Source } from "@pol/ui";
-import { domain } from "@pol/ui/words";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { MakeFailure, NameCheck, Person } from "../model.ts";
-import { type Chrome, IdentityPage } from "./page.tsx";
-
-const tKernel = domain("kernel");
-const tIdentity = domain("identity");
+import { type Chrome, IdentityPage, type Net, type NetHooks } from "./page.tsx";
 
 /** How long after the last key the city is asked whether the handle is free. */
 const ASK_MS = 350;
 
-export interface CreateFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
-  readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> };
+export interface CreateFace extends Chrome, Net {
+  readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> } & NetHooks;
   /** Whether a handle has the form of one (2 to 32: lower-case letters, digits, -). */
   readonly isHandle: (name: string) => boolean;
   readonly check: (name: string) => Promise<NameCheck>;
@@ -66,18 +62,32 @@ function line(said: Said, t: T): { readonly text: string; readonly tone: string 
 }
 
 export function CreatePage(props: CreateProps): ReactNode {
-  const { usePerson, useReady, usePanelInfo, t } = props;
+  const { usePerson, useReady, usePanelInfo, back, words, t } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
   const held = usePerson((p) => p !== undefined);
   return (
-    <IdentityPage {...props} title={tKernel("新建身份")}>
+    <IdentityPage title={words.kernel("新建身份")} usePanelInfo={usePanelInfo} back={back}>
       {ready ? <Form key={move} {...props} held={held} t={t} /> : null}
     </IdentityPage>
   );
 }
 
-function Form({ held, isHandle, check, make, go, t }: CreateProps & { readonly held: boolean }): ReactNode {
+function Form({
+  held,
+  isHandle,
+  check,
+  make,
+  go,
+  useLink,
+  useRegistration,
+  need,
+  words,
+  t,
+}: CreateProps & { readonly held: boolean }): ReactNode {
+  // The button needs the city's answer: off while the city cannot be reached (city.css .net says 要联网 then).
+  const down = useLink((link) => link === "down");
+  const unregistered = useRegistration((r) => r.state === "unregistered");
   const [name, setName] = useState("");
   const [said, setSaid] = useState<Said>({ kind: "hint" });
   const [ok, setOk] = useState(false);
@@ -118,6 +128,7 @@ function Form({ held, isHandle, check, make, go, t }: CreateProps & { readonly h
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
+    if (unregistered) return need();
     if (!free.current.has(wanted)) return;
     setOk(false);
     setBusy(true);
@@ -158,8 +169,8 @@ function Form({ held, isHandle, check, make, go, t }: CreateProps & { readonly h
       <p className={tone} aria-live="polite">
         {text}
       </p>
-      <button className="btn primary net" type="submit" disabled={!ok}>
-        {made ? t("继续") : tIdentity("新建")}
+      <button className="btn primary net" type="submit" disabled={!ok || down}>
+        {made ? t("继续") : words.identity("新建")}
       </button>
     </form>
   );

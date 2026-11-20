@@ -11,13 +11,11 @@
 // is the sheet's own and is let go of when it closes.
 
 import type { EntryProps, Source } from "@pol/ui";
-import { domain } from "@pol/ui/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useId, useState } from "react";
-
-const tShell = domain("pol-shell");
+import type { Words } from "./page.tsx";
 
 /** How the asking stands (registerer.ts). */
 export interface Registering {
@@ -26,7 +24,7 @@ export interface Registering {
   readonly busy: boolean;
   /** Why it was not registered, in the person's words; undefined when nothing went wrong. */
   readonly error: string | undefined;
-  /** The identity's number, the account a password manager keeps the recovery key under (save-card.ts). */
+  /** The identity's number, the account a password manager keeps the recovery key under (client/save-card.tsx). */
   readonly did: string | undefined;
 }
 
@@ -37,11 +35,12 @@ export interface RegisterFace {
   readonly register: (text: string) => void;
   /** 以后: closed without registering. */
   readonly later: () => void;
+  readonly words: Words;
 }
 
 export type RegisterProps = EntryProps<"shell.overlay", RegisterFace, never, "pol-identity">;
 
-export function RegisterAgain({ useRegistering, register, later, t }: RegisterProps): ReactNode {
+export function RegisterAgain({ useRegistering, register, later, words, t }: RegisterProps): ReactNode {
   const { open, busy, error, did } = useRegistering((registering) => registering);
   const [text, setText] = useState("");
   const form = useId();
@@ -53,18 +52,18 @@ export function RegisterAgain({ useRegistering, register, later, t }: RegisterPr
       onOpenChange={(next) => {
         if (!next && !busy) later();
       }}
-      title={tShell("身份未注册")}
-      description={tShell("PLC 里没有这个身份，你写的内容暂时发不出去。")}
+      title={words["pol-shell"]("身份未注册")}
+      description={words["pol-shell"]("PLC 里没有这个身份，你写的内容暂时发不出去。")}
       closeLabel={t("关闭")}
       closable={!busy}
       dismissOutside={!busy}
       actions={
         <>
           <Button onClick={later} disabled={busy}>
-            {tShell("以后")}
+            {words["pol-shell"]("以后")}
           </Button>
           <Button variant="primary" type="submit" form={form} disabled={busy || text.trim() === ""}>
-            {busy ? tShell("正在 PLC 注册…") : tShell("重新注册")}
+            {busy ? words["pol-shell"]("正在 PLC 注册…") : words["pol-shell"]("重新注册")}
           </Button>
         </>
       }

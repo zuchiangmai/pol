@@ -6,14 +6,12 @@
 // and the field is emptied once the key is used.
 
 import type { MainProps } from "@pol/ui";
-import { domain } from "@pol/ui/words";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { RecoverCheck } from "../recover.ts";
-import { type Chrome, IdentityPage } from "./page.tsx";
+import { type Chrome, IdentityPage, type Net, type NetHooks, type Words } from "./page.tsx";
 
-const tKernel = domain("kernel");
-
-export interface RecoverFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
+export interface RecoverFace extends Chrome, Net {
+  readonly hooks: NetHooks;
   readonly check: (account: string, key: string) => RecoverCheck | undefined;
   /** Logs in with the recovery key; rejects with what went wrong. */
   readonly recover: (account: string, key: string) => Promise<void>;
@@ -21,20 +19,27 @@ export interface RecoverFace extends Omit<Chrome, "usePanelInfo" | "useCity"> {
 
 export type RecoverProps = MainProps<RecoverFace, "pol-identity">;
 
-const refusal = (why: RecoverCheck): string =>
-  why === "no-key" ? tKernel("请填入恢复密钥") : why === "bad-key" ? tKernel("恢复密钥有一位字符不正确，请核对") : tKernel("请填写账号");
+const refusal = (why: RecoverCheck, words: Words): string =>
+  why === "no-key"
+    ? words.kernel("请填入恢复密钥")
+    : why === "bad-key"
+      ? words.kernel("恢复密钥有一位字符不正确，请核对")
+      : words.kernel("请填写账号");
 
-function Form({ check, recover, go, t }: RecoverProps): ReactNode {
+function Form({ check, recover, go, useLink, useRegistration, need, words, t }: RecoverProps): ReactNode {
+  const down = useLink((link) => link === "down");
+  const unregistered = useRegistration((r) => r.state === "unregistered");
   const account = useRef<HTMLInputElement>(null);
   const key = useRef<HTMLInputElement>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
+    if (unregistered) return need();
     const name = account.current?.value ?? "";
     const text = key.current?.value ?? "";
     const wrong = check(name, text);
-    if (wrong) return setSaid(refusal(wrong));
+    if (wrong) return setSaid(refusal(wrong, words));
     setBusy(true);
     setSaid(t("正在登录…"));
     try {
@@ -56,7 +61,7 @@ function Form({ check, recover, go, t }: RecoverProps): ReactNode {
         autoComplete="username"
         placeholder={t("句柄或身份号")}
         spellCheck={false}
-        aria-label={tKernel("账号")}
+        aria-label={words.kernel("账号")}
         autoCapitalize="off"
       />
       <input
@@ -65,15 +70,15 @@ function Form({ check, recover, go, t }: RecoverProps): ReactNode {
         type="password"
         name="password"
         autoComplete="current-password"
-        placeholder={tKernel("恢复密钥")}
+        placeholder={words.kernel("恢复密钥")}
         spellCheck={false}
-        aria-label={tKernel("恢复密钥")}
+        aria-label={words.kernel("恢复密钥")}
         autoCapitalize="off"
       />
       <p className="muted">{t("用恢复密钥登录后，这个身份在其他设备上会停用，之后从这台设备重新连接。")}</p>
       <div className="row">
-        <button className="btn primary net" type="submit" disabled={busy}>
-          {tKernel("登录")}
+        <button className="btn primary net" type="submit" disabled={busy || down}>
+          {words.kernel("登录")}
         </button>
       </div>
       <p className="muted id-status" aria-live="polite">
@@ -84,10 +89,10 @@ function Form({ check, recover, go, t }: RecoverProps): ReactNode {
 }
 
 export function RecoverPage(props: RecoverProps): ReactNode {
-  const { usePanelInfo, t } = props;
+  const { usePanelInfo, back, words, t } = props;
   const move = usePanelInfo((info) => info.move);
   return (
-    <IdentityPage {...props} title={tKernel("登录")}>
+    <IdentityPage title={words.kernel("登录")} usePanelInfo={usePanelInfo} back={back}>
       <h2>{t("输入你的恢复密钥")}</h2>
       <p className="muted">{t("恢复密钥是恢复身份的必要密钥。")}</p>
       <Form key={move} {...props} />

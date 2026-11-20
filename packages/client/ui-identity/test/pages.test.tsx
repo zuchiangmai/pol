@@ -32,7 +32,16 @@ const t = domain("pol-identity");
 const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
 const KEY = recoveryText({ curve: "p256", secret: randomRotationSecret("p256") });
 const unsaved: Person = { did: DID, name: "lin", publicKey: "z6Mk", recovery: "unsaved" };
-const chrome = { back: () => {}, openCity: () => {}, cityLabel: (shown: string) => shown || "本城" };
+/** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
+const words = {
+  kernel: domain("kernel"),
+  identity: domain("identity"),
+  hall: domain("hall"),
+  kiln: domain("kiln"),
+  health: domain("health"),
+  "pol-shell": domain("pol-shell"),
+};
+const chrome = { back: () => {}, words, need: () => {}, useRegistration: hookOf({ state: "registered" as const }) };
 
 const roots: Root[] = [];
 afterEach(() => {
@@ -163,6 +172,9 @@ const card = (device: ReturnType<typeof keeping>, page = "shell.home", person: P
   return (
     <SaveCard
       {...standardKit()}
+      useInDesk={hookOf(false)}
+      where="overlay"
+      words={words}
       usePanelInfo={hookOf({ ...at, activePanelId: page })}
       usePerson={hookOf(person)}
       recoveryKey={device.recoveryKey}
