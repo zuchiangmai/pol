@@ -5,7 +5,8 @@
 //
 // - adjacent text is one text (React may give a sentence and the space after it as two);
 // - each element's attributes are in the order of their names;
-// - a style is written one way: `name: value;`, separated by a space, as React writes it.
+// - a style is written one way: `name: value;`, separated by a space, a length with no
+//   zero after its point (45.0px is 45px), as React writes it.
 //
 // Then each tag starts a line, as the other apps' kept screens do.
 //
@@ -22,7 +23,11 @@ function tidyStyle(style: string): string {
     .filter((part) => part !== "")
     .map((part) => {
       const at = part.indexOf(":");
-      return `${part.slice(0, at).trim()}: ${part.slice(at + 1).trim()};`;
+      const value = part
+        .slice(at + 1)
+        .trim()
+        .replace(/(\d)\.0+px\b/g, "$1px");
+      return `${part.slice(0, at).trim()}: ${value};`;
     })
     .join(" ");
 }

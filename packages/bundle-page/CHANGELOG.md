@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.10 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/echo/client`（回声的界面插件）：名册装上回声时在它旁边加界面那一行。
+
 ## 0.1.9 — 2026-11-21
 
 - 模块表 `pageModules` 加一项 `@pol-market/health-desk/client`（健康服务台的界面插件）：名册装上健康服务台时在它旁边加界面那一行。
