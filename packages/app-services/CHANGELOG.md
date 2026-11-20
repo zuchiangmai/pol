@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.6 — 2026-11-20
+
+- 照 dsh 式重写成两面（P3）：对象层自己提供模型 `model.services`（`src/model.ts`、`src/table.ts`）：一个源 `services`（`rows`、`cards`、`loose`，没变的部分保持同一个引用）和三个动作 `choose`、`setKey`、`importEnv`；在本人做的改动生效后、一项服务来了或走了（`svc.<名>`）时、有组件开始听时，只读本机重读。不再经门 `ctx.views.show("services.section", api)`。
+- 界面插件 `@pol/app-services/client`（`src/client/`）：只拿 props 的 `ServicesSection`，登记进设置留出的位置 `hall.section`（`id` 是 `services`，排 10），文字用 `pol-services`，动作经 `withSaid`；设置的框架在哪，它就在哪，模型没了它自己撤。每一屏的 HTML 和迁之前逐字相同（`test/screens/`）。
+
 ## 0.1.5 — 2026-11-20
 
 - pol 原来的插槽服务改名 `views`：`inject` 和调用改成 `ctx.views`（根上的 `slots` 让给 dsh 的插槽注册表）。

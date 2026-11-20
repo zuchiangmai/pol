@@ -580,16 +580,6 @@
     "why": "播客的视图还没迁（P4 第一批）"
   },
   {
-    "file": "packages/ui/src/views/services/",
-    "rule": "self-subscribe",
-    "why": "设置里服务一节的视图还没迁（P3）"
-  },
-  {
-    "file": "packages/ui/src/views/services/",
-    "rule": "view-os",
-    "why": "设置里服务一节的视图还没迁（P3）"
-  },
-  {
     "file": "packages/ui/src/views/sleep/",
     "rule": "old-tick",
     "why": "睡眠的视图还没迁（P4 第一批）"

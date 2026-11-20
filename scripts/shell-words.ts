@@ -1,5 +1,7 @@
 // The sentences pol's own code says, read from the source as a script would:
-// every `const tX = domain("…")` in a file, and every call `tX("…")` of it.
+// every `const tX = domain("…")` in a file, and every call `tX("…")` of it;
+// and in an interface plugin (a src/client/ folder) that registers with
+// `locale: "pol-…"`, every call `t("…")` of the `t` its components are given.
 // The shell's test (apps/web/test/words-catalog.test.ts) checks them against
 // V0.2's catalogue and the English pack; scripts/hant-words.ts writes their
 // Traditional Chinese.
@@ -15,9 +17,8 @@ export const SOURCES = [
   "packages/app-services/src",
   "packages/app-hall/src",
   "packages/app-workshop/src",
-  // 设置's sections that came with pol as views of their own (pol's words, not V0.2's).
+  // 设置's 身份, which came with pol as a view of its own (pol's words, not V0.2's).
   "packages/ui/src/views/identity",
-  "packages/ui/src/views/services",
   // 护照's booklet, the view packages/app-passport shows (pol's words, and V0.2's passport sentences).
   "packages/ui/src/views/passport",
   // 大使馆's 本城的应用, which the workshop shows (pol's words).
@@ -57,9 +58,18 @@ export function shellWords(root: string, sources: readonly string[] = SOURCES): 
       strings.set(m[1] ?? "", unquote(m[2] ?? ""));
     }
   }
+  // An interface plugin's components are given `t` for the domain its registration names (dsh's `locale`).
+  const given = new Map<string, string>();
+  for (const path of paths) {
+    const client = /^(.*\/src\/client)\//.exec(path)?.[1];
+    const named = new RegExp(String.raw`\blocale: ${STRING}`).exec(readFileSync(path, "utf8"))?.[1];
+    if (client && named?.startsWith("pol-")) given.set(client, unquote(named));
+  }
   const said = (path: string): Said[] => {
     const text = readFileSync(path, "utf8");
     const domains = new Map<string, string>();
+    const locale = given.get(/^(.*\/src\/client)\//.exec(path)?.[1] ?? "");
+    if (locale) domains.set("t", locale);
     for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = domain\(${STRING}\)`, "g")))
       domains.set(m[1] ?? "", unquote(m[2] ?? ""));
     const contexts = new Map<string, string>();

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-20
+
+- `pol-page` 加一行 `app-services-ui`（`@pol/app-services/client`，设置里的「服务」一节），模块表 `pageModules` 跟着加一项；它等设备那一行 `app-services` 交出模型才起来。
+
 ## 0.1.2 — 2026-11-20
 
 - 新出口 `@pol/bundle-page/modules`：页面带着的、pol 发布的应用的界面插件（布告栏、水钟），给模块表（P0b）。
