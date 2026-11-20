@@ -26,6 +26,7 @@ export const pageModules = {
   "@pol/app-services/client": () => import("@pol/app-services/client"),
   "@pol/app-passport/client": () => import("@pol/app-passport/client"),
   "@pol/app-push/client": () => import("@pol/app-push/client"),
+  "@pol/app-log/client": () => import("@pol/app-log/client"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
   "@pol-market/clock/client": () => import("@pol-market/clock/client"),

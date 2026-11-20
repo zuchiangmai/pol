@@ -8,4 +8,6 @@ declare module "@pol/ui/perm" {
     type: string,
     mode: "read" | "write",
   ): { readonly text: string; readonly code: string; readonly hot: boolean; readonly own: boolean };
+  /** The class a record type is in, said as one word (活动, 布告栏); a class with no word is said as itself, its prefix. */
+  export function kindOf(type: string): string;
 }
