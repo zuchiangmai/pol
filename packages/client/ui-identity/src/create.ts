@@ -36,7 +36,7 @@ const HELD_MS = 500;
 export interface CreateEnv {
   readonly load: () => Promise<Held | undefined>;
   readonly save: (held: Held) => Promise<void>;
-  readonly person: Pick<PersonModel, "refresh" | "person">;
+  readonly person: Pick<PersonModel, "refresh" | "readKeys" | "person">;
   /** The city's names (ctx.garden); undefined without the garden row. */
   readonly garden: () =>
     | {
@@ -147,7 +147,7 @@ export function createModel(env: CreateEnv): CreateModel {
           me = { did, secret, rotation: { curve: "p256", secret: rotationSecret } };
           await env.save(me);
           env.unlock(did, secret);
-          await env.person.refresh();
+          await env.person.readKeys();
         }
         const write = env.write();
         if (!write) throw new Error(tId("无法取句柄"));

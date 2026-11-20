@@ -203,22 +203,24 @@ function register(ctx: Context): void {
 
   // What the page that is open holds, stopped when the person leaves it.
   let open: (() => void) | undefined;
-  let seen = -1;
+  /** The visit last begun: a move to a page. The page an address is can change within one move, as pages register. */
+  let seen = "";
   const keeper = storageKeeper(globalThis.navigator?.storage);
 
   const arrive = (): void => {
     const at = layout.panelInfo.getSnapshot();
     // Someone with no identity at the desktop, whom V0.2 left one: the upgrade's page in the desktop's place.
     if (at.activePanelId === HOME) identity.toUpgrade();
-    if (at.move === seen) return;
-    seen = at.move;
+    const visit = `${at.move} ${at.activePanelId}`;
+    if (visit === seen) return;
+    seen = visit;
     const move = at.move;
     const still = (): boolean => layout.panelInfo.getSnapshot().move === move;
     open?.();
     open = undefined;
     // The person may have changed on another page (signed in, saved the key, the upgrade made an identity), and 设置
     // shows the name as the city has it now. The browser is asked to keep the storage once an identity is here.
-    void person.refresh().then(() => keeper.held(person.person.getSnapshot() !== undefined));
+    void person.readKeys().then(() => keeper.held(person.person.getSnapshot() !== undefined));
     switch (at.activePanelId) {
       case PAGES.new:
         ready.new.set(false);
@@ -232,7 +234,7 @@ function register(ctx: Context): void {
         ready.key.set(false);
         // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
         after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : "/";
-        void person.refresh().then(() => {
+        void person.readKeys().then(() => {
           if (!still()) return;
           if (person.person.getSnapshot()?.recovery !== "unsaved") layout.go(after);
           else ready.key.set(true);

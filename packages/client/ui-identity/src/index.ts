@@ -137,7 +137,7 @@ export class UiIdentityService extends Service {
         if (!msg || !(await keyBelongs(msg, (did, pub) => resolver.isCurrentKey(did, pub)))) return false;
         await save({ did: msg.did, secret: msg.key });
         unlock(msg.did, msg.key);
-        await person.refresh();
+        await person.readKeys();
         return true;
       },
       current: async () => (await load())?.did,
@@ -171,7 +171,7 @@ export class UiIdentityService extends Service {
       keep: async (held) => {
         await save(held);
         unlock(held.did, held.secret);
-        await person.refresh();
+        await person.readKeys();
       },
     });
 
@@ -191,7 +191,8 @@ export class UiIdentityService extends Service {
   async [Service.init](): Promise<void> {
     const unlocked = await this.m.keys.load();
     if (unlocked) this.ctx.get("keys")?.load(identityOf(unlocked.did, unlocked.secret));
-    await Promise.all([this.person.refresh(), this.readOlds()]);
+    // Not the name: the city may not answer now, and no page waits for it.
+    await Promise.all([this.person.readKeys(), this.readOlds()]);
   }
 
   /** The keys this origin holds; undefined with no identity here. */

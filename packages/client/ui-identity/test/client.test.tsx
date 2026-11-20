@@ -272,3 +272,14 @@ test("a desktop that leaves places for them gets the person's mark and the card 
   (box.querySelector("#desk2 .me-btn") as HTMLElement).click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet .ui-sheet-title")?.textContent).toBe("身份"));
 });
+
+test("a page opened at its address, as the page loads, begins its visit: 新建身份's form is there", async () => {
+  history.replaceState(null, "", "/new");
+  try {
+    const { box, title } = await page();
+    await vi.waitFor(() => expect(title()).toBe("新建身份"));
+    await vi.waitFor(() => expect(box.querySelector("#new-handle")).not.toBeNull());
+  } finally {
+    history.replaceState(null, "", "/");
+  }
+});

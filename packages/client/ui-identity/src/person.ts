@@ -24,8 +24,10 @@ export interface PersonEnv {
 export interface PersonModel {
   /** The person on this device; undefined while none is here. */
   readonly person: Source<Person | undefined>;
-  /** Reads the keys again: after a sign-in, a save, or when a page that shows them opens. */
+  /** Reads the keys again, then the name: after a sign-in, a save, or when a page that shows them opens. */
   refresh(): Promise<void>;
+  /** Reads the keys again; resolves once they are read, and the name follows when the city says it. */
+  readKeys(): Promise<void>;
   /** The recovery key as the person saves it; only while it is unsaved. */
   recoveryKey(): string | undefined;
   /**
@@ -59,19 +61,26 @@ export function personModel(env: PersonEnv): PersonModel {
     person.set({ did: next.did, name, publicKey, recovery });
   };
 
-  const refresh = async (): Promise<void> => {
+  /** The keys as they are now; what the name is comes after (`named`). */
+  const keys = async (): Promise<string | undefined> => {
     held = await env.load();
     const was = person.getSnapshot();
     show(held, was?.did === held?.did ? (was?.name ?? null) : null);
-    const did = held?.did;
+    return held?.did;
+  };
+  const named = async (did: string | undefined): Promise<void> => {
     if (did === undefined) return;
     const name = await env.name(did).catch(() => null);
     if (held?.did === did) show(held, name);
   };
+  const refresh = async (): Promise<void> => named(await keys());
 
   return {
     person,
     refresh,
+    async readKeys() {
+      void named(await keys());
+    },
     recoveryKey: () => (held?.rotation ? recoveryText(held.rotation) : undefined),
     confirm: async (typed): Promise<RecoveryCheck> => {
       const current = await env.load();
@@ -80,7 +89,7 @@ export function personModel(env: PersonEnv): PersonModel {
       if (!typedBack(typed, current.rotation)) return "no-match";
       const { rotation: _dropped, ...rest } = current;
       await env.save({ ...rest, saved: now() });
-      await refresh();
+      void named(await keys());
       return "saved";
     },
     signOutRefusal: () => (held ? signOutRefusal(held) : undefined),
