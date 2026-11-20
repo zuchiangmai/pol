@@ -14,7 +14,7 @@ import { RenderError, renderView, type View, v } from "@pol/device";
 import * as archive from "@pol-market/archive";
 import * as bulletin from "@pol-market/bulletin";
 import * as events from "@pol-market/events";
-import * as healthDesk from "@pol-market/health-desk";
+import * as plaza from "@pol-market/plaza";
 import { afterEach, describe, expect, test } from "vitest";
 import { shownByDom, shownByReact } from "./renderers.tsx";
 
@@ -209,67 +209,113 @@ describe("app-kit's ui parts", () => {
   for (const [name, view] of Object.entries(KIT)) test(name, () => sameFor(view));
 });
 
-/** An app's first page as it draws it on a test device, after `use`. */
-async function firstPage(app: AppModule, options: Parameters<typeof start>[1], use: (device: TestDevice) => Promise<void>): Promise<View> {
+/** An app's first page as it draws it on a test device: with the records `seed` puts there before it opens, after `use`. */
+async function firstPage(
+  app: AppModule,
+  options: Parameters<typeof start>[1],
+  steps: { readonly seed?: (device: TestDevice) => void; readonly use?: (device: TestDevice) => Promise<void> },
+): Promise<View> {
   const device = start(app, options);
+  steps.seed?.(device);
   await device.open();
-  await use(device);
+  await steps.use?.(device);
   return device.open("");
 }
 
 describe("workshop apps' first pages", () => {
   test("布告栏, with a notice on it", async () => {
-    const view = await firstPage(bulletin, { me: "did:zu:ada", roles: ["coordinator"] }, async (device) => {
-      await device.click("写告示");
-      await device.fill("标题", "周五停水");
-      await device.fill("正文", "上午九点到十二点。");
-      await device.click("发布");
-    });
+    const view = await firstPage(
+      bulletin,
+      { me: "did:zu:ada", roles: ["coordinator"] },
+      {
+        use: async (device) => {
+          await device.click("写告示");
+          await device.fill("标题", "周五停水");
+          await device.fill("正文", "上午九点到十二点。");
+          await device.click("发布");
+        },
+      },
+    );
     expect(shownByDom(view)).toContain("周五停水");
     await sameFor(view);
   });
 
   test("活动, with an event the host made", async () => {
-    const view = await firstPage(events, { me: "did:zu:ada", roles: ["coordinator"] }, async (device) => {
-      await device.click("新建活动");
-      await device.fill("标题", "读书会");
-      await device.fill("开始", "2026-11-20T19:00");
-      await device.fill("结束", "2026-11-20T21:00");
-      await device.fill("地点", "天台");
-      await device.click("发布");
-    });
+    const view = await firstPage(
+      events,
+      { me: "did:zu:ada", roles: ["coordinator"] },
+      {
+        use: async (device) => {
+          await device.click("新建活动");
+          await device.fill("标题", "读书会");
+          await device.fill("开始", "2026-11-20T19:00");
+          await device.fill("结束", "2026-11-20T21:00");
+          await device.fill("地点", "天台");
+          await device.click("发布");
+        },
+      },
+    );
     expect(shownByDom(view)).toContain("读书会");
     await sameFor(view);
   });
 
   test("档案馆, with a link a curator added", async () => {
     const residents = ["did:zu:ada", "did:zu:bob"];
-    const view = await firstPage(archive, { me: "did:zu:ada", roles: ["curator"], residents }, async (device) => {
-      device.seed("did:zu:ada", {
-        type: "ev/event",
-        key: "e1",
-        to: "did:zu:city",
-        body: { title: "开幕夜", start: 1, end: 2, place: "广场", about: "" },
-      });
-      await device.click("添加素材");
-      await device.fill("标题", "开幕回顾");
-      await device.fill("链接", "https://example.org/a");
-      await device.fill("活动", "did:zu:ada~e1");
-      await device.fill("标签", "回顾， 照片");
-      await device.click("添加");
-    });
+    const view = await firstPage(
+      archive,
+      { me: "did:zu:ada", roles: ["curator"], residents },
+      {
+        use: async (device) => {
+          device.seed("did:zu:ada", {
+            type: "ev/event",
+            key: "e1",
+            to: "did:zu:city",
+            body: { title: "开幕夜", start: 1, end: 2, place: "广场", about: "" },
+          });
+          await device.click("添加素材");
+          await device.fill("标题", "开幕回顾");
+          await device.fill("链接", "https://example.org/a");
+          await device.fill("活动", "did:zu:ada~e1");
+          await device.fill("标签", "回顾， 照片");
+          await device.click("添加");
+        },
+      },
+    );
     expect(shownByDom(view)).toContain("开幕回顾");
     await sameFor(view);
   });
 
-  test("健康服务台, with a visit taken in", async () => {
-    const view = await firstPage(healthDesk, { me: "did:zu:staff" }, async (device) => {
-      await device.fill("身份码", "did:zu:ada");
-      await device.click("受理");
-      await device.fill("备注", "空腹，抽血两管");
-      await device.click("保存");
-    });
-    expect(shownByDom(view)).toContain("空腹，抽血两管");
+  // 健康 and 健康服务台 are tested on the owner's computer only (.gitignore): their pages are not among these.
+  test("广场, with past events and their material, a link that is not http(s) among it", async () => {
+    const now = Date.UTC(2026, 10, 18, 12, 0);
+    const day = 86_400_000;
+    const view = await firstPage(
+      plaza,
+      { me: "did:zu:ada", roles: ["curator"], now },
+      {
+        seed: (device) => {
+          for (const [title, start] of [
+            ["读书会", now - 3 * day],
+            ["观星夜", now - day],
+          ] as const) {
+            device.seed("did:zu:ada", {
+              type: "ev/event",
+              key: title,
+              to: "did:zu:city",
+              body: { title, start, end: start + 7_200_000, place: "屋顶", about: "" },
+            });
+          }
+          const item = (key: string, body: Record<string, string>) => ({ type: "arc/item", key, to: "did:zu:city", body });
+          device.seed("did:zu:bob", item("n1", { kind: "note", title: "读书笔记", text: "第三章讲公地。", event: "did:zu:ada~读书会" }));
+          device.seed(
+            "did:zu:bob",
+            item("l1", { kind: "link", title: "星图", url: "https://example.org/sky", event: "did:zu:ada~观星夜" }),
+          );
+          device.seed("did:zu:bob", item("l2", { kind: "link", title: "坏链接", url: "javascript:alert(1)", event: "did:zu:ada~观星夜" }));
+        },
+      },
+    );
+    expect(shownByDom(view)).toContain("第三章讲公地。");
     await sameFor(view);
   });
 });
