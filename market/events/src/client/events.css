@@ -98,8 +98,7 @@
 
 /* 一场活动：一栏，居中，最宽 720。两张脸（公开页、流程单）都在这一栏里；团队的人顶上一个切换 */
 .ev-page { display: flex; flex-direction: column; max-width: 720px; margin: 16px auto 0; container: ev-main / inline-size; }
-.ev-faces { display: flex; justify-content: flex-end; margin-bottom: 14px; }
-.ev-pub, .ev-sheet { display: flex; flex-direction: column; }
+.ev-pub { display: flex; flex-direction: column; }
 /* 管理页（manage/）：顶上状态标记和当天的一句，标题和去公开页的按钮，下面四个标签（概览 · 名单 · 报名 · 更多），各阶段都一样；编辑页一栏 */
 .ev-manage, .ev-edit, .ev-tab > section { display: flex; flex-direction: column; gap: 14px; }
 .ev-manage-h { display: flex; flex-direction: column; gap: 8px; }
@@ -248,7 +247,6 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 /* 城的日历顶上：城名、城的一句介绍、时间按哪个时区写 */
 .ev-calh { margin: 24px 0 0; }
 .ev-calh h2 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
-.ev-calh-a { margin: 6px 0 0; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 .ev-calh-z { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
 .ev-calh + .ev-find { margin-top: 18px; }
 /* 紧凑：一场一行（字多了折行），没有封面 */
@@ -341,20 +339,7 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-foot .ev-who, .ev-foot .sl-out, .ev-foot .ev-small { font-size: 13.5px; margin: 0; }
 .ev-foot .cu-evlinks { margin: 0; }
 /* 流程单：当天一个大键「下一环节」 */
-.ev-run { margin: 20px 0 8px; display: flex; flex-direction: column; gap: 10px; }
-.ev-run-b { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; padding: 12px 14px 12px 18px; border-radius: 18px; background: #23201C; color: #F4EFE6; text-align: left; box-shadow: inset 0 0 0 1px var(--stage-edge, transparent); }
-.ev-run-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ev-run-t b { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
-.ev-run-t > span { font-size: 12.5px; color: #B8B0A3; }
-.ev-run-k { color: #F2C14E !important; font-weight: 700; }
-.ev-run-n { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 55%; height: 44px; padding: 0 12px 0 16px; border-radius: 12px; background: #F2C14E; color: #23201C; font-weight: 800; font-size: 15px; overflow: hidden; }
-.ev-run-n svg { width: 18px; height: 18px; flex: none; }
 /* 筹备、收尾：一行一件 */
-.ev-prep, .ev-wrap { display: flex; flex-direction: column; }
-.ev-prep .ev-sec, .ev-wrap .ev-sec { display: flex; justify-content: space-between; align-items: baseline; }
-.ev-check-r.static { cursor: default; }
-.ev-check-r.static > i.ok { background: var(--ok); box-shadow: none; color: var(--on-accent); }
-.ev-check-r .ev-medal-b { margin-left: auto; }
 .ev-check-slot:empty { display: none; }
 .ev-check-slot { border-bottom: 1px solid var(--ev-line); }
 .ev-check-slot .ev-sec { display: none; }
@@ -364,9 +349,6 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-check-r .ev-medal .stamp-at, .ev-check-r .ev-medal .badge-at { transform: scale(.4); transform-origin: right center; margin: -40px 0; }
 /* 议程一段：谁讲那一行 */
 .ev-ag-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.ev .ev-center { display: block; text-align: center; font-size: 14px; }
-.ev-states { margin-top: 24px; }
-button.ev-live { width: 100%; font: inherit; }
 /* 标题按正文的宽度定字号：手机上 30 上下，宽栏里到 48；长标题小一档 */
 .ev-main { container: ev-main / inline-size; min-width: 0; }
 .ev-sec:has(> span) { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -403,9 +385,6 @@ button.ev-row:hover .ev-row-t > b { text-decoration: underline; text-underline-o
 .ev .btn.wide { width: 100%; height: 40px; border-radius: 16px; }
 .ev-count { display: flex; gap: 24px; }
 .ev-count span { color: var(--muted); font-size: 13px; }
-.ev-count-b { display: block; text-align: start; color: var(--muted); font-size: 13px; }
-.ev-count-b svg { width: 12px; height: 12px; vertical-align: -1px; margin-inline-start: 2px; }
-.ev-count-b:hover { color: var(--ink); }
 .ev-count b { display: block; font-size: 24px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .ev-list { width: 100%; margin: 0; }
 .ev-list .row { gap: 10px; }
@@ -543,9 +522,6 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 /* 纪念章：一枚邮票或者徽章（lib/stamp.js，样子在 style.css）；还没领到的灰着。主办点它去画 */
 .ev-medal { display: inline-block; }
 .ev-medal.none { display: grid; place-items: center; width: 132px; height: 156px; border: 2px dashed var(--ev-line); border-radius: 6px; color: var(--muted); font-size: 30px; font-weight: 300; }
-.ev-medal-b { display: inline-block; border-radius: 6px; }
-.ev-medal-b :is(.stamp-at, .badge-at) { transition: transform .2s; }
-.ev-medal-b:hover :is(.stamp-at, .badge-at) { transform: rotate(-4deg); }
 /* 画纪念章的纸：候选一格一枚，照挑中以后的样子（邮票或徽章），点一枚选中 */
 .ev-md-go { margin-top: 10px; }
 .ev-md-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-top: 14px; max-height: 52vh; overflow: auto; }
@@ -554,11 +530,6 @@ button.ev-srow:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ev-md.on { border-color: var(--accent); }
 
 /* 记录员：一排印纹，主办多一个「+」 */
-.ev-crewrow { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
-.ev-crewrow .ev-who { gap: 8px; font-size: 15px; }
-.ev-crewrow .sigil { border-radius: 50%; }
-.ev-plus { width: 28px; height: 28px; border-radius: 50%; border: 1px dashed var(--muted); color: var(--muted); font-size: 17px; line-height: 1; }
-.ev-plus:hover { border-style: solid; color: var(--ink); }
 .ev-crew li { align-items: center; }
 /* 主办名单（hosts.tsx）：一人一行，首位主办挂个标记；首位主办多「移除」「添加主办」 */
 .ev-hosts h3.ev-panel-h { padding: 14px 0 4px; }
@@ -595,25 +566,15 @@ ul.plain.ev-picks li { padding: 0; }
 .ev-pick:hover, .ev-pick.on { background: var(--soft); }
 .ev-pick .sigil { border-radius: 50%; flex: none; }
 
-/* 去现场：现场的颜色（暗底琥珀） */
-.ev-live { width: 100%; height: 44px; border-radius: 14px; background: #23201C; color: #F2C14E; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; }
-.ev-live i { width: 8px; height: 8px; border-radius: 50%; background: #F2C14E; }
-.ev-live.big { height: 52px; border-radius: 16px; font-size: 17px; }
-.ev-live.rec { background: #2B1416; color: #FFFFFF; }
-.ev-live.rec i { width: 10px; height: 10px; background: #E5483B; }
-
 /* ---------- 此刻那一块、团队那一块 ---------- */
 .ev-box h4 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ev-box h4 .ev-tag.live { font-size: 12px; }
 .ev-n { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ev-line { display: flex; align-items: center; gap: 10px; width: 100%; }
-.ev-line .m, .ev-arrive .m { color: var(--muted); font-size: 14px; }
+.ev-line .m { color: var(--muted); font-size: 14px; }
 .ev .btn.ev-ic { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .ev .btn.ev-ic svg { width: 18px; height: 18px; }
 .ev .link.danger { color: var(--danger); font-size: 14px; }
-/* 到场：我在 → 等签收 → 盖了章，一行 */
-.ev-arrive { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; width: 100%; padding-top: 12px; border-top: 1px solid var(--ev-line); }
-.ev-arrive .link { font-size: 14px; }
 /* 一格一个去处：进入现场（现场的暗底琥珀）、录制（录制的暗底红点）、签收（浅色） */
 .ev-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .ev-t2 { min-height: 84px; padding: 12px 14px; border-radius: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 10px; text-align: left; text-decoration: none; font: inherit; }
@@ -624,13 +585,12 @@ ul.plain.ev-picks li { padding: 0; }
 .ev-t2.stage { background: #23201C; color: #F2C14E; }
 .ev-t2.stage .ev-t2-b b { color: #F4EFE6; }
 .ev-t2.rec { background: #2B1416; color: #FFFFFF; }
-.ev-t2.soft { background: var(--soft); color: var(--soft-ink); }
 .ev-t2.off { opacity: .45; cursor: default; }
 a.ev-t2:hover, button.ev-t2:hover { filter: brightness(1.08); }
 /* 深色主题：舞台色（#23201C）的块和底色几乎一样深，描一圈淡琥珀，块才立得住；下拉的小箭头跟着变亮 */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ev { --stage-edge: rgba(242, 193, 78, .3); --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393A1AE' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); } }
 :root[data-theme="dark"] .ev { --stage-edge: rgba(242, 193, 78, .3); --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393A1AE' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); }
-.ev-live, .ev-t2.stage, .ev-t2.rec, .ev-pin { box-shadow: inset 0 0 0 1px var(--stage-edge, transparent); }
+.ev-t2.stage, .ev-t2.rec { box-shadow: inset 0 0 0 1px var(--stage-edge, transparent); }
 .ev-f { background-image: var(--chev, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235F6B75' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E")); }
 /* 会前主办的清单：有了的打个勾 */
 ul.plain.ev-check { width: 100%; margin: 0; }
@@ -645,43 +605,15 @@ ul.plain.ev-check li { padding: 0; }
 .ev-check-r:hover .grow { text-decoration: underline; text-underline-offset: 3px; }
 
 /* 没有封面图的海报缩成一条色带（标题、日子就在下面，不再写一遍）；当天连封面图也缩成一条。这样第一屏就看得到此刻那一块 */
-.ev-poster.big.slim, .ev-poster.big:not(.cover) { aspect-ratio: auto; height: 96px; max-height: none; padding: 16px 20px; justify-content: flex-end; }
+.ev-poster.big:not(.cover) { aspect-ratio: auto; height: 96px; max-height: none; padding: 16px 20px; justify-content: flex-end; }
 .ev-poster.big:not(.cover) { height: 76px; }
 .ev-poster.big:not(.cover) b, .ev-poster.big:not(.cover) i { display: none; }
-.ev-poster.big.slim i { font-size: 14px; }
-/* 手机上往下翻：底边挂着这一场的入口（此刻那一块还看得见的时候收起来） */
-.ev-dock { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 3; margin: 24px 0 0; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 18px; background: #23201C; color: #F4EFE6; box-shadow: inset 0 0 0 1px var(--stage-edge, transparent), 0 8px 24px rgba(8, 16, 28, .22);
-  opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .2s, transform .2s; }
-.ev-dock.on { opacity: 1; transform: none; pointer-events: auto; }
-.ev-dock-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ev-dock-t b { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
-.ev-dock-t span { font-size: 12.5px; color: #B8B0A3; overflow-wrap: anywhere; }
-.ev-dock .ev-live { width: auto; flex: none; padding: 0 16px; background: #F2C14E; color: #23201C; }
-.ev-dock .ev-live i { background: #23201C; }
-.ev-dock .ev-live.rec { background: #E5483B; color: #FFFFFF; }
-.ev-dock .ev-live.rec i { background: #FFFFFF; }
-@container app (min-width: 1040px) { .ev-dock { display: none; } }
 
-/* 日历最上面：当天开着、跟我有关的那几场 */
-.ev-pin { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; padding: 14px 14px 14px 18px; border-radius: 18px; background: #23201C; color: #F4EFE6; }
-.ev-pin + .ev-pin { margin-top: 8px; }
-.ev-pin-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
-.ev-pin-t b { font-size: 17px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
-.ev-pin-t > span:not(.ev-pin-k) { font-size: 13px; color: #B8B0A3; overflow-wrap: anywhere; }
-.ev-pin-k { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #F2C14E; }
-.ev-pin-k i { width: 7px; height: 7px; border-radius: 50%; background: #F2C14E; }
-a.ev-pin-t:hover b { text-decoration: underline; text-underline-offset: 3px; }
-.ev-pin .ev-live { width: auto; flex: none; padding: 0 16px; background: #F2C14E; color: #23201C; }
-.ev-pin .ev-live i { background: #23201C; }
-.ev-pin .ev-live.rec { background: #E5483B; color: #FFFFFF; }
-.ev-pin .ev-live.rec i { background: #FFFFFF; }
 
 /* 手指点 */
 @media (pointer: coarse) {
-  .ev-nav { width: 44px; height: 44px; }
-  .ev-plus, .ev-ag-x { width: 40px; height: 40px; }
+  .ev-ag-x { width: 40px; height: 40px; }
   .ev-cover { --ev-cover-b: 36px; }
-  .ev-arrive .link { min-height: 40px; }
   /* 手指点：分段键、行里的文字链接都要够高 */
   .ev-seg button { height: 40px; }
   .ev-box .link, .ev-ag-add, .ev-ag-b button.m { min-height: 40px; }
@@ -702,65 +634,15 @@ a.ev-pin-t:hover b { text-decoration: underline; text-underline-offset: 3px; }
 @container app (max-width: 519px) { .ev-app[data-at="one"] .ev-new, .ev-app[data-at="one"] .ev-city { display: none; } }
 .ev-bar { flex-wrap: wrap; }
 .ev-f { max-width: 100%; }
-/* 弹出的纸上写这一场的名字：长的折两行就收住 */
-.ev-sheet-t { overflow-wrap: anywhere; }
-
 /* 在地图上找：地点那一行右边一个小按钮，点开选地图 */
 .ev-map { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ev-map:hover { background: var(--soft); }
 .ev-map svg { color: var(--muted); }
 @media (pointer: coarse) { .ev-map { height: 40px; } }
 
-/* ---------- 放进别人页面的两块 ---------- */
-/* 相遇页上「签收」：主动作是它就是一个大按钮，不是就退成一行（护照的纸上，颜色跟着纸走） */
-.evm { display: flex; flex-direction: column; gap: 8px; }
-.evm:not(.lead) { flex-flow: row wrap; align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--pp-line, var(--line)); }
-.evm-ev { display: flex; align-items: baseline; gap: 10px; margin: 0; min-width: 0; }
-.evm:not(.lead) .evm-ev { flex-basis: 100%; }
-.evm-ev b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.evm-ev span { flex: none; padding: 1px 9px; border-radius: 999px; background: #F4D9DF; color: #4E1F2B; font-size: 12.5px; font-weight: 700; }
-.evm-main { height: 54px; border-radius: 16px; background: #4E1F2B; color: #FFFFFF; font-size: 17px; font-weight: 700; }
-.evm-side { height: 44px; padding: 0 18px; border-radius: 12px; color: #4E1F2B; font-weight: 700; box-shadow: inset 0 0 0 1.5px #4E1F2B; }
-.evm-main:disabled, .evm-side:disabled { opacity: .6; }
-.evm-to { font-size: 13px; color: var(--pp-soft, var(--muted)); }
-.evm.lead .evm-to { text-align: center; }
-.evm-stamp { margin: 0; font-size: 14px; font-weight: 600; color: var(--ok); }
-.evm-stamp.bad { color: var(--danger); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .evm-main { background: #E8A3B2; color: #2A0F16; }
-  :root:not([data-theme="light"]) .evm-side { color: #E8A3B2; box-shadow: inset 0 0 0 1.5px #E8A3B2; }
-}
-:root[data-theme="dark"] .evm-main { background: #E8A3B2; color: #2A0F16; }
-:root[data-theme="dark"] .evm-side { color: #E8A3B2; box-shadow: inset 0 0 0 1.5px #E8A3B2; }
-
-/* 友人那一页上「在哪认识的」「都去过」 */
-.evf-h { margin: 26px 4px 10px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }
-.evf-card { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 18px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: inherit; text-decoration: none; }
-.evf-card .stamp-at { transform: scale(.5); transform-origin: top left; margin: 0 -48px -54px 0; }
-.evf-card .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.evf-card b { font-size: 15px; font-weight: 600; }
-.evf-card .grow span { font-size: 13px; color: var(--muted); }
-.evf-card > svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
-.evf-row { display: flex; gap: 14px; overflow-x: auto; padding: 0 4px 6px; scrollbar-width: none; }
-.evf-row::-webkit-scrollbar { display: none; }
-.evf-s { width: 72px; flex: none; display: flex; flex-direction: column; gap: 6px; color: inherit; text-decoration: none; }
-.evf-s .stamp-at { transform: scale(.75); transform-origin: top left; margin: 0 -24px -27px 0; }
-.evf-s > span { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-
-/* 从外面收进来的一场：主按钮去那边报名（新窗口），箭头说明会离开城邦 */
-.ev .ev-ext { gap: 8px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
-.ev-out-ico { font-weight: 700; }
 /* 新建页里别的应用放的一格（events.new）：空着就不占地方 */
 .ev-new-slot:empty { display: none; }
 .ev-new-slot { margin-top: 4px; }
-
-/* 团队一张纸：每人一行，两个开关 */
-.ev-team li { align-items: center; gap: 10px; }
-.ev-sws { display: inline-flex; gap: 6px; flex: none; }
-.ev-sw { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; }
-.ev-sw.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.ev-sw:disabled { opacity: .4; }
-@media (pointer: coarse) { .ev-sw { height: 40px; } }
 
 /* 管理 · 名单（manage/guests.tsx）：筛选一排，窄屏折行；全部后面一道竖线；已通过底下的未签到、已签到小一号；名字是按钮，点开右边的侧栏（这个人的时间线和状态下拉） */
 .ev-guests .ev-filters { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; }

@@ -1,11 +1,11 @@
 // The one set of made-up data 活动's screens are drawn with, before the view
-// was rewritten (V0.2's view, packages/ui/src/views/events) and after
+// was rewritten (the V0.2 view pol carried until then) and after
 // (src/client): each screen's HTML is kept in this folder, and the rewritten
 // view must draw the same. The person on this device (ME) lives in the city
 // and hosts some of the events; the clock is fixed at AT. Times are UTC; the
 // tests run with TZ=UTC and the source words (zh-Hans).
 
-import type { Ev, OsRecord, Person, PersonLog } from "@pol/app-kit/views/events";
+import type { Ev, OsRecord, Person, PersonLog } from "../../src/model.ts";
 
 export const AT = Date.UTC(2026, 10, 18, 4, 0);
 const HOUR = 3_600_000;

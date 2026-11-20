@@ -11,7 +11,6 @@
 import { ui } from "@pol/app-kit";
 import { type AppModule, start, type TestDevice } from "@pol/app-kit/testing";
 import { RenderError, renderView, type View, v } from "@pol/device";
-import * as events from "@pol-market/events";
 import * as plaza from "@pol-market/plaza";
 import { afterEach, describe, expect, test } from "vitest";
 import { shownByDom, shownByReact } from "./renderers.tsx";
@@ -220,27 +219,8 @@ async function firstPage(
   return device.open("");
 }
 
-// (布告栏 has no data page any more: it hands the page a model, and its interface is a React plugin, zumind 0160.)
+// (布告栏 and 活动 have no data page any more: each hands the page a model, and its interface is a React plugin, zumind 0160.)
 describe("workshop apps' first pages", () => {
-  test("活动, with an event the host made", async () => {
-    const view = await firstPage(
-      events,
-      { me: "did:zu:ada", roles: ["coordinator"] },
-      {
-        use: async (device) => {
-          await device.click("新建活动");
-          await device.fill("标题", "读书会");
-          await device.fill("开始", "2026-11-20T19:00");
-          await device.fill("结束", "2026-11-20T21:00");
-          await device.fill("地点", "天台");
-          await device.click("发布");
-        },
-      },
-    );
-    expect(shownByDom(view)).toContain("读书会");
-    await sameFor(view);
-  });
-
   // 健康 and 健康服务台 are tested on the owner's computer only (.gitignore): their pages are not among these.
   test("广场, with past events and their material, a link that is not http(s) among it", async () => {
     const now = Date.UTC(2026, 10, 18, 12, 0);

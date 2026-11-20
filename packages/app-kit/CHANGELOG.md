@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.63 — 2026-11-21
+
+- 旧约定 `views/events` 只留 `PictureRef` 一个类型（策展的旧约定 `views/curate` 还用它，策展重写时删）：活动的模型和它留出的位置的类型在 `market/events/src/model.ts`（P4）。
+
 ## 0.1.62 — 2026-11-21
 
 - `ctx["svc.art"]` 带上主机 `art` 服务（照一句话画图）说明的类型（`CityServices`、`AppServices` 各一行）；还没有应用用它，活动的纪念章（`market/events` 的 `medals`）要接它。

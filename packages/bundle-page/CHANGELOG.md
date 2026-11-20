@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.6 — 2026-11-21
+
+- 模块表 `pageModules` 加一项 `@pol-market/events/client`（活动的界面插件）：名册装上活动时在它旁边加界面那一行。
+
 ## 0.1.5 — 2026-11-21
 
 - 模块表 `pageModules` 加一项 `@pol-market/local/client`：在地传输照 dsh 式重写后的界面插件，随页面发布。

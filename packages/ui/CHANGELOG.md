@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.84 — 2026-11-21
+
+- 删掉活动的旧视图 `views/events`（和它的两份测试）：活动由 `@pol-market/events/client` 照 dsh 式画（P4），叠层里的 `events.tile` 也一起删掉（磁贴的数和点由活动模型的 `tile` 给）。`test/tree/same-html.test.tsx` 不再画活动的数据树页（那一页删了）。
+- `v02/l10n/added.json` 的 `events` 域删掉三句没人用的：「旧版」小标记、它的说明和「去来源页面」（zumind 0165 以后界面不画）。生成的语言包不动（`scripts/hant-words.ts` 不删没有来源的条目）。
+
 ## 0.1.83 — 2026-11-21
 
 - 签名记录给 pol 签的每一类都配了词，不再有「其他」；没有词的类显示类名本身（zumind 0166）。

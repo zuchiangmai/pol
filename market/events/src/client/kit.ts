@@ -2,8 +2,8 @@
 // component is given): the registration's face (index.ts) with its three sources, the
 // model's actions and what the page asks of the browser; and the kit the page
 // makes of them once a draw, which every part of the page is handed as `k`.
-// The few readings V0.2's flows.js answered from the city (which city an
-// event is in, who may be picked) are here, as functions of the kit.
+// The few readings of the city the page needs (which city an event is in,
+// who may be picked) are here, as functions of the kit.
 
 import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type { Ev, EvCity, EventsModel, EventsPlace, EventsSnap, Picture, PictureRef, Seen } from "../model.ts";

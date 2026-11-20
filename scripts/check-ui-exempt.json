@@ -295,36 +295,6 @@
     "why": "大使馆的视图还没迁（P4 第二批）"
   },
   {
-    "file": "packages/ui/src/views/events/",
-    "rule": "dom-query",
-    "why": "活动的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/events/",
-    "rule": "imperative-dom",
-    "why": "活动的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/events/",
-    "rule": "inner-html",
-    "why": "活动的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/events/",
-    "rule": "old-tick",
-    "why": "活动的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/events/",
-    "rule": "sheet-html",
-    "why": "活动的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/events/",
-    "rule": "view-os",
-    "why": "活动的视图还没迁（P4 第二批）"
-  },
-  {
     "file": "packages/ui/src/views/friends/",
     "rule": "imperative-dom",
     "why": "友人的视图还没迁（P4 第一批）"

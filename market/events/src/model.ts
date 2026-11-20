@@ -228,8 +228,8 @@ export interface Ev {
   /** Written on this device and not yet kept by the city's host. */
   readonly pending: boolean;
   /**
-   * Kept by the city from V0.2 for a host who has not upgraded yet: its host is their stand-in `did:v02:<id>`, and
-   * nobody manages, edits, reviews, deletes or joins it until the host signs it again.
+   * Kept by the city from V0.2 for a host who has not upgraded yet: its host is their stand-in `did:v02:<id>`. It is
+   * signed up for like any (zumind 0165); nobody manages, edits, reviews or deletes it until the host signs it again.
    */
   readonly archived?: boolean;
   /**

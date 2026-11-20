@@ -95,7 +95,7 @@ const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list
 const SOLA = "Social Layer";
 /** The languages the city's geo service names places in; otherwise each place's own. */
 const GEO_LANGS = new Set(["en", "de", "fr"]);
-/** Why nobody acts on an event the city keeps from V0.2 (the view says the same, events/public.tsx). */
+/** Why a host's or a reviewer's action refuses an event the city keeps from V0.2 (signing up is open, zumind 0165). */
 export const ARCHIVED = "这场活动来自旧版，主办还没有升级，暂时不能在这里报名或管理。";
 /** What a service the city does not run is called in the words the view shows. */
 const NOT_RUN = { link: "本城尚未启用链接卡片", geo: "本城尚未启用地点提示", sola: "本城尚未启用 Social Layer" } as const;
