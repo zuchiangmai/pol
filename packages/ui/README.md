@@ -9,7 +9,7 @@
 | 放哪 | 是什么 | 语言 |
 |---|---|---|
 | `packages/app-kit/src/views/<应用>.ts` | 约定：应用交给视图的那一份 `api` 的类型。别处用 `@pol/app-kit/views/<应用>` 引入 | 严格 TypeScript |
-| `market/<应用>/src/` | 逻辑：读写 Zu 记录，算出视图要的数据，`ctx.slots.show("<视图名>", api)` | 严格 TypeScript，跑在隔间里 |
+| `market/<应用>/src/` | 逻辑：读写 Zu 记录，算出视图要的数据，`ctx.views.show("<视图名>", api)` | 严格 TypeScript，跑在隔间里 |
 | `packages/ui/src/views/<应用>/` | 视图：V0.2 的那几个文件，加一个 `index.ts` | V0.2 原来的扩展名 |
 
 三处都按文件夹自己收集，不用到别处登记。**只动自己应用的这三处**，外加 `packages/ui/test/views/<应用>.test.tsx`。

@@ -35,7 +35,7 @@ export interface PageOptions<S extends object> {
 }
 
 /** Puts the app's page into app.page, for as long as the app stays loaded. */
-export function definePage<S extends object>(ctx: AppContext<"slots">, options: PageOptions<S>): void {
+export function definePage<S extends object>(ctx: AppContext<"views">, options: PageOptions<S>): void {
   const state = { ...options.state };
   let path: readonly string[] = [];
   let go: (path: string) => void = () => {};
@@ -43,7 +43,7 @@ export function definePage<S extends object>(ctx: AppContext<"slots">, options: 
   let failed: string | undefined;
   let loaded = false;
   // A reading may end after the app has been unloaded: its services are gone then, and there is nothing to draw again.
-  const redraw = (): void => (ctx as Partial<Pick<AppServices, "slots">>).slots?.refresh();
+  const redraw = (): void => (ctx as Partial<Pick<AppServices, "views">>).views?.refresh();
   const page: Page<S> = {
     state,
     get path() {
@@ -101,7 +101,7 @@ export function definePage<S extends object>(ctx: AppContext<"slots">, options: 
     const stop = store.watch({}, again);
     ctx.effect(() => stop, "page.watch");
   }
-  ctx.slots.register("app.page", (props) => {
+  ctx.views.register("app.page", (props) => {
     path = typeof props.path === "string" && props.path !== "" ? props.path.split("/") : [];
     if (typeof props.go === "function") go = props.go as (path: string) => void;
     if (!loaded) {

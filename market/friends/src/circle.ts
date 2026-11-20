@@ -15,7 +15,7 @@ import {
   WHERE_MAX,
 } from "@pol/app-kit/views/friends";
 
-type Ctx = AppContext<"slots" | "store" | "city" | "clock" | "data">;
+type Ctx = AppContext<"views" | "store" | "city" | "clock" | "data">;
 type Held = Awaited<ReturnType<Ctx["store"]["query"]>>[number];
 
 /** A half as 友人 keeps it: V0.2's halves also say where the two met. */

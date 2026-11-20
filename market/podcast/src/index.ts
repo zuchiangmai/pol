@@ -134,7 +134,7 @@ const episodesOf = (state: State, show: Item<Show>): Item<Episode>[] =>
   state.episodes.filter((e) => e.by === show.by && e.body.show === refOf(show)).sort((a, b) => b.body.at - a.body.at);
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("podcast", showOf(ctx, Shows, Episodes));
+  ctx.views.show("podcast", showOf(ctx, Shows, Episodes));
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

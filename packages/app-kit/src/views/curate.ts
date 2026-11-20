@@ -1,4 +1,4 @@
-// What 策展 hands to its view (ctx.slots.show("curate", desk)). The view came
+// What 策展 hands to its view (ctx.views.show("curate", desk)). The view came
 // with pol and is V0.2's (packages/ui/src/views/curate/); this is what it
 // reads and does, in the shape V0.2's curate app handed its view. Every reader
 // answers at once, from what the app has already read: the view never waits.

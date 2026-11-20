@@ -93,7 +93,7 @@ function amount(text: string): number | undefined {
 }
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("health", healthOf(ctx, { Secrets, Scratch }));
+  ctx.views.show("health", healthOf(ctx, { Secrets, Scratch }));
 
   const load = async (page: Page<State>): Promise<void> => {
     const kept = await Readings.list(ctx.data);

@@ -1,6 +1,6 @@
 # @pol/app-log：日志
 
-V0.2 的「日志」搬到 pol：这台设备存着的每一条签过名的记录。随 pol 来的插件（boot 组），直接用内核的 `ctx.store`；页面是 V0.2 的视图（`packages/ui/src/views/log/`），由 React 层画，经 `ctx.slots.show("log", api)` 拿到 `api`（约定在 `packages/app-kit/src/views/log.ts`）。地址是 `/settings/log`，点开一条是 `/settings/log/<CID>`；从「设置 → 数据 → 记录」进来。
+V0.2 的「日志」搬到 pol：这台设备存着的每一条签过名的记录。随 pol 来的插件（boot 组），直接用内核的 `ctx.store`；页面是 V0.2 的视图（`packages/ui/src/views/log/`），由 React 层画，经 `ctx.views.show("log", api)` 拿到 `api`（约定在 `packages/app-kit/src/views/log.ts`）。地址是 `/settings/log`，点开一条是 `/settings/log/<CID>`；从「设置 → 数据 → 记录」进来。
 
 | 做什么 | 怎样做 |
 |---|---|

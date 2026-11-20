@@ -46,7 +46,7 @@ import pkg from "../package.json" with { type: "json" };
 
 export const name = "app-push";
 export const about = { title: "出品", summary: "发布自己的应用、发新版本、撤下", version: pkg.version, home: "/push" };
-export const inject = ["slots", "store", "projections", "services", "keys"];
+export const inject = ["views", "store", "projections", "services", "keys"];
 
 export interface Config {
   /** The city this device lives in. */
@@ -196,7 +196,7 @@ export function apply(ctx: Context, config: Config): void {
     "push redraw",
   );
   const redraw = (): void => {
-    if (live) ctx.slots.refresh();
+    if (live) ctx.views.refresh();
   };
   // What follows from the text in a field (a count, whether a name is free, the publish button, the preview) is
   // drawn as the person types: the renderer draws again only after a click, so the page asks. A moment later,
@@ -1136,7 +1136,7 @@ export function apply(ctx: Context, config: Config): void {
     return v("div", { class: "fact" }, v("span", { class: "k" }, k), v("span", { class: mono ? "v mono" : "v" }, value));
   }
 
-  ctx.slots.register("push.page", (): View => {
+  ctx.views.register("push.page", (): View => {
     if (!city) return v("p", { class: "empty" }, tPol("这台设备还不属于哪座城。"));
     if (!loading && Date.now() - loadedAt > config.refresh) void load();
     let body: View;

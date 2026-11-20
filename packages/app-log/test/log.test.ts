@@ -3,7 +3,7 @@
 // tampered with, and checking again after a key is no longer the signer's.
 
 import type { LogApi } from "@pol/app-kit/views/log";
-import { KeyService, RecordClient, SlotService } from "@pol/device";
+import { KeyService, RecordClient, ViewService } from "@pol/device";
 import {
   base64Decode,
   base64Encode,
@@ -44,9 +44,9 @@ async function device(keys: Record<string, string[]>): Promise<{ ctx: Context; s
   await ctx.plugin(KeyService, { sensitive: [] });
   ctx.keys.load({ did: ALICE, signer: alice });
   await ctx.plugin(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
-  await ctx.plugin(SlotService, { open: [] });
+  await ctx.plugin(ViewService, { open: [] });
   await ctx.plugin(log);
-  const shown = ctx.slots.shown().find((s) => s.view === "log");
+  const shown = ctx.views.shown().find((s) => s.view === "log");
   expect(shown?.plugin).toBe("app-log");
   return { ctx, store: ctx.store, api: shown?.api as LogApi };
 }

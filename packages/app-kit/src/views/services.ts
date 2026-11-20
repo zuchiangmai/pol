@@ -1,4 +1,4 @@
-// What 设置's 服务 section hands its view (ctx.slots.show("services.section", services)).
+// What 设置's 服务 section hands its view (ctx.views.show("services.section", services)).
 // The plugin is packages/app-services (zumind 0122, 0128): each service an app
 // needs, and who provides it; each source on its own card, with the API keys
 // it uses (a key belongs to the source that may use it, not to a list of its

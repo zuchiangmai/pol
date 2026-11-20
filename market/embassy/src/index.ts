@@ -60,7 +60,7 @@ const OFFICE: Record<Role, string> = { coordinator: "协调者", curator: "策�
 
 export function apply(ctx: Ctx): void {
   // Where the page draws views (packages/ui), 大使馆 is V0.2's embassy; elsewhere it is the page below.
-  ctx.slots.show("embassy", embassyOf(ctx));
+  ctx.views.show("embassy", embassyOf(ctx));
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

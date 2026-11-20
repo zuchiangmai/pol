@@ -49,7 +49,7 @@ const takeRef = (take: Take): string => ref(take.by, take.key);
 export const ARCHIVED = "这次录制来自旧版，录制的人还没有升级，暂时不能修改";
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("tape", deckOf(ctx));
+  ctx.views.show("tape", deckOf(ctx));
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

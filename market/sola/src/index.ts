@@ -37,8 +37,8 @@ interface State {
 
 export function apply(ctx: Ctx): void {
   const layer = layerOf(ctx);
-  for (const view of VIEWS) ctx.slots.show(view, layer);
-  ctx.slots.show("sola", boardOf(ctx));
+  for (const view of VIEWS) ctx.views.show(view, layer);
+  ctx.views.show("sola", boardOf(ctx));
 
   // `keepDraft`: after a pick, so that an unsaved connection form is not read over.
   const load = async (page: Page<State>, keepDraft = false): Promise<void> => {

@@ -71,7 +71,7 @@ const EMPTY: Record<Tab, string> = {
 };
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("friends", circleOf(ctx, Knows, PetNames));
+  ctx.views.show("friends", circleOf(ctx, Knows, PetNames));
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

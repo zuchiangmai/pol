@@ -1,4 +1,4 @@
-// What 睡眠 hands to its view (ctx.slots.show("sleep", api)). The view came
+// What 睡眠 hands to its view (ctx.views.show("sleep", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/sleep/); this is what it reads
 // and does, in the shape V0.2's view was written against (sibian-os
 // src/apps/sleep/index.js). Every reader answers at once, from what the app

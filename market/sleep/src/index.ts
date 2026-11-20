@@ -135,7 +135,7 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("sleep", sleepOf(ctx, { Shares, Says, Imports }));
+  ctx.views.show("sleep", sleepOf(ctx, { Shares, Says, Imports }));
 
   const dateOf = (at: number): string => toInput(at, ctx.clock.zone()).slice(0, 10);
   /** The first of the last 7 dates, today included. */

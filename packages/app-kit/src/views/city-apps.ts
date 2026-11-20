@@ -1,4 +1,4 @@
-// What 大使馆's 本城的应用 hands its view (ctx.slots.show("city-apps.list", api)).
+// What 大使馆's 本城的应用 hands its view (ctx.views.show("city-apps.list", api)).
 // The plugin is packages/app-workshop: the apps in the city's workshop, which
 // of them the city installs for everyone (app/default) and which it has taken
 // down (app/takedown), each signed by a coordinator in office (zumind 0123–

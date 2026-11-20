@@ -24,7 +24,7 @@ import {
 } from "@pol/app-kit/views/sleep";
 import { isDay, shareBody } from "./score.ts";
 
-type Ctx = AppContext<"slots" | "store" | "city" | "clock" | "data">;
+type Ctx = AppContext<"views" | "store" | "city" | "clock" | "data">;
 
 /** A share as the record holds it: pol's index (0 to 100), and V0.2's numbers beside it; hours are kept as minutes, Zu has no fractions. */
 export interface ShareRecord {

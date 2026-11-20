@@ -25,8 +25,8 @@ export const bundle = {
     {
       op: "insert",
       row: {
-        id: "slots",
-        name: "@pol/device/slots",
+        id: "views",
+        name: "@pol/device/views",
         config: { open: ["settings.pages", "workshop.page", "push.page", "passport.page", "home.apps", "app.page", "person.page"] },
       },
     },

@@ -37,7 +37,7 @@ export function perDay(opens: readonly number[], now: number, zone: number, coun
 }
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("clock", logOf(ctx));
+  ctx.views.show("clock", logOf(ctx));
 
   const load = async (page: Page<State>): Promise<void> => {
     const now = ctx.clock.now();

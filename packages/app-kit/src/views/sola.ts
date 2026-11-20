@@ -1,4 +1,4 @@
-// What Social Layer hands to its views (ctx.slots.show, one api for all of
+// What Social Layer hands to its views (ctx.views.show, one api for all of
 // them). The views came with pol and are V0.2's (packages/ui/src/views/sola):
 // small parts it put into other apps' pages, and the Social Layer section of
 // 策展. This is what they read and do, in the shape V0.2's index.js handed
@@ -369,7 +369,7 @@ export interface SolaBoardRead {
 }
 
 /**
- * What Social Layer hands to its own page (ctx.slots.show("sola", board)): the group the city sends to and which
+ * What Social Layer hands to its own page (ctx.views.show("sola", board)): the group the city sends to and which
  * of its coming events go, set by a coordinator or a curator. V0.2 gave the app no page; this is pol's. Readers
  * answer at once from what the app has read; `watch` says when they changed.
  */

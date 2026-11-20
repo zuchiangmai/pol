@@ -57,10 +57,10 @@ const EMPTY: Record<Tab, string> = { pending: "没有待审的活动。", on: "�
 export function apply(ctx: Ctx): void {
   const desk = deskOf(ctx);
   // The tile's count (V0.2's os.waiting), then the page (the shell draws the first in its overlay, so it counts on every page).
-  ctx.slots.show("curate.tile", desk);
-  ctx.slots.show("curate.links", desk);
-  ctx.slots.show("curate.today", desk);
-  ctx.slots.show("curate", desk);
+  ctx.views.show("curate.tile", desk);
+  ctx.views.show("curate.links", desk);
+  ctx.views.show("curate.today", desk);
+  ctx.views.show("curate", desk);
 
   const inOffice = (): boolean => {
     const { roles } = ctx.city.now();

@@ -1,10 +1,9 @@
 // The device's React layer, `ctx.ui` (zumind 0144): DeepSeek Harness's slot
 // registry and React renderer, with its store for what the layer itself
-// shows. pol's own slots (packages/device slots.ts) stay as they are for the
-// pages not moved yet, so dsh's registry lives in a context of its own, where
-// `slots` means dsh's.
+// shows. pol's own door for apps is `views` (packages/device views.ts); dsh's
+// registry still lives in a context of its own here, where `slots` means dsh's.
 //
-// An app shows a view by name (ctx.slots.show); when the app came with pol (a
+// An app shows a view by name (ctx.views.show); when the app came with pol (a
 // row of pol's own tree, or an installed app pol published), a view of that
 // name that came with pol (src/views) is put into dsh's registry: the app's own page
 // into the keyed slot city.app under the app's name, any other view into the
@@ -19,7 +18,7 @@ import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import { asTypeOf, Cards, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
-import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, SlotService } from "@pol/device";
+import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, ViewService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { type Registry, renderer, type UiRenderer } from "./dsh.ts";
 import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
@@ -142,7 +141,7 @@ function cityOf(view: CityView): OsCity | null {
 }
 
 export class UiService extends Service {
-  static readonly inject = ["slots"];
+  static readonly inject = ["views"];
   static readonly about = { title: "界面", summary: "用 React 画随 pol 来的视图，照 DeepSeek Harness 的插槽与渲染器", version: VERSION };
 
   // What changes is kept in one object: a service reached through another
@@ -167,7 +166,7 @@ export class UiService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, "ui");
-    // dsh's registry is a service named `slots`, as pol's is: in this context the name means dsh's.
+    // dsh's registry is a service named `slots`: in this context the name means dsh's.
     const inner = ctx.isolate("slots");
     renderer.apply(inner);
     // Not strictly: this service's own fiber is still starting, and a strict get answers only for a fiber that has started.
@@ -476,7 +475,7 @@ export class UiService extends Service {
 
     // Follows what apps show. A view's code loads when the app shows it; once loaded it goes into dsh's registry:
     // the app's own page into city.app under the app's name, any other into the place it names. It comes out with the app.
-    const pol = ctx.slots as SlotService;
+    const pol = ctx.views as ViewService;
     const keyOf = (plugin: string, view: string): string => `${plugin}\u0000${view}`;
     // A view that came with pol is drawn only for an app that came with pol: a row of pol's own tree (no installed
     // app goes by the plugin's name), or an installed app pol published (packages/device apps.ts Installed.publisher,

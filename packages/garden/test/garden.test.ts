@@ -179,14 +179,14 @@ test("a resident takes a name; the host answers for it, refuses it to anyone els
     });
     await s.write({ type: "site/page", key: "tomato", to: city, body: { title: "番茄日记", text: "第一周，发芽了。" } });
   });
-  const slots = device.ctx.get("slots");
-  const draw = (slug = ""): string => text(slots?.draw("person.page", { name: "ada", slug }).map((d) => d.view) ?? []);
+  const views = device.ctx.get("views");
+  const draw = (slug = ""): string => text(views?.draw("person.page", { name: "ada", slug }).map((d) => d.view) ?? []);
   draw();
   await vi.waitFor(() => expect(draw()).toContain("阿达"));
   expect(draw()).toContain("种番茄。");
   expect(draw()).toContain("番茄日记");
   expect(draw("tomato")).toContain("第一周，发芽了。");
-  const nobody = (): string => text(slots?.draw("person.page", { name: "nobody", slug: "" }).map((d) => d.view) ?? []);
+  const nobody = (): string => text(views?.draw("person.page", { name: "nobody", slug: "" }).map((d) => d.view) ?? []);
   nobody();
   await vi.waitFor(() => expect(nobody()).toContain("未找到园地"));
 

@@ -1,4 +1,4 @@
-// What 布告栏 hands to its view (ctx.slots.show("bulletin", board)). The view
+// What 布告栏 hands to its view (ctx.views.show("bulletin", board)). The view
 // came with pol and is V0.2's (packages/ui/src/views/bulletin.tsx); this is
 // what it reads and does, in the shape V0.2's view was written against. Every
 // reader answers at once, from what the app has already read: the view never

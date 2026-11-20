@@ -1,4 +1,4 @@
-// What 活动 hands to its view (ctx.slots.show("events", api)). The view came
+// What 活动 hands to its view (ctx.views.show("events", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/events/); this is what it
 // reads and does, in the shape V0.2's index.js handed its views. Every reader
 // answers at once, from what the app has already read; `onChange` says when

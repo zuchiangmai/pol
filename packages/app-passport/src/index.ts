@@ -6,7 +6,7 @@
 // that anyone can check against the signer's DID document. It belongs to the
 // boot group (real ctx, zumind 0132). Its page is a view that came with pol
 // (packages/ui/src/views/passport, a booklet turned sideways with a ribbon at
-// "now"), handed an `api` (@pol/app-kit/views/passport) with ctx.slots.show;
+// "now"), handed an `api` (@pol/app-kit/views/passport) with ctx.views.show;
 // where the React layer is not there, it draws through passport.page as before.
 //
 // An invitation comes as a link, its QR or its code (invite.ts). The shell
@@ -53,7 +53,7 @@ export { type Invitation, invitationLink, readInvitation } from "./invite.ts";
 
 export const name = "app-passport";
 export const about = { title: "护照", summary: "本人的身份，和住在、参观的城", version: pkg.version, home: "/passport" };
-export const inject = ["slots", "store", "keys"];
+export const inject = ["views", "store", "keys"];
 
 /** The record a resident takes a name in a city with (packages/garden; its key is the name). Read here, never written. */
 const GARDEN_NAME = "garden/name";
@@ -219,7 +219,7 @@ export function apply(ctx: Context, config: Config): void {
   /** The view hears of every change the page is drawn again for. */
   const listeners = new Set<() => void>();
   const refresh = (): void => {
-    ctx.slots.refresh();
+    ctx.views.refresh();
     for (const listener of [...listeners]) listener();
   };
 
@@ -646,7 +646,7 @@ export function apply(ctx: Context, config: Config): void {
       return () => listeners.delete(listener);
     },
   };
-  ctx.slots.show("passport", api);
+  ctx.views.show("passport", api);
 
   // ---- pages ----
 
@@ -1114,7 +1114,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   const last = (did: string | undefined): number => pages(did).length - 1;
 
-  ctx.slots.register("passport.page", (): View => {
+  ctx.views.register("passport.page", (): View => {
     const did = me();
     // Read the city again when what is drawn is old; not while the code is open, so its bar is not restarted.
     if (!shown && !loading && cities.length > 0 && Date.now() - loadedAt > 5000) void load();

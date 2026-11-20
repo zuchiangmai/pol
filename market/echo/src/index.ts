@@ -51,8 +51,8 @@ export function apply(ctx: Ctx): void {
   // Where the page draws views (packages/ui), 回声 is V0.2's echo; elsewhere it is the page below. The same api
   // draws its block on an event's page (echo.event, the place events.echo).
   const api = echoOf(ctx);
-  ctx.slots.show("echo.event", api);
-  ctx.slots.show("echo", api);
+  ctx.views.show("echo.event", api);
+  ctx.views.show("echo", api);
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

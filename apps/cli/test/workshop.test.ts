@@ -151,7 +151,7 @@ afterEach(async () => {
 });
 
 const hello = (word: string): string =>
-  `(require) => { const { v } = require("@pol/view"); return { inject: ["slots"], apply(ctx) { ctx.slots.register("home.apps", () => v("p", {}, "${word} " + typeof fetch)); } }; }`;
+  `(require) => { const { v } = require("@pol/view"); return { inject: ["views"], apply(ctx) { ctx.views.register("home.apps", () => v("p", {}, "${word} " + typeof fetch)); } }; }`;
 
 async function publish(name: string, version: string, code: string): Promise<Header> {
   return granted([LISTING_TYPE], (store) =>
@@ -180,16 +180,16 @@ test("a resident lists an app; the device installs it, runs it in a compartment,
   const apps = device.ctx.get("apps");
   await apps?.install(listing as Listing, city, {});
   // Inside its compartment the app has no fetch.
-  expect(device.ctx.get("slots")?.draw("home.apps")).toEqual([{ plugin: "hello", view: v("p", {}, "hello undefined") }]);
+  expect(device.ctx.get("views")?.draw("home.apps")).toEqual([{ plugin: "hello", view: v("p", {}, "hello undefined") }]);
 
   await publish("hello", "2", hello("hello again"));
   await apps?.follow(await listings());
   expect(apps?.installed(appId(me, "hello"))).toMatchObject({ version: "2", error: undefined });
-  expect(device.ctx.get("slots")?.draw("home.apps")).toEqual([{ plugin: "hello", view: v("p", {}, "hello again undefined") }]);
+  expect(device.ctx.get("views")?.draw("home.apps")).toEqual([{ plugin: "hello", view: v("p", {}, "hello again undefined") }]);
 
   await apps?.uninstall(appId(me, "hello"));
   expect(apps?.list()).toEqual([]);
-  expect(device.ctx.get("slots")?.draw("home.apps")).toEqual([]);
+  expect(device.ctx.get("views")?.draw("home.apps")).toEqual([]);
 });
 
 test("an installed app comes back when the device boots again", async () => {
@@ -207,7 +207,7 @@ test("an installed app comes back when the device boots again", async () => {
 
     device = await boot(profiles.device, [deviceLayer()], { modules: deviceModules });
     expect(device.ctx.get("apps")?.list()).toMatchObject([{ name: "hello", error: undefined }]);
-    expect(device.ctx.get("slots")?.draw("home.apps")).toEqual([{ plugin: "hello", view: v("p", {}, "hello undefined") }]);
+    expect(device.ctx.get("views")?.draw("home.apps")).toEqual([{ plugin: "hello", view: v("p", {}, "hello undefined") }]);
   } finally {
     vi.unstubAllGlobals();
   }

@@ -4,7 +4,7 @@
 // plugin that came with pol, in the boot group, so it uses the kernel's
 // store directly (zumind 0132); its page is V0.2's view, drawn by the React
 // layer (packages/ui/src/views/log), which it hands an `api`
-// (@pol/app-kit/views/log) with ctx.slots.show. The shell shows it at
+// (@pol/app-kit/views/log) with ctx.views.show. The shell shows it at
 // /settings/log.
 //
 // What it reads: every record the store holds, replaced and removed ones
@@ -46,7 +46,7 @@ import { type Incoming, readArchive, writeArchive } from "./archive.ts";
 
 export const name = "app-log";
 export const about = { title: "日志", summary: "全部已签名记录的查验、导出与导入", version: pkg.version, home: "/settings/log" };
-export const inject = ["slots", "store"];
+export const inject = ["views", "store"];
 
 /** How many rows the list shows at first, and adds each time (V0.2's page.js). */
 export const PAGE = 200;
@@ -350,5 +350,5 @@ export function apply(ctx: Context): void {
     if (m.timer !== undefined) clearTimeout(m.timer);
   });
   ctx.on("keys/loaded", () => tell());
-  ctx.slots.show("log", api);
+  ctx.views.show("log", api);
 }

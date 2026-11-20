@@ -136,9 +136,9 @@ export interface TestDevice {
   readonly kept: Map<string, ValueMap>;
   /** The files the app kept with ctx.files, and files the test put there as if they were on the host, by CID. */
   readonly files: Map<string, TestFile>;
-  /** What the app handed to a view that came with pol (ctx.slots.show), if it did. */
+  /** What the app handed to a view that came with pol (ctx.views.show), if it did. */
   shown(): { readonly view: string; readonly api: object } | undefined;
-  /** Every view the app showed with ctx.slots.show, in the order it showed them (`shown` is the last). */
+  /** Every view the app showed with ctx.views.show, in the order it showed them (`shown` is the last). */
   allShown(): readonly { readonly view: string; readonly api: object }[];
   /** Every call the app made to a city service, oldest first, including those that failed. */
   readonly calls: ServiceCall[];
@@ -250,7 +250,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
 
   const ctx = {
     effect: (fn: () => () => void) => fn(),
-    slots: {
+    views: {
       register: (slot: string, c: SlotComponent) => {
         if (slot === "app.page") component = c;
         return () => {};

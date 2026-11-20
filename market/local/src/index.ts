@@ -36,8 +36,8 @@ const entryRow = (entry: LocalEntry): ui.View =>
 
 export function apply(ctx: Ctx): void {
   const history = historyOf(ctx);
-  ctx.slots.show("local", history);
-  ctx.effect(() => history.subscribe(() => ctx.slots.refresh()), "local.page");
+  ctx.views.show("local", history);
+  ctx.effect(() => history.subscribe(() => ctx.views.refresh()), "local.page");
 
   const render = (page: Page<State>): ui.View => {
     // Read on each draw: the device may get 同网 or lose it while the app runs.

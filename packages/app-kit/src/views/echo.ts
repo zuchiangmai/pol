@@ -1,4 +1,4 @@
-// What 回声 hands to its view (ctx.slots.show("echo", api)). The view came
+// What 回声 hands to its view (ctx.views.show("echo", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/echo/); this is what it reads
 // and does, in the shape V0.2's echo app handed its view (sibian-os
 // src/apps/echo/index.js, `api`). Every reader answers at once, from what the

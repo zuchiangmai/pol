@@ -4,14 +4,14 @@
 import { guarded, SandboxError } from "@pol/boot/sandbox";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { SlotService, v } from "../src/index.ts";
+import { ViewService, v } from "../src/index.ts";
 
 let root: Context;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(SlotService);
-  root.slots.open("settings.pages");
+  await root.plugin(ViewService);
+  root.views.open("settings.pages");
 });
 
 afterEach(async () => {
@@ -20,20 +20,20 @@ afterEach(async () => {
 
 test("an app fills an open slot; the shell draws it; the registration ends with the app", async () => {
   let changes = 0;
-  root.slots.watch(() => changes++);
+  root.views.watch(() => changes++);
   const app = root.plugin(
     guarded(
       {
-        inject: ["slots"],
-        apply: (ctx: Context) => void ctx.slots.register("settings.pages", (props) => v("p", {}, `hi ${String(props.name)}`)),
+        inject: ["views"],
+        apply: (ctx: Context) => void ctx.views.register("settings.pages", (props) => v("p", {}, `hi ${String(props.name)}`)),
       },
       "hello",
     ),
   );
   await app;
-  expect(root.slots.draw("settings.pages", { name: "Ana" })).toEqual([{ plugin: "hello", view: v("p", {}, "hi Ana") }]);
+  expect(root.views.draw("settings.pages", { name: "Ana" })).toEqual([{ plugin: "hello", view: v("p", {}, "hi Ana") }]);
   await app.dispose();
-  expect(root.slots.draw("settings.pages")).toEqual([]);
+  expect(root.views.draw("settings.pages")).toEqual([]);
   expect(changes).toBe(2);
 });
 
@@ -42,12 +42,12 @@ test("a slot no one opened cannot be filled, and an app can neither open nor dra
   await root.plugin(
     guarded(
       {
-        inject: ["slots"],
+        inject: ["views"],
         apply(ctx: Context) {
           for (const act of [
-            () => ctx.slots.register("home.secret", () => "x"),
-            () => ctx.slots.open("home.secret"),
-            () => ctx.slots.draw("settings.pages"),
+            () => ctx.views.register("home.secret", () => "x"),
+            () => ctx.views.open("home.secret"),
+            () => ctx.views.draw("settings.pages"),
           ]) {
             try {
               act();
@@ -60,7 +60,7 @@ test("a slot no one opened cannot be filled, and an app can neither open nor dra
       "nosy",
     ),
   );
-  expect(errors.map((e) => (e as Error).name)).toEqual(["SlotError", "SandboxError", "SandboxError"]);
+  expect(errors.map((e) => (e as Error).name)).toEqual(["ViewError", "SandboxError", "SandboxError"]);
   expect(errors[1]).toBeInstanceOf(SandboxError);
 });
 
@@ -68,35 +68,35 @@ test("a component that throws draws what it threw", async () => {
   await root.plugin(
     guarded(
       {
-        inject: ["slots"],
+        inject: ["views"],
         apply: (ctx: Context) =>
-          void ctx.slots.register("settings.pages", () => {
+          void ctx.views.register("settings.pages", () => {
             throw new Error("no data");
           }),
       },
       "broken",
     ),
   );
-  expect(root.slots.draw("settings.pages")).toEqual([{ plugin: "broken", view: "broken: no data" }]);
+  expect(root.views.draw("settings.pages")).toEqual([{ plugin: "broken", view: "broken: no data" }]);
 });
 
 test("an app hands a view what it reads and does; the kernel sees it; it ends with the app", async () => {
   let changes = 0;
-  root.slots.watch(() => changes++);
+  root.views.watch(() => changes++);
   const api = { notices: () => ["one"] };
   const app = root.plugin(
     guarded(
       {
-        inject: ["slots"],
-        apply: (ctx: Context) => void ctx.slots.show("bulletin", api),
+        inject: ["views"],
+        apply: (ctx: Context) => void ctx.views.show("bulletin", api),
       },
       "bulletin",
     ),
   );
   await app;
-  expect(root.slots.shown()).toEqual([{ plugin: "bulletin", view: "bulletin", api }]);
+  expect(root.views.shown()).toEqual([{ plugin: "bulletin", view: "bulletin", api }]);
   await app.dispose();
-  expect(root.slots.shown()).toEqual([]);
+  expect(root.views.shown()).toEqual([]);
   expect(changes).toBe(2);
 });
 
@@ -105,11 +105,11 @@ test("an app shows each of its views once, and cannot see what others showed", a
   await root.plugin(
     guarded(
       {
-        inject: ["slots"],
+        inject: ["views"],
         apply(ctx: Context) {
-          ctx.slots.show("a", {});
-          ctx.slots.show("b", {});
-          for (const act of [() => ctx.slots.show("a", {}), () => ctx.slots.shown()]) {
+          ctx.views.show("a", {});
+          ctx.views.show("b", {});
+          for (const act of [() => ctx.views.show("a", {}), () => ctx.views.shown()]) {
             try {
               act();
             } catch (err) {
@@ -121,6 +121,6 @@ test("an app shows each of its views once, and cannot see what others showed", a
       "twice",
     ),
   );
-  expect(errors.map((e) => (e as Error).name)).toEqual(["SlotError", "SandboxError"]);
-  expect(root.slots.shown().map((s) => s.view)).toEqual(["a", "b"]);
+  expect(errors.map((e) => (e as Error).name)).toEqual(["ViewError", "SandboxError"]);
+  expect(root.views.shown().map((s) => s.view)).toEqual(["a", "b"]);
 });

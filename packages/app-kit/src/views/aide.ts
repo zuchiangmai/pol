@@ -1,4 +1,4 @@
-// What 助手 hands to its view (ctx.slots.show("aide", api)). The view came
+// What 助手 hands to its view (ctx.views.show("aide", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/aide): a conversation with the
 // city's model, which looks things up on this device and lays cards in the
 // conversation. What is records or this device's own is here and works: the

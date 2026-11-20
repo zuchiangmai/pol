@@ -5,7 +5,7 @@
 // watches, and gone when the app unloads.
 
 import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
+import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -26,7 +26,7 @@ let root: Context;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(SlotService);
+  await root.plugin(ViewService);
   await root.plugin(UiService);
 });
 
@@ -47,9 +47,9 @@ test("a view's count and dot are kept under its app's name, told to the shell, a
   const app = root.plugin(
     guarded(
       {
-        inject: ["slots"],
+        inject: ["views"],
         apply: (ctx: Context) =>
-          void ctx.slots.show("probe", {
+          void ctx.views.show("probe", {
             say: (os: ViewOs) => {
               os.waiting?.(33, "33 场待审核，还有更多更多更多更多更多的字");
               os.unread?.(true);

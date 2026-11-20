@@ -1,6 +1,6 @@
 import type { Envelope } from "./envelope.ts";
 
-// What 健康 hands to its view (ctx.slots.show("health", api)). The view came
+// What 健康 hands to its view (ctx.views.show("health", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/health/): an encrypted SQLite
 // database in this browser's private file system, its workers, the lab report
 // reader. All of that stays on the view's side. What V0.2's view took from the

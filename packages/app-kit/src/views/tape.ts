@@ -1,4 +1,4 @@
-// What 录制 hands to its view (ctx.slots.show("tape", api)). The view came
+// What 录制 hands to its view (ctx.views.show("tape", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/tape/); this is what V0.2's
 // index.js gave it, less what only the page can do (the microphone, the
 // recorder, the connection to the speech-to-text provider), which the view

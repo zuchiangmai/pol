@@ -1,7 +1,7 @@
 // 设置: V0.2's 市政厅 (hall). A plugin that came with pol, in the boot group,
 // so it uses the kernel's store, sync and files directly (zumind 0132). Its
 // page is V0.2's view, drawn by the React layer (packages/ui/src/views/hall),
-// which it hands an `api` (@pol/app-kit/views/hall) with ctx.slots.show; the
+// which it hands an `api` (@pol/app-kit/views/hall) with ctx.views.show; the
 // shell shows it at /settings, a section at /settings/hall/<section>. The view
 // draws 语言, 数据 and 应用 itself and leaves V0.2's place hall.section for the
 // sections others bring: 身份 (the shell, which holds the keys) and 服务
@@ -28,7 +28,7 @@ export const about = {
   version: pkg.version,
   home: "/settings",
 };
-export const inject = ["slots", "store"];
+export const inject = ["views", "store"];
 
 /** Where the sections are: the shell draws /settings/<name>/… with the plugin app-<name> (apps/web main.ts). */
 export const HOME = "/settings/hall";
@@ -234,5 +234,5 @@ export function apply(ctx: Context): void {
   ctx.on("places/changed", () => {
     for (const listener of [...m.listeners]) listener();
   });
-  ctx.slots.show("hall", api);
+  ctx.views.show("hall", api);
 }

@@ -76,7 +76,7 @@ beforeEach(async () => {
   catalog = createHttpServer((req, res) => {
     const name = /^\/market\/([a-z-]+)\.js$/.exec(req.url ?? "")?.[1];
     if (req.url === "/market/index.json") res.end(JSON.stringify(served));
-    else if (name && served.some((entry) => entry.name === name)) res.end(bundle(["slots"], {}));
+    else if (name && served.some((entry) => entry.name === name)) res.end(bundle(["views"], {}));
     else res.writeHead(404).end();
   });
   await new Promise<void>((resolve) => catalog.listen(catalogPort, "127.0.0.1", resolve));
@@ -168,7 +168,7 @@ function text(view: View): string {
 
 const draw = (props: Readonly<Record<string, unknown>> = {}): View =>
   device.ctx
-    .get("slots")
+    .get("views")
     ?.draw("workshop.page", props)
     .map((d) => d.view) ?? [];
 
@@ -254,7 +254,7 @@ async function publish(name: string, title: string, version: string, code: strin
 // ---- the tests ----
 
 test("a newer version that asks for more waits; the workshop says what more, and agreeing updates it", async () => {
-  await publish("aide", "助手", "0.1.1", bundle(["slots"], {}), {});
+  await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   click(await shows("助手"), "安装");
   const id = appId(me, "aide");
   await vi.waitFor(() => expect(device.ctx.get("apps")?.installed(id)).toMatchObject({ version: "0.1.1", error: undefined }));
@@ -265,7 +265,7 @@ test("a newer version that asks for more waits; the workshop says what more, and
   expect(text(withClass(draw(), "facts"))).toContain("版本0.1.1");
 
   const thread = { data: { read: ["aide/thread"], write: ["aide/thread"] }, keys: { types: ["aide/share"] } };
-  await publish("aide", "助手", "0.1.2", bundle(["slots"], thread), thread);
+  await publish("aide", "助手", "0.1.2", bundle(["views"], thread), thread);
   // The app's page, open as the market is read again: the line, only what is new, and one button.
   const page = await shows("新版本 0.1.2 多要了这些");
   const apps = device.ctx.get("apps");
@@ -288,8 +288,8 @@ test("a newer version that asks for more waits; the workshop says what more, and
 });
 
 test("a service the app can do without does not stop it being installed where the city has not loaded it", async () => {
-  await publish("notes", "笔记", "1.0.0", bundle({ required: ["slots"], optional: ["svc.llm"] }, {}), {}, ["llm"]);
-  await publish("minutes", "会议纪要", "1.0.0", bundle(["slots", "svc.llm"], {}), {}, ["llm"]);
+  await publish("notes", "笔记", "1.0.0", bundle({ required: ["views"], optional: ["svc.llm"] }, {}), {}, ["llm"]);
+  await publish("minutes", "会议纪要", "1.0.0", bundle(["views", "svc.llm"], {}), {}, ["llm"]);
   const browse = await shows("会议纪要");
   // Every app in one list: no categories to pick from.
   expect(withClass(browse, "chips")).toBeUndefined();
@@ -325,7 +325,7 @@ test("a service the app can do without does not stop it being installed where th
 });
 
 test("each page of the workshop has an address of its own, and its way back returns to the list it was opened from", async () => {
-  await publish("aide", "助手", "0.1.1", bundle(["slots"], {}), {});
+  await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   const id = appId(me, "aide");
   const shell = new FakeShell();
   // A card opens the app's page at the app's address.
@@ -404,7 +404,7 @@ test("the app's page sums up what it may do in one line, the rows of it folded u
     data: { read: ["memo/pref"], write: ["memo/pref", "memo/note"] },
     files: { write: ["image/*", pptx] },
   };
-  await publish("memo", "备忘", "1.0.0", bundle({ required: ["slots"], optional: ["svc.llm"] }, grants), grants, ["llm"]);
+  await publish("memo", "备忘", "1.0.0", bundle({ required: ["views"], optional: ["svc.llm"] }, grants), grants, ["llm"]);
   const shell = new FakeShell();
   shell.open(`app/${appId(me, "memo")}`);
   // Four kinds of records, one of them sensitive as V0.2 judged it (signing up to events as the person); two kinds
@@ -444,8 +444,8 @@ test("已装 folds what came with pol under one row, 系统; their names are in 
   expect(text(page)).not.toContain("插槽");
   withClass(page, "item fold")?.props.onClick?.();
   const open = shell.draw();
-  const slots = withClass(open, "item", "插槽");
-  expect(elements(slots ?? null).find((e) => e.tag === "code")).toMatchObject({ children: ["slots"] });
+  const views = withClass(open, "item", "插槽");
+  expect(elements(views ?? null).find((e) => e.tag === "code")).toMatchObject({ children: ["views"] });
   // No two parts share a name, and none that runs is named by its package (one that did not load has said nothing).
   const names = elements(open)
     .filter((e) => e.tag === "b")
@@ -455,8 +455,8 @@ test("已装 folds what came with pol under one row, 系统; their names are in 
   expect(new Set(parts).size).toBe(parts.length);
   expect(parts.filter((n, i) => shipped[i]?.running && n.includes("/"))).toEqual([]);
   // Its page is an address under 已装, and its way back returns there; it says what the part does in people's words.
-  click(open, text(elements(slots ?? null).find((e) => e.props.onClick) ?? null));
-  expect(shell.path).toBe("installed/slots");
+  click(open, text(elements(views ?? null).find((e) => e.props.onClick) ?? null));
+  expect(shell.path).toBe("installed/views");
   expect(text(withClass(shell.draw(), "tagline"))).toBe("应用在页面上放置内容的位置");
   click(shell.draw(), "已装");
   expect(shell.path).toBe("installed");
@@ -521,7 +521,7 @@ test("大使馆's 本城的应用 gets every app in the city's workshop with whe
   shell.open("");
   await shell.shows("城里的活动");
   const shown = device.ctx
-    .get("slots")
+    .get("views")
     ?.shown()
     .find((x) => x.view === "city-apps.list");
   const api = shown?.api as CityAppsApi;
@@ -563,7 +563,7 @@ test("已装 counts and groups the rows its list shows: not the apps for the cit
       for: ["coordinator"],
     },
   ];
-  await publish("aide", "助手", "0.1.1", bundle(["slots"], {}), {});
+  await publish("aide", "助手", "0.1.1", bundle(["views"], {}), {});
   const shell = new FakeShell();
   shell.open("");
   await shell.shows("助手");
@@ -588,7 +588,7 @@ test("已装 counts and groups the rows its list shows: not the apps for the cit
 });
 
 test("a card names its publisher as their card does, or no one: never a piece of their DID", async () => {
-  await publish("cast", "播客", "1.0.0", bundle(["slots"], {}), {});
+  await publish("cast", "播客", "1.0.0", bundle(["views"], {}), {});
   const byline = (): string =>
     text(withClass(draw(), "card", "播客")?.children.find((c) => (c as ViewElement)?.props?.class === "by") ?? null);
   await shows("播客");
@@ -606,7 +606,7 @@ test("a card names its publisher as their card does, or no one: never a piece of
 
 test("an app's page says its services and its author in people's words: 播客订阅 for feed, the author's name from their card", async () => {
   await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "阿明", bio: "", links: [] } }));
-  await publish("cast", "播客", "1.0.0", bundle({ required: ["slots"], optional: ["svc.feed"] }, {}), {}, ["feed"]);
+  await publish("cast", "播客", "1.0.0", bundle({ required: ["views"], optional: ["svc.feed"] }, {}), {}, ["feed"]);
   const shell = new FakeShell();
   shell.open(`app/${appId(me, "cast")}`);
   const page = await shell.shows("播客订阅");

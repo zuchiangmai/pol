@@ -218,7 +218,7 @@ function text(view: View): string {
 function draw(slot: "push.page" | "workshop.page"): View {
   return (
     device.ctx
-      .get("slots")
+      .get("views")
       ?.draw(slot)
       .map((d) => d.view) ?? []
   );
@@ -258,7 +258,7 @@ function type(view: View, label: string, value: string): void {
 const bundle = (inject: string[], grants: object): string =>
   `(require) => ({ inject: ${JSON.stringify(inject)}, grants: ${JSON.stringify(grants)}, apply(ctx) {} })`;
 
-const MINUTES = bundle(["slots", "svc.llm"], { data: { read: ["events/event", "minutes/note"], write: ["minutes/note"] } });
+const MINUTES = bundle(["views", "svc.llm"], { data: { read: ["events/event", "minutes/note"], write: ["minutes/note"] } });
 
 async function publishMinutes(): Promise<void> {
   click(await shows("push.page", "你还没有发布应用"), "新应用");
@@ -269,7 +269,7 @@ async function publishMinutes(): Promise<void> {
   await shows("push.page", "在工坊查看");
 }
 
-const ALMANAC = bundle(["slots", "store"], { keys: { types: ["almanac/day"] } });
+const ALMANAC = bundle(["views", "store"], { keys: { types: ["almanac/day"] } });
 const SHIPPED = { name: "almanac", title: "历书", summary: "每天一条", version: "0.1.0", category: "工具", icon: "a-cal", color: "teal" };
 
 // ---- the tests ----
@@ -317,7 +317,7 @@ test("the new-app form follows typing: the page asks to be drawn, and the count,
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   await pause(400);
   let drawn = 0;
-  const unwatch = device.ctx.get("slots")?.watch(() => {
+  const unwatch = device.ctx.get("views")?.watch(() => {
     drawn += 1;
   });
   await pause(30);
@@ -491,7 +491,7 @@ test("a new version lists what it adds; a device that has the app follows it", a
   await device.ctx.get("apps")?.install((await listings())[0] as Listing, city, {});
 
   click(draw("push.page"), "发新版本");
-  const next = bundle(["slots", "svc.llm", "svc.image"], {
+  const next = bundle(["views", "svc.llm", "svc.image"], {
     data: { read: ["events/event", "minutes/note", "recording/file"], write: ["minutes/note"] },
   });
   // The form starts with what the app's listing says, and the current code until another file is picked.
@@ -635,13 +635,13 @@ test("the workshop offers no way to publish", async () => {
 test("unloading 出品's row takes its page away", async () => {
   expect(
     device.ctx
-      .get("slots")
+      .get("views")
       ?.draw("push.page")
       .map((d) => d.plugin),
   ).toEqual(["app-push"]);
   device.loader.remove("app-push");
   await device.loader.await();
-  expect(device.ctx.get("slots")?.draw("push.page")).toEqual([]);
+  expect(device.ctx.get("views")?.draw("push.page")).toEqual([]);
 });
 
 test("an app that came with pol is published from the page's catalogue with one press", async () => {

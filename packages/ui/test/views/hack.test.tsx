@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 // The kernel's modules are loaded at run time and not named to the compiler: this folder is checked with
 // packages/ui/tsconfig.json, whose looser options packages/zu (reached through @pol/device) does not compile under.
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
-const [{ guarded }, { SlotService }, { UiService }] = await Promise.all([load("@pol/boot/sandbox"), load("@pol/device"), load("../../src/index.ts")]);
+const [{ guarded }, { ViewService }, { UiService }] = await Promise.all([load("@pol/boot/sandbox"), load("@pol/device"), load("../../src/index.ts")]);
 
 /** Where the shell put the view (packages/ui service.ts Place). */
 interface Place {
@@ -33,7 +33,7 @@ let root: Context;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(SlotService);
+  await root.plugin(ViewService);
   await root.plugin(UiService);
 });
 
@@ -156,7 +156,7 @@ function place(path: string): Place & { readonly went: string[] } {
 }
 
 async function open(api: HackApi, path: string): Promise<{ box: HTMLElement; at: ReturnType<typeof place> }> {
-  await root.plugin(guarded({ inject: ["slots"], apply: (ctx: any) => void ctx.slots.show("hack", api) }, "hack"));
+  await root.plugin(guarded({ inject: ["views"], apply: (ctx: any) => void ctx.views.show("hack", api) }, "hack"));
   const at = place(path);
   const box = (root as any).ui.surface("hack", at) as HTMLElement;
   document.body.append(box);

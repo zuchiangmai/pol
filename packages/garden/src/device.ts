@@ -44,7 +44,7 @@ const SPACE_MS = 30_000;
 const FAILED_MS = 10_000;
 
 export default class GardenClient extends Service implements AppFacing {
-  static readonly inject = ["slots", "store"];
+  static readonly inject = ["views", "store"];
   static readonly about = { title: "园地", summary: "每位居民在城里的空间：名字、个人页、用量", version: pkg.version };
 
   static readonly Config = fields<GardenConfig>({ origin: field.string(""), city: field.string(""), label: field.string("本城") });
@@ -61,7 +61,7 @@ export default class GardenClient extends Service implements AppFacing {
   constructor(ctx: Context, config: GardenConfig) {
     super(ctx, "garden");
     this.config = config;
-    ctx.slots.register("person.page", (props) => this.page(String(props.name ?? ""), typeof props.slug === "string" ? props.slug : ""));
+    ctx.views.register("person.page", (props) => this.page(String(props.name ?? ""), typeof props.slug === "string" ? props.slug : ""));
     // A name taken or let go changes what the host says of that person's space.
     ctx.on("store/changed", (header) => {
       if (header.type.startsWith("garden/")) this.spaces.delete(header.by);
@@ -119,7 +119,7 @@ export default class GardenClient extends Service implements AppFacing {
     if (held) return held;
     const entry: Found = { did: undefined, site: undefined, error: undefined, loading: true };
     this.found.set(name, entry);
-    const slots = this.ctx.slots;
+    const views = this.ctx.views;
     void (async () => {
       try {
         // What is not a name (/@ alone, /@did:zu:…) names no one: the host is not asked.
@@ -129,7 +129,7 @@ export default class GardenClient extends Service implements AppFacing {
         entry.error = err instanceof Error ? err.message : String(err);
       } finally {
         entry.loading = false;
-        slots.refresh();
+        views.refresh();
       }
     })();
     return entry;

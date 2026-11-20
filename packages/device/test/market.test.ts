@@ -41,7 +41,7 @@ const listing = (name: string, version: string, at: number, notes = ""): HeldRec
 const state = { residents: new Set([ME]), roles: new Map(), proposals: [] };
 
 test("the manifest is read from the code: city services from inject, grants as exported", () => {
-  expect(manifestOf(`(require) => ({ inject: ["slots", "svc.llm", "svc.stt"], grants: { data: { read: ["a/b"] } }, apply() {} })`)).toEqual(
+  expect(manifestOf(`(require) => ({ inject: ["views", "svc.llm", "svc.stt"], grants: { data: { read: ["a/b"] } }, apply() {} })`)).toEqual(
     {
       services: ["llm", "stt"],
       grants: { data: { read: ["a/b"] } },
@@ -55,6 +55,13 @@ test("the manifest is read from the code: city services from inject, grants as e
   expect(() => manifestOf("PK not a bundle")).toThrow(ManifestError);
   expect(() => manifestOf(`(require) => ({ name: "x" })`)).toThrow(ManifestError);
   expect(() => manifestOf(`(require) => ({ grants: [1], apply() {} })`)).toThrow(ManifestError);
+});
+
+test("a bundle built for an older pol, which asks for pol's door to the page by its old name, is refused saying so", () => {
+  const old = `(require) => ({ inject: ["slots", "store"], apply(ctx) { ctx.slots.show("x", {}); } })`;
+  expect(() => manifestOf(old)).toThrow(ManifestError);
+  expect(() => manifestOf(old)).toThrow("the bundle was built for an older pol: it asks for slots, which pol calls views now");
+  expect(() => manifestOf(`(require) => ({ inject: { required: ["store"], optional: ["slots"] }, apply() {} })`)).toThrow("older pol");
 });
 
 test("record access lists each type once, with how the app uses it", () => {

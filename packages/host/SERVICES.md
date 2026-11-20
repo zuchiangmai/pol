@@ -7,7 +7,7 @@
 应用的逻辑在 `inject` 里写要的服务，名字是 `svc.<服务名>`；调用是 `call(调用名, 输入)`，回答是一个 map：
 
 ```ts
-export const inject = ["slots", "store", "svc.ai"];
+export const inject = ["views", "store", "svc.ai"];
 
 async function tidy(ctx, note) {
   const { text } = await ctx["svc.ai"].call("chat", { messages: [{ role: "user", content: `把这段整理成三条要点：${note}` }] });

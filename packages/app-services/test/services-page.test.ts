@@ -24,7 +24,7 @@ afterEach(async () => {
 
 function api(): ServicesApi {
   const shown = app.ctx
-    .get("slots")
+    .get("views")
     ?.shown()
     .find((s) => s.view === "services.section");
   expect(shown?.plugin).toBe("app-services");

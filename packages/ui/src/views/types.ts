@@ -1,5 +1,5 @@
 // What a folder under views/ says of itself: the views it holds, by the name
-// an app shows one under (ctx.slots.show). A view is V0.2's, kept as it was;
+// an app shows one under (ctx.views.show). A view is V0.2's, kept as it was;
 // its code loads the first time it is drawn.
 
 import type { ReactNode } from "react";

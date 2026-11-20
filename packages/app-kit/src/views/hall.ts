@@ -1,4 +1,4 @@
-// What 设置's 语言 and 数据 hand to their view (ctx.slots.show("hall", hall)).
+// What 设置's 语言 and 数据 hand to their view (ctx.views.show("hall", hall)).
 // The view came with pol and is V0.2's 市政厅 (packages/ui/src/views/hall/),
 // the two sections pol lacked. The plugin is packages/app-hall. The language
 // is the page's own business (V0.2's i18n.js keeps it on this device), so it

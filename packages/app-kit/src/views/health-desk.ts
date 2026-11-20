@@ -1,4 +1,4 @@
-// What 健康服务台 hands to its view (ctx.slots.show("health-desk", desk)). The
+// What 健康服务台 hands to its view (ctx.views.show("health-desk", desk)). The
 // view came with pol and is V0.2's (packages/ui/src/views/health-desk/), and
 // as in V0.2 it talks to the health backend for the desk itself (protocol 4:
 // who, board, start, stop, submit, claim, reissue, staff; a staff member is

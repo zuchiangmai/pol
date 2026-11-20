@@ -10,8 +10,8 @@ const ADA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 test("a space is asked of the host once, until a garden record of that person comes", async () => {
   const ctx = new Context();
   let asked = 0;
-  ctx.provide("slots");
-  ctx.set("slots", { register: () => () => {} });
+  ctx.provide("views");
+  ctx.set("views", { register: () => () => {} });
   ctx.provide("link");
   ctx.set("link", {
     fetch: async () => {
@@ -35,8 +35,8 @@ test("an answer read while a name was on its way is forgotten once the host has 
   const ctx = new Context();
   let named = false;
   let asked = 0;
-  ctx.provide("slots");
-  ctx.set("slots", { register: () => () => {} });
+  ctx.provide("views");
+  ctx.set("views", { register: () => () => {} });
   ctx.provide("link");
   ctx.set("link", {
     fetch: async () => {

@@ -45,7 +45,7 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("health-desk", deskOf(ctx));
+  ctx.views.show("health-desk", deskOf(ctx));
 
   const load = async (page: Page<State>): Promise<void> => {
     const kept = await Visits.list(ctx.data);

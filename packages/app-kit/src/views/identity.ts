@@ -1,4 +1,4 @@
-// What 设置's 身份 section hands its view (ctx.slots.show("identity.section", identity)).
+// What 设置's 身份 section hands its view (ctx.views.show("identity.section", identity)).
 // The view came with pol (packages/ui/src/views/identity/) and fills V0.2's
 // place hall.section, as V0.2's identity app did. What it is given comes from
 // the shell (apps/web), which holds the keys: the view sees whether the

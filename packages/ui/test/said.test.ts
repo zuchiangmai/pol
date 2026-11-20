@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { malformed, NOT_YET, notYet, refusal } from "@pol/app-kit";
 import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
-import { SlotService, sentenceOf } from "@pol/device";
+import { sentenceOf, ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { beforeAll, expect, test, vi } from "vitest";
 import { shellWords } from "../../../scripts/shell-words.ts";
@@ -168,10 +168,10 @@ function board(): BulletinBoard {
 
 test("a view shows what the app threw in the person's language: 布告栏's refusal, in English", async () => {
   const ctx = new Context();
-  await ctx.plugin(SlotService);
+  await ctx.plugin(ViewService);
   await ctx.plugin(UiService);
   try {
-    await ctx.plugin(guarded({ inject: ["slots"], apply: (c: Context) => void c.slots.show("bulletin", board()) }, "bulletin"));
+    await ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("bulletin", board()) }, "bulletin"));
     const place: Place = { path: "", go: () => {}, to: () => {}, home: () => {} };
     const box = ctx.ui.surface("bulletin", place) as HTMLElement;
     document.body.append(box);

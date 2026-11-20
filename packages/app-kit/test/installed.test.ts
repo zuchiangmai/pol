@@ -170,8 +170,8 @@ test("an installed app draws its own page from the city and the records, in its 
   // A notice signed by a resident who holds no office: on the host, and not on the board.
   await granted(["notice/post"], (s) => s.write({ type: "notice/post", key: "n1", to: city, body: { title: "不是协调者写的", text: "" } }));
 
-  const slots = device.ctx.get("slots");
-  const draw = (): string => text(slots?.drawOne("app.page", built.name, { path: "", go: () => {} }));
+  const views = device.ctx.get("views");
+  const draw = (): string => text(views?.drawOne("app.page", built.name, { path: "", go: () => {} }));
   draw();
   await vi.waitFor(() => expect(draw()).toContain("1 位居民"));
   expect(draw()).toContain("布告栏");
@@ -183,7 +183,7 @@ test("an installed app draws its own page from the city and the records, in its 
   expect(await store().query({ to: city, type: "notice/post" })).toHaveLength(0);
 
   await apps?.uninstall(listing.id);
-  expect(slots?.drawOne("app.page", built.name)).toBeUndefined();
+  expect(views?.drawOne("app.page", built.name)).toBeUndefined();
 });
 
 // Every workshop app, as a device runs it: in its compartment, behind the facade, with only the grants its
@@ -223,11 +223,11 @@ test.each(APPS)("%s comes up in its compartment with the grants it asks for, and
   const apps = device.ctx.get("apps");
   await apps?.install(listing, city, listing.grants);
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
-  const slots = device.ctx.get("slots");
+  const views = device.ctx.get("views");
   // The app's first reading runs after it came up: let it finish, so that what it is refused shows.
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
-  const shown = slots?.shown().filter((s) => s.plugin === built.name) ?? [];
-  const page = slots?.drawOne("app.page", built.name, { path: "", go: () => {} });
+  const shown = views?.shown().filter((s) => s.plugin === built.name) ?? [];
+  const page = views?.drawOne("app.page", built.name, { path: "", go: () => {} });
   expect(shown.length > 0 || page !== undefined).toBe(true);
 });

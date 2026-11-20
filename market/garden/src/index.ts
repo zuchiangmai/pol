@@ -109,8 +109,8 @@ function parseLinks(text: string): { links: Card["links"]; bad: boolean } {
 export function apply(ctx: Ctx): void {
   const garden = gardenOf(ctx, filesOf(ctx.files));
   // The editor is the app's own page; the reader goes where the shell draws a person's page (/@name).
-  ctx.slots.show("garden.read", garden.reader);
-  ctx.slots.show("garden", garden);
+  ctx.views.show("garden.read", garden.reader);
+  ctx.views.show("garden", garden);
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

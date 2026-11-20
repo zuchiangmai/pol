@@ -12,12 +12,12 @@ import type {
   RandomService,
   RecordClient,
   ServiceError,
-  SlotService,
+  ViewService,
 } from "@pol/device";
 import type { ValueMap } from "@pol/zu";
 
 export interface AppServices {
-  readonly slots: Pick<SlotService, "register" | "refresh" | "show">;
+  readonly views: Pick<ViewService, "register" | "refresh" | "show">;
   readonly store: Pick<RecordClient, "query" | "write" | "remove" | "verify" | "watch">;
   readonly city: Pick<CityService, "now" | "refresh">;
   readonly clock: Pick<ClockService, "now" | "zone">;
@@ -94,4 +94,4 @@ export interface Grants {
 export type Inject = readonly string[] | { readonly required?: readonly string[]; readonly optional?: readonly string[] };
 
 /** The services every app with a page injects. */
-export const PAGE_SERVICES = ["slots", "store", "city", "clock"] as const;
+export const PAGE_SERVICES = ["views", "store", "city", "clock"] as const;

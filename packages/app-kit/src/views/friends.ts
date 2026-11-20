@@ -1,4 +1,4 @@
-// What 友人 hands to its view (ctx.slots.show("friends", api)). The view came
+// What 友人 hands to its view (ctx.views.show("friends", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/friends/view.jsx); this is
 // what it reads and does, in the shape V0.2's app handed its view. Readers
 // answer at once, from what the app has already read; `watch` says when the

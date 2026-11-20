@@ -459,9 +459,9 @@ const person = identityApi({
 });
 await device.ctx.plugin({
   name: "shell.identity",
-  inject: ["slots"],
+  inject: ["views"],
   apply(ctx: Context) {
-    ctx.slots.show("identity.section", person);
+    ctx.views.show("identity.section", person);
   },
 });
 void person.refresh();
@@ -1235,7 +1235,7 @@ async function loginPage(token: number): Promise<void> {
 
 /** The slot on the page shown now, drawn again after each click and whenever an app asks. */
 let redrawSlot: (() => void) | undefined;
-device.ctx.get("slots")?.watch(() => redrawSlot?.());
+device.ctx.get("views")?.watch(() => redrawSlot?.());
 
 /** A box that holds what apps draw into `slot`, for the page with this token. */
 function slotBox(slot: string, token: number, props: () => Readonly<Record<string, unknown>> = () => ({})): HTMLElement {
@@ -1243,7 +1243,7 @@ function slotBox(slot: string, token: number, props: () => Readonly<Record<strin
   const report = (err: unknown): void => device.ctx.logger(slot).warn(err);
   const draw = (): void => {
     if (token !== current) return;
-    const drawn = device.ctx.get("slots")?.draw(slot, props()) ?? [];
+    const drawn = device.ctx.get("views")?.draw(slot, props()) ?? [];
     redrawInto(
       box,
       drawn.map((d) => renderView(d.view, document, report, redraw)),
@@ -1315,7 +1315,7 @@ async function appPage(token: number): Promise<void> {
     if (token !== current) return;
     // The app's view arrived after this page was drawn (an app installed a moment ago): the page is the view's now.
     if (installed && ui?.has(installed.name)) return void route({ moved: false, y: window.scrollY });
-    const view = installed ? device.ctx.get("slots")?.drawOne("app.page", installed.name, props) : undefined;
+    const view = installed ? device.ctx.get("views")?.drawOne("app.page", installed.name, props) : undefined;
     const why = installed?.error === undefined ? undefined : failedLine(installed.error);
     const shown = view === undefined ? (why ?? (installed ? tShell("这个应用没有页面。") : tShell("没有装这个应用。"))) : view;
     redrawInto(box, [renderView(shown, document, report, draw)]);
@@ -1365,7 +1365,7 @@ async function personPage(token: number): Promise<void> {
   const report = (err: unknown): void => device.ctx.logger("person.page").warn(err);
   const draw = (): void => {
     if (token !== current) return;
-    const drawn = device.ctx.get("slots")?.draw("person.page", { name: name.toLowerCase(), slug }) ?? [];
+    const drawn = device.ctx.get("views")?.draw("person.page", { name: name.toLowerCase(), slug }) ?? [];
     redrawInto(
       box,
       drawn.map((d) => renderView(d.view, document, report, draw)),

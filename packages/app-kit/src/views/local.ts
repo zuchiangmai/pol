@@ -1,4 +1,4 @@
-// What 在地传输 hands to its view (ctx.slots.show("local", api)). The view
+// What 在地传输 hands to its view (ctx.views.show("local", api)). The view
 // came with pol and is V0.2's (packages/ui/src/views/local): the people
 // nearby with this page open, a file or a few words handed to one of them,
 // and what came in. The history of what was sent and received is kept on

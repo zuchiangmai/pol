@@ -39,7 +39,7 @@ const EMPTY_DRAFT: State["draft"] = { title: "", text: "", pinned: false };
 
 export function apply(ctx: Ctx): void {
   // Where the page draws views (packages/ui), 布告栏 is V0.2's board; elsewhere it is the page below.
-  ctx.slots.show("bulletin", boardOf(ctx, Notices));
+  ctx.views.show("bulletin", boardOf(ctx, Notices));
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

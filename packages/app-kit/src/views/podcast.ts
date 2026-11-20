@@ -1,4 +1,4 @@
-// What 播客 hands to its view (ctx.slots.show("podcast", api)). The view came
+// What 播客 hands to its view (ctx.views.show("podcast", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/podcast/view.jsx): the
 // person's own show, its episodes, and the actions on them, in the shape
 // V0.2's index.js handed its view. Every reader answers at once, from what

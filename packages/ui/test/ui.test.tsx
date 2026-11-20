@@ -6,7 +6,7 @@
 
 import type { BoardDay, BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
+import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
@@ -19,7 +19,7 @@ let root: Context;
 
 beforeEach(async () => {
   root = new Context();
-  await root.plugin(SlotService);
+  await root.plugin(ViewService);
   await root.plugin(UiService);
 });
 
@@ -84,7 +84,7 @@ function place(): Place & { readonly went: string[] } {
 }
 
 const show = (api: BulletinBoard, name = "bulletin") =>
-  root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("bulletin", api) }, name));
+  root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", api) }, name));
 
 test("an app's board is drawn by the view that came with pol, and goes when the app unloads", async () => {
   const app = show(board(false));
@@ -193,7 +193,7 @@ test("a view that came with pol is drawn only for an app pol published: another 
   ];
   root.provide("apps", { list: () => installed });
   const showClock = (name: string) =>
-    root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("clock", {}) }, name));
+    root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("clock", {}) }, name));
 
   const water = showClock("water");
   await water;
@@ -217,7 +217,7 @@ test("a view that came with pol is drawn only for an app pol published: another 
 });
 
 test("an app whose view did not come with pol has no place here, and the box is one", async () => {
-  await root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("unknown-view", {}) }, "other"));
+  await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("unknown-view", {}) }, "other"));
   expect(root.ui.has("other")).toBe(false);
   expect(root.ui.surface("other", place())).toBeUndefined();
   await show(board(false));

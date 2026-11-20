@@ -1,4 +1,4 @@
-// What 护照 hands its view (ctx.slots.show("passport", passport)). The plugin
+// What 护照 hands its view (ctx.views.show("passport", passport)). The plugin
 // is packages/app-passport; the view came with pol:
 // packages/ui/src/views/passport/. A booklet turned sideways, a page at a
 // time: the holder, then a page for each city the person lives in, lived in,

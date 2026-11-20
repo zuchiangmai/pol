@@ -12,10 +12,10 @@
 
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
-import { loadInCompartment } from "@pol/boot/sandbox";
+import { evaluateBundle, guarded } from "@pol/boot/sandbox";
 import { type Context, Service } from "cordis";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
-import type { Audience, Listing } from "./market.ts";
+import { type Audience, type Listing, outdated } from "./market.ts";
 import { VERSION } from "./version.ts";
 import { v } from "./view.ts";
 
@@ -348,7 +348,11 @@ export class AppsService extends Service {
     const app = this.roster.apps.find((a) => a.id === id);
     if (!app) throw new AppsError(`no app ${id} is installed`);
     try {
-      return loadInCompartment(app.name, app.code, { shared: SHARED, print: (line) => this.ctx.logger("apps").info(line) });
+      const exports = evaluateBundle(app.name, app.code, { shared: SHARED, print: (line) => this.ctx.logger("apps").info(line) });
+      // An app built for an older pol is refused here, saying so, rather than left waiting for a service that never comes.
+      const old = outdated((exports as { inject?: unknown } | null)?.inject);
+      if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
+      return guarded(exports, app.name);
     } catch (err) {
       // Kept for the app's own line (0127); the loader only logs it.
       this.errors.set(id, err instanceof Error ? err.message : String(err));

@@ -1,4 +1,4 @@
-// What 园地 hands to its view (ctx.slots.show("garden", api)). The view came
+// What 园地 hands to its view (ctx.views.show("garden", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/garden/): a page editor in the
 // manner of Notion, the person's site as a visitor reads it, and the sheets
 // that publish, share, export and import. This is what it reads and does, in

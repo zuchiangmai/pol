@@ -29,9 +29,9 @@ interface State {
 export function apply(ctx: Ctx): void {
   const desk = deskOf(ctx);
   // The hackathon's part of an event page, and its line on the host's checklist there; then its own pages.
-  ctx.slots.show("hack.slot", desk);
-  ctx.slots.show("hack.prep", desk);
-  ctx.slots.show("hack", desk);
+  ctx.views.show("hack.slot", desk);
+  ctx.views.show("hack.prep", desk);
+  ctx.views.show("hack", desk);
 
   const status = (x: Hackathon): ui.View =>
     x.open ? ui.chip("已公布结果", "ok") : x.closed() ? ui.chip("已截止") : ui.chip(`截止 ${moment(x.due, ctx.clock.zone())}`, "accent");

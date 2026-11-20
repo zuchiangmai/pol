@@ -1,4 +1,7 @@
-// The slots of the device's pages (ARCHITECTURE.md "插槽与界面"), `ctx.slots`.
+// The door through which apps hand the device's pages what they show
+// (ARCHITECTURE.md "插槽与界面"), `ctx.views`: an app hands a view that came
+// with pol what it reads and does (show), or puts a data tree into a slot the
+// shell opened (register). The root's `slots` is dsh's registry (packages/ui).
 // The shell's slots are opened by configuration, as the service starts, so
 // no app can come too early; apps fill only open slots (dsh: declaration is
 // authorization). A registration is an effect of the app, gone when the app
@@ -12,15 +15,15 @@ import type { View } from "./view.ts";
 
 declare module "cordis" {
   interface Context {
-    slots: SlotService;
+    views: ViewService;
   }
 }
 
 /** What an app registers: props in, a view out. */
 export type SlotComponent = (props: Readonly<Record<string, unknown>>) => View;
 
-export class SlotError extends Error {
-  override name = "SlotError";
+export class ViewError extends Error {
+  override name = "ViewError";
 }
 
 export interface Drawn {
@@ -38,24 +41,24 @@ export interface Shown {
   readonly api: object;
 }
 
-export interface SlotConfig {
+export interface ViewConfig {
   /** The slots the shell draws, open from the start. */
   readonly open: readonly string[];
 }
 
-export class SlotService extends Service implements AppFacing {
+export class ViewService extends Service implements AppFacing {
   static readonly about = { title: "插槽", summary: "应用把界面放进页面的位置", version: VERSION };
 
-  static readonly Config = fields<SlotConfig>({ open: field.strings([]) });
+  static readonly Config = fields<ViewConfig>({ open: field.strings([]) });
 
   readonly [appSurface] = ["register", "refresh", "show"];
   private readonly opened = new Set<string>();
   private readonly entries = new Map<string, { plugin: string; component: SlotComponent }[]>();
-  private readonly views = new Map<string, Shown>();
+  private readonly handed = new Map<string, Shown>();
   private readonly listeners = new Set<() => void>();
 
-  constructor(ctx: Context, config: SlotConfig = { open: [] }) {
-    super(ctx, "slots");
+  constructor(ctx: Context, config: ViewConfig = { open: [] }) {
+    super(ctx, "views");
     for (const slot of config.open) this.opened.add(slot);
   }
 
@@ -64,14 +67,14 @@ export class SlotService extends Service implements AppFacing {
     return this.ctx.effect(() => {
       this.opened.add(slot);
       return () => this.opened.delete(slot);
-    }, `slots.open(${slot})`);
+    }, `views.open(${slot})`);
   }
 
   /** Puts a component into an open slot, for as long as the calling plugin stays loaded. */
   register(slot: string, component: SlotComponent): () => void {
     const plugin = this.ctx.fiber.name;
     return this.ctx.effect(() => {
-      if (!this.opened.has(slot)) throw new SlotError(`${plugin} fills ${slot}, which no one opened`);
+      if (!this.opened.has(slot)) throw new ViewError(`${plugin} fills ${slot}, which no one opened`);
       const entry = { plugin, component };
       const list = this.entries.get(slot) ?? [];
       list.push(entry);
@@ -81,7 +84,7 @@ export class SlotService extends Service implements AppFacing {
         list.splice(list.indexOf(entry), 1);
         this.notify();
       };
-    }, `slots.register(${slot})`);
+    }, `views.register(${slot})`);
   }
 
   /**
@@ -94,19 +97,19 @@ export class SlotService extends Service implements AppFacing {
     const plugin = this.ctx.fiber.name;
     const key = `${plugin}\u0000${view}`;
     return this.ctx.effect(() => {
-      if (this.views.has(key)) throw new SlotError(`${plugin} shows ${view} already`);
-      this.views.set(key, { plugin, view, api });
+      if (this.handed.has(key)) throw new ViewError(`${plugin} shows ${view} already`);
+      this.handed.set(key, { plugin, view, api });
       this.notify();
       return () => {
-        this.views.delete(key);
+        this.handed.delete(key);
         this.notify();
       };
-    }, `slots.show(${view})`);
+    }, `views.show(${view})`);
   }
 
   /** Kernel only: what each plugin handed to a view, in the order they came. */
   shown(): readonly Shown[] {
-    return [...this.views.values()];
+    return [...this.handed.values()];
   }
 
   /** Kernel only: what the slot holds now, drawn with these props. A component that throws draws what it threw. */
@@ -136,7 +139,7 @@ export class SlotService extends Service implements AppFacing {
     return this.ctx.effect(() => {
       this.listeners.add(listener);
       return () => this.listeners.delete(listener);
-    }, "slots.watch");
+    }, "views.watch");
   }
 
   /** Asks the shell to draw again, for an app whose data has just come. */

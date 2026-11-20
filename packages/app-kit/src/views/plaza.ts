@@ -1,4 +1,4 @@
-// What 广场 hands to its view (ctx.slots.show("plaza", api)). The view came
+// What 广场 hands to its view (ctx.views.show("plaza", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/plaza/view.tsx); this is what
 // it reads and does, in the shape V0.2's app handed it (sibian-os
 // src/apps/plaza/index.ts, PlazaApi, and src/lib/plaza-core.ts). `view()`

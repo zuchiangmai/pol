@@ -1,4 +1,4 @@
-// What 现场 hands to its view (ctx.slots.show("live", room)). The view came
+// What 现场 hands to its view (ctx.views.show("live", room)). The view came
 // with pol and is V0.2's (packages/ui/src/views/live/); this is what it reads
 // and does, in the shape V0.2's live app handed its view (sibian-os
 // src/apps/live/index.js, `api`). Every reader answers at once, from what the

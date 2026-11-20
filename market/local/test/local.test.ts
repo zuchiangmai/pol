@@ -30,7 +30,7 @@ test("text can be typed but not sent, and nothing is signed or kept", async () =
   expect(device.records()).toHaveLength(0);
   expect(device.kept.size).toBe(0);
   expect(local.grants).toEqual({ data: { read: ["local/history"], write: ["local/history"] }, near: { topics: ["local"] } });
-  expect(local.inject).toEqual({ required: ["slots", "store", "city", "clock", "data", "random"], optional: ["near"] });
+  expect(local.inject).toEqual({ required: ["views", "store", "city", "clock", "data", "random"], optional: ["near"] });
 });
 
 test("with 同网, the page no longer says sending waits: it lists what this device sent and received", async () => {

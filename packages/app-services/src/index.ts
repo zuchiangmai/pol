@@ -2,7 +2,7 @@
 // as a section of 设置. It belongs to the boot group, so it runs with its real
 // ctx (zumind 0132). Its view came with pol (packages/ui/src/views/services)
 // and fills V0.2's place hall.section; this plugin hands it an `api`
-// (@pol/app-kit/views/services) with ctx.slots.show.
+// (@pol/app-kit/views/services) with ctx.views.show.
 //
 // Each service an app needs, with who provides it; each source on its own
 // card with the API keys it may use. A key belongs to the source that may use
@@ -21,7 +21,7 @@ export const about = {
   version: pkg.version,
   home: "/settings/hall/services",
 };
-export const inject = ["slots", "services", "env"];
+export const inject = ["views", "services", "env"];
 
 export function apply(ctx: Context): void {
   const listeners = new Set<() => void>();
@@ -94,6 +94,6 @@ export function apply(ctx: Context): void {
     },
   };
 
-  ctx.slots.show("services.section", api);
+  ctx.views.show("services.section", api);
   settle();
 }

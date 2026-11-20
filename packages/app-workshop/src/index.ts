@@ -66,7 +66,7 @@ const ABOUT = { $ctx: "简介：随 pol 发布的一个系统组件做什么" };
 
 export const name = "app-workshop";
 export const about = { title: "工坊", summary: "浏览和安装城里的应用", version: pkg.version, home: "/workshop" };
-export const inject = ["slots", "store", "projections", "apps", "services"];
+export const inject = ["views", "store", "projections", "apps", "services"];
 
 export interface Config {
   /** The city this device lives in. */
@@ -190,7 +190,7 @@ export function apply(ctx: Context, config: Config): void {
     "workshop redraw",
   );
   const redraw = (): void => {
-    if (live) ctx.slots.refresh();
+    if (live) ctx.views.refresh();
   };
   // The language packs arrived, or the person picked another language: the page is drawn again in the new words.
   ctx.effect(() => onWords(redraw), "workshop words");
@@ -373,7 +373,7 @@ export function apply(ctx: Context, config: Config): void {
       return () => void cityAppsListeners.delete(listener);
     },
   };
-  ctx.slots.show("city-apps.list", cityApps);
+  ctx.views.show("city-apps.list", cityApps);
 
   async function act(fn: () => Promise<unknown>, onError: (text: string) => void): Promise<void> {
     try {
@@ -1103,7 +1103,7 @@ export function apply(ctx: Context, config: Config): void {
     );
   }
 
-  ctx.slots.register("workshop.page", (props): View => {
+  ctx.views.register("workshop.page", (props): View => {
     shell = shellOf(props);
     if (!s.city) return v("p", { class: "empty" }, tW("这台设备还不属于哪座城。"));
     if (!s.loading && Date.now() - loadedAt > 10_000) void load();
@@ -1194,7 +1194,7 @@ function partSummary(p: Shipped): string {
       return tW("记下每种服务由哪里提供", ABOUT);
     case "env":
       return tW("本人导入的密钥和地址，只保存在本机", ABOUT);
-    case "slots":
+    case "views":
       return tW("应用在页面上放置内容的位置", ABOUT);
     case "data":
       return tW("应用保存在本机的数据，加密存放", ABOUT);

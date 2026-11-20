@@ -1,4 +1,4 @@
-// What 档案馆 hands to its view (ctx.slots.show("archive", api)). The view
+// What 档案馆 hands to its view (ctx.views.show("archive", api)). The view
 // came with pol and is V0.2's (packages/ui/src/views/archive/); this is what
 // it reads and does, in the shapes V0.2's index.js handed its view: a world
 // of channels (events and topics), blocks (materials), the connections

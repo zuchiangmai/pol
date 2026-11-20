@@ -7,7 +7,7 @@
 
 import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
+import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
@@ -129,10 +129,10 @@ test("the shell's moves reach the line: bad news stays across pages until its ti
   // Only the clock is faked: React and the view run on real timers.
   vi.useFakeTimers({ toFake: ["Date"] });
   const root = new Context();
-  await root.plugin(SlotService);
+  await root.plugin(ViewService);
   await root.plugin(UiService);
   try {
-    await root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("bulletin", board()) }, "bulletin"));
+    await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", board()) }, "bulletin"));
     const box = root.ui.surface("bulletin", at("")) as HTMLElement;
     document.body.append(box);
     await vi.waitFor(() => expect(box.querySelector(".bb-off")).not.toBeNull(), { timeout: 5000 });

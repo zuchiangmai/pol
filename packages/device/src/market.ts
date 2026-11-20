@@ -339,23 +339,49 @@ export function manifestOf(code: string): Manifest {
   const plugin = exports as { apply?: unknown; inject?: unknown; grants?: unknown } | null;
   const isPlugin = typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function");
   if (!isPlugin || plugin === null) throw new ManifestError("the bundle does not export a plugin");
+  const old = outdated(plugin.inject);
+  if (old !== undefined) throw new ManifestError(`the bundle ${old}`);
   const grants = plugin.grants ?? {};
   if (grants === null || typeof grants !== "object" || Array.isArray(grants)) throw new ManifestError("grants is not an object");
   // A plain copy: what the compartment made stays there.
   return { services: servicesOf(plugin.inject), grants: JSON.parse(JSON.stringify(grants)) as Record<string, unknown> };
 }
 
-/** The city services in an `inject`: its array, or its keys, or its required and optional lists. */
-function servicesOf(inject: unknown): string[] {
-  const names: unknown[] = Array.isArray(inject)
+/**
+ * Services pol has renamed, by the name a bundle built for an older pol knows them by: pol's own door for apps was
+ * `slots` until the root's `slots` went to dsh's slot registry (packages/ui), and is `views` now.
+ */
+const RENAMED: Readonly<Record<string, string>> = { slots: "views" };
+
+/**
+ * What is wrong with a plugin whose `inject` names a service by a name pol no longer gives it, said after the
+ * plugin's name; undefined when nothing is. Run as it is, such a plugin waits for a service that never comes, or
+ * is handed one that is not for it, and shows nothing; it is refused with this instead.
+ */
+export function outdated(inject: unknown): string | undefined {
+  for (const name of namesIn(inject)) {
+    const now = typeof name === "string" && Object.hasOwn(RENAMED, name) ? RENAMED[name] : undefined;
+    if (now !== undefined)
+      return `was built for an older pol: it asks for ${name}, which pol calls ${now} now; its publisher has to build it again`;
+  }
+  return undefined;
+}
+
+/** The names in an `inject`: its array, or its keys, or its required and optional lists. */
+function namesIn(inject: unknown): unknown[] {
+  return Array.isArray(inject)
     ? inject
     : inject !== null && typeof inject === "object"
       ? "required" in inject || "optional" in inject
         ? [...asArray((inject as { required?: unknown }).required), ...asArray((inject as { optional?: unknown }).optional)]
         : Object.keys(inject)
       : [];
+}
+
+/** The city services in an `inject`. */
+function servicesOf(inject: unknown): string[] {
   const out = new Set<string>();
-  for (const name of names) if (typeof name === "string" && name.startsWith("svc.")) out.add(name.slice(4));
+  for (const name of namesIn(inject)) if (typeof name === "string" && name.startsWith("svc.")) out.add(name.slice(4));
   return [...out];
 }
 

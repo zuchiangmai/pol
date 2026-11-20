@@ -65,7 +65,7 @@ interface State {
 }
 
 export function apply(ctx: Ctx): void {
-  ctx.slots.show("aide", assistOf(ctx));
+  ctx.views.show("aide", assistOf(ctx));
 
   const send = (page: Page<State>): void => {
     const text = page.state.draft.trim();

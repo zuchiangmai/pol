@@ -1,5 +1,5 @@
 // The views that came with pol, by the name an app shows one under
-// (ctx.slots.show). Each folder here is one app's: its index.ts names the
+// (ctx.views.show). Each folder here is one app's: its index.ts names the
 // app's views, so adding an app adds a folder and changes no other file.
 
 import type { ViewEntry, Views } from "./types.ts";

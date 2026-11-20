@@ -1,4 +1,4 @@
-// What 日志 hands to its view (ctx.slots.show("log", log)). The view came
+// What 日志 hands to its view (ctx.views.show("log", log)). The view came
 // with pol and is V0.2's (packages/ui/src/views/log/); this is what it reads
 // and does. 日志 is a plugin that came with pol (packages/app-log): it reads
 // every record this device holds, checks them again, and writes and reads the

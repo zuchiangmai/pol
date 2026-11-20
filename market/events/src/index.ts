@@ -66,8 +66,8 @@ export function apply(ctx: Ctx): void {
   // Where the page draws views (packages/ui), 活动 is V0.2's events; elsewhere it is the page below.
   const api = eventsOf(ctx);
   // The tile's count and dot, then the page (the shell draws the first in its overlay, so it counts on every page).
-  ctx.slots.show("events.tile", api);
-  ctx.slots.show("events", api);
+  ctx.views.show("events.tile", api);
+  ctx.views.show("events", api);
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

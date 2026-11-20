@@ -1,4 +1,4 @@
-// What 大使馆 hands to its view (ctx.slots.show("embassy", api)). The view
+// What 大使馆 hands to its view (ctx.views.show("embassy", api)). The view
 // came with pol and is V0.2's (packages/ui/src/views/embassy/): it reads a
 // city in the shape V0.2's lib/polis.js folded one, so the app builds that
 // shape from pol's governance chain (specs/city.md): residents, joins waiting,

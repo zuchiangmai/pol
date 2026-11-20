@@ -9,7 +9,7 @@
 import { standIn } from "@pol/app-kit";
 import type { BoardNotice, BulletinBoard } from "@pol/app-kit/views/bulletin";
 import { guarded } from "@pol/boot/sandbox";
-import { SlotService } from "@pol/device";
+import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Place, UiService } from "../src/index.ts";
@@ -127,7 +127,7 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
     }),
   });
   root.set("garden", { of: async (did: string) => ({ name: did === D || did === X ? `garden-${did.slice(-4)}` : null }) });
-  await root.plugin(SlotService);
+  await root.plugin(ViewService);
   await root.plugin(UiService);
   const api = board([
     notice(standIn(A), 1, { archived: true }),
@@ -138,7 +138,7 @@ test("a name is the person's own card, then their V0.2 card, then their garden n
     // The city signs too (an admission in an open city): it is called by its name.
     notice(CITY, 6),
   ]);
-  await root.plugin(guarded({ inject: ["slots"], apply: (ctx: Context) => void ctx.slots.show("bulletin", api) }, "bulletin"));
+  await root.plugin(guarded({ inject: ["views"], apply: (ctx: Context) => void ctx.views.show("bulletin", api) }, "bulletin"));
   const box = root.ui.surface("bulletin", place()) as HTMLElement;
   document.body.append(box);
   const who = () => [...box.querySelectorAll(".bb-note footer > span:first-child")].map((s) => (s.textContent ?? "").split(" · ")[0]);

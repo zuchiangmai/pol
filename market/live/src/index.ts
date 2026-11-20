@@ -44,10 +44,10 @@ interface State {
 export function apply(ctx: Ctx): void {
   const live = roomOf(ctx);
   // What V0.2's live put into other apps' pages: the event page's 想法 and 现场 (after it ends), and a line in 策展's review.
-  ctx.slots.show("live.says", live);
-  ctx.slots.show("live.recap", live);
-  ctx.slots.show("live.review", live);
-  ctx.slots.show("live", live);
+  ctx.views.show("live.says", live);
+  ctx.views.show("live.recap", live);
+  ctx.views.show("live.review", live);
+  ctx.views.show("live", live);
 
   const load = async (page: Page<State>): Promise<void> => {
     const city = await ctx.city.refresh();

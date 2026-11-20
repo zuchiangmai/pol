@@ -88,7 +88,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `device` 的 `ServiceTable` | 服务表 | `ctx.services` |
 | `device` 的 `VariableStore` | 变量库 | `ctx.env` |
 | `device-apps` | 名册：默认装加本人装卸 | `ctx.apps` |
-| `client-slots` | 插槽注册表与渲染器 | `ctx.slots` |
+| `device` 的 `ViewService` | 应用把界面交给页面的门：把 `api` 交给随 pol 来的视图（`show`），或把数据树放进外壳打开的插槽（`register`）。按旧版 pol 打的应用包还写着它原来的名字 `slots`，装载时拒绝，写明它要由发布者重新打包 | `ctx.views` |
 | `device` 的 `CityService` | 应用看城的唯一窗口：在哪座城、本人的职务、谁任什么职 | `ctx.city` |
 | `device` 的 `ClockService` | 时间；隔间里没有时钟 | `ctx.clock` |
 | `device` 的 `RandomService` | 随机字节；隔间里没有 `crypto` | `ctx.random` |
@@ -404,7 +404,7 @@ Zu 记录是唯一的真相。
 
 | 半 | 在哪 | 做什么 |
 |---|---|---|
-| 逻辑 | `market/<短名>/` | 读写记录，把视图要读的、要做的拼成一个 `api`，用 `ctx.slots.show(视图名, api)` 交出来。读的函数当场回答，从已经读好的内存里取；`watch` 说什么时候变了 |
+| 逻辑 | `market/<短名>/` | 读写记录，把视图要读的、要做的拼成一个 `api`，用 `ctx.views.show(视图名, api)` 交出来。读的函数当场回答，从已经读好的内存里取；`watch` 说什么时候变了 |
 | 约定 | `packages/app-kit/src/views/` | `api` 的类型。两半只靠它 |
 | 视图 | `packages/ui/src/views/` | V0.2 的视图，原样搬来。拿不到 `ctx`，只拿 `api` 和外壳给的几样（`src/v02/os.ts`：名字、换页、说一句话） |
 
@@ -421,7 +421,7 @@ V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 
 | 加一个应用 | 新建 `market/<短名>/`，清单写在 `package.json` 的 `pol` 字段，照 market/README.md 写。设备一面必有，主机一面可空，是一种服务的提供者。 |
 | 加一种服务的提供者 | 主机上 `ctx.svc.provide`；设备上 `ctx.services.offer` |
 | 加一种持久状态 | 加一种记录种类，再加一个投影 |
-| 把一个应用的 V0.2 视图搬过来 | 约定写在 `app-kit/src/views/`；逻辑在应用里 `ctx.slots.show`；视图放进 `packages/ui/src/views/` 并登记在它的 `index.ts` |
+| 把一个应用的 V0.2 视图搬过来 | 约定写在 `app-kit/src/views/`；逻辑在应用里 `ctx.views.show`；视图放进 `packages/ui/src/views/` 并登记在它的 `index.ts` |
 | 画外壳或核心插件的一页 | React 组件，登记进 dsh 的插槽，数据走源（`packages/ui`）。不再手写 DOM |
 | 往别的应用的页面里放东西 | 登记插槽 |
 | 装一个别人发布的插件 | 工坊把它的组合包加进本人的 profile |
@@ -452,7 +452,7 @@ V0.2 的视图要的东西在 `packages/ui/src/v02/`：它的底样式（收在 
 | 应用插件的隔间与门面（0132） | 已有（`@pol/boot/sandbox`）；设备页面启动时先 `hardenPage()`。别人发布的插件包要等工坊才进隔间 |
 | 签名服务与按行授权（0132） | 已有（`KeyService`、`grantOf`、`ConfirmService`）；只有 `cap/grant` 每次要本人确认；`city/role`、`app/listing`、`app/withdrawal` 不弹确认框，后果重的几步由应用在页面里多问一次（0142）；确认框的标题和条目按记录种类登记（`ctx.keys.describe`，只有启动组的插件能登记，0137），从正在签的记录和内容读出，调用方不能给；没登记的种类显示内核的固定句；底下仍写明是哪个插件、哪种记录 |
 | 主机按插件拆开、`ctx.http` | 已有（第 3 步）：`http`、`did`、`auth`、`records`、`sync`、`blobs`、`cities`、`svc` 各是一行，各自把接口挂到 `ctx.http`；城的治理链在 `records/check` 能力事件上判。`cities` 行的配置里，`name` 是运营者给还没有名字的城起的名字：城签一条 `pol/city` 记录（键 `card`，内容 `{ name, about?, logo?, admit?, listed?, asked? }`，签给自己），所以起名在城自己的记录里，有时间，跟着城的记录走；城有了名字以后配置里的 `name` 不再改它。改城的名片（名字、简介、标志）是协调者在大使馆里做的：在任协调者签一条 `pol/card` 写给城，写要改的几项，主机核对他在任（不在任的在 `records/check` 拒收），城再签一条 `pol/city`，`asked` 记下采用的那条 `pol/card` 的时间，早于它写的不再采用。入城方式（`admit`：`open` 申请就准入，`manual` 等协调者）也在名片上：配置里的 `admit` 只在名片没写时签上去，之后协调者在大使馆的「入城」里改；改成 `open` 时，正在等的申请一并准入。城默认公开（列进城的索引，0153）：协调者在大使馆「城的资料」里取消公开，名片记 `listed: false`；再公开时去掉这一项，不写 `true`。`pol-city` 回 `{ did, name, about?, listed }`，取自这条记录（`about` 只在名片有简介时给，`listed` 只在名片记了 `listed: false` 时是 false），页面先照它显示，设备起来以后再读记录、核对城的签名，以记录为准，`appoint` 是城要任命为协调者的人，每人一次（0141）；`ctx.cities.put(类型, 键, 内容)` 以城签一条写给城的非治理记录（替换这个路径上城以前签的），给主机替城做的活用（Social Layer 的自动收入）；`ctx.cities.terms(城)` 是谁在什么时候担任什么职位（`officeTerms`），按一条记录签的那一刻判职位时用 |
-| 设备启动、`ctx.data`、`ctx.apps`、投影 | 设备启动已有：页面先 `hardenPage()`，再用模块表起 `device` profile；`ctx.data`（按空间加密，健康组 `isolate`）、`ctx.slots` 与安全渲染器、`ctx.confirm`（顶层对话框）已有。`ctx.apps`（名册）和投影未做：要等工坊 |
+| 设备启动、`ctx.data`、`ctx.apps`、投影 | 设备启动已有：页面先 `hardenPage()`，再用模块表起 `device` profile；`ctx.data`（按空间加密，健康组 `isolate`）、`ctx.views` 与安全渲染器、`ctx.confirm`（顶层对话框）已有。`ctx.apps`（名册）和投影未做：要等工坊 |
 | 第一个应用 | 已有：「服务」（`packages/app-services`），经插槽画在设置页 |
 | 工坊与出品 | 已有：工坊（`packages/app-workshop`，`workshop.page`）只读；出品（`packages/app-push`，`push.page`）发布、发新版本、撤下；桌面上没有它的格子，本城居民从工坊顶栏的「发布应用」进（V0.2 的位置） |
 | 城的索引（`packages/city-index`，zumind 0153） | 已有：读目录的 `/export`、到城的网站核对、按名字和网址搜（`/cities`）；预览上开着。正式目录旁边还没有跑 |

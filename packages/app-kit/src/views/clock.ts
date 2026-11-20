@@ -1,4 +1,4 @@
-// What 水钟 hands to its view (ctx.slots.show("clock", log)), and what the
+// What 水钟 hands to its view (ctx.views.show("clock", log)), and what the
 // view makes of it. V0.2's clock gave its view one api: list, probing,
 // subscribe, probe, exportJson, exportCsv, clear. In pol it is split. The app
 // (market/clock) only keeps the measurements on this device and answers the

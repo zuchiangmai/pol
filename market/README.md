@@ -16,7 +16,7 @@ market/<短名>/
 - `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/device/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
 - `desk` 写 `false` 的应用不上桌面，从别的应用的页面打开，或者出现在别的应用的页面里（现场、录制、黑客松、Social Layer）。不写就有磁贴。
 - `for`、`desk` 只管显示，不拦任何事：应用签的记录照城的规则判，不是协调者签的任命不算数（`specs/city.md`）。
-- `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（slots、store、city、clock）；要本机数据再加 `"data"`。
+- `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（views、store、city、clock）；要本机数据再加 `"data"`。把界面交给页面的服务叫 `views`（`ctx.views.show`、`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。
 - `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。`near.topics` 是它经同网（`ctx.near`，可选的服务）和附近的设备收发的话题。
 
 照 `market/bulletin` 写。工具在 `packages/app-kit/src/`，先读完再动手：

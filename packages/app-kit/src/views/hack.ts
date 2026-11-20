@@ -1,4 +1,4 @@
-// What 黑客松 hands to its views (ctx.slots.show("hack", api), and the same
+// What 黑客松 hands to its views (ctx.views.show("hack", api), and the same
 // api into the event page's places "events.hack" and "events.prep"). The
 // views came with pol and are V0.2's (packages/ui/src/views/hack/); this is
 // what they read and do, in the shape V0.2's app handed its view (sibian-os

@@ -100,7 +100,7 @@ function find(view: View, label: string): ViewElement | undefined {
   return find(el.children as View, label);
 }
 
-const page = (): View => (device.ctx.get("slots")?.draw("passport.page") ?? []).map((d) => d.view);
+const page = (): View => (device.ctx.get("views")?.draw("passport.page") ?? []).map((d) => d.view);
 
 async function start(appoint: string[]): Promise<void> {
   dir = mkdtempSync(join(tmpdir(), "pol-passport-"));
@@ -227,7 +227,7 @@ test("the view is handed the booklet: an invitation held, the page of a resident
   await submitOperation(directory, ada.did, ada.op);
   await submitOperation(directory, bob.did, bob.op);
   const api = device.ctx
-    .get("slots")
+    .get("views")
     ?.shown()
     .find((s) => s.view === "passport")?.api as PassportApi | undefined;
   if (!api) throw new Error("the passport showed no view");
