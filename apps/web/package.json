@@ -6,7 +6,6 @@
   "description": "The device's page: it locks itself down, finds the city it shows, starts the page profile and mounts the React tree. Its pages are rows of their own (packages/client).",
   "dependencies": {
     "@pol/app-hall": "*",
-    "@pol/app-kit": "*",
     "@pol/app-log": "*",
     "@pol/app-passport": "*",
     "@pol/app-push": "*",

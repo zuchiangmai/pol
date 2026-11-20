@@ -47,7 +47,7 @@ const by =
   () => [{ key, sub }];
 
 /** What an app's page says when the app did not come up (V0.2's words). */
-export const failedLine = (error: string): string => tOs("无法打开：{why}", { why: error });
+const failedLine = (error: string): string => tOs("无法打开：{why}", { why: error });
 
 /** The decoded parts of `rest`, each as it is when it is not a well-formed escape. */
 const parts = (rest: string): string[] =>
