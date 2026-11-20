@@ -88,7 +88,7 @@ test("a host's marks come over as they were; the ones that hide are live/hide to
 test("a number that is no integer is written as text, and said", () => {
   const [stage] = of("live/stage");
   expect(stage?.body.on).toBe("1.5");
-  expect((stage?.body.v02 as { cut?: string[] }).cut).toEqual(["numbers"]);
+  expect((stage?.body.v02 as { cut?: string[] } | undefined)?.cut).toEqual(["numbers"]);
   const cut = new Set<string>();
   expect(zuValue({ a: [1, 2.5, "x", null] }, cut)).toEqual({ a: [1, "2.5", "x", null] });
   expect([...cut]).toEqual(["numbers"]);
