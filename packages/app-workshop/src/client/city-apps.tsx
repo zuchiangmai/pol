@@ -22,9 +22,9 @@ export interface CityAppsFace {
 }
 
 /**
- * What the entry is given. 大使馆 is not rewritten yet: its old view declares embassy.apps at run time (packages/ui
- * views/embassy index.ts), so dsh's SlotMap does not name the place and these props are written out here; the
- * owner gives `sub`.
+ * What the entry is given. 大使馆's interface plugin declares embassy.apps when it registers (market/embassy
+ * client/index.ts, the owner's props `EmbassyAppsOwner` in its model.ts); dsh's SlotMap is merged into only from
+ * @pol/ui, so the place is not named there and these props are written out here. The owner gives `sub` ("apps").
  */
 export interface CityAppsProps extends Omit<CityAppsFace, "hooks"> {
   readonly sub: string;

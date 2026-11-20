@@ -143,6 +143,7 @@ function installed(l: Listing, over: Partial<AppStatus> = {}): AppStatus {
     enabled: true,
     error: undefined,
     waiting: undefined,
+    client: false,
     ...over,
   };
 }

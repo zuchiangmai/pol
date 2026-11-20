@@ -1,5 +1,5 @@
-/* The workshop's page on top of the design's styles (apps/web/src/kiln.css): what is pressed is a link or a
-   button, which kiln.css drew as a plain box, so they are drawn as that box was. */
+/* The workshop's page on top of the design's styles it shares with 出品 (apps/web/src/kiln.css). What is
+   pressed is a link or a button, which kiln.css drew as a plain box, so they are drawn as that box was. */
 
 /* The tabs are links to their addresses; the span inside is drawn as before. */
 .seg a {
@@ -84,4 +84,87 @@ button.switch.off {
 }
 .ws-pop > .btn {
   align-self: stretch;
+}
+
+/* What of the design only this page draws: the maker on an app's page, the attention lines over 已装, its groups,
+   and the line that says another city's workshop is shown. */
+.maker {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.maker b {
+  font-size: 0.92rem;
+}
+.maker div div {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.attention {
+  border-radius: 14px;
+  background: var(--bg);
+  padding: 6px 16px;
+}
+.att {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.att:first-child {
+  border-top: none;
+}
+.att b {
+  font-weight: 600;
+}
+.att .sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.att .btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 22px 36px;
+}
+.visiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--soft-ink);
+  padding: 10px 14px;
+  font-size: 0.86rem;
+}
+@media (max-width: 640px) {
+  .att {
+    grid-template-columns: 40px 1fr;
+  }
+  .att .acts {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The way back to the desktop stands before 工坊 on its line, as on 出品's bar. */
+.bar > .apptitle:has(> .home) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bar > .apptitle > .home {
+  border: 0;
+  padding: 0;
 }

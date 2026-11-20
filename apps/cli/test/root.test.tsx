@@ -11,7 +11,7 @@
 // draws the page again without taking the tree down; the desktop keeps its
 // nodes when the apps change, and a record it does not read draws nothing
 // again; a view that came with
-// pol (设置) and a data tree (工坊) are drawn in `main`; and when the city's
+// pol (设置) and an interface plugin's page (工坊) are drawn in `main`; and when the city's
 // row, which the frame's session scope is, does not come up, the page does
 // not start. An app installed and removed: samples.test.tsx.
 
@@ -77,8 +77,12 @@ function layer(nowhere: string): Layer {
       { op: "config", id: "garden", config: { origin: nowhere } },
       { op: "config", id: "store", config: { directory: nowhere, dev: true } },
       { op: "config", id: "places", config: { directory: nowhere, dev: true } },
-      // The workshop's catalogue is not asked for in these tests.
-      { op: "config", id: "app-workshop", config: { catalog: `${nowhere}/market/index.json`, followAfterMs: 0 } },
+      // The workshop shows this page's city, as main.ts configures it; its catalogue is not asked for in these tests.
+      {
+        op: "config",
+        id: "app-workshop",
+        config: { city: "did:zu:q4cm5j2xk7hvn3oaz6t2wplb", label: "测试城", catalog: `${nowhere}/market/index.json`, followAfterMs: 0 },
+      },
     ],
   };
 }
@@ -217,21 +221,19 @@ test("nobody here: a write the person starts asks them for an identity over the 
   await vi.waitFor(() => expect(sheet()).toBeNull());
 });
 
-test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is its data tree under the shell's bar", async () => {
+test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is the page its own interface plugin registers there", async () => {
   const { ctx, app } = await open("/settings");
   await vi.waitFor(() => expect(app.querySelector(".pol-page[data-wide] > * .ui-root.v02")).not.toBeNull(), { timeout: 10_000 });
   await vi.waitFor(() => expect(app.querySelector(".ui-root.v02")?.textContent).not.toBe(""), { timeout: 10_000 });
 
   ctx.layout.go("/workshop");
-  // The shell's bar is the city's (its factory city.bar), the city's line under it.
-  await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar + .city-line")).not.toBeNull(), { timeout: 10_000 });
-  // The workshop says its own name under the bar; the bar's picture carries it.
-  expect(app.querySelector(`.v2bar [title="${domain("kiln")("工坊")}"]`)).not.toBeNull();
-  expect(app.querySelector(".ui-root.v02")).toBeNull();
-  // The workshop's tree, drawn by TreeView, below the bar.
-  await vi.waitFor(() => expect(app.querySelector(".pol-page .city-line + div")?.childElementCount).toBeGreaterThan(0), {
+  // The workshop's own bar says its name, with the way back to the desktop; no bar of the shell's over it.
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .app .apptitle")?.textContent).toBe(domain("kiln")("工坊")), {
     timeout: 10_000,
   });
+  expect(app.querySelector(".pol-page .app .apptitle [data-home]")).not.toBeNull();
+  expect(app.querySelector(".v2bar")).toBeNull();
+  expect(app.querySelector(".ui-root.v02")).toBeNull();
 });
 
 test("when the city's row does not come up, the page does not start: the frame's session scope is the city", async () => {

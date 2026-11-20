@@ -16,7 +16,7 @@ import { deviceModules, RESERVED_NAMES, SHORT_NAME } from "@pol/device";
 import { V02_PAGES } from "@pol/ui-layout";
 import { V02_GONE } from "@pol/ui-layout/addresses";
 import type { Context } from "cordis";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
@@ -47,13 +47,33 @@ test("the shell's own pages are reserved: the names their addresses take, read f
         ],
       },
     ],
-    { modules: { ...deviceModules, ...pageModules, "test-offline": async () => OFFLINE } },
+    // 工坊's row is the device's; its code comes from the page's own table (src/main.ts), as here.
+    {
+      modules: {
+        ...deviceModules,
+        ...pageModules,
+        "@pol/app-workshop": () => import("@pol/app-workshop"),
+        "test-offline": async () => OFFLINE,
+      },
+    },
   );
   try {
+    // The interface plugins of the device's rows (工坊's) come up once the row's model has.
+    await page.loader.await();
+    await vi.waitFor(
+      () =>
+        expect(
+          page.ctx
+            .get("layout")
+            ?.pages()
+            .some((p) => p.key === "workshop"),
+        ).toBe(true),
+      { timeout: 5000 },
+    );
     const layout = page.ctx.get("layout");
-    // Each row of the shell registered its own: the desktop, 日志, the identity pages, the pages the React layer draws.
+    // Each row of the page registered its own: the desktop, 日志, the identity pages, 工坊, the pages the React layer draws.
     expect(layout?.pages().map((p) => p.key)).toEqual(
-      expect.arrayContaining(["shell.home", "shell.notes", "shell.new", "shell.login", "shell.settings", "shell.workshop", "shell.app"]),
+      expect.arrayContaining(["shell.home", "shell.notes", "shell.new", "shell.login", "shell.settings", "workshop", "shell.app"]),
     );
     const taken = [...(layout?.names() ?? [])];
     expect(taken).toContain("settings");

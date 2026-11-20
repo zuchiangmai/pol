@@ -1,5 +1,6 @@
-/* The approved workshop design (apps/web/design/kiln-ui.html), without its demo frame.
-   Its colors are the city's tokens (src/tokens.css). */
+/* The approved workshop design (apps/web/design/kiln-ui.html), without its demo frame: the part 工坊 shares with
+   出品 and with the views drawn on it. What only 工坊's page draws is its own (packages/app-workshop
+   src/client/workshop.css). Its colors are the city's tokens (src/tokens.css). */
 /* 版式：样稿通栏，只留标题。颜色照城邦设计变量：大理石底、墨蓝字、爱琴海蓝、陶土。 */
 :root {
   --bg: #f7f6f2;
@@ -111,14 +112,6 @@ button:focus-visible {
 }
 svg {
   display: block;
-}
-
-/* 窗口 */
-.win {
-  background: var(--raised);
-  border-radius: 16px;
-  box-shadow: var(--shadow-3);
-  overflow: hidden;
 }
 .app {
   padding: 24px 26px 30px;
@@ -269,7 +262,6 @@ svg {
   border-color: var(--ink);
   color: var(--ink);
 }
-
 /* 应用图标 */
 .ic {
   width: 56px;
@@ -316,7 +308,6 @@ svg {
 .ic.rose {
   background: #a8475f;
 }
-
 /* 卡片 */
 .grid {
   display: grid;
@@ -411,7 +402,6 @@ svg {
 .mark.block {
   color: var(--danger);
 }
-
 /* 应用页 */
 .crumb {
   font-size: 0.82rem;
@@ -505,14 +495,6 @@ svg {
     overflow-wrap: anywhere;
   }
 }
-.shots {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(260px, 1fr);
-  gap: 14px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
 .shot {
   aspect-ratio: 16 / 10;
   border-radius: 12px;
@@ -581,13 +563,6 @@ svg {
   color: var(--muted);
   font-weight: 500;
   margin-bottom: 8px;
-}
-.prose {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 0.92rem;
-  line-height: 1.75;
 }
 .versions {
   display: flex;
@@ -705,11 +680,6 @@ svg {
   width: 12px;
   height: 12px;
 }
-.maker {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
 .avatar {
   width: 40px;
   height: 40px;
@@ -721,17 +691,9 @@ svg {
   font-weight: 700;
   flex: none;
 }
-.maker b {
-  font-size: 0.92rem;
-}
-.maker div div {
-  font-size: 0.78rem;
-  color: var(--muted);
-}
 .ok {
   color: var(--ok);
 }
-
 /* 安装确认 */
 .confirm {
   width: min(360px, 100%);
@@ -756,35 +718,6 @@ svg {
   justify-content: flex-end;
   gap: 10px;
 }
-
-/* 已装 */
-.attention {
-  border-radius: 14px;
-  background: var(--bg);
-  padding: 6px 16px;
-}
-.att {
-  display: grid;
-  grid-template-columns: 40px 1fr auto;
-  gap: 14px;
-  align-items: center;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-.att:first-child {
-  border-top: none;
-}
-.att b {
-  font-weight: 600;
-}
-.att .sub {
-  font-size: 0.8rem;
-  color: var(--muted);
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
 .tag {
   font-size: 0.72rem;
   font-weight: 600;
@@ -803,16 +736,6 @@ svg {
 .tag.yellow {
   background: var(--yellow-bg);
   color: var(--yellow);
-}
-.att .btn {
-  height: 30px;
-  padding: 0 12px;
-  font-size: 0.8rem;
-}
-.groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 22px 36px;
 }
 .group h5 {
   font-size: 0.72rem;
@@ -897,19 +820,6 @@ svg {
   right: auto;
   left: 3px;
 }
-
-/* 切换城 */
-.pair {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
-}
-@media (max-width: 760px) {
-  .pair {
-    grid-template-columns: 1fr;
-  }
-}
 .pop {
   background: var(--raised);
   border-radius: 14px;
@@ -965,19 +875,6 @@ svg {
   font-size: 0.84rem;
   color: var(--muted);
 }
-.visiting {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  justify-content: space-between;
-  border-radius: 12px;
-  background: var(--soft);
-  color: var(--soft-ink);
-  padding: 10px 14px;
-  font-size: 0.86rem;
-}
-
 /* 设置 · 服务 */
 .settings {
   display: grid;
@@ -1012,61 +909,6 @@ svg {
   font-weight: 600;
   box-shadow: var(--shadow-1);
 }
-.smain {
-  padding: 24px 26px 30px;
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  min-width: 0;
-}
-.smain h4 {
-  font-size: 0.74rem;
-  letter-spacing: 0.14em;
-  color: var(--muted);
-  font-weight: 500;
-  margin-bottom: 8px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.stbl {
-  display: flex;
-  flex-direction: column;
-}
-.srow {
-  display: grid;
-  grid-template-columns: 28px minmax(110px, 1fr) minmax(130px, auto) minmax(90px, auto) minmax(110px, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding: 11px 0;
-  border-top: 1px solid var(--line);
-  font-size: 0.86rem;
-}
-.srow:last-child {
-  border-bottom: 1px solid var(--line);
-}
-.srow .ico {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--bg);
-  display: grid;
-  place-items: center;
-}
-.srow .ico svg {
-  width: 15px;
-  height: 15px;
-}
-.srow code {
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  color: var(--muted);
-  margin-left: 6px;
-}
-.srow .users {
-  color: var(--muted);
-  font-size: 0.8rem;
-}
 .state {
   font-size: 0.8rem;
   white-space: nowrap;
@@ -1076,79 +918,6 @@ svg {
 }
 .state.bad {
   color: var(--danger);
-}
-.srow.head {
-  border-top: none;
-  font-size: 0.72rem;
-  color: var(--muted);
-  padding: 0 0 6px;
-}
-@media (max-width: 760px) {
-  .srow {
-    grid-template-columns: 28px 1fr auto;
-  }
-  .srow .users,
-  .srow.head {
-    display: none;
-  }
-  .srow .state {
-    grid-column: 2 / -1;
-  }
-}
-.mask {
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  color: var(--muted);
-  letter-spacing: 0.1em;
-}
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
-}
-.scard {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.scard .t {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 600;
-  font-size: 0.92rem;
-}
-.scard .t .state {
-  margin-left: auto;
-  font-weight: 400;
-}
-.kv {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 14px;
-  font-size: 0.82rem;
-}
-.kv span:nth-child(odd) {
-  color: var(--muted);
-}
-.kv .field {
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 1px 8px;
-  font-family: var(--mono);
-  font-size: 0.76rem;
-  color: var(--ink);
-}
-
-/* 待定 */
-.choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 0 48px;
-  border-top: 1px solid var(--line);
 }
 .choice {
   display: flex;
@@ -1189,14 +958,7 @@ svg {
   .app {
     padding: 18px 16px 22px;
   }
-  .att {
-    grid-template-columns: 40px 1fr;
-  }
-  .att .acts {
-    grid-column: 1 / -1;
-  }
 }
-
 /* What the pages add to the design: real inputs inside its static shapes. */
 .search input {
   border: 0;
@@ -1227,7 +989,6 @@ textarea.code {
   width: 14px;
   height: 14px;
 }
-
 /* An app whose icon is one of the city's pictures (art.ts): the picture on its own ground, filling more of the square. */
 .ic.pic {
   background: var(--c);

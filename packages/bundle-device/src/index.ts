@@ -27,7 +27,7 @@ export const bundle = {
       row: {
         id: "views",
         name: "@pol/device/views",
-        config: { open: ["workshop.page", "passport.page", "home.apps", "app.page", "person.page"] },
+        config: { open: ["passport.page", "home.apps", "app.page", "person.page"] },
       },
     },
     { op: "insert", row: { id: "data", name: "@pol/device/data", config: { space: "personal" } } },

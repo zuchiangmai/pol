@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.106 — 2026-11-21
+
+- 删掉 P1b 给工坊留的过渡页 `src/pages/workshop.ts`（`shell.workshop`）和它的测试：工坊的界面插件自己登记 `/workshop`。
+
 ## 0.1.105 — 2026-11-21
 
 - 大使馆「本城的应用」的视图（`views/city-apps`）搬进工坊自己的包（`@pol/app-workshop/client`），这里删掉，测试跟着搬。

@@ -26,8 +26,6 @@ export const SOURCES = [
   "packages/app-workshop/src",
   // 设置's 身份, which came with pol as a view of its own (pol's words, not V0.2's).
   "packages/ui/src/views/identity",
-  // 护照's booklet, the view packages/app-passport shows (pol's words, and V0.2's passport sentences).
-  "packages/ui/src/views/passport",
   // What the kernel and app-kit say when something is not done, as the views say an app's error (pol's words).
   "packages/ui/src/said",
   // The upgrade's guide, the view in the plugin's own package (pol's words, and the identity pages' sentences it keeps).

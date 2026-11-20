@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.22 — 2026-11-21
+
+- 加 `app-workshop-ui` 一行（`@pol/app-workshop/client`，工坊的界面插件，跟着设备的 `app-workshop` 起）和模块表的一项。
+
 ## 0.1.21 — 2026-11-20
 
 - `pol-page` 的 `ui-desk` 一行的模块换成 `@pol/ui-desk/client`（桌面照 dsh 式重写以后的界面插件），模块表跟着换。

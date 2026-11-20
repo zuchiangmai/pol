@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.32 — 2026-11-21
+
+- 工坊自己的页由 `pol-page` 的 `app-workshop-ui` 一行带上，P1b 的过渡页删掉；列表和已装的顶栏加上返回桌面的按钮（`data-home`，原来由外壳的顶栏给）。
+- `apps/web/src/kiln.css` 里只有工坊在画的样式（应用页的出品人、已装上面的提醒、已装的分组、正在浏览别城的那一行）搬进 `client/workshop.css`，界面自己 `import`；和出品、旧视图共用的留在 `kiln.css`。
+
 ## 0.2.31 — 2026-11-21
 
 - 照 dsh 式重写成一个包两面（zumind 0160）。对象层 `src/`：模型（`model.ts` 写类型，`workshop.ts`）只交三个源（`cities`、`market`、`device`，两次变化之间是同一个引用）和动作（`open`、`visit`、`install`、`uninstall`、`setEnabled`、`update`、`setDefault`、`setDown`），这一行自己提供成服务 `model.workshop`。记录变了引起的重读只读本机，而且只在工坊读过一次以后（没开过工坊页、也没设 `followAfterMs` 的设备照旧不自己读市场）；取随 pol 来的应用目录只在打开页面、换城、开机后的那一次和 `apps/carried` 时做，取到为止。安装、卸载、下架、默认安装、切换城的行为和授权不变。

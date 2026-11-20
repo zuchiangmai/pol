@@ -16,6 +16,7 @@
 
 import type { AppStatus, Listing, Shipped } from "@pol/device";
 import { fmt } from "@pol/ui/helpers";
+import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { type ReactNode, useState } from "react";
@@ -94,6 +95,7 @@ function At({
 
 // ---- the list and 已装 ----
 
+/** The bar over the list and 已装: the way back to the desktop, 工坊, the city switcher, and 发布应用 for a resident. */
 function Bar({ useCities, useMarket, t, say, visit }: Parts): ReactNode {
   const cities = useCities((c) => c);
   const label = useLabel(useCities);
@@ -101,6 +103,7 @@ function Bar({ useCities, useMarket, t, say, visit }: Parts): ReactNode {
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const tKiln = say("kiln");
+  const tOs = say("os");
   // 发布应用 at the bar's end: 出品 has no tile on the desktop, and it publishes only a resident's apps, only to the
   // home city's workshop (zumind 0124), so it is offered there and to them.
   const publishes = cities.shown === cities.home && mayUse({ for: ["resident"] });
@@ -110,7 +113,12 @@ function Bar({ useCities, useMarket, t, say, visit }: Parts): ReactNode {
   };
   return (
     <div className="bar">
-      <div className="apptitle">{tKiln("工坊")}</div>
+      <div className="apptitle">
+        <button type="button" className="home" data-home aria-label={tOs("返回桌面")}>
+          <Chevron />
+        </button>
+        {tKiln("工坊")}
+      </div>
       <div className="acts">
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>

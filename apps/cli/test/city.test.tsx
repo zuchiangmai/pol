@@ -2,8 +2,8 @@
 //
 // The city's parts on the page as the page starts it (apps/web main.ts): the
 // page profile through the loader, with no network at all (zumind 0143), and
-// the renderer mounted on <main id="app">. A page with the shell's bar (工坊's
-// data tree) draws it and the city's line from ui-city's factories; with no
+// the renderer mounted on <main id="app">. A page with the shell's bar (an
+// app's page with none of its own, here an app not installed) draws it and the city's line from ui-city's factories; with no
 // way to the city the bar's mark says 离线 and the line how old what is here
 // is; the line moves while the device and the city read each other's records
 // for the first time, shows green as that ends and then goes; and the city's
@@ -93,7 +93,7 @@ async function open(address: string): Promise<{ ctx: Context; app: HTMLElement }
 }
 
 test("with no way to the city the page is drawn all the same, the bar's mark says 离线, and the line under it how old what is here is", async () => {
-  const { ctx, app } = await open("/workshop");
+  const { ctx, app } = await open("/app/nothing");
   await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar .city-mark")).not.toBeNull(), { timeout: 10_000 });
   vi.spyOn(ctx.sync, "status").mockReturnValue({ ...ctx.sync.status(), link: "down", syncedAt: undefined });
   ctx.emit("sync/status");
@@ -104,7 +104,7 @@ test("with no way to the city the page is drawn all the same, the bar's mark say
 });
 
 test("the line moves while records are read for the first time, shows green as that ends, then goes", async () => {
-  const { ctx, app } = await open("/workshop");
+  const { ctx, app } = await open("/app/nothing");
   await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar + .city-line")).not.toBeNull(), { timeout: 10_000 });
   const status = vi.spyOn(ctx.sync, "status");
   const base: SyncStatus = { ...ctx.sync.status(), link: "up", pending: 0, held: undefined };
@@ -120,7 +120,7 @@ test("the line moves while records are read for the first time, shows green as t
 });
 
 test("the city's mark opens the city's sheet over the page, listing this city and the others this device keeps", async () => {
-  const { ctx, app } = await open("/workshop");
+  const { ctx, app } = await open("/app/nothing");
   await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar .city-mark")).not.toBeNull(), { timeout: 10_000 });
   ctx.places.add({ did: "did:zu:otherotherotherotherother", host: "https://other.example", name: "另一座城" });
   (app.querySelector(".city-mark") as HTMLElement).click();

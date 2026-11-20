@@ -3,7 +3,7 @@
 // The page's addresses as the page starts them (ARCHITECTURE.md "React 层"):
 // the page profile through the loader, with the page's module table, and
 // ctx.layout from the ui-layout row, with the shell's own pages registered by
-// their rows (shell.home, shell.notes, shell.workshop, and 出品's push). Moving to
+// their rows (shell.home, shell.notes, 出品's push and 工坊's workshop). Moving to
 // a page and back, with where it was scrolled to; old addresses turned into
 // pol's; another city's prefix; a page's addresses registered and gone with
 // its plugin, and the names they take reserved; the root's usePanelInfo and
@@ -75,12 +75,13 @@ function layer(nowhere: string, prefix = ""): Layer {
   };
 }
 
-// 出品's row, whose page (/push) these tests move to: its interface row is the page bundle's.
+// 出品's row, whose page (/push) these tests move to, and 工坊's: their interface rows are the page bundle's.
 const MODULES = {
   ...deviceModules,
   ...pageModules,
   "test-offline": async () => OFFLINE,
   "@pol/app-push": () => import("@pol/app-push"),
+  "@pol/app-workshop": () => import("@pol/app-workshop"),
 };
 
 /** Starts the page profile at `address` with nothing answering on the network. */
@@ -153,9 +154,11 @@ test("a same-origin link moves without loading the page; another city's, a new w
     return taken;
   };
 
+  // 工坊's page is registered by its interface plugin, once its row's model is up.
+  await vi.waitFor(() => expect(ctx.layout.pages().some((p) => p.key === "workshop")).toBe(true), { timeout: 5000 });
   expect(clicked(link("/workshop/app/abc?x=1#k"))).toBe(true);
   expect(`${location.pathname}${location.search}${location.hash}`).toBe("/workshop/app/abc?x=1#k");
-  expect(where(ctx)).toMatchObject({ activePanelId: "shell.workshop", rest: "app/abc", hash: "#k", move: 1 });
+  expect(where(ctx)).toMatchObject({ activePanelId: "workshop", rest: "app/abc", hash: "#k", move: 1 });
   expect(clicked(link("/did:zu:abcdefghijklmnopqrstuvwx/plaza"))).toBe(false);
   expect(clicked(link("/workshop", "_blank"))).toBe(false);
   expect(clicked(link("/.well-known/pol-city"))).toBe(false);

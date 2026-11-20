@@ -23,10 +23,10 @@ import type { Say } from "./words.tsx";
 export const inject = ["slots", "locale", "layout", "model.workshop"];
 
 /**
- * The registry as the workshop reaches the place embassy.apps through it. 大使馆 is not rewritten yet: its old view
- * declares the place at run time (packages/ui views/embassy index.ts), so dsh's SlotMap does not name it, and
- * this one registration is not checked against it (city-apps.tsx writes its props out). Once 大使馆's own
- * src/model.ts declares embassy.apps, this goes.
+ * The registry as the workshop reaches the place embassy.apps through it. 大使馆's interface plugin declares the
+ * place when it registers (market/embassy client/index.ts); dsh's SlotMap is merged into only from @pol/ui, so it
+ * does not name the place, and this one registration is not checked against it (city-apps.tsx writes its props
+ * out, as 大使馆's model.ts EmbassyPlaces says them).
  */
 interface Loose {
   inject(slot: string, callback: () => () => void): () => void;
