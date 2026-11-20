@@ -1,14 +1,14 @@
-// The sleep index as V0.2 worked it out (sibian-os src/lib/sleep.js), in the
-// app's compartment: from the nights kept on this device to the few numbers
-// a share carries. The rules are public and run here: length is half the
-// index, regularity (how far the middle of sleep is from the nights before)
-// three tenths, continuity (how little time awake) two tenths; a part that
-// cannot be worked out is left out and the rest weighed up. Deep sleep and
-// REM are measured differently by each watch and do not count.
+// The sleep index as V0.2 worked it out, in the app's compartment: from the
+// nights kept on this device to each night's index, its week and the few
+// numbers a share carries (model.ts SleepDay), which the page draws. The
+// rules are public and run here: length is half the index, regularity (how
+// far the middle of sleep is from the nights before) three tenths, continuity
+// (how little time awake) two tenths; a part that cannot be worked out is
+// left out and the rest weighed up. Deep sleep and REM are measured
+// differently by each watch and do not count.
 
-import type { SleepNight, SleepShareBody, SleepSpan } from "@pol/app-kit/views/sleep";
+import type { SleepDay, SleepNight, SleepScore, SleepShareBody, SleepSpan, SleepWeek } from "./model.ts";
 
-const DAY = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 // Days since 1970-01-01 for a civil date, and back (H. Hinnant's algorithms), so no Date is needed.
@@ -45,9 +45,6 @@ export function shift(day: string, n: number): string {
   return civilOf(daysOf(Number(y), Number(m), Number(d)) + n);
 }
 
-/** The local date, YYYY-MM-DD, at `ms` in a zone `off` minutes ahead of UTC. */
-export const dayAt = (ms: number, off: number): string => civilOf(Math.floor((ms + off * 60_000) / DAY));
-
 /** Length: full marks from 7 to 9 hours, down to 0 at 4 hours, 25 off for each hour past 9. */
 export function durationScore(minutes: number): number {
   const h = minutes / 60;
@@ -70,15 +67,8 @@ function median(xs: readonly number[]): number {
   return a.length % 2 ? (a[m] as number) : ((a[m - 1] as number) + (a[m] as number)) / 2;
 }
 
-export interface Score {
-  readonly score: number;
-  readonly duration: number;
-  readonly regular: number | null;
-  readonly continuity: number | null;
-}
-
 /** A night's index, its regularity against the nights in the ten days before (not counted with fewer than three). */
-export function scoreOf(n: SleepNight, all: ReadonlyMap<string, SleepNight>): Score {
+export function scoreOf(n: SleepNight, all: ReadonlyMap<string, SleepNight>): SleepScore {
   const before: number[] = [];
   for (let i = 1; i <= 10 && before.length < 7; i++) {
     const p = all.get(shift(n.day, -i));
@@ -106,16 +96,8 @@ export function scoreOf(n: SleepNight, all: ReadonlyMap<string, SleepNight>): Sc
   };
 }
 
-export interface Week {
-  readonly end: string;
-  readonly nights: number;
-  readonly score: number;
-  readonly hours: number;
-  readonly regular: number | null;
-}
-
 /** The seven days up to `end`; only with three nights or more. */
-export function weekOf(all: ReadonlyMap<string, SleepNight>, end: string): Week | null {
+export function weekOf(all: ReadonlyMap<string, SleepNight>, end: string): SleepWeek | null {
   const ns: SleepNight[] = [];
   for (let i = 0; i < 7; i++) {
     const n = all.get(shift(end, -i));
@@ -129,20 +111,45 @@ export function weekOf(all: ReadonlyMap<string, SleepNight>, end: string): Week 
     nights: ns.length,
     score: Math.round(scores.reduce((a, s) => a + s.score, 0) / ns.length),
     hours: Math.round(ns.reduce((a, n) => a + n.asleep, 0) / ns.length / 6) / 10,
+    asleep: Math.round(ns.reduce((a, n) => a + n.asleep, 0) / ns.length),
     regular: regs.length ? Math.round(regs.reduce((a, v) => a + v, 0) / regs.length) : null,
   };
 }
 
-/** A night or a week as a share says it; hours to the half hour. Null when there is not enough to say it. */
+const half = (h: number): number => Math.round(h * 2) / 2;
+
+/** A night as a share says it; hours to the half hour. */
+const nightBody = (n: SleepNight, s: SleepScore): SleepShareBody => ({
+  span: "night",
+  day: n.day,
+  score: s.score,
+  hours: half(n.asleep / 60),
+  ...(s.regular !== null ? { regular: s.regular } : {}),
+});
+
+/** The week up to `day` as a share says it; hours to the half hour. */
+const weekBody = (day: string, w: SleepWeek): SleepShareBody => ({
+  span: "week",
+  day,
+  score: w.score,
+  hours: half(w.hours),
+  nights: w.nights,
+  ...(w.regular !== null ? { regular: w.regular } : {}),
+});
+
+/** A night or a week as a share says it. Null when there is not enough to say it. */
 export function shareBody(span: SleepSpan, all: ReadonlyMap<string, SleepNight>, day: string): SleepShareBody | null {
-  const half = (h: number): number => Math.round(h * 2) / 2;
   if (span === "night") {
     const n = all.get(day);
-    if (!n) return null;
-    const s = scoreOf(n, all);
-    return { span, day, score: s.score, hours: half(n.asleep / 60), ...(s.regular !== null ? { regular: s.regular } : {}) };
+    return n ? nightBody(n, scoreOf(n, all)) : null;
   }
   const w = weekOf(all, day);
-  if (!w) return null;
-  return { span, day, score: w.score, hours: half(w.hours), nights: w.nights, ...(w.regular !== null ? { regular: w.regular } : {}) };
+  return w ? weekBody(day, w) : null;
+}
+
+/** A night kept on this device with what is worked out of it: its index, its week, what a share of either says. */
+export function dayOf(n: SleepNight, all: ReadonlyMap<string, SleepNight>): SleepDay {
+  const score = scoreOf(n, all);
+  const week = weekOf(all, n.day);
+  return { night: n, score, week, share: { night: nightBody(n, score), week: week ? weekBody(n.day, week) : null } };
 }

@@ -2,10 +2,27 @@
 
 这个包自己管版本（semver），和别的包无关。
 
-## 0.1.90 — 2026-11-21
+## 0.1.94 — 2026-11-21
 
 - `@pol/ui/helpers` 多出 `defineStore`（dsh 的存储声明）：界面插件登记时的 `store` 用它声明，几个组件共用或要记住的界面状态（写了一半的字）放在里面。README 写到。
 - 删掉给出品留的过渡页 `src/pages/push.ts`（`shell.push`）和 `registerPages` 里那一行：出品的界面插件自己登记 `/push`。
+
+## 0.1.93 — 2026-11-21
+
+- 删掉 Social Layer 的旧视图 `views/sola`（它自己的页、放进活动、策展、大使馆的七格、`flows.js` 的八张拼 HTML 的纸）和它的测试：Social Layer 由 `@pol-market/sola/client` 照 dsh 式画（P4）。语言包不动：它说的句子新的界面照旧说。
+
+## 0.1.92 — 2026-11-21
+
+- 删掉睡眠的旧视图 `views/sleep`（连同它的 worker、读 zip 和 SQLite 的 `.js`、样式和两份测试）：睡眠由 `@pol-market/sleep/client` 照 dsh 式画（P4）。
+
+## 0.1.91 — 2026-11-21
+
+- 「身份未注册」那张纸的五句进了英文包和繁体包：「PLC 里没有这个身份，你写的内容暂时发不出去。」「恢复密钥」「重新注册」「以后」「正在 PLC 注册…」。
+
+## 0.1.90 — 2026-11-21
+
+- 删掉护照的旧视图 `views/passport`（`view.tsx`、`book.ts`、`passport.css`）和它的测试：本子由 `@pol/app-passport/client` 照 dsh 式画（P3）。封皮上的徽 `views/passport/zuzalu-emblem.png` 留在原处，许可等负责人定。
+- 英文语言包 `pol-passport` 域删掉 11 句没人说的话（纪念章的导出、查验的一行话、粘贴别人的码、验证、领取签证的提示、驻留凭证），繁体包照 `scripts/hant-words.ts` 重写。
 
 ## 0.1.89 — 2026-11-21
 

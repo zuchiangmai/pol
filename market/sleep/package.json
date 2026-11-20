@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/sleep",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "description": "睡眠: nights kept on this device only; a night's index can be shared with the city.",
@@ -13,7 +13,8 @@
     "color": "violet"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
   },
   "devDependencies": {
     "@pol/app-kit": "*"

@@ -1,5 +1,9 @@
 # 睡眠
 
+## 0.1.6 — 2026-11-21
+
+- 照 dsh 式重写成两面的包：模型（`src/model.ts`、`src/nights.ts`、`src/score.ts`：本机的每一夜和算好的指数、近 7 天、分享会发出的几个数是源 `mine`，城内居民的分享和评论是源 `feed`；动作 `keep`、`wipe`、`share`、`say`、`off`）和界面插件（`src/client/`，登记进 `main`，键 `sleep`）。页面是只拿 props 的 `.tsx`；读导出文件（苹果健康、Health Connect）在插件的 `apply` 里、在本机的 worker 里跑，交给页面一个源 `job` 和动作 `importFile`；读 zip、SQLite 和导出的代码改写成 TypeScript，有了自己的测试。分享和评论之后的重读只读本机，不再问主机。删掉 `definePage` 数据页（「记录一晚」那一页）和它的本机记录 `sleep/night` 的授权。每一屏的 HTML 和原来逐字相同（`test/screens/`）。
+
 ## 0.1.5 — 2026-11-20
 
 - 改用 `ctx.views`：pol 原来的插槽服务改名 `views`。按旧版 pol 打的包新版 pol 不再运行，要用这一版。

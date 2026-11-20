@@ -4,9 +4,10 @@
 // module table is made from the client rows it composes; each entry loads
 // lazily. The React layer's own three come from @pol/ui.
 //
-// With them, the interface plugins the page carries: 设置's 服务 section,
-// whose row is in the bundle (it comes up with the device's app-services),
-// and those of the apps pol publishes. An app's interface row is not in the
+// With them, the interface plugins the page carries: 设置's 服务 section and
+// 护照's booklet, whose rows are in the bundle (they come up with the
+// device's app-services and app-passport), and those of the apps pol
+// publishes. An app's interface row is not in the
 // bundle: the roster adds it when it adds the app's (packages/device
 // apps.ts), so an app's interface code is loaded only for an app installed
 // here.
@@ -23,6 +24,7 @@ export const pageModules = {
   "@pol/ui-desk": () => import("@pol/ui-desk"),
   "@pol/ui-notes": () => import("@pol/ui-notes"),
   "@pol/app-services/client": () => import("@pol/app-services/client"),
+  "@pol/app-passport/client": () => import("@pol/app-passport/client"),
   "@pol/app-push/client": () => import("@pol/app-push/client"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
@@ -31,4 +33,6 @@ export const pageModules = {
   "@pol-market/events/client": () => import("@pol-market/events/client"),
   "@pol-market/health-desk/client": () => import("@pol-market/health-desk/client"),
   "@pol-market/local/client": () => import("@pol-market/local/client"),
+  "@pol-market/sleep/client": () => import("@pol-market/sleep/client"),
+  "@pol-market/sola/client": () => import("@pol-market/sola/client"),
 } as const satisfies ModuleTable;

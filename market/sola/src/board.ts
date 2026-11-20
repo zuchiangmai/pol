@@ -1,13 +1,17 @@
-// Social Layer's own page (SolaBoard, @pol/app-kit/views/sola): the group the
-// city sends to, whether sending is on, and which of its coming events go.
+// The part of Social Layer's model its own page reads (the source `board`,
+// model.ts SolaBoard): the group the city sends to, whether sending is on,
+// and which of its coming events go, set by a coordinator or a curator.
 // Anyone can sign these records, so only those signed by someone who is a
 // coordinator or a curator now are read, and the newest such record decides.
-// Where the page draws views (packages/ui) it draws this in the person's
-// words; elsewhere index.ts draws the same reading as the kit's page.
+//
+// It reads when the app comes up, and again whenever records change here;
+// only the first reading asks the city's host for the city's chain
+// (ctx.city.refresh), a reading again reads this device alone
+// (ctx.city.settled).
 
-import { type AppContext, type Item, type PAGE_SERVICES, readCalendar } from "@pol/app-kit";
-import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead } from "@pol/app-kit/views/sola";
+import { type AppContext, type Cell, cell, type Item, type PAGE_SERVICES, readCalendar, type Source } from "@pol/app-kit";
 import type { OPTIONAL } from "./layer.ts";
+import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead, type SolaModel } from "./model.ts";
 import { Binds, Picks } from "./records.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], (typeof OPTIONAL)[number]>;
@@ -24,9 +28,8 @@ function honoured<T>(items: readonly Item<T>[], office: ReadonlySet<string>): Ma
   return out;
 }
 
-/** What the page shows, from the records; undefined for someone out of office. */
-export async function readBoard(ctx: Ctx): Promise<SolaBoardRead | undefined> {
-  const city = await ctx.city.refresh();
+/** What the page shows, from the records on this device; undefined for someone out of office. */
+async function readBoard(ctx: Ctx, city: City): Promise<SolaBoardRead | undefined> {
   if (!mine(city)) return undefined;
   const [events, binds, picks] = await Promise.all([
     readCalendar(ctx.store, city),
@@ -46,28 +49,18 @@ export async function readBoard(ctx: Ctx): Promise<SolaBoardRead | undefined> {
   };
 }
 
-/** Sets the group the city sends to and whether sending is on, as a coordinator or a curator. */
-export async function saveBind(ctx: Ctx, group: string, on: boolean): Promise<void> {
-  if (!mine(ctx.city.now())) throw new Error(NOT_IN_OFFICE);
-  await Binds.put(ctx.store, { key: "bind", to: ctx.city.now().did, body: { group: group.trim(), on } });
-}
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** Says whether an event is sent, as a coordinator or a curator. */
-export async function pickEvent(ctx: Ctx, id: string, send: boolean): Promise<void> {
-  if (!mine(ctx.city.now())) throw new Error(NOT_IN_OFFICE);
-  await Picks.put(ctx.store, { key: id, to: ctx.city.now().did, body: { send } });
-}
+/** The page's source, its two actions, and a way to read again. */
+export type BoardPart = Pick<SolaModel, "save" | "choose"> & { readonly board: Source<SolaBoard>; load(): Promise<void> };
 
-/** The page's board: read once, kept in memory, read again when records change. */
-export function boardOf(ctx: Ctx): SolaBoard {
-  const listeners = new Set<() => void>();
-  let read: SolaBoardRead | null = null;
+export function boardOf(ctx: Ctx): BoardPart {
+  const now = ctx.city.now();
+  const board: Cell<SolaBoard> = cell({ may: mine(now), served: ctx["svc.sola"] !== undefined, read: null });
+  let opened = false;
   let reading = false;
   let again = false;
 
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
-  };
   const load = async (): Promise<void> => {
     // One reading at a time; a change that comes meanwhile is read once more after it.
     if (reading) {
@@ -76,11 +69,13 @@ export function boardOf(ctx: Ctx): SolaBoard {
     }
     reading = true;
     try {
-      read = (await readBoard(ctx)) ?? null;
+      const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
+      opened = true;
+      const next: SolaBoard = { may: mine(city), served: ctx["svc.sola"] !== undefined, read: (await readBoard(ctx, city)) ?? null };
+      if (!same(board.getSnapshot(), next)) board.set(next);
     } finally {
       reading = false;
     }
-    say();
     if (again) {
       again = false;
       await load();
@@ -88,24 +83,24 @@ export function boardOf(ctx: Ctx): SolaBoard {
   };
   const reload = (): void => void load().catch(() => undefined);
 
+  // Records change behind the page: read again. Read now, as the app comes up.
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "sola.board");
+  reload();
 
   return {
-    may: () => mine(ctx.city.now()),
-    served: () => ctx["svc.sola"] !== undefined,
-    read: () => (mine(ctx.city.now()) ? read : null),
-    load: reload,
-    watch(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    board,
+    load,
+    /** Sets the group the city sends to and whether sending is on, as a coordinator or a curator. */
     async save(group, on) {
-      await saveBind(ctx, group, on);
+      if (!mine(ctx.city.now())) throw new Error(NOT_IN_OFFICE);
+      await Binds.put(ctx.store, { key: "bind", to: ctx.city.now().did, body: { group: group.trim(), on } });
       await load();
     },
-    async pick(id, send) {
-      await pickEvent(ctx, id, send);
+    /** Says whether an event is sent, as a coordinator or a curator. */
+    async choose(id, send) {
+      if (!mine(ctx.city.now())) throw new Error(NOT_IN_OFFICE);
+      await Picks.put(ctx.store, { key: id, to: ctx.city.now().did, body: { send } });
       await load();
     },
   };

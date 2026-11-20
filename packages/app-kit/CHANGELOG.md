@@ -1,5 +1,17 @@
 # @pol/app-kit
 
+## 0.1.68 — 2026-11-21
+
+- 删掉旧约定 `views/sola`：Social Layer 的模型和类型在 `market/sola/src/model.ts`（P4）。
+
+## 0.1.67 — 2026-11-21
+
+- 删掉旧约定 `views/sleep`：睡眠的模型和类型在 `market/sleep/src/model.ts`（P4）。
+
+## 0.1.66 — 2026-11-21
+
+- 删掉旧约定 `views/passport`：护照的模型和类型在 `packages/app-passport/src/model.ts`（P3）。
+
 ## 0.1.65 — 2026-11-21
 
 - 删掉旧约定 `views/echo`：回声的模型和它的类型在 `market/echo/src/model.ts`（P4）。
