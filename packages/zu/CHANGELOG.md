@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.7 — 2026-11-20
+
+- 修：`DidResolver` 把传进来的 `fetch` 当成自己的方法调用，浏览器自己的 `fetch` 这样调用会报「Illegal invocation」，查不了 DID。页面启动前按地址找别的城（apps/web shell/place.ts 经 findCity）因此总是找不到，退回本站的城。现在传进来的 `fetch` 当普通函数调用。
+
 ## 0.1.6 — 2026-11-20
 
 - `Identity` 多了 `services`：DID 文档里的服务，按名字（文档的 `service` 列表、did:zu 最新一条操作的 `services`）；`cityHost` 读出城的主机（`pol` 服务、类型 `city`，zumind 0117、0157）。

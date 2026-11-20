@@ -221,3 +221,15 @@ describe("services: where a city's host is", () => {
     expect(cityHost(id)).toBe("https://zuchiangmai.com");
   });
 });
+
+test("a fetch passed in as it is is called as a plain function, as a browser's own fetch must be", async () => {
+  const ALICE_DID = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+  const log = v.history[0]?.log as AuditEntry[];
+  // A browser's fetch throws "Illegal invocation" when called with any `this` but the window (here: undefined or globalThis).
+  const strict = async function (this: unknown, input: RequestInfo | URL): Promise<Response> {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+    return String(input).endsWith("/log/audit") ? Response.json(log) : new Response("{}", { status: 404 });
+  } as typeof fetch;
+  const r = new DidResolver({ fetch: strict, checkLogs: false });
+  expect((await r.identity(ALICE_DID)).did).toBe(ALICE_DID);
+});

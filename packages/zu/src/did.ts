@@ -231,7 +231,10 @@ export class DidResolver {
   private readonly cache = new Map<string, Cached>();
 
   constructor(options: ResolverOptions = {}) {
-    this.fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+    // Called as a plain function, never as this resolver's method: a browser's own fetch passed in as it is
+    // throws "Illegal invocation" when it is called with any other `this` than the window.
+    const given = options.fetch;
+    this.fetch = given ? (input, init) => given(input, init) : globalThis.fetch.bind(globalThis);
     this.directory = (options.directory ?? "https://plc.zuzalu.ink").replace(/\/$/, "");
     this.ttl = options.ttlMs ?? 5 * 60_000;
     this.refresh = options.refreshMs ?? 10_000;
