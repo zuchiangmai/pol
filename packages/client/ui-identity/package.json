@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui-identity",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "The row ui-identity of the device's page: the keys this origin holds, loaded into the kernel as the page starts; the pages that make, receive, hand over and recover an identity, drawn by hand (moved as they were out of apps/web) until they are rewritten as components; and the sheet that asks someone with no identity for one when something they do is to be signed.",

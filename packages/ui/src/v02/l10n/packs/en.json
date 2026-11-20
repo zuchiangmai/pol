@@ -5711,7 +5711,12 @@
   "146un1lurzi": "Sign in",
   "2eeicfmxjla": "Close",
   "03kpfjzyyoj": "Identity not registered",
-  "0tv0hahix3y": "Registering with PLC"
+  "0tv0hahix3y": "Registering with PLC",
+  "02awacbtf0q": "PLC doesn’t have this identity, so what you write can’t be sent for now.",
+  "0e4wprtwtaw": "Recovery key",
+  "12pmveqgb9a": "Register again",
+  "20s4ba9wjhe": "Not now",
+  "1yzs3dl18us": "Registering with PLC…"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",

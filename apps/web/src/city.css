@@ -12,9 +12,10 @@
 .city-word.busy {
   color: var(--ui-soft-ink);
 }
-/* Something only the person can put right (身份未注册). */
+/* Something only the person can put right (身份未注册): a press on it asks them (ui-city status.ts). */
 .city-word.bad {
   color: var(--ui-danger);
+  cursor: pointer;
 }
 .city-word[hidden] {
   display: none;
@@ -203,6 +204,10 @@
   margin: 0;
   color: var(--ui-soft-ink);
   font-variant-numeric: tabular-nums;
+}
+.city-sheet-note.held {
+  color: var(--ui-danger);
+  cursor: pointer;
 }
 .city-sheet-ok {
   height: 48px;

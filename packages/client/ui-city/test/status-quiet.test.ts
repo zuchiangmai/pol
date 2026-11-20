@@ -74,3 +74,43 @@ test("a status that does change still shows", () => {
   expect(word.hidden).toBe(true);
   expect(line.hidden).toBe(true);
 });
+
+test("while only the person can register the identity again, the word says so and a press on it, or on a button that needs the city's answer, asks them", () => {
+  const { ctx, emit } = fake();
+  let asked = 0;
+  const get = ctx.get.bind(ctx) as (name: string) => unknown;
+  (ctx as { get: unknown }).get = (name: string) => (name === "registration" ? { need: () => asked++ } : get(name));
+  const status = mountCityStatus(ctx, { name: () => "城", sigil: () => document.createElement("i") });
+  const word = status.word();
+  // The bar's button opens the city's sheet; the word sits in it. A button that needs the city's answer is marked net.
+  const bar = document.createElement("button");
+  let opened = 0;
+  bar.onclick = () => opened++;
+  bar.append(word);
+  const join = document.createElement("button");
+  join.className = "net";
+  let joined = 0;
+  join.onclick = () => joined++;
+  document.body.append(bar, join);
+
+  emit({ ...UP, held: "unregistered", pending: 2 });
+  expect(document.documentElement.dataset.held).toBe("unregistered");
+  expect(word.hidden).toBe(false);
+  expect(word.className).toBe("city-word bad");
+  expect(word.textContent).toBe("身份未注册");
+
+  word.click();
+  expect([asked, opened]).toEqual([1, 0]);
+  join.click();
+  expect([asked, joined]).toEqual([2, 0]);
+  // The rest of the bar's button still opens the city's sheet.
+  bar.click();
+  expect([asked, opened]).toEqual([2, 1]);
+
+  // Registered again: the word goes, the mark on the page goes, and presses are the buttons' own.
+  emit(UP);
+  expect(document.documentElement.dataset.held).toBeUndefined();
+  expect(word.hidden).toBe(true);
+  join.click();
+  expect([asked, joined]).toEqual([2, 1]);
+});

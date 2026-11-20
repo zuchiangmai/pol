@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui-city",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "The row ui-city of the device's page, after DeepSeek Harness's ui-session: the city the page shows as dsh's session scope, keyed by its DID, and useCity on the root; and, drawn by hand until they are rewritten, how the page stands with the city's host, the city's sheet and the shell's bar with the city's mark.",

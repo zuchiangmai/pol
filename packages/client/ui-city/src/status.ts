@@ -403,7 +403,8 @@ export function mountCityStatus(
     const aboutLine = !places && about !== "" ? el("p", "city-sheet-about", about) : undefined;
     // Nothing about the link while it is as it should be.
     const said = noteOf(status, now);
-    const note = said === undefined ? undefined : el("p", "city-sheet-note", said);
+    const asks = status.link !== "down" && status.held === "unregistered";
+    const note = said === undefined ? undefined : el("p", asks ? "city-sheet-note held" : "city-sheet-note", said);
 
     const ok = el("button", "city-sheet-ok", tKernel("确定"));
 
@@ -512,10 +513,23 @@ export function mountCityStatus(
   ctx.on("sync/status", draw);
   ctx.on("link/state", draw);
   ctx.on("places/changed", draw);
-  // A button that needs the city's answer is not pressed while the city cannot be reached.
+  // A button that needs the city's answer is not pressed while the city cannot be reached. And while the directory
+  // does not have the person's identity and only they can put it back (ctx.registration), a press on such a button,
+  // or on the words that say so (beside the city's name, in the city's sheet), asks them for the recovery key instead.
   const guard = (event: MouseEvent): void => {
-    if (document.documentElement.dataset.link !== "down") return;
-    if (!(event.target as Element | null)?.closest?.(".net")) return;
+    const target = event.target as Element | null;
+    const root = document.documentElement.dataset;
+    if (root.link !== "down" && root.held === "unregistered") {
+      if (!target?.closest?.(".net, .city-word.bad, .city-sheet-note.held")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // The city's sheet is in the top layer; what asks for the key is not.
+      if (sheet.open) sheet.close();
+      ctx.get("registration")?.need();
+      return;
+    }
+    if (root.link !== "down") return;
+    if (!target?.closest?.(".net")) return;
     event.preventDefault();
     event.stopPropagation();
   };

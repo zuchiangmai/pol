@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.91 — 2026-11-21
+
+- 「身份未注册」那张纸的五句进了英文包和繁体包：「PLC 里没有这个身份，你写的内容暂时发不出去。」「恢复密钥」「重新注册」「以后」「正在 PLC 注册…」。
+
 ## 0.1.90 — 2026-11-21
 
 - 删掉护照的旧视图 `views/passport`（`view.tsx`、`book.ts`、`passport.css`）和它的测试：本子由 `@pol/app-passport/client` 照 dsh 式画（P3）。封皮上的徽 `views/passport/zuzalu-emblem.png` 留在原处，许可等负责人定。
