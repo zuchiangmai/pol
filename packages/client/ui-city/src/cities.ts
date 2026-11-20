@@ -19,6 +19,9 @@
 // (pol/city, key "card"); the shell shows it under the city's name.
 
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type RecordClient } from "@pol/device";
+import type { FoundCity } from "./model.ts";
+
+export type { FoundCity };
 
 /**
  * What a city says it is: the description on the card it signed, as this device holds it; "" when the card says
@@ -42,10 +45,8 @@ export interface KnownCity {
 }
 
 const KEPT = "pol.cities";
-/** At most this many are remembered; the oldest go first. */
-const MAX = 20;
 
-type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
+type Storage = Pick<globalThis.Storage, "getItem">;
 
 const isKnown = (x: unknown): x is KnownCity =>
   typeof x === "object" &&
@@ -62,28 +63,6 @@ export function knownCities(storage: Storage | undefined): KnownCity[] {
   } catch {
     return [];
   }
-}
-
-function keep(storage: Storage | undefined, list: readonly KnownCity[]): void {
-  try {
-    storage?.setItem(KEPT, JSON.stringify(list.slice(0, MAX)));
-  } catch {
-    // no storage: the list is gone with the page, and the city can be added again
-  }
-}
-
-/** Remembers a city (moved to the top when it was there already); never this site's own. */
-export function rememberCity(storage: Storage | undefined, city: KnownCity, here: string): void {
-  if (city.origin === here) return;
-  keep(storage, [city, ...knownCities(storage).filter((x) => x.origin !== city.origin)]);
-}
-
-/** Forgets a city. */
-export function forgetCity(storage: Storage | undefined, origin: string): void {
-  keep(
-    storage,
-    knownCities(storage).filter((x) => x.origin !== origin),
-  );
 }
 
 /**
@@ -111,18 +90,6 @@ export async function cityAtSite(origin: string, fetcher: typeof fetch = fetch):
   if (typeof body?.did !== "string" || !body.did.startsWith("did:")) return undefined;
   const name = typeof body.name === "string" && body.name !== "" ? body.name : new URL(origin).host;
   return { origin, did: body.did, name };
-}
-
-/** A city the city index found: its DID, name and site, and what else the index says of it. */
-export interface FoundCity {
-  readonly did: string;
-  readonly name: string;
-  /** Its site, such as https://polis.exe.xyz. */
-  readonly origin: string;
-  /** What the city says it is. */
-  readonly about?: string;
-  /** Its handle, such as polis.exe.xyz. */
-  readonly handle?: string;
 }
 
 const textOf = (x: unknown): string | undefined => (typeof x === "string" && x !== "" ? x : undefined);
@@ -158,11 +125,6 @@ export async function searchCities(index: string, q: string, fetcher: typeof fet
   } catch {
     return undefined;
   }
-}
-
-/** The address a switch goes to: the city's site, saying which site the person came from. */
-export function switchTo(origin: string, from: string): string {
-  return `${origin}/?from=${encodeURIComponent(from)}`;
 }
 
 /** The site a person came from, when the address says one (`?from=`); undefined otherwise. */

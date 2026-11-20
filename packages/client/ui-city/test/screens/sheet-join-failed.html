@@ -1,9 +1,5 @@
-<dialog class="city-sheet" aria-label="切换城" open="">
-<span class="city-sheet-grip">
-</span>
-<div class="city-sheet-head">
-<h2>城</h2>
-</div>
+<div role="dialog" data-state="open" class="ui-sheet city-sheet" tabindex="-1" style="pointer-events: auto;">
+<h2 class="ui-sheet-title">城</h2>
 <div class="city-sheet-cities">
 <ul class="city-list">
 <li>
@@ -109,14 +105,16 @@
 </li>
 </ul>
 <form class="city-add">
-<input type="search" autocomplete="off" placeholder="城的名字或网址" aria-label="城的名字或网址">
+<input enterkeyhint="go" autocomplete="off" spellcheck="false" placeholder="城的名字或网址" aria-label="城的名字或网址" type="search" value="">
 <button class="btn" type="submit">前往</button>
 </form>
 <p class="city-add-wrong" hidden="">这个网址不是一座城</p>
 <ul class="city-list city-found" hidden="">
 </ul>
 </div>
-<button class="city-sheet-ok net" type="button">申请加入</button>
-<p class="city-sheet-note bad">无法连接到本城。这一步需要联网。</p>
-<button class="city-sheet-ok plain" type="button">确定</button>
-</dialog>
+<p class="ui-sheet-error" role="alert">无法连接到本城。这一步需要联网。</p>
+<div class="ui-sheet-actions">
+<button type="button" class="city-sheet-ok">申请加入</button>
+<button type="button" class="city-sheet-ok plain">确定</button>
+</div>
+</div>

@@ -2,6 +2,12 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.99 — 2026-11-21
+
+- `dsh.ts` 声明 `ui-city` 的三个 Component Factory（`SlotFactoryMap`：`city.bar`、`city.line`、`city.button`），导出 `FactoryProps<名>`。
+- `pages/`：数据树的页（装上的应用、工坊）上面的顶栏和城的那条线改由 `renderFactorySlot("city.bar" | "city.line")` 画，不再经 `DomPage`；`TreePageOptions.head` 和 `headOf` 交的是顶栏的 props。
+- 英文包 `pol-shell` 多一句「要联网」，繁体包照 `scripts/hant-words.ts` 重写。
+
 ## 0.1.98 — 2026-11-21
 
 - 删掉园地的旧视图 `views/garden`（编辑器、访客页、`flows.js` 的十二张拼 HTML 的纸、引导、名字那一行、导入导出、样式）和它的两份测试：园地由 `@pol-market/garden/client` 照 dsh 式画（P4）。`views/garden/index.ts` 只留一项 `garden.read`，什么都不画，是告诉外壳园地画 `/@名字`（外壳的 `readers` 只数旧视图），外壳自己看位置 `shell.person` 有没有人填以后删。没人再用的 `v02/lib/brands.js` 一起删（认平台搬进园地）。语言包里只去掉园地没人再说的「请先解锁身份」（`added.json` 和英文、繁体包；园地不再自己先挡「没有身份」），别的句子新的界面照旧说。

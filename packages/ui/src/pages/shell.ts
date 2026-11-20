@@ -3,10 +3,9 @@
 // each can go with its file once its plugin draws its own page).
 
 import type { View } from "@pol/device";
-import type { UiCityService } from "@pol/ui-city";
+import type { BarPicture, CityBarProps } from "@pol/ui-city/model";
 import type { LayoutService, PageSpec, PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
-import type { Child } from "../dom-page.tsx";
 
 /** A page of data trees in `main` (TreePage). */
 export interface TreePageOptions {
@@ -16,8 +15,8 @@ export interface TreePageOptions {
   readonly trees: (at: PanelInfo) => readonly View[];
   /** When they are drawn: by default while the page at the address is this entry's key. */
   readonly shown?: (at: PanelInfo) => boolean;
-  /** What is drawn above them by hand: the shell's bar and the city's line; none by default. */
-  readonly head?: () => readonly Child[];
+  /** The page's bar above them, at an address (ui-city's city.bar, with the city's line under it); none by default. */
+  readonly head?: (at: PanelInfo) => CityBarProps;
   /** The box around the trees carries the kit's class (an app's page). */
   readonly kit?: boolean;
 }
@@ -31,7 +30,7 @@ export interface ShellPages {
   /** Registers a page of data trees in `main` under `key`. */
   treePage(key: string, options: TreePageOptions): void;
   /** The shell's bar over a page that says its own name under it, the city's line beneath. */
-  headOf(title: () => string, dot: (city: UiCityService) => HTMLElement): () => readonly Child[];
+  headOf(title: () => string, picture: BarPicture): (at: PanelInfo) => CityBarProps;
   /** The trees apps put into `slot`, given `props`. */
   drawn(slot: string, props?: Readonly<Record<string, unknown>>): View[];
 }

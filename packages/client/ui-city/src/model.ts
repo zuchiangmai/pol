@@ -1,0 +1,178 @@
+// What the city's model hands the page (state.ts), and what its parts are
+// handed: types only, so @pol/ui can name the faces of the factories this
+// row registers (dsh.ts SlotFactoryMap) without loading the row.
+//
+// Two sources. `mark` is what is said beside the city's mark and under a
+// page's bar, which every page shows: the word, the line, and how the person
+// stands here when they are not a resident. `sheet` is the city's sheet.
+// Words are in the person's language (status.ts), read again when it changes.
+//
+// This file loads nothing but types of files that load nothing: @pol/ui's
+// own type check reads it, and the kernel is not in that one.
+
+import type { Source } from "@pol/app-kit/source";
+import type { ArtName } from "@pol/ui-theme/art";
+
+/** How the person stands in a city, as the page notes it (packages/device places.ts CityStanding). */
+export type CityStanding = "coordinator" | "curator" | "resident" | "waiting" | "visitor";
+
+/** A city the city index found: its DID, name and site, and what else the index says of it. */
+export interface FoundCity {
+  readonly did: string;
+  readonly name: string;
+  /** Its site, such as https://polis.exe.xyz. */
+  readonly origin: string;
+  /** What the city says it is. */
+  readonly about?: string;
+  /** Its handle, such as polis.exe.xyz. */
+  readonly handle?: string;
+}
+
+/**
+ * How the line under a page's bar moves: `both`, two lights crossing, while the device and the city compare and fill
+ * in each other's records (sync.md, set reconciliation); `send`, one light towards the city, while records of the
+ * person's are on their way; `done`, green for a moment once a first read is over; `off`, a still dashed line with no
+ * way to the city.
+ */
+export type Flow = "both" | "send" | "done" | "off";
+
+/**
+ * The word beside the city's mark: how the way to the city stands (`bad` for something only the person can put
+ * right), or a dot for something new in another city.
+ */
+export interface CityWord {
+  readonly text: string;
+  readonly tone: "quiet" | "busy" | "bad" | "dot";
+}
+
+/** The line under a page's bar. */
+export interface CityLine {
+  readonly text: string;
+  readonly flow: Flow;
+}
+
+/** What the city's mark, the desktop's city button and the line under a page's bar say. */
+export interface CityMark {
+  /** Undefined when there is nothing a person needs to know. */
+  readonly word: CityWord | undefined;
+  /** Undefined when the page is as new as the city and nothing is on its way. */
+  readonly line: CityLine | undefined;
+  /** The person is here as a visitor, or has asked to join and waits; undefined for a resident, or with no identity here. */
+  readonly visit: "visitor" | "waiting" | undefined;
+}
+
+/** Another city this device keeps (ctx.places, zumind 0157), as the sheet lists it. */
+export interface OtherCity {
+  readonly did: string;
+  readonly name: string;
+  /** How the person stands there, when known. */
+  readonly standing: CityStanding | undefined;
+  /** Something new there since the person last looked. */
+  readonly fresh: boolean;
+  /** The person lives there or waits to: it leaves the list only when they leave the city. */
+  readonly member: boolean;
+}
+
+/** What went wrong at the last 前往: an address that is no city's site, or a name no city has. */
+export type Wrong = "address" | "name";
+
+/** The city's sheet. */
+export interface CitySheet {
+  readonly open: boolean;
+  /** This city: its DID, its name as the shell shows it (empty while it has none), what it says it is. */
+  readonly here: { readonly did: string; readonly name: string; readonly about: string };
+  /** How the person stands here; undefined with no identity on this device. */
+  readonly standing: CityStanding | undefined;
+  /** The other cities kept here, in the order of the city list. */
+  readonly others: readonly OtherCity[];
+  /** How the link stands, said only when it is not as it should be. */
+  readonly note: string | undefined;
+  /** The directory lacks the person's identity and only they can put it back: a press on the note asks them. */
+  readonly held: boolean;
+  /** The person is a visitor and may ask to join. */
+  readonly visiting: boolean;
+  /** The person has asked to join and a coordinator has not let them in yet. */
+  readonly waiting: boolean;
+  /** A join asked for here is being signed. */
+  readonly joining: boolean;
+  /** Why the last join could not be signed. */
+  readonly joinFailed: string | undefined;
+  /** The cities the index found for what is typed; undefined while there are none. */
+  readonly found: readonly FoundCity[] | undefined;
+  readonly wrong: Wrong | undefined;
+  /** A 前往 is under way. */
+  readonly going: boolean;
+}
+
+/** The model of the city as the page shows it: its two sources, and what the sheet does. */
+export interface CityModel {
+  readonly sources: { readonly mark: Source<CityMark>; readonly sheet: Source<CitySheet> };
+  /** Opens the city's sheet. */
+  open(): void;
+  close(): void;
+  /** Shows another city kept here: the page loads again at its address. */
+  go(did: string): void;
+  /** Forgets a city the person only visited. */
+  forget(did: string): void;
+  /** What is typed in the sheet's field changed: the city index is asked a moment later. */
+  look(text: string): void;
+  /** 前往: to the city at an address, else the first other city the index finds for a name. */
+  goTo(text: string): Promise<void>;
+  /** Goes to a city the index found. */
+  pick(found: FoundCity): void;
+  /** Asks to join this city: signs the join. */
+  join(): Promise<void>;
+  /**
+   * The person pressed something that needs their identity registered again (身份未注册, or a button that needs the
+   * city's answer while it is not): the sheet closes, and whoever asks them for the recovery key is told.
+   */
+  need(): void;
+}
+
+/** One domain's words: a source sentence in, the person's words out. */
+export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
+
+/** The domains whose sentences the city's parts say besides the shell's own (pol-shell), where they were said first. */
+export interface CityWords {
+  readonly os: Say;
+  readonly kernel: Say;
+  readonly passport: Say;
+  readonly polPassport: Say;
+}
+
+/** What the factories city.bar, city.line and city.button are handed (client/index.ts): the mark, and the two moves. */
+export interface CityMarkFace {
+  readonly hooks: { readonly mark: Source<CityMark> };
+  readonly words: CityWords;
+  /** Opens the city's sheet. */
+  readonly open: () => void;
+  /** A press on 身份未注册: the person is asked for the recovery key (CityModel need). */
+  readonly need: () => void;
+  /** The bar's way back: one step back when the page was opened from another of the shell's pages, else the desktop. */
+  readonly back: () => void;
+}
+
+/** The picture at the start of a page's bar: one of the city's pictures, or an installed app's own mark. */
+export type BarPicture =
+  | { readonly art: ArtName; readonly ground?: string }
+  | { readonly app: { readonly icon: string; readonly color: string } | undefined };
+
+/** What a page gives the factory city.bar. */
+export interface CityBarProps {
+  /** The page's name. */
+  readonly title: string;
+  readonly picture: BarPicture;
+  /** False for a page that says its own name under the bar: the picture stands for the name, which is not said twice. */
+  readonly named?: boolean;
+}
+
+/** What the sheet's registration hands it (client/index.ts). */
+export interface CitySheetFace extends Omit<CityModel, "sources" | "open"> {
+  readonly hooks: { readonly sheet: Source<CitySheet> };
+  readonly words: CityWords;
+}
+
+/** What the sheet keeps while the page lives (its registration's store): the words typed in its field. */
+export interface CitySheetUi {
+  typed: string;
+}

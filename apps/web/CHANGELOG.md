@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.6.59 — 2026-11-21
+
+- `city.css` 只剩记录上的「未发送」标记和类名 `net` 的规则（还没迁的部分靠 `<html data-link>`）；`net` 的按钮离线时 `pointer-events: none`，代替删掉的全局点击拦截。城自己的样式搬进 `@pol/ui-city` 的 `src/client/city.css`。
+
 ## 0.6.58 — 2026-11-21
 
 - 出品的样式 `src/push.css` 搬进 `@pol/app-push` 的界面插件（`src/client/push.css`，页面自己 `import`），`index.html` 不再加载它。

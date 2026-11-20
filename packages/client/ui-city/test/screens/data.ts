@@ -2,17 +2,41 @@
 // screen's HTML is kept in this folder. Times are UTC; the tests that draw
 // these run with TZ=UTC and the source words (zh-Hans).
 
-import type { SyncStatus } from "@pol/device";
-import type { FoundCity } from "../../src/cities.ts";
+import type { Place, SyncStatus } from "@pol/device";
+import type { FoundCity } from "../../src/model.ts";
 
 /** The city the page shows. */
 export const HERE = { did: "did:zu:herehereherehereherehere", name: "测试城", about: "在清迈的一座城，欢迎来访" } as const;
 
-/** The other cities this device keeps: one the person lives in, with something new; one they only visited. */
-export const OTHERS = [
-  { did: "did:zu:chiangmaichiangmaichiang", name: "清迈", standing: "resident", fresh: true, member: true },
-  { did: "did:zu:dalidalidalidalidalidalida", name: "大理", standing: "visitor", fresh: false, member: false },
-] as const;
+/** The cities this device keeps (ctx.places): this one; one the person lives in, with something new; one they only visited. */
+export const PLACES: readonly Place[] = [
+  { did: HERE.did, name: HERE.name, since: 1, own: true, shown: true, link: "up", pending: 0, fresh: false, standing: "visitor" },
+  {
+    did: "did:zu:chiangmaichiangmaichiang",
+    name: "清迈",
+    since: 2,
+    own: false,
+    shown: false,
+    link: undefined,
+    pending: 0,
+    fresh: true,
+    standing: "resident",
+  },
+  {
+    did: "did:zu:dalidalidalidalidalidalida",
+    name: "大理",
+    since: 3,
+    own: false,
+    shown: false,
+    link: undefined,
+    pending: 0,
+    fresh: false,
+    standing: "visitor",
+  },
+];
+
+/** The person on this device. */
+export const ME = "did:zu:mememememememememememe";
 
 /** What the city index finds for "zu": this city first, then another. */
 export const FOUND: readonly FoundCity[] = [
@@ -32,6 +56,7 @@ export const UP: SyncStatus = {
   syncedAt: SYNCED,
   first: undefined,
   pending: 0,
+  held: undefined,
   refused: [],
   cut: [],
 };
@@ -41,3 +66,5 @@ export const DOWN: SyncStatus = { ...UP, link: "down", live: false };
 export const FIRST: SyncStatus = { ...UP, syncing: true, syncedAt: undefined, first: { done: 3, of: 7 } };
 /** Two records on their way. */
 export const SENDING: SyncStatus = { ...UP, pending: 2 };
+/** The directory lacks the person's identity: what they wrote waits until it is registered again. */
+export const UNREGISTERED: SyncStatus = { ...UP, pending: 2, held: "unregistered" };

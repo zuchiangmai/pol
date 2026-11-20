@@ -1,0 +1,281 @@
+// The city's model (model.ts CityModel): how the page stands with the
+// city's host, how the person stands in the city, the other cities kept
+// here, finding a city by its name or address, and asking to join, folded
+// into two sources and the sheet's actions. It reads what it is given
+// (CityEnv: the kernel's services and what touches the browser, from the
+// row's service, index.ts) and is told to read again (`again`) when one of
+// them says it changed.
+//
+// sync/status comes many times a second while the city is live. Each source
+// is set only when what it says changed, and a part that did not change
+// keeps its reference, so a status that changes nothing draws nothing.
+//
+// Two moments are the model's own. Records on their way get a word only once
+// they have taken a moment (most are gone before anyone could read one), and
+// the end of a first read shows green for a moment before the line goes.
+
+import { cell, type Source } from "@pol/app-kit/source";
+import type { Place, SyncStatus } from "@pol/device";
+import { originOf } from "./cities.ts";
+import type { CityLine, CityMark, CityModel, CitySheet, CityStanding, CityWord, FoundCity, OtherCity, Wrong } from "./model.ts";
+import { lineOf, noteOf, wordOf } from "./status.ts";
+
+/** Records on their way are worth a word once they have waited this long, ms. */
+const WAIT = 1500;
+/** The end of a first read shows green this long, ms. */
+const DONE = 1200;
+/** What is typed is sent to the city index once typing has paused this long, ms. */
+const TYPING = 250;
+
+/** The city as this device works it out (ctx.city.now()); undefined when nothing on the page reads it. */
+export interface CityView {
+  readonly me?: string | undefined;
+  readonly loaded: boolean;
+  readonly resident: boolean;
+  readonly roles: readonly string[];
+}
+
+/** What the model reads and does: the kernel's services, and what touches the browser (index.ts). */
+export interface CityEnv {
+  /** The city the page shows, by its DID. */
+  readonly did: string;
+  /** How the page stands with the city's host now. */
+  status(): SyncStatus;
+  view(): CityView | undefined;
+  /** The cities this device keeps (ctx.places); none when there is no such service. */
+  places(): readonly Place[];
+  /** The city's name as the shell shows it (empty while it has none), and what it says it is. */
+  name(): string;
+  about(): string;
+  /** The person has asked to join this city and is not let in yet. */
+  waits(): boolean;
+  /** Shows another city: the page loads again at its address. */
+  show(did: string): void;
+  /** Goes to the city at a typed address; false when the address is no city's site. */
+  add(address: string): Promise<boolean>;
+  /** The cities the city index finds for a name, best first; undefined when it cannot be reached. */
+  search(q: string): Promise<readonly FoundCity[] | undefined>;
+  /** Keeps a city the index found, and shows it. */
+  pick(found: FoundCity): void;
+  forget(did: string): void;
+  /** Signs a join of this city; fails with what to say when it cannot be signed. */
+  apply(): Promise<void>;
+  /** Tells whoever asks the person for their recovery key that something they pressed needs it (ctx.registration). */
+  need(): void;
+}
+
+/** The model, with what its owner does with it: `again` when what it reads changed, `dispose` with the page. */
+export interface CityState extends CityModel {
+  again(): void;
+  dispose(): void;
+}
+
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** `next`, or `prev` when it says the same: what did not change keeps its reference. */
+const kept = <T>(prev: T, next: T): T => (same(prev, next) ? prev : next);
+
+/** How the person stands here, from the city as this device works it out; undefined with no identity here. */
+export function standingOf(view: CityView | undefined, waits: boolean): CityStanding | undefined {
+  if (view?.me === undefined) return undefined;
+  if (view.roles.includes("coordinator")) return "coordinator";
+  if (view.roles.includes("curator")) return "curator";
+  if (view.resident) return "resident";
+  return waits ? "waiting" : "visitor";
+}
+
+/** Another kept city as the sheet lists it: not the one shown. */
+const otherOf = (p: Place): OtherCity => ({
+  did: p.did,
+  name: p.name || p.handle || `…${p.did.slice(-6)}`,
+  standing: p.standing,
+  fresh: p.fresh,
+  member: p.own || (p.standing !== undefined && p.standing !== "visitor"),
+});
+
+export function cityState(env: CityEnv): CityState {
+  // The moments.
+  let pendingSince: number | undefined;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let wasFirst = false;
+  let doneUntil = 0;
+  let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  // The sheet.
+  let open = false;
+  let joining = false;
+  let joinFailed: string | undefined;
+  let found: readonly FoundCity[] | undefined;
+  /** What the answers in `found` are to. */
+  let foundFor = "";
+  let wrong: Wrong | undefined;
+  let going = false;
+  /** Counts the questions to the index and the changes to the field: an answer asked before either is stale, and dropped. */
+  let asked = 0;
+  let typing: ReturnType<typeof setTimeout> | undefined;
+
+  const visiting = (view: CityView | undefined): boolean => view?.me !== undefined && view.loaded && !view.resident;
+
+  const markNow = (status: SyncStatus, now: number): CityMark => {
+    // Records on their way, and the person's identity registered again, are worth a word only when they take a
+    // moment; the moment is read again then.
+    const busy = status.pending > 0 || status.held === "registering";
+    if (!busy) pendingSince = undefined;
+    else pendingSince ??= now;
+    const waited = status.link === "down" || (pendingSince !== undefined && now - pendingSince >= WAIT);
+    if (busy && !waited && again === undefined) {
+      again = setTimeout(() => {
+        again = undefined;
+        read();
+      }, WAIT + 100);
+    }
+    // With nothing to say of this city, a dot says that another city has something new (zumind 0157).
+    const fresh = env.places().some((p) => !p.shown && p.fresh);
+    const word: CityWord | undefined = wordOf(status, waited) ?? (fresh ? { text: "", tone: "dot" } : undefined);
+    // A first read that has just ended shows green for a moment, then the line goes.
+    if (status.first) wasFirst = true;
+    else if (wasFirst && status.link !== "down") {
+      wasFirst = false;
+      doneUntil = now + DONE;
+      clearTimeout(doneTimer);
+      doneTimer = setTimeout(read, DONE + 50);
+    }
+    const line: CityLine | undefined = lineOf(status, now, waited) ?? (now < doneUntil ? { text: "", flow: "done" } : undefined);
+    const view = env.view();
+    const visit = visiting(view) ? (env.waits() ? "waiting" : "visitor") : undefined;
+    return { word, line, visit };
+  };
+
+  const sheetNow = (status: SyncStatus, now: number): CitySheet => {
+    const view = env.view();
+    return {
+      open,
+      here: { did: env.did, name: env.name(), about: env.about() },
+      standing: standingOf(view, env.waits()),
+      others: env
+        .places()
+        .filter((p) => !p.shown)
+        .map(otherOf),
+      note: noteOf(status, now),
+      held: status.link !== "down" && status.held === "unregistered",
+      visiting: visiting(view),
+      waiting: env.waits(),
+      joining,
+      joinFailed,
+      found,
+      wrong,
+      going,
+    };
+  };
+
+  const first = env.status();
+  const mark = cell(markNow(first, Date.now()));
+  const sheet = cell(sheetNow(first, Date.now()));
+
+  /** Reads everything again; a source is set only when what it says changed, each part kept when it did not. */
+  function read(): void {
+    const status = env.status();
+    const now = Date.now();
+    const m = markNow(status, now);
+    const was = mark.getSnapshot();
+    const nextMark: CityMark = { word: kept(was.word, m.word), line: kept(was.line, m.line), visit: m.visit };
+    if (!same(was, nextMark)) mark.set(nextMark);
+    const s = sheetNow(status, now);
+    const before = sheet.getSnapshot();
+    const nextSheet: CitySheet = {
+      ...s,
+      here: kept(before.here, s.here),
+      others: kept(before.others, s.others),
+      found: kept(before.found, s.found),
+    };
+    if (!same(before, nextSheet)) sheet.set(nextSheet);
+  }
+
+  /** Asks the city index for the cities a name finds. */
+  const ask = async (q: string): Promise<void> => {
+    const n = ++asked;
+    const answers = await env.search(q).catch(() => undefined);
+    if (n !== asked) return;
+    found = answers?.length ? answers : undefined;
+    foundFor = q;
+    read();
+  };
+
+  return {
+    sources: { mark: mark as Source<CityMark>, sheet: sheet as Source<CitySheet> },
+    again: read,
+    open() {
+      open = true;
+      read();
+    },
+    close() {
+      open = false;
+      read();
+    },
+    go: (did) => env.show(did),
+    forget: (did) => env.forget(did),
+    pick: (one) => {
+      if (one.did !== env.did) env.pick(one);
+    },
+    look(text) {
+      wrong = undefined;
+      clearTimeout(typing);
+      // An answer still on its way is to what was typed before.
+      asked++;
+      const q = text.trim();
+      if (q === "") {
+        found = undefined;
+        foundFor = "";
+      } else typing = setTimeout(() => void ask(q), TYPING);
+      read();
+    },
+    async goTo(text) {
+      const q = text.trim();
+      if (q === "" || going) return;
+      clearTimeout(typing);
+      going = true;
+      wrong = undefined;
+      read();
+      try {
+        if (originOf(q) !== undefined) {
+          if (!(await env.add(q))) wrong = "address";
+          return;
+        }
+        // A name: the first city found for it that is not this one, asked now if the answers are not for it yet.
+        if (foundFor !== q) await ask(q);
+        // The field changed while the index was asked: the answers are to what is typed now.
+        if (foundFor !== q) return;
+        const other = found?.find((x) => x.did !== env.did);
+        if (other) env.pick(other);
+        // Only this city is found: the person is in it already.
+        else if (!found?.length) wrong = "name";
+      } finally {
+        going = false;
+        read();
+      }
+    },
+    need() {
+      // The sheet closes first: what asks for the key is a sheet of its own.
+      open = false;
+      read();
+      env.need();
+    },
+    async join() {
+      if (joining) return;
+      joining = true;
+      joinFailed = undefined;
+      read();
+      try {
+        await env.apply();
+      } catch (err) {
+        joinFailed = err instanceof Error ? err.message : String(err);
+      } finally {
+        joining = false;
+        read();
+      }
+    },
+    dispose() {
+      clearTimeout(again);
+      clearTimeout(doneTimer);
+      clearTimeout(typing);
+    },
+  };
+}

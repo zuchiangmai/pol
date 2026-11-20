@@ -96,10 +96,7 @@ export function workshopPage(shell: ShellPages): void {
     slot: "workshop.page",
     trees: (at: PanelInfo) => shell.drawn("workshop.page", { ...workshopAt(at.path, at, (address) => layout.go(address)) }),
     // 工坊 and 出品 are the two halves of V0.2's 工坊: both stand under its picture, on its ground.
-    head: shell.headOf(
-      () => tKiln("工坊"),
-      (city) => city.dot("stoa", "kiln"),
-    ),
+    head: shell.headOf(() => tKiln("工坊"), { art: "stoa", ground: "kiln" }),
   });
 
   const has = (name: string): boolean => ((ctx.get("apps") as AppsService | undefined)?.list() ?? []).some((a) => a.name === name);

@@ -11,7 +11,7 @@
 //   place shell.person this page declares), else the data tree garden draws.
 // - An installed app with no page of its own, and the passport with no
 //   booklet, are data trees (ctx.views), drawn with TreeView under the shell's
-//   bar, which is still drawn by hand (ui-city's, through DomPage).
+//   bar and the city's line (ui-city's factories city.bar and city.line).
 // - 工坊 is a data tree too, in a file of its own (workshop.ts) that goes once
 //   that plugin registers its own page. 出品 registers its own (app-push's
 //   interface plugin).
@@ -21,12 +21,11 @@
 
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppsService, ServiceTable, View, ViewService } from "@pol/device";
-import type { UiCityService } from "@pol/ui-city";
+import type { CityBarProps } from "@pol/ui-city/model";
 import { APP_PAGE, type PageSpec, type PanelInfo } from "@pol/ui-layout";
 import { passportAt } from "@pol/ui-layout/addresses";
 import type { Context } from "cordis";
-import { Fragment, type ReactNode, useCallback } from "react";
-import { type Child, DomPage, type Page } from "../dom-page.tsx";
+import { Fragment, type ReactNode } from "react";
 import type { EntryProps } from "../dsh.ts";
 import { TreeView } from "../tree/tree-view.tsx";
 import { domain, appTitle as titleOf } from "../words.ts";
@@ -65,11 +64,11 @@ const personAt = (rest: string): { readonly name: string; readonly slug: string 
   return { name, slug };
 };
 
-/** What a page of data trees is handed: the trees at its address, and what to draw above them by hand. */
+/** What a page of data trees is handed: the trees at its address, and the bar above them. */
 interface TreeFace {
   readonly hooks: { readonly trees: Source<readonly View[]>; readonly words: Source<number> };
-  /** The shell's bar and the city's line above the trees, drawn by hand; none for the passport's book. */
-  readonly head: (() => readonly Child[]) | undefined;
+  /** The shell's bar above the trees at an address, the city's line under it; none for the passport's book. */
+  readonly head: ((at: PanelInfo) => CityBarProps) | undefined;
   /** The box around the trees carries the kit's class (an app's page, a resident's). */
   readonly kit: boolean;
   readonly report: (err: unknown) => void;
@@ -77,17 +76,24 @@ interface TreeFace {
   readonly after: () => void;
 }
 
-const quiet = (): void => {};
-
-function TreePage({ usePanelInfo, useTrees, useWords, head, kit, report, after }: EntryProps<"main", TreeFace>): ReactNode {
-  const move = usePanelInfo((value) => value.move);
+function TreePage({
+  usePanelInfo,
+  useTrees,
+  useWords,
+  renderFactorySlot,
+  head,
+  kit,
+  report,
+  after,
+}: EntryProps<"main", TreeFace>): ReactNode {
+  const info = usePanelInfo((value) => value);
   const drawn = useTrees((value) => value);
-  const words = useWords((n) => n);
-  // The bar is drawn again at a move and in new words, not each time the trees are.
-  const bar = useCallback((page: Page) => page.show(...(head?.() ?? [])), [head]);
+  // The bar says the page's name in the person's words: drawn again in new ones.
+  useWords((n) => n);
   return (
     <>
-      {head ? <DomPage draw={bar} move={move} again={words} redraw={quiet} report={report} /> : null}
+      {head ? renderFactorySlot("city.bar", head(info)) : null}
+      {head ? renderFactorySlot("city.line", {}) : null}
       <div className={kit ? "kit" : undefined}>
         {drawn.map((view, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the trees are by position, as the DOM renderer matched them
@@ -156,7 +162,6 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
   const layout = ctx.layout;
   const views = ctx.views as ViewService;
   const apps = (): AppsService | undefined => ctx.get("apps") as AppsService | undefined;
-  const city = (): UiCityService | undefined => ctx.get("uiCity") as UiCityService | undefined;
   const go = (address: string): void => layout.go(address);
 
   // The trees are drawn again when an app registers or asks (views.watch), and after each of their callbacks.
@@ -233,13 +238,8 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     };
     ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key, inject: () => face }, TreePage));
   };
-  /** The shell's bar over a page that says its own name under it, the city's line beneath. */
-  const headOf =
-    (title: () => string, dot: (c: UiCityService) => HTMLElement): (() => readonly Child[]) =>
-    () => {
-      const c = city();
-      return c ? [c.bar(title(), dot(c), false), c.status.line()] : [];
-    };
+  /** The shell's bar over a page that says its own name under it (the picture stands for the name), the city's line beneath. */
+  const headOf = (title: () => string, picture: CityBarProps["picture"]) => (): CityBarProps => ({ title: title(), picture, named: false });
   const shell: ShellPages = { ctx, layout, page, treePage, headOf, drawn };
 
   // 设置 and its sections, and 身份 in it, as in V0.2's 市政厅: the view packages/app-hall shows (app-hall).
@@ -337,13 +337,11 @@ export function registerPages(ctx: Context, readers: Source<boolean>): void {
     slot: "app.page",
     shown: (info) => info.app !== null || info.activePanelId === APP_PAGE,
     trees: appTree,
-    head: () => {
-      const c = city();
-      const installed = installedAt(layout.panelInfo.getSnapshot());
-      if (!c) return [];
+    head: (info) => {
+      const installed = installedAt(info);
       // The bar's picture is the app's own mark, as on its tile.
       const title = installed ? titleOf(installed.name, installed.title) : tHall("应用");
-      return [c.bar(title, c.appDot(installed), false), c.status.line()];
+      return { title, picture: { app: installed }, named: false };
     },
     kit: true,
   });

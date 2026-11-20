@@ -2,6 +2,16 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-21
+
+- 照 dsh 式重写（P2「城的面板和状态」）。对象层：模型 `src/state.ts` 把 `sync/status`、`link/state`、`ctx.places`、本人在城里的身份、搜城、入城申请折成两个源（`mark`：城名旁的字、顶栏下那条线、参观或待准入；`sheet`：城的面板）和面板的动作（去一座城、移除、按名字或网址找、前往、申请加入）；快照没变就不通知，没变的部分保持同一个引用（`sync/status` 每秒来很多次）。类型在 `src/model.ts`，只装类型，`@pol/ui` 的类型检查也读它。`status.ts` 只剩纯函数（`wordOf`、`clockOf`、`noteOf`、`lineOf`）。
+- 界面（`src/client/`，只拿 props 的 `.tsx`）：城的面板是部件库的 `Sheet`，登记在 `shell.overlay`，打了一半的搜索词在登记时声明的 `store` 里；三个 dsh 的 Component Factory 给别的页画：`city.bar`（页面顶栏：返回、页的图和名字，末尾城的标记）、`city.line`（顶栏下那条线）、`city.button`（桌面的城名按钮），页面用 `renderFactorySlot` 画，不 import 这个包。样式随界面搬进 `src/client/city.css`。
+- 「申请加入」读 `useLink`：离线时不能按，字后面写「 · 要联网」。全局的点击拦截删了；`<html data-link>`、`data-held` 还由这一行写，留给还没迁的 `Unsent` 和类名 `net`（`apps/web/src/city.css`：离线时 `pointer-events: none`）。
+- 0.1.2 的「身份未注册时问恢复密钥」照旧：按城名旁的「身份未注册」（只按那几个字，按钮别处照旧开面板）、按面板里那一行（现在是一个按钮）、按「申请加入」，都改成请内核去问本人（模型的 `need`，先收起面板）。还没迁的、带类名 `net` 的按钮（`ui-identity` 的）这时不再改成问，只在离线时按不动；它们重写时自己读 `useLink` 和 `ctx.registration`。
+- 有意改了样子的：按钮都写了 `type="button"`；城的面板换成部件库的 `Sheet`（没有拖柄，标题「城」，按钮排在下面，申请失败的话用 `Sheet` 的错误行）；别的城有新动静的点改成读屏念一段看不见的字（原来是 `aria-label`）；每次前往先清掉上一次的错。没有城列表的那种面板（生产里不会出现）删了。
+- 删掉：`mountCityStatus` 和它画的 `<dialog>`、`DomPage` 的使用、`chrome.ts` 的 `barOf`、`dotOf`、`appDotOf`，服务的 `bar`、`dot`、`appDot`、`status.refresh`，`cities.ts` 的 `rememberCity`、`forgetCity`、`switchTo`；测试 `status-quiet.test.ts` 并进 `client.test.tsx`、`state.test.ts`。
+- 过渡留下的：`src/chrome.ts`（`h`、`sprite`、`sigilOf` 等和服务的 `page`、`status`、`label`、`shown`、`about`、`waits`，事件 `ui-city/standing`、`ui-city/named`）只给还手写的 `ui-desk`、`ui-identity`、`ui-notes`，它们重写完一起删。
+
 ## 0.1.2 — 2026-11-21
 
 - 只有本人能把身份注册回来时（`<html data-held="unregistered">`），按城名旁的「身份未注册」、按城的面板里那一行、按要城答复的按钮（`.net`，如「申请加入」），都不做原来的事，改成请内核去问本人（`ctx.registration.need()`）；城的面板先收起。写在原有的点击拦截里，没有加手写 DOM；城的面板那一行这时多一个类 `held`。

@@ -15,15 +15,15 @@
     "why": "落地页：V0.2 的降落动画，不用框架（计划第四节 4，长期例外），P1 时看放在载体还是自己的包"
   },
   {
-    "file": "packages/client/ui-city/src/",
+    "file": "packages/client/ui-city/src/chrome.ts",
     "rule": "hand-dom",
-    "why": "城的面板、状态词和外壳的顶栏、页面框（chrome.ts 的 h、barOf、pageOf）从 apps/web 原样搬来，手写 DOM，城的面板经过渡组件 @pol/ui/dom-page 放进 shell.overlay；P2「城的面板和状态」用 React 重写",
-    "was": ["apps/web/src/city-status.ts", "apps/web/src/main.ts"]
+    "why": "过渡：ui-desk、ui-identity、ui-notes 还手写的页用的 DOM 帮手（h、sprite）和 V0.2 的页面框（pageOf，经服务的 page、status），从城的模型画；城自己的部分已是 React（client/）。这三个包重写完，删这个文件和这一行",
+    "was": ["packages/client/ui-city/src/", "apps/web/src/city-status.ts", "apps/web/src/main.ts"]
   },
   {
     "file": "packages/client/ui-city/src/chrome.ts",
     "rule": "render-view",
-    "why": "城和人的徽记（sigilOf）还由 renderView 画，从 main.ts 搬来；P2 换成部件库的 React 部件",
+    "why": "过渡：还手写的页（ui-desk、ui-identity、ui-notes）用的徽记 sigilOf 由 renderView 画；城自己的部分用部件库的 Sigil。这三个包重写完，随 chrome.ts 删",
     "was": "apps/web/src/main.ts"
   },
   {

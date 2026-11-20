@@ -4,6 +4,7 @@ export type {
   AppEntry,
   CityNow,
   EntryProps,
+  FactoryProps,
   LinkNow,
   MainProps,
   Me,

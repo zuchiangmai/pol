@@ -99,6 +99,7 @@ export function apply(ctx: Context): void {
 - 钩子按要读的东西分：一条记录变了，只有读它的组件重画。不要在组件里 `useEffect` 订阅、`watch`、`onBatch`，也不要用 `useSyncExternalStore`（只在 `@pol/ui` 里）。
 - 组件里不出现 `ctx`、服务对象、`os`；不查页面（要一个节点用 `ref`）；不拼 HTML。
 - 子组件照样只拿 props：父组件把钩子、动作、`t` 往下传（`market/bulletin/src/client/page.tsx` 的 `BoardPart`、`Note`）。
+- 外壳的顶栏和城的状态：`renderFactorySlot("city.bar", { title, picture: { art } })`（返回、页的图和名字，末尾是城的标记，按它开城的面板）、`renderFactorySlot("city.line", {})`（顶栏下那条线：同步中、离线和「更新于…」）、`renderFactorySlot("city.button", {})`（桌面的城名按钮）。它们是 `ui-city` 装的 dsh Component Factory（类型在 `src/dsh.ts` 的 `SlotFactoryMap`），页面不用 import 它，也不用拿城的钩子；`ui-city` 不在时画 `fallback`。
 - 返回桌面的按钮：`<button type="button" className="home" data-home aria-label={t("返回桌面")}><Chevron /></button>`（`Chevron` 从 `@pol/ui-kit/chevron`），根接住 `data-home`。页面里的同源链接（`<a href="/events/abc">`，旧地址也行）由根接住换页；要在代码里换页用 `go(地址)`。
 
 ## 弹层、文字、文件
@@ -108,6 +109,7 @@ export function apply(ctx: Context): void {
 - **日期、数字**用 `@pol/ui/helpers` 的 `fmt`；活动的时间和时区用 `@pol/ui-kit/zone-picker` 的 `zoneSuffix`（布告栏的 `src/client/time.ts`）。
 - **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
 - **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。
+- **要等主机回答的按钮**（入城申请、管城的写入）：组件读 `useLink((link) => link === "down")`，离线时 `disabled`，字后面接「 · 要联网」（样子见 `ui-city` 的城的面板）。不用类名 `net`：那是还没迁的旧写法。
 - **应用的名字**（顶栏）：`useApps((apps) => apps.find((a) => a.name === "<应用>")?.title ?? "<应用>")`。
 
 部件从 `@pol/ui-kit` 引（一个部件一个出口，返回的箭头是 `@pol/ui-kit/chevron` 的 `Chevron`）；`@pol/ui/helpers` 是 React 层给界面插件的几样：`fmt`、`withSaid`、`PAGE_VERSION`、`defineStore`。
@@ -142,7 +144,7 @@ export function apply(ctx: Context): void {
 
 `packages/ui/src/views/` 下是 V0.2 搬来、还没迁的视图。它们由 `UiService` 盯着门替应用登记进 `main`，键是交出它的插件名（`app-hall`、`app-passport`、装上的应用的名字），外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；拿 `{ os, api }`（`src/os.ts`），`os.sheet(html)` 的弹纸放进 `shell.overlay`。外壳里由这些视图画的页（设置、「我」、升级、护照）在 `src/pages/` 登记地址，用 `draws` 说由 `main` 里哪一项画。一个应用迁完、自己登记进 `main` 以后，键照旧是它的短名，删掉旧视图就行，地址不用动。旧视图在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。
 
-外壳原来在 `apps/web` 里手写 DOM 的页（桌面、身份各页、城的面板）在 `packages/client/` 的 `ui-desk`、`ui-identity`、`ui-city` 里，经这个包的过渡组件 `@pol/ui/dom-page` 挂进 `main`（P1b），P2 照这份说明重写。它们也在豁免表里，不照它写。日志和找不到的页（`ui-notes`）已经重写：外壳的页照它写，顶栏用 `@pol/ui-kit/page-bar`。
+外壳原来在 `apps/web` 里手写 DOM 的页（桌面、身份各页）在 `packages/client/` 的 `ui-desk`、`ui-identity` 里，经这个包的过渡组件 `@pol/ui/dom-page` 挂进 `main`（P1b），P2 照这份说明重写。它们也在豁免表里，不照它写。日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）已经重写：外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。
 
 ## 版本和提交
 

@@ -220,12 +220,15 @@ test("设置 is the view app-hall shows, in V0.2's box in main; 工坊 is its da
   await vi.waitFor(() => expect(app.querySelector(".ui-root.v02")?.textContent).not.toBe(""), { timeout: 10_000 });
 
   ctx.layout.go("/workshop");
-  await vi.waitFor(() => expect(app.querySelector(".pol-page .dom-page > .v2bar")).not.toBeNull(), { timeout: 10_000 });
+  // The shell's bar is the city's (its factory city.bar), the city's line under it.
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar + .city-line")).not.toBeNull(), { timeout: 10_000 });
   // The workshop says its own name under the bar; the bar's picture carries it.
   expect(app.querySelector(`.v2bar [title="${domain("kiln")("工坊")}"]`)).not.toBeNull();
   expect(app.querySelector(".ui-root.v02")).toBeNull();
   // The workshop's tree, drawn by TreeView, below the bar.
-  await vi.waitFor(() => expect(app.querySelector(".pol-page .dom-page + div")?.childElementCount).toBeGreaterThan(0), { timeout: 10_000 });
+  await vi.waitFor(() => expect(app.querySelector(".pol-page .city-line + div")?.childElementCount).toBeGreaterThan(0), {
+    timeout: 10_000,
+  });
 });
 
 test("when the city's row does not come up, the page does not start: the frame's session scope is the city", async () => {

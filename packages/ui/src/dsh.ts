@@ -15,14 +15,17 @@ import type * as Client from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {
   ComposedProps,
   EntryKeyOf,
+  FactoryComponentPropsOf,
   GlobalStandardProps,
   KeyedSnapshotSelectorHook,
   PropsRenderFactories,
   PropsRenderSlots,
+  SlotFactoryMap,
   SlotMap,
 } from "@deepseek-ai/dsh-client-ui-slots";
 import * as slots from "@deepseek-ai/dsh-client-ui-slots";
 import type { Source } from "@pol/app-kit/source";
+import type { CityBarProps, CityMarkFace } from "@pol/ui-city/model";
 import type { PanelInfo } from "@pol/ui-layout/panel";
 import * as cordis from "cordis";
 import type { ReactNode } from "react";
@@ -84,6 +87,21 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   /** The same in a place where a city may be bound or not: undefined while none is. */
   interface SessionMaybeStandardProps {
     cityId: string | undefined;
+  }
+  /**
+   * dsh's reusable Component Factories (its ui-slots README): a part one plugin defines with its own sources and
+   * words, which any component draws with `renderFactorySlot(name, props)`; with the plugin away, the fallback.
+   */
+  interface SlotFactoryMap {
+    /**
+     * A page's bar (ui-city): the way back, the page's picture and name, and at its end the city's mark, which says how
+     * the way to the city stands and opens the city's sheet.
+     */
+    "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
+    /** The line under a page's bar (ui-city): the device and the city filling in each other's records, or no way to the city. */
+    "city.line": { scope: "root"; inject: CityMarkFace };
+    /** The desktop's city button (ui-city): the city's mark and name, how the person stands there, the word; opens the city's sheet. */
+    "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
   }
   /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (v02/lib/i18n.js `domain`). */
   interface LocaleNamespaceMap {
@@ -150,6 +168,9 @@ export type EntryProps<
   Children extends keyof SlotMap & string = never,
   Domain extends string | undefined = undefined,
 > = ComposedProps<K, EntryKeyOf<K>, Children, undefined, Face, never, Domain>;
+
+/** What a component registered as factory `F` is given (dsh's FactoryComponentPropsOf): the caller's props, its own share, the standard kit. */
+export type FactoryProps<F extends keyof SlotFactoryMap & string> = FactoryComponentPropsOf<F>;
 
 /** What every registered component is given beside its own share: the standard kit, and the way to draw a component factory. */
 export type StandardKit = GlobalStandardProps & PropsRenderFactories;

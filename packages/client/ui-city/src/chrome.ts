@@ -1,13 +1,19 @@
-// The shell's chrome drawn by hand, moved as it was out of apps/web main.ts
-// (P1b): the small DOM helpers the shell's pages are drawn with, an app's
-// mark, and V0.2's bar at the top of a page with the city's mark at its end.
-// The bar is the city's (it says how the way to the city stands and opens
-// the city's sheet), so it is ui-city's service that draws it (index.ts).
-// P2 rewrites these as components.
+// For the shell's pages still drawn by hand, until P2 rewrites them, and
+// nothing else (P2 ui-desk, ui-identity, ui-notes): the small DOM helpers
+// they are drawn with, an app's mark, and V0.2's page under its bar with the
+// city's mark (ui-city's service: `page`, `status`), drawn from the city's
+// model. The React pages draw the factories city.bar, city.line and
+// city.button (client/). This file goes, with those members of the service
+// and its row in the exemption list, once ui-desk, ui-identity and ui-notes
+// no longer import it.
 
-import { isPicture, renderView, v } from "@pol/device";
+import type { Source } from "@pol/app-kit/source";
+import { renderView, v } from "@pol/device";
 import type { ArtName } from "@pol/ui-theme/art";
-import type { CityStatus } from "./status.ts";
+import { markClass as classOf, type Marked, markColors, markIcon } from "./client/marks.ts";
+import type { CityMark } from "./model.ts";
+
+export type { Marked };
 
 export type Child = Node | string | false | undefined;
 
@@ -40,41 +46,88 @@ export const sprite = (name: string): Element => svgOf(`<svg aria-hidden="true">
 /** The kernel's mark of an identity or a city, as the renderer draws it. */
 export const sigilOf = (value: string, size: number): Node => renderView(v("sigil", { value, size }), document);
 
-/** The seven colors a listing with a plain icon picks from (market.ts COLORS), as a tile's ground and ink. */
-const APP_COLORS: Record<string, { c: string; l: string }> = {
-  blue: { c: "#2e6fa6", l: "#eaf3fb" },
-  ink: { c: "#14202b", l: "#dce3ea" },
-  green: { c: "#3e7b3b", l: "#e4eccb" },
-  violet: { c: "#4a3a7a", l: "#e4def5" },
-  clay: { c: "#c8643c", l: "#fbe3d2" },
-  teal: { c: "#1f6f6b", l: "#d2efea" },
-  rose: { c: "#4e1f2b", l: "#f4d9df" },
-};
-const ICON_NAME = /^[aip]-[a-z]+$/;
-export type Marked = { readonly icon: string; readonly color: string };
 /** An app's mark: one of the city's pictures, which has its own ground, or a plain icon on one of the seven colors. */
-export const markOf = (a: Marked): Element => sprite(ICON_NAME.test(a.icon) ? a.icon : "a-sheet");
-export const markClass = (a: Marked): string => (isPicture(a.icon) && ICON_NAME.test(a.icon) ? a.icon : "app");
+export const markOf = (a: Marked): Element => sprite(markIcon(a));
+export const markClass = (a: Marked): string => classOf(a);
 export function colorInto(el: HTMLElement, a: Marked): void {
-  if (isPicture(a.icon)) return;
-  const color = APP_COLORS[a.color] ?? APP_COLORS.blue;
-  el.style.setProperty("--c", color?.c ?? "");
-  el.style.setProperty("--l", color?.l ?? "");
+  const color = markColors(a);
+  if (!color) return;
+  el.style.setProperty("--c", color.c);
+  el.style.setProperty("--l", color.l);
 }
 
-/** The small square with a picture in a page's bar. */
-export const dotOf = (art: ArtName, ground = ""): HTMLElement => h("span", { class: `dot p-${art} ${ground}`.trim() }, sprite(`p-${art}`));
-
-/** The bar's picture for an app's page: the app's own mark, as on its tile. */
-export function appDotOf(app: Marked | undefined): HTMLElement {
-  const dot = h("span", { class: `dot ${app ? markClass(app) : "app"}` }, markOf(app ?? { icon: "a-sheet", color: "blue" }));
-  if (app) colorInto(dot, app);
-  return dot;
+/** How the page stands with the city, as the pages drawn by hand put it on the page. */
+export interface CityStatus {
+  /** The word beside the city's mark, kept current for as long as it is on the page; hidden when there is none. */
+  word(): HTMLElement;
+  /** The line under a page's bar, kept current; hidden when there is nothing to say. */
+  line(): HTMLElement;
+  /** Opens the city's sheet. */
+  open(): void;
 }
 
-/** What the bar needs of the page: the way back and its name, the city's name and mark, and how the way to it stands. */
+/** A node kept drawn from `mark` until it has been on the page and is off it again: its page was left. */
+function kept(mark: Source<CityMark>, node: HTMLElement, draw: (m: CityMark) => void): HTMLElement {
+  let shown = false;
+  draw(mark.getSnapshot());
+  const off = mark.subscribe(() => {
+    if (node.isConnected) shown = true;
+    else if (shown) return off();
+    draw(mark.getSnapshot());
+  });
+  return node;
+}
+
+export function statusOf(mark: Source<CityMark>, open: () => void, need: () => void, dotLabel: () => string): CityStatus {
+  return {
+    word() {
+      const node = h("span", { class: "city-word" });
+      node.hidden = true;
+      node.setAttribute("aria-live", "polite");
+      // 身份未注册 asks the person for the recovery key, not what the button it is in does.
+      node.addEventListener("click", (event) => {
+        if (mark.getSnapshot().word?.tone !== "bad") return;
+        event.preventDefault();
+        event.stopPropagation();
+        need();
+      });
+      // Each write only when it changes something: a write of the same value still restyles the page, which keeps
+      // hiding and showing the tooltip of whatever the pointer rests on.
+      return kept(mark, node, ({ word }) => {
+        const hidden = word === undefined;
+        const text = word?.text ?? "";
+        const className = `city-word ${word?.tone ?? ""}`.trim();
+        const label = word?.tone === "dot" ? dotLabel() : null;
+        if (node.hidden !== hidden) node.hidden = hidden;
+        if (node.textContent !== text) node.textContent = text;
+        if (node.className !== className) node.className = className;
+        if (node.getAttribute("aria-label") !== label) {
+          if (label === null) node.removeAttribute("aria-label");
+          else node.setAttribute("aria-label", label);
+        }
+      });
+    },
+    line() {
+      const node = h("p", { class: "city-line" });
+      node.hidden = true;
+      let said = "";
+      return kept(mark, node, ({ line }) => {
+        const now = line ? `${line.text}\n${line.flow}` : "";
+        if (now === said) return;
+        said = now;
+        node.hidden = line === undefined;
+        node.replaceChildren();
+        if (!line) return;
+        if (line.text !== "") node.append(h("span", {}, line.text));
+        node.append(h("i", { class: `city-line-bar ${line.flow}` }));
+      });
+    },
+    open,
+  };
+}
+
+/** What V0.2's page under its bar needs: the way back and its name, the city's name and mark, and how the way to it stands. */
 export interface BarEnv {
-  /** The back button's name: 返回 or 返回桌面 (ui-layout backTitle). */
   backTitle(): string;
   back(): void;
   cityName(): string;
@@ -82,21 +135,14 @@ export interface BarEnv {
   readonly status: CityStatus;
 }
 
-/**
- * V0.2's bar at the top of a page: back to the desktop, the app's picture, its name. At its end, the city's mark,
- * with a word beside it when there is something to know about the way to the city; pressing it opens the city's sheet.
- * `named: false` is for a page that says its own name under the bar (工坊, 出品, 设置, an app's page): the picture
- * stands for the name there, so the name is not said twice.
- */
-export function barOf(env: BarEnv, title: string, dot: HTMLElement, named = true): HTMLElement {
-  if (!named) dot.title = title;
-  return h(
+/** A page the desktop opens, under V0.2's bar with the city's mark at its end, the city's line at the top of its body. */
+export function pageOf(env: BarEnv, title: string, art: ArtName, ...children: Child[]): HTMLElement {
+  const bar = h(
     "div",
     { class: "v2bar" },
     labelled(h("button", { class: "sq dark", title: env.backTitle(), onclick: () => env.back() }, sprite("i-left")), env.backTitle()),
-    dot,
-    named && h("h1", {}, title),
-    // The city's name is said in words a screen reader reads, beside the word on the link (an aria-label would hide that word).
+    h("span", { class: `dot p-${art}` }, sprite(`p-${art}`)),
+    h("h1", {}, title),
     h(
       "button",
       { class: "city-mark", title: env.cityName(), onclick: () => env.status.open() },
@@ -105,9 +151,5 @@ export function barOf(env: BarEnv, title: string, dot: HTMLElement, named = true
       env.status.word(),
     ),
   );
-}
-
-/** A page the desktop opens, under V0.2's bar. */
-export function pageOf(env: BarEnv, title: string, art: ArtName, ...children: Child[]): HTMLElement {
-  return h("div", { class: "v2page" }, barOf(env, title, dotOf(art)), h("div", { class: "body" }, env.status.line(), ...children));
+  return h("div", { class: "v2page" }, bar, h("div", { class: "body" }, env.status.line(), ...children));
 }
