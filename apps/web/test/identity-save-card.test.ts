@@ -4,7 +4,7 @@
 
 import { randomRotationSecret } from "@pol/zu";
 import { expect, test } from "vitest";
-import { recoveryText, TAIL } from "../src/identity/recovery.ts";
+import { recoveryText } from "../src/identity/recovery.ts";
 import { saveCard } from "../src/identity/save-card.ts";
 
 const rotation = { curve: "p256" as const, secret: randomRotationSecret("p256") };
@@ -39,6 +39,10 @@ test("我已保存 lets the key go only when it is typed back", async () => {
   await submit("abcdef");
   expect(card.textContent).toContain("恢复密钥不匹配");
   expect(saved).toBe(0);
-  await submit(recoveryText(rotation).slice(-TAIL));
+  await submit(recoveryText(rotation).slice(-6));
+  expect(card.textContent).toContain("恢复密钥不匹配");
+  expect(saved).toBe(0);
+  expect(field.placeholder).toBe("粘贴或输入完整的恢复密钥");
+  await submit(` ${recoveryText(rotation)}\n`);
   expect(saved).toBe(1);
 });

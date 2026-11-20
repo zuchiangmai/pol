@@ -1,11 +1,11 @@
 // V0.2's card at the bottom of the desktop until the recovery key is saved
 // (sibian-os src/system/save-remind.tsx): 保存恢复密钥. The key shows only on
-// 显示; 我已保存 asks for it back, the whole key from the password manager or
-// its last characters, before this device lets the key go.
+// 显示; 我已保存 asks for the whole key back, filled in from the password
+// manager, pasted or typed, before this device lets the key go.
 
 import { domain } from "@pol/ui/words";
 import { h } from "./dom.ts";
-import { NO_MATCH, type Rotation, recoveryText, TAIL, typedBack } from "./recovery.ts";
+import { NO_MATCH, type Rotation, recoveryText, typedBack } from "./recovery.ts";
 import "./identity.css";
 
 const tId = domain("pol-identity");
@@ -33,7 +33,7 @@ export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: ()
     name: "password",
     autocomplete: "current-password",
     class: "id-field",
-    placeholder: tId("恢复密钥，或它的最后 {n} 位", { n: TAIL }),
+    placeholder: tId("粘贴或输入完整的恢复密钥"),
     spellcheck: false,
   });
   typed.setAttribute("aria-label", tKernel("恢复密钥"));
@@ -44,7 +44,7 @@ export function saveCard(held: { did: string; rotation?: Rotation }, onSaved: ()
   const form = h(
     "form",
     { class: "id-back" },
-    h("p", {}, tId("从密码管理器填入恢复密钥，或者输入它的最后几位，确认已经存好。")),
+    h("p", {}, tId("从密码管理器填入恢复密钥，或者粘贴、输入完整的密钥，确认已经存好。")),
     user,
     typed,
     say,

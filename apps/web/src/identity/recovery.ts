@@ -33,8 +33,6 @@ export type Rotation = NonNullable<Held["rotation"]>;
 export const NOT_SAVED = "本机未保存恢复密钥，请勿从本机退出";
 /** V0.2's sentence for a key that does not belong. */
 export const NO_MATCH = "恢复密钥不匹配";
-/** How many of its last characters may be typed back instead of the whole key. */
-export const TAIL = 6;
 
 /** The recovery key as the person saves it: the curve, a colon, the 32 secret bytes in base64url. */
 export function recoveryText(rotation: Rotation): string {
@@ -57,14 +55,12 @@ export function readRecoveryKey(text: string): Rotation | undefined {
 }
 
 /**
- * Whether what the person typed back is the key this device holds: the whole
- * key (with or without its curve), or its last TAIL characters.
+ * Whether what the person typed or pasted back is the key this device holds:
+ * the whole key as it was shown, spaces and line breaks ignored. A part of it
+ * does not confirm (owner 2026-11-20).
  */
 export function typedBack(typed: string, rotation: Rotation): boolean {
-  const text = typed.replace(/\s+/g, "");
-  const full = recoveryText(rotation);
-  if (text === full || text === full.slice(full.indexOf(":") + 1)) return true;
-  return text.length === TAIL && full.endsWith(text);
+  return typed.replace(/\s+/g, "") === recoveryText(rotation);
 }
 
 /** Why this device must not sign out now; undefined when it may. */
