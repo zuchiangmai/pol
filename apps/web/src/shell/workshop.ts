@@ -8,7 +8,7 @@
 // the page's own way back return to the list where it was scrolled to.
 // Nothing here touches the DOM.
 
-import { cameFrom } from "./back.ts";
+import { cameFrom } from "@pol/ui-layout/back";
 
 export interface WorkshopAt {
   /** Where in the workshop the address is: what follows /workshop/, each part decoded; "" for the list. */

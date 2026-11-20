@@ -11,12 +11,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 // The kernel's modules are loaded at run time and not named to the compiler: this folder is checked with
 // packages/ui/tsconfig.json, whose looser options packages/zu (reached through @pol/device) does not compile under.
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
-const [{ guarded }, { ViewService }, { UiService }, renderer, locale] = await Promise.all([
+const [{ guarded }, { ViewService }, { UiService }, renderer, locale, { LayoutService }] = await Promise.all([
   load("@pol/boot/sandbox"),
   load("@pol/device"),
   load("../../src/index.ts"),
   load("../../src/renderer.ts"),
   load("../../src/locale.ts"),
+  // The page's addresses are the layout's (packages/client/ui-layout): V0.2's addresses become pol's there.
+  load("@pol/ui-layout"),
 ]);
 
 /** Where the shell put the view (packages/ui service.ts Place). */
@@ -42,6 +44,7 @@ beforeEach(async () => {
   await root.plugin(ViewService);
   await root.plugin(renderer);
   await root.plugin(locale);
+  await root.plugin(LayoutService);
   await root.plugin(UiService);
 });
 
@@ -250,12 +253,15 @@ test("a judge marks a project, criterion by criterion, and saving reaches the ap
 test("a link inside the view is followed by the shell, by V0.2's address, keeping the rest of the path", async () => {
   root.provide("apps", { list: () => [{ name: "hack", id: "hack-app", title: "黑客松", publisher: "pol" }] });
   const { api } = hackApi();
-  const { box, at } = await open(api, EVENT);
+  const { box } = await open(api, EVENT);
   expect(box.querySelector(".hk-kicker")?.textContent).toBe("黑客松");
+  const layout = (root as any).layout;
   (box.querySelector(".hk-card") as HTMLElement).click();
-  // Back to the event: events is not installed here, so the shell keeps V0.2's address for its own page to answer.
+  // The layout takes the link (as on the page): 黑客松 is installed, and its page is at its short name.
+  expect(layout.panelInfo.getSnapshot()).toMatchObject({ path: `/hack/${EVENT}/p/${KITCHEN}`, app: "hack-app", rest: `/${EVENT}/p/${KITCHEN}` });
+  // Back to the event: events is not installed here, so the address stays V0.2's for the shell's own page to answer.
   (box.querySelector(".hk-top a.home") as HTMLElement).click();
-  expect(at.went).toEqual([`to:/app/hack-app/${EVENT}/p/${KITCHEN}`, `to:/events/${EVENT}`]);
+  expect(layout.panelInfo.getSnapshot()).toMatchObject({ path: `/events/${EVENT}`, missing: { kind: "app", name: "events" } });
 });
 
 test("a project's deck is read through the app, by its CID, and named with its size", async () => {

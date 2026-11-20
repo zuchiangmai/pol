@@ -7,10 +7,10 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { V02_APPS } from "@pol/ui-layout/addresses";
 import { expect, test } from "vitest";
 import { check, hashId } from "../../../packages/ui/src/v02/lib/i18n.js";
 import { shellWords } from "../../../scripts/shell-words.ts";
-import { V02_APPS } from "../src/shell/addresses.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
 const l10n = join(root, "packages/ui/src/v02/l10n");

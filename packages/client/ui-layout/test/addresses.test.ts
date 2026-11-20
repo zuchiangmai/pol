@@ -2,7 +2,7 @@
 // # kept, to a page that answers it, or to a page that says why none does.
 
 import { expect, test } from "vitest";
-import { type AppAt, appAt, appBase, type Lead, leadOf, passportAt } from "../src/shell/addresses.ts";
+import { type AppAt, appAt, appBase, type Lead, leadOf, passportAt } from "../src/addresses.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const CITY_IN_PATH = encodeURIComponent(CITY);

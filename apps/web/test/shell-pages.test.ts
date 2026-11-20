@@ -8,8 +8,8 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { V02_DEFAULTS } from "@pol/ui-layout/addresses";
 import { afterEach, expect, test, vi } from "vitest";
-import { V02_DEFAULTS } from "../src/shell/addresses.ts";
 import { appComing, cameForApp, type Kit } from "../src/shell/pages.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));

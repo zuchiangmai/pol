@@ -18,6 +18,7 @@
     "@pol/device": "*",
     "@pol/garden": "*",
     "@pol/ui": "*",
+    "@pol/ui-layout": "*",
     "@pol/ui-theme": "*",
     "@pol/upgrade": "*",
     "@pol/zu": "*",

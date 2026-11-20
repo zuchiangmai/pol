@@ -2,8 +2,8 @@
 // in the workshop an address is, where the page was opened from, and the
 // moves the workshop makes through the shell's history.
 
+import { arriving } from "@pol/ui-layout/back";
 import { expect, test } from "vitest";
-import { arriving } from "../src/shell/back.ts";
 import { inWorkshop, workshopAt } from "../src/shell/workshop.ts";
 
 const nowhere = { back: () => {} };

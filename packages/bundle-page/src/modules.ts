@@ -10,4 +10,5 @@ import { uiModules } from "@pol/ui/modules";
 export const pageModules = {
   ...uiModules,
   "@pol/ui-theme": () => import("@pol/ui-theme"),
+  "@pol/ui-layout": async () => (await import("@pol/ui-layout")).LayoutService,
 } as const satisfies ModuleTable;

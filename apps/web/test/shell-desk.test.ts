@@ -1,10 +1,8 @@
-// The desktop's small signals and the way back: a tile's state, count and
-// dot, and the bar's back button going where the person came from.
+// The desktop's small signals: a tile's state, count and dot.
 
 import { readFileSync } from "node:fs";
 import { audienceOf } from "@pol/device";
 import { expect, test } from "vitest";
-import { arriving, back, backTitle, cameFrom, leaving } from "../src/shell/back.ts";
 import { storageKeeper } from "../src/shell/installed.ts";
 import { failedLine, forSome, hasTile, type OnDesk, tileFor, tileMarks } from "../src/shell/tiles.ts";
 
@@ -38,26 +36,6 @@ test("something unseen is a dot when nothing waits; an app that says nothing has
     label: "友人：有新消息",
   });
   expect(tileMarks("友人", undefined, undefined)).toEqual({ state: undefined, note: "", count: undefined, dot: false, label: "友人" });
-});
-
-test("the bar's back button goes back to where the page was opened from, else to the desktop", () => {
-  const went: string[] = [];
-  const go = (path: string): void => void went.push(`go:${path}`);
-  const history = (state: unknown) => ({ state, back: () => void went.push("back") });
-
-  // Opened from another page of the shell: one step back, and it says 返回.
-  back(go, history(arriving("/app/abc")));
-  expect(went).toEqual(["back"]);
-  expect(backTitle(arriving("/app/abc"))).toBe("返回");
-  // Opened straight from a link: the desktop.
-  back(go, history(null));
-  expect(went).toEqual(["back", "go:/"]);
-  expect(backTitle(null)).toBe("返回桌面");
-
-  // Leaving a page keeps where it came from, with where it was scrolled to.
-  expect(leaving(arriving("/push"), 240)).toEqual({ from: "/push", y: 240 });
-  expect(leaving(null, 0)).toEqual({ y: 0 });
-  expect(cameFrom({ from: "https://elsewhere.example/" })).toBeUndefined();
 });
 
 test("the browser is asked once to keep the storage, when an identity is first here", async () => {

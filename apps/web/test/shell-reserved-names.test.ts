@@ -1,41 +1,56 @@
-// An installed app answers at /<short name> (shell/addresses.ts), so every
+// @vitest-environment happy-dom
+//
+// An installed app answers at /<short name> (ui-layout addresses.ts), so every
 // first part of an address that is someone else's is a reserved name
-// (packages/device market.ts RESERVED_NAMES): the shell's routes, the React
-// layer's V0.2 pages, and what the hosts answer outside the page. Read from
-// the sources themselves, so a new page or a new location cannot slip past.
+// (packages/device market.ts RESERVED_NAMES): the shell's pages, as they
+// register with the layout, V0.2's pages that lead elsewhere, and what the
+// hosts answer outside the page. Read from where they are kept, so a new page
+// or a new location cannot slip past.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESERVED_NAMES, SHORT_NAME } from "@pol/device";
+import * as renderer from "@pol/ui/renderer";
+import { LayoutService, V02_PAGES } from "@pol/ui-layout";
+import { V02_GONE } from "@pol/ui-layout/addresses";
+import { Context } from "cordis";
 import { expect, test } from "vitest";
+import { ownPages } from "../src/shell/own-pages.ts";
 
-const root = new URL("../../..", import.meta.url).pathname;
+const root = join(import.meta.dirname, "../../..");
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
 /** The names among `parts` an app could be published under. */
 const names = (parts: Iterable<string>): string[] => [...new Set(parts)].filter((part) => SHORT_NAME.test(part)).sort();
 const firsts = (source: string, pattern: RegExp): string[] => [...source.matchAll(pattern)].map((m) => m[1] ?? "");
 
-test("the shell's own pages are reserved", () => {
-  const main = read("apps/web/src/main.ts");
-  const exact = firsts(main, /^ {2}"\/([a-z]+)": \{ draw:/gm);
-  const prefixed = firsts(main, /^ {2}\["\/([a-z]+)\/",/gm);
-  expect(exact).toContain("settings");
-  expect(prefixed).toContain("app");
-  expect(names([...exact, ...prefixed]).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
+test("the shell's own pages are reserved: the names their addresses take, read from the layout's table", async () => {
+  const page = new Context();
+  await page.plugin(renderer);
+  await page.plugin(LayoutService);
+  await page.plugin({
+    name: "shell.pages",
+    inject: ["layout"],
+    apply(ctx: Context) {
+      for (const own of ownPages(() => [])) ctx.layout.page(own);
+    },
+  });
+  const layout = page.get("layout");
+  const taken = [...(layout?.names() ?? [])];
+  expect(taken).toContain("settings");
+  expect(taken).toContain("app");
+  expect(names(taken).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
+  // What the layout reserves is the kernel's list and the pages' own names.
+  for (const name of taken) expect(layout?.reserved(name)).toBe(true);
+  await page.fiber.dispose();
 });
 
 test("the pages V0.2 had that lead elsewhere are reserved", () => {
-  const ui = read("packages/ui/src/service.ts");
-  const shell = firsts(/const SHELL_PAGES[^}]*\}/s.exec(ui)?.[0] ?? "", /^ {2}([a-z]+): "/gm);
-  const pol = firsts(/const POL_PAGES[^;]*;/s.exec(ui)?.[0] ?? "", /"([a-z]+)"/g);
-  const addresses = read("apps/web/src/shell/addresses.ts");
-  const renamed = firsts(addresses, /\^\\\/([a-z]+)\(\\\/\|\$\)/g);
-  const gone = firsts(/const V02_GONE[^;]*;/s.exec(addresses)?.[0] ?? "", /"([a-z.]+)"/g);
+  const shell = Object.keys(V02_PAGES);
+  const renamed = firsts(read("packages/client/ui-layout/src/addresses.ts"), /\^\\\/([a-z]+)\(\\\/\|\$\)/g);
   expect(shell).toContain("kiln");
-  expect(pol).toContain("workshop");
   expect(renamed).toEqual(["polis", "agora"]);
-  expect(gone).toContain("proof");
-  expect(names([...shell, ...pol, ...renamed, ...gone, "join", "visit", "link"]).filter((n) => !RESERVED_NAMES.has(n))).toEqual([]);
+  expect([...V02_GONE]).toContain("proof");
+  expect(names([...shell, ...renamed, ...V02_GONE, "join", "visit", "link"]).filter((n) => !RESERVED_NAMES.has(n))).toEqual([]);
 });
 
 test("what the hosts answer outside the page is reserved", () => {

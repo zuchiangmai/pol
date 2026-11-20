@@ -7,6 +7,8 @@
 //                session scope, crashed entries in the log (packages/ui renderer.ts)
 //   locale       the words: ctx.locale, installed as the registry's locale face (packages/ui locale.ts)
 //   ui-theme     the look: ctx.theme, light or dark, and the page's icon and picture sprites (packages/client/ui-theme)
+//   ui-layout    where the page is and the moves between pages: ctx.layout, the root's usePanelInfo and go;
+//                pages register their addresses with it (packages/client/ui-layout)
 //   ui           the React layer: what apps show, drawn in one box (packages/ui service.ts)
 
 import type { Layer } from "@pol/boot";
@@ -17,6 +19,7 @@ export const bundle = {
     { op: "insert", row: { id: "ui-renderer", name: "@pol/ui/renderer" } },
     { op: "insert", row: { id: "locale", name: "@pol/ui/locale" } },
     { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
+    { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout" } },
     { op: "insert", row: { id: "ui", name: "@pol/ui" } },
   ],
 } as const satisfies Layer;

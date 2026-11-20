@@ -26,6 +26,8 @@ export const SOURCES = [
   "packages/ui/src/said",
   // The upgrade's guide, the view in the plugin's own package (pol's words, and the identity pages' sentences it keeps).
   "packages/upgrade/src/client",
+  // The bar's way back, which the layout keeps with the addresses (V0.2's words).
+  "packages/client/ui-layout/src",
 ];
 
 export interface Said {

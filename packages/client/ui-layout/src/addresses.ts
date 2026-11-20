@@ -4,7 +4,7 @@
 // to its page in the passport, an app's address to the installed app of that
 // name, V0.2's renamed pages to their new names. What follows the # stays as
 // it was: an invitation's key is there, and it is never sent to the host. What
-// nothing answers is said to be so (pages.ts), never drawn as the desktop.
+// nothing answers is said to be so (apps/web shell/pages.ts), never drawn as the desktop.
 // Nothing here touches the DOM.
 
 import { RESERVED_NAMES } from "@pol/device";
@@ -66,8 +66,7 @@ export const appTitle = (name: string): string => {
 };
 
 /** V0.2's pages whose content pol cannot read. */
-
-const V02_GONE: ReadonlySet<string> = new Set(["proof", "square", "saved.html"]);
+export const V02_GONE: ReadonlySet<string> = new Set(["proof", "square", "saved.html"]);
 
 /** An installed app, as its address needs it (packages/device apps.ts Installed). */
 export interface AppAt {
@@ -91,10 +90,17 @@ export function holderOf<A extends AppAt>(same: readonly A[]): A | undefined {
   return one(same.filter((a) => a.publisher === POL)) ?? one(same.filter((a) => a.byDefault));
 }
 
-/** Where an installed app's pages are: /<short name>, or /app/<ID> when the name is reserved or another app holds it. */
-export function appBase(app: AppAt, apps: readonly AppAt[]): string {
+/** Whether a short name is someone else's: the page's own, V0.2's, the hosts' (RESERVED_NAMES). */
+export type Reserved = (name: string) => boolean;
+const reservedNames: Reserved = (name) => RESERVED_NAMES.has(name);
+
+/**
+ * Where an installed app's pages are: /<short name>, or /app/<ID> when the name is reserved or another app holds it.
+ * `reserved` is RESERVED_NAMES unless given; the layout adds the first parts of the pages registered with it.
+ */
+export function appBase(app: AppAt, apps: readonly AppAt[], reserved: Reserved = reservedNames): string {
   const byId = `/app/${app.id}`;
-  if (RESERVED_NAMES.has(app.name)) return byId;
+  if (reserved(app.name)) return byId;
   const same = apps.filter((a) => a.name === app.name);
   if (same.length < 2) return `/${app.name}`;
   return holderOf(same)?.id === app.id ? `/${app.name}` : byId;
@@ -104,13 +110,17 @@ export function appBase(app: AppAt, apps: readonly AppAt[]): string {
  * The installed app whose page `path` is, by its short name (/health/add) or by its ID (/app/<ID>/add),
  * with the rest of the path after it ("/add", or ""). A name answers only for the app that holds it (appBase).
  */
-export function appAt<A extends AppAt>(path: string, apps: readonly A[]): { readonly app: A; readonly rest: string } | undefined {
+export function appAt<A extends AppAt>(
+  path: string,
+  apps: readonly A[],
+  reserved: Reserved = reservedNames,
+): { readonly app: A; readonly rest: string } | undefined {
   const [first = "", second = ""] = path.slice(1).split("/");
   if (first === "app") {
     const app = apps.find((a) => a.id === second);
     return app && { app, rest: path.slice(`/app/${second}`.length) };
   }
-  const app = apps.find((a) => a.name === first && appBase(a, apps) === `/${first}`);
+  const app = apps.find((a) => a.name === first && appBase(a, apps, reserved) === `/${first}`);
   return app && { app, rest: path.slice(1 + first.length) };
 }
 
@@ -124,16 +134,18 @@ const decoded = (part: string): string => {
 
 /**
  * Where `at` leads. `drawn` says whether the shell has a page at a path;
- * `moved` is where a V0.2 address leads on this device (the React layer's
+ * `moved` is where a V0.2 address leads on this device (the layout's
  * oldPath: an installed app of that name, or one of the shell's own pages),
  * undefined when nothing here answers to it; `apps` are the apps on this
- * device, undefined when it has no apps service and so nothing to install from.
+ * device, undefined when it has no apps service and so nothing to install from;
+ * `reserved` as for appBase.
  */
 export function leadOf(
   at: Address,
   drawn: (path: string) => boolean,
   moved: (path: string) => string | undefined,
   apps: readonly AppAt[] | undefined,
+  reserved: Reserved = reservedNames,
 ): Lead {
   const kept = at.search + at.hash;
   let path = at.pathname;
@@ -161,8 +173,8 @@ export function leadOf(
     const id = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
     if (id !== undefined && !apps.some((a) => a.id === id)) return { kind: "to", address: `/workshop/app/${id}` };
     // An installed app's page is at its short name, or at its ID when the name is not its (appBase); at the other of the two, it is the same page.
-    const shown = appAt(path, apps);
-    if (shown !== undefined) return lead(appBase(shown.app, apps) + shown.rest);
+    const shown = appAt(path, apps, reserved);
+    if (shown !== undefined) return lead(appBase(shown.app, apps, reserved) + shown.rest);
   }
 
   if (drawn(path)) return lead(path);

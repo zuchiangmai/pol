@@ -20,6 +20,7 @@ import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import { asTypeOf, Cards, isStandIn, LINK_TYPE, NO_LINKS, oldIdOf, readV02, standIn, type V02Links } from "@pol/app-kit";
 import type { AppsService, CityService, CityView, FileService, KeyService, RecordClient, ViewService } from "@pol/device";
+import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
 import type { AppSignal, OsCity, OsCityWindow, OsRole, SheetMount, ViewOs } from "./os.ts";
 import { shortName, signalled } from "./os.ts";
@@ -104,21 +105,6 @@ async function readCardbook(store: RecordClient, city: string): Promise<Cardbook
 const NOWHERE: Shown = { plugin: "", path: "", person: "", words: 0 };
 /** How long a sheet takes to slide away (V0.2's style.css). */
 const SHEET_MS = 220;
-/** V0.2's pages that are the shell's own pages in pol. */
-const SHELL_PAGES: Readonly<Record<string, string>> = {
-  "": "/",
-  kiln: "/workshop",
-  passport: "/passport",
-  hall: "/settings",
-  identity: "/me",
-  log: "/settings/log",
-};
-/** The first part of the shell's own addresses: such a path is pol's already. */
-const POL_PAGES: ReadonlySet<string> = new Set([
-  ...["app", "me", "notes", "new", "receive", "give", "recover", "login", "settings", "workshop", "push"],
-  // The upgrade's own page (packages/upgrade), which the shell draws at /upgrade.
-  "upgrade",
-]);
 /** The publisher of the apps that come with pol (packages/app-workshop POL). A resident's listing is published under their DID. */
 const POL = "pol";
 
@@ -169,8 +155,8 @@ export class UiService extends Service {
     readonly entries: Map<string, Entry>;
     /** What each app (by its name) told the desktop through os.waiting and os.unread. */
     readonly signals: ReturnType<typeof createSnapshotStore<ReadonlyMap<string, AppSignal>>>;
-    /** Where a V0.2 address leads on this device; undefined when the address is pol's own or nothing here answers to it. */
-    address: (path: string) => string | undefined;
+    /** Where a V0.2 address leads on this device (ctx.layout oldPath); undefined when it is pol's own or nothing here answers to it. */
+    readonly address: (path: string) => string | undefined;
     place: Place | undefined;
     /** The line at the foot of the page (overlay.tsx). */
     readonly said: Sayer;
@@ -195,12 +181,14 @@ export class UiService extends Service {
       if (was && was.waiting === next.waiting && was.label === next.label && was.unread === next.unread) return;
       signals.set(new Map(now).set(plugin, next));
     };
+    // The page's addresses are the layout's (packages/client/ui-layout): V0.2's views link by V0.2's addresses.
+    const layout = () => ctx.get("layout");
     const m: UiService["m"] = {
       mount: (container) => ctx.uiRenderer.mount(container),
       shown,
       entries: new Map(),
       signals,
-      address: () => undefined,
+      address: (path) => layout()?.oldPath(path),
       place: undefined,
       said: line,
       at: undefined,
@@ -378,27 +366,6 @@ export class UiService extends Service {
     ctx.effect(() => () => unwatchNames?.(), "ui.names");
 
     const apps = (): AppsService | undefined => ctx.get("apps") as AppsService | undefined;
-    // A V0.2 address ("events/abc") on this device: the installed app of that name, or one of the shell's own
-    // pages. Undefined for an address that is pol's already (/app/…, /@name) and for a name nothing here answers to.
-    const moved = (path: string): string | undefined => {
-      const [name = "", ...rest] = path.replace(/^\/+/, "").split("/");
-      const tail = rest.length > 0 ? `/${rest.join("/")}` : "";
-      const [bare = "", query = ""] = name.split(/(?=[?#])/);
-      if (bare.startsWith("@") || POL_PAGES.has(bare)) return undefined;
-      const page = SHELL_PAGES[bare];
-      if (page !== undefined) return page === "/" ? `/${query}` : `${page}${tail}${query}`;
-      const app = apps()
-        ?.list()
-        .find((a) => a.name === bare);
-      return app ? `/app/${app.id}${tail}${query}` : undefined;
-    };
-    m.address = moved;
-    // For os.go: an address nothing answers to is an app that is not installed, and leads to the workshop.
-    const addressOf = (path: string): string => {
-      const clean = `/${path.replace(/^\/+/, "")}`;
-      const [bare = ""] = clean.slice(1).split(/[/?#]/);
-      return moved(path) ?? (bare.startsWith("@") || POL_PAGES.has(bare) ? clean : "/workshop");
-    };
 
     const cityNow = (): OsCity | null => {
       const city = ctx.get("city") as CityService | undefined;
@@ -465,7 +432,8 @@ export class UiService extends Service {
         return app ? appTitle(plugin, app.title) : plugin;
       },
       toast,
-      go: (path) => m.place?.to(addressOf(path)),
+      // An address nothing answers to is an app that is not installed, and leads to the workshop (ctx.layout addressOf).
+      go: (path) => m.place?.to(layout()?.addressOf(path) ?? path),
       sheet: sheetFor(plugin),
       onBatch: (_patterns, listener) => {
         watchRecords();
@@ -656,15 +624,5 @@ export class UiService extends Service {
   /** The shell shows another page: no app's view is on it. */
   leave(): void {
     this.m.shown.set({ ...this.m.shown.getSnapshot(), plugin: "", path: "", person: "" });
-  }
-
-  /**
-   * Where a V0.2 address leads on this device. V0.2's views and the links
-   * people kept point at its paths (/events/…): such a path is the installed
-   * app of that name, or the shell's own page for it. Undefined for an
-   * address that is pol's already, and for one nothing here answers to.
-   */
-  oldPath(path: string): string | undefined {
-    return this.m.address(path);
   }
 }

@@ -7,12 +7,12 @@
 // plugin show its page (/upgrade).
 
 import { appId, identityOf } from "@pol/device";
+import { V02_APPS } from "@pol/ui-layout/addresses";
 import { oldApps } from "@pol/upgrade/device";
 import type { UpgradeModel } from "@pol/upgrade/model";
 import { type DidResolver, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
 import type { Held } from "../keys.ts";
-import { V02_APPS } from "../shell/addresses.ts";
 
 /** The publisher of the apps that come with pol (packages/app-workshop POL). */
 const POL = "pol";

@@ -20,7 +20,6 @@ import { profiles } from "@pol/cli";
 import {
   appId,
   type CityStanding,
-  cityInPath,
   deviceModules,
   identityOf,
   isPicture,
@@ -33,6 +32,11 @@ import {
   v,
 } from "@pol/device";
 import { domain, onWords, appTitle as titleOf } from "@pol/ui/words";
+import type { LayoutService } from "@pol/ui-layout";
+import { appTitle, passportAt, V02_DEFAULTS } from "@pol/ui-layout/addresses";
+import { backTitle } from "@pol/ui-layout/back";
+import { shownCity } from "@pol/ui-layout/place";
+import { documentTitle, type Route } from "@pol/ui-layout/routes";
 import type { ArtName } from "@pol/ui-theme/art";
 import { listOld } from "@pol/upgrade/device";
 import {
@@ -73,9 +77,6 @@ import { identityApi } from "./identity/settings-api.ts";
 import { upgradeSteps } from "./identity/wire.ts";
 import { forget, type Held, load, save } from "./keys.ts";
 import { listNotes, readNotes, writeNote } from "./notes.ts";
-import { documentTitle, keepsInShell, legacyPath, pageFor, type Route, scrollOf } from "./routes.ts";
-import { appAt, appBase, appTitle, leadOf, passportAt, V02_DEFAULTS } from "./shell/addresses.ts";
-import { arriving, back, backTitle, leaving, cameFrom as openedFrom } from "./shell/back.ts";
 import {
   cameFrom,
   cityAtSite,
@@ -89,8 +90,8 @@ import {
 } from "./shell/cities.ts";
 import { markTile } from "./shell/desk.ts";
 import { keepPageFresh, storageKeeper } from "./shell/installed.ts";
+import { type OwnPage, ownPages } from "./shell/own-pages.ts";
 import { appComing, cameForApp, gone, type Kit, missing } from "./shell/pages.ts";
-import { pathIn, pathOut, shownCity } from "./shell/place.ts";
 import { failedLine, forSome, hasTile, type OnDesk, tileFor, tileMarks } from "./shell/tiles.ts";
 import { workshopAt } from "./shell/workshop.ts";
 
@@ -158,14 +159,8 @@ const shown = await shownCity(location.pathname, ownCity, {
     }
   })(),
 });
-{
-  const named = shown ? undefined : cityInPath(location.pathname);
-  if (named) history.replaceState(history.state, "", named.rest + location.search + location.hash);
-}
-/** The start of the shown city's page addresses; empty for the page's own city. */
+/** The start of the shown city's page addresses; empty for the page's own city. The layout keeps it (ctx.layout). */
 const PREFIX = shown?.prefix ?? "";
-/** The path as the shell's pages read it: without the shown city's prefix (shell/place.ts). */
-const here = (): string => pathIn(PREFIX, location.pathname);
 /** The city the page shows. */
 const city = shown?.did ?? ownCity;
 /** Where the shown city's host is: the page's own host, or another city's, as its DID document says. */
@@ -210,6 +205,8 @@ const device = await boot(
         { op: "config", id: "app-workshop", config: { city, label: cityLabel, catalog: "/market/index.json", followAfterMs: 2000 } },
         { op: "config", id: "app-push", config: { city, label: cityLabel } },
         { op: "config", id: "app-passport", config: { city, label: cityLabel } },
+        // The page's addresses and the moves between them; another city's carry its prefix (zumind 0157).
+        { op: "config", id: "ui-layout", config: { prefix: PREFIX } },
       ],
     },
   ],
@@ -235,6 +232,14 @@ const device = await boot(
   throw err;
 });
 progress(0.7);
+// Where the page is and the moves between pages (packages/client/ui-layout): a required row, up once the page started.
+const laidOut = device.ctx.get("layout");
+if (!laidOut) throw new Error("the layout row did not come up");
+const layout: LayoutService = laidOut;
+/** Where the page is: the address, the page it is, where it was opened from (ctx.layout). */
+const at = () => layout.panelInfo.getSnapshot();
+/** The path as the shell's pages read it: without the shown city's prefix. */
+const here = (): string => at().path;
 // How the page stands with the city's host is said beside the city's mark (city-status.ts).
 const siteStorage = ((): Storage | undefined => {
   try {
@@ -398,7 +403,7 @@ device.ctx.on("store/changed", (header) => {
   if (from !== undefined && from !== location.origin) {
     const url = new URL(location.href);
     url.searchParams.delete("from");
-    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    layout.go(url.pathname + url.search + url.hash, { replace: true });
     void cityAtSite(from).then((there) => {
       if (there && there.did !== city) places()?.add({ did: there.did, host: from, name: there.name });
     });
@@ -499,14 +504,9 @@ function show(token: number, ...children: Child[]): void {
   moment("desk");
 }
 
-/** Moves to a page of the shell: a new history entry, drawn without loading the page again (routes.ts). */
+/** Moves to a page of the shell: a new history entry, drawn without loading the page again (ctx.layout go, then route). */
 function go(path: string): void {
-  if (path !== here() + location.search) {
-    // The page being left keeps where it was scrolled to, for going back to it.
-    history.replaceState(leaving(history.state, window.scrollY), "");
-    history.pushState(arriving(here() + location.search), "", pathOut(PREFIX, path));
-  }
-  void route({ moved: true, y: 0 });
+  layout.go(path);
 }
 /** What the page being left still holds open, such as a zu-live stream; closed on the next route. */
 let leave: (() => void) | undefined;
@@ -560,7 +560,7 @@ function appTiles(did: string | undefined): HTMLElement[] {
     .map((a) => {
       const button = h(
         "button",
-        { class: `tile ${markClass(a)}`, onclick: () => go(appBase(a, apps)) },
+        { class: `tile ${markClass(a)}`, onclick: () => go(layout.appBase(a)) },
         markOf(a),
         h("span", {}, titleOf(a.name, a.title)),
       );
@@ -711,10 +711,7 @@ function bar(title: string, dot: HTMLElement, named = true): HTMLElement {
   return h(
     "div",
     { class: "v2bar" },
-    labelled(
-      h("button", { class: "sq dark", title: backTitle(history.state), onclick: () => back(go) }, sprite("i-left")),
-      backTitle(history.state),
-    ),
+    labelled(h("button", { class: "sq dark", title: backTitle(at()), onclick: () => layout.back() }, sprite("i-left")), backTitle(at())),
     dot,
     named && h("h1", {}, title),
     // The city's name is said in words a screen reader reads, beside the word on the link (an aria-label would hide that word).
@@ -766,8 +763,8 @@ async function welcome(token: number): Promise<void> {
   // back leaves it; someone who came back from that page gets the welcome below, with the other ways in. With the
   // upgrade row unloaded there is no such page, and the welcome below is all there is.
   const olds = await listOld().catch(() => []);
-  if (olds.length > 0 && device.ctx.get("ui")?.has("upgrade") && openedFrom(history.state) !== "/upgrade") {
-    history.replaceState(history.state, "", pathOut(PREFIX, "/upgrade"));
+  if (olds.length > 0 && device.ctx.get("ui")?.has("upgrade") && at().from !== "/upgrade") {
+    layout.go("/upgrade", { replace: true });
     return route({ moved: false, y: 0 });
   }
   show(
@@ -1037,7 +1034,7 @@ async function keyPage(token: number): Promise<void> {
   await person.refresh();
   const held = await load();
   // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
-  const after = openedFrom(history.state) === "/upgrade" ? "/upgrade" : "/";
+  const after = at().from === "/upgrade" ? "/upgrade" : "/";
   if (!held || person.recovery() !== "unsaved") return go(after);
   const name = await device.ctx
     .get("garden")
@@ -1186,10 +1183,10 @@ async function give(token: number): Promise<void> {
 
 /** /link: what a phone's own camera opens. The host sends the code's room address here, the code's key after the #. */
 async function linkPage(token: number): Promise<void> {
-  const room = new URLSearchParams(location.search).get("room") ?? "";
+  const room = new URLSearchParams(at().search).get("room") ?? "";
   const held = await load();
   const panel = linkPanel({
-    code: `${HOST}/.well-known/zu-relay/${room}${location.hash}`,
+    code: `${HOST}/.well-known/zu-relay/${room}${at().hash}`,
     give: held ? giveEnv(held) : undefined,
     city: cityName(),
     appName: document.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") || cityName(),
@@ -1308,15 +1305,14 @@ async function upgradePage(token: number): Promise<void> {
  * is (`path`) and a way to move within itself (`go`).
  */
 async function appPage(token: number): Promise<void> {
-  const apps = installedApps();
-  const at = appAt(here(), apps);
-  const installed = at?.app;
-  const base = installed ? appBase(installed, apps) : `/app/${here().slice("/app/".length).split("/")[0] ?? ""}`;
+  const shown = at();
+  const installed = installedApps().find((a) => a.id === shown.app);
+  const base = installed ? layout.appBase(installed) : `/app/${here().slice("/app/".length).split("/")[0] ?? ""}`;
   app.className = "wide";
   const box = h("div", { class: "kit" });
   const report = (err: unknown): void => device.ctx.logger("app.page").warn(err);
   const props = {
-    path: (at?.rest ?? "").split("/").slice(1).map(decodeURIComponent).join("/"),
+    path: (installed ? shown.rest : "").split("/").slice(1).map(decodeURIComponent).join("/"),
     go: (path: string): void => go(`${base}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
   };
   // An app whose view came with pol: the React layer draws it, with its own bar and its own way back.
@@ -1350,7 +1346,7 @@ async function appPage(token: number): Promise<void> {
 
 /** /settings/<name>/…: the page the plugin app-<name> shows through the React layer (日志, 语言与数据); 设置 when it shows none. */
 async function settingsPage(token: number): Promise<void> {
-  const [name = "", ...rest] = here().slice("/settings/".length).split("/");
+  const [name = "", ...rest] = at().rest.split("/");
   const ui = device.ctx.get("ui");
   const within = (path: string): void => go(`/settings/${name}${path ? `/${path}` : ""}`);
   const surface = ui?.surface(`app-${name}`, { path: rest.map(decodeURIComponent).join("/"), go: within, to: go, home: () => go("/") });
@@ -1362,7 +1358,7 @@ async function settingsPage(token: number): Promise<void> {
 
 /** A resident's page, /@name or /@name/<page>: what garden draws for that name. Read by anyone, signed in or not. */
 async function personPage(token: number): Promise<void> {
-  const [name = "", slug = ""] = here().slice(2).split("/").map(decodeURIComponent);
+  const [name = "", slug = ""] = at().rest.split("/").map(decodeURIComponent);
   app.className = "wide";
   // Where an app on this device draws residents' pages (园地's reader, V0.2's published garden), it draws this one.
   const ui = device.ctx.get("ui");
@@ -1398,23 +1394,17 @@ const workshopPage = slotPage(
   "workshop.page",
   (box) => [bar(tKiln("工坊"), dotOf("stoa", "kiln"), false), cityStatus.line(), box],
   true,
-  () => ({ ...workshopAt(here(), history.state, go) }),
+  () => ({ ...workshopAt(here(), at(), go, layout) }),
 );
-/** Which of V0.2's apps an address of the shell leads to while that app is not on this device (shell/addresses.ts). */
+/** Which of V0.2's apps an address of the shell leads to while that app is not on this device (ctx.layout lead). */
 const v02AppAt = (address: string): string | undefined => {
-  const at = new URL(address, location.origin);
-  const lead = leadOf(
-    at,
-    (path) => pageAt(path) !== undefined,
-    (path) => device.ctx.get("ui")?.oldPath(path),
-    device.ctx.get("apps")?.list(),
-  );
+  const lead = layout.lead(address);
   return lead.kind === "app" ? lead.name : undefined;
 };
 /** The workshop. Opened from the address of an app that is not here (shell/pages.ts appComing), it goes back there once that app is installed. */
 const workshop = async (token: number): Promise<void> => {
   await workshopPage(token);
-  const wanted = cameForApp(openedFrom(history.state), v02AppAt, kit.has);
+  const wanted = cameForApp(at().from, v02AppAt, kit.has);
   if (wanted === undefined || token !== current) return;
   leave = device.ctx.on("apps/changed", () => {
     if (kit.has(wanted) && token === current) history.back();
@@ -1427,17 +1417,17 @@ const passportPage = slotPage(
   "passport.page",
   (box) => [box],
   false,
-  () => ({ ...passportAt(location) }),
+  () => ({ ...passportAt({ pathname: here(), hash: at().hash }) }),
 );
 // An invitation in the address is handed to the passport once (it holds it and turns to that city's page;
 // it signs nothing by itself). The address then is the passport's own, so going back does not hand it over again.
 const passport = async (token: number): Promise<void> => {
-  if (passportAt(location).invite) {
+  if (passportAt({ pathname: here(), hash: at().hash }).invite) {
     await device.ctx
       .get("passport")
-      ?.joinWith(`${here()}${location.hash}`)
+      ?.joinWith(`${here()}${at().hash}`)
       .catch((err: unknown) => device.ctx.logger("passport").warn(err));
-    history.replaceState(history.state, "", pathOut(PREFIX, "/passport"));
+    layout.go("/passport", { replace: true });
   }
   // The booklet is a view that came with pol (packages/ui/src/views/passport): the React layer draws it, with its own way home.
   const ui = device.ctx.get("ui");
@@ -1457,46 +1447,43 @@ const named =
   (title: () => string): Route<Draw>["title"] =>
   () =>
     title();
-const routes: Record<string, Route<Draw>> = {
-  "/": { draw: home, title: () => undefined },
-  "/me": { draw: me, title: named(() => tHall("身份")) },
-  "/notes": { draw: notes, title: named(() => tLog("日志")) },
-  "/new": { draw: create, title: named(() => tKernel("新建身份")) },
-  "/receive": { draw: receive, title: named(() => tKernel("登录")) },
-  "/give": { draw: give, title: named(() => tId("连接新设备")) },
-  "/receive/scan": { draw: receiveScan, title: named(() => tKernel("登录")) },
-  "/recover": { draw: recoverPage, title: named(() => tKernel("登录")) },
-  "/new/key": { draw: keyPage, title: named(() => tKernel("恢复密钥")) },
-  "/upgrade": { draw: upgradePage, title: named(() => tId("升级你的身份")) },
-  "/upgrade/key": { draw: upgradePage, title: named(() => tKernel("登录")) },
-  "/link": { draw: linkPage, title: named(() => tId("连接新设备")) },
-  "/login": { draw: loginPage, title: named(() => tKernel("登录")) },
-  "/settings": { draw: settings, title: named(() => tKiln("设置")) },
-  "/workshop": { draw: workshop, title: named(() => tKiln("工坊")) },
-  "/passport": { draw: passport, title: named(() => tPassport("护照")) },
-  "/push": { draw: push, title: named(() => tShell("出品")) },
-};
 /** The apps on this device; none with no apps service. */
 const installedApps = () => device.ctx.get("apps")?.list() ?? [];
-/** An installed app's own page, at its short name or its ID. */
-const appRoute: Route<Draw> = {
-  draw: appPage,
-  title: (path) => {
-    const shown = appAt(path, installedApps())?.app;
-    return shown ? titleOf(shown.name, shown.title) : tHall("应用");
-  },
+/** How each of the shell's pages is drawn, by the key it registers its addresses under (shell/own-pages.ts). */
+const draws: Readonly<Record<OwnPage, Draw>> = {
+  home,
+  me,
+  notes,
+  new: create,
+  receive,
+  give,
+  "receive-scan": receiveScan,
+  recover: recoverPage,
+  "new-key": keyPage,
+  upgrade: upgradePage,
+  "upgrade-key": upgradePage,
+  link: linkPage,
+  login: loginPage,
+  settings,
+  workshop,
+  passport,
+  push,
+  app: appPage,
+  "settings-section": settingsPage,
+  person: personPage,
 };
-/** Routes under a page's own address: an app's page in the workshop, an installed app's own page, a resident's page. */
-const prefixed: readonly (readonly [string, Route<Draw>])[] = [
-  ["/workshop/", routes["/workshop"] as Route<Draw>],
-  ["/passport/", routes["/passport"] as Route<Draw>],
-  ["/app/", appRoute],
-  ["/settings/", { draw: settingsPage, title: named(() => tKiln("设置")) }],
-  ["/@", { draw: personPage, title: (path) => `@${decodeURIComponent(path.slice(2).split("/")[0] ?? "")}` }],
-];
-/** The page at a path: one of the shell's, else the page of the installed app whose short name it starts with. */
-const pageAt = (path: string): Route<Draw> | undefined =>
-  pageFor<Route<Draw> | undefined>(path, routes, prefixed, undefined) ?? (appAt(path, installedApps()) ? appRoute : undefined);
+const pages = ownPages(installedApps);
+const routes = new Map<string, Route<Draw>>(pages.map((page) => [page.key, { draw: draws[page.key], title: page.title }]));
+/** An installed app's own page: at its ID, or at its short name, which the layout finds by itself. */
+const appRoute = routes.get("app") as Route<Draw>;
+// The shell's pages are registered with the layout by a plugin of their own: gone with it, as any page's are.
+await device.ctx.plugin({
+  name: "shell.pages",
+  inject: ["layout"],
+  apply(ctx: Context) {
+    for (const page of pages) ctx.layout.page(page);
+  },
+});
 
 /** What the pages for addresses that lead nowhere yet are lent (shell/pages.ts). */
 const kit: Kit = {
@@ -1538,25 +1525,16 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
   app.className = "";
   leave?.();
   leave = undefined;
-  // An address from before the paths (#/push) is the same page at its path (/push).
-  const old = legacyPath(location.hash);
-  if (old !== undefined) history.replaceState(history.state, "", pathOut(PREFIX, old));
-  // A V0.2 address (/events/…, /join/<city>#<key>, /kiln/…) is the same thing at pol's address, with its # kept;
-  // one that leads nowhere yet gets a page that says so (shell/addresses.ts, shell/pages.ts).
-  const lead = leadOf(
-    location,
-    (path) => pageAt(path) !== undefined,
-    (path) => device.ctx.get("ui")?.oldPath(path),
-    // With no apps service there is nothing to install from: the app's page says it is not here.
-    device.ctx.get("apps")?.list(),
-  );
-  if (lead.kind === "to") history.replaceState(history.state, "", pathOut(PREFIX, lead.address));
+  // The layout has the address as pol's already: an old #/ address, a V0.2 address, an app's ID where it is at its
+  // short name. One that leads nowhere yet gets a page that says so (shell/pages.ts).
+  const shown = at();
+  const lost = shown.missing;
   const page: Route<Draw> =
-    lead.kind === "app"
-      ? { draw: appComing(kit, lead.name, appTitle(lead.name)), title: named(() => appTitle(lead.name)) }
-      : lead.kind === "gone"
+    lost?.kind === "app"
+      ? { draw: appComing(kit, lost.name, appTitle(lost.name)), title: named(() => appTitle(lost.name)) }
+      : lost?.kind === "gone"
         ? { draw: gone(kit), title: named(() => tShell("旧版的地址")) }
-        : (pageAt(here()) ?? {
+        : ((shown.app !== null ? appRoute : routes.get(shown.activePanelId ?? "")) ?? {
             draw: missing(kit, here()),
             title: named(() => tShell("找不到这一页")),
           });
@@ -1575,30 +1553,15 @@ async function route({ moved, y }: { moved: boolean; y: number }): Promise<void>
     if (token === current) announcer.textContent = title;
   }, 100);
 }
-window.addEventListener("popstate", (event) => void route({ moved: true, y: scrollOf(event.state) }));
-// A link to a page of the shell, in the shell or in what an app draws, moves without loading the page again.
-document.addEventListener(
-  "click",
-  (event) => {
-    const link = (event.target as Element | null)?.closest?.("a[href]");
-    if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented) return;
-    const click = {
-      button: event.button,
-      modified: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
-      target: link.target,
-      download: link.hasAttribute("download"),
-    };
-    const href = new URL(link.href);
-    if (!keepsInShell(href, new URL(location.href), click)) return;
-    // A page of another city opens that city: the page loads again there (zumind 0157).
-    const named = cityInPath(href.pathname);
-    if (named && `/${href.pathname.split("/")[1]}` !== PREFIX) return;
-    event.preventDefault();
-    // What follows the # goes along: an invitation's key is there (shell/addresses.ts).
-    go(href.pathname + href.search + href.hash);
-  },
-  true,
-);
+// A move to another page (a link, go, the browser's back and forward: ctx.layout takes them) draws it; the address
+// replaced in place does not.
+let drawnMove = at().move;
+layout.panelInfo.subscribe(() => {
+  const now = at();
+  if (now.move === drawnMove) return;
+  drawnMove = now.move;
+  void route({ moved: now.moved, y: now.y });
+});
 void route({ moved: false, y: 0 });
 // The words changed (the language packs arrived with other words than this device kept, or the person picked another
 // language in 设置 → 语言): the page shown is drawn again in them, where it was scrolled to, with no reload.

@@ -11,6 +11,7 @@
 // The language is pinned as packages/ui/test/ui.test.tsx pins it, before the
 // modules that read it are loaded: here English first.
 
+import { backTitle } from "@pol/ui-layout/back";
 import { randomRotationSecret } from "@pol/zu";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { bootL10n } from "../../../packages/ui/src/v02/l10n/load.js";
@@ -22,7 +23,6 @@ import { givePanel } from "../src/identity/link-pages.ts";
 import { nameLine } from "../src/identity/me-name.ts";
 import { recoverForm } from "../src/identity/recover-page.ts";
 import { saveCard } from "../src/identity/save-card.ts";
-import { backTitle } from "../src/shell/back.ts";
 import { tileMarks } from "../src/shell/tiles.ts";
 
 vi.hoisted(() => {
