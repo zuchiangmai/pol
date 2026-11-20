@@ -348,6 +348,9 @@ export function carryMore(m: More): void {
   if (ctx.reading) {
     for (const type of HISTORY) {
       for (const r of open(ofType(corpus, type))) {
+        // A city's history is about that city: its founding is the city's id, the rest name it first. Another V0.2
+        // city's is not this one's.
+        if (type.startsWith("polis/") && r.id !== ctx.city && linkOf(r, 0) !== ctx.city) continue;
         const cut = new Set<string>();
         const kept = zuValue(bodyOf(r), cut);
         const body: ValueMap =
