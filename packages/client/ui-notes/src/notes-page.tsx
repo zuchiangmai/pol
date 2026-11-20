@@ -111,7 +111,7 @@ function Note({ note, t }: { readonly note: NoteRow; readonly t: T }): ReactNode
 
 /**
  * The word on a note written here that the city has not kept yet. Both words are on the page and the shell's
- * stylesheet shows the one that is true now (apps/web city.css: 未发送 while the city cannot be reached, 正在发送
+ * stylesheet shows the one that is true now (@pol/ui-city's city.css: 未发送 while the city cannot be reached, 正在发送
  * while it can). @pol/ui-kit/unsent draws the same, in source words only; this one says them in the person's.
  */
 function Unsent({ t }: { readonly t: T }): ReactNode {

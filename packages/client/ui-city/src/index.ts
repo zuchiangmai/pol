@@ -234,7 +234,7 @@ export class UiCityService extends Service {
     // The way to the city's host on the page's root (<html data-link>, and data-held while the queue is held: the
     // directory lacks the person's identity), for what only needs a style and is not rewritten yet: @pol/ui-kit's
     // Unsent (未发送 or 正在发送) and the buttons still marked `net` (app-kit's data trees, ui-identity), which say
-    // 要联网 while the city cannot be reached (apps/web city.css). The React parts read useLink. This goes once those
+    // 要联网 while the city cannot be reached (client/city.css). The React parts read useLink. This goes once those
     // read useLink too. Each write only when it changes something: sync/status comes many times a second.
     const linked = (): void => {
       if (typeof document === "undefined") return;

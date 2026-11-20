@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.6 — 2026-11-21
+
+- 一条记录等着什么（`.unsent`、`.unkept`）和还标 `net` 的按钮，照 `<html data-link>`、`data-held`（这个包管）怎么说，从 `apps/web/src/city.css` 搬进 `src/client/city.css` 开头的 `parts` 层；画它们的是部件库的 `Unsent`、日志、签名记录、数据树、`ui-identity` 和升级页。
+
 ## 0.1.5 — 2026-11-21
 
 - `city.css` 里说顶栏的样子在哪的注释改指 `@pol/ui-kit/page-bar.css`。

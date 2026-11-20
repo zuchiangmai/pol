@@ -18,7 +18,8 @@
     <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0C1117" media="(prefers-color-scheme: dark)" />
     <style>
-      /* The loading page (src/landing.ts, V0.2's): before any script, a sky and a sea, not a white page. */
+      /* The loading page (src/landing.ts, V0.2's): before any script, a sky and a sea, not a white page. It is the only
+         style here: the page's own come with the packages that draw it, after the scripts start. */
       #landing { position: fixed; inset: 0; z-index: 40; overflow: hidden; transition: opacity .35s;
         background: linear-gradient(#BCD6EA, #E3EDF2 30%, #F6F3EC 47%, #A9CBE0 47.2%, #A9CBE0); }
       @media (prefers-color-scheme: dark) {
@@ -27,11 +28,10 @@
       #landing.gone, #landing.landing-finale { pointer-events: none; }
       #landing.gone { opacity: 0; }
       #landing canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-      #landing p { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; }
+      #landing p { position: absolute; left: 0; right: 0; margin: 0; text-align: center; line-height: 1.6; font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; }
       .landing-line { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); font-size: 14px; letter-spacing: .12em; color: var(--landing-line, #14202B); opacity: .72; }
       @media (prefers-color-scheme: dark) { .landing-line { color: #E6EDF3; } }
     </style>
-    <link rel="stylesheet" href="/src/city.css" />
   </head>
   <body>
     <main id="app"></main>

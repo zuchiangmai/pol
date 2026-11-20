@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.4 — 2026-11-21
+
+- 便条上那个词的注释改指 `@pol/ui-city` 的 `city.css`。
+
 ## 0.1.3 — 2026-11-21
 
 - 日志一行一条的列表（`ul.records`）的样式搬进 `src/notes.css`，由 `notes-page.tsx` 引入，层叠层 `parts`；原来在 `apps/web` 的 `style.css`。
