@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.65 — 2026-11-21
+
+- 删掉旧约定 `views/echo`：回声的模型和它的类型在 `market/echo/src/model.ts`（P4）。
+
 ## 0.1.64 — 2026-11-21
 
 - 删掉旧约定 `views/health-desk`：健康服务台的模型和类型在 `market/health-desk/src/model.ts`（P4）。`views/health-backend`、`views/envelope` 留着，健康也用。

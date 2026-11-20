@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.88 — 2026-11-21
+
+- 删掉回声的旧视图 `views/echo/` 和它的三份测试：回声的界面在它自己的包里（`@pol-market/echo/client`）。
+
 ## 0.1.87 — 2026-11-21
 
 - 删掉健康服务台的旧视图 `views/health-desk`：健康服务台由 `@pol-market/health-desk/client` 照 dsh 式画（P4）。

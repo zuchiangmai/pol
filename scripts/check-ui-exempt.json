@@ -126,26 +126,6 @@
     "why": "策展的视图还没迁（P4 第二批）"
   },
   {
-    "file": "packages/ui/src/views/echo/",
-    "rule": "dangerous-html",
-    "why": "回声的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/echo/",
-    "rule": "dom-query",
-    "why": "回声的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/echo/",
-    "rule": "imperative-dom",
-    "why": "回声的视图还没迁（P4 第二批）"
-  },
-  {
-    "file": "packages/ui/src/views/echo/",
-    "rule": "old-tick",
-    "why": "回声的视图还没迁（P4 第二批）"
-  },
-  {
     "file": "packages/ui/src/views/embassy/",
     "rule": "dom-query",
     "why": "大使馆的视图还没迁（P4 第二批）"

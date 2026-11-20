@@ -1,7 +1,7 @@
 // The one set of made-up data 回声's screens are drawn with, before the view
-// was rewritten (V0.2's view, packages/ui/src/views/echo) and after
-// (src/client): each screen's HTML is kept in this folder (html.ts says in
-// what form), and the rewritten view must draw the same. Times are UTC; the
+// was rewritten (V0.2's view, which came with pol) and after (src/client):
+// each screen's HTML is kept in this folder (html.ts says in what form), as
+// V0.2's view drew it, and the rewritten view draws the same. Times are UTC; the
 // tests that draw these run with TZ=UTC, the clock at NOW and the source
 // words (zh-Hans).
 //
