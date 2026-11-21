@@ -373,3 +373,67 @@ test("while a queue goes out, an app that reads the city on every change of the 
   await town.refresh();
   expect(count("POST zu-diff") - diffs).toBe(3);
 });
+
+/** The person signs `n` posts at once (RecordClient.writeAll). */
+const writeAll = (keys: readonly string[]): Promise<Header[]> =>
+  r.granted([POST], (store) => store.writeAll(keys.map((key) => ({ type: POST, key, to: CITY, body: { text: key } }))));
+const keysOf = (n: number, from = 0): string[] => Array.from({ length: n }, (_, i) => `w${from + i}`);
+
+test("records signed at once are kept here in one write and told of once, and go to the host a batch in a request, waiting for no word", async () => {
+  r = await rig({ intercept: noting, sync: { deliverLimit: 10 } });
+  await r.device.store.query({ type: POST, to: CITY });
+  const seen = watching(r.device);
+  const signed = await writeAll(keysOf(25));
+  // Kept here at once, all of them, in one batch the watchers were told of once.
+  expect(seen.batches).toEqual([25]);
+  expect(await r.device.store.query({ type: POST, to: CITY })).toHaveLength(25);
+  // Each later than the one before, as the signer's own records are.
+  expect(signed.every((h, i) => i === 0 || BigInt(h.at) > BigInt(signed[i - 1]?.at ?? 0))).toBe(true);
+  await delivered();
+  // Three requests for 25 records, in the order they were signed.
+  const ids = signed.map(idOf);
+  expect(sent).toEqual([ids.slice(0, 10), ids.slice(10, 20), ids.slice(20)]);
+  expect(onHost(signed.map((header) => ({ header })))).toBe(25);
+});
+
+test("records signed at once that the host refuses are listed for the person; the others are kept", async () => {
+  r = await rig({ intercept: noting, accepts: (header) => header.key !== "w3" });
+  const refused: string[] = [];
+  r.device.on("sync/refused", (header) => void refused.push(header.key));
+  const signed = await writeAll(keysOf(6));
+  await delivered();
+  expect(refused).toEqual(["w3"]);
+  expect(r.device.sync.status().refused.map((x) => x.key)).toEqual(["w3"]);
+  expect(onHost(signed.map((header) => ({ header })))).toBe(5);
+});
+
+test("records signed at once with no network are all kept here, and go out in batches when the host is back", async () => {
+  r = await rig({ offline: true, intercept: noting, sync: { deliverLimit: 10 } });
+  await down();
+  const signed = await writeAll(keysOf(23));
+  expect(r.device.sync.status()).toMatchObject({ link: "down", pending: 23 });
+  expect(count("POST zu-recs")).toBe(0);
+  r.online(true);
+  await r.device.sync.now();
+  await delivered();
+  expect(sizes()).toEqual([10, 10, 3]);
+  expect(onHost(signed.map((header) => ({ header })))).toBe(23);
+});
+
+test("what counts only with the host's word, and two records of one path, are not signed at once", async () => {
+  r = await rig({ intercept: noting });
+  const confirmed = await r
+    .granted([POST], (store) => store.writeAll([{ type: POST, key: "a", to: CITY, body: { text: "a" }, confirmed: true }]))
+    .catch((err: RecordError) => err);
+  expect(confirmed).toMatchObject({ name: "RecordError", word: "bad" });
+  const twice = await r
+    .granted([POST], (store) =>
+      store.writeAll([
+        { type: POST, key: "a", to: CITY, body: { text: "1" } },
+        { type: POST, key: "a", to: CITY, body: { text: "2" } },
+      ]),
+    )
+    .catch((err: RecordError) => err);
+  expect(twice).toMatchObject({ name: "RecordError", word: "bad" });
+  expect(await r.device.store.query({ type: POST, to: CITY })).toEqual([]);
+});

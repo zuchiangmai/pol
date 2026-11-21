@@ -326,6 +326,46 @@ export class RecordClient extends Service implements AppFacing {
     return header;
   }
 
+  /**
+   * Signs several records as the calling app and keeps them here together: one write, and whoever watches is told
+   * once. Nothing waits for the host's word: they are queued, the sync delivers the queue in batches
+   * (specs/record.md "Delivering"), and a comparison of the sets they belong to (specs/sync.md) brings the host what
+   * it still lacks. What the host refuses afterwards is marked refused (`refused()`). For many records whose standing
+   * the host does not decide alone at once (the upgrade's records of V0.2, packages/upgrade): a record that counts
+   * only with the host's word (`confirmed`, a city's governance record) is written with `write`, and two records of
+   * one path are not given in one batch. Resolves once they are kept here; with no identity, fails as `write` does.
+   */
+  async writeAll(inputs: readonly WriteInput[]): Promise<Header[]> {
+    await this.opened;
+    if (inputs.length === 0) return [];
+    const paths = new Set<string>();
+    for (const input of inputs) {
+      if (input.confirmed === true || input.type === ROLE_TYPE)
+        throw new RecordError("bad", `a ${input.type} record that needs the host's word is written alone`);
+      const path = `${input.type}\u0000${input.key}`;
+      if (paths.has(path)) throw new RecordError("bad", `two records of ${input.type} ${input.key} in one batch`);
+      paths.add(path);
+    }
+    // Each is signed after the one before it: its `at` is above the one before, as the signer's own records' are.
+    const signed: Staged[] = [];
+    let floor: number | undefined;
+    for (const input of inputs) {
+      const at = input.at ?? (floor !== undefined && floor >= Date.now() ? floor + 1 : undefined);
+      const header = await this.sign(at === undefined ? input : { ...input, at }, input.body);
+      floor = Number(header.at);
+      signed.push(staged(header, input.body));
+    }
+    await this.keepAll(signed, [], "pending");
+    for (const s of signed) this.home.emit("store/written", s.header);
+    // Delivered as the protocol has it, in the background: the queue in batches, then the sets compared.
+    const tos = new Set(signed.map((s) => s.header.to));
+    for (const to of tos) {
+      const sync = this.syncFor(to, true);
+      if (to !== undefined) void sync?.now({ to }).catch((err: unknown) => this.home.logger("store").debug(err));
+    }
+    return signed.map((s) => s.header);
+  }
+
   /** Removes the person's own record at a path: signs a header with no body (specs/record.md), as the calling app. */
   async remove(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "confirmed">): Promise<Header> {
     const header = await this.sign(input, undefined);

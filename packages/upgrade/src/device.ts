@@ -79,6 +79,9 @@ declare module "cordis" {
 // ------------------------------------------------- V0.2's data in this browser
 
 const KEYRING = "sibian-os-keys";
+
+/** How many of a person's records of V0.2 are signed and kept in one go (RecordClient.writeAll). */
+const WRITE_BATCH = 200;
 const RECORDS = "sibian-os-";
 
 /** Opens an existing database, never making one; undefined when this origin has none of that name. */
@@ -261,6 +264,8 @@ export class UpgradeService extends Service {
   private readonly own: {
     readonly query: RecordClient["query"];
     readonly write: RecordClient["write"];
+    /** Signs many at once and keeps them here; the sync gives them to the host (RecordClient.writeAll). */
+    readonly writeAll: RecordClient["writeAll"];
     readonly did: () => string | undefined;
     /** The Zu key that signs on this device (ctx.keys). */
     readonly pub: () => string | undefined;
@@ -311,6 +316,7 @@ export class UpgradeService extends Service {
     this.own = {
       query: (q) => (ctx.store as RecordClient).query(q),
       write: (input) => (ctx.store as RecordClient).write(input),
+      writeAll: (inputs) => (ctx.store as RecordClient).writeAll(inputs),
       did: () => ctx.keys.did(),
       pub: () => ctx.keys.pub(),
       get: (path, options) => (ctx.get("link") as LinkService | undefined)?.request(path, {}, options),
@@ -952,6 +958,11 @@ export class UpgradeService extends Service {
     const seen = this.w.roleChanges;
     const office = gated.length > 0 ? await this.office(cityDid) : undefined;
     const turnedDown: { type: string; key: string; word: string }[] = [];
+    // The person's records of V0.2 are signed here together and given to the city as the protocol has it
+    // (RecordClient.writeAll: queued, delivered in batches, the sets compared), not one by one waiting for the host's
+    // word on each. What waits for an office, a setting someone may have made since, and a name (which the host takes
+    // only from a resident, and says so at once) go one by one, as before.
+    const plain: Conversion[] = [];
     for (const c of plan.done) {
       if (options.names === false && c.type === NAME_TYPE) continue;
       if (BY_OFFICE.has(c.type)) {
@@ -967,6 +978,10 @@ export class UpgradeService extends Service {
         same++;
         continue;
       }
+      if (c.type !== NAME_TYPE) {
+        plain.push(c);
+        continue;
+      }
       try {
         if (await this.put(c.type, c.key, c.to, c.body)) written++;
         else same++;
@@ -976,6 +991,23 @@ export class UpgradeService extends Service {
         if (word === undefined) throw err;
         turnedDown.push({ type: c.type, key: c.key, word });
       }
+    }
+    // What this person signed already, read once a type: a record whose body is the same is not signed again.
+    const signedBefore = new Map<string, string>();
+    for (const type of new Set(plain.map((c) => c.type))) {
+      for (const r of await this.own.query({ by: me, type })) {
+        if (r.header.body) signedBefore.set(`${type}\u0000${r.header.key}\u0000${r.header.to ?? ""}`, r.header.body.toString());
+      }
+    }
+    const fresh = plain.filter((c) => {
+      const had = signedBefore.get(`${c.type}\u0000${c.key}\u0000${c.to}`) === bodyCid(c.body).toString();
+      if (had) same++;
+      return !had;
+    });
+    for (let i = 0; i < fresh.length; i += WRITE_BATCH) {
+      const batch = fresh.slice(i, i + WRITE_BATCH);
+      await this.own.writeAll(batch.map((c) => ({ type: c.type, key: c.key, to: c.to, body: c.body })));
+      written += batch.length;
     }
     this.note(cityDid, gated, forOffice);
     // The city may have given the office back while this ran.

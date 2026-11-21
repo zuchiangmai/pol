@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.50 — 2026-11-21
+
+- 记录库加 `writeAll`：一次签多条，一次存下、通知一次，全部入队就返回，不逐条等主机的词；同步照协议成批送出（`zu-recs`，一次最多 `deliverLimit` 条），再比一次这些记录所在的集合（`zu-diff`）。只有主机说了才算数的和同一路径的两条不收。
+
 ## 0.3.49 — 2026-11-21
 
 - 删掉内核画 DOM 的 `renderView`、`redrawInto`（`src/render.ts`）：别人发布的应用的数据树由 `@pol/ui` 的 `TreeView` 画，最后一个用 DOM 画的是开发用的样稿页（已删）。`view.ts` 的 `checkView` 留着；`test/view.test.ts` 改成查 `checkView` 收什么、拒什么（点击、打字、文件这些行为的测试在 `@pol/ui` 的 `test/tree/`）。
