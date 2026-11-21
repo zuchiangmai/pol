@@ -26,7 +26,9 @@ export const KEY = "p256:CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk";
 
 /** This device made the identity and still holds the recovery key's only copy. */
 export const UNSAVED: Held = { did: DID, secret: SECRET, rotation: { curve: "p256", secret: ROTATION } };
-/** The recovery key was saved and checked here. */
+/** The recovery key was saved and filled back here, and this device keeps its copy (owner 2026-11-21). */
+export const KEPT: Held = { ...UNSAVED, saved: Date.UTC(2026, 10, 18), checked: Date.UTC(2026, 10, 18) };
+/** The recovery key was saved and checked here, and this device dropped its copy (before 2026-11-21). */
 export const SAVED: Held = { did: DID, secret: SECRET, saved: Date.UTC(2026, 10, 18) };
 /** Logged in from another device: this one never held the key. */
 export const ELSEWHERE: Held = { did: DID, secret: SECRET };

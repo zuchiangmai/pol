@@ -52,12 +52,13 @@ const flush = async (n = 10): Promise<void> => {
 };
 const never = <T,>(): Promise<T> => new Promise<T>(() => {});
 
-const personOf = (held: typeof data.UNSAVED | undefined, name: string | null = data.NAME): Person | undefined =>
+const personOf = (held: typeof data.UNSAVED | undefined, name: string | null = data.NAME, due = false): Person | undefined =>
   held && {
     did: held.did,
     name,
     publicKey: data.PUBLIC_KEY,
-    recovery: held.rotation ? "unsaved" : held.saved !== undefined ? "saved" : "elsewhere",
+    recovery: held.rotation ? (held.saved === undefined ? "unsaved" : "kept") : held.saved !== undefined ? "saved" : "elsewhere",
+    due,
   };
 
 /** The standard kit as the page has it here: this city, the page at a key, opened from the desktop's link; the city reached unless `down`. */
@@ -267,13 +268,14 @@ const me = (person: Person | undefined, state: RegistrationStatus["state"] = "re
   />
 );
 
-const card = (): ReactNode => (
+const card = (person = personOf(data.UNSAVED)): ReactNode => (
   <SaveCard
     {...kit("shell.home")}
     words={words}
-    usePerson={hookOf(personOf(data.UNSAVED))}
+    usePerson={hookOf(person)}
     recoveryKey={() => data.KEY}
     confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
+    later={async () => {}}
     t={t}
   />
 );
@@ -288,12 +290,11 @@ function section(person: Person | undefined, sub = "", refusal?: string, state: 
       usePerson={hookOf(person)}
       useRegistration={hookOf({ state })}
       need={() => {}}
-      recoveryKey={() => (person?.recovery === "unsaved" ? data.KEY : undefined)}
+      recoveryKey={() => (person?.recovery === "unsaved" || person?.recovery === "kept" ? data.KEY : undefined)}
       confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
       signOutRefusal={() => refusal}
       signOut={async () => undefined}
       copy={async () => true}
-      remember={() => {}}
       garden={() => {}}
       section="me"
       place="pane"
@@ -419,7 +420,15 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       },
       cardBox,
     ),
+  // Saved and kept here, and due: 确认恢复密钥 from the password manager, or 稍后.
+  "card-confirm": () => draw(card(personOf(data.KEPT, data.NAME, true)), undefined, cardBox),
+  "card-confirm-lost": () => draw(card(personOf(data.KEPT, data.NAME, true)), (box) => press(box, "未找到恢复密钥？"), cardBox),
   // 设置里的「身份」
+  "section-kept": () => draw(section(personOf(data.KEPT)), undefined, inner),
+  "section-kept-due": () => draw(section(personOf(data.KEPT, data.NAME, true)), undefined, inner),
+  "section-refused-kept": () =>
+    draw(section(personOf(data.KEPT), "", "退出前请先核对一次恢复密钥：退出后本机不再留着它"), (box) => press(box, "从本机退出…"), inner),
+  "section-key-kept": () => draw(section(personOf(data.KEPT), "key"), undefined, inner),
   section: () => draw(section(personOf(data.UNSAVED)), undefined, inner),
   "section-saved": () => draw(section(personOf(data.SAVED)), undefined, inner),
   "section-elsewhere": () => draw(section(personOf(data.ELSEWHERE)), undefined, inner),

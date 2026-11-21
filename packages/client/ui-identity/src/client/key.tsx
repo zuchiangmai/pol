@@ -1,8 +1,8 @@
 // 保存恢复密钥 (/new/key) in three screens, in the order of Signal's recovery
 // key (MessageBackupsKeyEducationScreen, MessageBackupsKeyRecordScreen, then
 // the key typed back): what it is and what losing it means, the key with the
-// ways to keep it, and the whole key filled back before this device lets its
-// copy go (person.ts confirm: a part of it does not confirm). Shown when this
+// ways to keep it, and the whole key filled back to show it was saved
+// (person.ts confirm: a part of it does not confirm; this device keeps its copy). Shown when this
 // device holds a recovery key it has not seen saved: right after 新建身份. A
 // device linked from another holds no recovery key, and one signed in with
 // the key has just used it, so neither comes here; the card over the desktop
@@ -16,6 +16,7 @@ import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } fro
 import type { Person, RecoveryCheck } from "../model.ts";
 import { NO_MATCH } from "../recovery.ts";
 import { type Chrome, IdentityPage } from "./page.tsx";
+import { KeyForm } from "./remember.tsx";
 
 export interface KeyFace extends Chrome {
   readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> };
@@ -114,20 +115,15 @@ function Record({
   const take = async (): Promise<void> => {
     setSaid((await copy(key)) ? words.kernel("已复制") : t("无法复制，请手动选择密钥。"));
   };
-  // 保存到密码管理器 sends a form with the DID and the key and moves on: a browser offers to save a password when a
-  // form holding one is sent and leaves the page (Safari, Chrome, Firefox, and the managers that fill them alike).
-  // Nothing on the page can tell whether the person saved it, so nothing says it was; the check after does.
-  const send = (event: FormEvent): void => {
-    event.preventDefault();
-    onNext();
-  };
+  // 保存到密码管理器 asks the browser to keep the key (remember.tsx: Chrome is asked outright, Safari is sent the
+  // form) and moves on. Nothing on the page can tell whether the person saved it, so nothing says it was; the check
+  // after does.
   return (
     <div className="id-stack">
-      <form className="id-stack" onSubmit={send}>
+      <KeyForm className="id-stack" account={account} password={key} onSent={onNext}>
         <h2>{t("保存你的恢复密钥")}</h2>
         <p className="muted">{t("这是恢复身份时所需的密钥，请保存在安全的地方。")}</p>
         <p className="muted">{t("账号 {account}", { account })}</p>
-        <Credential account={account} password={key} />
         <p className="id-key">{key}</p>
         <button className="btn" type="button" onClick={() => void take()}>
           {t("复制到剪贴板")}
@@ -141,7 +137,7 @@ function Record({
         <button className="btn primary" type="button" onClick={onNext}>
           {words.kernel("下一步")}
         </button>
-      </form>
+      </KeyForm>
     </div>
   );
 }

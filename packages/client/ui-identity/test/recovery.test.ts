@@ -21,6 +21,8 @@ import {
 } from "@pol/zu";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import {
+  CHECK_FIRST,
+  CHECK_FRESH,
   NO_MATCH,
   NOT_SAVED,
   type Rotation,
@@ -67,6 +69,12 @@ test("退出 is refused in the step that forgets while the recovery key is only 
   expect(forgotten).toBe(0);
   expect(signOutRefusal({})).toBeUndefined();
   expect(await signOut({}, forget)).toBeUndefined();
+  expect(forgotten).toBe(1);
+  // Saved and kept here too: refused until it was filled back in the last ten minutes, as this copy goes with it.
+  expect(signOutRefusal({ rotation, saved: 1000 }, 2000)).toBe(CHECK_FIRST);
+  expect(signOutRefusal({ rotation, saved: 1000, checked: 1000 }, 1000 + CHECK_FRESH)).toBeUndefined();
+  expect(signOutRefusal({ rotation, saved: 1000, checked: 1000 }, 1001 + CHECK_FRESH)).toBe(CHECK_FIRST);
+  expect(await signOut({ rotation, saved: 1000 }, forget, 2000)).toBe(CHECK_FIRST);
   expect(forgotten).toBe(1);
 });
 

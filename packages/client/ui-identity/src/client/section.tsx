@@ -2,11 +2,12 @@
 // connecting a new device, their identity number and public key, and signing
 // out. It fills the place 设置 leaves, hall.section, before 服务, as V0.2's
 // identity app did. The page never sees the signing key, and sees the
-// recovery key only while it is unsaved (zumind 0121). The person keeps one
-// key, the recovery key; the password manager is where it is kept, so saving
-// it there is the one button of its page. The browser offers to save a
-// username (the identity number) and a password (the key) sent in a form; the
-// key is then filled back once to check, and the device drops its copy. Words
+// recovery key only while this device keeps it (zumind 0121). The person keeps
+// one key, the recovery key; the password manager is where it is kept, so
+// saving it there is the one button of its page (remember.tsx asks Chrome and
+// Safari alike). The key is then filled back once to check. The device that
+// made the identity keeps its copy, to show again (owner 2026-11-21: people
+// forget it); signing out takes it, so the key is filled back first. Words
 // after Apple's settings: one primary button, a line under a group only where
 // a consequence is not plain; everything shown at once, nothing to unfold.
 // While the directory lacks the identity on this device, a row under the
@@ -18,6 +19,7 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { Person, RecoveryCheck, RecoveryState } from "../model.ts";
 import type { Net, NetHooks } from "./page.tsx";
+import { KeyForm } from "./remember.tsx";
 import "./section.css";
 
 export interface SectionFace extends Net {
@@ -29,8 +31,6 @@ export interface SectionFace extends Net {
   /** Signs out of this device; the reason when it is refused. */
   readonly signOut: () => Promise<string | undefined>;
   readonly copy: (text: string) => Promise<boolean>;
-  /** Asks the browser to keep the key in its password manager, where it has a way to be asked. */
-  readonly remember: (account: string, key: string, name: string | null) => void;
   /** 花园, where the name and the card are written. */
   readonly garden: () => void;
 }
@@ -57,19 +57,22 @@ export function IdentitySection(props: SectionProps): ReactNode {
   if (section !== "me" || place !== "pane") return null;
   if (!person) return <p className="meta">{t("这台设备上还没有身份。")}</p>;
   const base = `${home}/me`;
-  if (sub === "key/check" && person.recovery === "unsaved") return <CheckPage {...props} person={person} base={base} />;
+  if (sub === "key/check" && (person.recovery === "unsaved" || person.recovery === "kept"))
+    return <CheckPage {...props} person={person} base={base} />;
   if (sub === "key" || sub === "key/check") return <RecoveryPage {...props} person={person} base={base} />;
   return <Overview {...props} person={person} base={base} />;
 }
 
 type Inner = SectionProps & { readonly person: Person; readonly base: string };
 
-const stateOf = (s: RecoveryState, t: T): { readonly text: string; readonly warn: boolean } =>
+const stateOf = (s: RecoveryState, due: boolean, t: T): { readonly text: string; readonly warn: boolean } =>
   s === "unsaved"
     ? { text: t("未保存"), warn: true }
-    : s === "saved"
-      ? { text: t("已保存"), warn: false }
-      : { text: t("不在本机"), warn: false };
+    : due
+      ? { text: t("请确认"), warn: true }
+      : s === "saved" || s === "kept"
+        ? { text: t("已保存"), warn: false }
+        : { text: t("不在本机"), warn: false };
 
 const Go = (): ReactNode => (
   <i className="hl-go" aria-hidden="true">
@@ -81,7 +84,7 @@ function Overview({ person, base, signOutRefusal, signOut, copy, garden, toast, 
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const [leaving, setLeaving] = useState(false);
   const [said, setSaid] = useState("");
-  const state = stateOf(person.recovery, t);
+  const state = stateOf(person.recovery, person.due, t);
   const leave = async (): Promise<void> => {
     const why = signOutRefusal();
     if (why !== undefined) return setSaid(why);
@@ -164,6 +167,11 @@ function Overview({ person, base, signOutRefusal, signOut, copy, garden, toast, 
         </li>
       </ul>
       {said ? <p className="hl-foot me-warn">{said}</p> : null}
+      {said && person.recovery === "kept" ? (
+        <a className="btn me-wide" href={`${base}/key/check`}>
+          {t("核对恢复密钥")}
+        </a>
+      ) : null}
     </div>
   );
 }
@@ -211,61 +219,40 @@ function Status({ title, line, tone }: { title: string; line: string; tone: "ok"
   );
 }
 
-function RecoveryPage({ person, base, recoveryKey, remember, go, t }: Inner): ReactNode {
+function RecoveryPage({ person, base, recoveryKey, go, t }: Inner): ReactNode {
   const [shown, setShown] = useState(false);
   if (person.recovery === "saved")
     return <Status tone="ok" title={t("已保存到密码管理器")} line={t("本机已删除副本。换设备时，在登录页填入。")} />;
   if (person.recovery === "elsewhere")
     return <Status tone="plain" title={t("本机不保留恢复密钥")} line={t("换设备时，从你的密码管理器里填入。")} />;
   const key = recoveryKey() ?? "";
-  const save = (event: FormEvent): void => {
-    event.preventDefault();
-    remember(person.did, key, person.name);
-    go(`${base}/key/check`);
-  };
+  const kept = person.recovery === "kept";
   return (
     <div className="me-sec">
-      <Status tone="warn" title={t("还没保存")} line={t("换设备或设备丢失时，用它找回身份。")} />
+      {kept ? (
+        <Status tone="ok" title={t("已保存")} line={t("本机也留着一份，忘了可以在这里再看、再存。")} />
+      ) : (
+        <Status tone="warn" title={t("还没保存")} line={t("换设备或设备丢失时，用它找回身份。")} />
+      )}
       {shown ? (
         <p className="me-keytext">
           <code>{key}</code>
         </p>
       ) : null}
-      <form className="me-save" onSubmit={save} autoComplete="on">
-        <input
-          className="me-hidden"
-          type="text"
-          name="username"
-          autoComplete="username"
-          value={person.did}
-          readOnly
-          tabIndex={-1}
-          aria-hidden="true"
-        />
-        <input
-          className="me-hidden"
-          type="password"
-          name="password"
-          autoComplete="new-password"
-          value={key}
-          readOnly
-          tabIndex={-1}
-          aria-hidden="true"
-        />
-        <p className="hl-foot">{t("存好并核对后，本机会删除这份副本。")}</p>
+      <KeyForm className="me-save" account={person.did} password={key} name={person.name} onSent={() => go(`${base}/key/check`)}>
+        <p className="hl-foot">{kept ? t("存好后，可以从密码管理器填入核对一次。") : t("存好后，从密码管理器填入核对一次。")}</p>
         <button type="submit" className="btn primary me-wide">
           {t("存到密码管理器")}
         </button>
-        {shown ? (
-          <a className="btn me-wide" href={`${base}/key/check`}>
-            {t("我已抄下，去核对")}
-          </a>
-        ) : (
+        {shown ? null : (
           <button type="button" className="btn me-wide" onClick={() => setShown(true)}>
             {t("显示恢复密钥")}
           </button>
         )}
-      </form>
+        <a className="btn me-wide" href={`${base}/key/check`}>
+          {t("核对恢复密钥")}
+        </a>
+      </KeyForm>
     </div>
   );
 }

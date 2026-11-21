@@ -157,11 +157,12 @@ test("a new identity: registered, named in the city, its recovery key saved; the
   expect(await new DidResolver({ directory, refreshMs: 0, ttlMs: 0 }).isCurrentKey(did, person?.publicKey as string)).toBe(true);
   expect(ctx.get("keys")?.did()).toBe(did);
   expect(await ctx.get("garden")?.find("lin")).toBe(did);
-  // The recovery key, saved and filled back whole: the device drops its copy and goes to its desktop.
+  // The recovery key, saved and filled back whole: the device keeps its copy (owner 2026-11-21) and goes to its desktop.
   const key = me.person.recoveryKey() as string;
   expect(await me.person.confirm(key.slice(-6))).toBe("no-match");
   expect(await me.person.confirm(key)).toBe("saved");
-  expect(me.person.recoveryKey()).toBeUndefined();
+  expect(me.person.recoveryKey()).toBe(key);
+  expect(me.person.person.getSnapshot()).toMatchObject({ recovery: "kept", due: false });
   ctx.layout.go("/");
   expect(ctx.layout.panelInfo.getSnapshot().activePanelId).toBe("shell.home");
   // A second handle is not this city's to give twice.

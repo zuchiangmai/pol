@@ -63,18 +63,51 @@ export function typedBack(typed: string, rotation: Rotation): boolean {
   return typed.replace(/\s+/g, "") === recoveryText(rotation);
 }
 
-/** Why this device must not sign out now; undefined when it may. */
-export function signOutRefusal(held: Pick<Held, "rotation">): string | undefined {
-  return held.rotation ? tKernel(NOT_SAVED) : undefined;
+/** Signing out takes the device's copy of the key with it: it is filled back first, within this long before. */
+export const CHECK_FRESH = 10 * 60_000;
+/** Said when the key is kept here, saved, and has not been filled back just now. */
+export const CHECK_FIRST = "退出前请先核对一次恢复密钥：退出后本机不再留着它";
+
+const DAY = 86_400_000;
+/** V0.2's rhythm (save-remind.tsx, #492): two weeks after it was saved, then every half year; 稍后 waits a week. */
+export const FIRST_CHECK = 14 * DAY;
+export const CHECK_EVERY = 182 * DAY;
+export const LATER = 7 * DAY;
+
+/**
+ * When the person is next asked to fill the kept key back, to show it is still where they saved it (owner
+ * 2026-11-21: people forget it): two weeks after it was first filled back, then half a year after each time, and
+ * never sooner than a week after 稍后. Undefined when this device does not keep it, or it is not saved yet.
+ */
+export function nextCheck(held: Pick<Held, "rotation" | "saved" | "checked" | "later">): number | undefined {
+  if (!held.rotation || held.saved === undefined) return undefined;
+  const last = held.checked ?? held.saved;
+  const due = last + (last > held.saved ? CHECK_EVERY : FIRST_CHECK);
+  return held.later === undefined ? due : Math.max(due, held.later + LATER);
+}
+
+/**
+ * Why this device must not sign out now; undefined when it may. While the key is only here, V0.2's sentence; while
+ * it is kept here too, signing out drops this copy, so the person fills it back first (within CHECK_FRESH).
+ */
+export function signOutRefusal(held: Pick<Held, "rotation" | "saved" | "checked">, now = Date.now()): string | undefined {
+  if (!held.rotation) return undefined;
+  if (held.saved === undefined) return tKernel(NOT_SAVED);
+  return held.checked !== undefined && now - held.checked <= CHECK_FRESH ? undefined : tId(CHECK_FIRST);
 }
 
 /**
  * Signs out: the keys leave this device. Refused, with V0.2's sentence, while
- * the recovery key is still only here: the refusal is made here, in the step
- * that forgets, not by a hidden button.
+ * the recovery key is still only here, and until it is filled back while a
+ * copy is kept here: the refusal is made here, in the step that forgets, not
+ * by a hidden button.
  */
-export async function signOut(held: Pick<Held, "rotation">, forget: () => Promise<void>): Promise<string | undefined> {
-  const why = signOutRefusal(held);
+export async function signOut(
+  held: Pick<Held, "rotation" | "saved" | "checked">,
+  forget: () => Promise<void>,
+  now = Date.now(),
+): Promise<string | undefined> {
+  const why = signOutRefusal(held, now);
   if (why !== undefined) return why;
   await forget();
   return undefined;

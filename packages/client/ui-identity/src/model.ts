@@ -17,10 +17,11 @@ export interface IdentityConfig {
 /**
  * Where the recovery key is, as this device knows it:
  * - "unsaved": this device made the identity and still keeps the key's only copy;
- * - "saved": it was saved and checked here, and this device dropped its copy;
+ * - "kept": it was saved and filled back here, and this device keeps a copy too, to show it again (owner 2026-11-21);
+ * - "saved": it was saved and checked here, and this device dropped its copy (before 2026-11-21);
  * - "elsewhere": this device never had it (it was logged in from another device).
  */
-export type RecoveryState = "unsaved" | "saved" | "elsewhere";
+export type RecoveryState = "unsaved" | "kept" | "saved" | "elsewhere";
 
 /** What checking a recovery key typed or filled back came to. */
 export type RecoveryCheck = "saved" | "empty" | "no-match";
@@ -33,6 +34,8 @@ export interface Person {
   /** The signing key's public half, as a multikey. */
   readonly publicKey: string;
   readonly recovery: RecoveryState;
+  /** Kept here and time to fill it back once, to show it is still where it was saved (recovery.ts nextCheck). */
+  readonly due: boolean;
 }
 
 /** Whether a handle can be taken: its form is not one, someone else holds it, it is free; the city cannot be asked. */

@@ -5201,9 +5201,7 @@
   "0a03f9chy18": "This device doesn’t keep the recovery key",
   "0k3vi78gllp": "Use it to get your identity back on a new device, or if you lose this one.",
   "1ha5a3a7vn1": "Not saved yet",
-  "1tn7x8pm4bn": "Once it’s saved and checked, this device deletes its copy.",
   "17fqdmig4ql": "Save to Password Manager",
-  "1r2qodgacxj": "I’ve written it down — check it",
   "1u29palhc62": "Show Recovery Key",
   "14mdtmvt3h4": "The recovery key doesn’t match",
   "1cp3ujakvu1": "Fill in the recovery key",
@@ -5257,7 +5255,13 @@
   "2bbelp3zdye": "Continue",
   "1lk03kcp537": "I have a recovery key from the old version",
   "1yadrflcgrz": "Move your identity over from the old version",
-  "2eeicfmxjla": "Close"
+  "2eeicfmxjla": "Close",
+  "02qzuzxlaay": "Please confirm",
+  "176su0ue4lu": "This device keeps a copy too. If you forget it, you can see it and save it again here.",
+  "0jz1b09cas4": "Once it’s saved, you can fill it in from your password manager to check it.",
+  "1hjlx8351xk": "Once it’s saved, fill it in from your password manager to check it.",
+  "134ukgfqeat": "Check your recovery key",
+  "1e9kbfpmulm": "Check your recovery key before you sign out: this device won’t keep it after you do"
  },
  "pol-passport": {
   "0zf750b83uw": "This code has expired.",

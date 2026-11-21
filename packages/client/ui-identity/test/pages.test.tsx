@@ -34,7 +34,7 @@ const { IdentitySection } = await import("../src/client/section.tsx");
 const t = domain("pol-identity");
 const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
 const KEY = recoveryText({ curve: "p256", secret: randomRotationSecret("p256") });
-const unsaved: Person = { did: DID, name: "lin", publicKey: "z6Mk", recovery: "unsaved" };
+const unsaved: Person = { did: DID, name: "lin", publicKey: "z6Mk", recovery: "unsaved", due: false };
 /** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
 const words = {
   kernel: domain("kernel"),
@@ -80,24 +80,56 @@ const fill = (root: ParentNode, selector: string, value: string): void => {
   (root.querySelector(selector) as HTMLInputElement).value = value;
 };
 
-/** A device holding the key until it is typed back whole (person.ts confirm, without the keys). */
+/** A device keeping the key, saved once it is typed back whole (person.ts confirm, without the keys). */
 function keeping() {
-  let held: string | undefined = KEY;
+  let saved = 0;
+  let later = 0;
   const typed: string[] = [];
   return {
     typed,
-    held: () => held,
-    recoveryKey: () => held,
+    saved: () => saved,
+    later: () => later,
+    recoveryKey: () => KEY,
     confirm: async (text: string): Promise<RecoveryCheck> => {
       typed.push(text);
-      if (held === undefined) return "saved";
       if (text.trim() === "") return "empty";
-      if (text.replace(/\s+/g, "") !== held) return "no-match";
-      held = undefined;
+      if (text.replace(/\s+/g, "") !== KEY) return "no-match";
+      saved++;
       return "saved";
     },
+    putOff: async (): Promise<void> => void later++,
   };
 }
+
+/** Chrome's way to be asked to keep a password (remember.tsx), for as long as `run` takes; what it was asked. */
+async function inChrome(run: () => Promise<void>): Promise<{ id: string; password: string; name?: string }[]> {
+  const asked: { id: string; password: string; name?: string }[] = [];
+  class PasswordCredential {
+    readonly data: { id: string; password: string; name?: string };
+    constructor(data: { id: string; password: string; name?: string }) {
+      this.data = data;
+    }
+  }
+  const store = async (c: PasswordCredential) => void asked.push(c.data);
+  Object.assign(globalThis, { PasswordCredential });
+  Object.defineProperty(navigator, "credentials", { value: { store }, configurable: true });
+  try {
+    await run();
+  } finally {
+    delete (globalThis as { PasswordCredential?: unknown }).PasswordCredential;
+    delete (navigator as { credentials?: unknown }).credentials;
+  }
+  return asked;
+}
+
+/** Presses a form's submit button as a person does: whether the page kept the form from being sent. */
+const send = async (form: HTMLFormElement): Promise<boolean> => {
+  const event = new Event("submit", { bubbles: true, cancelable: true });
+  await act(async () => void form.dispatchEvent(event));
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 400))));
+  await flush();
+  return event.defaultPrevented;
+};
 
 test("保存恢复密钥: what it is, then the key under the person's DID, then the whole key back; only the right key ends it", async () => {
   const device = keeping();
@@ -123,12 +155,18 @@ test("保存恢复密钥: what it is, then the key under the person's DID, then 
   await press(box, "查看恢复密钥");
   expect(box.querySelector(".id-key")?.textContent).toBe(KEY);
   expect(box.textContent).toContain(`账号 ${DID}`);
-  // What a password manager saves from: the DID and the key in the form that is sent; sending it moves on, and
-  // nothing says it was saved.
+  // What a password manager saves from: the DID and the key, in fields it reads (not read-only). Safari has no way to
+  // be asked: the form really goes, to about:blank in its own hidden frame, so the page stays; then the next step,
+  // and nothing says it was saved.
   const form = box.querySelector("form") as HTMLFormElement;
   expect((form.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(DID);
-  expect((form.querySelector('input[type="password"][autocomplete="new-password"]') as HTMLInputElement).value).toBe(KEY);
-  await submit(box);
+  const pw = form.querySelector('input[type="password"][autocomplete="new-password"]') as HTMLInputElement;
+  expect(pw.value).toBe(KEY);
+  expect(pw.readOnly).toBe(false);
+  expect(form.method).toBe("post");
+  expect(form.getAttribute("action")).toBe("about:blank");
+  expect(form.querySelector(`iframe[name="${form.target}"]`)).not.toBeNull();
+  expect(await send(form)).toBe(false);
   expect(box.textContent).toContain("确认你的恢复密钥");
   expect(box.textContent).not.toContain("已保存到密码管理器");
 
@@ -146,7 +184,34 @@ test("保存恢复密钥: what it is, then the key under the person's DID, then 
   fill(box, check, ` ${KEY.slice(0, 20)}\n${KEY.slice(20)} `);
   await submit(box);
   expect(done).toBe(1);
-  expect(device.held()).toBeUndefined();
+  expect(device.saved()).toBe(1);
+});
+
+test("保存到密码管理器 in Chrome asks the browser outright to keep the key under the DID, and the form does not go", async () => {
+  const device = keeping();
+  let sent: boolean | undefined;
+  const asked = await inChrome(async () => {
+    const box = await draw(
+      <KeyPage
+        {...standardKit()}
+        {...chrome}
+        sub=""
+        usePerson={hookOf(unsaved)}
+        useReady={hookOf(true)}
+        recoveryKey={device.recoveryKey}
+        confirm={device.confirm}
+        done={() => {}}
+        copy={async () => true}
+        paste={async () => undefined}
+        t={t}
+      />,
+    );
+    await press(box, "查看恢复密钥");
+    sent = !(await send(box.querySelector("form") as HTMLFormElement));
+    expect(box.textContent).toContain("确认你的恢复密钥");
+  });
+  expect(asked).toEqual([{ id: DID, password: KEY }]);
+  expect(sent).toBe(false);
 });
 
 test("a device that no longer holds the key goes straight on from the first screen", async () => {
@@ -180,14 +245,16 @@ const card = (device: ReturnType<typeof keeping>, page = "shell.home", person: P
       usePerson={hookOf(person)}
       recoveryKey={device.recoveryKey}
       confirm={device.confirm}
+      later={device.putOff}
       t={t}
     />
   );
 };
 
-test("the card over the desktop: 我已保存 lets the key go only when it is typed back whole; not on another page, not once saved", async () => {
+test("the card over the desktop: 我已保存 counts the key saved only when it is typed back whole; not on another page, not once saved", async () => {
   expect((await draw(card(keeping(), "shell.notes"))).querySelector(".save-remind")).toBeNull();
   expect((await draw(card(keeping(), "shell.home", { ...unsaved, recovery: "saved" }))).querySelector(".save-remind")).toBeNull();
+  expect((await draw(card(keeping(), "shell.home", { ...unsaved, recovery: "kept" }))).querySelector(".save-remind")).toBeNull();
 
   const device = keeping();
   const box = await draw(card(device));
@@ -196,24 +263,60 @@ test("the card over the desktop: 我已保存 lets the key go only when it is ty
   expect(box.textContent).toContain(KEY);
   expect(box.textContent).toContain(DID);
   await press(box, "我已保存");
-  const form = box.querySelector("form") as HTMLFormElement;
+  const form = box.querySelector("form.id-back") as HTMLFormElement;
   expect(form.hidden).toBe(false);
   expect((form.querySelector('input[type="password"]') as HTMLInputElement).placeholder).toBe("粘贴或输入完整的恢复密钥");
   for (const wrong of ["abcdef", KEY.slice(-6)]) {
-    fill(box, 'input[type="password"]', wrong);
-    await submit(box);
+    fill(box, 'input[autocomplete="current-password"]', wrong);
+    await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await flush();
     expect(box.textContent).toContain("恢复密钥不匹配");
   }
-  expect(device.held()).toBe(KEY);
-  fill(box, 'input[type="password"]', ` ${KEY}\n`);
-  await submit(box);
-  expect(device.held()).toBeUndefined();
+  expect(device.saved()).toBe(0);
+  fill(box, 'input[autocomplete="current-password"]', ` ${KEY}\n`);
+  await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await flush();
+  expect(device.saved()).toBe(1);
   // 未找到恢复密钥？ is a way back to the key, shown again.
   const again = await draw(card(keeping()));
   await press(again, "我已保存");
   await press(again, "未找到恢复密钥？");
   expect(again.textContent).toContain(KEY);
-  expect((again.querySelector("form") as HTMLFormElement).hidden).toBe(true);
+  expect((again.querySelector("form.id-back") as HTMLFormElement).hidden).toBe(true);
+  // 存到密码管理器 on the card asks Chrome too, under the DID and the person's name.
+  const asked = await inChrome(async () => {
+    const box3 = await draw(card(keeping()));
+    await send(box3.querySelector("form") as HTMLFormElement);
+    expect((box3.querySelector("form.id-back") as HTMLFormElement).hidden).toBe(false);
+  });
+  expect(asked).toEqual([{ id: DID, password: KEY, name: "lin" }]);
+});
+
+test("once saved and kept here, the card comes back when it is due: 确认恢复密钥 from the password manager, or 稍后", async () => {
+  const due: Person = { ...unsaved, recovery: "kept", due: true };
+  const device = keeping();
+  const box = await draw(card(device, "shell.home", due));
+  expect(box.textContent).toContain("确认恢复密钥");
+  expect(box.textContent).toContain("从密码管理器填入，确认仍可取用");
+  expect(box.textContent).not.toContain(KEY);
+  const form = box.querySelector("form.id-back") as HTMLFormElement;
+  expect(form.hidden).toBe(false);
+  // The field a password manager fills: the DID as the username, the key as the password.
+  expect((form.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(DID);
+  fill(box, 'input[autocomplete="current-password"]', KEY.slice(-6));
+  await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await flush();
+  expect(box.textContent).toContain("恢复密钥不匹配");
+  fill(box, 'input[autocomplete="current-password"]', KEY);
+  await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await flush();
+  expect(device.saved()).toBe(1);
+  await press(box, "稍后");
+  expect(device.later()).toBe(1);
+  // 未找到恢复密钥？ shows the key kept here, and the way to save it again.
+  await press(box, "未找到恢复密钥？");
+  expect(box.textContent).toContain(KEY);
+  expect([...box.querySelectorAll("button")].map((b) => b.textContent)).toContain("存到密码管理器");
 });
 
 test("新建身份 asks the city whether the handle is free, makes it only then, and says why it was not made", async () => {
@@ -333,7 +436,6 @@ test("设置's 身份 says PLC 注册 · 未注册 only while the directory lack
       signOutRefusal={() => undefined}
       signOut={async () => undefined}
       copy={async () => true}
-      remember={() => {}}
       garden={() => {}}
       section="me"
       place="pane"
@@ -349,4 +451,48 @@ test("设置's 身份 says PLC 注册 · 未注册 only while the directory lack
   expect(row?.textContent).toBe("PLC 注册未注册›");
   act(() => row?.click());
   expect(need).toHaveBeenCalledTimes(1);
+});
+
+test("设置's 恢复密钥 on the device that keeps it: 已保存, shown and saved again at will; 退出 asks for it first", async () => {
+  const kept: Person = { ...unsaved, recovery: "kept" };
+  const went: string[] = [];
+  const page = (sub: string, refusal?: string): ReactNode => (
+    <IdentitySection
+      {...standardKit({ go: (to: string) => void went.push(to) })}
+      usePerson={hookOf(kept)}
+      useRegistration={hookOf({ state: "registered" as const })}
+      need={() => {}}
+      recoveryKey={() => KEY}
+      confirm={async () => "saved"}
+      signOutRefusal={() => refusal}
+      signOut={async () => refusal}
+      copy={async () => true}
+      garden={() => {}}
+      section="me"
+      place="pane"
+      sub={sub}
+      home="/settings/hall"
+      t={t}
+    />
+  );
+  const key = await draw(page("key"));
+  expect(key.textContent).toContain("已保存");
+  expect(key.textContent).toContain("本机也留着一份，忘了可以在这里再看、再存。");
+  expect(key.textContent).not.toContain(KEY);
+  await press(key, "显示恢复密钥");
+  expect(key.textContent).toContain(KEY);
+  const asked = await inChrome(async () => {
+    await send(key.querySelector("form") as HTMLFormElement);
+  });
+  expect(asked).toEqual([{ id: DID, password: KEY, name: "lin" }]);
+  expect(went).toEqual(["/settings/hall/me/key/check"]);
+  // The check is open to a kept key too.
+  const check = await draw(page("key/check"));
+  expect(check.textContent).toContain("从密码管理器填入刚存的恢复密钥。");
+  // 退出: refused until it is filled back, with the way to do so.
+  const overview = await draw(page("", "退出前请先核对一次恢复密钥：退出后本机不再留着它"));
+  expect(overview.textContent).toContain("已保存");
+  await press(overview, "从本机退出…");
+  expect(overview.textContent).toContain("退出前请先核对一次恢复密钥：退出后本机不再留着它");
+  expect(overview.querySelector('a[href="/settings/hall/me/key/check"]')?.textContent).toBe("核对恢复密钥");
 });

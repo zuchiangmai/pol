@@ -118,15 +118,6 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   };
 }
 
-/** Where the browser has a way to be asked (Chrome), it is asked to keep the key; elsewhere the form leaving the page tells it. */
-function remember(account: string, key: string, person: string | null): void {
-  const Credential = (globalThis as { PasswordCredential?: new (data: { id: string; password: string; name?: string }) => Credential })
-    .PasswordCredential;
-  if (!Credential) return;
-  const data = person ? { id: account, password: key, name: person } : { id: account, password: key };
-  void navigator.credentials?.store(new Credential(data)).catch(() => undefined);
-}
-
 /** What the city is called on a home screen (index.html's apple-mobile-web-app-title). */
 const appName = (): string | undefined =>
   globalThis.document?.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") || undefined;
@@ -353,7 +344,13 @@ function register(ctx: Context): void {
     ctx.slots.register({ name: "shell.overlay", id: "identity.me", locale, inject: () => meFace }, MeSheet),
   );
   // The card over the desktop: the desktop leaves it to this row (ui-desk).
-  const card: SaveCardFace = { hooks: { person: person.person }, recoveryKey: person.recoveryKey, confirm: person.confirm, words };
+  const card: SaveCardFace = {
+    hooks: { person: person.person },
+    recoveryKey: person.recoveryKey,
+    confirm: person.confirm,
+    later: person.later,
+    words,
+  };
   ctx.slots.inject("shell.overlay", () =>
     ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card }, SaveCard),
   );
@@ -370,7 +367,6 @@ function register(ctx: Context): void {
     signOutRefusal: person.signOutRefusal,
     signOut: person.signOut,
     copy,
-    remember,
     garden: () => layout.go(layout.addressOf("garden")),
   };
   const slots = ctx.slots as unknown as HallSection;
