@@ -1,7 +1,7 @@
 /* 更多：一组一组的行，每行一个入口，右边是当前状态；细节和表单收在点开的纸里（用户 2026-11-18：WHOOP 只要一行）。
    个人资料；「数据来源」（WHOOP、Apple 健康、化验单拍照→「记录」页、检测室扫码）；「备份与导出」（备份、CSV）。
    文字照实说明哪个加密、哪个是明文（需求 7）。 */
-import { DatabaseBackup, FileSpreadsheet, History, QrCode, Scale, ScanText, ShieldCheck } from "lucide-react";
+import { DatabaseBackup, FileSpreadsheet, History, QrCode, Scale, ScanText, ShieldCheck, Smartphone, SmartphoneNfc } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
@@ -257,6 +257,18 @@ export function More({
         </li>
         <li>
           <RowButton icon={<FileSpreadsheet />} label={t("导出表格")} value="CSV" onClick={() => deps.os.go("health/share")} />
+        </li>
+      </ul>
+
+      <h3 className="h-sect" id="h-more-link">
+        {t("其他设备")}
+      </h3>
+      <ul className="h-rows" aria-labelledby="h-more-link">
+        <li>
+          <RowButton icon={<SmartphoneNfc />} label={t("连接新设备")} value={t("在旧手机上用")} onClick={() => deps.os.go("health/link/give")} />
+        </li>
+        <li>
+          <RowButton icon={<Smartphone />} label={t("连接已有设备")} value={t("在新手机上用")} onClick={() => deps.os.go("health/link/join")} />
         </li>
       </ul>
 

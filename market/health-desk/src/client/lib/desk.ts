@@ -1,7 +1,7 @@
-/* 服务台对后端 desk 接口的封装（协议 4，V0.2 的 desk.ts）：每个 op 一个函数，每个请求都是以服务人员身份签名的信封
-   （模型的 sign，协议 0.1），经 POST /h/1/desk 发出。后端不存签名钥匙，每次问目录，所以不用先登记。
+/* 服务台对后端 desk 接口的封装（协议 4，V0.2 的 desk.ts）：每个 op 一个函数，每个请求都由服务人员的服务台账户签成 JWS
+   （模型的 sign，协议 0.1，typ health-desk），经 POST /h/1/desk 发出。账户号就是公钥的 SHA-256，后端不问任何目录，也不用先登记。
    不放界面文字：只返回代码，由页面翻成话。回应形状不对一律按 server 处理，界面不用再判。 */
-import type { Envelope } from "@pol/app-kit/envelope";
+import type { Signed } from "../../model.ts";
 
 export interface Session {
   session: string;
@@ -38,10 +38,15 @@ export interface Who {
   history: { device: string; day: string }[];
   open: Session[];
 }
-/** 管理员和授权使用者，都是 DID */
+/** 名单上的一个人：服务台账户号，和管理员加他时填的名字（管理员来自后端配置，名字可能是空的） */
+export interface Person {
+  id: string;
+  name: string;
+}
+/** 管理员和授权使用者 */
 export interface Staff {
-  admins: string[];
-  staff: string[];
+  admins: Person[];
+  staff: Person[];
 }
 
 /** 后端的错误码（协议 0）加上本地的：network（没连上）、server（回应不是协议里的形状）、denied（签不了名）、toobig（密文太大） */
@@ -61,7 +66,7 @@ export type Code =
 const SERVER_CODES: ReadonlySet<string> = new Set(["bad", "auth", "unknown", "busy", "gone", "clock", "slow", "upstream"]);
 
 /** signed：网络出错时这份签好的请求，原样重发（后端按指纹 5 分钟内回第一次的回应） */
-export type Result<T> = { ok: true; body: T } | { ok: false; code: Code; status?: number; signed?: Envelope };
+export type Result<T> = { ok: true; body: T } | { ok: false; code: Code; status?: number; signed?: Signed };
 
 export interface Net {
   fetch: typeof fetch;
@@ -71,13 +76,12 @@ export interface Net {
   aud: string;
 }
 
-/** 签一份信封：模型的 sign */
-export type Sign = (type: string, body: Record<string, unknown>) => Promise<Envelope>;
+/** 签一份 JWS：模型的 sign */
+export type Sign = (typ: string, body: Record<string, unknown>) => Promise<Signed>;
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const str = (x: unknown): x is string => typeof x === "string";
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
-const strs = (x: unknown): x is string[] => Array.isArray(x) && x.every(str);
 
 function session(x: unknown): Session | null {
   if (!isObj(x) || !str(x.session) || !str(x.uid) || !num(x.from) || !num(x.until)) return null;
@@ -124,14 +128,20 @@ export function parseWho(x: unknown): Who | null {
   const open = each(x.open, session);
   return history && open ? { uid: x.uid, history, open } : null;
 }
+const person = (x: unknown): Person | null =>
+  isObj(x) && str(x.id) && /^[0-9a-f]{64}$/.test(x.id) && str(x.name) ? { id: x.id, name: x.name } : null;
 export function parseStaff(x: unknown): Staff | null {
-  return isObj(x) && strs(x.admins) && strs(x.staff) ? { admins: x.admins, staff: x.staff } : null;
+  if (!isObj(x)) return null;
+  const admins = each(x.admins, person);
+  const staff = each(x.staff, person);
+  return admins && staff ? { admins, staff } : null;
 }
+const attOf = (x: unknown): { att: string } | null => (isObj(x) && str(x.att) ? { att: x.att } : null);
 const empty = (x: unknown): Record<string, never> | null => (isObj(x) && !Object.keys(x).length ? {} : null);
 
 export interface Retry {
   /** 上次网络错误时返回的 signed：原样重发，不重签 */
-  signed?: Envelope;
+  signed?: Signed;
 }
 
 export interface Desk {
@@ -142,20 +152,21 @@ export interface Desk {
   /** `ct`：b64url(enc ‖ 密文)，在这个浏览器里封好的 */
   submit(a: { qr: string; device: string; id: string; ct: string }, o?: Retry): Promise<Result<Record<string, never>>>;
   claim(pending: string, qr: string, o?: Retry): Promise<Result<Record<string, never>>>;
-  reissue(qr: string, o?: Retry): Promise<Result<Record<string, never>>>;
+  /** 手工录入前为结果文件要后端的附签（协议 2.1）：h 是去掉 sig 的文件的 JCS 字节的 SHA-256 十六进制 */
+  attest(h: string): Promise<Result<{ att: string }>>;
   /** 列名单；没有权限（不是服务人员）是 auth */
   staff(): Promise<Result<Staff>>;
-  /** 加对方：交他此刻出示的身份码，后端验过（签名、目录里的钥匙、90 秒内）按它的签名人加（协议 4.6） */
-  staffAddPass(pass: string, o?: Retry): Promise<Result<Staff>>;
-  staffRemove(did: string, o?: Retry): Promise<Result<Staff>>;
+  /** 加对方：交他此刻出示的服务台码（health-pass 的 JWS，90 秒内），后端验过按它的签名人加，记下 name（协议 4） */
+  staffAddPass(pass: string, name: string, o?: Retry): Promise<Result<Staff>>;
+  staffRemove(id: string, o?: Retry): Promise<Result<Staff>>;
 }
 
 /** 签一次、发一次（协议 0.1）；网络错误时带回签好的那份，原样重发用 */
-async function send(sign: Sign, net: Net, body: Record<string, unknown>, signed?: Envelope): Promise<Result<unknown>> {
+async function send(sign: Sign, net: Net, body: Record<string, unknown>, signed?: Signed): Promise<Result<unknown>> {
   let env = signed;
   if (!env) {
     try {
-      env = await sign("health/desk", { aud: net.aud, ...body });
+      env = await sign("health-desk", { aud: net.aud, ...body });
     } catch {
       return { ok: false, code: "denied" };
     }
@@ -196,9 +207,9 @@ export function createDesk(sign: Sign, net: Net): Desk {
     stop: (s, o) => op(empty, { op: "stop", session: s }, o),
     submit: (a, o) => op(empty, { op: "submit", ...a }, o),
     claim: (pending, qr, o) => op(empty, { op: "claim", pending, qr }, o),
-    reissue: (qr, o) => op(empty, { op: "reissue", qr }, o),
+    attest: (h) => op(attOf, { op: "attest", h }),
     staff: () => op(parseStaff, { op: "staff" }),
-    staffAddPass: (pass, o) => op(parseStaff, { op: "staff", pass }, o),
-    staffRemove: (did, o) => op(parseStaff, { op: "staff", remove: did }, o),
+    staffAddPass: (pass, name, o) => op(parseStaff, { op: "staff", pass, name }, o),
+    staffRemove: (id, o) => op(parseStaff, { op: "staff", remove: id }, o),
   };
 }

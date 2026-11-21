@@ -325,10 +325,6 @@
  ],
  "health": [
   {
-   "s": "换手机后身份码会变。如需补发旧手机上未领取的结果，请先在旧手机上点右上角的头像，再点「连接新设备」，让新手机登录你的身份",
-   "en": "Your ID code changes when you switch phones. To get results your old phone hasn’t collected, first tap your avatar at the top right on the old phone, then tap Connect a new device, and sign the new phone in as you."
-  },
-  {
    "s": "搜索指标名称或编号",
    "en": "Search metric name or code"
   },
@@ -478,12 +474,120 @@
    "en": "To carry on here, tap Use here."
   },
   {
-   "s": "健康更新后需要你重新允许签名，请在工坊的健康页面授权后重试",
-   "en": "Health needs your permission to sign again after its update. Grant it on Health’s page in the workshop, then try again."
+   "s": "一致，连接",
+   "en": "They match, connect"
   },
   {
-   "s": "去授权",
-   "en": "Grant permission"
+   "s": "其他设备",
+   "en": "Other devices"
+  },
+  {
+   "s": "在新手机上用",
+   "en": "Use on the new phone"
+  },
+  {
+   "s": "在新设备的健康 → 更多 → 连接已有设备里",
+   "en": "On the new device, in Health → More → Connect to an existing device"
+  },
+  {
+   "s": "在旧手机上打开健康 → 更多 → 连接新设备，扫这个码",
+   "en": "On your old phone, open Health → More → Connect a new device and scan this code"
+  },
+  {
+   "s": "在旧手机上用",
+   "en": "Use on the old phone"
+  },
+  {
+   "s": "完成",
+   "en": "Done"
+  },
+  {
+   "s": "已连接，这台设备和旧手机用同一个身份码",
+   "en": "Connected. This device now uses the same ID code as your old phone"
+  },
+  {
+   "s": "扫描新设备的连接码",
+   "en": "Scan the new device’s link code"
+  },
+  {
+   "s": "把你的健康身份交给另一台设备：两台用同一个身份码，检测结果两边都收得到",
+   "en": "Hand your health identity to another device: both use the same ID code, and both receive test results"
+  },
+  {
+   "s": "换手机时，请在旧手机的健康 → 更多 → 连接新设备，新手机就会用同一个身份码",
+   "en": "When you switch phones, go to Health → More → Connect a new device on the old phone, and the new phone will use the same ID code"
+  },
+  {
+   "s": "收到的内容无效，请重新开始",
+   "en": "What arrived isn’t valid. Please start again"
+  },
+  {
+   "s": "核对码",
+   "en": "Check code"
+  },
+  {
+   "s": "正在准备…",
+   "en": "Preparing…"
+  },
+  {
+   "s": "正在发送…",
+   "en": "Sending…"
+  },
+  {
+   "s": "正在等待旧手机…",
+   "en": "Waiting for the old phone…"
+  },
+  {
+   "s": "等待超时，请重新开始",
+   "en": "Timed out. Please start again"
+  },
+  {
+   "s": "请先登录你的身份",
+   "en": "Please sign in first"
+  },
+  {
+   "s": "请在新设备上核对这组数字，一致后在新设备上确认",
+   "en": "Check these digits on the new device and confirm there if they match"
+  },
+  {
+   "s": "请确认和旧手机上显示的一致。不一致就取消，可能有人抢先扫了你的码",
+   "en": "Make sure this matches the old phone. If it doesn’t, cancel: someone may have scanned your code first"
+  },
+  {
+   "s": "这不是健康的连接码",
+   "en": "This isn’t a Health link code"
+  },
+  {
+   "s": "这会把你的健康身份交给显示这个码的设备。只在那是你自己的设备时继续",
+   "en": "This hands your health identity to the device showing this code. Continue only if it’s your own device"
+  },
+  {
+   "s": "这台设备的身份码会换成旧手机的，还没收到的结果会收不到",
+   "en": "This device’s ID code will change to the old phone’s. Results it hasn’t received yet will be lost"
+  },
+  {
+   "s": "连接只交接身份码，不搬健康数据。要搬数据，请用「备份与换设备」",
+   "en": "Connecting hands over the ID code only, not your health data. To move data, use Backup & switch device"
+  },
+  {
+   "s": "连接失败，请重新开始",
+   "en": "Couldn’t connect. Please start again"
+  },
+  {
+   "s": "连接已有设备",
+   "en": "Connect to an existing device"
+  },
+  {
+   "s": "连接新设备",
+   "en": "Connect a new device"
+  },
+  {
+   "s": "连接码",
+   "en": "Link code"
+  },
+  {
+   "s": "重新开始",
+   "en": "Start again"
   }
  ],
  "hall": [
@@ -669,12 +773,44 @@
    "en": "Search metric name or code"
   },
   {
-   "s": "健康服务台更新后需要你重新允许签名，请在工坊的健康服务台页面授权",
-   "en": "The health desk needs your permission to sign again after its update. Grant it on the health desk’s page in the workshop."
+   "s": "你还不是服务人员。请把这个码给管理员扫，加入后点「重新检查」",
+   "en": "You’re not staff yet. Have an admin scan this code, then tap Check again"
   },
   {
-   "s": "去授权",
-   "en": "Grant permission"
+   "s": "名字",
+   "en": "Name"
+  },
+  {
+   "s": "扫服务台码添加",
+   "en": "Scan desk code to add"
+  },
+  {
+   "s": "服务台码",
+   "en": "Desk code"
+  },
+  {
+   "s": "服务台账户号",
+   "en": "Desk account ID"
+  },
+  {
+   "s": "正在生成…",
+   "en": "Generating…"
+  },
+  {
+   "s": "此码不是服务台码",
+   "en": "This isn’t a desk code"
+  },
+  {
+   "s": "添加",
+   "en": "Add"
+  },
+  {
+   "s": "请填写名字",
+   "en": "Please enter a name"
+  },
+  {
+   "s": "请对方打开健康服务台，出示服务台码",
+   "en": "Ask them to open the Health Desk and show their desk code"
   }
  ],
  "live": [

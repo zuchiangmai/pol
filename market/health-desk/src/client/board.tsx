@@ -268,8 +268,8 @@ export function PendingScreen({ k }: { readonly k: Kit }): ReactNode {
   );
 }
 
-/** V0.2's QR code of a device (lib/ui.js qr), drawn from its figure. */
-function Code({ f }: { readonly f: QrFigure }): ReactNode {
+/** V0.2's QR code (lib/ui.js qr), drawn from its figure. */
+export function Code({ f }: { readonly f: QrFigure }): ReactNode {
   return (
     <span style={{ display: "contents" }}>
       {/* biome-ignore lint/a11y/noSvgWithoutTitle: drawn as V0.2 drew it; the figure's caption names the device */}

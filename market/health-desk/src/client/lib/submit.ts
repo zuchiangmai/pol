@@ -1,10 +1,11 @@
-/* 手动提交（开发指导 M2 的 health-desk，协议 2.1）：把服务人员填的几行指标组成结果文件，用服务人员的身份签名，
-   封给顾客的公钥，查大小，交给 desk.submit 发出。明文只在这个浏览器里；后端只看到 ct。
-   id = uuidv7()，src = "staff:" + 设备；h = sha256(JCS(去掉 sig 的 doc))；sig = { env: 签名信封 health/result { h } }（模型的 sign）。
+/* 手动提交（开发指导 M2 的 health-desk，协议 2.1、4 attest）：把服务人员填的几行指标组成结果文件，先查大小，
+   再把它的 h 交给后端要附签（attest：后端确认这是服务人员，用自己的钥匙签），附签放进文件，封给顾客的公钥，
+   交给 desk.submit 发出。明文只在这个浏览器里；后端只看到 h 和 ct。
+   id = uuidv7()，src = "staff:" + 设备；h = sha256(JCS(去掉 sig 的 doc))；sig = { att }。
    不放界面文字：只返回代码，由页面翻成话。在界面插件的 apply 里做（WebCrypto 是浏览器的能力）。 */
 
-import type { Envelope } from "@pol/app-kit/envelope";
 import { base64urlEncode, sha256, toHex, utf8 } from "@pol/zu";
+import type { Code } from "./desk.ts";
 import { hpkeSeal } from "./hpke.ts";
 import { CATALOG, type CatalogRow } from "./metrics/catalog.data.ts";
 import { allowedUnits } from "./metrics/units.ts";
@@ -111,7 +112,7 @@ export function findMetrics(query: string, limit = 40, all: readonly CatalogRow[
   return [...starts, ...has].slice(0, limit);
 }
 
-export type SubmitFailure = "qr" | "empty" | "denied" | "toobig";
+export type SubmitFailure = "qr" | "empty" | "toobig" | Code;
 /** ct：b64url(enc（32 字节）‖ AES-GCM 的密文) */
 export type Built = { ok: true; id: string; ct: string; bytes: number; uid: string } | { ok: false; code: SubmitFailure };
 
@@ -127,9 +128,9 @@ export interface BuildOptions {
   readonly max?: number;
 }
 
-/** 组文件、签名、封给 qr 上的公钥。超过上限返回 toobig，此时已经签过 health/result 但没有发任何请求。 */
+/** 组文件、要附签、封给 qr 上的公钥。超过上限返回 toobig，此时没有发任何请求；附签没要到返回请求的错误码。 */
 export async function buildSubmission(
-  sign: (type: string, body: Record<string, unknown>) => Promise<Envelope>,
+  attest: (h: string) => Promise<{ ok: true; body: { att: string } } | { ok: false; code: Code }>,
   o: BuildOptions,
 ): Promise<Built> {
   const who = decodeIdentity(o.qr);
@@ -138,15 +139,12 @@ export async function buildSubmission(
   const { at, id } = o;
   const bare = { v: 1, id, uid: who.uid, src: `staff:${o.device}`, at, tz: -new Date(at).getTimezoneOffset(), obs: o.obs };
   const h = fingerprint(bare);
-  let env: Envelope;
-  try {
-    env = await sign("health/result", { h });
-  } catch {
-    return { ok: false, code: "denied" };
-  }
-  const plain = new TextEncoder().encode(JSON.stringify({ ...bare, sig: { env } }));
   const max = o.max ?? MAX_CT;
-  /* enc 32 字节 + AES-GCM 的 16 字节校验：不用先封再量 */
+  /* 先量（附签是一段不到 400 字节的 JWS，留 1 KiB）：太大的不去要附签。enc 32 字节 + AES-GCM 的 16 字节校验 */
+  if (32 + new TextEncoder().encode(JSON.stringify(bare)).length + 1024 + 16 > max) return { ok: false, code: "toobig" };
+  const a = await attest(h);
+  if (!a.ok) return { ok: false, code: a.code };
+  const plain = new TextEncoder().encode(JSON.stringify({ ...bare, sig: { att: a.body.att } }));
   if (32 + plain.length + 16 > max) return { ok: false, code: "toobig" };
   const sealed = await hpkeSeal(who.pk, plain, { info: INFO });
   const joined = new Uint8Array(sealed.enc.length + sealed.ct.length);

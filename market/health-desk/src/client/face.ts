@@ -18,17 +18,17 @@ export type Gate =
   | { readonly k: "error"; readonly code: string }
   | { readonly k: "ready"; readonly admins: readonly string[] };
 
+/** The code a new staff member shows an admin (a health-pass JWS, protocol 4 staff), made again every 30 seconds while shown. */
+export interface PassNow {
+  readonly text: string | null;
+  readonly figure: QrFigure | null;
+}
+
 /** The board as last fetched: null until it has been once; `at`, when it was; `err`, the code of the last fetch that failed. */
 export interface BoardNow {
   readonly board: Board | null;
   readonly at: number;
   readonly err: string | null;
-}
-
-/** What people are called, as this device knows it now: a new snapshot when a name becomes known. */
-export interface Names {
-  /** Their name, else `fallback`, else the end of their DID. */
-  of(did: string, fallback?: string): string;
 }
 
 /** A QR code as V0.2 drew it (lib/ui.js qr): its size in modules, margin included, its ground and its modules. */
@@ -48,7 +48,10 @@ export interface DeskFace {
     readonly board: Source<BoardNow>;
     readonly notes: HealthDeskModel["sources"]["notes"];
     readonly recent: HealthDeskModel["sources"]["recent"];
-    readonly names: Source<Names>;
+    /** This device's desk account id: who this staff member is at the backend. */
+    readonly account: HealthDeskModel["sources"]["account"];
+    /** The code to show an admin; made while listened to. */
+    readonly pass: Source<PassNow>;
   };
 
   // Whether this person is staff: asked of the backend while the page is open (the gate hook).
@@ -66,12 +69,11 @@ export interface DeskFace {
   stop(session: string): Promise<Done>;
   submit(a: { readonly qr: string; readonly device: string; readonly id: string; readonly ct: string }): Promise<Done>;
   claim(pending: string, qr: string): Promise<Done>;
-  reissue(qr: string): Promise<Done>;
   staff(): Promise<Result<Staff>>;
-  /** Adds the person whose passport code `pass` is, as the backend checks it. */
-  staffAdd(pass: string): Promise<Result<Staff>>;
-  staffRemove(did: string): Promise<Result<Staff>>;
-  /** A result entered by hand: signed as the staff member and sealed to the key in `qr`, ready to submit. */
+  /** Adds the person whose desk code `pass` is, as the backend checks it, under `name`. */
+  staffAdd(pass: string, name: string): Promise<Result<Staff>>;
+  staffRemove(id: string): Promise<Result<Staff>>;
+  /** A result entered by hand: attested by the backend and sealed to the key in `qr`, ready to submit. */
   seal(o: { readonly qr: string; readonly device: string; readonly obs: readonly ManualObs[] }): Promise<Built>;
 
   // The model's actions (model.ts).
@@ -101,7 +103,6 @@ export type Screen =
   | { readonly k: "staff" }
   | { readonly k: "customer"; readonly qr: string; readonly who: Who }
   | { readonly k: "running"; readonly qr: string; readonly session: Session }
-  | { readonly k: "reissue"; readonly qr: string; readonly uid: string }
   | { readonly k: "checkin"; readonly qr: string; readonly uid: string; readonly room?: string }
   | { readonly k: "submit"; readonly qr: string; readonly uid: string };
 

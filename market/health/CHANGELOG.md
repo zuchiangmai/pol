@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.11 — 2026-11-21
+
+- 跟上健康后端协议的新版本：请求由健康视图里的健康账户签（协议 0.1、0.2），去掉 `keys` 授权和 `health/key`、`health/self`、`health/seca` 三个类型，`HealthApi` 去掉 `detach`、`openResult`；身份码由健康视图出示，去掉这里那一页。
+
 ## 0.1.10 — 2026-11-21
 
 - 声明自己的记录类型（`src/types.ts`，zumind 0168）。

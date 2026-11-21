@@ -16,9 +16,8 @@ export const failText = (code: string): string => {
     case "network":
       return t("无法连接服务台");
     case "denied":
-      return t("健康更新后需要你重新允许签名，请在工坊的健康页面授权后重试");
     case "unconfigured":
-      return t("服务台尚未配置");
+      return t("请先登录你的身份");
     case "clock":
       return t("设备时间有偏差，请校正后重试");
     case "slow":
@@ -27,16 +26,6 @@ export const failText = (code: string): string => {
       return t("登记失败，请稍后重试");
   }
 };
-
-/** 签名许可被拒（denied）时的「去授权」：应用更新后要的新许可默认没给，到工坊里这个应用的页面去给 */
-export function GrantButton({ deps, code }: { deps: Pick<Deps, "os">; code: string }) {
-  if (code !== "denied") return null;
-  return (
-    <Button variant="primary" onClick={() => deps.os.go("workshop/health")}>
-      {t("去授权")}
-    </Button>
-  );
-}
 
 export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => void; back: () => void }) {
   const [st, setSt] = useState<State>({ s: "working" });
@@ -59,7 +48,6 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
       {st.s === "fail" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
-          <GrantButton deps={deps} code={st.code} />
           {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("重试")}</Button> : null}
         </div>
       ) : null}
@@ -75,8 +63,8 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
         <p className="h-help">{t("你的健康数据完全保存在这台设备上")}</p>
         <p className="h-help">{t("结果加密后在服务器暂存 7 天，只有你能解密。打开健康应用时自动收取")}</p>
       </section>
-      {/* pol: the code's UID comes from the person's identity (pol-keys.ts uidOf), so results reach a new phone once it is signed in as the same person: 连接新设备, from the avatar */}
-      <p className="h-note">{t("换手机后身份码会变。如需补发旧手机上未领取的结果，请先在旧手机上点右上角的头像，再点「连接新设备」，让新手机登录你的身份")}</p>
+      {/* The code's UID is the health account's (account-keys.ts): a device linked from this one shows the same code and receives the same results */}
+      <p className="h-note">{t("换手机时，请在旧手机的健康 → 更多 → 连接新设备，新手机就会用同一个身份码")}</p>
     </div>
   );
 }

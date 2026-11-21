@@ -10,10 +10,8 @@ import { NOTE_MAX } from "../model.ts";
 import type { Kit } from "./face.ts";
 import { checkout, dayKey, openFor, usedDevices } from "./lib/board.ts";
 import type { Who } from "./lib/desk.ts";
-import { decodeIdentity } from "./lib/qr.ts";
 import { Group, Header, Note, Row } from "./parts.tsx";
-import { Scan, type ScanAsk } from "./scan.tsx";
-import { failText, labelOf } from "./text.ts";
+import { labelOf } from "./text.ts";
 
 export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: string; readonly who: Who }): ReactNode {
   const { t, p } = k;
@@ -108,56 +106,8 @@ export function CustomerScreen({ k, qr, who }: { readonly k: Kit; readonly qr: s
           <Button variant="ghost" onClick={() => k.go({ k: "submit", qr, uid })}>
             {t("手动提交结果")}
           </Button>
-          <Button variant="ghost" onClick={() => k.go({ k: "reissue", qr, uid })}>
-            {t("补发")}
-          </Button>
         </div>
       </div>
-    </>
-  );
-}
-
-/** 补发：限制写在前面，免得答应顾客做不到的事。掃新身份碼確認是本人。 */
-export function ReissueScreen({ k, qr, uid }: { readonly k: Kit; readonly qr: string; readonly uid: string }): ReactNode {
-  const { t, p } = k;
-  const [scan, setScan] = useState<ScanAsk | null>(null);
-  const scanNew = (): void =>
-    setScan({
-      title: t("扫新的身份码"),
-      hint: t("请顾客在新设备上打开身份码"),
-      async take(code) {
-        const id = decodeIdentity(code);
-        if (!id) return failText(t, "qr");
-        if (id.uid !== uid) return t("这张身份码和当前顾客不是同一个身份。顾客换了手机后，要先在新手机上恢复原来的身份，才能补发");
-        const r = await p.reissue(code);
-        if (!r.ok) return failText(t, r.code);
-        p.toast(t("已补发"));
-        /* 后端一直认旧码（一个身份可以有多把公钥）：最近扫码要换成新码，否则之后点「继续」开的场次还封给旧手机（数据流分析 2026-11-16） */
-        await p.addRecent(code).catch(() => {});
-        void k.customer(code);
-        return true;
-      },
-    });
-  return (
-    <>
-      {/* 从顾客页点进来：返回回到这位顾客（和手动提交一样） */}
-      <Header title={t("补发")} back={() => void k.customer(qr)} t={t} />
-      <div className="dk-pad">
-        <div className="dk-card">
-          <b>{t("顾客换了手机")}</b>
-          <p className="dk-sub">{t("请顾客在新手机上打开身份码，扫描并确认是本人")}</p>
-          <p className="dk-sub">{t("近 3 天自动采集的结果将加密发送至新设备", { $key: true })}</p>
-          <p className="dk-sub">{t("进行中的检测也改用新码")}</p>
-        </div>
-        <div className="dk-card">
-          <b>{t("无法补发的结果")}</b>
-          <p className="dk-sub">{t("超过 3 天的结果；手动提交的结果，因无明文留存，需重新录入")}</p>
-        </div>
-        <Button variant="primary" className="dk-block" onClick={scanNew}>
-          {t("扫新的身份码")}
-        </Button>
-      </div>
-      {scan ? <Scan ask={scan} close={() => setScan(null)} lens={p.lens} now={p.now} t={t} /> : null}
     </>
   );
 }

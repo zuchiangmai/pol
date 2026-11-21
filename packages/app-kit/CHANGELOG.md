@@ -1,5 +1,11 @@
 # @pol/app-kit
 
+## 0.1.87 — 2026-11-21
+
+- 新 `@pol/app-kit/health-account`：健康账户（健康后端协议 0.1、0.2、3.5）。AMK 派生出账户号、Ed25519 签名钥匙、X25519 收件钥匙；JWS 签名、后端附签的验证（只认内建的公钥）、连接设备的码和核对码。纯函数，随机数和时间由调用方给，健康的视图和服务台的隔间共用。加了 `@noble/curves`、`@noble/hashes` 依赖（和 `@pol/zu` 同版本）。
+- `health-backend`：所有网站都连开发后端 `https://api-dev-health.4seas.xyz`（正式后端还没换到账户协议），每个后端配一把附签公钥（`HEALTH_ATT_KEYS`）。
+- `views/health`：健康的合约去掉 `detach`、`openResult`：按健康后端协议的新版本，签名和对结果的验证都在健康视图里做。
+
 ## 0.1.86 — 2026-11-21
 
 - 一段录音 = 一条签名记录 + 几个文件（负责人 2026-11-21）：`kinds/tape.ts` 只剩 `tape/take`，段（`parts`）、标记（`marks`）、说话人（`speakers`）、翻页（`turns`）写在记录里，转写稿（`text`）和各语言译文（`translations`）是 JSON 文件，记录里写 CID 和 `blob`。删掉 `tape/part`、`tape/text`、`tape/mark` 和它们的类型（`Parts`、`Texts`、`TapeMarks`）。新增转写稿和译文文件的写法和读法（`transcriptBytes`、`readTranscript`、`translationBytes`、`readTranslation`，同样的内容写出同样的字节），和隔间里能用的 UTF-8（`utf8`、`fromUtf8`）。

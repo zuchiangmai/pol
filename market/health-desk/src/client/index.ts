@@ -19,11 +19,9 @@
 //   backend's clock is signed again.
 
 import { cell, type Source } from "@pol/app-kit";
-import type { Envelope } from "@pol/app-kit/envelope";
-import { type NameService, shortName } from "@pol/device";
 import type { Context } from "cordis";
-import type { HealthDeskModel } from "../model.ts";
-import type { BoardNow, DeskFace, Gate, Names, QrFigure } from "./face.ts";
+import type { HealthDeskModel, Signed } from "../model.ts";
+import type { BoardNow, DeskFace, Gate, PassNow, QrFigure } from "./face.ts";
 import { backendNet } from "./lib/backend.ts";
 import { deviceCodePath } from "./lib/board.ts";
 import { createDesk, type Net, type Result, type Retry } from "./lib/desk.ts";
@@ -37,6 +35,9 @@ const POLL_MS = 5000;
 const LOADING: Gate = { k: "loading" };
 const NOACCESS: Gate = { k: "noaccess" };
 const NO_BOARD: BoardNow = { board: null, at: 0, err: null };
+const NO_PASS: PassNow = { text: null, figure: null };
+/** A desk code holds 90 seconds at the backend: a fresh one every 30 */
+const PASS_MS = 30_000;
 
 /** What the face takes from the page: in `apply`, the browser's; in a test, made up. */
 export interface Deps {
@@ -46,7 +47,6 @@ export interface Deps {
   /** Whether the page is seen now, and word when that changes. */
   readonly visible: () => boolean;
   readonly onVisible: (listener: () => void) => () => void;
-  readonly names: Source<Names>;
   readonly lens: DeskFace["lens"];
   readonly print: () => void;
   /** V0.2's QR code of `text`, as SVG (lib/ui.js qr). */
@@ -60,8 +60,6 @@ export interface Deps {
 /** What faceOf hands back besides the face: the way to ask again on a new identity, and to stop. */
 export interface Desk {
   readonly face: DeskFace;
-  /** Asks again whether this person is staff, if the page is open (the identity on the device changed). */
-  reopen(): void;
   dispose(): void;
 }
 
@@ -77,7 +75,7 @@ export function qrFigure(svg: string): QrFigure | undefined {
 
 /** The desk's face over `model`: the backend asked as the staff member, while the page is open. */
 export function faceOf(model: HealthDeskModel, deps: Deps): Desk {
-  const desk = createDesk((type, body) => model.sign(type, body), deps.net);
+  const desk = createDesk((typ, body) => model.sign(typ, body), deps.net);
   const pollMs = deps.pollMs ?? POLL_MS;
   const uuid = uuidv7Maker({ now: deps.now });
   const gate = cell<Gate>(LOADING);
@@ -132,7 +130,7 @@ export function faceOf(model: HealthDeskModel, deps: Deps): Desk {
     const s = await desk.staff();
     if (mine !== round) return;
     if (s.ok) {
-      gate.set({ k: "ready", admins: s.body.admins });
+      gate.set({ k: "ready", admins: s.body.admins.map((a) => a.id) });
       poll();
     } else gate.set(s.code === "auth" ? NOACCESS : { k: "error", code: s.code });
   };
@@ -163,7 +161,7 @@ export function faceOf(model: HealthDeskModel, deps: Deps): Desk {
   };
 
   /* 网络出错时签好的请求：同一个动作下次原样重发（V0.2） */
-  const retries = new Map<string, Envelope>();
+  const retries = new Map<string, Signed>();
   const act = async <R>(key: string, run: (o: Retry) => Promise<Result<R>>): Promise<Result<R>> => {
     const signed = retries.get(key);
     let r = await run(signed ? { signed } : {});
@@ -177,8 +175,48 @@ export function faceOf(model: HealthDeskModel, deps: Deps): Desk {
     return r;
   };
 
+  /* The code a new staff member shows an admin: made while the no-access screen listens, again every 30 seconds */
+  const pass = cell<PassNow>(NO_PASS);
+  let passers = 0;
+  let passTimer: ReturnType<typeof setInterval> | undefined;
+  const makePass = async (): Promise<void> => {
+    try {
+      const { jws } = await model.sign("health-pass", { aud: deps.net.aud });
+      if (passers > 0) pass.set({ text: jws, figure: qrFigure(await deps.qr(jws)) ?? null });
+    } catch {
+      pass.set(NO_PASS);
+    }
+  };
+  const passSource: Source<PassNow> = {
+    getSnapshot: pass.getSnapshot,
+    subscribe(listener) {
+      const off = pass.subscribe(listener);
+      if (passers++ === 0) {
+        void makePass();
+        passTimer = setInterval(() => void makePass(), PASS_MS);
+      }
+      let on = true;
+      return () => {
+        if (!on) return;
+        on = false;
+        off();
+        if (--passers === 0) {
+          clearInterval(passTimer);
+          pass.set(NO_PASS);
+        }
+      };
+    },
+  };
+
   const face: DeskFace = {
-    hooks: { gate: gateSource, board, notes: model.sources.notes, recent: model.sources.recent, names: deps.names },
+    hooks: {
+      gate: gateSource,
+      board,
+      notes: model.sources.notes,
+      recent: model.sources.recent,
+      account: model.sources.account,
+      pass: passSource,
+    },
     recheck: () => void check(),
     revoke,
     refresh: () => void load(),
@@ -190,12 +228,11 @@ export function faceOf(model: HealthDeskModel, deps: Deps): Desk {
     stop: (session) => act(`stop:${session}`, (o) => desk.stop(session, o)),
     submit: (a) => act(`submit:${a.id}`, (o) => desk.submit({ qr: a.qr, device: a.device, id: a.id, ct: a.ct }, o)),
     claim: (pending, qr) => act(`claim:${pending}:${qr}`, (o) => desk.claim(pending, qr, o)),
-    reissue: (qr) => act(`reissue:${qr}`, (o) => desk.reissue(qr, o)),
     staff: () => desk.staff(),
-    staffAdd: (pass) => act(`staff+${pass}`, (o) => desk.staffAddPass(pass, o)),
-    staffRemove: (did) => act(`staff-${did}`, (o) => desk.staffRemove(did, o)),
+    staffAdd: (code, name) => act(`staff+${code}`, (o) => desk.staffAddPass(code, name, o)),
+    staffRemove: (id) => act(`staff-${id}`, (o) => desk.staffRemove(id, o)),
     seal: (o) =>
-      buildSubmission((type, body) => model.sign(type, body), {
+      buildSubmission((h) => desk.attest(h), {
         qr: o.qr,
         device: o.device,
         obs: o.obs,
@@ -219,12 +256,10 @@ export function faceOf(model: HealthDeskModel, deps: Deps): Desk {
   };
   return {
     face,
-    reopen: () => {
-      if (watchers > 0) void check();
-    },
     dispose: () => {
       round++;
       stopPolling();
+      clearInterval(passTimer);
     },
   };
 }
@@ -263,12 +298,6 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
 
 export function apply(ctx: Context): void {
   const model = ctx["model.health-desk"];
-  // What people are called: a new snapshot whenever the device learns a name.
-  const nameService = (): NameService | undefined => ctx.get("names", false) as NameService | undefined;
-  const namesNow = (): Names => ({ of: (did, fallback) => nameService()?.of(did) ?? (fallback || shortName(did)) });
-  const names = cell<Names>(namesNow());
-  ctx.on("names/changed", () => names.set(namesNow()));
-
   const desk = faceOf(model, {
     net: backendNet(),
     now: Date.now,
@@ -277,15 +306,12 @@ export function apply(ctx: Context): void {
       document.addEventListener("visibilitychange", listener);
       return () => document.removeEventListener("visibilitychange", listener);
     },
-    names,
     lens,
     print: () => window.print(),
     qr: async (text) => (await import("@pol/ui/qr")).qr(text),
     publicUrl,
   });
   ctx.effect(() => desk.dispose, "health-desk.desk");
-  // Another identity on the device: whether they are staff is asked again.
-  ctx.on("keys/loaded", () => desk.reopen());
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "health-desk", locale: "health-desk", inject: () => desk.face }, DeskPage),
   );

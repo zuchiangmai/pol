@@ -1,5 +1,6 @@
 /* 收到一份结果以后的验证（协议 2.3 第 1–3 步的纯部分）。解密在它前面，入库在它后面。
    不放界面文字：只返回代码，由应用翻成话。 */
+import { verifyAtt } from "@pol/app-kit/health-account";
 import { verify } from "../../v02/did.js";
 import { bytesOf, sha256, unb64url } from "../../v02/sign.js";
 
@@ -14,11 +15,10 @@ export interface ResultContext {
   me: string;
   /** App 内建的检测室公钥清单 */
   labKeys: LabKey[];
-  /** 服务人员签的：打开 sig.env（health/result 的签名信封，协议 0.1）并对着签名人的 DID 文件验签（api.openResult）。
-      unverified：签名不对，或签名人的钥匙一时读不到 */
-  openStaff(env: unknown): Promise<{ ok: true; by: string; h: string } | { ok: false; why: "bad" | "unverified" }>;
+  /** 服务人员手工录入的：后端的附签（协议 2.1）只用 App 内建的、这个后端的附签公钥验；key 为 null 是附签「未配置」 */
+  att: { key: Uint8Array | null; iss: string };
 }
-/** drop：丢弃并记一份；later：一时验不了（查不到签名人的 DID），游标停在它前面，下次再试（协议 2.3 第 3 步） */
+/** drop：丢弃并记一份；later：一时验不了（App 没有附签公钥），游标停在它前面，下次再试（协议 2.3 第 3 步） */
 export type Verdict = { ok: true; doc: Record<string, unknown> } | { ok: false; drop: string } | { ok: false; later: true };
 
 const drop = (why: string): Verdict => ({ ok: false, drop: why });
@@ -50,9 +50,9 @@ export async function checkResult(plain: Uint8Array | string, ctx: ResultContext
   }
 
   if (kind !== "staff") {
-    if (typeof sig.key !== "string" || typeof sig.s !== "string" || "env" in sig) return drop("sig-kind");
+    if (typeof sig.key !== "string" || typeof sig.s !== "string" || "att" in sig) return drop("sig-kind");
     const k = ctx.labKeys.find((x) => x.key === sig.key);
-    if (!k || !k.may.includes(kind)) return drop("key");
+    if (!k?.may.includes(kind)) return drop("key");
     let ok = false;
     try {
       ok = await verify(sig.key, bytes, unb64url(sig.s));
@@ -61,12 +61,11 @@ export async function checkResult(plain: Uint8Array | string, ctx: ResultContext
     }
     if (!ok) return drop("signature");
   } else {
-    if (!isObj(sig.env) || "key" in sig) return drop("sig-kind");
-    const o = await ctx.openStaff(sig.env);
-    /* 一时验不了（签名人的钥匙读不到）：游标停在它前面，下次再试。只有登记过的服务人员能经后端把它放进收件箱（协议 8.3），
-       一份真的签坏了的会卡住后面的，这比丢掉一份真结果代价小 */
-    if (!o.ok) return o.why === "unverified" ? { ok: false, later: true } : drop("signer");
-    if (o.h !== (await sha256(bytes))) return drop("hash");
+    if (typeof sig.att !== "string" || Object.keys(sig).length !== 1) return drop("sig-kind");
+    if (!ctx.att.key) return { ok: false, later: true };
+    const a = verifyAtt(sig.att, ctx.att.key, ctx.att.iss);
+    if (!a) return drop("signer");
+    if (a.h !== (await sha256(bytes))) return drop("hash");
   }
 
   const seen = new Set<string>();

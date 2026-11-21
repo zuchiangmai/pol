@@ -1,15 +1,14 @@
 // 健康: a person's own health readings (weight, blood pressure, glucose,
 // heart rate, temperature). A reading is a health/reading item kept on this
 // device only, through ctx.data; the app signs no record, so there is no
-// office to judge. It also shows the person's DID as a QR code for a lab's
-// desk to scan.
+// office to judge.
 //
 // Where the page draws views (packages/ui), 健康 is V0.2's health app: its
 // own encrypted database on this device, with what it takes from the app
-// (space.ts): the person, the health space's secret and scratch, and its
-// requests to the health backend signed as the person (keys: health/key,
-// health/self, health/seca, signed and never written). Elsewhere it is the
-// page below.
+// (space.ts): the person, the health space's secret and scratch; its requests
+// to the health backend are signed as that backend's protocol asks (a health
+// account, packages/ui views/health lib/account.ts). Elsewhere it is the page
+// below.
 
 import {
   type AppContext,
@@ -26,16 +25,14 @@ import {
   s,
   toInput,
   ui,
-  v,
 } from "@pol/app-kit";
-import { healthOf, SIGNED } from "./space.ts";
+import { healthOf } from "./space.ts";
 
 export { types } from "./types.ts";
 
 export const name = "health";
-export const inject = [...PAGE_SERVICES, "data", "random", "keys"] as const;
+export const inject = [...PAGE_SERVICES, "data", "random"] as const;
 export const grants: Grants = {
-  keys: { types: [...SIGNED] },
   data: {
     read: ["health/reading", "health/secret", "health/scratch"],
     write: ["health/reading", "health/secret", "health/scratch"],
@@ -178,17 +175,6 @@ export function apply(ctx: Ctx): void {
     );
   };
 
-  const code = (page: Page<State>): ui.View => {
-    const { me } = ctx.city.now();
-    // Before the device has an identity there is nothing to show.
-    if (me === undefined) return ui.page({ title: "身份码", back: () => page.go("") }, ui.empty("还没有身份。"));
-    return ui.page(
-      { title: "身份码", back: () => page.go("") },
-      ui.grid(ui.card({ body: v("qr", { value: me }), foot: v("code", {}, me) })),
-      ui.note("给检测室的服务台扫，对方凭它认出你。码里只有你的身份，没有健康数据。"),
-    );
-  };
-
   const overview = (page: Page<State>): ui.View => {
     const zone = ctx.clock.zone();
     const latest = (kind: Kind): Reading | undefined => page.state.readings.find((r) => r.kind === kind);
@@ -196,7 +182,6 @@ export function apply(ctx: Ctx): void {
       {
         title: "健康",
         sub: "加密存在本机",
-        actions: ui.button("身份码", () => page.go("code")),
       },
       ui.stats(
         ...KINDS.map((kind) => {
@@ -224,7 +209,6 @@ export function apply(ctx: Ctx): void {
     load,
     render: (page) => {
       const [first, kind, third] = page.path;
-      if (first === "code") return code(page);
       if (first === "k" && isKind(kind)) return third === "new" ? add(page, kind) : history(page, kind);
       return overview(page);
     },

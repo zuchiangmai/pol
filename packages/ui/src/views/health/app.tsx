@@ -22,6 +22,7 @@ import type { Deps, ViewOs } from "./deps.ts";
 import { DbNotice, DbPage, Home, Notice, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
+import { LinkGive, LinkJoin } from "./link.tsx";
 import { Manual } from "./manual.tsx";
 import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
@@ -32,6 +33,7 @@ import { Privacy } from "./privacy.tsx";
 import { Progress, progressOf } from "./progress.tsx";
 import { EditRecord } from "./record.tsx";
 import { Review } from "./review.tsx";
+import { ScanSheet } from "./scan-sheet.tsx";
 import { SecaReport } from "./seca.tsx";
 import { SecaSelf } from "./seca-self.tsx";
 import { SelfService } from "./self.tsx";
@@ -82,6 +84,7 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
   /* 出示身份码时轮询还没起来（库在开）：记着，起来时就加速 */
   const wantBoost = useRef(false);
   const inbox = useSyncExternalStore(deps.inbox.subscribe, deps.inbox.state);
+  const scanAsk = useSyncExternalStore(deps.scans.subscribe, deps.scans.get);
 
   /* 像原生 App 一样不跟双指缩放：CSS 的 touch-action 管大多数浏览器，旧的 iOS Safari 只认 gesture 事件。只在健康开着时 */
   useEffect(() => {
@@ -260,6 +263,8 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
       );
   } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
   else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
+  else if (sub === "link/join") page = <LinkJoin deps={deps} back={toMore} />;
+  else if (sub === "link/give") page = <LinkGive deps={deps} back={toMore} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
   else if (sub === "privacy") page = <Privacy back={toMore} />;
   else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
@@ -325,6 +330,7 @@ export function HealthApp({ os, sub, deps }: { os: ViewOs; sub: string; deps: De
             <SideNav at={at} go={go} />
             <div className="h-body">{page}</div>
           </div>
+          {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={() => deps.scans.set(null)} /> : null}
           {/* 看板等库开好再放导航（开不了时那一页只说原因）；记录、更多没有返回，导航一直在，才走得出去 */}
           {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
           {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}

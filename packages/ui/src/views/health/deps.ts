@@ -2,12 +2,16 @@
    createDeps 是真实的接线，只在 view.tsx 里用，所以 jsdom 测试不会 import 到它。 */
 // In pol the wiring is made from the shell's `os` and the app's `api` (page.tsx): the box is the health space's
 // secret (lib/box.ts) and the scratch is the health space (scratch.ts); the database goes by the person's DID.
-// Everything that talks to the health backend goes through lib/net.ts:
-// the public key is registered there (pol-keys.ts) and results come back through its inbox (lib/health/inbox.ts),
-// requests signed as the person by the app (api.detach), a staff member's signature in a result checked by it too.
+// Everything that talks to the health backend goes through lib/net.ts: requests are signed by the person's own
+// health account (lib/account.ts, the backend's protocol 0.2), its receiving key is registered there (account-keys.ts) and
+// results come back through its inbox (lib/health/inbox.ts), a manual result checked against the backend's
+// attestation key built into the app. The account and what belongs to it are kept per pol identity on this device
+// (a partition of the scratch).
 import type { HealthApi } from "@pol/app-kit/views/health";
+import { accountKeyStore } from "./account-keys.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
+import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
 import { boxOf } from "./lib/box.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
 import { cacheStore, modelsCached } from "./lib/health/ocr/models.ts";
@@ -16,9 +20,10 @@ import type { Net } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
 import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
 import { backendNet, modelBase, v02Config } from "./lib/net.ts";
+import { type LinkFlow, linkFlow } from "./link-flow.ts";
 import { createOcrClient, type OcrClient } from "./ocr-client.ts";
-import { polKeyStore, uidOf } from "./pol-keys.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
+import { type ScanAsks, scanAsks } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
 
@@ -33,6 +38,12 @@ export interface Deps {
   /** 和同一网址别的标签页说话（db/handoff.ts 让库用）；没有 BroadcastChannel 时 null */
   channel(): Channel | null;
   keys: Pick<KeyStore, "registeredPk" | "register" | "post" | "identityCode" | "drops">;
+  /** The person's health account on this device (lib/account.ts): made on first use, handed over by a link */
+  account: HealthAccount;
+  /** Linking another device to this account (link-flow.ts, protocol 3.5) */
+  link: LinkFlow;
+  /** Forgets what was bound to the account this device had (its registration, seca's profile and ticket), after a link replaced it */
+  forgetAccount(): Promise<void>;
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
   /** seca mBCA Pro 自助检测（/health/s/<设备>） */
   seca: SecaSelf;
@@ -45,6 +56,8 @@ export interface Deps {
   qr(text: string): Promise<string>;
   /** 开扫码纸；onCode 返回 true 收下，返回字符串显示为错误 */
   scan(title: string, hint: string, onCode: (code: string) => true | string | Promise<true | string>): void;
+  /** 开着的那张扫码纸（scan-sheet.tsx），app.tsx 画它 */
+  scans: ScanAsks;
   /** 设备码的网址前缀（publicUrl("/health/d/")） */
   devicePrefix: string;
   /** 把一个文件交给浏览器保存 */
@@ -76,26 +89,41 @@ export async function createDeps(
   /** The health backend (tests give a stand-in) */
   backend: Net = backendNet(),
 ): Promise<Deps> {
-  const [{ qr, scan, writeClip }, { publicUrl }] = await Promise.all([import("../../v02/lib/ui.js"), import("../../v02/lib/address.js")]);
+  const [{ qr, writeClip }, { publicUrl }] = await Promise.all([import("../../v02/lib/ui.js"), import("../../v02/lib/address.js")]);
   const me = api.me ?? "";
   const { name } = shell.me();
   const box = boxOf(api.secret);
   const scratch: HealthOs["scratch"] = spaceScratch(api.scratch);
+  const scans = scanAsks();
+  const account = createAccount({ scratch: partitioned(scratch, `p:${me}`), box });
   const os: ViewOs = {
     me: () => ({ id: me, name }),
     didOf: async () => null,
-    detach: (type, body) => api.detach(type, body ?? {}),
+    detach: (type, body) => account.detach(type, body ?? {}),
     box,
     scratch,
     go: (path) => shell.go(path),
     toast: (text, bad) => shell.toast(text, bad),
   };
-  const keys = polKeyStore(os, backend);
+  /* This pol identity's part of the health scratch: the account and everything bound to it */
+  const own = partitioned(scratch, `p:${me}`);
+  const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
   const db = createDbClient({ os });
   const ingest = async (doc: Record<string, unknown>) => ((await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const));
-  /* A result names the person by the id in their code, the SHA-256 of their DID (pol-keys.ts uidOf) */
-  const uids = async (): Promise<string[]> => (me ? [await uidOf(me)] : []);
-  const inbox = createInbox({ os, keys, net: backend, labKeys: v02Config()?.labKeys ?? [], ingest, uids, openStaff: (env) => api.openResult(env) });
+  /* A result names the person by the id in their code: their account id */
+  const uids = async (): Promise<string[]> => {
+    const a = me ? await account.get(false) : null;
+    return a ? [a.id] : [];
+  };
+  const inbox = createInbox({
+    os,
+    keys,
+    net: backend,
+    labKeys: v02Config()?.labKeys ?? [],
+    ingest,
+    uids,
+    att: { key: v02Config()?.attKey ?? null, iss: backend.aud },
+  });
   const whoopRedirect = publicUrl("/health/whoop");
   const whoop = createWhoop({
     scratch,
@@ -106,12 +134,18 @@ export async function createDeps(
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
-  const seca = createSecaSelf({ scratch, keys, net: backend, ingest, me: () => me, now: () => Date.now() });
+  const seca = createSecaSelf({ scratch: own, keys, net: backend, ingest, me: async () => (await account.get(false))?.id ?? "", now: () => Date.now() });
   return {
     os,
     db,
     channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${me}`) as unknown as Channel)),
     keys,
+    account,
+    link: linkFlow({ account, net: backend }),
+    async forgetAccount() {
+      for (const k of ["registered", "seca-idp", "seca-ticket"]) await own.set(k, undefined);
+      await seca.forget();
+    },
     inbox,
     seca,
     /* pol: the code needs the person's DID and a key made here, registered with the backend before it is shown */
@@ -119,7 +153,8 @@ export async function createDeps(
     receiving: me !== "",
     now: () => Date.now(),
     qr: async (text) => String(await qr(text)),
-    scan: (title, hint, onCode) => void scan(os, title, hint, onCode),
+    scan: (title, hint, onCode) => scans.set({ title, hint, onCode }),
+    scans,
     devicePrefix: publicUrl("/health/d/"),
     ocr: createOcrClient(),
     ocrBase: modelBase(),

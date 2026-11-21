@@ -195,6 +195,9 @@
   .h-id, .h-self { align-items: stretch; }
   .h-qr { inline-size: min(100%, 300px); aspect-ratio: 1; margin-inline: auto; padding: 16px; border-radius: 20px; background: #fff; box-shadow: var(--h-card-shadow); }
   .h-qr :is(svg) { inline-size: 100%; block-size: 100%; display: block; }
+  .h-scan-row { display: flex; gap: 8px; margin-block-start: 14px; }
+  .h-scan-row .grow { flex: 1; min-inline-size: 0; }
+  .h-check { font-size: 2rem; font-weight: 700; letter-spacing: 0.08em; text-align: center; font-variant-numeric: tabular-nums; margin-block: 8px; }
   .h-dev { margin: 0; text-align: center; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
   .h-big { margin: 8px 0 0; text-align: center; font-size: 44px; line-height: 1.1; font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
   .h-self .h-note { text-align: center; }

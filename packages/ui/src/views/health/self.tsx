@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { domain, fmt } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import type { Deps } from "./deps.ts";
-import { failText, GrantButton } from "./identity.tsx";
+import { failText } from "./identity.tsx";
 import { Banner, TopBar } from "./parts.tsx";
 import { requestSelfCode } from "./self-flow.ts";
 
@@ -46,7 +46,6 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
       {st.s === "fail" && st.code !== "gone" ? (
         <div className="h-notice">
           <p className="h-notice-t">{failText(st.code)}</p>
-          <GrantButton deps={deps} code={st.code} />
           {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("重试")}</Button> : null}
         </div>
       ) : null}

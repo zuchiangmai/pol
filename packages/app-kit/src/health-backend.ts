@@ -1,16 +1,19 @@
-// The health backends 健康 and 健康服务台 talk to (protocol 0). Each backend checks signing keys against one did:zu
-// directory, so the page picks by the site it is served from: zuchiangmai.com and www.zuchiangmai.com use the
-// production backend, every other site (the preview, local work) the development one. A build can still move it
-// with VITE_HEALTH_BACKEND (packages/ui views/health/lib/health/config.ts).
-export const HEALTH_BACKEND_PROD = "https://api-health.4seas.xyz";
+// The health backend 健康 and 健康服务台 talk to (the health backend's protocol 0), with the public key it signs
+// its attestations with (protocol 2.1, 4 `attest`): an app checks a manual result against the key built in for the
+// backend it talks to, never against one the result names. Every site uses the development backend for now (owner,
+// 2026-11-21: the production backend is not on the account protocol yet). A build can still move it with
+// VITE_HEALTH_BACKEND and VITE_HEALTH_ATT_KEY (packages/ui views/health/lib/health/config.ts).
 export const HEALTH_BACKEND_DEV = "https://api-dev-health.4seas.xyz";
 
-const PROD_SITES: ReadonlySet<string> = new Set(["zuchiangmai.com", "www.zuchiangmai.com"]);
+/** The attestation key of each backend, base64url of the 32-byte Ed25519 public key. */
+export const HEALTH_ATT_KEYS: Readonly<Record<string, string>> = {
+  [HEALTH_BACKEND_DEV]: "GINjzDzOICjkQN-zkNbkJrrgiwKfSJS2QWQVyOw9VKw",
+};
 
 /** The backend for a page served from `hostname`. */
-export function healthBackendFor(hostname: string): string {
-  return PROD_SITES.has(hostname.toLowerCase()) ? HEALTH_BACKEND_PROD : HEALTH_BACKEND_DEV;
+export function healthBackendFor(_hostname: string): string {
+  return HEALTH_BACKEND_DEV;
 }
 
-/** The backend for this page; outside a browser (tests), the development one. */
+/** The backend for this page. */
 export const HEALTH_BACKEND: string = healthBackendFor(typeof location === "undefined" ? "" : location.hostname);

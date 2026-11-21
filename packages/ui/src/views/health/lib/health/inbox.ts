@@ -27,13 +27,13 @@ export interface InboxDeps {
   /** App 内建的检测室公钥清单 */
   labKeys: LabKey[];
   ingest: Ingest;
-  /** pol: the ids a result may be addressed to (doc.uid): the one in the person's code (pol: the SHA-256 of their
-      DID, not os.me().id). Absent: os.me().id only, as in V0.2. */
+  /** The ids a result may be addressed to (doc.uid): the person's account id, the UID in their code. Absent:
+      os.me().id only, as in V0.2. */
   uids?: () => Promise<string[]>;
   /** pol: the clock for LATER_MS (tests give their own) */
   now?: () => number;
-  /** pol: opens a staff member's signed envelope in a result and checks it (api.openResult) */
-  openStaff: ResultContext["openStaff"];
+  /** The backend's attestation key and host, for manual results (protocol 2.1) */
+  att: ResultContext["att"];
 }
 
 /** The uid a result names, read before it is checked; null when it names none. */
@@ -92,7 +92,7 @@ export function createInbox(deps: InboxDeps): Inbox {
     const sk = pk ? await keys.secret() : null;
     if (!deps.labKeys.length) return { ...out, status: "unconfigured" };
     if (!pk || !sk) return { ...out, status: "nokey" };
-    const ctx: ResultContext = { me: os.me().id, labKeys: deps.labKeys, openStaff: deps.openStaff };
+    const ctx: ResultContext = { me: os.me().id, labKeys: deps.labKeys, att: deps.att };
     const mine = new Set((deps.uids ? await deps.uids() : [ctx.me]).filter(Boolean).map((u) => u.toLowerCase()));
     let reregistered = false;
     let total = 0;

@@ -43,7 +43,8 @@ export interface SecaSelfDeps {
   keys: Pick<KeyStore, "registeredPk" | "register" | "secret" | "post">;
   net: Pick<Net, "fetch" | "base">;
   ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
-  me(): string;
+  /** The person's account id, the uid a result names */
+  me(): string | Promise<string>;
   now(): number;
 }
 
@@ -106,7 +107,7 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
     }
     const { id, at, tz, obs, pdf, pdfUntil } = p;
     if (p.v !== 1 || p.device !== t.device || typeof id !== "string" || typeof at !== "number" || typeof tz !== "number" || !Array.isArray(obs)) return null;
-    await d.ingest({ v: 1, id, uid: d.me(), src: `lab:${t.device}`, at, tz, obs });
+    await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${t.device}`, at, tz, obs });
     if (typeof pdf === "string" && /^\/h\/1\/seca\/pdf\/[A-Za-z0-9_-]{43}$/.test(pdf) && typeof pdfUntil === "number")
       await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
     return at;

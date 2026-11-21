@@ -1,24 +1,32 @@
 // 健康服务台's model (model.ts): what the desk takes from the app.
-// - The staff member's signatures (signed envelopes, @pol/app-kit/envelope):
-//   each health/desk request to the backend, and the health/result statement
-//   inside a result they enter, signed as them on the spot and never written.
+// - The staff member's desk account (the health backend's protocol 0.2): an AMK
+//   kept on this device only (desk/account), made the first time the desk is
+//   opened; its id is who they are at the backend. Each request to the backend
+//   and the code they show an admin are signed by it (a JWS), on the spot and
+//   never written.
 // - Kept on this device only (ctx.data), as V0.2 kept them only on the staff's
 //   device: desk/note (a staff's own name for a person) and desk/recent (the
 //   codes read in the last 24 hours).
-// The compartment has no clock of its own; time is ctx.clock's. Changes are
-// made one at a time, each after the device's copy has been read, so the
-// first reading does not undo what they wrote.
+// The compartment has no clock or crypto of its own; time is ctx.clock's and
+// random bytes ctx.random's. Changes are made one at a time, each after the
+// device's copy has been read, so the first reading does not undo what they
+// wrote.
 
-import { type AppContext, cell, local, notYet, s } from "@pol/app-kit";
-import { signEnvelope } from "@pol/app-kit/envelope";
+import { type AppContext, cell, local, type Schema, s } from "@pol/app-kit";
+import { type Account, accountOf, requestPayload } from "@pol/app-kit/health-account";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { decodeIdentity } from "./code.ts";
 import { type DeskSeen, type HealthDeskModel, NOTE_MAX, RECENT_MAX, RECENT_MS } from "./model.ts";
 
-type Ctx = AppContext<"city" | "clock" | "data" | "keys">;
+type Ctx = AppContext<"clock" | "data" | "random">;
 
-/** The types the desk signs for the backend (index.ts grants them; neither is sensitive, so no dialog). */
-export const SIGNED = ["health/desk", "health/result"] as const;
+/** What the desk account signs (protocol 0.1). */
+const TYPS = ["health-desk", "health-pass"] as const;
+
+const bytes32: Schema<Uint8Array> = { is: (x: unknown): x is Uint8Array => x instanceof Uint8Array && x.length === 32 };
+/** The desk account's AMK, on this device only. */
+export const Accounts = local("desk/account", s.object({ amk: bytes32 }));
+const ACCOUNT_KEY = "account";
 
 export const Notes = local("desk/note", s.object({ uid: s.text(64), text: s.text(NOTE_MAX) }));
 const SeenValue = s.object({ uid: s.text(64), qr: s.text(200), at: s.int() });
@@ -28,6 +36,8 @@ const RECENT_KEY = "recent";
 const noteKey = (uid: string): string => toHex(sha256(utf8(`health-desk-note\u0000${uid}`))).slice(0, 32);
 
 export function deskOf(ctx: Ctx): HealthDeskModel {
+  const account = cell<string | null>(null);
+  let held: Account | null = null;
   const notes = cell<Readonly<Record<string, string>>>({});
   const recent = cell<readonly DeskSeen[]>([]);
 
@@ -43,7 +53,14 @@ export function deskOf(ctx: Ctx): HealthDeskModel {
 
   // One change at a time, each after the device's copy has been read.
   let queue: Promise<unknown> = (async () => {
-    const [kept, seen] = await Promise.all([Notes.list(ctx.data), Recent.list(ctx.data)]);
+    const [kept, seen, accounts] = await Promise.all([Notes.list(ctx.data), Recent.list(ctx.data), Accounts.list(ctx.data)]);
+    let amk = accounts.find((a) => a.key === ACCOUNT_KEY)?.value.amk;
+    if (!amk) {
+      amk = ctx.random.bytes(32);
+      await Accounts.put(ctx.data, ACCOUNT_KEY, { amk });
+    }
+    held = accountOf(amk);
+    account.set(held.id);
     notes.set(Object.fromEntries(kept.filter((n) => noteKey(n.value.uid) === n.key).map((n) => [n.value.uid, n.value.text])));
     recent.set(fresh(seen.find((r) => r.key === RECENT_KEY)?.value.list ?? []));
   })().catch(() => undefined);
@@ -61,13 +78,14 @@ export function deskOf(ctx: Ctx): HealthDeskModel {
   };
 
   return {
-    sources: { notes, recent },
-    async sign(type, body) {
-      if (!(SIGNED as readonly string[]).includes(type)) throw new Error(`the desk does not sign ${type}`);
-      const me = ctx.city.now().me;
-      if (!me) throw notYet("the staff member has no identity on this device yet");
-      return signEnvelope((input, b) => ctx.keys.sign(input, b), me, type, ctx.clock.now(), body);
-    },
+    sources: { account, notes, recent },
+    sign: (typ, body) =>
+      turn(async () => {
+        if (!(TYPS as readonly string[]).includes(typ)) throw new Error(`the desk does not sign ${typ}`);
+        if (!held) throw new Error("the desk account could not be read");
+        const { aud, ...rest } = body;
+        return { jws: held.sign(typ, requestPayload(rest, String(aud ?? ""), ctx.clock.now(), ctx.random.bytes(16))) };
+      }),
     setNote: (uid, text) =>
       turn(async () => {
         const clean = [...text.trim()].slice(0, NOTE_MAX).join("");

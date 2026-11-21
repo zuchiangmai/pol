@@ -1,9 +1,10 @@
 /* 签名请求（协议 0.1）：os.detach 签 → fetch POST → 收到 auth 时重新登记一次再试。
    不放界面文字：只返回代码，由应用翻成话。本文件不判断时间：at 由 os.detach 取设备时刻，时钟差由后端判（clock），
    所以没有 now 参数。 */
-/* pol: what is signed is a signed envelope (api.detach, protocol 0.1), sent as it is */
-import type { Envelope as Rec } from "@pol/app-kit/views/envelope";
+/* What is signed is a request of health's own account, `{ jws }` (lib/account.ts, protocol 0.1), sent as it is */
 import type { HealthOs } from "../os.ts";
+
+type Rec = { jws: string };
 
 /** 后端的错误码（协议 0）加上本地才有的三种：network（没连上）、server（回应不是协议里的形状）、denied（os.detach 拒了） */
 export type Code = "bad" | "auth" | "unknown" | "busy" | "gone" | "clock" | "slow" | "upstream" | "network" | "server" | "denied";

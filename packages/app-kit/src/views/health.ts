@@ -1,14 +1,11 @@
-import type { Envelope } from "./envelope.ts";
-
 // What 健康 hands to its view (ctx.views.show("health", api)). The view came
 // with pol and is V0.2's (packages/ui/src/views/health/): an encrypted SQLite
 // database in this browser's private file system, its workers, the lab report
 // reader. All of that stays on the view's side. What V0.2's view took from the
-// kernel (sibian-os src/lib/health/os.ts: me, box, scratch, detach) is here,
-// in plain shapes. Requests to the health backend are signed here as the
-// person (signed envelopes, @pol/app-kit/envelope) and sent by the view; the
-// results a desk or a lab sends come through the backend's inbox, sealed to
-// the person's key, and a staff member's signature in one is checked here.
+// kernel (sibian-os src/lib/health/os.ts: me, box, scratch) is here, in plain
+// shapes. The view signs its requests to the health backend as that
+// backend's protocol asks, with a health account (packages/ui views/health
+// lib/account.ts) kept in this space's scratch.
 //
 // Every reader answers at once, from what the app has already read; `watch`
 // says when the answers changed. Nothing here carries a health value: the
@@ -34,21 +31,6 @@ export interface HealthApi {
     set(key: string, json: string | undefined): Promise<void>;
   };
 
-  /**
-   * V0.2's os.detach: a statement for the health backend, signed as the person
-   * and never written: a signed envelope of `type` (health/key, health/self,
-   * health/seca) over `body`. Rejects when the person has no identity yet or
-   * the type is not one of those.
-   */
-  detach(type: string, body: Record<string, unknown>): Promise<Envelope>;
-  /**
-   * Opens a staff member's health/result envelope from a result and checks
-   * its signature against their DID document. "bad": not one; "unverified":
-   * the signature does not hold, or the signer's keys could not be read now.
-   */
-  openResult(
-    env: unknown,
-  ): Promise<{ readonly ok: true; readonly by: string; readonly h: string } | { readonly ok: false; readonly why: "bad" | "unverified" }>;
   /** Reads again. */
   load(): void;
   watch(listener: () => void): () => void;

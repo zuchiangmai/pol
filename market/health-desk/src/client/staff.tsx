@@ -1,18 +1,19 @@
-/* 授权使用者：只有管理员有入口。增＝扫护照码（要新鲜，P17），删＝先确认。名单只存在后端。 */
+/* 授权使用者：只有管理员有入口。增＝扫对方服务台「无权限」页上的服务台码（90 秒内有效）再填名字，删＝先确认。名单只存在后端。 */
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
+import { Input } from "@pol/ui-kit/input";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Kit, T } from "./face.ts";
-import type { Staff } from "./lib/desk.ts";
+import type { Person, Staff } from "./lib/desk.ts";
 import { Group, Header, Note, Row } from "./parts.tsx";
 import { Scan, type ScanAsk } from "./scan.tsx";
 import { failText } from "./text.ts";
 
-/** 后端验护照码不过时说的话（协议 4.6）：bad 不是护照码或是本人的，clock 过期，auth 验不过；别的照常 */
+/** 后端验服务台码不过时说的话（协议 4 staff）：bad 不是服务台码或是本人的，clock 过期，auth 验不过；别的照常 */
 function passText(t: T, code: string): string {
   switch (code) {
     case "bad":
-      return t("此码不是护照码");
+      return t("此码不是服务台码");
     case "clock":
       return t("此码已过期，请对方刷新后再扫");
     case "auth":
@@ -25,11 +26,12 @@ function passText(t: T, code: string): string {
 export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   const { t, p } = k;
   const [list, setList] = useState<Staff | null>(null);
-  const [drop, setDrop] = useState<string | null>(null);
+  const [drop, setDrop] = useState<Person | null>(null);
   const [scan, setScan] = useState<ScanAsk | null>(null);
-  /* pol: the list names DIDs, so a person is shown by their name, else the start of their DID */
-  const names = p.useNames((n) => n);
-  const nameOf = (did: string): string => names.of(did, did.slice(0, 16));
+  /* 扫到的服务台码，等管理员填名字；90 秒内要交给后端 */
+  const [naming, setNaming] = useState<{ code: string; name: string; err: string | null } | null>(null);
+  /* 名单上是服务台账户号：显示管理员加人时填的名字，没有名字就显示账户号的前 8 位 */
+  const nameOf = (x: Person): string => x.name || x.id.slice(0, 8);
   useEffect(() => {
     let dead = false;
     void p.staff().then((r) => {
@@ -44,17 +46,24 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
   const add = (): void =>
     setScan({
       title: t("添加授权使用者"),
-      hint: t("请对方出示护照码"),
+      hint: t("请对方打开健康服务台，出示服务台码"),
       async take(code) {
         if (!code.trim()) return t("无法读取");
-        const r = await p.staffAdd(code.trim());
-        if (!r.ok) return passText(t, r.code);
-        setList(r.body);
+        setNaming({ code: code.trim(), name: "", err: null });
         return true;
       },
     });
-  const remove = async (did: string): Promise<void> => {
-    const r = await p.staffRemove(did);
+  const confirmAdd = async (): Promise<void> => {
+    if (!naming) return;
+    const name = naming.name.trim();
+    if (!name) return setNaming({ ...naming, err: t("请填写名字") });
+    const r = await p.staffAdd(naming.code, name);
+    if (!r.ok) return setNaming({ ...naming, err: passText(t, r.code) });
+    setList(r.body);
+    setNaming(null);
+  };
+  const remove = async (id: string): Promise<void> => {
+    const r = await p.staffRemove(id);
     if (!r.ok) return k.fail(r.code);
     setList(r.body);
   };
@@ -67,13 +76,13 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
         <>
           <Group title={t("管理员")}>
             {list.admins.map((u) => (
-              <Row key={u} name={nameOf(u)} />
+              <Row key={u.id} name={u.name || t("管理员")} />
             ))}
           </Group>
           <Group title={t("授权使用者")}>
             {list.staff.length ? (
               list.staff.map((u) => (
-                <Row key={u} name={nameOf(u)}>
+                <Row key={u.id} name={nameOf(u)}>
                   <Button variant="ghost" onClick={() => setDrop(u)}>
                     {t("移除")}
                   </Button>
@@ -83,11 +92,29 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
               <Note>{t("暂无授权使用者")}</Note>
             )}
           </Group>
-          <div className="dk-pad">
-            <Button variant="primary" className="dk-block" onClick={add}>
-              {t("扫护照添加")}
-            </Button>
-          </div>
+          {naming ? (
+            <div className="dk-pad">
+              <Input
+                label={t("名字")}
+                maxLength={40}
+                value={naming.name}
+                onChange={(e) => setNaming({ ...naming, name: e.target.value, err: null })}
+              />
+              {naming.err ? <Note>{naming.err}</Note> : null}
+              <Button variant="primary" className="dk-block" onClick={() => void confirmAdd()}>
+                {t("添加")}
+              </Button>
+              <Button variant="ghost" className="dk-block" onClick={() => setNaming(null)}>
+                {t("取消")}
+              </Button>
+            </div>
+          ) : (
+            <div className="dk-pad">
+              <Button variant="primary" className="dk-block" onClick={add}>
+                {t("扫服务台码添加")}
+              </Button>
+            </div>
+          )}
           <Note>{t("两种角色权限相同，仅管理员可管理名单；名单只存于后端")}</Note>
         </>
       )}
@@ -100,7 +127,7 @@ export function StaffScreen({ k }: { readonly k: Kit }): ReactNode {
           cancelLabel={t("取消")}
           actionLabel={t("移除")}
           danger
-          onAction={() => void remove(drop)}
+          onAction={() => void remove(drop.id)}
         />
       ) : null}
       {scan ? <Scan ask={scan} close={() => setScan(null)} lens={p.lens} now={p.now} t={t} /> : null}
