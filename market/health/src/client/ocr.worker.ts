@@ -11,7 +11,7 @@ import type { OcrEvent, OcrRequest } from "./ocr-protocol.ts";
 
 /* 目录里每个指标预先算好的向量（scripts/gen-ocr-vectors.ts 生成，int8，约 0.35 MB） */
 const VECTORS = new URL("./lib/health/ocr/catalog-vectors.bin", import.meta.url).href;
-const WASM = new URL("../../../../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", import.meta.url).href;
+const WASM = new URL("../../../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", import.meta.url).href;
 
 const post = (m: OcrEvent) => (self as unknown as Worker).postMessage(m);
 let ocr: Ocr | null = null;

@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.13 — 2026-11-21
+
+- 搬家后 worker 和 PDF 读取引入 node_modules 的相对路径多了一层，浏览器里打不开本机数据库；改正，加一条测试查这些路径都指到存在的文件。
+
 ## 0.1.12 — 2026-11-21
 
 - 照 dsh 式重写：对象层交出模型（`src/model.ts`：本人和城的源、健康空间的密钥和草稿区；`space.ts` 改成源），删掉 `definePage` 数据页和 `health/reading`；界面插件在 `src/client/`（`./client` 导出），从 `packages/ui/src/views/health/` 搬过来。碰浏览器的东西（加密库和 worker、后端、收件、扫码纸、标签页之间让库、Apple 导入的进度）在插件的 `apply` 里接（`wire.ts`，第一次画页时才载入），交给组件的是源和动作；组件不再自己订阅，不再拿 `os`，监听浏览器事件的地方搬进 `deps.ts`；`.js` 的 V0.2 小库换成有类型的 `lib/sig.ts`、`lib/clip.ts`、`lib/site.ts`；按仓库根的严格设置过类型检查。测试进 git（`test/`），加了界面插件的组合测试（含卸载）和七屏的 HTML 快照。

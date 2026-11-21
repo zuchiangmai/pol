@@ -9,11 +9,11 @@ const strip = (all: Record<string, Url>) => Object.fromEntries(Object.entries(al
 
 const FILES: Record<"cMapUrl" | "standardFontDataUrl" | "wasmUrl", Record<string, Url>> = {
   cMapUrl: strip(
-    import.meta.glob<string>("../../../../../node_modules/pdfjs-dist/cmaps/*.bcmap", { query: "?url&no-inline", import: "default" }),
+    import.meta.glob<string>("../../../../node_modules/pdfjs-dist/cmaps/*.bcmap", { query: "?url&no-inline", import: "default" }),
   ),
   standardFontDataUrl: strip(
     import.meta.glob<string>(
-      ["../../../../../node_modules/pdfjs-dist/standard_fonts/*.pfb", "../../../../../node_modules/pdfjs-dist/standard_fonts/*.ttf"],
+      ["../../../../node_modules/pdfjs-dist/standard_fonts/*.pfb", "../../../../node_modules/pdfjs-dist/standard_fonts/*.ttf"],
       {
         query: "?url&no-inline",
         import: "default",
@@ -24,7 +24,7 @@ const FILES: Record<"cMapUrl" | "standardFontDataUrl" | "wasmUrl", Record<string
      色彩管理（qcms）在 useWorkerFetch 为 false 时自己关掉，也不用 */
   wasmUrl: strip(
     import.meta.glob<string>(
-      ["../../../../../node_modules/pdfjs-dist/wasm/jbig2.wasm", "../../../../../node_modules/pdfjs-dist/wasm/openjpeg.wasm"],
+      ["../../../../node_modules/pdfjs-dist/wasm/jbig2.wasm", "../../../../node_modules/pdfjs-dist/wasm/openjpeg.wasm"],
       {
         query: "?url&no-inline",
         import: "default",

@@ -11,7 +11,7 @@ import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Re
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
 
 /* wasm 经相对路径从 node_modules 引入：不拷进应用目录、不放 public/（开发指导 2.7）。构建时它是 .wasm 资源，service worker 不预存 */
-const WASM = new URL("../../../../../node_modules/@aztec/sqlite3mc-wasm/vendor/jswasm/sqlite3.wasm", import.meta.url).href;
+const WASM = new URL("../../../../node_modules/@aztec/sqlite3mc-wasm/vendor/jswasm/sqlite3.wasm", import.meta.url).href;
 
 /** 装 opfs-sahpool 后拿到的那一小部分接口 */
 interface Pool {
