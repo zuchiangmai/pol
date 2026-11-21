@@ -19,7 +19,7 @@ import { CityBar, CityButton } from "../src/client/bar.tsx";
 import { Line, Word } from "../src/client/parts.tsx";
 import { CitySheetView } from "../src/client/sheet.tsx";
 import type { BarPicture, CitySheetUi } from "../src/model.ts";
-import type { CityState } from "../src/state.ts";
+import { type CityState, SETTLE } from "../src/state.ts";
 import { type Device, device, draw, kit, markProps, modelOf, sheetProps, WORDS } from "./rig.tsx";
 import * as data from "./screens/data.ts";
 
@@ -123,6 +123,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     const { model: m, device: d } = model({ quiet: true, status: data.FIRST });
     d.status = data.UP;
     m.again();
+    vi.advanceTimersByTime(SETTLE + 100);
     return html(<Line line={m.sources.mark.getSnapshot().line} />);
   },
   "line-offline": () => line(data.DOWN),

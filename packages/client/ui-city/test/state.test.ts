@@ -11,7 +11,7 @@
 // name, asking to join, removing a city.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CityState } from "../src/state.ts";
+import { type CityState, SETTLE } from "../src/state.ts";
 import { DROP, HOLD } from "../src/steady.ts";
 import { type Device, device, modelOf } from "./rig.tsx";
 import * as data from "./screens/data.ts";
@@ -176,11 +176,32 @@ test("an identity the directory lacks is said in place of what waits, and the li
 test("a first read moves the line both ways and says how much is here, and its end shows green for a moment before the line goes", () => {
   const { m, d } = rig({ status: data.FIRST });
   expect(m.sources.mark.getSnapshot().line).toEqual({ text: "同步中", flow: "both", progress: 3 / 7 });
+  // Over once no set has been read for the first time for a moment.
   d.status = data.UP;
   m.again();
+  expect(m.sources.mark.getSnapshot().line).toEqual({ text: "同步中", flow: "both", progress: 3 / 7 });
+  vi.advanceTimersByTime(SETTLE + 100);
   expect(m.sources.mark.getSnapshot().line).toEqual({ text: "", flow: "done" });
   vi.advanceTimersByTime(1300);
   expect(m.sources.mark.getSnapshot().line).toBeUndefined();
+});
+
+test("sets read for the first time one after another are one first read: 同步中 all along, and green once", () => {
+  const { m, d } = rig({ status: data.FIRST, places: [] });
+  const flows: (string | undefined)[] = [];
+  for (let i = 0; i < 6; i++) {
+    d.status = { ...data.FIRST, first: { done: i, of: 6 } };
+    m.again();
+    vi.advanceTimersByTime(300);
+    flows.push(m.sources.mark.getSnapshot().line?.flow);
+    d.status = data.UP;
+    m.again();
+    vi.advanceTimersByTime(SETTLE - 500);
+    flows.push(m.sources.mark.getSnapshot().line?.flow);
+  }
+  expect(new Set(flows)).toEqual(new Set(["both"]));
+  vi.advanceTimersByTime(600);
+  expect(m.sources.mark.getSnapshot().line?.flow).toBe("done");
 });
 
 test("how the person stands here: a visitor, one who waits, a resident, a coordinator, no one", () => {

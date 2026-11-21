@@ -10,11 +10,14 @@
 // is set only when what it says changed, and a part that did not change
 // keeps its reference, so a status that changes nothing draws nothing.
 //
-// Three moments are the model's own. Records on their way get a word only
+// Four moments are the model's own. Records on their way get a word only
 // once they have taken a moment (most are gone before anyone could read one);
-// the end of a first read shows green for a moment before the line goes; and
-// the way to the city is said only once a change has held (steady.ts), so a
-// network that comes and goes does not make the page say 离线 and take it back.
+// a first read is over only once no set has been read for the first time for
+// a moment (a page reads its sets one after another, each a first read of its
+// own, and the line would say 同步中 and green by turns); its end shows green
+// for a moment before the line goes; and the way to the city is said only once
+// a change has held (steady.ts), so a network that comes and goes does not
+// make the page say 离线 and take it back.
 
 import { cell, type Source } from "@pol/app-kit/source";
 import type { LinkState, Place, SyncStatus } from "@pol/device";
@@ -29,6 +32,8 @@ const WAIT = 1500;
 const DONE = 1200;
 /** Records said to be on their way, once they have all arrived, light the road to the city this long, ms. */
 const SENT = 1200;
+/** A first read is over once no set has been read for the first time for this long, ms. */
+export const SETTLE = 2500;
 /** What is typed is sent to the city index once typing has paused this long, ms. */
 const TYPING = 250;
 
@@ -105,6 +110,28 @@ export function cityState(env: CityEnv): CityState {
   let pendingSince: number | undefined;
   let again: ReturnType<typeof setTimeout> | undefined;
   let wasFirst = false;
+  /** The last first read the device told of, and since when it has told of none. */
+  let lastFirst: SyncStatus["first"];
+  let firstGone: number | undefined;
+  let firstTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The first read as the page says it: one that has just ended is still going if another may follow. */
+  const firstNow = (first: SyncStatus["first"], now: number): SyncStatus["first"] => {
+    if (first) {
+      lastFirst = first;
+      firstGone = undefined;
+      return first;
+    }
+    if (lastFirst === undefined) return undefined;
+    firstGone ??= now;
+    if (now - firstGone < SETTLE) {
+      clearTimeout(firstTimer);
+      firstTimer = setTimeout(read, firstGone + SETTLE - now + 50);
+      return lastFirst;
+    }
+    lastFirst = undefined;
+    firstGone = undefined;
+    return undefined;
+  };
   let doneUntil = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
   let wasSending = false;
@@ -123,6 +150,7 @@ export function cityState(env: CityEnv): CityState {
   const saidOf = (status: SyncStatus, now: number): Omit<SyncStatus, "link"> & { readonly link: Way } => ({
     ...status,
     link: wayNow(status.link, now),
+    first: firstNow(status.first, now),
   });
   // The sheet.
   let open = false;
@@ -315,6 +343,7 @@ export function cityState(env: CityEnv): CityState {
       clearTimeout(doneTimer);
       clearTimeout(wayTimer);
       clearTimeout(sentTimer);
+      clearTimeout(firstTimer);
       clearTimeout(typing);
     },
   };

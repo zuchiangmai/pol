@@ -116,7 +116,8 @@ test("the line moves while records are read for the first time, shows green as t
   expect(line()?.querySelector(".city-line-bar")?.className).toBe("city-line-bar both");
   status.mockReturnValue({ ...base, first: undefined, syncedAt: Date.now() });
   ctx.emit("sync/status");
-  await vi.waitFor(() => expect(line()?.querySelector(".city-line-bar")?.className).toBe("city-line-bar done"));
+  // Over once no set has been read for the first time for a moment (ui-city state.ts).
+  await vi.waitFor(() => expect(line()?.querySelector(".city-line-bar")?.className).toBe("city-line-bar done"), { timeout: 5000 });
   // Then the road's hairline, saying nothing (the line is always there, so that it moves nothing).
   await vi.waitFor(() => expect(line()?.hasAttribute("data-flow")).toBe(false), { timeout: 3000 });
 });
