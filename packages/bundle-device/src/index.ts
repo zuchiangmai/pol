@@ -76,7 +76,7 @@ export const bundle = {
     // shows; with neither, as in a test, it keeps nothing and carries nothing.
     { op: "insert", row: { id: "places", name: "@pol/device/places", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "app-services", name: "@pol/app-services" } },
-    // 日志 and 设置's 语言 and 数据, V0.2's pages drawn by the React layer; the shell shows them under /settings/.
+    // 日志 and 设置 (语言, 数据 and the places others fill): their interface plugins draw them under /settings/.
     { op: "insert", row: { id: "app-log", name: "@pol/app-log" } },
     { op: "insert", row: { id: "app-hall", name: "@pol/app-hall" } },
     {

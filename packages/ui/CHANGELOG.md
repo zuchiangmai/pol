@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.121 — 2026-11-21
+
+- `/settings`、`/settings/…`、`/me` 不再由这里登记：设置、日志的界面插件各自登记（`@pol/app-hall`、`@pol/app-log`）。「`/settings/<名字>` 找键 `app-<名字>`」的约定去掉。
+
 ## 0.1.120 — 2026-11-21
 
 - `/upgrade`、`/upgrade/key` 不再由这里登记，改由升级的界面插件自己登记（`@pol/upgrade`）。

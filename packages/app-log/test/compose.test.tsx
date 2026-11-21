@@ -12,6 +12,7 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/device";
+import { MISSING_PAGE } from "@pol/ui-layout";
 import { bodyCid, randomSecretKey, secretKeySigner, signRecord } from "@pol/zu";
 import type { Context } from "cordis";
 import { act } from "react";
@@ -117,9 +118,25 @@ test("with no network 日志 opens and reads a file pasted into it; unloaded it 
   await vi.waitFor(() => expect(box.querySelectorAll(".lg-row")).toHaveLength(1), { timeout: 5000 });
   expect(box.querySelector(".lg-sum")?.textContent).toBe("1 条");
 
+  // 日志's addresses are its own, under 设置's (which this page does not carry): /settings/log and a record under it.
+  const layout = app.ctx.layout;
+  const missing = { key: MISSING_PAGE, sub: "" };
+  const at = (address: string) => {
+    layout.go(address);
+    const info = layout.panelInfo.getSnapshot();
+    return { drawn: layout.entriesAt(info), title: layout.titleOf(info) };
+  };
+  expect(at("/settings/log")).toEqual({ drawn: [{ key: "app-log", sub: "" }, missing], title: "设置" });
+  expect(at("/settings/log/a%20b")).toEqual({ drawn: [{ key: "app-log", sub: "a b" }, missing], title: "设置" });
+  expect(at("/settings/logbook").drawn).toEqual([missing]);
+  layout.go("/settings/log");
+
   await app.loader.update("app-log", { disabled: true });
   await vi.waitFor(() => expect(inMain(app)).not.toContain("app-log"));
   await vi.waitFor(() => expect(box.querySelector(".lg")).toBeNull());
+  // Its addresses go with it.
+  expect(at("/settings/log").drawn).toEqual([missing]);
+  layout.go("/settings/log");
   expect(app.ctx.get("model.log")).toBeUndefined();
   // The interface row is still in the tree, waiting for the model.
   expect(app.loader.store["app-log-ui"]).toBeDefined();

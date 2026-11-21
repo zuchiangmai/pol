@@ -12,6 +12,7 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/device";
+import { MISSING_PAGE } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -110,4 +111,42 @@ test("with no network 设置 opens and counts what is here, 服务 in its place;
   await vi.waitFor(() => expect(inMain(app)).toContain("app-hall"), { timeout: 5000 });
   expect(inMain(app).filter((key) => key === "app-hall")).toHaveLength(1);
   await vi.waitFor(() => expect(inPlace(app)).toContain("services"), { timeout: 5000 });
+}, 30_000);
+
+test("设置's addresses are its own: /settings, its sections, 身份 at /me, and nothing under /settings/ another page answers; they go with the row", async () => {
+  history.replaceState(null, "", "/");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+  );
+  page = await boot(profiles.page, [layer], {
+    modules: {
+      ...deviceModules,
+      ...pageModules,
+      "test-offline": async () => OFFLINE,
+      "@pol/app-hall": () => import("../src/index.ts"),
+      "@pol/app-services": () => import("@pol/app-services"),
+    },
+  });
+  const layout = page.ctx.layout;
+  const missing = { key: MISSING_PAGE, sub: "" };
+  const at = (address: string) => {
+    layout.go(address);
+    const info = layout.panelInfo.getSnapshot();
+    return { drawn: layout.entriesAt(info), title: layout.titleOf(info) };
+  };
+  await vi.waitFor(() => expect(layout.pages().some((p) => p.key === "app-hall")).toBe(true), { timeout: 5000 });
+  expect(at("/settings")).toEqual({ drawn: [{ key: "app-hall", sub: "" }, missing], title: "设置" });
+  expect(at("/settings/")).toEqual({ drawn: [{ key: "app-hall", sub: "" }, missing], title: "设置" });
+  expect(at("/me")).toEqual({ drawn: [{ key: "app-hall", sub: "me" }, missing], title: "身份" });
+  expect(at("/settings/hall/lang/zh-Hant")).toEqual({ drawn: [{ key: "app-hall", sub: "lang/zh-Hant" }, missing], title: "设置" });
+  expect(at("/settings/hall/a%20b")).toEqual({ drawn: [{ key: "app-hall", sub: "a b" }, missing], title: "设置" });
+  // Under /settings/ an address no page of its own answers is 设置 itself.
+  expect(at("/settings/nothing-here")).toEqual({ drawn: [{ key: "app-hall", sub: "" }, missing], title: "设置" });
+  expect([...layout.names()]).toEqual(expect.arrayContaining(["settings", "me"]));
+
+  await page.loader.update("app-hall", { disabled: true });
+  await vi.waitFor(() => expect(layout.pages().some((p) => p.key === "app-hall")).toBe(false));
+  expect(at("/settings").drawn).toEqual([missing]);
+  expect(at("/me").drawn).toEqual([missing]);
 }, 30_000);

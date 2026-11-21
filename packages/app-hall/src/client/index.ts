@@ -1,10 +1,11 @@
 // 设置's interface plugin, as DeepSeek Harness writes one (its ui-slots
-// README): a plain Cordis plugin that injects the slot registry, the words and
-// its object layer's service, the model the plugin provides (model.hall). It
-// registers 设置 in `main` under the plugin's name, app-hall, which is the
-// name the shell's /settings pages draw (packages/ui pages), declaring the
-// place it leaves for others' sections (model.ts HallPlaces). When 设置
-// unloads, the model goes, this plugin stops, and the page with it.
+// README): a plain Cordis plugin that injects the slot registry, the words,
+// the layout and its object layer's service, the model the plugin provides
+// (model.hall). It registers 设置 in `main` under the plugin's name, app-hall,
+// declaring the place it leaves for others' sections (model.ts HallPlaces),
+// and 设置's addresses with the layout: /settings, its sections and 身份 at
+// /me. When 设置 unloads, the model goes, this plugin stops, and the page and
+// its addresses with it.
 //
 // What touches the browser is here, in `apply`, not in a component (dsh's
 // interface adapter; zumind 0160): the page's languages (V0.2's language
@@ -18,11 +19,30 @@ import { fmt, withSaid } from "@pol/ui/helpers";
 import * as languages from "@pol/ui/languages";
 import { kindOf } from "@pol/ui/perm";
 import { appTitle } from "@pol/ui/words";
+import type { PanelInfo } from "@pol/ui-layout";
+import { decodedRest } from "@pol/ui-layout/routes";
 import type { Context } from "cordis";
 import type { Dump, HallFace, Kept, LangRow, Languages, Say } from "./kit.ts";
 import { HallPage } from "./page.tsx";
 
-export const inject = ["slots", "locale", "model.hall"];
+export const inject = ["slots", "locale", "layout", "model.hall"];
+
+/** 身份's own address; the rest of 设置 is at /settings. */
+const ME = "/me";
+
+/** A path without a slash at its end ("/me/" is "/me"). */
+const trimmed = (path: string): string => (path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path);
+
+/**
+ * Where in 设置 an address is (the page's `sub`): "me" for 身份 (/me), the section and what follows it for one of
+ * 设置's own sections (/settings/hall/<section>/…, model.ts HOME), and "" for 设置 itself and for any other address
+ * under /settings/ that no page of its own answers.
+ */
+function hallSub(at: PanelInfo): string {
+  if (trimmed(at.path) === ME) return "me";
+  const [first = "", ...rest] = at.rest.split("/");
+  return first === "hall" ? decodedRest(rest.join("/")) : "";
+}
 
 const PLACES = { "hall.section": { kind: "list", scope: "root" } } as const;
 
@@ -158,4 +178,15 @@ export function apply(ctx: Context): void {
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "app-hall", locale: "hall", children: PLACES, inject: () => face }, HallPage),
   );
+  // 设置's addresses: /settings and its sections, and 身份 at /me. A page of another plugin under /settings/ (日志 at
+  // /settings/log) registers its own, longer address, which answers before this one.
+  const hall = ctx.locale.bind("hall") as Say;
+  ctx.layout.page({
+    key: "app-hall",
+    exact: ["/settings", ME],
+    prefixes: ["/settings/"],
+    title: (path) => (trimmed(path) === ME ? hall("身份") : words.kiln("设置")),
+    wide: true,
+    draws: (at) => [{ key: "app-hall", sub: hallSub(at) }],
+  });
 }

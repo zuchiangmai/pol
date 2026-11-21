@@ -50,6 +50,23 @@ export function longestPrefix<P>(path: string, prefixed: readonly (readonly [str
   return best;
 }
 
+/**
+ * What follows a page's address, each part decoded: "a%20b/c" is "a b/c". A part that is no well-formed escape stays
+ * as it is. A page that hands `rest` to its entry as `sub` hands it so.
+ */
+export function decodedRest(rest: string): string {
+  return rest
+    .split("/")
+    .map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    })
+    .join("/");
+}
+
 /** A page of the shell: how it is drawn, and its name for the tab and for screen readers (undefined: the city's own name). */
 export interface Route<D> {
   readonly draw: D;

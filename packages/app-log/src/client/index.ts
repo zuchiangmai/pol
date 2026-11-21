@@ -1,10 +1,10 @@
 // 日志's interface plugin, as DeepSeek Harness writes one (its ui-slots
-// README): a plain Cordis plugin that injects the slot registry and its
-// object layer's service, the model the plugin provides (model.log). It
-// registers the page in `main` under the plugin's name, app-log, which is
-// the name the shell's /settings/log page draws (the shell keeps 设置 and
-// its pages as its own: packages/ui pages). When 日志 unloads, the model
-// goes, this plugin stops, and the page with it.
+// README): a plain Cordis plugin that injects the slot registry, the layout
+// and its object layer's service, the model the plugin provides (model.log).
+// It registers the page in `main` under the plugin's name, app-log, and its
+// addresses with the layout, under 设置's: /settings/log, and a record at
+// /settings/log/<id>. When 日志 unloads, the model goes, this plugin stops,
+// and the page and its addresses with it.
 //
 // What touches the browser is here, not in a component (dsh's interface
 // adapter; zumind 0160): reading the file the person picked, and writing
@@ -12,6 +12,9 @@
 // said here too (kinds.ts).
 
 import { withSaid } from "@pol/ui/helpers";
+import { domain } from "@pol/ui/words";
+import type {} from "@pol/ui-layout";
+import { decodedRest } from "@pol/ui-layout/routes";
 import type { Context } from "cordis";
 import type {} from "../model.ts";
 import { copy, save } from "./browser.ts";
@@ -19,7 +22,7 @@ import { type LogFace, logStore } from "./face.ts";
 import { kindOf } from "./kinds.ts";
 import { LogPage } from "./page.tsx";
 
-export const inject = ["slots", "model.log"];
+export const inject = ["slots", "layout", "model.log"];
 
 export function apply(ctx: Context): void {
   const model = ctx["model.log"];
@@ -52,4 +55,15 @@ export function apply(ctx: Context): void {
   });
   const store = logStore();
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "app-log", locale: "log", store, inject: face }, LogPage));
+  // 日志's addresses, under 设置's: /settings/log, and a record at /settings/log/<id> (the page's `sub`). The tab says
+  // 设置, as for the rest of 设置.
+  const kiln = domain("kiln");
+  ctx.layout.page({
+    key: "app-log",
+    exact: ["/settings/log"],
+    prefixes: ["/settings/log/"],
+    title: () => kiln("设置"),
+    wide: true,
+    draws: (at) => [{ key: "app-log", sub: decodedRest(at.rest) }],
+  });
 }

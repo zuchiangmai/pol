@@ -47,18 +47,20 @@ test("the shell's own pages are reserved: the names their addresses take, read f
         ],
       },
     ],
-    // 工坊's row is the device's; its code comes from the page's own table (src/main.ts), as here.
+    // 工坊's, 设置's and 日志's rows are the device's; their code comes from the page's own table (src/main.ts), as here.
     {
       modules: {
         ...deviceModules,
         ...pageModules,
         "@pol/app-workshop": () => import("@pol/app-workshop"),
+        "@pol/app-hall": () => import("@pol/app-hall"),
+        "@pol/app-log": () => import("@pol/app-log"),
         "test-offline": async () => OFFLINE,
       },
     },
   );
   try {
-    // The interface plugins of the device's rows (工坊's) come up once the row's model has.
+    // The interface plugins of the device's rows (工坊's, 设置's, 日志's) come up once the row's model has.
     await page.loader.await();
     await vi.waitFor(
       () =>
@@ -66,14 +68,15 @@ test("the shell's own pages are reserved: the names their addresses take, read f
           page.ctx
             .get("layout")
             ?.pages()
-            .some((p) => p.key === "workshop"),
-        ).toBe(true),
+            .map((p) => p.key),
+        ).toEqual(expect.arrayContaining(["workshop", "app-hall", "app-log"])),
       { timeout: 5000 },
     );
     const layout = page.ctx.get("layout");
-    // Each row of the page registered its own: the desktop, 日志, the identity pages, 工坊, the pages the React layer draws.
+    // Each row of the page registered its own: the desktop, 便条, the identity pages, 工坊, 设置, 日志, the pages the
+    // React layer draws.
     expect(layout?.pages().map((p) => p.key)).toEqual(
-      expect.arrayContaining(["shell.home", "shell.notes", "shell.new", "shell.login", "shell.settings", "workshop", "shell.app"]),
+      expect.arrayContaining(["shell.home", "shell.notes", "shell.new", "shell.login", "workshop", "app-hall", "app-log", "shell.app"]),
     );
     const taken = [...(layout?.names() ?? [])];
     expect(taken).toContain("settings");

@@ -33,14 +33,8 @@ import "./pages.css";
 const tShell = domain("pol-shell");
 const tHall = domain("hall");
 const tPassport = domain("passport");
-const tKiln = domain("kiln");
 const tOs = domain("os");
 const tWorkshop = domain("pol-workshop");
-
-/** A page of the shell drawn by the view of the plugin `key`, at `sub`. */
-const by =
-  (key: string, sub = ""): NonNullable<PageSpec["draws"]> =>
-  () => [{ key, sub }];
 
 /** What an app's page says when the app did not come up (V0.2's words). */
 const failedLine = (error: string): string => tOs("无法打开：{why}", { why: error });
@@ -237,24 +231,6 @@ export function registerPages(ctx: Context): void {
     };
     ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key, inject: () => face }, TreePage));
   };
-
-  // 设置 and its sections, and 身份 in it, as in V0.2's 市政厅: the view packages/app-hall shows (app-hall).
-  page({ key: "shell.me", exact: ["/me"], title: () => tHall("身份"), wide: true, draws: by("app-hall", "me") });
-  page({ key: "shell.settings", exact: ["/settings"], title: () => tKiln("设置"), wide: true, draws: by("app-hall") });
-  // /settings/<name>/…: the page the plugin app-<name> shows (日志, 语言与数据; hall's own sections); 设置 when it shows none.
-  page({
-    key: "shell.settings-section",
-    prefixes: ["/settings/"],
-    title: () => tKiln("设置"),
-    wide: true,
-    draws: (at) => {
-      const [name = "", ...rest] = at.rest.split("/");
-      return [
-        { key: `app-${name}`, sub: parts(rest.join("/")).join("/") },
-        { key: "app-hall", sub: "" },
-      ];
-    },
-  });
 
   // 护照: the booklet packages/app-passport shows, else the tree it draws. At /passport/join/<city>#<code> and
   // /passport/visit/<city> it is given the invitation or the city (ui-layout addresses.ts).

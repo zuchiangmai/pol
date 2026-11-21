@@ -87,7 +87,7 @@ export interface HallCity {
   readonly lastCoordinator: boolean;
 }
 
-/** Where 设置's own sections are: the shell draws /settings/<name>/… with the plugin app-<name> (packages/ui pages). */
+/** Where 设置's own sections are: /settings/hall/<section>/…, addresses 设置's interface plugin registers. */
 export const HOME = "/settings/hall";
 
 /** What an action that needs the city's host says when it cannot be reached, in source words: the interface plugin says it in the person's (pol-hall). */
