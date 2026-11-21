@@ -99,7 +99,7 @@ test("with no way to the city the page is drawn all the same, the bar's mark say
   ctx.emit("sync/status");
   // Said once it has held a moment (ui-city steady.ts): a network that comes and goes does not flip it.
   await vi.waitFor(() => expect(app.querySelector(".v2bar .city-mark .city-word")?.textContent).toBe("离线"), { timeout: 3000 });
-  expect(app.querySelector(".v2bar + .city-line")?.hasAttribute("hidden")).toBe(false);
+  expect(app.querySelector(".v2bar + .city-line")?.getAttribute("data-flow")).toBe("off");
   expect(app.querySelector(".city-line .city-line-bar")?.className).toBe("city-line-bar off");
   expect(document.documentElement.dataset.link).toBe("down");
 });
@@ -117,7 +117,8 @@ test("the line moves while records are read for the first time, shows green as t
   status.mockReturnValue({ ...base, first: undefined, syncedAt: Date.now() });
   ctx.emit("sync/status");
   await vi.waitFor(() => expect(line()?.querySelector(".city-line-bar")?.className).toBe("city-line-bar done"));
-  await vi.waitFor(() => expect(line()?.hasAttribute("hidden")).toBe(true), { timeout: 3000 });
+  // Then the road's hairline, saying nothing (the line is always there, so that it moves nothing).
+  await vi.waitFor(() => expect(line()?.hasAttribute("data-flow")).toBe(false), { timeout: 3000 });
 });
 
 test("the city's mark opens the city's sheet over the page, listing this city and the others this device keeps", async () => {

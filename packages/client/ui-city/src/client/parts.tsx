@@ -30,12 +30,32 @@ export function Word({
   );
 }
 
-/** The line under a page's bar: a thin line that moves, with words when it has some; hidden while there is nothing to say. */
+/**
+ * The line under a page's bar: the road between this device (its start) and the city (its end, under the city's
+ * mark), a hairline while there is nothing to say. Always on the page and always as tall, so that what it says never
+ * moves the page under it; its words are at the device's end, and records that cannot leave wait there as dots.
+ * A first read says how much of it is here, as a progress bar does.
+ */
 export function Line({ line }: { readonly line: CityLine | undefined }): ReactNode {
+  const text = line?.text ?? "";
+  const parked = line?.parked === undefined ? undefined : String(Math.min(line.parked, 3));
+  const progress = line?.progress;
   return (
-    <p className="city-line" hidden={line === undefined}>
-      {line && line.text !== "" ? <span>{line.text}</span> : null}
-      {line ? <i className={`city-line-bar ${line.flow}`} /> : null}
+    <p className={text === "" ? "city-line" : "city-line said"} data-flow={line?.flow} data-parked={parked}>
+      <span>{text}</span>
+      <i
+        className={line ? `city-line-bar ${line.flow}` : "city-line-bar"}
+        {...(progress === undefined
+          ? { "aria-hidden": true }
+          : {
+              role: "progressbar",
+              "aria-label": text,
+              "aria-valuemin": 0,
+              "aria-valuemax": 100,
+              "aria-valuenow": Math.round(progress * 100),
+              style: { "--city-first": progress } as CSSProperties,
+            })}
+      />
     </p>
   );
 }
@@ -96,10 +116,11 @@ export function useWordPress(word: CityWord | undefined, need: () => void, open:
  */
 export function Mark({ useMark, did, name, open, need, words }: MarkProps): ReactNode {
   const word = useMark((m) => m.word);
+  const flow = useMark((m) => m.line?.flow);
   const { box, press } = useWordPress(word, need, open);
   return (
-    <button type="button" className="city-mark" title={name} onClick={press}>
-      <i>
+    <button type="button" className="city-mark" title={name} onClick={press} data-flow={flow}>
+      <i className="city-sig">
         <Sigil value={did} size={24} />
       </i>
       <span className="visually-hidden">{name}</span>

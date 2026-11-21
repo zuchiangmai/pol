@@ -20,7 +20,7 @@
 
 import type { SyncStatus } from "@pol/device";
 import { clockOpts, domain, fmt } from "@pol/ui/words";
-import type { Flow } from "./model.ts";
+import type { CityLine, Flow } from "./model.ts";
 
 export type { Flow };
 
@@ -88,14 +88,18 @@ export function lineOf(
   status: Said<"link" | "syncedAt" | "first"> & Partial<Pick<SyncStatus, "pending" | "held">>,
   now: number,
   waited = false,
-): { readonly text: string; readonly flow: Flow } | undefined {
+): CityLine | undefined {
   const old = status.syncedAt === undefined ? "" : updatedAt(status.syncedAt, now);
-  if (status.link === "down") return { text: old, flow: "off" };
+  const pending = status.pending ?? 0;
+  // Records written here wait at this device's end of the road, one dot each, while they cannot leave.
+  const parked = pending > 0 ? { parked: pending } : {};
+  if (status.link === "down") return { text: old, flow: "off", ...parked };
   // What is here is still as old as it was while the way was gone, until the way is believed and the city is asked.
-  if (status.link === "back") return { text: old, flow: "seek" };
+  if (status.link === "back") return { text: old, flow: "seek", ...parked };
   // The word beside the city's mark already says how many records are on their way; the line only moves.
-  if (status.first) return { text: tShell("同步中"), flow: "both" };
-  // Held (the person's identity is not in the directory): nothing is on its way.
-  if ((status.pending ?? 0) > 0 && waited && status.held === undefined) return { text: "", flow: "send" };
+  if (status.first) return { text: tShell("同步中"), flow: "both", progress: status.first.of ? status.first.done / status.first.of : 0 };
+  // Held (the person's identity is not in the directory): nothing leaves; what was written waits at this end.
+  if (status.held === "unregistered") return pending > 0 ? { text: "", flow: "wait", ...parked } : undefined;
+  if (pending > 0 && waited && status.held === undefined) return { text: "", flow: "send" };
   return undefined;
 }

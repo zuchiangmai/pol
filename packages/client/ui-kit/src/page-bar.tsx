@@ -55,20 +55,21 @@ export interface ShellPageProps {
    * draws that one (ui-city's factory city.bar, `renderFactorySlot("city.bar", …)`).
    */
   readonly bar: ReactNode;
-  /** The place at the top of the body for the line that says how the way to the city stands, which the city's row draws. */
+  /** The place under the bar for the line that says how the way to the city stands, which the city's row draws. */
   readonly line?: ReactNode;
   readonly children?: ReactNode;
 }
 
-/** A page of the shell: its bar, then the page's body in the shell's column. */
+/**
+ * A page of the shell: its bar, the line under it as wide as the bar (its end under the city's mark), then the page's
+ * body in the shell's column.
+ */
 export function ShellPage({ bar, line, children }: ShellPageProps): ReactNode {
   return (
     <div className="v2page">
       {bar}
-      <div className="body">
-        {line}
-        {children}
-      </div>
+      {line}
+      <div className="body">{children}</div>
     </div>
   );
 }

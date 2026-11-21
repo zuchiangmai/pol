@@ -30,13 +30,15 @@ export interface FoundCity {
 }
 
 /**
- * How the line under a page's bar moves: `both`, two lights crossing, while the device and the city compare and fill
- * in each other's records (sync.md, set reconciliation); `send`, one light towards the city, while records of the
- * person's are on their way; `done`, green for a moment once a first read is over; `off`, a still dashed line with no
- * way to the city; `seek`, the dashed line moving towards the city while a way that came back is not believed yet
- * (steady.ts).
+ * How the line under a page's bar moves. The line is the road between this device (its start) and the city (its end,
+ * under the city's mark): `both`, two lights crossing, while a first read fills the road from the city's end (sync.md,
+ * set reconciliation); `send`, one light towards the city, while records of the person's are on their way; `sent`,
+ * the road lit to the city for a moment once records said to be on their way have arrived; `done`, green for a moment
+ * once a first read is over; `off`, a still dashed road with no way to the city; `seek`, the dashes walking towards
+ * the city while a way that came back is not believed yet (steady.ts); `wait`, the road open but nothing leaving,
+ * while the person's identity is not in the directory.
  */
-export type Flow = "both" | "send" | "done" | "off" | "seek";
+export type Flow = "both" | "send" | "sent" | "done" | "off" | "seek" | "wait";
 
 /**
  * The word beside the city's mark: how the way to the city stands (`bad` for something only the person can put
@@ -51,6 +53,10 @@ export interface CityWord {
 export interface CityLine {
   readonly text: string;
   readonly flow: Flow;
+  /** A first read: how much of it is here, 0 to 1. */
+  readonly progress?: number;
+  /** Records written here that wait at this device's end of the road: there is no way to the city, or the queue is held. */
+  readonly parked?: number;
 }
 
 /** What the city's mark, the desktop's city button and the line under a page's bar say. */

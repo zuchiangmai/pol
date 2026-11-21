@@ -133,18 +133,35 @@ test("records on their way get a word and move the line only once they have wait
   expect(m.sources.sheet.getSnapshot().note).toBe("2 项未发送");
   vi.advanceTimersByTime(1600);
   expect(m.sources.mark.getSnapshot()).toMatchObject({ word: { text: "正在发送 2 项", tone: "busy" }, line: { text: "", flow: "send" } });
-  // Gone before anyone could read a word: none.
+  // Arrived: the road lit to the city for a moment, then nothing.
+  d.status = data.UP;
+  m.again();
+  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: undefined, line: { text: "", flow: "sent" } });
+  vi.advanceTimersByTime(1300);
+  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: undefined, line: undefined });
+  // Gone before anyone could read a word: nothing at all.
+  d.status = data.SENDING;
+  m.again();
+  vi.advanceTimersByTime(500);
   d.status = data.UP;
   m.again();
   expect(m.sources.mark.getSnapshot()).toMatchObject({ word: undefined, line: undefined });
 });
 
-test("an identity the directory lacks is said in place of what waits, and the line does not move", () => {
+test("records written with no way to the city wait at this device's end of the road", () => {
+  const { m } = rig({ status: { ...data.DOWN, pending: 2 }, places: [] });
+  expect(m.sources.mark.getSnapshot().line).toEqual({ text: "更新于 今天 21:24", flow: "off", parked: 2 });
+});
+
+test("an identity the directory lacks is said in place of what waits, and the line does not move: what waits waits at this end", () => {
   const { m, d } = rig({ places: data.PLACES.map((p) => ({ ...p, fresh: false })) });
   d.status = data.UNREGISTERED;
   m.again();
   vi.advanceTimersByTime(1600);
-  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: { text: "身份未注册", tone: "bad" }, line: undefined });
+  expect(m.sources.mark.getSnapshot()).toMatchObject({
+    word: { text: "身份未注册", tone: "bad" },
+    line: { text: "", flow: "wait", parked: 2 },
+  });
   expect(m.sources.sheet.getSnapshot().note).toBe("身份未注册 · 2 项未发送");
   // Registered again by the device: a word once that takes a moment.
   d.status = { ...data.UP, held: "registering" };
@@ -156,9 +173,9 @@ test("an identity the directory lacks is said in place of what waits, and the li
   expect(other.sources.mark.getSnapshot().word).toEqual({ text: "正在 PLC 注册", tone: "busy" });
 });
 
-test("a first read moves the line both ways, and its end shows green for a moment before the line goes", () => {
+test("a first read moves the line both ways and says how much is here, and its end shows green for a moment before the line goes", () => {
   const { m, d } = rig({ status: data.FIRST });
-  expect(m.sources.mark.getSnapshot().line).toEqual({ text: "同步中", flow: "both" });
+  expect(m.sources.mark.getSnapshot().line).toEqual({ text: "同步中", flow: "both", progress: 3 / 7 });
   d.status = data.UP;
   m.again();
   expect(m.sources.mark.getSnapshot().line).toEqual({ text: "", flow: "done" });

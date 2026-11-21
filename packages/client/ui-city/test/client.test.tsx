@@ -105,8 +105,10 @@ test("a page draws the city's bar, line and button; the mark opens the city's sh
   const { box } = await start();
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("便条");
   expect(box.querySelector(".v2bar .city-mark .visually-hidden")?.textContent).toBe(data.HERE.name);
-  expect(box.querySelector(".test-page .city-line")?.hasAttribute("hidden")).toBe(true);
-  expect(box.querySelector(".test-page .city-btn span")?.textContent).toBe(data.HERE.name);
+  // With nothing to say, the line is the road's hairline: there, saying nothing.
+  expect(box.querySelector(".test-page .city-line")?.hasAttribute("data-flow")).toBe(false);
+  expect(box.querySelector(".test-page .city-line")?.textContent).toBe("");
+  expect(box.querySelector(".test-page .city-btn .city-name")?.textContent).toBe(data.HERE.name);
   expect(document.querySelector(".ui-sheet")).toBeNull();
   (box.querySelector(".city-mark") as HTMLElement).click();
   await vi.waitFor(() => expect(document.querySelector(".ui-sheet.city-sheet .ui-sheet-title")?.textContent).toBe("城"));
@@ -141,7 +143,7 @@ test("the same status again writes nothing to the page; one that changes shows, 
   expect(document.documentElement.dataset.link).toBe("retrying");
   await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.textContent).toBe("离线"), { timeout: DROP + 1000 });
   expect(document.documentElement.dataset.link).toBe("down");
-  expect(box.querySelector(".test-page > .city-line")?.hasAttribute("hidden")).toBe(false);
+  expect(box.querySelector(".test-page > .city-line")?.getAttribute("data-flow")).toBe("off");
   expect(box.querySelector(".city-line-bar")?.className).toBe("city-line-bar off");
   expect(box.querySelector(".city-btn .city-word")?.textContent).toBe("离线");
 });

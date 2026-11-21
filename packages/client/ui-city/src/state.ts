@@ -27,6 +27,8 @@ import { steady } from "./steady.ts";
 const WAIT = 1500;
 /** The end of a first read shows green this long, ms. */
 const DONE = 1200;
+/** Records said to be on their way, once they have all arrived, light the road to the city this long, ms. */
+const SENT = 1200;
 /** What is typed is sent to the city index once typing has paused this long, ms. */
 const TYPING = 250;
 
@@ -105,6 +107,9 @@ export function cityState(env: CityEnv): CityState {
   let wasFirst = false;
   let doneUntil = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  let wasSending = false;
+  let sentUntil = 0;
+  let sentTimer: ReturnType<typeof setTimeout> | undefined;
   const way = steady(env.status().link);
   let wayTimer: ReturnType<typeof setTimeout> | undefined;
   /** The way as the page says it at `now`: the link held steady, a drop not yet said being the link's own `retrying`. */
@@ -158,7 +163,20 @@ export function cityState(env: CityEnv): CityState {
       clearTimeout(doneTimer);
       doneTimer = setTimeout(read, DONE + 50);
     }
-    const line: CityLine | undefined = lineOf(status, now, waited) ?? (now < doneUntil ? { text: "", flow: "done" } : undefined);
+    const said = lineOf(status, now, waited);
+    // Records said to be on their way that have all arrived light the road to the city for a moment; ones gone
+    // before anything was said, say nothing.
+    if (said?.flow === "send") wasSending = true;
+    else if (wasSending) {
+      wasSending = false;
+      if (status.pending === 0 && status.link !== "down" && status.link !== "back") {
+        sentUntil = now + SENT;
+        clearTimeout(sentTimer);
+        sentTimer = setTimeout(read, SENT + 50);
+      }
+    }
+    const line: CityLine | undefined =
+      said ?? (now < doneUntil ? { text: "", flow: "done" } : now < sentUntil ? { text: "", flow: "sent" } : undefined);
     const view = env.view();
     const visit = visiting(view) ? (env.waits() ? "waiting" : "visitor") : undefined;
     return { word, line, visit, link: linkOf(status.link) };
@@ -296,6 +314,7 @@ export function cityState(env: CityEnv): CityState {
       clearTimeout(again);
       clearTimeout(doneTimer);
       clearTimeout(wayTimer);
+      clearTimeout(sentTimer);
       clearTimeout(typing);
     },
   };

@@ -57,20 +57,30 @@ export function CityButton({ useMark, useCity, open, need, words, t }: FactoryPr
   const name = useCity((c) => c.name) || t("本城");
   const visit = useMark((m) => m.visit);
   const word = useMark((m) => m.word);
+  const flow = useMark((m) => m.line?.flow);
+  const told = useMark((m) => m.line?.text ?? "");
   const { box, press } = useWordPress(word, need, open);
+  // What the line would say under a page's bar is said under the city's name here, after the word: the desktop has no
+  // line. The row is there only while it says something, inside the button's own height: it moves nothing around it.
+  const said = (word !== undefined && word.tone !== "dot") || told !== "";
   return (
-    <button type="button" className="city-btn" title={t("本城")} onClick={press}>
+    <button type="button" className="city-btn" title={t("本城")} onClick={press} data-flow={flow}>
       <i className="city-sig">
         <Sigil value={did} size={28} />
       </i>
-      <span>{name}</span>
+      <span className="city-name">{name}</span>
       <span className="city-visit" hidden={visit === undefined}>
         {visit === "waiting" ? words.os("待准入") : words.os("参观")}
       </span>
-      <Word ref={box} word={word} words={words} />
       <i className="chev">
         <Icon name="i-down" />
+        <i className="city-fresh" hidden={word?.tone !== "dot"} />
       </i>
+      <span className={said ? "city-sub said" : "city-sub"}>
+        <i className="city-way" aria-hidden="true" />
+        <Word ref={box} word={word} words={words} />
+        {told === "" ? null : <span className="city-told">{told}</span>}
+      </span>
     </button>
   );
 }

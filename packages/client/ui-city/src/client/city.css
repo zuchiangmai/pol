@@ -1,6 +1,7 @@
 /* The city's parts (packages/client/ui-city src/client): the word beside the city's mark, the mark at the end of a
    page's bar, the desktop's city button, the line under a page's bar, and the city's sheet.
-   Nothing here is shown while there is nothing to say. */
+   Nothing is said while there is nothing to say: the line under a page's bar is then a hairline, the road between
+   this device and the city, and it is always as tall, so that what it says never moves the page. */
 
 /* ---- how the way to the city stands, on what other packages draw ---- */
 /* What one record waits for (.unsent: @pol/ui-kit's Unsent, 日志's notes, app-kit's data trees; .unkept: 日志, 签名记录),
@@ -14,9 +15,17 @@
      (the person's identity is not in the directory, `data-held` on <html>), 正在发送 while it can be and is not.
      Both words are in the page; the one that is not true now is not shown, and is not read out. */
   .unsent {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    vertical-align: middle;
     font-weight: 600;
     white-space: nowrap;
     color: var(--ui-soft-ink);
+  }
+  /* 正在发送 a moment late: one sent at once says nothing. */
+  .unsent .on {
+    animation: city-late 240ms linear 400ms backwards;
   }
   .unsent .off {
     display: none;
@@ -38,38 +47,102 @@
   }
 }
 
+/* ---- the design's variables for the city's status (zumind 2026-11-22 design, by Fable 5.2) ---- */
+/* The road between this device and the city: what travels on it is a pixel, as the city's mark is made of pixels; by
+   day its light is the sea's blue, by night the lamp colour of the windows that light up in the landing. */
+@layer tokens {
+  :root {
+    --city-light: var(--ui-accent);
+    --city-arrive: var(--ui-ok);
+    --city-road: var(--ui-line);
+    --city-track: color-mix(in srgb, var(--city-light) 18%, transparent);
+    --city-off: color-mix(in srgb, var(--ui-muted) 52%, transparent);
+    --city-parked: color-mix(in srgb, var(--ui-ink) 72%, transparent);
+    /* The line's row: as tall whatever it says, in the room between a page's bar and its body. */
+    --city-row: 24px;
+    --city-px: 4px;
+    --city-tail: 44px;
+    --city-trip: 1.8s;
+    --city-turn: 320ms;
+    --city-ripple: 900ms;
+    --city-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --city-ease-turn: cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  :root[data-theme="dark"] {
+    --city-light: #f2c45a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --city-light: #f2c45a;
+    }
+  }
+  @media (min-width: 900px) {
+    :root {
+      --city-trip: 2.6s;
+    }
+  }
+}
+
+/* What changes between the road's looks, so that it changes smoothly (a browser without @property changes at once). */
+@property --city-dash {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 9px;
+}
+@property --city-road-c {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --city-road-h {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 1px;
+}
+@property --city-fill {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@property --city-fill-c {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 /* ---- the word beside the mark ---- */
 .city-word {
   flex: none;
-  font: 600 15px / 1.3 var(--ui-font);
+  font: 500 14px / 1.3 var(--ui-font);
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--ui-muted);
+  transition: color var(--city-turn) linear;
 }
 .city-word.busy {
   color: var(--ui-soft-ink);
 }
-/* Something only the person can put right (身份未注册). */
+/* Something only the person can put right (身份未注册): the one red of the city's status. */
 .city-word.bad {
   color: var(--ui-danger);
+  font-weight: 600;
   cursor: pointer;
 }
 .city-word[hidden] {
   display: none;
 }
-/* Something new in another city (zumind 0157): a clay dot where the word would be. */
+/* Something new in another city (zumind 0157): a clay dot at the corner of the city's mark. */
 .city-word.dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--ui-clay);
 }
-/* On the desktop's city button the word is a chip beside the city's name, as 参观 is; the dot stays a dot. */
-.city-btn .city-word:not(.dot) {
-  padding: 3px 11px;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius-full);
-  background: var(--ui-raised);
+.city-mark .city-word.dot {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 6px;
+  box-shadow: 0 0 0 2px var(--ui-bg);
 }
 .city-fresh {
   display: inline-block;
@@ -81,113 +154,403 @@
   vertical-align: middle;
 }
 
-/* ---- the mark at the end of a page's bar: the city's sigil, and the word when there is one ---- */
+/* ---- the mark at the end of a page's bar: the city's sigil, fixed at the end, and the word before it ---- */
 .city-mark {
-  margin-inline-start: auto;
+  position: relative;
+  margin-inline: auto -10px;
   flex: none;
   height: var(--ui-control-h);
   min-width: var(--ui-control-h);
-  padding: 0 8px;
+  padding: 0 10px;
   border: 0;
   border-radius: var(--ui-radius-lg);
   background: none;
   display: flex;
+  /* The sigil stays at the end, under the road's end, however long the word is; a screen reader reads the city's name,
+     then the word. */
+  flex-direction: row-reverse;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
   cursor: pointer;
 }
 .city-mark:hover {
   background: var(--ui-hover);
 }
-.city-mark svg {
+.city-sig {
+  position: relative;
   display: block;
+  flex: none;
   border-radius: 6px;
 }
-
-/* ---- the line under a page's bar: 2px that moves while records are compared, dashed with no way to the city ---- */
-.city-line {
-  margin: 0 0 12px;
-  display: grid;
-  gap: 6px;
-  font: 500 13px / 1.3 var(--ui-font);
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
-}
-.city-line[hidden] {
-  display: none;
-}
-.city-line-bar {
+.city-sig svg {
   display: block;
-  position: relative;
-  overflow: hidden;
-  height: 2px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--ui-accent) 16%, transparent);
+  border-radius: 6px;
+  transition:
+    filter 420ms linear,
+    opacity 420ms linear;
 }
-/* Two lights crossing: the device and the city each send what the other lacks. One light: records go to the city. */
-.city-line-bar.both::before,
-.city-line-bar.both::after,
-.city-line-bar.send::before {
+.city-sig::before,
+.city-sig::after {
   content: "";
   position: absolute;
-  top: 0;
-  width: 28%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, var(--ui-accent), transparent);
-  animation: city-to-city 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* A way that came back and is not believed yet: the windows light and dim. */
+:where([data-flow="seek"]) .city-sig svg {
+  animation: city-breathe 1.8s ease-in-out infinite alternate;
+}
+/* The city's windows go dark while there is no way to it; not red: the page goes on working. */
+:where(html[data-link="down"]) .city-sig svg {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+@keyframes city-breathe {
+  from {
+    filter: grayscale(1);
+    opacity: 0.5;
+  }
+  to {
+    filter: grayscale(0.15);
+    opacity: 0.95;
+  }
+}
+/* Arrived: one ripple from the city's mark when records said to be on their way are there, three when a first read
+   is over (the three ripples of the landing). */
+[data-flow="sent"] .city-sig,
+[data-flow="done"] .city-sig,
+[data-flow="done"] .city-sig::before,
+[data-flow="done"] .city-sig::after {
+  animation: city-ripple var(--city-ripple) var(--city-ease-out) both;
+}
+[data-flow="done"] .city-sig::before {
+  animation-delay: 140ms;
+}
+[data-flow="done"] .city-sig::after {
+  animation-delay: 280ms;
+}
+@keyframes city-ripple {
+  0% {
+    outline: 2px solid color-mix(in srgb, var(--city-arrive) 90%, transparent);
+    outline-offset: 0;
+  }
+  55% {
+    outline: 1.5px solid color-mix(in srgb, var(--city-arrive) 50%, transparent);
+    outline-offset: 7.5px;
+  }
+  100% {
+    outline: 1px solid transparent;
+    outline-offset: 10px;
+  }
+}
+
+/* ---- the line under a page's bar: the road between this device (its start) and the city (its end) ---- */
+/* Always there and always as tall: in the room between a page's bar and its body, so that nothing it says moves the
+   page. Its words are at the device's end: they say how old what is in your hands is. */
+.city-line {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  block-size: var(--city-row);
+  margin: -12px 0 4px;
+  font: 500 13px / 1 var(--ui-font);
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.v2page > .city-line {
+  margin: -12px 16px -8px;
+}
+.city-line > span {
+  order: 0;
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: var(--city-row);
+  max-inline-size: 0;
+  opacity: 0;
+  margin-inline-end: 0;
+  transition:
+    max-inline-size var(--city-turn) var(--city-ease-turn),
+    margin var(--city-turn) var(--city-ease-turn),
+    opacity 180ms linear;
+}
+.city-line.said > span {
+  max-inline-size: 15em;
+  opacity: 1;
+  margin-inline-end: 10px;
+}
+/* Records written here that cannot leave wait at this end: one dot each, at most three drawn. */
+.city-line::before {
+  content: "";
+  order: 1;
+  flex: none;
+  block-size: var(--city-px);
+  inline-size: 0;
+  margin-inline-end: 0;
+  background: repeating-linear-gradient(90deg, var(--city-parked) 0 4px, transparent 4px 7px);
+  transition:
+    inline-size var(--city-turn) var(--city-ease-out),
+    margin var(--city-turn) var(--city-ease-out);
+}
+.city-line[data-parked="1"]::before {
+  inline-size: 4px;
+  margin-inline-end: 5px;
+}
+.city-line[data-parked="2"]::before {
+  inline-size: 11px;
+  margin-inline-end: 5px;
+}
+.city-line[data-parked="3"]::before {
+  inline-size: 18px;
+  margin-inline-end: 5px;
+}
+.city-line-bar {
+  order: 2;
+  flex: 1;
+  min-inline-size: 0;
+  position: relative;
+  display: block;
+  block-size: 10px;
+  /* What travels comes in from beyond the road's ends: it must not widen the page. */
+  overflow: hidden;
+  --city-road-c: var(--city-road);
+  --city-road-h: 1px;
+  --city-dash: 9px;
+  --city-fill: 0%;
+  --city-fill-c: transparent;
+  background:
+    linear-gradient(var(--city-fill-c), var(--city-fill-c)) right 4px / var(--city-fill) 2px no-repeat,
+    linear-gradient(var(--city-road-c), var(--city-road-c)) left 4px / 100% var(--city-road-h) no-repeat;
+  mask-image: repeating-linear-gradient(90deg, #000 0 var(--city-dash), transparent var(--city-dash) 9px);
+  transition:
+    --city-road-c var(--city-turn) linear,
+    --city-road-h var(--city-turn) var(--city-ease-turn),
+    --city-dash 420ms var(--city-ease-turn),
+    --city-fill-c 420ms linear,
+    --city-fill 0s linear 420ms;
+}
+/* Something on the road. */
+.city-line-bar.both,
+.city-line-bar.send,
+.city-line-bar.done,
+.city-line-bar.sent {
+  --city-road-c: var(--city-track);
+  --city-road-h: 2px;
+}
+/* A first read: what the city holds is laid from its end; at this end, it is all here. */
+.city-line-bar.both {
+  --city-fill: calc(var(--city-first, 0) * 100%);
+  --city-fill-c: color-mix(in srgb, var(--city-light) 46%, transparent);
+  transition:
+    --city-road-c var(--city-turn) linear,
+    --city-road-h var(--city-turn) var(--city-ease-turn),
+    --city-fill 520ms var(--city-ease-turn),
+    --city-fill-c var(--city-turn) linear;
+}
+/* The end of a first read: green all along. */
+.city-line-bar.done {
+  --city-fill: 100%;
+  --city-fill-c: var(--city-arrive);
+  transition:
+    --city-fill 300ms var(--city-ease-out),
+    --city-fill-c 300ms linear;
+}
+/* Records said to be on their way have arrived: lit from this end to the city. */
+.city-line-bar.sent {
+  --city-fill: 100%;
+  --city-fill-c: var(--city-arrive);
+  background-position:
+    left 4px,
+    left 4px;
+  transition:
+    --city-fill 460ms var(--city-ease-out),
+    --city-fill-c 0s;
+}
+/* No way to the city: the road stands broken into still dashes. */
+.city-line-bar.off {
+  --city-road-c: var(--city-off);
+  --city-road-h: 2px;
+  --city-dash: 4px;
+}
+/* A way that came back and is not believed yet: the dashes walk towards the city. */
+.city-line-bar.seek {
+  --city-road-c: color-mix(in srgb, var(--city-light) 60%, transparent);
+  --city-road-h: 2px;
+  --city-dash: 4px;
+  animation: city-march 0.9s linear infinite;
+}
+@keyframes city-march {
+  to {
+    mask-position: 9px 0;
+  }
+}
+/* The road open, nothing leaving (the person's identity is not in the directory): what waits waits at this end. */
+.city-line-bar.wait {
+  --city-road-c: var(--city-off);
+}
+/* What travels: a pixel with its trail behind it; ::before from this device to the city, ::after back. */
+.city-line-bar::before,
+.city-line-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.city-line-bar::before {
+  background:
+    linear-gradient(var(--city-light), var(--city-light)) right 3px / var(--city-px) var(--city-px) no-repeat,
+    linear-gradient(90deg, transparent, var(--city-light)) right var(--city-px) top 4px / var(--city-tail) 2px no-repeat;
+  transform: translateX(-100%);
+}
+.city-line-bar::after {
+  background:
+    linear-gradient(var(--city-light), var(--city-light)) left 3px / var(--city-px) var(--city-px) no-repeat,
+    linear-gradient(270deg, transparent, var(--city-light)) left var(--city-px) top 4px / var(--city-tail) 2px no-repeat;
+  transform: translateX(100%);
+}
+.city-line-bar.send::before,
+.city-line-bar.both::before {
+  animation:
+    city-to-city var(--city-trip) infinite,
+    city-shown var(--city-trip) linear infinite;
 }
 .city-line-bar.both::after {
-  animation-name: city-to-device;
-  animation-delay: 0.8s;
-}
-.city-line-bar.done {
-  background: var(--ui-ok);
-}
-.city-line-bar.off,
-.city-line-bar.seek {
-  background: repeating-linear-gradient(90deg, var(--ui-muted) 0 4px, transparent 4px 9px);
-  opacity: 0.45;
-}
-/* A way that came back and is not believed yet (steady.ts): the dashes walk towards the city. */
-.city-line-bar.seek {
-  background-image: repeating-linear-gradient(90deg, var(--ui-accent) 0 4px, transparent 4px 9px);
-  animation: city-seek 0.9s linear infinite;
-}
-@keyframes city-seek {
-  from {
-    background-position: 0 0;
-  }
-  to {
-    background-position: 9px 0;
-  }
+  animation:
+    city-to-device var(--city-trip) infinite,
+    city-shown var(--city-trip) linear infinite;
+  animation-delay: calc(var(--city-trip) / -2);
 }
 @keyframes city-to-city {
-  from {
-    left: -28%;
+  0% {
+    transform: translateX(-100%);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1);
   }
-  to {
-    left: 100%;
+  76%,
+  100% {
+    transform: translateX(0);
   }
 }
 @keyframes city-to-device {
-  from {
-    left: 100%;
+  0% {
+    transform: translateX(100%);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1);
   }
-  to {
-    left: -28%;
+  76%,
+  100% {
+    transform: translateX(0);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .city-line-bar.both::before,
-  .city-line-bar.both::after,
-  .city-line-bar.send::before {
-    animation: none;
-    left: 36%;
+@keyframes city-shown {
+  0% {
+    opacity: 0;
   }
-  .city-line-bar.seek {
-    animation: none;
+  5%,
+  74% {
+    opacity: 1;
   }
+  86%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---- the small road sign: a solid pixel at the left is this device, an empty square at the right the city ---- */
+.city-way {
+  position: relative;
+  flex: none;
+  display: inline-block;
+  inline-size: 24px;
+  block-size: 8px;
+  --w-road: color-mix(in srgb, var(--ui-muted) 75%, transparent);
+  --w-city: var(--ui-muted);
+  --w-fill: transparent;
+  background:
+    linear-gradient(currentColor, currentColor) left 2px / 4px 4px no-repeat,
+    repeating-linear-gradient(90deg, var(--w-road) 0 2px, transparent 2px 4px) 6px 3px / 10px 2px no-repeat;
+}
+.city-way::before {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: 1px;
+  box-sizing: border-box;
+  inline-size: 6px;
+  block-size: 6px;
+  border: 1.5px solid var(--w-city);
+  border-radius: 1.5px;
+  background: var(--w-fill);
+  transition:
+    background-color 200ms linear,
+    border-color 200ms linear;
+}
+.city-way::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  inset-inline-start: 6px;
+  inline-size: 2px;
+  block-size: 2px;
+  background: var(--city-light);
+  opacity: 0;
+}
+@keyframes city-way-go {
+  0% {
+    transform: translateX(-2px);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  78% {
+    transform: translateX(10px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(11px);
+    opacity: 0;
+  }
+}
+@keyframes city-late {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes city-way-back {
+  0% {
+    transform: translateX(11px);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  78% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-2px);
+    opacity: 0;
+  }
+}
+
+/* On a record (@pol/ui-kit's Unsent): it is here, on this device; on its way, a pixel walks the road; with no way, it
+   waits at this end. */
+.unsent .city-way {
+  color: var(--ui-ink);
+  --w-city: var(--city-light);
+}
+.unsent .city-way::after {
+  animation: city-way-go 1.3s var(--city-ease-turn) infinite;
+}
+:where(html[data-link="down"], html[data-held]) .unsent .city-way {
+  --w-city: var(--ui-muted);
+}
+:where(html[data-link="down"], html[data-held]) .unsent .city-way::after {
+  animation: none;
 }
 
 /* ---- the city's sheet (the parts library's Sheet, sheet.tsx): its parts one under another ---- */
@@ -359,8 +722,11 @@
   display: none;
 }
 
-/* ---- the desktop's city button (city.button): the city's sigil and name, 参观 or 待准入, the word, the arrow ---- */
+/* ---- the desktop's city button (city.button): the sigil, the name, 参观 or 待准入, the arrow; what is said under the name ---- */
+/* As tall whatever it says: what the line would say under a page's bar is said in a row under the city's name, which
+   it never squeezes. */
 .city-btn {
+  position: relative;
   height: 44px;
   min-width: 0;
   padding: 0 8px 0 6px;
@@ -372,49 +738,193 @@
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  display: flex;
+  text-align: start;
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) auto auto;
   align-items: center;
-  gap: 10px;
+  align-content: center;
+  column-gap: 10px;
   cursor: pointer;
   transition: background 0.15s;
 }
 .city-btn:hover {
   background: var(--soft);
 }
-.city-btn span {
+.city-btn .city-sig {
+  grid-row: 1 / span 2;
+}
+.city-btn .city-sig,
+.city-btn .city-sig svg {
+  border-radius: 8px;
+}
+.city-btn .city-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.city-btn .city-sig svg {
-  display: block;
-  border-radius: 8px;
+  line-height: 24px;
 }
 .city-btn .chev {
+  position: relative;
   color: var(--muted);
+  display: block;
 }
 .city-btn .chev svg {
   width: 18px;
   height: 18px;
   display: block;
 }
+/* Something new in another city: the dot by the arrow, which opens the list of cities. */
+.city-btn .city-fresh {
+  position: absolute;
+  top: -3px;
+  inset-inline-end: -5px;
+  margin: 0;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px var(--ui-bg);
+}
+.city-btn .city-fresh[hidden] {
+  display: none;
+}
 .city-btn .city-visit {
   flex: none;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
-  display: inline-block;
-  padding: 3px 11px;
+  line-height: 1.3;
+  padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
   color: var(--muted);
+  white-space: nowrap;
 }
 .city-btn .city-visit[hidden] {
   display: none;
+}
+.city-btn .city-sub {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font: 500 13px / 16px var(--ui-font);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+  max-block-size: 0;
+  opacity: 0;
+  transition:
+    max-block-size var(--city-turn) var(--city-ease-turn),
+    opacity 180ms linear;
+}
+.city-btn .city-sub.said {
+  max-block-size: 16px;
+  opacity: 1;
+}
+.city-btn .city-sub .city-word {
+  font: inherit;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.city-btn .city-sub .city-word.bad {
+  font-weight: 600;
+}
+/* Under the name the dot is not drawn (it is by the arrow); a screen reader still reads 有新消息 here. */
+.city-btn .city-sub .city-word.dot {
+  width: auto;
+  height: auto;
+  background: none;
+}
+.city-btn .city-told {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.city-btn .city-word:not([hidden]):not(.dot) + .city-told::before {
+  content: "· ";
+}
+.city-btn[data-flow="send"] .city-way,
+.city-btn[data-flow="both"] .city-way,
+.city-btn[data-flow="seek"] .city-way {
+  --w-city: var(--city-light);
+}
+.city-btn[data-flow="send"] .city-way::after,
+.city-btn[data-flow="seek"] .city-way::after {
+  animation: city-way-go 1.3s var(--city-ease-turn) infinite;
+}
+.city-btn[data-flow="both"] .city-way::after {
+  animation: city-way-back 1.3s var(--city-ease-turn) infinite;
+}
+.city-btn[data-flow="sent"] .city-way,
+.city-btn[data-flow="done"] .city-way {
+  --w-city: var(--city-arrive);
+  --w-fill: var(--city-arrive);
 }
 
 /* ---- a page's bar (city.bar, the parts library's PageBar; its look is @pol/ui-kit page-bar.css .v2bar) ---- */
 /* In the shell's column (a page of data trees) the bar stands flush with the page's text; atop a page of its own, inset. */
 :not(.v2page) > .v2bar {
   padding: env(safe-area-inset-top, 0px) 0 16px;
+}
+
+/* Less motion: still, and read as well. The pixel stands on the road with its trail pointing the way; the dashes do not
+   walk; an arrival is one ring that fades; looks change at once. */
+@media (prefers-reduced-motion: reduce) {
+  .city-line-bar.send::before,
+  .city-line-bar.both::before {
+    animation: none;
+    opacity: 1;
+    transform: translateX(-30%);
+  }
+  .city-line-bar.both::after {
+    animation: none;
+    opacity: 1;
+    transform: translateX(30%);
+  }
+  .city-line-bar.seek {
+    animation: none;
+  }
+  .city-line-bar,
+  .city-line > span,
+  .city-line::before,
+  .city-btn .city-sub {
+    transition-duration: 0s;
+    transition-delay: 0s;
+  }
+  [data-flow="seek"] .city-sig svg {
+    animation: none;
+    filter: grayscale(0.6);
+    opacity: 0.75;
+  }
+  [data-flow="sent"] .city-sig,
+  [data-flow="done"] .city-sig {
+    animation: city-ring-fade 1200ms linear both;
+    outline-offset: 3px;
+  }
+  [data-flow="done"] .city-sig::before,
+  [data-flow="done"] .city-sig::after {
+    animation: none;
+  }
+  .unsent .city-way::after,
+  .city-btn[data-flow] .city-way::after {
+    animation: none;
+    opacity: 0;
+  }
+  .unsent .city-way,
+  .city-btn[data-flow="send"] .city-way,
+  .city-btn[data-flow="both"] .city-way,
+  .city-btn[data-flow="seek"] .city-way {
+    --w-road: var(--city-light);
+  }
+}
+@keyframes city-ring-fade {
+  from {
+    outline: 1.5px solid color-mix(in srgb, var(--city-arrive) 80%, transparent);
+  }
+  to {
+    outline: 1.5px solid transparent;
+  }
 }

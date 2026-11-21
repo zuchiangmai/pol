@@ -45,9 +45,14 @@ test("an identity the directory does not have is said instead of what waits; put
   expect(noteOf({ link: "up", syncedAt: NOW, pending: 3, held: "unregistered" }, NOW)).toBe("身份未注册 · 3 项未发送");
   expect(noteOf({ link: "up", syncedAt: NOW, pending: 0, held: "unregistered" }, NOW)).toBe("身份未注册");
   expect(noteOf({ link: "up", syncedAt: NOW, pending: 2, held: "registering" }, NOW)).toBe("2 项未发送");
+  // The line does not move: what was written waits at this device's end.
+  expect(lineOf({ link: "up", syncedAt: NOW, first: undefined, pending: 3, held: "unregistered" }, NOW, true)).toEqual({
+    text: "",
+    flow: "wait",
+    parked: 3,
+  });
+  expect(lineOf({ link: "up", syncedAt: NOW, first: undefined, pending: 0, held: "unregistered" }, NOW, true)).toBeUndefined();
   expect(noteOf({ link: "down", syncedAt: undefined, pending: 2, held: "unregistered" }, NOW)).toBe("离线 · 2 项未发送");
-  // The line does not move towards the city: nothing is being sent.
-  expect(lineOf({ link: "up", syncedAt: NOW, first: undefined, pending: 2, held: "unregistered" }, NOW, true)).toBeUndefined();
 });
 
 test("a time is said as a person says it on that day", () => {
@@ -95,5 +100,9 @@ test("while a way that came back is not believed yet the line still says how old
 });
 
 test("while sets are read for the first time the line says 同步中 and moves both ways", () => {
-  expect(lineOf({ link: "up", syncedAt: undefined, first: { done: 3, of: 7 } }, NOW)).toEqual({ text: "同步中", flow: "both" });
+  expect(lineOf({ link: "up", syncedAt: undefined, first: { done: 3, of: 7 } }, NOW)).toEqual({
+    text: "同步中",
+    flow: "both",
+    progress: 3 / 7,
+  });
 });
