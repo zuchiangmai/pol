@@ -15,8 +15,9 @@
 // with the host is the sync service's work. A part of the booklet that did
 // not change keeps its reference.
 //
-// An invitation comes as a link, its QR or its code (invite.ts). The shell
-// hands one from the address to `ctx.passport.joinWith`; the 扫码 sheet hands
+// An invitation comes as a link, its QR or its code (invite.ts). The
+// interface plugin (client/) hands one from the address to
+// `ctx.passport.joinWith`; the 扫码 sheet hands
 // one to the model's `take`. Taking an invitation signs nothing: it holds the
 // city's page as 待领签证 and asks the booklet to turn there (`wanted`), and
 // the person's press on 入城 signs the join that carries it (zumind 0142: a

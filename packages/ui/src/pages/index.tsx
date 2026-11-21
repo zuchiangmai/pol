@@ -20,7 +20,6 @@ import { cell, type Source } from "@pol/app-kit/source";
 import { type AppStatus, type AppsService, type ServiceTable, type View, type ViewService, v } from "@pol/device";
 import type { CityBarProps } from "@pol/ui-city/model";
 import { APP_PAGE, type PageSpec, type PanelInfo } from "@pol/ui-layout";
-import { passportAt } from "@pol/ui-layout/addresses";
 import type { Context } from "cordis";
 import { Fragment, type ReactNode } from "react";
 import type { EntryProps } from "../dsh.ts";
@@ -32,7 +31,6 @@ import "./pages.css";
 
 const tShell = domain("pol-shell");
 const tHall = domain("hall");
-const tPassport = domain("passport");
 const tOs = domain("os");
 const tWorkshop = domain("pol-workshop");
 
@@ -143,11 +141,6 @@ function PersonPage({
   );
 }
 
-/** While an invitation in the address is handed to the passport, the page waits: the booklet then turns to it. */
-function Handing(): ReactNode {
-  return null;
-}
-
 /** Registers the pages, for as long as `ctx`'s plugin (the React layer) stays loaded. */
 export function registerPages(ctx: Context): void {
   const layout = ctx.layout;
@@ -231,47 +224,6 @@ export function registerPages(ctx: Context): void {
     };
     ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key, inject: () => face }, TreePage));
   };
-
-  // 护照: the booklet packages/app-passport shows, else the tree it draws. At /passport/join/<city>#<code> and
-  // /passport/visit/<city> it is given the invitation or the city (ui-layout addresses.ts).
-  const inviting = (at: PanelInfo): boolean => passportAt({ pathname: at.path, hash: at.hash }).invite !== undefined;
-  page({
-    key: "shell.passport",
-    exact: ["/passport"],
-    prefixes: ["/passport/"],
-    title: () => tPassport("护照"),
-    wide: true,
-    draws: (at) =>
-      inviting(at)
-        ? [{ key: "shell.passport-handing", sub: "" }]
-        : [
-            { key: "app-passport", sub: "" },
-            { key: "shell.passport-book", sub: "" },
-          ],
-  });
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "shell.passport-handing" }, Handing));
-  treePage("shell.passport-book", {
-    slot: "passport.page",
-    shown: at("shell.passport"),
-    trees: (info) => drawn("passport.page", { ...passportAt({ pathname: info.path, hash: info.hash }) }),
-  });
-  // An invitation in the address is handed to the passport once (it holds it and turns to that city's page; it
-  // signs nothing by itself). The address then is the passport's own, so going back does not hand it over again.
-  let handing = false;
-  const hand = (): void => {
-    const at = layout.panelInfo.getSnapshot();
-    if (handing || at.activePanelId !== "shell.passport" || !inviting(at)) return;
-    handing = true;
-    const passport = ctx.get("passport") as { joinWith(address: string): Promise<unknown> } | undefined;
-    void Promise.resolve(passport?.joinWith(`${at.path}${at.hash}`))
-      .catch((err: unknown) => ctx.logger("passport").warn(err))
-      .finally(() => {
-        handing = false;
-        layout.go("/passport", { replace: true });
-      });
-  };
-  ctx.effect(() => layout.panelInfo.subscribe(hand), "ui.pages.passport");
-  hand();
 
   // An installed app's own page that is no view in `main`: the shell's bar (the way back, the app's name) over what
   // that one app put into app.page. The app is given where it is (`path`) and a way to move within itself (`go`).

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.23 — 2026-11-21
+
+- 界面插件自己登记护照的地址（`ctx.layout.page`，键 `app-passport`）：`/passport` 和它后面的（`/passport/visit/<城>`、`/passport/join/<城>#<码>`），标签页照旧写「护照」。地址里带邀请时，由界面插件把邀请交给 `ctx.passport.joinWith` 一次，交的时候页上什么都不画，交完地址换成 `/passport`（后退不会再交一次）。原来这些都由 React 层（`@pol/ui` 的 `pages/index.tsx`）替它做，还经强转取 `passport` 服务；现在界面插件 `inject` 它，类型照 `Passport`。护照这一行卸了，地址跟着没有。测试：地址、邀请只交一次、卸了地址没有（`test/client.test.tsx`）。
+
 ## 0.1.22 — 2026-11-21
 
 - 签证页上「长期」的时间线右端画到纸上的边框为止，不再穿过边框伸到纸外（走查 S12）。
