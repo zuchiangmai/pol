@@ -25,7 +25,9 @@
 // city keeps; once the city says which DID continues them (v02/link), to that
 // DID, whether or not their own garden/name has reached the host yet. Nobody
 // else can take such a name. A name someone took in V0.3 before the reading
-// was signed stays theirs.
+// was signed stays theirs. V0.2 gave someone with no name the address /@ and
+// the first 16 hex digits of their identity (KEEP/sites/<id16>); that address
+// leads to them in the same way, and is likewise theirs alone.
 //
 // Uploaded sites. A site/index of kind static lists a site's files by path,
 // each with its blob; the host serves them under /site/<name>/, every answer
@@ -60,6 +62,8 @@ const SITE_TYPE = "site/index";
 const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
+/** V0.2's address of a person with no name: the first 16 hex digits of their identity. */
+const V02_SHORT = /^[0-9a-f]{16}$/;
 /** What every file of an uploaded site is answered with: a sandbox with no origin of its own (V0.2 server/sites.py). */
 const SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
 
@@ -131,11 +135,13 @@ export function apply(ctx: Context, config: Config): void {
     readonly olds: Map<string, string>;
     /** V0.2 identity → the newest site/index the city keeps for it */
     readonly sites: Map<string, Record<string, unknown>>;
+    /** V0.2's short address (the identity's first 16 hex digits) → the V0.2 identity; null when two identities share it */
+    readonly shorts: Map<string, string | null>;
   }
   let reading: Reading | undefined;
   const read = (): Reading => {
     if (reading) return reading;
-    const out: Reading = { names: new Map(), links: new Map(), olds: new Map(), sites: new Map() };
+    const out: Reading = { names: new Map(), links: new Map(), olds: new Map(), sites: new Map(), shorts: new Map() };
     const c = city();
     const store = c === undefined ? undefined : storage.existing(c);
     if (c !== undefined && store) {
@@ -168,10 +174,17 @@ export function apply(ctx: Context, config: Config): void {
           }
         }
       }
+      for (const old of new Set([...out.names.values(), ...out.sites.keys(), ...out.links.keys()])) {
+        const short = old.slice(0, 16);
+        out.shorts.set(short, out.shorts.has(short) && out.shorts.get(short) !== old ? null : old);
+      }
     }
     reading = out;
     return out;
   };
+  /** The V0.2 identity a name stands for: the name V0.2 gave it, or V0.2's short address of it. */
+  const v02Of = (n: string): string | undefined =>
+    read().names.get(n) ?? (V02_SHORT.test(n) ? (read().shorts.get(n) ?? undefined) : undefined);
   const oldIdOf = (did: string): string | undefined => {
     const id = did.startsWith(STAND_IN) ? did.slice(STAND_IN.length) : undefined;
     return id !== undefined && V02_ID.test(id) ? id : read().olds.get(did);
@@ -186,7 +199,7 @@ export function apply(ctx: Context, config: Config): void {
   const holder = (n: string): string | undefined => {
     const had = taken(n);
     if (had !== undefined) return had;
-    const old = read().names.get(n);
+    const old = v02Of(n);
     return old === undefined ? undefined : nowOf(old);
   };
   const nameOf = (did: string): string | undefined => {
@@ -221,8 +234,8 @@ export function apply(ctx: Context, config: Config): void {
     if (header.to !== city()) return "deny";
     if (!NAME.test(header.key) || RESERVED.has(header.key)) return "bad";
     const held = holder(header.key);
-    // The name V0.2 gave this person is theirs to sign as soon as the city knows them, admitted yet or not.
-    const theirs = read().names.get(header.key);
+    // The name (or the short address) V0.2 gave this person is theirs to sign as soon as the city knows them, admitted yet or not.
+    const theirs = v02Of(header.key);
     if (taken(header.key) === undefined && theirs !== undefined && nowOf(theirs) === header.by) return undefined;
     // Anyone may take a free name, a visitor as well as a resident (zumind 0161); a V0.2 name stays its owner's.
     return held === undefined || held === header.by ? undefined : "deny";

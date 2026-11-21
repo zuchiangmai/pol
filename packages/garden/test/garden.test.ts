@@ -319,3 +319,53 @@ test("a V0.2 name leads to its owner's stand-in, then to the DID that continues 
   // Their uploaded site is still served under the name: the city's copy stands until they sign their own.
   expect((await fetch(`${origin}/.well-known/pol-garden/site/olden/index.html`)).status).toBe(200);
 });
+
+test("a V0.2 resident with no name is found at V0.2's address for them, the first 16 hex digits of their identity; nobody takes that address as a name; their uploaded site is served under it", async () => {
+  await start();
+  const old = `0123456789abcdef${"c".repeat(48)}`;
+  const short = old.slice(0, 16);
+  const html = utf8("<!doctype html><title>mine</title><p>from V0.2");
+  const cid = blobCid(html);
+  const file = {
+    hash: cid.toString(),
+    mime: "text/html",
+    size: html.length,
+    blob: { $type: "blob", ref: cid, mime: "text/html", size: html.length },
+  };
+  const garden = device.ctx.get("garden");
+  // Before the city keeps anything of theirs, the address is no one's.
+  expect(await garden?.find(short)).toBeUndefined();
+  await asCity(
+    [
+      {
+        type: "site/index",
+        key: toHex(sha256(utf8(`${old}\nsite/index\nsite`))),
+        body: {
+          kind: "static",
+          files: { "/index.html": file },
+          v02: { id: "d".repeat(64), at: 1, by: old, key: "site", from: ["d".repeat(64)] },
+        },
+      },
+    ],
+    [html],
+  );
+  expect(await garden?.find(short)).toBe(`did:v02:${old}`);
+  // An address with too few or too many digits, or one of somebody else, leads nowhere.
+  expect(await garden?.find(short.slice(0, 15))).toBeUndefined();
+  expect(await garden?.find("fedcba9876543210")).toBeUndefined();
+  const res = await fetch(`${origin}/.well-known/pol-garden/site/${short}/`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
+  expect(await res.text()).toContain("from V0.2");
+
+  // Nobody else can take the address as a name.
+  const bob = await person();
+  await signIn(bob);
+  await expect(take(short)).rejects.toMatchObject({ word: "deny" });
+
+  // Once the city says who continues them, the address leads there, and their site goes with it.
+  const ada = await person();
+  await asCity([{ type: "v02/link", key: old, body: { id: old, did: ada.did } }]);
+  expect(await garden?.find(short)).toBe(ada.did);
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/${short}/index.html`)).status).toBe(200);
+});
