@@ -2,7 +2,7 @@
 //
 // 花园's interface plugin (client/index.ts) on dsh's registry: it comes up once
 // the app hands its model, registers the page under its name in `main`, the
-// visitor's page in the place /@name leaves (shell.person) and the tour over
+// visitor's page in the place /@name leaves (garden.reader) and the tour over
 // the page (shell.overlay), and goes, its entries with it, when the app
 // unloads. With no network the page opens on the app's own model, shows what
 // the person published last, takes what they write, and says what is not sent.
@@ -85,11 +85,11 @@ const keys = (slot: string): unknown[] =>
     return k.startsWith("shell.") || k === "garden.person" ? [] : [k];
   });
 
-test("the plugin comes up with the app's model, puts the page in main, the visitor's page in shell.person and the tour over the page, and goes with the app", async () => {
+test("the plugin comes up with the app's model, puts the page in main, the visitor's page in garden.reader and the tour over the page, and goes with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model);
   expect(keys("main")).toEqual(["garden"]);
-  await vi.waitFor(() => expect(keys("shell.person")).toContain("garden"));
+  await vi.waitFor(() => expect(keys("garden.reader")).toContain("garden"));
   expect(keys("shell.overlay")).toContain("garden.guide");
   frame.open("garden", "edit");
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-blocks [data-block]")).not.toBeNull(), { timeout: 5000 });
@@ -97,7 +97,7 @@ test("the plugin comes up with the app's model, puts the page in main, the visit
   await app.dispose();
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-blocks")).toBeNull());
   expect(keys("main")).toEqual([]);
-  expect(keys("shell.person")).toEqual([]);
+  expect(keys("garden.reader")).toEqual([]);
   expect(keys("shell.overlay")).not.toContain("garden.guide");
 });
 

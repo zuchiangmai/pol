@@ -4,7 +4,7 @@
 // and what a person keeps there; an app may ask too (appSurface), so 花园 can
 // show the person their own name and space without a network of its own.
 // A person's page at /@name is this package's interface plugin's (client/):
-// 花园's reader fills the place it leaves there (shell.person), and with no
+// 花园's reader fills the place it leaves there (garden.reader), and with no
 // reader it says there is no garden to find.
 
 import { field, fields } from "@pol/boot/config";

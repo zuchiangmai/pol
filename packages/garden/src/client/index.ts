@@ -2,7 +2,7 @@
 // DeepSeek Harness writes one (its ui-slots README): a plain Cordis plugin
 // that injects the slot registry and the layout. It registers a resident's
 // page at /@name in `main` (key garden.person) and that address with the
-// layout, and leaves a place in the page (shell.person) for whatever app draws
+// layout, and leaves a place in the page (garden.reader) for whatever app draws
 // residents' pages: 花园's reader fills it. With nothing in that place the
 // page says there is no garden to find. When this row unloads, the page, its
 // address and its place go with it.
@@ -21,7 +21,7 @@ const KEY = "garden.person";
 declare module "../../../ui/node_modules/@deepseek-ai/dsh-client-ui-slots/lib/types/index.js" {
   interface SlotMap {
     /** The place a resident's page leaves for an app that draws residents' pages (花园's reader): the name, and the page within their site. */
-    "shell.person": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
+    "garden.reader": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
   }
 }
 
@@ -32,8 +32,8 @@ export function apply(ctx: Context): void {
   ctx.on("locale/change", (revision) => words.set(revision));
   // Whether an app reads residents' pages: something is registered in the place this page leaves for it.
   const readers = cell(false);
-  const readersNow = (): void => readers.set(ctx.slots.entriesOfSlot("shell.person").length > 0);
-  ctx.effect(() => ctx.slots.subscribe("shell.person", readersNow), "garden.readers");
+  const readersNow = (): void => readers.set(ctx.slots.entriesOfSlot("garden.reader").length > 0);
+  ctx.effect(() => ctx.slots.subscribe("garden.reader", readersNow), "garden.readers");
   readersNow();
 
   const face: PersonFace = {
@@ -47,7 +47,7 @@ export function apply(ctx: Context): void {
         name: "main",
         key: KEY,
         locale: "pol-shell",
-        children: { "shell.person": { kind: "list", scope: "root" } },
+        children: { "garden.reader": { kind: "list", scope: "root" } },
         inject: () => face,
       },
       PersonPage,

@@ -3,7 +3,7 @@
 // garden's interface plugin (client/index.ts) on dsh's registry: a
 // resident's page at /@name is its own, address and all. With no app that
 // reads residents' pages it says there is no garden to find, under the way
-// back to the city; an app's reader in the place it leaves (shell.person) is
+// back to the city; an app's reader in the place it leaves (garden.reader) is
 // drawn instead, given the name and the page within the site; the page, its
 // address and its place go with the plugin.
 
@@ -58,7 +58,7 @@ test("/@name is the plugin's page: no garden to find with no reader, the reader 
     name: "test.reader",
     inject: ["slots"],
     apply: (ctx: Context) => {
-      ctx.slots.inject("shell.person", () => ctx.slots.register({ name: "shell.person", id: "test" }, Reader));
+      ctx.slots.inject("garden.reader", () => ctx.slots.register({ name: "garden.reader", id: "test" }, Reader));
     },
   });
   await reader;

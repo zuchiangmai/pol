@@ -1,7 +1,8 @@
 // 花园's interface plugin, as DeepSeek Harness writes one: it injects the slot
 // registry and the model the door provides for the app (model.garden), and
 // registers three things: 花园's page under its name in `main`; a visitor's
-// page at /@name in the place the shell leaves for it (shell.person); and the
+// page at /@name in the place garden's resident page leaves for it
+// (garden.reader, packages/garden client/); and the
 // guided tour over the page (shell.overlay). What touches the browser is
 // here, in `apply`, not in a component (dsh's interface adapter; zumind 0160):
 // picking files and folders, making pictures small, taking the metadata out
@@ -345,10 +346,10 @@ export function apply(ctx: Context): void {
   };
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "garden", locale: "garden", inject: () => face }, GardenPage));
 
-  // A visitor's page at /@name: the place the shell leaves for whatever app draws residents' pages.
+  // A visitor's page at /@name: the place garden's resident page leaves for whatever app draws residents' pages.
   const read: ReadFace = { open: said.open };
-  ctx.slots.inject("shell.person", () =>
-    ctx.slots.register({ name: "shell.person", id: "garden", order: 0, locale: "os", inject: () => read }, ReadPage),
+  ctx.slots.inject("garden.reader", () =>
+    ctx.slots.register({ name: "garden.reader", id: "garden", order: 0, locale: "os", inject: () => read }, ReadPage),
   );
 
   // The guided tour lies over the page, and looks for its targets only while 花园's page is on the screen.

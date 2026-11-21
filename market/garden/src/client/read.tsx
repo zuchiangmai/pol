@@ -1,5 +1,5 @@
 /* 访客页 /@名字[/页面]：一个人发布的花园，网站的名字、面包屑、一页、谁签的和哪天（V0.2 src/garden/read.js 的画法，read.css、themes.css 的样子）。
-   填在外壳的位置 shell.person 里，sub 是 /@ 后面的那一截：名字，然后是页面。主人是谁先问城的主机（open），网站读这台设备上的记录；
+   填在花园那一页（`packages/garden` 的界面插件）留的位置 garden.reader 里，sub 是 /@ 后面的那一截：名字，然后是页面。主人是谁先问城的主机（open），网站读这台设备上的记录；
    图片、视频按 CID 经 useFile 取。主题落在这一页自己的框上，不落在整页的 body 上。 */
 import { type ReactNode, useEffect, useState } from "react";
 import type { GardenModel, Opened, Published } from "../model.ts";

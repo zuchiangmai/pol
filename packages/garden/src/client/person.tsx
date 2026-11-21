@@ -36,7 +36,7 @@ export function PersonPage({
   none,
   report,
   t,
-}: EntryProps<"main", PersonFace, "shell.person", "pol-shell">): ReactNode {
+}: EntryProps<"main", PersonFace, "garden.reader", "pol-shell">): ReactNode {
   const rest = usePanelInfo((value) => value.rest);
   const words = useWords((n) => n);
   const readers = useReaders((value) => value);
@@ -45,7 +45,7 @@ export function PersonPage({
   if (readers) {
     return (
       <div className="ui-root v02">
-        <Fragment key={words}>{renderSlot("shell.person", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: null })}</Fragment>
+        <Fragment key={words}>{renderSlot("garden.reader", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: null })}</Fragment>
       </div>
     );
   }

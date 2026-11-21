@@ -8,7 +8,7 @@
 //   plugins, each registered in `main` under the plugin's name: the page says
 //   which one, at which `sub` (PageSpec draws).
 // - A resident's page (/@name) is whichever app shows a reader for it (the
-//   place shell.person this page declares), else the data tree garden draws.
+//   place garden.reader packages/garden declares), else the data tree garden draws.
 // - An installed app with no page of its own, and the passport with no
 //   booklet, are data trees (ctx.views), drawn with TreeView under the shell's
 //   bar and the city's line (ui-city's factories city.bar and city.line).
