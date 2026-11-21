@@ -1,5 +1,5 @@
-/* The shell's way back on a page drawn from someone else's data (index.tsx: a resident's page, /@name): the design's
-   crumb, not a browser-blue link. In the layer parts (@pol/ui-theme tokens.css), as when it was the shell's. */
+/* The way back to the city on a resident's page with no garden to find (person.tsx): the design's crumb, not a
+   browser-blue link. In the layer parts (@pol/ui-theme tokens.css), as when it was the shell's. */
 @layer tokens, base, v02, parts;
 
 @layer parts {

@@ -4,9 +4,11 @@
 // what the layer itself keeps. The root is the layout's (packages/client
 // ui-layout). This layer gives every component the standard kit (dsh.ts
 // GlobalStandardProps: standard.ts, and what each app says on its desktop
-// tile), registers the shell's pages that the apps' data trees and the
-// plugins' own pages draw (pages/index.tsx), and draws 健康's page, the one
-// view that came with pol and is not rewritten (legacy-health).
+// tile), and draws 健康's page, the one view that came with pol and is not
+// rewritten (legacy-health). Each page registers its own address with the
+// layout, in its own plugin: 设置, 日志, 护照, the upgrade, a resident's page
+// (packages/garden) and an installed app's data tree (packages/client
+// ui-tree) as much as the shell's.
 
 // V0.2's base styles first, then what pol adds to them: a page's own styles come after both and win where they speak.
 // The pages drawn in V0.2's box (.ui-root.v02: 设置, the upgrade's guide, a resident's page, 健康) are drawn with them.
@@ -18,7 +20,6 @@ import type { ViewService } from "@pol/device";
 import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
 import { showHealth } from "./legacy-health/index.ts";
-import { registerPages } from "./pages/index.tsx";
 import { filesOf, namesOf, standardSources } from "./standard.ts";
 import { type AppSignal, signalled } from "./tile.ts";
 import { VERSION } from "./version.ts";
@@ -108,8 +109,7 @@ export class UiService extends Service {
       "ui.tiles",
     );
 
-    // The shell's pages the apps' data trees and the plugins' own pages draw, and 健康's.
-    registerPages(ctx);
+    // 健康's page, the one view that came with pol and is not rewritten.
     showHealth(ctx);
   }
 

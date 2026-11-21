@@ -10,6 +10,7 @@ import type { EntryProps } from "@pol/ui";
 import { TreeView } from "@pol/ui/tree";
 import { decodedRest } from "@pol/ui-layout/routes";
 import { Fragment, type ReactNode } from "react";
+import "./person.css";
 
 /** A resident's name and the page within their site, from what follows /@, each part decoded. */
 export function personAt(rest: string): { readonly name: string; readonly slug: string } {

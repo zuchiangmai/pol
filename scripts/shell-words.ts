@@ -36,8 +36,12 @@ export const SOURCES = [
   "packages/client/ui-identity/src",
   "packages/client/ui-desk/src",
   "packages/client/ui-notes/src",
-  // The shell's pages the React layer draws with the views and the data trees.
-  "packages/ui/src/pages",
+  // An installed app's page drawn from its data tree (a row of its own, ui-tree), and a resident's page at /@name
+  // (garden's interface plugin).
+  "packages/client/ui-tree/src",
+  "packages/garden/src/client",
+  // 日志's page, and its address under 设置's.
+  "packages/app-log/src/client",
 ];
 
 export interface Said {

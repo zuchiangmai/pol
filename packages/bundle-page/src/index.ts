@@ -61,5 +61,7 @@ export const bundle = {
     { op: "insert", row: { id: "upgrade-ui", name: "@pol/upgrade/client" } },
     // A resident's page at /@name, where 花园's reader goes (packages/garden client/).
     { op: "insert", row: { id: "garden-ui", name: "@pol/garden/client" } },
+    // An installed app with no page of its own: the data tree it draws (packages/client ui-tree).
+    { op: "insert", row: { id: "ui-tree", name: "@pol/ui-tree/client" } },
   ],
 } as const satisfies Layer;

@@ -32,6 +32,7 @@ export const pageModules = {
   "@pol/app-workshop/client": () => import("@pol/app-workshop/client"),
   "@pol/upgrade/client": () => import("@pol/upgrade/client"),
   "@pol/garden/client": () => import("@pol/garden/client"),
+  "@pol/ui-tree/client": () => import("@pol/ui-tree/client"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/bulletin/client": () => import("@pol-market/bulletin/client"),
   "@pol-market/clock/client": () => import("@pol-market/clock/client"),

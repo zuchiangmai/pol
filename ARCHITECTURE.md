@@ -282,8 +282,9 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | 面 | 行 | 做什么 |
 |---|---|---|
 | 主机 | `@pol/garden/host` | 居民签一条 `garden/name`（键是名字）取名，主机在 `records/check` 里判：名字合法、签的人是居民、没被别人占；一人一个，撤掉记录就放回。数每个人存了多少记录，超了额度的回「full」：居民按 `quota`（默认 200 MB），非居民按 `guestQuota`（默认 10 MB，zumind 0140）。撤回照收。接口 `/.well-known/pol-garden/name/<名字>`、`…/of/<DID>` |
-| 设备 | `@pol/garden/device`（boot 组） | `ctx.garden`：按名字找人、看一个人的空间，应用可调。没装花园时往 `person.page` 放一句「未找到花园」 |
-| 应用 | `market/garden`（花园） | 块式编辑器写自己的网站，签名发布，取名字；界面插件（`src/client/`）画编辑器和 `/@名字` 的访客页（填外壳留的位置 `shell.person`） |
+| 设备 | `@pol/garden/device`（boot 组） | `ctx.garden`：按名字找人、看一个人的空间，应用可调 |
+| 页面 | `@pol/garden/client`（`pol-page` 的行 `garden-ui`） | 居民的页 `/@名字`：在 `main` 里登记（键 `garden.person`），地址也由它登记；留出位置 `garden.reader` 给画居民的页的应用，那里没有东西时说「未找到花园」 |
+| 应用 | `market/garden`（花园） | 块式编辑器写自己的网站，签名发布，取名字；界面插件（`src/client/`）画编辑器和 `/@名字` 的访客页（填 `@pol/garden/client` 留的位置 `garden.reader`） |
 
 页面认 `/@名字`，不登录也能看。名字由主机按记录到达的先后定，名字表是主机自己的话，和句柄表一样；配了 `domain` 就同时发成句柄 `<名字>.<domain>`。V0.2 给没有名字的人的地址是 `/@` 加身份号的前 16 位十六进制：城替他留着网站或名字时，主机照样答这个地址是谁（替身，或城说接续他的 DID），上传的网站也在这个地址下出；别人不能把它取作名字。文件（`blobs/`）全主机按 CID 只存一份，还没算进每个人的用量。
 
@@ -422,7 +423,7 @@ Zu 记录是唯一的真相。
 - 状态存储只放界面自己的状态（在哪一页、写了一半的字）。记录不放进去：记录在本机记录库里。
 - 浏览器能力（网络、本机存储、下载、相机）不在组件里，放在界面插件的 `apply` 里，做成源和动作。
 
-这一层的行照 dsh 的名字和分工。`ui-renderer`（`@pol/ui/renderer`）把 dsh 的渲染器挂在根上：`ctx.slots` 是 dsh 的插槽注册表，任何插件都能登记；`ctx.uiRenderer` 把 `root` 画进一个节点。条目画的时候崩了，由它自己的错误边界退下，`ctx.slots.onEntryError` 记一行日志。会话作用域是 `ui-city` 的（下表）。`locale`（`@pol/ui/locale`）是语言：`ctx.locale` 的 `bind(域)` 是 V0.2 的 `domain(域)`，域里没有的句子再查共用的 `os` 域（dsh 的 `common`）；语言包到了或换了语言，`revision` 加一、发 `locale/change`。它装成 dsh 的语言面，所以登记时写 `locale: "<域>"` 的组件拿到这个域的 `t`，换语言拿到新的 `t`，树不卸。外壳的文字照旧经 `@pol/ui/words`。`ui`（`UiService`）不占 `root`：它登记外壳里由插件自己的页和数据树画的页的地址（设置、「我」、升级、护照、`/@名字`、应用的数据树页，`packages/ui/src/pages/`），把健康的旧视图画进 `main`（下面「健康」），并用 `ctx.slots.provideRoot` 给每个组件标准钩子（`packages/ui/src/standard.ts`：`useMe`、`useApps`、`useLink`，按键的 `useName(did)`、`useFile(cid, 类型)`、`useTile(应用名)`；`useCity` 是 `ui-city` 给的，`go(地址)`、`toast(句子)` 和 `usePanelInfo` 是 `ui-layout` 给的），每个钩子只跟着它读的东西的事件变；`useTile` 是一个应用在桌面磁贴上说的话：模型的 `tile` 源，一个应用说了新的，只有它的磁贴重画。`main` 里的键：应用的是它的短名（短名里没有点，`SHORT_NAME`），外壳自己的页是 `shell.<名>`，核心插件的页是插件的名字（`app-hall`、`upgrade`），健康的旧视图是交出它的应用名；同一个键登记两次 dsh 当场报错，所以这几种不会撞。这几行（`ui-renderer`、`locale`、`ui-theme`、`ui-layout`、`ui-city`、`ui`，外壳的页 `ui-identity`、`ui-desk`、`ui-notes`，和核心插件的界面插件 `app-hall-ui`、`app-services-ui`、`app-passport-ui`、`app-push-ui`、`app-log-ui`、`app-workshop-ui`、`upgrade-ui`）在组合包 `pol-page` 里，由 profile `page` 起；`ui-renderer`、`locale`、`ui-layout`、`ui-city` 和 `ui` 在页面的必需名单里：启用了却没有激活，启动失败，落地页写出原因。
+这一层的行照 dsh 的名字和分工。`ui-renderer`（`@pol/ui/renderer`）把 dsh 的渲染器挂在根上：`ctx.slots` 是 dsh 的插槽注册表，任何插件都能登记；`ctx.uiRenderer` 把 `root` 画进一个节点。条目画的时候崩了，由它自己的错误边界退下，`ctx.slots.onEntryError` 记一行日志。会话作用域是 `ui-city` 的（下表）。`locale`（`@pol/ui/locale`）是语言：`ctx.locale` 的 `bind(域)` 是 V0.2 的 `domain(域)`，域里没有的句子再查共用的 `os` 域（dsh 的 `common`）；语言包到了或换了语言，`revision` 加一、发 `locale/change`。它装成 dsh 的语言面，所以登记时写 `locale: "<域>"` 的组件拿到这个域的 `t`，换语言拿到新的 `t`，树不卸。外壳的文字照旧经 `@pol/ui/words`。`ui`（`UiService`）不占 `root`，也不登记任何页（每一页由它的插件自己登记，下面「视图在插件自己的包里」）：它把健康的旧视图画进 `main`（下面「健康」），并用 `ctx.slots.provideRoot` 给每个组件标准钩子（`packages/ui/src/standard.ts`：`useMe`、`useApps`、`useLink`，按键的 `useName(did)`、`useFile(cid, 类型)`、`useTile(应用名)`；`useCity` 是 `ui-city` 给的，`go(地址)`、`toast(句子)` 和 `usePanelInfo` 是 `ui-layout` 给的），每个钩子只跟着它读的东西的事件变；`useTile` 是一个应用在桌面磁贴上说的话：模型的 `tile` 源，一个应用说了新的，只有它的磁贴重画。`main` 里的键：应用的是它的短名（短名里没有点，`SHORT_NAME`），外壳自己的页是 `shell.<名>`，核心插件的页是插件的名字（`app-hall`、`upgrade`），一个插件的第二个条目在名字后加点（`app-passport.handing`、`garden.person`），健康的旧视图是交出它的应用名；同一个键登记两次 dsh 当场报错，所以这几种不会撞。这几行（`ui-renderer`、`locale`、`ui-theme`、`ui-layout`、`ui-city`、`ui`，外壳的页 `ui-identity`、`ui-desk`、`ui-notes`，和核心插件的界面插件 `app-hall-ui`、`app-services-ui`、`app-passport-ui`、`app-push-ui`、`app-log-ui`、`app-workshop-ui`、`upgrade-ui`，居民的页 `garden-ui`，没有自己的页的应用的数据树 `ui-tree`）在组合包 `pol-page` 里，由 profile `page` 起；`ui-renderer`、`locale`、`ui-layout`、`ui-city` 和 `ui` 在页面的必需名单里：启用了却没有激活，启动失败，落地页写出原因。
 
 新的界面插件照 dsh 的 `packages/client/` 放在 `packages/client/`，一个插件一个包：
 
@@ -442,9 +443,9 @@ Zu 记录是唯一的真相。
 
 **健康。** 健康（`market/health`）是唯一没照 dsh 式重写的应用：负责人 2026-11-20 说「健康（1.6 萬行），先不動」。它的应用交的是 `api`（`ctx.views.show("health", api)`，约定在 `@pol/app-kit/views/health`），页面是 V0.2 搬来的视图（`packages/ui/src/views/health/`）。外壳给它的旧办法收在 `packages/ui/src/legacy-health/`：盯着门，把视图登记进 `main`（键是应用名，外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂），给它 `{ os, api, sub }`（`os` 只有 `me`、`go`、`toast`）。它还要的几样在 `packages/ui/src/v02/`：`lib/` 的扫码纸、剪贴板、二维码、网址（`ui.js`、`address.js`、`frame.js`，和转到 `locale`、`fresh.js` 的两个文件）、`ui/` 的四个部件转出口、`js.d.ts`（这一块按 `packages/ui/tsconfig.json` 那套放宽的设置查）。健康的写法登记在豁免表里；健康重写时，`legacy-health`、`views/`、`v02/` 里这些和 `app-kit` 的 `views/` 整块删。`v02/` 里另外两张底样式（`style.css`、`v02.css`）是所有 `.v02` 盒子的（设置、升级、`/@名字`、健康），归样式。
 
-别人发布的应用交数据树：内核的 `checkView`（`packages/device/src/view.ts`）查它能不能画、每个元素画成什么，`TreeView`（`packages/ui/src/tree/`）用 React 画。页面不画视图的地方（测试设备），应用自己的 `app.page` 照旧。
+别人发布的应用交数据树：内核的 `checkView`（`packages/device/src/view.ts`）查它能不能画、每个元素画成什么，`TreeView`（`packages/ui/src/tree/`）用 React 画。装着的应用在 `main` 里没有自己的页时，`ui-tree`（`packages/client/ui-tree`，`pol-page` 的行 `ui-tree`）在它的地址画它放进 `app.page` 的数据树，上面是外壳的顶栏；应用没起来、界面在等新的包、没有页，各说一句。页面不画视图的地方（测试设备），应用自己的 `app.page` 照旧。
 
-**视图在插件自己的包里。** 界面照前端质量标准第 1 条放在自己包的 `src/client/`，是严格的 `.tsx`，只拿 props，对象层交给它的是「源加动作」。核心插件也是这样，比如升级（`packages/upgrade/src/client/`，`@pol/upgrade/client`，组合包 `pol-page` 的行 `upgrade-ui`）：它的行把步骤表做成的 `guide` 提供成服务 `model.upgrade`，界面插件把页登记进 `main`，键是 `upgrade`；外壳的 `/upgrade`、`/upgrade/key` 由 React 层登记（`packages/ui/src/pages/index.tsx`，`draws` 指到 `main` 里的 `upgrade`）。
+**视图在插件自己的包里。** 界面照前端质量标准第 1 条放在自己包的 `src/client/`，是严格的 `.tsx`，只拿 props，对象层交给它的是「源加动作」。核心插件也是这样，比如升级（`packages/upgrade/src/client/`，`@pol/upgrade/client`，组合包 `pol-page` 的行 `upgrade-ui`）：它的行把步骤表做成的 `guide` 提供成服务 `model.upgrade`，界面插件把页登记进 `main`，键是 `upgrade`；`/upgrade`、`/upgrade/key` 也由这个界面插件登记（`ctx.layout.page`，`/upgrade/key` 经 `draws` 给页 `sub` `"key"`）。设置（`/settings`、`/me`）、日志（`/settings/log`）、护照（`/passport…`，地址里的邀请也由它交给护照）同样各自登记自己的地址；几页的前缀都对得上一个地址时，最长的前缀答它，和登记的先后无关。
 
 照 dsh 式写的：外壳的页、核心插件、工坊里除健康以外的 14 个应用；照着抄的样板是布告栏和水钟。
 

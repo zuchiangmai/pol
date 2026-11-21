@@ -18,7 +18,7 @@ import { cell } from "@pol/app-kit/source";
 import { fmt, withSaid } from "@pol/ui/helpers";
 import * as languages from "@pol/ui/languages";
 import { kindOf } from "@pol/ui/perm";
-import { appTitle } from "@pol/ui/words";
+import { appTitle, domain } from "@pol/ui/words";
 import type { PanelInfo } from "@pol/ui-layout";
 import { decodedRest } from "@pol/ui-layout/routes";
 import type { Context } from "cordis";
@@ -180,12 +180,12 @@ export function apply(ctx: Context): void {
   );
   // 设置's addresses: /settings and its sections, and 身份 at /me. A page of another plugin under /settings/ (日志 at
   // /settings/log) registers its own, longer address, which answers before this one.
-  const hall = ctx.locale.bind("hall") as Say;
+  const tHall = domain("hall");
   ctx.layout.page({
     key: "app-hall",
     exact: ["/settings", ME],
     prefixes: ["/settings/"],
-    title: (path) => (trimmed(path) === ME ? hall("身份") : words.kiln("设置")),
+    title: (path) => (trimmed(path) === ME ? tHall("身份") : words.kiln("设置")),
     wide: true,
     draws: (at) => [{ key: "app-hall", sub: hallSub(at) }],
   });

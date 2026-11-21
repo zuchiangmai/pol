@@ -145,7 +145,7 @@ export function apply(ctx: Context): void {
 
 健康的页是 V0.2 搬来的视图（`src/views/health/`），外壳给它的旧办法收在 `src/legacy-health/`：盯着门，把视图登记进 `main`，键是它的应用名，外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；它拿 `{ os, api, sub }`（`os` 只有 `me`、`go`、`toast`）。它还要的库在 `src/v02/`（扫码纸、剪贴板、二维码、网址，部件的转出口），这一块按 `tsconfig.json` 那套放宽的设置查。它在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。健康的测试只放在本机，不进 git（负责人定的）。
 
-外壳的页在 `packages/client/`：日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）、身份各页（`ui-identity`）。外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。核心插件的页（设置、日志、出品、工坊、护照、升级）在各自包的 `src/client/`，地址登记在 `src/pages/`，用 `draws` 说由 `main` 里哪一项画。
+外壳的页在 `packages/client/`：日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）、身份各页（`ui-identity`）。外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。核心插件的页（设置、日志、出品、工坊、护照、升级）在各自包的 `src/client/`，地址也由它自己的界面插件登记（`ctx.layout.page`）；一个地址要给条目不同的 `sub` 时，用 `draws` 说（升级的 `/upgrade/key`、设置的 `/me`）。居民的页 `/@名字` 是 `@pol/garden` 的界面插件的；装着的应用没有自己的页时，`ui-tree` 画它的数据树。
 
 ## 版本和提交
 

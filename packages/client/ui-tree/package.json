@@ -1,0 +1,20 @@
+{
+  "name": "@pol/ui-tree",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The row ui-tree of the device's page: an installed app that has no page of its own in main is drawn from the data tree it put into app.page, under the shell's bar and the city's line; an app that did not come up, one whose interface waits for a newer package, and one with no page say so.",
+  "exports": {
+    "./client": "./src/client/index.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-city": "*",
+    "@pol/ui-kit": "*",
+    "@pol/ui-layout": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.124 — 2026-11-21
+
+- 删掉 `src/pages/`：React 层不再登记任何页。装着的应用没有自己的页时画它数据树的那一页搬进新包 `@pol/ui-tree`；`UiService` 不再调 `registerPages`。`a.back` 的样式随居民的页搬进 `@pol/garden`。说明（`CLAUDE.md`、`README.md`）跟着改。
+
 ## 0.1.123 — 2026-11-21
 
 - 居民的页 `/@名字` 不再由这里登记和画，位置 `shell.person` 的声明也搬走：都归 `@pol/garden` 的界面插件。
