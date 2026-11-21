@@ -59,7 +59,7 @@ export interface GuideApi {
   setName(name: string): Promise<void>;
 }
 
-/** The name the row's guide goes by: its interface plugin's key in `main`, which the shell's /upgrade draws, and the plugin that provides it. */
+/** The name the row's guide goes by: its interface plugin's key in `main` and the key of its page at /upgrade, and the plugin that provides it. */
 export const GUIDE = "upgrade";
 
 /**

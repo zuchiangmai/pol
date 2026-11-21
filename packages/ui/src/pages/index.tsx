@@ -31,8 +31,6 @@ import "@pol/ui-kit/kiln.css";
 import "./pages.css";
 
 const tShell = domain("pol-shell");
-const tId = domain("pol-identity");
-const tKernel = domain("kernel");
 const tHall = domain("hall");
 const tPassport = domain("passport");
 const tKiln = domain("kiln");
@@ -257,11 +255,6 @@ export function registerPages(ctx: Context): void {
       ];
     },
   });
-
-  // 升级你的身份: the guide packages/upgrade's interface plugin registers (its src/client), and its old recovery key.
-  // With the upgrade row unloaded there is no such page, and the address says so.
-  page({ key: "shell.upgrade", exact: ["/upgrade"], title: () => tId("升级你的身份"), wide: true, draws: by("upgrade") });
-  page({ key: "shell.upgrade-key", exact: ["/upgrade/key"], title: () => tKernel("登录"), wide: true, draws: by("upgrade", "key") });
 
   // 护照: the booklet packages/app-passport shows, else the tree it draws. At /passport/join/<city>#<code> and
   // /passport/visit/<city> it is given the invitation or the city (ui-layout addresses.ts).

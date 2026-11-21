@@ -29,7 +29,7 @@
 //   4. `model` (model.ts): the one table of steps these make, kept on the
 //      device (ctx.data) and run again by itself. With it the row provides its
 //      guide (guide.ts) as the service model.upgrade, which its interface
-//      plugin (src/client) draws in `main` at the shell's /upgrade.
+//      plugin (src/client) draws in `main` at /upgrade, an address it registers itself.
 
 import { field, fields } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";

@@ -158,7 +158,7 @@
 
 1. 外壳的身份插件起来时问这一行要步骤表（`packages/client/ui-identity/src/wire.ts` 的 `upgradeSteps` 调 `ctx.upgrade.model(...)`）。服务在这时做出 `guide`，由这一行自己的一个小插件（名字叫 `upgrade`，`guide.ts` 的 `GUIDE`）提供成服务 `model.upgrade`（`guideModel`：快照是源 `guide`，加 `readKey`、`begin`、`setName` 三个动作），照 DeepSeek Harness 的插件提供对象层服务的做法。卸掉这一行，小插件跟着卸，服务没了，界面插件自己停，页面和下面两个入口一起消失。
 2. 界面插件（`src/client/index.ts`）`inject` 这个服务，把页登记进 `main`，键是 `upgrade`。页外面包一层 V0.2 的盒子 `.ui-root.v02`（页面的底样式在里面），换语言整个重画，和它还是旧视图时一样。
-3. 外壳画它：`packages/ui/src/pages/index.tsx` 登记地址 `/upgrade` 和 `/upgrade/key`，由 `main` 里键为 `upgrade` 的那一项画（`PageSpec.draws`）；没有这一项时这两个地址是「找不到这一页」。页拿到钩子 `useGuide`（快照）、三个动作、标准的 `go(地址)` 和 `sub`（`""` 或 `"key"`）。
+3. 界面插件自己登记地址 `/upgrade` 和 `/upgrade/key`（`ctx.layout.page`，键就是 `upgrade`，`/upgrade/key` 给页的 `sub` 是 `"key"`），由它在 `main` 里键为 `upgrade` 的那一项画；这一行没起来或卸了，这两个地址跟着没有，是「找不到这一页」。页拿到钩子 `useGuide`（快照）、三个动作、标准的 `go(地址)` 和 `sub`（`""` 或 `"key"`）。
 
 **从哪里进来。** 三处，都看 `ui.has("upgrade")`：
 

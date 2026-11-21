@@ -4,8 +4,8 @@
 // rule 22): the page profile through the loader, the upgrade row as the device
 // bundle has it, its table of steps asked for as the shell asks, and the React
 // row's guide provided as model.upgrade and drawn by this package's interface
-// plugin (the bundle's row upgrade-ui), in `main` at the shell's /upgrade and
-// /upgrade/key (packages/ui pages), under the frame
+// plugin (the bundle's row upgrade-ui), in `main` at /upgrade and
+// /upgrade/key, which that plugin registers with the layout, under the frame
 // the renderer mounts as the page does. With no way to the city at all
 // (zumind 0143) the page opens, shows the identity V0.2 left, and makes
 // nothing; an old recovery key is read on its own page; and when the row is
@@ -15,7 +15,8 @@ import { createServer, type Server, type Socket } from "node:net";
 import { type App, boot, type Layer } from "@pol/boot";
 import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
-import { deviceModules } from "@pol/device";
+import { deviceModules, RESERVED_NAMES } from "@pol/device";
+import { MISSING_PAGE } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Held } from "../../src/continuity.ts";
@@ -219,4 +220,43 @@ test("an old recovery key is read at /upgrade/key and leads to its identity's ca
   expect(box.innerHTML).not.toContain(key.slice(13));
   // Back from a typed key's card is the key page.
   expect(box.querySelector(".v2bar .sq")?.getAttribute("aria-label")).toBe("返回");
+});
+
+test("its two addresses are the row's: /upgrade and /upgrade/key while its guide is up, nothing else under them, and none once the row unloads", async () => {
+  const { ctx, loader } = await start();
+  const layout = ctx.layout;
+  const missing = { key: MISSING_PAGE, sub: "" };
+  /** The entries of `main` that may draw an address, best first. */
+  const drawers = (address: string) => {
+    layout.go(address);
+    return layout.entriesAt(layout.panelInfo.getSnapshot());
+  };
+  const titled = (address: string) => {
+    layout.go(address);
+    return layout.titleOf(layout.panelInfo.getSnapshot());
+  };
+  const registered = (): boolean => layout.pages().some((p) => p.key === GUIDE);
+  // Until the shell asks for the steps there is no guide, and its addresses lead nowhere.
+  expect(registered()).toBe(false);
+  expect(drawers("/upgrade")).toEqual([missing]);
+
+  steps(ctx, [ADA]);
+  await vi.waitFor(() => expect(registered()).toBe(true));
+  // The view under the row's name, at "" or "key"; with no such view in main the last one says nothing answers.
+  expect(drawers("/upgrade")).toEqual([{ key: GUIDE, sub: "" }, missing]);
+  expect(drawers("/upgrade/")).toEqual([{ key: GUIDE, sub: "" }, missing]);
+  expect(drawers("/upgrade/key")).toEqual([{ key: GUIDE, sub: "key" }, missing]);
+  // Exact addresses: one under them that is not one of the two is not the upgrade's.
+  expect(drawers("/upgrade/else")).toEqual([missing]);
+  expect(titled("/upgrade")).toBe("升级你的身份");
+  expect(titled("/upgrade/key")).toBe("登录");
+  // No app can be published under the name.
+  expect(RESERVED_NAMES.has("upgrade")).toBe(true);
+  expect(layout.reserved("upgrade")).toBe(true);
+
+  // The addresses go with the row.
+  await loader.update("upgrade", { disabled: true });
+  await vi.waitFor(() => expect(registered()).toBe(false));
+  expect(drawers("/upgrade")).toEqual([missing]);
+  expect(drawers("/upgrade/key")).toEqual([missing]);
 });
