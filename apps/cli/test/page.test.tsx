@@ -23,21 +23,6 @@ import { profiles } from "../src/profiles.ts";
 // The person here reads the source words (Simplified Chinese) until a test picks another language.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
-// 健康's view, the one that came with pol and is not rewritten (packages/ui legacy-health), stood in for: V0.2's way,
-// given `os` and `api`. 健康's own code is not drawn here.
-vi.mock("../../../packages/ui/src/views/health/index.ts", () => {
-  function OldPage({ api }: { readonly api: { readonly title: string } }) {
-    return (
-      <div className="frame">
-        <header className="old-bar">
-          <h1>{api.title}</h1>
-        </header>
-      </div>
-    );
-  }
-  return { views: { health: { load: async () => OldPage } } };
-});
-
 let page: App | undefined;
 let silent: Server | undefined;
 const sockets = new Set<Socket>();
@@ -94,9 +79,6 @@ async function start(): Promise<App> {
   return page;
 }
 
-/** What 健康's app hands the view above. */
-const OLD = { title: "示例" };
-
 /** The renderer mounted on a box in the body, as the page mounts it on <main id="app">. */
 function mounted(ctx: Context): HTMLElement {
   const box = document.createElement("main");
@@ -119,23 +101,6 @@ test("the page profile starts its required rows: the root's slots are dsh's regi
   expect(slots?.spec("shell.overlay")).toMatchObject({ kind: "list", scope: "root" });
   expect(typeof ctx.get("uiRenderer")?.mount).toBe("function");
   expect(typeof ctx.get("views")?.show).toBe("function");
-});
-
-test("健康's view, the one that came with pol and is not rewritten, is drawn on the page, and goes when the app unloads", async () => {
-  const { ctx } = await start();
-  const app = ctx.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("health", OLD) }, "old"));
-  await app;
-  const ui = ctx.get("ui");
-  await vi.waitFor(() => expect(ui?.has("old")).toBe(true));
-  // A page of the shell that the view draws, under the name of the app that shows it (PageSpec draws).
-  ctx.layout.page({ key: "zz.old", exact: ["/zz-old"], title: () => undefined, draws: () => [{ key: "old", sub: "" }] });
-  const box = mounted(ctx);
-  ctx.layout.go("/zz-old");
-  await vi.waitFor(() => expect(box.querySelector(".pol-page .ui-root.v02 .old-bar")).not.toBeNull(), { timeout: 5000 });
-
-  await app.dispose();
-  await vi.waitFor(() => expect(box.querySelector(".old-bar")).toBeNull());
-  expect(ui?.has("old")).toBe(false);
 });
 
 test("an app cannot fill a slot no one opened; one the page opened takes it", async () => {

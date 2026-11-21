@@ -1,20 +1,15 @@
-// What 健康 hands to the view that came with pol (V0.2's health app,
-// packages/ui/src/views/health/). The view keeps the person's health data in
-// its own encrypted database on this device; from the app it takes what
-// V0.2's kernel gave it:
-// - who the person is (their DID) and the city;
-// - the health space's secret, where V0.2's box key stood: 32 random bytes
-//   kept with ctx.data in the health space (health/secret), made the first
-//   time the view asks, never written to a record;
-// - V0.2's scratch, kept with ctx.data in the health space (health/scratch);
-// Nothing is signed here: the view signs its requests to the health backend
-// with the person's own health account, kept in the scratch above.
-// Reading is done ahead into memory, so the view never waits; `watch` says
-// when it changed. The compartment has no clock of its own; time is ctx.clock's.
-//
+// 健康's model (model.ts), handed to the page with ctx.views.show and drawn by the interface plugin (client/). The
+// page keeps the person's health data in its own encrypted database on this device; from the app it takes:
+// - who the person is (their DID) and the city, as sources;
+// - the health space's secret: 32 random bytes kept with ctx.data in the health space (health/secret), made the
+//   first time the page asks, never written to a record;
+// - the scratch, kept with ctx.data in the health space (health/scratch).
+// The page signs its requests to the health backend itself, with the health account kept in that scratch.
+// Reading is done ahead into memory, so the page never waits. The compartment has no clock of its own; time is
+// ctx.clock's.
 
-import type { AppContext, Local } from "@pol/app-kit";
-import type { HealthApi } from "@pol/app-kit/views/health";
+import { type AppContext, cell, type Local } from "@pol/app-kit";
+import type { HealthModel } from "./model.ts";
 
 type Ctx = AppContext<"store" | "city" | "clock" | "data" | "random">;
 
@@ -31,16 +26,12 @@ interface Read {
   readonly city: { readonly id: string; readonly name: string };
 }
 
-export function healthOf(ctx: Ctx, kinds: Kinds): HealthApi {
+export function healthOf(ctx: Ctx, kinds: Kinds): HealthModel {
   const { Secrets, Scratch } = kinds;
-  const listeners = new Set<() => void>();
-  let read: Read | undefined;
+  const me = cell<string | undefined>(ctx.city.now().me);
+  const city = cell<Read["city"] | null>(null);
   let reading = false;
   let again = false;
-
-  const say = (): void => {
-    for (const listener of [...listeners]) listener();
-  };
 
   const load = async (): Promise<void> => {
     // One reading at a time; a change that comes meanwhile is read once more after it.
@@ -51,11 +42,12 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthApi {
     reading = true;
     try {
       const view = await ctx.city.refresh();
-      read = { city: { id: view.did, name: view.label } };
+      const was = city.getSnapshot();
+      if (was?.id !== view.did || was.name !== view.label) city.set({ id: view.did, name: view.label });
+      me.set(view.me);
     } finally {
       reading = false;
     }
-    say();
     if (again) {
       again = false;
       await load();
@@ -83,10 +75,7 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthApi {
   };
 
   return {
-    get me() {
-      return ctx.city.now().me;
-    },
-    city: () => read?.city ?? null,
+    sources: { me, city },
     secret,
     scratch: {
       async get(key) {
@@ -98,9 +87,5 @@ export function healthOf(ctx: Ctx, kinds: Kinds): HealthApi {
       },
     },
     load: reload,
-    watch(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
   };
 }

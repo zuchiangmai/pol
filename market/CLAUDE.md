@@ -11,4 +11,4 @@
 - 界面插件的测试照 `market/local/test/client.test.tsx`、`market/events/test/client.test.tsx` 写：`import { framed } from "@pol/ui-layout/testing"`；在 `await root.plugin(locale)` 之后、`await root.plugin(UiService)` 之前 `const frame = await framed(root)`；用 `const { box } = frame; frame.open("<应用>")`（子页 `frame.open("<应用>", "<sub>")`）拿盒子。`root.ui.surface()`、`person()`、`leave()` 和类型 `Place` 已删。数 `main` 里的键时滤掉 `shell.` 开头的；卸载后断言 `entriesOfSlot("main").some((e) => e.options.key === "<应用>")` 为 `false`。
 - `check:ui` 也扫 `packages/client/`；豁免表的条目可带 `was`（搬家不算新增），总行数不得多于 `main` 上的。
 - 别人发布的应用的数据树由 `packages/client/ui-tree` 经 `TreeView` 画；不新加 `ctx.views.draw` 的调用（内核画 DOM 的 `renderView` 已删）。
-- 健康（`market/health`）负责人说先不动：不迁，也不拿它当样板。
+- 健康（`market/health`）的页的数据在本机的加密库里，库、worker、化验单识别都在页面这一面，接在界面插件的 `apply` 里（`src/client/wire.ts`）；它的测试和别的应用一样放在 `test/`。

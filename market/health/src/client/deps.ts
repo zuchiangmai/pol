@@ -1,0 +1,225 @@
+/* 界面用到的外部东西，一处汇总：界面（app.tsx 和各页）只认这个形状，测试里换成假的，不起 Worker、不联网。
+   createDeps 是真实的接线，只在 view.tsx 里用，所以 jsdom 测试不会 import 到它。 */
+// In pol the wiring is made from the shell's `os` and the app's `api` (page.tsx): the box is the health space's
+// secret (lib/box.ts) and the scratch is the health space (scratch.ts); the database goes by the person's DID.
+// Everything that talks to the health backend goes through lib/net.ts: requests are signed by the person's own
+// health account (lib/account.ts, the backend's protocol 0.2), its receiving key is registered there (account-keys.ts) and
+// results come back through its inbox (lib/health/inbox.ts), a manual result checked against the backend's
+// attestation key built into the app. The account and what belongs to it are kept per pol identity on this device
+// (a partition of the scratch).
+import type { Cell } from "@pol/app-kit";
+import { qr } from "@pol/ui/qr";
+import type { HealthModel } from "../model.ts";
+import { accountKeyStore } from "./account-keys.ts";
+import type { AppleState } from "./apple-state.ts";
+import { createDbClient, type DbClient } from "./db/client.ts";
+import type { Channel } from "./db/handoff.ts";
+import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
+import { boxOf } from "./lib/box.ts";
+import { writeClip } from "./lib/clip.ts";
+import { createInbox, type Inbox } from "./lib/health/inbox.ts";
+import { cacheStore, modelsCached } from "./lib/health/ocr/models.ts";
+import type { HealthOs } from "./lib/health/os.ts";
+import type { Net } from "./lib/health/proto/request.ts";
+import type { KeyStore } from "./lib/health/store/keys.ts";
+import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
+import { backendNet, modelBase, v02Config } from "./lib/net.ts";
+import { publicUrl } from "./lib/site.ts";
+import { type LinkFlow, linkFlow } from "./link-flow.ts";
+import { createOcrClient, type OcrClient } from "./ocr-client.ts";
+import { createProfile, type ProfileStore } from "./profile.ts";
+import type { ScanAsk } from "./scan-sheet.tsx";
+import { spaceScratch } from "./scratch.ts";
+import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
+
+/** What the page asks of the shell: moving to an address, saying a line; with the health space's own members. */
+export type HealthShell = HealthOs & {
+  go(path: string): void;
+  toast(text: string, bad?: boolean): void;
+};
+
+export interface Deps {
+  shell: HealthShell;
+  db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "working" | "yieldTo">;
+  /** 和同一网址别的标签页说话（db/handoff.ts 让库用）；没有 BroadcastChannel 时 null */
+  channel(): Channel | null;
+  keys: Pick<KeyStore, "registeredPk" | "register" | "post" | "identityCode" | "drops">;
+  /** The person's health account on this device (lib/account.ts): made on first use, handed over by a link */
+  account: HealthAccount;
+  /** Linking another device to this account (link-flow.ts, protocol 3.5) */
+  link: LinkFlow;
+  /** Forgets what was bound to the account this device had (its registration, seca's profile and ticket), after a link replaced it */
+  forgetAccount(): Promise<void>;
+  inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
+  /** seca mBCA Pro 自助检测（/health/s/<设备>） */
+  seca: SecaSelf;
+  /** 有后端地址：能登记公钥、拿自助短码 */
+  canRegister: boolean;
+  /** 有检测室公钥清单：收件循环才会发请求（协议 0）。没有就不起轮询、不显示收件进度 */
+  receiving: boolean;
+  now(): number;
+  /** 文字 → 二维码 SVG */
+  qr(text: string): Promise<string>;
+  /** 开扫码纸；onCode 返回 true 收下，返回字符串显示为错误 */
+  scan(title: string, hint: string, onCode: (code: string) => true | string | Promise<true | string>): void;
+  /** 收起开着的那张扫码纸（scan-sheet.tsx 由页面画，开着的是 hooks 的 scan） */
+  closeScan(): void;
+  /** The Apple Health import's state, kept with the wiring (apple-state.ts): what the 更多 row shows */
+  apple: Pick<Cell<AppleState>, "getSnapshot" | "set">;
+  /** Keeps the page from following a two-finger zoom on old iOS Safari (its gesture events) while it is open; gives the way to stop */
+  blockPinch(): () => void;
+  /** Whether the page is seen now, and word when it is seen again */
+  visible(): boolean;
+  onVisible(fn: () => void): () => void;
+  /** Word when the page is shown again from the browser's back-forward cache (the WHOOP sign-in returning) */
+  onPageShow(fn: () => void): () => void;
+  /** 设备码的网址前缀（publicUrl("/health/d/")） */
+  devicePrefix: string;
+  /** 把一个文件交给浏览器保存 */
+  save(name: string, blob: Blob): void;
+  /** 化验单拍照：识别在 worker 里；模型从后端取（ocrBase 空就是没配置） */
+  ocr: OcrClient;
+  ocrBase: string;
+  /** 识别模型已经下载过了吗（没下载过要先问用户） */
+  ocrCached(): Promise<boolean>;
+  /** WHOOP（用户自备开发者应用，经后端的 Whoop 中转） */
+  whoop: Whoop;
+  /** Whoop 授权完跳回来的地址（publicUrl("/health/whoop")），用户要把它登记进自己的 Whoop 应用 */
+  whoopRedirect: string;
+  /** 取出地址栏的查询串并从地址栏拿掉（Whoop 跳回来时带的 code、state 不留在历史里） */
+  takeQuery(): URLSearchParams;
+  /** 整页跳到别的网站（Whoop 授权页） */
+  leave(url: string): void;
+  /** 复制文字，成功返回 true */
+  copy(text: string): Promise<boolean>;
+  /** 个人资料：出生年月、性别（个人档案里改），种族（只在 seca 页问）（profile.ts） */
+  profile: ProfileStore;
+  /** 用系统分享面板发一个文件。必须在用户点击的当下调（iPhone）；不支持分享文件返回 unsupported，用户取消返回 cancelled */
+  shareFile(file: File): Promise<"shared" | "cancelled" | "unsupported" | "failed">;
+}
+
+export function createDeps(
+  shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } },
+  model: Pick<HealthModel, "sources" | "secret" | "scratch">,
+  /** Where the page's own state goes (the plugin's sources, index.ts) */
+  sinks: { scan: Pick<Cell<ScanAsk | null>, "set">; apple: Pick<Cell<AppleState>, "getSnapshot" | "set"> },
+  /** The health backend (tests give a stand-in) */
+  backend: Net = backendNet(),
+): Deps {
+  const me = model.sources.me.getSnapshot() ?? "";
+  const { name } = shell.me();
+  const box = boxOf(() => model.secret());
+  const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
+  const account = createAccount({ scratch: partitioned(scratch, `p:${me}`), box });
+  const os: HealthShell = {
+    me: () => ({ id: me, name }),
+    detach: (type, body) => account.detach(type, body ?? {}),
+    box,
+    scratch,
+    go: (path) => shell.go(path),
+    toast: (text, bad) => shell.toast(text, bad),
+  };
+  /* This pol identity's part of the health scratch: the account and everything bound to it */
+  const own = partitioned(scratch, `p:${me}`);
+  const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
+  const db = createDbClient({ os });
+  const ingest = async (doc: Record<string, unknown>) =>
+    (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
+  /* A result names the person by the id in their code: their account id */
+  const uids = async (): Promise<string[]> => {
+    const a = me ? await account.get(false) : null;
+    return a ? [a.id] : [];
+  };
+  const inbox = createInbox({
+    os,
+    keys,
+    net: backend,
+    labKeys: v02Config()?.labKeys ?? [],
+    ingest,
+    uids,
+    att: { key: v02Config()?.attKey ?? null, iss: backend.aud },
+  });
+  const whoopRedirect = publicUrl("/health/whoop");
+  const whoop = createWhoop({
+    scratch,
+    box,
+    net: backend,
+    importRows: (userId, rows) => db.rpc.importWhoop({ userId, rows }),
+    redirect: whoopRedirect,
+    now: () => Date.now(),
+    tz: () => -new Date().getTimezoneOffset(),
+  });
+  const seca = createSecaSelf({
+    scratch: own,
+    keys,
+    net: backend,
+    ingest,
+    me: async () => (await account.get(false))?.id ?? "",
+    now: () => Date.now(),
+  });
+  return {
+    shell: os,
+    db,
+    channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${me}`) as unknown as Channel)),
+    keys,
+    account,
+    link: linkFlow({ account, net: backend }),
+    async forgetAccount() {
+      for (const k of ["registered", "seca-idp", "seca-ticket"]) await own.set(k, undefined);
+      await seca.forget();
+    },
+    inbox,
+    seca,
+    /* pol: the code needs the person's DID and a key made here, registered with the backend before it is shown */
+    canRegister: me !== "",
+    receiving: me !== "",
+    now: () => Date.now(),
+    qr: async (text) => String(await qr(text)),
+    scan: (title, hint, onCode) => sinks.scan.set({ title, hint, onCode }),
+    closeScan: () => sinks.scan.set(null),
+    apple: sinks.apple,
+    blockPinch() {
+      const stop = (e: Event) => e.preventDefault();
+      document.addEventListener("gesturestart", stop, { passive: false });
+      return () => document.removeEventListener("gesturestart", stop);
+    },
+    visible: () => document.visibilityState !== "hidden",
+    onVisible(fn) {
+      const h = () => document.visibilityState === "visible" && fn();
+      document.addEventListener("visibilitychange", h);
+      return () => document.removeEventListener("visibilitychange", h);
+    },
+    onPageShow(fn) {
+      addEventListener("pageshow", fn);
+      return () => removeEventListener("pageshow", fn);
+    },
+    devicePrefix: publicUrl("/health/d/"),
+    ocr: createOcrClient(),
+    ocrBase: modelBase(),
+    ocrCached: () => (typeof caches === "undefined" ? Promise.resolve(false) : modelsCached(cacheStore())),
+    whoop,
+    whoopRedirect,
+    profile: createProfile({ scratch, box, changed: () => seca.forget() }),
+    takeQuery() {
+      const q = new URLSearchParams(location.search);
+      history.replaceState(history.state, "", location.pathname);
+      return q;
+    },
+    leave: (url) => location.assign(url),
+    copy: async (text) => !!(await writeClip(text)),
+    shareFile(file) {
+      if (typeof navigator.share !== "function" || !navigator.canShare?.({ files: [file] })) return Promise.resolve("unsupported");
+      return navigator.share({ files: [file], title: file.name }).then(
+        () => "shared" as const,
+        (e: unknown) => ((e as { name?: string })?.name === "AbortError" ? ("cancelled" as const) : ("failed" as const)),
+      );
+    },
+    save(name, blob) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    },
+  };
+}

@@ -1,0 +1,487 @@
+// @vitest-environment happy-dom
+//
+// 健康's page as the device draws it: the app's page, given the plugin's sources as hooks and its wiring (deps.ts,
+// made from the model). In an app's built-in browser it asks the person to open it in a browser and makes nothing;
+// elsewhere, with a stand-in database (V0.2's handlers on node:sqlite, in place of the worker), its home shows what
+// was entered by hand. Every value is invented.
+
+import { type Cell, cell } from "@pol/app-kit";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { domain } from "@pol/ui/words";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { HealthApp } from "../src/client/app.tsx";
+import type { AppleState } from "../src/client/apple-state.ts";
+import { createDbClient } from "../src/client/db/client.ts";
+import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
+import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";
+import type { HealthProps, Live } from "../src/client/face.ts";
+import { HealthPage } from "../src/client/page.tsx";
+import { LiveCtx } from "../src/client/parts.tsx";
+import type { ScanAsk } from "../src/client/scan-sheet.tsx";
+import type { HealthModel } from "../src/model.ts";
+import { loopback } from "./loopback.ts";
+
+// The tests read V0.2's source words: the person here writes Simplified Chinese.
+vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
+
+// React's test helper: updates inside act() are drawn before it returns.
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const ME = "did:zu:test-person";
+const WECHAT =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40";
+
+const roots: Root[] = [];
+const agent = navigator.userAgent;
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+  Object.defineProperty(navigator, "userAgent", { value: agent, configurable: true });
+});
+
+const settle = async (rounds = 3): Promise<void> => {
+  await act(async () => {
+    for (let i = 0; i < rounds; i++) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  });
+};
+
+/** The page's wiring as the plugin makes it (wire.ts): deps from the model, with the sources the page draws. */
+function wired(
+  shell: Pick<HealthShell, "go" | "toast"> & { me(): { id: string; name: string } },
+  model: HealthModel,
+  backend: ReturnType<typeof quietBackend>,
+) {
+  const scan = cell<ScanAsk | null>(null);
+  const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
+  return createDeps(shell, model, { scan, apple }, backend);
+}
+/** The hooks the page would be given: its parts read the database's state, the inbox, the scan sheet and the rest live. */
+function liveOf(deps: Deps, handoff?: Handoff): Live {
+  const mirror = <T,>(read: () => T, subscribe: (fn: () => void) => () => void) => {
+    const c = cell(read());
+    subscribe(() => c.set(read()));
+    return hookOf(c);
+  };
+  return {
+    useDb: mirror(deps.db.status, deps.db.subscribe),
+    useInbox: mirror(deps.inbox.state, deps.inbox.subscribe),
+    useScan: hookOf<ScanAsk | null>(null),
+    useTake: handoff ? mirror(handoff.state, handoff.subscribe) : hookOf("idle" as const),
+    useApple: mirror(deps.apple.getSnapshot, () => () => {}),
+  } as Live;
+}
+/** HealthApp inside its page's context, as page.tsx draws it. */
+function App({ deps, sub, handoff }: { deps: Deps; sub: string; handoff?: Handoff }) {
+  const live = liveOf(deps, handoff);
+  return (
+    <LiveCtx.Provider value={live}>
+      <HealthApp sub={sub} deps={deps} live={live} take={() => void handoff?.take()} />
+    </LiveCtx.Provider>
+  );
+}
+
+/** V0.2's backend as the tests see it: an inbox with nothing in it. Nothing leaves the test. */
+const backendCalls: string[] = [];
+function quietBackend() {
+  return {
+    base: "https://backend.test",
+    aud: "backend.test",
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      backendCalls.push(String(input));
+      // A POST is a signed request: registering a key answers {} (protocol 3.1); a GET is the inbox, empty.
+      return new Response(JSON.stringify(init?.method === "POST" ? {} : { items: [], more: false }), { status: 200 });
+    },
+  };
+}
+
+function standInApi() {
+  const kept = new Map<string, string>();
+  const asked: string[] = [];
+  let secret: Uint8Array | undefined;
+  const api: HealthModel = {
+    sources: { me: cell<string | undefined>(ME), city: cell<{ id: string; name: string } | null>({ id: "did:zu:city", name: "测试城" }) },
+    secret: async () => {
+      asked.push("secret");
+      secret ??= crypto.getRandomValues(new Uint8Array(32));
+      return secret.slice();
+    },
+    scratch: {
+      get: async (k) => kept.get(k),
+      set: async (k, json) => {
+        if (json === undefined) kept.delete(k);
+        else kept.set(k, json);
+      },
+    },
+    load: () => {},
+  };
+  return { api, kept, asked };
+}
+
+function mount(node: React.ReactNode): HTMLElement {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(node));
+  return container;
+}
+
+test("in an app's built-in browser the gate asks the person to open it in a browser, and nothing is made", async () => {
+  Object.defineProperty(navigator, "userAgent", { value: WECHAT, configurable: true });
+  const { kept, asked } = standInApi();
+  const props = { ...standardKit(), sub: "", t: domain("health"), useWiring: hookOf({ k: "idle" as const }) } as unknown as HealthProps;
+  const page = mount(<HealthPage {...props} />);
+  await settle();
+  expect(page.textContent).toContain("请在浏览器中打开");
+  expect(page.textContent).toContain("健康数据只保存在打开它的浏览器里，在这里打开会另存一份");
+  expect(page.textContent).toContain("复制链接");
+  expect(asked).toEqual([]);
+  expect(kept.size).toBe(0);
+});
+
+test("with a stand-in database, home shows an entry made by hand, and 身份码 makes the person's code from the api", async () => {
+  const { api, kept, asked } = standInApi();
+  const went: string[] = [];
+  const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
+  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
+  const deps = await wired(shell, api, quietBackend());
+  // The database is V0.2's handlers on node:sqlite instead of the worker, opened with what the wiring gives it.
+  const inits: { uid: string; hexkey: string }[] = [];
+  deps.db = createDbClient({
+    os: deps.shell,
+    spawn: () => {
+      const { w } = loopback();
+      const post = w.postMessage.bind(w);
+      w.postMessage = (m, t) => {
+        const init = (m as { init?: { uid: string; hexkey: string } }).init;
+        if (init) inits.push(init);
+        post(m, t);
+      };
+      return w;
+    },
+    storage: {},
+    hold: () => () => {},
+  });
+  await deps.db.open();
+  expect(inits[0]?.uid).toBe(ME);
+  expect(kept.has("dbkey")).toBe(true);
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 111, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
+  });
+
+  const home = mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(home.textContent).toContain("体重");
+  expect(home.textContent).toContain("111 kg体重手动");
+
+  // 身份码: from the health account (its AMK sealed with the health space's secret, under this identity's partition); the code is SBH1.
+  const id = mount(<App deps={deps} sub="id" />);
+  await settle(8);
+  expect(id.textContent).toContain("已就绪，可出示给服务人员");
+  expect(id.querySelector(".h-qr svg")).not.toBeNull();
+  expect(asked).toContain("secret");
+  expect(kept.has(`p:${ME}:amk`)).toBe(true);
+});
+
+async function openDeps() {
+  const { api } = standInApi();
+  const went: string[] = [];
+  const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
+  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
+  const deps = await wired(shell, api, quietBackend());
+  deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  return { deps, went };
+}
+
+test("身份码 with no identity on the device asks the person to sign in, and offers no 去授权 (health asks pol to sign nothing)", async () => {
+  const { deps } = await openDeps();
+  deps.keys = { ...deps.keys, identityCode: async () => ({ ok: false, code: "denied" }) };
+  const page = mount(<App deps={deps} sub="id" />);
+  await settle(8);
+  expect(page.textContent).toContain("请先登录你的身份");
+  expect([...page.querySelectorAll("button")].some((b) => b.textContent === "去授权")).toBe(false);
+});
+
+test("记录 and 更多 are tab pages: no back button at the top, the tab bar is there; 更多 lists 隐私说明 above 开源许可", async () => {
+  const { deps, went } = await openDeps();
+  for (const sub of ["add", "more"]) {
+    const page = mount(<App deps={deps} sub={sub} />);
+    await settle(5);
+    expect(page.querySelector(".h-top .h-back")).toBeNull();
+    expect(page.querySelector(".h-tabs")).not.toBeNull();
+  }
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const about = more.querySelector('[aria-labelledby="h-more-about"]');
+  if (!about) throw new Error("no 关于 group");
+  const rows = [...about.querySelectorAll("button")].map((b) => b.textContent ?? "");
+  expect(rows[0]).toMatch(/^隐私说明/);
+  expect(rows[1]).toMatch(/^开源许可/);
+  act(() => (about.querySelector("button") as HTMLButtonElement).click());
+  expect(went).toContain("health/privacy");
+});
+
+test("更多 lists every way in with how far each has come; 身份码 says how to move to a new phone in the person's words", async () => {
+  const { deps } = await openDeps();
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  expect(more.textContent).toContain("数据来源");
+  expect(more.textContent).not.toContain("Health Connect");
+  const rows = [...(more.querySelector('[aria-labelledby="h-more-src"]')?.querySelectorAll(".h-rowbtn") ?? [])];
+  expect(rows.map((r) => r.querySelector(".h-rowbtn-l")?.textContent)).toEqual(["管理数据", "WHOOP", "Apple 健康", "化验单拍照", "检测室"]);
+  expect(rows[1]?.textContent).toContain("未连接");
+  expect(rows[2]?.textContent).toContain("未导入");
+
+  const id = mount(<App deps={deps} sub="id" />);
+  await settle(8);
+  expect(id.textContent).toContain("请在旧手机的健康 → 更多 → 连接新设备，新手机就会用同一个身份码");
+
+  // 其他设备: link this account to another device, from either side.
+  const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
+    (r) => r.textContent,
+  );
+  expect(link).toEqual(["连接新设备", "连接已有设备"]);
+  expect(id.textContent).not.toContain("ZU");
+});
+
+test("记录 offers the lab-report reader above the form, and the search says 编号 for a measure's number", async () => {
+  const { deps } = await openDeps();
+  const add = mount(<App deps={deps} sub="add" />);
+  await settle(5);
+  expect(add.textContent).toContain("化验单拍照");
+  expect(add.querySelector(".h-find input")?.getAttribute("placeholder")).toBe("搜索指标名称或编号");
+});
+
+test("a value entered by hand opens from the board, and is changed or deleted; another source's value does not open", async () => {
+  const { deps } = await openDeps();
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 111, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
+  });
+  await deps.db.rpc.importWhoop({
+    userId: "w-1",
+    rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
+  });
+  const home = mount(<App deps={deps} sub="" />);
+  await settle(5);
+  const opens = () => [...home.querySelectorAll(".h-open")];
+  // Only the weight entered by hand is a button; the heart rate WHOOP sent is not.
+  expect(opens().map((b) => b.textContent)).toEqual(["111 kg体重"]);
+
+  act(() => (opens()[0] as HTMLButtonElement).click());
+  await settle(5);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  expect(sheet().textContent).toContain("体重");
+  const value = sheet().querySelector("input") as HTMLInputElement;
+  expect(value.value).toBe("111");
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    set?.call(value, "110");
+    value.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const press = (root: Element, text: string) =>
+    act(() => ([...root.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement).click());
+  press(sheet(), "保存");
+  await settle(5);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(opens().map((b) => b.textContent)).toEqual(["110 kg体重"]);
+
+  // Deleting asks once more, then the entry is gone.
+  act(() => (opens()[0] as HTMLButtonElement).click());
+  await settle(5);
+  press(sheet(), "删除");
+  await settle(3);
+  const ask = document.querySelector('[role="alertdialog"]') as HTMLElement;
+  expect(ask.textContent).toContain("删除这条记录？");
+  press(ask, "删除");
+  await settle(5);
+  expect(opens()).toEqual([]);
+  expect(home.textContent).not.toContain("体重");
+  expect((await deps.db.rpc.latest()).map((r) => r.code)).toEqual(["loinc:8867-4"]);
+});
+
+test("logging a weight names the measure only and offers the units a scale reads: kg and lb", async () => {
+  const { deps } = await openDeps();
+  const page = mount(<App deps={deps} sub="add" />);
+  await settle(5);
+  const weight = [...page.querySelectorAll(".h-common button")].find((b) => b.textContent === "体重") as HTMLButtonElement;
+  act(() => weight.click());
+  await settle();
+  expect(page.querySelector(".h-chosen")?.textContent).toContain("体重");
+  expect(page.textContent).not.toContain("loinc:");
+  expect([...page.querySelectorAll(".h-seg button")].map((b) => b.textContent)).toEqual(["kg", "lb"]);
+});
+
+test("隐私说明 says where the data lives and to back it up, and goes back to 更多", async () => {
+  const { deps, went } = await openDeps();
+  const page = mount(<App deps={deps} sub="privacy" />);
+  await settle(5);
+  expect(page.textContent).toContain("加密保存在这个浏览器里");
+  expect(page.textContent).toContain("请定期在「备份与换设备」里导出备份");
+  // Lab-report photos and WHOOP work again through V0.2's backend: the page says how each treats the data.
+  expect(page.textContent).toContain("化验单识别完全在本机完成");
+  expect(page.textContent).toContain("WHOOP");
+  act(() => (page.querySelector(".h-top .h-back") as HTMLButtonElement).click());
+  expect(went).toContain("health/more");
+});
+
+test("a database that fails its check is not opened: the page says so, offers no retry, and writes nothing", async () => {
+  const { api } = standInApi();
+  const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
+  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
+  const deps = await wired(shell, api, quietBackend());
+  const { w, log } = loopback({ fail: { evt: "fail", code: "damaged", detail: "page 2: btree" } });
+  deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  const home = mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(home.textContent).toContain("本机数据库可能已损坏");
+  expect(home.textContent).toContain("数据也没有改动");
+  expect(home.textContent).not.toContain("重试");
+  // Only the opening message went to the worker: no request followed it.
+  expect(log.filter((m) => !(m && typeof m === "object" && "init" in m))).toEqual([]);
+  const add = mount(<App deps={deps} sub="add" />);
+  await settle(3);
+  expect(add.textContent).toContain("本机数据库可能已损坏");
+});
+
+test("held in another tab: the page offers 在这里使用, which asks that tab over the channel; a page that let go says so and can take it back", async () => {
+  const { api } = standInApi();
+  const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
+  const deps = await wired(shell, api, quietBackend());
+  const { w } = loopback({ fail: { evt: "fail", code: "busy" } });
+  deps.db = createDbClient({ os: deps.shell, spawn: () => w, storage: {}, hold: () => () => {} });
+  const sent: unknown[] = [];
+  deps.channel = () => ({ onmessage: null, postMessage: (m) => sent.push(m), close() {} });
+  // The plugin's wiring asks the other tab (wire.ts); here it is made beside the page.
+  const handoff = createHandoff({ db: deps.db, channel: deps.channel() });
+  const home = mount(<App deps={deps} sub="" handoff={handoff} />);
+  await settle(5);
+  expect(home.textContent).toContain("已在另一个标签页打开");
+  const use = [...home.querySelectorAll("button")].find((b) => b.textContent === "在这里使用") as HTMLButtonElement;
+  act(() => use.click());
+  await settle(5);
+  expect(sent).toEqual([{ t: "ask" }]);
+  expect(home.textContent).toContain("正在请求…");
+
+  await act(async () => deps.db.yieldTo());
+  await settle(3);
+  expect(home.textContent).toContain("已在另一个标签页继续使用");
+  expect([...home.querySelectorAll("button")].some((b) => b.textContent === "在这里使用")).toBe(true);
+});
+
+test("数据来源: each time data came in is listed under its source, opens with what it holds, and is deleted only after asking twice", async () => {
+  const { deps, went } = await openDeps();
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 70, unit: "kg", at: { ms: Date.UTC(2026, 10, 17, 4), tz_min: 480 } }],
+  });
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 71, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
+  });
+  await deps.db.rpc.importWhoop({
+    userId: "w-1",
+    rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
+  });
+  const press = (root: Element, text: string) =>
+    act(() => ([...root.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement).click());
+
+  // 更多 leads here.
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  press(more, "管理数据");
+  // Each device's row says how far it has come: Apple 健康 was never imported here, WHOOP's relay is not offered.
+  expect(more.textContent).toContain("未导入");
+  expect(went.at(-1)).toBe("health/sources");
+
+  const list = mount(<App deps={deps} sub="sources" />);
+  await settle(5);
+  expect(list.textContent).toContain("手动2 次");
+  expect(list.textContent).toContain("WHOOP1 次");
+
+  const page = mount(<App deps={deps} sub="sources/manual" />);
+  await settle(5);
+  const rows = () => [...page.querySelectorAll(".h-rows .h-rowbtn")];
+  expect(rows()).toHaveLength(2);
+  act(() => (rows()[0] as HTMLButtonElement).click());
+  await settle(5);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  expect(sheet().textContent).toContain("共 1 条");
+  expect(sheet().textContent).toContain("71");
+
+  // Asked once, then once more; cancelling the second keeps everything.
+  press(sheet(), "删除这一次");
+  await settle(3);
+  const ask = () => document.querySelector('[role="alertdialog"]') as HTMLElement;
+  expect(ask().textContent).toContain("将删除 1 条数据");
+  press(ask(), "删除");
+  await settle(3);
+  expect(ask().textContent).toContain("删除后无法恢复");
+  press(ask(), "取消");
+  await settle(3);
+  expect((await deps.db.rpc.batches({ connector: "manual" })).length).toBe(2);
+
+  press(sheet(), "删除这一次");
+  await settle(3);
+  press(ask(), "删除");
+  await settle(3);
+  press(ask(), "确定删除");
+  await settle(5);
+  expect((await deps.db.rpc.batches({ connector: "manual" })).length).toBe(1);
+  expect(rows()).toHaveLength(1);
+  expect((await deps.db.rpc.latest()).find((r) => r.code === "loinc:29463-7")?.value).toBe(70);
+});
+
+test("数据来源: WHOOP has no delete for one sync, and deleting it all disconnects it", async () => {
+  const { deps, went } = await openDeps();
+  await deps.db.rpc.importWhoop({
+    userId: "w-1",
+    rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
+  });
+  let disconnected = 0;
+  deps.whoop.disconnect = async () => void disconnected++;
+  const press = (root: Element, text: string) =>
+    act(() => ([...root.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement).click());
+  const page = mount(<App deps={deps} sub="sources/whoop" />);
+  await settle(5);
+  act(() => (page.querySelector(".h-rows .h-rowbtn") as HTMLButtonElement).click());
+  await settle(5);
+  const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+  expect(sheet.textContent).toContain("共 1 条");
+  expect(sheet.textContent).not.toContain("删除这一次");
+  act(() => (sheet.querySelector("button[aria-label]") as HTMLButtonElement | null)?.click());
+  await settle(3);
+
+  press(page, "删除全部并断开");
+  await settle(3);
+  const ask = () => document.querySelector('[role="alertdialog"]') as HTMLElement;
+  expect(ask().textContent).toContain("并断开 WHOOP");
+  press(ask(), "删除");
+  await settle(3);
+  press(ask(), "确定删除");
+  await settle(5);
+  expect(await deps.db.rpc.sources()).toEqual([]);
+  expect(disconnected).toBe(1);
+  expect(went.at(-1)).toBe("health/sources");
+});
+
+test("数据来源 opened before the database is: it reads once the database opens, not 无法读取数据", async () => {
+  const { api } = standInApi();
+  const shell = { me: () => ({ id: ME, name: "" }), go: () => {}, toast: () => {} };
+  const nowhere = { keys: async () => [], current: async () => null, scratch: async () => undefined };
+  const deps = await wired(shell, api, quietBackend());
+  deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
+  const page = mount(<App deps={deps} sub="sources" />);
+  await settle(3);
+  await act(async () => void (await deps.db.open()));
+  await deps.db.rpc.enterManual({
+    entries: [{ metric: "loinc:29463-7", value: 70, unit: "kg", at: { ms: Date.UTC(2026, 10, 17, 4), tz_min: 480 } }],
+  });
+  const again = mount(<App deps={deps} sub="sources" />);
+  await settle(5);
+  expect(page.textContent).not.toContain("无法读取数据");
+  expect(again.textContent).toContain("手动1 次");
+});

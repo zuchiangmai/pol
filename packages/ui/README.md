@@ -127,23 +127,11 @@ export function apply(ctx: Context): void {
 
 视图测试的文件开头写 `// @vitest-environment happy-dom`，语言钉成原文：`vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])))`。和时间有关的屏幕对照钉 `process.env.TZ = "UTC"`。
 
-交回之前在自己的工作树里跑 `npm run verify`（格式、两套类型检查、启动入口、`check:ui`、`check:market`、全部测试），再在 `apps/web` 下 `npx vite build`。
-
-## 把健康迁过来的七步
-
-旧写法只剩健康（负责人 2026-11-20 说先不动，什么时候迁等负责人说）：组件拿 `{ os, api }`，用自己的订阅，`os.sheet(html)` 拼弹纸，代码分在 `market/health/`、`packages/app-kit/src/views/health.ts`、`packages/ui/src/views/health/` 三处。别的应用都是照这七步迁成上面的写法的：
-
-1. **写 `src/model.ts`**：模型的源、动作、留出的位置的类型，和 `declare module "cordis"` 里的 `"model.<应用>"`。样板：`market/bulletin/src/model.ts`、`market/clock/src/model.ts`。
-2. **模型**：把「同步读法加 `watch`」改成源（`cell`），重读只读本机；删掉 `definePage` 数据页。`ctx.views.show` 交出模型。样板：`market/bulletin/src/board.ts`、`market/clock/src/log.ts`。
-3. **界面**：在 `src/client/` 里写成只拿 props 的 `.tsx`，`index.ts` 导出 `inject`、`apply`。标签、类名、文案照原来的；`os.sheet(html)` 和 `flows.js` 改成部件；`useTick`、`useFacts` 改成钩子；浏览器能力搬进 `apply`；样式文件原样搬过来，由画它的组件 `import`，用到的共用的类从部件库引入（`import "@pol/ui-kit/kiln.css"`），不往 `apps/web` 放（标准第 27、28 条）；在 `packages/bundle-page/src/modules.ts` 加一行。样板：`market/bulletin/src/client/`、`market/clock/src/client/`。
-4. **对照**：动手之前，先用旧视图给每一屏存一份 HTML（同一份假数据），迁之后比。弹纸从拼 HTML 改成部件，结构会变，比的是字和按钮。样板：`market/*/test/screens/`。
-5. **测试**：模型的测试驱动模型；视图的测试传假的源；界面插件的测试；组合测试里装、卸各一条，断网一条。样板见上一节。
-6. **删掉**它顶替的一切，在同一件工作里：`packages/ui/src/views/health/` 和它的测试、外壳给它的旧办法（`packages/ui/src/legacy-health/`、`views/types.ts`，`v02/` 里只给它用的文件）、`packages/app-kit/src/views/`（旧约定）、没人再填也没人画的位置、没人用的样式和句子，和 `scripts/check-ui-exempt.json` 里健康的行（这张表只许减）。删掉的名字用 `git grep` 查一遍，文档里提到的一并改；明知留下的过渡代码写明由哪一件删（标准第 26 条）。做完一段就提交。
-7. **浏览器里看**：手机和电脑两种宽度、明暗两套各看一遍；装、卸各一次；换一次语言；断网打开。
+交回之前在自己的工作树里跑 `npm run verify`（格式、类型检查、启动入口、`check:ui`、`check:market`、全部测试），再在 `apps/web` 下 `npx vite build`。
 
 ## 健康
 
-健康的页是 V0.2 搬来的视图（`src/views/health/`），外壳给它的旧办法收在 `src/legacy-health/`：盯着门，把视图登记进 `main`，键是它的应用名，外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂；它拿 `{ os, api, sub }`（`os` 只有 `me`、`go`、`toast`）。它还要的库在 `src/v02/`（扫码纸、剪贴板、二维码、网址，部件的转出口），这一块按 `tsconfig.json` 那套放宽的设置查。它在 `check:ui` 的豁免表里，是要被重写的对象，不是参照；不往里加新代码，不照它写。健康的测试只放在本机，不进 git（负责人定的）。
+健康和别的应用一样两面（`market/health`）：对象层交出模型（本人和城的源、健康空间的密钥和草稿区），界面插件在 `src/client/`。它的数据在页面这一面：一个加密的 SQLite 库（浏览器的私有文件系统，由 worker 开）、化验单识别、Apple 健康导入、WHOOP；这些在插件的 `apply` 里接（`src/client/wire.ts`，第一次画页时才载入），交给组件的是源和动作。它画在 V0.2 的盒子 `.ui-root.v02` 里，底样式是 `src/v02/` 的两张。
 
 外壳的页在 `packages/client/`：日志和找不到的页（`ui-notes`）、城的面板和状态（`ui-city`）、桌面（`ui-desk`）、身份各页（`ui-identity`）。外壳的页照它们写，顶栏用 `ui-city` 的 `city.bar`（它画的是 `@pol/ui-kit/page-bar` 的 `PageBar`，尾上带城的标记）。核心插件的页（设置、日志、出品、工坊、护照、升级）在各自包的 `src/client/`，地址也由它自己的界面插件登记（`ctx.layout.page`）；一个地址要给条目不同的 `sub` 时，用 `draws` 说（升级的 `/upgrade/key`、设置的 `/me`）。居民的页 `/@名字` 是 `@pol/garden` 的界面插件的；装着的应用没有自己的页时，`ui-tree` 画它的数据树。
 

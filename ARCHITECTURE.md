@@ -90,7 +90,7 @@ Cordis 是 pol 底层的框架：插件向共享的上下文贡献服务、类�
 | `device-apps` | 名册：默认装加本人装卸 | `ctx.apps` |
 | `device` 的 `roster` | 本人对应用的选择跟着人走：把名册里本人选过的（装、卸、停、同意的许可）合成一条封给本人的记录（`me/box`，`sealed.ts`），别的设备收到后照着做（0163） | 无（函数插件，用 `ctx.apps`、`ctx.store`、`ctx.keys`） |
 | `device` 的 `RegistrationService` | 目录（PLC）里还有没有这台设备的身份：页面打开、钥匙解开、重新连上主机、主机对本人的一条记录回 `bad` 时问一次目录。没有了就重新注册：did:zu 是创世操作签名后的哈希，签名是确定性的，恢复密钥加这台设备的 Zu 钥匙算出同一条操作（`@pol/zu` 的 `genesisOf`）；设备还留着恢复密钥时自己做（`registering`），没有时等本人给（`unregistered`，`register`）。没注册好之前按住队列（`sync/held`），之前被回 `bad` 的重新排回去。给界面的：`status()`、`source`（同一个状态做成的源，界面插件原样放进 `hooks`）、`register`、`need` | `ctx.registration` |
-| `device` 的 `ViewService` | 应用把界面交给页面的门：把模型提供成服务 `model.<名字>`，它的界面插件来画（`show`；健康交的是 `api`，由它的旧视图画，`packages/ui/src/legacy-health`），或把数据树放进外壳打开的插槽（`register`）。按旧版 pol 打的应用包还写着它原来的名字 `slots`，装载时拒绝，写明它要由发布者重新打包 | `ctx.views` |
+| `device` 的 `ViewService` | 应用把界面交给页面的门：把模型提供成服务 `model.<名字>`，它的界面插件来画（`show`），或把数据树放进外壳打开的插槽（`register`）。按旧版 pol 打的应用包还写着它原来的名字 `slots`，装载时拒绝，写明它要由发布者重新打包 | `ctx.views` |
 | `device` 的 `CityService` | 应用看城的唯一窗口：在哪座城、本人的职务、谁任什么职 | `ctx.city` |
 | `device` 的 `ClockService` | 时间；隔间里没有时钟 | `ctx.clock` |
 | `device` 的 `RandomService` | 随机字节；隔间里没有 `crypto` | `ctx.random` |
@@ -406,7 +406,7 @@ Zu 记录是唯一的真相。
 | `@deepseek-ai/dsh-client-ui-renderer` | 把插槽接到 React 上。全程序只有这一处把 `ctx` 和 React 连起来 |
 | `@deepseek-ai/dsh-client-store` | 放在 React 之外的状态存储（Zustand 加 Immer），只给「取快照」和「订阅」 |
 
-它们要的 Cordis 给的是 pol 自己收的那一份（`packages/ui/src/dsh.ts`，全仓库只有这个文件引入 dsh 的包）。类型也用 dsh 自己的：两份 tsconfig 把 `@deepseek-ai/cordis` 指到 `vendor/cordis`，所以 `ctx.slots` 的类型就是 dsh 的 `SlotRegistry`，pol 的插槽经声明合并进 dsh 的 `SlotMap`（`dsh.ts`），登记时插槽名、子插槽、注入面和组件的 props 都由编译器核对。健康的旧视图例外：它的 props 是 V0.2 的，经 `packages/ui/src/legacy-health` 里一个不核对的面登记。dsh 的基础部件和停靠布局还没有接：部件库是 V0.2 的 18 个（`@pol/ui-kit`，下面）。
+它们要的 Cordis 给的是 pol 自己收的那一份（`packages/ui/src/dsh.ts`，全仓库只有这个文件引入 dsh 的包）。类型也用 dsh 自己的：tsconfig 把 `@deepseek-ai/cordis` 指到 `vendor/cordis`，所以 `ctx.slots` 的类型就是 dsh 的 `SlotRegistry`，pol 的插槽经声明合并进 dsh 的 `SlotMap`（`dsh.ts`），登记时插槽名、子插槽、注入面和组件的 props 都由编译器核对。dsh 的基础部件和停靠布局还没有接：部件库是 V0.2 的 18 个（`@pol/ui-kit`，下面）。
 
 规矩照 dsh：
 
@@ -441,7 +441,7 @@ Zu 记录是唯一的真相。
 
 **样式放在哪。** 一个包画的类，样式在这个包里，由画它们的组件 `import`，随这个包上页面；`apps/web` 不放页面的样式（`index.html` 只有落地页内联的一小段，`check:ui` 的 `web-style` 查）。几个包都画的放一处共用的地方，画它们的包各自引入，不复制：设计变量在 `@pol/ui-theme`；页面给普通元素的底样式和外壳给每一页的在 `@pol/ui-layout`，由框架引入；工坊设计里共用的类在 `@pol/ui-kit/kiln.css`。层叠次序不靠样式表到达的先后（换成 `import` 以后由模块图定，开发版按模块求值的先后插 `<style>`，构建版按分块加载的先后插 `<link>`）：共用的规则在层叠层里，次序 `tokens, base, v02, parts`，每张带层的样式表开头都写这一行，先到的那张定下次序；`v02` 是 V0.2 的盒子 `.v02` 里给普通元素的默认样子和对页面底样式的还原（`@pol/ui` 的 `v02/`），在页面的底样式之上、部件之下。各包自己的规则不进层，所以不论先后都压过层里的，和这些规则原来在 `index.html` 里最先加载时一样（docs/前端质量标准.md 第 27、28 条）。
 
-**健康。** 健康（`market/health`）是唯一没照 dsh 式重写的应用：负责人 2026-11-20 说「健康（1.6 萬行），先不動」。它的应用交的是 `api`（`ctx.views.show("health", api)`，约定在 `@pol/app-kit/views/health`），页面是 V0.2 搬来的视图（`packages/ui/src/views/health/`）。外壳给它的旧办法收在 `packages/ui/src/legacy-health/`：盯着门，把视图登记进 `main`（键是应用名，外面包一层 V0.2 的盒子 `.ui-root.v02`，换语言整个重挂），给它 `{ os, api, sub }`（`os` 只有 `me`、`go`、`toast`）。它还要的几样在 `packages/ui/src/v02/`：`lib/` 的扫码纸、剪贴板、二维码、网址（`ui.js`、`address.js`、`frame.js`，和转到 `locale`、`fresh.js` 的两个文件）、`ui/` 的四个部件转出口、`js.d.ts`（这一块按 `packages/ui/tsconfig.json` 那套放宽的设置查）。健康的写法登记在豁免表里；健康重写时，`legacy-health`、`views/`、`v02/` 里这些和 `app-kit` 的 `views/` 整块删。`v02/` 里另外两张底样式（`style.css`、`v02.css`）是所有 `.v02` 盒子的（设置、升级、`/@名字`、健康），归样式。
+**健康。** 健康（`market/health`）和别的应用一样两面：对象层交出模型（`ctx.views.show("health", 模型)`，`src/model.ts`：本人和城的源、健康空间的密钥和草稿区），界面插件在 `src/client/`（`@pol-market/health/client`）。它的页的数据在本机一个加密的 SQLite 库里（浏览器的私有文件系统，库由 worker 开），化验单识别、Apple 健康导入、WHOOP 都在页面这一面；这些碰浏览器的东西在插件的 `apply` 里接（`client/wire.ts`，第一次画页时才载入），交给组件的是源（`useDb`、`useInbox`……）和动作。页面画在 V0.2 的盒子 `.ui-root.v02` 里（底样式 `packages/ui/src/v02/style.css`、`v02.css`，这两张是所有 `.v02` 盒子的，归样式）。
 
 别人发布的应用交数据树：内核的 `checkView`（`packages/device/src/view.ts`）查它能不能画、每个元素画成什么，`TreeView`（`packages/ui/src/tree/`）用 React 画。装着的应用在 `main` 里没有自己的页时，`ui-tree`（`packages/client/ui-tree`，`pol-page` 的行 `ui-tree`）在它的地址画它放进 `app.page` 的数据树，上面是外壳的顶栏；应用没起来、界面在等新的包、没有页，各说一句。页面不画视图的地方（测试设备），应用自己的 `app.page` 照旧。
 

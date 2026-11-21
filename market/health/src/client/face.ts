@@ -1,0 +1,43 @@
+// What 健康's registration hands its page (index.ts): the sources the page draws from, as hooks, and what the page
+// does on its side. Everything that touches the browser (the encrypted database and its worker, the health backend,
+// the camera, files) is made in the plugin's apply (wire.ts), not in a component. Types only.
+
+import type { MainProps, Source } from "@pol/ui";
+import type { AppleState } from "./apple-state.ts";
+import type { DbStatus } from "./db/client.ts";
+import type { TakeState } from "./db/handoff.ts";
+import type { Deps } from "./deps.ts";
+import type { InboxState } from "./lib/health/inbox.ts";
+import type { ScanAsk } from "./scan-sheet.tsx";
+
+/** The page's wiring: made the first time the page is drawn, and again when the person on the device changes. */
+export type Wiring =
+  | { readonly k: "idle" }
+  | { readonly k: "opening" }
+  | { readonly k: "failed" }
+  | { readonly k: "ready"; readonly deps: Deps };
+
+export interface HealthFace {
+  readonly hooks: {
+    readonly wiring: Source<Wiring>;
+    /** The database's state (db/client.ts). */
+    readonly db: Source<DbStatus>;
+    /** How collecting results stands (lib/health/inbox.ts). */
+    readonly inbox: Source<InboxState>;
+    /** The scan sheet that is open, if one is (scan-sheet.tsx). */
+    readonly scan: Source<ScanAsk | null>;
+    /** Asking another tab to let the database go (db/handoff.ts). */
+    readonly take: Source<TakeState>;
+    /** The Apple Health import: how it runs and how it ended (apple-state.ts). */
+    readonly apple: Source<AppleState>;
+  };
+  /** Makes the wiring again, after it failed. */
+  rewire(): void;
+  /** Asks another tab to let the database go. */
+  take(): void;
+}
+
+export type HealthProps = MainProps<HealthFace, "health">;
+
+/** The hooks the page's parts read, as the page was given them (page.tsx puts them in a context). */
+export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple">;

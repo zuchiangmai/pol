@@ -3,7 +3,7 @@
 // hook of a source (or of a plain value), as dsh's renderer does, and
 // `standardKit` is the standard kit with nothing behind it, each member a
 // test may give its own; a member added later is answered here and breaks no
-// test. `standInOs` is for 健康's tests alone (legacy-health).
+// test.
 
 import type { Source } from "@pol/app-kit/source";
 import { useSyncExternalStore } from "react";
@@ -57,5 +57,3 @@ export function standardKit(over: Partial<StandardKit> = {}): StandardKit & { re
     ...over,
   };
 }
-
-export { standInOs } from "./legacy-health/testing.ts";

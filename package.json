@@ -14,7 +14,7 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json && tsc -p packages/ui/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
     "verify": "npm run check && npm run typecheck && npm run check:entrypoints && npm run check:ui && npm run check:market && npm test",
     "pol": "node apps/cli/src/main.ts",

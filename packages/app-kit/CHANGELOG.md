@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.89 — 2026-11-21
+
+- 删掉 `views/`（健康的旧约定 `views/health.ts` 和转出口 `views/health-backend.ts`）和 `./views/*` 导出：健康的模型类型在 `market/health/src/model.ts`，后端地址从 `@pol/app-kit/health-backend` 取。
+
 ## 0.1.88 — 2026-11-21
 
 - 删掉 `envelope`（`src/envelope.ts`、`views/envelope.ts` 和 `./envelope` 导出）：健康和健康服务台按健康后端协议签 JWS 以后没有使用方了（前端质量标准第 26 条）。

@@ -1,0 +1,144 @@
+// Two tabs of health on one origin: one holds the database, the other asks it to let go (db/handoff.ts). Each tab
+// is a real database client over a stand-in worker; the workers share one lock, as db.worker.ts's Web Lock, and the
+// tabs share one stand-in BroadcastChannel. Every value is invented.
+
+import { describe, expect, it } from "vitest";
+import { createDbClient, type DbClient, type WorkerLike } from "../src/client/db/client.ts";
+import { type Channel, createHandoff, type Handoff } from "../src/client/db/handoff.ts";
+import { boxOf } from "../src/client/lib/box.ts";
+import { spaceScratch } from "../src/client/scratch.ts";
+
+const ME = "did:zu:test-person";
+
+/** One lock for the person's database, held by a worker until it is terminated. */
+function lockedWorkers() {
+  let holder: object | null = null;
+  return (): WorkerLike => {
+    const me = {};
+    const w: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      terminate() {
+        if (holder === me) holder = null;
+      },
+      postMessage(m) {
+        if (!(m as { init?: unknown }).init) return;
+        const free = holder === null;
+        if (free) holder = me;
+        queueMicrotask(() => w.onmessage?.({ data: free ? { evt: "ready" } : { evt: "fail", code: "busy" } }));
+      },
+    };
+    return w;
+  };
+}
+
+/** Channels that hear each other, as BroadcastChannels of one name do (never their own messages). */
+function bus() {
+  const all = new Set<Channel>();
+  return (): Channel => {
+    const c: Channel = {
+      onmessage: null,
+      postMessage(data) {
+        for (const o of all) if (o !== c) queueMicrotask(() => o.onmessage?.({ data }));
+      },
+      close() {
+        all.delete(c);
+      },
+    };
+    all.add(c);
+    return c;
+  };
+}
+
+/** The scratch and box the tabs share: the same origin, so the same database key. */
+function shared() {
+  const kept = new Map<string, string>();
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  const scratch = spaceScratch({
+    get: async (k) => kept.get(k),
+    set: async (k, json) => {
+      if (json === undefined) kept.delete(k);
+      else kept.set(k, json);
+    },
+  });
+  return { me: () => ({ id: ME, name: "" }), scratch, box: boxOf(async () => secret.slice()) };
+}
+
+const settle = async (n = 20) => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+function tabs(o: { answers?: boolean } = {}) {
+  const spawn = lockedWorkers();
+  const channel = bus();
+  const os = shared();
+  const tab = (answers = true): { db: DbClient; h: Handoff } => {
+    const db = createDbClient({ os, spawn, storage: {}, hold: () => () => {} });
+    const h = createHandoff({ db, channel: answers ? channel() : null, silentMs: 30, sleep: async () => {} });
+    return { db, h };
+  };
+  return { a: tab(o.answers ?? true), b: tab() };
+}
+
+describe("letting the database go to another tab", () => {
+  it("the tab that holds it lets go when asked, and the other opens it; it can be asked back", async () => {
+    const { a, b } = tabs();
+    expect((await a.db.open()).state).toBe("ready");
+    expect(await b.db.open()).toEqual({ state: "fail", code: "busy" });
+    await b.h.take();
+    expect(b.h.state()).toBe("asking");
+    await settle();
+    expect(a.db.status().state).toBe("away");
+    expect(b.db.status().state).toBe("ready");
+    expect(b.h.state()).toBe("idle");
+    // The tab that let go asks for it back.
+    await a.h.take();
+    await settle();
+    expect(b.db.status().state).toBe("away");
+    expect(a.db.status().state).toBe("ready");
+  });
+
+  it("a long operation (an import) is not cut short: the asker waits, and gets it when the operation ends", async () => {
+    const { a, b } = tabs();
+    await a.db.open();
+    await b.db.open();
+    let finish = () => {};
+    const op = a.db.longOp(() => new Promise<void>((r) => (finish = r)));
+    await b.h.take();
+    await settle();
+    expect(b.h.state()).toBe("waiting");
+    expect(a.db.status().state).toBe("ready");
+    finish();
+    await op;
+    await settle();
+    expect(a.db.status().state).toBe("away");
+    expect(b.db.status().state).toBe("ready");
+  });
+
+  it("with no answer (the other tab frozen in the background) the asker says so", async () => {
+    const { a, b } = tabs({ answers: false });
+    await a.db.open();
+    await b.db.open();
+    await b.h.take();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(b.h.state()).toBe("silent");
+    expect(a.db.status().state).toBe("ready");
+    // Closed by hand: the asker's own retry opens it, and it stops asking.
+    a.db.close();
+    expect((await b.db.open()).state).toBe("ready");
+    expect(b.h.state()).toBe("idle");
+  });
+
+  it("a tab that does not hold the database does not answer, and a stopped one hears nothing", async () => {
+    const { a, b } = tabs();
+    await b.h.take();
+    expect(b.db.status().state).toBe("ready");
+    expect(a.db.status().state).toBe("idle");
+    expect(b.h.state()).toBe("idle");
+    b.h.stop();
+    await a.db.open();
+    await a.h.take();
+    await settle();
+    expect(b.db.status().state).toBe("ready");
+  });
+});

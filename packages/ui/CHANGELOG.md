@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.127 — 2026-11-21
+
+- 健康照 dsh 式写法搬进它自己的包（`market/health/src/client/`，界面插件），这里删掉给它的旧办法：`src/legacy-health/`（登记、`os`、`standInOs`）、`src/views/`、`src/v02/` 里只给它用的库和部件转出口（`lib/`、`ui/`、`js.d.ts`）和放宽的 `tsconfig.json`；`src/v02/` 留下所有 `.v02` 盒子的两张底样式。层的测试里删掉旧视图的两条。
+
 ## 0.1.126 — 2026-11-21
 
 - 健康照前端质量标准修了几处：二维码和返回桌面的箭头画成 React 元素，不再用 `dangerouslySetInnerHTML`（`QrBox`、`@pol/ui-kit/chevron`）；个人资料页的本地钩子改名，不再叫 `useFacts`；`v02/lib/ui.js` 删掉经 `os.sheet` 的 `scan`（健康用自己的扫码纸）；删掉没有使用方的 V0.2 收件钥匙实现 `createKeyStore` 和 `didOf`。豁免表随之删掉健康的 `dangerous-html`、`old-tick` 和 `ui.js` 的 `sheet-html` 三条。

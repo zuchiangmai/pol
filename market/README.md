@@ -17,7 +17,7 @@ market/<短名>/
 
 界面有两种写法，看应用是谁发布的：
 
-- **随 pol 来的应用**（发布者是 `pol`）：两面。对象层在 `src/`，读写记录，交出模型（`ctx.views.show("<短名>", 模型)`：源和动作）；界面插件在 `src/client/`，是只拿 props 的 React 组件，登记进 `main`。照 `market/bulletin`、`market/clock` 写，写法在 `packages/ui/README.md`，规矩在 `docs/前端质量标准.md`。（健康是唯一的例外，负责人 2026-11-20 说先不动。）
+- **随 pol 来的应用**（发布者是 `pol`）：两面。对象层在 `src/`，读写记录，交出模型（`ctx.views.show("<短名>", 模型)`：源和动作）；界面插件在 `src/client/`，是只拿 props 的 React 组件，登记进 `main`。照 `market/bulletin`、`market/clock` 写，写法在 `packages/ui/README.md`，规矩在 `docs/前端质量标准.md`。
 - **别人发布的应用**：只有对象层，代码进隔间，不能交 React 组件（门在 `show` 里拒绝别的发布者交模型）。界面是一棵数据树：`definePage` 和 `ui.ts` 的部件，由外壳的 `TreeView` 画（`ctx.views.register("app.page", …)`）。下面的「规矩」第 2 条和「没有网络的时候」里说到 `ui.*`、`definePage` 的，都是说这一种。
 
 - `category` 取 活动、记录、AI、空间、工具 之一；`color` 取 blue、ink、green、violet、clay、teal、rose 之一；`icon` 取 a-wave、a-branch、a-book、a-caption、a-sheet、a-pin、a-quote、a-vote、a-cal 之一，或者取城里的一张图（V0.2 的图，名字见 `packages/device/src/market.ts` 的 `APP_ART`，如 `p-heroes`）。取了图，磁贴用这张图自己的底色和字色，`color` 不起作用。

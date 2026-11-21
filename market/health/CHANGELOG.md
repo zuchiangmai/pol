@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.12 — 2026-11-21
+
+- 照 dsh 式重写：对象层交出模型（`src/model.ts`：本人和城的源、健康空间的密钥和草稿区；`space.ts` 改成源），删掉 `definePage` 数据页和 `health/reading`；界面插件在 `src/client/`（`./client` 导出），从 `packages/ui/src/views/health/` 搬过来。碰浏览器的东西（加密库和 worker、后端、收件、扫码纸、标签页之间让库、Apple 导入的进度）在插件的 `apply` 里接（`wire.ts`，第一次画页时才载入），交给组件的是源和动作；组件不再自己订阅，不再拿 `os`，监听浏览器事件的地方搬进 `deps.ts`；`.js` 的 V0.2 小库换成有类型的 `lib/sig.ts`、`lib/clip.ts`、`lib/site.ts`；按仓库根的严格设置过类型检查。测试进 git（`test/`），加了界面插件的组合测试（含卸载）和七屏的 HTML 快照。
+
 ## 0.1.11 — 2026-11-21
 
 - 跟上健康后端协议的新版本：请求由健康视图里的健康账户签（协议 0.1、0.2），去掉 `keys` 授权和 `health/key`、`health/self`、`health/seca` 三个类型，`HealthApi` 去掉 `detach`、`openResult`；身份码由健康视图出示，去掉这里那一页。
