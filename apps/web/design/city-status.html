@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>城的状态 · 顶栏和那条线 · 设计稿</title>
+<style>
+/* ======================================================================
+   一、设计变量：照抄 packages/client/ui-theme/src/tokens.css（亮、暗两套）
+   ====================================================================== */
+[data-theme="light"] {
+  --ui-bg: #f7f6f2; --ui-raised: #ffffff; --ui-ink: #14202b; --ui-muted: #5f6b75; --ui-line: #e3e1da;
+  --ui-soft: #eceff2; --ui-soft-ink: #1f5f8b; --ui-accent: #2e6fa6; --ui-on-accent: #ffffff;
+  --ui-clay: #c8643c; --ui-danger: #b3402e; --ui-ok: #3e7b3b;
+  --ui-hover: color-mix(in srgb, var(--ui-ink) 6%, transparent);
+  --ui-shadow-2: 0 8px 28px rgb(8 16 28 / 16%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --ui-bg: #0c1117; --ui-raised: #15202b; --ui-ink: #e6edf3; --ui-muted: #93a1ae; --ui-line: #1e2833;
+  --ui-soft: #15202b; --ui-soft-ink: #8fc1ea; --ui-accent: #5fa3db; --ui-on-accent: #0c1117;
+  --ui-clay: #e08a5e; --ui-danger: #f08a78; --ui-ok: #8cc98a;
+  --ui-hover: color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  --ui-shadow-2: 0 8px 28px rgb(0 0 0 / 50%), 0 0 0 1px color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  color-scheme: dark;
+}
+[data-theme] {
+  --ui-font: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --ui-font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* ======================================================================
+   二、产品样式（提议版 city.css）。类名和现有的一致，可以照着落到
+   packages/client/ui-city/src/client/city.css。设计板里页面根是 .pol，
+   产品里是 <html>：[data-link]、[data-held] 写在它上面。
+   ====================================================================== */
+
+/* ---- 新加的设计变量 ---- */
+[data-theme] {
+  --city-light: var(--ui-accent);                 /* 路上的光：白天是海的蓝 */
+  --city-arrive: var(--ui-ok);                    /* 到了 */
+  --city-road: var(--ui-line);                    /* 平常的路：一根发丝线 */
+  --city-track: color-mix(in srgb, var(--city-light) 18%, transparent);  /* 有东西在走时的路 */
+  --city-off: color-mix(in srgb, var(--ui-muted) 52%, transparent);      /* 断开的路 */
+  --city-parked: color-mix(in srgb, var(--ui-ink) 72%, transparent);     /* 停在本机这头的像素 */
+  --city-row: 24px;                               /* 线那一行的高，占的是顶栏和正文之间原有的空 */
+  --city-px: 4px;                                 /* 一粒像素 */
+  --city-tail: 44px;                              /* 像素的尾迹 */
+  --city-trip: 1.8s;                              /* 走一趟（宽屏 2.6s） */
+  --city-quick: 180ms;                            /* 词出现 */
+  --city-turn: 320ms;                             /* 线、城徽换状态 */
+  --city-ripple: 900ms;                           /* 一圈涟漪 */
+  --city-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);   /* 到达、涟漪：快出慢停 */
+  --city-ease-trip: cubic-bezier(0.5, 0, 0.2, 1);    /* 上路：慢起，长长地停进城 */
+  --city-ease-turn: cubic-bezier(0.3, 0, 0.2, 1);    /* 换状态 */
+}
+[data-theme="dark"] {
+  --city-light: #f2c45a;                          /* 夜里路上的光是灯火色（落地动画里亮起的窗） */
+}
+.pol.wide { --city-trip: 2.6s; }                  /* 产品里：@media (min-width: 900px) */
+
+/* 能过渡的几个量。不认 @property 的浏览器照样对，只是不过渡。 */
+@property --city-dash   { syntax: "<length>";     inherits: false; initial-value: 9px; }
+@property --city-road-c { syntax: "<color>";      inherits: false; initial-value: transparent; }
+@property --city-road-h { syntax: "<length>";     inherits: false; initial-value: 1px; }
+@property --city-fill   { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@property --city-fill-c { syntax: "<color>";      inherits: false; initial-value: transparent; }
+
+/* ---- 页面和顶栏（现有的 page-bar.css，照抄要用到的） ---- */
+.pol {
+  position: relative;
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: 400 16px/1.55 var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+  text-align: start;
+}
+.pol h1, .pol h4 { font-family: inherit; letter-spacing: 0; }
+.pol button { font: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: pointer; }
+.pol .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.v2page { display: flex; flex-direction: column; min-height: 100%; }
+.v2bar { display: flex; align-items: center; gap: 12px; padding: 16px 16px 12px; flex: none; }
+.v2bar h1 { margin: 0; min-width: 0; font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v2bar .sq { position: relative; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.v2bar .sq::after { content: ""; position: absolute; inset: -2px; }
+.v2bar .sq svg { width: 22px; height: 22px; }
+.v2bar .sq.dark { background: var(--ui-ink); color: var(--ui-bg); }
+.v2bar .dot { width: 40px; height: 40px; border-radius: 10px; background: var(--c); position: relative; flex: none; }
+.v2bar .dot svg { position: absolute; inset: 3px; width: 34px; height: 34px; }
+.v2page .body { width: min(720px, 100% - 32px); margin: 8px auto 40px; }
+
+/* ---- 城的标记：城徽固定在右端，词在它左边 ---- */
+.city-mark {
+  position: relative;
+  margin-inline: auto -10px;          /* 城徽的右边和线的右端对齐 */
+  flex: none;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: row-reverse;        /* 读的次序不变：城名、状态词 */
+  align-items: center;
+  gap: 8px;
+}
+.city-mark:hover { background: var(--ui-hover); }
+.city-sig { position: relative; display: block; flex: none; border-radius: 6px; outline: 0 solid transparent; }
+.city-sig svg { display: block; border-radius: 6px; transition: filter 420ms linear, opacity 420ms linear; }
+.city-btn .city-sig, .city-btn .city-sig svg { border-radius: 8px; }
+.city-sig::before, .city-sig::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; outline: 0 solid transparent; pointer-events: none;
+}
+
+/* 窗：断网时城的窗暗下来；不用红色 */
+[data-link="down"] .city-sig svg { filter: grayscale(1); opacity: 0.5; }
+/* 正在连接：一明一暗 */
+[data-flow="seek"] .city-sig svg { animation: city-breathe 1.8s ease-in-out infinite alternate; }
+@keyframes city-breathe {
+  from { filter: grayscale(1); opacity: 0.5; }
+  to { filter: grayscale(0.15); opacity: 0.95; }
+}
+/* 第一次读：格子跟着进度一格格亮（.lit 由进度定） */
+.city-sig rect.c { transition: opacity 360ms linear; }
+.city-sig[data-first] rect.c:not(.lit) { opacity: 0.14; }
+
+/* 涟漪：送达一圈，第一次读完三圈（开机落地的那三道） */
+[data-flow="sent"] .city-sig,
+[data-flow="done"] .city-sig,
+[data-flow="done"] .city-sig::before,
+[data-flow="done"] .city-sig::after { animation: city-ripple var(--city-ripple) var(--city-ease-out) both; }
+[data-flow="done"] .city-sig::before { animation-delay: 140ms; }
+[data-flow="done"] .city-sig::after { animation-delay: 280ms; }
+@keyframes city-ripple {
+  0% { outline: 2px solid color-mix(in srgb, var(--city-arrive) 90%, transparent); outline-offset: 0; }
+  55% { outline: 1.5px solid color-mix(in srgb, var(--city-arrive) 50%, transparent); outline-offset: 7.5px; }
+  100% { outline: 1px solid transparent; outline-offset: 10px; }
+}
+
+/* ---- 状态词 ---- */
+.city-word { flex: none; font: 500 14px/1.3 var(--ui-font); letter-spacing: 0; white-space: nowrap; color: var(--ui-muted); }
+.city-word.busy { color: var(--ui-soft-ink); }
+.city-word.ok { color: var(--ui-ok); }
+.city-word.bad { color: var(--ui-danger); font-weight: 600 !important; }
+.city-word[hidden] { display: none; }
+.city-word.in { animation: city-word-in var(--city-quick) var(--city-ease-out) backwards; }
+@keyframes city-word-in { from { opacity: 0; transform: translateX(6px); } }
+.city-word.out { opacity: 0; transition: opacity var(--city-quick) linear; }
+/* 别的城有新消息：陶土色圆点挂在城徽右上角 */
+.city-mark .city-word.dot {
+  position: absolute; top: 6px; inset-inline-end: 6px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ui-clay); box-shadow: 0 0 0 2px var(--ui-bg);
+}
+.city-word.dot.in { animation: city-dot-in 240ms var(--city-ease-out) backwards; }
+@keyframes city-dot-in { from { transform: scale(0); } }
+/* 只有本人能处理的事：全套里唯一的红色，一个独立的按钮 */
+.city-bad {
+  position: relative; flex: none; height: 32px; padding: 0 12px; border-radius: 999px; white-space: nowrap;
+  font: 600 14px/1 var(--ui-font) !important; color: var(--ui-danger) !important;
+  background: color-mix(in srgb, var(--ui-danger) 10%, transparent) !important;
+}
+.city-bad::before { content: ""; position: absolute; inset: -6px 0; }     /* 点按区 44px */
+.city-bad[hidden] { display: none; }
+.v2bar .city-bad { margin-inline: auto -12px; }
+.v2bar .city-bad:not([hidden]) + .city-mark { margin-inline-start: 0; }
+
+/* ---- 线：本机（左）和城（右）之间的路 ---- */
+.city-line {
+  position: relative; z-index: 1; pointer-events: none;
+  display: flex; align-items: center;
+  block-size: var(--city-row);
+  margin: -12px 16px -8px;            /* 占顶栏下边 12px 和正文上边 8px 的空：出现、消失都不推内容 */
+  font: 500 13px/1 var(--ui-font); color: var(--ui-muted); font-variant-numeric: tabular-nums;
+}
+/* 线上的字，在本机这一头：说的是你手里这一份 */
+.city-line > span {
+  order: 0; flex: none; overflow: hidden; white-space: nowrap; line-height: var(--city-row);
+  max-inline-size: 0; opacity: 0; margin-inline-end: 0;
+  transition: max-inline-size var(--city-turn) var(--city-ease-turn), margin var(--city-turn) var(--city-ease-turn), opacity var(--city-quick) linear;
+}
+.city-line.said > span { max-inline-size: 15em; opacity: 1; margin-inline-end: 10px; }
+/* 停在本机这头的像素：写了、还没出发的，一条一粒，最多画三粒 */
+.city-line::before {
+  content: ""; order: 1; flex: none; block-size: var(--city-px); inline-size: 0; margin-inline-end: 0;
+  background: repeating-linear-gradient(90deg, var(--city-parked) 0 4px, transparent 4px 7px);
+  transition: inline-size var(--city-turn) var(--city-ease-out), margin var(--city-turn) var(--city-ease-out);
+}
+.city-line[data-parked="1"]::before { inline-size: 4px; margin-inline-end: 5px; }
+.city-line[data-parked="2"]::before { inline-size: 11px; margin-inline-end: 5px; }
+.city-line[data-parked="3"]::before { inline-size: 18px; margin-inline-end: 5px; }
+
+.city-line-bar {
+  order: 2; flex: 1; min-inline-size: 0; position: relative; display: block; block-size: 10px;
+  overflow: hidden;                   /* 像素从两头外面进来：不许把页面撑出横向滚动 */
+  --city-road-c: var(--city-road); --city-road-h: 1px; --city-dash: 9px;
+  --city-fill: 0%; --city-fill-c: transparent;
+  background:
+    linear-gradient(var(--city-fill-c), var(--city-fill-c)) right 4px / var(--city-fill) 2px no-repeat,
+    linear-gradient(var(--city-road-c), var(--city-road-c)) left 4px / 100% var(--city-road-h) no-repeat;
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 var(--city-dash), transparent var(--city-dash) 9px);
+  mask-image: repeating-linear-gradient(90deg, #000 0 var(--city-dash), transparent var(--city-dash) 9px);
+  transition:
+    --city-road-c var(--city-turn) linear, --city-road-h var(--city-turn) var(--city-ease-turn),
+    --city-dash 420ms var(--city-ease-turn), --city-fill-c 420ms linear, --city-fill 0s linear 420ms;
+}
+/* 有东西在走 */
+.city-line-bar.both, .city-line-bar.send, .city-line-bar.done, .city-line-bar.sent { --city-road-c: var(--city-track); --city-road-h: 2px; }
+/* 第一次读：城的内容从城那头铺过来，铺到本机就是读完 */
+.city-line-bar.both {
+  --city-fill: calc(var(--city-first, 0) * 100%);
+  --city-fill-c: color-mix(in srgb, var(--city-light) 46%, transparent);
+  transition: --city-road-c var(--city-turn) linear, --city-road-h var(--city-turn) var(--city-ease-turn), --city-fill 520ms var(--city-ease-turn), --city-fill-c var(--city-turn) linear;
+}
+/* 读完的那一下：整条变绿 */
+.city-line-bar.done {
+  --city-fill: 100%; --city-fill-c: var(--city-arrive);
+  transition: --city-fill 300ms var(--city-ease-out), --city-fill-c 300ms linear;
+}
+/* 送达的那一下：从本机到城，一路亮过去 */
+.city-line-bar.sent {
+  --city-fill: 100%; --city-fill-c: var(--city-arrive);
+  background-position: left 4px, left 4px;
+  transition: --city-fill 460ms var(--city-ease-out), --city-fill-c 0s;
+}
+/* 离线：路断成静止的虚线 */
+.city-line-bar.off { --city-road-c: var(--city-off); --city-road-h: 2px; --city-dash: 4px; }
+/* 正在连接：虚线朝城的方向走 */
+.city-line-bar.seek {
+  --city-road-c: color-mix(in srgb, var(--city-light) 60%, transparent); --city-road-h: 2px; --city-dash: 4px;
+  animation: city-march 0.9s linear infinite;
+}
+@keyframes city-march { to { -webkit-mask-position: 9px 0; mask-position: 9px 0; } }
+
+/* 像素：::before 从本机走向城，::after 从城走向本机 */
+.city-line-bar::before, .city-line-bar::after { content: ""; position: absolute; inset: 0; opacity: 0; }
+.city-line-bar::before {
+  background:
+    linear-gradient(var(--city-light), var(--city-light)) right 3px / var(--city-px) var(--city-px) no-repeat,
+    linear-gradient(90deg, transparent, var(--city-light)) right var(--city-px) top 4px / var(--city-tail) 2px no-repeat;
+  transform: translateX(-100%);
+}
+.city-line-bar::after {
+  background:
+    linear-gradient(var(--city-light), var(--city-light)) left 3px / var(--city-px) var(--city-px) no-repeat,
+    linear-gradient(270deg, transparent, var(--city-light)) left var(--city-px) top 4px / var(--city-tail) 2px no-repeat;
+  transform: translateX(100%);
+}
+.city-line-bar.send::before, .city-line-bar.both::before {
+  animation: city-to-city var(--city-trip) infinite, city-shown var(--city-trip) linear infinite;
+}
+.city-line-bar.both::after {
+  animation: city-to-device var(--city-trip) infinite, city-shown var(--city-trip) linear infinite;
+  animation-delay: calc(var(--city-trip) / -2);
+}
+@keyframes city-to-city {
+  0% { transform: translateX(-100%); animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  76%, 100% { transform: translateX(0); }
+}
+@keyframes city-to-device {
+  0% { transform: translateX(100%); animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+  76%, 100% { transform: translateX(0); }
+}
+@keyframes city-shown { 0% { opacity: 0; } 5%, 74% { opacity: 1; } 86%, 100% { opacity: 0; } }
+
+/* ---- 小路标：左边一粒实心像素是本机，右边一个空格子是城，中间是路 ---- */
+.city-way {
+  position: relative; flex: none; display: inline-block; inline-size: 24px; block-size: 8px;
+  --w-road: color-mix(in srgb, var(--ui-muted) 75%, transparent); --w-city: var(--ui-muted); --w-fill: transparent;
+  background:
+    linear-gradient(currentColor, currentColor) left 2px / 4px 4px no-repeat,
+    repeating-linear-gradient(90deg, var(--w-road) 0 2px, transparent 2px 4px) 6px 3px / 10px 2px no-repeat;
+}
+.city-way::before {
+  content: ""; position: absolute; inset-inline-end: 0; top: 1px; box-sizing: border-box; inline-size: 6px; block-size: 6px;
+  border: 1.5px solid var(--w-city); border-radius: 1.5px; background: var(--w-fill);
+  transition: background-color 200ms linear, border-color 200ms linear;
+}
+.city-way::after {
+  content: ""; position: absolute; top: 3px; inset-inline-start: 6px; inline-size: 2px; block-size: 2px;
+  background: var(--city-light); opacity: 0;
+}
+@keyframes city-way-go {
+  0% { transform: translateX(-2px); opacity: 0; }
+  12% { opacity: 1; }
+  78% { transform: translateX(10px); opacity: 1; }
+  100% { transform: translateX(11px); opacity: 0; }
+}
+@keyframes city-way-back {
+  0% { transform: translateX(11px); opacity: 0; }
+  12% { opacity: 1; }
+  78% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(-2px); opacity: 0; }
+}
+
+/* ---- 记录上的标记（@pol/ui-kit 的 Unsent）：记录已经在本机，只是还没到城 ---- */
+.unsent {
+  display: inline-flex; align-items: center; gap: 6px; overflow: hidden; vertical-align: middle;
+  font: 600 13px/1.4 var(--ui-font); white-space: nowrap; color: var(--ui-ink);
+  max-inline-size: 12em; opacity: 1;
+}
+.unsent .off { display: none; }
+.unsent .on { color: var(--ui-soft-ink); animation: city-late 240ms linear 400ms backwards; }   /* 快的不说 */
+@keyframes city-late { from { opacity: 0; } }
+[data-link="down"] .unsent .off, [data-held] .unsent .off { display: inline; }
+[data-link="down"] .unsent .on, [data-held] .unsent .on { display: none; }
+/* 正在送：路上有一粒在走 */
+.unsent .city-way { --w-city: var(--city-light); }
+.unsent .city-way::after { animation: city-way-go 1.3s var(--city-ease-turn) infinite; }
+[data-link="down"] .unsent .city-way, [data-held] .unsent .city-way { --w-city: var(--ui-muted); }
+[data-link="down"] .unsent .city-way::after, [data-held] .unsent .city-way::after { animation: none; }
+/* 送达：城的格子填上，停一下，标记自己退掉 */
+.unsent[data-pending="false"] {
+  max-inline-size: 0; opacity: 0;
+  transition: opacity 260ms linear 900ms, max-inline-size 260ms var(--city-ease-turn) 1160ms;
+}
+.unsent[data-pending="false"] .on, .unsent[data-pending="false"] .off { opacity: 0; transition: opacity 160ms linear; animation: none; }
+.unsent[data-pending="false"] .city-way { --w-city: var(--city-arrive); --w-fill: var(--city-arrive); }
+.unsent[data-pending="false"] .city-way::after { animation: none; }
+
+/* ---- 桌面的城名按钮：城徽、城名、箭头；状态在城名下面一行，不挤城名 ---- */
+.city-btn {
+  position: relative;
+  height: 44px; min-width: 0; padding: 0 8px 0 6px; border-radius: 12px;
+  display: grid; grid-template-columns: auto minmax(0, auto) auto auto; align-items: center; align-content: center; column-gap: 10px;
+  font-size: 20px !important; font-weight: 700 !important; letter-spacing: -0.01em; text-align: start;
+}
+.city-btn:hover { background: var(--ui-soft); }
+.city-btn .city-sig { grid-row: 1 / span 2; }
+.city-btn .city-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
+.city-btn .chev { position: relative; color: var(--ui-muted); display: block; }
+.city-btn .chev svg { width: 18px; height: 18px; display: block; }
+.city-btn .city-visit {
+  flex: none; font-size: 12px; font-weight: 600; letter-spacing: 0; line-height: 1.3; padding: 2px 10px; border-radius: 999px;
+  border: 1px solid var(--ui-line); color: var(--ui-muted); white-space: nowrap;
+}
+.city-btn .city-visit[hidden] { display: none; }
+.city-btn .city-sub {
+  grid-column: 2 / -1; grid-row: 2; display: flex; align-items: center; gap: 6px; overflow: hidden;
+  font: 500 13px/16px var(--ui-font); letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--ui-muted);
+  max-block-size: 0; opacity: 0;
+  transition: max-block-size var(--city-turn) var(--city-ease-turn), opacity var(--city-quick) linear;
+}
+.city-btn .city-sub.said { max-block-size: 16px; opacity: 1; }
+.city-btn .city-sub .city-word { font: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.city-sub .city-way[hidden] { display: none; }
+.city-sub[data-way="on"] .city-way { --w-city: var(--city-light); }
+.city-sub[data-way="on"] .city-way::after, .city-sub[data-way="seek"] .city-way::after { animation: city-way-go 1.3s var(--city-ease-turn) infinite; }
+.city-sub[data-way="both"] .city-way { --w-city: var(--city-light); }
+.city-sub[data-way="both"] .city-way::after { animation: city-way-back 1.3s var(--city-ease-turn) infinite; }
+.city-sub[data-way="ok"] .city-way { --w-city: var(--city-arrive); --w-fill: var(--city-arrive); }
+/* 别的城有新消息：圆点挂在箭头旁，箭头点开就是城的列表 */
+.city-btn .city-fresh {
+  position: absolute; top: -3px; inset-inline-end: -5px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ui-clay); box-shadow: 0 0 0 2px var(--ui-bg);
+}
+.city-btn .city-fresh[hidden] { display: none; }
+
+/* ---- 城的面板顶上那一行（现有的 .city-sheet-note），前面加小路标 ---- */
+.city-sheet-note { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--ui-soft-ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.city-sheet-note .city-way { color: var(--ui-ink); }
+.city-sheet-note[hidden] { display: none; }
+
+/* ---- 减少动效：不动也读得懂。产品里写在 @media (prefers-reduced-motion: reduce) 里 ---- */
+.rm .city-line-bar.send::before, .rm .city-line-bar.both::before { animation: none; opacity: 1; transform: translateX(-30%); }
+.rm .city-line-bar.both::after { animation: none; opacity: 1; transform: translateX(30%); }
+.rm .city-line-bar.seek { animation: none; }
+.rm .city-line-bar, .rm .city-line > span, .rm .city-line::before, .rm .city-btn .city-sub { transition-duration: 0s !important; transition-delay: 0s !important; }
+.rm [data-flow="seek"] .city-sig svg { animation: none; filter: grayscale(0.6); opacity: 0.75; }
+.rm [data-flow="sent"] .city-sig,
+.rm [data-flow="done"] .city-sig,
+.rm [data-flow="done"] .city-sig::before { animation: city-ring-fade 1200ms linear both; outline-offset: 3px; }
+.rm [data-flow="done"] .city-sig::before { outline-offset: 7px; animation-delay: 0s; }
+.rm [data-flow="done"] .city-sig::after { animation: none; }
+@keyframes city-ring-fade {
+  from { outline: 1.5px solid color-mix(in srgb, var(--city-arrive) 80%, transparent); }
+  to { outline: 1.5px solid transparent; }
+}
+.rm .city-word.in, .rm .city-word.dot.in { animation: none; }
+.rm .city-word.out { transition: none; }
+.rm .city-way::after { animation: none !important; opacity: 0; }
+.rm .unsent .city-way, .rm .city-sub[data-way="on"] .city-way, .rm .city-sub[data-way="both"] .city-way, .rm .city-sub[data-way="seek"] .city-way {
+  --w-road: var(--city-light);
+}
+.rm .unsent .on { animation: none; }
+
+/* ======================================================================
+   三、设计板自己的样式（不进产品）
+   ====================================================================== */
+html[data-theme="light"] { --b-bg: #e8e5dc; --b-card: #f2f0e9; --b-ink: #14202b; --b-muted: #55616b; --b-line: #d4d0c4; --b-accent: #2e6fa6; --b-clay: #a9502c; --b-chip: #fbfaf7; --b-ok: #3e7b3b; }
+html[data-theme="dark"] { --b-bg: #05080c; --b-card: #0b1017; --b-ink: #e6edf3; --b-muted: #93a1ae; --b-line: #1d2732; --b-accent: #5fa3db; --b-clay: #e08a5e; --b-chip: #131c26; --b-ok: #8cc98a; }
+* { box-sizing: border-box; }
+html { background: var(--b-bg); }
+body {
+  margin: 0; color: var(--b-ink); background: var(--b-bg);
+  font: 400 15px/1.7 system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { width: min(1360px, 100% - 32px); margin: 0 auto; }
+:focus-visible { outline: 2px solid var(--b-accent); outline-offset: 2px; }
+h1, h2, h3 { font-family: "Songti SC", "Noto Serif SC", "STSong", serif; font-weight: 700; letter-spacing: 0.01em; margin: 0; }
+.board-head { padding: 36px 0 8px; display: grid; grid-template-columns: 1fr auto; gap: 16px 32px; align-items: end; }
+.board-head h1 { font-size: 40px; line-height: 1.2; }
+.board-head .lede { margin: 8px 0 0; font-size: 17px; color: var(--b-muted); max-width: 44em; }
+.stamp {
+  display: inline-flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 4px 12px; border-radius: 999px;
+  border: 1.5px solid var(--b-clay); color: var(--b-clay); font-size: 13px; font-weight: 700; letter-spacing: 0.06em;
+}
+.stamp i { width: 6px; height: 6px; background: currentColor; }
+.switches { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.seg { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--b-card); border: 1px solid var(--b-line); }
+.seg button {
+  min-height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--b-muted);
+  font: 600 14px/1 inherit; font-family: inherit; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--b-ink); color: var(--b-bg); }
+section { padding: 44px 0 8px; }
+section > h2 { font-size: 26px; line-height: 1.3; display: flex; align-items: baseline; gap: 12px; }
+section > h2 small { font: 600 13px/1 system-ui, -apple-system, "PingFang SC", sans-serif; color: var(--b-muted); letter-spacing: 0.08em; }
+section > .sub { margin: 6px 0 20px; color: var(--b-muted); max-width: 52em; }
+code, .mono { font: 500 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+code { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--b-ink) 7%, transparent); }
+
+/* 机身 */
+.fit { max-width: 100%; }
+.fit.scrolls { overflow-x: auto; }
+.fit-box { position: relative; overflow: hidden; border-radius: var(--r, 14px); box-shadow: 0 0 0 1px var(--b-line), 0 14px 36px rgb(8 16 28 / 10%); }
+.fit-box > .pol { position: absolute; top: 0; left: 0; transform-origin: 0 0; overflow: hidden; }
+.cap { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--b-muted); letter-spacing: 0.02em; }
+.cap b { color: var(--b-ink); }
+
+/* 想法 */
+.idea { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.map { padding: 26px 24px 20px; border-radius: 18px; background: var(--ui-bg); border: 1px solid var(--b-line); color: var(--ui-ink); }
+.map-row { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; }
+.map-end { display: grid; justify-items: center; gap: 6px; }
+.map-dev { width: 44px; height: 44px; border-radius: 10px; background: var(--ui-ink); display: grid; place-items: center; }
+.map-dev i { width: 12px; height: 12px; background: var(--ui-bg); }
+.map .city-line-bar { display: block; order: 0; }
+.map-labels { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; margin-top: 8px; font-size: 13px; color: var(--ui-muted); text-align: center; }
+.map-labels b { display: block; font-size: 15px; color: var(--ui-ink); }
+.map-labels .dirs { display: flex; justify-content: space-around; gap: 8px; align-items: start; flex-wrap: wrap; }
+.points { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.points li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; }
+.points li > i { margin-top: 9px; width: 8px; height: 8px; background: var(--b-ink); }
+.points li:nth-child(2) > i { background: var(--b-accent); }
+.points li:nth-child(3) > i { background: none; box-shadow: inset 0 0 0 2px var(--b-muted); }
+.points li:nth-child(4) > i { background: var(--b-ok); }
+.points b { font-weight: 700; }
+.motifs { margin-top: 26px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.motif { padding: 16px; border-radius: 14px; border: 1px solid var(--b-line); background: var(--b-card); }
+.motif svg { display: block; width: 100%; height: 64px; margin-bottom: 10px; }
+.motif h3 { font-size: 16px; }
+.motif p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--b-muted); }
+
+/* 演示 */
+.player { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 20px 28px; align-items: start; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ctl {
+  min-width: 44px; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--b-line); background: var(--b-chip); color: var(--b-ink);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 600 14px/1 inherit; font-family: inherit; cursor: pointer;
+}
+.ctl svg { width: 18px; height: 18px; }
+.ctl.main { background: var(--b-ink); color: var(--b-bg); border-color: var(--b-ink); min-width: 96px; }
+.steps { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; counter-reset: s; }
+.steps button, .extras button {
+  position: relative; overflow: hidden; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--b-line);
+  background: var(--b-chip); color: var(--b-ink); font: 500 13.5px/1 inherit; font-family: inherit; cursor: pointer; white-space: nowrap;
+}
+.steps button::before { counter-increment: s; content: counter(s, decimal-leading-zero); margin-inline-end: 7px; color: var(--b-muted); font: 500 11.5px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+.steps button[aria-current="step"], .extras button[aria-pressed="true"] { border-color: var(--b-ink); box-shadow: inset 0 0 0 1px var(--b-ink); }
+.steps button::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--b-accent); transform: scaleX(0); transform-origin: left; }
+.steps button[aria-current="step"].run::after { animation: step-run var(--dur, 2s) linear both; }
+.paused .steps button[aria-current="step"]::after { animation: none; transform: scaleX(1); opacity: 0.35; }
+@keyframes step-run { to { transform: scaleX(1); } }
+.extras { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--b-muted); }
+.telling { padding: 16px 18px; border-radius: 14px; background: var(--b-card); border: 1px solid var(--b-line); min-height: 196px; }
+.telling h3 { font-size: 20px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.telling h3 small { font: 600 12px/1.4 system-ui, -apple-system, "PingFang SC", sans-serif; color: var(--b-clay); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; }
+.telling p { margin: 6px 0 10px; }
+.fields { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.fields span { padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb, var(--b-ink) 6%, transparent); color: var(--b-muted); }
+.fields span.hot { color: var(--b-ink); background: color-mix(in srgb, var(--b-accent) 18%, transparent); }
+.stage { margin-top: 22px; display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: 20px 28px; align-items: start; }
+.stage > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
+
+/* 总表 */
+.rows { display: grid; gap: 14px; }
+.row {
+  display: grid; grid-template-columns: minmax(250px, 1fr) 360px 300px 280px; gap: 22px; align-items: start;
+  padding: 18px 20px; border-radius: 16px; background: var(--b-card); border: 1px solid var(--b-line);
+}
+.row h3 { font-size: 19px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.row h3 q { quotes: "「" "」"; font: 600 14px/1.4 system-ui, -apple-system, "PingFang SC", sans-serif; color: var(--b-muted); }
+.row dl { margin: 8px 0 8px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 14px; line-height: 1.6; }
+.row dt { color: var(--b-muted); white-space: nowrap; }
+.row dd { margin: 0; }
+.row figure { margin: 0; min-width: 0; }
+.row .none { margin: 0; padding: 14px; border-radius: 12px; border: 1px dashed var(--b-line); color: var(--b-muted); font-size: 13px; }
+.tag-new { font: 600 12px/1.4 system-ui, -apple-system, "PingFang SC", sans-serif; color: var(--b-clay); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+
+/* 三个地方 */
+.four { display: grid; grid-template-columns: repeat(2, 390px) minmax(0, 1fr); gap: 20px 24px; align-items: start; }
+.four .wides { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; }
+.four > div, .four .wides > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+
+/* 说明 */
+.table { width: 100%; min-width: 820px; border-collapse: collapse; font-size: 14px; line-height: 1.6; }
+.table th, .table td { text-align: start; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--b-line); }
+.table th { font-size: 12.5px; letter-spacing: 0.06em; color: var(--b-muted); font-weight: 600; white-space: nowrap; }
+.table td:first-child { font-weight: 600; }
+.scrollx { overflow-x: auto; border-radius: 14px; border: 1px solid var(--b-line); background: var(--b-card); }
+.how { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid currentColor; }
+.how.css { color: var(--b-ok); }
+.how.state { color: var(--b-clay); }
+.how.dom { color: var(--b-accent); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+pre { margin: 0; padding: 16px 18px; border-radius: 14px; background: var(--b-card); border: 1px solid var(--b-line); overflow-x: auto; font: 500 12.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; }
+pre .c { color: var(--b-muted); }
+pre .n { color: var(--b-clay); }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.card { padding: 16px 18px; border-radius: 14px; background: var(--b-card); border: 1px solid var(--b-line); }
+.card h3 { font-size: 18px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.card p { margin: 6px 0 0; font-size: 14px; }
+.card .say { font: 600 22px/1.4 system-ui, -apple-system, "PingFang SC", sans-serif; }
+.card ul { margin: 6px 0 0; padding-inline-start: 1.2em; font-size: 14px; }
+.decide { margin: 0; padding: 0; list-style: none; counter-reset: d; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+.decide li { counter-increment: d; display: grid; grid-template-columns: 30px 1fr; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--b-line); background: var(--b-card); font-size: 14px; }
+.decide li::before { content: counter(d); width: 26px; height: 26px; border-radius: 8px; background: var(--b-ink); color: var(--b-bg); display: grid; place-items: center; font: 700 13px/1 ui-monospace, Menlo, monospace; }
+.decide b { display: block; }
+footer { padding: 40px 0 60px; color: var(--b-muted); font-size: 13px; }
+
+/* 设计板里的假页面 */
+.notes { list-style: none; margin: 0; padding: 0; }
+.note { padding: 13px 0; border-bottom: 1px solid var(--ui-line); }
+.note:first-child { padding-top: 8px; }
+.note b { display: block; font-weight: 600; font-size: 16px; line-height: 1.45; }
+.note .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; min-height: 20px; font-size: 13px; color: var(--ui-muted); }
+.note.enter { animation: note-in 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes note-in { from { opacity: 0; transform: translateY(6px); } }
+.rm .note.enter { animation: none; }
+.desk-top { display: flex; align-items: center; gap: 8px; padding: 28px 32px 0 34px; min-height: 72px; }
+.desk-top .me { margin-inline-start: auto; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--ui-soft); display: grid; place-items: center; }
+.desk-top .me svg { border-radius: 50%; display: block; }
+.pol.wide .desk-top { justify-content: center; position: relative; }
+.pol.wide .desk-top .me { position: absolute; inset-inline-end: 48px; top: 28px; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 24px 32px; }
+.pol.wide .tiles { grid-template-columns: repeat(4, 1fr); gap: 16px; padding: 28px 60px; }
+.tile { aspect-ratio: 1; border-radius: 26px; background: var(--c); color: var(--l); display: flex; flex-direction: column; justify-content: flex-end; padding: 18px 20px; font-weight: 600; position: relative; overflow: hidden; }
+.tile svg { position: absolute; left: 50%; top: 42%; width: 46%; transform: translate(-50%, -50%); }
+.pol.box { padding: 16px 14px; }
+.pol.box .desk-top { padding: 0; min-height: 44px; }
+.pol.recbox { padding: 4px 16px 6px; }
+.pol.recbox .note { border-bottom: 0; }
+.sheet-mock { padding: 20px 20px 8px; background: var(--ui-raised) !important; }
+.sheet-mock h4 { margin: 0 0 12px; font: 600 18px/1.3 var(--ui-font); }
+.sheet-mock .city-list { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--ui-line); }
+.sheet-mock .city-list li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--ui-line); font-weight: 600; }
+.sheet-mock .city-list svg { border-radius: 8px; flex: none; }
+.sheet-mock .grow { flex: 1; min-width: 0; }
+.sheet-mock .chip { padding: 2px 8px; border-radius: 999px; background: var(--ui-line); font-size: 13px; font-weight: 400; }
+.sheet-mock .city-check { color: var(--ui-accent); font-weight: 700; }
+.sheet-mock .city-fresh { display: inline-block; width: 7px; height: 7px; margin-inline-start: 6px; border-radius: 50%; background: var(--ui-clay); vertical-align: middle; }
+
+/* 总表里的定格：那一下停在半路 */
+.still [data-flow="sent"] .city-sig, .still [data-flow="done"] .city-sig { animation: none; outline: 1.5px solid color-mix(in srgb, var(--city-arrive) 62%, transparent); outline-offset: 4px; }
+.still [data-flow="done"] .city-sig::before { animation: none; outline: 1.5px solid color-mix(in srgb, var(--city-arrive) 38%, transparent); outline-offset: 7px; }
+.still [data-flow="done"] .city-sig::after { animation: none; outline: 1px solid color-mix(in srgb, var(--city-arrive) 20%, transparent); outline-offset: 10px; }
+.still .unsent[data-pending="false"] { max-inline-size: 12em; opacity: 1; transition: none; }
+/* 「平常那根线留不留」的开关 */
+.no-road .city-line-bar[data-flow=""] { --city-road-c: transparent; }
+
+@media (max-width: 1180px) {
+  .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .row > div:first-child { grid-column: 1 / -1; }
+  .four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .four > div:nth-child(3) { grid-column: 1 / -1; }
+}
+@media (max-width: 860px) {
+  .board-head { grid-template-columns: 1fr; }
+  .board-head h1 { font-size: 30px; }
+  .switches { justify-content: flex-start; }
+  .idea, .player, .stage, .two, .cards, .decide, .four, .four .wides { grid-template-columns: minmax(0, 1fr); }
+  .motifs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .row { grid-template-columns: minmax(0, 1fr); padding: 16px 14px; }
+  section { padding-top: 34px; }
+  section > h2 { font-size: 22px; flex-wrap: wrap; }
+  .map { padding: 20px 14px 16px; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="b-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+  <symbol id="b-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></symbol>
+  <symbol id="b-prev" viewBox="0 0 24 24"><path d="M7 5v14M19 5.5v13L9 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="b-next" viewBox="0 0 24 24"><path d="M17 5v14M5 5.5v13L15 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="b-replay" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.2-5.1M5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="wrap">
+
+<header class="board-head">
+  <div>
+    <span class="stamp"><i></i>设计稿 · 待负责人定</span>
+    <h1>城的状态：顶栏和那条线</h1>
+    <p class="lede">pol V0.3 的应用页顶栏、顶栏下那条线、桌面的城名按钮，怎么说断网、同步、发送、更新于几点。页面永远从本机的数据画；状态只是告诉你，从不挡你。</p>
+  </div>
+  <div class="switches" role="group" aria-label="设计板的显示">
+    <span class="seg" role="group" aria-label="明暗">
+      <button type="button" data-set-theme="light" aria-pressed="true">亮色</button>
+      <button type="button" data-set-theme="dark" aria-pressed="false">暗色</button>
+    </span>
+    <span class="seg" role="group" aria-label="动效">
+      <button type="button" data-set-rm="0" aria-pressed="true">正常动效</button>
+      <button type="button" data-set-rm="1" aria-pressed="false">减少动效</button>
+    </span>
+    <span class="seg" role="group" aria-label="平常那根线">
+      <button type="button" data-set-road="1" aria-pressed="true">平常留发丝线</button>
+      <button type="button" data-set-road="0" aria-pressed="false">平常不显示</button>
+    </span>
+  </div>
+</header>
+
+<!-- ============================== 想法 ============================== -->
+<section id="idea" aria-labelledby="h-idea">
+  <h2 id="h-idea">核心想法 <small>一条路，一座亮着窗的城</small></h2>
+  <p class="sub">顶栏本身就是一张小地图：左边是你手里的这一页（本机），右端是城的徽记（城），底下那条线是两头之间的路。记录是一粒像素，城是像素拼成的徽记，所以「发送」就是一粒像素沿着路走进城。</p>
+  <div class="idea">
+    <div class="map" data-theme-follow>
+      <div class="map-row">
+        <div class="map-end"><span class="map-dev"><i></i></span></div>
+        <i class="city-line-bar both" style="--city-first:0"></i>
+        <div class="map-end"><i class="city-sig" data-sigil="40"></i></div>
+      </div>
+      <div class="map-labels">
+        <div><b>本机</b>你手里的这一份</div>
+        <div class="dirs"><span>发出去：往右</span><span>收进来：往左</span><span>同步：对穿</span></div>
+        <div><b>城</b>大家的那一份</div>
+      </div>
+    </div>
+    <ul class="points">
+      <li><i></i><div><b>平常什么都不说。</b>路是一根发丝线，城徽亮着，没有会动的东西。这就是「连着、是最新的」。</div></li>
+      <li><i></i><div><b>方向有意义。</b>像素往右走是发出去（本机 → 城），往左是收进来（城 → 本机），两粒对穿是同步。停下来看也分得清：尾迹指着来的那一头。</div></li>
+      <li><i></i><div><b>断网不是错误。</b>路断成虚线，城的窗暗下来，本机这头写着「更新于 今天 21:24」：你手里这一份截至那时。写了没送的像素停在本机这头，路一通自己出发。全程不用红色。</div></li>
+      <li><i></i><div><b>说过的才收尾，快的不说。</b>1.5 秒内送到的记录，顶栏一个字不说；说过「正在发送」的，送达时城徽散一圈涟漪。红色只留给只有本人能处理的那一件事。</div></li>
+    </ul>
+  </div>
+  <div class="motifs">
+    <div class="motif">
+      <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="52" y="4" width="56" height="56" rx="10" fill="#d4edd4"/><g fill="#267326"><rect x="60" y="12" width="8" height="8"/><rect x="92" y="12" width="8" height="8" opacity=".16"/><rect x="68" y="12" width="8" height="8" opacity=".16"/><rect x="84" y="12" width="8" height="8"/><rect x="60" y="20" width="40" height="8" opacity=".16"/><rect x="76" y="20" width="8" height="8"/><rect x="60" y="28" width="16" height="8"/><rect x="84" y="28" width="16" height="8" opacity=".16"/><rect x="60" y="36" width="8" height="8"/><rect x="76" y="36" width="8" height="8"/><rect x="92" y="36" width="8" height="8"/><rect x="60" y="44" width="16" height="8"/><rect x="84" y="44" width="16" height="8"/></g></svg>
+      <h3>窗</h3>
+      <p>落地动画里城的窗一扇扇亮起。城徽的格子就是窗：第一次读时跟着进度一格格亮，断网时整片暗下来。</p>
+    </div>
+    <div class="motif">
+      <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="66" y="18" width="28" height="28" rx="6" fill="#d4edd4"/><rect x="72" y="24" width="16" height="16" fill="#267326"/><rect x="61" y="13" width="38" height="38" rx="11" fill="none" stroke="#3e7b3b" stroke-opacity=".7" stroke-width="2"/><rect x="55" y="7" width="50" height="50" rx="17" fill="none" stroke="#3e7b3b" stroke-opacity=".4" stroke-width="1.5"/><rect x="49.500" y="1.500" width="61" height="61" rx="22" fill="none" stroke="#3e7b3b" stroke-opacity=".18" stroke-width="1"/></svg>
+      <h3>涟漪</h3>
+      <p>落地时三道涟漪散开。第一次读完用三圈，意思是「到了」；一条记录送达用一圈。散完就没有了。</p>
+    </div>
+    <div class="motif">
+      <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="0" y="0" width="80" height="64" rx="10" fill="#f7f6f2"/><path d="M80 0h70a10 10 0 0 1 10 10v44a10 10 0 0 1-10 10H80z" fill="#0c1117"/><rect x="10" y="31" width="64" height="2" fill="#2e6fa6" opacity=".18"/><rect x="20" y="31" width="32" height="2" fill="url(#g-day)"/><rect x="52" y="30" width="4" height="4" fill="#2e6fa6"/><rect x="86" y="31" width="64" height="2" fill="#f2c45a" opacity=".18"/><rect x="96" y="31" width="32" height="2" fill="url(#g-night)"/><rect x="128" y="30" width="4" height="4" fill="#f2c45a"/><defs><linearGradient id="g-day"><stop offset="0" stop-color="#2e6fa6" stop-opacity="0"/><stop offset="1" stop-color="#2e6fa6"/></linearGradient><linearGradient id="g-night"><stop offset="0" stop-color="#f2c45a" stop-opacity="0"/><stop offset="1" stop-color="#f2c45a"/></linearGradient></defs></svg>
+      <h3>天色</h3>
+      <p>落地动画的天色跟着时间走，暗色就是夜里。路上的光白天是海的蓝，夜里是亮窗的灯火色。只这一处。</p>
+    </div>
+    <div class="motif">
+      <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="30" y="26" width="12" height="12" fill="currentColor"/><g fill="currentColor" opacity=".45"><rect x="52" y="29" width="6" height="6"/><rect x="64" y="29" width="6" height="6"/><rect x="76" y="29" width="6" height="6"/><rect x="88" y="29" width="6" height="6"/><rect x="100" y="29" width="6" height="6"/></g><rect x="116" y="23" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-opacity=".6" stroke-width="4"/></svg>
+      <h3>像素</h3>
+      <p>城的徽记是像素拼的。小路标用同一种画法：左边一粒实心的是本机，右边空格子是城。记录旁、桌面上、城的面板里都是它。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 演示 ============================== -->
+<section id="demo" aria-labelledby="h-demo">
+  <h2 id="h-demo">一、演示 <small>照真实使用走一遍</small></h2>
+  <p class="sub">自动播放。可以暂停、单步、重放；点任何一步或下面的单独状态，就停在那里。上面是应用页，下面是桌面，四块画面读的是同一份状态。</p>
+  <div class="player" id="player">
+    <div>
+      <div class="controls">
+        <button type="button" class="ctl" id="bt-prev" aria-label="上一步" title="上一步"><svg aria-hidden="true"><use href="#b-prev"/></svg></button>
+        <button type="button" class="ctl main" id="bt-play"><svg aria-hidden="true"><use href="#b-pause"/></svg><span>暂停</span></button>
+        <button type="button" class="ctl" id="bt-next" aria-label="下一步" title="下一步"><svg aria-hidden="true"><use href="#b-next"/></svg></button>
+        <button type="button" class="ctl" id="bt-replay"><svg aria-hidden="true"><use href="#b-replay"/></svg><span>重放</span></button>
+      </div>
+      <ol class="steps" id="steps" aria-label="剧情的每一步"></ol>
+      <div class="extras" id="extras" role="group" aria-label="不在这段剧情里的状态"><span>不在这段剧情里的：</span></div>
+    </div>
+    <div class="telling" aria-live="off">
+      <h3 id="tell-title"></h3>
+      <p id="tell-text"></p>
+      <p class="fields mono" id="tell-fields"></p>
+    </div>
+  </div>
+  <div class="stage">
+    <div>
+      <div>
+        <p class="cap"><b>手机 390</b>应用页</p>
+        <div class="fit" data-w="390" style="--r:26px"><div class="pol" data-view="page" data-live style="width:390px;height:468px"></div></div>
+      </div>
+      <div>
+        <p class="cap"><b>手机 390</b>桌面</p>
+        <div class="fit" data-w="390" style="--r:26px"><div class="pol" data-view="desk" data-live style="width:390px;height:250px"></div></div>
+      </div>
+    </div>
+    <div>
+      <div>
+        <p class="cap"><b>电脑 1280</b>应用页（缩放展示）</p>
+        <div class="fit" data-w="1280" data-min="0.5"><div class="pol wide" data-view="page" data-live style="width:1280px;height:640px"></div></div>
+      </div>
+      <div>
+        <p class="cap"><b>电脑 1280</b>桌面（缩放展示）</p>
+        <div class="fit" data-w="1280" data-min="0.5"><div class="pol wide" data-view="desk" data-live style="width:1280px;height:340px"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 总表 ============================== -->
+<section id="states" aria-labelledby="h-states">
+  <h2 id="h-states">二、状态总表 <small>每一种的样子，什么时候出现，说的是什么</small></h2>
+  <p class="sub">每一行是代码里真实存在的一种状态，画在它会出现的三个地方：应用页的顶栏和线、桌面的城名按钮、页面里一条自己写的记录。明暗跟着页头的开关。「那一下」的两行停在半路画。</p>
+  <div class="rows" id="rows"></div>
+</section>
+
+<!-- ============================== 三个地方 ============================== -->
+<section id="places" aria-labelledby="h-places">
+  <h2 id="h-places">三、两种宽度，亮暗两套 <small>同一个状态并排看</small></h2>
+  <p class="sub">选一个状态，手机 390 和电脑 1280、亮色和暗色四块一起看。右上是城的面板顶上那一行（现有的面板，不另加折叠）。</p>
+  <div class="tabs seg" id="tabs" role="group" aria-label="并排看哪个状态"></div>
+  <div class="four" id="four">
+    <div>
+      <p class="cap"><b>手机 390 · 亮色</b></p>
+      <div class="fit" data-w="390" style="--r:26px"><div class="pol" data-theme="light" data-view="page" data-tab style="width:390px;height:300px"></div></div>
+      <div class="fit" data-w="390" style="--r:26px"><div class="pol" data-theme="light" data-view="desk" data-tab style="width:390px;height:110px"></div></div>
+    </div>
+    <div>
+      <p class="cap"><b>手机 390 · 暗色</b></p>
+      <div class="fit" data-w="390" style="--r:26px"><div class="pol" data-theme="dark" data-view="page" data-tab style="width:390px;height:300px"></div></div>
+      <div class="fit" data-w="390" style="--r:26px"><div class="pol" data-theme="dark" data-view="desk" data-tab style="width:390px;height:110px"></div></div>
+    </div>
+    <div>
+      <p class="cap"><b>城的面板顶上那一行</b></p>
+      <div class="fit" data-w="390" style="--r:20px"><div class="pol sheet-mock" data-theme="light" data-view="sheet" data-tab style="width:390px;height:204px"></div></div>
+      <div class="fit" data-w="390" style="--r:20px"><div class="pol sheet-mock" data-theme="dark" data-view="sheet" data-tab style="width:390px;height:204px"></div></div>
+    </div>
+    <div class="wides">
+      <div>
+        <p class="cap"><b>电脑 1280 · 亮色</b>（缩放展示）</p>
+        <div class="fit" data-w="1280" data-min="0.5"><div class="pol wide" data-theme="light" data-view="page" data-tab style="width:1280px;height:300px"></div></div>
+        <div class="fit" data-w="1280" data-min="0.5"><div class="pol wide" data-theme="light" data-view="desk" data-tab style="width:1280px;height:110px"></div></div>
+      </div>
+      <div>
+        <p class="cap"><b>电脑 1280 · 暗色</b>（缩放展示）</p>
+        <div class="fit" data-w="1280" data-min="0.5"><div class="pol wide" data-theme="dark" data-view="page" data-tab style="width:1280px;height:300px"></div></div>
+        <div class="fit" data-w="1280" data-min="0.5"><div class="pol wide" data-theme="dark" data-view="desk" data-tab style="width:1280px;height:110px"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 实现说明 ============================== -->
+<section id="impl" aria-labelledby="h-impl">
+  <h2 id="h-impl">四、实现说明 <small>每个视觉对应哪个字段、哪个组件</small></h2>
+  <p class="sub">状态仍由 <code>ui-city</code> 一处画：<code>city.bar</code>、<code>city.line</code>、<code>city.button</code> 三个工厂，页面各自不写。顶栏的骨架（<code>PageBar</code>：返回键、图、页名、右端城的标记）不动。这份文件里「产品样式」那一段就是 <code>city.css</code> 的提议版，类名和现有的一致。</p>
+  <div class="scrollx">
+  <table class="table">
+    <thead><tr><th>看得见的</th><th>读的字段</th><th>落在哪</th><th>怎么改</th></tr></thead>
+    <tbody>
+      <tr><td>城徽固定在右端，词在它左边</td><td><code>mark.word</code></td><td><code>parts.tsx</code> 的 <code>Mark</code>；<code>.city-mark</code></td><td><span class="how css">只改 CSS</span> <code>flex-direction: row-reverse</code>，城徽不再被词推着跳。</td></tr>
+      <tr><td>词的进场和退场</td><td><code>mark.word</code></td><td><code>Word</code>；<code>.city-word</code></td><td><span class="how dom">小改结构</span> 进场从城那边滑进 6px、180 毫秒（给 <code>span</code> 一个随词变的 <code>key</code>，动画是 CSS）；退场淡出 180 毫秒，要 <code>Word</code> 留着上一个词。</td></tr>
+      <tr><td>平常的发丝线；线不推内容</td><td><code>mark.line === undefined</code></td><td><code>Line</code>；<code>.city-line</code></td><td><span class="how dom">小改结构</span> <code>Line</code> 一直画，不再 <code>hidden</code>；那一行高 24px，用负外边距占顶栏下边 12px 和正文上边 8px 原有的空（净多 4px，一直在，不跳）。线上的字留着上一次的，才能淡出。</td></tr>
+      <tr><td>线和顶栏一样宽，右端对着城徽</td><td>无</td><td><code>ui-kit/page-bar.tsx</code> 的 <code>ShellPage</code></td><td><span class="how dom">小改结构</span> <code>{line}</code> 从 <code>.body</code> 里挪到它前面，一行。手机上位置不变，电脑上线从 720 列宽变成整栏宽。</td></tr>
+      <tr><td>离线：城的窗暗下来</td><td><code>&lt;html data-link="down"&gt;</code></td><td><code>.city-sig svg</code></td><td><span class="how css">只改 CSS</span> <code>filter: grayscale(1); opacity: .5</code>。</td></tr>
+      <tr><td>离线：静止的虚线，「更新于 今天 21:24」在本机这头</td><td><code>lineOf</code>：<code>link === "down"</code>、<code>syncedAt</code>；<code>clockOf</code></td><td><code>.city-line-bar.off</code></td><td><span class="how css">只改 CSS</span> 字和线排成一行，字在左（本机这头）。</td></tr>
+      <tr><td>停在本机这头的像素</td><td><code>status.pending</code>，在 <code>link === "down"</code> 或 <code>held</code> 时</td><td><code>lineOf</code>、<code>CityLine</code>、<code>Line</code></td><td><span class="how state">加一点状态</span> <code>CityLine</code> 多一个 <code>parked</code>；<code>Line</code> 写 <code>data-parked="1|2|3"</code>。身份没注册时线是新的一种 <code>flow: "wait"</code>（路是通的，只画停着的像素）。</td></tr>
+      <tr><td>第一次读：线从城那头铺过来，城徽一格格亮</td><td><code>status.first.done / first.of</code></td><td><code>lineOf</code>、<code>Line</code>、<code>Mark</code></td><td><span class="how state">加一点状态</span> <code>CityLine</code> 多一个 <code>progress</code>；<code>Line</code> 写 <code>style="--city-first"</code> 和 <code>role="progressbar"</code>；城徽的格子按进度加 <code>.lit</code>（<code>drawSigil</code> 多收一个数，或 25 条 <code>nth-child</code> 规则读 <code>--city-first</code>）。</td></tr>
+      <tr><td>读完的那一下：整条变绿，三圈涟漪</td><td><code>state.ts</code> 现有的 <code>doneUntil</code>，<code>flow: "done"</code></td><td><code>.city-line-bar.done</code>；<code>Mark</code>、<code>CityButton</code></td><td><span class="how dom">小改结构</span> <code>Mark</code> 和 <code>CityButton</code> 多读一个 <code>line.flow</code>，写成按钮上的 <code>data-flow</code>；涟漪是 CSS。</td></tr>
+      <tr><td>正在发送：像素从本机走向城</td><td><code>pending &gt; 0</code> 且 <code>waited</code>（现有，1.5 秒）；<code>flow: "send"</code></td><td><code>.city-line-bar.send::before</code></td><td><span class="how css">只改 CSS</span> 把两端淡出的一道光换成带尾迹的一粒像素；走到城那头停一下再淡掉。现有的 <code>overflow: hidden</code> 要留着：像素是从线的两头外面进来的，不然会把页面撑出横向滚动。</td></tr>
+      <tr><td>送达的那一下：线亮到城，一圈涟漪，「已送达」</td><td>新：上一次算出的是 <code>flow: "send"</code>，这一次 <code>pending === 0</code> 且 <code>link === "up"</code></td><td><code>state.ts</code>（和 <code>doneUntil</code> 同一个写法，记 <code>sentUntil</code>）</td><td><span class="how state">加一点状态</span> 新的 <code>flow: "sent"</code>，词的新语气 <code>tone: "ok"</code>，持续 1200 毫秒。没说过「正在发送」的不触发。</td></tr>
+      <tr><td>正在连接…：虚线朝城走，城徽一明一暗</td><td><code>link === "retrying"</code>，也等 <code>waited</code></td><td><code>wordOf</code>、<code>lineOf</code>；<code>state.ts</code></td><td><span class="how state">加一点状态</span> <code>wordOf</code> 加一句（句子是面板里现有的）；新的 <code>flow: "seek"</code>。注意：现在 <code>retrying</code> 只在断的路上出现（刚失败、不到 10 秒）；从离线回来是直接到 <code>up</code>。要在恢复前也说这一句，<code>device/link.ts</code> 得在浏览器报网回来时从 <code>down</code> 转 <code>retrying</code>。</td></tr>
+      <tr><td>恢复：虚线合成实线，窗亮回来，两粒像素对穿</td><td><code>data-link</code> 变回 <code>up</code>；<code>status.syncing</code></td><td><code>city.css</code>；<code>state.ts</code></td><td><span class="how css">只改 CSS</span> 合线和亮窗是过渡。<span class="how state">加一点状态</span> 对穿要 <code>state.ts</code> 记一下刚从 <code>down</code> 回来，到 <code>syncing</code> 结束为止用 <code>flow: "both"</code>；不做也成立。</td></tr>
+      <tr><td>身份未注册：全套里唯一的红色</td><td><code>held === "unregistered"</code>，<code>tone: "bad"</code></td><td><code>Mark</code>；<code>.city-bad</code></td><td><span class="how dom">小改结构</span> 应用页顶栏上，红词画成城标旁一个独立的 <code>button</code>，点按区 44px（现在是按钮里的一块字，靠 <code>useWordPress</code> 分辨点的是哪）。桌面城名按钮上它是城名下面那一行红字，照用现有的 <code>useWordPress</code>；点开的面板顶上那一行本来就是这个红色按钮。</td></tr>
+      <tr><td>正在重新注册身份</td><td><code>held === "registering"</code> 且 <code>waited</code></td><td><code>wordOf</code></td><td><span class="how state">换句子</span> 见下面的新句子。</td></tr>
+      <tr><td>别的城有新消息：圆点挂在城徽右上角</td><td><code>tone: "dot"</code></td><td><code>.city-word.dot</code>、<code>.city-fresh</code></td><td><span class="how css">只改 CSS</span> 位置从词的位置挪到城徽角上；桌面上挂在箭头旁。</td></tr>
+      <tr><td>桌面城名按钮：状态在城名下面一行</td><td><code>mark.word</code>、<code>mark.line.text</code>、<code>mark.visit</code></td><td><code>bar.tsx</code> 的 <code>CityButton</code>；<code>.city-btn</code></td><td><span class="how dom">小改结构</span> 多读一个 <code>line</code>；词和线上的字用「 · 」连成一行放在城名下（桌面没有线，「更新于」才有地方说）。按钮仍是 44px 高，不推别的东西。</td></tr>
+      <tr><td>记录上的标记：小路标 +「未发送」「正在发送」</td><td>记录的 <code>pending</code>；<code>&lt;html data-link data-held&gt;</code></td><td><code>ui-kit/unsent.tsx</code> 的 <code>Unsent</code>；<code>.unsent</code></td><td><span class="how dom">小改结构</span> 一直画，写 <code>data-pending</code>，前面加 <code>&lt;i class="city-way"&gt;</code>；送达时的退场是 CSS 过渡。「正在发送」晚 0.4 秒出现是 CSS 的延时。</td></tr>
+      <tr><td>城的面板顶上那一行</td><td><code>noteOf</code>（不变）</td><td><code>sheet.tsx</code>；<code>.city-sheet-note</code></td><td><span class="how dom">小改结构</span> 前面加一个小路标，别的不动。</td></tr>
+      <tr><td>减少动效</td><td><code>prefers-reduced-motion</code></td><td><code>city.css</code></td><td><span class="how css">只改 CSS</span> 像素停在路上，尾迹仍指着方向；虚线不走；涟漪换成一圈淡出的线；状态之间直接换。</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="two" style="margin-top:20px">
+    <div>
+      <p class="cap"><b>新加的设计变量</b>（写在 <code>city.css</code>）</p>
+<pre><span class="n">--city-light</span>     var(--ui-accent)   <span class="c">/* 路上的光；暗色是 #f2c45a */</span>
+<span class="n">--city-arrive</span>    var(--ui-ok)       <span class="c">/* 到了：线、涟漪、「已送达」 */</span>
+<span class="n">--city-road</span>      var(--ui-line)     <span class="c">/* 平常的发丝线 */</span>
+<span class="n">--city-track</span>     color-mix(in srgb, var(--city-light) 18%, transparent)
+<span class="n">--city-off</span>       color-mix(in srgb, var(--ui-muted) 52%, transparent)
+<span class="n">--city-parked</span>    color-mix(in srgb, var(--ui-ink) 72%, transparent)
+<span class="n">--city-row</span>       24px               <span class="c">/* 线那一行的高 */</span>
+<span class="n">--city-px</span>        4px                <span class="c">/* 一粒像素 */</span>
+<span class="n">--city-tail</span>      44px               <span class="c">/* 像素的尾迹 */</span>
+<span class="n">--city-trip</span>      1.8s               <span class="c">/* 走一趟；宽屏 2.6s */</span>
+<span class="n">--city-quick</span>     180ms              <span class="c">/* 词出现 */</span>
+<span class="n">--city-turn</span>      320ms              <span class="c">/* 线、城徽换状态 */</span>
+<span class="n">--city-ripple</span>    900ms              <span class="c">/* 一圈涟漪；三圈各隔 140ms */</span>
+<span class="n">--city-ease-out</span>  cubic-bezier(.2, .7, .2, 1)   <span class="c">/* 到达、涟漪 */</span>
+<span class="n">--city-ease-trip</span> cubic-bezier(.5, 0, .2, 1)    <span class="c">/* 上路 */</span>
+<span class="n">--city-ease-turn</span> cubic-bezier(.3, 0, .2, 1)    <span class="c">/* 换状态 */</span></pre>
+    </div>
+    <div>
+      <p class="cap"><b>类型、时刻、时长</b>（<code>model.ts</code>、<code>status.ts</code>、<code>state.ts</code>）</p>
+<pre><span class="c">// model.ts</span>
+type Flow = "both" | "send" | "done" | "off"
+          | <span class="n">"sent"</span> | <span class="n">"seek"</span> | <span class="n">"wait"</span>;
+interface CityWord { text: string;
+  tone: "quiet" | "busy" | "bad" | <span class="n">"ok"</span> | "dot" }
+interface CityLine { text: string; flow: Flow;
+  <span class="n">progress?</span>: number;  <span class="c">// first.done / first.of</span>
+  <span class="n">parked?</span>: number }   <span class="c">// 停在本机这头的条数</span>
+
+<span class="c">// state.ts：和现有的 WAIT、DONE 并排</span>
+const WAIT = 1500;  <span class="c">// 现有：等这么久才说「正在发送」</span>
+const DONE = 1200;  <span class="c">// 现有：第一次读完，绿这么久</span>
+<span class="n">const SENT = 1200;</span>  <span class="c">// 新：送达的那一下</span>
+
+<span class="c">// 时长</span>
+线、城徽换状态 320ms · 虚线开合 420ms
+词出现 180ms（从城那边滑进 6px）
+像素走一趟 1.8s：前 76% 在走，到城停住淡掉
+记录上的标记：送达后停 0.9s 再退</pre>
+    </div>
+  </div>
+  <div class="cards" style="margin-top:20px">
+    <div class="card">
+      <h3>规矩：读得见，点得到</h3>
+      <ul>
+        <li>对比度都过 AA（4.5）。亮色：「离线」「更新于」的灰 5.0，「正在发送」的蓝 6.3，「已送达」的绿 4.7，「身份未注册」的红在它的浅红底上 4.6。暗色最低的是灰 7.2。</li>
+        <li>点按区不小于 44px：城的标记 44×44；红色按钮看着 32px 高，上下各补 6px；桌面城名按钮 44px 高不变。返回键现在是 40px，可以同样补到 44px，那是 <code>page-bar.css</code> 的事。</li>
+        <li>不只靠颜色：每种状态都有字，或者形状不同（实线和虚线、亮窗和暗窗、停着的像素）。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>规矩：读屏和产品话</h3>
+      <ul>
+        <li>状态词仍是 <code>aria-live="polite"</code> 的那个 <code>span</code>，一直在页面里；城名仍在按钮里给读屏念；圆点念「有新消息」。</li>
+        <li>第一次读的线是 <code>role="progressbar"</code>，名字是「同步中」，值是 <code>first.done / first.of</code>。别的线、像素、涟漪、小路标都是 <code>aria-hidden</code>：它们说的，字已经说了。</li>
+        <li>可点的都是 <code>button</code>。没有点开才看的折叠；点城的标记打开的还是现有的城的面板。上屏的字里没有技术名。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 句子 ============================== -->
+<section id="words" aria-labelledby="h-words">
+  <h2 id="h-words">五、句子 <small>已有的照用，新写的单列</small></h2>
+  <p class="sub">已有的中文句子一个字不改：「离线」「更新于 今天 21:24」「同步中」「正在发送 2 项」「2 项未发送」「未发送」「正在发送」「正在连接…」「身份未注册」「参观」「待准入」「有新消息」。连接它们用现有的「 · 」。</p>
+  <div class="cards">
+    <div class="card">
+      <h3>换掉「正在 PLC 注册」 <span class="tag-new">新句子，待负责人定</span></h3>
+      <p class="say">正在重新注册身份</p>
+      <p>「PLC」是技术名，不上屏。和「身份未注册」用同一个词「注册」，前后对得上；「重新」说明身份本来就有。8 个字，手机顶栏上放得下。</p>
+      <ul><li>备选：「正在注册身份」（短两个字）</li><li><code>added.json</code> 的英文：Registering your identity again</li></ul>
+    </div>
+    <div class="card">
+      <h3>送达的那一下 <span class="tag-new">新句子，待负责人定</span></h3>
+      <p class="say">已送达</p>
+      <p>只在说过「正在发送 2 项」之后出现，约 1.2 秒，绿色。没说过的（1.5 秒内送到的）不说。不要这一句也成立：只留涟漪和变绿的线。</p>
+      <ul><li><code>added.json</code> 的英文：Delivered</li></ul>
+    </div>
+    <div class="card">
+      <h3>换了地方的现有句子</h3>
+      <p>「正在连接…」现在只在城的面板里，提议顶栏的城标旁也说（等过 1.5 秒才说）。</p>
+      <p>「同步中」「更新于 今天 21:24」现在只在线上，提议桌面的城名下面也说：「离线 · 更新于 今天 21:24」。</p>
+    </div>
+    <div class="card">
+      <h3>不加的</h3>
+      <p>没有「已保存到本机」「等待网络」一类的新提示：记录出现在页面里就是存好了，小路标左边那粒实心像素说的就是这件事。没有横幅，没有弹出的提示，没有点开才看的折叠。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 待定 ============================== -->
+<section id="decide" aria-labelledby="h-decide">
+  <h2 id="h-decide">六、请负责人定的几件</h2>
+  <ol class="decide">
+    <li><div><b>平常留不留那根发丝线。</b>提议留：线一直在，出现和消失都不推内容；它不动、颜色和分隔线一样淡。页头的开关可以对比。</div></li>
+    <li><div><b>城徽固定在右端，词放左边。</b>现在词出现时城徽被推着往左跳。提议后城徽不动，线的右端正对着它。</div></li>
+    <li><div><b>桌面城名按钮的状态放到城名下面一行。</b>现在「离线」胶囊在手机上把城名挤成「Zuzalu C…」。提议后城名不被挤，还能说出「更新于」。</div></li>
+    <li><div><b>线搬到顶栏正下方、和顶栏一样宽。</b>要动 <code>ShellPage</code> 一行。电脑上线从正文列宽变成整栏宽。</div></li>
+    <li><div><b>「已送达」说不说。</b>新句子。不说也成立。</div></li>
+    <li><div><b>「正在重新注册身份」。</b>新句子，换掉「正在 PLC 注册」。</div></li>
+    <li><div><b>夜里路上的光用灯火色。</b>暗色下像素是 <code>#f2c45a</code>，白天是 <code>--ui-accent</code>。不要的话两套都用 <code>--ui-accent</code>。</div></li>
+    <li><div><b>网回来之前说不说「正在连接…」。</b>演示第 11 步。要设备的连接多报一步，现在的代码没有。</div></li>
+  </ol>
+</section>
+
+<footer>
+  画面里的城名、记录、时间都是示例。现有截图在 <code>/tmp/polwork/design/ref/</code>；应用页顶栏上原先没有城的标记（走查缺陷 M2），这里按负责人已定的「所有应用页统一用城的顶栏」画。
+</footer>
+</div>
+
+<script>
+"use strict";
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const root = document.documentElement;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const el = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+  // ------------------------------------------------------------ 城徽（照 packages/device view.ts 的 sigilFigure 画）
+  const CITY = { name: "Zuzalu ChiangMai", ground: "#d4edd4", ink: "#267326", rows: ["##.##", "#####", "##.##", "#.#.#", "##.##"] };
+  const OTHER = { name: "4Seas", ground: "#d4dfed", ink: "#264a73", rows: ["#.#.#", "##.##", "..#..", "#####", "#...#"] };
+  const ME = { ground: "#edded4", ink: "#73452a", rows: ["..#..", "#####", "#.#.#", ".###.", "##.##"] };
+  const cellsOf = (rows) => {
+    const out = [];
+    rows.forEach((r, y) => { for (let x = 0; x < 3; x++) if (r[x] === "#") { out.push([x, y]); if (x < 2) out.push([4 - x, y]); } });
+    return out;
+  };
+  const sigil = (c, size) =>
+    `<svg class="sigil" viewBox="-1 -1 7 7" width="${size}" height="${size}" aria-hidden="true"><rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="${c.ground}"/><g fill="${c.ink}" shape-rendering="crispEdges">${cellsOf(c.rows).map(([x, y]) => `<rect class="c" x="${x}" y="${y}" width="1" height="1"/>`).join("")}</g></svg>`;
+  $$("[data-sigil]").forEach((n) => { n.innerHTML = sigil(CITY, Number(n.dataset.sigil)); });
+
+  const PIC = `<svg viewBox="0 0 34 34" aria-hidden="true"><path d="M5.500 13 17 5.500 28.500 13z" fill="#C8643C"/><rect x="6.500" y="13" width="21" height="2" fill="#F2EFE8"/><g fill="#F2EFE8"><rect x="8.500" y="16" width="2.600" height="9"/><rect x="13.300" y="16" width="2.600" height="9"/><rect x="18.100" y="16" width="2.600" height="9"/><rect x="22.900" y="16" width="2.600" height="9"/></g><rect x="6" y="25" width="22" height="2.600" fill="#D6CFC2"/></svg>`;
+  const TILES = [
+    ["护照", "#1D3B6A", "#E6EDF3", `<svg viewBox="0 0 60 60"><rect x="14" y="8" width="28" height="42" rx="4" fill="#16305a"/><circle cx="28" cy="24" r="7" fill="none" stroke="#C9A45C" stroke-width="2.500"/><circle cx="40" cy="42" r="7" fill="none" stroke="#D98C6A" stroke-width="3"/></svg>`],
+    ["档案馆", "#E8DCC2", "#4a3a22", `<svg viewBox="0 0 60 60"><rect x="10" y="10" width="40" height="40" rx="4" fill="#6f5535"/><g fill="#E8DCC2"><circle cx="20" cy="20" r="4"/><circle cx="30" cy="20" r="4"/><circle cx="40" cy="20" r="4"/><circle cx="20" cy="31" r="4"/><circle cx="30" cy="31" r="4"/><circle cx="40" cy="31" r="4"/><circle cx="20" cy="42" r="4"/><circle cx="30" cy="42" r="4"/></g></svg>`],
+    ["活动", "#4E1F2B", "#F3E3DA", `<svg viewBox="0 0 60 60"><path d="M8 40a22 22 0 0 1 44 0h-8a14 14 0 0 0-28 0z" fill="#F2EFE8"/><circle cx="30" cy="40" r="5" fill="#F0E2C4"/><circle cx="30" cy="40" r="2" fill="#C8643C"/><rect x="16" y="46" width="28" height="4" fill="#E4DCCB"/></svg>`],
+    ["花园", "#D8A444", "#3d2c0c", `<svg viewBox="0 0 60 60"><path d="M16 30h26l8 18H8z" fill="#6b4a25"/><rect x="42" y="18" width="3" height="16" fill="#7a5a2c"/><circle cx="43" cy="16" r="8" fill="#6f8a3a"/><rect x="8" y="46" width="42" height="4" fill="#F2EFE8"/></svg>`],
+    ["广场", "#2E6FA6", "#EAF2F8", `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="9" fill="#F2EFE8"/><g><circle cx="30" cy="10" r="3" fill="#9CC3E6"/><circle cx="44" cy="16" r="3" fill="#E8956D"/><circle cx="50" cy="30" r="3" fill="#F2EFE8"/><circle cx="44" cy="44" r="3" fill="#B8C98A"/><circle cx="30" cy="50" r="3" fill="#E8956D"/><circle cx="16" cy="44" r="3" fill="#F0E2C4"/><circle cx="10" cy="30" r="3" fill="#C9A45C"/><circle cx="16" cy="16" r="3" fill="#F2EFE8"/></g></svg>`],
+  ];
+
+  // ------------------------------------------------------------ 状态：照 packages/device 的 SyncStatus，加上模型自己记的几样
+  const CLOCK = "今天 21:24";
+  const BASE = {
+    link: "up", syncing: false, syncedAt: CLOCK, first: null, pending: 0, held: null,
+    // 模型（state.ts）记的：等过了没有、那一下、刚从离线回来
+    waited: false, moment: null, catching: false, wasDown: false,
+    fresh: false, visit: null,
+    // 画面里的示例内容
+    rows: 4, mine: [],
+  };
+  const S = (p) => ({ ...BASE, ...p });
+  const A = (pending) => ({ id: "a", t: "周四晚饭改到七点，北门集合", pending });
+  const B = (pending) => ({ id: "b", t: "我带两瓶泰式奶茶过去", pending });
+  const OTHERS = [
+    { id: "o1", t: "周六早上清迈大学球场踢球，还缺两个人", who: "阿树", at: "今天 20:10" },
+    { id: "o2", t: "共享厨房的冰箱周日清空，请贴好名字", who: "Mali", at: "今天 14:32" },
+    { id: "o3", t: "下周黑客松开始报名", who: "林一", at: "昨天 18:05" },
+    { id: "o4", t: "宁曼路的共享办公室换了门禁", who: "Noi", at: "11月19日 09:40" },
+  ];
+
+  // ---- status.ts 的三个函数，带上提议的改动 ----
+  function wordOf(s) {
+    if (s.link === "down") return { text: "离线", tone: "quiet" };
+    if (s.held === "unregistered") return { text: "身份未注册", tone: "bad" };
+    if (s.held === "registering") return s.waited ? { text: "正在重新注册身份", tone: "busy" } : undefined;       // 新句子
+    if (s.link === "retrying") return s.waited ? { text: "正在连接…", tone: "quiet" } : undefined;                 // 现有句子，新地方
+    if (s.pending > 0 && s.waited) return { text: `正在发送 ${s.pending} 项`, tone: "busy" };
+    if (s.moment === "sent") return { text: "已送达", tone: "ok" };                                                  // 新句子
+    return undefined;
+  }
+  function lineOf(s) {
+    const updated = s.syncedAt ? `更新于 ${s.syncedAt}` : "";
+    if (s.link === "down") return { text: updated, flow: "off", parked: s.pending };
+    if (s.link === "retrying") return s.waited ? { text: s.wasDown ? updated : "", flow: "seek", parked: s.pending } : undefined;
+    if (s.first) return { text: "同步中", flow: "both", progress: s.first.done / s.first.of };
+    if (s.held) return s.pending > 0 ? { text: "", flow: "wait", parked: s.pending } : undefined;
+    if (s.pending > 0 && s.waited) return { text: "", flow: s.catching ? "both" : "send" };
+    if (s.moment) return { text: "", flow: s.moment };
+    return undefined;
+  }
+  function noteOf(s) {
+    const parts = [];
+    if (s.link === "down") parts.push("离线", ...(s.syncedAt ? [`更新于 ${s.syncedAt}`] : []));
+    else if (s.link === "retrying") parts.push("正在连接…");
+    if (s.link !== "down" && s.held === "unregistered") parts.push("身份未注册");
+    if (s.pending > 0) parts.push(`${s.pending} 项未发送`);
+    return parts.length ? parts.join(" · ") : undefined;
+  }
+  const markOf = (s) => ({ word: wordOf(s) ?? (s.fresh ? { text: "", tone: "dot" } : undefined), line: lineOf(s), visit: s.visit });
+
+  // ------------------------------------------------------------ 画面
+  function setWord(node, w) {
+    const text = w ? w.text : "", tone = w ? w.tone : "";
+    if (node._text === text && node._tone === tone) return;
+    node._text = text; node._tone = tone;
+    clearTimeout(node._gone);
+    if (!w) {                                          // 退场：留着上一个词淡出，再收起
+      if (node.hidden) return;
+      node.classList.remove("in");
+      node.classList.add("out");
+      node._gone = setTimeout(() => { node.hidden = true; node.classList.remove("out"); }, 200);
+      return;
+    }
+    node.hidden = false;
+    node.className = `city-word ${tone}`.trim();
+    node.innerHTML = tone === "dot" ? `<span class="visually-hidden">有新消息</span>` : "";
+    if (tone !== "dot") node.textContent = text;
+    void node.offsetWidth;
+    node.classList.add("in");
+  }
+  const ORDER = (() => { const n = cellsOf(CITY.rows).length; return [...Array(n).keys()].sort((a, b) => ((a * 7 + 3) % n) - ((b * 7 + 3) % n)); })();
+  function lightSigil(sig, s, line) {
+    const cells = $$("rect.c", sig);
+    const first = !!s.first;
+    sig.toggleAttribute("data-first", first);
+    const n = first ? Math.round((line.progress ?? 0) * cells.length) : cells.length;
+    ORDER.forEach((i, k) => cells[i].classList.toggle("lit", k < n));
+  }
+
+  function buildPage(box) {
+    box.innerHTML = `
+      <div class="v2page">
+        <div class="v2bar">
+          <button type="button" class="sq dark" title="返回桌面" aria-label="返回桌面"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+          <span class="dot" style="--c:#2A3B33">${PIC}</span>
+          <h1>布告栏</h1>
+          <button type="button" class="city-bad" hidden>身份未注册</button>
+          <button type="button" class="city-mark" title="${CITY.name}">
+            <i class="city-sig">${sigil(CITY, 24)}</i>
+            <span class="visually-hidden">${CITY.name}</span>
+            <span class="city-word" aria-live="polite" hidden></span>
+          </button>
+        </div>
+        <p class="city-line"><span></span><i class="city-line-bar" data-flow=""></i></p>
+        <div class="body"><ul class="notes"></ul></div>
+      </div>`;
+  }
+  function drawNotes(list, s, animate) {
+    const want = [...s.mine.map((m) => ({ ...m, mine: true })), ...OTHERS.slice(0, s.rows)];
+    const have = new Map($$(".note", list).map((n) => [n.dataset.id, n]));
+    let prev = null;
+    for (const r of want) {
+      let n = have.get(r.id);
+      if (!n) {
+        n = el(r.mine
+          ? `<li class="note" data-id="${r.id}"><b>${r.t}</b><div class="meta"><span>我 · 刚刚</span><span class="unsent" data-pending="${r.pending}"><i class="city-way" aria-hidden="true"></i><span class="off">未发送</span><span class="on">正在发送</span></span></div></li>`
+          : `<li class="note" data-id="${r.id}"><b>${r.t}</b><div class="meta"><span>${r.who} · ${r.at}</span></div></li>`);
+        if (animate) n.classList.add("enter");
+      }
+      have.delete(r.id);
+      if (r.mine) $(".unsent", n).dataset.pending = String(r.pending);
+      const after = prev ? prev.nextSibling : list.firstChild;
+      if (after !== n) list.insertBefore(n, after);
+      prev = n;
+    }
+    for (const n of have.values()) n.remove();
+  }
+  function drawPage(box, s) {
+    const m = markOf(s);
+    box.dataset.link = s.link;
+    if (s.held) box.dataset.held = s.held; else delete box.dataset.held;
+    const mark = $(".city-mark", box), bad = $(".city-bad", box);
+    mark.dataset.flow = m.line?.flow ?? "";
+    setWord($(".city-word", mark), m.word && m.word.tone !== "bad" ? m.word : undefined);
+    bad.hidden = m.word?.tone !== "bad";
+    lightSigil($(".city-sig", mark), s, m.line ?? {});
+    const p = $(".city-line", box), words = $("span", p), bar = $(".city-line-bar", p);
+    const text = m.line?.text ?? "";
+    p.classList.toggle("said", text !== "");
+    if (text !== "") words.textContent = text;
+    const flow = m.line?.flow ?? "";
+    bar.className = `city-line-bar ${flow === "wait" ? "" : flow}`.trim();
+    bar.dataset.flow = flow;
+    bar.style.setProperty("--city-first", String(m.line?.progress ?? 0));
+    const parked = Math.min(3, m.line?.parked ?? 0);
+    if (parked) p.dataset.parked = String(parked); else delete p.dataset.parked;
+    drawNotes($(".notes", box), s, box._drawn === true);
+    box._drawn = true;
+  }
+
+  function buildDesk(box, tiles) {
+    box.innerHTML = `
+      <div class="desk">
+        <div class="desk-top">
+          <button type="button" class="city-btn" title="本城">
+            <i class="city-sig">${sigil(CITY, 28)}</i>
+            <span class="city-name">${CITY.name}</span>
+            <span class="city-visit" hidden></span>
+            <i class="chev"><svg aria-hidden="true"><use href="#i-down"/></svg><b class="city-fresh" hidden><span class="visually-hidden">有新消息</span></b></i>
+            <span class="city-sub"><i class="city-way" aria-hidden="true"></i><span class="city-word" aria-live="polite"></span></span>
+          </button>
+          ${tiles === "none" ? "" : `<span class="me">${sigil(ME, 30)}</span>`}
+        </div>
+        ${tiles === "none" ? "" : `<div class="tiles">${TILES.map(([n, c, l, art]) => `<div class="tile" style="--c:${c};--l:${l}">${art}<span>${n}</span></div>`).join("")}</div>`}
+      </div>`;
+  }
+  function drawDesk(box, s) {
+    const m = markOf(s);
+    box.dataset.link = s.link;
+    const btn = $(".city-btn", box), sub = $(".city-sub", btn), word = $(".city-word", sub), way = $(".city-way", sub);
+    const flow = m.line?.flow ?? "";
+    btn.dataset.flow = flow;
+    lightSigil($(".city-sig", btn), s, m.line ?? {});
+    const visit = $(".city-visit", btn);
+    visit.hidden = !m.visit;
+    visit.textContent = m.visit === "waiting" ? "待准入" : "参观";
+    $(".city-fresh", btn).hidden = m.word?.tone !== "dot";
+    const said = m.word?.tone === "dot" ? "" : [m.word?.text, m.line?.text].filter(Boolean).join(" · ");
+    sub.classList.toggle("said", said !== "");
+    if (said !== "") {
+      if (word.textContent !== said) { word.textContent = said; word.classList.remove("in"); void word.offsetWidth; word.classList.add("in"); }
+      word.className = `city-word in ${m.word?.tone ?? (flow === "both" ? "busy" : "quiet")}`;
+      const wayOf = { off: "off", seek: "seek", send: "on", both: "both", sent: "ok" }[flow] ?? "";
+      sub.dataset.way = wayOf;
+      way.hidden = wayOf === "";
+    }
+  }
+  function buildRecord(box) { box.innerHTML = `<ul class="notes"></ul>`; }
+  function drawRecord(box, s) {
+    box.dataset.link = s.link;
+    if (s.held) box.dataset.held = s.held; else delete box.dataset.held;
+    drawNotes($(".notes", box), { ...s, mine: s.mine.slice(-1), rows: 0 }, false);
+  }
+  function buildSheet(box) {
+    box.innerHTML = `
+      <h4>城</h4>
+      <p class="city-sheet-note"><i class="city-way" aria-hidden="true"></i><span></span></p>
+      <ul class="city-list">
+        <li>${sigil(CITY, 32)}<span class="grow">${CITY.name}</span><span class="chip">居民</span><span class="city-check">✓</span></li>
+        <li>${sigil(OTHER, 32)}<span class="grow">${OTHER.name}<i class="city-fresh" hidden></i></span><span class="chip">参观</span></li>
+      </ul>`;
+  }
+  function drawSheet(box, s) {
+    box.dataset.link = s.link;
+    const note = noteOf(s), p = $(".city-sheet-note", box);
+    p.hidden = note === undefined;
+    $("span", p).textContent = note ?? "";
+    p.style.color = s.held === "unregistered" && s.link !== "down" ? "var(--ui-danger)" : "";
+    $(".city-way", p).style.display = s.link === "up" ? "none" : "";
+    $(".city-fresh", box).hidden = !s.fresh;
+    $(".city-list", box).style.marginTop = note === undefined ? "0" : "";
+  }
+  const KINDS = {
+    page: [buildPage, drawPage], desk: [buildDesk, drawDesk], btn: [(b) => buildDesk(b, "none"), drawDesk],
+    rec: [buildRecord, drawRecord], sheet: [buildSheet, drawSheet],
+  };
+  function mount(box) {
+    const [build, draw] = KINDS[box.dataset.view];
+    build(box);
+    box.inert = true;                                  // 画面是图，不进 Tab 的次序
+    box.setAttribute("aria-hidden", "true");
+    box._draw = (s) => draw(box, s);
+    return box;
+  }
+
+  // ------------------------------------------------------------ 状态总表
+  const STATES = {
+    calm: S({}),
+    first: S({ first: { done: 5, of: 8 }, rows: 3, syncedAt: null }),
+    done: S({ moment: "done" }),
+    sending: S({ pending: 2, waited: true, mine: [B(true), A(true)] }),
+    sent: S({ moment: "sent", mine: [B(false), A(false)] }),
+    seek: S({ link: "retrying", waited: true }),
+    off: S({ link: "down" }),
+    offwrite: S({ link: "down", pending: 2, mine: [B(true), A(true)] }),
+    unreg: S({ held: "unregistered", pending: 1, mine: [A(true)] }),
+    reg: S({ held: "registering", waited: true, pending: 1, mine: [A(true)] }),
+    fresh: S({ fresh: true }),
+    visitor: S({ visit: "visitor" }),
+    waiting: S({ visit: "waiting", link: "down" }),
+  };
+  const ROWS = [
+    { k: "calm", name: "平常", when: "本机和城对齐了，什么都没在路上。大多数时候都是这样。", say: "什么都不说。线是一根发丝线，城徽亮着：连着，是最新的。没有会动的东西。", f: "link: up · pending: 0", rec: "这时记录上没有标记。" },
+    { k: "first", name: "第一次读", q: "同步中", when: "新设备，或第一次打开某一页，本机还没有这些内容。", say: "城的内容正在到本机。线从城那头一段段铺过来，铺到本机这头就是读完；两粒像素对穿；城徽的格子跟着一格格亮。到了多少，页面就画多少。", f: "first: { done: 5, of: 8 }", rec: "这时记录上没有标记。" },
+    { k: "done", name: "读完的那一下", when: "第一次读刚结束，约 1.2 秒。", say: "不说话。线整条变绿，城徽散开三圈涟漪（开机落地的那三道：到了），然后回到发丝线。", f: "first: 无 → flow: done", still: true, rec: "这时记录上没有标记。" },
+    { k: "sending", name: "正在发送", q: "正在发送 2 项", when: "本机写的还没被城收下，而且已经等了 1.5 秒。快的不说。", say: "东西已经在本机，正在往城里送。一粒像素从本机走进城徽。记录上先说（0.4 秒后），顶栏后说。", f: "pending: 2 · 等过 1.5 秒" },
+    { k: "sent", name: "送达的那一下", q: "已送达", isNew: true, when: "说过「正在发送」的，城收下的那一下，约 1.2 秒。没说过的不说。", say: "线从本机到城一路亮成绿色，城徽散一圈涟漪。记录上小路标的城那一格填上，停一下，标记自己退掉。", f: "pending: 2 → 0 → flow: sent", still: true },
+    { k: "seek", name: "正在连接", q: "正在连接…", when: "请求刚开始失败，还没久到算断网（最多 10 秒），而且已经等了 1.5 秒。", say: "正在找回城的路。虚线朝城的方向走，城徽一明一暗。先不下结论，不说「离线」。", f: "link: retrying", rec: "这时写的记录标「正在发送」。" },
+    { k: "off", name: "离线", q: "离线 · 更新于 今天 21:24", when: "到城的路断了。", say: "你看到的是本机这一份，截至今天 21:24。路断成静止的虚线，城的窗暗下来；时间写在本机这头。不用红色，页面照常能看、能写。", f: "link: down · syncedAt: 21:24", rec: "没写新的，就没有标记。" },
+    { k: "offwrite", name: "断网时写的", q: "未发送", when: "离线时又写了东西。", say: "这几条已经在本机，还没到城。像素停在路的本机这头，一条一粒（最多画三粒）；记录上标「未发送」；城的面板里说「2 项未发送」。路一通它们自己出发。", f: "link: down · pending: 2" },
+    { k: "unreg", name: "身份未注册", q: "身份未注册", when: "目录里没有这个人的身份。只有本人能处理。", say: "全套里唯一的红色，也是唯一要人动手的。应用页上是城标旁一个独立的按钮，桌面上是城名下的红字，点了去重新注册。路是通的，所以线不变；写的东西停在本机这头等。", f: "held: unregistered · pending: 1" },
+    { k: "reg", name: "正在重新注册身份", q: "正在重新注册身份", isNew: true, when: "本人处理之后，设备正在把身份登记回目录（等过 1.5 秒才说）。", say: "马上就好。写的东西还在本机这头等着，登记好了自己出发。", f: "held: registering · pending: 1" },
+    { k: "fresh", name: "别的城有新消息", when: "这座城没什么要说，而这台设备上的另一座城有新东西。", say: "一个陶土色圆点：应用页上挂在城徽右上角，桌面上挂在箭头旁（点开就是城的列表）。读屏念「有新消息」。出现一下，不闪。", f: "别的城 fresh: true", rec: "和记录无关。" },
+    { k: "visitor", name: "参观", q: "参观", when: "在这座城只是参观，不是居民。", say: "桌面城名旁的小胶囊。它说的是你在这座城的身份，不是路通不通，所以和状态分开放：胶囊在城名旁，状态在城名下。应用页顶栏上不显示。", f: "visit: visitor", rec: "和记录无关。" },
+    { k: "waiting", name: "待准入", q: "待准入", when: "申请了入城，协调者还没准入。这一行同时画了离线，看两样东西放在一起。", say: "胶囊「待准入」在城名旁，「离线 · 更新于 今天 21:24」在城名下，谁也不挤谁。", f: "visit: waiting · link: down", rec: "和记录无关。" },
+  ];
+  const rowsBox = $("#rows");
+  for (const r of ROWS) {
+    const still = r.still ? " still" : "";
+    const hasRec = STATES[r.k].mine.length > 0;
+    rowsBox.append(el(`
+      <article class="row">
+        <div>
+          <h3>${r.name}${r.q ? ` <q>${r.q}</q>` : ""}${r.isNew ? ` <span class="tag-new">新句子</span>` : ""}</h3>
+          <dl><dt>什么时候</dt><dd>${r.when}</dd><dt>说的是</dt><dd>${r.say}</dd></dl>
+          <code>${r.f}</code>
+        </div>
+        <figure><p class="cap">应用页的顶栏和线</p><div class="fit" data-w="390" style="--r:18px"><div class="pol${still}" data-view="page" data-state="${r.k}" style="width:390px;height:${hasRec ? 236 : 172}px"></div></div></figure>
+        <figure><p class="cap">桌面的城名按钮</p><div class="fit" data-w="330" style="--r:14px"><div class="pol box${still}" data-view="btn" data-state="${r.k}" style="width:330px;height:76px"></div></div></figure>
+        <figure><p class="cap">一条自己写的记录</p>${hasRec
+          ? `<div class="fit" data-w="300" style="--r:14px"><div class="pol recbox${still}" data-view="rec" data-state="${r.k}" style="width:300px;height:76px"></div></div>`
+          : `<p class="none">${r.rec ?? ""}</p>`}</figure>
+      </article>`));
+  }
+
+  // ------------------------------------------------------------ 挂上所有画面
+  const views = $$(".pol[data-view]").map(mount);
+  for (const v of views) if (v.dataset.state) v._draw(STATES[v.dataset.state]);
+  const live = views.filter((v) => v.hasAttribute("data-live"));
+  const tabbed = views.filter((v) => v.hasAttribute("data-tab"));
+
+  // ------------------------------------------------------------ 并排看
+  const TABS = [["calm", "平常"], ["first", "同步中"], ["sending", "正在发送"], ["offwrite", "离线，有未发送"], ["unreg", "身份未注册"], ["reg", "正在重新注册身份"]];
+  const tabsBox = $("#tabs");
+  function setTab(k) {
+    for (const v of tabbed) v._draw(STATES[k]);
+    for (const b of $$("button", tabsBox)) b.setAttribute("aria-pressed", String(b.dataset.k === k));
+  }
+  for (const [k, name] of TABS) {
+    const b = el(`<button type="button" data-k="${k}" aria-pressed="false">${name}</button>`);
+    b.addEventListener("click", () => setTab(k));
+    tabsBox.append(b);
+  }
+  setTab(TABS.some(([k]) => k === Q.get("tab")) ? Q.get("tab") : "offwrite");
+
+  // ------------------------------------------------------------ 演示
+  const STEPS = [
+    { id: "open", name: "打开", dur: 1500,
+      say: "页面先从本机画出来。这是台新设备，本机还没有这一页的内容，所以马上开始第一次读。",
+      enter: S({ first: { done: 0, of: 8 }, rows: 0, syncedAt: null }) },
+    { id: "first", name: "第一次同步", dur: 4700,
+      say: "线上写「同步中」。城的内容从城那头（右）一段段铺到本机这头（左），到了多少页面就画多少；城徽的格子跟着一格格亮。",
+      enter: S({ first: { done: 1, of: 8 }, rows: 1, syncedAt: null }),
+      then: [2, 3, 4, 5, 6, 7, 8].map((d, i) => [520 * (i + 1), { first: { done: d, of: 8 }, rows: Math.ceil(d / 2) }]),
+      still: S({ first: { done: 5, of: 8 }, rows: 3, syncedAt: null }) },
+    { id: "done", name: "读完的那一下", dur: 2100,
+      say: "线整条变绿，城徽散开三圈涟漪。和开机落地时的三道涟漪同一个意思：到了。",
+      enter: S({ moment: "done" }), then: [[1250, { moment: null }]] },
+    { id: "calm", name: "平常", dur: 2400,
+      say: "什么都不说。一根发丝线，城徽亮着，没有会动的东西。大多数时候都是这样。",
+      enter: S({}) },
+    { id: "write", name: "写一条", dur: 1900,
+      say: "记录立刻出现在页面里：它已经在本机。顶栏先不说话，大多数记录 1.5 秒内就送到了。",
+      enter: S({ pending: 1, mine: [A(true)] }) },
+    { id: "sending", name: "正在发送", dur: 3800,
+      say: "等了一会儿还没送完，才说「正在发送 1 项」。一粒像素从本机走向城；记录上也标着「正在发送」。",
+      enter: S({ pending: 1, waited: true, mine: [A(true)] }) },
+    { id: "sent", name: "送达的那一下", dur: 2300,
+      say: "像素进城：线从本机到城亮成绿色，城徽散一圈涟漪，词换成「已送达」。一秒多之后全都退回去。",
+      enter: S({ moment: "sent", mine: [A(false)] }), then: [[1250, { moment: null }]] },
+    { id: "drop", name: "断网", dur: 3400,
+      say: "请求开始失败。先不下结论，说「正在连接…」：虚线朝城的方向走，城徽一明一暗。最多 10 秒。",
+      enter: S({ link: "retrying", mine: [A(false)] }), then: [[700, { waited: true }]],
+      still: S({ link: "retrying", waited: true, mine: [A(false)] }) },
+    { id: "off", name: "离线", dur: 3600,
+      say: "路断成静止的虚线，城的窗暗下来。本机这头写「更新于 今天 21:24」：你手里这一份截至那时。不用红色，页面照常能用。",
+      enter: S({ link: "down", mine: [A(false)] }) },
+    { id: "offwrite", name: "离线时写一条", dur: 3800,
+      say: "照样能写。这一条标「未发送」；一粒像素停在路的本机这头：东西在这台设备上，只是还没出发。",
+      enter: S({ link: "down", pending: 1, mine: [B(true), A(false)] }) },
+    { id: "seek", name: "正在连接…", dur: 3000, flag: "要设备多报一步",
+      say: "网回来了，设备正在试。虚线又朝城走。现在的代码从离线直接回到连上，没有这一步；要它，设备的连接得多报一个信号。",
+      enter: S({ link: "retrying", waited: true, wasDown: true, pending: 1, mine: [B(true), A(false)] }) },
+    { id: "back", name: "恢复", dur: 2500,
+      say: "虚线合成实线，城的窗亮回来。本机和城互相补齐，两粒像素对穿；停着的那一粒出发了。",
+      enter: S({ pending: 1, waited: true, catching: true, mine: [B(true), A(false)] }) },
+    { id: "resend", name: "补发", dur: 2800,
+      say: "没送的自己补发，不用人管。记录上的「未发送」已经换成「正在发送」。",
+      enter: S({ pending: 1, waited: true, mine: [B(true), A(false)] }) },
+    { id: "resent", name: "补发送达", dur: 2300,
+      say: "和平时送达一样：一圈涟漪，「已送达」。",
+      enter: S({ moment: "sent", mine: [B(false), A(false)] }), then: [[1250, { moment: null }]] },
+    { id: "calm2", name: "回到平常", dur: 2800,
+      say: "安静下来。发丝线，亮着的城徽。",
+      enter: S({ mine: [B(false), A(false)] }) },
+  ];
+  const EXTRAS = [
+    { id: "unreg", name: "身份未注册", say: "目录里没有这个人的身份，只有本人能处理。全套里唯一的红色：应用页上是城标旁一个独立的按钮，桌面上是城名下的红字，点了去重新注册。写的东西停在本机这头等。" },
+    { id: "reg", name: "正在重新注册身份", flag: "新句子", say: "设备正在把身份登记回目录。换掉了「正在 PLC 注册」。" },
+    { id: "fresh", name: "别的城有新消息", say: "这座城没什么要说，另一座城有新东西：一个陶土色圆点，不闪。" },
+    { id: "visitor", name: "参观", say: "在这座城只是参观。桌面城名旁一个小胶囊；应用页顶栏上不显示。" },
+    { id: "waiting", name: "待准入", say: "申请了入城在等，同时离线：胶囊在城名旁，状态在城名下。" },
+  ];
+  const player = $("#player"), stepsBox = $("#steps"), extrasBox = $("#extras");
+  const playBtn = $("#bt-play");
+  let idx = 0, playing = true, timers = [], current = BASE;
+  const clear = () => { timers.forEach(clearTimeout); timers = []; };
+  function fieldsOf(s, was) {
+    const m = markOf(s);
+    const f = [
+      ["link", s.link], ["syncing", s.first || s.catching ? "是" : "否"], ["first", s.first ? `${s.first.done}/${s.first.of}` : "无"], ["pending", String(s.pending)],
+      ["held", s.held ?? "无"], ["syncedAt", s.syncedAt ?? "无"],
+      ["词", m.word ? (m.word.tone === "dot" ? "圆点" : `「${m.word.text}」`) : "不说"], ["线", m.line ? m.line.flow : "发丝线"],
+    ];
+    const old = was ? fieldsOf(was).map(([, v]) => v) : undefined;
+    return f.map(([k, v], i) => [k, v, old ? old[i] !== v : false]);
+  }
+  function setState(s) {
+    const was = current;
+    current = s;
+    for (const v of live) v._draw(s);
+    $("#tell-fields").innerHTML = fieldsOf(s, was).map(([k, v, hot]) => `<span class="${hot ? "hot" : ""}">${k}: ${v}</span>`).join("");
+  }
+  function tell(name, say, flag) {
+    $("#tell-title").innerHTML = `${name}${flag ? ` <small>${flag}</small>` : ""}`;
+    $("#tell-text").textContent = say;
+  }
+  function marks() {
+    $$("button", stepsBox).forEach((b, i) => {
+      if (i === idx && extraOn === null) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+      b.classList.remove("run");
+    });
+    $$("button", extrasBox).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === extraOn)));
+    player.classList.toggle("paused", !playing);
+    $(".telling").setAttribute("aria-live", playing ? "off" : "polite");   // 自动播放时不一句句念
+    $("use", playBtn).setAttribute("href", playing ? "#b-pause" : "#b-play");
+    $("span", playBtn).textContent = playing ? "暂停" : "播放";
+  }
+  let extraOn = null;
+  function show(i, run) {
+    clear();
+    extraOn = null;
+    idx = (i + STEPS.length) % STEPS.length;
+    const st = STEPS[idx];
+    playing = run;
+    marks();
+    tell(st.name, st.say, st.flag);
+    setState(run ? st.enter : (st.still ?? st.enter));
+    if (!run) return;
+    const b = $$("button", stepsBox)[idx];
+    b.style.setProperty("--dur", `${st.dur}ms`);
+    void b.offsetWidth;
+    b.classList.add("run");
+    for (const [ms, patch] of st.then ?? []) timers.push(setTimeout(() => setState({ ...current, ...patch }), ms));
+    timers.push(setTimeout(() => show(idx + 1, true), st.dur));
+  }
+  function showExtra(id) {
+    clear();
+    playing = false;
+    extraOn = id;
+    const x = EXTRAS.find((e) => e.id === id);
+    marks();
+    tell(x.name, x.say, x.flag);
+    setState(STATES[id]);
+  }
+  STEPS.forEach((st, i) => {
+    const li = el(`<li><button type="button">${st.name}</button></li>`);
+    $("button", li).addEventListener("click", () => show(i, false));
+    stepsBox.append(li);
+  });
+  for (const x of EXTRAS) {
+    const b = el(`<button type="button" data-id="${x.id}" aria-pressed="false">${x.name}</button>`);
+    b.addEventListener("click", () => showExtra(x.id));
+    extrasBox.append(b);
+  }
+  playBtn.addEventListener("click", () => (playing ? show(idx, false) : show(extraOn === null ? idx : 0, true)));
+  $("#bt-prev").addEventListener("click", () => show(idx - 1, false));
+  $("#bt-next").addEventListener("click", () => show(idx + 1, false));
+  $("#bt-replay").addEventListener("click", () => show(0, true));
+
+  // ------------------------------------------------------------ 页头的开关
+  const press = (attr, value) => $$(`[${attr}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute(attr) === value)));
+  function setTheme(t) { root.dataset.theme = t; press("data-set-theme", t); }
+  function setRm(on) { root.classList.toggle("rm", on); press("data-set-rm", on ? "1" : "0"); }
+  function setRoad(on) { root.classList.toggle("no-road", !on); press("data-set-road", on ? "1" : "0"); }
+  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.setTheme)));
+  $$("[data-set-rm]").forEach((b) => b.addEventListener("click", () => setRm(b.dataset.setRm === "1")));
+  $$("[data-set-road]").forEach((b) => b.addEventListener("click", () => setRoad(b.dataset.setRoad === "1")));
+  const dark = matchMedia("(prefers-color-scheme: dark)"), calm = matchMedia("(prefers-reduced-motion: reduce)");
+  setTheme(Q.get("theme") ?? (dark.matches ? "dark" : "light"));
+  setRm(Q.has("rm") ? Q.get("rm") === "1" : calm.matches);
+  setRoad(Q.get("road") !== "0");
+
+  // ------------------------------------------------------------ 机身按宽度缩放
+  for (const f of $$(".fit")) {
+    const inner = f.firstElementChild, box = document.createElement("div");
+    box.className = "fit-box";
+    f.append(box);
+    box.append(inner);
+  }
+  function fit() {
+    for (const f of $$(".fit")) {
+      const box = f.firstElementChild, inner = box.firstElementChild;
+      const w = Number(f.dataset.w), min = Number(f.dataset.min ?? 0.2);
+      const room = f.clientWidth;
+      if (room === 0) continue;
+      const k = Math.max(min, Math.min(1, room / w));
+      inner.style.transform = k === 1 ? "" : `scale(${k})`;
+      box.style.width = `${Math.round(w * k)}px`;
+      box.style.height = `${Math.round(inner.offsetHeight * k)}px`;
+      const scrolls = w * k > room + 1;
+      // 窄屏上电脑的画面要横着滑：应用页先停在右端（城的标记在那），桌面停在中间（城名按钮在那）
+      if (scrolls && !f.classList.contains("scrolls")) {
+        requestAnimationFrame(() => { f.scrollLeft = (f.scrollWidth - f.clientWidth) * (inner.dataset.view === "desk" ? 0.5 : 1); });
+      }
+      f.classList.toggle("scrolls", scrolls);
+    }
+  }
+  fit();
+  new ResizeObserver(() => requestAnimationFrame(fit)).observe(document.body);
+
+  // ------------------------------------------------------------ 开场：?step=off&play=0、?extra=unreg 用来核对
+  const startAt = STEPS.findIndex((st) => st.id === Q.get("step"));
+  if (Q.has("extra") && EXTRAS.some((e) => e.id === Q.get("extra"))) showExtra(Q.get("extra"));
+  else show(Math.max(0, startAt), Q.get("play") !== "0");
+})();
+</script>
+</body>
+</html>
