@@ -68,11 +68,17 @@
 #desk .top .me-slot {
   display: flex;
   flex: none;
-  width: 44px;
+  justify-content: flex-end;
+  min-width: 44px;
 }
 /* With no city's part in the top (ui-city away), the person still stands at its end. */
 #desk .top:not(:has(.city-btn)) .me-slot {
   margin-inline-start: auto;
+}
+/* 登录 at the top's end, for someone with no identity on this device: the parts library's button, as tall as the
+   person's mark would be, so the city's line does not move when they sign in. */
+#desk .login-btn {
+  height: 44px;
 }
 /* The person's mark at the top's end, which opens the sheet about them. */
 #desk .me-btn {

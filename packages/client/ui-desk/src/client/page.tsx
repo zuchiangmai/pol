@@ -1,6 +1,8 @@
 // The desktop at "/": at the top, the city's button in the middle, ui-city's
 // Component Factory city.button (nothing while ui-city is away), and at the
-// end the person's mark, which opens the sheet about them (ui-identity's);
+// end the person's mark, which opens the sheet about them (ui-identity's), or,
+// with no identity on this device, 登录, which takes them to ui-identity's
+// 登录 while that row is up (owner 2026-11-21);
 // a tile for the passport, one for each app installed and running that has a
 // tile for this person, and 添加应用, which opens the workshop; under them
 // what apps published by others draw into home.apps, for someone signed in.
@@ -20,6 +22,7 @@
 
 import type { AppEntry, MainProps, Source, SourceHook } from "@pol/ui";
 import { TreeView } from "@pol/ui/tree";
+import { Button } from "@pol/ui-kit/button";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import type { Look, Looks, Widget } from "../desk.ts";
@@ -38,13 +41,20 @@ export interface DeskFace {
     readonly looks: Source<Looks>;
     /** What apps published by others draw into home.apps (desk.ts widgetsOf). */
     readonly widgets: Source<readonly Widget[]>;
+    /** Whether ui-identity's row is up, whose 登录 the desktop's button leads to (index.ts). */
+    readonly canLogin: Source<boolean>;
   };
-  /** The words of V0.2's shared domain (os), the passport's and 设置's (hall), which the desktop says as V0.2 said them. */
-  readonly words: { readonly os: Say; readonly passport: Say; readonly hall: Say };
+  /**
+   * The words of V0.2's shared domain (os), the passport's and 设置's (hall), which the desktop says as V0.2 said them,
+   * and the kernel's (登录, as ui-identity's page is called).
+   */
+  readonly words: { readonly os: Say; readonly passport: Say; readonly hall: Say; readonly kernel: Say };
   /** Opens an installed app's page, at its address on this device. */
   readonly openApp: (id: string) => void;
   /** Opens the sheet about the person on this device (ui-identity's). */
   readonly openMe: () => void;
+  /** With no identity on this device: 登录 (ui-identity's page). */
+  readonly login: () => void;
   /** Told what a callback of an app's tree throws. */
   readonly report: (err: unknown) => void;
   /** Once a callback of an app's tree has finished: the trees are drawn again. */
@@ -62,15 +72,18 @@ export function DeskPage({
   useTile,
   useLooks,
   useWidgets,
+  useCanLogin,
   go,
   openApp,
   openMe,
+  login,
   report,
   after,
   words,
   t,
 }: DeskProps): ReactNode {
   const me = useMe((value) => value.did);
+  const canLogin = useCanLogin((up) => up);
   return (
     <div id="desk">
       <header className="top">
@@ -80,6 +93,10 @@ export function DeskPage({
             <button className="me-btn" title={words.hall("身份")} aria-label={words.hall("身份")} type="button" onClick={openMe}>
               <Sigil value={me} size={44} />
             </button>
+          ) : canLogin ? (
+            <Button className="login-btn" onClick={login}>
+              {words.kernel("登录")}
+            </Button>
           ) : null}
         </div>
       </header>

@@ -9,6 +9,7 @@
 // What touches the browser is here, not in a component: the page's address,
 // against which an app's tree is checked.
 
+import { cell } from "@pol/app-kit/source";
 import type { AppsService, KeyService } from "@pol/device";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
@@ -21,9 +22,10 @@ export const inject = ["slots", "layout", "views", "locale"];
 /** The desktop's key in `main`: a page of the shell's own. */
 export const DESK = "shell.home";
 
-/** What the row asks of ui-identity's service: the sheet about the person. */
+/** What the row asks of ui-identity's service: the sheet about the person, and 登录 for someone with no identity here. */
 interface IdentityNow {
   openMe(): void;
+  login(): void;
 }
 
 export function apply(ctx: Context): void {
@@ -41,14 +43,29 @@ export function apply(ctx: Context): void {
   ctx.effect(() => layout.panelInfo.subscribe(widgets.read), "ui-desk.widgets");
   ctx.on("keys/loaded", widgets.read);
 
+  // 登录 leads to ui-identity's page: the button is there while that row is, and goes with it.
+  const canLogin = cell(false);
+  ctx.inject(["uiIdentity"], (identity) => {
+    identity.effect(() => {
+      canLogin.set(true);
+      return () => canLogin.set(false);
+    }, "ui-desk.login");
+  });
+
   const face: DeskFace = {
-    hooks: { looks: looksOf(ctx), widgets: widgets.source },
-    words: { os: ctx.locale.bind("os") as Say, passport: ctx.locale.bind("passport") as Say, hall: ctx.locale.bind("hall") as Say },
+    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin },
+    words: {
+      os: ctx.locale.bind("os") as Say,
+      passport: ctx.locale.bind("passport") as Say,
+      hall: ctx.locale.bind("hall") as Say,
+      kernel: ctx.locale.bind("kernel") as Say,
+    },
     openApp: (id) => {
       const app = (ctx.get("apps") as AppsService | undefined)?.installed(id);
       if (app) layout.go(layout.appBase(app));
     },
     openMe: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.openMe(),
+    login: () => (ctx.get("uiIdentity") as IdentityNow | undefined)?.login(),
     report: (err) => ctx.logger(HOME_APPS).warn(err),
     after: widgets.after,
   };

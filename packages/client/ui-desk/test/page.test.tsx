@@ -61,6 +61,8 @@ interface Setup {
   readonly go?: (address: string) => void;
   readonly openApp?: (id: string) => void;
   readonly openMe?: () => void;
+  readonly login?: () => void;
+  readonly canLogin?: boolean;
 }
 
 async function draw(setup: Setup = {}): Promise<HTMLElement> {
@@ -83,9 +85,11 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         sub=""
         useLooks={hookOf(LOOKS)}
         useWidgets={hookOf(setup.widgets ?? [])}
-        words={{ os: domain("os"), passport: domain("passport"), hall: domain("hall") }}
+        useCanLogin={hookOf(setup.canLogin ?? true)}
+        words={{ os: domain("os"), passport: domain("passport"), hall: domain("hall"), kernel: domain("kernel") }}
         openApp={setup.openApp ?? (() => {})}
         openMe={setup.openMe ?? (() => {})}
+        login={setup.login ?? (() => {})}
         report={() => {}}
         after={() => {}}
         t={domain("pol-shell")}
@@ -147,7 +151,7 @@ test("the tiles open the passport, the app's page and the workshop", async () =>
   expect(box.querySelector(".tile.add")?.getAttribute("title")).toBe("在工坊里装应用");
 });
 
-test("the city's button stands in the top; someone signed in has their mark, which opens their sheet, and what apps draw", async () => {
+test("the city's button stands in the top; someone signed in has their mark, which opens their sheet, and what apps draw; someone with no identity has 登录", async () => {
   const widgets: Widget[] = [{ key: "weather#0", plugin: "weather", view: v("p", { class: "weather" }, "晴") }];
   const openMe = vi.fn();
   const box = await draw({ widgets, openMe });
@@ -162,7 +166,21 @@ test("the city's button stands in the top; someone signed in has their mark, whi
   act(() => root?.unmount());
   root = undefined;
   document.body.replaceChildren();
-  const visitor = await draw({ me: undefined, widgets });
+  const login = vi.fn();
+  const visitor = await draw({ me: undefined, widgets, login });
   expect(visitor.querySelector("#desk .widgets")).toBeNull();
-  expect(visitor.querySelector(".me-slot")?.childElementCount).toBe(0);
+  expect(visitor.querySelector(".me-btn")).toBeNull();
+  const button = visitor.querySelector<HTMLButtonElement>(".me-slot > button.login-btn") as HTMLButtonElement;
+  expect(button.textContent).toBe("登录");
+  expect(button.type).toBe("button");
+  await act(async () => button.click());
+  expect(login).toHaveBeenCalledTimes(1);
+  expect(openMe).toHaveBeenCalledTimes(1);
+
+  // Without ui-identity's row there is no 登录 to go to, and no button.
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  const alone = await draw({ me: undefined, canLogin: false });
+  expect(alone.querySelector(".me-slot")?.childElementCount).toBe(0);
 });

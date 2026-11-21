@@ -79,6 +79,9 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
       });
     }
   }
+  // ui-identity's row, whose 登录 the visitor's desktop leads to: only what the desktop asks of it.
+  root.provide("uiIdentity");
+  root.set("uiIdentity", { openMe: () => {}, login: () => {} });
   await root.plugin(desk);
   root.layout.go("/");
   const page = (): HTMLElement | null => frame.box.querySelector('.pol-page > [data-slot="main"]');
@@ -95,7 +98,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "no-apps": () => screen({ apps: [] }),
   // What apps published by others draw into home.apps, under the tiles.
   widgets: () => screen({ apps: data.APPS.slice(0, 1), widgets: true }),
-  // No identity here: the visitor's desktop.
+  // No identity here: the visitor's desktop, with 登录 at the top's end.
   visitor: () => screen({ me: false }),
 };
 

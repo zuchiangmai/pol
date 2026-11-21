@@ -210,6 +210,14 @@ export class UiIdentityService extends Service {
     globalThis.location?.reload();
   }
 
+  /**
+   * Takes someone with no identity on this device to 登录 (/receive), whose foot has 新建身份 too: the desktop's
+   * button at the end of its top while no one is here (owner 2026-11-21, 「右上角的登录按钮」).
+   */
+  login(): void {
+    this.ctx.layout.go("/receive");
+  }
+
   /** Opens 「我」's sheet (the desktop's avatar). */
   openMe(): void {
     this.m.me.set(true);
