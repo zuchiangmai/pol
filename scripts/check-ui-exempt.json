@@ -21,23 +21,8 @@
     "was": ["packages/ui/src/service.ts", "packages/ui/src/views/types.ts"]
   },
   {
-    "file": "packages/ui/src/v02/lib/ui.js",
-    "rule": "sheet-html",
-    "why": "健康：v02/lib/ui.js 只剩健康用的 scan（扫码的纸拼成 HTML，经它拿到的 os.sheet 打开）和 writeClip；负责人 2026-11-20「健康（1.6 萬行），先不動」，随健康的旧视图（legacy-health）删"
-  },
-  {
-    "file": "packages/ui/src/views/health/",
-    "rule": "dangerous-html",
-    "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"
-  },
-  {
     "file": "packages/ui/src/views/health/",
     "rule": "imperative-dom",
-    "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"
-  },
-  {
-    "file": "packages/ui/src/views/health/",
-    "rule": "old-tick",
     "why": "健康：负责人 2026-11-20「健康（1.6 萬行），先不动」，什么时候迁等负责人说"
   },
   {

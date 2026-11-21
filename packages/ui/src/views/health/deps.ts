@@ -98,7 +98,6 @@ export async function createDeps(
   const account = createAccount({ scratch: partitioned(scratch, `p:${me}`), box });
   const os: ViewOs = {
     me: () => ({ id: me, name }),
-    didOf: async () => null,
     detach: (type, body) => account.detach(type, body ?? {}),
     box,
     scratch,

@@ -6,7 +6,7 @@ import { domain } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import type { Deps } from "./deps.ts";
 import type { Fail, Join, Received } from "./link-flow.ts";
-import { Banner, TopBar } from "./parts.tsx";
+import { Banner, QrBox, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -73,8 +73,7 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
       {st.s === "starting" ? <p className="h-note">{t("正在准备…")}</p> : null}
       {st.s === "showing" ? (
         <>
-          {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the QR code's SVG, drawn on this device from a one-time code */}
-          <div className="h-qr" role="img" aria-label={t("连接码")} dangerouslySetInnerHTML={{ __html: st.svg }} />
+          <QrBox svg={st.svg} label={t("连接码")} />
           <Banner>{t("在旧手机上打开健康 → 更多 → 连接新设备，扫这个码")}</Banner>
           <p className="h-note">{t("正在等待旧手机…")}</p>
         </>

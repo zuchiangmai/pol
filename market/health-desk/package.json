@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health-desk",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "type": "module",
   "description": "健康服务台: a lab's staff take in customers by their identity code and keep visit notes on this device.",

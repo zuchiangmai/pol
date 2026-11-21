@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.126 — 2026-11-21
+
+- 健康照前端质量标准修了几处：二维码和返回桌面的箭头画成 React 元素，不再用 `dangerouslySetInnerHTML`（`QrBox`、`@pol/ui-kit/chevron`）；个人资料页的本地钩子改名，不再叫 `useFacts`；`v02/lib/ui.js` 删掉经 `os.sheet` 的 `scan`（健康用自己的扫码纸）；删掉没有使用方的 V0.2 收件钥匙实现 `createKeyStore` 和 `didOf`。豁免表随之删掉健康的 `dangerous-html`、`old-tick` 和 `ui.js` 的 `sheet-html` 三条。
+
 ## 0.1.125 — 2026-11-21
 
 - 健康：跟上健康后端协议的新版本。请求由健康账户签成 JWS（`lib/account.ts`，AMK 按 pol 身份分区存在健康的草稿区）；身份码的 UID 是账户号，收件钥匙从 AMK 派生；手工录入的结果只认后端的附签（内建公钥，`VITE_HEALTH_ATT_KEY` 可改）。新增「更多 → 其他设备」：连接新设备 / 连接已有设备（扫码交接账户，两边核对核对码）。去掉「去授权」；没有身份时说「请先登录你的身份」。扫码纸改用健康自己的 Sheet（`scan-sheet.tsx`，相机或粘贴）：原来靠外壳的 `os.sheet`，外壳已经没有它，「检测室 → 扫设备码」一点就报错。新句子配了英文，繁体包重新生成。

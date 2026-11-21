@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { domain } from "../../v02/lib/i18n.js";
 import { Button } from "../../v02/ui/button";
 import type { Deps } from "./deps.ts";
-import { Banner, TopBar } from "./parts.tsx";
+import { Banner, QrBox, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -53,8 +53,7 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
       ) : null}
       {st.s === "ok" ? (
         <>
-          {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the QR code's SVG, drawn on this device from the person's own code */}
-          <div className="h-qr" role="img" aria-label={t("身份码")} dangerouslySetInnerHTML={{ __html: st.svg }} />
+          <QrBox svg={st.svg} label={t("身份码")} />
           <Banner tone="ok">{t("已就绪，可出示给服务人员")}</Banner>
         </>
       ) : null}

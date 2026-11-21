@@ -39,7 +39,7 @@ interface Facts {
 }
 
 /** 读个人资料和最新的身高、体重。库打不开时身高体重空着 */
-function useFacts(deps: Deps): [Facts | null, () => Promise<void>] {
+function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
   const [f, setF] = useState<Facts | null>(null);
   const load = useCallback(async () => {
     const p = await deps.profile.get();
@@ -74,7 +74,7 @@ const cm = (v: number) => `${fmt.number(v, { maximumFractionDigits: 1 })} cm`;
 
 /** 「更多」里的「个人资料」一行：右边是摘要（年龄 · 性别 · 身高），点了进「个人档案」 */
 export function AboutRow({ deps }: { deps: Deps }) {
-  const [f] = useFacts(deps);
+  const [f] = useProfileFacts(deps);
   const parts = f
     ? [f.p.birth ? t("{n, number} 岁", { n: ageOf(f.p.birth, deps.now()) }) : null, sexLabel(f.p.gender), f.height !== null ? cm(f.height) : null].filter(
         (x): x is string => !!x,
@@ -94,7 +94,7 @@ type Field = "sex" | "birth" | "height" | "weight";
 
 /** 「我的档案」：一行一项，点一行弹出纸来改 */
 export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
-  const [f, reload] = useFacts(deps);
+  const [f, reload] = useProfileFacts(deps);
   const [open, setOpen] = useState<Field | null>(null);
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");

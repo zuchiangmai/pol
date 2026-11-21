@@ -1,7 +1,8 @@
 /* 各页共用的小零件：顶栏、横幅、底部标签、指标搜索。界面文字用 t()，原文是简体，不拼接。 */
+
+import { Chevron } from "@pol/ui-kit/chevron";
 import { ChevronLeft, ChevronRight, CirclePlus, Ellipsis, LayoutDashboard, QrCode } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { CHEVRON } from "../../v02/lib/frame.js";
 import { domain } from "../../v02/lib/i18n.js";
 import { AlertDialog, type AlertDialogProps } from "../../v02/ui/alert-dialog";
 import { Button } from "../../v02/ui/button";
@@ -28,8 +29,9 @@ export function TopBar({ title, sub, back, right, onBack }: { title: string; sub
   return (
     <header className="h-top">
       {back === "desk" ? (
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: V0.2's chevron icon, a constant SVG (lib/frame.js)
-        <button type="button" className="home" data-home aria-label={t("返回桌面")} dangerouslySetInnerHTML={{ __html: CHEVRON }} />
+        <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+          <Chevron />
+        </button>
       ) : back === "page" ? (
         <Button variant="ghost" className="h-back" aria-label={t("返回")} onClick={onBack}>
           <ChevronLeft />
@@ -229,5 +231,25 @@ export function UnitChoice({ units, value, onChange, label }: { units: string[];
         </Button>
       ))}
     </fieldset>
+  );
+}
+
+/* V0.2's QR (lib/ui.js qr) is SVG text of a fixed form: its size, its ground and its modules are read out of it and
+   drawn as React elements, so no HTML string reaches the page. Anything else draws nothing. */
+const QR_SVG =
+  /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 (\d+) \1" shape-rendering="crispEdges"><path fill="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]+)"\/><path stroke="(#[0-9A-Fa-f]{6})" d="([MmHhVvZz0-9. ]*)"\/><\/svg>\s*$/;
+
+/** A QR code from V0.2's SVG text (deps.qr), drawn as React elements in a box of `className`. */
+export function QrBox({ svg, label, className = "h-qr" }: { svg: string; label: string; className?: string }) {
+  const m = QR_SVG.exec(svg);
+  return (
+    <div className={className} role="img" aria-label={label}>
+      {m ? (
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${m[1]} ${m[1]}`} shapeRendering="crispEdges" aria-hidden="true">
+          <path fill={m[2]} d={m[3]} />
+          <path stroke={m[4]} d={m[5]} />
+        </svg>
+      ) : null}
+    </div>
   );
 }
