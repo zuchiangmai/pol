@@ -224,6 +224,20 @@ test("a page's addresses go with the plugin that registered them: the address th
   expect(ctx.layout.pages().map((p) => p.key)).not.toContain("zz");
 });
 
+test("the longest prefix answers an address, whichever page registered first", async () => {
+  const { ctx } = await start("/zz-test/log/one");
+  await ctx.plugin(pages({ key: "outer", prefixes: ["/zz-test/"] }));
+  expect(where(ctx)).toMatchObject({ activePanelId: "outer", rest: "log/one" });
+  const inner = ctx.plugin(pages({ key: "inner", prefixes: ["/zz-test/log/"] }));
+  await inner;
+  expect(where(ctx)).toMatchObject({ activePanelId: "inner", rest: "one" });
+  ctx.layout.go("/zz-test/else");
+  expect(where(ctx)).toMatchObject({ activePanelId: "outer", rest: "else" });
+  await inner.dispose();
+  ctx.layout.go("/zz-test/log/two");
+  expect(where(ctx)).toMatchObject({ activePanelId: "outer", rest: "log/two" });
+});
+
 test("the names a page's addresses take are reserved: an app of that name is at its ID", async () => {
   const { ctx } = await start("/");
   const app = { id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "zz-test", publisher: "did:zu:someone", byDefault: false };

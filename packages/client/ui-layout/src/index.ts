@@ -32,7 +32,7 @@ import { type Address, type AppAt, appAt, appBase, appTitle, type Lead, leadOf }
 import { arriving, back, cameFrom, leaving } from "./back.ts";
 import type { Missing, PanelInfo } from "./panel.ts";
 import { pathIn, pathOut } from "./place.ts";
-import { keepsInShell, legacyPath, pageFor, scrollOf } from "./routes.ts";
+import { keepsInShell, legacyPath, longestPrefix, pageFor, scrollOf } from "./routes.ts";
 import { type Said, type Sayer, sayer } from "./said.ts";
 import { VERSION } from "./version.ts";
 
@@ -405,7 +405,7 @@ export class LayoutService extends Service {
     return (this.ctx.get("apps") as AppsService | undefined)?.list();
   }
 
-  /** The page a path is: a registered page's exact address, else an installed app's, else a registered prefix. */
+  /** The page a path is: a registered page's exact address, else an installed app's, else the longest registered prefix. */
   private match(path: string): { readonly key: string; readonly app: AppAt | null; readonly rest: string } | undefined {
     const { m } = this;
     const exact: Record<string, PageSpec> = {};
@@ -416,7 +416,7 @@ export class LayoutService extends Service {
     const app = apps && appAt(path, apps, (name) => this.reserved(name));
     if (app) return { key: app.app.name, app: app.app, rest: app.rest };
     const prefixed = m.pages.flatMap((page) => (page.prefixes ?? []).map((prefix) => [prefix, page] as const));
-    const found = prefixed.find(([prefix]) => path.startsWith(prefix));
+    const found = longestPrefix(path, prefixed);
     return found && { key: found[1].key, app: null, rest: path.slice(found[0].length) };
   }
 

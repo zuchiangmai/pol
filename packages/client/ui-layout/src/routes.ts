@@ -29,12 +29,25 @@ export function keepsInShell(
   return !SERVED.some((prefix) => href.pathname.startsWith(prefix));
 }
 
-/** Which page draws a path: an exact route, else the first prefix it starts with, else the desktop. */
+/** Which page draws a path: an exact route, else the longest prefix it starts with, else the fallback. */
 export function pageFor<P>(path: string, exact: Readonly<Record<string, P>>, prefixed: readonly (readonly [string, P])[], fallback: P): P {
   if (Object.hasOwn(exact, path)) return exact[path] as P;
   const trimmed = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
   if (Object.hasOwn(exact, trimmed)) return exact[trimmed] as P;
-  return prefixed.find(([prefix]) => path.startsWith(prefix))?.[1] ?? fallback;
+  return longestPrefix(path, prefixed)?.[1] ?? fallback;
+}
+
+/**
+ * The longest of the prefixes that `path` starts with, and what it leads to; undefined when none does. Which one
+ * answers does not depend on the order the prefixes came in: /settings/log/ answers before /settings/ whichever page
+ * registered first.
+ */
+export function longestPrefix<P>(path: string, prefixed: readonly (readonly [string, P])[]): readonly [string, P] | undefined {
+  let best: readonly [string, P] | undefined;
+  for (const entry of prefixed) {
+    if (path.startsWith(entry[0]) && (best === undefined || entry[0].length > best[0].length)) best = entry;
+  }
+  return best;
 }
 
 /** A page of the shell: how it is drawn, and its name for the tab and for screen readers (undefined: the city's own name). */

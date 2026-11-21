@@ -16,7 +16,7 @@ test("an old #/ address is the same page at its path", () => {
   expect(legacyPath("#section")).toBeUndefined();
 });
 
-test("a path is drawn by its exact page, else by the first prefix, else by the desktop", () => {
+test("a path is drawn by its exact page, else by the longest prefix, else by the desktop", () => {
   const exact = { "/": "home", "/push": "push", "/workshop": "workshop" };
   const prefixed = [
     ["/workshop/", "workshop"],
@@ -33,6 +33,14 @@ test("a path is drawn by its exact page, else by the first prefix, else by the d
   expect(page("/nowhere")).toBe("home");
   // Inherited names are not routes.
   expect(page("/constructor")).toBe("home");
+  // The longest prefix answers, wherever it is in the list.
+  const nested = [
+    ["/settings/", "settings"],
+    ["/settings/log/", "log"],
+  ] as const;
+  expect(pageFor("/settings/log/abc", {}, nested, "home")).toBe("log");
+  expect(pageFor("/settings/log/abc", {}, [...nested].reverse(), "home")).toBe("log");
+  expect(pageFor("/settings/lang", {}, nested, "home")).toBe("settings");
 });
 
 test("a plain click on a link to a page of this origin stays in the shell", () => {
