@@ -1,4 +1,4 @@
-/* 访客页 /@名字[/页面]：一个人发布的园地，网站的名字、面包屑、一页、谁签的和哪天（V0.2 src/garden/read.js 的画法，read.css、themes.css 的样子）。
+/* 访客页 /@名字[/页面]：一个人发布的花园，网站的名字、面包屑、一页、谁签的和哪天（V0.2 src/garden/read.js 的画法，read.css、themes.css 的样子）。
    填在外壳的位置 shell.person 里，sub 是 /@ 后面的那一截：名字，然后是页面。主人是谁先问城的主机（open），网站读这台设备上的记录；
    图片、视频按 CID 经 useFile 取。主题落在这一页自己的框上，不落在整页的 body 上。 */
 import { type ReactNode, useEffect, useState } from "react";
@@ -22,7 +22,7 @@ export interface ReadProps {
   readonly t: T;
 }
 
-const GARDEN = (t: T): string => t("园地", { $ctx: "应用名：园地，一个人的网站" });
+const GARDEN = (t: T): string => t("花园", { $ctx: "应用名：花园，一个人的网站" });
 const CITY = (t: T): string => t("城", { $ctx: "访客页右上角的链接：回到这个应用（城）的首页" });
 
 export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
@@ -55,7 +55,7 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
   );
   if (!got) return none(t("打开中…"));
   if (got.error !== undefined) return none(t("无法连接"));
-  if (!got.owner) return none(t("未找到园地"));
+  if (!got.owner) return none(t("未找到花园"));
   if (got.upload) {
     // An uploaded site, in a frame: the host sandboxes every answer, the frame once more.
     const rest = String(sub || "")
@@ -85,7 +85,7 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
     );
   }
   const site = got.site;
-  if (!site) return none(t("此园地暂无内容"));
+  if (!site) return none(t("此花园暂无内容"));
   if (site.off)
     return (
       <div className="dr-read-page dr-read-frame">

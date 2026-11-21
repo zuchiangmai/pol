@@ -1,4 +1,4 @@
-/* 园地的编辑器。照 Notion：白纸、一栏、灰色的目录，左边悬着每一块的「+」和把手。
+/* 花园的编辑器。照 Notion：白纸、一栏、灰色的目录，左边悬着每一块的「+」和把手。
    配色、访客看到的样子、编辑器和访客页都有的块（图片、视频、子页面、代码、表格……）在 read.css，先加载那一份。
    只作用在 .dr 里面（和它弹出来的纸），不碰这座城别处的样子。 */
 .dr-frame { background: var(--dr-bg); color: var(--dr-ink); }
@@ -58,7 +58,7 @@
 .dr-confirm-label { flex: none; color: var(--dr-gray); }
 .dr-confirm-at > div { flex: 1; min-width: 0; }
 .dr-confirm-at p { margin: 0; }
-/* 发布的纸上的地址（V0.2 identity.css 的 .id-addr，名字归园地以后搬到这里）：框里右边一个勾（能用）或叉（不能用），为什么写在下面一行 */
+/* 发布的纸上的地址（V0.2 identity.css 的 .id-addr，名字归花园以后搬到这里）：框里右边一个勾（能用）或叉（不能用），为什么写在下面一行 */
 .id-addr { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 14px; }
 .id-addr-host { flex: none; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
 .id-addr-name { min-width: 0; overflow-wrap: anywhere; }
@@ -164,7 +164,7 @@
 /* 右下角的双栏键在宽的窗口里一直在，发布键给它让出地方（窄的窗口里打开应用时它自己让开） */
 @media (min-width: 861px) { .dr-pub { padding-right: 76px; } }
 
-/* 纸上：园地的地址；上传文件夹时挑地块的名字（<服务器>/@<我>/[地块]） */
+/* 纸上：花园的地址；上传文件夹时挑地块的名字（<服务器>/@<我>/[地块]） */
 .dr-url { margin: 6px 0 0; word-break: break-all; }
 .dr-handle { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .dr-handle span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
@@ -256,7 +256,7 @@
 .dr-phonebar button svg { width: 18px; height: 18px; }
 .dr-phonebar .dr-done { margin-left: auto; font-weight: 600; color: var(--dr-accent); }
 
-/* 纸上：园地的地址、历史、导出 */
+/* 纸上：花园的地址、历史、导出 */
 .dr-fold { margin-top: 14px; }
 .dr-fold summary { cursor: pointer; font-weight: 600; }
 .dr-fold .links { margin-top: 10px; }
@@ -276,7 +276,7 @@
 .dr-page[data-theme], .dr-page[data-font] { background: var(--dr-bg); color: var(--dr-ink); }
 .dr-page[data-theme] { container: garden / inline-size; }
 /* 主题也落在整个编辑器那一格（.dr-frame）：目录、顶栏、弹出的菜单和正文一个配色；名片里城里通用的输入框、挂在这一格里的纸（--ui-*）
-   也换成园地的颜色（没挑主题时是园地自己的纸色，不是城的） */
+   也换成花园的颜色（没挑主题时是花园自己的纸色，不是城的） */
 .dr-frame { --ui-bg: var(--dr-bg); --ui-raised: var(--dr-bg); --ui-ink: var(--dr-ink); --ui-muted: var(--dr-gray); --ui-line: var(--dr-rule);
   --ui-hover: var(--dr-hover); --ui-soft: var(--dr-hover); --ui-soft-ink: var(--dr-ink); --ui-accent: var(--dr-tint, var(--dr-accent)); --ui-focus: var(--dr-tint, var(--dr-accent)); }
 .dr-hrow { color: var(--dr-soft); }
@@ -286,7 +286,7 @@
 .dr-color { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dr-gray); }
 .dr-color input { width: 30px; height: 30px; padding: 0; border: 1px solid var(--dr-rule); border-radius: 6px; background: none; cursor: pointer; }
 
-/* ---------- 城里读一片园地：园地画在里面那一层（主题落在它上面、至少一屏高），外面是城的底色 ---------- */
+/* ---------- 城里读一片花园：花园画在里面那一层（主题落在它上面、至少一屏高），外面是城的底色 ---------- */
 .dr-reader { background: var(--bg); }
 .dr-reader > .dr-read-frame { min-height: 100%; }
 
@@ -296,7 +296,7 @@
 .dr-pick-q:focus { border-color: var(--dr-tint, var(--dr-accent)); }
 .dr-pick-none { margin: 6px 8px; font-size: 13px; color: var(--dr-gray); }
 
-/* 第一次打开园地：用编辑器做 / 上传做好的页面（#295） */
+/* 第一次打开花园：用编辑器做 / 上传做好的页面（#295） */
 .dr-choose { display: flex; flex-direction: column; justify-content: center; gap: 12px; max-width: 320px; margin: 0 auto; min-height: 60vh; }
 /* 自己上传的页面顶上的「更新」：按钮长得和旁边的链接一样 */
 button.dr-mine { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; cursor: pointer; }

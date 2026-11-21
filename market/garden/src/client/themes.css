@@ -1,11 +1,11 @@
-/* 园地的主题（名字、一句话、默认的颜色在 lib/themes.ts）。
-   版式按园地所在的那一框排，不按整个窗口：宽用容器单位（cqw），宽窄两排用 @container garden（.dr-read-frame 就是这个容器，read.css）；
+/* 花园的主题（名字、一句话、默认的颜色在 lib/themes.ts）。
+   版式按花园所在的那一框排，不按整个窗口：宽用容器单位（cqw），宽窄两排用 @container garden（.dr-read-frame 就是这个容器，read.css）；
    一屏多高用 --dr-vh、--dr-svh（访客页、城里读的时候就是窗口的 1vh、1svh）。
-   这样访客页、城里读、编辑器的预览，同一片园地在同样宽的框里排出来一样。data-theme 落在最外面那一层（访客页的 body、城里读的那一格、阅读副本的 body）。
+   这样访客页、城里读、编辑器的预览，同一片花园在同样宽的框里排出来一样。data-theme 落在最外面那一层（访客页的 body、城里读的那一格、阅读副本的 body）。
    每个主题只给三种颜色（--t-bg 底、--t-ink 字、--t-accent 强调）和字体（--t-head 标题、--t-body 正文），
    主人挑过的颜色是 --c-bg、--c-ink、--c-accent，盖过主题的；其余的灰、线、代码底都从这三种调出来，换了颜色也不会乱。
    版式各按各的：杂志分两栏、便当拼成格子、画廊把图铺成瀑布流、城邦像柱廊。下架的几套（#218）读出来换成城邦（lib/garden.js 的 cleanStyle）。
-   写了主题的园地不跟着系统的深色模式走：长什么样是主人挑的。 */
+   写了主题的花园不跟着系统的深色模式走：长什么样是主人挑的。 */
 
 [data-theme] {
   --dr-bg: var(--c-bg, var(--t-bg)); --dr-ink: var(--c-ink, var(--t-ink)); --dr-tint: var(--c-accent, var(--t-accent));

@@ -367,14 +367,14 @@ export function registerPages(ctx: Context): void {
     kit: true,
   });
 
-  // A resident's page, /@name or /@name/<page>: what an app here draws for that name (园地's reader), else garden's tree.
+  // A resident's page, /@name or /@name/<page>: what an app here draws for that name (花园's reader), else garden's tree.
   page({
     key: "shell.person",
     prefixes: ["/@"],
     title: (path) => `@${personAt(path.slice(2)).name}`,
     wide: true,
   });
-  // Whether an app reads residents' pages: something is registered in the place this page leaves for it (园地's reader).
+  // Whether an app reads residents' pages: something is registered in the place this page leaves for it (花园's reader).
   const readers = cell(false);
   const readersNow = (): void => readers.set(ctx.slots.entriesOfSlot("shell.person").length > 0);
   ctx.effect(() => ctx.slots.subscribe("shell.person", readersNow), "ui.pages.readers");

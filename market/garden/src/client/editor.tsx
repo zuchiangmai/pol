@@ -1,4 +1,4 @@
-/* 园地的编辑器：我的网站，照 Notion 写（/garden/edit、/garden/p/<页面>）。左边目录（能拖），右边一页：封面、标题、一块块正文。
+/* 花园的编辑器：我的网站，照 Notion 写（/garden/edit、/garden/p/<页面>）。左边目录（能拖），右边一页：封面、标题、一块块正文。
    每一块文字是一个可编辑的元素，DOM 不受 React 管（打字时光标不跳，lib/caret.ts），改动读回成 run 存进草稿；
    从外面换了内容（撤销、斜杠菜单、快捷方式）才整块重写。Esc 选中整块，Shift+上下多选几块，一起删、挪、复制。
    对正文的改动是 lib/blocks.ts 里的纯函数；草稿在模型里（change），这里只管画和打字。 */
@@ -447,7 +447,7 @@ export function Editor({
         }
         if (mod && (k === "c" || k === "x")) {
           e.preventDefault();
-          /* 字（别处贴得进去）和带着这几块原样数据的 HTML（贴回园地照原样还原，贴到别的编辑器按段落、标题、列表分开） */
+          /* 字（别处贴得进去）和带着这几块原样数据的 HTML（贴回花园照原样还原，贴到别的编辑器按段落、标题、列表分开） */
           const list = ids.map((id) => bs[at(id)]).filter((b): b is Block => b !== undefined);
           const draft = face.draftNow();
           const text = D.blocksText(list, (pid) => nameOf(draft, pid, t));
@@ -551,7 +551,7 @@ export function Editor({
               <Menu />
             </button>
             {/* 面包屑只列自己的页面，返回桌面的按钮在左上。 */}
-            <nav className="dr-crumbs" aria-label={t("位置", { $ctx: "园地编辑器顶上的面包屑" })}>
+            <nav className="dr-crumbs" aria-label={t("位置", { $ctx: "花园编辑器顶上的面包屑" })}>
               {path.map((id, i) => (
                 <Fragment key={id}>
                   {i ? <span className="dr-slash">/</span> : null}
@@ -655,7 +655,7 @@ export function Editor({
             ) : null}
             {pageId === d.root && d.meta?.converted ? (
               <p className="dr-card-hint" role="note">
-                {t("已从旧版园地转换，请检查后发布", {
+                {t("已从旧版花园转换，请检查后发布", {
                   $note: "用旧的四步建站发布过的人：旧内容已经转成名片和正文放进草稿，发布以后这句话就没了",
                 })}
               </p>
@@ -1408,7 +1408,7 @@ function TextBlock({
       return;
     }
     /* 网页上复制的带着结构（段落、标题、列表），照它分块；只有纯文字就按段落重排（PDF 折的行接回去）。
-       从园地编辑器复制来的几块照原样还原（指着已经不在的页面的子页面链接不要） */
+       从花园编辑器复制来的几块照原样还原（指着已经不在的页面的子页面链接不要） */
     const html = e.clipboardData.getData("text/html");
     const got = pastedBlocks(html);
     const fromHtml = ownBlocks(html) ? got.filter((x) => x.type !== "pageLink" || D.pageOf(face.draftNow(), P(x).pageId)) : got;

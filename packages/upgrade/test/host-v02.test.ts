@@ -65,7 +65,7 @@ beforeAll(async () => {
       join(dir, "prepared", `${owner}.json`),
       JSON.stringify({
         owner,
-        title: "预备的园地",
+        title: "预备的花园",
         html: "<p>你好</p>",
         site: { root: "home", pages: { home: { title: "欢迎", blocks: [{ type: "paragraph", content: [{ text: "你好" }] }] } } },
         ...more,

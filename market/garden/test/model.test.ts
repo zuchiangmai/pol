@@ -1,4 +1,4 @@
-// 园地's model (src/model.ts, site.ts): the draft kept on this device only,
+// 花园's model (src/model.ts, site.ts): the draft kept on this device only,
 // what is published read from the records, and publishing, which signs the
 // pages, the site's index and the card. The tests drive the model as the
 // interface plugin does: they read its sources and call its actions.
@@ -15,7 +15,7 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
 };
 
-/** The model 园地 handed the page, once its first reading is done. */
+/** The model 花园 handed the page, once its first reading is done. */
 const modelOf = async (device: TestDevice): Promise<GardenModel> => {
   await settle();
   return device.model<GardenModel>("garden");
@@ -415,7 +415,7 @@ test("a site the city keeps from V0.2 is read from the city's readings of the si
   const kept = viewOf(reader, `did:v02:${old}`);
   expect(kept.status).toBe("ok");
   expect(kept.site && !kept.site.off && kept.site.name).toBe("阿达");
-  // 园地 asks for the readings of the site's class in one query: no event's, no recording's.
+  // 花园 asks for the readings of the site's class in one query: no event's, no recording's.
   expect(readingsAsked(bob, CITY)).toEqual(["site/*"]);
 });
 
@@ -480,7 +480,7 @@ test("another device's publish is taken up by a draft that has not changed here"
     key: root,
     to: CITY,
     body: {
-      title: "园地",
+      title: "花园",
       text: "别处写的。",
       blocks: [{ id: "x1", type: "paragraph", content: [{ text: "别处写的。" }] }],
       pageTitle: "",
@@ -512,9 +512,9 @@ test("a person with no name in the city publishes nothing: the site's address is
   await model.takeName("ada");
   expect(gardenNow(model).handle).toBe("ada");
   expect(await model.publish()).toEqual({ status: "done" });
-  // With no name of their own on the card, the card says the name they took, never 园地.
+  // With no name of their own on the card, the card says the name they took, never 花园.
   expect(device.records("site/card")[0]?.body).toMatchObject({ name: "ada" });
-  expect(JSON.stringify(device.records())).not.toContain("园地");
+  expect(JSON.stringify(device.records())).not.toContain("花园");
 });
 
 test("while the city's host cannot be asked, the person's name is the one this device holds their record of: they still publish", async () => {

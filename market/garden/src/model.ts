@@ -1,4 +1,4 @@
-// What 园地's two sides share (packages/ui/README.md): the object layer
+// What 花园's two sides share (packages/ui/README.md): the object layer
 // (index.ts, site.ts) hands the page this model, and the interface plugin
 // (client/) draws it. Types only; neither side imports the other's code.
 //
@@ -15,7 +15,7 @@ import type { Source } from "@pol/app-kit";
 
 declare module "cordis" {
   interface Context {
-    /** 园地's model, provided by the door for the app (packages/device views.ts show). */
+    /** 花园's model, provided by the door for the app (packages/device views.ts show). */
     "model.garden": GardenModel;
   }
 }

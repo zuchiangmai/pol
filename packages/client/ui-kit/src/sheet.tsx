@@ -17,7 +17,7 @@ export type SheetProps = {
   error?: string;
   actions?: ReactNode;
   children?: ReactNode;
-  /* 纸挂在哪个元素里（默认 body）：挂进一个应用自己的那一格，纸就跟着那一格的配色（比如园地的主题） */
+  /* 纸挂在哪个元素里（默认 body）：挂进一个应用自己的那一格，纸就跟着那一格的配色（比如花园的主题） */
   container?: HTMLElement | null;
   /* 加在纸上的类名：应用自己定纸的宽度、手机上是不是整屏（比如档案馆的「添加素材」） */
   className?: string;

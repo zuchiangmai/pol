@@ -118,7 +118,7 @@ export const sameKey = (text, key) => !!key && keyIn(text) === key;
 export const keyStringBytes = (text) => unbase58(String(text || "").replace(/\s+/g, "").slice(KEY_PREFIX.length));
 /** @param {Uint8Array} bytes */
 export const keyStringOf = (bytes) => KEY_PREFIX + base58(bytes);
-/* person-os（园地的上游）的备份码：base58(0x96 0x01 ‖ 种子 ‖ SHA-256(0x96 0x01 ‖ 种子) 的前 4 字节)，52 个字，PC 开头。
+/* person-os（花园的上游）的备份码：base58(0x96 0x01 ‖ 种子 ‖ SHA-256(0x96 0x01 ‖ 种子) 的前 4 字节)，52 个字，PC 开头。
    种子一样就是同一个身份，认得出就换成我们的密钥串；不是这个形状给 null，照我们的密钥串去认。
    找回页会替只粘了后半段的人补上我们的前缀，所以前面带着它也认 */
 const PO_HEAD = Uint8Array.from([0x96, 0x01]);

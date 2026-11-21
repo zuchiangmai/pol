@@ -128,7 +128,7 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
   }
 
   /**
-   * The name on a person's own card in the city (site/card, key "card", as 园地 writes it); empty while they
+   * The name on a person's own card in the city (site/card, key "card", as 花园 writes it); empty while they
    * have none. The card a city keeps from someone's V0.2 identity is not read here.
    */
   async function nameOn(did: string): Promise<string> {

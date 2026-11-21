@@ -1,6 +1,6 @@
-// Draws 园地's page as its registration would, over the made-up data of
+// Draws 花园's page as its registration would, over the made-up data of
 // data.ts: the standard kit, the plugin's face with a model kept in memory and
-// made-up browser actions that say what they were asked, `t` for 园地's words.
+// made-up browser actions that say what they were asked, `t` for 花园's words.
 // For the screens and the page's tests; they pin the words to the source
 // (zh-Hans) and TZ to UTC.
 
@@ -147,7 +147,7 @@ export const kit = () =>
     useFile: (cid: string) => (cid ? data.fileUrl(cid) : undefined),
   });
 
-/** 园地's page at `sub`, as its registration draws it; what the test then does to it. */
+/** 花园's page at `sub`, as its registration draws it; what the test then does to it. */
 export async function page(
   sub: string,
   shape: Shape = {},

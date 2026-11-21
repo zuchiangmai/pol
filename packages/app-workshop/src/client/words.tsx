@@ -104,7 +104,7 @@ function partTitle(say: Say, id: string): string | undefined {
     case "data-health":
       return tW("健康数据", PLUGIN);
     case "garden":
-      return say("garden")("园地");
+      return say("garden")("花园");
     case "upgrade":
       return tW("升级", PLUGIN);
     default:
@@ -191,8 +191,8 @@ function pluginTitle(say: Say, title: string): string | undefined {
       return say("log")("日志");
     case "护照":
       return say("passport")("护照");
-    case "园地":
-      return say("garden")("园地");
+    case "花园":
+      return say("garden")("花园");
     case "工坊":
       return say("kiln")("工坊");
     case "出品":

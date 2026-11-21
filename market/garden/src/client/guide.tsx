@@ -1,6 +1,6 @@
-/* 园地的操作引导：只读界面的位置，箭头和虚框跟着目标走；引导时整页变暗、别处点不了，走完或跳过才放开。不代替用户点击、不签记录。
+/* 花园的操作引导：只读界面的位置，箭头和虚框跟着目标走；引导时整页变暗、别处点不了，走完或跳过才放开。不代替用户点击、不签记录。
    编辑器、上传的页面各一套：模型给还没走的几套（「editor upload」），走完一套 finish 那一套。它叠在页面上面（shell.overlay），
-   只在园地的页面开着时找目标。 */
+   只在花园的页面开着时找目标。 */
 
 import type { SourceHook } from "@pol/ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -13,7 +13,7 @@ export interface GuideFace {
   readonly hooks: {
     /** The parts of the tour still to be shown, space-separated. */
     readonly guide: { getSnapshot(): string; subscribe(listener: () => void): () => void };
-    /** How many of 园地's pages are on the screen now. */
+    /** How many of 花园's pages are on the screen now. */
     readonly page: { getSnapshot(): number; subscribe(listener: () => void): () => void };
   };
   finish(mode: GuideMode): Promise<void>;

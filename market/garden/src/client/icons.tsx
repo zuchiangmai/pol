@@ -1,7 +1,7 @@
-/* 园地的几个小图标（V0.2 的写法是 SVG 的字，这里是组件，画出来一样）。 */
+/* 花园的几个小图标（V0.2 的写法是 SVG 的字，这里是组件，画出来一样）。 */
 import type { ReactNode } from "react";
 
-/** The way back to the desktop, as 园地's bars draw it. */
+/** The way back to the desktop, as 花园's bars draw it. */
 export function Back(): ReactNode {
   return (
     <svg

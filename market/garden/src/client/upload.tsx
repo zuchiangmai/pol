@@ -1,5 +1,5 @@
 /* 上传网页那一份（/garden/upload）：最近上传的那一版的预览、重新上传；没上传过的显示上传工作区，和让 AI 一起做网页的提示词。
-   在园地里改不了，要改就再上传一版。城的主机现在还不收上传的网页：选好了点「发布」，说一句还不行（uploadSite）。 */
+   在花园里改不了，要改就再上传一版。城的主机现在还不收上传的网页：选好了点「发布」，说一句还不行（uploadSite）。 */
 import { fmt } from "@pol/ui/helpers";
 import { clockOpts } from "@pol/ui/words";
 import { Check, ChevronDown, Copy } from "lucide-react";
@@ -130,7 +130,7 @@ interface Picking {
   readonly err: string;
 }
 
-/* 上传工作区：拖进来或者选一个 HTML、一个文件夹；选好了说有几个文件，「发布」先问一句（发布园地？），再交给 uploadSite */
+/* 上传工作区：拖进来或者选一个 HTML、一个文件夹；选好了说有几个文件，「发布」先问一句（发布花园？），再交给 uploadSite */
 function Workspace({
   env,
   last,

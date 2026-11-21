@@ -1,5 +1,5 @@
-/* 园地的页面（/garden…）：按地址分。
-   - /garden：打开自己的园地。发布过的看对外展示的那一版（mine.tsx）；没发布、动过草稿的进编辑器；都没有的先挑用编辑器还是上传网页。
+/* 花园的页面（/garden…）：按地址分。
+   - /garden：打开自己的花园。发布过的看对外展示的那一版（mine.tsx）；没发布、动过草稿的进编辑器；都没有的先挑用编辑器还是上传网页。
    - /garden/edit、/garden/p/<页面>：编辑器（editor.tsx）。
    - /garden/upload：上传网页那一份（upload.tsx）。/garden/choose 挑一份，/garden/write 去编辑器。
    还不是这座城的居民的，先给一张纸去护照入住。新网站模板的几个字按看的人的语言交给模型（templateWords）。

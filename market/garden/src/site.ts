@@ -1,4 +1,4 @@
-// 园地's model (model.ts): the person's draft, kept with ctx.data on this
+// 花园's model (model.ts): the person's draft, kept with ctx.data on this
 // device only until they publish; what they and others published, read from
 // the records on this device and folded into a snapshot, so the page never
 // waits; and the actions. The compartment has no clock, no timer and no
@@ -491,7 +491,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         const site = versionOf(personOf(me()), me(), index);
         const home = site && !site.off ? site.pages[site.root] : undefined;
         const heading = home?.blocks.find((b) => b.type === "heading");
-        const title = site && !site.off ? home?.title || plain(heading?.content) || site.name || "园地" : "";
+        const title = site && !site.off ? home?.title || plain(heading?.content) || site.name || "花园" : "";
         return { id: index.cid, at: index.at, kind: "garden", off: index.body.off === true, title };
       })
       // Newest first; of two signed in the same millisecond, the later written.
@@ -544,7 +544,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const name = (draft.profile.name.trim() || plain(heading?.content).trim() || had?.name || handle()).slice(0, 40);
     const bio = (draft.profile.bio.trim() || had?.bio || "").slice(0, 400);
     const avatar = (draft.card.avatar ?? had?.avatar) as CardRecord["avatar"];
-    // What V0.2's card had besides is kept as it was: 园地 does not edit it yet.
+    // What V0.2's card had besides is kept as it was: 花园 does not edit it yet.
     const kept = {
       ...(had?.direction !== undefined ? { direction: had.direction } : {}),
       ...(had?.blocks !== undefined ? { blocks: had.blocks } : {}),

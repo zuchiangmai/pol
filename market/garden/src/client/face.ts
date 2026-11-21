@@ -1,4 +1,4 @@
-// What 园地's interface plugin (index.ts) hands its components: the model's
+// What 花园's interface plugin (index.ts) hands its components: the model's
 // sources as hooks and its actions, said in the person's words; and what
 // touches the browser, done in the plugin's apply (dsh's interface adapter):
 // files picked and read, pictures made small, metadata taken out of a file
@@ -26,7 +26,7 @@ export interface SvgNode {
   readonly kids: readonly SvgNode[];
 }
 
-/** What an imported file came to: the draft it holds, and what it held that 园地 could not take, by kind. */
+/** What an imported file came to: the draft it holds, and what it held that 花园 could not take, by kind. */
 export interface Imported {
   readonly draft: unknown;
   readonly skipped: readonly string[];
@@ -89,7 +89,7 @@ export interface GardenFace extends Actions {
 
   /** Copies text; rejects when the browser would not. */
   copy(text: string): Promise<void>;
-  /** Copies blocks: their words, and HTML other editors read (and 园地 reads back as they were). */
+  /** Copies blocks: their words, and HTML other editors read (and 花园 reads back as they were). */
   copyBlocks(text: string, html: string): Promise<void>;
   /** Saves `text` as a file named `name`. */
   download(name: string, text: string, type: string): void;
@@ -108,7 +108,7 @@ export interface GardenFace extends Actions {
   readonly host: string;
   /** Whether the keys are a Mac's (⌘, ⌥), for the shortcuts a menu shows. */
   readonly mac: boolean;
-  /** Says 园地's page is on the screen, until what it returns is called (the guided tour looks for its targets only then). */
+  /** Says 花园's page is on the screen, until what it returns is called (the guided tour looks for its targets only then). */
   arrive(): () => void;
 }
 

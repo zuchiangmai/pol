@@ -41,7 +41,7 @@ const site = {
   style: { theme: "paper" },
 };
 const write = (owner: string, more: Record<string, unknown>) =>
-  writeFileSync(join(dir, `${owner}.json`), JSON.stringify({ owner, title: "一个园地", html: "<p>你好</p>", site, ...more }));
+  writeFileSync(join(dir, `${owner}.json`), JSON.stringify({ owner, title: "一个花园", html: "<p>你好</p>", site, ...more }));
 const rev = (n: string) => n.repeat(64);
 
 /** A root site/tree of the person's own, with one file. */
@@ -124,9 +124,9 @@ test("a prepared garden V0.2 showed is the person's garden in the reading and wh
   // The city's reading: the prepared pages and index, standing for the publication.
   const reading = convert(corpus, { ...ctx, reading: true }).done;
   const freshSite = sites(reading, fresh.id);
-  // A home page with no title is called by the person's profile name; with none, 园地.
+  // A home page with no title is called by the person's profile name; with none, 花园.
   expect(freshSite.filter((c) => c.type === "site/page").map((p) => [p.key, p.body.title, p.body.home ?? false])).toEqual([
-    ["home", "园地", true],
+    ["home", "花园", true],
     ["work", "作品", false],
   ]);
   const index = freshSite.find((c) => c.type === "site/index");

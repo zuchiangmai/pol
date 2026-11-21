@@ -1,4 +1,4 @@
-// One set of made-up data for 园地's screens: a draft with every kind of
+// One set of made-up data for 花园's screens: a draft with every kind of
 // block, the same site published, and what the proof blocks show. The view
 // that came with pol and the page rewritten after DeepSeek Harness are drawn
 // over it, and held to the same HTML (screens/*.html).

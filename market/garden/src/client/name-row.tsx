@@ -1,5 +1,5 @@
-/* 发布园地的纸上的「地址」（V0.2 由身份往 garden.handle 那一格画短名那一行，画法和样子照搬）。
-   pol 的名字归园地（garden/name，先到先得，一人一个），网站就在 /@名字：有名字的人这一行只写地址；没有名字的人在这里取一个，
+/* 发布花园的纸上的「地址」（V0.2 由身份往 garden.handle 那一格画短名那一行，画法和样子照搬）。
+   pol 的名字归花园（garden/name，先到先得，一人一个），网站就在 /@名字：有名字的人这一行只写地址；没有名字的人在这里取一个，
    边打边查，能用的框里右边一个勾，不能用的一个叉、下面一句为什么。纸给两个钩子：valid(能不能发) 让它把「发布」按住，
    ready(取名的那一步) 让它点「发布」时先把名字取下来，取不下来就不发。 */
 import { SITE_NAME } from "@pol/app-kit";
@@ -31,14 +31,14 @@ const MARK: Readonly<Record<State, string>> = { "": "", ok: "✓", bad: "✕", b
 /** Why taking a name failed, in the person's words: the city's host said no, or could not be asked. */
 function whyNot(err: unknown, t: T): string {
   const word = err !== null && typeof err === "object" && "word" in err ? String((err as { word: unknown }).word) : "";
-  if (word === "deny") return t("这个名字已有人用", { $ctx: "园地的名字（网址 /@名字）已被别人取走" });
+  if (word === "deny") return t("这个名字已有人用", { $ctx: "花园的名字（网址 /@名字）已被别人取走" });
   if (word === "offline" || word === "timeout") return t("无法连接");
   return err instanceof Error ? err.message : String(err);
 }
 
 export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, changed }: NameRowProps): ReactNode {
-  const format = (): string => t("2 到 32 位：小写字母、数字和 -", { $ctx: "园地的名字（网址 /@名字）的写法" });
-  const taken = (): string => t("这个名字已有人用", { $ctx: "园地的名字（网址 /@名字）已被别人取走" });
+  const format = (): string => t("2 到 32 位：小写字母、数字和 -", { $ctx: "花园的名字（网址 /@名字）的写法" });
+  const taken = (): string => t("这个名字已有人用", { $ctx: "花园的名字（网址 /@名字）已被别人取走" });
   const [want, setWant] = useState("");
   const [state, setState] = useState<State>("");
   const [why, setWhy] = useState("");
@@ -130,8 +130,8 @@ export function NameRow({ name, me, host, resolve, takeName, t, valid, ready, ch
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            placeholder={t("取一个名字", { $ctx: "园地的名字（网址 /@名字）：还没有名字时，输入框里的提示" })}
-            aria-label={t("名字", { $ctx: "园地的名字（网址 /@名字）" })}
+            placeholder={t("取一个名字", { $ctx: "花园的名字（网址 /@名字）：还没有名字时，输入框里的提示" })}
+            aria-label={t("名字", { $ctx: "花园的名字（网址 /@名字）" })}
             aria-invalid={state === "bad"}
             aria-describedby="gardenNameWhy"
             readOnly={taking}

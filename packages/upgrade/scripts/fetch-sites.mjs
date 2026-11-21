@@ -1,5 +1,5 @@
 // Fills KEEP/sites/<id16>/<sha-256> from a V0.2 site: the files of people's
-// sites and cards that the city's reading names (README.md「园地」), for a
+// sites and cards that the city's reading names (README.md「花园」), for a
 // copy of V0.2's data made without them (RUNBOOK.md copies only the records,
 // files/ and did/; the public dry run has none).
 //

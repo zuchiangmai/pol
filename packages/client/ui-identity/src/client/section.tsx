@@ -31,7 +31,7 @@ export interface SectionFace extends Net {
   readonly copy: (text: string) => Promise<boolean>;
   /** Asks the browser to keep the key in its password manager, where it has a way to be asked. */
   readonly remember: (account: string, key: string, name: string | null) => void;
-  /** 园地, where the name and the card are written. */
+  /** 花园, where the name and the card are written. */
   readonly garden: () => void;
 }
 

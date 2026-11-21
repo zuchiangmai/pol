@@ -1,4 +1,4 @@
-/* 打开园地时（/garden）：发布过的看对外展示的那一版，和访客看到的一样（仅自己可见了的看撤下前的那一版，标明仅自己可见）；
+/* 打开花园时（/garden）：发布过的看对外展示的那一版，和访客看到的一样（仅自己可见了的看撤下前的那一版，标明仅自己可见）；
    上传的网页套在框里看；都没有的先挑用编辑器还是上传网页。/garden/write 去编辑器。 */
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import type { GardenView, Published } from "../model.ts";
@@ -22,7 +22,7 @@ function Home({ env }: { readonly env: Env }): ReactNode {
   );
 }
 
-/* 我名下：上传的网页套框看（仅自己可见了的按指纹取回来看），不然是我的园地，和访客看到的一样 */
+/* 我名下：上传的网页套框看（仅自己可见了的按指纹取回来看），不然是我的花园，和访客看到的一样 */
 export function Person({ env }: { readonly env: Env }): ReactNode {
   const { g } = env;
   const owner = g.me;
@@ -62,7 +62,7 @@ function PlotFrame({
 }): ReactNode {
   const { t, go, ask } = env;
   const { profile } = viewOf(env, owner);
-  const label = profile?.name || t("园地", { $ctx: "应用名：园地，一个人的网站" });
+  const label = profile?.name || t("花园", { $ctx: "应用名：花园，一个人的网站" });
   return (
     <div className="frame dr-read-frame dr-plot">
       <header className="dr-rhead">
@@ -79,7 +79,7 @@ function PlotFrame({
         {mine ? (
           <>
             <a className="dr-mine" href="/garden/write">
-              {t("编辑", { $ctx: "链接：改自己的园地" })}
+              {t("编辑", { $ctx: "链接：改自己的花园" })}
             </a>
             <button type="button" className="dr-mine" onClick={() => go("/garden/upload")}>
               {t("更新", { $ctx: "按钮：给这个地块再上传一个文件夹" })}
@@ -104,7 +104,7 @@ function PlotFrame({
   );
 }
 
-/* 一片园地，和访客页、阅读副本同一套画法（site.tsx）。base：这片园地在地址栏里的样子，/@<名字>；园地里的链接照它走 */
+/* 一片花园，和访客页、阅读副本同一套画法（site.tsx）。base：这片花园在地址栏里的样子，/@<名字>；花园里的链接照它走 */
 function Reader({
   env,
   gardenKey,
@@ -125,7 +125,7 @@ function Reader({
   const prefix = gardenKey.slice(0, 16);
   const mine = prefix === g.short;
   const home = base || `/@${prefix}`;
-  /* 这片园地画在里面那一层（主题落在它上面） */
+  /* 这片花园画在里面那一层（主题落在它上面） */
   const shell = (body: ReactNode, s: Published | null): ReactNode => (
     <div className="frame dr-reader" ref={top}>
       <div className="dr-read-frame" {...(s ? styleProps(s.style) : {})}>
@@ -141,7 +141,7 @@ function Reader({
             )}
             {mine ? (
               <a className="dr-mine" href="/garden/write">
-                {t("编辑", { $ctx: "链接：改自己的园地" })}
+                {t("编辑", { $ctx: "链接：改自己的花园" })}
               </a>
             ) : null}
           </header>
@@ -192,7 +192,7 @@ function Version({
   );
 }
 
-/* 第一次打开园地：用编辑器排块，还是上传网页。只是挑去哪一份，不签名；顶上和别的应用一样有回桌面的「‹」 */
+/* 第一次打开花园：用编辑器排块，还是上传网页。只是挑去哪一份，不签名；顶上和别的应用一样有回桌面的「‹」 */
 export function Choose({ env }: { readonly env: Env }): ReactNode {
   const { t, go } = env;
   return (
@@ -208,13 +208,13 @@ export function Choose({ env }: { readonly env: Env }): ReactNode {
           <div className="dr-choose-actions" data-garden-guide="choice">
             <div className="dr-choose-opt">
               <button type="button" className="btn primary" onClick={() => go("/garden/edit")}>
-                {t("自己排版", { $ctx: "按钮：第一次打开园地，选用编辑器一块块排自己的页面" })}
+                {t("自己排版", { $ctx: "按钮：第一次打开花园，选用编辑器一块块排自己的页面" })}
               </button>
               <p className="meta">{t("像写文档一样，点字就改", { $ctx: "说明：自己排版那一项下面的小字" })}</p>
             </div>
             <div className="dr-choose-opt">
               <button type="button" className="btn" onClick={() => go("/garden/upload")}>
-                {t("上传网页", { $ctx: "按钮：第一次打开园地，选上传自己做好的网页（一个文件夹）" })}
+                {t("上传网页", { $ctx: "按钮：第一次打开花园，选上传自己做好的网页（一个文件夹）" })}
               </button>
               <p className="meta">{t("把做好的网页传上来", { $ctx: "说明：上传网页那一项下面的小字" })}</p>
             </div>

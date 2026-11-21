@@ -40,7 +40,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    ```
 
    查：最后打出的 JSON 里 `lines`、`distinct` 不是 0；`byType` 里有 `ev/event`、`polis/sola` 这些类型；`heldBack` 是 V0.2 不给来访的人看的条数。它只打条数和类型名，不打内容。
-   再取园地网站和名片的文件（V0.2 给任何来访的人，按 `/sites/<身份号前 16 位>/<指纹>` 取，核过指纹才写）：
+   再取花园网站和名片的文件（V0.2 给任何来访的人，按 `/sites/<身份号前 16 位>/<指纹>` 取，核过指纹才写）：
 
    ```sh
    node packages/upgrade/scripts/fetch-sites.mjs --origin https://zuchiangmai.com --keep <空跑目录>/KEEP
@@ -137,7 +137,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
 
    查：最后的冒烟每行 `ok`。协调者在页面上申请入城后，城自动准入并任命他（几秒内）；协调者在管城的页面里看得到自己是协调者。
 8a. 【第一位协调者】核对默认安装。城的默认应用是城签的 `app/default` 记录（`packages/device/src/market.ts`），每台设备开机约两秒后照着装上，没有身份的访客也一样。导入时城已经照 V0.2 自带的默认应用签好了 pol 也有的那几个（报告的 `defaults`，见「导入 V0.2 的数据」第 5 步），不用再一个个设。
-   查：工坊「已装」里出现「本城默认」一组，报告 `defaults` 里的应用都在；用无痕窗口打开一场活动的地址 `https://zuchiangmai.com/events/<一场>`，几秒内看到这一场。**园地**随 pol 默认安装（它的清单写了 `default`，V0.2 的 `/@名字` 人人都看得到），城不用签。报告的 `defaults` 里没有 **布告栏**（`bulletin`）时，协调者照旧手动设：在「工坊」点进应用页 → 右上角「⋯」→「设为默认安装」；设完打开 `https://zuchiangmai.com/@<协调者的名字>` 看到园地的个人页。
+   查：工坊「已装」里出现「本城默认」一组，报告 `defaults` 里的应用都在；用无痕窗口打开一场活动的地址 `https://zuchiangmai.com/events/<一场>`，几秒内看到这一场。**花园**随 pol 默认安装（它的清单写了 `default`，V0.2 的 `/@名字` 人人都看得到），城不用签。报告的 `defaults` 里没有 **布告栏**（`bulletin`）时，协调者照旧手动设：在「工坊」点进应用页 → 右上角「⋯」→「设为默认安装」；设完打开 `https://zuchiangmai.com/@<协调者的名字>` 看到花园的个人页。
 9. 【运营者】看一小时：`ssh <PROD_SSH_HOST> 'journalctl -u pol -u pol-iroh-relay -f'` 和 nginx 的 `error.log`。
    查：没有反复重启（`systemctl show pol pol-iroh-relay -p NRestarts` 都是 0），没有成片的 5xx。
 10. 【负责人】发「已完成」通知（下面那段的最后一句换成「已经升级完成」）。
@@ -177,14 +177,14 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    ```
 
    值文件里再写 `V02_CITY_KEYS=/srv/pol-upgrade/secrets/city-keys.json`、`V02_SOLA_CRED=/srv/pol-upgrade/secrets/sola.cred.json`。V0.2 没存哪一个（城没配过钥匙、没登录过 Social Layer），就不拷那一个，值留空。两个值只在三个 `V02_` 都填了时才收；写了的文件不在，`upgrade` 一行启动时就报错（`upgrade: no V0.2 city key file at …`），不往下导。
-   V0.2 运营者替人预备的园地不在 V0.2 的数据里，在 `site.service` 的 `SIBIAN_PREPARED_GARDENS` 指的目录（2026-11 是 `/var/lib/sibian-prepared-gardens/batch-e413a840/manifests`，先查一遍）。拷到 `/srv/pol-upgrade/prepared`：
+   V0.2 运营者替人预备的花园不在 V0.2 的数据里，在 `site.service` 的 `SIBIAN_PREPARED_GARDENS` 指的目录（2026-11 是 `/var/lib/sibian-prepared-gardens/batch-e413a840/manifests`，先查一遍）。拷到 `/srv/pol-upgrade/prepared`：
 
    ```sh
    ssh <PROD_SSH_HOST> 'systemctl show site.service -p Environment | tr " " "\n" | grep SIBIAN_PREPARED_GARDENS'
    ssh <PROD_SSH_HOST> 'sudo install -d -m 0700 /srv/pol-upgrade/prepared && sudo cp -p <上面那个目录>/*.json /srv/pol-upgrade/prepared/ && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade/prepared'
    ```
 
-   值文件里写 `V02_PREPARED=/srv/pol-upgrade/prepared`。不填，V0.2 在 `/@<号>/` 显示的预备园地带不过来，那些地址打不开；填了而目录不在，导入报错不往下走。导入报告的 `prepared` 写读到、带过来、本人自己的园地在后所以不带的（`ownFirst`，V0.2 也不显示它们）、存进主机数据目录 `upgrade/prepared/` 的（`kept`，每个读得出的都存）、拒收各几个。
+   值文件里写 `V02_PREPARED=/srv/pol-upgrade/prepared`。不填，V0.2 在 `/@<号>/` 显示的预备花园带不过来，那些地址打不开；填了而目录不在，导入报错不往下走。导入报告的 `prepared` 写读到、带过来、本人自己的花园在后所以不带的（`ownFirst`，V0.2 也不显示它们）、存进主机数据目录 `upgrade/prepared/` 的（`kept`，每个读得出的都存）、拒收各几个。
    源是备份里的 `data/`：备份目录本身只有 `data/`、`MANIFEST.sha256`、`ABOUT`，从它拷，`--exclude="*"` 会把 `data/` 整个排除，什么也拷不过来。
    查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02 /srv/pol-upgrade/v02/did'` 里有 V0.2 的 `*.jsonl` 和 `did/*.witness.json`，没有 `witness.key`、`city.key`；`ssh <PROD_SSH_HOST> 'sudo ls -l /srv/pol-upgrade/secrets'` 里两个文件都是 `-rw-------`、归服务用户；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A8 '"upgrade"'` 打出这三个值，`keys`、`sola`、`prepared` 是上面三个路径。
 4. 【运营者】先在数据的副本上演一遍：

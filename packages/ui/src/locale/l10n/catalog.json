@@ -1469,8 +1469,8 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "19tr47oty46": {
-   "s": "你的园地",
+  "1bxxyrj3ti1": {
+   "s": "你的花园",
    "prev": [
     "1m36zynvuzt"
    ],
@@ -1527,9 +1527,9 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1cog3uniko0": {
-   "s": "园地",
-   "ctx": "按钮：去这个人的园地（个人主页）",
+  "1uilli2fu5h": {
+   "s": "花园",
+   "ctx": "按钮：去这个人的花园（个人主页）",
    "f": [
     "src/apps/archive/view.jsx"
    ]
@@ -8286,8 +8286,8 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "19tr47oty46": {
-   "s": "你的园地",
+  "1bxxyrj3ti1": {
+   "s": "你的花园",
    "prev": [
     "1m36zynvuzt"
    ],
@@ -8786,8 +8786,8 @@
     "src/apps/embassy/work.jsx"
    ]
   },
-  "0ytjzkws0zl": {
-   "s": "查看园地",
+  "16p0gyvtgjg": {
+   "s": "查看花园",
    "f": [
     "src/apps/embassy/work.jsx"
    ]
@@ -12191,9 +12191,9 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1q4hjspctwr": {
+  "10bmd96c7ms": {
    "s": "上传视频文件",
-   "ctx": "按钮：不用网址，从这台设备挑一个视频文件放进园地",
+   "ctx": "按钮：不用网址，从这台设备挑一个视频文件放进花园",
    "prev": [
     "1l60d6cd555"
    ],
@@ -12261,8 +12261,8 @@
     "src/apps/garden/index.js"
    ]
   },
-  "0ryi78trrfa": {
-   "s": "不是园地导出的文件",
+  "0dmw843asb5": {
+   "s": "不是花园导出的文件",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -12299,7 +12299,7 @@
   },
   "05dws7unxne": {
    "s": "仅此服务器所属城的居民可发布网站",
-   "note": "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发园地、网站",
+   "note": "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发花园、网站",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -12331,9 +12331,9 @@
     "src/apps/garden/index.js"
    ]
   },
-  "07w4dq4pzdx": {
-   "s": "先成为{city}的居民，才能创建园地",
-   "note": "city 是此服务器所属城的名字。还不是居民时，打开园地给出这一页和一张纸，去护照入住",
+  "0ewd6z4xnbh": {
+   "s": "先成为{city}的居民，才能创建花园",
+   "note": "city 是此服务器所属城的名字。还不是居民时，打开花园给出这一页和一张纸，去护照入住",
    "prev": [
     "1oz9rsp2hlo"
    ],
@@ -12349,9 +12349,9 @@
     "src/garden/square.ts"
    ]
   },
-  "01xjxdkmk5q": {
+  "1ngjvv22ff4": {
    "s": "其他网站",
-   "ctx": "标题：我名下的几个地块（园地之外，上传的文件夹）",
+   "ctx": "标题：我名下的几个地块（花园之外，上传的文件夹）",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -12370,9 +12370,9 @@
     "src/apps/garden/index.js"
    ]
   },
-  "2bmsm9uhx6e": {
+  "183pbbmvers": {
    "s": "分享",
-   "ctx": "标题：分享我的园地链接",
+   "ctx": "标题：分享我的花园链接",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -12451,8 +12451,8 @@
     "src/apps/garden/index.js"
    ]
   },
-  "002o382pnyv": {
-   "s": "发布园地？",
+  "29ss591v9h0": {
+   "s": "发布花园？",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -12503,44 +12503,44 @@
     "src/apps/garden/index.js"
    ]
   },
-  "04jbtoz351e": {
-   "s": "园地",
-   "ctx": "应用名：园地，一个人的网站",
+  "142bcml3jl5": {
+   "s": "花园",
+   "ctx": "应用名：花园，一个人的网站",
    "f": [
     "src/apps/garden/index.js",
     "src/apps/garden/view.jsx"
    ]
   },
-  "2avknhmgkvp": {
-   "s": "园地",
+  "1z090llftr2": {
+   "s": "花园",
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "0jcrax70ed7": {
-   "s": "园地-{name}-{date}",
+  "00hfvfkyth7": {
+   "s": "花园-{name}-{date}",
    "note": "导出的文件名，后面接 .html",
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "0qk8oelkdna": {
-   "s": "园地-{name}-已发布-{date}",
+  "228snvjwvo7": {
+   "s": "花园-{name}-已发布-{date}",
    "note": "导出的文件名，后面接 .html",
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "0v5qews3xh3": {
-   "s": "园地绑定此账号，账号丢失后将无法修改",
+  "1wyg0xmb02l": {
+   "s": "花园绑定此账号，账号丢失后将无法修改",
    "key": true,
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "14r4dv2b3tz": {
+  "21yp4g7561v": {
    "s": "地址",
-   "ctx": "发布的纸：园地发布到哪个网址",
+   "ctx": "发布的纸：花园发布到哪个网址",
    "f": [
     "src/apps/garden/index.js"
    ]
@@ -12586,23 +12586,23 @@
     "src/apps/garden/index.js"
    ]
   },
-  "0wfvhh4m9ox": {
+  "14ol2mt91zp": {
    "s": "导出",
-   "ctx": "按钮：导出园地文件",
+   "ctx": "按钮：导出花园文件",
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "05i23fjxuiy": {
+  "0mpwmvtul5v": {
    "s": "导出",
-   "ctx": "标题：导出园地文件",
+   "ctx": "标题：导出花园文件",
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "0qh1i58f1xn": {
+  "0l2fcir3l4f": {
    "s": "导出全部文字",
-   "ctx": "按钮：把整个园地的字导出成一个 .txt 文件",
+   "ctx": "按钮：把整个花园的字导出成一个 .txt 文件",
    "prev": [
     "0s067vq392z"
    ],
@@ -12837,14 +12837,14 @@
     "src/apps/garden/index.js"
    ]
   },
-  "2gm850vambg": {
-   "s": "此文件由更新版本的园地导出，请先更新",
+  "1v7kyb730xm": {
+   "s": "此文件由更新版本的花园导出，请先更新",
    "f": [
     "src/apps/garden/index.js"
    ]
   },
-  "26xyyrd7g0x": {
-   "s": "此服务器尚未指定所属的城，暂时无法创建园地",
+  "2g7b6id2txo": {
+   "s": "此服务器尚未指定所属的城，暂时无法创建花园",
    "note": "服务器的运营者没写 home.txt：没有城可以申请入住",
    "prev": [
     "0bsbq86oiu1"
@@ -13051,8 +13051,8 @@
     "src/apps/garden/manifest.js"
    ]
   },
-  "08x6x10t0kz": {
-   "s": "园地",
+  "22117vb2iod": {
+   "s": "花园",
    "ctx": "manifest.name",
    "f": [
     "src/apps/garden/manifest.js"
@@ -13084,14 +13084,14 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "20bp7d98o4i": {
-   "s": "原生园地",
+  "1skhoci9r5o": {
+   "s": "原生花园",
    "f": [
     "src/apps/garden/PreparedView.tsx"
    ]
   },
-  "11wwyinptfl": {
-   "s": "原生园地未通过校验",
+  "1p4e1y45i1j": {
+   "s": "原生花园未通过校验",
    "f": [
     "src/apps/garden/PreparedView.tsx",
     "src/apps/garden/index.js"
@@ -13122,8 +13122,8 @@
     "src/apps/garden/PreparedView.tsx"
    ]
   },
-  "1tj8zsnitjh": {
-   "s": "当前公开：原生园地",
+  "23223paq6g7": {
+   "s": "当前公开：原生花园",
    "f": [
     "src/apps/garden/PreparedView.tsx"
    ]
@@ -13193,8 +13193,8 @@
     "src/garden/square.ts"
    ]
   },
-  "189z5al9vzt": {
-   "s": "交付前实际验证桌面和手机显示、无障碍、键盘操作、减少动态效果的偏好、链接、资源与运行时错误；未验证的部分如实说明。交付文件或文件夹，说明返回园地上传单个 HTML 或整个文件夹、检查预览后再确认发布，并列出尚未确认的事实。不要自动发布。",
+  "0vwlkwqvymn": {
+   "s": "交付前实际验证桌面和手机显示、无障碍、键盘操作、减少动态效果的偏好、链接、资源与运行时错误；未验证的部分如实说明。交付文件或文件夹，说明返回花园上传单个 HTML 或整个文件夹、检查预览后再确认发布，并列出尚未确认的事实。不要自动发布。",
    "prev": [
     "1kd639mhec1"
    ],
@@ -13263,9 +13263,9 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "0zpt84e3q74": {
+  "2d4ext2rcd5": {
    "s": "上传网页",
-   "ctx": "按钮：第一次打开园地，选上传自己做好的网页（一个文件夹）",
+   "ctx": "按钮：第一次打开花园，选上传自己做好的网页（一个文件夹）",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -13302,9 +13302,9 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "29t86wsg5ej": {
+  "10r8nxoky03": {
    "s": "位置",
-   "ctx": "园地编辑器顶上的面包屑",
+   "ctx": "花园编辑器顶上的面包屑",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -13574,8 +13574,8 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "08pirkftmrh": {
-   "s": "已从旧版园地转换，请检查后发布",
+  "0f9w6earraz": {
+   "s": "已从旧版花园转换，请检查后发布",
    "note": "用旧的四步建站发布过的人：旧内容已经转成名片和正文放进草稿，发布以后这句话就没了",
    "f": [
     "src/apps/garden/view.jsx"
@@ -13804,8 +13804,8 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "089493hvg6s": {
-   "s": "没有这个园地",
+  "2blahocut3u": {
+   "s": "没有这个花园",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -13893,9 +13893,9 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "015a39ei6bv": {
+  "25gskr7wswk": {
    "s": "编辑",
-   "ctx": "链接：改自己的园地",
+   "ctx": "链接：改自己的花园",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -13912,16 +13912,16 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "1ksuueijp1s": {
+  "28ufxjlu0ho": {
    "s": "自己排版",
-   "ctx": "切换：用编辑器一块块排的那一份园地",
+   "ctx": "切换：用编辑器一块块排的那一份花园",
    "f": [
     "src/apps/garden/view.jsx"
    ]
   },
-  "0tof3a3lisg": {
+  "08acgvi74v9": {
    "s": "自己排版",
-   "ctx": "按钮：第一次打开园地，选用编辑器一块块排自己的页面",
+   "ctx": "按钮：第一次打开花园，选用编辑器一块块排自己的页面",
    "f": [
     "src/apps/garden/view.jsx"
    ]
@@ -14047,14 +14047,14 @@
     "src/garden/square.ts"
    ]
   },
-  "0gs73uh4hif": {
-   "s": "先成为这座城的居民，才能创建园地",
+  "1kt84cdbnif": {
+   "s": "先成为这座城的居民，才能创建花园",
    "f": [
     "src/garden/square.ts"
    ]
   },
-  "07bxncm02vv": {
-   "s": "创建园地",
+  "13gyg0fbv5e": {
+   "s": "创建花园",
    "f": [
     "src/garden/square.ts"
    ]
@@ -14065,9 +14065,9 @@
     "src/garden/square.ts"
    ]
   },
-  "14351edoaz6": {
+  "23nr860z187": {
    "s": "广场",
-   "ctx": "园地：一座城里所有发布了园地的居民排在一起的那一页",
+   "ctx": "花园：一座城里所有发布了花园的居民排在一起的那一页",
    "f": [
     "src/garden/square.ts"
    ]
@@ -14084,20 +14084,20 @@
     "src/garden/square.ts"
    ]
   },
-  "24kbqu4q0kh": {
-   "s": "暂无园地",
+  "29h8z92qell": {
+   "s": "暂无花园",
    "f": [
     "src/garden/square.ts"
    ]
   },
-  "0ytjzkws0zl": {
-   "s": "查看园地",
+  "16p0gyvtgjg": {
+   "s": "查看花园",
    "f": [
     "src/garden/square.ts"
    ]
   },
-  "02lz7utivv3": {
-   "s": "编辑园地",
+  "0ad3xprlxkl": {
+   "s": "编辑花园",
    "f": [
     "src/garden/square.ts"
    ]
@@ -14159,16 +14159,16 @@
     "src/lib/draft-core.ts"
    ]
   },
-  "02j426ykssp": {
+  "0nhichlnl9k": {
    "s": "作品",
-   "ctx": "旧版园地转换成草稿时，作品一节的标题",
+   "ctx": "旧版花园转换成草稿时，作品一节的标题",
    "f": [
     "src/lib/draft-core.ts"
    ]
   },
-  "124z6xm2uq4": {
+  "0i6dcvejwyp": {
    "s": "经历",
-   "ctx": "旧版园地转换成草稿时，经历一节的标题",
+   "ctx": "旧版花园转换成草稿时，经历一节的标题",
    "f": [
     "src/lib/draft-core.ts"
    ]
@@ -22255,9 +22255,9 @@
     "src/apps/kiln/view.jsx"
    ]
   },
-  "0jl2380goj0": {
+  "13fp3jf39cb": {
    "s": "此服务器所属的城及你是否为其居民",
-   "ctx": "应用问过城的：问的是什么（短名、园地只给住在那座城里的人）",
+   "ctx": "应用问过城的：问的是什么（短名、花园只给住在那座城里的人）",
    "f": [
     "src/apps/kiln/view.jsx"
    ]
@@ -23323,9 +23323,9 @@
   }
  },
  "os": {
-  "04jbtoz351e": {
-   "s": "园地",
-   "ctx": "应用名：园地，一个人的网站",
+  "142bcml3jl5": {
+   "s": "花园",
+   "ctx": "应用名：花园，一个人的网站",
    "f": [
     "src/garden/read.js",
     "src/lib/garden-file.ts",
@@ -23385,20 +23385,20 @@
     "src/lib/poster.js"
    ]
   },
-  "2figuyf1t8r": {
-   "s": "未找到园地",
+  "0esk8lfjob9": {
+   "s": "未找到花园",
    "f": [
     "src/garden/read.js"
    ]
   },
-  "20xpihotk5k": {
-   "s": "此园地已关闭",
+  "0pb0t3x5mae": {
+   "s": "此花园已关闭",
    "f": [
     "src/garden/read.js"
    ]
   },
-  "06kt38fopyk": {
-   "s": "此园地暂无内容",
+  "12ambvx9wcf": {
+   "s": "此花园暂无内容",
    "f": [
     "src/garden/read.js"
    ]
@@ -23756,9 +23756,9 @@
     "src/lib/city-off.js"
    ]
   },
-  "12kjuocv3uc": {
+  "28xibye6duk": {
    "s": "设计助手",
-   "ctx": "功能的名字：让大模型排园地、海报、纪要",
+   "ctx": "功能的名字：让大模型排花园、海报、纪要",
    "f": [
     "src/lib/city-off.js"
    ]
@@ -24035,8 +24035,8 @@
     "src/lib/garden-import.js"
    ]
   },
-  "0gede83yyj6": {
-   "s": "不是有效的园地源文件",
+  "24v1tphdg83": {
+   "s": "不是有效的花园源文件",
    "f": [
     "src/lib/garden-import.js"
    ]
@@ -24075,7 +24075,7 @@
   "0zgroxp3e9q": {
    "s": "视频",
    "ctx": "搬家时搬不过来的一种东西",
-   "note": "插进园地的提示「{n} 个{what}」里，放在句中",
+   "note": "插进花园的提示「{n} 个{what}」里，放在句中",
    "f": [
     "src/lib/garden-import.js"
    ]
@@ -24087,9 +24087,9 @@
     "src/lib/garden-import.js"
    ]
   },
-  "1si9k0spini": {
+  "18wt18bwwxn": {
    "s": "便当",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/garden-themes.js"
    ]
@@ -24101,9 +24101,9 @@
     "src/lib/garden-themes.js"
    ]
   },
-  "1aucy8ri3uc": {
+  "18unm2glj36": {
    "s": "城",
-   "ctx": "园地的主题：照城的样子（大理石、陶土、爱琴海蓝）",
+   "ctx": "花园的主题：照城的样子（大理石、陶土、爱琴海蓝）",
    "f": [
     "src/lib/garden-themes.js"
    ]
@@ -24125,9 +24125,9 @@
     "src/lib/garden-themes.js"
    ]
   },
-  "09d4lx9jpk9": {
+  "1kx7zjl8wqd": {
    "s": "杂志",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/garden-themes.js"
    ]
@@ -24149,9 +24149,9 @@
     "src/lib/garden-themes.js"
    ]
   },
-  "1pwhomne187": {
+  "083iasgosrq": {
    "s": "画廊",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/garden-themes.js"
    ]
@@ -24170,9 +24170,9 @@
     "src/lib/garden-themes.js"
    ]
   },
-  "05timqzdm6z": {
+  "27nrr00k3f4": {
    "s": "纸",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/garden-themes.js"
    ]
@@ -24675,23 +24675,23 @@
     "src/lib/poster.js"
    ]
   },
-  "0teuun2qwlc": {
+  "02lgqpqve37": {
    "s": "幻灯",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/poster.js"
    ]
   },
-  "25kpjyx26j6": {
+  "1oz5hq5yt6s": {
    "s": "拼贴",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/poster.js"
    ]
   },
-  "161w5jeimoz": {
+  "25uzv8jf2hv": {
    "s": "海报",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/poster.js"
    ]
@@ -24720,23 +24720,23 @@
     "src/lib/poster.js"
    ]
   },
-  "29zxa7rk7xx": {
+  "1q5ktx5uupr": {
    "s": "终端",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/poster.js"
    ]
   },
-  "24awv8v4vv5": {
+  "26pepyznomh": {
    "s": "野兽派",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/poster.js"
    ]
   },
-  "18ahfmgy3va": {
+  "2fi94xmgslc": {
    "s": "霓虹",
-   "ctx": "园地的主题",
+   "ctx": "花园的主题",
    "f": [
     "src/lib/poster.js"
    ]
@@ -24980,7 +24980,7 @@
   },
   "05dws7unxne": {
    "s": "仅此服务器所属城的居民可发布网站",
-   "note": "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发园地、网站",
+   "note": "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发花园、网站",
    "f": [
     "src/lib/said.js"
    ]
@@ -25082,8 +25082,8 @@
     "src/lib/said.js"
    ]
   },
-  "1ktzx97t5on": {
-   "s": "园地内容过大，请删除部分图片后重新发布",
+  "1u0naf4yaux": {
+   "s": "花园内容过大，请删除部分图片后重新发布",
    "f": [
     "src/lib/said.js"
    ]
@@ -25402,8 +25402,8 @@
     "src/lib/said.js"
    ]
   },
-  "03gjj1kv8ok": {
-   "s": "此园地已被关闭",
+  "21at72s5l0o": {
+   "s": "此花园已被关闭",
    "f": [
     "src/lib/said.js"
    ]
@@ -25636,7 +25636,7 @@
   },
   "1g4o0r2umnx": {
    "s": "请求未经所有者签名或已过期",
-   "note": "服务器的回话：存、取草稿的那一条不是这个园地的主人刚签的",
+   "note": "服务器的回话：存、取草稿的那一条不是这个花园的主人刚签的",
    "f": [
     "src/lib/said.js"
    ]

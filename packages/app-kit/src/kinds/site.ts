@@ -1,4 +1,4 @@
-// The record types of a person's own site, shared by 园地 (which writes them)
+// The record types of a person's own site, shared by 花园 (which writes them)
 // and garden (which draws them at /@name).
 //
 //   site/card    by its owner, to the city; key "card": a name, a bio, a few links

@@ -1,4 +1,4 @@
-// 园地: a person's own site, made of their signed records written to the city.
+// 花园: a person's own site, made of their signed records written to the city.
 //
 //   site/card   by its owner; key "card": a name, a bio, a few links, an avatar
 //   site/page   by its owner; key: the page's id (a-z, 0-9); its blocks and a plain text

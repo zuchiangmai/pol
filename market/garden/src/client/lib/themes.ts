@@ -1,4 +1,4 @@
-/* 园地的主题：一片园地长什么样。每个主题不只是换颜色，版式也不一样，样子写在 themes.css；这里是名字、
+/* 花园的主题：一片花园长什么样。每个主题不只是换颜色，版式也不一样，样子写在 themes.css；这里是名字、
    一句话（设计助手按它挑）、默认的三种颜色和字体。主人可以改三种颜色：底色、字色、强调色，
    字和底色看不清的，洗的时候换成黑或白（contrast）。不开放任意 CSS：颜色只收 #rrggbb。
    名字、一句话、字体的名字是原文：画的时候经 t 说成看的人的语言（模块载入时还没有语言包）。 */
@@ -21,7 +21,7 @@ export const ABOUT_NOTE = "主题的一句话：主题卡片的提示，也发�
 export const THEMES: readonly Theme[] = [
   {
     id: "paper",
-    name: ["纸", "园地的主题"],
+    name: ["纸", "花园的主题"],
     about: "白底黑字，单栏。适合各类内容",
     bg: "#ffffff",
     ink: "#37352f",
@@ -30,7 +30,7 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "magazine",
-    name: ["杂志", "园地的主题"],
+    name: ["杂志", "花园的主题"],
     about: "衬线标题、首字下沉、双栏。适合随笔与长文",
     bg: "#fbf8f1",
     ink: "#1c1917",
@@ -39,7 +39,7 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "gallery",
-    name: ["画廊", "园地的主题"],
+    name: ["画廊", "花园的主题"],
     about: "深色底、图片瀑布流。适合摄影与设计作品",
     bg: "#111111",
     ink: "#ececec",
@@ -48,7 +48,7 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "bento",
-    name: ["便当", "园地的主题"],
+    name: ["便当", "花园的主题"],
     about: "圆角卡片、网格排列。适合简历与项目清单",
     bg: "#eef0f3",
     ink: "#15171a",
@@ -57,7 +57,7 @@ export const THEMES: readonly Theme[] = [
   },
   {
     id: "polis",
-    name: ["城", "园地的主题：照城的样子（大理石、陶土、爱琴海蓝）"],
+    name: ["城", "花园的主题：照城的样子（大理石、陶土、爱琴海蓝）"],
     about: "大理石底、陶土色与爱琴海蓝。适合社区与公共生活",
     bg: "#f2efe8",
     ink: "#14202b",
@@ -87,7 +87,7 @@ export function contrast(a: string, b: string): number {
 const readable = (bg: string): string => (contrast(bg, "#000000") >= contrast(bg, "#ffffff") ? "#111111" : "#ffffff");
 const themeOf = (id: unknown): Theme => (typeof id === "string" ? THEME[id] : undefined) ?? (THEME.paper as Theme);
 
-/* 一片园地实际用的三种颜色：主题默认的，被主人挑的盖过 */
+/* 一片花园实际用的三种颜色：主题默认的，被主人挑的盖过 */
 export function colorsOf(
   style: { readonly theme?: string; readonly colors?: { readonly bg?: string; readonly ink?: string; readonly accent?: string } } = {},
 ): {

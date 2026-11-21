@@ -1,4 +1,4 @@
-/* 园地文件（V0.2 lib/garden-file.ts）：一份草稿 ↔ 一个双击就能离线打开的 .html；还有阅读副本（发布出去的那一版，整站一个 HTML 文件）。
+/* 花园文件（V0.2 lib/garden-file.ts）：一份草稿 ↔ 一个双击就能离线打开的 .html；还有阅读副本（发布出去的那一版，整站一个 HTML 文件）。
    页面是 site.tsx 画的那套，样式在文件里；源数据放在 #garden-source 里，JSON.stringify 之后把 < 换成 <，
    正文里的 </script> 就关不掉它。导入只把 #garden-source 当数据读，不执行、不插入文件里的任何 HTML。
    源数据是草稿本身（名字、介绍、页面、主题原样），加上代写标记和图片：{ format, v: 2, …草稿, meta: { ghost? }, files: { 指纹: data: 地址 } }。
@@ -67,7 +67,7 @@ export async function gardenFile(draft: Draft, { proofs, t }: { readonly proofs:
   const data = JSON.stringify(source).replace(/</g, "\\u003c");
   const href = (p: string): string => `#p-${p}`;
   const title = draft.pages[draft.root]?.title || draft.profile.name;
-  const visible: Drawn = { ...draft, name: t("园地", { $ctx: "应用名：园地，一个人的网站" }), profile: { name: "" }, proofs };
+  const visible: Drawn = { ...draft, name: t("花园", { $ctx: "应用名：花园，一个人的网站" }), profile: { name: "" }, proofs };
   const ctx: SiteCtx = { site: visible, href, useImg: (hash) => urls[hash] || "", t };
   return (
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${CSS()}</style></head>` +
@@ -84,7 +84,7 @@ export async function exportReading(
 ): Promise<string> {
   const href = (p: string): string => `#p-${p}`;
   const ctx: SiteCtx = { site, href, useImg: img, t };
-  const title = site.pages[site.root]?.title || site.name || t("园地", { $ctx: "应用名：园地，一个人的网站" });
+  const title = site.pages[site.root]?.title || site.name || t("花园", { $ctx: "应用名：花园，一个人的网站" });
   const lang = document.documentElement.lang || "zh-Hans";
   return (
     `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +

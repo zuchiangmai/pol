@@ -563,7 +563,7 @@ export function Review({ desk, item }: { readonly desk: Desk; readonly item: str
           <p className="em-quiet">{t("{date} 申请", { date: when(j.at) })}</p>
           <a className="em-more" href={`/@${j.by.slice(0, 16)}`}>
             <Ico name="globe" size={17} />
-            {t("查看园地")}
+            {t("查看花园")}
           </a>
         </section>
         <aside className="em-card em-rside">
@@ -951,7 +951,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
       </section>
       <a className="em-more" href={`/@${p.id.slice(0, 16)}`}>
         <Ico name="globe" size={17} />
-        {me ? t("你的园地") : t("查看园地")}
+        {me ? t("你的花园") : t("查看花园")}
       </a>
       {me || (!p.admit && !steward) ? null : (
         <div className="em-actions">

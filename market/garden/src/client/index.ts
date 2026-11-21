@@ -1,6 +1,6 @@
-// 园地's interface plugin, as DeepSeek Harness writes one: it injects the slot
+// 花园's interface plugin, as DeepSeek Harness writes one: it injects the slot
 // registry and the model the door provides for the app (model.garden), and
-// registers three things: 园地's page under its name in `main`; a visitor's
+// registers three things: 花园's page under its name in `main`; a visitor's
 // page at /@name in the place the shell leaves for it (shell.person); and the
 // guided tour over the page (shell.overlay). What touches the browser is
 // here, in `apply`, not in a component (dsh's interface adapter; zumind 0160):
@@ -166,7 +166,7 @@ export function apply(ctx: Context): void {
     };
   }, "garden.keyboard");
 
-  /* 园地的页面在不在屏幕上：引导只在那时找目标 */
+  /* 花园的页面在不在屏幕上：引导只在那时找目标 */
   const page = cell(0);
   const origin = publicOrigin();
 
@@ -211,7 +211,7 @@ export function apply(ctx: Context): void {
       }
     },
     siteFiles,
-    /* 导入：园地导出的 .html、以前的 JSON 源文件，或者 person-os 的导出（tar，或者它本机存的 JSON） */
+    /* 导入：花园导出的 .html、以前的 JSON 源文件，或者 person-os 的导出（tar，或者它本机存的 JSON） */
     async readImport(file): Promise<Imported> {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const isTar = /\.tar$/i.test(file.name) || new TextDecoder().decode(bytes.subarray(257, 262)) === "ustar";
@@ -248,7 +248,7 @@ export function apply(ctx: Context): void {
           if ("draft" in got) {
             next = got.draft;
             blobs = got.files;
-          } else if (got.problem === "too-new") throw new Error("此文件由更新版本的园地导出，请先更新");
+          } else if (got.problem === "too-new") throw new Error("此文件由更新版本的花园导出，请先更新");
           else if (got.problem === "broken") throw new Error("无法读取此文件");
           else {
             let json: unknown = null;
@@ -257,7 +257,7 @@ export function apply(ctx: Context): void {
             } catch {
               /* 不是 JSON */
             }
-            if (!json) throw new Error("不是园地导出的文件");
+            if (!json) throw new Error("不是花园导出的文件");
             const pos = fromPersonOs(json);
             next = fillAssets(pos.draft, {});
             skipped = pos.skipped;
@@ -351,7 +351,7 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "shell.person", id: "garden", order: 0, locale: "os", inject: () => read }, ReadPage),
   );
 
-  // The guided tour lies over the page, and looks for its targets only while 园地's page is on the screen.
+  // The guided tour lies over the page, and looks for its targets only while 花园's page is on the screen.
   const guide: GuideFace = { hooks: { guide: model.sources.guide, page }, finish: said.finishGuide };
   ctx.slots.inject("shell.overlay", () =>
     ctx.slots.register({ name: "shell.overlay", id: "garden.guide", order: 200, locale: "garden", inject: () => guide }, GardenGuide),

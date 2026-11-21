@@ -1,7 +1,7 @@
 /* 编辑器里能打字的那几格（一块字、页面标题、图片说明……）是浏览器自己的可编辑元素：打字时 DOM 不归 React 管（光标才不跳），
    改动读回成 run 存进草稿，从外面换了内容才整块重写。这里是和这些元素打交道的几样：光标和选区按字数算（换行 <br> 算一个字，
    和 run 的算法一样），读回元素里的字，把 run 画进元素（一个个建节点，不拼 HTML），贴进来的网页读成块，手机键盘的位置。
-   dsh 没有富文本编辑器；这是园地的编辑器在页面上的那一层，组件只叫这里的函数。 */
+   dsh 没有富文本编辑器；这是花园的编辑器在页面上的那一层，组件只叫这里的函数。 */
 import type { Block, Run } from "../../model.ts";
 import { clipBlocks, htmlBlocks, lengthOf, normRuns, plain, splitRuns } from "./blocks.ts";
 
@@ -158,7 +158,7 @@ export function selected(inside: Element | null): { el: Element; rect: DOMRect }
   return { el, rect: s.getRangeAt(0).getBoundingClientRect() };
 }
 
-/* 粘贴：网页上复制的带着结构（段落、标题、列表），照它分块；从园地编辑器复制来的几块照原样还原（外面那层带着原样数据） */
+/* 粘贴：网页上复制的带着结构（段落、标题、列表），照它分块；从花园编辑器复制来的几块照原样还原（外面那层带着原样数据） */
 export function pastedBlocks(html: string): Block[] {
   if (!html) return [];
   const doc = new DOMParser().parseFromString(html, "text/html").body;
@@ -171,7 +171,7 @@ export function pastedBlocks(html: string): Block[] {
   const own = clipBlocks(raw);
   return own.length ? own : htmlBlocks(doc);
 }
-/** Whether a paste of `html` carried 园地's own blocks (pasted back as they were). */
+/** Whether a paste of `html` carried 花园's own blocks (pasted back as they were). */
 export const ownBlocks = (html: string): boolean => /data-sibian-blocks/.test(html);
 
 /* 一行字（标题、说明、表格的一格）里粘贴：只要字，换行当空格 */

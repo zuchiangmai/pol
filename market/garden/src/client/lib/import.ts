@@ -1,7 +1,7 @@
-/* 搬进园地：从 person-os 的导出、或者园地自己的源文件，变成一份园地的草稿（V0.2 lib/garden-import.js）。纯函数；
+/* 搬进花园：从 person-os 的导出、或者花园自己的源文件，变成一份花园的草稿（V0.2 lib/garden-import.js）。纯函数；
    图片要在浏览器里压，所以这里只把要用的图片列出来，由界面插件取来压好再填进去。
 
-   person-os 是园地的上游（Radicle rad:zJuF1QgBpzuWdeX3cbHaJrZBt4Gc），它的导出格式以它为准，这里跟着它走；
+   person-os 是花园的上游（Radicle rad:zJuF1QgBpzuWdeX3cbHaJrZBt4Gc），它的导出格式以它为准，这里跟着它走；
    现在照的是它的 3450bf1。它的导出是一个 tar（「个人设置 · 导出全部数据」）：
      data/pages.json    pages 表的整行：id、title、is_root（是不是首页）、content 是 { formatVersion: 2, blocks }
                         （更早的导出里 content 直接是那一串块，也认）
@@ -9,7 +9,7 @@
      assets/<id>        文件本身；正文里的图片、视频写成 person-asset:<id>（更早是 /api/assets/<id>，也认）
    页面模型本来就一样（子页面是正文里的 pageLink），BlockNote 的块多一层 children，这里摊平成缩进。
    它的网站 JSON（{ rootId, pages: [{ id, title, blocks }] }）也认。
-   园地的源文件是导出时存下的 JSON：{ format: "sibian-garden", v: 1, root, pages, style }，图片直接在里面；
+   花园的源文件是导出时存下的 JSON：{ format: "sibian-garden", v: 1, root, pages, style }，图片直接在里面；
    改名以前导出的（format 是 "sibian-door"）也收。
    做不了时抛出的句子是原文，界面插件说成看的人的语言。 */
 import { refusal } from "@pol/app-kit";
@@ -70,7 +70,7 @@ const tableRows = (content: unknown): string[][] =>
     );
 
 const ASSET = /^(?:person-asset:|\/api\/assets\/)([0-9a-f-]{36})$/;
-/* 一块 BlockNote → 园地的几块（它自己加上摊平的 children）。ids 是 person-os 页面的 id 到园地的页面名字；
+/* 一块 BlockNote → 花园的几块（它自己加上摊平的 children）。ids 是 person-os 页面的 id 到花园的页面名字；
    skipped 记下搬不过来的（上传的视频、音频、文件） */
 function convert(raw: unknown, n: number, ids: Map<unknown, string>, skipped: Skipped[]): Block[] {
   const b = obj(raw);
@@ -163,7 +163,7 @@ function prune(d: Rough): Rough {
     : { ...d, pages: Object.fromEntries(Object.entries(d.pages).filter(([id]) => seen.has(id))) };
 }
 
-/* person-os 的页面 → 园地的草稿。pages 是 data/pages.json 那一串，或者它本机的网站 JSON。
+/* person-os 的页面 → 花园的草稿。pages 是 data/pages.json 那一串，或者它本机的网站 JSON。
    返回 { draft, assets: [要取来压的图片 id], skipped: [搬不过来的] }；草稿里的图片先写着 asset，填好 src 再用 */
 export function fromPersonOs(input: unknown): { draft: Rough; assets: string[]; skipped: Skipped[] } {
   const list = (Array.isArray(input) ? input : Array.isArray(obj(input).pages) ? obj(input).pages : null) as Obj[] | null;
@@ -208,13 +208,13 @@ export function fillAssets(draft: Rough, images: Readonly<Record<string, { src: 
   return { ...draft, pages };
 }
 
-/* 园地的源文件：导出时存下的整个网站（图片在里面），导入时每一块、样式照样洗一遍。v2 的连同名字、介绍一起存 */
+/* 花园的源文件：导出时存下的整个网站（图片在里面），导入时每一块、样式照样洗一遍。v2 的连同名字、介绍一起存 */
 export const SOURCE = "sibian-garden";
 export const isSource = (json: unknown): boolean => obj(json).format === SOURCE || obj(json).format === "sibian-door";
 export function fromSource(json: unknown): Obj {
   const j = obj(json);
   if (!isSource(j) || (j.v !== 1 && j.v !== 2) || !isName(j.root) || !j.pages || typeof j.pages !== "object")
-    throw refusal("不是有效的园地源文件");
+    throw refusal("不是有效的花园源文件");
   const pages: Record<string, Page> = {};
   for (const [id, raw] of Object.entries(obj(j.pages)).slice(0, LIMIT.pages)) {
     const p = obj(raw);

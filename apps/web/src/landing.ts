@@ -100,7 +100,7 @@ const PUBLIC: { kind: string; c: string }[] = [
   { kind: "stele", c: "#DCE3E8" }, // 日志
   { kind: "stoa", c: "#C8643C" }, // 工坊
   { kind: "temple", c: "#E8DCC2" }, // 档案馆
-  { kind: "house", c: "#D8A444" }, // 园地
+  { kind: "house", c: "#D8A444" }, // 花园
   { kind: "twin", c: "#1F6F6B" }, // 友人
   { kind: "theatre", c: "#4E1F2B" }, // 活动
   { kind: "gate", c: "#1D3B6A" }, // 护照
@@ -864,7 +864,7 @@ function publicBuilding(g: CanvasRenderingContext2D, b: Building, P: Palette, t:
       break;
     }
     case "house":
-      /* 园地：一户人家，门半开着，夜里门里亮灯 */
+      /* 花园：一户人家，门半开着，夜里门里亮灯 */
       g.fillStyle = P.marble;
       g.fillRect(x - 10 * s, y - 16 * s, 20 * s, 14 * s);
       g.fillStyle = CLAY;

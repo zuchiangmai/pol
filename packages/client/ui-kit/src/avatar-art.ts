@@ -7,7 +7,7 @@
 import { Avatar, Style } from "@dicebear/core";
 import notionists from "./avatars/notionists.json?raw";
 
-// What a card says of its avatar, as far as drawing it goes (V0.2's card-core `Avatar`; 园地 keeps the card's own
+// What a card says of its avatar, as far as drawing it goes (V0.2's card-core `Avatar`; 花园 keeps the card's own
 // schema, market/garden/src/model.ts `Avatar`).
 /** An avatar on a card: DiceBear's style and seed, or an uploaded picture by its hash. */
 export type AvatarChoice = { readonly style: string; readonly seed: string } | { readonly file: { readonly hash: string } };

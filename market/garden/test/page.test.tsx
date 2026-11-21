@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// 园地's page, drawn as its registration draws it, over a model kept in
+// 花园's page, drawn as its registration draws it, over a model kept in
 // memory (screens/draw.tsx): what the person types reaches the model, the
 // publish sheet publishes (taking a name first when there is none), someone
 // who does not live in the city is sent to get residency, and the editor's
@@ -70,7 +70,7 @@ test("editing a page's title and a block's words reaches the model, and publishi
   expect(box.querySelector(".dr-crumbs a[aria-current]")?.textContent).toBe("关于我");
 
   await click(box, ".dr-top .dr-btn.primary");
-  expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("发布园地？");
+  expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("发布花园？");
   await click(sheet(), "[data-yes]");
   await vi.waitFor(() => expect(asked).toContainEqual(["publish"]));
   await vi.waitFor(() => expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("发布成功"));
@@ -102,7 +102,7 @@ test("with no name in the city, the publish sheet's address asks for one: 发布
 test("someone who does not live in the city is sent to get residency first", async () => {
   const box = await page("", { hosted: false });
   expect(box.querySelector(".dr-blocks")).toBeNull();
-  expect(sheet().querySelector("[data-gate] .big")?.textContent).toBe("先成为本城的居民，才能创建园地");
+  expect(sheet().querySelector("[data-gate] .big")?.textContent).toBe("先成为本城的居民，才能创建花园");
   expect(sheet().querySelector("[data-go]")?.textContent).toBe("前往护照");
 });
 

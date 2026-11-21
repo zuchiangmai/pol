@@ -1,4 +1,4 @@
-/* 园地：自己的园地，一个人的个人网站。模型照 Notion 的页面：
+/* 花园：自己的花园，一个人的个人网站。模型照 Notion 的页面：
    一个页面拥有一个子页面，就是它的正文里有一块指向它的 pageLink；正文里的次序就是子页面的次序。
    目录、面包屑、访客看到的导航都是这些块的不同看法，没有第二份清单要对齐，在正文里挪一块和在目录里挪一页是同一件事。
    嵌套也不另存一棵树：每一块带一个缩进层数，折叠块、列表下面的东西就是紧跟着、缩进更深的那几块。
@@ -66,7 +66,7 @@ const same = (a: Obj, b: Obj): boolean => STYLES.every((k) => !!a[k] === !!b[k])
 export const plain = (runs: readonly Run[] | undefined): string => (runs || []).map((r) => r.text).join("");
 export const lengthOf = (runs: readonly Run[] | undefined): number => plain(runs).length;
 
-/* 链接：站外的 http(s)、mailto；城里的地址（园地、活动、档案馆、工坊……）只收字母数字；别人的短名 /@<短名>[/<页面>] */
+/* 链接：站外的 http(s)、mailto；城里的地址（花园、活动、档案馆、工坊……）只收字母数字；别人的短名 /@<短名>[/<页面>] */
 export function cleanHref(u: unknown): string {
   const s = String(u || "").trim();
   if (s.length > LIMIT.url) return "";
@@ -691,7 +691,7 @@ export function blocksText(blocks: readonly Block[], pageTitle: (id: string) => 
 }
 
 /* ---------- 粘贴 ---------- */
-/* 从园地编辑器复制来的几块（site.tsx 的剪贴板 HTML）：外面那层的原样数据，洗一遍、换上新的 id；不是就回空 */
+/* 从花园编辑器复制来的几块（site.tsx 的剪贴板 HTML）：外面那层的原样数据，洗一遍、换上新的 id；不是就回空 */
 export function clipBlocks(raw: unknown): Block[] {
   return Array.isArray(raw)
     ? raw
@@ -793,7 +793,7 @@ export function htmlBlocks(root: Node): Block[] {
 }
 
 /* 纯文字（照上游 person-os 的「复制本页文字」「导出文字」）：标题一行、空一行、正文；子页面写它的标题，图片只写说明。
-   一页的，和整个园地按目录次序连起来的。untitled 是没写标题时的叫法 */
+   一页的，和整个花园按目录次序连起来的。untitled 是没写标题时的叫法 */
 export function pageText(d: Tree & { readonly profile?: { readonly name?: string } }, id: string, untitled = ""): string {
   const p = pageOf(d, id);
   if (!p) return "";

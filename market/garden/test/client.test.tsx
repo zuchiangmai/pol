@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// 园地's interface plugin (client/index.ts) on dsh's registry: it comes up once
+// 花园's interface plugin (client/index.ts) on dsh's registry: it comes up once
 // the app hands its model, registers the page under its name in `main`, the
 // visitor's page in the place /@name leaves (shell.person) and the tour over
 // the page (shell.overlay), and goes, its entries with it, when the app
@@ -34,7 +34,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** A model as 园地 hands it over, kept in memory (screens/draw.tsx), its reader opening `ada`'s site. */
+/** A model as 花园 hands it over, kept in memory (screens/draw.tsx), its reader opening `ada`'s site. */
 function modelOf(): { model: GardenModel; asked: unknown[][] } {
   const asked: unknown[][] = [];
   const { face, drafts, garden: snapshot } = faceOf({}, asked);
@@ -106,7 +106,7 @@ test("a visitor at /@ada is shown ada's site, drawn by the plugin in the place t
   });
   expect(frame.box.querySelector(".dr-read-page .dr-site")?.textContent).toBe("阿达");
   act(() => root?.layout.go("/@nobody"));
-  await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到园地"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
 });
 
 test("with no network, the page opens on the app's own model: what was published shows, what is written is kept, and the new version says it is not sent", async () => {
@@ -169,7 +169,7 @@ test("the guided tour lies over the page while the editor is open, says each ste
   // The page has a size here: each target is somewhere on it.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 80, 300, 60));
   const { frame } = await up(toured);
-  // Not on 园地's page: nothing over the desktop.
+  // Not on 花园's page: nothing over the desktop.
   expect(document.querySelector(".dr-guide-tip")).toBeNull();
   frame.open("garden", "edit");
   await vi.waitFor(() => expect(document.querySelector(".dr-guide-tip [role=status]")?.textContent).toContain("在这里写内容"), {

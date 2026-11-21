@@ -58,7 +58,7 @@ export function Chip({
   );
 }
 
-/* 编辑器那份的发布状态：和它最近发布的那一版比。仅自己可见的（整个园地撤下了）标「仅自己可见」；
+/* 编辑器那份的发布状态：和它最近发布的那一版比。仅自己可见的（整个花园撤下了）标「仅自己可见」；
    别处发过新版时「使用该版本」（这边的改动留在撤销里），点「发布」就是用这边的盖过去 */
 export function EditorStatus({ env }: { readonly env: Env }): ReactNode {
   const { g, draft: d, face, t, toast } = env;
@@ -100,7 +100,7 @@ export function Forms({ env, at }: { readonly env: Env; readonly at: "garden" | 
   return (
     // biome-ignore lint/a11y: kept as the page drew it before the rewrite (test/screens/)
     <span className="dr-segs" role="group" aria-label={t("切换做法")} data-garden-guide="forms">
-      {seg("garden", t("自己排版", { $ctx: "切换：用编辑器一块块排的那一份园地" }), "/garden/edit")}
+      {seg("garden", t("自己排版", { $ctx: "切换：用编辑器一块块排的那一份花园" }), "/garden/edit")}
       {seg("static", t("上传网页"), "/garden/upload")}
     </span>
   );

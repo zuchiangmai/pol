@@ -1,4 +1,4 @@
-// How 园地's screens are kept: the HTML a box holds, in one canonical form,
+// How 花园's screens are kept: the HTML a box holds, in one canonical form,
 // so that the view that came with pol (drawn partly with innerHTML from
 // template strings) and the page rewritten after DeepSeek Harness (drawn by
 // React) can be held to the same text. The form changes nothing a person sees:

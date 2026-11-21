@@ -1,4 +1,4 @@
-/* 园地发布出去的样子：访客页（/@名字）、城里的园地、主题卡片上的缩略、导出的文件和剪贴板都用这一份，长得一样（V0.2 lib/garden-html.js）。
+/* 花园发布出去的样子：访客页（/@名字）、城里的花园、主题卡片上的缩略、导出的文件和剪贴板都用这一份，长得一样（V0.2 lib/garden-html.js）。
    进来的都是洗过的网站（blocks.ts 的 cleanBlock），字全是文本，React 照文本放；链接只有洗过的 http(s)、mailto 和城里的地址；
    图片按 CID 经 useImg 取（导出的文件里是 data: 地址）；视频只嵌认得的几家、关在 sandbox 里。 */
 import { fmt } from "@pol/ui/helpers";

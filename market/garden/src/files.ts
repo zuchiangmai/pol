@@ -1,4 +1,4 @@
-// Every byte 园地 keeps goes through here: a picture in a page, a
+// Every byte 花园 keeps goes through here: a picture in a page, a
 // cover, an avatar of the person's own, a video. They are the device's file
 // service (ctx.files): a file is kept on this device at once, and given to the
 // city's host after a record that refers to it, so a version of the site lists
@@ -33,7 +33,7 @@ export interface Files {
   watch(changed: (cid: string) => void): () => void;
 }
 
-/** 园地's way to the device's file service. */
+/** 花园's way to the device's file service. */
 export function filesOf(service: AppServices["files"]): Files {
   return {
     async keep(bytes, type) {

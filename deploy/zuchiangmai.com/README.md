@@ -7,7 +7,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 仓库（sibian-os 的 `serve.py`、`server/`、`scripts/node/`、`docs/agents/release.md`）能看出的：
 
 - 服务端是 Python：`~/serve.py` 加旁边的 `~/server/`，自己听 `0.0.0.0:8000`，页面和接口都由它答，前面没有 nginx。systemd 单元 `site.service`（`Type=notify`，以家目录的用户跑）。
-- 页面是构建好的 `~/site`；落盘目录是 `~/hub-data`：中继的标签（`*.jsonl`）、身份的 DID 日志和见证人钥匙（`did/`，其中 `witness.key`、`city.key` 丢了就改不了迁移过的 DID）、文件（`files/`）、园地和代码网站（`sites/`）、日志链、名单。
+- 页面是构建好的 `~/site`；落盘目录是 `~/hub-data`：中继的标签（`*.jsonl`）、身份的 DID 日志和见证人钥匙（`did/`，其中 `witness.key`、`city.key` 丢了就改不了迁移过的 DID）、文件（`files/`）、花园和代码网站（`sites/`）、日志链、名单。
 - 同网用的 iroh 中继：`iroh-relay.service`，听 `127.0.0.1:3340`，`serve.py` 把 `/relay` 的 WebSocket 转给它。
 - HTTPS 不在机器上：平台的代理把 https 转到 8000；自己装的机器用 V0.2 `install.sh --caddy` 装的 Caddy（`reverse_proxy 127.0.0.1:8000`）。
 - 线上是两台全功能节点，跑同一版，由发布控制器自动发布（门禁、构建、依次发两台、回滚）。
@@ -90,7 +90,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<V02_ROSTER>` | `export-roster.mjs` 导出的名册，放在机器上的路径 | 同上 |
 | `<V02_CITY_KEYS>` | 可空。V0.2 的 `cities/<城号>.json`（城的 API 密钥），拷到机器上、只给服务用户读的路径（RUNBOOK「导入 V0.2 的数据」第 3 步）。填了，导入把 DeepSeek、Soniox、OpenRouter 的钥匙带给 `ai`、`stt`、`art`（justoneapi 存着等以后的服务），只在 V0.3 这边还没有时带 | `upgrade` 一行的 `keys` |
 | `<V02_SOLA_CRED>` | 可空。V0.2 的 `sola/<城号>.cred.json`（城在 Social Layer 的登录），同上。填了，导入在 V0.3 还没登录时带过来；替身、演练不填，免得测试的活动发到真的组里 | `upgrade` 一行的 `sola` |
-| `<V02_PREPARED>` | 可空。V0.2 运营者替人预备的园地（V0.2 `site.service` 的 `SIBIAN_PREPARED_GARDENS`，在 V0.2 数据之外）拷到机器上的目录（RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/prepared`）。填了，V0.2 在 `/@<号>/` 显示的那些，照本人的园地带过来，本人后来自己发了园地的不带（zumind 0169）；空着，这些地址打不开 | `upgrade` 一行的 `prepared` |
+| `<V02_PREPARED>` | 可空。V0.2 运营者替人预备的花园（V0.2 `site.service` 的 `SIBIAN_PREPARED_GARDENS`，在 V0.2 数据之外）拷到机器上的目录（RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/prepared`）。填了，V0.2 在 `/@<号>/` 显示的那些，照本人的花园带过来，本人后来自己发了花园的不带（zumind 0169）；空着，这些地址打不开 | `upgrade` 一行的 `prepared` |
 | `SOLA_INTAKE` | `on` 时打开城的 Social Layer 一行（`sola`）和它的自动收入；空着（默认）或 `off` 时这一行照 `pol-host` 组合包关着。不要钥匙。渲染数据副本（`--data`：侧端口、`--import-dry-run`）时自动收入总是关着 | `layer.json` 的 `sola` 一行 |
 | `SITE`（可不写） | 网站的源。正式上线不写，就是 `https://zuchiangmai.com`；替身机器写自己的（测试环境的 `https://dev.zuchiangmai.com`，见 `deploy/dev.zuchiangmai.com/`）。层里主机认的来源、登录页、城的地址（DID 文档里的 `pol` 服务）都是它（`layer.json` 写作 `<SITE>`，`render-layer.ts --site`），最后查的公网地址也是它，脚本就不去问真的域名 | `layer.json`、`deploy.sh`、`rollback.sh` |
 
@@ -121,18 +121,18 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | V0.2 的地址 | 是什么 | V0.3 |
 |---|---|---|
 | `/`、`/passport` | 首页、护照 | 照常：页面 |
-| `/@<名字>` | 人名下的园地页 | 照常：页面画 `/@名字` |
-| `/@<名字>/<地块>/…` | 园地的地块、播客的节目页、代码网站 | 页面（画这个人的页；V0.2 地块的内容没有搬过来） |
+| `/@<名字>` | 人名下的花园页 | 照常：页面画 `/@名字` |
+| `/@<名字>/<地块>/…` | 花园的地块、播客的节目页、代码网站 | 页面（画这个人的页；V0.2 地块的内容没有搬过来） |
 | `/@<名字>/<地块>/feed.xml` | 播客订阅 | `503`，`Retry-After: 86400`：播客应用遇到 404、410 会退订，503 只是暂时不在。V0.3 不做播客应用了（负责人 2026-11-21）；主机的 `feed` 服务还在，这个地址以后怎么答**待负责人定** |
 | `/events/<编号>` 和其他内置应用 `/<应用>/…`（archive、bulletin、clock、curate、echo、embassy、events、garden、health、health-desk、live、local、plaza、sola、tape） | 活动页等应用页 | 页面：换成装着的同名应用 `/app/<id>/…`，后面的路径、`?`、`#` 都留着；还没装的，等城的默认安装一会儿，再不来就说「未安装此应用」、给去工坊的路（`packages/client/ui-layout/src/addresses.ts`）。友人、睡眠（`/friends`、`/sleep`）不做了（zumind 0167），黑客松、助手、播客（`/hack`、`/aide`、`/podcast`）负责人 2026-11-21 也定了不做，都答「找不到这一页」 |
 | `/identity`、`/kiln`、`/hall`、`/polis`、`/agora`、`/link` | V0.2 的身份、工坊、大厅、大使馆和工坊的旧名、电脑的登录码 | 页面：换成 `/me`、`/workshop`、`/settings`、大使馆、`/workshop`、`/give`（`#` 留着）；`/kiln/<应用>` 是工坊里这个应用的页 `/workshop/<应用>` |
 | `/log` | V0.2 的日志 | `302` 到 `/notes` |
 | `/join/<城>#<钥匙>`、`/passport/join/<城>#<钥匙>` | 邀请链接 | 页面：护照的加入页 `/passport/join/<城>`，`#` 后的邀请码交给护照。城不是 DID 的（V0.2 的邀请）由页面说「这个地址是城邦旧版（V0.2）的」 |
 | `/visit/<城>`、`/passport/visit/<城>` | 城的地址 | 页面：护照里这座城，同上 |
-| `/proof`、`/square`、`/saved.html` | 证明页、园地广场、存下的页 | `410`，说明页 |
+| `/proof`、`/square`、`/saved.html` | 证明页、花园广场、存下的页 | `410`，说明页 |
 | `/u/<号>/did.jsonl`、`did-witness.json`、`whois.vp` | 人的 did:webvh 文档 | `410` JSON。V0.2 的身份不再能在网上解析；设备上的升级读的是本机的钥匙环，不靠它（zumind 0134：主机侧「只读地提供 V0.2 的封存」做好后改由它答） |
 | `/p/<号>/did.jsonl`、`vc`、`status/1` | 城的 did:webvh、凭证、状态表 | `410` JSON，同上 |
-| `/files/<指纹>`、`/sites/<号>/<指纹>` | 按指纹的文件、园地文件、播客音频 | `410` JSON。不从备份直接送：V0.2 送之前要查认领、封禁、草稿，nginx 查不了。等升级插件的主机侧 |
+| `/files/<指纹>`、`/sites/<号>/<指纹>` | 按指纹的文件、花园文件、播客音频 | `410` JSON。不从备份直接送：V0.2 送之前要查认领、封禁、草稿，nginx 查不了。等升级插件的主机侧 |
 | `/relay`、`/ping` | 同网传东西的 iroh 中继（WebSocket）、iroh 在浏览器里量到中继的往返 | 照旧：转给本机的 iroh 中继 `pol-iroh-relay`（`127.0.0.1:3340`）。在地传输的其余部分换了地址：`/.well-known/pol-near` |
 | `/hub/`、`/relay/<名字>`、`/near`、`/drop`、`/geo`、`/_node`、`/ns`、`/log/`、`/l10n/`、`/ai/`、`/stt/`、`/watcher/`、`/did/stamp`、`/pod/platform`、`/live/view`、`/city/keys` | V0.2 服务器的接口 | `410` JSON：`{"err":"gone",…}`，不回页面 |
 | `/.well-known/sibian`、`/.well-known/api-catalog` | V0.2 的自我介绍 | `410` JSON，指向 `/.well-known/zu-svc` |

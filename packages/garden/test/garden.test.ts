@@ -1,7 +1,7 @@
 // garden end to end: a host from the dev profile operating an open city, and
 // a device from the shipped profile. A resident or a visitor takes a name
 // with a signed record and the host answers for it; the same name from
-// someone else is refused where the record is kept; with no 园地 on the device the page at /@name says there is no
+// someone else is refused where the record is kept; with no 花园 on the device the page at /@name says there is no
 // garden; and a person over their quota has their next record refused.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -157,7 +157,7 @@ afterEach(async () => {
 const NAME = ["garden/name", "site/card", "site/page"] as const;
 const take = (name: string): Promise<unknown> => granted(NAME, (s) => s.write({ type: "garden/name", key: name, to: city, body: {} }));
 
-test("a resident takes a name; the host answers for it and refuses it to anyone else; with no 园地 here, /@name finds no garden", async () => {
+test("a resident takes a name; the host answers for it and refuses it to anyone else; with no 花园 here, /@name finds no garden", async () => {
   await start();
   const ada = await person();
   await signIn(ada);
@@ -179,11 +179,11 @@ test("a resident takes a name; the host answers for it and refuses it to anyone 
     });
     await s.write({ type: "site/page", key: "tomato", to: city, body: { title: "番茄日记", text: "第一周，发芽了。" } });
   });
-  // The page at /@name is 园地's to draw; with no 园地 here, the slot the shell draws says there is no garden, for any name.
+  // The page at /@name is 花园's to draw; with no 花园 here, the slot the shell draws says there is no garden, for any name.
   const views = device.ctx.get("views");
   const draw = (name: string): string => text(views?.draw("person.page", { name, slug: "" }).map((d) => d.view) ?? []);
-  expect(draw("ada")).toContain("未找到园地");
-  expect(draw("nobody")).toContain("未找到园地");
+  expect(draw("ada")).toContain("未找到花园");
+  expect(draw("nobody")).toContain("未找到花园");
 
   // The same name from another resident is refused where the record is kept, and the name stays hers.
   const bob = await person();

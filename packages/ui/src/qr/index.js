@@ -1,5 +1,5 @@
 /* The QR code (qr) and the viewfinder that reads one with the camera (lens), V0.2's, which the pages that show or
-   scan a code use: 大使馆, 活动, 健康服务台, 园地, 护照, 身份 and 健康. The camera opens only when the person presses
+   scan a code use: 大使馆, 活动, 健康服务台, 花园, 护照, 身份 and 健康. The camera opens only when the person presses
    「打开相机」, and the picture is read on this device: jsQR is this page's own copy (vendor/), never another site's. */
 import { toString as qrSvg } from "./vendor/qrcode.js";
 import { domain } from "../locale/i18n.js";

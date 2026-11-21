@@ -1,4 +1,4 @@
-/* 园地的纸（V0.2 拼 HTML 的 os.sheet，这里是部件库的 Sheet，开和关是 GardenPage 的状态）：问一句行不行、发布（和发布成功）、
+/* 花园的纸（V0.2 拼 HTML 的 os.sheet，这里是部件库的 Sheet，开和关是 GardenPage 的状态）：问一句行不行、发布（和发布成功）、
    分享、更多、历史版本、导出、问一个地址（链接、链接卡片、视频）、删不删子页面、上传网站、发布上传的网页，还有不是居民时去护照的那一张。
    纸上的字、按钮、类名照 V0.2 的；纸要的回答（行不行、一个地址）经 done 交回打开它的那一处。 */
 import { fmt } from "@pol/ui/helpers";
@@ -12,7 +12,7 @@ import { exportReading, BIG as FILE_BIG, gardenFile } from "./lib/file.ts";
 import { NameRow } from "./name-row.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
-const GARDEN = (t: T): string => t("园地", { $ctx: "应用名：园地，一个人的网站" });
+const GARDEN = (t: T): string => t("花园", { $ctx: "应用名：花园，一个人的网站" });
 const stamp = (): string => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -24,7 +24,7 @@ export const addressOf = (g: Garden, plot = ""): string => `/@${g.handle || g.sh
 export const noHost = (env: Pick<Env, "city" | "t">): string =>
   env.city.did
     ? env.t("仅{city}居民可发布", { city: env.city.name })
-    : env.t("仅此服务器所属城的居民可发布网站", { $note: "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发园地、网站" });
+    : env.t("仅此服务器所属城的居民可发布网站", { $note: "服务器的回话：这台服务器归一座城，只有住在那座城里的人能在这里发花园、网站" });
 
 /** An SVG made elsewhere (a QR code), drawn by React from what the plugin read of it. */
 export function Svg({ node }: { readonly node: SvgNode }): ReactNode {
@@ -229,13 +229,13 @@ function Publish({ env, done }: Common): ReactNode {
       </Paper>
     );
   return (
-    <Paper title={t("发布园地？")} done={done}>
+    <Paper title={t("发布花园？")} done={done}>
       <ul className="plain dr-confirm">
         <li>{t("有链接的人都能看")}</li>
         <li>{t("已发布的版本无法收回")}</li>
       </ul>
       <div className="dr-confirm-at">
-        <span className="dr-confirm-label">{t("地址", { $ctx: "发布的纸：园地发布到哪个网址" })}</span>
+        <span className="dr-confirm-label">{t("地址", { $ctx: "发布的纸：花园发布到哪个网址" })}</span>
         <div data-outlet="garden.handle">
           <NameRow
             name={g.handle}
@@ -290,7 +290,7 @@ function Share({ env, done }: Common): ReactNode {
     }
   };
   return (
-    <Paper title={t("分享", { $ctx: "标题：分享我的园地链接" })} done={done}>
+    <Paper title={t("分享", { $ctx: "标题：分享我的花园链接" })} done={done}>
       <p className="meta">{t("有链接的人都能看")}</p>
       <div className="dr-share-link">
         <div data-outlet="garden.handle">
@@ -402,7 +402,7 @@ function More({ env, done, pageId, form }: Common & { readonly pageId: string; r
                 await ask({ kind: "export", pageId });
               })}
             >
-              {t("导出", { $ctx: "按钮：导出园地文件" })}
+              {t("导出", { $ctx: "按钮：导出花园文件" })}
             </button>
             <button
               type="button"
@@ -445,7 +445,7 @@ function More({ env, done, pageId, form }: Common & { readonly pageId: string; r
       </div>
       {g.hosted ? (
         <details className="dr-fold">
-          <summary>{t("其他网站", { $ctx: "标题：我名下的几个地块（园地之外，上传的文件夹）" })}</summary>
+          <summary>{t("其他网站", { $ctx: "标题：我名下的几个地块（花园之外，上传的文件夹）" })}</summary>
           <ul className="plain dr-versions" />
           <div className="links">
             <button
@@ -499,7 +499,7 @@ function More({ env, done, pageId, form }: Common & { readonly pageId: string; r
   );
 }
 
-/* 导入：园地导出的 .html、以前的 JSON 源文件，或者 person-os 的导出。换掉现在的草稿前先问，⌘Z 能回来；不发布 */
+/* 导入：花园导出的 .html、以前的 JSON 源文件，或者 person-os 的导出。换掉现在的草稿前先问，⌘Z 能回来；不发布 */
 async function importFile(env: Env, file: File): Promise<void> {
   const { face, t, toast, ask } = env;
   const got = await face.readImport(file);
@@ -572,7 +572,7 @@ function Export({ env, done, pageId }: Common & { readonly pageId: string }): Re
         kind: "yesNo",
         title: t("文件较大"),
         body: t("文件约 {mb} MB，仍要导出？", { mb: Math.round(html.length / 1048576) }),
-        yes: t("导出", { $ctx: "按钮：导出园地文件" }),
+        yes: t("导出", { $ctx: "按钮：导出花园文件" }),
       }))
     )
       return;
@@ -580,15 +580,15 @@ function Export({ env, done, pageId }: Common & { readonly pageId: string }): Re
     face.download(
       `${
         v
-          ? t("园地-{name}-已发布-{date}", { name, date: stamp(), $note: "导出的文件名，后面接 .html" })
-          : t("园地-{name}-{date}", { name, date: stamp(), $note: "导出的文件名，后面接 .html" })
+          ? t("花园-{name}-已发布-{date}", { name, date: stamp(), $note: "导出的文件名，后面接 .html" })
+          : t("花园-{name}-{date}", { name, date: stamp(), $note: "导出的文件名，后面接 .html" })
       }.html`,
       html,
       "text/html",
     );
   };
   return (
-    <Paper title={t("导出", { $ctx: "标题：导出园地文件" })} done={done}>
+    <Paper title={t("导出", { $ctx: "标题：导出花园文件" })} done={done}>
       <div className="links">
         <button
           type="button"
@@ -644,7 +644,7 @@ function Export({ env, done, pageId }: Common & { readonly pageId: string }): Re
             );
           })}
         >
-          {t("导出全部文字", { $ctx: "按钮：把整个园地的字导出成一个 .txt 文件" })}
+          {t("导出全部文字", { $ctx: "按钮：把整个花园的字导出成一个 .txt 文件" })}
         </button>
         {last ? (
           <button
@@ -769,7 +769,7 @@ function AskVideo({ env, done }: Common): ReactNode {
             })
           }
         >
-          {t("上传视频文件", { $ctx: "按钮：不用网址，从这台设备挑一个视频文件放进园地" })}
+          {t("上传视频文件", { $ctx: "按钮：不用网址，从这台设备挑一个视频文件放进花园" })}
         </button>
         <button type="button" className="link" onClick={() => done(null)}>
           {t("取消")}
@@ -862,7 +862,7 @@ function ConfirmUpload({ env, done }: Common): ReactNode {
   const [busy, setBusy] = useState(false);
   const before = useRef<(() => Promise<void>) | null>(null);
   return (
-    <Paper title={t("发布园地？")} done={() => done(false)}>
+    <Paper title={t("发布花园？")} done={() => done(false)}>
       <p>{t("有链接的人都能看")}</p>
       <p className="dr-url mono">{addressOf(g)}</p>
       <div data-outlet="garden.handle">
@@ -925,9 +925,9 @@ export function Gate({ city, t, go }: { readonly city: Env["city"]; readonly t: 
           {city.did ? (
             <>
               <p className="big">
-                {t("先成为{city}的居民，才能创建园地", {
+                {t("先成为{city}的居民，才能创建花园", {
                   city: city.name,
-                  $note: "city 是此服务器所属城的名字。还不是居民时，打开园地给出这一页和一张纸，去护照入住",
+                  $note: "city 是此服务器所属城的名字。还不是居民时，打开花园给出这一页和一张纸，去护照入住",
                 })}
               </p>
               <p>
@@ -939,7 +939,7 @@ export function Gate({ city, t, go }: { readonly city: Env["city"]; readonly t: 
           ) : (
             <>
               <p className="big">
-                {t("此服务器尚未指定所属的城，暂时无法创建园地", { $note: "服务器的运营者没写 home.txt：没有城可以申请入住" })}
+                {t("此服务器尚未指定所属的城，暂时无法创建花园", { $note: "服务器的运营者没写 home.txt：没有城可以申请入住" })}
               </p>
               <p>{t("请联系服务器的运营者")}</p>
             </>

@@ -147,7 +147,7 @@ export function Person({
         }
       >
         <a className="btn" href={`/@${id.slice(0, 16)}`}>
-          {mine ? t("你的园地") : t("园地", { $ctx: "按钮：去这个人的园地（个人主页）" })}
+          {mine ? t("你的花园") : t("花园", { $ctx: "按钮：去这个人的花园（个人主页）" })}
         </a>
       </Head>
       <div className="ar-tools">

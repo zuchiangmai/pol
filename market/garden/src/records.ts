@@ -1,4 +1,4 @@
-// The records of a person's site, as 园地 writes and reads them. Three are
+// The records of a person's site, as 花园 writes and reads them. Three are
 // app-kit's (kinds/site.ts) and keep their shape: a page still has a title and
 // a plain text, so garden's reader at /@name (packages/garden device.ts), which
 // knows nothing of blocks, still shows it; what V0.2's editor adds rides in
@@ -96,5 +96,5 @@ export const Indexes = record("site/index", IndexBody);
 export const fileRef = (x: unknown): Infer<typeof FileRefBody> | undefined => (FileRefBody.is(x) ? x : undefined);
 
 export const TYPES = ["site/card", "site/page", "site/index", "garden/name"] as const;
-/** What 园地 keeps on this device only (ctx.data): the draft, and this device's settings. */
+/** What 花园 keeps on this device only (ctx.data): the draft, and this device's settings. */
 export const LOCAL = ["garden/draft", "garden/local"] as const;

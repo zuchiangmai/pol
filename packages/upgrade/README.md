@@ -6,7 +6,7 @@
 
 ## 四条原则
 
-1. **V0.2 的数据只读。** 主机只读 V0.2 落盘目录（`KEEP`）里顶层的 `*.jsonl`、`files/<64 位十六进制>`、`sites/<16 位十六进制>/<64 位十六进制>`（园地网站和名片的文件），和 `did/<SCID>.witness.json`、`did/<SCID>.log.jsonl`（V0.2 服务器存的 did:webvh 见证和日志，文件名是 46 位的 SCID），别的文件一律不打开（那里还放着 API 钥匙、`did/witness.key`、`did/city.key`）；浏览器里只读 `sibian-os-keys` 和 `sibian-os-<身份号前 16 位>` 两个库。什么都不改、不删。
+1. **V0.2 的数据只读。** 主机只读 V0.2 落盘目录（`KEEP`）里顶层的 `*.jsonl`、`files/<64 位十六进制>`、`sites/<16 位十六进制>/<64 位十六进制>`（花园网站和名片的文件），和 `did/<SCID>.witness.json`、`did/<SCID>.log.jsonl`（V0.2 服务器存的 did:webvh 见证和日志，文件名是 46 位的 SCID），别的文件一律不打开（那里还放着 API 钥匙、`did/witness.key`、`did/city.key`）；浏览器里只读 `sibian-os-keys` 和 `sibian-os-<身份号前 16 位>` 两个库。什么都不改、不删。
 2. **重跑结果一样。** 每条新记录的路径由 V0.2 的编号算出来，正文不含时间；已经有同样正文的路径不再签。同一份 V0.2 数据导两次，第二次一条都不签。
 3. **不替作者签名。** V0.2 的一条记录只有它的作者能在 V0.3 重签。作者没来、或者这条记录不属于他自己，原样封存：城签一条 `v02/record`，正文里是 V0.2 记录落盘时的原始字节，旁边写明是城担保搬过来的。
 4. **新身份由本人在自己的设备上建。** 旧钥匙签一句「我现在是 did:zu:…」，新身份签一条记录指回旧身份号，两头互指（PGP 的换钥声明、Mastodon 的 `movedTo` / `alsoKnownAs`）。主机从不替人建身份。
@@ -41,12 +41,12 @@
 | `ev/event`、`ev/join`、`ev/seen`、`ev/hosts`、`ev/ok`、`ev/review`、`ev/places` | `v02-ev/event`、`v02-ev/join`…（`v02-ev/*` 是全部旧活动记录） |
 | `arc/item`、`arc/file`、`arc/comment` | `v02-arc/item`、`v02-arc/file`、`v02-arc/comment` |
 | `tape/take`、`tape/part`、`tape/text`、`tape/mark` | `v02-tape/take`、`v02-tape/part`、`v02-tape/text`、`v02-tape/mark` |
-| `site/card`、`site/page`、`site/index` | `v02-site/card`、`v02-site/page`、`v02-site/index`（`v02-site/*` 是一个人的名片、园地的页和网站的文件表） |
+| `site/card`、`site/page`、`site/index` | `v02-site/card`、`v02-site/page`、`v02-site/index`（`v02-site/*` 是一个人的名片、花园的页和网站的文件表） |
 | `garden/name` | `v02-garden/name` |
 | `pod/show`、`pod/episode` | `v02-pod/show`、`v02-pod/episode` |
 | `notice/post` | `v02-notice/post` |
 
-理由：设备按类型向主机要记录（zumind 0158），应用要哪几种就取哪几种。活动应用取 `v02-ev/*`，名字只取 `v02-site/card`，园地取 `v02-site/*`，都不用把录制的文字稿取回来；主机的园地（`packages/garden/src/host.ts`）只读 `v02-garden/name` 和 `v02-site/index`。Zu 的类可以带连字符、最多 32 个字符（`specs/path.md`「Type Syntax」），所以有读法的记录，类最多 28 个字符。
+理由：设备按类型向主机要记录（zumind 0158），应用要哪几种就取哪几种。活动应用取 `v02-ev/*`，名字只取 `v02-site/card`，花园取 `v02-site/*`，都不用把录制的文字稿取回来；主机的花园（`packages/garden/src/host.ts`）只读 `v02-garden/name` 和 `v02-site/index`。Zu 的类可以带连字符、最多 32 个字符（`specs/path.md`「Type Syntax」），所以有读法的记录，类最多 28 个字符。
 
 读法的其余不变：城签、写给城、键不透明、正文照旧。封存 `v02/record`、名册 `v02/roster`、接续 `v02/link` 不变。
 
@@ -61,7 +61,7 @@
 0. **城的钥匙和 Social Layer 登录**（`src/carry.ts`；各由一个配置字段打开，空着就不带）。V0.2 把这两样存在落盘目录里，不在记录里：
    - `keys`：V0.2 的 `cities/<城号>.json`，城自己的服务商钥匙 `{ deepseek?, soniox?, openrouter?, justoneapi? }`。DeepSeek 存成 `ai` 读的那一项，Soniox 存成 `stt` 的；OpenRouter、justoneapi 还没有服务读，照原名存着，等以后的服务。存进主机的 `svc-keys/<城的 DID>.json`（`@pol/host` 的 `cityKeys`，`0600`），和协调者在大使馆配的同一处；某一项主机那边已经有了就不动，所以协调者在 V0.3 里换过的不会被盖掉，重跑什么也不改。带过来的一项当场生效：发 `svc/key`，那一行的服务换上它，不等重启。
    - `sola`：V0.2 的 `sola/<城号>.cred.json`，城在 Social Layer 的登录。存成主机 `sola` 一行的样子（`sola/<城的 DID>.json`：`{ token, account: { id, name }, at, broken: false }`，`name` 取 V0.2 的 `name`，没有就取 `nickname`，`at` 是秒的换成毫秒；V0.2 的 `by`、`host` 没处放），只在主机还没登录这座城时带。和 `keys` 分开开：演练的站不该拿着真的登录（会把测试的活动发出去），正式站要。
-   - `prepared`：V0.2 运营者替人预备的园地所在的目录（V0.2 的 `SIBIAN_PREPARED_GARDENS`，在 `KEEP` 之外，每个 `<身份号>.json` 是 `{ owner, title, html, site, publication? }`，`src/prepared.ts`）。V0.2 在 `/@<号>/` 显示过的（有 `publication`，本人在基线之后没有发过文件到齐了的根园地），照本人的园地带过来，替掉本人自己的根园地：一页一条 `site/page`、一条 `site/index`，城签读法，`v02.by` 是本人，`v02.id` 是那次发布的号（zumind 0169）。本人升级时，设备向主机要（`/.well-known/pol-upgrade/prepared/<旧身份号>`），照同一个 `v02.id` 自己签，换掉城的读法；问不到主机时这一遍不签根园地，等问得到再签，免得本人旧的园地盖在预备的上面。每个读得出的文件（发布了的、没发布的、本人后来自己发了园地的）都原样存进主机数据目录的 `upgrade/prepared/`，一个不丢。目录写了却不在，导入报错。报告的 `prepared` 写读到几个、带过来几个、本人自己的在后所以不带的是谁（`ownFirst`）、存下几个（`kept`）、拒收几个。
+   - `prepared`：V0.2 运营者替人预备的花园所在的目录（V0.2 的 `SIBIAN_PREPARED_GARDENS`，在 `KEEP` 之外，每个 `<身份号>.json` 是 `{ owner, title, html, site, publication? }`，`src/prepared.ts`）。V0.2 在 `/@<号>/` 显示过的（有 `publication`，本人在基线之后没有发过文件到齐了的根花园），照本人的花园带过来，替掉本人自己的根花园：一页一条 `site/page`、一条 `site/index`，城签读法，`v02.by` 是本人，`v02.id` 是那次发布的号（zumind 0169）。本人升级时，设备向主机要（`/.well-known/pol-upgrade/prepared/<旧身份号>`），照同一个 `v02.id` 自己签，换掉城的读法；问不到主机时这一遍不签根花园，等问得到再签，免得本人旧的花园盖在预备的上面。每个读得出的文件（发布了的、没发布的、本人后来自己发了花园的）都原样存进主机数据目录的 `upgrade/prepared/`，一个不丢。目录写了却不在，导入报错。报告的 `prepared` 写读到几个、带过来几个、本人自己的在后所以不带的是谁（`ownFirst`）、存下几个（`kept`）、拒收几个。
 
    写了路径而文件不在、不是 JSON、里面的值不是钥匙（有空格或过 500 字），这一行加载时就报错，只说是哪个服务商，不说值。钥匙和令牌不进日志、不进记录、不出现在回答里；报告的 `serviceKeys` 按主机存的名字写每一项 `carried`（主机存的就是 V0.2 的这一把，这一次或以前带的）、`kept`（主机已有另一把）、`none`（V0.2 没有），`solaLogin` 写 `carried` 或 `kept`；字段空着时是 `null`。
 
@@ -200,8 +200,8 @@
 | `arc/block`（`image`、`file`）+ 作者的 `arc/edit` | `arc/file`（`image` 或 `file`） | 本人 | 和链接、笔记同一套规矩（本城标签上、公开、没隐藏，说明 `about`、分享者、放进的活动、`from`）。字节按 CID 写（`blobCidOf(V0.2 的 SHA-256)`）；`KEEP/files` 里有这个文件时带 `blob`。V0.2 整张写在记录里的图（`src` 是 `data:`）按字节算 CID、带 `blob`，城的读法签完以后主机把字节存进 blobs。文件取 V0.2 `deckFiles` 认的第一份 PDF、PPTX，它的首页图是 `cover`。字节不在的照样读得出，界面照 V0.2：图不出、文件「无法预览」 |
 | `tape/take` + 录的人的 `tape/part`、`tape/text`、`tape/fix`、`tape/mark`、`tape/end`；能补转写的人的 `tape/text` | `tape/take`、`tape/part`（键 `<录音键>-p<n>`）、`tape/text`、`tape/mark`；录音素材（`arc/block` 的 `audio`）是 `arc/item` 笔记，键 `tape-<录音键>`，和录制收入档案馆的一样 | 本人（录的人） | 照 V0.2 的 `lib/tape.js` `tape` 读：只认录的人签的段、标记、改字、录完；转写另认 V0.2 `mayFill` 的人（这一场的主办、记录员，名册上的协调者）补的，同一时刻录的人的为准；改字按时刻换掉那一句，改空了的那句不显示。每一条 V0.2 的 `tape/text` 还显示着句子的，转成一条 `tape/text`（太大的分几条），录的时候的字幕译文 `tr` 跟着它。标题是 V0.2 录制列表上写的：这一场的标题。只录属于本城、搬过来的活动；那一场的主办还没升级，`event` 写替身的引用（`did:v02:<身份号>~v02-<编号>`），读的人照 `here` 换。录音素材隐藏、不公开、删掉的，整段录音都不搬。段的文件按 CID 写，`KEEP/files` 有它时带 `blob`。V0.3 放不下的剪掉、记在录音的 `v02.cut`：`cap`（实时字幕的钥匙）、`names`（说话人的名字，`tape/who`）、`translations`（逐句译文，`tape/tr`）、`flips`（图文稿的翻页，图文稿不搬） |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
-| `id/profile` + `site/card` | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、链接块里最多 8 条链接；V0.2 名片的头像（自己的图按 CID 写、带 `blob`）、方向（`direction`）、全部格子（`blocks`：文字和链接）放在各自的字段里，园地再发布时照带 |
-| `site/tree`（根地块现在显示的那一版：没被换掉的里最新的，撤下的不搬） | 园地：每页一条 `site/page`（键是页的编号，块照 V0.2，另有纯文字），再一条 `site/index`（键 `site`，`kind: "garden"`，页的顺序、主题、页里的图）；上传网页：一条 `site/index`（`kind: "static"`，文件按路径） | 本人 | 文件一律按 CID 写（V0.2 的 SHA-256 就是 CID 的摘要），版本里列的带 `blob`；主机从 `KEEP/sites/<身份号前 16 位>/` 把字节交给 blobs（报告的 `files.missing` 是那里没有的）。播客地块见下一行，别的地块不转。person-os 文档（`document`）不带，记 `document` |
+| `id/profile` + `site/card` | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、链接块里最多 8 条链接；V0.2 名片的头像（自己的图按 CID 写、带 `blob`）、方向（`direction`）、全部格子（`blocks`：文字和链接）放在各自的字段里，花园再发布时照带 |
+| `site/tree`（根地块现在显示的那一版：没被换掉的里最新的，撤下的不搬） | 花园：每页一条 `site/page`（键是页的编号，块照 V0.2，另有纯文字），再一条 `site/index`（键 `site`，`kind: "garden"`，页的顺序、主题、页里的图）；上传网页：一条 `site/index`（`kind: "static"`，文件按路径） | 本人 | 文件一律按 CID 写（V0.2 的 SHA-256 就是 CID 的摘要），版本里列的带 `blob`；主机从 `KEEP/sites/<身份号前 16 位>/` 把字节交给 blobs（报告的 `files.missing` 是那里没有的）。播客地块见下一行，别的地块不转。person-os 文档（`document`）不带，记 `document` |
 | `site/tree` 的播客地块（`podcast`，现在显示的那一版） | `pod/show`（键 `podcast`：标题、介绍、主播、语言、分类、封面……）和每集一条 `pod/episode`（键 `v02-<guid>`，`show` 是节目的引用） | 本人 | 封面、音频按 CID 写、带 `blob`，字节同上取自 `KEEP/sites/`；单集的 `audio` 地址不写（要等城的 feed 服务给主机的地址），播放走文件 |
 | `id/handle` | `garden/name`（键是名字，正文 `{}`） | 本人 | 照 V0.2 的顺序重放：先到先得，一人一个，空名字是放掉；V0.3 不收的名字（一个字、保留的）不搬。城的读法替还没升级的人占着这个名字，garden 主机认它（`packages/garden` 的 host.ts） |
 | `polis/sola`（自动收入的授权） | `sola/auto`（键是组的编号） | 本人（开启或关掉的人），等他拿回策展人或协调者的职位才签（设备一面第 5 步） | 开着的（照 V0.2 的 `autoOf`：有钥匙、有起始日期）`key` 写 V0.3 城的 DID：V0.2 交给服务器的那把钥匙，现在由城的主机接手；起始日期、每周重复的收不收、标签、组的名字照旧。V0.2 服务器的地址 `host` 不带，记在 `v02.cut`。关掉的是 `{ on: false }` |

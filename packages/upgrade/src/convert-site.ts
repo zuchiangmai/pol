@@ -1,5 +1,5 @@
 // A person's own site, card and name, from V0.2's records to the V0.3 records
-// 园地 and garden read (README.md "每一类"); part of `convert`.
+// 花园 and garden read (README.md "每一类"); part of `convert`.
 //
 // V0.2's site/tree is one version of a plot of a person's site (sibian-os
 // src/lib/site.js): { plot, kind, files: { path: { hash, mime, size } },
@@ -20,7 +20,7 @@
 // pod/episode for each episode (key v02-<guid>), naming the show by its ref
 // and its audio by CID with the file's blob.
 //
-// A file is named by its CID from here on (V0.3's 园地 names a page's pictures
+// A file is named by its CID from here on (V0.3's 花园 names a page's pictures
 // so; V0.2's SHA-256 is the CID's digest), and a version lists each with its
 // blob reference, which is what lets the city's host keep the bytes V0.2
 // kept under KEEP/sites/<id16>/<sha-256>. The CID of a block's picture that
@@ -56,7 +56,7 @@ const RESERVED: ReadonlySet<string> = new Set([
   ...["sibian", "sibian-os", "garden", "api", "null", "undefined", "vite", "fs", "id", "react-refresh"],
 ]);
 const HEX = /^[0-9a-f]{64}$/;
-/** A page's id, as 园地 takes one (model.ts isName). */
+/** A page's id, as 花园 takes one (model.ts isName). */
 const PAGE_ID = /^[0-9a-z]{1,16}$/;
 const PATH = /^\/[A-Za-z0-9._~/-]{0,299}$/;
 
@@ -125,7 +125,7 @@ function filesOf(files: unknown, cut: Set<string>): ValueMap {
 const plain = (content: unknown): string =>
   Array.isArray(content) ? content.map((r) => (isMap(r) && typeof r.text === "string" ? r.text : "")).join("") : "";
 
-/** A page's plain text, one line a block (园地 model.ts blocksText), for readers that know no blocks. */
+/** A page's plain text, one line a block (花园 model.ts blocksText), for readers that know no blocks. */
 function blocksText(blocks: readonly Record<string, unknown>[], titleOf: (id: string) => string): string {
   let num = 0;
   return blocks
@@ -289,7 +289,7 @@ export function gardenOf(
     out.push({
       key: id,
       body: {
-        title: (title.trim() || (home ? owner || "园地" : "未命名")).slice(0, 120),
+        title: (title.trim() || (home ? owner || "花园" : "未命名")).slice(0, 120),
         text: blocksText(blocks, titleOf).slice(0, 20_000),
         order: i,
         blocks: renamed(blocks) as ValueMap[],

@@ -33,7 +33,7 @@ export function designOf(w: Archive, chanId: string, t: T): Design {
     !on && c && c.members.has(w.me)
       ? t("{city}尚未启用{what}", {
           city: c.name,
-          what: t("设计助手", { $ctx: "功能的名字：让大模型排园地、海报、纪要" }),
+          what: t("设计助手", { $ctx: "功能的名字：让大模型排花园、海报、纪要" }),
           $note: "city 是城的名字，what 是功能的名字（设计助手、转写、画纪念章……）",
         })
       : null;
