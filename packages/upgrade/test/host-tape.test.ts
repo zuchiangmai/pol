@@ -1,17 +1,19 @@
 // The host's upgrade with a recording and a picture in the archive: the files
-// pass keeps every file the city's reading names (a part's audio V0.2 kept, a
-// picture V0.2 wrote into its record), says what it stored and held, and an
-// entry whose bytes V0.2 did not keep still reads, naming them by CID alone.
+// pass keeps every file the city's reading names (a part's audio V0.2 kept,
+// the take's transcript it made of V0.2's sentences, a picture V0.2 wrote
+// into its record), says what it stored and held, and a part whose bytes V0.2
+// did not keep still reads, naming them by CID alone.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readTranscript } from "@pol/app-kit";
 import { type App, boot } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import { blobSize } from "@pol/host";
+import { blobPath, blobSize } from "@pol/host";
 import type CitiesService from "@pol/host/cities";
-import { base64Encode, decode, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
+import { base64Encode, Cid, decode, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { Report } from "../src/host.ts";
 import { blobCidOf, isReadingBody } from "../src/records.ts";
@@ -120,12 +122,14 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("the files the city's reading names are kept, and a part whose file V0.2 did not keep still reads", async () => {
+test("the files the city's reading names are kept, the transcript made of V0.2's sentences among them, and a part whose file V0.2 did not keep still reads", async () => {
   await start();
   const first = await report();
-  // The picture of city.ts, the part's audio, and the picture written into its record.
-  expect(first.files).toEqual({ stored: 9, held: 0, failed: 0, missing: 0 }); // and city.ts's six of sites, cards and a podcast
-  expect(first.as.byType).toMatchObject({ "tape/take": 1, "tape/part": 2, "tape/text": 1, "arc/file": 1 });
+  // The picture of city.ts, the part's audio, the take's transcript, and the picture written into its record.
+  expect(first.files).toEqual({ stored: 10, held: 0, failed: 0, missing: 0 }); // and city.ts's six of sites, cards and a podcast
+  // One recording, one record (app-kit kinds/tape.ts).
+  expect(first.as.byType).toMatchObject({ "tape/take": 1, "arc/file": 1 });
+  expect(Object.keys(first.as.byType).filter((type) => type.startsWith("tape/"))).toEqual(["tape/take"]);
   expect(first.as.failed).toBe(0);
 
   const cities = host?.ctx.get("cities") as CitiesService;
@@ -136,10 +140,8 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
     .filter(({ header }) => header.body !== null)
     .map(({ header }) => ({ type: header.type, body: decode(store?.getBody(header.body as never) as Uint8Array) as ValueMap }))
     .filter((e) => isReadingBody(e.body));
-  const parts = entries
-    .filter((e) => e.type === "tape/part")
-    .map((e) => e.body)
-    .sort((a, b) => (a.n as number) - (b.n as number));
+  const take = entries.find((e) => e.type === "tape/take")?.body as ValueMap;
+  const parts = take.parts as ValueMap[];
   expect(parts.map((p) => [p.file, p.blob !== undefined])).toEqual([
     [blobCidOf(audioHash).toString(), true],
     [blobCidOf(lostHash).toString(), false],
@@ -151,11 +153,15 @@ test("the files the city's reading names are kept, and a part whose file V0.2 di
   expect(blobSize(root, blobCidOf(audioHash))).toBe(audio.length);
   expect(blobSize(root, blobCidOf(pictureHash))).toBe(picture.length);
   expect(blobSize(root, blobCidOf(lostHash))).toBeUndefined();
+  // The transcript too, by the CID the take names: V0.2's sentence, read back from the bytes the host keeps.
+  const text = take.text as ValueMap;
+  const kept = readFileSync(blobPath(root, Cid.parse(String(text.file))));
+  expect(readTranscript(new Uint8Array(kept))?.segs.map((x) => x.text)).toEqual(["开场"]);
 
   // Again over the same data: everything is held already, nothing new is signed.
   await host?.dispose();
   await start();
   const second = await report(first.at);
-  expect(second.files).toEqual({ stored: 0, held: 9, failed: 0, missing: 0 });
+  expect(second.files).toEqual({ stored: 0, held: 10, failed: 0, missing: 0 });
   expect(second.as.signed).toBe(0);
 }, 60_000);

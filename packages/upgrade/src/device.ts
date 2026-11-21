@@ -191,11 +191,8 @@ export const WRITES = [
   "site/card",
   // A person's site and name (convert-site.ts).
   ...SITE_WRITES,
-  // Recordings and the archive's files (convert-tape.ts): the recorder and the sharer sign theirs again.
+  // Recordings, one record each, and the archive's files (convert-tape.ts): the recorder and the sharer sign theirs again.
   "tape/take",
-  "tape/part",
-  "tape/text",
-  "tape/mark",
   "arc/file",
   ...SOLA_WRITES,
   // What V0.3 had no type for before (convert-more.ts, convert-tape.ts; zumind 0166).

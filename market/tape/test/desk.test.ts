@@ -1,8 +1,10 @@
 // 录制's model, driven as its interface plugin drives it: the desk read from
 // the records on this device (the calendar, the person's takes), the same
 // reference while nothing changed, and the actions the recorder records a
-// take with.
+// take with. A take is one record and a few files (app-kit kinds/tape.ts):
+// each action writes the take's record again.
 
+import { readTranscript, type TakeBody } from "@pol/app-kit";
 import { failure, start, type TestOptions } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { NO_STT } from "../src/desk.ts";
@@ -62,10 +64,12 @@ test("a resident records an event: the take, its files, a mark, a photo, and its
 
   const sound = new Uint8Array([1, 2, 3, 4]);
   const cid = await tapeModel.part(take, { n: 0, t0: 0, dur: 300_000, mime: "audio/webm", lv: "0123x9" }, sound);
-  // The bytes are kept on this device at once, and the record names them with a blob reference.
+  // The bytes are kept on this device at once, and the take's record names them with a blob reference.
   expect(device.files.get(cid)).toMatchObject({ type: "audio/webm", state: "sent" });
-  const part = device.records("tape/part")[0]?.body as Record<string, unknown>;
-  expect(part).toMatchObject({ take, n: 0, file: cid, size: 4, t0: 0, dur: 300_000, mime: "audio/webm", lv: "01239" });
+  const body = (): TakeBody => device.records("tape/take")[0]?.body as unknown as TakeBody;
+  expect(device.records("tape/take")).toHaveLength(1);
+  const part = body().parts?.[0] as Record<string, unknown>;
+  expect(part).toMatchObject({ n: 0, file: cid, size: 4, t0: 0, dur: 300_000, mime: "audio/webm", lv: "01239" });
   expect(part.blob).toMatchObject({ $type: "blob", mime: "audio/webm", size: 4 });
   expect(String((part.blob as { ref: unknown }).ref)).toBe(cid);
   expect(desk().takes[0]).toMatchObject({ id: take, sent: 300_000, left: 0 });
@@ -86,7 +90,9 @@ test("a resident records an event: the take, its files, a mark, a photo, and its
   await expect(tapeModel.transcribe(take, 0)).rejects.toThrow(NO_STT);
 
   await tapeModel.mark(take, 65_000.4);
-  expect(device.records("tape/mark")[0]?.body).toEqual({ take, at: 65_000 });
+  expect(body().marks).toEqual([{ at: 65_000 }]);
+  // Still one record: the take, written again.
+  expect(device.records().filter((r) => r.header.type.startsWith("tape/"))).toHaveLength(1);
 
   device.tick(300_000);
   const block = await tapeModel.end(take, 300_000);
@@ -165,7 +171,7 @@ test("the city's speech-to-text service writes a part down: handed its file, ask
   expect(String(begun?.input.ref)).toBe(cid);
   // Not done yet: nothing is written, and the recorder asks again.
   expect(await tapeModel.heard(take, 2, job)).toEqual({ done: false, segs: [] });
-  expect(device.records("tape/text")).toEqual([]);
+  expect(device.records("tape/take")[0]?.body?.text).toBeUndefined();
   const done = await tapeModel.heard(take, 2, job);
   // Times are put on the take's clock; speakers are told apart within the part only.
   const segs = [
@@ -173,10 +179,15 @@ test("the city's speech-to-text service writes a part down: handed its file, ask
     { t: 605_000, d: 600, sp: "3-2", text: "欢迎" },
   ];
   expect(done).toEqual({ done: true, segs });
-  expect(device.records("tape/text").map((r) => r.body)).toEqual([{ take, segs }]);
-  // Asked once more, the same record is written in the same place.
+  // The part's sentences are in the take's transcript, a file its record names.
+  const text = () => (device.records("tape/take")[0]?.body as unknown as TakeBody | undefined)?.text;
+  const file = text()?.file as string;
+  expect(device.files.get(file)).toMatchObject({ type: "application/json" });
+  expect(readTranscript(device.files.get(file)?.bytes ?? new Uint8Array())).toEqual({ segs });
+  // Asked once more, the same transcript: the same file.
   await tapeModel.heard(take, 2, job);
-  expect(device.records("tape/text")).toHaveLength(1);
+  expect(text()?.file).toBe(file);
+  expect(device.records().filter((r) => r.header.type.startsWith("tape/"))).toHaveLength(1);
 
   // The host saying no comes back as the service's failure, for the page to show.
   device.serve("stt", async () => {
@@ -243,7 +254,8 @@ test("with no way to the city a take is still begun and marked, kept here until 
   if (e === undefined) throw new Error("no event");
   const take = await tapeModel.begin(e.id, { mime: "audio/mp4" });
   await tapeModel.mark(take, 1000);
-  expect(device.records("tape/mark")[0]?.pending).toBe(true);
+  expect(device.records("tape/take")[0]?.body?.marks).toEqual([{ at: 1000 }]);
+  expect(device.records("tape/take")[0]?.pending).toBe(true);
   expect(tapeModel.sources.desk.getSnapshot().takes[0]?.pending).toBe(true);
   device.online(true);
   await device.settle();

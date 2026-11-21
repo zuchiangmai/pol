@@ -40,7 +40,7 @@
 |---|---|
 | `ev/event`、`ev/join`、`ev/seen`、`ev/hosts`、`ev/ok`、`ev/review`、`ev/places` | `v02-ev/event`、`v02-ev/join`…（`v02-ev/*` 是全部旧活动记录） |
 | `arc/item`、`arc/file`、`arc/comment` | `v02-arc/item`、`v02-arc/file`、`v02-arc/comment` |
-| `tape/take`、`tape/part`、`tape/text`、`tape/mark` | `v02-tape/take`、`v02-tape/part`、`v02-tape/text`、`v02-tape/mark` |
+| `tape/take`（一段录音一条，转写稿和译文是它写着的文件） | `v02-tape/take` |
 | `site/card`、`site/page`、`site/index` | `v02-site/card`、`v02-site/page`、`v02-site/index`（`v02-site/*` 是一个人的名片、花园的页和网站的文件表） |
 | `garden/name` | `v02-garden/name` |
 | `pod/show`、`pod/episode` | `v02-pod/show`、`v02-pod/episode` |
@@ -198,7 +198,7 @@
 | `polis/places` | `ev/places`（键 `list`） | 本人 | 本人签的最新一条 |
 | `arc/block`（`link`、`text`）+ 作者的 `arc/edit` | `arc/item`（`link` 或 `note`） | 本人 | 只搬在本城标签上的、公开的、没有隐藏的。隐藏、删除照 V0.2 的 `arc.js`（名册里的 `items`）：别人签的 `arc/mark`，V0.2 的 `markable` 不许的不算；没有 `items` 时只认作者自己的，别人标过的记作 `undecided` 先不搬。链接带上说明（V0.2 链接的 `body` 是 V0.3 的 `about`）、卡片的 `desc`、`site`；笔记的标题就是正文第一行的，正文里去掉这一行，不说两遍；分享者（`sharer`）是城里的人的换成 did:zu、是名字的照写；作者放进某一场活动的（`arc/connect` 指着活动），写 `event`；用别的素材做成的，`from` 写那几件的新引用；链接的预览图没有 V0.3 文件可指，记 `pic`。没搬的每一件记在结果的 `left` 里，写明是 `hidden`、`private`、`dropped` 还是 `undecided`；主机的报告按原因计数（`leftOut`）并列出每一件（`left`）。录音、图片、文件见下面两行；问答、图文稿没有对应的种类，不搬 |
 | `arc/block`（`image`、`file`）+ 作者的 `arc/edit` | `arc/file`（`image` 或 `file`） | 本人 | 和链接、笔记同一套规矩（本城标签上、公开、没隐藏，说明 `about`、分享者、放进的活动、`from`）。字节按 CID 写（`blobCidOf(V0.2 的 SHA-256)`）；`KEEP/files` 里有这个文件时带 `blob`。V0.2 整张写在记录里的图（`src` 是 `data:`）按字节算 CID、带 `blob`，城的读法签完以后主机把字节存进 blobs。文件取 V0.2 `deckFiles` 认的第一份 PDF、PPTX，它的首页图是 `cover`。字节不在的照样读得出，界面照 V0.2：图不出、文件「无法预览」 |
-| `tape/take` + 录的人的 `tape/part`、`tape/text`、`tape/fix`、`tape/mark`、`tape/end`；能补转写的人的 `tape/text` | `tape/take`、`tape/part`（键 `<录音键>-p<n>`）、`tape/text`、`tape/mark`；录音素材（`arc/block` 的 `audio`）是 `arc/item` 笔记，键 `tape-<录音键>`，和录制收入档案馆的一样 | 本人（录的人） | 照 V0.2 的 `lib/tape.js` `tape` 读：只认录的人签的段、标记、改字、录完；转写另认 V0.2 `mayFill` 的人（这一场的主办、记录员，名册上的协调者）补的，同一时刻录的人的为准；改字按时刻换掉那一句，改空了的那句不显示。每一条 V0.2 的 `tape/text` 还显示着句子的，转成一条 `tape/text`（太大的分几条），录的时候的字幕译文 `tr` 跟着它。标题是 V0.2 录制列表上写的：这一场的标题。只录属于本城、搬过来的活动；那一场的主办还没升级，`event` 写替身的引用（`did:v02:<身份号>~v02-<编号>`），读的人照 `here` 换。录音素材隐藏、不公开、删掉的，整段录音都不搬。段的文件按 CID 写，`KEEP/files` 有它时带 `blob`。V0.3 放不下的剪掉、记在录音的 `v02.cut`：`cap`（实时字幕的钥匙）、`names`（说话人的名字，`tape/who`）、`translations`（逐句译文，`tape/tr`）、`flips`（图文稿的翻页，图文稿不搬） |
+| `tape/take` + 录的人的 `tape/part`、`tape/text`、`tape/fix`、`tape/mark`、`tape/who`、`tape/end`；能补转写的人的 `tape/text`、`tape/tr`、`tape/flip` | 一段录音一条 `tape/take`，加几个文件（`@pol/app-kit` 的 `kinds/tape.ts`；负责人 2026-11-21：「一段录音 = 一条签名记录 + 几个文件」）：段（`parts`）、标记（`marks`）、说话人的名字（`speakers`）、图文稿的翻页（`turns`）写在记录里；V0.2 显示的转写稿是一个 JSON 文件（`text`），每种语言的逐句译文各一个文件（`translations`），记录里写它们的 CID 和 `blob`。录音素材（`arc/block` 的 `audio`）是 `arc/item` 笔记，键 `tape-<录音键>`，和录制收入档案馆的一样 | 本人（录的人） | 照 V0.2 的 `lib/tape.js` `tape` 读：只认录的人签的段、标记、改字、名字、录完；转写、译文、翻页另认 V0.2 `mayFill` 的人（这一场的主办、记录员，名册上的协调者）补的，同一时刻录的人的为准；改字按时刻换掉那一句，改空了的那句不显示。录的时候的字幕译文 `tr` 放进转写稿文件的 `tr`。文件的字节由转换一起交出（`Conversion.files`），主机导入时存下；本人的设备重签时转出的是同样的字节、同一个 CID。标题是 V0.2 录制列表上写的：这一场的标题。只录属于本城、搬过来的活动；那一场的主办还没升级，`event` 写替身的引用（`did:v02:<身份号>~v02-<编号>`），读的人照 `here` 换。录音素材隐藏、不公开、删掉的，整段录音都不搬。段的文件按 CID 写，`KEEP/files` 有它时带 `blob`。V0.3 放不下的剪掉、记在录音的 `v02.cut`：`cap`（实时字幕的钥匙） |
 | `arc/comment` | `arc/comment` | 本人 | 指着的素材搬过去了、素材的作者升级了才搬 |
 | `id/profile` + `site/card` | `site/card`（键 `card`） | 本人 | 名字、一句话介绍、链接块里最多 8 条链接；V0.2 名片的头像（自己的图按 CID 写、带 `blob`）、方向（`direction`）、全部格子（`blocks`：文字和链接）放在各自的字段里，花园再发布时照带 |
 | `site/tree`（根地块现在显示的那一版：没被换掉的里最新的，撤下的不搬） | 花园：每页一条 `site/page`（键是页的编号，块照 V0.2，另有纯文字），再一条 `site/index`（键 `site`，`kind: "garden"`，页的顺序、主题、页里的图）；上传网页：一条 `site/index`（`kind: "static"`，文件按路径） | 本人 | 文件一律按 CID 写（V0.2 的 SHA-256 就是 CID 的摘要），版本里列的带 `blob`；主机从 `KEEP/sites/<身份号前 16 位>/` 把字节交给 blobs（报告的 `files.missing` 是那里没有的）。播客地块见下一行，别的地块不转。person-os 文档（`document`）不带，记 `document` |
@@ -222,7 +222,7 @@ Social Layer 的这几种是设置（`src/convert-sola.ts`）：
 
 | V0.2 | 为什么 |
 |---|---|
-| `tape/who`、`tape/tr`、`tape/flip`、`tape/ask` | 说话人名字、逐句译文、图文稿翻页、补转写的请求：V0.3 的 `tape/*` 没有位置（见上面录音一行的 `v02.cut`） |
+| `tape/ask` | 补转写的请求：V0.3 没有位置 |
 | `link/know`、`name/pet`（友人、备注名） | V0.2 是封给自己的，V0.3 的 `link/know` 是公开记录；公不公开要负责人定 |
 | `live/*`（现场） | 化名签的不能重签到本人名下；V0.3 的 `live/say` 还没有化名 |
 | `hack/*`（黑客松） | 分数是暂扣的；项目的形状不同 |

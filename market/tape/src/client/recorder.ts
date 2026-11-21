@@ -279,7 +279,7 @@ export function recorderOf({ model, desk, say, t }: RecorderDeps): Recorder {
     }, 200);
   }
 
-  /* 转写：存好的一段交给城的转写服务，隔几秒问一次，转好了由应用签成 tape/text，字幕显示最后几句。
+  /* 转写：存好的一段交给城的转写服务，隔几秒问一次，转好了由应用写进这段录音的转写稿（一个文件，录音的记录里写它的 CID），字幕显示最后几句。
      主机还没有这段文件（gone：文件在记录之后才送）、没联网、服务忙的：过一会儿再交，越等越久；连着 STT_WAIT 那么多回都不行、
      或者要人去管的：停下，写明原因和「重试」 */
   async function listen(r: Running, n: number, tries = 0): Promise<void> {

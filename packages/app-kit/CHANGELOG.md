@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.86 — 2026-11-21
+
+- 一段录音 = 一条签名记录 + 几个文件（负责人 2026-11-21）：`kinds/tape.ts` 只剩 `tape/take`，段（`parts`）、标记（`marks`）、说话人（`speakers`）、翻页（`turns`）写在记录里，转写稿（`text`）和各语言译文（`translations`）是 JSON 文件，记录里写 CID 和 `blob`。删掉 `tape/part`、`tape/text`、`tape/mark` 和它们的类型（`Parts`、`Texts`、`TapeMarks`）。新增转写稿和译文文件的写法和读法（`transcriptBytes`、`readTranscript`、`translationBytes`、`readTranslation`，同样的内容写出同样的字节），和隔间里能用的 UTF-8（`utf8`、`fromUtf8`）。
+
 ## 0.1.85 — 2026-11-21
 
 - 「园地」改名为「花园」（负责人 2026-11-21：「园地应用，改名为：花园」）：界面上的字、说明和注释都改了。

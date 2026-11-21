@@ -21,7 +21,7 @@
 //   by its author and those coordinators; a hidden one only by those who
 //   may open it again; a deleted one by no one.
 
-import type { FileMaterial, Happening, Item, Material, Part, Take, TapeMark, TapeText } from "@pol/app-kit";
+import type { FileMaterial, Happening, Item, Material, Take, TranscriptFile, TranslationFile } from "@pol/app-kit";
 import type {
   ArcBlock,
   ArcChan,
@@ -69,12 +69,14 @@ export interface Records {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
-  /** 录制's records (kinds/tape.ts): a take put into the archive as its note (arc/item at tape-<take key>) plays here. */
+  /**
+   * 录制's takes (kinds/tape.ts): a take put into the archive as its note (arc/item at tape-<take key>) plays here. A
+   * take is one record and a few files: its transcript and its translations, as read so far, by the file's CID.
+   */
   readonly tapes?: {
     readonly takes: readonly Take[];
-    readonly parts: readonly Part[];
-    readonly texts: readonly TapeText[];
-    readonly marks: readonly TapeMark[];
+    readonly transcripts: ReadonlyMap<string, TranscriptFile>;
+    readonly translations: ReadonlyMap<string, TranslationFile>;
   };
 }
 
@@ -151,64 +153,45 @@ export function zoneName(minutes: number): string {
 const byTime = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number => a.at - b.at || (a.cid < b.cid ? -1 : 1);
 
 /**
- * The recordings as V0.2's player reads them (lib/tape.js `tape`): each take with only its recorder's files (the
- * first of each number), marks and sentences (a later one at the same moment in its place), by the take's ref.
+ * The recordings, by their take's ref: each take's files, marks, speakers and sentences from its record, and its
+ * transcript and translations from their files as far as they have been read (none yet: no sentences yet).
  */
-export function tapesOf(r: Records["tapes"], here: (ref: string) => string, who: (did: string) => string): Map<string, ArcTape> {
+export function tapesOf(r: Records["tapes"], here: (ref: string) => string): Map<string, ArcTape> {
   const out = new Map<string, ArcTape>();
   if (!r) return out;
-  type Of = { readonly by: string; readonly body: { readonly take: string } };
-  const group = <T extends Of & { readonly at: number; readonly cid: string }>(list: readonly T[]): Map<string, T[]> => {
-    const m = new Map<string, T[]>();
-    for (const x of [...list].sort(byTime)) {
-      const take = here(x.body.take);
-      m.set(take, [...(m.get(take) ?? []), x]);
-    }
-    return m;
-  };
-  const parts = group(r.parts);
-  const texts = group(r.texts);
-  const marks = group(r.marks);
   for (const take of r.takes) {
     const ref = refOf(take);
-    const by = who(take.by);
-    const mine = <T extends Of>(list: readonly T[] | undefined): T[] => (list ?? []).filter((x) => who(x.by) === by);
+    const b = take.body;
+    // The first of each number, as V0.2's player took them.
     const files = new Map<number, ArcTapePart>();
-    for (const p of mine(parts.get(ref)))
-      if (!files.has(p.body.n))
-        files.set(p.body.n, {
-          n: p.body.n,
-          file: p.body.file,
-          size: p.body.size,
-          t0: p.body.t0,
-          dur: p.body.dur,
-          mime: p.body.mime,
-          lv: p.body.lv,
-        });
+    for (const p of b.parts ?? [])
+      if (!files.has(p.n)) files.set(p.n, { n: p.n, file: p.file, size: p.size, t0: p.t0, dur: p.dur, mime: p.mime, lv: p.lv });
+    const transcript = b.text === undefined ? undefined : r.transcripts.get(b.text.file);
     const segs = new Map<number, ArcTapeSeg>();
-    const trText: { t: number; text: string }[] = [];
-    for (const x of mine(texts.get(ref))) {
-      for (const s of x.body.segs) if (s.text.trim() !== "") segs.set(s.t, { t: s.t, d: s.d, sp: s.sp, text: s.text });
-      if (x.body.tr !== undefined && x.body.tr.trim() !== "")
-        trText.push({ t: Math.max(0, ...x.body.segs.map((s) => s.t)), text: x.body.tr });
+    for (const s of transcript?.segs ?? []) if (s.text.trim() !== "") segs.set(s.t, { t: s.t, d: s.d, sp: s.sp, text: s.text });
+    const langs = new Map<string, Map<number, { text: string; of: string }>>();
+    for (const x of b.translations ?? []) {
+      const file = r.translations.get(x.file);
+      if (!file) continue;
+      const lang = langs.get(x.lang) ?? new Map<number, { text: string; of: string }>();
+      for (const s of file.segs) lang.set(s.t, { text: s.text, of: s.of ?? "" });
+      langs.set(x.lang, lang);
     }
-    const list = [...files.values()].sort((a, b) => a.n - b.n);
+    const list = [...files.values()].sort((a, c) => a.n - c.n);
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
     out.set(ref, {
       id: ref,
       by: take.by,
-      event: here(take.body.event),
-      at: take.body.start,
-      dur: dur > 0 ? dur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start),
+      event: here(b.event),
+      at: b.start,
+      dur: dur > 0 ? dur : Math.max(0, (b.end ?? b.start) - b.start),
       parts: list,
-      marks: mine(marks.get(ref))
-        .map((m) => m.body.at)
-        .sort((a, b) => a - b),
-      segs: [...segs.values()].sort((a, b) => a.t - b.t),
-      names: new Map(),
-      langs: new Map(),
-      tr: take.body.tr ?? "",
-      trText: trText.sort((a, b) => a.t - b.t),
+      marks: (b.marks ?? []).map((m) => m.at).sort((a, c) => a - c),
+      segs: [...segs.values()].sort((a, c) => a.t - c.t),
+      names: new Map((b.speakers ?? []).filter((x) => x.name.trim() !== "").map((x) => [x.sp, x.name])),
+      langs,
+      tr: b.tr ?? "",
+      trText: [...(transcript?.tr ?? [])].sort((a, c) => a.t - c.t),
       ...(take.archived === true ? { archived: true } : {}),
     });
   }
@@ -222,7 +205,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const blocks = new Map<string, Block>();
   const events = new Map<string, ArcEvent>();
   const byRef = new Map<string, string>();
-  const tapes = tapesOf(r.tapes, how.here ?? ((ref) => ref), how.who ?? ((did) => did));
+  const tapes = tapesOf(r.tapes, how.here ?? ((ref) => ref));
 
   // Topics and sets.
   for (const c of r.channels) {

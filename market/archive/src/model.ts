@@ -245,8 +245,8 @@ export interface ArcTapeSeg {
 }
 
 /**
- * A recording, from 录制's records (kinds/tape.ts): only its recorder's parts, marks and transcripts. pol's records
- * hold no speaker names and no translations by sentence, so `names` and `langs` are empty.
+ * A recording, from 录制's take (kinds/tape.ts): one record, its files, marks and speakers' names, and the transcript
+ * and translations in the files it names.
  */
 export interface ArcTape {
   /** The take's ref (`<recorder>~<key>`). */

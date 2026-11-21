@@ -24,12 +24,14 @@ import {
   Materials,
   newKey,
   type PAGE_SERVICES,
-  Parts,
   readCalendar,
+  readTranscript,
+  readTranslation,
   readV02,
+  type Take,
   Takes,
-  TapeMarks,
-  Texts,
+  type TranscriptFile,
+  type TranslationFile,
 } from "@pol/app-kit";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
@@ -247,6 +249,30 @@ export function archiveOf(
   /** The reading under way; a change heard meanwhile (`again`) is read once more before it ends. */
   let reading: Promise<void> | undefined;
   let again = false;
+  /** The takes' transcripts and translations read so far, by the file's CID: a file's bytes never change. */
+  const transcripts = new Map<string, TranscriptFile>();
+  const translations = new Map<string, TranslationFile>();
+  /** Reads the files these takes name that were not read yet; one that cannot be read now is asked for next time. */
+  const readTapeFiles = async (takes: readonly Take[]): Promise<void> => {
+    const wanted: { cid: string; kind: "text" | "translation" }[] = [];
+    for (const t of takes) {
+      if (t.body.text && !transcripts.has(t.body.text.file)) wanted.push({ cid: t.body.text.file, kind: "text" });
+      for (const x of t.body.translations ?? []) if (!translations.has(x.file)) wanted.push({ cid: x.file, kind: "translation" });
+    }
+    await Promise.all(
+      wanted.map(async ({ cid, kind }) => {
+        const bytes = await files.read(cid).catch(() => undefined);
+        if (bytes === undefined) return;
+        if (kind === "text") {
+          const file = readTranscript(bytes);
+          if (file) transcripts.set(cid, file);
+        } else {
+          const file = readTranslation(bytes);
+          if (file) translations.set(cid, file);
+        }
+      }),
+    );
+  };
 
   const me = (): string => ctx.city.now().me ?? "";
   const to = (): string => ctx.city.now().did;
@@ -258,34 +284,28 @@ export function archiveOf(
     const at = { to: view.did };
     // What the city keeps from V0.2 for the authors who have not signed it again (kinds/v02.ts), read-only.
     const v02 = await readV02(ctx.store, view.did, ["ev/*", "arc/*", "tape/*"]);
-    const [channels, realItems, realFiles, connects, edits, sharers, marks, hides, realComments, calendar, takes, parts, texts, tapeMarks] =
-      await Promise.all([
-        Channels.list(ctx.store, at),
-        Materials.list(ctx.store, at),
-        FileMaterials.list(ctx.store, at),
-        Connects.list(ctx.store, at),
-        Edits.list(ctx.store, at),
-        Sharers.list(ctx.store, at),
-        Marks.list(ctx.store, at),
-        Hidden.list(ctx.store, at),
-        Comments.list(ctx.store, at),
-        readCalendar(ctx.store, view, v02),
-        Takes.list(ctx.store, at),
-        Parts.list(ctx.store, at),
-        Texts.list(ctx.store, at),
-        TapeMarks.list(ctx.store, at),
-      ]);
+    const [channels, realItems, realFiles, connects, edits, sharers, marks, hides, realComments, calendar, takes] = await Promise.all([
+      Channels.list(ctx.store, at),
+      Materials.list(ctx.store, at),
+      FileMaterials.list(ctx.store, at),
+      Connects.list(ctx.store, at),
+      Edits.list(ctx.store, at),
+      Sharers.list(ctx.store, at),
+      Marks.list(ctx.store, at),
+      Hidden.list(ctx.store, at),
+      Comments.list(ctx.store, at),
+      readCalendar(ctx.store, view, v02),
+      Takes.list(ctx.store, at),
+    ]);
     const items = v02.with(Materials, realItems);
     const fileItems = v02.with(FileMaterials, realFiles);
     const comments = v02.with(Comments, realComments);
     const city: CityNow = { did: view.did, label: view.label, residents: view.residents, coordinators: view.holders.coordinator };
-    // 录制's takes, with what the city keeps from V0.2 of recorders who have not signed theirs again.
-    const tapes = {
-      takes: v02.with(Takes, takes),
-      parts: v02.with(Parts, parts),
-      texts: v02.with(Texts, texts),
-      marks: v02.with(TapeMarks, tapeMarks),
-    };
+    // 录制's takes, with what the city keeps from V0.2 of recorders who have not signed theirs again, and the files
+    // they name: a transcript the device does not hold yet is fetched once (ctx.files), and shows when it comes.
+    const allTakes = v02.with(Takes, takes);
+    await readTapeFiles(allTakes);
+    const tapes = { takes: allTakes, transcripts, translations };
     const records: Records = { channels, items, files: fileItems, connects, edits, sharers, marks, hides, comments, calendar, tapes };
     // How each file stands: one kept here and not on the city's host yet leaves its block unsent.
     const cids = new Set<string>();

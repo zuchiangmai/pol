@@ -16,7 +16,7 @@ import type { ValueMap } from "@pol/zu";
 import { carryMore, MORE_CONVERTED } from "./convert-more.ts";
 import { avatarOf, cardBlocksOf, carrySites, SITE_CONVERTED } from "./convert-site.ts";
 import { convertSola, SOLA_CONVERTED } from "./convert-sola.ts";
-import { carryTapesAndFiles, TAPE_TYPES } from "./convert-tape.ts";
+import { carryTapesAndFiles, TAPE_TYPES, type TapeFile } from "./convert-tape.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
 import type { Prepared } from "./prepared.ts";
 import type { ItemVerdict } from "./records.ts";
@@ -72,6 +72,8 @@ export interface Conversion {
   readonly body: ValueMap;
   /** The V0.2 records it comes from. */
   readonly from: readonly string[];
+  /** Files the record names that come with it (a take's transcript and translations): the city's host keeps them. */
+  readonly files?: readonly TapeFile[];
 }
 
 /** A record that cannot be made yet: someone it refers to has not upgraded. */
@@ -355,8 +357,16 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   };
   const open = (list: readonly Kept[]): Kept[] => list.filter((r) => r.author !== null && !ctx.withheld.has(r.id));
   const mine = (author: string): boolean => only === undefined || author === only;
-  const add = (r: Kept, author: string, type: string, key: string, body: ValueMap, from: readonly string[] = [r.id]): void => {
-    if (mine(author)) done.push({ author, type, key, to: ctx.cityDid, body, from });
+  const add = (
+    r: Kept,
+    author: string,
+    type: string,
+    key: string,
+    body: ValueMap,
+    from: readonly string[] = [r.id],
+    files?: readonly TapeFile[],
+  ): void => {
+    if (mine(author)) done.push({ author, type, key, to: ctx.cityDid, body, from, ...(files && files.length > 0 ? { files } : {}) });
   };
   const put = (author: string, type: string, key: string, body: ValueMap, from: readonly string[]): void => {
     if (mine(author)) done.push({ author, type, key, to: ctx.cityDid, body, from });

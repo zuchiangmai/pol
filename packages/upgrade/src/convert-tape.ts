@@ -8,22 +8,20 @@
 // count from the recorder and from those V0.2's `mayFill` let fill one in (the
 // event's hosts and recorders, the city's coordinators), the recorder's
 // sentence winning where both have one at the same moment; a fix replaces the
-// sentence at its moment, and a sentence left empty is gone. What V0.3's
-// tape/* cannot hold is cut and named in `v02.cut`:
+// sentence at its moment, and a sentence left empty is gone. Translations by
+// sentence and a slide deck's page turns count from the recorder and from
+// those who may fill one in. What V0.3 cannot hold is cut and named in
+// `v02.cut`:
 //   cap           the take's key for live captions (nothing reads it in V0.3).
-// Speaker names, translations by sentence and a slide deck's page turns are
-// records of their own, of V0.2's types (zumind 0166):
-//   tape/speaker  { take, sp, name }: what one speaker of the take is called;
-//                 the recorder's, the newest for each speaker;
-//   tape/translation { take, lang, segs: [{ of, t, text }] }: one language's
-//                 sentences, each at the moment of the sentence it translates;
-//                 by whoever may fill the transcript in (mayFill), as V0.2 read it;
-//   tape/turn     { take, deck, src, flips: [[t, page]], end }: when the
-//                 deck (arc/deck) turned to which page over the take.
-// Each V0.2 tape/text that still shows sentences becomes one tape/text, so the
-// transcript V0.2 displayed is the union of them. A take V0.2 put into the
-// archive (an arc/block of kind audio) is the note 录制 writes for a finished
-// take (arc/item at tape-<take key>).
+// A recording becomes one record, signed by its recorder, and a few files
+// (app-kit kinds/tape.ts; owner 2026-11-21, 「一段录音 = 一条签名记录 + 几个文件」):
+// the tape/take holds its files (parts), marks, speakers' names and page turns;
+// the transcript V0.2 displayed is one file it names (text), each language's
+// translation another (translations). The files' bytes ride with the record
+// (Conversion.files) for the city's host to keep, the same bytes on the host
+// and on the device that signs it again. A take V0.2 put into the archive (an
+// arc/block of kind audio) is the note 录制 writes for a finished take
+// (arc/item at tape-<take key>).
 //
 // The archive's pictures and documents (arc/block image, file) become arc/file
 // by the rules used for links and notes: on the city's tags, public, not
@@ -36,6 +34,7 @@
 //   arc/question  { title, text, ups, done, event? }: a question asked live, its
 //                 upvotes and whether it was answered.
 
+import { TAPE_FILE_TYPE, transcriptBytes, translationBytes } from "@pol/app-kit";
 import { base64Decode, sha256, toHex, type ValueMap } from "@pol/zu";
 import type { ConvertContext, LeftOut } from "./convert.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType } from "./corpus.ts";
@@ -48,7 +47,15 @@ export interface Carrying {
   readonly ctx: ConvertContext;
   /** The records of a list that are public and have an author. */
   readonly open: (list: readonly Kept[]) => Kept[];
-  readonly add: (r: Kept, author: string, type: string, key: string, body: ValueMap, from?: readonly string[]) => void;
+  readonly add: (
+    r: Kept,
+    author: string,
+    type: string,
+    key: string,
+    body: ValueMap,
+    from?: readonly string[],
+    files?: readonly TapeFile[],
+  ) => void;
   readonly leave: (r: Kept, why: LeftOut) => void;
   /** The events carried, by V0.2 id. */
   readonly events: ReadonlyMap<string, Kept>;
@@ -91,8 +98,6 @@ const DATA = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
 /** V0.2's attachments (lib/media.js ATTACH_TYPES, ATTACH_MAX). */
 const ATTACH_TYPES = ["application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"];
 const ATTACH_MAX = 50 * 1024 * 1024;
-/** Above this many bytes of sentences, a transcript record is written as several (a body is at most 1 MiB). */
-const TEXT_BYTES = 700_000;
 
 /** Text trimmed and cut to `max` UTF-16 units; `cut` hears the field's name when it was cut (as convert.ts). */
 function text(value: unknown, max: number, field: string, cut: Set<string>): string {
@@ -141,14 +146,17 @@ export function inlinePictures(corpus: Corpus, withheld: ReadonlyMap<string, unk
   return out;
 }
 
-/** The UTF-8 length of a string, without making the bytes. */
-function bytesOf(s: string): number {
-  let n = 0;
-  for (const ch of s) {
-    const c = ch.codePointAt(0) ?? 0;
-    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-  }
-  return n;
+/** A file a record names, with its bytes, for the city's host to keep (its transcript, a translation). */
+export interface TapeFile {
+  readonly file: KeptFile;
+  readonly bytes: Uint8Array;
+}
+
+/** A take's file from its bytes: what its record names it by, and what the host keeps. */
+function tapeFile(bytes: Uint8Array): { entry: ValueMap; file: TapeFile } {
+  const hash = toHex(sha256(bytes));
+  const file: KeptFile = { hash, size: bytes.length, mime: TAPE_FILE_TYPE };
+  return { entry: { file: blobCidOf(hash).toString(), size: bytes.length, blob: blobRefOf(file) }, file: { file, bytes } };
 }
 
 interface Seg {
@@ -326,7 +334,6 @@ export function carryTapesAndFiles(c: Carrying): void {
     const tb = bodyOf(take);
     if (typeof tb.cap === "string" && tb.cap !== "") cut.add("cap");
     const takeKey = keyOf(take.id);
-    const takeRef = v3ref(didOf(by), takeKey);
     const evRef = v3ref(didOf(evAuthor), keyOf(ev.id));
     const start = Math.round(num(tb.started) || take.rec.e.at);
     const title = text(evTitle, 80, "title", cut) || "一段录音";
@@ -335,18 +342,20 @@ export function carryTapesAndFiles(c: Carrying): void {
     if (mime !== "") body.mime = mime;
     const tr = typeof tb.tr === "string" && TR_LANGS.includes(tb.tr) ? tb.tr : "";
     if (tr !== "") body.tr = tr;
-    body.v02 = provenance(take, cut);
+    /** Every V0.2 record the take is made of, in V0.2's order. */
+    const from = new Set<string>([take.id]);
     const end = own.find((r) => r.rec.e.type === "tape/end");
-    c.add(take, by, "tape/take", takeKey, body, end ? [take.id, end.id] : [take.id]);
+    if (end) from.add(end.id);
+    const files: TapeFile[] = [];
 
     // Its files, as V0.2 had them; the bytes by CID, and a blob reference when V0.2 kept the file.
     let dur = 0;
-    for (const [n, r] of [...parts].sort((a, b) => a[0] - b[0])) {
+    const partList: ValueMap[] = [];
+    for (const [n, r] of [...parts].sort((a, b) => a[0] - b[0]).slice(0, 2000)) {
       const b = bodyOf(r);
       const hash = b.file as string;
       const partMime = str(b.mime, 60);
       const part: ValueMap = {
-        take: takeRef,
         n,
         file: cidOf(hash),
         size: Math.round(num(b.size) ?? 0),
@@ -357,12 +366,52 @@ export function carryTapesAndFiles(c: Carrying): void {
       };
       const blob = fileRef(hash, partMime);
       if (blob) part.blob = blob;
-      part.v02 = provenance(r, new Set());
       dur = Math.max(dur, (part.t0 as number) + (part.dur as number));
-      c.add(r, by, "tape/part", `${takeKey}-p${n}`, part);
+      partList.push(part);
+      from.add(r.id);
     }
+    if (partList.length > 0) body.parts = partList;
 
-    // The transcript V0.2 displayed, each sentence in a record of the V0.2 transcript it came from.
+    // Its marks: moments, as V0.2 marked them.
+    const markList = marks.slice(0, 2000).map((r) => {
+      from.add(r.id);
+      return { at: Math.round(bodyOf(r).t as number) } as ValueMap;
+    });
+    if (markList.length > 0) body.marks = markList;
+
+    // What each speaker is called: the recorder's newest word for each.
+    const speakers: ValueMap[] = [];
+    for (const [sp, r] of [...whos].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, 200)) {
+      const name = text(bodyOf(r).name, 40, "name", cut);
+      speakers.push({ sp, name });
+      from.add(r.id);
+    }
+    if (speakers.length > 0) body.speakers = speakers;
+
+    // A deck's page turns over the take: when (ms into the take) it turned to which page.
+    const turns: ValueMap[] = [];
+    for (const r of flips.slice(0, 50)) {
+      const b = bodyOf(r);
+      const flipsOf = (b.flips as unknown[])
+        .filter((x): x is unknown[] => Array.isArray(x) && x.length >= 2)
+        .map((x) => [num(x[0]), num(x[1])])
+        .filter((x): x is [number, number] => x[0] !== undefined && x[1] !== undefined)
+        .slice(0, 5000)
+        .map(([t, page]) => ({ t: Math.round(t), page: Math.round(page) }) as ValueMap);
+      const turn: ValueMap = { flips: flipsOf };
+      const deck = typeof b.deck === "string" ? corpus.records.get(b.deck) : undefined;
+      if (deck && deck.author !== null) turn.deck = v3ref(didOf(deck.author), keyOf(deck.id));
+      else if (b.deck !== undefined) cut.add("deck");
+      const src = str(b.src, 600);
+      if (src !== "") turn.src = src;
+      const turnEnd = num(b.end);
+      if (turnEnd !== undefined) turn.end = Math.round(turnEnd);
+      turns.push(turn);
+      from.add(r.id);
+    }
+    if (turns.length > 0) body.turns = turns;
+
+    // The transcript V0.2 displayed: one file, its sentences in order of time, with the captions' translations.
     const shown = [...segs.values()]
       .map((s) => {
         const fix = fixes.get(s.seg.t);
@@ -370,104 +419,58 @@ export function carryTapesAndFiles(c: Carrying): void {
       })
       .filter((s) => s.seg.text.trim() !== "")
       .sort((a, b) => a.seg.t - b.seg.t);
-    const bySource = new Map<string, { r: Kept; segs: ValueMap[]; fixes: Set<string> }>();
-    const sourceOf = (r: Kept) => {
-      const had = bySource.get(r.id) ?? { r, segs: [], fixes: new Set<string>() };
-      bySource.set(r.id, had);
-      return had;
-    };
-    for (const s of shown) {
-      const src = sourceOf(s.r);
-      src.segs.push({ t: Math.round(s.seg.t), d: Math.round(s.seg.d), sp: s.seg.sp, text: s.seg.text });
-      if (s.fix) src.fixes.add(s.fix.id);
-    }
+    const sentences = shown.map((s) => {
+      from.add(s.r.id);
+      if (s.fix) from.add(s.fix.id);
+      return { t: Math.round(s.seg.t), d: Math.round(s.seg.d), sp: s.seg.sp, text: s.seg.text };
+    });
     // A translation of captions stays with the minutes it came with, even when none of their sentences shows now.
-    for (const r of records) if (trOf.has(r.id)) sourceOf(r);
-    for (const src of [...bySource.values()].sort((a, b) => byTime(a.r, b.r))) {
-      const from = [src.r.id, ...[...src.fixes].sort()];
-      const chunks: ValueMap[][] = [[]];
-      let size = 0;
-      for (const seg of src.segs) {
-        const n = bytesOf(seg.text as string) + 40;
-        if (size + n > TEXT_BYTES && (chunks.at(-1)?.length ?? 0) > 0) {
-          chunks.push([]);
-          size = 0;
-        }
-        chunks.at(-1)?.push(seg);
-        size += n;
-      }
-      chunks.forEach((list, i) => {
-        const textBody: ValueMap = { take: takeRef, segs: list };
-        const trText = trOf.get(src.r.id);
-        if (i === 0 && trText !== undefined) textBody.tr = trText;
-        textBody.v02 = provenance(src.r, new Set());
-        c.add(src.r, by, "tape/text", i === 0 ? keyOf(src.r.id) : `${keyOf(src.r.id)}-${i + 1}`, textBody, from);
-      });
+    const captions: { t: number; text: string }[] = [];
+    for (const r of records) {
+      const line = trOf.get(r.id);
+      if (line === undefined) continue;
+      const ts = (Array.isArray(bodyOf(r).segs) ? (bodyOf(r).segs as unknown[]) : []).map(
+        (x) => num((x as { t?: unknown } | null)?.t) ?? 0,
+      );
+      captions.push({ t: Math.round(Math.max(0, ...ts)), text: line });
+      from.add(r.id);
+    }
+    if (sentences.length > 0 || captions.length > 0) {
+      const made = tapeFile(
+        transcriptBytes({ segs: sentences, ...(captions.length > 0 ? { tr: captions.sort((a, b) => a.t - b.t) } : {}) }),
+      );
+      body.text = made.entry;
+      files.push(made.file);
     }
 
-    // Its marks: moments, as V0.2 marked them.
-    for (const r of marks) {
-      c.add(r, by, "tape/mark", keyOf(r.id), { take: takeRef, at: Math.round(bodyOf(r).t as number), v02: provenance(r, new Set()) });
-    }
-
-    // What each speaker is called: the recorder's newest word for each.
-    for (const [sp, r] of [...whos].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-      const whoCut = new Set<string>();
-      const name = text(bodyOf(r).name, 40, "name", whoCut);
-      c.add(r, by, "tape/speaker", `${takeKey}-speaker-${sp}`, { take: takeRef, sp, name, v02: provenance(r, whoCut) });
-    }
-
-    // Translations by sentence, as V0.2 kept them: one record a V0.2 record, split where it would not fit.
+    // Translations by sentence: one file a language, its sentences in order of time (a later word at the same moment wins).
+    const langs = new Map<string, Map<number, ValueMap>>();
     for (const r of trs) {
       const b = bodyOf(r);
-      const lang = b.lang as string;
-      const list: ValueMap[] = [];
+      const lang = (b.lang as string).slice(0, 40);
+      const list = langs.get(lang) ?? new Map<number, ValueMap>();
       for (const x of (b.segs as unknown[]).slice(0, 5000)) {
         const seg = (x ?? {}) as Record<string, unknown>;
         const t = num(seg.t);
         if (t === undefined || typeof seg.text !== "string") continue;
         const one: ValueMap = { t: Math.round(t), text: seg.text.slice(0, 4000) };
         if (typeof seg.of === "string" && seg.of !== "") one.of = seg.of.slice(0, 4000);
-        list.push(one);
+        list.set(Math.round(t), one);
       }
-      const chunks: ValueMap[][] = [[]];
-      let size = 0;
-      for (const seg of list) {
-        const n = bytesOf(seg.text as string) + bytesOf(typeof seg.of === "string" ? seg.of : "") + 40;
-        if (size + n > TEXT_BYTES && (chunks.at(-1)?.length ?? 0) > 0) {
-          chunks.push([]);
-          size = 0;
-        }
-        chunks.at(-1)?.push(seg);
-        size += n;
-      }
-      chunks.forEach((segsOf, i) => {
-        const key = i === 0 ? keyOf(r.id) : `${keyOf(r.id)}-${i + 1}`;
-        c.add(r, r.author as string, "tape/translation", key, { take: takeRef, lang, segs: segsOf, v02: provenance(r, new Set()) });
-      });
+      langs.set(lang, list);
+      from.add(r.id);
     }
+    const translations: ValueMap[] = [];
+    for (const [lang, list] of [...langs].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, 20)) {
+      const segsOf = [...list.values()].sort((a, b) => (a.t as number) - (b.t as number)) as { t: number; text: string; of?: string }[];
+      const made = tapeFile(translationBytes({ lang, segs: segsOf }));
+      translations.push({ lang, ...made.entry });
+      files.push(made.file);
+    }
+    if (translations.length > 0) body.translations = translations;
 
-    // A deck's page turns over the take: when (ms into the take) it turned to which page.
-    for (const r of flips) {
-      const b = bodyOf(r);
-      const flipCut = new Set<string>();
-      const turns = (b.flips as unknown[])
-        .filter((x): x is unknown[] => Array.isArray(x) && x.length >= 2)
-        .map((x) => [num(x[0]), num(x[1])])
-        .filter((x): x is [number, number] => x[0] !== undefined && x[1] !== undefined)
-        .slice(0, 5000)
-        .map(([t, page]) => [Math.round(t), Math.round(page)]);
-      const body: ValueMap = { take: takeRef, flips: turns };
-      const deck = typeof b.deck === "string" ? corpus.records.get(b.deck) : undefined;
-      if (deck && deck.author !== null) body.deck = v3ref(didOf(deck.author), keyOf(deck.id));
-      else if (b.deck !== undefined) flipCut.add("deck");
-      const src = str(b.src, 600);
-      if (src !== "") body.src = src;
-      const end = num(b.end);
-      if (end !== undefined) body.end = Math.round(end);
-      body.v02 = provenance(r, flipCut);
-      c.add(r, r.author as string, "tape/turn", keyOf(r.id), body);
-    }
+    body.v02 = provenance(take, cut);
+    c.add(take, by, "tape/take", takeKey, body, [...from], files);
 
     // The take in the archive: the note 录制 writes for a finished take.
     if (block && onCity(block)) {

@@ -2,6 +2,7 @@
 // and comments show with the real, nobody hides or edits them, and a comment
 // on archived material stays with it when its author signs it again.
 
+import { transcriptBytes } from "@pol/app-kit";
 import { reading, readingsAsked, start, type TestDevice } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as archive from "../src/index.ts";
@@ -68,7 +69,7 @@ test("archived material is read-only, its V0.2 comments show, and a comment on i
   expect(readingsAsked(device, CITY)).toEqual(["arc/*", "ev/*", "tape/*"]);
 });
 
-test("an archived recording plays from its take's files and transcript, archived files read, and both give way to their authors", async () => {
+test("an archived recording plays from its take's record and the transcript file it names, archived files read, and both give way to their authors", async () => {
   const device = start(archive, { me: ME, residents: [ME, AUTHOR] });
   const ev = `did:v02:${B}~v02-e1`;
   const take = `did:v02:${A}~v02-t1`;
@@ -86,10 +87,24 @@ test("an archived recording plays from its take's files and transcript, archived
       from: ["e1"],
     }),
   );
-  kept(device, "tape/take", "v02-t1", A, { event: ev, title: "开幕夜", start: 0, end: 360_000 }, "t1");
-  kept(device, "tape/part", "v02-t1-p0", A, { take, n: 0, file: cid, size: 5, t0: 0, dur: 300_000, mime: "audio/webm", lv: "19" }, "p0");
-  kept(device, "tape/text", "v02-x1", A, { take, segs: [{ t: 1000, d: 900, sp: "1", text: "开场" }], tr: "Opening" }, "x1");
-  kept(device, "tape/mark", "v02-m1", A, { take, at: 65_000 }, "m1");
+  // One recording is one record and a few files (app-kit kinds/tape.ts): its transcript is a file the take names.
+  const transcript = "bafkreitranscript";
+  device.files.set(transcript, {
+    bytes: transcriptBytes({ segs: [{ t: 1000, d: 900, sp: "1", text: "开场" }], tr: [{ t: 1000, text: "Opening" }] }),
+    type: "application/json",
+    state: "sent",
+  });
+  const takeBody = {
+    event: ev,
+    title: "开幕夜",
+    start: 0,
+    end: 360_000,
+    parts: [{ n: 0, file: cid, size: 5, t0: 0, dur: 300_000, mime: "audio/webm", lv: "19" }],
+    marks: [{ at: 65_000 }],
+    speakers: [{ sp: "1", name: "主持人" }],
+    text: { file: transcript, size: 10 },
+  };
+  kept(device, "tape/take", "v02-t1", A, takeBody, "t1");
   kept(device, "arc/item", "tape-v02-t1", A, { kind: "note", title: "录音 · 开幕夜", text: "时长 06:00", event: ev, tags: ["录制"] }, "b1");
   const blob = { $type: "blob", ref: { toString: () => cid }, mime: "application/pdf", size: 5 };
   kept(
@@ -108,6 +123,7 @@ test("an archived recording plays from its take's files and transcript, archived
   expect(tp).toMatchObject({ id: take, archived: true, dur: 300_000, marks: [65_000], trText: [{ t: 1000, text: "Opening" }] });
   expect(tp?.parts.map((p) => [p.n, p.file])).toEqual([[0, cid]]);
   expect(tp?.segs.map((s) => [s.t, s.sp, s.text])).toEqual([[1000, "1", "开场"]]);
+  expect([...(tp?.names ?? [])]).toEqual([["1", "主持人"]]);
   const files = [...w.blocks.values()].filter((b) => b.kind === "file" || b.kind === "image");
   expect(files.map((b) => [b.kind, b.archived, b.kind === "file" ? b.files?.[0]?.file : b.pic]).sort()).toEqual([
     ["file", true, cid],
@@ -119,7 +135,7 @@ test("an archived recording plays from its take's files and transcript, archived
   device.as(COORD, ["coordinator"]);
   if (audio) expect((await read(device)).blocks.get(audio.id)?.may.hide).toBe(false);
 
-  // The recorder signs the take, its file, transcript and note again: they are theirs, and it still plays.
+  // The recorder signs the take and its note again: they are theirs, and it still plays, transcript and all.
   device.as(ME);
   device.seed(CITY, { type: "v02/link", key: A, to: CITY, body: { id: A, did: AUTHOR } });
   const mine = `${AUTHOR}~v02-t1`;
@@ -127,13 +143,7 @@ test("an archived recording plays from its take's files and transcript, archived
     type: "tape/take",
     key: "v02-t1",
     to: CITY,
-    body: { event: ev, title: "开幕夜", start: 0, end: 360_000, v02: { id: "t1", at: 1000 } },
-  });
-  device.seed(AUTHOR, {
-    type: "tape/part",
-    key: "v02-t1-p0",
-    to: CITY,
-    body: { take: mine, n: 0, file: cid, size: 5, t0: 0, dur: 300_000, mime: "audio/webm", lv: "19", v02: { id: "p0", at: 1000 } },
+    body: { ...takeBody, v02: { id: "t1", at: 1000 } },
   });
   device.seed(AUTHOR, {
     type: "arc/item",
@@ -145,6 +155,6 @@ test("an archived recording plays from its take's files and transcript, archived
   const signed = [...now.blocks.values()].find((b) => b.kind === "audio");
   expect(signed).toMatchObject({ by: AUTHOR, take: mine });
   expect(signed?.archived).toBeUndefined();
-  // The transcript they have not signed yet still shows, by the take it now belongs to.
   expect(now.tapes.get(mine)?.segs.map((s) => s.text)).toEqual(["开场"]);
+  expect(now.tapes.get(mine)?.parts.map((p) => p.file)).toEqual([cid]);
 });

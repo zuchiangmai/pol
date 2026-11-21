@@ -32,8 +32,6 @@ import {
   type Item,
   Marks,
   type PAGE_SERVICES,
-  type Part,
-  Parts,
   type RecordType,
   readArchive,
   readCalendar,
@@ -88,29 +86,19 @@ const num = (v: number | undefined): number => (typeof v === "number" && Number.
 
 /**
  * How long each of 录制's takes runs, by the take's ref, as 档案馆 reads it (market/archive fold.ts tapesOf): to the
- * end of its recorder's last file (the first of each number), else from its start to its end. `here` is where a ref
- * is now, `who` the DID a signer writes as now (kinds/v02.ts).
+ * end of its last file (the first of each number), else from its start to its end.
  */
-export function takeLengths(
-  takes: readonly Take[],
-  parts: readonly Part[],
-  here: (ref: string) => string = (x) => x,
-  who: (did: string) => string = (x) => x,
-): Map<string, number> {
-  const ends = new Map<string, number>();
-  const seen = new Set<string>();
-  const recorder = new Map(takes.map((t) => [ref(t.by, t.key), who(t.by)]));
-  for (const p of [...parts].sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : 1))) {
-    const take = here(p.body.take);
-    if (recorder.get(take) !== who(p.by) || seen.has(`${take} ${p.body.n}`)) continue;
-    seen.add(`${take} ${p.body.n}`);
-    ends.set(take, Math.max(ends.get(take) ?? 0, p.body.t0 + p.body.dur));
-  }
+export function takeLengths(takes: readonly Take[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const t of takes) {
-    const id = ref(t.by, t.key);
-    const end = ends.get(id) ?? 0;
-    out.set(id, end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start));
+    const seen = new Set<number>();
+    let end = 0;
+    for (const p of t.body.parts ?? []) {
+      if (seen.has(p.n)) continue;
+      seen.add(p.n);
+      end = Math.max(end, p.t0 + p.dur);
+    }
+    out.set(ref(t.by, t.key), end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start));
   }
   return out;
 }
@@ -280,17 +268,16 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaModel {
     const city = opened ? await ctx.city.settled() : await ctx.city.refresh();
     opened = true;
     // What the city keeps from V0.2 is read once, for the calendar and the archive both (kinds/v02.ts).
-    const v02 = await readV02(ctx.store, city.did, ["ev/*", "arc/item", "tape/take", "tape/part"]);
-    const [calendar, archive, files, shows, takes, parts] = await Promise.all([
+    const v02 = await readV02(ctx.store, city.did, ["ev/*", "arc/item", "tape/take"]);
+    const [calendar, archive, files, shows, takes] = await Promise.all([
       readCalendar(ctx.store, city, v02),
       readArchive(ctx.store, city, v02),
       readFiles(ctx.store, city),
       Shows.list(ctx.store, { to: city.did }),
       Takes.list(ctx.store, { to: city.did }),
-      Parts.list(ctx.store, { to: city.did }),
     ]);
     const here = (x: string): string => v02.here(x);
-    const lengths = takeLengths(v02.with(Takes, takes), v02.with(Parts, parts), here, (did) => v02.links.did(did));
+    const lengths = takeLengths(v02.with(Takes, takes));
     const recordings = recordingsOf(archive, lengths, here);
     offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
     const by = new Map<string, Set<string>>();

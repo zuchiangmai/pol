@@ -222,8 +222,8 @@ test("an entry the city keeps from V0.2 is listed as its own type, as any record
 test("the book names the app here that signs a kind; one that signs more of the prefix wins; an app installed later is heard", async () => {
   const d = await device(KEYS());
   const rows = [
-    { title: "回声", publisher: "pol", name: "echo", grants: { keys: { types: ["echo/plan", "tape/part"] } } },
-    { title: "录制", publisher: "pol", name: "tape", grants: { keys: { types: ["tape/part", "tape/clip"] } } },
+    { title: "回声", publisher: "pol", name: "echo", grants: { keys: { types: ["echo/plan", "tape/take"] } } },
+    { title: "录制", publisher: "pol", name: "tape", grants: { keys: { types: ["tape/take", "tape/clip"] } } },
   ];
   d.ctx.provide("apps");
   d.ctx.set("apps", {
@@ -232,16 +232,16 @@ test("the book names the app here that signs a kind; one that signs more of the 
     shipped: () => [{ id: "upgrade", title: "升级", home: undefined, grants: { keys: { types: ["note/text"] } } }],
   });
   d.look();
-  const part = await signed(alice, { by: ALICE, to: CITY, type: "tape/part", key: "p", at: T }, { n: 1 });
+  const part = await signed(alice, { by: ALICE, to: CITY, type: "tape/take", key: "p", at: T }, { n: 1 });
   const memo = await signed(alice, { by: ALICE, to: CITY, type: "memo/note", key: "m", at: T + 1 }, { text: "备忘" });
   const note = await signed(alice, { by: ALICE, to: CITY, type: "note/text", key: "a", at: T + 2 }, { text: "你好" });
   for (const r of [part, memo, note]) await d.store.accept(r.header, r.body);
   await settle(d, 3);
-  expect(d.book().signers).toEqual({ "tape/part": { title: "录制", name: "tape" } });
+  expect(d.book().signers).toEqual({ "tape/take": { title: "录制", name: "tape" } });
   // A resident's app, installed now: its title as they wrote it, with no short name to say it by.
   rows.push({ title: "备忘录", publisher: "did:zu:someone", name: "memo", grants: { keys: { types: ["memo/note"] } } });
   d.ctx.emit("apps/changed");
-  expect(d.book().signers).toEqual({ "tape/part": { title: "录制", name: "tape" }, "memo/note": { title: "备忘录" } });
+  expect(d.book().signers).toEqual({ "tape/take": { title: "录制", name: "tape" }, "memo/note": { title: "备忘录" } });
 });
 
 test("nothing is read while nobody looks; the first look reads once, and records that arrive together are read once", async () => {

@@ -124,11 +124,11 @@ export interface TapeModel {
   /** Starts a take of the event; resolves to the take's ref. */
   begin(event: string, take: { readonly mime: string }): Promise<string>;
   /**
-   * Keeps one file of the take on this device at once and records it, its blob reference in the tape/part record;
-   * the file goes to the city's host after the record. Resolves to the file's CID.
+   * Keeps one file of the take on this device at once and writes the take's record again with it in its parts, its
+   * blob reference with it; the file goes to the city's host after the record. Resolves to the file's CID.
    */
   part(take: string, part: TapePart, bytes: Uint8Array): Promise<string>;
-  /** Marks a moment, `t` milliseconds into the take. */
+  /** Marks a moment, `t` milliseconds into the take: the take's record is written again with it. */
   mark(take: string, t: number): Promise<void>;
   /**
    * Hands part `n` of the take to the city's speech-to-text service; resolves to the job. Rejects with the
@@ -136,7 +136,10 @@ export interface TapeModel {
    * when the city does not run the service.
    */
   transcribe(take: string, n: number): Promise<string>;
-  /** Asks once how far the job has come; when it is done, records the part's sentences (tape/text) and gives them. */
+  /**
+   * Asks once how far the job has come; when it is done, puts the part's sentences into the take's transcript (a file
+   * the take's record names) and gives them.
+   */
   heard(take: string, n: number, job: string): Promise<TapeHeard>;
   /** Keeps a photo taken during the take on this device and puts it into the archive, with the event; resolves to its ref. */
   photo(take: string, picture: TapePicture): Promise<string>;

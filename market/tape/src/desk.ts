@@ -10,11 +10,14 @@
 // (ctx.city.settled): bringing it in line with the host is the sync service's
 // work. A part of the desk that did not change keeps its reference.
 //
-// Each five-minute file is kept on this device at once (ctx.files) and its
-// tape/part record holds the blob reference, so the city's host takes the file
-// once the record has reached it. The city's speech-to-text service (svc.stt,
-// optional) transcribes a file the host holds: the recorder hands it a part and
-// asks again until it is done, and the sentences become a tape/text record.
+// A take is one record and a few files (app-kit kinds/tape.ts). Each
+// five-minute file is kept on this device at once (ctx.files) and the take's
+// record is written again with it in its parts, the blob reference with it,
+// so the city's host takes the file once the record has reached it. The
+// city's speech-to-text service (svc.stt, optional) transcribes a file the
+// host holds: the recorder hands it a part and asks again until it is done,
+// and the part's sentences go into the take's transcript file, which the
+// take's record names. Every write of a take goes after the one before it.
 // V0.2's live captions came from a key for the provider's stream; the city's
 // service gives none, so there are no live captions, only each part's text,
 // and nothing is translated.
@@ -29,11 +32,17 @@ import {
   newKey,
   type PAGE_SERVICES,
   readCalendar,
+  readTranscript,
   ref,
   type ServiceBridge,
+  TAPE_FILE_TYPE,
+  type TakeBody,
+  type TakePart,
+  type TranscriptSeg,
+  transcriptBytes,
 } from "@pol/app-kit";
 import type { TapeDesk, TapeEvent, TapeHeard, TapeModel, TapeSeg, TapeTake } from "./model.ts";
-import { archiveKey, type Mark, Marks, mmss, type Part, Parts, type Take, Takes, Texts } from "./records.ts";
+import { archiveKey, mmss, type Take, Takes } from "./records.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.stt">;
 
@@ -109,8 +118,6 @@ export function eventOf(h: Happening, city: string): TapeEvent {
 interface Read {
   /** This person's takes, by ref. */
   readonly takes: ReadonlyMap<string, Take>;
-  readonly parts: readonly Part[];
-  readonly marks: readonly Mark[];
   /** The refs of the events this person may record. */
   readonly recordable: ReadonlySet<string>;
 }
@@ -152,19 +159,18 @@ export function deskOf(ctx: Ctx): TapeModel {
     // Nobody on this device yet: no takes are theirs, and the host is asked nothing in nobody's name.
     const mine = { to, by: me };
     const own = <T>(list: (query: typeof mine) => Promise<T[]>): Promise<T[]> => (me === "" ? Promise.resolve([]) : list(mine));
-    const [calendar, takes, parts, marks, items] = await Promise.all([
+    const [calendar, takes, items] = await Promise.all([
       readCalendar(ctx.store, view),
       own((q) => Takes.list(ctx.store, q)),
-      own((q) => Parts.list(ctx.store, q)),
-      own((q) => Marks.list(ctx.store, q)),
       own((q) => Materials.list(ctx.store, q)),
     ]);
+    const parts = takes.flatMap((t) => (t.body.parts ?? []).map((p) => ({ take: ref(t.by, t.key), p })));
     const states = await Promise.all(
-      parts.map((p): Promise<string> => (p.body.blob === undefined ? Promise.resolve("absent") : ctx.files.state(p.body.file))),
+      parts.map(({ p }): Promise<string> => (p.blob === undefined ? Promise.resolve("absent") : ctx.files.state(p.file))),
     );
     // A part with no blob reference has no file behind it; one kept here and not yet taken (or refused) is not there.
     const delivered = new Set(
-      parts.filter((p, i) => p.body.blob !== undefined && states[i] !== "pending" && states[i] !== "refused").map((p) => p.key),
+      parts.filter(({ p }, i) => p.blob !== undefined && states[i] !== "pending" && states[i] !== "refused").map(({ p }) => p.file),
     );
     const archived = new Set(items.map((i) => i.key));
     const events = calendar.map((h) => eventOf(h, to));
@@ -176,10 +182,10 @@ export function deskOf(ctx: Ctx): TapeModel {
     const recordable = (e: TapeEvent): boolean =>
       e.state !== "cancelled" &&
       ((me !== "" && (e.hosts.includes(me) || e.crew.includes(me))) || (view.resident && standing.get(e.id) === "on"));
-    const partsOf = (take: string): Part[] => parts.filter((p) => p.body.take === take);
-    const lengthOf = (take: Take, id: string): number => {
-      const of = partsOf(id);
-      if (of.length > 0) return Math.max(...of.map((p) => p.body.t0 + p.body.dur));
+    const partsOf = (take: Take): readonly TakePart[] => take.body.parts ?? [];
+    const lengthOf = (take: Take): number => {
+      const of = partsOf(take);
+      if (of.length > 0) return Math.max(...of.map((p) => p.t0 + p.dur));
       return take.body.end === undefined ? 0 : take.body.end - take.body.start;
     };
     const byRef = new Map(takes.map((t) => [ref(t.by, t.key), t]));
@@ -189,11 +195,11 @@ export function deskOf(ctx: Ctx): TapeModel {
           id,
           event: t.body.event,
           at: t.body.start,
-          dur: lengthOf(t, id),
-          left: partsOf(id).filter((p) => !delivered.has(p.key)).length,
-          sent: partsOf(id)
-            .filter((p) => delivered.has(p.key))
-            .reduce((sum, p) => sum + p.body.dur, 0),
+          dur: lengthOf(t),
+          left: partsOf(t).filter((p) => !delivered.has(p.file)).length,
+          sent: partsOf(t)
+            .filter((p) => delivered.has(p.file))
+            .reduce((sum, p) => sum + p.dur, 0),
           block: archived.has(archiveKey(t.key)) ? ref(t.by, archiveKey(t.key)) : "",
           pending: t.pending,
         }),
@@ -201,7 +207,7 @@ export function deskOf(ctx: Ctx): TapeModel {
       .sort((a, b) => b.at - a.at)
       .slice(0, 20);
     const candidates = events.filter(recordable);
-    read = { takes: byRef, parts, marks, recordable: new Set(candidates.map((e) => e.id)) };
+    read = { takes: byRef, recordable: new Set(candidates.map((e) => e.id)) };
     desk.set(
       kept(desk.getSnapshot(), {
         me,
@@ -249,8 +255,27 @@ export function deskOf(ctx: Ctx): TapeModel {
     if (found === undefined || found.by !== me()) throw new Error("这段录音不是你录制的");
     return found;
   };
-  const partsOf = (take: string): Part[] => (read?.parts ?? []).filter((p) => p.body.take === take);
+  const partOf = (take: string, n: number): TakePart | undefined => (read?.takes.get(take)?.body.parts ?? []).find((p) => p.n === n);
   const stt = (): ServiceBridge | undefined => ctx["svc.stt"];
+  /**
+   * Writes the person's take again, changed by `change` from the take as the records on this device have it now:
+   * one write of a take after another, so a part, a mark and a transcript that come together all stay.
+   */
+  let writing: Promise<unknown> = Promise.resolve();
+  const update = <T>(take: string, change: (t: Take) => Promise<{ body: TakeBody; out: T }>): Promise<T> => {
+    const run = writing.then(async () => {
+      await load();
+      const t = own(take);
+      const { body, out } = await change(t);
+      // Nothing changed (a take ended before): nothing is signed.
+      if (body === t.body) return out;
+      await Takes.put(ctx.store, { key: t.key, to: ctx.city.now().did, body });
+      await load();
+      return out;
+    });
+    writing = run.catch(() => undefined);
+    return run;
+  };
 
   return {
     sources: { desk },
@@ -270,60 +295,63 @@ export function deskOf(ctx: Ctx): TapeModel {
       return ref(me(), key);
     },
     async part(take, part, bytes) {
-      const t = own(take);
+      own(take);
       const mime = part.mime.slice(0, 60);
-      // Kept on this device at once; the record names it, and the host takes the file once it holds the record.
+      // Kept on this device at once; the take's record names it, and the host takes the file once it holds the record.
       const file = await ctx.files.put(bytes, mime === "" ? "audio/webm" : mime);
-      await Parts.put(ctx.store, {
-        key: `${t.key}-p${part.n}`,
-        to: ctx.city.now().did,
-        body: {
-          take,
-          n: part.n,
-          file: file.cid,
-          size: file.size,
-          t0: part.t0,
-          dur: part.dur,
-          mime: file.type.slice(0, 60),
-          lv: part.lv.replace(/[^0-9]/g, "").slice(0, 3600),
-          blob: file.ref,
-        },
+      const entry: TakePart = {
+        n: part.n,
+        file: file.cid,
+        size: file.size,
+        t0: part.t0,
+        dur: part.dur,
+        mime: file.type.slice(0, 60),
+        lv: part.lv.replace(/[^0-9]/g, "").slice(0, 3600),
+        blob: file.ref,
+      };
+      return update(take, async (t) => {
+        const parts = [...(t.body.parts ?? []).filter((p) => p.n !== part.n), entry].sort((a, b) => a.n - b.n);
+        return { body: { ...t.body, parts }, out: file.cid };
       });
-      await load();
-      return file.cid;
     },
     async mark(take, t) {
       own(take);
-      await Marks.put(ctx.store, {
-        key: newKey(ctx.clock.now(), take),
-        to: ctx.city.now().did,
-        body: { take, at: Math.max(0, Math.round(t)) },
-      });
-      await load();
+      const at = Math.max(0, Math.round(t));
+      await update(take, async (x) => ({ body: { ...x.body, marks: [...(x.body.marks ?? []), { at }] }, out: undefined }));
     },
     async transcribe(take, n) {
       own(take);
-      const part = partsOf(take).find((p) => p.body.n === n);
-      if (part?.body.blob === undefined) throw new Error("这一段没有录音文件");
+      const part = partOf(take, n);
+      if (part?.blob === undefined) throw new Error("这一段没有录音文件");
       const service = stt();
       if (service === undefined) throw new Error(NO_STT);
-      const { job } = await service.call("start", { ref: part.body.blob.ref, mime: part.body.mime });
+      const { job } = await service.call("start", { ref: part.blob.ref, mime: part.mime });
       // The service answered without a job: said as V0.2 said a transcription that did not come out.
       if (typeof job !== "string" || job === "") throw new Error("转写失败，请重试");
       return job;
     },
     async heard(take, n, job): Promise<TapeHeard> {
-      const t = own(take);
-      const part = partsOf(take).find((p) => p.body.n === n);
+      own(take);
+      const part = partOf(take, n);
       if (part === undefined) throw new Error("这一段没有录音文件");
       const service = stt();
       if (service === undefined) throw new Error(NO_STT);
       const got = await service.call("get", { job });
       if (got.done !== true) return { done: false, segs: [] };
       if (typeof got.failed === "string") return { done: true, failed: got.failed, segs: [] };
-      const segs = sentencesOf(tokensOf(got.tokens), n, part.body.t0).slice(0, 2000);
-      // One record for each part: asking again after it is done writes the same sentences in the same place.
-      if (segs.length > 0) await Texts.put(ctx.store, { key: `${t.key}-p${n}`, to: ctx.city.now().did, body: { take, segs } });
+      const segs = sentencesOf(tokensOf(got.tokens), n, part.t0).slice(0, 2000);
+      if (segs.length === 0) return { done: true, segs };
+      // The part's sentences go into the take's transcript in place of what it had for those minutes: asking again
+      // after it is done writes the same transcript.
+      await update(take, async (t) => {
+        const had = t.body.text === undefined ? undefined : await ctx.files.read(t.body.text.file);
+        const before = had === undefined ? undefined : readTranscript(had);
+        const end = part.t0 + part.dur;
+        const others: TranscriptSeg[] = (before?.segs ?? []).filter((x) => x.t < part.t0 || x.t >= end);
+        const all = [...others, ...segs].sort((a, b) => a.t - b.t);
+        const file = await ctx.files.put(transcriptBytes({ segs: all, ...(before?.tr ? { tr: before.tr } : {}) }), TAPE_FILE_TYPE);
+        return { body: { ...t.body, text: { file: file.cid, size: file.size, blob: file.ref } }, out: undefined };
+      });
       return { done: true, segs };
     },
     async photo(take, picture) {
@@ -345,11 +373,13 @@ export function deskOf(ctx: Ctx): TapeModel {
       return ref(me(), key);
     },
     async end(take, dur) {
-      const t = own(take);
+      own(take);
       const to = ctx.city.now().did;
-      const now = ctx.clock.now();
-      if (t.body.end === undefined) await Takes.put(ctx.store, { key: t.key, to, body: { ...t.body, end: now } });
-      const marks = (read?.marks ?? []).filter((m) => m.body.take === take).sort((a, b) => a.body.at - b.body.at);
+      const t = await update(take, async (x) => ({
+        body: x.body.end === undefined ? { ...x.body, end: ctx.clock.now() } : x.body,
+        out: x,
+      }));
+      const marks = [...(t.body.marks ?? [])].sort((a, b) => a.at - b.at);
       const length = Math.max(0, Math.round(dur));
       await Materials.put(ctx.store, {
         key: archiveKey(t.key),
@@ -359,7 +389,7 @@ export function deskOf(ctx: Ctx): TapeModel {
           title: `录音 · ${t.body.title}`.slice(0, 120),
           text: [
             `${moment(t.body.start, ctx.clock.zone())} · 时长 ${mmss(length)}`,
-            ...marks.map((m) => `${mmss(m.body.at)} ${m.body.text ?? "重点"}`),
+            ...marks.map((m) => `${mmss(m.at)} ${m.text ?? "重点"}`),
           ].join("\n\n"),
           event: t.body.event,
           tags: ["录制"],

@@ -209,9 +209,9 @@ test("with no network, the page opens on the app's own model, records, and says 
   await press(box, ".tp-rec.stop");
   await vi.waitFor(() => expect(box.querySelector(".tp-home")).not.toBeNull());
   await device.settle();
-  // Written on this device first: the take, its mark, its file, and its note in the archive, none sent yet.
+  // Written on this device first: the take with its mark and its file in it, and its note in the archive, none sent yet.
   expect(device.records("tape/take").map((r) => r.pending)).toEqual([true]);
-  expect(device.records("tape/mark").map((r) => r.pending)).toEqual([true]);
+  expect((device.records("tape/take")[0]?.body as { marks?: unknown[] } | undefined)?.marks).toHaveLength(1);
   expect(device.records("arc/item").map((r) => r.pending)).toEqual([true]);
   await vi.waitFor(() => expect(box.querySelector(".tp-take .tp-chip.warn")?.textContent).toBe("1 段未上传"));
 });

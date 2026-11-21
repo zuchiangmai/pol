@@ -2,7 +2,7 @@
 // the shipped profiles: a host with the upgrade row on over a made-up V0.2
 // city that holds a recording, and a device that reads the calendar and then
 // a person's site. The readings are of the record's own type (ev/event,
-// tape/part), so the device holds those of the events' class, then the cards
+// tape/take), so the device holds those of the events' class, then the cards
 // and the pages, and never the recording's.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -108,7 +108,7 @@ test("a device that reads the calendar fetches the readings of the events' class
       .filter((r) => isReadingBody(decode(cityStore?.getBody(r.header.body as never) as Uint8Array) as ValueMap))
       .map((r) => r.header.type),
   );
-  expect([...onHost].sort()).toEqual(expect.arrayContaining(["ev/event", "ev/join", "site/card", "tape/part", "tape/take", "tape/text"]));
+  expect([...onHost].sort()).toEqual(expect.arrayContaining(["ev/event", "ev/join", "site/card", "tape/take"]));
 
   const layer: Layer = {
     source: "test",

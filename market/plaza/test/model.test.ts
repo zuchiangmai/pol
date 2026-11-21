@@ -59,9 +59,9 @@ test("the plaza is read from the records here: the city, the events still to end
   model.sources.plaza.subscribe(() => changes++);
   await device.settle();
   expect(changes).toBe(1);
-  // Of what the city keeps from V0.2, the plaza asks for the events, the archive's items, and the takes with their
-  // parts (how long each runs): no transcript, no card.
-  expect(readingsAsked(device, CITY)).toEqual(["arc/item", "ev/*", "tape/part", "tape/take"]);
+  // Of what the city keeps from V0.2, the plaza asks for the events, the archive's items, and the takes (how long
+  // each runs, from the files in its record): no transcript, no card.
+  expect(readingsAsked(device, CITY)).toEqual(["arc/item", "ev/*", "tape/take"]);
 
   const p = model.sources.plaza.getSnapshot();
   expect(p.city).toEqual({ id: CITY, name: "本城", count: 2 });
@@ -269,19 +269,23 @@ test("录制's note for a take is a recording with the take's length, not a note
     type: "tape/take",
     key: "t1",
     to: CITY,
-    body: { event: ev, title: "夜谈", start: NOW - DAY, end: NOW - DAY + HOUR },
+    // Two files of the take, in its record: it runs to the end of the second, six minutes.
+    body: {
+      event: ev,
+      title: "夜谈",
+      start: NOW - DAY,
+      end: NOW - DAY + HOUR,
+      parts: [0, 1].map((n) => ({
+        n,
+        file: `f${n}`,
+        size: 1,
+        t0: n * 300_000,
+        dur: n === 0 ? 300_000 : 60_000,
+        mime: "audio/webm",
+        lv: "",
+      })),
+    },
   });
-  // Two files of the take: it runs to the end of the second, six minutes.
-  for (const [n, t0] of [
-    [0, 0],
-    [1, 300_000],
-  ] as const)
-    device.seed("did:zu:res", {
-      type: "tape/part",
-      key: `t1-p${n}`,
-      to: CITY,
-      body: { take: "did:zu:res~t1", n, file: `f${n}`, size: 1, t0, dur: n === 0 ? 300_000 : 60_000, mime: "audio/webm", lv: "" },
-    });
   device.seed(
     "did:zu:res",
     item("tape-t1", NOW - DAY + HOUR, { kind: "note", title: "录音 · 夜谈", text: "11月17日 12:00 · 时长 06:00", event: ev }),

@@ -42,9 +42,6 @@ export interface More {
 /** The types the records made here have, and the recordings' and archive's new ones (convert-tape.ts): the upgrade row signs them. */
 export const MORE_WRITES = [
   "arc/hide",
-  "tape/speaker",
-  "tape/translation",
-  "tape/turn",
   "arc/deck",
   "arc/question",
   "live/say",

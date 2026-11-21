@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.29 — 2026-11-21
+
+- 升级一行的授权去掉 `tape/part`、`tape/text`、`tape/mark`、`tape/speaker`、`tape/translation`、`tape/turn`：一段录音只剩一条 `tape/take`。
+
 ## 0.2.28 — 2026-11-21
 
 - 门（`views`）开着的位置去掉 `person.page`：「未找到花园」改由 `@pol/garden` 的界面插件画。

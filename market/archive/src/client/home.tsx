@@ -2,8 +2,7 @@
    列表末尾「另有 N 场活动暂无素材」和「新建专题」。输入以后列表换成搜索结果：「转写稿」「素材」两组。
    哪几行、一行摆哪几件、搜什么都在 lib/shelf.ts；这里只画。一行（ShelfRow）、小格（Tile）、种类的图标（KindIcon）、
    一件素材在一页上叫什么（nameOf）活动页、专题页也用。
-   转写稿只搜这台设备上有的：录制应用把转写稿（tape/text）只贴在那一场的标签上，城的标签上没有，所以不订；
-   打开过的那几场，句子已经在这台设备上 */
+   转写稿是录音记录里写着的一个文件（app-kit 的 kinds/tape.ts），读档案馆时一起取来；搜的是已经取到这台设备上的 */
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type CSSProperties, type ReactNode, useDeferredValue, useMemo, useState } from "react";

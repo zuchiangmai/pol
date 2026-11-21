@@ -963,6 +963,18 @@ export function apply(ctx: Context, config: Config): void {
       else if (got === "held") files.held++;
       else if (got !== "unreferred") files.failed++;
     }
+    // A take's transcript and translations, made of V0.2's records (convert-tape.ts): the reading names them by CID.
+    for (const x of reading.done) {
+      for (const { file, bytes } of x.files ?? []) {
+        const got = await putBlob(hostOptions(), blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size);
+        if (got === "stored") files.stored++;
+        else if (got === "held") files.held++;
+        else {
+          files.failed++;
+          log.warn("the file %s of the take %s was not kept: %s", file.hash, x.key, got);
+        }
+      }
+    }
     // A site's files and a card's picture: V0.2 kept them under KEEP/sites/<id16>/<sha-256>; the reading names them by CID.
     for (const x of reading.done) {
       if (!SITE_FILE_TYPES.has(x.type)) continue;
