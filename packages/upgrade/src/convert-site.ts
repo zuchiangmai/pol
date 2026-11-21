@@ -40,6 +40,7 @@
 import type { ValueMap } from "@pol/zu";
 import type { ConvertContext } from "./convert.ts";
 import { bodyOf, byTime, type Corpus, type Kept, ofType } from "./corpus.ts";
+import type { Prepared } from "./prepared.ts";
 import { blobCidOf, blobRefOf, standIn } from "./records.ts";
 
 /** The V0.2 types read here, besides id/profile and site/card (convert.ts). */
@@ -60,6 +61,8 @@ const PAGE_ID = /^[0-9a-z]{1,16}$/;
 const PATH = /^\/[A-Za-z0-9._~/-]{0,299}$/;
 
 type Add = (r: Kept, author: string, type: string, key: string, body: ValueMap, from?: readonly string[]) => void;
+/** A record that comes from no V0.2 record of the corpus (an operator's prepared garden): `from` says what it stands for. */
+type Put = (author: string, type: string, key: string, body: ValueMap, from: readonly string[]) => void;
 type Provenance = (r: Kept, cut: ReadonlySet<string>) => ValueMap;
 
 export interface SiteCarrying {
@@ -67,6 +70,7 @@ export interface SiteCarrying {
   readonly ctx: ConvertContext;
   readonly open: (list: readonly Kept[]) => Kept[];
   readonly add: Add;
+  readonly put: Put;
   readonly provenance: Provenance;
   /** The name on a person's V0.2 profile, "" for none: a home page without a title is called by it. */
   readonly nameOf: (author: string) => string;
@@ -206,8 +210,14 @@ export function carrySites(c: SiteCarrying): void {
     const r = currentTree(list);
     if (r && only(author) && bodyOf(r).off !== true && bodyOf(r).kind === "podcast") carryShow(c, author, r);
   }
+  // An operator's prepared garden V0.2 showed is the person's garden in place of their own root plot (prepared.ts);
+  // while the host cannot say whether there is one, no root plot is carried, so their own never goes over it.
+  const prepared = ctx.prepared === "unknown" ? undefined : (ctx.prepared ?? new Map<string, Prepared>());
+  for (const g of prepared?.values() ?? []) {
+    for (const x of preparedRecords(g, c.nameOf(g.owner))) c.put(g.owner, x.type, x.key, x.body, [g.revision]);
+  }
   for (const [author, list] of trees) {
-    if (!only(author)) continue;
+    if (!only(author) || prepared === undefined || prepared.has(author)) continue;
     const r = currentTree(list);
     if (!r) continue;
     const b = bodyOf(r);
@@ -227,6 +237,21 @@ export function carrySites(c: SiteCarrying): void {
     for (const page of garden.pages) add(r, author, "site/page", page.key, { ...page.body, v02: provenance(r, new Set()) });
     add(r, author, "site/index", "site", { ...garden.index, v02: provenance(r, cut) });
   }
+}
+
+/**
+ * An operator's prepared garden as the person's garden (prepared.ts): its pages, then its site/index, each with the v02
+ * of the publication it stands for (the revision's id, the file's time, and what did not come: the drawn html among it).
+ * None when its tree has no root page.
+ */
+export function preparedRecords(g: Prepared, owner: string): { type: string; key: string; body: ValueMap }[] {
+  const garden = gardenOf(g.site, (g.site as { files?: unknown }).files, owner);
+  if (!garden) return [];
+  const v02 = (cut: ReadonlySet<string>): ValueMap => ({ id: g.revision, at: g.at, ...(cut.size > 0 ? { cut: [...cut].sort() } : {}) });
+  return [
+    ...garden.pages.map((page) => ({ type: "site/page", key: page.key, body: { ...page.body, v02: v02(new Set()) } })),
+    { type: "site/index", key: "site", body: { ...garden.index, v02: v02(new Set([...garden.cut, "html"])) } },
+  ];
 }
 
 /**

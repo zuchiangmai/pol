@@ -126,12 +126,13 @@ test("a person continues offline; their records reach the city later and the cit
   expect(await upgrade.link(oldIdentity, city)).toBe(true);
   const lines = [...old.tags].flatMap(([tag, list]) => list.map((raw) => ({ tag, raw })));
   const first = await upgrade.carryOver(resident.id, city, lines);
-  // The link they added, their name, their uploaded site and their link-only event; their join waits for the event's host.
-  expect(first.written).toBe(4);
+  // The link they added, their name and their link-only event; their join waits for the event's host. Their uploaded
+  // site waits for the city to say whether V0.2's operator had prepared a garden for them (prepared.ts).
+  expect(first.written).toBe(3);
   expect(first.plan.waiting.map((w) => w.type)).toEqual(["ev/join"]);
   const store = phone.ctx.get("store") as RecordClient;
   const mine = await store.query({ by: continued.did });
-  expect(mine.map((r) => r.header.type).sort()).toEqual([FROM_TYPE, "arc/item", "ev/event", "garden/name", "site/index"].sort());
+  expect(mine.map((r) => r.header.type).sort()).toEqual([FROM_TYPE, "arc/item", "ev/event", "garden/name"].sort());
   expect(mine.every((r) => r.pending)).toBe(true);
   // Again: nothing new.
   expect(await upgrade.link(oldIdentity, city)).toBe(false);
@@ -168,13 +169,10 @@ test("a person continues offline; their records reach the city later and the cit
     ).sort();
   // Their name is refused while they are not admitted yet: the city's reading holds it for them (garden host.ts). The
   // host answers while it imports, so a name that arrives before the reading is signed is free, and is theirs.
-  await vi.waitFor(
-    () => expect(theirs().filter((type) => type !== "garden/name")).toEqual([FROM_TYPE, "arc/item", "ev/event", "site/index"].sort()),
-    {
-      timeout: 20_000,
-      interval: 100,
-    },
-  );
+  await vi.waitFor(() => expect(theirs().filter((type) => type !== "garden/name")).toEqual([FROM_TYPE, "arc/item", "ev/event"].sort()), {
+    timeout: 20_000,
+    interval: 100,
+  });
   const nameEarly = theirs().includes("garden/name");
 
   // What the host keeps for them is what this browser had: carrying it over again writes nothing.
@@ -184,8 +182,10 @@ test("a person continues offline; their records reach the city later and the cit
   });
   const fromHost = await upgrade.fromHost(resident.id);
   expect(fromHost.length).toBeGreaterThan(0);
-  // Only their name is new, when the host turned it down before the city knew them; it takes it now (garden host.ts).
-  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(nameEarly ? 0 : 1);
+  // New now: their site, the city saying there was no prepared garden for them; and their name, when the host turned it
+  // down before the city knew them, which it takes now (garden host.ts).
+  expect((await upgrade.carryOver(resident.id, city, fromHost)).written).toBe(nameEarly ? 1 : 2);
+  await vi.waitFor(() => expect(theirs()).toContain("site/index"), { timeout: 20_000, interval: 100 });
 
   // They join, as the passport does; the city admits them from the roster.
   await phone.ctx.intercept("keys", { types: [ROLE_TYPE] }).plugin({

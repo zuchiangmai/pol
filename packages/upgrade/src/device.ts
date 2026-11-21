@@ -46,6 +46,7 @@ import { GUIDE, type GuideApi, guideModel, type UpgradeGuideModel, upgradeGuide 
 import { keysOf, type OldIdentity } from "./identity.ts";
 import { type LinkAnswer, type ModelHooks, type Preview, type Standing, type Table, type UpgradeModel, upgradeModel } from "./model.ts";
 import { listOld } from "./old.ts";
+import { type Prepared, preparedOf } from "./prepared.ts";
 import {
   didLogs,
   FROM_TYPE,
@@ -493,6 +494,25 @@ export class UpgradeService extends Service {
   }
 
   /**
+   * The garden V0.2's operator prepared for the person that V0.2 showed (prepared.ts), by owner: none when there is
+   * none, or the host has no word on it (a host before 2026-11-21); "unknown" when the host cannot be asked now or is
+   * still reading, so that the person's own root plot is not signed over it.
+   */
+  async preparedFromHost(oldId: string): Promise<ReadonlyMap<string, Prepared> | "unknown"> {
+    try {
+      const res = await this.own.get(`/.well-known/pol-upgrade/prepared/${oldId}`);
+      if (!res) return new Map();
+      if (!res.ok) return res.status === 404 ? new Map() : "unknown";
+      const { garden } = ((await res.json()) ?? {}) as { garden?: unknown };
+      const at = (garden as { at?: unknown } | null)?.at;
+      const g = garden ? preparedOf(oldId, garden, typeof at === "number" ? at : 0) : undefined;
+      return g ? new Map([[oldId, g]]) : new Map();
+    } catch (err) {
+      return (err as { word?: unknown } | null)?.word === "none" ? new Map() : "unknown";
+    }
+  }
+
+  /**
    * V0.2's own verdicts, as the roster the city's host reads carries them:
    * on each archive item, and which of the city's events it had deleted.
    * Each is undefined when the host cannot be reached or has none. Without
@@ -524,8 +544,27 @@ export class UpgradeService extends Service {
     const same = (_id: string, key: string) =>
       key === mine ? ({ ok: true, check: "did" } as const) : ({ ok: false, code: "key-not-current" } as const);
     if (held.some((r) => r.body && readFrom(r.header, r.body, same).ok)) return false;
+    // A link to a city its host does not run never reaches that city, and cannot be taken back: a page that started
+    // as a city nobody named (2026-11-21, @pol/ui-city start.ts) would have signed one. Its host is asked first;
+    // when it cannot be asked now, the city this page knows is the one.
+    const said = await this.hostCity();
+    if (said !== undefined && said !== cityDid) {
+      throw new Error(`this page is in ${cityDid}, but its host runs ${said}: open the page again before linking`);
+    }
     const text = await successorStatement(statement, old.id, did, Date.now());
     return this.put(FROM_TYPE, old.id, cityDid, fromBody(old.id, text));
+  }
+
+  /** The DID the city's host says it runs (pol-city); undefined when it cannot be asked now. */
+  private async hostCity(): Promise<string | undefined> {
+    try {
+      const res = await this.own.get("/.well-known/pol-city");
+      if (!res?.ok) return undefined;
+      const said = ((await res.json()) as { did?: unknown } | null)?.did;
+      return typeof said === "string" ? said : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -889,6 +928,7 @@ export class UpgradeService extends Service {
     const city = await this.v02CityOf(cityDid);
     if (city === undefined) throw new Error("the city has signed no v02/roster: which V0.2 city it was is not known here");
     const { items, trashed, sola } = await this.verdictsFromHost();
+    const prepared = await this.preparedFromHost(oldId);
     // The coordinators on the city's roster: V0.2 showed the transcripts they filled in of a take.
     const roster = (await this.own.query({ by: cityDid, type: ROSTER_TYPE })).find((r) => r.header.to === cityDid && r.body);
     const members = roster?.body ? readRoster(roster.body)?.members : undefined;
@@ -900,6 +940,7 @@ export class UpgradeService extends Service {
       ...(items ? { items } : {}),
       ...(trashed ? { trashed } : {}),
       ...(sola ? { sola } : {}),
+      prepared,
       ...(members ? { coordinators: new Set(members.filter((m) => m.roles.includes("coordinator")).map((m) => m.id)) } : {}),
     };
     const plan = convert(corpus, ctx, oldId);

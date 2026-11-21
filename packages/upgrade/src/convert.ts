@@ -18,6 +18,7 @@ import { avatarOf, cardBlocksOf, carrySites, SITE_CONVERTED } from "./convert-si
 import { convertSola, SOLA_CONVERTED } from "./convert-sola.ts";
 import { carryTapesAndFiles, TAPE_TYPES } from "./convert-tape.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
+import type { Prepared } from "./prepared.ts";
 import type { ItemVerdict } from "./records.ts";
 import { isId } from "./v02.ts";
 
@@ -53,6 +54,12 @@ export interface ConvertContext {
   readonly kept?: (hash: string) => number | undefined;
   /** The roster's coordinators: V0.2 showed the transcripts they filled in of a take (lib/tape.js mayFill). */
   readonly coordinators?: ReadonlySet<string>;
+  /**
+   * The gardens V0.2's operator prepared that V0.2 showed, by owner (prepared.ts `shownPrepared`): each is its person's
+   * garden in place of their own root plot. "unknown" when the host could not be asked: no root plot is carried then.
+   * None: there were none.
+   */
+  readonly prepared?: ReadonlyMap<string, Prepared> | "unknown";
 }
 
 /** A record for an old identity's new DID to sign. */
@@ -349,6 +356,9 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
   const open = (list: readonly Kept[]): Kept[] => list.filter((r) => r.author !== null && !ctx.withheld.has(r.id));
   const mine = (author: string): boolean => only === undefined || author === only;
   const add = (r: Kept, author: string, type: string, key: string, body: ValueMap, from: readonly string[] = [r.id]): void => {
+    if (mine(author)) done.push({ author, type, key, to: ctx.cityDid, body, from });
+  };
+  const put = (author: string, type: string, key: string, body: ValueMap, from: readonly string[]): void => {
     if (mine(author)) done.push({ author, type, key, to: ctx.cityDid, body, from });
   };
   const wait = (author: string, type: string, from: readonly string[], needs: readonly string[]): void => {
@@ -768,6 +778,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     ctx,
     open,
     add,
+    put,
     provenance,
     nameOf: (author) => {
       const p = profiles.get(author)?.at(-1);

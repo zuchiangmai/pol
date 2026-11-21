@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui-city",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "description": "The row ui-city of the device's page, after DeepSeek Harness's ui-session: the city the page shows as dsh's session scope, keyed by its DID, and useCity on the root; the city's model (how the page stands with the city's host, how the person stands in it, the cities kept here, finding one, asking to join) as sources and actions; and its interface after dsh: the city's sheet in shell.overlay, and the factories city.bar, city.line and city.button other pages draw.",
@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./cities": "./src/cities.ts",
     "./model": "./src/model.ts",
-    "./status": "./src/status.ts"
+    "./status": "./src/status.ts",
+    "./start": "./src/start.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",

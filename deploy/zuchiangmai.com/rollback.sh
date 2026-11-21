@@ -81,12 +81,14 @@ $script"
 
 if [ "$to_v02" = 1 ]; then
   on_machine "back to V0.2" <<'REMOTE'
-for unit in $V02_UNITS; do systemctl cat "$unit" >/dev/null || { echo "no unit $unit" >&2; exit 1; }; done
+# sudo: a drop-in of V0.2's units (site.service.d/50-garden-prepared.conf) is readable by root only, and an unreadable
+# drop-in makes `systemctl cat` fail for the whole unit.
+for unit in $V02_UNITS; do sudo systemctl cat "$unit" >/dev/null || { echo "no unit $unit" >&2; exit 1; }; done
 # pol off port 8000. Its files, its release directories and /srv/pol-data
 # stay; the nginx site is only unlinked (it stays in sites-available).
 sudo systemctl disable --now --quiet pol
 # Its relay holds 127.0.0.1:3340, where V0.2's iroh-relay.service listens.
-if systemctl cat pol-iroh-relay >/dev/null 2>&1; then sudo systemctl disable --now --quiet pol-iroh-relay; fi
+if sudo systemctl cat pol-iroh-relay >/dev/null 2>&1; then sudo systemctl disable --now --quiet pol-iroh-relay; fi
 sudo rm -f /etc/nginx/sites-enabled/pol
 sudo nginx -t
 sudo systemctl reload nginx
@@ -117,7 +119,7 @@ sudo systemctl restart pol
 if [ -f "$relay" ]; then
   sudo systemctl enable --quiet pol-iroh-relay
   sudo systemctl restart pol-iroh-relay
-elif systemctl cat pol-iroh-relay >/dev/null 2>&1; then
+elif sudo systemctl cat pol-iroh-relay >/dev/null 2>&1; then
   sudo systemctl disable --now --quiet pol-iroh-relay
 fi
 sudo nginx -t

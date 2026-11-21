@@ -19,8 +19,11 @@ export const CITY_INDEX: string = ((): string => {
 /** The host of this page's city: the page's own origin, whose /.well-known/ is the host's. */
 export const HOST: string = location.origin;
 
-/** The city records written here are meant for. */
-export const CITY: string = import.meta.env.VITE_CITY ?? "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+/**
+ * The city the build names, for a page whose host has never answered pol-city on this device (@pol/ui-city start.ts):
+ * VITE_CITY, else in development the test vectors' city. A built page names none unless VITE_CITY is set.
+ */
+export const CITY: string | undefined = import.meta.env.VITE_CITY ?? (import.meta.env.DEV ? "did:zu:q4cm5j2xk7hvn3oaz6t2wplb" : undefined);
 
 /** Plain HTTP and did:web:localhost are allowed in development. */
 export const DEV: boolean = import.meta.env.DEV;

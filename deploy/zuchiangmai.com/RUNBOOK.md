@@ -184,7 +184,7 @@ V0.2 把城的公开记录给任何来访的人。拿它们在运营者自己的
    ssh <PROD_SSH_HOST> 'sudo install -d -m 0700 /srv/pol-upgrade/prepared && sudo cp -p <上面那个目录>/*.json /srv/pol-upgrade/prepared/ && sudo chown -R <SERVICE_USER>: /srv/pol-upgrade/prepared'
    ```
 
-   值文件里写 `V02_PREPARED=/srv/pol-upgrade/prepared`。不填，V0.2 在 `/@<号>/` 显示的预备园地带不过来，那些地址打不开；填了而目录不在，导入报错不往下走。导入报告的 `prepared` 写读到、带过来、拒收各几个。
+   值文件里写 `V02_PREPARED=/srv/pol-upgrade/prepared`。不填，V0.2 在 `/@<号>/` 显示的预备园地带不过来，那些地址打不开；填了而目录不在，导入报错不往下走。导入报告的 `prepared` 写读到、带过来、本人自己的园地在后所以不带的（`ownFirst`，V0.2 也不显示它们）、存进主机数据目录 `upgrade/prepared/` 的（`kept`，每个读得出的都存）、拒收各几个。
    源是备份里的 `data/`：备份目录本身只有 `data/`、`MANIFEST.sha256`、`ABOUT`，从它拷，`--exclude="*"` 会把 `data/` 整个排除，什么也拷不过来。
    查：`ssh <PROD_SSH_HOST> 'sudo ls /srv/pol-upgrade/v02 /srv/pol-upgrade/v02/did'` 里有 V0.2 的 `*.jsonl` 和 `did/*.witness.json`，没有 `witness.key`、`city.key`；`ssh <PROD_SSH_HOST> 'sudo ls -l /srv/pol-upgrade/secrets'` 里两个文件都是 `-rw-------`、归服务用户；`node scripts/render-layer.ts deploy/zuchiangmai.com/layer.json ~/.config/pol/zuchiangmai.com.env | grep -A8 '"upgrade"'` 打出这三个值，`keys`、`sola`、`prepared` 是上面三个路径。
 4. 【运营者】先在数据的副本上演一遍：

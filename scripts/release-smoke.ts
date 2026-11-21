@@ -63,10 +63,16 @@ function ok(what: string): void {
 }
 
 async function get(url: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
-  } catch (err) {
-    return fail(`${url}: ${err instanceof Error ? err.message : String(err)}`);
+  // A host importing V0.2's data on its start (the upgrade row) may not answer for a minute: a request that times
+  // out or finds nothing listening is asked again, for up to two minutes, before it fails the check.
+  const until = Date.now() + 120_000;
+  for (;;) {
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
+    } catch (err) {
+      if (Date.now() >= until) return fail(`${url}: ${err instanceof Error ? err.message : String(err)}`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
   }
 }
 

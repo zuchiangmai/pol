@@ -42,6 +42,9 @@
 //
 //   GET /.well-known/pol-upgrade/report    what the last run did
 //   GET /.well-known/pol-upgrade/v02/<id>  { recs: [{ raw: <V0.2 record text>, tags }…] }
+//   GET /.well-known/pol-upgrade/prepared/<id> the garden V0.2's operator prepared for the person that V0.2 showed
+//        (prepared.ts), for their device to sign as their own: { garden: { owner, title, site, revision, baseline,
+//        at } | null }
 //   GET /.well-known/pol-upgrade/items     V0.2's own verdict on each archive item, the events it had
 //        deleted, and the Social Layer records it counted, from the roster:
 //        { items: [{ id, state, private }…] | null, trashed: [<event id>…] | null, sola: [<record id>…] | null }
@@ -96,7 +99,8 @@ import { blobRefsIn } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
 import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collectSliced, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
-import { carryPrepared, readPrepared } from "./prepared.ts";
+import { type Prepared, shownPrepared } from "./prepared.ts";
+import { readPrepared } from "./prepared-folder.ts";
 import {
   ARCHIVE_TYPE,
   AS_BEFORE,
@@ -261,8 +265,12 @@ export interface Report {
   defaultsSkipped: string[];
   defaultsNone: string[];
   defaultsKnown: boolean;
-  /** V0.2's prepared gardens (prepared.ts): published ones read, ones carried as the person's garden, files that did not read. */
-  prepared: { read: number; carried: number; refused: number };
+  /**
+   * V0.2's prepared gardens (prepared.ts): published ones read, ones carried as the person's garden, the owners whose
+   * own garden came after theirs (not carried, as V0.2 did not show them), manifests kept in the host's data
+   * (upgrade/prepared/, published or not), files that did not read.
+   */
+  prepared: { read: number; carried: number; ownFirst: string[]; kept: number; refused: number };
   /**
    * The city's own provider keys from V0.2 (carry.ts), by the name the host keeps each under (ai, stt, and openrouter
    * and justoneapi, which no service reads yet): carried, kept (the host held another) or none (V0.2 had none). Null
@@ -381,6 +389,8 @@ function keptFile(dir: string, hash: string): number | undefined {
     return undefined;
   }
 }
+
+const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
 /** The kinds of the city's reading whose files V0.2 kept under KEEP/sites: a site, a card, a podcast. */
 const SITE_FILE_TYPES: ReadonlySet<string> = new Set(["site/index", "site/card", "pod/show", "pod/episode"]);
@@ -616,7 +626,9 @@ export function apply(ctx: Context, config: Config): void {
   let linkKeys = new Map<string, string>();
   /** What V0.2 called each person, and the short name it gave them with the claim that holds it, from the city's reading. */
   let known = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
-  let preparedCount: Report["prepared"] = { read: 0, carried: 0, refused: 0 };
+  let preparedCount: Report["prepared"] = { read: 0, carried: 0, ownFirst: [], kept: 0, refused: 0 };
+  /** The prepared gardens V0.2 showed, by owner (prepared.ts), once the run has read them. */
+  let prepared = new Map<string, Prepared>();
 
   /** Each old identity's new DID, from the v02/from records written to the city that hold; the earliest when two claim one. */
   const successors = (): Map<string, string> => {
@@ -655,6 +667,7 @@ export function apply(ctx: Context, config: Config): void {
     ...(roster.items ? { items: roster.items } : {}),
     ...(roster.trashed ? { trashed: roster.trashed } : {}),
     ...(roster.sola ? { sola: roster.sola } : {}),
+    prepared,
   });
 
   /** What each signer's path of this type and key to the city refers to now. */
@@ -791,6 +804,19 @@ export function apply(ctx: Context, config: Config): void {
     corpus = c;
     keyCheck = keyCheckOf(didLogs(c, readDidFiles(from)));
     hidden = withheld(c, roster.items, readDropped(from));
+    // The gardens V0.2's operator prepared: those V0.2 showed are their people's gardens in every conversion below, and
+    // every manifest is kept as it was beside the report, shown or not (prepared.ts).
+    const folder = readPrepared(config.prepared);
+    const decided = shownPrepared(folder.gardens, c, (owner, files) =>
+      Object.values(isMap(files) ? files : {}).every(
+        (f) => isMap(f) && typeof f.hash === "string" && sitesFile(from, owner, f.hash) !== undefined,
+      ),
+    );
+    prepared = decided.shown;
+    if (folder.files.size > 0) {
+      mkdirSync(join(out, "prepared"), { recursive: true });
+      for (const [owner, text] of folder.files) writeFileSync(join(out, "prepared", `${owner}.json`), text);
+    }
     const counts: Record<Withheld, number> = { self: 0, held: 0, private: 0, dropped: 0, undecided: 0 };
     for (const why of hidden.values()) counts[why]++;
 
@@ -858,20 +884,19 @@ export function apply(ctx: Context, config: Config): void {
       successor: standIn,
       withheld: hidden,
       reading: true,
+      prepared,
       kept: (hash) => keptFile(from, hash),
       coordinators: stewards,
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
-    // The gardens V0.2's operator prepared and V0.2 showed (prepared.ts): the person's garden, as their own would be.
-    const ready = readPrepared(config.prepared);
-    const profileName = (owner: string): string => {
-      const card = reading.done.find((x) => x.type === "site/card" && x.author === owner);
-      return typeof card?.body.name === "string" ? card.body.name : "";
+    preparedCount = {
+      read: folder.gardens.length,
+      carried: new Set(reading.done.filter((x) => prepared.get(x.author)?.revision === x.from[0]).map((x) => x.author)).size,
+      ownFirst: decided.ownFirst,
+      kept: folder.files.size,
+      refused: folder.refused,
     };
-    const preparedDone = carryPrepared(ready.gardens, c, cityDid, profileName);
-    (reading.done as Conversion[]).push(...preparedDone);
-    preparedCount = { read: ready.gardens.length, carried: new Set(preparedDone.map((x) => x.author)).size, refused: ready.refused };
     // What V0.2 called each person and the short name it gave them, for whoever asks before upgrading (person/<id>).
     const said = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
     for (const x of reading.done) {
@@ -1131,6 +1156,9 @@ export function apply(ctx: Context, config: Config): void {
         new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json", ...CORS } });
       if (what === "report") return report ? json(report) : problem(404, "the upgrade has not run yet");
       if (what === "v02" && isId(arg)) return corpus ? json({ recs: recordsOf(arg) }) : problem(503, "the upgrade is still reading");
+      // The prepared garden V0.2 showed for this person, for their device to sign as their own (prepared.ts); null for none.
+      if (what === "prepared" && isId(arg))
+        return corpus ? json({ garden: prepared.get(arg) ?? null }) : problem(503, "the upgrade is still reading");
       if (what === "items")
         return json({
           items: roster.items ? [...roster.items].map(([id, v]) => ({ id, state: v.state, private: v.private })) : null,

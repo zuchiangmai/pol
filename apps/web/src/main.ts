@@ -19,6 +19,7 @@ import { deviceModules } from "@pol/device";
 import { keepFresh } from "@pol/ui/fresh";
 import { domain } from "@pol/ui/words";
 import { CITY_KEPT } from "@pol/ui-city";
+import { type Running, untilCity } from "@pol/ui-city/start";
 import { shownCity } from "@pol/ui-layout/place";
 import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
@@ -40,15 +41,16 @@ if (!DEV && "serviceWorker" in navigator) {
   keepFresh({ sw: navigator.serviceWorker, doc: document, reload: () => location.reload() });
 }
 // The city this host runs and what it is called (pol-city). With no network, or a host that does not answer in
-// time, it is the city this device saw last; before the first time, the city the page was built for. The host's word
+// time, it is the city this device saw last; before the first time, the city the build names. A page with none of
+// these asks the host again until it answers (@pol/ui-city start.ts): it never starts as a city nobody named. The host's word
 // for the name is only what the page starts with: the city's own signed record is read and checked (ui-city).
-type Running = { did?: unknown; name?: unknown; about?: unknown };
-const asked = await Promise.race([
-  fetch("/.well-known/pol-city")
-    .then((r) => (r.ok ? (r.json() as Promise<Running>) : undefined))
-    .catch(() => undefined),
-  new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
-]);
+const askCity = (): Promise<Running | undefined> =>
+  Promise.race([
+    fetch("/.well-known/pol-city")
+      .then((r) => (r.ok ? (r.json() as Promise<Running>) : undefined))
+      .catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
+  ]);
 const storage = ((): Storage | undefined => {
   try {
     return globalThis.localStorage;
@@ -64,6 +66,7 @@ const lastSeen = (): Running | undefined => {
     return undefined;
   }
 };
+const { asked, running } = await untilCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)));
 if (typeof asked?.did === "string") {
   try {
     storage?.setItem(CITY_KEPT, JSON.stringify({ did: asked.did, name: asked.name, about: asked.about }));
@@ -71,9 +74,8 @@ if (typeof asked?.did === "string") {
     // no storage: the city is asked for again next time
   }
 }
-const running = typeof asked?.did === "string" ? asked : lastSeen();
 /** The page's own city: the one whose host serves the page. */
-const ownCity = typeof running?.did === "string" ? running.did : CITY;
+const ownCity = running.did;
 // Another city the address names (zumind 0157): its pages carry it first, /zuchiangmai.com/… or /did:zu:…/. It is
 // found through the did:zu directory, or as this device found it last; an address that names the page's own city,
 // or one that cannot be found, shows the page's own city and loses the name.

@@ -4,26 +4,23 @@
 //   <owner: the person's 64-hex identity id>.json
 //   { owner, title, html, site, history?, publication?: { baseline, revision } }
 //
-// `site` is a garden's page tree, its pages a map from id to { title, blocks }; `html` is the page V0.2 drew from it.
-// V0.2 showed a prepared garden at the person's address when it was published and the person had published no
-// version of their own beyond `baseline` (prepared_gardens.py `active`): their own always came first.
+// The file's name and its `owner` are the person's V0.2 identity: the same id their own records are signed under,
+// which the city links to the did:zu they continue as once they upgrade (v02/link). `site` is a garden's page tree,
+// its pages a map from id to { title, blocks }; `html` is the page V0.2 drew from it.
 //
-// Each one shown so becomes the person's garden in the city's reading, as their own site/tree would (convert-site.ts
-// gardenOf): one site/page a page and the site/index, their v02 naming the person, the publication's revision as the
-// id it stands for. The drawn `html`, the card and the profile in the tree, and the earlier versions are not carried:
-// V0.3's garden draws the page tree, and the person's card comes from their own records.
+// V0.2 showed a prepared garden at the person's address when it was published and the person had published no
+// complete version of their own beyond `baseline` (prepared_gardens.py `active`, sites.py: a root site/tree whose
+// files had all arrived): their own always came first. `shownPrepared` decides the same.
+//
+// Each one shown becomes the person's garden (convert-site.ts carrySites, `ctx.prepared`), in place of their own root
+// plot: in the city's reading until they upgrade, and signed by them when they do, their device asking the host for
+// it (GET /.well-known/pol-upgrade/prepared/<id>). Every manifest that reads, shown or not, is also kept as it was in
+// the host's data (upgrade/prepared/), so an operator's page the person's own came after is not lost. Reading the
+// folder is the host's (prepared-folder.ts): this file is also the device's.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import type { ValueMap } from "@pol/zu";
-import type { Conversion } from "./convert.ts";
-import { gardenOf } from "./convert-site.ts";
-import type { Corpus } from "./corpus.ts";
-import { bodyOf, ofType } from "./corpus.ts";
+import { bodyOf, type Corpus, ofType } from "./corpus.ts";
 
 const HEX64 = /^[0-9a-f]{64}$/;
-/** V0.2 read no manifest larger than this (prepared_gardens.py MAX_BYTES). */
-const MAX_BYTES = 900 * 1024;
 
 /** One prepared garden, as V0.2 would show it. */
 export interface Prepared {
@@ -37,71 +34,39 @@ export interface Prepared {
   readonly at: number;
 }
 
-const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+export const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
-/** The published prepared gardens in a folder; what V0.2 would not have read is left out, and counted. */
-export function readPrepared(dir: string): { gardens: Prepared[]; refused: number } {
-  const gardens: Prepared[] = [];
-  let refused = 0;
-  if (dir === "") return { gardens, refused };
-  for (const file of readdirSync(dir).sort()) {
-    if (!file.endsWith(".json")) continue;
-    const path = join(dir, file);
-    try {
-      const info = statSync(path);
-      if (!info.isFile() || info.size > MAX_BYTES) throw new Error("not a manifest");
-      const m = JSON.parse(readFileSync(path, "utf8")) as unknown;
-      const owner = file.slice(0, -".json".length);
-      if (!isMap(m) || !HEX64.test(owner) || m.owner !== owner) throw new Error("not this owner's");
-      if (typeof m.title !== "string" || m.title.trim() === "" || typeof m.html !== "string" || !isMap(m.site))
-        throw new Error("incomplete");
-      const pub = m.publication;
-      // An operator's page not published was never shown.
-      if (!isMap(pub) || typeof pub.revision !== "string" || !HEX64.test(pub.revision) || !Array.isArray(pub.baseline)) continue;
-      const baseline = pub.baseline.filter((x): x is string => typeof x === "string" && HEX64.test(x));
-      gardens.push({ owner, title: m.title.trim(), site: m.site, revision: pub.revision, baseline, at: Math.round(info.mtimeMs) });
-    } catch {
-      refused++;
-    }
-  }
-  return { gardens, refused };
+/** A prepared garden from its parts (a manifest, or the host's answer to a device); undefined when it is not one. */
+export function preparedOf(owner: string, m: unknown, at: number): Prepared | undefined {
+  if (!isMap(m) || !HEX64.test(owner) || m.owner !== owner || !isMap(m.site)) return undefined;
+  if (typeof m.title !== "string" || m.title.trim() === "") return undefined;
+  const pub = isMap(m.publication) ? m.publication : m;
+  if (typeof pub.revision !== "string" || !HEX64.test(pub.revision) || !Array.isArray(pub.baseline)) return undefined;
+  const baseline = pub.baseline.filter((x): x is string => typeof x === "string" && HEX64.test(x));
+  return { owner, title: m.title.trim(), site: m.site, revision: pub.revision, baseline, at: Math.round(at) };
 }
 
 /**
- * The records of the prepared gardens V0.2 showed: those whose person published no root version of their own beyond
- * the baseline. `nameOf` gives the name on a person's profile, for a home page with no title.
+ * The prepared gardens V0.2 showed, by owner, and the owners whose own garden came after theirs: shown are those whose
+ * person published no root version of their own beyond the baseline whose files had all arrived (`complete`; without
+ * it every version counts as complete).
  */
-export function carryPrepared(gardens: readonly Prepared[], corpus: Corpus, city: string, nameOf: (owner: string) => string): Conversion[] {
+export function shownPrepared(
+  gardens: readonly Prepared[],
+  corpus: Corpus,
+  complete: (owner: string, files: unknown) => boolean = () => true,
+): { shown: Map<string, Prepared>; ownFirst: string[] } {
   const own = new Map<string, string[]>();
   for (const r of ofType(corpus, "site/tree")) {
     const b = bodyOf(r);
-    if (r.author === null || (typeof b.plot === "string" && b.plot !== "")) continue;
+    if (r.author === null || (typeof b.plot === "string" && b.plot !== "") || !complete(r.author, b.files)) continue;
     own.set(r.author, [...(own.get(r.author) ?? []), r.id]);
   }
-  const out: Conversion[] = [];
+  const shown = new Map<string, Prepared>();
+  const ownFirst: string[] = [];
   for (const g of gardens) {
-    if ((own.get(g.owner) ?? []).some((id) => !g.baseline.includes(id))) continue;
-    const garden = gardenOf(g.site, (g.site as { files?: unknown }).files, nameOf(g.owner));
-    if (!garden) continue;
-    const v02 = (cut: ReadonlySet<string>): ValueMap => ({ id: g.revision, at: g.at, ...(cut.size > 0 ? { cut: [...cut].sort() } : {}) });
-    for (const page of garden.pages) {
-      out.push({
-        author: g.owner,
-        type: "site/page",
-        key: page.key,
-        to: city,
-        body: { ...page.body, v02: v02(new Set()) },
-        from: [g.revision],
-      });
-    }
-    out.push({
-      author: g.owner,
-      type: "site/index",
-      key: "site",
-      to: city,
-      body: { ...garden.index, v02: v02(new Set([...garden.cut, "html"])) },
-      from: [g.revision],
-    });
+    if ((own.get(g.owner) ?? []).some((id) => !g.baseline.includes(id))) ownFirst.push(g.owner);
+    else shown.set(g.owner, g);
   }
-  return out;
+  return { shown, ownFirst: ownFirst.sort() };
 }

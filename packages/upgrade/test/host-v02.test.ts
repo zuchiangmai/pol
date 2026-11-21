@@ -6,12 +6,13 @@
 // told their old identity is taken, and a link it signs all the same is not
 // kept (one old identity, one did:zu).
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
+import type { RecordClient } from "@pol/device";
 import { deviceModules } from "@pol/device";
 import type CitiesService from "@pol/host/cities";
 import {
@@ -57,6 +58,21 @@ beforeAll(async () => {
   copyKeep(join(dir, "KEEP"));
   mkdirSync(join(dir, "data"), { recursive: true });
   writeFileSync(join(dir, "roster.json"), JSON.stringify(roster()));
+  // V0.2's operator prepared a garden for one person and published it, and one for another that was never published.
+  mkdirSync(join(dir, "prepared"));
+  const garden = (owner: string, more: Record<string, unknown>) =>
+    writeFileSync(
+      join(dir, "prepared", `${owner}.json`),
+      JSON.stringify({
+        owner,
+        title: "预备的园地",
+        html: "<p>你好</p>",
+        site: { root: "home", pages: { home: { title: "欢迎", blocks: [{ type: "paragraph", content: [{ text: "你好" }] }] } } },
+        ...more,
+      }),
+    );
+  garden(people["resident-a"], { publication: { baseline: [], revision: PREPARED_REVISION } });
+  garden(people["curator-a"], {});
   host = await boot(profiles.dev, [
     {
       source: "test",
@@ -70,13 +86,21 @@ beforeAll(async () => {
         {
           op: "config",
           id: "upgrade",
-          config: { from: join(dir, "KEEP"), city: v02City(), roster: join(dir, "roster.json"), keyFile: join(dir, "city.json") },
+          config: {
+            from: join(dir, "KEEP"),
+            city: v02City(),
+            roster: join(dir, "roster.json"),
+            keyFile: join(dir, "city.json"),
+            prepared: join(dir, "prepared"),
+          },
         },
         { op: "disabled", id: "upgrade", disabled: false },
       ],
     },
   ]);
 });
+
+const PREPARED_REVISION = "e".repeat(64);
 
 const devices: App[] = [];
 
@@ -262,3 +286,43 @@ test("once the person is linked: the device on the current key takes the same di
   expect(await stale.upgrade.linkStatus(people["webvh-b"])).toEqual({ state: "linked", did: linked.did, key: signerOf("webvh-b").pub });
   expect(host?.ctx.get("records")?.storage.existing(made.did)?.atPath(FROM_TYPE, people["webvh-b"]) ?? []).toEqual([]);
 }, 60_000);
+
+test("a device in a city its host does not run signs no link: it is told to open the page again", async () => {
+  await report();
+  const { app, upgrade: elsewhere } = await device("elsewhere");
+  const old = await oldIdentityOf("resident-a");
+  const made = await continueAs(old);
+  await submitOperation(directory, made.did, made.genesis as never);
+  app.ctx.get("keys")?.load({ did: made.did, signer: secretKeySigner(made.secret) });
+  // The development default a page took when its host restarted (@pol/ui-city start.ts): no city runs it here.
+  const nobody = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+  await expect(elsewhere.link(old, nobody)).rejects.toThrow(`its host runs ${cityDid()}`);
+  expect(await elsewhere.ownLink(nobody, people["resident-a"])).toBe("none");
+  // The city its host runs takes the link as before.
+  expect(await elsewhere.link(old, cityDid())).toBe(true);
+
+  // The garden V0.2's operator prepared for them and V0.2 showed is theirs: their device signs it as the city's
+  // reading had it, so theirs takes the reading's place.
+  const carried = await elsewhere.carryOver(people["resident-a"], cityDid(), lines());
+  const index = carried.plan.done.find((c) => c.type === "site/index");
+  expect(index?.body).toMatchObject({ kind: "garden", root: "home", v02: { id: PREPARED_REVISION } });
+  const signed = await (app.ctx.get("store") as RecordClient).query({ by: made.did, type: "site/index" });
+  expect(signed.map((r) => (r.body?.v02 as { id?: string } | undefined)?.id)).toEqual([PREPARED_REVISION]);
+}, 60_000);
+
+test("V0.2's prepared gardens: the shown one is in the report and the reading and given to its person; all are kept", async () => {
+  const got = await report();
+  expect(got.prepared).toEqual({ read: 1, carried: 1, ownFirst: [], kept: 2, refused: 0 });
+  const kept = join(dir, "data", "upgrade", "prepared");
+  expect(existsSync(join(kept, `${people["resident-a"]}.json`))).toBe(true);
+  expect(existsSync(join(kept, `${people["curator-a"]}.json`))).toBe(true);
+  const ask = async (id: string) => (await (await fetch(`${origin}/.well-known/pol-upgrade/prepared/${id}`)).json()) as { garden: unknown };
+  expect((await ask(people["resident-a"])).garden).toMatchObject({ owner: people["resident-a"], revision: PREPARED_REVISION });
+  expect((await ask(people["curator-a"])).garden).toBeNull();
+  // The city's reading holds it for them until they sign it.
+  const city = host?.ctx.get("records")?.storage.existing(cityDid());
+  const readings = (city?.select({ type: "site/index" }) ?? []).map((r) =>
+    r.header.body === null ? undefined : decode(city?.getBody(r.header.body) ?? new Uint8Array([0xf6])),
+  );
+  expect(readings.some((b) => (b as { v02?: { id?: string; by?: string } } | undefined)?.v02?.id === PREPARED_REVISION)).toBe(true);
+});
