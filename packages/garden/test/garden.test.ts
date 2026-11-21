@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import { deviceModules, type RecordClient, readCity, type View, type ViewElement } from "@pol/device";
+import { deviceModules, type RecordClient, readCity } from "@pol/device";
 import { deliver, type HostOptions, putBlob } from "@pol/host";
 import {
   bodyCid,
@@ -99,13 +99,6 @@ async function signIn(who: Person, join = true): Promise<void> {
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(who.did)).toBe(true));
 }
 
-function text(view: View): string {
-  if (Array.isArray(view)) return (view as readonly View[]).map(text).join(" ");
-  if (typeof view === "string" || typeof view === "number") return String(view);
-  if (view !== null && typeof view === "object") return text((view as ViewElement).children as View);
-  return "";
-}
-
 async function start(garden: Record<string, number> = {}): Promise<void> {
   dir = mkdtempSync(join(tmpdir(), "pol-garden-"));
   const [hostPort, dirPort] = [await freePort(), await freePort()];
@@ -157,7 +150,7 @@ afterEach(async () => {
 const NAME = ["garden/name", "site/card", "site/page"] as const;
 const take = (name: string): Promise<unknown> => granted(NAME, (s) => s.write({ type: "garden/name", key: name, to: city, body: {} }));
 
-test("a resident takes a name; the host answers for it and refuses it to anyone else; with no 花园 here, /@name finds no garden", async () => {
+test("a resident takes a name; the host answers for it and refuses it to anyone else", async () => {
   await start();
   const ada = await person();
   await signIn(ada);
@@ -179,12 +172,6 @@ test("a resident takes a name; the host answers for it and refuses it to anyone 
     });
     await s.write({ type: "site/page", key: "tomato", to: city, body: { title: "番茄日记", text: "第一周，发芽了。" } });
   });
-  // The page at /@name is 花园's to draw; with no 花园 here, the slot the shell draws says there is no garden, for any name.
-  const views = device.ctx.get("views");
-  const draw = (name: string): string => text(views?.draw("person.page", { name, slug: "" }).map((d) => d.view) ?? []);
-  expect(draw("ada")).toContain("未找到花园");
-  expect(draw("nobody")).toContain("未找到花园");
-
   // The same name from another resident is refused where the record is kept, and the name stays hers.
   const bob = await person();
   await signIn(bob);

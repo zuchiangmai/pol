@@ -47,12 +47,6 @@ const parts = (rest: string): string[] =>
     }
   });
 
-/** A resident's name and the page within their site, from what follows /@. */
-const personAt = (rest: string): { readonly name: string; readonly slug: string } => {
-  const [name = "", slug = ""] = parts(rest);
-  return { name, slug };
-};
-
 /** What a page of data trees is handed: the trees at its address, and the bar above them. */
 interface TreeFace {
   readonly hooks: { readonly trees: Source<readonly View[]>; readonly words: Source<number> };
@@ -84,54 +78,6 @@ function TreePage({
       {head ? renderFactorySlot("city.bar", head(info)) : null}
       {head ? renderFactorySlot("city.line", {}) : null}
       <div className={kit ? "kit" : undefined}>
-        {drawn.map((view, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the trees are by position, as the DOM renderer matched them
-          <TreeView key={i} view={view} report={report} after={after} />
-        ))}
-      </div>
-    </>
-  );
-}
-
-interface PersonFace {
-  readonly hooks: { readonly trees: Source<readonly View[]>; readonly words: Source<number>; readonly readers: Source<boolean> };
-  readonly report: (err: unknown) => void;
-  readonly after: () => void;
-}
-
-/** /@name: an app's reader when one is here (V0.2's look, in its box), else the tree garden draws. */
-function PersonPage({
-  usePanelInfo,
-  useTrees,
-  useWords,
-  useReaders,
-  useCity,
-  renderSlot,
-  report,
-  after,
-  t,
-}: EntryProps<"main", PersonFace, "shell.person", "pol-shell">): ReactNode {
-  const rest = usePanelInfo((value) => value.rest);
-  const drawn = useTrees((value) => value);
-  const words = useWords((n) => n);
-  const readers = useReaders((value) => value);
-  const city = useCity((value) => value.name);
-  const { name, slug } = personAt(rest);
-  if (readers) {
-    return (
-      <div className="ui-root v02">
-        <Fragment key={words}>{renderSlot("shell.person", { sub: slug === "" ? name : `${name}/${slug}` }, { fallback: null })}</Fragment>
-      </div>
-    );
-  }
-  return (
-    <>
-      <p>
-        <a href="/" className="back">
-          {city || t("本城")}
-        </a>
-      </p>
-      <div className="kit">
         {drawn.map((view, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the trees are by position, as the DOM renderer matched them
           <TreeView key={i} view={view} report={report} after={after} />
@@ -287,38 +233,4 @@ export function registerPages(ctx: Context): void {
     },
     kit: true,
   });
-
-  // A resident's page, /@name or /@name/<page>: what an app here draws for that name (花园's reader), else garden's tree.
-  page({
-    key: "shell.person",
-    prefixes: ["/@"],
-    title: (path) => `@${personAt(path.slice(2)).name}`,
-    wide: true,
-  });
-  // Whether an app reads residents' pages: something is registered in the place this page leaves for it (花园's reader).
-  const readers = cell(false);
-  const readersNow = (): void => readers.set(ctx.slots.entriesOfSlot("shell.person").length > 0);
-  ctx.effect(() => ctx.slots.subscribe("shell.person", readersNow), "ui.pages.readers");
-  readersNow();
-  const personTrees = treesOf(at("shell.person"), (info) => {
-    const { name, slug } = personAt(info.rest);
-    return drawn("person.page", { name: name.toLowerCase(), slug });
-  });
-  const personFace: PersonFace = {
-    hooks: { trees: personTrees, words, readers },
-    report: report("person.page"),
-    after,
-  };
-  ctx.slots.inject("main", () =>
-    ctx.slots.register(
-      {
-        name: "main",
-        key: "shell.person",
-        locale: "pol-shell",
-        children: { "shell.person": { kind: "list", scope: "root" } },
-        inject: () => personFace,
-      },
-      PersonPage,
-    ),
-  );
 }

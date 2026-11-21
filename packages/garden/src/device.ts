@@ -1,18 +1,14 @@
-// garden on the device: `ctx.garden`, and what /@name says with no app to draw it.
+// garden on the device: `ctx.garden`.
 //
 // The service asks the city's host (packages/garden host.ts) who holds a name
 // and what a person keeps there; an app may ask too (appSurface), so 花园 can
 // show the person their own name and space without a network of its own.
-// A person's page at /@name is 花园's to draw (its interface plugin fills the
-// place the shell leaves there, shell.person). Where 花园 is not installed,
-// the shell draws the data tree in person.page, and this says there is no
-// garden to find; the shell is to say it itself (ui-notes' page for an address
-// nothing answers), and then this goes with the slot.
+// A person's page at /@name is this package's interface plugin's (client/):
+// 花园's reader fills the place it leaves there (shell.person), and with no
+// reader it says there is no garden to find.
 
-import { ui } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
-import { domain } from "@pol/ui/words";
 import { type Context, Service } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import type { Space } from "./host.ts";
@@ -38,7 +34,6 @@ const SPACE_MS = 30_000;
 const FAILED_MS = 10_000;
 
 export default class GardenClient extends Service implements AppFacing {
-  static readonly inject = ["views"];
   static readonly about = { title: "花园", summary: "每位居民在城里的空间：名字、个人页、用量", version: pkg.version };
 
   static readonly Config = fields<GardenConfig>({ origin: field.string(""), city: field.string(""), label: field.string("本城") });
@@ -54,8 +49,6 @@ export default class GardenClient extends Service implements AppFacing {
   constructor(ctx: Context, config: GardenConfig) {
     super(ctx, "garden");
     this.config = config;
-    // Said as V0.2's reader at /@name said it (os: 未找到花园), so its translations apply.
-    ctx.views.register("person.page", (props) => ui.page({ title: `@${String(props.name ?? "")}` }, ui.empty(domain("os")("未找到花园"))));
     // A name taken or let go changes what the host says of that person's space.
     ctx.on("store/changed", (header) => {
       if (header.type.startsWith("garden/")) this.spaces.delete(header.by);

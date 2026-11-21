@@ -1,19 +1,17 @@
 {
   "name": "@pol/garden",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "type": "module",
-  "description": "garden: each resident's own space in a city. On the host it gives out names (/@name), counts what each person keeps and holds them to a quota; on the device it finds a person by name and draws their page.",
+  "description": "garden: each resident's own space in a city. On the host it gives out names (/@name), counts what each person keeps and holds them to a quota; on the device it finds a person by name; on the page it draws a resident's page at /@name, where 花园's reader goes.",
   "pol": {
     "title": "花园",
-    "role": "boot",
-    "slots": [
-      "person.page"
-    ]
+    "role": "boot"
   },
   "exports": {
     "./host": "./src/host.ts",
-    "./device": "./src/device.ts"
+    "./device": "./src/device.ts",
+    "./client": "./src/client/index.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",
@@ -21,7 +19,9 @@
     "@pol/device": "*",
     "@pol/host": "*",
     "@pol/ui": "*",
+    "@pol/ui-layout": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

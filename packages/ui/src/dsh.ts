@@ -48,8 +48,6 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     main: { kind: "keyed"; scope: "root"; owner: { readonly sub: string } };
     /** What lies over every page, as dsh's ui-layout's overlay: a list, each entry drawn over the page. */
     "shell.overlay": { kind: "list"; scope: "root" };
-    /** A resident's public page (/@name): their name, and the page within their site (packages/ui pages.tsx declares it). */
-    "shell.person": { kind: "list"; scope: "root"; owner: { readonly sub: string } };
   }
   /**
    * What every component is given, whatever it is registered into (dsh's global seat): who is here, the apps, the

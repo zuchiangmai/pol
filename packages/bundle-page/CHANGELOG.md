@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.27 — 2026-11-21
+
+- 加一行 `garden-ui`（`@pol/garden/client`）：居民的页 `/@名字`，默认开；模块表跟上。
+
 ## 0.1.26 — 2026-11-21
 
 - 加升级引导的界面插件一行 `upgrade-ui`（`@pol/upgrade/client`，跟着设备的 `upgrade` 行提供的 `model.upgrade` 起）和模块表的一项。

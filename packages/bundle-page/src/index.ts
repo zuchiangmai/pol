@@ -59,5 +59,7 @@ export const bundle = {
     { op: "insert", row: { id: "app-passport-ui", name: "@pol/app-passport/client" } },
     { op: "insert", row: { id: "app-log-ui", name: "@pol/app-log/client" } },
     { op: "insert", row: { id: "upgrade-ui", name: "@pol/upgrade/client" } },
+    // A resident's page at /@name, where 花园's reader goes (packages/garden client/).
+    { op: "insert", row: { id: "garden-ui", name: "@pol/garden/client" } },
   ],
 } as const satisfies Layer;

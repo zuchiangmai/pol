@@ -11,6 +11,7 @@ import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
+import * as residents from "@pol/garden/client";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
@@ -58,6 +59,8 @@ async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>;
   await root.plugin(locale);
   const frame = await framed(root, { city: data.CITY, label: "本城" });
   await root.plugin(UiService);
+  // The resident's page at /@name, and the place it leaves for this app's reader (packages/garden).
+  await root.plugin(residents);
   await root.plugin(client);
   const app = root.plugin(
     guarded(
@@ -74,11 +77,12 @@ async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>;
   await vi.waitFor(() => expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "garden")).toBe(true));
   return { app, frame };
 }
+/** What is in a slot, without the shell's own entries and the resident's page this app's reader goes into. */
 const keys = (slot: string): unknown[] =>
   (root?.slots.entriesOfSlot(slot as never) ?? []).flatMap((e) => {
     const o = e.options as { key?: string; id?: string };
     const k = o.key ?? o.id ?? "";
-    return k.startsWith("shell.") ? [] : [k];
+    return k.startsWith("shell.") || k === "garden.person" ? [] : [k];
   });
 
 test("the plugin comes up with the app's model, puts the page in main, the visitor's page in shell.person and the tour over the page, and goes with the app", async () => {
