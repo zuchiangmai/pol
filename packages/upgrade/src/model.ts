@@ -171,6 +171,8 @@ export interface RecordsDetail {
   readonly last: number;
   /** How many the city's host turned down. */
   readonly turnedDown?: number;
+  /** Signed here and not yet kept by the city: given to it in batches after the step is done (0 or absent: all kept). */
+  readonly sending?: number;
   /** The link does not hold by V0.2's evidence on this device: nothing was signed again. */
   readonly refused?: LinkRefusal;
   readonly error?: string;
@@ -258,8 +260,10 @@ export interface UpgradeOps {
   holderOf(name: string): Promise<string | undefined>;
   takeName(name: string, from?: { readonly id: string; readonly at: number }): Promise<boolean>;
   fromHost(oldId: string): Promise<Line[]>;
-  /** `carryOver` without the name, which the name step takes. */
-  carryOver(oldId: string, lines: readonly Line[]): Promise<Carried>;
+  /** `carryOver` without the name, which the name step takes; `progress` is told how many are signed of how many. */
+  carryOver(oldId: string, lines: readonly Line[], progress?: (signed: number, total: number) => void): Promise<Carried>;
+  /** How many records this person wrote here that the city has not kept yet. */
+  unsent?(): number;
   /** What the person sealed for themself in V0.2, opened with their old key and kept sealed again (sealed-v02.ts). */
   carryOwn?(old: OldIdentity, lines: readonly Line[]): Promise<{ readonly inner: readonly Line[] }>;
 }
@@ -698,6 +702,24 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     }
   };
 
+  /**
+   * After the records are signed here: how many the city has not kept yet, looked at each second until it has them
+   * all (RecordsDetail.sending), so the person sees them arrive rather than a step that seems to wait.
+   */
+  let watching: (() => void) | undefined;
+  const sending = (t: Table): void => {
+    watching?.();
+    watching = undefined;
+    const look = (): void => {
+      const step = t.steps.records;
+      if (!step || step.state !== "done" || !deps.upgrade.unsent) return;
+      const left = deps.upgrade.unsent();
+      set(t, "records", "done", { ...step.detail, sending: left });
+      if (left > 0) watching = deps.later(look, 1000);
+    };
+    look();
+  };
+
   /** What they wrote in V0.2, signed again; and the grants and follows that wait for an office. */
   const records = async (t: Table, preview: Preview | undefined): Promise<void> => {
     const had = t.steps.records;
@@ -713,7 +735,13 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       const old = deps.upgrade.carryOwn ? await keysFor(t) : undefined;
       const own = old ? await deps.upgrade.carryOwn?.(old, lines).catch((err: unknown) => deps.debug?.(err)) : undefined;
       deps.apps?.(t.old.id, [...kept, ...(own?.inner ?? [])]);
-      carried = await deps.upgrade.carryOver(t.old.id, lines);
+      // As it goes: 正在重签 a / b (owner 2026-11-21: 「显示重签的条数，这样类似于一种进度感」).
+      // What waits for others is known before the pass from the city's preview, after it from the pass itself.
+      const waiting = preview?.waiting ?? before.waiting;
+      carried = await deps.upgrade.carryOver(t.old.id, lines, (signed, total) => {
+        if (t.steps.records?.state !== "running") return;
+        set(t, "records", "running", { ...before, written: signed, total: total + waiting, last: signed });
+      });
     } catch (err) {
       // Which V0.2 city this was is read from the city's roster, which a device that never reached the city lacks.
       set(t, "records", deps.online() ? "failed" : "offline", { ...before, error: messageOf(err) });
@@ -741,6 +769,8 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
     };
     // Signed here with no way to the city: they are sent by themselves, and the host's own copy is read on a later pass.
     set(t, "records", deps.online() ? "done" : "offline", detail);
+    // Then, until the city has kept them all: 正在交给本城 · 本城已收到 x / y.
+    sending(t);
     if (gated.length === 0) {
       if (t.steps.intake) {
         delete t.steps.intake;

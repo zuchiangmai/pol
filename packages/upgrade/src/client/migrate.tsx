@@ -86,6 +86,12 @@ function shownOf(step: Step, count: number): Shown {
   }
   if (step.id === "standing") return done ? { kind: "done", text: roleWord(step.detail.roles) } : { kind: waits, text: t("等待本城确认") };
   if (step.id === "records") {
+    // Signed here; the city takes them in batches: what it has kept so far, until it has them all.
+    const sending = step.detail.sending ?? 0;
+    if (done && sending > 0) {
+      const all = Math.max(step.detail.last, sending);
+      return { kind: "count", text: t("正在交给本城 · 本城已收到 {a} / {b}", { a: all - sending, b: all }) };
+    }
     if (done) return { kind: "done", text: t("已重签 {b} 条", { b: count }) };
     if (step.state === "running" && step.detail.total > 0) {
       return { kind: "count", text: t("正在重签 {a} / {b}", { a: Math.min(count, step.detail.total), b: step.detail.total }) };

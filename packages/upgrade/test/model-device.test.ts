@@ -140,12 +140,19 @@ test("begun with no way to the city, nothing is made; the host comes up and ever
   );
 }, 90_000);
 
-/** A snapshot without what looking again changes: how many records the last pass signed, and when that count last moved. */
+/**
+ * A snapshot without what looking again changes: how many records the last pass signed, how many the city had not
+ * kept yet when it was looked at, and when those last moved.
+ */
 function settled(s: Snapshot): unknown {
   return {
     old: s.old,
     outcome: s.outcome,
-    steps: s.steps.map((x) => (x.id === "records" ? { ...x, at: 0, detail: { ...x.detail, last: 0 } } : x)),
+    steps: s.steps.map((x) => {
+      if (x.id !== "records") return x;
+      const { sending: _left, ...detail } = x.detail;
+      return { ...x, at: 0, detail: { ...detail, last: 0 } };
+    }),
   };
 }
 

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.130 — 2026-11-21
+
+- 英文和繁体中文包加上升级页的「正在交给本城 · 本城已收到 {a} / {b}」。
+
 ## 0.1.129 — 2026-11-21
 
 - 英文和繁体中文包加上「验证你的恢复密钥」那一组新说的话（照 Signal 的英文：Verify your recovery key、Not now、Forgot key?、Recovery key correct. Keep your key safe. 等）。

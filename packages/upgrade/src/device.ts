@@ -81,7 +81,7 @@ declare module "cordis" {
 const KEYRING = "sibian-os-keys";
 
 /** How many of a person's records of V0.2 are signed and kept in one go (RecordClient.writeAll). */
-const WRITE_BATCH = 200;
+const WRITE_BATCH = 50;
 const RECORDS = "sibian-os-";
 
 /** Opens an existing database, never making one; undefined when this origin has none of that name. */
@@ -263,6 +263,8 @@ export class UpgradeService extends Service {
     readonly write: RecordClient["write"];
     /** Signs many at once and keeps them here; the sync gives them to the host (RecordClient.writeAll). */
     readonly writeAll: RecordClient["writeAll"];
+    /** How many records this person wrote here that the city's host has not kept yet (RecordClient.pending). */
+    readonly unsent: () => number;
     readonly did: () => string | undefined;
     /** The Zu key that signs on this device (ctx.keys). */
     readonly pub: () => string | undefined;
@@ -314,6 +316,10 @@ export class UpgradeService extends Service {
       query: (q) => (ctx.store as RecordClient).query(q),
       write: (input) => (ctx.store as RecordClient).write(input),
       writeAll: (inputs) => (ctx.store as RecordClient).writeAll(inputs),
+      unsent: () => {
+        const did = ctx.keys.did();
+        return did === undefined ? 0 : (ctx.store as RecordClient).pending().filter((e) => e.header.by === did).length;
+      },
       did: () => ctx.keys.did(),
       pub: () => ctx.keys.pub(),
       get: (path, options) => (ctx.get("link") as LinkService | undefined)?.request(path, {}, options),
@@ -851,7 +857,8 @@ export class UpgradeService extends Service {
         holderOf: (name) => this.holderOf(name),
         takeName: (name, from) => this.takeName(city, name, from),
         fromHost: (oldId) => this.fromHost(oldId),
-        carryOver: (oldId, lines) => this.carryOver(oldId, city, lines, { names: false }),
+        carryOver: (oldId, lines, progress) => this.carryOver(oldId, city, lines, { names: false, ...(progress ? { progress } : {}) }),
+        unsent: () => this.own.unsent(),
         carryOwn: (old, lines) => this.carryOwn(old, lines),
       },
       table: {
@@ -907,7 +914,16 @@ export class UpgradeService extends Service {
    * `names` false their name in the city (garden/name, from V0.2's id/handle)
    * is not signed here: whoever asks takes it by the city's own word (`takeName`).
    */
-  async carryOver(oldId: string, cityDid: string, lines: readonly Line[], options: { readonly names?: boolean } = {}): Promise<Carried> {
+  async carryOver(
+    oldId: string,
+    cityDid: string,
+    lines: readonly Line[],
+    options: {
+      readonly names?: boolean;
+      /** Told how many are signed of how many, as it goes: at the start, after each one waited for, after each batch. */
+      readonly progress?: (signed: number, total: number) => void;
+    } = {},
+  ): Promise<Carried> {
     // What an office given back a moment ago lets the service sign is signed first, so that nothing is signed twice.
     await this.w.signing;
     const corpus = collect(lines);
@@ -960,6 +976,9 @@ export class UpgradeService extends Service {
     // word on each. What waits for an office, a setting someone may have made since, and a name (which the host takes
     // only from a resident, and says so at once) go one by one, as before.
     const plain: Conversion[] = [];
+    const toSign = plan.done.filter((c) => options.names !== false || c.type !== NAME_TYPE).length;
+    const told = (): void => options.progress?.(written + same + turnedDown.length, toSign);
+    told();
     for (const c of plan.done) {
       if (options.names === false && c.type === NAME_TYPE) continue;
       if (BY_OFFICE.has(c.type)) {
@@ -967,6 +986,7 @@ export class UpgradeService extends Service {
         if (word === "wait") forOffice.push(c);
         else if (word === "written") written++;
         else same++;
+        told();
         continue;
       }
       // A setting (Social Layer's) is the newest word at its path: one this person signed already, or anyone's made
@@ -1001,10 +1021,12 @@ export class UpgradeService extends Service {
       if (had) same++;
       return !had;
     });
+    told();
     for (let i = 0; i < fresh.length; i += WRITE_BATCH) {
       const batch = fresh.slice(i, i + WRITE_BATCH);
       await this.own.writeAll(batch.map((c) => ({ type: c.type, key: c.key, to: c.to, body: c.body })));
       written += batch.length;
+      told();
     }
     this.note(cityDid, gated, forOffice);
     // The city may have given the office back while this ran.

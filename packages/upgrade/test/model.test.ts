@@ -68,6 +68,10 @@ interface World {
   clock: number;
   /** Called as the genesis reaches the directory. */
   onSubmit?: () => void;
+  /** Told as carryOver signs: how many of how many. */
+  progress?: [number, number][];
+  /** How many signed here the city has not kept yet; undefined: the device cannot say. */
+  unsent?: number;
 }
 
 const preview = (more: Partial<Preview> = {}): Preview => ({
@@ -214,10 +218,12 @@ function depsOf(w: World, olds: readonly OldEntry[] = []): ModelDeps {
         return true;
       },
       fromHost: async () => [],
-      async carryOver() {
+      async carryOver(_old, _lines, progress) {
         w.log.push("carry");
+        for (const [a, b] of w.progress ?? []) progress?.(a, b);
         return w.carry();
       },
+      ...(w.unsent === undefined ? {} : { unsent: () => w.unsent as number }),
     },
   };
 }
@@ -677,4 +683,33 @@ test("while the PLC directory has the new did:zu's genesis, the identity step sa
   await model.begin(OLD);
   expect(during).toEqual([expect.objectContaining({ state: "running", detail: { registering: true } })]);
   expect(stepOf(model.getSnapshot(), "identity")?.detail.registering).toBeUndefined();
+});
+
+test("the records step counts up as they are signed, then says how many the city has kept until it has them all", async () => {
+  const w = world({
+    progress: [
+      [0, 3],
+      [2, 3],
+    ],
+    unsent: 3,
+  });
+  const model = upgradeModel(depsOf(w));
+  const seen: string[] = [];
+  model.subscribe(() => {
+    const step = stepOf(model.getSnapshot(), "records");
+    if (step) seen.push(`${step.state} ${step.detail.written}/${step.detail.total} ${step.detail.sending ?? "-"}`);
+  });
+  await model.begin(OLD);
+  // 正在重签 0 / 4, then 2 / 4 (one of the four waits for someone else), then done with three signed.
+  expect(seen).toContain("running 0/4 -");
+  expect(seen).toContain("running 2/4 -");
+  expect(stepOf(model.getSnapshot(), "records")).toMatchObject({ state: "done", detail: { written: 3, sending: 3 } });
+  // The city takes them in batches: looked at each second until it holds them all.
+  w.unsent = 1;
+  await tick(w, model);
+  expect(stepOf(model.getSnapshot(), "records")?.detail).toMatchObject({ sending: 1 });
+  w.unsent = 0;
+  await tick(w, model);
+  expect(stepOf(model.getSnapshot(), "records")?.detail).toMatchObject({ sending: 0 });
+  expect(w.timers.length).toBeLessThanOrEqual(1);
 });
