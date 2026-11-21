@@ -54,7 +54,8 @@
         "roster": "<V02_ROSTER>",
         "keyFile": "/srv/pol-data/city.json",
         "keys": "<V02_CITY_KEYS>",
-        "sola": "<V02_SOLA_CRED>"
+        "sola": "<V02_SOLA_CRED>",
+        "prepared": "<V02_PREPARED>"
       }
     },
     {

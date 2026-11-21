@@ -18,11 +18,12 @@
 // V02_IMPORT_KEEP, V02_CITY and V02_ROSTER are all empty or absent, the
 // layer's patches for that row are left out and the row stays off, as the
 // host bundle ships it. Filled, all three must be, with their shapes.
-// Two more are optional within it, each on its own: V02_CITY_KEYS (V0.2's
-// cities/<id>.json, the city's provider keys) and V02_SOLA_CRED (V0.2's
-// sola/<id>.cred.json, the city's Social Layer login). Empty or absent, the
-// row's `keys` or `sola` is empty and that is not carried; filled, an
-// absolute path. Either without the import is refused.
+// Three more are optional within it, each on its own: V02_CITY_KEYS (V0.2's
+// cities/<id>.json, the city's provider keys), V02_SOLA_CRED (V0.2's
+// sola/<id>.cred.json, the city's Social Layer login) and V02_PREPARED (the
+// folder of gardens V0.2's operator prepared, SIBIAN_PREPARED_GARDENS, zumind
+// 0169). Empty or absent, the row's `keys`, `sola` or `prepared` is empty and
+// that is not carried; filled, an absolute path. Either without the import is refused.
 //
 // The city's Social Layer row (`sola`, with its automatic intake) is on only
 // when SOLA_INTAKE is "on"; empty, absent or "off" leaves its patches out and
@@ -91,6 +92,7 @@ function shapeProblem(name: string, value: string, local: boolean): string | und
     case "V02_ROSTER":
     case "V02_CITY_KEYS":
     case "V02_SOLA_CRED":
+    case "V02_PREPARED":
       return /^\/[A-Za-z0-9/._-]+$/.test(value) && !value.endsWith("/") ? undefined : "must be an absolute path";
     default:
       return undefined;
@@ -146,7 +148,7 @@ const DATA = "/srv/pol-data";
 const IMPORT = ["V02_IMPORT_KEEP", "V02_CITY", "V02_ROSTER"];
 
 /** The import's optional values, each on its own: empty or absent renders as an empty string. */
-const OPTIONAL = ["V02_CITY_KEYS", "V02_SOLA_CRED"];
+const OPTIONAL = ["V02_CITY_KEYS", "V02_SOLA_CRED", "V02_PREPARED"];
 
 /** Leaves out the `upgrade` row's patches when no import value is given; refuses a half-given set. */
 function importPatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {

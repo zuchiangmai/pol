@@ -91,11 +91,12 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Carried, carryKeys, carrySola, readOldKeys, readOldSola } from "./carry.ts";
-import { authors, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
+import { authors, type Conversion, type ConvertContext, convert, type Left, type LeftOut, type Plan } from "./convert.ts";
 import { blobRefsIn } from "./convert-site.ts";
 import { type AtPath, BY_OFFICE, citySkips, settled } from "./convert-sola.ts";
 import { inlinePictures } from "./convert-tape.ts";
 import { bodyOf, type Corpus, collectSliced, type Kept, type Line, linkOf, ofType, type Withheld, withheld } from "./corpus.ts";
+import { carryPrepared, readPrepared } from "./prepared.ts";
 import {
   ARCHIVE_TYPE,
   AS_BEFORE,
@@ -146,6 +147,8 @@ export interface Config {
   readonly keys: string;
   /** V0.2's sola/<city id>.cred.json, the city's Social Layer login, to carry into the host's (carry.ts); empty: not carried. */
   readonly sola: string;
+  /** The folder of V0.2's prepared gardens (its SIBIAN_PREPARED_GARDENS, prepared.ts); empty: there were none. */
+  readonly prepared: string;
 }
 
 export const Config = fields<Config>({
@@ -155,6 +158,7 @@ export const Config = fields<Config>({
   keyFile: field.string(),
   keys: field.string(""),
   sola: field.string(""),
+  prepared: field.string(""),
 });
 
 /** The city's own record of its name (packages/host cities.ts). */
@@ -257,6 +261,8 @@ export interface Report {
   defaultsSkipped: string[];
   defaultsNone: string[];
   defaultsKnown: boolean;
+  /** V0.2's prepared gardens (prepared.ts): published ones read, ones carried as the person's garden, files that did not read. */
+  prepared: { read: number; carried: number; refused: number };
   /**
    * The city's own provider keys from V0.2 (carry.ts), by the name the host keeps each under (ai, stt, and openrouter
    * and justoneapi, which no service reads yet): carried, kept (the host held another) or none (V0.2 had none). Null
@@ -610,6 +616,7 @@ export function apply(ctx: Context, config: Config): void {
   let linkKeys = new Map<string, string>();
   /** What V0.2 called each person, and the short name it gave them with the claim that holds it, from the city's reading. */
   let known = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
+  let preparedCount: Report["prepared"] = { read: 0, carried: 0, refused: 0 };
 
   /** Each old identity's new DID, from the v02/from records written to the city that hold; the earliest when two claim one. */
   const successors = (): Map<string, string> => {
@@ -856,6 +863,15 @@ export function apply(ctx: Context, config: Config): void {
       ...(roster.items ? { items: roster.items } : {}),
       ...(roster.trashed ? { trashed: roster.trashed } : {}),
     });
+    // The gardens V0.2's operator prepared and V0.2 showed (prepared.ts): the person's garden, as their own would be.
+    const ready = readPrepared(config.prepared);
+    const profileName = (owner: string): string => {
+      const card = reading.done.find((x) => x.type === "site/card" && x.author === owner);
+      return typeof card?.body.name === "string" ? card.body.name : "";
+    };
+    const preparedDone = carryPrepared(ready.gardens, c, cityDid, profileName);
+    (reading.done as Conversion[]).push(...preparedDone);
+    preparedCount = { read: ready.gardens.length, carried: new Set(preparedDone.map((x) => x.author)).size, refused: ready.refused };
     // What V0.2 called each person and the short name it gave them, for whoever asks before upgrading (person/<id>).
     const said = new Map<string, { name?: string; handle?: { name: string; id: string; at: number } }>();
     for (const x of reading.done) {
@@ -1012,6 +1028,7 @@ export function apply(ctx: Context, config: Config): void {
       defaultsSkipped: skipped,
       defaultsNone: apps.none,
       defaultsKnown: roster.defaults !== undefined,
+      prepared: preparedCount,
       serviceKeys,
       solaLogin,
       cityNotCarried: notCarried(c),

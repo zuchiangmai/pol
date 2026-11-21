@@ -221,44 +221,66 @@ export function carrySites(c: SiteCarrying): void {
       continue;
     }
     if (b.kind !== "garden" || !isMap(b.site)) continue;
-    const site = b.site;
-    const all = Array.isArray(site.pages) ? site.pages.filter(isMap) : [];
-    const pages = all.filter((p) => typeof p.id === "string" && PAGE_ID.test(p.id) && Array.isArray(p.blocks));
-    if (pages.length < all.length) cut.add("pages");
-    const root = typeof site.root === "string" ? site.root : "";
-    if (!pages.some((p) => p.id === root)) continue;
-    const owner = c.nameOf(author);
-    const titleOf = (id: string): string => {
-      const t = pages.find((p) => p.id === id)?.title;
-      return typeof t === "string" && t.trim() !== "" ? t : "未命名";
-    };
-    const ids: string[] = [];
-    pages.forEach((page, i) => {
-      const id = page.id as string;
-      const home = id === root;
-      const title = typeof page.title === "string" ? page.title : "";
-      const blocks = (page.blocks as unknown[]).filter(isMap).slice(0, 2000);
-      if (blocks.length < (page.blocks as unknown[]).length) cut.add("blocks");
-      ids.push(id);
-      add(r, author, "site/page", id, {
+    const garden = gardenOf(b.site, b.files, c.nameOf(author));
+    if (!garden) continue;
+    for (const x of garden.cut) cut.add(x);
+    for (const page of garden.pages) add(r, author, "site/page", page.key, { ...page.body, v02: provenance(r, new Set()) });
+    add(r, author, "site/index", "site", { ...garden.index, v02: provenance(r, cut) });
+  }
+}
+
+/**
+ * A garden's records, from V0.2's page tree (`site`: { root, pages, style }, its pages a list of { id, title, blocks }
+ * as site/tree has them, or a map from id to { title, blocks } as an operator's prepared garden has them, prepared.ts):
+ * one site/page per page, then the site/index naming them in order, without their v02. `owner` is the name a home
+ * page with no title is called by. Undefined when the tree has no root page.
+ */
+export function gardenOf(
+  site: Record<string, unknown>,
+  files: unknown,
+  owner: string,
+): { pages: { key: string; body: ValueMap }[]; index: ValueMap; cut: Set<string> } | undefined {
+  const cut = new Set<string>();
+  const listed: Record<string, unknown>[] = Array.isArray(site.pages)
+    ? site.pages.filter(isMap)
+    : isMap(site.pages)
+      ? Object.entries(site.pages).flatMap(([id, p]) => (isMap(p) ? [{ ...p, id }] : []))
+      : [];
+  const pages = listed.filter((p) => typeof p.id === "string" && PAGE_ID.test(p.id) && Array.isArray(p.blocks));
+  if (pages.length < listed.length) cut.add("pages");
+  const root = typeof site.root === "string" ? site.root : "";
+  if (!pages.some((p) => p.id === root)) return undefined;
+  const titleOf = (id: string): string => {
+    const t = pages.find((p) => p.id === id)?.title;
+    return typeof t === "string" && t.trim() !== "" ? t : "未命名";
+  };
+  const out: { key: string; body: ValueMap }[] = [];
+  pages.forEach((page, i) => {
+    const id = page.id as string;
+    const home = id === root;
+    const title = typeof page.title === "string" ? page.title : "";
+    const blocks = (page.blocks as unknown[]).filter(isMap).slice(0, 2000);
+    if (blocks.length < (page.blocks as unknown[]).length) cut.add("blocks");
+    out.push({
+      key: id,
+      body: {
         title: (title.trim() || (home ? owner || "园地" : "未命名")).slice(0, 120),
         text: blocksText(blocks, titleOf).slice(0, 20_000),
         order: i,
         blocks: renamed(blocks) as ValueMap[],
         pageTitle: title.slice(0, 200),
         ...(home ? { home: true } : {}),
-        v02: provenance(r, new Set()),
-      });
+      },
     });
-    add(r, author, "site/index", "site", {
-      kind: "garden",
-      root,
-      pages: ids,
-      style: (isMap(site.style) ? renamed(site.style) : {}) as ValueMap,
-      files: filesOf(b.files, cut),
-      v02: provenance(r, cut),
-    });
-  }
+  });
+  const index: ValueMap = {
+    kind: "garden",
+    root,
+    pages: out.map((p) => p.key),
+    style: (isMap(site.style) ? renamed(site.style) : {}) as ValueMap,
+    files: filesOf(files, cut),
+  };
+  return { pages: out, index, cut };
 }
 
 /** A card's avatar: a drawn one as it is, a picture of the person's own named by its CID with its blob reference. */

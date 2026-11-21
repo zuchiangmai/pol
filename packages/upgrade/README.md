@@ -61,6 +61,7 @@
 0. **城的钥匙和 Social Layer 登录**（`src/carry.ts`；各由一个配置字段打开，空着就不带）。V0.2 把这两样存在落盘目录里，不在记录里：
    - `keys`：V0.2 的 `cities/<城号>.json`，城自己的服务商钥匙 `{ deepseek?, soniox?, openrouter?, justoneapi? }`。DeepSeek 存成 `ai` 读的那一项，Soniox 存成 `stt` 的；OpenRouter、justoneapi 还没有服务读，照原名存着，等以后的服务。存进主机的 `svc-keys/<城的 DID>.json`（`@pol/host` 的 `cityKeys`，`0600`），和协调者在大使馆配的同一处；某一项主机那边已经有了就不动，所以协调者在 V0.3 里换过的不会被盖掉，重跑什么也不改。带过来的一项当场生效：发 `svc/key`，那一行的服务换上它，不等重启。
    - `sola`：V0.2 的 `sola/<城号>.cred.json`，城在 Social Layer 的登录。存成主机 `sola` 一行的样子（`sola/<城的 DID>.json`：`{ token, account: { id, name }, at, broken: false }`，`name` 取 V0.2 的 `name`，没有就取 `nickname`，`at` 是秒的换成毫秒；V0.2 的 `by`、`host` 没处放），只在主机还没登录这座城时带。和 `keys` 分开开：演练的站不该拿着真的登录（会把测试的活动发出去），正式站要。
+   - `prepared`：V0.2 运营者替人预备的园地所在的目录（V0.2 的 `SIBIAN_PREPARED_GARDENS`，在 `KEEP` 之外，每个 `<身份号>.json` 是 `{ owner, title, html, site, publication? }`，`src/prepared.ts`）。V0.2 在 `/@<号>/` 显示过的（有 `publication`，本人自己的园地没有在它之后发），照本人的园地带过来：一页一条 `site/page`、一条 `site/index`，城签读法，`v02.by` 是本人（zumind 0169）。目录写了却不在，导入报错。报告的 `prepared` 写读到、带过来、拒收各几个。
 
    写了路径而文件不在、不是 JSON、里面的值不是钥匙（有空格或过 500 字），这一行加载时就报错，只说是哪个服务商，不说值。钥匙和令牌不进日志、不进记录、不出现在回答里；报告的 `serviceKeys` 按主机存的名字写每一项 `carried`（主机存的就是 V0.2 的这一把，这一次或以前带的）、`kept`（主机已有另一把）、`none`（V0.2 没有），`solaLogin` 写 `carried` 或 `kept`；字段空着时是 `null`。
 

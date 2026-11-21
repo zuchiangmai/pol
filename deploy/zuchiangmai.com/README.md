@@ -90,12 +90,13 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | `<V02_ROSTER>` | `export-roster.mjs` 导出的名册，放在机器上的路径 | 同上 |
 | `<V02_CITY_KEYS>` | 可空。V0.2 的 `cities/<城号>.json`（城的 API 密钥），拷到机器上、只给服务用户读的路径（RUNBOOK「导入 V0.2 的数据」第 3 步）。填了，导入把 DeepSeek、Soniox、OpenRouter 的钥匙带给 `ai`、`stt`、`art`（justoneapi 存着等以后的服务），只在 V0.3 这边还没有时带 | `upgrade` 一行的 `keys` |
 | `<V02_SOLA_CRED>` | 可空。V0.2 的 `sola/<城号>.cred.json`（城在 Social Layer 的登录），同上。填了，导入在 V0.3 还没登录时带过来；替身、演练不填，免得测试的活动发到真的组里 | `upgrade` 一行的 `sola` |
+| `<V02_PREPARED>` | 可空。V0.2 运营者替人预备的园地（V0.2 `site.service` 的 `SIBIAN_PREPARED_GARDENS`，在 V0.2 数据之外）拷到机器上的目录（RUNBOOK「导入 V0.2 的数据」第 3 步是 `/srv/pol-upgrade/prepared`）。填了，V0.2 在 `/@<号>/` 显示的那些，照本人的园地带过来，本人后来自己发了园地的不带（zumind 0169）；空着，这些地址打不开 | `upgrade` 一行的 `prepared` |
 | `SOLA_INTAKE` | `on` 时打开城的 Social Layer 一行（`sola`）和它的自动收入；空着（默认）或 `off` 时这一行照 `pol-host` 组合包关着。不要钥匙。渲染数据副本（`--data`：侧端口、`--import-dry-run`）时自动收入总是关着 | `layer.json` 的 `sola` 一行 |
 | `SITE`（可不写） | 网站的源。正式上线不写，就是 `https://zuchiangmai.com`；替身机器写自己的（测试环境的 `https://dev.zuchiangmai.com`，见 `deploy/dev.zuchiangmai.com/`）。层里主机认的来源、登录页、城的地址（DID 文档里的 `pol` 服务）都是它（`layer.json` 写作 `<SITE>`，`render-layer.ts --site`），最后查的公网地址也是它，脚本就不去问真的域名 | `layer.json`、`deploy.sh`、`rollback.sh` |
 
 导入用的名册必须是这一次上线的检出里的 `packages/upgrade/scripts/export-roster.mjs` 导出的：旧的导出没有 `listed`、`defaults`、`trashed`、`sola`，日历会是空的（报告的 `as.listedKnown`、`defaultsKnown`、`skips.known` 是 `false`）。上线前可以先拿 V0.2 的公开记录在自己的机器上空跑一遍（RUNBOOK「上线前：用公开记录空跑一遍」，`packages/upgrade/scripts/fetch-public.mjs`）。
 
-三个 `V02_` 都空着（或不写）时，`upgrade` 一行不进渲染好的层，照 `pol-host` 组合包关着；填就三个都填，只填一部分会报错。`V02_CITY_KEYS`、`V02_SOLA_CRED` 各自可空，只在三个都填了时才收。导入怎么做、什么时候做见 RUNBOOK「导入 V0.2 的数据」；`deploy.sh --import-dry-run` 在数据副本上先演一遍。
+三个 `V02_` 都空着（或不写）时，`upgrade` 一行不进渲染好的层，照 `pol-host` 组合包关着；填就三个都填，只填一部分会报错。`V02_CITY_KEYS`、`V02_SOLA_CRED`、`V02_PREPARED` 各自可空，只在三个都填了时才收。导入怎么做、什么时候做见 RUNBOOK「导入 V0.2 的数据」；`deploy.sh --import-dry-run` 在数据副本上先演一遍。
 
 ### 链接截图（`shot`，可选，`layer.json` 里没有打开）
 
