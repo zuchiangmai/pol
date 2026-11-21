@@ -28,6 +28,9 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 let root: Context | undefined;
 
 beforeEach(() => {
+  // The sample events run around data.NOW (which one is on now); the clock stands there, and nothing else is faked.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(data.NOW);
   // A microphone, and a recorder that hands over one chunk of sound when stopped.
   const track = { stop: vi.fn() };
   vi.stubGlobal("AudioContext", undefined);
@@ -53,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await root?.fiber.dispose();
   root = undefined;
   vi.unstubAllGlobals();

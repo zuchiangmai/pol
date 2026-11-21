@@ -13,7 +13,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/ui/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Change, Code, NewApp, Push, PushApp } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 
@@ -45,7 +45,14 @@ interface Asked {
 }
 
 let roots: Root[] = [];
+// The sample apps' dates are told from data.NOW ("前天"); the clock stands there, and nothing else is faked.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(data.NOW);
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   for (const root of roots) act(() => root.unmount());
   roots = [];
   document.body.replaceChildren();
