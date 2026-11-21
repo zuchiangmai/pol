@@ -216,13 +216,14 @@ export class UiCityService extends Service {
     }
     // The way to the city's host on the page's root (<html data-link>, and data-held while the queue is held: the
     // directory lacks the person's identity), for the one part that only needs a style: @pol/ui-kit's Unsent, which
-    // says 未发送 or 正在发送 on a record (client/city.css). The city's own parts read useLink. This goes once Unsent
-    // reads useLink too. Each write only when it changes something: sync/status comes many times a second.
+    // says 未发送 or 正在发送 on a record (client/city.css). The way is the one the city's mark says, held steady
+    // (steady.ts), so a record does not flip between 未发送 and 正在发送 on a network that comes and goes. Each write
+    // only when it changes something: sync/status comes many times a second.
     const linked = (): void => {
       if (typeof document === "undefined") return;
       const status = (ctx.get("sync") as SyncService | undefined)?.status();
       const root = document.documentElement.dataset;
-      const link = status?.link ?? "up";
+      const link = model.sources.mark.getSnapshot().link;
       const held = status?.held ?? "";
       if (root.link !== link) root.link = link;
       if ((root.held ?? "") !== held) {
@@ -232,7 +233,7 @@ export class UiCityService extends Service {
     };
     linked();
     ctx.on("sync/status", linked);
-    ctx.on("link/state", linked);
+    ctx.effect(() => model.sources.mark.subscribe(linked), "ui-city.linked");
     // The city's sheet and the factories other pages draw (client/).
     ctx.plugin(client);
 

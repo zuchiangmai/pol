@@ -97,7 +97,8 @@ test("with no way to the city the page is drawn all the same, the bar's mark say
   await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar .city-mark")).not.toBeNull(), { timeout: 10_000 });
   vi.spyOn(ctx.sync, "status").mockReturnValue({ ...ctx.sync.status(), link: "down", syncedAt: undefined });
   ctx.emit("sync/status");
-  await vi.waitFor(() => expect(app.querySelector(".v2bar .city-mark .city-word")?.textContent).toBe("离线"));
+  // Said once it has held a moment (ui-city steady.ts): a network that comes and goes does not flip it.
+  await vi.waitFor(() => expect(app.querySelector(".v2bar .city-mark .city-word")?.textContent).toBe("离线"), { timeout: 3000 });
   expect(app.querySelector(".v2bar + .city-line")?.hasAttribute("hidden")).toBe(false);
   expect(app.querySelector(".city-line .city-line-bar")?.className).toBe("city-line-bar off");
   expect(document.documentElement.dataset.link).toBe("down");

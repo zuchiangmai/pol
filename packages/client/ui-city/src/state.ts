@@ -10,15 +10,18 @@
 // is set only when what it says changed, and a part that did not change
 // keeps its reference, so a status that changes nothing draws nothing.
 //
-// Two moments are the model's own. Records on their way get a word only once
-// they have taken a moment (most are gone before anyone could read one), and
-// the end of a first read shows green for a moment before the line goes.
+// Three moments are the model's own. Records on their way get a word only
+// once they have taken a moment (most are gone before anyone could read one);
+// the end of a first read shows green for a moment before the line goes; and
+// the way to the city is said only once a change has held (steady.ts), so a
+// network that comes and goes does not make the page say 离线 and take it back.
 
 import { cell, type Source } from "@pol/app-kit/source";
-import type { Place, SyncStatus } from "@pol/device";
+import type { LinkState, Place, SyncStatus } from "@pol/device";
 import { originOf } from "./cities.ts";
 import type { CityLine, CityMark, CityModel, CitySheet, CityStanding, CityWord, FoundCity, OtherCity, Wrong } from "./model.ts";
-import { lineOf, noteOf, wordOf } from "./status.ts";
+import { lineOf, noteOf, type Way, wordOf } from "./status.ts";
+import { steady } from "./steady.ts";
 
 /** Records on their way are worth a word once they have waited this long, ms. */
 const WAIT = 1500;
@@ -92,6 +95,9 @@ const otherOf = (p: Place): OtherCity => ({
   member: p.own || (p.standing !== undefined && p.standing !== "visitor"),
 });
 
+/** What `<html data-link>` says for a way as the page says it: one that came back and is not believed yet is `retrying`. */
+const linkOf = (way: Way): LinkState => (way === "back" ? "retrying" : way);
+
 export function cityState(env: CityEnv): CityState {
   // The moments.
   let pendingSince: number | undefined;
@@ -99,6 +105,20 @@ export function cityState(env: CityEnv): CityState {
   let wasFirst = false;
   let doneUntil = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  const way = steady(env.status().link);
+  let wayTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The way as the page says it at `now`: the link held steady, a drop not yet said being the link's own `retrying`. */
+  const wayNow = (link: LinkState, now: number): Way => {
+    const shown = way.read(link, now);
+    clearTimeout(wayTimer);
+    wayTimer = way.due === undefined ? undefined : setTimeout(read, way.due - now + 50);
+    return shown === "down" ? "down" : shown === "back" ? "back" : link === "down" ? "retrying" : link;
+  };
+  /** The status as the page says it: the link's state replaced by the steady way, read once for each reading. */
+  const saidOf = (status: SyncStatus, now: number): Omit<SyncStatus, "link"> & { readonly link: Way } => ({
+    ...status,
+    link: wayNow(status.link, now),
+  });
   // The sheet.
   let open = false;
   let joining = false;
@@ -114,7 +134,7 @@ export function cityState(env: CityEnv): CityState {
 
   const visiting = (view: CityView | undefined): boolean => view?.me !== undefined && view.loaded && !view.resident;
 
-  const markNow = (status: SyncStatus, now: number): CityMark => {
+  const markNow = (status: Omit<SyncStatus, "link"> & { readonly link: Way }, now: number): CityMark => {
     // Records on their way, and the person's identity registered again, are worth a word only when they take a
     // moment; the moment is read again then.
     const busy = status.pending > 0 || status.held === "registering";
@@ -141,10 +161,10 @@ export function cityState(env: CityEnv): CityState {
     const line: CityLine | undefined = lineOf(status, now, waited) ?? (now < doneUntil ? { text: "", flow: "done" } : undefined);
     const view = env.view();
     const visit = visiting(view) ? (env.waits() ? "waiting" : "visitor") : undefined;
-    return { word, line, visit };
+    return { word, line, visit, link: linkOf(status.link) };
   };
 
-  const sheetNow = (status: SyncStatus, now: number): CitySheet => {
+  const sheetNow = (status: Omit<SyncStatus, "link"> & { readonly link: Way }, now: number): CitySheet => {
     const view = env.view();
     return {
       open,
@@ -166,17 +186,17 @@ export function cityState(env: CityEnv): CityState {
     };
   };
 
-  const first = env.status();
+  const first = saidOf(env.status(), Date.now());
   const mark = cell(markNow(first, Date.now()));
   const sheet = cell(sheetNow(first, Date.now()));
 
   /** Reads everything again; a source is set only when what it says changed, each part kept when it did not. */
   function read(): void {
-    const status = env.status();
     const now = Date.now();
+    const status = saidOf(env.status(), now);
     const m = markNow(status, now);
     const was = mark.getSnapshot();
-    const nextMark: CityMark = { word: kept(was.word, m.word), line: kept(was.line, m.line), visit: m.visit };
+    const nextMark: CityMark = { word: kept(was.word, m.word), line: kept(was.line, m.line), visit: m.visit, link: m.link };
     if (!same(was, nextMark)) mark.set(nextMark);
     const s = sheetNow(status, now);
     const before = sheet.getSnapshot();
@@ -275,6 +295,7 @@ export function cityState(env: CityEnv): CityState {
     dispose() {
       clearTimeout(again);
       clearTimeout(doneTimer);
+      clearTimeout(wayTimer);
       clearTimeout(typing);
     },
   };

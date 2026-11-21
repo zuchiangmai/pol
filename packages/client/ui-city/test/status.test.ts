@@ -23,6 +23,11 @@ test("with no way to the city the word is 离线, whatever waits", () => {
   expect(wordOf({ link: "down", pending: 3 }, true)).toEqual({ text: "离线", tone: "quiet" });
 });
 
+test("a way that came back and is not believed yet is 正在连接…, whatever waits", () => {
+  expect(wordOf({ link: "back", pending: 0 }, false)).toEqual({ text: "正在连接…", tone: "quiet" });
+  expect(wordOf({ link: "back", pending: 3, held: "unregistered" }, true)).toEqual({ text: "正在连接…", tone: "quiet" });
+});
+
 test("records on their way get a word only once they have taken a moment", () => {
   expect(wordOf({ link: "up", pending: 2 }, false)).toBeUndefined();
   expect(wordOf({ link: "up", pending: 2 }, true)).toEqual({ text: "正在发送 2 项", tone: "busy" });
@@ -79,6 +84,14 @@ test("with no way to the city the line says how old what the page shows is", () 
   });
   // A device that never agreed with the city has no time to give: the line stands dashed, with no words.
   expect(lineOf({ link: "down", syncedAt: undefined, first: undefined }, NOW)).toEqual({ text: "", flow: "off" });
+});
+
+test("while a way that came back is not believed yet the line still says how old it is, moving towards the city", () => {
+  expect(lineOf({ link: "back", syncedAt: at("2026-11-18T21:24:00"), first: undefined }, NOW)).toEqual({
+    text: "更新于 今天 21:24",
+    flow: "seek",
+  });
+  expect(noteOf({ link: "back", syncedAt: at("2026-11-18T21:24:00"), pending: 2 }, NOW)).toBe("正在连接… · 2 项未发送");
 });
 
 test("while sets are read for the first time the line says 同步中 and moves both ways", () => {

@@ -5,12 +5,14 @@
 // change; that a status which changes nothing tells no one (sync/status comes
 // many times a second while the city is live); the moments it keeps itself
 // (records on their way get a word once they have waited, the end of a first
-// read shows green for a moment); and what the sheet does: finding a city by
+// read shows green for a moment, the way to the city is said once a change has
+// held); and what the sheet does: finding a city by
 // its name as it is typed (a stale answer dropped), 前往 by an address or a
 // name, asking to join, removing a city.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CityState } from "../src/state.ts";
+import { DROP, HOLD } from "../src/steady.ts";
 import { type Device, device, modelOf } from "./rig.tsx";
 import * as data from "./screens/data.ts";
 
@@ -53,14 +55,63 @@ test("a status that changes nothing tells no one, and the parts that did not cha
   expect(m.sources.mark.getSnapshot()).toBe(mark);
   expect(m.sources.sheet.getSnapshot()).toBe(sheet);
 
-  // The way back to the city: the word goes, the line goes, the sheet's note goes; the cities listed are the same list.
+  // The way back to the city, once it has stayed: the word goes, the line goes, the sheet's note goes; the cities
+  // listed are the same list.
   d.status = data.UP;
   m.again();
-  expect(told).toEqual({ mark: 1, sheet: 1 });
-  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: { text: "", tone: "dot" }, line: undefined });
+  vi.advanceTimersByTime(HOLD + 100);
+  expect(told).toEqual({ mark: 2, sheet: 2 });
+  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: { text: "", tone: "dot" }, line: undefined, link: "up" });
   expect(m.sources.sheet.getSnapshot().note).toBeUndefined();
   expect(m.sources.sheet.getSnapshot().others).toBe(sheet.others);
   expect(m.sources.sheet.getSnapshot().here).toBe(sheet.here);
+});
+
+test("a way that comes back is 正在连接… until it has stayed, and one that comes and goes never says the city was back", () => {
+  const { m, d } = rig({ status: data.DOWN, places: [] });
+  const said = new Set<string | undefined>();
+  const look = (): void => void said.add(m.sources.mark.getSnapshot().word?.text);
+  // Up for a second, down for two, ten times: a weak signal.
+  for (let i = 0; i < 10; i++) {
+    d.status = data.UP;
+    m.again();
+    look();
+    vi.advanceTimersByTime(1000);
+    look();
+    d.status = data.DOWN;
+    m.again();
+    look();
+    vi.advanceTimersByTime(2000);
+    look();
+  }
+  expect(said).toEqual(new Set(["正在连接…", "离线"]));
+  // While not believed, the line still says how old what is here is, moving towards the city; records say 正在发送.
+  d.status = data.UP;
+  m.again();
+  expect(m.sources.mark.getSnapshot()).toMatchObject({
+    word: { text: "正在连接…", tone: "quiet" },
+    line: { text: "更新于 今天 21:24", flow: "seek" },
+    link: "retrying",
+  });
+  expect(m.sources.sheet.getSnapshot().note).toBe("正在连接…");
+  vi.advanceTimersByTime(HOLD + 100);
+  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: undefined, line: undefined, link: "up" });
+});
+
+test("a moment's drop says nothing; one that holds is 离线", () => {
+  const { m, d } = rig({ places: [] });
+  d.status = data.DOWN;
+  m.again();
+  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: undefined, line: undefined, link: "retrying" });
+  vi.advanceTimersByTime(DROP - 500);
+  d.status = data.UP;
+  m.again();
+  vi.advanceTimersByTime(DROP);
+  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: undefined, line: undefined, link: "up" });
+  d.status = data.DOWN;
+  m.again();
+  vi.advanceTimersByTime(DROP + 100);
+  expect(m.sources.mark.getSnapshot()).toMatchObject({ word: { text: "离线", tone: "quiet" }, link: "down" });
 });
 
 test("with no way to the city the word is 离线 and the line says how old what is here is", () => {
@@ -69,6 +120,7 @@ test("with no way to the city the word is 离线 and the line says how old what 
     word: { text: "离线", tone: "quiet" },
     line: { text: "更新于 今天 21:24", flow: "off" },
     visit: "visitor",
+    link: "down",
   });
   expect(m.sources.sheet.getSnapshot().note).toBe("离线 · 更新于 今天 21:24");
 });
@@ -244,8 +296,9 @@ test("while only the person can register their identity again, the sheet says so
   m.need();
   expect(m.sources.sheet.getSnapshot().open).toBe(false);
   expect(d.did).toEqual(["need"]);
-  // With no way to the city that is what is said: the directory cannot be asked either.
+  // With no way to the city that is what is said, once it has held: the directory cannot be asked either.
   d.status = { ...data.UNREGISTERED, link: "down" };
   m.again();
+  vi.advanceTimersByTime(DROP + 100);
   expect(m.sources.sheet.getSnapshot().held).toBe(false);
 });

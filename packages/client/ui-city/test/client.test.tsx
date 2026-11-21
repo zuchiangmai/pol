@@ -19,6 +19,7 @@ import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { UiCityService } from "../src/index.ts";
+import { DROP } from "../src/steady.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -127,13 +128,6 @@ test("the same status again writes nothing to the page; one that changes shows, 
   watch.disconnect();
   expect(changes).toEqual([]);
 
-  emit(data.DOWN);
-  await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.textContent).toBe("离线"));
-  expect(document.documentElement.dataset.link).toBe("down");
-  expect(box.querySelector(".test-page > .city-line")?.hasAttribute("hidden")).toBe(false);
-  expect(box.querySelector(".city-line-bar")?.className).toBe("city-line-bar off");
-  expect(box.querySelector(".city-btn .city-word")?.textContent).toBe("离线");
-
   emit({ ...data.UP, held: "unregistered", pending: 1 });
   await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.className).toBe("city-word bad"));
   expect(document.documentElement.dataset.held).toBe("unregistered");
@@ -141,6 +135,15 @@ test("the same status again writes nothing to the page; one that changes shows, 
   await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.hasAttribute("hidden")).toBe(true));
   expect(document.documentElement.dataset.link).toBe("up");
   expect(document.documentElement.dataset.held).toBeUndefined();
+
+  // A way gone is said once it has held a moment (steady.ts), on the parts and on the page's root.
+  emit(data.DOWN);
+  expect(document.documentElement.dataset.link).toBe("retrying");
+  await vi.waitFor(() => expect(box.querySelector(".city-mark .city-word")?.textContent).toBe("离线"), { timeout: DROP + 1000 });
+  expect(document.documentElement.dataset.link).toBe("down");
+  expect(box.querySelector(".test-page > .city-line")?.hasAttribute("hidden")).toBe(false);
+  expect(box.querySelector(".city-line-bar")?.className).toBe("city-line-bar off");
+  expect(box.querySelector(".city-btn .city-word")?.textContent).toBe("离线");
 });
 
 test("when the city's row unloads, its sheet goes and the page draws what it draws without it", async () => {

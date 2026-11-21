@@ -11,6 +11,7 @@
 // own type check reads it, and the kernel is not in that one.
 
 import type { Source } from "@pol/app-kit/source";
+import type { LinkState } from "@pol/device";
 import type { ArtName } from "@pol/ui-theme/art";
 
 /** How the person stands in a city, as the page notes it (packages/device places.ts CityStanding). */
@@ -32,9 +33,10 @@ export interface FoundCity {
  * How the line under a page's bar moves: `both`, two lights crossing, while the device and the city compare and fill
  * in each other's records (sync.md, set reconciliation); `send`, one light towards the city, while records of the
  * person's are on their way; `done`, green for a moment once a first read is over; `off`, a still dashed line with no
- * way to the city.
+ * way to the city; `seek`, the dashed line moving towards the city while a way that came back is not believed yet
+ * (steady.ts).
  */
-export type Flow = "both" | "send" | "done" | "off";
+export type Flow = "both" | "send" | "done" | "off" | "seek";
 
 /**
  * The word beside the city's mark: how the way to the city stands (`bad` for something only the person can put
@@ -59,6 +61,11 @@ export interface CityMark {
   readonly line: CityLine | undefined;
   /** The person is here as a visitor, or has asked to join and waits; undefined for a resident, or with no identity here. */
   readonly visit: "visitor" | "waiting" | undefined;
+  /**
+   * The way to the city as the page says it, held steady (steady.ts): `retrying` while a way that came back is not
+   * believed yet. What `<html data-link>` says, for the parts that only need a style.
+   */
+  readonly link: LinkState;
 }
 
 /** Another city this device keeps (ctx.places, zumind 0157), as the sheet lists it. */

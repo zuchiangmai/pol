@@ -2,7 +2,8 @@
 //
 // Each of the city's screens as its parts draw it, under the made-up data in
 // screens/data.ts, read by the city's model from a made-up device: the word
-// beside the city's mark, the line under a page's bar, the bar (city.bar),
+// beside the city's mark (正在连接… too, for a way that came back and is not
+// believed yet), the line under a page's bar, the bar (city.bar),
 // the desktop's city button (city.button), and the city's sheet in each of
 // its states. A change to how a screen looks shows here, and its kept HTML is
 // changed with it, on purpose. The sheet is the
@@ -66,6 +67,14 @@ async function html(node: ReactNode, pick = (box: HTMLElement): Element => box.f
   return out;
 }
 
+/** The model just after a way gone came back, not believed yet (steady.ts). */
+function back(): CityState {
+  const { model: m, device: d } = model({ quiet: true, status: data.DOWN });
+  d.status = data.UP;
+  m.again();
+  return m;
+}
+
 const word = (status: SyncStatus, quiet = true): Promise<string> =>
   html(<Word word={settled(status, quiet).sources.mark.getSnapshot().word} words={WORDS} />);
 const line = (status: SyncStatus): Promise<string> => html(<Line line={settled(status).sources.mark.getSnapshot().line} />);
@@ -106,6 +115,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "word-sending": () => word(data.SENDING),
   "word-news": () => word(data.UP, false),
   "word-unregistered": () => word(data.UNREGISTERED),
+  "word-back": () => html(<Word word={back().sources.mark.getSnapshot().word} words={WORDS} />),
   "line-none": () => line(data.UP),
   "line-first": () => line(data.FIRST),
   "line-sending": () => line(data.SENDING),
@@ -117,6 +127,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   },
   "line-offline": () => line(data.DOWN),
   "line-offline-never": () => line({ ...data.DOWN, syncedAt: undefined }),
+  "line-back": () => html(<Line line={back().sources.mark.getSnapshot().line} />),
   bar: () => bar("便条", { art: "tholos" }, true),
   "bar-unnamed": () => bar("工坊", { art: "stoa", ground: "kiln" }, false, data.DOWN),
   "bar-app": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false),

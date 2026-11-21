@@ -144,9 +144,23 @@
 .city-line-bar.done {
   background: var(--ui-ok);
 }
-.city-line-bar.off {
+.city-line-bar.off,
+.city-line-bar.seek {
   background: repeating-linear-gradient(90deg, var(--ui-muted) 0 4px, transparent 4px 9px);
   opacity: 0.45;
+}
+/* A way that came back and is not believed yet (steady.ts): the dashes walk towards the city. */
+.city-line-bar.seek {
+  background-image: repeating-linear-gradient(90deg, var(--ui-accent) 0 4px, transparent 4px 9px);
+  animation: city-seek 0.9s linear infinite;
+}
+@keyframes city-seek {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 9px 0;
+  }
 }
 @keyframes city-to-city {
   from {
@@ -170,6 +184,9 @@
   .city-line-bar.send::before {
     animation: none;
     left: 36%;
+  }
+  .city-line-bar.seek {
+    animation: none;
   }
 }
 

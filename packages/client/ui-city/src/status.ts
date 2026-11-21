@@ -13,6 +13,10 @@
 // read), stands dashed while the city cannot be reached (「更新于 今天
 // 21:24」), and is gone the rest of the time. What one record waits for is
 // said on that record, in the page that lists it.
+//
+// The way is the one the page says, held steady (steady.ts): `back` is a way
+// that came back and is not believed yet, said 「正在连接…」 beside the mark,
+// with the dashed line moving towards the city.
 
 import type { SyncStatus } from "@pol/device";
 import { clockOpts, domain, fmt } from "@pol/ui/words";
@@ -22,6 +26,12 @@ export type { Flow };
 
 const tShell = domain("pol-shell");
 const tPassport = domain("passport");
+
+/** The way to the city as the page says it: the link's own states, and `back` for a way that came back and is not believed yet. */
+export type Way = SyncStatus["link"] | "back";
+
+/** A status as the page says it: the link's state replaced by the steady way. */
+type Said<K extends keyof SyncStatus> = Omit<Pick<SyncStatus, K>, "link"> & { readonly link: Way };
 
 /** What wordOf says: the word, and its tone; `bad` for something only the person can put right. */
 export interface StatusWord {
@@ -33,11 +43,9 @@ export interface StatusWord {
  * The word beside the city's mark; undefined when there is nothing a person needs to know.
  * `waited`: the records on their way have been so for a moment (most are gone before anyone could read a word).
  */
-export function wordOf(
-  status: Pick<SyncStatus, "link" | "pending"> & Partial<Pick<SyncStatus, "held">>,
-  waited: boolean,
-): StatusWord | undefined {
+export function wordOf(status: Said<"link" | "pending"> & Partial<Pick<SyncStatus, "held">>, waited: boolean): StatusWord | undefined {
   if (status.link === "down") return { text: tPassport("离线"), tone: "quiet" };
+  if (status.link === "back") return { text: tShell("正在连接…"), tone: "quiet" };
   // The directory does not have the person's identity (ctx.registration): nothing they write is sent until it is
   // registered again, so that is what is said, not how many records wait.
   if (status.held === "unregistered") return { text: tShell("身份未注册"), tone: "bad" };
@@ -66,13 +74,10 @@ const updatedAt = (syncedAt: number, now: number): string => tShell("更新于 {
  * What the city's sheet says about the link; undefined when all is as it should be, which is most of the time.
  * One line: 离线 with how old what is here is, 正在连接…, and what has not been sent.
  */
-export function noteOf(
-  status: Pick<SyncStatus, "link" | "syncedAt" | "pending"> & Partial<Pick<SyncStatus, "held">>,
-  now: number,
-): string | undefined {
+export function noteOf(status: Said<"link" | "syncedAt" | "pending"> & Partial<Pick<SyncStatus, "held">>, now: number): string | undefined {
   const parts: string[] = [];
   if (status.link === "down") parts.push(tPassport("离线"), ...(status.syncedAt === undefined ? [] : [updatedAt(status.syncedAt, now)]));
-  else if (status.link === "retrying") parts.push(tShell("正在连接…"));
+  else if (status.link === "retrying" || status.link === "back") parts.push(tShell("正在连接…"));
   if (status.link !== "down" && status.held === "unregistered") parts.push(tShell("身份未注册"));
   if (status.pending > 0) parts.push(tShell("{n, number} 项未发送", { n: status.pending }));
   return parts.length ? parts.join(" · ") : undefined;
@@ -80,11 +85,14 @@ export function noteOf(
 
 /** The line under a page's bar; undefined when the page is as new as the city and nothing is on its way. */
 export function lineOf(
-  status: Pick<SyncStatus, "link" | "syncedAt" | "first"> & Partial<Pick<SyncStatus, "pending" | "held">>,
+  status: Said<"link" | "syncedAt" | "first"> & Partial<Pick<SyncStatus, "pending" | "held">>,
   now: number,
   waited = false,
 ): { readonly text: string; readonly flow: Flow } | undefined {
-  if (status.link === "down") return { text: status.syncedAt === undefined ? "" : updatedAt(status.syncedAt, now), flow: "off" };
+  const old = status.syncedAt === undefined ? "" : updatedAt(status.syncedAt, now);
+  if (status.link === "down") return { text: old, flow: "off" };
+  // What is here is still as old as it was while the way was gone, until the way is believed and the city is asked.
+  if (status.link === "back") return { text: old, flow: "seek" };
   // The word beside the city's mark already says how many records are on their way; the line only moves.
   if (status.first) return { text: tShell("同步中"), flow: "both" };
   // Held (the person's identity is not in the directory): nothing is on its way.
