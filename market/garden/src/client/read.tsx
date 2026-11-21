@@ -47,8 +47,10 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
   }, [open, name]);
 
   const none = (text: string): ReactNode => (
-    <div className="dr-read-page">
-      <p className="dr-none">{text}</p>
+    <div className="dr-read-page dr-read-frame">
+      <div className="dr-read">
+        <p className="dr-none">{text}</p>
+      </div>
     </div>
   );
   if (!got) return none(t("打开中…"));
@@ -86,13 +88,15 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
   if (!site) return none(t("此园地暂无内容"));
   if (site.off)
     return (
-      <div className="dr-read-page">
-        <header className="dr-rhead">
-          <a className="dr-trail-back" href="/">
-            {CITY(t)}
-          </a>
-        </header>
-        <p className="dr-none">{t("已取消发布")}</p>
+      <div className="dr-read-page dr-read-frame">
+        <div className="dr-read">
+          <header className="dr-rhead">
+            <a className="dr-trail-back" href="/">
+              {CITY(t)}
+            </a>
+          </header>
+          <p className="dr-none">{t("已取消发布")}</p>
+        </div>
       </div>
     );
   return <Site site={site} name={name} page={page} useFile={useFile} t={t} />;
@@ -122,8 +126,8 @@ function Site({
   };
   const title = site.pages[site.root]?.title || site.name || GARDEN(t);
   return (
-    <div className="dr-read-page" {...styleProps(site.style)}>
-      <div>
+    <div className="dr-read-page dr-read-frame" {...styleProps(site.style)}>
+      <div className="dr-read">
         <header className="dr-rhead">
           <a className="dr-site" href={href(site.root)}>
             {title}

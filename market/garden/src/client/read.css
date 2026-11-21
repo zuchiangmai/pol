@@ -164,6 +164,8 @@ video.dr-video { height: auto; aspect-ratio: auto; }
 
 .dr-card-hint { margin: 0; font-size: 13px; color: var(--dr-gray); }
 
+/* The visitor's page at /@name is the whole window: its theme's ground goes to the bottom, however short the page */
+.dr-read-page.dr-read-frame { min-height: 100vh; }
 /* An uploaded site in a frame (garden.css .dr-plot, for the visitor's page) */
 .dr-read-page.dr-plot { display: flex; flex-direction: column; min-height: 100vh; }
 .dr-read-page.dr-plot > .dr-plot-frame { flex: 1 1 auto; display: block; width: 100%; min-height: 60vh; border: 0; background: white; }
