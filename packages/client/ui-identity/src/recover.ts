@@ -1,5 +1,6 @@
 // 使用恢复密钥登录 on a new or wiped device: the person gives their account
-// (the DID, or a handle that names it) and the recovery key from their
+// (the DID, a handle or a name that names it, or the password manager's
+// 「handle · DID」) and the recovery key from their
 // password manager. A new signing key is made here and rotated in with the
 // recovery key (recovery.ts): the identity's other devices stop, and are
 // linked again from this one. Nothing is sent anywhere but the directory, and
@@ -28,6 +29,22 @@ export interface RecoverModel {
   recover(account: string, key: string): Promise<void>;
 }
 
+/**
+ * What the account filled in names: the DID when it holds one (the password manager files the key under
+ * 「logan.zuchiangmai.com · did:zu:…」, so a renamed person still comes back), else the handle or the name, without a
+ * zu:// or an @ before it, lowercase.
+ */
+export function accountOf(account: string): string {
+  const did = /did:[a-z0-9]+:[A-Za-z0-9._:%-]+/.exec(account)?.[0];
+  if (did) return did;
+  return account
+    .trim()
+    .replace(/^zu:\/\//i, "")
+    .replace(/^@/, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
 export function recoverModel(env: RecoverModelEnv): RecoverModel {
   return {
     check(account, key) {
@@ -38,8 +55,8 @@ export function recoverModel(env: RecoverModelEnv): RecoverModel {
       const rotation = readRecoveryKey(key);
       if (!rotation) throw new Error("not a recovery key");
       try {
-        const name = account.trim();
-        const did = name.startsWith("did:") ? name : await env.resolveName(name.toLowerCase());
+        const said = accountOf(account);
+        const did = said.startsWith("did:") ? said : await env.resolveName(said);
         if (!did) throw new Error(tId("找不到这个句柄的身份"));
         await env.keep(await recover(did, rotation, env));
       } finally {

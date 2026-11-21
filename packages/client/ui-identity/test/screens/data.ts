@@ -16,6 +16,8 @@ export const HOST = "https://city.test";
 /** The person on this device. */
 export const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
 export const NAME = "lin";
+/** The handle the city issued for that name (specs/map.md). */
+export const HANDLE = "lin.city.test";
 
 /** The signing key's 32 bytes: never on any screen. */
 export const SECRET = new Uint8Array(32).fill(7);

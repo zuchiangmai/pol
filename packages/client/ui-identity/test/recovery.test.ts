@@ -13,6 +13,7 @@ import {
   type AuditEntry,
   createGenesis,
   DidResolver,
+  type PlcOperation,
   randomRotationSecret,
   randomSecretKey,
   rotationKey,
@@ -20,6 +21,8 @@ import {
   submitOperation,
 } from "@pol/zu";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { claimed, claimHandle } from "../src/handle.ts";
+import { accountOf } from "../src/recover.ts";
 import {
   CHECK_FIRST,
   CHECK_FRESH,
@@ -117,7 +120,7 @@ afterAll(async () => {
 
 const env = {
   log: async (did: string) => (await (await fetch(`${directory}/${did}/log/audit`)).json()) as AuditEntry[],
-  submit: (did: string, op: never) => submitOperation(directory, did, op),
+  submit: (did: string, op: PlcOperation) => submitOperation(directory, did, op),
 };
 
 test("with the recovery key a new device rotates in its own key; the lost device's key no longer signs", async () => {
@@ -148,4 +151,47 @@ test("a key that is not the identity's recovery key changes nothing", async () =
   await expect(recover(did, other, env)).rejects.toThrow(NO_MATCH);
   const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
   expect(await resolver.isCurrentKey(did, secretKeySigner(mine).pub)).toBe(true);
+});
+
+test("the handle this city issued is claimed first in the DID document by the device that keeps the key, again after a new name", async () => {
+  const mine = randomSecretKey();
+  const { did, op } = await createGenesis({
+    rotation: rotationKey("p256", rotation.secret),
+    zuKeys: [secretKeySigner(mine).pub],
+    handles: ["lin.other.test"],
+  });
+  await submitOperation(directory, did, op);
+  let handle: string | undefined = "lin.city.test";
+  const held = { did, secret: mine, rotation };
+  const claim = (keep = held as typeof held | { did: string; secret: Uint8Array }) =>
+    claimHandle({ ...env, load: async () => keep, handle: async () => handle });
+  const handles = async (): Promise<readonly string[]> =>
+    (await new DidResolver({ directory, refreshMs: 0, ttlMs: 0 }).identity(did)).handles;
+
+  // A device with no recovery key cannot sign for it.
+  expect(await claim({ did, secret: mine })).toBe("no-key");
+  expect(await claim()).toBe("claimed");
+  expect(await handles()).toEqual(["lin.city.test", "lin.other.test"]);
+  expect(await claim()).toBe("same");
+  // A new name: the old handle of this city goes, the other city's stays after it.
+  handle = "lin2.city.test";
+  expect(await claim()).toBe("claimed");
+  expect(await handles()).toEqual(["lin2.city.test", "lin.other.test"]);
+  handle = undefined;
+  expect(await claim()).toBe("none");
+  expect(claimed(["zu://a.city.test", "at://x.test", "zu://b.other.test"], "c.city.test")).toEqual([
+    "zu://c.city.test",
+    "at://x.test",
+    "zu://b.other.test",
+  ]);
+});
+
+test("用恢复密钥登录 reads the account as the password manager filed it, a handle, a name, a zu:// or an @ before it", () => {
+  const did = "did:zu:bc57kuynij5us2z5llvflxqm";
+  expect(accountOf(`lin.city.test · ${did}`)).toBe(did);
+  expect(accountOf(`lin · ${did}`)).toBe(did);
+  expect(accountOf(did)).toBe(did);
+  expect(accountOf(" zu://Lin.City.Test ")).toBe("lin.city.test");
+  expect(accountOf("@Lin")).toBe("lin");
+  expect(accountOf("lin")).toBe("lin");
 });

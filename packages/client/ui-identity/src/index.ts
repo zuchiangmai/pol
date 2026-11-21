@@ -28,6 +28,7 @@ import {
   DidResolver,
   keyBelongs,
   newLoginCode,
+  type PlcOperation,
   postSealed,
   readKeyMessage,
   resolveHandle,
@@ -36,6 +37,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type CreateModel, createModel, unlockWith } from "./create.ts";
+import { claimHandle } from "./handle.ts";
 import { type Held, type Keys, keysHere } from "./keys.ts";
 import { type Giver, giver, type Receiver, receiver } from "./link.ts";
 import type { IdentityConfig } from "./model.ts";
@@ -110,6 +112,7 @@ export class UiIdentityService extends Service {
       save,
       forget,
       name: async () => (await ctx.get("garden")?.mine())?.name ?? null,
+      handle: async () => (await ctx.get("garden")?.mine())?.handle ?? null,
       left: () => this.leave(),
     });
     const person = this.person;
@@ -159,13 +162,28 @@ export class UiIdentityService extends Service {
         String(input).replace(/^https?:\/\/([^/]+\.localhost)\//, (_m, name: string) => `${handleOrigin(name)}/`),
         init,
       );
+    const log = async (did: string): Promise<AuditEntry[]> => {
+      const res = await fetch(`${directory.replace(/\/$/, "")}/${did}/log/audit`);
+      if (!res.ok) throw new Error(res.status === 404 ? tId("目录里没有这个身份") : tId("目录回答 {status}", { status: res.status }));
+      return (await res.json()) as AuditEntry[];
+    };
+    const submit = (did: string, op: PlcOperation): Promise<void> => submitOperation(directory, did, op);
+    // The handle this city issued for the person's name, claimed in their DID document by the device that keeps the
+    // recovery key (handle.ts): when it is first read, and again when it changes (a new name).
+    let claimedFor: string | null = null;
+    const claim = (): void => {
+      const p = person.person.getSnapshot();
+      if (!p?.handle || (p.recovery !== "kept" && p.recovery !== "unsaved") || claimedFor === `${p.did} ${p.handle}`) return;
+      claimedFor = `${p.did} ${p.handle}`;
+      const handle = p.handle;
+      void claimHandle({ load, handle: async () => handle, log, submit }).catch(() => {
+        claimedFor = null;
+      });
+    };
+    person.person.subscribe(claim);
     this.recover = recoverModel({
-      log: async (did) => {
-        const res = await fetch(`${directory.replace(/\/$/, "")}/${did}/log/audit`);
-        if (!res.ok) throw new Error(res.status === 404 ? tId("目录里没有这个身份") : tId("目录回答 {status}", { status: res.status }));
-        return (await res.json()) as AuditEntry[];
-      },
-      submit: (did, op) => submitOperation(directory, did, op),
+      log,
+      submit,
       resolveName: async (handle) =>
         handle.includes(".") ? resolveHandle(handle, { fetch: handleFetch, dev }) : ((await ctx.get("garden")?.find(handle)) ?? undefined),
       keep: async (held) => {

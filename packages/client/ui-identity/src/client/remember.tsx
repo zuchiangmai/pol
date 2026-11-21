@@ -14,10 +14,31 @@
 //
 // Nothing on the page can tell whether the person then pressed 保存, so
 // nothing says it was saved; filling it back is what shows it (person.ts
-// confirm). The username is the identity number, the one name of the person
-// that never changes, which the fields that fill the key back carry too.
+// confirm). The username is the person's handle and their DID (username,
+// below), which the fields that fill the key back carry too.
 
 import type { FormEvent, ReactNode } from "react";
+import type { Person } from "../model.ts";
+
+/**
+ * The username the key is filed under in the password manager: the person's handle in this city (or their name),
+ * then their DID — 「logan.zuchiangmai.com · did:zu:…」. Read at a glance; and the DID in it still finds them after a
+ * new name (recover.ts accountOf), as V0.2 filed 「名字 · 账号」 (lib/pm.js entryUser). The DID alone when they have
+ * neither yet.
+ */
+export function username(person: Pick<Person, "did" | "name" | "handle">): string {
+  const shown = person.handle ?? person.name;
+  return shown ? `${shown} · ${person.did}` : person.did;
+}
+
+/**
+ * The person as this site names them, to read: their handle (logan.zuchiangmai.com), else their name's address on
+ * this site (zuchiangmai.com/@logan), else the DID.
+ */
+export function readable(person: Pick<Person, "did" | "name" | "handle">, site: string): string {
+  if (person.handle) return person.handle;
+  return person.name ? `${site}/@${person.name}` : person.did;
+}
 
 type Store = { store(credential: unknown): Promise<unknown> };
 type Ctor = new (data: { id: string; password: string; name?: string }) => unknown;

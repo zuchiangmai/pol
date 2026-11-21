@@ -99,7 +99,7 @@ async function signIn(who: Person, join = true): Promise<void> {
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(who.did)).toBe(true));
 }
 
-async function start(garden: Record<string, number> = {}): Promise<void> {
+async function start(garden: Record<string, number | string> = {}): Promise<void> {
   dir = mkdtempSync(join(tmpdir(), "pol-garden-"));
   const [hostPort, dirPort] = [await freePort(), await freePort()];
   origin = `http://127.0.0.1:${hostPort}`;
@@ -149,6 +149,26 @@ afterEach(async () => {
 
 const NAME = ["garden/name", "site/card", "site/page"] as const;
 const take = (name: string): Promise<unknown> => granted(NAME, (s) => s.write({ type: "garden/name", key: name, to: city, body: {} }));
+
+test("with a domain, a name is the handle <name>.<domain>: the person's space says it, and zu-did answers it", async () => {
+  await start({ domain: "city.test" });
+  const ada = await person();
+  await signIn(ada);
+  await take("ada");
+  const garden = device.ctx.get("garden");
+  expect(await garden?.mine()).toMatchObject({ name: "ada", handle: "ada.city.test" });
+  expect(host.ctx.get("did")?.handles.get("ada.city.test")).toBe(ada.did);
+});
+
+test("with no domain, a name is no handle: the space says none", async () => {
+  await start();
+  const ada = await person();
+  await signIn(ada);
+  await take("ada");
+  const space = await device.ctx.get("garden")?.mine();
+  expect(space?.name).toBe("ada");
+  expect(space?.handle).toBeUndefined();
+});
 
 test("a resident takes a name; the host answers for it and refuses it to anyone else", async () => {
   await start();

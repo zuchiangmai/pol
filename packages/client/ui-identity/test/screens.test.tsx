@@ -35,6 +35,7 @@ const { GivePage, LinkPage } = await import("../src/client/give.tsx");
 const { LoginPage } = await import("../src/client/login.tsx");
 const { MeSheet } = await import("../src/client/me.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
+const { VerifyCard } = await import("../src/client/verify.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
 
 /** What the pages asked of the city's row's factories, in order: each one's name and props. */
@@ -52,10 +53,17 @@ const flush = async (n = 10): Promise<void> => {
 };
 const never = <T,>(): Promise<T> => new Promise<T>(() => {});
 
-const personOf = (held: typeof data.UNSAVED | undefined, name: string | null = data.NAME, due = false): Person | undefined =>
+const personOf = (
+  held: typeof data.UNSAVED | undefined,
+  name: string | null = data.NAME,
+  due = false,
+  handle: string | null = null,
+): Person | undefined =>
   held && {
     did: held.did,
     name,
+    handle,
+    snooze: true,
     publicKey: data.PUBLIC_KEY,
     recovery: held.rotation ? (held.saved === undefined ? "unsaved" : "kept") : held.saved !== undefined ? "saved" : "elsewhere",
     due,
@@ -275,10 +283,23 @@ const card = (person = personOf(data.UNSAVED)): ReactNode => (
     usePerson={hookOf(person)}
     recoveryKey={() => data.KEY}
     confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
-    later={async () => {}}
     t={t}
   />
 );
+const verify = (person = personOf(data.KEPT, data.NAME, true, data.HANDLE)): ReactNode => (
+  <VerifyCard
+    {...kit("shell.home")}
+    words={words}
+    usePerson={hookOf(person)}
+    recoveryKey={() => data.KEY}
+    confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
+    later={async () => {}}
+    copy={async () => true}
+    site="city.test"
+    t={t}
+  />
+);
+const verifyBox = (box: HTMLElement): string => box.querySelector(".verify-card")?.outerHTML ?? "";
 const cardBox = (box: HTMLElement): string => box.querySelector(".save-remind")?.outerHTML ?? "";
 
 // ---- 设置's 身份
@@ -420,9 +441,21 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       },
       cardBox,
     ),
-  // Saved and kept here, and due: 确认恢复密钥 from the password manager, or 稍后.
-  "card-confirm": () => draw(card(personOf(data.KEPT, data.NAME, true)), undefined, cardBox),
-  "card-confirm-lost": () => draw(card(personOf(data.KEPT, data.NAME, true)), (box) => press(box, "未找到恢复密钥？"), cardBox),
+  // Saved and kept here, and due: 验证你的恢复密钥, after Signal's (verify.tsx).
+  verify: () => draw(verify(), undefined, verifyBox),
+  "verify-named": () => draw(verify(personOf(data.KEPT, data.NAME, true)), undefined, verifyBox),
+  "verify-sheet": () => draw(verify(), (box) => press(box, "验证"), sheet),
+  "verify-sheet-named": () => draw(verify(personOf(data.KEPT, data.NAME, true)), (box) => press(box, "验证"), sheet),
+  "verify-lost": () =>
+    draw(
+      verify(),
+      async (box) => {
+        press(box, "验证");
+        await flush();
+        press(document.body, "忘记密钥？");
+      },
+      sheet,
+    ),
   // 设置里的「身份」
   "section-kept": () => draw(section(personOf(data.KEPT)), undefined, inner),
   "section-kept-due": () => draw(section(personOf(data.KEPT, data.NAME, true)), undefined, inner),

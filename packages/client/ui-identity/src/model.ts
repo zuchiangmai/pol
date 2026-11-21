@@ -31,11 +31,15 @@ export interface Person {
   readonly did: string;
   /** Their name in the city (garden); null when they have none or it cannot be read now. */
   readonly name: string | null;
+  /** Their handle in the city (<name>.<domain>, specs/map.md), when the city issues handles; else null. */
+  readonly handle: string | null;
   /** The signing key's public half, as a multikey. */
   readonly publicKey: string;
   readonly recovery: RecoveryState;
   /** Kept here and time to fill it back once, to show it is still where it was saved (recovery.ts nextCheck). */
   readonly due: boolean;
+  /** Whether 稍后再说 is still theirs this time: once, for a week (Signal's VerifyBackupKeyReminderSchedule). */
+  readonly snooze: boolean;
 }
 
 /** Whether a handle can be taken: its form is not one, someone else holds it, it is free; the city cannot be asked. */

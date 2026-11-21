@@ -89,7 +89,7 @@ for unit in $V02_UNITS; do sudo systemctl cat "$unit" >/dev/null || { echo "no u
 sudo systemctl disable --now --quiet pol
 # Its relay holds 127.0.0.1:3340, where V0.2's iroh-relay.service listens.
 if sudo systemctl cat pol-iroh-relay >/dev/null 2>&1; then sudo systemctl disable --now --quiet pol-iroh-relay; fi
-sudo rm -f /etc/nginx/sites-enabled/pol
+sudo rm -f /etc/nginx/sites-enabled/pol /etc/nginx/sites-enabled/pol-handles
 sudo nginx -t
 sudo systemctl reload nginx
 # V0.2 on port 8000 again, on its own data, as it was at the switch.

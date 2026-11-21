@@ -42,6 +42,7 @@ import { type RecoverFace, RecoverPage } from "./recover.tsx";
 import { registerWhenMissing } from "./registerer.ts";
 import { HOME, SaveCard, type SaveCardFace } from "./save-card.tsx";
 import { IdentitySection, type SectionFace, type SectionProps } from "./section.tsx";
+import { VerifyCard, type VerifyFace } from "./verify.tsx";
 
 export const name = "ui-identity";
 export const Config = Identity.Config;
@@ -344,15 +345,22 @@ function register(ctx: Context): void {
     ctx.slots.register({ name: "shell.overlay", id: "identity.me", locale, inject: () => meFace }, MeSheet),
   );
   // The card over the desktop: the desktop leaves it to this row (ui-desk).
-  const card: SaveCardFace = {
+  const card: SaveCardFace = { hooks: { person: person.person }, recoveryKey: person.recoveryKey, confirm: person.confirm, words };
+  ctx.slots.inject("shell.overlay", () =>
+    ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card }, SaveCard),
+  );
+  // Now and then, on the device that keeps the key: 验证你的恢复密钥 (verify.tsx).
+  const verifyFace: VerifyFace = {
     hooks: { person: person.person },
     recoveryKey: person.recoveryKey,
     confirm: person.confirm,
     later: person.later,
+    copy,
+    site: new URL(host).host,
     words,
   };
   ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card }, SaveCard),
+    ctx.slots.register({ name: "shell.overlay", id: "identity.verify", locale, inject: () => verifyFace }, VerifyCard),
   );
   askWhenNeeded(ctx, words);
   ctx.inject(["registration"], (inner) => registerWhenMissing(inner, words));

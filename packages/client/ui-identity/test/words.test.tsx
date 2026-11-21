@@ -23,6 +23,7 @@ vi.hoisted(() => {
 });
 
 const { SaveCard } = await import("../src/client/save-card.tsx");
+const { VerifyCard } = await import("../src/client/verify.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { GivePage } = await import("../src/client/give.tsx");
 const { MeSheet } = await import("../src/client/me.tsx");
@@ -42,7 +43,15 @@ const words = {
   health: domain("health"),
   "pol-shell": domain("pol-shell"),
 };
-const person: Person = { did: "did:zu:bc57kuynij5us2z5llvflxqm", name: "lin", publicKey: "z6Mk", recovery: "unsaved", due: false };
+const person: Person = {
+  did: "did:zu:bc57kuynij5us2z5llvflxqm",
+  name: "lin",
+  publicKey: "z6Mk",
+  recovery: "unsaved",
+  due: false,
+  handle: null,
+  snooze: true,
+};
 const at = { app: null, rest: "", missing: null, path: "/", search: "", hash: "", from: undefined, move: 1, moved: true, y: 0 };
 const chrome = { back: () => {}, words, need: () => {}, useRegistration: hookOf({ state: "registered" as const }) };
 
@@ -63,7 +72,6 @@ test("a person who reads English gets the identity pages in English", async () =
       usePerson={hookOf(person)}
       recoveryKey={() => "p256:key"}
       confirm={async () => "no-match"}
-      later={async () => {}}
       words={words}
       t={t}
     />,
@@ -72,21 +80,23 @@ test("a person who reads English gets the identity pages in English", async () =
   expect(card).toContain("Show");
   expect(card).toContain("I’ve saved it");
   expect(card).toContain("Save to Password Manager");
-  // Saved and kept here, and due: asked to fill it back.
-  const confirming = await draw(
-    <SaveCard
+  // Saved and kept here, and due: 验证你的恢复密钥, then its sheet.
+  const verifying = await draw(
+    <VerifyCard
       {...standardKit({ usePanelInfo: hookOf({ ...at, activePanelId: "shell.home" }) })}
       usePerson={hookOf({ ...person, recovery: "kept" as const, due: true })}
       recoveryKey={() => "p256:key"}
       confirm={async () => "no-match"}
       later={async () => {}}
+      copy={async () => true}
+      site="city.test"
       words={words}
       t={t}
     />,
   );
-  expect(confirming).toContain("Confirm your recovery key");
-  expect(confirming).toContain("Later");
-  expect(confirming).not.toMatch(/\p{Script=Han}/u);
+  expect(verifying).toContain("Verify your recovery key");
+  expect(verifying).toContain("Not now");
+  expect(verifying).not.toMatch(/\p{Script=Han}/u);
 
   const model = recoverModel({ log: async () => [], submit: async () => {}, resolveName: async () => undefined, keep: async () => {} });
   const recover = await draw(<RecoverPage {...standardKit()} {...chrome} sub="" check={model.check} recover={async () => {}} t={t} />);

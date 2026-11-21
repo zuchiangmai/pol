@@ -59,7 +59,7 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 | profile | `dev`（带开发用的目录 `devdir`） | `host`，另插 `garden` 一行（dev profile 里才有） |
 | did:zu 目录 | 机器上的内存目录，页面经 `/directory/` 去 | 正式目录 `<DID_DIRECTORY>`，页面直接去；没有 `/directory/` |
 | DID 方法 | did:zu；`dev: false` | 同左；不收 did:web:localhost，没有 `.localhost` 句柄 |
-| 名字 | `/@名字`，不发句柄 | 同左：`garden.domain` 留空，不发 `<名字>.zuchiangmai.com`（要通配 DNS 和证书，等负责人定） |
+| 名字 | `/@名字`，不发句柄 | 值文件 `HANDLES=on` 时每个名字也是句柄 `<名字>.zuchiangmai.com`（负责人 2026-11-21「做法1」，见下面「句柄」）；空着只有名字 |
 | 城 | 第一次启动自己建（`create: true`） | `create: false`；城只在第一次上线用 `--create-city` 建一次，钥匙在 `/srv/pol-data/city.json` |
 | 准入 | `open`：申请就准入 | `manual`：协调者准入 |
 | 第一位协调者、城名 | 写死在 `layer.json` | 占位 `<FIRST_COORDINATOR_DID>`、`<CITY_NAME>`，由运营者的值文件填（zumind 0141） |
@@ -199,3 +199,17 @@ scripts/rehearse-release.sh
 | `../../scripts/render-layer.ts` | 填占位、出渲染好的层 |
 | `../../scripts/release-smoke.ts` | 冒烟检查 |
 | `../../scripts/rehearse-release.sh` | 演练 |
+
+## 句柄
+
+照 Zu 协议（`specs/map.md`），人在本城可读的身份是句柄 `<名字>.zuchiangmai.com`，协议里写成 `zu://logan.zuchiangmai.com`（负责人 2026-11-21：「我建议做法1来设计」）。`zu://zuchiangmai.com/@logan` 不是协议的写法：`zu://` 后面是人，斜杠后面只接记录类型。
+
+要四样都齐，句柄才算数：
+
+1. **DNS**：`*.zuchiangmai.com` 指到这台机器（Cloudflare 上一条通配记录，和 `zuchiangmai.com` 指向同一处；机器在 exe.dev 上时是 CNAME 到它的 `<vm>.exe.xyz`）。
+2. **证书**：前端给 `*.zuchiangmai.com` 也签证书。exe.dev：`ssh exe.dev domain add --wildcard <vm> zuchiangmai.com`（要有 domain 权限的钥匙）；自己装的 Caddy：通配证书要 DNS 验证（Cloudflare 的 API 令牌），`Caddyfile` 里加 `*.zuchiangmai.com` 一段，和 `zuchiangmai.com` 一样转给 `127.0.0.1:8000`。
+3. **值文件** `HANDLES=on`：`render-layer.ts` 把 `garden` 一行的 `domain` 填成网站的主机名，主机每收下一个名字就记下句柄、在 `/.well-known/zu-did` 答这个人的 DID；`deploy.sh` 把 `handles.conf` 装成 nginx 的 `pol-handles`：`<名字>.zuchiangmai.com` 只答 `zu-did`，别的路径转到 `https://zuchiangmai.com/@<名字>`，页面和钥匙始终只在一个源下。
+4. **本人的 DID 文档**：建这个身份、留着恢复密钥的那台设备，看到城给的句柄，就在目录里签一条更新，把 `zu://<名字>.zuchiangmai.com` 放在 `alsoKnownAs` 第一位（`packages/client/ui-identity` 的 `handle.ts`）；改了名字再签一次，别的城的句柄留在后面。没有恢复密钥的设备签不了，等那台设备下次打开。
+
+前三样是运营者的事，先做 1、2，确认 `https://test.zuchiangmai.com/.well-known/zu-did` 能到这台机器（答 404 就对了），再打开 3。没有打开时，页面上写名字在本站的地址（`zuchiangmai.com/@logan`），密码管理器那一条照样是「名字 · DID」。
+

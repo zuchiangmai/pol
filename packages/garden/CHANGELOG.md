@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.17 — 2026-11-21
+
+- 本人的空间（`/.well-known/pol-garden/of/<DID>`、设备的 `mine()`）在城发句柄时多给 `handle`：`<名字>.<domain>`。
+
 ## 0.1.16 — 2026-11-21
 
 - 居民的页回本城的链接（`a.back`）的样式搬进这个包（`src/client/person.css`，层 `parts`，样子不变）；原来在 `@pol/ui` 的 `pages/pages.css`。

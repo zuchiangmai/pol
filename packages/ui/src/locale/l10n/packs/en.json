@@ -5261,7 +5261,19 @@
   "0jz1b09cas4": "Once it’s saved, you can fill it in from your password manager to check it.",
   "1hjlx8351xk": "Once it’s saved, fill it in from your password manager to check it.",
   "134ukgfqeat": "Check your recovery key",
-  "1e9kbfpmulm": "Check your recovery key before you sign out: this device won’t keep it after you do"
+  "1e9kbfpmulm": "Check your recovery key before you sign out: this device won’t keep it after you do",
+  "0c13gq1u3z6": "Verify your recovery key",
+  "0dah6nz6423": "We’ll occasionally ask you to verify your key to make sure you can still find it.",
+  "1eq1oxrwsy8": "Not now",
+  "1yzfjuv0cq7": "Verify",
+  "2a3kbcca7wb": "Fill it in from your password manager, or paste it.",
+  "24nb41i56pr": "Incorrect recovery key",
+  "28drgfqhr9t": "Forgot key?",
+  "07y095awp8y": "This device still has a copy",
+  "0u6qrz12h7h": "Save it to your password manager now. If you change or lose your device, it’s the only way back to your identity.",
+  "2g7d8fitxzp": "Saved — verify now",
+  "1chlv2gq7i5": "Recovery key correct. Keep your key safe.",
+  "0uzgvgx6aiu": "We’ll ask you again in a week."
  },
  "pol-passport": {
   "0zf750b83uw": "This code has expired.",

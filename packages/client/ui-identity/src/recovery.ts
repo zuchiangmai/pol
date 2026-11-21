@@ -69,9 +69,12 @@ export const CHECK_FRESH = 10 * 60_000;
 export const CHECK_FIRST = "退出前请先核对一次恢复密钥：退出后本机不再留着它";
 
 const DAY = 86_400_000;
-/** V0.2's rhythm (save-remind.tsx, #492): two weeks after it was saved, then every half year; 稍后 waits a week. */
+/**
+ * Signal's VerifyBackupKeyReminderSchedule (Signal-Android, "1 reminder within 14 days of creation, every 6 months
+ * after that; allow snooze only once, for a week"), which is V0.2's rhythm too (save-remind.tsx, #492).
+ */
 export const FIRST_CHECK = 14 * DAY;
-export const CHECK_EVERY = 182 * DAY;
+export const CHECK_EVERY = 183 * DAY;
 export const LATER = 7 * DAY;
 
 /**

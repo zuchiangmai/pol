@@ -99,6 +99,8 @@ export const Config = fields<Config>({
 export interface Space {
   readonly did: string;
   readonly name: string | null;
+  /** The handle the name is, <name>.<domain>, when this host issues handles (specs/map.md); absent when it does not. */
+  readonly handle?: string;
   readonly used: number;
   readonly quota: number;
   readonly resident: boolean;
@@ -321,7 +323,16 @@ export function apply(ctx: Context, config: Config): void {
       }
       if (what === "site") return site(rest.split("/").slice(1).map(decodeURIComponent));
       if (what === "of" && (isDid(arg) || oldIdOf(arg) !== undefined)) {
-        const space: Space = { did: arg, name: nameOf(arg) ?? null, used: used(arg), quota: quotaOf(arg), resident: resident(arg) };
+        const name = nameOf(arg) ?? null;
+        const h = name === null ? undefined : handle(name);
+        const space: Space = {
+          did: arg,
+          name,
+          ...(h === undefined ? {} : { handle: h }),
+          used: used(arg),
+          quota: quotaOf(arg),
+          resident: resident(arg),
+        };
         return new Response(JSON.stringify(space), { status: 200, headers: { "content-type": "application/json", ...CORS } });
       }
       return problem(404, "nothing here");

@@ -21,6 +21,7 @@ function device(start: Held | undefined, clock = { now: 1794528000000 }) {
       held = undefined;
     },
     name: async (did) => (did === "did:zu:abc" ? "试用居民" : null),
+    handle: async (did) => (did === "did:zu:abc" ? "shiyong.city.test" : null),
     left: () => void left.push("left"),
     now: () => clock.now,
   });
@@ -33,7 +34,7 @@ const fresh = (): Held => ({
   rotation: { curve: "p256", secret: randomRotationSecret("p256") },
 });
 
-test("the pages are told the identity number, the name, the public key and where the key is, never the signing key", async () => {
+test("the pages are told the identity number, the name, the handle, the public key and where the key is, never the signing key", async () => {
   const start = fresh();
   const { api } = device(start);
   expect(api.person.getSnapshot()).toBeUndefined();
@@ -46,6 +47,8 @@ test("the pages are told the identity number, the name, the public key and where
     publicKey: toMultikey(publicKeyOf(start.secret)),
     recovery: "unsaved",
     due: false,
+    handle: "shiyong.city.test",
+    snooze: true,
   });
   // The signing key in none of its usual spellings (its first byte alone, as the test once checked, is a number that
   // the public key's text often holds by chance).
@@ -82,7 +85,7 @@ test("while the key is only here it is unsaved and can be read; filled back, it 
   expect(api.recoveryKey()).toBe(recoveryText(rotation));
 });
 
-test("a kept key is asked for again two weeks after it was saved, then every half year; 稍后 waits a week", async () => {
+test("a kept key is asked for again two weeks after it was saved, then every half year; 稍后再说 waits a week, once", async () => {
   const DAY = 86_400_000;
   const start = fresh();
   const rotation = start.rotation as NonNullable<Held["rotation"]>;
@@ -97,18 +100,21 @@ test("a kept key is asked for again two weeks after it was saved, then every hal
   };
   expect(await due(t0 + 14 * DAY - 1)).toBe(false);
   expect(await due(t0 + 14 * DAY)).toBe(true);
-  // 稍后: not before a week has passed.
+  // 稍后再说: not before a week has passed, and only once.
   await api.later();
-  expect(api.person.getSnapshot()?.due).toBe(false);
+  expect(api.person.getSnapshot()).toMatchObject({ due: false, snooze: false });
+  await api.later();
+  expect(held()?.later).toBe(t0 + 14 * DAY);
   expect(await due(t0 + 21 * DAY - 1)).toBe(false);
   expect(await due(t0 + 21 * DAY)).toBe(true);
   // Filled back: half a year from then, and 稍后 is forgotten.
   expect(await api.confirm(recoveryText(rotation))).toBe("saved");
   expect(held()?.later).toBeUndefined();
+  expect(api.person.getSnapshot()?.snooze).toBe(true);
   expect(held()?.saved).toBe(t0);
   expect(api.person.getSnapshot()).toMatchObject({ recovery: "kept", due: false });
-  expect(await due(t0 + 21 * DAY + 182 * DAY - 1)).toBe(false);
-  expect(await due(t0 + 21 * DAY + 182 * DAY)).toBe(true);
+  expect(await due(t0 + 21 * DAY + 183 * DAY - 1)).toBe(false);
+  expect(await due(t0 + 21 * DAY + 183 * DAY)).toBe(true);
 });
 
 test("a device that dropped its copy before keeps saying so, and is never asked", async () => {

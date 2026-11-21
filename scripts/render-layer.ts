@@ -30,6 +30,10 @@
 // the row off. A copy (--data) is rendered with the intake off: a side port
 // or a dry run never takes events in.
 //
+// Each name is also issued as a handle, <name>.<the site's host>, only when
+// HANDLES is "on" (the `garden` row's `domain`); empty, absent or "off" gives
+// names only.
+//
 // The other flags make a variant of the same layer for one run, and change
 // nothing else:
 //   --create-city    the city's keys are made if missing (`cities.create`), once, on the first release
@@ -171,6 +175,29 @@ function solaPatches(layer: { patches: Patch[] }, values: Map<string, string>): 
   return { ...layer, patches: layer.patches.filter((p) => p.id !== "sola") };
 }
 
+/** The value that issues each name as a handle, <name>.<the site's host> (specs/map.md; owner 2026-11-21, 「做法1」). */
+const HANDLES = "HANDLES";
+
+/**
+ * With HANDLES "on", the `garden` row issues handles under the site's host (its `domain`); empty, absent or "off"
+ * leaves names only. Refuses any other value. The handles answer only once the site's DNS and certificate cover
+ * *.<host> and nginx has handles.conf (README.md 「句柄」): deploy.sh installs it with the same value.
+ */
+function handlePatches(layer: { patches: Patch[] }, values: Map<string, string>): { patches: Patch[] } {
+  const value = values.get(HANDLES) ?? "";
+  if (value !== "" && value !== "on" && value !== "off") throw new Error(`${HANDLES} is "on", "off" or empty`);
+  const site = values.get("SITE") ?? "https://zuchiangmai.com";
+  const domain = value === "on" ? new URL(site).hostname : "";
+  return {
+    ...layer,
+    patches: layer.patches.map((p) =>
+      p.op === "insert" && p.row?.id === "garden"
+        ? { ...p, row: { ...p.row, config: { ...(p.row.config as Record<string, unknown>), domain } } }
+        : p,
+    ),
+  };
+}
+
 type Patch = { op: string; id?: string; config?: Record<string, unknown>; row?: Record<string, unknown> };
 
 /** The config of a row the layer changes, or an error: a variant only adjusts rows the layer already sets. */
@@ -210,7 +237,10 @@ function main(): void {
   const missing = new Set<string>();
   const values = readValues(valuesFile);
   if (flags.site !== undefined) values.set("SITE", flags.site);
-  const layer = solaPatches(importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values), values);
+  const layer = handlePatches(
+    solaPatches(importPatches(JSON.parse(readFileSync(layerFile, "utf8")) as { patches: Patch[] }, values), values),
+    values,
+  );
   let out = render(layer, values, flags.local === true, missing) as {
     source: string;
     patches: Patch[];

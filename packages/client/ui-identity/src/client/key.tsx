@@ -16,7 +16,7 @@ import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } fro
 import type { Person, RecoveryCheck } from "../model.ts";
 import { NO_MATCH } from "../recovery.ts";
 import { type Chrome, IdentityPage } from "./page.tsx";
-import { KeyForm } from "./remember.tsx";
+import { KeyForm, username } from "./remember.tsx";
 
 export interface KeyFace extends Chrome {
   readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> };
@@ -82,8 +82,8 @@ function Credential({ account, password }: { readonly account: string; readonly 
 function Flow(props: KeyProps): ReactNode {
   const { recoveryKey, done, usePerson, t } = props;
   const [step, setStep] = useState<Step>("learn");
-  // The password manager files the key under the DID, the one name of the person that never changes.
-  const account = usePerson((p) => p?.did ?? "");
+  // The password manager files the key under the handle and the DID (remember.tsx username).
+  const account = usePerson((p) => (p ? username(p) : ""));
   const record = (): void => {
     if (recoveryKey() === undefined) done();
     else setStep("record");

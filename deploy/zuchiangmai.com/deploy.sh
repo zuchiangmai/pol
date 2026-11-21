@@ -135,6 +135,14 @@ IROH_RELAY_BIN=$(value IROH_RELAY_BIN)
 SITE=$(value SITE)
 SITE=${SITE:-https://zuchiangmai.com}
 [[ "$SITE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE must be an origin (scheme, host, port)"
+# Each name also a handle, <name>.<the site's host> (README.md 「句柄」): "on", or empty / "off" for names only.
+HANDLES=$(value HANDLES)
+[ -z "$HANDLES" ] || [ "$HANDLES" = on ] || [ "$HANDLES" = off ] || die "HANDLES is on, off or empty"
+HANDLE_DOMAIN=
+if [ "$HANDLES" = on ]; then
+  HANDLE_DOMAIN=${SITE#*://}
+  HANDLE_DOMAIN=${HANDLE_DOMAIN%%:*}
+fi
 [[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
 [[ "$SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SERVICE_USER is missing or not a user name"
 [[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
@@ -174,6 +182,7 @@ done
 # The values a step on the machine reads, quoted for the remote shell.
 remote_env=(
   "RELEASE=$(printf %q "$release")"
+  "HANDLE_DOMAIN=$(printf %q "$HANDLE_DOMAIN")"
   "SERVICE_USER=$(printf %q "$SERVICE_USER")"
   "DID_DIRECTORY=$(printf %q "$DID_DIRECTORY")"
   "NODE_VERSION=$(printf %q "$NODE_VERSION")"
@@ -497,6 +506,14 @@ sudo systemctl enable --quiet pol-iroh-relay
 sudo systemctl restart pol-iroh-relay
 sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx.conf" /etc/nginx/sites-available/pol
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
+# The handles' server (handles.conf), with HANDLES=on; without it, none.
+if [ -n "$HANDLE_DOMAIN" ]; then
+  sed -e "s/__DOMAIN_RE__/$(printf %s "$HANDLE_DOMAIN" | sed 's/\./\\\\./g')/g" -e "s/__DOMAIN__/$HANDLE_DOMAIN/g" \
+    "$RELEASE/deploy/zuchiangmai.com/handles.conf" | sudo tee /etc/nginx/sites-available/pol-handles >/dev/null
+  sudo ln -sfn /etc/nginx/sites-available/pol-handles /etc/nginx/sites-enabled/pol-handles
+else
+  sudo rm -f /etc/nginx/sites-enabled/pol-handles
+fi
 sudo nginx -t
 sudo systemctl reload nginx
 for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4100/.well-known/zu-svc 2>/dev/null && break; sleep 1; done

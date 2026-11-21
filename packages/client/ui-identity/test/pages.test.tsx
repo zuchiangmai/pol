@@ -27,6 +27,7 @@ vi.hoisted(() => {
 
 const { KeyPage } = await import("../src/client/key.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
+const { VerifyCard } = await import("../src/client/verify.tsx");
 const { CreatePage } = await import("../src/client/create.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
@@ -34,7 +35,7 @@ const { IdentitySection } = await import("../src/client/section.tsx");
 const t = domain("pol-identity");
 const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
 const KEY = recoveryText({ curve: "p256", secret: randomRotationSecret("p256") });
-const unsaved: Person = { did: DID, name: "lin", publicKey: "z6Mk", recovery: "unsaved", due: false };
+const unsaved: Person = { did: DID, name: "lin", handle: null, publicKey: "z6Mk", recovery: "unsaved", due: false, snooze: true };
 /** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
 const words = {
   kernel: domain("kernel"),
@@ -154,12 +155,12 @@ test("保存恢复密钥: what it is, then the key under the person's DID, then 
   expect(box.textContent).not.toContain(KEY);
   await press(box, "查看恢复密钥");
   expect(box.querySelector(".id-key")?.textContent).toBe(KEY);
-  expect(box.textContent).toContain(`账号 ${DID}`);
+  expect(box.textContent).toContain(`账号 lin · ${DID}`);
   // What a password manager saves from: the DID and the key, in fields it reads (not read-only). Safari has no way to
   // be asked: the form really goes, to about:blank in its own hidden frame, so the page stays; then the next step,
   // and nothing says it was saved.
   const form = box.querySelector("form") as HTMLFormElement;
-  expect((form.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(DID);
+  expect((form.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin · ${DID}`);
   const pw = form.querySelector('input[type="password"][autocomplete="new-password"]') as HTMLInputElement;
   expect(pw.value).toBe(KEY);
   expect(pw.readOnly).toBe(false);
@@ -210,7 +211,7 @@ test("保存到密码管理器 in Chrome asks the browser outright to keep the k
     sent = !(await send(box.querySelector("form") as HTMLFormElement));
     expect(box.textContent).toContain("确认你的恢复密钥");
   });
-  expect(asked).toEqual([{ id: DID, password: KEY }]);
+  expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY }]);
   expect(sent).toBe(false);
 });
 
@@ -245,7 +246,6 @@ const card = (device: ReturnType<typeof keeping>, page = "shell.home", person: P
       usePerson={hookOf(person)}
       recoveryKey={device.recoveryKey}
       confirm={device.confirm}
-      later={device.putOff}
       t={t}
     />
   );
@@ -254,7 +254,7 @@ const card = (device: ReturnType<typeof keeping>, page = "shell.home", person: P
 test("the card over the desktop: 我已保存 counts the key saved only when it is typed back whole; not on another page, not once saved", async () => {
   expect((await draw(card(keeping(), "shell.notes"))).querySelector(".save-remind")).toBeNull();
   expect((await draw(card(keeping(), "shell.home", { ...unsaved, recovery: "saved" }))).querySelector(".save-remind")).toBeNull();
-  expect((await draw(card(keeping(), "shell.home", { ...unsaved, recovery: "kept" }))).querySelector(".save-remind")).toBeNull();
+  expect((await draw(card(keeping(), "shell.home", { ...unsaved, recovery: "kept", due: true }))).querySelector(".save-remind")).toBeNull();
 
   const device = keeping();
   const box = await draw(card(device));
@@ -282,41 +282,99 @@ test("the card over the desktop: 我已保存 counts the key saved only when it 
   await press(again, "我已保存");
   await press(again, "未找到恢复密钥？");
   expect(again.textContent).toContain(KEY);
-  expect((again.querySelector("form.id-back") as HTMLFormElement).hidden).toBe(true);
+  expect(again.querySelector("form.id-back")).toBeNull();
   // 存到密码管理器 on the card asks Chrome too, under the DID and the person's name.
   const asked = await inChrome(async () => {
     const box3 = await draw(card(keeping()));
     await send(box3.querySelector("form") as HTMLFormElement);
-    expect((box3.querySelector("form.id-back") as HTMLFormElement).hidden).toBe(false);
+    expect(box3.querySelector("form.id-back")).not.toBeNull();
   });
-  expect(asked).toEqual([{ id: DID, password: KEY, name: "lin" }]);
+  expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY, name: "lin" }]);
 });
 
-test("once saved and kept here, the card comes back when it is due: 确认恢复密钥 from the password manager, or 稍后", async () => {
-  const due: Person = { ...unsaved, recovery: "kept", due: true };
+test("验证你的恢复密钥, after Signal's: the card asks; the sheet says whose key, passes the right key by itself, says a wrong one, and 忘记密钥？ saves the kept copy again", async () => {
+  const due: Person = { ...unsaved, handle: "lin.city.test", recovery: "kept", due: true };
   const device = keeping();
-  const box = await draw(card(device, "shell.home", due));
-  expect(box.textContent).toContain("确认恢复密钥");
-  expect(box.textContent).toContain("从密码管理器填入，确认仍可取用");
+  const toasts: string[] = [];
+  const verify = (person: Person | undefined, page = "shell.home"): ReactNode => {
+    const at = { app: null, rest: "", missing: null, path: "/", search: "", hash: "", from: undefined, move: 1, moved: true, y: 0 };
+    return (
+      <VerifyCard
+        {...standardKit({ toast: (text: string) => void toasts.push(text) })}
+        words={words}
+        usePanelInfo={hookOf({ ...at, activePanelId: page })}
+        usePerson={hookOf(person)}
+        recoveryKey={device.recoveryKey}
+        confirm={device.confirm}
+        later={device.putOff}
+        copy={async () => true}
+        site="city.test"
+        t={t}
+      />
+    );
+  };
+  // Only when it is due, on the desktop, on the device that keeps the key.
+  expect((await draw(verify({ ...due, due: false }))).querySelector(".verify-card")).toBeNull();
+  expect((await draw(verify(due, "shell.notes"))).querySelector(".verify-card")).toBeNull();
+  expect((await draw(verify({ ...unsaved, due: true }))).querySelector(".verify-card")).toBeNull();
+
+  const box = await draw(verify(due));
+  expect(box.querySelector(".verify-card")?.textContent).toBe("验证你的恢复密钥我们偶尔会请你验证一次，确保你还能找到它。稍后再说验证");
   expect(box.textContent).not.toContain(KEY);
-  const form = box.querySelector("form.id-back") as HTMLFormElement;
-  expect(form.hidden).toBe(false);
-  // The field a password manager fills: the DID as the username, the key as the password.
-  expect((form.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(DID);
-  fill(box, 'input[autocomplete="current-password"]', KEY.slice(-6));
-  await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await press(box, "稍后再说");
+  expect(device.later()).toBe(1);
+  expect(toasts).toEqual(["我们会在一周后再问你。"]);
+  // 稍后再说 once: the next time it asks, 验证 alone.
+  const again = await draw(verify({ ...due, snooze: false }));
+  expect([...again.querySelectorAll(".verify-card button")].map((b) => b.textContent)).toEqual(["验证"]);
+
+  await press(box, "验证");
+  const sheet = document.querySelector(".verify-sheet") as HTMLElement;
+  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("输入你的恢复密钥");
+  expect(sheet.textContent).toContain("从密码管理器填入，或者粘贴。");
+  // Whose key: the handle in this city, as the Zu protocol writes it.
+  expect(sheet.querySelector(".verify-who")?.textContent).toBe("lin.city.testzu://lin.city.test");
+  // What the password manager matches by: the handle and the DID.
+  expect((sheet.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin.city.test · ${DID}`);
+  const field = sheet.querySelector('input[autocomplete="current-password"]') as HTMLInputElement;
+  const type = async (text: string): Promise<void> => {
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      set?.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+  };
+  // Part of it says nothing yet; a wrong one, whole, is said; 验证 on an empty field asks for it.
+  await type(KEY.slice(0, 10));
+  expect(sheet.querySelector(".verify-said")?.textContent).toBe("");
+  await type(`${KEY.slice(0, -1)}x`);
+  expect(sheet.querySelector(".verify-said")?.textContent).toBe("恢复密钥不正确");
+  expect(device.saved()).toBe(0);
+
+  // 忘记密钥？: the copy kept here, and the way to save it again; then back to fill it in.
+  await act(async () => [...sheet.querySelectorAll("button")].find((b) => b.textContent === "忘记密钥？")?.click());
   await flush();
-  expect(box.textContent).toContain("恢复密钥不匹配");
-  fill(box, 'input[autocomplete="current-password"]', KEY);
-  await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  const lost = document.querySelector(".verify-sheet") as HTMLElement;
+  expect(lost.querySelector(".ui-sheet-title")?.textContent).toBe("这台设备上还有一份");
+  expect(lost.querySelector(".verify-key")?.textContent).toBe(KEY);
+  const asked = await inChrome(async () => {
+    await send(lost.querySelector("form") as HTMLFormElement);
+  });
+  expect(asked).toEqual([{ id: `lin.city.test · ${DID}`, password: KEY, name: "lin" }]);
+  const back = document.querySelector(".verify-sheet") as HTMLElement;
+  expect(back.querySelector(".ui-sheet-title")?.textContent).toBe("输入你的恢复密钥");
+
+  // The whole key, pasted or filled in: it passes by itself, and the sheet goes.
+  const right = back.querySelector('input[autocomplete="current-password"]') as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(right, KEY);
+    right.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   await flush();
   expect(device.saved()).toBe(1);
-  await press(box, "稍后");
-  expect(device.later()).toBe(1);
-  // 未找到恢复密钥？ shows the key kept here, and the way to save it again.
-  await press(box, "未找到恢复密钥？");
-  expect(box.textContent).toContain(KEY);
-  expect([...box.querySelectorAll("button")].map((b) => b.textContent)).toContain("存到密码管理器");
+  expect(toasts.at(-1)).toBe("恢复密钥正确。请妥善保管。");
+  expect(document.querySelector(".verify-sheet")).toBeNull();
 });
 
 test("新建身份 asks the city whether the handle is free, makes it only then, and says why it was not made", async () => {
@@ -484,7 +542,7 @@ test("设置's 恢复密钥 on the device that keeps it: 已保存, shown and sa
   const asked = await inChrome(async () => {
     await send(key.querySelector("form") as HTMLFormElement);
   });
-  expect(asked).toEqual([{ id: DID, password: KEY, name: "lin" }]);
+  expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY, name: "lin" }]);
   expect(went).toEqual(["/settings/hall/me/key/check"]);
   // The check is open to a kept key too.
   const check = await draw(page("key/check"));

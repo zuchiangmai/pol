@@ -19,6 +19,8 @@ export interface PersonEnv {
   readonly forget: () => Promise<void>;
   /** The person's name in the city; null when they have none or it cannot be read. */
   readonly name: (did: string) => Promise<string | null>;
+  /** Their handle in the city, when it issues handles; null when it does not or it cannot be read. */
+  readonly handle?: (did: string) => Promise<string | null>;
   /** After signing out. */
   readonly left: () => void;
   readonly now?: () => number;
@@ -38,7 +40,7 @@ export interface PersonModel {
    * a part of it does not confirm. On a match the key is saved; this device keeps its copy and notes when.
    */
   confirm(typed: string): Promise<RecoveryCheck>;
-  /** 稍后 on being asked to fill the key back: asked again a week from now. */
+  /** 稍后再说 on being asked to fill the key back: asked again a week from now, and only once until it is filled back. */
   later(): Promise<void>;
   /** Why signing out is refused now; undefined when it is not. */
   signOutRefusal(): string | undefined;
@@ -55,7 +57,7 @@ export function personModel(env: PersonEnv): PersonModel {
   const person: Cell<Person | undefined> = cell<Person | undefined>(undefined);
 
   /** The person as the pages show them, the same object while nothing they show changed. */
-  const show = (next: Held | undefined, name: string | null): void => {
+  const show = (next: Held | undefined, name: string | null, handle: string | null): void => {
     const was = person.getSnapshot();
     if (!next) {
       person.set(undefined);
@@ -64,22 +66,36 @@ export function personModel(env: PersonEnv): PersonModel {
     const recovery = stateOf(next);
     const at = nextCheck(next);
     const due = at !== undefined && now() >= at;
-    if (was && was.did === next.did && was.name === name && was.recovery === recovery && was.due === due) return;
+    const snooze = next.later === undefined;
+    if (
+      was &&
+      was.did === next.did &&
+      was.name === name &&
+      was.handle === handle &&
+      was.recovery === recovery &&
+      was.due === due &&
+      was.snooze === snooze
+    )
+      return;
     const publicKey = was?.did === next.did ? was.publicKey : toMultikey(publicKeyOf(next.secret));
-    person.set({ did: next.did, name, publicKey, recovery, due });
+    person.set({ did: next.did, name, handle, publicKey, recovery, due, snooze });
   };
 
   /** The keys as they are now; what the name is comes after (`named`). */
   const keys = async (): Promise<string | undefined> => {
     held = await env.load();
     const was = person.getSnapshot();
-    show(held, was?.did === held?.did ? (was?.name ?? null) : null);
+    const same = was?.did === held?.did;
+    show(held, same ? (was?.name ?? null) : null, same ? (was?.handle ?? null) : null);
     return held?.did;
   };
   const named = async (did: string | undefined): Promise<void> => {
     if (did === undefined) return;
-    const name = await env.name(did).catch(() => null);
-    if (held?.did === did) show(held, name);
+    const [name, handle] = await Promise.all([
+      env.name(did).catch(() => null),
+      env.handle ? env.handle(did).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (held?.did === did) show(held, name, handle);
   };
   const refresh = async (): Promise<void> => named(await keys());
 
@@ -103,7 +119,7 @@ export function personModel(env: PersonEnv): PersonModel {
     },
     later: async () => {
       const current = await env.load();
-      if (!current?.rotation || current.saved === undefined) return;
+      if (!current?.rotation || current.saved === undefined || current.later !== undefined) return;
       await env.save({ ...current, later: now() });
       void named(await keys());
     },
@@ -114,7 +130,7 @@ export function personModel(env: PersonEnv): PersonModel {
       const refused = await signOut(current, env.forget, now());
       if (refused !== undefined) return refused;
       held = undefined;
-      show(undefined, null);
+      show(undefined, null, null);
       env.left();
       return undefined;
     },
