@@ -33,6 +33,18 @@ pol V0.3 的正式上线文件：一次上线，直接在 https://zuchiangmai.co
 - **发布控制器**：在 `multica-4seas.exe.xyz`，是别人共享给负责人的机器，负责人的平台账号没有它的 shell，停它要找那台机器的主人。照 V0.2 的 `docs/agents/release.md`，它只在有新的 V0.2 发布、而且两台节点都还是上一版时才发布；这台换成 V0.3 以后它会拒绝并告警，不会自己把 V0.2 盖回来。保险起见仍然先停；停不了时，切换前后不要往 V0.2 的 `main` 合并。
 - **值文件的草稿**（要登录核对的两项标了出来）：`PROD_SSH_HOST=sibian-os.exe.xyz`；`SERVICE_USER=exedev`（平台机器的默认用户，**未登录核对**）；`DID_DIRECTORY=https://plc.zuzalu.ink`；`V02_DATA_DIR=/home/exedev/hub-data`（V0.2 的单元文件写的是家目录下的 `hub-data`，**未登录核对**）；`V02_UNITS=site.service iroh-relay.service`；`IROH_RELAY_BIN=/home/exedev/bin/iroh-relay`（V0.2 的 `install.sh` 装在家目录的 `bin/` 下，**未登录核对**；不对也不要紧，`deploy.sh` 会下载）；`FIRST_COORDINATOR_DID` 留空。用这份草稿，`deploy.sh --dry-run --first --create-city` 在 `67b56b1` 上跑通：门禁、全量验证、构建、三份层的渲染都过，机器上的 8 段步骤只打印。
 
+## 2026-11-22 上线记录
+
+负责人 2026-11-22 下令（「预演的升级完成，请你开始升级正式站」），照 RUNBOOK 当天的顺序做；前一刻在演练站用正式站当时的数据完整走过一遍，数字逐项相同。
+
+- 04:16 V0.2 还在跑时拷一份落盘目录到运营者机器外（`~/pol-backups/zuchiangmai-v02-pre-…`）。
+- 04:18–04:20 `deploy.sh --first --create-city`（`4c81a0ed5514`）：城 `did:zu:qhg2xyodgman7majdi4moqzt` 登记进正式目录 `plc.zuzalu.ink`；侧端口冒烟通过；停 V0.2、备份 `/srv/pol-backups/v02-20261122T042014Z`（2466 个文件，核对一致，V0.2 数据没被改动）；切换后冒烟全部 `ok`，iroh-relay 1.3.0 从 V0.2 拷来，V0.2 的两个单元 `inactive`、`disabled`。V0.2 停的时间约一分钟。
+- 04:22 备份再核对一遍、拷到机器外；从备份导出名册：63 名成员，协调者 4、策展人 6、邀请人 16，日历 361 场。
+- 04:23–04:24 `--import-dry-run`：7775 条记录，拒收 0；封存 4827（等于记录数减不公开的），失败 0；文件 963；日历 361；默认应用 archive、curate、embassy、events、live、plaza；城的四把 API 密钥、Social Layer 登录都带过来；预备花园读 9 带 7。
+- 04:24–04:25 `--layer-only` 真的导入，数字和空跑一样。
+- 04:26 `SOLA_INTAKE=on`，`--layer-only`：Social Layer 自动收入打开。
+- 句柄：`HANDLES=on`（`*.zuchiangmai.com` 的 DNS 和 exe.dev 的通配证书 2026-11-22 配好），`logan.zuchiangmai.com` 转到 `/@logan`。城自己的句柄（`cities.handle`）没有配，城的 DID 文档 `alsoKnownAs` 是空的，待定。
+
 ## 机器上的布局
 
 | 路径 | 是什么 | 谁写 |
