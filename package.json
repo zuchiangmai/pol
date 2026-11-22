@@ -16,13 +16,14 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
-    "verify": "npm run check && npm run typecheck && npm run check:entrypoints && npm run check:ui && npm run check:market && npm test",
+    "verify": "npm run check && npm run typecheck && npm run check:entrypoints && npm run check:ui && npm run check:deps && npm run check:market && npm test",
     "pol": "node apps/cli/src/main.ts",
     "dev": "node apps/cli/src/main.ts --profile dev",
     "check:entrypoints": "node scripts/check-entrypoints.ts",
     "build:market": "node scripts/build-market.ts",
     "check:market": "node scripts/check-market.ts",
-    "check:ui": "node scripts/check-ui.ts"
+    "check:ui": "node scripts/check-ui.ts",
+    "check:deps": "node scripts/check-deps.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

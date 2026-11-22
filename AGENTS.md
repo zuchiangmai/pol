@@ -66,6 +66,7 @@ npm run check           # Biome
 npm run check:entrypoints  # 只经 profile 启动：拦住别的启动入口
 npm run check:ui        # 前端的质量标准：按 docs/前端质量标准.md 扫界面代码
 npm run check:market    # 每个工坊应用：打包，在 SES 隔间里求值，交出模型或画出第一页
+npm run check:deps      # 包的依赖：代码 import 的都写进 package.json、写了不用的 npm 包删掉、包之间不成环（--write 自动补写和删掉）
 npm run build:market    # 打包到 market/dist/ 和页面的 /market/
 npm run build -w cordis # 改了 vendor/cordis 的源码以后重编
 npm run build -w @cordisjs/loader
@@ -84,6 +85,7 @@ npm run pol -- --profile dev --dump   # 打印叠好的配置行和每行来自�
 - **共享状态有主人**：挂在服务或实例上。不用模块级缓存、单例、全局 `WeakMap`、`globalThis`。
 - **配置错了当场报错**：能在加载时查出的，加载时报；不悄悄跳过缺的东西。
 - **可调的值进 Config**：部署时会变的选择是校验过的 `Config` 字段；`DEFAULT_*` 常量不算可配置。协议常量和安全规则写死。
+- **依赖写全，不成环**：包的代码 import 的（只引类型的也算），`package.json` 都写；写了、代码不用的 npm 包删掉；包之间不互相引用，绕一圈也不行。`npm run check:deps` 查，`--write` 自动补写和删掉；豁免表 `scripts/check-deps-exempt.json` 只许减。
 - **应用之间不互相引用代码**：行为走服务，界面走插槽，数据走记录；跨包只 `import type`。
 - **真组合测试**：用户看得到的插件，测试要经装载器起一份测试配置；注册表的贡献要测撤销：卸载 fiber，看到注册消失。
 - **插件的导出**：服务包默认导出服务类；函数插件命名导出 `name`、`inject`、`Config`、`apply`，不加默认导出。两种混用时，装载器会丢掉函数插件的 `inject`。

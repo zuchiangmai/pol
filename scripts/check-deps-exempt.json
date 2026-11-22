@@ -1,0 +1,62 @@
+[
+  {
+    "from": "@pol/app-kit",
+    "to": "@pol/device",
+    "rule": "cycle",
+    "why": "环（和下一条是同一个）：内核反过来用应用工具包的 isModel、refusal、Source 和 V0.2 的读法（names.ts）；这几样挪进契约包、名字挪出内核（0171）以后消失"
+  },
+  {
+    "from": "@pol/device",
+    "to": "@pol/app-kit",
+    "rule": "cycle",
+    "why": "环：内核用应用工具包的 isModel（views.ts）、refusal 和 Source（registration.ts）、V0.2 的读法（names.ts）；挪进契约包、名字挪出内核（0171）以后消失"
+  },
+  {
+    "from": "@pol/ui",
+    "to": "@pol/ui-city",
+    "rule": "cycle",
+    "why": "环：@pol/ui 的 dsh.ts 引用 ui-city 的顶栏类型（CityBarProps、CityMarkFace）；改成 @pol/ui 留空的类型表、ui-city 自己往里加（声明合并）以后消失"
+  },
+  {
+    "from": "@pol/ui",
+    "to": "@pol/ui-layout",
+    "rule": "cycle",
+    "why": "环：@pol/ui 引用 ui-layout 的面板类型（dsh.ts）和它的服务类型（service.ts）；同上，改成由 ui-layout 往空表里加"
+  },
+  {
+    "from": "@pol/ui-city",
+    "to": "@pol/ui",
+    "rule": "cycle",
+    "why": "环（和 @pol/ui → @pol/ui-city 是同一个）：ui-city 用 @pol/ui 的类型和语言；@pol/ui 不再引用 ui-city 以后消失"
+  },
+  {
+    "from": "@pol/ui-city",
+    "to": "@pol/ui-layout",
+    "rule": "cycle",
+    "why": "环：ui-city 用 ui-layout/back 的 cameFrom，ui-layout 又引用 ui-city；返回经 ctx.layout 交给 ui-city 以后消失"
+  },
+  {
+    "from": "@pol/ui-layout",
+    "to": "@pol/ui",
+    "rule": "cycle",
+    "why": "环：ui-layout 用 @pol/ui/words 的 domain 和 @pol/ui 的 Source 等类型；语言成自己的包、Source 进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui-layout",
+    "to": "@pol/ui-city",
+    "rule": "cycle",
+    "why": "环：ui-layout 引用 ui-city，ui-city 又引用 ui-layout/back；同上"
+  },
+  {
+    "from": "@pol/ui",
+    "to": "immer",
+    "rule": "unused",
+    "why": "长期例外：dsh 的 dsh-client-store 用它，自己的 package.json 没写，由带 dsh 进来的 @pol/ui 写"
+  },
+  {
+    "from": "@pol/ui",
+    "to": "zustand",
+    "rule": "unused",
+    "why": "长期例外：dsh 的 dsh-client-store 用它，自己的 package.json 没写，由带 dsh 进来的 @pol/ui 写"
+  }
+]
