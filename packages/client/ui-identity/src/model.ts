@@ -38,6 +38,8 @@ export interface Person {
   readonly recovery: RecoveryState;
   /** Kept here and time to fill it back once, to show it is still where it was saved (recovery.ts nextCheck). */
   readonly due: boolean;
+  /** When the key was last shown kept on this device (filled back, pasted or read from the picture); null when never. */
+  readonly checked: number | null;
   /** Whether 稍后再说 is still theirs this time: once, for a week (Signal's VerifyBackupKeyReminderSchedule). */
   readonly snooze: boolean;
 }

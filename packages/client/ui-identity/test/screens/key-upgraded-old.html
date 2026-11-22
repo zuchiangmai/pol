@@ -1,16 +1,41 @@
 <section class="v2page">
 <h1>恢复密钥</h1>
 <div class="body">
-<div class="id-stack">
-<form class="id-stack">
-<h2>确认你的新恢复密钥</h2>
-<p class="muted">从密码管理器填入刚存的那一条（did:zu 开头的账号）。</p>
-<input autocomplete="username" readonly="" tabindex="-1" class="visually-hidden" aria-hidden="true" type="text" value="lin · did:zu:bc57kuynij5us2z5llvflxqm" name="username">
-<input autocomplete="current-password" class="id-field" placeholder="粘贴或输入完整的恢复密钥" spellcheck="false" aria-label="恢复密钥" autocapitalize="off" type="password" name="password">
-<button class="btn" type="button">粘贴</button>
-<p class="id-warn" aria-live="polite">这是原来的恢复密钥，已经不再使用。请填新的那一把（p256 开头）。</p>
+<div class="id-stack kp">
+<h2>确认存好了</h2>
+<p class="muted">从你刚才存的地方取回来。</p>
+<form class="kp-prove">
+<fieldset class="kp-ways" aria-label="保存方式">
+<button type="button" aria-pressed="true" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="5" width="18" height="14" rx="3">
+</rect>
+<circle cx="12" cy="12" r="3">
+</circle>
+<path d="M12 9v-1M12 16v-1M15 12h1M8 12h1">
+</path>
+</svg>密码管理器</button>
+<button type="button" aria-pressed="false" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="4" width="18" height="16" rx="3">
+</rect>
+<circle cx="9" cy="10" r="1.8">
+</circle>
+<path d="M21 16l-5-5-8 9">
+</path>
+</svg>恢复单图片</button>
+</fieldset>
+<input autocomplete="username" readonly="" hidden="" type="text" value="lin · did:zu:bc57kuynij5us2z5llvflxqm" name="username">
+<div class="kp-field">
+<input autocomplete="current-password" placeholder="点这里，从密码管理器填入" aria-label="恢复密钥" spellcheck="false" autocapitalize="off" type="password" name="password">
+<button type="button" class="link">粘贴</button>
+</div>
+<p class="kp-hint">选 did:zu 开头的那一条。</p>
+<p class="id-warn" aria-live="polite">这是原来的恢复密钥，已经不再使用。请用新的那一把（p256 开头）。</p>
+<div class="kp-foot">
 <button class="btn primary" type="submit">确认</button>
-<button class="link" type="button">再次查看密钥</button>
+<button class="btn link" type="button">回去再存一次</button>
+</div>
 </form>
 </div>
 </div>

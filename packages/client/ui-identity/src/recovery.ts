@@ -148,3 +148,18 @@ export async function recover(did: string, key: Rotation, env: RecoverEnv): Prom
   // The person holds the recovery key already: it is not kept on this device.
   return { did, secret };
 }
+
+/** What a 恢复单's QR code holds: the identity and its recovery key, so that one picture is enough to come back. */
+export const SHEET_PREFIX = "zu-recovery:";
+
+/** The text of a 恢复单's QR code: zu-recovery:<DID>#<recovery key as written>. */
+export function sheetText(did: string, key: string): string {
+  return `${SHEET_PREFIX}${did}#${key.replace(/\s+/g, "")}`;
+}
+
+/** A 恢复单's QR code read back: its DID and recovery key; undefined when the text is not one. */
+export function readSheet(text: string): { readonly did: string; readonly key: string } | undefined {
+  const m = /^zu-recovery:(did:[a-z0-9]+:[^#\s]+)#(\S+)$/.exec(text.trim());
+  if (!m || !readRecoveryKey(m[2] as string)) return undefined;
+  return { did: m[1] as string, key: m[2] as string };
+}

@@ -144,3 +144,105 @@ ul.hl-rows.me-out {
   pointer-events: none;
   overflow: hidden;
 }
+
+/* 恢复密钥 (section.tsx RecoveryPage, owner 2026-11-22): where it stands, the key, the two ways side by side. */
+.kp-set {
+  display: grid;
+  gap: 14px;
+}
+.kp-state {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--raised, #fff);
+}
+.kp-state > i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-style: normal;
+  font-weight: 700;
+}
+.kp-state.ok > i {
+  background: color-mix(in srgb, var(--ok) 16%, var(--raised, #fff));
+  color: var(--ok);
+}
+.kp-state.warn > i {
+  background: var(--yellow-bg, #f6ecd2);
+  color: var(--yellow, #946c08);
+}
+.kp-state > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.kp-state b {
+  font-size: 15px;
+}
+.kp-state small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.kp-state > .btn {
+  flex: none;
+}
+.kp-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised, #fff);
+}
+.kp-line .kp-key {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  font-size: 14px;
+}
+.kp-line > span {
+  display: flex;
+  gap: 12px;
+  flex: none;
+}
+.kp-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.kp-way-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--raised, #fff);
+}
+.kp-way-card.main {
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.kp-way-card h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.kp-way-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.kp-acts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 4px;
+}

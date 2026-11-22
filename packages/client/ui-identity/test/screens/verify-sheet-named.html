@@ -1,6 +1,6 @@
 <div role="dialog" id="radix-_r_f_" data-state="open" class="ui-sheet verify-sheet" tabindex="-1" aria-describedby="radix-_r_h_" aria-labelledby="radix-_r_g_" style="pointer-events: auto;">
 <h2 id="radix-_r_g_" class="ui-sheet-title">输入你的恢复密钥</h2>
-<p id="radix-_r_h_" class="ui-sheet-description">从密码管理器填入，或者粘贴。</p>
+<p id="radix-_r_h_" class="ui-sheet-description">从你存的地方取回来：密码管理器，或者恢复单图片。</p>
 <div class="verify-who">
 <svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(174 40% 88%)">
@@ -29,16 +29,42 @@
 <small>city.test/@lin</small>
 </span>
 </div>
-<form class="verify-form" autocomplete="on">
+<div class="kp">
+<form class="kp-prove">
+<fieldset class="kp-ways" aria-label="保存方式">
+<button type="button" aria-pressed="true" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="5" width="18" height="14" rx="3">
+</rect>
+<circle cx="12" cy="12" r="3">
+</circle>
+<path d="M12 9v-1M12 16v-1M15 12h1M8 12h1">
+</path>
+</svg>密码管理器</button>
+<button type="button" aria-pressed="false" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="4" width="18" height="16" rx="3">
+</rect>
+<circle cx="9" cy="10" r="1.8">
+</circle>
+<path d="M21 16l-5-5-8 9">
+</path>
+</svg>恢复单图片</button>
+</fieldset>
 <input autocomplete="username" readonly="" hidden="" type="text" value="lin · did:zu:bc57kuynij5us2z5llvflxqm" name="username">
-<input class="verify-field" autocomplete="current-password" placeholder="恢复密钥" aria-label="恢复密钥" aria-invalid="false" spellcheck="false" autocapitalize="off" type="password" name="password">
-<p class="verify-said" aria-live="polite">
+<div class="kp-field">
+<input autocomplete="current-password" placeholder="点这里，从密码管理器填入" aria-label="恢复密钥" spellcheck="false" autocapitalize="off" type="password" name="password">
+<button type="button" class="link">粘贴</button>
+</div>
+<p class="kp-hint">选 did:zu 开头的那一条。</p>
+<p class="id-warn" aria-live="polite">
 </p>
-<div class="verify-foot">
+<div class="kp-foot">
+<button class="btn primary" type="submit">确认</button>
 <button type="button" data-variant="ghost" class="ui-button">忘记密钥？</button>
-<button type="submit" data-variant="primary" class="ui-button">验证</button>
 </div>
 </form>
+</div>
 <button type="button" class="ui-sheet-close" aria-label="关闭">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
 <path d="M18 6 6 18">

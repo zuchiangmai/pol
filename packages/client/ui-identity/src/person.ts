@@ -67,6 +67,7 @@ export function personModel(env: PersonEnv): PersonModel {
     const at = nextCheck(next);
     const due = at !== undefined && now() >= at;
     const snooze = next.later === undefined;
+    const checked = next.checked ?? next.saved ?? null;
     if (
       was &&
       was.did === next.did &&
@@ -74,11 +75,12 @@ export function personModel(env: PersonEnv): PersonModel {
       was.handle === handle &&
       was.recovery === recovery &&
       was.due === due &&
-      was.snooze === snooze
+      was.snooze === snooze &&
+      was.checked === checked
     )
       return;
     const publicKey = was?.did === next.did ? was.publicKey : toMultikey(publicKeyOf(next.secret));
-    person.set({ did: next.did, name, handle, publicKey, recovery, due, snooze });
+    person.set({ did: next.did, name, handle, publicKey, recovery, due, snooze, checked });
   };
 
   /** The keys as they are now; what the name is comes after (`named`). */

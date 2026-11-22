@@ -18,6 +18,7 @@ import { base64Encode, base64urlEncode, toHex } from "@pol/zu";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { SheetTools } from "../src/client/keeping.tsx";
 import type { Asked, Giving, MakeFailure, NameCheck, Person, Receiving, RecoveryCheck } from "../src/model.ts";
 import { recoverModel } from "../src/recover.ts";
 import * as data from "./screens/data.ts";
@@ -52,6 +53,15 @@ const flush = async (n = 10): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 const never = <T,>(): Promise<T> => new Promise<T>(() => {});
+/** The 恢复单 as the screens draw it: still being made (a picture's URL differs at each drawing), and nothing to read. */
+const sheetTools: SheetTools = {
+  site: "city.test",
+  make: never,
+  fileName: () => "恢复单.png",
+  canShare: () => false,
+  share: async () => {},
+  read: async () => undefined,
+};
 
 const personOf = (
   held: typeof data.UNSAVED | undefined,
@@ -64,6 +74,7 @@ const personOf = (
     name,
     handle,
     snooze: true,
+    checked: held.checked ?? held.saved ?? null,
     publicKey: data.PUBLIC_KEY,
     recovery: held.rotation ? (held.saved === undefined ? "unsaved" : "kept") : held.saved !== undefined ? "saved" : "elsewhere",
     due,
@@ -190,6 +201,7 @@ function key(over: { copy?: boolean; confirm?: (typed: string) => Promise<Recove
       done={() => {}}
       copy={async () => over.copy ?? true}
       paste={async () => undefined}
+      sheet={sheetTools}
       t={t}
     />
   );
@@ -224,7 +236,7 @@ const compare = (over: Partial<Extract<Receiving, { step: "compare" }>> = {}): R
 
 const recover = recoverModel({ log: never, submit: never, resolveName: never, keep: never });
 function recovering(then: () => Promise<void>, down = false): ReactNode {
-  return <RecoverPage {...kit(null, down)} {...chrome} check={recover.check} recover={then} t={t} />;
+  return <RecoverPage {...kit(null, down)} {...chrome} check={recover.check} recover={then} readSheet={async () => undefined} t={t} />;
 }
 const recoverWith = (account: string, key: string) => (box: HTMLElement) => {
   fill(box, 'input[type="text"]', account);
@@ -278,14 +290,7 @@ const me = (person: Person | undefined, state: RegistrationStatus["state"] = "re
 );
 
 const card = (person = personOf(data.UNSAVED)): ReactNode => (
-  <SaveCard
-    {...kit("shell.home")}
-    words={words}
-    usePerson={hookOf(person)}
-    recoveryKey={() => data.KEY}
-    confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
-    t={t}
-  />
+  <SaveCard {...kit("shell.home")} words={words} usePerson={hookOf(person)} save={() => {}} t={t} />
 );
 const verify = (person = personOf(data.KEPT, data.NAME, true, data.HANDLE)): ReactNode => (
   <VerifyCard
@@ -296,6 +301,8 @@ const verify = (person = personOf(data.KEPT, data.NAME, true, data.HANDLE)): Rea
     confirm={async (typed: string) => (typed.trim() === "" ? "empty" : "no-match")}
     later={async () => {}}
     copy={async () => true}
+    paste={async () => undefined}
+    sheet={sheetTools}
     site="city.test"
     t={t}
   />
@@ -317,6 +324,9 @@ function section(person: Person | undefined, sub = "", refusal?: string, state: 
       signOutRefusal={() => refusal}
       signOut={async () => undefined}
       copy={async () => true}
+      paste={async () => undefined}
+      sheet={sheetTools}
+      words={words}
       garden={() => {}}
       section="me"
       place="pane"
@@ -342,53 +352,68 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "new-offline": () => draw(create({ check: "unknown", down: true }), typed(data.NAME)),
   // 恢复密钥
   "key-learn": () => draw(key()),
-  "key-record": () => draw(key(), (box) => press(box, "查看恢复密钥")),
-  "key-copied": () =>
+  "key-save": () => draw(key(), (box) => press(box, "继续")),
+  "key-save-copied": () =>
     draw(key(), async (box) => {
-      press(box, "查看恢复密钥");
+      press(box, "继续");
       await flush();
-      press(box, "复制到剪贴板");
+      press(box, "复制密钥");
+    }),
+  "key-save-sheet": () =>
+    draw(key(), async (box) => {
+      press(box, "继续");
+      await flush();
+      press(box, "恢复单图片");
     }),
   "key-check": () =>
     draw(key(), async (box) => {
-      press(box, "查看恢复密钥");
+      press(box, "继续");
       await flush();
-      press(box, "下一步");
+      press(box, "复制密钥");
+      await flush();
+      press(box, "我已存好");
     }),
-  "key-check-empty": () =>
+  "key-check-sheet": () =>
     draw(key(), async (box) => {
-      press(box, "查看恢复密钥");
+      press(box, "继续");
       await flush();
-      press(box, "下一步");
+      press(box, "复制密钥");
       await flush();
-      submit(box);
+      press(box, "我已存好");
+      await flush();
+      press(box, "恢复单图片");
     }),
   "key-check-wrong": () =>
     draw(key(), async (box) => {
-      press(box, "查看恢复密钥");
+      press(box, "继续");
       await flush();
-      press(box, "下一步");
+      press(box, "复制密钥");
+      await flush();
+      press(box, "我已存好");
       await flush();
       fill(box, 'input[type="password"][autocomplete="current-password"]', "p256:wrong");
       submit(box);
     }),
-  // 升级后的新恢复密钥：原来的不再使用，提醒保管好
+  // 升级后的新恢复密钥：原来的不再使用
   "key-upgraded": () => draw(key({ upgraded: true })),
-  "key-upgraded-record": () => draw(key({ upgraded: true }), (box) => press(box, "查看新的恢复密钥")),
   "key-upgraded-old": () =>
     draw(key({ upgraded: true }), async (box) => {
-      press(box, "查看新的恢复密钥");
+      press(box, "继续");
       await flush();
-      press(box, "下一步");
+      press(box, "复制密钥");
+      await flush();
+      press(box, "我已存好");
       await flush();
       fill(box, 'input[type="password"][autocomplete="current-password"]', "sibian-key-1:7Kq2abcdefghijkmnopqrstuvwxyz123456789ABCDEFGH");
       submit(box);
     }),
   "key-kept": () =>
     draw(key({ upgraded: true, confirm: async () => "saved" }), async (box) => {
-      press(box, "查看新的恢复密钥");
+      press(box, "继续");
       await flush();
-      press(box, "下一步");
+      press(box, "复制密钥");
+      await flush();
+      press(box, "我已存好");
       await flush();
       fill(box, 'input[type="password"][autocomplete="current-password"]', data.KEY);
       submit(box);
@@ -450,24 +475,21 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "me-unregistered": () => draw(me(personOf(data.SAVED), "unregistered"), undefined, sheet),
   // 保存恢复密钥的卡片
   card: () => draw(card(), undefined, cardBox),
-  "card-shown": () => draw(card(), (box) => press(box, "显示"), cardBox),
-  "card-back": () => draw(card(), (box) => press(box, "我已保存"), cardBox),
-  "card-wrong": () =>
-    draw(
-      card(),
-      async (box) => {
-        press(box, "我已保存");
-        await flush();
-        fill(box, 'input[type="password"]', "abcdef");
-        submit(box);
-      },
-      cardBox,
-    ),
   // Saved and kept here, and due: 验证你的恢复密钥, after Signal's (verify.tsx).
   verify: () => draw(verify(), undefined, verifyBox),
   "verify-named": () => draw(verify(personOf(data.KEPT, data.NAME, true)), undefined, verifyBox),
   "verify-sheet": () => draw(verify(), (box) => press(box, "验证"), sheet),
   "verify-sheet-named": () => draw(verify(personOf(data.KEPT, data.NAME, true)), (box) => press(box, "验证"), sheet),
+  "verify-sheet-picture": () =>
+    draw(
+      verify(),
+      async (box) => {
+        press(box, "验证");
+        await flush();
+        press(document.body, "恢复单图片");
+      },
+      sheet,
+    ),
   "verify-lost": () =>
     draw(
       verify(),
@@ -494,10 +516,12 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "section-refused": () =>
     draw(section(personOf(data.UNSAVED), "", "本机未保存恢复密钥，请勿从本机退出"), (box) => press(box, "从本机退出…"), inner),
   "section-key": () => draw(section(personOf(data.UNSAVED), "key"), undefined, inner),
-  "section-key-shown": () => draw(section(personOf(data.UNSAVED), "key"), (box) => press(box, "显示恢复密钥"), inner),
+  "section-key-shown": () => draw(section(personOf(data.KEPT), "key"), (box) => press(box, "显示"), inner),
+  "section-key-due": () => draw(section(personOf(data.KEPT, data.NAME, true), "key"), undefined, inner),
   "section-key-saved": () => draw(section(personOf(data.SAVED), "key"), undefined, inner),
   "section-key-elsewhere": () => draw(section(personOf(data.ELSEWHERE), "key"), undefined, inner),
   "section-check": () => draw(section(personOf(data.UNSAVED), "key/check"), undefined, inner),
+  "section-check-picture": () => draw(section(personOf(data.KEPT), "key/check"), (box) => press(box, "恢复单图片"), inner),
   "section-check-wrong": () =>
     draw(
       section(personOf(data.UNSAVED), "key/check"),

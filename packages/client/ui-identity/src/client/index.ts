@@ -33,6 +33,7 @@ import type { Asked, IdentityConfig } from "../model.ts";
 import { askWhenNeeded } from "./asker.ts";
 import { type CreateFace, CreatePage } from "./create.tsx";
 import { type GiveFace, GivePage, LinkPage } from "./give.tsx";
+import type { SheetTools } from "./keeping.tsx";
 import { type KeyFace, KeyPage } from "./key.tsx";
 import { type LoginFace, LoginPage } from "./login.tsx";
 import { type MeFace, MeSheet } from "./me.tsx";
@@ -42,6 +43,7 @@ import { type RecoverFace, RecoverPage } from "./recover.tsx";
 import { registerWhenMissing } from "./registerer.ts";
 import { HOME, SaveCard, type SaveCardFace } from "./save-card.tsx";
 import { IdentitySection, type SectionFace, type SectionProps } from "./section.tsx";
+import { canShareSheet, shareSheet, sheetImage } from "./sheet.ts";
 import { VerifyCard, type VerifyFace } from "./verify.tsx";
 
 export const name = "ui-identity";
@@ -280,6 +282,33 @@ function register(ctx: Context): void {
     check: create.check,
     make: create.make,
   };
+  // The 恢复单 (sheet.ts): drawn on this device in the person's words, kept in their photos or files, read back by
+  // V0.2's QR reader (@pol/ui/qr, loaded when a picture is chosen).
+  const site = new URL(host).host;
+  const cityName = (): string =>
+    ((ctx.get("uiCity") as { city?: Source<{ name?: string }> } | undefined)?.city?.getSnapshot().name || appName() || site).trim();
+  const sheet: SheetTools = {
+    site,
+    make: (p, key) =>
+      sheetImage({
+        city: cityName(),
+        site,
+        name: p.handle ?? p.name,
+        did: p.did,
+        key,
+        date: new Date(),
+        words: {
+          title: t("恢复单"),
+          account: t("账号"),
+          key: words.kernel("恢复密钥"),
+          warning: t("换设备时用它找回身份。谁拿到它，谁就能用你的身份。不要发给任何人。"),
+        },
+      }),
+    fileName: (p) => `${t("恢复单")}-${cityName()}-${p.handle ?? p.name ?? p.did.slice(-6)}.png`,
+    canShare: canShareSheet,
+    share: shareSheet,
+    read: async (file) => (await import("@pol/ui/qr")).readImage(file),
+  };
   const keyFace: KeyFace = {
     ...chrome,
     hooks: { person: person.person, ready: ready.key, upgraded: upgradedKey },
@@ -288,6 +317,7 @@ function register(ctx: Context): void {
     done: () => layout.go(after),
     copy,
     paste,
+    sheet,
   };
   const receiveFace: ReceiveFace = { ...chrome, ...net, hooks: { upgradable, ...netHooks } };
   const scanFace: ScanFace = {
@@ -299,7 +329,14 @@ function register(ctx: Context): void {
     copy,
     now: Date.now,
   };
-  const recoverFace: RecoverFace = { ...chrome, ...net, hooks: netHooks, check: recover.check, recover: recover.recover };
+  const recoverFace: RecoverFace = {
+    ...chrome,
+    ...net,
+    hooks: netHooks,
+    check: recover.check,
+    recover: recover.recover,
+    readSheet: sheet.read,
+  };
   const giveFace: GiveFace = {
     ...chrome,
     hooks: { giving: giver.giving, said: giver.said, ready: ready.give },
@@ -348,7 +385,7 @@ function register(ctx: Context): void {
     ctx.slots.register({ name: "shell.overlay", id: "identity.me", locale, inject: () => meFace }, MeSheet),
   );
   // The card over the desktop: the desktop leaves it to this row (ui-desk).
-  const card: SaveCardFace = { hooks: { person: person.person }, recoveryKey: person.recoveryKey, confirm: person.confirm, words };
+  const card: SaveCardFace = { hooks: { person: person.person }, save: () => layout.go("/new/key"), words };
   ctx.slots.inject("shell.overlay", () =>
     ctx.slots.register({ name: "shell.overlay", id: "identity.save", locale, inject: () => card }, SaveCard),
   );
@@ -359,7 +396,9 @@ function register(ctx: Context): void {
     confirm: person.confirm,
     later: person.later,
     copy,
-    site: new URL(host).host,
+    paste,
+    sheet,
+    site,
     words,
   };
   ctx.slots.inject("shell.overlay", () =>
@@ -378,6 +417,9 @@ function register(ctx: Context): void {
     signOutRefusal: person.signOutRefusal,
     signOut: person.signOut,
     copy,
+    paste,
+    sheet,
+    words,
     garden: () => layout.go(layout.addressOf("garden")),
   };
   const slots = ctx.slots as unknown as HallSection;

@@ -1,0 +1,266 @@
+/* The two ways to keep the recovery key and the way to show it was kept (keeping.tsx), on 保存恢复密钥 (key.tsx),
+   设置's 恢复密钥 (section.tsx) and 验证你的恢复密钥 (verify.tsx). The theme's tokens, light and dark. */
+.kp h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.kp-hero {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: color-mix(in srgb, #b0874a 16%, var(--raised, #fff));
+  color: #8a6630;
+}
+.kp-hero svg {
+  width: 30px;
+  height: 30px;
+}
+.kp-ok {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: #fff;
+  font-size: 30px;
+  font-weight: 700;
+}
+.id-tips {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised, #fff);
+}
+.id-tips li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.id-tips li:first-child {
+  border-top: 0;
+}
+.id-tips i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--soft-ink);
+}
+.kp-ways {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.kp-way {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised, #fff);
+  color: var(--muted);
+  font: 600 14px / 1.2 inherit;
+  cursor: pointer;
+}
+.kp-way[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--raised, #fff));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.kp-way:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.kp-card {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 18px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--raised, #fff);
+}
+.kp-key {
+  margin: 0;
+  font: 600 16px / 1.8 var(--mono, ui-monospace, "SF Mono", Menlo, monospace);
+  letter-spacing: 0.04em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.kp-curve {
+  color: #a8844a;
+}
+.kp-copy {
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 20px;
+  background: var(--accent);
+  color: #fff;
+  font: 600 14px / 1 inherit;
+  cursor: pointer;
+}
+.kp-copy.done {
+  background: color-mix(in srgb, var(--ok) 16%, var(--raised, #fff));
+  color: var(--ok);
+}
+.kp-fill {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: kp;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised, #fff);
+}
+.kp-fill li {
+  counter-increment: kp;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  min-width: 0;
+}
+.kp-fill li:first-child {
+  border-top: 0;
+}
+.kp-fill li::before {
+  content: counter(kp);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+.kp-fill span {
+  flex: none;
+}
+.kp-fill code {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.kp-fill em {
+  margin-left: auto;
+  font-style: normal;
+  color: var(--muted);
+}
+.kp-sheet {
+  display: grid;
+  place-items: center;
+  padding: 6px 0;
+}
+.kp-sheet img {
+  width: min(100%, 300px);
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 30px rgb(0 0 0 / 12%);
+}
+.kp-sheet-wait {
+  width: min(100%, 300px);
+  aspect-ratio: 3 / 4;
+  border-radius: 14px;
+  background: var(--soft);
+}
+.kp-prove {
+  display: grid;
+  gap: 10px;
+}
+.kp-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised, #fff);
+}
+.kp-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.kp-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 10px;
+  font: 15px / 1.3 var(--mono, ui-monospace, Menlo, monospace);
+  color: var(--ink);
+  outline: none;
+}
+.kp-hint {
+  margin: 0 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.kp-pick {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 24px 16px;
+  border: 1.5px dashed var(--line);
+  border-radius: 16px;
+  background: var(--raised, #fff);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+.kp-pick svg {
+  margin-bottom: 6px;
+  color: var(--accent);
+}
+.kp-pick b {
+  color: var(--ink);
+  font-size: 15px;
+}
+.kp-pick.small {
+  padding: 12px;
+  margin: 6px 0;
+}
+.kp-foot {
+  display: grid;
+  gap: 6px;
+}
+.kp-foot > .btn {
+  width: 100%;
+}
+.kp-save {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.kp-save[aria-disabled="true"] {
+  opacity: 0.5;
+  pointer-events: none;
+}

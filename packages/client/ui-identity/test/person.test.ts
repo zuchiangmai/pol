@@ -49,6 +49,7 @@ test("the pages are told the identity number, the name, the handle, the public k
     due: false,
     handle: "shiyong.city.test",
     snooze: true,
+    checked: null,
   });
   // The signing key in none of its usual spellings (its first byte alone, as the test once checked, is a number that
   // the public key's text often holds by chance).

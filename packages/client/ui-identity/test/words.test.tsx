@@ -51,6 +51,7 @@ const person: Person = {
   due: false,
   handle: null,
   snooze: true,
+  checked: null,
 };
 const at = { app: null, rest: "", missing: null, path: "/", search: "", hash: "", from: undefined, move: 1, moved: true, y: 0 };
 const chrome = { back: () => {}, words, need: () => {}, useRegistration: hookOf({ state: "registered" as const }) };
@@ -70,16 +71,13 @@ test("a person who reads English gets the identity pages in English", async () =
     <SaveCard
       {...standardKit({ usePanelInfo: hookOf({ ...at, activePanelId: "shell.home" }) })}
       usePerson={hookOf(person)}
-      recoveryKey={() => "p256:key"}
-      confirm={async () => "no-match"}
+      save={() => {}}
       words={words}
       t={t}
     />,
   );
   expect(card).toContain("Save your recovery key");
-  expect(card).toContain("Show");
-  expect(card).toContain("I’ve saved it");
-  expect(card).toContain("Save to Password Manager");
+  expect(card).not.toMatch(/\p{Script=Han}/u);
   // Saved and kept here, and due: 验证你的恢复密钥, then its sheet.
   const verifying = await draw(
     <VerifyCard
@@ -89,6 +87,15 @@ test("a person who reads English gets the identity pages in English", async () =
       confirm={async () => "no-match"}
       later={async () => {}}
       copy={async () => true}
+      paste={async () => undefined}
+      sheet={{
+        site: "city.test",
+        make: async () => new Blob([]),
+        fileName: () => "x.png",
+        canShare: () => false,
+        share: async () => {},
+        read: async () => undefined,
+      }}
       site="city.test"
       words={words}
       t={t}
@@ -99,7 +106,17 @@ test("a person who reads English gets the identity pages in English", async () =
   expect(verifying).not.toMatch(/\p{Script=Han}/u);
 
   const model = recoverModel({ log: async () => [], submit: async () => {}, resolveName: async () => undefined, keep: async () => {} });
-  const recover = await draw(<RecoverPage {...standardKit()} {...chrome} sub="" check={model.check} recover={async () => {}} t={t} />);
+  const recover = await draw(
+    <RecoverPage
+      {...standardKit()}
+      {...chrome}
+      sub=""
+      check={model.check}
+      recover={async () => {}}
+      readSheet={async () => undefined}
+      t={t}
+    />,
+  );
   expect(recover).toContain("Sign in");
   expect(recover).toContain("Recovery key");
   expect(recover).toContain("Handle or identity number");

@@ -1,6 +1,6 @@
-<div role="dialog" id="radix-_r_i_" data-state="open" class="ui-sheet verify-sheet" tabindex="-1" aria-describedby="radix-_r_k_" aria-labelledby="radix-_r_j_" style="pointer-events: auto;">
-<h2 id="radix-_r_j_" class="ui-sheet-title">这台设备上还有一份</h2>
-<p id="radix-_r_k_" class="ui-sheet-description">现在把它存进密码管理器。换设备或设备丢了，只能用它找回身份。</p>
+<div role="dialog" id="radix-_r_l_" data-state="open" class="ui-sheet verify-sheet" tabindex="-1" aria-describedby="radix-_r_n_" aria-labelledby="radix-_r_m_" style="pointer-events: auto;">
+<h2 id="radix-_r_m_" class="ui-sheet-title">这台设备上还有一份</h2>
+<p id="radix-_r_n_" class="ui-sheet-description">现在把它存好。换设备或设备丢了，只能用它找回身份。</p>
 <div class="verify-who">
 <svg class="sigil" viewBox="-1 -1 7 7" width="32" height="32" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(174 40% 88%)">
@@ -29,18 +29,51 @@
 <small>zu://lin.city.test</small>
 </span>
 </div>
-<p class="verify-key">
-<code>p256:CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk</code>
-</p>
-<form class="verify-stack" method="post" action="about:blank" target="pol-key-lincitytestdidzubc57kuynij5us2z5llvflxqm" autocomplete="on">
-<input autocomplete="username" tabindex="-1" class="visually-hidden" aria-hidden="true" type="text" value="lin.city.test · did:zu:bc57kuynij5us2z5llvflxqm" name="username">
-<input autocomplete="new-password" tabindex="-1" class="visually-hidden" aria-hidden="true" type="password" value="p256:CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk" name="password">
-<button type="button" data-variant="ghost" class="ui-button">复制</button>
-<button type="submit" data-variant="primary" class="ui-button">保存到密码管理器</button>
-<button type="button" data-variant="secondary" class="ui-button">存好了，去验证</button>
-<iframe name="pol-key-lincitytestdidzubc57kuynij5us2z5llvflxqm" title="pol-key-lincitytestdidzubc57kuynij5us2z5llvflxqm" hidden="" tabindex="-1">
-</iframe>
-</form>
+<div class="verify-stack kp">
+<fieldset class="kp-ways" aria-label="保存方式">
+<button type="button" aria-pressed="true" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="5" width="18" height="14" rx="3">
+</rect>
+<circle cx="12" cy="12" r="3">
+</circle>
+<path d="M12 9v-1M12 16v-1M15 12h1M8 12h1">
+</path>
+</svg>密码管理器</button>
+<button type="button" aria-pressed="false" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="4" width="18" height="16" rx="3">
+</rect>
+<circle cx="9" cy="10" r="1.8">
+</circle>
+<path d="M21 16l-5-5-8 9">
+</path>
+</svg>恢复单图片</button>
+</fieldset>
+<div class="kp-manager">
+<div class="kp-card">
+<p class="kp-key">
+<span class="kp-curve">p256:</span>CQkJ CQkJ CQkJ CQkJ CQkJ CQkJ CQkJ CQkJ CQkJ CQkJ CQk</p>
+<button type="button" class="kp-copy">复制密钥</button>
+</div>
+<ol class="kp-fill">
+<li>
+<span>网站</span>
+<code>city.test</code>
+</li>
+<li>
+<span>用户名</span>
+<code>lin.city.test · did:zu:bc57kuynij5us2z5llvflxqm</code>
+<button type="button" class="link">复制</button>
+</li>
+<li>
+<span>密码</span>
+<em>粘贴刚才复制的密钥</em>
+</li>
+</ol>
+</div>
+<button type="button" data-variant="primary" class="ui-button">存好了，去验证</button>
+</div>
 <button type="button" class="ui-sheet-close" aria-label="关闭">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true">
 <path d="M18 6 6 18">

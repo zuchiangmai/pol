@@ -16,9 +16,10 @@ import { randomRotationSecret } from "@pol/zu";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { SheetTools } from "../src/client/keeping.tsx";
 import type { Person, RecoveryCheck } from "../src/model.ts";
 import { recoverModel } from "../src/recover.ts";
-import { recoveryText } from "../src/recovery.ts";
+import { recoveryText, sheetText } from "../src/recovery.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
@@ -28,7 +29,6 @@ vi.hoisted(() => {
 const { KeyPage } = await import("../src/client/key.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
 const { VerifyCard } = await import("../src/client/verify.tsx");
-const { SAVE_ASKED } = await import("../src/client/remember.tsx");
 const { CreatePage } = await import("../src/client/create.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
@@ -36,7 +36,16 @@ const { IdentitySection } = await import("../src/client/section.tsx");
 const t = domain("pol-identity");
 const DID = "did:zu:bc57kuynij5us2z5llvflxqm";
 const KEY = recoveryText({ curve: "p256", secret: randomRotationSecret("p256") });
-const unsaved: Person = { did: DID, name: "lin", handle: null, publicKey: "z6Mk", recovery: "unsaved", due: false, snooze: true };
+const unsaved: Person = {
+  did: DID,
+  name: "lin",
+  handle: null,
+  publicKey: "z6Mk",
+  recovery: "unsaved",
+  due: false,
+  snooze: true,
+  checked: null,
+};
 /** V0.2's domains the pages say beside their own, as the row binds them (client/index.ts). */
 const words = {
   kernel: domain("kernel"),
@@ -82,7 +91,7 @@ const fill = (root: ParentNode, selector: string, value: string): void => {
   (root.querySelector(selector) as HTMLInputElement).value = value;
 };
 
-/** A device keeping the key, saved once it is typed back whole (person.ts confirm, without the keys). */
+/** A device keeping the key, shown kept once it is brought back whole (person.ts confirm, without the keys). */
 function keeping() {
   let saved = 0;
   let later = 0;
@@ -103,133 +112,163 @@ function keeping() {
   };
 }
 
-/** Chrome's way to be asked to keep a password (remember.tsx), for as long as `run` takes; what it was asked. */
-async function inChrome(run: () => Promise<void>): Promise<{ id: string; password: string; name?: string }[]> {
-  const asked: { id: string; password: string; name?: string }[] = [];
-  class PasswordCredential {
-    readonly data: { id: string; password: string; name?: string };
-    constructor(data: { id: string; password: string; name?: string }) {
-      this.data = data;
-    }
-  }
-  const store = async (c: PasswordCredential) => void asked.push(c.data);
-  Object.assign(globalThis, { PasswordCredential });
-  Object.defineProperty(navigator, "credentials", { value: { store }, configurable: true });
-  try {
-    await run();
-  } finally {
-    delete (globalThis as { PasswordCredential?: unknown }).PasswordCredential;
-    delete (navigator as { credentials?: unknown }).credentials;
-  }
-  return asked;
+/** The 恢复单, made as a stand-in picture; a chosen picture reads as `read` says (sheet.ts and @pol/ui/qr in the page). */
+function tools(read: (file: Blob) => string | undefined = () => undefined) {
+  const made: string[] = [];
+  const shared: string[] = [];
+  const value: SheetTools = {
+    site: "city.test",
+    make: async (p, key) => {
+      made.push(`${p.did} ${key === KEY}`);
+      return new Blob(["png"], { type: "image/png" });
+    },
+    fileName: (p) => `恢复单-${p.name}.png`,
+    canShare: () => true,
+    share: async (_blob, name) => void shared.push(name),
+    read: async (file) => read(file),
+  };
+  return { value, made, shared };
 }
 
-/** Presses a form's submit button as a person does: whether the page kept the form from being sent. */
-const send = async (form: HTMLFormElement): Promise<boolean> => {
-  const event = new Event("submit", { bubbles: true, cancelable: true });
-  await act(async () => void form.dispatchEvent(event));
-  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 400))));
-  await flush();
-  return event.defaultPrevented;
+const copier = () => {
+  const copied: string[] = [];
+  return {
+    copied,
+    copy: async (text: string) => {
+      copied.push(text);
+      return true;
+    },
+  };
 };
 
-test("保存恢复密钥: what it is, then the key under the person's DID, then the whole key back; only the right key ends it", async () => {
-  const device = keeping();
-  let done = 0;
-  const box = await draw(
+const choose = async (root: ParentNode): Promise<void> => {
+  const input = root.querySelector('input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(input, "files", { value: [new Blob(["picture"], { type: "image/png" })], configurable: true });
+  await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+  await flush();
+};
+
+const keyPage = (
+  over: {
+    device?: ReturnType<typeof keeping>;
+    tools?: SheetTools;
+    copy?: (text: string) => Promise<boolean>;
+    upgraded?: boolean;
+    done?: () => void;
+  } = {},
+): ReactNode => {
+  const device = over.device ?? keeping();
+  return (
     <KeyPage
       {...standardKit()}
       {...chrome}
       sub=""
       usePerson={hookOf(unsaved)}
       useReady={hookOf(true)}
-      useUpgraded={hookOf(false)}
+      useUpgraded={hookOf(over.upgraded ?? false)}
       recoveryKey={device.recoveryKey}
       confirm={device.confirm}
-      done={() => void done++}
-      copy={async () => true}
+      done={over.done ?? (() => {})}
+      copy={over.copy ?? (async () => true)}
       paste={async () => undefined}
+      sheet={over.tools ?? tools().value}
       t={t}
-    />,
+    />
   );
-  // First what losing it means; the key is not on the page yet.
-  expect(box.textContent).toContain("如果密钥丢失，你将无法恢复你的身份。");
-  expect(box.textContent).not.toContain(KEY);
-  await press(box, "查看恢复密钥");
-  expect(box.querySelector(".id-key")?.textContent).toBe(KEY);
-  expect(box.textContent).toContain(`账号 lin · ${DID}`);
-  // What a password manager saves from: the DID and the key, in fields it reads (not read-only). Safari has no way to
-  // be asked: the form really goes, to about:blank in its own hidden frame, so the page stays; then the next step,
-  // and nothing says it was saved.
-  const form = box.querySelector("form") as HTMLFormElement;
-  expect((form.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin · ${DID}`);
-  const pw = form.querySelector('input[type="password"][autocomplete="new-password"]') as HTMLInputElement;
-  expect(pw.value).toBe(KEY);
-  expect(pw.readOnly).toBe(false);
-  expect(form.method).toBe("post");
-  expect(form.getAttribute("action")).toBe("about:blank");
-  expect(form.querySelector(`iframe[name="${form.target}"]`)).not.toBeNull();
-  expect(await send(form)).toBe(false);
-  // It stays, and takes no focus, so the browser's question stays open (Chrome folds it away when the page moves on);
-  // it says what to do, and what to do when no question came. 下一步 goes on.
-  expect(box.textContent).toContain("保存你的恢复密钥");
-  expect(box.querySelector(".id-status")?.textContent).toBe(SAVE_ASKED);
-  expect(box.textContent).not.toContain("已保存到密码管理器");
-  await press(box, "下一步");
-  expect(box.textContent).toContain("确认你的恢复密钥");
+};
 
-  const check = 'input[type="password"][autocomplete="current-password"]';
+test("保存恢复密钥 through the password manager: the two ways side by side, the manager chosen; copied, filed, brought back, kept", async () => {
+  const device = keeping();
+  const { copied, copy } = copier();
+  let done = 0;
+  const box = await draw(keyPage({ device, copy, done: () => void done++ }));
+  expect(box.textContent).toContain("换设备或设备丢失时，只有它能找回你的身份。");
+  expect(box.textContent).not.toContain(KEY);
+  await press(box, "继续");
+  // Two ways, the same size, the password manager first and chosen; nothing says which is better.
+  const ways = [...box.querySelectorAll(".kp-way")];
+  expect(ways.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+    ["密码管理器", "true"],
+    ["恢复单图片", "false"],
+  ]);
+  expect(box.textContent).not.toContain("推荐");
+  // The key, in groups, and how to file it: the site, the username, the key as the password.
+  expect(box.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
+  expect(box.querySelector(".kp-fill")?.textContent).toContain("city.test");
+  expect(box.querySelector(".kp-fill")?.textContent).toContain(`lin · ${DID}`);
+  // 我已存好 only once the key was copied.
+  const next = () => [...box.querySelectorAll("button")].find((b) => b.textContent === "我已存好") as HTMLButtonElement;
+  expect(next().disabled).toBe(true);
+  await press(box, "复制密钥");
+  expect(copied).toEqual([KEY]);
+  expect(box.textContent).toContain("已复制");
+  expect(next().disabled).toBe(false);
+  await press(box, "我已存好");
+  // Brought back: from the password manager, under the same username, the way chosen before.
+  expect(box.textContent).toContain("确认存好了");
+  expect((box.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin · ${DID}`);
+  const field = 'input[autocomplete="current-password"]';
   await submit(box);
   expect(box.textContent).toContain("请填入恢复密钥");
-  fill(box, check, KEY.slice(-6));
+  fill(box, field, "sibian-key-1:7Kq2abcdefghijkmnopqrstuvwxyz123456789ABCDEFGH");
+  await submit(box);
+  expect(box.textContent).toContain("这是原来的恢复密钥，已经不再使用。请用新的那一把（p256 开头）。");
+  fill(box, field, KEY.slice(-6));
   await submit(box);
   expect(box.textContent).toContain("恢复密钥不匹配");
-  expect(done).toBe(0);
-  // Back to the key, and the same check after.
-  await press(box, "再次查看密钥");
-  expect(box.querySelector(".id-key")?.textContent).toBe(KEY);
-  await press(box, "下一步");
-  // The old version's key, from the same password manager: said as such.
-  fill(box, check, "sibian-key-1:7Kq2abcdefghijkmnopqrstuvwxyz123456789ABCDEFGH");
-  await submit(box);
-  expect(box.textContent).toContain("这是原来的恢复密钥，已经不再使用。请填新的那一把（p256 开头）。");
-  fill(box, check, ` ${KEY.slice(0, 20)}\n${KEY.slice(20)} `);
+  fill(box, field, ` ${KEY.slice(0, 20)}\n${KEY.slice(20)} `);
   await submit(box);
   expect(device.saved()).toBe(1);
-  // Saved: how to keep it, then 完成 ends it.
-  expect(box.textContent).toContain("恢复密钥已保存");
-  expect(box.textContent).toContain("任何人问你要，都不要给");
+  expect(box.textContent).toContain("好了，你拿得回这把密钥");
   expect(done).toBe(0);
   await press(box, "完成");
   expect(done).toBe(1);
 });
 
-test("保存到密码管理器 in Chrome asks the browser outright to keep the key under the DID, and the form does not go", async () => {
+test("保存恢复密钥 as a picture: the 恢复单 shown, saved by the share sheet, then chosen back and its QR code read", async () => {
   const device = keeping();
-  let sent: boolean | undefined;
-  const asked = await inChrome(async () => {
-    const box = await draw(
-      <KeyPage
-        {...standardKit()}
-        {...chrome}
-        sub=""
-        usePerson={hookOf(unsaved)}
-        useReady={hookOf(true)}
-        useUpgraded={hookOf(false)}
-        recoveryKey={device.recoveryKey}
-        confirm={device.confirm}
-        done={() => {}}
-        copy={async () => true}
-        paste={async () => undefined}
-        t={t}
-      />,
-    );
-    await press(box, "查看恢复密钥");
-    sent = !(await send(box.querySelector("form") as HTMLFormElement));
-    expect(box.querySelector(".id-status")?.textContent).toBe(SAVE_ASKED);
-  });
-  expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY }]);
-  expect(sent).toBe(false);
+  const sheet = tools((file) => (file.size > 0 ? sheetText(DID, KEY) : undefined));
+  const box = await draw(keyPage({ device, tools: sheet.value }));
+  await press(box, "继续");
+  await press(box, "恢复单图片");
+  expect(box.querySelector(".kp-sheet img")).not.toBeNull();
+  expect(sheet.made).toEqual([`${DID} true`]);
+  const save = box.querySelector("a.kp-save") as HTMLAnchorElement;
+  expect(save.getAttribute("download")).toBe("恢复单-lin.png");
+  await act(async () => save.click());
+  await flush();
+  expect(sheet.shared).toEqual(["恢复单-lin.png"]);
+  await press(box, "我已存好");
+  // The same way first when bringing it back: the picture, read on this device.
+  expect(box.querySelector('.kp-way[aria-pressed="true"]')?.textContent).toBe("恢复单图片");
+  await choose(box);
+  expect(device.saved()).toBe(1);
+  expect(box.textContent).toContain("好了，你拿得回这把密钥");
+});
+
+test("a picture that is not this identity's 恢复单 is said to be so", async () => {
+  const other = tools(() => sheetText("did:zu:otherotherotherotherot", KEY));
+  const box = await draw(keyPage({ tools: other.value }));
+  await press(box, "继续");
+  await press(box, "复制密钥");
+  await press(box, "我已存好");
+  await press(box, "恢复单图片");
+  await choose(box);
+  expect(box.textContent).toContain("这张恢复单是另一个身份的。");
+  const none = tools(() => undefined);
+  const box2 = await draw(keyPage({ tools: none.value }));
+  await press(box2, "继续");
+  await press(box2, "复制密钥");
+  await press(box2, "我已存好");
+  await press(box2, "恢复单图片");
+  await choose(box2);
+  expect(box2.textContent).toContain("这张图里没有找到恢复单的二维码。");
+});
+
+test("after an upgrade the screens speak of the new key, and say the old version's is no longer used", async () => {
+  const box = await draw(keyPage({ upgraded: true }));
+  expect(box.textContent).toContain("你的新恢复密钥");
+  expect(box.textContent).toContain("原来的恢复密钥不再使用");
 });
 
 test("a device that no longer holds the key goes straight on from the first screen", async () => {
@@ -247,73 +286,39 @@ test("a device that no longer holds the key goes straight on from the first scre
       done={() => void done++}
       copy={async () => true}
       paste={async () => undefined}
+      sheet={tools().value}
       t={t}
     />,
   );
-  await press(box, "查看恢复密钥");
+  await press(box, "继续");
   expect(done).toBe(1);
 });
 
-const card = (device: ReturnType<typeof keeping>, page = "shell.home", person: Person | undefined = unsaved): ReactNode => {
+test("the card over the desktop: while the key is not shown kept, 保存恢复密钥 opens its screens; not on another page, not once kept", async () => {
   const at = { app: null, rest: "", missing: null, path: "/", search: "", hash: "", from: undefined, move: 1, moved: true, y: 0 };
-  return (
+  let opened = 0;
+  const card = (page = "shell.home", person: Person | undefined = unsaved): ReactNode => (
     <SaveCard
       {...standardKit()}
       words={words}
       usePanelInfo={hookOf({ ...at, activePanelId: page })}
       usePerson={hookOf(person)}
-      recoveryKey={device.recoveryKey}
-      confirm={device.confirm}
+      save={() => void opened++}
       t={t}
     />
   );
-};
-
-test("the card over the desktop: 我已保存 counts the key saved only when it is typed back whole; not on another page, not once saved", async () => {
-  expect((await draw(card(keeping(), "shell.notes"))).querySelector(".save-remind")).toBeNull();
-  expect((await draw(card(keeping(), "shell.home", { ...unsaved, recovery: "saved" }))).querySelector(".save-remind")).toBeNull();
-  expect((await draw(card(keeping(), "shell.home", { ...unsaved, recovery: "kept", due: true }))).querySelector(".save-remind")).toBeNull();
-
-  const device = keeping();
-  const box = await draw(card(device));
+  expect((await draw(card("shell.notes"))).querySelector(".save-remind")).toBeNull();
+  expect((await draw(card("shell.home", { ...unsaved, recovery: "kept" }))).querySelector(".save-remind")).toBeNull();
+  const box = await draw(card());
   expect(box.textContent).not.toContain(KEY);
-  await press(box, "显示");
-  expect(box.textContent).toContain(KEY);
-  expect(box.textContent).toContain(DID);
-  await press(box, "我已保存");
-  const form = box.querySelector("form.id-back") as HTMLFormElement;
-  expect(form.hidden).toBe(false);
-  expect((form.querySelector('input[type="password"]') as HTMLInputElement).placeholder).toBe("粘贴或输入完整的恢复密钥");
-  for (const wrong of ["abcdef", KEY.slice(-6)]) {
-    fill(box, 'input[autocomplete="current-password"]', wrong);
-    await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    await flush();
-    expect(box.textContent).toContain("恢复密钥不匹配");
-  }
-  expect(device.saved()).toBe(0);
-  fill(box, 'input[autocomplete="current-password"]', ` ${KEY}\n`);
-  await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  await flush();
-  expect(device.saved()).toBe(1);
-  // 未找到恢复密钥？ is a way back to the key, shown again.
-  const again = await draw(card(keeping()));
-  await press(again, "我已保存");
-  await press(again, "未找到恢复密钥？");
-  expect(again.textContent).toContain(KEY);
-  expect(again.querySelector("form.id-back")).toBeNull();
-  // 存到密码管理器 on the card asks Chrome too, under the DID and the person's name.
-  const asked = await inChrome(async () => {
-    const box3 = await draw(card(keeping()));
-    await send(box3.querySelector("form") as HTMLFormElement);
-    expect(box3.textContent).toContain(SAVE_ASKED);
-    expect(box3.querySelector("form.id-back")).toBeNull();
-  });
-  expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY, name: "lin" }]);
+  await press(box, "保存恢复密钥");
+  expect(opened).toBe(1);
 });
 
-test("验证你的恢复密钥, after Signal's: the card asks; the sheet says whose key, passes the right key by itself, says a wrong one, and 忘记密钥？ saves the kept copy again", async () => {
+test("验证你的恢复密钥, after Signal's: the card asks; the sheet brings the key back from the password manager or the picture; 忘记密钥？ keeps it again", async () => {
   const due: Person = { ...unsaved, handle: "lin.city.test", recovery: "kept", due: true };
   const device = keeping();
+  const sheet = tools(() => sheetText(DID, KEY));
   const toasts: string[] = [];
   const verify = (person: Person | undefined, page = "shell.home"): ReactNode => {
     const at = { app: null, rest: "", missing: null, path: "/", search: "", hash: "", from: undefined, move: 1, moved: true, y: 0 };
@@ -327,75 +332,40 @@ test("验证你的恢复密钥, after Signal's: the card asks; the sheet says wh
         confirm={device.confirm}
         later={device.putOff}
         copy={async () => true}
+        paste={async () => undefined}
+        sheet={sheet.value}
         site="city.test"
         t={t}
       />
     );
   };
-  // Only when it is due, on the desktop, on the device that keeps the key.
   expect((await draw(verify({ ...due, due: false }))).querySelector(".verify-card")).toBeNull();
   expect((await draw(verify(due, "shell.notes"))).querySelector(".verify-card")).toBeNull();
   expect((await draw(verify({ ...unsaved, due: true }))).querySelector(".verify-card")).toBeNull();
 
   const box = await draw(verify(due));
   expect(box.querySelector(".verify-card")?.textContent).toBe("验证你的恢复密钥我们偶尔会请你验证一次，确保你还能找到它。稍后再说验证");
-  expect(box.textContent).not.toContain(KEY);
   await press(box, "稍后再说");
   expect(device.later()).toBe(1);
   expect(toasts).toEqual(["我们会在一周后再问你。"]);
-  // 稍后再说 once: the next time it asks, 验证 alone.
   const again = await draw(verify({ ...due, snooze: false }));
   expect([...again.querySelectorAll(".verify-card button")].map((b) => b.textContent)).toEqual(["验证"]);
 
   await press(box, "验证");
-  const sheet = document.querySelector(".verify-sheet") as HTMLElement;
-  expect(sheet.querySelector(".ui-sheet-title")?.textContent).toBe("输入你的恢复密钥");
-  expect(sheet.textContent).toContain("从密码管理器填入，或者粘贴。");
-  // Whose key: the handle in this city, as the Zu protocol writes it.
-  expect(sheet.querySelector(".verify-who")?.textContent).toBe("lin.city.testzu://lin.city.test");
-  // What the password manager matches by: the handle and the DID.
-  expect((sheet.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin.city.test · ${DID}`);
-  const field = sheet.querySelector('input[autocomplete="current-password"]') as HTMLInputElement;
-  const type = async (text: string): Promise<void> => {
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      set?.call(field, text);
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await flush();
-  };
-  // Part of it says nothing yet; a wrong one, whole, is said; 验证 on an empty field asks for it.
-  await type(KEY.slice(0, 10));
-  expect(sheet.querySelector(".verify-said")?.textContent).toBe("");
-  await type(`${KEY.slice(0, -1)}x`);
-  expect(sheet.querySelector(".verify-said")?.textContent).toBe("恢复密钥不正确");
-  expect(device.saved()).toBe(0);
-
-  // 忘记密钥？: the copy kept here, and the way to save it again; then back to fill it in.
-  await act(async () => [...sheet.querySelectorAll("button")].find((b) => b.textContent === "忘记密钥？")?.click());
-  await flush();
+  const sheetBox = document.querySelector(".verify-sheet") as HTMLElement;
+  expect(sheetBox.querySelector(".ui-sheet-title")?.textContent).toBe("输入你的恢复密钥");
+  expect(sheetBox.querySelector(".verify-who")?.textContent).toBe("lin.city.testzu://lin.city.test");
+  expect((sheetBox.querySelector('input[autocomplete="username"]') as HTMLInputElement).value).toBe(`lin.city.test · ${DID}`);
+  // 忘记密钥？: the copy kept here, the same two ways to keep it again; then back to bring it back.
+  await press(sheetBox, "忘记密钥？");
   const lost = document.querySelector(".verify-sheet") as HTMLElement;
   expect(lost.querySelector(".ui-sheet-title")?.textContent).toBe("这台设备上还有一份");
-  expect(lost.querySelector(".verify-key")?.textContent).toBe(KEY);
-  const asked = await inChrome(async () => {
-    await send(lost.querySelector("form") as HTMLFormElement);
-  });
-  expect(asked).toEqual([{ id: `lin.city.test · ${DID}`, password: KEY, name: "lin" }]);
-  // The sheet stays as it is, so the browser's question stays open, and says what to do; then back to fill it in.
-  expect(lost.querySelector(".ui-sheet-title")?.textContent).toBe("这台设备上还有一份");
-  expect(lost.textContent).toContain(SAVE_ASKED);
-  await act(async () => [...lost.querySelectorAll("button")].find((b) => b.textContent === "存好了，去验证")?.click());
-  await flush();
+  expect(lost.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
+  await press(lost, "存好了，去验证");
+  // The picture: read on this device, and it is the one.
   const back = document.querySelector(".verify-sheet") as HTMLElement;
-  expect(back.querySelector(".ui-sheet-title")?.textContent).toBe("输入你的恢复密钥");
-
-  // The whole key, pasted or filled in: it passes by itself, and the sheet goes.
-  const right = back.querySelector('input[autocomplete="current-password"]') as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(right, KEY);
-    right.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await flush();
+  await press(back, "恢复单图片");
+  await choose(back);
   expect(device.saved()).toBe(1);
   expect(toasts.at(-1)).toBe("恢复密钥正确。请妥善保管。");
   expect(document.querySelector(".verify-sheet")).toBeNull();
@@ -484,6 +454,7 @@ test("用恢复密钥登录 says what is missing before it asks anything, emptie
       sub=""
       check={model.check}
       recover={async (account: string, key: string) => void calls.push(`${account} ${key === KEY}`)}
+      readSheet={async () => sheetText(DID, KEY)}
       t={t}
     />,
   );
@@ -518,6 +489,9 @@ test("设置's 身份 says PLC 注册 · 未注册 only while the directory lack
       signOutRefusal={() => undefined}
       signOut={async () => undefined}
       copy={async () => true}
+      paste={async () => undefined}
+      sheet={tools().value}
+      words={words}
       garden={() => {}}
       section="me"
       place="pane"
@@ -535,20 +509,26 @@ test("设置's 身份 says PLC 注册 · 未注册 only while the directory lack
   expect(need).toHaveBeenCalledTimes(1);
 });
 
-test("设置's 恢复密钥 on the device that keeps it: 已保存, shown and saved again at will; 退出 asks for it first", async () => {
-  const kept: Person = { ...unsaved, recovery: "kept" };
+test("设置's 恢复密钥: where it stands and since when, the key hidden once kept, the two ways side by side; 退出 asks for it first", async () => {
+  const kept: Person = { ...unsaved, recovery: "kept", checked: Date.UTC(2026, 10, 22) };
   const went: string[] = [];
-  const page = (sub: string, refusal?: string): ReactNode => (
+  const { copied, copy } = copier();
+  const sheet = tools(() => sheetText(DID, KEY));
+  const toasts: string[] = [];
+  const page = (sub: string, person: Person = kept, refusal?: string): ReactNode => (
     <IdentitySection
-      {...standardKit({ go: (to: string) => void went.push(to) })}
-      usePerson={hookOf(kept)}
+      {...standardKit({ go: (to: string) => void went.push(to), toast: (text: string) => void toasts.push(text) })}
+      usePerson={hookOf(person)}
       useRegistration={hookOf({ state: "registered" as const })}
       need={() => {}}
       recoveryKey={() => KEY}
-      confirm={async () => "saved"}
+      confirm={async (text: string) => (text.replace(/\s+/g, "") === KEY ? "saved" : "no-match")}
       signOutRefusal={() => refusal}
       signOut={async () => refusal}
-      copy={async () => true}
+      copy={copy}
+      paste={async () => undefined}
+      sheet={sheet.value}
+      words={words}
       garden={() => {}}
       section="me"
       place="pane"
@@ -558,23 +538,32 @@ test("设置's 恢复密钥 on the device that keeps it: 已保存, shown and sa
     />
   );
   const key = await draw(page("key"));
-  expect(key.textContent).toContain("已保存");
-  expect(key.textContent).toContain("本机也留着一份，忘了可以在这里再看、再存。");
-  expect(key.textContent).not.toContain(KEY);
-  await press(key, "显示恢复密钥");
-  expect(key.textContent).toContain(KEY);
-  const asked = await inChrome(async () => {
-    await send(key.querySelector("form") as HTMLFormElement);
-  });
-  expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY, name: "lin" }]);
-  expect(went).toEqual([]);
-  expect(key.textContent).toContain(SAVE_ASKED);
-  // The check is open to a kept key too.
+  expect(key.querySelector(".kp-state")?.textContent).toContain("你拿得回这把密钥");
+  expect(key.querySelector(".kp-state")?.textContent).toContain("上次确认：");
+  // Hidden once kept, its last four showing; 显示 shows it.
+  expect(key.querySelector(".kp-key")?.textContent).not.toContain(KEY.slice(6, 20));
+  await press(key, "显示");
+  expect(key.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
+  // The two ways: the password manager drawn as the main one.
+  expect([...key.querySelectorAll(".kp-way-card h4")].map((h) => h.textContent)).toEqual(["存进密码管理器", "保存恢复单图片"]);
+  expect(key.querySelector(".kp-way-card.main h4")?.textContent).toBe("存进密码管理器");
+  await press(key, "复制密钥");
+  expect(copied).toEqual([KEY]);
+  expect(key.querySelector("a.kp-save")).not.toBeNull();
+  await press(key, "再确认一次");
+  expect(went).toEqual(["/settings/hall/me/key/check"]);
+  // Not yet shown kept: said, and the key is there.
+  const unsavedPage = await draw(page("key", unsaved));
+  expect(unsavedPage.querySelector(".kp-state")?.textContent).toContain("还没确认存好");
+  expect(unsavedPage.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
+  // The check: the picture read back, then back to 恢复密钥.
   const check = await draw(page("key/check"));
-  expect(check.textContent).toContain("从密码管理器填入刚存的恢复密钥。");
-  // 退出: refused until it is filled back, with the way to do so.
-  const overview = await draw(page("", "退出前请先核对一次恢复密钥：退出后本机不再留着它"));
-  expect(overview.textContent).toContain("已保存");
+  await press(check, "恢复单图片");
+  await choose(check);
+  expect(toasts.at(-1)).toBe("确认好了：你拿得回这把密钥。");
+  expect(went.at(-1)).toBe("/settings/hall/me/key");
+  // 退出: refused until it is brought back, with the way to do so.
+  const overview = await draw(page("", kept, "退出前请先核对一次恢复密钥：退出后本机不再留着它"));
   await press(overview, "从本机退出…");
   expect(overview.textContent).toContain("退出前请先核对一次恢复密钥：退出后本机不再留着它");
   expect(overview.querySelector('a[href="/settings/hall/me/key/check"]')?.textContent).toBe("核对恢复密钥");

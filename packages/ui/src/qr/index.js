@@ -14,6 +14,26 @@ async function jsQR() {
   if (!window.jsQR) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = new URL("./vendor/jsQR.js", import.meta.url).href; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   return window.jsQR;
 }
+/* 一张图片里的二维码（恢复单）：在本机读，图片不离开这台设备。读不出来是 undefined */
+export async function readImage(file) {
+  const scan = await jsQR();
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    // 大图缩到长边 1600 像素以内再认：手机拍的照片太大，认得慢
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const canvas = document.createElement("canvas"), g = canvas.getContext("2d", { willReadFrequently: true });
+    canvas.width = w; canvas.height = h; g.drawImage(img, 0, 0, w, h);
+    const hit = scan(g.getImageData(0, 0, w, h).data, w, h);
+    return hit && hit.data ? hit.data : undefined;
+  } catch (e) {
+    return undefined;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /* 相机：对着 video 元素开相机（给了 device 就开那一个镜头，不然是后置的），每 300ms 认一次二维码，认出来就交给 onHit。
    say(一句话) 报告相机的状况（打开了就传空串），fail() 是没打开，up(镜头的 id) 是开好了。返回关掉相机的函数。
    只经下面的 lens 用：谁都不直接开相机。 */

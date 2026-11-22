@@ -16,10 +16,11 @@
 
 import type { MainProps, Source } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
-import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Person, RecoveryCheck, RecoveryState } from "../model.ts";
-import type { Net, NetHooks } from "./page.tsx";
-import { KeyForm, SAVE_ASKED, username } from "./remember.tsx";
+import { KeyText, Prove, SheetSave, type SheetTools, type Way } from "./keeping.tsx";
+import type { Net, NetHooks, Words } from "./page.tsx";
+import { username } from "./remember.tsx";
 import "./section.css";
 
 export interface SectionFace extends Net {
@@ -31,6 +32,12 @@ export interface SectionFace extends Net {
   /** Signs out of this device; the reason when it is refused. */
   readonly signOut: () => Promise<string | undefined>;
   readonly copy: (text: string) => Promise<boolean>;
+  /** What the clipboard holds; undefined when the browser does not say. */
+  readonly paste: () => Promise<string | undefined>;
+  /** The 恢复单: made, kept and read back. */
+  readonly sheet: SheetTools;
+  /** V0.2's domains, as the row binds them. */
+  readonly words: Words;
   /** 花园, where the name and the card are written. */
   readonly garden: () => void;
 }
@@ -67,12 +74,14 @@ type Inner = SectionProps & { readonly person: Person; readonly base: string };
 
 const stateOf = (s: RecoveryState, due: boolean, t: T): { readonly text: string; readonly warn: boolean } =>
   s === "unsaved"
-    ? { text: t("未保存"), warn: true }
+    ? { text: t("还没确认"), warn: true }
     : due
       ? { text: t("请确认"), warn: true }
-      : s === "saved" || s === "kept"
-        ? { text: t("已保存"), warn: false }
-        : { text: t("不在本机"), warn: false };
+      : s === "kept"
+        ? { text: t("已确认"), warn: false }
+        : s === "saved"
+          ? { text: t("已保存"), warn: false }
+          : { text: t("不在本机"), warn: false };
 
 const Go = (): ReactNode => (
   <i className="hl-go" aria-hidden="true">
@@ -219,93 +228,114 @@ function Status({ title, line, tone }: { title: string; line: string; tone: "ok"
   );
 }
 
-function RecoveryPage({ person, base, recoveryKey, t }: Inner): ReactNode {
+/** 11 月 22 日, in the person's language. */
+const dayOf = (at: number): string => new Date(at).toLocaleDateString(undefined, { month: "long", day: "numeric" });
+
+/**
+ * 恢复密钥 in 设置 (owner 2026-11-22): first where it stands (你拿得回这把密钥 since a date, or 还没确认存好), with the
+ * one thing to do about it beside it; then the key, hidden once it was shown kept; then the two ways to keep it side by
+ * side, the password manager first and drawn as the main one.
+ */
+function RecoveryPage({ person, base, recoveryKey, copy, sheet, go, toast, words, t }: Inner): ReactNode {
   const [shown, setShown] = useState(false);
-  const [asked, setAsked] = useState(false);
   if (person.recovery === "saved")
     return <Status tone="ok" title={t("已保存到密码管理器")} line={t("本机已删除副本。换设备时，在登录页填入。")} />;
   if (person.recovery === "elsewhere")
     return <Status tone="plain" title={t("本机不保留恢复密钥")} line={t("换设备时，从你的密码管理器里填入。")} />;
   const key = recoveryKey() ?? "";
-  const kept = person.recovery === "kept";
+  const kept = person.recovery === "kept" && !person.due;
+  const check = (): void => go(`${base}/key/check`);
+  const take = async (text: string): Promise<void> => {
+    if (await copy(text)) toast(words.kernel("已复制"));
+    else toast(t("复制失败"), true);
+  };
+  const visible = shown || !kept;
   return (
-    <div className="me-sec">
-      {kept ? (
-        <Status tone="ok" title={t("已保存")} line={t("本机也留着一份，忘了可以在这里再看、再存。")} />
-      ) : (
-        <Status tone="warn" title={t("还没保存")} line={t("换设备或设备丢失时，用它找回身份。")} />
-      )}
-      {shown ? (
-        <p className="me-keytext">
-          <code>{key}</code>
-        </p>
-      ) : null}
-      <KeyForm className="me-save" account={username(person)} password={key} name={person.name} onSent={() => setAsked(true)}>
-        <p className="hl-foot">{kept ? t("存好后，可以从密码管理器填入核对一次。") : t("存好后，从密码管理器填入核对一次。")}</p>
-        <button type="submit" className="btn primary me-wide">
-          {t("存到密码管理器")}
+    <div className="me-sec kp-set">
+      <div className={kept ? "kp-state ok" : "kp-state warn"}>
+        <i aria-hidden="true">{kept ? "✓" : "!"}</i>
+        <span>
+          <b>{kept ? t("你拿得回这把密钥") : person.recovery === "kept" ? t("该确认一次了") : t("还没确认存好")}</b>
+          <small>
+            {kept && person.checked !== null
+              ? t("上次确认：{day} · 本机也留着一份", { day: dayOf(person.checked) })
+              : t("存好以后取回来确认一次，换设备时才找得回身份")}
+          </small>
+        </span>
+        <button type="button" className={kept ? "btn" : "btn primary"} onClick={check}>
+          {kept ? t("再确认一次") : t("去确认")}
         </button>
-        {asked ? (
-          <p className="hl-foot" aria-live="polite">
-            {t(SAVE_ASKED)}
-          </p>
-        ) : null}
-        {shown ? null : (
-          <button type="button" className="btn me-wide" onClick={() => setShown(true)}>
-            {t("显示恢复密钥")}
-          </button>
+      </div>
+      <div className="kp-line">
+        {visible ? (
+          <KeyText text={key} />
+        ) : (
+          <p className="kp-key">{`${key.slice(0, key.indexOf(":") + 1)}•••• •••• •••• •••• ${key.slice(-4)}`}</p>
         )}
-        <a className="btn me-wide" href={`${base}/key/check`}>
-          {t("核对恢复密钥")}
-        </a>
-      </KeyForm>
+        <span>
+          {kept ? (
+            <button type="button" className="link" onClick={() => setShown(!shown)}>
+              {shown ? t("隐藏") : t("显示")}
+            </button>
+          ) : null}
+          <button type="button" className="link" onClick={() => void take(key)}>
+            {t("复制")}
+          </button>
+        </span>
+      </div>
+      <div className="kp-two">
+        <section className="kp-way-card main">
+          <h4>{t("存进密码管理器")}</h4>
+          <p>
+            {t("复制密钥，在密码管理器里新建一条：网站 {site}，用户名 {name}，密码粘贴密钥。", {
+              site: sheet.site,
+              name: username(person),
+            })}
+          </p>
+          <span className="kp-acts">
+            <button type="button" className="btn primary" onClick={() => void take(key)}>
+              {t("复制密钥")}
+            </button>
+            <button type="button" className="link" onClick={() => void take(username(person))}>
+              {t("复制用户名")}
+            </button>
+          </span>
+        </section>
+        <section className="kp-way-card">
+          <h4>{t("保存恢复单图片")}</h4>
+          <p>{t("一张图：账号、密钥和二维码。存进相册或文件，换设备时选这张图就能找回。")}</p>
+          <span className="kp-acts">
+            <SheetSave person={person} recoveryKey={key} tools={sheet} bare t={t} />
+          </span>
+        </section>
+      </div>
+      <p className="hl-foot">{t("换设备或设备丢失时，用它找回身份。不要发给任何人。")}</p>
     </div>
   );
 }
 
-function CheckPage({ person, base, confirm, go, t }: Inner): ReactNode {
-  const [said, setSaid] = useState("");
-  const field = useRef<HTMLInputElement | null>(null);
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    const result = await confirm(field.current?.value ?? "");
-    if (result === "saved") {
-      if (field.current) field.current.value = "";
-      go(`${base}/key`);
-      return;
-    }
-    setSaid(result === "empty" ? t("请填入恢复密钥") : t("恢复密钥不匹配"));
-  };
+/** 确认存好了, from 设置: the key from where it was kept, then back to 恢复密钥, which says since when. */
+function CheckPage(props: Inner): ReactNode {
+  const { person, base, sheet, go, toast, t } = props;
+  const [way, setWay] = useState<Way>("manager");
   return (
-    <form className="me-sec me-check" onSubmit={(e) => void submit(e)}>
-      <p className="me-lead">{t("从密码管理器填入刚存的恢复密钥。")}</p>
-      <input
-        className="me-hidden"
-        type="text"
-        name="username"
-        autoComplete="username"
-        value={username(person)}
-        readOnly
-        tabIndex={-1}
-        aria-hidden="true"
-      />
-      <input
-        ref={field}
-        className="field me-field"
-        type="password"
-        name="password"
-        autoComplete="current-password"
-        placeholder={t("粘贴或输入完整的恢复密钥")}
-        aria-label={t("恢复密钥")}
-        spellCheck={false}
-      />
-      {said ? <p className="hl-foot me-warn">{said}</p> : null}
-      <button type="submit" className="btn primary me-wide">
-        {t("核对")}
-      </button>
-      <a className="btn me-wide" href={`${base}/key`}>
-        {t("取消")}
-      </a>
-    </form>
+    <div className="me-sec kp">
+      <p className="me-lead">{t("从你存的地方取回来。")}</p>
+      <Prove
+        {...props}
+        person={person}
+        way={way}
+        onWay={setWay}
+        tools={sheet}
+        onProved={() => {
+          toast(t("确认好了：你拿得回这把密钥。"));
+          go(`${base}/key`);
+        }}
+      >
+        <a className="btn link" href={`${base}/key`}>
+          {t("取消")}
+        </a>
+      </Prove>
+    </div>
   );
 }
