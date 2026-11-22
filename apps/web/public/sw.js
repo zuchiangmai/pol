@@ -5,7 +5,13 @@
 // (packages/device link.ts, sync.ts).
 //
 // On taking over it drops V0.2's release caches (V02_CACHE, below), so that
-// they do not crowd this origin's storage, which a browser clears whole.
+// they do not crowd this origin's storage, which a browser clears whole; and
+// when it found them, the pages open at that moment are V0.2's, whose every
+// request the host now answers 410 and which never reload by themselves while
+// someone uses them: each is loaded again at once, as this release (owner
+// 2026-11-21: 「切换后…让旧页面立刻刷新」). Only that once: a later release of
+// this page finds no V0.2 cache, and the page's own keepFresh reloads it at a
+// quiet moment instead.
 //
 // Four rules:
 //   the page itself   from the network when it answers within three seconds, so a
@@ -66,8 +72,17 @@ const V02_CACHE = (name) => name.startsWith("sibian-") || name === "versions-v1"
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      for (const name of await caches.keys()) if (V02_CACHE(name)) await caches.delete(name);
+      let v02 = false;
+      for (const name of await caches.keys()) {
+        if (!V02_CACHE(name)) continue;
+        v02 = true;
+        await caches.delete(name);
+      }
       await self.clients.claim();
+      if (!v02) return;
+      for (const client of await self.clients.matchAll({ type: "window" })) {
+        await Promise.resolve(client.navigate?.(client.url)).catch(() => undefined);
+      }
     })(),
   );
 });

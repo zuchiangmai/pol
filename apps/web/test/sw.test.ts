@@ -8,9 +8,10 @@ import { expect, test } from "vitest";
 
 const SOURCE = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
-function worker(names: string[]) {
+function worker(names: string[], open: string[] = []) {
   const listeners = new Map<string, (event: unknown) => void>();
   const deleted: string[] = [];
+  const navigated: string[] = [];
   let claimed = false;
   const held = new Set(names);
   const self = {
@@ -19,6 +20,7 @@ function worker(names: string[]) {
       claim: async () => {
         claimed = true;
       },
+      matchAll: async () => open.map((url) => ({ url, navigate: async (to: string) => void navigated.push(to) })),
     },
     location: { origin: "https://zuchiangmai.com" },
   };
@@ -30,7 +32,7 @@ function worker(names: string[]) {
     },
   };
   const context = runInNewContext(`${SOURCE}\n;({ V02_CACHE })`, { self, caches, URL, Promise, setTimeout, clearTimeout });
-  return { listeners, deleted, held, claimed: () => claimed, rule: (context as { V02_CACHE: (name: string) => boolean }).V02_CACHE };
+  return { listeners, deleted, held, navigated, claimed: () => claimed, rule: (context as { V02_CACHE: (name: string) => boolean }).V02_CACHE };
 }
 
 test("V0.2's release caches and their list are V0.2's; its pictures and pol's own are not", () => {
@@ -51,6 +53,20 @@ test("on taking over, the worker drops V0.2's release caches, then claims the op
   expect(sw.deleted).toEqual(["sibian-0.2.180", "sibian-0.2.181", "versions-v1"]);
   expect([...sw.held]).toEqual(["media-v1", "pol-page-v1"]);
   expect(sw.claimed()).toBe(true);
+});
+
+test("taking over from V0.2, the worker loads the pages open then again at once; a later release of pol does not", async () => {
+  const pages = ["https://zuchiangmai.com/", "https://zuchiangmai.com/events"];
+  const first = worker(["sibian-0.2.181", "media-v1"], pages);
+  let done: Promise<unknown> = Promise.resolve();
+  first.listeners.get("activate")?.({ waitUntil: (work: Promise<unknown>) => (done = work) });
+  await done;
+  expect(first.navigated).toEqual(pages);
+  const later = worker(["media-v1", "pol-page-v1"], pages);
+  later.listeners.get("activate")?.({ waitUntil: (work: Promise<unknown>) => (done = work) });
+  await done;
+  expect(later.navigated).toEqual([]);
+  expect(later.claimed()).toBe(true);
 });
 
 test("on install, the worker keeps the release's files, but not 同网's script and wasm: those wait until 在地传输 opens", async () => {

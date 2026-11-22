@@ -146,7 +146,7 @@ V0.2 和 V0.3 在同一个源下，都在 `/sw.js` 注册、作用域都是 `/`�
 
 1. 第一次打开：V0.2 的 worker 还管着，城邦的页面它不上网，直接给存着的 V0.2 首页。V0.2 的页面这时去问 `/hub/` 这些接口，得到 410，显示连不上。几秒钟的事。
 2. 同一次导航，浏览器照规定去查 `/sw.js`（主脚本绕过 HTTP 缓存；nginx 也给 `no-cache`）。字节不同，就装 V0.3 的 worker：它取 `/precache.json` 列的文件，`skipWaiting()`，接手时 `clients.claim()`，开着的页面从此归它管。
-3. V0.2 的页面收到 `controllerchange`，它自己的 `src/lib/fresh.js` 会在不打断人的时候重新载入（在后台，或切回前台十五秒内没动手）；重新载入经 V0.3 的 worker 上网取页面，就是 V0.3 了。没有 fresh.js 的老页面，下一次打开就是 V0.3。
+3. V0.3 的 worker 接手时看到了 V0.2 的版本缓存，就知道这时开着的页面都是 V0.2 的：它把每一页当场重新载入（`client.navigate`），经它上网取页面，就是 V0.3 了（负责人 2026-11-21：「切换后…让旧页面立刻刷新」）。2026-11-21 的演练里没有这一步：V0.2 自己的 `src/lib/fresh.js` 只在不打断人的时候才重新载入（在后台，或切回前台十五秒内没动手），一直在用的人就停在一个每个请求都是 410、什么都不提示的旧页面上。之后 V0.3 自己的新版本不会这样整页重载：那时已经没有 V0.2 的缓存，页面照它的 keepFresh 挑安静的时候载入。
 4. V0.3 的页面读 V0.2 留在 IndexedDB 里的钥匙环（`sibian-os-keys`）和记录库（`os` 等），由升级插件迁移（zumind 0134）。**这些库谁也不删**：V0.3 的 worker 不碰 IndexedDB；nginx 不发 `Clear-Site-Data`（它的 `"storage"` 会连 IndexedDB 一起清掉）；部署脚本不碰客户端。
 
 V0.2 的缓存（`sibian-<版本>` 几份、`versions-v1`、`media-v1`）占地方，存储吃紧时浏览器按源整体清除，会连 IndexedDB 一起清掉，正是升级要读的东西。所以 V0.3 的 `apps/web/public/sw.js` 在接手时删掉 V0.2 的版本缓存（已改，`apps/web/test/sw.test.ts` 卡住）：
