@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/clock",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "type": "module",
   "description": "水钟: how long each opening of the city took and how much it loaded, kept on this device only.",
@@ -20,6 +20,8 @@
     "@pol/app-kit": "*",
     "@pol/device": "*",
     "@pol/ui": "*",
-    "@pol/ui-kit": "*"
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

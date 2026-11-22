@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "type": "module",
   "description": "健康: the person's own health readings, kept on this device only.",
@@ -17,6 +17,18 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
-    "@pol/app-kit": "*"
+    "@aztec/sqlite3mc-wasm": "5.3.0",
+    "@huggingface/tokenizers": "0.2.0",
+    "@noble/curves": "2.4.0",
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "fflate": "0.8.3",
+    "lucide-react": "1.50.0",
+    "onnxruntime-web": "1.31.1",
+    "pdfjs-dist": "6.4.299",
+    "react": "19.3.0"
   }
 }

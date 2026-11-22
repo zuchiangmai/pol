@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-passport",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "private": true,
   "type": "module",
   "description": "护照: the person's identity, the cities they live in or visit, joining a city, and a code that shows who they are; its model of sources and actions (src/), and the booklet that draws it (src/client/).",
@@ -17,8 +17,10 @@
     "@pol/boot": "*",
     "@pol/device": "*",
     "@pol/ui": "*",
+    "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

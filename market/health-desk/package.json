@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health-desk",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
   "type": "module",
   "description": "健康服务台: a lab's staff take in customers by their identity code and keep visit notes on this device.",
@@ -17,7 +17,12 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
+    "@noble/curves": "2.4.0",
     "@pol/app-kit": "*",
-    "@pol/zu": "*"
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

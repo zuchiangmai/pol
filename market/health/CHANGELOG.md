@@ -1,5 +1,9 @@
 # 健康
 
+## 0.1.14 — 2026-11-22
+
+- `package.json` 列出代码里用到、原来没写的包：`@aztec/sqlite3mc-wasm`、`@huggingface/tokenizers`、`@noble/curves`、`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`fflate`、`lucide-react`、`onnxruntime-web`、`pdfjs-dist`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
+
 ## 0.1.13 — 2026-11-21
 
 - 搬家后 worker 和 PDF 读取引入 node_modules 的相对路径多了一层，浏览器里打不开本机数据库；改正，加一条测试查这些路径都指到存在的文件。

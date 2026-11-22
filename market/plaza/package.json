@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/plaza",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "private": true,
   "type": "module",
   "description": "广场: what the city's events left behind. Everyone reads; curators and coordinators choose what is presented.",
@@ -18,6 +18,11 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
-    "@pol/app-kit": "*"
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

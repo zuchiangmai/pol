@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/bulletin",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "type": "module",
   "description": "布告栏: the city's notices. Coordinators post and take down; everyone reads.",
@@ -19,6 +19,8 @@
   "devDependencies": {
     "@pol/app-kit": "*",
     "@pol/ui": "*",
-    "@pol/ui-kit": "*"
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

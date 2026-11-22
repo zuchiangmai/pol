@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/sola",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "description": "Social Layer: which approved events the city sends to its Social Layer group. Sending itself waits on the city.",
@@ -18,6 +18,11 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
-    "@pol/app-kit": "*"
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

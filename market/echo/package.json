@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/echo",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "type": "module",
   "description": "回声: sign-ups, attendance and archive items per event, for coordinators. Signs nothing.",
@@ -20,6 +20,11 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
-    "@pol/app-kit": "*"
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

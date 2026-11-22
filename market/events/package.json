@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/events",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "private": true,
   "type": "module",
   "description": "活动: the city's calendar. Residents host events, sign up and are checked in by the host.",
@@ -18,6 +18,14 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
-    "@pol/app-kit": "*"
+    "@pol/app-kit": "*",
+    "@pol/device": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/ui-theme": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "lucide-react": "1.50.0",
+    "react": "19.3.0"
   }
 }

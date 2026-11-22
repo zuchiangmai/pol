@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-services",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "description": "「服务」: the device's settings page for its service table and variable store (zumind 0128, 0129).",
@@ -13,8 +13,11 @@
     "./client": "./src/client/index.ts"
   },
   "dependencies": {
+    "@pol/app-kit": "*",
     "@pol/device": "*",
     "@pol/ui": "*",
-    "cordis": "*"
+    "@pol/ui-kit": "*",
+    "cordis": "*",
+    "react": "19.3.0"
   }
 }

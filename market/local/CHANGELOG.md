@@ -1,5 +1,9 @@
 # 在地传输
 
+## 0.1.9 — 2026-11-22
+
+- `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
+
 ## 0.1.8 — 2026-11-21
 
 - 页面画工坊设计的 `.btn`（和 `.field` 里的输入框等），由页面引入 `@pol/ui-kit/kiln.css`（原来在 `apps/web` 的 `kiln.css`，每一页都有）。

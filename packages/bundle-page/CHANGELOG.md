@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.30 — 2026-11-22
+
+- `package.json` 列出代码里用到、原来没写的包：`@pol-market/archive`、`@pol-market/curate`、`@pol-market/echo`、`@pol-market/embassy`、`@pol-market/events`、`@pol-market/garden`、`@pol-market/health`、`@pol-market/health-desk`、`@pol-market/live`、`@pol-market/local`、`@pol-market/plaza`、`@pol-market/sola`、`@pol-market/tape`、`@pol/app-hall`、`@pol/app-log`、`@pol/app-passport`、`@pol/app-services`、`@pol/upgrade`。只是补写，装的东西不变（都由别的包带着装上）。
+
 ## 0.1.29 — 2026-11-21
 
 - 页面的模块表加上健康的界面插件 `@pol-market/health/client`。

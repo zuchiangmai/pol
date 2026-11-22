@@ -2,6 +2,11 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.1.24 — 2026-11-22
+
+- `package.json` 列出代码里用到、原来没写的包：`@pol/ui-kit`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
+- 列出 `react` 以后，Biome 照它对这个包打开 React 的规则，现有 2 处不合（effect 的依赖写得不全或多写、用下标当 key 这一类）。改完之前，`biome.json` 先对这个包不开这组规则（和列出之前一样）；改完一个，从那一条里删一个。
+
 ## 0.1.23 — 2026-11-21
 
 - 界面插件自己登记护照的地址（`ctx.layout.page`，键 `app-passport`）：`/passport` 和它后面的（`/passport/visit/<城>`、`/passport/join/<城>#<码>`），标签页照旧写「护照」。地址里带邀请时，由界面插件把邀请交给 `ctx.passport.joinWith` 一次，交的时候页上什么都不画，交完地址换成 `/passport`（后退不会再交一次）。原来这些都由 React 层（`@pol/ui` 的 `pages/index.tsx`）替它做，还经强转取 `passport` 服务；现在界面插件 `inject` 它，类型照 `Passport`。护照这一行卸了，地址跟着没有。测试：地址、邀请只交一次、卸了地址没有（`test/client.test.tsx`）。
