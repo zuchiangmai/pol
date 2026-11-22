@@ -11,6 +11,7 @@ import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "r
 import { AppleRow } from "./apple-import.tsx";
 import type { Deps } from "./deps.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export-flow.ts";
+import { LinkRecordsRow } from "./link-records.tsx";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
 import { deviceFromScan } from "./self-flow.ts";
@@ -265,6 +266,9 @@ export function More({
         {t("其他设备")}
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-link">
+        <li>
+          <LinkRecordsRow deps={deps} />
+        </li>
         <li>
           <RowButton
             icon={<SmartphoneNfc />}

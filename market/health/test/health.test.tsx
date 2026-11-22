@@ -241,11 +241,11 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
   await settle(8);
   expect(id.textContent).toContain("请在旧手机的健康 → 更多 → 连接新设备，新手机就会用同一个身份码");
 
-  // 其他设备: link this account to another device, from either side.
+  // 其他设备: this device's link records, then linking this account to another device, from either side.
   const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
     (r) => r.textContent,
   );
-  expect(link).toEqual(["连接新设备", "连接已有设备"]);
+  expect(link).toEqual(["连接记录", "连接新设备", "连接已有设备"]);
   expect(id.textContent).not.toContain("ZU");
 });
 

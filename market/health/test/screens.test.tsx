@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Cell, cell } from "@pol/app-kit";
+import { linkCode } from "@pol/app-kit/health-account";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/ui/words";
 import { act } from "react";
@@ -69,7 +70,7 @@ function page(wiring: Wiring): Promise<string> {
 }
 
 /** The page's wiring over a stand-in database and backend: nothing leaves the test. */
-async function wired(): Promise<Deps> {
+async function wired(fetch: typeof globalThis.fetch = async () => new Response(JSON.stringify({ items: [], more: false }))): Promise<Deps> {
   const kept = new Map<string, string>();
   const model: HealthModel = {
     sources: {
@@ -83,7 +84,7 @@ async function wired(): Promise<Deps> {
   const backend = {
     base: "https://backend.test",
     aud: "backend.test",
-    fetch: async () => new Response(JSON.stringify({ items: [], more: false })),
+    fetch,
   };
   const apple: Cell<AppleState> = cell<AppleState>({ s: "idle" });
   const deps = createDeps(
@@ -97,8 +98,9 @@ async function wired(): Promise<Deps> {
   return deps;
 }
 
-async function app(sub: string): Promise<string> {
-  const deps = await wired();
+async function app(sub: string, seed?: (deps: Deps) => Promise<void>, fetch?: typeof globalThis.fetch): Promise<string> {
+  const deps = await wired(fetch);
+  await seed?.(deps);
   const db = cell(deps.db.status());
   deps.db.subscribe(() => db.set(deps.db.status()));
   const live = {
@@ -128,7 +130,41 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   more: () => app("more"),
   privacy: () => app("privacy"),
   licenses: () => app("licenses"),
+  links: () => app("link/list", linked),
 };
+
+/** 连接记录 with two links, at fixed times, of a fixed account: one handed over from here, one received here */
+async function linked(deps: Deps): Promise<void> {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const amk = new Uint8Array(32).fill(9);
+    await deps.account.adopt(amk);
+    const account = (await deps.account.get(false))?.id ?? "";
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 6, 3));
+    const code = deps.link.read(linkCode("AAAAAAAAAAAAAAAAAAAAAAAAAA", new Uint8Array(32).fill(1)));
+    if (!code || !(await deps.link.give(code)).ok) throw new Error("give");
+    vi.setSystemTime(Date.UTC(2026, 10, 22, 9, 30));
+    await deps.link.adopt({ amk, account, check: "1234 5678" });
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+test("连接记录 lists this device's records with the network down", async () => {
+  let down = false;
+  const fetch = async () => (down ? Promise.reject(new TypeError("offline")) : new Response(JSON.stringify({})));
+  const html = await app(
+    "link/list",
+    async (deps) => {
+      await linked(deps);
+      down = true;
+    },
+    fetch,
+  );
+  expect(html).toContain("由这台交出");
+  expect(html).toContain("从另一台接收");
+  expect(html).toContain("1234 5678");
+});
 
 for (const [name, make] of Object.entries(SCREENS)) {
   test(`健康's screen ${name} is as kept`, async () => {

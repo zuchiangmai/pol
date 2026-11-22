@@ -26,6 +26,7 @@ import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
 import { backendNet, modelBase, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
 import { type LinkFlow, linkFlow } from "./link-flow.ts";
+import { createLinkLog, type Listed } from "./link-log.ts";
 import { createOcrClient, type OcrClient } from "./ocr-client.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
@@ -48,6 +49,8 @@ export interface Deps {
   account: HealthAccount;
   /** Linking another device to this account (link-flow.ts, protocol 3.5) */
   link: LinkFlow;
+  /** This device's record of the links made with the account it has now (link-log.ts); read only */
+  linkRecords: { list(): Promise<Listed> };
   /** Forgets what was bound to the account this device had (its registration, seca's profile and ticket), after a link replaced it */
   forgetAccount(): Promise<void>;
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
@@ -122,6 +125,7 @@ export function createDeps(
   /* This pol identity's part of the health scratch: the account and everything bound to it */
   const own = partitioned(scratch, `p:${me}`);
   const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
+  const links = createLinkLog({ scratch: own, box });
   const db = createDbClient({ os });
   const ingest = async (doc: Record<string, unknown>) =>
     (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
@@ -163,7 +167,13 @@ export function createDeps(
     channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${me}`) as unknown as Channel)),
     keys,
     account,
-    link: linkFlow({ account, net: backend }),
+    link: linkFlow({ account, net: backend, log: links }),
+    linkRecords: {
+      async list() {
+        const a = await account.get(false);
+        return a ? links.list(a.id) : { ok: true, entries: [] };
+      },
+    },
     async forgetAccount() {
       for (const k of ["registered", "seca-idp", "seca-ticket"]) await own.set(k, undefined);
       await seca.forget();

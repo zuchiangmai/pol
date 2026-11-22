@@ -588,6 +588,46 @@
   {
    "s": "重新开始",
    "en": "Start again"
+  },
+  {
+   "s": "连接记录",
+   "en": "Link records"
+  },
+  {
+   "s": "由这台交出",
+   "en": "Handed over from this device"
+  },
+  {
+   "s": "从另一台接收",
+   "en": "Received from another device"
+  },
+  {
+   "s": "核对码 {code}",
+   "en": "Check code {code}"
+  },
+  {
+   "s": "对方是否确认，这台无法知道",
+   "en": "This device can’t know whether the other one confirmed"
+  },
+  {
+   "s": "这台设备",
+   "en": "This device"
+  },
+  {
+   "s": "本机",
+   "en": "This one"
+  },
+  {
+   "s": "这台设备上没有连接记录",
+   "en": "No link records on this device"
+  },
+  {
+   "s": "读不出连接记录",
+   "en": "Can’t read the link records"
+  },
+  {
+   "s": "这是这台设备自己的记录，从这个版本开始记。另一台清除了数据或者再交给别人，这里不会知道。目前还不能让某台设备停用你的健康身份。",
+   "en": "These are this device’s own records, kept from this version on. If another device clears its data or hands the account on, this device won’t know. You can’t yet stop a device from using your health identity."
   }
  ],
  "hall": [

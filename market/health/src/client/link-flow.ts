@@ -6,6 +6,7 @@ import { accountOf, b64u, base32, LINK_PREFIX, linkCheck, linkCode, readLinkCode
 import type { HealthAccount } from "./lib/account.ts";
 import { hpkeOpen, hpkeSeal } from "./lib/health/proto/hpke.ts";
 import { type Code, type Net, readReply } from "./lib/health/proto/request.ts";
+import type { LinkLog } from "./link-log.ts";
 
 const enc = new TextEncoder();
 const INFO = enc.encode("health-link-1");
@@ -18,6 +19,8 @@ const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
 export interface LinkDeps {
   account: HealthAccount;
   net: Pick<Net, "fetch" | "base">;
+  /** This device's record of the links it took part in (link-log.ts) */
+  log: Pick<LinkLog, "add">;
   random?: (n: number) => Uint8Array;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -92,8 +95,11 @@ export function linkFlow(d: LinkDeps) {
       return { ok: false, code: "stopped" };
     },
 
-    /** 新设备：用户核对过核对码，存下这个账户 */
-    adopt: (got: Received) => d.account.adopt(got.amk),
+    /** 新设备：用户核对过核对码，存下这个账户，记一条「从另一台接收」（记不下来不影响连接） */
+    async adopt(got: Received): Promise<void> {
+      await d.account.adopt(got.amk);
+      await d.log.add(got.account, { dir: "got", check: got.check }).catch(() => undefined);
+    },
 
     /** 旧设备：读扫到的码；不是连接码返回 null */
     read: (text: string) => (text.trim().startsWith(LINK_PREFIX) ? readLinkCode(text) : null),
@@ -101,9 +107,11 @@ export function linkFlow(d: LinkDeps) {
     /** 旧设备：用户确认过是自己的设备，把账户封给它；成功返回核对码 */
     async give(link: { channel: string; pk: Uint8Array }): Promise<{ ok: true; check: string } | Fail> {
       /* 这台还没有账户（从没出示过身份码）：现在建一个，交给新设备 */
-      const account = await d.account.get(true);
+      if (!(await d.account.get(true))) return { ok: false, code: "invalid" };
       const amk = await d.account.amk();
-      if (!amk || !account) return { ok: false, code: "invalid" };
+      if (!amk) return { ok: false, code: "invalid" };
+      /* The account handed over is the one sealed, not the one cached: another tab may have adopted since */
+      const account = accountOf(amk);
       const plain = enc.encode(JSON.stringify({ v: 1, amk: b64u(amk) }));
       const { enc: e, ct } = await hpkeSeal(link.pk, plain, { info: INFO, aad: enc.encode(link.channel) });
       const sealed = new Uint8Array(e.length + ct.length);
@@ -121,7 +129,10 @@ export function linkFlow(d: LinkDeps) {
       }
       const r = await readReply(res);
       if (!r.ok) return r;
-      return { ok: true, check: linkCheck(link.channel, link.pk, account.id) };
+      const check = linkCheck(link.channel, link.pk, account.id);
+      /* The relay has it now: this device can't know whether the new one confirms (the record says so) */
+      await d.log.add(account.id, { dir: "gave", check }).catch(() => undefined);
+      return { ok: true, check };
     },
   };
 }

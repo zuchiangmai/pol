@@ -130,6 +130,12 @@
   /* 隐私说明：每句一行，放在卡片里 */
   .h-priv p { margin: 0; padding: 12px 18px; font-size: 15px; line-height: 1.6; color: var(--h-ink); }
   .h-priv .h-rows li + li p { padding-inline-start: 0; }
+  /* 连接记录：一条一格，标题一行，日期和核对码一行 */
+  .h-link-rec { padding: 12px 18px; display: flex; flex-direction: column; gap: 4px; }
+  .h-links .h-rows li + li .h-link-rec { padding-inline-start: 0; }
+  .h-link-rec p { margin: 0; }
+  .h-link-rec-t { font-size: 15px; color: var(--h-ink); }
+  .h-link-rec-t .h-m { display: inline; margin-inline-start: 6px; }
   .h-lic-texts pre { margin: 0; padding: 0 18px 16px; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--h-muted); }
   /* 手动填写：还没搜时的常用指标，一排可换行的小按钮 */
   .h-common { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }

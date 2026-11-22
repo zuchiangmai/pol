@@ -3263,7 +3263,17 @@
   "18v8hkiopp4": "Connect to an existing device",
   "16bzzrlg3f4": "Connect a new device",
   "1ljugn46d03": "Link code",
-  "2079phlrija": "Start again"
+  "2079phlrija": "Start again",
+  "28ei6kcsbe1": "Link records",
+  "0cgaa3likoo": "Handed over from this device",
+  "21tvcg6wcig": "Received from another device",
+  "1pepifx1jm2": "Check code {code}",
+  "0cy34r5l9gk": "This device can’t know whether the other one confirmed",
+  "202s7t3o7yi": "This device",
+  "2b2i5rdxx0e": "This one",
+  "18232zxjqi1": "No link records on this device",
+  "16dhksm4vpp": "Can’t read the link records",
+  "12sp1ojbe90": "These are this device’s own records, kept from this version on. If another device clears its data or hands the account on, this device won’t know. You can’t yet stop a device from using your health identity."
  },
  "health-desk": {
   "1mcwbwn38tr": "Health desk",
