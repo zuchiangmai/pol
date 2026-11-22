@@ -343,11 +343,13 @@ export function Welcome({ did, rows, note, useCity, useName, go, t }: WelcomePro
   const city = useCity((c) => c.did);
   const loaded = useCity((c) => c.loaded);
   const standing = useCity((c) => standingWord(c, t));
+  // A tick for someone who lives here; a visitor's row says so without one.
+  const resident = useCity((c) => c.resident);
   const name = useName(did, (n) => (n === shortName(did) ? "" : n));
   const all: Row[] = [
     ...rows,
     loaded
-      ? { id: "city", label: t("本城"), state: "done", text: standing }
+      ? { id: "city", label: t("本城"), state: resident ? "done" : "wait", text: standing }
       : { id: "city", label: t("本城"), state: "doing", text: t("正在读取") },
   ];
   return (
