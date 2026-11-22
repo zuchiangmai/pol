@@ -150,6 +150,8 @@ export function deskOf(ctx: Ctx): TapeModel {
   /** The reading under way, and the one that waits for it to end. */
   let running: Promise<void> | undefined;
   let queued: Promise<void> | undefined;
+  /** The files of this person's takes, as the last reading found them: only how one of these stands changes the desk. */
+  let partFiles = new Set<string>();
 
   const readOnce = async (): Promise<void> => {
     const view = opened ? await ctx.city.settled() : await ctx.city.refresh();
@@ -172,6 +174,7 @@ export function deskOf(ctx: Ctx): TapeModel {
     const delivered = new Set(
       parts.filter(({ p }, i) => p.blob !== undefined && states[i] !== "pending" && states[i] !== "refused").map(({ p }) => p.file),
     );
+    partFiles = new Set(parts.map(({ p }) => p.file));
     const archived = new Set(items.map((i) => i.key));
     const events = calendar.map((h) => eventOf(h, to));
     const standing = new Map(calendar.map((h) => [h.ref, h.standing]));
@@ -244,7 +247,10 @@ export function deskOf(ctx: Ctx): TapeModel {
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "tape.desk");
   // A file reached the city's host, or was refused: the counts of what is left change.
-  const unwatch = ctx.files.watch(reload);
+  // Another file (a transcript fetched for 档案馆, a picture) does not: the desk is not read again for it.
+  const unwatch = ctx.files.watch((cid) => {
+    if (partFiles.has(cid)) reload();
+  });
   ctx.effect(() => unwatch, "tape.files");
   reload();
 

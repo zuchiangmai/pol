@@ -622,7 +622,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   // Records change behind the page, and files reach the city's host: read again, from this device.
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "garden.site");
-  ctx.effect(() => files.watch(reload), "garden.files");
+  // Only a file of the person's own that waited for the host: another (a transcript, someone's picture) changes nothing here.
+  ctx.effect(
+    () =>
+      files.watch((cid) => {
+        if (read?.waiting.has(cid)) reload();
+      }),
+    "garden.files",
+  );
 
   // ---- publishing ----
 

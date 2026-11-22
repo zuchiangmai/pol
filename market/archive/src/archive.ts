@@ -261,6 +261,8 @@ export function archiveOf(
 
   /** The recordings drawn at the last reading: one that has not changed is the same object, not compared again. */
   const tapeMemo: TapeMemo = new Map();
+  /** The files kept here and not yet on the city's host, as the last reading found them (their blocks show unsent). */
+  let waiting = new Set<string>();
   /** Reads the files these takes name that were not read yet; one that cannot be read now is asked for next time. */
   const readTapeFiles = async (takes: readonly Take[]): Promise<void> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
@@ -327,7 +329,7 @@ export function archiveOf(
     }
     for (const e of edits) if (e.body.pic) cids.add(e.body.pic.cid);
     const states = await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
-    const waiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
+    waiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
     world = fold(city, records, {
       waiting: (cid) => waiting.has(cid),
       tz: zoneName(ctx.clock.zone()),
@@ -371,7 +373,14 @@ export function archiveOf(
   const stop = ctx.store.watch({}, reload);
   ctx.effect(() => stop, "archive.world");
   // A file reaching the city's host takes its block's unsent mark away.
-  ctx.effect(() => files.watch(reload), "archive.files");
+  // Only those: a transcript this reading fetched, or another app's file, changes nothing that is drawn.
+  ctx.effect(
+    () =>
+      files.watch((cid) => {
+        if (waiting.has(cid)) reload();
+      }),
+    "archive.files",
+  );
   reload();
   void readPref().catch(() => undefined);
 
