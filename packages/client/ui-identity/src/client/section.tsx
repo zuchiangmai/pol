@@ -15,6 +15,7 @@
 // the owner's canvas 「身份未注册：提示与恢复」 has it.
 
 import type { MainProps, Source } from "@pol/ui";
+import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
 import { type ReactNode, useState } from "react";
 import type { Person, RecoveryCheck, RecoveryState } from "../model.ts";
@@ -228,8 +229,8 @@ function Status({ title, line, tone }: { title: string; line: string; tone: "ok"
   );
 }
 
-/** 11 月 22 日, in the person's language. */
-const dayOf = (at: number): string => new Date(at).toLocaleDateString(undefined, { month: "long", day: "numeric" });
+/** The day, in the person's language and their way of writing dates. */
+const dayOf = (at: number): string => fmt.date(at);
 
 /**
  * 恢复密钥 in 设置 (owner 2026-11-22): first where it stands (你拿得回这把密钥 since a date, or 还没确认存好), with the

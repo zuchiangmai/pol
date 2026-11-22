@@ -1,5 +1,10 @@
 /* The two ways to keep the recovery key and the way to show it was kept (keeping.tsx), on 保存恢复密钥 (key.tsx),
    设置's 恢复密钥 (section.tsx) and 验证你的恢复密钥 (verify.tsx). The theme's tokens, light and dark. */
+.kp > *,
+.kp-manager,
+.kp-prove > * {
+  min-width: 0;
+}
 .kp h2 {
   margin: 0;
   font-size: 22px;
@@ -64,7 +69,7 @@
   border: 0;
   min-width: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 .kp-way {
@@ -161,7 +166,8 @@
   flex: none;
 }
 .kp-fill code {
-  margin-left: auto;
+  flex: 1 1 auto;
+  text-align: end;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -169,7 +175,9 @@
   font-size: 12px;
 }
 .kp-fill em {
-  margin-left: auto;
+  flex: 1 1 auto;
+  text-align: end;
+  min-width: 0;
   font-style: normal;
   color: var(--muted);
 }
