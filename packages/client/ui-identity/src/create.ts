@@ -58,6 +58,9 @@ export interface CreateEnv {
   readonly wait?: (ms: number) => Promise<void>;
 }
 
+/** How far `make` is: the keys being made here, the identity being registered in the directory, the name being taken. */
+export type MakePhase = "keys" | "directory" | "name";
+
 export interface CreateModel {
   /** Where the page leads instead of its form, or undefined to show the form: a named identity has nothing to make. */
   opening(): Promise<string | undefined>;
@@ -65,9 +68,10 @@ export interface CreateModel {
   check(name: string): Promise<NameCheck>;
   /**
    * Makes the identity when there is none here, then takes the name and waits for the city's word on it; where to go
-   * next ("/new/key" while the recovery key is unsaved, else "/"). Rejects with a MakeFailure.
+   * next ("/new/key" while the recovery key is unsaved, else "/"). Rejects with a MakeFailure. `progress` is told each
+   * part as it begins (no keys nor directory for a device that holds an identity already, only the name).
    */
-  make(name: string): Promise<string>;
+  make(name: string, progress?: (phase: MakePhase) => void): Promise<string>;
 }
 
 /** Whether a handle has the form of one: 2 to 32 lower-case letters, digits and -, not starting or ending with -. */
@@ -121,11 +125,12 @@ export function createModel(env: CreateEnv): CreateModel {
       return holder !== undefined && holder !== held?.did ? "taken" : "free";
     },
 
-    async make(name) {
+    async make(name, progress) {
       const { directory, dev, host } = env.config;
       try {
         let me = await env.load();
         if (!me) {
+          progress?.("keys");
           const secret = randomSecretKey();
           const rotationSecret = randomRotationSecret("p256");
           const devHandle = `${name}.localhost`;
@@ -134,6 +139,7 @@ export function createModel(env: CreateEnv): CreateModel {
             zuKeys: [toMultikey(publicKeyOf(secret))],
             handles: dev ? [devHandle] : [],
           });
+          progress?.("directory");
           await submitOperation(directory, did, op);
           if (dev) {
             // development only: the dev host lets a DID take a .localhost handle on its word
@@ -149,6 +155,7 @@ export function createModel(env: CreateEnv): CreateModel {
           env.unlock(did, secret);
           await env.person.readKeys();
         }
+        progress?.("name");
         const write = env.write();
         if (!write) throw new Error(tId("无法取句柄"));
         // The host's word is waited for: a name someone else took first is refused here, not later.

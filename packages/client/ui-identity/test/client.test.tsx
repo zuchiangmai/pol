@@ -154,10 +154,14 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   const { go, at, identity, box } = await page({ upgrade: true });
   await identity().olds();
   go("/receive");
-  await vi.waitFor(() => expect(box.textContent).toContain("我有旧版的恢复密钥"));
-  const choices = [...box.querySelectorAll(".id-choice b")].map((b) => b.textContent);
+  // 登录 asks whether the person has an identity here; the old version's recovery key is a line under the two buttons.
+  await vi.waitFor(() => expect(box.textContent).toContain("有旧版的恢复密钥？"));
+  expect(box.textContent).toContain("升级旧版身份");
+  go("/receive/ways");
+  await vi.waitFor(() => expect(box.querySelectorAll(".jr-choice")).toHaveLength(2));
+  const choices = [...box.querySelectorAll(".jr-choice b")].map((b) => b.textContent);
   // No city's host here: the first way, which needs the city, says so.
-  expect(choices).toEqual(["我可以用已登录的设备 · 要联网", "我无法用已登录的设备", "我有旧版的恢复密钥"]);
+  expect(choices).toEqual(["用另一台设备扫码 · 要联网", "用恢复密钥"]);
   go("/");
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
   // Asked again once there: nobody is taken anywhere twice.
@@ -193,11 +197,12 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
 });
 
-test("without the upgrade's page on this device, nobody is led there and 登录 has two ways", async () => {
+test("without the upgrade's page on this device, nobody is led there and 登录 has two buttons, no old recovery key", async () => {
   olds.list = [{ id: "old" }];
   const { go, at, box } = await page();
   go("/receive");
-  await vi.waitFor(() => expect(box.querySelectorAll(".id-choice")).toHaveLength(2));
+  await vi.waitFor(() => expect(box.textContent).toContain("我已有身份"));
+  expect(box.textContent).not.toContain("升级旧版身份");
   go("/");
   await vi.waitFor(() => expect(box.querySelector("#desk")).not.toBeNull());
   expect(at().path).toBe("/");
@@ -253,7 +258,7 @@ test("the login page: alone, it says who opens it; opened, it gives this identit
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-test("新建身份 opened from another page (a write there asked for an identity) ends back on that page once the key is saved", async () => {
+test("新建身份 opened from another page (a write there asked for an identity) goes on to 欢迎 once the key is saved, and ends back on that page", async () => {
   const { go, at, identity, box } = await page();
   root.layout.page({ key: "test.event", exact: ["/event"], title: () => "活动" });
   root.slots.register({ name: "main", key: "test.event" }, () => createElement("p", { id: "event" }, "活动"));
@@ -274,7 +279,12 @@ test("新建身份 opened from another page (a write there asked for an identity
   (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
   box.querySelector("form.kp-prove")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(box.textContent).toContain("你拿得回这把密钥"));
-  [...box.querySelectorAll("button")].find((b) => b.textContent === "完成")?.click();
+  // The third of 新建身份's parts: 继续 to 入城, which no passport here can ask, so to 欢迎.
+  expect(box.querySelector(".jr-names li.on")?.textContent).toBe("恢复密钥");
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "继续")?.click();
+  await vi.waitFor(() => expect(at().path).toBe("/new/done"));
+  await vi.waitFor(() => expect(box.textContent).toContain("进入桌面"));
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "进入桌面")?.click();
   await vi.waitFor(() => expect(at().path).toBe("/event"));
 });
 

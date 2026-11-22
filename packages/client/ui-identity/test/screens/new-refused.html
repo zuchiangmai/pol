@@ -1,14 +1,85 @@
 <section class="v2page">
 <h1>新建身份</h1>
 <div class="body">
-<form class="id-stack">
-<label for="new-handle">句柄</label>
-<div class="id-name-field">
+<form class="jr">
+<div class="jr-stages">
+<div class="jr-segs" role="progressbar" aria-label="新建身份的进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="13">
+<span class="jr-seg live">
+<span class="jr-fill" style="transform: scaleX(0.5);">
+</span>
+</span>
+<span class="jr-seg">
+<span class="jr-fill" style="transform: scaleX(0);">
+</span>
+</span>
+<span class="jr-seg">
+<span class="jr-fill" style="transform: scaleX(0);">
+</span>
+</span>
+<span class="jr-seg">
+<span class="jr-fill" style="transform: scaleX(0);">
+</span>
+</span>
+</div>
+<ol class="jr-names">
+<li class="on" aria-current="step">名字</li>
+<li>建立</li>
+<li>恢复密钥</li>
+<li>入城</li>
+</ol>
+</div>
+<h2 class="jr-in" style="--jr-i: 0;">取一个名字</h2>
+<p class="muted jr-in" style="--jr-i: 1;">别人用它找到你，也是你在本城的网址。</p>
+<div class="jr-field jr-in" style="--jr-i: 2;">
 <span>@</span>
 <input id="new-handle" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="例如 lin" aria-label="句柄" type="text" value="lin" name="username">
 </div>
-<p class="id-warn" aria-live="polite">这个句柄已被使用，请换一个。</p>
+<p class="jr-said warn" aria-live="polite">这个句柄已被使用，请换一个。</p>
+<div class="jr-card jr-in" style="--jr-i: 3;">
+<div class="jr-who">
+<span class="jr-mark">
+<svg class="sigil" viewBox="-1 -1 7 7" width="52" height="52" aria-hidden="true">
+<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(83 40% 88%)">
+</rect>
+<g fill="hsl(83 50% 30%)" shape-rendering="crispEdges">
+<rect x="2" y="0" width="1" height="1">
+</rect>
+<rect x="1" y="1" width="1" height="1">
+</rect>
+<rect x="3" y="1" width="1" height="1">
+</rect>
+<rect x="2" y="1" width="1" height="1">
+</rect>
+<rect x="0" y="2" width="1" height="1">
+</rect>
+<rect x="4" y="2" width="1" height="1">
+</rect>
+<rect x="0" y="3" width="1" height="1">
+</rect>
+<rect x="4" y="3" width="1" height="1">
+</rect>
+<rect x="1" y="3" width="1" height="1">
+</rect>
+<rect x="3" y="3" width="1" height="1">
+</rect>
+<rect x="2" y="3" width="1" height="1">
+</rect>
+<rect x="0" y="4" width="1" height="1">
+</rect>
+<rect x="4" y="4" width="1" height="1">
+</rect>
+</g>
+</svg>
+</span>
+<div class="jr-who-text">
+<div class="jr-name">lin</div>
+<div class="jr-sub">别人看到的你</div>
+</div>
+</div>
+</div>
+<div class="jr-acts">
 <button class="btn primary" type="submit" disabled="">继续</button>
+</div>
 </form>
 </div>
 </section>

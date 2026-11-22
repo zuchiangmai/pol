@@ -1,21 +1,35 @@
 <section class="v2page">
 <h1>登录</h1>
 <div class="body">
-<h2>输入你的恢复密钥</h2>
-<p class="muted">恢复密钥是恢复身份的必要密钥。</p>
-<form>
-<input class="id-field" autocomplete="username" placeholder="句柄或身份号" spellcheck="false" aria-label="账号" autocapitalize="off" type="text" name="username">
-<input class="id-field" autocomplete="current-password" placeholder="恢复密钥" spellcheck="false" aria-label="恢复密钥" autocapitalize="off" type="password" name="password">
-<label class="kp-pick small">
-<b>或者选择恢复单图片</b>
-<span>账号和恢复密钥都在二维码里，只在本机读取</span>
-<input accept="image/*" hidden="" type="file">
-</label>
-<p class="muted">用恢复密钥登录后，这个身份在其他设备上会停用，之后从这台设备重新连接。</p>
-<div class="row">
-<button class="btn primary" type="submit" disabled="">登录</button>
+<div class="jr">
+<h2 class="jr-in" style="--jr-i: 0;">正在恢复</h2>
+<div class="jr-bar jr-in" style="--jr-i: 1;" role="progressbar" aria-label="恢复进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25">
+<span class="jr-seg live">
+<span class="jr-fill" style="transform: scaleX(0.5);">
+</span>
+</span>
+<span class="jr-seg">
+<span class="jr-fill" style="transform: scaleX(0);">
+</span>
+</span>
 </div>
-<p class="muted id-status" aria-live="polite">正在登录…</p>
-</form>
+<ul class="jr-card jr-rows" aria-live="polite">
+<li class="jr-row jr-in" style="--jr-i: 2;" data-row="identity" data-state="doing">
+<span>身份<small>换上这台设备的新钥匙</small>
+</span>
+<span class="jr-stat">
+<span class="jr-doing">
+<span class="jr-spin" aria-hidden="true">
+</span>正在恢复</span>
+</span>
+</li>
+<li class="jr-row jr-in" style="--jr-i: 3;" data-row="others" data-state="wait">
+<span>其他设备</span>
+<span class="jr-stat">
+<span class="jr-pill">等待中</span>
+</span>
+</li>
+</ul>
+</div>
 </div>
 </section>

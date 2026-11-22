@@ -1,0 +1,44 @@
+<section class="v2page">
+<h1>登录</h1>
+<div class="body">
+<form class="jr">
+<h2 class="jr-in" style="--jr-i: 0;">取回你的恢复密钥</h2>
+<p class="muted jr-in" style="--jr-i: 1;">从你当初存的地方拿出来。</p>
+<fieldset class="kp-ways" aria-label="保存方式">
+<button type="button" aria-pressed="false" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="5" width="18" height="14" rx="3">
+</rect>
+<circle cx="12" cy="12" r="3">
+</circle>
+<path d="M12 9v-1M12 16v-1M15 12h1M8 12h1">
+</path>
+</svg>密码管理器</button>
+<button type="button" aria-pressed="true" class="kp-way">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="4" width="18" height="16" rx="3">
+</rect>
+<circle cx="9" cy="10" r="1.8">
+</circle>
+<path d="M21 16l-5-5-8 9">
+</path>
+</svg>恢复单图片</button>
+</fieldset>
+<div class="jr jr-hidden">
+<input class="id-field" autocomplete="username" placeholder="句柄或身份号" spellcheck="false" aria-label="账号" autocapitalize="off" type="text" name="username">
+<input class="id-field" autocomplete="current-password" placeholder="恢复密钥" spellcheck="false" aria-label="恢复密钥" autocapitalize="off" type="password" name="password">
+<p class="muted">点输入框，密码管理器会提示你存在这里的那一条。</p>
+</div>
+<label class="kp-pick">
+<b>选择恢复单图片</b>
+<span>从相册或文件里选，二维码只在本机读取</span>
+<input accept="image/*" hidden="" type="file">
+</label>
+<div class="jr-acts">
+<button class="btn primary" type="submit" disabled="">继续</button>
+</div>
+<p class="jr-said" aria-live="polite">
+</p>
+</form>
+</div>
+</section>

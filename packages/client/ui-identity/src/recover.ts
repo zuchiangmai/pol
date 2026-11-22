@@ -25,6 +25,8 @@ export interface RecoverModelEnv extends RecoverEnv {
 export interface RecoverModel {
   /** The key is checked first, as it is the one that cannot be read back; undefined when both are filled in. */
   check(account: string, key: string): RecoverCheck | undefined;
+  /** The DID the account names (itself when it is one); undefined when no identity has that handle. */
+  find(account: string): Promise<string | undefined>;
   /** Logs in: resolves once the keys are kept here; rejects with what went wrong. */
   recover(account: string, key: string): Promise<void>;
 }
@@ -46,7 +48,12 @@ export function accountOf(account: string): string {
 }
 
 export function recoverModel(env: RecoverModelEnv): RecoverModel {
+  const find = async (account: string): Promise<string | undefined> => {
+    const said = accountOf(account);
+    return said.startsWith("did:") ? said : await env.resolveName(said);
+  };
   return {
+    find,
     check(account, key) {
       if (!readRecoveryKey(key)) return key.trim() === "" ? "no-key" : "bad-key";
       return account.trim() === "" ? "no-account" : undefined;
@@ -55,8 +62,7 @@ export function recoverModel(env: RecoverModelEnv): RecoverModel {
       const rotation = readRecoveryKey(key);
       if (!rotation) throw new Error("not a recovery key");
       try {
-        const said = accountOf(account);
-        const did = said.startsWith("did:") ? said : await env.resolveName(said);
+        const did = await find(account);
         if (!did) throw new Error(tId("找不到这个句柄的身份"));
         await env.keep(await recover(did, rotation, env));
       } finally {

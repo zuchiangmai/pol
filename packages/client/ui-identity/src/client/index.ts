@@ -3,9 +3,10 @@
 // identity pages), then registers what is drawn, each a component given props
 // and nothing else:
 //
-// - the pages in `main`, at their addresses: 新建身份 (/new), 恢复密钥
-//   (/new/key), 登录 (/receive, /receive/scan, /recover), 连接新设备 (/give,
-//   /link) and the login page another origin opens (/login);
+// - the pages in `main`, at their addresses: 新建身份 (/new, then 恢复密钥
+//   /new/key, 入城 /new/join and 欢迎 /new/done), 登录 (/receive,
+//   /receive/ways, /receive/scan, /recover), 连接新设备 (/give, /link) and the
+//   login page another origin opens (/login);
 // - over the page (shell.overlay): 「我」's sheet, the card that asks for the
 //   recovery key over the desktop, and the ask for an identity when someone
 //   with none does something that is to be signed (asker.ts), and the ask for
@@ -33,12 +34,13 @@ import type { Asked, IdentityConfig } from "../model.ts";
 import { askWhenNeeded } from "./asker.ts";
 import { type CreateFace, CreatePage } from "./create.tsx";
 import { type GiveFace, GivePage, LinkPage } from "./give.tsx";
+import { DonePage, type JoinFace, JoinPage, type Standing } from "./join.tsx";
 import type { SheetTools } from "./keeping.tsx";
 import { type KeyFace, KeyPage } from "./key.tsx";
 import { type LoginFace, LoginPage } from "./login.tsx";
 import { type MeFace, MeSheet } from "./me.tsx";
 import type { Chrome, Net, NetHooks, Say, Words } from "./page.tsx";
-import { type ReceiveFace, ReceivePage, type ScanFace, ScanPage } from "./receive.tsx";
+import { type ReceiveFace, ReceivePage, type ScanFace, ScanPage, WaysPage } from "./receive.tsx";
 import { type RecoverFace, RecoverPage } from "./recover.tsx";
 import { registerWhenMissing } from "./registerer.ts";
 import { HOME, SaveCard, type SaveCardFace } from "./save-card.tsx";
@@ -53,7 +55,10 @@ export const Config = Identity.Config;
 const PAGES = {
   new: "shell.new",
   key: "shell.new-key",
+  join: "shell.new-join",
+  done: "shell.new-done",
   receive: "shell.receive",
+  ways: "shell.receive-ways",
   scan: "shell.receive-scan",
   recover: "shell.recover",
   give: "shell.give",
@@ -62,7 +67,19 @@ const PAGES = {
 } as const;
 
 /** These pages' addresses: a way in that began on one of them ends at the desktop, not back on it. */
-const ADDRESSES = ["/new", "/new/key", "/receive", "/receive/scan", "/recover", "/give", "/link", "/login"];
+const ADDRESSES = [
+  "/new",
+  "/new/key",
+  "/new/join",
+  "/new/done",
+  "/receive",
+  "/receive/ways",
+  "/receive/scan",
+  "/recover",
+  "/give",
+  "/link",
+  "/login",
+];
 const ours = (from: string): boolean => ADDRESSES.includes(from.split(/[?#]/)[0] ?? "");
 
 /**
@@ -121,6 +138,12 @@ function lens(box: HTMLElement, onCode: (code: string) => void): () => void {
   };
 }
 
+/** The passport's service as 入城 meets it (packages/app-passport ctx.passport); this package does not depend on it. */
+interface PassportService {
+  standing(): Promise<Standing>;
+  ask(): Promise<Standing>;
+}
+
 /** What the city is called on a home screen (index.html's apple-mobile-web-app-title). */
 const appName = (): string | undefined =>
   globalThis.document?.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content") || undefined;
@@ -149,9 +172,19 @@ function register(ctx: Context): void {
 
   // ---- each page's visit
 
-  const ready = { new: cell(false), key: cell(false), give: cell(false) };
+  const ready = { new: cell(false), key: cell(false), give: cell(false), join: cell(false) };
+  /** How the person stands in the city, read when 入城 or 欢迎 is opened. */
+  const standing = cell<Standing>("none");
+  const passport = (): PassportService | undefined => ctx.get("passport") as PassportService | undefined;
+  const readStanding = async (): Promise<Standing> => {
+    const now = await (passport()?.standing() ?? Promise.resolve<Standing>("none")).catch((): Standing => "none");
+    standing.set(now);
+    return now;
+  };
   // 保存恢复密钥 opened by the upgrade for the did:zu it made: the key is new, the old version's no longer used.
   const upgradedKey = cell(false);
+  // 保存恢复密钥 opened by 新建身份 for the identity it made: 入城 after it, then 欢迎.
+  const joiningKey = cell(false);
   const asked = cell<Asked>({ step: "opening" });
   /**
    * Where 恢复密钥 leads once done: back to the upgrade's page when it was opened from there; else to the page 新建身份
@@ -225,11 +258,24 @@ function register(ctx: Context): void {
         // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
         after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : at.from === "/new" ? madeFrom : "/";
         upgradedKey.set(at.from === `/${UPGRADE}`);
+        joiningKey.set(at.from === "/new");
         void person.readKeys().then(() => {
           if (!still()) return;
           if (person.person.getSnapshot()?.recovery !== "unsaved") layout.go(after);
           else ready.key.set(true);
         });
+        break;
+      case PAGES.join:
+        ready.join.set(false);
+        // Someone who lives here already, or whose join waits, is not asked again; nor where no passport can ask.
+        void readStanding().then((now) => {
+          if (!still()) return;
+          if (!passport() || now === "resident" || now === "waiting") layout.go("/new/done");
+          else ready.join.set(true);
+        });
+        break;
+      case PAGES.done:
+        void readStanding();
         break;
       case PAGES.scan:
         open = receiver.start();
@@ -311,13 +357,25 @@ function register(ctx: Context): void {
   };
   const keyFace: KeyFace = {
     ...chrome,
-    hooks: { person: person.person, ready: ready.key, upgraded: upgradedKey },
+    hooks: { person: person.person, ready: ready.key, upgraded: upgradedKey, joining: joiningKey },
     recoveryKey: person.recoveryKey,
     confirm: person.confirm,
-    done: () => layout.go(after),
+    done: () => layout.go(joiningKey.getSnapshot() ? "/new/join" : after),
     copy,
     paste,
     sheet,
+  };
+  const joinFace: JoinFace = {
+    ...chrome,
+    hooks: { person: person.person, ready: ready.join, standing },
+    ask: async () => {
+      const ask = passport()?.ask;
+      const now = ask ? await ask() : "none";
+      standing.set(now);
+      return now;
+    },
+    invite: "/passport",
+    leave: () => layout.go(madeFrom),
   };
   const receiveFace: ReceiveFace = { ...chrome, ...net, hooks: { upgradable, ...netHooks } };
   const scanFace: ScanFace = {
@@ -334,6 +392,7 @@ function register(ctx: Context): void {
     ...net,
     hooks: netHooks,
     check: recover.check,
+    find: recover.find,
     recover: recover.recover,
     readSheet: sheet.read,
   };
@@ -360,19 +419,25 @@ function register(ctx: Context): void {
   const at = (key: string, exact: string, title: () => string): void => void layout.page({ key, exact: [exact], title });
   at(PAGES.new, "/new", () => words.kernel("新建身份"));
   at(PAGES.receive, "/receive", () => words.kernel("登录"));
+  at(PAGES.ways, "/receive/ways", () => t("我已有身份"));
   at(PAGES.give, "/give", () => t("连接新设备"));
   at(PAGES.scan, "/receive/scan", () => words.kernel("登录"));
   at(PAGES.recover, "/recover", () => words.kernel("登录"));
   at(PAGES.key, "/new/key", () => words.kernel("恢复密钥"));
+  at(PAGES.join, "/new/join", () => words.kernel("新建身份"));
+  at(PAGES.done, "/new/done", () => words.kernel("新建身份"));
   at(PAGES.link, "/link", () => t("连接新设备"));
   at(PAGES.login, "/login", () => words.kernel("登录"));
   const locale = "pol-identity";
   ctx.slots.register({ name: "main", key: PAGES.new, locale, inject: () => createFace }, CreatePage);
   ctx.slots.register({ name: "main", key: PAGES.receive, locale, inject: () => receiveFace }, ReceivePage);
+  ctx.slots.register({ name: "main", key: PAGES.ways, locale, inject: () => receiveFace }, WaysPage);
   ctx.slots.register({ name: "main", key: PAGES.give, locale, inject: () => giveFace }, GivePage);
   ctx.slots.register({ name: "main", key: PAGES.scan, locale, inject: () => scanFace }, ScanPage);
   ctx.slots.register({ name: "main", key: PAGES.recover, locale, inject: () => recoverFace }, RecoverPage);
   ctx.slots.register({ name: "main", key: PAGES.key, locale, inject: () => keyFace }, KeyPage);
+  ctx.slots.register({ name: "main", key: PAGES.join, locale, inject: () => joinFace }, JoinPage);
+  ctx.slots.register({ name: "main", key: PAGES.done, locale, inject: () => joinFace }, DonePage);
   ctx.slots.register({ name: "main", key: PAGES.link, locale, inject: () => giveFace }, LinkPage);
   ctx.slots.register({ name: "main", key: PAGES.login, locale, inject: () => loginFace }, LoginPage);
 

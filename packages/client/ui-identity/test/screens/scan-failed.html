@@ -3,14 +3,46 @@
 <div class="body">
 <div>
 <div class="id-link">
-<h2>登录这台设备</h2>
-<p class="muted">已登录的设备上显示的也是这串数字吗？</p>
-<p class="id-code">123 456</p>
-<p class="muted">以这个身份登录：</p>
-<p class="mono">did:zu:bc57kuynij5us2z5llvflxqm</p>
-<div class="row">
-<button class="btn" type="button" disabled="">不一致</button>
+<div class="jr">
+<h2 class="jr-in" style="--jr-i: 0;">是你吗？</h2>
+<p class="muted jr-in" style="--jr-i: 1;">已登录的设备上显示的也是这串数字吗？</p>
+<p class="id-code jr-in" style="--jr-i: 2;">123 456</p>
+<div class="jr-card jr-in" style="--jr-i: 3;">
+<div class="jr-who">
+<span class="jr-mark">
+<svg class="sigil" viewBox="-1 -1 7 7" width="52" height="52" aria-hidden="true">
+<rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(174 40% 88%)">
+</rect>
+<g fill="hsl(174 50% 30%)" shape-rendering="crispEdges">
+<rect x="1" y="0" width="1" height="1">
+</rect>
+<rect x="3" y="0" width="1" height="1">
+</rect>
+<rect x="2" y="2" width="1" height="1">
+</rect>
+<rect x="1" y="3" width="1" height="1">
+</rect>
+<rect x="3" y="3" width="1" height="1">
+</rect>
+<rect x="2" y="3" width="1" height="1">
+</rect>
+<rect x="0" y="4" width="1" height="1">
+</rect>
+<rect x="4" y="4" width="1" height="1">
+</rect>
+</g>
+</svg>
+</span>
+<div class="jr-who-text">
+<div class="jr-name">这个身份</div>
+<div class="jr-sub">did:zu:bc57k…vflxqm</div>
+</div>
+</div>
+</div>
+<div class="jr-acts">
 <button class="btn primary" type="button" disabled="">一致，登录</button>
+<button class="btn" type="button" disabled="">不一致</button>
+</div>
 </div>
 </div>
 <p class="muted id-status" aria-live="polite">Failed to fetch</p>

@@ -1,13 +1,19 @@
-// 新建身份 (/new): a handle, then the identity (create.ts). Whether the handle
-// is free is asked of the city a moment after the person stops typing; the
-// button goes on only for a handle the city said is free. While the city
-// cannot be asked the button stays off and says 要联网 (page.tsx needsCity):
-// nothing is made without its name. A device that holds an identity with no
-// name yet, left here part-way, only takes the name (继续).
+// 新建身份 (/new): the first two of its four parts (journey.tsx Stages:
+// 名字, 建立, 恢复密钥, 入城). 取一个名字: a handle, with the card the person
+// will be shown as under it, drawn as they type. Whether the handle is free is
+// asked of the city a moment after the person stops typing; the button goes on
+// only for a handle the city said is free. While the city cannot be asked the
+// button stays off and says 要联网 (page.tsx needsCity): nothing is made
+// without its name. Then 正在建立你的身份 (create.ts make): the keys made
+// here, the identity registered in the directory, the name taken, each a row
+// that ticks itself off, as the upgrade's 正在迁移 does. A device that holds an
+// identity with no name yet, left here part-way, only takes the name (继续).
 
 import type { MainProps, Source } from "@pol/ui";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import type { MakePhase } from "../create.ts";
 import type { MakeFailure, NameCheck, Person } from "../model.ts";
+import { enter, type Row, Rows, Stages, stageNames, WhoCard } from "./journey.tsx";
 import { type Chrome, IdentityPage, type Net, type NetHooks, needsCity } from "./page.tsx";
 
 /** How long after the last key the city is asked whether the handle is free. */
@@ -19,7 +25,7 @@ export interface CreateFace extends Chrome, Net {
   readonly isHandle: (name: string) => boolean;
   readonly check: (name: string) => Promise<NameCheck>;
   /** Makes the identity and takes the name; where to go next. Rejects with a MakeFailure. */
-  readonly make: (name: string) => Promise<string>;
+  readonly make: (name: string, progress?: (phase: MakePhase) => void) => Promise<string>;
 }
 
 export type CreateProps = MainProps<CreateFace, "pol-identity">;
@@ -43,10 +49,11 @@ function refused({ word, why }: MakeFailure, t: T): string {
 
 function line(said: Said, t: T): { readonly text: string; readonly tone: string } {
   switch (said.kind) {
+    // What a handle may be, said before anything is typed (the line above says what it is for); in red once it is not.
     case "hint":
-      return { text: t("别人可以用句柄找到你。"), tone: "muted" };
-    case "form":
       return { text: t("2 到 32 位：小写字母、数字、-"), tone: "muted" };
+    case "form":
+      return { text: t("2 到 32 位：小写字母、数字、-"), tone: "id-warn" };
     case "taken":
       return { text: t("这个句柄已被使用，请换一个。"), tone: "muted" };
     case "free":
@@ -73,6 +80,9 @@ export function CreatePage(props: CreateProps): ReactNode {
   );
 }
 
+/** How long the rows stay ticked before the next part: long enough to see that everything went. */
+const SHOWN_MS = 700;
+
 function Form({
   held,
   isHandle,
@@ -91,8 +101,9 @@ function Form({
   const [name, setName] = useState("");
   const [said, setSaid] = useState<Said>({ kind: "hint" });
   const [ok, setOk] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(held);
+  /** While the identity is being made: the part it is in, and where to go once it is done. */
+  const [making, setMaking] = useState<{ readonly phase: MakePhase | "done"; readonly keys: boolean; readonly next?: string }>();
   /** The handles the city said are free, as they were typed. */
   const free = useRef(new Set<string>());
   const field = useRef<HTMLInputElement>(null);
@@ -119,6 +130,14 @@ function Form({
     };
   }, [wanted, isHandle, check]);
 
+  // Everything ticked: a moment to see it, then the next part.
+  const next = making?.phase === "done" ? making.next : undefined;
+  useEffect(() => {
+    if (next === undefined) return;
+    const timer = setTimeout(() => go(next), SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [next, go]);
+
   const typed = (value: string): void => {
     setName(value);
     setOk(false);
@@ -131,25 +150,30 @@ function Form({
     if (unregistered) return need();
     if (!free.current.has(wanted)) return;
     setOk(false);
-    setBusy(true);
-    setSaid({ kind: "making" });
+    const keys = !made;
+    setMaking({ phase: keys ? "keys" : "name", keys });
     try {
-      go(await make(wanted));
+      const to = await make(wanted, (phase) => setMaking({ phase, keys }));
+      setMaking({ phase: "done", keys, next: to });
     } catch (err) {
       const failure = err as MakeFailure;
+      setMaking(undefined);
       setSaid({ kind: "failed", failure });
       setMade(failure.made);
-      setBusy(false);
       free.current.delete(wanted);
       field.current?.focus();
     }
   };
 
+  const names = stageNames(t);
+  if (making) return <Making phase={making.phase} keys={making.keys} name={wanted} names={names} t={t} />;
   const { text, tone } = line(said, t);
   return (
-    <form className="id-stack" onSubmit={(e) => void submit(e)}>
-      <label htmlFor="new-handle">{t("句柄")}</label>
-      <div className="id-name-field">
+    <form className="jr" onSubmit={(e) => void submit(e)}>
+      <Stages at="name" part={ok ? 0.9 : wanted === "" ? 0.15 : 0.5} names={names} label={t("新建身份的进度")} />
+      <h2 {...enter(0)}>{t("取一个名字")}</h2>
+      <p {...enter(1, "muted")}>{t("别人用它找到你，也是你在本城的网址。")}</p>
+      <div {...enter(2, "jr-field")}>
         <span>@</span>
         <input
           ref={field}
@@ -162,16 +186,77 @@ function Form({
           placeholder={t("例如 lin")}
           aria-label={t("句柄")}
           value={name}
-          disabled={busy}
           onChange={(e) => typed(e.target.value)}
         />
       </div>
-      <p className={tone} aria-live="polite">
+      <p className={tone === "id-ok" ? "jr-said ok" : tone === "id-warn" ? "jr-said warn" : "jr-said"} aria-live="polite">
         {text}
       </p>
-      <button className="btn primary" type="submit" disabled={!ok || down}>
-        {needsCity(made ? t("继续") : words.identity("新建"), down, words)}
-      </button>
+      <WhoCard mark={wanted === "" ? "" : `name:${wanted}`} name={wanted === "" ? t("你的名字") : wanted} line={t("别人看到的你")} i={3} />
+      <div className="jr-acts">
+        <button className="btn primary" type="submit" disabled={!ok || down}>
+          {needsCity(t("继续"), down, words)}
+        </button>
+      </div>
     </form>
+  );
+}
+
+const ORDER: readonly MakePhase[] = ["keys", "directory", "name"];
+
+/** 正在建立你的身份: one row a part of `make`, each ticked off as the next begins. */
+function Making({
+  phase,
+  keys,
+  name,
+  names,
+  t,
+}: {
+  readonly phase: MakePhase | "done";
+  /** Whether keys are made here (no identity on this device yet); else only the name is taken. */
+  readonly keys: boolean;
+  readonly name: string;
+  readonly names: ReturnType<typeof stageNames>;
+  readonly t: T;
+}): ReactNode {
+  const at = phase === "done" ? ORDER.length : ORDER.indexOf(phase);
+  const state = (p: MakePhase): Row["state"] => {
+    const i = ORDER.indexOf(p);
+    return i < at ? "done" : i === at ? "doing" : "wait";
+  };
+  const rows: Row[] = [
+    ...(keys
+      ? [
+          {
+            id: "keys",
+            label: t("钥匙"),
+            note: t("在这台设备上生成，不离开它"),
+            state: state("keys"),
+            text: state("keys") === "done" ? t("已生成") : state("keys") === "doing" ? t("正在生成") : t("等待中"),
+          } satisfies Row,
+          {
+            id: "directory",
+            label: t("身份号"),
+            note: t("登记到身份目录"),
+            state: state("directory"),
+            text: state("directory") === "done" ? t("已登记") : state("directory") === "doing" ? t("正在登记") : t("等待中"),
+          } satisfies Row,
+        ]
+      : []),
+    {
+      id: "name",
+      label: t("名字"),
+      state: state("name"),
+      text: state("name") === "done" ? `@${name}` : state("name") === "doing" ? t("正在登记") : t("等待中"),
+    },
+  ];
+  const done = rows.filter((r) => r.state === "done").length;
+  return (
+    <div className="jr">
+      <Stages at="make" part={(done + 0.5) / rows.length} names={names} label={t("新建身份的进度")} />
+      <h2 {...enter(0)}>{t("正在建立你的身份")}</h2>
+      <Rows rows={rows} label={t("建立进度")} i={1} />
+      <p className="muted">{t("大约几秒钟。")}</p>
+    </div>
   );
 }

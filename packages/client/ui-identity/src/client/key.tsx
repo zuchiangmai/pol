@@ -16,6 +16,7 @@
 import type { MainProps, Source } from "@pol/ui";
 import { type ReactNode, useState } from "react";
 import type { Person, RecoveryCheck } from "../model.ts";
+import { Stages, stageNames } from "./journey.tsx";
 import { Manager, Prove, SheetSave, type SheetTools, type Way, Ways } from "./keeping.tsx";
 import { type Chrome, IdentityPage } from "./page.tsx";
 
@@ -25,6 +26,8 @@ export interface KeyFace extends Chrome {
     readonly ready: Source<boolean>;
     /** Opened by the upgrade for the did:zu it made: the key is new, and the old version's is no longer used. */
     readonly upgraded: Source<boolean>;
+    /** Opened by 新建身份 for the identity it made: the third of its four parts, and 入城 after it. */
+    readonly joining: Source<boolean>;
   };
   /** The recovery key as the person saves it; undefined when this device does not keep it. */
   readonly recoveryKey: () => string | undefined;
@@ -134,10 +137,14 @@ export function Tips({ lines }: { readonly lines: readonly (readonly [keyof type
 }
 
 function Flow(props: KeyProps): ReactNode {
-  const { recoveryKey, done, usePerson, useUpgraded, words, t } = props;
+  const { recoveryKey, done, usePerson, useUpgraded, useJoining, words, t } = props;
   const [step, setStep] = useState<Step>("learn");
   const [way, setWay] = useState<Way>("manager");
   const upgraded = useUpgraded((u) => u);
+  const joining = useJoining((j) => j);
+  /** 新建身份's parts at the top, while this page is the third of them. */
+  const head = (part: number): ReactNode =>
+    joining ? <Stages at="key" part={part} names={stageNames(t)} label={t("新建身份的进度")} /> : null;
   const person = usePerson((p) => p);
   const key = recoveryKey();
   const save = (): void => {
@@ -146,10 +153,11 @@ function Flow(props: KeyProps): ReactNode {
   };
   if (!person) return null;
   if (step === "save" && key !== undefined)
-    return <Save {...props} person={person} keyText={key} way={way} onWay={setWay} onNext={() => setStep("check")} />;
+    return <Save {...props} head={head(0.45)} person={person} keyText={key} way={way} onWay={setWay} onNext={() => setStep("check")} />;
   if (step === "check")
     return (
       <div className="id-stack kp">
+        {head(0.75)}
         <h2>{t("确认存好了")}</h2>
         <p className="muted">{t("从你刚才存的地方取回来。")}</p>
         <Prove {...props} person={person} way={way} onWay={setWay} tools={props.sheet} onProved={() => setStep("kept")}>
@@ -162,6 +170,7 @@ function Flow(props: KeyProps): ReactNode {
   if (step === "kept")
     return (
       <div className="id-stack kp">
+        {head(1)}
         <span className="kp-ok" aria-hidden="true">
           ✓
         </span>
@@ -175,7 +184,7 @@ function Flow(props: KeyProps): ReactNode {
           ]}
         />
         <button className="btn primary" type="button" onClick={done}>
-          {t("完成")}
+          {joining ? t("继续") : t("完成")}
         </button>
       </div>
     );
@@ -186,6 +195,7 @@ function Flow(props: KeyProps): ReactNode {
   ];
   return (
     <div className="id-stack kp">
+      {head(0.15)}
       <span className="kp-hero" aria-hidden="true">
         {ICONS.key}
       </span>
@@ -206,6 +216,7 @@ function Flow(props: KeyProps): ReactNode {
 }
 
 function Save({
+  head,
   person,
   keyText: recoveryKey,
   way,
@@ -216,6 +227,7 @@ function Save({
   words,
   t,
 }: KeyProps & {
+  readonly head: ReactNode;
   readonly person: Person;
   readonly keyText: string;
   readonly way: Way;
@@ -226,6 +238,7 @@ function Save({
   const [kept, setKept] = useState(false);
   return (
     <div className="id-stack kp">
+      {head}
       <h2>{t("保存恢复密钥")}</h2>
       <p className="muted">{t("选一种方式存好。下一步会请你取回来确认。")}</p>
       <Ways way={way} onWay={onWay} t={t} />

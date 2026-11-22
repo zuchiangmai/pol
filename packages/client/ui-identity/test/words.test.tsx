@@ -112,12 +112,14 @@ test("a person who reads English gets the identity pages in English", async () =
       {...chrome}
       sub=""
       check={model.check}
+      find={model.find}
       recover={async () => {}}
       readSheet={async () => undefined}
       t={t}
     />,
   );
-  expect(recover).toContain("Sign in");
+  expect(recover).toContain("Bring back your recovery key");
+  expect(recover).toContain("Password manager");
   expect(recover).toContain("Recovery key");
   expect(recover).toContain("Handle or identity number");
 

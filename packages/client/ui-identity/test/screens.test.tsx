@@ -18,9 +18,12 @@ import { base64Encode, base64urlEncode, toHex } from "@pol/zu";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import type { Standing } from "../src/client/join.tsx";
 import type { SheetTools } from "../src/client/keeping.tsx";
+import type { MakePhase } from "../src/create.ts";
 import type { Asked, Giving, MakeFailure, NameCheck, Person, Receiving, RecoveryCheck } from "../src/model.ts";
 import { recoverModel } from "../src/recover.ts";
+import { sheetText } from "../src/recovery.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -30,7 +33,8 @@ vi.hoisted(() => {
 
 const { CreatePage } = await import("../src/client/create.tsx");
 const { KeyPage } = await import("../src/client/key.tsx");
-const { ReceivePage, ScanPage } = await import("../src/client/receive.tsx");
+const { ReceivePage, ScanPage, WaysPage } = await import("../src/client/receive.tsx");
+const { JoinPage, DonePage } = await import("../src/client/join.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { GivePage, LinkPage } = await import("../src/client/give.tsx");
 const { LoginPage } = await import("../src/client/login.tsx");
@@ -121,7 +125,7 @@ const chrome = { back: () => {}, words, need: () => {}, useRegistration: hookOf(
 /** Draws `node` in a box; `then` acts on it; what is kept is `pick` of the box (the page's title and body by default). */
 async function draw(
   node: ReactNode,
-  then?: (box: HTMLElement) => Promise<void> | void,
+  then?: ((box: HTMLElement) => Promise<void> | void) | readonly ((box: HTMLElement) => Promise<void> | void)[],
   pick: (box: HTMLElement) => string = page,
 ): Promise<string> {
   const box = document.createElement("div");
@@ -129,8 +133,11 @@ async function draw(
   const root = createRoot(box);
   await act(async () => root.render(node));
   await act(async () => flush());
-  if (then) await act(async () => then(box));
-  await act(async () => flush());
+  // Each step in its own act, so what the one before it changed is drawn before it acts.
+  for (const step of then === undefined ? [] : Array.isArray(then) ? then : [then]) {
+    await act(async () => step(box));
+    await act(async () => flush());
+  }
   const html = lines(pick(box));
   act(() => root.unmount());
   return html;
@@ -162,7 +169,14 @@ const fill = (root: ParentNode, selector: string, value: string): void => {
 
 // ---- the pages
 
-function create(over: { held?: boolean; check?: NameCheck; make?: () => Promise<string>; down?: boolean } = {}): ReactNode {
+function create(
+  over: {
+    held?: boolean;
+    check?: NameCheck;
+    make?: (name: string, progress?: (phase: MakePhase) => void) => Promise<string>;
+    down?: boolean;
+  } = {},
+): ReactNode {
   return (
     <CreatePage
       {...kit(null, over.down)}
@@ -188,7 +202,9 @@ const sent = (name: string) => async (box: HTMLElement) => {
 };
 const failed = (failure: MakeFailure) => () => Promise.reject(Object.assign(new Error(failure.why), failure));
 
-function key(over: { copy?: boolean; confirm?: (typed: string) => Promise<RecoveryCheck>; upgraded?: boolean } = {}): ReactNode {
+function key(
+  over: { copy?: boolean; confirm?: (typed: string) => Promise<RecoveryCheck>; upgraded?: boolean; joining?: boolean } = {},
+): ReactNode {
   return (
     <KeyPage
       {...kit()}
@@ -196,6 +212,7 @@ function key(over: { copy?: boolean; confirm?: (typed: string) => Promise<Recove
       usePerson={hookOf(personOf(data.UNSAVED))}
       useReady={hookOf(true)}
       useUpgraded={hookOf(over.upgraded ?? false)}
+      useJoining={hookOf(over.joining ?? false)}
       recoveryKey={() => data.KEY}
       confirm={over.confirm ?? (async (typed: string) => (typed.trim() === "" ? "empty" : "no-match"))}
       done={() => {}}
@@ -236,7 +253,17 @@ const compare = (over: Partial<Extract<Receiving, { step: "compare" }>> = {}): R
 
 const recover = recoverModel({ log: never, submit: never, resolveName: never, keep: never });
 function recovering(then: () => Promise<void>, down = false): ReactNode {
-  return <RecoverPage {...kit(null, down)} {...chrome} check={recover.check} recover={then} readSheet={async () => undefined} t={t} />;
+  return (
+    <RecoverPage
+      {...kit(null, down)}
+      {...chrome}
+      check={recover.check}
+      find={recover.find}
+      recover={then}
+      readSheet={async () => sheetText(data.DID, data.KEY)}
+      t={t}
+    />
+  );
 }
 const recoverWith = (account: string, key: string) => (box: HTMLElement) => {
   fill(box, 'input[type="text"]', account);
@@ -337,6 +364,34 @@ function section(person: Person | undefined, sub = "", refusal?: string, state: 
   );
 }
 
+// ---- 新建身份's last parts
+
+function joining(
+  standing: Standing,
+  person: Person | undefined = personOf(data.KEPT),
+  resident = false,
+): { join: ReactNode; done: ReactNode } {
+  const props = {
+    ...kit(null),
+    useCity: hookOf({ did: data.CITY, name: data.CITY_NAME, loaded: true, resident, roles: [] }),
+    ...chrome,
+    usePerson: hookOf(person),
+    useReady: hookOf(true),
+    useStanding: hookOf(standing),
+    ask: async () => "waiting" as const,
+    invite: "/passport",
+    leave: () => {},
+    t,
+  };
+  return { join: <JoinPage {...props} />, done: <DonePage {...props} /> };
+}
+const made = async (_name: string, progress?: (phase: MakePhase) => void): Promise<string> => {
+  progress?.("keys");
+  progress?.("directory");
+  progress?.("name");
+  return "/new/key";
+};
+
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   // The bar every identity page stands under.
   "page-bar": () => draw(create(), undefined, bar),
@@ -350,6 +405,13 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "new-failed": () => draw(create({ make: failed({ made: false, word: undefined, why: data.WHY }) }), sent(data.NAME)),
   "new-refused": () => draw(create({ make: failed({ made: true, word: "deny", why: "deny" }) }), sent(data.NAME)),
   "new-offline": () => draw(create({ check: "unknown", down: true }), typed(data.NAME)),
+  "new-made": () => draw(create({ make: made }), sent(data.NAME)),
+  // 新建身份's third part, 恢复密钥, and its last two, 入城 and 欢迎
+  "key-learn-joining": () => draw(key({ joining: true })),
+  join: () => draw(joining("visitor").join),
+  "done-waiting": () => draw(joining("waiting").done),
+  "done-resident": () => draw(joining("resident", personOf(data.KEPT), true).done),
+  "done-later": () => draw(joining("visitor").done),
   // 恢复密钥
   "key-learn": () => draw(key()),
   "key-save": () => draw(key(), (box) => press(box, "继续")),
@@ -422,6 +484,9 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   receive: () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(true)} t={t} />),
   "receive-plain": () => draw(<ReceivePage {...kit()} {...chrome} useUpgradable={hookOf(false)} t={t} />),
   "receive-offline": () => draw(<ReceivePage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} t={t} />),
+  // 我已有身份
+  ways: () => draw(<WaysPage {...kit()} {...chrome} useUpgradable={hookOf(false)} t={t} />),
+  "ways-offline": () => draw(<WaysPage {...kit(null, true)} {...chrome} useUpgradable={hookOf(false)} t={t} />),
   // 用手机扫码登录
   scan: () => draw(scan({ step: "code", url: data.CODE, until: NOW + 5 * 60_000 })),
   "scan-expired": () => draw(scan({ step: "expired" })),
@@ -431,17 +496,25 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "scan-cancelled": () => draw(scan({ step: "cancelled" })),
   "scan-failed": () => draw(scan(compare({ taking: true }), data.WHY)),
   "scan-refused": () => draw(scan(compare({ taking: true, refused: true }))),
+  "scan-welcome": () => draw(scan(compare()), (box) => press(box, "一致，登录")),
   // 用恢复密钥登录
   recover: () => draw(recovering(never)),
   "recover-offline": () => draw(recovering(never, true)),
   "recover-no-key": () => draw(recovering(never), recoverWith("", "")),
   "recover-bad-key": () => draw(recovering(never), recoverWith("", "p256:wrong")),
   "recover-no-account": () => draw(recovering(never), recoverWith("", data.KEY)),
-  "recover-busy": () => draw(recovering(never), recoverWith(data.DID, data.KEY)),
+  "recover-sheet": () => draw(recovering(never), (box) => press(box, "恢复单图片")),
+  "recover-found": () => draw(recovering(never), recoverWith(data.DID, data.KEY)),
+  "recover-busy": () => draw(recovering(never), [recoverWith(data.DID, data.KEY), (box) => press(box, "是我，登录")]),
   "recover-failed": () =>
     draw(
       recovering(async () => Promise.reject(new TypeError(data.WHY))),
-      recoverWith(data.DID, data.KEY),
+      [recoverWith(data.DID, data.KEY), (box) => press(box, "是我，登录")],
+    ),
+  "recover-done": () =>
+    draw(
+      recovering(async () => {}),
+      [recoverWith(data.DID, data.KEY), (box) => press(box, "是我，登录")],
     ),
   // 连接新设备：取景框
   give: () => draw(giving({ step: "scan" }).give),
