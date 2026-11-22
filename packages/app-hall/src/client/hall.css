@@ -15,21 +15,24 @@
   --hl-card: var(--soft);
 }
 
+/* The city's bar and line over both columns (ui-city's city.bar and city.line), then the columns. */
+.hl-frame {
+  display: flex;
+  flex-direction: column;
+}
+.ui-root .hl-frame > .v2bar {
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px;
+}
+.ui-root .hl-frame > .city-line {
+  margin: -12px 16px -8px;
+}
+.frame.hl-frame > .hl {
+  flex: 1 0 auto;
+}
+
 .hl-side,
 .hl-main {
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(40px + env(safe-area-inset-bottom, 0px));
-}
-.hl-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-.hl-top h1 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  padding: 14px 16px calc(40px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 名片和分区：卡片里一行一项 */
@@ -128,6 +131,10 @@
   font-size: 22px;
   font-weight: 700;
 }
+/* A section goes back to the list by the bar's way back; a page inside a section (身份's 恢复密钥) back to the section. */
+.hl-head:not(.deep) .home {
+  display: none;
+}
 .hl-sec {
   display: none;
 }
@@ -164,34 +171,28 @@ ul.hl-rows li {
 
 /* 宽的时候两栏：左边分区一直在，右边是点开的那一个；没点的时候是身份 */
 @container app (min-width: 720px) {
-  .hl {
+  .frame.hl-frame > .hl {
     display: grid;
     grid-template-columns: 300px minmax(0, 1fr);
-    height: 100%;
+    flex: 1 1 0;
     min-height: 0;
   }
   .hl-side {
     display: block !important;
     overflow: auto;
     border-right: 1px solid var(--line);
-    padding-top: calc(18px + env(safe-area-inset-top, 0px));
+    padding-top: 18px;
   }
   .hl-main {
     display: block;
     overflow: auto;
-    padding: calc(26px + env(safe-area-inset-top, 0px)) clamp(24px, 5cqi, 64px) 60px;
+    padding: 26px clamp(24px, 5cqi, 64px) 60px;
   }
   .hl-main > * {
     max-width: 640px;
   }
-  .hl-head:not(.deep) .home {
-    display: none;
-  }
   .hl-head h2 {
     font-size: 26px;
-  }
-  .hl-top h1 {
-    font-size: 22px;
   }
   .hl-me {
     margin-bottom: 14px;

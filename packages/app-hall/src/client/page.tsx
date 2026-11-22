@@ -9,6 +9,11 @@
 // only visited, takes it off the list. 应用 leads to the workshop. 语言 and 数据
 // are in their own files.
 //
+// Over both columns, the city's bar (ui-city's factory city.bar: the way
+// back, the page's mark and name, and at its end the city's mark, which says
+// how the way to the city stands) and the city's line under it (city.line), as
+// on every page of the shell.
+//
 // Every component here is given props and nothing else: the model's source
 // as useHall, the standard kit (useMe, useName, useApps), the actions, `t`
 // for V0.2's hall and the words of the domains V0.2 said the rest in. The page
@@ -17,7 +22,8 @@
 
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
-import { Sigil } from "@pol/ui-kit/figures";
+import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { type HallCity, type HallSectionOwner, HOME } from "../model.ts";
 import { Data } from "./data.tsx";
@@ -90,8 +96,11 @@ function useOwners(): (key: string, make: () => HallSectionOwner) => HallSection
   };
 }
 
+/** 设置's mark in the bar: a gear, as a phone's settings are, on the city's blue. */
+const MARK = { icon: "i-gear", color: "blue" } as const;
+
 export function HallPage(props: HallProps): ReactNode {
-  const { sub, renderSlot, t, words } = props;
+  const { sub, renderSlot, renderFactorySlot, go, t, words } = props;
   const names = namesOf(t, words);
   const [first = "", ...rest] = (sub || "").split("/");
   const at = names[first] ? first : "";
@@ -130,21 +139,30 @@ export function HallPage(props: HallProps): ReactNode {
     ) : shown === "services" ? (
       renderSlot("hall.section", paneOwner)
     ) : null;
+  const title = words.kiln("设置");
+  // With no city's row on the page, the bar of the parts library, with the way back to the desktop.
+  const plain = (
+    <PageBar
+      title={title}
+      picture={
+        <span className="dot app" style={{ "--c": "#2e6fa6", "--l": "#eaf3fb" } as CSSProperties}>
+          <Icon name={MARK.icon} />
+        </span>
+      }
+      back={{ label: t("返回桌面"), go: () => go("/") }}
+    />
+  );
   return (
     <div className="ui-root v02">
-      <div className="frame" ref={frame}>
+      <div className="frame hl-frame" ref={frame}>
+        {renderFactorySlot("city.bar", { title, picture: { app: MARK } }, { fallback: plain })}
+        {renderFactorySlot("city.line", {})}
         <div className="hl" data-at={at}>
           <aside className="hl-side">
-            <div className="hl-top">
-              <button type="button" className="home" data-home="" aria-label={t("返回桌面")}>
-                <Chevron />
-              </button>
-              <h1>{words.kiln("设置")}</h1>
-            </div>
             <Nav {...props} shown={shown} navOwner={navOwner} />
           </aside>
           <main className="hl-main" ref={main}>
-            {/* 分区里的一页（身份的恢复密钥）：返回到这个分区，宽的时候也露出来 */}
+            {/* 分区里的一页（身份的恢复密钥）：返回到这个分区。分区本身由顶栏的返回回到列表 */}
             <header className={`hl-head${inner ? " deep" : ""}`}>
               <a className="home ghost" href={inner ? `${HOME}/${shown}` : HOME} aria-label={inner ? names[shown] : t("返回市政厅")}>
                 <Chevron />
