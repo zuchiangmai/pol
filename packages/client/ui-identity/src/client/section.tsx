@@ -19,7 +19,7 @@ import { Sigil } from "@pol/ui-kit/figures";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { Person, RecoveryCheck, RecoveryState } from "../model.ts";
 import type { Net, NetHooks } from "./page.tsx";
-import { KeyForm, username } from "./remember.tsx";
+import { KeyForm, SAVE_ASKED, username } from "./remember.tsx";
 import "./section.css";
 
 export interface SectionFace extends Net {
@@ -219,8 +219,9 @@ function Status({ title, line, tone }: { title: string; line: string; tone: "ok"
   );
 }
 
-function RecoveryPage({ person, base, recoveryKey, go, t }: Inner): ReactNode {
+function RecoveryPage({ person, base, recoveryKey, t }: Inner): ReactNode {
   const [shown, setShown] = useState(false);
+  const [asked, setAsked] = useState(false);
   if (person.recovery === "saved")
     return <Status tone="ok" title={t("已保存到密码管理器")} line={t("本机已删除副本。换设备时，在登录页填入。")} />;
   if (person.recovery === "elsewhere")
@@ -239,11 +240,16 @@ function RecoveryPage({ person, base, recoveryKey, go, t }: Inner): ReactNode {
           <code>{key}</code>
         </p>
       ) : null}
-      <KeyForm className="me-save" account={username(person)} password={key} name={person.name} onSent={() => go(`${base}/key/check`)}>
+      <KeyForm className="me-save" account={username(person)} password={key} name={person.name} onSent={() => setAsked(true)}>
         <p className="hl-foot">{kept ? t("存好后，可以从密码管理器填入核对一次。") : t("存好后，从密码管理器填入核对一次。")}</p>
         <button type="submit" className="btn primary me-wide">
           {t("存到密码管理器")}
         </button>
+        {asked ? (
+          <p className="hl-foot" aria-live="polite">
+            {t(SAVE_ASKED)}
+          </p>
+        ) : null}
         {shown ? null : (
           <button type="button" className="btn me-wide" onClick={() => setShown(true)}>
             {t("显示恢复密钥")}

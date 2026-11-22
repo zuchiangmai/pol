@@ -10,7 +10,8 @@
 //   their name's address here. Filled in whole and right, it passes by itself,
 //   as Signal's PIN reminder does; 验证 is there for a key pasted or typed;
 // - 忘记密钥？: unlike Signal, this device keeps a copy, so it is shown and
-//   saved again at once (remember.tsx), then filled back;
+//   saved again at once (remember.tsx), the sheet staying as it is so the
+//   browser's question stays open, then 存好了，去验证 fills it back;
 // - what came of it is a toast: 恢复密钥正确。请妥善保管。 / 我们会在一周后再问你。
 // Only on the desktop, so it never stops the person in the middle of a thing.
 
@@ -21,7 +22,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ChangeEvent, type FormEvent, type ReactNode, useState } from "react";
 import type { Person, RecoveryCheck } from "../model.ts";
 import type { Words } from "./page.tsx";
-import { KeyForm, username } from "./remember.tsx";
+import { KeyForm, SAVE_ASKED, username } from "./remember.tsx";
 import { HOME } from "./save-card.tsx";
 import "./identity.css";
 
@@ -122,6 +123,7 @@ function VerifySheet({
   const [lost, setLost] = useState(false);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
   const account = username(person);
   const key = recoveryKey() ?? "";
   const whole = key.length;
@@ -168,7 +170,7 @@ function VerifySheet({
         <p className="verify-key">
           <code>{key}</code>
         </p>
-        <KeyForm className="verify-stack" account={account} password={key} name={person.name} onSent={() => setLost(false)}>
+        <KeyForm className="verify-stack" account={account} password={key} name={person.name} onSent={() => setAsked(true)}>
           <Button variant="ghost" onClick={() => void take()}>
             {t("复制")}
           </Button>
@@ -176,6 +178,11 @@ function VerifySheet({
             {t("保存到密码管理器")}
           </Button>
           <Button onClick={() => setLost(false)}>{t("存好了，去验证")}</Button>
+          {asked ? (
+            <p className="verify-said ok" aria-live="polite">
+              {t(SAVE_ASKED)}
+            </p>
+          ) : null}
         </KeyForm>
       </Sheet>
     );

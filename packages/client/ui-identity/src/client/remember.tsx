@@ -61,6 +61,15 @@ export function remember(account: string, key: string, name: string | null): boo
   return ask !== undefined;
 }
 
+/**
+ * Said once the browser was asked, on the same screen: the page stays where it is and takes no focus, as Chrome folds
+ * its 「保存密码？」 bubble away into the address bar as soon as the page moves on or a field takes focus (the person
+ * then saw it only when they typed the key back, owner 2026-11-21). Chrome says nothing to the page either way
+ * (CredentialManagerImpl::Store answers at once, and does nothing in a private window: IsSavingAndFillingEnabled is
+ * false off the record), so the way out is said too.
+ */
+export const SAVE_ASKED = "请在浏览器弹出的「保存密码」里点「保存」。没有弹出？无痕窗口不能保存密码，请复制后手动存进密码管理器。";
+
 /** Long enough for the frame to take the form in before the step after it draws. */
 const SENT_MS = 300;
 
@@ -70,7 +79,7 @@ export interface KeyFormProps {
   readonly password: string;
   readonly name?: string | null;
   readonly className?: string;
-  /** After the browser was asked: the next step. */
+  /** After the browser was asked: say so (SAVE_ASKED), and do not move on or take focus, which would hide its question. */
   readonly onSent?: () => void;
   readonly children: ReactNode;
 }

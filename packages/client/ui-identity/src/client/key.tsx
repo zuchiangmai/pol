@@ -16,7 +16,7 @@ import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } fro
 import type { Person, RecoveryCheck } from "../model.ts";
 import { NO_MATCH } from "../recovery.ts";
 import { type Chrome, IdentityPage } from "./page.tsx";
-import { KeyForm, username } from "./remember.tsx";
+import { KeyForm, SAVE_ASKED, username } from "./remember.tsx";
 
 export interface KeyFace extends Chrome {
   readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> };
@@ -116,11 +116,11 @@ function Record({
     setSaid((await copy(key)) ? words.kernel("已复制") : t("无法复制，请手动选择密钥。"));
   };
   // 保存到密码管理器 asks the browser to keep the key (remember.tsx: Chrome is asked outright, Safari is sent the
-  // form) and moves on. Nothing on the page can tell whether the person saved it, so nothing says it was; the check
-  // after does.
+  // form) and stays, so the browser's question stays open; 下一步 moves on. Nothing on the page can tell whether the
+  // person saved it, so nothing says it was; the check after does.
   return (
     <div className="id-stack">
-      <KeyForm className="id-stack" account={account} password={key} onSent={onNext}>
+      <KeyForm className="id-stack" account={account} password={key} onSent={() => setSaid(t(SAVE_ASKED))}>
         <h2>{t("保存你的恢复密钥")}</h2>
         <p className="muted">{t("这是恢复身份时所需的密钥，请保存在安全的地方。")}</p>
         <p className="muted">{t("账号 {account}", { account })}</p>

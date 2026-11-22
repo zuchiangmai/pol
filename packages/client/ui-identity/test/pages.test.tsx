@@ -28,6 +28,7 @@ vi.hoisted(() => {
 const { KeyPage } = await import("../src/client/key.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
 const { VerifyCard } = await import("../src/client/verify.tsx");
+const { SAVE_ASKED } = await import("../src/client/remember.tsx");
 const { CreatePage } = await import("../src/client/create.tsx");
 const { RecoverPage } = await import("../src/client/recover.tsx");
 const { IdentitySection } = await import("../src/client/section.tsx");
@@ -168,8 +169,13 @@ test("保存恢复密钥: what it is, then the key under the person's DID, then 
   expect(form.getAttribute("action")).toBe("about:blank");
   expect(form.querySelector(`iframe[name="${form.target}"]`)).not.toBeNull();
   expect(await send(form)).toBe(false);
-  expect(box.textContent).toContain("确认你的恢复密钥");
+  // It stays, and takes no focus, so the browser's question stays open (Chrome folds it away when the page moves on);
+  // it says what to do, and what to do when no question came. 下一步 goes on.
+  expect(box.textContent).toContain("保存你的恢复密钥");
+  expect(box.querySelector(".id-status")?.textContent).toBe(SAVE_ASKED);
   expect(box.textContent).not.toContain("已保存到密码管理器");
+  await press(box, "下一步");
+  expect(box.textContent).toContain("确认你的恢复密钥");
 
   const check = 'input[type="password"][autocomplete="current-password"]';
   await submit(box);
@@ -209,7 +215,7 @@ test("保存到密码管理器 in Chrome asks the browser outright to keep the k
     );
     await press(box, "查看恢复密钥");
     sent = !(await send(box.querySelector("form") as HTMLFormElement));
-    expect(box.textContent).toContain("确认你的恢复密钥");
+    expect(box.querySelector(".id-status")?.textContent).toBe(SAVE_ASKED);
   });
   expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY }]);
   expect(sent).toBe(false);
@@ -287,7 +293,8 @@ test("the card over the desktop: 我已保存 counts the key saved only when it 
   const asked = await inChrome(async () => {
     const box3 = await draw(card(keeping()));
     await send(box3.querySelector("form") as HTMLFormElement);
-    expect(box3.querySelector("form.id-back")).not.toBeNull();
+    expect(box3.textContent).toContain(SAVE_ASKED);
+    expect(box3.querySelector("form.id-back")).toBeNull();
   });
   expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY, name: "lin" }]);
 });
@@ -362,6 +369,11 @@ test("验证你的恢复密钥, after Signal's: the card asks; the sheet says wh
     await send(lost.querySelector("form") as HTMLFormElement);
   });
   expect(asked).toEqual([{ id: `lin.city.test · ${DID}`, password: KEY, name: "lin" }]);
+  // The sheet stays as it is, so the browser's question stays open, and says what to do; then back to fill it in.
+  expect(lost.querySelector(".ui-sheet-title")?.textContent).toBe("这台设备上还有一份");
+  expect(lost.textContent).toContain(SAVE_ASKED);
+  await act(async () => [...lost.querySelectorAll("button")].find((b) => b.textContent === "存好了，去验证")?.click());
+  await flush();
   const back = document.querySelector(".verify-sheet") as HTMLElement;
   expect(back.querySelector(".ui-sheet-title")?.textContent).toBe("输入你的恢复密钥");
 
@@ -543,7 +555,8 @@ test("设置's 恢复密钥 on the device that keeps it: 已保存, shown and sa
     await send(key.querySelector("form") as HTMLFormElement);
   });
   expect(asked).toEqual([{ id: `lin · ${DID}`, password: KEY, name: "lin" }]);
-  expect(went).toEqual(["/settings/hall/me/key/check"]);
+  expect(went).toEqual([]);
+  expect(key.textContent).toContain(SAVE_ASKED);
   // The check is open to a kept key too.
   const check = await draw(page("key/check"));
   expect(check.textContent).toContain("从密码管理器填入刚存的恢复密钥。");

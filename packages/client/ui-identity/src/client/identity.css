@@ -589,3 +589,6 @@
   display: grid;
   gap: 10px;
 }
+.verify-said.ok {
+  color: var(--muted);
+}

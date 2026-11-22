@@ -11,7 +11,7 @@ import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } fro
 import type { Person, RecoveryCheck } from "../model.ts";
 import { NO_MATCH } from "../recovery.ts";
 import type { Words } from "./page.tsx";
-import { KeyForm, username } from "./remember.tsx";
+import { KeyForm, SAVE_ASKED, username } from "./remember.tsx";
 import "./identity.css";
 
 /** The desktop's key in `main` (packages/client/ui-desk). */
@@ -42,6 +42,7 @@ function Card({ person, recoveryKey, confirm, words, t }: SaveCardProps & { read
   const [back, setBack] = useState(false);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (back) field.current?.focus();
@@ -101,7 +102,8 @@ function Card({ person, recoveryKey, confirm, words, t }: SaveCardProps & { read
           </div>
         </form>
       ) : (
-        <KeyForm account={account} password={recoveryKey() ?? ""} name={name} onSent={() => setBack(true)}>
+        <KeyForm account={account} password={recoveryKey() ?? ""} name={name} onSent={() => setAsked(true)}>
+          {asked ? <p aria-live="polite">{t(SAVE_ASKED)}</p> : null}
           <div className="save-remind-acts">
             <button className="btn" type="button" onClick={() => setShown(true)} disabled={shown}>
               {words.kernel("显示")}
