@@ -67,6 +67,7 @@ npm run check:entrypoints  # 只经 profile 启动：拦住别的启动入口
 npm run check:ui        # 前端的质量标准：按 docs/前端质量标准.md 扫界面代码
 npm run check:market    # 每个工坊应用：打包，在 SES 隔间里求值，交出模型或画出第一页
 npm run check:deps      # 包的依赖：代码 import 的都写进 package.json、写了不用的 npm 包删掉、包之间不成环（--write 自动补写和删掉）
+npm run check:commits   # 这条分支上还没进 origin/main 的提交，说明都是英文
 npm run build:market    # 打包到 market/dist/ 和页面的 /market/
 npm run build -w cordis # 改了 vendor/cordis 的源码以后重编
 npm run build -w @cordisjs/loader
@@ -95,6 +96,7 @@ npm run pol -- --profile dev --dump   # 打印叠好的配置行和每行来自�
 - **配置是 JSON 对象**：装载器不求值表达式（`vendor/cordis-loader` 的 V2）；照不照 dsh 收 `!!js`，待负责人定（zumind 0131）。
 - **只经 profile 启动**：不另写绕过 profile 的启动脚本。
 - 新文件写 `.ts`，`strict`。测试放在包的 `test/`。代码里的注释写英文，只写这一处的事实。
+- **提交说明用英文写**：整条说明都是英文，界面上的词也译成英文（「设置」写 Settings，「工坊」写 Workshop），不夹中文字和全角标点（负责人 2026-11-22：「commit 我要求用英文写。」）。`npm run check:commits` 查这条分支上还没进 `origin/main` 的提交；已经推上去的不改写。
 - **每个包自己管版本**：`apps/*`、`packages/*` 的 `package.json` 各有 `version`，各自升；改了哪个包，就在它的 `CHANGELOG.md` 顶上记一条。**每次改动只升最后一位**（0.3.x 的 x）；中间那一位只在负责人说这次更新很大时才升，agent 不自己判断（负责人 2026-11-18：「非破坏性更新，都是小版本的更新，例如0.3.x,更新x。」「破坏性更新，指的是我认为更新很大，一般都是小版本的。」zumind 0138）。2026-11-18 起全部从 0.1.0 开始，之前的改动算 0.0.x，不补记（负责人 2026-11-18 定）。根目录的 `pol` 不是插件，不带版本。
 
 ## Vendor 规矩
