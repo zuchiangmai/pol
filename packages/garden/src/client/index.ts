@@ -35,17 +35,9 @@ export function apply(ctx: Context): void {
   const readersNow = (): void => readers.set(ctx.slots.entriesOfSlot("garden.reader").length > 0);
   ctx.effect(() => ctx.slots.subscribe("garden.reader", readersNow), "garden.readers");
   readersNow();
-  // Whether a reader may still come: 花园 is installed here and on, or the device has not said yet which apps it has.
-  const coming = cell(true);
-  const appsNow = (): void => {
-    const apps = (ctx.get("apps", false) as { list(): readonly { name: string; enabled?: boolean }[] } | undefined)?.list() ?? [];
-    coming.set(apps.length === 0 || apps.some((a) => a.name === "garden" && a.enabled !== false));
-  };
-  ctx.on("apps/changed", appsNow);
-  appsNow();
 
   const face: PersonFace = {
-    hooks: { words, readers, coming },
+    hooks: { words, readers },
     none: (name) => noGarden(name, tOs("未找到花园")),
     report: (err) => ctx.logger("garden").warn(err),
   };

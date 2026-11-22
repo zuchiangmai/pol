@@ -51,7 +51,7 @@ test("/@name is the plugin's page: opening while a reader may still come, no gar
   layout.go("/@Ada");
   expect(layout.entriesAt(layout.panelInfo.getSnapshot())).toEqual([{ key: "garden.person", sub: "Ada" }, missing]);
   expect(layout.titleOf(layout.panelInfo.getSnapshot())).toBe("@Ada");
-  // The device has not said which apps it has: a reader may still come, so the page only says it is opening, and
+  // A reader may still come up: the page only says it is opening, and
   // nothing of the city's is around it.
   await vi.waitFor(() => expect(box.querySelector(".person-opening")?.textContent).toBe("正在打开"));
   expect(box.querySelector("a.back")).toBeNull();

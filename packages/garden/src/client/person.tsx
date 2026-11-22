@@ -2,8 +2,8 @@
 // that name in the place this page leaves for it (花园's reader, in V0.2's
 // box, drawn afresh when the words change), and nothing of the city's around
 // it (owner 2026-11-22: the person's site, as little of the city as can be).
-// While the app that reads it is still coming up the page says only that it
-// is opening; with no such app here, a line that there is no garden to find.
+// Until an app that reads it has had time to come up the page says only that
+// it is opening; with none by then, a line that there is no garden to find.
 
 import { ui } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
@@ -25,8 +25,6 @@ export interface PersonFace {
   readonly hooks: {
     readonly words: Source<number>;
     readonly readers: Source<boolean>;
-    /** Whether a reader may still come: 花园 is on this device and on, or the device has not said yet which apps it has. */
-    readonly coming: Source<boolean>;
   };
   /** The line for a name no app here draws: said as V0.2's reader said it (os: 未找到花园), so its translations apply. */
   readonly none: (name: string) => View;
@@ -42,7 +40,6 @@ export function PersonPage({
   usePanelInfo,
   useWords,
   useReaders,
-  useComing,
   renderSlot,
   none,
   report,
@@ -51,7 +48,6 @@ export function PersonPage({
   const rest = usePanelInfo((value) => value.rest);
   const words = useWords((n) => n);
   const readers = useReaders((value) => value);
-  const coming = useComing((value) => value);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (readers) return;
@@ -66,7 +62,8 @@ export function PersonPage({
       </div>
     );
   }
-  if (coming && !waited) {
+  // Apps come up one by one, 花园 among them: until it has had time to, the page only says it is opening.
+  if (!waited) {
     return (
       <p className="person-opening" aria-live="polite">
         {t("正在打开")}
