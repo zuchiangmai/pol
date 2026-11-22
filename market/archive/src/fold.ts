@@ -89,7 +89,15 @@ export interface Fold {
   readonly tz: string;
   /** The DID a signer writes as now (kinds/v02.ts V02Links.did): a stand-in's person once they upgraded. */
   readonly who?: (did: string) => string;
+  /**
+   * The recordings drawn at an earlier reading, kept across readings (`TapeMemo`): a take whose record and files are
+   * the same is handed out as the very object it was, so nothing compares its sentences again.
+   */
+  readonly tapes?: TapeMemo;
 }
+
+/** The recordings drawn so far, by the take's ref: what each was drawn from, and the recording. */
+export type TapeMemo = Map<string, { readonly from: string; readonly tape: ArcTape }>;
 
 /** The writable shapes the fold fills in; handed out as the read-only ones. */
 type Chan = { -readonly [K in keyof ArcChan]: ArcChan[K] } & { list: ArcConn[]; in: ArcConn[] };
@@ -156,12 +164,26 @@ const byTime = <T extends { readonly at: number; readonly cid: string }>(a: T, b
  * The recordings, by their take's ref: each take's files, marks, speakers and sentences from its record, and its
  * transcript and translations from their files as far as they have been read (none yet: no sentences yet).
  */
-export function tapesOf(r: Records["tapes"], here: (ref: string) => string): Map<string, ArcTape> {
+export function tapesOf(r: Records["tapes"], here: (ref: string) => string, memo?: TapeMemo): Map<string, ArcTape> {
   const out = new Map<string, ArcTape>();
   if (!r) return out;
   for (const take of r.takes) {
     const ref = refOf(take);
     const b = take.body;
+    // What this recording is drawn from: its record, where its event is now, and which of its files have been read
+    // (a file's bytes never change). The same as last time: the recording drawn then.
+    const from = [
+      take.cid,
+      here(b.event),
+      take.archived === true ? "a" : "",
+      b.text !== undefined && r.transcripts.has(b.text.file) ? "t" : "",
+      ...(b.translations ?? []).map((x) => (r.translations.has(x.file) ? x.file : "")),
+    ].join("\u0000");
+    const had = memo?.get(ref);
+    if (had !== undefined && had.from === from) {
+      out.set(ref, had.tape);
+      continue;
+    }
     // The first of each number, as V0.2's player took them.
     const files = new Map<number, ArcTapePart>();
     for (const p of b.parts ?? [])
@@ -179,7 +201,7 @@ export function tapesOf(r: Records["tapes"], here: (ref: string) => string): Map
     }
     const list = [...files.values()].sort((a, c) => a.n - c.n);
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
-    out.set(ref, {
+    const tape: ArcTape = {
       id: ref,
       by: take.by,
       event: here(b.event),
@@ -193,7 +215,9 @@ export function tapesOf(r: Records["tapes"], here: (ref: string) => string): Map
       tr: b.tr ?? "",
       trText: [...(transcript?.tr ?? [])].sort((a, c) => a.t - c.t),
       ...(take.archived === true ? { archived: true } : {}),
-    });
+    };
+    out.set(ref, tape);
+    memo?.set(ref, { from, tape });
   }
   return out;
 }
@@ -205,7 +229,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const blocks = new Map<string, Block>();
   const events = new Map<string, ArcEvent>();
   const byRef = new Map<string, string>();
-  const tapes = tapesOf(r.tapes, how.here ?? ((ref) => ref));
+  const tapes = tapesOf(r.tapes, how.here ?? ((ref) => ref), how.tapes);
 
   // Topics and sets.
   for (const c of r.channels) {

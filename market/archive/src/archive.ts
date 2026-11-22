@@ -46,6 +46,7 @@ import {
   markable,
   mayTalk,
   type Records,
+  type TapeMemo,
   visible,
   type World,
   zoneName,
@@ -97,6 +98,9 @@ const EMPTY: Archive = {
   ai: "",
   cards: false,
 };
+
+/** How long the page has between two readings, when changes keep coming while one is under way. */
+const REREAD_GAP = 200;
 
 /** The words a refusal says (V0.2's where it had them). */
 export const NO = {
@@ -252,6 +256,11 @@ export function archiveOf(
   /** The takes' transcripts and translations read so far, by the file's CID: a file's bytes never change. */
   const transcripts = new Map<string, TranscriptFile>();
   const translations = new Map<string, TranslationFile>();
+  /** A moment for the page to answer a tap before the reading goes on (none where the clock has no pause). */
+  const breath = (ms?: number): Promise<void> => ctx.clock.pause?.(ms) ?? Promise.resolve();
+
+  /** The recordings drawn at the last reading: one that has not changed is the same object, not compared again. */
+  const tapeMemo: TapeMemo = new Map();
   /** Reads the files these takes name that were not read yet; one that cannot be read now is asked for next time. */
   const readTapeFiles = async (takes: readonly Take[]): Promise<void> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
@@ -263,6 +272,8 @@ export function archiveOf(
       wanted.map(async ({ cid, kind }) => {
         const bytes = await files.read(cid).catch(() => undefined);
         if (bytes === undefined) return;
+        // A transcript is long: each is read in a task of its own, so that a tap is answered between two.
+        await breath();
         if (kind === "text") {
           const file = readTranscript(bytes);
           if (file) transcripts.set(cid, file);
@@ -322,6 +333,7 @@ export function archiveOf(
       tz: zoneName(ctx.clock.zone()),
       here: v02.here,
       who: (did) => v02.links.did(did),
+      tapes: tapeMemo,
     });
     const now = ctx.city.now();
     const here = now.did === "" ? null : { id: now.did, name: now.label, member: now.resident, steward: now.roles.includes("coordinator") };
@@ -337,6 +349,8 @@ export function archiveOf(
     reading = (async () => {
       try {
         do {
+          // Changes keep coming while the city's records arrive: between two readings the page has a moment.
+          if (again) await breath(REREAD_GAP);
           again = false;
           await readOnce();
         } while (again);

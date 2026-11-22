@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.90 — 2026-11-22
+
+- `Ctx.clock` 可以有 `pause`（时钟的新方法；测试用的时钟可以没有）。
+
 ## 0.1.89 — 2026-11-21
 
 - 删掉 `views/`（健康的旧约定 `views/health.ts` 和转出口 `views/health-backend.ts`）和 `./views/*` 导出：健康的模型类型在 `market/health/src/model.ts`，后端地址从 `@pol/app-kit/health-backend` 取。

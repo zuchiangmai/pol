@@ -29,7 +29,8 @@ export interface AppServices {
   readonly store: Pick<RecordClient, "query" | "write" | "remove" | "verify" | "watch">;
   /** `now` and `settled` answer from this device; `refresh` first asks the host (an opening's first reading, not a reading again). */
   readonly city: Pick<CityService, "now" | "refresh" | "settled">;
-  readonly clock: Pick<ClockService, "now" | "zone">;
+  /** The time; and `pause`, a moment for the page to answer a tap in a long reading (left out by some tests' clocks). */
+  readonly clock: Pick<ClockService, "now" | "zone"> & Partial<Pick<ClockService, "pause">>;
   readonly data: Pick<DataService, "read" | "write" | "remove">;
   readonly random: Pick<RandomService, "bytes">;
   /**
