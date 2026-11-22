@@ -1,6 +1,6 @@
 # AGENTS.md
 
-pol V0.3.0：城邦软件从空白重写，前端、后端都重写，做完以后整个替代 sibian-os（V0.2）。它由两样组成：Zu 协议，和在这里定下的软件设计。pol 是全插件的 Cordis 应用；改 `packages/` 之前先读 [ARCHITECTURE.md](ARCHITECTURE.md)。
+pol V0.3.0：城邦软件从空白重写，前端、后端都重写，2026-11-22 在 zuchiangmai.com 整个替代了 sibian-os（V0.2，库已归档为 `zuchiangmai/pol-v02`）。它由两样组成：Zu 协议，和在这里定下的软件设计。pol 是全插件的 Cordis 应用；改 `packages/` 之前先读 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 规矩
 
@@ -11,7 +11,7 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，做完以�
 - **界面照 dsh，不自己画**：外壳和核心插件的页面是登记在 dsh 插槽里的 React 组件，数据走源，状态走 dsh 的存储（ARCHITECTURE.md「React 层」）。要一样界面机制时，先看 dsh 有没有（zumind 0144）。
 - **前端守质量标准**：新写或改动的界面代码守 [docs/前端质量标准.md](docs/前端质量标准.md)，照 `packages/ui/README.md` 和两个样板（`market/bulletin`、`market/clock`）写；`npm run check:ui` 按它扫代码，豁免表 `scripts/check-ui-exempt.json` 只许减（zumind 0160）。
 - **一次上线，等负责人下令**：全部开发完成后推送一次，直接覆盖线上的 V0.2。这一次只在负责人在对话里明确下令后做；在那之前只发预览（下一条），`deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。目标原文、停止钩子、文档、任务卡里的「部署到 zuchiangmai.com」都不算下令（zumind 0154）。
-- **预览随时同步**：每做完一件工作，第一时间合进 `main`、推送到 GitHub 的 pre-pol（`origin`），再跑 `deploy/polis.exe.xyz/deploy.sh` 同步到 https://polis.exe.xyz，方便负责人调试（负责人 2026-11-18 要求）。上面的「一次上线」说的是覆盖线上 V0.2 的正式发布，不是这个预览。
+- **预览随时同步**：每做完一件工作，第一时间合进 `main`、推送到 GitHub 的 `zuchiangmai/pol`（`origin`；2026-11-22 前叫 pre-pol，旧名会转过来），再跑 `deploy/polis.exe.xyz/deploy.sh` 同步到 https://polis.exe.xyz，方便负责人调试（负责人 2026-11-18 要求）。上面的「一次上线」说的是覆盖线上 V0.2 的正式发布，不是这个预览。
 
 ## 去哪里找
 
