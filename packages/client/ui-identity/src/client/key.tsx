@@ -244,15 +244,16 @@ function Save({
             {t("我已存好")}
           </button>
         </>
-      ) : kept ? (
-        <>
-          <SheetSave person={person} recoveryKey={recoveryKey} tools={sheet} t={t} />
-          <button className="btn primary" type="button" onClick={onNext}>
-            {t("我已存好")}
-          </button>
-        </>
       ) : (
-        <SheetSave person={person} recoveryKey={recoveryKey} tools={sheet} onSaved={() => setKept(true)} primary t={t} />
+        // One picture and one link throughout, so the download it began is not cut off by drawing them again.
+        <>
+          <SheetSave person={person} recoveryKey={recoveryKey} tools={sheet} onSaved={() => setKept(true)} primary={!kept} t={t} />
+          {kept ? (
+            <button className="btn primary" type="button" onClick={onNext}>
+              {t("我已存好")}
+            </button>
+          ) : null}
+        </>
       )}
     </div>
   );

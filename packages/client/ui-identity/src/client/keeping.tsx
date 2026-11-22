@@ -193,7 +193,9 @@ function useSheet(person: Person, recoveryKey: string, tools: SheetTools): { rea
     );
     return () => {
       gone = true;
-      if (url) URL.revokeObjectURL(url);
+      // Let go a while later: a download the link began reads from it after the page moved on.
+      const made = url;
+      if (made) setTimeout(() => URL.revokeObjectURL(made), 60_000);
     };
   }, [tools, person, recoveryKey]);
   return made;
