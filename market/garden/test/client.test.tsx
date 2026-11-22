@@ -108,7 +108,9 @@ test("a visitor at /@ada is shown ada's site, drawn by the plugin in the place t
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-article")?.textContent).toContain("春天种。"), {
     timeout: 5000,
   });
-  expect(frame.box.querySelector(".dr-read-page .dr-site")?.textContent).toBe("阿达");
+  // Only ada's site: no bar of the city's above it, and no way back to the city.
+  expect(frame.box.querySelector(".dr-read-page .dr-rhead")).toBeNull();
+  expect(frame.box.querySelector('.dr-read-page a[href="/"]')).toBeNull();
   act(() => root?.layout.go("/@nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
 });

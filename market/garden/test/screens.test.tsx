@@ -97,7 +97,10 @@ const SCREENS: Readonly<Record<string, () => Promise<HTMLElement>>> = {
 
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`园地's screen ${name} is as kept`, async () => {
-    expect(kept(await draw())).toBe(keptFile(name));
+    const html = kept(await draw());
+    // KEEP_SCREENS=1 writes what is drawn as kept, when a screen changes on purpose (as the shell's screens do).
+    if (process.env.KEEP_SCREENS) (await import("node:fs")).writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), html);
+    expect(html).toBe(keptFile(name));
   });
 }
 

@@ -1,4 +1,5 @@
-/* 访客页 /@名字[/页面]：一个人发布的花园，网站的名字、面包屑、一页、谁签的和哪天（V0.2 src/garden/read.js 的画法，read.css、themes.css 的样子）。
+/* 访客页 /@名字[/页面]：一个人发布的花园，面包屑、一页、谁签的和哪天（V0.2 src/garden/read.js 的画法，read.css、themes.css 的样子）。
+   整页只有这个人的网站：没有城的顶栏，也没有回城的链接（负责人 2026-11-22：「最小化网站的主体性」）。
    填在花园那一页（`packages/garden` 的界面插件）留的位置 garden.reader 里，sub 是 /@ 后面的那一截：名字，然后是页面。主人是谁先问城的主机（open），网站读这台设备上的记录；
    图片、视频按 CID 经 useFile 取。主题落在这一页自己的框上，不落在整页的 body 上。 */
 import { type ReactNode, useEffect, useState } from "react";
@@ -21,9 +22,6 @@ export interface ReadProps {
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly t: T;
 }
-
-const GARDEN = (t: T): string => t("花园", { $ctx: "应用名：花园，一个人的网站" });
-const CITY = (t: T): string => t("城", { $ctx: "访客页右上角的链接：回到这个应用（城）的首页" });
 
 export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
   const [name = "", page = ""] = String(sub || "")
@@ -66,14 +64,6 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
       .join("/");
     return (
       <div className="dr-read-page dr-plot">
-        <header className="dr-rhead">
-          <span className="dr-site" dir="auto">
-            {got.upload.name || GARDEN(t)}
-          </span>
-          <a className="dr-city" href="/">
-            {CITY(t)}
-          </a>
-        </header>
         <iframe
           className="dr-plot-frame"
           src={got.upload.src + rest}
@@ -90,11 +80,6 @@ export function ReadPage({ sub, open, useFile, t }: ReadProps): ReactNode {
     return (
       <div className="dr-read-page dr-read-frame">
         <div className="dr-read">
-          <header className="dr-rhead">
-            <a className="dr-trail-back" href="/">
-              {CITY(t)}
-            </a>
-          </header>
           <p className="dr-none">{t("已取消发布")}</p>
         </div>
       </div>
@@ -124,18 +109,9 @@ function Site({
     useImg: (cid) => useFile(cid, site.files[`/media/${cid}`]?.mime ?? "application/octet-stream") ?? "",
     t,
   };
-  const title = site.pages[site.root]?.title || site.name || GARDEN(t);
   return (
     <div className="dr-read-page dr-read-frame" {...styleProps(site.style)}>
       <div className="dr-read">
-        <header className="dr-rhead">
-          <a className="dr-site" href={href(site.root)}>
-            {title}
-          </a>
-          <a className="dr-city" href="/">
-            {CITY(t)}
-          </a>
-        </header>
         <Crumbs site={site} pageId={id} href={href} t={t} />
         <article className="dr-article">
           <SitePage pageId={id} ctx={ctx} />

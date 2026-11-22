@@ -7,6 +7,7 @@
    - 城长什么样见 where()；天色跟着本地时间走，深色模式就是夜里。
    - pol 报了没起来（data-pol-boot 是 failed），这一页立刻让开，露出页面上的报告。
    - 直接打开某个应用的地址时不放这一段：只铺一层那个应用的底色，应用出来就淡出（见最底下的 quiet）。
+   - 打开一个人的网站（/@名字）时也不放：只铺一层纸色，网站出来就淡出。那是这个人的页面，不是城的（负责人 2026-11-22）。
    竹蜻蜓是民间的竹制玩具：一根竹杆、一片桨，手一搓就飞。 */
 
 /* 多语言：这个文件会被内联进 index.html（见 vite.config.ts 的 landingIn），不能 import 别的模块。
@@ -1171,7 +1172,10 @@ function quiet(el: HTMLElement, color: string) {
 }
 
 const host = document.getElementById("landing");
-if (host && COLORS.get(deep)) quiet(host, COLORS.get(deep)!);
+/* 一个人的网站：纸色，和花园访客页的底一样 */
+const PERSON = "#F7F6F2";
+if (host && deep.startsWith("@")) quiet(host, PERSON);
+else if (host && COLORS.get(deep)) quiet(host, COLORS.get(deep)!);
 else if (host) run(host, false);
 
 /* 换城时再放一次：新搭一层加载页，从高处直接往那座城的广场落下去，落地就淡出。点一下、按个键就跳过 */

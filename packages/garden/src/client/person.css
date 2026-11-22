@@ -1,22 +1,12 @@
-/* The way back to the city on a resident's page with no garden to find (person.tsx): the design's crumb, not a
-   browser-blue link. In the layer parts (@pol/ui-theme tokens.css), as when it was the shell's. */
+/* A resident's page while the app that reads it comes up (person.tsx): one quiet line in the middle of the page.
+   In the layer parts (@pol/ui-theme tokens.css), as when it was the shell's. */
 @layer tokens, base, v02, parts;
 
 @layer parts {
-  /* The shell's way back on a page an app fills: the design's crumb, not a browser-blue link. */
-  a.back {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    font-size: 0.82rem;
+  .person-opening {
+    margin: 30vh 0 0;
+    text-align: center;
+    font-size: 0.9rem;
     color: var(--muted);
-    text-decoration: none;
-  }
-  a.back:hover {
-    color: var(--ink);
-  }
-  a.back svg {
-    width: 14px;
-    height: 14px;
   }
 }

@@ -13,7 +13,7 @@ import { applyLanguages } from "@pol/ui/words";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
-import { createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 
@@ -24,6 +24,7 @@ vi.hoisted(() => {
 
 let root: Context;
 afterEach(async () => {
+  vi.useRealTimers();
   await root.fiber.dispose();
   document.body.replaceChildren();
 });
@@ -33,7 +34,7 @@ function Reader({ sub }: { readonly sub: string }): ReactNode {
   return createElement("p", { className: "test-reader" }, `读 ${sub}`);
 }
 
-test("/@name is the plugin's page: no garden to find with no reader, the reader with one, and nothing once the plugin goes", async () => {
+test("/@name is the plugin's page: opening while a reader may still come, no garden to find with none, the reader with one, and nothing once the plugin goes", async () => {
   await applyLanguages(["zh-Hans"]);
   root = new Context();
   await root.plugin(renderer);
@@ -45,13 +46,20 @@ test("/@name is the plugin's page: no garden to find with no reader, the reader 
   const missing = { key: MISSING_PAGE, sub: "" };
   const { box } = frame;
 
+  // The page's own wait for a reader runs on a clock this test moves.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   layout.go("/@Ada");
   expect(layout.entriesAt(layout.panelInfo.getSnapshot())).toEqual([{ key: "garden.person", sub: "Ada" }, missing]);
   expect(layout.titleOf(layout.panelInfo.getSnapshot())).toBe("@Ada");
-  // No app reads residents' pages: there is no garden to find, for the name as it is written lower-case.
+  // The device has not said which apps it has: a reader may still come, so the page only says it is opening, and
+  // nothing of the city's is around it.
+  await vi.waitFor(() => expect(box.querySelector(".person-opening")?.textContent).toBe("正在打开"));
+  expect(box.querySelector("a.back")).toBeNull();
+  // None came in time: there is no garden to find, for the name as it is written lower-case.
+  act(() => void vi.advanceTimersByTime(15_000));
+  vi.useRealTimers();
   await vi.waitFor(() => expect(box.querySelector(".kit")?.textContent).toContain("未找到花园"));
   expect(box.querySelector(".kit")?.textContent).toContain("@ada");
-  expect(box.querySelector("a.back")?.getAttribute("href")).toBe("/");
 
   // An app's reader in the place the page leaves: it draws the page, given the name and the page within the site.
   const reader = root.plugin({
