@@ -253,6 +253,8 @@
   position: relative;
   z-index: 1;
   display: flex;
+  /* As tall in a page laid out as a column too (设置's frame): a page taller than its box does not squeeze it. */
+  flex: none;
   align-items: center;
   block-size: var(--city-row);
   margin: -12px 0 4px;
