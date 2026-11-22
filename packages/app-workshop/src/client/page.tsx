@@ -7,6 +7,11 @@
 // person agrees there (0108, 0142). Each page is at an address of its own
 // (address.ts): which one is drawn follows the layout's.
 //
+// Over every page of it, the city's bar (ui-city's factory city.bar: the way
+// back, the workshop's picture, and at its end the city's mark, which says how
+// the way to the city stands) and the city's line under it (city.line), as on
+// every page of the shell; the workshop says its name under the bar.
+//
 // Every component here is given props and nothing else: the workshop's three
 // sources as hooks (useCities, useMarket, useDevice) and where the page is
 // (useAt), the model's actions, the ways to move, `t` for the workshop's own
@@ -16,8 +21,8 @@
 
 import type { AppStatus, Listing, Shipped } from "@pol/device";
 import { fmt } from "@pol/ui/helpers";
-import { Chevron } from "@pol/ui-kit/chevron";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { type ReactNode, useState } from "react";
 import { POL } from "../model.ts";
@@ -44,15 +49,36 @@ export function WorkshopPage({
   uninstall,
   setEnabled,
   update,
+  renderFactorySlot,
+  go,
 }: WorkshopProps): ReactNode {
   const shown = useCities((c) => c.shown);
   const path = useAt((at) => inWorkshop(at.path) ?? "");
   // What the person searched for stays while they move between the workshop's pages.
   const [search, setSearch] = useState("");
-  if (!shown) return <p className="empty">{t("这台设备还不属于哪座城。")}</p>;
   const parts: Parts = { useCities, useMarket, useDevice, say, t, move, back, visit, install, uninstall, setEnabled, update };
-  // Each address is drawn afresh: arriving at another closes what was open on the page before.
-  return <At key={path} path={path} search={search} setSearch={setSearch} {...parts} />;
+  const title = say("kiln")("工坊");
+  // With no city's row on the page, the bar of the parts library, with the way back to the desktop.
+  const plain = (
+    <PageBar
+      title={title}
+      picture={<Picture art="stoa" ground="kiln" title={title} />}
+      named={false}
+      back={{ label: say("os")("返回桌面"), go: () => go("/") }}
+    />
+  );
+  return (
+    <div className="ws-page">
+      {renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" }, named: false }, { fallback: plain })}
+      {renderFactorySlot("city.line", {})}
+      {shown ? (
+        // Each address is drawn afresh: arriving at another closes what was open on the page before.
+        <At key={path} path={path} search={search} setSearch={setSearch} {...parts} />
+      ) : (
+        <p className="empty">{t("这台设备还不属于哪座城。")}</p>
+      )}
+    </div>
+  );
 }
 
 function At({
@@ -96,7 +122,7 @@ function At({
 
 // ---- the list and 已装 ----
 
-/** The bar over the list and 已装: the way back to the desktop, 工坊, the city switcher, and 发布应用 for a resident. */
+/** The line over the list and 已装, under the city's bar: 工坊, the city switcher, and 发布应用 for a resident. */
 function Bar({ useCities, useMarket, t, say, visit }: Parts): ReactNode {
   const cities = useCities((c) => c);
   const label = useLabel(useCities);
@@ -104,7 +130,6 @@ function Bar({ useCities, useMarket, t, say, visit }: Parts): ReactNode {
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const tKiln = say("kiln");
-  const tOs = say("os");
   // 发布应用 at the bar's end: 出品 has no tile on the desktop, and it publishes only a resident's apps, only to the
   // home city's workshop (zumind 0124), so it is offered there and to them.
   const publishes = cities.shown === cities.home && mayUse({ for: ["resident"] });
@@ -114,12 +139,7 @@ function Bar({ useCities, useMarket, t, say, visit }: Parts): ReactNode {
   };
   return (
     <div className="bar">
-      <div className="apptitle">
-        <button type="button" className="home" data-home aria-label={tOs("返回桌面")}>
-          <Chevron />
-        </button>
-        {tKiln("工坊")}
-      </div>
+      <h1 className="apptitle">{tKiln("工坊")}</h1>
       <div className="acts">
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>

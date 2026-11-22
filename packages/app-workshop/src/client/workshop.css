@@ -448,13 +448,19 @@ button.switch.off {
   }
 }
 
-/* The way back to the desktop stands before 工坊 on its line, as on 出品's bar. */
-.bar > .apptitle:has(> .home) {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* The city's bar and line over every page of the workshop (ui-city's city.bar, city.line), lined up with the page. */
+.ws-page > .v2bar {
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 26px 12px;
 }
-.bar > .apptitle > .home {
-  border: 0;
-  padding: 0;
+.ws-page > .city-line {
+  margin: -12px 26px -8px;
+}
+.ws-page > div.app {
+  padding-top: 12px;
+}
+.ws-page > .empty {
+  padding: 12px 26px;
+}
+h1.apptitle {
+  margin: 0;
 }
