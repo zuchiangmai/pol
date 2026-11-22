@@ -32,7 +32,14 @@ function worker(names: string[], open: string[] = []) {
     },
   };
   const context = runInNewContext(`${SOURCE}\n;({ V02_CACHE })`, { self, caches, URL, Promise, setTimeout, clearTimeout });
-  return { listeners, deleted, held, navigated, claimed: () => claimed, rule: (context as { V02_CACHE: (name: string) => boolean }).V02_CACHE };
+  return {
+    listeners,
+    deleted,
+    held,
+    navigated,
+    claimed: () => claimed,
+    rule: (context as { V02_CACHE: (name: string) => boolean }).V02_CACHE,
+  };
 }
 
 test("V0.2's release caches and their list are V0.2's; its pictures and pol's own are not", () => {
