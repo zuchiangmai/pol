@@ -466,6 +466,8 @@ export function eventsOf(ctx: Ctx): EventsModel {
     const run = async (): Promise<void> => {
       try {
         do {
+          // Changes keep coming while the city's records arrive: between two readings the page has a moment.
+          if (again) await ctx.clock.pause?.(200);
           again = false;
           await readOnce();
         } while (again);

@@ -333,6 +333,10 @@ export function liveOf(ctx: Ctx): LiveModel {
     }
     if (again) {
       again = false;
+      // Changes keep coming while the city's records arrive: between two readings the page has a moment (200 ms).
+      reading = true;
+      await ctx.clock.pause?.(200);
+      reading = false;
       await load();
     }
   };
