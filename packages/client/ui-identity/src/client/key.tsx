@@ -19,7 +19,12 @@ import { type Chrome, IdentityPage } from "./page.tsx";
 import { KeyForm, SAVE_ASKED, username } from "./remember.tsx";
 
 export interface KeyFace extends Chrome {
-  readonly hooks: { readonly person: Source<Person | undefined>; readonly ready: Source<boolean> };
+  readonly hooks: {
+    readonly person: Source<Person | undefined>;
+    readonly ready: Source<boolean>;
+    /** Opened by the upgrade for the did:zu it made: the key is new, and the old version's is no longer used. */
+    readonly upgraded: Source<boolean>;
+  };
   /** The recovery key as the person saves it; undefined once this device no longer holds it. */
   readonly recoveryKey: () => string | undefined;
   /** Checks the key filled back and, when it is the one, lets this device's copy go. */
@@ -33,7 +38,21 @@ export interface KeyFace extends Chrome {
 }
 
 export type KeyProps = MainProps<KeyFace, "pol-identity">;
-type Step = "learn" | "record" | "check";
+type Step = "learn" | "record" | "check" | "kept";
+
+/** V0.2's recovery key as V0.2 wrote it (packages/upgrade oldKey.ts), or person-os's backup code: not the new one. */
+const OLD_KEY = /sibian-key-[12]:|^PC[1-9A-HJ-NP-Za-km-z]{50}$/;
+
+/** How to keep it, said where it is shown and again once it is saved (owner 2026-11-21: 「UIUX设计提醒保管好」). */
+function Tips({ lines }: { readonly lines: readonly string[] }): ReactNode {
+  return (
+    <ul className="id-tips">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
 
 export function KeyPage(props: KeyProps): ReactNode {
   const { useReady, usePanelInfo, renderFactorySlot, back, words } = props;
@@ -80,21 +99,49 @@ function Credential({ account, password }: { readonly account: string; readonly 
 }
 
 function Flow(props: KeyProps): ReactNode {
-  const { recoveryKey, done, usePerson, t } = props;
+  const { recoveryKey, done, usePerson, useUpgraded, t } = props;
   const [step, setStep] = useState<Step>("learn");
+  const upgraded = useUpgraded((u) => u);
   // The password manager files the key under the handle and the DID (remember.tsx username).
   const account = usePerson((p) => (p ? username(p) : ""));
   const record = (): void => {
     if (recoveryKey() === undefined) done();
     else setStep("record");
   };
-  if (step === "record") return <Record {...props} account={account} onNext={() => setStep("check")} />;
-  if (step === "check") return <Check {...props} account={account} onAgain={record} />;
+  if (step === "record") return <Record {...props} upgraded={upgraded} account={account} onNext={() => setStep("check")} />;
+  if (step === "check") return <Check {...props} upgraded={upgraded} account={account} onAgain={record} onKept={() => setStep("kept")} />;
+  if (step === "kept")
+    return (
+      <div className="id-stack">
+        <h2>{upgraded ? t("新恢复密钥已保存") : t("恢复密钥已保存")}</h2>
+        <p className="muted">{t("请保管好：")}</p>
+        <Tips lines={[t("只存在你自己的密码管理器里"), t("任何人问你要，都不要给"), t("我们会偶尔请你验证一次，确保你还能找到它")]} />
+        <button className="btn primary" type="button" onClick={done}>
+          {t("完成")}
+        </button>
+      </div>
+    );
+  const tips = [t("存进密码管理器"), t("不要发给任何人，客服也不会问你要"), t("不要截图，也不要存在聊天里")];
+  if (upgraded)
+    return (
+      <div className="id-stack">
+        <h2>{t("你的新恢复密钥")}</h2>
+        <p className="muted">{t("升级到新版后，你有一把新的恢复密钥。换设备或设备丢失时，用它找回身份。")}</p>
+        <div className="id-note">
+          <b>{t("原来的恢复密钥不再使用")}</b>
+          <p>{t("上一个版本的密钥以后不要再用。换设备或设备丢失时，请用这把新的恢复密钥找回身份。")}</p>
+        </div>
+        <Tips lines={tips} />
+        <button className="btn primary" type="button" onClick={record}>
+          {t("查看新的恢复密钥")}
+        </button>
+      </div>
+    );
   return (
     <div className="id-stack">
       <p>{t("恢复密钥是一串字符，用于在新设备上恢复你的身份。")}</p>
-      <p className="muted">{t("请将恢复密钥保存在密码管理器等安全的地方，不要与任何人共享。")}</p>
       <p className="muted">{t("如果密钥丢失，你将无法恢复你的身份。")}</p>
+      <Tips lines={tips} />
       <button className="btn primary" type="button" onClick={record}>
         {t("查看恢复密钥")}
       </button>
@@ -106,10 +153,11 @@ function Record({
   recoveryKey,
   copy,
   account,
+  upgraded,
   onNext,
   words,
   t,
-}: KeyProps & { readonly account: string; readonly onNext: () => void }): ReactNode {
+}: KeyProps & { readonly account: string; readonly upgraded: boolean; readonly onNext: () => void }): ReactNode {
   const key = recoveryKey() ?? "";
   const [said, setSaid] = useState("");
   const take = async (): Promise<void> => {
@@ -121,7 +169,7 @@ function Record({
   return (
     <div className="id-stack">
       <KeyForm className="id-stack" account={account} password={key} onSent={() => setSaid(t(SAVE_ASKED))}>
-        <h2>{t("保存你的恢复密钥")}</h2>
+        <h2>{upgraded ? t("记下你的新恢复密钥") : t("保存你的恢复密钥")}</h2>
         <p className="muted">{t("这是恢复身份时所需的密钥，请保存在安全的地方。")}</p>
         <p className="muted">{t("账号 {account}", { account })}</p>
         <p className="id-key">{key}</p>
@@ -144,13 +192,19 @@ function Record({
 
 function Check({
   confirm,
-  done,
   paste,
   account,
+  upgraded,
   onAgain,
+  onKept,
   words,
   t,
-}: KeyProps & { readonly account: string; readonly onAgain: () => void }): ReactNode {
+}: KeyProps & {
+  readonly account: string;
+  readonly upgraded: boolean;
+  readonly onAgain: () => void;
+  readonly onKept: () => void;
+}): ReactNode {
   const field = useRef<HTMLInputElement>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
@@ -167,15 +221,23 @@ function Check({
     setBusy(false);
     if (result === "saved") {
       if (field.current) field.current.value = "";
-      return done();
+      return onKept();
     }
-    setSaid(result === "empty" ? words.kernel("请填入恢复密钥") : words.kernel(NO_MATCH));
+    // The old version's key, filled in from the same password manager: said as such, not only that it does not match.
+    const old = OLD_KEY.test((field.current?.value ?? "").replace(/\s+/g, ""));
+    setSaid(
+      result === "empty"
+        ? words.kernel("请填入恢复密钥")
+        : old
+          ? t("这是原来的恢复密钥，已经不再使用。请填新的那一把（p256 开头）。")
+          : words.kernel(NO_MATCH),
+    );
   };
   return (
     <div className="id-stack">
       <form className="id-stack" onSubmit={(e) => void submit(e)}>
-        <h2>{t("确认你的恢复密钥")}</h2>
-        <p className="muted">{t("请输入你刚刚保存的恢复密钥。")}</p>
+        <h2>{upgraded ? t("确认你的新恢复密钥") : t("确认你的恢复密钥")}</h2>
+        <p className="muted">{upgraded ? t("从密码管理器填入刚存的那一条（did:zu 开头的账号）。") : t("请输入你刚刚保存的恢复密钥。")}</p>
         {/* A username the password manager can match, and the key as a password, so it fills the key back. */}
         <Credential account={account} />
         <input

@@ -177,13 +177,14 @@ const sent = (name: string) => async (box: HTMLElement) => {
 };
 const failed = (failure: MakeFailure) => () => Promise.reject(Object.assign(new Error(failure.why), failure));
 
-function key(over: { copy?: boolean; confirm?: (typed: string) => Promise<RecoveryCheck> } = {}): ReactNode {
+function key(over: { copy?: boolean; confirm?: (typed: string) => Promise<RecoveryCheck>; upgraded?: boolean } = {}): ReactNode {
   return (
     <KeyPage
       {...kit()}
       {...chrome}
       usePerson={hookOf(personOf(data.UNSAVED))}
       useReady={hookOf(true)}
+      useUpgraded={hookOf(over.upgraded ?? false)}
       recoveryKey={() => data.KEY}
       confirm={over.confirm ?? (async (typed: string) => (typed.trim() === "" ? "empty" : "no-match"))}
       done={() => {}}
@@ -369,6 +370,27 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       press(box, "下一步");
       await flush();
       fill(box, 'input[type="password"][autocomplete="current-password"]', "p256:wrong");
+      submit(box);
+    }),
+  // 升级后的新恢复密钥：原来的不再使用，提醒保管好
+  "key-upgraded": () => draw(key({ upgraded: true })),
+  "key-upgraded-record": () => draw(key({ upgraded: true }), (box) => press(box, "查看新的恢复密钥")),
+  "key-upgraded-old": () =>
+    draw(key({ upgraded: true }), async (box) => {
+      press(box, "查看新的恢复密钥");
+      await flush();
+      press(box, "下一步");
+      await flush();
+      fill(box, 'input[type="password"][autocomplete="current-password"]', "sibian-key-1:7Kq2abcdefghijkmnopqrstuvwxyz123456789ABCDEFGH");
+      submit(box);
+    }),
+  "key-kept": () =>
+    draw(key({ upgraded: true, confirm: async () => "saved" }), async (box) => {
+      press(box, "查看新的恢复密钥");
+      await flush();
+      press(box, "下一步");
+      await flush();
+      fill(box, 'input[type="password"][autocomplete="current-password"]', data.KEY);
       submit(box);
     }),
   // 登录

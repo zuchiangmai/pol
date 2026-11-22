@@ -148,6 +148,8 @@ function register(ctx: Context): void {
   // ---- each page's visit
 
   const ready = { new: cell(false), key: cell(false), give: cell(false) };
+  // 保存恢复密钥 opened by the upgrade for the did:zu it made: the key is new, the old version's no longer used.
+  const upgradedKey = cell(false);
   const asked = cell<Asked>({ step: "opening" });
   /**
    * Where 恢复密钥 leads once done: back to the upgrade's page when it was opened from there; else to the page 新建身份
@@ -220,6 +222,7 @@ function register(ctx: Context): void {
         ready.key.set(false);
         // Opened by the upgrade's page for a did:zu made there: back to it afterwards, where the rest of the upgrade is.
         after = at.from === `/${UPGRADE}` ? `/${UPGRADE}` : at.from === "/new" ? madeFrom : "/";
+        upgradedKey.set(at.from === `/${UPGRADE}`);
         void person.readKeys().then(() => {
           if (!still()) return;
           if (person.person.getSnapshot()?.recovery !== "unsaved") layout.go(after);
@@ -279,7 +282,7 @@ function register(ctx: Context): void {
   };
   const keyFace: KeyFace = {
     ...chrome,
-    hooks: { person: person.person, ready: ready.key },
+    hooks: { person: person.person, ready: ready.key, upgraded: upgradedKey },
     recoveryKey: person.recoveryKey,
     confirm: person.confirm,
     done: () => layout.go(after),

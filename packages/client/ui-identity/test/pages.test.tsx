@@ -143,6 +143,7 @@ test("保存恢复密钥: what it is, then the key under the person's DID, then 
       sub=""
       usePerson={hookOf(unsaved)}
       useReady={hookOf(true)}
+      useUpgraded={hookOf(false)}
       recoveryKey={device.recoveryKey}
       confirm={device.confirm}
       done={() => void done++}
@@ -188,10 +189,19 @@ test("保存恢复密钥: what it is, then the key under the person's DID, then 
   await press(box, "再次查看密钥");
   expect(box.querySelector(".id-key")?.textContent).toBe(KEY);
   await press(box, "下一步");
+  // The old version's key, from the same password manager: said as such.
+  fill(box, check, "sibian-key-1:7Kq2abcdefghijkmnopqrstuvwxyz123456789ABCDEFGH");
+  await submit(box);
+  expect(box.textContent).toContain("这是原来的恢复密钥，已经不再使用。请填新的那一把（p256 开头）。");
   fill(box, check, ` ${KEY.slice(0, 20)}\n${KEY.slice(20)} `);
   await submit(box);
-  expect(done).toBe(1);
   expect(device.saved()).toBe(1);
+  // Saved: how to keep it, then 完成 ends it.
+  expect(box.textContent).toContain("恢复密钥已保存");
+  expect(box.textContent).toContain("任何人问你要，都不要给");
+  expect(done).toBe(0);
+  await press(box, "完成");
+  expect(done).toBe(1);
 });
 
 test("保存到密码管理器 in Chrome asks the browser outright to keep the key under the DID, and the form does not go", async () => {
@@ -205,6 +215,7 @@ test("保存到密码管理器 in Chrome asks the browser outright to keep the k
         sub=""
         usePerson={hookOf(unsaved)}
         useReady={hookOf(true)}
+        useUpgraded={hookOf(false)}
         recoveryKey={device.recoveryKey}
         confirm={device.confirm}
         done={() => {}}
@@ -230,6 +241,7 @@ test("a device that no longer holds the key goes straight on from the first scre
       sub=""
       usePerson={hookOf(unsaved)}
       useReady={hookOf(true)}
+      useUpgraded={hookOf(false)}
       recoveryKey={() => undefined}
       confirm={async () => "saved"}
       done={() => void done++}

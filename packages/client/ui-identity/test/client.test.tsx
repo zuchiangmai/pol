@@ -169,12 +169,14 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   await vi.waitFor(() => expect(box.querySelector("#desk")).not.toBeNull());
   expect(at().path).toBe("/");
 
-  // A did:zu the upgrade made: its recovery key's screens go back to the upgrade's page once done.
+  // A did:zu the upgrade made: its recovery key's screens say the key is new and the old version's no longer used, and
+  // go back to the upgrade's page once done.
   const keys = identity() as unknown as { m: { keys: { save(h: unknown): Promise<void> } } };
   await keys.m.keys.save(held(true));
   go("/upgrade");
   go("/new/key");
-  await vi.waitFor(() => expect(box.textContent).toContain("查看恢复密钥"));
+  await vi.waitFor(() => expect(box.textContent).toContain("查看新的恢复密钥"));
+  expect(box.textContent).toContain("原来的恢复密钥不再使用");
   (box.querySelector(".id-stack .btn.primary") as HTMLElement).click();
   await vi.waitFor(() => expect(box.querySelector(".id-key")).not.toBeNull());
   const key = box.querySelector(".id-key")?.textContent ?? "";
@@ -182,6 +184,9 @@ test("someone V0.2 left an identity for goes from the desktop to the upgrade's p
   await vi.waitFor(() => expect(box.querySelector('input[autocomplete="current-password"]')).not.toBeNull());
   (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
   box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  // Saved: how to keep it, then 完成.
+  await vi.waitFor(() => expect(box.textContent).toContain("新恢复密钥已保存"));
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "完成")?.click();
   await vi.waitFor(() => expect(at().path).toBe("/upgrade"));
 });
 
@@ -262,6 +267,8 @@ test("新建身份 opened from another page (a write there asked for an identity
   await vi.waitFor(() => expect(box.querySelector('input[autocomplete="current-password"]')).not.toBeNull());
   (box.querySelector('input[autocomplete="current-password"]') as HTMLInputElement).value = key;
   box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(box.textContent).toContain("恢复密钥已保存"));
+  [...box.querySelectorAll("button")].find((b) => b.textContent === "完成")?.click();
   await vi.waitFor(() => expect(at().path).toBe("/event"));
 });
 

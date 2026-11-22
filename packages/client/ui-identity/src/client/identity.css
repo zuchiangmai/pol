@@ -592,3 +592,26 @@
 .verify-said.ok {
   color: var(--muted);
 }
+
+/* 保存恢复密钥 (key.tsx): how to keep it, and, after an upgrade, that the old version's key is no longer used. */
+.id-tips {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.id-note {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn, #b7791f) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn, #b7791f) 10%, var(--bg));
+  font-size: 13px;
+}
+.id-note b {
+  display: block;
+  margin-bottom: 2px;
+}
+.id-note p {
+  margin: 0;
+}
