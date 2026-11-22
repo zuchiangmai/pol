@@ -272,3 +272,7 @@
   opacity: 0.5;
   pointer-events: none;
 }
+.kp-fill .link {
+  flex: none;
+  white-space: nowrap;
+}
