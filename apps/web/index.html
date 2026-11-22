@@ -41,6 +41,8 @@
       <canvas aria-hidden="true"></canvas>
       <p class="landing-line"></p>
     </div>
+    <!-- A person's site (/@name) is theirs, not the city's: paper, not the sky, from the first paint (landing.ts says the same). -->
+    <script>if (location.pathname.startsWith("/@")) document.getElementById("landing").style.background = "#F7F6F2";</script>
     <script type="module" src="/src/landing.ts"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>
