@@ -1,6 +1,6 @@
 {
   "name": "@pol/ui",
-  "version": "0.1.134",
+  "version": "0.1.135",
   "private": true,
   "type": "module",
   "description": "The device's React layer, after DeepSeek Harness: its slot registry, its React renderer and its store, the standard kit, the one component the shell's pages drawn by hand are put on the page with, and the views that came with pol.",
@@ -20,13 +20,10 @@
     "./perm": "./src/perm.js"
   },
   "dependencies": {
-    "@aztec/sqlite3mc-wasm": "5.3.0",
     "@date-fns/tz": "1.5.0",
     "@deepseek-ai/dsh-client-store": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.5",
-    "@huggingface/tokenizers": "0.2.0",
-    "@noble/curves": "2.4.0",
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/device": "*",
@@ -34,12 +31,7 @@
     "@pol/ui-layout": "*",
     "@pol/zu": "*",
     "cordis": "*",
-    "fflate": "0.8.3",
     "immer": "10.1.1",
-    "lucide-react": "1.50.0",
-    "onnxruntime-web": "1.31.1",
-    "pdfjs-dist": "6.4.299",
-    "pptxtojson": "2.2.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "zustand": "4.4.7"

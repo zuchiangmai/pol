@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.135 — 2026-11-22
+
+- `package.json` 不再列它的代码已经不用的包：`@aztec/sqlite3mc-wasm`、`@huggingface/tokenizers`、`onnxruntime-web`、`fflate`（健康用的，健康搬回自己的包以后由健康写）、`pdfjs-dist`、`pptxtojson`（档案馆和健康）、`lucide-react`（应用的界面）、`@noble/curves`。`immer`、`zustand` 留着：dsh 的 `dsh-client-store` 用它们，自己没写。
+
 ## 0.1.134 — 2026-11-22
 
 - 英文包加新账户注册和登录页面的句子（pol-identity）；繁体包跟着生成。
