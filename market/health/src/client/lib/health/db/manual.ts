@@ -54,9 +54,21 @@ export function enterManual(
       }
       rows.push({ metric: e.metric, start_ms, end_ms, tz_min: e.at.tz_min, value: e.value, unit: e.unit, detail });
     }
+    /* pol (R7, the desktop's decisions 16 and 42): the imports that held these points before. One left with no rows
+       by this entry is erased, so its tombstone travels: kept done and empty, another device's copy of it would heal
+       its row back after this entry is deleted */
+    const before = new Set<number>();
+    for (const r of rows)
+      for (const o of db.all<{ import_id: number }>(
+        `SELECT o.import_id FROM observation o JOIN metric m ON m.id = o.metric_id JOIN source s ON s.id = o.source_id
+          WHERE m.code = ? AND o.start_ms = ? AND s.connector = ? AND s.external_id = ?`,
+        [r.metric, r.start_ms, MANUAL_SOURCE.connector, MANUAL_SOURCE.externalId],
+      ))
+        before.add(Number(o.import_id));
     const { importId } = begin(db, MANUAL_SOURCE, "manual", null, opts.uid ? { uid: opts.uid } : {});
     const res = write(db, importId, rows);
     finish(db, importId, opts);
+    for (const id of before) if (id !== importId && rowsOf(db, id) === 0) erase(db, id, opts);
     return { ...res, importId };
   });
 }
@@ -67,17 +79,8 @@ export interface ManualKey {
   start_ms: number;
 }
 
-/** The import that delivered the entry at `key`, and how many rows that import holds now. Throws no_row when there is no such entry. */
-function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
-  const row = db.all<{ import_id: number }>(
-    `SELECT o.import_id FROM observation o
-       JOIN metric m ON m.id = o.metric_id
-       JOIN source s ON s.id = o.source_id
-      WHERE m.code = ? AND o.start_ms = ? AND s.connector = ? AND s.external_id = ?`,
-    [key.code, key.start_ms, MANUAL_SOURCE.connector, MANUAL_SOURCE.externalId],
-  )[0];
-  if (!row) throw new HealthDbError("no_row", `${key.code} ${key.start_ms}`);
-  const importId = Number(row.import_id);
+/** How many rows an import holds now, found through its span as erase() finds them */
+function rowsOf(db: Db, importId: number): number {
   const span = parseMeta(db.all<{ meta: string | null }>("SELECT meta FROM import WHERE id = ?", [importId])[0]?.meta).span ?? {};
   let rows = 0;
   for (const [id, [from, to]] of Object.entries(span))
@@ -91,6 +94,21 @@ function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
         ])[0] as { n: number }
       ).n,
     );
+  return rows;
+}
+
+/** The import that delivered the entry at `key`, and how many rows that import holds now. Throws no_row when there is no such entry. */
+function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
+  const row = db.all<{ import_id: number }>(
+    `SELECT o.import_id FROM observation o
+       JOIN metric m ON m.id = o.metric_id
+       JOIN source s ON s.id = o.source_id
+      WHERE m.code = ? AND o.start_ms = ? AND s.connector = ? AND s.external_id = ?`,
+    [key.code, key.start_ms, MANUAL_SOURCE.connector, MANUAL_SOURCE.externalId],
+  )[0];
+  if (!row) throw new HealthDbError("no_row", `${key.code} ${key.start_ms}`);
+  const importId = Number(row.import_id);
+  const rows = rowsOf(db, importId);
   return { importId, rows };
 }
 

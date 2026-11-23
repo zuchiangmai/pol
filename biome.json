@@ -18,6 +18,7 @@
       "!packages/client/ui-kit/src/**/*.css",
       "!market/*/src/client/**/*.css",
       "!market/*/test/screens/*.html",
+      "!market/health/test/fixtures",
       "!packages/*/test/screens/*.html",
       "!packages/client/*/test/screens/*.html"
     ]

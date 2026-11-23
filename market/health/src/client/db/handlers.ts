@@ -8,7 +8,7 @@ import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
-import { exportPlain, type MergeReport, mergeFrom } from "../lib/health/db/merge.ts";
+import { exportPlain, type MergeReport, mergeFrom, stampSources } from "../lib/health/db/merge.ts";
 import {
   createMetrics,
   ingestOcr,
@@ -131,6 +131,7 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
     pragmas(db);
     seedMetrics(db);
   }
+  stampSources(db, env.now ?? Date.now());
   return recoverCrashed(db, env);
 }
 

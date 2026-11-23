@@ -55,6 +55,23 @@ export interface BatchPreview {
 const LISTED = "('done','review')";
 
 /** The time a UUIDv7 was made, or null for any other string. */
+/**
+ * pol: the time in a UUIDv7 in every form the desktop's parser (Rust uuid::Uuid::parse_str) takes: hyphenated, 32
+ * hex digits, braced or urn:uuid: (that prefix in lower case only), hex digits in either case; null for anything else or another version. Variant bits are not checked.
+ */
+export function uuidTimeStrict(uid: string): number | null {
+  const H = "[0-9a-fA-F]";
+  const g = `(${H}{8})-(${H}{4})-(${H}{4})-(${H}{4})-(${H}{12})`;
+  const m =
+    new RegExp(`^${g}$`).exec(uid) ??
+    new RegExp(`^\\{${g}\\}$`).exec(uid) ??
+    new RegExp(`^urn:uuid:${g}$`).exec(uid) ??
+    new RegExp(`^(${H}{8})(${H}{4})(${H}{4})(${H}{4})(${H}{12})$`).exec(uid);
+  if (!m) return null;
+  const hex = m.slice(1).join("");
+  return hex[12] === "7" ? Number.parseInt(hex.slice(0, 12), 16) : null;
+}
+
 export function uuidTime(uid: string): number | null {
   const hex = uid.replace(/-/g, "");
   if (!/^[0-9a-f]{32}$/i.test(hex) || hex[12] !== "7") return null;
