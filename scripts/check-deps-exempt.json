@@ -78,12 +78,6 @@
     "why": "工具包用内核的类型（HeldRecord、RecordQuery、WriteInput、CityView、View 等）：挪进契约包以后消失"
   },
   {
-    "from": "@pol/app-kit",
-    "to": "@pol/host",
-    "rule": "kind",
-    "why": "工具包用城的服务说明的类型（@pol/host/ai 等）：服务说明挪进契约包以后消失"
-  },
-  {
     "from": "@pol/app-log",
     "to": "@pol/ui-layout",
     "rule": "kind",

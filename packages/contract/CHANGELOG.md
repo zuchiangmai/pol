@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.2 — 2026-11-22
+
+- 随 pol 来的八种城的服务（ai、art、feed、geo、link、shot、sola、stt）的说明从主机搬来（`@pol/contract/svc/<名>`），连同有钥匙的服务共有的 `state`、`key` 两个调用（`@pol/contract/svc/keyed`）和说明里用到的字段形状，原样搬，行为不变：主机照它提供，应用照它调。
+
 ## 0.1.1 — 2026-11-22
 
 - 源和模型（`Source`、`Cell`、`cell`、`isSource`、`isModel`、`Model`、`Tile`）和拒绝的句子（`refusal`、`notYet`、`malformed`、`NOT_YET` 等）从应用工具包搬来（`@pol/contract/source`、`@pol/contract/refusal`），原样搬，行为不变。

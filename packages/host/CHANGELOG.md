@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.27 — 2026-11-22
+
+- 八种城的服务的说明（和 `STATE_CALL`、`KEY_CALL`、说明用到的字段形状）搬进契约包 `@pol/contract/svc/…`；各插件从那里取来提供，照旧出口 `description`，行为不变。
+
 ## 0.2.26 — 2026-11-21
 
 - 新的一行 `art`（`@pol/host/art`）：照一句话画图，先给活动的纪念章用。`start { prompt, n?, aspect? }` 开始一轮（最多 4 张），`get { job }` 问画到哪了，每张图是主机存的 blob（`{ ref, mime, size }`，在 `/.well-known/rasl/<CID>` 取），没有记录引用的一天后删掉（`<数据目录>/art/` 每张图一个标记，记着画的时刻）。服务商是 OpenRouter 的图片接口（`POST /images`，默认模型 `google/gemini-2.5-flash-image`），在 `Illustrator` 后面；只收 PNG、JPEG、WebP（看开头的字节）。钥匙是城的 `openrouter`，没有就用 `OPENROUTER_API_KEY`；`state`、`key` 和探测照 `ai`、`stt`，探测问 `GET /key`（钥匙自己的额度，美元）。居民能调；额度按张数：一人一天 12 张，全城 80 张，一人同时一轮，全城两轮。默认关。

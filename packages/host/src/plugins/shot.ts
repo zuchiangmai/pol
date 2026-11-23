@@ -20,7 +20,8 @@
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { ConfigIssue, field, fields } from "@pol/boot/config";
-import { type Cid, service } from "@pol/zu";
+import { description } from "@pol/contract/svc/shot";
+import type { Cid } from "@pol/zu";
 import type { Context } from "cordis";
 import { type MadeBlobs, madeBlobs } from "../blobs.ts";
 import { type Browser, chrome, type Format, ShotFailed } from "../shot-chrome.ts";
@@ -101,54 +102,6 @@ export const Config = fields<Config>({
   settleMs: field.integer(0, 10_000, 1_000),
   cacheMs: field.integer(0, 7 * 86_400_000, 6 * 3_600_000),
   keepMs: field.integer(60_000, 30 * 86_400_000, 86_400_000),
-});
-
-export const description = service({
-  $type: "svc",
-  v: 1,
-  name: "shot",
-  doc: "Takes a picture of the page at a link, for its card; the picture is a blob the host holds.",
-  calls: {
-    start: {
-      doc: "Starts taking a picture of the page at a URL on the public internet.",
-      args: {
-        type: "map",
-        req: ["url"],
-        fields: {
-          url: { type: "string", doc: "An http or https URL, at most 2000 characters." },
-          width: { type: "integer", doc: "The viewport's width in CSS pixels; default: the host's." },
-          height: { type: "integer", doc: "The viewport's height in CSS pixels; default: the host's." },
-          full: { type: "boolean", doc: "The whole page, down to the host's limit, instead of the viewport." },
-        },
-      },
-      ret: { type: "map", req: ["job"], fields: { job: { type: "string", doc: "Stands for this piece of work in get." } } },
-      errs: {
-        blocked: "The URL's host is not on the public internet, or its port is not 80 or 443.",
-        unreachable: "The URL's host name does not resolve.",
-      },
-    },
-    get: {
-      doc: "Asks how far a picture has come; its CID once it is done. Only the one who started it may ask.",
-      args: { type: "map", req: ["job"], fields: { job: { type: "string" } } },
-      ret: {
-        type: "map",
-        req: ["done"],
-        fields: {
-          done: { type: "boolean" },
-          err: { type: "string", doc: "Why it failed, in a word: blocked, unreachable, slow, big or broken; then done is true." },
-          failed: { type: "string", doc: "Why it failed, in a sentence." },
-          ref: { type: "link", doc: "The CID of the picture, a blob the host holds." },
-          mime: { type: "string", doc: "image/jpeg, image/png or image/webp." },
-          size: { type: "integer", doc: "The picture's size in bytes, for a blob reference." },
-          width: { type: "integer" },
-          height: { type: "integer" },
-          url: { type: "string", doc: "Where the page was, after redirects." },
-          at: { type: "integer", doc: "When the picture was taken, in milliseconds." },
-        },
-      },
-      errs: { gone: "The host knows no such piece of work." },
-    },
-  },
 });
 
 export interface Shot {
@@ -397,3 +350,5 @@ export function apply(ctx: Context, config: Config): void {
     }),
   );
 }
+
+export { description };

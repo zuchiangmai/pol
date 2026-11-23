@@ -15,7 +15,8 @@
 
 import { createHash } from "node:crypto";
 import { field, fields } from "@pol/boot/config";
-import { type Cid, decode, isDid, resolvePath, service, type ValueMap } from "@pol/zu";
+import { description } from "@pol/contract/svc/feed";
+import { type Cid, decode, isDid, resolvePath, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { CORS, problem } from "../respond.ts";
 import type { Storage } from "../storage.ts";
@@ -43,27 +44,6 @@ export const Config = fields<Config>({
   origin: field.string(""),
   language: field.string("zh-cn"),
   maxEpisodes: field.integer(1, 10_000, 500),
-});
-
-export const description = service({
-  $type: "svc",
-  v: 1,
-  name: "feed",
-  doc: "Serves a podcast's RSS feed, built from its pod/show and pod/episode records, at a public URL.",
-  calls: {
-    url: {
-      doc: "Where the feed of a show is.",
-      args: { type: "map", req: ["show"], fields: { show: { type: "string", doc: "The show: <did>~<slug>, as episodes name it." } } },
-      ret: {
-        type: "map",
-        req: ["path", "url"],
-        fields: {
-          path: { type: "string", doc: "The feed's path on this host." },
-          url: { type: "string", doc: "The feed's full URL when the host knows its public origin; otherwise the path." },
-        },
-      },
-    },
-  },
 });
 
 export interface Show {
@@ -286,3 +266,5 @@ export function apply(ctx: Context, config: Config): void {
   ctx.http.mount({ path: PATH, methods: ["GET", "HEAD"], handle: async (req, rest) => answerFeed(req, rest, opts) });
   ctx.svc.provide(city, feedProvider(config));
 }
+
+export { description };

@@ -15,7 +15,8 @@
 
 import { createHash } from "node:crypto";
 import { field, fields } from "@pol/boot/config";
-import { type FieldShape, service, type ValueMap } from "@pol/zu";
+import { description } from "@pol/contract/svc/ai";
+import type { ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
 import {
@@ -25,7 +26,6 @@ import {
   bearerProber,
   int,
   isWho,
-  KEY_CALL,
   type KeyState,
   type KeyStore,
   keyCalls,
@@ -35,7 +35,6 @@ import {
   probeMsField,
   providerJson,
   Running,
-  STATE_CALL,
   timedFetch,
   type Who,
   watchKey,
@@ -83,53 +82,6 @@ export const Config = fields<Config>({
   running: field.integer(1, 1_000, 4),
   timeoutMs: field.integer(1_000, 3_600_000, 300_000),
   probeMs: probeMsField(),
-});
-
-const MESSAGE = {
-  type: "map",
-  req: ["role"],
-  fields: {
-    role: { type: "string", doc: "system, user, assistant or tool." },
-    content: { type: "string" },
-    tool_calls: { type: "any", doc: "An assistant message's tool calls, as the last answer gave them in `calls`." },
-    tool_call_id: { type: "string", doc: "A tool message: the call it answers." },
-  },
-} as const satisfies FieldShape;
-
-export const description = service({
-  $type: "svc",
-  v: 1,
-  name: "ai",
-  doc: "A language model: takes a conversation and gives the model's next message.",
-  calls: {
-    chat: {
-      doc: "Gives the model's answer to a conversation.",
-      args: {
-        type: "map",
-        req: ["messages"],
-        fields: {
-          messages: { type: "list", items: MESSAGE },
-          json: { type: "boolean", doc: "The answer is one JSON object; say so in the messages too." },
-          max: { type: "integer", doc: "The most tokens the answer may have." },
-          think: { type: "boolean", doc: "Let the model reason before it answers; slower. Default false." },
-          tools: { type: "list", items: { type: "any" }, doc: "Functions the model may call, in the OpenAI tools form." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["text", "model", "tokens", "cut"],
-        fields: {
-          text: { type: "string" },
-          calls: { type: "list", items: { type: "any" }, doc: "The tools the model calls, in the OpenAI tool_calls form." },
-          model: { type: "string" },
-          tokens: { type: "integer", doc: "Tokens used, question and answer." },
-          cut: { type: "boolean", doc: "The answer stopped at the most tokens it may have." },
-        },
-      },
-    },
-    state: STATE_CALL,
-    key: KEY_CALL,
-  },
 });
 
 const ROLES: ReadonlySet<string> = new Set(["system", "user", "assistant", "tool"]);
@@ -354,3 +306,5 @@ export function apply(ctx: Context, config: Config): void {
     }),
   );
 }
+
+export { description };

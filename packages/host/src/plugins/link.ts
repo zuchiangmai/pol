@@ -14,7 +14,7 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { field, fields } from "@pol/boot/config";
-import { service } from "@pol/zu";
+import { description } from "@pol/contract/svc/link";
 import type { Context } from "cordis";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
 import { Allowance, isWho, operatedCity, type Who, whoField } from "./svc-kit.ts";
@@ -42,35 +42,6 @@ export const Config = fields<Config>({
   maxBytes: field.integer(1_024, 16 * 1024 * 1024, 512 * 1024),
   timeoutMs: field.integer(1_000, 120_000, 15_000),
   cacheMs: field.integer(0, 86_400_000, 600_000),
-});
-
-export const description = service({
-  $type: "svc",
-  v: 1,
-  name: "link",
-  doc: "Gives a link's card: its title, description, site name and picture, as the page states them.",
-  calls: {
-    card: {
-      doc: "Fetches the page at a URL and reads its card.",
-      args: { type: "map", req: ["url"], fields: { url: { type: "string", doc: "An http or https URL, at most 2000 characters." } } },
-      ret: {
-        type: "map",
-        req: ["url", "kind", "title", "desc", "site", "image"],
-        fields: {
-          url: { type: "string", doc: "Where the page was found, after redirects." },
-          kind: { type: "string", doc: "page, image (the URL is a picture itself) or other." },
-          title: { type: "string" },
-          desc: { type: "string" },
-          site: { type: "string" },
-          image: { type: "string", doc: "The picture's absolute http(s) URL; empty when there is none." },
-        },
-      },
-      errs: {
-        blocked: "The URL's host is not on the public internet.",
-        unreachable: "The page could not be fetched: no answer, an error, or too slow.",
-      },
-    },
-  },
 });
 
 export interface Card {
@@ -374,3 +345,5 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   ctx.svc.provide(city, linkProvider({ config, fetcher: fetchPublic, is: (asker, who) => isWho(ctx, city, asker, who) }));
 }
+
+export { description };

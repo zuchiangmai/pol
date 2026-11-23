@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.93 — 2026-11-22
+
+- 城的服务的类型（`CityServices`）改从契约包取说明，不再从主机的包取；`package.json` 不再列 `@pol/host`。
+
 ## 0.1.92 — 2026-11-22
 
 - 源和模型、拒绝的句子搬进契约包 `@pol/contract`；`@pol/app-kit`、`@pol/app-kit/source` 照旧把它们交给应用（从契约包转出来），应用不用改。

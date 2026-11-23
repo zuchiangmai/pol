@@ -1,7 +1,15 @@
 // The services an app's compartment can be given, as the app sees them: only
 // the members each service lists in its appSurface. Types only; the services
-// themselves are the kernel's (packages/device).
+// themselves are the kernel's (packages/device); the city's services' descriptions are the contract's.
 
+import type { description as ai } from "@pol/contract/svc/ai";
+import type { description as art } from "@pol/contract/svc/art";
+import type { description as feed } from "@pol/contract/svc/feed";
+import type { description as geo } from "@pol/contract/svc/geo";
+import type { description as link } from "@pol/contract/svc/link";
+import type { description as shot } from "@pol/contract/svc/shot";
+import type { description as sola } from "@pol/contract/svc/sola";
+import type { description as stt } from "@pol/contract/svc/stt";
 import type {
   CityService,
   ClockService,
@@ -14,14 +22,6 @@ import type {
   ServiceError,
   ViewService,
 } from "@pol/device";
-import type { description as ai } from "@pol/host/ai";
-import type { description as art } from "@pol/host/art";
-import type { description as feed } from "@pol/host/feed";
-import type { description as geo } from "@pol/host/geo";
-import type { description as link } from "@pol/host/link";
-import type { description as shot } from "@pol/host/shot";
-import type { description as sola } from "@pol/host/sola";
-import type { description as stt } from "@pol/host/stt";
 import type { Args, CallName, Ret, ServiceClient, ValueMap } from "@pol/zu";
 
 export interface AppServices {
