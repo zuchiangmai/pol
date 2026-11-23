@@ -10,11 +10,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ViewService } from "@pol/device";
+import { framed } from "@pol/page-testing";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/ui/words";
-import { framed } from "@pol/ui-layout/testing";
 import { Context } from "cordis";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

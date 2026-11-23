@@ -2,6 +2,10 @@
 
 这个包自己管版本，和别的包无关。
 
+## 0.1.21 — 2026-11-22
+
+- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+
 ## 0.1.20 — 2026-11-22
 
 - 数据树的类型改从契约包 `@pol/contract/view` 取（原来在设备内核），行为不变。

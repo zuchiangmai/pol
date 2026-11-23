@@ -16,7 +16,6 @@ import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import { isModel, type Source, type Tile } from "@pol/app-kit";
 import type { ViewService } from "@pol/device";
-import type {} from "@pol/ui-layout";
 import { type Context, Service } from "cordis";
 import { filesOf, namesOf, standardSources } from "./standard.ts";
 import { type AppSignal, signalled } from "./tile.ts";

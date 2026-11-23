@@ -72,7 +72,16 @@ export const KINDS = {
     "@pol-market/*",
   ],
   /** What puts them together: the bundles and the programs. */
-  compose: ["@pol/bundle-base", "@pol/bundle-dev", "@pol/bundle-device", "@pol/bundle-host", "@pol/bundle-page", "@pol/cli", "@pol/web"],
+  compose: [
+    "@pol/bundle-base",
+    "@pol/bundle-dev",
+    "@pol/bundle-device",
+    "@pol/bundle-host",
+    "@pol/bundle-page",
+    "@pol/page-testing",
+    "@pol/cli",
+    "@pol/web",
+  ],
 } as const satisfies Record<string, readonly string[]>;
 export type Kind = keyof typeof KINDS;
 

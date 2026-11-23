@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.15 — 2026-11-22
+
+- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+
 ## 0.1.14 — 2026-11-22
 
 - `package.json` 列出代码里用到、原来没写的包：`@pol/ui`、`@pol/ui-kit`、`@pol/ui-layout`、`react`。只是补写，装的东西不变（都由别的包带着装上）。

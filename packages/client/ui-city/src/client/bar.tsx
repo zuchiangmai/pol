@@ -15,7 +15,6 @@
 import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { cameFrom } from "@pol/ui-layout/back";
 import type { ReactNode } from "react";
 import { BarImage, Line, Mark, useWordPress, Word } from "./parts.tsx";
 
@@ -32,7 +31,7 @@ export function CityBar({
   words,
   t,
 }: FactoryProps<"city.bar">): ReactNode {
-  const fromShell = usePanelInfo((info) => cameFrom(info) !== undefined);
+  const fromShell = usePanelInfo((info) => info.from !== undefined);
   const did = useCity((c) => c.did);
   const name = useCity((c) => c.name) || t("本城");
   const backTitle = fromShell ? words.os("返回") : words.os("返回桌面");

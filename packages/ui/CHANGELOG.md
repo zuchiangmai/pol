@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.139 — 2026-11-22
+
+- 顶栏这类工厂（`city.bar`、`city.line`、`city.button`）和标准钩子 `usePanelInfo` 的类型不再由这一层从 `ui-city`、`ui-layout` 引来：这一层留两张空表 `ShellFactories`、`ShellKit`，由它们自己往里加，这一层不认识它们（它和这两个包原来互相引用，这个环没有了）。界面插件的测试改用 `@pol/page-testing` 的 `framed`。行为不变。
+
 ## 0.1.138 — 2026-11-22
 
 - 数据树的检查和翻页的算法改从契约包 `@pol/contract/view` 取（原来在设备内核），行为不变。
