@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { type Cell, cell } from "@pol/app-kit";
 import { linkCode } from "@pol/app-kit/health-account";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
-import { act } from "react";
+import { domain, fmt } from "@pol/ui/words";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
@@ -171,3 +171,72 @@ for (const [name, make] of Object.entries(SCREENS)) {
     expect(await make()).toBe(readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8"));
   });
 }
+
+// After the kept screens: the ids React gives fields count up across the file.
+/** HealthApp at the address in `sub`, so that deps.shell.go moves it */
+function At({ sub, deps, live }: { sub: Cell<string>; deps: Deps; live: Live }) {
+  return <HealthApp sub={useSyncExternalStore(sub.subscribe, sub.getSnapshot)} deps={deps} live={live} take={() => {}} />;
+}
+
+/** A seca measurement as the backend hands it over: two values, one of seca's own */
+const scan = (id: string, at: number) => ({
+  v: 1,
+  id,
+  uid: "did:zu:test-person",
+  src: "lab:seca-mbca-01",
+  at,
+  tz: 0,
+  obs: [
+    { code: "loinc:29463-7", v: 70, u: "kg" },
+    { code: "x:seca/zsmi", v: 0.5, u: "{#}" },
+  ],
+});
+
+test("the report the self-service page opens shows the measurement it has just taken", async () => {
+  const deps = await wired();
+  await deps.db.rpc.ingest({ doc: scan("old", Date.UTC(2026, 10, 17, 9, 8)) });
+  const newer = Date.UTC(2026, 10, 23, 6, 11);
+  deps.seca = {
+    ...deps.seca,
+    idp: async () => "IDP",
+    pending: async () => false,
+    shouldWarn: async () => ({ warn: false, queue: 0 }),
+    start: async () => ({ ok: true }),
+    poll: async () => {
+      await deps.db.rpc.ingest({ doc: scan("new", newer) });
+      return { state: "ready", at: newer };
+    },
+    pdfFor: async () => null,
+  } as Deps["seca"];
+  const db = cell(deps.db.status());
+  deps.db.subscribe(() => db.set(deps.db.status()));
+  const live = {
+    useDb: hookOf(db),
+    useInbox: hookOf(deps.inbox.state()),
+    useScan: hookOf<ScanAsk | null>(null),
+    useTake: hookOf("idle" as const),
+    useApple: hookOf(deps.apple.getSnapshot()),
+  } as unknown as Live;
+  const sub = cell("s/seca-mbca-01");
+  deps.shell.go = (to: string) => sub.set(to.replace(/^health\//, ""));
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  await act(async () =>
+    root.render(
+      <LiveCtx.Provider value={live}>
+        <At sub={sub} deps={deps} live={live} />
+      </LiveCtx.Provider>,
+    ),
+  );
+  await settle();
+  const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
+  if (!start) throw new Error(box.innerHTML);
+  await act(async () => start.click());
+  await settle(10);
+  expect(sub.getSnapshot()).toBe("seca");
+  const top = box.querySelector(".h-top, header")?.textContent ?? box.textContent ?? "";
+  expect(top).toContain(fmt.dateTime(newer, { dateStyle: "medium", timeStyle: "short" }));
+  act(() => root.unmount());
+  deps.db.close();
+});

@@ -262,7 +262,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "licenses") page = <Licenses back={toMore} />;
   else if (sub === "privacy") page = <Privacy back={toMore} />;
   else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
-  else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} />;
+  else if (secaDevice) page = <SecaSelf deps={deps} device={secaDevice} back={up} changed={refresh} />;
   else if (sub === "add") {
     at = "add";
     page = <Manual deps={deps} saved={() => (refresh(), home())} changed={refresh} />;

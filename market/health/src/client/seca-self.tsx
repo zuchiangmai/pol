@@ -23,7 +23,18 @@ type State =
   | { s: "confirm"; queue: number }
   | { s: "waiting"; since: number };
 
-export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; back: () => void }) {
+export function SecaSelf({
+  deps,
+  device,
+  back,
+  changed,
+}: {
+  deps: Deps;
+  device: string;
+  back: () => void;
+  /** A result went into the database: the app reads it again, so the report it opens shows this measurement */
+  changed: () => void;
+}) {
   const [st, setSt] = useState<State>({ s: "loading" });
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
@@ -82,7 +93,10 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
       const r = await deps.seca.poll();
       if (stop) return;
       setNow(deps.now());
-      if (r.state === "ready") return deps.shell.go("health/seca");
+      if (r.state === "ready") {
+        changed();
+        return deps.shell.go("health/seca");
+      }
       if (r.state === "waiting" || r.state === "error") {
         if (deps.now() - waiting > WAIT_MS) return setSt({ s: "ready", note: "timeout" });
         timer = setTimeout(() => void once(), POLL_MS);
@@ -96,7 +110,7 @@ export function SecaSelf({ deps, device, back }: { deps: Deps; device: string; b
       stop = true;
       clearTimeout(timer);
     };
-  }, [waiting, deps]);
+  }, [waiting, deps, changed]);
 
   const save = useCallback(async () => {
     if (!gender || !eth) return;
