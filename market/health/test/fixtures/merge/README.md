@@ -1,6 +1,6 @@
 # Shared merge fixtures
 
-Copied from the health desktop app's repository, `crates/health-core/tests/fixtures/merge/`, at commit `ef08e0d`.
+Copied from the health desktop app's repository, `crates/health-core/tests/fixtures/merge/`, at commit `714c46b`.
 Both apps run the same cases (that repository's `docs/merge-fixes.md` §9); its loader is
 `crates/health-core/tests/merge_fixtures.rs`, this one `../../merge-fixtures.test.ts`.
 

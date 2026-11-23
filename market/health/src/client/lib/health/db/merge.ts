@@ -229,12 +229,20 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
           ]);
         }
       } else {
+        /* a stamp from the future would let a later HLC here run ahead: the new source comes in unstamped (R3, G1) */
+        let meta = s.meta;
+        const rm = metaObj(s.meta);
+        if (setAtOf(rm) > BigInt(maxAt)) {
+          delete rm.set_at;
+          delete rm.set_by;
+          meta = Object.keys(rm).length ? JSON.stringify(rm) : null;
+        }
         db.exec("INSERT INTO source (connector, external_id, name, priority, meta) VALUES (?, ?, ?, ?, ?)", [
           s.connector,
           s.external_id,
           s.name,
           s.priority,
-          s.meta,
+          meta,
         ]);
         local = db.all<{ id: number; name: string; priority: number; meta: string | null }>(
           "SELECT id, name, priority, meta FROM source WHERE connector = ? AND external_id = ?",
