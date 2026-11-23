@@ -16,11 +16,15 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppViews } from "@pol/contract/app";
 import { isModel } from "@pol/contract/source";
-import type { View } from "@pol/contract/view";
+import type { SlotComponent, View } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
 import type { AppsService } from "./apps.ts";
 import { VERSION } from "./version.ts";
+
+// What the contract keeps for an app and the kernel both, given here too.
+export type { SlotComponent } from "@pol/contract/view";
 
 declare module "cordis" {
   interface Context {
@@ -32,9 +36,6 @@ declare module "cordis" {
 const POL = "pol";
 /** The name of the loader's rows for installed apps (packages/device apps.ts). */
 const APP_ROW = "@app/";
-
-/** What an app registers: props in, a view out. */
-export type SlotComponent = (props: Readonly<Record<string, unknown>>) => View;
 
 export class ViewError extends Error {
   override name = "ViewError";
@@ -60,7 +61,7 @@ export interface ViewConfig {
   readonly open: readonly string[];
 }
 
-export class ViewService extends Service implements AppFacing {
+export class ViewService extends Service implements AppFacing, AppViews {
   static readonly about = { title: "插槽", summary: "应用把界面放进页面的位置", version: VERSION };
 
   static readonly Config = fields<ViewConfig>({ open: field.strings([]) });

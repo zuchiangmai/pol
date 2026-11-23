@@ -1,0 +1,209 @@
+// The services an app's compartment can be given, as the app sees them: only the members each service lists in its
+// appSurface. Types only: the services are the device kernel's (packages/device), whose classes implement these
+// faces, so that a face and its service cannot part; the city's services are typed by their descriptions (svc/).
+
+import type { Args, CallName, Header, RecordInput, Ret, ServiceClient, ValueMap } from "@pol/zu";
+import type { CityView, RefreshOptions } from "./city.ts";
+import type { FileState, KeptFile } from "./files.ts";
+import type { NextStep } from "./link.ts";
+import type { NearOpen, NearRole, NearSession } from "./near.ts";
+import type { HeldRecord, RecordQuery, WriteInput } from "./records.ts";
+import type { description as ai } from "./svc/ai.ts";
+import type { description as art } from "./svc/art.ts";
+import type { description as feed } from "./svc/feed.ts";
+import type { description as geo } from "./svc/geo.ts";
+import type { description as link } from "./svc/link.ts";
+import type { description as shot } from "./svc/shot.ts";
+import type { description as sola } from "./svc/sola.ts";
+import type { description as stt } from "./svc/stt.ts";
+import type { SlotComponent } from "./view.ts";
+
+/** The door to the page (packages/device views.ts): a data tree into a place, a model to the page. */
+export interface AppViews {
+  register(slot: string, component: SlotComponent): () => void;
+  refresh(): void;
+  show(name: string, model: object): () => void;
+}
+
+/** The records on this device (packages/device records.ts): read, written, checked, watched. */
+export interface AppStore {
+  query(q: RecordQuery): Promise<HeldRecord[]>;
+  write(input: WriteInput): Promise<Header>;
+  remove(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "confirmed">): Promise<Header>;
+  verify(header: Header): Promise<boolean>;
+  watch(query: RecordQuery, changed: () => void): () => void;
+}
+
+/** The city this page is in (packages/device city.ts). */
+export interface AppCity {
+  now(): CityView;
+  refresh(options?: RefreshOptions): Promise<CityView>;
+  settled(): Promise<CityView>;
+}
+
+/** The time (packages/device clock.ts). */
+export interface AppClock {
+  now(): number;
+  zone(at?: number): number;
+  pause(ms?: number): Promise<void>;
+}
+
+/** Data kept only on this device, encrypted (packages/device data.ts). */
+export interface AppData {
+  read(type: string): Promise<{ key: string; value: ValueMap }[]>;
+  write(type: string, key: string, value: ValueMap): Promise<void>;
+  remove(type: string, key: string): Promise<void>;
+}
+
+/** Bytes no one can guess (packages/device random.ts). */
+export interface AppRandom {
+  bytes(count: number): Uint8Array;
+}
+
+/** The person's key (packages/device keys.ts). */
+export interface AppKeys {
+  sign(input: RecordInput, body?: ValueMap): Promise<Header>;
+}
+
+/** Files records point at (packages/device files.ts). */
+export interface AppFiles {
+  put(bytes: Uint8Array, type: string): Promise<KeptFile>;
+  read(cid: string): Promise<Uint8Array | undefined>;
+  state(cid: string): Promise<FileState>;
+  watch(changed: (cid: string) => void): () => void;
+}
+
+/** The devices nearby (packages/device near.ts). */
+export interface AppNear {
+  open(role: NearRole, how?: NearOpen): Promise<NearSession>;
+}
+
+export interface AppServices {
+  readonly views: AppViews;
+  readonly store: AppStore;
+  /** `now` and `settled` answer from this device; `refresh` first asks the host (an opening's first reading, not a reading again). */
+  readonly city: AppCity;
+  /** The time; and `pause`, a moment for the page to answer a tap in a long reading (left out by some tests' clocks). */
+  readonly clock: Pick<AppClock, "now" | "zone"> & Partial<Pick<AppClock, "pause">>;
+  readonly data: AppData;
+  readonly random: AppRandom;
+  /**
+   * The person's key: signs a record header for the app without writing it (a door ticket, app-kit/ticket.ts). Only
+   * the types in the app's `keys.types` grant; no dialog unless the device marks the type sensitive (zumind 0142).
+   */
+  readonly keys: AppKeys;
+  /** Files records point at: kept on this device at once, given to the city's host afterwards. */
+  readonly files: AppFiles;
+  /**
+   * 同网: the devices nearby with the same page open, and bytes handed to them end-to-end encrypted. Only the topics in
+   * the app's `near.topics` grant; a session closes when the app unloads.
+   */
+  readonly near: AppNear;
+  /** A resident's space on the city's host (packages/garden): who holds a name, what a person keeps. */
+  readonly garden: {
+    find(name: string): Promise<string | undefined>;
+    of(did: string): Promise<Space>;
+    mine(): Promise<Space | undefined>;
+  };
+  /**
+   * The city's services that come with pol (packages/host/SERVICES.md), typed by their descriptions: a call or a
+   * field the description does not have does not compile. `call` answers with the output map, or rejects with a
+   * ServiceFailure.
+   */
+  readonly "svc.ai": ServiceClient<CityServices["svc.ai"]>;
+  readonly "svc.stt": ServiceClient<CityServices["svc.stt"]>;
+  readonly "svc.link": ServiceClient<CityServices["svc.link"]>;
+  readonly "svc.geo": ServiceClient<CityServices["svc.geo"]>;
+  readonly "svc.feed": ServiceClient<CityServices["svc.feed"]>;
+  readonly "svc.sola": ServiceClient<CityServices["svc.sola"]>;
+  readonly "svc.shot": ServiceClient<CityServices["svc.shot"]>;
+  readonly "svc.art": ServiceClient<CityServices["svc.art"]>;
+  /** Any other service, of the city's host or of another source the person chose: untyped. */
+  readonly [service: `svc.${string}`]: ServiceBridge;
+}
+
+/** What an app gets for `svc.<name>`: calls, nothing else. */
+export interface ServiceBridge {
+  call(call: string, input: ValueMap): Promise<ValueMap>;
+}
+
+/** The descriptions of the city's services that come with pol, by the name an app injects. */
+export interface CityServices {
+  readonly "svc.ai": typeof ai;
+  readonly "svc.stt": typeof stt;
+  readonly "svc.link": typeof link;
+  readonly "svc.geo": typeof geo;
+  readonly "svc.feed": typeof feed;
+  readonly "svc.sola": typeof sola;
+  readonly "svc.shot": typeof shot;
+  readonly "svc.art": typeof art;
+}
+
+/** The input of a call of one of these services, as `ctx[service].call(call, input)` takes it. */
+export type CallInput<K extends keyof CityServices, C extends CallName<CityServices[K]>> = Args<CityServices[K], C>;
+
+/** The output of a call of one of these services. */
+export type CallOutput<K extends keyof CityServices, C extends CallName<CityServices[K]>> = Ret<CityServices[K], C>;
+
+/**
+ * A service with a provider key (ai, stt): the `state` and `key` calls all of them have (packages/host svc-kit.ts),
+ * so that one piece of code can ask any of them.
+ */
+export interface KeyedService {
+  call(call: "state", input: CallInput<"svc.ai", "state">): Promise<CallOutput<"svc.ai", "state">>;
+  call(call: "key", input: CallInput<"svc.ai", "key">): Promise<CallOutput<"svc.ai", "key">>;
+}
+
+/**
+ * Why a call failed. `word` (the same as `err`) is the service's word (`bad`, `deny`, `none`, `big`, `full`,
+ * `busy`, or one of the call's own) or the device's (`offline`, `timeout`, `auth`: the person has to sign in).
+ * `step` says what happens next; `message` is a sentence for the person.
+ */
+export interface ServiceFailure {
+  readonly name: string;
+  readonly message: string;
+  readonly word: string;
+  readonly err: string;
+  readonly step: NextStep;
+  /** The HTTP status of the answer; 0 when none came. */
+  readonly status: number;
+  readonly detail: string;
+  readonly service: string;
+  readonly call: string;
+}
+
+/** A person's space, as the city's host answers for it. */
+export interface Space {
+  readonly did: string;
+  readonly name: string | null;
+  /** Bytes of records kept. */
+  readonly used: number;
+  readonly quota: number;
+  readonly resident: boolean;
+}
+
+/**
+ * The ctx an app's `apply` is called with, when it injects the services in `K` and may do without those in `O`
+ * (`inject: { required: [...], optional: [...] }`): an optional one is undefined while the device does not have it.
+ */
+export type AppContext<K extends keyof AppServices = keyof AppServices, O extends keyof AppServices = never> = Pick<AppServices, K> &
+  Partial<Pick<AppServices, O>> & {
+    /** Runs `fn` now; what it returns runs when the app unloads. */
+    effect(fn: () => () => void, label?: string): () => void;
+  };
+
+/** What the person grants at install, in the shape of the app's row (`keys.types`, `data.read`, `data.write`, `files.write`, `near.topics`). */
+export interface Grants {
+  readonly keys?: { readonly types: readonly string[] };
+  readonly data?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
+  /** Media types the app may keep with ctx.files, as `image/png` or `image/*`. */
+  readonly files?: { readonly write?: readonly string[] };
+  /** What the app may open with ctx.near, as `local`. */
+  readonly near?: { readonly topics: readonly string[] };
+}
+
+/** An app's `inject`: the services it needs, or those it needs and those it can do without. */
+export type Inject = readonly string[] | { readonly required?: readonly string[]; readonly optional?: readonly string[] };
+
+/** The services every app with a page injects. */
+export const PAGE_SERVICES = ["views", "store", "city", "clock"] as const;

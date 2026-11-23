@@ -4,6 +4,7 @@
 // moment (`pause`), so that the page answers a tap in between.
 
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppClock } from "@pol/contract/app";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -13,7 +14,7 @@ declare module "cordis" {
   }
 }
 
-export class ClockService extends Service implements AppFacing {
+export class ClockService extends Service implements AppFacing, AppClock {
   static readonly about = { title: "时钟", summary: "告诉应用现在几点", version: VERSION };
 
   readonly [appSurface] = ["now", "zone", "pause"];

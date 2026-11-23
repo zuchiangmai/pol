@@ -24,7 +24,7 @@
 // an intake grant (sola/auto) from someone who could review when they signed
 // it (reviewerAt).
 
-import type { CityView } from "@pol/device";
+import type { CityView } from "@pol/contract/city";
 import { heldAt } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";

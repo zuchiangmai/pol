@@ -3,6 +3,7 @@
 // here. Bytes only: no keys, nothing the kernel holds.
 
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppRandom } from "@pol/contract/app";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
 
@@ -14,7 +15,7 @@ declare module "cordis" {
 
 const MAX = 64;
 
-export class RandomService extends Service implements AppFacing {
+export class RandomService extends Service implements AppFacing, AppRandom {
   static readonly about = { title: "随机数", summary: "给应用不可预测的字节", version: VERSION };
 
   readonly [appSurface] = ["bytes"];

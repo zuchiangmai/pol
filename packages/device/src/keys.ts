@@ -28,6 +28,7 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppKeys } from "@pol/contract/app";
 import { authorize, bodyCid, type Header, type RecordInput, type Signer, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
@@ -103,7 +104,7 @@ export class KeyError extends Error {
   override name = "KeyError";
 }
 
-export class KeyService extends Service implements AppFacing {
+export class KeyService extends Service implements AppFacing, AppKeys {
   static readonly about = { title: "签名", summary: "保管本人的密钥，签每一条记录", version: VERSION };
 
   static readonly Config = fields<KeyServiceConfig>({ sensitive: field.strings([]) });

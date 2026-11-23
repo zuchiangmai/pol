@@ -11,6 +11,7 @@
 // before installing it; there is one circle of plugins (0131).
 
 import { appSurface } from "@pol/boot/sandbox";
+import type { ServiceFailure } from "@pol/contract/app";
 import { argsOf, type Cid, type Description, retOf, type ValueMap, valueProblem } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import { LinkError } from "./link.ts";
@@ -28,7 +29,7 @@ declare module "cordis" {
  * `timeout`, `auth` when the host wants to know who asks). `step` says what
  * happens next; `message` is for the person, `detail` for whoever repairs it.
  */
-export class ServiceError extends LinkError {
+export class ServiceError extends LinkError implements ServiceFailure {
   override name = "ServiceError";
   readonly service: string;
   readonly call: string;

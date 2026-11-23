@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-22
+
+- 应用在隔间里拿到的服务的样子（`AppServices`、`AppContext`、`Grants`、`CityServices` 等，原来在应用工具包的 `context.ts`）搬来（`@pol/contract/app`）；原来写成「设备内核某个类的几个方法」，现在每个服务写明自己的样子（`AppStore`、`AppCity`、`AppFiles`……），内核的类照它实现，两边分不开。连同它们用到的类型从内核搬来：记录（`@pol/contract/records`）、城（`city`）、文件（`files`）、同网（`near`）、`NextStep`（`link`）、`SlotComponent`（`view`）。行为不变。
+
 ## 0.1.2 — 2026-11-22
 
 - 随 pol 来的八种城的服务（ai、art、feed、geo、link、shot、sola、stt）的说明从主机搬来（`@pol/contract/svc/<名>`），连同有钥匙的服务共有的 `state`、`key` 两个调用（`@pol/contract/svc/keyed`）和说明里用到的字段形状，原样搬，行为不变：主机照它提供，应用照它调。

@@ -19,12 +19,17 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
-import { type BlobRef, blobRef, Cid, type Header, RAW, recordCid } from "@pol/zu";
+import type { AppFiles } from "@pol/contract/app";
+import type { FileState, KeptFile } from "@pol/contract/files";
+import { blobRef, Cid, type Header, RAW, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type FileDb, openFileDb, type StoredFile } from "./file-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
 import { LinkError, type NextStep, sentenceOf, stepOf } from "./link.ts";
 import { VERSION } from "./version.ts";
+
+// What the contract keeps for an app and the kernel both, given here too.
+export type { FileState, KeptFile } from "@pol/contract/files";
 
 declare module "cordis" {
   interface Context {
@@ -53,21 +58,6 @@ export interface FilesConfig {
   readonly recheckMs: number;
   /** How long one upload may take. */
   readonly uploadMs: number;
-}
-
-/**
- * How a file stands: kept here and not on the host yet (`pending`); on the
- * host (`sent`); kept here and refused by the host (`refused`); not on this
- * device (`absent`), which says nothing of the host.
- */
-export type FileState = "pending" | "sent" | "refused" | "absent";
-
-/** A file kept with `put`. `ref` is what a record's body holds to refer to it. */
-export interface KeptFile {
-  readonly cid: string;
-  readonly size: number;
-  readonly type: string;
-  readonly ref: BlobRef;
 }
 
 /** Kernel only: an address an <img> or <audio> can show, until `release`. */
@@ -123,7 +113,7 @@ interface Shown {
   count: number;
 }
 
-export class FileService extends Service implements AppFacing {
+export class FileService extends Service implements AppFacing, AppFiles {
   static readonly about = { title: "文件", summary: "应用的图片、声音和别的文件：先存本机，再送本城", version: VERSION };
 
   static readonly inject = ["link"];

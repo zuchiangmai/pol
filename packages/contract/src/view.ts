@@ -425,3 +425,6 @@ export function pagerAt(box: Span, pages: readonly Span[]): { page: number; per:
   });
   return { page: Math.max(0, page), per };
 }
+
+/** What an app registers: props in, a view out. */
+export type SlotComponent = (props: Readonly<Record<string, unknown>>) => View;

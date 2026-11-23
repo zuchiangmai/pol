@@ -13,7 +13,7 @@
 // A link or a note is an arc/item; a picture or a document is an arc/file,
 // so the apps that read arc/item see only what they know how to draw.
 
-import type { CityView } from "@pol/device";
+import type { CityView } from "@pol/contract/city";
 import type { BlobRef } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";

@@ -1,17 +1,5 @@
 [
   {
-    "from": "@pol/app-kit",
-    "to": "@pol/device",
-    "rule": "cycle",
-    "why": "环（和下一条是同一个）：内核反过来用应用工具包的 isModel、refusal、Source 和 V0.2 的读法（names.ts）；这几样挪进契约包、名字挪出内核（0171）以后消失"
-  },
-  {
-    "from": "@pol/device",
-    "to": "@pol/app-kit",
-    "rule": "cycle",
-    "why": "环：内核用应用工具包的 isModel（views.ts）、refusal 和 Source（registration.ts）、V0.2 的读法（names.ts）；挪进契约包、名字挪出内核（0171）以后消失"
-  },
-  {
     "from": "@pol/ui",
     "to": "@pol/ui-city",
     "rule": "cycle",
@@ -70,12 +58,6 @@
     "to": "@pol/ui-layout",
     "rule": "kind",
     "why": "用 ui-layout 的 routes（地址匹配的纯函数）：挪进契约包以后消失"
-  },
-  {
-    "from": "@pol/app-kit",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "工具包用内核的类型（HeldRecord、RecordQuery、WriteInput、CityView、View 等）：挪进契约包以后消失"
   },
   {
     "from": "@pol/app-log",
