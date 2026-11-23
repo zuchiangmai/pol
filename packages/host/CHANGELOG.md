@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.28 — 2026-11-23
+
+- `Storage.dids()` 扫描 `actors/` 目录时跳过非目录项（`withFileTypes` 检查 `isDirectory()`），避免 `actors/` 下出现杂散文件时重启或重建全城目录触发 `ENOTDIR` 崩溃。
+
 ## 0.2.27 — 2026-11-22
 
 - 八种城的服务的说明（和 `STATE_CALL`、`KEY_CALL`、说明用到的字段形状）搬进契约包 `@pol/contract/svc/…`；各插件从那里取来提供，照旧出口 `description`，行为不变。
