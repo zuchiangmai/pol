@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.1 — 2026-11-22
+
+- 源和模型（`Source`、`Cell`、`cell`、`isSource`、`isModel`、`Model`、`Tile`）和拒绝的句子（`refusal`、`notYet`、`malformed`、`NOT_YET` 等）从应用工具包搬来（`@pol/contract/source`、`@pol/contract/refusal`），原样搬，行为不变。
+
 ## 0.1.0 — 2026-11-22
 
 - 新包：契约。各方共用、不归哪个插件的类型和纯函数放在这里，它只引用底座（`@pol/zu`）。第一样从设备内核搬来：数据树（应用交给页面的那棵树）的类型、检查（`checkView`）、图标、二维码、徽记的图形函数和翻页的算法（`@pol/device/view` → `@pol/contract/view`），原样搬，行为不变。

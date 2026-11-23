@@ -14,9 +14,9 @@
 // are, `svc.<name>`). From there on the way is dsh's: the app's interface
 // plugin injects that service, and goes when it goes.
 
-import { isModel } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import { isModel } from "@pol/contract/source";
 import type { View } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
 import type { AppsService } from "./apps.ts";
@@ -109,7 +109,7 @@ export class ViewService extends Service implements AppFacing {
    * name once. A view that came with pol and was not rewritten yet (packages/ui src/views) is handed the same
    * model, as its `api` (shown); where no page draws views, the app's own app.page is drawn as before.
    *
-   * Only a model in its new shape (app-kit's isModel: sources and actions) is provided as `model.<name>`. An app's
+   * Only a model in its new shape (the contract's isModel: sources and actions) is provided as `model.<name>`. An app's
    * logic and its interface are published apart: a device may still run an app's older package, which hands the
    * old api, while pol already carries the interface plugin written for the new model. That api is shown, for a
    * view not rewritten yet, and not provided: the interface plugin waits for the model rather than read a shape it
