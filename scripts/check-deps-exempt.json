@@ -48,6 +48,222 @@
     "why": "环：ui-layout 引用 ui-city，ui-city 又引用 ui-layout/back；同上"
   },
   {
+    "from": "@pol-market/archive",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 shortName：纯函数挪进契约包以后消失"
+  },
+  {
+    "from": "@pol-market/echo",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 sigilFigure（@pol/device/view）：数据树和图形函数挪进契约包以后消失"
+  },
+  {
+    "from": "@pol-market/embassy",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 shortName：纯函数挪进契约包以后消失"
+  },
+  {
+    "from": "@pol-market/sola",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 shortName：纯函数挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/app-hall",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout 的 routes（地址匹配的纯函数）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/app-kit",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "工具包用内核的类型（HeldRecord、RecordQuery、WriteInput、CityView、View 等）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/app-kit",
+    "to": "@pol/host",
+    "rule": "kind",
+    "why": "工具包用城的服务说明的类型（@pol/host/ai 等）：服务说明挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/app-log",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout 的 routes（地址匹配的纯函数）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/app-passport",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 CITY_CARD_KEY、CITY_CARD_TYPE、readCity：常量挪进契约包、读城的名片经服务以后消失"
+  },
+  {
+    "from": "@pol/app-passport",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout 的 addresses（纯函数）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/app-push",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的应用清单常量和函数（APP_ART、appId、CATEGORIES、isPicture、LISTING_TYPE 等）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/app-workshop",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的工坊目录函数（appId、marketOf、manifestOf、readCity 等）：常量和纯函数挪进契约包、工坊目录挪出内核（0171）以后消失"
+  },
+  {
+    "from": "@pol/city-index",
+    "to": "@pol/host",
+    "rule": "kind",
+    "why": "用主机的 listen：由主机提供成服务，或挪进底座以后消失"
+  },
+  {
+    "from": "@pol/devdir",
+    "to": "@pol/host",
+    "rule": "kind",
+    "why": "用主机的 listen：由主机提供成服务，或挪进底座以后消失"
+  },
+  {
+    "from": "@pol/garden",
+    "to": "@pol/host",
+    "rule": "kind",
+    "why": "园地的主机面用主机的 CORS、openBlob、personDir、problem：改成主机提供的服务以后消失"
+  },
+  {
+    "from": "@pol/garden",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout 的 routes（地址匹配的纯函数）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 shortName 和数据树函数（checkView、guard、pagerAt 等）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui",
+    "to": "@pol/ui-city",
+    "rule": "kind",
+    "why": "dsh.ts 引用 ui-city 的顶栏类型：改成 @pol/ui 留空的类型表、ui-city 自己往里加以后消失"
+  },
+  {
+    "from": "@pol/ui",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "dsh.ts 引用 ui-layout 的 PanelInfo，service.ts 引它的类型：改成由 ui-layout 往空表里加以后消失"
+  },
+  {
+    "from": "@pol/ui-city",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 CITY_CARD_KEY、CITY_CARD_TYPE、isPicture：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui-city",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout/back 的 cameFrom：返回经 ctx.layout 交给它以后消失"
+  },
+  {
+    "from": "@pol/ui-desk",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 forPerson、isPicture、checkView：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui-identity",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 appId、identityOf、qrFigure：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui-identity",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout 的 back、addresses：纯函数挪进契约包、返回经 ctx.layout 以后消失"
+  },
+  {
+    "from": "@pol/ui-identity",
+    "to": "@pol/upgrade",
+    "rule": "kind",
+    "why": "用升级插件设备面的 oldApps、listOld：改成升级提供的服务以后消失"
+  },
+  {
+    "from": "@pol/ui-kit",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "部件库用内核的图形函数（iconHref、qrFigure、sigilFigure、sigilSize）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui-layout",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 cityInPath、didOfRef、findCity、readPlaces、RESERVED_NAMES：常量和纯函数挪进契约包、读多城经服务以后消失"
+  },
+  {
+    "from": "@pol/ui-layout",
+    "to": "@pol/ui-city",
+    "rule": "kind",
+    "why": "testing.ts（给测试搭页面）起 ui-city：挪到 ui-city 以后消失"
+  },
+  {
+    "from": "@pol/ui-notes",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 appId：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui-notes",
+    "to": "@pol/ui-city",
+    "rule": "kind",
+    "why": "用 ui-city/status 的函数：改成经 ui-city 的服务或插槽以后消失"
+  },
+  {
+    "from": "@pol/ui-notes",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout 的 addresses、back：纯函数挪进契约包、返回经 ctx.layout 以后消失"
+  },
+  {
+    "from": "@pol/ui-tree",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 v（数据树）：挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/ui-tree",
+    "to": "@pol/ui-city",
+    "rule": "kind",
+    "why": "框架引用了 ui-city：改成经插槽或服务以后消失"
+  },
+  {
+    "from": "@pol/ui-tree",
+    "to": "@pol/ui-layout",
+    "rule": "kind",
+    "why": "用 ui-layout 的 routes 和它的行：纯函数挪进契约包以后消失"
+  },
+  {
+    "from": "@pol/upgrade",
+    "to": "@pol/device",
+    "rule": "kind",
+    "why": "用内核的 sealedSlot：挪进契约包或经服务以后消失"
+  },
+  {
+    "from": "@pol/upgrade",
+    "to": "@pol/host",
+    "rule": "kind",
+    "why": "升级的主机面用主机的函数：改成主机提供的服务以后消失"
+  },
+  {
     "from": "@pol/ui",
     "to": "immer",
     "rule": "unused",
