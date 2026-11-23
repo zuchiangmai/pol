@@ -3,7 +3,7 @@
 // (@pol/ui src/tree/kit.css) dresses these classes, so apps look like one system
 // and an app cannot dress an element any other way.
 
-import type { Tag, View, ViewElement, ViewProps } from "@pol/device";
+import type { Tag, View, ViewElement, ViewProps } from "@pol/contract/view";
 
 export type { View };
 

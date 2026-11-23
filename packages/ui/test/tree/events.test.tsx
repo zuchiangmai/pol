@@ -5,7 +5,7 @@
 // Events are dispatched as a browser sends them (they bubble), which React
 // needs.
 
-import { v } from "@pol/device";
+import { v } from "@pol/contract/view";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type Page, RENDERERS } from "./renderers.tsx";
 

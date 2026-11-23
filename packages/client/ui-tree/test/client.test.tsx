@@ -8,7 +8,8 @@
 // with no page and an address no app is at say so. The row's page and its
 // address go with it.
 
-import { type AppStatus, type AppsService, ViewService, v } from "@pol/device";
+import { v } from "@pol/contract/view";
+import { type AppStatus, type AppsService, ViewService } from "@pol/device";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";

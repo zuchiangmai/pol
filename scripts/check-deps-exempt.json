@@ -54,12 +54,6 @@
     "why": "用内核的 shortName：纯函数挪进契约包以后消失"
   },
   {
-    "from": "@pol-market/echo",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 sigilFigure（@pol/device/view）：数据树和图形函数挪进契约包以后消失"
-  },
-  {
     "from": "@pol-market/embassy",
     "to": "@pol/device",
     "rule": "kind",
@@ -198,12 +192,6 @@
     "why": "用升级插件设备面的 oldApps、listOld：改成升级提供的服务以后消失"
   },
   {
-    "from": "@pol/ui-kit",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "部件库用内核的图形函数（iconHref、qrFigure、sigilFigure、sigilSize）：挪进契约包以后消失"
-  },
-  {
     "from": "@pol/ui-layout",
     "to": "@pol/device",
     "rule": "kind",
@@ -232,12 +220,6 @@
     "to": "@pol/ui-layout",
     "rule": "kind",
     "why": "用 ui-layout 的 addresses、back：纯函数挪进契约包、返回经 ctx.layout 以后消失"
-  },
-  {
-    "from": "@pol/ui-tree",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 v（数据树）：挪进契约包以后消失"
   },
   {
     "from": "@pol/ui-tree",

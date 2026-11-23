@@ -9,7 +9,7 @@
 // factory) is drawn in the top.
 
 import { type Cell, cell, type Source } from "@pol/app-kit";
-import { v } from "@pol/device";
+import { v } from "@pol/contract/view";
 import type { AppEntry, CityNow, Me, TileNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { domain } from "@pol/ui/words";

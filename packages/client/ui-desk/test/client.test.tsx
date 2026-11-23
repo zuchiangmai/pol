@@ -10,7 +10,8 @@
 
 import { type Cell, cell, type Tile } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
-import { type AppStatus, ViewService, v } from "@pol/device";
+import { v } from "@pol/contract/view";
+import { type AppStatus, ViewService } from "@pol/device";
 import { UiService } from "@pol/ui";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";

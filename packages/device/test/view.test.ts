@@ -4,8 +4,8 @@
 // TreeView draws; its tests (packages/ui test/tree) hold what each element
 // comes to on the page, and what a click, a key or typing does there.
 
+import { checkView, RenderError, type View, v } from "@pol/contract/view";
 import { expect, test } from "vitest";
-import { checkView, RenderError, type View, v } from "../src/index.ts";
 
 const check = (view: View) => checkView(view, "https://pol.test/");
 

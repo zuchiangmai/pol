@@ -8,7 +8,7 @@
 // and carried these over by position; what only TreeView does is said in its
 // own tests.
 
-import { type View, v } from "@pol/device";
+import { type View, v } from "@pol/contract/view";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type Page, RENDERERS, react } from "./renderers.tsx";
 

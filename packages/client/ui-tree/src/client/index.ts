@@ -10,7 +10,8 @@
 // row unloads, the page and its address go with it.
 
 import { cell, type Source } from "@pol/app-kit/source";
-import { type AppStatus, type AppsService, type ServiceTable, type View, type ViewService, v } from "@pol/device";
+import { type View, v } from "@pol/contract/view";
+import type { AppStatus, AppsService, ServiceTable, ViewService } from "@pol/device";
 import { domain, appTitle as titleOf } from "@pol/ui/words";
 import { APP_PAGE, type PanelInfo } from "@pol/ui-layout";
 import { decodedRest } from "@pol/ui-layout/routes";

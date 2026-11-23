@@ -17,10 +17,10 @@
 import { isModel } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { View } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
 import type { AppsService } from "./apps.ts";
 import { VERSION } from "./version.ts";
-import type { View } from "./view.ts";
 
 declare module "cordis" {
   interface Context {

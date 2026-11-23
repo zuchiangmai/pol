@@ -2,7 +2,7 @@
 // city, the person, the apps installed here, what each app says on its tile,
 // and two apps published by others that draw into home.apps.
 
-import { v } from "@pol/device";
+import { v } from "@pol/contract/view";
 
 export const CITY = "did:zu:city-zuzalu";
 export const CITY_NAME = "测试城";

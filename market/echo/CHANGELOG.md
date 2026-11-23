@@ -1,5 +1,9 @@
 # 回声
 
+## 0.1.18 — 2026-11-22
+
+- 徽记的图形函数改从契约包 `@pol/contract/view` 取（原来在设备内核的 `@pol/device/view`），行为不变。
+
 ## 0.1.17 — 2026-11-22
 
 - `package.json` 列出代码里用到、原来没写的包：`@pol/device`、`@pol/ui`、`@pol/ui-kit`、`cordis`、`react`。只是补写，装的东西不变（都由别的包带着装上）。
