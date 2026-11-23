@@ -297,6 +297,9 @@ export interface ModelDeps extends IdentitySide {
   readonly debug?: (err: unknown) => void;
 }
 
+/** Whether a handle can be taken in the city now: free, held by someone else, not a valid handle, or unknown while offline. */
+export type NameCheck = "free" | "taken" | "bad" | "unknown";
+
 export interface UpgradeModel {
   readonly city: string;
   /** The source: the same object until something changes. */
@@ -309,6 +312,8 @@ export interface UpgradeModel {
    * when this device holds another person's identity.
    */
   begin(old: OldIdentity & { readonly name?: string }): Promise<void>;
+  /** Checks whether a name can be taken in the city now; returns "unknown" when offline or when the host cannot be reached. */
+  checkName(name: string): Promise<NameCheck>;
   /** Gives the name the name step waits for. Throws when it is not a name, or the city turned it down; with no way to the city it is kept and asked for later. */
   setName(name: string): Promise<void>;
   /**
@@ -632,7 +637,11 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       }
       return;
     }
-    set(t, "name", "running", { name: want.name, ...old });
+    const had = t.steps.name?.detail;
+    // Keep the asking reason while a person-given name is checked with the city so the name screen stays mounted until
+    // the city accepts it (done) or turns it down (waiting with tried). Automatic old-handle claims have no asking `why`.
+    const asking = t.given !== undefined ? (had?.why && had.why !== "link" ? had.why : "none") : undefined;
+    set(t, "name", "running", { name: want.name, ...old, ...(asking === undefined ? {} : { why: asking }) });
     try {
       await deps.upgrade.takeName(want.name, want.from);
       delete t.given;
@@ -893,6 +902,23 @@ export function upgradeModel(deps: ModelDeps): UpgradeModel {
       publish();
       await run();
       if (failure !== undefined) throw failure;
+    },
+
+    async checkName(text) {
+      await loaded;
+      if (stopped) return "unknown";
+      const wanted = text.trim().toLowerCase();
+      if (!NAME.test(wanted)) return "bad";
+      if (!deps.online()) return "unknown";
+      try {
+        const holder = await deps.upgrade.holderOf(wanted);
+        if (holder === undefined) return "free";
+        if (table?.did !== undefined && holder === table.did) return "free";
+        if (table?.old.id !== undefined && holder === `${STAND_IN}${table.old.id}`) return "free";
+        return "taken";
+      } catch {
+        return "unknown";
+      }
     },
 
     async setName(text) {

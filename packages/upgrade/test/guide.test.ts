@@ -55,6 +55,9 @@ function table(first: Partial<Snapshot> = {}) {
     async begin(old) {
       began.push(old);
     },
+    async checkName() {
+      return "unknown";
+    },
     async setName() {},
     async resume() {
       resumed++;

@@ -98,6 +98,9 @@
   font-size: 14.5px;
   line-height: var(--ui-leading);
 }
+.upg .upg-line.ok {
+  color: var(--ui-ok);
+}
 .upg .upg-wide {
   width: 100%;
 }

@@ -39,6 +39,7 @@ export interface UpgradeGuideProps {
   readonly useGuide: SourceHook<GuideSnapshot>;
   readonly readKey: GuideModel["readKey"];
   readonly begin: GuideModel["begin"];
+  readonly checkName: GuideModel["checkName"];
   readonly setName: GuideModel["setName"];
   /** Moves to one of the shell's pages, by its address. */
   readonly go: (address: string) => void;
@@ -51,6 +52,7 @@ export interface GuideFace {
   readonly hooks: { readonly guide: Source<GuideSnapshot>; readonly words: Source<number> };
   readonly readKey: GuideModel["readKey"];
   readonly begin: GuideModel["begin"];
+  readonly checkName: GuideModel["checkName"];
   readonly setName: GuideModel["setName"];
 }
 
@@ -58,12 +60,12 @@ export interface GuideFace {
  * The guide as it stands in `main`: in V0.2's box (.ui-root.v02, the base styles its pages are drawn with), drawn
  * afresh when the words change, as it was while the React layer drew it as a view that came with pol.
  */
-export function UpgradePage({ useWords, useGuide, readKey, begin, setName, go, sub }: EntryProps<"main", GuideFace>): ReactNode {
+export function UpgradePage({ useWords, useGuide, readKey, begin, checkName, setName, go, sub }: EntryProps<"main", GuideFace>): ReactNode {
   const words = useWords((n) => n);
   return (
     <div className="ui-root v02">
       <Fragment key={words}>
-        <UpgradeGuide useGuide={useGuide} readKey={readKey} begin={begin} setName={setName} go={go} sub={sub} />
+        <UpgradeGuide useGuide={useGuide} readKey={readKey} begin={begin} checkName={checkName} setName={setName} go={go} sub={sub} />
       </Fragment>
     </div>
   );
@@ -92,7 +94,8 @@ function screenOf(sub: string, s: GuideSnapshot): Screen {
     if (s.outcome === "taken") return { at: "taken" };
     if (s.old !== undefined && (s.outcome === "new" || s.outcome === "same")) {
       const name = stepOf(s, "name");
-      return { at: name?.state === "waiting" && ASKS.has(name.detail.why ?? "") ? "name" : "migrate" };
+      const asking = (name?.state === "waiting" || name?.state === "running") && ASKS.has(name.detail.why ?? "");
+      return { at: asking ? "name" : "migrate" };
     }
   }
   if (s.found === undefined) return { at: "blank" };
@@ -101,7 +104,7 @@ function screenOf(sub: string, s: GuideSnapshot): Screen {
   return people.length === 0 ? { at: "key" } : { at: "identity", people, typed: typed !== undefined };
 }
 
-export function UpgradeGuide({ useGuide, readKey, begin, setName, go, sub }: UpgradeGuideProps): ReactNode {
+export function UpgradeGuide({ useGuide, readKey, begin, checkName, setName, go, sub }: UpgradeGuideProps): ReactNode {
   const snapshot = useGuide((s) => s);
   const flight = useRef<Flight | undefined>(undefined);
 
@@ -162,9 +165,15 @@ export function UpgradeGuide({ useGuide, readKey, begin, setName, go, sub }: Upg
     );
   }
   if (screen.at === "name") {
+    const detail = stepOf(snapshot, "name")?.detail;
+    const refused = detail?.tried !== undefined && (detail.why === "taken" || detail.why === "bad") ? detail.why : undefined;
     return (
       <Page title={title} back={home} mark={mark}>
-        <NameScreen give={(name) => setName(name)} />
+        <NameScreen
+          give={(name) => setName(name)}
+          check={(name) => checkName(name)}
+          {...(refused ? { refused, ...(detail?.tried === undefined ? {} : { tried: detail.tried }) } : {})}
+        />
       </Page>
     );
   }

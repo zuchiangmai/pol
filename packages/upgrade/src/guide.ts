@@ -16,7 +16,7 @@
 
 import type { Source } from "@pol/app-kit/source";
 import type { OldIdentity } from "./identity.ts";
-import { type Preview, type Snapshot, stepOf, type UpgradeModel } from "./model.ts";
+import { type NameCheck, type Preview, type Snapshot, stepOf, type UpgradeModel } from "./model.ts";
 import type { OldEntry } from "./old.ts";
 import { parseOldKey } from "./oldKey.ts";
 
@@ -55,6 +55,8 @@ export interface GuideApi {
   readKey(text: string): Promise<KeyRead>;
   /** Begins, or goes on, as one of `found` (the table's `begin`): how far it came is in the snapshot. */
   begin(id: string): Promise<void>;
+  /** Checks whether a name can be taken in the city now (the table's `checkName`). */
+  checkName(name: string): Promise<NameCheck>;
   /** Gives the name the name step asks for (the table's `setName`). */
   setName(name: string): Promise<void>;
 }
@@ -63,13 +65,14 @@ export interface GuideApi {
 export const GUIDE = "upgrade";
 
 /**
- * The guide as its interface plugin is given it (src/client): the snapshot as a source, and the three actions. The
+ * The guide as its interface plugin is given it (src/client): the snapshot as a source, and its actions. The
  * service model.upgrade, provided by the device row while the guide is made (device.ts).
  */
 export interface GuideModel {
   readonly sources: { readonly guide: Source<GuideSnapshot> };
   readKey(text: string): Promise<KeyRead>;
   begin(id: string): Promise<void>;
+  checkName(name: string): Promise<NameCheck>;
   setName(name: string): Promise<void>;
 }
 
@@ -85,6 +88,7 @@ export function guideModel(guide: GuideApi): GuideModel {
     sources: { guide: { getSnapshot: guide.getSnapshot, subscribe: guide.subscribe } },
     readKey: (text) => guide.readKey(text),
     begin: (id) => guide.begin(id),
+    checkName: (name) => guide.checkName(name),
     setName: (name) => guide.setName(name),
   };
 }
@@ -207,6 +211,7 @@ export function upgradeGuide(model: UpgradeModel, deps: GuideDeps): UpgradeGuide
       await model.begin(name === undefined ? old : { ...old, name });
     },
 
+    checkName: (name) => model.checkName(name),
     setName: (name) => model.setName(name),
 
     stop() {

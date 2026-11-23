@@ -524,11 +524,27 @@ test("the old short name: carried when it is free, lost when someone took it, an
   const b = upgradeModel(depsOf(none));
   await b.begin(OLD);
   expect(stepOf(b.getSnapshot(), "name")).toMatchObject({ state: "waiting", detail: { why: "none" } });
+  // Live availability check: bad format, held by someone else, free, and offline.
+  expect(await b.checkName("x")).toBe("bad");
+  expect(await b.checkName("Held")).toBe("taken");
+  expect(await b.checkName(" Lin-2 ")).toBe("free");
+  none.online = false;
+  expect(await b.checkName("lin-2")).toBe("unknown");
+  none.online = true;
+  // While setName runs, the name step stays in "running" with `why` preserved so the name screen does not unmount.
+  const seenRunning: (string | undefined)[] = [];
+  const off = b.subscribe(() => {
+    const s = stepOf(b.getSnapshot(), "name");
+    if (s?.state === "running") seenRunning.push(s.detail.why);
+  });
   // Not a name; a name someone holds; then one that is free.
   await expect(b.setName("x")).rejects.toThrow("2 到 32 位：小写字母、数字、-");
   await expect(b.setName("Held")).rejects.toThrow("这个句柄已被使用，请换一个。");
+  expect(seenRunning).toEqual(["none"]);
   expect(stepOf(b.getSnapshot(), "name")).toMatchObject({ state: "waiting", detail: { why: "taken", tried: "held" } });
   await b.setName(" Lin-2 ");
+  off();
+  expect(seenRunning).toEqual(["none", "taken"]);
   expect(stepOf(b.getSnapshot(), "name")).toMatchObject({ state: "done", detail: { name: "lin-2" } });
   expect(none.names.get("lin-2")).toBe(none.me?.did);
   await expect(b.setName("lin-3")).rejects.toThrow("你已经有句柄了。");

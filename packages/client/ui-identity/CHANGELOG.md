@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.21 — 2026-11-23
+
+- 修复刷新页面时 `UiIdentityService` 构造函数在 `keys.load()` 解锁 `ctx.keys` 之前就调用 `upgrading.resume()`、导致 `upgrade/steps` 被当成其他人的表清空并把旧密钥用户踢回「输入旧版的恢复密钥」的竞态：`upgrading.resume()` 挪到 `[Service.init]()` 里 `ctx.keys.load()` 之后再执行。
+
 ## 0.1.20 — 2026-11-22
 
 - 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。

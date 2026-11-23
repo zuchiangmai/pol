@@ -34,6 +34,7 @@ export function apply(ctx: Context): void {
     hooks: { guide: model.sources.guide, words },
     readKey: actions.readKey,
     begin: actions.begin,
+    checkName: model.checkName,
     setName: actions.setName,
   });
   ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: GUIDE, inject: face }, UpgradePage));

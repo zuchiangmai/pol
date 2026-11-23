@@ -23,6 +23,7 @@ import { domain } from "@pol/ui/words";
 import type { UiCityService } from "@pol/ui-city";
 import type {} from "@pol/ui-layout";
 import { listOld } from "@pol/upgrade/device";
+import type { UpgradeModel } from "@pol/upgrade/model";
 import {
   type AuditEntry,
   DidResolver,
@@ -91,6 +92,8 @@ export class UiIdentityService extends Service {
     readonly me: Cell<boolean>;
     /** Whether V0.2 left an identity on this origin, as last read. */
     olds: boolean;
+    /** The upgrade's table of steps, resumed once the keys are loaded in [Service.init]. */
+    upgrading: UpgradeModel | undefined;
   };
 
   constructor(ctx: Context, config: IdentityConfig) {
@@ -102,7 +105,7 @@ export class UiIdentityService extends Service {
     const resolver = new DidResolver({ directory, dev, refreshMs: 0 });
     const keys = keysHere();
     const me = cell(false);
-    this.m = { keys, me, olds: false };
+    this.m = { keys, me, olds: false, upgrading: undefined };
     this.meOpen = { getSnapshot: me.getSnapshot, subscribe: me.subscribe };
     const { load, save, forget } = keys;
     const unlock = (did: string, secret: Uint8Array): void => unlockWith(ctx.get("keys"))(did, secret);
@@ -193,10 +196,10 @@ export class UiIdentityService extends Service {
       },
     });
 
-    // The upgrade from V0.2 (packages/upgrade model.ts) goes on from where it stopped, quietly: what waited for the
-    // city, for an office or for others to upgrade is done now, and again by itself when the city can be reached.
-    const upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, save });
-    void upgrading?.resume().catch((err: unknown) => ctx.logger("upgrade").debug(err));
+    // The upgrade from V0.2 (packages/upgrade model.ts) is wired here so its guide is registered at once, and resumed
+    // in [Service.init] after this origin's identity is loaded into ctx.keys (otherwise resume() sees no identity yet
+    // and discards the saved steps).
+    this.m.upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, save });
     // The kernel asks for the recovery key when the directory has lost the identity (ctx.registration): while this
     // origin still keeps it, the device registers the identity again by itself.
     lendRecoveryKey(ctx, load);
@@ -209,6 +212,8 @@ export class UiIdentityService extends Service {
   async [Service.init](): Promise<void> {
     const unlocked = await this.m.keys.load();
     if (unlocked) this.ctx.get("keys")?.load(identityOf(unlocked.did, unlocked.secret));
+    // Resume only after ctx.keys holds this origin's identity so resume() keeps the saved table and picks up where it stopped.
+    void this.m.upgrading?.resume().catch((err: unknown) => this.ctx.logger("upgrade").debug(err));
     // Not the name: the city may not answer now, and no page waits for it.
     await Promise.all([this.person.readKeys(), this.readOlds()]);
   }
