@@ -1,8 +1,7 @@
-// Browser file download, clipboard, and persistent storage helpers for `@pol/app-pod/client`.
+// Browser file download and clipboard helpers for `@pol/app-pod/client`.
 // Kept strictly outside React components (`check:ui`).
 
-import { cell, type Source } from "@pol/app-kit/source";
-import type { PersistedSnapshot, PodTextDump } from "./face.ts";
+import type { PodTextDump } from "./face.ts";
 
 function isFramed(): boolean {
   try {
@@ -61,30 +60,4 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
   ta.remove();
   return ok;
-}
-
-export function createPersistedStorageController(): {
-  readonly source: Source<PersistedSnapshot>;
-  readonly request: () => Promise<boolean>;
-} {
-  const storageMgr = (globalThis.navigator as { storage?: StorageManager } | undefined)?.storage;
-  const can = typeof storageMgr?.persist === "function" && typeof storageMgr?.persisted === "function";
-  const src = cell<PersistedSnapshot>({ can, persisted: undefined });
-
-  if (can && storageMgr) {
-    void storageMgr
-      .persisted()
-      .then((persisted) => src.set({ can: true, persisted }))
-      .catch(() => src.set({ can: false, persisted: undefined }));
-  }
-
-  return {
-    source: src,
-    async request() {
-      if (!can || !storageMgr) return false;
-      const granted = await storageMgr.persist();
-      src.set({ can: true, persisted: granted });
-      return granted;
-    },
-  };
 }

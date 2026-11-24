@@ -1,38 +1,113 @@
 // The words of `t`: pol-pod.
-// Pure React view for @pol/app-pod: visualizes 3 privacy rings (`device`, `self`,
-// `public`), decoupled domain assets & orphaned data, local media cache, multi-city
-// mirrors, `.car` export/import, and Logseq-style live local folder sync.
+// Minimalist master-detail view for @pol/app-pod:
+// - Desktop (>= 760px): left directory sidebar + right item list / media grid.
+// - Mobile (< 760px): 2-step drill-in (Directory -> `<- Pod` Item list).
+// - Exception-only badges (`仅此设备`, `加密`, `未安装`, `未发送`).
 
 import { fmt } from "@pol/ui/helpers";
-import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
+import {
+  Activity,
+  Archive,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  FileAudio,
+  FileText,
+  Image as ImageIcon,
+  KeyRound,
+  Layers,
+  LayoutGrid,
+  MapPin,
+  Mic,
+} from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { PodCheckResult, PodDomain, PodMediaItem, PodMediaSummary, PodSnapshot } from "../model.ts";
-import type { PodProps, PodTab, PodTextDump } from "./face.ts";
-import { ExportSheet, ImportSheet, InspectSheet, VerifySheet } from "./sheets.tsx";
+import type { PodEntryDetail, PodEntryItem, PodGroup, PodGroupIcon, PodMediaItem } from "../model.ts";
+import type { PodProps, PodTextDump } from "./face.ts";
+import { DiskSheet, ExportSheet, ImportSheet, InspectSheet, shortDate } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./pod.css";
 
 type T = PodProps["t"];
+
+function shortDid(did: string): string {
+  if (did.length <= 20) return did;
+  return `${did.slice(0, 11)}…${did.slice(-4)}`;
+}
+
+function mediaExt(mime: string): string {
+  const clean = (mime.split(";")[0] ?? "").trim().toLowerCase();
+  const map: Readonly<Record<string, string>> = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "audio/mpeg": "mp3",
+    "audio/ogg": "ogg",
+    "audio/wav": "wav",
+    "audio/mp4": "m4a",
+    "video/mp4": "mp4",
+    "application/pdf": "pdf",
+  };
+  return map[clean] ?? "bin";
+}
+
+function GroupGlyph({ icon }: { readonly icon: PodGroupIcon }): ReactNode {
+  switch (icon) {
+    case "doc":
+      return <FileText size={16} aria-hidden="true" />;
+    case "cal":
+      return <Calendar size={16} aria-hidden="true" />;
+    case "mic":
+      return <Mic size={16} aria-hidden="true" />;
+    case "heart":
+      return <Activity size={16} aria-hidden="true" />;
+    case "key":
+      return <KeyRound size={16} aria-hidden="true" />;
+    case "archive":
+      return <Archive size={16} aria-hidden="true" />;
+    case "layers":
+      return <Layers size={16} aria-hidden="true" />;
+  }
+}
+
+function translateGroupName(g: PodGroup, t: T): string {
+  if (g.id === "space:health") return t("健康");
+  if (g.id === "space:personal") return t("本地数据");
+  if (g.id === "self:box") return t("应用与设置");
+  return g.name;
+}
+
+function groupBadgeLabel(badge: PodGroup["badge"], t: T): string {
+  if (badge === "uninstalled") return t("未安装");
+  if (badge === "device") return t("仅此设备");
+  if (badge === "encrypted") return t("加密");
+  return "";
+}
+
+function entryBadgeLabel(item: PodEntryItem, t: T): string {
+  if (item.badge === "device") return t("仅此设备");
+  if (item.badge === "encrypted") return t("加密");
+  if (item.badge === "foreign") {
+    return item.foreignCityName ? t("{city} · 仅此设备", { city: item.foreignCityName }) : t("仅此设备");
+  }
+  return "";
+}
 
 export function PodPage(props: PodProps): ReactNode {
   const {
     renderFactorySlot,
     usePod,
     useFolder,
-    usePersisted,
     useLink,
     useFile,
     useStore,
     actions,
+    go,
     readHostSpace,
-    recoverFromHost,
     pinMissingFiles,
-    syncPortableToCity,
-    clearLocalType,
-    inspectRecord,
-    verifyAll,
-    requestPersist,
+    inspectEntry,
+    previewFile,
     exportCarFile,
     exportReadableFile,
     importFile,
@@ -47,33 +122,73 @@ export function PodPage(props: PodProps): ReactNode {
 
   const snap = usePod((s) => s);
   const folder = useFolder((f) => f);
-  const persisted = usePersisted((p) => p);
   const offline = useLink((link) => link === "down");
-  const tab = useStore((s) => s.tab);
-  const reachFilter = useStore((s) => s.reachFilter);
+  const rawNav = useStore((s) => s.nav);
+  const mobileIn = useStore((s) => s.mobileIn);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [diskOpen, setDiskOpen] = useState(false);
   const [importCandidate, setImportCandidate] = useState<File | null>(null);
-  const [inspectData, setInspectData] = useState<{ readonly title: string; readonly text: string } | null>(null);
-  const [verifyResult, setVerifyResult] = useState<PodCheckResult | null>(null);
-  const [busyAction, setBusyAction] = useState("");
+  const [inspectDetail, setInspectDetail] = useState<PodEntryDetail | null>(null);
+  const [busyPin, setBusyPin] = useState(false);
 
   useEffect(() => {
     void readHostSpace();
   }, [readHostSpace]);
 
-  const totalLocalBytes = snap.rings.device.totalBytes + snap.rings.self.cipherBytes + snap.rings.public.bytes + snap.media.cachedBytes;
+  const mediaBytes = snap.media.cachedBytes;
+  const recordBytes = snap.rings.public.bytes + snap.rings.self.cipherBytes;
+  const deviceBytes = snap.rings.device.totalBytes;
+  const totalBytes = mediaBytes + recordBytes + deviceBytes;
+  const totalItems = snap.entries.length;
+  const isEmpty = totalItems === 0 && snap.media.items.length === 0;
 
-  const orphanCount = useMemo(() => snap.domains.filter((d) => d.orphaned).length, [snap.domains]);
+  const cityNavRows = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of snap.entries) {
+      if (entry.cityDid !== "") counts.set(entry.cityDid, (counts.get(entry.cityDid) ?? 0) + 1);
+    }
+    return snap.cities
+      .filter((c) => !c.personal && (counts.get(c.did) ?? 0) > 0)
+      .map((c) => ({
+        id: `city:${c.did}`,
+        did: c.did,
+        name: c.name,
+        count: counts.get(c.did) ?? 0,
+        localOnly: c.localOnly,
+      }));
+  }, [snap.cities, snap.entries]);
 
-  const filteredDomains = useMemo(() => {
-    if (reachFilter === "") return snap.domains;
-    if (reachFilter === "orphan") return snap.domains.filter((d) => d.orphaned);
-    return snap.domains.filter((d) => d.reach === reachFilter);
-  }, [snap.domains, reachFilter]);
+  const activeNav = useMemo(() => {
+    if (rawNav === "all" || rawNav === "media") return rawNav;
+    if (snap.groups.some((g) => g.id === rawNav)) return rawNav;
+    if (cityNavRows.some((c) => c.id === rawNav)) return rawNav;
+    return "all";
+  }, [rawNav, snap.groups, cityNavRows]);
 
-  const maxMonth = useMemo(() => Math.max(1, ...snap.timeline.map((b) => b.count)), [snap.timeline]);
+  const activeNavTitle = useMemo(() => {
+    if (activeNav === "all") return t("全部");
+    if (activeNav === "media") return t("照片与音频");
+    const g = snap.groups.find((x) => x.id === activeNav);
+    if (g) return translateGroupName(g, t);
+    const c = cityNavRows.find((x) => x.id === activeNav);
+    return c ? c.name : t("全部");
+  }, [activeNav, snap.groups, cityNavRows, t]);
+
+  const filteredEntries = useMemo(() => {
+    if (activeNav === "all") return snap.entries;
+    if (activeNav.startsWith("city:")) {
+      const targetDid = activeNav.slice(5);
+      return snap.entries.filter((e) => e.cityDid === targetDid);
+    }
+    return snap.entries.filter((e) => e.groupId === activeNav);
+  }, [activeNav, snap.entries]);
+
+  const sampleTypePath = useMemo(() => {
+    const firstRecord = snap.domains.find((d) => d.reach === "public" && d.type.includes("/"));
+    return firstRecord ? firstRecord.type : "garden/page";
+  }, [snap.domains]);
 
   const onPickFile = (e: ChangeEvent<HTMLInputElement>): void => {
     const picked = e.target.files?.[0] ?? null;
@@ -81,225 +196,243 @@ export function PodPage(props: PodProps): ReactNode {
     if (picked) setImportCandidate(picked);
   };
 
-  const onVerify = async (): Promise<void> => {
-    setBusyAction("verify");
-    try {
-      setVerifyResult(await verifyAll());
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
-    } finally {
-      setBusyAction("");
-    }
+  const onCopyDid = async (): Promise<void> => {
+    if (!snap.me) return;
+    const ok = await copyText(snap.me);
+    toast(ok ? t("已复制") : t("复制失败"), !ok);
   };
 
-  const onPinAll = async (): Promise<void> => {
-    setBusyAction("pin");
-    try {
-      const res = await pinMissingFiles();
-      toast(
-        res.stillMissing === 0
-          ? t("已拉取 {n} 个缺失文件，所有附件均已存入本机", { n: res.fetched })
-          : t("已拉取 {n} 个文件，仍有 {m} 个待联网拉取", { n: res.fetched, m: res.stillMissing }),
-      );
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
-    } finally {
-      setBusyAction("");
-    }
-  };
-
-  const onRecover = async (): Promise<void> => {
-    setBusyAction("recover");
-    try {
-      const r = await recoverFromHost();
-      const diff = r.after - r.before;
-      toast(diff > 0 ? t("已从主机找回 {n} 条记录", { n: diff }) : t("本机已持有主机上的全部记录"));
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
-    } finally {
-      setBusyAction("");
-    }
-  };
-
-  const onSyncPortable = async (): Promise<void> => {
-    setBusyAction("sync");
-    try {
-      const r = await syncPortableToCity();
-      toast(t("已将 {recs} 条可携带记录与 {files} 个文件排入当前城邦同步队列", { recs: r.queuedRecords, files: r.queuedFiles }));
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), true);
-    } finally {
-      setBusyAction("");
-    }
-  };
-
-  const onPersist = async (): Promise<void> => {
-    const ok = await requestPersist();
-    toast(ok ? t("已开启浏览器持久存储保护") : t("浏览器暂未授予持久存储保护"), !ok);
-  };
-
-  const openInspect = async (id: string, label: string): Promise<void> => {
-    const doc = await inspectRecord(id);
-    if (doc !== undefined) {
-      setInspectData({ title: label, text: JSON.stringify(doc, null, 2) });
-    }
+  const openEntry = async (id: string): Promise<void> => {
+    const detail = await inspectEntry(id);
+    if (detail) setInspectDetail(detail);
   };
 
   const onDump = (dump: PodTextDump): void => {
-    setInspectData({ title: dump.name, text: dump.text });
+    setInspectDetail({
+      id: "dump",
+      ref: dump.name,
+      title: dump.name,
+      at: 0,
+      bytes: dump.text.length,
+      rows: [],
+      json: dump.text,
+    });
   };
 
+  const onPinMissing = async (): Promise<void> => {
+    setBusyPin(true);
+    try {
+      const res = await pinMissingFiles();
+      toast(res.fetched > 0 ? t("已下载 {n} 个文件", { n: res.fetched }) : t("暂无可下载文件"));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true);
+    } finally {
+      setBusyPin(false);
+    }
+  };
+
+  const diskDotClass =
+    folder.status === "active"
+      ? "pod-dot-ind on"
+      : folder.status === "needs-permission" || folder.status === "syncing"
+        ? "pod-dot-ind warn"
+        : "pod-dot-ind";
+
   return (
-    <div className="kiln-shell">
+    <div className="pod-frame">
       {renderFactorySlot("city.bar", { title: "Pod", picture: { art: "seal" } })}
       {renderFactorySlot("city.line", {})}
+
       <div className="pod-page">
-        <section className="pod-hero">
-          <div className="pod-hero-who">
-            {snap.me !== "" ? <Sigil value={snap.me} size={48} /> : null}
-            <div className="pod-hero-text">
-              <h2>{t("个人数据舱（Pod）")}</h2>
-              <p>{snap.me !== "" ? snap.me : t("本机离线模式（未解锁身份密钥）")}</p>
-              <div className="pod-badges">
-                <span className="pod-badge ok">{t("本机总落盘 {size}", { size: fmt.bytes(totalLocalBytes) })}</span>
-                <span className={`pod-badge${persisted.persisted ? " ok" : ""}`}>
-                  {persisted.persisted ? t("浏览器防清除已锁存") : t("存储保护未开启")}
-                </span>
-                {orphanCount > 0 ? <span className="pod-badge warn">{t("{n} 类无应用挂载数据完好保留", { n: orphanCount })}</span> : null}
-              </div>
+        {/* 顶栏：数量体积 + DID + 本机磁盘/导入/导出 */}
+        <header className="pod-top" data-mobile-hide={mobileIn && !isEmpty ? "true" : "false"}>
+          <div className="pod-top-row">
+            <div className="pod-summary">
+              <span className="pod-summary-main pod-num">
+                {isEmpty ? t("0 项") : `${t("{n} 项", { n: totalItems })} · ${fmt.bytes(totalBytes)}`}
+              </span>
+              {snap.me !== "" ? (
+                <button type="button" className="pod-did-btn" title={snap.me} aria-label={t("复制 DID")} onClick={() => void onCopyDid()}>
+                  {shortDid(snap.me)}
+                </button>
+              ) : null}
+            </div>
+
+            <div className="pod-actions">
+              {folder.supported ? (
+                <button type="button" className="pod-btn" onClick={() => setDiskOpen(true)}>
+                  <i className={diskDotClass} aria-hidden="true" />
+                  <span>{t("本机磁盘")}</span>
+                </button>
+              ) : null}
+              <button type="button" className="pod-btn" onClick={() => fileInputRef.current?.click()}>
+                {t("导入")}
+              </button>
+              <button type="button" className="pod-btn primary" disabled={isEmpty} onClick={() => setExportOpen(true)}>
+                {t("导出")}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".car,.json,application/octet-stream,application/json"
+                hidden
+                onChange={onPickFile}
+              />
             </div>
           </div>
-          <div className="pod-hero-actions">
-            <button type="button" className="btn primary" onClick={() => setExportOpen(true)}>
-              {t("导出 .car")}
-            </button>
-            <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
-              {t("导入 .car")}
-            </button>
-            <button type="button" className="btn" disabled={busyAction === "verify"} onClick={() => void onVerify()}>
-              {t("重验签名")}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".car,.json,application/octet-stream,application/json"
-              hidden
-              onChange={onPickFile}
-            />
-          </div>
-        </section>
 
-        {/* Logseq-style Live Local Folder Sync bar */}
-        <section className="pod-folder-bar" aria-label={t("本地文件夹实时镜像")}>
-          <div className="pod-folder-info">
-            <b>
-              {folder.status === "active"
-                ? t("已连接本地文件夹：{name}", { name: folder.folderName })
-                : folder.status === "needs-permission"
-                  ? t("本地文件夹待恢复授权：{name}", { name: folder.folderName })
-                  : t("连接本地磁盘文件夹（实时双向镜像）")}
-            </b>
-            <span>
-              {folder.status === "active"
-                ? t("已实时镜像 {n} 个文件（pod.car + 可读目录）{when}", {
-                    n: folder.fileCount,
-                    when: folder.lastSyncedAt ? ` · ${fmt.stamp(folder.lastSyncedAt)}` : "",
-                  })
-                : folder.status === "syncing"
-                  ? t("正在读写本地磁盘目录…")
-                  : folder.error
-                    ? folder.error
-                    : folder.supported
-                      ? t("授权一个电脑文件夹后，每次数据改动自动写入 pod.car 与可读 JSON/原图，亦可通过网盘或 Git 跨机同步。")
-                      : t("当前浏览器不支持目录直连 API，请通过上方 .car 文件导入与导出。")}
-            </span>
+          {!isEmpty && totalBytes > 0 ? (
+            <div className="pod-meter">
+              <div className="pod-meter-track" role="img" aria-label={t("存储占用")}>
+                {mediaBytes > 0 ? <i className="pod-seg seg-1" style={{ flexGrow: Math.max(1, mediaBytes) }} /> : null}
+                {recordBytes > 0 ? <i className="pod-seg seg-2" style={{ flexGrow: Math.max(1, recordBytes) }} /> : null}
+                {deviceBytes > 0 ? <i className="pod-seg seg-3" style={{ flexGrow: Math.max(1, deviceBytes) }} /> : null}
+              </div>
+              <div className="pod-meter-legend pod-num">
+                <span>
+                  <b className="pod-leg-dot seg-1" />
+                  {t("照片与音频")} {fmt.bytes(mediaBytes)}
+                </span>
+                <span>
+                  <b className="pod-leg-dot seg-2" />
+                  {t("记录")} {fmt.bytes(recordBytes)}
+                </span>
+                <span>
+                  <b className="pod-leg-dot seg-3" />
+                  {t("仅此设备")} {fmt.bytes(deviceBytes)}
+                </span>
+              </div>
+            </div>
+          ) : null}
+        </header>
+
+        {isEmpty ? (
+          <div className="pod-empty">
+            <div className="pod-empty-label">{t("暂无数据")}</div>
+            <button type="button" className="pod-btn" onClick={() => fileInputRef.current?.click()}>
+              {t("导入")}
+            </button>
           </div>
-          <div className="pod-folder-btns">
-            {folder.status === "idle" && folder.supported ? (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void connectFolder().catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))}
-              >
-                {t("选择本地文件夹")}
-              </button>
-            ) : null}
-            {folder.status === "needs-permission" ? (
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => void reconnectFolder().catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))}
-              >
-                {t("恢复读写授权")}
-              </button>
-            ) : null}
-            {folder.status === "active" ? (
-              <>
-                <button type="button" className="btn" onClick={() => void syncFolderNow()}>
-                  {t("立即同步")}
+        ) : (
+          <div className="pod-split" data-mobile-in={mobileIn ? "true" : "false"}>
+            {/* 左栏：目录索引 */}
+            <aside className="pod-master">
+              <nav className="pod-side" aria-label="Pod">
+                <div className="pod-side-sec">
+                  <SideRow
+                    active={activeNav === "all"}
+                    icon={<LayoutGrid size={16} aria-hidden="true" />}
+                    label={t("全部")}
+                    count={totalItems}
+                    tag=""
+                    onClick={() => actions.pickNav("all")}
+                  />
+                  <SideRow
+                    active={activeNav === "media"}
+                    icon={<ImageIcon size={16} aria-hidden="true" />}
+                    label={t("照片与音频")}
+                    count={snap.media.items.length}
+                    tag=""
+                    onClick={() => actions.pickNav("media")}
+                  />
+                </div>
+
+                {snap.groups.length > 0 ? (
+                  <div className="pod-side-sec divided">
+                    {snap.groups.map((g) => (
+                      <SideRow
+                        key={g.id}
+                        active={activeNav === g.id}
+                        icon={<GroupGlyph icon={g.icon} />}
+                        label={translateGroupName(g, t)}
+                        count={g.count}
+                        tag={groupBadgeLabel(g.badge, t)}
+                        onClick={() => actions.pickNav(g.id)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+
+                {cityNavRows.length > 0 ? (
+                  <div className="pod-side-sec divided">
+                    {cityNavRows.map((c) => (
+                      <SideRow
+                        key={c.id}
+                        active={activeNav === c.id}
+                        icon={<MapPin size={16} aria-hidden="true" />}
+                        label={c.name}
+                        count={c.count}
+                        tag={c.localOnly ? t("仅此设备") : ""}
+                        onClick={() => actions.pickNav(c.id)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="pod-side-foot divided">
+                  <button type="button" className="pod-log-link" onClick={() => go("/settings/log")}>
+                    {t("签名记录")} ›
+                  </button>
+                </div>
+              </nav>
+            </aside>
+
+            {/* 右栏：条目列表 / 照片与音频网格 */}
+            <section className="pod-detail">
+              <div className="pod-mobile-head">
+                <button type="button" className="pod-back-btn" onClick={() => actions.backToIndex()}>
+                  <ChevronLeft size={15} aria-hidden="true" />
+                  <span>Pod</span>
                 </button>
-                <button type="button" className="link" onClick={() => void disconnectFolder()}>
-                  {t("断开")}
-                </button>
-              </>
-            ) : null}
+                <span className="pod-mobile-title">{activeNavTitle}</span>
+                <span className="pod-mobile-spacer" aria-hidden="true" />
+              </div>
+
+              {activeNav === "media" ? (
+                <MediaGrid
+                  items={snap.media.items}
+                  missingCount={snap.media.missingCount}
+                  offline={offline}
+                  busy={busyPin}
+                  useFile={useFile}
+                  onPinMissing={onPinMissing}
+                  onOpenRecord={(recordId) => void openEntry(`rec:${recordId}`)}
+                  t={t}
+                />
+              ) : filteredEntries.length > 0 ? (
+                <div className="pod-list-box">
+                  {filteredEntries.map((item) => {
+                    const tag = entryBadgeLabel(item, t);
+                    const date = shortDate(item.at);
+                    return (
+                      <button key={item.id} type="button" className="pod-row-btn" onClick={() => void openEntry(item.id)}>
+                        <div className="pod-row-top">
+                          <div className="pod-row-title-wrap">
+                            <span className="pod-row-title">{item.title}</span>
+                            {tag ? <span className="pod-tag">{tag}</span> : null}
+                            <Unsent pending={item.pending} />
+                          </div>
+                          {date ? <span className="pod-row-date pod-num">{date}</span> : null}
+                        </div>
+                        <div className="pod-row-sub">{item.sub}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="pod-pane-empty">{t("暂无数据")}</div>
+              )}
+            </section>
           </div>
-        </section>
-
-        <nav className="pod-tabs" aria-label={t("数据视图")}>
-          {(
-            [
-              ["overview", t("三圈主权总览")],
-              ["domains", t("分类数据（{n}）", { n: snap.domains.length })],
-              ["media", t("多媒体文件（{n}）", { n: snap.media.totalReferenced })],
-              ["cities", t("多城与本机同步")],
-            ] as readonly [PodTab, string][]
-          ).map(([key, label]) => (
-            <button key={key} type="button" className={`pod-tab${tab === key ? " active" : ""}`} onClick={() => actions.setTab(key)}>
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        {tab === "overview" ? (
-          <OverviewPane
-            snap={snap}
-            maxMonth={maxMonth}
-            persisted={persisted.persisted === true}
-            canPersist={persisted.can}
-            onPersist={onPersist}
-            goTab={actions.setTab}
-            t={t}
-          />
-        ) : null}
-
-        {tab === "domains" ? (
-          <DomainsPane
-            domains={filteredDomains}
-            reachFilter={reachFilter}
-            setFilter={actions.setReachFilter}
-            onInspect={openInspect}
-            onClearLocal={async (space, type) => {
-              const removed = await clearLocalType(space, type);
-              toast(t("已清理 {n} 项本机残留数据", { n: removed }));
-            }}
-            t={t}
-          />
-        ) : null}
-
-        {tab === "media" ? (
-          <MediaPane media={snap.media} offline={offline} busy={busyAction === "pin"} useFile={useFile} onPinAll={onPinAll} t={t} />
-        ) : null}
-
-        {tab === "cities" ? (
-          <CitiesPane snap={snap} offline={offline} busyAction={busyAction} onRecover={onRecover} onSyncPortable={onSyncPortable} t={t} />
-        ) : null}
+        )}
       </div>
 
       <ExportSheet
         open={exportOpen}
         onOpenChange={setExportOpen}
         seals={snap.seals}
+        mediaBytes={mediaBytes}
+        deviceBytes={deviceBytes}
         exportCarFile={exportCarFile}
         exportReadableFile={exportReadableFile}
         onDump={onDump}
@@ -312,415 +445,148 @@ export function PodPage(props: PodProps): ReactNode {
         onOpenChange={(next) => {
           if (!next) setImportCandidate(null);
         }}
+        previewFile={previewFile}
         importFile={importFile}
         toast={toast}
         t={t}
       />
+      <DiskSheet
+        open={diskOpen}
+        onOpenChange={setDiskOpen}
+        folder={folder}
+        sampleTypePath={sampleTypePath}
+        connectFolder={connectFolder}
+        reconnectFolder={reconnectFolder}
+        syncFolderNow={syncFolderNow}
+        disconnectFolder={disconnectFolder}
+        toast={toast}
+        t={t}
+      />
       <InspectSheet
-        open={inspectData !== null}
-        title={inspectData?.title ?? ""}
-        content={inspectData?.text ?? ""}
+        open={inspectDetail !== null}
+        detail={inspectDetail}
         onOpenChange={(next) => {
-          if (!next) setInspectData(null);
+          if (!next) setInspectDetail(null);
         }}
         copyText={copyText}
         toast={toast}
         t={t}
       />
-      <VerifySheet
-        open={verifyResult !== null}
-        result={verifyResult}
-        onOpenChange={(next) => {
-          if (!next) setVerifyResult(null);
-        }}
-        t={t}
-      />
     </div>
   );
 }
 
-function OverviewPane({
-  snap: s,
-  maxMonth,
-  persisted,
-  canPersist,
-  onPersist,
-  goTab,
-  t,
+function SideRow({
+  active,
+  icon,
+  label,
+  count,
+  tag,
+  onClick,
 }: {
-  readonly snap: PodSnapshot;
-  readonly maxMonth: number;
-  readonly persisted: boolean;
-  readonly canPersist: boolean;
-  readonly onPersist: () => Promise<void>;
-  readonly goTab: (tab: PodTab) => void;
-  readonly t: T;
+  readonly active: boolean;
+  readonly icon: ReactNode;
+  readonly label: string;
+  readonly count: number;
+  readonly tag: string;
+  readonly onClick: () => void;
 }): ReactNode {
   return (
-    <>
-      <div className="pod-rings">
-        <article className="pod-ring-card">
-          <div className="pod-ring-head">
-            <b>{t("本机独享（ctx.data）")}</b>
-            <span className="pod-ring-tag device">{t("服务器 0 字节")}</span>
-          </div>
-          <div className="pod-ring-num">{t("{n} 项", { n: s.rings.device.totalItems })}</div>
-          <p className="pod-ring-sub">
-            {t("跨 {spaces} 个隔离空间 · AES-GCM 本机加密 · {size}", {
-              spaces: s.rings.device.spaces.length,
-              size: fmt.bytes(s.rings.device.totalBytes),
-            })}
-          </p>
-          <ul className="pod-slot-list">
-            {s.rings.device.spaces.map((sp) => (
-              <li key={sp.space} className="pod-slot-item">
-                <b>{sp.space}</b>
-                <span className="pod-slot-meta">
-                  {t("{types} 类 · {items} 项 · {size}", { types: sp.types, items: sp.items, size: fmt.bytes(sp.bytes) })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </article>
-
-        <article className="pod-ring-card">
-          <div className="pod-ring-head">
-            <b>{t("本人私密（me/box）")}</b>
-            <span className="pod-ring-tag self">{t("端到端自封")}</span>
-          </div>
-          <div className="pod-ring-num">{t("{n} 格", { n: s.rings.self.slots.length })}</div>
-          <p className="pod-ring-sub">
-            {t("共 {recs} 版记录 · 主机仅见 {size} 密文块", {
-              recs: s.rings.self.records,
-              size: fmt.bytes(s.rings.self.cipherBytes),
-            })}
-          </p>
-          <ul className="pod-slot-list">
-            {s.rings.self.slots.map((slot) => (
-              <li key={slot.key} className="pod-slot-item">
-                <b>{slot.label}</b>
-                <div>{slot.preview}</div>
-                <span className="pod-slot-meta">
-                  {t("主机仅见 {kib} KiB 填充密文 · {v} 个版本", { kib: slot.paddedKiB, v: slot.versions })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </article>
-
-        <article className="pod-ring-card">
-          <div className="pod-ring-head">
-            <b>{t("公开签名（Ed25519）")}</b>
-            <span className="pod-ring-tag public">{t("全网可自证")}</span>
-          </div>
-          <div className="pod-ring-num">{t("{n} 条", { n: s.rings.public.mine + s.rings.public.v02Mine })}</div>
-          <p className="pod-ring-sub">
-            {t("当前有效状态 {active} 项 · 历史演进 {hist} 版 · {size}", {
-              active: s.rings.public.activePaths,
-              hist: s.rings.public.historyVersions,
-              size: fmt.bytes(s.rings.public.bytes),
-            })}
-          </p>
-          <div className="pod-slot-item">
-            <span className="pod-slot-meta">
-              {t("另缓存本城他人记录 {others} 条 · 旧版认领 {v02} 条", {
-                others: s.rings.public.others,
-                v02: s.rings.public.v02Mine,
-              })}
-            </span>
-          </div>
-        </article>
-      </div>
-
-      {s.timeline.length > 0 ? (
-        <>
-          <h3 className="pod-section-title">{t("签名与创作时间线")}</h3>
-          <div className="pod-timeline" role="img" aria-label={t("按月签名记录统计")}>
-            {s.timeline.map((b) => (
-              <div key={b.month} className="pod-bar-col" title={`${b.month}: ${b.count}`}>
-                <span className="pod-bar-label">{b.count}</span>
-                <div className="pod-bar-fill" style={{ height: `${Math.max(8, Math.round((b.count / maxMonth) * 52))}px` }} />
-                <span className="pod-bar-label">{b.month.slice(2)}</span>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : null}
-
-      <h3 className="pod-section-title">
-        <span>{t("本机主权保障")}</span>
-        <a className="link" href="/settings/log">
-          {t("打开底层签名账本 ›")}
-        </a>
-      </h3>
-      <ul className="pod-cities-list">
-        <li className="pod-city-row">
-          <div>
-            <b>{t("防止浏览器自动清理本机存储")}</b>
-            <div className="pod-slot-meta">{t("请求浏览器将 IndexedDB 标记为持久存储，避免磁盘紧张时回收你的密钥与记录。")}</div>
-          </div>
-          <button type="button" className="btn" disabled={persisted || !canPersist} onClick={() => void onPersist()}>
-            {persisted ? t("已开启保护") : t("开启持久保护")}
-          </button>
-        </li>
-        <li className="pod-city-row">
-          <div>
-            <b>{t("多媒体文件本地完整度")}</b>
-            <div className="pod-slot-meta">
-              {t("已缓存 {cached}/{total} 个附件（{size}）", {
-                cached: s.media.cachedCount,
-                total: s.media.totalReferenced,
-                size: fmt.bytes(s.media.cachedBytes),
-              })}
-            </div>
-          </div>
-          <button type="button" className="link" onClick={() => goTab("media")}>
-            {t("查看附件柜 ›")}
-          </button>
-        </li>
-      </ul>
-    </>
-  );
-}
-
-function DomainsPane({
-  domains,
-  reachFilter,
-  setFilter,
-  onInspect,
-  onClearLocal,
-  t,
-}: {
-  readonly domains: readonly PodDomain[];
-  readonly reachFilter: "" | "device" | "self" | "public" | "orphan";
-  readonly setFilter: (f: "" | "device" | "self" | "public" | "orphan") => void;
-  readonly onInspect: (id: string, title: string) => Promise<void>;
-  readonly onClearLocal: (space: string, type: string) => Promise<void>;
-  readonly t: T;
-}): ReactNode {
-  return (
-    <>
-      <fieldset className="pod-filters" aria-label={t("按圈层筛选")}>
-        {(
-          [
-            ["", t("全部")],
-            ["device", t("本机独享")],
-            ["public", t("公开签名")],
-            ["orphan", t("无应用挂载（孤儿数据）")],
-          ] as const
-        ).map(([val, label]) => (
-          <button key={val || "all"} type="button" className={`pod-chip${reachFilter === val ? " on" : ""}`} onClick={() => setFilter(val)}>
-            {label}
-          </button>
-        ))}
-      </fieldset>
-      {domains.length === 0 ? (
-        <p className="pod-ring-sub">{t("当前筛选下暂无数据。")}</p>
-      ) : (
-        <div className="pod-domains">
-          {domains.map((d) => (
-            <article key={d.id} className={`pod-domain-card${d.orphaned ? " orphan" : ""}`}>
-              <div className="pod-domain-top">
-                <b>{d.word}</b>
-                <span className="pod-domain-type">{d.space ? `${d.space}:${d.type}` : d.type}</span>
-              </div>
-              <p className="pod-ring-sub">
-                {t("{count} 项有效 · 共 {ver} 版 · {size}", {
-                  count: d.count,
-                  ver: d.versions,
-                  size: fmt.bytes(d.bytes),
-                })}
-                {d.appTitle ? ` · ${d.appTitle}` : ""}
-              </p>
-              {d.orphaned ? (
-                <div className="pod-orphan-note">
-                  {t("应用未安装或已停用，数据独立保存在 Pod 中")}
-                  {d.reach === "device" && d.space !== undefined ? (
-                    <>
-                      {" · "}
-                      <button type="button" className="link" onClick={() => void onClearLocal(d.space ?? "", d.type)}>
-                        {t("清理残留")}
-                      </button>
-                    </>
-                  ) : null}
-                </div>
-              ) : null}
-              {d.samples.length > 0 ? (
-                <ul className="pod-sample-list">
-                  {d.samples.map((s) => (
-                    <li key={s.id}>
-                      <button type="button" className="link" onClick={() => void onInspect(s.id, `${d.word} · ${s.title}`)}>
-                        {s.title}
-                      </button>
-                      <span className="pod-slot-meta">
-                        <Unsent pending={s.pending} /> {s.at ? fmt.date(s.at) : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </article>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-function MediaCard({ item, useFile, t }: { readonly item: PodMediaItem; readonly useFile: PodProps["useFile"]; readonly t: T }): ReactNode {
-  const url = useFile(item.cid, item.mime);
-  const isImage = item.mime.startsWith("image/");
-  const isAudio = item.mime.startsWith("audio/");
-  return (
-    <div className="pod-media-card">
-      {isImage && url ? (
-        <img className="pod-media-thumb" src={url} alt={item.word} />
-      ) : isAudio && url ? (
-        <div className="pod-media-placeholder">
-          <audio controls src={url} style={{ width: "100%" }}>
-            <track kind="captions" />
-          </audio>
-        </div>
-      ) : (
-        <div className="pod-media-placeholder">{item.mime}</div>
-      )}
-      <b>{item.word}</b>
-      <span className="pod-slot-meta">
-        {fmt.bytes(item.size)} · {item.local ? t("已存本机") : t("仅在主机")}
+    <button type="button" className={active ? "pod-side-item on" : "pod-side-item"} onClick={onClick}>
+      <span className="pod-side-left">
+        <span className="pod-side-icon">{icon}</span>
+        <span className="pod-side-label">{label}</span>
+        {tag ? <span className="pod-tag">{tag}</span> : null}
       </span>
-    </div>
+      <span className="pod-side-right pod-num">
+        <span>{count}</span>
+        <ChevronRight size={14} className="pod-side-chev" aria-hidden="true" />
+      </span>
+    </button>
   );
 }
 
-function MediaPane({
-  media,
+function MediaGrid({
+  items,
+  missingCount,
   offline,
   busy,
   useFile,
-  onPinAll,
+  onPinMissing,
+  onOpenRecord,
   t,
 }: {
-  readonly media: PodMediaSummary;
+  readonly items: readonly PodMediaItem[];
+  readonly missingCount: number;
   readonly offline: boolean;
   readonly busy: boolean;
   readonly useFile: PodProps["useFile"];
-  readonly onPinAll: () => Promise<void>;
+  readonly onPinMissing: () => Promise<void>;
+  readonly onOpenRecord: (recordId: string) => void;
   readonly t: T;
 }): ReactNode {
+  if (items.length === 0) {
+    return <div className="pod-pane-empty">{t("暂无照片与音频")}</div>;
+  }
+
   return (
-    <>
-      <div className="pod-city-row" style={{ marginBottom: 14 }}>
-        <div>
-          <b>
-            {t("共引用 {total} 个文件 · 本机已存 {cached} 个（{size}）", {
-              total: media.totalReferenced,
-              cached: media.cachedCount,
-              size: fmt.bytes(media.cachedBytes),
-            })}
-          </b>
-          <div className="pod-slot-meta">
-            {media.missingCount > 0
-              ? t("尚有 {n} 个文件未缓存到本机，拉取后导出 .car 可完整带走。", { n: media.missingCount })
-              : t("你所有记录引用的文件每一字节均已保存在这台设备上。")}
-          </div>
-        </div>
-        {media.missingCount > 0 ? (
-          <button type="button" className="btn primary" disabled={offline || busy} onClick={() => void onPinAll()}>
-            {offline ? t("拉取缺失附件 · 要联网") : t("全量拉取到本机（{n}）", { n: media.missingCount })}
+    <div className="pod-media-wrap">
+      {missingCount > 0 ? (
+        <div className="pod-missing-bar">
+          <span>{t("{n} 个文件尚未下载到此设备", { n: missingCount })}</span>
+          <button type="button" className="pod-inline-act" disabled={offline || busy} onClick={() => void onPinMissing()}>
+            {t("下载")}
           </button>
-        ) : null}
-      </div>
-      {media.items.length === 0 ? (
-        <p className="pod-ring-sub">{t("暂无记录引用的多媒体文件。")}</p>
-      ) : (
-        <div className="pod-media-grid">
-          {media.items.map((item) => (
-            <MediaCard key={item.cid} item={item} useFile={useFile} t={t} />
-          ))}
         </div>
-      )}
-    </>
+      ) : null}
+
+      <div className="pod-media-grid">
+        {items.map((item) => (
+          <MediaCard key={item.cid} item={item} useFile={useFile} onOpen={() => onOpenRecord(item.recordId)} t={t} />
+        ))}
+      </div>
+    </div>
   );
 }
 
-function CitiesPane({
-  snap,
-  offline,
-  busyAction,
-  onRecover,
-  onSyncPortable,
+function MediaCard({
+  item,
+  useFile,
+  onOpen,
   t,
 }: {
-  readonly snap: PodSnapshot;
-  readonly offline: boolean;
-  readonly busyAction: string;
-  readonly onRecover: () => Promise<void>;
-  readonly onSyncPortable: () => Promise<void>;
+  readonly item: PodMediaItem;
+  readonly useFile: PodProps["useFile"];
+  readonly onOpen: () => void;
   readonly t: T;
 }): ReactNode {
-  return (
-    <>
-      {snap.hostSpace ? (
-        <div className="pod-city-row" style={{ marginBottom: 14 }}>
-          <div>
-            <b>
-              {t("{city} 主机配额：已用 {used} / {quota}", {
-                city: snap.hostSpace.city,
-                used: fmt.bytes(snap.hostSpace.used),
-                quota: fmt.bytes(snap.hostSpace.quota),
-              })}
-            </b>
-            <div className="pod-slot-meta">{snap.hostSpace.host}</div>
-          </div>
-          <div className="pod-folder-btns">
-            <button type="button" className="btn" disabled={offline || busyAction === "recover"} onClick={() => void onRecover()}>
-              {offline ? t("从主机找回 · 要联网") : t("从主机找回")}
-            </button>
-            <button type="button" className="btn" disabled={offline || busyAction === "sync"} onClick={() => void onSyncPortable()}>
-              {offline ? t("同步可携带记录 · 要联网") : t("同步可携带记录至本城")}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="pod-city-row" style={{ marginBottom: 14 }}>
-          <div>
-            <b>{t("与当前城邦主机对齐")}</b>
-            <div className="pod-slot-meta">
-              {t("仅无 to 的个人记录（如 me/box）与写给当前城邦的记录会投递给本城主机，其他城邦记录仅存本机。")}
-            </div>
-          </div>
-          <div className="pod-folder-btns">
-            <button type="button" className="btn" disabled={offline || busyAction === "recover"} onClick={() => void onRecover()}>
-              {offline ? t("从主机找回 · 要联网") : t("从主机找回")}
-            </button>
-            <button type="button" className="btn" disabled={offline || busyAction === "sync"} onClick={() => void onSyncPortable()}>
-              {offline ? t("同步可携带记录 · 要联网") : t("同步可携带记录至本城")}
-            </button>
-          </div>
-        </div>
-      )}
+  const isImage = item.mime.startsWith("image/");
+  const isAudio = item.mime.startsWith("audio/");
+  const resolvedUrl = useFile(item.cid, item.mime);
+  const url = item.local && isImage ? resolvedUrl : undefined;
+  const label = `${item.word} · ${item.cid.slice(-6)}.${mediaExt(item.mime)}`;
 
-      <ul className="pod-cities-list">
-        {snap.cities.map((c) => (
-          <li key={c.did || "personal"} className="pod-city-row">
-            <div>
-              <b>{c.personal ? t("个人随身记录（无 to 城邦绑定）") : c.name}</b>
-              <div className="pod-slot-meta">
-                {c.personal
-                  ? t("随身跨城同步（如 me/box 等）")
-                  : c.shown
-                    ? t("当前城邦同步副本{host}", { host: c.host ? ` · ${c.host}` : "" })
-                    : t("其他城邦历史记录 · 仅保存在本机")}
-              </div>
-            </div>
-            <span className="pod-badge">
-              {t("{n} 条", { n: c.count })}
-              {c.pending > 0 ? ` · ${t("{n} 待发", { n: c.pending })}` : ""}
-              {c.refused > 0 ? ` · ${t("{n} 被拒", { n: c.refused })}` : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </>
+  return (
+    <button type="button" className="pod-media-card" onClick={onOpen}>
+      <div className="pod-media-thumb">
+        {url ? (
+          <img src={url} alt={label} loading="lazy" />
+        ) : isAudio ? (
+          <FileAudio size={20} aria-hidden="true" />
+        ) : isImage ? (
+          <ImageIcon size={20} aria-hidden="true" />
+        ) : (
+          <FileText size={20} aria-hidden="true" />
+        )}
+      </div>
+      <div className="pod-media-meta">
+        <div className="pod-media-name">{label}</div>
+        <div className="pod-media-foot pod-num">
+          <span>{fmt.bytes(item.size)}</span>
+          {!item.local ? <span className="pod-tag">{t("云端")}</span> : null}
+          <Unsent pending={item.state === "pending"} />
+        </div>
+      </div>
+    </button>
   );
 }

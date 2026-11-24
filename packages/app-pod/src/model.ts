@@ -92,6 +92,45 @@ export interface PodDomain {
   readonly samples: readonly PodSample[];
 }
 
+export type PodGroupIcon = "doc" | "cal" | "mic" | "heart" | "key" | "archive" | "layers";
+
+/** Human-level category shown in the Pod sidebar (grouped by owning app, local space, or `me/box`). */
+export interface PodGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: PodGroupIcon;
+  readonly count: number;
+  readonly bytes: number;
+  /** Exception-only tag: "" for normal active categories. */
+  readonly badge: "" | "uninstalled" | "device" | "encrypted";
+}
+
+/** Unified browseable item across signed records, decrypted `me/box` slots, and `ctx.data` local items. */
+export interface PodEntryItem {
+  readonly id: string;
+  readonly groupId: string;
+  readonly cityDid: string;
+  readonly title: string;
+  readonly sub: string;
+  readonly at: number;
+  readonly bytes: number;
+  readonly pending: boolean;
+  /** Exception-only badge: "" for normal current-city public entries. */
+  readonly badge: "" | "device" | "encrypted" | "foreign";
+  readonly foreignCityName?: string;
+}
+
+/** Decoded readable detail for any `PodEntryItem` when opened in the reader sheet. */
+export interface PodEntryDetail {
+  readonly id: string;
+  readonly ref: string;
+  readonly title: string;
+  readonly at: number;
+  readonly bytes: number;
+  readonly rows: readonly { readonly label: string; readonly value: string }[];
+  readonly json: string;
+}
+
 export interface PodMediaItem {
   readonly cid: string;
   readonly mime: string;
@@ -141,7 +180,7 @@ export interface PodMonthBucket {
 
 export interface PodSnapshot {
   readonly settled: boolean;
-  /** Monotonic revision incremented whenever local records, files, or `ctx.data` change (drives live folder mirror). */
+  /** Monotonic revision incremented whenever local records, files, or `ctx.data` change (drives live disk sync). */
   readonly revision: number;
   readonly me: string;
   readonly seals: boolean;
@@ -155,6 +194,9 @@ export interface PodSnapshot {
     readonly public: PodPublicRing;
   };
   readonly domains: readonly PodDomain[];
+  readonly groups: readonly PodGroup[];
+  readonly entries: readonly PodEntryItem[];
+  readonly knownRecordCids: readonly string[];
   readonly media: PodMediaSummary;
   readonly cities: readonly PodCityMirror[];
   readonly timeline: readonly PodMonthBucket[];
@@ -177,13 +219,21 @@ export interface PodImportOptions {
   readonly passphrase?: string;
 }
 
+export interface PodImportPreview {
+  readonly totalItems: number;
+  readonly syncCount: number;
+  readonly localOnlyCount: number;
+  readonly cityName: string;
+  readonly needsPassphrase: boolean;
+}
+
 export interface PodRefusal {
   readonly id: string;
   readonly why: string;
 }
 
 export interface PodImportResult {
-  readonly format: "car" | "records-json";
+  readonly format: "car" | "records-json" | "disk";
   readonly recordsKept: number;
   readonly recordsHeld: number;
   readonly blobsKept: number;
@@ -203,10 +253,21 @@ export interface PodCheckResult {
   readonly failed: readonly { readonly id: string; readonly type: string; readonly why: string }[];
 }
 
-/** One file entry produced for live local folder mirroring or readable export. */
+/** One file inside `<did_dir>/` (`did.json`, `<class>/<kind>/<key>.json`, `blobs/<cid>.<ext>`, `.zu/...`). */
 export interface PodMirrorFile {
   readonly path: string;
   readonly bytes: Uint8Array;
+  /** True for content-addressed files (`.zu/headers/*`, `.zu/bodies/*`, `blobs/*`) that never change once written. */
+  readonly immutable?: boolean;
+}
+
+/** External blocks discovered inside `<did_dir>/.zu/` and `blobs/` during bidirectional disk sync. */
+export interface PodDiskInput {
+  readonly exporterDid: string;
+  readonly headers: readonly Uint8Array[];
+  readonly bodies: ReadonlyMap<string, Uint8Array>;
+  readonly blobs: readonly { readonly cid: string; readonly mime: string; readonly bytes: Uint8Array }[];
+  readonly localSeals: readonly Uint8Array[];
 }
 
 export interface PodModel {
@@ -221,16 +282,22 @@ export interface PodModel {
   exportCar(options?: PodExportOptions): Promise<readonly Uint8Array[]>;
   /** Exports a human-readable JSON bundle so data stays readable even without Pol. */
   exportReadable(scope?: PodExportScope): Promise<string>;
-  /** Builds the complete set of files (`pod.car`, `manifest.json`, `records/...`, `files/...`) for live local folder sync. */
+  /** Builds the DID-rooted directory tree (`did.json`, `<class>/<kind>/<key>.json`, `blobs/*`, `.zu/*`) for disk mirroring. */
   buildMirrorFiles(options?: PodExportOptions): Promise<readonly PodMirrorFile[]>;
+  /** Previews an archive before writing, calculating sync vs local-only counts for the current city. */
+  previewArchive(bytes: Uint8Array): Promise<PodImportPreview>;
   /** Verifies and imports a `.car` or `pol/records` JSON archive, applying the cross-city `to` rule. */
   importArchive(bytes: Uint8Array, options?: PodImportOptions): Promise<PodImportResult>;
+  /** Verifies and imports incremental blocks discovered in `<did_dir>/.zu/` on local disk. */
+  importDiskBlocks(input: PodDiskInput): Promise<PodImportResult>;
   /** Queues already-held portable records (`to === undefined` or `to === currentCityDid`) and their blobs to the current host. */
   syncPortableToCity(): Promise<{ readonly queuedRecords: number; readonly queuedFiles: number }>;
   /** Clears an orphaned `ctx.data` type in a given space at the owner's request. */
   clearLocalType(space: string, type: string): Promise<number>;
   /** Returns decoded JSON (header + body, and decrypted box for own `me/box` records) for inspection. */
   inspectRecord(id: string): Promise<unknown>;
+  /** Returns human-friendly key-value rows + formatted JSON for any entry (`rec:...`, `box:...`, `data:...`). */
+  inspectEntry(id: string): Promise<PodEntryDetail | undefined>;
   /** Re-verifies every held record cryptographically against Ed25519 signatures and body CIDs. */
   verifyAll(): Promise<PodCheckResult>;
 }

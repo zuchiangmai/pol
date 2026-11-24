@@ -1,16 +1,17 @@
-// Live local directory mirroring modeled on Logseq Web's Native File System adapter
-// (`logseq/logseq` `src/main/frontend/fs/nfs.cljs` & `handler/export.cljs`):
+// Incremental DID-rooted local disk mirroring (`<did_zu_...>/`):
 //
 // 1. `window.showDirectoryPicker({ mode: "readwrite" })` grants a `FileSystemDirectoryHandle`.
-// 2. The handle is structured-cloned into IndexedDB (`pol-pod-fs`) so across browser
-//    reloads the folder name is remembered without re-picking.
-// 3. Because browsers downgrade directory permissions to `"prompt"` on new sessions,
-//    `queryPermission` checks state on boot and `requestPermission` restores write access
-//    on one user tap.
-// 4. Local Pod changes debounce and write `pod.car`, `pod-readable.json`, `records/...`,
-//    and `files/...` via atomic `createWritable()` swap files; external edits to `pod.car`
-//    (e.g. synced by Syncthing/iCloud/Git) are detected by `lastModified` on window focus
-//    or manual sync and verified into `ctx.store`.
+// 2. Under the chosen disk location (or directly inside it if its name already matches
+//    `did_zu_<id>`), Pod maintains an isolated directory per DID:
+//      - `did.json`
+//      - `<class>/<kind>/<key>.json` (clean working-tree JSON)
+//      - `blobs/<cid>.<ext>` (immutable raw media)
+//      - `.zu/headers/<cid>.cbor` (immutable signed headers)
+//      - `.zu/bodies/<cid>.cbor` (immutable DRISL bodies)
+//      - `.zu/local/<space>.seal` (`self-key` encrypted local spaces)
+// 3. Immutable blocks are written once and never rewritten; external `.zu/headers/*.cbor`,
+//    `blobs/*`, and `.zu/local/*.seal` synced via iCloud/Syncthing/Git are incrementally
+//    verified and imported on connect, window focus, or manual sync.
 
 import { cell, type Source } from "@pol/app-kit/source";
 import type { PodModel } from "../model.ts";
@@ -22,17 +23,21 @@ interface FsWritable {
 }
 
 interface FsFileHandle {
+  readonly kind?: "file";
   readonly name: string;
   getFile(): Promise<File>;
   createWritable(): Promise<FsWritable>;
 }
 
 interface FsDirHandle {
+  readonly kind?: "directory";
   readonly name: string;
   queryPermission?(opts: { mode: "read" | "readwrite" }): Promise<"granted" | "denied" | "prompt">;
   requestPermission?(opts: { mode: "read" | "readwrite" }): Promise<"granted" | "denied" | "prompt">;
   getDirectoryHandle(name: string, opts?: { create?: boolean }): Promise<FsDirHandle>;
   getFileHandle(name: string, opts?: { create?: boolean }): Promise<FsFileHandle>;
+  values?(): AsyncIterable<FsFileHandle | FsDirHandle>;
+  entries?(): AsyncIterable<[string, FsFileHandle | FsDirHandle]>;
 }
 
 type PickerWindow = {
@@ -43,6 +48,44 @@ const DB_NAME = "pol-pod-fs";
 const STORE_NAME = "handles";
 const HANDLE_KEY = "pod-dir";
 const DEBOUNCE_MS = 650;
+
+export function clientDidDir(did: string): string {
+  const trimmed = did.trim();
+  if (trimmed === "") return "device_local";
+  return trimmed.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
+function clientMimeForExt(ext: string): string {
+  const clean = ext.replace(/^\./, "").toLowerCase();
+  const map: Readonly<Record<string, string>> = {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    gif: "image/gif",
+    svg: "image/svg+xml",
+    mp3: "audio/mpeg",
+    webm: "audio/webm",
+    ogg: "audio/ogg",
+    wav: "audio/wav",
+    m4a: "audio/mp4",
+    mp4: "video/mp4",
+    pdf: "application/pdf",
+    txt: "text/plain",
+    md: "text/markdown",
+    json: "application/json",
+  };
+  return map[clean] ?? "application/octet-stream";
+}
+
+function byteFingerprint(bytes: Uint8Array): string {
+  let h = 2166136261;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i] ?? 0;
+    h = Math.imul(h, 16777619);
+  }
+  return `${bytes.length}:${h >>> 0}`;
+}
 
 function pickerOf(): PickerWindow["showDirectoryPicker"] {
   return (globalThis as PickerWindow).showDirectoryPicker;
@@ -112,6 +155,36 @@ async function saveHandle(handle: FsDirHandle | undefined): Promise<void> {
   });
 }
 
+async function resolvePodDir(root: FsDirHandle, didDir: string): Promise<FsDirHandle> {
+  if (root.name === didDir) return root;
+  return root.getDirectoryHandle(didDir, { create: true });
+}
+
+async function tryGetDir(parent: FsDirHandle, seg: string): Promise<FsDirHandle | undefined> {
+  try {
+    return await parent.getDirectoryHandle(seg, { create: false });
+  } catch {
+    return undefined;
+  }
+}
+
+async function fileExistsNonEmpty(root: FsDirHandle, relPath: string): Promise<boolean> {
+  try {
+    const parts = relPath.split("/").filter((p) => p !== "");
+    const fileName = parts.pop();
+    if (!fileName) return false;
+    let dir = root;
+    for (const seg of parts) {
+      dir = await dir.getDirectoryHandle(seg, { create: false });
+    }
+    const fh = await dir.getFileHandle(fileName, { create: false });
+    const f = await fh.getFile();
+    return f.size > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function writeRelativeFile(root: FsDirHandle, relPath: string, bytes: Uint8Array): Promise<void> {
   const parts = relPath.split("/").filter((p) => p !== "");
   const fileName = parts.pop();
@@ -126,14 +199,50 @@ async function writeRelativeFile(root: FsDirHandle, relPath: string, bytes: Uint
   await writable.close();
 }
 
-async function readExistingCar(root: FsDirHandle): Promise<{ readonly bytes: Uint8Array; readonly mtime: number } | undefined> {
+async function listFilesInDir(dir: FsDirHandle | undefined): Promise<FsFileHandle[]> {
+  if (!dir) return [];
+  const out: FsFileHandle[] = [];
   try {
-    const fh = await root.getFileHandle("pod.car");
+    if (typeof dir.values === "function") {
+      for await (const entry of dir.values()) {
+        if (entry.kind !== "directory" && typeof (entry as FsFileHandle).getFile === "function") {
+          out.push(entry as FsFileHandle);
+        }
+      }
+      return out;
+    }
+    if (typeof dir.entries === "function") {
+      for await (const [, entry] of dir.entries()) {
+        if (entry.kind !== "directory" && typeof (entry as FsFileHandle).getFile === "function") {
+          out.push(entry as FsFileHandle);
+        }
+      }
+    }
+  } catch {
+    // Ignore unsupported iteration on partial mocks
+  }
+  return out;
+}
+
+async function readLegacyCar(root: FsDirHandle): Promise<Uint8Array | undefined> {
+  try {
+    const fh = await root.getFileHandle("pod.car", { create: false });
     const file = await fh.getFile();
     if (file.size === 0) return undefined;
-    return { bytes: new Uint8Array(await file.arrayBuffer()), mtime: file.lastModified };
+    return new Uint8Array(await file.arrayBuffer());
   } catch {
     return undefined;
+  }
+}
+
+async function readDidFromMeta(podDir: FsDirHandle, fallbackDid: string): Promise<string> {
+  try {
+    const fh = await podDir.getFileHandle("did.json", { create: false });
+    const file = await fh.getFile();
+    const parsed = JSON.parse(await file.text()) as { did?: unknown };
+    return typeof parsed.did === "string" && parsed.did !== "" ? parsed.did : fallbackDid;
+  } catch {
+    return fallbackDid;
   }
 }
 
@@ -148,18 +257,23 @@ export interface LiveFolderController {
 
 export function createLiveFolderController(model: PodModel): LiveFolderController {
   const supported = typeof pickerOf() === "function";
+  const currentDidDir = (): string => clientDidDir(model.sources.pod.getSnapshot().me);
+
   const state = cell<FolderSyncSnapshot>({
     supported,
     status: supported ? "idle" : "unsupported",
-    folderName: "",
+    didDir: currentDidDir(),
     fileCount: 0,
     lastSyncedAt: undefined,
     error: undefined,
   });
 
   let handle: FsDirHandle | undefined;
-  let lastWrittenMtime = 0;
+  const writtenImmutable = new Set<string>();
+  const writtenMutable = new Map<string, string>();
+  const seenSealMtimes = new Map<string, number>();
   let lastMirroredRevision = -1;
+  let lastMirroredDidDir = "";
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let syncing = false;
   let disposed = false;
@@ -172,31 +286,53 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
   const writeMirror = async (): Promise<void> => {
     if (!handle || syncing || disposed) return;
     syncing = true;
-    setPatch({ status: "syncing", error: undefined });
+    const snap = model.sources.pod.getSnapshot();
+    const didDir = clientDidDir(snap.me);
+    setPatch({ status: "syncing", didDir, error: undefined });
     try {
+      const podDir = await resolvePodDir(handle, didDir);
       const files = await model.buildMirrorFiles({ scope: "mine", includeFiles: true, includeLocalData: true });
-      const writtenHashes = new Map<string, number>();
       for (const f of files) {
-        await writeRelativeFile(handle, f.path, f.bytes);
-        writtenHashes.set(f.path, f.bytes.length);
-      }
-      try {
-        const carHandle = await handle.getFileHandle("pod.car");
-        const carFile = await carHandle.getFile();
-        lastWrittenMtime = carFile.lastModified;
-      } catch {
-        lastWrittenMtime = Date.now();
+        const cacheKey = `${didDir}/${f.path}`;
+        if (f.immutable) {
+          if (writtenImmutable.has(cacheKey)) continue;
+          if (await fileExistsNonEmpty(podDir, f.path)) {
+            writtenImmutable.add(cacheKey);
+            continue;
+          }
+          await writeRelativeFile(podDir, f.path, f.bytes);
+          writtenImmutable.add(cacheKey);
+        } else {
+          const fp = byteFingerprint(f.bytes);
+          if (f.path !== "did.json" && writtenMutable.get(cacheKey) === fp) continue;
+          await writeRelativeFile(podDir, f.path, f.bytes);
+          writtenMutable.set(cacheKey, fp);
+          if (f.path.startsWith(".zu/local/")) {
+            try {
+              const localDir = await tryGetDir(podDir, ".zu").then((z) => (z ? tryGetDir(z, "local") : undefined));
+              const name = f.path.slice(".zu/local/".length);
+              const fh = await localDir?.getFileHandle(name, { create: false });
+              const file = await fh?.getFile();
+              if (file) seenSealMtimes.set(`${didDir}/${name}`, file.lastModified);
+            } catch {
+              // Ignore mtime read failures
+            }
+          }
+        }
       }
       lastMirroredRevision = model.sources.pod.getSnapshot().revision;
+      lastMirroredDidDir = didDir;
       setPatch({
         status: "active",
-        fileCount: writtenHashes.size,
+        didDir,
+        fileCount: files.length,
         lastSyncedAt: Date.now(),
         error: undefined,
       });
     } catch (err) {
       setPatch({
         status: "error",
+        didDir,
         error: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -206,27 +342,102 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
 
   const pullExternalAndMirror = async (forceImport = false): Promise<void> => {
     if (!handle || syncing || disposed) return;
-    const existing = await readExistingCar(handle);
-    if (existing && (forceImport || existing.mtime > lastWrittenMtime + 500)) {
-      syncing = true;
-      setPatch({ status: "syncing", error: undefined });
-      try {
-        await model.importArchive(existing.bytes, { syncToCity: true });
-        lastWrittenMtime = existing.mtime;
-      } catch (err) {
-        syncing = false;
-        setPatch({ status: "error", error: err instanceof Error ? err.message : String(err) });
-        return;
+    syncing = true;
+    const snap = model.sources.pod.getSnapshot();
+    const didDir = clientDidDir(snap.me);
+    setPatch({ status: "syncing", didDir, error: undefined });
+
+    try {
+      const podDir = await resolvePodDir(handle, didDir);
+      const zuDir = await tryGetDir(podDir, ".zu");
+      if (zuDir) {
+        const known = new Set(snap.knownRecordCids);
+        const headersDir = await tryGetDir(zuDir, "headers");
+        const headerFiles = await listFilesInDir(headersDir);
+        const newHeaders: Uint8Array[] = [];
+        for (const fh of headerFiles) {
+          if (!fh.name.endsWith(".cbor")) continue;
+          const cid = fh.name.slice(0, -5);
+          if (!known.has(cid)) {
+            const file = await fh.getFile();
+            if (file.size > 0) newHeaders.push(new Uint8Array(await file.arrayBuffer()));
+          }
+        }
+
+        const localDir = await tryGetDir(zuDir, "local");
+        const sealFiles = await listFilesInDir(localDir);
+        const localSeals: Uint8Array[] = [];
+        for (const fh of sealFiles) {
+          if (!fh.name.endsWith(".seal")) continue;
+          const file = await fh.getFile();
+          if (file.size === 0) continue;
+          const sealKey = `${didDir}/${fh.name}`;
+          const prevMtime = seenSealMtimes.get(sealKey) ?? 0;
+          if (forceImport || file.lastModified > prevMtime + 50) {
+            localSeals.push(new Uint8Array(await file.arrayBuffer()));
+            seenSealMtimes.set(sealKey, file.lastModified);
+          }
+        }
+
+        const bodies = new Map<string, Uint8Array>();
+        const blobs: { cid: string; mime: string; bytes: Uint8Array }[] = [];
+        if (newHeaders.length > 0) {
+          const bodiesDir = await tryGetDir(zuDir, "bodies");
+          for (const fh of await listFilesInDir(bodiesDir)) {
+            if (!fh.name.endsWith(".cbor")) continue;
+            const bCid = fh.name.slice(0, -5);
+            const file = await fh.getFile();
+            if (file.size > 0) bodies.set(bCid, new Uint8Array(await file.arrayBuffer()));
+          }
+          const heldMediaCids = new Set(snap.media.items.filter((m) => m.local).map((m) => m.cid));
+          const blobsDir = await tryGetDir(podDir, "blobs");
+          for (const fh of await listFilesInDir(blobsDir)) {
+            const dot = fh.name.lastIndexOf(".");
+            const cid = dot > 0 ? fh.name.slice(0, dot) : fh.name;
+            const ext = dot > 0 ? fh.name.slice(dot + 1) : "bin";
+            if (heldMediaCids.has(cid)) continue;
+            const file = await fh.getFile();
+            if (file.size > 0) {
+              blobs.push({ cid, mime: clientMimeForExt(ext), bytes: new Uint8Array(await file.arrayBuffer()) });
+            }
+          }
+        }
+
+        if (newHeaders.length > 0 || localSeals.length > 0 || blobs.length > 0) {
+          const exporterDid = await readDidFromMeta(podDir, snap.me);
+          await model.importDiskBlocks({
+            exporterDid,
+            headers: newHeaders,
+            bodies,
+            blobs,
+            localSeals,
+          });
+        }
+      } else if (forceImport) {
+        const legacyCar = (await readLegacyCar(podDir)) ?? (await readLegacyCar(handle));
+        if (legacyCar) {
+          await model.importArchive(legacyCar, { syncToCity: true });
+        }
       }
+    } catch (err) {
       syncing = false;
+      setPatch({ status: "error", didDir, error: err instanceof Error ? err.message : String(err) });
+      return;
     }
+
+    syncing = false;
     await writeMirror();
   };
 
   const scheduleMirror = (): void => {
-    if (disposed || state.getSnapshot().status !== "active") return;
-    const rev = model.sources.pod.getSnapshot().revision;
-    if (rev === lastMirroredRevision) return;
+    if (disposed) return;
+    const snap = model.sources.pod.getSnapshot();
+    const didDir = clientDidDir(snap.me);
+    if (state.getSnapshot().didDir !== didDir) {
+      setPatch({ didDir });
+    }
+    if (state.getSnapshot().status !== "active") return;
+    if (snap.revision === lastMirroredRevision && didDir === lastMirroredDidDir) return;
     if (debounceTimer !== undefined) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = undefined;
@@ -245,17 +456,16 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
     globalThis.addEventListener("focus", onWindowFocus);
   }
 
-  // Restore persisted handle from IndexedDB if supported.
   if (supported) {
     void loadSavedHandle().then(async (saved) => {
       if (!saved || disposed) return;
       handle = saved;
       const perm = saved.queryPermission ? await saved.queryPermission({ mode: "readwrite" }) : "granted";
       if (perm === "granted") {
-        setPatch({ status: "active", folderName: saved.name });
+        setPatch({ status: "active", didDir: currentDidDir() });
         await pullExternalAndMirror(false);
       } else {
-        setPatch({ status: "needs-permission", folderName: saved.name });
+        setPatch({ status: "needs-permission", didDir: currentDidDir() });
       }
     });
   }
@@ -265,11 +475,14 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
 
     async connect() {
       const picker = pickerOf();
-      if (!picker) throw new Error("当前浏览器不支持本地文件夹实时读写（建议使用 Chrome / Edge / Arc），请使用 .car 导入与导出。");
+      if (!picker) throw new Error("当前浏览器不支持本机磁盘直连，请使用 .car 导入与导出。");
       const picked = await picker({ id: "pol-pod", mode: "readwrite" });
       handle = picked;
+      writtenImmutable.clear();
+      writtenMutable.clear();
+      seenSealMtimes.clear();
       await saveHandle(picked);
-      setPatch({ status: "active", folderName: picked.name, error: undefined });
+      setPatch({ status: "active", didDir: currentDidDir(), error: undefined });
       await pullExternalAndMirror(true);
     },
 
@@ -280,10 +493,10 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
       }
       const perm = handle.requestPermission ? await handle.requestPermission({ mode: "readwrite" }) : "granted";
       if (perm !== "granted") {
-        setPatch({ status: "needs-permission", error: "未授予文件夹读写权限。" });
+        setPatch({ status: "needs-permission", error: "未授予磁盘读写权限。" });
         return;
       }
-      setPatch({ status: "active", error: undefined });
+      setPatch({ status: "active", didDir: currentDidDir(), error: undefined });
       await pullExternalAndMirror(true);
     },
 
@@ -295,12 +508,15 @@ export function createLiveFolderController(model: PodModel): LiveFolderControlle
     async disconnect() {
       if (debounceTimer !== undefined) clearTimeout(debounceTimer);
       handle = undefined;
-      lastWrittenMtime = 0;
+      writtenImmutable.clear();
+      writtenMutable.clear();
+      seenSealMtimes.clear();
       lastMirroredRevision = -1;
+      lastMirroredDidDir = "";
       await saveHandle(undefined);
       setPatch({
         status: supported ? "idle" : "unsupported",
-        folderName: "",
+        didDir: currentDidDir(),
         fileCount: 0,
         lastSyncedAt: undefined,
         error: undefined,

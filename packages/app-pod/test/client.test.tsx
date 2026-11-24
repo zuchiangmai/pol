@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// Interface plugin & Logseq-style live folder sync tests for @pol/app-pod/client.
+// Interface plugin & DID-rooted incremental disk sync tests for @pol/app-pod/client.
 
 import { cell } from "@pol/app-kit";
 import * as locale from "@pol/locale";
@@ -8,13 +8,12 @@ import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import { ViewService } from "@pol/views";
-import { concatAll, utf8 } from "@pol/zu";
+import { encode, utf8 } from "@pol/zu";
 import { Context } from "cordis";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { writePodCar } from "../src/archive.ts";
 import * as podClient from "../src/client/index.ts";
-import { POD_HOME, type PodModel, type PodSnapshot } from "../src/model.ts";
+import { POD_HOME, type PodDiskInput, type PodModel, type PodSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -41,107 +40,154 @@ const SNAPSHOT: PodSnapshot = {
   hostSpace: { city: "清迈", host: "https://polis.exe.xyz", used: 2048, quota: 209_715_200 },
   rings: {
     device: {
-      spaces: [
-        { space: "health", types: 1, items: 2, bytes: 128 },
-        { space: "personal", types: 1, items: 1, bytes: 64 },
-      ],
-      totalTypes: 2,
-      totalItems: 3,
-      totalBytes: 192,
+      spaces: [{ space: "health", types: 1, items: 1, bytes: 128 }],
+      totalTypes: 1,
+      totalItems: 1,
+      totalBytes: 128,
     },
     self: {
       slots: [
         {
           name: "apps",
-          label: "跨设备应用与授权选择",
+          label: "已装应用",
           key: "opaque1234",
-          versions: 2,
-          cipherBytes: 1024,
+          versions: 1,
+          cipherBytes: 512,
           paddedKiB: 1,
           preview: "1 座城 · 3 项应用选择",
           refused: undefined,
         },
       ],
-      records: 2,
-      cipherBytes: 1024,
+      records: 1,
+      cipherBytes: 512,
     },
     public: {
-      mine: 5,
-      v02Mine: 1,
-      others: 12,
-      activePaths: 4,
-      historyVersions: 2,
+      mine: 2,
+      v02Mine: 0,
+      others: 0,
+      activePaths: 2,
+      historyVersions: 0,
       removals: 0,
-      bytes: 4096,
+      bytes: 2048,
     },
   },
   domains: [
     {
       id: "record:pod/show",
       type: "pod/show",
-      word: "播客",
+      word: "录制",
       reach: "public",
       growth: "state",
       count: 1,
       versions: 1,
       blobs: 1,
-      bytes: 512,
+      bytes: 1024,
       latestAt: 1_795_000_000_000,
       orphaned: true,
-      samples: [
-        {
-          id: "bafyreipodcast",
-          key: "podcast",
-          title: "清迈漫谈",
-          at: 1_795_000_000_000,
-          to: "did:zu:city1",
-          pending: false,
-          refused: undefined,
-          removal: false,
-          v02: false,
-          blobCount: 1,
-        },
-      ],
+      samples: [],
     },
   ],
+  groups: [
+    { id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 1024, badge: "" },
+    { id: "type:pod", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
+    { id: "space:health", name: "健康", icon: "heart", count: 1, bytes: 128, badge: "device" },
+    { id: "self:box", name: "应用与设置", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
+  ],
+  entries: [
+    {
+      id: "rec:bafyreigarden1",
+      groupId: "app:garden",
+      cityDid: "did:zu:city1",
+      title: "山脚驻地手记",
+      sub: "小院晨光 · 1 张图片",
+      at: 1_795_000_010_000,
+      bytes: 1024,
+      pending: false,
+      badge: "",
+    },
+    {
+      id: "rec:bafyreipodcast",
+      groupId: "type:pod",
+      cityDid: "did:zu:city2",
+      title: "炉边对谈 #04",
+      sub: "1 段音频",
+      at: 1_795_000_000_000,
+      bytes: 1024,
+      pending: false,
+      badge: "foreign",
+      foreignCityName: "黑山",
+    },
+    {
+      id: "data:health:health%2Fsecret:vault",
+      groupId: "space:health",
+      cityDid: "",
+      title: "身体成分与心率",
+      sub: "68.4 kg · 静息心率 58",
+      at: 1_794_990_000_000,
+      bytes: 128,
+      pending: false,
+      badge: "device",
+    },
+    {
+      id: "box:opaque1234",
+      groupId: "self:box",
+      cityDid: "",
+      title: "已装应用",
+      sub: "1 座城 · 3 项应用选择",
+      at: 1_794_980_000_000,
+      bytes: 512,
+      pending: false,
+      badge: "encrypted",
+    },
+  ],
+  knownRecordCids: ["bafyreigarden1", "bafyreipodcast"],
   media: {
     totalReferenced: 1,
     cachedCount: 1,
     missingCount: 0,
     cachedBytes: 256,
     pendingUpload: 0,
-    items: [],
+    items: [
+      {
+        cid: "bafkreiaudio04",
+        mime: "audio/mp4",
+        size: 256,
+        local: true,
+        state: "sent",
+        recordId: "bafyreipodcast",
+        recordType: "pod/show",
+        word: "录制",
+        at: 1_795_000_000_000,
+      },
+    ],
   },
   cities: [
-    {
-      did: "",
-      name: "个人随身（不绑定城邦）",
-      personal: true,
-      shown: false,
-      localOnly: false,
-      count: 2,
-      pending: 0,
-      refused: 0,
-    },
+    { did: "did:zu:city1", name: "清迈", personal: false, shown: true, localOnly: false, count: 1, pending: 0, refused: 0 },
+    { did: "did:zu:city2", name: "黑山", personal: false, shown: false, localOnly: true, count: 1, pending: 0, refused: 0 },
   ],
-  timeline: [{ month: "2026-11", count: 6 }],
+  timeline: [{ month: "2026-11", count: 2 }],
 };
 
-describe("@pol/app-pod/client UI and live local folder sync", () => {
-  it("renders 3 privacy rings, switches tabs, connects a local directory via showDirectoryPicker, mirrors pod.car live, and unloads cleanly", async () => {
-    // In-memory mock FileSystemDirectoryHandle (Logseq NFS style)
+describe("@pol/app-pod/client minimalist UI and DID-rooted disk sync", () => {
+  it("renders exception-only items, filters categories, mirrors <did_zu_...>/.zu/ to disk, imports external blocks, and unloads cleanly", async () => {
     const diskFiles = new Map<string, { bytes: Uint8Array; mtime: number }>();
+
     const makeDir = (prefix: string) => ({
-      name: prefix || "MyZuPod",
+      kind: "directory" as const,
+      name: prefix.split("/").pop() || "SyncRoot",
       queryPermission: async () => "granted" as const,
       requestPermission: async () => "granted" as const,
-      async getDirectoryHandle(seg: string) {
-        return makeDir(prefix ? `${prefix}/${seg}` : seg);
+      async getDirectoryHandle(seg: string, opts?: { create?: boolean }) {
+        const sub = prefix ? `${prefix}/${seg}` : seg;
+        const exists = [...diskFiles.keys()].some((k) => k.startsWith(`${sub}/`));
+        if (!exists && !opts?.create) throw new Error("NotFoundError");
+        return makeDir(sub);
       },
       async getFileHandle(fileName: string, opts?: { create?: boolean }) {
         const full = prefix ? `${prefix}/${fileName}` : fileName;
         if (!diskFiles.has(full) && !opts?.create) throw new Error("NotFoundError");
         return {
+          kind: "file" as const,
           name: fileName,
           async getFile() {
             const entry = diskFiles.get(full);
@@ -149,6 +195,7 @@ describe("@pol/app-pod/client UI and live local folder sync", () => {
             return {
               size: entry.bytes.length,
               lastModified: entry.mtime,
+              text: async () => new TextDecoder().decode(entry.bytes),
               arrayBuffer: async () => entry.bytes.slice().buffer,
             } as unknown as File;
           },
@@ -165,6 +212,29 @@ describe("@pol/app-pod/client UI and live local folder sync", () => {
           },
         };
       },
+      async *values() {
+        const prefixSlash = prefix ? `${prefix}/` : "";
+        const seen = new Set<string>();
+        for (const [k, entry] of diskFiles.entries()) {
+          if (!k.startsWith(prefixSlash)) continue;
+          const rest = k.slice(prefixSlash.length);
+          if (rest.includes("/")) continue;
+          if (seen.has(rest)) continue;
+          seen.add(rest);
+          yield {
+            kind: "file" as const,
+            name: rest,
+            getFile: async () =>
+              ({
+                size: entry.bytes.length,
+                lastModified: entry.mtime,
+                text: async () => new TextDecoder().decode(entry.bytes),
+                arrayBuffer: async () => entry.bytes.slice().buffer,
+              }) as unknown as File,
+            createWritable: async () => ({ write: async () => {}, close: async () => {} }),
+          };
+        }
+      },
     });
 
     vi.stubGlobal(
@@ -173,40 +243,62 @@ describe("@pol/app-pod/client UI and live local folder sync", () => {
     );
 
     const podCell = cell<PodSnapshot>(SNAPSHOT);
-    const importedBytes: Uint8Array[] = [];
-    const carPayload = writePodCar({ by: SNAPSHOT.me, at: 1_795_000_000_000, records: [], blobs: [] });
+    const diskImports: PodDiskInput[] = [];
 
     const fakeModel: PodModel = {
       sources: { pod: podCell },
       readHostSpace: async () => {},
-      recoverFromHost: async () => ({ before: 5, after: 6 }),
+      recoverFromHost: async () => ({ before: 2, after: 2 }),
       pinMissingFiles: async () => ({ fetched: 0, stillMissing: 0 }),
-      exportCar: async () => [carPayload],
+      exportCar: async () => [utf8("car")],
       exportReadable: async () => '{"format":"pol/pod-readable"}',
       buildMirrorFiles: async () => [
-        { path: "pod.car", bytes: carPayload },
-        { path: "pod-readable.json", bytes: utf8('{"format":"pol/pod-readable"}') },
-        { path: "records/pod/show/podcast.json", bytes: utf8('{"title":"清迈漫谈"}') },
+        { path: "did.json", bytes: utf8('{"did":"did:zu:ewvi7nxzyoun6zhxrhs64oiz"}'), immutable: false },
+        { path: "pod/show/podcast.json", bytes: utf8('{"title":"炉边对谈 #04"}'), immutable: false },
+        { path: ".zu/headers/bafyreigarden1.cbor", bytes: encode({ ok: 1 }), immutable: true },
+        { path: ".zu/local/health.seal", bytes: encode({ mode: "self", boxes: [] }), immutable: false },
       ],
-      importArchive: async (bytes) => {
-        importedBytes.push(bytes);
+      previewArchive: async () => ({ totalItems: 4, syncCount: 2, localOnlyCount: 2, cityName: "清迈", needsPassphrase: false }),
+      importArchive: async () => ({
+        format: "car",
+        recordsKept: 0,
+        recordsHeld: 0,
+        blobsKept: 0,
+        blobsHeld: 0,
+        localItemsRestored: 0,
+        syncedRecords: 0,
+        localOnlyRecords: 0,
+        needsPassphrase: false,
+        refused: [],
+      }),
+      importDiskBlocks: async (input) => {
+        diskImports.push(input);
         return {
-          format: "car",
-          recordsKept: 0,
+          format: "disk",
+          recordsKept: input.headers.length,
           recordsHeld: 0,
           blobsKept: 0,
           blobsHeld: 0,
           localItemsRestored: 0,
-          syncedRecords: 0,
+          syncedRecords: input.headers.length,
           localOnlyRecords: 0,
           needsPassphrase: false,
           refused: [],
         };
       },
-      syncPortableToCity: async () => ({ queuedRecords: 2, queuedFiles: 0 }),
+      syncPortableToCity: async () => ({ queuedRecords: 1, queuedFiles: 0 }),
       clearLocalType: async () => 1,
-      inspectRecord: async () => ({ cid: "bafyreipodcast" }),
-      verifyAll: async () => ({ passed: 6, unchecked: 0, failed: [] }),
+      inspectRecord: async () => ({ cid: "bafyreigarden1" }),
+      inspectEntry: async (id) => ({
+        id,
+        ref: "bafyreigarden1",
+        title: "山脚驻地手记",
+        at: 1_795_000_010_000,
+        bytes: 1024,
+        rows: [{ label: "标题", value: "山脚驻地手记" }],
+        json: '{"title":"山脚驻地手记"}',
+      }),
+      verifyAll: async () => ({ passed: 2, unchecked: 0, failed: [] }),
     };
 
     root = new Context();
@@ -220,36 +312,54 @@ describe("@pol/app-pod/client UI and live local folder sync", () => {
 
     root.layout.go(POD_HOME);
     await vi.waitFor(() => {
-      expect(frame.box.textContent).toContain("个人数据舱（Pod）");
-      expect(frame.box.textContent).toContain("本机独享（ctx.data）");
-      expect(frame.box.textContent).toContain("本人私密（me/box）");
-      expect(frame.box.textContent).toContain("1 座城 · 3 项应用选择");
+      expect(frame.box.textContent).toContain("4 项");
+      expect(frame.box.textContent).toContain("山脚驻地手记");
+      expect(frame.box.textContent).toContain("黑山 · 仅此设备");
+      expect(frame.box.textContent).toContain("本机磁盘");
+      expect(frame.box.textContent).not.toContain("文件夹：");
     });
 
-    // Click "选择本地文件夹" to activate Logseq-style live directory mirroring!
-    const pickBtn = [...frame.box.querySelectorAll("button")].find((b) => b.textContent === "选择本地文件夹");
-    expect(pickBtn).toBeDefined();
-    await act(async () => pickBtn!.click());
-
+    // Filter by "健康" category in sidebar
+    const healthNav = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("健康"));
+    await act(async () => healthNav?.click());
     await vi.waitFor(() => {
-      expect(diskFiles.has("pod.car")).toBe(true);
-      expect(diskFiles.has("records/pod/show/podcast.json")).toBe(true);
-      expect(frame.box.textContent).toContain("已连接本地文件夹：MyZuPod");
+      expect(frame.box.textContent).toContain("身体成分与心率");
+      expect(frame.box.textContent).not.toContain("山脚驻地手记");
     });
 
-    // Switch to Domains tab and see orphaned data notice ("数据比应用持久")
-    const domainsTab = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.startsWith("分类数据"));
-    await act(async () => domainsTab!.click());
+    // Open Disk Mirror sheet -> click "选择磁盘位置"
+    const diskBtn = [...frame.box.querySelectorAll("button")].find((b) => b.textContent?.includes("本机磁盘"));
+    expect(diskBtn).toBeDefined();
+    await act(async () => diskBtn?.click());
+
+    const chooseDiskBtn = await vi.waitFor(() => {
+      const btn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "选择磁盘位置");
+      if (!btn) throw new Error("missing choose disk button");
+      return btn;
+    });
+    await act(async () => chooseDiskBtn.click());
+
+    const didPrefix = "did_zu_ewvi7nxzyoun6zhxrhs64oiz";
     await vi.waitFor(() => {
-      expect(frame.box.textContent).toContain("播客");
-      expect(frame.box.textContent).toContain("应用未安装或已停用，数据独立保存在 Pod 中");
+      expect(diskFiles.has(`${didPrefix}/did.json`)).toBe(true);
+      expect(diskFiles.has(`${didPrefix}/pod/show/podcast.json`)).toBe(true);
+      expect(diskFiles.has(`${didPrefix}/.zu/headers/bafyreigarden1.cbor`)).toBe(true);
+      expect(diskFiles.has(`${didPrefix}/.zu/local/health.seal`)).toBe(true);
     });
 
-    // Simulate external disk update to `pod.car` (e.g. synced from another machine) and click "立即同步"
-    diskFiles.set("pod.car", { bytes: concatAll([carPayload]), mtime: Date.now() + 10_000 });
-    const syncNowBtn = [...frame.box.querySelectorAll("button")].find((b) => b.textContent === "立即同步");
-    await act(async () => syncNowBtn!.click());
-    await vi.waitFor(() => expect(importedBytes.length).toBeGreaterThanOrEqual(1));
+    // Simulate external `.zu/headers/<newCid>.cbor` arriving from another synced device and click "立即同步"
+    diskFiles.set(`${didPrefix}/.zu/headers/bafyreiexternal99.cbor`, { bytes: encode({ ext: 99 }), mtime: Date.now() + 5_000 });
+    await act(async () => diskBtn?.click());
+    const syncNowBtn = await vi.waitFor(() => {
+      const btn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "立即同步");
+      if (!btn) throw new Error("missing sync now button");
+      return btn;
+    });
+    await act(async () => syncNowBtn.click());
+    await vi.waitFor(() => {
+      expect(diskImports.length).toBe(1);
+      expect(diskImports[0]?.headers.length).toBe(1);
+    });
 
     // Unloading the client fiber removes its route and main slot registration!
     await clientFiber.dispose();

@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-pod",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Pod: personal local-first data vault, sovereignty visualizer, DASL CAR import/export, and live local folder sync.",
@@ -24,6 +24,7 @@
     "@pol/ui-layout": "*",
     "@pol/zu": "*",
     "cordis": "*",
+    "lucide-react": "1.50.0",
     "react": "19.3.0"
   },
   "devDependencies": {

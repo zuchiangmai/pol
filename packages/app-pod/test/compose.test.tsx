@@ -82,17 +82,16 @@ test("profiles.page boots Pod offline, renders /settings/pod, exports .car offli
 
     page.ctx.get("layout")?.go(POD_HOME);
     await vi.waitFor(() => {
-      expect(box.textContent).toContain("个人数据舱（Pod）");
-      expect(box.textContent).toContain("导出 .car");
+      expect(box.textContent).toContain("0 项");
+      expect(box.textContent).toContain("导入");
+      expect(box.textContent).toContain("导出");
     });
 
-    // Offline export works without any network!
     const model = page.ctx.get("model.pod");
-    expect(model).toBeDefined();
-    const chunks = await model!.exportCar();
+    if (!model) throw new Error("missing model.pod");
+    const chunks = await model.exportCar();
     expect(chunks.length).toBeGreaterThan(0);
 
-    // Unload `app-pod` fiber -> `model.pod` goes away and `app-pod-ui` unregisters its page!
     page.loader.remove("app-pod");
     await vi.waitFor(() => {
       expect(page.ctx.get("model.pod")).toBeUndefined();

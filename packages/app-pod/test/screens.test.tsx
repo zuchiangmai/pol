@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 //
 // Screen HTML snapshots for @pol/app-pod (`docs/前端质量标准.md` #21): verifies exact
-// rendered markup for the privacy-rings overview and the domain/orphan-data pane.
+// rendered markup for the minimalist master-detail list (`all`) and media gallery (`media`).
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { PodProps, PodTab } from "../src/client/face.ts";
+import type { PodProps } from "../src/client/face.ts";
 import type { PodSnapshot } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -35,90 +35,143 @@ const SNAP: PodSnapshot = {
   hostSpace: { city: "清迈", host: "https://polis.exe.xyz", used: 4096, quota: 209_715_200 },
   rings: {
     device: {
-      spaces: [
-        { space: "health", types: 1, items: 2, bytes: 128 },
-        { space: "personal", types: 1, items: 1, bytes: 64 },
-      ],
-      totalTypes: 2,
-      totalItems: 3,
-      totalBytes: 192,
+      spaces: [{ space: "health", types: 1, items: 1, bytes: 128 }],
+      totalTypes: 1,
+      totalItems: 1,
+      totalBytes: 128,
     },
     self: {
       slots: [
         {
           name: "apps",
-          label: "跨设备应用与授权选择",
+          label: "已装应用",
           key: "slotkey1",
           versions: 1,
-          cipherBytes: 1024,
+          cipherBytes: 512,
           paddedKiB: 1,
           preview: "1 座城 · 2 项应用选择",
           refused: undefined,
         },
       ],
       records: 1,
-      cipherBytes: 1024,
+      cipherBytes: 512,
     },
     public: {
-      mine: 3,
-      v02Mine: 1,
-      others: 8,
-      activePaths: 3,
-      historyVersions: 1,
+      mine: 2,
+      v02Mine: 0,
+      others: 0,
+      activePaths: 2,
+      historyVersions: 0,
       removals: 0,
       bytes: 2048,
     },
   },
   domains: [
     {
-      id: "record:pod/show",
-      type: "pod/show",
-      word: "播客",
+      id: "record:garden/page",
+      type: "garden/page",
+      word: "园地",
       reach: "public",
       growth: "state",
       count: 1,
       versions: 1,
       blobs: 1,
-      bytes: 512,
+      bytes: 1024,
       latestAt: 1_795_000_000_000,
-      orphaned: true,
-      samples: [
-        {
-          id: "bafyreipodcast",
-          key: "podcast",
-          title: "清迈漫谈",
-          at: 1_795_000_000_000,
-          to: "did:zu:city1",
-          pending: false,
-          refused: undefined,
-          removal: false,
-          v02: false,
-          blobCount: 1,
-        },
-      ],
+      orphaned: false,
+      samples: [],
     },
   ],
+  groups: [
+    { id: "app:garden", name: "园地", icon: "doc", count: 1, bytes: 1024, badge: "" },
+    { id: "type:pod", name: "录制", icon: "mic", count: 1, bytes: 1024, badge: "uninstalled" },
+    { id: "space:health", name: "健康", icon: "heart", count: 1, bytes: 128, badge: "device" },
+    { id: "self:box", name: "应用与设置", icon: "key", count: 1, bytes: 512, badge: "encrypted" },
+  ],
+  entries: [
+    {
+      id: "rec:bafyreigarden1",
+      groupId: "app:garden",
+      cityDid: "did:zu:city1",
+      title: "山脚驻地手记",
+      sub: "小院晨光 · 1 张图片",
+      at: 1_795_000_010_000,
+      bytes: 1024,
+      pending: false,
+      badge: "",
+    },
+    {
+      id: "rec:bafyreipodcast",
+      groupId: "type:pod",
+      cityDid: "did:zu:city2",
+      title: "炉边对谈 #04",
+      sub: "1 段音频",
+      at: 1_795_000_000_000,
+      bytes: 1024,
+      pending: false,
+      badge: "foreign",
+      foreignCityName: "黑山",
+    },
+    {
+      id: "data:health:health%2Fsecret:vault",
+      groupId: "space:health",
+      cityDid: "",
+      title: "身体成分与心率",
+      sub: "68.4 kg · 静息心率 58",
+      at: 1_794_990_000_000,
+      bytes: 128,
+      pending: false,
+      badge: "device",
+    },
+    {
+      id: "box:slotkey1",
+      groupId: "self:box",
+      cityDid: "",
+      title: "已装应用",
+      sub: "1 座城 · 2 项应用选择",
+      at: 1_794_980_000_000,
+      bytes: 512,
+      pending: false,
+      badge: "encrypted",
+    },
+  ],
+  knownRecordCids: ["bafyreigarden1", "bafyreipodcast"],
   media: {
-    totalReferenced: 1,
+    totalReferenced: 2,
     cachedCount: 1,
-    missingCount: 0,
+    missingCount: 1,
     cachedBytes: 256,
     pendingUpload: 0,
-    items: [],
+    items: [
+      {
+        cid: "bafkreiaudio04",
+        mime: "audio/mp4",
+        size: 256,
+        local: true,
+        state: "sent",
+        recordId: "bafyreipodcast",
+        recordType: "pod/show",
+        word: "录制",
+        at: 1_795_000_000_000,
+      },
+      {
+        cid: "bafkreiposter01",
+        mime: "image/png",
+        size: 512,
+        local: false,
+        state: "absent",
+        recordId: "bafyreigarden1",
+        recordType: "garden/page",
+        word: "园地",
+        at: 1_794_900_000_000,
+      },
+    ],
   },
   cities: [
-    {
-      did: "",
-      name: "个人随身（不绑定城邦）",
-      personal: true,
-      shown: false,
-      localOnly: false,
-      count: 1,
-      pending: 0,
-      refused: 0,
-    },
+    { did: "did:zu:city1", name: "清迈", personal: false, shown: true, localOnly: false, count: 1, pending: 0, refused: 0 },
+    { did: "did:zu:city2", name: "黑山", personal: false, shown: false, localOnly: true, count: 1, pending: 0, refused: 0 },
   ],
-  timeline: [{ month: "2026-11", count: 4 }],
+  timeline: [{ month: "2026-11", count: 2 }],
 };
 
 let mounted: Root | undefined;
@@ -128,7 +181,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function renderScreen(tab: PodTab): Promise<string> {
+async function renderScreen(nav: string): Promise<string> {
   const box = document.createElement("div");
   document.body.append(box);
   mounted = createRoot(box);
@@ -147,22 +200,17 @@ async function renderScreen(tab: PodTab): Promise<string> {
         useFolder={hookOf({
           supported: true,
           status: "active" as const,
-          folderName: "MyZuPod",
-          fileCount: 5,
+          didDir: "did_zu_ewvi7nxzyoun6zhxrhs64oiz",
+          fileCount: 6,
           lastSyncedAt: 1_795_000_000_000,
           error: undefined,
         })}
-        usePersisted={hookOf({ can: true, persisted: true })}
-        useStore={hookOf({ tab, reachFilter: "" as const })}
-        actions={{ setTab: () => {}, setReachFilter: () => {} }}
+        useStore={hookOf({ nav, mobileIn: false })}
+        actions={{ pickNav: () => {}, backToIndex: () => {} }}
         readHostSpace={async () => {}}
-        recoverFromHost={async () => ({ before: 3, after: 3 })}
         pinMissingFiles={async () => ({ fetched: 0, stillMissing: 0 })}
-        syncPortableToCity={async () => ({ queuedRecords: 0, queuedFiles: 0 })}
-        clearLocalType={async () => 0}
-        inspectRecord={async () => undefined}
-        verifyAll={async () => ({ passed: 4, unchecked: 0, failed: [] })}
-        requestPersist={async () => true}
+        inspectEntry={async () => undefined}
+        previewFile={async () => ({ totalItems: 0, syncCount: 0, localOnlyCount: 0, cityName: "清迈", needsPassphrase: false })}
         exportCarFile={async () => ({ bytes: 512, name: "pod.car" })}
         exportReadableFile={async () => undefined}
         importFile={async () => ({
@@ -189,14 +237,14 @@ async function renderScreen(tab: PodTab): Promise<string> {
   return lines(box.innerHTML);
 }
 
-const SCREENS: Readonly<Record<string, PodTab>> = {
-  overview: "overview",
-  domains: "domains",
+const SCREENS: Readonly<Record<string, string>> = {
+  all: "all",
+  media: "media",
 };
 
-for (const [name, tab] of Object.entries(SCREENS)) {
+for (const [name, nav] of Object.entries(SCREENS)) {
   test(`Pod screen ${name} matches kept snapshot`, async () => {
-    const html = await renderScreen(tab);
+    const html = await renderScreen(nav);
     const file = join(DIR, `${name}.html`);
     if (process.env.UPDATE_SCREENS === "1") {
       mkdirSync(DIR, { recursive: true });

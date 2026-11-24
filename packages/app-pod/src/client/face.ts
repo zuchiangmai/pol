@@ -3,22 +3,23 @@
 
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { PodCheckResult, PodExportOptions, PodExportScope, PodImportOptions, PodImportResult, PodSnapshot } from "../model.ts";
-
-export type PodTab = "overview" | "domains" | "media" | "cities";
+import type {
+  PodEntryDetail,
+  PodExportOptions,
+  PodExportScope,
+  PodImportOptions,
+  PodImportPreview,
+  PodImportResult,
+  PodSnapshot,
+} from "../model.ts";
 
 export interface FolderSyncSnapshot {
   readonly supported: boolean;
   readonly status: "unsupported" | "idle" | "needs-permission" | "syncing" | "active" | "error";
-  readonly folderName: string;
+  readonly didDir: string;
   readonly fileCount: number;
   readonly lastSyncedAt: number | undefined;
   readonly error: string | undefined;
-}
-
-export interface PersistedSnapshot {
-  readonly can: boolean;
-  readonly persisted: boolean | undefined;
 }
 
 export interface PodTextDump {
@@ -30,16 +31,11 @@ export interface PodFace {
   readonly hooks: {
     readonly pod: Source<PodSnapshot>;
     readonly folder: Source<FolderSyncSnapshot>;
-    readonly persisted: Source<PersistedSnapshot>;
   };
   readonly readHostSpace: () => Promise<void>;
-  readonly recoverFromHost: () => Promise<{ readonly before: number; readonly after: number }>;
   readonly pinMissingFiles: () => Promise<{ readonly fetched: number; readonly stillMissing: number }>;
-  readonly syncPortableToCity: () => Promise<{ readonly queuedRecords: number; readonly queuedFiles: number }>;
-  readonly clearLocalType: (space: string, type: string) => Promise<number>;
-  readonly inspectRecord: (id: string) => Promise<unknown>;
-  readonly verifyAll: () => Promise<PodCheckResult>;
-  readonly requestPersist: () => Promise<boolean>;
+  readonly inspectEntry: (id: string) => Promise<PodEntryDetail | undefined>;
+  readonly previewFile: (file: File) => Promise<PodImportPreview>;
   readonly exportCarFile: (options: PodExportOptions) => Promise<{ readonly bytes: number; readonly name: string }>;
   readonly exportReadableFile: (scope: PodExportScope) => Promise<PodTextDump | undefined>;
   readonly importFile: (file: File, options?: PodImportOptions) => Promise<PodImportResult>;
@@ -51,19 +47,20 @@ export interface PodFace {
 }
 
 export interface PodUiState {
-  tab: PodTab;
-  reachFilter: "" | "device" | "self" | "public" | "orphan";
+  nav: string;
+  mobileIn: boolean;
 }
 
 export const podUiStore = () =>
   defineStore({
-    init: (): PodUiState => ({ tab: "overview", reachFilter: "" }),
+    init: (): PodUiState => ({ nav: "all", mobileIn: false }),
     actions: {
-      setTab(state, tab: PodTab) {
-        state.tab = tab;
+      pickNav(state, nav: string) {
+        state.nav = nav;
+        state.mobileIn = true;
       },
-      setReachFilter(state, filter: PodUiState["reachFilter"]) {
-        state.reachFilter = filter;
+      backToIndex(state) {
+        state.mobileIn = false;
       },
     },
   });
@@ -71,8 +68,8 @@ export const podUiStore = () =>
 export interface PodStoreProps {
   readonly useStore: SourceHook<PodUiState>;
   readonly actions: {
-    readonly setTab: (tab: PodTab) => void;
-    readonly setReachFilter: (filter: PodUiState["reachFilter"]) => void;
+    readonly pickNav: (nav: string) => void;
+    readonly backToIndex: () => void;
   };
 }
 

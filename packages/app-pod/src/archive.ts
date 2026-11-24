@@ -1,6 +1,10 @@
-// Pod archive builder and reader: DASL CAR v1 (primary portable format, zumind 0043),
-// legacy `pol/records` JSON reader compatibility, human-readable JSON export, and
-// browsable directory tree builder for live local folder sync.
+// Pod archive builder and reader:
+// 1. DASL CAR v1 (primary portable single-file bundle, zumind 0043).
+// 2. DID-rooted directory layout (`<did_dir>/`): Git-style separation between
+//    human working tree (`did.json`, `<class>/<kind>/<key>.json`, `blobs/<cid>.<ext>`)
+//    and hidden content-addressed truth store (`.zu/headers/<cid>.cbor`,
+//    `.zu/bodies/<cid>.cbor`, `.zu/local/<space>.seal`).
+// 3. Legacy `pol/records` JSON reader & human-readable JSON export.
 
 import {
   base64Decode,
@@ -24,11 +28,12 @@ import {
   writeCarChunks,
 } from "@pol/zu";
 import { type SealedSpacesBundle, spacesToValue, valueToSpaces } from "./crypto.ts";
-import type { PodMirrorFile, PodRefusal } from "./model.ts";
+import type { PodDiskInput, PodMirrorFile, PodRefusal } from "./model.ts";
 
 export const POD_MANIFEST_TYPE = "pol/pod";
 export const POD_MANIFEST_VERSION = 1;
 const LEGACY_RECORDS_FORMAT = "pol/records";
+const SEALED_TYPE = "me/box";
 
 export interface OutgoingRecord {
   readonly header: Header;
@@ -54,16 +59,24 @@ export interface IncomingBlob {
 }
 
 export interface ParsedPodArchive {
-  readonly format: "car" | "records-json";
+  readonly format: "car" | "records-json" | "disk";
   readonly exporterDid: string;
   readonly records: readonly IncomingRecord[];
   readonly blobs: readonly IncomingBlob[];
   readonly spaces: SealedSpacesBundle | undefined;
+  readonly extraSpaces?: readonly SealedSpacesBundle[];
   readonly refused: readonly PodRefusal[];
 }
 
 export class PodArchiveError extends Error {
   override name = "PodArchiveError";
+}
+
+/** Cross-platform directory name for a DID (`did:zu:abc` -> `did_zu_abc`, compatible with Windows/macOS/Linux/iCloud). */
+export function didDirName(did: string): string {
+  const trimmed = did.trim();
+  if (trimmed === "") return "device_local";
+  return trimmed.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
 function sortRecordsChronologically(records: readonly OutgoingRecord[]): OutgoingRecord[] {
@@ -139,7 +152,7 @@ function looksLikeJson(bytes: Uint8Array): boolean {
     const b = bytes[i];
     if (b === undefined) return false;
     if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) continue;
-    return b === 0x7b; // '{'
+    return b === 0x7b;
   }
   return false;
 }
@@ -154,26 +167,27 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new PodArchiveError("归档文件格式无法识别。");
   }
-  const obj = parsed as Record<string, unknown>;
-  if (obj.format !== LEGACY_RECORDS_FORMAT || obj.v !== 1 || !Array.isArray(obj.records)) {
+  const doc = parsed as Record<string, unknown>;
+  if (doc.format !== LEGACY_RECORDS_FORMAT || doc.v !== 1 || !Array.isArray(doc.records)) {
     throw new PodArchiveError("这不是受支持的 Pod 归档或 pol/records 文件。");
   }
   const records: IncomingRecord[] = [];
   const refused: PodRefusal[] = [];
-  for (const [idx, entry] of obj.records.entries()) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+  for (let idx = 0; idx < doc.records.length; idx++) {
+    const raw = doc.records[idx];
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
       refused.push({ id: `#${idx}`, why: "不是一条记录。" });
       continue;
     }
-    const rec = entry as Record<string, unknown>;
-    const named = typeof rec.cid === "string" ? rec.cid : "";
-    if (typeof rec.header !== "string") {
+    const r = raw as Record<string, unknown>;
+    const named = typeof r.cid === "string" ? r.cid : "";
+    if (typeof r.header !== "string") {
       refused.push({ id: named || `#${idx}`, why: "缺少签名记录头。" });
       continue;
     }
     let headerBytes: Uint8Array;
     try {
-      headerBytes = base64Decode(rec.header);
+      headerBytes = base64Decode(r.header);
     } catch {
       refused.push({ id: named || `#${idx}`, why: "记录头不是有效的 base64。" });
       continue;
@@ -183,20 +197,21 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
       refused.push({ id: named || `#${idx}`, why: "记录头格式不合法。" });
       continue;
     }
-    const cid = Cid.of(DRISL, headerBytes).toString();
-    if (cid !== recordCid(header).toString() || (named !== "" && named !== cid)) {
+    const cid = recordCid(header).toString();
+    if (!encode(header).every((b, i) => b === headerBytes[i]) || (named !== "" && named !== cid)) {
       refused.push({ id: named || cid, why: "记录指纹与内容不符。" });
       continue;
     }
     let body: ValueMap | undefined;
-    if (rec.body !== undefined) {
-      if (typeof rec.body !== "string" || header.body === null) {
+    if (r.body !== null && r.body !== undefined) {
+      if (header.body === null) {
         refused.push({ id: cid, why: "删除记录不应携带正文。" });
         continue;
       }
       let bodyBytes: Uint8Array;
       try {
-        bodyBytes = base64Decode(rec.body);
+        if (typeof r.body !== "string") throw new Error("not base64");
+        bodyBytes = base64Decode(r.body);
       } catch {
         refused.push({ id: cid, why: "正文不是有效的 base64。" });
         continue;
@@ -205,18 +220,19 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
         refused.push({ id: cid, why: "正文与记录头指纹不匹配。" });
         continue;
       }
-      const decodedBody = decode(bodyBytes);
-      if (!isValueMap(decodedBody)) {
+      const decoded = decode(bodyBytes);
+      if (!isValueMap(decoded)) {
         refused.push({ id: cid, why: "正文不是有效的映射结构。" });
         continue;
       }
-      body = decodedBody;
+      body = decoded;
     }
     records.push({ cid, header, body });
   }
+  records.sort((a, b) => Number(BigInt(a.header.at) - BigInt(b.header.at)) || a.cid.localeCompare(b.cid));
   return {
     format: "records-json",
-    exporterDid: typeof obj.by === "string" ? obj.by : "",
+    exporterDid: typeof doc.by === "string" ? doc.by : "",
     records,
     blobs: [],
     spaces: undefined,
@@ -224,7 +240,7 @@ function parseLegacyRecordsJson(bytes: Uint8Array): ParsedPodArchive {
   };
 }
 
-/** Reads either a DASL `.car` archive (with or without `pol/pod` manifest) or a legacy `pol/records` JSON file. */
+/** Parses either a DASL `.car` v1 archive or a legacy `pol/records` JSON export. */
 export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
   if (bytes.length === 0) throw new PodArchiveError("归档文件为空。");
   if (looksLikeJson(bytes)) return parseLegacyRecordsJson(bytes);
@@ -233,17 +249,16 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
   try {
     car = readCar(bytes);
   } catch (err) {
-    if (err instanceof CarError) {
-      throw new PodArchiveError(`CAR 归档校验未通过：${err.message}`);
-    }
+    if (err instanceof CarError) throw new PodArchiveError(`CAR 归档校验失败：${err.message}`);
     throw err;
   }
 
   const drislBlocks = new Map<string, Uint8Array>();
   const rawBlocks = new Map<string, Uint8Array>();
   for (const block of car.blocks) {
-    if (block.cid.codec === DRISL) drislBlocks.set(block.cid.toString(), block.bytes);
-    else if (block.cid.codec === RAW) rawBlocks.set(block.cid.toString(), block.bytes);
+    const id = block.cid.toString();
+    if (block.cid.codec === DRISL) drislBlocks.set(id, block.bytes);
+    else if (block.cid.codec === RAW) rawBlocks.set(id, block.bytes);
   }
 
   let exporterDid = "";
@@ -322,7 +337,71 @@ export function parsePodArchive(bytes: Uint8Array): ParsedPodArchive {
   return { format: "car", exporterDid, records, blobs, spaces, refused };
 }
 
-function extForMime(mime: string): string {
+/** Parses incremental content-addressed blocks discovered in `<did_dir>/.zu/` on local disk. */
+export function parseDiskBlocks(input: PodDiskInput): ParsedPodArchive {
+  const records: IncomingRecord[] = [];
+  const refused: PodRefusal[] = [];
+
+  for (const hBytes of input.headers) {
+    const header = decodeHeader(hBytes);
+    if (typeof header === "string") {
+      refused.push({ id: "disk-header", why: "不是合法的 Zu 记录头。" });
+      continue;
+    }
+    const cid = recordCid(header).toString();
+    const canonical = encode(header);
+    if (canonical.length !== hBytes.length || !canonical.every((b, idx) => b === hBytes[idx])) {
+      refused.push({ id: cid, why: "记录头的规范编码与 CID 不一致。" });
+      continue;
+    }
+    let body: ValueMap | undefined;
+    if (header.body !== null) {
+      const bBytes = input.bodies.get(header.body.toString());
+      if (bBytes !== undefined) {
+        if (!bodyMatches(header, bBytes)) {
+          refused.push({ id: cid, why: "正文与记录头 CID 不一致。" });
+          continue;
+        }
+        try {
+          const decodedBody = decode(bBytes);
+          if (!isValueMap(decodedBody)) {
+            refused.push({ id: cid, why: "正文结构无效。" });
+            continue;
+          }
+          body = decodedBody;
+        } catch {
+          refused.push({ id: cid, why: "正文结构无效。" });
+          continue;
+        }
+      }
+    }
+    records.push({ cid, header, body });
+  }
+
+  records.sort((a, b) => Number(BigInt(a.header.at) - BigInt(b.header.at)) || a.cid.localeCompare(b.cid));
+
+  const extraSpaces: SealedSpacesBundle[] = [];
+  for (const raw of input.localSeals) {
+    try {
+      const parsed = valueToSpaces(decode(raw));
+      if (parsed) extraSpaces.push(parsed);
+    } catch {
+      refused.push({ id: ".zu/local", why: "本机数据包格式损坏。" });
+    }
+  }
+
+  return {
+    format: "disk",
+    exporterDid: input.exporterDid,
+    records,
+    blobs: input.blobs,
+    spaces: extraSpaces[0],
+    extraSpaces,
+    refused,
+  };
+}
+
+export function extForMime(mime: string): string {
   const clean = (mime.split(";")[0] ?? "").trim().toLowerCase();
   const map: Readonly<Record<string, string>> = {
     "image/png": "png",
@@ -342,6 +421,29 @@ function extForMime(mime: string): string {
     "application/json": "json",
   };
   return map[clean] ?? "bin";
+}
+
+export function mimeForExt(ext: string): string {
+  const clean = ext.replace(/^\./, "").toLowerCase();
+  const map: Readonly<Record<string, string>> = {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    gif: "image/gif",
+    svg: "image/svg+xml",
+    mp3: "audio/mpeg",
+    webm: "audio/webm",
+    ogg: "audio/ogg",
+    wav: "audio/wav",
+    m4a: "audio/mp4",
+    mp4: "video/mp4",
+    pdf: "application/pdf",
+    txt: "text/plain",
+    md: "text/markdown",
+    json: "application/json",
+  };
+  return map[clean] ?? "application/octet-stream";
 }
 
 function safeSegment(raw: string): string {
@@ -382,39 +484,104 @@ export function writeReadableBundle(input: {
   );
 }
 
-/** Builds a complete local directory mirror (`pod.car` + readable `records/` + `files/`) for live folder sync. */
+/**
+ * Builds the canonical DID-rooted directory tree inside `<did_dir>/`:
+ * - `did.json`: owner DID metadata
+ * - `<class>/<kind>/<key>.json`: clean working-tree JSON of current public state
+ * - `blobs/<cid>.<ext>`: content-addressed raw media files directly playable in OS file browsers
+ * - `.zu/headers/<cid>.cbor`: immutable signed record headers
+ * - `.zu/bodies/<cid>.cbor`: immutable canonical DRISL bodies (including `me/box`)
+ * - `.zu/local/<space>.seal`: `self-key` encrypted local spaces (`health`, `personal`)
+ */
 export function buildMirrorFileTree(input: {
   readonly by: string;
   readonly at: number;
-  readonly carBytes: Uint8Array;
-  readonly readableJson: string;
+  readonly records: readonly OutgoingRecord[];
   readonly activeRecords: readonly OutgoingRecord[];
   readonly blobs: readonly OutgoingBlob[];
+  readonly localSeals?: readonly { readonly space: string; readonly bundle: SealedSpacesBundle }[];
+  readonly didDoc?: unknown;
 }): PodMirrorFile[] {
   const files: PodMirrorFile[] = [
-    { path: "pod.car", bytes: input.carBytes },
-    { path: "pod-readable.json", bytes: utf8(input.readableJson) },
+    {
+      path: "did.json",
+      bytes: utf8(
+        JSON.stringify(
+          {
+            did: input.by,
+            updatedAt: new Date(input.at).toISOString(),
+            ...(input.didDoc !== undefined ? { document: input.didDoc } : {}),
+          },
+          null,
+          2,
+        ),
+      ),
+      immutable: false,
+    },
   ];
+
+  // Working tree: `<class>/<kind>/<key>.json` (current active public records, clean human JSON)
   for (const { header, body } of input.activeRecords) {
-    if (header.body === null) continue;
+    if (header.body === null || header.type === SEALED_TYPE || body === undefined) continue;
     const [cls = "misc", kind = "record"] = header.type.split("/");
-    const path = `records/${safeSegment(cls)}/${safeSegment(kind)}/${safeSegment(header.key)}.json`;
-    const doc = JSON.stringify(
-      {
-        cid: recordCid(header).toString(),
-        uri: `zu://${header.by}/${header.type}/${header.key}`,
-        at: new Date(Number(header.at)).toISOString(),
-        header: toJson(header),
-        body: body === undefined ? null : toJson(body),
-      },
-      null,
-      2,
-    );
-    files.push({ path, bytes: utf8(doc) });
+    const path = `${safeSegment(cls)}/${safeSegment(kind)}/${safeSegment(header.key)}.json`;
+    files.push({
+      path,
+      bytes: utf8(JSON.stringify(toJson(body), null, 2)),
+      immutable: false,
+    });
   }
+
+  // Originals layer: `blobs/<cid>.<ext>`
   for (const blob of input.blobs) {
     const ext = extForMime(blob.mime);
-    files.push({ path: `files/${blob.cid.toString()}.${ext}`, bytes: blob.bytes });
+    files.push({
+      path: `blobs/${blob.cid.toString()}.${ext}`,
+      bytes: blob.bytes,
+      immutable: true,
+    });
   }
+
+  // Truth layer: `.zu/headers/<cid>.cbor` and `.zu/bodies/<cid>.cbor`
+  const seenHeaders = new Set<string>();
+  const seenBodies = new Set<string>();
+  for (const { header, body } of sortRecordsChronologically(input.records)) {
+    const hBytes = encode(header);
+    const hCid = Cid.of(DRISL, hBytes).toString();
+    if (!seenHeaders.has(hCid)) {
+      seenHeaders.add(hCid);
+      files.push({
+        path: `.zu/headers/${hCid}.cbor`,
+        bytes: hBytes,
+        immutable: true,
+      });
+    }
+    if (body !== undefined && header.body !== null) {
+      const bCid = header.body.toString();
+      if (!seenBodies.has(bCid)) {
+        const bBytes = encode(body);
+        if (Cid.of(DRISL, bBytes).equals(header.body)) {
+          seenBodies.add(bCid);
+          files.push({
+            path: `.zu/bodies/${bCid}.cbor`,
+            bytes: bBytes,
+            immutable: true,
+          });
+        }
+      }
+    }
+  }
+
+  // Encrypted local spaces: `.zu/local/<space>.seal`
+  if (input.localSeals) {
+    for (const s of input.localSeals) {
+      files.push({
+        path: `.zu/local/${safeSegment(s.space)}.seal`,
+        bytes: encode(spacesToValue(s.bundle)),
+        immutable: false,
+      });
+    }
+  }
+
   return files;
 }

@@ -1,19 +1,39 @@
 // The words of `t`: pol-pod.
-// Sheets for @pol/app-pod: `.car` export configuration, archive import & passphrase
-// unlock, cryptographic verification report, and raw/decrypted record inspector.
+// Minimalist sheets for @pol/app-pod: Export, Import (with pre-flight sync vs local-only preview),
+// DID-rooted Disk Mirror, and Item Detail reader.
 
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
+import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type ReactNode, useState } from "react";
-import type { PodCheckResult, PodExportOptions, PodExportScope, PodImportOptions, PodImportResult } from "../model.ts";
-import type { PodProps, PodTextDump } from "./face.ts";
+import { Switch } from "@pol/ui-kit/switch";
+import { type ReactNode, useEffect, useState } from "react";
+import type { PodEntryDetail, PodExportOptions, PodImportOptions, PodImportPreview } from "../model.ts";
+import type { FolderSyncSnapshot, PodProps, PodTextDump } from "./face.ts";
 
 type T = PodProps["t"];
+
+export function shortDate(at: number): string {
+  if (!at || at <= 0) return "";
+  const d = new Date(at);
+  const nowYear = new Date().getUTCFullYear();
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return y === nowYear ? `${m}/${day}` : `${y}/${m}`;
+}
+
+function shortDidDir(didDir: string): string {
+  if (didDir.length <= 24) return didDir;
+  return `${didDir.slice(0, 15)}…${didDir.slice(-4)}`;
+}
 
 export function ExportSheet({
   open,
   onOpenChange,
   seals,
+  mediaBytes,
+  deviceBytes,
   exportCarFile,
   exportReadableFile,
   onDump,
@@ -23,13 +43,14 @@ export function ExportSheet({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly seals: boolean;
+  readonly mediaBytes: number;
+  readonly deviceBytes: number;
   readonly exportCarFile: PodProps["exportCarFile"];
   readonly exportReadableFile: PodProps["exportReadableFile"];
   readonly onDump: (dump: PodTextDump) => void;
   readonly toast: PodProps["toast"];
   readonly t: T;
 }): ReactNode {
-  const [scope, setScope] = useState<PodExportScope>("mine");
   const [includeFiles, setIncludeFiles] = useState(true);
   const [includeLocalData, setIncludeLocalData] = useState(true);
   const [passphrase, setPassphrase] = useState("");
@@ -46,14 +67,14 @@ export function ExportSheet({
     setErr("");
     try {
       const opts: PodExportOptions = {
-        scope,
+        scope: "mine",
         includeFiles,
         includeLocalData,
         ...(passphrase.trim() !== "" ? { passphrase: passphrase.trim() } : {}),
       };
       const out = await exportCarFile(opts);
       close();
-      toast(t("已导出 {name}（{size}）", { name: out.name, size: fmt.bytes(out.bytes) }));
+      toast(t("已导出 {name}", { name: out.name }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -65,10 +86,10 @@ export function ExportSheet({
     setBusy(true);
     setErr("");
     try {
-      const dump = await exportReadableFile(scope);
+      const dump = await exportReadableFile("mine");
       close();
       if (dump) onDump(dump);
-      else toast(t("已导出可读 JSON 归档"));
+      else toast(t("已导出 JSON"));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -80,54 +101,47 @@ export function ExportSheet({
     <Sheet
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
-      title={t("导出可携带数据（.car）")}
+      title={t("导出")}
       closeLabel={t("关闭")}
+      className="pod-sheet"
       {...(err ? { error: err } : {})}
       actions={
-        <div className="links">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void runCar()}>
-            {t("导出 .car 归档")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void runReadable()}>
-            {t("导出可读 JSON")}
-          </button>
-          <button type="button" className="link" onClick={close}>
-            {t("取消")}
-          </button>
+        <div className="pod-sheet-actions">
+          <Button variant="primary" className="pod-flex-1" disabled={busy} onClick={() => void runCar()}>
+            {t("导出 .car")}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void runReadable()}>
+            JSON
+          </Button>
         </div>
       }
     >
-      <p className="meta">{t("DASL .car 文件将签名记录头、正文、多媒体附件与加密本机数据打包为单一自证归档。")}</p>
-      <fieldset className="pod-filters" aria-label={t("导出范围")}>
-        <button type="button" className={`pod-chip${scope === "mine" ? " on" : ""}`} onClick={() => setScope("mine")}>
-          {t("仅我的数据（含旧版认领）")}
-        </button>
-        <button type="button" className={`pod-chip${scope === "all" ? " on" : ""}`} onClick={() => setScope("all")}>
-          {t("本机持有的全部记录")}
-        </button>
-      </fieldset>
-      <label className="pod-check-row">
-        <input type="checkbox" checked={includeFiles} onChange={(e) => setIncludeFiles(e.target.checked)} />
-        <span>{t("包含本机已缓存的图片、录音等原始文件")}</span>
-      </label>
-      <label className="pod-check-row">
-        <input type="checkbox" checked={includeLocalData} onChange={(e) => setIncludeLocalData(e.target.checked)} />
-        <span>{t("包含所有本机独享空间（含 health）")}</span>
-      </label>
-      {includeLocalData ? (
-        <div className="pod-sheet-field">
-          <label htmlFor="pod-export-pass">{t("加密口令（可选）")}</label>
-          <input
-            id="pod-export-pass"
+      <div className="pod-sheet-body">
+        <div className="pod-well-list">
+          <div className="pod-well-row">
+            <span>
+              {t("照片与音频")}（{fmt.bytes(mediaBytes)}）
+            </span>
+            <Switch aria-label={t("照片与音频")} checked={includeFiles} onCheckedChange={setIncludeFiles} />
+          </div>
+          <div className="pod-well-row">
+            <span>
+              {t("仅此设备的数据")}（{fmt.bytes(deviceBytes)}）
+            </span>
+            <Switch aria-label={t("仅此设备的数据")} checked={includeLocalData} onCheckedChange={setIncludeLocalData} />
+          </div>
+        </div>
+
+        {includeLocalData ? (
+          <Input
             type="password"
+            aria-label={t("口令")}
             value={passphrase}
-            placeholder={
-              seals ? t("留空则默认使用本人签名私钥派生的 self-key 自动封包") : t("当前未解锁签名密钥，请设置口令以加密导出本机数据")
-            }
+            placeholder={seals ? t("口令（可选，默认用当前身份加密）") : t("口令（保护仅此设备的数据）")}
             onChange={(e) => setPassphrase(e.target.value)}
           />
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </Sheet>
   );
 }
@@ -136,6 +150,7 @@ export function ImportSheet({
   open,
   file,
   onOpenChange,
+  previewFile,
   importFile,
   toast,
   t,
@@ -143,20 +158,48 @@ export function ImportSheet({
   readonly open: boolean;
   readonly file: File | null;
   readonly onOpenChange: (open: boolean) => void;
+  readonly previewFile: PodProps["previewFile"];
   readonly importFile: PodProps["importFile"];
   readonly toast: PodProps["toast"];
   readonly t: T;
 }): ReactNode {
-  const [syncToCity, setSyncToCity] = useState(true);
+  const [preview, setPreview] = useState<PodImportPreview | null>(null);
   const [passphrase, setPassphrase] = useState("");
+  const [askPassphrase, setAskPassphrase] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [report, setReport] = useState<PodImportResult | null>(null);
+
+  useEffect(() => {
+    if (!file) {
+      setPreview(null);
+      setAskPassphrase(false);
+      setPassphrase("");
+      setErr("");
+      return;
+    }
+    let cancelled = false;
+    setPreview(null);
+    setErr("");
+    void previewFile(file)
+      .then((p) => {
+        if (cancelled) return;
+        setPreview(p);
+        setAskPassphrase(p.needsPassphrase);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setErr(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [file, previewFile]);
 
   const close = (): void => {
     setErr("");
-    setReport(null);
     setPassphrase("");
+    setAskPassphrase(false);
+    setPreview(null);
     onOpenChange(false);
   };
 
@@ -166,20 +209,18 @@ export function ImportSheet({
     setErr("");
     try {
       const opts: PodImportOptions = {
-        syncToCity,
+        syncToCity: true,
         ...(passphrase.trim() !== "" ? { passphrase: passphrase.trim() } : {}),
       };
       const res = await importFile(file, opts);
-      setReport(res);
-      if (!res.needsPassphrase) {
-        toast(
-          t("已导入 {recs} 条新记录、{blobs} 个文件、{local} 项本机数据", {
-            recs: res.recordsKept,
-            blobs: res.blobsKept,
-            local: res.localItemsRestored,
-          }),
-        );
+      if (res.needsPassphrase) {
+        setAskPassphrase(true);
+        setErr(res.refused[0]?.why ?? t("请输入口令"));
+        return;
       }
+      const totalAdded = res.recordsKept + res.blobsKept + res.localItemsRestored;
+      close();
+      toast(totalAdded > 0 ? t("已导入 {n} 项", { n: totalAdded }) : t("所有内容均已在此设备上"));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -191,151 +232,220 @@ export function ImportSheet({
     <Sheet
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
-      title={t("导入数据归档")}
+      title={t("导入")}
       closeLabel={t("关闭")}
+      className="pod-sheet"
       {...(err ? { error: err } : {})}
       actions={
-        <div className="links">
-          {!report || report.needsPassphrase ? (
-            <button type="button" className="btn primary" disabled={busy || !file} onClick={() => void runImport()}>
-              {report?.needsPassphrase ? t("用口令解锁并恢复") : t("核验并导入")}
-            </button>
-          ) : null}
-          <button type="button" className="link" onClick={close}>
-            {report && !report.needsPassphrase ? t("完成") : t("取消")}
-          </button>
+        <div className="pod-sheet-actions">
+          <Button variant="primary" className="pod-flex-1" disabled={busy || !file} onClick={() => void runImport()}>
+            {t("导入")}
+          </Button>
+          <Button variant="ghost" onClick={close}>
+            {t("取消")}
+          </Button>
         </div>
       }
     >
-      {file ? (
-        <p className="mono">
-          {file.name} · {fmt.bytes(file.size)}
-        </p>
-      ) : null}
-      <label className="pod-check-row">
-        <input type="checkbox" checked={syncToCity} onChange={(e) => setSyncToCity(e.target.checked)} />
-        <span>{t("仅将无城邦归属（如 me/box）与写给当前城邦的本人记录同步至主机，其余记录仅存本地")}</span>
-      </label>
-      <div className="pod-sheet-field">
-        <label htmlFor="pod-import-pass">{t("解密口令（若归档设过口令）")}</label>
-        <input
-          id="pod-import-pass"
-          type="password"
-          value={passphrase}
-          placeholder={t("默认 self-key 封包无需填写")}
-          onChange={(e) => setPassphrase(e.target.value)}
-        />
+      <div className="pod-sheet-body">
+        {file ? (
+          <div className="pod-file-caption">
+            {file.name} · {fmt.bytes(file.size)}
+          </div>
+        ) : null}
+
+        {preview ? (
+          <div className="pod-well-list">
+            <div className="pod-well-row">
+              <span>{preview.cityName ? t("同步到{city}", { city: preview.cityName }) : t("跨设备同步")}</span>
+              <b className="pod-num">{t("{n} 项", { n: preview.syncCount })}</b>
+            </div>
+            <div className="pod-well-row">
+              <span>{t("仅存此设备")}</span>
+              <b className="pod-num">{t("{n} 项", { n: preview.localOnlyCount })}</b>
+            </div>
+          </div>
+        ) : null}
+
+        {askPassphrase ? (
+          <Input
+            type="password"
+            aria-label={t("口令")}
+            value={passphrase}
+            placeholder={t("输入导出时设置的口令")}
+            onChange={(e) => setPassphrase(e.target.value)}
+          />
+        ) : null}
       </div>
-      {report ? (
-        <div className="pod-slot-item">
-          <b>{t("核验结果")}</b>
-          <p className="pod-slot-meta">
-            {t("新增记录 {kept} 条（已有 {held} 条） · 新增文件 {bKept} 个 · 恢复本机数据 {local} 项", {
-              kept: report.recordsKept,
-              held: report.recordsHeld,
-              bKept: report.blobsKept,
-              local: report.localItemsRestored,
-            })}
-          </p>
-          <p className="pod-slot-meta">
-            {t("排入当前城邦同步 {synced} 条 · 仅留本地 {localOnly} 条", {
-              synced: report.syncedRecords,
-              localOnly: report.localOnlyRecords,
-            })}
-          </p>
-          {report.refused.slice(0, 5).map((r) => (
-            <p key={r.id + r.why} className="pod-slot-meta">
-              {r.id}: {r.why}
-            </p>
-          ))}
-        </div>
-      ) : null}
+    </Sheet>
+  );
+}
+
+export function DiskSheet({
+  open,
+  onOpenChange,
+  folder,
+  sampleTypePath,
+  connectFolder,
+  reconnectFolder,
+  syncFolderNow,
+  disconnectFolder,
+  toast,
+  t,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly folder: FolderSyncSnapshot;
+  readonly sampleTypePath: string;
+  readonly connectFolder: () => Promise<void>;
+  readonly reconnectFolder: () => Promise<void>;
+  readonly syncFolderNow: () => Promise<void>;
+  readonly disconnectFolder: () => Promise<void>;
+  readonly toast: PodProps["toast"];
+  readonly t: T;
+}): ReactNode {
+  const connected = folder.status === "active" || folder.status === "syncing" || folder.status === "needs-permission";
+
+  const onPick = async (): Promise<void> => {
+    try {
+      await connectFolder();
+      onOpenChange(false);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true);
+    }
+  };
+
+  const onReconnect = async (): Promise<void> => {
+    try {
+      await reconnectFolder();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true);
+    }
+  };
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("本机磁盘镜像")}
+      closeLabel={t("关闭")}
+      className="pod-sheet"
+      {...(folder.error ? { error: folder.error } : {})}
+      actions={
+        connected ? (
+          <div className="pod-sheet-actions">
+            {folder.status === "needs-permission" ? (
+              <Button variant="primary" className="pod-flex-1" onClick={() => void onReconnect()}>
+                {t("恢复同步")}
+              </Button>
+            ) : (
+              <Button variant="primary" className="pod-flex-1" disabled={folder.status === "syncing"} onClick={() => void syncFolderNow()}>
+                {t("立即同步")}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void disconnectFolder();
+                onOpenChange(false);
+              }}
+            >
+              {t("停止")}
+            </Button>
+          </div>
+        ) : (
+          <div className="pod-sheet-actions">
+            <Button variant="primary" className="pod-flex-1" onClick={() => void onPick()}>
+              {t("选择磁盘位置")}
+            </Button>
+          </div>
+        )
+      }
+    >
+      <div className="pod-sheet-body">
+        {connected ? (
+          <pre className="pod-tree-box">{`${shortDidDir(folder.didDir)}/
+├─ did.json
+├─ ${sampleTypePath}/*.json
+├─ blobs/*
+└─ .zu/`}</pre>
+        ) : (
+          <p className="pod-sheet-hint">{t("在所选磁盘位置下按你的 DID 建立独立目录并实时同步。")}</p>
+        )}
+      </div>
     </Sheet>
   );
 }
 
 export function InspectSheet({
   open,
-  title,
-  content,
+  detail,
   onOpenChange,
   copyText,
   toast,
   t,
 }: {
   readonly open: boolean;
-  readonly title: string;
-  readonly content: string;
+  readonly detail: PodEntryDetail | null;
   readonly onOpenChange: (open: boolean) => void;
-  readonly copyText: PodProps["copyText"];
+  readonly copyText: (text: string) => Promise<boolean>;
   readonly toast: PodProps["toast"];
   readonly t: T;
 }): ReactNode {
-  const onCopy = async (): Promise<void> => {
-    const ok = await copyText(content);
-    toast(ok ? t("已复制到剪贴板") : t("浏览器未允许复制，请手动选中复制"), !ok);
-  };
-  return (
-    <Sheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title={title}
-      closeLabel={t("关闭")}
-      actions={
-        <div className="links">
-          <button type="button" className="btn" onClick={() => void onCopy()}>
-            {t("复制")}
-          </button>
-          <button type="button" className="link" onClick={() => onOpenChange(false)}>
-            {t("关闭")}
-          </button>
-        </div>
-      }
-    >
-      <pre className="pod-json-pre">{content}</pre>
-    </Sheet>
-  );
-}
+  const [showRaw, setShowRaw] = useState(false);
+  const hasRows = (detail?.rows.length ?? 0) > 0;
+  const datePart = detail && detail.at > 0 ? `${shortDate(detail.at)} · ` : "";
+  const description = detail && detail.bytes > 0 ? `${datePart}${fmt.bytes(detail.bytes)}` : undefined;
 
-export function VerifySheet({
-  open,
-  result,
-  onOpenChange,
-  t,
-}: {
-  readonly open: boolean;
-  readonly result: PodCheckResult | null;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly t: T;
-}): ReactNode {
   return (
     <Sheet
       open={open}
-      onOpenChange={onOpenChange}
-      title={t("全量密码学重验结果")}
+      onOpenChange={(next) => {
+        if (!next) setShowRaw(false);
+        onOpenChange(next);
+      }}
+      title={detail?.title || t("详情")}
+      {...(description ? { description } : {})}
       closeLabel={t("关闭")}
-      actions={
-        <div className="links">
-          <button type="button" className="btn primary" onClick={() => onOpenChange(false)}>
-            {t("确定")}
-          </button>
-        </div>
-      }
+      className="pod-sheet pod-sheet-wide"
     >
-      {result ? (
-        <div className="pod-slot-item">
-          <b>
-            {t("通过 {passed} 条 · 待联网查公钥 {unchecked} 条 · 异常 {failed} 条", {
-              passed: result.passed,
-              unchecked: result.unchecked,
-              failed: result.failed.length,
-            })}
-          </b>
-          {result.failed.map((f) => (
-            <p key={f.id} className="pod-slot-meta">
-              {f.type} ({f.id.slice(0, 14)}…): {f.why}
-            </p>
-          ))}
+      {detail ? (
+        <div className="pod-sheet-body">
+          {hasRows && !showRaw ? (
+            <div className="pod-well-list">
+              {detail.rows.map((row) => (
+                <div key={row.label} className="pod-kv-row">
+                  <span className="pod-kv-key">{row.label}</span>
+                  <span className="pod-kv-val">{row.value}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <pre className="pod-code-box">{detail.json}</pre>
+          )}
+
+          <div className="pod-inspect-foot">
+            <span className="pod-ref-mono">
+              {detail.ref.length > 26 ? `${detail.ref.slice(0, 18)}…${detail.ref.slice(-4)}` : detail.ref}
+            </span>
+            <div className="pod-inspect-btns">
+              {hasRows ? (
+                <Button variant="ghost" onClick={() => setShowRaw((v) => !v)}>
+                  {showRaw ? t("内容") : "JSON"}
+                </Button>
+              ) : null}
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  void copyText(detail.json).then((ok) => {
+                    toast(ok ? t("已复制") : t("复制失败"), !ok);
+                  })
+                }
+              >
+                {t("复制")}
+              </Button>
+            </div>
+          </div>
         </div>
       ) : null}
     </Sheet>
