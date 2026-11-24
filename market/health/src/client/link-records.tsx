@@ -69,11 +69,6 @@ export function LinkRecords({ deps, back }: { deps: Deps; back: () => void }) {
       </ul>
       {l && l.ok && l.entries.length === 0 ? <p className="h-note">{t("这台设备上没有连接记录")}</p> : null}
       {l && !l.ok ? <p className="h-note">{t("读不出连接记录")}</p> : null}
-      <p className="h-note">
-        {t(
-          "这是这台设备自己的记录，从这个版本开始记。另一台清除了数据或者再交给别人，这里不会知道。目前还不能让某台设备停用你的健康身份。",
-        )}
-      </p>
     </div>
   );
 }

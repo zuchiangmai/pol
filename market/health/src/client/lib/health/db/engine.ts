@@ -27,6 +27,22 @@ export interface Db {
   txAsync<T>(fn: () => Promise<T>): Promise<T>;
 }
 
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+/**
+ * pol: the SQL function utf8_ok(b), which both engines register: 1 when b (text read as a BLOB) is valid UTF-8 or
+ * NULL, else 0. A merge refuses a pack holding text that isn't (R11): decoding it would store U+FFFD instead.
+ */
+export function utf8Ok(b: unknown): number {
+  if (b == null) return 1;
+  if (!(b instanceof Uint8Array)) return typeof b === "string" ? 1 : 0;
+  try {
+    strictUtf8.decode(b);
+    return 1;
+  } catch {
+    return 0;
+  }
+}
+
 /** 给只会 exec 的引擎配一个可嵌套的 tx 和 txAsync（共用同一个深度）。每个连接建一次。 */
 export function makeTx(exec: (sql: string) => void): (<T>(fn: () => T) => T) & { async: <T>(fn: () => Promise<T>) => Promise<T> } {
   let depth = 0;

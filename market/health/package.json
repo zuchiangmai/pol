@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "description": "健康: the person's own health readings, kept on this device only.",
@@ -20,6 +20,7 @@
     "@aztec/sqlite3mc-wasm": "5.3.0",
     "@huggingface/tokenizers": "0.2.0",
     "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "@pol/app-kit": "*",
     "@pol/device": "*",
     "@pol/ui": "*",

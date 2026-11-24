@@ -12,9 +12,11 @@ import type { KeyStore } from "./lib/health/store/keys.ts";
 import { unb64url } from "./lib/sig.ts";
 
 export const SECA_INFO = new TextEncoder().encode("sibian-health-seca-1");
+
 /** secacloud 接受的寫法（seca-554 README，2026-11-17 更正）；界面上的叫法在 seca-self.tsx */
-export const ETHNICITIES = ["Asian", "Caucasian", "AfroAmerican", "Hispanic", "Japanese", "Other"] as const;
-export type Ethnicity = (typeof ETHNICITIES)[number];
+import type { Ethnicity } from "./lib/health/profile-values.ts";
+
+export { ETHNICITIES, type Ethnicity } from "./lib/health/profile-values.ts";
 export interface Profile {
   /** YYYY-MM */
   birth: string;

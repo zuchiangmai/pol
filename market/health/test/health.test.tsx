@@ -72,6 +72,7 @@ function liveOf(deps: Deps, handoff?: Handoff): Live {
     useScan: hookOf<ScanAsk | null>(null),
     useTake: handoff ? mirror(handoff.state, handoff.subscribe) : hookOf("idle" as const),
     useApple: mirror(deps.apple.getSnapshot, () => () => {}),
+    useLan: mirror(deps.lan.live, deps.lan.subscribe),
   } as Live;
 }
 /** HealthApp inside its page's context, as page.tsx draws it. */
@@ -239,14 +240,92 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
-  expect(id.textContent).toContain("请在旧手机的健康 → 更多 → 连接新设备，新手机就会用同一个身份码");
+  expect(id.textContent).toContain("在新手机上打开健康 → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码");
 
-  // 其他设备: this device's link records, then linking this account to another device, from either side.
+  // 其他设备: LAN sync, this device's link records, then one way in to linking, which asks which side this one is.
   const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
     (r) => r.textContent,
   );
-  expect(link).toEqual(["连接记录", "连接新设备", "连接已有设备"]);
+  expect(link).toEqual(["局域网同步", "连接记录", "连接其他设备"]);
   expect(id.textContent).not.toContain("ZU");
+});
+
+test("连接其他设备 asks which side this device is; with no health identity here there is nothing to hand over, so it can't scan", async () => {
+  const { deps, went } = await openDeps();
+  const scanButton = (page: HTMLElement) => [...page.querySelectorAll("button")].find((b) => b.textContent === "扫描连接码");
+  const none = mount(<App deps={deps} sub="link" />);
+  await settle(5);
+  expect(none.querySelector(".h-top")?.textContent).toContain("连接其他设备");
+  expect(none.textContent).toContain("这台是新设备");
+  expect(none.textContent).toContain("这台已在使用");
+  expect(none.textContent).toContain("这台设备还没有可以发送的健康身份");
+  expect(scanButton(none)?.disabled).toBe(true);
+  act(() => [...none.querySelectorAll("button")].find((b) => b.textContent === "出示连接码")?.click());
+  expect(went).toContain("health/link/join");
+
+  await deps.account.adopt(new Uint8Array(32).fill(7));
+  const has = mount(<App deps={deps} sub="link" />);
+  await settle(5);
+  expect(has.textContent).not.toContain("这台设备还没有可以发送的健康身份");
+  expect(scanButton(has)?.disabled).toBe(false);
+  act(() => scanButton(has)?.click());
+  expect(went).toContain("health/link/give");
+});
+
+test("出示连接码 shows the code as text beside the QR, and 复制 copies exactly what the QR holds", async () => {
+  const { deps } = await openDeps();
+  const copied: string[] = [];
+  deps.copy = async (text) => void copied.push(text) || true;
+  deps.link = { ...deps.link, wait: () => new Promise(() => {}) };
+  const page = mount(<App deps={deps} sub="link/join" />);
+  await settle(8);
+  const code = page.querySelector(".h-copy code")?.textContent ?? "";
+  expect(code).toMatch(/^ZUHL1:[A-Z2-7]{26}:[A-Z2-7]{52}$/);
+  expect(deps.link.read(code)).not.toBeNull();
+  await act(async () => [...page.querySelectorAll(".h-copy button")].find((b) => b.textContent === "复制")?.click());
+  expect(copied).toEqual([code]);
+});
+
+test("局域网同步 shows each device as it stands, asks before a first sync, and its switch turns sync off here", async () => {
+  const { deps } = await openDeps();
+  /* the live rows as the LAN loop would make them; the answer goes to the loop */
+  const answers: [string, boolean][] = [];
+  let live = {
+    clock_off: false,
+    peers: [
+      { device: "a".repeat(32), name: "Health 0.4 · macos", state: "asking" as const, asking: { ask: "join" as const, imports: 3 } },
+      { device: "b".repeat(32), name: "", state: "up_to_date" as const, last_synced: 1_795_000_000_000 },
+    ],
+  };
+  const subs = new Set<() => void>();
+  deps.lan.live = () => live;
+  deps.lan.subscribe = (fn) => {
+    subs.add(fn);
+    return () => subs.delete(fn);
+  };
+  deps.lan.answer = async (device, allow) => {
+    answers.push([device, allow]);
+    live = {
+      ...live,
+      peers: live.peers.map((p) => (p.device === device ? { device, name: p.name, state: "syncing" as const } : p)) as typeof live.peers,
+    };
+    for (const f of subs) f();
+  };
+  const page = mount(<App deps={deps} sub="sync" />);
+  await settle(5);
+  /* an older desktop's name, worded as the desktop words its own */
+  expect(page.textContent).toContain("Mac 版 Health");
+  expect(page.textContent).toContain("第一次和这台设备同步");
+  expect(page.textContent).toContain("另一台设备");
+  expect(page.textContent).toContain("已是最新");
+  act(() => ([...page.querySelectorAll("button")].find((b) => b.textContent === "同步") as HTMLButtonElement).click());
+  await settle(3);
+  expect(answers).toEqual([["a".repeat(32), true]]);
+  expect(page.textContent).toContain("正在同步");
+  act(() => (page.querySelector("[role=switch]") as HTMLButtonElement).click());
+  await settle(3);
+  expect((await deps.sync.state()).enabled).toBe(false);
+  expect(page.textContent).not.toContain("Mac 版 Health");
 });
 
 test("记录 offers the lab-report reader above the form, and the search says 编号 for a measure's number", async () => {

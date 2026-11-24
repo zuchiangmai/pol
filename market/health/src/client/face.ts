@@ -8,6 +8,7 @@ import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { Deps } from "./deps.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
+import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 
 /** The page's wiring: made the first time the page is drawn, and again when the person on the device changes. */
@@ -30,6 +31,8 @@ export interface HealthFace {
     readonly take: Source<TakeState>;
     /** The Apple Health import: how it runs and how it ended (apple-state.ts). */
     readonly apple: Source<AppleState>;
+    /** pol: LAN sync with this person's other devices: a row per device (lib/health/sync/lan.ts). */
+    readonly lan: Source<LanLive>;
   };
   /** Makes the wiring again, after it failed. */
   rewire(): void;
@@ -40,4 +43,4 @@ export interface HealthFace {
 export type HealthProps = MainProps<HealthFace, "health">;
 
 /** The hooks the page's parts read, as the page was given them (page.tsx puts them in a context). */
-export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple">;
+export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan">;

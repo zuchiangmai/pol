@@ -1,6 +1,6 @@
 /* 连接设备（后端协议 3.5）：把健康账户（AMK）从本人的一台设备加密交给另一台，两台从此是同一个身份码、同一个收件箱。
-   新设备：生成一次性 X25519 和通道号，显示 SBHL1 码，轮询中转；收到后先算核对码给用户核对，确认了才存。
-   旧设备：扫到 SBHL1 码，用户确认是自己的设备后，HPKE 封好 AMK 交给中转，显示核对码。
+   新设备：生成一次性 X25519 和通道号，显示 ZUHL1 码，轮询中转；收到后先算核对码给用户核对，确认了才存。
+   旧设备：扫到 ZUHL1 码，用户确认是自己的设备后，HPKE 封好 AMK 交给中转，显示核对码。
    后端只是中转一份密文，不签名、不认账户。不放界面文字：只返回代码。 */
 import { accountOf, b64u, base32, LINK_PREFIX, linkCheck, linkCode, readLinkCode, unb64u } from "@pol/app-kit/health-account";
 import type { HealthAccount } from "./lib/account.ts";

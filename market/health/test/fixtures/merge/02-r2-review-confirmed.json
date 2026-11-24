@@ -1,6 +1,6 @@
 {
  "name": "02-r2-review-confirmed",
- "about": "R2: a review confirmed on b reaches a, which still holds it as review; a keeps its own file.",
+ "about": "R2: a review confirmed on b reaches a, which still holds it as review; a keeps its own file. Every import that brought the file records it in meta.file (data after upgrade 2).",
  "a": {
   "sources": [
    {
@@ -16,7 +16,8 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "review",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ]
  },
@@ -35,7 +36,8 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "done",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ],
   "obs": [
@@ -74,7 +76,8 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "done",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ],
   "obs": [

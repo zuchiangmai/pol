@@ -1,6 +1,6 @@
 {
  "name": "05-r6-same-file",
- "about": "R6: the same file imported on two devices (different uids). The smaller uid owns the file; rows belong to the larger uid.",
+ "about": "R6: the same file imported on two devices (different uids). The smaller uid owns the file; rows belong to the larger uid. Every import that brought the file records it in meta.file (data after upgrade 2).",
  "a": {
   "sources": [
    {
@@ -16,7 +16,8 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "done",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ],
   "obs": [
@@ -49,7 +50,8 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "done",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ],
   "obs": [
@@ -82,13 +84,15 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "done",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    },
    {
     "uid": "019a0000-0000-7000-8000-000000000006",
     "connector": "ocr",
     "external_id": "photo",
-    "status": "done"
+    "status": "done",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ],
   "obs": [

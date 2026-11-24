@@ -22,6 +22,10 @@ import { cacheStore, modelsCached } from "./lib/health/ocr/models.ts";
 import type { HealthOs } from "./lib/health/os.ts";
 import type { Net } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
+import { browserRtc, relayOf, runLan } from "./lib/health/sync/browser.ts";
+import { createSessionHost } from "./lib/health/sync/host.ts";
+import { createLan, type Lan } from "./lib/health/sync/lan.ts";
+import { webName } from "./lib/health/sync/names.ts";
 import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
 import { backendNet, modelBase, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
@@ -32,6 +36,7 @@ import { createProfile, type ProfileStore } from "./profile.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import { createSecaSelf, type SecaSelf } from "./seca-self-flow.ts";
+import { createSyncStore, type SyncStore } from "./sync-store.ts";
 
 /** What the page asks of the shell: moving to an address, saying a line; with the health space's own members. */
 export type HealthShell = HealthOs & {
@@ -97,8 +102,23 @@ export interface Deps {
   copy(text: string): Promise<boolean>;
   /** 个人资料：出生年月、性别（个人档案里改），种族（只在 seca 页问）（profile.ts） */
   profile: ProfileStore;
+  /** pol: what LAN sync keeps on this device: its id, the sync state, the stamped settings (sync-store.ts) */
+  sync: SyncStore;
+  /** pol: LAN sync with this person's other devices (lib/health/sync/lan.ts) */
+  lan: Lan;
+  /** pol: runs LAN sync while the database is open, the page visible and this tab holds the lock; returns a stop */
+  runLan(): () => void;
+  /** pol: a LAN sync session brought something: the page reads the database again */
+  onLanSynced(fn: () => void): () => void;
   /** 用系统分享面板发一个文件。必须在用户点击的当下调（iPhone）；不支持分享文件返回 unsupported，用户取消返回 cancelled */
   shareFile(file: File): Promise<"shared" | "cancelled" | "unsupported" | "failed">;
+}
+
+/** This device as other devices list it: "Health web · <platform>" */
+function lanName(): string {
+  const n = typeof navigator !== "undefined" ? navigator : undefined;
+  const brands = (n as { userAgentData?: { brands?: { brand: string }[] } } | undefined)?.userAgentData?.brands;
+  return webName(n?.userAgent ?? "", brands);
 }
 
 export function createDeps(
@@ -153,6 +173,31 @@ export function createDeps(
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
   });
+  const profile = createProfile({ scratch, box, changed: () => seca.forget(), stamp: () => sync.stamp() });
+  const sync: SyncStore = createSyncStore({
+    scratch,
+    own,
+    box,
+    profile,
+    whoop,
+    nextAt: async (now) => (await db.rpc.nextAt({ now })).at,
+    now: () => Date.now(),
+  });
+  const lan = createLan({
+    amk: () => account.amk(),
+    deviceId: () => sync.deviceId(),
+    state: () => sync.state(),
+    host: async () => createSessionHost({ deviceId: await sync.deviceId(), db: db.rpc, kept: sync }),
+    relay: relayOf(backend),
+    rtc: browserRtc,
+    now: () => Date.now(),
+    random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+    name: lanName(),
+    synced: () => {
+      for (const f of lanSynced) f();
+    },
+  });
+  const lanSynced = new Set<() => void>();
   const seca = createSecaSelf({
     scratch: own,
     keys,
@@ -207,9 +252,28 @@ export function createDeps(
     ocr: createOcrClient(),
     ocrBase: modelBase(),
     ocrCached: () => (typeof caches === "undefined" ? Promise.resolve(false) : modelsCached(cacheStore())),
-    whoop,
+    /* disconnecting here (also after deleting WHOOP's data) stamps the stop, so other devices stop too (lan-sync §8) */
+    whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
     whoopRedirect,
-    profile: createProfile({ scratch, box, changed: () => seca.forget() }),
+    profile,
+    sync,
+    lan,
+    onLanSynced(fn) {
+      lanSynced.add(fn);
+      return () => lanSynced.delete(fn);
+    },
+    runLan: () =>
+      runLan({
+        lan,
+        ready: () => db.status().state === "ready",
+        onReady: (fn) => db.subscribe(fn),
+        visible: () => document.visibilityState !== "hidden",
+        onVisibility(fn) {
+          document.addEventListener("visibilitychange", fn);
+          return () => document.removeEventListener("visibilitychange", fn);
+        },
+        locks: typeof navigator !== "undefined" ? navigator.locks : undefined,
+      }),
     takeQuery() {
       const q = new URLSearchParams(location.search);
       history.replaceState(history.state, "", location.pathname);

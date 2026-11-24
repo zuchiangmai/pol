@@ -23,7 +23,7 @@ import type { Live } from "./face.ts";
 import { DbNotice, DbPage, Home, Notice, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { Licenses } from "./licenses.tsx";
-import { LinkGive, LinkJoin } from "./link.tsx";
+import { LinkGive, LinkHub, LinkJoin } from "./link.tsx";
 import { LinkRecords } from "./link-records.tsx";
 import { Manual } from "./manual.tsx";
 import { type DbShut, dbView } from "./model.ts";
@@ -42,6 +42,7 @@ import { SelfService } from "./self.tsx";
 import { deviceOf, secaDeviceOf } from "./self-flow.ts";
 import { Share } from "./share.tsx";
 import { SourcePage, SourcesPage } from "./sources.tsx";
+import { SyncPage } from "./sync-page.tsx";
 import { abandonedText, WhoopReturn } from "./whoop.tsx";
 
 const t = domain("health");
@@ -101,7 +102,13 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   /* 让库（db/handoff.ts，在界面插件里建）：被占着、让出了时「在这里使用」请对方让 */
   const takeState = live.useTake((x) => x);
 
-  const refresh = useCallback(() => setVersion((n) => n + 1), []);
+  /* a change here also tells LAN sync, which starts another session with the other devices */
+  const refresh = useCallback(() => {
+    setVersion((n) => n + 1);
+    deps.lan.changed();
+  }, [deps]);
+  /* what a LAN sync session brought: read the database again */
+  useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is how a refresh asks for a new reading
   useEffect(() => {
     if (!ready) return;
@@ -167,6 +174,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const tab = useRef<Tab>("home");
   const up = useCallback(() => shell.go(TAB_PATH[tab.current]), [shell]);
   const toMore = useCallback(() => shell.go("health/more"), [shell]);
+  const toLink = useCallback(() => shell.go("health/link"), [shell]);
   /* WHOOP 授权跳回来那一页遇到库被占着、按了返回：这次带回来的授权用不上了，说一声 */
   const leaveWhoop = useCallback(() => {
     const msg = abandonedText(deps.takeQuery());
@@ -230,6 +238,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub === "share" ||
     sub === "profile" ||
     sub === "sources" ||
+    sub === "sync" ||
     sub.startsWith("sources/");
   if (needsDb && view !== "opening" && view !== "ready") {
     /* 记录、更多照样是底部导航的一页：不放返回，导航在 */
@@ -256,9 +265,11 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       );
   } else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
   else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
-  else if (sub === "link/join") page = <LinkJoin deps={deps} back={toMore} />;
-  else if (sub === "link/give") page = <LinkGive deps={deps} back={toMore} />;
+  else if (sub === "link") page = <LinkHub deps={deps} back={toMore} />;
+  else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} />;
+  else if (sub === "link/give") page = <LinkGive deps={deps} back={toLink} />;
   else if (sub === "link/list") page = <LinkRecords deps={deps} back={toMore} />;
+  else if (sub === "sync") page = <SyncPage deps={deps} back={toMore} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
   else if (sub === "privacy") page = <Privacy back={toMore} />;
   else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;

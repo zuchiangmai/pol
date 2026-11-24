@@ -64,7 +64,9 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
         <p className="h-help">{t("结果加密后在服务器暂存 7 天，只有你能解密。打开健康应用时自动收取")}</p>
       </section>
       {/* The code's UID is the health account's (account-keys.ts): a device linked from this one shows the same code and receives the same results */}
-      <p className="h-note">{t("换手机时，请在旧手机的健康 → 更多 → 连接新设备，新手机就会用同一个身份码")}</p>
+      <p className="h-note">
+        {t("换手机时，在新手机上打开健康 → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码")}
+      </p>
     </div>
   );
 }

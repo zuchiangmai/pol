@@ -77,9 +77,11 @@ describe("health account", () => {
     const ch = base32(u8(16));
     const pk = u8(32, 3);
     const text = linkCode(ch, pk);
-    expect(text).toMatch(/^SBHL1:[A-Z2-7]{26}:[A-Z2-7]{52}$/);
+    expect(text).toMatch(/^ZUHL1:[A-Z2-7]{26}:[A-Z2-7]{52}$/);
     expect(readLinkCode(text)).toEqual({ channel: ch, pk });
     expect(readLinkCode(text.toLowerCase())).toBeNull();
+    /* the old prefix is gone, with no fallback */
+    expect(readLinkCode(text.replace(/^ZUHL1:/, "SBHL1:"))).toBeNull();
     const c = linkCheck(ch, pk, "a".repeat(64));
     expect(c).toMatch(/^\d{4} \d{4}$/);
     expect(linkCheck(ch, pk, "b".repeat(64))).not.toBe(c);

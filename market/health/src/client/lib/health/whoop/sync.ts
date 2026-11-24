@@ -41,6 +41,8 @@ interface Saved {
   lastSync?: number;
   /** refresh token 失效，要重新授权 */
   reauth?: boolean;
+  /** pol: when this device connected (ms); a newer stop from another device disconnects it (lan-sync §8) */
+  connectedAt?: number;
 }
 
 export type WhoopStatus = { state: "none" } | { state: "reauth" } | { state: "connected"; lastSync: number | null };
@@ -65,6 +67,9 @@ export interface Whoop {
   complete(q: URLSearchParams): Promise<{ ok: true } | { ok: false; code: WhoopCode }>;
   sync(o?: { force?: boolean }): Promise<SyncResult>;
   disconnect(): Promise<void>;
+  /** pol: this device's WHOOP connection for LAN sync: null when none; connectedAt absent for one connected before it
+      was kept, or a sign-in still pending */
+  connection(): Promise<{ connectedAt?: number } | null>;
 }
 
 class Stop extends Error {
@@ -269,6 +274,7 @@ export function createWhoop(d: WhoopDeps): Whoop {
           ...t,
           userId: String(uid),
           ...(same && s.lastSync ? { lastSync: s.lastSync } : {}),
+          connectedAt: d.now(),
         };
         await save(next);
         return { ok: true };
@@ -291,6 +297,12 @@ export function createWhoop(d: WhoopDeps): Whoop {
     async disconnect() {
       epoch++;
       await save(null);
+    },
+
+    async connection() {
+      const s = await load();
+      if (!s) return null;
+      return typeof s.connectedAt === "number" ? { connectedAt: s.connectedAt } : {};
     },
   };
   return api;

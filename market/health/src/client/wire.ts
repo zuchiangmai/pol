@@ -10,6 +10,7 @@ import type { DbStatus } from "./db/client.ts";
 import { createHandoff, type TakeState } from "./db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "./deps.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
+import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 
 export interface Sinks {
@@ -18,6 +19,8 @@ export interface Sinks {
   readonly scan: Cell<ScanAsk | null>;
   readonly take: Cell<TakeState>;
   readonly apple: Cell<AppleState>;
+  /** pol: LAN sync's live rows (lib/health/sync/lan.ts) */
+  readonly lan: Cell<LanLive>;
 }
 
 export interface Wired {
@@ -44,6 +47,8 @@ export async function wire(o: {
   mirror(deps.inbox.state, deps.inbox.subscribe, sinks.inbox);
   const handoff = createHandoff({ db: deps.db, channel: deps.channel() });
   mirror(handoff.state, handoff.subscribe, sinks.take);
+  mirror(deps.lan.live, deps.lan.subscribe, sinks.lan);
+  offs.push(deps.runLan());
   return {
     deps,
     take: () => void handoff.take(),

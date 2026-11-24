@@ -177,13 +177,13 @@ export function unbase32(text: string, length: number): Uint8Array | null {
   return acc === 0 ? out : null;
 }
 
-/** The QR a new device shows to be handed an account (protocol 3.5): SBHL1:<channel>:<one-time X25519 public key>. */
-export const LINK_PREFIX = "SBHL1:";
+/** The QR a new device shows to be handed an account (protocol 3.5): ZUHL1:<channel>:<one-time X25519 public key>. */
+export const LINK_PREFIX = "ZUHL1:";
 export function linkCode(channel: string, pk: Uint8Array): string {
   return `${LINK_PREFIX}${channel}:${base32(pk)}`;
 }
 export function readLinkCode(text: string): { channel: string; pk: Uint8Array } | null {
-  const m = /^SBHL1:([A-Z2-7]{26}):([A-Z2-7]{52})$/.exec(text.trim());
+  const m = /^ZUHL1:([A-Z2-7]{26}):([A-Z2-7]{52})$/.exec(text.trim());
   if (!m || !unbase32(m[1] as string, 16)) return null;
   const pk = unbase32(m[2] as string, 32);
   return pk ? { channel: m[1] as string, pk } : null;

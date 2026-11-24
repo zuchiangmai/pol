@@ -12,7 +12,16 @@ import { uuidTimeStrict } from "../src/client/lib/health/db/batches.ts";
 import { rebuildDaily, type Scope } from "../src/client/lib/health/db/daily.ts";
 import { erase } from "../src/client/lib/health/db/erase.ts";
 import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
-import { MAX_SKEW_MS, type MergeReport, mergeAttached, stampSources } from "../src/client/lib/health/db/merge.ts";
+import {
+  definition,
+  exportPlain,
+  MAX_SKEW_MS,
+  type MergeReport,
+  mergeAttached,
+  mergeFrom,
+  setAtOf,
+  upgradeForMerge,
+} from "../src/client/lib/health/db/merge.ts";
 import { addAlias } from "../src/client/lib/health/db/review.ts";
 import { begin, finish, write } from "../src/client/lib/health/db/write.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
@@ -250,8 +259,8 @@ describe("merging two devices, again and again", () => {
     a.h.enterManual({ entries: [entry(70)] });
     merge(b, a);
     a.db.exec("UPDATE source SET priority = 3 WHERE connector = 'manual'");
-    stampSources(a.db, NOW);
-    stampSources(a.db, NOW + 1000);
+    upgradeForMerge(a.db, NOW);
+    upgradeForMerge(a.db, NOW + 1000);
     expect(a.db.all<{ v: string }>("SELECT json_extract(meta, '$.set_at') AS v FROM source WHERE connector = 'manual'")[0]?.v).toBe(
       (BigInt(NOW) << HLC_SHIFT).toString(),
     );
@@ -280,7 +289,7 @@ describe("merging two devices, again and again", () => {
     converge(a, b);
   });
 
-  it("R6: one file under two uids has the smaller uid as its owner whichever arrives first, and goes when the owner is erased", () => {
+  it("R6: one file under two uids has the smaller uid as its owner whichever arrives first, and passes to the other when the owner is erased (R6b)", () => {
     for (const order of ["small first", "large first"]) {
       const a = device("a");
       const b = device("b");
@@ -299,9 +308,14 @@ describe("merging two devices, again and again", () => {
         { uid: large, status: "done", blob: null },
       ]);
       const owner = Number((a.db.all<{ id: number }>("SELECT id FROM import WHERE uid = ?", [small])[0] as { id: number }).id);
-      expect(erase(a.db, owner, { now: NOW }).orphanBlobs).toEqual([SHA("f")]);
+      expect(erase(a.db, owner, { now: NOW }).orphanBlobs).toEqual([]);
       const t = converge(a, b);
-      expect(t.import.map((r) => (JSON.parse(r) as { blob: string | null }).blob)).toEqual([null, null]);
+      expect(t.import.map((r) => JSON.parse(r) as { uid: string; status: string; blob: string | null })).toEqual([
+        { uid: small, status: "erased", blob: null },
+        { uid: large, status: "done", blob: SHA("f") },
+      ]);
+      const heir = Number((a.db.all<{ id: number }>("SELECT id FROM import WHERE uid = ?", [large])[0] as { id: number }).id);
+      expect(erase(a.db, heir, { now: NOW }).orphanBlobs).toEqual([SHA("f")]);
     }
   });
 
@@ -350,6 +364,214 @@ describe("merging two devices, again and again", () => {
     for (const s of [u, u.toUpperCase(), `{${u}}`, `urn:uuid:${u}`, u.replace(/-/g, "")]) expect(uuidTimeStrict(s)).toBe(t);
     for (const s of [`URN:UUID:${u}`, u.replace("-7abc", "-4abc"), `${u}0`, "0190e2a01-234-7abc-8def-0123456789ab"])
       expect(uuidTimeStrict(s)).toBeNull();
+  });
+
+  it("R7b: a manual entry superseded by another device's and then removed there does not come back from a third", () => {
+    const a = device("a");
+    const c = device("c");
+    const d = device("d");
+    a.h.enterManual({ entries: [entry(70)] });
+    merge(c, a);
+    d.h.enterManual({ entries: [entry(71)] });
+    merge(a, d);
+    expect(a.db.all<{ status: string }>("SELECT status FROM import ORDER BY uid").map((r) => r.status)).toEqual(["erased", "done"]);
+    d.h.removeManual({ key: { code: WEIGHT, start_ms: AT } });
+    merge(a, d);
+    merge(a, c);
+    converge(a, c);
+    converge(a, d);
+    for (const x of [a, c, d]) expect(weight(x)).toEqual([]);
+  });
+
+  it("R9: rows of another source under an import are not taken", () => {
+    const a = device("a");
+    const b = device("b");
+    b.h.enterManual({ entries: [entry(70)] });
+    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null, { uid: "zzzz" });
+    finish(b.db, importId, { now: NOW });
+    b.db.exec("UPDATE observation SET import_id = ?", [importId]);
+    merge(a, b);
+    expect(weight(a)).toEqual([]);
+  });
+
+  it("R10: rows outside their import's span, left by an older merge, are covered again once, so the import can be erased", () => {
+    const a = device("a");
+    a.h.enterManual({ entries: [entry(70)] });
+    const id = Number((a.db.all<{ id: number }>("SELECT id FROM import")[0] as { id: number }).id);
+    a.db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify({ span: {} }), id]);
+    expect(() => erase(a.db, id, { now: NOW })).toThrow();
+    a.db.exec("PRAGMA user_version = 1");
+    upgradeForMerge(a.db, NOW);
+    erase(a.db, id, { now: NOW });
+    expect(weight(a)).toEqual([]);
+  });
+
+  it("R11: a pack holding text that is not UTF-8 is refused whole", () => {
+    const a = device("a");
+    const b = device("b");
+    b.h.enterManual({ entries: [entry(70)] });
+    b.db.exec("UPDATE source SET name = CAST(x'ff' AS TEXT) WHERE connector = 'manual'");
+    expect(() => merge(a, b)).toThrow(/backup_db/);
+    expect(a.db.all("SELECT 1 FROM import")).toEqual([]);
+  });
+
+  it("R12: corrections equal in at and value are decided by type, so 5 and 5.0 end the same on both", () => {
+    const a = device("a");
+    const b = device("b");
+    a.h.enterManual({ entries: [entry(70)] });
+    merge(b, a);
+    const at = BigInt(NOW - 1000) << HLC_SHIFT;
+    for (const [d, v] of [
+      [a, "5"],
+      [b, "5.0"],
+    ] as const)
+      d.db.exec(
+        `INSERT INTO correction (metric_id, source_id, start_ms, at, value) SELECT m.id, s.id, ?, ?, ${v} FROM metric m, source s WHERE m.code = ? AND s.connector = 'manual'`,
+        [AT, at, WEIGHT],
+      );
+    const s = converge(a, b);
+    expect(JSON.parse(s.correction[0] as string)).toMatchObject({ t: "real" });
+  });
+
+  it("P5: a uid that isn't plain ASCII is refused, and a blob that isn't a sha arrives as NULL; neither can be made here", () => {
+    const a = device("a");
+    const b = device("b");
+    expect(() => begin(b.db, { connector: "lab", externalId: "x", name: "x" }, "result@1", null, { uid: "a b" })).toThrow(/bad_uid/);
+    for (const uid of ["a b", "é"]) {
+      b.db.exec("INSERT INTO source (connector, external_id, name, priority) VALUES ('lab', 'x', 'x', 100) ON CONFLICT DO NOTHING");
+      b.db.exec(
+        "INSERT INTO import (uid, source_id, parser, status) SELECT ?, id, 'result@1', 'done' FROM source WHERE connector = 'lab'",
+        [uid],
+      );
+    }
+    b.db.exec(
+      "INSERT INTO import (uid, source_id, parser, blob, status) SELECT 'blob-1', id, 'result@1', 'not-a-sha', 'done' FROM source WHERE connector = 'lab'",
+    );
+    expect(merge(a, b).refusedImports).toBe(2);
+    expect(a.db.all("SELECT uid, blob FROM import")).toEqual([{ uid: "blob-1", blob: null }]);
+  });
+
+  it("G5: a set_at that isn't a plain decimal fitting in i64 counts as 0", () => {
+    expect(setAtOf({ set_at: "9223372036854775807" })).toBe(9223372036854775807n);
+    for (const v of ["9223372036854775808", "007", "+5", " 5", "", 5]) expect(setAtOf({ set_at: v })).toBe(0n);
+  });
+
+  it("R6b: a pending review keeps its photo when the import holding it is erased, and both pending take the file", () => {
+    const a = device("a");
+    const b = device("b");
+    const small = "0190e2a0-0000-7000-8000-00000000000a";
+    const large = "0190e2a0-0000-7000-8000-00000000000b";
+    const review = (d: Device, uid: string) =>
+      begin(d.db, { connector: "ocr", externalId: "photo", name: "OCR" }, "ocr", SHA("e"), { uid, review: { candidates: {} } });
+    review(a, small);
+    review(b, large);
+    converge(a, b);
+    const held = (d: Device) => d.db.all<{ uid: string; blob: string | null }>("SELECT uid, blob FROM import ORDER BY uid");
+    expect(held(a)).toEqual([
+      { uid: small, blob: SHA("e") },
+      { uid: large, blob: null },
+    ]);
+    const id = Number((a.db.all<{ id: number }>("SELECT id FROM import WHERE uid = ?", [small])[0] as { id: number }).id);
+    expect(erase(a.db, id, { now: NOW }).orphanBlobs).toEqual([]);
+    converge(a, b);
+    expect(held(b)).toEqual([
+      { uid: small, blob: null },
+      { uid: large, blob: SHA("e") },
+    ]);
+  });
+
+  it("R6c: a running import keeps its file", () => {
+    const a = device("a");
+    const b = device("b");
+    begin(a.db, { connector: "ocr", externalId: "photo", name: "OCR" }, "ocr", SHA("d"), { uid: "0190e2a0-0000-7000-8000-00000000000b" });
+    const { importId } = begin(b.db, { connector: "ocr", externalId: "photo", name: "OCR" }, "ocr", SHA("d"), {
+      uid: "0190e2a0-0000-7000-8000-00000000000a",
+    });
+    finish(b.db, importId, { now: NOW });
+    merge(a, b);
+    expect(a.db.all<{ status: string; blob: string | null }>("SELECT status, blob FROM import ORDER BY uid")).toEqual([
+      { status: "done", blob: null },
+      { status: "running", blob: SHA("d") },
+    ]);
+  });
+
+  it("R6b v6: the file a review brings is its meta.file when that is a sha, else its blob; one that isn't a sha is dropped", () => {
+    const a = device("a");
+    const b = device("b");
+    const pack = [
+      ["0190e2a0-0000-7000-8000-000000000001", SHA("e"), { file: SHA("f") }],
+      ["0190e2a0-0000-7000-8000-000000000002", SHA("d"), null],
+      ["0190e2a0-0000-7000-8000-000000000003", null, { file: "not-a-sha", candidates: {} }],
+    ] as const;
+    b.db.exec("INSERT INTO source (connector, external_id, name, priority) VALUES ('ocr', 'photo', 'OCR', 100)");
+    for (const [uid, blob, meta] of pack)
+      b.db.exec("INSERT INTO import (uid, source_id, parser, blob, status, meta) SELECT ?, id, 'ocr', ?, 'review', ? FROM source", [
+        uid,
+        blob,
+        meta && JSON.stringify(meta),
+      ]);
+    merge(a, b);
+    const files = a.db.all<{ f: string | null }>("SELECT json_extract(meta, '$.file') AS f FROM import ORDER BY uid").map((r) => r.f);
+    expect(files).toEqual([SHA("f"), SHA("d"), null]);
+  });
+
+  it("R13: rows outside 0 to 9999-12-29 are refused by the writers and skipped and counted by a merge", () => {
+    const a = device("a");
+    const b = device("b");
+    const MAX = 253_402_041_600_000;
+    const { importId } = begin(b.db, { connector: "lab", externalId: "scale-1", name: "scale-1" }, "result@1", null);
+    const row = (start_ms: number, end_ms: number | null = null) => ({
+      metric: WEIGHT,
+      start_ms,
+      end_ms,
+      tz_min: TZ,
+      value: 70,
+      unit: "kg",
+    });
+    const w = write(b.db, importId, [row(MAX), row(MAX + 1), row(-1), row(AT, MAX + 1)]);
+    expect([w.written, w.rejected.time]).toEqual([1, 3]);
+    finish(b.db, importId, { now: NOW });
+    /* as an older writer or a crafted pack could hold them */
+    b.db.exec(
+      "INSERT INTO observation (metric_id, start_ms, source_id, tz_min, value, import_id) SELECT metric_id, ?, source_id, tz_min, 71, import_id FROM observation",
+      [MAX + 1],
+    );
+    b.db.exec(
+      "INSERT INTO correction (metric_id, source_id, start_ms, at, value) SELECT metric_id, source_id, ?, 1, 72 FROM observation LIMIT 1",
+      [MAX + 1],
+    );
+    expect(merge(a, b).refusedRows).toBe(2);
+    expect(weight(a)).toEqual([[MAX, 70]]);
+    expect(a.db.all("SELECT 1 FROM correction")).toEqual([]);
+  });
+
+  it("a file whose objects aren't exactly the schema's, or that is damaged, is refused before anything is merged", () => {
+    const b = device("b");
+    b.h.enterManual({ entries: [entry(70)] });
+    const file = (name: string, change?: string) => {
+      const f = join(dirs[0] as string, `${name}.db`);
+      exportPlain(b.db, f);
+      if (change) {
+        const x = freshDb(":memory:");
+        x.exec("ATTACH DATABASE ? AS f", [f]);
+        x.exec(change);
+        x.exec("DETACH DATABASE f");
+      }
+      return f;
+    };
+    const a = device("a");
+    for (const change of [
+      "CREATE VIEW f.extra AS SELECT 1",
+      "CREATE TRIGGER f.t AFTER INSERT ON f.metric BEGIN SELECT 1; END",
+      "ALTER TABLE f.source ADD COLUMN extra TEXT",
+      "DROP INDEX f.import_blob",
+    ])
+      expect(() => mergeFrom(a.db, file(change.slice(7, 20).replace(/\W/g, "_"), change), { now: NOW }), change).toThrow(/backup_db/);
+    expect(weight(a)).toEqual([]);
+    /* an exact copy goes through, and comments or spacing in the definitions don't matter */
+    mergeFrom(a.db, file("same"), { now: NOW });
+    expect(weight(a)).toEqual([[AT, 70]]);
+    expect(definition("CREATE TABLE x (\n  a INTEGER, -- note\n  b TEXT\n)")).toBe("CREATE TABLE x ( a INTEGER, b TEXT )");
   });
 
   it("works with the network down: nothing in a merge leaves the device", () => {

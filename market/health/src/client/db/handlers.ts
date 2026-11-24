@@ -8,7 +8,7 @@ import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
-import { exportPlain, type MergeReport, mergeFrom, stampSources } from "../lib/health/db/merge.ts";
+import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
 import {
   createMetrics,
   ingestOcr,
@@ -20,6 +20,9 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview } from "../lib/health/db/review.ts";
+import type { Cursor } from "../lib/health/db/subset.ts";
+import { type Inventory, inventory, nextAt } from "../lib/health/db/sync.ts";
+import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db/sync-pack.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, write } from "../lib/health/db/write.ts";
 import { AppleFormatError, type AppleRow, createAppleParser } from "../lib/health/import/apple.ts";
 import { entryChunks, listEntries, mainXml, ZipError } from "../lib/health/import/zip.ts";
@@ -131,7 +134,7 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
     pragmas(db);
     seedMetrics(db);
   }
-  stampSources(db, env.now ?? Date.now());
+  upgradeForMerge(db, env.now ?? Date.now());
   return recoverCrashed(db, env);
 }
 
@@ -446,6 +449,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return userMetrics(db);
     },
 
+    /** pol: the next HLC for a setting changed on this device (LAN sync §8), as a decimal string */
+    nextAt(a: { now: number }): { at: string } {
+      return { at: nextAt(db, a.now).toString() };
+    },
+
     /** 这个文件（SHA-256）已经导入过吗：识别前先问，省掉白跑一遍 */
     blobSeen(a: { sha: string }): boolean {
       return db.all("SELECT 1 FROM import WHERE blob = ?", [a.sha]).length > 0;
@@ -556,6 +564,51 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         await files.remove(path);
         exportPlain(db, path);
         return { bytes: await files.read(path) };
+      } finally {
+        await files.remove(path);
+      }
+    },
+
+    /** pol: LAN sync (lan-sync §6): this database's inventory with the synced settings' lines. The web keeps no
+        files yet, so it lacks none (it lists no `b` lines) */
+    syncInventory(a: { settings: string[] }): Inventory {
+      return inventory(db, () => true, a.settings);
+    },
+
+    /** pol: imports done or pending here, for the question before a first sync */
+    syncJoinable(): number {
+      return num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status IN ('done', 'review')")[0] as { n: number }).n);
+    },
+
+    syncImportStatus(a: { uid: string }): string | null {
+      return db.all<{ status: string }>("SELECT status FROM import WHERE uid = ?", [a.uid])[0]?.status ?? null;
+    },
+
+    /** pol: a LAN sync job exported as a plain database's bytes (the page wraps it in a pack) */
+    async syncExport(a: { job: Job; batchRows: number }): Promise<{ bytes: Uint8Array; next: Cursor | null }> {
+      const files = env.files;
+      if (!files) throw new HealthDbError("no_files");
+      await files.prepare?.();
+      const path = files.path("sync-plain.db");
+      try {
+        await files.remove(path);
+        const { next } = exportJob(db, a.job, a.batchRows, path);
+        return { bytes: await files.read(path), next };
+      } finally {
+        await files.remove(path);
+      }
+    },
+
+    /** pol: merges a LAN sync pack's database, its check inside the merge's transaction */
+    async syncMerge(a: { bytes: Uint8Array; check: PackCheck }): Promise<MergeReport> {
+      const files = env.files;
+      if (!files) throw new HealthDbError("no_files");
+      await files.prepare?.();
+      const path = files.path("sync-in.db");
+      try {
+        await files.remove(path);
+        await files.write(path, a.bytes);
+        return mergeFrom(db, path, { now: now(), check: packCheck(a.check) });
       } finally {
         await files.remove(path);
       }

@@ -6,7 +6,7 @@
    - 整数绑定：见 engine.ts 的 numKind。oo1 对 int64 外的整数 Number 会静默取模，这里改成存 REAL；boolean、undefined 抛 TypeError。
    - 读出：INTEGER 在 2^53 以内是 number，超出是 bigint（node:sqlite 此时是抛错），所以大整数列一律读 CAST(… AS TEXT)。
    - tx 用 engine.ts 的 makeTx（最外层 BEGIN IMMEDIATE，内层 SAVEPOINT）。 */
-import { checkBindable, checkInt64, type Db, numKind, type Row, type SqlValue, type Statement, txPair } from "./engine.ts";
+import { checkBindable, checkInt64, type Db, numKind, type Row, type SqlValue, type Statement, txPair, utf8Ok } from "./engine.ts";
 
 /** 本文件用到的 sqlite3 模块的最小形状（取自 @sqlite.org/sqlite-wasm 的 oo1 / capi / wasm）。 */
 export interface WasmStmt {
@@ -22,6 +22,8 @@ export interface WasmRaw {
   exec(sql: string): void;
   prepare(sql: string): WasmStmt;
   close(): void;
+  /** pol: a scalar SQL function; the callback gets the call's context pointer first, then the arguments */
+  createFunction(name: string, fn: (ctx: number, ...args: unknown[]) => unknown, opts: { arity: number; deterministic?: boolean }): WasmRaw;
   /** 打开着的库的指针，给 capi.sqlite3_js_db_export 用 */
   pointer: number;
 }
@@ -87,6 +89,8 @@ export function openWasm(sqlite3: Sqlite3Like, o: WasmOptions = {}): WasmDb {
       throw e;
     }
   }
+
+  raw.createFunction("utf8_ok", (_ctx, b) => utf8Ok(b), { arity: 1, deterministic: true });
 
   const bindOne = (st: WasmStmt, idx: number, v: SqlValue) => {
     checkBindable(v);

@@ -66,6 +66,9 @@ interface ImportMeta {
 
 export const parseMeta = (s: string | null | undefined): ImportMeta => (s ? (JSON.parse(s) as ImportMeta) : {});
 
+/** pol (P5): an import's uid, as every device takes it */
+export const PLAIN_UID = /^[\x21-\x7e]{1,64}$/;
+
 export function sourceId(db: Db, s: SourceSpec): number {
   const priority = s.priority ?? (s.connector === "manual" ? 0 : 100);
   db.exec(
@@ -91,10 +94,16 @@ export function begin(
 ): { importId: number; uid: string } {
   return db.tx(() => {
     if (blobSha && db.all("SELECT 1 FROM import WHERE blob = ?", [blobSha]).length) throw new HealthDbError("blob_dup", blobSha);
-    const sid = sourceId(db, source);
     const uid = opts.uid ?? uuidv7();
+    /* pol (P5): a uid other devices take: 1–64 printable ASCII characters, no space */
+    if (!PLAIN_UID.test(uid)) throw new HealthDbError("bad_uid", uid.slice(0, 80));
+    const sid = sourceId(db, source);
     const status = opts.review ? "review" : "running";
-    const meta = opts.review ? JSON.stringify({ candidates: opts.review.candidates }) : null;
+    /* pol (R6b): the file an import brought stays in meta.file, wherever the blob later goes */
+    const m: Record<string, unknown> = {};
+    if (opts.review) m.candidates = opts.review.candidates;
+    if (blobSha) m.file = blobSha;
+    const meta = Object.keys(m).length ? JSON.stringify(m) : null;
     db.exec("INSERT INTO import (uid, source_id, parser, blob, status, meta) VALUES (?, ?, ?, ?, ?, ?)", [
       uid,
       sid,
@@ -116,10 +125,15 @@ const UPSERT = `INSERT INTO observation (metric_id, start_ms, source_id, end_ms,
 
 const isInt = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n);
 
+/** The latest time a row may have, on every writer and in every merge (merge-fixes R13): 9999-12-29T00:00:00Z, so `to`
+    plus the daily padding stays inside year 9999 for SQLite's strftime and JS Date alike */
+export const MAX_TIME_MS = 253_402_041_600_000;
+const inTime = (n: unknown): n is number => isInt(n) && n >= 0 && n <= MAX_TIME_MS;
+
 /** 校验并换算一行。返回要写的值，或拒收原因。 */
 export function checkRow(m: MetricRow, r: ObsRow): { value: number | string | null } | { reject: RejectReason } {
-  if (!isInt(r.start_ms) || r.start_ms < 0 || !isInt(r.tz_min) || r.tz_min < -840 || r.tz_min > 840) return { reject: "time" };
-  if (r.end_ms != null && (!isInt(r.end_ms) || r.end_ms < r.start_ms)) return { reject: "time" };
+  if (!inTime(r.start_ms) || !isInt(r.tz_min) || r.tz_min < -840 || r.tz_min > 840) return { reject: "time" };
+  if (r.end_ms != null && (!inTime(r.end_ms) || r.end_ms < r.start_ms)) return { reject: "time" };
   switch (m.agg) {
     case "interval" /* 只有时段，没有数值 */:
       if (r.end_ms == null || r.end_ms <= r.start_ms) return { reject: "time" };

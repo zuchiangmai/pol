@@ -1,6 +1,6 @@
 {
  "name": "03-r2-remote-null-blob",
- "about": "R2 + R6: b confirmed the review but holds no file (NULL); a's file stays, and b takes it in the second round (done/done, a NULL never clears a file).",
+ "about": "R2 + R6: b confirmed the review but holds no file (NULL); a's file stays, and b takes it in the second round (done/done, a NULL never clears a file). Every import that brought the file records it in meta.file (data after upgrade 2).",
  "a": {
   "sources": [
    {
@@ -16,7 +16,8 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "review",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ]
  },
@@ -34,7 +35,8 @@
     "uid": "019a0000-0000-7000-8000-000000000003",
     "connector": "ocr",
     "external_id": "photo",
-    "status": "done"
+    "status": "done",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ],
   "obs": [
@@ -67,7 +69,8 @@
     "connector": "ocr",
     "external_id": "photo",
     "status": "done",
-    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "blob": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    }
   ],
   "obs": [

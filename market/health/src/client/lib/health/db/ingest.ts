@@ -10,7 +10,7 @@
    房间指标现在也都不在目录里（P22），所以 room: 的整份会先进待审。 */
 import { allowedUnits } from "../metrics/units.ts";
 import type { Db } from "./engine.ts";
-import { begin, checkRow, finish, HealthDbError, type ObsRow, type RejectReason, write } from "./write.ts";
+import { begin, checkRow, finish, HealthDbError, type ObsRow, PLAIN_UID, type RejectReason, write } from "./write.ts";
 
 export interface ResultLine {
   code: string;
@@ -43,7 +43,7 @@ export interface ResultCandidates {
 export function ingestResult(db: Db, doc: Record<string, unknown>, opts: { now?: number } = {}): IngestOutcome {
   const id = doc.id;
   const m = typeof doc.src === "string" ? SRC.exec(doc.src) : null;
-  if (typeof id !== "string" || !id || id.length > 64 || !m) throw new HealthDbError("bad_result", "id or src");
+  if (typeof id !== "string" || !PLAIN_UID.test(id) || !m) throw new HealthDbError("bad_result", "id or src");
   const at = doc.at;
   /* tz 不写按 0（协议没要求一定写）；写了就要是 ±840 内的整数 */
   const tz = doc.tz === undefined ? 0 : doc.tz;

@@ -2,7 +2,7 @@
 // crates/health-core/tests/merge_fixtures.rs and this one follows it). Each case builds two databases from rows given
 // by identity, exchanges plain copies for `rounds` rounds (a ← b and b ← a from copies taken before either merge),
 // requires a to equal `expect` and b to equal `expect_b` or `expect`, checks daily against a full rebuild, and merges
-// once more without change.
+// once more both ways without change.
 
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,6 +28,9 @@ interface Rows {
     external_id: string;
     status: string;
     blob?: string | null;
+    /** meta.file (R6b), always compared */
+    file?: string | null;
+    /** built as given when present, else from the rows; compared only with check_spans */
     span?: Record<string, [number, number]>;
   }[];
   obs?: {
@@ -93,13 +96,16 @@ function build(db: NodeDb, rows: Rows): void {
   }
   for (const i of rows.imports ?? []) {
     const span: Record<string, [number, number]> = {};
-    for (const o of (rows.obs ?? []).filter((o) => o.uid === i.uid)) {
-      const k = String(metricId(db, o.code));
-      const c = span[k];
-      span[k] = c ? [Math.min(c[0], o.start_ms), Math.max(c[1], o.start_ms)] : [o.start_ms, o.start_ms];
-    }
-    const meta =
-      i.status === "erased" ? null : i.status === "review" ? JSON.stringify({ candidates: { items: [] } }) : JSON.stringify({ span });
+    if (i.span) for (const [code, v] of Object.entries(i.span)) span[String(metricId(db, code))] = v;
+    else
+      for (const o of (rows.obs ?? []).filter((o) => o.uid === i.uid)) {
+        const k = String(metricId(db, o.code));
+        const c = span[k];
+        span[k] = c ? [Math.min(c[0], o.start_ms), Math.max(c[1], o.start_ms)] : [o.start_ms, o.start_ms];
+      }
+    const m: Record<string, unknown> = i.status === "review" ? { candidates: { items: [] } } : { span };
+    if (i.file) m.file = i.file;
+    const meta = i.status === "erased" ? null : JSON.stringify(m);
     db.exec("INSERT INTO import (uid, source_id, parser, blob, status, meta) VALUES (?, ?, 'fixture', ?, ?, ?)", [
       i.uid,
       sourceId(db, i.connector, i.external_id),
@@ -175,6 +181,7 @@ function canonical(r: Rows, spans: boolean) {
         external_id: i.external_id,
         status: i.status,
         blob: i.blob ?? null,
+        file: i.file ?? null,
         ...(spans && i.status === "done" ? { span: i.span ?? {} } : {}),
       }))
       .sort(by("uid")),
@@ -206,13 +213,15 @@ function dump(db: NodeDb, spans: boolean) {
     imports: all(
       "SELECT i.uid, s.connector, s.external_id, i.status, i.blob, i.meta FROM import i JOIN source s ON s.id = i.source_id WHERE i.status IN ('done', 'review', 'erased')",
     ).map((i) => {
-      const span = i.meta ? ((JSON.parse(String(i.meta)) as { span?: Record<string, [number, number]> }).span ?? {}) : {};
+      const m = i.meta ? (JSON.parse(String(i.meta)) as { span?: Record<string, [number, number]>; file?: unknown }) : {};
+      const span = m.span ?? {};
       return {
         uid: String(i.uid),
         connector: String(i.connector),
         external_id: String(i.external_id),
         status: String(i.status),
         blob: (i.blob as string | null) ?? null,
+        ...(typeof m.file === "string" ? { file: m.file } : {}),
         span: Object.fromEntries(Object.entries(span).map(([k, v]) => [codeOf(k), v])),
       };
     }),
@@ -311,8 +320,12 @@ describe("merge cases shared with the desktop app", () => {
           rebuildAllDaily(d, { now: NOW });
           expect(dailyRows(d), "daily against a full rebuild").toEqual(before);
         }
-        mergeFile(a, plainCopy(b));
-        expect(dump(a, spans), "merging again").toEqual(want);
+        const a1 = plainCopy(a);
+        const b1 = plainCopy(b);
+        mergeFile(a, b1);
+        mergeFile(b, a1);
+        expect(dump(a, spans), "merging again a ← b").toEqual(want);
+        expect(dump(b, spans), "merging again b ← a").toEqual(c.expect_b ? canonical(c.expect_b, spans) : want);
       } finally {
         a.close();
         b.close();

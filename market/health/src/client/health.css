@@ -136,6 +136,13 @@
   .h-link-rec p { margin: 0; }
   .h-link-rec-t { font-size: 15px; color: var(--h-ink); }
   .h-link-rec-t .h-m { display: inline; margin-inline-start: 6px; }
+  /* 局域网同步（sync-page.tsx）：开关一行，每台设备一行，问的时候带两个按钮 */
+  .h-sync-on { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; font-size: 15px; color: var(--h-ink); }
+  .h-sync-peer { padding: 12px 18px; display: flex; flex-direction: column; gap: 4px; }
+  .h-sync-peer p { margin: 0; }
+  .h-sync-name { font-size: 15px; color: var(--h-ink); overflow-wrap: anywhere; }
+  .h-sync-ask { display: flex; flex-direction: column; gap: 8px; padding: 8px 18px; }
+  .h-sync-ask p { margin: 0; font-size: 14px; color: var(--h-ink); }
   .h-lic-texts pre { margin: 0; padding: 0 18px 16px; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--h-muted); }
   /* 手动填写：还没搜时的常用指标，一排可换行的小按钮 */
   .h-common { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }

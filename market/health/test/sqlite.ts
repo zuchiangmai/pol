@@ -1,5 +1,5 @@
 /* 测试用：node:sqlite 实作的 Db。整数一律绑成 bigint（和 wasm 一样存成 INTEGER，而不是 REAL）。 */
-import { checkBindable, checkInt64, type Db, numKind, type SqlValue, txPair } from "../src/client/lib/health/db/engine.ts";
+import { checkBindable, checkInt64, type Db, numKind, type SqlValue, txPair, utf8Ok } from "../src/client/lib/health/db/engine.ts";
 import { createSchema } from "../src/client/lib/health/db/open.ts";
 
 // pol: taken from Node itself, so that a view test run in happy-dom can use it (Vite will not bundle node:sqlite).
@@ -21,6 +21,7 @@ export interface NodeDb extends Db {
 
 export function nodeDb(file = ":memory:"): NodeDb {
   const raw = new DatabaseSync(file);
+  raw.function("utf8_ok", { deterministic: true }, (b) => utf8Ok(b));
   const exec = (sql: string, params?: readonly SqlValue[]) => {
     if (params?.length) raw.prepare(sql).run(...bind(params));
     else raw.exec(sql);

@@ -42,8 +42,8 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     history.replaceState(history.state, "", u.pathname + u.search + u.hash);
   }, []);
   const live: Live = useMemo(
-    () => ({ useDb: p.useDb, useInbox: p.useInbox, useScan: p.useScan, useTake: p.useTake, useApple: p.useApple }),
-    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple],
+    () => ({ useDb: p.useDb, useInbox: p.useInbox, useScan: p.useScan, useTake: p.useTake, useApple: p.useApple, useLan: p.useLan }),
+    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan],
   );
   let body: ReactNode;
   if (wiring.k === "ready")

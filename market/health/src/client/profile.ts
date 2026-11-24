@@ -1,7 +1,8 @@
 /* 个人资料（「更多 → 个人资料 → 编辑」进「个人档案」，用户 2026-11-18 定）：出生年月、性别，os.box 封好存在本机草稿区，不联网。
    种族也存在这里，但只在 seca 自助检测页问（不在个人档案里显示）。seca 登记要这三样（seca-self-flow.ts）：都有就不再问；
    改了任何一样，让 seca 下次重新登记（changed 回调），免得设备那边还按旧的资料算。身高、体重不放这里：取库里最新的一条，见 personal.tsx。 */
-import { ETHNICITIES, type Ethnicity } from "./seca-self-flow.ts";
+import type { ProfileSetting, Stamp } from "./lib/health/db/sync.ts";
+import { BIRTH, ETHNICITIES, type Ethnicity } from "./lib/health/profile-values.ts";
 
 export interface Profile {
   /** YYYY-MM */
@@ -14,10 +15,14 @@ export interface ProfileStore {
   get(): Promise<Profile>;
   /** 合并进现有的；格式不对抛错 */
   set(patch: Profile): Promise<void>;
+  /** pol: the profile as LAN sync sends it (lan-sync §8), with its stamp; one set before sync existed travels at
+      set_at "0" and set_by "". Undefined when nothing was ever set */
+  synced(): Promise<ProfileSetting | undefined>;
+  /** pol: takes the profile another device set later (sync's applySettings decided), whole, with its stamp */
+  take(p: ProfileSetting): Promise<void>;
 }
 
 const K = "profile";
-const BIRTH = /^(19|20)\d{2}-(0[1-9]|1[0-2])$/;
 
 export const isComplete = (p: Profile): p is Required<Profile> => !!p.birth && !!p.gender && !!p.ethnicity;
 
@@ -34,21 +39,28 @@ export function createProfile(d: {
   box: { seal(v: unknown): Promise<unknown>; open(b: unknown): Promise<unknown> };
   /** 资料真的变了：让 seca 重新登记 */
   changed(): void | Promise<void>;
+  /** pol: the stamp for an edit made here (LAN sync's last writer wins); without it edits stay unstamped */
+  stamp?: () => Promise<Stamp>;
 }): ProfileStore {
-  const get = async (): Promise<Profile> => {
+  const read = async (): Promise<{ p: Profile; stamp: Stamp | null } | null> => {
     const raw = await d.scratch.get(K);
-    if (raw == null) return {};
+    if (raw == null) return null;
     try {
-      const v = (await d.box.open(raw)) as Profile;
+      const v = (await d.box.open(raw)) as Profile & Partial<Stamp>;
       return {
-        ...(typeof v.birth === "string" && BIRTH.test(v.birth) ? { birth: v.birth } : {}),
-        ...(v.gender === "Male" || v.gender === "Female" ? { gender: v.gender } : {}),
-        ...(ETHNICITIES.includes(v.ethnicity as Ethnicity) ? { ethnicity: v.ethnicity } : {}),
+        p: {
+          ...(typeof v.birth === "string" && BIRTH.test(v.birth) ? { birth: v.birth } : {}),
+          ...(v.gender === "Male" || v.gender === "Female" ? { gender: v.gender } : {}),
+          ...(ETHNICITIES.includes(v.ethnicity as Ethnicity) ? { ethnicity: v.ethnicity } : {}),
+        },
+        stamp: typeof v.set_at === "string" && typeof v.set_by === "string" ? { set_at: v.set_at, set_by: v.set_by } : null,
       };
     } catch {
-      return {};
+      return null;
     }
   };
+  const get = async (): Promise<Profile> => (await read())?.p ?? {};
+  const same = (a: Profile, b: Profile) => a.birth === b.birth && a.gender === b.gender && a.ethnicity === b.ethnicity;
   /* 一个接一个写：连点几下时，每次都读旧值合并再写，同时进行的会互相盖掉 */
   let chain: Promise<unknown> = Promise.resolve();
   const apply = async (patch: Profile): Promise<void> => {
@@ -57,14 +69,35 @@ export function createProfile(d: {
     if (patch.ethnicity !== undefined && !ETHNICITIES.includes(patch.ethnicity)) throw new Error("ethnicity");
     const old = await get();
     const next = { ...old, ...patch };
-    if (next.birth === old.birth && next.gender === old.gender && next.ethnicity === old.ethnicity) return;
-    await d.scratch.set(K, await d.box.seal(next));
+    if (same(next, old)) return;
+    const stamp = d.stamp ? await d.stamp() : null;
+    await d.scratch.set(K, await d.box.seal({ ...next, ...stamp }));
     await d.changed();
+  };
+  const take = async (p: ProfileSetting): Promise<void> => {
+    const old = await get();
+    const next: Profile = {
+      ...(p.birth !== undefined ? { birth: p.birth } : {}),
+      ...(p.gender === "Male" || p.gender === "Female" ? { gender: p.gender } : {}),
+      ...(p.ethnicity !== undefined ? { ethnicity: p.ethnicity as Ethnicity } : {}),
+    };
+    await d.scratch.set(K, await d.box.seal({ ...next, set_at: p.set_at, set_by: p.set_by }));
+    if (!same(next, old)) await d.changed();
   };
   return {
     get,
     set(patch) {
       const run = chain.then(() => apply(patch));
+      chain = run.catch(() => {});
+      return run;
+    },
+    async synced() {
+      const r = await read();
+      if (!r) return undefined;
+      return { ...(r.stamp ?? { set_at: "0", set_by: "" }), ...r.p };
+    },
+    take(p) {
+      const run = chain.then(() => take(p));
       chain = run.catch(() => {});
       return run;
     },

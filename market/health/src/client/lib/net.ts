@@ -15,6 +15,9 @@
 //   relay, carrying the person's own WHOOP client id, secret and tokens.
 // - GET /h/1/models/<sha256> (ocr/models.ts): the lab-report reader's model
 //   files (public, checked by hash).
+// - POST /h/1/lan/<rid>, GET /h/1/lan/<rid> (sync/browser.ts): LAN sync's
+//   signalling relay, unauthenticated: sealed offers and answers between the
+//   person's own devices under a rid the backend can't tie to an account.
 // The POSTs are signed envelopes (api.detach); none carries a health value
 // except the seca profile (birth month, sex, ethnicity), which the scan needs.
 

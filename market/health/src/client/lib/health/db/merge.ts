@@ -18,7 +18,7 @@ import type { Db } from "./engine.ts";
 import { erase, referenced } from "./erase.ts";
 import { HLC_SHIFT } from "./hlc.ts";
 import { SCHEMA_SQL } from "./open.ts";
-import { parseMeta } from "./write.ts";
+import { HealthDbError, MAX_TIME_MS, PLAIN_UID, parseMeta } from "./write.ts";
 
 const NAME = /^[a-z][a-z0-9_]*$/;
 
@@ -26,6 +26,18 @@ const NAME = /^[a-z][a-z0-9_]*$/;
 export const MAX_SKEW_MS = 86_400_000;
 const NEXT_ID = "(SELECT coalesce(max(id), 0) + 1 FROM import)";
 const SHA = /^[0-9a-f]{64}$/;
+/** R13: a pack row's times within the writers' bound (write.ts MAX_TIME_MS) */
+const IN_TIME = `o.start_ms BETWEEN 0 AND ${MAX_TIME_MS} AND (o.end_ms IS NULL OR o.end_ms BETWEEN 0 AND ${MAX_TIME_MS})`;
+
+/** A remote import's meta as it may arrive (R6b v6): meta.file if a sha, else the blob if a sha, else none */
+function withFile(meta: string | null, blob: string | null): string | null {
+  const m = metaObj(meta);
+  const had = "file" in m;
+  if (had && !(typeof m.file === "string" && SHA.test(m.file))) delete m.file;
+  if (!("file" in m) && blob !== null) m.file = blob;
+  if (!had && !("file" in m)) return meta;
+  return Object.keys(m).length ? JSON.stringify(m) : null;
+}
 
 const utf8 = new TextEncoder();
 /** Strings in UTF-8 byte order, as SQLite's BINARY collation and Rust compare them */
@@ -56,13 +68,16 @@ const OBSERVATION_WINS = `${U_NEW} > ${U_OLD}
 /** Connector defaults for a source's priority, shared with the desktop (R3) */
 export const defaultPriority = (connector: string): number => (connector === "manual" ? 0 : connector === "derived" ? 1000 : 100);
 
-/** meta.set_at of a source: an HLC as a decimal string, 0 when absent or not one */
+const I64_MAX = (1n << 63n) - 1n;
+/** meta.set_at of a source: an HLC as a decimal string that fits in i64 (G5); 0 when absent or anything else */
 export function setAtOf(meta: Record<string, unknown>): bigint {
   const v = meta.set_at;
-  return typeof v === "string" && /^(0|[1-9]\d{0,18})$/.test(v) ? BigInt(v) : 0n;
+  if (typeof v !== "string" || !/^(0|[1-9][0-9]*)$/.test(v) || v.length > 19) return 0n;
+  const n = BigInt(v);
+  return n <= I64_MAX ? n : 0n;
 }
 const setByOf = (meta: Record<string, unknown>): string => (typeof meta.set_by === "string" ? meta.set_by : "");
-const metaObj = (s: string | null): Record<string, unknown> => {
+export const metaObj = (s: string | null): Record<string, unknown> => {
   try {
     const v = s ? (JSON.parse(s) as unknown) : null;
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -72,23 +87,77 @@ const metaObj = (s: string | null): Record<string, unknown> => {
 };
 
 /**
- * R3 upgrade, once per database (PRAGMA user_version 0 → 1): a source whose priority is not its connector's default
- * and carries no set_at gets set_at = now, so a choice made before sync is not reverted by another device's default.
+ * One-time upgrades for merging, each once per database (PRAGMA user_version):
+ * 1. R3: a source whose priority is not its connector's default and carries no set_at gets set_at = now, so a choice
+ *    made before sync is not reverted by another device's default.
+ * 2. R6b: an import holding a file and no meta.file gets meta.file = its blob. R10: every import's span covers the rows
+ *    it holds (rows outside it, left by an older merge, made erase fail).
  */
-export function stampSources(db: Db, now: number): void {
+export function upgradeForMerge(db: Db, now: number): void {
   db.tx(() => {
     const v = Number((db.all<{ user_version: number }>("PRAGMA user_version")[0] as { user_version: number }).user_version);
-    if (v >= 1) return;
-    const at = (BigInt(Math.floor(now)) << HLC_SHIFT).toString();
-    for (const s of db.all<{ id: number; connector: string; priority: number; meta: string | null }>(
-      "SELECT id, connector, priority, meta FROM source",
-    )) {
-      const m = metaObj(s.meta);
-      if (Number(s.priority) === defaultPriority(s.connector) || setAtOf(m) !== 0n) continue;
-      db.exec("UPDATE source SET meta = ? WHERE id = ?", [JSON.stringify({ ...m, set_at: at, set_by: setByOf(m) }), s.id]);
+    if (v < 1) {
+      const at = (BigInt(Math.floor(now)) << HLC_SHIFT).toString();
+      for (const s of db.all<{ id: number; connector: string; priority: number; meta: string | null }>(
+        "SELECT id, connector, priority, meta FROM source",
+      )) {
+        const m = metaObj(s.meta);
+        if (Number(s.priority) === defaultPriority(s.connector) || setAtOf(m) !== 0n) continue;
+        db.exec("UPDATE source SET meta = ? WHERE id = ?", [JSON.stringify({ ...m, set_at: at, set_by: setByOf(m) }), s.id]);
+      }
     }
-    db.exec("PRAGMA user_version = 1");
+    if (v < 2) {
+      for (const i of db.all<{ id: number; blob: string; meta: string | null }>(
+        "SELECT id, blob, meta FROM import WHERE blob IS NOT NULL",
+      )) {
+        const m = metaObj(i.meta);
+        if (typeof m.file === "string") continue;
+        db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify({ ...m, file: i.blob }), i.id]);
+      }
+      const held = new Map<number, Span>();
+      for (const r of db.all<{ import_id: number; metric_id: number; a: number; b: number }>(
+        "SELECT import_id, metric_id, min(start_ms) AS a, max(start_ms) AS b FROM observation GROUP BY 1, 2",
+      )) {
+        const id = Number(r.import_id);
+        const span = held.get(id) ?? {};
+        span[String(Number(r.metric_id))] = [Number(r.a), Number(r.b)];
+        held.set(id, span);
+      }
+      for (const [id, rows] of held) {
+        const meta = db.all<{ meta: string | null }>("SELECT meta FROM import WHERE id = ?", [id])[0]?.meta ?? null;
+        const m = metaObj(meta);
+        const span = widen((m.span ?? {}) as Span, rows);
+        if (span) db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify({ ...m, span }), id]);
+      }
+    }
+    if (v < 2) db.exec("PRAGMA user_version = 2");
   });
+}
+
+/** `span` widened to cover `rows`; null when it already does */
+function widen(span: Span, rows: Span): Span | null {
+  const out: Span = { ...span };
+  let changed = false;
+  for (const [k, [a, b]] of Object.entries(rows)) {
+    const c = out[k];
+    const next: [number, number] = c ? [Math.min(c[0], a), Math.max(c[1], b)] : [a, b];
+    if (!c || next[0] !== c[0] || next[1] !== c[1]) {
+      out[k] = next;
+      changed = true;
+    }
+  }
+  return changed ? out : null;
+}
+
+/** R11: every text value in the attached pack is valid UTF-8, or the whole pack is refused (before any transaction) */
+function checkUtf8(db: Db, P: string): void {
+  for (const t of ["metric", "metric_alias", "source", "import", "observation", "correction", "genotype", "report_text"]) {
+    const cols = db.all<{ name: string }>(`PRAGMA ${P}.table_info("${t}")`).map((c) => String(c.name));
+    if (!cols.length) continue;
+    const bad = cols.map((c) => `(typeof("${c}") = 'text' AND NOT utf8_ok(CAST("${c}" AS BLOB)))`).join(" OR ");
+    if (db.all(`SELECT 1 FROM ${P}."${t}" WHERE ${bad} LIMIT 1`).length)
+      throw new HealthDbError("backup_db", `${t}: text that is not UTF-8`);
+  }
 }
 
 export interface MergeReport {
@@ -112,20 +181,22 @@ export interface MergeReport {
   refusedCorrections: number;
   /** pol: reviews still pending here that the other side has confirmed, now confirmed here too (R2) */
   confirmedReviews: number;
+  /** Rows and corrections skipped for a time outside 0..=MAX_TIME_MS (R13) */
+  refusedRows: number;
 }
 
 const TABLES = ["metric", "metric_alias", "source", "import", "observation", "correction", "genotype"] as const;
 
+/** The schema's statements with every object created in schema `plain` */
+export const plainSchema = (): string =>
+  SCHEMA_SQL.replace(/^PRAGMA .*$/gm, "").replace(/^CREATE (UNIQUE INDEX|INDEX|TABLE|VIEW|VIRTUAL TABLE) (\w+)/gm, "CREATE $1 plain.$2");
+
 /** 把本库导出成一份明文库文件（走 ATTACH … KEY ''，加密库上也一样）。不能在事务里调用。 */
 export function exportPlain(db: Db, path: string): void {
-  const stmts = SCHEMA_SQL.replace(/^PRAGMA .*$/gm, "").replace(
-    /^CREATE (UNIQUE INDEX|INDEX|TABLE|VIEW|VIRTUAL TABLE) (\w+)/gm,
-    "CREATE $1 plain.$2",
-  );
   db.exec("ATTACH DATABASE ? AS plain KEY ''", [path]);
   try {
     db.tx(() => {
-      db.exec(stmts);
+      db.exec(plainSchema());
       for (const t of TABLES) db.exec(`INSERT INTO plain."${t}" SELECT * FROM main."${t}"`);
       db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text");
     });
@@ -134,19 +205,64 @@ export function exportPlain(db: Db, path: string): void {
   }
 }
 
-/** 把一个明文库文件合并进来：ATTACH、合并、DETACH。不能在事务里调用。 */
-export function mergeFrom(db: Db, path: string, opts: { now?: number } = {}): MergeReport {
+/** 把一个明文库文件合并进来：ATTACH、合并、DETACH。不能在事务里调用。
+    pol: the file is untrusted (a backup, a sync pack), so it is checked first, as the desktop's merge_from_checked:
+    attached with trusted_schema off, quick_check passes, and its objects are exactly the schema's (by type, name
+    and definition, comments and whitespace aside), else backup_db */
+export function mergeFrom(db: Db, path: string, opts: MergeOptions = {}): MergeReport {
+  db.exec("PRAGMA trusted_schema = OFF");
   db.exec("ATTACH DATABASE ? AS plain KEY ''", [path]);
   try {
+    const ok = db.all<{ quick_check: string }>("PRAGMA plain.quick_check");
+    if (ok.length !== 1 || ok[0]?.quick_check !== "ok" || objectsOf(db, "plain") !== expectedObjects(db))
+      throw new HealthDbError("backup_db", "not a health database");
     return mergeAttached(db, "plain", opts);
   } finally {
     db.exec("DETACH DATABASE plain");
   }
 }
 
+/** SQL without `--` comments, with whitespace collapsed (the schema has no `--` inside string literals) */
+export const definition = (sql: string): string =>
+  sql
+    .split("\n")
+    .map((l) => l.split("--")[0] ?? "")
+    .join(" ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ");
+
+/** (type, name, definition) of every object in a schema, sorted, as one string to compare */
+function objectsOf(db: Db, schema: string): string {
+  return JSON.stringify(
+    db
+      .all<{ type: string; name: string; sql: string | null }>(`SELECT type, name, sql FROM ${schema}.sqlite_schema`)
+      .map((o) => [o.type, o.name, o.sql === null ? null : definition(o.sql)])
+      .sort((a, b) => byteCmp(JSON.stringify(a), JSON.stringify(b))),
+  );
+}
+
+/** The objects a database made from the schema has: the schema run once into an empty in-memory database */
+function expectedObjects(db: Db): string {
+  db.exec("ATTACH DATABASE ':memory:' AS expect KEY ''");
+  try {
+    db.exec(plainSchema().replace(/^CREATE (UNIQUE INDEX|INDEX|TABLE|VIEW|VIRTUAL TABLE) plain\./gm, "CREATE $1 expect."));
+    return objectsOf(db, "expect");
+  } finally {
+    db.exec("DETACH DATABASE expect");
+  }
+}
+
 type Span = Record<string, [number, number]>;
 
-export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } = {}): MergeReport {
+export interface MergeOptions {
+  now?: number;
+  /** pol: run inside the merge's transaction before anything is merged (LAN sync's pack check); a throw leaves
+      nothing merged */
+  check?: (db: Db, schema: string) => void;
+}
+
+export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {}): MergeReport {
   if (!NAME.test(schema)) throw new RangeError("schema");
   const P = schema;
   const rep: MergeReport = {
@@ -161,10 +277,13 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
     refusedImports: 0,
     refusedCorrections: 0,
     confirmedReviews: 0,
+    refusedRows: 0,
   };
   const now = opts.now ?? Date.now();
   const maxAt = (BigInt(Math.floor(now + MAX_SKEW_MS)) << HLC_SHIFT).toString();
+  checkUtf8(db, P);
   return db.tx(() => {
+    opts.check?.(db, P);
     db.exec("CREATE TEMP TABLE merge_metric (p INTEGER PRIMARY KEY, l INTEGER NOT NULL)");
     db.exec("CREATE TEMP TABLE merge_source (p INTEGER PRIMARY KEY, l INTEGER NOT NULL)");
     db.exec("CREATE TEMP TABLE merge_import (p INTEGER PRIMARY KEY, l INTEGER NOT NULL)");
@@ -275,6 +394,8 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
        Taken: a uid known here; else a UUIDv7 not from the future, written hyphenated in lower case; else, on a lab,
        staff or room source, any uid (signed results are ingested under their own id) */
     const plausible = (uid: string, sourceId: number): boolean => {
+      /* P5 first, so a bad uid already stored here can't pass either */
+      if (!PLAIN_UID.test(uid)) return false;
       if (known(uid)) return true;
       const t = uuidTimeStrict(uid);
       if (t !== null) return t <= now + MAX_SKEW_MS && uid.length === 36 && uid === uid.toLowerCase();
@@ -284,9 +405,13 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
     /* R6: a file has one owner, the non-erased import with the smallest uid among those that brought it. True when
        `uid` may hold `blob` (another holder with a larger uid lets it go first, for the unique index) */
     const claim = (blob: string, uid: string, self: number | null): boolean => {
-      const h = db.all<{ id: number; uid: string }>("SELECT id, uid FROM import WHERE blob = ? AND id IS NOT ?", [blob, self])[0];
+      const h = db.all<{ id: number; uid: string; status: string }>("SELECT id, uid, status FROM import WHERE blob = ? AND id IS NOT ?", [
+        blob,
+        self,
+      ])[0];
       if (!h) return true;
-      if (byteCmp(uid, h.uid) >= 0) return false;
+      /* R6c: a running import keeps its file while it is written */
+      if (h.status === "running" || byteCmp(uid, h.uid) >= 0) return false;
       db.exec("UPDATE import SET blob = NULL WHERE id = ?", [h.id]);
       return true;
     };
@@ -299,6 +424,11 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
       status: string;
       meta: string | null;
     }>(`SELECT id, uid, source_id, parser, blob, status, meta FROM ${P}.import WHERE status IN ('done', 'erased', 'review') ORDER BY id`)) {
+      /* P5: a blob that isn't a sha arrives as NULL */
+      if (i.blob !== null && !SHA.test(i.blob)) i.blob = null;
+      /* R6b (v6), one place for every path: the file the import brought is its meta.file when that is a sha, else its
+         blob (packs from before R6b carry none); a meta.file that isn't a sha is dropped from what is copied */
+      if (i.status !== "erased") i.meta = withFile(i.meta, i.blob);
       const sourceId = mapSource.get(num(i.source_id));
       if (sourceId === undefined) continue;
       if (!plausible(i.uid, sourceId)) {
@@ -368,6 +498,9 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
           rep.neededBlobs.push(blob);
         }
         const t = translate(i.meta);
+        /* R6b: the other side's meta, keeping this side's meta.file when that one has none */
+        const lf = metaObj(local.meta).file;
+        if (typeof t.meta.file !== "string" && typeof lf === "string") t.meta.file = lf;
         db.exec(
           `UPDATE import SET status = 'done', parser = ?, blob = NULL, meta = ?, id = (SELECT max(id) + 1 FROM import) WHERE id = ?`,
           [i.parser, JSON.stringify(t.meta), local.id],
@@ -389,6 +522,9 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
           cur[k] = c ? [Math.min(c[0], a), Math.max(c[1], b)] : [a, b];
         }
         lm.span = cur;
+        /* R6b: meta.file from the other side when this one has none */
+        const rf = metaObj(i.meta).file;
+        if (typeof lm.file !== "string" && typeof rf === "string") lm.file = rf;
         db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify(lm), local.id]);
         touched.push({ localId: num(local.id), sourceId: num(local.source_id), span: t.span });
         /* R6: the file there and not here: this import takes it, unless an import with a smaller uid holds it */
@@ -397,11 +533,49 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
           rep.neededBlobs.push(i.blob);
         }
         doneBoth.push(num(local.id));
+      } else if (local.status === "review" && i.status === "review") {
+        /* R6b: both pending: meta.file from the other side when this one has none, and its file under R6 */
+        const lm = metaObj(local.meta);
+        const rf = metaObj(i.meta).file;
+        if (typeof lm.file !== "string" && typeof rf === "string") {
+          lm.file = rf;
+          db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify(lm), local.id]);
+        }
+        if (i.blob && !local.blob && claim(i.blob, i.uid, num(local.id))) {
+          db.exec("UPDATE import SET blob = ? WHERE id = ?", [i.blob, local.id]);
+          rep.neededBlobs.push(i.blob);
+        }
       }
-      /* 本地已 erased：保持（墓碑总是胜）；本地 running / failed、两边都是 review：不碰 */
+      /* 本地已 erased：保持（墓碑总是胜）；本地 running / failed：不碰 */
     }
 
-    /* 4. 观测：翻译 id，uid 大者胜；同一个导入两边的行按值定（R1，只在合并里；本地写入仍是 >=） */
+    /* R7b: the manual imports here that hold a point the other side brings; one left with no rows below is erased */
+    const displaced = db
+      .all<{ id: number }>(
+        `SELECT DISTINCT l.import_id AS id
+           FROM ${P}.observation o
+           JOIN merge_metric mm ON mm.p = o.metric_id
+           JOIN merge_source ms ON ms.p = o.source_id
+           JOIN merge_import mi ON mi.p = o.import_id
+           JOIN source s ON s.id = ms.l AND s.connector = 'manual' AND s.external_id = ''
+           JOIN observation l ON l.metric_id = mm.l AND l.start_ms = o.start_ms AND l.source_id = ms.l
+          WHERE l.import_id <> mi.l`,
+      )
+      .map((r) => num(r.id));
+
+    rep.refusedRows = num(
+      (
+        db.all<{ n: number }>(
+          `SELECT (SELECT count(*) FROM ${P}.observation o JOIN merge_import mi ON mi.p = o.import_id
+                    WHERE o.start_ms NOT BETWEEN 0 AND ? OR o.end_ms NOT BETWEEN 0 AND ?)
+                + (SELECT count(*) FROM ${P}.correction WHERE start_ms NOT BETWEEN 0 AND ?) AS n`,
+          [MAX_TIME_MS, MAX_TIME_MS, MAX_TIME_MS],
+        )[0] as { n: number }
+      ).n,
+    );
+
+    /* 4. 观测：翻译 id，uid 大者胜；同一个导入两边的行按值定（R1，只在合并里；本地写入仍是 >=）。
+          R9：行的来源要和它的导入的来源是同一个 */
     db.exec(
       `INSERT INTO observation (metric_id, start_ms, source_id, end_ms, tz_min, value, import_id, detail)
        SELECT mm.l, o.start_ms, ms.l, o.end_ms, o.tz_min, o.value, mi.l, o.detail
@@ -409,11 +583,56 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
          JOIN merge_metric mm ON mm.p = o.metric_id
          JOIN merge_source ms ON ms.p = o.source_id
          JOIN merge_import mi ON mi.p = o.import_id
-        WHERE true
+        WHERE ms.l = (SELECT source_id FROM import WHERE id = mi.l)
+          AND ${IN_TIME}
        ON CONFLICT (metric_id, start_ms, source_id) DO UPDATE SET
          end_ms = excluded.end_ms, tz_min = excluded.tz_min, value = excluded.value, import_id = excluded.import_id, detail = excluded.detail
        WHERE ${OBSERVATION_WINS}`,
     );
+
+    /* R10: each merged import's span covers the rows that came with it (rows that lost included: a wider span is
+       harmless, a row outside it can't be erased or exported) */
+    const came = new Map<number, Span>();
+    for (const r of db.all<{ l: number; m: number; a: number; b: number }>(
+      `SELECT mi.l AS l, mm.l AS m, min(o.start_ms) AS a, max(o.start_ms) AS b
+         FROM ${P}.observation o JOIN merge_metric mm ON mm.p = o.metric_id JOIN merge_import mi ON mi.p = o.import_id
+        WHERE ${IN_TIME}
+        GROUP BY 1, 2`,
+    )) {
+      const span = came.get(num(r.l)) ?? {};
+      span[String(num(r.m))] = [num(r.a), num(r.b)];
+      came.set(num(r.l), span);
+    }
+    for (const [id, rows] of came) {
+      /* the days of those rows are built again too, also where they lie outside the span the other side sent */
+      const sid = num(
+        (db.all<{ source_id: number }>("SELECT source_id FROM import WHERE id = ?", [id])[0] as { source_id: number }).source_id,
+      );
+      for (const [k, [a, b]] of Object.entries(rows)) scopes.push({ metricId: Number(k), sourceId: sid, from: a, to: b });
+      const m = parseMeta(db.all<{ meta: string | null }>("SELECT meta FROM import WHERE id = ?", [id])[0]?.meta);
+      const span = widen(m.span ?? {}, rows);
+      if (span) db.exec("UPDATE import SET meta = ? WHERE id = ?", [JSON.stringify({ ...m, span }), id]);
+    }
+
+    /* R7b: a manual import that held rows before and holds none now is erased, so its tombstone travels */
+    for (const id of displaced) {
+      const st = db.all<{ status: string; meta: string | null }>("SELECT status, meta FROM import WHERE id = ?", [id])[0];
+      if (st?.status !== "done") continue;
+      let rows = 0;
+      for (const [k, [a, b]] of Object.entries(parseMeta(st.meta).span ?? {}))
+        rows += num(
+          (
+            db.all<{ n: number }>(
+              "SELECT count(*) AS n FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ?",
+              [Number(k), a, b, id],
+            )[0] as { n: number }
+          ).n,
+        );
+      if (rows === 0) {
+        rep.orphanBlobs.push(...erase(db, id, opts).orphanBlobs);
+        rep.erasedImports++;
+      }
+    }
 
     /* 5. 更正：at 大者胜，at 相同比值（规则在 correction.ts 的 CORRECTION_WINS）。G1：at 在 MAX_SKEW_MS 以后的不收，
           不然它会一直胜过之后本地的每一次更正 */
@@ -426,7 +645,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: { now?: number } =
          FROM ${P}.correction c
          JOIN merge_metric mm ON mm.p = c.metric_id
          JOIN merge_source ms ON ms.p = c.source_id
-        WHERE c.at <= CAST(? AS INTEGER)
+        WHERE c.at <= CAST(? AS INTEGER) AND c.start_ms BETWEEN 0 AND ${MAX_TIME_MS}
        ON CONFLICT (metric_id, source_id, start_ms) DO UPDATE SET at = excluded.at, value = excluded.value WHERE ${CORRECTION_WINS}`,
       [maxAt],
     );

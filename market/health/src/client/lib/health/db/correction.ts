@@ -25,9 +25,11 @@ export function hlcFromDb(db: Db, now?: () => number): Hlc {
   return new Hlc({ ...(now === undefined ? {} : { now }), last: row?.at ? atFromJson(row.at) : 0n });
 }
 
-/** UPSERT 的 WHERE：新来的（excluded）胜过现有的（correction）。putCorrection 和跨库合并（merge.ts）共用这一条。 */
+/** UPSERT 的 WHERE：新来的（excluded）胜过现有的（correction）。putCorrection 和跨库合并（merge.ts）共用这一条。
+    pol (R12): at and value equal (5 IS 5.0), the larger typeof wins, so 5 and 5.0 don't stay apart on two devices. */
 export const CORRECTION_WINS = `(excluded.at > correction.at
-  OR (excluded.at = correction.at AND excluded.value IS NOT NULL AND (correction.value IS NULL OR excluded.value > correction.value)))`;
+  OR (excluded.at = correction.at AND excluded.value IS NOT NULL AND (correction.value IS NULL OR excluded.value > correction.value))
+  OR (excluded.at = correction.at AND excluded.value IS correction.value AND typeof(excluded.value) > typeof(correction.value)))`;
 
 const UPSERT = `INSERT INTO correction (metric_id, source_id, start_ms, at, value) VALUES (?, ?, ?, ?, ?)
   ON CONFLICT (metric_id, source_id, start_ms) DO UPDATE SET at = excluded.at, value = excluded.value WHERE ${CORRECTION_WINS}`;

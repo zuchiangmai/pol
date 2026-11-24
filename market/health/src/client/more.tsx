@@ -6,7 +6,7 @@ import { domain } from "@pol/ui/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { DatabaseBackup, FileSpreadsheet, History, QrCode, Scale, ScanText, ShieldCheck, Smartphone, SmartphoneNfc } from "lucide-react";
+import { DatabaseBackup, FileSpreadsheet, History, QrCode, Scale, ScanText, ShieldCheck, SmartphoneNfc } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AppleRow } from "./apple-import.tsx";
 import type { Deps } from "./deps.ts";
@@ -15,6 +15,7 @@ import { LinkRecordsRow } from "./link-records.tsx";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
 import { deviceFromScan } from "./self-flow.ts";
+import { SyncRow } from "./sync-page.tsx";
 import { WhoopRow } from "./whoop.tsx";
 
 const t = domain("health");
@@ -267,23 +268,13 @@ export function More({
       </h3>
       <ul className="h-rows" aria-labelledby="h-more-link">
         <li>
+          <SyncRow deps={deps} />
+        </li>
+        <li>
           <LinkRecordsRow deps={deps} />
         </li>
         <li>
-          <RowButton
-            icon={<SmartphoneNfc />}
-            label={t("连接新设备")}
-            value={t("在旧手机上用")}
-            onClick={() => deps.shell.go("health/link/give")}
-          />
-        </li>
-        <li>
-          <RowButton
-            icon={<Smartphone />}
-            label={t("连接已有设备")}
-            value={t("在新手机上用")}
-            onClick={() => deps.shell.go("health/link/join")}
-          />
+          <RowButton icon={<SmartphoneNfc />} label={t("连接其他设备")} onClick={() => deps.shell.go("health/link")} />
         </li>
       </ul>
 
