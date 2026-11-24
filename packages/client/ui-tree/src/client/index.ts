@@ -153,7 +153,8 @@ export function apply(ctx: Context): void {
       const installed = installedAt(info);
       // The bar's picture is the app's own mark, as on its tile.
       const title = installed ? titleOf(installed.name, installed.title) : tHall("应用");
-      return { title, picture: { app: installed }, named: false };
+      const subRoute = info.rest !== "" && info.rest !== "/";
+      return { title, picture: { app: installed }, named: false, ...(subRoute ? { goBack: true } : {}) };
     },
     report: (err) => ctx.logger(SLOT).warn(err),
     after,

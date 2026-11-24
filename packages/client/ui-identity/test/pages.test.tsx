@@ -190,14 +190,13 @@ test("保存恢复密钥 through the password manager: the two ways side by side
   expect(box.textContent).toContain("换设备或设备丢失时，只有它能找回你的身份。");
   expect(box.textContent).not.toContain(KEY);
   await press(box, "继续");
-  // Two ways, the same size, the recovery sheet first and default; switching to password manager chooses it.
+  // Two ways, the same size, the password manager first and chosen (owner 2026-11-25: security first).
   const ways = [...box.querySelectorAll(".kp-way")];
   expect(ways.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
-    ["恢复单图片", "true"],
-    ["密码管理器", "false"],
+    ["密码管理器", "true"],
+    ["恢复单图片", "false"],
   ]);
   expect(box.textContent).not.toContain("推荐");
-  await press(box, "密码管理器");
   // The key, in groups, and how to file it: the site, the username, the key as the password.
   expect(box.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
   expect(box.querySelector(".kp-fill")?.textContent).toContain("city.test");
@@ -256,12 +255,14 @@ test("a picture that is not this identity's 恢复单 is said to be so", async (
   const other = tools(() => sheetText("did:zu:otherotherotherotherot", KEY));
   const box = await draw(keyPage({ tools: other.value }));
   await press(box, "继续");
+  await press(box, "恢复单图片");
   await press(box, "我已长按保存");
   await choose(box);
   expect(box.textContent).toContain("这张恢复单是另一个身份的。");
   const none = tools(() => undefined);
   const box2 = await draw(keyPage({ tools: none.value }));
   await press(box2, "继续");
+  await press(box2, "恢复单图片");
   await press(box2, "我已长按保存");
   await choose(box2);
   expect(box2.textContent).toContain("这张图里没有找到恢复单的二维码。");
@@ -615,8 +616,8 @@ test("设置's 恢复密钥 and account actions: key hidden once kept, 退出登
   expect(key.querySelector(".kp-key")?.textContent).not.toContain(KEY.slice(6, 20));
   await press(key, "显示");
   expect(key.querySelector(".kp-key")?.textContent?.replace(/\s+/g, "")).toBe(KEY);
-  expect([...key.querySelectorAll(".kp-way-card h4")].map((h) => h.textContent)).toEqual(["保存恢复单图片", "存进密码管理器"]);
-  expect(key.querySelector(".kp-way-card.main h4")?.textContent).toBe("保存恢复单图片");
+  expect([...key.querySelectorAll(".kp-way-card h4")].map((h) => h.textContent)).toEqual(["存进密码管理器", "保存恢复单图片"]);
+  expect(key.querySelector(".kp-way-card.main h4")?.textContent).toBe("存进密码管理器");
   await press(key, "复制密钥");
   expect(copied).toEqual([KEY]);
   expect(key.querySelector("a.kp-save")).not.toBeNull();

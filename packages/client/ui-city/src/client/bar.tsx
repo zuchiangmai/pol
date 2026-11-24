@@ -14,6 +14,7 @@
 
 import type { FactoryProps } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
+import { PageBar } from "@pol/ui-kit/page-bar";
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import type { BarPicture } from "../model.ts";
 import { BarImage, Line, Mark, useWordPress, Word } from "./parts.tsx";
@@ -155,9 +156,23 @@ export function CitySwitcher({
 }
 
 export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
-  const { useMark, useCity, open, need, words, t } = props;
+  const { title, picture, named = true, goBack: pageBack, useMark, useCity, usePanelInfo, open, need, back, words, t } = props;
+  const fromShell = usePanelInfo((info) => info.from !== undefined);
   const did = useCity((c) => c.did);
   const name = useCity((c) => c.name) || t("本城");
+  if (pageBack !== undefined && pageBack !== false) {
+    const backLabel = typeof pageBack === "function" || fromShell ? words.os("返回") : words.os("返回桌面");
+    const onBack = typeof pageBack === "function" ? pageBack : back;
+    return (
+      <PageBar
+        title={title}
+        picture={<BarImage picture={picture} title={named ? undefined : title} />}
+        named={named}
+        back={{ label: backLabel, go: onBack }}
+        city={<Mark useMark={useMark} did={did} name={name} open={open} need={need} words={words} />}
+      />
+    );
+  }
   return (
     <div className="v2bar">
       <CitySwitcher {...props} />

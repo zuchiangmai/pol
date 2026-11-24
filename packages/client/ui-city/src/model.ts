@@ -213,6 +213,12 @@ export interface CityBarProps {
   readonly picture: BarPicture;
   /** False for a page that says its own name under the bar: the picture stands for the name, which is not said twice. */
   readonly named?: boolean;
+  /**
+   * True for step-by-step flow or sub-route pages (such as ui-identity's sign-in, QR scan, recovery, and registration
+   * screens): draws PageBar's back arrow instead of the app switcher popover, while keeping the city's mark at the end.
+   * When a callback is passed, presses invoke that step-back handler instead of the shell's default `back`.
+   */
+  readonly goBack?: boolean | (() => void);
 }
 
 /** What a custom-header app gives the factory city.switcher. */

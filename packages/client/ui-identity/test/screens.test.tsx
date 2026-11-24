@@ -444,7 +444,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     draw(key(), async (box) => {
       press(box, "继续");
       await flush();
-      press(box, "密码管理器");
+      press(box, "恢复单图片");
     }),
   "key-check": () =>
     draw(key(), async (box) => {
@@ -459,6 +459,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "key-check-sheet": () =>
     draw(key(), async (box) => {
       press(box, "继续");
+      await flush();
+      press(box, "恢复单图片");
       await flush();
       press(box, "我已长按保存");
     }),
@@ -542,7 +544,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "recover-no-key": () => draw(recovering(never), recoverWith("", "")),
   "recover-bad-key": () => draw(recovering(never), recoverWith("", "p256:wrong")),
   "recover-no-account": () => draw(recovering(never), recoverWith("", data.KEY)),
-  "recover-sheet": () => draw(recovering(never), (box) => press(box, "密码管理器")),
+  "recover-sheet": () => draw(recovering(never), (box) => press(box, "恢复单图片")),
   "recover-found": () => draw(recovering(never), recoverWith(data.DID, data.KEY)),
   "recover-busy": () => draw(recovering(never), [recoverWith(data.DID, data.KEY), (box) => press(box, "是我，登录")]),
   "recover-failed": () =>
@@ -611,7 +613,16 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
       },
       sheet,
     ),
-  "verify-sheet-picture": () => draw(verify(), (box) => press(box, "验证"), sheet),
+  "verify-sheet-picture": () =>
+    draw(
+      verify(),
+      async (box) => {
+        press(box, "验证");
+        await flush();
+        press(document.body, "恢复单图片");
+      },
+      sheet,
+    ),
   "verify-lost": () =>
     draw(
       verify(),
@@ -640,7 +651,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "section-key-saved": () => draw(section(personOf(data.SAVED), "key"), undefined, inner),
   "section-key-elsewhere": () => draw(section(personOf(data.ELSEWHERE), "key"), undefined, inner),
   "section-check": () => draw(section(personOf(data.UNSAVED), "key/check"), (box) => press(box, "密码管理器"), inner),
-  "section-check-picture": () => draw(section(personOf(data.KEPT), "key/check"), undefined, inner),
+  "section-check-picture": () => draw(section(personOf(data.KEPT), "key/check"), (box) => press(box, "恢复单图片"), inner),
   "section-check-wrong": () =>
     draw(
       section(personOf(data.UNSAVED), "key/check"),
@@ -674,7 +685,7 @@ test("every identity page stands under the city's bar, with the seal and the pag
     const title = /<h1>(.*?)<\/h1>/.exec(html)?.[1];
     expect(title, name).toBeTruthy();
     expect(asked, name).toEqual([
-      ["city.bar", { title, picture: { art: "seal" } }],
+      ["city.bar", { title, picture: { art: "seal" }, goBack: true }],
       ["city.line", {}],
     ]);
   }

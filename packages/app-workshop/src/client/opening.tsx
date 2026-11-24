@@ -46,7 +46,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
         : rawTitle || rawName
       : tKiln("工坊");
   const plain = <PageBar title={title} picture={<Picture art="stoa" ground="kiln" />} back={{ label: backLabel, go: back }} />;
-  const bar = renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" } }, { fallback: plain });
+  const bar = renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" }, goBack: true }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
 
   if (view.status === "opening") {

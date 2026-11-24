@@ -114,7 +114,7 @@ function Who({ person, site }: { readonly person: Person; readonly site: string 
 function VerifySheet(props: VerifyProps & { readonly person: Person; readonly onClose: () => void }): ReactNode {
   const { person, site, recoveryKey, copy, sheet, toast, words, t, onClose } = props;
   const [lost, setLost] = useState(false);
-  const [way, setWay] = useState<Way>("sheet");
+  const [way, setWay] = useState<Way>("manager");
   const key = recoveryKey() ?? "";
   const change = (next: boolean) => {
     if (!next) onClose();

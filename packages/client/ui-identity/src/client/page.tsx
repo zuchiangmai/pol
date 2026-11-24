@@ -80,15 +80,17 @@ export interface IdentityPageProps {
   readonly renderFactorySlot: MainProps<object>["renderFactorySlot"];
   readonly usePanelInfo: SourceHook<PanelInfo>;
   readonly back: () => void;
+  /** Optional in-page step-back override for multi-step screens within the same address. */
+  readonly onStepBack?: (() => void) | undefined;
   readonly children?: ReactNode;
 }
 
-export function IdentityPage({ title, renderFactorySlot, usePanelInfo, back, children }: IdentityPageProps): ReactNode {
+export function IdentityPage({ title, renderFactorySlot, usePanelInfo, back, onStepBack, children }: IdentityPageProps): ReactNode {
   const label = usePanelInfo((info) => backTitle(info));
-  const plain = <PageBar title={title} picture={<Picture art="seal" />} back={{ label, go: back }} />;
+  const plain = <PageBar title={title} picture={<Picture art="seal" />} back={{ label, go: onStepBack ?? back }} />;
   return (
     <ShellPage
-      bar={renderFactorySlot("city.bar", { title, picture: { art: "seal" } }, { fallback: plain })}
+      bar={renderFactorySlot("city.bar", { title, picture: { art: "seal" }, goBack: onStepBack ?? true }, { fallback: plain })}
       line={renderFactorySlot("city.line", {})}
     >
       {children}

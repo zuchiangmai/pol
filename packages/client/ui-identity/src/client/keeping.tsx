@@ -94,17 +94,17 @@ const SCAN = (
   </svg>
 );
 
-/** The two ways, side by side and the same size: 恢复单图片 first for zero-friction saving. */
+/** The two ways, side by side and the same size: 密码管理器 first and chosen (owner 2026-11-22 / 2026-11-25), 恢复单图片 beside it. */
 export function Ways({ way, onWay, t }: { readonly way: Way; readonly onWay: (way: Way) => void; readonly t: T }): ReactNode {
   return (
     <fieldset className="kp-ways" aria-label={t("保存方式")}>
-      <button type="button" aria-pressed={way === "sheet"} className="kp-way" onClick={() => onWay("sheet")}>
-        {PICTURE}
-        {t("恢复单图片")}
-      </button>
       <button type="button" aria-pressed={way === "manager"} className="kp-way" onClick={() => onWay("manager")}>
         {VAULT}
         {t("密码管理器")}
+      </button>
+      <button type="button" aria-pressed={way === "sheet"} className="kp-way" onClick={() => onWay("sheet")}>
+        {PICTURE}
+        {t("恢复单图片")}
       </button>
     </fieldset>
   );

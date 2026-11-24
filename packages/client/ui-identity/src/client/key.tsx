@@ -50,9 +50,19 @@ export function KeyPage(props: KeyProps): ReactNode {
   const { useReady, usePanelInfo, renderFactorySlot, back, words } = props;
   const ready = useReady((r) => r);
   const move = usePanelInfo((info) => info.move);
+  const [stepState, setStepState] = useState<{ readonly move: number; readonly step: Step }>({ move, step: "learn" });
+  const step = stepState.move === move ? stepState.step : "learn";
+  const setStep = (next: Step): void => setStepState({ move, step: next });
+  const onStepBack = step === "save" ? () => setStep("learn") : step === "check" ? () => setStep("save") : undefined;
   return (
-    <IdentityPage title={words.kernel("恢复密钥")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
-      {ready ? <Flow key={move} {...props} /> : null}
+    <IdentityPage
+      title={words.kernel("恢复密钥")}
+      renderFactorySlot={renderFactorySlot}
+      usePanelInfo={usePanelInfo}
+      back={back}
+      onStepBack={onStepBack}
+    >
+      {ready ? <Flow key={move} {...props} step={step} setStep={setStep} /> : null}
     </IdentityPage>
   );
 }
@@ -136,10 +146,9 @@ export function Tips({ lines }: { readonly lines: readonly (readonly [keyof type
   );
 }
 
-function Flow(props: KeyProps): ReactNode {
-  const { recoveryKey, done, usePerson, useUpgraded, useJoining, words, t } = props;
-  const [step, setStep] = useState<Step>("learn");
-  const [way, setWay] = useState<Way>("sheet");
+function Flow(props: KeyProps & { readonly step: Step; readonly setStep: (next: Step) => void }): ReactNode {
+  const { recoveryKey, done, usePerson, useUpgraded, useJoining, step, setStep, words, t } = props;
+  const [way, setWay] = useState<Way>("manager");
   const upgraded = useUpgraded((u) => u);
   const joining = useJoining((j) => j);
   /** 新建身份's parts at the top, while this page is the third of them. */

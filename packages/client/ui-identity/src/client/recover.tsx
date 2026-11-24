@@ -45,8 +45,8 @@ type Screen =
   | { readonly at: "doing"; readonly did: string }
   | { readonly at: "done"; readonly did: string };
 
-function Flow(props: RecoverProps): ReactNode {
-  const { check, find, recover, readSheet, useLink, useRegistration, need, useName, words, t } = props;
+function Flow(props: RecoverProps & { readonly screen: Screen; readonly setScreen: (next: Screen) => void }): ReactNode {
+  const { check, find, recover, readSheet, useLink, useRegistration, need, useName, screen, setScreen, words, t } = props;
   const down = useLink((link) => link === "down");
   const unregistered = useRegistration((r) => r.state === "unregistered");
   const account = useRef<HTMLInputElement>(null);
@@ -55,9 +55,8 @@ function Flow(props: RecoverProps): ReactNode {
   const picked = useRef<{ readonly did: string; readonly key: string } | undefined>(undefined);
   /** What was brought back, held while the person looks at whose identity it is (the form is gone then). */
   const brought = useRef<string | undefined>(undefined);
-  const [way, setWay] = useState<Way>("sheet");
+  const [way, setWay] = useState<Way>("manager");
   const [sheetRead, setSheetRead] = useState(false);
-  const [screen, setScreen] = useState<Screen>({ at: "enter" });
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -228,9 +227,22 @@ function Flow(props: RecoverProps): ReactNode {
 export function RecoverPage(props: RecoverProps): ReactNode {
   const { usePanelInfo, renderFactorySlot, back, words } = props;
   const move = usePanelInfo((info) => info.move);
+  const [screenState, setScreenState] = useState<{ readonly move: number; readonly screen: Screen }>({
+    move,
+    screen: { at: "enter" },
+  });
+  const screen: Screen = screenState.move === move ? screenState.screen : { at: "enter" };
+  const setScreen = (next: Screen): void => setScreenState({ move, screen: next });
+  const onStepBack = screen.at === "found" ? () => setScreen({ at: "enter" }) : undefined;
   return (
-    <IdentityPage title={words.kernel("登录")} renderFactorySlot={renderFactorySlot} usePanelInfo={usePanelInfo} back={back}>
-      <Flow key={move} {...props} />
+    <IdentityPage
+      title={words.kernel("登录")}
+      renderFactorySlot={renderFactorySlot}
+      usePanelInfo={usePanelInfo}
+      back={back}
+      onStepBack={onStepBack}
+    >
+      <Flow key={move} {...props} screen={screen} setScreen={setScreen} />
     </IdentityPage>
   );
 }

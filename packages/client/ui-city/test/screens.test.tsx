@@ -79,9 +79,9 @@ const word = (status: SyncStatus, quiet = true): Promise<string> =>
   html(<Word word={settled(status, quiet).sources.mark.getSnapshot().word} words={WORDS} />);
 const line = (status: SyncStatus): Promise<string> => html(<Line line={settled(status).sources.mark.getSnapshot().line} />);
 
-function bar(title: string, picture: BarPicture, named: boolean, status: SyncStatus = data.UP): Promise<string> {
+function bar(title: string, picture: BarPicture, named: boolean, status: SyncStatus = data.UP, goBack?: boolean): Promise<string> {
   const m = settled(status);
-  const props = { ...kit(), ...markProps(m), title, picture, named } as unknown as Parameters<typeof CityBar>[0];
+  const props = { ...kit(), ...markProps(m), title, picture, named, goBack } as unknown as Parameters<typeof CityBar>[0];
   return html(<CityBar {...props} />);
 }
 
@@ -132,6 +132,8 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   bar: () => bar("便条", { art: "tholos" }, true),
   "bar-unnamed": () => bar("工坊", { art: "stoa", ground: "kiln" }, false, data.DOWN),
   "bar-app": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false),
+  // A step or sub-route page (登录, 扫码, 恢复密钥): the way back, not the switcher; the city's mark stays at the end.
+  "bar-back": () => bar("登录", { art: "seal" }, true, data.UP, true),
   "desk-visitor": () => desk(false),
   "desk-waiting": () => desk(true),
   "sheet-visitor": () => sheet(model().model),
