@@ -23,7 +23,7 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { appSurface } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
 import { appId, type CityView, codeCid, deviceModules, type Listing, manifestOf } from "@pol/device";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";

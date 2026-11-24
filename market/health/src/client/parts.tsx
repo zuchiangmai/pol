@@ -1,6 +1,6 @@
 /* 各页共用的小零件：顶栏、横幅、底部标签、指标搜索。界面文字用 t()，原文是简体，不拼接。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { AlertDialog, type AlertDialogProps } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";

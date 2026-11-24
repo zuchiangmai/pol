@@ -2,7 +2,7 @@
 // key this device does not hold, so none is made here (one old identity is one
 // person). The way on is 登录's two ways, in the words 登录 says them.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { ReactNode } from "react";
 import { enter } from "./page.tsx";
 

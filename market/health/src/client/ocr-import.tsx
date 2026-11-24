@@ -2,7 +2,7 @@
    拍照（调系统相机）或选文件（图片、PDF）→ 第一次先问要不要下载模型 → 进度（可取消）→ 去待确认。
    识别和匹配的细节在 ocr-flow.ts；这里只管界面的状态。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";

@@ -1,7 +1,7 @@
 /* 自助检测页：`/health/d/<设备>`。显示短码、到期时刻和三步指引；之后 1 小时内每 30 秒留意新结果（由 app.tsx 的轮询加速）。
    gone → 此设备暂不开放自助；unknown 在 self-flow 里已经重新登记再试过一次。 */
 
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";

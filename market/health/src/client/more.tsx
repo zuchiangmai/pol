@@ -2,7 +2,7 @@
    个人资料；「数据来源」（WHOOP、Apple 健康、化验单拍照→「记录」页、检测室扫码）；「备份与导出」（备份、CSV）。
    文字照实说明哪个加密、哪个是明文（需求 7）。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";

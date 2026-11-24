@@ -4,7 +4,7 @@
    体重、身高、BMI 照常在卡上（取最新的一次），报告里其余的值不在卡上重复。
    顶上：身份码、记录；横幅：新结果、待确认、丢弃份数、第一次启用的提示。 */
 
-import { domain, fmt, lang as locale } from "@pol/ui/words";
+import { domain, fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import {
   AppWindow,

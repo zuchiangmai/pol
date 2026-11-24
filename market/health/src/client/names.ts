@@ -1,7 +1,7 @@
 /* 指标给人看的名字。目录（catalog.data.ts、lab.ts）里的名字是 LOINC 的英文全称或 mirobody 的英文名，直接给人看太长、也不是用户的语言；
    这里给常见的（可穿戴、体征、化验单常见项目）配上界面文字，跟着界面语言走；没配的照目录原样显示。
    分类（model.ts 的 categoryOf）仍按目录的英文名分，和这里无关。 */
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 
 const t = domain("health");
 

@@ -10,7 +10,7 @@
 import { cell } from "@pol/app-kit";
 import type { Listing } from "@pol/device";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { applyLanguages, domain } from "@pol/ui/words";
+import { applyLanguages, domain } from "@pol/locale/words";
 import type { PanelInfo } from "@pol/ui-layout";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";

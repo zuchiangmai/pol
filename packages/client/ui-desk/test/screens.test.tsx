@@ -15,7 +15,7 @@ import { cell, type Source } from "@pol/app-kit";
 import { ViewService } from "@pol/device";
 import { framed } from "@pol/page-testing";
 import type { AppEntry, LinkNow, TileNow } from "@pol/ui";
-import * as locale from "@pol/ui/locale";
+import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";

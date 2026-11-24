@@ -13,7 +13,7 @@
 
 import { decodedRest } from "@pol/contract/routes";
 import { withSaid } from "@pol/ui/helpers";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type {} from "../model.ts";

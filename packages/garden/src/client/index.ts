@@ -8,7 +8,7 @@
 // address and its place go with it.
 
 import { cell } from "@pol/app-kit/source";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { noGarden, type PersonFace, PersonPage, personAt } from "./person.tsx";

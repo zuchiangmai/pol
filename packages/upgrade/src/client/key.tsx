@@ -4,7 +4,7 @@
 // manager offers the entry V0.2 saved on this same domain. What is typed is
 // handed to the model and wiped from the field; the view keeps none of it.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { KeyRead } from "../guide.ts";
 import { enter } from "./page.tsx";

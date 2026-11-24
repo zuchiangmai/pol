@@ -17,9 +17,9 @@
 import { cell } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import { fmt, withSaid } from "@pol/ui/helpers";
-import * as languages from "@pol/ui/languages";
-import { kindOf } from "@pol/ui/perm";
-import { appTitle, domain } from "@pol/ui/words";
+import * as languages from "@pol/locale/languages";
+import { kindOf } from "@pol/locale/perm";
+import { appTitle, domain } from "@pol/locale/words";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { Dump, HallFace, Kept, LangRow, Languages, Say } from "./kit.ts";

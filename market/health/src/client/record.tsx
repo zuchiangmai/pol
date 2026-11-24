@@ -2,7 +2,7 @@
    or the entry deleted; the database does either in one step (lib/health/db/manual.ts editManual, removeManual).
    Only the person's own entries open: a lab's, a staff member's or a device's value is not changed here. */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";

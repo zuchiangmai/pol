@@ -12,7 +12,7 @@
 // instead of the message. A message with no Chinese in it is left as it is: it
 // is a sentence in the person's words already, or another party's.
 
-import type { Words } from "@pol/app-kit";
+import type { Words } from "@pol/contract/refusal";
 import { domain, format, SOURCE } from "../locale/i18n.js";
 import { said as serverSaid } from "./server.js";
 

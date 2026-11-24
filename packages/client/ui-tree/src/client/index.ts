@@ -13,7 +13,7 @@ import { cell, type Source } from "@pol/app-kit/source";
 import { APP_PAGE, decodedRest } from "@pol/contract/routes";
 import { type View, v } from "@pol/contract/view";
 import type { AppStatus, AppsService, ServiceTable, ViewService } from "@pol/device";
-import { domain, appTitle as titleOf } from "@pol/ui/words";
+import { domain, appTitle as titleOf } from "@pol/locale/words";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { type TreeFace, TreePage } from "./page.tsx";

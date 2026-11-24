@@ -10,7 +10,7 @@
 
 import { manifestOf } from "@pol/device";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -22,7 +22,7 @@ vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.string
 const { PushPage } = await import("../src/client/page.tsx");
 const { pushStore } = await import("../src/client/draft.ts");
 const { DOMAINS } = await import("../src/client/face.ts");
-const { describe: said } = await import("@pol/ui/perm");
+const { describe: said } = await import("@pol/locale/perm");
 
 const apps: readonly PushApp[] = data.APPS.map((a) => ({ ...a, pending: false }));
 const PUSH: Push = {

@@ -9,7 +9,7 @@
 
 import { cell } from "@pol/app-kit/source";
 import { withSaid } from "@pol/ui/helpers";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { GUIDE } from "../guide.ts";

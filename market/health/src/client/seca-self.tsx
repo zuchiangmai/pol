@@ -3,7 +3,7 @@
    填的同時存下（出生年月、性別進個人檔案）；登記要等伺服器（幾秒到十幾秒），期間顯示「正在登记，请稍候…」→「開始檢測」→ 設備可能有人在用就先問一句（說前面還有幾人在等）
    → 每 5 秒問一次結果，最多 10 分鐘，可以「取消等待」→ 到了就打開身體成分報告。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";

@@ -1,6 +1,6 @@
 {
   "name": "@pol/bundle-page",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "private": true,
   "type": "module",
   "description": "The pol-page bundle: the rows of the device's page on top of the device's: the renderer, the words, the look, the layout that occupies the root, the city, the React layer and the shell's pages.",
@@ -32,6 +32,7 @@
     "@pol/app-workshop": "*",
     "@pol/boot": "*",
     "@pol/garden": "*",
+    "@pol/locale": "*",
     "@pol/ui": "*",
     "@pol/ui-city": "*",
     "@pol/ui-desk": "*",

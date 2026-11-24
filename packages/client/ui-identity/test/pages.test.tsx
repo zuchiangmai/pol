@@ -11,7 +11,7 @@
 // the recovery key when pressed.
 
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { randomRotationSecret } from "@pol/zu";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";

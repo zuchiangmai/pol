@@ -12,12 +12,11 @@
 //   clockOf      a timestamp as a person says it relative to `now`
 
 import { cameFrom, V02_APPS } from "@pol/contract/routes";
-import { clockOpts, fmt } from "./locale/i18n.js";
-import { domain } from "./words.ts";
+import { clockOpts, domain, fmt } from "@pol/locale/words";
 
 export { defineStore } from "@deepseek-ai/dsh-client-store";
-export { fmt } from "./locale/i18n.js";
-export { withSaid } from "./said/index.ts";
+export { withSaid } from "@pol/locale/said";
+export { fmt } from "@pol/locale/words";
 export { VERSION as PAGE_VERSION } from "./version.ts";
 
 const tOs = domain("os");

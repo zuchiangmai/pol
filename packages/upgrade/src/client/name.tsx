@@ -3,7 +3,7 @@
 // city). The field is the one 新建身份 takes a handle with; whether the name is
 // free is the city's to say, so what it refuses is said under the field.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { NameCheck } from "../model.ts";
 import { enter } from "./page.tsx";

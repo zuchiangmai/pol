@@ -5,7 +5,7 @@
 
 import { cell } from "@pol/app-kit";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Materials } from "../../src/client/materials.tsx";

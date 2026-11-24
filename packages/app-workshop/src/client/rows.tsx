@@ -6,7 +6,7 @@
 // The words of `t`: pol-workshop.
 
 import type { Listing, Waiting } from "@pol/device";
-import { describe } from "@pol/ui/perm";
+import { describe } from "@pol/locale/perm";
 import { Icon } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";
 import { AppIcon, type Parts, useMissing } from "./parts.tsx";

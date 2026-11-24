@@ -4,7 +4,7 @@
    扫描连接码（已在使用的设备上）：扫或粘贴新设备的码 → 确认那是自己的设备 → 交出去 → 显示核对码，请用户到新设备上核对。
    这台还没有健康账户时没有身份可交，不让扫，请它出示。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";

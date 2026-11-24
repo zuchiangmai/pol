@@ -1,7 +1,7 @@
 // Every sentence a workshop app throws for a person to read has its
 // translations (src/said says it in the person's language): it is a sentence
 // of the app's own domain, in V0.2's catalogue or in
-// packages/ui/src/locale/l10n/added.json, of V0.2's "os", one of V0.2's server
+// packages/locale/src/locale/l10n/added.json, of V0.2's "os", one of V0.2's server
 // replies (said/server.js), or one of pol's own (src/said, domain pol-said).
 // The sentences are read from the source: the Chinese written in a
 // `new Error(…)` or `refusal(…)`, or a constant of the app (`const NAME =
@@ -13,16 +13,16 @@ import { expect, test } from "vitest";
 import { shellWords } from "../../../scripts/shell-words.ts";
 
 const root = join(import.meta.dirname, "../../..");
-const l10n = join(root, "packages/ui/src/locale/l10n");
+const l10n = join(root, "packages/locale/src/locale/l10n");
 const HAN = /[㐀-鿿豈-﫿]/;
 const STRING = /"((?:[^"\\]|\\.)*)"/g;
 
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Record<string, Record<string, { s: string }>>;
 const added = JSON.parse(readFileSync(join(l10n, "added.json"), "utf8")) as Record<string, { s: string }[]>;
 const server = new Set(
-  [...readFileSync(join(root, "packages/ui/src/said/server.js"), "utf8").matchAll(/^\s*"([^"]+)": \(\) =>/gm)].map((m) => m[1]),
+  [...readFileSync(join(root, "packages/locale/src/said/server.js"), "utf8").matchAll(/^\s*"([^"]+)": \(\) =>/gm)].map((m) => m[1]),
 );
-const ours = new Set(shellWords(root, ["packages/ui/src/said"]).map((s) => s.src));
+const ours = new Set(shellWords(root, ["packages/locale/src/said"]).map((s) => s.src));
 const sources = (domain: string): Set<string> =>
   new Set([...Object.values(catalog[domain] ?? {}).map((x) => x.s), ...(added[domain] ?? []).map((x) => x.s)]);
 const os = sources("os");

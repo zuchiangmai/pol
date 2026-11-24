@@ -2,7 +2,7 @@
    返回字符串就写在纸上。V0.2 的 scan 靠外壳的 os.sheet 画 HTML，pol 的外壳已经没有它，这里改用健康自己的 Sheet。 */
 
 import { lens } from "@pol/qr";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useRef, useState } from "react";

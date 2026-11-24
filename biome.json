@@ -51,12 +51,12 @@
       "includes": [
         "packages/ui/src/v02/**/*.{js,jsx}",
         "packages/ui/src/views/*/**/*.{js,jsx}",
-        "packages/ui/src/locale/*.js",
-        "packages/ui/src/locale/l10n/**",
+        "packages/locale/src/locale/*.js",
+        "packages/locale/src/locale/l10n/**",
         "packages/qr/src/**/*.js",
-        "packages/ui/src/said/*.js",
+        "packages/locale/src/said/*.js",
         "packages/ui/src/fresh.js",
-        "packages/ui/src/perm.js"
+        "packages/locale/src/perm.js"
       ],
       "formatter": {
         "enabled": false

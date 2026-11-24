@@ -9,7 +9,7 @@
 // and its registrations with it.
 
 import { withSaid } from "@pol/ui/helpers";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { Context } from "cordis";
 import { EchoBlock } from "./block.tsx";
 import type { BlockFace, EchoFace } from "./face.ts";

@@ -3,7 +3,7 @@
 // app's built-in browser it only asks the person to open it in a browser, and nothing is made. The page is drawn in
 // V0.2's box (.ui-root.v02, the base styles health's parts are drawn with), and afresh when the words change.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";

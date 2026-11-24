@@ -3,7 +3,7 @@
    清单照 package.json 和各包自带的 LICENSE 核对过（2026-11-18）；包里没带 LICENSE 的（SQLite3 Multiple Ciphers、node-qrcode、jsQR）照上游仓库的 LICENSE；jsQR 的没填版权行，只写作者；加了新的第三方依赖要在这里补一行。
    许可证原文、版权行、LOINC 署名都是英文原样，不翻译。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import apacheText from "../../../../node_modules/pdfjs-dist/LICENSE?raw";
 import { TopBar } from "./parts.tsx";
 

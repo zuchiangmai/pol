@@ -1,7 +1,7 @@
 /* 身份码（全屏）。第一次点开才生成公钥并登记到服务台，登记成功才显示码（协议 1）；开机不登记。
    说明文字只讲两件事：数据在本机，检测结果加密后暂存在服务器上等用户下载（2026-11-15 用户决定，不再列经手情况）。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";

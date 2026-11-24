@@ -18,6 +18,7 @@ import { uiModules } from "@pol/ui/modules";
 
 export const pageModules = {
   ...uiModules,
+  "@pol/locale": () => import("@pol/locale"),
   "@pol/ui-theme": () => import("@pol/ui-theme"),
   "@pol/ui-layout/client": () => import("@pol/ui-layout/client"),
   "@pol/ui-city": async () => (await import("@pol/ui-city")).UiCityService,

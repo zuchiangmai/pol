@@ -14,7 +14,7 @@ import { v } from "@pol/contract/view";
 import { type AppStatus, ViewService } from "@pol/device";
 import { type Framed, framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
-import * as locale from "@pol/ui/locale";
+import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { Context, type Fiber } from "cordis";

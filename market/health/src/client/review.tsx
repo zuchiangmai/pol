@@ -1,7 +1,7 @@
 /* 待确认：检测结果里不认得的指标或单位整份先到这里（协议 2.3 第 4 步），用户逐行对上指标、选单位或略过，确认后才写入、才可见。
    丢弃是擦除，同一份以后不再收（id 留墓碑），要先弹确认。 */
 
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { CircleCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";

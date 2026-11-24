@@ -4,8 +4,8 @@
 // class pol signs has a word, and one that none names, an app's own class,
 // is shown as itself, never as 其他.
 
-import { kindOf as classWord } from "@pol/ui/perm";
-import { appTitle } from "@pol/ui/words";
+import { kindOf as classWord } from "@pol/locale/perm";
+import { appTitle } from "@pol/locale/words";
 import type { LogSigner } from "../model.ts";
 
 export function kindOf(type: string, signer: LogSigner | undefined): string {

@@ -16,7 +16,7 @@ import { Context, Service } from "cordis";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type MainProps, UiService } from "../src/index.ts";
-import * as locale from "../src/locale.ts";
+import * as locale from "@pol/locale";
 import * as renderer from "../src/renderer.ts";
 
 // The words are V0.2's language packs, picked by the person's languages (locale/i18n.js). These tests read the

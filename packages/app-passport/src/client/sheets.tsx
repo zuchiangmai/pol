@@ -7,7 +7,7 @@
 // a code into. Each is given props and nothing else.
 
 import type { MainProps } from "@pol/ui";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Qr, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";

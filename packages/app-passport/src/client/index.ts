@@ -13,7 +13,7 @@
 // actions.
 
 import { passportAt } from "@pol/contract/routes";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type {} from "../index.ts";

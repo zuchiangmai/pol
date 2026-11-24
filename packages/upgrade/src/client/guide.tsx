@@ -16,7 +16,7 @@
 // is open, and the shell comes back here afterwards.
 
 import type { EntryProps, Source, SourceHook } from "@pol/ui";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import type { GuideModel, GuideSnapshot } from "../guide.ts";
 import type { Step, StepId } from "../model.ts";

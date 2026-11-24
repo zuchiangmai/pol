@@ -6,7 +6,7 @@
 // app has a tile at all, for this person: what its listing says. No DOM here.
 
 import { type Audience, forPerson, type Standing } from "@pol/contract/market";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 
 const tOs = domain("os");
 

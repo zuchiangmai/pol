@@ -3,7 +3,7 @@
 // button a card. Reached with V0.2's keyring in this browser, or with the
 // identity an old recovery key gave.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { type ReactNode, useState } from "react";
 import type { Found } from "../guide.ts";
 import { labelOf } from "../old.ts";

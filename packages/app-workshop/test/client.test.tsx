@@ -11,7 +11,7 @@ import { cell } from "@pol/app-kit";
 import { ViewService } from "@pol/device";
 import { type Framed, framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
-import * as locale from "@pol/ui/locale";
+import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
 import { LayoutService } from "@pol/ui-layout";
 import { Context } from "cordis";

@@ -5,7 +5,7 @@
    - 检测室结果封给本机的公钥，后端打不开；seca 报告 PDF 在后端是明文，文件名是 32 字节随机数，链接只在密封的结果里（backend/src/seca/loop.ts）；后端记着谁哪天用过哪台设备（history 表），给服务台看历史；
    - WHOOP 经后端中转，无状态、不存、不记日志。
    做法改了，这里一起改。 */
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { Deps } from "./deps.ts";
 import { TopBar } from "./parts.tsx";
 

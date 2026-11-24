@@ -4,7 +4,7 @@
    everything from that source can be. Every delete asks twice and cannot be undone. WHOOP is deleted only as a
    whole, and is disconnected with it: a sync fetches the last days again, so one sync deleted would come back. */
 
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";

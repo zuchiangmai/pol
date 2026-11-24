@@ -8,7 +8,7 @@
 // Zu keys are dropped, so a lost device signs nothing more; the person's other
 // devices are linked again from this one. The rotation keys stay as they were.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import {
   type AuditEntry,
   base64urlDecode,

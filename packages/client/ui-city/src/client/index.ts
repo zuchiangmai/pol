@@ -10,7 +10,7 @@
 // factory's fallback.
 
 import { defineStore } from "@pol/ui/helpers";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { UiCityService } from "../index.ts";

@@ -13,7 +13,7 @@
 // (specs/city.md rule 3); neither the city nor the secret can be worked out
 // from a V0.2 link, so nothing of it can be honoured but the fact that it is one.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Cid } from "@pol/zu";
 
 /** An invitation read from text: the city it admits to, and the code a join carries. */

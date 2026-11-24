@@ -6,7 +6,7 @@
 // an event with no zone is shown in the viewer's own, and an id that is not
 // a fingerprint still gets a colour.
 
-import { lang } from "@pol/ui/words";
+import { lang } from "@pol/locale/words";
 import type { CurateEvent } from "../../model.ts";
 
 /** A translate function, as the page's registration gives it. */

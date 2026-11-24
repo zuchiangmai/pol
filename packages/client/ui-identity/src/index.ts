@@ -19,7 +19,7 @@ import { field, fields } from "@pol/boot/config";
 import { identityOf } from "@pol/contract/identity";
 import type { RecordClient } from "@pol/device";
 import type {} from "@pol/garden/device";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { UiCityService } from "@pol/ui-city";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/upgrade/device";

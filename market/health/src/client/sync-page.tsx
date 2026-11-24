@@ -2,7 +2,7 @@
    局域网里直接互传数据：这一页开关同步、暂停后继续、每台设备一行实时状态，第一次同步和对方要删很多时在这里问。
    行来自 lib/health/sync/lan.ts（经 useLan），开关写同步状态（sync-store.ts）。每一句都要和实际做法对得上。 */
 
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
 import { Wifi } from "lucide-react";

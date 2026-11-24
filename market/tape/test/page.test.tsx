@@ -8,7 +8,7 @@
 
 import { cell } from "@pol/app-kit";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";

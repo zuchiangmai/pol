@@ -3,7 +3,7 @@
    文件是明文：导出前确认框照实说。手机上能分享文件就直接弹分享面板（iPhone 只在点击的当下允许，所以数据进页面时就取好，
    点「导出」时同步生成文件、马上分享），不能就下载。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";

@@ -15,7 +15,7 @@
 
 import { field, fields } from "@pol/boot/config";
 import { LISTING_TYPE, WITHDRAWAL_TYPE } from "@pol/contract/market";
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { PushError, pushOf } from "./push.ts";

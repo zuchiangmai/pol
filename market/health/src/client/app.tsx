@@ -15,7 +15,7 @@
    打开时开库（worker）；库开好时同步一次 WHOOP（连接过、离上次超过 1 小时才真的去拉）；收件轮询只在页面开着时：打开、切回前台、每 5 分钟；出示身份码或扫自助码后 1 小时内每 30 秒（poll.ts）。
    收到的结果自动入库，过程显示进度面板；没有检测室公钥清单时（未配置）不轮询、不显示进度。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";

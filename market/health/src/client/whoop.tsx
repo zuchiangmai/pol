@@ -2,7 +2,7 @@
    用户自备 Whoop 开发者应用：自己在 WHOOP 开发者后台（developer-dashboard.whoop.com，新窗口打开）建应用、登记回调地址，把 Client ID / Secret 填在这里。
    逻辑在 lib/health/whoop/sync.ts；这里只管界面文字。说明照实写：数据和授权经中转服务器，中转不存。 */
 
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";

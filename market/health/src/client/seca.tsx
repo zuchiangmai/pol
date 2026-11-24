@@ -3,7 +3,7 @@
    测满 3 次才在卡片底部画走势（每次一个点，本次实心，下面写起止日期）：两次只是一段直线，看着像画坏了的分隔线。
    只有数值：seca 网页上的参考区间、评级、年龄百分位不在导出的数据里，这里不画。 */
 
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";

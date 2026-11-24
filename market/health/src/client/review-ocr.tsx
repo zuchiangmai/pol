@@ -4,7 +4,7 @@
      自动对上的收成一行「已对上 N 项」，点开可查看、更改；
      底下一个大按钮「保存 N 项」：没处理的自动略过、不保存（错配比漏配严重，略过不会配错）。 */
 
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";

@@ -14,7 +14,7 @@ import { type App, BootError, boot, type Layer, REQUIRED } from "@pol/boot";
 import { guarded } from "@pol/boot/sandbox";
 import { pageModules } from "@pol/bundle-page/modules";
 import { deviceModules, ViewError } from "@pol/device";
-import { applyLanguages, domain } from "@pol/ui/words";
+import { applyLanguages, domain } from "@pol/locale/words";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";

@@ -1,0 +1,18 @@
+{
+  "name": "@pol/locale",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Language packs, translation domains, date/number formatting, permission wording, and error wording for pol.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./languages": "./src/languages.ts",
+    "./perm": "./src/perm.js",
+    "./said": "./src/said/index.ts",
+    "./words": "./src/words.ts"
+  },
+  "dependencies": {
+    "@pol/contract": "*",
+    "cordis": "*"
+  }
+}

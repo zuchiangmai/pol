@@ -12,7 +12,7 @@ import { cell } from "@pol/app-kit";
 import type { SyncStatus } from "@pol/device";
 import { ViewService } from "@pol/device";
 import { type EntryProps, UiService } from "@pol/ui";
-import * as locale from "@pol/ui/locale";
+import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
 import * as layout from "@pol/ui-layout/client";
 import { Context } from "cordis";

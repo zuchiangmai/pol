@@ -11,7 +11,7 @@ import { framed } from "@pol/page-testing";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { UiService } from "../src/index.ts";
-import * as locale from "../src/locale.ts";
+import * as locale from "@pol/locale";
 import * as renderer from "../src/renderer.ts";
 import { signalled } from "../src/tile.ts";
 

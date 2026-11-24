@@ -3,7 +3,7 @@
 // background whether this page is open or not, so 进入桌面 is always there; it
 // only becomes the page's main button once there is nothing left to wait for.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
 import type { Step } from "../model.ts";

@@ -6,8 +6,8 @@
 // its own (V0.2's hall); and the place hall.section it draws.
 
 import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
-import type { Coverage, DomainCoverage } from "@pol/ui/languages";
-import { domain } from "@pol/ui/words";
+import type { Coverage, DomainCoverage } from "@pol/locale/languages";
+import { domain } from "@pol/locale/words";
 import { type Hall, type HallModel, type HallSigned, OFFLINE } from "../model.ts";
 
 /** pol's own sentences of 设置, the domain an action's refusal is looked up in first (index.ts withSaid). */

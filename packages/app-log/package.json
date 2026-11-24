@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-log",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "type": "module",
   "description": "日志: every signed record this device holds, checked again, written to a file a person keeps and read back from one; its model of a source and actions (src/), and the page that draws it at /settings/log (src/client/).",
@@ -18,6 +18,7 @@
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
+    "@pol/locale": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "@pol/ui-layout": "*",

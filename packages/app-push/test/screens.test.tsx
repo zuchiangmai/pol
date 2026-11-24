@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { manifestOf } from "@pol/device";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -25,7 +25,7 @@ const { PushPage } = await import("../src/client/page.tsx");
 const { BLANK, pushStore } = await import("../src/client/draft.ts");
 const { draftOf } = await import("../src/client/form.tsx");
 const { DOMAINS } = await import("../src/client/face.ts");
-const { describe: said } = await import("@pol/ui/perm");
+const { describe: said } = await import("@pol/locale/perm");
 
 const lines = (html: string): string => `${html.replace(/></g, ">\n<")}\n`;
 

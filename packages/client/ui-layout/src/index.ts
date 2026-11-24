@@ -28,7 +28,7 @@ import { RESERVED_NAMES } from "@pol/contract/market";
 import { cityInPath } from "@pol/contract/places";
 import type { AppsService } from "@pol/device";
 import type { Source } from "@pol/ui";
-import { domain, appTitle as titleOfApp } from "@pol/ui/words";
+import { domain, appTitle as titleOfApp } from "@pol/locale/words";
 import { type Context, Service } from "cordis";
 import { type Address, type AppAt, appAt, appBase, appTitle, type Lead, leadOf } from "./addresses.ts";
 import { arriving, back, cameFrom, leaving } from "./back.ts";

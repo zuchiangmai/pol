@@ -9,11 +9,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { V02_APPS } from "@pol/ui-layout/addresses";
 import { expect, test } from "vitest";
-import { check, hashId } from "../../../packages/ui/src/locale/i18n.js";
+import { check, hashId } from "../../../packages/locale/src/locale/i18n.js";
 import { shellWords } from "../../../scripts/shell-words.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
-const l10n = join(root, "packages/ui/src/locale/l10n");
+const l10n = join(root, "packages/locale/src/locale/l10n");
 type Catalog = Record<string, Record<string, { s: string; ctx?: string }>>;
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Catalog;
 const english = JSON.parse(readFileSync(join(l10n, "packs/en.json"), "utf8")) as Record<string, Record<string, string>>;

@@ -20,7 +20,7 @@
 
 import type { SyncStatus } from "@pol/device";
 import { clockOf } from "@pol/ui/helpers";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { CityLine, Flow } from "./model.ts";
 
 export type { Flow };

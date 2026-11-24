@@ -1,6 +1,6 @@
 /* 手动填写：搜指标、数值、单位、时间。多单位的指标不预选单位，没选不能保存（需求 5.1）；入库时换算成规范单位，原值和单位留在 detail。 */
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useState } from "react";

@@ -3,7 +3,7 @@
    录音：几段文件接着播；波形上是标的重点（红旗）；下面是转写稿，点一句就跳到那一秒。
    文件（#163，上传的 PDF、PPTX）：顶上一行格式、大小、页数和「下载」，下面一页一屏往下排，滚到才画。 */
 import { fmt } from "@pol/ui/helpers";
-import { lang } from "@pol/ui/words";
+import { lang } from "@pol/locale/words";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";

@@ -17,7 +17,7 @@ import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { deviceModules } from "@pol/device";
 import { keepFresh } from "@pol/ui/fresh";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { CITY_KEPT } from "@pol/ui-city";
 import { type Running, untilCity } from "@pol/ui-city/start";
 import { shownCity } from "@pol/ui-layout/place";

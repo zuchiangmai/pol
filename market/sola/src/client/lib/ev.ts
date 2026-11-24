@@ -5,7 +5,7 @@
 // are in the person's language (Intl).
 
 import { fmt } from "@pol/ui/helpers";
-import { lang } from "@pol/ui/words";
+import { lang } from "@pol/locale/words";
 
 const HOUR = 3_600_000;
 

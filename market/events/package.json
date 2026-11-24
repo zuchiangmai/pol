@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/events",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "private": true,
   "type": "module",
   "description": "活动: the city's calendar. Residents host events, sign up and are checked in by the host.",
@@ -20,6 +20,7 @@
   "devDependencies": {
     "@pol/app-kit": "*",
     "@pol/device": "*",
+    "@pol/locale": "*",
     "@pol/page-testing": "*",
     "@pol/qr": "*",
     "@pol/ui": "*",

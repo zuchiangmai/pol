@@ -7,7 +7,7 @@
    - 海报：选几件素材，排一张竖版海报（画在 canvas 上），「重新排版」交给设计助手，PNG 存下来，或者存成一件图片素材放回这个频道。
    纸上的字和按钮照 V0.2 的；用了不公开的素材，不交给设计助手，做出来的也不公开。 */
 import { fmt } from "@pol/ui/helpers";
-import { clockOpts } from "@pol/ui/words";
+import { clockOpts } from "@pol/locale/words";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcEvent, Archive, Block } from "../model.ts";

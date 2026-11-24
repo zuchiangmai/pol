@@ -7,7 +7,7 @@
 import { type Cell, cell } from "@pol/app-kit";
 import { shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/client/kit.ts";

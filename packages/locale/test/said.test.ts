@@ -130,7 +130,7 @@ test("the api is the app's: fields read through, results come back, a method rea
 });
 
 test("pol's own sentences an error may carry are written out for their translations: the kernel's and app-kit's", () => {
-  const ours = new Set(shellWords(root, ["packages/ui/src/said"]).map((s) => s.src));
+  const ours = new Set(shellWords(root, ["packages/locale/src/said"]).map((s) => s.src));
   const kernel = ["offline", "timeout", "busy", "stale", "full", "big", "auth", "bad", "deny", "none", "broken"].map(sentenceOf);
   expect([...kernel, NOT_YET, "内容格式不正确"].filter((s) => !ours.has(s))).toEqual([]);
 });

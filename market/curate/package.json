@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/curate",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "type": "module",
   "description": "策展: curators and coordinators review the city's events and keep its list of usual places.",
@@ -24,6 +24,7 @@
   "devDependencies": {
     "@pol/app-kit": "*",
     "@pol/device": "*",
+    "@pol/locale": "*",
     "@pol/page-testing": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",

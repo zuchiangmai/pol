@@ -6,7 +6,7 @@
 // linked again from this one. Nothing is sent anywhere but the directory, and
 // the key never goes into an address.
 
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import type { Held } from "./keys.ts";
 import { type RecoverEnv, readRecoveryKey, recover } from "./recovery.ts";
 

@@ -7,7 +7,7 @@
 // line at the top.
 
 import { fmt } from "@pol/ui/helpers";
-import { dir } from "@pol/ui/words";
+import { dir } from "@pol/locale/words";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FROM, type SolaDrift, type SolaEvent, type SolaFollow, type SolaLayer, type SolaRemote } from "../model.ts";
 import { bindOf, here, reviews, statusAt, useRun } from "./common.tsx";

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { type Cell, cell } from "@pol/app-kit";
 import { linkCode } from "@pol/health-kit/account";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain, fmt } from "@pol/ui/words";
+import { domain, fmt } from "@pol/locale/words";
 import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";

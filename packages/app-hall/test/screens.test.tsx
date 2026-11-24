@@ -10,10 +10,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell } from "@pol/app-kit/source";
-import { pct } from "@pol/ui/languages";
-import { kindOf } from "@pol/ui/perm";
+import { pct } from "@pol/locale/languages";
+import { kindOf } from "@pol/locale/perm";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { appTitle, domain } from "@pol/ui/words";
+import { appTitle, domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";

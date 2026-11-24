@@ -8,7 +8,7 @@
 
 import type { Shipped } from "@pol/device";
 import { fmt } from "@pol/ui/helpers";
-import type { T } from "@pol/ui/words";
+import type { T } from "@pol/locale/words";
 import type { ReactNode } from "react";
 import { POL } from "../model.ts";
 

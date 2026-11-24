@@ -7,7 +7,7 @@
 
 import { SITE_NAME } from "@pol/app-kit";
 import { identityOf } from "@pol/contract/identity";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import {
   authorize,
   createGenesis,

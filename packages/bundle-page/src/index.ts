@@ -44,7 +44,7 @@ export const bundle = {
   source: "pol-page",
   patches: [
     { op: "insert", row: { id: "ui-renderer", name: "@pol/ui/renderer" } },
-    { op: "insert", row: { id: "locale", name: "@pol/ui/locale" } },
+    { op: "insert", row: { id: "locale", name: "@pol/locale" } },
     { op: "insert", row: { id: "ui-theme", name: "@pol/ui-theme" } },
     { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
     { op: "insert", row: { id: "ui-city", name: "@pol/ui-city" } },

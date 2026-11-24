@@ -2,7 +2,7 @@
    分享、更多、历史版本、导出、问一个地址（链接、链接卡片、视频）、删不删子页面、上传网站、发布上传的网页，还有不是居民时去护照的那一张。
    纸上的字、按钮、类名照 V0.2 的；纸要的回答（行不行、一个地址）经 done 交回打开它的那一处。 */
 import { fmt } from "@pol/ui/helpers";
-import { clockOpts } from "@pol/ui/words";
+import { clockOpts } from "@pol/locale/words";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Garden, Version } from "../model.ts";

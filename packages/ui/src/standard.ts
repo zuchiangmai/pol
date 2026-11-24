@@ -12,9 +12,9 @@
 
 import { cell, type Source } from "@pol/app-kit";
 import { shortName } from "@pol/contract/names";
+import { appTitle } from "@pol/locale/words";
 import type { Context, Events } from "cordis";
 import type { AppEntry, LinkNow, Me } from "./dsh.ts";
-import { appTitle } from "./words.ts";
 
 /** Narrow structural faces of the optional device services this layer reads from `ctx`. */
 interface KeyFace {

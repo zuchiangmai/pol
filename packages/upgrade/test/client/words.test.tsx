@@ -5,7 +5,7 @@
 // Chinese left on the page, in the old sentences the guide keeps, in its own
 // new ones, and in what the model says of a step that failed.
 
-import { applyLanguages } from "@pol/ui/words";
+import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";

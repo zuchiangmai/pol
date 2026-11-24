@@ -15,7 +15,7 @@
 //      be unchecked, not denied.
 
 import type { City } from "@pol/device";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { base64urlDecode, bodyMatches, decode, encode, type Header, hasRole, type Value, type ValueMap } from "@pol/zu";
 
 export const PASSPORT_TYPE = "pol/passport";

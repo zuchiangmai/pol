@@ -10,7 +10,7 @@
    calm, lens: index.ts), and `t` for pol's passport words; V0.2's passport sentences are said in its domain. */
 import type { MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Sigil } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";

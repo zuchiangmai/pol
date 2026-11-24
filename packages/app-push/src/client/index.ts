@@ -10,7 +10,7 @@
 // the page is served, which an app's address starts with.
 
 import { withSaid } from "@pol/ui/helpers";
-import { describe } from "@pol/ui/perm";
+import { describe } from "@pol/locale/perm";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type {} from "../model.ts";

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.31 — 2026-11-24
+
+- `locale` 行改为指向 `@pol/locale`，并在模块表注册 `@pol/locale`；行为不变。
+
 ## 0.1.30 — 2026-11-22
 
 - `package.json` 列出代码里用到、原来没写的包：`@pol-market/archive`、`@pol-market/curate`、`@pol-market/echo`、`@pol-market/embassy`、`@pol-market/events`、`@pol-market/garden`、`@pol-market/health`、`@pol-market/health-desk`、`@pol-market/live`、`@pol-market/local`、`@pol-market/plaza`、`@pol-market/sola`、`@pol-market/tape`、`@pol/app-hall`、`@pol/app-log`、`@pol/app-passport`、`@pol/app-services`、`@pol/upgrade`。只是补写，装的东西不变（都由别的包带着装上）。

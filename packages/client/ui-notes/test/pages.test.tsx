@@ -9,7 +9,7 @@
 
 import { cell } from "@pol/app-kit/source";
 import { appId } from "@pol/device";
-import { applyLanguages, domain } from "@pol/ui/words";
+import { applyLanguages, domain } from "@pol/locale/words";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AppWait } from "../src/missing.ts";

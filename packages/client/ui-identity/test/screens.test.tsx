@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RegistrationStatus } from "@pol/device";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/ui/words";
+import { domain } from "@pol/locale/words";
 import { base64Encode, base64urlEncode, toHex } from "@pol/zu";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";

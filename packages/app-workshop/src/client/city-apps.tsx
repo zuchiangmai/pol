@@ -7,7 +7,7 @@
 // The words of `t`: pol-embassy.
 
 import type { Source, SourceHook } from "@pol/ui";
-import type { T } from "@pol/ui/words";
+import type { T } from "@pol/locale/words";
 import { type ReactNode, useState } from "react";
 import type { Market, WorkshopModel } from "../model.ts";
 import { type Say, summaryOf, titleOf } from "./words.tsx";
