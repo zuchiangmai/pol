@@ -1,5 +1,9 @@
 # 园地
 
+## 0.1.32 — 2026-11-24
+
+- 将 `site.ts` 迁到纯投影单元 `gardenUnit`（`src/units.ts`）与 `derive()`，移除 `sliceUnit` 过渡刷新并补充 `checkUnit` 顺序无关性测试。
+
 ## 0.1.31 — 2026-11-24
 
 - 清理 `draft`、`site` 与编辑器客户端中的存量 `as unknown` 强转，改用显式类型缩窄。

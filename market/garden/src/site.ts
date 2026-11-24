@@ -9,10 +9,11 @@
 // /@name draws from: a site opened by its owner's name, read from the records
 // on this device.
 //
-// The opening's first reading asks the city's host (ctx.city.refresh, the
-// person's space with ctx.garden.mine); a reading again after records changed
-// reads this device alone (ctx.city.settled), and asks for the person's space
-// again only when a name of theirs came or went, or they took one.
+// The records are folded by a pure projection unit (units.ts) registered with
+// ctx.projections and derived with the city's view: nothing here reads the
+// store again. The opening asks the city's host once (ctx.city.refresh, the
+// person's space with ctx.garden.mine); the person's space is asked again only
+// when a name of theirs came or went, or they took one.
 //
 // Publishing signs the draft: each page reachable from the home page as a
 // site/page (its blocks, and a plain text for readers that know no blocks),
@@ -28,15 +29,14 @@
 import {
   type AppContext,
   cell,
+  derive,
   type Item,
   notYet as kitNotYet,
   Names,
   type PAGE_SERVICES,
-  readV02,
   refusal,
   SITE_NAME,
   type Space,
-  sliceUnit,
 } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { dataUrlBytes } from "./bytes.ts";
@@ -64,6 +64,7 @@ import type {
   Where,
 } from "./model.ts";
 import { type CardRecord, Cards, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
+import { gardenUnit, type Person } from "./units.ts";
 
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link">;
 
@@ -89,17 +90,9 @@ const plainValue = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const NO_PROOFS: Garden["proofs"] = { stamps: [], cities: [], channels: [], programs: [] };
 
-interface Person {
-  readonly card: Item<CardRecord> | undefined;
-  /** Every version of the site/index, oldest first. */
-  readonly indexes: Item<IndexRecord>[];
-  /** Every version of every page, by key. */
-  readonly pages: Map<string, Item<PageRecord>[]>;
-}
-
 interface Read {
   readonly city: { readonly did: string; readonly label: string; readonly resident: boolean; readonly residents: readonly string[] };
-  readonly people: Map<string, Person>;
+  readonly people: ReadonlyMap<string, Person>;
   readonly space: Space | undefined;
   /** The newest name the person took, as this device holds their garden/name records: their name while the host cannot be asked. */
   readonly named: string;
@@ -166,10 +159,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   // ---- what is read ----
 
   let read: Read | undefined;
-  /** The reading under way; a change heard meanwhile (`again`) is read once more before it ends. */
-  let reading: Promise<void> | undefined;
-  let again = false;
-  /** Whether the next reading asks the city's host: the opening's first, and one after the person took a name. */
+  /** Whether the next check asks the city's host for the person's space: the opening's first, and one after the person took a name. */
   let fresh = true;
   /** Files kept this time, by the name pages refer to them by. */
   const known = new Map<string, FileRef>();
@@ -255,90 +245,52 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const lastOf = (p: Person, kind = ""): Item<IndexRecord> | undefined =>
     p.indexes.filter((i) => !i.body.off && (kind === "" || (i.body.kind ?? "garden") === kind)).at(-1);
 
-  const readOnce = async (): Promise<void> => {
-    const asking = fresh;
+  // ---- what the city's host says: the person's space, and which of their files it has not taken yet ----
+
+  interface HostWord {
+    /** Whether the host was asked once since the page opened. */
+    readonly checked: boolean;
+    readonly space: Space | undefined;
+    /** The name the person's space was last asked for. */
+    readonly named: string;
+    /** The person's own files kept on this device and not yet on the city's host. */
+    readonly waiting: ReadonlySet<string>;
+  }
+  const host = cell<HostWord>({ checked: false, space: undefined, named: "", waiting: new Set() });
+  /** Bumped by every check: only the newest one says which files still wait. */
+  let generation = 0;
+  /** Asks the host what the folded records leave open; no lock, the newest check wins. */
+  const checkHost = async (): Promise<void> => {
+    const run = ++generation;
+    await slice.settled();
+    const data = slice.getSnapshot();
+    const view = ctx.city.source.getSnapshot();
+    const named = view.me === undefined ? "" : (data.names.get(view.me) ?? "");
+    const prev = host.getSnapshot();
+    const asking = fresh || !prev.checked || named !== prev.named;
     fresh = false;
-    const view = asking ? await ctx.city.refresh() : await ctx.city.settled();
-    const [ownCards, ownIndexes, ownPages, names, v02] = await Promise.all([
-      Cards.list(ctx.store, { to: view.did, key: "card" }),
-      Indexes.list(ctx.store, { to: view.did, key: "site", all: true }),
-      Pages.list(ctx.store, { to: view.did, all: true }),
-      view.me === undefined ? Promise.resolve([]) : Names.list(ctx.store, { to: view.did, by: view.me }),
-      readV02(ctx.store, view.did, ["site/*"]),
-    ]);
-    // Taking a name lets the one before go (packages/garden host.ts): the newest is the person's name.
-    const named = [...names].sort((a, b) => b.at - a.at)[0]?.key ?? "";
-    // The person's space on the city's host: asked at the opening, and again when a name of theirs came or went. The host
-    // may run without garden: the site is still written, only the name and the quota are missing.
-    const space = asking || named !== (read?.named ?? "") ? await ctx.garden.mine().catch(() => undefined) : (read?.space ?? undefined);
-    // What the city keeps from V0.2 in its authors' place (packages/upgrade): a site and a card each author had, read
-    // as theirs until they sign it again, under the DID that continues them (or their stand-in, until they upgrade).
-    const cards = v02.with(Cards, ownCards).filter((c) => c.key === "card");
-    const indexes = v02.with(Indexes, ownIndexes).filter((i) => i.key === "site");
-    const pages = v02.with(Pages, ownPages);
-    type Building = { card: Item<CardRecord> | undefined; indexes: Item<IndexRecord>[]; pages: Map<string, Item<PageRecord>[]> };
-    const people = new Map<string, Building>();
-    const of = (signer: string): Building => {
-      const did = v02.links.did(signer);
-      const had = people.get(did);
-      if (had) return had;
-      const made: Building = { card: undefined, indexes: [], pages: new Map() };
-      people.set(did, made);
-      return made;
-    };
-    // A card or a page is read only under the DID that signed it: there is no office here.
-    for (const c of cards) if (of(c.by).card === undefined) of(c.by).card = c;
-    const oldest = <T extends Item<unknown>>(a: T, b: T): number => a.at - b.at;
-    for (const i of [...indexes].sort(oldest)) of(i.by).indexes.push(i);
-    for (const p of [...pages].sort(oldest)) {
-      const person = of(p.by);
-      person.pages.set(p.key, [...(person.pages.get(p.key) ?? []), p]);
+    // The host may run without garden: the site is still written, only the name and the quota are missing.
+    const space = asking ? await ctx.garden.mine().catch(() => undefined) : prev.space;
+    const mine = view.me === undefined ? [] : [...(data.filesOf.get(view.me) ?? [])];
+    const states = await Promise.all(mine.map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
+    const now = host.getSnapshot();
+    const waiting = run === generation ? new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid)) : now.waiting;
+    const next: HostWord = { checked: true, space: asking ? space : now.space, named: asking ? named : now.named, waiting };
+    if (now.checked && Object.is(next.space, now.space) && next.named === now.named && same(next.waiting, now.waiting)) {
+      follow(reads.getSnapshot());
+      return;
     }
-    // What every listed file and avatar is, and how the person's own stand on this device.
-    const mine = new Set<string>();
-    const note = (ref: unknown, owner: string): void => {
-      if (ref === null || typeof ref !== "object") return;
-      const f = ref as { hash?: unknown; mime?: unknown; blob?: unknown };
-      if (typeof f.hash !== "string") return;
-      if (typeof f.mime === "string") typed(f.hash, f.mime);
-      if (f.blob !== undefined && typeof f.blob === "object") blobs.set(f.hash, f.blob as BlobRef);
-      if (owner === view.me) mine.add(f.hash);
-    };
-    for (const [did, person] of people) {
-      for (const i of person.indexes) for (const ref of Object.values(i.body.files ?? {})) note(ref, did);
-      const avatar = person.card?.body.avatar;
-      if (avatar && "file" in avatar) note(avatar.file, did);
-    }
-    const states = await Promise.all([...mine].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const));
-    read = {
-      city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
-      people,
-      space,
-      named,
-      waiting: new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid)),
-    };
-    settleDraft();
+    host.set(next);
+    follow(reads.getSnapshot());
   };
-  /** Reads again, one reading at a time; whoever waits for it waits for every change heard meanwhile too. */
-  const load = (): Promise<void> => {
-    if (reading) {
-      again = true;
-      return reading;
-    }
-    reading = (async () => {
-      try {
-        do {
-          again = false;
-          await readOnce();
-          say();
-        } while (again);
-      } finally {
-        reading = undefined;
-      }
-    })();
-    return reading;
+  const recheck = (): void => void checkHost().catch(() => undefined);
+  /** Waits for the folded records and for the host's word on them. */
+  const load = async (): Promise<void> => {
+    await slice.settled();
+    await checkHost();
+    follow(reads.getSnapshot());
+    say();
   };
-  const reload = (): void => void load().catch(() => undefined);
 
   // ---- the draft: on this device only ----
 
@@ -589,12 +541,48 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       pref,
     };
   };
-  const drafts = cell(draft);
-  const garden = cell<Garden>(build());
+  // ---- the records, folded, and what the page is shown ----
+
+  const cityDid = ctx.city.now().did;
+  const slice = ctx.projections.register(gardenUnit(cityDid));
+  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
+  void ctx.city.refresh().catch(() => undefined);
+
+  const reads = derive([slice, slice.status, ctx.city.source, host], (data, status, view, word): Read | undefined => {
+    if (!status.ready || !word.checked) return read;
+    for (const [cid, type] of data.types) typed(cid, type);
+    for (const [cid, blob] of data.blobs) blobs.set(cid, blob);
+    return {
+      city: { did: view.did, label: view.label, resident: view.resident, residents: view.residents },
+      people: data.people,
+      space: word.space,
+      named: view.me === undefined ? "" : (data.names.get(view.me) ?? ""),
+      waiting: word.waiting,
+    };
+  });
+  /** The read the draft last followed: a new read lets the draft follow it once (settleDraft). */
+  let settledFor: Read | undefined;
+  const follow = (next: Read | undefined): void => {
+    read = next;
+    if (!opened || read === undefined || read === settledFor) return;
+    settledFor = read;
+    settleDraft();
+  };
+  /** Bumped when something kept here changes: the draft, the settings, a card being fetched, publishing. */
+  const local = cell(0);
+  const drafts = derive([reads, local], (next): Draft => {
+    follow(next);
+    return draft;
+  });
+  let lastGarden: Garden | undefined;
+  const garden = derive([reads, local], (next): Garden => {
+    follow(next);
+    lastGarden = lastGarden === undefined ? build() : keptGarden(lastGarden, build());
+    return lastGarden;
+  });
   /** Tells the page: the draft, and the snapshot made again from what changed. */
   function say(): void {
-    drafts.set(draft);
-    garden.set(keptGarden(garden.getSnapshot(), build()));
+    local.set(local.getSnapshot() + 1);
   }
 
   // Opening: what this device kept, then the records.
@@ -621,29 +609,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
   })();
 
-  // Records change behind the page, and files reach the city's host: projection unit + city source drive reloads.
-  const cityDid = ctx.city.now().did;
-  const records = ctx.projections.register(
-    sliceUnit("garden.records", [
-      { to: cityDid, type: "site/*", all: true },
-      { to: cityDid, type: "garden/*" },
-      { to: cityDid, type: "v02/link" },
-    ]),
-  );
-  const stopRecords = records.subscribe(reload);
-  const stopCity = ctx.city.source.subscribe(reload);
-  ctx.effect(
-    () => () => {
-      stopRecords();
-      stopCity();
-    },
-    "garden.site",
-  );
+  // New records ask the host again only what it alone knows: the person's space when their name changed, and their files' state.
+  const stopRecords = slice.subscribe(recheck);
+  ctx.effect(() => stopRecords, "garden.site");
   // Only a file of the person's own that waited for the host: another (a transcript, someone's picture) changes nothing here.
   ctx.effect(
     () =>
       files.watch((cid) => {
-        if (read?.waiting.has(cid)) reload();
+        if (host.getSnapshot().waiting.has(cid)) recheck();
       }),
     "garden.files",
   );

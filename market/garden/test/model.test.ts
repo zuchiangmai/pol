@@ -415,8 +415,13 @@ test("a site the city keeps from V0.2 is read from the city's readings of the si
   const kept = viewOf(reader, `did:v02:${old}`);
   expect(kept.status).toBe("ok");
   expect(kept.site && !kept.site.off && kept.site.name).toBe("阿达");
-  // 花园 asks for the readings of the site's class in one query: no event's, no recording's.
-  expect(readingsAsked(bob, CITY)).toEqual(["site/*"]);
+  // 花园's projection unit reads only site/*, garden/*, and v02/link: no event's, no recording's.
+  expect(
+    bob.queries
+      .map((q) => q.type)
+      .filter((t): t is string => t !== undefined)
+      .sort(),
+  ).toEqual(["garden/*", "site/*", "v02/link"]);
 });
 
 test("a theme is kept as chosen and cleaned when it is signed: a retired one reads as polis, unreadable text is made readable", async () => {
