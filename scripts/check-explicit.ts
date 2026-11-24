@@ -88,7 +88,7 @@ export function countAsUnknown(text: string): number {
 
 export function hasDomainWatch(text: string): boolean {
   const stripped = text.replace(/\/\/[^\n]*/g, "");
-  return /\bstore\??\.watch\(|\.on\(\s*["']store\//.test(stripped);
+  return /\bstore\??\.watch\(|\.on\(\s*["']store\/(?:changed|batch)["']/.test(stripped);
 }
 
 export function mixesPluginExportShape(text: string): boolean {

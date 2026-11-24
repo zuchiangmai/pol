@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.9 — 2026-11-24
+
+- 新增通用切片投影单元助手 `sliceUnit`、在 `ProjectionSource` 增加 `dispose()`，并将 `"projections"` 加入 `PAGE_SERVICES`。
+
 ## 0.1.8 — 2026-11-24
 
 - 在 `AppCity`、`AppClock`、`AppServices` 中声明响应式源 `city.source`、`clock.day` 与 `AppProjections.register`。

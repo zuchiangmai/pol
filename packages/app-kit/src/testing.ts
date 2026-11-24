@@ -302,6 +302,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     readonly unit: Unit<unknown, unknown>;
     readonly value: ReturnType<typeof cell<unknown>>;
     readonly status: ReturnType<typeof cell<ProjectionState>>;
+    lastDigest: string | undefined;
     disposed: boolean;
   }
   const units = new Map<string, UnitEntry>();
@@ -321,11 +322,14 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           records.push(rec);
         }
       }
+      const digest = [...seen].sort().join("\n");
+      const prevStatus = entry.status.getSnapshot();
+      if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) return;
       let state = entry.unit.init();
       for (const rec of records) state = entry.unit.apply(state, rec);
       const next = entry.unit.view ? entry.unit.view(state) : state;
+      entry.lastDigest = digest;
       entry.value.set(next);
-      const prevStatus = entry.status.getSnapshot();
       if (!prevStatus.ready || prevStatus.error !== undefined) entry.status.set({ ready: true });
     } catch (err) {
       entry.status.set({ ready: true, error: err instanceof Error ? err.message : String(err) });
@@ -440,6 +444,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           unit: unit as Unit<unknown, unknown>,
           value: cell<unknown>(initial),
           status: cell<ProjectionState>(initErr ? { ready: true, error: initErr } : { ready: false }),
+          lastDigest: undefined,
           disposed: false,
         };
         units.set(unit.key, entry);
@@ -448,6 +453,10 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
           getSnapshot: () => entry.value.getSnapshot() as V,
           subscribe: (listener) => entry.value.subscribe(listener),
           status: { getSnapshot: () => entry.status.getSnapshot(), subscribe: (listener) => entry.status.subscribe(listener) },
+          dispose: () => {
+            entry.disposed = true;
+            units.delete(unit.key);
+          },
         };
       },
     },

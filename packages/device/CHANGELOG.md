@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.3.63 — 2026-11-24
+
+- `ProjectionService.register` 增加 `dispose()` 与按 `(cid, pending)` 摘要跳过无变化重折，保证输出引用稳定。
+
 ## 0.3.62 — 2026-11-24
 
 - 升级 `ProjectionService`：新增 `register(unit)` 统一投影路径，由单一 `store/batch` 监听器驱动、按单元隔离错误并随纤程卸载自动撤销。

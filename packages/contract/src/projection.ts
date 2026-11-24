@@ -28,6 +28,8 @@ export interface ProjectionState {
 /** The reactive source returned by `ctx.projections.register`. */
 export interface ProjectionSource<V> extends Source<V> {
   readonly status: Source<ProjectionState>;
+  /** Stops this unit early (fiber unload also stops it automatically). */
+  dispose(): void;
 }
 
 /** One path's latest winning record, kept by highest `(at, cid)` so folding is order-invariant. */
@@ -89,6 +91,29 @@ export function entriesOf<T>(paths: Paths<T>): readonly (PathEntry<T> & { readon
     if (entry.value !== undefined) out.push(entry as PathEntry<T> & { readonly value: T });
   }
   return out;
+}
+
+/**
+ * Pure, order-invariant fold unit for any record slice(s): keeps the latest `(at, cid)` record
+ * per `(by, type, key)` path and exposes live records sorted deterministically by `(at, cid)`.
+ */
+export function sliceUnit(key: string, reads: readonly RecordQuery[]): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return {
+    key,
+    reads,
+    version: 1,
+    init: () => EMPTY_PATHS,
+    apply(state, record) {
+      if (!reads.some((q) => recordMatches(q, record.header))) return state;
+      return latest(state, record, (r) => r);
+    },
+    view(state) {
+      return entriesOf(state)
+        .slice()
+        .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0))
+        .map((e) => e.value);
+    },
+  };
 }
 
 function foldAll<S, V>(unit: Unit<S, V>, records: readonly HeldRecord[]): { state: S; view: V } {

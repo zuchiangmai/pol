@@ -1,5 +1,9 @@
 # @pol/app-kit
 
+## 0.1.102 — 2026-11-24
+
+- 测试设备 `testing.ts` 的 `projections.register` 同步支持 `dispose()` 与无变化摘要去重。
+
 ## 0.1.101 — 2026-11-24
 
 - 测试设备 `testing.ts` 的 `projections.register` 改为微任务异步首次折叠并记录读取切片到 `device.queries`，与真实 `ProjectionService` 语义一致。

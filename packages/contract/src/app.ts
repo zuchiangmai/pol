@@ -223,4 +223,4 @@ export interface Grants {
 export type Inject = readonly string[] | { readonly required?: readonly string[]; readonly optional?: readonly string[] };
 
 /** The services every app with a page injects. */
-export const PAGE_SERVICES = ["views", "store", "city", "clock"] as const;
+export const PAGE_SERVICES = ["views", "store", "city", "clock", "projections"] as const;

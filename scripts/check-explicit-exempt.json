@@ -480,11 +480,6 @@
     "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
   },
   {
-    "file": "packages/client/ui-identity/src/client/asker.ts",
-    "rule": "domain-watch",
-    "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"
-  },
-  {
     "file": "packages/client/ui-notes/src/notes.ts",
     "rule": "domain-watch",
     "why": "pre-projection store.watch; migrate to ctx.projections.register(unit)"

@@ -38,6 +38,7 @@ interface UnitEntry {
   readonly unit: Unit<unknown, unknown>;
   readonly value: Cell<unknown>;
   readonly status: Cell<ProjectionState>;
+  lastDigest: string | undefined;
   running: Promise<void>;
   disposed: boolean;
 }
@@ -96,11 +97,12 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       unit: unit as Unit<unknown, unknown>,
       value: valueCell,
       status: statusCell,
+      lastDigest: undefined,
       running: Promise.resolve(),
       disposed: false,
     };
 
-    this.ctx.effect(() => {
+    const stop = this.ctx.effect(() => {
       this.units.set(id, entry);
       if (!initError) this.schedule(entry);
       return () => {
@@ -117,6 +119,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       getSnapshot: () => valueCell.getSnapshot() as V,
       subscribe: (listener: () => void) => valueCell.subscribe(listener),
       status,
+      dispose: stop,
     };
   }
 
@@ -148,13 +151,17 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       }
     }
 
+    const digest = [...seen].sort().join("\n");
+    const prevStatus = entry.status.getSnapshot();
+    if (prevStatus.ready && prevStatus.error === undefined && digest === entry.lastDigest) return;
+
     let state = entry.unit.init();
     for (const rec of records) state = entry.unit.apply(state, rec);
     const view = entry.unit.view ? entry.unit.view(state) : state;
     if (entry.disposed) return;
 
+    entry.lastDigest = digest;
     entry.value.set(view);
-    const prevStatus = entry.status.getSnapshot();
     if (!prevStatus.ready || prevStatus.error !== undefined) {
       entry.status.set({ ready: true });
     }
