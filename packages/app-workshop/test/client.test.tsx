@@ -191,11 +191,14 @@ test("opening an uninstalled deep link resolves it in place via workshop.opening
   const ctx = await start();
   ctx.provide("apps", { list: () => [] });
   const { row, model } = stand();
+  const radio = { ...data.NOTES, id: "ffffffffffffffffffffffffff", name: "radio", title: "电台" };
+  (model.sources.market as ReturnType<typeof cell<Market>>).set({ ...MARKET, listings: [data.NOTES, radio] });
   const calls: { readonly id?: string; readonly name?: string }[] = [];
   const installed: string[] = [];
   model.openForLink = async (target) => {
     calls.push(target);
-    if (target.name === "health") return { status: "installed" };
+    if (target.name === "health" || target.name === "spaces") return { status: "installed" };
+    if (target.id === radio.id) return { status: "confirm", listing: radio };
     return { status: "confirm", listing: data.NOTES };
   };
   model.install = async (id) => {
@@ -209,13 +212,22 @@ test("opening an uninstalled deep link resolves it in place via workshop.opening
   expect(location.pathname).toBe("/health/s/seca-mbca-01");
   expect(calls).toEqual([{ name: "health" }]);
 
+  ctx.layout.go("/spaces/mine");
+  expect(location.pathname).toBe("/spaces/mine");
+  expect(calls).toEqual([{ name: "health" }, { name: "spaces" }]);
+
+  ctx.layout.go("/radio/live");
+  expect(location.pathname).toBe("/radio/live");
+  const { box } = frame;
+  await vi.waitFor(() => expect(box.querySelector(".hero h3")?.textContent).toBe("电台"));
+
   ctx.layout.go(`/app/${data.NOTES.id}/note/42?x=1#top`);
   expect(`${location.pathname}${location.search}${location.hash}`).toBe(`/app/${data.NOTES.id}/note/42?x=1#top`);
-  const { box } = frame;
   await vi.waitFor(() => expect(box.querySelector(".hero h3")?.textContent).toBe("笔记"));
   (box.querySelector(".hero .acts button") as HTMLButtonElement).click();
   expect(installed).toEqual([data.NOTES.id]);
 
   await fiber.dispose();
   await vi.waitFor(() => expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "workshop.opening")).toBe(false));
+  expect(ctx.layout.lead("/radio/live")).toEqual({ kind: "none" });
 });

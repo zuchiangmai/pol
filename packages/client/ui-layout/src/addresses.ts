@@ -5,6 +5,7 @@ export {
   appAt,
   appBase,
   holderOf,
+  type KnownListing,
   type Lead,
   leadOf,
   OPENING_PAGE,

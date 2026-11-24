@@ -104,7 +104,7 @@ test("日志 is drawn at /notes from the store, writes to it, and keeps what was
   setValue?.call(area, "写了一半");
   area.dispatchEvent(new Event("input", { bubbles: true }));
   root.layout.go("/nowhere");
-  await vi.waitFor(() => expect(box.querySelector(".v2page h1")?.textContent).toBe("找不到这一页"));
+  await vi.waitFor(() => expect(box.querySelector(".v2page h1")?.textContent).toBe("找不到这个页面"));
   root.layout.go("/notes");
   await vi.waitFor(() => expect((box.querySelector("textarea") as HTMLTextAreaElement | null)?.value).toBe("写了一半"));
 

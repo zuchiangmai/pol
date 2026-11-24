@@ -5926,7 +5926,6 @@
   "08c96d14fu3": "This app isn’t installed.",
   "1knezo0tz6q": "An old address",
   "1wkbbf8yrxh": "Page not found",
-  "2gjcasj766n": "There’s no page at “{path}”.",
   "0fe55jafdyu": "This address is from the old version (V0.2). What old invite links, city addresses and proof pages carry can’t be read by the new version.",
   "1u29hsqxgcm": "Your identity and records from the old version are still on your own device: open the home page on that device and follow the steps to upgrade. Ask whoever invited you for a new invite.",
   "0sv6c6qyqzy": "Go",
@@ -5951,7 +5950,10 @@
   "2441fwnblv8": "Opening…",
   "01e65zx680q": "Switch app",
   "1o4jepgvk1x": "Back to {name} desktop",
-  "01upae21yyu": "Switch to another app"
+  "01upae21yyu": "Switch to another app",
+  "1tbromr7sz5": "Page not found",
+  "14k1dmwezq7": "The address may be mistyped, or this page has been removed.",
+  "1cujt8r2nf7": "Go back"
  },
  "pol-workshop": {
   "1ysb4y2g93r": "Just now",

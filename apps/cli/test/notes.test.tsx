@@ -147,10 +147,11 @@ test("with no network a note written at /notes is in the list at once and says i
 test("an address nobody registered says the page is not there, and leads to the desktop", async () => {
   const { ctx, app } = await open();
   ctx.layout.go("/nowhere/at/all");
-  await vi.waitFor(() => expect(app.querySelector(".pol-page [data-slot=main] > .v2page h1")?.textContent).toBe("找不到这一页"), {
+  await vi.waitFor(() => expect(app.querySelector(".pol-page [data-slot=main] > .v2page h1")?.textContent).toBe("找不到这个页面"), {
     timeout: 5000,
   });
-  expect(app.querySelector(".v2page .body p")?.textContent).toBe("这里没有「/nowhere/at/all」这一页。");
+  expect(app.querySelector(".v2page .ms-path")?.textContent).toBe("/nowhere/at/all");
+  expect(app.querySelector(".v2page .ms-desc")?.textContent).toBe("地址可能输入有误，或该页面已移除。");
   (app.querySelector(".v2page .acts button") as HTMLButtonElement).click();
   expect(ctx.layout.panelInfo.getSnapshot().path).toBe("/");
 }, 30_000);
@@ -162,7 +163,7 @@ test("one of V0.2's apps at its old address is missing until it is installed; th
     timeout: 5000,
   });
   // 布告栏 is not one of the city's defaults: it will not come by itself.
-  expect(app.querySelector(".v2page .body p")?.textContent).toBe("未安装此应用");
+  expect(app.querySelector(".v2page .ms-desc")?.textContent).toBe("未安装此应用");
   expect(app.querySelector(".v2page .acts button")?.textContent).toBe("前往工坊");
 
   const apps = ctx.get("apps");

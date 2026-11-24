@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.24 — 2026-11-25
+
+- `routes` 新增城内唯一短名清单接口 `KnownListing` 与 `leadOf` 可选目录匹配，使本城工坊中居民发布的唯一短名应用未安装时也走 `kind: "app"` 原地按需直开。
+
 ## 0.1.23 — 2026-11-25
 
 - `SOCIAL_PLATFORMS` 排序调整为 `["x", "ins", "bsky", "farcaster"]`，在服务表与创作端全面前置 X 与 Instagram。

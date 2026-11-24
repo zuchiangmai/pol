@@ -12,8 +12,9 @@
 // workshop opened from the address of an app that is not here (the page that
 // says it is missing, 前往工坊) goes back there once that app is installed.
 
-import { cell } from "@pol/app-kit";
-import { OPENING_PAGE } from "@pol/contract/routes";
+import { cell, derive } from "@pol/app-kit";
+import { SHORT_NAME } from "@pol/contract/market";
+import { holderOf, type KnownListing, OPENING_PAGE, SHIPPED_APPS } from "@pol/contract/routes";
 import type { T } from "@pol/locale/words";
 import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -47,6 +48,30 @@ export function apply(ctx: Context): void {
   );
 
   layout.page({ key: KEY, exact: [BASE], prefixes: [`${BASE}/`], title: () => say("kiln")("工坊"), wide: true });
+  const listedApps = derive([model.sources.market], (m): ReadonlyMap<string, KnownListing> => {
+    const byName = new Map<
+      string,
+      { readonly id: string; readonly name: string; readonly title: string; readonly publisher: string; readonly byDefault: boolean }[]
+    >();
+    for (const l of m.listings) {
+      if (SHIPPED_APPS.has(l.name) || !SHORT_NAME.test(l.name)) continue;
+      let group = byName.get(l.name);
+      if (!group) {
+        group = [];
+        byName.set(l.name, group);
+      }
+      if (!group.some((x) => x.id === l.id)) {
+        group.push({ id: l.id, name: l.name, title: l.title, publisher: l.publisher, byDefault: m.defaults.has(l.id) });
+      }
+    }
+    const out = new Map<string, KnownListing>();
+    for (const [name, same] of byName) {
+      const winner = same.length === 1 ? same[0] : holderOf(same);
+      if (winner) out.set(name, { id: winner.id, name: winner.name, title: winner.title });
+    }
+    return out;
+  });
+  layout.knownListings(listedApps);
   const move = (path: string): void => layout.go(addressOf(path));
   const back = (lists: readonly string[]): void => {
     const from = layout.panelInfo.getSnapshot().from;
@@ -148,6 +173,10 @@ export function apply(ctx: Context): void {
     const name = here ? cameForApp(at.from, v02AppAt, has) : undefined;
     wanted = name === undefined ? undefined : { name, move: at.move };
     if (here) void model.open();
+    else if (at.missing?.kind === "none" && !model.sources.market.getSnapshot().read) {
+      const [first = ""] = at.path.slice(1).split("/");
+      if (SHORT_NAME.test(first) && !layout.reserved(first)) void model.open();
+    }
   };
   ctx.effect(() => {
     const off = layout.panelInfo.subscribe(arrive);

@@ -15,7 +15,7 @@ import { pageModules } from "@pol/bundle-page/modules";
 import { profiles } from "@pol/cli";
 import { RESERVED_NAMES, SHORT_NAME } from "@pol/device";
 import { V02_PAGES } from "@pol/ui-layout";
-import { V02_GONE } from "@pol/ui-layout/addresses";
+import { SHIPPED_APPS, V02_GONE } from "@pol/ui-layout/addresses";
 import type { Context } from "cordis";
 import { expect, test, vi } from "vitest";
 
@@ -133,10 +133,20 @@ test("what the hosts answer outside the page is reserved", () => {
   expect(names(found).filter((name) => !RESERVED_NAMES.has(name))).toEqual([]);
 });
 
-test("no app in market/ has a reserved name", () => {
-  const apps = readdirSync(join(root, "market"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && SHORT_NAME.test(entry.name))
-    .map((entry) => entry.name);
+test("no app in market/ has a reserved name, and SHIPPED_APPS matches market/ manifests", () => {
+  const dirs = readdirSync(join(root, "market"), { withFileTypes: true }).filter(
+    (entry) => entry.isDirectory() && SHORT_NAME.test(entry.name),
+  );
+  const apps = dirs.map((entry) => entry.name);
   expect(apps).toContain("health");
+  expect(apps).toContain("spaces");
+  expect(apps).toContain("post");
   expect(apps.filter((name) => RESERVED_NAMES.has(name))).toEqual([]);
+  const manifests = dirs
+    .map((entry) => {
+      const pkg = JSON.parse(read(`market/${entry.name}/package.json`)) as { pol?: { name?: string; title?: string } };
+      return [pkg.pol?.name ?? entry.name, pkg.pol?.title ?? ""] as const;
+    })
+    .sort(([a], [b]) => a.localeCompare(b));
+  expect([...SHIPPED_APPS].sort(([a], [b]) => a.localeCompare(b))).toEqual(manifests);
 });

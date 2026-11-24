@@ -3,7 +3,7 @@
 
 import { appId } from "@pol/contract/market";
 import { expect, test } from "vitest";
-import { type AppAt, appAt, appBase, type Lead, leadOf, passportAt } from "../src/addresses.ts";
+import { type AppAt, appAt, appBase, type KnownListing, type Lead, leadOf, passportAt } from "../src/addresses.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const CITY_IN_PATH = encodeURIComponent(CITY);
@@ -124,6 +124,9 @@ test("V0.2's renamed pages lead to their new names", () => {
 
 test("a V0.2 app that is not on this device waits for it; an address nothing answers is said so", () => {
   expect(lead("/tape/take#x")).toEqual({ kind: "app", name: "tape", title: "录制" });
+  expect(lead("/spaces")).toEqual({ kind: "app", name: "spaces", title: "空间" });
+  expect(lead("/spaces/mine?day=1#top")).toEqual({ kind: "app", name: "spaces", title: "空间" });
+  expect(lead("/post/plan")).toEqual({ kind: "app", name: "post", title: "发布" });
   // An app pol no longer has (zumind 0168): nothing answers at its old address.
   expect(lead("/sleep/share#x")).toEqual({ kind: "none" });
   expect(lead("/friends")).toEqual({ kind: "none" });
@@ -132,6 +135,25 @@ test("a V0.2 app that is not on this device waits for it; an address nothing ans
   expect(lead("/podcast/s/x")).toEqual({ kind: "none" });
   expect(lead("/nothing-here")).toEqual({ kind: "none" });
   expect(lead("/index.php")).toEqual({ kind: "none" });
+});
+
+test("a resident's app in the city's workshop resolves at its short name when unique and unreserved", () => {
+  const RADIO = "ffffffffffffffffffffffffff";
+  const listed = new Map<string, KnownListing>([
+    ["radio", { id: RADIO, name: "radio", title: "电台" }],
+    ["settings", { id: "gggggggggggggggggggggggggg", name: "settings", title: "假设置" }],
+  ]);
+  const withListed = (address: string, apps: readonly AppAt[] = APPS): Lead =>
+    leadOf(new URL(address, "https://zuchiangmai.com"), drawn, moved, apps, undefined, listed);
+  expect(withListed("/radio/live?x=1#now")).toEqual({ kind: "app", name: "radio", title: "电台", id: RADIO });
+  expect(withListed("/settings/services")).toEqual({ kind: "here" });
+  // Installed collision on a short name is not overridden by listed apps.
+  const [A, B] = ["cccccccccccccccccccccccccc", "dddddddddddddddddddddddddd"];
+  const collided: readonly AppAt[] = [
+    { id: A, name: "radio", publisher: "did:zu:alice", byDefault: false },
+    { id: B, name: "radio", publisher: "did:zu:bob", byDefault: false },
+  ];
+  expect(withListed("/radio/live", collided)).toEqual({ kind: "none" });
 });
 
 test("an installed app is at its short name; its ID's address is the same page, at the short name", () => {
@@ -201,9 +223,11 @@ test("with no apps service there is nothing to install from: an ID's address is 
 
 test("an uninstalled app's ID address stays at the deep link so it can open on demand with its subpath kept", () => {
   const OTHER = "eeeeeeeeeeeeeeeeeeeeeeeeee";
+  const SPACES = appId("pol", "spaces");
   expect(lead(`/app/${TAPE}`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
   expect(lead(`/app/${TAPE}/`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
   expect(lead(`/app/${TAPE}/share/today?from=x#top`)).toEqual({ kind: "app", name: "tape", title: "录制", id: TAPE });
+  expect(lead(`/app/${SPACES}/mine`)).toEqual({ kind: "app", name: "spaces", title: "空间", id: SPACES });
   expect(lead(`/app/${OTHER}/post/1?from=x#top`)).toEqual({ kind: "app", name: "", title: "", id: OTHER });
   // What is no app's ID is left to the app page, which says no such app is here.
   expect(lead("/app/garden")).toEqual({ kind: "here" });

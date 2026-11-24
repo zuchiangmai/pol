@@ -30,7 +30,7 @@ import { cityInPath } from "@pol/contract/places";
 import { domain, appTitle as titleOfApp } from "@pol/locale/words";
 import type { Source } from "@pol/ui";
 import { type Context, Service } from "cordis";
-import { type Address, type AppAt, appAt, appBase, appTitle, type Lead, leadOf } from "./addresses.ts";
+import { type Address, type AppAt, appAt, appBase, appTitle, type KnownListing, type Lead, leadOf, SHIPPED_APPS } from "./addresses.ts";
 import { arriving, back, cameFrom, leaving } from "./back.ts";
 import type { Missing, PanelInfo } from "./panel.ts";
 import { pathIn, pathOut } from "./place.ts";
@@ -134,7 +134,10 @@ const START: PanelInfo = Object.freeze({
 
 const sameMissing = (a: Missing | null, b: Missing | null): boolean =>
   a === b ||
-  (a !== null && b !== null && a.kind === b.kind && (a.kind !== "app" || (b.kind === "app" && a.name === b.name && a.id === b.id)));
+  (a !== null &&
+    b !== null &&
+    a.kind === b.kind &&
+    (a.kind !== "app" || (b.kind === "app" && a.name === b.name && a.title === b.title && a.id === b.id)));
 const same = (a: PanelInfo, b: PanelInfo): boolean =>
   a.activePanelId === b.activePanelId &&
   a.app === b.app &&
@@ -171,6 +174,7 @@ export class LayoutService extends Service {
     readonly prefix: string;
     /** The registered pages, in the order they came. */
     readonly pages: PageSpec[];
+    readonly catalogs: Set<Source<ReadonlyMap<string, KnownListing>>>;
     readonly listeners: Set<() => void>;
     snapshot: PanelInfo;
     readonly sayer: Sayer;
@@ -184,6 +188,7 @@ export class LayoutService extends Service {
     const m: LayoutService["m"] = {
       prefix: config.prefix,
       pages: [],
+      catalogs: new Set(),
       listeners: new Set(),
       snapshot: START,
       sayer: sayer(said),
@@ -292,7 +297,7 @@ export class LayoutService extends Service {
   /** The name of the page at `info` in the person's words, for the tab and for screen readers; undefined: the city's own name. */
   titleOf(info: PanelInfo): string | undefined {
     const lost = info.missing;
-    if (lost?.kind === "app") return lost.name ? appTitle(lost.name) : undefined;
+    if (lost?.kind === "app") return lost.name ? (SHIPPED_APPS.has(lost.name) ? appTitle(lost.name) : lost.title || lost.name) : undefined;
     if (lost?.kind === "gone") return tShell("旧版的地址");
     if (lost !== null || info.activePanelId === null) return tShell("找不到这一页");
     if (info.app !== null) {
@@ -300,6 +305,21 @@ export class LayoutService extends Service {
       return app ? titleOfApp(app.name, (app as { readonly title?: string }).title ?? app.name) : undefined;
     }
     return this.m.pages.find((page) => page.key === info.activePanelId)?.title(info.path);
+  }
+
+  /** Registers a source of city workshop listings that hold `/<short name>`; revoked when the caller unloads. */
+  knownListings(source: Source<ReadonlyMap<string, KnownListing>>): () => void {
+    const { m } = this;
+    return this.ctx.effect(() => {
+      m.catalogs.add(source);
+      const off = source.subscribe(() => this.again());
+      this.again();
+      return () => {
+        off();
+        m.catalogs.delete(source);
+        this.again();
+      };
+    }, "layout.knownListings");
   }
 
   /** Whether the page at `info` is drawn wide: an installed app's, or a page registered wide. */
@@ -409,12 +429,20 @@ export class LayoutService extends Service {
   }
 
   private leadAt(at: Address): Lead {
+    let listed: Map<string, KnownListing> | undefined;
+    for (const source of this.m.catalogs) {
+      for (const [k, v] of source.getSnapshot()) {
+        listed ??= new Map();
+        listed.set(k, v);
+      }
+    }
     return leadOf(
       at,
       (path) => this.match(path) !== undefined,
       (path) => this.oldPath(path),
       this.apps(),
       (name) => this.reserved(name),
+      listed,
     );
   }
 

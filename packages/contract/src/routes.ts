@@ -1,7 +1,7 @@
 // Shared page address, route matching, and history entry helpers (packages/client/ui-layout):
 // pure functions and constants with no DOM or React dependency.
 
-import { appId, RESERVED_NAMES } from "./market.ts";
+import { appId, RESERVED_NAMES, SHORT_NAME } from "./market.ts";
 
 /** The page that draws an address nothing answers to. */
 export const MISSING_PAGE = "shell.missing";
@@ -164,6 +164,12 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
 /** The apps pol ships at a path of their own (/<name>/…): V0.2's plus pol's own additions in market/. */
 export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([...V02_APPS, ["post", "发布"], ["spaces", "空间"]]);
 
+/** An uninstalled app listing in the shown city's workshop that uniquely holds `/<name>`. */
+export interface KnownListing {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+}
 /**
  * The apps that come with pol and every city installs by default until it says otherwise (market/<name>/package.json
  * `pol.default`, which the workshop reads from the catalogue; ui-notes missing.test.ts holds the two to each other).
@@ -251,6 +257,7 @@ export function leadOf(
   moved: (path: string) => string | undefined,
   apps: readonly AppAt[] | undefined,
   reserved: Reserved = reservedNames,
+  listed?: ReadonlyMap<string, KnownListing>,
 ): Lead {
   const kept = at.search + at.hash;
   let path = at.pathname;
@@ -291,6 +298,10 @@ export function leadOf(
   const title = SHIPPED_APPS.get(first);
   if (title !== undefined) return { kind: "app", name: first, title };
   if (V02_GONE.has(first)) return { kind: "gone" };
+  if (listed !== undefined && SHORT_NAME.test(first) && !reserved(first) && !apps?.some((a) => a.name === first)) {
+    const hit = listed.get(first);
+    if (hit !== undefined) return { kind: "app", name: hit.name, title: hit.title, id: hit.id };
+  }
   return { kind: "none" };
 }
 

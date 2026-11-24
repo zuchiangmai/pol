@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.27 — 2026-11-25
+
+- `LayoutService` 新增城内短名清单注册口 `knownListings`，支持本城工坊唯一同名应用在未安装时走 `workshop.opening` 原地按需直开。
+
 ## 0.1.26 — 2026-11-25
 
 - `addresses.ts` 转出 `SHIPPED_APPS`，补充 `/spaces` 与 `/post` 未安装直达路由单测。

@@ -112,32 +112,42 @@ test("with nobody on this device 日志 is no page: it goes to the desktop", () 
   expect(went).toEqual(["/"]);
 });
 
-test("the bar's way back says where it goes and goes the layout's way", () => {
+test("the bar's way back says where it goes and goes the layout's way, and a missing page from another subpage goes back first", () => {
   const straight = drawNotes({ notes: { by: ME, ready: true, list: [] } });
   const back = straight.box.querySelector(".v2bar > button") as HTMLButtonElement;
   expect(back.getAttribute("aria-label")).toBe("返回桌面");
   act(() => back.click());
   expect(straight.backs()).toBe(1);
-  const opened = drawMissing(at({ from: "/notes", missing: { kind: "none" } }), {
+  const opened = drawMissing(at({ path: "/nowhere", from: "/notes", missing: { kind: "none" } }), {
     name: undefined,
     installed: false,
     coming: false,
     waited: false,
   });
-  expect(opened.box.querySelector(".v2bar > button")?.getAttribute("aria-label")).toBe("返回");
+  expect(opened.box.querySelector(".v2bar")).toBeNull();
+  const buttons = [...opened.box.querySelectorAll(".ms-acts button")];
+  expect(buttons.map((b) => b.textContent)).toEqual(["返回上一页", "返回桌面"]);
+  act(() => (buttons[0] as HTMLButtonElement).click());
+  expect(opened.backs()).toBe(1);
 });
 
-test("an address nothing answers to says so and leads to the desktop; one of V0.2's says what became of it", () => {
+test("an address nothing answers to draws on the canvas with no top bar and leads to the desktop or workshop; one of V0.2's says what became of it", () => {
   const none: AppWait = { name: undefined, installed: false, coming: false, waited: false };
   const lost = drawMissing(at({ path: "/nowhere", missing: { kind: "none" } }), none);
-  expect(lost.box.querySelector("h1")?.textContent).toBe("找不到这一页");
-  expect(lost.box.querySelector(".ui-empty-title")?.textContent).toBe("这里没有「/nowhere」这一页。");
-  act(() => (lost.box.querySelector(".ui-empty-acts button") as HTMLButtonElement).click());
-  expect(lost.went).toEqual(["/"]);
+  expect(lost.box.querySelector(".v2bar")).toBeNull();
+  expect(lost.box.querySelector(".ms-path")?.textContent).toBe("/nowhere");
+  expect(lost.box.querySelector("h1")?.textContent).toBe("找不到这个页面");
+  expect(lost.box.querySelector(".ms-desc")?.textContent).toBe("地址可能输入有误，或该页面已移除。");
+  const acts = [...lost.box.querySelectorAll(".ms-acts button")] as HTMLButtonElement[];
+  expect(acts.map((b) => b.textContent)).toEqual(["返回桌面", "前往工坊"]);
+  act(() => acts[0]?.click());
+  act(() => acts[1]?.click());
+  expect(lost.went).toEqual(["/", "/workshop"]);
   const gone = drawMissing(at({ path: "/invite/x", missing: { kind: "gone" } }), none);
+  expect(gone.box.querySelector(".v2bar")).toBeNull();
+  expect(gone.box.querySelector(".ms-path")?.textContent).toBe("/invite/x");
   expect(gone.box.querySelector("h1")?.textContent).toBe("旧版的地址");
-  expect(gone.box.querySelector(".ui-empty-title")).not.toBeNull();
-  expect(gone.box.querySelector(".ui-empty-desc p")).not.toBeNull();
+  expect(gone.box.querySelectorAll(".ms-desc")).toHaveLength(2);
 });
 
 test("an old app's address opens while the app may still come; once waited for, it is missing, with the way to its card in the workshop", () => {
@@ -146,8 +156,10 @@ test("an old app's address opens while the app may still come; once waited for, 
   expect(box.querySelector("h1")?.textContent).toBe("活动");
   expect(box.querySelector(".body .ui-skel")).not.toBeNull();
   act(() => wait.set({ ...wait.getSnapshot(), waited: true }));
-  expect(box.querySelector(".body .ui-empty-title")?.textContent).toBe("未安装此应用");
-  act(() => (box.querySelector(".ui-empty-acts button") as HTMLButtonElement).click());
+  expect(box.querySelector(".v2bar")).toBeNull();
+  expect(box.querySelector("h1")?.textContent).toBe("活动");
+  expect(box.querySelector(".ms-desc")?.textContent).toBe("未安装此应用");
+  act(() => (box.querySelector(".ms-acts button") as HTMLButtonElement).click());
   expect(went).toEqual([`/workshop/app/${appId("pol", "events")}`]);
   // Here after all: it is opening, and the layout draws it in this page's place.
   act(() => wait.set({ ...wait.getSnapshot(), installed: true }));
@@ -155,14 +167,16 @@ test("an old app's address opens while the app may still come; once waited for, 
 });
 
 test("an app that will not come by itself is missing at once; the words are the person's", async () => {
-  const wait: AppWait = { name: "podcast", installed: false, coming: false, waited: false };
-  const info = at({ path: "/podcast", missing: { kind: "app", name: "podcast", title: "播客" } });
-  expect(drawMissing(info, wait).box.querySelector(".body .ui-empty-title")?.textContent).toBe("未安装此应用");
+  const wait: AppWait = { name: "spaces", installed: false, coming: false, waited: false };
+  const info = at({ path: "/spaces", missing: { kind: "app", name: "spaces", title: "空间" } });
+  expect(drawMissing(info, wait).box.querySelector(".ms-desc")?.textContent).toBe("未安装此应用");
   try {
     await applyLanguages(["en"]);
     const english = domain("os")("未安装此应用");
     expect(english).not.toBe("未安装此应用");
-    expect(drawMissing(info, wait).box.querySelector(".body .ui-empty-title")?.textContent).toBe(english);
+    const drawn = drawMissing(info, wait);
+    expect(drawn.box.querySelector("h1")?.textContent).toBe("Spaces");
+    expect(drawn.box.querySelector(".ms-desc")?.textContent).toBe(english);
   } finally {
     await applyLanguages(["zh-Hans"]);
   }

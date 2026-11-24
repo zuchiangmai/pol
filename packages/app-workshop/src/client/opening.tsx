@@ -3,6 +3,7 @@
 // for a resident's app that asks to sign records as the person, it shows the app's
 // card and a one-tap `打开` button right at the deep link without leaving the URL.
 
+import { SHIPPED_APPS } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { backTitle, fmt, v02AppTitle } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
@@ -35,8 +36,15 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
   const tOs = say("os");
   const tKiln = say("kiln");
   const rawName = missing?.kind === "app" ? missing.name : "";
+  const rawTitle = missing?.kind === "app" ? missing.title : "";
   const listing = view.status === "confirm" || view.status === "blocked" ? view.listing : undefined;
-  const title = listing ? titleOf(say, listing) : rawName ? v02AppTitle(rawName) : tKiln("工坊");
+  const title = listing
+    ? titleOf(say, listing)
+    : rawName
+      ? SHIPPED_APPS.has(rawName)
+        ? v02AppTitle(rawName)
+        : rawTitle || rawName
+      : tKiln("工坊");
   const plain = <PageBar title={title} picture={<Picture art="stoa" ground="kiln" />} back={{ label: backLabel, go: back }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "stoa", ground: "kiln" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});
@@ -106,9 +114,14 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
       <EmptyState
         title={tKiln("工坊中没有此应用")}
         action={
-          <button type="button" className="btn primary" onClick={() => go("/")}>
-            {tOs("返回桌面")}
-          </button>
+          <>
+            <button type="button" className="btn primary" onClick={() => go("/")}>
+              {tOs("返回桌面")}
+            </button>
+            <button type="button" className="btn" onClick={() => go("/workshop")}>
+              {tOs("前往工坊")}
+            </button>
+          </>
         }
       />
     </ShellPage>

@@ -3268,5 +3268,19 @@
    "s": "没有匹配的活动",
    "en": "No matching events"
   }
+ ],
+ "pol-shell": [
+  {
+   "s": "找不到这个页面",
+   "en": "Page not found"
+  },
+  {
+   "s": "地址可能输入有误，或该页面已移除。",
+   "en": "The address may be mistyped, or this page has been removed."
+  },
+  {
+   "s": "返回上一页",
+   "en": "Go back"
+  }
  ]
 }

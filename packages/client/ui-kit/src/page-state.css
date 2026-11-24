@@ -267,21 +267,18 @@
     gap: 16px;
   }
 
-  /* ---- Centered empty / access-gate card ---- */
+  /* ---- Centered empty / access-gate state (borderless on the page canvas) ---- */
   .ui-empty-wrap {
     flex: 1 1 auto;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: clamp(28px, 8vh, 72px) 16px;
+    padding: clamp(28px, 8vh, 72px) 16px clamp(44px, 15vh, 128px);
     box-sizing: border-box;
   }
   .ui-empty-card {
     width: min(420px, 100%);
-    background: var(--ui-raised);
-    border: 1px solid var(--ui-line);
-    border-radius: 20px;
-    padding: 28px 24px;
+    padding: 12px 8px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
