@@ -6,7 +6,7 @@
 // on, it does not follow the page's dark look. Drawn on a canvas, so it runs
 // in the interface plugin's apply, never in a component.
 
-import { sigilFigure } from "@pol/device/view";
+import { sigilFigure } from "@pol/contract/view";
 import { fmt } from "@pol/ui/helpers";
 import type { EchoEvent, EchoTheatre } from "../../model.ts";
 import { mdLabel, wall } from "./ev.ts";

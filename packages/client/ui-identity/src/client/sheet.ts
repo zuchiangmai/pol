@@ -7,7 +7,7 @@
 // the page draws (keeping.tsx SheetSave). Nothing leaves the device on the way. The QR code is read back from the picture by @pol/ui/qr
 // readImage, to confirm it was kept and to come back with it.
 
-import { qrFigure } from "@pol/device/view";
+import { qrFigure } from "@pol/contract/view";
 import { sheetText } from "../recovery.ts";
 
 export interface SheetInput {

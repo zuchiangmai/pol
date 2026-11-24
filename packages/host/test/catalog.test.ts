@@ -3,7 +3,7 @@
 // restart, a missing file, or a host that did not close it. A city's public
 // data is answered from it, the city's own records among them (zumind 0158).
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -203,5 +203,17 @@ describe("whole again", () => {
     store.putBody(h.body as Cid, encode(body));
     expect(v()).toBe(2);
     expect(storage.holders({ to: CITY, type: "city/role" }).map((s) => s.did)).toEqual([person(1)]);
+  });
+
+  test("dids() and catalog rebuild ignore stray non-directory files under actors/", async () => {
+    await keep(storage, person(1), "ev/join", "x", T);
+    writeFileSync(join(root, "actors", "stray.sqlite"), "");
+    expect(storage.dids()).toEqual([person(1)]);
+    storage.close();
+    rmSync(join(root, "catalog.sqlite"), { force: true });
+    rmSync(join(root, "catalog.sqlite-wal"), { force: true });
+    rmSync(join(root, "catalog.sqlite-shm"), { force: true });
+    storage = new Storage(root);
+    expect(storage.dids()).toEqual([person(1)]);
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-kit",
-  "version": "0.1.91",
+  "version": "0.1.95",
   "private": true,
   "type": "module",
   "description": "What a workshop app is written with: the types of the services its compartment sees, one schema per record type, and the view parts every app's page is drawn from. It is bundled into each app; it holds no state and reaches nothing.",
@@ -20,6 +20,6 @@
   "dependencies": {
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
-    "@pol/host": "*"
+    "@pol/contract": "*"
   }
 }

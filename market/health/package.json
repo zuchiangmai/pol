@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "private": true,
   "type": "module",
   "description": "健康: the person's own health readings, kept on this device only.",
@@ -23,6 +23,7 @@
     "@noble/hashes": "2.4.0",
     "@pol/app-kit": "*",
     "@pol/device": "*",
+    "@pol/page-testing": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
     "cordis": "*",

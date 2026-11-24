@@ -3,7 +3,7 @@
 // these tests also ran against is deleted; what it drew is kept in
 // kernel-drew.json (same-html.test.tsx, figures.test.tsx).
 
-import type { View } from "@pol/device";
+import type { View } from "@pol/contract/view";
 import { act, useReducer } from "react";
 import { createRoot } from "react-dom/client";
 import { TreeView } from "../../src/tree/index.ts";

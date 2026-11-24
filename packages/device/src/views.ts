@@ -14,13 +14,17 @@
 // are, `svc.<name>`). From there on the way is dsh's: the app's interface
 // plugin injects that service, and goes when it goes.
 
-import { isModel } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppViews } from "@pol/contract/app";
+import { isModel } from "@pol/contract/source";
+import type { SlotComponent, View } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
 import type { AppsService } from "./apps.ts";
 import { VERSION } from "./version.ts";
-import type { View } from "./view.ts";
+
+// What the contract keeps for an app and the kernel both, given here too.
+export type { SlotComponent } from "@pol/contract/view";
 
 declare module "cordis" {
   interface Context {
@@ -32,9 +36,6 @@ declare module "cordis" {
 const POL = "pol";
 /** The name of the loader's rows for installed apps (packages/device apps.ts). */
 const APP_ROW = "@app/";
-
-/** What an app registers: props in, a view out. */
-export type SlotComponent = (props: Readonly<Record<string, unknown>>) => View;
 
 export class ViewError extends Error {
   override name = "ViewError";
@@ -60,7 +61,7 @@ export interface ViewConfig {
   readonly open: readonly string[];
 }
 
-export class ViewService extends Service implements AppFacing {
+export class ViewService extends Service implements AppFacing, AppViews {
   static readonly about = { title: "插槽", summary: "应用把界面放进页面的位置", version: VERSION };
 
   static readonly Config = fields<ViewConfig>({ open: field.strings([]) });
@@ -109,7 +110,7 @@ export class ViewService extends Service implements AppFacing {
    * name once. A view that came with pol and was not rewritten yet (packages/ui src/views) is handed the same
    * model, as its `api` (shown); where no page draws views, the app's own app.page is drawn as before.
    *
-   * Only a model in its new shape (app-kit's isModel: sources and actions) is provided as `model.<name>`. An app's
+   * Only a model in its new shape (the contract's isModel: sources and actions) is provided as `model.<name>`. An app's
    * logic and its interface are published apart: a device may still run an app's older package, which hands the
    * old api, while pol already carries the interface plugin written for the new model. That api is shown, for a
    * view not rewritten yet, and not provided: the interface plugin waits for the model rather than read a shape it

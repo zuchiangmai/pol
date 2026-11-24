@@ -7,7 +7,7 @@
 import { cell, type Tile } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import { framed } from "@pol/ui-layout/testing";
+import { framed } from "@pol/page-testing";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { UiService } from "../src/index.ts";

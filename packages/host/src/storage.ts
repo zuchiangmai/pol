@@ -60,8 +60,11 @@ export class Storage {
     const actors = join(this.root, "actors");
     if (!existsSync(actors)) return [];
     const out: string[] = [];
-    for (const prefix of readdirSync(actors)) {
-      for (const did of readdirSync(join(actors, prefix))) if (isDid(did)) out.push(did);
+    for (const prefix of readdirSync(actors, { withFileTypes: true })) {
+      if (!prefix.isDirectory()) continue;
+      for (const did of readdirSync(join(actors, prefix.name), { withFileTypes: true })) {
+        if (did.isDirectory() && isDid(did.name)) out.push(did.name);
+      }
     }
     return out.sort();
   }

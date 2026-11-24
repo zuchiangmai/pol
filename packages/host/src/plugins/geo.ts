@@ -8,7 +8,7 @@
 //   geo/find  { q, lang? } → { items: [{ label, place }] }
 
 import { field, fields } from "@pol/boot/config";
-import { service } from "@pol/zu";
+import { description } from "@pol/contract/svc/geo";
 import type { Context } from "cordis";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
 import { Allowance, asFailure, asObject, isWho, operatedCity, providerJson, timedFetch, type Who, whoField } from "./svc-kit.ts";
@@ -36,43 +36,6 @@ export const Config = fields<Config>({
   limit: field.integer(1, 50, 6),
   timeoutMs: field.integer(500, 60_000, 3_000),
   cacheMs: field.integer(0, 86_400_000, 600_000),
-});
-
-export const description = service({
-  $type: "svc",
-  v: 1,
-  name: "geo",
-  doc: "Finds places by name, for a place one is typing.",
-  calls: {
-    find: {
-      doc: "The places whose names match a query, best first.",
-      args: {
-        type: "map",
-        req: ["q"],
-        fields: {
-          q: { type: "string", doc: "2 to 100 characters." },
-          lang: { type: "string", doc: "The language of the names: en, de or fr; otherwise each place's own." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["items"],
-        fields: {
-          items: {
-            type: "list",
-            items: {
-              type: "map",
-              req: ["label", "place"],
-              fields: {
-                label: { type: "string", doc: "The place's own name, short." },
-                place: { type: "string", doc: "The name with its street, district, city, region and country." },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
 });
 
 export interface Place {
@@ -175,3 +138,5 @@ export function apply(ctx: Context, config: Config): void {
     geoProvider({ config, finder: photon(config.base, config.timeoutMs), is: (asker, who) => isWho(ctx, city, asker, who) }),
   );
 }
+
+export { description };

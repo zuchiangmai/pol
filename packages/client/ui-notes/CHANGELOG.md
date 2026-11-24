@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.5 — 2026-11-22
+
+- 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。
+
 ## 0.1.4 — 2026-11-21
 
 - 便条上那个词的注释改指 `@pol/ui-city` 的 `city.css`。

@@ -6,8 +6,9 @@
 // React here.
 
 import { cell, type Source } from "@pol/app-kit/source";
-import type { AppsService, Audience, ServiceTable, View, ViewService } from "@pol/device";
-import { checkView } from "@pol/device/view";
+import type { View } from "@pol/contract/view";
+import { checkView } from "@pol/contract/view";
+import type { AppsService, Audience, ServiceTable, ViewService } from "@pol/device";
 import type { Context } from "cordis";
 
 /** How an installed app looks on its tile, besides its name (useApps): its mark, whether it came up, whom it is for. */

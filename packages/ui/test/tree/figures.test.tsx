@@ -5,7 +5,7 @@
 // app's `icon`, `qr` and `sigil` (kernel-drew.json, recorded from it before it
 // was deleted), and refuse what it refused.
 
-import { RenderError } from "@pol/device";
+import { RenderError } from "@pol/contract/view";
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";

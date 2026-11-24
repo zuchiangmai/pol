@@ -28,5 +28,4 @@ export * from "./sealed.ts";
 export * from "./self-key.ts";
 export * from "./services.ts";
 export * from "./sync.ts";
-export * from "./view.ts";
 export * from "./views.ts";

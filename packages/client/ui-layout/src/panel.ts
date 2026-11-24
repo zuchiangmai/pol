@@ -1,6 +1,15 @@
-// Where the page is, as ctx.layout says it (index.ts): types only, so the
-// React layer can name the standard hook usePanelInfo (packages/ui dsh.ts)
-// without loading the layout.
+// Where the page is, as ctx.layout says it (index.ts): types only. The
+// layout adds the standard hook usePanelInfo to every component's kit here
+// (@pol/ui's ShellKit), so that the React layer need not know the layout.
+
+import type { SourceHook } from "@pol/ui";
+
+declare module "@pol/ui" {
+  interface ShellKit {
+    /** Where the page is: the address, the page it is, the move it came by (dsh's usePanelInfo). Given by ui-layout. */
+    usePanelInfo: SourceHook<PanelInfo>;
+  }
+}
 
 /** Why no page answers an address. */
 export type Missing =

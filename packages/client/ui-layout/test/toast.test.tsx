@@ -7,13 +7,13 @@
 
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
+import { framed } from "@pol/page-testing";
 import * as locale from "@pol/ui/locale";
 import * as renderer from "@pol/ui/renderer";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { BAD_MS, CARRIED_MS, SAID_MS, type Said, type SaidStore, sayer } from "../src/said.ts";
-import { framed } from "../src/testing.ts";
 
 // The words are the source words: the person here writes Simplified Chinese.
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));

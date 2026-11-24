@@ -122,7 +122,7 @@ export function apply(ctx: Context): void {
 | 模型 | `@pol/app-kit/testing`：`start(应用)` 起一台测试设备，`device.model<模型>("<应用>")` 拿到模型，读源、调动作；`device.settle()` 等读完；`seed` 放记录，`online(false/true)` 断网和恢复；重读不问主机：`vi.spyOn(device.ctx.city, "refresh")` | `market/bulletin/test/board.test.ts`、`market/clock/test/log.test.ts` |
 | 组件 | `@pol/ui/testing`：`standardKit()` 给标准钩子，`hookOf(源或值)` 给自己的钩子；用 `react-dom/client` 画，假的动作记下被叫了什么 | `market/bulletin/test/page.test.tsx` |
 | 每一屏的对照 | 给每一屏存一份同样假数据下的 HTML（`test/screens/*.html`，数据在 `screens/data.ts`），画出来比，逐字相等；有意改样子时连快照一起改 | `market/bulletin/test/screens.test.tsx`、`market/clock/test/screens.test.tsx` |
-| 界面插件 | 在根上起 `ViewService`、渲染器、`locale`，再用 `@pol/ui-layout/testing` 的 `framed(root)` 起布局的框架和城（会话作用域、`useCity`）并把渲染器挂上一个盒子，然后起 `UiService`；应用经门交模型，插件起来、登记进 `main`，`open("<应用>", sub)` 换到它画的页；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
+| 界面插件 | 在根上起 `ViewService`、渲染器、`locale`，再用 `@pol/page-testing` 的 `framed(root)` 起布局的框架和城（会话作用域、`useCity`）并把渲染器挂上一个盒子，然后起 `UiService`；应用经门交模型，插件起来、登记进 `main`，`open("<应用>", sub)` 换到它画的页；应用卸了，登记没了；`apply` 里的浏览器能力用 `vi.stubGlobal` 换掉 | `market/bulletin/test/client.test.tsx`、`market/clock/test/client.test.tsx` |
 | 组合 | 经装载器起 `page` profile，把渲染器挂上一个盒子，应用照工坊打包、以 `pol` 发布者装上：`ctx.layout.go("/<短名>")` 就画出来，卸掉就消失；断网时照样打开、能写、标出没送到的 | `apps/cli/test/samples.test.tsx`、`apps/cli/test/root.test.tsx` |
 
 视图测试的文件开头写 `// @vitest-environment happy-dom`，语言钉成原文：`vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])))`。和时间有关的屏幕对照钉 `process.env.TZ = "UTC"`。

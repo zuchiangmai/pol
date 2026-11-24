@@ -13,7 +13,10 @@
 // `auth`, after the page has asked the person for an identity (packages/device records.ts store/no-identity). The
 // asks are counted in `askedForIdentity`.
 
-import type { CityView, FileState, HeldRecord, RecordQuery, SlotComponent, View, ViewElement, WriteInput } from "@pol/device";
+import type { CityView } from "@pol/contract/city";
+import type { FileState } from "@pol/contract/files";
+import type { HeldRecord, RecordQuery, WriteInput } from "@pol/contract/records";
+import type { SlotComponent, View, ViewElement } from "@pol/contract/view";
 import {
   blobRef,
   type Header,

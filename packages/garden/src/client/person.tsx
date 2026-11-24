@@ -7,7 +7,7 @@
 
 import { ui } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
-import type { View } from "@pol/device";
+import type { View } from "@pol/contract/view";
 import type { EntryProps } from "@pol/ui";
 import { TreeView } from "@pol/ui/tree";
 import { decodedRest } from "@pol/ui-layout/routes";

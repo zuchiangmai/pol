@@ -1,6 +1,6 @@
 {
   "name": "@pol/host",
-  "version": "0.2.26",
+  "version": "0.2.28",
   "private": true,
   "type": "module",
   "description": "The host of a city: keeps records, bodies and files, and answers for them over the endpoints of the Zu specifications.",
@@ -25,8 +25,9 @@
     "./sync": "./src/plugins/sync.ts"
   },
   "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
     "@pol/zu": "*",
-    "cordis": "*",
-    "@pol/boot": "*"
+    "cordis": "*"
   }
 }

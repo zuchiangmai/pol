@@ -4,7 +4,7 @@
 // own components use Icon, Qr and Sigil. Both draw the same SVG as the
 // kernel's DOM renderer did, from the same figures (packages/device view.ts).
 
-import { type CheckedIcon, type CheckedQr, type CheckedSigil, iconHref, qrFigure, sigilFigure, sigilSize } from "@pol/device/view";
+import { type CheckedIcon, type CheckedQr, type CheckedSigil, iconHref, qrFigure, sigilFigure, sigilSize } from "@pol/contract/view";
 import { type ReactElement, useMemo } from "react";
 
 export interface IconProps {

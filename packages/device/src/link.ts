@@ -22,9 +22,13 @@
 // Blog, "Exponential Backoff And Jitter").
 
 import { field, fields } from "@pol/boot/config";
+import type { NextStep } from "@pol/contract/link";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
+
+// What the contract keeps for an app and the kernel both, given here too.
+export type { NextStep } from "@pol/contract/link";
 
 declare module "cordis" {
   interface Context {
@@ -44,8 +48,6 @@ declare module "cordis" {
     "link/state"(state: LinkState, was: LinkState, origin: string): void;
   }
 }
-
-export type NextStep = "wait" | "again" | "you" | "no" | "bug";
 
 export type LinkState = "up" | "retrying" | "down";
 

@@ -25,14 +25,13 @@ import type {
 } from "@deepseek-ai/dsh-client-ui-slots";
 import * as slots from "@deepseek-ai/dsh-client-ui-slots";
 import type { Source } from "@pol/app-kit/source";
-import type { CityBarProps, CityMarkFace } from "@pol/ui-city/model";
-import type { PanelInfo } from "@pol/ui-layout/panel";
 import * as cordis from "cordis";
 import type { ReactNode } from "react";
 import * as react from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as reactDom from "react-dom";
 import * as reactDomClient from "react-dom/client";
+import type { ShellFactories, ShellKit } from "./index.ts";
 
 export type { SlotRegistry, UiRendererService as UiRenderer } from "@deepseek-ai/dsh-client-ui-renderer/client";
 export type { LocaleFace, SlotScopeAdapter, StandardSourceBinding } from "@deepseek-ai/dsh-client-ui-slots";
@@ -52,9 +51,10 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   /**
    * What every component is given, whatever it is registered into (dsh's global seat): who is here, the apps, the
    * way to the host, a person's name, a file to show (the React layer, service.ts from standard.ts); the city this
-   * page is in (ui-city); and two actions, to move to an address and to say a line at the foot of the page (ui-layout).
+   * page is in (ui-city); two actions, to move to an address and to say a line at the foot of the page (ui-layout);
+   * and what the page's plugins add of their own (ShellKit: the layout's usePanelInfo).
    */
-  interface GlobalStandardProps {
+  interface GlobalStandardProps extends ShellKit {
     /** The person on this device. */
     useMe: SnapshotSelectorHook<Me>;
     /** The city this page is in, as this device holds it. Given by ui-city. */
@@ -69,8 +69,6 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     useFile: (cid: string, type: string) => string | undefined;
     /** What an app says on its desktop tile (`useTile(app's name)`): a count, its line, a dot; undefined when it says nothing. */
     useTile: KeyedSnapshotSelectorHook<TileNow>;
-    /** Where the page is: the address, the page it is, the move it came by (dsh's usePanelInfo). Given by ui-layout. */
-    usePanelInfo: SnapshotSelectorHook<PanelInfo>;
     /** Moves to an address of this page, as a link in the page would: pol's (/workshop) or V0.2's (/events/abc). Given by ui-layout. */
     go: (address: string) => void;
     /** Says one line at the foot of the page; `bad` for bad news, which stays longer. Given by ui-layout. */
@@ -90,19 +88,10 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   }
   /**
    * dsh's reusable Component Factories (its ui-slots README): a part one plugin defines with its own sources and
-   * words, which any component draws with `renderFactorySlot(name, props)`; with the plugin away, the fallback.
+   * words, which any component draws with `renderFactorySlot(name, props)`; with the plugin away, the fallback. The
+   * page's plugins name theirs in ShellFactories.
    */
-  interface SlotFactoryMap {
-    /**
-     * A page's bar (ui-city): the way back, the page's picture and name, and at its end the city's mark, which says how
-     * the way to the city stands and opens the city's sheet.
-     */
-    "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
-    /** The line under a page's bar (ui-city): the device and the city filling in each other's records, or no way to the city. */
-    "city.line": { scope: "root"; inject: CityMarkFace };
-    /** The desktop's city button (ui-city): the city's mark and name, how the person stands there, the word; opens the city's sheet. */
-    "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
-  }
+  interface SlotFactoryMap extends ShellFactories {}
   /** pol's words are V0.2's language packs: any domain, keyed by its source sentences (locale/i18n.js `domain`). */
   interface LocaleNamespaceMap {
     [domain: string]: string;

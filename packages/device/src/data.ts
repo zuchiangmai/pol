@@ -13,6 +13,7 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppData } from "@pol/contract/app";
 import { decode, encode, utf8, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { type DataDb, openDataDb, type Sealed } from "./data-db.ts";
@@ -44,7 +45,7 @@ export class DataError extends Error {
   override name = "DataError";
 }
 
-export class DataService extends Service implements AppFacing {
+export class DataService extends Service implements AppFacing, AppData {
   static readonly about = { title: "数据", summary: "应用存在本机的数据，按空间加密", version: VERSION };
 
   static readonly Config = fields<DataConfig>({

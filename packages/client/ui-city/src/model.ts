@@ -15,6 +15,22 @@ import type { LinkState } from "@pol/device";
 import type { ArtName } from "@pol/ui-theme/art";
 
 /** How the person stands in a city, as the page notes it (packages/device places.ts CityStanding). */
+// The parts of the page this plugin defines as dsh's Component Factories, which any component draws with
+// renderFactorySlot (@pol/ui's ShellFactories), so that the React layer need not know the city.
+declare module "@pol/ui" {
+  interface ShellFactories {
+    /**
+     * A page's bar (ui-city): the way back, the page's picture and name, and at its end the city's mark, which says how
+     * the way to the city stands and opens the city's sheet.
+     */
+    "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
+    /** The line under a page's bar (ui-city): the device and the city filling in each other's records, or no way to the city. */
+    "city.line": { scope: "root"; inject: CityMarkFace };
+    /** The desktop's city button (ui-city): the city's mark and name, how the person stands there, the word; opens the city's sheet. */
+    "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
+  }
+}
+
 export type CityStanding = "coordinator" | "curator" | "resident" | "waiting" | "visitor";
 
 /** A city the city index found: its DID, name and site, and what else the index says of it. */

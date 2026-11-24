@@ -6,10 +6,10 @@
 import { hookOf } from "@pol/ui/testing";
 import type { UpgradeGuideProps } from "../../src/client/guide.tsx";
 import type { Found, GuideApi, GuideSnapshot, KeyRead } from "../../src/guide.ts";
-import type { Preview, Step, StepId, StepState } from "../../src/model.ts";
+import type { NameCheck, Preview, Step, StepId, StepState } from "../../src/model.ts";
 
 export interface FakeGuide extends GuideApi {
-  /** What the view called, in order: "begin <id>", "setName <name>", "readKey <text>". */
+  /** What the view called, in order: "begin <id>", "checkName <name>", "setName <name>", "readKey <text>". */
   readonly calls: string[];
   /** Changes the snapshot and tells whoever follows it. */
   set(next: Partial<GuideSnapshot>): void;
@@ -20,6 +20,7 @@ export interface FakeGuide extends GuideApi {
 export interface FakeActions {
   readKey?: (text: string) => Promise<KeyRead> | KeyRead;
   begin?: (id: string, fake: FakeGuide) => Promise<void> | void;
+  checkName?: (name: string, fake: FakeGuide) => Promise<NameCheck> | NameCheck;
   setName?: (name: string, fake: FakeGuide) => Promise<void> | void;
 }
 
@@ -108,6 +109,10 @@ export function fakeGuide(first: Partial<GuideSnapshot> = {}, actions: FakeActio
       calls.push(`begin ${id}`);
       await actions.begin?.(id, fake);
     },
+    async checkName(name) {
+      calls.push(`checkName ${name}`);
+      return (await actions.checkName?.(name, fake)) ?? "unknown";
+    },
     async setName(name) {
       calls.push(`setName ${name}`);
       await actions.setName?.(name, fake);
@@ -117,11 +122,12 @@ export function fakeGuide(first: Partial<GuideSnapshot> = {}, actions: FakeActio
 }
 
 /** What the guide's registration gives it of a guide (src/client/index.ts): the snapshot as a hook, and the actions. */
-export function propsOf(guide: GuideApi): Pick<UpgradeGuideProps, "useGuide" | "readKey" | "begin" | "setName"> {
+export function propsOf(guide: GuideApi): Pick<UpgradeGuideProps, "useGuide" | "readKey" | "begin" | "checkName" | "setName"> {
   return {
     useGuide: hookOf<GuideSnapshot>(guide),
     readKey: (text) => guide.readKey(text),
     begin: (id) => guide.begin(id),
+    checkName: (name) => guide.checkName(name),
     setName: (name) => guide.setName(name),
   };
 }

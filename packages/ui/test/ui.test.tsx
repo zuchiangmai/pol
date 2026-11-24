@@ -11,7 +11,7 @@
 import { cell, type Source, type Tile } from "@pol/app-kit";
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import { type Framed, framed } from "@pol/ui-layout/testing";
+import { type Framed, framed } from "@pol/page-testing";
 import { Context, Service } from "cordis";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

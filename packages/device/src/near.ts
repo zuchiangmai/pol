@@ -31,11 +31,16 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppNear } from "@pol/contract/app";
+import type { NearArrival, NearOpen, NearPeer, NearRole, NearSendState, NearSession } from "@pol/contract/near";
 import { base64urlDecode, base64urlEncode, bodyCid, Cid, decodeHeader, encode, type Header } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
 import { type NextStep, stepOf } from "./link.ts";
 import { VERSION } from "./version.ts";
+
+// What the contract keeps for an app and the kernel both, given here too.
+export type { NearArrival, NearOpen, NearPeer, NearPlace, NearRole, NearSendState, NearSession } from "@pol/contract/near";
 
 declare module "cordis" {
   interface Context {
@@ -59,60 +64,6 @@ export interface NearConfig {
   readonly retryMs: number;
   /** How long one poll may take: the host answers within 25 seconds. */
   readonly pollMs: number;
-}
-
-/** "take": waits for others to hand it something; "give": hands something over, and is listed only to be recognised. */
-export type NearRole = "take" | "give";
-
-/** Someone nearby whose card checked, with the same topic open. */
-export interface NearPeer {
-  readonly endpoint: string;
-  /** Their DID: the card's signer. */
-  readonly who: string;
-  /** The name on their card; "" when they have none. */
-  readonly name: string;
-  readonly role: NearRole;
-  readonly topic: string;
-  /** "net": on the same network; "geo": near by place, with the same code. */
-  readonly how: "net" | "geo";
-}
-
-/** What a listed device handed over. */
-export interface NearArrival {
-  readonly who: string;
-  readonly name: string;
-  readonly endpoint: string;
-  readonly data: Uint8Array;
-  /** The way it came: "direct" or "relay". */
-  readonly via: string;
-}
-
-export interface NearOpen {
-  /** What is handed over, so that two uses do not mix (`local` for 在地传输); a-z, at most 16. */
-  readonly topic?: string;
-  /** The devices listed now: called each time one comes or goes. */
-  readonly onPeers?: (peers: readonly NearPeer[]) => void;
-  readonly onGot?: (got: NearArrival) => void;
-}
-
-/** Who may see this device: a four-digit code ("" for none) and, with a code, a 7-character geohash cell ("" for none). */
-export interface NearPlace {
-  readonly code?: string;
-  readonly cell?: string;
-}
-
-export type NearSendState = "connecting" | "sending" | "done";
-
-/** One open session. */
-export interface NearSession {
-  /** Changes the code and the cell; the host's list follows. */
-  place(where?: NearPlace): Promise<void>;
-  /**
-   * Hands `data` to a listed device, end-to-end encrypted; resolves once it
-   * said it has it, with the way it went: "direct" or "relay".
-   */
-  send(to: string, data: Uint8Array | string, onState?: (state: NearSendState, share?: number, via?: string) => void): Promise<string>;
-  close(): Promise<void>;
 }
 
 /** One endpoint of the module: wasm/near's Near. */
@@ -190,7 +141,7 @@ interface Held {
   end(open: boolean): void;
 }
 
-export class NearService extends Service implements AppFacing {
+export class NearService extends Service implements AppFacing, AppNear {
   static readonly about = { title: "同网", summary: "发现同一网络或附近的设备，端到端加密传输", version: VERSION };
 
   static readonly inject = ["link", "keys", "store", "city"];

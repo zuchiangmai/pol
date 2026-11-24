@@ -6,6 +6,8 @@
 
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
+import type { AppCity } from "@pol/contract/app";
+import type { CityView, RefreshOptions } from "@pol/contract/city";
 import {
   type CityState,
   cityState,
@@ -25,6 +27,9 @@ import {
 import { type Context, Service } from "cordis";
 import type { RecordClient } from "./records.ts";
 import { VERSION } from "./version.ts";
+
+// What the contract keeps for an app and the kernel both, given here too.
+export type { CityView, RefreshOptions } from "@pol/contract/city";
 
 export interface City {
   readonly did: string;
@@ -89,35 +94,6 @@ export interface CityConfig {
   readonly freshMs: number;
 }
 
-export interface RefreshOptions {
-  /**
-   * Bring the chain in line with the host now, however lately that was done: for a caller that is about to act on
-   * what the host holds (who holds an office now), not for one that draws.
-   */
-  readonly force?: boolean;
-}
-
-/** What an app may know of where it runs: the city, the person, and who holds which office. Plain data. */
-export interface CityView {
-  readonly did: string;
-  readonly label: string;
-  /** The person on this device; undefined while no identity is unlocked. */
-  readonly me: string | undefined;
-  readonly resident: boolean;
-  /** The offices the person holds in this city. */
-  readonly roles: readonly Role[];
-  readonly residents: readonly string[];
-  readonly holders: Readonly<Record<Role, readonly string[]>>;
-  /**
-   * Who held which office when (officeTerms; heldAt reads it), to judge a record by the offices of the time it was
-   * signed. ctx.city always gives it (empty until the chain has been read); a view made by hand without the chain
-   * leaves it out, and then only `holders`, the offices now, is known.
-   */
-  readonly terms?: readonly OfficeTerm[];
-  /** False until the city's chain has been read once. */
-  readonly loaded: boolean;
-}
-
 const NO_HOLDERS: Record<Role, readonly string[]> = { coordinator: [], curator: [], inviter: [] };
 
 /** The longest refresh() waits for the host before answering with what this device holds. */
@@ -128,7 +104,7 @@ export const REFRESH_WAIT_MS = 2000;
  * the governance chain itself, it asks here, and gets the answer the kernel
  * worked out by the rules of specs/city.md.
  */
-export class CityService extends Service implements AppFacing {
+export class CityService extends Service implements AppFacing, AppCity {
   static readonly about = { title: "城", summary: "告诉应用现在在哪座城、本人是什么角色", version: VERSION };
 
   static readonly Config = fields<CityConfig>({

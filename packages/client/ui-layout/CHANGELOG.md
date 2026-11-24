@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.15 — 2026-11-22
+
+- `usePanelInfo` 的类型由自己加进 `@pol/ui` 的 `ShellKit`；给测试搭页面的框架（原来的 `@pol/ui-layout/testing`）搬到新包 `@pol/page-testing`，布局插件不再引用城的插件，`package.json` 也不再列它。行为不变。
+
 ## 0.1.14 — 2026-11-22
 
 - `package.json` 列出代码里用到、原来没写的包：`@pol/ui-kit`。只是补写，装的东西不变（都由别的包带着装上）。

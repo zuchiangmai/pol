@@ -10,6 +10,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
+import { v } from "@pol/contract/view";
 import {
   appId,
   type Confirmer,
@@ -21,7 +22,6 @@ import {
   parseListing,
   type RecordClient,
   readCity,
-  v,
 } from "@pol/device";
 import {
   createGenesis,

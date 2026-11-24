@@ -87,6 +87,7 @@ npm run pol -- --profile dev --dump   # 打印叠好的配置行和每行来自�
 - **配置错了当场报错**：能在加载时查出的，加载时报；不悄悄跳过缺的东西。
 - **可调的值进 Config**：部署时会变的选择是校验过的 `Config` 字段；`DEFAULT_*` 常量不算可配置。协议常量和安全规则写死。
 - **依赖写全，不成环**：包的代码 import 的（只引类型的也算），`package.json` 都写；写了、代码不用的 npm 包删掉；包之间不互相引用，绕一圈也不行。`npm run check:deps` 查，`--write` 自动补写和删掉；豁免表 `scripts/check-deps-exempt.json` 只许减。
+- **包分五种，按种类引用**（照 dsh 的 `packages/client/AGENTS.md`「Export discipline」、`packages/README.md`「Dependencies」；负责人 2026-11-22：「我建议照 dsh，按"种类"分，不编号。」）：底座（`zu`、`boot`、契约包 `@pol/contract`）、工具库、框架插件、领域插件、组合，哪个包是哪种写在 `scripts/check-deps.ts` 的 `KINDS`，新包先归类。代码只从底座和工具库拿；从插件只拿类型，它做的事经 `ctx` 的服务，画的东西经插槽，数据经记录；底座和工具库连插件的类型也不拿；框架插件不认识领域插件，连类型也不拿；组合什么都能拿。`npm run check:deps` 查，现状记在豁免表里，只许减。
 - **应用之间不互相引用代码**：行为走服务，界面走插槽，数据走记录；跨包只 `import type`。
 - **真组合测试**：用户看得到的插件，测试要经装载器起一份测试配置；注册表的贡献要测撤销：卸载 fiber，看到注册消失。
 - **插件的导出**：服务包默认导出服务类；函数插件命名导出 `name`、`inject`、`Config`、`apply`，不加默认导出。两种混用时，装载器会丢掉函数插件的 `inject`。

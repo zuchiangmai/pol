@@ -2,7 +2,7 @@
 // state, where in itself it is, and work that reads or writes. The state is
 // what the page is showing (a draft, a filter); what lasts is in records.
 
-import type { View } from "@pol/device";
+import type { View } from "@pol/contract/view";
 import type { AppContext, AppServices } from "./context.ts";
 import { note } from "./ui.ts";
 

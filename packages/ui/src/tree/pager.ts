@@ -5,7 +5,7 @@
 // redraw, so where it is scrolled and when the person last moved it by hand
 // stay with it; the DOM renderer carries both over to a new element instead.
 
-import { guard, PAGER_HAND_MS, PAGER_SETTLE_MS, type Pager, pagerAt } from "@pol/device/view";
+import { guard, PAGER_HAND_MS, PAGER_SETTLE_MS, type Pager, pagerAt } from "@pol/contract/view";
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 export interface PagerHandlers {

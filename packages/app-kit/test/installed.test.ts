@@ -10,18 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { profiles } from "@pol/cli";
-import {
-  appId,
-  audienceOf,
-  codeCid,
-  deviceModules,
-  type Listing,
-  manifestOf,
-  type RecordClient,
-  readCity,
-  type View,
-  type ViewElement,
-} from "@pol/device";
+import type { View, ViewElement } from "@pol/contract/view";
+import { appId, audienceOf, codeCid, deviceModules, type Listing, manifestOf, type RecordClient, readCity } from "@pol/device";
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

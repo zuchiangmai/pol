@@ -3,10 +3,11 @@
 
 import { boot, type Profile } from "@pol/boot";
 import { guarded, SandboxError } from "@pol/boot/sandbox";
+import { v } from "@pol/contract/view";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AppsService } from "../src/apps.ts";
-import { appId, deviceModules, type Listing, ViewService, v } from "../src/index.ts";
+import { appId, deviceModules, type Listing, ViewService } from "../src/index.ts";
 
 let root: Context;
 

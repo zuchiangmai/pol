@@ -368,6 +368,76 @@ test("a name the city turned down, or one somebody else took, is asked for again
   expect(await screen("link")).toBe("steps");
 });
 
+test("while a submitted name is checked with the city, the name screen stays mounted so a refusal is shown instead of flashing 正在迁移", async () => {
+  const asks = steps({
+    name: { state: "waiting", detail: { why: "none" } },
+    standing: { state: "done" },
+    records: { state: "done" },
+  });
+  let sawMigrate = false;
+  const fake = fakeGuide(
+    { found: [LOGAN], old: UNDER_WAY, outcome: "new", steps: asks },
+    {
+      setName: async (name, f) => {
+        // Mirrors model.ts: name enters "running" with `why` preserved while awaiting the host.
+        f.set({ steps: steps({ name: { state: "running", detail: { name, why: "none" } } }) });
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        if (name === "taken-name") {
+          f.set({ steps: steps({ name: { state: "waiting", detail: { why: "taken", tried: name } } }) });
+          throw new Error("这个句柄已被使用，请换一个。");
+        }
+        f.set({ steps: steps({ name: { state: "done", detail: { name } } }) });
+      },
+    },
+  );
+  const { box } = await draw(fake);
+  const observer = new MutationObserver(() => {
+    if (text(box.querySelector("h2")) === "正在迁移") sawMigrate = true;
+  });
+  observer.observe(box, { subtree: true, childList: true, characterData: true });
+  try {
+    const field = box.querySelector("input") as HTMLInputElement;
+    field.value = "taken-name";
+    await submit(box.querySelector("form"));
+    expect(sawMigrate).toBe(false);
+    // Same input stays mounted with the typed handle and the refusal right under it.
+    expect(box.querySelector("input")).toBe(field);
+    expect(field.value).toBe("taken-name");
+    expect(text(box.querySelector(".id-name-field + p"))).toBe("这个句柄已被使用，请换一个。");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+
+    field.value = "free-name";
+    await submit(box.querySelector("form"));
+    expect(text(box.querySelector("h2"))).toBe("迁移完成");
+    expect(box.querySelector("input")).toBeNull();
+  } finally {
+    observer.disconnect();
+  }
+});
+
+test("name screen shows prior refusal after reload and checks availability as the person types", async () => {
+  const afterRefusal = steps({ name: { state: "waiting", detail: { why: "taken", tried: "taken-name" } } });
+  const fake = fakeGuide(
+    { found: [LOGAN], old: UNDER_WAY, outcome: "new", steps: afterRefusal },
+    {
+      checkName: (name) => (name === "taken-name" ? "taken" : name === "x" ? "bad" : "free"),
+    },
+  );
+  const { box } = await draw(fake);
+  const field = box.querySelector("input") as HTMLInputElement;
+  expect(field.value).toBe("taken-name");
+  expect(text(box.querySelector(".id-name-field + p"))).toBe("这个句柄已被使用，请换一个。");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+
+  // Typing a free name checks availability after the debounce and shows 可以使用.
+  field.value = "fresh-name";
+  act(() => void field.dispatchEvent(new Event("input", { bubbles: true })));
+  expect(text(box.querySelector(".id-name-field + p"))).toBe("别人可以用句柄找到你。");
+  await vi.waitFor(() => expect(text(box.querySelector(".id-name-field + p"))).toBe("可以使用"), { timeout: 2000 });
+  expect(fake.calls).toContain("checkName fresh-name");
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+});
+
 // -------------------------------------------------------------- 正在迁移
 
 test("正在迁移: one row a step, each as it stands, the progress, and 进入桌面 always there", async () => {

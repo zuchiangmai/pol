@@ -19,7 +19,8 @@
 
 import { randomBytes } from "node:crypto";
 import { field, fields } from "@pol/boot/config";
-import { Cid, RAW, service, type ValueMap } from "@pol/zu";
+import { description } from "@pol/contract/svc/stt";
+import { Cid, RAW } from "@pol/zu";
 import type { Context } from "cordis";
 import { openBlob } from "../blobs.ts";
 import { type Provider, provider, SvcFailure } from "../svc.ts";
@@ -30,7 +31,6 @@ import {
   bearerProber,
   int,
   isWho,
-  KEY_CALL,
   type KeyState,
   type KeyStore,
   keyCalls,
@@ -39,7 +39,6 @@ import {
   ProviderError,
   probeMsField,
   providerJson,
-  STATE_CALL,
   timedFetch,
   type Who,
   watchKey,
@@ -85,59 +84,6 @@ export const Config = fields<Config>({
   pollMs: field.integer(10, 60_000, 3_000),
   keepMs: field.integer(1_000, 7 * 86_400_000, 6 * 3_600_000),
   probeMs: probeMsField(),
-});
-
-export const description = service({
-  $type: "svc",
-  v: 1,
-  name: "stt",
-  doc: "Turns a recording of speech into text, with the time of each piece.",
-  calls: {
-    start: {
-      doc: "Starts work on one recording: a blob the host holds, or a short one sent along.",
-      args: {
-        type: "map",
-        fields: {
-          ref: { type: "link", doc: "The CID of the recording, a blob the host holds." },
-          audio: { type: "bytes", doc: "The recording itself, when it is not a blob; within the host's request limit." },
-          mime: { type: "string", doc: "The recording's media type, such as audio/webm." },
-          lang: { type: "string", doc: "The language spoken, such as zh; default: the city's languages." },
-        },
-      },
-      ret: { type: "map", req: ["job"], fields: { job: { type: "string", doc: "Stands for this piece of work in get." } } },
-      errs: { gone: "The host does not hold the recording." },
-    },
-    get: {
-      doc: "Asks how far a piece of work has come; the text once it is done. Only the one who started it may ask.",
-      args: { type: "map", req: ["job"], fields: { job: { type: "string" } } },
-      ret: {
-        type: "map",
-        req: ["done"],
-        fields: {
-          done: { type: "boolean" },
-          failed: { type: "string", doc: "Why the work failed; then done is true and there is no text." },
-          text: { type: "string" },
-          tokens: {
-            type: "list",
-            doc: "The pieces of the text, in order, with their times in milliseconds from the start.",
-            items: {
-              type: "map",
-              req: ["text", "start", "end"],
-              fields: {
-                text: { type: "string" },
-                start: { type: "integer" },
-                end: { type: "integer" },
-                speaker: { type: "string", doc: "Who speaks, as the provider tells speakers apart: 1, 2, …" },
-              },
-            },
-          },
-        },
-      },
-      errs: { gone: "The host knows no such piece of work." },
-    },
-    state: STATE_CALL,
-    key: KEY_CALL,
-  },
 });
 
 export interface Token {
@@ -403,3 +349,5 @@ export function apply(ctx: Context, config: Config): void {
     }),
   );
 }
+
+export { description };

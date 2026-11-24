@@ -15,7 +15,7 @@
 // fields are given the app's value without fighting an input method
 // (field.ts), and a pager turns to the page the app asks for (pager.ts).
 
-import { type CheckedElement, type CheckedProp, type CheckedView, checkView, guard, type View } from "@pol/device/view";
+import { type CheckedElement, type CheckedProp, type CheckedView, checkView, guard, type View } from "@pol/contract/view";
 import { createElement, Fragment, type KeyboardEvent, type ReactNode, type SyntheticEvent, useRef } from "react";
 import { useField } from "./field.ts";
 import { drawIcon, drawQr, drawSigil } from "./figures.tsx";

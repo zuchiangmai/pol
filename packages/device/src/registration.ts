@@ -32,9 +32,9 @@
 // recovered on another device), is "there": that this device signs nothing
 // the host keeps then is not this service's to say yet.
 
-import { refusal } from "@pol/app-kit";
-import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
+import { refusal } from "@pol/contract/refusal";
+import type { Source } from "@pol/contract/source";
 import { genesisOf, type PlcOperation, recordCid, rotationKey, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { VERSION } from "./version.ts";
@@ -201,7 +201,7 @@ export class RegistrationService extends Service {
   }
 
   /**
-   * The same as a source (app-kit Source), for an interface plugin to hand its components as it is
+   * The same as a source (the contract's Source), for an interface plugin to hand its components as it is
    * (`inject: () => ({ hooks: { registration: ctx.registration.source } })` gives them `useRegistration`).
    */
   readonly source: Source<RegistrationStatus> = {

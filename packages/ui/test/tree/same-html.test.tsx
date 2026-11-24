@@ -10,7 +10,7 @@
 // refused it with.
 
 import { ui } from "@pol/app-kit";
-import { RenderError, type View, v } from "@pol/device";
+import { RenderError, type View, v } from "@pol/contract/view";
 import { afterEach, describe, expect, test } from "vitest";
 import drew from "./kernel-drew.json" with { type: "json" };
 import { shownByReact } from "./renderers.tsx";
