@@ -20,7 +20,6 @@ import type { AppViews } from "@pol/contract/app";
 import { isModel } from "@pol/contract/source";
 import type { SlotComponent, View } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
-import type { AppsService } from "./apps.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -145,7 +144,7 @@ export class ViewService extends Service implements AppFacing, AppViews {
     if (!row?.startsWith(APP_ROW)) return undefined;
     // Not strictly: an app the roster starts while the roster itself comes up shows before the roster's fiber has
     // started, and a strict get answers only for a fiber that has started.
-    const apps = this.ctx.get("apps", false) as AppsService | undefined;
+    const apps = this.ctx.get("apps", false) as { installed(id: string): { readonly publisher: string } | undefined } | undefined;
     // An installed app whose roster is gone is no one's to vouch for.
     return apps?.installed(row.slice(APP_ROW.length))?.publisher ?? "an unknown publisher";
   }

@@ -19,10 +19,10 @@
 // with no choice of the person's signs nothing.
 
 import { field, fields } from "@pol/boot/config";
+import type {} from "@pol/device";
 import type { Value, ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
-import { type Choice, mergeChoices } from "./apps.ts";
-import { sealedSlot } from "./sealed.ts";
+import { type Choice, mergeChoices } from "./index.ts";
 import { VERSION } from "./version.ts";
 
 export const name = "roster";
@@ -89,7 +89,7 @@ function stable(v: unknown): string {
 }
 
 export function apply(ctx: Context, config: Config): void {
-  const slot = sealedSlot(ctx, SLOT);
+  const slot = ctx.store.sealed(SLOT);
   const log = ctx.logger("roster");
   /** The whole this page signed last, and whether the host turned it down as it was written (records.ts `commit`). */
   let signed: string | undefined;

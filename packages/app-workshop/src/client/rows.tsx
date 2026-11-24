@@ -5,7 +5,8 @@
 //
 // The words of `t`: pol-workshop.
 
-import type { Listing, Waiting } from "@pol/device";
+import type { Waiting } from "@pol/apps";
+import type { Listing } from "@pol/contract/market";
 import { describe } from "@pol/locale/perm";
 import { Icon } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";

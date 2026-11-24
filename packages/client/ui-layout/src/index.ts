@@ -23,12 +23,12 @@
 // A page is scrolled, focused and named once React has drawn it (`landed`).
 
 import { cell } from "@pol/app-kit/source";
+import type { AppsService } from "@pol/apps";
 import { field, fields } from "@pol/boot/config";
 import { RESERVED_NAMES } from "@pol/contract/market";
 import { cityInPath } from "@pol/contract/places";
-import type { AppsService } from "@pol/device";
-import type { Source } from "@pol/ui";
 import { domain, appTitle as titleOfApp } from "@pol/locale/words";
+import type { Source } from "@pol/ui";
 import { type Context, Service } from "cordis";
 import { type Address, type AppAt, appAt, appBase, appTitle, type Lead, leadOf } from "./addresses.ts";
 import { arriving, back, cameFrom, leaving } from "./back.ts";

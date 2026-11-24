@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // The language is pinned as packages/ui/test/ui.test.tsx pins it, before the modules that read it are loaded.
 
-import { expect, test, vi } from "vitest";
 import { applyLanguages, domain } from "@pol/locale/words";
+import { expect, test, vi } from "vitest";
 import { ago as agoOf } from "../src/client/words.tsx";
 
 // The words are the person's (@pol/ui/words); these read the source words, so the person reads Simplified Chinese.

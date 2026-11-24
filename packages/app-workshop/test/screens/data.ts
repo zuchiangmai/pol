@@ -3,7 +3,10 @@
 // the city services, and the names on residents' cards. Fixed DIDs and a
 // fixed clock, so a screen comes out the same on every run.
 
-import type { AppStatus, City, Listing, Market, ServiceStatus, Shipped } from "@pol/device";
+import type { AppStatus, Shipped } from "@pol/apps";
+import type { City } from "@pol/contract/city";
+import type { Listing, Market } from "@pol/contract/market";
+import type { ServiceStatus } from "@pol/device";
 import { appId, codeCid } from "@pol/device";
 
 export const NOW = Date.UTC(2026, 10, 20, 12, 0, 0);

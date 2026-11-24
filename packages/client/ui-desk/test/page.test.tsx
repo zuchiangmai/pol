@@ -10,9 +10,9 @@
 
 import { type Cell, cell, type Source } from "@pol/app-kit";
 import { v } from "@pol/contract/view";
+import { domain } from "@pol/locale/words";
 import type { AppEntry, CityNow, Me, TileNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
-import { domain } from "@pol/locale/words";
 import { act, type ReactNode, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";

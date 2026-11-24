@@ -12,8 +12,8 @@
 // workshop opened from the address of an app that is not here (the page that
 // says it is missing, 前往工坊) goes back there once that app is installed.
 
-import { withSaid } from "@pol/ui/helpers";
 import type { T } from "@pol/locale/words";
+import { withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { addressOf, BASE, cameForApp, inWorkshop, KEY } from "./address.ts";
 import { CityApps, type CityAppsFace } from "./city-apps.tsx";

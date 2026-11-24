@@ -2,7 +2,7 @@
 // what more it asks for (covers.ts).
 
 import { expect, test } from "vitest";
-import { grantsBeyond, grantsCover, servicesBeyond } from "../src/index.ts";
+import { grantsBeyond, grantsCover, servicesBeyond } from "../src/covers.ts";
 
 test("asking for the same or less is covered", () => {
   const agreed = { keys: { types: ["a/x", "a/y"] }, data: { read: ["a/p"], write: ["a/p"] } };

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.40 — 2026-11-24
+
+- 从 `@pol/apps` 引入应用状态与名册类型，从 `@pol/contract/{city,market}` 引入城市与货架类型。
+
 ## 0.2.39 — 2026-11-24
 
 - 改从 `@pol/names` 引入 `NameService` 类型或从 `@pol/bundle-device/modules` 引入设备模块表；行为不变。

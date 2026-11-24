@@ -6,10 +6,13 @@
 // module table.
 
 import { type App, audit, boot, type Profile } from "@pol/boot";
+import { appId, type Listing } from "@pol/contract/market";
+import { deviceModules } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
-import type { AppsService, Choice } from "../src/apps.ts";
-import { appId, deviceModules, type Listing } from "../src/index.ts";
+import type { AppsService, Choice } from "../src/index.ts";
+
+const MODULES = { ...deviceModules, "@pol/apps": async () => (await import("../src/index.ts")).AppsService };
 
 const PUBLISHER = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
@@ -18,7 +21,7 @@ const ID = appId(PUBLISHER, "aide");
 const profile: Profile = {
   name: "test-device",
   kind: "device",
-  layers: [{ source: "test", patches: [{ op: "insert", row: { id: "apps", name: "@pol/device/apps" } }] }],
+  layers: [{ source: "test", patches: [{ op: "insert", row: { id: "apps", name: "@pol/apps" } }] }],
 };
 
 /** One version of the app: its code says which version it is, so each version has its own CID. */
@@ -58,7 +61,7 @@ async function device(): Promise<{
   chosen: () => number;
   carried: () => number;
 }> {
-  const running = await boot(profile, [], { modules: deviceModules });
+  const running = await boot(profile, [], { modules: MODULES });
   stop = running.dispose;
   await running.loader.await();
   const apps = running.ctx.get("apps") as AppsService;
@@ -357,7 +360,7 @@ async function withInterface(): Promise<{ apps: AppsService; running: App; seen:
   };
   const running = await boot({ ...profile, layers: [{ source: "test", patches: [...(profile.layers[0]?.patches ?? []), VIEWS] }] }, [], {
     modules: {
-      ...deviceModules,
+      ...MODULES,
       "@pol-market/board/client": async () => {
         seen.loads += 1;
         return client;

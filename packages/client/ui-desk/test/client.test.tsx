@@ -9,12 +9,13 @@
 // unloads, its page and its address go with it.
 
 import { type Cell, cell, type Tile } from "@pol/app-kit";
+import type { AppStatus } from "@pol/apps";
 import { guarded } from "@pol/boot/sandbox";
 import { v } from "@pol/contract/view";
-import { type AppStatus, ViewService } from "@pol/device";
+import { ViewService } from "@pol/device";
+import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
-import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
 import { MISSING_PAGE } from "@pol/ui-layout";
 import { Context, type Fiber } from "cordis";

@@ -30,10 +30,10 @@
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { evaluateBundle, guarded } from "@pol/boot/sandbox";
+import { type Audience, type Listing, outdated } from "@pol/contract/market";
 import { v } from "@pol/contract/view";
 import { type Context, Service } from "cordis";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
-import { type Audience, type Listing, outdated } from "./market.ts";
 import { VERSION } from "./version.ts";
 
 declare module "cordis" {

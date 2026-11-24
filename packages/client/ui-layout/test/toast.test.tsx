@@ -7,8 +7,8 @@
 
 import { guarded } from "@pol/boot/sandbox";
 import { ViewService } from "@pol/device";
-import { framed } from "@pol/page-testing";
 import * as locale from "@pol/locale";
+import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { Context } from "cordis";
 import type { ReactNode } from "react";

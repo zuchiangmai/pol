@@ -4,8 +4,9 @@
 // while the desktop is shown, again when an app asks, and a tree the kernel
 // does not draw as what is wrong with it. Both from this device alone.
 
+import type { AppStatus } from "@pol/apps";
 import { v } from "@pol/contract/view";
-import { type AppStatus, ViewService } from "@pol/device";
+import { ViewService } from "@pol/device";
 import { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
 import { HOME_APPS, looksOf, widgetsOf } from "../src/desk.ts";

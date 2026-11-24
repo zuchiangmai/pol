@@ -6,9 +6,9 @@
 // V0.2's sentences in V0.2's domains, so their translations apply; the
 // workshop's own in pol-workshop. Said while drawing, never at the top.
 
-import type { Shipped } from "@pol/device";
-import { fmt } from "@pol/ui/helpers";
+import type { Shipped } from "@pol/apps";
 import type { T } from "@pol/locale/words";
+import { fmt } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import { POL } from "../model.ts";
 

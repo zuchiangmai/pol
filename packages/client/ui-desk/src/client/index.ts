@@ -10,7 +10,8 @@
 // against which an app's tree is checked.
 
 import { cell } from "@pol/app-kit/source";
-import type { AppsService, KeyService } from "@pol/device";
+import type { AppsService } from "@pol/apps";
+import type { KeyService } from "@pol/device";
 import type {} from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";

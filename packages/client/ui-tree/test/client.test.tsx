@@ -8,13 +8,14 @@
 // with no page and an address no app is at say so. The row's page and its
 // address go with it.
 
+import type { AppStatus, AppsService } from "@pol/apps";
 import { v } from "@pol/contract/view";
-import { type AppStatus, type AppsService, ViewService } from "@pol/device";
+import { ViewService } from "@pol/device";
+import * as locale from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import { UiService } from "@pol/ui";
-import * as locale from "@pol/locale";
 import * as renderer from "@pol/ui/renderer";
-import { applyLanguages } from "@pol/locale/words";
 import { APP_PAGE, MISSING_PAGE } from "@pol/ui-layout";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";

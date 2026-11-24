@@ -3,12 +3,13 @@
 // host; the roster is a stand-in that keeps choices as apps.ts does, since
 // what is tested here is the way between the devices.
 
+import { SEALED_TYPE } from "@pol/device";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { type Choice, later, mergeChoices, SEALED_TYPE } from "../src/index.ts";
+import { ALICE, CITY, type Rig, type RigOptions, rig, T } from "../../device/test/rig.ts";
+import { type Choice, later, mergeChoices } from "../src/index.ts";
 import * as roster from "../src/roster.ts";
-import { ALICE, CITY, type Rig, type RigOptions, rig, T } from "./rig.ts";
 
 const AIDE = "aideaideaideaideaideaideai";
 const NOTES = "notesnotesnotesnotesnotesn";

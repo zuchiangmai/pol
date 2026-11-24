@@ -1,13 +1,16 @@
 // Slots: the shell opens them, apps fill them through the facade, and a
 // registration ends with the app.
 
+import type { AppsService } from "@pol/apps";
 import { boot, type Profile } from "@pol/boot";
 import { guarded, SandboxError } from "@pol/boot/sandbox";
+import { appId, type Listing } from "@pol/contract/market";
 import { v } from "@pol/contract/view";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AppsService } from "../src/apps.ts";
-import { appId, deviceModules, type Listing, ViewService } from "../src/index.ts";
+import { deviceModules, ViewService } from "../src/index.ts";
+
+const MODULES = { ...deviceModules, "@pol/apps": async () => (await import("@pol/apps")).AppsService };
 
 let root: Context;
 
@@ -183,7 +186,7 @@ const doorProfile: Profile = {
       source: "test",
       patches: [
         { op: "insert", row: { id: "views", name: "@pol/device/views" } },
-        { op: "insert", row: { id: "apps", name: "@pol/device/apps" } },
+        { op: "insert", row: { id: "apps", name: "@pol/apps" } },
       ],
     },
   ],
@@ -212,7 +215,7 @@ function showing(publisher: string): Listing {
 }
 
 test("an installed app pol published hands its model; one another publisher put in the workshop is refused where it shows", async () => {
-  const running = await boot(doorProfile, [], { modules: deviceModules });
+  const running = await boot(doorProfile, [], { modules: MODULES });
   try {
     const apps = running.ctx.get("apps") as AppsService;
 
@@ -243,11 +246,11 @@ test("an app pol published that the roster starts as it comes up hands its model
   };
   vi.stubGlobal("localStorage", storage);
   try {
-    const first = await boot(doorProfile, [], { modules: deviceModules });
+    const first = await boot(doorProfile, [], { modules: MODULES });
     await (first.ctx.get("apps") as AppsService).install(showing("pol"), CITY, {});
     await first.dispose();
 
-    const again = await boot(doorProfile, [], { modules: deviceModules });
+    const again = await boot(doorProfile, [], { modules: MODULES });
     try {
       await again.loader.await();
       expect((again.ctx.get("apps") as AppsService).installed(appId("pol", "board"))?.error).toBeUndefined();

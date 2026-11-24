@@ -19,7 +19,8 @@
 //
 // The words of `t`: pol-workshop.
 
-import type { AppStatus, Listing, Shipped } from "@pol/device";
+import type { AppStatus, Shipped } from "@pol/apps";
+import type { Listing } from "@pol/contract/market";
 import { fmt } from "@pol/ui/helpers";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";

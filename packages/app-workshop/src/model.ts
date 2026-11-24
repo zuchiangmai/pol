@@ -5,7 +5,8 @@
 // other's code.
 
 import type { Source } from "@pol/app-kit";
-import type { AppStatus, Listing, Shipped } from "@pol/device";
+import type { AppStatus, Shipped } from "@pol/apps";
+import type { Listing } from "@pol/contract/market";
 
 declare module "cordis" {
   interface Context {

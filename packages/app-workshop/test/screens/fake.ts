@@ -4,7 +4,10 @@
 // not made: readCity, marketOf and readSite are replaced in the tests that
 // use this (screens.test.tsx), and answer from the store below.
 
-import type { AppStatus, City, Listing, Market, ServiceStatus, Shipped } from "@pol/device";
+import type { AppStatus, Shipped } from "@pol/apps";
+import type { City } from "@pol/contract/city";
+import type { Listing, Market } from "@pol/contract/market";
+import type { ServiceStatus } from "@pol/device";
 import type { Context } from "cordis";
 import * as data from "./data.ts";
 

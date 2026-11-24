@@ -11,10 +11,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type App, boot, type Profile } from "@pol/boot";
+import { appId, type Listing } from "@pol/contract/market";
+import { deviceModules } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AppsService } from "../src/apps.ts";
-import { appId, deviceModules, type Listing } from "../src/index.ts";
+import type { AppsService } from "../src/index.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const RESIDENT = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -30,7 +31,7 @@ const profile: Profile = {
     {
       source: "test",
       patches: [
-        { op: "insert", row: { id: "apps", name: "@pol/device/apps" } },
+        { op: "insert", row: { id: "apps", name: "@pol/apps" } },
         { op: "insert", row: { id: "views", name: "@pol/device/views" } },
       ],
     },
@@ -92,7 +93,13 @@ async function start(): Promise<{ apps: AppsService; running: App; seen: { up: n
       });
     },
   };
-  const running = await boot(profile, [], { modules: { ...deviceModules, "@pol-market/sleep/client": async () => client } });
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/sleep/client": async () => client,
+    },
+  });
   stop = running.dispose;
   await running.loader.await();
   let choices = 0;
