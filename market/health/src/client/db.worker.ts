@@ -46,6 +46,7 @@ const lock = (uid: string): Promise<boolean> =>
     });
   });
 
+// Module state here belongs to this worker thread: one worker is one open database, ended with it.
 let handlers: HandlerMap | null = null;
 let started = false;
 let queue: Promise<unknown> = Promise.resolve();

@@ -37,6 +37,7 @@ const ortLike: OrtLike = {
   },
   Tensor: ort.Tensor,
 };
+// Module state here belongs to this worker thread: one worker holds the loaded models, ended with it.
 let ocr: Ocr | null = null;
 let embedder: Embedder | null = null;
 let index: Index | null = null;
