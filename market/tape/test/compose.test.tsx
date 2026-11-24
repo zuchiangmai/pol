@@ -17,6 +17,7 @@ import { type App, boot, type Layer } from "@pol/boot";
 import { appSurface } from "@pol/boot/sandbox";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
+import { cell, type Source } from "@pol/contract/source";
 import { appId, type CityView, codeCid, type Listing, manifestOf } from "@pol/device";
 import { randomSecretKey, secretKeySigner } from "@pol/zu";
 import { type Context, Service } from "cordis";
@@ -65,9 +66,13 @@ const OFFLINE = {
 
 /** The city, standing in for the kernel's: the person on this device lives there. */
 class StandInCity extends Service {
-  readonly [appSurface] = ["now", "refresh", "settled"];
+  readonly [appSurface] = ["now", "refresh", "settled", "source"];
+  readonly source: Source<CityView>;
   constructor(ctx: Context) {
     super(ctx, "city");
+    const c = cell<CityView>(this.now());
+    this.source = { getSnapshot: () => c.getSnapshot(), subscribe: (fn) => c.subscribe(fn) };
+    ctx.on("keys/loaded", () => c.set(this.now()));
   }
   now(): CityView {
     const me = this.ctx.get("keys")?.did();
