@@ -377,9 +377,40 @@ test("scraped link thumbnails, hidden photos, and private files never pollute sh
   expect(ev?.photos.map((p) => p.cid)).toEqual(["bafkreigood"]);
 });
 
-test("helpers normalize city brand and concise resident role cleanly", () => {
+test("helpers normalize city brand, venue-suffixed series keys, and concise resident role cleanly", () => {
   expect(displayCityName("Zuzalu ChiangMai", "本城")).toBe("ZuChiangMai");
   expect(displayCityName("zuzalu chiang mai", "本城")).toBe("ZuChiangMai");
   expect(displayCityName("Xenoria", "本城")).toBe("Xenoria");
   expect(conciseRole(undefined, "复旦大学历史地理学博士。以地理读历史。")).toBe("复旦大学历史地理学博士");
+});
+
+test("arc/deck presentation covers count as Archive visuals and @-venue clones deduplicate", async () => {
+  const device = seeded();
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+
+  device.seed("did:zu:host", event("ETHChiangmai 2025", NOW - 10 * DAY));
+  device.seed(CITY, {
+    type: "arc/deck",
+    key: "v02-deck-1",
+    to: CITY,
+    at: NOW - 9 * DAY,
+    body: {
+      title: "Slides · Khun Bam (depa)",
+      pages: 9,
+      cover: { cid: "bafkreidepacover", type: "image/webp", size: 512, w: 1280, h: 720 },
+      event: "did:zu:host~ETHChiangmai 2025",
+      v02: { id: "v02deck1", at: NOW - 9 * DAY, by: OLD_AUTHOR, key: "depa", from: ["v02deck1"] },
+    },
+  });
+  device.seed("did:zu:host", event("FIRE Meet", NOW - 4 * DAY));
+  device.seed("did:zu:host", event("FIRE Meet @ 4Seas", NOW - 5 * DAY));
+  device.seed("did:zu:res", photo("fire1", "did:zu:host~FIRE Meet", "bafkreifire1"));
+  device.seed("did:zu:res", photo("fire2", "did:zu:host~FIRE Meet @ 4Seas", "bafkreifire2"));
+
+  device.online(true);
+  await device.settle();
+  const shown = model.sources.plaza.getSnapshot().events.filter((e) => e.shown);
+  expect(shown.find((e) => e.title === "ETHChiangmai 2025")?.photos[0]?.cid).toBe("bafkreidepacover");
+  expect(shown.filter((e) => e.title.startsWith("FIRE Meet"))).toHaveLength(1);
 });

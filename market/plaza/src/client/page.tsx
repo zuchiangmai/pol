@@ -107,6 +107,15 @@ const CLOSE_ICON = (
   </svg>
 );
 
+const FALLBACK_CONFIG: PlazaConfig = {
+  mode: "smart",
+  media: "photos",
+  dedup: true,
+  showResidents: true,
+  showSoon: true,
+  showStats: true,
+};
+
 const mdOf = (e: { readonly start: number; readonly tz: string }): string =>
   wallFmt(wall(e.start, e.tz), { month: "short", day: "numeric" });
 
@@ -129,14 +138,25 @@ function splitShowcase(
 
   const rankedForHero = [...visual].sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    if (a.pinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
-    const aReal = a.realPhotos > 0 ? 1 : 0;
-    const bReal = b.realPhotos > 0 ? 1 : 0;
+    const aOrder = a.pinOrder ?? 0;
+    const bOrder = b.pinOrder ?? 0;
+    if (a.pinned && aOrder !== bOrder) return aOrder - bOrder;
+    const aRealCount = a.realPhotos ?? 0;
+    const bRealCount = b.realPhotos ?? 0;
+    const aReal = aRealCount > 0 ? 1 : 0;
+    const bReal = bRealCount > 0 ? 1 : 0;
     if (aReal !== bReal) return bReal - aReal;
     const aLive = under(a, now) ? 1 : 0;
     const bLive = under(b, now) ? 1 : 0;
     if (aLive !== bLive) return bLive - aLive;
-    if (a.realPhotos !== b.realPhotos) return b.realPhotos - a.realPhotos;
+    const aGallery = aRealCount >= 3 ? 1 : 0;
+    const bGallery = bRealCount >= 3 ? 1 : 0;
+    if (aGallery !== bGallery) return bGallery - aGallery;
+    const aDeep = a.count >= 6 ? 1 : 0;
+    const bDeep = b.count >= 6 ? 1 : 0;
+    if (aDeep !== bDeep) return bDeep - aDeep;
+    if (aRealCount !== bRealCount) return bRealCount - aRealCount;
+    if (a.count !== b.count) return b.count - a.count;
     return b.start - a.start || (a.id < b.id ? -1 : 1);
   });
 
@@ -168,7 +188,7 @@ export function PlazaPage({
   t,
 }: PlazaProps): ReactNode {
   const city = usePlaza((p) => p.city);
-  const config = usePlaza((p) => p.config);
+  const config = usePlaza((p) => p.config ?? FALLBACK_CONFIG);
   const coming = usePlaza((p) => p.coming);
   const events = usePlaza((p) => p.events);
   const residents = usePlaza((p) => p.residents);
@@ -654,14 +674,15 @@ function Pick({
   };
 
   const pinnedList = useMemo(
-    () => events.filter((e) => e.pinned).sort((a, b) => a.pinOrder - b.pinOrder || b.start - a.start || (a.id < b.id ? -1 : 1)),
+    () =>
+      events.filter((e) => e.pinned).sort((a, b) => (a.pinOrder ?? 0) - (b.pinOrder ?? 0) || b.start - a.start || (a.id < b.id ? -1 : 1)),
     [events],
   );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return events.filter((e) => {
-      if (tab === "real" && e.realPhotos === 0) return false;
+      if (tab === "real" && (e.realPhotos ?? 0) === 0) return false;
       if (tab === "shown" && !(e.shown && startedAt(e, now))) return false;
       if (tab === "hidden" && e.explicit !== "hidden" && e.explicit !== "series-hidden") return false;
       if (q && !e.title.toLowerCase().includes(q) && !e.place.toLowerCase().includes(q)) return false;
@@ -845,7 +866,7 @@ function Pick({
                 const isShown = e.shown && startedAt(e, now);
                 const metaParts = [
                   mdOf(e),
-                  e.realPhotos > 0 ? t("{n} 张实拍", { n: e.realPhotos }) : t("{n} 件素材", { n: e.count || e.photos.length }),
+                  (e.realPhotos ?? 0) > 0 ? t("{n} 张实拍", { n: e.realPhotos ?? 0 }) : t("{n} 件素材", { n: e.count || e.photos.length }),
                 ];
                 return (
                   <li key={e.id}>

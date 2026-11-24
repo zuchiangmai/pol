@@ -35,7 +35,7 @@ import {
   type ShowcasePhoto,
   type ShowcaseResident,
 } from "./model.ts";
-import { type PlazaCard, plazaUnit, toResidentAvatar } from "./units.ts";
+import { type DeckMaterial, type PlazaCard, plazaUnit, toResidentAvatar } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
@@ -57,11 +57,16 @@ export function displayCityName(signedName: string | undefined, fallbackLabel: s
   return chosen;
 }
 
-/** Stable recurring-series key from `src.series` when present, else normalized event title. */
+/** Stable recurring-series key from `src.series` when present, else normalized event title (stripping `@ <venue>` suffix). */
 export function seriesKeyOf(e: { readonly title: string; readonly series?: string | undefined }): string {
   const s = e.series?.trim();
   if (s) return `src:${s}`;
-  const norm = e.title.trim().toLowerCase().replace(/\s+/g, " ");
+  const norm = e.title
+    .trim()
+    .toLowerCase()
+    .replace(/\s+@\s+[^|·]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return norm ? `title:${norm}` : "";
 }
 
@@ -74,10 +79,11 @@ export function conciseRole(direction: string | undefined, bio: string): string 
   return chars.length > ROLE_MAX ? `${chars.slice(0, ROLE_MAX).join("")}…` : chars.join("");
 }
 
-/** Extracts visual frames for an event and counts genuine Archive photographs (`realPhotos`). */
+/** Extracts visual frames for an event and counts genuine Archive visuals (`arc/file` images & `arc/deck` / `arc/file` covers). */
 export function photosOfEvent(
   event: Happening,
   files: readonly Item<FileMaterial>[],
+  decks: readonly Item<DeckMaterial>[] = [],
 ): { readonly photos: ShowcasePhoto[]; readonly realPhotos: number } {
   const out: ShowcasePhoto[] = [];
   const seenCids = new Set<string>();
@@ -101,6 +107,42 @@ export function photosOfEvent(
     });
   }
   const realPhotos = out.length;
+
+  const deckCovers = decks
+    .filter((d) => d.body.event === event.ref && d.body.cover !== undefined && d.body.cover.cid !== "")
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+
+  for (const deck of deckCovers) {
+    const cover = deck.body.cover;
+    if (!cover || seenCids.has(cover.cid)) continue;
+    seenCids.add(cover.cid);
+    out.push({
+      id: ref(deck.by, deck.key),
+      cid: cover.cid,
+      mime: cover.type,
+      url: "",
+      w: num(cover.w),
+      h: num(cover.h),
+    });
+  }
+
+  const docCovers = files
+    .filter((f) => f.body.event === event.ref && f.body.kind === "file" && f.body.cover !== undefined && f.body.cover.cid !== "")
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+
+  for (const doc of docCovers) {
+    const cover = doc.body.cover;
+    if (!cover || seenCids.has(cover.cid)) continue;
+    seenCids.add(cover.cid);
+    out.push({
+      id: ref(doc.by, doc.key),
+      cid: cover.cid,
+      mime: cover.type,
+      url: "",
+      w: num(cover.w),
+      h: num(cover.h),
+    });
+  }
 
   if (event.body.coverFile) {
     const cid = fileCid(event.body.coverFile);
@@ -130,24 +172,6 @@ export function photosOfEvent(
         h: 0,
       });
     }
-  }
-
-  const docCovers = files
-    .filter((f) => f.body.event === event.ref && f.body.kind === "file" && f.body.cover !== undefined && f.body.cover.cid !== "")
-    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
-
-  for (const doc of docCovers) {
-    const cover = doc.body.cover;
-    if (!cover || seenCids.has(cover.cid)) continue;
-    seenCids.add(cover.cid);
-    out.push({
-      id: ref(doc.by, doc.key),
-      cid: cover.cid,
-      mime: cover.type,
-      url: "",
-      w: num(cover.w),
-      h: num(cover.h),
-    });
   }
 
   return { photos: out.slice(0, PHOTOS_MAX), realPhotos };
@@ -261,26 +285,30 @@ export function selectPresented(candidates: readonly ShowcaseEvent[], config: Pl
 
   if (config.mode === "manual") return shownIds;
 
+  /** Whether an event carries genuine Archive visuals (`arc/file` photos/docs or `arc/deck` covers), not just a generic poster. */
+  const hasArchiveVisual = (e: ShowcaseEvent): boolean =>
+    e.realPhotos > 0 || e.photos.some((p) => p.cid !== "" && !p.id.endsWith("#cover"));
+
   // 2. Smart auto-fill: only past or currently live events (`hasStarted(e, now)`).
   const autoPool = candidates
     .filter((e) => e.explicit === "auto" && hasStarted(e, now))
     .sort((a, b) => {
-      const aHasReal = a.realPhotos > 0 ? 1 : 0;
-      const bHasReal = b.realPhotos > 0 ? 1 : 0;
+      const aHasReal = a.realPhotos > 0 ? 2 : hasArchiveVisual(a) ? 1 : 0;
+      const bHasReal = b.realPhotos > 0 ? 2 : hasArchiveVisual(b) ? 1 : 0;
       if (aHasReal !== bHasReal) return bHasReal - aHasReal;
       return b.start - a.start || (a.id < b.id ? -1 : 1);
     });
 
-  const anyRealOrExplicit = shownIds.size > 0 || autoPool.some((e) => e.realPhotos > 0);
+  const anyRealOrExplicit = shownIds.size > 0 || autoPool.some(hasArchiveVisual);
   const anyVisualAtAll = shownIds.size > 0 || autoPool.some((e) => e.photos.length > 0);
 
   for (const e of autoPool) {
     if (anyVisualAtAll && e.photos.length === 0) continue;
-    if (config.media === "photos" && anyRealOrExplicit && e.photos.length > 0 && e.realPhotos === 0) continue;
+    if (config.media === "photos" && anyRealOrExplicit && e.photos.length > 0 && !hasArchiveVisual(e)) continue;
     if (config.dedup) {
       if (e.seriesKey && usedSeries.has(e.seriesKey)) continue;
       const sig = coverSigOf(e);
-      if (sig && e.realPhotos === 0 && usedCovers.has(sig)) continue;
+      if (sig && usedCovers.has(sig)) continue;
     }
     shownIds.add(e.id);
     if (e.seriesKey) usedSeries.add(e.seriesKey);
@@ -299,6 +327,7 @@ export function eventsOf(
   choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
   config: PlazaConfig = DEFAULT_CONFIG,
   now = Number.POSITIVE_INFINITY,
+  decks: readonly Item<DeckMaterial>[] = [],
 ): ShowcaseEvent[] {
   const itemCounts = new Map<string, number>();
   for (const item of archive) {
@@ -310,12 +339,17 @@ export function eventsOf(
     const ev = f.body.event;
     if (ev !== undefined) fileCounts.set(ev, (fileCounts.get(ev) ?? 0) + 1);
   }
+  const deckCounts = new Map<string, number>();
+  for (const d of decks) {
+    const ev = d.body.event;
+    if (ev !== undefined) deckCounts.set(ev, (deckCounts.get(ev) ?? 0) + 1);
+  }
 
   const raw: ShowcaseEvent[] = [];
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
-    const { photos, realPhotos } = photosOfEvent(e, files);
-    const count = (itemCounts.get(e.ref) ?? 0) + (fileCounts.get(e.ref) ?? 0);
+    const { photos, realPhotos } = photosOfEvent(e, files, decks);
+    const count = (itemCounts.get(e.ref) ?? 0) + (fileCounts.get(e.ref) ?? 0) + (deckCounts.get(e.ref) ?? 0);
     if (photos.length === 0 && count === 0) continue;
     const base = eventOf(e);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
@@ -453,6 +487,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     const calendar = data.calendar(city);
     const archive = data.archive(city);
     const files = data.files(city);
+    const decks = data.decks(city);
     offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
     const activeChoices = choicesOf(data.shows, offices);
     choices = activeChoices;
@@ -466,14 +501,14 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       name: displayCityName(data.cityName, city.label),
       count: residentCount,
       eventsTotal: publicHeldOrNear.length,
-      worksTotal: archive.length + files.length + residents.length,
+      worksTotal: archive.length + files.length + decks.length + residents.length,
     };
 
     const next: Plaza = {
       city: citySummary,
       config,
       coming: comingOf(calendar, now, activeChoices),
-      events: eventsOf(calendar, archive, files, activeChoices, config, now),
+      events: eventsOf(calendar, archive, files, activeChoices, config, now, decks),
       residents,
       mine: city.me !== undefined && offices.has(city.me),
     };

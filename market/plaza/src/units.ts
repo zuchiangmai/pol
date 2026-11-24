@@ -84,6 +84,48 @@ export function toResidentAvatar(raw: CardAvatarRaw | undefined): ResidentAvatar
   return AvatarField.is(resolved) ? resolved : undefined;
 }
 
+const DeckCoverBody = s.object({
+  cid: s.text(200),
+  type: s.text(120),
+  size: s.int(),
+  w: s.int(),
+  h: s.int(),
+  blob: s.optional(blobSchema),
+});
+
+const DeckBody = s.object({
+  title: s.text(120),
+  pages: s.int(),
+  cover: s.optional(DeckCoverBody),
+  event: s.optional(s.text(600)),
+  private: s.optional(s.boolean()),
+});
+export type DeckMaterial = Infer<typeof DeckBody>;
+export const DeckMaterials = record("arc/deck", DeckBody);
+
+function filterVisibleArc<T extends { readonly event?: string | undefined; readonly private?: boolean | undefined }>(
+  merged: readonly Item<T>[],
+  hidden: readonly Item<object>[],
+  marks: readonly Item<{ readonly to: "open" | "hide" | "drop" | "mine" }>[],
+  city: CityView,
+  v02: V02Archive,
+): Item<T>[] {
+  const mapped = merged.map((f): Item<T> => {
+    const was = f.body.event;
+    const event = was === undefined ? was : v02.here(was);
+    return event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
+  });
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const authors = new Map(mapped.map((f) => [ref(f.by, f.key), f.by]));
+  for (const mark of marks) {
+    if (mark.body.to === "open") continue;
+    if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
+  }
+  return mapped.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
+}
+
 /**
  * Visible `arc/file` entries including V0.2 city-signed readings (`v02.with`),
  * with `event` refs mapped through `v02.here` so photos attached to V0.2 events
@@ -93,20 +135,15 @@ export function filesWithV02(held: readonly HeldRecord[], city: CityView, v02: V
   const real = parseHeld(held, FileMaterials, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
-  const merged = v02.with(FileMaterials, real).map((f): Item<FileMaterial> => {
-    const was = f.body.event;
-    const event = was === undefined ? was : v02.here(was);
-    return event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
-  });
-  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
-  const coordinators = new Set(city.holders.coordinator);
-  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
-  const authors = new Map(merged.map((f) => [ref(f.by, f.key), f.by]));
-  for (const mark of marks) {
-    if (mark.body.to === "open") continue;
-    if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
-  }
-  return merged.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
+  return filterVisibleArc(v02.with(FileMaterials, real), hidden, marks, city, v02);
+}
+
+/** Visible `arc/deck` slide decks (such as speaker presentations with covers) including V0.2 readings. */
+export function decksWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive): Item<DeckMaterial>[] {
+  const real = parseHeld(held, DeckMaterials, city.did);
+  const hidden = parseHeld(held, Hidden, city.did);
+  const marks = parseHeld(held, Marks, city.did);
+  return filterVisibleArc(v02.with(DeckMaterials, real), hidden, marks, city, v02);
 }
 
 export interface PlazaSlice {
@@ -114,6 +151,7 @@ export interface PlazaSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView) => readonly Item<Material>[];
   readonly files: (city: CityView) => readonly Item<FileMaterial>[];
+  readonly decks: (city: CityView) => readonly Item<DeckMaterial>[];
   readonly shows: readonly Item<ShowChoice>[];
   readonly cards: readonly Item<PlazaCard>[];
   readonly names: ReadonlyMap<string, string>;
@@ -144,7 +182,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
       { to: city, by: city, type: "site/card" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 3,
+    version: 4,
     init: () => EMPTY_PATHS,
     apply(state, rec) {
       if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
@@ -186,6 +224,7 @@ export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Pat
         calendar: (view) => calendarFromHeld(all, view, v02),
         archive: (view) => archiveFromHeld(all, view, v02),
         files: (view) => filesWithV02(all, view, v02),
+        decks: (view) => decksWithV02(all, view, v02),
         shows,
         cards,
         names,
