@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.10 — 2026-11-24
+
+- Node HTTP 辅助函数（`listen`、`Peer`、`CORS`、`problem`）从 `@pol/host` 搬进 `@pol/boot/http`，行为不变。
+
 ## 0.2.9 — 2026-11-20
 
 - 页面的必需名单 `REQUIRED.page` 加 `locale`、`ui-city`，照 dsh 的 `requiredClientEntryNames`：渲染器没有会话作用域画不出来，条目要语言（P1b）。

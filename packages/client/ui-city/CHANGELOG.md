@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.16 — 2026-11-24
+
+- `clockOf` 改由 `@pol/ui/helpers` 提供并原样转出；行为不变。
+
 ## 0.1.15 — 2026-11-24
 
 - 从 `@pol/contract/city` 和 `@pol/contract/market` 引入城的名片、读法与 `isPicture`，不再引用设备内核代码；行为不变。

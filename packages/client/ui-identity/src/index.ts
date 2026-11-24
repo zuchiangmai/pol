@@ -22,7 +22,7 @@ import type {} from "@pol/garden/device";
 import { domain } from "@pol/ui/words";
 import type { UiCityService } from "@pol/ui-city";
 import type {} from "@pol/ui-layout";
-import { listOld } from "@pol/upgrade/device";
+import type {} from "@pol/upgrade/device";
 import type { UpgradeModel } from "@pol/upgrade/model";
 import {
   type AuditEntry,
@@ -280,7 +280,8 @@ export class UiIdentityService extends Service {
   }
 
   private async readOlds(): Promise<void> {
-    this.m.olds = (await listOld().catch(() => [])).length > 0;
+    const upgrade = this.ctx.get("upgrade");
+    this.m.olds = upgrade ? (await upgrade.listOld().catch(() => [])).length > 0 : false;
   }
 }
 

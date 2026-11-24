@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.17 — 2026-11-24
+
+- 路由、地址与返回纯函数改从 `@pol/contract/routes` 与 `@pol/ui/helpers` 转出；行为不变。
+
 ## 0.1.16 — 2026-11-24
 
 - 从 `@pol/contract/market` 和 `@pol/contract/places` 引入 `RESERVED_NAMES` 与多城路径函数，不再引用设备内核代码；行为不变。

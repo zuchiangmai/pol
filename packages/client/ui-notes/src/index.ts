@@ -12,9 +12,9 @@
 // the wait at an old app's address, with its timer (missing.ts); the
 // layout's way back; and the words of V0.2's domains the pages say.
 
+import { MISSING_PAGE } from "@pol/contract/routes";
 import { withSaid } from "@pol/ui/helpers";
 import type {} from "@pol/ui-city";
-import { MISSING_PAGE } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { notesStore } from "./draft.ts";
 import type { MissingFace, NotesFace, Say, Words } from "./face.ts";

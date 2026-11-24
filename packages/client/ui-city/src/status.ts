@@ -19,10 +19,12 @@
 // with the dashed line moving towards the city.
 
 import type { SyncStatus } from "@pol/device";
-import { clockOpts, domain, fmt } from "@pol/ui/words";
+import { clockOf } from "@pol/ui/helpers";
+import { domain } from "@pol/ui/words";
 import type { CityLine, Flow } from "./model.ts";
 
 export type { Flow };
+export { clockOf };
 
 const tShell = domain("pol-shell");
 const tPassport = domain("passport");
@@ -52,19 +54,6 @@ export function wordOf(status: Said<"link" | "pending"> & Partial<Pick<SyncStatu
   if (status.held === "registering") return waited ? { text: tShell("正在 PLC 注册"), tone: "busy" } : undefined;
   if (status.pending > 0 && waited) return { text: tShell("正在发送 {n, number} 项", { n: status.pending }), tone: "busy" };
   return undefined;
-}
-
-/** A time as a person says it on the day `now`, in the person's language: 今天 21:24, 昨天 21:24, 11月16日 21:24. */
-export function clockOf(at: number, now: number): string {
-  const clock = fmt.time(at);
-  const day = (ms: number): number => {
-    const d = new Date(ms);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  };
-  const days = Math.round((day(now) - day(at)) / 86_400_000);
-  if (days === 0) return tShell("今天 {time}", { time: clock });
-  if (days === 1) return tShell("昨天 {time}", { time: clock });
-  return fmt.dateTime(at, { month: "short", day: "numeric", ...clockOpts() });
 }
 
 /** How old what the device holds is while the city cannot be reached: 更新于 今天 21:24. */

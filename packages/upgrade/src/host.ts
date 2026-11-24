@@ -59,18 +59,8 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, sta
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { field, fields } from "@pol/boot/config";
-import {
-  CORS,
-  type Credentials,
-  cityKeys,
-  deliver,
-  type HostOptions,
-  type PersonStore,
-  problem,
-  putBlob,
-  type Stat,
-  solaCredentials,
-} from "@pol/host";
+import { CORS, problem } from "@pol/boot/http";
+import type { Credentials, HostOptions, PersonStore, Stat } from "@pol/host";
 import type CitiesService from "@pol/host/cities";
 import {
   bodyCid,
@@ -468,16 +458,8 @@ export function apply(ctx: Context, config: Config): void {
     return work;
   };
 
-  const hostOptions = (): HostOptions => ({
-    storage,
-    keys: ctx.did.resolver,
-    live: ctx.records.live,
-    ...(ctx.did.dev ? { dev: true } : {}),
-    // The city's own archive: the operator's data, so no per-person allowance stops it.
-    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
-    check: (h, c) => ctx.bail("records/check", h, c),
-    kept: (h, c) => ctx.emit("records/kept", h, c),
-  });
+  // The city's own archive: the operator's data, so no per-person allowance stops it.
+  const archiveOpts: Partial<HostOptions> = { maxBlobTotalBytes: Number.MAX_SAFE_INTEGER };
 
   /** Signs as the city and keeps; a path whose current body is this one already is left alone. */
   const keepAsCity = async (items: readonly { type: string; key: string; body: ValueMap }[]): Promise<Word[]> => {
@@ -506,7 +488,7 @@ export function apply(ctx: Context, config: Config): void {
         slots.push(i + j);
       }
       if (recs.length === 0) continue;
-      const stat = await deliver(hostOptions(), { recs, blocks });
+      const stat = await ctx.records.deliver({ recs, blocks }, archiveOpts);
       recs.forEach((h, n) => {
         words[slots[n] as number] = stat[recordCid(h).toString()] ?? "bad";
       });
@@ -541,7 +523,7 @@ export function apply(ctx: Context, config: Config): void {
         slots.push(i + j);
       }
       if (recs.length === 0) continue;
-      const stat = await deliver(hostOptions(), { recs, blocks: {} });
+      const stat = await ctx.records.deliver({ recs, blocks: {} }, archiveOpts);
       recs.forEach((h, n) => {
         words[slots[n] as number] = stat[recordCid(h).toString()] ?? "bad";
       });
@@ -614,7 +596,7 @@ export function apply(ctx: Context, config: Config): void {
         { by: cityDid, to: cityDid, type: ROLE_TYPE, key, at: nextAt(Date.now(), ats), prev, body: bodyCid(body) },
         signer,
       );
-      const stat = await deliver(hostOptions(), { recs: [header], blocks: { [bodyCid(body).toString()]: body } });
+      const stat = await ctx.records.deliver({ recs: [header], blocks: { [bodyCid(body).toString()]: body } }, archiveOpts);
       const word = stat[recordCid(header).toString()] ?? "bad";
       if (word !== "stale" || attempt >= 3) return word;
     }
@@ -786,13 +768,13 @@ export function apply(ctx: Context, config: Config): void {
    */
   const carryOver = (): void => {
     if (oldKeys) {
-      const { words, written } = carryKeys(cityKeys(storage.root, cityDid), oldKeys.keys);
+      const { words, written } = carryKeys(ctx.records.cityKeys(cityDid), oldKeys.keys);
       serviceKeys = words;
       for (const service of written) ctx.emit("svc/key", service);
       log.info("the city's keys from V0.2: %s", JSON.stringify(words));
     }
     if (oldSola) {
-      solaLogin = carrySola(solaCredentials(storage.root, cityDid), oldSola);
+      solaLogin = carrySola(ctx.records.solaCredentials(cityDid), oldSola);
       log.info("the city's Social Layer login from V0.2: %s", solaLogin);
     }
   };
@@ -850,7 +832,7 @@ export function apply(ctx: Context, config: Config): void {
       const stream = bytes
         ? new Blob([bytes.slice()]).stream()
         : (Readable.toWeb(createReadStream(join(from, "files", file.hash))) as ReadableStream<Uint8Array>);
-      const got = await putBlob(hostOptions(), blobCidOf(file.hash), stream, file.size);
+      const got = await ctx.records.putBlob(blobCidOf(file.hash), stream, file.size, archiveOpts);
       if (got === "stored") files.stored++;
       else if (got === "held") files.held++;
       else {
@@ -958,7 +940,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     // Pictures V0.2 wrote into a record itself: the reading names them by CID, so the host keeps their bytes now.
     for (const { file, bytes } of inlinePictures(c, hidden).values()) {
-      const got = await putBlob(hostOptions(), blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size);
+      const got = await ctx.records.putBlob(blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size, archiveOpts);
       if (got === "stored") files.stored++;
       else if (got === "held") files.held++;
       else if (got !== "unreferred") files.failed++;
@@ -966,7 +948,7 @@ export function apply(ctx: Context, config: Config): void {
     // A take's transcript and translations, made of V0.2's records (convert-tape.ts): the reading names them by CID.
     for (const x of reading.done) {
       for (const { file, bytes } of x.files ?? []) {
-        const got = await putBlob(hostOptions(), blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size);
+        const got = await ctx.records.putBlob(blobCidOf(file.hash), new Blob([bytes.slice()]).stream(), file.size, archiveOpts);
         if (got === "stored") files.stored++;
         else if (got === "held") files.held++;
         else {
@@ -987,7 +969,7 @@ export function apply(ctx: Context, config: Config): void {
         const stream = Readable.toWeb(
           createReadStream(join(from, "sites", x.author.slice(0, 16), file.hash)),
         ) as ReadableStream<Uint8Array>;
-        const got = await putBlob(hostOptions(), blobCidOf(file.hash), stream, size);
+        const got = await ctx.records.putBlob(blobCidOf(file.hash), stream, size, archiveOpts);
         if (got === "stored") files.stored++;
         else if (got === "held") files.held++;
         else {

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.23 — 2026-11-24
+
+- 改从 `@pol/contract/routes`、`@pol/ui/helpers` 引入纯函数，并经 `ctx.upgrade` 调用 `listOld`/`oldApps`，不再引用 `@pol/ui-layout` 或 `@pol/upgrade` 代码；行为不变。
+
 ## 0.1.22 — 2026-11-24
 
 - 从 `@pol/contract` 引入 `shortName`、`identityOf` 与 `appId`，不再引用设备内核代码；行为不变。

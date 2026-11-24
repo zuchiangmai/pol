@@ -44,7 +44,8 @@ import { collect, type Line, withheld } from "./corpus.ts";
 import { GUIDE, type GuideApi, guideModel, type UpgradeGuideModel, upgradeGuide } from "./guide.ts";
 import { keysOf, type OldIdentity } from "./identity.ts";
 import { type LinkAnswer, type ModelHooks, type Preview, type Standing, type Table, type UpgradeModel, upgradeModel } from "./model.ts";
-import { listOld } from "./old.ts";
+import { listOld, type OldEntry } from "./old.ts";
+import { type OldApps, oldApps } from "./old-apps.ts";
 import { type Prepared, preparedOf } from "./prepared.ts";
 import {
   didLogs,
@@ -65,6 +66,7 @@ import {
 import { type OpenedOwn, openOwn } from "./sealed-v02.ts";
 
 export * from "./continuity.ts";
+export type { Line } from "./corpus.ts";
 export * from "./identity.ts";
 export * from "./old.ts";
 export * from "./oldKey.ts";
@@ -816,6 +818,16 @@ export class UpgradeService extends Service {
     const body: ValueMap = from ? { v02: { id: from.id, at: from.at } } : {};
     await this.own.write({ type: NAME_TYPE, key: name, to: cityDid, body, confirmed: true });
     return true;
+  }
+
+  /** Every identity in V0.2's keyring on this origin; none when V0.2 left no keyring. */
+  listOld(idb?: IDBFactory): Promise<OldEntry[]> {
+    return listOld(idb);
+  }
+
+  /** Reads the person's V0.2 app installs and removals out of their own V0.2 records. */
+  oldApps(lines: Iterable<Line>, oldId: string): OldApps {
+    return oldApps(lines, oldId);
   }
 
   /**

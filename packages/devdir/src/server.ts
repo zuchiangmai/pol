@@ -6,7 +6,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { field, fields } from "@pol/boot/config";
-import { listen } from "@pol/host";
+import { listen } from "@pol/boot/http";
 import type { AuditEntry } from "@pol/zu";
 import type { Context } from "cordis";
 import { MemoryDirectory } from "./index.ts";

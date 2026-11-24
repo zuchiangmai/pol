@@ -8,8 +8,8 @@
 
 import { identityOf } from "@pol/contract/identity";
 import { appId } from "@pol/contract/market";
-import { V02_APPS } from "@pol/ui-layout/addresses";
-import { oldApps } from "@pol/upgrade/device";
+import { V02_APPS } from "@pol/contract/routes";
+import type { Line, UpgradeService } from "@pol/upgrade/device";
 import type { UpgradeModel } from "@pol/upgrade/model";
 import { type DidResolver, submitOperation } from "@pol/zu";
 import type { Context } from "cordis";
@@ -24,7 +24,7 @@ const CARRIED = "pol.apps.carried";
  * app roster, which installs those pol ships when it next reads the workshop, and does not bring back as a default
  * one they took off. Once only: what they install or remove in V0.3 afterwards is theirs to decide.
  */
-function carryApps(ctx: Context, oldId: string, lines: Parameters<typeof oldApps>[0]): void {
+function carryApps(ctx: Context, upgrade: UpgradeService, oldId: string, lines: Iterable<Line>): void {
   const apps = ctx.get("apps");
   if (!apps) return;
   let done: string[] = [];
@@ -34,7 +34,7 @@ function carryApps(ctx: Context, oldId: string, lines: Parameters<typeof oldApps
     done = [];
   }
   if (done.includes(oldId)) return;
-  const old = oldApps(lines, oldId);
+  const old = upgrade.oldApps(lines, oldId);
   const ids = (names: readonly string[]): string[] => names.filter((name) => V02_APPS.has(name)).map((name) => appId(POL, name));
   void apps.carry(ids(old.kept), ids(old.removed)).then(
     () => {
@@ -73,7 +73,8 @@ export interface Wiring {
  * device; undefined on a device without the upgrade's row.
  */
 export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined {
-  return ctx.get("upgrade")?.model({
+  const upgrade = ctx.get("upgrade");
+  return upgrade?.model({
     city: w.city,
     submit: (did, op) => submitOperation(w.directory, did, op),
     isCurrentKey: (did, pub) => w.resolver.isCurrentKey(did, pub),
@@ -81,6 +82,6 @@ export function upgradeSteps(ctx: Context, w: Wiring): UpgradeModel | undefined 
       await w.save(held);
       ctx.get("keys")?.load(identityOf(held.did, held.secret));
     },
-    apps: (oldId, lines) => carryApps(ctx, oldId, lines),
+    apps: (oldId, lines) => carryApps(ctx, upgrade, oldId, lines),
   });
 }

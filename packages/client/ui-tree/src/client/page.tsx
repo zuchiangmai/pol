@@ -5,9 +5,8 @@
 
 import type { Source } from "@pol/app-kit/source";
 import type { View } from "@pol/contract/view";
-import type { EntryProps } from "@pol/ui";
+import type { EntryProps, ShellFactories } from "@pol/ui";
 import { TreeView } from "@pol/ui/tree";
-import type { CityBarProps } from "@pol/ui-city/model";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ReactNode } from "react";
 import "@pol/ui-kit/kiln.css";
@@ -16,7 +15,7 @@ import "@pol/ui-kit/kiln.css";
 export interface TreeFace {
   readonly hooks: { readonly trees: Source<readonly View[]>; readonly words: Source<number> };
   /** The shell's bar above the trees at an address, the city's line under it. */
-  readonly head: (at: PanelInfo) => CityBarProps;
+  readonly head: (at: PanelInfo) => ShellFactories["city.bar"]["props"];
   readonly report: (err: unknown) => void;
   /** Once a callback of a tree has finished: drawn again with the app's new tree. */
   readonly after: () => void;

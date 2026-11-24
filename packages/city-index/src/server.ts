@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { ConfigIssue, type Field, field, fields } from "@pol/boot/config";
-import { listen } from "@pol/host";
+import { listen } from "@pol/boot/http";
 import type { Context } from "cordis";
 import { CityIndex } from "./index.ts";
 

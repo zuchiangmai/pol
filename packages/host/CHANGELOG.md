@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。0.1.0 之前的改动都算 0.0.x，不再逐条补记。
 
+## 0.2.29 — 2026-11-24
+
+- `http.ts` 与 `respond.ts` 改从 `@pol/boot/http` 转出 `listen`/`CORS`/`problem`；`RecordsService` 提供 `personDir`/`openBlob`/`deliver`/`putBlob`/`cityKeys`/`solaCredentials` 供主机侧插件经 `ctx.records` 调用。行为不变。
+
 ## 0.2.28 — 2026-11-23
 
 - `Storage.dids()` 扫描 `actors/` 目录时跳过非目录项（`withFileTypes` 检查 `isDirectory()`），避免 `actors/` 下出现杂散文件时重启或重建全城目录触发 `ENOTDIR` 崩溃。

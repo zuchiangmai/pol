@@ -42,7 +42,8 @@ import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { field, fields } from "@pol/boot/config";
-import { CORS, openBlob, type PersonStore, personDir, problem } from "@pol/host";
+import { CORS, problem } from "@pol/boot/http";
+import type { PersonStore } from "@pol/host";
 import { Cid, decode, type Header, isDid } from "@pol/zu";
 import type { Context } from "cordis";
 
@@ -223,7 +224,7 @@ export function apply(ctx: Context, config: Config): void {
     const c = city();
     return c !== undefined && ctx.cities.state(c).residents.has(did);
   };
-  const used = (did: string): number => sizeOf(personDir(root, did));
+  const used = (did: string): number => sizeOf(ctx.records.personDir(did));
   const quotaOf = (did: string): number => (resident(did) ? config.quota : config.guestQuota);
 
   // Decided here, in the step that keeps the record: what the page shows is not what holds.
@@ -292,7 +293,7 @@ export function apply(ctx: Context, config: Config): void {
     const file = at === undefined ? undefined : (files[at] as Record<string, unknown>);
     const ref = isMap(file?.blob) ? file.blob.ref : undefined;
     const cid = ref instanceof Cid ? ref : typeof file?.hash === "string" && file.hash.startsWith("b") ? Cid.parse(file.hash) : undefined;
-    const held = cid === undefined ? undefined : await openBlob(storage.root, cid);
+    const held = cid === undefined ? undefined : await ctx.records.openBlob(cid);
     if (!file || !held) return problem(404, "no such file in this site");
     const bytes = new Uint8Array(held.size);
     try {

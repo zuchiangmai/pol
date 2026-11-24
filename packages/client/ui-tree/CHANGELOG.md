@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.3 — 2026-11-24
+
+- 改从 `@pol/contract/routes` 引入 `APP_PAGE`/`decodedRest`，顶栏属性类型改取 `@pol/ui` 的 `ShellFactories`，不再引用 `@pol/ui-city` 或 `@pol/ui-layout` 代码；行为不变。
+
 ## 0.1.2 — 2026-11-22
 
 - 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。

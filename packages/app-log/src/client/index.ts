@@ -11,10 +11,10 @@
 // the file to download and the clipboard (browser.ts). A kind of record is
 // said here too (kinds.ts).
 
+import { decodedRest } from "@pol/contract/routes";
 import { withSaid } from "@pol/ui/helpers";
 import { domain } from "@pol/ui/words";
 import type {} from "@pol/ui-layout";
-import { decodedRest } from "@pol/ui-layout/routes";
 import type { Context } from "cordis";
 import type {} from "../model.ts";
 import { copy, save } from "./browser.ts";

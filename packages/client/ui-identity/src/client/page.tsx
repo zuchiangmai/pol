@@ -11,9 +11,9 @@
 
 import type { RegistrationStatus } from "@pol/device";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
+import { backTitle } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import type { PanelInfo } from "@pol/ui-layout";
-import { backTitle } from "@pol/ui-layout/back";
 import type { ReactNode } from "react";
 import "./identity.css";
 

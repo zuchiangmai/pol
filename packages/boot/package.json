@@ -1,12 +1,13 @@
 {
   "name": "@pol/boot",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "private": true,
   "type": "module",
   "description": "Starts a pol tree from a profile: layers rows, loads them with the Cordis loader, and checks the required rows. Also the sandbox app plugins run in.",
   "exports": {
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
+    "./http": "./src/http.ts",
     "./log": "./src/log.ts",
     "./sandbox": "./src/sandbox/index.ts",
     "./sandbox/page": "./src/sandbox/page.ts"

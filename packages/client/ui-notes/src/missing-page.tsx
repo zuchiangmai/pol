@@ -14,9 +14,8 @@
 // (usePanelInfo), the wait, the layout's way back and `go`, and the words.
 
 import { appId } from "@pol/contract/market";
+import { v02AppTitle as appTitle, backTitle } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
-import { appTitle } from "@pol/ui-layout/addresses";
-import { backTitle } from "@pol/ui-layout/back";
 import type { ReactNode } from "react";
 import type { MissingProps } from "./face.ts";
 import "@pol/ui-kit/kiln.css";

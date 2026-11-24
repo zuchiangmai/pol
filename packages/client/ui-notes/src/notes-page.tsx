@@ -10,9 +10,8 @@
 // (useNotes), the action that writes one, the words typed so far as the
 // store's (useStore, actions), the layout's way back, and the words.
 
-import { clockOf } from "@pol/ui-city/status";
+import { backTitle, clockOf } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
-import { backTitle } from "@pol/ui-layout/back";
 import { type ReactNode, useEffect, useState } from "react";
 import type { NotesProps } from "./face.ts";
 import type { NoteRow } from "./notes.ts";

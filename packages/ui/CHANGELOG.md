@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.142 — 2026-11-24
+
+- `@pol/ui/helpers` 新增 `backTitle`、`v02AppTitle` 与 `clockOf`，供各界面插件统一使用，不再跨插件引用；行为不变。
+
 ## 0.1.141 — 2026-11-24
 
 - 从 `@pol/contract/names` 引入并转出 `shortName`，`service.ts` 与 `standard.ts` 改用窄结构接口，不再引用 `@pol/device`。行为不变。

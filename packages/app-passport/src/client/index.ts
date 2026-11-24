@@ -12,9 +12,9 @@
 // browser is in browser.ts, handed to the booklet with the model's sources and
 // actions.
 
+import { passportAt } from "@pol/contract/routes";
 import { domain } from "@pol/ui/words";
 import type { PanelInfo } from "@pol/ui-layout";
-import { passportAt } from "@pol/ui-layout/addresses";
 import type { Context } from "cordis";
 import type {} from "../index.ts";
 import { type PassportFace, PassportPage } from "./booklet.tsx";

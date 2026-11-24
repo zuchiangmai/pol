@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.7 — 2026-11-24
+
+- 改从 `@pol/contract/routes` 和 `@pol/ui/helpers` 引入常量与纯函数，不再引用 `@pol/ui-layout` 或 `@pol/ui-city` 代码；行为不变。
+
 ## 0.1.6 — 2026-11-24
 
 - 从 `@pol/contract/market` 引入 `appId`，不再引用设备内核代码；行为不变。

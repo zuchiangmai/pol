@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.5 — 2026-11-24
+
+- 页面地址、路由匹配与历史记录纯函数和常量（`routes`、`addresses`、`back`、`APP_PAGE`、`MISSING_PAGE`）从 `@pol/ui-layout` 搬进 `@pol/contract/routes`，行为不变。
+
 ## 0.1.4 — 2026-11-24
 
 - 设备内核里各方共用的纯函数与常量原样搬进契约包，行为不变：`shortName`（`@pol/contract/names`）、城的名片和治理链纯读法 `CITY_CARD_KEY` / `CITY_CARD_TYPE` / `City` / `readCity` / `readCityName`（`@pol/contract/city`）、工坊清单和常量函数（`@pol/contract/market`）、自加密钥匙和 `identityOf`（`@pol/contract/identity`）、多城路径与目录查询纯函数（`@pol/contract/places`）。

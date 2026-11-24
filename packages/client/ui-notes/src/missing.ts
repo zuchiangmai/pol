@@ -13,8 +13,8 @@
 // The timer is here, beside the page's registration, not in a component.
 
 import { cell, type Source } from "@pol/app-kit/source";
+import { V02_DEFAULTS } from "@pol/contract/routes";
 import type { PanelInfo } from "@pol/ui-layout";
-import { V02_DEFAULTS } from "@pol/ui-layout/addresses";
 
 /** How long a V0.2 app's address waits for an app that may still come by itself (the city's default installs come a moment after the start). */
 export const APP_WAIT_MS = 12_000;

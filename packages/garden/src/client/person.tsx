@@ -7,10 +7,10 @@
 
 import { ui } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
+import { decodedRest } from "@pol/contract/routes";
 import type { View } from "@pol/contract/view";
 import type { EntryProps } from "@pol/ui";
 import { TreeView } from "@pol/ui/tree";
-import { decodedRest } from "@pol/ui-layout/routes";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import "./person.css";
 

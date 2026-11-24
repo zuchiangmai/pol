@@ -54,10 +54,11 @@ export interface Drawn {
   readonly sub: string;
 }
 
+import { APP_PAGE, MISSING_PAGE } from "@pol/contract/routes";
+
 /** The entry of `main` that says no page answers an address (packages/client/ui-notes). */
-export const MISSING_PAGE = "shell.missing";
 /** The entry of `main` that draws an installed app with no page of its own in `main`: its data tree (packages/ui pages). */
-export const APP_PAGE = "shell.app";
+export { APP_PAGE, MISSING_PAGE };
 
 /** A page's addresses, as the page registers them (layout.page). */
 export interface PageSpec {
