@@ -42,6 +42,7 @@
 </span>
 </div>
 <nav class="cu-nav" aria-label="策展">
+<div class="cu-group">
 <a href="/curate/did:zu:q4cm5j2xk7hvn3oaz6t2wplb/inbox" class="">
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
@@ -76,6 +77,8 @@
 </span>
 <span class="grow">地点</span>
 </a>
+</div>
+<div class="cu-group">
 <a href="/curate/did:zu:q4cm5j2xk7hvn3oaz6t2wplb/log" class="on" aria-current="page">
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
@@ -97,8 +100,10 @@
 </svg>
 </span>
 <span class="grow">已删除</span>
+<span class="cu-cnt">1</span>
 </a>
 <i class="slot" data-slot="curate.section">{"sub":"log","place":"nav","city":"did:zu:q4cm5j2xk7hvn3oaz6t2wplb","base":"/curate/did:zu:q4cm5j2xk7hvn3oaz6t2wplb"}</i>
+</div>
 </nav>
 </aside>
 <main class="cu-scroll">
@@ -131,6 +136,17 @@
 <h1>记录</h1>
 <span class="grow">
 </span>
+<label class="cu-find">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
+<circle cx="11" cy="11" r="6.5">
+</circle>
+<path d="m16 16 4.5 4.5">
+</path>
+</svg>
+</span>
+<input class="field" placeholder="搜索记录" aria-label="搜索记录" type="search" value="">
+</label>
 </header>
 <div class="cu-chips">
 <button type="button" class="cu-chip on" aria-pressed="true">全部<i>5</i>
@@ -143,8 +159,10 @@
 </button>
 </div>
 <div class="cu-card cu-flush">
-<ul class="cu-rows cu-pad">
+<ul class="cu-rows cu-pad cu-log">
+<li class="cu-logday">今天</li>
 <li>
+<span class="cu-logtime">02:00</span>
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
@@ -169,9 +187,8 @@
 <b>林一</b>
 <span class="m cu-wrap" dir="auto">驳回「晨跑」：和晚餐撞了</span>
 </span>
-<span class="cu-logwhen">2 小时前</span>
 <i class="cu-tag">审核</i>
-<span class="cu-ok" title="签名已验证" aria-label="签名已验证">
+<span class="cu-ok" role="img" title="签名已验证" aria-label="签名已验证">
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
 <path d="m5 12.5 4.5 4.5L19 7.5">
@@ -181,6 +198,7 @@
 </span>
 </li>
 <li>
+<span class="cu-logtime">01:00</span>
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
@@ -205,9 +223,8 @@
 <b>林一</b>
 <span class="m cu-wrap" dir="auto">撤回「画展」</span>
 </span>
-<span class="cu-logwhen">3 小时前</span>
 <i class="cu-tag">审核</i>
-<span class="cu-ok" title="签名已验证" aria-label="签名已验证">
+<span class="cu-ok" role="img" title="签名已验证" aria-label="签名已验证">
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
 <path d="m5 12.5 4.5 4.5L19 7.5">
@@ -216,7 +233,9 @@
 </span>
 </span>
 </li>
+<li class="cu-logday">昨天</li>
 <li>
+<span class="cu-logtime">04:00</span>
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
@@ -241,9 +260,8 @@
 <b>林一</b>
 <span class="m cu-wrap" dir="auto">删除「删掉的」</span>
 </span>
-<span class="cu-logwhen">昨天</span>
 <i class="cu-tag">删除与恢复</i>
-<span class="cu-ok" title="签名已验证" aria-label="签名已验证">
+<span class="cu-ok" role="img" title="签名已验证" aria-label="签名已验证">
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
 <path d="m5 12.5 4.5 4.5L19 7.5">
@@ -253,6 +271,7 @@
 </span>
 </li>
 <li>
+<span class="cu-logtime">04:00</span>
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(173 40% 88%)">
@@ -289,9 +308,8 @@
 <b>安娜</b>
 <span class="m cu-wrap" dir="auto">通过「市集」</span>
 </span>
-<span class="cu-logwhen">昨天</span>
 <i class="cu-tag">审核</i>
-<span class="cu-ok" title="签名已验证" aria-label="签名已验证">
+<span class="cu-ok" role="img" title="签名已验证" aria-label="签名已验证">
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
 <path d="m5 12.5 4.5 4.5L19 7.5">
@@ -300,7 +318,9 @@
 </span>
 </span>
 </li>
+<li class="cu-logday">2026年10月29日</li>
 <li>
+<span class="cu-logtime">04:00</span>
 <span style="display: contents;">
 <svg class="sigil" viewBox="-1 -1 7 7" width="28" height="28" aria-hidden="true">
 <rect x="-1" y="-1" width="7" height="7" rx="1.2" fill="hsl(38 40% 88%)">
@@ -325,9 +345,8 @@
 <b>林一</b>
 <span class="m cu-wrap" dir="auto">修改常用地点，现有 2 个</span>
 </span>
-<span class="cu-logwhen">20 天前</span>
 <i class="cu-tag">地点</i>
-<span class="cu-ok" title="签名已验证" aria-label="签名已验证">
+<span class="cu-ok" role="img" title="签名已验证" aria-label="签名已验证">
 <span style="display: contents;">
 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;">
 <path d="m5 12.5 4.5 4.5L19 7.5">

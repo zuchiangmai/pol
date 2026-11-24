@@ -144,6 +144,15 @@ test("the nav entry of 策展's section counts what failed; 大使馆's today sa
   });
   expect(nav.querySelector("a")?.getAttribute("href")).toBe(`/curate/${data.CITY.id}/sola`);
   expect(nav.querySelector(".cu-badge")?.textContent).toBe("3");
+  expect(nav.querySelectorAll("svg").length).toBe(1);
+  await unmount();
+  const more = await draw(C(Section), faceOf({ status: broken }), {
+    sub: "more",
+    place: "nav",
+    city: data.CITY.id,
+    base: `/curate/${data.CITY.id}`,
+  });
+  expect(more.querySelectorAll("svg").length).toBe(2);
   await unmount();
   const today = await draw(C(TodayRows), faceOf({ status: broken }), { sub: data.CITY.id });
   expect(today.querySelector(".cu-today b")?.textContent).toBe("Social Layer 连接已断开");

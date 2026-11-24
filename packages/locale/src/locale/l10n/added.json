@@ -59,6 +59,22 @@
    "s": "更多",
    "ctx": "策展手机底栏：列出更多分区",
    "en": "More"
+  },
+  {
+   "s": "今天",
+   "en": "Today"
+  },
+  {
+   "s": "昨天",
+   "en": "Yesterday"
+  },
+  {
+   "s": "搜索记录",
+   "en": "Search log"
+  },
+  {
+   "s": "未找到相关的记录",
+   "en": "No matching log entries"
   }
  ],
  "events": [

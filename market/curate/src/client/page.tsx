@@ -10,6 +10,7 @@
    the names as useNames, the minute as useClock, the actions and what the page asks of the browser), the standard kit
    (useCity, useApps, useFile, go, toast), renderSlot for the places left to other apps, and `t` for 策展's words */
 
+import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -119,6 +120,7 @@ export function CuratePage(props: CurateProps): ReactNode {
   const sections = SECTIONS(t).filter((s) => s.key !== "trash" || bin.length || nav === "trash");
   const tabs = sections.filter((s) => s.tab);
   const rest = sections.filter((s) => !s.tab);
+  const countOf = (key: string): number => (key === "trash" && nav !== "trash" ? bin.length : 0);
   const fromMore = nav !== MORE && !tabs.some((s) => s.key === nav);
   const body =
     nav === "inbox" ? (
@@ -132,11 +134,22 @@ export function CuratePage(props: CurateProps): ReactNode {
     ) : nav === "trash" ? (
       <Trash k={k} item={item} bin={bin} />
     ) : nav === MORE ? (
-      <MoreSections t={t} sections={rest} base={base} navOwner={navOwner} renderSlot={renderSlot} />
+      <MoreSections t={t} sections={rest} countOf={countOf} base={base} navOwner={navOwner} renderSlot={renderSlot} />
     ) : (
       renderSlot("curate.section", paneOwner)
     );
   const cur = (key: string): "page" | undefined => (nav === key ? "page" : undefined);
+  const navRow = (s: SectionItem): ReactNode => (
+    <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
+      <Ico name={s.icon} />
+      <span className="grow">{s.label}</span>
+      {badge(s.key) ? (
+        <i className="cu-badge">{badge(s.key)}</i>
+      ) : countOf(s.key) ? (
+        <span className="cu-cnt">{fmt.number(countOf(s.key))}</span>
+      ) : null}
+    </a>
+  );
   return (
     <div className="frame cu-frame">
       {bar}
@@ -151,14 +164,11 @@ export function CuratePage(props: CurateProps): ReactNode {
             </span>
           </div>
           <nav className="cu-nav" aria-label={title}>
-            {sections.map((s) => (
-              <a key={s.key} href={`${base}/${s.key}`} className={nav === s.key ? "on" : ""} aria-current={cur(s.key)}>
-                <Ico name={s.icon} />
-                <span className="grow">{s.label}</span>
-                {badge(s.key) ? <i className="cu-badge">{badge(s.key)}</i> : null}
-              </a>
-            ))}
-            {renderSlot("curate.section", navOwner)}
+            <div className="cu-group">{tabs.map(navRow)}</div>
+            <div className="cu-group">
+              {rest.map(navRow)}
+              {renderSlot("curate.section", navOwner)}
+            </div>
           </nav>
         </aside>
         <main className="cu-scroll" ref={scroller}>
@@ -206,12 +216,14 @@ export function CuratePage(props: CurateProps): ReactNode {
 function MoreSections({
   t,
   sections,
+  countOf,
   base,
   navOwner,
   renderSlot,
 }: {
   readonly t: T;
   readonly sections: readonly SectionItem[];
+  readonly countOf: (key: string) => number;
   readonly base: string;
   readonly navOwner: { readonly sub: string; readonly place: "nav"; readonly city: string; readonly base: string };
   readonly renderSlot: CurateProps["renderSlot"];
@@ -225,6 +237,7 @@ function MoreSections({
             <a key={s.key} href={`${base}/${s.key}`}>
               <Ico name={s.icon} />
               <span className="grow">{s.label}</span>
+              {countOf(s.key) ? <span className="cu-cnt">{fmt.number(countOf(s.key))}</span> : null}
               <Ico name="go" size={16} />
             </a>
           ))}

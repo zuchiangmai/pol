@@ -15,27 +15,10 @@ import { Drawer } from "./drawer.tsx";
 import { Ico } from "./icons.tsx";
 import type { Kit, T } from "./kit.ts";
 import { dayLabel, findEvents, monthLabel, over, type Wall, wall } from "./lib/ev.ts";
-import { DateTile, Head, hostName, ORDER, type Step, startOf, stateOf, stepsOf, Tags, titleOf } from "./parts.tsx";
+import { DateTile, Find, Head, hostName, ORDER, type Step, startOf, stateOf, stepsOf, Tags, titleOf } from "./parts.tsx";
 
 /** 「已发布」列还没结束的，和结束不到这么久的 */
 const RECENT = 14 * 864e5;
-
-/* 搜索框：待审核、日历各一个 */
-function Find({ t, q, setQ }: { readonly t: T; readonly q: string; readonly setQ: (q: string) => void }): ReactNode {
-  return (
-    <label className="cu-find">
-      <Ico name="search" size={17} />
-      <input
-        className="field"
-        type="search"
-        value={q}
-        placeholder={t("搜索活动")}
-        aria-label={t("搜索活动")}
-        onChange={(ev) => setQ(ev.target.value)}
-      />
-    </label>
-  );
-}
 
 /* 等审的先排还没开始的（近的在前），已经过去的放在后面（近的在前） */
 const soonest =
@@ -242,8 +225,9 @@ export function Inbox({ k, item, section }: { readonly k: Kit; readonly item: st
   const empty = finding ? t("未找到相关的活动") : returned ? t("暂无已驳回的活动") : passed ? t("暂无已发布的活动") : t("暂无待审核的活动");
   return (
     <>
-      <Head title={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })} />
-      <Find t={t} q={q} setQ={setQ} />
+      <Head title={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })}>
+        <Find t={t} q={q} setQ={setQ} />
+      </Head>
       <nav className="cu-seg" aria-label={t("待审核", { $ctx: "策展的一区：交给城里审、还没通过的活动" })}>
         {tabs.map(([key, n]) => (
           <a key={key} href={`${base}/${key}`} className={section === key ? "on" : ""} aria-current={section === key ? "page" : undefined}>
@@ -310,8 +294,9 @@ export function Calendar({ k, item }: { readonly k: Kit; readonly item: string }
   }
   return (
     <>
-      <Head title={t("日历", { $ctx: "策展的一区：进了城的日历的活动" })} sub={t("{city} 的日历", { city: c.name })} />
-      <Find t={t} q={q} setQ={setQ} />
+      <Head title={t("日历", { $ctx: "策展的一区：进了城的日历的活动" })} sub={t("{city} 的日历", { city: c.name })}>
+        <Find t={t} q={q} setQ={setQ} />
+      </Head>
       <div className="cu-seg" role="tablist" aria-label={t("日历", { $ctx: "策展的一区：进了城的日历的活动" })}>
         <button type="button" role="tab" aria-selected={!past} className={past ? "" : "on"} onClick={() => setPast(false)}>
           {t("即将举行")}

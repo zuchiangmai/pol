@@ -99,13 +99,12 @@ function SendBack({ k, close, list, done }: Props & Pick<Extract<SheetSpec, { ki
         maxLength={WHY_MAX}
         placeholder={t("理由（选填）")}
         aria-label={t("理由")}
-        style={{ fontFamily: "inherit" }}
         value={why}
         onChange={(x) => setWhy(x.target.value)}
         // biome-ignore lint/a11y/noAutofocus: the sheet opens to be written in, as V0.2's put the cursor there
         autoFocus
       />
-      <div className="links" style={{ marginTop: 12 }}>
+      <div className="links cu-sheet-acts">
         <button type="button" className="btn primary" disabled={busy} onClick={() => void yes()}>
           {off ? t("撤回", { $ctx: "按钮：把通过了的活动从城的日历上撤下来" }) : t("驳回", { $ctx: "按钮：不让这一场进城的日历" })}
         </button>
@@ -137,7 +136,7 @@ function TrashSheet({ k, close, e }: Props & { readonly e: CurateEvent }): React
   return (
     <Paper k={k} close={close} title={t("删除「{title}」？", { title: e.title || t("本场活动") })} busy={busy} err={err}>
       {e.src ? <p className="meta">{t("不再自动收入，可在「已删除」中恢复")}</p> : null}
-      <div className="links" style={{ marginTop: 12 }}>
+      <div className="links cu-sheet-acts">
         <button type="button" className="btn danger" disabled={busy} onClick={() => void yes()}>
           {t("删除", { $ctx: "按钮：删除这一场活动，各个应用都不再显示，可以在「已删除」里恢复" })}
         </button>

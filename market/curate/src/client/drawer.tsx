@@ -115,21 +115,6 @@ export function Drawer({
             ) : null}
           </p>
         ) : null}
-        <dl className="cu-dl cu-dhosts">
-          <dt>{t("主办")}</dt>
-          {e.trash || e.archived ? (
-            <dd className="cu-inline">
-              {e.src ? null : <Mark id={e.host} size={20} />}
-              {hostName(k, e)}
-            </dd>
-          ) : (
-            /* 收进来的一场：上面一行是那边的主办，下面能审的人加、减本城的主办（ev/hosts；名单空着时由能审的人代管，#456） */
-            <dd>
-              {e.src ? <span className="cu-inline">{hostName(k, e)}</span> : null}
-              <Hosts k={k} e={e} />
-            </dd>
-          )}
-        </dl>
         <div className="cu-facts">
           <div className="cu-fact">
             <DateTile e={e} />
@@ -150,6 +135,21 @@ export function Drawer({
             </div>
           ) : null}
         </div>
+        <dl className="cu-dl cu-dhosts">
+          <dt>{t("主办")}</dt>
+          {e.trash || e.archived ? (
+            <dd className="cu-inline">
+              {e.src ? null : <Mark id={e.host} size={20} />}
+              {hostName(k, e)}
+            </dd>
+          ) : (
+            /* 收进来的一场：上面一行是那边的主办，下面能审的人加、减本城的主办（ev/hosts；名单空着时由能审的人代管，#456） */
+            <dd>
+              {e.src ? <span className="cu-inline">{hostName(k, e)}</span> : null}
+              <Hosts k={k} e={e} />
+            </dd>
+          )}
+        </dl>
         <dl className="cu-dl">
           {e.src ? (
             <>
@@ -175,12 +175,6 @@ export function Drawer({
               </dd>
             </>
           ) : null}
-          {e.review === "no" && e.why ? (
-            <>
-              <dt>{t("理由")}</dt>
-              <dd dir="auto">{e.why}</dd>
-            </>
-          ) : null}
           {e.trash ? (
             <>
               <dt>{t("删除", { $ctx: "标题：谁、什么时候删除了这一场" })}</dt>
@@ -190,6 +184,12 @@ export function Drawer({
             </>
           ) : null}
         </dl>
+        {e.review === "no" && e.why ? (
+          <div className={`cu-why ${e.everListed ? "off" : "no"}`}>
+            <span className="cu-why-k">{t("理由")}</span>
+            <p dir="auto">{e.why}</p>
+          </div>
+        ) : null}
         {slots ? (
           <div className="cu-slot">
             {k.renderSlot(

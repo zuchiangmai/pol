@@ -18,7 +18,6 @@ import { dayOf, type Group, type MemberGroup } from "./lib/sola.ts";
 type City = { readonly id: string; readonly name: string };
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const MARGIN = { marginTop: 14 } as const;
 
 /** A sheet that is open while it is drawn: closing it tells its part. */
 const shut = (onClose: () => void) => (open: boolean) => {
@@ -55,7 +54,15 @@ export function ConnectSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("连接 Social Layer")} closeLabel={t("取消")} closable={!busy} error={err}>
+    <Sheet
+      open
+      onOpenChange={shut(onClose)}
+      title={t("连接 Social Layer")}
+      closeLabel={t("取消")}
+      closable={!busy}
+      error={err}
+      className="sl-sheet"
+    >
       <label className="sl-lab">
         {t("邮箱")}
         <input
@@ -67,7 +74,7 @@ export function ConnectSheet({
           onChange={(e) => setEmail(e.target.value)}
         />
       </label>
-      <div className="links" style={MARGIN}>
+      <div className="links sl-sheet-acts">
         <button type="button" className="btn primary" disabled={busy} onClick={yes}>
           {t("发送验证码")}
         </button>
@@ -125,7 +132,7 @@ export function CodeSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("验证码")} closeLabel={t("关闭")} error={err}>
+    <Sheet open onOpenChange={shut(onClose)} title={t("验证码")} closeLabel={t("关闭")} closable={!busy} error={err} className="sl-sheet">
       <p className="meta">{t("已发送至 {email}", { email })}</p>
       <input
         className="field sl-code"
@@ -136,7 +143,7 @@ export function CodeSheet({
         value={code}
         onChange={(e) => setCode(e.target.value)}
       />
-      <div className="links" style={MARGIN}>
+      <div className="links sl-sheet-acts">
         <button type="button" className="btn primary" disabled={busy} onClick={yes}>
           {t("连接", { $ctx: "按钮：用验证码连接 Social Layer" })}
         </button>
@@ -302,7 +309,7 @@ export function GroupSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("发送至的组")} closeLabel={t("关闭")} error={err}>
+    <Sheet open onOpenChange={shut(onClose)} title={t("发送至的组")} closeLabel={t("关闭")} error={err} className="sl-sheet">
       <ul className="plain sl-groups sl-mine">
         {mine === undefined ? (
           <li className="meta">{t("正在搜索…")}</li>
@@ -361,9 +368,17 @@ export function UnbindSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("断开 Social Layer？")} closeLabel={t("取消")} closable={!busy} error={err}>
+    <Sheet
+      open
+      onOpenChange={shut(onClose)}
+      title={t("断开 Social Layer？")}
+      closeLabel={t("取消")}
+      closable={!busy}
+      error={err}
+      className="sl-sheet"
+    >
       <p className="meta">{t("已发送的活动仍保留在 Social Layer 上；此后通过的活动不再发送", { $key: true })}</p>
-      <div className="links" style={MARGIN}>
+      <div className="links sl-sheet-acts">
         <button type="button" className="btn danger" disabled={busy} onClick={yes}>
           {t("断开")}
         </button>
@@ -402,7 +417,7 @@ export function FollowSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("订阅组")} closeLabel={t("关闭")}>
+    <Sheet open onOpenChange={shut(onClose)} title={t("订阅组")} closeLabel={t("关闭")} className="sl-sheet">
       <input
         className="field"
         type="search"
@@ -458,7 +473,7 @@ export function ResidentSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("对应到本城居民")} closeLabel={t("关闭")} error={err}>
+    <Sheet open onOpenChange={shut(onClose)} title={t("对应到本城居民")} closeLabel={t("关闭")} error={err} className="sl-sheet">
       <p className="meta" dir="auto">
         {a.name}
       </p>
@@ -592,6 +607,7 @@ export function AutoSheet({
       closeLabel={t("取消")}
       closable={!busy}
       error={err}
+      className="sl-sheet"
     >
       <label className="sl-lab">
         {t("起始日期")}
@@ -639,7 +655,7 @@ export function AutoSheet({
       </p>
       <p className="meta">{t("收入的活动进入 {city} 的日历；Social Layer 上的修改、取消随之同步", { city: c.name, $key: true })}</p>
       <p className="meta">{t("此服务器代你签名，你卸任后自动停止", { $key: true })}</p>
-      <div className="links" style={MARGIN}>
+      <div className="links sl-sheet-acts">
         <button type="button" className="btn primary" disabled={busy} onClick={yes}>
           {t("开启", { $ctx: "按钮：开启自动收入" })}
         </button>
@@ -680,9 +696,17 @@ export function StopSheet({
     }
   };
   return (
-    <Sheet open onOpenChange={shut(onClose)} title={t("停止自动收入？")} closeLabel={t("取消")} closable={!busy} error={err}>
+    <Sheet
+      open
+      onOpenChange={shut(onClose)}
+      title={t("停止自动收入？")}
+      closeLabel={t("取消")}
+      closable={!busy}
+      error={err}
+      className="sl-sheet"
+    >
       <p className="meta">{t("已收入的 {n} 场保留在日历中", { n })}</p>
-      <div className="links" style={MARGIN}>
+      <div className="links sl-sheet-acts">
         <button type="button" className="btn danger" disabled={busy} onClick={yes}>
           {t("停止", { $ctx: "按钮：停止自动收入" })}
         </button>

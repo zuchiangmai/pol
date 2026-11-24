@@ -3,6 +3,7 @@
 
 import type { ReactNode } from "react";
 import type { CurateEvent } from "../model.ts";
+import { Ico } from "./icons.tsx";
 import type { Kit, T } from "./kit.ts";
 import { clock, dayLabel, over, phase, wall, wallFmt } from "./lib/ev.ts";
 
@@ -39,6 +40,26 @@ export function Head({
       <span className="grow" />
       {children}
     </header>
+  );
+}
+
+export function Find({
+  t,
+  q,
+  setQ,
+  label,
+}: {
+  readonly t: T;
+  readonly q: string;
+  readonly setQ: (q: string) => void;
+  readonly label?: string;
+}): ReactNode {
+  const ph = label ?? t("搜索活动");
+  return (
+    <label className="cu-find">
+      <Ico name="search" size={17} />
+      <input className="field" type="search" value={q} placeholder={ph} aria-label={ph} onChange={(ev) => setQ(ev.target.value)} />
+    </label>
   );
 }
 

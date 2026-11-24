@@ -109,9 +109,10 @@ test("the calendar says each number once and marks no row with the state every r
 
   const more = await page(at("more"));
   expect(texts(more.box, ".cu-more-list a .grow")).toEqual(["记录", "已删除"]);
+  expect($(more.box, ".cu-more-list .cu-cnt").textContent).toBe("1");
 });
 
-test("记录 says how many once: with one kind, by the title; with more, on the chips", async () => {
+test("记录 says how many once, groups entries by day with clock times, and filters by search", async () => {
   const one = data.LOG.filter((x) => x.kind === "place");
   const { box } = await page(at("log"), { log: one });
   expect($(box, ".cu-head .cu-sub").textContent).toBe("1 条");
@@ -121,8 +122,22 @@ test("记录 says how many once: with one kind, by the title; with more, on the 
   const { box: both } = await page(at("log"));
   expect(both.querySelector(".cu-head .cu-sub")).toBeNull();
   expect(texts(both, ".cu-chip")).toEqual(["全部5", "审核3", "地点1", "删除与恢复1"]);
+  expect(texts(both, ".cu-logday")).toEqual(["今天", "昨天", "2026年10月29日"]);
+  expect(both.querySelectorAll(".cu-logtime").length).toBe(5);
   await press(both, "地点1");
   expect(texts(both, ".cu-pad .cu-wrap")).toEqual(["修改常用地点，现有 2 个"]);
+  await press(both, "全部5");
+  const field = $<HTMLInputElement>(both, ".cu-head .cu-find input");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "市集");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(texts(both, ".cu-pad .cu-wrap")).toEqual(["通过「市集」"]);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "不存在的记录");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect($(both, ".cu-empty").textContent).toBe("未找到相关的记录");
 });
 
 test("approving in the drawer reaches the model and moves on to the next; 撤回 asks for a reason in a sheet, then signs", async () => {

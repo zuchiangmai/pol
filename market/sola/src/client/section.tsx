@@ -39,6 +39,24 @@ export function Section(props: SolaProps & SectionOwner): ReactNode {
         <Mark size={20} />
         <span className="grow">Social Layer</span>
         {bad ? <i className="cu-badge">{bad}</i> : null}
+        {sub === "more" ? (
+          <span style={{ display: "contents" }}>
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              style={{ flex: "none" }}
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </span>
+        ) : null}
       </a>
     );
   if (place === "tab")

@@ -7,8 +7,8 @@ import { type ReactNode, useMemo, useState } from "react";
 import { type CurateLog, PLACE_MAX } from "../model.ts";
 import { Ico, MAP, Mark } from "./icons.tsx";
 import type { Kit } from "./kit.ts";
-import { mapLinks, placeCounts, placeKey } from "./lib/ev.ts";
-import { Head } from "./parts.tsx";
+import { clock, mapLinks, placeCounts, placeKey, wall } from "./lib/ev.ts";
+import { Find, Head } from "./parts.tsx";
 
 /* ---------- 地点 ---------- */
 export function Places({ k }: { readonly k: Kit }): ReactNode {
@@ -97,6 +97,7 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
                 </span>
                 {map(x.name)}
                 <button type="button" className="cu-b sm" onClick={k.run(() => k.a.addPlace(x.name))}>
+                  <Ico name="plus" size={15} />
                   {t("添加")}
                 </button>
               </li>
@@ -109,11 +110,12 @@ export function Places({ k }: { readonly k: Kit }): ReactNode {
 }
 
 /* ---------- 记录 ---------- */
+const DAY = 86_400_000;
 type Kind = CurateLog["kind"];
 export function Log({ k, log }: { readonly k: Kit; readonly log: readonly CurateLog[] }): ReactNode {
-  const { t } = k;
+  const { t, now } = k;
   const [f, setF] = useState<Kind | "all">("all");
-  const [limit, setLimit] = useState(200);
+  const [q, setQ] = useState("");
   const KINDS: Readonly<Record<Kind, string>> = {
     review: t("审核", { $ctx: "记录的类别：通过、驳回、撤回活动" }),
     place: t("地点", { $ctx: "记录的类别：常用地点" }),
@@ -135,19 +137,55 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
         : x.on
           ? t("删除「{title}」", { title: x.title })
           : t("恢复「{title}」", { title: x.title });
+  const needle = q.trim().toLowerCase();
+  const found = needle ? log.filter((x) => k.nameOf(x.by).toLowerCase().includes(needle) || text(x).toLowerCase().includes(needle)) : log;
   const kinds = (Object.entries(KINDS) as [Kind, string][])
-    .map(([key, label]) => [key, label, log.filter((x) => x.kind === key).length] as const)
+    .map(([key, label]) => [key, label, found.filter((x) => x.kind === key).length] as const)
     .filter(([, , n]) => n);
   /* pol: each number once. With one kind there is nothing to pick between: no chips, the count by the title, no kind on each row */
   const many = kinds.length > 1;
-  const shown = log.filter((x) => !many || f === "all" || x.kind === f);
-  const chips = [["all", t("全部"), log.length] as const, ...kinds];
+  const shown = found.filter((x) => !many || f === "all" || x.kind === f);
+  const chips = [["all", t("全部"), found.length] as const, ...kinds];
+  const today = wall(now, "").key;
+  const yesterday = wall(now - DAY, "").key;
+  const rows: ReactNode[] = [];
+  let lastDay = "";
+  for (const x of shown) {
+    const w = wall(x.at, "");
+    const d = w.key === today ? t("今天") : w.key === yesterday ? t("昨天") : fmt.date(x.at);
+    if (d !== lastDay) {
+      rows.push(
+        <li key={`d:${w.key}`} className="cu-logday">
+          {d}
+        </li>,
+      );
+      lastDay = d;
+    }
+    rows.push(
+      <li key={x.id}>
+        <span className="cu-logtime">{clock(w)}</span>
+        <Mark id={x.by} size={28} />
+        <span className="grow">
+          <b>{k.nameOf(x.by)}</b>
+          <span className="m cu-wrap" dir="auto">
+            {text(x)}
+          </span>
+        </span>
+        {many && f === "all" ? <i className="cu-tag">{KINDS[x.kind]}</i> : null}
+        <span className="cu-ok" role="img" title={t("签名已验证")} aria-label={t("签名已验证")}>
+          <Ico name="check" size={16} />
+        </span>
+      </li>,
+    );
+  }
   return (
     <>
       <Head
         title={t("记录", { $ctx: "策展的一区：凭策展的权限签过的记录" })}
-        sub={many || !log.length ? null : t("{n} 条", { n: log.length })}
-      />
+        sub={many || !found.length ? null : t("{n} 条", { n: found.length })}
+      >
+        {log.length ? <Find t={t} q={q} setQ={setQ} label={t("搜索记录")} /> : null}
+      </Head>
       {many ? (
         <div className="cu-chips">
           {chips.map(([key, label, n]) => (
@@ -166,35 +204,11 @@ export function Log({ k, log }: { readonly k: Kit; readonly log: readonly Curate
       ) : null}
       {shown.length ? (
         <div className="cu-card cu-flush">
-          <ul className="cu-rows cu-pad">
-            {shown.slice(0, limit).map((x) => (
-              <li key={x.id}>
-                <Mark id={x.by} size={28} />
-                <span className="grow">
-                  <b>{k.nameOf(x.by)}</b>
-                  <span className="m cu-wrap" dir="auto">
-                    {text(x)}
-                  </span>
-                </span>
-                <span className="cu-logwhen">{fmt.ago(x.at)}</span>
-                {many && f === "all" ? <i className="cu-tag">{KINDS[x.kind]}</i> : null}
-                {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: kept as V0.2 drew it; its title says the same */}
-                <span className="cu-ok" title={t("签名已验证")} aria-label={t("签名已验证")}>
-                  <Ico name="check" size={16} />
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ul className="cu-rows cu-pad cu-log">{rows}</ul>
         </div>
       ) : (
-        <p className="cu-empty">{t("暂无记录")}</p>
+        <p className="cu-empty">{needle ? t("未找到相关的记录") : t("暂无记录")}</p>
       )}
-      {shown.length > limit ? (
-        <button type="button" className="cu-fold" onClick={() => setLimit(limit + 200)}>
-          {t("再显示 {n} 条", { n: Math.min(200, shown.length - limit) })}
-          <Ico name="down" size={16} />
-        </button>
-      ) : null}
     </>
   );
 }

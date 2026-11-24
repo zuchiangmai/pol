@@ -20,11 +20,11 @@
 
 /* ---------- 骨架 ---------- */
 .cu-rail { display: none; }
-.cu-standing { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--cu-card); }
+.cu-standing { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; margin-bottom: 10px; border: 1px solid color-mix(in srgb, var(--cu) 22%, var(--line)); border-radius: 14px; background: color-mix(in srgb, var(--cu) 7%, var(--cu-card)); }
 .cu-standing .sigil { border-radius: 9px; flex: none; }
 /* pol: the city's name wraps, never cut (负责人：哪里都不截断) */
 .cu-standing b { display: block; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
-.cu-standing span span { display: block; font-size: 12.5px; color: var(--muted); }
+.cu-standing span span { display: block; font-size: 12.5px; color: var(--cu); font-weight: 600; }
 
 .cu-scroll { container: cumain / inline-size; width: 100%; max-width: none; margin: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 16px 28px; }
 .cu-body { max-width: 1180px; margin: 0 auto; width: 100%; min-width: 0; }
@@ -40,10 +40,13 @@
 .cu-ti { position: relative; display: inline-flex; }
 .cu-ti .cu-badge { position: absolute; top: -6px; inset-inline-start: 14px; min-width: 18px; height: 18px; line-height: 18px; font-size: 11px; padding: 0 5px; }
 
-.cu-nav { display: flex; flex-direction: column; gap: 2px; }
+.cu-nav { display: flex; flex-direction: column; gap: 10px; }
+.cu-group { display: flex; flex-direction: column; gap: 2px; }
+.cu-group + .cu-group { padding-top: 10px; border-top: 1px solid var(--line); }
 .cu-nav a { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 500; }
 .cu-nav a:hover { background: var(--soft); }
 .cu-nav a.on { background: var(--cu-soft); color: var(--cu); font-weight: 700; }
+.cu-cnt { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 .cu-more-list { display: flex; flex-direction: column; }
 .cu-more-list a { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 10px 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
@@ -66,9 +69,11 @@
 .cu-head { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; }
 .cu-head h1 { margin: 0; font-size: 26px; font-weight: 700; flex: none; }
 .cu-sub { flex: 0 1 auto; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cu-head .cu-find { flex: 0 1 300px; width: 300px; margin-bottom: 0; }
 @container cumain (max-width: 559px) {
-  .cu-head { flex-wrap: wrap; row-gap: 4px; }
+  .cu-head { flex-wrap: wrap; row-gap: 8px; }
   .cu-sub { order: 1; flex-basis: 100%; white-space: normal; overflow: visible; }
+  .cu-head .cu-find { order: 2; flex: 1 1 100%; width: 100%; max-width: none; }
 }
 .cu-b { height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--cu-soft); color: var(--cu); font: inherit; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none; cursor: pointer; }
 .cu-b.primary { background: var(--cu); color: var(--cu-on); }
@@ -131,7 +136,6 @@
 .cu-find { display: flex; align-items: center; gap: 8px; max-width: 420px; height: 40px; padding: 0 12px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--cu-card); color: var(--muted); cursor: text; }
 .cu-find:focus-within { outline: 2px solid var(--cu); outline-offset: 1px; }
 .cu-find .field { flex: 1; min-width: 0; width: auto; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; outline: none; -webkit-appearance: none; appearance: none; }
-.cu-fold { margin: 12px 0; display: inline-flex; align-items: center; gap: 6px; color: var(--cu); font: inherit; font-weight: 600; background: none; border: 0; cursor: pointer; }
 
 /* ---------- 列表和详情面板（真双栏 Grid，不再用绝对定位挤窄标题和搜索框） ---------- */
 .cu-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
@@ -148,7 +152,7 @@
 .cu-ib:disabled { opacity: .35; cursor: default; }
 .cu-dbody { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 22px; }
 .cu-cover { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; object-fit: cover; background: linear-gradient(150deg, hsl(var(--h, 260) 42% 34%), hsl(calc(var(--h, 260) + 38) 48% 20%)); }
-span.cu-cover { aspect-ratio: 4 / 1; }
+span.cu-cover { height: 10px; aspect-ratio: auto; border-radius: 999px; }
 .cu-dtitle { margin: 0 0 6px; font-size: 23px; line-height: 1.22; font-weight: 700; overflow-wrap: anywhere; }
 .cu-facts { display: grid; gap: 12px; }
 .cu-fact { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -160,8 +164,11 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 .cu-bio { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cu-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; align-items: center; margin: 0; padding-top: 14px; border-top: 1px solid var(--line); }
 .cu-dl dt { color: var(--muted); }
-.cu-dl.cu-dhosts { padding-top: 0; border-top: 0; }
 .cu-dl dd { margin: 0; min-width: 0; }
+.cu-why { padding: 10px 14px; border-radius: 12px; background: var(--cu-no-soft); color: var(--cu-no); display: flex; flex-direction: column; gap: 3px; }
+.cu-why.off { background: var(--cu-off-soft); color: var(--cu-off); }
+.cu-why-k { font-size: 12px; font-weight: 700; }
+.cu-why p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
 .cu-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .cu-inline .sigil { border-radius: 6px; flex: none; }
 /* 主办那一格（hosts.tsx）：一人一行，最后一行是「添加主办」「把自己加为主办」 */
@@ -224,7 +231,8 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 .cu-add .field { height: 40px; }
 /* 空的时候那一句和下面输入框的字对齐（卡片本身不留边） */
 .cu-flush > .cu-empty { margin: 0; padding: 18px 16px; }
-.cu-logwhen { flex: none; color: var(--muted); font-size: 13px; }
+.cu-rows.cu-log > li.cu-logday { padding: 7px 16px; background: color-mix(in srgb, var(--soft) 65%, transparent); font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.cu-logtime { flex: none; min-width: 42px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .cu-ok { flex: none; color: var(--ok); display: grid; place-items: center; }
 @container cumain (max-width: 559px) {
   .cu-pad .cu-tag { display: none; }
@@ -241,8 +249,12 @@ span.cu-cover { aspect-ratio: 4 / 1; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cu-sheet { --cu: #B7A6E8; --cu-on: #0C1117; } }
 :root[data-theme="dark"] .cu-sheet { --cu: #B7A6E8; --cu-on: #0C1117; }
 .cu-sheet .ui-sheet-title { overflow-wrap: anywhere; }
+.cu-sheet .field { background: var(--bg); font-family: inherit; -webkit-appearance: none; appearance: none; }
+.cu-sheet .field:focus { outline: 2px solid var(--cu); outline-offset: 1px; }
 .cu-sheet .btn.primary { background: var(--cu); color: var(--cu-on); border: 0; }
-.cu-sheet textarea.field { font-family: inherit; }
+.cu-sheet-acts { margin-top: 14px; gap: 10px; }
+.cu-sheet-acts .link { height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.cu-sheet-acts .link:hover { background: var(--soft); text-decoration: none; }
 .cu-sheet .meta { margin: 10px 0 0; }
 .cu-people { max-height: 60vh; overflow: auto; margin-top: 10px; }
 ul.plain.cu-people li { padding: 0; border: 0; }
