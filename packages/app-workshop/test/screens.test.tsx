@@ -24,11 +24,17 @@ vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"]));
 });
 
-vi.mock("@pol/device", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@pol/device")>();
+vi.mock("@pol/contract/city", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@pol/contract/city")>();
   return {
     ...real,
     readCity: async (store: { town(did: string): unknown }, did: string) => store.town(did),
+  };
+});
+vi.mock("@pol/contract/market", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@pol/contract/market")>();
+  return {
+    ...real,
     marketOf: (_city: string, records: { market: unknown }) => records.market,
   };
 });

@@ -19,7 +19,8 @@
 // reading at a time; a change that comes meanwhile is read once more after it.
 
 import { cell, readSite } from "@pol/app-kit";
-import { type City, DEFAULT_TYPE, type Listing, marketOf, readCity, TAKEDOWN_TYPE } from "@pol/device";
+import { type City, readCity } from "@pol/contract/city";
+import { DEFAULT_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import { optionalOf, readShipped, type Shipped } from "./catalog.ts";

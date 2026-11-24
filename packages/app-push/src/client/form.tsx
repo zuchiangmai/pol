@@ -6,7 +6,7 @@
 // is picked with the browser's own file input and read by the interface
 // plugin (readFile), which says what its manifest asks for.
 
-import { APP_ART, APP_ICONS, appId, CATEGORIES, COLORS, type Manifest, RESERVED_NAMES, SHORT_NAME } from "@pol/device";
+import { APP_ART, APP_ICONS, appId, CATEGORIES, COLORS, type Manifest, RESERVED_NAMES, SHORT_NAME } from "@pol/contract/market";
 import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
 import { type ChangeEvent, type ReactNode, useState } from "react";

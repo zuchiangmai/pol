@@ -7,68 +7,14 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppCity } from "@pol/contract/app";
-import type { CityView, RefreshOptions } from "@pol/contract/city";
-import {
-  type CityState,
-  cityState,
-  type GovernanceRecord,
-  type Header,
-  INVITE_TYPE,
-  type Invitation,
-  type OfficeTerm,
-  officeTerms,
-  orderChain,
-  parseInviteBody,
-  parseRoleBody,
-  ROLE_TYPE,
-  type Role,
-  recordCid,
-} from "@pol/zu";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, type CityView, type RefreshOptions, readCity, readCityName } from "@pol/contract/city";
+import { type Header, INVITE_TYPE, ROLE_TYPE, type Role, recordCid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { RecordClient } from "./records.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
-export type { CityView, RefreshOptions } from "@pol/contract/city";
-
-export interface City {
-  readonly did: string;
-  readonly chain: readonly GovernanceRecord[];
-  readonly state: CityState;
-  /** Who held which office when. */
-  readonly terms: readonly OfficeTerm[];
-}
-
-/** The city's own record of what it is called (pol's type, zumind 0110; the host signs it as the city, packages/host cities.ts). */
-export const CITY_CARD_TYPE = "pol/city";
-export const CITY_CARD_KEY = "card";
-
-/**
- * What a city calls itself: the name in the pol/city record the city signed,
- * read from its host and checked here like any record. Undefined when the
- * city has signed none, or none that checks.
- */
-export async function readCityName(store: RecordClient, did: string): Promise<string | undefined> {
-  const records = await store.query({ by: did, to: did, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
-  const card = records.find((r) => r.header.by === did && r.header.key === CITY_CARD_KEY);
-  const name = card?.body?.name;
-  return typeof name === "string" && name !== "" ? name : undefined;
-}
-
-export async function readCity(store: RecordClient, did: string): Promise<City> {
-  const [roles, invites] = await Promise.all([
-    store.query({ to: did, type: ROLE_TYPE, all: true }),
-    store.query({ to: did, type: INVITE_TYPE }),
-  ]);
-  const records: GovernanceRecord[] = roles.map((r) => ({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) }));
-  const invitations: Invitation[] = [];
-  for (const r of invites) {
-    const hash = r.body && parseInviteBody(r.body);
-    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
-  }
-  const { chain } = orderChain(records);
-  return { did, chain, state: cityState(did, chain, invitations), terms: officeTerms(did, chain, invitations) };
-}
+export { CITY_CARD_KEY, CITY_CARD_TYPE, type City, type CityView, type RefreshOptions, readCity, readCityName };
 
 // ------------------------------------------------------------------ ctx.city
 

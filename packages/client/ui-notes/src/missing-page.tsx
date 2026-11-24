@@ -13,7 +13,7 @@
 // Every component here is given props and nothing else: where the page is
 // (usePanelInfo), the wait, the layout's way back and `go`, and the words.
 
-import { appId } from "@pol/device";
+import { appId } from "@pol/contract/market";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import { appTitle } from "@pol/ui-layout/addresses";
 import { backTitle } from "@pol/ui-layout/back";

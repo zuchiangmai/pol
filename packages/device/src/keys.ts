@@ -29,11 +29,13 @@
 import { field, fields } from "@pol/boot/config";
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
-import { authorize, bodyCid, type Header, type RecordInput, type Signer, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import { type Identity, identityOf, type SelfKey } from "@pol/contract/identity";
+import { authorize, bodyCid, type Header, type RecordInput, signRecord, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
-import { type SelfKey, selfKey } from "./self-key.ts";
 import { VERSION } from "./version.ts";
+
+export { type Identity, identityOf } from "@pol/contract/identity";
 
 declare module "cordis" {
   interface Context {
@@ -48,19 +50,6 @@ declare module "cordis" {
 export interface KeyServiceConfig {
   /** Record types that need the person's confirmation each time. */
   readonly sensitive: readonly string[];
-}
-
-/** The person on this device: their DID and the signer of their key. */
-export interface Identity {
-  readonly did: string;
-  readonly signer: Signer;
-  /** The key that seals what only this person reads (self-key.ts); without it nothing is sealed or opened here. */
-  readonly self?: SelfKey;
-}
-
-/** The person whose Zu signing key has these 32 secret bytes, as the page gives them to the keys service: they sign with it and seal with what it gives. */
-export function identityOf(did: string, secretKey: Uint8Array): Identity {
-  return { did, signer: secretKeySigner(secretKey), self: selfKey(secretKey) };
 }
 
 /**

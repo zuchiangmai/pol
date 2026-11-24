@@ -24,7 +24,9 @@
 
 import { cell } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
-import { type AppsService, cityInPath, RESERVED_NAMES } from "@pol/device";
+import { RESERVED_NAMES } from "@pol/contract/market";
+import { cityInPath } from "@pol/contract/places";
+import type { AppsService } from "@pol/device";
 import type { Source } from "@pol/ui";
 import { domain, appTitle as titleOfApp } from "@pol/ui/words";
 import { type Context, Service } from "cordis";

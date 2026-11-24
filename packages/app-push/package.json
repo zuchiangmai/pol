@@ -1,6 +1,6 @@
 {
   "name": "@pol/app-push",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "description": "出品 (push): a resident publishes their apps to the city's workshop, releases new versions and withdraws them (zumind 0133, 0135). Its object layer provides the model model.push; its interface plugin (./client) draws it at /push. The design is apps/web/design/push-ui.html.",
@@ -15,6 +15,7 @@
   "dependencies": {
     "@pol/app-kit": "*",
     "@pol/boot": "*",
+    "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",

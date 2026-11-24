@@ -15,11 +15,16 @@ import "./v02/style.css";
 import "./v02/v02.css";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import { isModel, type Source, type Tile } from "@pol/app-kit";
-import type { ViewService } from "@pol/device";
 import { type Context, Service } from "cordis";
 import { filesOf, namesOf, standardSources } from "./standard.ts";
 import { type AppSignal, signalled } from "./tile.ts";
 import { VERSION } from "./version.ts";
+
+/** The door surface this layer reads from `ctx.views`. */
+interface ViewFace {
+  shown(): readonly { readonly plugin: string; readonly api: unknown }[];
+  watch(listener: () => void): () => void;
+}
 
 declare module "cordis" {
   interface Context {
@@ -71,7 +76,7 @@ export class UiService extends Service {
       keyedHooks: { name: namesOf(ctx), file: filesOf(ctx), tile: (name) => this.tile(name) },
     });
 
-    const pol = ctx.views as ViewService;
+    const pol = ctx.get("views") as ViewFace;
 
     // A model's tile (app-kit Model.tile): what it says goes on the app's desktop tile. It is read for as long as the
     // app hands its model.

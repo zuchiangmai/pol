@@ -1,23 +1,5 @@
 [
   {
-    "from": "@pol-market/archive",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 shortName：纯函数挪进契约包以后消失"
-  },
-  {
-    "from": "@pol-market/embassy",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 shortName：纯函数挪进契约包以后消失"
-  },
-  {
-    "from": "@pol-market/sola",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 shortName：纯函数挪进契约包以后消失"
-  },
-  {
     "from": "@pol/app-hall",
     "to": "@pol/ui-layout",
     "rule": "kind",
@@ -31,27 +13,9 @@
   },
   {
     "from": "@pol/app-passport",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 CITY_CARD_KEY、CITY_CARD_TYPE、readCity：常量挪进契约包、读城的名片经服务以后消失"
-  },
-  {
-    "from": "@pol/app-passport",
     "to": "@pol/ui-layout",
     "rule": "kind",
     "why": "用 ui-layout 的 addresses（纯函数）：挪进契约包以后消失"
-  },
-  {
-    "from": "@pol/app-push",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的应用清单常量和函数（APP_ART、appId、CATEGORIES、isPicture、LISTING_TYPE 等）：挪进契约包以后消失"
-  },
-  {
-    "from": "@pol/app-workshop",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的工坊目录函数（appId、marketOf、manifestOf、readCity 等）：常量和纯函数挪进契约包、工坊目录挪出内核（0171）以后消失"
   },
   {
     "from": "@pol/city-index",
@@ -78,30 +42,6 @@
     "why": "用 ui-layout 的 routes（地址匹配的纯函数）：挪进契约包以后消失"
   },
   {
-    "from": "@pol/ui",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 shortName 和数据树函数（checkView、guard、pagerAt 等）：挪进契约包以后消失"
-  },
-  {
-    "from": "@pol/ui-city",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 CITY_CARD_KEY、CITY_CARD_TYPE、isPicture：挪进契约包以后消失"
-  },
-  {
-    "from": "@pol/ui-desk",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 forPerson、isPicture、checkView：挪进契约包以后消失"
-  },
-  {
-    "from": "@pol/ui-identity",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 appId、identityOf、qrFigure：挪进契约包以后消失"
-  },
-  {
     "from": "@pol/ui-identity",
     "to": "@pol/ui-layout",
     "rule": "kind",
@@ -112,18 +52,6 @@
     "to": "@pol/upgrade",
     "rule": "kind",
     "why": "用升级插件设备面的 oldApps、listOld：改成升级提供的服务以后消失"
-  },
-  {
-    "from": "@pol/ui-layout",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 cityInPath、didOfRef、findCity、readPlaces、RESERVED_NAMES：常量和纯函数挪进契约包、读多城经服务以后消失"
-  },
-  {
-    "from": "@pol/ui-notes",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 appId：挪进契约包以后消失"
   },
   {
     "from": "@pol/ui-notes",
@@ -148,12 +76,6 @@
     "to": "@pol/ui-layout",
     "rule": "kind",
     "why": "用 ui-layout 的 routes 和它的行：纯函数挪进契约包以后消失"
-  },
-  {
-    "from": "@pol/upgrade",
-    "to": "@pol/device",
-    "rule": "kind",
-    "why": "用内核的 sealedSlot：挪进契约包或经服务以后消失"
   },
   {
     "from": "@pol/upgrade",

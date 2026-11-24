@@ -16,8 +16,8 @@
 
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
+import { identityOf } from "@pol/contract/identity";
 import type { RecordClient } from "@pol/device";
-import { identityOf } from "@pol/device";
 import type {} from "@pol/garden/device";
 import { domain } from "@pol/ui/words";
 import type { UiCityService } from "@pol/ui-city";

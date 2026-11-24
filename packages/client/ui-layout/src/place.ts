@@ -7,7 +7,7 @@
 // last is kept on this device (ctx.places), so a city kept before opens with
 // no network at all.
 
-import { cityInPath, didOfRef, findCity, type KeptCity, readPlaces } from "@pol/device";
+import { cityInPath, didOfRef, findCity, type KeptCity, readPlaces } from "@pol/contract/places";
 
 /** Where the page keeps its cities, in this site's localStorage (PlacesService's `key`). */
 export const PLACES_KEY = "pol.places";

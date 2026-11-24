@@ -14,7 +14,7 @@
 // model at /push.
 
 import { field, fields } from "@pol/boot/config";
-import { LISTING_TYPE, WITHDRAWAL_TYPE } from "@pol/device";
+import { LISTING_TYPE, WITHDRAWAL_TYPE } from "@pol/contract/market";
 import { domain, fmt } from "@pol/ui/words";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };

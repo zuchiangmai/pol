@@ -4,7 +4,7 @@
 // once from its code (0136).
 
 import { evaluateBundle } from "@pol/boot/sandbox";
-import { appId, audienceOf, codeCid, type Listing, manifestOf } from "@pol/device";
+import { appId, audienceOf, codeCid, type Listing, manifestOf } from "@pol/contract/market";
 import { POL } from "./model.ts";
 
 export interface Shipped {

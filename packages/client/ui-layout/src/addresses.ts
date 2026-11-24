@@ -7,7 +7,7 @@
 // nothing answers is said to be so (packages/client/ui-notes missing.ts), never drawn as the desktop.
 // Nothing here touches the DOM.
 
-import { RESERVED_NAMES } from "@pol/device";
+import { RESERVED_NAMES } from "@pol/contract/market";
 import { domain } from "@pol/ui/words";
 
 /** An address as the page has it: location, or a URL. */

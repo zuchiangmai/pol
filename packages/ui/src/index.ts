@@ -1,7 +1,7 @@
 // @pol/ui: the device's React layer, after DeepSeek Harness (zumind 0144).
 
-/** How a person is shown while no name is known for them (packages/device names.ts). */
-export { shortName } from "@pol/device";
+/** How a person is shown while no name is known for them (@pol/contract/names). */
+export { shortName } from "@pol/contract/names";
 export type {
   AppEntry,
   CityNow,

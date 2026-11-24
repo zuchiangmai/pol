@@ -29,13 +29,13 @@ vi.hoisted(() => {
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 const ME = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 
-vi.mock("@pol/device", async (original) => {
-  const device = await original<typeof import("@pol/device")>();
+vi.mock("@pol/contract/city", async (original) => {
+  const city = await original<typeof import("@pol/contract/city")>();
   return {
-    ...device,
+    ...city,
     // The stand-in: the city as the records here say it, with the person living in it.
-    readCity: async (...args: Parameters<typeof device.readCity>) => {
-      const read = await device.readCity(...args);
+    readCity: async (...args: Parameters<typeof city.readCity>) => {
+      const read = await city.readCity(...args);
       return { ...read, state: { ...read.state, residents: new Set([...read.state.residents, ME]) } };
     },
   };

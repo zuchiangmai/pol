@@ -22,16 +22,8 @@
 
 import type { Source } from "@pol/app-kit/source";
 import { field, fields } from "@pol/boot/config";
-import {
-  type CityService,
-  type CityStanding,
-  type KeyService,
-  type PlacesService,
-  type RecordClient,
-  readCity,
-  readCityName,
-  type SyncService,
-} from "@pol/device";
+import { readCity, readCityName } from "@pol/contract/city";
+import type { CityService, CityStanding, KeyService, PlacesService, RecordClient, SyncService } from "@pol/device";
 import { type CityNow, type SlotScopeAdapter, type StandardSourceBinding, sourceOf } from "@pol/ui";
 import type {} from "@pol/ui-layout";
 import { ROLE_TYPE } from "@pol/zu";

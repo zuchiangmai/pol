@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.6 — 2026-11-24
+
+- 从 `@pol/contract/market` 引入 `appId`，不再引用设备内核代码；行为不变。
+
 ## 0.1.5 — 2026-11-22
 
 - 界面插件的测试改用新包 `@pol/page-testing` 的 `framed`（原来是 `@pol/ui-layout/testing`），写进 `devDependencies`；只改测试。

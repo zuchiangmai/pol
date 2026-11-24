@@ -30,7 +30,7 @@
 
 import { cell, readSite } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
-import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity } from "@pol/device";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type City, readCity } from "@pol/contract/city";
 import { domain } from "@pol/ui/words";
 import {
   base64urlEncode,

@@ -6,7 +6,8 @@
 // own) and the app roster's share; asking for the steps is also what has the
 // plugin show its page (/upgrade).
 
-import { appId, identityOf } from "@pol/device";
+import { identityOf } from "@pol/contract/identity";
+import { appId } from "@pol/contract/market";
 import { V02_APPS } from "@pol/ui-layout/addresses";
 import { oldApps } from "@pol/upgrade/device";
 import type { UpgradeModel } from "@pol/upgrade/model";

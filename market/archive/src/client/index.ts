@@ -15,7 +15,8 @@
 //   tidies one request of a person's at a time.
 
 import { cell } from "@pol/app-kit";
-import { type FileService, type NameService, shortName } from "@pol/device";
+import { shortName } from "@pol/contract/names";
+import type { FileService, NameService } from "@pol/device";
 import { withSaid } from "@pol/ui/helpers";
 import { lang } from "@pol/ui/words";
 import type { Context } from "cordis";

@@ -10,7 +10,8 @@
 // stops, and the page and its places with it.
 
 import { cell } from "@pol/app-kit";
-import { type NameService, shortName } from "@pol/device";
+import { shortName } from "@pol/contract/names";
+import type { NameService } from "@pol/device";
 import { withSaid } from "@pol/ui/helpers";
 import { lens } from "@pol/ui/qr";
 import type { Context } from "cordis";

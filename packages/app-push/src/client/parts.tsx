@@ -2,7 +2,7 @@
 // that says what went wrong, and what an app needs (the city services, what
 // it does with records), read from its code (0135) and said in people's words.
 
-import { isPicture, type Listing, type Manifest, type PublishedStatus, type RecordAccess, recordAccess } from "@pol/device";
+import { isPicture, type Listing, type Manifest, type PublishedStatus, type RecordAccess, recordAccess } from "@pol/contract/market";
 import { Icon } from "@pol/ui-kit/figures";
 import type { ReactNode } from "react";
 import type { PushFace, Say } from "./face.ts";

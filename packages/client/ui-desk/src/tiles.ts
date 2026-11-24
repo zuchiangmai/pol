@@ -5,7 +5,7 @@
 // what the app's view told the shell (os.waiting, os.unread). And whether an
 // app has a tile at all, for this person: what its listing says. No DOM here.
 
-import { type Audience, forPerson, type Standing } from "@pol/device";
+import { type Audience, forPerson, type Standing } from "@pol/contract/market";
 import { domain } from "@pol/ui/words";
 
 const tOs = domain("os");

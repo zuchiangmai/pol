@@ -33,7 +33,6 @@
 
 import { field, fields } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
-import { sealedSlot } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { claimsOf, type Found, type IdentitySide } from "./continuity.ts";
@@ -471,7 +470,7 @@ export class UpgradeService extends Service {
     const keys = this.ctx.get("keys");
     if (!keys?.seals()) return got;
     const keep = async (name: string, value: ValueMap): Promise<void> => {
-      const slot = sealedSlot(this.ctx, name);
+      const slot = this.ctx.store.sealed(name);
       const [newest] = await slot.read();
       if (newest && JSON.stringify(newest) === JSON.stringify(value)) return;
       await slot.write(value);

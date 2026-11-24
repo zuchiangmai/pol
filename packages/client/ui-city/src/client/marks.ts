@@ -2,7 +2,7 @@
 // has its own ground, or a plain icon on one of the seven colours a listing
 // picks from (market.ts COLORS).
 
-import { isPicture } from "@pol/device";
+import { isPicture } from "@pol/contract/market";
 
 /** What an app's mark is made of: its icon, and the colour a plain icon stands on. */
 export interface Marked {

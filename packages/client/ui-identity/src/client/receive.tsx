@@ -9,7 +9,7 @@
 // (link.ts), as the upgrade shows the old identity's; the key is taken only on
 // 一致, and 欢迎回来 says what came.
 
-import { shortName } from "@pol/device";
+import { shortName } from "@pol/contract/names";
 import type { MainProps, Source } from "@pol/ui";
 import { Qr } from "@pol/ui-kit/figures";
 import { type ReactNode, useEffect, useState } from "react";

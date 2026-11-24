@@ -22,11 +22,10 @@
 // says it is pending.
 
 import { type Cell, cell, type Source } from "@pol/app-kit/source";
+import { type City, readCity } from "@pol/contract/city";
 import {
   type Audience,
   appId,
-  type City,
-  type HeldRecord,
   LISTING_TYPE,
   listingBody,
   type Manifest,
@@ -34,11 +33,11 @@ import {
   marketOf,
   publishedBy,
   RESERVED_NAMES,
-  readCity,
   SHORT_NAME,
   WITHDRAWAL_TYPE,
   withdrawalBody,
-} from "@pol/device";
+} from "@pol/contract/market";
+import type { HeldRecord } from "@pol/contract/records";
 import type { Context } from "cordis";
 import { type Change, type Code, type NewApp, type Push, type PushApp, type PushModel, SUMMARY_MAX } from "./model.ts";
 

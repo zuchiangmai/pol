@@ -51,7 +51,7 @@ async function readCardbook(store: RecordClient, city: string): Promise<Cardbook
 }
 
 /** How a person is shown when no name is known: the last six characters of their DID. */
-export const shortName = (did: string): string => (did.length > 10 ? `…${did.slice(-6)}` : did);
+export { shortName } from "@pol/contract/names";
 
 export class NameService extends Service {
   static readonly about = { title: "名字", summary: "本机知道的每个人叫什么", version: VERSION };

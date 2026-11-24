@@ -56,6 +56,7 @@ import {
 import { type Context, Service } from "cordis";
 import { type NextStep, sentenceOf, stepOf } from "./link.ts";
 import { openRecordDb, type RecordDb, type StoredBatch, type StoredRecord, type StoredSet } from "./record-db.ts";
+import { type Slot, sealedSlot } from "./sealed.ts";
 import { VERSION } from "./version.ts";
 
 // What the contract keeps for an app and the kernel both, given here too.
@@ -266,6 +267,14 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   // ------------------------------------------------------------ for apps
+
+  /**
+   * Kernel only: the person's sealed slot with this name (sealed.ts, zumind 0163), using the calling plugin's own
+   * context so its grant decides whether it may sign me/box.
+   */
+  sealed(name: string): Slot {
+    return sealedSlot(this.ctx, name);
+  }
 
   /**
    * The records that answer a query, from what this device holds. The first

@@ -18,7 +18,8 @@
 // What this city says it is (its description) is on the card the city signs
 // (pol/city, key "card"); the shell shows it under the city's name.
 
-import { CITY_CARD_KEY, CITY_CARD_TYPE, type RecordClient } from "@pol/device";
+import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/contract/city";
+import type { RecordClient } from "@pol/device";
 import type { FoundCity } from "./model.ts";
 
 export type { FoundCity };

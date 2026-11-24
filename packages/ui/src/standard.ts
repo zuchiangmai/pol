@@ -11,11 +11,33 @@
 // does not draw again every component on the page.
 
 import { cell, type Source } from "@pol/app-kit";
-import type { AppsService, FileService, KeyService, LinkService, NameService } from "@pol/device";
-import { shortName } from "@pol/device";
+import { shortName } from "@pol/contract/names";
 import type { Context, Events } from "cordis";
 import type { AppEntry, LinkNow, Me } from "./dsh.ts";
 import { appTitle } from "./words.ts";
+
+/** Narrow structural faces of the optional device services this layer reads from `ctx`. */
+interface KeyFace {
+  did(): string | undefined;
+}
+interface AppsFace {
+  list(): readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly title: string;
+    readonly publisher: string;
+    readonly enabled?: boolean;
+  }[];
+}
+interface LinkFace {
+  readonly state: LinkNow;
+}
+interface NameFace {
+  of(did: string): string | undefined;
+}
+interface FileFace {
+  show(cid: string, type: string): Promise<{ readonly url: string; release(): void } | undefined>;
+}
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -55,12 +77,12 @@ export function standardSources(ctx: Context): {
   readonly apps: Source<readonly AppEntry[]>;
   readonly link: Source<LinkNow>;
 } {
-  const keys = (): KeyService | undefined => ctx.get("keys", false) as KeyService | undefined;
+  const keys = (): KeyFace | undefined => ctx.get("keys", false) as KeyFace | undefined;
   const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded"]);
   const apps = sourceOf(
     ctx,
     (): readonly AppEntry[] =>
-      ((ctx.get("apps", false) as AppsService | undefined)?.list() ?? []).map((a) => ({
+      ((ctx.get("apps", false) as AppsFace | undefined)?.list() ?? []).map((a) => ({
         id: a.id,
         name: a.name,
         title: appTitle(a.name, a.title),
@@ -69,7 +91,7 @@ export function standardSources(ctx: Context): {
       })),
     ["apps/changed", "locale/change"],
   );
-  const link = sourceOf(ctx, (): LinkNow => (ctx.get("link", false) as LinkService | undefined)?.state ?? "down", ["link/state"]);
+  const link = sourceOf(ctx, (): LinkNow => (ctx.get("link", false) as LinkFace | undefined)?.state ?? "down", ["link/state"]);
   return { me, apps, link };
 }
 
@@ -78,7 +100,7 @@ export function standardSources(ctx: Context): {
  * for, the same while it lives (dsh asks a keyed resolver for that), told when ctx.names says that person's name changed.
  */
 export function namesOf(ctx: Context): (did: string) => Source<string> {
-  const display = (did: string): string => (ctx.get("names", false) as NameService | undefined)?.of(did) ?? shortName(did);
+  const display = (did: string): string => (ctx.get("names", false) as NameFace | undefined)?.of(did) ?? shortName(did);
   const sources = new Map<string, ReturnType<typeof cell<string>>>();
   ctx.on("names/changed", (did) => sources.get(did)?.set(display(did)));
   return (did) => {
@@ -97,7 +119,7 @@ export function namesOf(ctx: Context): (did: string) => Source<string> {
  * last one stops; a file that could not be had is asked for again when ctx.files says it changed.
  */
 export function filesOf(ctx: Context): (cid: string, type?: string) => Source<string | undefined> {
-  const files = (): FileService | undefined => ctx.get("files", false) as FileService | undefined;
+  const files = (): FileFace | undefined => ctx.get("files", false) as FileFace | undefined;
   const live = new Map<string, { readonly source: Source<string | undefined>; readonly retry: () => void }>();
   ctx.on("files/changed", (cid) => {
     for (const [key, held] of live) if (key.startsWith(`${cid}\u0000`)) held.retry();

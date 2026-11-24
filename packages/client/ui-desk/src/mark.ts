@@ -3,7 +3,7 @@
 // colours a listing picks from (packages/device market.ts COLORS). No DOM
 // here: the tile draws what these say.
 
-import { isPicture } from "@pol/device";
+import { isPicture } from "@pol/contract/market";
 
 /** The seven colours as a tile's ground (--c) and ink (--l). */
 const APP_COLORS: Readonly<Record<string, { readonly c: string; readonly l: string }>> = {

@@ -2,6 +2,10 @@
 
 这个包自己管版本（semver），和别的包无关。
 
+## 0.1.15 — 2026-11-24
+
+- 从 `@pol/contract/city` 和 `@pol/contract/market` 引入城的名片、读法与 `isPicture`，不再引用设备内核代码；行为不变。
+
 ## 0.1.14 — 2026-11-22
 
 - 顶栏、那条线、城名按钮这三个工厂的类型由自己加进 `@pol/ui` 的 `ShellFactories`；顶栏判断是不是从外壳的页来的，直接读 `usePanelInfo` 的 `from`，不再引布局插件的 `cameFrom`。行为不变。

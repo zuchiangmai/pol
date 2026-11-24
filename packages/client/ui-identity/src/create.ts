@@ -6,7 +6,7 @@
 // while it cannot be asked, nothing is made: no identity without its name.
 
 import { SITE_NAME } from "@pol/app-kit";
-import { identityOf } from "@pol/device";
+import { identityOf } from "@pol/contract/identity";
 import { domain } from "@pol/ui/words";
 import {
   authorize,

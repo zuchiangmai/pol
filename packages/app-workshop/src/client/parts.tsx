@@ -3,8 +3,7 @@
 //
 // The words of `t`: pol-workshop.
 
-import type { Audience, Listing } from "@pol/device";
-import { forPerson, isPicture } from "@pol/device";
+import { type Audience, forPerson, isPicture, type Listing } from "@pol/contract/market";
 import type { MainProps, Source } from "@pol/ui";
 import { Icon } from "@pol/ui-kit/figures";
 import type { PanelInfo } from "@pol/ui-layout";
