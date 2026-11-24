@@ -88,4 +88,9 @@ describe("check ratchet", () => {
     );
     expect(check(rootRaised, before).some((p) => p.includes("ratchet only shrinks"))).toBe(true);
   });
+
+  test("enforces ARCHITECTURE.md size budget", () => {
+    const root = fixture({ "ARCHITECTURE.md": `${"x".repeat(17_000)}\n` }, []);
+    expect(check(root, []).some((p) => p.includes("doc-budget"))).toBe(true);
+  });
 });

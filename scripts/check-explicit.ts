@@ -8,6 +8,7 @@
 //   named `export function apply` / `export const apply` (Cordis loader drops
 //   `inject` when both appear).
 // - no-implicit-global: plugins do not write shared state onto `globalThis`.
+// - doc-budget: `ARCHITECTURE.md` stays concise (<= 16,000 bytes and <= 320 lines).
 //
 // Existing violations live in `scripts/check-explicit-exempt.json`. That list
 // only shrinks: new entries or higher `max` counts than `origin/main` fail,
@@ -22,6 +23,9 @@ import { join } from "node:path";
 import { kindOf } from "./check-deps.ts";
 
 const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
+const ARCH_DOC = "ARCHITECTURE.md";
+const ARCH_MAX_BYTES = 16_000;
+const ARCH_MAX_LINES = 320;
 
 export interface ExplicitExempt {
   readonly file: string;
@@ -133,6 +137,17 @@ export function scanBaseline(root: string): ExplicitExempt[] {
 
 export function check(root: string, before: readonly ExplicitExempt[] | undefined): string[] {
   const problems: string[] = [];
+  const archPath = join(root, ARCH_DOC);
+  if (statSync(archPath, { throwIfNoEntry: false })?.isFile()) {
+    const raw = readFileSync(archPath);
+    const lines = raw.toString("utf8").split("\n").length;
+    if (raw.byteLength > ARCH_MAX_BYTES) {
+      problems.push(`${ARCH_DOC}: doc-budget: ${raw.byteLength} bytes exceeds ${ARCH_MAX_BYTES} byte cap`);
+    }
+    if (lines > ARCH_MAX_LINES) {
+      problems.push(`${ARCH_DOC}: doc-budget: ${lines} lines exceeds ${ARCH_MAX_LINES} line cap`);
+    }
+  }
   const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as ExplicitExempt[];
   const byKey = new Map<string, ExplicitExempt>();
   for (const e of exempt) {

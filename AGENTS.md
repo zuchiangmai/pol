@@ -37,24 +37,33 @@ apps/          载体，不放功能（zumind 0131）
   web/             设备页面的外壳
 packages/      插件包，@pol/<名>
   zu/              Zu 协议核心，主机和设备共用，无 ctx 键
-  host/            主机内核
-  device/          设备内核
-  boot/            启动器、装载器、隔间与门面
-  app-services/    「服务」：设备的服务表与变量库的设置页（boot 组）
-  bundle-*/        组合包：base、host、dev、device、page
+  boot/            启动器、装载器、隔间与门面、公共 HTTP/授权 helper
+  contract/        底座契约：源与 derive、投影单元、数据树、记录/城/市场/路由/服务说明
+  host/            主机内核与城的服务提供者
+  device/          设备内核（钥匙、记录、同步、文件、投影、城、时钟、服务表）
+  apps/            应用名册与跨设备选择同步（默认安装插件）
+  views/           插槽与应用模型之门 ctx.views（默认安装插件）
+  places/          多城切换与后台隔离同步（默认安装插件）
+  names/           城民显示名与头像（默认安装插件）
+  near/            同网发现与 iroh 加密直传（双边默认安装插件）
   garden/          居民在城里的空间：主机面管名字和额度，设备面画 /@名字 的个人页
-  pub/             公共数据的整理：在写给城的那些圈上跑 app-kit 的方法，整理出事实（缓存，不进日志；排序待定，zumind 0158）
-  app-kit/         工坊应用的写法：类型、记录 schema、界面部件、测试设备
-  ui/              设备的 React 层：dsh 的插槽注册表、渲染器、存储、标准钩子、语言（locale）、外壳的数据树页（pages、tree）；`.v02` 盒子的两张底样式（v02/）
-  client/          界面插件，一个插件一个包，@pol/<名>（照 dsh 的 packages/client/）：ui-kit 部件库、ui-theme、ui-layout（占 root）、ui-city，外壳的页 ui-identity、ui-desk、ui-notes
-market/        工坊里的应用的源码，@pol-market/<短名>；不随 pol 启动，工坊里直接能装（market/README.md）
+  upgrade/         V0.2 升级与记录接续
+  app-*/           核心插件：hall、log、passport、push、services、workshop
+  bundle-*/        组合包：base、host、dev、device、page
+  app-kit/         工坊应用工具库：类型、记录 schema、投影工具、测试设备
+  health-kit/      健康协议专用账号与后端工具库
+  locale/          语言插件、翻译包与权限/错误文案（无 React / dsh 依赖）
+  qr/              二维码生成、读图与扫码取景器
+  ui/              设备的 React 层：dsh 插槽注册表、渲染器、标准钩子与 `.v02` 底样式
+  client/          界面插件（一个插件一个包）：ui-kit、ui-theme、ui-layout、ui-city、ui-tree、ui-identity、ui-desk、ui-notes
+  page-testing/    页面外壳测试夹具
+  city-index/      按名字与网址查城的索引服务
   devdir/          开发用的 did:zu 目录
+market/        工坊里的应用的源码，@pol-market/<短名>；不随 pol 启动，工坊里直接能装（market/README.md）
 deploy/        各台机器的上线文件（deploy/<机器>/README.md）
 docs/          文档
 scripts/       检查脚本与生成器
 ```
-
-包数超过 12 个时，改成 `packages/<组>/<包>/`（现在 11 个）。
 
 ## 命令
 
@@ -67,6 +76,7 @@ npm run check:entrypoints  # 只经 profile 启动：拦住别的启动入口
 npm run check:ui        # 前端的质量标准：按 docs/前端质量标准.md 扫界面代码
 npm run check:market    # 每个工坊应用：打包，在 SES 隔间里求值，交出模型或画出第一页
 npm run check:deps      # 包的依赖：代码 import 的都写进 package.json、写了不用的 npm 包删掉、包之间不成环（--write 自动补写和删掉）
+npm run check:explicit  # 显式写法门禁：领域不直接 store.watch、as unknown 棘轮、插件导出形态、不写 globalThis、ARCHITECTURE.md 篇幅上限
 npm run check:commits   # 这条分支上还没进 origin/main 的提交，说明都是英文
 npm run build:market    # 打包到 market/dist/ 和页面的 /market/
 npm run build -w cordis # 改了 vendor/cordis 的源码以后重编
@@ -80,7 +90,8 @@ npm run pol -- --profile dev --dump   # 打印叠好的配置行和每行来自�
 - **本地优先**（zumind 0143）：数据权威在本人设备，主机是同步服务器。设备的必需行激活时不等网络（`apps/cli/test/offline.test.ts` 卡住）；新功能的测试里要有断网的一条；代码里写「for now」的临时做法，要写明由哪个决定或条件结束。
 - **注册即副作用**：每一项贡献都经 `ctx.effect()` 或 `ctx.on()`；注册表的 `register()`、`provide()`、`offer()` 返回撤销函数。
 - **界面可见即已记录**：界面上的状态都能从记录重建。新的持久状态要一种新的记录种类。
-- **插件，不改内核**：新行为挂在 ARCHITECTURE.md「新行为的归属位置」列的扩展点上。改内核的行为要同时改 ARCHITECTURE.md。
+- **数据到界面走统一投影路径**：日志（`ctx.store`）→ 投影注册表（`ctx.projections.register(unit)`）+ `derive()` → 模型门（`ctx.views.show`）→ 渲染器（`@pol/ui`）→ 纯 props 组件。领域插件交纯函数 `Unit`（用 `checkUnit` 验顺序无关性），动作只写记录；不新增 `store.watch`（`check:explicit` 棘轮守住，样板见 `market/bulletin`）。
+- **插件，不改内核**：新行为挂在 ARCHITECTURE.md 的 Extension seams 上。改内核的行为要同时改 ARCHITECTURE.md。
 - **seam 三角色一起设计**：定义、提供者、使用者缺一不算 seam。只有在角色各自演进时才拆包。
 - **在做决定的操作里判**：界面隐藏、包一层、监听器顺序都不算拦住；拒绝在执行的那个操作里判，测试经执行的路径证明拒绝。
 - **共享状态有主人**：挂在服务或实例上。不用模块级缓存、单例、全局 `WeakMap`、`globalThis`。
