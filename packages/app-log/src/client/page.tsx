@@ -139,10 +139,21 @@ export function LogPage(props: LogProps): ReactNode {
               <Chevron />
             </a>
           ) : null}
-          <button type="button" className={`home${at ? " lg-home" : ""}`} data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-          <h1>{t("签名记录", { $ctx: "页面标题：这台设备上全部已签名的记录" })}</h1>
+          {(() => {
+            const logTitle = t("签名记录", { $ctx: "页面标题：这台设备上全部已签名的记录" });
+            const fallbackHead = (
+              <>
+                <button type="button" className={`home${at ? " lg-home" : ""}`} data-home aria-label={t("返回桌面")}>
+                  <Chevron />
+                </button>
+                <h1>{logTitle}</h1>
+              </>
+            );
+            return (
+              props.renderFactorySlot("city.switcher", { title: logTitle, picture: { art: "stele" } }, { fallback: fallbackHead }) ??
+              fallbackHead
+            );
+          })()}
           <span className="lg-sum">{t("{n} 条", { n: all.length })}</span>
           <span className="grow" />
           <Actions {...props} />

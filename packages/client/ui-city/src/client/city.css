@@ -872,14 +872,21 @@
   padding: env(safe-area-inset-top, 0px) 0 16px;
 }
 
-/* ---- app switcher pill & popover in city.bar ---- */
+/* ---- app switcher pill & popover (city.bar & standalone city.switcher) ---- */
 .city-switch-wrap {
   position: relative;
   min-width: 0;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  flex: none;
+  font-family: var(--ui-font, system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif);
 }
-.v2bar .city-switch {
+.city-switch-wrap button {
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.city-switch-wrap .city-switch {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -897,34 +904,48 @@
     box-shadow 140ms ease,
     transform 100ms ease;
 }
-.v2bar .city-switch:hover {
+.city-switch-wrap .city-switch.compact {
+  padding: 4px 7px 4px 5px;
+  gap: 4px;
+}
+.city-switch-wrap .city-switch:hover {
   border-color: color-mix(in srgb, var(--ink) 22%, transparent);
   box-shadow: 0 2px 8px rgba(24, 34, 44, 0.09);
 }
-.v2bar .city-switch:active {
+.city-switch-wrap .city-switch:active {
   transform: scale(0.98);
 }
-.v2bar .city-switch .dot {
+.city-switch-wrap .dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  background: var(--c);
+  color: var(--l);
+}
+.city-switch-wrap .dot svg {
+  position: absolute;
+}
+.city-switch-wrap .city-switch .dot {
   width: 28px;
   height: 28px;
   border-radius: 8px;
 }
-.v2bar .city-switch .dot svg {
+.city-switch-wrap .city-switch .dot svg {
   inset: 2px;
   width: calc(100% - 4px);
   height: calc(100% - 4px);
 }
-.v2bar .city-switch-title {
+.city-switch-wrap .city-switch-title {
   margin: 0;
   min-width: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.v2bar .city-switch-chev {
+.city-switch-wrap .city-switch-chev {
   display: grid;
   place-items: center;
   width: 16px;
@@ -933,11 +954,11 @@
   flex: none;
   transition: transform 160ms ease;
 }
-.v2bar .city-switch-chev svg {
+.city-switch-wrap .city-switch-chev svg {
   width: 14px;
   height: 14px;
 }
-.v2bar .city-switch.open .city-switch-chev {
+.city-switch-wrap .city-switch.open .city-switch-chev {
   transform: rotate(180deg);
 }
 .city-switch-backdrop {
@@ -962,12 +983,13 @@
   flex-direction: column;
   gap: 8px;
 }
-.v2bar .city-switch-home {
+.city-switch-wrap .city-switch-home {
   width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
+  border: 0;
   border-radius: 11px;
   background: var(--ink);
   color: var(--bg);
@@ -978,14 +1000,14 @@
     opacity 140ms ease,
     transform 100ms ease;
 }
-.v2bar .city-switch-home:hover {
+.city-switch-wrap .city-switch-home:hover {
   opacity: 0.92;
 }
-.v2bar .city-switch-home:active {
+.city-switch-wrap .city-switch-home:active {
   transform: scale(0.985);
 }
-.v2bar .city-switch-home .city-sig,
-.v2bar .city-switch-home .city-sig svg {
+.city-switch-wrap .city-switch-home .city-sig,
+.city-switch-wrap .city-switch-home .city-sig svg {
   width: 24px;
   height: 24px;
   border-radius: 6px;
@@ -1017,7 +1039,7 @@
   max-height: min(320px, 55vh);
   overflow-y: auto;
 }
-.v2bar .city-switch-app {
+.city-switch-wrap .city-switch-app {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1034,26 +1056,26 @@
     background-color 120ms ease,
     border-color 120ms ease;
 }
-.v2bar .city-switch-app:hover {
+.city-switch-wrap .city-switch-app:hover {
   background: var(--soft);
   border-color: color-mix(in srgb, var(--ink) 20%, transparent);
 }
-.v2bar .city-switch-app.on {
+.city-switch-wrap .city-switch-app.on {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, var(--bg));
 }
-.v2bar .city-switch-app .dot {
+.city-switch-wrap .city-switch-app .dot {
   width: 24px;
   height: 24px;
   border-radius: 7px;
   flex: none;
 }
-.v2bar .city-switch-app .dot svg {
+.city-switch-wrap .city-switch-app .dot svg {
   inset: 2px;
   width: calc(100% - 4px);
   height: calc(100% - 4px);
 }
-.v2bar .city-switch-app > span:last-child {
+.city-switch-wrap .city-switch-app > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

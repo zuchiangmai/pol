@@ -18,7 +18,7 @@ import "./themes.css";
 import "./garden.css";
 
 export function GardenPage(props: GardenProps): ReactNode {
-  const { sub, t, go, toast, useDraft, useGarden, useCity, useFile, useKeyboard, leaveStroll } = props;
+  const { sub, t, go, toast, useDraft, useGarden, useCity, useFile, useKeyboard, leaveStroll, renderFactorySlot } = props;
   const face = props;
   const draft = useDraft((d) => d);
   const g = useGarden((x) => x);
@@ -55,7 +55,7 @@ export function GardenPage(props: GardenProps): ReactNode {
     });
   }, [face.templateWords, t]);
 
-  const env: Env = { face, g, draft, city: { did: city.did, name: city.name }, t, go, toast, ask, useFile, useKeyboard };
+  const env: Env = { face, g, draft, city: { did: city.did, name: city.name }, t, go, toast, ask, useFile, useKeyboard, renderFactorySlot };
 
   const openCard = (mode: "publish" | "share" | "static" = "publish"): void => {
     if (g.busy) return;

@@ -75,6 +75,7 @@ export function buildUpcomingSlots(
 
 export interface PostRailProps {
   readonly title: string;
+  readonly switcher?: ReactNode;
   readonly authorLabel: string;
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
@@ -141,12 +142,14 @@ export function PostRail(p: PostRailProps): ReactNode {
   return (
     <aside className={`ps-rail${p.collapsed ? " collapsed" : ""}${p.mobileOpen ? " mobile-open" : ""}`} aria-label={p.title}>
       <div className="ps-rail-top">
-        <span className="ps-brand">
-          <button type="button" className="ps-home-btn" data-home aria-label={p.t("返回桌面")}>
-            <Chevron />
-          </button>
-          <span>{p.title}</span>
-        </span>
+        {p.switcher ?? (
+          <span className="ps-brand">
+            <button type="button" className="ps-home-btn" data-home aria-label={p.t("返回桌面")}>
+              <Chevron />
+            </button>
+            <span>{p.title}</span>
+          </span>
+        )}
         <span className="ps-rail-icons">
           <button type="button" className="ps-ico-btn" aria-label={p.t("搜索草稿")} onClick={() => setSearchOpen((v) => !v)}>
             ⌕

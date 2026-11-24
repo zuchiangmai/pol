@@ -24,6 +24,8 @@ declare module "@pol/ui" {
      * the way to the city stands and opens the city's sheet.
      */
     "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
+    /** Standalone app switcher pill & popover for apps with their own custom header bar. */
+    "city.switcher": { scope: "root"; props: CitySwitcherProps; inject: CityMarkFace; locale: "pol-shell" };
     /** The line under a page's bar (ui-city): the device and the city filling in each other's records, or no way to the city. */
     "city.line": { scope: "root"; inject: CityMarkFace };
     /** The desktop's city button (ui-city): the city's mark and name, how the person stands there, the word; opens the city's sheet. */
@@ -205,6 +207,12 @@ export interface CityBarProps {
   readonly picture: BarPicture;
   /** False for a page that says its own name under the bar: the picture stands for the name, which is not said twice. */
   readonly named?: boolean;
+}
+
+/** What a custom-header app gives the factory city.switcher. */
+export interface CitySwitcherProps extends CityBarProps {
+  /** True in narrow side rails to show icon + chevron without title text. */
+  readonly compact?: boolean;
 }
 
 /** What the sheet's registration hands it (client/index.ts). */

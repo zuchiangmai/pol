@@ -122,10 +122,23 @@ export function EventsPage(props: EventsProps): ReactNode {
               <Raw>{CHEVRON}</Raw>
             </a>
           ) : null}
-          <button type="button" className={`home${one ? " ev-home" : ""}`} data-home aria-label={t("返回桌面")}>
-            <Raw>{CHEVRON}</Raw>
-          </button>
-          <h1 data-long={[...appName].length > 5 ? "" : undefined}>{appName}</h1>
+          {(() => {
+            const fallbackHead = (
+              <>
+                <button type="button" className={`home${one ? " ev-home" : ""}`} data-home aria-label={t("返回桌面")}>
+                  <Raw>{CHEVRON}</Raw>
+                </button>
+                <h1 data-long={[...appName].length > 5 ? "" : undefined}>{appName}</h1>
+              </>
+            );
+            return (
+              props.renderFactorySlot(
+                "city.switcher",
+                { title: appName, picture: { app: { icon: "p-theatre", color: "rose" } } },
+                { fallback: fallbackHead },
+              ) ?? fallbackHead
+            );
+          })()}
           {city ? (
             <span className="ev-city">
               <Raw>

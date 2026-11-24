@@ -144,4 +144,5 @@ export interface Env {
   readonly useFile: GardenProps["useFile"];
   /** How far the phone's keyboard pushes the bottom of what can be seen up. */
   readonly useKeyboard: GardenProps["useKeyboard"];
+  readonly renderFactorySlot?: GardenProps["renderFactorySlot"];
 }

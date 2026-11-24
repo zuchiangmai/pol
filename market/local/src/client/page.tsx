@@ -227,6 +227,7 @@ export function LocalPage({
   useMe,
   useApps,
   useName,
+  renderFactorySlot,
   go,
   toast,
   setCode,
@@ -309,8 +310,20 @@ export function LocalPage({
     <div className="frame">
       <div className="ld">
         <header className="ld-top">
-          <Home t={t} />
-          <h1 className="grow">{title}</h1>
+          {(() => {
+            const switcher = renderFactorySlot("city.switcher", { title, picture: { app: { icon: "p-lampas", color: "blue" } } });
+            return switcher ? (
+              <>
+                {switcher}
+                <span className="grow" />
+              </>
+            ) : (
+              <>
+                <Home t={t} />
+                <h1 className="grow">{title}</h1>
+              </>
+            );
+          })()}
           <input
             className="field ld-code"
             inputMode="numeric"

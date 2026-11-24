@@ -254,15 +254,26 @@ export function Hall({ env }: { readonly env: Env }): ReactNode {
   }, [exhibits, myExhibit, needle]);
 
   const gardenTitle = t("花园", { $ctx: "应用名：花园，一个人的网站" });
+  const fallbackHead = (
+    <>
+      <button type="button" className="gh-back" data-home="" aria-label={t("返回桌面")}>
+        <Back />
+      </button>
+      <h1 className="gh-title">{gardenTitle}</h1>
+    </>
+  );
 
   return (
     <div className="frame gh-shell">
       <header className="gh-top">
         <div className="gh-top-left">
-          <button type="button" className="gh-back" data-home="" aria-label={t("返回桌面")}>
-            <Back />
-          </button>
-          <h1 className="gh-title">{gardenTitle}</h1>
+          {(env.renderFactorySlot
+            ? env.renderFactorySlot(
+                "city.switcher",
+                { title: gardenTitle, picture: { app: { icon: "p-garden", color: "green" } } },
+                { fallback: fallbackHead },
+              )
+            : null) ?? fallbackHead}
           {g.read ? <span className="gh-count">{exhibits.length}</span> : null}
         </div>
         <div className="gh-top-right">

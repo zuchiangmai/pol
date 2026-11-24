@@ -271,7 +271,7 @@ const isBoot = (r: ClockEntry): r is ClockEntry & Boot => r.kind === "boot";
 const isProbe = (r: ClockEntry): r is ClockEntry & Probe => r.kind === "probe";
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, exportCsv, copy, clear, toast, t }: ClockProps): ReactNode {
+export function ClockPage({ useLog, useProbing, useApps, renderFactorySlot, probe, exportJson, exportCsv, copy, clear, toast, t }: ClockProps): ReactNode {
   const list = useLog((l) => l);
   const busy = useProbing((p) => p);
   // The app's name as the city calls it, as on its tile.
@@ -292,10 +292,23 @@ export function ClockPage({ useLog, useProbing, useApps, probe, exportJson, expo
     <div className="frame">
       <div className="ck">
         <header className="ck-head">
-          <button type="button" className="home" data-home aria-label={t("返回桌面")}>
-            <Chevron />
-          </button>
-          <h1>{title}</h1>
+          {(() => {
+            const fallbackHead = (
+              <>
+                <button type="button" className="home" data-home aria-label={t("返回桌面")}>
+                  <Chevron />
+                </button>
+                <h1>{title}</h1>
+              </>
+            );
+            return (
+              renderFactorySlot(
+                "city.switcher",
+                { title, picture: { app: { icon: "p-clepsydra", color: "teal" } } },
+                { fallback: fallbackHead },
+              ) ?? fallbackHead
+            );
+          })()}
           <span className="grow" />
           <button type="button" className="ck-probe" disabled={busy} onClick={test}>
             {busy ? t("正在测试…") : t("测试网络")}

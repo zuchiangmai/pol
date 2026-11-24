@@ -323,6 +323,12 @@ export function PostPage(props: PostPageProps): ReactNode {
 
       <PostRail
         title={appTitle}
+        switcher={props.renderFactorySlot("city.switcher", {
+          title: appTitle,
+          picture: { app: { icon: "a-quote", color: "blue" } },
+          named: false,
+          compact: collapsed,
+        })}
         authorLabel={authorLabel}
         collapsed={collapsed}
         mobileOpen={mobileOpen}

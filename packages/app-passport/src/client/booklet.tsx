@@ -111,6 +111,7 @@ const turnOn = (b: Book, openAt: number): void => {
 export function PassportPage({
   useBooklet,
   useWanted,
+  renderFactorySlot,
   words,
   code,
   claim,
@@ -346,9 +347,20 @@ export function PassportPage({
   return (
     <div className={`ppf${wide ? " pf-wide" : ""}`} ref={setFrame} style={wide ? ({ "--pf-W": `${pageW}px` } as CSSProperties) : undefined}>
       <header className="pf-hd">
-        <a className="pf-ic" href="/" aria-label={words.passport("返回桌面")}>
-          <Chevron />
-        </a>
+        {(() => {
+          const fallbackHead = (
+            <a className="pf-ic" href="/" aria-label={words.passport("返回桌面")}>
+              <Chevron />
+            </a>
+          );
+          return (
+            renderFactorySlot(
+              "city.switcher",
+              { title: words.passport("护照"), picture: { app: { icon: "p-passport", color: "blue" } }, named: false },
+              { fallback: fallbackHead },
+            ) ?? fallbackHead
+          );
+        })()}
         <button type="button" className="pf-ic" aria-label={words.passport("扫码")} onClick={openScan}>
           {SCAN}
         </button>
