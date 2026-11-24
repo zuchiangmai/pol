@@ -151,6 +151,11 @@ export interface Keys {
 
 /** The keys in IndexedDB where the page has it, else in memory for as long as the page is open. */
 export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB): Keys {
+  let lastUsed = 0;
+  const stamp = (): number => {
+    lastUsed = Math.max(Date.now(), lastUsed + 1);
+    return lastUsed;
+  };
   if (idb) {
     let migrated: Promise<void> | undefined;
     const ready = (): Promise<void> => {
@@ -195,7 +200,7 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
       },
       async save(held, activate = true) {
         await ready();
-        const now = Date.now();
+        const now = stamp();
         await withStore(idb, "readwrite", async (s) => {
           const before = await reqDone<unknown>(s.get(keyOf(held.did)));
           const prev = isHeld(before) ? before : undefined;
@@ -221,7 +226,7 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
         return withStore(idb, "readwrite", async (s) => {
           const before = await reqDone<unknown>(s.get(keyOf(did)));
           if (!isHeld(before)) return false;
-          s.put({ ...before, used: Date.now() }, keyOf(did));
+          s.put({ ...before, used: stamp() }, keyOf(did));
           s.put(did, CURRENT);
           return true;
         });
@@ -252,7 +257,7 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
     get: async (did) => accounts.get(did),
     list: async () => ordered([...accounts.values()], current),
     save: async (held, activate = true) => {
-      const now = Date.now();
+      const now = stamp();
       const prev = accounts.get(held.did);
       accounts.set(held.did, merged(prev, held, activate ? now : (prev?.used ?? now)));
       if (activate) current = held.did;
@@ -269,7 +274,7 @@ export function keysHere(idb: IDBFactory | undefined = typeof indexedDB === "und
     activate: async (did) => {
       const prev = accounts.get(did);
       if (!prev) return false;
-      accounts.set(did, { ...prev, used: Date.now() });
+      accounts.set(did, { ...prev, used: stamp() });
       current = did;
       return true;
     },

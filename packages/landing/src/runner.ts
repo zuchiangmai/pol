@@ -3,7 +3,7 @@
 
 import { SLOW_AFTER_MS, watchExit } from "./exit.ts";
 import { type BootDicts, createLandingLocale, type LandingLocale } from "./l10n.ts";
-import { isBrightColor, paletteFor, SEA, splashGroundFor } from "./palette.ts";
+import { isBrightColor, paletteFor, routeSegment, SEA, splashGroundFor } from "./palette.ts";
 import {
   buildScene,
   clamp,
@@ -72,8 +72,28 @@ function prefersReducedMotion(): boolean {
   return typeof globalThis.matchMedia === "function" && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Runs the solid-color splash used for direct app routes and /@name personal pages. */
-function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps): () => void {
+const QUIET_BOOT = "pol:quiet-boot";
+const IDENTITY_ROUTES = new Set(["new", "receive", "recover", "give", "link", "login"]);
+
+function takeQuietBoot(session: StorageLike | undefined): boolean {
+  if (!session) return false;
+  try {
+    if (session.getItem(QUIET_BOOT) !== "1") return false;
+    session.removeItem(QUIET_BOOT);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function surfaceColor(): string {
+  return typeof globalThis.matchMedia === "function" && globalThis.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "#0C1117"
+    : "#F7F6F2";
+}
+
+/** Runs the solid-color splash used for direct app routes, identity routes, quiet reloads, and /@name personal pages. */
+function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps, settleMs = 400): () => void {
   const { doc, locale, retry, onDispose } = deps;
   const root = doc.documentElement;
   el.replaceChildren();
@@ -115,7 +135,7 @@ function runQuiet(el: HTMLElement, color: string, deps: RunnerDeps): () => void 
     lastFrameAt = performance.now();
     const failed = isBootFailed(root);
     if (!deskAt && isPageReady(root)) deskAt = now;
-    const done = failed || (deskAt > 0 && now - deskAt > 400);
+    const done = failed || (deskAt > 0 && now - deskAt >= settleMs);
     startAt ||= now;
     if (!done && !told && now - startAt > SLOW_AFTER_MS) {
       told = true;
@@ -465,9 +485,13 @@ export function startLanding(options: LandingOptions = {}): () => void {
   };
 
   const loc = doc.defaultView?.location ?? globalThis.location;
+  const segment = loc ? routeSegment(loc.pathname, loc.hash) : "";
+  const quietBoot = takeQuietBoot(session);
   const ground = loc ? splashGroundFor(loc.pathname, loc.hash) : undefined;
   const deps: RunnerDeps = { doc, storage, locale, retry, visit, now, onDispose: cleanupHooks };
 
+  if (segment.startsWith("@") && ground) return runQuiet(host, ground, deps);
+  if (quietBoot || IDENTITY_ROUTES.has(segment)) return runQuiet(host, surfaceColor(), deps, 0);
   return ground ? runQuiet(host, ground, deps) : runDescent(host, false, deps);
 }
 

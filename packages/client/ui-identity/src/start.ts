@@ -31,6 +31,21 @@ const LEGACY_APPS_CITY = "pol.apps.";
 const LEGACY_PLACES = "pol.places";
 const CARRIED = "pol.apps.carried";
 
+/**
+ * One-shot sessionStorage flag read by `apps/web/index.html` and `apps/web/src/landing.ts`
+ * so an in-tab reload for account switch, sign-out, or onboarding skips the sky splash animation.
+ */
+export const QUIET_BOOT = "pol:quiet-boot";
+
+/** Marks the next same-tab reload to boot quietly without replaying the landing descent animation. */
+export function markQuietBoot(): void {
+  try {
+    globalThis.sessionStorage?.setItem(QUIET_BOOT, "1");
+  } catch {
+    // sessionStorage unavailable: the reload still works normally
+  }
+}
+
 /** The localStorage and IndexedDB names for `did`, or an ephemeral in-memory scope when signed out (`did === undefined`). */
 export function accountScope(did: string | undefined, city: string, otherCity: boolean): AccountScope {
   if (!did) {

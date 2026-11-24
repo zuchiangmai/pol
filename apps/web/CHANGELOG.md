@@ -6,6 +6,7 @@
 
 - 删除载体里的 `src/landing.ts`，`index.html` 与 `src/main.ts` 改为引入 `@pol/landing`（`@pol/landing/boot` 启动落地页、`setBootProgress` 回报启动进度），移除 `check-ui-exempt.json` 中 `landing.ts` 的两条豁免（zumind 0170）。
 - 开机的性能标记从 `sibian:boot` 改为 `pol:boot`；`shell-words.test.ts` 改听 `pol:l10n`、语言钉在 `pol.langs`（zumind 0170）。
+- 身份流程子页（`/new`、`/receive`、`/recover`、`/give`、`/link`、`/login`）与同标签页账户切换/退出重载（`pol:quiet-boot`）首帧直接铺与当前深浅主题一致的底色，跳过竹蜻蜓开屏动画并在页面就绪后立即淡出。
 
 ## 0.6.89 — 2026-11-24
 

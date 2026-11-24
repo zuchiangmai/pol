@@ -6,7 +6,7 @@
 import type { EntryProps, Source } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import type { AccountItem, Person } from "../model.ts";
 import type { NetHooks, Words } from "./page.tsx";
 import "./identity.css";
@@ -26,6 +26,7 @@ export interface MeFace {
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
 
 export function MeSheet({ usePerson, useAccounts, useOpen, useRegistration, switchAccount, signOut, close, words, t }: MeProps): ReactNode {
+  const cardRef = useRef<HTMLAnchorElement>(null);
   const open = useOpen((o) => o);
   const person = usePerson((p) => p);
   const accounts = useAccounts((list) => list);
@@ -42,8 +43,13 @@ export function MeSheet({ usePerson, useAccounts, useOpen, useRegistration, swit
       title={words.hall("身份")}
       closeLabel={t("关闭")}
       className="me-sheet"
+      onOpenAutoFocus={(e) => {
+        if (!cardRef.current) return;
+        e.preventDefault();
+        cardRef.current.focus();
+      }}
     >
-      <a className="me-sheet-card" href="/settings/hall/me" onClick={close}>
+      <a ref={cardRef} className="me-sheet-card" href="/settings/hall/me" onClick={close}>
         <Sigil value={did} size={56} />
         <span>
           <b>{name ?? `…${did.slice(-6)}`}</b>

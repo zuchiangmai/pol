@@ -36,7 +36,7 @@ import { type Giver, giver, type Receiver, receiver } from "./link.ts";
 import type { AccountItem, IdentityConfig, Person } from "./model.ts";
 import { type PersonModel, personModel } from "./person.ts";
 import { type RecoverModel, recoverModel } from "./recover.ts";
-import { purgeAccountStorage } from "./start.ts";
+import { markQuietBoot, purgeAccountStorage } from "./start.ts";
 import { VERSION } from "./version.ts";
 import { lendRecoveryKey, upgradeSteps } from "./wire.ts";
 
@@ -255,6 +255,7 @@ export class UiIdentityService extends Service {
   leave(): void {
     this.m.me.set(false);
     this.ctx.layout.go("/", { replace: true });
+    markQuietBoot();
     globalThis.location?.reload();
   }
 
@@ -267,6 +268,7 @@ export class UiIdentityService extends Service {
     this.ctx.layout.go(address, { replace: true });
     const active = this.person.person.getSnapshot()?.did;
     if (typeof indexedDB !== "undefined" && active !== this.m.bootDid) {
+      markQuietBoot();
       globalThis.location?.reload();
     }
   }

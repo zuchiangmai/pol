@@ -25,6 +25,8 @@ export type SheetProps = {
   dismissOutside?: boolean;
   /* 放不放右上角的关闭键（默认放）。正在做、不能关的时候传 false，免得按了没反应 */
   closable?: boolean;
+  /* 打开时由调用方决定焦点去哪（比如落在当前账户卡片上，不落到后面的操作按钮） */
+  onOpenAutoFocus?: (event: Event) => void;
 };
 
 export function Sheet({
@@ -40,6 +42,7 @@ export function Sheet({
   className,
   dismissOutside = true,
   closable = true,
+  onOpenAutoFocus,
 }: SheetProps) {
   /* 纸里的浮层（日期、钟点、时区……）挂进纸里，焦点才进得去（popover.tsx 的 PortalHost）：
      浮层和纸用的 Radix 不是同一份（radix-ui 里的 Dialog 自带一份 DismissableLayer、FocusScope），纸把焦点关在自己里面时不知道浮层也算 */
@@ -59,6 +62,7 @@ export function Sheet({
           onInteractOutside={(e) => {
             if (!dismissOutside) e.preventDefault();
           }}
+          onOpenAutoFocus={onOpenAutoFocus}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
           <Dialog.Title className="ui-sheet-title">{title}</Dialog.Title>
