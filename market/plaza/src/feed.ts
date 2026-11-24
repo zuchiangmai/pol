@@ -1,186 +1,161 @@
-// 广场's model: the city, its events that are on and the material each left
-// behind, read from the records on this device into one source (model.ts
-// Plaza), and the one thing a curator or a coordinator does: choose what is
-// presented. The app's compartment has no clock, no timer and no network;
-// the time is ctx.clock's, and what it decides on the wall is the page's.
-//
-// It reads when the app comes up, and again whenever records change here.
-// Only that first reading may ask the city's host for the city's chain
-// (ctx.city.refresh); a reading again reads this device alone
-// (ctx.city.settled): bringing it in line with the host is the sync service's
-// work. A part of the plaza that did not change keeps its reference, so a
-// component that picks it is not drawn again.
-//
-// Which bands are presented follows pol's rule (see index.ts): while no
-// plaza/show from someone in office counts, every band is; once one does,
-// only the shown ones are.
-//
-// Material is the archive's links and notes (arc/item) and its pictures and
-// documents (arc/file); a picture is named by its CID, for the page to show.
-// The note 录制 writes for a finished take (arc/item at tape-<take key>) is a
-// recording, with the take's length, as 档案馆 plays it: its text is the
-// recorder's words, not the viewer's.
+// 广场's model: folds the city's public events, visual frames, upcoming
+// schedule, and resident creators from local records into a single reference-
+// stable source (`Plaza`), with automatic updates as records sync in (including
+// Social Layer automatic intake via `sola/auto`). Curators and coordinators in
+// office can pin flagship events to the Hero Bento or hide events from Plaza.
 
 import {
   type AppContext,
   type Material as ArchiveItem,
   derive,
   type FileMaterial,
-  FileMaterials,
+  fileCid,
   type Happening,
-  Hidden,
   type Item,
-  Marks,
   type PAGE_SERVICES,
   type RecordType,
   ref,
-  type Take,
+  safeUrl,
+  type V02Links,
 } from "@pol/app-kit";
+import { compareCid } from "@pol/contract/projection";
 import type { CityView } from "@pol/device";
-import type { Band, Material, Plaza, PlazaEvent, PlazaModel, Pressed } from "./model.ts";
-import { plazaUnit } from "./units.ts";
+import type { ShowChoice } from "./index.ts";
+import type { Plaza, PlazaCity, PlazaEvent, PlazaModel, Pressed, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "./model.ts";
+import { type PlazaCard, plazaUnit, toResidentAvatar } from "./units.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number]>;
 
-/** At most this many bands, the latest first (V0.2's BAND_MAX). */
-export const BAND_MAX = 60;
-/** At most this many pieces held for one band; the count stays true (V0.2's MATS_MAX). */
-export const MATS_MAX = 24;
-/** How much of a note is held (V0.2's BODY_MAX). */
-export const BODY_MAX = 260;
-
-const ORDER = ["image", "file", "audio", "link", "text"];
-
-/** The first `max` characters of a text with its spaces folded, "…" when cut. */
-export const snip = (text: string, max: number): string => {
-  const chars = [...text.trim().replace(/\s+/g, " ")];
-  return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
-};
-
-/**
- * The archive's pictures and documents as the city's other pages see them: readArchive's rule for arc/item (the
- * shared kind reads arc/item only), applied to arc/file. What someone in office hid, what its author or a
- * coordinator in office put away, and what its author keeps to themselves are left out.
- */
-export async function readFiles(store: Ctx["store"], city: CityView): Promise<Item<FileMaterial>[]> {
-  const [files, hidden, marks] = await Promise.all([
-    FileMaterials.list(store, { to: city.did }),
-    Hidden.list(store, { to: city.did }),
-    Marks.list(store, { to: city.did }),
-  ]);
-  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
-  const coordinators = new Set(city.holders.coordinator);
-  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
-  const authors = new Map(files.map((f) => [ref(f.by, f.key), f.by]));
-  for (const mark of marks) {
-    if (mark.body.to === "open") continue;
-    if (authors.get(mark.key) === mark.by || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
-  }
-  return files.filter((f) => f.body.private !== true && !gone.has(ref(f.by, f.key)));
-}
+/** Maximum showcase events held in the snapshot. */
+export const EVENTS_MAX = 60;
+/** Maximum visual frames held per event. */
+export const PHOTOS_MAX = 16;
+/** Maximum featured resident cards held in the snapshot. */
+export const RESIDENTS_MAX = 8;
+/** Maximum length of a resident's one-line role summary. */
+export const ROLE_MAX = 44;
 
 const num = (v: number | undefined): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
-/**
- * How long each of 录制's takes runs, by the take's ref, as 档案馆 reads it (market/archive fold.ts tapesOf): to the
- * end of its last file (the first of each number), else from its start to its end.
- */
-export function takeLengths(takes: readonly Take[]): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const t of takes) {
-    const seen = new Set<number>();
-    let end = 0;
-    for (const p of t.body.parts ?? []) {
-      if (seen.has(p.n)) continue;
-      seen.add(p.n);
-      end = Math.max(end, p.t0 + p.dur);
-    }
-    out.set(ref(t.by, t.key), end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start));
-  }
-  return out;
+/** Normalizes legacy Zuzalu ChiangMai variants to the canonical `ZuChiangMai` brand name. */
+export function displayCityName(signedName: string | undefined, fallbackLabel: string): string {
+  const chosen = (signedName ?? fallbackLabel).trim();
+  if (/^zuzalu\s*chiang\s*mai$/i.test(chosen)) return "ZuChiangMai";
+  return chosen;
 }
 
-/** The recordings among the archive's notes: each note 录制 wrote for a take that is read, by the note's ref, with the take's length. */
-export function recordingsOf(
-  items: readonly Item<ArchiveItem>[],
-  lengths: ReadonlyMap<string, number>,
-  here: (ref: string) => string = (x) => x,
-): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const item of items) {
-    if (item.body.kind === "link" || !item.key.startsWith("tape-")) continue;
-    const length = lengths.get(here(ref(item.by, item.key.slice(5))));
-    if (length !== undefined) out.set(ref(item.by, item.key), length);
-  }
-  return out;
+/** First clean clause/line of a bio or direction, trimmed to `max` characters. */
+export function conciseRole(direction: string | undefined, bio: string): string {
+  const raw = (direction?.trim() || bio.trim()).split(/\r?\n/)[0]?.trim() ?? "";
+  if (!raw) return "";
+  const firstSentence = raw.split(/[。！？!?；;]/)[0]?.trim() || raw;
+  const chars = [...firstSentence.replace(/\s+/g, " ")];
+  return chars.length > ROLE_MAX ? `${chars.slice(0, ROLE_MAX).join("")}…` : chars.join("");
 }
 
-/** One event's material as the wall draws it: by kind, then newest first; identical links folded into one; 录制's notes as recordings. */
-export function materialsOf(
-  items: readonly Item<ArchiveItem>[],
-  files: readonly Item<FileMaterial>[] = [],
-  recordings: ReadonlyMap<string, number> = new Map(),
-): Material[] {
-  const out: Material[] = [];
-  const links = new Map<string, { n: number }>();
-  for (const f of files) {
-    const image = f.body.kind === "image";
-    const pic = image ? { cid: f.body.file.cid, type: f.body.file.type } : f.body.cover;
+/** Extracts clean visual frames for an event: archive photos, event coverFile / synced https cover, then doc covers. */
+export function photosOfEvent(event: Happening, files: readonly Item<FileMaterial>[]): ShowcasePhoto[] {
+  const out: ShowcasePhoto[] = [];
+  const seenCids = new Set<string>();
+  const seenUrls = new Set<string>();
+
+  const images = files
+    .filter((f) => f.body.event === event.ref && f.body.kind === "image" && f.body.file.cid !== "")
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+
+  for (const img of images) {
+    const cid = img.body.file.cid;
+    if (seenCids.has(cid)) continue;
+    seenCids.add(cid);
     out.push({
-      id: ref(f.by, f.key),
-      kind: image ? "image" : "file",
-      title: f.body.title,
-      body: "",
-      pic: pic?.cid ?? "",
-      picType: pic?.type ?? "",
-      w: num(image ? f.body.w : f.body.cover?.w),
-      h: num(image ? f.body.h : f.body.cover?.h),
-      dur: 0,
-      pages: num(f.body.pages),
-      site: "",
+      id: ref(img.by, img.key),
+      cid,
+      mime: img.body.file.type,
       url: "",
-      n: 1,
-      at: f.at,
+      w: num(img.body.w),
+      h: num(img.body.h),
     });
   }
-  for (const item of items) {
-    const id = ref(item.by, item.key);
-    const length = item.body.kind === "link" ? undefined : recordings.get(id);
-    const kind = item.body.kind === "link" ? "link" : length !== undefined ? "audio" : "text";
-    const title = item.body.title;
-    const pic = kind === "link" ? item.body.pic : undefined;
-    const m = {
-      id,
-      kind,
-      title,
-      body: kind === "text" ? snip(item.body.text || title, BODY_MAX) : "",
-      pic: pic?.cid ?? "",
-      picType: pic?.type ?? "",
-      w: num(pic?.w),
-      h: num(pic?.h),
-      dur: length ?? 0,
-      pages: 0,
-      site: kind === "link" ? (item.body.site ?? "") : "",
-      url: kind === "link" ? (item.body.url ?? "") : "",
-      n: 1,
-      at: item.at,
-    } satisfies Material;
-    if (kind === "link") {
-      // The same address and the same card are one (V0.2's): a card fetched for one and not the other stays apart.
-      const key = `${item.body.url ?? ""}\u0000${title}\u0000${m.pic}`;
-      const was = links.get(key);
-      if (was) {
-        was.n++;
-        continue;
-      }
-      links.set(key, m);
+
+  if (event.body.coverFile) {
+    const cid = fileCid(event.body.coverFile);
+    if (cid && !seenCids.has(cid)) {
+      seenCids.add(cid);
+      out.push({
+        id: `${event.ref}#cover`,
+        cid,
+        mime: event.body.coverFile.mime,
+        url: "",
+        w: 0,
+        h: 0,
+      });
     }
-    out.push(m);
   }
-  return out.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || b.at - a.at || (a.id < b.id ? -1 : 1));
+
+  if (event.body.image) {
+    const url = safeUrl(event.body.image);
+    if (url && !seenUrls.has(url)) {
+      seenUrls.add(url);
+      out.push({
+        id: `${event.ref}#image`,
+        cid: "",
+        mime: "",
+        url,
+        w: 0,
+        h: 0,
+      });
+    }
+  }
+
+  const docCovers = files
+    .filter((f) => f.body.event === event.ref && f.body.kind === "file" && f.body.cover !== undefined && f.body.cover.cid !== "")
+    .sort((a, b) => b.at - a.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
+
+  for (const doc of docCovers) {
+    const cover = doc.body.cover;
+    if (!cover || seenCids.has(cover.cid)) continue;
+    seenCids.add(cover.cid);
+    out.push({
+      id: ref(doc.by, doc.key),
+      cid: cover.cid,
+      mime: cover.type,
+      url: "",
+      w: num(cover.w),
+      h: num(cover.h),
+    });
+  }
+
+  return out.slice(0, PHOTOS_MAX);
 }
 
-/** An event as the plaza holds it. */
+export interface CurationState {
+  readonly shown: boolean;
+  readonly pinned: boolean;
+}
+
+/** Newest `plaza/show` per event key signed by someone currently in office (`curator` or `coordinator`). */
+export function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlySet<string>): Map<string, Item<ShowChoice>> {
+  const newest = new Map<string, Item<ShowChoice>>();
+  for (const s of shows) {
+    if (!offices.has(s.by)) continue;
+    const had = newest.get(s.key);
+    if (!had || s.at > had.at || (s.at === had.at && compareCid(s.cid, had.cid) > 0)) {
+      newest.set(s.key, s);
+    }
+  }
+  return newest;
+}
+
+/** Resolves curation state for one event; uncurated events default to `{ shown: true, pinned: false }`. */
+export function curationOf(choice: Item<ShowChoice> | undefined): CurationState {
+  if (!choice) return { shown: true, pinned: false };
+  const { on, pin } = choice.body;
+  // Legacy `{}` records (neither `on` nor `pin` set) were explicit curator selections: keep them shown and featured.
+  if (on === undefined && pin === undefined) return { shown: true, pinned: true };
+  const shown = on !== false;
+  return { shown, pinned: shown && pin === true };
+}
+
 const eventOf = (e: Happening): PlazaEvent => ({
   id: e.ref,
   title: e.body.title,
@@ -192,74 +167,135 @@ const eventOf = (e: Happening): PlazaEvent => ({
   href: `/events/${e.ref}`,
 });
 
-/**
- * The events on the city's calendar with material, one band each, latest start first. `shown` is the refs shown by
- * someone in office: once there is one, only those bands are presented; until then, all.
- */
-export function bandsOf(
+const isPublicEvent = (e: Happening): boolean => e.standing === "on" && e.body.scope !== "link";
+
+/** Approved public events with visual frames or archive items, ordered for showcase presentation. */
+export function eventsOf(
   calendar: readonly Happening[],
   archive: readonly Item<ArchiveItem>[],
   files: readonly Item<FileMaterial>[] = [],
-  recordings: ReadonlyMap<string, number> = new Map(),
-  shown: ReadonlyMap<string, unknown> = new Map(),
-): Band[] {
-  const byEvent = new Map<string, Item<ArchiveItem>[]>();
+  choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
+): ShowcaseEvent[] {
+  const itemCounts = new Map<string, number>();
   for (const item of archive) {
-    const of = item.body.event;
-    if (of !== undefined) byEvent.set(of, [...(byEvent.get(of) ?? []), item]);
+    const ev = item.body.event;
+    if (ev !== undefined) itemCounts.set(ev, (itemCounts.get(ev) ?? 0) + 1);
   }
-  const filesOf = new Map<string, Item<FileMaterial>[]>();
+  const fileCounts = new Map<string, number>();
   for (const f of files) {
-    const of = f.body.event;
-    if (of !== undefined) filesOf.set(of, [...(filesOf.get(of) ?? []), f]);
+    const ev = f.body.event;
+    if (ev !== undefined) fileCounts.set(ev, (fileCounts.get(ev) ?? 0) + 1);
   }
-  const out: Band[] = [];
+
+  const out: ShowcaseEvent[] = [];
   for (const e of calendar) {
-    if (e.standing !== "on") continue;
-    const mats = materialsOf(byEvent.get(e.ref) ?? [], filesOf.get(e.ref) ?? [], recordings);
-    if (mats.length === 0) continue;
-    out.push({ ...eventOf(e), count: mats.length, mats: mats.slice(0, MATS_MAX), shown: shown.size === 0 || shown.has(e.ref) });
+    if (!isPublicEvent(e)) continue;
+    const photos = photosOfEvent(e, files);
+    const count = (itemCounts.get(e.ref) ?? 0) + (fileCounts.get(e.ref) ?? 0);
+    if (photos.length === 0 && count === 0) continue;
+    const { shown, pinned } = curationOf(choices.get(e.ref));
+    const people = Math.max(e.seen.length, e.joined.length);
+    out.push({
+      ...eventOf(e),
+      photos,
+      count,
+      people,
+      pinned,
+      shown,
+    });
   }
-  return out.sort((a, b) => b.start - a.start || (a.id < b.id ? -1 : 1)).slice(0, BAND_MAX);
+
+  return out
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      const aVis = a.photos.length > 0 ? 1 : 0;
+      const bVis = b.photos.length > 0 ? 1 : 0;
+      if (aVis !== bVis) return bVis - aVis;
+      return b.start - a.start || (a.id < b.id ? -1 : 1);
+    })
+    .slice(0, EVENTS_MAX);
 }
 
-/** The events on the calendar that are on and had not ended at `now`, soonest first. */
+/** Approved public events that had not ended at `now`, soonest first. */
 export function comingOf(calendar: readonly Happening[], now: number): PlazaEvent[] {
   return calendar
-    .filter((e) => e.standing === "on" && e.body.end >= now)
+    .filter((e) => isPublicEvent(e) && e.body.end >= now)
     .map(eventOf)
     .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
 }
 
-const EMPTY: Plaza = { city: null, coming: [], bands: [], mine: false };
+/** Resident scholars, builders, and creators with published personal cards in the city. */
+export function residentsOf(
+  cards: readonly Item<PlazaCard>[],
+  names: ReadonlyMap<string, string>,
+  links: V02Links,
+  city: CityView,
+): ShowcaseResident[] {
+  const residentSet = new Set(city.residents);
+  const byDid = new Map<string, ShowcaseResident>();
+
+  for (const c of [...cards].sort((a, b) => b.at - a.at)) {
+    const did = links.did(c.by);
+    if (byDid.has(did)) continue;
+    const isResident = residentSet.has(did) || c.archived === true;
+    if (!isResident) continue;
+    const name = c.body.name.trim();
+    if (!name) continue;
+    const handle = names.get(did);
+    const avatar = toResidentAvatar(c.body.avatar);
+    byDid.set(did, {
+      did,
+      name,
+      role: conciseRole(c.body.direction, c.body.bio),
+      href: handle ? `/@${handle}` : "",
+      ...(avatar ? { avatar } : {}),
+      at: c.at,
+    });
+  }
+
+  return [...byDid.values()]
+    .sort((a, b) => {
+      const aRich = (a.role ? 2 : 0) + (a.href ? 1 : 0);
+      const bRich = (b.role ? 2 : 0) + (b.href ? 1 : 0);
+      if (aRich !== bRich) return bRich - aRich;
+      return b.at - a.at || (a.did < b.did ? -1 : 1);
+    })
+    .slice(0, RESIDENTS_MAX);
+}
+
+const EMPTY: Plaza = { city: null, coming: [], events: [], residents: [], mine: false };
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** `next`, with each part that reads the same as in `was` kept as `was` had it, each band too; `was` itself when nothing changed. */
+/** Preserves reference identity for every unchanged part and item of `Plaza`. */
 export function kept(was: Plaza, next: Plaza): Plaza {
   const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-  const old = new Map(was.bands.map((b) => [b.id, b]));
-  const bands = next.bands.map((b) => {
-    const had = old.get(b.id);
-    return had !== undefined && same(had, b) ? had : b;
+  const oldEvents = new Map(was.events.map((e) => [e.id, e]));
+  const events = next.events.map((e) => {
+    const had = oldEvents.get(e.id);
+    return had !== undefined && same(had, e) ? had : e;
+  });
+  const oldRes = new Map(was.residents.map((r) => [r.did, r]));
+  const residents = next.residents.map((r) => {
+    const had = oldRes.get(r.did);
+    return had !== undefined && same(had, r) ? had : r;
   });
   const plaza: Plaza = {
     city: keep(was.city, next.city),
     coming: keep(was.coming, next.coming),
-    bands: bands.length === was.bands.length && bands.every((b, i) => b === was.bands[i]) ? was.bands : bands,
+    events: events.length === was.events.length && events.every((e, i) => e === was.events[i]) ? was.events : events,
+    residents: residents.length === was.residents.length && residents.every((r, i) => r === was.residents[i]) ? was.residents : residents,
     mine: next.mine,
   };
   return (Object.keys(plaza) as (keyof Plaza)[]).every((k) => plaza[k] === was[k]) ? was : plaza;
 }
 
-export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaModel {
+export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(plazaUnit(cityDid, Shows));
-  // Ask the host for the city's governance chain once on open; afterwards ctx.city.source updates from store/batch.
   void ctx.city.refresh().catch(() => undefined);
 
-  /** The refs shown by someone in office, with who showed each, as last derived. */
-  let shown: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+  let choices: ReadonlyMap<string, Item<ShowChoice>> = new Map();
   let offices: ReadonlySet<string> = new Set();
   let last: Plaza = EMPTY;
 
@@ -268,53 +304,52 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<object>): PlazaModel {
     const calendar = data.calendar(city);
     const archive = data.archive(city);
     const files = data.files(city);
-    const lengths = takeLengths(data.takes);
-    const recordings = recordingsOf(archive, lengths, data.here);
     offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
-    const by = new Map<string, Set<string>>();
-    for (const show of data.shows) {
-      if (!offices.has(show.by)) continue;
-      by.set(show.key, new Set([...(by.get(show.key) ?? []), show.by]));
-    }
-    shown = by;
+    const activeChoices = choicesOf(data.shows, offices);
+    choices = activeChoices;
+
+    const publicEvents = calendar.filter(isPublicEvent);
+    const residents = residentsOf(data.cards, data.names, data.links, city);
+    const citySummary: PlazaCity = {
+      id: city.did,
+      name: displayCityName(data.cityName, city.label),
+      count: city.residents.length,
+      eventsTotal: publicEvents.length,
+      worksTotal: archive.length + files.length + residents.length,
+    };
+
     const next: Plaza = {
-      city: { id: city.did, name: city.label, count: city.residents.length },
+      city: citySummary,
       coming: comingOf(calendar, ctx.clock.now()),
-      bands: bandsOf(calendar, archive, files, recordings, by),
+      events: eventsOf(calendar, archive, files, activeChoices),
+      residents,
       mine: city.me !== undefined && offices.has(city.me),
     };
     last = kept(last, next);
     return last;
   });
 
+  async function writeChoice(id: string, patch: { readonly on?: boolean; readonly pin?: boolean }): Promise<boolean> {
+    await slice.settled();
+    plaza.getSnapshot();
+    const me = ctx.city.source.getSnapshot().me;
+    if (me === undefined || !offices.has(me)) return false;
+    const to = ctx.city.source.getSnapshot().did;
+    const prev = curationOf(choices.get(id));
+    const on = patch.on ?? prev.shown;
+    const pin = on ? (patch.pin ?? prev.pinned) : false;
+    await Shows.put(ctx.store, { key: id, to, body: { on, pin } });
+    await slice.settled();
+    return true;
+  }
+
   return {
     sources: { plaza },
-    async show(id, on) {
-      await slice.settled();
-      plaza.getSnapshot();
-      const me = ctx.city.source.getSnapshot().me;
-      if (me === undefined || !offices.has(me)) return false;
-      const to = ctx.city.source.getSnapshot().did;
-      if (on) {
-        if (shown.has(id)) return true;
-        await Shows.put(ctx.store, { key: id, to, body: {} });
-      } else if (shown.size === 0) {
-        // Nothing chosen yet, so every band is presented: leaving one out is choosing all the others.
-        const others = plaza
-          .getSnapshot()
-          .bands.map((b) => b.id)
-          .filter((other) => other !== id);
-        if (others.length === 0) return false;
-        for (const other of others) await Shows.put(ctx.store, { key: other, to, body: {} });
-      } else {
-        const signers = shown.get(id);
-        if (signers === undefined) return true;
-        // A show is taken back by removing it, and only its signer can: one shown by someone else stays.
-        if ([...signers].some((other) => other !== me)) return false;
-        await Shows.remove(ctx.store, { key: id, to });
-      }
-      await slice.settled();
-      return true;
+    show(id, on) {
+      return writeChoice(id, { on });
+    },
+    pin(id, on) {
+      return writeChoice(id, { on: true, pin: on });
     },
   };
 }

@@ -1,9 +1,11 @@
-// Pure projection unit for 广场 (plaza): folds ev/*, arc/*, tape/take, plaza/show,
-// sola/auto, and city V0.2 readings into an order-invariant record slice.
+// Pure projection unit for 广场 (plaza): folds ev/*, arc/*, site/card,
+// garden/name, pol/city, plaza/show, sola/auto, and city V0.2 readings into an
+// order-invariant record slice.
 
 import {
   archiveFilesFromHeld,
   archiveFromHeld,
+  blobSchema,
   type CityView,
   calendarFromHeld,
   EMPTY_PATHS,
@@ -11,66 +13,155 @@ import {
   type FileMaterial,
   type Happening,
   type HeldRecord,
+  type Infer,
   type Item,
   latest,
   type Material,
+  Names,
   type Paths,
   parseHeld,
   type RecordType,
-  type Take,
-  Takes,
+  record,
+  type Schema,
+  s,
   type Unit,
+  type V02Links,
   v02FromHeld,
 } from "@pol/app-kit";
+import type { ShowChoice } from "./index.ts";
+import type { ResidentAvatar } from "./model.ts";
+
+export const CITY_CARD_TYPE = "pol/city";
+export const CITY_CARD_KEY = "card";
+
+const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+
+const AvatarField: Schema<ResidentAvatar> = {
+  is: (x): x is ResidentAvatar => {
+    if (!isObj(x)) return false;
+    if (x.kind === "art") return typeof x.style === "string" && typeof x.seed === "string";
+    if (x.kind === "file") return typeof x.cid === "string" && typeof x.mime === "string";
+    return false;
+  },
+};
+
+/** Raw avatar union stored in `site/card` (`{ style, seed }` or `{ file: { hash, mime, size, blob? } }`). */
+type CardAvatarRaw =
+  | { readonly style: string; readonly seed: string }
+  | { readonly file: { readonly hash: string; readonly mime: string; readonly size: number; readonly blob?: unknown } };
+
+const CardAvatarSchema: Schema<CardAvatarRaw> = {
+  is: (x): x is CardAvatarRaw => {
+    if (!isObj(x)) return false;
+    if (typeof x.style === "string" && typeof x.seed === "string") return /^[A-Za-z0-9]{1,32}$/.test(x.seed);
+    const f = x.file;
+    return (
+      isObj(f) &&
+      typeof f.hash === "string" &&
+      typeof f.mime === "string" &&
+      typeof f.size === "number" &&
+      (f.blob === undefined || blobSchema.is(f.blob))
+    );
+  },
+};
+
+const PlazaCardBody = s.object({
+  name: s.text(40),
+  bio: s.string(400),
+  direction: s.optional(s.string(200)),
+  avatar: s.optional(CardAvatarSchema),
+});
+export type PlazaCard = Infer<typeof PlazaCardBody>;
+export const PlazaCards = record("site/card", PlazaCardBody);
+
+export function toResidentAvatar(raw: CardAvatarRaw | undefined): ResidentAvatar | undefined {
+  if (!raw) return undefined;
+  if ("style" in raw) return { kind: "art", style: raw.style, seed: raw.seed };
+  const resolved: ResidentAvatar = { kind: "file", cid: raw.file.hash, mime: raw.file.mime };
+  return AvatarField.is(resolved) ? resolved : undefined;
+}
 
 export interface PlazaSlice {
+  readonly cityName: string | undefined;
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView) => readonly Item<Material>[];
   readonly files: (city: CityView) => readonly Item<FileMaterial>[];
-  readonly shows: readonly Item<object>[];
-  readonly takes: readonly Take[];
-  readonly here: (ref: string) => string;
+  readonly shows: readonly Item<ShowChoice>[];
+  readonly cards: readonly Item<PlazaCard>[];
+  readonly names: ReadonlyMap<string, string>;
+  readonly links: V02Links;
 }
 
-const RELEVANT = new Set(["plaza/show", "sola/auto", "v02/link", "tape/take"]);
+const RELEVANT = new Set(["plaza/show", "sola/auto", "v02/link", "site/card", "garden/name", CITY_CARD_TYPE]);
 
 function isRelevant(type: string): boolean {
   return RELEVANT.has(type) || type.startsWith("ev/") || type.startsWith("arc/");
 }
 
 /** Pure order-invariant fold unit for plaza's city records. */
-export function plazaUnit(city: string, Shows: RecordType<object>): Unit<Paths<HeldRecord>, PlazaSlice> {
+export function plazaUnit(city: string, Shows: RecordType<ShowChoice>): Unit<Paths<HeldRecord>, PlazaSlice> {
   return {
     key: "plaza.records",
     reads: [
       { to: city, type: "ev/*" },
       { to: city, type: "arc/*" },
-      { to: city, type: "tape/take" },
       { to: city, type: "plaza/show" },
       { to: city, type: "sola/auto" },
+      { to: city, type: "site/card" },
+      { to: city, type: "garden/name" },
+      { to: city, by: city, type: CITY_CARD_TYPE },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "arc/item" },
-      { to: city, by: city, type: "tape/take" },
+      { to: city, by: city, type: "site/card" },
+      { to: city, by: city, type: "garden/name" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
-    apply(state, record) {
-      if (record.header.to !== city || !isRelevant(record.header.type)) return state;
-      return latest(state, record, (r) => r);
+    apply(state, rec) {
+      if (rec.header.to !== city || !isRelevant(rec.header.type)) return state;
+      return latest(state, rec, (r) => r);
     },
     view(state): PlazaSlice {
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);
       const shows = parseHeld(all, Shows, city);
-      const takes = v02.with(Takes, parseHeld(all, Takes, city));
+      const cards = v02
+        .with(
+          PlazaCards,
+          parseHeld(all, PlazaCards, city).filter((c) => c.key === "card"),
+        )
+        .filter((c) => c.key === "card");
+
+      const names = new Map<string, string>();
+      const namedAt = new Map<string, number>();
+      for (const n of v02.with(Names, parseHeld(all, Names, city))) {
+        const did = v02.links.did(n.by);
+        const had = namedAt.get(did);
+        if (had !== undefined && had >= n.at) continue;
+        namedAt.set(did, n.at);
+        names.set(did, n.key);
+      }
+      for (const c of cards) {
+        const did = v02.links.did(c.by);
+        if (!names.has(did) && /^did:v02:[0-9a-f]{64}$/.test(did)) {
+          names.set(did, did.slice(8, 24));
+        }
+      }
+
+      const cityRec = all.find((r) => r.header.by === city && r.header.type === CITY_CARD_TYPE && r.header.key === CITY_CARD_KEY);
+      const rawCityName = cityRec?.body?.name;
+      const cityName = typeof rawCityName === "string" && rawCityName.trim() !== "" ? rawCityName.trim() : undefined;
+
       return {
+        cityName,
         calendar: (view) => calendarFromHeld(all, view, v02),
         archive: (view) => archiveFromHeld(all, view, v02),
         files: (view) => archiveFilesFromHeld(all, view),
         shows,
-        takes,
-        here: (x) => v02.here(x),
+        cards,
+        names,
+        links: v02.links,
       };
     },
   };

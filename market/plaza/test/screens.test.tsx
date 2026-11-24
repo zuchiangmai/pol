@@ -1,10 +1,6 @@
 // @vitest-environment happy-dom
 //
-// 广场's page draws each screen as kept in screens/, under the made-up data in
-// screens/data.ts given as sources, the minute at data.NOW: the same HTML
-// V0.2's wall drew before the page was rewritten after DeepSeek Harness, in
-// the form screens/html.ts says. A change to how a screen looks shows here,
-// and its kept HTML is changed with it, on purpose.
+// Snapshot tests for every screen state of 广场's Live Showcase (`screens/*.html`).
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,25 +32,21 @@ afterEach(() => {
 });
 
 interface Shape {
-  /** How wide the page is. */
   readonly width?: number;
   readonly city?: boolean;
-  /** Whether the city's chain has been read once. */
   readonly ready?: boolean;
   readonly empty?: boolean;
-  /** A curator or a coordinator: they choose what is presented. */
   readonly mine?: boolean;
-  /** A coordinator: they also have the city's residents. */
   readonly coordinator?: boolean;
   readonly sub?: string;
 }
 
-/** The plaza as the model would hand it over, read at data.NOW. */
 function plazaOf({ city = true, empty = false, mine = false }: Shape): Plaza {
   return {
     city: city ? data.CITY : null,
     coming: empty ? [] : data.COMING.filter((e) => e.end >= data.NOW),
-    bands: empty ? [] : data.BANDS,
+    events: empty ? [] : data.EVENTS,
+    residents: empty ? [] : data.RESIDENTS,
     mine,
   };
 }
@@ -79,6 +71,7 @@ async function screen(shape: Shape): Promise<string> {
         usePlaza={hookOf(plazaOf(shape))}
         useNow={hookOf(data.NOW)}
         show={async () => true}
+        pin={async () => true}
         onEscape={() => () => {}}
         t={domain("plaza")}
       />,
@@ -93,7 +86,6 @@ async function screen(shape: Shape): Promise<string> {
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   wide: () => screen({}),
   phone: () => screen({ width: data.PHONE }),
-  unmeasured: () => screen({ width: 0 }),
   curator: () => screen({ mine: true }),
   coordinator: () => screen({ mine: true, coordinator: true }),
   pick: () => screen({ mine: true, sub: "pick" }),

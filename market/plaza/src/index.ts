@@ -1,20 +1,14 @@
-// 广场: what the city's events left behind. Each event that is on and has
-// material is a band of the archive's pieces that name it.
+// 广场: the city's live showcase of flagship moments, active events, and
+// resident creators. Everyone reads; events and visuals update automatically
+// from local/synced records (including Social Layer automatic intake), while
+// curators and coordinators in office may pin flagship events to the Hero
+// Bento or hide specific events via `plaza/show`.
 //
 //   plaza/show  by a curator or coordinator, to the city; key: the event's
-//               ref; body {}. Removing it un-shows the event.
-//
-// It reads ev/* and arc/* through the shared kinds and signs only plaza/show.
-// Offices are judged where records are read: a plaza/show counts only from
-// someone in office now. While none counts, every event with material is
-// presented; once one does, only the shown events are. Curators and
-// coordinators also see what is not presented, and choose.
-//
-// This is the app's object layer, run in its compartment: it reads and writes
-// the records and hands the page its model (model.ts, feed.ts). What the
-// page draws is the app's interface plugin (client/), which came with pol.
+//               ref; body { on?: boolean, pin?: boolean }. Legacy `{}` records
+//               count as pinned & shown (`on: true, pin: true`).
 
-import { type AppContext, type Grants, PAGE_SERVICES, record, s } from "@pol/app-kit";
+import { type AppContext, type Grants, type Infer, PAGE_SERVICES, record, s } from "@pol/app-kit";
 import { plazaOf } from "./feed.ts";
 
 export { types } from "./types.ts";
@@ -23,7 +17,13 @@ export const name = "plaza";
 export const inject = PAGE_SERVICES;
 export const grants: Grants = { keys: { types: ["plaza/show"] } };
 
-export const Shows = record("plaza/show", s.object({}));
+const ShowBody = s.object({
+  on: s.optional(s.boolean()),
+  pin: s.optional(s.boolean()),
+});
+export type ShowChoice = Infer<typeof ShowBody>;
+
+export const Shows = record("plaza/show", ShowBody);
 
 export function apply(ctx: AppContext<(typeof PAGE_SERVICES)[number]>): void {
   ctx.views.show("plaza", plazaOf(ctx, Shows));

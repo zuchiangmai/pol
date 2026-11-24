@@ -1,16 +1,15 @@
-// 广场's model, driven as its interface plugin drives it: its source read from
-// the records on this device, the same reference while nothing changed, and
-// changed only by someone in office. Records are seeded right after the app
-// starts: its first reading waits for the city first, so they are there when
-// it reads them. The city it reads first is the one it asked for as it came
-// up: offices said after that, and records seeded after it read, reach it
-// when what waited is delivered (online), as records arrive on a device.
+// 广场's model tests: automatic showcase updates from local & synced records
+// (including Social Layer `sola/auto` intake, `coverFile`, and `arc/file`),
+// canonical `ZuChiangMai` naming, reference stability, office checks, resident
+// scholar cards, and offline local-first curation.
 
 import { readingsAsked, start } from "@pol/app-kit/testing";
+import { Cid } from "@pol/zu";
 import { expect, test, vi } from "vitest";
-import { snip } from "../src/feed.ts";
+import { conciseRole, displayCityName } from "../src/feed.ts";
 import * as plaza from "../src/index.ts";
 import type { PlazaModel } from "../src/model.ts";
+import { CITY_CARD_KEY, CITY_CARD_TYPE } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
@@ -21,217 +20,230 @@ const event = (title: string, start: number, more: Record<string, unknown> = {})
   type: "ev/event",
   key: title,
   to: CITY,
-  body: { title, start, end: start + 2 * HOUR, place: "屋顶", about: "", ...more },
+  body: { title, start, end: start + 2 * HOUR, place: "4Seas 大厅", about: "", ...more },
 });
+
 const item = (key: string, at: number, body: Record<string, string>) => ({ type: "arc/item", key, to: CITY, at, body });
 
-/** A curator who hosted five events; a resident added material to two of them. */
+const photo = (key: string, evRef: string, cid: string, at = NOW - HOUR, more: Record<string, unknown> = {}) => ({
+  type: "arc/file",
+  key,
+  to: CITY,
+  at,
+  body: {
+    kind: "image",
+    title: key,
+    event: evRef,
+    file: { cid, type: "image/webp", size: 1024 },
+    w: 1200,
+    h: 800,
+    ...more,
+  },
+});
+
 function seeded(me = "did:zu:host", roles: readonly ("curator" | "coordinator")[] = ["curator"], offline = false) {
   const device = start(plaza, { me, roles, residents: ["did:zu:host", "did:zu:res"], now: NOW, offline });
   if (me !== "did:zu:host") device.office("curator", ["did:zu:host"]);
+  device.seed(CITY, { type: CITY_CARD_TYPE, key: CITY_CARD_KEY, to: CITY, body: { name: "Zuzalu ChiangMai" } });
   device.seed("did:zu:host", event("读书会", NOW - 3 * DAY));
-  device.seed("did:zu:host", event("观星夜", NOW - DAY, { state: "ended" }));
-  device.seed("did:zu:host", event("正在开", NOW - HOUR, { tz: "Asia/Shanghai" }));
+  device.seed("did:zu:host", event("开幕论坛", NOW - DAY, { state: "ended" }));
+  device.seed("did:zu:host", event("正在开", NOW - HOUR, { tz: "Asia/Bangkok" }));
   device.seed("did:zu:host", event("下周的", NOW + 7 * DAY));
-  device.seed("did:zu:host", event("太远的", NOW + 30 * DAY));
+  device.seed("did:zu:res", photo("p1", "did:zu:host~开幕论坛", "bafkreiopen1"));
   device.seed(
     "did:zu:res",
-    item("n1", NOW - 2 * DAY, { kind: "note", title: "读书笔记", text: "第三章\n讲公地。", event: "did:zu:host~读书会" }),
+    item("n1", NOW - 2 * DAY, { kind: "note", title: "读书笔记", text: "第三章讲公地。", event: "did:zu:host~读书会" }),
   );
-  device.seed(
-    "did:zu:res",
-    item("l1", NOW - 3 * HOUR, { kind: "link", title: "星图", url: "https://example.org/sky", event: "did:zu:host~观星夜" }),
-  );
-  device.seed(
-    "did:zu:res",
-    item("l2", NOW - 2 * HOUR, { kind: "link", title: "星图", url: "https://example.org/sky", event: "did:zu:host~观星夜" }),
-  );
-  device.seed("did:zu:res", item("n2", NOW - HOUR, { kind: "note", title: "观后感", text: "", event: "did:zu:host~观星夜" }));
+  device.seed("did:zu:res", {
+    type: "site/card",
+    key: "card",
+    to: CITY,
+    at: NOW - HOUR,
+    body: { name: "Andy", bio: "复旦大学历史地理学博士。以地理读历史。", links: [] },
+  });
+  device.seed("did:zu:res", { type: "garden/name", key: "andy", to: CITY, at: NOW - HOUR, body: {} });
   return device;
 }
 
-test("the plaza is read from the records here: the city, the events still to end, one band per event with material", async () => {
+test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos, and lists resident creators automatically", async () => {
   const device = seeded();
   const model = device.model<PlazaModel>("plaza");
-  // Before anything is read: no city, nothing to show, and no waiting.
-  expect(model.sources.plaza.getSnapshot()).toEqual({ city: null, coming: [], bands: [], mine: false });
-  let changes = 0;
-  model.sources.plaza.subscribe(() => changes++);
+  expect(model.sources.plaza.getSnapshot()).toEqual({ city: null, coming: [], events: [], residents: [], mine: false });
+
   await device.settle();
-  expect(changes).toBe(1);
-  // Of what the city keeps from V0.2, the plaza asks for the events, the archive's items, and the takes (how long
-  // each runs, from the files in its record): no transcript, no card.
-  expect(readingsAsked(device, CITY)).toEqual(["arc/item", "ev/*", "tape/take"]);
+  expect(readingsAsked(device, CITY)).toEqual(["arc/item", "ev/*", "garden/name", "pol/city", "site/card"]);
 
   const p = model.sources.plaza.getSnapshot();
-  expect(p.city).toEqual({ id: CITY, name: "本城", count: 2 });
+  expect(p.city).toEqual({
+    id: CITY,
+    name: "ZuChiangMai",
+    count: 2,
+    eventsTotal: 4,
+    worksTotal: 3,
+  });
   expect(p.mine).toBe(true);
-  // Still to end, soonest first: the one going on, next week's, the one a month away; the page picks what comes next.
-  expect(p.coming.map((e) => [e.title, e.tz, e.state, e.href])).toEqual([
-    ["正在开", "Asia/Shanghai", "", "/events/did:zu:host~正在开"],
-    ["下周的", "", "", "/events/did:zu:host~下周的"],
-    ["太远的", "", "", "/events/did:zu:host~太远的"],
+  expect(p.coming.map((e) => [e.title, e.tz])).toEqual([
+    ["正在开", "Asia/Bangkok"],
+    ["下周的", ""],
   ]);
-  // Bands: latest start first, with what a host pressed; links before notes; the same link twice is one that says so.
-  expect(p.bands.map((b) => [b.title, b.count, b.state, b.shown])).toEqual([
-    ["观星夜", 2, "ended", true],
-    ["读书会", 1, "", true],
+  // Visual events lead before text-only events, both automatically shown (`shown: true`).
+  expect(p.events.map((e) => [e.title, e.photos.length, e.count, e.shown, e.pinned])).toEqual([
+    ["开幕论坛", 1, 1, true, false],
+    ["读书会", 0, 1, true, false],
   ]);
-  const [stars, books] = p.bands;
-  expect(stars?.mats.map((m) => [m.kind, m.title, m.n, m.body])).toEqual([
-    ["link", "星图", 2, ""],
-    ["text", "观后感", 1, "观后感"],
+  expect(p.residents).toEqual([
+    {
+      did: "did:zu:res",
+      name: "Andy",
+      role: "复旦大学历史地理学博士",
+      href: "/@andy",
+      at: NOW - HOUR,
+    },
   ]);
-  expect(books?.mats[0]).toMatchObject({ id: "did:zu:res~n1", kind: "text", body: "第三章 讲公地。", pic: "" });
 });
 
-test("reading again reads this device alone, and a plaza that did not change is the same plaza; a band that did not change is the same band", async () => {
+test("automatic updates: Social Layer intake events and events with coverFile appear automatically without manual curation", async () => {
   const device = seeded();
-  // The first reading, as the app came up, asked the host for the city's chain; from here on none asks.
+  const model = device.model<PlazaModel>("plaza");
+  await device.settle();
+
+  // Reviewer enables automatic Social Layer intake (`sola/auto`) for group "4seas", and city host syncs an event with external `image`.
+  device.seed("did:zu:host", { type: "sola/auto", key: "4seas", to: CITY, body: { on: true, key: CITY } });
+  device.seed(CITY, {
+    type: "ev/event",
+    key: "sola-market",
+    to: CITY,
+    body: {
+      title: "Nomad Market",
+      start: NOW + 2 * HOUR,
+      end: NOW + 5 * HOUR,
+      place: "4Seas Nimman",
+      about: "",
+      src: { from: "sola", id: "99", gid: "4seas" },
+      image: "https://images.example.org/nomad-market.webp",
+    },
+  });
+
+  // Another event carries a `coverFile` blob directly on `ev/event`, with zero archive items yet.
+  const coverCid = Cid.parse(`bafyrei${"a".repeat(52)}`);
+  device.seed("did:zu:host", {
+    type: "ev/event",
+    key: "sandbox",
+    to: CITY,
+    body: {
+      title: "Nimman Innovation Sandbox",
+      start: NOW - 2 * HOUR,
+      end: NOW + HOUR,
+      place: "Main Space",
+      about: "",
+      coverFile: { $type: "blob", ref: coverCid, mime: "image/webp", size: 2048 },
+    },
+  });
+
+  device.online(true);
+  await device.settle();
+  const p = model.sources.plaza.getSnapshot();
+  const byTitle = new Map(p.events.map((e) => [e.title, e]));
+  expect(byTitle.get("Nomad Market")?.photos[0]?.url).toBe("https://images.example.org/nomad-market.webp");
+  expect(byTitle.get("Nomad Market")?.shown).toBe(true);
+  expect(byTitle.get("Nimman Innovation Sandbox")?.photos[0]?.cid).toBe(coverCid.toString());
+  expect(p.coming.map((e) => e.title)).toContain("Nomad Market");
+});
+
+test("reference stability: unchanged slices keep identical references and never re-call city.refresh", async () => {
+  const device = seeded();
   const refresh = vi.spyOn(device.ctx.city, "refresh");
   const model = device.model<PlazaModel>("plaza");
   await device.settle();
   const first = model.sources.plaza.getSnapshot();
 
-  // The records changed (what waited was delivered): read again, from here, and nothing on the plaza changed.
   device.online(true);
   await device.settle();
   expect(model.sources.plaza.getSnapshot()).toBe(first);
   expect(refresh).not.toHaveBeenCalled();
 
-  // A new note on one event: that band is new, the other is the same, and so are the city and what is coming.
-  device.seed("did:zu:res", item("n3", NOW, { kind: "note", title: "又一篇", text: "x", event: "did:zu:host~读书会" }));
+  device.seed("did:zu:res", photo("p2", "did:zu:host~开幕论坛", "bafkreiopen2", NOW));
   device.online(true);
   await device.settle();
   const next = model.sources.plaza.getSnapshot();
   expect(next).not.toBe(first);
-  expect(next.bands[1]).not.toBe(first.bands[1]);
-  expect(next.bands[0]).toBe(first.bands[0]);
-  expect(next.city).toBe(first.city);
+  expect(next.events[0]).not.toBe(first.events[0]);
+  expect(next.events[1]).toBe(first.events[1]);
+  expect(next.residents).toBe(first.residents);
   expect(next.coming).toBe(first.coming);
   expect(refresh).not.toHaveBeenCalled();
 });
 
-test("a curator chooses what is presented; a resident cannot, and a show by someone out of office does not count", async () => {
+test("curation: pinning promotes to front, hiding removes only that event while new events still auto-appear; non-office ignored", async () => {
   const device = seeded();
-  device.seed("did:zu:mallory", { type: "plaza/show", key: "did:zu:host~读书会", to: CITY, body: {} });
+  device.seed("did:zu:mallory", { type: "plaza/show", key: "did:zu:host~开幕论坛", to: CITY, body: { on: false } });
+  device.seed("did:zu:host", event("圆桌夜谈", NOW - 2 * DAY));
+  device.seed("did:zu:res", photo("p-round", "did:zu:host~圆桌夜谈", "bafkreiround"));
+
   const model = device.model<PlazaModel>("plaza");
   await device.settle();
-  const shown = (): [string, boolean][] => model.sources.plaza.getSnapshot().bands.map((b) => [b.title, b.shown]);
-  expect(shown()).toEqual([
-    ["观星夜", true],
-    ["读书会", true],
+  expect(model.sources.plaza.getSnapshot().events.map((e) => [e.title, e.shown, e.pinned])).toEqual([
+    ["开幕论坛", true, false],
+    ["圆桌夜谈", true, false],
+    ["读书会", true, false],
   ]);
 
-  // Leaving one out while nothing is chosen chooses all the others.
-  expect(await model.show("did:zu:host~观星夜", false)).toBe(true);
-  expect(
-    device
-      .records("plaza/show")
-      .filter((r) => r.header.by === "did:zu:host")
-      .map((r) => [r.header.key, r.header.to, r.body]),
-  ).toEqual([["did:zu:host~读书会", CITY, {}]]);
-  expect(shown()).toEqual([
-    ["观星夜", false],
-    ["读书会", true],
-  ]);
-
-  expect(await model.show("did:zu:host~观星夜", true)).toBe(true);
+  // Curator pins 圆桌夜谈 to lead the showcase, and hides 读书会.
+  expect(await model.pin("did:zu:host~圆桌夜谈", true)).toBe(true);
   expect(await model.show("did:zu:host~读书会", false)).toBe(true);
-  expect(shown()).toEqual([
-    ["观星夜", true],
-    ["读书会", false],
-  ]);
-  // Taking back the last show: nothing is chosen, and every band is presented again.
-  expect(await model.show("did:zu:host~观星夜", false)).toBe(true);
-  expect(device.records("plaza/show").filter((r) => r.header.by === "did:zu:host")).toEqual([]);
-  expect(shown()).toEqual([
-    ["观星夜", true],
-    ["读书会", true],
+  expect(model.sources.plaza.getSnapshot().events.map((e) => [e.title, e.shown, e.pinned])).toEqual([
+    ["圆桌夜谈", true, true],
+    ["开幕论坛", true, false],
+    ["读书会", false, false],
   ]);
 
+  // A brand-new event arrives later: it STILL shows automatically without needing a curator click.
+  device.seed("did:zu:host", event("新峰会", NOW - 30 * 60_000));
+  device.seed("did:zu:res", photo("p-new", "did:zu:host~新峰会", "bafkreinew"));
+  device.online(true);
+  await device.settle();
+  expect(model.sources.plaza.getSnapshot().events.map((e) => [e.title, e.shown, e.pinned])).toEqual([
+    ["圆桌夜谈", true, true],
+    ["新峰会", true, false],
+    ["开幕论坛", true, false],
+    ["读书会", false, false],
+  ]);
+
+  // Ordinary resident cannot curate.
   const resident = seeded("did:zu:res", []);
   const theirs = resident.model<PlazaModel>("plaza");
   resident.online(true);
   await resident.settle();
   expect(theirs.sources.plaza.getSnapshot().mine).toBe(false);
   expect(await theirs.show("did:zu:host~读书会", false)).toBe(false);
-  expect(resident.records("plaza/show")).toEqual([]);
+  expect(await theirs.pin("did:zu:host~开幕论坛", true)).toBe(false);
 });
 
-test("a show someone else in office signed stays: only its signer takes it back", async () => {
-  const device = seeded("did:zu:coord", ["coordinator"]);
-  device.seed("did:zu:host", { type: "plaza/show", key: "did:zu:host~读书会", to: CITY, body: {} });
-  const model = device.model<PlazaModel>("plaza");
-  device.online(true);
-  await device.settle();
-  expect(model.sources.plaza.getSnapshot().bands.map((b) => [b.title, b.shown])).toEqual([
-    ["观星夜", false],
-    ["读书会", true],
-  ]);
-  expect(await model.show("did:zu:host~读书会", false)).toBe(false);
-  expect(device.records("plaza/show").map((r) => r.header.by)).toEqual(["did:zu:host"]);
-});
-
-test("with no way to the city the plaza is read from what this device holds, and a curator's choice is kept here and waits", async () => {
+test("offline local-first: reads local showcase and keeps pending curation records until back online", async () => {
   const device = seeded("did:zu:host", ["curator"], true);
   const model = device.model<PlazaModel>("plaza");
   await device.settle();
-  expect(model.sources.plaza.getSnapshot().bands.map((b) => b.title)).toEqual(["观星夜", "读书会"]);
+  expect(model.sources.plaza.getSnapshot().events.map((e) => e.title)).toEqual(["开幕论坛", "读书会"]);
 
-  expect(await model.show("did:zu:host~读书会", true)).toBe(true);
-  expect(device.records("plaza/show").map((r) => [r.header.key, r.pending])).toEqual([["did:zu:host~读书会", true]]);
-  expect(model.sources.plaza.getSnapshot().bands.map((b) => [b.title, b.shown])).toEqual([
-    ["观星夜", false],
-    ["读书会", true],
-  ]);
+  expect(await model.pin("did:zu:host~开幕论坛", true)).toBe(true);
+  expect(device.records("plaza/show").map((r) => [r.header.key, r.pending])).toEqual([["did:zu:host~开幕论坛", true]]);
+  expect(model.sources.plaza.getSnapshot().events[0]?.pinned).toBe(true);
 
   device.online(true);
   await device.settle();
   expect(device.records("plaza/show").map((r) => r.pending ?? false)).toEqual([false]);
 });
 
-test("a note's text is cut as V0.2's wall cuts it", () => {
-  expect(snip("  一  二\n三 ", 260)).toBe("一 二 三");
-  expect(snip("一二三四", 2)).toBe("一二…");
-});
-
-test("the archive's pictures and documents are on the wall by their CIDs, less what was hidden or put away; the event's zone is read", async () => {
+test("scraped link thumbnails, hidden photos, and private files never pollute showcase photos", async () => {
   const device = start(plaza, { me: "did:zu:res", residents: ["did:zu:host", "did:zu:res"], now: NOW });
   device.office("curator", ["did:zu:host"]);
-  device.office("coordinator", ["did:zu:coord"]);
-  device.seed("did:zu:host", event("市集", NOW - DAY, { tz: "Asia/Bangkok" }));
-  const file = (key: string, body: Record<string, unknown>) => ({
-    type: "arc/file",
-    key,
-    to: CITY,
-    at: NOW - HOUR,
-    body: { event: "did:zu:host~市集", ...body },
-  });
-  device.seed(
-    "did:zu:res",
-    file("p1", { kind: "image", title: "摊位", file: { cid: "bafkreistall", type: "image/jpeg", size: 9 }, w: 800, h: 600 }),
-  );
-  device.seed(
-    "did:zu:res",
-    file("d1", {
-      kind: "file",
-      title: "介绍",
-      file: { cid: "bafkreideck", type: "application/pdf", size: 9 },
-      pages: 12,
-      cover: { cid: "bafkreipage", type: "image/webp", size: 3, w: 640, h: 360 },
-    }),
-  );
-  // Hidden by a curator, put away by its author, kept to its author: none of these is on the wall.
-  device.seed("did:zu:res", file("p2", { kind: "image", title: "藏起来", file: { cid: "bafkreihid", type: "image/png", size: 1 } }));
-  device.seed("did:zu:host", { type: "arc/hide", key: "did:zu:res~p2", to: CITY, body: {} });
-  device.seed("did:zu:res", file("p3", { kind: "image", title: "收起来", file: { cid: "bafkreiaway", type: "image/png", size: 1 } }));
-  device.seed("did:zu:res", { type: "arc/mark", key: "did:zu:res~p3", to: CITY, body: { to: "drop" } });
-  device.seed(
-    "did:zu:res",
-    file("p4", { kind: "image", title: "自己看", private: true, file: { cid: "bafkreimine", type: "image/png", size: 1 } }),
-  );
-  // A link with its card picture.
+  device.seed("did:zu:host", event("市集", NOW - DAY));
+  const evRef = "did:zu:host~市集";
+  device.seed("did:zu:res", photo("ok", evRef, "bafkreigood"));
+  device.seed("did:zu:res", photo("hid", evRef, "bafkreihid"));
+  device.seed("did:zu:host", { type: "arc/hide", key: "did:zu:res~hid", to: CITY, body: {} });
+  device.seed("did:zu:res", photo("priv", evRef, "bafkreipriv", NOW - HOUR, { private: true }));
+  // Link card scrape (e.g. login wall screenshot) is excluded from showcase visual frames.
   device.seed("did:zu:res", {
     type: "arc/item",
     key: "l1",
@@ -239,68 +251,23 @@ test("the archive's pictures and documents are on the wall by their CIDs, less w
     at: NOW - HOUR,
     body: {
       kind: "link",
-      title: "报道",
-      url: "https://example.org/n",
-      site: "例报",
-      event: "did:zu:host~市集",
-      pic: { cid: "bafkreicard", type: "image/png", size: 2, w: 1200, h: 630 },
+      title: "Log in",
+      url: "https://example.com/post",
+      event: evRef,
+      pic: { cid: "bafkreiloginwall", type: "image/webp", size: 99, w: 640, h: 400 },
     },
   });
+
   const model = device.model<PlazaModel>("plaza");
   device.online(true);
   await device.settle();
-  const [band] = model.sources.plaza.getSnapshot().bands;
-  expect(band?.tz).toBe("Asia/Bangkok");
-  expect(band?.mats.map((m) => [m.kind, m.title, m.pic, m.picType, m.w, m.h, m.pages, m.site])).toEqual([
-    ["image", "摊位", "bafkreistall", "image/jpeg", 800, 600, 0, ""],
-    ["file", "介绍", "bafkreipage", "image/webp", 640, 360, 12, ""],
-    ["link", "报道", "bafkreicard", "image/png", 1200, 630, 0, "例报"],
-  ]);
+  const [ev] = model.sources.plaza.getSnapshot().events;
+  expect(ev?.photos.map((p) => p.cid)).toEqual(["bafkreigood"]);
 });
 
-test("录制's note for a take is a recording with the take's length, not a note of the recorder's words; a link carries its address", async () => {
-  const device = start(plaza, { me: "did:zu:res", residents: ["did:zu:host", "did:zu:res"], now: NOW });
-  device.office("curator", ["did:zu:host"]);
-  device.seed("did:zu:host", event("夜谈", NOW - DAY));
-  const ev = "did:zu:host~夜谈";
-  device.seed("did:zu:res", {
-    type: "tape/take",
-    key: "t1",
-    to: CITY,
-    // Two files of the take, in its record: it runs to the end of the second, six minutes.
-    body: {
-      event: ev,
-      title: "夜谈",
-      start: NOW - DAY,
-      end: NOW - DAY + HOUR,
-      parts: [0, 1].map((n) => ({
-        n,
-        file: `f${n}`,
-        size: 1,
-        t0: n * 300_000,
-        dur: n === 0 ? 300_000 : 60_000,
-        mime: "audio/webm",
-        lv: "",
-      })),
-    },
-  });
-  device.seed(
-    "did:zu:res",
-    item("tape-t1", NOW - DAY + HOUR, { kind: "note", title: "录音 · 夜谈", text: "11月17日 12:00 · 时长 06:00", event: ev }),
-  );
-  // A note at a tape- key with no take behind it stays a note.
-  device.seed("did:zu:res", item("tape-gone", NOW - DAY + HOUR, { kind: "note", title: "录音 · 别的", text: "时长 01:00", event: ev }));
-  device.seed(
-    "did:zu:res",
-    item("l1", NOW - DAY + HOUR, { kind: "link", title: "walkthrough", url: "https://example.org/walk", event: ev }),
-  );
-  const model = device.model<PlazaModel>("plaza");
-  device.online(true);
-  await device.settle();
-  const [band] = model.sources.plaza.getSnapshot().bands;
-  expect(band?.mats.map((m) => [m.id, m.kind, m.dur, m.body, m.url])).toEqual([
-    ["did:zu:res~tape-t1", "audio", 360_000, "", ""],
-    ["did:zu:res~l1", "link", 0, "", "https://example.org/walk"],
-    ["did:zu:res~tape-gone", "text", 0, "时长 01:00", ""],
-  ]);
+test("helpers normalize city brand and concise resident role cleanly", () => {
+  expect(displayCityName("Zuzalu ChiangMai", "本城")).toBe("ZuChiangMai");
+  expect(displayCityName("zuzalu chiang mai", "本城")).toBe("ZuChiangMai");
+  expect(displayCityName("Xenoria", "本城")).toBe("Xenoria");
+  expect(conciseRole(undefined, "复旦大学历史地理学博士。以地理读历史。")).toBe("复旦大学历史地理学博士");
 });

@@ -87,13 +87,3 @@ export const under = (e: PlazaEvent, now: number): boolean => {
 /** What comes next at `now`: the events not ended that start within SOON_AHEAD, nearest first, at most SOON_MAX. */
 export const soonOf = (coming: readonly PlazaEvent[], now: number): PlazaEvent[] =>
   coming.filter((e) => e.end >= now && e.start <= now + SOON_AHEAD).slice(0, SOON_MAX);
-
-/** A recording's length written as 12:31 or 1:12:08. */
-export function lengthOf(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const x = s % 60;
-  const two = (n: number): string => String(n).padStart(2, "0");
-  return h ? `${h}:${two(m)}:${two(x)}` : `${m}:${two(x)}`;
-}

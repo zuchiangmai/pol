@@ -1,8 +1,6 @@
-// The one set of made-up data 广场's screens are drawn with: each screen's
-// HTML was kept in this folder from V0.2's wall before the page was rewritten
-// after DeepSeek Harness, in the form html.ts says, and the page in
-// src/client draws the same. Times are UTC; the test that draws these runs
-// with TZ=UTC, the source words (zh-Hans), and the minute at NOW.
+// Canonical fixture data for 广场's screen snapshot tests (`screens.test.tsx`).
+
+import type { PlazaCity, PlazaEvent, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "../../src/model.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -10,128 +8,93 @@ const DAY = 24 * HOUR;
 /** Wednesday 18 November 2026, noon UTC. */
 export const NOW = Date.UTC(2026, 10, 18, 12, 0);
 
-export const ME = "did:zu:mememememememememe";
+export const CITY: PlazaCity = {
+  id: "did:zu:city",
+  name: "ZuChiangMai",
+  count: 59,
+  eventsTotal: 58,
+  worksTotal: 142,
+};
 
-export const CITY = { id: "did:zu:city", name: "测试城", count: 12 } as const;
-
-/** What a host pressed on an event; "" for nothing. */
-export type State = "" | "live" | "ended" | "cancelled" | "removed";
-
-export interface Ev {
-  readonly id: string;
-  readonly title: string;
-  readonly start: number;
-  readonly end: number;
-  readonly tz: string;
-  readonly place: string;
-  readonly state: State;
-  readonly href: string;
-}
-
-export interface Mat {
-  readonly id: string;
-  readonly kind: "image" | "file" | "audio" | "link" | "text";
-  readonly title: string;
-  readonly body: string;
-  readonly pic: string;
-  readonly picType: string;
-  readonly w: number;
-  readonly h: number;
-  readonly dur: number;
-  readonly pages: number;
-  readonly site: string;
-  readonly url: string;
-  readonly n: number;
-  readonly at: number;
-}
-
-export interface Bnd extends Ev {
-  readonly count: number;
-  readonly mats: readonly Mat[];
-  /** Whether it is presented. */
-  readonly shown: boolean;
-}
-
-const ev = (key: string, title: string, start: number, more: Partial<Ev> = {}): Ev => ({
+const ev = (key: string, title: string, start: number, more: Partial<PlazaEvent> = {}): PlazaEvent => ({
   id: `did:zu:host~${key}`,
   title,
   start,
   end: start + 2 * HOUR,
-  tz: "",
+  tz: "Asia/Bangkok",
   place: "",
   state: "",
   href: `/events/did:zu:host~${key}`,
   ...more,
 });
 
-const mat = (id: string, kind: Mat["kind"], title: string, more: Partial<Mat> = {}): Mat => ({
+const pic = (id: string, cid: string): ShowcasePhoto => ({
   id: `did:zu:res~${id}`,
-  kind,
-  title,
-  body: "",
-  pic: "",
-  picType: "",
-  w: 0,
-  h: 0,
-  dur: 0,
-  pages: 0,
-  site: "",
+  cid,
+  mime: "image/webp",
   url: "",
-  n: 1,
-  at: NOW - DAY,
-  ...more,
+  w: 1200,
+  h: 800,
 });
 
-/** The events on the city's calendar that had not ended at NOW, soonest first; the last is more than three weeks away. */
-export const COMING: readonly Ev[] = [
-  ev("now", "正在开", NOW - HOUR, { tz: "Asia/Shanghai", place: "屋顶" }),
-  ev("tmr", "", NOW + DAY - 2 * HOUR, { tz: "UTC", place: "图书馆" }),
-  ev("next", "下周的读书会", NOW + 7 * DAY),
-  ev("far", "太远的", NOW + 30 * DAY, { place: "海边" }),
+export const COMING: readonly PlazaEvent[] = [
+  ev("now", "Nimman 共读夜", NOW - HOUR, { place: "一楼图书室" }),
+  ev("tmr", "AI 行业治理研讨", NOW + DAY - 2 * HOUR, { tz: "UTC", place: "4Seas 大厅" }),
+  ev("next", "周四尼曼慢跑", NOW + 7 * DAY, { place: "4Seas 入口" }),
+  ev("far", "下月峰会", NOW + 30 * DAY, { place: "清迈" }),
 ];
 
-/** The events with material, latest start first: one going on, one with every kind of piece and more than fit, one quiet, one not presented. */
-export const BANDS: readonly Bnd[] = [
+export const EVENTS: readonly ShowcaseEvent[] = [
   {
-    ...ev("now", "正在开", NOW - HOUR, { tz: "Asia/Shanghai", place: "屋顶" }),
-    count: 1,
-    mats: [mat("p0", "image", "现场", { pic: "bafkreinow", picType: "image/jpeg", w: 1200, h: 800, at: NOW - 30 * 60_000 })],
+    ...ev("sandbox", "Nimman Innovation Sandbox 联合启动", NOW - DAY, { place: "4Seas 一楼大厅", state: "ended" }),
+    photos: [pic("p1", "bafkreilaunch"), pic("p2", "bafkreicube"), pic("p3", "bafkreicrowd")],
+    count: 16,
+    people: 47,
+    pinned: true,
     shown: true,
   },
   {
-    ...ev("stars", "观星夜", NOW - DAY, { tz: "Asia/Shanghai", place: "天台", state: "ended" }),
-    count: 30,
-    mats: [
-      mat("p1", "image", "合影", { pic: "bafkreistars", picType: "image/jpeg", w: 800, h: 600 }),
-      mat("d1", "file", "介绍", { pic: "bafkreipage", picType: "image/webp", w: 640, h: 360, pages: 12 }),
-      mat("d2", "file", "讲义", { at: NOW - DAY - HOUR }),
-      mat("tape-t1", "audio", "录音 · 观星夜", { dur: 360_000 }),
-      mat("l1", "link", "星图", { pic: "bafkreicard", picType: "image/png", w: 1200, h: 630, site: "例报", url: "https://example.org/n" }),
-      mat("l2", "link", "星图合集", { pic: "bafkreicards", picType: "image/png", w: 1200, h: 630, url: "https://example.org/m", n: 2 }),
-      mat("l3", "link", "坏天气", { url: "https://www.example.org/sky" }),
-      mat("l4", "link", "报道", { site: "例报", url: "https://news.example.com/x", n: 3 }),
-      mat("n1", "text", "观后感", { body: "第三章讲公地。草地属于所有人，也就没人照看。" }),
-      mat("n2", "text", "", { body: "没有标题的笔记" }),
-    ],
+    ...ev("now", "Nimman 共读夜", NOW - HOUR, { place: "一楼图书室" }),
+    photos: [pic("p4", "bafkreinow")],
+    count: 4,
+    people: 18,
+    pinned: false,
     shown: true,
   },
   {
-    ...ev("books", "读书会", NOW - 3 * DAY),
-    count: 1,
-    mats: [mat("n3", "text", "读书笔记", { body: "第三章 讲公地。" })],
+    ...ev("opening", "ETHChiangmai 开幕主旨", NOW - 2 * DAY, { place: "4Seas 大厅", state: "ended" }),
+    photos: [pic("p5", "bafkreivitalik"), pic("p6", "bafkreistage")],
+    count: 8,
+    people: 52,
+    pinned: false,
     shown: true,
   },
   {
-    ...ev("off", "没呈现的", NOW - 5 * DAY, { tz: "UTC", place: "广场" }),
+    ...ev("market", "Nomad Market 创客市集", NOW - 4 * DAY, { place: "4Seas Nimman", state: "ended" }),
+    photos: [pic("p7", "bafkreimarket")],
+    count: 3,
+    people: 34,
+    pinned: false,
+    shown: true,
+  },
+  {
+    ...ev("off", "测试活动", NOW - 6 * DAY, { tz: "UTC", place: "广场" }),
+    photos: [pic("p8", "bafkreioff")],
     count: 1,
-    mats: [mat("p2", "image", "海报", { pic: "bafkreioff", picType: "image/png", w: 600, h: 900 })],
+    people: 2,
+    pinned: false,
     shown: false,
   },
 ];
 
-/** A picture's address on the page, as the test hands it out for a CID. */
+export const RESIDENTS: readonly ShowcaseResident[] = [
+  { did: "did:zu:andy", name: "Andy", role: "复旦大学历史地理博士", href: "/@andy", at: NOW - DAY },
+  { did: "did:zu:taliya", name: "Taliya Weinstein", role: "AI 与生物医学工程师", href: "/@taliya", at: NOW - 2 * DAY },
+  { did: "did:zu:naitong", name: "Naitong Zhang", role: "独立经济与艺术研究", href: "/@naitongzhang", at: NOW - 3 * DAY },
+  { did: "did:zu:gary", name: "Gary Yong", role: "电影导演与视觉艺术", href: "/@gary", at: NOW - 4 * DAY },
+];
+
 export const fileUrl = (cid: string): string => `blob:${cid}`;
 
-/** Widths the wall is drawn at: a desktop window, a phone, and not measured yet. */
-export const WIDE = 1000;
+export const WIDE = 1040;
 export const PHONE = 390;

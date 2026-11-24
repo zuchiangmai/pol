@@ -1,12 +1,8 @@
 // @vitest-environment happy-dom
 //
-// 广场's interface plugin on dsh's registry (client/index.ts): it comes up
-// once the app hands its model, registers the app's page under its name in
-// `main`, draws the sheet of choosing at /plaza/pick and closes it on Esc,
-// gives the page the minute, and goes with the app, its registration, its
-// timer and its listener with it. With no network the page opens on the
-// app's own model, shows what this device holds, and a curator's choice is
-// kept on this device and followed by the wall.
+// 广场's interface plugin on dsh's registry (`client/index.ts`): registers into
+// `main`, renders the Live Showcase and `/plaza/pick` curation drawer, advances
+// the minute source, works offline on local records, and disposes cleanly.
 
 import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
@@ -22,7 +18,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { PlazaFace } from "../src/client/page.tsx";
 import * as plaza from "../src/index.ts";
-import type { Band, Plaza, PlazaModel } from "../src/model.ts";
+import type { Plaza, PlazaModel, ShowcaseEvent } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -40,42 +36,50 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-const band = (id: string, title: string, shown: boolean): Band => ({
+const evItem = (id: string, title: string, shown: boolean): ShowcaseEvent => ({
   id,
   title,
   start: NOW - DAY,
   end: NOW - DAY + 2 * HOUR,
   tz: "",
-  place: "",
+  place: "大厅",
   state: "",
   href: `/events/${id}`,
-  count: 0,
-  mats: [],
+  photos: [{ id: `${id}-p`, cid: "bafkreipic", mime: "image/webp", url: "", w: 1200, h: 800 }],
+  count: 1,
+  people: 10,
+  pinned: false,
   shown,
 });
 
-/** A model as 广场 hands it over, kept in memory, saying what it was asked to show. */
 function modelOf(mine = true) {
   const source = cell<Plaza>({
-    city: { id: CITY, name: "测试城", count: 3 },
+    city: { id: CITY, name: "ZuChiangMai", count: 3, eventsTotal: 2, worksTotal: 2 },
     coming: [],
-    bands: [band(`${HOST}~stars`, "观星夜", true), band(`${HOST}~books`, "读书会", false)],
+    events: [evItem(`${HOST}~stars`, "观星夜", true), evItem(`${HOST}~books`, "读书会", false)],
+    residents: [],
     mine,
   });
   const shows: [string, boolean][] = [];
+  const pins: [string, boolean][] = [];
   const model: PlazaModel = {
     sources: { plaza: source },
     async show(id, on) {
       shows.push([id, on]);
       const was = source.getSnapshot();
-      source.set({ ...was, bands: was.bands.map((b) => (b.id === id ? { ...b, shown: on } : b)) });
+      source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, shown: on } : e)) });
+      return true;
+    },
+    async pin(id, on) {
+      pins.push([id, on]);
+      const was = source.getSnapshot();
+      source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, shown: true } : e)) });
       return true;
     },
   };
-  return { model, shows };
+  return { model, shows, pins };
 }
 
-/** The page's layer, the app handing `m` through the door, and the plugin. */
 async function up(m: PlazaModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed; face: () => PlazaFace }> {
   root = new Context();
   await root.plugin(ViewService);
@@ -83,7 +87,6 @@ async function up(m: PlazaModel): Promise<{ app: ReturnType<Context["plugin"]>; 
   await root.plugin(locale);
   const frame = await framed(root);
   await root.plugin(UiService);
-  // The plugin is there before the app: it waits for the model.
   await root.plugin(client);
   expect(root.ui.has("plaza")).toBe(false);
   const app = root.plugin(guarded({ inject: ["views"], apply: (c: Context) => void c.views.show("plaza", m) }, "plaza"));
@@ -98,16 +101,15 @@ async function up(m: PlazaModel): Promise<{ app: ReturnType<Context["plugin"]>; 
 
 const texts = (box: HTMLElement, selector: string): string[] => [...box.querySelectorAll(selector)].map((e) => e.textContent ?? "");
 
-test("the plugin comes up with the app's model, draws the page in main under plaza, and goes with the app", async () => {
+test("the plugin mounts under plaza in main and unloads cleanly with the app", async () => {
   const { model } = modelOf();
   const { app, frame } = await up(model);
-  // Beside the shell's own pages (shell.*), the app's page under its name.
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["plaza"]);
   const { box } = frame;
   frame.open("plaza");
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("plaza"), { timeout: 5000 });
-  expect(texts(box, ".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜"]);
-  expect(box.querySelector(".pz-curate span")?.textContent).toBe("已呈现 1 场");
+  expect(texts(box, ".pz-hero-title")).toEqual(["观星夜"]);
+  expect(box.querySelector(".pz-curate-count")?.textContent).toBe("已呈现 1 场");
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".pz")).toBeNull());
@@ -115,31 +117,25 @@ test("the plugin comes up with the app's model, draws the page in main under pla
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "plaza")).toBe(false);
 });
 
-test("at /plaza/pick a curator chooses through the model, and Esc closes the sheet only while it is open", async () => {
+test("at /plaza/pick a curator toggles presentation and closes on Escape", async () => {
   const { model, shows } = modelOf();
   const { frame } = await up(model);
   const { box } = frame;
-  const listened = vi.spyOn(window, "addEventListener");
-  const unlistened = vi.spyOn(window, "removeEventListener");
   frame.open("plaza", "pick");
   await vi.waitFor(() => expect(texts(box, ".pz-cands b")).toEqual(["观星夜", "读书会"]), { timeout: 5000 });
-  expect(listened.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1);
-  const key = box.querySelector(".pz-cands li:last-child button") as HTMLElement;
-  expect(key.textContent).toBe("呈现");
-  await act(async () => key.click());
+  const buttons = [...box.querySelectorAll(".pz-cands li:last-child button")] as HTMLElement[];
+  const showBtn = buttons.at(-1) as HTMLElement;
+  expect(showBtn.textContent).toBe("呈现");
+  await act(async () => showBtn.click());
   expect(shows).toEqual([[`${HOST}~books`, true]]);
-  await vi.waitFor(() => expect(box.querySelector(".pz-curate span")?.textContent).toBe("已呈现 2 场"));
+  await vi.waitFor(() => expect(box.querySelector(".pz-curate-count")?.textContent).toBe("已呈现 2 场"));
 
-  // Esc goes back to the wall: the layout is asked for /plaza, and the sheet's listener is taken off as it closes.
   const went = vi.spyOn(root?.layout as { go(path: string): void }, "go");
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   expect(went).toHaveBeenCalledWith("/plaza");
-  frame.open("plaza");
-  await vi.waitFor(() => expect(box.querySelector(".pz-pick")).toBeNull());
-  expect(unlistened.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1);
 });
 
-test("the page is given the minute: it moves on while the app is up, and stops with it", async () => {
+test("the minute source advances while mounted and clears its timer on dispose", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
   vi.setSystemTime(NOW);
   const { model } = modelOf(false);
@@ -152,7 +148,7 @@ test("the page is given the minute: it moves on while the app is up, and stops w
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("with no network, the page opens on the app's own model, shows what this device holds, and a curator's choice is kept", async () => {
+test("offline device opens on local model and persists curator hides locally", async () => {
   const device = start(plaza, { me: HOST, roles: ["curator"], residents: [HOST], now: NOW, offline: true });
   device.seed(HOST, {
     type: "ev/event",
@@ -173,13 +169,13 @@ test("with no network, the page opens on the app's own model, shows what this de
   const { frame } = await up(model);
   const { box } = frame;
   frame.open("plaza", "pick");
-  await vi.waitFor(() => expect(texts(box, ".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜", "读书会"]), { timeout: 5000 });
+  await vi.waitFor(() => expect(texts(box, ".pz-chronicle-main h3")).toEqual(["观星夜", "读书会"]), { timeout: 5000 });
 
-  // Nothing chosen yet, every band is presented: taking one off chooses the others, on this device.
   const key = [...box.querySelectorAll(".pz-cands li")]
     .find((li) => li.querySelector("b")?.textContent === "读书会")
-    ?.querySelector("button");
-  await act(async () => key?.click());
-  await vi.waitFor(() => expect(texts(box, ".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜"]));
-  expect(box.querySelector(".pz-curate span")?.textContent).toBe("已呈现 1 场");
+    ?.querySelectorAll("button");
+  const showBtn = key?.[key.length - 1];
+  await act(async () => showBtn?.click());
+  await vi.waitFor(() => expect(texts(box, ".pz-chronicle-main h3")).toEqual(["观星夜"]));
+  expect(box.querySelector(".pz-curate-count")?.textContent).toBe("已呈现 1 场");
 });

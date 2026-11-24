@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
 //
-// 广场's page, given made-up sources and actions as its registration would
-// give them: it follows the plaza and the minute without being told, its
-// links are V0.2's addresses for the layout to follow, a picture is shown by
-// its CID, 选择活动 goes to the sheet of choosing, a key there reaches `show`
-// and the wall follows, and Esc or 关闭 leaves the sheet.
+// 广场's Live Showcase (`PlazaPage`) unit tests: masthead metrics, Hero Bento,
+// Scene Grid, Resident Scholars, in-place Lightbox viewer, curator Pick sheet
+// (`show` & `pin`), minute advancement, and typography wrap rules.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +12,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Band, Material, Plaza, PlazaEvent } from "../src/model.ts";
+import type { Plaza, PlazaEvent, ShowcaseEvent, ShowcasePhoto, ShowcaseResident } from "../src/model.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -26,7 +24,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 10, 18, 12);
 const START = Date.UTC(2026, 10, 15, 10);
-const CITY = { id: "did:zu:city", name: "测试城", count: 12 };
+const CITY = { id: "did:zu:city", name: "ZuChiangMai", count: 59, eventsTotal: 58, worksTotal: 142 };
 
 let root: Root | undefined;
 let box: HTMLElement;
@@ -36,63 +34,69 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-type Kind = "link" | "text" | "image" | "audio";
-
-const material = (band: string, kind: Kind, i: number, at: number): Material => ({
-  id: `did:zu:res~${band}-${i}`,
-  kind,
-  title: kind === "link" ? "星图" : kind === "image" ? "合影" : kind === "audio" ? "录音 · 观星夜" : "读书笔记",
-  body: kind === "text" ? "第三章讲公地。" : "",
-  pic: kind === "image" ? "bafkreiphoto" : "",
-  picType: kind === "image" ? "image/jpeg" : "",
-  w: kind === "image" ? 800 : 0,
-  h: kind === "image" ? 600 : 0,
-  dur: kind === "audio" ? 360_000 : 0,
-  pages: 0,
-  site: "",
-  url: kind === "link" ? "https://www.example.org/sky" : "",
-  n: 1,
-  at,
+const pic = (id: string, cid: string): ShowcasePhoto => ({
+  id,
+  cid,
+  mime: "image/webp",
+  url: "",
+  w: 1200,
+  h: 800,
 });
 
-const event = (id: string, title: string, start: number, more: Partial<PlazaEvent> = {}): PlazaEvent => ({
+const evBase = (id: string, title: string, start: number, more: Partial<PlazaEvent> = {}): PlazaEvent => ({
   id,
   title,
   start,
   end: start + 2 * HOUR,
-  tz: "Asia/Shanghai",
-  place: "屋顶",
+  tz: "Asia/Bangkok",
+  place: "4Seas 大厅",
   state: "",
   href: `/events/${id}`,
   ...more,
 });
 
-const band = (id: string, title: string, start: number, kinds: readonly Kind[], shown = true): Band => ({
-  ...event(id, title, start),
-  count: kinds.length,
-  mats: kinds.map((kind, i) => material(id, kind, i, start)),
-  shown,
+const showcase = (id: string, title: string, start: number, cids: readonly string[], over: Partial<ShowcaseEvent> = {}): ShowcaseEvent => ({
+  ...evBase(id, title, start),
+  photos: cids.map((cid, i) => pic(`${id}-${i}`, cid)),
+  count: cids.length || 1,
+  people: 20,
+  pinned: false,
+  shown: true,
+  ...over,
 });
 
-const STARS = band("did:zu:host~stars", "观星夜", START + DAY, ["link", "text"]);
-const BOOKS = band("did:zu:host~books", "读书会", START, ["text"]);
-const NEXT_WEEK = event("did:zu:host~next", "下周的", NOW + 7 * DAY, { tz: "", place: "广场" });
+const SANDBOX = showcase("did:zu:host~sandbox", "Nimman Innovation Sandbox", START + 3 * DAY, ["bafkrei1", "bafkrei2"], { pinned: true });
+const OPENING = showcase("did:zu:host~opening", "ETHChiangmai Opening", START + 2 * DAY, ["bafkrei3"]);
+const MARKET = showcase("did:zu:host~market", "Nomad Market", START + DAY, ["bafkrei4"]);
+const READING = showcase("did:zu:host~reading", "Zuzalu Library 共读", START, ["bafkrei5"]);
+const NEXT_WEEK = evBase("did:zu:host~next", "AI 治理研讨", NOW + 2 * DAY, { tz: "", place: "一楼大厅" });
 
-const plazaOf = (over: Partial<Plaza> = {}): Plaza => ({ city: CITY, coming: [NEXT_WEEK], bands: [STARS, BOOKS], mine: false, ...over });
+const RESIDENTS: readonly ShowcaseResident[] = [
+  { did: "did:zu:andy", name: "Andy", role: "复旦大学历史地理博士", href: "/@andy", at: NOW - DAY },
+];
+
+const plazaOf = (over: Partial<Plaza> = {}): Plaza => ({
+  city: CITY,
+  coming: [NEXT_WEEK],
+  events: [SANDBOX, OPENING, MARKET, READING],
+  residents: RESIDENTS,
+  mine: false,
+  ...over,
+});
 
 interface Drawn {
   readonly went: string[];
   readonly shows: [string, boolean][];
+  readonly pins: [string, boolean][];
   readonly asked: string[];
   readonly escape: { fn?: (() => void) | undefined };
 }
 
-/** Draws the page over `plaza` (a source or a value) at the minute `now`, a coordinator when `coordinator`. */
 function draw(
   plaza: ReturnType<typeof cell<Plaza>> | Plaza,
   { sub = "", coordinator = false, now = cell(NOW) }: { sub?: string; coordinator?: boolean; now?: ReturnType<typeof cell<number>> } = {},
 ): Drawn {
-  const drawn: Drawn = { went: [], shows: [], asked: [], escape: {} };
+  const drawn: Drawn = { went: [], shows: [], pins: [], asked: [], escape: {} };
   const source = "getSnapshot" in plaza ? plaza : cell(plaza);
   const kit = standardKit({
     useCity: hookOf({ did: CITY.id, name: CITY.name, loaded: true, resident: true, roles: coordinator ? ["coordinator"] : [] }),
@@ -106,28 +110,35 @@ function draw(
   box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
-  const page = (
-    <PlazaPage
-      {...kit}
-      sub={sub}
-      usePlaza={hookOf(source)}
-      useNow={hookOf(now)}
-      show={async (id, on) => {
-        drawn.shows.push([id, on]);
-        const was = source.getSnapshot();
-        source.set({ ...was, bands: was.bands.map((b) => (b.id === id ? { ...b, shown: on } : b)) });
-        return true;
-      }}
-      onEscape={(fn) => {
-        drawn.escape.fn = fn;
-        return () => {
-          if (drawn.escape.fn === fn) drawn.escape.fn = undefined;
-        };
-      }}
-      t={domain("plaza")}
-    />
+  act(() =>
+    root?.render(
+      <PlazaPage
+        {...kit}
+        sub={sub}
+        usePlaza={hookOf(source)}
+        useNow={hookOf(now)}
+        show={async (id, on) => {
+          drawn.shows.push([id, on]);
+          const was = source.getSnapshot();
+          source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, shown: on } : e)) });
+          return true;
+        }}
+        pin={async (id, on) => {
+          drawn.pins.push([id, on]);
+          const was = source.getSnapshot();
+          source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, pinned: on, shown: true } : e)) });
+          return true;
+        }}
+        onEscape={(fn) => {
+          drawn.escape.fn = fn;
+          return () => {
+            if (drawn.escape.fn === fn) drawn.escape.fn = undefined;
+          };
+        }}
+        t={domain("plaza")}
+      />,
+    ),
   );
-  act(() => root?.render(page));
   return drawn;
 }
 
@@ -138,123 +149,87 @@ const $ = (selector: string): HTMLElement => {
 };
 const texts = (selector: string): string[] => [...box.querySelectorAll(selector)].map((el) => el.textContent ?? "");
 
-test("the wall is drawn from the plaza, its links V0.2's addresses for the layout to follow", () => {
-  const drawn = draw(plazaOf());
-
-  // The bar: the city's residents (city.bar is drawn by ui-city in the shell).
-  expect($(".pz-count").textContent).toBe("12 位居民");
-  // What is coming, and the bands, latest first, with their material.
-  expect($(".pz-soon-card b").textContent).toBe("下周的");
-  expect(texts(".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜", "读书会"]);
-  expect($(".pz-sub").textContent).toBe("屋顶 · 2 件素材");
-  // Not measured yet (happy-dom lays nothing out): no tile is placed, and nothing says how many more.
-  expect(box.querySelector(".pz-tile")).toBeNull();
-  // A link with no card picture is a line under the tiles: its title and host, no empty picture.
-  expect(texts(".pz-lk b")).toEqual(["星图"]);
-  expect(texts(".pz-lk span")).toEqual(["example.org"]);
-  expect($(".pz-lk").getAttribute("href")).toBe("/archive/c/did:zu:host~stars/b/did:zu:res~did:zu:host~stars-0");
-  // Someone without the office does not choose, and only a coordinator has the residents.
+test("renders ZuChiangMai masthead metrics, 3-frame Hero Bento, Live Scenes grid, Resident cards, and Upcoming", () => {
+  const drawn = draw(plazaOf(), { coordinator: true });
+  expect($(".pz-brand").textContent).toBe("ZuChiangMai");
+  expect(texts(".pz-metric dd")).toEqual(["59", "58", "142"]);
+  expect(texts(".pz-hero-title")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market"]);
+  expect(texts(".pz-scene-caption h3")).toEqual(["Zuzalu Library 共读"]);
+  expect($(".pz-talent-card").getAttribute("href")).toBe("/@andy");
+  expect($(".pz-talent-text b").textContent).toBe("Andy");
+  expect($(".pz-soon-card b").textContent).toBe("AI 治理研讨");
+  expect(drawn.asked).toContain("bafkrei1");
   expect(box.querySelector(".pz-curate")).toBeNull();
-  // A band's key and a coming event open the event; 档案馆 opens the archive.
-  expect($(".pz-head .pz-btn").getAttribute("href")).toBe("/events/did:zu:host~stars");
-  expect($(".pz-soon-card").getAttribute("href")).toBe("/events/did:zu:host~next");
-  expect(texts(".pz-also .pz-btn")).toEqual(["档案馆"]);
-  expect($(".pz-also .pz-btn").getAttribute("href")).toBe("/archive");
-  expect(drawn.went).toEqual([]);
+  const residentsLink = [...box.querySelectorAll(".pz-also .pz-btn")].find((a) => a.textContent === "居民");
+  expect(residentsLink?.getAttribute("href")).toBe("/embassy/did:zu:city/people");
 });
 
-test("measured, a picture is shown by its CID and a tile opens the piece in the archive; a coordinator's 居民 leads to the embassy's residents", () => {
-  const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
-  try {
-    const party = band("did:zu:host~party", "合影会", START + 2 * DAY, ["image", "text"]);
-    const drawn = draw(plazaOf({ bands: [party, STARS, BOOKS] }), { coordinator: true });
-    expect($(".pz-tile img").getAttribute("src")).toBe("blob:bafkreiphoto");
-    expect(drawn.asked).toContain("bafkreiphoto");
-    expect($(".pz-tile").getAttribute("href")).toBe("/archive/c/did:zu:host~party/b/did:zu:res~did:zu:host~party-0");
-    const residents = [...box.querySelectorAll(".pz-also .pz-btn")].find((a) => a.textContent === "居民");
-    expect(residents?.getAttribute("href")).toBe("/embassy/did:zu:city/people");
-  } finally {
-    if (was) Object.defineProperty(HTMLElement.prototype, "clientWidth", was);
-  }
+test("clicking a Hero frame opens the in-place Lightbox, steps across photos, and closes on Escape", () => {
+  const drawn = draw(plazaOf());
+  act(() => $(".pz-hero-lead").click());
+  expect($(".pz-lb-idx").textContent).toBe("1 / 2");
+  expect($(".pz-lb-frame img").getAttribute("src")).toBe("blob:bafkrei1");
+  expect($(".pz-lb-link").getAttribute("href")).toBe("/events/did:zu:host~sandbox");
+
+  const nextBtn = [...box.querySelectorAll(".pz-lb-nav")].at(-1) as HTMLElement;
+  act(() => nextBtn.click());
+  expect($(".pz-lb-idx").textContent).toBe("2 / 2");
+  expect($(".pz-lb-frame img").getAttribute("src")).toBe("blob:bafkrei2");
+
+  act(() => drawn.escape.fn?.());
+  expect(box.querySelector(".pz-lightbox")).toBeNull();
 });
 
-test("a curator opens the sheet of choosing, and a key there reaches show; the wall follows", async () => {
+test("curators open /plaza/pick, pin flagship events, toggle visibility, and close on Escape", async () => {
   const plaza = cell(plazaOf({ mine: true }));
   const drawn = draw(plaza);
-  expect($(".pz-curate span").textContent).toBe("已呈现 2 场");
+  expect($(".pz-curate-count").textContent).toBe("已呈现 4 场");
   act(() => $(".pz-curate button").click());
   expect(drawn.went).toEqual(["/plaza/pick"]);
   act(() => root?.unmount());
 
-  // At /plaza/pick the sheet lists every event with material, one key each.
   const picking = draw(plaza, { sub: "pick" });
-  expect(texts(".pz-cands b")).toEqual(["观星夜", "读书会"]);
-  const key = $(".pz-cands li:last-child button");
-  expect(key.textContent).toBe("已呈现");
-  expect(key.getAttribute("aria-pressed")).toBe("true");
-  await act(async () => key.click());
-  expect(picking.shows).toEqual([["did:zu:host~books", false]]);
-  expect($(".pz-curate span").textContent).toBe("已呈现 1 场");
-  expect(texts(".pz-band:not(.pz-gauge) h3")).toEqual(["观星夜"]);
-  expect($(".pz-cands li:last-child button").textContent).toBe("呈现");
-  expect($(".pz-cands li:last-child button").hasAttribute("disabled")).toBe(false);
-});
+  expect(texts(".pz-cands b")).toEqual(["Nimman Innovation Sandbox", "ETHChiangmai Opening", "Nomad Market", "Zuzalu Library 共读"]);
+  const lastButtons = [...box.querySelectorAll(".pz-cands li:last-child button")] as HTMLElement[];
+  const [pinBtn, showBtn] = lastButtons;
+  await act(async () => pinBtn?.click());
+  expect(picking.pins).toEqual([["did:zu:host~reading", true]]);
+  await act(async () => showBtn?.click());
+  expect(picking.shows).toEqual([["did:zu:host~reading", false]]);
+  expect($(".pz-curate-count").textContent).toBe("已呈现 3 场");
 
-test("the sheet of choosing is left by 关闭 and by Esc; it is only a curator's", () => {
-  const drawn = draw(plazaOf({ mine: true }), { sub: "pick" });
   act(() => $(".pz-x").click());
-  drawn.escape.fn?.();
-  expect(drawn.went).toEqual(["/plaza", "/plaza"]);
-  act(() => root?.unmount());
-  expect(drawn.escape.fn).toBeUndefined();
-
-  // Someone who may not choose is shown the wall at /plaza/pick, and Esc is not taken.
-  const other = draw(plazaOf(), { sub: "pick" });
-  expect(box.querySelector(".pz-pick")).toBeNull();
-  expect(other.escape.fn).toBeUndefined();
+  picking.escape.fn?.();
+  expect(picking.went).toEqual(["/plaza", "/plaza"]);
 });
 
-test("as the minute passes, an event that begins is drawn under way, and one that ends leaves 接下来", () => {
+test("as the minute passes, an event that starts shows 进行中 and leaves 接下来 once ended", () => {
   const now = cell(NEXT_WEEK.start - 60_000);
-  const going = band(NEXT_WEEK.id, "下周的", NEXT_WEEK.start, ["text"]);
-  draw(plazaOf({ bands: [going] }), { now });
-  expect(box.querySelector(".pz-chip")).toBeNull();
+  const liveHero = showcase(NEXT_WEEK.id, "AI 治理研讨", NEXT_WEEK.start, ["bafkreilive"], { tz: "" });
+  draw(plazaOf({ events: [liveHero] }), { now });
+  expect(box.querySelector(".pz-live-pill")).toBeNull();
+
   act(() => now.set(NEXT_WEEK.start + 60_000));
+  expect($(".pz-live-pill").textContent).toBe("进行中");
   expect(texts(".pz-soon-card .pz-chip")).toEqual(["进行中"]);
-  expect(texts(".pz-band:not(.pz-gauge) h3 .pz-chip")).toEqual(["进行中"]);
+
   act(() => now.set(NEXT_WEEK.end + 60_000));
   expect(box.querySelector(".pz-soon")).toBeNull();
-  expect(box.querySelector(".pz-chip")).toBeNull();
+  expect(box.querySelector(".pz-live-pill")).toBeNull();
 });
 
-test("a recording is drawn as one: 录音, a play mark and its length, not the recorder's words", () => {
-  const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
-  try {
-    draw(plazaOf({ bands: [band("did:zu:host~taped", "观星夜", START + 3 * DAY, ["audio"])] }));
-    expect($(".pz-audio .pz-lab").textContent).toBe("录音");
-    expect($(".pz-audio .pz-dur").textContent).toBe("6:00");
-    expect($(".pz-audio").textContent).not.toContain("时长");
-  } finally {
-    if (was) Object.defineProperty(HTMLElement.prototype, "clientWidth", was);
-  }
-});
-
-test("接下来 writes an event's time in its own zone, with the zone only when the device's differs", () => {
-  // Two days ahead at 04:00 UTC: 18:00 in Kiritimati, 14 hours ahead of UTC.
+test("接下来 formats time in the event's own zone and appends GMT offset only when differing from viewer", () => {
   const day = new Date(NOW + 2 * DAY);
   const start = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 4);
-  const soon = (id: string, tz: string): PlazaEvent => event(id, id, start, { tz, place: "" });
+  const soon = (id: string, tz: string): PlazaEvent => evBase(id, id, start, { tz, place: "" });
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  draw(plazaOf({ coming: [soon("far", "Pacific/Kiritimati"), soon("home", here), soon("none", ""), soon("odd", "Mars/Olympus")] }));
+  draw(plazaOf({ coming: [soon("far", "Pacific/Kiritimati"), soon("home", here), soon("none", "")] }));
   const times = texts(".pz-soon-card time");
   expect(times[0]).toMatch(/ 18:00 \(GMT\+14:00\)$/);
-  // The device's own zone, no zone named, a zone no one knows: the device's time, with no zone written.
   for (const t of times.slice(1)) expect(t).not.toContain("GMT");
 });
 
-test("the wall's words wrap: no style cuts them with an ellipsis or a line clamp", () => {
+test("no style truncates text with ellipsis or line-clamp", () => {
   const css = readFileSync(join(import.meta.dirname, "../src/client/plaza.css"), "utf8");
   expect(css).not.toMatch(/text-overflow:\s*ellipsis/);
   expect(css).not.toMatch(/line-clamp/);

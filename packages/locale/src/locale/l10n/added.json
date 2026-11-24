@@ -2896,5 +2896,44 @@
    "s": "设备与使用说明",
    "en": "Equipment and usage notes"
   }
+ ],
+ "plaza": [
+  {
+   "s": "本城活动现场、近期日程与常驻居民门面",
+   "ctx": "manifest.about",
+   "en": "Live showcase of the city’s events, schedule and residents"
+  },
+  {
+   "s": "公开活动",
+   "en": "Public events"
+  },
+  {
+   "s": "公共档案",
+   "en": "Public archive"
+  },
+  {
+   "s": "活动现场",
+   "en": "Live scenes"
+  },
+  {
+   "s": "驻地学者与创作者",
+   "en": "Resident scholars & creators"
+  },
+  {
+   "s": "上一张",
+   "en": "Previous"
+  },
+  {
+   "s": "下一张",
+   "en": "Next"
+  },
+  {
+   "s": "精选",
+   "en": "Feature"
+  },
+  {
+   "s": "已精选",
+   "en": "Featured"
+  }
  ]
 }

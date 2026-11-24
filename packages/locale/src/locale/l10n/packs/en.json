@@ -5223,7 +5223,16 @@
   "0gd35k99qfa": "{n, plural, other {# more}}",
   "0qulir6lx4a": "Choose which events to show",
   "21gsv761bkg": "Choose events",
-  "0fa7kfbje4l": "No event in this city has materials yet"
+  "0fa7kfbje4l": "No event in this city has materials yet",
+  "0pmbucna9dd": "Live showcase of the city’s events, schedule and residents",
+  "2c4z6zs0ch1": "Public events",
+  "1vdgbnjewje": "Public archive",
+  "1tfbd6cd3d7": "Live scenes",
+  "0d7fgu3oxd9": "Resident scholars & creators",
+  "11yvpt4x8jt": "Previous",
+  "05mk4d60kjv": "Next",
+  "18zip3hne87": "Feature",
+  "29c6mrotnhg": "Featured"
  },
  "podcast": {
   "27cd41253p9": "{n, plural, one {# file} other {# files}} failed to upload",
