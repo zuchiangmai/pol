@@ -1,4 +1,4 @@
-// pol-device: the device kernel (ARCHITECTURE.md "内核"), the health group
+// pol-device: the device kernel (ARCHITECTURE.md "Kernel and default plugins"), the health group
 // (zumind 0132) and the boot-group apps. The page adds a layer with its own
 // origin for the host row.
 //

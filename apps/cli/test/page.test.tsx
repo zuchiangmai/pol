@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// The device's page as it starts (ARCHITECTURE.md "组合包与 profile"): the
+// The device's page as it starts (ARCHITECTURE.md "Boot, bundles, and profiles"): the
 // page profile through the loader, with the page's module table. dsh's slot
 // registry is the root's `slots`, the layout's frame occupies its `root` and
 // declares `main` and `shell.overlay`, and pol's door for apps is `views`; an

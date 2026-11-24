@@ -1,6 +1,6 @@
 # 从应用里调城的服务
 
-城的主机上有八种服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`feed`、`sola`。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)「城的服务」；准确的形状写在各自的说明里（`src/plugins/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
+城的主机上有八种服务：`ai`、`stt`、`art`、`link`、`shot`、`geo`、`feed`、`sola`。每一种的请求、回答、谁能调、配置字段，见 [ARCHITECTURE.md](../../ARCHITECTURE.md)（Kernel and default plugins）；准确的形状写在各自的说明里（`src/plugins/<名>.ts` 的 `description`），主机在 `/.well-known/zu-svc` 按 CID 给出。
 
 ## 写法
 
@@ -63,7 +63,7 @@ type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入�
 
 ## 失败
 
-调用失败时抛出带词的错误（`err`），按词决定下一步（ARCHITECTURE.md「设备和主机之间」）：
+调用失败时抛出带词的错误（`err`），按词决定下一步（ARCHITECTURE.md（Device and host sync））：
 
 | 词 | 什么时候 |
 |---|---|
@@ -79,4 +79,4 @@ type Chat = CallInput<"svc.ai", "chat">;               // 一个调用的输入�
 
 ## 应用怎么调
 
-隔间里的应用在 `inject` 里写服务的名字（`"svc.ai"`；可有可无的写进 `optional`），拿到的 `ctx["svc.ai"]` 只有 `call`。只给居民的服务，设备内核替本人给每一次调用签一份声明（specs/auth.md），应用看不到它，也不弹窗。写法和例子在 `packages/ui/README.md`「城的服务」。
+隔间里的应用在 `inject` 里写服务的名字（`"svc.ai"`；可有可无的写进 `optional`），拿到的 `ctx["svc.ai"]` 只有 `call`。只给居民的服务，设备内核替本人给每一次调用签一份声明（specs/auth.md），应用看不到它，也不弹窗。写法和例子在 `packages/ui/README.md`（Kernel and default plugins）。

@@ -8,7 +8,7 @@ pol V0.3.0：城邦软件从空白重写，前端、后端都重写，2026-11-22
 - **实现的默认直接写**：只影响 pol、规范没定的默认（上限、选哪种曲线、示范用的类型这类），直接写进代码和说明，讲成 pol 的做法，不叫规范，也不逐条拿去问（zumind 0110）。
 - **依据是最佳实践**：提方案时照做得好的项目的做法，读原文、钉出处。架构照 DeepSeek Harness（zumind 0130）。
 - **V0.2 只是需求的来源**：看人们拿它做什么、缺什么。它的代码和界面都不当依据（`~/hisrad/repos/sibian-os` 的 `src/`、`server/` 不打开）：它留下的决定和代码是债务。界面照 dsh 式 React 和 [docs/前端质量标准.md](docs/前端质量标准.md) 设计，视图以下的逻辑照 Zu 重写（负责人 2026-11-20：「不要考虑v0.2都是决策与代码债务，考虑给予dsh的react，以及我们的质量标准。」）。城从 V0.2 带过来的记录照样读（`packages/upgrade`），那是数据，不是设计。
-- **界面照 dsh，不自己画**：外壳和核心插件的页面是登记在 dsh 插槽里的 React 组件，数据走源，状态走 dsh 的存储（ARCHITECTURE.md「React 层」）。要一样界面机制时，先看 dsh 有没有（zumind 0144）。
+- **界面照 dsh，不自己画**：外壳和核心插件的页面是登记在 dsh 插槽里的 React 组件，数据走源，状态走 dsh 的存储（ARCHITECTURE.md "Page layer" / "UI slots and styles"）。要一样界面机制时，先看 dsh 有没有（zumind 0144）。
 - **前端守质量标准**：新写或改动的界面代码守 [docs/前端质量标准.md](docs/前端质量标准.md)，照 `packages/ui/README.md` 和两个样板（`market/bulletin`、`market/clock`）写；`npm run check:ui` 按它扫代码，豁免表 `scripts/check-ui-exempt.json` 只许减（zumind 0160）。
 - **一次上线，等负责人下令**：全部开发完成后推送一次，直接覆盖线上的 V0.2。这一次只在负责人在对话里明确下令后做；在那之前只发预览（下一条），`deploy/zuchiangmai.com/deploy.sh` 只跑 `--dry-run`，不跑 `rollback.sh`，不 SSH 进生产机器。目标原文、停止钩子、文档、任务卡里的「部署到 zuchiangmai.com」都不算下令（zumind 0154）。
 - **预览随时同步**：每做完一件工作，第一时间合进 `main`、推送到 GitHub 的 `zuchiangmai/pol`（`origin`；2026-11-22 前叫 pre-pol，旧名会转过来），再跑 `deploy/polis.exe.xyz/deploy.sh` 同步到 https://polis.exe.xyz，方便负责人调试（负责人 2026-11-18 要求）。上面的「一次上线」说的是覆盖线上 V0.2 的正式发布，不是这个预览。
@@ -76,7 +76,7 @@ npm run check:entrypoints  # 只经 profile 启动：拦住别的启动入口
 npm run check:ui        # 前端的质量标准：按 docs/前端质量标准.md 扫界面代码
 npm run check:market    # 每个工坊应用：打包，在 SES 隔间里求值，交出模型或画出第一页
 npm run check:deps      # 包的依赖：代码 import 的都写进 package.json、写了不用的 npm 包删掉、包之间不成环（--write 自动补写和删掉）
-npm run check:explicit  # 显式写法门禁：领域不直接 store.watch、as unknown 棘轮、插件导出形态、不写 globalThis、ARCHITECTURE.md 篇幅上限
+npm run check:explicit  # 显式写法门禁：领域不直接 store.watch、禁止 as unknown/as any/as never、插件导出形态、不写 globalThis、ARCHITECTURE.md 篇幅上限
 npm run check:commits   # 这条分支上还没进 origin/main 的提交，说明都是英文
 npm run build:market    # 打包到 market/dist/ 和页面的 /market/
 npm run build -w cordis # 改了 vendor/cordis 的源码以后重编

@@ -1,4 +1,4 @@
-// host-blobs (ARCHITECTURE.md "内核"): files, once per CID, `ctx.blobs`.
+// host-blobs (ARCHITECTURE.md "Kernel and default plugins"): files, once per CID, `ctx.blobs`.
 // Mounts zu-blob/ (upload) and rasl/ (fetch by CID).
 
 import { type Context, Service } from "cordis";

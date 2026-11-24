@@ -1,4 +1,4 @@
-// pol-host: the host kernel (ARCHITECTURE.md "内核"). Every service is a row,
+// pol-host: the host kernel (ARCHITECTURE.md "Kernel and default plugins"). Every service is a row,
 // and each mounts its own endpoints on the http row.
 
 import type { Layer } from "@pol/boot";
@@ -17,7 +17,7 @@ export const bundle = {
     { op: "insert", row: { id: "blobs", name: "@pol/host/blobs" } },
     { op: "insert", row: { id: "cities", name: "@pol/host/cities" } },
     { op: "insert", row: { id: "svc", name: "@pol/host/registry" } },
-    // The city's services (ARCHITECTURE.md "城的服务"): off until the city's patch turns one on.
+    // The city's services (ARCHITECTURE.md "Kernel and default plugins"): off until the city's patch turns one on.
     // Provider keys come from the host's environment, named by each row's keyEnv.
     { op: "insert", row: { id: "ai", name: "@pol/host/ai", config: {}, disabled: true } },
     { op: "insert", row: { id: "stt", name: "@pol/host/stt", config: {}, disabled: true } },

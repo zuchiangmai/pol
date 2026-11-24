@@ -1,5 +1,5 @@
 // Records that come together are taken together (records.ts, sync.ts;
-// ARCHITECTURE.md "设备和主机之间"): a page of an answer, or what one round of
+// ARCHITECTURE.md "Device and host sync"): a page of an answer, or what one round of
 // a comparison fetches, is checked, kept in one write, and told to whoever
 // watches once, not once for each record. A record that does not check is
 // left out and the others are kept; one whose signer's keys cannot be read

@@ -1,4 +1,4 @@
-// Files for apps, `ctx.files` (ARCHITECTURE.md "内核": device-files):
+// Files for apps, `ctx.files` (ARCHITECTURE.md "Kernel and default plugins": device-files):
 // pictures, sound and other bytes that records point at with a blob
 // reference (specs/data-model.md "`blob` Type"; specs/blob.md).
 //

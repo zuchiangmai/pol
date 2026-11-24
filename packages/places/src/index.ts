@@ -25,15 +25,7 @@
 
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
-import {
-  type CityStanding,
-  type FoundPlace,
-  findCity,
-  groupId,
-  type KeptCity,
-  readPlaces,
-  refOf,
-} from "@pol/contract/places";
+import { type CityStanding, type FoundPlace, findCity, groupId, type KeptCity, readPlaces, refOf } from "@pol/contract/places";
 import type { CityService, LinkState, SyncService } from "@pol/device";
 import { DidResolver } from "@pol/zu";
 import { type Context, Service } from "cordis";

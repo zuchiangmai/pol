@@ -1,5 +1,5 @@
 // geo: finding a place by its name as one types it (ARCHITECTURE.md
-// "能力的先后顺序"), for the place of an event. The provider is Photon, as in
+// "Kernel and default plugins"), for the place of an event. The provider is Photon, as in
 // V0.2: Nominatim's usage policy forbids lookups as one types. Anyone may
 // ask; V0.2's limits: a query of 2 to 100 characters, six places, 60 queries
 // a minute for each asker (those who give no statement share one allowance),

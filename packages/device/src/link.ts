@@ -1,4 +1,4 @@
-// The device's one way out to its city's host (ARCHITECTURE.md "内核":
+// The device's one way out to its city's host (ARCHITECTURE.md "Kernel and default plugins":
 // device-link), `ctx.link`. Every request the kernel sends goes through here,
 // so one place sets a time limit, says what a failure means for what happens
 // next, tries again, and knows whether the host answers now.
@@ -36,7 +36,7 @@ declare module "cordis" {
   }
   interface Events {
     /**
-     * A capability event (ARCHITECTURE.md "事件"): a plugin that reaches the
+     * A capability event (ARCHITECTURE.md "Device and host sync"): a plugin that reaches the
      * host another way answers with the response; undefined leaves the request
      * to `fetch`.
      */

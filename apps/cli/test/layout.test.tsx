@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// The page's addresses as the page starts them (ARCHITECTURE.md "React 层"):
+// The page's addresses as the page starts them (ARCHITECTURE.md "Page layer"):
 // the page profile through the loader, with the page's module table, and
 // ctx.layout from the ui-layout row, with the shell's own pages registered by
 // their rows (shell.home, shell.notes, 出品's push and 工坊's workshop). Moving to

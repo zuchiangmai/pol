@@ -1,4 +1,4 @@
-// Starting a tree from a profile (ARCHITECTURE.md "应用启动"): compose the
+// Starting a tree from a profile (ARCHITECTURE.md "Boot, bundles, and profiles"): compose the
 // layers, hand the rows to the loader, wait until it settles, then check the
 // required rows. Only a profile starts pol; there is no other entry point.
 

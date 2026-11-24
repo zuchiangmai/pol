@@ -1,5 +1,5 @@
 // stt: a recording turned into text, with the time of each piece
-// (ARCHITECTURE.md "能力的先后顺序" 5). The recording is a blob the host
+// (ARCHITECTURE.md "Kernel and default plugins" 5). The recording is a blob the host
 // holds, named by its CID (svc.md: "A call carries no file"); a short one may
 // come as bytes in the call instead, within the host's request limit. The
 // work takes long, so `start` begins it and `get` asks how far it has come,

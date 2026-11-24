@@ -24,22 +24,22 @@ market/<短名>/
 - `for` 写应用给谁用，取 resident、coordinator、curator、inviter 中的几个（`packages/device/src/market.ts` 的 `AUDIENCES`），是其中任何一种人就算；inviter 要住在本城才算。写了，桌面的磁贴和工坊里的卡片只给这些人，城读到之前谁都不给；不写，给所有人。如大使馆写 `["coordinator", "inviter"]`。
 - `desk` 写 `false` 的应用不上桌面，从别的应用的页面打开，或者出现在别的应用的页面里（现场、录制、Social Layer）。不写就有磁贴。
 - `for`、`desk` 只管显示，不拦任何事：应用签的记录照城的规则判，不是协调者签的任命不算数（`specs/city.md`）。
-- `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（views、store、city、clock）；要本机数据再加 `"data"`。把界面交给页面的服务叫 `views`（`ctx.views.show`、`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。
+- `inject` 写它要的服务。有页面的应用用 `PAGE_SERVICES`（`views`、`store`、`city`、`clock`、`projections`）；要本机数据再加 `"data"`。把界面交给页面的服务叫 `views`（`ctx.views.show`、`ctx.views.register`）；按旧版 pol 打的包写的是 `slots`，出品不收，装了也不运行，工坊在它那一行写明要重新打包。
 - `grants` 写它要本人授权的：`keys.types` 是它签的记录种类；`data.read`、`data.write` 是它在本机读写的种类。没写的种类签不了。`near.topics` 是它经同网（`ctx.near`，可选的服务）和附近的设备收发的话题。
 
-工具在 `packages/app-kit/src/`，先读完再动手：
+工具在 `packages/app-kit/src/`（可按子路径引入），先读完再动手：
 
-| 文件 | 给什么 |
+| 文件 / 子路径 | 给什么 |
 |---|---|
 | `context.ts` | `AppContext`：隔间里看得到的服务和它们的方法 |
 | `schema.ts`、`record.ts` | 每种记录一份 schema：`record(种类, s.object({...}))`，给出类型，也检查读到的记录；`list`、`put`、`remove` |
 | `local.ts` | 只留在本机的数据：`local(种类, schema)`，经 `ctx.data`，加密、不外传 |
-| `source.ts` | 模型交给界面插件的源：`cell`、`Source`（随 pol 来的应用） |
-| `page.ts` | `definePage`：数据树的页面的状态、路径（`page.path`、`page.go`）、读写（`page.run`、`page.reload`）（别人发布的应用） |
-| `ui.ts` | 数据树的全部部件。交数据树的应用不带样式，只能用这些部件 |
+| `@pol/app-kit/projection` | 纯投影单元工具：`Unit`、`latest`、`entriesOf`、`derive`、`sliceUnit`、`allUnit`、`checkUnit` |
+| `@pol/app-kit/source` | 模型交给界面插件的源：`cell`、`Source`（随 pol 来的应用） |
+| `@pol/app-kit/tree` | `definePage`、`ui`、`v`：数据树页面的状态、路径、读写与部件（别人发布的应用） |
 | `time.ts` | 时间的显示。隔间里没有时钟：`ctx.clock.now()`、`ctx.clock.zone()` |
-| `kinds/events.ts`、`kinds/archive.ts` | 几个应用共用的记录种类：活动、报名、签到、审核；档案 |
-| `testing.ts` | 测试用的假设备：`start(app, {...})`，按按钮上的字点、按标签填 |
+| `@pol/app-kit/kinds` | 几个应用共用的记录种类与同步纯折叠：`events`、`archive`、`site`、`tape`、`v02` |
+| `@pol/app-kit/testing` | 测试用的假设备：`start(app, {...})`，按按钮上的字点、按标签填 |
 
 ## 声明类型
 
@@ -62,7 +62,7 @@ export const types = declareTypes([
 ## 规矩
 
 1. **隔间里没有** `fetch`、`document`、`crypto`、`Date.now()`、`Math.random()`。时间问 `ctx.clock`；要不可预测的字节（密文）在 `inject` 里加 `"random"`，问 `ctx.random.bytes(n)`；新记录的键用 `newKey(now, 一段文字)`。
-2. **交数据树的应用，界面只用 `ui.ts` 的部件**和它导出的 `v`。标签只有 `packages/device/src/view.ts` 的 `TAGS` 那些，没有图片。`class` 只写 `k-` 开头、`packages/ui/src/tree/kit.css` 里有的。缺部件就报告，不自己造样式。
+2. **交数据树的应用，界面只用 `@pol/app-kit/tree` 的部件**和它导出的 `v`。标签只有 `packages/contract/src/view.ts` 的 `TAGS` 那些，没有图片。`class` 只写 `k-` 开头、`packages/client/ui-kit/src/tree/kit.css` 里有的。缺部件就报告，不自己造样式。
 3. **持久的状态都是记录**。页面上的状态只放草稿、筛选这类。只属于本人、不该公开的（健康的读数这类）用 `local`，不签成记录。
 4. **职权在读的地方判**。谁都能签任何种类的记录，所以只显示在任的人签的：协调者、策展人从 `ctx.city.now().holders` 取，主办是活动记录的签名人。按钮藏起来不算拦住，读的时候要过滤。
 5. **应用之间不互相引用代码**。要读别的应用的记录，用 `kinds/` 里共用的定义；那里没有的种类归签它的那个应用自己定义。

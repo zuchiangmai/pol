@@ -1,5 +1,5 @@
 // The door through which apps hand the device's pages what they show
-// (ARCHITECTURE.md "插槽与界面"), `ctx.views`: an app hands its model to the
+// (ARCHITECTURE.md "UI slots and styles"), `ctx.views`: an app hands its model to the
 // page (show), or puts a data tree into a slot the shell opened (register).
 // The root's `slots` is dsh's registry (packages/ui). The shell's slots are
 // opened by configuration, as the service starts, so no app can come too

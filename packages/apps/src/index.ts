@@ -1,4 +1,4 @@
-// The roster of apps on this device (ARCHITECTURE.md "内核": device-apps),
+// The roster of apps on this device (ARCHITECTURE.md "Kernel and default plugins": device-apps),
 // `ctx.apps`: the city's default installs plus what the person installs and
 // uninstalls (zumind 0123). Each app is a row named @app/<id>, its intercept
 // what the person agreed to at install, and its code runs in its own SES

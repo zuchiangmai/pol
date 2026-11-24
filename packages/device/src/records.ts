@@ -1,4 +1,4 @@
-// The device's record store, `ctx.store` (ARCHITECTURE.md "内核":
+// The device's record store, `ctx.store` (ARCHITECTURE.md "Kernel and default plugins":
 // device-store). It is local first: a query is answered from the records this
 // device holds, and a write is signed and kept here before anything is sent.
 // The host is where records are exchanged with everyone else; bringing the two
@@ -67,7 +67,7 @@ declare module "cordis" {
     store: RecordClient;
   }
   interface Events {
-    /** A record event (ARCHITECTURE.md "事件"): a record was written on this device and is kept here. */
+    /** A record event (ARCHITECTURE.md "Device and host sync"): a record was written on this device and is kept here. */
     "store/written"(header: Header): void;
     /**
      * A record event: what queries answer has changed around this record (it arrived, was dropped, or its delivery

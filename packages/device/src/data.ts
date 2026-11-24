@@ -1,4 +1,4 @@
-// The device's data for apps (ARCHITECTURE.md "内核": device-data), `ctx.data`.
+// The device's data for apps (ARCHITECTURE.md "Kernel and default plugins": device-data), `ctx.data`.
 // One instance per space; a group row with `isolate: { data: "health" }`
 // gives its apps the health space's instance, and no app outside the group
 // can reach it (zumind 0132). Everything is kept sealed with the space's own

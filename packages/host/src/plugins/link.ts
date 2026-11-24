@@ -1,5 +1,5 @@
 // link: a link's card, its title, description, site name and picture
-// (ARCHITECTURE.md "能力的先后顺序" 5), as V0.2's link preview made it. The
+// (ARCHITECTURE.md "Kernel and default plugins" 5), as V0.2's link preview made it. The
 // host fetches the page itself: only http(s), only addresses on the public
 // internet (checked at every redirect, and the connection goes to the address
 // that was checked), at most five redirects, the first 512 KB of a page, six

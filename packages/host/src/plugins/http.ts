@@ -1,4 +1,4 @@
-// host-http (ARCHITECTURE.md "内核"): the host's one HTTP server, `ctx.http`.
+// host-http (ARCHITECTURE.md "Kernel and default plugins"): the host's one HTTP server, `ctx.http`.
 // Plugins mount their endpoints under /.well-known/; a mount is an effect of
 // the mounting plugin, so unloading the plugin takes its endpoints away.
 

@@ -1,5 +1,5 @@
 // V0.2's signed records, read and verified by V0.2's own rules (sibian-os
-// ARCHITECTURE.md "事实"), so that a record V0.2 accepted is accepted here and
+// ARCHITECTURE.md "System shape"), so that a record V0.2 accepted is accepted here and
 // a record V0.2 refused is refused here. test/fixtures/v02-vectors.json is
 // V0.2's test/vectors.json, copied as it is.
 //

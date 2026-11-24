@@ -1,4 +1,4 @@
-// host-records (ARCHITECTURE.md "内核"): receiving, keeping and answering for
+// host-records (ARCHITECTURE.md "Kernel and default plugins"): receiving, keeping and answering for
 // records, one SQLite file per person (zumind 0098), `ctx.records`. Mounts
 // zu-recs. Each record that arrives is announced on `live`, for zu-live.
 
@@ -23,7 +23,7 @@ declare module "cordis" {
     records: RecordsService;
   }
   interface Events {
-    /** A capability event (ARCHITECTURE.md "事件"): asked just before a verified record is kept; a word refuses it. */
+    /** A capability event (ARCHITECTURE.md "Device and host sync"): asked just before a verified record is kept; a word refuses it. */
     "records/check"(header: Header, cid: Cid): Stat | undefined;
     /** A record event: a record was kept for the first time, its body with it when it came. */
     "records/kept"(header: Header, cid: Cid): void;

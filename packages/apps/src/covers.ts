@@ -1,5 +1,5 @@
 // Whether what the person agreed to for an app covers what a newer version
-// asks for (zumind 0108, ARCHITECTURE.md "插件的来路"). Both are in the shape of
+// asks for (zumind 0108, ARCHITECTURE.md "Sandboxes and grants"). Both are in the shape of
 // a row's intercept: per service, nested objects whose leaves are lists of
 // strings, such as `{ keys: { types: [...] }, data: { read, write }, files:
 // { write } }`. A list entry is covered when the agreed list has it, or, under

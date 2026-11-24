@@ -1,5 +1,5 @@
 // sola: the city's account on Social Layer (sola.day), as V0.2 kept it
-// (ARCHITECTURE.md "能力的先后顺序" 7). A coordinator signs the city in with
+// (ARCHITECTURE.md "Kernel and default plugins" 7). A coordinator signs the city in with
 // an email and the code Social Layer sends to it; the host keeps the token in
 // its own data folder (sola/<city>.json, readable only by the host), never in
 // a record and never in an answer. Coordinators and curators then send the

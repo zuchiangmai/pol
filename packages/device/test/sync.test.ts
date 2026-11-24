@@ -1,4 +1,4 @@
-// The device with and without its host (ARCHITECTURE.md "内核": device-link,
+// The device with and without its host (ARCHITECTURE.md "Kernel and default plugins": device-link,
 // device-store, device-sync): a set is read once, newest first, the query
 // answering once the first page is here, and then answered from the device; what is written with no network is kept, shown, and delivered when
 // the host is back; what others write arrives by itself, fetched by its CID;

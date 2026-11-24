@@ -1,5 +1,5 @@
 // The record store by itself, with no host and no sync (ARCHITECTURE.md
-// "内核": device-store): it answers from what the device holds, by the rules
+// "Kernel and default plugins": device-store): it answers from what the device holds, by the rules
 // of specs/record.md for which record a path refers to, and it keeps only
 // records that check.
 

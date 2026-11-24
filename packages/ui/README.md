@@ -35,8 +35,8 @@ market/<应用>/
 
 - `npm run build:market` 只打 `src/index.ts`：界面那一面不进应用包，进了就报错（`scripts/build-market.ts`）。
 - 界面插件随页面发布：在 `packages/bundle-page/src/modules.ts` 加一行 `"@pol-market/<应用>/client": () => import("@pol-market/<应用>/client")`。
-- 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/device/src/apps.ts`）。应用起来、交出模型，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的界面代码也不下载。（装载器先导入行的模块、再等行上的 `inject`，`vendor/cordis-loader` 的 `entry.ts`；所以不把每个应用的界面行都放进组合包。）
-- 发布者不是 `pol` 的应用不能交模型：门在 `show` 里拒绝（`packages/device/src/views.ts`）。别人发布的应用照旧交数据树（`ctx.views.register("app.page", …)`），由内核画。
+- 界面插件的行不用写：名册装上一个发布者是 `pol` 的应用时，在它的行旁边加一行 `app-<ID>-ui`，名字是 `@pol-market/<应用>/client`，行上写 `inject: ["model.<应用>"]`（`packages/apps/src/index.ts`）。应用起来、交出模型，这一行才起来；应用卸了，模型没了，它自己停，登记跟着撤。没装的应用不加这一行，它的界面代码也不下载。（装载器先导入行的模块、再等行上的 `inject`，`vendor/cordis-loader` 的 `entry.ts`；所以不把每个应用的界面行都放进组合包。）
+- 发布者不是 `pol` 的应用不能交模型：门在 `show` 里拒绝（`packages/views/src/index.ts`）。别人发布的应用照旧交数据树（`ctx.views.register("app.page", …)`），由外壳 `ui-tree` 画。
 
 ## 模型怎么写
 
@@ -51,10 +51,10 @@ export interface BulletinModel {
 }
 ```
 
-- **源**用 `@pol/app-kit` 的 `cell(初值)`：`set` 时值没变就不通知；两次变化之间 `getSnapshot()` 是同一个引用。它不依赖别的，隔间里能用。
-- **快照里没变的部分保持同一个引用**，组件用选择器取，没变就不重画。布告栏用 `kept(旧, 新)` 逐部分比，全没变就不 `set`（`market/bulletin/src/board.ts`）。
-- **读记录**走 `ctx.store`，读进内存折成快照。一次只跑一趟读，中途又变了就读完再读一趟（`reading`、`again`）。
-- **重读只读本机**：记录变了（`ctx.store.watch`）引起的重读，城的状态用 `ctx.city.settled()`，不向主机发请求；只有应用起来时的第一趟读可以用 `ctx.city.refresh()`。和主机对齐是同步服务的事。
+- **源与投影**：记录切片通过纯折叠单元 `Unit<S, V>` 登记到 `ctx.projections.register(unit)`（见 `market/bulletin/src/units.ts`），再经 `derive([slice, slice.status, ctx.city.source, ...], compute)` 派生视图源；简单局部状态用 `@pol/app-kit/source` 的 `cell(初值)`。不要在领域代码里订阅 `ctx.store.watch` 或自己手写重入重读循环（`npm run check:explicit` 会拦截）。
+- **快照里没变的部分保持同一个引用**，组件用选择器取，没变就不重画。布告栏用 `kept(旧, 新)` 逐部分比，全没变就保持原引用（`market/bulletin/src/board.ts`）。
+- **顺序无关性**：所有 `Unit` 必须按 `(at, cid)` 确定性折叠（`latest()`），并用 `@pol/app-kit/projection` 的 `checkUnit(unit, records, unrelated)` 测顺序无关与忽略无关记录。
+- **重读只读本机**：应用启动时可调用一次 `ctx.city.refresh()` 拉治理链，之后状态随 `ctx.city.source` 与 `ctx.projections` 自动刷新，不再向主机发请求；和主机对齐是同步服务的事。
 - **动作**是异步函数。做不了就抛错，句子用中文原文（`refusal(…)` 或 `new Error("仅协调者可张贴告示")`），由界面插件包一层翻译（`withSaid`）。
 - **本地优先**：断网时照样能写，记录先存本机，没送到的带 `pending`，界面标「未发送」。不要因为断网就拒绝写。
 - **磁贴**上的数和点由模型的 `tile` 源给（`{ waiting, label, unread }`），没有就不写；React 层把它做成根上按应用名的钩子 `useTile`，桌面的磁贴读它。
@@ -106,7 +106,7 @@ export function apply(ctx: Context): void {
 ## 弹层、文字、文件
 
 - **弹层**用部件库 `@pol/ui-kit`（`packages/client/ui-kit`）的 React 部件，开关是状态：`@pol/ui-kit/sheet` 的 `Sheet`（`open`、`onOpenChange`、`title`、`actions`）。水钟的「清空本机记录？」和导出的复制纸都是它（`market/clock/src/client/page.tsx` 的 `Clear`、`Copy`）。不写 `os.sheet(html)`。
-- **文字**都过 `t`。中文原文一个字不改，域名不改：15 门语言包按「域 + 原文」查。域里没有的句子，`t` 再查共用的词（V0.2 的 `os` 域，dsh 的 `common`）。新句子在 `packages/ui/src/locale/l10n/added.json` 补英文。换语言时组件拿到新的 `t`，树不卸，打了一半的字还在。
+- **文字**都过 `t`。中文原文一个字不改，域名不改：15 门语言包按「域 + 原文」查。域里没有的句子，`t` 再查共用的词（V0.2 的 `os` 域，dsh 的 `common`）。新句子在 `packages/locale/src/locale/l10n/added.json` 补英文。换语言时组件拿到新的 `t`，树不卸，打了一半的字还在。
 - **日期、数字**用 `@pol/ui/helpers` 的 `fmt`；活动的时间和时区用 `@pol/ui-kit/zone-picker` 的 `zoneSuffix`（布告栏的 `src/client/time.ts`）。
 - **文件**：组件用 `useFile(cid, 媒体类型)` 拿一个地址给 `<img>`、`<audio>`、`<a>`，没拿到是 `undefined`。存文件是对象层的事：`ctx.files.put(字节, 类型)`，把 `kept.ref` 写进记录。读本机文件、缩图这类要 DOM 的事放在界面插件的 `apply` 里，做成动作。
 - **没送到的记录**：`@pol/ui-kit/unsent` 的 `<Unsent pending={…} />`。

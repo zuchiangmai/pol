@@ -1,6 +1,6 @@
 // feed: a podcast's RSS feed, served by the host at a public URL, so that
 // podcast apps and directories can subscribe without running any script
-// (ARCHITECTURE.md "能力的先后顺序" 6). The feed is built on each request
+// (ARCHITECTURE.md "Kernel and default plugins" 6). The feed is built on each request
 // from the records the podcast app writes (market/podcast): a show is a
 // `pod/show` record (key: its slug, body { title, about }) and an episode a
 // `pod/episode` record (body { show: "<did>~<slug>", title, about, audio?,

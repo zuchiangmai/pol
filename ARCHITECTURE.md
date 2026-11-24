@@ -171,7 +171,7 @@ Every process boots through one profile runner (`npm run check:entrypoints` bloc
 | `npm run check:entrypoints` | Only profile runners boot `pol` |
 | `npm run check:deps` | Full `package.json` deps, zero cycles, five-kind import rules |
 | `npm run check:ui` | Component rules: no DOM queries, no `fetch`/storage in components, no `useEffect` subscriptions, no CSS in `apps/web` |
-| `npm run check:explicit` | No `store.watch` in domain packages (ratchet), `as unknown` count ratchet, no mixed default + named `apply` exports, no `globalThis` writes, `ARCHITECTURE.md` size cap |
+| `npm run check:explicit` | Zero `store.watch` in domain packages, zero `as unknown`/`as any`/`as never` escapes, no mixed default + named `apply` exports, no `globalThis` writes, `ARCHITECTURE.md` size cap |
 | `npm run check:commits` | English-only commit messages |
 | `npm run check:market` | Every workshop app bundles and runs inside a real SES compartment |
 | `npm test` | Full unit and integration test suite |

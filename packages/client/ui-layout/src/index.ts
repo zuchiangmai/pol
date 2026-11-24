@@ -1,5 +1,5 @@
 // Where the page is, and the moves between pages, as dsh's `ui-layout` row
-// gives them (ARCHITECTURE.md "React 层"): the service `ctx.layout`. The row
+// gives them (ARCHITECTURE.md "Page layer"): the service `ctx.layout`. The row
 // itself (client/index.ts) provides this service and occupies `root` with the
 // frame (client/frame.tsx), as dsh's AppFrame does.
 //

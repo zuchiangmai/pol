@@ -1,4 +1,4 @@
-// What waits for the host goes to it together (sync.ts "To the host"; ARCHITECTURE.md "设备和主机之间"): a
+// What waits for the host goes to it together (sync.ts "To the host"; ARCHITECTURE.md "Device and host sync"): a
 // request carries the records at the front of the queue, in their order, and its words are kept in one write and
 // told of once. A host that lost records this device took for delivered gets them again in as many requests as
 // they make batches, not one for each; a record the host cannot take now holds back what is behind it; one it

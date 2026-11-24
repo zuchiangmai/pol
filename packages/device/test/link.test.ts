@@ -1,4 +1,4 @@
-// The device's one way out (ARCHITECTURE.md "内核": device-link): what a
+// The device's one way out (ARCHITECTURE.md "Kernel and default plugins": device-link): what a
 // failure means for what happens next, who is taken to have said it, trying
 // again within a time limit, and knowing whether the host answers now.
 

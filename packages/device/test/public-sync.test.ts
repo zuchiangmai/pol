@@ -1,4 +1,4 @@
-// A city's public data on the device (zumind 0158; ARCHITECTURE.md "设备和主机之间"):
+// A city's public data on the device (zumind 0158; ARCHITECTURE.md "Device and host sync"):
 // a set written to the city in a class, of no one writer, is a set like any
 // other. It is read with queries the first time, newest first, with records
 // of several people and of the city itself, then compared (zu-diff); a record

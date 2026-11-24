@@ -1,5 +1,5 @@
 // The device's agreement with its city's host, `ctx.sync` (ARCHITECTURE.md
-// "内核": device-sync; specs/sync.md). The record store answers from what the
+// "Kernel and default plugins": device-sync; specs/sync.md). The record store answers from what the
 // device holds (records.ts); this service keeps that in line with the host,
 // in both directions, whenever the host can be reached, and waits when it
 // cannot.

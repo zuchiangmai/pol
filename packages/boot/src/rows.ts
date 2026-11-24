@@ -1,5 +1,5 @@
 // The configuration of a tree: rows, the patches that build and change them,
-// and how a profile's layers are stacked (ARCHITECTURE.md "组合包与 profile";
+// and how a profile's layers are stacked (ARCHITECTURE.md "Boot, bundles, and profiles";
 // zumind 0131). The same function serves loading and --dump.
 
 import { EntryTree, validateOptions } from "@cordisjs/loader";

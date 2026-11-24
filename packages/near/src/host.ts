@@ -1,5 +1,5 @@
 // near: same-network transfer (在地传输), the host's half (ARCHITECTURE.md
-// "能力的先后顺序" 8). Devices near each other find each other here, pass
+// "Kernel and default plugins"). Devices near each other find each other here, pass
 // each other the few words that open a WebRTC data channel, and pass through
 // the iroh relay on this machine, which asks here whether to let an endpoint
 // in. What a device sends to another never passes through the host: it goes

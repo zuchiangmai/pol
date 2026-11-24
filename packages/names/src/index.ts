@@ -1,5 +1,5 @@
 // What a person is called on this device, `ctx.names` (ARCHITECTURE.md
-// "插槽与界面"): the name on their own card, the name the city keeps from
+// "UI slots and styles"): the name on their own card, the name the city keeps from
 // their V0.2 identity, the name of their space in the city. Read from the
 // records here (and the garden, for a space's name), asked once for each
 // person, and asked again when a card, the city's reading of a V0.2 card, a

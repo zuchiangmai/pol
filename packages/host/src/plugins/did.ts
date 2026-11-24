@@ -1,4 +1,4 @@
-// host-did (ARCHITECTURE.md "内核"): resolving DIDs and the handles this host
+// host-did (ARCHITECTURE.md "Kernel and default plugins"): resolving DIDs and the handles this host
 // confirms, `ctx.did`. Mounts zu-did.
 
 import { mkdirSync } from "node:fs";

@@ -1,5 +1,4 @@
-// The page's look, as dsh's `ui-theme` row gives it (ARCHITECTURE.md "React
-// 层"): `ctx.theme.getTheme()` says whether the page is light or dark, and a
+// The page's look, as dsh's `ui-theme` row gives it (ARCHITECTURE.md "Page layer"): `ctx.theme.getTheme()` says whether the page is light or dark, and a
 // `theme/change` event says when that changes. As in dsh, the service only
 // senses and tells; it paints nothing. What it senses is pol's own: the
 // system's colour scheme, unless `<html data-theme>` says light or dark (the

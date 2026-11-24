@@ -1,4 +1,4 @@
-// The profiles shipped with pol (ARCHITECTURE.md "组合包与 profile"). The
+// The profiles shipped with pol (ARCHITECTURE.md "Boot, bundles, and profiles"). The
 // page profile is started by the device page (apps/web), with its module
 // table; the device profile is the same tree without the page's rows, for
 // what draws no page.

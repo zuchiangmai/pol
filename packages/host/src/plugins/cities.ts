@@ -1,4 +1,4 @@
-// host-cities (ARCHITECTURE.md "内核"; specs/city.md): a city's governance
+// host-cities (ARCHITECTURE.md "Kernel and default plugins"; specs/city.md): a city's governance
 // chain and the state worked out from it, `ctx.cities`. The chain checks run
 // on the `records/check` capability event, in the same step as keeping the
 // record, so two records can never both follow the city's latest one.

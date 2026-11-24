@@ -1,4 +1,4 @@
-// host-auth (ARCHITECTURE.md "内核"): checking the statements requests carry,
+// host-auth (ARCHITECTURE.md "Kernel and default plugins"): checking the statements requests carry,
 // and the login relay, `ctx.auth`. Mounts zu-relay/ and zu-login; in
 // development also dev-handle. One nonce store for the whole host, so a
 // statement cannot be used twice across endpoints.

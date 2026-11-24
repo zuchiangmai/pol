@@ -1,4 +1,4 @@
-// ai: a language model for the city's apps (ARCHITECTURE.md "能力的先后顺序"
+// ai: a language model for the city's apps (ARCHITECTURE.md "Kernel and default plugins"
 // 5). An app sends a conversation and gets the model's next message back. The
 // provider is DeepSeek's chat completions, as in V0.2, behind `Completer`, so
 // a city can be given another one and tests use a fake. The key is read from

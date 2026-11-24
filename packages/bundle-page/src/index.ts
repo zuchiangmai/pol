@@ -1,4 +1,4 @@
-// pol-page: the rows of the device's page (ARCHITECTURE.md "组合包与 profile"),
+// pol-page: the rows of the device's page (ARCHITECTURE.md "Boot, bundles, and profiles"),
 // on top of pol-device, named and split as DeepSeek Harness's client rows are.
 // Where no page is drawn (the command line, a test of the kernel) the device
 // profile starts without them.

@@ -1,4 +1,4 @@
-// host-sync (ARCHITECTURE.md "内核"): comparing sets of records and pushing
+// host-sync (ARCHITECTURE.md "Kernel and default plugins"): comparing sets of records and pushing
 // new ones as they arrive, `ctx.sync`. Mounts zu-diff and zu-live over the
 // records service's storage and live bus.
 

@@ -1,5 +1,5 @@
 // The row that puts DeepSeek Harness's renderer on the device's root
-// (ARCHITECTURE.md "React 层"), as dsh's own `ui-renderer` row does: `ctx.slots`
+// (ARCHITECTURE.md "Page layer"), as dsh's own `ui-renderer` row does: `ctx.slots`
 // is dsh's slot registry for every plugin, and `ctx.uiRenderer` mounts what is
 // registered under `root` (the layout's frame, packages/client/ui-layout); the
 // page mounts it once it has started (apps/web main.ts). With it, a line in
