@@ -3294,5 +3294,724 @@
    "s": "返回上一页",
    "en": "Go back"
   }
+ ],
+ "podcast": [
+  {
+   "s": "多轨录音、文稿波形剪辑与多平台播客发布",
+   "ctx": "manifest.about",
+   "en": "Multitrack recording, transcript & waveform studio, and multi-platform podcast publishing"
+  },
+  {
+   "s": "播客",
+   "en": "Podcast"
+  },
+  {
+   "s": "当前浏览器不支持麦克风采集",
+   "en": "Microphone capture isn’t supported in this browser"
+  },
+  {
+   "s": "当前尚未进入任何城",
+   "en": "Not in any city yet"
+  },
+  {
+   "s": "请填写节目名称",
+   "en": "Enter a show title"
+  },
+  {
+   "s": "未找到该场录制记录",
+   "en": "Recording take not found"
+  },
+  {
+   "s": "本城尚未开启语音转写服务",
+   "en": "Speech transcription isn’t enabled in this city"
+  },
+  {
+   "s": "语音转写超时，请稍后重试",
+   "en": "Transcription timed out. Try again shortly."
+  },
+  {
+   "s": "未找到该草稿",
+   "en": "Draft not found"
+  },
+  {
+   "s": "未找到待发布的单集草稿",
+   "en": "Episode draft not found"
+  },
+  {
+   "s": "请先录制或导入音频后再发布",
+   "en": "Record or import audio before publishing"
+  },
+  {
+   "s": "请先新建单集",
+   "en": "Create an episode first"
+  },
+  {
+   "s": "请先录制或导入音轨",
+   "en": "Record or import an audio track first"
+  },
+  {
+   "s": "已保存节目设置",
+   "en": "Show settings saved"
+  },
+  {
+   "s": "已导入并对齐音轨",
+   "en": "Tracks imported and aligned"
+  },
+  {
+   "s": "已更新声音模板",
+   "en": "Sound kit updated"
+  },
+  {
+   "s": "已保存录音",
+   "en": "Recording saved"
+  },
+  {
+   "s": "已记为章节",
+   "en": "Marked as chapter"
+  },
+  {
+   "s": "已提为片头金句",
+   "en": "Set as cold open"
+  },
+  {
+   "s": "已取消片头金句",
+   "en": "Removed cold open"
+  },
+  {
+   "s": "已更新转场音",
+   "en": "Transition updated"
+  },
+  {
+   "s": "新章节",
+   "en": "New chapter"
+  },
+  {
+   "s": "已设章节",
+   "en": "Chapter added"
+  },
+  {
+   "s": "已清理语气词",
+   "en": "Filler words trimmed"
+  },
+  {
+   "s": "已恢复语气词",
+   "en": "Filler words restored"
+  },
+  {
+   "s": "已取消局部静音",
+   "en": "Spot mute cleared"
+  },
+  {
+   "s": "已抹静该段串音",
+   "en": "Spot bleed muted"
+  },
+  {
+   "s": "已更新单集封面",
+   "en": "Episode cover updated"
+  },
+  {
+   "s": "已载入节目封面",
+   "en": "Show cover loaded"
+  },
+  {
+   "s": "认领",
+   "en": "Claim"
+  },
+  {
+   "s": "新建单集",
+   "en": "New episode"
+  },
+  {
+   "s": "已发",
+   "en": "Live"
+  },
+  {
+   "s": "草稿",
+   "en": "Draft"
+  },
+  {
+   "s": "声音模板",
+   "en": "Sound kit"
+  },
+  {
+   "s": "片头曲",
+   "en": "Intro"
+  },
+  {
+   "s": "转场音",
+   "en": "Jingle"
+  },
+  {
+   "s": "片尾曲",
+   "en": "Outro"
+  },
+  {
+   "s": "上传",
+   "en": "Upload"
+  },
+  {
+   "s": "可在工坊安装「播客 R2 托管」启用 S3/R2 加密备份",
+   "en": "Install Podcast R2 Host in Workshop for S3/R2 encrypted backup"
+  },
+  {
+   "s": "切换侧栏",
+   "en": "Toggle sidebar"
+  },
+  {
+   "s": "制作步骤",
+   "en": "Studio stages"
+  },
+  {
+   "s": "采集",
+   "en": "Capture"
+  },
+  {
+   "s": "剪辑",
+   "en": "Edit"
+  },
+  {
+   "s": "包装",
+   "en": "Package"
+  },
+  {
+   "s": "专用录音设备",
+   "en": "Recorder Hardware"
+  },
+  {
+   "s": "本机麦克风",
+   "en": "Device Mic"
+  },
+  {
+   "s": "导入文件",
+   "en": "Import Files"
+  },
+  {
+   "s": "导入设备内录音",
+   "en": "Import onboard WAV"
+  },
+  {
+   "s": "自动读取多轨 WAV 与硬件实体按键打点，或直接作 USB 声卡分轨直录",
+   "en": "Reads multitrack WAV with hardware cue marks, or records live via USB audio interface"
+  },
+  {
+   "s": "现场录音",
+   "en": "Live Takes"
+  },
+  {
+   "s": "标记",
+   "en": "marks"
+  },
+  {
+   "s": "转入本集",
+   "en": "Import take"
+  },
+  {
+   "s": "说话人",
+   "en": "Speaker"
+  },
+  {
+   "s": "停止录音",
+   "en": "Stop recording"
+  },
+  {
+   "s": "开始录音",
+   "en": "Start recording"
+  },
+  {
+   "s": "播客干音档：已关闭系统回声消除与自动增益，建议佩戴耳机",
+   "en": "Dry vocal mode: OS echo cancellation and AGC disabled — headphones recommended"
+  },
+  {
+   "s": "输入声源",
+   "en": "Audio input"
+  },
+  {
+   "s": "默认麦克风",
+   "en": "Default microphone"
+  },
+  {
+   "s": "导入多轨音频文件 (WAV / MP3 / M4A / FLAC)",
+   "en": "Import multitrack audio (WAV / MP3 / M4A / FLAC)"
+  },
+  {
+   "s": "支持手机与电脑本机解码，多文件按声波互相关自动毫秒级对轨",
+   "en": "Decoded locally on mobile & desktop with automatic millisecond waveform alignment"
+  },
+  {
+   "s": "选择音频文件",
+   "en": "Choose audio files"
+  },
+  {
+   "s": "访谈提纲",
+   "en": "Episode outline"
+  },
+  {
+   "s": "点击打点即设为章节",
+   "en": "Tap to stamp chapter"
+  },
+  {
+   "s": "打点",
+   "en": "Stamp"
+  },
+  {
+   "s": "添加提纲条目…",
+   "en": "Add outline prompt…"
+  },
+  {
+   "s": "提纲条目",
+   "en": "Outline item"
+  },
+  {
+   "s": "添加",
+   "en": "Add"
+  },
+  {
+   "s": "剪音频",
+   "en": "Cut audio"
+  },
+  {
+   "s": "改错字",
+   "en": "Fix typos"
+  },
+  {
+   "s": "恢复",
+   "en": "Restore"
+  },
+  {
+   "s": "删减",
+   "en": "Cut"
+  },
+  {
+   "s": "提为片头",
+   "en": "Cold open"
+  },
+  {
+   "s": "插转场音",
+   "en": "Insert jingle"
+  },
+  {
+   "s": "设章节",
+   "en": "Add chapter"
+  },
+  {
+   "s": "去口癖",
+   "en": "Trim fillers"
+  },
+  {
+   "s": "局部静音",
+   "en": "Spot mute"
+  },
+  {
+   "s": "片头先导与片头曲",
+   "en": "Cold open & intro"
+  },
+  {
+   "s": "自动压低",
+   "en": "auto-duck"
+  },
+  {
+   "s": "在正文中选中精彩句点「提为片头」即可置顶先导",
+   "en": "Select a highlight in the transcript and click Cold open to feature it upfront"
+  },
+  {
+   "s": "暂无文稿，请先采集或导入音频",
+   "en": "No transcript yet — record or import audio first"
+  },
+  {
+   "s": "前往采集",
+   "en": "Go to Capture"
+  },
+  {
+   "s": "转场音效",
+   "en": "Transition jingle"
+  },
+  {
+   "s": "修改文字",
+   "en": "Edit text"
+  },
+  {
+   "s": "收起音轨",
+   "en": "Hide tracks"
+  },
+  {
+   "s": "展开音轨",
+   "en": "Show tracks"
+  },
+  {
+   "s": "暂停",
+   "en": "Pause"
+  },
+  {
+   "s": "播放",
+   "en": "Play"
+  },
+  {
+   "s": "人声美化",
+   "en": "Polish"
+  },
+  {
+   "s": "静音",
+   "en": "Mute"
+  },
+  {
+   "s": "独奏",
+   "en": "Solo"
+  },
+  {
+   "s": "已设图",
+   "en": "Cover set"
+  },
+  {
+   "s": "换封面",
+   "en": "Cover"
+  },
+  {
+   "s": "单集标题",
+   "en": "Episode title"
+  },
+  {
+   "s": "季",
+   "en": "Season"
+  },
+  {
+   "s": "期号",
+   "en": "Episode #"
+  },
+  {
+   "s": "单集类型",
+   "en": "Episode kind"
+  },
+  {
+   "s": "正片",
+   "en": "Full"
+  },
+  {
+   "s": "预告",
+   "en": "Trailer"
+  },
+  {
+   "s": "番外",
+   "en": "Bonus"
+  },
+  {
+   "s": "嘉宾（顿号分隔）",
+   "en": "Guests (comma-separated)"
+  },
+  {
+   "s": "节目简介 (Shownotes)",
+   "en": "Shownotes"
+  },
+  {
+   "s": "已提炼简介与时间轴",
+   "en": "Shownotes and chapters extracted"
+  },
+  {
+   "s": "提炼大纲",
+   "en": "Draft notes"
+  },
+  {
+   "s": "节目简介",
+   "en": "Episode notes"
+  },
+  {
+   "s": "章节时间轴",
+   "en": "Chapters"
+  },
+  {
+   "s": "金句海报卡",
+   "en": "Quote card"
+  },
+  {
+   "s": "章节标题",
+   "en": "Chapter title"
+  },
+  {
+   "s": "分享或保存金句卡",
+   "en": "Share or save quote card"
+  },
+  {
+   "s": "发布渠道",
+   "en": "Destinations"
+  },
+  {
+   "s": "城内与个人园地",
+   "en": "City & personal garden"
+  },
+  {
+   "s": "已发布至本城",
+   "en": "Published to city"
+  },
+  {
+   "s": "本机成片音频 (电脑下载 / 手机隔空投送)",
+   "en": "Mastered audio file (Download / Share)"
+  },
+  {
+   "s": "导出音频",
+   "en": "Export audio"
+  },
+  {
+   "s": "喜马拉雅 / 网易云净化简介",
+   "en": "Sanitized plain notes (Ximalaya / NetEase)"
+  },
+  {
+   "s": "已复制净化文案",
+   "en": "Sanitized notes copied"
+  },
+  {
+   "s": "复制文案",
+   "en": "Copy notes"
+  },
+  {
+   "s": "已发布单集",
+   "en": "Published episodes"
+  },
+  {
+   "s": "已撤下",
+   "en": "Taken down"
+  },
+  {
+   "s": "撤下",
+   "en": "Take down"
+  },
+  {
+   "s": "小宇宙",
+   "en": "Xiaoyuzhou"
+  },
+  {
+   "s": "喜马纯文本",
+   "en": "Plain text"
+  },
+  {
+   "s": "公众号实录",
+   "en": "Dialogue article"
+  },
+  {
+   "s": "节目设置与平台认领",
+   "en": "Show settings & directory claiming"
+  },
+  {
+   "s": "关闭",
+   "en": "Close"
+  },
+  {
+   "s": "已选总封面",
+   "en": "Show cover set"
+  },
+  {
+   "s": "上传总封面",
+   "en": "Upload show cover"
+  },
+  {
+   "s": "节目名称",
+   "en": "Show title"
+  },
+  {
+   "s": "主播署名",
+   "en": "Author"
+  },
+  {
+   "s": "公开联系邮箱 (小宇宙 / Spotify 验证码认领)",
+   "en": "Public owner email (Xiaoyuzhou / Spotify verification)"
+  },
+  {
+   "s": "Apple Podcasts 认领码 (podcast:txt)",
+   "en": "Apple Podcasts verification token (podcast:txt)"
+  },
+  {
+   "s": "人声美化与响度",
+   "en": "Voice polish & loudness"
+  },
+  {
+   "s": "人声降噪与去混响",
+   "en": "Voice denoise & de-reverb"
+  },
+  {
+   "s": "双麦串音门限",
+   "en": "Crosstalk bleed gate"
+  },
+  {
+   "s": "多人音量自动配平",
+   "en": "Multi-speaker auto-level"
+  },
+  {
+   "s": "修改说话人",
+   "en": "Rename speaker"
+  },
+  {
+   "s": "确定",
+   "en": "Confirm"
+  },
+  {
+   "s": "说话人姓名",
+   "en": "Speaker name"
+  }
+ ],
+ "podcast-r2": [
+  {
+   "s": "播客 R2 托管",
+   "ctx": "manifest.name",
+   "en": "Podcast R2 Host"
+  },
+  {
+   "s": "自带 S3 / Cloudflare R2 静态订阅源与母带加密备份",
+   "ctx": "manifest.about",
+   "en": "Self-hosted S3 / Cloudflare R2 RSS feed and encrypted stem vault"
+  },
+  {
+   "s": "接口地址须以 https:// 开头",
+   "en": "Endpoint URL must start with https://"
+  },
+  {
+   "s": "公开域名须以 https:// 开头",
+   "en": "Public domain URL must start with https://"
+  },
+  {
+   "s": "请先填写完整的 R2 / S3 配置",
+   "en": "Complete your R2 / S3 settings first"
+  },
+  {
+   "s": "请先选择或新建单集",
+   "en": "Select or create an episode first"
+  },
+  {
+   "s": "未能生成订阅源内容",
+   "en": "Couldn’t build RSS feed artifacts"
+  },
+  {
+   "s": "加密主密钥长度须为 256 位",
+   "en": "Master vault key must be 256 bits"
+  },
+  {
+   "s": "密文头已损坏",
+   "en": "Encrypted vault header is corrupted"
+  },
+  {
+   "s": "未知的加密备份格式",
+   "en": "Unknown encrypted vault format"
+  },
+  {
+   "s": "分块索引超出范围",
+   "en": "Chunk index out of range"
+  },
+  {
+   "s": "密文长度不足",
+   "en": "Ciphertext is truncated"
+  },
+  {
+   "s": "已保存 R2 配置",
+   "en": "R2 configuration saved"
+  },
+  {
+   "s": "已推送 RSS 与加密母带",
+   "en": "Pushed RSS feed and encrypted stems"
+  },
+  {
+   "s": "已推送至 R2 订阅源",
+   "en": "Pushed to R2 feed"
+  },
+  {
+   "s": "R2 订阅源",
+   "en": "R2 Feed"
+  },
+  {
+   "s": "设置",
+   "en": "Settings"
+  },
+  {
+   "s": "已复制 RSS 地址",
+   "en": "RSS feed URL copied"
+  },
+  {
+   "s": "复制",
+   "en": "Copy"
+  },
+  {
+   "s": "自带 S3 / R2 托管公开 RSS，分轨母带端到端加密备份",
+   "en": "Self-host public RSS on S3 / R2 with end-to-end encrypted raw stems"
+  },
+  {
+   "s": "AES-256 母带加密已开",
+   "en": "AES-256 stem vault on"
+  },
+  {
+   "s": "仅推送公开 RSS",
+   "en": "Public RSS only"
+  },
+  {
+   "s": "推送中…",
+   "en": "Pushing…"
+  },
+  {
+   "s": "推送至 R2",
+   "en": "Push to R2"
+  },
+  {
+   "s": "配置 R2",
+   "en": "Set up R2"
+  },
+  {
+   "s": "S3 / Cloudflare R2 设置",
+   "en": "S3 / Cloudflare R2 Settings"
+  },
+  {
+   "s": "关闭",
+   "en": "Close"
+  },
+  {
+   "s": "取消",
+   "en": "Cancel"
+  },
+  {
+   "s": "保存",
+   "en": "Save"
+  },
+  {
+   "s": "S3 接口地址",
+   "en": "S3 endpoint"
+  },
+  {
+   "s": "存储桶",
+   "en": "Bucket"
+  },
+  {
+   "s": "区域",
+   "en": "Region"
+  },
+  {
+   "s": "访问密钥 ID",
+   "en": "Access Key ID"
+  },
+  {
+   "s": "访问密钥 Secret",
+   "en": "Secret Access Key"
+  },
+  {
+   "s": "公开访问域名",
+   "en": "Public base URL"
+  },
+  {
+   "s": "分轨母带端到端加密备份",
+   "en": "End-to-end encrypted raw stems"
+  },
+  {
+   "s": "开启",
+   "en": "On"
+  },
+  {
+   "s": "已复制加密主密钥",
+   "en": "Master vault key copied"
+  },
+  {
+   "s": "复制密钥",
+   "en": "Copy key"
+  },
+  {
+   "s": "已轮换加密主密钥",
+   "en": "Master vault key rotated"
+  },
+  {
+   "s": "轮换",
+   "en": "Rotate"
+  }
  ]
 }

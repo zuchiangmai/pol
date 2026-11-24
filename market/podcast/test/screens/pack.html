@@ -1,0 +1,131 @@
+<div class="pod-shell">
+<input accept="audio/*" multiple="" hidden="" type="file">
+<input accept="audio/*" multiple="" hidden="" type="file">
+<input accept="image/jpeg,image/png" hidden="" type="file">
+<input accept="image/jpeg,image/png" hidden="" type="file">
+<input accept="audio/*" hidden="" type="file">
+<aside class="pod-rail ">
+<div style="display: flex; flex-direction: column; gap: 16px;">
+<div class="pod-rail-top">
+<div class="pod-rail-brand">
+<button type="button" class="pod-icon-btn" data-home="true" aria-label="返回桌面">
+<span style="display: contents;">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 6l-6 6 6 6">
+</path>
+</svg>
+</span>
+</button>
+<span>山谷来信</span>
+</div>
+<button type="button" class="pod-btn sm">认领</button>
+</div>
+<div>
+<div class="pod-group-hd">
+<span>单集</span>
+<button type="button" class="pod-icon-btn" aria-label="新建单集">+</button>
+</div>
+<div class="pod-ep-list">
+<button type="button" class="pod-ep-item on">
+<span class="pod-ep-name">E12 · 把录音室装进手机与浏览器</span>
+<span class="pod-ep-meta">草稿</span>
+</button>
+</div>
+</div>
+<div class="pod-kit-list">
+<div class="pod-group-hd">
+<span>声音模板</span>
+</div>
+<button type="button" class="pod-kit-row">
+<span style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+<i class="pod-dot kit">
+</i>
+<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">片头曲 · 清晨木吉他</span>
+</span>
+<span style="color: var(--ui-muted); font-size: 12px;">00:05</span>
+</button>
+<button type="button" class="pod-kit-row">
+<span style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+<i class="pod-dot kit">
+</i>
+<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">转场音</span>
+</span>
+<span style="color: var(--ui-muted); font-size: 12px;">上传</span>
+</button>
+<button type="button" class="pod-kit-row">
+<span style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+<i class="pod-dot kit">
+</i>
+<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">片尾曲</span>
+</span>
+<span style="color: var(--ui-muted); font-size: 12px;">上传</span>
+</button>
+</div>
+</div>
+<div>
+<div style="font-size: 12px; color: var(--ui-muted); padding: 4px 6px;">可在工坊安装「播客 R2 托管」启用 S3/R2 加密备份</div>
+</div>
+</aside>
+<div class="pod-main">
+<header class="pod-topbar">
+<div class="pod-topbar-left">
+<button type="button" class="pod-icon-btn" aria-label="切换侧栏">☰</button>
+<span class="pod-topbar-title">E12 · 把录音室装进手机与浏览器</span>
+</div>
+<nav class="pod-seg" aria-label="制作步骤">
+<button type="button" class="">采集</button>
+<button type="button" class="">剪辑</button>
+<button type="button" class="on">包装</button>
+<button type="button" class="">发布</button>
+</nav>
+</header>
+<main class="pod-split">
+<section class="pod-pane">
+<div style="display: flex; gap: 14px; align-items: center;">
+<button type="button" class="pod-btn" style="width: 68px; height: 68px; border-radius: 12px; flex-shrink: 0;">换封面</button>
+<div style="display: flex; flex-direction: column; gap: 8px; flex-grow: 1; flex-shrink: 1; flex-basis: 0%;">
+<input class="pod-input" aria-label="单集标题" type="text" value="把录音室装进手机与浏览器">
+<div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
+<input class="pod-input" aria-label="季" type="number" value="1">
+<input class="pod-input" aria-label="期号" type="number" value="12">
+<select class="pod-select" aria-label="单集类型">
+<option value="full">正片</option>
+<option value="trailer">预告</option>
+<option value="bonus">番外</option>
+</select>
+</div>
+</div>
+</div>
+<label class="pod-field">
+<span>嘉宾（顿号分隔）</span>
+<input class="pod-input" type="text" value="林溪">
+</label>
+<div class="pod-field">
+<div style="display: flex; justify-content: space-between; align-items: center;">
+<span>节目简介 (Shownotes)</span>
+<button type="button" class="pod-btn sm">提炼大纲</button>
+</div>
+<textarea rows="9" class="pod-textarea" aria-label="节目简介">本期聊纯设备端多轨剪辑与 R2 加密自托管。
+
+{{章节}}</textarea>
+</div>
+</section>
+<aside class="pod-pane side">
+<div class="pod-seg" style="align-self: flex-start;">
+<button type="button" class="on">章节时间轴</button>
+<button type="button" class="">金句海报卡</button>
+</div>
+<div class="pod-rows">
+<div class="pod-row">
+<span style="font-family: var(--ui-font-mono, monospace); width: 52px;">00:00</span>
+<input class="pod-input" aria-label="章节标题" type="text" value="开场与硬件直录">
+</div>
+<div class="pod-row">
+<span style="font-family: var(--ui-font-mono, monospace); width: 52px;">00:09</span>
+<input class="pod-input" aria-label="章节标题" type="text" value="纯设备端出片体验">
+</div>
+</div>
+</aside>
+</main>
+</div>
+</div>

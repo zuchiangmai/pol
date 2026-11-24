@@ -1,0 +1,114 @@
+/* Styles for `@pol-market/podcast-r2` slot panel inside `podcast.host`. */
+
+.pod-r2-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line, rgba(120, 120, 120, 0.2));
+  border-radius: 10px;
+  background: var(--ui-surface, rgba(120, 120, 120, 0.04));
+  font-size: 12.5px;
+}
+
+.pod-r2-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pod-r2-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ui-ink, currentColor);
+}
+
+.pod-r2-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-muted, #888);
+}
+
+.pod-r2-dot.ready {
+  background: var(--ui-ok, #2e8b57);
+}
+
+.pod-r2-url {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--ui-ground, rgba(0, 0, 0, 0.03));
+  font-family: var(--ui-font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--ui-muted, #666);
+}
+
+.pod-r2-url code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pod-r2-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pod-r2-btn {
+  appearance: none;
+  border: 1px solid var(--ui-line, rgba(120, 120, 120, 0.28));
+  background: transparent;
+  color: inherit;
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.pod-r2-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pod-r2-btn.primary {
+  background: var(--ui-ink, #1d1d1f);
+  color: var(--ui-paper, #fff);
+  border-color: transparent;
+}
+
+.pod-r2-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.pod-r2-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--ui-line, rgba(120, 120, 120, 0.28));
+  border-radius: 8px;
+  background: var(--ui-paper, transparent);
+  color: inherit;
+  font-size: 13px;
+}
+
+.pod-r2-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+}

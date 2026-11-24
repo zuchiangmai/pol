@@ -1,0 +1,32 @@
+{
+  "name": "@pol-market/podcast-r2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "播客 R2 托管: user-owned S3 / Cloudflare R2 static RSS publisher and AES-256-GCM chunked encrypted raw stem backup plugin for @pol-market/podcast.",
+  "pol": {
+    "name": "podcast-r2",
+    "title": "播客 R2 托管",
+    "summary": "自带 S3 / Cloudflare R2 静态订阅源与母带加密备份",
+    "category": "工具",
+    "icon": "a-branch",
+    "color": "teal",
+    "desk": false
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol-market/podcast": "*",
+    "@pol/app-kit": "*",
+    "@pol/locale": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

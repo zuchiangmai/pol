@@ -1,0 +1,32 @@
+{
+  "name": "@pol-market/podcast",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "播客: local-first multitrack recording, non-destructive transcript and waveform studio, device-side loudness mastering, and multi-platform RSS publishing.",
+  "pol": {
+    "name": "podcast",
+    "title": "播客",
+    "summary": "多轨录音、文稿波形剪辑与多平台播客发布",
+    "category": "记录",
+    "icon": "a-wave",
+    "color": "clay"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/locale": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

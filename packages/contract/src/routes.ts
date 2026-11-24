@@ -162,7 +162,13 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** The apps pol ships at a path of their own (/<name>/…): V0.2's plus pol's own additions in market/. */
-export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([...V02_APPS, ["post", "发布"], ["spaces", "空间"]]);
+export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
+  ...V02_APPS,
+  ["podcast", "播客"],
+  ["podcast-r2", "播客 R2 托管"],
+  ["post", "发布"],
+  ["spaces", "空间"],
+]);
 
 /** An uninstalled app listing in the shown city's workshop that uniquely holds `/<name>`. */
 export interface KnownListing {
